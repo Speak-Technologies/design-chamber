@@ -3,9 +3,9 @@
 // `fake-transport.ts` puts it behind the host's `serviceRequest`. Sample designs, comments, versions and thumbnails; every mutation emits a change event.
 
 import type { ApiRoutes, EditRequest, OpenRequest, RouteBody, RouteKey, RouteResponse, SettingsResponse, StatusDesignRow, ViewBody } from '../../../src/shared/api.ts';
-import { SCREENS_MAX, STATUS_ROWS_MAX } from '../../../src/shared/limits.ts';
+import { FLOW_STEPS_MAX, SCREENS_MAX, STATUS_ROWS_MAX } from '../../../src/shared/limits.ts';
 import { mentionUrlOf } from '../../../src/shared/agent/mention.ts';
-import { copyTitle, describeMove, directionGroups, freeCopyId, SCREEN_LIST_STALE_MESSAGE } from '../../../src/shared/screen-ops.ts';
+import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, SCREEN_LIST_STALE_MESSAGE } from '../../../src/shared/screen-ops.ts';
 import type {
   ChangeEvent,
   Comment,
@@ -314,6 +314,12 @@ export type FakeBackend = {
   unwriteScreen: (slug: string, id: string) => void;
   /** Test hook (directions): the agent marks `count` screens (<of>-a, -b, …) as directions of `of`; the first `written` of them have a file. */
   addDirections: (slug: string, of: string, count: number, written: number) => void;
+  /**
+   * Test hook (flow rows): the agent marks screens as the steps of flow `name`, in this order, at the end of the list (a screen
+   * already listed is marked where it is). New screens get the title given; the first `written` new ones have a file. A step's
+   * `viewports` limits the sizes it shows at (to test the sizes a flow shares). `null` as the name takes the marks off them.
+   */
+  addFlow: (slug: string, name: string | null, steps: Array<{ id: string; title?: string; viewports?: string[] }>, written: number) => void;
   /** Test hook: the next restore fails once with this message (the Undo error notice). */
   failNextRestore: (message: string) => void;
   /** Test hook (tweaks): the agent rewrote tokens.css (a new sha and a `files` event). */
@@ -405,7 +411,18 @@ export const createFakeBackend = (): FakeBackend => {
       const shown = (screenId === undefined ? undefined : rec.content?.get(screenId)) ?? screenId;
       // A kept direction's content sits in the original's place as `dir:<letter>` (its own screen is gone).
       const letter = shown?.startsWith('dir:') ? shown.slice(4) : rec.design.screens.find((s) => s.id === shown)?.direction?.letter;
-      html = letter ? coffeeDirection(letter) : shown === 'pricing' ? coffeePricing() : shown === 'checkout' ? coffeeCheckout() : coffeeHome();
+      // A flow step the agent added (not one of the three seeded screens) reads as a numbered step page.
+      const added = rec.design.screens.find((s) => s.id === shown && s.flow !== undefined && !['home', 'pricing', 'checkout'].includes(s.id));
+      const steps = added?.flow === undefined ? [] : rec.design.screens.filter((s) => s.flow?.key === added.flow?.key);
+      html = letter
+        ? coffeeDirection(letter)
+        : added !== undefined
+          ? onboardingScreen(added.title, `Step ${steps.indexOf(added) + 1} of ${steps.length}`)
+          : shown === 'pricing'
+            ? coffeePricing()
+            : shown === 'checkout'
+              ? coffeeCheckout()
+              : coffeeHome();
       if (old) html = html.replace('Roasted this week.', 'Fresh coffee, monthly.').replace('Pick a rhythm', 'Choose a plan');
     } else if (slug === 'northwind-pricing' || slug === 'launch-announcement') {
       html = pricingPage();
@@ -479,15 +496,25 @@ export const createFakeBackend = (): FakeBackend => {
       const next = request.order.map((id) => byId.get(id));
       if (next.length !== ids.length || next.some((entry) => entry === undefined)) throw new ServiceError('bad-request', 'That order does not match the screens.');
       rec.design.screens = next.filter((entry): entry is Screen => entry !== undefined);
-      const move = describeMove(ids, request.order);
-      label = move === null ? 'Screens reordered' : move.above === null ? `Moved ${titleOf(move.moved)} to the end` : `Moved ${titleOf(move.moved)} above ${titleOf(move.above)}`;
+      // As the service: a flow row moves as one and is named "the <name> flow".
+      const flows = flowRowGroups(before.screens);
+      const move = describeMove(collapseFlowSteps(ids, flows), collapseFlowSteps(request.order, flows));
+      const flowNameOf = new Map(flows.flatMap((group) => (group.steps[0] === undefined ? [] : [[group.steps[0].id, group.name] as const])));
+      const rowName = (id: string): string => {
+        const flow = flowNameOf.get(id);
+        return flow === undefined ? titleOf(id) : `the ${flow} flow`;
+      };
+      label = move === null ? 'Screens reordered' : move.above === null ? `Moved ${rowName(move.moved)} to the end` : `Moved ${rowName(move.moved)} above ${rowName(move.above)}`;
     } else if (request.op === 'duplicate') {
       if (rec.design.screens.length >= SCREENS_MAX) throw new ServiceError('invalid', 'A canvas holds up to 40 screens.');
       const copyId = freeCopyId(request.id, new Set(ids));
       const index = ids.indexOf(request.id);
       if (copyId === null || index < 0) throw new ServiceError('invalid', 'That screen cannot be copied.');
+      // As the service: only a step's copy joins its flow (the next step), up to the step cap.
+      const mark = before.screens[index]?.flow;
+      if (mark !== undefined && flowGroups(before.screens).some((group) => group.key === mark.key && group.steps.length >= FLOW_STEPS_MAX)) throw new ServiceError('invalid', FLOW_CAP_MESSAGE);
       const title = copyTitle(titleOf(request.id));
-      rec.design.screens.splice(index + 1, 0, screen(copyId, title));
+      rec.design.screens.splice(index + 1, 0, { ...screen(copyId, title), ...(mark !== undefined ? { flow: mark } : {}) });
       rec.written.add(copyId);
       created = { id: copyId, title };
       label = `Duplicated ${titleOf(request.id)}`;
@@ -958,6 +985,28 @@ export const createFakeBackend = (): FakeBackend => {
     emit(slug, 'design');
   };
 
+  const addFlow = (slug: string, name: string | null, steps: Array<{ id: string; title?: string; viewports?: string[] }>, written: number): void => {
+    const rec = db.get(slug);
+    if (!rec) return;
+    // The normalised mark, as the parser leaves it on a step (`FlowMark`): the key groups, the name titles the row.
+    const mark = name === null ? undefined : { key: name.normalize('NFC').toLowerCase(), name };
+    let fresh = 0;
+    for (const step of steps) {
+      const known = rec.design.screens.find((entry) => entry.id === step.id);
+      const target = known ?? { ...screen(step.id, step.title ?? step.id) };
+      if (mark === undefined) delete target.flow;
+      else target.flow = mark;
+      if (step.viewports !== undefined) target.viewports = step.viewports;
+      if (known === undefined) {
+        rec.design.screens.push(target);
+        if (fresh < written) rec.written.add(step.id);
+        fresh += 1;
+      }
+    }
+    touch(rec);
+    emit(slug, 'design');
+  };
+
   const ageDesign = (slug: string, ageMs: number): void => {
     const rec = db.get(slug);
     if (!rec) return;
@@ -986,6 +1035,7 @@ export const createFakeBackend = (): FakeBackend => {
     padScreens,
     unwriteScreen,
     addDirections,
+    addFlow,
     failNextRestore: (message) => {
       restoreFailure = message;
     },

@@ -3160,8 +3160,11 @@ summary.dc-checks-group-title:focus-visible {
   min-width: 0;
   overflow: hidden;
 }
-/* Zoomed far out there is no room for a second line: the title and its ⋯ stay, Show at waits for the zoom. */
-.dc-direction-head[data-tight='true'] .dc-direction-select {
+/* Zoomed far out there is no room for a second line: the title and its ⋯ stay, Show at waits for the zoom (then the paused line). */
+.dc-direction-head[data-tight] .dc-direction-select {
+  display: none;
+}
+.dc-direction-head[data-tight='bare'] .dc-row-paused {
   display: none;
 }
 
@@ -3173,6 +3176,45 @@ summary.dc-checks-group-title:focus-visible {
   text-overflow: ellipsis;
 }
 /* ===== end directions ===== */
+
+/* ===== Flow rows (U1) ===== */
+/* A flow's header reuses the direction header above; its steps read "1 · Cart" with chevrons in the gaps (labels layer, screen px). */
+
+/* A paused flow's line under its step's direction header: muted, and it wraps on a narrow rail rather than widening the header. */
+.dc-row-paused {
+  flex-basis: 100%;
+  min-width: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  white-space: normal;
+}
+/* A step's number keeps its room; the title gives way first and ends in an ellipsis (the whole name is in the tooltip). */
+.dc-label[data-flow='true'] .dc-label-name {
+  max-width: none;
+  font-variant-numeric: tabular-nums;
+}
+.dc-label[data-flow='true'] .dc-label-dims {
+  flex-shrink: 1;
+  color: var(--oc-fg);
+  font-family: inherit;
+  font-size: inherit;
+}
+.dc-label[data-flow='true'] .dc-label-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+/* Decorative: the step order is in the numbers. Muted, one size at every zoom, never in the way of a press. */
+.dc-flow-arrow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  color: var(--oc-muted);
+  pointer-events: none;
+}
+/* ===== end flow rows ===== */
 
 /* ===== Phase 2.5: projects and folders (G1) ===== */
 /* The page library's sidebar, the cards' project line, the rail's Show select and the Add to folder dialog.

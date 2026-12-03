@@ -74,9 +74,10 @@ export type DesignViewHandle = {
 
 /**
  * Per-design view settings in `host.storage` `view:<slug>`; `pageView` is checked against the design's viewports when it is used.
- * `directionViewport` is the size each direction row is shown at, by its original's screen id (an unknown id shows the first size).
+ * `directionViewport` is the size each direction row is shown at, by its original's screen id (an unknown id shows the first size);
+ * `flowViewport` the same for each flow row, by the flow's key (a renamed flow has a new key and shows its default).
  */
-type Prefs = { hidden: string[]; camera: Camera | null; pageView: unknown; directionViewport: Record<string, string> };
+type Prefs = { hidden: string[]; camera: Camera | null; pageView: unknown; directionViewport: Record<string, string>; flowViewport: Record<string, string> };
 type Drawer = { kind: DrawerKind; sheet: SheetHandle; handle: CommentsHandle | VersionsHandle | DrawerContent; stop: (() => void) | null };
 
 /** How long the "Export saved" notice stays (it holds while the pointer or focus is on it). */
@@ -91,11 +92,14 @@ const hiddenRemote = new Map<string, readonly string[]>();
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 const readPrefs = (raw: unknown): Prefs => {
-  if (!isRecord(raw)) return { hidden: [], camera: null, pageView: null, directionViewport: {} };
+  if (!isRecord(raw)) return { hidden: [], camera: null, pageView: null, directionViewport: {}, flowViewport: {} };
   const hidden = Array.isArray(raw.hidden) ? raw.hidden.filter((entry): entry is string => typeof entry === 'string') : [];
   const camera = isRecord(raw.camera) && typeof raw.camera.x === 'number' && typeof raw.camera.y === 'number' && typeof raw.camera.scale === 'number' ? { x: raw.camera.x, y: raw.camera.y, scale: raw.camera.scale } : null;
-  return { hidden, camera, pageView: raw.pageView, directionViewport: readDirectionViewports(raw.directionViewport) };
+  return { hidden, camera, pageView: raw.pageView, directionViewport: readDirectionViewports(raw.directionViewport), flowViewport: readDirectionViewports(raw.flowViewport) };
 };
+
+/** A saved choice by its key, own keys only: a flow named "constructor" or "__proto__" reads as unset, never as the prototype's. */
+const savedChoice = (saved: Record<string, string>, key: string): string | undefined => (Object.hasOwn(saved, key) ? saved[key] : undefined);
 
 export const mountDesignView = (options: DesignViewOptions): DesignViewHandle => {
   const { slug } = options;
@@ -146,8 +150,9 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
     let htmlChars: number | null = null;
 
     let directionViewport = prefs.directionViewport;
+    let flowViewport = prefs.flowViewport;
     const savePrefs = debounce((camera: Camera | null) => {
-      void host.storage.set(`view:${slug}`, { hidden: [...hidden], camera, pageView, directionViewport });
+      void host.storage.set(`view:${slug}`, { hidden: [...hidden], camera, pageView, directionViewport, flowViewport });
     }, 500);
     // "Keep this one" presses from the wall's direction rows go to the directions feature (seam S9).
     const keepListeners = createListeners<[DirectionKeepPress]>();
@@ -184,9 +189,14 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
           return panel ? Math.max(0, stage.getBoundingClientRect().bottom - panel.getBoundingClientRect().top) : 0;
         },
         initialCamera: isPage ? null : prefs.camera,
-        directionViewport: (of) => directionViewport[of],
+        directionViewport: (of) => savedChoice(directionViewport, of),
         onDirectionViewport: (of, viewportId) => {
           directionViewport = { ...directionViewport, [of]: viewportId };
+          savePrefs(wall.getCamera());
+        },
+        flowViewport: (key) => savedChoice(flowViewport, key),
+        onFlowViewport: (key, viewportId) => {
+          flowViewport = { ...flowViewport, [key]: viewportId };
           savePrefs(wall.getCamera());
         },
         onKeepDirection: keepListeners.emit,

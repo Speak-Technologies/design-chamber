@@ -42,3 +42,10 @@ test('the region name counts the problems', () => {
   assert.equal(bandLabel(1), 'A problem with this design');
   assert.equal(bandLabel(4), '4 problems with this design');
 });
+
+test('a paused flow\'s note stays out of the band (the wall says it on the row); the other flow warnings come through', () => {
+  const paused = 'Flow "Checkout" shows as separate rows while screen "pay" has directions. It comes back when the user keeps one.';
+  const single = 'Flow "Checkout" has only one screen, so it shows as a normal screen. Add the other steps or remove the mark.';
+  const lines = warningLines([warn(paused, 'flow-paused'), warn(single, 'flow-single-step')]);
+  assert.deepEqual(lines.all, [single]);
+});

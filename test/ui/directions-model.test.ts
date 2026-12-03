@@ -3,23 +3,30 @@ import { test } from 'node:test';
 
 import { layoutWall } from '../../src/guest/camera.ts';
 import type { Screen, Viewport } from '../../src/shared/types.ts';
+import { NO_CHOICES, planWall, rowScreenIdsOf, wallRowPlans } from '../../src/shared/wall-rows.ts';
 import {
   boardLabel,
   DIRECTION_HEAD_ROOM,
+  DIRECTION_HEAD_ROOM_RAIL,
   DIRECTION_LINE_ROOM,
   directionColumns,
   directionsOffReason,
+  directionsOnly,
+  headRoomFor,
   keepLabel,
   keepRequest,
   keepState,
   keptNotice,
   moveRowToGap,
+  PAUSED_LINE_ROOM,
   pickViewport,
   planDirections,
   readDirectionViewports,
+  rowIdOf,
   rowTitle,
   rowViewports,
   spaceDirectionRows,
+  spaceGroupRows,
   wallRows,
   type KeepInput,
 } from '../../src/ui/model/directions-model.ts';
@@ -55,14 +62,14 @@ test('a marked screen is part of its original\'s row, the original comes first, 
 test('a screen list with no marks has no rows and the wall rows are the screens', () => {
   const plan = planOf([home, pricing]);
   assert.equal(plan.rows.size, 0);
-  assert.deepEqual(wallRows([home, pricing], plan), [
+  assert.deepEqual(wallRows([home, pricing], directionsOnly(plan)), [
     { id: 'home', title: 'Home' },
     { id: 'pricing', title: 'Pricing' },
   ]);
 });
 
 test('wallRows puts a direction row where its original is and gives a member no row of its own', () => {
-  const rows = wallRows(LIST, planOf(LIST));
+  const rows = wallRows(LIST, directionsOnly(planOf(LIST)));
   assert.equal(rows.length, 3);
   const second = rows[1];
   assert.ok(second && 'group' in second);
@@ -199,7 +206,7 @@ test('the saved viewport choices keep only text values', () => {
 
 const laidOut = (screens: readonly Screen[], columns?: number) => {
   const plan = planOf(screens);
-  const placed = layoutWall(wallRows(screens, plan), VIEWPORTS, columns === undefined ? {} : { directionColumns: columns });
+  const placed = layoutWall(wallRows(screens, directionsOnly(plan)), VIEWPORTS, columns === undefined ? {} : { directionColumns: columns });
   return { plan, placed, spaced: spaceDirectionRows(placed, plan) };
 };
 
@@ -250,7 +257,7 @@ test('a direction row first on the wall puts its header above the wall\'s top', 
 
 test('the ghost row moves down with everything above it', () => {
   const plan = planOf(LIST);
-  const placed = layoutWall(wallRows(LIST, plan), VIEWPORTS, { ghost: { width: 1280, height: 240 } });
+  const placed = layoutWall(wallRows(LIST, directionsOnly(plan)), VIEWPORTS, { ghost: { width: 1280, height: 240 } });
   const spaced = spaceDirectionRows(placed, plan);
   assert.ok(placed.ghost && spaced.layout.ghost);
   assert.equal(spaced.layout.ghost.box.y, placed.ghost.box.y + DIRECTION_HEAD_ROOM);
@@ -299,4 +306,103 @@ test('a direction listed before its original still travels with it', () => {
   const order = ['pricing-a', 'home', 'pricing'];
   const moved = moveRowToGap(order, ['home', 'pricing'], 'pricing', new Set(['pricing', 'pricing-a']), 0);
   assert.deepEqual(moved, ['pricing', 'pricing-a', 'home']);
+});
+
+// ---- flows on the wall (flow rows, U1) ----
+
+const step = (id: string, name: string): Screen => screen(id, { flow: { key: name.toLowerCase(), name } });
+const cart = step('cart', 'Checkout');
+const ship = step('ship', 'Checkout');
+const pay = step('pay', 'Checkout');
+
+test('wallRows draws a flow in its first step\'s place, one row for all its steps', () => {
+  const list = [home, cart, ship, pay, checkout];
+  const rows = wallRows(list, planWall(list, VIEWPORTS, NO_CHOICES));
+  assert.equal(rows.length, 3);
+  const flow = rows[1];
+  assert.ok(flow && 'flow' in flow);
+  assert.deepEqual(flow.flow.steps.map((one) => one.id), ['cart', 'ship', 'pay']);
+  assert.equal(flow.viewport.id, 'laptop');
+});
+
+test('a paused flow (a step has directions) is ordinary rows, with the step as its direction row', () => {
+  const list = [cart, ship, pay, member('ship-a', 'ship', 'A', 'Bold')];
+  const plan = planWall(list, VIEWPORTS, NO_CHOICES);
+  const rows = wallRows(list, plan);
+  assert.equal(rows.length, 3);
+  assert.ok(rows.every((row) => !('flow' in row)));
+  assert.ok(rows[1] && 'group' in rows[1]);
+  assert.equal(plan.flows.paused.get('ship')?.name, 'Checkout');
+});
+
+test('rowIdOf names a row by its screen, its original or its first step', () => {
+  const list = [home, cart, ship, pricing, pricingA];
+  const plan = planWall(list, VIEWPORTS, NO_CHOICES);
+  assert.deepEqual(wallRowPlans(list, plan).map(rowIdOf), ['home', 'cart', 'pricing']);
+});
+
+test('spaceDirectionRows and spaceGroupRows agree on a wall with no flow', () => {
+  const plan = planOf(LIST);
+  const placed = layoutWall(wallRows(LIST, directionsOnly(plan)), VIEWPORTS);
+  assert.deepEqual(spaceGroupRows(placed, directionsOnly(plan)), spaceDirectionRows(placed, plan));
+  assert.deepEqual(spaceGroupRows(placed, planWall(LIST, VIEWPORTS, NO_CHOICES), DIRECTION_HEAD_ROOM, DIRECTION_LINE_ROOM, 999), spaceDirectionRows(placed, plan), 'paused room changes nothing without a paused flow');
+});
+
+test('a flow row gets a header above its first step, and the rows below it move down by that room', () => {
+  const list = [home, cart, ship, pay, checkout];
+  const plan = planWall(list, VIEWPORTS, NO_CHOICES);
+  const placed = layoutWall(wallRows(list, plan), VIEWPORTS);
+  const spaced = spaceGroupRows(placed, plan, 500);
+  const before = (id: string) => placed.artboards.find((cell) => cell.screen === id && cell.viewport.id === 'laptop');
+  const after = (id: string) => spaced.layout.artboards.find((cell) => cell.screen === id && cell.viewport.id === 'laptop');
+  assert.equal(after('home')?.frame.y, before('home')?.frame.y);
+  for (const id of ['cart', 'ship', 'pay']) assert.equal(after(id)?.frame.y, (before(id)?.frame.y ?? 0) + 500, `${id} moved by the header`);
+  assert.equal(after('checkout')?.frame.y, (before('checkout')?.frame.y ?? 0) + 500);
+  const head = spaced.heads.get('cart');
+  assert.ok(head);
+  assert.equal(head.height, 500);
+  assert.equal(head.y + head.height, after('cart')?.label.y);
+  assert.equal(spaced.heads.has('ship'), false, 'a later step has no header of its own');
+});
+
+test('a direction row whose original is a paused step gets the paused line\'s room on top of its header', () => {
+  const list = [cart, ship, member('ship-a', 'ship', 'A', 'Bold'), pay];
+  const plan = planWall(list, VIEWPORTS, NO_CHOICES);
+  const placed = layoutWall(wallRows(list, plan), VIEWPORTS);
+  const spaced = spaceGroupRows(placed, plan, DIRECTION_HEAD_ROOM, DIRECTION_LINE_ROOM, PAUSED_LINE_ROOM);
+  assert.equal(spaced.heads.get('ship')?.height, DIRECTION_HEAD_ROOM + PAUSED_LINE_ROOM);
+  const payBefore = placed.artboards.find((cell) => cell.screen === 'pay' && cell.viewport.id === 'laptop');
+  const payAfter = spaced.layout.artboards.find((cell) => cell.screen === 'pay' && cell.viewport.id === 'laptop');
+  assert.equal(payAfter?.frame.y, (payBefore?.frame.y ?? 0) + DIRECTION_HEAD_ROOM + PAUSED_LINE_ROOM);
+});
+
+test('headRoomFor keeps the base room without a flow, whatever the wall\'s width', () => {
+  assert.equal(headRoomFor({ base: DIRECTION_HEAD_ROOM, compact: false, wallWidth: 40_000, hasFlows: false }), DIRECTION_HEAD_ROOM);
+  assert.equal(headRoomFor({ base: DIRECTION_HEAD_ROOM_RAIL, compact: true, wallWidth: 40_000, hasFlows: false }), DIRECTION_HEAD_ROOM_RAIL);
+});
+
+test('headRoomFor grows with a flow wall\'s width so the header keeps its screen px at Fit', () => {
+  // A 12-step laptop flow on the page: 12 × 1280 + 11 × 96 = 16,416 px wide; Fit gives about 1200 / 16416 of that.
+  const page = headRoomFor({ base: DIRECTION_HEAD_ROOM, compact: false, wallWidth: 16_416, hasFlows: true });
+  assert.equal(page, Math.ceil((70 * 16_416) / 1200));
+  assert.ok(page * (1200 / 16_416) >= 70, 'at Fit the room is at least 70 screen px');
+  const rail = headRoomFor({ base: DIRECTION_HEAD_ROOM_RAIL, compact: true, wallWidth: 5_408, hasFlows: true });
+  assert.equal(rail, Math.ceil((96 * 5_408) / 272));
+});
+
+test('headRoomFor never goes below the base, and a wall with no width keeps the base', () => {
+  assert.equal(headRoomFor({ base: DIRECTION_HEAD_ROOM, compact: false, wallWidth: 2_000, hasFlows: true }), DIRECTION_HEAD_ROOM);
+  assert.equal(headRoomFor({ base: DIRECTION_HEAD_ROOM_RAIL, compact: true, wallWidth: 1_000, hasFlows: true }), DIRECTION_HEAD_ROOM_RAIL);
+  assert.equal(headRoomFor({ base: 360, compact: false, wallWidth: 0, hasFlows: true }), 360);
+  assert.equal(headRoomFor({ base: 360, compact: false, wallWidth: Number.NaN, hasFlows: true }), 360);
+});
+
+test('moving a flow takes its steps along in order, next to each other, even when the agent split them', () => {
+  const order = ['cart', 'home', 'ship', 'pay', 'checkout'];
+  const list = [cart, home, ship, pay, checkout];
+  const plan = planWall(list, VIEWPORTS, NO_CHOICES);
+  const rowIds = wallRowPlans(list, plan).map(rowIdOf);
+  assert.deepEqual(rowIds, ['cart', 'home', 'checkout']);
+  assert.deepEqual(moveRowToGap(order, rowIds, 'cart', new Set(rowScreenIdsOf(plan, 'cart')), 3), ['home', 'checkout', 'cart', 'ship', 'pay']);
+  assert.deepEqual(moveRowToGap(order, rowIds, 'home', new Set(['home']), 0), ['home', 'cart', 'ship', 'pay', 'checkout'], 'a row moved above the flow gathers it too');
 });

@@ -23,7 +23,9 @@ import { openMenu } from '../components/kit.ts';
 import { flows, guestHost, store } from '../guest.ts';
 import { askRequestToast, askTarget } from '../model/ask-bar-model.ts';
 import { agentIsWorking } from '../model/edit-text-model.ts';
-import { directionsOffReason, moveRowToGap, planDirections, type DirectionPlan } from '../model/directions-model.ts';
+import { NO_CHOICES, planWall, rowScreenIdsOf, wallRowPlans, type WallPlan } from '../../shared/wall-rows.ts';
+import { directionsOffReason, moveRowToGap, rowIdOf } from '../model/directions-model.ts';
+import { flowCapReason } from '../model/flow-rows-model.ts';
 import { directionsRoom, newScreenRoom, screenMenu, shiftOrder, type ScreenGate } from '../model/screens-model.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
 import { undoSlotFor } from './feature-undo.ts';
@@ -110,32 +112,45 @@ export const mount: FeatureMount = (ctx) => {
 
   const titleOf = (id: string): string => ctx.detail().design.screens.find((screen) => screen.id === id)?.title ?? id;
 
+  /**
+   * The rows of the current list: a direction is not a row of its own (§6.3) and neither is a flow's later step, so a row's
+   * neighbours skip them. The sizes rows are shown at do not matter here, so no saved choice is read.
+   */
+  const wallPlan = (): WallPlan => {
+    const { design } = ctx.detail();
+    return planWall(design.screens, design.viewports, NO_CHOICES);
+  };
+
+  /** The wall's row ids, top to bottom. */
+  const rowIdsOf = (plan: WallPlan): string[] => wallRowPlans(ctx.detail().design.screens, plan).map(rowIdOf);
+
+  /** What a move of this row is called when it fails: a flow by its name, anything else by its screen. */
+  const moveFailTitle = (id: string, plan: WallPlan = wallPlan()): string => {
+    const flow = plan.flows.rows.get(id);
+    return flow === undefined ? `Couldn’t move ${titleOf(id)}` : `Couldn’t move the ${flow.name} flow`;
+  };
+
   const reorder = (move: ScreenMove, failTitle: string): void => {
     const stamp = stampOrNotice(failTitle);
     if (stamp === null) return;
     void run(move.id, { request: { op: 'reorder', screens: stamp, order: move.order }, failTitle, reveal: () => move.id });
   };
 
-  /** The direction rows of the current list: a direction is not a row of its own (§6.3), so a row's neighbours skip them. */
-  const directionPlan = (): DirectionPlan => {
-    const { design } = ctx.detail();
-    return planDirections(design.screens, design.viewports, () => undefined);
-  };
-
   const shift = (id: string, direction: 'up' | 'down'): void => {
     const { screens } = ctx.detail().design;
     const ids = screens.map((screen) => screen.id);
-    const plan = directionPlan();
+    const plan = wallPlan();
     let order: string[] | null;
-    if (plan.rows.size === 0) order = shiftOrder(ids, id, direction);
+    if (plan.directions.rows.size === 0 && plan.flows.rows.size === 0) order = shiftOrder(ids, id, direction);
     else {
-      // A row that has directions takes them along, and a move passes over other rows' directions.
-      const rowIds = ids.filter((one) => !plan.memberOf.has(one));
+      // A row that has directions takes them along, a flow its steps (in their order, next to each other), and a move passes
+      // over other rows' directions and steps.
+      const rowIds = rowIdsOf(plan);
       const at = rowIds.indexOf(id);
-      const moving = new Set([id, ...(plan.rows.get(id)?.members.map((member) => member.id) ?? [])]);
+      const moving = new Set(rowScreenIdsOf(plan, id));
       order = at < 0 ? null : moveRowToGap(ids, rowIds, id, moving, direction === 'up' ? at - 1 : at + 2);
     }
-    if (order !== null) reorder({ id, order }, `Couldn’t move ${titleOf(id)}`);
+    if (order !== null) reorder({ id, order }, moveFailTitle(id, plan));
   };
 
   const duplicate = (id: string): void => {
@@ -179,7 +194,10 @@ export const mount: FeatureMount = (ctx) => {
     closeAskBox();
     const facts = () => {
       const { design } = ctx.detail();
-      const last = design.screens[design.screens.length - 1];
+      // The new screen goes after the wall's last row: a flow's last step, a direction row's original, or the screen.
+      const rows = wallRowPlans(design.screens, wallPlan());
+      const lastRow = rows[rows.length - 1];
+      const last = lastRow === undefined ? undefined : lastRow.kind === 'screen' ? lastRow.screen : lastRow.kind === 'directions' ? lastRow.row.root : lastRow.row.steps[lastRow.row.steps.length - 1];
       return { title: design.title, after: last?.title ?? null, free: Math.max(0, SCREENS_MAX - design.screens.length) };
     };
     const box = openAskPopover({
@@ -214,13 +232,13 @@ export const mount: FeatureMount = (ctx) => {
 
   // ---------------------------------------------------------------- wall events
 
-  const offMenu = wall.onScreenMenu(({ screenId, anchor }) => {
+  const offMenu = wall.onScreenMenu(({ screenId, anchor, part }) => {
     const detail = ctx.detail();
     const screens = detail.design.screens;
     const index = screens.findIndex((screen) => screen.id === screenId);
     if (index < 0) return;
-    const plan = directionPlan();
-    const rowIds = screens.filter((screen) => !plan.memberOf.has(screen.id)).map((screen) => screen.id);
+    const plan = wallPlan();
+    const rowIds = rowIdsOf(plan);
     const menu = screenMenu({
       ...gate(),
       index,
@@ -229,7 +247,9 @@ export const mount: FeatureMount = (ctx) => {
       rowCount: rowIds.length,
       hasFile: detail.files.screens[screenId]?.exists === true,
       agentWorking: agentWorking(),
-      directionsOff: directionsOffReason(screenId, plan, titleOf),
+      directionsOff: directionsOffReason(screenId, plan.directions, titleOf),
+      part: part ?? 'whole',
+      flowCap: flowCapReason(screens, screenId),
     });
     openMenu(
       anchor,
@@ -245,7 +265,7 @@ export const mount: FeatureMount = (ctx) => {
   });
 
   const offGhost = wall.onGhost((anchor) => askForScreen(anchor));
-  const offReorder = wall.onReorder((move) => reorder(move, `Couldn’t move ${titleOf(move.id)}`));
+  const offReorder = wall.onReorder((move) => reorder(move, moveFailTitle(move.id)));
 
   // An old version on show: asking the agent about the current screens is off, so the box goes.
   const offViewing = ctx.onViewing(() => {
