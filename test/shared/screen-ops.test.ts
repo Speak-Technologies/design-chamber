@@ -6,12 +6,16 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { normalizeDesign } from '../../src/shared/design-json.ts';
-import { SCREEN_ID_PATTERN, SCREENS_MAX, TITLE_MAX } from '../../src/shared/limits.ts';
+import { FLOW_STEPS_MAX, SCREEN_ID_PATTERN, SCREENS_MAX, TITLE_MAX } from '../../src/shared/limits.ts';
 import {
+  collapseFlowSteps,
   copyTitle,
   describeMove,
   directionGroups,
   duplicateRaw,
+  FLOW_CAP_MESSAGE,
+  flowGroups,
+  flowRowGroups,
   freeCopyId,
   listedSlots,
   removeRaw,
@@ -114,6 +118,40 @@ describe('describeMove with direction rows (KI-21)', () => {
   });
 });
 
+describe('collapseFlowSteps (flow rows: a flow moves as one row, named by its first step)', () => {
+  const groups = [{ steps: [{ id: 'cart' }, { id: 'shipping' }, { id: 'payment' }] }, { steps: [{ id: 'sign-in' }, { id: 'welcome' }] }];
+
+  test('keeps each flow\'s first step and every other id, in order', () => {
+    assert.deepEqual(collapseFlowSteps(['home', 'cart', 'shipping', 'payment', 'account', 'sign-in', 'welcome'], groups), ['home', 'cart', 'account', 'sign-in']);
+    assert.deepEqual(collapseFlowSteps(['shipping', 'home', 'cart'], groups), ['home', 'cart'], 'a later step drops wherever it sits');
+    assert.deepEqual(collapseFlowSteps(['a', 'b'], []), ['a', 'b']);
+  });
+
+  test('with describeMove it names the moved flow by its first step, also when the flow lands last or above another flow', () => {
+    const before = ['home', 'cart', 'shipping', 'payment', 'account'];
+    assert.deepEqual(describeMove(collapseFlowSteps(before, groups), collapseFlowSteps(['home', 'account', 'cart', 'shipping', 'payment'], groups)), { moved: 'cart', above: null });
+    const later = ['home', 'account', 'cart', 'shipping', 'payment'];
+    assert.deepEqual(describeMove(collapseFlowSteps(later, groups), collapseFlowSteps(['cart', 'shipping', 'payment', 'home', 'account'], groups)), { moved: 'cart', above: 'home' });
+    assert.deepEqual(describeMove(collapseFlowSteps(before, groups), collapseFlowSteps(['home', 'cart', 'shipping', 'payment', 'account'], groups)), null, 'nothing moved');
+  });
+});
+
+describe('flowRowGroups', () => {
+  const design = (screens: JsonValue[]) => normalizeDesign({ kind: 'canvas', screens }, { kind: 'canvas', fallbackTitle: 'x', fallbackTime: '2026-11-11T00:00:00.000Z' }).design.screens;
+
+  test('every flow the wall draws as a row; a paused flow (a step with directions) is left out', () => {
+    const screens = design([
+      { id: 'cart', flow: 'Checkout' },
+      { id: 'shipping', flow: 'checkout' },
+      { id: 'sign-in', flow: 'Onboarding' },
+      { id: 'welcome', flow: 'Onboarding' },
+      { id: 'welcome-b', direction: { of: 'welcome', letter: 'B', name: 'Bold' } },
+    ]);
+    assert.deepEqual(flowRowGroups(screens).map((group) => [group.name, group.steps.map((step) => step.id)]), [['Checkout', ['cart', 'shipping']]]);
+    assert.equal(flowGroups(screens).length, 2, 'the paused flow keeps its marks');
+  });
+});
+
 describe('freeCopyId', () => {
   test('<id>-copy, then -copy-2, -copy-3…', () => {
     assert.equal(freeCopyId('home', new Set(['home'])), 'home-copy');
@@ -161,6 +199,30 @@ describe('the copy and removal', () => {
       'junk',
     ]);
     assert.equal(duplicateRaw(raw, 'nope', 'nope-copy', 'x'), null);
+  });
+
+  test('duplicateRaw drops the flow mark unless keepFlow, so only a step\'s copy joins its flow as the next step', () => {
+    const raw: JsonValue[] = [
+      { id: 'cart', title: 'Cart', flow: 'Checkout' },
+      { id: 'shipping', title: 'Shipping', flow: 'Checkout' },
+      { id: 'account', title: 'Account' },
+    ];
+    assert.deepEqual(duplicateRaw(raw, 'cart', 'cart-copy', 'Cart copy', { keepFlow: true }), [
+      raw[0],
+      { id: 'cart-copy', title: 'Cart copy', flow: 'Checkout', file: 'screens/cart-copy.html' },
+      raw[1],
+      raw[2],
+    ]);
+    assert.deepEqual(duplicateRaw(raw, 'cart', 'cart-copy', 'Cart copy')?.[1], { id: 'cart-copy', title: 'Cart copy', file: 'screens/cart-copy.html' }, 'no keepFlow: no mark');
+    assert.deepEqual(duplicateRaw(raw, 'cart', 'cart-copy', 'Cart copy', { keepFlow: false })?.[1], { id: 'cart-copy', title: 'Cart copy', file: 'screens/cart-copy.html' });
+    const direction: JsonValue[] = [{ id: 'home', title: 'Home' }, { id: 'home-b', title: 'Home B', flow: 'Checkout', direction: { of: 'home', letter: 'B', name: 'Bold' } }];
+    assert.deepEqual(duplicateRaw(direction, 'home-b', 'home-b-copy', 'Home B copy', { keepFlow: true })?.[2], { id: 'home-b-copy', title: 'Home B copy', flow: 'Checkout', file: 'screens/home-b-copy.html' }, 'keepFlow is the caller\'s call; the direction mark always goes');
+    assert.deepEqual(raw[0], { id: 'cart', title: 'Cart', flow: 'Checkout' }, 'the input is not touched');
+  });
+
+  test('FLOW_CAP_MESSAGE names the step cap in plain words', () => {
+    assert.equal(FLOW_CAP_MESSAGE, `A flow holds up to ${FLOW_STEPS_MAX} steps.`);
+    assert.equal(FLOW_CAP_MESSAGE, 'A flow holds up to 12 steps.');
   });
 
   test('removeRaw drops every entry carrying a named id (a hidden duplicate must not come back as the screen); the rest stays', () => {

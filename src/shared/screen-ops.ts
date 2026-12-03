@@ -2,16 +2,16 @@
 // reorder, duplicate, move to trash and keep a direction, over the RAW `screens` value of
 // design.json. Raw, because the agent owns that list (§5.1): every entry the normaliser drops
 // (an invalid id, a wrong file, a duplicate, one past the cap) and every key Design Chamber does
-// not know (direction marks included) stays exactly as the agent wrote it.
+// not know (direction and flow marks included) stays exactly as the agent wrote it.
 //
 // Nothing here touches the disk; the service's op module (`src/service/edits/ops-screens.ts`)
 // reads, checks stamps and hands the results to the pipeline.
 
-import { directionGroups, normalizeDesign, screenFileOf } from './design-json.ts';
-import { SCREEN_ID_PATTERN, SCREENS_MAX, TITLE_MAX } from './limits.ts';
-import type { JsonObject, JsonValue } from './types.ts';
+import { directionGroups, flowGroups, normalizeDesign, screenFileOf } from './design-json.ts';
+import { FLOW_STEPS_MAX, SCREEN_ID_PATTERN, SCREENS_MAX, TITLE_MAX } from './limits.ts';
+import type { JsonObject, JsonValue, Screen } from './types.ts';
 
-export { directionGroups };
+export { directionGroups, flowGroups };
 
 // ---- sentences (§2.8, §5.5) ----
 
@@ -21,6 +21,7 @@ export const DESIGN_JSON_UNREADABLE_MESSAGE = "design.json can't be read right n
 export const SCREEN_LIST_UNREADABLE_MESSAGE = "The screen list in design.json can't be read. Ask the agent to fix it.";
 export const PAGE_HAS_NO_SCREENS_MESSAGE = 'This design is a page, so it has no screens to change.';
 export const SCREENS_CAP_MESSAGE = `A canvas holds up to ${SCREENS_MAX} screens.`;
+export const FLOW_CAP_MESSAGE = `A flow holds up to ${FLOW_STEPS_MAX} steps.`;
 
 // ---- which raw entries are the listed screens ----
 
@@ -106,6 +107,25 @@ export const describeMove = (
   return fallback;
 };
 
+/**
+ * The flows the wall draws as rows: every flow but a paused one (a step has directions, so its
+ * steps show as ordinary rows until the user keeps one; the same rule as `planWall`).
+ */
+export const flowRowGroups = (screens: readonly Screen[]): ReturnType<typeof flowGroups> => {
+  const withDirections = new Set(directionGroups(screens).map((group) => group.of));
+  return flowGroups(screens).filter((group) => !group.steps.some((step) => withDirections.has(step.id)));
+};
+
+/**
+ * `ids` without every step of a flow but its first: the wall moves a flow as one row, so a move
+ * of the flow reads to `describeMove` as its first step moving. `groups` are the flows drawn as
+ * rows (a paused flow's steps are ordinary rows, so the caller leaves it out).
+ */
+export const collapseFlowSteps = (ids: readonly string[], groups: readonly { steps: readonly { id: string }[] }[]): string[] => {
+  const later = new Set(groups.flatMap((group) => group.steps.slice(1).map((step) => step.id)));
+  return ids.filter((id) => !later.has(id));
+};
+
 // ---- duplicate ----
 
 /** Highest `-copy-n` tried before giving up (the folder would need thousands of copies). */
@@ -134,15 +154,17 @@ export const copyTitle = (title: string): string => `${title.slice(0, TITLE_MAX 
 
 /**
  * The list with a copy of `id`'s raw entry inserted right after it: `id`, `file` and `title`
- * replaced, `direction` removed (marks name the original), every other key kept. Null when `id`
- * is not listed.
+ * replaced, `direction` removed (marks name the original), `flow` removed unless `keepFlow`
+ * (the caller passes it for a step of a valid flow, so the copy becomes the next step), every
+ * other key kept. Null when `id` is not listed.
  */
-export const duplicateRaw = (raw: readonly JsonValue[], id: string, copyId: string, title: string): JsonValue[] | null => {
+export const duplicateRaw = (raw: readonly JsonValue[], id: string, copyId: string, title: string, options: { keepFlow?: boolean } = {}): JsonValue[] | null => {
   const slot = listedSlots(raw).find((one) => one.id === id);
   const source = slot === undefined ? undefined : raw[slot.index];
   if (slot === undefined || source === undefined || !isRecord(source)) return null;
   const copy: JsonObject = { ...structuredClone(source), id: copyId, title, file: screenFileOf(copyId) };
   delete copy.direction;
+  if (options.keepFlow !== true) delete copy.flow;
   return [...raw.slice(0, slot.index + 1), copy, ...raw.slice(slot.index + 1)];
 };
 

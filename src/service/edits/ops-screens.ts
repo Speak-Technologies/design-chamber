@@ -16,13 +16,17 @@ import path from 'node:path';
 import type { FileStamp } from '../../shared/api.ts';
 import { clip, oneLine } from '../../shared/agent/context.ts';
 import { DESIGN_JSON_FILE, parseDesignJsonText, screenFileOf } from '../../shared/design-json.ts';
-import { HAND_EDIT_QUOTE_MAX, SCREENS_MAX } from '../../shared/limits.ts';
+import { FLOW_STEPS_MAX, HAND_EDIT_QUOTE_MAX, SCREENS_MAX } from '../../shared/limits.ts';
 import {
+  collapseFlowSteps,
   copyTitle,
   describeMove,
   DESIGN_JSON_UNREADABLE_MESSAGE,
   directionGroups,
   duplicateRaw,
+  FLOW_CAP_MESSAGE,
+  flowGroups,
+  flowRowGroups,
   freeCopyId,
   listedSlots,
   NO_DESIGN_JSON_MESSAGE,
@@ -33,7 +37,7 @@ import {
   SCREEN_LIST_UNREADABLE_MESSAGE,
   SCREENS_CAP_MESSAGE,
 } from '../../shared/screen-ops.ts';
-import type { JsonValue } from '../../shared/types.ts';
+import type { JsonValue, Screen } from '../../shared/types.ts';
 import type { DesignRecord } from '../context.ts';
 import { ApiError } from '../http.ts';
 import { resolvePlainTarget } from '../paths.ts';
@@ -65,7 +69,8 @@ const quoted = (title: string): string => clip(oneLine(title), HAND_EDIT_QUOTE_M
 
 // ---- reads (every one before any write) ----
 
-type ScreenList = { raw: JsonValue[]; ids: string[]; titleOf: (id: string) => string };
+/** `screens` is the normalised list of this same read: flow and direction facts come from it, never from the older record. */
+type ScreenList = { raw: JsonValue[]; ids: string[]; screens: Screen[]; titleOf: (id: string) => string };
 
 /**
  * design.json's raw screen list, refused unless the design is a canvas with a readable
@@ -79,7 +84,7 @@ const readScreenList = async (record: DesignRecord, dir: string, stamp: string):
     if (codeOf(error) === 'ENOENT') throw new ApiError('invalid', NO_DESIGN_JSON_MESSAGE);
     throw error;
   });
-  const { raw } = parseDesignJsonText(text, { kind: 'canvas', fallbackTitle: record.slug, fallbackTime: record.design.created });
+  const { raw, design } = parseDesignJsonText(text, { kind: 'canvas', fallbackTitle: record.slug, fallbackTime: record.design.created });
   if (raw === null) throw new ApiError('invalid', DESIGN_JSON_UNREADABLE_MESSAGE);
   if (screensStampOf(raw) !== stamp) throw stale();
   const screens = raw.screens;
@@ -89,7 +94,7 @@ const readScreenList = async (record: DesignRecord, dir: string, stamp: string):
   // The record and this read came from two reads of the file: they must agree on the list.
   if (ids.length !== listed.length || ids.some((id, index) => listed[index] !== id)) throw stale();
   const titles = new Map(record.design.screens.map((screen) => [screen.id, screen.title]));
-  return { raw: screens, ids, titleOf: (id) => titles.get(id) ?? id };
+  return { raw: screens, ids, screens: design.screens, titleOf: (id) => titles.get(id) ?? id };
 };
 
 /**
@@ -152,20 +157,36 @@ const planReorder = async ({ record, dir, request }: OpInput<RequestOf<'reorder'
   if (reorderRaw(list.raw, request.order) === null) throw badRequest();
   if (request.order.every((id, index) => list.ids[index] === id)) throw new ApiError('invalid', SAME_ORDER_MESSAGE);
   const step = screensStep(request.screens, list.raw, (raw) => reorderRaw(raw, request.order));
-  // The groups are the wall's rows: the notice names the dragged row and a shown neighbour, never a direction hidden in a row.
-  const move = describeMove(list.ids, request.order, directionGroups(record.design.screens));
+  // The groups are the wall's rows: the notice names the dragged row and a shown neighbour, never
+  // a direction hidden in a row or a later step of a flow. A flow row is named by its first step,
+  // which reads as "the Checkout flow".
+  const flows = flowRowGroups(list.screens);
+  const move = describeMove(collapseFlowSteps(list.ids, flows), collapseFlowSteps(request.order, flows), directionGroups(list.screens));
+  const flowNameOf = new Map(flows.flatMap((group) => (group.steps[0] === undefined ? [] : [[group.steps[0].id, group.name] as const])));
   const title = (id: string): string => quoted(list.titleOf(id));
+  const rowName = (id: string): string => {
+    const flow = flowNameOf.get(id);
+    return flow === undefined ? title(id) : `the ${quoted(flow)} flow`;
+  };
   if (move === null) {
     return { label: 'Screens reordered', steps: [step], ledger: { kind: 'reorder-many', order: request.order.map(title) } };
   }
-  const label = move.above === null ? `Moved ${title(move.moved)} to the end` : `Moved ${title(move.moved)} above ${title(move.above)}`;
-  return { label, steps: [step], ledger: { kind: 'reorder', moved: title(move.moved), above: move.above === null ? null : title(move.above) } };
+  const label = move.above === null ? `Moved ${rowName(move.moved)} to the end` : `Moved ${rowName(move.moved)} above ${rowName(move.above)}`;
+  return { label, steps: [step], ledger: { kind: 'reorder', moved: rowName(move.moved), above: move.above === null ? null : rowName(move.above) } };
 };
 
 const planDuplicate = async ({ record, dir, request }: OpInput<RequestOf<'duplicate'>>): Promise<OpPlan> => {
   const list = await readScreenList(record, dir, request.screens);
   if (!list.ids.includes(request.id)) throw badRequest();
   if (list.ids.length >= SCREENS_MAX) throw new ApiError('invalid', SCREENS_CAP_MESSAGE);
+  // Decided from this read's parse, never from the request: the parser left a mark only on a
+  // step of a valid flow (never a direction, never a step past the cap), so only a step's copy
+  // joins its flow, as the next step.
+  const mark = list.screens.find((screen) => screen.id === request.id)?.flow;
+  const keepFlow = mark !== undefined;
+  if (mark !== undefined && flowGroups(list.screens).some((group) => group.key === mark.key && group.steps.length >= FLOW_STEPS_MAX)) {
+    throw new ApiError('invalid', FLOW_CAP_MESSAGE);
+  }
   const bytes = await readScreenFile(dir, request.id, request.file);
   if (bytes === null) throw stale(); // Unreachable: a stamped file that is absent is stale inside readScreenFile.
   const rawIds = list.raw.flatMap((entry) => (typeof entry === 'object' && entry !== null && !Array.isArray(entry) && typeof entry.id === 'string' ? [entry.id.toLowerCase()] : []));
@@ -173,13 +194,13 @@ const planDuplicate = async ({ record, dir, request }: OpInput<RequestOf<'duplic
   const copyId = freeCopyId(request.id, taken);
   if (copyId === null) throw new ApiError('conflict', NO_COPY_NAME_MESSAGE);
   const title = copyTitle(list.titleOf(request.id));
-  if (duplicateRaw(list.raw, request.id, copyId, title) === null) throw badRequest();
+  if (duplicateRaw(list.raw, request.id, copyId, title, { keepFlow }) === null) throw badRequest();
   const rel = screenFileOf(copyId);
   return {
     label: `Duplicated ${quoted(list.titleOf(request.id))}`,
     steps: [
       { kind: 'create', rel, bytes, undo: { kind: 'create', file: rel, sha: sha256(bytes) } },
-      screensStep(request.screens, list.raw, (raw) => duplicateRaw(raw, request.id, copyId, title)),
+      screensStep(request.screens, list.raw, (raw) => duplicateRaw(raw, request.id, copyId, title, { keepFlow })),
     ],
     ledger: { kind: 'duplicate', screen: quoted(list.titleOf(request.id)), copy: quoted(title), file: rel },
     created: { id: copyId, title },
