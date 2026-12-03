@@ -382,6 +382,11 @@ export const TOKEN_PREVIEW_VALUE_PATTERN = /^[A-Za-z0-9 #%.,()+\-'"/]{1,100}$/;
 export const TOKENS_CSS_MAX_BYTES = 1_000_000;
 /** Characters of a direction mark's name [§6.1]. */
 export const DIRECTION_NAME_MAX = 40;
+/** Characters of a flow mark's name (flow rows §1.3). */
+export const FLOW_NAME_MAX = 40;
+/** Steps in one flow row: fewer is a normal row, more and the rest show as normal rows (flow rows §1.3). */
+export const FLOW_STEPS_MIN = 2;
+export const FLOW_STEPS_MAX = 12;
 
 /** Saved page data per design, in UTF-16 code units of keys plus values (owner 19-7). */
 export const PAGE_STATE_MAX_CHARS = 1_048_576;
