@@ -137,8 +137,18 @@ export type WallDirectionRow = {
   viewport: Viewport;
 };
 
-/** What `layoutWall` lays out: a screen row, or a direction group in the root screen's place. */
-export type WallRow = WallScreen | WallDirectionRow;
+/**
+ * A flow shown as one row (flow rows §3.2): its steps in list order, every cell at `viewport`,
+ * on one line whatever `directionColumns` says (the page and the rail alike, OQ2). A step's own
+ * viewport subset is ignored: the flow is read at one size, like a direction row.
+ */
+export type WallFlowRow = {
+  flow: { steps: readonly WallScreen[] };
+  viewport: Viewport;
+};
+
+/** What `layoutWall` lays out: a screen row, a direction group in the root screen's place, or a flow in its first step's place. */
+export type WallRow = WallScreen | WallDirectionRow | WallFlowRow;
 
 export type WallArtboard = {
   /** `artboardIdOf(screen, viewport.id)`. */
@@ -149,8 +159,8 @@ export type WallArtboard = {
   row: number;
   col: number;
   /**
-   * 0-based line within the row: 0 on every screen row, the grid line on a direction row laid
-   * out with `directionColumns`. `layoutWall` always sets it; absent (the page cell built in
+   * 0-based line within the row: 0 on every screen and flow row, the grid line on a direction row
+   * laid out with `directionColumns`. `layoutWall` always sets it; absent (the page cell built in
    * board-set) reads as 0.
    */
   line?: number;
@@ -186,7 +196,8 @@ export type LayoutOptions = {
   labelHeight?: number;
   /**
    * Cells per line for direction rows: unset keeps them on one row (the page); the rail passes
-   * 2 for its 2×2 grid. A finite value below 1 clamps to one cell per line.
+   * 2 for its 2×2 grid. A finite value below 1 clamps to one cell per line. Flow rows ignore it:
+   * their steps always sit on one line.
    */
   directionColumns?: number;
   /** Size of the "+ Screen" ghost row after the last row; absent draws no ghost. */
@@ -201,13 +212,14 @@ export const artboardBox = (artboard: WallArtboard): Box => ({
 });
 
 /**
- * Rows = screens or direction groups (in order), columns = viewports (in order). Column width =
- * the widest viewport in that column; row height = label + the tallest viewport that row shows.
- * A screen's optional `viewports` subset leaves its other cells empty; a row with no cell is
- * dropped. A direction group lays its cells out at its own viewport, one row by default or a
- * grid of `directionColumns` cells per line, and takes one row index whatever its line count.
- * `options.ghost` adds the "+ Screen" cell after the last row. Without either, the layout is
- * exactly the screen grid.
+ * Rows = screens, direction groups or flows (in order), columns = viewports (in order). Column
+ * width = the widest viewport in that column; row height = label + the tallest viewport that row
+ * shows. A screen's optional `viewports` subset leaves its other cells empty; a row with no cell
+ * is dropped. A direction group lays its cells out at its own viewport, one row by default or a
+ * grid of `directionColumns` cells per line, and takes one row index whatever its line count. A
+ * flow lays its steps on one line at its own viewport whatever `directionColumns` says (OQ2),
+ * and takes one row index. `options.ghost` adds the "+ Screen" cell after the last row. Without
+ * a group, a flow or a ghost, the layout is exactly the screen grid.
  */
 export const layoutWall = (rows: readonly WallRow[], viewports: readonly Viewport[], options: LayoutOptions = {}): WallLayout => {
   const gap = options.gap ?? WALL_GAP;
@@ -251,6 +263,27 @@ export const layoutWall = (rows: readonly WallRow[], viewports: readonly Viewpor
       });
       const lines = Math.floor((cells.length - 1) / columns) + 1;
       y += lines * (lineHeight + gap);
+      row += 1;
+      continue;
+    }
+    if ('flow' in entry) {
+      const { viewport } = entry;
+      // One line whatever directionColumns says (OQ2): a flow reads left to right on the page and the rail alike.
+      entry.flow.steps.forEach((cell, index) => {
+        const left = index * (viewport.width + gap);
+        artboards.push({
+          id: artboardIdOf(cell.id, viewport.id),
+          screen: cell.id,
+          screenTitle: cell.title,
+          viewport,
+          row,
+          col: index,
+          line: 0,
+          label: { x: left, y, width: viewport.width, height: labelHeight },
+          frame: { x: left, y: y + labelHeight, width: viewport.width, height: viewport.height },
+        });
+      });
+      y += labelHeight + viewport.height + gap;
       row += 1;
       continue;
     }
