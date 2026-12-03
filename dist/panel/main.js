@@ -1859,6 +1859,8 @@
   var USER_EDIT_NOTICE_MS = 1e4;
   var TWEAK_VAR_PATTERN = /^--[A-Za-z0-9_-]{1,64}$/;
   var TOKEN_PREVIEW_VALUE_PATTERN = /^[A-Za-z0-9 #%.,()+\-'"/]{1,100}$/;
+  var FLOW_STEPS_MIN = 2;
+  var FLOW_STEPS_MAX = 12;
   var PAGE_STATE_MAX_CHARS = 1048576;
   var PAGE_STATE_CHANGES_MAX = 1e4;
   var PAGE_STATE_FLUSH_MS = 1e3;
@@ -9362,11 +9364,98 @@ ${FILED_BY_YOU}` : "";
     });
   };
 
+  // src/shared/design-json.ts
+  var ENTRY_FILE = "index.html";
+  var VIEWPORT_LAPTOP = Object.freeze({ id: "laptop", label: "Laptop", width: 1280, height: 800 });
+  var VIEWPORT_PHONE = Object.freeze({ id: "phone", label: "Phone", width: 390, height: 844 });
+  var CANONICAL_ORDER = [
+    "version",
+    "kind",
+    "title",
+    "created",
+    "updated",
+    "brief",
+    "sessionId",
+    "projectDirectory",
+    "preset",
+    "entry",
+    "viewports",
+    "screens",
+    "designSystem",
+    "tweaks",
+    "systemChoice",
+    "folderRequest",
+    "comments"
+  ];
+  var KNOWN_FIELDS = new Set(CANONICAL_ORDER);
+  var screenFileOf = (screenId) => `screens/${screenId}.html`;
+  var sharedViewports = (screens, viewports) => viewports.filter((viewport) => screens.every((screen) => screen.viewports === void 0 || screen.viewports.includes(viewport.id)));
+  var flowGroups = (screens) => {
+    const groups = /* @__PURE__ */ new Map();
+    for (const screen of screens) {
+      const mark = screen.flow;
+      if (mark === void 0) continue;
+      const group2 = groups.get(mark.key);
+      if (group2 === void 0) groups.set(mark.key, { key: mark.key, name: mark.name, steps: [screen] });
+      else group2.steps.push(screen);
+    }
+    return [...groups.values()];
+  };
+  var FLOW_WARNING_CODES = Object.freeze({
+    invalid: "invalid-flow",
+    "single-step": "flow-single-step",
+    "too-long": "flow-too-long",
+    "on-direction": "flow-on-direction",
+    split: "flow-split",
+    "no-shared-size": "flow-no-shared-size",
+    paused: "flow-paused"
+  });
+  var FLOW_PROBLEM_BY_CODE = new Map(
+    // Safe: the keys of FLOW_WARNING_CODES are exactly the FlowProblem union (its Record type).
+    Object.entries(FLOW_WARNING_CODES).map(([problem, code]) => [code, problem])
+  );
+  var flowProblemSentence = (problem, facts) => {
+    const screen = facts.screen ?? "?";
+    const name = facts.name === void 0 ? "?" : facts.name.replace(/"/g, "'");
+    const count = facts.count === void 0 ? "?" : String(facts.count);
+    switch (problem) {
+      case "invalid":
+        return `Screen "${screen}" has a flow mark Design Chamber can't read, so it shows as a normal screen.`;
+      case "single-step":
+        return `Flow "${name}" has only one screen, so it shows as a normal screen. Add the other steps or remove the mark.`;
+      case "too-long":
+        return `Flow "${name}" has ${count} steps. Design Chamber shows the first ${FLOW_STEPS_MAX} as the flow and the rest as normal screens.`;
+      case "on-direction":
+        return `Screen "${screen}" is a direction, so its flow mark is ignored. Put the flow mark on the original screen only.`;
+      case "split":
+        return `The steps of flow "${name}" are not next to each other in screens. The wall draws them together where the first step is.`;
+      case "no-shared-size":
+        return `The steps of flow "${name}" have no device size in common, so they show as normal screens.`;
+      case "paused":
+        return `Flow "${name}" shows as separate rows while screen "${screen}" has directions. It comes back when the user keeps one.`;
+    }
+  };
+  var directionGroups = (screens) => {
+    const groups = /* @__PURE__ */ new Map();
+    for (const screen of screens) {
+      if (screen.direction === void 0) continue;
+      const members = groups.get(screen.direction.of);
+      if (members === void 0) groups.set(screen.direction.of, [screen]);
+      else members.push(screen);
+    }
+    return [...groups.entries()].map(([of, members]) => ({
+      of,
+      members: [...members].sort((a, b) => (a.direction?.letter ?? "").localeCompare(b.direction?.letter ?? ""))
+    }));
+  };
+
   // src/ui/model/design-warnings-model.ts
+  var NOT_IN_BAND = /* @__PURE__ */ new Set([FLOW_WARNING_CODES.paused]);
   var WARNING_LINES_SHOWN = 2;
   var warningLines = (warnings) => {
     const all = [];
     for (const warning of warnings) {
+      if (NOT_IN_BAND.has(warning.code)) continue;
       const message = warning.message.trim();
       if (message !== "" && !all.includes(message)) all.push(message);
     }
@@ -10091,6 +10180,26 @@ ${FILED_BY_YOU}` : "";
         row2 += 1;
         continue;
       }
+      if ("flow" in entry) {
+        const { viewport } = entry;
+        entry.flow.steps.forEach((cell, index) => {
+          const left = index * (viewport.width + gap);
+          artboards.push({
+            id: artboardIdOf(cell.id, viewport.id),
+            screen: cell.id,
+            screenTitle: cell.title,
+            viewport,
+            row: row2,
+            col: index,
+            line: 0,
+            label: { x: left, y, width: viewport.width, height: labelHeight },
+            frame: { x: left, y: y + labelHeight, width: viewport.width, height: viewport.height }
+          });
+        });
+        y += labelHeight + viewport.height + gap;
+        row2 += 1;
+        continue;
+      }
       const screen = entry;
       const shown = new Set(screen.viewports ?? viewports.map((viewport) => viewport.id));
       const cells = viewports.map((viewport, col) => ({ viewport, col })).filter(({ viewport }) => shown.has(viewport.id));
@@ -10124,50 +10233,69 @@ ${FILED_BY_YOU}` : "";
     return ghost === void 0 ? { artboards, bounds } : { artboards, ghost, bounds };
   };
 
-  // src/shared/design-json.ts
-  var ENTRY_FILE = "index.html";
-  var VIEWPORT_LAPTOP = Object.freeze({ id: "laptop", label: "Laptop", width: 1280, height: 800 });
-  var VIEWPORT_PHONE = Object.freeze({ id: "phone", label: "Phone", width: 390, height: 844 });
-  var CANONICAL_ORDER = [
-    "version",
-    "kind",
-    "title",
-    "created",
-    "updated",
-    "brief",
-    "sessionId",
-    "projectDirectory",
-    "preset",
-    "entry",
-    "viewports",
-    "screens",
-    "designSystem",
-    "tweaks",
-    "systemChoice",
-    "folderRequest",
-    "comments"
-  ];
-  var KNOWN_FIELDS = new Set(CANONICAL_ORDER);
-  var screenFileOf = (screenId) => `screens/${screenId}.html`;
-  var directionGroups = (screens) => {
-    const groups = /* @__PURE__ */ new Map();
-    for (const screen of screens) {
-      if (screen.direction === void 0) continue;
-      const members = groups.get(screen.direction.of);
-      if (members === void 0) groups.set(screen.direction.of, [screen]);
-      else members.push(screen);
-    }
-    return [...groups.entries()].map(([of, members]) => ({
-      of,
-      members: [...members].sort((a, b) => (a.direction?.letter ?? "").localeCompare(b.direction?.letter ?? ""))
-    }));
+  // src/shared/wall-rows.ts
+  var rowViewports = (root, viewports) => {
+    const own = root.viewports === void 0 ? viewports : viewports.filter((viewport) => root.viewports?.includes(viewport.id));
+    return own.length > 0 ? [...own] : [...viewports];
   };
-
-  // src/shared/screen-ops.ts
-  var NO_DESIGN_JSON_MESSAGE = "This design has no design.json yet, so its screens can't be changed here.";
-  var DESIGN_JSON_UNREADABLE_MESSAGE = "design.json can't be read right now. Ask the agent to fix it.";
-  var SCREEN_LIST_UNREADABLE_MESSAGE = "The screen list in design.json can't be read. Ask the agent to fix it.";
-  var SCREENS_CAP_MESSAGE = `A canvas holds up to ${SCREENS_MAX} screens.`;
+  var pickViewport = (options, chosen) => options.find((viewport) => viewport.id === chosen) ?? options[0] ?? null;
+  var planDirections = (screens, viewports, chosen) => {
+    const plan = { rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map() };
+    const byId = new Map(screens.map((screen) => [screen.id, screen]));
+    for (const group2 of directionGroups(screens)) {
+      const root = byId.get(group2.of);
+      if (root === void 0) continue;
+      const options = rowViewports(root, viewports);
+      const viewport = pickViewport(options, chosen(group2.of));
+      if (viewport === null) continue;
+      plan.rows.set(root.id, { root, members: group2.members, viewport, options });
+      for (const member of group2.members) plan.memberOf.set(member.id, root.id);
+    }
+    return plan;
+  };
+  var NO_CHOICES = { direction: () => void 0, flow: () => void 0 };
+  var planWall = (screens, viewports, chosen) => {
+    const directions = planDirections(screens, viewports, chosen.direction);
+    const flows2 = { rows: /* @__PURE__ */ new Map(), stepOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() };
+    for (const group2 of flowGroups(screens)) {
+      const first = group2.steps[0];
+      if (first === void 0) continue;
+      const pausedSteps = group2.steps.filter((step) => directions.rows.has(step.id));
+      if (pausedSteps.length > 0) {
+        for (const step of pausedSteps) flows2.paused.set(step.id, { name: group2.name });
+        continue;
+      }
+      if (group2.steps.length < FLOW_STEPS_MIN) continue;
+      const options = sharedViewports(group2.steps, viewports);
+      const viewport = pickViewport(options, chosen.flow(group2.key));
+      if (viewport === null) continue;
+      flows2.rows.set(first.id, { key: group2.key, name: group2.name, steps: group2.steps, viewport, options });
+      for (const step of group2.steps) flows2.stepOf.set(step.id, first.id);
+    }
+    return { directions, flows: flows2 };
+  };
+  var wallRowPlans = (screens, plan) => {
+    const rows = [];
+    for (const screen of screens) {
+      if (plan.directions.memberOf.has(screen.id)) continue;
+      const flow = plan.flows.rows.get(screen.id);
+      if (flow !== void 0) {
+        rows.push({ kind: "flow", row: flow });
+        continue;
+      }
+      if (plan.flows.stepOf.has(screen.id)) continue;
+      const direction = plan.directions.rows.get(screen.id);
+      rows.push(direction === void 0 ? { kind: "screen", screen } : { kind: "directions", row: direction });
+    }
+    return rows;
+  };
+  var rowScreenIdsOf = (plan, rowId) => {
+    const flow = plan.flows.rows.get(rowId);
+    if (flow !== void 0) return flow.steps.map((step) => step.id);
+    const direction = plan.directions.rows.get(rowId);
+    if (direction !== void 0) return [direction.root.id, ...direction.members.map((member) => member.id)];
+    return [rowId];
+  };
 
   // src/shared/agent/screen-asks.ts
   var title = (text) => `"${clip(oneLine(text), TITLE_MAX).replace(/"/g, "'")}"`;
@@ -10193,11 +10321,20 @@ ${FILED_BY_YOU}` : "";
     ].join("\n");
   };
 
+  // src/shared/screen-ops.ts
+  var NO_DESIGN_JSON_MESSAGE = "This design has no design.json yet, so its screens can't be changed here.";
+  var DESIGN_JSON_UNREADABLE_MESSAGE = "design.json can't be read right now. Ask the agent to fix it.";
+  var SCREEN_LIST_UNREADABLE_MESSAGE = "The screen list in design.json can't be read. Ask the agent to fix it.";
+  var SCREENS_CAP_MESSAGE = `A canvas holds up to ${SCREENS_MAX} screens.`;
+  var FLOW_CAP_MESSAGE = `A flow holds up to ${FLOW_STEPS_MAX} steps.`;
+
   // src/ui/model/screens-model.ts
   var VIEWING_REASON = "You're viewing an old version.";
   var FIRST_SCREEN_REASON = "This is the first screen.";
   var LAST_SCREEN_REASON = "This is the last screen.";
   var NO_FILE_REASON = "Nothing to copy until the agent writes this screen.";
+  var FIRST_FLOW_REASON = "This flow is already at the top.";
+  var LAST_FLOW_REASON = "This flow is already at the bottom.";
   var screensBlock = (gate) => {
     if (gate.viewing) return VIEWING_REASON;
     if (gate.designJson === "missing") return NO_DESIGN_JSON_MESSAGE;
@@ -10211,17 +10348,22 @@ ${FILED_BY_YOU}` : "";
     const off = (reason) => ({ disabled: true, reason });
     const capped2 = { disabled: true, explainedBy: "foot" };
     const free = Math.max(0, SCREENS_MAX - input.count);
-    const duplicate = block !== null ? off(block) : !input.hasFile ? off(NO_FILE_REASON) : free === 0 ? capped2 : {};
+    const part = input.part ?? "whole";
+    const duplicate = block !== null ? off(block) : !input.hasFile ? off(NO_FILE_REASON) : free === 0 ? capped2 : input.flowCap ? off(input.flowCap) : {};
     const rowIndex = input.rowIndex ?? input.index;
     const rowCount = input.rowCount ?? input.count;
-    const up = block !== null ? off(block) : rowIndex <= 0 ? off(FIRST_SCREEN_REASON) : {};
-    const down = block !== null ? off(block) : rowIndex >= rowCount - 1 ? off(LAST_SCREEN_REASON) : {};
+    const flow = part === "flow";
+    const up = block !== null ? off(block) : rowIndex <= 0 ? off(flow ? FIRST_FLOW_REASON : FIRST_SCREEN_REASON) : {};
+    const down = block !== null ? off(block) : rowIndex >= rowCount - 1 ? off(flow ? LAST_FLOW_REASON : LAST_SCREEN_REASON) : {};
     const trash = block !== null ? off(block) : {};
     const directions = block !== null ? off(block) : input.directionsOff ? off(input.directionsOff) : free < DIRECTIONS_MIN_FREE ? capped2 : {};
-    const items = [
-      { id: "duplicate", label: "Duplicate", ...duplicate },
+    const moves = [
       { id: "up", label: "Move up", ...up },
-      { id: "down", label: "Move down", ...down },
+      { id: "down", label: "Move down", ...down }
+    ];
+    const items = part === "flow" ? moves : [
+      { id: "duplicate", label: "Duplicate", ...duplicate },
+      ...part === "whole" ? moves : [],
       { id: "trash", label: "Move to trash", ...trash },
       { separator: true },
       { id: "directions", label: "Try 3 directions\u2026", ...directions }
@@ -10280,35 +10422,13 @@ ${FILED_BY_YOU}` : "";
   };
 
   // src/ui/model/directions-model.ts
-  var rowViewports = (root, viewports) => {
-    const own = root.viewports === void 0 ? viewports : viewports.filter((viewport) => root.viewports?.includes(viewport.id));
-    return own.length > 0 ? [...own] : [...viewports];
-  };
-  var pickViewport = (options, chosen) => options.find((viewport) => viewport.id === chosen) ?? options[0] ?? null;
-  var planDirections = (screens, viewports, chosen) => {
-    const plan = { rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map() };
-    const byId = new Map(screens.map((screen) => [screen.id, screen]));
-    for (const group2 of directionGroups(screens)) {
-      const root = byId.get(group2.of);
-      if (root === void 0) continue;
-      const options = rowViewports(root, viewports);
-      const viewport = pickViewport(options, chosen(group2.of));
-      if (viewport === null) continue;
-      plan.rows.set(root.id, { root, members: group2.members, viewport, options });
-      for (const member of group2.members) plan.memberOf.set(member.id, root.id);
-    }
-    return plan;
-  };
   var wallScreen = (screen) => ({ id: screen.id, title: screen.title, ...screen.viewports ? { viewports: screen.viewports } : {} });
-  var wallRows = (screens, plan) => {
-    const rows = [];
-    for (const screen of screens) {
-      if (plan.memberOf.has(screen.id)) continue;
-      const row2 = plan.rows.get(screen.id);
-      rows.push(row2 === void 0 ? wallScreen(screen) : { group: { of: wallScreen(row2.root), members: row2.members.map(wallScreen) }, viewport: row2.viewport });
-    }
-    return rows;
-  };
+  var wallRows = (screens, plan) => wallRowPlans(screens, plan).map((entry) => {
+    if (entry.kind === "screen") return wallScreen(entry.screen);
+    if (entry.kind === "directions") return { group: { of: wallScreen(entry.row.root), members: entry.row.members.map(wallScreen) }, viewport: entry.row.viewport };
+    return { flow: { steps: entry.row.steps.map(wallScreen) }, viewport: entry.row.viewport };
+  });
+  var rowIdOf = (entry) => entry.kind === "screen" ? entry.screen.id : entry.kind === "directions" ? entry.row.root.id : entry.row.steps[0]?.id ?? "";
   var directionColumns = (compact) => compact ? 2 : void 0;
   var rowTitle = (title2, count) => `${title2} \xB7 ${count} ${count === 1 ? "direction" : "directions"}`;
   var boardLabel = (screen, viewport) => {
@@ -10367,26 +10487,44 @@ ${FILED_BY_YOU}` : "";
   var DIRECTION_HEAD_ROOM = 360;
   var DIRECTION_HEAD_ROOM_RAIL = 780;
   var DIRECTION_LINE_ROOM = 160;
+  var PAUSED_LINE_ROOM = 140;
+  var PAUSED_LINE_ROOM_RAIL = 340;
+  var HEAD_PX = { page: 70, rail: 96 };
+  var FIT_WIDTH = { page: 1200, rail: 272 };
+  var headRoomFor = (input) => {
+    if (!input.hasFlows || !Number.isFinite(input.wallWidth) || input.wallWidth <= 0) return input.base;
+    const surface = input.compact ? "rail" : "page";
+    return Math.max(input.base, Math.ceil(HEAD_PX[surface] * input.wallWidth / FIT_WIDTH[surface]));
+  };
   var shiftBox = (box, dy) => ({ ...box, y: box.y + dy });
-  var spaceDirectionRows = (layout, plan, headRoom = DIRECTION_HEAD_ROOM, lineRoom = DIRECTION_LINE_ROOM) => {
-    if (plan.rows.size === 0) return { layout, heads: /* @__PURE__ */ new Map() };
-    const isDirection = (cell) => cell.screen !== null && (plan.rows.has(cell.screen) || plan.memberOf.has(cell.screen));
-    const lines = /* @__PURE__ */ new Map();
-    for (const cell of layout.artboards) if (isDirection(cell)) lines.set(cell.row, Math.max(lines.get(cell.row) ?? 1, (cell.line ?? 0) + 1));
+  var spaceGroupRows = (layout, plan, headRoom = DIRECTION_HEAD_ROOM, lineRoom = DIRECTION_LINE_ROOM, pausedRoom = 0) => {
+    const { directions, flows: flows2 } = plan;
+    if (directions.rows.size === 0 && flows2.rows.size === 0) return { layout, heads: /* @__PURE__ */ new Map() };
+    const isGrouped = (cell) => cell.screen !== null && (directions.rows.has(cell.screen) || directions.memberOf.has(cell.screen) || flows2.stepOf.has(cell.screen));
+    const roomOf = (rowId) => headRoom + (rowId !== void 0 && directions.rows.has(rowId) && flows2.paused.has(rowId) ? pausedRoom : 0);
+    const rows = /* @__PURE__ */ new Map();
+    for (const cell of layout.artboards) {
+      if (!isGrouped(cell) || cell.screen === null) continue;
+      const rowId = directions.memberOf.get(cell.screen) ?? flows2.stepOf.get(cell.screen) ?? cell.screen;
+      const known2 = rows.get(cell.row);
+      rows.set(cell.row, { lines: Math.max(known2?.lines ?? 1, (cell.line ?? 0) + 1), room: roomOf(rowId) });
+    }
     const before = (row2) => {
       let total = 0;
-      for (const [directionRow, count] of lines) if (directionRow < row2) total += headRoom + (count - 1) * lineRoom;
+      for (const [groupRow, entry] of rows) if (groupRow < row2) total += entry.room + (entry.lines - 1) * lineRoom;
       return total;
     };
     const heads = /* @__PURE__ */ new Map();
     const artboards = layout.artboards.map((cell) => {
-      const dy = isDirection(cell) ? before(cell.row) + headRoom + (cell.line ?? 0) * lineRoom : before(cell.row);
+      const own = rows.get(cell.row);
+      const dy = isGrouped(cell) && own !== void 0 ? before(cell.row) + own.room + (cell.line ?? 0) * lineRoom : before(cell.row);
       if (dy === 0) return cell;
       return { ...cell, label: shiftBox(cell.label, dy), frame: shiftBox(cell.frame, dy) };
     });
     for (const cell of artboards) {
-      if (cell.screen === null || !plan.rows.has(cell.screen)) continue;
-      heads.set(cell.screen, { x: cell.label.x, y: cell.label.y - headRoom, width: cell.label.width, height: headRoom });
+      if (cell.screen === null || !(directions.rows.has(cell.screen) || flows2.rows.has(cell.screen))) continue;
+      const room = rows.get(cell.row)?.room ?? headRoom;
+      heads.set(cell.screen, { x: cell.label.x, y: cell.label.y - room, width: cell.label.width, height: room });
     }
     const ghost = layout.ghost === void 0 ? void 0 : { ...layout.ghost, box: shiftBox(layout.ghost.box, before(layout.ghost.row)) };
     const boxes = [...artboards.map(artboardBox), ...heads.values(), ...ghost ? [ghost.box] : []];
@@ -11820,6 +11958,11 @@ ${FILED_BY_YOU}` : "";
     "no-snapshot": "the repo hasn't been read yet.",
     secret: "it would show something shaped like a secret."
   };
+  var WALL_FAILED_REASONS = {
+    "too-large": "the wall is too large for one picture.",
+    time: "it took too long.",
+    write: "it couldn't be saved."
+  };
   var BUILD_PROBLEM_SENTENCES = {
     unreadable: () => "BUILD.json isn't valid JSON.",
     "ticket-unknown": () => "This design system was started from a chat Design Chamber no longer knows. Start it again with /design-system.",
@@ -11876,9 +12019,21 @@ ${FILED_BY_YOU}` : "";
     "render-timeout": { severity: "warning", sentence: (_f, where) => `${where} took too long to render and was skipped.` },
     "render-skipped": { severity: "info", sentence: (f) => skippedSentence(f) },
     "browser-missing": { severity: "info", sentence: () => "No Chrome, Edge or Chromium was found, so nothing was rendered." },
+    // Flow rows (§6.4): the wall picture is a bonus; when it cannot be made the run still succeeds
+    // and this one note says why. A stored finding with no reason reads without guessing one.
+    "wall-picture-failed": {
+      severity: "info",
+      sentence: (f) => f.params?.wall === void 0 ? "The wall picture couldn't be made." : `The wall picture couldn't be made: ${WALL_FAILED_REASONS[f.params.wall]}`
+    },
     "design-json-missing": { severity: "error", sentence: () => "design.json is missing. Write it before the HTML." },
     "design-json-invalid": { severity: "error", sentence: () => "design.json is not valid JSON." },
     "design-json-field": { severity: "warning", sentence: (f) => `design.json: "${f.params?.field ?? "?"}" was ignored.` },
+    // Flow rows (§6.6): the design.json flow warnings, in the same words the design-warnings band
+    // uses (one shared sentence function). Without a valid `flow` param the mark reads as ignored.
+    "design-json-flow": {
+      severity: "warning",
+      sentence: (f) => f.params?.flow === void 0 ? "design.json: a flow mark was ignored." : flowProblemSentence(f.params.flow, { screen: f.screen ?? void 0, name: f.params.flowName, count: f.params.count })
+    },
     "screen-file-missing": { severity: "error", sentence: (f) => `${fileOf(f)} is listed in design.json but does not exist.` },
     "screen-unlisted": { severity: "warning", sentence: (f) => `${fileOf(f)} is not in design.json screens, so the wall does not show it.` },
     "screen-per-viewport": {
@@ -13601,6 +13756,44 @@ ${view2.error.message}` : "";
     return popover;
   };
 
+  // src/ui/model/flow-rows-model.ts
+  var flowRowTitle = (name, count) => `${name} \xB7 ${count} ${count === 1 ? "step" : "steps"}`;
+  var stepLabel = (index, count, screen) => {
+    const number = String(index + 1);
+    return { name: number, detail: screen.title, full: `Step ${number} of ${count}, ${screen.title}` };
+  };
+  var pausedLine = (name) => `Part of ${name}, shown as rows until you keep a direction.`;
+  var flowMenuLabel = (name) => `Actions for the ${name} flow`;
+  var stepMenuLabel = (label) => `Actions for ${label.full}`;
+  var CHEVRON_GAP_MIN = 16;
+  var chevronSpots = (cells, min = CHEVRON_GAP_MIN) => {
+    const spots = [];
+    for (let index = 0; index + 1 < cells.length; index += 1) {
+      const from = cells[index];
+      const to = cells[index + 1];
+      if (from === void 0 || to === void 0) continue;
+      const gap = to.left - from.right;
+      spots.push({ x: (from.right + to.left) / 2, y: from.top + from.height / 2, shown: gap >= min });
+    }
+    return spots;
+  };
+  var showAtForComment = (plan, comment) => {
+    const { screen, viewport } = comment;
+    if (screen === null) return null;
+    const offers = (row2) => row2.viewport.id !== viewport && row2.options.some((option) => option.id === viewport);
+    const direction = plan.directions.rows.get(plan.directions.memberOf.get(screen) ?? screen);
+    if (direction !== void 0) return offers(direction) ? { kind: "directions", of: direction.root.id, viewport } : null;
+    const flow = plan.flows.rows.get(plan.flows.stepOf.get(screen) ?? "");
+    if (flow !== void 0) return offers(flow) ? { kind: "flow", key: flow.key, viewport } : null;
+    return null;
+  };
+  var flowCapReason = (screens, screenId) => {
+    const mark = screens.find((screen) => screen.id === screenId)?.flow;
+    if (mark === void 0) return null;
+    const group2 = flowGroups(screens).find((entry) => entry.key === mark.key);
+    return group2 !== void 0 && group2.steps.length >= FLOW_STEPS_MAX ? FLOW_CAP_MESSAGE : null;
+  };
+
   // src/ui/wall/feature-screens.ts
   var stampOf = (status) => status !== void 0 && status.exists ? { size: status.size, mtime: status.mtime } : null;
   var NEW_SCREEN_TITLE = "What should the new screen show?";
@@ -13662,28 +13855,33 @@ ${view2.error.message}` : "";
       return stamp;
     };
     const titleOf = (id) => ctx.detail().design.screens.find((screen) => screen.id === id)?.title ?? id;
+    const wallPlan = () => {
+      const { design } = ctx.detail();
+      return planWall(design.screens, design.viewports, NO_CHOICES);
+    };
+    const rowIdsOf = (plan) => wallRowPlans(ctx.detail().design.screens, plan).map(rowIdOf);
+    const moveFailTitle = (id, plan = wallPlan()) => {
+      const flow = plan.flows.rows.get(id);
+      return flow === void 0 ? `Couldn\u2019t move ${titleOf(id)}` : `Couldn\u2019t move the ${flow.name} flow`;
+    };
     const reorder = (move, failTitle) => {
       const stamp = stampOrNotice(failTitle);
       if (stamp === null) return;
       void run(move.id, { request: { op: "reorder", screens: stamp, order: move.order }, failTitle, reveal: () => move.id });
     };
-    const directionPlan = () => {
-      const { design } = ctx.detail();
-      return planDirections(design.screens, design.viewports, () => void 0);
-    };
     const shift = (id, direction) => {
       const { screens } = ctx.detail().design;
       const ids = screens.map((screen) => screen.id);
-      const plan = directionPlan();
+      const plan = wallPlan();
       let order;
-      if (plan.rows.size === 0) order = shiftOrder(ids, id, direction);
+      if (plan.directions.rows.size === 0 && plan.flows.rows.size === 0) order = shiftOrder(ids, id, direction);
       else {
-        const rowIds = ids.filter((one) => !plan.memberOf.has(one));
+        const rowIds = rowIdsOf(plan);
         const at = rowIds.indexOf(id);
-        const moving = /* @__PURE__ */ new Set([id, ...plan.rows.get(id)?.members.map((member) => member.id) ?? []]);
+        const moving = new Set(rowScreenIdsOf(plan, id));
         order = at < 0 ? null : moveRowToGap(ids, rowIds, id, moving, direction === "up" ? at - 1 : at + 2);
       }
-      if (order !== null) reorder({ id, order }, `Couldn\u2019t move ${titleOf(id)}`);
+      if (order !== null) reorder({ id, order }, moveFailTitle(id, plan));
     };
     const duplicate = (id) => {
       const failTitle = `Couldn\u2019t duplicate ${titleOf(id)}`;
@@ -13718,7 +13916,9 @@ ${view2.error.message}` : "";
       closeAskBox();
       const facts = () => {
         const { design } = ctx.detail();
-        const last = design.screens[design.screens.length - 1];
+        const rows = wallRowPlans(design.screens, wallPlan());
+        const lastRow = rows[rows.length - 1];
+        const last = lastRow === void 0 ? void 0 : lastRow.kind === "screen" ? lastRow.screen : lastRow.kind === "directions" ? lastRow.row.root : lastRow.row.steps[lastRow.row.steps.length - 1];
         return { title: design.title, after: last?.title ?? null, free: Math.max(0, SCREENS_MAX - design.screens.length) };
       };
       const box = openAskPopover({
@@ -13749,13 +13949,13 @@ ${view2.error.message}` : "";
         onClose: () => void (askBox = null)
       });
     };
-    const offMenu = wall.onScreenMenu(({ screenId, anchor }) => {
+    const offMenu = wall.onScreenMenu(({ screenId, anchor, part }) => {
       const detail = ctx.detail();
       const screens = detail.design.screens;
       const index = screens.findIndex((screen) => screen.id === screenId);
       if (index < 0) return;
-      const plan = directionPlan();
-      const rowIds = screens.filter((screen) => !plan.memberOf.has(screen.id)).map((screen) => screen.id);
+      const plan = wallPlan();
+      const rowIds = rowIdsOf(plan);
       const menu = screenMenu({
         ...gate(),
         index,
@@ -13764,7 +13964,9 @@ ${view2.error.message}` : "";
         rowCount: rowIds.length,
         hasFile: detail.files.screens[screenId]?.exists === true,
         agentWorking: agentWorking(),
-        directionsOff: directionsOffReason(screenId, plan, titleOf)
+        directionsOff: directionsOffReason(screenId, plan.directions, titleOf),
+        part: part ?? "whole",
+        flowCap: flowCapReason(screens, screenId)
       });
       openMenu(
         anchor,
@@ -13779,7 +13981,7 @@ ${view2.error.message}` : "";
       );
     });
     const offGhost = wall.onGhost((anchor) => askForScreen(anchor));
-    const offReorder = wall.onReorder((move) => reorder(move, `Couldn\u2019t move ${titleOf(move.id)}`));
+    const offReorder = wall.onReorder((move) => reorder(move, moveFailTitle(move.id)));
     const offViewing = ctx.onViewing(() => {
       if (ctx.viewing() !== null) closeAskBox();
     });
@@ -15554,6 +15756,8 @@ ${bridge}
 
   // src/ui/wall/board-set.ts
   var LABEL_GAP_MIN = 18;
+  var ARROW_SIZE = 12;
+  var emptyPlan = () => ({ directions: { rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map() }, flows: { rows: /* @__PURE__ */ new Map(), stepOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() } });
   var HEAD_GAP = 6;
   var LABEL_LIFT = 26;
   var toRect = (box) => ({ x: box.x, y: box.y, w: box.width, h: box.height });
@@ -15565,24 +15769,37 @@ ${bridge}
     let syncQueued = false;
     let recent = null;
     let ghost = null;
-    let plan = { rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map() };
+    let plan = emptyPlan();
     let heads = /* @__PURE__ */ new Map();
     const headEls = /* @__PURE__ */ new Map();
+    const arrowEls = /* @__PURE__ */ new Map();
     const values = () => boards.values();
     const directionOf = (board) => {
       const id = board.art.screen?.id;
       if (id === void 0) return null;
-      const row2 = plan.rows.get(id) ?? plan.rows.get(plan.memberOf.get(id) ?? "");
+      const { rows, memberOf } = plan.directions;
+      const row2 = rows.get(id) ?? rows.get(memberOf.get(id) ?? "");
       return row2 === void 0 ? null : { row: row2, current: row2.root.id === id };
     };
+    const flowOf = (board) => {
+      const id = board.art.screen?.id;
+      if (id === void 0) return null;
+      const row2 = plan.flows.rows.get(plan.flows.stepOf.get(id) ?? "");
+      if (row2 === void 0) return null;
+      const index = row2.steps.findIndex((step) => step.id === id);
+      return index < 0 ? null : { row: row2, index };
+    };
+    const flowRowId = (row2) => row2.steps[0]?.id ?? "";
     const isFirstOfRow = (board) => {
       const id = board.art.screen?.id;
       if (id === void 0) return false;
-      if (plan.memberOf.has(id)) return false;
-      if (plan.rows.has(id)) return true;
+      if (plan.directions.memberOf.has(id)) return false;
+      if (plan.directions.rows.has(id)) return true;
+      const flowRow = plan.flows.stepOf.get(id);
+      if (flowRow !== void 0) return flowRow === id;
       return !layout.boards.some((other) => other.screen?.id === id && other.cell.col < board.art.cell.col);
     };
-    const rowScreenIds = (screenId) => /* @__PURE__ */ new Set([screenId, ...plan.rows.get(screenId)?.members.map((member) => member.id) ?? []]);
+    const rowScreenIds = (screenId) => new Set(rowScreenIdsOf(plan, screenId));
     const keepStateOf = (board) => {
       const id = board.art.screen?.id ?? "";
       const detail = ctx.detail;
@@ -15618,14 +15835,17 @@ ${bridge}
       board.label.style.transform = `translate(${x}px, ${y - LABEL_LIFT}px)`;
       board.label.style.width = `${Math.max(0, Math.min(labelWidth(rect, next, current2.scale), Math.max(width, ctx.surfaceSize.w - x - 8)))}px`;
       const direction = directionOf(board);
+      const flow = direction === null ? flowOf(board) : null;
+      const rowId = direction !== null ? direction.row.root.id : flow !== null ? flowRowId(flow.row) : null;
       const line = board.art.cell.line ?? 0;
-      const room = direction === null ? 0 : line > 0 ? DIRECTION_LINE_ROOM : heads.get(direction.row.root.id)?.h ?? 0;
+      const room = rowId === null ? 0 : line > 0 ? DIRECTION_LINE_ROOM : heads.get(rowId)?.h ?? 0;
       const crowded = (board.art.cell.row > 0 || line > 0) && (ARTBOARD_LABEL_HEIGHT + WALL_GAP + room) * current2.scale < LABEL_GAP_MIN;
       board.label.hidden = width < 32 || crowded;
     };
-    const placeHead = (rootId, head) => {
-      const row2 = plan.rows.get(rootId);
-      const current2 = row2 === void 0 ? void 0 : boards.get(artboardIdOf(rootId, row2.viewport.id));
+    const rowViewportOf = (rowId) => (plan.directions.rows.get(rowId) ?? plan.flows.rows.get(rowId))?.viewport;
+    const placeHead = (rowId, head) => {
+      const viewport = rowViewportOf(rowId);
+      const current2 = viewport === void 0 ? void 0 : boards.get(artboardIdOf(rowId, viewport.id));
       if (current2 === void 0) {
         head.root.hidden = true;
         return;
@@ -15635,9 +15855,10 @@ ${bridge}
       const view2 = camera.get();
       const x = view2.x + current2.art.rect.x * view2.scale;
       head.root.style.maxWidth = `${Math.max(0, ctx.surfaceSize.w - x - 8)}px`;
-      const above = heads.get(rootId);
+      const above = heads.get(rowId);
       const room = above === void 0 ? Infinity : (current2.art.rect.y - (above.y - WALL_GAP)) * view2.scale - LABEL_LIFT - HEAD_GAP;
       if (head.root.offsetHeight > room) head.root.dataset.tight = "true";
+      if (head.root.offsetHeight > room) head.root.dataset.tight = "bare";
       if (head.root.offsetHeight > room) {
         head.root.hidden = true;
         return;
@@ -15646,8 +15867,25 @@ ${bridge}
       head.root.style.left = `${x}px`;
       head.root.style.top = `${y}px`;
     };
+    const placeArrows = () => {
+      const view2 = camera.get();
+      for (const [rowId, arrows] of arrowEls) {
+        const row2 = plan.flows.rows.get(rowId);
+        const steps = row2 === void 0 ? [] : row2.steps.map((step) => boards.get(artboardIdOf(step.id, row2.viewport.id)));
+        const cells = steps.flatMap(
+          (board) => board === void 0 ? [] : [{ left: view2.x + board.art.rect.x * view2.scale, right: view2.x + (board.art.rect.x + board.art.rect.w) * view2.scale, top: view2.y + board.art.rect.y * view2.scale, height: board.art.rect.h * view2.scale }]
+        );
+        const spots = cells.length === steps.length ? chevronSpots(cells) : [];
+        arrows.forEach((arrow, index) => {
+          const spot = spots[index];
+          arrow.hidden = spot === void 0 || !spot.shown;
+          if (spot !== void 0) arrow.style.transform = `translate(${Math.round(spot.x - ARROW_SIZE / 2)}px, ${Math.round(spot.y - ARROW_SIZE / 2)}px)`;
+        });
+      }
+    };
     const placeHeads = () => {
-      for (const [rootId, head] of headEls) placeHead(rootId, head);
+      for (const [rowId, head] of headEls) placeHead(rowId, head);
+      placeArrows();
     };
     const paintPlaceholder = (board) => {
       const state = board.main.state();
@@ -15684,8 +15922,16 @@ ${bridge}
       const name = art.screen ? `${art.screen.title} \xB7 ${viewportLabel(art.viewport)}` : viewportLabel(art.viewport);
       const navigated = board.screenId !== (art.screen?.id ?? null);
       const shown = navigated ? ctx.screens().find((s) => s.id === board.screenId)?.title ?? board.screenId ?? "" : art.screen?.title ?? ctx.detail.design.title;
-      const text = directionOf(board) !== null && !navigated && art.screen ? boardLabel(art.screen, art.viewport) : artboardLabel(shown, art.viewport);
-      board.labelText.replaceChildren(h("span", { class: "dc-label-name" }, text.name), h("span", { class: "dc-label-sep", "aria-hidden": "true" }, "\xB7"), h("span", { class: "dc-label-dims" }, text.detail));
+      const flow = !navigated && art.screen ? flowOf(board) : null;
+      const text = directionOf(board) !== null && !navigated && art.screen ? boardLabel(art.screen, art.viewport) : flow !== null && art.screen ? stepLabel(flow.index, flow.row.steps.length, art.screen) : artboardLabel(shown, art.viewport);
+      const spoken = flow !== null ? h("span", { class: "dc-sr-only" }, text.full) : null;
+      const seen = { "aria-hidden": flow !== null ? "true" : null };
+      board.labelText.replaceChildren(
+        ...spoken ? [spoken] : [],
+        h("span", { class: "dc-label-name", ...seen }, text.name),
+        h("span", { class: "dc-label-sep", "aria-hidden": "true" }, "\xB7"),
+        h("span", { class: "dc-label-dims", ...seen }, text.detail)
+      );
       board.labelText.title = text.full;
       board.labelStatus.replaceChildren();
       const state = board.main.state();
@@ -15717,13 +15963,28 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       }
       paintLabelMenu(board);
     };
-    const paintHeadMenu = (head, row2) => {
+    const paintHeadMenu = (head, name) => {
       head.menu.hidden = !(ctx.detail.design.kind === "canvas" && ctx.mode === "edit");
-      const name = `Actions for screen ${row2.root.title}`;
       head.menu.setAttribute("aria-label", name);
       head.menu.title = name;
       if (ctx.screensBusy !== null) head.menu.setAttribute("aria-disabled", "true");
       else head.menu.removeAttribute("aria-disabled");
+    };
+    const paintMenuBusy = (menu) => {
+      if (ctx.screensBusy !== null) menu.setAttribute("aria-disabled", "true");
+      else menu.removeAttribute("aria-disabled");
+    };
+    const paintFlowLabel = (board, screen, flow) => {
+      board.keep.el.hidden = true;
+      delete board.label.dataset.direction;
+      board.label.dataset.flow = "true";
+      const shows = ctx.detail.design.kind === "canvas" && ctx.mode === "edit";
+      board.menu.hidden = !shows;
+      paintMenuBusy(board.menu);
+      const name = stepMenuLabel(stepLabel(flow.index, flow.row.steps.length, screen));
+      board.menu.setAttribute("aria-label", name);
+      board.menu.title = name;
+      board.label.dataset.draggable = shows && flow.index === 0 && !options.compact && !ctx.readOnly() && ctx.screensBusy === null ? "true" : "false";
     };
     const paintDirectionLabel = (board, screen, direction) => {
       const state = keepStateOf(board);
@@ -15740,9 +16001,10 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       if (busy !== null) board.menu.setAttribute("aria-disabled", "true");
       else board.menu.removeAttribute("aria-disabled");
       board.label.dataset.direction = "true";
+      delete board.label.dataset.flow;
       board.label.dataset.draggable = direction.current && onPage && state.shown && !ctx.readOnly() && busy === null ? "true" : "false";
       const head = headEls.get(direction.row.root.id);
-      if (direction.current && head) paintHeadMenu(head, direction.row);
+      if (direction.current && head) paintHeadMenu(head, `Actions for screen ${direction.row.root.title}`);
     };
     const paintLabelMenu = (board) => {
       const screen = board.art.screen;
@@ -15751,12 +16013,19 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         paintDirectionLabel(board, screen, direction);
         return;
       }
+      const flow = screen !== null && !pageMode ? flowOf(board) : null;
+      if (flow !== null && screen !== null) {
+        paintFlowLabel(board, screen, flow);
+        const head = flow.index === 0 ? headEls.get(screen.id) : void 0;
+        if (head) paintHeadMenu(head, flowMenuLabel(flow.row.name));
+        return;
+      }
       board.keep.el.hidden = true;
       delete board.label.dataset.direction;
+      delete board.label.dataset.flow;
       const shows = !pageMode && screen !== null && ctx.detail.design.kind === "canvas" && ctx.mode === "edit" && isFirstOfRow(board);
       board.menu.hidden = !shows;
-      if (ctx.screensBusy !== null) board.menu.setAttribute("aria-disabled", "true");
-      else board.menu.removeAttribute("aria-disabled");
+      paintMenuBusy(board.menu);
       if (screen !== null) {
         const name = `Actions for screen ${screen.title}`;
         board.menu.setAttribute("aria-label", name);
@@ -15792,6 +16061,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
           const screenId = self?.art.screen?.id;
           if (screenId === void 0 || ctx.disposed || ctx.screensBusy !== null) return;
           if (self && directionOf(self) !== null) openKeepMenu(self);
+          else if (self && flowOf(self) !== null) deps.onScreenMenu({ screenId, anchor: menu, part: "step" });
           else deps.onScreenMenu({ screenId, anchor: menu });
         }
       });
@@ -15921,70 +16191,115 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       root.style.width = `${box.w}px`;
       root.style.height = `${box.h}px`;
     };
-    const makeHead = (rootId) => {
+    const makeHead = (rowId, kind, key) => {
       const title2 = h("span", { class: "dc-direction-title" });
+      const paused = h("span", { class: "dc-row-paused", hidden: true });
       const selectHost = h("div", { class: "dc-direction-select" });
+      let self = null;
       const menu = iconBtn({
         icon: "more",
         label: "Actions for screen",
         size: "sm",
         onClick: () => {
-          if (!ctx.disposed && ctx.screensBusy === null) deps.onScreenMenu({ screenId: rootId, anchor: menu });
+          if (ctx.disposed || ctx.screensBusy !== null || self === null) return;
+          deps.onScreenMenu(self.kind === "flow" ? { screenId: rowId, anchor: menu, part: "flow" } : { screenId: rowId, anchor: menu });
         }
       });
       menu.classList.add("dc-label-menu");
-      const root = h("div", { class: "dc-label dc-direction-head", "data-direction-head": rootId }, h("span", { class: "dc-direction-line" }, title2, menu), selectHost);
+      const root = h("div", { class: "dc-label dc-direction-head", "data-row-head": rowId, "data-kind": kind }, h("span", { class: "dc-direction-line" }, title2, menu), selectHost, paused);
       const select = mountSelect(selectHost, {
         label: "Show at",
         value: null,
         options: [],
         onChange: (id) => {
-          options.onDirectionViewport?.(rootId, id);
+          if (self === null) return;
+          if (self.kind === "flow") options.onFlowViewport?.(self.key, id);
+          else options.onDirectionViewport?.(rowId, id);
           rebuild();
           camera.fit();
         }
       });
       ctx.labels.append(root);
-      return { root, title: title2, selectHost, select, menu };
+      self = { kind, key, root, title: title2, paused, selectHost, select, menu };
+      return self;
     };
-    const paintHead = (head, row2) => {
+    const paintShowAt = (head, value, choices) => {
+      head.selectHost.hidden = choices.length < 2;
+      head.select.update({ value: value.id, options: choices.map((viewport) => ({ id: viewport.id, label: viewport.label })) });
+    };
+    const paintDirectionHead = (head, row2) => {
       head.title.textContent = rowTitle(row2.root.title, row2.members.length);
       head.title.title = head.title.textContent;
-      head.selectHost.hidden = row2.options.length < 2;
-      head.select.update({ value: row2.viewport.id, options: row2.options.map((viewport) => ({ id: viewport.id, label: viewport.label })) });
-      paintHeadMenu(head, row2);
+      const paused = plan.flows.paused.get(row2.root.id);
+      head.paused.hidden = paused === void 0;
+      head.paused.textContent = paused === void 0 ? "" : pausedLine(paused.name);
+      paintShowAt(head, row2.viewport, row2.options);
+      paintHeadMenu(head, `Actions for screen ${row2.root.title}`);
+    };
+    const paintFlowHead = (head, row2) => {
+      head.title.textContent = flowRowTitle(row2.name, row2.steps.length);
+      head.title.title = head.title.textContent;
+      head.paused.hidden = true;
+      head.paused.textContent = "";
+      paintShowAt(head, row2.viewport, row2.options);
+      paintHeadMenu(head, flowMenuLabel(row2.name));
     };
     const syncHeads = () => {
-      for (const [rootId, head] of headEls) {
-        if (plan.rows.has(rootId)) continue;
+      for (const [rowId, head] of headEls) {
+        if (plan.directions.rows.has(rowId) || plan.flows.rows.has(rowId)) continue;
         head.select.dispose();
         head.root.remove();
-        headEls.delete(rootId);
+        headEls.delete(rowId);
       }
-      for (const row2 of plan.rows.values()) {
-        let head = headEls.get(row2.root.id);
-        if (head === void 0) {
-          head = makeHead(row2.root.id);
-          headEls.set(row2.root.id, head);
+      const headFor = (rowId, kind, key) => {
+        const known2 = headEls.get(rowId);
+        if (known2 !== void 0) {
+          known2.kind = kind;
+          known2.key = key;
+          known2.root.dataset.kind = kind;
+          return known2;
         }
-        paintHead(head, row2);
+        const made = makeHead(rowId, kind, key);
+        headEls.set(rowId, made);
+        return made;
+      };
+      for (const row2 of plan.directions.rows.values()) paintDirectionHead(headFor(row2.root.id, "directions", row2.root.id), row2);
+      for (const row2 of plan.flows.rows.values()) paintFlowHead(headFor(flowRowId(row2), "flow", row2.key), row2);
+    };
+    const syncArrows = () => {
+      for (const [rowId, arrows] of arrowEls) {
+        const row2 = plan.flows.rows.get(rowId);
+        const want = row2 === void 0 ? 0 : row2.steps.length - 1;
+        while (arrows.length > want) arrows.pop()?.remove();
+        if (want === 0) arrowEls.delete(rowId);
+      }
+      for (const row2 of plan.flows.rows.values()) {
+        const rowId = flowRowId(row2);
+        const arrows = arrowEls.get(rowId) ?? [];
+        while (arrows.length < row2.steps.length - 1) {
+          const arrow = h("span", { class: "dc-flow-arrow", "aria-hidden": "true", hidden: true }, icon2("chevron-right", ARROW_SIZE));
+          ctx.labels.append(arrow);
+          arrows.push(arrow);
+        }
+        arrowEls.set(rowId, arrows);
       }
     };
     const rebuild = () => {
       const { design } = ctx.detail;
       if (pageMode) {
         layout = pageLayout();
-        plan = { rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map() };
+        plan = emptyPlan();
         heads = /* @__PURE__ */ new Map();
       } else {
         const visible = design.viewports.filter((viewport) => !ctx.hidden.has(viewport.id));
-        plan = design.kind === "page" ? { rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map() } : planDirections(design.screens, design.viewports, (of) => options.directionViewport?.(of));
+        plan = design.kind === "page" ? emptyPlan() : planWall(design.screens, design.viewports, { direction: (of) => options.directionViewport?.(of), flow: (key) => options.flowViewport?.(key) });
         const rows = design.kind === "page" ? [{ id: null, title: design.title }] : wallRows(design.screens, plan);
         const first = visible[0];
         const showGhost = first !== void 0 && ghostVisible({ kind: design.kind, mode: ctx.mode, viewing: ctx.readOnly(), count: design.screens.length });
         const columns = directionColumns(options.compact);
         const placed = layoutWall(rows, visible, { ...showGhost ? { ghost: { width: first.width, height: GHOST_HEIGHT } } : {}, ...columns !== void 0 ? { directionColumns: columns } : {} });
-        const spaced = spaceDirectionRows(placed, plan, options.compact ? DIRECTION_HEAD_ROOM_RAIL : DIRECTION_HEAD_ROOM);
+        const headRoom = headRoomFor({ base: options.compact ? DIRECTION_HEAD_ROOM_RAIL : DIRECTION_HEAD_ROOM, compact: options.compact, wallWidth: placed.bounds?.width ?? 0, hasFlows: plan.flows.rows.size > 0 });
+        const spaced = spaceGroupRows(placed, plan, headRoom, DIRECTION_LINE_ROOM, options.compact ? PAUSED_LINE_ROOM_RAIL : PAUSED_LINE_ROOM);
         const wall = spaced.layout;
         heads = new Map([...spaced.heads].map(([id, box]) => [id, toRect(box)]));
         layout = {
@@ -16018,8 +16333,20 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         } else boards.set(art.id, makeBoard(art));
       }
       syncHeads();
+      syncArrows();
       for (const board of boards.values()) paint(board);
       placeHeads();
+    };
+    const showComment = (comment) => {
+      if (pageMode || comment.screen === null) return false;
+      const screenId = comment.screen;
+      if (layout.boards.some((art) => art.screen?.id === screenId && art.viewport.id === comment.viewport)) return false;
+      const change = showAtForComment(plan, comment);
+      if (change === null) return false;
+      if (change.kind === "directions") options.onDirectionViewport?.(change.of, change.viewport);
+      else options.onFlowViewport?.(change.key, change.viewport);
+      rebuild();
+      return true;
     };
     async function load(board) {
       if (!board.live) return;
@@ -16066,11 +16393,14 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       get: (id) => boards.get(id),
       first: () => boards.values().next().value,
       forComment: (comment) => layout.boards.map((art) => boards.get(art.id)).find((candidate) => candidate && candidate.art.screen?.id === (comment.screen ?? void 0) && candidate.art.viewport.id === comment.viewport) ?? [...boards.values()].find((candidate) => comment.screen === null && candidate.art.viewport.id === comment.viewport),
+      showComment,
       bounds: () => layout.bounds,
       rows: () => {
         const rows = [];
         for (const screen of ctx.screens()) {
-          if (plan.memberOf.has(screen.id)) continue;
+          if (plan.directions.memberOf.has(screen.id)) continue;
+          const flowRow = plan.flows.stepOf.get(screen.id);
+          if (flowRow !== void 0 && flowRow !== screen.id) continue;
           const ids = rowScreenIds(screen.id);
           const own = layout.boards.filter((art) => art.screen !== null && ids.has(art.screen.id));
           if (own.length === 0) continue;
@@ -16089,6 +16419,10 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         return { x: left, y: top, w: Math.max(...own.map((art) => art.rect.x + art.rect.w)) - left, h: Math.max(...own.map((art) => art.rect.y + art.rect.h)) - top };
       },
       rowScreenIds,
+      flowRowOf: (rowId) => {
+        const row2 = plan.flows.rows.get(rowId);
+        return row2 === void 0 ? null : { name: row2.name, steps: row2.steps.length };
+      },
       isFirstOfRow,
       rebuild,
       load,
@@ -16125,6 +16459,8 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
           head.root.remove();
         }
         headEls.clear();
+        for (const arrows of arrowEls.values()) for (const arrow of arrows) arrow.remove();
+        arrowEls.clear();
         ghost?.root.remove();
         ghost = null;
       }
@@ -17277,7 +17613,8 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
     };
     const startDrag = (current2, board) => {
       const screen = board.art.screen;
-      current2.chip = h("div", { class: "dc-drag-chip", "aria-hidden": "true" }, h("strong", null, screen?.title ?? ""), h("span", null, board.art.viewport.label));
+      const flow = deps.boards.flowRowOf(current2.id);
+      current2.chip = flow ? h("div", { class: "dc-drag-chip", "aria-hidden": "true" }, h("strong", null, `${flow.name} flow`), h("span", null, `${flow.steps} steps`)) : h("div", { class: "dc-drag-chip", "aria-hidden": "true" }, h("strong", null, screen?.title ?? ""), h("span", null, board.art.viewport.label));
       current2.line = h("div", { class: "dc-drop", "aria-hidden": "true", hidden: true });
       ctx.overlay.append(current2.chip);
       ctx.world.append(current2.line);
@@ -17625,7 +17962,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
           }, 200);
           return;
         }
-        const board = boards.forComment(comment);
+        const board = boards.forComment(comment) ?? (boards.showComment(comment) ? boards.forComment(comment) : void 0);
         if (!board) return;
         camera.focusBoard(board);
         setTimeout(() => {
@@ -17716,11 +18053,12 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
   var hiddenRemote = /* @__PURE__ */ new Map();
   var isRecord2 = (value) => typeof value === "object" && value !== null;
   var readPrefs = (raw) => {
-    if (!isRecord2(raw)) return { hidden: [], camera: null, pageView: null, directionViewport: {} };
+    if (!isRecord2(raw)) return { hidden: [], camera: null, pageView: null, directionViewport: {}, flowViewport: {} };
     const hidden = Array.isArray(raw.hidden) ? raw.hidden.filter((entry) => typeof entry === "string") : [];
     const camera = isRecord2(raw.camera) && typeof raw.camera.x === "number" && typeof raw.camera.y === "number" && typeof raw.camera.scale === "number" ? { x: raw.camera.x, y: raw.camera.y, scale: raw.camera.scale } : null;
-    return { hidden, camera, pageView: raw.pageView, directionViewport: readDirectionViewports(raw.directionViewport) };
+    return { hidden, camera, pageView: raw.pageView, directionViewport: readDirectionViewports(raw.directionViewport), flowViewport: readDirectionViewports(raw.flowViewport) };
   };
+  var savedChoice = (saved, key) => Object.hasOwn(saved, key) ? saved[key] : void 0;
   var mountDesignView = (options) => {
     const { slug } = options;
     const compact = options.surface === "panel";
@@ -17759,8 +18097,9 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       const drawerListeners = createListeners();
       let htmlChars = null;
       let directionViewport = prefs.directionViewport;
+      let flowViewport = prefs.flowViewport;
       const savePrefs = debounce((camera) => {
-        void host.storage.set(`view:${slug}`, { hidden: [...hidden], camera, pageView, directionViewport });
+        void host.storage.set(`view:${slug}`, { hidden: [...hidden], camera, pageView, directionViewport, flowViewport });
       }, 500);
       const keepListeners = createListeners();
       const zoomLabel = btn({ label: "100%", variant: "ghost", size: "xs", title: "Reset zoom to 100%", onClick: () => wall.zoomReset() });
@@ -17790,9 +18129,14 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
             return panel ? Math.max(0, stage.getBoundingClientRect().bottom - panel.getBoundingClientRect().top) : 0;
           },
           initialCamera: isPage ? null : prefs.camera,
-          directionViewport: (of) => directionViewport[of],
+          directionViewport: (of) => savedChoice(directionViewport, of),
           onDirectionViewport: (of, viewportId) => {
             directionViewport = { ...directionViewport, [of]: viewportId };
+            savePrefs(wall.getCamera());
+          },
+          flowViewport: (key) => savedChoice(flowViewport, key),
+          onFlowViewport: (key, viewportId) => {
+            flowViewport = { ...flowViewport, [key]: viewportId };
             savePrefs(wall.getCamera());
           },
           onKeepDirection: keepListeners.emit,

@@ -2,12 +2,12 @@ import { createRequire } from 'node:module'; const require = createRequire(impor
 
 // src/cli/dc.ts
 import { readFileSync as readFileSync2 } from "node:fs";
-import { lstat as lstat9, realpath as realpath4 } from "node:fs/promises";
+import { lstat as lstat10, realpath as realpath4 } from "node:fs/promises";
 import path22 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/service/check/engine.ts
-import { mkdtemp as mkdtemp2, rm as rm7 } from "node:fs/promises";
+import { lstat as lstat8, mkdtemp as mkdtemp2, readFile as readFile9, rm as rm7 } from "node:fs/promises";
 import os4 from "node:os";
 import path18 from "node:path";
 
@@ -104,6 +104,9 @@ var TWEAK_CHOICE_VALUE_PATTERN = /^[A-Za-z0-9 #%.,()+\-'"/]{1,80}$/;
 var TOKEN_PREVIEW_VALUE_PATTERN = /^[A-Za-z0-9 #%.,()+\-'"/]{1,100}$/;
 var TOKENS_CSS_MAX_BYTES = 1e6;
 var DIRECTION_NAME_MAX = 40;
+var FLOW_NAME_MAX = 40;
+var FLOW_STEPS_MIN = 2;
+var FLOW_STEPS_MAX = 12;
 var SYSTEM_ID_PATTERN = SLUG_PATTERN;
 var SYSTEMS_MAX = 50;
 var SYSTEM_NAME_MAX = 60;
@@ -193,37 +196,6 @@ var SYSTEM_PROPOSALS_KEPT = 50;
 var REPO_PATH_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}(\/[A-Za-z0-9_][A-Za-z0-9._-]{0,63}){0,7}$/;
 var SECRET_SHAPES_MAX = 10;
 var FILE_PAGE_COPY_MAX_BYTES = 50 * 1024 * 1024;
-
-// src/service/bundle.ts
-import { readFile, stat } from "node:fs/promises";
-import path2 from "node:path";
-
-// src/shared/system-board.ts
-var BOARD_ENTRY_PATTERN = /^(token:--[A-Za-z0-9_-]{1,60}|type:[a-z0-9-]{1,40}|font:\d{1,3}|logo:\d{1,3}|icon:\d{1,3}|component:[a-z0-9-]{1,40}|overview|note:[a-z0-9-]{1,40}|pattern:[a-z0-9-]{1,40}|brand:[a-z0-9-]{1,40}|pair:\d{1,3})$/;
-var KINDS = /* @__PURE__ */ new Set(["token", "type", "font", "logo", "icon", "component", "overview", "note", "pattern", "brand", "pair"]);
-var isBoardEntryKey = (text3) => text3.length <= BOARD_ENTRY_MAX && BOARD_ENTRY_PATTERN.test(text3);
-var entryKeyOf = (kind, key) => {
-  const text3 = kind === "overview" ? "overview" : `${kind}:${key}`;
-  if (!isBoardEntryKey(text3)) throw new Error(`Not a board entry key: ${kind}`);
-  return text3;
-};
-var parseEntryKey = (text3) => {
-  if (!isBoardEntryKey(text3)) return null;
-  if (text3 === "overview") return { kind: "overview", key: "" };
-  const at = text3.indexOf(":");
-  const kind = text3.slice(0, at);
-  if (!KINDS.has(kind)) return null;
-  return { kind, key: text3.slice(at + 1) };
-};
-var darkVarOf = (name) => {
-  if (!SYSTEM_TOKEN_NAME_PATTERN.test(name)) throw new Error("Not a token name.");
-  return `--dc-dark-${name.slice(2)}`;
-};
-var TYPE_FIELDS = /* @__PURE__ */ new Set(["family", "size", "weight", "lineHeight", "letterSpacing"]);
-var typeVarOf = (id, field) => {
-  if (!SYSTEM_ENTRY_ID_PATTERN.test(id) || !TYPE_FIELDS.has(field)) throw new Error("Not a type style field.");
-  return `--dc-type-${id}-${field}`;
-};
 
 // src/shared/tokens-css.ts
 var isBalancedQuotes = (value) => {
@@ -464,6 +436,780 @@ var readKnobs = (css, tweaks) => {
   return tweaks.map((tweak) => readKnob(css, declarations, tweak));
 };
 var readTweakValues = (css, tweaks) => readKnobs(css, tweaks).map((read) => read.state);
+
+// src/shared/design-json.ts
+var ENTRY_FILE = "index.html";
+var DESIGN_JSON_FILE = "design.json";
+var VIEWPORT_LAPTOP = Object.freeze({ id: "laptop", label: "Laptop", width: 1280, height: 800 });
+var VIEWPORT_PHONE = Object.freeze({ id: "phone", label: "Phone", width: 390, height: 844 });
+var defaultViewports = (kind) => kind === "canvas" ? [{ ...VIEWPORT_LAPTOP }, { ...VIEWPORT_PHONE }] : [{ ...VIEWPORT_LAPTOP }];
+var CANONICAL_ORDER = [
+  "version",
+  "kind",
+  "title",
+  "created",
+  "updated",
+  "brief",
+  "sessionId",
+  "projectDirectory",
+  "preset",
+  "entry",
+  "viewports",
+  "screens",
+  "designSystem",
+  "tweaks",
+  "systemChoice",
+  "folderRequest",
+  "comments"
+];
+var KNOWN_FIELDS = new Set(CANONICAL_ORDER);
+var COMMENT_STATUSES = ["open", "sent", "resolved"];
+var screenFileOf = (screenId) => `screens/${screenId}.html`;
+var isRec = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var has = (record, key) => Object.hasOwn(record, key);
+var isFiniteNum = (value) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= BRIDGE_COORD_MAX;
+var isIntIn = (value, min, max) => typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+var normalizeKind = (value) => {
+  if (value === "page" || value === "canvas") return value;
+  if (value === "artifact") return "page";
+  return null;
+};
+var isIsoDate = (value) => typeof value === "string" && value.length <= 40 && /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value));
+var nonEmpty = (value, max) => {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length >= 1 && trimmed.length <= max ? trimmed : null;
+};
+var Warnings = class {
+  list = [];
+  /** `data` only when given, so every warning without facts keeps today's exact shape. */
+  add(code, field, message, data) {
+    this.list.push({ code, ...field === void 0 ? {} : { field }, message, ...data === void 0 ? {} : { data } });
+  }
+};
+var parseRect = (value) => isRec(value) && isFiniteNum(value.x) && isFiniteNum(value.y) && isFiniteNum(value.w) && isFiniteNum(value.h) && value.w >= 0 && value.h >= 0 ? { x: value.x, y: value.y, w: value.w, h: value.h } : null;
+var parseRelPoint = (value) => isRec(value) && isFiniteNum(value.x) && isFiniteNum(value.y) && value.x >= 0 && value.x <= 1 && value.y >= 0 && value.y <= 1 ? { x: value.x, y: value.y } : null;
+var parseCommentAnchor = (value) => {
+  if (!isRec(value)) return null;
+  const { selector, text: text3, html } = value;
+  if (typeof selector !== "string" || selector.length < 1 || selector.length > ANCHOR_SELECTOR_MAX) return null;
+  if (typeof text3 !== "string" || text3.length > ANCHOR_TEXT_MAX) return null;
+  if (typeof html !== "string" || html.length > ANCHOR_HTML_MAX) return null;
+  const rect = parseRect(value.rect);
+  const point = parseRelPoint(value.point);
+  if (!rect || !point) return null;
+  return { selector, text: text3, html, rect, point };
+};
+var parseComment = (value) => {
+  if (!isRec(value)) return null;
+  const { id, screen, viewport, body, status, created } = value;
+  if (typeof id !== "string" || !COMMENT_ID_PATTERN.test(id)) return null;
+  if (screen !== null && (typeof screen !== "string" || !SCREEN_ID_PATTERN.test(screen))) return null;
+  if (typeof viewport !== "string" || !VIEWPORT_ID_PATTERN.test(viewport)) return null;
+  if (typeof body !== "string" || body.trim().length < 1 || body.length > COMMENT_BODY_MAX) return null;
+  if (!COMMENT_STATUSES.includes(status)) return null;
+  if (!isIsoDate(created)) return null;
+  const anchor = parseCommentAnchor(value.anchor);
+  if (!anchor) return null;
+  const sentAt = value.sentAt === void 0 || value.sentAt === null ? null : isIsoDate(value.sentAt) ? value.sentAt : void 0;
+  const sentVersion = value.sentVersion === void 0 || value.sentVersion === null ? null : isIntIn(value.sentVersion, 1, Number.MAX_SAFE_INTEGER) ? value.sentVersion : void 0;
+  if (sentAt === void 0 || sentVersion === void 0) return null;
+  return { id, screen, viewport, anchor, body, status, created, sentAt, sentVersion };
+};
+var parseViewport = (value, index, warnings) => {
+  const field = `viewports[${index}]`;
+  if (!isRec(value) || typeof value.id !== "string" || !VIEWPORT_ID_PATTERN.test(value.id)) {
+    warnings.add("invalid-viewport", field, `Viewport ${index + 1} has no valid id (letters, digits, - or _), so it is not shown.`);
+    return null;
+  }
+  const { id } = value;
+  if (!isIntIn(value.width, VIEWPORT_WIDTH_MIN, VIEWPORT_WIDTH_MAX) || !isIntIn(value.height, VIEWPORT_HEIGHT_MIN, VIEWPORT_HEIGHT_MAX)) {
+    warnings.add(
+      "invalid-viewport",
+      field,
+      `Viewport "${id}" needs a whole-number width ${VIEWPORT_WIDTH_MIN}\u2013${VIEWPORT_WIDTH_MAX} and height ${VIEWPORT_HEIGHT_MIN}\u2013${VIEWPORT_HEIGHT_MAX}, so it is not shown.`
+    );
+    return null;
+  }
+  let label = nonEmpty(value.label, VIEWPORT_LABEL_MAX);
+  if (label === null) {
+    if (has(value, "label")) warnings.add("invalid-viewport-label", `${field}.label`, `Viewport "${id}" has an unusable label; its id is shown instead.`);
+    label = id;
+  }
+  return { id, label, width: value.width, height: value.height };
+};
+var normalizeFilePath = (value) => value.replace(/\\/g, "/").replace(/^(\.\/)+/, "");
+var parseScreen = (value, index, viewportIds, warnings) => {
+  const field = `screens[${index}]`;
+  if (!isRec(value) || typeof value.id !== "string" || !SCREEN_ID_PATTERN.test(value.id)) {
+    warnings.add("invalid-screen", field, `Screen ${index + 1} has no valid id (lower-case letters, digits and -), so it is not shown.`);
+    return null;
+  }
+  const { id } = value;
+  const file = screenFileOf(id);
+  if (has(value, "file") && (typeof value.file !== "string" || normalizeFilePath(value.file) !== file)) {
+    warnings.add("invalid-screen-file", `${field}.file`, `Screen "${id}" must live in ${file}, so it is not shown.`);
+    return null;
+  }
+  let title = nonEmpty(value.title, TITLE_MAX);
+  if (title === null) {
+    if (has(value, "title")) warnings.add("invalid-screen-title", `${field}.title`, `Screen "${id}" has an unusable title; its id is shown instead.`);
+    title = id;
+  }
+  const screen = { id, title, file };
+  if (has(value, "viewports")) {
+    if (!Array.isArray(value.viewports)) {
+      warnings.add("invalid-screen-viewports", `${field}.viewports`, `Screen "${id}" lists its viewports wrongly, so it shows at every viewport.`);
+    } else {
+      const known = value.viewports.filter((v) => typeof v === "string" && viewportIds.has(v));
+      const unique = [...new Set(known)];
+      if (unique.length !== value.viewports.length) {
+        warnings.add("unknown-screen-viewport", `${field}.viewports`, `Screen "${id}" names viewports this design does not have; those are skipped.`);
+      }
+      if (unique.length > 0) screen.viewports = unique;
+    }
+  }
+  if (has(value, "description")) {
+    if (typeof value.description === "string" && value.description.length <= SCREEN_DESCRIPTION_MAX) {
+      screen.description = value.description;
+    } else {
+      warnings.add("invalid-screen-description", `${field}.description`, `Screen "${id}" has a description over ${SCREEN_DESCRIPTION_MAX} characters; it is not shown.`);
+    }
+  }
+  if (has(value, "direction")) {
+    const mark = parseDirectionMark(value.direction, id);
+    if (mark === null) {
+      warnings.add("invalid-direction", `${field}.direction`, `Screen "${id}" has a direction mark Design Chamber can't read, so it shows as a normal screen.`);
+    } else {
+      screen.direction = mark;
+    }
+  }
+  if (has(value, "flow") && value.flow !== null) {
+    const name = parseFlowName(value.flow);
+    if (name === null) {
+      warnings.add(FLOW_WARNING_CODES.invalid, `${field}.flow`, flowProblemSentence("invalid", { screen: id }), { screen: id });
+    } else {
+      screen.flow = { key: flowKeyOf(name), name };
+    }
+  }
+  return screen;
+};
+var FLOW_NAME_FORBIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\u{e0000}-\u{e007f}]/u;
+var parseFlowName = (value) => {
+  if (typeof value !== "string" || FLOW_NAME_FORBIDDEN.test(value)) return null;
+  const name = value.trim().replace(/\s+/g, " ");
+  return name.length >= 1 && name.length <= FLOW_NAME_MAX ? name : null;
+};
+var flowKeyOf = (name) => name.normalize("NFC").toLowerCase();
+var sharedViewports = (screens, viewports) => viewports.filter((viewport) => screens.every((screen) => screen.viewports === void 0 || screen.viewports.includes(viewport.id)));
+var flowGroups = (screens) => {
+  const groups = /* @__PURE__ */ new Map();
+  for (const screen of screens) {
+    const mark = screen.flow;
+    if (mark === void 0) continue;
+    const group = groups.get(mark.key);
+    if (group === void 0) groups.set(mark.key, { key: mark.key, name: mark.name, steps: [screen] });
+    else group.steps.push(screen);
+  }
+  return [...groups.values()];
+};
+var FLOW_WARNING_CODES = Object.freeze({
+  invalid: "invalid-flow",
+  "single-step": "flow-single-step",
+  "too-long": "flow-too-long",
+  "on-direction": "flow-on-direction",
+  split: "flow-split",
+  "no-shared-size": "flow-no-shared-size",
+  paused: "flow-paused"
+});
+var FLOW_PROBLEM_BY_CODE = new Map(
+  // Safe: the keys of FLOW_WARNING_CODES are exactly the FlowProblem union (its Record type).
+  Object.entries(FLOW_WARNING_CODES).map(([problem, code]) => [code, problem])
+);
+var flowProblemOf = (code) => FLOW_PROBLEM_BY_CODE.get(code) ?? null;
+var flowProblemSentence = (problem, facts) => {
+  const screen = facts.screen ?? "?";
+  const name = facts.name === void 0 ? "?" : facts.name.replace(/"/g, "'");
+  const count = facts.count === void 0 ? "?" : String(facts.count);
+  switch (problem) {
+    case "invalid":
+      return `Screen "${screen}" has a flow mark Design Chamber can't read, so it shows as a normal screen.`;
+    case "single-step":
+      return `Flow "${name}" has only one screen, so it shows as a normal screen. Add the other steps or remove the mark.`;
+    case "too-long":
+      return `Flow "${name}" has ${count} steps. Design Chamber shows the first ${FLOW_STEPS_MAX} as the flow and the rest as normal screens.`;
+    case "on-direction":
+      return `Screen "${screen}" is a direction, so its flow mark is ignored. Put the flow mark on the original screen only.`;
+    case "split":
+      return `The steps of flow "${name}" are not next to each other in screens. The wall draws them together where the first step is.`;
+    case "no-shared-size":
+      return `The steps of flow "${name}" have no device size in common, so they show as normal screens.`;
+    case "paused":
+      return `Flow "${name}" shows as separate rows while screen "${screen}" has directions. It comes back when the user keeps one.`;
+  }
+};
+var validateFlows = (rawById, screens, viewports, warnings) => {
+  const fieldOf = (id) => {
+    const raw = rawById.get(id);
+    return raw === void 0 ? "screens.flow" : `screens[${raw.index}].flow`;
+  };
+  const warn2 = (problem, at, facts) => {
+    warnings.add(FLOW_WARNING_CODES[problem], fieldOf(at.id), flowProblemSentence(problem, facts), facts);
+  };
+  for (const screen of screens) {
+    if (screen.flow === void 0 || screen.direction === void 0) continue;
+    warn2("on-direction", screen, { screen: screen.id, name: screen.flow.name });
+    delete screen.flow;
+  }
+  const position = new Map(screens.map((screen, index) => [screen.id, index]));
+  const directionRoots = /* @__PURE__ */ new Set();
+  for (const screen of screens) if (screen.direction !== void 0) directionRoots.add(screen.direction.of);
+  for (const group of flowGroups(screens)) {
+    const first = group.steps[0];
+    if (first === void 0) continue;
+    const { name } = group;
+    if (group.steps.length < FLOW_STEPS_MIN) {
+      warn2("single-step", first, { screen: first.id, name });
+      for (const screen of group.steps) delete screen.flow;
+      continue;
+    }
+    let steps = group.steps;
+    if (steps.length > FLOW_STEPS_MAX) {
+      warn2("too-long", first, { screen: first.id, name, count: steps.length });
+      for (const screen of steps.slice(FLOW_STEPS_MAX)) delete screen.flow;
+      steps = steps.slice(0, FLOW_STEPS_MAX);
+    }
+    if (sharedViewports(steps, viewports).length === 0) {
+      warn2("no-shared-size", first, { screen: first.id, name });
+      for (const screen of steps) delete screen.flow;
+      continue;
+    }
+    for (const screen of steps) screen.flow = { key: group.key, name };
+    const kept = new Set(steps.map((screen) => screen.id));
+    const last = steps[steps.length - 1] ?? first;
+    const from = position.get(first.id) ?? 0;
+    const to = position.get(last.id) ?? from;
+    const split2 = screens.slice(from, to + 1).some((screen) => !kept.has(screen.id) && screen.direction === void 0);
+    if (split2) warn2("split", first, { screen: first.id, name });
+    const paused = steps.find((screen) => directionRoots.has(screen.id));
+    if (paused !== void 0) warn2("paused", paused, { screen: paused.id, name });
+  }
+};
+var DIRECTION_LETTERS = ["A", "B", "C", "D"];
+var parseDirectionMark = (value, ownId) => {
+  if (!isRec(value)) return null;
+  if (typeof value.of !== "string" || !SCREEN_ID_PATTERN.test(value.of) || value.of === ownId) return null;
+  if (!DIRECTION_LETTERS.includes(value.letter)) return null;
+  const name = nonEmpty(value.name, DIRECTION_NAME_MAX);
+  if (name === null) return null;
+  return { of: value.of, letter: value.letter, name };
+};
+var validateDirections = (rawById, screens, warnings) => {
+  const listed = new Set(screens.map((screen) => screen.id));
+  const letters = /* @__PURE__ */ new Map();
+  for (const screen of screens) {
+    const mark = screen.direction;
+    if (mark === void 0) continue;
+    const raw = rawById.get(screen.id);
+    const field = raw === void 0 ? "screens.direction" : `screens[${raw.index}].direction`;
+    const drop = (code, message) => {
+      warnings.add(code, field, message);
+      delete screen.direction;
+    };
+    if (!listed.has(mark.of)) {
+      drop("direction-orphan", `Screen "${screen.id}" is marked as a direction of "${mark.of}", which is not a screen here, so it shows as a normal screen.`);
+      continue;
+    }
+    const ofRaw = rawById.get(mark.of);
+    if (ofRaw !== void 0 && has(ofRaw.entry, "direction")) {
+      drop("direction-chain", `Screen "${screen.id}" is marked as a direction of "${mark.of}", which is itself a direction, so it shows as a normal screen.`);
+      continue;
+    }
+    const taken = letters.get(mark.of);
+    const owner = taken?.get(mark.letter);
+    if (owner !== void 0) {
+      drop("direction-letter-taken", `Screen "${screen.id}" uses direction letter ${mark.letter}, which "${owner}" already has, so it shows as a normal screen.`);
+      continue;
+    }
+    if (taken === void 0) letters.set(mark.of, /* @__PURE__ */ new Map([[mark.letter, screen.id]]));
+    else taken.set(mark.letter, screen.id);
+  }
+};
+var directionGroups = (screens) => {
+  const groups = /* @__PURE__ */ new Map();
+  for (const screen of screens) {
+    if (screen.direction === void 0) continue;
+    const members = groups.get(screen.direction.of);
+    if (members === void 0) groups.set(screen.direction.of, [screen]);
+    else members.push(screen);
+  }
+  return [...groups.entries()].map(([of, members]) => ({
+    of,
+    members: [...members].sort((a, b) => (a.direction?.letter ?? "").localeCompare(b.direction?.letter ?? ""))
+  }));
+};
+var parseViewports = (raw, kind, warnings) => {
+  if (!has(raw, "viewports")) return defaultViewports(kind);
+  if (!Array.isArray(raw.viewports)) {
+    warnings.add("invalid-viewports", "viewports", "The viewport list is not a list, so the default viewports are used.");
+    return defaultViewports(kind);
+  }
+  const result = [];
+  const seen = /* @__PURE__ */ new Set();
+  raw.viewports.forEach((entry, index) => {
+    const viewport = parseViewport(entry, index, warnings);
+    if (!viewport) return;
+    if (seen.has(viewport.id)) {
+      warnings.add("duplicate-viewport", `viewports[${index}]`, `Viewport "${viewport.id}" is listed twice; only the first is shown.`);
+      return;
+    }
+    seen.add(viewport.id);
+    result.push(viewport);
+  });
+  if (result.length > VIEWPORTS_MAX) {
+    warnings.add("too-many-viewports", "viewports", `Only the first ${VIEWPORTS_MAX} viewports are shown.`);
+    result.length = VIEWPORTS_MAX;
+  }
+  if (result.length === 0) {
+    warnings.add("no-valid-viewports", "viewports", "No usable viewport is listed, so the default viewports are used.");
+    return defaultViewports(kind);
+  }
+  return result;
+};
+var parseScreens = (raw, kind, viewports, warnings) => {
+  if (!has(raw, "screens")) return [];
+  if (kind === "page") {
+    if (Array.isArray(raw.screens) && raw.screens.length > 0) {
+      warnings.add("screens-ignored", "screens", "This design is a page, so its screen list is ignored (it shows index.html).");
+    }
+    return [];
+  }
+  if (!Array.isArray(raw.screens)) {
+    warnings.add("invalid-screens", "screens", "The screen list is not a list, so no screens are shown.");
+    return [];
+  }
+  const viewportIds = new Set(viewports.map((v) => v.id));
+  const result = [];
+  const seen = /* @__PURE__ */ new Set();
+  const rawById = /* @__PURE__ */ new Map();
+  raw.screens.forEach((entry, index) => {
+    const screen = parseScreen(entry, index, viewportIds, warnings);
+    if (!screen) return;
+    if (seen.has(screen.id)) {
+      warnings.add("duplicate-screen", `screens[${index}]`, `Screen "${screen.id}" is listed twice; only the first is shown.`);
+      return;
+    }
+    seen.add(screen.id);
+    result.push(screen);
+    rawById.set(screen.id, { entry, index });
+  });
+  if (result.length > SCREENS_MAX) {
+    warnings.add("too-many-screens", "screens", `Only the first ${SCREENS_MAX} screens are shown.`);
+    result.length = SCREENS_MAX;
+  }
+  validateDirections(rawById, result, warnings);
+  validateFlows(rawById, result, viewports, warnings);
+  return result;
+};
+var CHOICE_REASON = "a choice needs 2 to 6 options with distinct plain values";
+var invalidTweak = (warnings, index, reason) => {
+  warnings.add("invalid-tweak", `tweaks[${index}]`, `Tweak ${index + 1} in design.json is not usable (${reason}), so it is not shown.`);
+  return null;
+};
+var parseTweakNumber = (value, index, warnings, base2) => {
+  const { min, max, step } = value;
+  if (!isFiniteNum(min) || !isFiniteNum(max) || Math.abs(min) > TWEAK_NUMBER_ABS_MAX || Math.abs(max) > TWEAK_NUMBER_ABS_MAX || min >= max) {
+    return invalidTweak(warnings, index, "min must be below max");
+  }
+  if (typeof step !== "number" || !Number.isFinite(step) || step <= 0 || step > max - min || !/^\d+(\.\d{1,4})?$/.test(String(step))) {
+    return invalidTweak(warnings, index, "step must be above 0 and fit the range");
+  }
+  const unit = value.unit === void 0 ? "" : value.unit;
+  if (typeof unit !== "string" || !TWEAK_UNIT_PATTERN.test(unit)) {
+    return invalidTweak(warnings, index, "the unit must be letters or %");
+  }
+  return { ...base2, kind: "number", min, max, step, unit };
+};
+var parseTweakChoice = (value, index, warnings, base2) => {
+  if (!Array.isArray(value.options) || value.options.length < TWEAK_CHOICES_MIN || value.options.length > TWEAK_CHOICES_MAX) {
+    return invalidTweak(warnings, index, CHOICE_REASON);
+  }
+  const options = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const option of value.options) {
+    if (!isRec(option)) return invalidTweak(warnings, index, CHOICE_REASON);
+    const label = nonEmpty(option.label, TWEAK_CHOICE_LABEL_MAX);
+    if (label === null || typeof option.value !== "string" || !TWEAK_CHOICE_VALUE_PATTERN.test(option.value) || !isBalancedQuotes(option.value) || seen.has(option.value)) {
+      return invalidTweak(warnings, index, CHOICE_REASON);
+    }
+    seen.add(option.value);
+    options.push({ label, value: option.value });
+  }
+  return { ...base2, kind: "choice", options };
+};
+var parseTweak = (value, index, warnings) => {
+  if (!isRec(value) || typeof value.var !== "string" || !TWEAK_VAR_PATTERN.test(value.var)) {
+    return invalidTweak(warnings, index, "it needs a var like --accent");
+  }
+  const label = nonEmpty(value.label, TWEAK_LABEL_MAX);
+  if (label === null) return invalidTweak(warnings, index, `its label must be 1 to ${TWEAK_LABEL_MAX} characters`);
+  const base2 = { var: value.var, label };
+  if (value.kind === "number") return parseTweakNumber(value, index, warnings, base2);
+  if (value.kind === "choice") return parseTweakChoice(value, index, warnings, base2);
+  return invalidTweak(warnings, index, 'its kind must be "number" or "choice"');
+};
+var parseTweaks = (raw, warnings) => {
+  if (!has(raw, "tweaks")) return [];
+  if (!Array.isArray(raw.tweaks)) {
+    warnings.add("invalid-tweaks", "tweaks", "The tweak list is not a list, so no tweaks are shown.");
+    return [];
+  }
+  const result = [];
+  const seen = /* @__PURE__ */ new Set();
+  raw.tweaks.forEach((entry, index) => {
+    const tweak = parseTweak(entry, index, warnings);
+    if (tweak === null) return;
+    if (seen.has(tweak.var)) {
+      warnings.add("duplicate-tweak", `tweaks[${index}]`, `Two tweaks use ${tweak.var}; only the first is shown.`);
+      return;
+    }
+    seen.add(tweak.var);
+    result.push(tweak);
+  });
+  if (result.length > TWEAKS_MAX) {
+    warnings.add("too-many-tweaks", "tweaks", `Only the first ${TWEAKS_MAX} tweaks are shown.`);
+    result.length = TWEAKS_MAX;
+  }
+  return result;
+};
+var parseComments = (raw, warnings) => {
+  if (!has(raw, "comments")) return [];
+  if (!Array.isArray(raw.comments)) {
+    warnings.add("invalid-comments", "comments", "The comment list is not a list, so no comments are shown.");
+    return [];
+  }
+  const result = [];
+  const seen = /* @__PURE__ */ new Set();
+  raw.comments.forEach((entry, index) => {
+    const comment = parseComment(entry);
+    if (!comment || seen.has(comment.id)) {
+      warnings.add("invalid-comment", `comments[${index}]`, `Comment ${index + 1} is damaged or repeated, so it is not shown.`);
+      return;
+    }
+    seen.add(comment.id);
+    result.push(comment);
+  });
+  if (result.length > COMMENTS_MAX) {
+    warnings.add("too-many-comments", "comments", `Only the first ${COMMENTS_MAX} comments are shown.`);
+    result.length = COMMENTS_MAX;
+  }
+  return result;
+};
+var optionalString = (raw, key, max, warnings, label) => {
+  const value = raw[key];
+  if (value === void 0 || value === null) return null;
+  if (typeof value === "string" && value.length >= 1 && value.length <= max) return value;
+  warnings.add(`invalid-${key}`, key, `The ${label} in design.json is not usable and is ignored.`);
+  return null;
+};
+var parseSystemChoice = (raw, warnings) => {
+  if (!has(raw, "systemChoice")) return null;
+  const value = raw.systemChoice;
+  if (typeof value === "string" && (value === "none" || SYSTEM_ID_PATTERN.test(value))) return value;
+  warnings.add("invalid-system-choice", "systemChoice", 'systemChoice must be a design system id or "none"; it was ignored.');
+  return null;
+};
+var parseFolderRequest = (raw, warnings) => {
+  if (!has(raw, "folderRequest")) return null;
+  const bad = () => {
+    warnings.add("invalid-folder-request", "folderRequest", "folderRequest must list folder names to add or remove; it was ignored.");
+    return null;
+  };
+  const value = raw.folderRequest;
+  if (!isRec(value)) return bad();
+  const names = (key) => {
+    const list = value[key];
+    if (list === void 0 || list === null) return [];
+    if (!Array.isArray(list) || list.length > FOLDER_REQUEST_NAMES_MAX) return null;
+    const out2 = [];
+    for (const entry of list) {
+      if (typeof entry !== "string") return null;
+      const name = entry.normalize("NFKC").trim();
+      const control = [...name].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127);
+      if (name.length < 1 || name.length > FOLDER_NAME_MAX || control) return null;
+      out2.push(name);
+    }
+    return out2;
+  };
+  const add = names("add");
+  const remove = names("remove");
+  if (add === null || remove === null) return bad();
+  if (add.length === 0 && remove.length === 0) return bad();
+  if (add.some((name) => remove.includes(name))) return bad();
+  const at = value.at;
+  if (at !== void 0 && at !== null && (typeof at !== "string" || at.length > 40 || Number.isNaN(Date.parse(at)))) return bad();
+  return {
+    ...add.length > 0 ? { add } : {},
+    ...remove.length > 0 ? { remove } : {},
+    ...typeof at === "string" ? { at } : {}
+  };
+};
+var normalizeDesign = (raw, options) => {
+  const warnings = new Warnings();
+  const record = isRec(raw) ? raw : {};
+  if (!isRec(raw)) warnings.add("invalid-design-json", void 0, "design.json is not a JSON object, so defaults are shown.");
+  if (has(record, "version") && record.version !== DESIGN_JSON_VERSION) {
+    warnings.add("unsupported-version", "version", `design.json says version ${String(record.version)}; this Design Chamber reads version ${DESIGN_JSON_VERSION} and shows what it can.`);
+  }
+  let kind;
+  const recordKind = normalizeKind(record.kind);
+  if (options.kind) {
+    kind = options.kind;
+  } else if (recordKind !== null) {
+    kind = recordKind;
+  } else {
+    kind = Array.isArray(record.screens) && record.screens.length > 0 ? "canvas" : "page";
+    warnings.add("invalid-kind", "kind", `design.json does not say whether this is a page or a canvas; it is shown as a ${kind}.`);
+  }
+  let title = nonEmpty(record.title, TITLE_MAX);
+  if (title === null) {
+    if (has(record, "title")) warnings.add("invalid-title", "title", `The title must be 1\u2013${TITLE_MAX} characters; "${options.fallbackTitle}" is shown instead.`);
+    title = options.fallbackTitle;
+  }
+  const time = (key) => {
+    const value = record[key];
+    if (isIsoDate(value)) return value;
+    if (value !== void 0) warnings.add(`invalid-${key}`, key, `The ${key} time in design.json is not an ISO date and is ignored.`);
+    return options.fallbackTime;
+  };
+  let brief = "";
+  if (typeof record.brief === "string") {
+    brief = record.brief.length > BRIEF_MAX ? record.brief.slice(0, BRIEF_MAX) : record.brief;
+    if (record.brief.length > BRIEF_MAX) warnings.add("brief-truncated", "brief", `The brief is over ${BRIEF_MAX} characters; the rest is not shown.`);
+  } else if (record.brief !== void 0 && record.brief !== null) {
+    warnings.add("invalid-brief", "brief", "The brief in design.json is not text and is ignored.");
+  }
+  const sessionId = optionalString(record, "sessionId", SESSION_ID_MAX, warnings, "linked chat id");
+  const projectDirectory = optionalString(record, "projectDirectory", PROJECT_DIRECTORY_MAX, warnings, "project folder");
+  let preset = optionalString(record, "preset", 60, warnings, "preset");
+  if (preset !== null && !PRESET_ID_PATTERN.test(preset)) {
+    warnings.add("invalid-preset", "preset", "The preset in design.json is not a preset id and is ignored.");
+    preset = null;
+  }
+  let entry = null;
+  if (kind === "page") {
+    entry = ENTRY_FILE;
+    if (has(record, "entry") && record.entry !== ENTRY_FILE) {
+      warnings.add("invalid-entry", "entry", `A page always shows ${ENTRY_FILE}; the entry in design.json is ignored.`);
+    }
+  }
+  const viewports = parseViewports(record, kind, warnings);
+  const screens = parseScreens(record, kind, viewports, warnings);
+  let designSystem = { confirmed: false };
+  if (has(record, "designSystem")) {
+    const value = record.designSystem;
+    if (isRec(value) && typeof value.confirmed === "boolean") designSystem = { confirmed: value.confirmed };
+    else warnings.add("invalid-design-system", "designSystem", 'designSystem must be { "confirmed": true | false }; it is treated as not confirmed.');
+  }
+  const tweaks = parseTweaks(record, warnings);
+  const systemChoice = parseSystemChoice(record, warnings);
+  const folderRequest = parseFolderRequest(record, warnings);
+  const comments = parseComments(record, warnings);
+  const extra = Object.fromEntries(
+    // Safe: `record` came from JSON.parse (or is {}), so every value is JSON.
+    Object.entries(record).filter(([key]) => !KNOWN_FIELDS.has(key))
+  );
+  return {
+    design: {
+      version: 1,
+      kind,
+      title,
+      created: time("created"),
+      updated: time("updated"),
+      brief,
+      sessionId,
+      projectDirectory,
+      preset,
+      entry,
+      viewports,
+      screens,
+      designSystem,
+      tweaks,
+      // Absent stays absent, so a design without the key normalises exactly as before.
+      ...systemChoice !== null ? { systemChoice } : {},
+      ...folderRequest !== null ? { folderRequest } : {},
+      comments
+    },
+    extra,
+    warnings: warnings.list
+  };
+};
+var parseDesignJsonText = (text3, options) => {
+  let value;
+  try {
+    value = JSON.parse(text3.charCodeAt(0) === 65279 ? text3.slice(1) : text3);
+  } catch {
+    const fallback = normalizeDesign({}, options);
+    return { ...fallback, raw: null, warnings: [{ code: "invalid-json", message: "design.json is not valid JSON yet, so defaults are shown until the agent fixes it." }, ...fallback.warnings] };
+  }
+  const normalized = normalizeDesign(value, options);
+  return { ...normalized, raw: isRec(value) ? value : null };
+};
+var SYSTEM_CHOICE_PROBLEM_REASONS = ["unknown", "draft", "being-changed", "too-large", "failed"];
+var normalizeServiceState = (raw) => {
+  if (!isRec(raw) || raw.version !== STATE_JSON_VERSION || !isIsoDate(raw.created)) return null;
+  const kind = normalizeKind(raw.kind);
+  if (kind === null) return null;
+  const check = new Warnings();
+  const brief = typeof raw.brief === "string" ? raw.brief.slice(0, BRIEF_MAX) : "";
+  const sessionId = optionalString(raw, "sessionId", SESSION_ID_MAX, check, "");
+  const projectDirectory = optionalString(raw, "projectDirectory", PROJECT_DIRECTORY_MAX, check, "");
+  const presetValue = optionalString(raw, "preset", 60, check, "");
+  const preset = presetValue !== null && PRESET_ID_PATTERN.test(presetValue) ? presetValue : null;
+  const comments = parseComments(raw, check);
+  const state = {
+    version: 1,
+    kind,
+    created: raw.created,
+    brief,
+    sessionId,
+    projectDirectory,
+    preset,
+    entry: kind === "page" ? ENTRY_FILE : null,
+    comments
+  };
+  if (raw.provisional === true) state.provisional = true;
+  if (raw.systemDecision === "ask" || raw.systemDecision === "none" || raw.systemDecision === "system" || raw.systemDecision === "project") state.systemDecision = raw.systemDecision;
+  if (typeof raw.systemChoiceSeen === "string" && (raw.systemChoiceSeen === "none" || SYSTEM_ID_PATTERN.test(raw.systemChoiceSeen))) {
+    state.systemChoiceSeen = raw.systemChoiceSeen;
+  }
+  const problem = raw.systemChoiceProblem;
+  if (isRec(problem) && typeof problem.value === "string" && SYSTEM_CHOICE_PROBLEM_REASONS.some((reason) => reason === problem.reason)) {
+    state.systemChoiceProblem = { value: problem.value.slice(0, SYSTEM_CHOICE_VALUE_MAX), reason: problem.reason };
+  }
+  if (typeof raw.folderRequestSeen === "string" && /^[0-9a-f]{64}$/.test(raw.folderRequestSeen)) {
+    state.folderRequestSeen = raw.folderRequestSeen;
+  }
+  const filingProblem = raw.folderRequestProblem;
+  if (isRec(filingProblem) && Array.isArray(filingProblem.unknown)) {
+    const unknown = filingProblem.unknown.filter((name) => typeof name === "string" && name.length >= 1 && name.length <= FOLDER_NAME_MAX).slice(0, FOLDER_REQUEST_NAMES_MAX);
+    const waiting = filingProblem.waiting === true;
+    const reason = waiting && filingProblem.reason === "write" ? { reason: "write" } : {};
+    if (unknown.length > 0 || waiting) state.folderRequestProblem = { unknown, ...waiting ? { waiting: true } : {}, ...reason };
+  }
+  return state;
+};
+var serviceStateOf = (design) => ({
+  version: 1,
+  kind: design.kind,
+  created: design.created,
+  brief: design.brief,
+  sessionId: design.sessionId,
+  projectDirectory: design.projectDirectory,
+  preset: design.preset,
+  entry: design.kind === "page" ? ENTRY_FILE : null,
+  comments: design.comments
+});
+var applyServiceState = (design, state) => ({
+  ...design,
+  version: 1,
+  kind: state.kind,
+  created: state.created,
+  brief: state.brief,
+  sessionId: state.sessionId,
+  projectDirectory: state.projectDirectory,
+  preset: state.preset,
+  entry: state.kind === "page" ? ENTRY_FILE : null,
+  comments: state.comments
+});
+
+// src/shared/wall-rows.ts
+var rowViewports = (root, viewports) => {
+  const own2 = root.viewports === void 0 ? viewports : viewports.filter((viewport) => root.viewports?.includes(viewport.id));
+  return own2.length > 0 ? [...own2] : [...viewports];
+};
+var pickViewport = (options, chosen) => options.find((viewport) => viewport.id === chosen) ?? options[0] ?? null;
+var planDirections = (screens, viewports, chosen) => {
+  const plan = { rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map() };
+  const byId = new Map(screens.map((screen) => [screen.id, screen]));
+  for (const group of directionGroups(screens)) {
+    const root = byId.get(group.of);
+    if (root === void 0) continue;
+    const options = rowViewports(root, viewports);
+    const viewport = pickViewport(options, chosen(group.of));
+    if (viewport === null) continue;
+    plan.rows.set(root.id, { root, members: group.members, viewport, options });
+    for (const member of group.members) plan.memberOf.set(member.id, root.id);
+  }
+  return plan;
+};
+var NO_CHOICES = { direction: () => void 0, flow: () => void 0 };
+var planWall = (screens, viewports, chosen) => {
+  const directions = planDirections(screens, viewports, chosen.direction);
+  const flows = { rows: /* @__PURE__ */ new Map(), stepOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() };
+  for (const group of flowGroups(screens)) {
+    const first = group.steps[0];
+    if (first === void 0) continue;
+    const pausedSteps = group.steps.filter((step) => directions.rows.has(step.id));
+    if (pausedSteps.length > 0) {
+      for (const step of pausedSteps) flows.paused.set(step.id, { name: group.name });
+      continue;
+    }
+    if (group.steps.length < FLOW_STEPS_MIN) continue;
+    const options = sharedViewports(group.steps, viewports);
+    const viewport = pickViewport(options, chosen.flow(group.key));
+    if (viewport === null) continue;
+    flows.rows.set(first.id, { key: group.key, name: group.name, steps: group.steps, viewport, options });
+    for (const step of group.steps) flows.stepOf.set(step.id, first.id);
+  }
+  return { directions, flows };
+};
+var wallRowPlans = (screens, plan) => {
+  const rows = [];
+  for (const screen of screens) {
+    if (plan.directions.memberOf.has(screen.id)) continue;
+    const flow = plan.flows.rows.get(screen.id);
+    if (flow !== void 0) {
+      rows.push({ kind: "flow", row: flow });
+      continue;
+    }
+    if (plan.flows.stepOf.has(screen.id)) continue;
+    const direction = plan.directions.rows.get(screen.id);
+    rows.push(direction === void 0 ? { kind: "screen", screen } : { kind: "directions", row: direction });
+  }
+  return rows;
+};
+
+// src/service/bundle.ts
+import { readFile, stat } from "node:fs/promises";
+import path2 from "node:path";
+
+// src/shared/system-board.ts
+var BOARD_ENTRY_PATTERN = /^(token:--[A-Za-z0-9_-]{1,60}|type:[a-z0-9-]{1,40}|font:\d{1,3}|logo:\d{1,3}|icon:\d{1,3}|component:[a-z0-9-]{1,40}|overview|note:[a-z0-9-]{1,40}|pattern:[a-z0-9-]{1,40}|brand:[a-z0-9-]{1,40}|pair:\d{1,3})$/;
+var KINDS = /* @__PURE__ */ new Set(["token", "type", "font", "logo", "icon", "component", "overview", "note", "pattern", "brand", "pair"]);
+var isBoardEntryKey = (text3) => text3.length <= BOARD_ENTRY_MAX && BOARD_ENTRY_PATTERN.test(text3);
+var entryKeyOf = (kind, key) => {
+  const text3 = kind === "overview" ? "overview" : `${kind}:${key}`;
+  if (!isBoardEntryKey(text3)) throw new Error(`Not a board entry key: ${kind}`);
+  return text3;
+};
+var parseEntryKey = (text3) => {
+  if (!isBoardEntryKey(text3)) return null;
+  if (text3 === "overview") return { kind: "overview", key: "" };
+  const at = text3.indexOf(":");
+  const kind = text3.slice(0, at);
+  if (!KINDS.has(kind)) return null;
+  return { kind, key: text3.slice(at + 1) };
+};
+var darkVarOf = (name) => {
+  if (!SYSTEM_TOKEN_NAME_PATTERN.test(name)) throw new Error("Not a token name.");
+  return `--dc-dark-${name.slice(2)}`;
+};
+var TYPE_FIELDS = /* @__PURE__ */ new Set(["family", "size", "weight", "lineHeight", "letterSpacing"]);
+var typeVarOf = (id, field) => {
+  if (!SYSTEM_ENTRY_ID_PATTERN.test(id) || !TYPE_FIELDS.has(field)) throw new Error("Not a type style field.");
+  return `--dc-type-${id}-${field}`;
+};
 
 // src/shared/bridge-protocol.ts
 var BRIDGE_PLACEHOLDER = "<!--dc-bridge-->";
@@ -767,10 +1513,10 @@ var resolvePlainTarget = async (base2, segments, options = {}, deps = {}) => {
   const real = await resolveInside(base2, segments, deps);
   const lexical = p.resolve(base2, ...segments);
   if (!samePath2(real, lexical, p, platform)) throw new ApiError("invalid", LINK_SENTENCE);
-  const lstat10 = deps.lstat ?? defaultLstat;
+  const lstat11 = deps.lstat ?? defaultLstat;
   let info;
   try {
-    info = await lstat10(lexical);
+    info = await lstat11(lexical);
   } catch (error) {
     if (error.code === "ENOENT" && options.allowAbsent === true) return lexical;
     throw error;
@@ -1334,568 +2080,6 @@ var createLiveFileSource = (designDir) => {
 // src/service/thumbnails.ts
 import { mkdir as mkdir2, mkdtemp, readdir, readFile as readFile2, rename as rename2, rm as rm2, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
 import path5 from "node:path";
-
-// src/shared/design-json.ts
-var ENTRY_FILE = "index.html";
-var DESIGN_JSON_FILE = "design.json";
-var VIEWPORT_LAPTOP = Object.freeze({ id: "laptop", label: "Laptop", width: 1280, height: 800 });
-var VIEWPORT_PHONE = Object.freeze({ id: "phone", label: "Phone", width: 390, height: 844 });
-var defaultViewports = (kind) => kind === "canvas" ? [{ ...VIEWPORT_LAPTOP }, { ...VIEWPORT_PHONE }] : [{ ...VIEWPORT_LAPTOP }];
-var CANONICAL_ORDER = [
-  "version",
-  "kind",
-  "title",
-  "created",
-  "updated",
-  "brief",
-  "sessionId",
-  "projectDirectory",
-  "preset",
-  "entry",
-  "viewports",
-  "screens",
-  "designSystem",
-  "tweaks",
-  "systemChoice",
-  "folderRequest",
-  "comments"
-];
-var KNOWN_FIELDS = new Set(CANONICAL_ORDER);
-var COMMENT_STATUSES = ["open", "sent", "resolved"];
-var screenFileOf = (screenId) => `screens/${screenId}.html`;
-var isRec = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var has = (record, key) => Object.hasOwn(record, key);
-var isFiniteNum = (value) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= BRIDGE_COORD_MAX;
-var isIntIn = (value, min, max) => typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
-var normalizeKind = (value) => {
-  if (value === "page" || value === "canvas") return value;
-  if (value === "artifact") return "page";
-  return null;
-};
-var isIsoDate = (value) => typeof value === "string" && value.length <= 40 && /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value));
-var nonEmpty = (value, max) => {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed.length >= 1 && trimmed.length <= max ? trimmed : null;
-};
-var Warnings = class {
-  list = [];
-  add(code, field, message) {
-    this.list.push(field === void 0 ? { code, message } : { code, field, message });
-  }
-};
-var parseRect = (value) => isRec(value) && isFiniteNum(value.x) && isFiniteNum(value.y) && isFiniteNum(value.w) && isFiniteNum(value.h) && value.w >= 0 && value.h >= 0 ? { x: value.x, y: value.y, w: value.w, h: value.h } : null;
-var parseRelPoint = (value) => isRec(value) && isFiniteNum(value.x) && isFiniteNum(value.y) && value.x >= 0 && value.x <= 1 && value.y >= 0 && value.y <= 1 ? { x: value.x, y: value.y } : null;
-var parseCommentAnchor = (value) => {
-  if (!isRec(value)) return null;
-  const { selector, text: text3, html } = value;
-  if (typeof selector !== "string" || selector.length < 1 || selector.length > ANCHOR_SELECTOR_MAX) return null;
-  if (typeof text3 !== "string" || text3.length > ANCHOR_TEXT_MAX) return null;
-  if (typeof html !== "string" || html.length > ANCHOR_HTML_MAX) return null;
-  const rect = parseRect(value.rect);
-  const point = parseRelPoint(value.point);
-  if (!rect || !point) return null;
-  return { selector, text: text3, html, rect, point };
-};
-var parseComment = (value) => {
-  if (!isRec(value)) return null;
-  const { id, screen, viewport, body, status, created } = value;
-  if (typeof id !== "string" || !COMMENT_ID_PATTERN.test(id)) return null;
-  if (screen !== null && (typeof screen !== "string" || !SCREEN_ID_PATTERN.test(screen))) return null;
-  if (typeof viewport !== "string" || !VIEWPORT_ID_PATTERN.test(viewport)) return null;
-  if (typeof body !== "string" || body.trim().length < 1 || body.length > COMMENT_BODY_MAX) return null;
-  if (!COMMENT_STATUSES.includes(status)) return null;
-  if (!isIsoDate(created)) return null;
-  const anchor = parseCommentAnchor(value.anchor);
-  if (!anchor) return null;
-  const sentAt = value.sentAt === void 0 || value.sentAt === null ? null : isIsoDate(value.sentAt) ? value.sentAt : void 0;
-  const sentVersion = value.sentVersion === void 0 || value.sentVersion === null ? null : isIntIn(value.sentVersion, 1, Number.MAX_SAFE_INTEGER) ? value.sentVersion : void 0;
-  if (sentAt === void 0 || sentVersion === void 0) return null;
-  return { id, screen, viewport, anchor, body, status, created, sentAt, sentVersion };
-};
-var parseViewport = (value, index, warnings) => {
-  const field = `viewports[${index}]`;
-  if (!isRec(value) || typeof value.id !== "string" || !VIEWPORT_ID_PATTERN.test(value.id)) {
-    warnings.add("invalid-viewport", field, `Viewport ${index + 1} has no valid id (letters, digits, - or _), so it is not shown.`);
-    return null;
-  }
-  const { id } = value;
-  if (!isIntIn(value.width, VIEWPORT_WIDTH_MIN, VIEWPORT_WIDTH_MAX) || !isIntIn(value.height, VIEWPORT_HEIGHT_MIN, VIEWPORT_HEIGHT_MAX)) {
-    warnings.add(
-      "invalid-viewport",
-      field,
-      `Viewport "${id}" needs a whole-number width ${VIEWPORT_WIDTH_MIN}\u2013${VIEWPORT_WIDTH_MAX} and height ${VIEWPORT_HEIGHT_MIN}\u2013${VIEWPORT_HEIGHT_MAX}, so it is not shown.`
-    );
-    return null;
-  }
-  let label = nonEmpty(value.label, VIEWPORT_LABEL_MAX);
-  if (label === null) {
-    if (has(value, "label")) warnings.add("invalid-viewport-label", `${field}.label`, `Viewport "${id}" has an unusable label; its id is shown instead.`);
-    label = id;
-  }
-  return { id, label, width: value.width, height: value.height };
-};
-var normalizeFilePath = (value) => value.replace(/\\/g, "/").replace(/^(\.\/)+/, "");
-var parseScreen = (value, index, viewportIds, warnings) => {
-  const field = `screens[${index}]`;
-  if (!isRec(value) || typeof value.id !== "string" || !SCREEN_ID_PATTERN.test(value.id)) {
-    warnings.add("invalid-screen", field, `Screen ${index + 1} has no valid id (lower-case letters, digits and -), so it is not shown.`);
-    return null;
-  }
-  const { id } = value;
-  const file = screenFileOf(id);
-  if (has(value, "file") && (typeof value.file !== "string" || normalizeFilePath(value.file) !== file)) {
-    warnings.add("invalid-screen-file", `${field}.file`, `Screen "${id}" must live in ${file}, so it is not shown.`);
-    return null;
-  }
-  let title = nonEmpty(value.title, TITLE_MAX);
-  if (title === null) {
-    if (has(value, "title")) warnings.add("invalid-screen-title", `${field}.title`, `Screen "${id}" has an unusable title; its id is shown instead.`);
-    title = id;
-  }
-  const screen = { id, title, file };
-  if (has(value, "viewports")) {
-    if (!Array.isArray(value.viewports)) {
-      warnings.add("invalid-screen-viewports", `${field}.viewports`, `Screen "${id}" lists its viewports wrongly, so it shows at every viewport.`);
-    } else {
-      const known = value.viewports.filter((v) => typeof v === "string" && viewportIds.has(v));
-      const unique = [...new Set(known)];
-      if (unique.length !== value.viewports.length) {
-        warnings.add("unknown-screen-viewport", `${field}.viewports`, `Screen "${id}" names viewports this design does not have; those are skipped.`);
-      }
-      if (unique.length > 0) screen.viewports = unique;
-    }
-  }
-  if (has(value, "description")) {
-    if (typeof value.description === "string" && value.description.length <= SCREEN_DESCRIPTION_MAX) {
-      screen.description = value.description;
-    } else {
-      warnings.add("invalid-screen-description", `${field}.description`, `Screen "${id}" has a description over ${SCREEN_DESCRIPTION_MAX} characters; it is not shown.`);
-    }
-  }
-  if (has(value, "direction")) {
-    const mark = parseDirectionMark(value.direction, id);
-    if (mark === null) {
-      warnings.add("invalid-direction", `${field}.direction`, `Screen "${id}" has a direction mark Design Chamber can't read, so it shows as a normal screen.`);
-    } else {
-      screen.direction = mark;
-    }
-  }
-  return screen;
-};
-var DIRECTION_LETTERS = ["A", "B", "C", "D"];
-var parseDirectionMark = (value, ownId) => {
-  if (!isRec(value)) return null;
-  if (typeof value.of !== "string" || !SCREEN_ID_PATTERN.test(value.of) || value.of === ownId) return null;
-  if (!DIRECTION_LETTERS.includes(value.letter)) return null;
-  const name = nonEmpty(value.name, DIRECTION_NAME_MAX);
-  if (name === null) return null;
-  return { of: value.of, letter: value.letter, name };
-};
-var validateDirections = (rawById, screens, warnings) => {
-  const listed = new Set(screens.map((screen) => screen.id));
-  const letters = /* @__PURE__ */ new Map();
-  for (const screen of screens) {
-    const mark = screen.direction;
-    if (mark === void 0) continue;
-    const raw = rawById.get(screen.id);
-    const field = raw === void 0 ? "screens.direction" : `screens[${raw.index}].direction`;
-    const drop = (code, message) => {
-      warnings.add(code, field, message);
-      delete screen.direction;
-    };
-    if (!listed.has(mark.of)) {
-      drop("direction-orphan", `Screen "${screen.id}" is marked as a direction of "${mark.of}", which is not a screen here, so it shows as a normal screen.`);
-      continue;
-    }
-    const ofRaw = rawById.get(mark.of);
-    if (ofRaw !== void 0 && has(ofRaw.entry, "direction")) {
-      drop("direction-chain", `Screen "${screen.id}" is marked as a direction of "${mark.of}", which is itself a direction, so it shows as a normal screen.`);
-      continue;
-    }
-    const taken = letters.get(mark.of);
-    const owner = taken?.get(mark.letter);
-    if (owner !== void 0) {
-      drop("direction-letter-taken", `Screen "${screen.id}" uses direction letter ${mark.letter}, which "${owner}" already has, so it shows as a normal screen.`);
-      continue;
-    }
-    if (taken === void 0) letters.set(mark.of, /* @__PURE__ */ new Map([[mark.letter, screen.id]]));
-    else taken.set(mark.letter, screen.id);
-  }
-};
-var parseViewports = (raw, kind, warnings) => {
-  if (!has(raw, "viewports")) return defaultViewports(kind);
-  if (!Array.isArray(raw.viewports)) {
-    warnings.add("invalid-viewports", "viewports", "The viewport list is not a list, so the default viewports are used.");
-    return defaultViewports(kind);
-  }
-  const result = [];
-  const seen = /* @__PURE__ */ new Set();
-  raw.viewports.forEach((entry, index) => {
-    const viewport = parseViewport(entry, index, warnings);
-    if (!viewport) return;
-    if (seen.has(viewport.id)) {
-      warnings.add("duplicate-viewport", `viewports[${index}]`, `Viewport "${viewport.id}" is listed twice; only the first is shown.`);
-      return;
-    }
-    seen.add(viewport.id);
-    result.push(viewport);
-  });
-  if (result.length > VIEWPORTS_MAX) {
-    warnings.add("too-many-viewports", "viewports", `Only the first ${VIEWPORTS_MAX} viewports are shown.`);
-    result.length = VIEWPORTS_MAX;
-  }
-  if (result.length === 0) {
-    warnings.add("no-valid-viewports", "viewports", "No usable viewport is listed, so the default viewports are used.");
-    return defaultViewports(kind);
-  }
-  return result;
-};
-var parseScreens = (raw, kind, viewports, warnings) => {
-  if (!has(raw, "screens")) return [];
-  if (kind === "page") {
-    if (Array.isArray(raw.screens) && raw.screens.length > 0) {
-      warnings.add("screens-ignored", "screens", "This design is a page, so its screen list is ignored (it shows index.html).");
-    }
-    return [];
-  }
-  if (!Array.isArray(raw.screens)) {
-    warnings.add("invalid-screens", "screens", "The screen list is not a list, so no screens are shown.");
-    return [];
-  }
-  const viewportIds = new Set(viewports.map((v) => v.id));
-  const result = [];
-  const seen = /* @__PURE__ */ new Set();
-  const rawById = /* @__PURE__ */ new Map();
-  raw.screens.forEach((entry, index) => {
-    const screen = parseScreen(entry, index, viewportIds, warnings);
-    if (!screen) return;
-    if (seen.has(screen.id)) {
-      warnings.add("duplicate-screen", `screens[${index}]`, `Screen "${screen.id}" is listed twice; only the first is shown.`);
-      return;
-    }
-    seen.add(screen.id);
-    result.push(screen);
-    rawById.set(screen.id, { entry, index });
-  });
-  if (result.length > SCREENS_MAX) {
-    warnings.add("too-many-screens", "screens", `Only the first ${SCREENS_MAX} screens are shown.`);
-    result.length = SCREENS_MAX;
-  }
-  validateDirections(rawById, result, warnings);
-  return result;
-};
-var CHOICE_REASON = "a choice needs 2 to 6 options with distinct plain values";
-var invalidTweak = (warnings, index, reason) => {
-  warnings.add("invalid-tweak", `tweaks[${index}]`, `Tweak ${index + 1} in design.json is not usable (${reason}), so it is not shown.`);
-  return null;
-};
-var parseTweakNumber = (value, index, warnings, base2) => {
-  const { min, max, step } = value;
-  if (!isFiniteNum(min) || !isFiniteNum(max) || Math.abs(min) > TWEAK_NUMBER_ABS_MAX || Math.abs(max) > TWEAK_NUMBER_ABS_MAX || min >= max) {
-    return invalidTweak(warnings, index, "min must be below max");
-  }
-  if (typeof step !== "number" || !Number.isFinite(step) || step <= 0 || step > max - min || !/^\d+(\.\d{1,4})?$/.test(String(step))) {
-    return invalidTweak(warnings, index, "step must be above 0 and fit the range");
-  }
-  const unit = value.unit === void 0 ? "" : value.unit;
-  if (typeof unit !== "string" || !TWEAK_UNIT_PATTERN.test(unit)) {
-    return invalidTweak(warnings, index, "the unit must be letters or %");
-  }
-  return { ...base2, kind: "number", min, max, step, unit };
-};
-var parseTweakChoice = (value, index, warnings, base2) => {
-  if (!Array.isArray(value.options) || value.options.length < TWEAK_CHOICES_MIN || value.options.length > TWEAK_CHOICES_MAX) {
-    return invalidTweak(warnings, index, CHOICE_REASON);
-  }
-  const options = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const option of value.options) {
-    if (!isRec(option)) return invalidTweak(warnings, index, CHOICE_REASON);
-    const label = nonEmpty(option.label, TWEAK_CHOICE_LABEL_MAX);
-    if (label === null || typeof option.value !== "string" || !TWEAK_CHOICE_VALUE_PATTERN.test(option.value) || !isBalancedQuotes(option.value) || seen.has(option.value)) {
-      return invalidTweak(warnings, index, CHOICE_REASON);
-    }
-    seen.add(option.value);
-    options.push({ label, value: option.value });
-  }
-  return { ...base2, kind: "choice", options };
-};
-var parseTweak = (value, index, warnings) => {
-  if (!isRec(value) || typeof value.var !== "string" || !TWEAK_VAR_PATTERN.test(value.var)) {
-    return invalidTweak(warnings, index, "it needs a var like --accent");
-  }
-  const label = nonEmpty(value.label, TWEAK_LABEL_MAX);
-  if (label === null) return invalidTweak(warnings, index, `its label must be 1 to ${TWEAK_LABEL_MAX} characters`);
-  const base2 = { var: value.var, label };
-  if (value.kind === "number") return parseTweakNumber(value, index, warnings, base2);
-  if (value.kind === "choice") return parseTweakChoice(value, index, warnings, base2);
-  return invalidTweak(warnings, index, 'its kind must be "number" or "choice"');
-};
-var parseTweaks = (raw, warnings) => {
-  if (!has(raw, "tweaks")) return [];
-  if (!Array.isArray(raw.tweaks)) {
-    warnings.add("invalid-tweaks", "tweaks", "The tweak list is not a list, so no tweaks are shown.");
-    return [];
-  }
-  const result = [];
-  const seen = /* @__PURE__ */ new Set();
-  raw.tweaks.forEach((entry, index) => {
-    const tweak = parseTweak(entry, index, warnings);
-    if (tweak === null) return;
-    if (seen.has(tweak.var)) {
-      warnings.add("duplicate-tweak", `tweaks[${index}]`, `Two tweaks use ${tweak.var}; only the first is shown.`);
-      return;
-    }
-    seen.add(tweak.var);
-    result.push(tweak);
-  });
-  if (result.length > TWEAKS_MAX) {
-    warnings.add("too-many-tweaks", "tweaks", `Only the first ${TWEAKS_MAX} tweaks are shown.`);
-    result.length = TWEAKS_MAX;
-  }
-  return result;
-};
-var parseComments = (raw, warnings) => {
-  if (!has(raw, "comments")) return [];
-  if (!Array.isArray(raw.comments)) {
-    warnings.add("invalid-comments", "comments", "The comment list is not a list, so no comments are shown.");
-    return [];
-  }
-  const result = [];
-  const seen = /* @__PURE__ */ new Set();
-  raw.comments.forEach((entry, index) => {
-    const comment = parseComment(entry);
-    if (!comment || seen.has(comment.id)) {
-      warnings.add("invalid-comment", `comments[${index}]`, `Comment ${index + 1} is damaged or repeated, so it is not shown.`);
-      return;
-    }
-    seen.add(comment.id);
-    result.push(comment);
-  });
-  if (result.length > COMMENTS_MAX) {
-    warnings.add("too-many-comments", "comments", `Only the first ${COMMENTS_MAX} comments are shown.`);
-    result.length = COMMENTS_MAX;
-  }
-  return result;
-};
-var optionalString = (raw, key, max, warnings, label) => {
-  const value = raw[key];
-  if (value === void 0 || value === null) return null;
-  if (typeof value === "string" && value.length >= 1 && value.length <= max) return value;
-  warnings.add(`invalid-${key}`, key, `The ${label} in design.json is not usable and is ignored.`);
-  return null;
-};
-var parseSystemChoice = (raw, warnings) => {
-  if (!has(raw, "systemChoice")) return null;
-  const value = raw.systemChoice;
-  if (typeof value === "string" && (value === "none" || SYSTEM_ID_PATTERN.test(value))) return value;
-  warnings.add("invalid-system-choice", "systemChoice", 'systemChoice must be a design system id or "none"; it was ignored.');
-  return null;
-};
-var parseFolderRequest = (raw, warnings) => {
-  if (!has(raw, "folderRequest")) return null;
-  const bad = () => {
-    warnings.add("invalid-folder-request", "folderRequest", "folderRequest must list folder names to add or remove; it was ignored.");
-    return null;
-  };
-  const value = raw.folderRequest;
-  if (!isRec(value)) return bad();
-  const names = (key) => {
-    const list = value[key];
-    if (list === void 0 || list === null) return [];
-    if (!Array.isArray(list) || list.length > FOLDER_REQUEST_NAMES_MAX) return null;
-    const out2 = [];
-    for (const entry of list) {
-      if (typeof entry !== "string") return null;
-      const name = entry.normalize("NFKC").trim();
-      const control = [...name].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127);
-      if (name.length < 1 || name.length > FOLDER_NAME_MAX || control) return null;
-      out2.push(name);
-    }
-    return out2;
-  };
-  const add = names("add");
-  const remove = names("remove");
-  if (add === null || remove === null) return bad();
-  if (add.length === 0 && remove.length === 0) return bad();
-  if (add.some((name) => remove.includes(name))) return bad();
-  const at = value.at;
-  if (at !== void 0 && at !== null && (typeof at !== "string" || at.length > 40 || Number.isNaN(Date.parse(at)))) return bad();
-  return {
-    ...add.length > 0 ? { add } : {},
-    ...remove.length > 0 ? { remove } : {},
-    ...typeof at === "string" ? { at } : {}
-  };
-};
-var normalizeDesign = (raw, options) => {
-  const warnings = new Warnings();
-  const record = isRec(raw) ? raw : {};
-  if (!isRec(raw)) warnings.add("invalid-design-json", void 0, "design.json is not a JSON object, so defaults are shown.");
-  if (has(record, "version") && record.version !== DESIGN_JSON_VERSION) {
-    warnings.add("unsupported-version", "version", `design.json says version ${String(record.version)}; this Design Chamber reads version ${DESIGN_JSON_VERSION} and shows what it can.`);
-  }
-  let kind;
-  const recordKind = normalizeKind(record.kind);
-  if (options.kind) {
-    kind = options.kind;
-  } else if (recordKind !== null) {
-    kind = recordKind;
-  } else {
-    kind = Array.isArray(record.screens) && record.screens.length > 0 ? "canvas" : "page";
-    warnings.add("invalid-kind", "kind", `design.json does not say whether this is a page or a canvas; it is shown as a ${kind}.`);
-  }
-  let title = nonEmpty(record.title, TITLE_MAX);
-  if (title === null) {
-    if (has(record, "title")) warnings.add("invalid-title", "title", `The title must be 1\u2013${TITLE_MAX} characters; "${options.fallbackTitle}" is shown instead.`);
-    title = options.fallbackTitle;
-  }
-  const time = (key) => {
-    const value = record[key];
-    if (isIsoDate(value)) return value;
-    if (value !== void 0) warnings.add(`invalid-${key}`, key, `The ${key} time in design.json is not an ISO date and is ignored.`);
-    return options.fallbackTime;
-  };
-  let brief = "";
-  if (typeof record.brief === "string") {
-    brief = record.brief.length > BRIEF_MAX ? record.brief.slice(0, BRIEF_MAX) : record.brief;
-    if (record.brief.length > BRIEF_MAX) warnings.add("brief-truncated", "brief", `The brief is over ${BRIEF_MAX} characters; the rest is not shown.`);
-  } else if (record.brief !== void 0 && record.brief !== null) {
-    warnings.add("invalid-brief", "brief", "The brief in design.json is not text and is ignored.");
-  }
-  const sessionId = optionalString(record, "sessionId", SESSION_ID_MAX, warnings, "linked chat id");
-  const projectDirectory = optionalString(record, "projectDirectory", PROJECT_DIRECTORY_MAX, warnings, "project folder");
-  let preset = optionalString(record, "preset", 60, warnings, "preset");
-  if (preset !== null && !PRESET_ID_PATTERN.test(preset)) {
-    warnings.add("invalid-preset", "preset", "The preset in design.json is not a preset id and is ignored.");
-    preset = null;
-  }
-  let entry = null;
-  if (kind === "page") {
-    entry = ENTRY_FILE;
-    if (has(record, "entry") && record.entry !== ENTRY_FILE) {
-      warnings.add("invalid-entry", "entry", `A page always shows ${ENTRY_FILE}; the entry in design.json is ignored.`);
-    }
-  }
-  const viewports = parseViewports(record, kind, warnings);
-  const screens = parseScreens(record, kind, viewports, warnings);
-  let designSystem = { confirmed: false };
-  if (has(record, "designSystem")) {
-    const value = record.designSystem;
-    if (isRec(value) && typeof value.confirmed === "boolean") designSystem = { confirmed: value.confirmed };
-    else warnings.add("invalid-design-system", "designSystem", 'designSystem must be { "confirmed": true | false }; it is treated as not confirmed.');
-  }
-  const tweaks = parseTweaks(record, warnings);
-  const systemChoice = parseSystemChoice(record, warnings);
-  const folderRequest = parseFolderRequest(record, warnings);
-  const comments = parseComments(record, warnings);
-  const extra = Object.fromEntries(
-    // Safe: `record` came from JSON.parse (or is {}), so every value is JSON.
-    Object.entries(record).filter(([key]) => !KNOWN_FIELDS.has(key))
-  );
-  return {
-    design: {
-      version: 1,
-      kind,
-      title,
-      created: time("created"),
-      updated: time("updated"),
-      brief,
-      sessionId,
-      projectDirectory,
-      preset,
-      entry,
-      viewports,
-      screens,
-      designSystem,
-      tweaks,
-      // Absent stays absent, so a design without the key normalises exactly as before.
-      ...systemChoice !== null ? { systemChoice } : {},
-      ...folderRequest !== null ? { folderRequest } : {},
-      comments
-    },
-    extra,
-    warnings: warnings.list
-  };
-};
-var parseDesignJsonText = (text3, options) => {
-  let value;
-  try {
-    value = JSON.parse(text3.charCodeAt(0) === 65279 ? text3.slice(1) : text3);
-  } catch {
-    const fallback = normalizeDesign({}, options);
-    return { ...fallback, raw: null, warnings: [{ code: "invalid-json", message: "design.json is not valid JSON yet, so defaults are shown until the agent fixes it." }, ...fallback.warnings] };
-  }
-  const normalized = normalizeDesign(value, options);
-  return { ...normalized, raw: isRec(value) ? value : null };
-};
-var SYSTEM_CHOICE_PROBLEM_REASONS = ["unknown", "draft", "being-changed", "too-large", "failed"];
-var normalizeServiceState = (raw) => {
-  if (!isRec(raw) || raw.version !== STATE_JSON_VERSION || !isIsoDate(raw.created)) return null;
-  const kind = normalizeKind(raw.kind);
-  if (kind === null) return null;
-  const check = new Warnings();
-  const brief = typeof raw.brief === "string" ? raw.brief.slice(0, BRIEF_MAX) : "";
-  const sessionId = optionalString(raw, "sessionId", SESSION_ID_MAX, check, "");
-  const projectDirectory = optionalString(raw, "projectDirectory", PROJECT_DIRECTORY_MAX, check, "");
-  const presetValue = optionalString(raw, "preset", 60, check, "");
-  const preset = presetValue !== null && PRESET_ID_PATTERN.test(presetValue) ? presetValue : null;
-  const comments = parseComments(raw, check);
-  const state = {
-    version: 1,
-    kind,
-    created: raw.created,
-    brief,
-    sessionId,
-    projectDirectory,
-    preset,
-    entry: kind === "page" ? ENTRY_FILE : null,
-    comments
-  };
-  if (raw.provisional === true) state.provisional = true;
-  if (raw.systemDecision === "ask" || raw.systemDecision === "none" || raw.systemDecision === "system" || raw.systemDecision === "project") state.systemDecision = raw.systemDecision;
-  if (typeof raw.systemChoiceSeen === "string" && (raw.systemChoiceSeen === "none" || SYSTEM_ID_PATTERN.test(raw.systemChoiceSeen))) {
-    state.systemChoiceSeen = raw.systemChoiceSeen;
-  }
-  const problem = raw.systemChoiceProblem;
-  if (isRec(problem) && typeof problem.value === "string" && SYSTEM_CHOICE_PROBLEM_REASONS.some((reason) => reason === problem.reason)) {
-    state.systemChoiceProblem = { value: problem.value.slice(0, SYSTEM_CHOICE_VALUE_MAX), reason: problem.reason };
-  }
-  if (typeof raw.folderRequestSeen === "string" && /^[0-9a-f]{64}$/.test(raw.folderRequestSeen)) {
-    state.folderRequestSeen = raw.folderRequestSeen;
-  }
-  const filingProblem = raw.folderRequestProblem;
-  if (isRec(filingProblem) && Array.isArray(filingProblem.unknown)) {
-    const unknown = filingProblem.unknown.filter((name) => typeof name === "string" && name.length >= 1 && name.length <= FOLDER_NAME_MAX).slice(0, FOLDER_REQUEST_NAMES_MAX);
-    const waiting = filingProblem.waiting === true;
-    const reason = waiting && filingProblem.reason === "write" ? { reason: "write" } : {};
-    if (unknown.length > 0 || waiting) state.folderRequestProblem = { unknown, ...waiting ? { waiting: true } : {}, ...reason };
-  }
-  return state;
-};
-var serviceStateOf = (design) => ({
-  version: 1,
-  kind: design.kind,
-  created: design.created,
-  brief: design.brief,
-  sessionId: design.sessionId,
-  projectDirectory: design.projectDirectory,
-  preset: design.preset,
-  entry: design.kind === "page" ? ENTRY_FILE : null,
-  comments: design.comments
-});
-var applyServiceState = (design, state) => ({
-  ...design,
-  version: 1,
-  kind: state.kind,
-  created: state.created,
-  brief: state.brief,
-  sessionId: state.sessionId,
-  projectDirectory: state.projectDirectory,
-  preset: state.preset,
-  entry: state.kind === "page" ? ENTRY_FILE : null,
-  comments: state.comments
-});
 
 // src/service/check/cdp.ts
 import { spawn } from "node:child_process";
@@ -4398,6 +4582,11 @@ var LIVING_FAILED_REASONS = {
   "no-snapshot": "the repo hasn't been read yet.",
   secret: "it would show something shaped like a secret."
 };
+var WALL_FAILED_REASONS = {
+  "too-large": "the wall is too large for one picture.",
+  time: "it took too long.",
+  write: "it couldn't be saved."
+};
 var BUILD_PROBLEM_SENTENCES = {
   unreadable: () => "BUILD.json isn't valid JSON.",
   "ticket-unknown": () => "This design system was started from a chat Design Chamber no longer knows. Start it again with /design-system.",
@@ -4454,9 +4643,21 @@ var RULES = {
   "render-timeout": { severity: "warning", sentence: (_f, where) => `${where} took too long to render and was skipped.` },
   "render-skipped": { severity: "info", sentence: (f) => skippedSentence(f) },
   "browser-missing": { severity: "info", sentence: () => "No Chrome, Edge or Chromium was found, so nothing was rendered." },
+  // Flow rows (§6.4): the wall picture is a bonus; when it cannot be made the run still succeeds
+  // and this one note says why. A stored finding with no reason reads without guessing one.
+  "wall-picture-failed": {
+    severity: "info",
+    sentence: (f) => f.params?.wall === void 0 ? "The wall picture couldn't be made." : `The wall picture couldn't be made: ${WALL_FAILED_REASONS[f.params.wall]}`
+  },
   "design-json-missing": { severity: "error", sentence: () => "design.json is missing. Write it before the HTML." },
   "design-json-invalid": { severity: "error", sentence: () => "design.json is not valid JSON." },
   "design-json-field": { severity: "warning", sentence: (f) => `design.json: "${f.params?.field ?? "?"}" was ignored.` },
+  // Flow rows (§6.6): the design.json flow warnings, in the same words the design-warnings band
+  // uses (one shared sentence function). Without a valid `flow` param the mark reads as ignored.
+  "design-json-flow": {
+    severity: "warning",
+    sentence: (f) => f.params?.flow === void 0 ? "design.json: a flow mark was ignored." : flowProblemSentence(f.params.flow, { screen: f.screen ?? void 0, name: f.params.flowName, count: f.params.count })
+  },
   "screen-file-missing": { severity: "error", sentence: (f) => `${fileOf(f)} is listed in design.json but does not exist.` },
   "screen-unlisted": { severity: "warning", sentence: (f) => `${fileOf(f)} is not in design.json screens, so the wall does not show it.` },
   "screen-per-viewport": {
@@ -4762,6 +4963,7 @@ var severityOf = (code, params) => {
   if (code === "system-living-secret" && params?.access === "dev") return "warning";
   if ((code === "system-example-missing" || code === "system-coverage-gap") && params?.depth === "full") return "warning";
   if (code === "system-contrast-low" && params?.pairs === "auto") return "info";
+  if (code === "design-json-flow" && (params?.flow === "split" || params?.flow === "paused")) return "info";
   return RULES[code].severity;
 };
 var ARTBOARD_CODES = /* @__PURE__ */ new Set([
@@ -4868,6 +5070,8 @@ var PICTURED = ["tiles", "overview", "no-overview", "gap", "entries", "states", 
 var DEPTHS2 = ["tokens", "core", "full"];
 var LISTED = ["variants", "sizes", "states"];
 var LIVING_FAILED = ["too-large", "bundle", "unsafe", "no-snapshot", "secret"];
+var FLOW_PROBLEMS = ["invalid", "single-step", "too-long", "on-direction", "split", "no-shared-size", "paused"];
+var WALL_REASONS = ["too-large", "time", "write"];
 var oneOf = (value, options) => typeof value === "string" && options.includes(value) ? value : null;
 var nameParam = (value, max) => {
   if (typeof value !== "string") return null;
@@ -4916,6 +5120,12 @@ var parseParams = (value) => {
   if (listed !== null) out2.listed = listed;
   if (value.hint === "rest" || value.hint === "focus-visible" || value.hint === "both") out2.hint = value.hint;
   if (value.pairs === "auto") out2.pairs = "auto";
+  const flow = oneOf(value.flow, FLOW_PROBLEMS);
+  if (flow !== null) out2.flow = flow;
+  const flowName = parseFlowName(value.flowName);
+  if (flowName !== null) out2.flowName = flowName;
+  const wall = oneOf(value.wall, WALL_REASONS);
+  if (wall !== null) out2.wall = wall;
   return Object.keys(out2).length > 0 ? out2 : void 0;
 };
 var parseFindingData = (value) => {
@@ -4994,6 +5204,7 @@ var parseCheckReport = (value) => {
         if (artboard !== null) artboards.push(artboard);
       }
     }
+    const wall = typeof value.render.wall === "string" && PNG_PATTERN.test(value.render.wall) ? value.render.wall : void 0;
     render = {
       // Safe: membership in RENDER_STATES was checked above.
       state: value.render.state,
@@ -5001,7 +5212,8 @@ var parseCheckReport = (value) => {
       keys,
       artboards,
       skipped: boundedInt(value.render.skipped) ?? 0,
-      findings: parseFindingList(value.render.findings)
+      findings: parseFindingList(value.render.findings),
+      ...wall === void 0 ? {} : { wall }
     };
   }
   return { version: 1, slug: value.slug, kind: value.kind, createdAt: value.createdAt, tool: value.tool, static: { findings: staticPart }, render };
@@ -5378,7 +5590,7 @@ var openPage = async (session, serving) => {
   await page.send("Log.enable");
   await page.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
   await page.send("Emulation.setEmulatedMedia", { features: renderMediaFeatures("light") });
-  const storageShim = true ? '"use strict";(()=>{var U=30*6e4;var P=1048576;var i=1e4;var l=P;var g=100*1024*1024,G=5*1024*1024,d=10*1024*1024,f=20*1024*1024;var K=10*6e4;var V=60*6e4;var h=7*864e5;var W=20*1024*1024,b=4*1024*1024;var m=2*1024*1024;var F=50*1024*1024;var I=(n,T)=>n.length+(T===null?0:T.length);var Y=(n,T,A={changes:i,chars:l})=>{let o=[],S=[],r=0,c=()=>{o.push({clear:n&&o.length===0,changes:S}),S=[],r=0};for(let M of T){let O=I(M[0],M[1]);S.length>0&&(S.length>=A.changes||r+O>A.chars)&&c(),S.push(M),r+=O}return(S.length>0||n&&o.length===0)&&c(),o},C=n=>`${n}`,L=(n,T,A)=>{if(T.length<A)throw new TypeError(`Failed to execute \'${n}\' on \'Storage\': ${A} argument${A===1?"":"s"} required, but only ${T.length} present.`)},H=(n,T,A)=>{let o=new Map,S=0;for(let[t,_]of n)o.has(t)||(o.set(t,_),S+=I(t,_));let r=null,c=(t,_)=>{let e=o.get(t);S+=I(t,_)-(e===void 0?0:I(t,e)),e===void 0&&(r=null),o.set(t,_)},M=t=>{let _=o.get(t);_!==void 0&&(S-=I(t,_),o.delete(t),r=null)},O=(...t)=>(L("getItem",t,1),o.get(C(t[0]))??null),E=(...t)=>{L("setItem",t,2);let _=C(t[0]),e=C(t[1]),R=o.get(_);if(R===e)return;if(S+I(_,e)-(R===void 0?0:I(_,R))>P)throw T(_);c(_,e),A?.set(_,e)},s=(...t)=>{L("removeItem",t,1);let _=C(t[0]);o.has(_)&&(M(_),A?.set(_,null))},N=()=>{o.size!==0&&(o.clear(),S=0,r=null,A?.clear())},a=(...t)=>{L("key",t,1);let _=Number(t[0])>>>0;return r??(r=[...o.keys()]),r[_]??null},X=Object.create(Object.prototype,{getItem:{value:O,enumerable:!0,configurable:!0,writable:!0},setItem:{value:E,enumerable:!0,configurable:!0,writable:!0},removeItem:{value:s,enumerable:!0,configurable:!0,writable:!0},clear:{value:N,enumerable:!0,configurable:!0,writable:!0},key:{value:a,enumerable:!0,configurable:!0,writable:!0},length:{get:()=>o.size,enumerable:!0,configurable:!0},[Symbol.toStringTag]:{value:"Storage",configurable:!0}}),p=Object.create(X),x=t=>typeof t=="string"&&o.has(t)&&!(t in p);return{storage:new Proxy(p,{get:(t,_,e)=>x(_)?o.get(_):Reflect.get(t,_,e),set:(t,_,e)=>typeof _!="string"?Reflect.set(t,_,e):(E(_,e),!0),has:(t,_)=>typeof _=="string"&&o.has(_)||Reflect.has(t,_),deleteProperty:(t,_)=>x(_)?(s(_),!0):Reflect.deleteProperty(t,_),ownKeys:t=>[...[...o.keys()].filter(_=>!(_ in t)),...Reflect.ownKeys(t)],getOwnPropertyDescriptor:(t,_)=>x(_)?{value:o.get(_),writable:!0,enumerable:!0,configurable:!0}:Reflect.getOwnPropertyDescriptor(t,_),defineProperty:(t,_,e)=>typeof _!="string"?Reflect.defineProperty(t,_,e):"get"in e||"set"in e?!1:(E(_,e.value),!0),preventExtensions:()=>!1}),apply:(t,_)=>{t&&(o.clear(),S=0,r=null);for(let[e,R]of _)R===null?M(e):c(e,R)}}},u=(n,T,A)=>{let o=n.DOMException??globalThis.DOMException,S=n.queueMicrotask?.bind(n)??(E=>void Promise.resolve().then(E)),r=E=>new o(`Failed to execute \'setItem\' on \'Storage\': Setting the value of \'${E}\' exceeded the quota.`,"QuotaExceededError"),c=null;if(T?.persist){let E=new Map,s=!1,N=!1,a=()=>{N=!1;let p=[...E],x=s;E=new Map,s=!1;for(let D of Y(x,p))A(D)},X=()=>{N||(N=!0,S(a))};c={set:(p,x)=>{E.delete(p),E.set(p,x),X()},clear:()=>{E.clear(),s=!0,X()}}}let M=H(T?.items??[],r,c),O=H([],r,null);for(let[E,s]of[["localStorage",M],["sessionStorage",O]])try{Object.defineProperty(n,E,{value:s.storage,configurable:!0,enumerable:!0,writable:!1})}catch{}return{sync:(E,s)=>M.apply(E,s)}};u(window,void 0,()=>{});})();\n' : "";
+  const storageShim = true ? '"use strict";(()=>{var U=30*6e4;var P=1048576;var i=1e4;var l=P;var g=100*1024*1024,G=5*1024*1024,d=10*1024*1024,f=20*1024*1024;var K=10*6e4;var V=60*6e4;var h=7*864e5;var W=20*1024*1024,b=4*1024*1024;var F=2*1024*1024;var m=50*1024*1024;var I=(n,T)=>n.length+(T===null?0:T.length);var Y=(n,T,A={changes:i,chars:l})=>{let o=[],S=[],r=0,c=()=>{o.push({clear:n&&o.length===0,changes:S}),S=[],r=0};for(let M of T){let O=I(M[0],M[1]);S.length>0&&(S.length>=A.changes||r+O>A.chars)&&c(),S.push(M),r+=O}return(S.length>0||n&&o.length===0)&&c(),o},C=n=>`${n}`,L=(n,T,A)=>{if(T.length<A)throw new TypeError(`Failed to execute \'${n}\' on \'Storage\': ${A} argument${A===1?"":"s"} required, but only ${T.length} present.`)},H=(n,T,A)=>{let o=new Map,S=0;for(let[t,_]of n)o.has(t)||(o.set(t,_),S+=I(t,_));let r=null,c=(t,_)=>{let e=o.get(t);S+=I(t,_)-(e===void 0?0:I(t,e)),e===void 0&&(r=null),o.set(t,_)},M=t=>{let _=o.get(t);_!==void 0&&(S-=I(t,_),o.delete(t),r=null)},O=(...t)=>(L("getItem",t,1),o.get(C(t[0]))??null),E=(...t)=>{L("setItem",t,2);let _=C(t[0]),e=C(t[1]),R=o.get(_);if(R===e)return;if(S+I(_,e)-(R===void 0?0:I(_,R))>P)throw T(_);c(_,e),A?.set(_,e)},s=(...t)=>{L("removeItem",t,1);let _=C(t[0]);o.has(_)&&(M(_),A?.set(_,null))},N=()=>{o.size!==0&&(o.clear(),S=0,r=null,A?.clear())},a=(...t)=>{L("key",t,1);let _=Number(t[0])>>>0;return r??(r=[...o.keys()]),r[_]??null},X=Object.create(Object.prototype,{getItem:{value:O,enumerable:!0,configurable:!0,writable:!0},setItem:{value:E,enumerable:!0,configurable:!0,writable:!0},removeItem:{value:s,enumerable:!0,configurable:!0,writable:!0},clear:{value:N,enumerable:!0,configurable:!0,writable:!0},key:{value:a,enumerable:!0,configurable:!0,writable:!0},length:{get:()=>o.size,enumerable:!0,configurable:!0},[Symbol.toStringTag]:{value:"Storage",configurable:!0}}),p=Object.create(X),x=t=>typeof t=="string"&&o.has(t)&&!(t in p);return{storage:new Proxy(p,{get:(t,_,e)=>x(_)?o.get(_):Reflect.get(t,_,e),set:(t,_,e)=>typeof _!="string"?Reflect.set(t,_,e):(E(_,e),!0),has:(t,_)=>typeof _=="string"&&o.has(_)||Reflect.has(t,_),deleteProperty:(t,_)=>x(_)?(s(_),!0):Reflect.deleteProperty(t,_),ownKeys:t=>[...[...o.keys()].filter(_=>!(_ in t)),...Reflect.ownKeys(t)],getOwnPropertyDescriptor:(t,_)=>x(_)?{value:o.get(_),writable:!0,enumerable:!0,configurable:!0}:Reflect.getOwnPropertyDescriptor(t,_),defineProperty:(t,_,e)=>typeof _!="string"?Reflect.defineProperty(t,_,e):"get"in e||"set"in e?!1:(E(_,e.value),!0),preventExtensions:()=>!1}),apply:(t,_)=>{t&&(o.clear(),S=0,r=null);for(let[e,R]of _)R===null?M(e):c(e,R)}}},u=(n,T,A)=>{let o=n.DOMException??globalThis.DOMException,S=n.queueMicrotask?.bind(n)??(E=>void Promise.resolve().then(E)),r=E=>new o(`Failed to execute \'setItem\' on \'Storage\': Setting the value of \'${E}\' exceeded the quota.`,"QuotaExceededError"),c=null;if(T?.persist){let E=new Map,s=!1,N=!1,a=()=>{N=!1;let p=[...E],x=s;E=new Map,s=!1;for(let D of Y(x,p))A(D)},X=()=>{N||(N=!0,S(a))};c={set:(p,x)=>{E.delete(p),E.set(p,x),X()},clear:()=>{E.clear(),s=!0,X()}}}let M=H(T?.items??[],r,c),O=H([],r,null);for(let[E,s]of[["localStorage",M],["sessionStorage",O]])try{Object.defineProperty(n,E,{value:s.storage,configurable:!0,enumerable:!0,writable:!1})}catch{}return{sync:(E,s)=>M.apply(E,s)}};u(window,void 0,()=>{});})();\n' : "";
   if (storageShim !== "") await page.send("Page.addScriptToEvaluateOnNewDocument", { source: storageShim });
   session.on("Fetch.requestPaused", (event) => {
     if (event.sessionId !== sessionId) return;
@@ -6235,6 +6447,7 @@ var DEFAULT_VIEWPORTS = `${formatViewport(VIEWPORT_LAPTOP)} + ${formatViewport(V
 
 // src/shared/screen-ops.ts
 var SCREENS_CAP_MESSAGE = `A canvas holds up to ${SCREENS_MAX} screens.`;
+var FLOW_CAP_MESSAGE = `A flow holds up to ${FLOW_STEPS_MAX} steps.`;
 
 // src/service/root.ts
 import { mkdir as mkdir4, readdir as readdir3, rm as rm4, stat as stat5, writeFile as writeFile4 } from "node:fs/promises";
@@ -9883,7 +10096,21 @@ var runStaticChecks = async (designDir, budgetMs, clock = Date.now) => {
       const recordKind = typeof raw === "object" && !Array.isArray(raw) ? normalizeKind(raw.kind) : null;
       parsed = parseDesignJsonText(designText, { kind: recordKind ?? guessedKind, fallbackTitle: path17.basename(designDir), fallbackTime });
       for (const warning of parsed.warnings) {
-        if (warning.field !== void 0 && /^[A-Za-z0-9_.[\]-]{1,80}$/.test(warning.field)) {
+        const problem = flowProblemOf(warning.code);
+        if (problem !== null) {
+          const data = warning.data ?? {};
+          findings.push({
+            code: "design-json-flow",
+            file: DESIGN_JSON_FILE,
+            screen: data.screen ?? null,
+            viewport: null,
+            params: {
+              flow: problem,
+              ...data.name === void 0 ? {} : { flowName: data.name },
+              ...data.count === void 0 ? {} : { count: data.count }
+            }
+          });
+        } else if (warning.field !== void 0 && /^[A-Za-z0-9_.[\]-]{1,80}$/.test(warning.field)) {
           findings.push({ code: "design-json-field", file: DESIGN_JSON_FILE, screen: null, viewport: null, params: { field: warning.field } });
         }
       }
@@ -9949,6 +10176,620 @@ ${tokensCss ?? ""}`;
   return { findings: limited(findings), keys, design, designFound, kind, entries, partial };
 };
 
+// src/service/check/wall-picture.ts
+import { setImmediate as yieldToEventLoop } from "node:timers/promises";
+
+// src/service/check/png-stitch.ts
+import { promisify } from "node:util";
+import { deflate, deflateSync, inflateSync } from "node:zlib";
+var deflateAsync = promisify(deflate);
+var SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+var PNG_STITCH_SIDE_MAX = 16384;
+var PNG_STITCH_PIXELS_MAX = 2e7;
+var WALL_PICTURE_SIDE_MAX = 4096;
+var WALL_PICTURE_PIXELS_MAX = 8e6;
+var PngStitchError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "PngStitchError";
+  }
+};
+var CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+var crc32 = (bytes) => {
+  let crc = 4294967295;
+  for (const byte of bytes) crc = (CRC_TABLE[(crc ^ byte) & 255] ?? 0) ^ crc >>> 8;
+  return (crc ^ 4294967295) >>> 0;
+};
+var chunk = (type, data) => {
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(data.length, 0);
+  head.write(type, 4, "latin1");
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
+  return Buffer.concat([head, data, crc]);
+};
+var paeth = (a, b, c) => {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+};
+var decodePng = (png) => {
+  if (png.length < 33 || !png.subarray(0, 8).equals(SIGNATURE)) throw new PngStitchError("Not a PNG.");
+  let at = 8;
+  let width = 0;
+  let height = 0;
+  let channels = 3;
+  const data = [];
+  let sawHeader = false;
+  while (at + 8 <= png.length) {
+    const length = png.readUInt32BE(at);
+    const type = png.toString("latin1", at + 4, at + 8);
+    const start = at + 8;
+    const end = start + length;
+    if (end + 4 > png.length) throw new PngStitchError("A PNG chunk runs past the end of the file.");
+    if (type === "IHDR") {
+      if (length !== 13) throw new PngStitchError("Bad PNG header.");
+      width = png.readUInt32BE(start);
+      height = png.readUInt32BE(start + 4);
+      const depth = png[start + 8];
+      const colour = png[start + 9];
+      const interlace = png[start + 12];
+      if (depth !== 8 || colour !== 2 && colour !== 6 || interlace !== 0) throw new PngStitchError("Only 8-bit RGB or RGBA PNGs without interlacing are read.");
+      if (width < 1 || height < 1 || width > PNG_STITCH_SIDE_MAX || height > PNG_STITCH_SIDE_MAX) throw new PngStitchError("The PNG is too large to read.");
+      channels = colour === 6 ? 4 : 3;
+      sawHeader = true;
+    } else if (type === "IDAT") {
+      data.push(png.subarray(start, end));
+    } else if (type === "IEND") {
+      break;
+    }
+    at = end + 4;
+  }
+  if (!sawHeader) throw new PngStitchError("Bad PNG header.");
+  const stride = width * channels;
+  const expected = (stride + 1) * height;
+  if (width * height > PNG_STITCH_PIXELS_MAX) throw new PngStitchError("The PNG is too large to read.");
+  let raw;
+  try {
+    raw = inflateSync(Buffer.concat(data), { maxOutputLength: expected + 1 });
+  } catch {
+    throw new PngStitchError("The PNG data could not be read.");
+  }
+  if (raw.length !== expected) throw new PngStitchError("The PNG data has the wrong size.");
+  const rows = [];
+  let previous = Buffer.alloc(stride);
+  for (let y = 0; y < height; y += 1) {
+    const offset = y * (stride + 1);
+    const filter = raw[offset];
+    const line = Buffer.from(raw.subarray(offset + 1, offset + 1 + stride));
+    for (let x = 0; x < stride; x += 1) {
+      const left = x >= channels ? line[x - channels] ?? 0 : 0;
+      const up = previous[x] ?? 0;
+      const upLeft = x >= channels ? previous[x - channels] ?? 0 : 0;
+      const value = line[x] ?? 0;
+      switch (filter) {
+        case 0:
+          break;
+        case 1:
+          line[x] = value + left & 255;
+          break;
+        case 2:
+          line[x] = value + up & 255;
+          break;
+        case 3:
+          line[x] = value + (left + up >> 1) & 255;
+          break;
+        case 4:
+          line[x] = value + paeth(left, up, upLeft) & 255;
+          break;
+        default:
+          throw new PngStitchError("Unknown PNG row filter.");
+      }
+    }
+    rows.push(line);
+    previous = line;
+  }
+  return { width, height, channels, rows };
+};
+var encodePng = (image) => {
+  const stride = image.width * image.channels;
+  const raw = Buffer.alloc((stride + 1) * image.height);
+  let previous = Buffer.alloc(stride);
+  image.rows.forEach((row, y) => {
+    const offset = y * (stride + 1);
+    raw[offset] = 2;
+    for (let x = 0; x < stride; x += 1) raw[offset + 1 + x] = (row[x] ?? 0) - (previous[x] ?? 0) & 255;
+    previous = row;
+  });
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(image.width, 0);
+  header.writeUInt32BE(image.height, 4);
+  header[8] = 8;
+  header[9] = image.channels === 4 ? 6 : 2;
+  return Buffer.concat([SIGNATURE, chunk("IHDR", header), chunk("IDAT", deflateSync(raw, { level: 6 })), chunk("IEND", Buffer.alloc(0))]);
+};
+var stitchPngs = (strips, options = {}) => {
+  if (strips.length === 0) throw new PngStitchError("No strips to stitch.");
+  const decoded = strips.map((strip, index) => {
+    const picture = decodePng(strip);
+    const skip = Math.min(picture.height, Math.max(0, Math.floor(options.skipTop?.[index] ?? 0)));
+    return skip === 0 ? picture : { ...picture, height: picture.height - skip, rows: picture.rows.slice(skip) };
+  });
+  const first = decoded[0];
+  if (first === void 0) throw new PngStitchError("No strips to stitch.");
+  const { width, channels } = first;
+  const height = decoded.reduce((sum, strip) => sum + strip.height, 0);
+  if (height < 1) throw new PngStitchError("No rows to stitch.");
+  if (height > PNG_STITCH_SIDE_MAX || width * height > PNG_STITCH_PIXELS_MAX) throw new PngStitchError("The stitched picture would be too large.");
+  const rows = [];
+  for (const strip of decoded) {
+    for (const row of strip.rows) {
+      const out2 = Buffer.alloc(width * channels, 255);
+      const shared = Math.min(width, strip.width);
+      for (let x = 0; x < shared; x += 1) {
+        for (let c = 0; c < 3; c += 1) out2[x * channels + c] = row[x * strip.channels + c] ?? 255;
+        if (channels === 4) out2[x * 4 + 3] = strip.channels === 4 ? row[x * 4 + 3] ?? 255 : 255;
+      }
+      rows.push(out2);
+    }
+  }
+  return encodePng({ width, height, channels, rows });
+};
+var SIDE_BY_SIDE_GAP = 16;
+var GAP_GREY = 208;
+var stitchSideBySide = (pictures, options = {}) => {
+  if (pictures.length === 0) throw new PngStitchError("No pictures to stitch.");
+  const gap = Math.max(0, Math.floor(options.gap ?? SIDE_BY_SIDE_GAP));
+  const decoded = pictures.map(decodePng);
+  const width = decoded.reduce((sum, picture) => sum + picture.width, 0) + gap * (decoded.length - 1);
+  if (width > PNG_STITCH_SIDE_MAX) throw new PngStitchError("The stitched picture would be too large.");
+  const band = options.captions === void 0 ? 0 : CAPTION_BAND;
+  const fits = Math.min(PNG_STITCH_SIDE_MAX, Math.floor(PNG_STITCH_PIXELS_MAX / width), Math.floor(options.maxHeight ?? PNG_STITCH_SIDE_MAX)) - band;
+  const height = Math.min(fits, Math.max(...decoded.map((picture) => picture.height)));
+  if (height < 1) throw new PngStitchError("The stitched picture would be too large.");
+  const rows = [];
+  if (options.captions !== void 0) {
+    const captions = options.captions;
+    const bandRows = Array.from({ length: band }, () => Buffer.alloc(width * 4, 255));
+    let left = 0;
+    decoded.forEach((picture, index) => {
+      drawCaption(bandRows, left, picture.width, captions[index] ?? "");
+      left += picture.width + gap;
+    });
+    rows.push(...bandRows);
+  }
+  for (let y = 0; y < height; y += 1) {
+    const out2 = Buffer.alloc(width * 4, 255);
+    let left = 0;
+    decoded.forEach((picture, index) => {
+      const row = y < picture.height ? picture.rows[y] : void 0;
+      if (row !== void 0) {
+        for (let x = 0; x < picture.width; x += 1) {
+          const at = (left + x) * 4;
+          for (let c = 0; c < 3; c += 1) out2[at + c] = row[x * picture.channels + c] ?? 255;
+          out2[at + 3] = picture.channels === 4 ? row[x * 4 + 3] ?? 255 : 255;
+        }
+      }
+      left += picture.width;
+      if (index < decoded.length - 1) {
+        for (let x = 0; x < gap; x += 1) {
+          const at = (left + x) * 4;
+          out2[at] = GAP_GREY;
+          out2[at + 1] = GAP_GREY;
+          out2[at + 2] = GAP_GREY;
+        }
+        left += gap;
+      }
+    });
+    rows.push(out2);
+  }
+  return encodePng({ width, height: height + band, channels: 4, rows });
+};
+var CAPTION_BAND = 22;
+var CAPTION_INK = 48;
+var CAPTION_GROUND = 232;
+var GLYPHS = {
+  A: [14, 17, 17, 31, 17, 17, 17],
+  B: [30, 17, 17, 30, 17, 17, 30],
+  C: [14, 17, 16, 16, 16, 17, 14],
+  D: [30, 17, 17, 17, 17, 17, 30],
+  E: [31, 16, 16, 30, 16, 16, 31],
+  F: [31, 16, 16, 30, 16, 16, 16],
+  G: [14, 17, 16, 23, 17, 17, 15],
+  H: [17, 17, 17, 31, 17, 17, 17],
+  I: [14, 4, 4, 4, 4, 4, 14],
+  J: [7, 2, 2, 2, 2, 18, 12],
+  K: [17, 18, 20, 24, 20, 18, 17],
+  L: [16, 16, 16, 16, 16, 16, 31],
+  M: [17, 27, 21, 21, 17, 17, 17],
+  N: [17, 17, 25, 21, 19, 17, 17],
+  O: [14, 17, 17, 17, 17, 17, 14],
+  P: [30, 17, 17, 30, 16, 16, 16],
+  Q: [14, 17, 17, 17, 21, 18, 13],
+  R: [30, 17, 17, 30, 20, 18, 17],
+  S: [15, 16, 16, 14, 1, 1, 30],
+  T: [31, 4, 4, 4, 4, 4, 4],
+  U: [17, 17, 17, 17, 17, 17, 14],
+  V: [17, 17, 17, 17, 17, 10, 4],
+  W: [17, 17, 17, 21, 21, 21, 10],
+  X: [17, 17, 10, 4, 10, 17, 17],
+  Y: [17, 17, 10, 4, 4, 4, 4],
+  Z: [31, 1, 2, 4, 8, 16, 31],
+  "0": [14, 17, 19, 21, 25, 17, 14],
+  "1": [4, 12, 4, 4, 4, 4, 14],
+  "2": [14, 17, 1, 2, 4, 8, 31],
+  "3": [31, 2, 4, 2, 1, 17, 14],
+  "4": [2, 6, 10, 18, 31, 2, 2],
+  "5": [31, 16, 30, 1, 1, 17, 14],
+  "6": [6, 8, 16, 30, 17, 17, 14],
+  "7": [31, 1, 2, 4, 8, 8, 8],
+  "8": [14, 17, 17, 14, 17, 17, 14],
+  "9": [14, 17, 17, 15, 1, 2, 12],
+  " ": [0, 0, 0, 0, 0, 0, 0],
+  "/": [1, 2, 2, 4, 8, 8, 16],
+  "-": [0, 0, 0, 31, 0, 0, 0],
+  ".": [0, 0, 0, 0, 0, 12, 12],
+  ":": [0, 12, 12, 0, 12, 12, 0],
+  "(": [2, 4, 8, 8, 8, 4, 2],
+  ")": [8, 4, 2, 2, 2, 4, 8],
+  ",": [0, 0, 0, 0, 12, 4, 8],
+  // Added for the wall picture's labels and headers (flow-rows-technical §6.1).
+  "\xB7": [0, 0, 0, 12, 12, 0, 0],
+  "&": [12, 18, 20, 8, 21, 18, 13],
+  "+": [0, 4, 4, 31, 4, 4, 0],
+  "?": [14, 17, 1, 2, 4, 0, 4],
+  "!": [4, 4, 4, 4, 4, 0, 4],
+  "'": [4, 4, 4, 0, 0, 0, 0],
+  "#": [10, 10, 31, 10, 31, 10, 10],
+  "%": [24, 25, 2, 4, 8, 19, 3]
+};
+var drawCaption = (band, left, width, text3) => {
+  for (const row of band) row.fill(CAPTION_GROUND, left * 4, (left + width) * 4);
+  for (const row of band) for (let x = left; x < left + width; x += 1) row[x * 4 + 3] = 255;
+  const letters = [...text3.toUpperCase()].map((char) => GLYPHS[char] ?? GLYPHS[" "] ?? []);
+  const room = width - 8;
+  const scale = letters.length * 12 <= room ? 2 : 1;
+  const top = Math.floor((CAPTION_BAND - 7 * scale) / 2);
+  letters.slice(0, Math.max(0, Math.floor(room / (6 * scale)))).forEach((glyph, index) => {
+    glyph.forEach((bits, gy) => {
+      for (let gx = 0; gx < 5; gx += 1) {
+        if ((bits & 16 >> gx) === 0) continue;
+        for (let dy = 0; dy < scale; dy += 1) {
+          for (let dx = 0; dx < scale; dx += 1) {
+            const row = band[top + gy * scale + dy];
+            const x = left + 4 + index * 6 * scale + gx * scale + dx;
+            if (row === void 0 || x >= left + width) continue;
+            row[x * 4] = CAPTION_INK;
+            row[x * 4 + 1] = CAPTION_INK;
+            row[x * 4 + 2] = CAPTION_INK;
+          }
+        }
+      }
+    });
+  });
+};
+var pictureSize = (bytes) => {
+  if (bytes.length >= 24 && bytes.subarray(0, 8).equals(SIGNATURE) && bytes.toString("latin1", 12, 16) === "IHDR") {
+    const width = bytes.readUInt32BE(16);
+    const height = bytes.readUInt32BE(20);
+    return width > 0 && height > 0 ? { type: "png", width, height } : null;
+  }
+  if (bytes.length < 4 || bytes[0] !== 255 || bytes[1] !== 216) return null;
+  let at = 2;
+  while (at + 4 <= bytes.length) {
+    if (bytes[at] !== 255) return null;
+    const marker = bytes[at + 1] ?? 0;
+    if (marker === 255) {
+      at += 1;
+      continue;
+    }
+    if (marker === 217 || marker === 218) return null;
+    const length = bytes.readUInt16BE(at + 2);
+    if (length < 2) return null;
+    const startOfFrame = marker >= 192 && marker <= 207 && marker !== 196 && marker !== 200 && marker !== 204;
+    if (startOfFrame) {
+      if (at + 9 > bytes.length) return null;
+      const height = bytes.readUInt16BE(at + 5);
+      const width = bytes.readUInt16BE(at + 7);
+      return width > 0 && height > 0 ? { type: "jpeg", width, height } : null;
+    }
+    at += 2 + length;
+  }
+  return null;
+};
+var setPixel = (canvas, x, y, grey) => {
+  if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
+  const row = canvas.rows[y];
+  if (row === void 0) return;
+  const at = x * 3;
+  row[at] = grey;
+  row[at + 1] = grey;
+  row[at + 2] = grey;
+};
+var createCanvas = (width, height, ground) => {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) throw new PngStitchError("The wall picture needs a whole, positive size.");
+  if (width > WALL_PICTURE_SIDE_MAX || height > WALL_PICTURE_SIDE_MAX || width * height > WALL_PICTURE_PIXELS_MAX) throw new PngStitchError("The wall picture would be too large.");
+  return { width, height, rows: Array.from({ length: height }, () => Buffer.alloc(width * 3, ground)) };
+};
+var fillBox = (canvas, box, grey) => {
+  const x0 = Math.max(0, Math.floor(box.x));
+  const y0 = Math.max(0, Math.floor(box.y));
+  const x1 = Math.min(canvas.width, Math.floor(box.x + box.width));
+  const y1 = Math.min(canvas.height, Math.floor(box.y + box.height));
+  for (let y = y0; y < y1; y += 1) canvas.rows[y]?.fill(grey, x0 * 3, x1 * 3);
+};
+var strokeBox = (canvas, box, grey) => {
+  const x = Math.floor(box.x);
+  const y = Math.floor(box.y);
+  const w = Math.floor(box.width);
+  const h = Math.floor(box.height);
+  for (let i = 0; i < w; i += 1) {
+    setPixel(canvas, x + i, y, grey);
+    setPixel(canvas, x + i, y + h - 1, grey);
+  }
+  for (let j = 0; j < h; j += 1) {
+    setPixel(canvas, x, y + j, grey);
+    setPixel(canvas, x + w - 1, y + j, grey);
+  }
+};
+var drawScaled = (canvas, decoded, box) => {
+  const bw = Math.max(1, Math.floor(box.width));
+  const bh = Math.max(1, Math.floor(box.height));
+  const bx = Math.floor(box.x);
+  const by = Math.floor(box.y);
+  const { width: sw, height: sh, channels } = decoded;
+  for (let dy = 0; dy < bh; dy += 1) {
+    const sy0 = Math.floor(dy * sh / bh);
+    const sy1 = Math.max(sy0 + 1, Math.floor((dy + 1) * sh / bh));
+    for (let dx = 0; dx < bw; dx += 1) {
+      const sx0 = Math.floor(dx * sw / bw);
+      const sx1 = Math.max(sx0 + 1, Math.floor((dx + 1) * sw / bw));
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let n = 0;
+      for (let sy = sy0; sy < sy1 && sy < sh; sy += 1) {
+        const row = decoded.rows[sy];
+        if (row === void 0) continue;
+        for (let sx = sx0; sx < sx1 && sx < sw; sx += 1) {
+          const at = sx * channels;
+          const alpha = channels === 4 ? (row[at + 3] ?? 255) / 255 : 1;
+          r += (row[at] ?? 0) * alpha + 255 * (1 - alpha);
+          g += (row[at + 1] ?? 0) * alpha + 255 * (1 - alpha);
+          b += (row[at + 2] ?? 0) * alpha + 255 * (1 - alpha);
+          n += 1;
+        }
+      }
+      if (n === 0) continue;
+      const px = bx + dx;
+      const py = by + dy;
+      if (px < 0 || py < 0 || px >= canvas.width || py >= canvas.height) continue;
+      const out2 = canvas.rows[py];
+      if (out2 === void 0) continue;
+      const o = px * 3;
+      out2[o] = Math.round(r / n);
+      out2[o + 1] = Math.round(g / n);
+      out2[o + 2] = Math.round(b / n);
+    }
+  }
+};
+var hasInk = (text3) => [...text3.toUpperCase()].some((char) => char !== " " && GLYPHS[char] !== void 0);
+var drawText = (canvas, x, y, width, text3, prefer) => {
+  const letters = [...text3.toUpperCase()].map((char) => GLYPHS[char] ?? GLYPHS[" "] ?? []);
+  const scale = prefer === 2 && letters.length * 12 <= width ? 2 : 1;
+  const top = y + Math.floor((CAPTION_BAND - 7 * scale) / 2);
+  let cut = false;
+  letters.forEach((glyph, index) => {
+    const gx = x + index * 6 * scale;
+    if (gx + 5 * scale > x + width) {
+      cut = true;
+      return;
+    }
+    glyph.forEach((bits, gy) => {
+      for (let cx = 0; cx < 5; cx += 1) {
+        if ((bits & 16 >> cx) === 0) continue;
+        for (let dy = 0; dy < scale; dy += 1) {
+          for (let dx = 0; dx < scale; dx += 1) setPixel(canvas, gx + cx * scale + dx, top + gy * scale + dy, CAPTION_INK);
+        }
+      }
+    });
+  });
+  return { cut };
+};
+var CHEVRON_INK = 128;
+var plotLine = (canvas, x0, y0, x1, y1, grey, thick) => {
+  const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+  for (let i = 0; i <= steps; i += 1) {
+    const x = Math.round(x0 + (x1 - x0) * i / steps);
+    const y = Math.round(y0 + (y1 - y0) * i / steps);
+    for (let dy = 0; dy < thick; dy += 1) for (let dx = 0; dx < thick; dx += 1) setPixel(canvas, x + dx, y + dy, grey);
+  }
+};
+var drawChevron = (canvas, cx, cy, size) => {
+  const half = Math.max(2, Math.floor(size / 2));
+  const arm = Math.max(1, Math.floor(half / 2));
+  plotLine(canvas, cx - arm, cy - half, cx + arm, cy, CHEVRON_INK, 2);
+  plotLine(canvas, cx + arm, cy, cx - arm, cy + half, CHEVRON_INK, 2);
+};
+var encodeCanvasAsync = async (canvas) => {
+  const stride = canvas.width * 3;
+  const raw = Buffer.alloc((stride + 1) * canvas.height);
+  let previous = Buffer.alloc(stride);
+  canvas.rows.forEach((row, y) => {
+    const offset = y * (stride + 1);
+    raw[offset] = 2;
+    for (let x = 0; x < stride; x += 1) raw[offset + 1 + x] = (row[x] ?? 0) - (previous[x] ?? 0) & 255;
+    previous = row;
+  });
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(canvas.width, 0);
+  header.writeUInt32BE(canvas.height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  const compressed = await deflateAsync(raw, { level: 6 });
+  return Buffer.concat([SIGNATURE, chunk("IHDR", header), chunk("IDAT", compressed), chunk("IEND", Buffer.alloc(0))]);
+};
+
+// src/service/check/wall-picture.ts
+var WALL_PICTURE_FILE = "wall.png";
+var WALL_PICTURE_SCALE_MAX = 0.3;
+var WALL_PICTURE_SCALE_MIN = 0.01;
+var WALL_PICTURE_BUDGET_MS = 1e4;
+var WALL_PICTURE_SOURCE_BYTES_MAX = 64 * 1024 * 1024;
+var WALL_PICTURE_LABEL_MIN = 64;
+var MARGIN = 24;
+var ROW_GAP = 32;
+var COL_GAP = 16;
+var FLOW_GAP = 28;
+var BAND = CAPTION_BAND;
+var CHEVRON_SIZE = 12;
+var GROUND = 240;
+var PLACEHOLDER_FILL = 228;
+var BOARD_STROKE = 200;
+var drawsWhole = (text3) => hasInk(text3) && [...text3.toUpperCase()].every((char) => char === " " || hasInk(char));
+var captionText = (caption) => caption.prefix + (drawsWhole(caption.name) ? caption.name : caption.fallback) + caption.suffix;
+var boardWidth = (viewport, scale) => Math.max(1, Math.round(viewport.width * scale));
+var boardHeight = (viewport, scale) => Math.max(1, Math.round(viewport.height * scale));
+var computeRows = (scale, rows, viewports, sourceOf) => {
+  const colWidths = viewports.map((viewport) => boardWidth(viewport, scale));
+  const colX = [];
+  let cursor = MARGIN;
+  for (const width2 of colWidths) {
+    colX.push(cursor);
+    cursor += width2 + COL_GAP;
+  }
+  const screenSpan = viewports.length === 0 ? 0 : cursor - COL_GAP - MARGIN;
+  const chrome = [];
+  const boards = [];
+  let y = MARGIN;
+  let maxContent = 0;
+  for (const row of rows) {
+    if (row.kind === "screen") {
+      const screen = row.screen;
+      let rowBoardHeight = 0;
+      viewports.forEach((viewport, index) => {
+        if (screen.viewports !== void 0 && !screen.viewports.includes(viewport.id)) return;
+        const width2 = colWidths[index] ?? 1;
+        const height2 = boardHeight(viewport, scale);
+        const x = colX[index] ?? MARGIN;
+        rowBoardHeight = Math.max(rowBoardHeight, height2);
+        chrome.push({ kind: "label", box: { x, y, width: width2, height: BAND }, prefix: "", name: screen.title, suffix: ` \xB7 ${viewport.label}`, fallback: screen.id });
+        boards.push({ kind: "board", box: { x, y: y + BAND, width: width2, height: height2 }, source: sourceOf(screen.id, viewport.id) });
+      });
+      maxContent = Math.max(maxContent, screenSpan);
+      y += BAND + rowBoardHeight + ROW_GAP;
+    } else if (row.kind === "directions") {
+      const plan = row.row;
+      const cellWidth = boardWidth(plan.viewport, scale);
+      const cellHeight = boardHeight(plan.viewport, scale);
+      const cells = [plan.root, ...plan.members];
+      const content = cells.length * cellWidth + (cells.length - 1) * COL_GAP;
+      chrome.push({ kind: "head", box: { x: MARGIN, y, width: content, height: BAND }, prefix: "", name: plan.root.title, suffix: ` \xB7 ${plan.members.length} DIRECTIONS \xB7 ${plan.viewport.label}`, fallback: plan.root.id });
+      cells.forEach((screen, index) => {
+        const x = MARGIN + index * (cellWidth + COL_GAP);
+        const mark = screen.direction;
+        const caption = index === 0 ? { prefix: "", name: "CURRENT", suffix: "", fallback: screen.id } : { prefix: `${mark?.letter ?? ""} \xB7 `, name: mark?.name ?? screen.title, suffix: "", fallback: screen.id };
+        chrome.push({ kind: "label", box: { x, y: y + BAND, width: cellWidth, height: BAND }, ...caption });
+        boards.push({ kind: "board", box: { x, y: y + 2 * BAND, width: cellWidth, height: cellHeight }, source: sourceOf(screen.id, plan.viewport.id) });
+      });
+      maxContent = Math.max(maxContent, content);
+      y += 2 * BAND + cellHeight + ROW_GAP;
+    } else {
+      const plan = row.row;
+      const cellWidth = boardWidth(plan.viewport, scale);
+      const cellHeight = boardHeight(plan.viewport, scale);
+      const count = plan.steps.length;
+      const content = count * cellWidth + (count - 1) * FLOW_GAP;
+      chrome.push({ kind: "head", box: { x: MARGIN, y, width: content, height: BAND }, prefix: "", name: plan.name, suffix: ` \xB7 ${count} STEPS \xB7 ${plan.viewport.label}`, fallback: plan.steps[0]?.id ?? plan.key });
+      plan.steps.forEach((step, index) => {
+        const x = MARGIN + index * (cellWidth + FLOW_GAP);
+        chrome.push({ kind: "label", box: { x, y: y + BAND, width: cellWidth, height: BAND }, prefix: `${index + 1} \xB7 `, name: step.title, suffix: "", fallback: step.id });
+        boards.push({ kind: "board", box: { x, y: y + 2 * BAND, width: cellWidth, height: cellHeight }, source: sourceOf(step.id, plan.viewport.id) });
+        if (index < count - 1) {
+          chrome.push({ kind: "chevron", x: MARGIN + (index + 1) * cellWidth + index * FLOW_GAP + FLOW_GAP / 2, y: y + 2 * BAND + cellHeight / 2 });
+        }
+      });
+      maxContent = Math.max(maxContent, content);
+      y += 2 * BAND + cellHeight + ROW_GAP;
+    }
+  }
+  const width = rows.length === 0 ? 2 * MARGIN : maxContent + 2 * MARGIN;
+  const height = rows.length === 0 ? 2 * MARGIN : y - ROW_GAP + MARGIN;
+  return { width, height, items: [...chrome, ...boards] };
+};
+var planWallPicture = (input) => {
+  const { rows, viewports, sourceOf } = input;
+  const fits = (metrics) => metrics.width <= WALL_PICTURE_SIDE_MAX && metrics.height <= WALL_PICTURE_SIDE_MAX && metrics.width * metrics.height <= WALL_PICTURE_PIXELS_MAX;
+  const at = (scale2) => computeRows(scale2, rows, viewports, sourceOf);
+  if (!fits(at(WALL_PICTURE_SCALE_MIN))) return { error: "too-large" };
+  let scale = WALL_PICTURE_SCALE_MAX;
+  if (!fits(at(scale))) {
+    let lo = WALL_PICTURE_SCALE_MIN;
+    let hi = WALL_PICTURE_SCALE_MAX;
+    for (let step = 0; step < 30; step += 1) {
+      const mid = (lo + hi) / 2;
+      if (fits(at(mid))) lo = mid;
+      else hi = mid;
+    }
+    scale = lo;
+  }
+  const { width, height, items } = at(scale);
+  const small = items.some((item) => item.kind === "board" && item.box.width < WALL_PICTURE_LABEL_MIN);
+  return { width, height, scale, small, items };
+};
+var drawPlaceholder = (canvas, box, text3) => {
+  const scale = text3.length * 12 <= box.width ? 2 : 1;
+  const textWidth = text3.length * 6 * scale;
+  const x = box.x + Math.max(0, Math.floor((box.width - textWidth) / 2));
+  const bandTop = box.y + Math.max(0, Math.floor((box.height - BAND) / 2));
+  drawText(canvas, x, bandTop, box.width - (x - box.x), text3, scale);
+};
+var composeWallPicture = async (plan, deps) => {
+  const { readPng, deadlineAt, clock, signal } = deps;
+  const canvas = createCanvas(plan.width, plan.height, GROUND);
+  for (const item of plan.items) {
+    if (item.kind === "head" || item.kind === "label") {
+      drawText(canvas, item.box.x, item.box.y, item.box.width, captionText(item), 2);
+    } else if (item.kind === "chevron") {
+      drawChevron(canvas, item.x, item.y, CHEVRON_SIZE);
+    } else {
+      if (clock() > deadlineAt || signal?.aborted === true) return { error: "time" };
+      const box = item.box;
+      let decoded = null;
+      if (item.source.kind === "png") {
+        const bytes = await readPng(item.source.rel);
+        if (bytes !== null) {
+          try {
+            decoded = decodePng(bytes);
+          } catch (error) {
+            if (!(error instanceof PngStitchError)) throw error;
+          }
+        }
+      }
+      if (decoded !== null) {
+        drawScaled(canvas, decoded, box);
+        strokeBox(canvas, box, BOARD_STROKE);
+      } else {
+        fillBox(canvas, box, PLACEHOLDER_FILL);
+        strokeBox(canvas, box, BOARD_STROKE);
+        drawPlaceholder(canvas, box, item.source.kind === "not-written" ? "NOT WRITTEN YET" : "NOT CHECKED");
+      }
+      await yieldToEventLoop();
+    }
+  }
+  return encodeCanvasAsync(canvas);
+};
+
 // src/service/check/engine.ts
 var WORK_PREFIX = "dc-check-";
 var BROWSER_START_MS = 2e4;
@@ -10010,6 +10851,11 @@ var openCheckRun = async (dir, input) => {
       written.push(await writePng(dir, runId, name, bytes));
       return pngRelOf(runId, name);
     },
+    savePicture: async (name, bytes) => {
+      const file = await writePng(dir, runId, name, bytes);
+      written.push(file);
+      return file;
+    },
     checkAborted: async (aborted) => {
       if (!aborted) return;
       await rm7(path18.join(dir, ".chamber", "check", runId), { recursive: true, force: true }).catch(() => void 0);
@@ -10038,21 +10884,22 @@ var runCheck = async (input) => {
   const staticRun = await runStaticChecks(designDir, CHECK_STATIC_BUDGET_MS);
   const { design, kind } = staticRun;
   const base2 = { version: 1, slug: input.slug, kind, createdAt: input.now().toISOString(), tool: input.tool, static: { findings: staticRun.findings } };
-  const done = (report, reportPath, pngs) => ({ report, reportPath, pngs, design, entryCount: staticRun.entries.length });
+  const done = (report, reportPath, pngs, wall) => ({ report, reportPath, pngs, wall, design, entryCount: staticRun.entries.length });
   if (input.screens !== void 0) {
     if (kind === "page") throw new CheckUsageError("This design is a page, so it has no screens to pick.");
     for (const id of input.screens) {
       if (!design.screens.some((screen) => screen.id === id)) throw new CheckUsageError(`There is no screen "${id}" in this design.`);
     }
   }
-  if (input.staticOnly === true) return done({ ...base2, render: null }, null, []);
+  if (input.staticOnly === true) return done({ ...base2, render: null }, null, [], null);
   const planned = planArtboards({ design, entries: staticRun.entries, ...input.screens ? { only: input.screens } : {} });
   const plan = planned.slice(0, CHECK_ARTBOARDS_MAX);
   const overLimit = planned.length - plan.length;
   if (input.browserPath === null) {
     const render = unavailableRender(staticRun.keys, planned.length);
-    return done({ ...base2, render }, await writeCheckReport(designDir, { ...base2, render }), []);
+    return done({ ...base2, render }, await writeCheckReport(designDir, { ...base2, render }), [], null);
   }
+  const pictureEligible = kind === "canvas" && plan.length > 0;
   const space = await openCheckRun(designDir, { now: input.now, platform: input.platform, ...input.tmpdir !== void 0 ? { tmpdir: input.tmpdir } : {}, withRunDir: plan.length > 0 });
   const renderKeys = {};
   const source = createLiveFileSource(designDir);
@@ -10077,7 +10924,7 @@ var runCheck = async (input) => {
   try {
     const outcome = await (input.render ?? renderArtboards)({
       openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: input.platform, isRoot: input.isRoot, join: path18.join }), launchOpenOptions(launch, BROWSER_START_MS)),
-      deadlineAt,
+      deadlineAt: pictureEligible ? deadlineAt - WALL_PICTURE_BUDGET_MS : deadlineAt,
       plan,
       kind,
       loadDocument,
@@ -10100,6 +10947,48 @@ var runCheck = async (input) => {
         findings.push({ code: "render-skipped", file: null, screen: null, viewport: null, params: { count: outcome.notRendered, max: CHECK_ARTBOARDS_MAX, reason: outcome.stoppedBy } });
       }
     }
+    let wall = null;
+    let wallRel;
+    if (pictureEligible && !outcome.unavailable) {
+      const note = (reason) => {
+        findings.push({ code: "wall-picture-failed", file: null, screen: null, viewport: null, params: { wall: reason } });
+      };
+      const sourceOf = (screen, viewport) => {
+        const artboard = outcome.artboards.find((candidate) => candidate.screen === screen && candidate.viewport === viewport);
+        const first = artboard?.pngs[0];
+        if (artboard?.ok === true && first !== void 0) return { kind: "png", rel: first };
+        if (!staticRun.entries.some((entry) => entry.screen === screen)) return { kind: "not-written" };
+        return { kind: "not-checked" };
+      };
+      const readPng = async (rel) => {
+        try {
+          const target = await resolvePlainTarget(designDir, rel.split("/"));
+          const info = await lstat8(target);
+          if (info.size > WALL_PICTURE_SOURCE_BYTES_MAX) return null;
+          return await readFile9(target);
+        } catch {
+          return null;
+        }
+      };
+      const rows = wallRowPlans(design.screens, planWall(design.screens, design.viewports, NO_CHOICES));
+      const picture = (input.picturePlan ?? planWallPicture)({ rows, viewports: design.viewports, sourceOf });
+      if ("error" in picture) {
+        note("too-large");
+      } else {
+        try {
+          const composed = await composeWallPicture(picture, { readPng, deadlineAt, clock: Date.now, ...input.signal ? { signal: input.signal } : {} });
+          if ("error" in composed) note("time");
+          else {
+            const file = await space.savePicture(WALL_PICTURE_FILE, composed);
+            wallRel = pngRelOf(space.runId, WALL_PICTURE_FILE);
+            wall = { path: file, small: picture.small };
+          }
+        } catch {
+          note("write");
+        }
+      }
+    }
+    await space.checkAborted(input.signal?.aborted === true);
     const okCount = outcome.artboards.filter((artboard) => artboard.ok).length;
     const state = outcome.unavailable ? "failed" : planned.length === 0 ? "done" : okCount === 0 ? "failed" : okCount < planned.length ? "partial" : "done";
     const render = {
@@ -10108,13 +10997,14 @@ var runCheck = async (input) => {
       keys: { design: staticRun.keys.design, entries: { ...staticRun.keys.entries, ...renderKeys } },
       artboards: outcome.artboards,
       skipped,
-      findings
+      findings,
+      ...wallRel !== void 0 ? { wall: wallRel } : {}
     };
     const report = { ...base2, render };
     const reportPath = await writeCheckReport(designDir, report);
     const pngRels = outcome.artboards.flatMap((artboard) => artboard.pngs);
-    await space.finish(pngRels, input.now().getTime());
-    return done(report, reportPath, pngRels.map((rel) => path18.join(designDir, ...rel.split("/"))));
+    await space.finish(wallRel !== void 0 ? [...pngRels, wallRel] : pngRels, input.now().getTime());
+    return done(report, reportPath, pngRels.map((rel) => path18.join(designDir, ...rel.split("/"))), wall);
   } finally {
     await space.close();
   }
@@ -10778,7 +11668,7 @@ var USAGE = [
   "         --project, --kind and --text narrow it (text matches folder names and titles). Reads only.",
   "read     One design: its pins with the element each points at, what the user has open, hand edits waiting,",
   "         its design system and the last check. Reads only. Exit 0: answered. Exit 2: it could not run.",
-  "check    Render the design at its viewports, save PNGs under <design>/.chamber/check/ and list what to fix.",
+  "check    Render the design at its viewports, save PNGs (on a canvas also wall.png, the whole wall) under <design>/.chamber/check/ and list what to fix.",
   "         Exit 0: no errors. Exit 1: errors found. Exit 2: the check could not run.",
   "--screen   Check only this screen (canvas designs, or a design system's screens: then the board is skipped). Repeat for several.",
   "--static   Check the files only: no browser, nothing written. Applies to designs and systems.",
@@ -10886,9 +11776,17 @@ var formatCheckText = (input) => {
   } else if (render.state === "unavailable") {
     lines.push("No Chrome, Edge or Chromium was found, so nothing was rendered. The file checks above still apply.");
   } else {
+    const wall = input.wall ?? null;
+    if (wall !== null) {
+      lines.push(`Wall: ${wall.path}`);
+      lines.push("  The whole canvas as the user sees it. Check that options sit side by side and flows read left to right.");
+      if (wall.small) lines.push("  The wall is large, so labels are small in the wall picture.");
+    }
     const rendered = render.artboards.filter((artboard) => artboard.pngs.length > 0);
-    if (rendered.length === 0) lines.push("No images were saved.");
-    else {
+    if (rendered.length === 0) {
+      if (wall === null) lines.push("No images were saved.");
+    } else {
+      if (wall !== null) lines.push("");
       lines.push("Look at your work (PNG, one per screen height):");
       const perArtboard = /* @__PURE__ */ new Map();
       let cursor = 0;
@@ -10929,7 +11827,7 @@ var formatCheckText = (input) => {
 };
 var jsonOutput = (input) => {
   const findings = allFindings(input.report, input.design.viewports);
-  return `${JSON.stringify({ ...input.report, counts: countFindings(findings), findings, pngs: input.pngs, reportPath: input.reportPath }, null, 2)}
+  return `${JSON.stringify({ ...input.report, counts: countFindings(findings), findings, pngs: input.pngs, wall: input.wall ?? null, reportPath: input.reportPath }, null, 2)}
 `;
 };
 var BOARD_WIDTH_VIEWPORTS = BOARD_PASSES.map((width) => ({ id: width.id, label: width.label, width: width.width, height: width.height }));
@@ -11207,322 +12105,6 @@ var pictureCoverage = (shot) => {
   if (shot.overview.coversPx < shot.heightPx) return { kind: "overview", gaps: [] };
   const tiled = shot.tiles.reduce((sum, tile) => sum + tile.height, 0);
   return { kind: tiled < shot.heightPx ? "tiles" : "whole", gaps: [] };
-};
-
-// src/service/check/png-stitch.ts
-import { deflateSync, inflateSync } from "node:zlib";
-var SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-var PNG_STITCH_SIDE_MAX = 16384;
-var PNG_STITCH_PIXELS_MAX = 2e7;
-var PngStitchError = class extends Error {
-  constructor(message) {
-    super(message);
-    this.name = "PngStitchError";
-  }
-};
-var CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let n = 0; n < 256; n += 1) {
-    let c = n;
-    for (let k = 0; k < 8; k += 1) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
-    table[n] = c >>> 0;
-  }
-  return table;
-})();
-var crc32 = (bytes) => {
-  let crc = 4294967295;
-  for (const byte of bytes) crc = (CRC_TABLE[(crc ^ byte) & 255] ?? 0) ^ crc >>> 8;
-  return (crc ^ 4294967295) >>> 0;
-};
-var chunk = (type, data) => {
-  const head = Buffer.alloc(8);
-  head.writeUInt32BE(data.length, 0);
-  head.write(type, 4, "latin1");
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
-  return Buffer.concat([head, data, crc]);
-};
-var paeth = (a, b, c) => {
-  const p = a + b - c;
-  const pa = Math.abs(p - a);
-  const pb = Math.abs(p - b);
-  const pc = Math.abs(p - c);
-  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-};
-var decodePng = (png) => {
-  if (png.length < 33 || !png.subarray(0, 8).equals(SIGNATURE)) throw new PngStitchError("Not a PNG.");
-  let at = 8;
-  let width = 0;
-  let height = 0;
-  let channels = 3;
-  const data = [];
-  let sawHeader = false;
-  while (at + 8 <= png.length) {
-    const length = png.readUInt32BE(at);
-    const type = png.toString("latin1", at + 4, at + 8);
-    const start = at + 8;
-    const end = start + length;
-    if (end + 4 > png.length) throw new PngStitchError("A PNG chunk runs past the end of the file.");
-    if (type === "IHDR") {
-      if (length !== 13) throw new PngStitchError("Bad PNG header.");
-      width = png.readUInt32BE(start);
-      height = png.readUInt32BE(start + 4);
-      const depth = png[start + 8];
-      const colour = png[start + 9];
-      const interlace = png[start + 12];
-      if (depth !== 8 || colour !== 2 && colour !== 6 || interlace !== 0) throw new PngStitchError("Only 8-bit RGB or RGBA PNGs without interlacing are read.");
-      if (width < 1 || height < 1 || width > PNG_STITCH_SIDE_MAX || height > PNG_STITCH_SIDE_MAX) throw new PngStitchError("The PNG is too large to read.");
-      channels = colour === 6 ? 4 : 3;
-      sawHeader = true;
-    } else if (type === "IDAT") {
-      data.push(png.subarray(start, end));
-    } else if (type === "IEND") {
-      break;
-    }
-    at = end + 4;
-  }
-  if (!sawHeader) throw new PngStitchError("Bad PNG header.");
-  const stride = width * channels;
-  const expected = (stride + 1) * height;
-  if (width * height > PNG_STITCH_PIXELS_MAX) throw new PngStitchError("The PNG is too large to read.");
-  let raw;
-  try {
-    raw = inflateSync(Buffer.concat(data), { maxOutputLength: expected + 1 });
-  } catch {
-    throw new PngStitchError("The PNG data could not be read.");
-  }
-  if (raw.length !== expected) throw new PngStitchError("The PNG data has the wrong size.");
-  const rows = [];
-  let previous = Buffer.alloc(stride);
-  for (let y = 0; y < height; y += 1) {
-    const offset = y * (stride + 1);
-    const filter = raw[offset];
-    const line = Buffer.from(raw.subarray(offset + 1, offset + 1 + stride));
-    for (let x = 0; x < stride; x += 1) {
-      const left = x >= channels ? line[x - channels] ?? 0 : 0;
-      const up = previous[x] ?? 0;
-      const upLeft = x >= channels ? previous[x - channels] ?? 0 : 0;
-      const value = line[x] ?? 0;
-      switch (filter) {
-        case 0:
-          break;
-        case 1:
-          line[x] = value + left & 255;
-          break;
-        case 2:
-          line[x] = value + up & 255;
-          break;
-        case 3:
-          line[x] = value + (left + up >> 1) & 255;
-          break;
-        case 4:
-          line[x] = value + paeth(left, up, upLeft) & 255;
-          break;
-        default:
-          throw new PngStitchError("Unknown PNG row filter.");
-      }
-    }
-    rows.push(line);
-    previous = line;
-  }
-  return { width, height, channels, rows };
-};
-var encodePng = (image) => {
-  const stride = image.width * image.channels;
-  const raw = Buffer.alloc((stride + 1) * image.height);
-  let previous = Buffer.alloc(stride);
-  image.rows.forEach((row, y) => {
-    const offset = y * (stride + 1);
-    raw[offset] = 2;
-    for (let x = 0; x < stride; x += 1) raw[offset + 1 + x] = (row[x] ?? 0) - (previous[x] ?? 0) & 255;
-    previous = row;
-  });
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(image.width, 0);
-  header.writeUInt32BE(image.height, 4);
-  header[8] = 8;
-  header[9] = image.channels === 4 ? 6 : 2;
-  return Buffer.concat([SIGNATURE, chunk("IHDR", header), chunk("IDAT", deflateSync(raw, { level: 6 })), chunk("IEND", Buffer.alloc(0))]);
-};
-var stitchPngs = (strips, options = {}) => {
-  if (strips.length === 0) throw new PngStitchError("No strips to stitch.");
-  const decoded = strips.map((strip, index) => {
-    const picture = decodePng(strip);
-    const skip = Math.min(picture.height, Math.max(0, Math.floor(options.skipTop?.[index] ?? 0)));
-    return skip === 0 ? picture : { ...picture, height: picture.height - skip, rows: picture.rows.slice(skip) };
-  });
-  const first = decoded[0];
-  if (first === void 0) throw new PngStitchError("No strips to stitch.");
-  const { width, channels } = first;
-  const height = decoded.reduce((sum, strip) => sum + strip.height, 0);
-  if (height < 1) throw new PngStitchError("No rows to stitch.");
-  if (height > PNG_STITCH_SIDE_MAX || width * height > PNG_STITCH_PIXELS_MAX) throw new PngStitchError("The stitched picture would be too large.");
-  const rows = [];
-  for (const strip of decoded) {
-    for (const row of strip.rows) {
-      const out2 = Buffer.alloc(width * channels, 255);
-      const shared = Math.min(width, strip.width);
-      for (let x = 0; x < shared; x += 1) {
-        for (let c = 0; c < 3; c += 1) out2[x * channels + c] = row[x * strip.channels + c] ?? 255;
-        if (channels === 4) out2[x * 4 + 3] = strip.channels === 4 ? row[x * 4 + 3] ?? 255 : 255;
-      }
-      rows.push(out2);
-    }
-  }
-  return encodePng({ width, height, channels, rows });
-};
-var SIDE_BY_SIDE_GAP = 16;
-var GAP_GREY = 208;
-var stitchSideBySide = (pictures, options = {}) => {
-  if (pictures.length === 0) throw new PngStitchError("No pictures to stitch.");
-  const gap = Math.max(0, Math.floor(options.gap ?? SIDE_BY_SIDE_GAP));
-  const decoded = pictures.map(decodePng);
-  const width = decoded.reduce((sum, picture) => sum + picture.width, 0) + gap * (decoded.length - 1);
-  if (width > PNG_STITCH_SIDE_MAX) throw new PngStitchError("The stitched picture would be too large.");
-  const band = options.captions === void 0 ? 0 : CAPTION_BAND;
-  const fits = Math.min(PNG_STITCH_SIDE_MAX, Math.floor(PNG_STITCH_PIXELS_MAX / width), Math.floor(options.maxHeight ?? PNG_STITCH_SIDE_MAX)) - band;
-  const height = Math.min(fits, Math.max(...decoded.map((picture) => picture.height)));
-  if (height < 1) throw new PngStitchError("The stitched picture would be too large.");
-  const rows = [];
-  if (options.captions !== void 0) {
-    const captions = options.captions;
-    const bandRows = Array.from({ length: band }, () => Buffer.alloc(width * 4, 255));
-    let left = 0;
-    decoded.forEach((picture, index) => {
-      drawCaption(bandRows, left, picture.width, captions[index] ?? "");
-      left += picture.width + gap;
-    });
-    rows.push(...bandRows);
-  }
-  for (let y = 0; y < height; y += 1) {
-    const out2 = Buffer.alloc(width * 4, 255);
-    let left = 0;
-    decoded.forEach((picture, index) => {
-      const row = y < picture.height ? picture.rows[y] : void 0;
-      if (row !== void 0) {
-        for (let x = 0; x < picture.width; x += 1) {
-          const at = (left + x) * 4;
-          for (let c = 0; c < 3; c += 1) out2[at + c] = row[x * picture.channels + c] ?? 255;
-          out2[at + 3] = picture.channels === 4 ? row[x * 4 + 3] ?? 255 : 255;
-        }
-      }
-      left += picture.width;
-      if (index < decoded.length - 1) {
-        for (let x = 0; x < gap; x += 1) {
-          const at = (left + x) * 4;
-          out2[at] = GAP_GREY;
-          out2[at + 1] = GAP_GREY;
-          out2[at + 2] = GAP_GREY;
-        }
-        left += gap;
-      }
-    });
-    rows.push(out2);
-  }
-  return encodePng({ width, height: height + band, channels: 4, rows });
-};
-var CAPTION_BAND = 22;
-var CAPTION_INK = 48;
-var CAPTION_GROUND = 232;
-var GLYPHS = {
-  A: [14, 17, 17, 31, 17, 17, 17],
-  B: [30, 17, 17, 30, 17, 17, 30],
-  C: [14, 17, 16, 16, 16, 17, 14],
-  D: [30, 17, 17, 17, 17, 17, 30],
-  E: [31, 16, 16, 30, 16, 16, 31],
-  F: [31, 16, 16, 30, 16, 16, 16],
-  G: [14, 17, 16, 23, 17, 17, 15],
-  H: [17, 17, 17, 31, 17, 17, 17],
-  I: [14, 4, 4, 4, 4, 4, 14],
-  J: [7, 2, 2, 2, 2, 18, 12],
-  K: [17, 18, 20, 24, 20, 18, 17],
-  L: [16, 16, 16, 16, 16, 16, 31],
-  M: [17, 27, 21, 21, 17, 17, 17],
-  N: [17, 17, 25, 21, 19, 17, 17],
-  O: [14, 17, 17, 17, 17, 17, 14],
-  P: [30, 17, 17, 30, 16, 16, 16],
-  Q: [14, 17, 17, 17, 21, 18, 13],
-  R: [30, 17, 17, 30, 20, 18, 17],
-  S: [15, 16, 16, 14, 1, 1, 30],
-  T: [31, 4, 4, 4, 4, 4, 4],
-  U: [17, 17, 17, 17, 17, 17, 14],
-  V: [17, 17, 17, 17, 17, 10, 4],
-  W: [17, 17, 17, 21, 21, 21, 10],
-  X: [17, 17, 10, 4, 10, 17, 17],
-  Y: [17, 17, 10, 4, 4, 4, 4],
-  Z: [31, 1, 2, 4, 8, 16, 31],
-  "0": [14, 17, 19, 21, 25, 17, 14],
-  "1": [4, 12, 4, 4, 4, 4, 14],
-  "2": [14, 17, 1, 2, 4, 8, 31],
-  "3": [31, 2, 4, 2, 1, 17, 14],
-  "4": [2, 6, 10, 18, 31, 2, 2],
-  "5": [31, 16, 30, 1, 1, 17, 14],
-  "6": [6, 8, 16, 30, 17, 17, 14],
-  "7": [31, 1, 2, 4, 8, 8, 8],
-  "8": [14, 17, 17, 14, 17, 17, 14],
-  "9": [14, 17, 17, 15, 1, 2, 12],
-  " ": [0, 0, 0, 0, 0, 0, 0],
-  "/": [1, 2, 2, 4, 8, 8, 16],
-  "-": [0, 0, 0, 31, 0, 0, 0],
-  ".": [0, 0, 0, 0, 0, 12, 12],
-  ":": [0, 12, 12, 0, 12, 12, 0],
-  "(": [2, 4, 8, 8, 8, 4, 2],
-  ")": [8, 4, 2, 2, 2, 4, 8],
-  ",": [0, 0, 0, 0, 12, 4, 8]
-};
-var drawCaption = (band, left, width, text3) => {
-  for (const row of band) row.fill(CAPTION_GROUND, left * 4, (left + width) * 4);
-  for (const row of band) for (let x = left; x < left + width; x += 1) row[x * 4 + 3] = 255;
-  const letters = [...text3.toUpperCase()].map((char) => GLYPHS[char] ?? GLYPHS[" "] ?? []);
-  const room = width - 8;
-  const scale = letters.length * 12 <= room ? 2 : 1;
-  const top = Math.floor((CAPTION_BAND - 7 * scale) / 2);
-  letters.slice(0, Math.max(0, Math.floor(room / (6 * scale)))).forEach((glyph, index) => {
-    glyph.forEach((bits, gy) => {
-      for (let gx = 0; gx < 5; gx += 1) {
-        if ((bits & 16 >> gx) === 0) continue;
-        for (let dy = 0; dy < scale; dy += 1) {
-          for (let dx = 0; dx < scale; dx += 1) {
-            const row = band[top + gy * scale + dy];
-            const x = left + 4 + index * 6 * scale + gx * scale + dx;
-            if (row === void 0 || x >= left + width) continue;
-            row[x * 4] = CAPTION_INK;
-            row[x * 4 + 1] = CAPTION_INK;
-            row[x * 4 + 2] = CAPTION_INK;
-          }
-        }
-      }
-    });
-  });
-};
-var pictureSize = (bytes) => {
-  if (bytes.length >= 24 && bytes.subarray(0, 8).equals(SIGNATURE) && bytes.toString("latin1", 12, 16) === "IHDR") {
-    const width = bytes.readUInt32BE(16);
-    const height = bytes.readUInt32BE(20);
-    return width > 0 && height > 0 ? { type: "png", width, height } : null;
-  }
-  if (bytes.length < 4 || bytes[0] !== 255 || bytes[1] !== 216) return null;
-  let at = 2;
-  while (at + 4 <= bytes.length) {
-    if (bytes[at] !== 255) return null;
-    const marker = bytes[at + 1] ?? 0;
-    if (marker === 255) {
-      at += 1;
-      continue;
-    }
-    if (marker === 217 || marker === 218) return null;
-    const length = bytes.readUInt16BE(at + 2);
-    if (length < 2) return null;
-    const startOfFrame = marker >= 192 && marker <= 207 && marker !== 196 && marker !== 200 && marker !== 204;
-    if (startOfFrame) {
-      if (at + 9 > bytes.length) return null;
-      const height = bytes.readUInt16BE(at + 5);
-      const width = bytes.readUInt16BE(at + 7);
-      return width > 0 && height > 0 ? { type: "jpeg", width, height } : null;
-    }
-    at += 2 + length;
-  }
-  return null;
 };
 
 // src/service/check/system-compare.ts
@@ -12338,7 +12920,7 @@ var resolveTarget = async (input, deps) => {
 };
 
 // src/service/settings.ts
-import { readFile as readFile9 } from "node:fs/promises";
+import { readFile as readFile10 } from "node:fs/promises";
 import os5 from "node:os";
 import path20 from "node:path";
 
@@ -12416,7 +12998,7 @@ var parseSettings = (text3) => {
 var readSettingsFile = async (file) => {
   let text3;
   try {
-    text3 = await readFile9(file, "utf8");
+    text3 = await readFile10(file, "utf8");
   } catch {
     return { settings: { version: SETTINGS_FILE_VERSION }, corrupt: false };
   }
@@ -12426,7 +13008,7 @@ var readSettingsFile = async (file) => {
 };
 
 // src/service/agent-read.ts
-import { lstat as lstat8, open as open6, readdir as readdir10, realpath as realpath3 } from "node:fs/promises";
+import { lstat as lstat9, open as open6, readdir as readdir10, realpath as realpath3 } from "node:fs/promises";
 import path21 from "node:path";
 
 // src/shared/agent/revision-prompt.ts
@@ -12542,7 +13124,7 @@ var jsonOf = (read) => {
 };
 var openRoot = async (root) => {
   const real = await realpath3(root).catch(() => null);
-  const info = real === null ? null : await lstat8(real).catch(() => null);
+  const info = real === null ? null : await lstat9(real).catch(() => null);
   if (real === null || info === null || !info.isDirectory()) throw new Error(`The designs folder ${root} does not exist.`);
   return { shown: root, real };
 };
@@ -12556,19 +13138,19 @@ var designFolderOf = async (root, slug) => {
   }
   const dir = path21.join(root.real, slug);
   if (!samePath2(real, dir)) return null;
-  const info = await lstat8(dir).catch(() => null);
+  const info = await lstat9(dir).catch(() => null);
   if (info === null || info.isSymbolicLink() || !info.isDirectory()) return null;
   if (!await isDesignFolder(dir)) return null;
   return { slug, dir, shown: path21.join(root.shown, slug) };
 };
 var readDesignAt = async (folder) => {
   const { dir, slug } = folder;
-  const folderTime = (await lstat8(dir)).mtime.toISOString();
+  const folderTime = (await lstat9(dir)).mtime.toISOString();
   const stateRaw = jsonOf(await readPlainBounded(dir, [".chamber", "state.json"], DESIGN_FILE_READ_MAX_BYTES));
   const state = stateRaw === null ? null : normalizeServiceState(stateRaw);
   const designRead = await readPlainBounded(dir, [DESIGN_JSON_FILE], DESIGN_FILE_READ_MAX_BYTES);
   const designText = designRead.kind === "ok" ? designRead.text : null;
-  const entry = await lstat8(path21.join(dir, ENTRY_FILE)).catch(() => null);
+  const entry = await lstat9(path21.join(dir, ENTRY_FILE)).catch(() => null);
   const kind = state?.kind ?? (entry?.isFile() === true ? "page" : "canvas");
   const options = { fallbackTitle: slug, fallbackTime: folderTime };
   let parsed = parseDesignJsonText(designText ?? "{}", { ...options, kind });
@@ -12753,7 +13335,7 @@ var readOneDesign = async (input) => {
   if (folder === null) return notHere;
   const nowMs = input.now.getTime();
   const { design, state, readable } = await readDesignAt(folder);
-  const hasCopy = await lstat8(path21.join(folder.dir, COPY_DIR)).catch(() => null) !== null;
+  const hasCopy = await lstat9(path21.join(folder.dir, COPY_DIR)).catch(() => null) !== null;
   const systems = hasCopy ? await systemsOf(root.real, input.settings) : null;
   const followed = await systemLineOf(folder, state, systems, true);
   const system = followed.state === "project" ? { state: "project", files: await projectFilesOf(design.projectDirectory, root.real) } : followed;
@@ -13115,7 +13697,7 @@ var rootFrom = async (given2) => {
   return { root: given2 ?? settings.root ?? defaultDesignsRoot(), chromePath: settings.chromePath, settings };
 };
 var isRealDirectory2 = async (dir) => {
-  const info = await lstat9(dir).catch(() => null);
+  const info = await lstat10(dir).catch(() => null);
   return info !== null && info.isDirectory() && !info.isSymbolicLink();
 };
 var checkSystem = async (input) => {
@@ -13134,7 +13716,7 @@ var checkSystem = async (input) => {
       ...input.staticOnly ? {} : {
         render: {
           browserPath: browser.path,
-          probeSource: true ? '"use strict";var __dcProbe=(()=>{var H=Object.defineProperty;var ct=Object.getOwnPropertyDescriptor;var Et=Object.getOwnPropertyNames;var lt=Object.prototype.hasOwnProperty;var it=(e,t)=>{for(var o in t)H(e,o,{get:t[o],enumerable:!0})},St=(e,t,o,n)=>{if(t&&typeof t=="object"||typeof t=="function")for(let s of Et(t))!lt.call(e,s)&&s!==o&&H(e,s,{get:()=>t[s],enumerable:!(n=ct(t,s))||n.enumerable});return e};var Tt=e=>St(H({},"__esModule",{value:!0}),e);var ee={};it(ee,{collect:()=>te,collectBoard:()=>tt,collectMotion:()=>j,collectStates:()=>J,visuallyHidden:()=>f});var ne=30*6e4;var re=100*1024*1024,_e=5*1024*1024,se=10*1024*1024,ce=20*1024*1024;var Ee=10*6e4;var le=60*6e4;var X=120;var Y=1e3,W=50,h=400;var ie=7*864e5;var V=60;var Se=20*1024*1024,Te=4*1024*1024;var Ae=2*1024*1024;var ae=50*1024*1024;var at=["data-testid","data-screen","data-dc-id"],pt=/^(is-|has-|js-|active|hover|focus)/,z=/^-?[A-Za-z_][A-Za-z0-9_-]*$/,Mt=3,$=e=>e.tagName===e.tagName.toUpperCase()?e.tagName.toLowerCase():e.tagName,k=e=>e.replace(/\\\\/g,"\\\\\\\\").replace(/"/g,\'\\\\"\').replace(/\\n/g,"\\\\a ").replace(/\\r/g,"\\\\d ").replace(/\\f/g,"\\\\c "),v=e=>e===""?null:z.test(e)?`#${e}`:`[id="${k(e)}"]`,xt=(e,t)=>{try{return e.querySelectorAll(t)}catch{return null}},I=(e,t,o)=>{let n=xt(e,t);return n!==null&&n.length===1&&n[0]===o},ut=e=>{let t=[];for(let o=0;o<e.classList.length&&t.length<Mt;o+=1){let n=e.classList[o];n!==void 0&&z.test(n)&&!pt.test(n)&&t.push(n)}return t},dt=e=>{let t=e.parentElement;if(!t)return null;let o=0,n=0;for(let s=0;s<t.children.length;s+=1){let _=t.children[s];!_||_.tagName!==e.tagName||(n+=1,_===e&&(o=n))}return n>1?o:null},Rt=e=>{let t=$(e);if(t==="html"||t==="body")return t;let o=ut(e).map(s=>`.${s}`).join(""),n=dt(e);return`${t}${o}${n===null?"":`:nth-of-type(${n})`}`},B=e=>{let t=[...e];for(;t.join(" > ").length>1e3&&t.length>1;)t.shift();return t.join(" > ").slice(0,1e3)},Z=(e,t)=>{let o=$(e);if(o==="html"||o==="body"||o==="head")return o;let n=v(e.id);if(n&&I(t,n,e))return n;for(let c of at){let r=e.getAttribute(c);if(r===null||r==="")continue;let E=`[${c}="${k(r)}"]`;if(I(t,E,e))return E}let s=[],_=e;for(let c=0;_&&c<6;c+=1){s.unshift(Rt(_));let r=s.join(" > ");if(I(t,r,e))return B(s);let E=_.parentElement;if(!E)break;let i=v(E.id);if(i&&I(t,i,E)){let T=[i,...s];if(I(t,T.join(" > "),e))return B(T)}_=E}return B(s)};var It=4,Ot=V*2,Nt=2,Ct=400,q=(e,t)=>{let o=0;for(let n of Array.from(e))n.width<1||n.height<1||(o=Math.max(o,n.right+window.scrollX-(t.x+t.w),t.x-(n.left+window.scrollX),n.bottom+window.scrollY-(t.y+t.h),t.y-(n.top+window.scrollY)));return o},Xt=(e,t,o,n)=>{let s=/\\S+/g,_=0,c=0;for(let r=s.exec(t.data);r!==null;r=s.exec(t.data)){if(c+=1,c>Ct)return n;e.setStart(t,r.index),e.setEnd(t,r.index+r[0].length),_=Math.max(_,q(e.getClientRects(),o))}return _},ht=()=>{let e=document.querySelectorAll("[data-dc-pair]");if(e.length===0)return[];let t=document.createElement("canvas");t.width=1,t.height=1;let o=t.getContext("2d",{willReadFrequently:!0});if(o===null)return[];let n=_=>(o.clearRect(0,0,1,1),o.fillStyle="rgba(0, 0, 0, 0)",o.fillStyle=_,o.fillRect(0,0,1,1),Array.from(o.getImageData(0,0,1,1).data)),s=[];for(let _=0;_<e.length&&s.length<Ot;_+=1){let c=e[_];if(!c)continue;let r=getComputedStyle(c),E=c.closest(".dc-ground");s.push({key:(c.getAttribute("data-dc-pair")??"").slice(0,16),fg:n(r.color),bg:n(r.backgroundColor),ground:n(E===null?"rgb(255, 255, 255)":getComputedStyle(E).backgroundColor)})}return s},Q=["hover","focus","focus-visible","active"],ft=["rest","default","normal","idle","enabled"],J=e=>{let t=[],o=!1,n=document.querySelectorAll("[data-dc-example-host]"),s=new Set;for(let _=0;_<n.length;_+=1){let c=n[_],r=c?.shadowRoot;if(!c||!r||c.closest(".dc-dark")!==null)continue;let E=(c.closest("[data-dc-entry]")?.getAttribute("data-dc-entry")??"").slice(0,X);if(!E.startsWith("component:")||s.has(E))continue;s.add(E);let i=r.querySelectorAll("*"),T=[];for(let S=0;S<i.length&&S<h;S+=1){let p=i[S],M=p?.getAttribute("data-dc-state");!p||M===null||M===void 0||T.push({index:S,state:M.trim().toLowerCase().slice(0,40),variant:(p.getAttribute("data-dc-variant")??"").trim().toLowerCase(),size:(p.getAttribute("data-dc-size")??"").trim().toLowerCase()})}let l=new Set;for(let S of T){let p=Q.find(x=>x===S.state);if(p===void 0)continue;let M=T.find(x=>ft.includes(x.state)&&x.variant===S.variant&&x.size===S.size),a=M?.index??S.index;if(l.has(`${a}|${p}`))continue;if(l.add(`${a}|${p}`),t.length>=e){o=!0;continue}let A=(i[a]??c).getBoundingClientRect();t.push({entry:E,state:p,host:_,element:a,twin:M!==void 0,variant:S.variant.slice(0,40),box:{x:A.left+window.scrollX,y:A.top+window.scrollY,w:A.width,h:A.height}})}}return{states:t,truncated:o}},j=(e,t)=>{let o=[],n=!1,s=l=>{o.length>=e?n=!0:o.push(l)},_=l=>{let S=l.getBoundingClientRect();return{x:S.left+window.scrollX,y:S.top+window.scrollY,w:S.width,h:S.height}},c=l=>(l.closest("[data-dc-entry]")?.getAttribute("data-dc-entry")??"").slice(0,X),r=l=>t.includes(l.slice(0,l.indexOf(":"))),E=document.querySelectorAll("[data-dc-example-host]"),i=new Set;for(let l=0;l<E.length;l+=1){let S=E[l],p=S?.shadowRoot;if(!S||!p||S.closest(".dc-dark")!==null)continue;let M=c(S);if(M===""||i.has(M)||!r(M))continue;i.add(M);let a=p.querySelectorAll("*");for(let A=0;A<a.length&&A<h;A+=1){let x=a[A];if(!x||!x.hasAttribute("data-dc-motion"))continue;let u=(x.getAttribute("data-dc-state")??"").trim().toLowerCase();s({entry:M,kind:"example",host:l,element:A,trigger:Q.find(R=>R===u)??"hover",box:_(x)})}}let T=document.querySelectorAll(".dc-motion-demo");for(let l=0;l<T.length;l+=1){let S=T[l];if(!S)continue;let p=c(S);if(!r(p))continue;let M=S.closest("[data-dc-entry]"),a=_(S),A=M===null?a:_(M),x=Math.min(a.x,A.x),u=Math.min(a.y,A.y);s({entry:p,kind:"demo",host:null,element:l,trigger:"hover",box:{x,y:u,w:Math.max(a.x+a.w,A.x+A.w)-x,h:Math.max(a.y+a.h,A.y+A.h)-u}})}return{items:o,truncated:n}},tt=()=>{let e=document.scrollingElement??document.documentElement,t=[],o=document.querySelectorAll("[data-dc-area]");for(let c=0;c<o.length&&t.length<It;c+=1){let r=o[c];if(!r)continue;let E=r.getBoundingClientRect();t.push({area:(r.getAttribute("data-dc-area")??"").slice(0,40),top:E.top+window.scrollY,height:E.height})}let n=[],s=document.querySelectorAll("[data-dc-entry]"),_=document.createRange();for(let c=0;c<s.length&&n.length<Y;c+=1){let r=s[c];if(!r)continue;let E=r.getBoundingClientRect(),i={x:E.left+window.scrollX,y:E.top+window.scrollY,w:E.width,h:E.height},T=[],l=r.querySelectorAll("[data-dc-example-host]");for(let a=0;a<l.length&&T.length<Nt;a+=1){let A=l[a];if(!A)continue;let x=A.shadowRoot;if(!x)continue;let u=A.getBoundingClientRect(),R=getComputedStyle(A),m=parseFloat(R.paddingLeft)||0,G=parseFloat(R.paddingRight)||0,st=u.left+(parseFloat(R.borderLeftWidth)||0)+m,g=0,L=0,P=0,b=0,K=x.querySelectorAll("*");for(let N=0;N<K.length&&N<h;N+=1){let C=K[N];if(!C)continue;let D=getComputedStyle(C);if(D.display==="none"||D.visibility==="hidden"||f(C,D,!0))continue;let d=C.getBoundingClientRect();d.width<1&&d.height<1||(g=Math.max(g,d.right-st),L=Math.max(L,i.x-(d.left+window.scrollX)),P=Math.max(P,i.y-(d.top+window.scrollY)),b=Math.max(b,d.bottom+window.scrollY-(i.y+i.h)))}T.push({w:Math.max(0,A.clientWidth-m-G),scrollW:Math.max(0,A.scrollWidth-m-G),contentRight:Math.max(0,g),outLeft:Math.max(0,L),outTop:Math.max(0,P),outBottom:Math.max(0,b)})}let S=0,p=document.createTreeWalker(r,NodeFilter.SHOW_TEXT),M=0;for(let a=p.nextNode();a!==null&&M<W;a=p.nextNode()){M+=1,_.selectNodeContents(a);let A=q(_.getClientRects(),i);S=Math.max(S,A>1&&a instanceof Text?Xt(_,a,i,A):A)}n.push({entry:(r.getAttribute("data-dc-entry")??"").slice(0,X),widened:r.classList.contains("dc-wide"),box:i,previews:T,textOut:Math.max(0,S)})}return{innerWidth,scrollWidth:e.scrollWidth,scrollHeight:e.scrollHeight,areas:t,items:n,truncated:s.length>Y,pairs:ht()}};var gt=new Set(["SCRIPT","STYLE","NOSCRIPT","TEMPLATE","TITLE","HEAD","OPTION","TEXTAREA"]),Lt=new Set(["IMG","VIDEO","CANVAS","PICTURE","SVG","IFRAME","OBJECT","EMBED"]),Pt=new Set(["hidden","submit","button","reset","image"]),nt=20,bt=5e3,Dt=80,et=100,Ht=64,y=e=>Z(e,document),Yt=e=>{let t=/^rgba?\\(([^)]*)\\)$/.exec(e.trim());if(!t)return!1;let o=t[1]??"";if(o.includes("/"))return/\\/\\s*1(\\.0*)?\\s*$|\\/\\s*100%/.test(o);let n=o.split(",").map(s=>s.trim());return n.length===3||n.length===4&&Number.parseFloat(n[3]??"1")>=1},U=e=>{let t=getComputedStyle(e);return t.display!=="none"&&t.visibility!=="hidden"&&e.getClientRects().length>0},Bt=e=>{let t=[],o=document.createRange();for(let n of e){if(t.length>=et)break;o.selectNodeContents(n);for(let s of Array.from(o.getClientRects()))if(!(s.width<1||s.height<1)&&(t.push({x:s.left+window.scrollX,y:s.top+window.scrollY,w:s.width,h:s.height}),t.length>=et))break}return t},wt=e=>{let t=1/0,o=1/0,n=-1/0,s=-1/0;for(let _ of e)t=Math.min(t,_.x),o=Math.min(o,_.y),n=Math.max(n,_.x+_.w),s=Math.max(s,_.y+_.h);return{x:t,y:o,w:n-t,h:s-o}},O=(e,t,o,n)=>{if(!o&&!n)return e;let s=[];for(let _ of e){let c=o?Math.max(_.x,t.x):_.x,r=n?Math.max(_.y,t.y):_.y,E=o?Math.min(_.x+_.w,t.x+t.w):_.x+_.w,i=n?Math.min(_.y+_.h,t.y+t.h):_.y+_.h,T=E-c,l=i-r;T>=1&&l>=1&&s.push({x:c,y:r,w:T,h:l})}return s},yt=(e,t,o,n)=>o&&(e.x<t.x-1||e.x+e.w>t.x+t.w+1)||n&&(e.y<t.y-1||e.y+e.h>t.y+t.h+1),Ut=(e,t,o,n)=>{if(!o&&!n)return e;let s=[];for(let _ of e){let c={x:o?t.x:_.x,y:n?t.y:_.y,w:o?t.w:_.w,h:n?t.h:_.h};c.w>=1&&c.h>=1&&s.push(c)}return s},rt=(e,t)=>{let o=getComputedStyle(e);return o.display==="contents"?!1:!!(t==="absolute"&&o.position!=="static"||o.transform!=="none"||o.perspective!=="none"||o.filter!=="none"||o.backdropFilter!=="none"||o.translate!=="none"||o.rotate!=="none"||o.scale!=="none"||/transform|translate|rotate|scale|perspective|filter/.test(o.willChange)||/paint|layout|strict|content/.test(o.contain))},Gt=e=>{for(let t=e.parentElement;t!==null;t=t.parentElement)if(rt(t,"fixed"))return t;return null},Kt=e=>{if(e!==document.body)return!1;let t=getComputedStyle(document.documentElement);return t.overflowX==="visible"&&t.overflowY==="visible"},Wt=new Set(["inline","contents","table-row","table-row-group","table-header-group","table-footer-group"]),Vt=e=>{let t=e.getBoundingClientRect(),o=e instanceof HTMLElement&&e.offsetWidth>0?t.width/e.offsetWidth:1,n=e instanceof HTMLElement&&e.offsetHeight>0?t.height/e.offsetHeight:1;return{x:t.left+e.clientLeft*o+window.scrollX,y:t.top+e.clientTop*n+window.scrollY,w:e.clientWidth*o,h:e.clientHeight*n}},ot=(e,t)=>{if(t.overflowX==="visible"&&t.overflowY==="visible"||e===document.documentElement||Kt(e)||Wt.has(t.display))return null;let o=_=>_==="auto"||_==="scroll",n=o(t.overflowX)&&e.scrollWidth>e.clientWidth+1,s=o(t.overflowY)&&e.scrollHeight>e.clientHeight+1;return{box:Vt(e),cutX:t.overflowX!=="visible"&&!n,cutY:t.overflowY!=="visible"&&!s,scrollX:n,scrollY:s}},Ft=(e,t,o)=>{let n={lines:o,reachable:!0,scrolled:null},s=o,_=(c,r)=>{if(r===null)return;let{box:E,cutX:i,cutY:T,scrollX:l,scrollY:S}=r,p=O(n.lines,E,i,T);n.scrolled===null&&p.some(M=>yt(M,E,l,S))&&(n.scrolled={box:c,lines:p}),n.lines=O(p,E,l,S),s=Ut(O(s,E,i,T),E,l,S)};if(_(e,ot(e,t)),t.position==="fixed"&&Gt(e)===null){let c={x:window.scrollX,y:window.scrollY,w:innerWidth,h:innerHeight};n.lines=O(n.lines,c,!0,!0),s=O(s,c,!0,!0)}else{let c=e,r=t.position;for(;n.lines.length>0||s.length>0;){let E=c.parentElement;if(r==="absolute"||r==="fixed")for(;E!==null&&!rt(E,r);)E=E.parentElement;if(E===null)break;let i=getComputedStyle(E);_(E,ot(E,i)),c=E,r=i.position}}return n.reachable=s.length>0,n},vt=e=>{let t=/^rect\\(([^)]*)\\)$/.exec(e.trim());if(!t)return!1;let o=(t[1]??"").split(/[\\s,]+/).filter(r=>r!=="").map(r=>Number.parseFloat(r));if(o.length!==4||o.some(r=>!Number.isFinite(r)))return!1;let n=o[0]??0,s=o[1]??0,_=o[2]??0,c=o[3]??0;return _<=n||s<=c},zt=(e,t)=>{let o=/^inset\\(([^)]*)\\)$/.exec(e.trim());if(!o)return!1;let n=(o[1]??"").trim().split(/\\s+/).filter(i=>i!=="");if(n.length===0||n.length>4)return!1;let s=(i,T)=>{if(i===void 0)return null;let l=/^(-?[\\d.]+)(px|%)$/.exec(i);if(!l)return null;let S=Number.parseFloat(l[1]??"");return l[2]==="%"?S/100*T:S},_=s(n[0],t.height),c=s(n[1]??n[0],t.width),r=s(n[2]??n[0],t.height),E=s(n[3]??n[1]??n[0],t.width);return _===null||c===null||r===null||E===null?!1:_+r>=t.height||E+c>=t.width},f=(e,t,o)=>{if(!o)return!0;for(let _=e;_;_=_.parentElement)if(Number.parseFloat(getComputedStyle(_).opacity)===0)return!0;if((t.position==="absolute"||t.position==="fixed")&&vt(t.clip))return!0;let n=e.getBoundingClientRect();if(zt(t.clipPath,n))return!0;let s=t.overflowX==="hidden"||t.overflowX==="clip"||t.overflowY==="hidden"||t.overflowY==="clip";return n.width<=1&&n.height<=1&&s},$t=(e,t)=>{let o=[];for(let _=e;_;_=_.parentElement){let c=getComputedStyle(_);if(c.backgroundImage!=="none"||c.filter!=="none"||c.mixBlendMode!=="normal"||Number.parseFloat(c.opacity)<1)return null;if(o.push(c.backgroundColor),Yt(c.backgroundColor))break}let n=t.x-window.scrollX+t.w/2,s=t.y-window.scrollY+t.h/2;if(n>=0&&s>=0&&n<=innerWidth&&s<=innerHeight){let _=document.elementsFromPoint(n,s),c=_.findIndex(r=>r===e||e.contains(r));for(let r of c<0?[]:_.slice(c+1))if(!r.contains(e)&&(Lt.has(r.tagName.toUpperCase())||getComputedStyle(r).backgroundImage!=="none"))return null}return o},kt=e=>{for(let t=e;t;t=t.parentElement){let o=getComputedStyle(t).position;if(o==="fixed"||o==="sticky")return!0}return!1},Zt=(e,t)=>{let o=n=>n==="hidden"||n==="clip";return!o(t.overflowX)&&!o(t.overflowY)?!1:e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+1},qt=e=>{let t=new Map,o=document.createTreeWalker(document.body??document.documentElement,NodeFilter.SHOW_TEXT);for(let r=o.nextNode();r&&t.size<e;r=o.nextNode()){let E=r,i=E.parentElement;if(!i||gt.has(i.tagName.toUpperCase())||E.data.trim()==="")continue;let T=t.get(i);T?T.push(E):t.set(i,[E])}let n=[],s=new Map,_=r=>{let E=s.get(r);return E!==void 0?E:(s.set(r,s.size),s.size-1)};for(let[r,E]of t){if(!U(r))continue;let i=Bt(E);if(i.length===0)continue;let T=wt(i),l=getComputedStyle(r),S=Ft(r,l,i);n.push({element:r,text:{selector:y(r),text:E.map(p=>p.data).join(" ").replace(/\\s+/g," ").trim().slice(0,Dt),rect:T,lines:S.lines,...S.scrolled===null?{}:{inScroll:{box:_(S.scrolled.box),lines:S.scrolled.lines}},hidden:f(r,l,S.reachable),color:l.color,bgChain:$t(r,T),fontPx:Number.parseFloat(l.fontSize)||0,weight:Number.parseInt(l.fontWeight,10)||400,fixed:kt(r),disabled:r.closest(\':disabled, [aria-disabled="true"]\')!==null,clipped:Zt(r,l),ellipsis:l.textOverflow.includes("ellipsis")||l.getPropertyValue("-webkit-line-clamp")!==""&&l.getPropertyValue("-webkit-line-clamp")!=="none",ancestors:[]}})}let c=new Map(n.map((r,E)=>[r.element,E]));return n.map(({element:r,text:E})=>{let i=[];for(let T=r.parentElement;T&&i.length<Ht;T=T.parentElement){let l=c.get(T);l!==void 0&&i.push(l)}return{...E,ancestors:i}})},Qt=()=>{let e=[],t=document.body?document.body.querySelectorAll("*"):[];for(let o=0;o<t.length&&o<bt;o+=1){let n=t[o];if(!n)continue;let s=n.getBoundingClientRect().right+window.scrollX;if(s<=innerWidth+1||!U(n))continue;let _=!1,c=0;for(let r=n.parentElement;r&&r!==document.body&&r!==document.documentElement;r=r.parentElement){c+=1;let E=getComputedStyle(r);(E.overflowX!=="visible"||E.position==="fixed")&&(_=!0)}_||e.push({element:n,depth:c,right:s})}return e.sort((o,n)=>n.depth-o.depth||n.right-o.right).slice(0,nt).map(o=>({selector:y(o.element),right:Math.round(o.right)}))},_t=e=>(e??"").split(/\\s+/).map(t=>t===""?"":document.getElementById(t)?.textContent??"").join(" ").trim(),Jt=e=>(e.getAttribute("aria-label")??"").trim()!==""||_t(e.getAttribute("aria-labelledby"))!==""||(e.getAttribute("title")??"").trim()!==""||(e.textContent??"").trim()!==""||e.querySelector(\'img[alt]:not([alt=""]), svg title, [aria-label]\')!==null,jt=e=>(e.getAttribute("aria-label")??"").trim()!==""||_t(e.getAttribute("aria-labelledby"))!==""||(e.getAttribute("title")??"").trim()!==""?!0:Array.from(e.labels??[]).some(t=>(t.textContent??"").trim()!==""),w=(e,t)=>{let o=[];for(let n of Array.from(document.querySelectorAll(e))){if(o.length>=nt)break;U(n)&&t(n)&&o.push(y(n))}return o},te=(e={})=>{let t=document.scrollingElement??document.documentElement;return{scrollWidth:t.scrollWidth,scrollHeight:t.scrollHeight,innerWidth,innerHeight,wide:Qt(),texts:qt(e.maxTexts??2e3),imgsNoAlt:w("img",o=>!o.hasAttribute("alt")&&!["presentation","none"].includes(o.getAttribute("role")??"")&&o.getAttribute("aria-hidden")!=="true"),unlabeled:w("input, select, textarea",o=>{let n=(o.getAttribute("type")??"").toLowerCase();return!Pt.has(n)&&!jt(o)}),nameless:w(\'button, a[href], [role="button"]\',o=>!Jt(o))}};return Tt(ee);})();\n' : "",
+          probeSource: true ? '"use strict";var __dcProbe=(()=>{var H=Object.defineProperty;var ct=Object.getOwnPropertyDescriptor;var Et=Object.getOwnPropertyNames;var lt=Object.prototype.hasOwnProperty;var it=(e,t)=>{for(var o in t)H(e,o,{get:t[o],enumerable:!0})},St=(e,t,o,n)=>{if(t&&typeof t=="object"||typeof t=="function")for(let s of Et(t))!lt.call(e,s)&&s!==o&&H(e,s,{get:()=>t[s],enumerable:!(n=ct(t,s))||n.enumerable});return e};var Tt=e=>St(H({},"__esModule",{value:!0}),e);var ee={};it(ee,{collect:()=>te,collectBoard:()=>tt,collectMotion:()=>j,collectStates:()=>J,visuallyHidden:()=>f});var ne=30*6e4;var re=100*1024*1024,_e=5*1024*1024,se=10*1024*1024,ce=20*1024*1024;var Ee=10*6e4;var le=60*6e4;var X=120;var Y=1e3,W=50,h=400;var ie=7*864e5;var V=60;var Se=20*1024*1024,Te=4*1024*1024;var Ae=2*1024*1024;var ae=50*1024*1024;var at=["data-testid","data-screen","data-dc-id"],pt=/^(is-|has-|js-|active|hover|focus)/,z=/^-?[A-Za-z_][A-Za-z0-9_-]*$/,Mt=3,$=e=>e.tagName===e.tagName.toUpperCase()?e.tagName.toLowerCase():e.tagName,k=e=>e.replace(/\\\\/g,"\\\\\\\\").replace(/"/g,\'\\\\"\').replace(/\\n/g,"\\\\a ").replace(/\\r/g,"\\\\d ").replace(/\\f/g,"\\\\c "),v=e=>e===""?null:z.test(e)?`#${e}`:`[id="${k(e)}"]`,xt=(e,t)=>{try{return e.querySelectorAll(t)}catch{return null}},I=(e,t,o)=>{let n=xt(e,t);return n!==null&&n.length===1&&n[0]===o},ut=e=>{let t=[];for(let o=0;o<e.classList.length&&t.length<Mt;o+=1){let n=e.classList[o];n!==void 0&&z.test(n)&&!pt.test(n)&&t.push(n)}return t},dt=e=>{let t=e.parentElement;if(!t)return null;let o=0,n=0;for(let s=0;s<t.children.length;s+=1){let _=t.children[s];!_||_.tagName!==e.tagName||(n+=1,_===e&&(o=n))}return n>1?o:null},Rt=e=>{let t=$(e);if(t==="html"||t==="body")return t;let o=ut(e).map(s=>`.${s}`).join(""),n=dt(e);return`${t}${o}${n===null?"":`:nth-of-type(${n})`}`},B=e=>{let t=[...e];for(;t.join(" > ").length>1e3&&t.length>1;)t.shift();return t.join(" > ").slice(0,1e3)},Z=(e,t)=>{let o=$(e);if(o==="html"||o==="body"||o==="head")return o;let n=v(e.id);if(n&&I(t,n,e))return n;for(let c of at){let r=e.getAttribute(c);if(r===null||r==="")continue;let E=`[${c}="${k(r)}"]`;if(I(t,E,e))return E}let s=[],_=e;for(let c=0;_&&c<6;c+=1){s.unshift(Rt(_));let r=s.join(" > ");if(I(t,r,e))return B(s);let E=_.parentElement;if(!E)break;let i=v(E.id);if(i&&I(t,i,E)){let T=[i,...s];if(I(t,T.join(" > "),e))return B(T)}_=E}return B(s)};var It=4,Ot=V*2,Nt=2,Ct=400,q=(e,t)=>{let o=0;for(let n of Array.from(e))n.width<1||n.height<1||(o=Math.max(o,n.right+window.scrollX-(t.x+t.w),t.x-(n.left+window.scrollX),n.bottom+window.scrollY-(t.y+t.h),t.y-(n.top+window.scrollY)));return o},Xt=(e,t,o,n)=>{let s=/\\S+/g,_=0,c=0;for(let r=s.exec(t.data);r!==null;r=s.exec(t.data)){if(c+=1,c>Ct)return n;e.setStart(t,r.index),e.setEnd(t,r.index+r[0].length),_=Math.max(_,q(e.getClientRects(),o))}return _},ht=()=>{let e=document.querySelectorAll("[data-dc-pair]");if(e.length===0)return[];let t=document.createElement("canvas");t.width=1,t.height=1;let o=t.getContext("2d",{willReadFrequently:!0});if(o===null)return[];let n=_=>(o.clearRect(0,0,1,1),o.fillStyle="rgba(0, 0, 0, 0)",o.fillStyle=_,o.fillRect(0,0,1,1),Array.from(o.getImageData(0,0,1,1).data)),s=[];for(let _=0;_<e.length&&s.length<Ot;_+=1){let c=e[_];if(!c)continue;let r=getComputedStyle(c),E=c.closest(".dc-ground");s.push({key:(c.getAttribute("data-dc-pair")??"").slice(0,16),fg:n(r.color),bg:n(r.backgroundColor),ground:n(E===null?"rgb(255, 255, 255)":getComputedStyle(E).backgroundColor)})}return s},Q=["hover","focus","focus-visible","active"],ft=["rest","default","normal","idle","enabled"],J=e=>{let t=[],o=!1,n=document.querySelectorAll("[data-dc-example-host]"),s=new Set;for(let _=0;_<n.length;_+=1){let c=n[_],r=c?.shadowRoot;if(!c||!r||c.closest(".dc-dark")!==null)continue;let E=(c.closest("[data-dc-entry]")?.getAttribute("data-dc-entry")??"").slice(0,X);if(!E.startsWith("component:")||s.has(E))continue;s.add(E);let i=r.querySelectorAll("*"),T=[];for(let S=0;S<i.length&&S<h;S+=1){let p=i[S],M=p?.getAttribute("data-dc-state");!p||M===null||M===void 0||T.push({index:S,state:M.trim().toLowerCase().slice(0,40),variant:(p.getAttribute("data-dc-variant")??"").trim().toLowerCase(),size:(p.getAttribute("data-dc-size")??"").trim().toLowerCase()})}let l=new Set;for(let S of T){let p=Q.find(x=>x===S.state);if(p===void 0)continue;let M=T.find(x=>ft.includes(x.state)&&x.variant===S.variant&&x.size===S.size),a=M?.index??S.index;if(l.has(`${a}|${p}`))continue;if(l.add(`${a}|${p}`),t.length>=e){o=!0;continue}let A=(i[a]??c).getBoundingClientRect();t.push({entry:E,state:p,host:_,element:a,twin:M!==void 0,variant:S.variant.slice(0,40),box:{x:A.left+window.scrollX,y:A.top+window.scrollY,w:A.width,h:A.height}})}}return{states:t,truncated:o}},j=(e,t)=>{let o=[],n=!1,s=l=>{o.length>=e?n=!0:o.push(l)},_=l=>{let S=l.getBoundingClientRect();return{x:S.left+window.scrollX,y:S.top+window.scrollY,w:S.width,h:S.height}},c=l=>(l.closest("[data-dc-entry]")?.getAttribute("data-dc-entry")??"").slice(0,X),r=l=>t.includes(l.slice(0,l.indexOf(":"))),E=document.querySelectorAll("[data-dc-example-host]"),i=new Set;for(let l=0;l<E.length;l+=1){let S=E[l],p=S?.shadowRoot;if(!S||!p||S.closest(".dc-dark")!==null)continue;let M=c(S);if(M===""||i.has(M)||!r(M))continue;i.add(M);let a=p.querySelectorAll("*");for(let A=0;A<a.length&&A<h;A+=1){let x=a[A];if(!x||!x.hasAttribute("data-dc-motion"))continue;let u=(x.getAttribute("data-dc-state")??"").trim().toLowerCase();s({entry:M,kind:"example",host:l,element:A,trigger:Q.find(R=>R===u)??"hover",box:_(x)})}}let T=document.querySelectorAll(".dc-motion-demo");for(let l=0;l<T.length;l+=1){let S=T[l];if(!S)continue;let p=c(S);if(!r(p))continue;let M=S.closest("[data-dc-entry]"),a=_(S),A=M===null?a:_(M),x=Math.min(a.x,A.x),u=Math.min(a.y,A.y);s({entry:p,kind:"demo",host:null,element:l,trigger:"hover",box:{x,y:u,w:Math.max(a.x+a.w,A.x+A.w)-x,h:Math.max(a.y+a.h,A.y+A.h)-u}})}return{items:o,truncated:n}},tt=()=>{let e=document.scrollingElement??document.documentElement,t=[],o=document.querySelectorAll("[data-dc-area]");for(let c=0;c<o.length&&t.length<It;c+=1){let r=o[c];if(!r)continue;let E=r.getBoundingClientRect();t.push({area:(r.getAttribute("data-dc-area")??"").slice(0,40),top:E.top+window.scrollY,height:E.height})}let n=[],s=document.querySelectorAll("[data-dc-entry]"),_=document.createRange();for(let c=0;c<s.length&&n.length<Y;c+=1){let r=s[c];if(!r)continue;let E=r.getBoundingClientRect(),i={x:E.left+window.scrollX,y:E.top+window.scrollY,w:E.width,h:E.height},T=[],l=r.querySelectorAll("[data-dc-example-host]");for(let a=0;a<l.length&&T.length<Nt;a+=1){let A=l[a];if(!A)continue;let x=A.shadowRoot;if(!x)continue;let u=A.getBoundingClientRect(),R=getComputedStyle(A),m=parseFloat(R.paddingLeft)||0,G=parseFloat(R.paddingRight)||0,st=u.left+(parseFloat(R.borderLeftWidth)||0)+m,L=0,g=0,P=0,b=0,K=x.querySelectorAll("*");for(let N=0;N<K.length&&N<h;N+=1){let C=K[N];if(!C)continue;let D=getComputedStyle(C);if(D.display==="none"||D.visibility==="hidden"||f(C,D,!0))continue;let d=C.getBoundingClientRect();d.width<1&&d.height<1||(L=Math.max(L,d.right-st),g=Math.max(g,i.x-(d.left+window.scrollX)),P=Math.max(P,i.y-(d.top+window.scrollY)),b=Math.max(b,d.bottom+window.scrollY-(i.y+i.h)))}T.push({w:Math.max(0,A.clientWidth-m-G),scrollW:Math.max(0,A.scrollWidth-m-G),contentRight:Math.max(0,L),outLeft:Math.max(0,g),outTop:Math.max(0,P),outBottom:Math.max(0,b)})}let S=0,p=document.createTreeWalker(r,NodeFilter.SHOW_TEXT),M=0;for(let a=p.nextNode();a!==null&&M<W;a=p.nextNode()){M+=1,_.selectNodeContents(a);let A=q(_.getClientRects(),i);S=Math.max(S,A>1&&a instanceof Text?Xt(_,a,i,A):A)}n.push({entry:(r.getAttribute("data-dc-entry")??"").slice(0,X),widened:r.classList.contains("dc-wide"),box:i,previews:T,textOut:Math.max(0,S)})}return{innerWidth,scrollWidth:e.scrollWidth,scrollHeight:e.scrollHeight,areas:t,items:n,truncated:s.length>Y,pairs:ht()}};var Lt=new Set(["SCRIPT","STYLE","NOSCRIPT","TEMPLATE","TITLE","HEAD","OPTION","TEXTAREA"]),gt=new Set(["IMG","VIDEO","CANVAS","PICTURE","SVG","IFRAME","OBJECT","EMBED"]),Pt=new Set(["hidden","submit","button","reset","image"]),nt=20,bt=5e3,Dt=80,et=100,Ht=64,y=e=>Z(e,document),Yt=e=>{let t=/^rgba?\\(([^)]*)\\)$/.exec(e.trim());if(!t)return!1;let o=t[1]??"";if(o.includes("/"))return/\\/\\s*1(\\.0*)?\\s*$|\\/\\s*100%/.test(o);let n=o.split(",").map(s=>s.trim());return n.length===3||n.length===4&&Number.parseFloat(n[3]??"1")>=1},U=e=>{let t=getComputedStyle(e);return t.display!=="none"&&t.visibility!=="hidden"&&e.getClientRects().length>0},Bt=e=>{let t=[],o=document.createRange();for(let n of e){if(t.length>=et)break;o.selectNodeContents(n);for(let s of Array.from(o.getClientRects()))if(!(s.width<1||s.height<1)&&(t.push({x:s.left+window.scrollX,y:s.top+window.scrollY,w:s.width,h:s.height}),t.length>=et))break}return t},wt=e=>{let t=1/0,o=1/0,n=-1/0,s=-1/0;for(let _ of e)t=Math.min(t,_.x),o=Math.min(o,_.y),n=Math.max(n,_.x+_.w),s=Math.max(s,_.y+_.h);return{x:t,y:o,w:n-t,h:s-o}},O=(e,t,o,n)=>{if(!o&&!n)return e;let s=[];for(let _ of e){let c=o?Math.max(_.x,t.x):_.x,r=n?Math.max(_.y,t.y):_.y,E=o?Math.min(_.x+_.w,t.x+t.w):_.x+_.w,i=n?Math.min(_.y+_.h,t.y+t.h):_.y+_.h,T=E-c,l=i-r;T>=1&&l>=1&&s.push({x:c,y:r,w:T,h:l})}return s},yt=(e,t,o,n)=>o&&(e.x<t.x-1||e.x+e.w>t.x+t.w+1)||n&&(e.y<t.y-1||e.y+e.h>t.y+t.h+1),Ut=(e,t,o,n)=>{if(!o&&!n)return e;let s=[];for(let _ of e){let c={x:o?t.x:_.x,y:n?t.y:_.y,w:o?t.w:_.w,h:n?t.h:_.h};c.w>=1&&c.h>=1&&s.push(c)}return s},rt=(e,t)=>{let o=getComputedStyle(e);return o.display==="contents"?!1:!!(t==="absolute"&&o.position!=="static"||o.transform!=="none"||o.perspective!=="none"||o.filter!=="none"||o.backdropFilter!=="none"||o.translate!=="none"||o.rotate!=="none"||o.scale!=="none"||/transform|translate|rotate|scale|perspective|filter/.test(o.willChange)||/paint|layout|strict|content/.test(o.contain))},Gt=e=>{for(let t=e.parentElement;t!==null;t=t.parentElement)if(rt(t,"fixed"))return t;return null},Kt=e=>{if(e!==document.body)return!1;let t=getComputedStyle(document.documentElement);return t.overflowX==="visible"&&t.overflowY==="visible"},Wt=new Set(["inline","contents","table-row","table-row-group","table-header-group","table-footer-group"]),Vt=e=>{let t=e.getBoundingClientRect(),o=e instanceof HTMLElement&&e.offsetWidth>0?t.width/e.offsetWidth:1,n=e instanceof HTMLElement&&e.offsetHeight>0?t.height/e.offsetHeight:1;return{x:t.left+e.clientLeft*o+window.scrollX,y:t.top+e.clientTop*n+window.scrollY,w:e.clientWidth*o,h:e.clientHeight*n}},ot=(e,t)=>{if(t.overflowX==="visible"&&t.overflowY==="visible"||e===document.documentElement||Kt(e)||Wt.has(t.display))return null;let o=_=>_==="auto"||_==="scroll",n=o(t.overflowX)&&e.scrollWidth>e.clientWidth+1,s=o(t.overflowY)&&e.scrollHeight>e.clientHeight+1;return{box:Vt(e),cutX:t.overflowX!=="visible"&&!n,cutY:t.overflowY!=="visible"&&!s,scrollX:n,scrollY:s}},Ft=(e,t,o)=>{let n={lines:o,reachable:!0,scrolled:null},s=o,_=(c,r)=>{if(r===null)return;let{box:E,cutX:i,cutY:T,scrollX:l,scrollY:S}=r,p=O(n.lines,E,i,T);n.scrolled===null&&p.some(M=>yt(M,E,l,S))&&(n.scrolled={box:c,lines:p}),n.lines=O(p,E,l,S),s=Ut(O(s,E,i,T),E,l,S)};if(_(e,ot(e,t)),t.position==="fixed"&&Gt(e)===null){let c={x:window.scrollX,y:window.scrollY,w:innerWidth,h:innerHeight};n.lines=O(n.lines,c,!0,!0),s=O(s,c,!0,!0)}else{let c=e,r=t.position;for(;n.lines.length>0||s.length>0;){let E=c.parentElement;if(r==="absolute"||r==="fixed")for(;E!==null&&!rt(E,r);)E=E.parentElement;if(E===null)break;let i=getComputedStyle(E);_(E,ot(E,i)),c=E,r=i.position}}return n.reachable=s.length>0,n},vt=e=>{let t=/^rect\\(([^)]*)\\)$/.exec(e.trim());if(!t)return!1;let o=(t[1]??"").split(/[\\s,]+/).filter(r=>r!=="").map(r=>Number.parseFloat(r));if(o.length!==4||o.some(r=>!Number.isFinite(r)))return!1;let n=o[0]??0,s=o[1]??0,_=o[2]??0,c=o[3]??0;return _<=n||s<=c},zt=(e,t)=>{let o=/^inset\\(([^)]*)\\)$/.exec(e.trim());if(!o)return!1;let n=(o[1]??"").trim().split(/\\s+/).filter(i=>i!=="");if(n.length===0||n.length>4)return!1;let s=(i,T)=>{if(i===void 0)return null;let l=/^(-?[\\d.]+)(px|%)$/.exec(i);if(!l)return null;let S=Number.parseFloat(l[1]??"");return l[2]==="%"?S/100*T:S},_=s(n[0],t.height),c=s(n[1]??n[0],t.width),r=s(n[2]??n[0],t.height),E=s(n[3]??n[1]??n[0],t.width);return _===null||c===null||r===null||E===null?!1:_+r>=t.height||E+c>=t.width},f=(e,t,o)=>{if(!o)return!0;for(let _=e;_;_=_.parentElement)if(Number.parseFloat(getComputedStyle(_).opacity)===0)return!0;if((t.position==="absolute"||t.position==="fixed")&&vt(t.clip))return!0;let n=e.getBoundingClientRect();if(zt(t.clipPath,n))return!0;let s=t.overflowX==="hidden"||t.overflowX==="clip"||t.overflowY==="hidden"||t.overflowY==="clip";return n.width<=1&&n.height<=1&&s},$t=(e,t)=>{let o=[];for(let _=e;_;_=_.parentElement){let c=getComputedStyle(_);if(c.backgroundImage!=="none"||c.filter!=="none"||c.mixBlendMode!=="normal"||Number.parseFloat(c.opacity)<1)return null;if(o.push(c.backgroundColor),Yt(c.backgroundColor))break}let n=t.x-window.scrollX+t.w/2,s=t.y-window.scrollY+t.h/2;if(n>=0&&s>=0&&n<=innerWidth&&s<=innerHeight){let _=document.elementsFromPoint(n,s),c=_.findIndex(r=>r===e||e.contains(r));for(let r of c<0?[]:_.slice(c+1))if(!r.contains(e)&&(gt.has(r.tagName.toUpperCase())||getComputedStyle(r).backgroundImage!=="none"))return null}return o},kt=e=>{for(let t=e;t;t=t.parentElement){let o=getComputedStyle(t).position;if(o==="fixed"||o==="sticky")return!0}return!1},Zt=(e,t)=>{let o=n=>n==="hidden"||n==="clip";return!o(t.overflowX)&&!o(t.overflowY)?!1:e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+1},qt=e=>{let t=new Map,o=document.createTreeWalker(document.body??document.documentElement,NodeFilter.SHOW_TEXT);for(let r=o.nextNode();r&&t.size<e;r=o.nextNode()){let E=r,i=E.parentElement;if(!i||Lt.has(i.tagName.toUpperCase())||E.data.trim()==="")continue;let T=t.get(i);T?T.push(E):t.set(i,[E])}let n=[],s=new Map,_=r=>{let E=s.get(r);return E!==void 0?E:(s.set(r,s.size),s.size-1)};for(let[r,E]of t){if(!U(r))continue;let i=Bt(E);if(i.length===0)continue;let T=wt(i),l=getComputedStyle(r),S=Ft(r,l,i);n.push({element:r,text:{selector:y(r),text:E.map(p=>p.data).join(" ").replace(/\\s+/g," ").trim().slice(0,Dt),rect:T,lines:S.lines,...S.scrolled===null?{}:{inScroll:{box:_(S.scrolled.box),lines:S.scrolled.lines}},hidden:f(r,l,S.reachable),color:l.color,bgChain:$t(r,T),fontPx:Number.parseFloat(l.fontSize)||0,weight:Number.parseInt(l.fontWeight,10)||400,fixed:kt(r),disabled:r.closest(\':disabled, [aria-disabled="true"]\')!==null,clipped:Zt(r,l),ellipsis:l.textOverflow.includes("ellipsis")||l.getPropertyValue("-webkit-line-clamp")!==""&&l.getPropertyValue("-webkit-line-clamp")!=="none",ancestors:[]}})}let c=new Map(n.map((r,E)=>[r.element,E]));return n.map(({element:r,text:E})=>{let i=[];for(let T=r.parentElement;T&&i.length<Ht;T=T.parentElement){let l=c.get(T);l!==void 0&&i.push(l)}return{...E,ancestors:i}})},Qt=()=>{let e=[],t=document.body?document.body.querySelectorAll("*"):[];for(let o=0;o<t.length&&o<bt;o+=1){let n=t[o];if(!n)continue;let s=n.getBoundingClientRect().right+window.scrollX;if(s<=innerWidth+1||!U(n))continue;let _=!1,c=0;for(let r=n.parentElement;r&&r!==document.body&&r!==document.documentElement;r=r.parentElement){c+=1;let E=getComputedStyle(r);(E.overflowX!=="visible"||E.position==="fixed")&&(_=!0)}_||e.push({element:n,depth:c,right:s})}return e.sort((o,n)=>n.depth-o.depth||n.right-o.right).slice(0,nt).map(o=>({selector:y(o.element),right:Math.round(o.right)}))},_t=e=>(e??"").split(/\\s+/).map(t=>t===""?"":document.getElementById(t)?.textContent??"").join(" ").trim(),Jt=e=>(e.getAttribute("aria-label")??"").trim()!==""||_t(e.getAttribute("aria-labelledby"))!==""||(e.getAttribute("title")??"").trim()!==""||(e.textContent??"").trim()!==""||e.querySelector(\'img[alt]:not([alt=""]), svg title, [aria-label]\')!==null,jt=e=>(e.getAttribute("aria-label")??"").trim()!==""||_t(e.getAttribute("aria-labelledby"))!==""||(e.getAttribute("title")??"").trim()!==""?!0:Array.from(e.labels??[]).some(t=>(t.textContent??"").trim()!==""),w=(e,t)=>{let o=[];for(let n of Array.from(document.querySelectorAll(e))){if(o.length>=nt)break;U(n)&&t(n)&&o.push(y(n))}return o},te=(e={})=>{let t=document.scrollingElement??document.documentElement;return{scrollWidth:t.scrollWidth,scrollHeight:t.scrollHeight,innerWidth,innerHeight,wide:Qt(),texts:qt(e.maxTexts??2e3),imgsNoAlt:w("img",o=>!o.hasAttribute("alt")&&!["presentation","none"].includes(o.getAttribute("role")??"")&&o.getAttribute("aria-hidden")!=="true"),unlabeled:w("input, select, textarea",o=>{let n=(o.getAttribute("type")??"").toLowerCase();return!Pt.has(n)&&!jt(o)}),nameless:w(\'button, a[href], [role="button"]\',o=>!Jt(o))}};return Tt(ee);})();\n' : "",
           platform: process.platform,
           isRoot: process.getuid?.() === 0,
           signal: controller.signal,
@@ -13219,7 +13801,7 @@ var main = async () => {
       staticOnly: command.staticOnly,
       tool: "cli",
       browserPath: browser.path,
-      probeSource: true ? '"use strict";var __dcProbe=(()=>{var H=Object.defineProperty;var ct=Object.getOwnPropertyDescriptor;var Et=Object.getOwnPropertyNames;var lt=Object.prototype.hasOwnProperty;var it=(e,t)=>{for(var o in t)H(e,o,{get:t[o],enumerable:!0})},St=(e,t,o,n)=>{if(t&&typeof t=="object"||typeof t=="function")for(let s of Et(t))!lt.call(e,s)&&s!==o&&H(e,s,{get:()=>t[s],enumerable:!(n=ct(t,s))||n.enumerable});return e};var Tt=e=>St(H({},"__esModule",{value:!0}),e);var ee={};it(ee,{collect:()=>te,collectBoard:()=>tt,collectMotion:()=>j,collectStates:()=>J,visuallyHidden:()=>f});var ne=30*6e4;var re=100*1024*1024,_e=5*1024*1024,se=10*1024*1024,ce=20*1024*1024;var Ee=10*6e4;var le=60*6e4;var X=120;var Y=1e3,W=50,h=400;var ie=7*864e5;var V=60;var Se=20*1024*1024,Te=4*1024*1024;var Ae=2*1024*1024;var ae=50*1024*1024;var at=["data-testid","data-screen","data-dc-id"],pt=/^(is-|has-|js-|active|hover|focus)/,z=/^-?[A-Za-z_][A-Za-z0-9_-]*$/,Mt=3,$=e=>e.tagName===e.tagName.toUpperCase()?e.tagName.toLowerCase():e.tagName,k=e=>e.replace(/\\\\/g,"\\\\\\\\").replace(/"/g,\'\\\\"\').replace(/\\n/g,"\\\\a ").replace(/\\r/g,"\\\\d ").replace(/\\f/g,"\\\\c "),v=e=>e===""?null:z.test(e)?`#${e}`:`[id="${k(e)}"]`,xt=(e,t)=>{try{return e.querySelectorAll(t)}catch{return null}},I=(e,t,o)=>{let n=xt(e,t);return n!==null&&n.length===1&&n[0]===o},ut=e=>{let t=[];for(let o=0;o<e.classList.length&&t.length<Mt;o+=1){let n=e.classList[o];n!==void 0&&z.test(n)&&!pt.test(n)&&t.push(n)}return t},dt=e=>{let t=e.parentElement;if(!t)return null;let o=0,n=0;for(let s=0;s<t.children.length;s+=1){let _=t.children[s];!_||_.tagName!==e.tagName||(n+=1,_===e&&(o=n))}return n>1?o:null},Rt=e=>{let t=$(e);if(t==="html"||t==="body")return t;let o=ut(e).map(s=>`.${s}`).join(""),n=dt(e);return`${t}${o}${n===null?"":`:nth-of-type(${n})`}`},B=e=>{let t=[...e];for(;t.join(" > ").length>1e3&&t.length>1;)t.shift();return t.join(" > ").slice(0,1e3)},Z=(e,t)=>{let o=$(e);if(o==="html"||o==="body"||o==="head")return o;let n=v(e.id);if(n&&I(t,n,e))return n;for(let c of at){let r=e.getAttribute(c);if(r===null||r==="")continue;let E=`[${c}="${k(r)}"]`;if(I(t,E,e))return E}let s=[],_=e;for(let c=0;_&&c<6;c+=1){s.unshift(Rt(_));let r=s.join(" > ");if(I(t,r,e))return B(s);let E=_.parentElement;if(!E)break;let i=v(E.id);if(i&&I(t,i,E)){let T=[i,...s];if(I(t,T.join(" > "),e))return B(T)}_=E}return B(s)};var It=4,Ot=V*2,Nt=2,Ct=400,q=(e,t)=>{let o=0;for(let n of Array.from(e))n.width<1||n.height<1||(o=Math.max(o,n.right+window.scrollX-(t.x+t.w),t.x-(n.left+window.scrollX),n.bottom+window.scrollY-(t.y+t.h),t.y-(n.top+window.scrollY)));return o},Xt=(e,t,o,n)=>{let s=/\\S+/g,_=0,c=0;for(let r=s.exec(t.data);r!==null;r=s.exec(t.data)){if(c+=1,c>Ct)return n;e.setStart(t,r.index),e.setEnd(t,r.index+r[0].length),_=Math.max(_,q(e.getClientRects(),o))}return _},ht=()=>{let e=document.querySelectorAll("[data-dc-pair]");if(e.length===0)return[];let t=document.createElement("canvas");t.width=1,t.height=1;let o=t.getContext("2d",{willReadFrequently:!0});if(o===null)return[];let n=_=>(o.clearRect(0,0,1,1),o.fillStyle="rgba(0, 0, 0, 0)",o.fillStyle=_,o.fillRect(0,0,1,1),Array.from(o.getImageData(0,0,1,1).data)),s=[];for(let _=0;_<e.length&&s.length<Ot;_+=1){let c=e[_];if(!c)continue;let r=getComputedStyle(c),E=c.closest(".dc-ground");s.push({key:(c.getAttribute("data-dc-pair")??"").slice(0,16),fg:n(r.color),bg:n(r.backgroundColor),ground:n(E===null?"rgb(255, 255, 255)":getComputedStyle(E).backgroundColor)})}return s},Q=["hover","focus","focus-visible","active"],ft=["rest","default","normal","idle","enabled"],J=e=>{let t=[],o=!1,n=document.querySelectorAll("[data-dc-example-host]"),s=new Set;for(let _=0;_<n.length;_+=1){let c=n[_],r=c?.shadowRoot;if(!c||!r||c.closest(".dc-dark")!==null)continue;let E=(c.closest("[data-dc-entry]")?.getAttribute("data-dc-entry")??"").slice(0,X);if(!E.startsWith("component:")||s.has(E))continue;s.add(E);let i=r.querySelectorAll("*"),T=[];for(let S=0;S<i.length&&S<h;S+=1){let p=i[S],M=p?.getAttribute("data-dc-state");!p||M===null||M===void 0||T.push({index:S,state:M.trim().toLowerCase().slice(0,40),variant:(p.getAttribute("data-dc-variant")??"").trim().toLowerCase(),size:(p.getAttribute("data-dc-size")??"").trim().toLowerCase()})}let l=new Set;for(let S of T){let p=Q.find(x=>x===S.state);if(p===void 0)continue;let M=T.find(x=>ft.includes(x.state)&&x.variant===S.variant&&x.size===S.size),a=M?.index??S.index;if(l.has(`${a}|${p}`))continue;if(l.add(`${a}|${p}`),t.length>=e){o=!0;continue}let A=(i[a]??c).getBoundingClientRect();t.push({entry:E,state:p,host:_,element:a,twin:M!==void 0,variant:S.variant.slice(0,40),box:{x:A.left+window.scrollX,y:A.top+window.scrollY,w:A.width,h:A.height}})}}return{states:t,truncated:o}},j=(e,t)=>{let o=[],n=!1,s=l=>{o.length>=e?n=!0:o.push(l)},_=l=>{let S=l.getBoundingClientRect();return{x:S.left+window.scrollX,y:S.top+window.scrollY,w:S.width,h:S.height}},c=l=>(l.closest("[data-dc-entry]")?.getAttribute("data-dc-entry")??"").slice(0,X),r=l=>t.includes(l.slice(0,l.indexOf(":"))),E=document.querySelectorAll("[data-dc-example-host]"),i=new Set;for(let l=0;l<E.length;l+=1){let S=E[l],p=S?.shadowRoot;if(!S||!p||S.closest(".dc-dark")!==null)continue;let M=c(S);if(M===""||i.has(M)||!r(M))continue;i.add(M);let a=p.querySelectorAll("*");for(let A=0;A<a.length&&A<h;A+=1){let x=a[A];if(!x||!x.hasAttribute("data-dc-motion"))continue;let u=(x.getAttribute("data-dc-state")??"").trim().toLowerCase();s({entry:M,kind:"example",host:l,element:A,trigger:Q.find(R=>R===u)??"hover",box:_(x)})}}let T=document.querySelectorAll(".dc-motion-demo");for(let l=0;l<T.length;l+=1){let S=T[l];if(!S)continue;let p=c(S);if(!r(p))continue;let M=S.closest("[data-dc-entry]"),a=_(S),A=M===null?a:_(M),x=Math.min(a.x,A.x),u=Math.min(a.y,A.y);s({entry:p,kind:"demo",host:null,element:l,trigger:"hover",box:{x,y:u,w:Math.max(a.x+a.w,A.x+A.w)-x,h:Math.max(a.y+a.h,A.y+A.h)-u}})}return{items:o,truncated:n}},tt=()=>{let e=document.scrollingElement??document.documentElement,t=[],o=document.querySelectorAll("[data-dc-area]");for(let c=0;c<o.length&&t.length<It;c+=1){let r=o[c];if(!r)continue;let E=r.getBoundingClientRect();t.push({area:(r.getAttribute("data-dc-area")??"").slice(0,40),top:E.top+window.scrollY,height:E.height})}let n=[],s=document.querySelectorAll("[data-dc-entry]"),_=document.createRange();for(let c=0;c<s.length&&n.length<Y;c+=1){let r=s[c];if(!r)continue;let E=r.getBoundingClientRect(),i={x:E.left+window.scrollX,y:E.top+window.scrollY,w:E.width,h:E.height},T=[],l=r.querySelectorAll("[data-dc-example-host]");for(let a=0;a<l.length&&T.length<Nt;a+=1){let A=l[a];if(!A)continue;let x=A.shadowRoot;if(!x)continue;let u=A.getBoundingClientRect(),R=getComputedStyle(A),m=parseFloat(R.paddingLeft)||0,G=parseFloat(R.paddingRight)||0,st=u.left+(parseFloat(R.borderLeftWidth)||0)+m,g=0,L=0,P=0,b=0,K=x.querySelectorAll("*");for(let N=0;N<K.length&&N<h;N+=1){let C=K[N];if(!C)continue;let D=getComputedStyle(C);if(D.display==="none"||D.visibility==="hidden"||f(C,D,!0))continue;let d=C.getBoundingClientRect();d.width<1&&d.height<1||(g=Math.max(g,d.right-st),L=Math.max(L,i.x-(d.left+window.scrollX)),P=Math.max(P,i.y-(d.top+window.scrollY)),b=Math.max(b,d.bottom+window.scrollY-(i.y+i.h)))}T.push({w:Math.max(0,A.clientWidth-m-G),scrollW:Math.max(0,A.scrollWidth-m-G),contentRight:Math.max(0,g),outLeft:Math.max(0,L),outTop:Math.max(0,P),outBottom:Math.max(0,b)})}let S=0,p=document.createTreeWalker(r,NodeFilter.SHOW_TEXT),M=0;for(let a=p.nextNode();a!==null&&M<W;a=p.nextNode()){M+=1,_.selectNodeContents(a);let A=q(_.getClientRects(),i);S=Math.max(S,A>1&&a instanceof Text?Xt(_,a,i,A):A)}n.push({entry:(r.getAttribute("data-dc-entry")??"").slice(0,X),widened:r.classList.contains("dc-wide"),box:i,previews:T,textOut:Math.max(0,S)})}return{innerWidth,scrollWidth:e.scrollWidth,scrollHeight:e.scrollHeight,areas:t,items:n,truncated:s.length>Y,pairs:ht()}};var gt=new Set(["SCRIPT","STYLE","NOSCRIPT","TEMPLATE","TITLE","HEAD","OPTION","TEXTAREA"]),Lt=new Set(["IMG","VIDEO","CANVAS","PICTURE","SVG","IFRAME","OBJECT","EMBED"]),Pt=new Set(["hidden","submit","button","reset","image"]),nt=20,bt=5e3,Dt=80,et=100,Ht=64,y=e=>Z(e,document),Yt=e=>{let t=/^rgba?\\(([^)]*)\\)$/.exec(e.trim());if(!t)return!1;let o=t[1]??"";if(o.includes("/"))return/\\/\\s*1(\\.0*)?\\s*$|\\/\\s*100%/.test(o);let n=o.split(",").map(s=>s.trim());return n.length===3||n.length===4&&Number.parseFloat(n[3]??"1")>=1},U=e=>{let t=getComputedStyle(e);return t.display!=="none"&&t.visibility!=="hidden"&&e.getClientRects().length>0},Bt=e=>{let t=[],o=document.createRange();for(let n of e){if(t.length>=et)break;o.selectNodeContents(n);for(let s of Array.from(o.getClientRects()))if(!(s.width<1||s.height<1)&&(t.push({x:s.left+window.scrollX,y:s.top+window.scrollY,w:s.width,h:s.height}),t.length>=et))break}return t},wt=e=>{let t=1/0,o=1/0,n=-1/0,s=-1/0;for(let _ of e)t=Math.min(t,_.x),o=Math.min(o,_.y),n=Math.max(n,_.x+_.w),s=Math.max(s,_.y+_.h);return{x:t,y:o,w:n-t,h:s-o}},O=(e,t,o,n)=>{if(!o&&!n)return e;let s=[];for(let _ of e){let c=o?Math.max(_.x,t.x):_.x,r=n?Math.max(_.y,t.y):_.y,E=o?Math.min(_.x+_.w,t.x+t.w):_.x+_.w,i=n?Math.min(_.y+_.h,t.y+t.h):_.y+_.h,T=E-c,l=i-r;T>=1&&l>=1&&s.push({x:c,y:r,w:T,h:l})}return s},yt=(e,t,o,n)=>o&&(e.x<t.x-1||e.x+e.w>t.x+t.w+1)||n&&(e.y<t.y-1||e.y+e.h>t.y+t.h+1),Ut=(e,t,o,n)=>{if(!o&&!n)return e;let s=[];for(let _ of e){let c={x:o?t.x:_.x,y:n?t.y:_.y,w:o?t.w:_.w,h:n?t.h:_.h};c.w>=1&&c.h>=1&&s.push(c)}return s},rt=(e,t)=>{let o=getComputedStyle(e);return o.display==="contents"?!1:!!(t==="absolute"&&o.position!=="static"||o.transform!=="none"||o.perspective!=="none"||o.filter!=="none"||o.backdropFilter!=="none"||o.translate!=="none"||o.rotate!=="none"||o.scale!=="none"||/transform|translate|rotate|scale|perspective|filter/.test(o.willChange)||/paint|layout|strict|content/.test(o.contain))},Gt=e=>{for(let t=e.parentElement;t!==null;t=t.parentElement)if(rt(t,"fixed"))return t;return null},Kt=e=>{if(e!==document.body)return!1;let t=getComputedStyle(document.documentElement);return t.overflowX==="visible"&&t.overflowY==="visible"},Wt=new Set(["inline","contents","table-row","table-row-group","table-header-group","table-footer-group"]),Vt=e=>{let t=e.getBoundingClientRect(),o=e instanceof HTMLElement&&e.offsetWidth>0?t.width/e.offsetWidth:1,n=e instanceof HTMLElement&&e.offsetHeight>0?t.height/e.offsetHeight:1;return{x:t.left+e.clientLeft*o+window.scrollX,y:t.top+e.clientTop*n+window.scrollY,w:e.clientWidth*o,h:e.clientHeight*n}},ot=(e,t)=>{if(t.overflowX==="visible"&&t.overflowY==="visible"||e===document.documentElement||Kt(e)||Wt.has(t.display))return null;let o=_=>_==="auto"||_==="scroll",n=o(t.overflowX)&&e.scrollWidth>e.clientWidth+1,s=o(t.overflowY)&&e.scrollHeight>e.clientHeight+1;return{box:Vt(e),cutX:t.overflowX!=="visible"&&!n,cutY:t.overflowY!=="visible"&&!s,scrollX:n,scrollY:s}},Ft=(e,t,o)=>{let n={lines:o,reachable:!0,scrolled:null},s=o,_=(c,r)=>{if(r===null)return;let{box:E,cutX:i,cutY:T,scrollX:l,scrollY:S}=r,p=O(n.lines,E,i,T);n.scrolled===null&&p.some(M=>yt(M,E,l,S))&&(n.scrolled={box:c,lines:p}),n.lines=O(p,E,l,S),s=Ut(O(s,E,i,T),E,l,S)};if(_(e,ot(e,t)),t.position==="fixed"&&Gt(e)===null){let c={x:window.scrollX,y:window.scrollY,w:innerWidth,h:innerHeight};n.lines=O(n.lines,c,!0,!0),s=O(s,c,!0,!0)}else{let c=e,r=t.position;for(;n.lines.length>0||s.length>0;){let E=c.parentElement;if(r==="absolute"||r==="fixed")for(;E!==null&&!rt(E,r);)E=E.parentElement;if(E===null)break;let i=getComputedStyle(E);_(E,ot(E,i)),c=E,r=i.position}}return n.reachable=s.length>0,n},vt=e=>{let t=/^rect\\(([^)]*)\\)$/.exec(e.trim());if(!t)return!1;let o=(t[1]??"").split(/[\\s,]+/).filter(r=>r!=="").map(r=>Number.parseFloat(r));if(o.length!==4||o.some(r=>!Number.isFinite(r)))return!1;let n=o[0]??0,s=o[1]??0,_=o[2]??0,c=o[3]??0;return _<=n||s<=c},zt=(e,t)=>{let o=/^inset\\(([^)]*)\\)$/.exec(e.trim());if(!o)return!1;let n=(o[1]??"").trim().split(/\\s+/).filter(i=>i!=="");if(n.length===0||n.length>4)return!1;let s=(i,T)=>{if(i===void 0)return null;let l=/^(-?[\\d.]+)(px|%)$/.exec(i);if(!l)return null;let S=Number.parseFloat(l[1]??"");return l[2]==="%"?S/100*T:S},_=s(n[0],t.height),c=s(n[1]??n[0],t.width),r=s(n[2]??n[0],t.height),E=s(n[3]??n[1]??n[0],t.width);return _===null||c===null||r===null||E===null?!1:_+r>=t.height||E+c>=t.width},f=(e,t,o)=>{if(!o)return!0;for(let _=e;_;_=_.parentElement)if(Number.parseFloat(getComputedStyle(_).opacity)===0)return!0;if((t.position==="absolute"||t.position==="fixed")&&vt(t.clip))return!0;let n=e.getBoundingClientRect();if(zt(t.clipPath,n))return!0;let s=t.overflowX==="hidden"||t.overflowX==="clip"||t.overflowY==="hidden"||t.overflowY==="clip";return n.width<=1&&n.height<=1&&s},$t=(e,t)=>{let o=[];for(let _=e;_;_=_.parentElement){let c=getComputedStyle(_);if(c.backgroundImage!=="none"||c.filter!=="none"||c.mixBlendMode!=="normal"||Number.parseFloat(c.opacity)<1)return null;if(o.push(c.backgroundColor),Yt(c.backgroundColor))break}let n=t.x-window.scrollX+t.w/2,s=t.y-window.scrollY+t.h/2;if(n>=0&&s>=0&&n<=innerWidth&&s<=innerHeight){let _=document.elementsFromPoint(n,s),c=_.findIndex(r=>r===e||e.contains(r));for(let r of c<0?[]:_.slice(c+1))if(!r.contains(e)&&(Lt.has(r.tagName.toUpperCase())||getComputedStyle(r).backgroundImage!=="none"))return null}return o},kt=e=>{for(let t=e;t;t=t.parentElement){let o=getComputedStyle(t).position;if(o==="fixed"||o==="sticky")return!0}return!1},Zt=(e,t)=>{let o=n=>n==="hidden"||n==="clip";return!o(t.overflowX)&&!o(t.overflowY)?!1:e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+1},qt=e=>{let t=new Map,o=document.createTreeWalker(document.body??document.documentElement,NodeFilter.SHOW_TEXT);for(let r=o.nextNode();r&&t.size<e;r=o.nextNode()){let E=r,i=E.parentElement;if(!i||gt.has(i.tagName.toUpperCase())||E.data.trim()==="")continue;let T=t.get(i);T?T.push(E):t.set(i,[E])}let n=[],s=new Map,_=r=>{let E=s.get(r);return E!==void 0?E:(s.set(r,s.size),s.size-1)};for(let[r,E]of t){if(!U(r))continue;let i=Bt(E);if(i.length===0)continue;let T=wt(i),l=getComputedStyle(r),S=Ft(r,l,i);n.push({element:r,text:{selector:y(r),text:E.map(p=>p.data).join(" ").replace(/\\s+/g," ").trim().slice(0,Dt),rect:T,lines:S.lines,...S.scrolled===null?{}:{inScroll:{box:_(S.scrolled.box),lines:S.scrolled.lines}},hidden:f(r,l,S.reachable),color:l.color,bgChain:$t(r,T),fontPx:Number.parseFloat(l.fontSize)||0,weight:Number.parseInt(l.fontWeight,10)||400,fixed:kt(r),disabled:r.closest(\':disabled, [aria-disabled="true"]\')!==null,clipped:Zt(r,l),ellipsis:l.textOverflow.includes("ellipsis")||l.getPropertyValue("-webkit-line-clamp")!==""&&l.getPropertyValue("-webkit-line-clamp")!=="none",ancestors:[]}})}let c=new Map(n.map((r,E)=>[r.element,E]));return n.map(({element:r,text:E})=>{let i=[];for(let T=r.parentElement;T&&i.length<Ht;T=T.parentElement){let l=c.get(T);l!==void 0&&i.push(l)}return{...E,ancestors:i}})},Qt=()=>{let e=[],t=document.body?document.body.querySelectorAll("*"):[];for(let o=0;o<t.length&&o<bt;o+=1){let n=t[o];if(!n)continue;let s=n.getBoundingClientRect().right+window.scrollX;if(s<=innerWidth+1||!U(n))continue;let _=!1,c=0;for(let r=n.parentElement;r&&r!==document.body&&r!==document.documentElement;r=r.parentElement){c+=1;let E=getComputedStyle(r);(E.overflowX!=="visible"||E.position==="fixed")&&(_=!0)}_||e.push({element:n,depth:c,right:s})}return e.sort((o,n)=>n.depth-o.depth||n.right-o.right).slice(0,nt).map(o=>({selector:y(o.element),right:Math.round(o.right)}))},_t=e=>(e??"").split(/\\s+/).map(t=>t===""?"":document.getElementById(t)?.textContent??"").join(" ").trim(),Jt=e=>(e.getAttribute("aria-label")??"").trim()!==""||_t(e.getAttribute("aria-labelledby"))!==""||(e.getAttribute("title")??"").trim()!==""||(e.textContent??"").trim()!==""||e.querySelector(\'img[alt]:not([alt=""]), svg title, [aria-label]\')!==null,jt=e=>(e.getAttribute("aria-label")??"").trim()!==""||_t(e.getAttribute("aria-labelledby"))!==""||(e.getAttribute("title")??"").trim()!==""?!0:Array.from(e.labels??[]).some(t=>(t.textContent??"").trim()!==""),w=(e,t)=>{let o=[];for(let n of Array.from(document.querySelectorAll(e))){if(o.length>=nt)break;U(n)&&t(n)&&o.push(y(n))}return o},te=(e={})=>{let t=document.scrollingElement??document.documentElement;return{scrollWidth:t.scrollWidth,scrollHeight:t.scrollHeight,innerWidth,innerHeight,wide:Qt(),texts:qt(e.maxTexts??2e3),imgsNoAlt:w("img",o=>!o.hasAttribute("alt")&&!["presentation","none"].includes(o.getAttribute("role")??"")&&o.getAttribute("aria-hidden")!=="true"),unlabeled:w("input, select, textarea",o=>{let n=(o.getAttribute("type")??"").toLowerCase();return!Pt.has(n)&&!jt(o)}),nameless:w(\'button, a[href], [role="button"]\',o=>!Jt(o))}};return Tt(ee);})();\n' : "",
+      probeSource: true ? '"use strict";var __dcProbe=(()=>{var H=Object.defineProperty;var ct=Object.getOwnPropertyDescriptor;var Et=Object.getOwnPropertyNames;var lt=Object.prototype.hasOwnProperty;var it=(e,t)=>{for(var o in t)H(e,o,{get:t[o],enumerable:!0})},St=(e,t,o,n)=>{if(t&&typeof t=="object"||typeof t=="function")for(let s of Et(t))!lt.call(e,s)&&s!==o&&H(e,s,{get:()=>t[s],enumerable:!(n=ct(t,s))||n.enumerable});return e};var Tt=e=>St(H({},"__esModule",{value:!0}),e);var ee={};it(ee,{collect:()=>te,collectBoard:()=>tt,collectMotion:()=>j,collectStates:()=>J,visuallyHidden:()=>f});var ne=30*6e4;var re=100*1024*1024,_e=5*1024*1024,se=10*1024*1024,ce=20*1024*1024;var Ee=10*6e4;var le=60*6e4;var X=120;var Y=1e3,W=50,h=400;var ie=7*864e5;var V=60;var Se=20*1024*1024,Te=4*1024*1024;var Ae=2*1024*1024;var ae=50*1024*1024;var at=["data-testid","data-screen","data-dc-id"],pt=/^(is-|has-|js-|active|hover|focus)/,z=/^-?[A-Za-z_][A-Za-z0-9_-]*$/,Mt=3,$=e=>e.tagName===e.tagName.toUpperCase()?e.tagName.toLowerCase():e.tagName,k=e=>e.replace(/\\\\/g,"\\\\\\\\").replace(/"/g,\'\\\\"\').replace(/\\n/g,"\\\\a ").replace(/\\r/g,"\\\\d ").replace(/\\f/g,"\\\\c "),v=e=>e===""?null:z.test(e)?`#${e}`:`[id="${k(e)}"]`,xt=(e,t)=>{try{return e.querySelectorAll(t)}catch{return null}},I=(e,t,o)=>{let n=xt(e,t);return n!==null&&n.length===1&&n[0]===o},ut=e=>{let t=[];for(let o=0;o<e.classList.length&&t.length<Mt;o+=1){let n=e.classList[o];n!==void 0&&z.test(n)&&!pt.test(n)&&t.push(n)}return t},dt=e=>{let t=e.parentElement;if(!t)return null;let o=0,n=0;for(let s=0;s<t.children.length;s+=1){let _=t.children[s];!_||_.tagName!==e.tagName||(n+=1,_===e&&(o=n))}return n>1?o:null},Rt=e=>{let t=$(e);if(t==="html"||t==="body")return t;let o=ut(e).map(s=>`.${s}`).join(""),n=dt(e);return`${t}${o}${n===null?"":`:nth-of-type(${n})`}`},B=e=>{let t=[...e];for(;t.join(" > ").length>1e3&&t.length>1;)t.shift();return t.join(" > ").slice(0,1e3)},Z=(e,t)=>{let o=$(e);if(o==="html"||o==="body"||o==="head")return o;let n=v(e.id);if(n&&I(t,n,e))return n;for(let c of at){let r=e.getAttribute(c);if(r===null||r==="")continue;let E=`[${c}="${k(r)}"]`;if(I(t,E,e))return E}let s=[],_=e;for(let c=0;_&&c<6;c+=1){s.unshift(Rt(_));let r=s.join(" > ");if(I(t,r,e))return B(s);let E=_.parentElement;if(!E)break;let i=v(E.id);if(i&&I(t,i,E)){let T=[i,...s];if(I(t,T.join(" > "),e))return B(T)}_=E}return B(s)};var It=4,Ot=V*2,Nt=2,Ct=400,q=(e,t)=>{let o=0;for(let n of Array.from(e))n.width<1||n.height<1||(o=Math.max(o,n.right+window.scrollX-(t.x+t.w),t.x-(n.left+window.scrollX),n.bottom+window.scrollY-(t.y+t.h),t.y-(n.top+window.scrollY)));return o},Xt=(e,t,o,n)=>{let s=/\\S+/g,_=0,c=0;for(let r=s.exec(t.data);r!==null;r=s.exec(t.data)){if(c+=1,c>Ct)return n;e.setStart(t,r.index),e.setEnd(t,r.index+r[0].length),_=Math.max(_,q(e.getClientRects(),o))}return _},ht=()=>{let e=document.querySelectorAll("[data-dc-pair]");if(e.length===0)return[];let t=document.createElement("canvas");t.width=1,t.height=1;let o=t.getContext("2d",{willReadFrequently:!0});if(o===null)return[];let n=_=>(o.clearRect(0,0,1,1),o.fillStyle="rgba(0, 0, 0, 0)",o.fillStyle=_,o.fillRect(0,0,1,1),Array.from(o.getImageData(0,0,1,1).data)),s=[];for(let _=0;_<e.length&&s.length<Ot;_+=1){let c=e[_];if(!c)continue;let r=getComputedStyle(c),E=c.closest(".dc-ground");s.push({key:(c.getAttribute("data-dc-pair")??"").slice(0,16),fg:n(r.color),bg:n(r.backgroundColor),ground:n(E===null?"rgb(255, 255, 255)":getComputedStyle(E).backgroundColor)})}return s},Q=["hover","focus","focus-visible","active"],ft=["rest","default","normal","idle","enabled"],J=e=>{let t=[],o=!1,n=document.querySelectorAll("[data-dc-example-host]"),s=new Set;for(let _=0;_<n.length;_+=1){let c=n[_],r=c?.shadowRoot;if(!c||!r||c.closest(".dc-dark")!==null)continue;let E=(c.closest("[data-dc-entry]")?.getAttribute("data-dc-entry")??"").slice(0,X);if(!E.startsWith("component:")||s.has(E))continue;s.add(E);let i=r.querySelectorAll("*"),T=[];for(let S=0;S<i.length&&S<h;S+=1){let p=i[S],M=p?.getAttribute("data-dc-state");!p||M===null||M===void 0||T.push({index:S,state:M.trim().toLowerCase().slice(0,40),variant:(p.getAttribute("data-dc-variant")??"").trim().toLowerCase(),size:(p.getAttribute("data-dc-size")??"").trim().toLowerCase()})}let l=new Set;for(let S of T){let p=Q.find(x=>x===S.state);if(p===void 0)continue;let M=T.find(x=>ft.includes(x.state)&&x.variant===S.variant&&x.size===S.size),a=M?.index??S.index;if(l.has(`${a}|${p}`))continue;if(l.add(`${a}|${p}`),t.length>=e){o=!0;continue}let A=(i[a]??c).getBoundingClientRect();t.push({entry:E,state:p,host:_,element:a,twin:M!==void 0,variant:S.variant.slice(0,40),box:{x:A.left+window.scrollX,y:A.top+window.scrollY,w:A.width,h:A.height}})}}return{states:t,truncated:o}},j=(e,t)=>{let o=[],n=!1,s=l=>{o.length>=e?n=!0:o.push(l)},_=l=>{let S=l.getBoundingClientRect();return{x:S.left+window.scrollX,y:S.top+window.scrollY,w:S.width,h:S.height}},c=l=>(l.closest("[data-dc-entry]")?.getAttribute("data-dc-entry")??"").slice(0,X),r=l=>t.includes(l.slice(0,l.indexOf(":"))),E=document.querySelectorAll("[data-dc-example-host]"),i=new Set;for(let l=0;l<E.length;l+=1){let S=E[l],p=S?.shadowRoot;if(!S||!p||S.closest(".dc-dark")!==null)continue;let M=c(S);if(M===""||i.has(M)||!r(M))continue;i.add(M);let a=p.querySelectorAll("*");for(let A=0;A<a.length&&A<h;A+=1){let x=a[A];if(!x||!x.hasAttribute("data-dc-motion"))continue;let u=(x.getAttribute("data-dc-state")??"").trim().toLowerCase();s({entry:M,kind:"example",host:l,element:A,trigger:Q.find(R=>R===u)??"hover",box:_(x)})}}let T=document.querySelectorAll(".dc-motion-demo");for(let l=0;l<T.length;l+=1){let S=T[l];if(!S)continue;let p=c(S);if(!r(p))continue;let M=S.closest("[data-dc-entry]"),a=_(S),A=M===null?a:_(M),x=Math.min(a.x,A.x),u=Math.min(a.y,A.y);s({entry:p,kind:"demo",host:null,element:l,trigger:"hover",box:{x,y:u,w:Math.max(a.x+a.w,A.x+A.w)-x,h:Math.max(a.y+a.h,A.y+A.h)-u}})}return{items:o,truncated:n}},tt=()=>{let e=document.scrollingElement??document.documentElement,t=[],o=document.querySelectorAll("[data-dc-area]");for(let c=0;c<o.length&&t.length<It;c+=1){let r=o[c];if(!r)continue;let E=r.getBoundingClientRect();t.push({area:(r.getAttribute("data-dc-area")??"").slice(0,40),top:E.top+window.scrollY,height:E.height})}let n=[],s=document.querySelectorAll("[data-dc-entry]"),_=document.createRange();for(let c=0;c<s.length&&n.length<Y;c+=1){let r=s[c];if(!r)continue;let E=r.getBoundingClientRect(),i={x:E.left+window.scrollX,y:E.top+window.scrollY,w:E.width,h:E.height},T=[],l=r.querySelectorAll("[data-dc-example-host]");for(let a=0;a<l.length&&T.length<Nt;a+=1){let A=l[a];if(!A)continue;let x=A.shadowRoot;if(!x)continue;let u=A.getBoundingClientRect(),R=getComputedStyle(A),m=parseFloat(R.paddingLeft)||0,G=parseFloat(R.paddingRight)||0,st=u.left+(parseFloat(R.borderLeftWidth)||0)+m,L=0,g=0,P=0,b=0,K=x.querySelectorAll("*");for(let N=0;N<K.length&&N<h;N+=1){let C=K[N];if(!C)continue;let D=getComputedStyle(C);if(D.display==="none"||D.visibility==="hidden"||f(C,D,!0))continue;let d=C.getBoundingClientRect();d.width<1&&d.height<1||(L=Math.max(L,d.right-st),g=Math.max(g,i.x-(d.left+window.scrollX)),P=Math.max(P,i.y-(d.top+window.scrollY)),b=Math.max(b,d.bottom+window.scrollY-(i.y+i.h)))}T.push({w:Math.max(0,A.clientWidth-m-G),scrollW:Math.max(0,A.scrollWidth-m-G),contentRight:Math.max(0,L),outLeft:Math.max(0,g),outTop:Math.max(0,P),outBottom:Math.max(0,b)})}let S=0,p=document.createTreeWalker(r,NodeFilter.SHOW_TEXT),M=0;for(let a=p.nextNode();a!==null&&M<W;a=p.nextNode()){M+=1,_.selectNodeContents(a);let A=q(_.getClientRects(),i);S=Math.max(S,A>1&&a instanceof Text?Xt(_,a,i,A):A)}n.push({entry:(r.getAttribute("data-dc-entry")??"").slice(0,X),widened:r.classList.contains("dc-wide"),box:i,previews:T,textOut:Math.max(0,S)})}return{innerWidth,scrollWidth:e.scrollWidth,scrollHeight:e.scrollHeight,areas:t,items:n,truncated:s.length>Y,pairs:ht()}};var Lt=new Set(["SCRIPT","STYLE","NOSCRIPT","TEMPLATE","TITLE","HEAD","OPTION","TEXTAREA"]),gt=new Set(["IMG","VIDEO","CANVAS","PICTURE","SVG","IFRAME","OBJECT","EMBED"]),Pt=new Set(["hidden","submit","button","reset","image"]),nt=20,bt=5e3,Dt=80,et=100,Ht=64,y=e=>Z(e,document),Yt=e=>{let t=/^rgba?\\(([^)]*)\\)$/.exec(e.trim());if(!t)return!1;let o=t[1]??"";if(o.includes("/"))return/\\/\\s*1(\\.0*)?\\s*$|\\/\\s*100%/.test(o);let n=o.split(",").map(s=>s.trim());return n.length===3||n.length===4&&Number.parseFloat(n[3]??"1")>=1},U=e=>{let t=getComputedStyle(e);return t.display!=="none"&&t.visibility!=="hidden"&&e.getClientRects().length>0},Bt=e=>{let t=[],o=document.createRange();for(let n of e){if(t.length>=et)break;o.selectNodeContents(n);for(let s of Array.from(o.getClientRects()))if(!(s.width<1||s.height<1)&&(t.push({x:s.left+window.scrollX,y:s.top+window.scrollY,w:s.width,h:s.height}),t.length>=et))break}return t},wt=e=>{let t=1/0,o=1/0,n=-1/0,s=-1/0;for(let _ of e)t=Math.min(t,_.x),o=Math.min(o,_.y),n=Math.max(n,_.x+_.w),s=Math.max(s,_.y+_.h);return{x:t,y:o,w:n-t,h:s-o}},O=(e,t,o,n)=>{if(!o&&!n)return e;let s=[];for(let _ of e){let c=o?Math.max(_.x,t.x):_.x,r=n?Math.max(_.y,t.y):_.y,E=o?Math.min(_.x+_.w,t.x+t.w):_.x+_.w,i=n?Math.min(_.y+_.h,t.y+t.h):_.y+_.h,T=E-c,l=i-r;T>=1&&l>=1&&s.push({x:c,y:r,w:T,h:l})}return s},yt=(e,t,o,n)=>o&&(e.x<t.x-1||e.x+e.w>t.x+t.w+1)||n&&(e.y<t.y-1||e.y+e.h>t.y+t.h+1),Ut=(e,t,o,n)=>{if(!o&&!n)return e;let s=[];for(let _ of e){let c={x:o?t.x:_.x,y:n?t.y:_.y,w:o?t.w:_.w,h:n?t.h:_.h};c.w>=1&&c.h>=1&&s.push(c)}return s},rt=(e,t)=>{let o=getComputedStyle(e);return o.display==="contents"?!1:!!(t==="absolute"&&o.position!=="static"||o.transform!=="none"||o.perspective!=="none"||o.filter!=="none"||o.backdropFilter!=="none"||o.translate!=="none"||o.rotate!=="none"||o.scale!=="none"||/transform|translate|rotate|scale|perspective|filter/.test(o.willChange)||/paint|layout|strict|content/.test(o.contain))},Gt=e=>{for(let t=e.parentElement;t!==null;t=t.parentElement)if(rt(t,"fixed"))return t;return null},Kt=e=>{if(e!==document.body)return!1;let t=getComputedStyle(document.documentElement);return t.overflowX==="visible"&&t.overflowY==="visible"},Wt=new Set(["inline","contents","table-row","table-row-group","table-header-group","table-footer-group"]),Vt=e=>{let t=e.getBoundingClientRect(),o=e instanceof HTMLElement&&e.offsetWidth>0?t.width/e.offsetWidth:1,n=e instanceof HTMLElement&&e.offsetHeight>0?t.height/e.offsetHeight:1;return{x:t.left+e.clientLeft*o+window.scrollX,y:t.top+e.clientTop*n+window.scrollY,w:e.clientWidth*o,h:e.clientHeight*n}},ot=(e,t)=>{if(t.overflowX==="visible"&&t.overflowY==="visible"||e===document.documentElement||Kt(e)||Wt.has(t.display))return null;let o=_=>_==="auto"||_==="scroll",n=o(t.overflowX)&&e.scrollWidth>e.clientWidth+1,s=o(t.overflowY)&&e.scrollHeight>e.clientHeight+1;return{box:Vt(e),cutX:t.overflowX!=="visible"&&!n,cutY:t.overflowY!=="visible"&&!s,scrollX:n,scrollY:s}},Ft=(e,t,o)=>{let n={lines:o,reachable:!0,scrolled:null},s=o,_=(c,r)=>{if(r===null)return;let{box:E,cutX:i,cutY:T,scrollX:l,scrollY:S}=r,p=O(n.lines,E,i,T);n.scrolled===null&&p.some(M=>yt(M,E,l,S))&&(n.scrolled={box:c,lines:p}),n.lines=O(p,E,l,S),s=Ut(O(s,E,i,T),E,l,S)};if(_(e,ot(e,t)),t.position==="fixed"&&Gt(e)===null){let c={x:window.scrollX,y:window.scrollY,w:innerWidth,h:innerHeight};n.lines=O(n.lines,c,!0,!0),s=O(s,c,!0,!0)}else{let c=e,r=t.position;for(;n.lines.length>0||s.length>0;){let E=c.parentElement;if(r==="absolute"||r==="fixed")for(;E!==null&&!rt(E,r);)E=E.parentElement;if(E===null)break;let i=getComputedStyle(E);_(E,ot(E,i)),c=E,r=i.position}}return n.reachable=s.length>0,n},vt=e=>{let t=/^rect\\(([^)]*)\\)$/.exec(e.trim());if(!t)return!1;let o=(t[1]??"").split(/[\\s,]+/).filter(r=>r!=="").map(r=>Number.parseFloat(r));if(o.length!==4||o.some(r=>!Number.isFinite(r)))return!1;let n=o[0]??0,s=o[1]??0,_=o[2]??0,c=o[3]??0;return _<=n||s<=c},zt=(e,t)=>{let o=/^inset\\(([^)]*)\\)$/.exec(e.trim());if(!o)return!1;let n=(o[1]??"").trim().split(/\\s+/).filter(i=>i!=="");if(n.length===0||n.length>4)return!1;let s=(i,T)=>{if(i===void 0)return null;let l=/^(-?[\\d.]+)(px|%)$/.exec(i);if(!l)return null;let S=Number.parseFloat(l[1]??"");return l[2]==="%"?S/100*T:S},_=s(n[0],t.height),c=s(n[1]??n[0],t.width),r=s(n[2]??n[0],t.height),E=s(n[3]??n[1]??n[0],t.width);return _===null||c===null||r===null||E===null?!1:_+r>=t.height||E+c>=t.width},f=(e,t,o)=>{if(!o)return!0;for(let _=e;_;_=_.parentElement)if(Number.parseFloat(getComputedStyle(_).opacity)===0)return!0;if((t.position==="absolute"||t.position==="fixed")&&vt(t.clip))return!0;let n=e.getBoundingClientRect();if(zt(t.clipPath,n))return!0;let s=t.overflowX==="hidden"||t.overflowX==="clip"||t.overflowY==="hidden"||t.overflowY==="clip";return n.width<=1&&n.height<=1&&s},$t=(e,t)=>{let o=[];for(let _=e;_;_=_.parentElement){let c=getComputedStyle(_);if(c.backgroundImage!=="none"||c.filter!=="none"||c.mixBlendMode!=="normal"||Number.parseFloat(c.opacity)<1)return null;if(o.push(c.backgroundColor),Yt(c.backgroundColor))break}let n=t.x-window.scrollX+t.w/2,s=t.y-window.scrollY+t.h/2;if(n>=0&&s>=0&&n<=innerWidth&&s<=innerHeight){let _=document.elementsFromPoint(n,s),c=_.findIndex(r=>r===e||e.contains(r));for(let r of c<0?[]:_.slice(c+1))if(!r.contains(e)&&(gt.has(r.tagName.toUpperCase())||getComputedStyle(r).backgroundImage!=="none"))return null}return o},kt=e=>{for(let t=e;t;t=t.parentElement){let o=getComputedStyle(t).position;if(o==="fixed"||o==="sticky")return!0}return!1},Zt=(e,t)=>{let o=n=>n==="hidden"||n==="clip";return!o(t.overflowX)&&!o(t.overflowY)?!1:e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+1},qt=e=>{let t=new Map,o=document.createTreeWalker(document.body??document.documentElement,NodeFilter.SHOW_TEXT);for(let r=o.nextNode();r&&t.size<e;r=o.nextNode()){let E=r,i=E.parentElement;if(!i||Lt.has(i.tagName.toUpperCase())||E.data.trim()==="")continue;let T=t.get(i);T?T.push(E):t.set(i,[E])}let n=[],s=new Map,_=r=>{let E=s.get(r);return E!==void 0?E:(s.set(r,s.size),s.size-1)};for(let[r,E]of t){if(!U(r))continue;let i=Bt(E);if(i.length===0)continue;let T=wt(i),l=getComputedStyle(r),S=Ft(r,l,i);n.push({element:r,text:{selector:y(r),text:E.map(p=>p.data).join(" ").replace(/\\s+/g," ").trim().slice(0,Dt),rect:T,lines:S.lines,...S.scrolled===null?{}:{inScroll:{box:_(S.scrolled.box),lines:S.scrolled.lines}},hidden:f(r,l,S.reachable),color:l.color,bgChain:$t(r,T),fontPx:Number.parseFloat(l.fontSize)||0,weight:Number.parseInt(l.fontWeight,10)||400,fixed:kt(r),disabled:r.closest(\':disabled, [aria-disabled="true"]\')!==null,clipped:Zt(r,l),ellipsis:l.textOverflow.includes("ellipsis")||l.getPropertyValue("-webkit-line-clamp")!==""&&l.getPropertyValue("-webkit-line-clamp")!=="none",ancestors:[]}})}let c=new Map(n.map((r,E)=>[r.element,E]));return n.map(({element:r,text:E})=>{let i=[];for(let T=r.parentElement;T&&i.length<Ht;T=T.parentElement){let l=c.get(T);l!==void 0&&i.push(l)}return{...E,ancestors:i}})},Qt=()=>{let e=[],t=document.body?document.body.querySelectorAll("*"):[];for(let o=0;o<t.length&&o<bt;o+=1){let n=t[o];if(!n)continue;let s=n.getBoundingClientRect().right+window.scrollX;if(s<=innerWidth+1||!U(n))continue;let _=!1,c=0;for(let r=n.parentElement;r&&r!==document.body&&r!==document.documentElement;r=r.parentElement){c+=1;let E=getComputedStyle(r);(E.overflowX!=="visible"||E.position==="fixed")&&(_=!0)}_||e.push({element:n,depth:c,right:s})}return e.sort((o,n)=>n.depth-o.depth||n.right-o.right).slice(0,nt).map(o=>({selector:y(o.element),right:Math.round(o.right)}))},_t=e=>(e??"").split(/\\s+/).map(t=>t===""?"":document.getElementById(t)?.textContent??"").join(" ").trim(),Jt=e=>(e.getAttribute("aria-label")??"").trim()!==""||_t(e.getAttribute("aria-labelledby"))!==""||(e.getAttribute("title")??"").trim()!==""||(e.textContent??"").trim()!==""||e.querySelector(\'img[alt]:not([alt=""]), svg title, [aria-label]\')!==null,jt=e=>(e.getAttribute("aria-label")??"").trim()!==""||_t(e.getAttribute("aria-labelledby"))!==""||(e.getAttribute("title")??"").trim()!==""?!0:Array.from(e.labels??[]).some(t=>(t.textContent??"").trim()!==""),w=(e,t)=>{let o=[];for(let n of Array.from(document.querySelectorAll(e))){if(o.length>=nt)break;U(n)&&t(n)&&o.push(y(n))}return o},te=(e={})=>{let t=document.scrollingElement??document.documentElement;return{scrollWidth:t.scrollWidth,scrollHeight:t.scrollHeight,innerWidth,innerHeight,wide:Qt(),texts:qt(e.maxTexts??2e3),imgsNoAlt:w("img",o=>!o.hasAttribute("alt")&&!["presentation","none"].includes(o.getAttribute("role")??"")&&o.getAttribute("aria-hidden")!=="true"),unlabeled:w("input, select, textarea",o=>{let n=(o.getAttribute("type")??"").toLowerCase();return!Pt.has(n)&&!jt(o)}),nameless:w(\'button, a[href], [role="button"]\',o=>!Jt(o))}};return Tt(ee);})();\n' : "",
       platform: process.platform,
       isRoot: process.getuid?.() === 0,
       now: () => /* @__PURE__ */ new Date(),
@@ -13229,7 +13811,7 @@ var main = async () => {
     if (error instanceof CheckUsageError || error instanceof CheckOutputError || error instanceof CheckInterrupted) return fail(error.message);
     return fail(`The check could not run: ${error instanceof Error ? error.message : String(error)}`);
   }
-  const input = { report: result.report, design: result.design, pngs: result.pngs, reportPath: result.reportPath };
+  const input = { report: result.report, design: result.design, pngs: result.pngs, reportPath: result.reportPath, wall: result.wall };
   out(command.json ? jsonOutput(input) : formatCheckText(input));
   return exitCodeOf(allFindings(result.report, result.design.viewports));
 };

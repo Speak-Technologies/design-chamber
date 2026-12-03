@@ -553,6 +553,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var TEXT_EDIT_MAX = 5e3;
   var USER_UNDO_TTL_MS = 30 * 6e4;
   var TOKEN_PREVIEW_VALUE_PATTERN = /^[A-Za-z0-9 #%.,()+\-'"/]{1,100}$/;
+  var FLOW_STEPS_MAX = 12;
   var SYSTEM_TOKEN_VALUE_MAX = 100;
   var SYSTEM_BYTES_MAX = 100 * 1024 * 1024;
   var SYSTEM_FONT_MAX_BYTES = 5 * 1024 * 1024;
@@ -3132,6 +3133,64 @@ ${GUEST_UI_LOOK_CSS}`;
     }
   };
 
+  // src/shared/design-json.ts
+  var VIEWPORT_LAPTOP = Object.freeze({ id: "laptop", label: "Laptop", width: 1280, height: 800 });
+  var VIEWPORT_PHONE = Object.freeze({ id: "phone", label: "Phone", width: 390, height: 844 });
+  var CANONICAL_ORDER = [
+    "version",
+    "kind",
+    "title",
+    "created",
+    "updated",
+    "brief",
+    "sessionId",
+    "projectDirectory",
+    "preset",
+    "entry",
+    "viewports",
+    "screens",
+    "designSystem",
+    "tweaks",
+    "systemChoice",
+    "folderRequest",
+    "comments"
+  ];
+  var KNOWN_FIELDS = new Set(CANONICAL_ORDER);
+  var FLOW_WARNING_CODES = Object.freeze({
+    invalid: "invalid-flow",
+    "single-step": "flow-single-step",
+    "too-long": "flow-too-long",
+    "on-direction": "flow-on-direction",
+    split: "flow-split",
+    "no-shared-size": "flow-no-shared-size",
+    paused: "flow-paused"
+  });
+  var FLOW_PROBLEM_BY_CODE = new Map(
+    // Safe: the keys of FLOW_WARNING_CODES are exactly the FlowProblem union (its Record type).
+    Object.entries(FLOW_WARNING_CODES).map(([problem, code]) => [code, problem])
+  );
+  var flowProblemSentence = (problem, facts) => {
+    const screen = facts.screen ?? "?";
+    const name = facts.name === void 0 ? "?" : facts.name.replace(/"/g, "'");
+    const count = facts.count === void 0 ? "?" : String(facts.count);
+    switch (problem) {
+      case "invalid":
+        return `Screen "${screen}" has a flow mark Design Chamber can't read, so it shows as a normal screen.`;
+      case "single-step":
+        return `Flow "${name}" has only one screen, so it shows as a normal screen. Add the other steps or remove the mark.`;
+      case "too-long":
+        return `Flow "${name}" has ${count} steps. Design Chamber shows the first ${FLOW_STEPS_MAX} as the flow and the rest as normal screens.`;
+      case "on-direction":
+        return `Screen "${screen}" is a direction, so its flow mark is ignored. Put the flow mark on the original screen only.`;
+      case "split":
+        return `The steps of flow "${name}" are not next to each other in screens. The wall draws them together where the first step is.`;
+      case "no-shared-size":
+        return `The steps of flow "${name}" have no device size in common, so they show as normal screens.`;
+      case "paused":
+        return `Flow "${name}" shows as separate rows while screen "${screen}" has directions. It comes back when the user keeps one.`;
+    }
+  };
+
   // src/shared/agent/ownership.ts
   var OWNERSHIP_PLACEHOLDER = "0".repeat(64);
   var K = new Uint32Array([
@@ -3200,30 +3259,6 @@ ${GUEST_UI_LOOK_CSS}`;
     3204031479,
     3329325298
   ]);
-
-  // src/shared/design-json.ts
-  var VIEWPORT_LAPTOP = Object.freeze({ id: "laptop", label: "Laptop", width: 1280, height: 800 });
-  var VIEWPORT_PHONE = Object.freeze({ id: "phone", label: "Phone", width: 390, height: 844 });
-  var CANONICAL_ORDER = [
-    "version",
-    "kind",
-    "title",
-    "created",
-    "updated",
-    "brief",
-    "sessionId",
-    "projectDirectory",
-    "preset",
-    "entry",
-    "viewports",
-    "screens",
-    "designSystem",
-    "tweaks",
-    "systemChoice",
-    "folderRequest",
-    "comments"
-  ];
-  var KNOWN_FIELDS = new Set(CANONICAL_ORDER);
 
   // src/shared/token-edit.ts
   var PLAIN_SHAPE = "Use a plain CSS value of up to 100 characters, without ; { } < > \\ : or *, and without url().";
@@ -3679,6 +3714,11 @@ ${GUEST_UI_LOOK_CSS}`;
     "no-snapshot": "the repo hasn't been read yet.",
     secret: "it would show something shaped like a secret."
   };
+  var WALL_FAILED_REASONS = {
+    "too-large": "the wall is too large for one picture.",
+    time: "it took too long.",
+    write: "it couldn't be saved."
+  };
   var BUILD_PROBLEM_SENTENCES = {
     unreadable: () => "BUILD.json isn't valid JSON.",
     "ticket-unknown": () => "This design system was started from a chat Design Chamber no longer knows. Start it again with /design-system.",
@@ -3735,9 +3775,21 @@ ${GUEST_UI_LOOK_CSS}`;
     "render-timeout": { severity: "warning", sentence: (_f, where) => `${where} took too long to render and was skipped.` },
     "render-skipped": { severity: "info", sentence: (f) => skippedSentence(f) },
     "browser-missing": { severity: "info", sentence: () => "No Chrome, Edge or Chromium was found, so nothing was rendered." },
+    // Flow rows (§6.4): the wall picture is a bonus; when it cannot be made the run still succeeds
+    // and this one note says why. A stored finding with no reason reads without guessing one.
+    "wall-picture-failed": {
+      severity: "info",
+      sentence: (f) => f.params?.wall === void 0 ? "The wall picture couldn't be made." : `The wall picture couldn't be made: ${WALL_FAILED_REASONS[f.params.wall]}`
+    },
     "design-json-missing": { severity: "error", sentence: () => "design.json is missing. Write it before the HTML." },
     "design-json-invalid": { severity: "error", sentence: () => "design.json is not valid JSON." },
     "design-json-field": { severity: "warning", sentence: (f) => `design.json: "${f.params?.field ?? "?"}" was ignored.` },
+    // Flow rows (§6.6): the design.json flow warnings, in the same words the design-warnings band
+    // uses (one shared sentence function). Without a valid `flow` param the mark reads as ignored.
+    "design-json-flow": {
+      severity: "warning",
+      sentence: (f) => f.params?.flow === void 0 ? "design.json: a flow mark was ignored." : flowProblemSentence(f.params.flow, { screen: f.screen ?? void 0, name: f.params.flowName, count: f.params.count })
+    },
     "screen-file-missing": { severity: "error", sentence: (f) => `${fileOf(f)} is listed in design.json but does not exist.` },
     "screen-unlisted": { severity: "warning", sentence: (f) => `${fileOf(f)} is not in design.json screens, so the wall does not show it.` },
     "screen-per-viewport": {
