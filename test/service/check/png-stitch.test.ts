@@ -6,7 +6,25 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
 
-import { decodePng, encodePng, PNG_STITCH_PIXELS_MAX, PNG_STITCH_SIDE_MAX, PngStitchError, stitchPngs, type DecodedPng } from '../../../src/service/check/png-stitch.ts';
+import {
+  createCanvas,
+  decodePng,
+  drawChevron,
+  drawScaled,
+  drawText,
+  encodeCanvasAsync,
+  encodePng,
+  fillBox,
+  hasInk,
+  PNG_STITCH_PIXELS_MAX,
+  PNG_STITCH_SIDE_MAX,
+  PngStitchError,
+  stitchPngs,
+  strokeBox,
+  WALL_PICTURE_PIXELS_MAX,
+  WALL_PICTURE_SIDE_MAX,
+  type DecodedPng,
+} from '../../../src/service/check/png-stitch.ts';
 
 const image = (width: number, height: number, channels: 3 | 4, seed: number): DecodedPng => ({
   width,
@@ -130,4 +148,84 @@ test('a header inside the side limit but over the pixel limit is refused before 
   wide.writeUInt32BE(2000, 20);
   assert.ok(PNG_STITCH_SIDE_MAX * 2000 > PNG_STITCH_PIXELS_MAX);
   assert.throws(() => decodePng(wide), (error: unknown) => error instanceof PngStitchError && /too large to read/.test(error.message));
+});
+
+// ---- The wall picture's canvas primitives (flow-rows-technical §6.1) ----
+
+test('createCanvas refuses an oversized picture before allocating', () => {
+  // An astronomical size would throw RangeError (or exhaust memory) if a buffer were allocated first;
+  // a PngStitchError proves the bounds ran before any allocation.
+  assert.throws(() => createCanvas(1_000_000_000, 1_000_000_000, 0xf0), PngStitchError);
+  assert.throws(() => createCanvas(WALL_PICTURE_SIDE_MAX + 1, 10, 0xf0), PngStitchError);
+  assert.throws(() => createCanvas(10, WALL_PICTURE_SIDE_MAX + 1, 0xf0), PngStitchError);
+  assert.ok(WALL_PICTURE_SIDE_MAX * WALL_PICTURE_SIDE_MAX > WALL_PICTURE_PIXELS_MAX);
+  assert.throws(() => createCanvas(WALL_PICTURE_SIDE_MAX, WALL_PICTURE_SIDE_MAX, 0xf0), PngStitchError);
+  assert.throws(() => createCanvas(0, 10, 0xf0), PngStitchError);
+  assert.throws(() => createCanvas(1.5, 10, 0xf0), PngStitchError);
+});
+
+test('createCanvas fills every pixel with the ground', () => {
+  const canvas = createCanvas(4, 3, 0x40);
+  assert.equal(canvas.width, 4);
+  assert.equal(canvas.height, 3);
+  assert.equal(canvas.rows.length, 3);
+  assert.deepEqual([...(canvas.rows[0] ?? [])], Array(12).fill(0x40));
+});
+
+test('drawScaled area-averages: a 2x2 checker scaled to 1x1 is grey', () => {
+  const checker: DecodedPng = { width: 2, height: 2, channels: 3, rows: [Buffer.from([0, 0, 0, 255, 255, 255]), Buffer.from([255, 255, 255, 0, 0, 0])] };
+  const canvas = createCanvas(1, 1, 0xf0);
+  drawScaled(canvas, checker, { x: 0, y: 0, width: 1, height: 1 });
+  assert.deepEqual([...(canvas.rows[0] ?? [])], [128, 128, 128]);
+});
+
+test('drawScaled composites alpha over white before averaging', () => {
+  const transparent: DecodedPng = { width: 1, height: 1, channels: 4, rows: [Buffer.from([0, 0, 0, 0])] };
+  const clear = createCanvas(1, 1, 0x00);
+  drawScaled(clear, transparent, { x: 0, y: 0, width: 1, height: 1 });
+  assert.deepEqual([...(clear.rows[0] ?? [])], [255, 255, 255]);
+  const half: DecodedPng = { width: 1, height: 1, channels: 4, rows: [Buffer.from([0, 0, 0, 128])] };
+  const mixed = createCanvas(1, 1, 0x00);
+  drawScaled(mixed, half, { x: 0, y: 0, width: 1, height: 1 });
+  assert.deepEqual([...(mixed.rows[0] ?? [])], [127, 127, 127]);
+});
+
+test('fillBox and strokeBox paint within the canvas and clip an off-canvas box', () => {
+  const canvas = createCanvas(6, 6, 0x00);
+  fillBox(canvas, { x: 1, y: 1, width: 3, height: 3 }, 0xff);
+  assert.equal(canvas.rows[2]?.[2 * 3], 0xff);
+  assert.equal(canvas.rows[0]?.[0], 0x00);
+  strokeBox(canvas, { x: 0, y: 0, width: 6, height: 6 }, 0x80);
+  assert.equal(canvas.rows[0]?.[0], 0x80);
+  assert.equal(canvas.rows[5]?.[5 * 3], 0x80);
+  fillBox(canvas, { x: -5, y: -5, width: 100, height: 100 }, 0x10);
+  strokeBox(canvas, { x: 100, y: 100, width: 5, height: 5 }, 0x20);
+});
+
+test('drawText draws glyphs and cuts to width; hasInk detects drawable text', () => {
+  assert.equal(hasInk('A'), true);
+  assert.equal(hasInk('1 · 中'), true);
+  assert.equal(hasInk('中文'), false);
+  assert.equal(hasInk(''), false);
+  const canvas = createCanvas(200, 22, 0xf0);
+  assert.equal(drawText(canvas, 0, 0, 200, 'AB', 2).cut, false);
+  assert.ok(canvas.rows.some((row) => [...row].some((byte, index) => index % 3 === 0 && byte === 0x30)), 'ink was drawn');
+  const narrow = createCanvas(6, 22, 0xf0);
+  assert.equal(drawText(narrow, 0, 0, 6, 'ABCDEF', 2).cut, true);
+});
+
+test('drawChevron paints a muted mark', () => {
+  const canvas = createCanvas(40, 40, 0xf0);
+  drawChevron(canvas, 20, 20, 12);
+  assert.ok(canvas.rows.some((row) => [...row].some((byte, index) => index % 3 === 0 && byte === 0x80)));
+});
+
+test('encodeCanvasAsync round-trips through decodePng', async () => {
+  const canvas = createCanvas(7, 5, 0x20);
+  fillBox(canvas, { x: 1, y: 1, width: 3, height: 2 }, 0xab);
+  const decoded = decodePng(await encodeCanvasAsync(canvas));
+  assert.equal(decoded.width, 7);
+  assert.equal(decoded.height, 5);
+  assert.equal(decoded.channels, 3);
+  assert.deepEqual(decoded.rows, canvas.rows);
 });

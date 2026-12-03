@@ -1,0 +1,239 @@
+// The check's wall picture (documentation/specs/flow-rows-technical.md §6): one PNG of the whole
+// canvas as the full-screen page lays it out, composed in pure Node from the artboards the run
+// already rendered. The plan is pure and bounded (it proves the picture fits before any canvas is
+// allocated); the composition reads each source through the engine's contained `readPng`, yields
+// between boards and compresses asynchronously, so a service-run check keeps answering. Agent text
+// (titles, flow names) is drawn as 5×7 glyphs, never into HTML; a label with nothing drawable falls
+// back to the screen id. The picture failing never fails the run: the engine adds one note.
+
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
+
+import type { Viewport } from '../../shared/types.ts';
+import type { WallRowPlan } from '../../shared/wall-rows.ts';
+import {
+  CAPTION_BAND,
+  createCanvas,
+  decodePng,
+  drawChevron,
+  drawScaled,
+  drawText,
+  encodeCanvasAsync,
+  fillBox,
+  hasInk,
+  PngStitchError,
+  strokeBox,
+  WALL_PICTURE_PIXELS_MAX,
+  WALL_PICTURE_SIDE_MAX,
+  type Box,
+  type DecodedPng,
+} from './png-stitch.ts';
+
+// The allocation bounds live beside the canvas (png-stitch.ts) so createCanvas can enforce them
+// without a circular import; they are the wall picture's surface, so re-exported here.
+export { WALL_PICTURE_PIXELS_MAX, WALL_PICTURE_SIDE_MAX };
+export type { Box };
+
+/** The picture's file name in the run folder. It cannot collide with an artboard stem (those carry `@`). */
+export const WALL_PICTURE_FILE = 'wall.png';
+/** A 1280px laptop is 384px wide at most; the picture never draws a board larger than this fraction. */
+export const WALL_PICTURE_SCALE_MAX = 0.3;
+export const WALL_PICTURE_SCALE_MIN = 0.01;
+/** The picture's own share of the run deadline (§6.4): the render gives it up front. */
+export const WALL_PICTURE_BUDGET_MS = 10_000;
+/** A source PNG larger than this is not read (it is drawn "NOT CHECKED" instead). */
+export const WALL_PICTURE_SOURCE_BYTES_MAX = 64 * 1024 * 1024;
+/** A board narrower than this makes the "labels are small" line in the text output. */
+export const WALL_PICTURE_LABEL_MIN = 64;
+
+// Fixed picture pixels (§6.2). The label and header bands are the caption band the stitcher already uses.
+const MARGIN = 24;
+const ROW_GAP = 32;
+const COL_GAP = 16;
+const FLOW_GAP = 28; // room for the chevron between steps
+const BAND = CAPTION_BAND;
+const CHEVRON_SIZE = 12;
+const GROUND = 0xf0;
+const PLACEHOLDER_FILL = 0xe4;
+const BOARD_STROKE = 0xc8;
+
+/** Where a board's pixels come from: a rendered artboard's first PNG, or a labelled placeholder. */
+export type BoardSource = { kind: 'png'; rel: string } | { kind: 'not-checked' } | { kind: 'not-written' };
+
+export type PictureItem =
+  | { kind: 'head'; box: Box; text: string }
+  | { kind: 'label'; box: Box; text: string; fallback: string }
+  | { kind: 'board'; box: Box; source: BoardSource }
+  | { kind: 'chevron'; x: number; y: number };
+
+export type WallPicturePlan = { width: number; height: number; scale: number; small: boolean; items: PictureItem[] };
+
+const boardWidth = (viewport: Viewport, scale: number): number => Math.max(1, Math.round(viewport.width * scale));
+const boardHeight = (viewport: Viewport, scale: number): number => Math.max(1, Math.round(viewport.height * scale));
+
+/**
+ * Lay the rows out at `scale` in picture pixels: screen rows share one column per design viewport,
+ * direction and flow rows sit on one line at their own viewport with a header band above. Chrome
+ * (heads, labels, chevrons) is returned before boards so the composition draws boards last.
+ */
+const computeRows = (
+  scale: number,
+  rows: readonly WallRowPlan[],
+  viewports: readonly Viewport[],
+  sourceOf: (screen: string, viewport: string) => BoardSource,
+): { width: number; height: number; items: PictureItem[] } => {
+  const colWidths = viewports.map((viewport) => boardWidth(viewport, scale));
+  const colX: number[] = [];
+  let cursor = MARGIN;
+  for (const width of colWidths) {
+    colX.push(cursor);
+    cursor += width + COL_GAP;
+  }
+  const screenSpan = viewports.length === 0 ? 0 : cursor - COL_GAP - MARGIN;
+  const chrome: PictureItem[] = [];
+  const boards: PictureItem[] = [];
+  let y = MARGIN;
+  let maxContent = 0;
+
+  for (const row of rows) {
+    if (row.kind === 'screen') {
+      const screen = row.screen;
+      let rowBoardHeight = 0;
+      viewports.forEach((viewport, index) => {
+        if (screen.viewports !== undefined && !screen.viewports.includes(viewport.id)) return;
+        const width = colWidths[index] ?? 1;
+        const height = boardHeight(viewport, scale);
+        const x = colX[index] ?? MARGIN;
+        rowBoardHeight = Math.max(rowBoardHeight, height);
+        chrome.push({ kind: 'label', box: { x, y, width, height: BAND }, text: `${screen.title} · ${viewport.label}`, fallback: screen.id });
+        boards.push({ kind: 'board', box: { x, y: y + BAND, width, height }, source: sourceOf(screen.id, viewport.id) });
+      });
+      maxContent = Math.max(maxContent, screenSpan);
+      y += BAND + rowBoardHeight + ROW_GAP;
+    } else if (row.kind === 'directions') {
+      const plan = row.row;
+      const cellWidth = boardWidth(plan.viewport, scale);
+      const cellHeight = boardHeight(plan.viewport, scale);
+      const cells = [plan.root, ...plan.members];
+      const content = cells.length * cellWidth + (cells.length - 1) * COL_GAP;
+      chrome.push({ kind: 'head', box: { x: MARGIN, y, width: content, height: BAND }, text: `${plan.root.title} · ${plan.members.length} DIRECTIONS · ${plan.viewport.label}` });
+      cells.forEach((screen, index) => {
+        const x = MARGIN + index * (cellWidth + COL_GAP);
+        const mark = screen.direction;
+        const text = index === 0 ? 'CURRENT' : `${mark?.letter ?? ''} · ${mark?.name ?? screen.title}`;
+        chrome.push({ kind: 'label', box: { x, y: y + BAND, width: cellWidth, height: BAND }, text, fallback: screen.id });
+        boards.push({ kind: 'board', box: { x, y: y + 2 * BAND, width: cellWidth, height: cellHeight }, source: sourceOf(screen.id, plan.viewport.id) });
+      });
+      maxContent = Math.max(maxContent, content);
+      y += 2 * BAND + cellHeight + ROW_GAP;
+    } else {
+      const plan = row.row;
+      const cellWidth = boardWidth(plan.viewport, scale);
+      const cellHeight = boardHeight(plan.viewport, scale);
+      const count = plan.steps.length;
+      const content = count * cellWidth + (count - 1) * FLOW_GAP;
+      chrome.push({ kind: 'head', box: { x: MARGIN, y, width: content, height: BAND }, text: `${plan.name} · ${count} STEPS · ${plan.viewport.label}` });
+      plan.steps.forEach((step, index) => {
+        const x = MARGIN + index * (cellWidth + FLOW_GAP);
+        chrome.push({ kind: 'label', box: { x, y: y + BAND, width: cellWidth, height: BAND }, text: `${index + 1} · ${step.title}`, fallback: step.id });
+        boards.push({ kind: 'board', box: { x, y: y + 2 * BAND, width: cellWidth, height: cellHeight }, source: sourceOf(step.id, plan.viewport.id) });
+        if (index < count - 1) {
+          chrome.push({ kind: 'chevron', x: MARGIN + (index + 1) * cellWidth + index * FLOW_GAP + FLOW_GAP / 2, y: y + 2 * BAND + cellHeight / 2 });
+        }
+      });
+      maxContent = Math.max(maxContent, content);
+      y += 2 * BAND + cellHeight + ROW_GAP;
+    }
+  }
+
+  const width = rows.length === 0 ? 2 * MARGIN : maxContent + 2 * MARGIN;
+  const height = rows.length === 0 ? 2 * MARGIN : y - ROW_GAP + MARGIN;
+  return { width, height, items: [...chrome, ...boards] };
+};
+
+/**
+ * Plan the wall picture: the largest scale in [`SCALE_MIN`, `SCALE_MAX`] whose width and height fit
+ * both bounds (binary search, 30 steps; width and height grow with scale). Not even `SCALE_MIN` fits
+ * → `{ error: 'too-large' }`. `small` is true when any board is narrower than `WALL_PICTURE_LABEL_MIN`.
+ */
+export const planWallPicture = (input: {
+  rows: readonly WallRowPlan[];
+  viewports: readonly Viewport[];
+  sourceOf: (screen: string, viewport: string) => BoardSource;
+}): WallPicturePlan | { error: 'too-large' } => {
+  const { rows, viewports, sourceOf } = input;
+  const fits = (metrics: { width: number; height: number }): boolean =>
+    metrics.width <= WALL_PICTURE_SIDE_MAX && metrics.height <= WALL_PICTURE_SIDE_MAX && metrics.width * metrics.height <= WALL_PICTURE_PIXELS_MAX;
+  const at = (scale: number): { width: number; height: number; items: PictureItem[] } => computeRows(scale, rows, viewports, sourceOf);
+  if (!fits(at(WALL_PICTURE_SCALE_MIN))) return { error: 'too-large' };
+  // The largest scale that fits: the maximum itself when it fits, else a binary search down to it.
+  let scale = WALL_PICTURE_SCALE_MAX;
+  if (!fits(at(scale))) {
+    let lo = WALL_PICTURE_SCALE_MIN;
+    let hi = WALL_PICTURE_SCALE_MAX;
+    for (let step = 0; step < 30; step += 1) {
+      const mid = (lo + hi) / 2;
+      if (fits(at(mid))) lo = mid;
+      else hi = mid;
+    }
+    scale = lo;
+  }
+  const { width, height, items } = at(scale);
+  const small = items.some((item) => item.kind === 'board' && item.box.width < WALL_PICTURE_LABEL_MIN);
+  return { width, height, scale, small, items };
+};
+
+/** Centre a placeholder caption in its box, then draw it (cut to the box when it is too small). */
+const drawPlaceholder = (canvas: ReturnType<typeof createCanvas>, box: Box, text: string): void => {
+  const scale: 1 | 2 = text.length * 12 <= box.width ? 2 : 1;
+  const textWidth = text.length * 6 * scale;
+  const x = box.x + Math.max(0, Math.floor((box.width - textWidth) / 2));
+  const bandTop = box.y + Math.max(0, Math.floor((box.height - BAND) / 2));
+  drawText(canvas, x, bandTop, box.width - (x - box.x), text, scale);
+};
+
+/**
+ * Draw the plan into one PNG. Each board is read through `readPng` (null when unreadable), decoded
+ * (a `PngStitchError` draws "NOT CHECKED"), scaled and bordered; a board with no pixels is a labelled
+ * placeholder. The clock and signal are checked before every board, and the loop yields between
+ * boards, so the service keeps answering. Over the deadline or aborted → `{ error: 'time' }`.
+ */
+export const composeWallPicture = async (
+  plan: WallPicturePlan,
+  deps: { readPng: (rel: string) => Promise<Buffer | null>; deadlineAt: number; clock: () => number; signal?: AbortSignal },
+): Promise<Buffer | { error: 'time' }> => {
+  const { readPng, deadlineAt, clock, signal } = deps;
+  const canvas = createCanvas(plan.width, plan.height, GROUND);
+  for (const item of plan.items) {
+    if (item.kind === 'head') {
+      drawText(canvas, item.box.x, item.box.y, item.box.width, item.text, 2);
+    } else if (item.kind === 'label') {
+      drawText(canvas, item.box.x, item.box.y, item.box.width, hasInk(item.text) ? item.text : item.fallback, 2);
+    } else if (item.kind === 'chevron') {
+      drawChevron(canvas, item.x, item.y, CHEVRON_SIZE);
+    } else {
+      if (clock() > deadlineAt || signal?.aborted === true) return { error: 'time' };
+      const box = item.box;
+      let decoded: DecodedPng | null = null;
+      if (item.source.kind === 'png') {
+        const bytes = await readPng(item.source.rel);
+        if (bytes !== null) {
+          try {
+            decoded = decodePng(bytes);
+          } catch (error) {
+            if (!(error instanceof PngStitchError)) throw error;
+          }
+        }
+      }
+      if (decoded !== null) {
+        drawScaled(canvas, decoded, box);
+        strokeBox(canvas, box, BOARD_STROKE);
+      } else {
+        fillBox(canvas, box, PLACEHOLDER_FILL);
+        strokeBox(canvas, box, BOARD_STROKE);
+        drawPlaceholder(canvas, box, item.source.kind === 'not-written' ? 'NOT WRITTEN YET' : 'NOT CHECKED');
+      }
+      await yieldToEventLoop();
+    }
+  }
+  return encodeCanvasAsync(canvas);
+};

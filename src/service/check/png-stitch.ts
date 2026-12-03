@@ -4,7 +4,10 @@
 // only), no dependency. It reads only what Chrome's encoder writes (8-bit RGB or RGBA, not
 // interlaced) and refuses anything else, and every size is bounded before a buffer is allocated.
 
-import { deflateSync, inflateSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { deflate, deflateSync, inflateSync } from 'node:zlib';
+
+const deflateAsync = promisify(deflate);
 
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -12,6 +15,20 @@ const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 export const PNG_STITCH_SIDE_MAX = 16_384;
 /** Raw pixels of the stitched picture, bounding the memory one overview takes (≤ 80 MB as RGBA; an overview is about 3 MP). */
 export const PNG_STITCH_PIXELS_MAX = 20_000_000;
+
+// The wall picture's allocation bounds (flow-rows-technical §6). They live here, beside the canvas
+// that allocates, so `createCanvas` can refuse an oversized picture before any buffer exists without
+// a circular import; `wall-picture.ts` re-exports them as its own surface and plans within them.
+/** The largest side the wall picture may have, px. */
+export const WALL_PICTURE_SIDE_MAX = 4096;
+/** Raw pixels of the wall picture (≈ 24 MB as RGB), enforced before allocation. */
+export const WALL_PICTURE_PIXELS_MAX = 8_000_000;
+
+/** A rectangle in picture pixels. */
+export type Box = { x: number; y: number; width: number; height: number };
+
+/** An RGB canvas (3 bytes a pixel), rows top to bottom. */
+export type Canvas = { width: number; height: number; rows: Buffer[] };
 
 export class PngStitchError extends Error {
   constructor(message: string) {
@@ -272,6 +289,9 @@ const GLYPHS: Readonly<Record<string, readonly number[]>> = {
   '8': [14, 17, 17, 14, 17, 17, 14], '9': [14, 17, 17, 15, 1, 2, 12],
   ' ': [0, 0, 0, 0, 0, 0, 0], '/': [1, 2, 2, 4, 8, 8, 16], '-': [0, 0, 0, 31, 0, 0, 0], '.': [0, 0, 0, 0, 0, 12, 12],
   ':': [0, 12, 12, 0, 12, 12, 0], '(': [2, 4, 8, 8, 8, 4, 2], ')': [8, 4, 2, 2, 2, 4, 8], ',': [0, 0, 0, 0, 12, 4, 8],
+  // Added for the wall picture's labels and headers (flow-rows-technical §6.1).
+  '·': [0, 0, 0, 12, 12, 0, 0], '&': [12, 18, 20, 8, 21, 18, 13], '+': [0, 4, 4, 31, 4, 4, 0], '?': [14, 17, 1, 2, 4, 0, 4],
+  '!': [4, 4, 4, 4, 4, 0, 4], "'": [4, 4, 4, 0, 0, 0, 0], '#': [10, 10, 31, 10, 31, 10, 10], '%': [24, 25, 2, 4, 8, 19, 3],
 };
 
 /**
@@ -334,4 +354,170 @@ export const pictureSize = (bytes: Buffer): { type: 'png' | 'jpeg'; width: numbe
     at += 2 + length;
   }
   return null;
+};
+
+// ---- The wall picture's canvas (flow-rows-technical §6.1): bounded, pure primitives ----
+// The picture draws its own pixels in Node (no browser, no HTML, no text renderer): a grey ground,
+// scaled artboards, 5×7 glyph labels and chevrons. Every allocation is bounded before it happens.
+
+const setPixel = (canvas: Canvas, x: number, y: number, grey: number): void => {
+  if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
+  const row = canvas.rows[y];
+  if (row === undefined) return;
+  const at = x * 3;
+  row[at] = grey;
+  row[at + 1] = grey;
+  row[at + 2] = grey;
+};
+
+/**
+ * An RGB canvas filled with `ground`. Refuses a side over `WALL_PICTURE_SIDE_MAX` or more than
+ * `WALL_PICTURE_PIXELS_MAX` pixels **before** allocating, so an oversized plan never costs memory.
+ */
+export const createCanvas = (width: number, height: number, ground: number): Canvas => {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) throw new PngStitchError('The wall picture needs a whole, positive size.');
+  if (width > WALL_PICTURE_SIDE_MAX || height > WALL_PICTURE_SIDE_MAX || width * height > WALL_PICTURE_PIXELS_MAX) throw new PngStitchError('The wall picture would be too large.');
+  return { width, height, rows: Array.from({ length: height }, () => Buffer.alloc(width * 3, ground)) };
+};
+
+/** Fill a box with one grey, clipped to the canvas. */
+export const fillBox = (canvas: Canvas, box: Box, grey: number): void => {
+  const x0 = Math.max(0, Math.floor(box.x));
+  const y0 = Math.max(0, Math.floor(box.y));
+  const x1 = Math.min(canvas.width, Math.floor(box.x + box.width));
+  const y1 = Math.min(canvas.height, Math.floor(box.y + box.height));
+  for (let y = y0; y < y1; y += 1) canvas.rows[y]?.fill(grey, x0 * 3, x1 * 3);
+};
+
+/** A 1 px border around a box, clipped to the canvas. */
+export const strokeBox = (canvas: Canvas, box: Box, grey: number): void => {
+  const x = Math.floor(box.x);
+  const y = Math.floor(box.y);
+  const w = Math.floor(box.width);
+  const h = Math.floor(box.height);
+  for (let i = 0; i < w; i += 1) {
+    setPixel(canvas, x + i, y, grey);
+    setPixel(canvas, x + i, y + h - 1, grey);
+  }
+  for (let j = 0; j < h; j += 1) {
+    setPixel(canvas, x, y + j, grey);
+    setPixel(canvas, x + w - 1, y + j, grey);
+  }
+};
+
+/**
+ * Draw a decoded PNG into `box` with an area-average box filter, each source pixel alpha-composited
+ * over white first. One destination pixel averages the source pixels whose centres fall in its bin,
+ * so a 2×2 checker scaled to 1×1 is grey. The source is bounded by `decodePng`; the box by the plan.
+ */
+export const drawScaled = (canvas: Canvas, decoded: DecodedPng, box: Box): void => {
+  const bw = Math.max(1, Math.floor(box.width));
+  const bh = Math.max(1, Math.floor(box.height));
+  const bx = Math.floor(box.x);
+  const by = Math.floor(box.y);
+  const { width: sw, height: sh, channels } = decoded;
+  for (let dy = 0; dy < bh; dy += 1) {
+    const sy0 = Math.floor((dy * sh) / bh);
+    const sy1 = Math.max(sy0 + 1, Math.floor(((dy + 1) * sh) / bh));
+    for (let dx = 0; dx < bw; dx += 1) {
+      const sx0 = Math.floor((dx * sw) / bw);
+      const sx1 = Math.max(sx0 + 1, Math.floor(((dx + 1) * sw) / bw));
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let n = 0;
+      for (let sy = sy0; sy < sy1 && sy < sh; sy += 1) {
+        const row = decoded.rows[sy];
+        if (row === undefined) continue;
+        for (let sx = sx0; sx < sx1 && sx < sw; sx += 1) {
+          const at = sx * channels;
+          const alpha = channels === 4 ? (row[at + 3] ?? 255) / 255 : 1;
+          r += (row[at] ?? 0) * alpha + 255 * (1 - alpha);
+          g += (row[at + 1] ?? 0) * alpha + 255 * (1 - alpha);
+          b += (row[at + 2] ?? 0) * alpha + 255 * (1 - alpha);
+          n += 1;
+        }
+      }
+      if (n === 0) continue;
+      const px = bx + dx;
+      const py = by + dy;
+      if (px < 0 || py < 0 || px >= canvas.width || py >= canvas.height) continue;
+      const out = canvas.rows[py];
+      if (out === undefined) continue;
+      const o = px * 3;
+      out[o] = Math.round(r / n);
+      out[o + 1] = Math.round(g / n);
+      out[o + 2] = Math.round(b / n);
+    }
+  }
+};
+
+/** Whether `text` has at least one drawable glyph (a non-space character the font knows). */
+export const hasInk = (text: string): boolean => [...text.toUpperCase()].some((char) => char !== ' ' && GLYPHS[char] !== undefined);
+
+/**
+ * Draw `text` (upper-cased; an unknown character is a space) left-aligned at `x`, cut to `width`,
+ * vertically centred in a `CAPTION_BAND` band whose top is `y`. `prefer` 2 draws at twice size when
+ * the whole text fits, else at size one. Answers whether any glyph was cut.
+ */
+export const drawText = (canvas: Canvas, x: number, y: number, width: number, text: string, prefer: 1 | 2): { cut: boolean } => {
+  const letters = [...text.toUpperCase()].map((char) => GLYPHS[char] ?? GLYPHS[' '] ?? []);
+  const scale: 1 | 2 = prefer === 2 && letters.length * 12 <= width ? 2 : 1;
+  const top = y + Math.floor((CAPTION_BAND - 7 * scale) / 2);
+  let cut = false;
+  letters.forEach((glyph, index) => {
+    const gx = x + index * 6 * scale;
+    if (gx + 5 * scale > x + width) {
+      cut = true;
+      return;
+    }
+    glyph.forEach((bits, gy) => {
+      for (let cx = 0; cx < 5; cx += 1) {
+        if ((bits & (16 >> cx)) === 0) continue;
+        for (let dy = 0; dy < scale; dy += 1) {
+          for (let dx = 0; dx < scale; dx += 1) setPixel(canvas, gx + cx * scale + dx, top + gy * scale + dy, CAPTION_INK);
+        }
+      }
+    });
+  });
+  return { cut };
+};
+
+const CHEVRON_INK = 0x80;
+
+const plotLine = (canvas: Canvas, x0: number, y0: number, x1: number, y1: number, grey: number, thick: number): void => {
+  const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+  for (let i = 0; i <= steps; i += 1) {
+    const x = Math.round(x0 + ((x1 - x0) * i) / steps);
+    const y = Math.round(y0 + ((y1 - y0) * i) / steps);
+    for (let dy = 0; dy < thick; dy += 1) for (let dx = 0; dx < thick; dx += 1) setPixel(canvas, x + dx, y + dy, grey);
+  }
+};
+
+/** A right-pointing chevron centred on `(cx, cy)`, `size` px tall, in a muted grey. */
+export const drawChevron = (canvas: Canvas, cx: number, cy: number, size: number): void => {
+  const half = Math.max(2, Math.floor(size / 2));
+  const arm = Math.max(1, Math.floor(half / 2));
+  plotLine(canvas, cx - arm, cy - half, cx + arm, cy, CHEVRON_INK, 2);
+  plotLine(canvas, cx + arm, cy, cx - arm, cy + half, CHEVRON_INK, 2);
+};
+
+/** Encode the canvas as an 8-bit RGB PNG, compressing with the async `zlib.deflate` so the event loop is not held. */
+export const encodeCanvasAsync = async (canvas: Canvas): Promise<Buffer> => {
+  const stride = canvas.width * 3;
+  const raw = Buffer.alloc((stride + 1) * canvas.height);
+  let previous: Buffer = Buffer.alloc(stride);
+  canvas.rows.forEach((row, y) => {
+    const offset = y * (stride + 1);
+    raw[offset] = 2;
+    for (let x = 0; x < stride; x += 1) raw[offset + 1 + x] = ((row[x] ?? 0) - (previous[x] ?? 0)) & 0xff;
+    previous = row;
+  });
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(canvas.width, 0);
+  header.writeUInt32BE(canvas.height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  const compressed = await deflateAsync(raw, { level: 6 });
+  return Buffer.concat([SIGNATURE, chunk('IHDR', header), chunk('IDAT', compressed), chunk('IEND', Buffer.alloc(0))]);
 };

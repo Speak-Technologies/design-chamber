@@ -40,7 +40,7 @@ export const USAGE = [
   '         --project, --kind and --text narrow it (text matches folder names and titles). Reads only.',
   'read     One design: its pins with the element each points at, what the user has open, hand edits waiting,',
   '         its design system and the last check. Reads only. Exit 0: answered. Exit 2: it could not run.',
-  'check    Render the design at its viewports, save PNGs under <design>/.chamber/check/ and list what to fix.',
+  'check    Render the design at its viewports, save PNGs (on a canvas also wall.png, the whole wall) under <design>/.chamber/check/ and list what to fix.',
   '         Exit 0: no errors. Exit 1: errors found. Exit 2: the check could not run.',
   '--screen   Check only this screen (canvas designs, or a design system\'s screens: then the board is skipped). Repeat for several.',
   '--static   Check the files only: no browser, nothing written. Applies to designs and systems.',
@@ -150,6 +150,8 @@ export type TextInput = {
   pngs: readonly string[];
   /** Absolute `check.json`, or `null` when nothing was written. */
   reportPath: string | null;
+  /** The wall picture (canvas render runs): its absolute path and whether its labels are small. */
+  wall?: { path: string; small: boolean } | null;
 };
 
 /** The text the CLI prints. At most `CHECK_TEXT_SHOWN` findings; the rest are in `check.json`. */
@@ -171,9 +173,17 @@ export const formatCheckText = (input: TextInput): string => {
   } else if (render.state === 'unavailable') {
     lines.push('No Chrome, Edge or Chromium was found, so nothing was rendered. The file checks above still apply.');
   } else {
+    const wall = input.wall ?? null;
+    if (wall !== null) {
+      lines.push(`Wall: ${wall.path}`);
+      lines.push('  The whole canvas as the user sees it. Check that options sit side by side and flows read left to right.');
+      if (wall.small) lines.push('  The wall is large, so labels are small in the wall picture.');
+    }
     const rendered = render.artboards.filter((artboard) => artboard.pngs.length > 0);
-    if (rendered.length === 0) lines.push('No images were saved.');
-    else {
+    if (rendered.length === 0) {
+      if (wall === null) lines.push('No images were saved.');
+    } else {
+      if (wall !== null) lines.push('');
       lines.push('Look at your work (PNG, one per screen height):');
       const perArtboard = new Map<string, string>();
       let cursor = 0;
@@ -215,9 +225,9 @@ export const formatCheckText = (input: TextInput): string => {
 };
 
 /** The machine-readable form: counts, findings with their sentences, and the image paths. */
-export const jsonOutput = (input: Pick<TextInput, 'report' | 'design' | 'pngs' | 'reportPath'>): string => {
+export const jsonOutput = (input: Pick<TextInput, 'report' | 'design' | 'pngs' | 'reportPath' | 'wall'>): string => {
   const findings = allFindings(input.report, input.design.viewports);
-  return `${JSON.stringify({ ...input.report, counts: countFindings(findings), findings, pngs: input.pngs, reportPath: input.reportPath }, null, 2)}\n`;
+  return `${JSON.stringify({ ...input.report, counts: countFindings(findings), findings, pngs: input.pngs, wall: input.wall ?? null, reportPath: input.reportPath }, null, 2)}\n`;
 };
 
 // ---- a design system (Phase 2.5 §10.2, visual check §B.5) ----
