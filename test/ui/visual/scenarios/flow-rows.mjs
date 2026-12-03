@@ -3,10 +3,12 @@
 // flow "Subscribe": Home, Pricing, Checkout and a fourth step Done that is not written yet. Then: the row (one line at one
 // size, numbered labels, chevrons that hide when the gap is under 16 px, the header "Subscribe · 4 steps" with Show at and
 // ⋯), the step menu and the header menu with their reasons, Show at Phone and back, a comment made at Phone that switches
-// the flow to Phone, Move down and Undo (a plain screen below), the drag of the whole flow by its first label (page only),
-// Duplicate a step (it joins as the next step), Move to trash a step (the rest renumber) and Undo, a second flow trashed
-// down to one step (a normal row, the band's sentence), a paused flow (a step with directions: rows and the muted line,
-// Keep brings the flow back), and a 12-step flow (Fit shows every step, Duplicate off with the cap reason).
+// the flow to Phone, the "+ Screen" ask naming the flow's last step, a flow whose steps share only one size (Show at hidden),
+// a 6-step phone flow at rail 320 (Fit shows all six numbers), Move down and Undo (a plain screen below), the drag of the whole
+// flow by its first label (page only), Duplicate a step (it joins as the next step), Move to trash a step (the rest renumber) and
+// Undo, a second flow trashed down to one step (a normal row, the band's sentence), a paused flow (a step with directions: rows and
+// the muted line, Keep brings the flow back), a 12-step flow (Fit shows every step, Duplicate off with the cap reason), and a
+// direction row's comment made at another size (picking it switches that row's Show at).
 // DC_FLOWS_ONLY=<tag regex> limits the variants while iterating.
 
 const VARIANTS = [
@@ -20,7 +22,9 @@ const VARIANTS = [
 
 const SLUG = 'coffee-subscription';
 const MENU = '.dc-popup[role="menu"]';
+const BOX = '.dc-ask-pop';
 const FLOW_HEAD = '.dc-direction-head[data-kind="flow"]';
+const DIR_HEAD = '.dc-direction-head[data-kind="directions"]';
 const STEPS = ['home', 'pricing', 'checkout', 'done'];
 
 export const run = async (helpers) => {
@@ -49,6 +53,7 @@ export const run = async (helpers) => {
     const count = (selector) => p.guest(`return [...doc.querySelectorAll(${q(selector)})].filter((n) => !n.hidden && n.getClientRects().length > 0).length`);
     const noOverflow = () => p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth');
     const noticeText = () => text('.dc-notices .oc-sdk-banner-title');
+    const prompts = async () => JSON.parse(await p.host('JSON.stringify(window.__host.prompts)'));
     const board = (id, viewport = 'laptop') => `.dc-board[data-board="${id}@${viewport}"]`;
     const box = (selector) => p.guest(`const n = doc.querySelector(${q(selector)}); if (!n) return null; const r = n.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }`);
     const inWall = (selector) =>
@@ -163,7 +168,51 @@ export const run = async (helpers) => {
     await pickSize('Laptop');
     await checkSoon(async () => !!(await box(board('pricing'))), `${tag}: Laptop again`);
 
-    // 6. Move down: a plain screen below jumps the whole flow; Undo
+    // 6. the "+ Screen" ask, when the last row is a flow, names the flow's last step
+    const beforeAsk = (await prompts()).length;
+    await p.click('.dc-ghost-add');
+    await p.waitFor(`return !!doc.querySelector(${q(BOX)})`, 'the "+ Screen" box');
+    const askWords = 'A thank-you screen that follows the last step.';
+    await p.type(`${BOX} textarea`, askWords);
+    await p.click(`${BOX} .oc-sdk-btn`, { text: 'Ask the agent' });
+    await checkSoon(async () => !(await visible(BOX)), `${tag}: a sent ask closes the box`);
+    const asked = (await prompts()).slice(beforeAsk).map((entry) => entry.text ?? '');
+    check(asked.length === 1 && asked[0].includes('after "Done"') && asked[0].includes(askWords), `${tag}: the ask names the flow's last step, Done (${asked[0] ?? 'nothing sent'})`);
+    await p.shot(`${tag}-6-add-screen`);
+
+    // 7. a flow whose steps share only one size: Show at is hidden (one size to choose from is no choice)
+    await p.guest(`win.__dcFake.addFlow(${q(SLUG)}, 'Subscribe', [{ id: 'done', title: 'Done', viewports: ['laptop'] }], 0)`);
+    await checkSoon(async () => (await p.guest(`const n = doc.querySelector('${FLOW_HEAD} .dc-direction-select'); return !!n && n.hidden`)), `${tag}: Show at goes when the steps share only Laptop`);
+    check((await title()) === 'Subscribe · 4 steps', `${tag}: the flow still reads "Subscribe · 4 steps" (${await title()})`);
+    check(!!(await box(board('done'))) && !(await box(board('done', 'phone'))), `${tag}: Done shows at the one shared size`);
+    await p.shot(`${tag}-7-one-size`);
+    await p.guest(`win.__dcFake.addFlow(${q(SLUG)}, 'Subscribe', [{ id: 'done', title: 'Done', viewports: ['laptop', 'phone'] }], 0)`);
+    await checkSoon(async () => !(await p.guest(`const n = doc.querySelector('${FLOW_HEAD} .dc-direction-select'); return !!n && n.hidden`)), `${tag}: Show at comes back when the steps share two sizes`);
+
+    // 8. a 6-step phone flow at rail 320: Fit shows all six steps with their six numbers
+    await p.guest(`win.__dcFake.addFlow(${q(SLUG)}, 'Subscribe', [{ id: 'ship', title: 'Ship' }, { id: 'confirm', title: 'Confirm' }], 2)`);
+    await checkSoon(async () => (await title()) === 'Subscribe · 6 steps', `${tag}: six steps (${await title()})`);
+    await pickSize('Phone');
+    await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
+    await p.settle(500);
+    for (const id of [...STEPS, 'ship', 'confirm']) check(await inWall(board(id, 'phone')), `${tag}: ${id} is on the wall at Fit (all six at once)`);
+    if (rail && width === 320) {
+      check((await count('.dc-label[data-flow="true"] .dc-label-name')) === 6, `${tag}: a 6-step phone flow at 320 px keeps all six numbers at Fit`);
+      const numbers = await p.guest(`return [...doc.querySelectorAll('.dc-label[data-flow="true"] .dc-label-name')].filter((n) => !n.hidden && n.getClientRects().length).map((n) => [n.getBoundingClientRect().left, n.textContent.trim()]).sort((a, b) => a[0] - b[0]).map((e) => e[1]).join('|')`);
+      check(numbers === '1|2|3|4|5|6', `${tag}: the six numbers read 1 to 6 left to right (${numbers})`);
+    }
+    await p.shot(`${tag}-8-six-phone`);
+    // Trash the two added steps to hand the next sections the 4-step flow back.
+    await p.click(stepMenu(6, 6, 'Confirm'));
+    await p.click(`${MENU} [role=menuitem]`, { text: 'Move to trash' });
+    await checkSoon(async () => (await title()) === 'Subscribe · 5 steps', `${tag}: five steps after trashing Confirm`);
+    await p.click(stepMenu(5, 5, 'Ship'));
+    await p.click(`${MENU} [role=menuitem]`, { text: 'Move to trash' });
+    await checkSoon(async () => (await title()) === 'Subscribe · 4 steps', `${tag}: back to four steps`);
+    await pickSize('Laptop');
+    await checkSoon(async () => !!(await box(board('pricing'))), `${tag}: Laptop again`);
+
+    // 9. Move down: a plain screen below jumps the whole flow; Undo
     await p.guest(`win.__dcFake.padScreens(${q(SLUG)}, 5)`);
     await checkSoon(async () => !!(await box(board('extra-5'))), `${tag}: a plain screen below the flow`);
     await p.click(`${FLOW_HEAD} .dc-label-menu`);
@@ -171,12 +220,12 @@ export const run = async (helpers) => {
     await checkSoon(async () => /Subscribe flow/.test((await noticeText()) ?? ''), `${tag}: the notice names the flow (${await noticeText()})`);
     await checkSoon(async () => ((await box(board('extra-5')))?.y ?? 0) < ((await box(board('home')))?.y ?? 0), `${tag}: Extra 5 is above the flow now`);
     check((await stepNames()).startsWith('Step 1 of 4, Home|Step 2 of 4, Pricing'), `${tag}: the steps kept their order`);
-    await p.shot(`${tag}-6-moved`);
+    await p.shot(`${tag}-9-moved`);
     await p.click('.dc-notices .dc-edit-notice .oc-sdk-btn', { text: 'Undo' });
     await checkSoon(async () => ((await box(board('home')))?.y ?? 0) < ((await box(board('extra-5')))?.y ?? 0), `${tag}: Undo puts the flow back on top`);
 
     if (!rail) {
-      // 7. drag: only the first step's label drags, and the chip names the flow
+      // 10. drag: only the first step's label drags, and the chip names the flow
       await p.settle(400);
       check(await p.guest(`return [...doc.querySelectorAll('.dc-label[data-flow="true"]')].filter((n) => n.dataset.draggable === 'true').length === 1`), `${tag}: only the first step's label is a drag handle`);
       const handle = await p.rect('.dc-label[data-flow="true"][data-draggable="true"] .dc-label-text');
@@ -190,7 +239,7 @@ export const run = async (helpers) => {
       await p.settle(150);
       check((await text('.dc-drag-chip')) === 'Subscribe flow4 steps', `${tag}: the chip names the flow (${await text('.dc-drag-chip')})`);
       check((await p.guest(`return doc.querySelectorAll('.dc-board[data-dragging="true"]').length`)) === 4, `${tag}: all four steps are lifted`);
-      await p.shot(`${tag}-7-drag`);
+      await p.shot(`${tag}-10-drag`);
       await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: downX + 24, y: toY, button: 'left', buttons: 0, clickCount: 1 });
       await checkSoon(async () => /Subscribe flow/.test((await noticeText()) ?? ''), `${tag}: the drop says the flow moved (${await noticeText()})`);
       await checkSoon(async () => ((await box(board('extra-5')))?.y ?? 0) < ((await box(board('home')))?.y ?? 0), `${tag}: the flow is below Extra 5`);
@@ -200,18 +249,18 @@ export const run = async (helpers) => {
       check(await p.guest(`return [...doc.querySelectorAll('.dc-label[data-flow="true"]')].every((n) => n.dataset.draggable !== 'true')`), `${tag}: the rail does not drag`);
     }
 
-    // 8. Duplicate a step: the copy is the next step
+    // 11. Duplicate a step: the copy is the next step
     await p.settle(300);
     await p.click(stepMenu(3, 4, 'Checkout'));
     await p.click(`${MENU} [role=menuitem]`, { text: 'Duplicate' });
     await checkSoon(async () => (await title()) === 'Subscribe · 5 steps', `${tag}: the copy joins the flow (${await title()})`);
     await checkSoon(async () => (await noticeText()) === 'Duplicated Checkout', `${tag}: the notice says "Duplicated Checkout"`);
     check((await stepNames()).includes('Step 4 of 5, Checkout copy'), `${tag}: the copy is the next step (${await stepNames()})`);
-    await p.shot(`${tag}-8-duplicated`);
+    await p.shot(`${tag}-11-duplicated`);
     await p.click('.dc-notices .dc-edit-notice .oc-sdk-btn', { text: 'Undo' });
     await checkSoon(async () => (await title()) === 'Subscribe · 4 steps', `${tag}: Undo takes the copy away`);
 
-    // 9. Move to trash a step: the rest renumber; Undo
+    // 12. Move to trash a step: the rest renumber; Undo
     await p.settle(300);
     await p.click(stepMenu(2, 4, 'Pricing'));
     await p.click(`${MENU} [role=menuitem]`, { text: 'Move to trash' });
@@ -220,7 +269,7 @@ export const run = async (helpers) => {
     await p.click('.dc-notices .dc-edit-notice .oc-sdk-btn', { text: 'Undo' });
     await checkSoon(async () => (await title()) === 'Subscribe · 4 steps', `${tag}: Undo brings the step back`);
 
-    // 10. a second flow, trashed down to one step: a normal row, and the band says why
+    // 13. a second flow, trashed down to one step: a normal row, and the band says why
     await p.guest(`win.__dcFake.addFlow(${q(SLUG)}, 'Account', [{ id: 'extra-5' }, { id: 'settings', title: 'Settings' }], 1)`);
     await checkSoon(async () => (await p.guest(`return doc.querySelectorAll(${q(FLOW_HEAD)}).length`)) === 2, `${tag}: two flows on one wall`);
     await p.settle(300);
@@ -230,10 +279,10 @@ export const run = async (helpers) => {
     check(!!(await box(board('extra-5'))) && !!(await box(board('extra-5', 'phone'))), `${tag}: Extra 5 is a normal row again, at both sizes`);
     await p.guest(`win.__dcFake.setWarnings(${q(SLUG)}, [{ code: 'flow-single-step', field: 'screens[4].flow', message: 'Flow "Account" has only one screen, so it shows as a normal screen. Add the other steps or remove the mark.' }])`);
     await checkSoon(async () => ((await text('.dc-warnings')) ?? '').includes('Flow "Account" has only one screen'), `${tag}: the band says why`);
-    await p.shot(`${tag}-10-one-step`);
+    await p.shot(`${tag}-13-one-step`);
     await p.guest(`win.__dcFake.setWarnings(${q(SLUG)}, [])`);
 
-    // 11. a paused flow: Pricing gets directions, the flow shows as rows with the muted line; Keep brings it back
+    // 14. a paused flow: Pricing gets directions, the flow shows as rows with the muted line; Keep brings it back
     await p.guest(`win.__dcFake.setWarnings(${q(SLUG)}, [{ code: 'flow-paused', field: 'screens[1].flow', message: 'Flow "Subscribe" shows as separate rows while screen "pricing" has directions. It comes back when the user keeps one.' }])`);
     await p.guest(`win.__dcFake.addDirections(${q(SLUG)}, 'pricing', 2, 2)`);
     await checkSoon(async () => (await count(FLOW_HEAD)) === 0 && (await p.guest(`return doc.querySelectorAll('.dc-direction-head[data-kind="directions"]').length`)) === 1, `${tag}: the flow pauses into rows`);
@@ -242,11 +291,11 @@ export const run = async (helpers) => {
     check(!!(await box(board('home', 'phone'))), `${tag}: Home is an ordinary row again, at both sizes`);
     check(await p.guest(`return [...doc.querySelectorAll('.dc-row-paused')].some((n) => n.textContent === 'Part of Subscribe, shown as rows until you keep a direction.')`), `${tag}: Pricing's direction header has the paused line`);
     check(!((await text('.dc-warnings')) ?? '').includes('separate rows'), `${tag}: the band leaves the paused note to the wall`);
-    await p.shot(`${tag}-11-paused`);
+    await p.shot(`${tag}-14-paused`);
     // Zoomed far out the line gives way (after Show at); focusing the row's Current board brings it back.
     await p.guest(`const t = [...doc.querySelectorAll('.dc-label[data-direction="true"] .dc-label-text')].find((n) => n.title.startsWith('Current')); t.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
     await checkSoon(() => visible('.dc-row-paused'), `${tag}: the paused line shows once the row is zoomed in`);
-    await p.shot(`${tag}-11-paused-zoomed`);
+    await p.shot(`${tag}-14-paused-zoomed`);
     await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
     await p.settle(400);
     if (rail) {
@@ -256,9 +305,9 @@ export const run = async (helpers) => {
     await checkSoon(async () => (await title()) === 'Subscribe · 4 steps', `${tag}: keeping B brings the flow back`);
     await p.guest(`win.__dcFake.setWarnings(${q(SLUG)}, [])`);
     check((await stepNames()).startsWith('Step 1 of 4, Home|Step 2 of 4, Pricing'), `${tag}: Pricing is step 2 again`);
-    await p.shot(`${tag}-11-kept`);
+    await p.shot(`${tag}-14-kept`);
 
-    // 12. twelve steps: Fit shows every one, Duplicate is off with the cap reason
+    // 15. twelve steps: Fit shows every one, Duplicate is off with the cap reason
     const more = Array.from({ length: 8 }, (_, n) => `{ id: 'step-${n + 5}', title: 'Step ${n + 5}' }`).join(', ');
     await p.guest(`win.__dcFake.addFlow(${q(SLUG)}, 'Subscribe', [${more}], 8)`);
     await checkSoon(async () => (await title()) === 'Subscribe · 12 steps', `${tag}: twelve steps (${await title()})`);
@@ -276,15 +325,40 @@ export const run = async (helpers) => {
     check(longArrows.total === 11, `${tag}: eleven gaps, eleven chevrons made (${JSON.stringify(longArrows)})`);
     if (rail) check(longArrows.shown === 0, `${tag}: zoomed out on the rail, the chevrons give way (${longArrows.shown} shown)`);
     check(await noOverflow(), `${tag}: no horizontal overflow`);
-    await p.shot(`${tag}-12-twelve`);
+    await p.shot(`${tag}-15-twelve`);
     // Any step on screen says the same: the flow is full.
     const onScreen = await p.guest(`const w = doc.querySelector('.dc-wall').getBoundingClientRect(); const b = [...doc.querySelectorAll('.dc-label-menu[aria-label^="Actions for Step "]')].find((n) => { const r = n.getBoundingClientRect(); return !n.hidden && r.width > 0 && r.left >= w.left && r.right <= w.right && r.top >= w.top && r.bottom <= w.bottom; }); return b?.getAttribute('aria-label') ?? null`);
     check(onScreen !== null, `${tag}: a step's ⋯ is on screen (${onScreen})`);
     await p.click(`.dc-label-menu[aria-label=${q(onScreen ?? '')}]`);
     await p.waitFor(`return !!doc.querySelector(${q(MENU)})`, 'a step menu');
     check((await reasonOf('duplicate')) === 'A flow holds up to 12 steps.', `${tag}: Duplicate is off with "A flow holds up to 12 steps." (${await reasonOf('duplicate')})`);
-    await p.shot(`${tag}-12-cap`);
+    await p.shot(`${tag}-15-cap`);
     await closeMenu();
+
+    // 16. a direction row's comment made at another size: picking it switches that row's Show at (the flow kind is covered in 5).
+    // Home is a step of the 12-step flow, so giving it directions pauses the flow and Home draws as a direction row.
+    await p.guest(`win.__dcFake.addDirections(${q(SLUG)}, 'home', 2, 2)`);
+    await checkSoon(async () => (await p.guest(`return doc.querySelectorAll('${DIR_HEAD}').length`)) >= 1, `${tag}: Home's direction row appears`);
+    // Open the drawer, take the Sent tab and pick the comment; every press is guarded by presence and the whole thing retried,
+    // so a loaded browser dropping a click only costs another attempt, never a throw.
+    await p.retry(
+      async () => {
+        if (!(await visible('.dc-comments-tabs'))) await p.click(rail ? '.dc-compact-actions .dc-comments-chip' : '.dc-toolbar .oc-sdk-btn', rail ? {} : { text: 'Comments' });
+        if (!(await visible('.dc-comments-tabs'))) return;
+        await p.click('.dc-comments-tabs [role=tab]', { text: 'Sent' });
+        if (await p.guest(`return [...doc.querySelectorAll('.dc-comment-main')].some((n) => n.textContent.includes('Looks good on phone'))`)) {
+          await p.click('.dc-comment-main', { text: 'Looks good on phone' });
+        }
+      },
+      async () => !!(await box(board('home', 'phone'))),
+      'the direction row at Phone for the comment',
+    );
+    await checkSoon(async () => !!(await box(board('home', 'phone'))), `${tag}: the direction row switched to Phone for the comment`);
+    await checkSoon(() => visible('.dc-thread'), `${tag}: and the comment opens on its board`);
+    check(await p.guest(`const r = doc.querySelector('${DIR_HEAD} .oc-sdk-trigger'); return !!r && r.textContent.trim() === 'Phone'`), `${tag}: the direction row's Show at says Phone`);
+    check(!(await box(board('home'))), `${tag}: Home no longer shows at Laptop`);
+    check(!!(await box(board('home-a', 'phone'))) && !!(await box(board('home-b', 'phone'))), `${tag}: the directions follow the row to Phone`);
+    await p.shot(`${tag}-16-direction-comment`);
     await p.close();
   }
 };
