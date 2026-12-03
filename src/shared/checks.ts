@@ -18,6 +18,7 @@ import {
   SYSTEM_NAME_MAX,
   VIEWPORT_ID_PATTERN,
 } from './limits.ts';
+import { flowProblemSentence, parseFlowName } from './design-json.ts';
 import { BOARD_LAYOUTS } from './system-json.ts';
 import type {
   ArtboardCheck,
@@ -29,6 +30,7 @@ import type {
   CheckParams,
   CheckReport,
   CheckSeverity,
+  FlowProblem,
   ProposalPartName,
   ProposalProblemReason,
   RenderCheckState,
@@ -109,6 +111,13 @@ const LIVING_FAILED_REASONS: Readonly<Record<NonNullable<CheckParams['failed']>,
   secret: 'it would show something shaped like a secret.',
 };
 
+/** Why the wall picture could not be made (flow rows §6.4); the finding names one, never free text. */
+const WALL_FAILED_REASONS: Readonly<Record<NonNullable<CheckParams['wall']>, string>> = {
+  'too-large': 'the wall is too large for one picture.',
+  time: 'it took too long.',
+  write: "it couldn't be saved.",
+};
+
 /** §5.9's closed adoption reasons; the finding names one, never free text. */
 const BUILD_PROBLEM_SENTENCES: Readonly<Record<BuildProblemReason, (f: CheckFindingData) => string>> = {
   unreadable: () => "BUILD.json isn't valid JSON.",
@@ -173,9 +182,27 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
   'render-timeout': { severity: 'warning', sentence: (_f, where) => `${where} took too long to render and was skipped.` },
   'render-skipped': { severity: 'info', sentence: (f) => skippedSentence(f) },
   'browser-missing': { severity: 'info', sentence: () => 'No Chrome, Edge or Chromium was found, so nothing was rendered.' },
+  // Flow rows (§6.4): the wall picture is a bonus; when it cannot be made the run still succeeds
+  // and this one note says why. A stored finding with no reason reads without guessing one.
+  'wall-picture-failed': {
+    severity: 'info',
+    sentence: (f) =>
+      f.params?.wall === undefined
+        ? "The wall picture couldn't be made."
+        : `The wall picture couldn't be made: ${WALL_FAILED_REASONS[f.params.wall]}`,
+  },
   'design-json-missing': { severity: 'error', sentence: () => 'design.json is missing. Write it before the HTML.' },
   'design-json-invalid': { severity: 'error', sentence: () => 'design.json is not valid JSON.' },
   'design-json-field': { severity: 'warning', sentence: (f) => `design.json: "${f.params?.field ?? '?'}" was ignored.` },
+  // Flow rows (§6.6): the design.json flow warnings, in the same words the design-warnings band
+  // uses (one shared sentence function). Without a valid `flow` param the mark reads as ignored.
+  'design-json-flow': {
+    severity: 'warning',
+    sentence: (f) =>
+      f.params?.flow === undefined
+        ? 'design.json: a flow mark was ignored.'
+        : flowProblemSentence(f.params.flow, { screen: f.screen ?? undefined, name: f.params.flowName, count: f.params.count }),
+  },
   'screen-file-missing': { severity: 'error', sentence: (f) => `${fileOf(f)} is listed in design.json but does not exist.` },
   'screen-unlisted': { severity: 'warning', sentence: (f) => `${fileOf(f)} is not in design.json screens, so the wall does not show it.` },
   'screen-per-viewport': {
@@ -517,6 +544,8 @@ export const severityOf = (code: CheckCode, params?: CheckParams): CheckSeverity
   if ((code === 'system-example-missing' || code === 'system-coverage-gap') && params?.depth === 'full') return 'warning';
   // Automatic pairs on a system made before builder depth: a note, never a new warning.
   if (code === 'system-contrast-low' && params?.pairs === 'auto') return 'info';
+  // Flow rows (§6.6): split and paused are notes to the agent; the other flow problems warn.
+  if (code === 'design-json-flow' && (params?.flow === 'split' || params?.flow === 'paused')) return 'info';
   return RULES[code].severity;
 };
 
@@ -647,6 +676,9 @@ const PICTURED: readonly NonNullable<CheckParams['pictured']>[] = ['tiles', 'ove
 const DEPTHS: readonly SystemDepth[] = ['tokens', 'core', 'full'];
 const LISTED: readonly NonNullable<CheckParams['listed']>[] = ['variants', 'sizes', 'states'];
 const LIVING_FAILED: readonly NonNullable<CheckParams['failed']>[] = ['too-large', 'bundle', 'unsafe', 'no-snapshot', 'secret'];
+// Flow rows (§6.6): the flow problem and the wall-picture reason are closed enums.
+const FLOW_PROBLEMS: readonly FlowProblem[] = ['invalid', 'single-step', 'too-long', 'on-direction', 'split', 'no-shared-size', 'paused'];
+const WALL_REASONS: readonly NonNullable<CheckParams['wall']>[] = ['too-large', 'time', 'write'];
 
 /** One of a closed enum, else null: a forged param never reaches a sentence. */
 const oneOf = <T extends string>(value: unknown, options: readonly T[]): T | null =>
@@ -702,6 +734,14 @@ const parseParams = (value: unknown): CheckParams | undefined => {
   if (listed !== null) out.listed = listed;
   if (value.hint === 'rest' || value.hint === 'focus-visible' || value.hint === 'both') out.hint = value.hint;
   if (value.pairs === 'auto') out.pairs = 'auto';
+  // Flow rows (§6.6): closed problem and reason; the name goes through the same parser design.json
+  // uses, so a forged report can't smuggle a bidi, zero-width or control character into a sentence.
+  const flow = oneOf(value.flow, FLOW_PROBLEMS);
+  if (flow !== null) out.flow = flow;
+  const flowName = parseFlowName(value.flowName);
+  if (flowName !== null) out.flowName = flowName;
+  const wall = oneOf(value.wall, WALL_REASONS);
+  if (wall !== null) out.wall = wall;
   return Object.keys(out).length > 0 ? out : undefined;
 };
 
@@ -795,6 +835,9 @@ export const parseCheckReport = (value: unknown): CheckReport | null => {
         if (artboard !== null) artboards.push(artboard);
       }
     }
+    // Flow rows (§1.5): the wall picture's path is kept only in the shape a check writes, so a
+    // forged report can't name a path outside the run folder. Older readers drop the key.
+    const wall = typeof value.render.wall === 'string' && PNG_PATTERN.test(value.render.wall) ? value.render.wall : undefined;
     render = {
       // Safe: membership in RENDER_STATES was checked above.
       state: value.render.state as RenderCheckState,
@@ -803,6 +846,7 @@ export const parseCheckReport = (value: unknown): CheckReport | null => {
       artboards,
       skipped: boundedInt(value.render.skipped) ?? 0,
       findings: parseFindingList(value.render.findings),
+      ...(wall === undefined ? {} : { wall }),
     };
   }
   return { version: 1, slug: value.slug, kind: value.kind, createdAt: value.createdAt, tool: value.tool, static: { findings: staticPart }, render };

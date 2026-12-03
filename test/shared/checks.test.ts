@@ -17,8 +17,9 @@ import {
   whereOf,
   withMessage,
 } from '../../src/shared/checks.ts';
-import { CHECK_DETAIL_MAX, CHECK_FILE_MAX_BYTES, CHECK_FINDINGS_MAX, CHECK_SELECTOR_MAX } from '../../src/shared/limits.ts';
-import type { CheckFindingData, CheckParams, Viewport } from '../../src/shared/types.ts';
+import { flowProblemSentence } from '../../src/shared/design-json.ts';
+import { CHECK_DETAIL_MAX, CHECK_FILE_MAX_BYTES, CHECK_FINDINGS_MAX, CHECK_SELECTOR_MAX, FLOW_NAME_MAX } from '../../src/shared/limits.ts';
+import type { CheckFindingData, CheckParams, FlowProblem, Viewport } from '../../src/shared/types.ts';
 
 const viewports: Viewport[] = [
   { id: 'laptop', label: 'Laptop', width: 1280, height: 800 },
@@ -499,4 +500,115 @@ test('parseParams keeps layout only from the closed set; a forged value never re
   assert.ok(report !== null && report.render !== null);
   assert.deepEqual(report.render.findings.map((finding) => finding.params), [{ layout: 'compact' }, undefined, undefined]);
   assert.equal(findingMessage(report.render.findings[1] as CheckFindingData, boardWidths), 'components/b.html @ Wide board 1526×900: this entry is set to card but needed the full width. Set its layout to full.');
+});
+
+// ---- Flow rows (documentation/specs/flow-rows-technical.md §6.6) ----
+
+const FLOW_PROBLEMS: readonly FlowProblem[] = ['invalid', 'single-step', 'too-long', 'on-direction', 'split', 'no-shared-size', 'paused'];
+
+test('design-json-flow: the sentence is the design.json warning\'s own, for every problem', () => {
+  // The check and the design-warnings band build the sentence from the same function (§0 A5),
+  // so a finding with the same facts reads word for word as the warning.
+  for (const problem of FLOW_PROBLEMS) {
+    const finding: CheckFindingData = {
+      code: 'design-json-flow',
+      file: 'design.json',
+      screen: 'cart',
+      viewport: null,
+      params: { flow: problem, flowName: 'Checkout', count: 15 },
+    };
+    assert.equal(findingMessage(finding), flowProblemSentence(problem, { screen: 'cart', name: 'Checkout', count: 15 }), problem);
+  }
+  // The copy is pinned too, so a drift in the shared sentence is caught here as well.
+  assert.equal(
+    findingMessage({ code: 'design-json-flow', file: 'design.json', screen: 'cart', viewport: null, params: { flow: 'single-step', flowName: 'Checkout' } }),
+    'Flow "Checkout" has only one screen, so it shows as a normal screen. Add the other steps or remove the mark.',
+  );
+  assert.equal(
+    findingMessage({ code: 'design-json-flow', file: 'design.json', screen: 'cart', viewport: null, params: { flow: 'too-long', flowName: 'Checkout', count: 15 } }),
+    'Flow "Checkout" has 15 steps. Design Chamber shows the first 12 as the flow and the rest as normal screens.',
+  );
+});
+
+test('design-json-flow: no valid flow reads as an ignored mark; missing facts read as ?', () => {
+  assert.equal(
+    findingMessage({ code: 'design-json-flow', file: 'design.json', screen: null, viewport: null }),
+    'design.json: a flow mark was ignored.',
+  );
+  assert.equal(
+    findingMessage({ code: 'design-json-flow', file: 'design.json', screen: null, viewport: null, params: { flow: 'single-step' } }),
+    'Flow "?" has only one screen, so it shows as a normal screen. Add the other steps or remove the mark.',
+  );
+});
+
+test('design-json-flow is a warning, but split and paused are notes; wall-picture-failed is a note', () => {
+  assert.equal(severityOf('design-json-flow'), 'warning');
+  for (const problem of FLOW_PROBLEMS) {
+    const expected = problem === 'split' || problem === 'paused' ? 'info' : 'warning';
+    assert.equal(severityOf('design-json-flow', { flow: problem }), expected, problem);
+  }
+  assert.equal(severityOf('wall-picture-failed'), 'info');
+  assert.equal(severityOf('wall-picture-failed', { wall: 'too-large' }), 'info');
+});
+
+test('wall-picture-failed: one closed reason completes the sentence', () => {
+  const wall = (params?: CheckParams): string => findingMessage({ code: 'wall-picture-failed', file: null, screen: null, viewport: null, params });
+  assert.equal(wall({ wall: 'too-large' }), "The wall picture couldn't be made: the wall is too large for one picture.");
+  assert.equal(wall({ wall: 'time' }), "The wall picture couldn't be made: it took too long.");
+  assert.equal(wall({ wall: 'write' }), "The wall picture couldn't be made: it couldn't be saved.");
+  // A stored finding with no reason (only a forged or old report) still reads, without guessing one.
+  assert.equal(wall(), "The wall picture couldn't be made.");
+});
+
+test('flow params survive check.json parsing only as closed values and a clean name', () => {
+  const base = goodReport();
+  const flowFinding = (params: unknown): Record<string, unknown> => ({ code: 'design-json-flow', file: 'design.json', screen: 'cart', viewport: null, params });
+  (base.static as { findings: unknown[] }).findings = [
+    flowFinding({ flow: 'too-long', flowName: 'Checkout', count: 15 }),
+    flowFinding({ flow: 'because I said so', flowName: 'Checkout' }),
+    flowFinding({ flow: 'split', flowName: 'Check\u202eout' }),
+    flowFinding({ flow: 'paused', flowName: 'Check\u200bout' }),
+    flowFinding({ flow: 'invalid', flowName: 'Check\u0007out' }),
+    flowFinding({ flow: 'single-step', flowName: 'x'.repeat(FLOW_NAME_MAX + 1) }),
+    flowFinding({ flow: 'no-shared-size', flowName: '  Check   out  ' }),
+    flowFinding({ flow: 'paused', flowName: 42 }),
+  ];
+  const findings = parseCheckReport(base)?.static.findings;
+  assert.ok(findings);
+  assert.deepEqual(findings[0]?.params, { flow: 'too-long', flowName: 'Checkout', count: 15 });
+  assert.deepEqual(findings[1]?.params, { flowName: 'Checkout' }, 'a forged flow is dropped');
+  assert.deepEqual(findings[2]?.params, { flow: 'split' }, 'a bidi override in the name is dropped');
+  assert.deepEqual(findings[3]?.params, { flow: 'paused' }, 'a zero-width space in the name is dropped');
+  assert.deepEqual(findings[4]?.params, { flow: 'invalid' }, 'a control character in the name is dropped');
+  assert.deepEqual(findings[5]?.params, { flow: 'single-step' }, 'an over-long name is dropped');
+  assert.deepEqual(findings[6]?.params, { flow: 'no-shared-size', flowName: 'Check out' }, 'a good name is cleaned');
+  assert.deepEqual(findings[7]?.params, { flow: 'paused' }, 'a non-string name is dropped');
+  // Without a valid flow the finding falls back to the closed sentence, never the forged one.
+  const dropped = findings[1];
+  assert.ok(dropped);
+  assert.equal(withMessage(dropped).message, 'design.json: a flow mark was ignored.');
+  assert.equal(withMessage(dropped).severity, 'warning');
+});
+
+test('wall-picture-failed keeps only a closed reason; render.wall only in the shape a check writes', () => {
+  const base = goodReport();
+  const render = base.render as Record<string, unknown>;
+  render.findings = [
+    { code: 'wall-picture-failed', file: null, screen: null, viewport: null, params: { wall: 'time' } },
+    { code: 'wall-picture-failed', file: null, screen: null, viewport: null, params: { wall: 'boom' } },
+    { code: 'wall-picture-failed', file: null, screen: null, viewport: null, params: { wall: 42 } },
+  ];
+  render.wall = '.chamber/check/r-20261108101500-a1b2c3/wall.png';
+  const report = parseCheckReport(base);
+  assert.deepEqual(report?.render?.findings.map((finding) => finding.params), [{ wall: 'time' }, undefined, undefined]);
+  assert.equal(report?.render?.wall, '.chamber/check/r-20261108101500-a1b2c3/wall.png');
+  for (const bad of ['../../wall.png', '.chamber/check/r-1/wall.png', 'wall.png', '.chamber/check/r-20261108101500-a1b2c3/wall.png.exe', '.chamber/check/r-20261108101500-a1b2c3/../wall.png', 42, null]) {
+    render.wall = bad;
+    const parsed = parseCheckReport(base);
+    assert.ok(parsed?.render, JSON.stringify(bad));
+    assert.equal(parsed.render.wall, undefined, JSON.stringify(bad));
+  }
+  // An older report without the key reads as before.
+  delete render.wall;
+  assert.equal(parseCheckReport(base)?.render?.wall, undefined);
 });

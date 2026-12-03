@@ -115,7 +115,7 @@ Severity and wording come from the finding code only (one table, `src/shared/che
 | Kind | Findings |
 |---|---|
 | Errors | a screen listed in design.json with no file · a missing `index.html` · links to missing files, files outside the folder, or the internet · content wider than the viewport · low text contrast (AA: 4.5:1, 3:1 for large text) · an image without `alt` · a form field without a label · a button or link without a name · a script error · a request to the internet that was blocked · a screen that could not be rendered |
-| Warnings | tokens redefined in a screen that `tokens.css` already defines · `design.json` fields that were ignored · a screen file design.json does not list · a device copy of a screen (`home-phone` next to `home`) · a script import that cannot load · no doctype, `lang`, viewport meta or `<title>` · cut-off or overlapping text · a screen six or more viewports tall · a screen that took too long · a tweak knob `tokens.css` cannot serve (see below) |
+| Warnings | tokens redefined in a screen that `tokens.css` already defines · `design.json` fields that were ignored · a broken flow mark, in its own sentence (see below) · a screen file design.json does not list · a device copy of a screen (`home-phone` next to `home`) · a script import that cannot load · no doctype, `lang`, viewport meta or `<title>` · cut-off or overlapping text · a screen six or more viewports tall · a screen that took too long · a tweak knob `tokens.css` cannot serve (see below) |
 | Notes | no charset · hardcoded colours although `tokens.css` defines colours · the page opened an alert · screens not rendered because of the limit · no browser found · the page height |
 
 ## Broken tweak knobs
@@ -140,6 +140,36 @@ reported as an ignored `design.json` field, as before. The five-per-kind cap app
 
 Static checks (the files) run on every change. Rendering runs when the agent runs the command, or
 when the user asks (`POST /designs/:slug/checks/run`, one design at a time).
+
+## Flow marks
+A canvas screen can carry `"flow": "Checkout"` to say it is a step of a click-through flow (the wall
+draws the steps as one numbered row). When a mark is broken the wall shows that screen as a normal
+row and the design-warnings band says why. The check carries the same warning as a `design-json-flow`
+finding, in the same words, so the agent reads it in the CLI, the `design_check` tool and "Ask the
+agent to fix". These are file findings, so `--static` and the Checks badge show them too.
+
+Each problem names the screen by id and the flow by name, and says what to do:
+
+- A mark Design Chamber can't read (not a string, empty, over 40 characters, or holding a control,
+  bidi or zero-width character): the screen shows as a normal row.
+- A flow with only one screen: add the other steps or remove the mark.
+- More than 12 steps: the first 12 form the flow, the rest show as normal screens.
+- A mark on a direction: it is ignored; put the mark on the original screen only.
+- The steps share no device size: they show as normal screens.
+
+Two are notes, not warnings, because the wall already handles them and the agent only needs to know:
+the steps are not next to each other in `screens` (the wall draws them together at the first step),
+and the flow is paused because a step has directions (it comes back when the user keeps one). Notes
+are not sent in "Ask the agent to fix", which carries errors and warnings only.
+
+Every other `design.json` warning stays the ignored-field finding (`design-json-field`). The
+five-per-kind cap applies to flow findings as to the rest.
+
+A forged `check.json` cannot choose the sentence: the problem is read from a closed list, the name
+goes through the same parser `design.json` uses (so control, bidi and zero-width characters are
+refused, and the name is trimmed and clipped to 40 characters), and the sentence is built from those
+facts by the one table. A finding with no valid problem reads as "design.json: a flow mark was
+ignored."
 
 ## A design that uses a design system
 When a design has a readable copy of a design system (`system/COPY.json`), the token checks read the
