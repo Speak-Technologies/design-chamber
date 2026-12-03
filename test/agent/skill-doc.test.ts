@@ -129,6 +129,12 @@ describe('buildBundledSkill (§U2.4)', () => {
     assert.ok(skill.length <= BUNDLED_SKILL_TEXT_MAX, `${skill.length} characters`);
   });
 
+  test('flow rows §7: the built skill carries the flow mark example and the wall picture step', async () => {
+    const skill = buildBundledSkill(await realInput());
+    assert.ok(skill.includes('"flow": "Checkout"'), 'the wall layout rule shows the mark');
+    assert.ok(skill.includes('On a canvas it also saves wall.png'), 'the check section names the wall picture');
+  });
+
   test('no absolute path, no path from this machine', async () => {
     const skill = buildBundledSkill(await realInput());
     assert.doesNotMatch(skill, /\/home\/|\/Users\/|[A-Za-z]:\\|\\\\[A-Za-z]/);
