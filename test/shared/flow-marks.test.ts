@@ -17,6 +17,7 @@ import {
   sharedViewports,
   type NormalizeOptions,
 } from '../../src/shared/design-json.ts';
+import { parseFindingData } from '../../src/shared/checks.ts';
 import { FLOW_NAME_MAX, FLOW_STEPS_MAX } from '../../src/shared/limits.ts';
 import type { DesignWarning, FlowProblem, JsonObject, JsonValue, Screen, Viewport } from '../../src/shared/types.ts';
 
@@ -74,6 +75,17 @@ describe('parseFlowName', () => {
     }
   });
 
+  test('refuses the default-ignorable and invisible characters the flow-rows QA found (main-agent ruling)', () => {
+    // One char per new range (endpoints), so widening or narrowing any range is caught.
+    const forbidden = ['\u00ad', '\u034f', '\u180e', '\u206a', '\u206f', '\u3164', '\uffa0', '\ufe00', '\ufe0f', '\u{e0000}', '\u{e007f}'];
+    for (const ch of forbidden) {
+      const code = `U+${(ch.codePointAt(0) ?? 0).toString(16).padStart(4, '0')}`;
+      assert.equal(parseFlowName(`Check${ch}out`), null, `${code} inside`);
+      assert.equal(parseFlowName(`Checkout${ch}`), null, `${code} at the end`);
+      assert.equal(FLOW_NAME_FORBIDDEN.test(ch), true, code);
+    }
+  });
+
   test('a bidi override and a zero-width space are rejected (the two the spec names)', () => {
     // A right-to-left override would reverse the label around the name.
     assert.equal(parseFlowName('Check\u202eout'), null);
@@ -82,10 +94,21 @@ describe('parseFlowName', () => {
   });
 
   test('the neighbours of the forbidden ranges are allowed', () => {
-    for (const ch of ['\u00a0', '\u00a1', '\u061b', '\u061d', '\u2027', '\u202f', '\u205f', '\u2065', '\u206a', '\ufefe', '\ufff8', '\ufffc']) {
-      assert.equal(FLOW_NAME_FORBIDDEN.test(ch), false, `U+${ch.charCodeAt(0).toString(16)}`);
+    for (const ch of ['\u00a0', '\u00a1', '\u00ac', '\u00ae', '\u0350', '\u061b', '\u061d', '\u180f', '\u2027', '\u202f', '\u205f', '\u2065', '\u2070', '\u3163', '\ufe10', '\ufefe', '\uffa1', '\ufff8', '\ufffc', '\u{e0080}']) {
+      assert.equal(FLOW_NAME_FORBIDDEN.test(ch), false, `U+${(ch.codePointAt(0) ?? 0).toString(16)}`);
     }
   });
+});
+
+test('a forged check.json flowName with a new invisible character is dropped (checks.ts reuses parseFlowName)', () => {
+  const finding = (flowName: string) => parseFindingData({ code: 'design-json-flow', file: 'design.json', screen: 'cart', viewport: null, params: { flow: 'split', flowName } });
+  for (const ch of ['\u00ad', '\u206a', '\ufe00', '\u{e0001}']) {
+    const parsed = finding(`Check${ch}out`);
+    assert.ok(parsed !== null);
+    assert.deepEqual(parsed.params, { flow: 'split' }, `U+${(ch.codePointAt(0) ?? 0).toString(16)}`);
+  }
+  // A clean name still survives.
+  assert.deepEqual(finding('Checkout')?.params, { flow: 'split', flowName: 'Checkout' });
 });
 
 describe('flowKeyOf and sharedViewports', () => {

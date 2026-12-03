@@ -3,8 +3,9 @@
 // already rendered. The plan is pure and bounded (it proves the picture fits before any canvas is
 // allocated); the composition reads each source through the engine's contained `readPng`, yields
 // between boards and compresses asynchronously, so a service-run check keeps answering. Agent text
-// (titles, flow names) is drawn as 5×7 glyphs, never into HTML; a label with nothing drawable falls
-// back to the screen id. The picture failing never fails the run: the engine adds one note.
+// (titles, flow names) is drawn as 5×7 glyphs, never into HTML; a name the font cannot draw whole
+// (no ink, or a character it would lose) falls back to the screen id (KI-44). The picture failing
+// never fails the run: the engine adds one note.
 
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 
@@ -59,13 +60,29 @@ const BOARD_STROKE = 0xc8;
 /** Where a board's pixels come from: a rendered artboard's first PNG, or a labelled placeholder. */
 export type BoardSource = { kind: 'png'; rel: string } | { kind: 'not-checked' } | { kind: 'not-written' };
 
+/** The fixed chrome around an agent-written name, and the id drawn when the font can't draw the name whole. */
+export type PictureCaption = { prefix: string; name: string; suffix: string; fallback: string };
+
 export type PictureItem =
-  | { kind: 'head'; box: Box; text: string }
-  | { kind: 'label'; box: Box; text: string; fallback: string }
+  | ({ kind: 'head'; box: Box } & PictureCaption)
+  | ({ kind: 'label'; box: Box } & PictureCaption)
   | { kind: 'board'; box: Box; source: BoardSource }
   | { kind: 'chevron'; x: number; y: number };
 
 export type WallPicturePlan = { width: number; height: number; scale: number; small: boolean; items: PictureItem[] };
+
+/**
+ * Whether the glyph font draws `text` whole: at least one glyph has ink and no character is lost
+ * (every upper-cased code point is a space or a glyph the font knows, exactly as `drawText` maps it).
+ * A name that fails this is drawn as its fallback id instead, so a non-Latin or accented title never
+ * becomes a misleading partial word (KI-44).
+ */
+export const drawsWhole = (text: string): boolean =>
+  hasInk(text) && [...text.toUpperCase()].every((char) => char === ' ' || hasInk(char));
+
+/** The text a head or label draws: the agent-written name when the font draws it whole, else the fallback id, between the fixed prefix and suffix. */
+export const captionText = (caption: PictureCaption): string =>
+  caption.prefix + (drawsWhole(caption.name) ? caption.name : caption.fallback) + caption.suffix;
 
 const boardWidth = (viewport: Viewport, scale: number): number => Math.max(1, Math.round(viewport.width * scale));
 const boardHeight = (viewport: Viewport, scale: number): number => Math.max(1, Math.round(viewport.height * scale));
@@ -104,7 +121,7 @@ const computeRows = (
         const height = boardHeight(viewport, scale);
         const x = colX[index] ?? MARGIN;
         rowBoardHeight = Math.max(rowBoardHeight, height);
-        chrome.push({ kind: 'label', box: { x, y, width, height: BAND }, text: `${screen.title} · ${viewport.label}`, fallback: screen.id });
+        chrome.push({ kind: 'label', box: { x, y, width, height: BAND }, prefix: '', name: screen.title, suffix: ` · ${viewport.label}`, fallback: screen.id });
         boards.push({ kind: 'board', box: { x, y: y + BAND, width, height }, source: sourceOf(screen.id, viewport.id) });
       });
       maxContent = Math.max(maxContent, screenSpan);
@@ -115,12 +132,14 @@ const computeRows = (
       const cellHeight = boardHeight(plan.viewport, scale);
       const cells = [plan.root, ...plan.members];
       const content = cells.length * cellWidth + (cells.length - 1) * COL_GAP;
-      chrome.push({ kind: 'head', box: { x: MARGIN, y, width: content, height: BAND }, text: `${plan.root.title} · ${plan.members.length} DIRECTIONS · ${plan.viewport.label}` });
+      chrome.push({ kind: 'head', box: { x: MARGIN, y, width: content, height: BAND }, prefix: '', name: plan.root.title, suffix: ` · ${plan.members.length} DIRECTIONS · ${plan.viewport.label}`, fallback: plan.root.id });
       cells.forEach((screen, index) => {
         const x = MARGIN + index * (cellWidth + COL_GAP);
         const mark = screen.direction;
-        const text = index === 0 ? 'CURRENT' : `${mark?.letter ?? ''} · ${mark?.name ?? screen.title}`;
-        chrome.push({ kind: 'label', box: { x, y: y + BAND, width: cellWidth, height: BAND }, text, fallback: screen.id });
+        const caption: PictureCaption = index === 0
+          ? { prefix: '', name: 'CURRENT', suffix: '', fallback: screen.id }
+          : { prefix: `${mark?.letter ?? ''} · `, name: mark?.name ?? screen.title, suffix: '', fallback: screen.id };
+        chrome.push({ kind: 'label', box: { x, y: y + BAND, width: cellWidth, height: BAND }, ...caption });
         boards.push({ kind: 'board', box: { x, y: y + 2 * BAND, width: cellWidth, height: cellHeight }, source: sourceOf(screen.id, plan.viewport.id) });
       });
       maxContent = Math.max(maxContent, content);
@@ -131,10 +150,10 @@ const computeRows = (
       const cellHeight = boardHeight(plan.viewport, scale);
       const count = plan.steps.length;
       const content = count * cellWidth + (count - 1) * FLOW_GAP;
-      chrome.push({ kind: 'head', box: { x: MARGIN, y, width: content, height: BAND }, text: `${plan.name} · ${count} STEPS · ${plan.viewport.label}` });
+      chrome.push({ kind: 'head', box: { x: MARGIN, y, width: content, height: BAND }, prefix: '', name: plan.name, suffix: ` · ${count} STEPS · ${plan.viewport.label}`, fallback: plan.steps[0]?.id ?? plan.key });
       plan.steps.forEach((step, index) => {
         const x = MARGIN + index * (cellWidth + FLOW_GAP);
-        chrome.push({ kind: 'label', box: { x, y: y + BAND, width: cellWidth, height: BAND }, text: `${index + 1} · ${step.title}`, fallback: step.id });
+        chrome.push({ kind: 'label', box: { x, y: y + BAND, width: cellWidth, height: BAND }, prefix: `${index + 1} · `, name: step.title, suffix: '', fallback: step.id });
         boards.push({ kind: 'board', box: { x, y: y + 2 * BAND, width: cellWidth, height: cellHeight }, source: sourceOf(step.id, plan.viewport.id) });
         if (index < count - 1) {
           chrome.push({ kind: 'chevron', x: MARGIN + (index + 1) * cellWidth + index * FLOW_GAP + FLOW_GAP / 2, y: y + 2 * BAND + cellHeight / 2 });
@@ -204,10 +223,8 @@ export const composeWallPicture = async (
   const { readPng, deadlineAt, clock, signal } = deps;
   const canvas = createCanvas(plan.width, plan.height, GROUND);
   for (const item of plan.items) {
-    if (item.kind === 'head') {
-      drawText(canvas, item.box.x, item.box.y, item.box.width, item.text, 2);
-    } else if (item.kind === 'label') {
-      drawText(canvas, item.box.x, item.box.y, item.box.width, hasInk(item.text) ? item.text : item.fallback, 2);
+    if (item.kind === 'head' || item.kind === 'label') {
+      drawText(canvas, item.box.x, item.box.y, item.box.width, captionText(item), 2);
     } else if (item.kind === 'chevron') {
       drawChevron(canvas, item.x, item.y, CHEVRON_SIZE);
     } else {

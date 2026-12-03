@@ -87,8 +87,10 @@ readers drop the key (they rebuild the object). Same cleanup and last-writer rul
 ## 2. Parsing and validation (`src/shared/design-json.ts`, **WP0 file**, flagged)
 
 ### 2.1 New exports (pure)
-- `FLOW_NAME_FORBIDDEN`: `[\u0000-\u001f\u007f-\u009f؜​-‏ -‮⁠-⁤⁦-⁩﻿￹-￻]`
-  (controls, line separators, bidi marks and isolates, zero-width and invisible format characters).
+- `FLOW_NAME_FORBIDDEN`: `[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\u{e0000}-\u{e007f}]` (with the `u` flag)
+  (controls, line separators, bidi marks and isolates, zero-width and invisible format characters, and the
+  default-ignorable characters: soft hyphen, combining grapheme joiner, Mongolian vowel separator, the deprecated
+  format characters U+206A to U+206F, the Hangul fillers, variation selectors and tag characters).
 - `parseFlowName(value: unknown): string | null`: a string; trimmed; every whitespace run collapsed to one
   space; 1..`FLOW_NAME_MAX` long; no `FLOW_NAME_FORBIDDEN` character. Answers the display form.
 - `flowKeyOf(name: string): string`: `name.normalize('NFC').toLowerCase()` (no locale).
@@ -349,8 +351,10 @@ No raw colour, no new size outside the `--dc-s*` scale.
 - Screen rows: one column per design viewport (shared x across rows, as `layoutWall`), cells only where the
   screen shows; label `"<TITLE> · <VIEWPORT LABEL>"`. Direction rows: header `"<TITLE> · <n> DIRECTIONS ·
   <VIEWPORT LABEL>"`, cells at the row viewport, labels `CURRENT` and `"<LETTER> · <NAME>"`. Flow rows: header
-  `"<NAME> · <n> STEPS · <VIEWPORT LABEL>"`, labels `"<i> · <TITLE>"`, a chevron centred in each gap. A label with
-  nothing drawable falls back to the screen id (always drawable).
+  `"<NAME> · <n> STEPS · <VIEWPORT LABEL>"`, labels `"<i> · <TITLE>"`, a chevron centred in each gap. Only the
+  agent-written name is tested: a name the font cannot draw whole (no ink, or a character it would lose, such as a
+  non-Latin or accented title) falls back to the screen id (always drawable); the fixed prefix and suffix stay. Flow
+  and direction headers fall back to the first step's or the original's id the same way (KI-44).
 - Scale: the largest `s` in [`SCALE_MIN`, `SCALE_MAX`] with width and height ≤ `SIDE_MAX` and width × height ≤
   `PIXELS_MAX` (width and height grow with `s`; binary search, 30 steps). Not even `SCALE_MIN` fits →
   `{ error: 'too-large' }` (only a near-maximal wall: 40 screens of 4320 px rows). `small` = any board narrower
@@ -477,11 +481,14 @@ dash test (`test/copy-no-em-dash.test.ts`) must pass; add one assertion that the
   choices and the picture path never cross `postMessage`. The OpenChamber user gains UI only; the chat agent
   remains the only writer of marks; the service's screen ops still write only through the stamped pipeline.
 - **Untrusted input: design.json `flow`.** Validated at the parser (type, length after trim and collapse, no
-  control, bidi, zero-width or invisible format character); never fatal. Shown in host chrome only as text
+  control, bidi, zero-width or invisible format character, and no default-ignorable character: soft hyphen,
+  combining grapheme joiner, Mongolian vowel separator, the deprecated format characters U+206A to U+206F, the
+  Hangul fillers, variation selectors or tag characters); never fatal. Shown in host chrome only as text
   (`h()` text nodes, `title`, `aria-label`), never as HTML. In check sentences it is quoted with `"` replaced by
-  `'`; from a stored `check.json` it is re-validated by `parseParams` (`parseFlowName`), so a forged report
-  cannot add lines, reverse text or pick a sentence. In the wall picture it is drawn as 5×7 glyphs; there is no
-  text renderer and no HTML.
+  `'`; from a stored `check.json` it is re-validated by `parseParams` (`parseFlowName`, the same rule), so a
+  forged report cannot add lines, reverse text or pick a sentence. In the wall picture it is drawn as 5×7 glyphs,
+  falling back to the screen id when the font cannot draw the name whole (KI-44); there is no text renderer and
+  no HTML.
 - **View state.** Flow keys index a host.storage object; reads use `Object.hasOwn`; values are checked as strings;
   an unknown viewport id falls back. Worst case is a wrong default size.
 - **Resource abuse.** Grouping is linear in ≤ 40 screens. The picture's size is proven by `planWallPicture`

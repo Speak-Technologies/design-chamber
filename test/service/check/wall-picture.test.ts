@@ -9,7 +9,9 @@ import type { FlowMark, Screen, Viewport } from '../../../src/shared/types.ts';
 import { NO_CHOICES, planWall, wallRowPlans, type WallRowPlan } from '../../../src/shared/wall-rows.ts';
 import { decodePng, encodePng, type DecodedPng } from '../../../src/service/check/png-stitch.ts';
 import {
+  captionText,
   composeWallPicture,
+  drawsWhole,
   planWallPicture,
   WALL_PICTURE_PIXELS_MAX,
   WALL_PICTURE_SCALE_MAX,
@@ -36,8 +38,10 @@ test('the checkout example plans one header, four numbered labels and three chev
   const chevrons = plan.items.filter((item) => item.kind === 'chevron');
   const boards = plan.items.filter((item) => item.kind === 'board');
   assert.equal(heads.length, 1);
-  assert.equal(heads[0]?.text.toUpperCase(), 'CHECKOUT · 4 STEPS · LAPTOP');
-  assert.deepEqual(labels.map((label) => label.text.toUpperCase()), ['1 · CART', '2 · SHIPPING', '3 · PAYMENT', '4 · DONE']);
+  const head = heads[0];
+  assert.ok(head !== undefined);
+  assert.equal(captionText(head).toUpperCase(), 'CHECKOUT · 4 STEPS · LAPTOP');
+  assert.deepEqual(labels.map((label) => captionText(label).toUpperCase()), ['1 · CART', '2 · SHIPPING', '3 · PAYMENT', '4 · DONE']);
   assert.equal(chevrons.length, 3);
   assert.equal(boards.length, 4);
   // One line: every board shares a top, and left edges and chevrons run left to right.
@@ -60,6 +64,76 @@ test('the checkout example plans one header, four numbered labels and three chev
   const firstBoard = plan.items.findIndex((item) => item.kind === 'board');
   const lastChrome = plan.items.reduce((last, item, index) => (item.kind === 'board' ? last : index), -1);
   assert.ok(lastChrome < firstBoard);
+});
+
+test('drawsWhole needs ink and no lost character; captionText picks the name or the id (KI-44)', () => {
+  assert.equal(drawsWhole('Cart'), true);
+  assert.equal(drawsWhole('All done'), true);
+  assert.equal(drawsWhole('购物车'), false); // no glyph has ink
+  assert.equal(drawsWhole('Оплата'), false);
+  assert.equal(drawsWhole('Étape 0'), false); // the É would be lost, leaving "TAPE 0"
+  assert.equal(drawsWhole('   '), false); // no ink
+  assert.equal(drawsWhole(''), false);
+  assert.equal(captionText({ prefix: '1 · ', name: 'Étape 0', suffix: '', fallback: 'etape-0' }), '1 · etape-0');
+  assert.equal(captionText({ prefix: '1 · ', name: 'Cart', suffix: '', fallback: 'cart' }), '1 · Cart');
+});
+
+test('a non-Latin or partly accented step title falls back to the screen id; a Latin title is kept (KI-44)', () => {
+  const viewports = [vp('laptop', 1280, 800, 'Laptop')];
+  const steps = [
+    screen('cart', { title: '购物车', flow: flowMark('Checkout') }),
+    screen('pay', { title: 'Оплата', flow: flowMark('Checkout') }),
+    screen('etape-0', { title: 'Étape 0', flow: flowMark('Checkout') }),
+    screen('done', { title: 'All done', flow: flowMark('Checkout') }),
+  ];
+  const plan = planWallPicture({ rows: rowsOf(steps, viewports), viewports, sourceOf: notChecked });
+  assert.ok(!('error' in plan));
+  const labels = plan.items.filter((item) => item.kind === 'label');
+  assert.deepEqual(labels.map((label) => captionText(label).toUpperCase()), ['1 · CART', '2 · PAY', '3 · ETAPE-0', '4 · ALL DONE']);
+  // The flow name is Latin, so the header keeps it.
+  const head = plan.items.find((item) => item.kind === 'head');
+  assert.ok(head !== undefined);
+  assert.equal(captionText(head).toUpperCase(), 'CHECKOUT · 4 STEPS · LAPTOP');
+});
+
+test('a non-Latin flow name falls back to the first step id in the header (KI-44)', () => {
+  const viewports = [vp('laptop', 1280, 800, 'Laptop')];
+  const steps = [
+    screen('cart', { title: 'Cart', flow: flowMark('购物车') }),
+    screen('pay', { title: 'Pay', flow: flowMark('购物车') }),
+  ];
+  const plan = planWallPicture({ rows: rowsOf(steps, viewports), viewports, sourceOf: notChecked });
+  assert.ok(!('error' in plan));
+  const head = plan.items.find((item) => item.kind === 'head');
+  assert.ok(head !== undefined);
+  assert.equal(captionText(head).toUpperCase(), 'CART · 2 STEPS · LAPTOP');
+  const labels = plan.items.filter((item) => item.kind === 'label');
+  assert.deepEqual(labels.map((label) => captionText(label).toUpperCase()), ['1 · CART', '2 · PAY']);
+});
+
+test('a non-Latin screen title falls back to the id; the viewport suffix stays (KI-44)', () => {
+  const viewports = [vp('laptop', 1280, 800, 'Laptop')];
+  const plan = planWallPicture({ rows: rowsOf([screen('home', { title: '首页' })], viewports), viewports, sourceOf: notChecked });
+  assert.ok(!('error' in plan));
+  const label = plan.items.find((item) => item.kind === 'label');
+  assert.ok(label !== undefined);
+  assert.equal(captionText(label).toUpperCase(), 'HOME · LAPTOP');
+});
+
+test('direction headers and cells fall back to ids for non-Latin names (KI-44)', () => {
+  const viewports = [vp('laptop', 1280, 800, 'Laptop')];
+  const screens = [
+    screen('cart', { title: '购物车' }),
+    screen('cart-b', { title: 'Bold', direction: { of: 'cart', letter: 'B', name: 'Bold' } }),
+    screen('cart-c', { title: 'Option C', direction: { of: 'cart', letter: 'C', name: '选项' } }),
+  ];
+  const plan = planWallPicture({ rows: rowsOf(screens, viewports), viewports, sourceOf: notChecked });
+  assert.ok(!('error' in plan));
+  const head = plan.items.find((item) => item.kind === 'head');
+  assert.ok(head !== undefined);
+  assert.equal(captionText(head).toUpperCase(), 'CART · 2 DIRECTIONS · LAPTOP');
+  const labels = plan.items.filter((item) => item.kind === 'label');
+  assert.deepEqual(labels.map((label) => captionText(label).toUpperCase()), ['CURRENT', 'B · BOLD', 'C · CART-C']);
 });
 
 test('a 40-screen wall at 8 viewports of 3840x4320 plans within both bounds or answers too-large', () => {

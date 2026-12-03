@@ -272,14 +272,17 @@ const parseScreen = (value: unknown, index: number, viewportIds: ReadonlySet<str
 // ---- Flow marks (documentation/specs/flow-rows-technical.md §2) ----
 
 /**
- * Characters a flow name may never hold: C0, DEL and C1 controls; the Arabic letter mark; the
- * zero-width space, joiners and the LRM/RLM marks; the line and paragraph separators, the bidi
- * embeddings and overrides; the word joiner and invisible operators; the bidi isolates; the BOM
- * (zero-width no-break space); the interlinear annotation characters. Written as escapes on
- * purpose: a raw one here would be invisible in review. A name with any of these is refused, not
- * cleaned, so two flows can never look alike and a name can never reorder the text around it.
+ * Characters a flow name may never hold: C0, DEL and C1 controls; the soft hyphen; the combining
+ * grapheme joiner; the Arabic letter mark; the Mongolian vowel separator; the zero-width space,
+ * joiners and the LRM/RLM marks; the line and paragraph separators, the bidi embeddings and
+ * overrides; the word joiner, invisible operators, bidi isolates and deprecated format characters;
+ * the Hangul filler; the variation selectors; the BOM (zero-width no-break space); the halfwidth
+ * Hangul filler; the interlinear annotation characters; and the tag characters. Written as escapes
+ * on purpose: a raw one here would be invisible in review. A name with any of these is refused, not
+ * cleaned, so two flows can never look alike and a name can never reorder the text around it. The
+ * `u` flag puts the tag range (above the BMP) in the class; `.test` stays stateless (no `g` flag).
  */
-export const FLOW_NAME_FORBIDDEN = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ufff9-\ufffb]/;
+export const FLOW_NAME_FORBIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\u{e0000}-\u{e007f}]/u;
 
 /**
  * A flow name's display form, or `null` when the value is not one: a string, trimmed, every
