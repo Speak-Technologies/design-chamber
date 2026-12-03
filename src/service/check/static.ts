@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { DESIGN_JSON_FILE, ENTRY_FILE, normalizeKind, parseDesignJsonText } from '../../shared/design-json.ts';
+import { DESIGN_JSON_FILE, ENTRY_FILE, flowProblemOf, normalizeKind, parseDesignJsonText } from '../../shared/design-json.ts';
 import { CHECK_DETAIL_MAX, CHECK_FINDINGS_MAX, CHECK_TOKEN_LITERALS_MIN, SCREEN_ID_PATTERN, SYSTEM_ID_PATTERN, SYSTEM_JSON_MAX_BYTES } from '../../shared/limits.ts';
 import { cleanDetail, normalizeExternalUrl } from '../../shared/checks.ts';
 import { COPY_DIR, COPY_JSON_FILE, copyDrift } from '../../shared/system-copy.ts';
@@ -325,7 +325,24 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
       const recordKind = typeof raw === 'object' && !Array.isArray(raw) ? normalizeKind((raw as { kind?: unknown }).kind) : null;
       parsed = parseDesignJsonText(designText, { kind: recordKind ?? guessedKind, fallbackTitle: path.basename(designDir), fallbackTime });
       for (const warning of parsed.warnings) {
-        if (warning.field !== undefined && /^[A-Za-z0-9_.[\]-]{1,80}$/.test(warning.field)) {
+        // Flow rows (§6.6): a flow warning becomes a finding with its own sentence (checks.ts builds
+        // it from these facts, the same ones the design-warnings band used). Every other warning
+        // stays the ignored-field finding. The screen id matches SCREEN_ID_PATTERN by construction.
+        const problem = flowProblemOf(warning.code);
+        if (problem !== null) {
+          const data = warning.data ?? {};
+          findings.push({
+            code: 'design-json-flow',
+            file: DESIGN_JSON_FILE,
+            screen: data.screen ?? null,
+            viewport: null,
+            params: {
+              flow: problem,
+              ...(data.name === undefined ? {} : { flowName: data.name }),
+              ...(data.count === undefined ? {} : { count: data.count }),
+            },
+          });
+        } else if (warning.field !== undefined && /^[A-Za-z0-9_.[\]-]{1,80}$/.test(warning.field)) {
           findings.push({ code: 'design-json-field', file: DESIGN_JSON_FILE, screen: null, viewport: null, params: { field: warning.field } });
         }
       }

@@ -17,6 +17,9 @@ import {
   COMMENTS_MAX,
   DESIGN_JSON_VERSION,
   DIRECTION_NAME_MAX,
+  FLOW_NAME_MAX,
+  FLOW_STEPS_MAX,
+  FLOW_STEPS_MIN,
   FOLDER_NAME_MAX,
   FOLDER_REQUEST_NAMES_MAX,
   PRESET_ID_PATTERN,
@@ -58,6 +61,7 @@ import type {
   DesignWarning,
   DirectionLetter,
   DirectionMark,
+  FlowProblem,
   FolderRequest,
   IsoDate,
   JsonObject,
@@ -131,10 +135,13 @@ const nonEmpty = (value: unknown, max: number): string | null => {
   return trimmed.length >= 1 && trimmed.length <= max ? trimmed : null;
 };
 
+type WarningData = NonNullable<DesignWarning['data']>;
+
 class Warnings {
   readonly list: DesignWarning[] = [];
-  add(code: string, field: string | undefined, message: string): void {
-    this.list.push(field === undefined ? { code, message } : { code, field, message });
+  /** `data` only when given, so every warning without facts keeps today's exact shape. */
+  add(code: string, field: string | undefined, message: string, data?: WarningData): void {
+    this.list.push({ code, ...(field === undefined ? {} : { field }), message, ...(data === undefined ? {} : { data }) });
   }
 }
 
@@ -250,7 +257,177 @@ const parseScreen = (value: unknown, index: number, viewportIds: ReadonlySet<str
       screen.direction = mark;
     }
   }
+  // `null` is the agent saying "none" (flow rows A11): no mark, no warning.
+  if (has(value, 'flow') && value.flow !== null) {
+    const name = parseFlowName(value.flow);
+    if (name === null) {
+      warnings.add(FLOW_WARNING_CODES.invalid, `${field}.flow`, flowProblemSentence('invalid', { screen: id }), { screen: id });
+    } else {
+      screen.flow = { key: flowKeyOf(name), name };
+    }
+  }
   return screen;
+};
+
+// ---- Flow marks (documentation/specs/flow-rows-technical.md §2) ----
+
+/**
+ * Characters a flow name may never hold: C0, DEL and C1 controls; the soft hyphen; the combining
+ * grapheme joiner; the Arabic letter mark; the Mongolian vowel separator; the zero-width space,
+ * joiners and the LRM/RLM marks; the line and paragraph separators, the bidi embeddings and
+ * overrides; the word joiner, invisible operators, bidi isolates and deprecated format characters;
+ * the Hangul filler; the variation selectors; the BOM (zero-width no-break space); the halfwidth
+ * Hangul filler; the interlinear annotation characters; and the tag characters. Written as escapes
+ * on purpose: a raw one here would be invisible in review. A name with any of these is refused, not
+ * cleaned, so two flows can never look alike and a name can never reorder the text around it. The
+ * `u` flag puts the tag range (above the BMP) in the class; `.test` stays stateless (no `g` flag).
+ */
+export const FLOW_NAME_FORBIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\u{e0000}-\u{e007f}]/u;
+
+/**
+ * A flow name's display form, or `null` when the value is not one: a string, trimmed, every
+ * whitespace run collapsed to one space, 1..`FLOW_NAME_MAX` long, with no `FLOW_NAME_FORBIDDEN`
+ * character anywhere (checked before trimming, so a trailing newline is refused too).
+ */
+export const parseFlowName = (value: unknown): string | null => {
+  if (typeof value !== 'string' || FLOW_NAME_FORBIDDEN.test(value)) return null;
+  const name = value.trim().replace(/\s+/g, ' ');
+  return name.length >= 1 && name.length <= FLOW_NAME_MAX ? name : null;
+};
+
+/** The key steps group by: case and Unicode composition ignored (no locale, so every machine agrees). */
+export const flowKeyOf = (name: string): string => name.normalize('NFC').toLowerCase();
+
+/** The design's viewports, in design order, that every screen shows (`screen.viewports` absent = all). */
+export const sharedViewports = (screens: readonly Pick<Screen, 'viewports'>[], viewports: readonly Viewport[]): Viewport[] =>
+  viewports.filter((viewport) => screens.every((screen) => screen.viewports === undefined || screen.viewports.includes(viewport.id)));
+
+/** The flows of a screen list by key: groups in order of first appearance, steps in list order. */
+export const flowGroups = (screens: readonly Screen[]): { key: string; name: string; steps: Screen[] }[] => {
+  const groups = new Map<string, { key: string; name: string; steps: Screen[] }>();
+  for (const screen of screens) {
+    const mark = screen.flow;
+    if (mark === undefined) continue;
+    const group = groups.get(mark.key);
+    if (group === undefined) groups.set(mark.key, { key: mark.key, name: mark.name, steps: [screen] });
+    else group.steps.push(screen);
+  }
+  return [...groups.values()];
+};
+
+/** The design.json warning code of each flow problem (the check maps them back with `flowProblemOf`). */
+export const FLOW_WARNING_CODES: Readonly<Record<FlowProblem, string>> = Object.freeze({
+  invalid: 'invalid-flow',
+  'single-step': 'flow-single-step',
+  'too-long': 'flow-too-long',
+  'on-direction': 'flow-on-direction',
+  split: 'flow-split',
+  'no-shared-size': 'flow-no-shared-size',
+  paused: 'flow-paused',
+});
+
+const FLOW_PROBLEM_BY_CODE: ReadonlyMap<string, FlowProblem> = new Map(
+  // Safe: the keys of FLOW_WARNING_CODES are exactly the FlowProblem union (its Record type).
+  (Object.entries(FLOW_WARNING_CODES) as [FlowProblem, string][]).map(([problem, code]) => [code, problem]),
+);
+
+/** The flow problem a warning code names, or `null` for any other code. */
+export const flowProblemOf = (code: string): FlowProblem | null => FLOW_PROBLEM_BY_CODE.get(code) ?? null;
+
+/**
+ * The plain sentence for a flow problem, shared by the design-warnings band and the check so both
+ * say the same words. A `"` in the name becomes `'` (the name sits inside quotes); a missing fact
+ * reads as `?`.
+ */
+export const flowProblemSentence = (problem: FlowProblem, facts: WarningData): string => {
+  const screen = facts.screen ?? '?';
+  const name = facts.name === undefined ? '?' : facts.name.replace(/"/g, "'");
+  const count = facts.count === undefined ? '?' : String(facts.count);
+  switch (problem) {
+    case 'invalid':
+      return `Screen "${screen}" has a flow mark Design Chamber can't read, so it shows as a normal screen.`;
+    case 'single-step':
+      return `Flow "${name}" has only one screen, so it shows as a normal screen. Add the other steps or remove the mark.`;
+    case 'too-long':
+      return `Flow "${name}" has ${count} steps. Design Chamber shows the first ${FLOW_STEPS_MAX} as the flow and the rest as normal screens.`;
+    case 'on-direction':
+      return `Screen "${screen}" is a direction, so its flow mark is ignored. Put the flow mark on the original screen only.`;
+    case 'split':
+      return `The steps of flow "${name}" are not next to each other in screens. The wall draws them together where the first step is.`;
+    case 'no-shared-size':
+      return `The steps of flow "${name}" have no device size in common, so they show as normal screens.`;
+    case 'paused':
+      return `Flow "${name}" shows as separate rows while screen "${screen}" has directions. It comes back when the user keeps one.`;
+  }
+};
+
+/**
+ * The list-wide flow rules (§2.3), after `validateDirections` so only valid direction marks count.
+ * A flow mark stays only on a step of a valid flow: never on a direction, 2..`FLOW_STEPS_MAX`
+ * steps (the rest are normal screens), at least one viewport every step shows. Split and paused
+ * flows keep their marks and get a note. Every consumer then just groups by key.
+ */
+const validateFlows = (
+  rawById: ReadonlyMap<string, { entry: Rec; index: number }>,
+  screens: Screen[],
+  viewports: readonly Viewport[],
+  warnings: Warnings,
+): void => {
+  const fieldOf = (id: string): string => {
+    const raw = rawById.get(id);
+    return raw === undefined ? 'screens.flow' : `screens[${raw.index}].flow`;
+  };
+  const warn = (problem: FlowProblem, at: Screen, facts: WarningData): void => {
+    warnings.add(FLOW_WARNING_CODES[problem], fieldOf(at.id), flowProblemSentence(problem, facts), facts);
+  };
+
+  // 1. A direction is never a step: drop its mark first, so the groups below never count it.
+  for (const screen of screens) {
+    if (screen.flow === undefined || screen.direction === undefined) continue;
+    warn('on-direction', screen, { screen: screen.id, name: screen.flow.name });
+    delete screen.flow;
+  }
+
+  const position = new Map(screens.map((screen, index) => [screen.id, index]));
+  const directionRoots = new Set<string>();
+  for (const screen of screens) if (screen.direction !== undefined) directionRoots.add(screen.direction.of);
+
+  // 2. Each flow, by key, in order of first appearance.
+  for (const group of flowGroups(screens)) {
+    const first = group.steps[0];
+    if (first === undefined) continue;
+    // flowGroups takes the name from the first step, so the title is its spelling.
+    const { name } = group;
+    if (group.steps.length < FLOW_STEPS_MIN) {
+      warn('single-step', first, { screen: first.id, name });
+      for (const screen of group.steps) delete screen.flow;
+      continue;
+    }
+    let steps = group.steps;
+    if (steps.length > FLOW_STEPS_MAX) {
+      warn('too-long', first, { screen: first.id, name, count: steps.length });
+      for (const screen of steps.slice(FLOW_STEPS_MAX)) delete screen.flow;
+      steps = steps.slice(0, FLOW_STEPS_MAX);
+    }
+    if (sharedViewports(steps, viewports).length === 0) {
+      warn('no-shared-size', first, { screen: first.id, name });
+      for (const screen of steps) delete screen.flow;
+      continue;
+    }
+    // Every step carries the row's title (the first step's spelling); the key already matched.
+    for (const screen of steps) screen.flow = { key: group.key, name };
+
+    const kept = new Set(steps.map((screen) => screen.id));
+    const last = steps[steps.length - 1] ?? first;
+    const from = position.get(first.id) ?? 0;
+    const to = position.get(last.id) ?? from;
+    // A direction row between two steps is drawn with its original, so it does not split the flow.
+    const split = screens.slice(from, to + 1).some((screen) => !kept.has(screen.id) && screen.direction === undefined);
+    if (split) warn('split', first, { screen: first.id, name });
+
+    const paused = steps.find((screen) => directionRoots.has(screen.id));
+    if (paused !== undefined) warn('paused', paused, { screen: paused.id, name });
+  }
 };
 
 // ---- Direction marks (Phase 2 §6.1) ----
@@ -387,6 +564,7 @@ const parseScreens = (raw: Rec, kind: DesignKind, viewports: Viewport[], warning
     result.length = SCREENS_MAX;
   }
   validateDirections(rawById, result, warnings);
+  validateFlows(rawById, result, viewports, warnings);
   return result;
 };
 

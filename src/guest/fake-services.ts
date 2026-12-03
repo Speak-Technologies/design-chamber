@@ -47,10 +47,10 @@ import {
   type UndoEditResponse,
 } from '../shared/api.ts';
 import { CHIP_PROVIDER_ID, type AgentSkillStatus, type ChangeEvent, type ChangeKind, type Comment, type DesignJson, type DesignKind, type DesignSummary, type HandEdit, type HandEditBase, type LooseHtmlFile, type Outbox, type Preset, type Screen, type SystemDefaultSetting, type SystemPinSetting, type VersionSummary, type Viewport } from '../shared/types.ts';
-import { CHANGES_RING_SIZE, EDIT_ID_PATTERN, FOLDER_DESIGNS_MAX, HAND_EDITS_LEDGER_MAX, HAND_EDIT_QUOTE_MAX, LOOSE_LIST_MAX, SCREENS_MAX, SLUG_PATTERN, SYSTEM_ID_PATTERN, STATUS_ROWS_MAX, TEXT_EDIT_MAX, USER_EDIT_COALESCE_MS, USER_UNDO_KEEP } from '../shared/limits.ts';
+import { CHANGES_RING_SIZE, EDIT_ID_PATTERN, FLOW_STEPS_MAX, FOLDER_DESIGNS_MAX, HAND_EDITS_LEDGER_MAX, HAND_EDIT_QUOTE_MAX, LOOSE_LIST_MAX, SCREENS_MAX, SLUG_PATTERN, SYSTEM_ID_PATTERN, STATUS_ROWS_MAX, TEXT_EDIT_MAX, USER_EDIT_COALESCE_MS, USER_UNDO_KEEP } from '../shared/limits.ts';
 import { sameDirectory } from '../shared/path-compare.ts';
 import { ENTRY_FILE, screenFileOf } from '../shared/design-json.ts';
-import { copyTitle, describeMove, directionGroups, freeCopyId, SCREEN_LIST_STALE_MESSAGE, SCREENS_CAP_MESSAGE } from '../shared/screen-ops.ts';
+import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, SCREEN_LIST_STALE_MESSAGE, SCREENS_CAP_MESSAGE } from '../shared/screen-ops.ts';
 import { clip, oneLine } from '../shared/agent/context.ts';
 import { mentionUrlOf } from '../shared/agent/mention.ts';
 import { settingsSystemsView } from '../shared/systems.ts';
@@ -549,9 +549,16 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         // Safe: the check above proved `order` is exactly the listed ids, so every find hits.
         const newScreens = order.map((id) => current.find((s) => s.id === id) as Screen);
         const titleOf = (id: string): string => current.find((s) => s.id === id)?.title ?? id;
-        const move = describeMove(ids, order);
-        const label = move === null ? 'Screens reordered' : move.above === null ? `Moved ${titleOf(move.moved)} to the end` : `Moved ${titleOf(move.moved)} above ${titleOf(move.above)}`;
-        const ledger: HandEditBody = move === null ? { kind: 'reorder-many', order: order.map(titleOf) } : { kind: 'reorder', moved: titleOf(move.moved), above: move.above === null ? null : titleOf(move.above) };
+        // As the service: a flow row moves as one and is named "the <name> flow".
+        const flows = flowRowGroups(current);
+        const move = describeMove(collapseFlowSteps(ids, flows), collapseFlowSteps(order, flows));
+        const flowNameOf = new Map(flows.flatMap((group) => (group.steps[0] === undefined ? [] : [[group.steps[0].id, group.name] as const])));
+        const rowName = (id: string): string => {
+          const flow = flowNameOf.get(id);
+          return flow === undefined ? titleOf(id) : `the ${flow} flow`;
+        };
+        const label = move === null ? 'Screens reordered' : move.above === null ? `Moved ${rowName(move.moved)} to the end` : `Moved ${rowName(move.moved)} above ${rowName(move.above)}`;
+        const ledger: HandEditBody = move === null ? { kind: 'reorder-many', order: order.map(titleOf) } : { kind: 'reorder', moved: rowName(move.moved), above: move.above === null ? null : rowName(move.above) };
         return { label, ledger, reason: 'user-edit', files: {}, screens: newScreens, touched: ['design.json'], stamps: { screens: fakeHash(JSON.stringify(newScreens)) } };
       }
       case 'duplicate': {
@@ -560,6 +567,11 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         const source = entry.design.screens.find((s) => s.id === id);
         if (!source) throw new FakeHttpError('bad-request', BAD_EDIT);
         if (entry.design.screens.length >= SCREENS_MAX) throw new FakeHttpError('invalid', SCREENS_CAP_MESSAGE);
+        // As the service: only a step's copy joins its flow (the next step), up to the step cap.
+        const mark = source.flow;
+        if (mark !== undefined && flowGroups(entry.design.screens).some((group) => group.key === mark.key && group.steps.length >= FLOW_STEPS_MAX)) {
+          throw new FakeHttpError('invalid', FLOW_CAP_MESSAGE);
+        }
         const sourceText = entry.files[source.file];
         if (sourceText === undefined) throw new FakeHttpError('invalid', 'Nothing to copy until the agent writes this screen.');
         const file = fileStampOf(body.file);
@@ -574,6 +586,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         const copyFile = screenFileOf(copyId);
         const copy: Screen = { ...source, id: copyId, title, file: copyFile };
         delete copy.direction;
+        if (mark === undefined) delete copy.flow;
         const at = entry.design.screens.findIndex((s) => s.id === id);
         const newScreens = [...entry.design.screens.slice(0, at + 1), copy, ...entry.design.screens.slice(at + 1)];
         return {

@@ -3,8 +3,9 @@ import { symlink } from 'node:fs/promises';
 import { test } from 'node:test';
 
 import { docHygiene, entryKeyOf, runStaticChecks, screenSetFindings, tokenFindings, tweakFindings } from '../../../src/service/check/static.ts';
-import { parseDesignJsonText } from '../../../src/shared/design-json.ts';
-import type { Tweak } from '../../../src/shared/types.ts';
+import { findingMessage, withMessage } from '../../../src/shared/checks.ts';
+import { flowProblemOf, parseDesignJsonText } from '../../../src/shared/design-json.ts';
+import type { FlowProblem, Tweak } from '../../../src/shared/types.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 
 const GOOD = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Home</title></head><body><p>Hi</p></body></html>';
@@ -240,4 +241,108 @@ test('runStaticChecks: the per-code cap keeps at most five broken-knob findings'
   const dir = await tmp.writeDesign('many-broken', { 'design.json': designJson({ tweaks: knobs }), 'tokens.css': ':root{--other:1}', 'screens/home.html': GOOD });
   const run = await runStaticChecks(dir, 10_000);
   assert.equal(run.findings.filter((finding) => finding.code === 'tweak-broken').length, 5);
+});
+
+// ---- Flow rows (documentation/specs/flow-rows-technical.md §6.6) ----
+
+const LAPTOP = { id: 'laptop', label: 'Laptop', width: 1280, height: 800 };
+const PHONE = { id: 'phone', label: 'Phone', width: 390, height: 844 };
+const flowScreen = (id: string, flow: unknown, extra: Record<string, unknown> = {}): Record<string, unknown> =>
+  ({ id, title: id, file: `screens/${id}.html`, flow, ...extra });
+const plainScreen = (id: string): Record<string, unknown> => ({ id, title: id, file: `screens/${id}.html` });
+const directionScreen = (id: string, of: string, letter: string, extra: Record<string, unknown> = {}): Record<string, unknown> =>
+  ({ id, title: id, file: `screens/${id}.html`, direction: { of, letter, name: `Option ${letter}` }, ...extra });
+
+/** Run the static check on a design and parse the same text for its warnings, so the two can be compared. */
+const flowRun = async (dir: string, designObj: Record<string, unknown>, slug: string) => {
+  const run = await runStaticChecks(dir, 10_000);
+  const { warnings } = parseDesignJsonText(JSON.stringify(designObj), { kind: 'canvas', fallbackTitle: slug, fallbackTime: new Date(0).toISOString() });
+  return { run, warnings };
+};
+
+test('runStaticChecks: each flow warning becomes a design-json-flow finding with the same sentence', async (t) => {
+  const tmp = await useTmpRoot(t);
+  // One design per problem, so the five-per-code cap never drops one of them.
+  const cases: { slug: string; problem: FlowProblem; screens: Record<string, unknown>[]; viewports?: Record<string, unknown>[] }[] = [
+    { slug: 'flow-invalid', problem: 'invalid', screens: [flowScreen('cart', 42)] },
+    { slug: 'flow-single', problem: 'single-step', screens: [flowScreen('cart', 'Checkout')] },
+    { slug: 'flow-long', problem: 'too-long', screens: Array.from({ length: 13 }, (_, i) => flowScreen(`s${i}`, 'Checkout')) },
+    {
+      slug: 'flow-on-direction',
+      problem: 'on-direction',
+      screens: [flowScreen('cart', 'Checkout'), flowScreen('shipping', 'Checkout'), directionScreen('cart-a', 'cart', 'A', { flow: 'Checkout' })],
+    },
+    { slug: 'flow-split', problem: 'split', screens: [flowScreen('cart', 'Checkout'), plainScreen('account'), flowScreen('shipping', 'Checkout')] },
+    {
+      slug: 'flow-no-size',
+      problem: 'no-shared-size',
+      viewports: [LAPTOP, PHONE],
+      screens: [flowScreen('cart', 'Checkout', { viewports: ['laptop'] }), flowScreen('shipping', 'Checkout', { viewports: ['phone'] })],
+    },
+    {
+      slug: 'flow-paused',
+      problem: 'paused',
+      screens: [flowScreen('cart', 'Checkout'), flowScreen('shipping', 'Checkout'), directionScreen('cart-a', 'cart', 'A')],
+    },
+  ];
+  for (const c of cases) {
+    const designObj = designJson({ screens: c.screens, ...(c.viewports ? { viewports: c.viewports } : {}) });
+    const dir = await tmp.writeDesign(c.slug, { 'design.json': designObj });
+    const { run, warnings } = await flowRun(dir, designObj, c.slug);
+    const flowWarnings = warnings.filter((warning) => flowProblemOf(warning.code) !== null);
+    assert.ok(flowWarnings.length >= 1, `${c.slug}: expected a flow warning`);
+    const flowFindings = run.findings.filter((finding) => finding.code === 'design-json-flow');
+    // Every flow warning has a finding that says exactly the same words, with the problem as a param.
+    for (const warning of flowWarnings) {
+      const match = flowFindings.find((finding) => findingMessage(finding) === warning.message);
+      assert.ok(match, `${c.slug}: no finding says "${warning.message}"`);
+      assert.equal(match.params?.flow, flowProblemOf(warning.code), c.slug);
+      assert.equal(match.file, 'design.json', c.slug);
+      assert.equal(match.viewport, null, c.slug);
+    }
+    // The problem this case is about is present, and split / paused read as notes, the rest as warnings.
+    assert.ok(flowFindings.some((finding) => finding.params?.flow === c.problem), `${c.slug}: missing ${c.problem}`);
+    for (const finding of flowFindings) {
+      const expected = finding.params?.flow === 'split' || finding.params?.flow === 'paused' ? 'info' : 'warning';
+      assert.equal(withMessage(finding).severity, expected, `${c.slug}: ${finding.params?.flow}`);
+    }
+  }
+});
+
+test('runStaticChecks: a flow finding carries the screen, the cleaned name and the step count', async (t) => {
+  const tmp = await useTmpRoot(t);
+  const screens = Array.from({ length: 13 }, (_, i) => flowScreen(`s${i}`, '  Check   out  '));
+  const designObj = designJson({ screens });
+  const dir = await tmp.writeDesign('flow-facts', { 'design.json': designObj });
+  const { run } = await flowRun(dir, designObj, 'flow-facts');
+  const finding = run.findings.find((f) => f.code === 'design-json-flow' && f.params?.flow === 'too-long');
+  assert.ok(finding);
+  assert.equal(finding.screen, 's0');
+  assert.equal(finding.params?.flowName, 'Check out');
+  assert.equal(finding.params?.count, 13);
+});
+
+test('runStaticChecks: a non-flow design.json warning still maps to design-json-field', async (t) => {
+  const tmp = await useTmpRoot(t);
+  // An invalid viewport (an ignored field) beside a single-step flow: the two must not be confused.
+  const designObj = designJson({
+    viewports: [{ id: 'laptop', width: 'wide', height: 800 }],
+    screens: [flowScreen('cart', 'Checkout')],
+  });
+  const dir = await tmp.writeDesign('flow-and-field', { 'design.json': designObj });
+  const { run } = await flowRun(dir, designObj, 'flow-and-field');
+  const field = run.findings.filter((finding) => finding.code === 'design-json-field');
+  assert.ok(field.length >= 1, 'the invalid viewport is an ignored field');
+  assert.ok(field.every((finding) => finding.params?.field !== undefined));
+  assert.ok(run.findings.some((finding) => finding.code === 'design-json-flow' && finding.params?.flow === 'single-step'));
+  // The flow warning is never reported as an ignored field.
+  assert.ok(!field.some((finding) => finding.params?.field?.endsWith('.flow')));
+});
+
+test('runStaticChecks: the per-code cap keeps at most five flow findings', async (t) => {
+  const tmp = await useTmpRoot(t);
+  const screens = Array.from({ length: 7 }, (_, i) => flowScreen(`s${i}`, `Flow ${i}`));
+  const dir = await tmp.writeDesign('many-flows', { 'design.json': designJson({ screens }) });
+  const run = await runStaticChecks(dir, 10_000);
+  assert.equal(run.findings.filter((finding) => finding.code === 'design-json-flow').length, 5);
 });

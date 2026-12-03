@@ -17,6 +17,8 @@ import {
   zoomAt,
   zoomBy,
   type Camera,
+  type WallLayout,
+  type WallRow,
   type WallScreen,
 } from '../../src/guest/camera.ts';
 import { ARTBOARD_LABEL_HEIGHT, CAMERA_SCALE_MAX, CAMERA_SCALE_MIN, WALL_GAP } from '../../src/shared/limits.ts';
@@ -394,4 +396,183 @@ test('layoutWall: directionColumns below 1 clamps to one cell per line; a non-nu
   }
   const nan = layoutWall(rows, [LAPTOP, PHONE], { directionColumns: Number.NaN });
   assert.deepEqual(nan.artboards.map((artboard) => [artboard.line, artboard.col]), [[0, 0], [0, 1], [0, 2]]);
+});
+
+// ---- Flow rows (documentation/specs/flow-rows-technical.md §3.2) ----
+
+const FLOW_STEPS: WallScreen[] = [
+  { id: 'cart', title: 'Cart' },
+  { id: 'shipping', title: 'Shipping' },
+  // A step's own viewport subset never hides it: the flow is read at one size, like a direction row.
+  { id: 'payment', title: 'Payment', viewports: ['laptop'] },
+  { id: 'done', title: 'Done' },
+];
+
+test('layoutWall: a flow row is one line at its own viewport, with and without directionColumns', () => {
+  const ids = FLOW_STEPS.map((one) => one.id);
+  const cellStep = 390 + WALL_GAP;
+  const rowStep = ARTBOARD_LABEL_HEIGHT + 844 + WALL_GAP;
+  for (const columns of [2, undefined]) {
+    const layout = layoutWall(
+      [{ flow: { steps: FLOW_STEPS }, viewport: PHONE }, { id: 'next', title: 'Next' }],
+      [LAPTOP, PHONE],
+      { directionColumns: columns },
+    );
+    const cells = layout.artboards.filter((artboard) => artboard.row === 0);
+    assert.equal(cells.length, 4, `columns ${columns}`);
+    cells.forEach((cell, index) => {
+      assert.equal(cell.id, `${ids[index]}@phone`, `cell ${index} id`);
+      assert.equal(cell.screen, ids[index]);
+      assert.equal(cell.line, 0, `cell ${index} line`);
+      assert.equal(cell.col, index, `cell ${index} col`);
+      assert.deepEqual(cell.viewport, PHONE);
+      assert.deepEqual(cell.label, { x: index * cellStep, y: 0, width: 390, height: ARTBOARD_LABEL_HEIGHT });
+      assert.deepEqual(cell.frame, { x: index * cellStep, y: ARTBOARD_LABEL_HEIGHT, width: 390, height: 844 });
+    });
+    // The row advances by one line (label + 844 + gap) and takes one row index; the next screen row follows.
+    const next = layout.artboards.find((artboard) => artboard.id === 'next@laptop');
+    assert.ok(next);
+    assert.equal(next.row, 1);
+    assert.equal(next.label.y, rowStep);
+    assert.deepEqual(layout.bounds, {
+      x: 0,
+      y: 0,
+      width: Math.max(4 * cellStep - WALL_GAP, 1280 + WALL_GAP + 390),
+      height: rowStep + ARTBOARD_LABEL_HEIGHT + 844,
+    });
+  }
+});
+
+test('layoutWall: a 12-step flow stays on one line even on the rail', () => {
+  const steps: WallScreen[] = Array.from({ length: 12 }, (_, n) => ({ id: `s${n}`, title: `Step ${n + 1}` }));
+  const layout = layoutWall([{ flow: { steps }, viewport: LAPTOP }], [LAPTOP, PHONE], { directionColumns: 2 });
+  assert.equal(layout.artboards.length, 12);
+  layout.artboards.forEach((cell, index) => {
+    assert.equal(cell.row, 0);
+    assert.equal(cell.line, 0);
+    assert.equal(cell.col, index);
+    assert.equal(cell.frame.x, index * (1280 + WALL_GAP));
+    assert.equal(cell.frame.y, ARTBOARD_LABEL_HEIGHT);
+  });
+  assert.deepEqual(layout.bounds, { x: 0, y: 0, width: 12 * (1280 + WALL_GAP) - WALL_GAP, height: ARTBOARD_LABEL_HEIGHT + 800 });
+});
+
+test('layoutWall: screen rows, flow rows, direction rows and the ghost share one row counter and y cursor', () => {
+  const layout = layoutWall(
+    [
+      { id: 'home', title: 'Home' },
+      { flow: { steps: [{ id: 'cart', title: 'Cart' }, { id: 'shipping', title: 'Shipping' }] }, viewport: PHONE },
+      {
+        group: {
+          of: { id: 'checkout', title: 'Checkout' },
+          members: [
+            { id: 'checkout-a', title: 'Checkout, a' },
+            { id: 'checkout-b', title: 'Checkout, b' },
+          ],
+        },
+        viewport: LAPTOP,
+      },
+      { id: 'pricing', title: 'Pricing' },
+    ],
+    [LAPTOP, PHONE],
+    { directionColumns: 2, ghost: { width: 1280, height: 240 } },
+  );
+  // Row 0: home (phone-tall). Row 1: the flow at phone, one line. Row 2: the direction grid, two lines at laptop. Row 3: pricing.
+  const flowTop = ROW_STEP;
+  const flowCells = layout.artboards.filter((artboard) => artboard.row === 1);
+  assert.deepEqual(
+    flowCells.map((artboard) => [artboard.id, artboard.line, artboard.col, artboard.frame.x, artboard.frame.y]),
+    [
+      ['cart@phone', 0, 0, 0, flowTop + ARTBOARD_LABEL_HEIGHT],
+      ['shipping@phone', 0, 1, 390 + WALL_GAP, flowTop + ARTBOARD_LABEL_HEIGHT],
+    ],
+  );
+  const groupTop = flowTop + ARTBOARD_LABEL_HEIGHT + 844 + WALL_GAP;
+  const groupLineStep = ARTBOARD_LABEL_HEIGHT + 800 + WALL_GAP;
+  const groupCells = layout.artboards.filter((artboard) => artboard.row === 2);
+  assert.deepEqual(
+    groupCells.map((artboard) => [artboard.id, artboard.line, artboard.col]),
+    [
+      ['checkout@laptop', 0, 0],
+      ['checkout-a@laptop', 0, 1],
+      ['checkout-b@laptop', 1, 0],
+    ],
+  );
+  assert.equal(groupCells[0]?.frame.y, groupTop + ARTBOARD_LABEL_HEIGHT);
+  const pricing = layout.artboards.find((artboard) => artboard.id === 'pricing@phone');
+  assert.ok(pricing);
+  assert.equal(pricing.row, 3);
+  assert.equal(pricing.label.y, groupTop + groupLineStep * 2);
+  assert.deepEqual(layout.ghost, {
+    kind: 'ghost',
+    row: 4,
+    box: { x: 0, y: groupTop + groupLineStep * 2 + ROW_STEP, width: 1280, height: 240 },
+  });
+  assert.deepEqual(layout.bounds, {
+    x: 0,
+    y: 0,
+    width: (1280 + WALL_GAP) + 1280,
+    height: groupTop + groupLineStep * 2 + ROW_STEP + 240,
+  });
+});
+
+// The exact output of the pre-flow implementation (captured at 722472e, before §3.2 landed): a wall
+// without flow rows must keep every coordinate, row, col, line and bound it drew then.
+const TODAY_PLAIN: WallLayout = {
+  artboards: [
+    { id: 'home@laptop', screen: 'home', screenTitle: 'Home', viewport: LAPTOP, row: 0, col: 0, line: 0, label: { x: 0, y: 0, width: 1280, height: 28 }, frame: { x: 0, y: 28, width: 1280, height: 800 } },
+    { id: 'home@phone', screen: 'home', screenTitle: 'Home', viewport: PHONE, row: 0, col: 1, line: 0, label: { x: 1376, y: 0, width: 390, height: 28 }, frame: { x: 1376, y: 28, width: 390, height: 844 } },
+    { id: 'pricing@laptop', screen: 'pricing', screenTitle: 'Pricing', viewport: LAPTOP, row: 1, col: 0, line: 0, label: { x: 0, y: 968, width: 1280, height: 28 }, frame: { x: 0, y: 996, width: 1280, height: 800 } },
+    { id: 'pricing@phone', screen: 'pricing', screenTitle: 'Pricing', viewport: PHONE, row: 1, col: 1, line: 0, label: { x: 1376, y: 968, width: 390, height: 28 }, frame: { x: 1376, y: 996, width: 390, height: 844 } },
+  ],
+  bounds: { x: 0, y: 0, width: 1766, height: 1840 },
+};
+
+const TODAY_MIXED: WallRow[] = [
+  { id: 'home', title: 'Home' },
+  {
+    group: {
+      of: { id: 'checkout', title: 'Checkout' },
+      members: [
+        { id: 'checkout-a', title: 'Checkout, a' },
+        { id: 'checkout-b', title: 'Checkout, b' },
+      ],
+    },
+    viewport: LAPTOP,
+  },
+  { id: 'pricing', title: 'Pricing' },
+];
+
+const TODAY_RAIL: WallLayout = {
+  artboards: [
+    { id: 'home@laptop', screen: 'home', screenTitle: 'Home', viewport: LAPTOP, row: 0, col: 0, line: 0, label: { x: 0, y: 0, width: 1280, height: 28 }, frame: { x: 0, y: 28, width: 1280, height: 800 } },
+    { id: 'home@phone', screen: 'home', screenTitle: 'Home', viewport: PHONE, row: 0, col: 1, line: 0, label: { x: 1376, y: 0, width: 390, height: 28 }, frame: { x: 1376, y: 28, width: 390, height: 844 } },
+    { id: 'checkout@laptop', screen: 'checkout', screenTitle: 'Checkout', viewport: LAPTOP, row: 1, col: 0, line: 0, label: { x: 0, y: 968, width: 1280, height: 28 }, frame: { x: 0, y: 996, width: 1280, height: 800 } },
+    { id: 'checkout-a@laptop', screen: 'checkout-a', screenTitle: 'Checkout, a', viewport: LAPTOP, row: 1, col: 1, line: 0, label: { x: 1376, y: 968, width: 1280, height: 28 }, frame: { x: 1376, y: 996, width: 1280, height: 800 } },
+    { id: 'checkout-b@laptop', screen: 'checkout-b', screenTitle: 'Checkout, b', viewport: LAPTOP, row: 1, col: 0, line: 1, label: { x: 0, y: 1892, width: 1280, height: 28 }, frame: { x: 0, y: 1920, width: 1280, height: 800 } },
+    { id: 'pricing@laptop', screen: 'pricing', screenTitle: 'Pricing', viewport: LAPTOP, row: 2, col: 0, line: 0, label: { x: 0, y: 2816, width: 1280, height: 28 }, frame: { x: 0, y: 2844, width: 1280, height: 800 } },
+    { id: 'pricing@phone', screen: 'pricing', screenTitle: 'Pricing', viewport: PHONE, row: 2, col: 1, line: 0, label: { x: 1376, y: 2816, width: 390, height: 28 }, frame: { x: 1376, y: 2844, width: 390, height: 844 } },
+  ],
+  ghost: { kind: 'ghost', row: 3, box: { x: 0, y: 3784, width: 1280, height: 240 } },
+  bounds: { x: 0, y: 0, width: 2656, height: 4024 },
+};
+
+const TODAY_PAGE: WallLayout = {
+  artboards: [
+    { id: 'home@laptop', screen: 'home', screenTitle: 'Home', viewport: LAPTOP, row: 0, col: 0, line: 0, label: { x: 0, y: 0, width: 1280, height: 28 }, frame: { x: 0, y: 28, width: 1280, height: 800 } },
+    { id: 'home@phone', screen: 'home', screenTitle: 'Home', viewport: PHONE, row: 0, col: 1, line: 0, label: { x: 1376, y: 0, width: 390, height: 28 }, frame: { x: 1376, y: 28, width: 390, height: 844 } },
+    { id: 'checkout@laptop', screen: 'checkout', screenTitle: 'Checkout', viewport: LAPTOP, row: 1, col: 0, line: 0, label: { x: 0, y: 968, width: 1280, height: 28 }, frame: { x: 0, y: 996, width: 1280, height: 800 } },
+    { id: 'checkout-a@laptop', screen: 'checkout-a', screenTitle: 'Checkout, a', viewport: LAPTOP, row: 1, col: 1, line: 0, label: { x: 1376, y: 968, width: 1280, height: 28 }, frame: { x: 1376, y: 996, width: 1280, height: 800 } },
+    { id: 'checkout-b@laptop', screen: 'checkout-b', screenTitle: 'Checkout, b', viewport: LAPTOP, row: 1, col: 2, line: 0, label: { x: 2752, y: 968, width: 1280, height: 28 }, frame: { x: 2752, y: 996, width: 1280, height: 800 } },
+    { id: 'pricing@laptop', screen: 'pricing', screenTitle: 'Pricing', viewport: LAPTOP, row: 2, col: 0, line: 0, label: { x: 0, y: 1892, width: 1280, height: 28 }, frame: { x: 0, y: 1920, width: 1280, height: 800 } },
+    { id: 'pricing@phone', screen: 'pricing', screenTitle: 'Pricing', viewport: PHONE, row: 2, col: 1, line: 0, label: { x: 1376, y: 1892, width: 390, height: 28 }, frame: { x: 1376, y: 1920, width: 390, height: 844 } },
+  ],
+  ghost: { kind: 'ghost', row: 3, box: { x: 0, y: 2860, width: 1280, height: 240 } },
+  bounds: { x: 0, y: 0, width: 4032, height: 3100 },
+};
+
+test('layoutWall: walls without flows lay out exactly as before the flow row (deep-equal against captured output)', () => {
+  assert.deepEqual(layoutWall(SCREENS, [LAPTOP, PHONE]), TODAY_PLAIN);
+  assert.deepEqual(layoutWall(TODAY_MIXED, [LAPTOP, PHONE], { directionColumns: 2, ghost: { width: 1280, height: 240 } }), TODAY_RAIL);
+  assert.deepEqual(layoutWall(TODAY_MIXED, [LAPTOP, PHONE], { ghost: { width: 1280, height: 240 } }), TODAY_PAGE);
 });

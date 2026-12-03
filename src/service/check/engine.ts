@@ -2,18 +2,21 @@
 // checks, then (when a browser exists and the caller wants it) rendering, then the report and its
 // PNGs on disk. The CLI and the service's "Check rendering" job both call `runCheck`.
 
-import { mkdtemp, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
 import { CHECK_ARTBOARDS_MAX, CHECK_STATIC_BUDGET_MS } from '../../shared/limits.ts';
 import type { ArtboardCheck, CheckBrowser, CheckFindingData, CheckReport, DesignJson, RenderCheckState, Viewport } from '../../shared/types.ts';
+import { NO_CHOICES, planWall, wallRowPlans } from '../../shared/wall-rows.ts';
 import { BundleMissingEntry, BundleTooLarge, bundleDocument, createLiveFileSource } from '../bundle.ts';
+import { resolvePlainTarget } from '../paths.ts';
 import { removeStaleWorkDirs, thumbWorkParent } from '../thumbnails.ts';
 import { checkBrowserArgs, launchOpenOptions, openCdp } from './cdp.ts';
 import { cleanupRuns, createRunDir, ensureChamberDir, newRunId, pngNames, pngRelOf, pngStem, reportPathOf, writeCheckReport, writePng, type CheckOwner } from './output.ts';
 import { CHECK_RUN_DEADLINE_MS, renderArtboards, type LoadedDocument, type PlannedArtboard } from './render.ts';
 import { entryKeyOf, runStaticChecks, type StaticRun } from './static.ts';
+import { composeWallPicture, planWallPicture, WALL_PICTURE_BUDGET_MS, WALL_PICTURE_FILE, WALL_PICTURE_SOURCE_BYTES_MAX, type BoardSource } from './wall-picture.ts';
 import { normalizeExternalUrl } from '../../shared/checks.ts';
 
 const WORK_PREFIX = 'dc-check-';
@@ -76,6 +79,8 @@ export type CheckRunSpace = {
   runId: string;
   workDir: string;
   savePng: (art: PlannedArtboard, slice: number, slices: number, bytes: Buffer, label?: string) => Promise<string>;
+  /** Save a named picture (the wall) into the run folder, recorded like `savePng` so `finish` keeps or drops it. */
+  savePicture: (name: string, bytes: Buffer) => Promise<string>;
   /** When the run was stopped: remove its folder and throw `CheckInterrupted` (the previous report stays). */
   checkAborted: (aborted: boolean) => Promise<void>;
   /** Keep only the PNGs the report names: drop orphans, remove an empty run folder, clean old runs. */
@@ -109,6 +114,11 @@ export const openCheckRun = async (
       const name = pngNames(stems).at(-1) ?? 'artboard.png';
       written.push(await writePng(dir, runId, name, bytes));
       return pngRelOf(runId, name);
+    },
+    savePicture: async (name, bytes) => {
+      const file = await writePng(dir, runId, name, bytes);
+      written.push(file);
+      return file;
     },
     checkAborted: async (aborted) => {
       if (!aborted) return;
@@ -147,14 +157,18 @@ export type RunCheckInput = {
   budgets?: { artboardMs?: number; runMs?: number };
   /** Test seam: replaces the render loop (so a test can see what the engine hands it). */
   render?: typeof renderArtboards;
+  /** Test seam: replaces the wall-picture plan (a legal design never overflows the bounds, so this forces `too-large`). */
+  picturePlan?: typeof planWallPicture;
 };
 
 export type RunCheckResult = {
   report: CheckReport;
   /** Absolute `check.json`, or `null` when nothing was written (`staticOnly`). */
   reportPath: string | null;
-  /** Absolute PNG paths of this run, in artboard order. */
+  /** Absolute PNG paths of this run, in artboard order (the wall picture is separate, below). */
   pngs: string[];
+  /** The wall picture's absolute path and whether its labels are small, or null when none was made. */
+  wall: { path: string; small: boolean } | null;
   design: DesignJson;
   entryCount: number;
 };
@@ -175,7 +189,7 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
   const staticRun = await runStaticChecks(designDir, CHECK_STATIC_BUDGET_MS);
   const { design, kind } = staticRun;
   const base = { version: 1 as const, slug: input.slug, kind, createdAt: input.now().toISOString(), tool: input.tool, static: { findings: staticRun.findings } };
-  const done = (report: CheckReport, reportPath: string | null, pngs: string[]): RunCheckResult => ({ report, reportPath, pngs, design, entryCount: staticRun.entries.length });
+  const done = (report: CheckReport, reportPath: string | null, pngs: string[], wall: RunCheckResult['wall']): RunCheckResult => ({ report, reportPath, pngs, wall, design, entryCount: staticRun.entries.length });
 
   if (input.screens !== undefined) {
     if (kind === 'page') throw new CheckUsageError('This design is a page, so it has no screens to pick.');
@@ -183,7 +197,7 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
       if (!design.screens.some((screen) => screen.id === id)) throw new CheckUsageError(`There is no screen "${id}" in this design.`);
     }
   }
-  if (input.staticOnly === true) return done({ ...base, render: null }, null, []);
+  if (input.staticOnly === true) return done({ ...base, render: null }, null, [], null);
 
   const planned = planArtboards({ design, entries: staticRun.entries, ...(input.screens ? { only: input.screens } : {}) });
   const plan = planned.slice(0, CHECK_ARTBOARDS_MAX);
@@ -191,8 +205,12 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
 
   if (input.browserPath === null) {
     const render = unavailableRender(staticRun.keys, planned.length);
-    return done({ ...base, render }, await writeCheckReport(designDir, { ...base, render }), []);
+    return done({ ...base, render }, await writeCheckReport(designDir, { ...base, render }), [], null);
   }
+
+  // The wall picture is a canvas-only bonus (§6.4). When it can be made, the render gives up its
+  // budget share up front so a full run still leaves the picture its 10 s under the tool's kill.
+  const pictureEligible = kind === 'canvas' && plan.length > 0;
 
   // Everything the run writes is inside the design's `.chamber/`, and lands there only through output.ts.
   const space = await openCheckRun(designDir, { now: input.now, platform: input.platform, ...(input.tmpdir !== undefined ? { tmpdir: input.tmpdir } : {}), withRunDir: plan.length > 0 });
@@ -223,7 +241,7 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
     const outcome = await (input.render ?? renderArtboards)({
       openBrowser: (launch) =>
         openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: input.platform, isRoot: input.isRoot, join: path.join }), launchOpenOptions(launch, BROWSER_START_MS)),
-      deadlineAt,
+      deadlineAt: pictureEligible ? deadlineAt - WALL_PICTURE_BUDGET_MS : deadlineAt,
       plan,
       kind,
       loadDocument,
@@ -249,6 +267,53 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
       }
     }
 
+    // The wall picture (§6.4): one overview of the whole canvas, composed from the artboards this run
+    // rendered. It never fails the run: too-large, an expired budget or a write error is one note.
+    let wall: RunCheckResult['wall'] = null;
+    let wallRel: string | undefined;
+    if (pictureEligible && !outcome.unavailable) {
+      const note = (reason: 'too-large' | 'time' | 'write'): void => {
+        findings.push({ code: 'wall-picture-failed', file: null, screen: null, viewport: null, params: { wall: reason } });
+      };
+      // Sources come only from this run's own artboards and the static entry list, never from the agent.
+      const sourceOf = (screen: string, viewport: string): BoardSource => {
+        const artboard = outcome.artboards.find((candidate) => candidate.screen === screen && candidate.viewport === viewport);
+        const first = artboard?.pngs[0];
+        if (artboard?.ok === true && first !== undefined) return { kind: 'png', rel: first };
+        if (!staticRun.entries.some((entry) => entry.screen === screen)) return { kind: 'not-written' };
+        return { kind: 'not-checked' };
+      };
+      // Contained read: refuses any link (even inside the design), caps the size before reading.
+      const readPng = async (rel: string): Promise<Buffer | null> => {
+        try {
+          const target = await resolvePlainTarget(designDir, rel.split('/'));
+          const info = await lstat(target);
+          if (info.size > WALL_PICTURE_SOURCE_BYTES_MAX) return null;
+          return await readFile(target);
+        } catch {
+          return null;
+        }
+      };
+      const rows = wallRowPlans(design.screens, planWall(design.screens, design.viewports, NO_CHOICES));
+      const picture = (input.picturePlan ?? planWallPicture)({ rows, viewports: design.viewports, sourceOf });
+      if ('error' in picture) {
+        note('too-large');
+      } else {
+        try {
+          const composed = await composeWallPicture(picture, { readPng, deadlineAt, clock: Date.now, ...(input.signal ? { signal: input.signal } : {}) });
+          if ('error' in composed) note('time');
+          else {
+            const file = await space.savePicture(WALL_PICTURE_FILE, composed);
+            wallRel = pngRelOf(space.runId, WALL_PICTURE_FILE);
+            wall = { path: file, small: picture.small };
+          }
+        } catch {
+          note('write');
+        }
+      }
+    }
+    await space.checkAborted(input.signal?.aborted === true);
+
     const okCount = outcome.artboards.filter((artboard: ArtboardCheck) => artboard.ok).length;
     const state: RenderCheckState = outcome.unavailable ? 'failed' : planned.length === 0 ? 'done' : okCount === 0 ? 'failed' : okCount < planned.length ? 'partial' : 'done';
     const render: NonNullable<CheckReport['render']> = {
@@ -258,14 +323,16 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
       artboards: outcome.artboards,
       skipped,
       findings,
+      ...(wallRel !== undefined ? { wall: wallRel } : {}),
     };
     const report: CheckReport = { ...base, render };
     const reportPath = await writeCheckReport(designDir, report);
     // The run's pictures are the ones the report names, in artboard order: the text report pairs them with artboards by position,
-    // so a slice saved by an artboard that then timed out must not be in the list (and is removed).
+    // so a slice saved by an artboard that then timed out must not be in the list (and is removed). The wall is kept too,
+    // or `finish` would drop it as an orphan; it stays out of `pngs` (the text pairs those with artboards).
     const pngRels = outcome.artboards.flatMap((artboard) => artboard.pngs);
-    await space.finish(pngRels, input.now().getTime());
-    return done(report, reportPath, pngRels.map((rel) => path.join(designDir, ...rel.split('/'))));
+    await space.finish(wallRel !== undefined ? [...pngRels, wallRel] : pngRels, input.now().getTime());
+    return done(report, reportPath, pngRels.map((rel) => path.join(designDir, ...rel.split('/'))), wall);
   } finally {
     await space.close();
   }

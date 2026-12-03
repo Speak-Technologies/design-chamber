@@ -38,7 +38,15 @@ export type Screen = {
   description?: string;
   /** Marks this screen as a direction of another screen (Phase 2 §6.1); absent on a normal screen. */
   direction?: DirectionMark;
+  /** Set only on a step of a valid flow (2..`FLOW_STEPS_MAX` steps, a shared viewport, not a direction). */
+  flow?: FlowMark;
 };
+
+/** A step's flow: `key` groups steps (`flowKeyOf`), `name` is the flow's title (its first step's spelling). */
+export type FlowMark = { key: string; name: string };
+
+/** Why a flow mark did not make (or paused) a flow row; closed, the check's sentence is chosen from it. */
+export type FlowProblem = 'invalid' | 'single-step' | 'too-long' | 'on-direction' | 'split' | 'no-shared-size' | 'paused';
 
 /** A direction's letter within its group: four letters cap a group at 4 directions. */
 export type DirectionLetter = 'A' | 'B' | 'C' | 'D';
@@ -208,6 +216,8 @@ export type DesignWarning = {
   field?: string;
   /** User-facing sentence. */
   message: string;
+  /** Structured facts behind the sentence, for the check (flow warnings set it). Ids match `SCREEN_ID_PATTERN`. */
+  data?: { screen?: string; name?: string; count?: number };
 };
 
 // ---- .versions/ [§6.4] ----
@@ -511,8 +521,11 @@ export type CheckCode =
   // ---- system-builder-depth Phase 3, Wave 0 (§13 T16) ----
   | 'system-state-unstyled'
   // T18: a screen's compare sheet that wasn't made (the source's width, an unreadable picture, the cap or the time)
-  | 'system-compare-skipped';
+  | 'system-compare-skipped'
   // ---- end system-builder-depth Phase 3 ----
+  // Flow rows (documentation/specs/flow-rows-technical.md §1.2)
+  | 'design-json-flow'
+  | 'wall-picture-failed';
 
 export type CheckSeverity = 'error' | 'warning' | 'info';
 
@@ -558,6 +571,12 @@ export type CheckParams = {
   build?: BuildProblemReason;
   /** `system-proposal-invalid` only: the closed reason from §5.14. */
   proposal?: ProposalProblemReason;
+  /** `design-json-flow` only: which flow problem (closed). */
+  flow?: FlowProblem;
+  /** `design-json-flow` only: the flow's name, cleaned, ≤ `FLOW_NAME_MAX`. */
+  flowName?: string;
+  /** `wall-picture-failed` only: why the wall picture was not made (closed). */
+  wall?: 'too-large' | 'time' | 'write';
   /** `system-board-hint-small` only: the entry's effective board layout (a `BOARD_LAYOUTS` value). */
   layout?: BoardLayout;
   /** `system-layout-invalid` only: how many of `count` are known layouts in a place that doesn't take them. */
@@ -641,6 +660,8 @@ export type CheckReport = {
     artboards: ArtboardCheck[];
     skipped: number;
     findings: CheckFindingData[];
+    /** `.chamber/check/<runId>/wall.png`, design-relative, when the wall picture was made. */
+    wall?: string;
   } | null;
 };
 

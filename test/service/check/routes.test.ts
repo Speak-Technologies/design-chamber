@@ -257,7 +257,7 @@ test('POST run twice for one slug is one job; another slug gets 409; the job end
       await new Promise<void>((resolve) => {
         release = resolve;
       });
-      return { report: {} as CheckReport, reportPath: null, pngs: [], design: {} as never, entryCount: input.slug.length };
+      return { report: {} as CheckReport, reportPath: null, pngs: [], wall: null, design: {} as never, entryCount: input.slug.length };
     },
   });
   await writeDemo(h);

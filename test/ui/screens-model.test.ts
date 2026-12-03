@@ -253,3 +253,45 @@ test('an old version still wins over the directions reason', () => {
   const viewing = entry(menuOf({ viewing: true, directionsOff: 'This screen already has directions. Keep one first.' }), 'directions');
   assert.equal(viewing.reason, "You're viewing an old version.");
 });
+
+// ---- flows (U1) ----
+
+const labels = (menu: ReturnType<typeof screenMenu>) => menu.items.map((item) => ('id' in item ? item.label : '-'));
+
+test('a flow row\'s header offers only the moves: the whole flow moves as one row', () => {
+  const menu = menuOf({ part: 'flow' });
+  assert.deepEqual(labels(menu), ['Move up', 'Move down']);
+});
+
+test('a flow at the top or the bottom says so in its own words', () => {
+  assert.equal(entry(menuOf({ part: 'flow', rowIndex: 0, rowCount: 3 }), 'up').reason, 'This flow is already at the top.');
+  assert.equal(entry(menuOf({ part: 'flow', rowIndex: 2, rowCount: 3 }), 'down').reason, 'This flow is already at the bottom.');
+  assert.equal(entry(menuOf({ part: 'flow', rowIndex: 1, rowCount: 3 }), 'up').disabled, undefined);
+});
+
+test('a step\'s menu: Duplicate, Move to trash, a separator, Try 3 directions… (a step does not move on its own)', () => {
+  assert.deepEqual(labels(menuOf({ part: 'step' })), ['Duplicate', 'Move to trash', '-', 'Try 3 directions…']);
+  assert.deepEqual(labels(menuOf({ part: 'whole' })), labels(menuOf()), 'whole is today\'s menu');
+});
+
+test('a full flow turns Duplicate off with the cap sentence inside it; the other entries stay on', () => {
+  const menu = menuOf({ part: 'step', flowCap: 'A flow holds up to 12 steps.' });
+  assert.deepEqual(entry(menu, 'duplicate'), { id: 'duplicate', label: 'Duplicate', disabled: true, reason: 'A flow holds up to 12 steps.' });
+  assert.equal(entry(menu, 'trash').disabled, undefined);
+  assert.equal(menu.notes.foot, undefined);
+});
+
+test('the flow cap comes after the other reasons: an old version, a missing file, then the 40-screen cap', () => {
+  const cap = 'A flow holds up to 12 steps.';
+  assert.equal(entry(menuOf({ part: 'step', flowCap: cap, viewing: true }), 'duplicate').reason, "You're viewing an old version.");
+  assert.equal(entry(menuOf({ part: 'step', flowCap: cap, hasFile: false }), 'duplicate').reason, 'Nothing to copy until the agent writes this screen.');
+  const both = menuOf({ part: 'step', flowCap: cap, count: SCREENS_MAX, index: 5 });
+  assert.deepEqual(entry(both, 'duplicate'), { id: 'duplicate', label: 'Duplicate', disabled: true, explainedBy: 'foot' });
+  assert.equal(both.notes.foot, 'A canvas holds up to 40 screens.');
+});
+
+test('a paused flow\'s step has the whole menu, and its Duplicate still honours the flow cap', () => {
+  const menu = menuOf({ flowCap: 'A flow holds up to 12 steps.' });
+  assert.deepEqual(labels(menu), ['Duplicate', 'Move up', 'Move down', 'Move to trash', '-', 'Try 3 directions…']);
+  assert.equal(entry(menu, 'duplicate').reason, 'A flow holds up to 12 steps.');
+});

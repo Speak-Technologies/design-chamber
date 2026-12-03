@@ -10,9 +10,10 @@ import { readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promise
 import { describe, test, type TestContext } from 'node:test';
 
 import type { EditResponse, FileStamp } from '../../../src/shared/api.ts';
-import { SCREENS_MAX } from '../../../src/shared/limits.ts';
+import { FLOW_STEPS_MAX, SCREENS_MAX } from '../../../src/shared/limits.ts';
 import {
   DESIGN_JSON_UNREADABLE_MESSAGE,
+  FLOW_CAP_MESSAGE,
   NO_DESIGN_JSON_MESSAGE,
   SCREEN_LIST_STALE_MESSAGE,
   SCREEN_LIST_UNREADABLE_MESSAGE,
@@ -406,6 +407,213 @@ describe('keep a direction', () => {
     await assert.rejects(rig.edits.undo('shop', answer.edit.id), rejectsWith('stale', UNDO_STALE_MESSAGE));
     assert.equal(await rig.read('shop/screens/home.html'), html('the agent again'));
     assert.equal((await trashNames(rig)).length, 3);
+  });
+});
+
+// ---- flow rows (flow-rows technical design §4.1, §4.2) ----
+
+const FLOW_JSON: JsonObject = {
+  ...CANVAS_JSON,
+  screens: [
+    { id: 'home', title: 'Home' },
+    { id: 'cart', title: 'Cart', flow: 'Checkout' },
+    { id: 'shipping', title: 'Shipping', flow: ' checkout ' },
+    { id: 'account', title: 'Account', flow: 'Solo' },
+    { id: 'home-b', title: 'Home B', flow: 'Checkout', direction: { of: 'home', letter: 'B', name: 'Bold' } },
+  ],
+};
+
+const writeFlow = async (rig: Rig, json: JsonObject = FLOW_JSON): Promise<void> => {
+  const ids = (json.screens as JsonObject[]).map((entry) => String(entry.id));
+  await writeCanvas(rig, json, Object.fromEntries(ids.map((id) => [`screens/${id}.html`, html(id)])));
+};
+
+const duplicate = async (rig: Rig, id: string): Promise<EditResponse> =>
+  rig.edits.apply('shop', { op: 'duplicate', screens: await stampNow(rig), id, file: await fileStamp(rig, `screens/${id}.html`) });
+
+/** Each listed screen's id and flow name as the store reads design.json now ('' = not a step). */
+const flowsNow = async (rig: Rig): Promise<string[]> => (await rig.core.store.get('shop')).design.screens.map((screen) => `${screen.id}:${screen.flow?.name ?? ''}`);
+
+const ledgerOf = async (rig: Rig): Promise<JsonObject[]> => (JSON.parse(await rig.read('shop/.chamber/edits.json')) as { ledger: JsonObject[] }).ledger;
+
+/** `n` steps of Checkout, then Account. */
+const stepsJson = (n: number): JsonObject => ({
+  ...CANVAS_JSON,
+  screens: [...Array.from({ length: n }, (_, i) => ({ id: `step-${i + 1}`, title: `Step ${i + 1}`, flow: 'Checkout' })), { id: 'account', title: 'Account' }],
+});
+
+describe('flow rows: duplicate', () => {
+  test("a step's copy lands right after it with the agent's own flow spelling, so it is the next step; undo takes it out", async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig);
+    const before = await rawOf(rig);
+    assert.deepEqual(await flowsNow(rig), ['home:', 'cart:Checkout', 'shipping:Checkout', 'account:', 'home-b:']);
+
+    const answer = await duplicate(rig, 'shipping');
+    assert.equal(answer.edit.label, 'Duplicated Shipping');
+    const screens = (await rawOf(rig)).screens as JsonObject[];
+    assert.deepEqual(screens[3], { id: 'shipping-copy', title: 'Shipping copy', flow: ' checkout ', file: 'screens/shipping-copy.html' });
+    assert.deepEqual(await flowsNow(rig), ['home:', 'cart:Checkout', 'shipping:Checkout', 'shipping-copy:Checkout', 'account:', 'home-b:']);
+
+    await rig.edits.undo('shop', answer.edit.id);
+    assert.deepEqual((await rawOf(rig)).screens, before.screens);
+    assert.deepEqual(await flowsNow(rig), ['home:', 'cart:Checkout', 'shipping:Checkout', 'account:', 'home-b:']);
+  });
+
+  test("a direction's copy and a non-step's copy carry no flow mark, even when the agent wrote one", async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig);
+    await duplicate(rig, 'home-b');
+    await duplicate(rig, 'account');
+    const byId = new Map(((await rawOf(rig)).screens as JsonObject[]).map((entry) => [entry.id, entry] as const));
+    assert.deepEqual(byId.get('home-b-copy'), { id: 'home-b-copy', title: 'Home B copy', file: 'screens/home-b-copy.html' });
+    assert.deepEqual(byId.get('account-copy'), { id: 'account-copy', title: 'Account copy', file: 'screens/account-copy.html' });
+    assert.equal(byId.get('home-b')?.flow, 'Checkout', "the original's mark is the agent's and stays");
+    assert.equal(byId.get('account')?.flow, 'Solo');
+  });
+
+  test('at 12 steps the copy is refused with the cap sentence and nothing is written; a 13th step copies as a plain screen', async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig, stepsJson(FLOW_STEPS_MAX + 1));
+    const text = await rig.read('shop/design.json');
+    const files = (await readdir(rig.at('shop/screens'))).sort();
+    await assert.rejects(duplicate(rig, 'step-1'), rejectsWith('invalid', FLOW_CAP_MESSAGE));
+    await assert.rejects(duplicate(rig, `step-${FLOW_STEPS_MAX}`), rejectsWith('invalid', FLOW_CAP_MESSAGE));
+    assert.equal(await rig.read('shop/design.json'), text);
+    assert.deepEqual((await readdir(rig.at('shop/screens'))).sort(), files);
+    assert.deepEqual(await versionsOf(rig), [], 'no version for a refused edit');
+
+    const extra = `step-${FLOW_STEPS_MAX + 1}`;
+    const answer = await duplicate(rig, extra);
+    assert.equal(answer.created?.id, `${extra}-copy`);
+    const copy = ((await rawOf(rig)).screens as JsonObject[]).find((entry) => entry.id === `${extra}-copy`);
+    assert.equal(copy !== undefined && 'flow' in copy, false, 'the parser left step 13 out of the flow, so its copy is plain');
+  });
+
+  test('at 11 steps one more copy fits; at 40 screens the screen cap sentence wins over the flow cap', async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig, stepsJson(FLOW_STEPS_MAX - 1));
+    await duplicate(rig, 'step-1');
+    assert.equal((await flowsNow(rig)).filter((one) => one.endsWith(':Checkout')).length, FLOW_STEPS_MAX);
+
+    const full = await setup(t);
+    const filler = Array.from({ length: SCREENS_MAX - FLOW_STEPS_MAX }, (_, n) => ({ id: `s${n}`, title: `S${n}` }));
+    const json = stepsJson(FLOW_STEPS_MAX);
+    await writeFlow(full, { ...json, screens: [...(json.screens as JsonObject[]).slice(0, FLOW_STEPS_MAX), ...filler] });
+    await assert.rejects(duplicate(full, 'step-1'), rejectsWith('invalid', SCREENS_CAP_MESSAGE));
+  });
+});
+
+describe('flow rows: reorder', () => {
+  // The wall's rows: Home, Account, About, then the Checkout flow (Cart, Shipping, Payment).
+  const CHECKOUT_JSON: JsonObject = {
+    ...CANVAS_JSON,
+    screens: [
+      { id: 'home', title: 'Home' },
+      { id: 'account', title: 'Account' },
+      { id: 'about', title: 'About' },
+      { id: 'cart', title: 'Cart', flow: 'Checkout' },
+      { id: 'shipping', title: 'Shipping', flow: 'Checkout' },
+      { id: 'payment', title: 'Payment', flow: 'Checkout' },
+    ],
+  };
+  const FLOW = ['cart', 'shipping', 'payment'];
+
+  test('moving a whole flow names the flow in the notice and in the ledger', async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig, CHECKOUT_JSON);
+    const above = await rig.edits.apply('shop', { op: 'reorder', screens: await stampNow(rig), order: ['home', ...FLOW, 'account', 'about'] });
+    assert.equal(above.edit.label, 'Moved the Checkout flow above Account');
+    const toEnd = await rig.edits.apply('shop', { op: 'reorder', screens: await stampNow(rig), order: ['home', 'account', 'about', ...FLOW] });
+    assert.equal(toEnd.edit.label, 'Moved the Checkout flow to the end');
+    const top = await rig.edits.apply('shop', { op: 'reorder', screens: await stampNow(rig), order: [...FLOW, 'home', 'account', 'about'] });
+    assert.equal(top.edit.label, 'Moved the Checkout flow above Home');
+    assert.deepEqual(
+      (await ledgerOf(rig)).map((entry) => [entry.kind, entry.moved, entry.above]),
+      [
+        ['reorder', 'the Checkout flow', 'Account'],
+        ['reorder', 'the Checkout flow', null],
+        ['reorder', 'the Checkout flow', 'Home'],
+      ],
+    );
+    assert.deepEqual(((await rawOf(rig)).screens as JsonObject[]).map((entry) => entry.id), [...FLOW, 'home', 'account', 'about']);
+  });
+
+  test('a screen moved above a flow names the flow as its neighbour', async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig, CHECKOUT_JSON);
+    const answer = await rig.edits.apply('shop', { op: 'reorder', screens: await stampNow(rig), order: ['account', 'about', 'home', ...FLOW] });
+    assert.equal(answer.edit.label, 'Moved Home above the Checkout flow');
+    assert.deepEqual((await ledgerOf(rig)).map((entry) => [entry.moved, entry.above]), [['Home', 'the Checkout flow']]);
+  });
+
+  test('a flow swapping places with its neighbour row reads like any adjacent swap: the row first in the old order is named', async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig, CHECKOUT_JSON);
+    const answer = await rig.edits.apply('shop', { op: 'reorder', screens: await stampNow(rig), order: ['home', 'account', ...FLOW, 'about'] });
+    assert.equal(answer.edit.label, 'Moved About to the end');
+  });
+
+  test('a paused flow (a step with directions) is ordinary rows: its steps are named on their own', async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig, {
+      ...CANVAS_JSON,
+      screens: [
+        { id: 'cart', title: 'Cart', flow: 'Checkout' },
+        { id: 'shipping', title: 'Shipping', flow: 'Checkout' },
+        { id: 'account', title: 'Account' },
+        { id: 'about', title: 'About' },
+        { id: 'cart-b', title: 'Cart B', direction: { of: 'cart', letter: 'B', name: 'Bold' } },
+        { id: 'cart-c', title: 'Cart C', direction: { of: 'cart', letter: 'C', name: 'Quiet' } },
+      ],
+    });
+    const answer = await rig.edits.apply('shop', { op: 'reorder', screens: await stampNow(rig), order: ['cart', 'about', 'shipping', 'account', 'cart-b', 'cart-c'] });
+    assert.equal(answer.edit.label, 'Moved About above Shipping');
+    const toEnd = await rig.edits.apply('shop', { op: 'reorder', screens: await stampNow(rig), order: ['about', 'shipping', 'account', 'cart', 'cart-b', 'cart-c'] });
+    assert.equal(toEnd.edit.label, 'Moved Cart to the end');
+  });
+});
+
+describe('flow rows: trash and keep', () => {
+  test('trashing one of two steps leaves a plain screen (the mark stays in design.json); undo brings the flow back', async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig);
+    const before = await rawOf(rig);
+    const answer = await rig.edits.apply('shop', { op: 'trash-screen', screens: await stampNow(rig), id: 'cart', file: await fileStamp(rig, 'screens/cart.html') });
+    assert.equal(answer.edit.label, 'Moved Cart to trash');
+    assert.deepEqual(((await rawOf(rig)).screens as JsonObject[]).find((entry) => entry.id === 'shipping'), { id: 'shipping', title: 'Shipping', flow: ' checkout ' });
+    assert.deepEqual(await flowsNow(rig), ['home:', 'shipping:', 'account:', 'home-b:']);
+    assert.ok((await rig.core.store.get('shop')).warnings.some((warning) => warning.code === 'flow-single-step'));
+
+    await rig.edits.undo('shop', answer.edit.id);
+    assert.deepEqual((await rawOf(rig)).screens, before.screens);
+    assert.deepEqual(await flowsNow(rig), ['home:', 'cart:Checkout', 'shipping:Checkout', 'account:', 'home-b:']);
+  });
+
+  test("keeping a step's direction brings the paused flow back with the kept bytes in the step; undo pauses it again", async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig, {
+      ...CANVAS_JSON,
+      screens: [
+        { id: 'cart', title: 'Cart', flow: 'Checkout' },
+        { id: 'shipping', title: 'Shipping', flow: 'Checkout' },
+        { id: 'cart-b', title: 'Cart B', direction: { of: 'cart', letter: 'B', name: 'Bold' } },
+        { id: 'cart-c', title: 'Cart C', direction: { of: 'cart', letter: 'C', name: 'Quiet' } },
+      ],
+    });
+    const before = await rawOf(rig);
+    const paused = (): Promise<boolean> => rig.core.store.get('shop').then((record) => record.warnings.some((warning) => warning.code === 'flow-paused'));
+    assert.equal(await paused(), true);
+    const answer = await rig.edits.apply('shop', { op: 'keep-direction', screens: await stampNow(rig), of: 'cart', keep: 'cart-b', files: await groupFiles(rig, ['cart', 'cart-b', 'cart-c']) });
+    assert.equal(answer.edit.label, 'Kept B for Cart');
+    assert.equal(await rig.read('shop/screens/cart.html'), html('cart-b'));
+    assert.deepEqual(await flowsNow(rig), ['cart:Checkout', 'shipping:Checkout']);
+    assert.equal(await paused(), false);
+
+    await rig.edits.undo('shop', answer.edit.id);
+    assert.deepEqual((await rawOf(rig)).screens, before.screens);
+    assert.equal(await rig.read('shop/screens/cart.html'), html('cart'));
+    assert.equal(await paused(), true);
   });
 });
 

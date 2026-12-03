@@ -363,7 +363,8 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
         }, 200);
         return;
       }
-      const board = boards.forComment(comment);
+      // A comment made at a size its direction or flow row is not shown at: the row switches to that size first.
+      const board = boards.forComment(comment) ?? (boards.showComment(comment) ? boards.forComment(comment) : undefined);
       if (!board) return;
       camera.focusBoard(board);
       setTimeout(() => {

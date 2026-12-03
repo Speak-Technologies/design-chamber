@@ -144,6 +144,15 @@ describe('RULES.md assembly', () => {
     assert.ok(page.includes('| `tweaks` | you |'));
   });
 
+  test('the contract names flow marks with the limits; the check saves the wall picture; the wall rule orders steps (flow rows §7)', async () => {
+    const canvas = buildRulesDoc(baseContext(), await realFiles());
+    assert.ok(canvas.includes('never on the original). A step of a click-through flow carries `"flow": "Checkout"`: the same name (1 to 40 characters) on 2 to 12 screens listed next to each other in step order that share at least one viewport, never on a direction. The wall draws them as one numbered row.'), 'the flow sentence sits in the screens row, after the direction sentence');
+    assert.ok(canvas.includes('Fix every error, open the PNGs to see the result, and check again. On a canvas it also saves wall.png, the whole wall as the user sees it: check that options sit side by side and that each flow reads left to right in the order the brief describes. If not, fix the marks or the order of `screens` and check again.'), 'the wall picture step follows the fix-and-check sentence');
+    assert.ok(canvas.includes('Order `screens` the way someone reads the work. Steps of one click-through flow (cart, shipping, payment) go next to each other in step order'), 'the wall layout rule carries the flow guidance');
+    assert.ok(canvas.includes('the wall shows them as one numbered row, left to right, at a size every step has'));
+    assert.ok(!canvas.includes('(a flow in step order)'), 'the old last sentence is replaced, not kept beside the new one');
+  });
+
   test('the contract names folderRequest as agent-owned, beside systemChoice, for pages and canvases (Phase 2.6 AD-16)', async () => {
     const files = await realFiles();
     const ROW = '| `folderRequest` | you | Optional, only when the user asks you to put this design in a folder, or take it out: `{ "add": ["<folder name>"], "remove": ["<folder name>"], "at": "<ISO time>" }`, up to 10 names in each list. Use the names of folders that already exist (they are in `.chamber/folders.json` in the designs folder: read it, never write it). Design Chamber files the design within a few seconds and never creates a folder. |';

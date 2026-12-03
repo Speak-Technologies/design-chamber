@@ -195,7 +195,7 @@ const main = async (): Promise<number> => {
     return fail(`The check could not run: ${error instanceof Error ? error.message : String(error)}`);
   }
 
-  const input = { report: result.report, design: result.design, pngs: result.pngs, reportPath: result.reportPath };
+  const input = { report: result.report, design: result.design, pngs: result.pngs, reportPath: result.reportPath, wall: result.wall };
   out(command.json ? jsonOutput(input) : formatCheckText(input));
   return exitCodeOf(allFindings(result.report, result.design.viewports));
 };

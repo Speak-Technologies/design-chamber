@@ -115,7 +115,7 @@ Severity and wording come from the finding code only (one table, `src/shared/che
 | Kind | Findings |
 |---|---|
 | Errors | a screen listed in design.json with no file · a missing `index.html` · links to missing files, files outside the folder, or the internet · content wider than the viewport · low text contrast (AA: 4.5:1, 3:1 for large text) · an image without `alt` · a form field without a label · a button or link without a name · a script error · a request to the internet that was blocked · a screen that could not be rendered |
-| Warnings | tokens redefined in a screen that `tokens.css` already defines · `design.json` fields that were ignored · a screen file design.json does not list · a device copy of a screen (`home-phone` next to `home`) · a script import that cannot load · no doctype, `lang`, viewport meta or `<title>` · cut-off or overlapping text · a screen six or more viewports tall · a screen that took too long · a tweak knob `tokens.css` cannot serve (see below) |
+| Warnings | tokens redefined in a screen that `tokens.css` already defines · `design.json` fields that were ignored · a broken flow mark, in its own sentence (see below) · a screen file design.json does not list · a device copy of a screen (`home-phone` next to `home`) · a script import that cannot load · no doctype, `lang`, viewport meta or `<title>` · cut-off or overlapping text · a screen six or more viewports tall · a screen that took too long · a tweak knob `tokens.css` cannot serve (see below) |
 | Notes | no charset · hardcoded colours although `tokens.css` defines colours · the page opened an alert · screens not rendered because of the limit · no browser found · the page height |
 
 ## Broken tweak knobs
@@ -140,6 +140,69 @@ reported as an ignored `design.json` field, as before. The five-per-kind cap app
 
 Static checks (the files) run on every change. Rendering runs when the agent runs the command, or
 when the user asks (`POST /designs/:slug/checks/run`, one design at a time).
+
+## Flow marks
+A canvas screen can carry `"flow": "Checkout"` to say it is a step of a click-through flow (the wall
+draws the steps as one numbered row). When a mark is broken the wall shows that screen as a normal
+row and the design-warnings band says why. The check carries the same warning as a `design-json-flow`
+finding, in the same words, so the agent reads it in the CLI, the `design_check` tool and "Ask the
+agent to fix". These are file findings, so `--static` and the Checks badge show them too.
+
+Each problem names the screen by id and the flow by name, and says what to do:
+
+- A mark Design Chamber can't read (not a string, empty, over 40 characters, or holding a control,
+  bidi or zero-width character): the screen shows as a normal row.
+- A flow with only one screen: add the other steps or remove the mark.
+- More than 12 steps: the first 12 form the flow, the rest show as normal screens.
+- A mark on a direction: it is ignored; put the mark on the original screen only.
+- The steps share no device size: they show as normal screens.
+
+Two are notes, not warnings, because the wall already handles them and the agent only needs to know:
+the steps are not next to each other in `screens` (the wall draws them together at the first step),
+and the flow is paused because a step has directions (it comes back when the user keeps one). Notes
+are not sent in "Ask the agent to fix", which carries errors and warnings only.
+
+Every other `design.json` warning stays the ignored-field finding (`design-json-field`). The
+five-per-kind cap applies to flow findings as to the rest.
+
+A forged `check.json` cannot choose the sentence: the problem is read from a closed list, the name
+goes through the same parser `design.json` uses (so control, bidi and zero-width characters are
+refused, and the name is trimmed and clipped to 40 characters), and the sentence is built from those
+facts by the one table. A finding with no valid problem reads as "design.json: a flow mark was
+ignored."
+
+## The wall picture (canvas)
+A render check on a canvas saves one more PNG, `wall.png`, in the same run folder as the artboards:
+the whole wall as the full-screen page lays it out, so the agent can see the arrangement at a glance
+before it reports back. The CLI and the `design_check` tool list it first, above the per-screen
+pictures, with one line saying what it is: "The whole canvas as the user sees it. Check that options
+sit side by side and flows read left to right." `check.json` names it as `render.wall`.
+
+- **What it shows.** The page layout with default sizes (the check has no view state): normal screens
+  at every viewport side by side, direction rows and flow rows on one line at their default size, with
+  the row headers, board labels, step numbers, direction letters and the chevrons between flow steps
+  drawn in. Not the rail layout, and not the user's own Show at choice.
+- **Where the pixels come from.** Each board is the artboard PNG the check already rendered, scaled
+  down; nothing is rendered twice. A board the check did not render (over the 24 cap, left out by
+  `--screen`, timed out or failed) is a plain box labelled "NOT CHECKED"; a listed screen with no file
+  is "NOT WRITTEN YET". `--screen cart` still draws every row, the other steps as placeholders.
+- **How it is made.** In pure Node (zlib only), not a second browser page: the rows are planned, the
+  picture is composed from the run's PNGs and compressed. Labels use the check's own 5×7 glyph font
+  (upper case); a title with nothing drawable falls back to the screen id. Agent text never goes into
+  HTML. It works even when the browser died mid-run, because it only reads the PNGs already saved.
+- **Size and time.** The longest side is at most 4096 px and the whole picture at most 8 megapixels,
+  proven before any memory is allocated; each source PNG is size-checked before it is read and bounded
+  again when decoded, one at a time. The picture gets its own 10 seconds of the run's deadline (the
+  render gives that share up front), yields between boards and compresses asynchronously, so a
+  service-run check keeps answering. When the wall is so large that boards come out narrow, the text
+  adds "The wall is large, so labels are small in the wall picture."
+- **When there is none.** `--static`, a page design, no browser found, or a canvas with nothing to
+  render write no picture. A source PNG that is a link (even inside the design) is refused and drawn
+  "NOT CHECKED", never read.
+- **When it cannot be made.** A wall too large for one picture, an expired budget or a write error
+  each add one note, "The wall picture couldn't be made: …", and the run still succeeds with the
+  per-artboard PNGs and its usual exit code. The picture is kept with the run's other PNGs (same
+  cleanup and last-writer rules); the viewer does not show it in v1.
 
 ## A design that uses a design system
 When a design has a readable copy of a design system (`system/COPY.json`), the token checks read the
@@ -429,6 +492,7 @@ exemption and the per-kind cap are unchanged.
   after the pictures. It records which files it was based on, so the service can say whether the
   rendering is **fresh** or **stale**.
 - `<design>/.chamber/check/<run>/<screen>@<viewport>[-<n>].png`: one picture per screen height (at most four per artboard).
+- `<design>/.chamber/check/<run>/wall.png`: on a canvas render run, the whole wall as one picture (above).
   When a run finishes, earlier run folders that the new report does not name are removed if they are
   more than two minutes old (a run that is still going keeps its folder). Nothing in `.chamber/` is versioned or exported.
 - A throwaway browser profile (`.chamber/dc-check-*`, removed after the run) on Linux; the OS

@@ -299,7 +299,9 @@ test('a tall screen that times out after saving a slice does not shift the pictu
   // The run list is exactly the good artboard's three files, in order, and they exist; the orphan slice is gone.
   assert.deepEqual(result.pngs, (good?.pngs ?? []).map((rel) => path.join(dir, ...rel.split('/'))));
   const runFolder = path.dirname(result.pngs[0] ?? '');
-  assert.deepEqual((await readdir(runFolder)).sort(), ['good@laptop-2.png', 'good@laptop-3.png', 'good@laptop.png']);
+  // The wall picture joins the run folder; the artboard list (result.pngs) is unchanged.
+  assert.ok(result.wall !== null);
+  assert.deepEqual((await readdir(runFolder)).sort(), ['good@laptop-2.png', 'good@laptop-3.png', 'good@laptop.png', 'wall.png']);
   const text = formatCheckText({ report: result.report, design: result.design, pngs: result.pngs, reportPath: result.reportPath });
   const lines = text.split('\n').filter((line) => line.includes('.png'));
   assert.equal(lines.length, 1);

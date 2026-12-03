@@ -548,6 +548,19 @@ broken, never fatal; old designs have neither and read exactly as before):
   `Screen` gains `direction?`; `directionGroups(screens)` (pure, exported from `design-json.ts`) answers
   `{ of, members }` in letter order. A group holds at most 4 directions.
 
+**Flow rows** (agent-owned, `documentation/specs/flow-rows-technical.md` §1, §2): `screens[].flow` is a string,
+the flow's name, e.g. `"flow": "Checkout"`; `null` reads as no mark. A valid name is 1..`FLOW_NAME_MAX` (40) after
+trimming and collapsing whitespace, with no control, bidi or invisible format character (`parseFlowName`). Steps
+of one flow share `flowKeyOf(name)` (NFC, lower case); the title is the first step's spelling. Step order is
+`screens` order; the row sits at the first step. `validateFlows` (after `validateDirections`) keeps the mark only
+on steps of a valid flow, `FLOW_STEPS_MIN`..`FLOW_STEPS_MAX` (2..12) steps with a shared viewport, and warns
+`invalid-flow`, `flow-on-direction` (a direction never carries a flow), `flow-single-step`, `flow-too-long` (first
+12 kept), `flow-no-shared-size`, and the notes `flow-split` and `flow-paused` (a step has directions: shown as rows
+until one is kept). Flow warnings carry `DesignWarning.data` `{ screen, name, count }`. The normalised `Screen`
+gains `flow?: { key, name }`. No new top-level key; old designs parse byte-identically. Row planning for the wall
+(directions and flows, the viewport each row shows) is `src/shared/wall-rows.ts` (`planWall`, `wallRowPlans`),
+shared by the UI and the check.
+
 **Phase 2.5 field** (agent-owned, P25 §2.7): `"systemChoice": "<system id>" | "none"`, placed after `tweaks`
 in `CANONICAL_ORDER`; anything else is dropped with `invalid-system-choice`. It records the user's answer when
 the agent asked which system to use; the service acts on it (§9.19 choice reconciler) and never writes it.
@@ -1609,6 +1622,15 @@ One engine, two callers: the agent's CLI and the service's on-demand run.
   `params.field` = the var. `static.ts` runs `readTweakValues` on the tokens it already reads; the per-code
   cap of 5 applies; invalid knob definitions surface as `design-json-field` findings. CLI, `design_check`
   and the badge share it.
+- **Flow findings and the wall picture** (`documentation/specs/flow-rows-technical.md` §6). Flow warnings from
+  design.json become `design-json-flow` findings (`params.flow` closed problem, `params.flowName` cleaned, `screen`
+  an id) whose sentence equals the design.json warning's (`flowProblemSentence`); `split` and `paused` are notes.
+  Every other design.json warning stays `design-json-field`. A canvas render run (not `--static`, a browser found,
+  at least one planned artboard) also writes `wall.png` in its run folder: the page layout with default sizes,
+  drawn in pure Node (`wall-picture.ts` on `png-stitch.ts` primitives) from each rendered artboard's first PNG,
+  unrendered boards as labelled boxes, ≤ 4096 px a side and ≤ 8 MP checked before allocation, 10 s budget taken
+  from the run's deadline. `check.json` names it in `render.wall`; the CLI and `design_check` list it first. A
+  failure is one `wall-picture-failed` note (`params.wall`: `too-large`, `time`, `write`), never a failed run.
 - **Design system checks** use the same engine and output rules; they are specified with the systems in §9.19
   ("Checks"): `dc check --system <id> [--area <area> | --screen <id>…] [--scheme light|dark|both] [--static] [--json]`,
   the visual board check, the dark pass, measured colour pairs, system screens, state pictures, motion strips,

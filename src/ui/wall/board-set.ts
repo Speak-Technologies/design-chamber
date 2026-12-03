@@ -9,6 +9,12 @@
 // Current first, all at one viewport, under a header ("Pricing · 3 directions", Show at, ⋯). The page
 // keeps them on one line, the rail lays them out as a 2×2 grid (`directionColumns`). Each written board
 // carries "Keep this one" (a button on the page, a ⋯ menu item on the rail); the press is only reported.
+//
+// Flow rows (documentation/specs/flow-rows-technical.md §3.4): the steps of one flow draw as one numbered line, left to
+// right, at one size, under a header ("Checkout · 4 steps", Show at, ⋯) built like a direction row's. Chevrons in the
+// labels layer sit in the gaps between steps and hide when the gap is too small on screen. Every step's label carries ⋯;
+// only the first step's label drags the flow. A flow whose step has directions is paused: its steps are ordinary rows and
+// that step's direction header says so in a muted line.
 
 import { mountSelect, mountSpinner, type SelectHandle } from '@openchamber/sdk/ui';
 
@@ -17,6 +23,7 @@ import { layoutWall, type Box, type WallArtboard } from '../../guest/camera.ts';
 import { artboardIdOf, type FrameToPageMessage } from '../../shared/bridge-protocol.ts';
 import { ARTBOARD_LABEL_HEIGHT, FRAME_UNLOAD_MARGIN, PAGE_FILL_VIEWPORT_ID, WALL_GAP } from '../../shared/limits.ts';
 import type { Comment, Screen, Viewport } from '../../shared/types.ts';
+import { planWall, rowScreenIdsOf, type FlowRowPlan, type WallPlan } from '../../shared/wall-rows.ts';
 import { append, h } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import { btn, iconBtn, openMenu } from '../components/kit.ts';
@@ -26,16 +33,18 @@ import {
   DIRECTION_HEAD_ROOM_RAIL,
   DIRECTION_LINE_ROOM,
   directionColumns,
+  headRoomFor,
   keepLabel,
   keepState,
-  planDirections,
+  PAUSED_LINE_ROOM,
+  PAUSED_LINE_ROOM_RAIL,
   rowTitle,
-  spaceDirectionRows,
+  spaceGroupRows,
   wallRows,
-  type DirectionPlan,
   type DirectionRowPlan,
   type KeepState,
 } from '../model/directions-model.ts';
+import { chevronSpots, flowMenuLabel, flowRowTitle, pausedLine, showAtForComment, stepLabel, stepMenuLabel } from '../model/flow-rows-model.ts';
 import { artboardLabel, viewportLabel } from '../model/format.ts';
 import { boardAt, labelWidth, liveBoards, type Point } from '../model/wall-model.ts';
 import { GHOST_HEIGHT, ghostVisible, type DragRow } from '../model/screens-model.ts';
@@ -54,6 +63,11 @@ export type BoardSet = BoardLookup & {
   first: () => Board | undefined;
   /** The board a comment was made on. */
   forComment: (comment: Comment) => Board | undefined;
+  /**
+   * A comment made at a size its direction or flow row is not shown at: switch that row's Show at to the comment's size (saved
+   * like a choice in the select) and lay the wall out again. False when no board is missing or the row cannot show that size.
+   */
+  showComment: (comment: Comment) => boolean;
   /** The bounds of everything on the wall, world px. */
   bounds: () => Rect;
   /** Screen rows in list order, world px: each one's label top and lowest frame edge (what a drag drops between). */
@@ -62,8 +76,10 @@ export type BoardSet = BoardLookup & {
   rowBox: (screenId: string) => Rect | null;
   /** Whether this board is the first (left-most shown) of its screen's row: the one that carries the ⋯ menu and the drag. */
   isFirstOfRow: (board: Board) => boolean;
-  /** A screen and, when it is a direction row's original, its directions: every screen that moves with its row. */
+  /** A screen and, when it is a direction row's original or a flow's first step, the rest of its row: every screen that moves with it. */
   rowScreenIds: (screenId: string) => Set<string>;
+  /** The flow whose row this id is (its first step's), as the drag chip names it, or null for any other row. */
+  flowRowOf: (rowId: string) => { name: string; steps: number } | null;
   /** Recompute the layout: add, resize and remove boards to match the design (or the page's stage). */
   rebuild: () => void;
   /** Load the board's frame (and its compare frame) for the version on show. Does nothing for a paused board. */
@@ -104,8 +120,27 @@ export type BoardSetDeps = {
 /** Smallest gap above a row (screen px) that still shows its label. */
 const LABEL_GAP_MIN = 18;
 
-/** A direction row's header: its title, "Show at" and the row's ⋯ menu. It lives in the labels layer, so it keeps one size at every zoom. */
-type DirectionHead = { root: HTMLElement; title: HTMLElement; selectHost: HTMLElement; select: SelectHandle; menu: HTMLButtonElement };
+/**
+ * A grouped row's header: its title, "Show at" and the row's ⋯ menu, plus (on a direction row whose screen is a step of a paused
+ * flow) the muted paused line. It lives in the labels layer, so it keeps one size at every zoom. `kind` and `key` are read when
+ * the select or the ⋯ is used, so a row id that turns from a flow into a direction row (its step got directions) keeps one header.
+ */
+type GroupHead = {
+  kind: 'directions' | 'flow';
+  /** The flow's key (a flow head) or the original's id (a direction head): what Show at is saved under. */
+  key: string;
+  root: HTMLElement;
+  title: HTMLElement;
+  paused: HTMLElement;
+  selectHost: HTMLElement;
+  select: SelectHandle;
+  menu: HTMLButtonElement;
+};
+
+/** Screen px of the chevron between two steps (its icon size). */
+const ARROW_SIZE = 12;
+
+const emptyPlan = (): WallPlan => ({ directions: { rows: new Map(), memberOf: new Map() }, flows: { rows: new Map(), stepOf: new Map(), paused: new Map() } });
 
 /** Screen px between a header's foot and the label strip under it. */
 const HEAD_GAP = 6;
@@ -124,10 +159,12 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
   /** The "+ Screen" board: made when first needed, taken off the wall (not destroyed) while it is hidden. */
   let ghost: { root: HTMLElement; button: HTMLButtonElement } | null = null;
 
-  /** The direction rows of the screen list as last laid out, and each row's header strip (world px) by its original's id. */
-  let plan: DirectionPlan = { rows: new Map(), memberOf: new Map() };
+  /** The direction and flow rows of the screen list as last laid out, and each grouped row's header strip (world px) by its row id. */
+  let plan: WallPlan = emptyPlan();
   let heads = new Map<string, Rect>();
-  const headEls = new Map<string, DirectionHead>();
+  const headEls = new Map<string, GroupHead>();
+  /** The chevrons between a flow's steps, by the flow row's id (its first step). */
+  const arrowEls = new Map<string, HTMLElement[]>();
 
   const values = (): IterableIterator<Board> => boards.values();
 
@@ -135,21 +172,40 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
   const directionOf = (board: Board): { row: DirectionRowPlan; current: boolean } | null => {
     const id = board.art.screen?.id;
     if (id === undefined) return null;
-    const row = plan.rows.get(id) ?? plan.rows.get(plan.memberOf.get(id) ?? '');
+    const { rows, memberOf } = plan.directions;
+    const row = rows.get(id) ?? rows.get(memberOf.get(id) ?? '');
     return row === undefined ? null : { row, current: row.root.id === id };
   };
 
-  /** A canvas screen's row can have several viewports; the first shown carries the row's menu and drag (§5.4). A direction row's first is Current. */
+  /** The flow a board is a step of and its place in it (0-based), or null. A paused flow's steps are ordinary rows: null. */
+  const flowOf = (board: Board): { row: FlowRowPlan; index: number } | null => {
+    const id = board.art.screen?.id;
+    if (id === undefined) return null;
+    const row = plan.flows.rows.get(plan.flows.stepOf.get(id) ?? '');
+    if (row === undefined) return null;
+    const index = row.steps.findIndex((step) => step.id === id);
+    return index < 0 ? null : { row, index };
+  };
+
+  /** A flow row's id: its first step's. */
+  const flowRowId = (row: FlowRowPlan): string => row.steps[0]?.id ?? '';
+
+  /**
+   * A canvas screen's row can have several viewports; the first shown carries the row's menu and drag (§5.4). A direction row's
+   * first is Current, a flow's its first step (the later steps move with it, never on their own).
+   */
   const isFirstOfRow = (board: Board): boolean => {
     const id = board.art.screen?.id;
     if (id === undefined) return false;
-    if (plan.memberOf.has(id)) return false;
-    if (plan.rows.has(id)) return true;
+    if (plan.directions.memberOf.has(id)) return false;
+    if (plan.directions.rows.has(id)) return true;
+    const flowRow = plan.flows.stepOf.get(id);
+    if (flowRow !== undefined) return flowRow === id;
     return !layout.boards.some((other) => other.screen?.id === id && other.cell.col < board.art.cell.col);
   };
 
-  /** A screen id and, for a row's original, its directions: everything that moves with it. */
-  const rowScreenIds = (screenId: string): Set<string> => new Set([screenId, ...(plan.rows.get(screenId)?.members.map((member) => member.id) ?? [])]);
+  /** A screen id and, for a row's original or a flow's first step, the rest of its row: everything that moves with it. */
+  const rowScreenIds = (screenId: string): Set<string> => new Set(rowScreenIdsOf(plan, screenId));
 
   /** Whether "Keep this one" is on offer on this board, and why not when it is off. */
   const keepStateOf = (board: Board): KeepState => {
@@ -196,19 +252,24 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     board.label.style.width = `${Math.max(0, Math.min(labelWidth(rect, next, current.scale), Math.max(width, ctx.surfaceSize.w - x - 8)))}px`;
     // Labels sit in the gap above their row; below an 18 px gap only the top row keeps one. A label now carries the screen's
     // ⋯ menu and its drag, so it holds on down to where a rail 320 px wide fits three screens (about 20 px), its text still in the gap.
-    // A direction row's boards always keep theirs: the wall reserves room for them (`spaceDirectionRows`) and Keep lives there.
+    // A direction row's boards always keep theirs: the wall reserves room for them (`spaceGroupRows`) and Keep lives there. A flow's too.
     const direction = directionOf(board);
+    const flow = direction === null ? flowOf(board) : null;
+    const rowId = direction !== null ? direction.row.root.id : flow !== null ? flowRowId(flow.row) : null;
     const line = board.art.cell.line ?? 0;
-    // A direction row's own room above it (its header) or between its lines counts as gap, so its labels hold longer than a plain row's.
-    const room = direction === null ? 0 : line > 0 ? DIRECTION_LINE_ROOM : (heads.get(direction.row.root.id)?.h ?? 0);
+    // A grouped row's own room above it (its header) or between its lines counts as gap, so its labels hold longer than a plain row's.
+    const room = rowId === null ? 0 : line > 0 ? DIRECTION_LINE_ROOM : (heads.get(rowId)?.h ?? 0);
     const crowded = (board.art.cell.row > 0 || line > 0) && (ARTBOARD_LABEL_HEIGHT + WALL_GAP + room) * current.scale < LABEL_GAP_MIN;
     board.label.hidden = width < 32 || crowded;
   };
 
-  /** A direction row's header sits just above its Current board's label strip, at one size whatever the zoom. */
-  const placeHead = (rootId: string, head: DirectionHead): void => {
-    const row = plan.rows.get(rootId);
-    const current = row === undefined ? undefined : boards.get(artboardIdOf(rootId, row.viewport.id));
+  /** The viewport a grouped row is shown at, or undefined when the row is gone from the plan. */
+  const rowViewportOf = (rowId: string): Viewport | undefined => (plan.directions.rows.get(rowId) ?? plan.flows.rows.get(rowId))?.viewport;
+
+  /** A grouped row's header sits just above its first board's label strip (Current, or step 1), at one size whatever the zoom. */
+  const placeHead = (rowId: string, head: GroupHead): void => {
+    const viewport = rowViewportOf(rowId);
+    const current = viewport === undefined ? undefined : boards.get(artboardIdOf(rowId, viewport.id));
     if (current === undefined) {
       head.root.hidden = true;
       return;
@@ -221,10 +282,11 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     // Its width first (a narrow rail wraps the select under the title), then its height for where its foot sits.
     head.root.style.maxWidth = `${Math.max(0, ctx.surfaceSize.w - x - 8)}px`;
     // The gap above the label strip, on screen: the header may only use that. Zoomed far out it gives up Show at first (zoom in to
-    // use it), and below one line it goes altogether.
-    const above = heads.get(rootId);
+    // use it), then the paused line, and below one line it goes altogether.
+    const above = heads.get(rowId);
     const room = above === undefined ? Infinity : (current.art.rect.y - (above.y - WALL_GAP)) * view.scale - LABEL_LIFT - HEAD_GAP;
     if (head.root.offsetHeight > room) head.root.dataset.tight = 'true';
+    if (head.root.offsetHeight > room) head.root.dataset.tight = 'bare';
     if (head.root.offsetHeight > room) {
       head.root.hidden = true;
       return;
@@ -235,8 +297,28 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     head.root.style.top = `${y}px`;
   };
 
+  /** The chevrons of every flow: centred in each gap between steps, on the frames' middle, hidden where the gap is too small on screen. */
+  const placeArrows = (): void => {
+    const view = camera.get();
+    for (const [rowId, arrows] of arrowEls) {
+      const row = plan.flows.rows.get(rowId);
+      const steps = row === undefined ? [] : row.steps.map((step) => boards.get(artboardIdOf(step.id, row.viewport.id)));
+      const cells = steps.flatMap((board) =>
+        board === undefined ? [] : [{ left: view.x + board.art.rect.x * view.scale, right: view.x + (board.art.rect.x + board.art.rect.w) * view.scale, top: view.y + board.art.rect.y * view.scale, height: board.art.rect.h * view.scale }],
+      );
+      // A step without a board (it cannot happen while the plan and the boards agree) leaves the gaps unknown: no arrows rather than wrong ones.
+      const spots = cells.length === steps.length ? chevronSpots(cells) : [];
+      arrows.forEach((arrow, index) => {
+        const spot = spots[index];
+        arrow.hidden = spot === undefined || !spot.shown;
+        if (spot !== undefined) arrow.style.transform = `translate(${Math.round(spot.x - ARROW_SIZE / 2)}px, ${Math.round(spot.y - ARROW_SIZE / 2)}px)`;
+      });
+    }
+  };
+
   const placeHeads = (): void => {
-    for (const [rootId, head] of headEls) placeHead(rootId, head);
+    for (const [rowId, head] of headEls) placeHead(rowId, head);
+    placeArrows();
   };
 
   const paintPlaceholder = (board: Board): void => {
@@ -277,9 +359,18 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     const name = art.screen ? `${art.screen.title} · ${viewportLabel(art.viewport)}` : viewportLabel(art.viewport);
     const navigated = board.screenId !== (art.screen?.id ?? null);
     const shown = navigated ? (ctx.screens().find((s) => s.id === board.screenId)?.title ?? board.screenId ?? '') : (art.screen?.title ?? ctx.detail.design.title);
-    // A direction row's boards are named "Current" and "A · Bold" (until play mode walks the frame to another screen).
-    const text = directionOf(board) !== null && !navigated && art.screen ? boardLabel(art.screen, art.viewport) : artboardLabel(shown, art.viewport);
-    board.labelText.replaceChildren(h('span', { class: 'dc-label-name' }, text.name), h('span', { class: 'dc-label-sep', 'aria-hidden': 'true' }, '·'), h('span', { class: 'dc-label-dims' }, text.detail));
+    // A direction row's boards are named "Current" and "A · Bold", a flow's steps "1 · Cart" (until play mode walks the frame to another screen).
+    const flow = !navigated && art.screen ? flowOf(board) : null;
+    const text = directionOf(board) !== null && !navigated && art.screen ? boardLabel(art.screen, art.viewport) : flow !== null && art.screen ? stepLabel(flow.index, flow.row.steps.length, art.screen) : artboardLabel(shown, art.viewport);
+    // A step's number and title are read as "Step 2 of 4, Shipping"; the visible "2 · Shipping" is for the eye.
+    const spoken = flow !== null ? h('span', { class: 'dc-sr-only' }, text.full) : null;
+    const seen = { 'aria-hidden': flow !== null ? 'true' : null };
+    board.labelText.replaceChildren(
+      ...(spoken ? [spoken] : []),
+      h('span', { class: 'dc-label-name', ...seen }, text.name),
+      h('span', { class: 'dc-label-sep', 'aria-hidden': 'true' }, '·'),
+      h('span', { class: 'dc-label-dims', ...seen }, text.detail),
+    );
     board.labelText.title = text.full;
     board.labelStatus.replaceChildren();
     const state = board.main.state();
@@ -312,14 +403,37 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     paintLabelMenu(board);
   };
 
-  /** The row's ⋯ (the same screen menu a normal row has) sits in the header, not in a label: Edit mode on a canvas only. */
-  const paintHeadMenu = (head: DirectionHead, row: DirectionRowPlan): void => {
+  /** The row's ⋯ sits in the header, not in a label: Edit mode on a canvas only. A direction row's is the screen menu, a flow's moves the flow. */
+  const paintHeadMenu = (head: GroupHead, name: string): void => {
     head.menu.hidden = !(ctx.detail.design.kind === 'canvas' && ctx.mode === 'edit');
-    const name = `Actions for screen ${row.root.title}`;
     head.menu.setAttribute('aria-label', name);
     head.menu.title = name;
     if (ctx.screensBusy !== null) head.menu.setAttribute('aria-disabled', 'true');
     else head.menu.removeAttribute('aria-disabled');
+  };
+
+  /** The ⋯ of a board's label: off (aria-disabled, so a focused button keeps focus) while a screen action runs. */
+  const paintMenuBusy = (menu: HTMLButtonElement): void => {
+    if (ctx.screensBusy !== null) menu.setAttribute('aria-disabled', 'true');
+    else menu.removeAttribute('aria-disabled');
+  };
+
+  /**
+   * A flow step's label: ⋯ on every step in Edit mode on a canvas (Duplicate, Move to trash, Try 3 directions…), page and rail
+   * alike; on an old version the button stays with every entry off and the reason inside it, as on a normal row. Only the first
+   * step's label drags, and only on the page: the whole flow moves (D13). No Keep: a flow is not a choice.
+   */
+  const paintFlowLabel = (board: Board, screen: Screen, flow: { row: FlowRowPlan; index: number }): void => {
+    board.keep.el.hidden = true;
+    delete board.label.dataset.direction;
+    board.label.dataset.flow = 'true';
+    const shows = ctx.detail.design.kind === 'canvas' && ctx.mode === 'edit';
+    board.menu.hidden = !shows;
+    paintMenuBusy(board.menu);
+    const name = stepMenuLabel(stepLabel(flow.index, flow.row.steps.length, screen));
+    board.menu.setAttribute('aria-label', name);
+    board.menu.title = name;
+    board.label.dataset.draggable = shows && flow.index === 0 && !options.compact && !ctx.readOnly() && ctx.screensBusy === null ? 'true' : 'false';
   };
 
   /**
@@ -342,9 +456,10 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     if (busy !== null) board.menu.setAttribute('aria-disabled', 'true');
     else board.menu.removeAttribute('aria-disabled');
     board.label.dataset.direction = 'true';
+    delete board.label.dataset.flow;
     board.label.dataset.draggable = direction.current && onPage && state.shown && !ctx.readOnly() && busy === null ? 'true' : 'false';
     const head = headEls.get(direction.row.root.id);
-    if (direction.current && head) paintHeadMenu(head, direction.row);
+    if (direction.current && head) paintHeadMenu(head, `Actions for screen ${direction.row.root.title}`);
   };
 
   /**
@@ -359,13 +474,20 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       paintDirectionLabel(board, screen, direction);
       return;
     }
+    const flow = screen !== null && !pageMode ? flowOf(board) : null;
+    if (flow !== null && screen !== null) {
+      paintFlowLabel(board, screen, flow);
+      const head = flow.index === 0 ? headEls.get(screen.id) : undefined;
+      if (head) paintHeadMenu(head, flowMenuLabel(flow.row.name));
+      return;
+    }
     board.keep.el.hidden = true;
     delete board.label.dataset.direction;
+    delete board.label.dataset.flow;
     const shows = !pageMode && screen !== null && ctx.detail.design.kind === 'canvas' && ctx.mode === 'edit' && isFirstOfRow(board);
     board.menu.hidden = !shows;
     // aria-disabled, not `disabled`: the button that just had focus keeps it while the request runs.
-    if (ctx.screensBusy !== null) board.menu.setAttribute('aria-disabled', 'true');
-    else board.menu.removeAttribute('aria-disabled');
+    paintMenuBusy(board.menu);
     if (screen !== null) {
       const name = `Actions for screen ${screen.title}`;
       board.menu.setAttribute('aria-label', name);
@@ -405,8 +527,9 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       onClick: () => {
         const screenId = self?.art.screen?.id;
         if (screenId === undefined || ctx.disposed || ctx.screensBusy !== null) return;
-        // On a direction row's board the ⋯ holds Keep this one; the row's own screen menu is in its header.
+        // On a direction row's board the ⋯ holds Keep this one; the row's own screen menu is in its header. A flow step's ⋯ is the step's menu.
         if (self && directionOf(self) !== null) openKeepMenu(self);
+        else if (self && flowOf(self) !== null) deps.onScreenMenu({ screenId, anchor: menu, part: 'step' });
         else deps.onScreenMenu({ screenId, anchor: menu });
       },
     });
@@ -549,61 +672,112 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     root.style.height = `${box.h}px`;
   };
 
-  // ---------------------------------------------------------------- direction headers
+  // ---------------------------------------------------------------- row headers (directions and flows)
 
-  const makeHead = (rootId: string): DirectionHead => {
+  const makeHead = (rowId: string, kind: GroupHead['kind'], key: string): GroupHead => {
     const title = h('span', { class: 'dc-direction-title' });
+    const paused = h('span', { class: 'dc-row-paused', hidden: true });
     const selectHost = h('div', { class: 'dc-direction-select' });
+    let self: GroupHead | null = null;
     const menu = iconBtn({
       icon: 'more',
       label: 'Actions for screen',
       size: 'sm',
       onClick: () => {
-        if (!ctx.disposed && ctx.screensBusy === null) deps.onScreenMenu({ screenId: rootId, anchor: menu });
+        if (ctx.disposed || ctx.screensBusy !== null || self === null) return;
+        deps.onScreenMenu(self.kind === 'flow' ? { screenId: rowId, anchor: menu, part: 'flow' } : { screenId: rowId, anchor: menu });
       },
     });
     menu.classList.add('dc-label-menu');
     // `dc-label`: a press on the header is not a press on the wall (no pan, no comment), like a press on any label.
-    // The row's ⋯ stays with its title; a narrow header wraps Show at onto a line of its own.
-    const root = h('div', { class: 'dc-label dc-direction-head', 'data-direction-head': rootId }, h('span', { class: 'dc-direction-line' }, title, menu), selectHost);
+    // The row's ⋯ stays with its title; a narrow header wraps Show at onto a line of its own, and the paused line under both.
+    const root = h('div', { class: 'dc-label dc-direction-head', 'data-row-head': rowId, 'data-kind': kind }, h('span', { class: 'dc-direction-line' }, title, menu), selectHost, paused);
     const select = mountSelect(selectHost, {
       label: 'Show at',
       value: null,
       options: [],
       onChange: (id) => {
+        if (self === null) return;
         // The choice is saved per design by the view; the row is laid out again at that size and fitted, since the size changed a lot.
-        options.onDirectionViewport?.(rootId, id);
+        if (self.kind === 'flow') options.onFlowViewport?.(self.key, id);
+        else options.onDirectionViewport?.(rowId, id);
         rebuild();
         camera.fit();
       },
     });
     ctx.labels.append(root);
-    return { root, title, selectHost, select, menu };
+    self = { kind, key, root, title, paused, selectHost, select, menu };
+    return self;
   };
 
-  const paintHead = (head: DirectionHead, row: DirectionRowPlan): void => {
+  /** Show at with a row's sizes; one size to choose from is no choice, so the select goes (the header still says the row's name). */
+  const paintShowAt = (head: GroupHead, value: Viewport, choices: readonly Viewport[]): void => {
+    head.selectHost.hidden = choices.length < 2;
+    head.select.update({ value: value.id, options: choices.map((viewport) => ({ id: viewport.id, label: viewport.label })) });
+  };
+
+  const paintDirectionHead = (head: GroupHead, row: DirectionRowPlan): void => {
     head.title.textContent = rowTitle(row.root.title, row.members.length);
     head.title.title = head.title.textContent;
-    // One viewport to choose from is no choice: the select goes (the row's boards say which size they are).
-    head.selectHost.hidden = row.options.length < 2;
-    head.select.update({ value: row.viewport.id, options: row.options.map((viewport) => ({ id: viewport.id, label: viewport.label })) });
-    paintHeadMenu(head, row);
+    // The original is a step of a paused flow: the flow comes back when one is kept, and the header says so.
+    const paused = plan.flows.paused.get(row.root.id);
+    head.paused.hidden = paused === undefined;
+    head.paused.textContent = paused === undefined ? '' : pausedLine(paused.name);
+    paintShowAt(head, row.viewport, row.options);
+    paintHeadMenu(head, `Actions for screen ${row.root.title}`);
   };
 
+  const paintFlowHead = (head: GroupHead, row: FlowRowPlan): void => {
+    head.title.textContent = flowRowTitle(row.name, row.steps.length);
+    head.title.title = head.title.textContent;
+    head.paused.hidden = true;
+    head.paused.textContent = '';
+    paintShowAt(head, row.viewport, row.options);
+    paintHeadMenu(head, flowMenuLabel(row.name));
+  };
+
+  /** One header per grouped row, kept across rebuilds by the row's id; a row that is gone takes its header with it. */
   const syncHeads = (): void => {
-    for (const [rootId, head] of headEls) {
-      if (plan.rows.has(rootId)) continue;
+    for (const [rowId, head] of headEls) {
+      if (plan.directions.rows.has(rowId) || plan.flows.rows.has(rowId)) continue;
       head.select.dispose();
       head.root.remove();
-      headEls.delete(rootId);
+      headEls.delete(rowId);
     }
-    for (const row of plan.rows.values()) {
-      let head = headEls.get(row.root.id);
-      if (head === undefined) {
-        head = makeHead(row.root.id);
-        headEls.set(row.root.id, head);
+    const headFor = (rowId: string, kind: GroupHead['kind'], key: string): GroupHead => {
+      const known = headEls.get(rowId);
+      if (known !== undefined) {
+        known.kind = kind;
+        known.key = key;
+        known.root.dataset.kind = kind;
+        return known;
       }
-      paintHead(head, row);
+      const made = makeHead(rowId, kind, key);
+      headEls.set(rowId, made);
+      return made;
+    };
+    for (const row of plan.directions.rows.values()) paintDirectionHead(headFor(row.root.id, 'directions', row.root.id), row);
+    for (const row of plan.flows.rows.values()) paintFlowHead(headFor(flowRowId(row), 'flow', row.key), row);
+  };
+
+  /** One chevron per gap of every flow row, made and dropped with the rows; `placeArrows` puts them in place. */
+  const syncArrows = (): void => {
+    for (const [rowId, arrows] of arrowEls) {
+      const row = plan.flows.rows.get(rowId);
+      const want = row === undefined ? 0 : row.steps.length - 1;
+      while (arrows.length > want) arrows.pop()?.remove();
+      if (want === 0) arrowEls.delete(rowId);
+    }
+    for (const row of plan.flows.rows.values()) {
+      const rowId = flowRowId(row);
+      const arrows = arrowEls.get(rowId) ?? [];
+      while (arrows.length < row.steps.length - 1) {
+        // Decorative: the step numbers carry the order for a screen reader.
+        const arrow = h('span', { class: 'dc-flow-arrow', 'aria-hidden': 'true', hidden: true }, icon('chevron-right', ARROW_SIZE));
+        ctx.labels.append(arrow);
+        arrows.push(arrow);
+      }
+      arrowEls.set(rowId, arrows);
     }
   };
 
@@ -611,18 +785,19 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     const { design } = ctx.detail;
     if (pageMode) {
       layout = pageLayout();
-      plan = { rows: new Map(), memberOf: new Map() };
+      plan = emptyPlan();
       heads = new Map();
     } else {
       const visible = design.viewports.filter((viewport) => !ctx.hidden.has(viewport.id));
-      plan = design.kind === 'page' ? { rows: new Map(), memberOf: new Map() } : planDirections(design.screens, design.viewports, (of) => options.directionViewport?.(of));
+      plan = design.kind === 'page' ? emptyPlan() : planWall(design.screens, design.viewports, { direction: (of) => options.directionViewport?.(of), flow: (key) => options.flowViewport?.(key) });
       const rows = design.kind === 'page' ? [{ id: null, title: design.title }] : wallRows(design.screens, plan);
       const first = visible[0];
       const showGhost = first !== undefined && ghostVisible({ kind: design.kind, mode: ctx.mode, viewing: ctx.readOnly(), count: design.screens.length });
       const columns = directionColumns(options.compact);
       const placed = layoutWall(rows, visible, { ...(showGhost ? { ghost: { width: first.width, height: GHOST_HEIGHT } } : {}), ...(columns !== undefined ? { directionColumns: columns } : {}) });
-      // Room above each direction row for its header, and between the lines of the rail's grid.
-      const spaced = spaceDirectionRows(placed, plan, options.compact ? DIRECTION_HEAD_ROOM_RAIL : DIRECTION_HEAD_ROOM);
+      // Room above each grouped row for its header (more when a long flow makes Fit zoom far out), and between the lines of the rail's grid.
+      const headRoom = headRoomFor({ base: options.compact ? DIRECTION_HEAD_ROOM_RAIL : DIRECTION_HEAD_ROOM, compact: options.compact, wallWidth: placed.bounds?.width ?? 0, hasFlows: plan.flows.rows.size > 0 });
+      const spaced = spaceGroupRows(placed, plan, headRoom, DIRECTION_LINE_ROOM, options.compact ? PAUSED_LINE_ROOM_RAIL : PAUSED_LINE_ROOM);
       const wall = spaced.layout;
       heads = new Map([...spaced.heads].map(([id, box]) => [id, toRect(box)] as const));
       layout = {
@@ -657,8 +832,23 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       } else boards.set(art.id, makeBoard(art));
     }
     syncHeads();
+    syncArrows();
     for (const board of boards.values()) paint(board);
     placeHeads();
+  };
+
+  /** A direction or flow row that could show the comment's size but shows another: switch it (see `BoardSet.showComment`). */
+  const showComment = (comment: Comment): boolean => {
+    if (pageMode || comment.screen === null) return false;
+    const screenId = comment.screen;
+    if (layout.boards.some((art) => art.screen?.id === screenId && art.viewport.id === comment.viewport)) return false;
+    const change = showAtForComment(plan, comment);
+    if (change === null) return false;
+    // Saved like a choice in the row's Show at, so the row stays at the comment's size.
+    if (change.kind === 'directions') options.onDirectionViewport?.(change.of, change.viewport);
+    else options.onFlowViewport?.(change.key, change.viewport);
+    rebuild();
+    return true;
   };
 
   // ---------------------------------------------------------------- loading
@@ -716,16 +906,19 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     forComment: (comment) =>
       layout.boards.map((art) => boards.get(art.id)).find((candidate) => candidate && candidate.art.screen?.id === (comment.screen ?? undefined) && candidate.art.viewport.id === comment.viewport) ??
       [...boards.values()].find((candidate) => comment.screen === null && candidate.art.viewport.id === comment.viewport),
+    showComment,
     bounds: () => layout.bounds,
     rows: () => {
       const rows: DragRow[] = [];
       for (const screen of ctx.screens()) {
-        // A direction is not a row of its own: it moves with its original.
-        if (plan.memberOf.has(screen.id)) continue;
+        // A direction is not a row of its own: it moves with its original. A flow's later step moves with its first.
+        if (plan.directions.memberOf.has(screen.id)) continue;
+        const flowRow = plan.flows.stepOf.get(screen.id);
+        if (flowRow !== undefined && flowRow !== screen.id) continue;
         const ids = rowScreenIds(screen.id);
         const own = layout.boards.filter((art) => art.screen !== null && ids.has(art.screen.id));
         if (own.length === 0) continue;
-        // A direction row's header is part of the row: a line dropped above it sits above the header.
+        // A grouped row's header is part of the row: a line dropped above it sits above the header.
         const head = heads.get(screen.id);
         rows.push({ id: screen.id, top: Math.min(...own.map((art) => art.cell.label.y), ...(head ? [head.y] : [])), bottom: Math.max(...own.map((art) => art.rect.y + art.rect.h)) });
       }
@@ -741,6 +934,10 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       return { x: left, y: top, w: Math.max(...own.map((art) => art.rect.x + art.rect.w)) - left, h: Math.max(...own.map((art) => art.rect.y + art.rect.h)) - top };
     },
     rowScreenIds,
+    flowRowOf: (rowId) => {
+      const row = plan.flows.rows.get(rowId);
+      return row === undefined ? null : { name: row.name, steps: row.steps.length };
+    },
     isFirstOfRow,
     rebuild,
     load,
@@ -778,6 +975,8 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
         head.root.remove();
       }
       headEls.clear();
+      for (const arrows of arrowEls.values()) for (const arrow of arrows) arrow.remove();
+      arrowEls.clear();
       ghost?.root.remove();
       ghost = null;
     },

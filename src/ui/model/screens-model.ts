@@ -18,6 +18,8 @@ export const VIEWING_REASON = "You're viewing an old version.";
 export const FIRST_SCREEN_REASON = 'This is the first screen.';
 export const LAST_SCREEN_REASON = 'This is the last screen.';
 export const NO_FILE_REASON = 'Nothing to copy until the agent writes this screen.';
+export const FIRST_FLOW_REASON = 'This flow is already at the top.';
+export const LAST_FLOW_REASON = 'This flow is already at the bottom.';
 
 // ---- Whether screens can be changed at all ----
 
@@ -57,6 +59,13 @@ export type ScreenMenuInput = ScreenGate & {
   rowCount?: number;
   /** Why Try 3 directions is off for this screen (it has directions, or is one), or null/absent when it is on offer (`directionsOffReason`). */
   directionsOff?: string | null;
+  /**
+   * Which menu: `whole` (absent) is a screen row's or a direction row's; `flow` is a flow row's header (the whole flow moves);
+   * `step` is one step of a flow (Duplicate, Move to trash, Try 3 directions…: a step does not move on its own).
+   */
+  part?: 'whole' | 'flow' | 'step';
+  /** Why Duplicate is off because the screen's flow is full (`flowCapReason`), or null/absent. The 40-screen cap wins over it. */
+  flowCap?: string | null;
 };
 
 export type ScreenMenuId = 'duplicate' | 'up' | 'down' | 'trash' | 'directions';
@@ -71,30 +80,39 @@ type Gate = Pick<Action, 'disabled' | 'reason' | 'explainedBy'>;
 
 /**
  * Duplicate, Move up, Move down, Move to trash, then Try 3 directions…. Text only. A disabled entry says why inside
- * itself; the one cap sentence is the foot note, said once, and the two entries it turns off point at it.
+ * itself; the one cap sentence is the foot note, said once, and the two entries it turns off point at it. A flow row's
+ * header offers only the moves; a step offers everything but the moves (the flow moves as one, D9).
  */
 export const screenMenu = (input: ScreenMenuInput): ScreenMenu => {
   const block = screensBlock(input);
   const off = (reason: string): Gate => ({ disabled: true, reason });
   const capped: Gate = { disabled: true, explainedBy: 'foot' };
   const free = Math.max(0, SCREENS_MAX - input.count);
+  const part = input.part ?? 'whole';
 
-  const duplicate: Gate = block !== null ? off(block) : !input.hasFile ? off(NO_FILE_REASON) : free === 0 ? capped : {};
+  const duplicate: Gate = block !== null ? off(block) : !input.hasFile ? off(NO_FILE_REASON) : free === 0 ? capped : input.flowCap ? off(input.flowCap) : {};
   const rowIndex = input.rowIndex ?? input.index;
   const rowCount = input.rowCount ?? input.count;
-  const up: Gate = block !== null ? off(block) : rowIndex <= 0 ? off(FIRST_SCREEN_REASON) : {};
-  const down: Gate = block !== null ? off(block) : rowIndex >= rowCount - 1 ? off(LAST_SCREEN_REASON) : {};
+  const flow = part === 'flow';
+  const up: Gate = block !== null ? off(block) : rowIndex <= 0 ? off(flow ? FIRST_FLOW_REASON : FIRST_SCREEN_REASON) : {};
+  const down: Gate = block !== null ? off(block) : rowIndex >= rowCount - 1 ? off(flow ? LAST_FLOW_REASON : LAST_SCREEN_REASON) : {};
   const trash: Gate = block !== null ? off(block) : {};
   const directions: Gate = block !== null ? off(block) : input.directionsOff ? off(input.directionsOff) : free < DIRECTIONS_MIN_FREE ? capped : {};
 
-  const items: MenuEntry[] = [
-    { id: 'duplicate', label: 'Duplicate', ...duplicate },
+  const moves: MenuEntry[] = [
     { id: 'up', label: 'Move up', ...up },
     { id: 'down', label: 'Move down', ...down },
-    { id: 'trash', label: 'Move to trash', ...trash },
-    { separator: true },
-    { id: 'directions', label: 'Try 3 directions…', ...directions },
   ];
+  const items: MenuEntry[] =
+    part === 'flow'
+      ? moves
+      : [
+          { id: 'duplicate', label: 'Duplicate', ...duplicate },
+          ...(part === 'whole' ? moves : []),
+          { id: 'trash', label: 'Move to trash', ...trash },
+          { separator: true },
+          { id: 'directions', label: 'Try 3 directions…', ...directions },
+        ];
   const explainsCap = items.some((item) => 'id' in item && item.explainedBy === 'foot');
   return { items, notes: { ...(input.agentWorking ? { lead: AGENT_WORKING_LINE } : {}), ...(explainsCap ? { foot: SCREENS_CAP_MESSAGE } : {}) } };
 };
