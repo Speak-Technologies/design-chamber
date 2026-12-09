@@ -16,7 +16,7 @@ import path from 'node:path';
 import type { FileStamp } from '../../shared/api.ts';
 import { clip, oneLine } from '../../shared/agent/context.ts';
 import { DESIGN_JSON_FILE, parseDesignJsonText, screenFileOf } from '../../shared/design-json.ts';
-import { FLOW_STEPS_MAX, HAND_EDIT_QUOTE_MAX, SCREENS_MAX } from '../../shared/limits.ts';
+import { FLOW_STEPS_MAX, HAND_EDIT_QUOTE_MAX, ROW_SCREENS_MAX, SCREENS_MAX } from '../../shared/limits.ts';
 import {
   collapseFlowSteps,
   copyTitle,
@@ -33,6 +33,9 @@ import {
   PAGE_HAS_NO_SCREENS_MESSAGE,
   removeRaw,
   reorderRaw,
+  ROW_CAP_MESSAGE,
+  rowGroupRows,
+  rowMarkGroups,
   SCREEN_LIST_STALE_MESSAGE,
   SCREEN_LIST_UNREADABLE_MESSAGE,
   SCREENS_CAP_MESSAGE,
@@ -158,16 +161,19 @@ const planReorder = async ({ record, dir, request }: OpInput<RequestOf<'reorder'
   if (request.order.every((id, index) => list.ids[index] === id)) throw new ApiError('invalid', SAME_ORDER_MESSAGE);
   const step = screensStep(request.screens, list.raw, (raw) => reorderRaw(raw, request.order));
   // The groups are the wall's rows: the notice names the dragged row and a shown neighbour, never
-  // a direction hidden in a row or a later step of a flow. A flow row is named by its first step,
-  // which reads as "the Checkout flow".
+  // a direction hidden in a row, a later step of a flow or a later member of a row group. A flow
+  // is named by its first step, which reads as "the Checkout flow"; a row group by its first
+  // member, "the Home row" (T9). Paused groups are ordinary rows, so they are left out.
   const flows = flowRowGroups(list.screens);
-  const move = describeMove(collapseFlowSteps(list.ids, flows), collapseFlowSteps(request.order, flows), directionGroups(list.screens));
-  const flowNameOf = new Map(flows.flatMap((group) => (group.steps[0] === undefined ? [] : [[group.steps[0].id, group.name] as const])));
+  const rowGroups = rowGroupRows(list.screens);
+  const grouped = [...flows, ...rowGroups.map((group) => ({ steps: group.members }))];
+  const move = describeMove(collapseFlowSteps(list.ids, grouped), collapseFlowSteps(request.order, grouped), directionGroups(list.screens));
+  const groupNameOf = new Map([
+    ...flows.flatMap((group) => (group.steps[0] === undefined ? [] : [[group.steps[0].id, `the ${quoted(group.name)} flow`] as const])),
+    ...rowGroups.flatMap((group) => (group.members[0] === undefined ? [] : [[group.members[0].id, `the ${quoted(group.name)} row`] as const])),
+  ]);
   const title = (id: string): string => quoted(list.titleOf(id));
-  const rowName = (id: string): string => {
-    const flow = flowNameOf.get(id);
-    return flow === undefined ? title(id) : `the ${quoted(flow)} flow`;
-  };
+  const rowName = (id: string): string => groupNameOf.get(id) ?? title(id);
   if (move === null) {
     return { label: 'Screens reordered', steps: [step], ledger: { kind: 'reorder-many', order: request.order.map(title) } };
   }
@@ -179,13 +185,21 @@ const planDuplicate = async ({ record, dir, request }: OpInput<RequestOf<'duplic
   const list = await readScreenList(record, dir, request.screens);
   if (!list.ids.includes(request.id)) throw badRequest();
   if (list.ids.length >= SCREENS_MAX) throw new ApiError('invalid', SCREENS_CAP_MESSAGE);
-  // Decided from this read's parse, never from the request: the parser left a mark only on a
-  // step of a valid flow (never a direction, never a step past the cap), so only a step's copy
-  // joins its flow, as the next step.
-  const mark = list.screens.find((screen) => screen.id === request.id)?.flow;
-  const keepFlow = mark !== undefined;
-  if (mark !== undefined && flowGroups(list.screens).some((group) => group.key === mark.key && group.steps.length >= FLOW_STEPS_MAX)) {
+  // Decided from this read's parse, never from the request: the parser left a flow mark only on a
+  // step of a valid flow and a row mark only on a member of a valid row group (never a direction,
+  // never past the cap, never both on one screen), so only a step's copy joins its flow, as the
+  // next step, and only a member's copy joins its row (T12). A paused group keeps its marks and
+  // counts toward its cap.
+  const source = list.screens.find((screen) => screen.id === request.id);
+  const flowMark = source?.flow;
+  const rowMark = source?.row;
+  const keepFlow = flowMark !== undefined;
+  const keepRow = rowMark !== undefined;
+  if (flowMark !== undefined && flowGroups(list.screens).some((group) => group.key === flowMark.key && group.steps.length >= FLOW_STEPS_MAX)) {
     throw new ApiError('invalid', FLOW_CAP_MESSAGE);
+  }
+  if (rowMark !== undefined && rowMarkGroups(list.screens).some((group) => group.key === rowMark.key && group.members.length >= ROW_SCREENS_MAX)) {
+    throw new ApiError('invalid', ROW_CAP_MESSAGE);
   }
   const bytes = await readScreenFile(dir, request.id, request.file);
   if (bytes === null) throw stale(); // Unreachable: a stamped file that is absent is stale inside readScreenFile.
@@ -194,13 +208,13 @@ const planDuplicate = async ({ record, dir, request }: OpInput<RequestOf<'duplic
   const copyId = freeCopyId(request.id, taken);
   if (copyId === null) throw new ApiError('conflict', NO_COPY_NAME_MESSAGE);
   const title = copyTitle(list.titleOf(request.id));
-  if (duplicateRaw(list.raw, request.id, copyId, title, { keepFlow }) === null) throw badRequest();
+  if (duplicateRaw(list.raw, request.id, copyId, title, { keepFlow, keepRow }) === null) throw badRequest();
   const rel = screenFileOf(copyId);
   return {
     label: `Duplicated ${quoted(list.titleOf(request.id))}`,
     steps: [
       { kind: 'create', rel, bytes, undo: { kind: 'create', file: rel, sha: sha256(bytes) } },
-      screensStep(request.screens, list.raw, (raw) => duplicateRaw(raw, request.id, copyId, title, { keepFlow })),
+      screensStep(request.screens, list.raw, (raw) => duplicateRaw(raw, request.id, copyId, title, { keepFlow, keepRow })),
     ],
     ledger: { kind: 'duplicate', screen: quoted(list.titleOf(request.id)), copy: quoted(title), file: rel },
     created: { id: copyId, title },
