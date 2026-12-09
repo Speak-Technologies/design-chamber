@@ -2,11 +2,11 @@
 // `warnings` as plain sentences. Pure, so the choices (what is dropped, how many lines show
 // before "N more") are tested without a DOM.
 
-import { FLOW_WARNING_CODES } from '../../shared/design-json.ts';
+import { FLOW_WARNING_CODES, ROW_WARNING_CODES } from '../../shared/design-json.ts';
 import type { DesignWarning } from '../../shared/types.ts';
 
-/** Codes the band leaves out: a paused flow is said by the wall itself (the muted line on the step's row), A12. */
-const NOT_IN_BAND: ReadonlySet<string> = new Set([FLOW_WARNING_CODES.paused]);
+/** Codes the band leaves out: a paused flow or row is said by the wall itself (the muted line on the member's row), A12, R15. */
+const NOT_IN_BAND: ReadonlySet<string> = new Set([FLOW_WARNING_CODES.paused, ROW_WARNING_CODES.paused]);
 
 /** Lines shown before the rest go behind "Show N more": a warning band is a heads-up, not a log. */
 export const WARNING_LINES_SHOWN = 2;

@@ -20,6 +20,8 @@ export const LAST_SCREEN_REASON = 'This is the last screen.';
 export const NO_FILE_REASON = 'Nothing to copy until the agent writes this screen.';
 export const FIRST_FLOW_REASON = 'This flow is already at the top.';
 export const LAST_FLOW_REASON = 'This flow is already at the bottom.';
+export const FIRST_ROW_REASON = 'This row is already at the top.';
+export const LAST_ROW_REASON = 'This row is already at the bottom.';
 
 // ---- Whether screens can be changed at all ----
 
@@ -61,11 +63,15 @@ export type ScreenMenuInput = ScreenGate & {
   directionsOff?: string | null;
   /**
    * Which menu: `whole` (absent) is a screen row's or a direction row's; `flow` is a flow row's header (the whole flow moves);
-   * `step` is one step of a flow (Duplicate, Move to trash, Try 3 directions…: a step does not move on its own).
+   * `step` is one step of a flow (Duplicate, Move to trash, Try 3 directions…: a step does not move on its own). `row` and
+   * `member` are the same two for a row group.
    */
-  part?: 'whole' | 'flow' | 'step';
-  /** Why Duplicate is off because the screen's flow is full (`flowCapReason`), or null/absent. The 40-screen cap wins over it. */
-  flowCap?: string | null;
+  part?: 'whole' | 'flow' | 'step' | 'row' | 'member';
+  /**
+   * Why Duplicate is off because the screen's flow or row is full (`flowCapReason`, `rowCapReason`), or null/absent. The
+   * 40-screen cap wins over it.
+   */
+  groupCap?: string | null;
 };
 
 export type ScreenMenuId = 'duplicate' | 'up' | 'down' | 'trash' | 'directions';
@@ -81,7 +87,7 @@ type Gate = Pick<Action, 'disabled' | 'reason' | 'explainedBy'>;
 /**
  * Duplicate, Move up, Move down, Move to trash, then Try 3 directions…. Text only. A disabled entry says why inside
  * itself; the one cap sentence is the foot note, said once, and the two entries it turns off point at it. A flow row's
- * header offers only the moves; a step offers everything but the moves (the flow moves as one, D9).
+ * or a row group's header offers only the moves; a step or a member offers everything but the moves (the group moves as one, D9).
  */
 export const screenMenu = (input: ScreenMenuInput): ScreenMenu => {
   const block = screensBlock(input);
@@ -90,12 +96,13 @@ export const screenMenu = (input: ScreenMenuInput): ScreenMenu => {
   const free = Math.max(0, SCREENS_MAX - input.count);
   const part = input.part ?? 'whole';
 
-  const duplicate: Gate = block !== null ? off(block) : !input.hasFile ? off(NO_FILE_REASON) : free === 0 ? capped : input.flowCap ? off(input.flowCap) : {};
+  const duplicate: Gate = block !== null ? off(block) : !input.hasFile ? off(NO_FILE_REASON) : free === 0 ? capped : input.groupCap ? off(input.groupCap) : {};
   const rowIndex = input.rowIndex ?? input.index;
   const rowCount = input.rowCount ?? input.count;
-  const flow = part === 'flow';
-  const up: Gate = block !== null ? off(block) : rowIndex <= 0 ? off(flow ? FIRST_FLOW_REASON : FIRST_SCREEN_REASON) : {};
-  const down: Gate = block !== null ? off(block) : rowIndex >= rowCount - 1 ? off(flow ? LAST_FLOW_REASON : LAST_SCREEN_REASON) : {};
+  const firstReason = part === 'flow' ? FIRST_FLOW_REASON : part === 'row' ? FIRST_ROW_REASON : FIRST_SCREEN_REASON;
+  const lastReason = part === 'flow' ? LAST_FLOW_REASON : part === 'row' ? LAST_ROW_REASON : LAST_SCREEN_REASON;
+  const up: Gate = block !== null ? off(block) : rowIndex <= 0 ? off(firstReason) : {};
+  const down: Gate = block !== null ? off(block) : rowIndex >= rowCount - 1 ? off(lastReason) : {};
   const trash: Gate = block !== null ? off(block) : {};
   const directions: Gate = block !== null ? off(block) : input.directionsOff ? off(input.directionsOff) : free < DIRECTIONS_MIN_FREE ? capped : {};
 
@@ -104,7 +111,7 @@ export const screenMenu = (input: ScreenMenuInput): ScreenMenu => {
     { id: 'down', label: 'Move down', ...down },
   ];
   const items: MenuEntry[] =
-    part === 'flow'
+    part === 'flow' || part === 'row'
       ? moves
       : [
           { id: 'duplicate', label: 'Duplicate', ...duplicate },

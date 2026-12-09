@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { normalizeDesign } from '../../src/shared/design-json.ts';
-import { FLOW_STEPS_MAX, SCREEN_ID_PATTERN, SCREENS_MAX, TITLE_MAX } from '../../src/shared/limits.ts';
+import { FLOW_STEPS_MAX, ROW_SCREENS_MAX, SCREEN_ID_PATTERN, SCREENS_MAX, TITLE_MAX } from '../../src/shared/limits.ts';
 import {
   collapseFlowSteps,
   copyTitle,
@@ -20,6 +20,9 @@ import {
   listedSlots,
   removeRaw,
   reorderRaw,
+  ROW_CAP_MESSAGE,
+  rowGroupRows,
+  rowMarkGroups,
 } from '../../src/shared/screen-ops.ts';
 import type { JsonValue } from '../../src/shared/types.ts';
 
@@ -152,6 +155,42 @@ describe('flowRowGroups', () => {
   });
 });
 
+describe('rowGroupRows (row marks: the row groups the wall draws)', () => {
+  const design = (screens: JsonValue[]) => normalizeDesign({ kind: 'canvas', screens }, { kind: 'canvas', fallbackTitle: 'x', fallbackTime: '2026-11-11T00:00:00.000Z' }).design.screens;
+
+  test('every row group the wall draws; a paused one (a member with directions) is left out', () => {
+    const screens = design([
+      { id: 'home-a', row: 'Home' },
+      { id: 'home-b', row: ' home ' },
+      { id: 'pricing-a', row: 'Pricing' },
+      { id: 'pricing-b', row: 'Pricing' },
+      { id: 'pricing-b2', direction: { of: 'pricing-b', letter: 'B', name: 'Bold' } },
+    ]);
+    assert.deepEqual(rowGroupRows(screens).map((group) => [group.name, group.members.map((member) => member.id)]), [['Home', ['home-a', 'home-b']]]);
+    assert.equal(rowMarkGroups(screens).length, 2, 'the paused row keeps its marks');
+  });
+
+  test('with collapseFlowSteps a row moves as one, named by its first member, beside a flow', () => {
+    const screens = design([
+      { id: 'home-a', row: 'Home' },
+      { id: 'home-b', row: 'Home' },
+      { id: 'cart', flow: 'Checkout' },
+      { id: 'payment', flow: 'Checkout' },
+      { id: 'about' },
+    ]);
+    const groups = [...flowRowGroups(screens), ...rowGroupRows(screens).map((group) => ({ steps: group.members }))];
+    const before = screens.map((screen) => screen.id);
+    const after = ['cart', 'payment', 'about', 'home-a', 'home-b'];
+    assert.deepEqual(collapseFlowSteps(before, groups), ['home-a', 'cart', 'about']);
+    assert.deepEqual(describeMove(collapseFlowSteps(before, groups), collapseFlowSteps(after, groups)), { moved: 'home-a', above: null });
+    assert.deepEqual(
+      describeMove(collapseFlowSteps(before, groups), collapseFlowSteps(['cart', 'payment', 'home-a', 'home-b', 'about'], groups)),
+      { moved: 'home-a', above: 'about' },
+      'an adjacent swap of a row and a flow names the first in the old order',
+    );
+  });
+});
+
 describe('freeCopyId', () => {
   test('<id>-copy, then -copy-2, -copy-3…', () => {
     assert.equal(freeCopyId('home', new Set(['home'])), 'home-copy');
@@ -223,6 +262,36 @@ describe('the copy and removal', () => {
   test('FLOW_CAP_MESSAGE names the step cap in plain words', () => {
     assert.equal(FLOW_CAP_MESSAGE, `A flow holds up to ${FLOW_STEPS_MAX} steps.`);
     assert.equal(FLOW_CAP_MESSAGE, 'A flow holds up to 12 steps.');
+  });
+
+  test('duplicateRaw drops the row mark and rowColumns unless keepRow, so only a member\'s copy joins its row (T12)', () => {
+    const raw: JsonValue[] = [
+      { id: 'home-a', title: 'Home A', row: 'Home', rowColumns: 3 },
+      { id: 'home-b', title: 'Home B', row: 'home' },
+      { id: 'cart', title: 'Cart', flow: 'Checkout', row: 'Home', rowColumns: 2 },
+    ];
+    assert.deepEqual(duplicateRaw(raw, 'home-a', 'home-a-copy', 'Home A copy', { keepRow: true }), [
+      raw[0],
+      { id: 'home-a-copy', title: 'Home A copy', row: 'Home', rowColumns: 3, file: 'screens/home-a-copy.html' },
+      raw[1],
+      raw[2],
+    ]);
+    assert.deepEqual(duplicateRaw(raw, 'home-b', 'home-b-copy', 'Home B copy', { keepRow: true })?.[2], { id: 'home-b-copy', title: 'Home B copy', row: 'home', file: 'screens/home-b-copy.html' }, "the agent's own spelling travels");
+    assert.deepEqual(duplicateRaw(raw, 'home-a', 'home-a-copy', 'Home A copy')?.[1], { id: 'home-a-copy', title: 'Home A copy', file: 'screens/home-a-copy.html' }, 'no keepRow: no row, no rowColumns');
+    assert.deepEqual(duplicateRaw(raw, 'home-a', 'home-a-copy', 'Home A copy', { keepRow: false })?.[1], { id: 'home-a-copy', title: 'Home A copy', file: 'screens/home-a-copy.html' });
+    assert.deepEqual(
+      duplicateRaw(raw, 'cart', 'cart-copy', 'Cart copy', { keepFlow: true })?.[3],
+      { id: 'cart-copy', title: 'Cart copy', flow: 'Checkout', file: 'screens/cart-copy.html' },
+      "a step's copy keeps its flow and loses the ignored row mark",
+    );
+    const direction: JsonValue[] = [{ id: 'home', title: 'Home' }, { id: 'home-b', title: 'Home B', row: 'Home', direction: { of: 'home', letter: 'B', name: 'Bold' } }];
+    assert.deepEqual(duplicateRaw(direction, 'home-b', 'home-b-copy', 'Home B copy', { keepRow: true })?.[2], { id: 'home-b-copy', title: 'Home B copy', row: 'Home', file: 'screens/home-b-copy.html' }, 'keepRow is the caller\'s call; the direction mark always goes');
+    assert.deepEqual(raw[0], { id: 'home-a', title: 'Home A', row: 'Home', rowColumns: 3 }, 'the input is not touched');
+  });
+
+  test('ROW_CAP_MESSAGE names the member cap in plain words', () => {
+    assert.equal(ROW_CAP_MESSAGE, `A row holds up to ${ROW_SCREENS_MAX} screens.`);
+    assert.equal(ROW_CAP_MESSAGE, 'A row holds up to 12 screens.');
   });
 
   test('removeRaw drops every entry carrying a named id (a hidden duplicate must not come back as the screen); the rest stays', () => {

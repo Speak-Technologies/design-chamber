@@ -115,7 +115,7 @@ Severity and wording come from the finding code only (one table, `src/shared/che
 | Kind | Findings |
 |---|---|
 | Errors | a screen listed in design.json with no file · a missing `index.html` · links to missing files, files outside the folder, or the internet · content wider than the viewport · low text contrast (AA: 4.5:1, 3:1 for large text) · an image without `alt` · a form field without a label · a button or link without a name · a script error · a request to the internet that was blocked · a screen that could not be rendered |
-| Warnings | tokens redefined in a screen that `tokens.css` already defines · `design.json` fields that were ignored · a broken flow mark, in its own sentence (see below) · a screen file design.json does not list · a device copy of a screen (`home-phone` next to `home`) · a script import that cannot load · no doctype, `lang`, viewport meta or `<title>` · cut-off or overlapping text · a screen six or more viewports tall · a screen that took too long · a tweak knob `tokens.css` cannot serve (see below) |
+| Warnings | tokens redefined in a screen that `tokens.css` already defines · `design.json` fields that were ignored · a broken flow mark or row mark, each in its own sentence (see below) · a screen file design.json does not list · a device copy of a screen (`home-phone` next to `home`) · a script import that cannot load · no doctype, `lang`, viewport meta or `<title>` · cut-off or overlapping text · a screen six or more viewports tall · a screen that took too long · a tweak knob `tokens.css` cannot serve (see below) |
 | Notes | no charset · hardcoded colours although `tokens.css` defines colours · the page opened an alert · screens not rendered because of the limit · no browser found · the page height |
 
 ## Broken tweak knobs
@@ -171,17 +171,57 @@ refused, and the name is trimmed and clipped to 40 characters), and the sentence
 facts by the one table. A finding with no valid problem reads as "design.json: a flow mark was
 ignored."
 
+## Row marks
+A canvas screen can carry `"row": "Home"` to say it sits side by side with the other screens that
+carry the same name (the options of one screen, for example). The wall draws them as one row at one
+size, with an optional `"rowColumns"` to wrap a long row. When a mark is broken the wall shows those
+screens as normal rows and the design-warnings band says why. The check carries the same warning as a
+`design-json-row` finding, in the same words as the band (one shared sentence function), so the agent
+reads it in the CLI, the `design_check` tool and "Ask the agent to fix". It is a file finding, so
+`--static` and the Checks badge show it too. It is its own code, not a flow finding in other words,
+so a reader that doesn't know it drops it instead of printing a row problem as a flow one.
+
+Each problem names the screen by id and the row by name, and says what to do:
+
+- A mark Design Chamber can't read (not a string, empty, over 40 characters, or holding a control,
+  bidi or zero-width character): the screen shows as a normal row.
+- A row with only one screen: add the other screens or remove the mark.
+- More than 12 screens: the first 12 form the row, the rest show as normal screens.
+- A mark on a direction: it is ignored; its directions already sit in one row with the original.
+- A mark on a screen that is a step of a flow: it is ignored. A screen is in a flow or a row, not both.
+- The screens share no device size: they show as normal screens.
+
+Three are notes, not warnings, because the wall already copes and the agent only needs to know: the
+screens are not next to each other in `screens` (the wall draws them together at the first one), the
+row is paused because one of its screens has directions (it comes back when the user keeps one), and
+`rowColumns` is not a whole number from 1 to 12 (the row shows on one line). Notes are not sent in
+"Ask the agent to fix", which carries errors and warnings only.
+
+The finding holds the screen id, the cleaned row name and, for a row that is too long, the screen
+count. The five-per-kind cap applies to row findings as to the rest, and every other `design.json`
+warning stays the ignored-field finding. A forged `check.json` cannot choose the sentence: the
+problem is read from a closed list, the name goes through the same parser `design.json` uses
+(control, bidi and zero-width characters refused, trimmed, clipped to 40 characters), and a finding
+with no valid problem reads as "design.json: a row mark was ignored."
+
 ## The wall picture (canvas)
 A render check on a canvas saves one more PNG, `wall.png`, in the same run folder as the artboards:
 the whole wall as the full-screen page lays it out, so the agent can see the arrangement at a glance
 before it reports back. The CLI and the `design_check` tool list it first, above the per-screen
 pictures, with one line saying what it is: "The whole canvas as the user sees it. Check that options
-sit side by side and flows read left to right." `check.json` names it as `render.wall`.
+sit side by side in rows and flows read left to right." `check.json` names it as `render.wall`.
 
 - **What it shows.** The page layout with default sizes (the check has no view state): normal screens
   at every viewport side by side, direction rows and flow rows on one line at their default size, with
   the row headers, board labels, step numbers, direction letters and the chevrons between flow steps
   drawn in. Not the rail layout, and not the user's own Show at choice.
+- **Rows.** A row group (the `row` mark) is drawn like the page draws it: a header band, "Home · 3
+  screens · Laptop", then each screen's title over its board at the row's shared size. The labels are
+  the title only, with no number, letter or chevron, so an options row reads differently from a flow.
+  A `rowColumns` of 2 on 3 screens wraps into a line of two and a line of one, each line with its
+  own title labels, 16 picture pixels apart; a value above the screen count stays on one line. The
+  size bounds above apply as for every row: a wall of rows of 12 at large sizes is scaled down to fit
+  or answers "too large for one picture".
 - **Where the pixels come from.** Each board is the artboard PNG the check already rendered, scaled
   down; nothing is rendered twice. A board the check did not render (over the 24 cap, left out by
   `--screen`, timed out or failed) is a plain box labelled "NOT CHECKED"; a listed screen with no file

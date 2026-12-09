@@ -237,7 +237,7 @@ test('a canvas render writes wall.png, names it in check.json, keeps it through 
   assert.equal(result.pngs.length, 1);
   assert.ok(!result.pngs.some((png) => png.endsWith('wall.png')));
   const text = formatCheckText({ report: result.report, design: result.design, pngs: result.pngs, reportPath: result.reportPath, wall: result.wall });
-  assert.match(text, /Wall: .*wall\.png\n {2}The whole canvas as the user sees it\. Check that options sit side by side and flows read left to right\./);
+  assert.match(text, /Wall: .*wall\.png\n {2}The whole canvas as the user sees it\. Check that options sit side by side in rows and flows read left to right\./);
   assert.ok(text.indexOf('Wall:') < text.indexOf('Look at your work'));
   const json = JSON.parse(jsonOutput({ report: result.report, design: result.design, pngs: result.pngs, reportPath: result.reportPath, wall: result.wall })) as { wall: { path: string; small: boolean } };
   assert.equal(json.wall.path, result.wall.path);

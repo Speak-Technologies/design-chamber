@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { ROW_WARNING_CODES } from '../../src/shared/design-json.ts';
 import type { DesignWarning } from '../../src/shared/types.ts';
 import { WARNING_LINES_SHOWN, bandLabel, moreLabel, warningLines } from '../../src/ui/model/design-warnings-model.ts';
 
@@ -48,4 +49,9 @@ test('a paused flow\'s note stays out of the band (the wall says it on the row);
   const single = 'Flow "Checkout" has only one screen, so it shows as a normal screen. Add the other steps or remove the mark.';
   const lines = warningLines([warn(paused, 'flow-paused'), warn(single, 'flow-single-step')]);
   assert.deepEqual(lines.all, [single]);
+});
+
+test('a paused row is said by the wall, not the band; every other row note shows', () => {
+  const lines = warningLines([warn('Row "Home" shows as separate rows while screen "home-b" has directions.', ROW_WARNING_CODES.paused), warn('Row "Home" has only one screen.', ROW_WARNING_CODES['single-screen'])]);
+  assert.deepEqual(lines.all, ['Row "Home" has only one screen.']);
 });

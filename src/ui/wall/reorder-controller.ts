@@ -95,10 +95,10 @@ export const createReorderController = (ctx: WallContext, deps: ReorderDeps): Re
 
   const startDrag = (current: Press, board: Board): void => {
     const screen = board.art.screen;
-    // A flow moves as one, so the chip names the flow, not its first step.
-    const flow = deps.boards.flowRowOf(current.id);
-    current.chip = flow
-      ? h('div', { class: 'dc-drag-chip', 'aria-hidden': 'true' }, h('strong', null, `${flow.name} flow`), h('span', null, `${flow.steps} steps`))
+    // A flow or a row moves as one, so the chip names the group, not its first screen.
+    const group = deps.boards.groupRowOf(current.id);
+    current.chip = group
+      ? h('div', { class: 'dc-drag-chip', 'aria-hidden': 'true' }, h('strong', null, `${group.name} ${group.kind}`), h('span', null, `${group.count} ${group.kind === 'flow' ? 'steps' : 'screens'}`))
       : h('div', { class: 'dc-drag-chip', 'aria-hidden': 'true' }, h('strong', null, screen?.title ?? ''), h('span', null, board.art.viewport.label));
     current.line = h('div', { class: 'dc-drop', 'aria-hidden': 'true', hidden: true });
     ctx.overlay.append(current.chip);

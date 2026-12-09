@@ -3,9 +3,10 @@
 // `fake-transport.ts` puts it behind the host's `serviceRequest`. Sample designs, comments, versions and thumbnails; every mutation emits a change event.
 
 import type { ApiRoutes, EditRequest, OpenRequest, RouteBody, RouteKey, RouteResponse, SettingsResponse, StatusDesignRow, ViewBody } from '../../../src/shared/api.ts';
-import { FLOW_STEPS_MAX, SCREENS_MAX, STATUS_ROWS_MAX } from '../../../src/shared/limits.ts';
+import { FLOW_STEPS_MAX, ROW_SCREENS_MAX, SCREENS_MAX, STATUS_ROWS_MAX } from '../../../src/shared/limits.ts';
 import { mentionUrlOf } from '../../../src/shared/agent/mention.ts';
-import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, SCREEN_LIST_STALE_MESSAGE } from '../../../src/shared/screen-ops.ts';
+import { rowMarkGroups } from '../../../src/shared/design-json.ts';
+import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, ROW_CAP_MESSAGE, rowGroupRows, SCREEN_LIST_STALE_MESSAGE } from '../../../src/shared/screen-ops.ts';
 import type {
   ChangeEvent,
   Comment,
@@ -320,6 +321,7 @@ export type FakeBackend = {
    * `viewports` limits the sizes it shows at (to test the sizes a flow shares). `null` as the name takes the marks off them.
    */
   addFlow: (slug: string, name: string | null, steps: Array<{ id: string; title?: string; viewports?: string[] }>, written: number) => void;
+  addRow: (slug: string, name: string | null, members: Array<{ id: string; title?: string; viewports?: string[] }>, written: number, columns?: number) => void;
   /** Test hook: the next restore fails once with this message (the Undo error notice). */
   failNextRestore: (message: string) => void;
   /** Test hook (tweaks): the agent rewrote tokens.css (a new sha and a `files` event). */
@@ -496,14 +498,16 @@ export const createFakeBackend = (): FakeBackend => {
       const next = request.order.map((id) => byId.get(id));
       if (next.length !== ids.length || next.some((entry) => entry === undefined)) throw new ServiceError('bad-request', 'That order does not match the screens.');
       rec.design.screens = next.filter((entry): entry is Screen => entry !== undefined);
-      // As the service: a flow row moves as one and is named "the <name> flow".
+      // As the service: a flow row or a row group moves as one and is named "the <name> flow" or "the <name> row".
       const flows = flowRowGroups(before.screens);
-      const move = describeMove(collapseFlowSteps(ids, flows), collapseFlowSteps(request.order, flows));
-      const flowNameOf = new Map(flows.flatMap((group) => (group.steps[0] === undefined ? [] : [[group.steps[0].id, group.name] as const])));
-      const rowName = (id: string): string => {
-        const flow = flowNameOf.get(id);
-        return flow === undefined ? titleOf(id) : `the ${flow} flow`;
-      };
+      const groups = rowGroupRows(before.screens);
+      const together = [...flows, ...groups.map((group) => ({ steps: group.members }))];
+      const move = describeMove(collapseFlowSteps(ids, together), collapseFlowSteps(request.order, together));
+      const groupNameOf = new Map([
+        ...flows.flatMap((group) => (group.steps[0] === undefined ? [] : [[group.steps[0].id, `the ${group.name} flow`] as const])),
+        ...groups.flatMap((group) => (group.members[0] === undefined ? [] : [[group.members[0].id, `the ${group.name} row`] as const])),
+      ]);
+      const rowName = (id: string): string => groupNameOf.get(id) ?? titleOf(id);
       label = move === null ? 'Screens reordered' : move.above === null ? `Moved ${rowName(move.moved)} to the end` : `Moved ${rowName(move.moved)} above ${rowName(move.above)}`;
     } else if (request.op === 'duplicate') {
       if (rec.design.screens.length >= SCREENS_MAX) throw new ServiceError('invalid', 'A canvas holds up to 40 screens.');
@@ -513,8 +517,11 @@ export const createFakeBackend = (): FakeBackend => {
       // As the service: only a step's copy joins its flow (the next step), up to the step cap.
       const mark = before.screens[index]?.flow;
       if (mark !== undefined && flowGroups(before.screens).some((group) => group.key === mark.key && group.steps.length >= FLOW_STEPS_MAX)) throw new ServiceError('invalid', FLOW_CAP_MESSAGE);
+      // And a row member's copy joins its row (right after it), up to the row cap.
+      const row = before.screens[index]?.row;
+      if (row !== undefined && rowMarkGroups(before.screens).some((group) => group.key === row.key && group.members.length >= ROW_SCREENS_MAX)) throw new ServiceError('invalid', ROW_CAP_MESSAGE);
       const title = copyTitle(titleOf(request.id));
-      rec.design.screens.splice(index + 1, 0, { ...screen(copyId, title), ...(mark !== undefined ? { flow: mark } : {}) });
+      rec.design.screens.splice(index + 1, 0, { ...screen(copyId, title), ...(mark !== undefined ? { flow: mark } : {}), ...(row !== undefined ? { row } : {}) });
       rec.written.add(copyId);
       created = { id: copyId, title };
       label = `Duplicated ${titleOf(request.id)}`;
@@ -1007,6 +1014,35 @@ export const createFakeBackend = (): FakeBackend => {
     emit(slug, 'design');
   };
 
+  /**
+   * Row marks as the parser leaves them on a kept member (`RowMark`): the key groups, the name titles the row, `columns` the
+   * first member's `rowColumns`. Existing screens get the mark where they are; a new screen goes right after the row's last
+   * member so far (the end when there is none), so the row stays together; `name: null` takes the mark off.
+   */
+  const addRow = (slug: string, name: string | null, members: Array<{ id: string; title?: string; viewports?: string[] }>, written: number, columns?: number): void => {
+    const rec = db.get(slug);
+    if (!rec) return;
+    const mark = name === null ? undefined : { key: name.normalize('NFC').toLowerCase(), name, ...(columns === undefined ? {} : { columns }) };
+    let fresh = 0;
+    for (const member of members) {
+      const known = rec.design.screens.find((entry) => entry.id === member.id);
+      const target = known ?? { ...screen(member.id, member.title ?? member.id) };
+      if (mark === undefined) delete target.row;
+      else target.row = mark;
+      if (member.viewports !== undefined) target.viewports = member.viewports;
+      if (known === undefined) {
+        const last = mark === undefined ? -1 : rec.design.screens.map((entry) => entry.row?.key).lastIndexOf(mark.key);
+        rec.design.screens.splice(last < 0 ? rec.design.screens.length : last + 1, 0, target);
+        if (fresh < written) rec.written.add(member.id);
+        fresh += 1;
+      }
+    }
+    // Every member carries the same mark, as after a parse (the L1 value too).
+    if (mark !== undefined) for (const entry of rec.design.screens) if (entry.row?.key === mark.key) entry.row = mark;
+    touch(rec);
+    emit(slug, 'design');
+  };
+
   const ageDesign = (slug: string, ageMs: number): void => {
     const rec = db.get(slug);
     if (!rec) return;
@@ -1036,6 +1072,7 @@ export const createFakeBackend = (): FakeBackend => {
     unwriteScreen,
     addDirections,
     addFlow,
+    addRow,
     failNextRestore: (message) => {
       restoreFailure = message;
     },

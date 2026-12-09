@@ -40,6 +40,8 @@ export type Screen = {
   direction?: DirectionMark;
   /** Set only on a step of a valid flow (2..`FLOW_STEPS_MAX` steps, a shared viewport, not a direction). */
   flow?: FlowMark;
+  /** Set only on a member of a valid row group (2..`ROW_SCREENS_MAX` members, a shared viewport, not a direction, not a flow step). */
+  row?: RowMark;
 };
 
 /** A step's flow: `key` groups steps (`flowKeyOf`), `name` is the flow's title (its first step's spelling). */
@@ -47,6 +49,12 @@ export type FlowMark = { key: string; name: string };
 
 /** Why a flow mark did not make (or paused) a flow row; closed, the check's sentence is chosen from it. */
 export type FlowProblem = 'invalid' | 'single-step' | 'too-long' | 'on-direction' | 'split' | 'no-shared-size' | 'paused';
+
+/** A member's row group (row marks §1.2): `key` groups members (`flowKeyOf`), `name` is the first member's spelling, `columns` the readable `rowColumns` value (L1). */
+export type RowMark = { key: string; name: string; columns?: number };
+
+/** Why a row mark did not make (or paused) a row group; closed, the check's sentence is chosen from it. */
+export type RowProblem = 'invalid' | 'single-screen' | 'too-long' | 'on-direction' | 'on-flow' | 'split' | 'no-shared-size' | 'paused' | 'columns';
 
 /** A direction's letter within its group: four letters cap a group at 4 directions. */
 export type DirectionLetter = 'A' | 'B' | 'C' | 'D';
@@ -525,6 +533,8 @@ export type CheckCode =
   // ---- end system-builder-depth Phase 3 ----
   // Flow rows (documentation/specs/flow-rows-technical.md §1.2)
   | 'design-json-flow'
+  // Row marks (documentation/specs/row-marks-technical.md §8)
+  | 'design-json-row'
   | 'wall-picture-failed';
 
 export type CheckSeverity = 'error' | 'warning' | 'info';
@@ -575,6 +585,10 @@ export type CheckParams = {
   flow?: FlowProblem;
   /** `design-json-flow` only: the flow's name, cleaned, ≤ `FLOW_NAME_MAX`. */
   flowName?: string;
+  /** `design-json-row` only: which row problem (closed). */
+  row?: RowProblem;
+  /** `design-json-row` only: the row's name, cleaned, ≤ `FLOW_NAME_MAX`. */
+  rowName?: string;
   /** `wall-picture-failed` only: why the wall picture was not made (closed). */
   wall?: 'too-large' | 'time' | 'write';
   /** `system-board-hint-small` only: the entry's effective board layout (a `BOARD_LAYOUTS` value). */

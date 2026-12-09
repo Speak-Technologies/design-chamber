@@ -163,3 +163,21 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the outbox has no delivery receipt for system messages, and the busy case leaves sending to the user by design
 **Fix prompt:**
 > In Design Chamber, mark board comments sent only when the agent will get them. In `src/ui/systems/system-ask.ts` `sendSystemComments`, call `markSent` only when the outcome is `sent` or a new chat started. For `composed`, leave the comments open and show "Added to the chat's message box. Send it there, then mark these sent." with a **Mark sent** action. For `outbox`, put the comment ids in the `PUT /outbox` body's `commentIds` (today `[]`) and have the outbox delivery path mark them sent through `POST /systems/:id/comments/mark-sent` when it delivers, as design comments do. Add model tests for the three outcomes and update `documentation/features/design-systems.md` ("Send comments") and `documentation/pages/design-systems.md`. Run `npm run check`.
+
+### KI-44: On a zoomed-out rail, later lines of a wrapped row lose their labels
+🟣 Minor · found 2026-12-09 · `src/ui/wall/board-set.ts` (label crowding rule) · owner: ui-ux-developer
+**What:** at Fit on the rail (about 5 to 7% zoom), a row of 4 or more screens wraps to 2 per line and the existing crowding rule hides the labels and ⋯ of every line after the first. Direction grids do the same; a row's title-only labels make it more noticeable.
+**Who:** the OpenChamber user on the rail · **Seen:** visible
+**Happens:** open a canvas with a row of 4 or more screens on the rail and press Fit · common for long rows, rare otherwise · **Effect:** the boards on line 2 and later have no name or menu until the user zooms in
+**Why not fixed now:** inherited from direction grids; zooming in shows them, and the page is unaffected.
+**Fix prompt:**
+> In the wall label layout (`src/ui/wall/board-set.ts`, the rule that hides crowded labels), keep at least the ⋯ (or a one-letter title) for each board of a wrapped row or direction grid when the gap above it has room, as the spec's "titles or at least its ⋯" asks. Add a step to `test/ui/visual/scenarios/row-marks.mjs` that asserts every member of the 12-screen row has a visible label or ⋯ at Fit on rail 320. Run `npm run check` and `node test/ui/visual/shoot.mjs row-marks --out <scratch>`.
+
+### KI-45: Lines inside a wrapped row sit tight against each other
+🟣 Minor · found 2026-12-09 · `src/guest/camera.ts` (`placeGrid` line gap) · owner: backend-developer
+**What:** when a row wraps (rowColumns on the page, 2 per line on the rail), the labels of line 2 touch the bottom of the boards in line 1, because the gap between lines is smaller than the room a label needs at Fit.
+**Who:** the OpenChamber user · **Seen:** visible, cosmetic
+**Happens:** any wrapped row viewed zoomed out · common for wrapped rows · **Effect:** readable but cramped; labels look attached to the wrong board
+**Why not fixed now:** cosmetic; nothing overlaps or is hidden.
+**Fix prompt:**
+> In `src/guest/camera.ts`, give the line gap inside a wrapped row group (and direction grid) the same label room the header gap reserves, in world units scaled like `spaceGroupRows` does. Update `test/guest/camera.test.ts` for the new y positions and keep `wall-picture.ts` in step if it mirrors the gap. Run `npm run check` and the row-marks visual scenario.

@@ -10,11 +10,12 @@ import { readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promise
 import { describe, test, type TestContext } from 'node:test';
 
 import type { EditResponse, FileStamp } from '../../../src/shared/api.ts';
-import { FLOW_STEPS_MAX, SCREENS_MAX } from '../../../src/shared/limits.ts';
+import { FLOW_STEPS_MAX, ROW_SCREENS_MAX, SCREENS_MAX } from '../../../src/shared/limits.ts';
 import {
   DESIGN_JSON_UNREADABLE_MESSAGE,
   FLOW_CAP_MESSAGE,
   NO_DESIGN_JSON_MESSAGE,
+  ROW_CAP_MESSAGE,
   SCREEN_LIST_STALE_MESSAGE,
   SCREEN_LIST_UNREADABLE_MESSAGE,
   SCREENS_CAP_MESSAGE,
@@ -613,6 +614,225 @@ describe('flow rows: trash and keep', () => {
     await rig.edits.undo('shop', answer.edit.id);
     assert.deepEqual((await rawOf(rig)).screens, before.screens);
     assert.equal(await rig.read('shop/screens/cart.html'), html('cart'));
+    assert.equal(await paused(), true);
+  });
+});
+
+// ---- row marks (row-marks technical design §4.1, §4.2) ----
+
+/** Home is a row of two; Checkout's cart and About's direction carry a Home mark the parser ignores; Solo is a one-screen "row". */
+const ROW_JSON: JsonObject = {
+  ...CANVAS_JSON,
+  screens: [
+    { id: 'home-a', title: 'Home A', row: 'Home', rowColumns: 3 },
+    { id: 'home-b', title: 'Home B', row: ' home ' },
+    { id: 'cart', title: 'Cart', flow: 'Checkout', row: 'Home', rowColumns: 2 },
+    { id: 'payment', title: 'Payment', flow: 'Checkout' },
+    { id: 'solo', title: 'Solo', row: 'Solo', rowColumns: 2 },
+    { id: 'about', title: 'About' },
+    { id: 'about-b', title: 'About B', row: 'Home', direction: { of: 'about', letter: 'B', name: 'Bold' } },
+  ],
+};
+
+/** Each listed screen's id and row name as the store reads design.json now ('' = not a member). */
+const rowsNow = async (rig: Rig): Promise<string[]> => (await rig.core.store.get('shop')).design.screens.map((screen) => `${screen.id}:${screen.row?.name ?? ''}`);
+
+const warningCodes = async (rig: Rig): Promise<string[]> => (await rig.core.store.get('shop')).warnings.map((warning) => warning.code);
+
+/** `n` members of Home, then Account. */
+const membersJson = (n: number): JsonObject => ({
+  ...CANVAS_JSON,
+  screens: [...Array.from({ length: n }, (_, i) => ({ id: `home-${i + 1}`, title: `Home ${i + 1}`, row: 'Home' })), { id: 'account', title: 'Account' }],
+});
+
+describe('row marks: duplicate', () => {
+  test("a member's copy lands right after it with the agent's own row spelling, so it joins the row; undo takes it out", async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig, ROW_JSON);
+    const before = await rawOf(rig);
+    assert.deepEqual(await rowsNow(rig), ['home-a:Home', 'home-b:Home', 'cart:', 'payment:', 'solo:', 'about:', 'about-b:']);
+
+    const answer = await duplicate(rig, 'home-b');
+    assert.equal(answer.edit.label, 'Duplicated Home B');
+    const screens = (await rawOf(rig)).screens as JsonObject[];
+    assert.deepEqual(screens[2], { id: 'home-b-copy', title: 'Home B copy', row: ' home ', file: 'screens/home-b-copy.html' });
+    assert.deepEqual(await rowsNow(rig), ['home-a:Home', 'home-b:Home', 'home-b-copy:Home', 'cart:', 'payment:', 'solo:', 'about:', 'about-b:']);
+
+    await rig.edits.undo('shop', answer.edit.id);
+    assert.deepEqual((await rawOf(rig)).screens, before.screens);
+    assert.deepEqual(await rowsNow(rig), ['home-a:Home', 'home-b:Home', 'cart:', 'payment:', 'solo:', 'about:', 'about-b:']);
+  });
+
+  test("a member's copy keeps rowColumns too; the row keeps the first carrier's value", async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig, ROW_JSON);
+    await duplicate(rig, 'home-a');
+    const screens = (await rawOf(rig)).screens as JsonObject[];
+    assert.deepEqual(screens[1], { id: 'home-a-copy', title: 'Home A copy', row: 'Home', rowColumns: 3, file: 'screens/home-a-copy.html' });
+    const design = (await rig.core.store.get('shop')).design.screens;
+    assert.deepEqual(design.slice(0, 3).map((screen) => screen.row), [1, 2, 3].map(() => ({ key: 'home', name: 'Home', columns: 3 })));
+  });
+
+  test("a step's, a direction's and a one-screen row's copies carry no row mark and no rowColumns, even when the agent wrote them", async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig, ROW_JSON);
+    await duplicate(rig, 'cart');
+    await duplicate(rig, 'about-b');
+    await duplicate(rig, 'solo');
+    const byId = new Map(((await rawOf(rig)).screens as JsonObject[]).map((entry) => [entry.id, entry] as const));
+    assert.deepEqual(byId.get('cart-copy'), { id: 'cart-copy', title: 'Cart copy', flow: 'Checkout', file: 'screens/cart-copy.html' }, 'the step stays a step');
+    assert.deepEqual(byId.get('about-b-copy'), { id: 'about-b-copy', title: 'About B copy', file: 'screens/about-b-copy.html' });
+    assert.deepEqual(byId.get('solo-copy'), { id: 'solo-copy', title: 'Solo copy', file: 'screens/solo-copy.html' });
+    assert.equal(byId.get('cart')?.row, 'Home', "the original's mark is the agent's and stays");
+    assert.equal(byId.get('solo')?.rowColumns, 2);
+    assert.deepEqual((await rowsNow(rig)).filter((one) => one.endsWith(':Home')), ['home-a:Home', 'home-b:Home'], 'no copy joined the Home row');
+  });
+
+  test('at 12 members the copy is refused with the row cap sentence and nothing is written; a 13th member copies as a plain screen', async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig, membersJson(ROW_SCREENS_MAX + 1));
+    const text = await rig.read('shop/design.json');
+    const files = (await readdir(rig.at('shop/screens'))).sort();
+    await assert.rejects(duplicate(rig, 'home-1'), rejectsWith('invalid', ROW_CAP_MESSAGE));
+    await assert.rejects(duplicate(rig, `home-${ROW_SCREENS_MAX}`), rejectsWith('invalid', ROW_CAP_MESSAGE));
+    assert.equal(ROW_CAP_MESSAGE, 'A row holds up to 12 screens.');
+    assert.equal(await rig.read('shop/design.json'), text);
+    assert.deepEqual((await readdir(rig.at('shop/screens'))).sort(), files);
+    assert.deepEqual(await versionsOf(rig), [], 'no version for a refused edit');
+
+    const extra = `home-${ROW_SCREENS_MAX + 1}`;
+    const answer = await duplicate(rig, extra);
+    assert.equal(answer.created?.id, `${extra}-copy`);
+    const copy = ((await rawOf(rig)).screens as JsonObject[]).find((entry) => entry.id === `${extra}-copy`);
+    assert.equal(copy !== undefined && 'row' in copy, false, 'the parser left member 13 out of the row, so its copy is plain');
+  });
+
+  test('a paused row counts toward the cap too; at 11 members one more copy fits', async (t) => {
+    const rig = await setup(t);
+    const json = membersJson(ROW_SCREENS_MAX);
+    await writeFlow(rig, { ...json, screens: [...(json.screens as JsonObject[]), { id: 'home-1-b', title: 'Home 1 B', direction: { of: 'home-1', letter: 'B', name: 'Bold' } }] });
+    assert.ok((await warningCodes(rig)).includes('row-paused'));
+    await assert.rejects(duplicate(rig, 'home-2'), rejectsWith('invalid', ROW_CAP_MESSAGE));
+
+    const room = await setup(t);
+    await writeFlow(room, membersJson(ROW_SCREENS_MAX - 1));
+    await duplicate(room, 'home-1');
+    assert.equal((await rowsNow(room)).filter((one) => one.endsWith(':Home')).length, ROW_SCREENS_MAX);
+  });
+
+  test('at 40 screens the screen cap sentence wins over the row cap', async (t) => {
+    const rig = await setup(t);
+    const filler = Array.from({ length: SCREENS_MAX - ROW_SCREENS_MAX }, (_, n) => ({ id: `s${n}`, title: `S${n}` }));
+    const json = membersJson(ROW_SCREENS_MAX);
+    await writeFlow(rig, { ...json, screens: [...(json.screens as JsonObject[]).slice(0, ROW_SCREENS_MAX), ...filler] });
+    await assert.rejects(duplicate(rig, 'home-1'), rejectsWith('invalid', SCREENS_CAP_MESSAGE));
+  });
+});
+
+describe('row marks: reorder', () => {
+  // The wall's rows: the Home row, About, the Pricing row, the Checkout flow.
+  const OPTIONS_JSON: JsonObject = {
+    ...CANVAS_JSON,
+    screens: [
+      { id: 'home-a', title: 'Home A', row: 'Home' },
+      { id: 'home-b', title: 'Home B', row: 'Home' },
+      { id: 'about', title: 'About' },
+      { id: 'pricing-a', title: 'Pricing A', row: 'Pricing' },
+      { id: 'pricing-b', title: 'Pricing B', row: 'Pricing' },
+      { id: 'cart', title: 'Cart', flow: 'Checkout' },
+      { id: 'payment', title: 'Payment', flow: 'Checkout' },
+    ],
+  };
+  const HOME = ['home-a', 'home-b'];
+  const PRICING = ['pricing-a', 'pricing-b'];
+  const FLOW = ['cart', 'payment'];
+
+  test('moving a whole row names it and a neighbouring group as groups, in the notice and in the ledger (T9)', async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig, OPTIONS_JSON);
+    const top = await rig.edits.apply('shop', { op: 'reorder', screens: await stampNow(rig), order: [...PRICING, ...HOME, 'about', ...FLOW] });
+    assert.equal(top.edit.label, 'Moved the Pricing row above the Home row');
+    const flow = await rig.edits.apply('shop', { op: 'reorder', screens: await stampNow(rig), order: [...PRICING, 'about', ...HOME, ...FLOW] });
+    assert.equal(flow.edit.label, 'Moved the Home row above the Checkout flow');
+    const toEnd = await rig.edits.apply('shop', { op: 'reorder', screens: await stampNow(rig), order: [...PRICING, 'about', ...FLOW, ...HOME] });
+    assert.equal(toEnd.edit.label, 'Moved the Home row to the end');
+    const plain = await rig.edits.apply('shop', { op: 'reorder', screens: await stampNow(rig), order: [...PRICING, ...FLOW, 'about', ...HOME] });
+    assert.equal(plain.edit.label, 'Moved About above the Home row');
+    assert.deepEqual(
+      (await ledgerOf(rig)).map((entry) => [entry.kind, entry.moved, entry.above]),
+      [
+        ['reorder', 'the Pricing row', 'the Home row'],
+        ['reorder', 'the Home row', 'the Checkout flow'],
+        ['reorder', 'the Home row', null],
+        ['reorder', 'About', 'the Home row'],
+      ],
+    );
+    assert.deepEqual(((await rawOf(rig)).screens as JsonObject[]).map((entry) => entry.id), [...PRICING, ...FLOW, 'about', ...HOME]);
+    assert.deepEqual((await rowsNow(rig)).filter((one) => !one.endsWith(':')), ['pricing-a:Pricing', 'pricing-b:Pricing', 'home-a:Home', 'home-b:Home']);
+  });
+
+  test('an order inside a row is still accepted (the list is the agent\'s) and reads as a reorder', async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig, OPTIONS_JSON);
+    const answer = await rig.edits.apply('shop', { op: 'reorder', screens: await stampNow(rig), order: ['home-b', 'home-a', 'about', ...PRICING, ...FLOW] });
+    assert.equal(answer.edit.label, 'Screens reordered');
+    assert.deepEqual(((await rawOf(rig)).screens as JsonObject[]).slice(0, 2).map((entry) => entry.id), ['home-b', 'home-a']);
+  });
+
+  test('a paused row (a member with directions) is ordinary rows: its members are named on their own', async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig, {
+      ...CANVAS_JSON,
+      screens: [
+        { id: 'home-a', title: 'Home A', row: 'Home' },
+        { id: 'home-b', title: 'Home B', row: 'Home' },
+        { id: 'account', title: 'Account' },
+        { id: 'about', title: 'About' },
+        { id: 'home-a2', title: 'Home A2', direction: { of: 'home-a', letter: 'B', name: 'Bold' } },
+      ],
+    });
+    const answer = await rig.edits.apply('shop', { op: 'reorder', screens: await stampNow(rig), order: ['home-a', 'about', 'home-b', 'account', 'home-a2'] });
+    assert.equal(answer.edit.label, 'Moved About above Home B');
+  });
+});
+
+describe('row marks: trash and keep', () => {
+  test('trashing one of two members leaves a plain screen (the mark stays in design.json); undo brings the row back', async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig, ROW_JSON);
+    const before = await rawOf(rig);
+    const answer = await rig.edits.apply('shop', { op: 'trash-screen', screens: await stampNow(rig), id: 'home-a', file: await fileStamp(rig, 'screens/home-a.html') });
+    assert.equal(answer.edit.label, 'Moved Home A to trash');
+    assert.deepEqual(((await rawOf(rig)).screens as JsonObject[]).find((entry) => entry.id === 'home-b'), { id: 'home-b', title: 'Home B', row: ' home ' });
+    assert.deepEqual((await rowsNow(rig)).slice(0, 1), ['home-b:']);
+    assert.ok((await warningCodes(rig)).includes('row-single-screen'));
+
+    await rig.edits.undo('shop', answer.edit.id);
+    assert.deepEqual((await rawOf(rig)).screens, before.screens);
+    assert.deepEqual((await rowsNow(rig)).slice(0, 2), ['home-a:Home', 'home-b:Home']);
+  });
+
+  test("keeping a member's direction brings the paused row back with the kept bytes in the member; undo pauses it again", async (t) => {
+    const rig = await setup(t);
+    await writeFlow(rig, {
+      ...CANVAS_JSON,
+      screens: [
+        { id: 'home-a', title: 'Home A', row: 'Home' },
+        { id: 'home-b', title: 'Home B', row: 'Home' },
+        { id: 'home-a2', title: 'Home A2', direction: { of: 'home-a', letter: 'B', name: 'Bold' } },
+      ],
+    });
+    const before = await rawOf(rig);
+    const paused = async (): Promise<boolean> => (await warningCodes(rig)).includes('row-paused');
+    assert.equal(await paused(), true);
+    const answer = await rig.edits.apply('shop', { op: 'keep-direction', screens: await stampNow(rig), of: 'home-a', keep: 'home-a2', files: await groupFiles(rig, ['home-a', 'home-a2']) });
+    assert.equal(answer.edit.label, 'Kept B for Home A');
+    assert.equal(await rig.read('shop/screens/home-a.html'), html('home-a2'));
+    assert.deepEqual(await rowsNow(rig), ['home-a:Home', 'home-b:Home']);
+    assert.equal(await paused(), false);
+
+    await rig.edits.undo('shop', answer.edit.id);
+    assert.deepEqual((await rawOf(rig)).screens, before.screens);
     assert.equal(await paused(), true);
   });
 });

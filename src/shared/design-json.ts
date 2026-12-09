@@ -24,6 +24,9 @@ import {
   FOLDER_REQUEST_NAMES_MAX,
   PRESET_ID_PATTERN,
   PROJECT_DIRECTORY_MAX,
+  ROW_COLUMNS_MAX,
+  ROW_SCREENS_MAX,
+  ROW_SCREENS_MIN,
   SCREEN_DESCRIPTION_MAX,
   SCREEN_ID_PATTERN,
   SCREENS_MAX,
@@ -68,6 +71,7 @@ import type {
   JsonValue,
   Rect,
   RelPoint,
+  RowProblem,
   Screen,
   ServiceOwnedField,
   ServiceState,
@@ -266,6 +270,15 @@ const parseScreen = (value: unknown, index: number, viewportIds: ReadonlySet<str
       screen.flow = { key: flowKeyOf(name), name };
     }
   }
+  // Read like a flow name (row marks T2). `rowColumns` is read later, only for a kept member (§2.4).
+  if (has(value, 'row') && value.row !== null) {
+    const name = parseFlowName(value.row);
+    if (name === null) {
+      warnings.add(ROW_WARNING_CODES.invalid, `${field}.row`, rowProblemSentence('invalid', { screen: id }), { screen: id });
+    } else {
+      screen.row = { key: flowKeyOf(name), name };
+    }
+  }
   return screen;
 };
 
@@ -361,24 +374,93 @@ export const flowProblemSentence = (problem: FlowProblem, facts: WarningData): s
   }
 };
 
+// ---- The group rules flows and rows share (row marks T3) ----
+
+type RawById = ReadonlyMap<string, { entry: Rec; index: number }>;
+
+/** The problems both grouped kinds share; each wrapper maps `single` to its own word. */
+type GroupProblem = 'single' | 'too-long' | 'no-shared-size' | 'split' | 'paused';
+
+type MarkGroupInput = {
+  /** One group, list order, every member already carrying this kind's mark. */
+  members: readonly Screen[];
+  /** The group's title (its first member's spelling). */
+  name: string;
+  min: number;
+  max: number;
+  /** The cut list, after direction validation. */
+  screens: readonly Screen[];
+  viewports: readonly Viewport[];
+  position: ReadonlyMap<string, number>;
+  /** Ids of screens that have at least one valid direction. */
+  directionRoots: ReadonlySet<string>;
+  /** Delete this kind's mark from a screen. */
+  drop: (screen: Screen) => void;
+  warn: (problem: GroupProblem, at: Screen, facts: WarningData) => void;
+};
+
+/**
+ * One group's fate under the shared rules: fewer than `min` members drops the group; more than
+ * `max` keeps the first `max`; no viewport every kept member shows drops the group. A kept group
+ * whose members are not next to each other (a direction row in between does not count) or that
+ * holds a screen with directions keeps its marks and gets a note. Answers the kept members, or
+ * `null` when the group was dropped. Warnings come in today's flow order.
+ */
+const settleMarkGroup = (input: MarkGroupInput): Screen[] | null => {
+  const { members, name, warn, drop } = input;
+  const first = members[0];
+  if (first === undefined) return null;
+  if (members.length < input.min) {
+    warn('single', first, { screen: first.id, name });
+    for (const screen of members) drop(screen);
+    return null;
+  }
+  let kept = [...members];
+  if (kept.length > input.max) {
+    warn('too-long', first, { screen: first.id, name, count: kept.length });
+    for (const screen of kept.slice(input.max)) drop(screen);
+    kept = kept.slice(0, input.max);
+  }
+  if (sharedViewports(kept, input.viewports).length === 0) {
+    warn('no-shared-size', first, { screen: first.id, name });
+    for (const screen of kept) drop(screen);
+    return null;
+  }
+  const keptIds = new Set(kept.map((screen) => screen.id));
+  const last = kept[kept.length - 1] ?? first;
+  const from = input.position.get(first.id) ?? 0;
+  const to = input.position.get(last.id) ?? from;
+  // A direction row between two members is drawn with its original, so it does not split the group.
+  const split = input.screens.slice(from, to + 1).some((screen) => !keptIds.has(screen.id) && screen.direction === undefined);
+  if (split) warn('split', first, { screen: first.id, name });
+  const paused = kept.find((screen) => input.directionRoots.has(screen.id));
+  if (paused !== undefined) warn('paused', paused, { screen: paused.id, name });
+  return kept;
+};
+
+/** The list facts `settleMarkGroup` needs, computed once per kind. */
+const listFacts = (screens: readonly Screen[]): { position: Map<string, number>; directionRoots: Set<string> } => {
+  const position = new Map(screens.map((screen, index) => [screen.id, index]));
+  const directionRoots = new Set<string>();
+  for (const screen of screens) if (screen.direction !== undefined) directionRoots.add(screen.direction.of);
+  return { position, directionRoots };
+};
+
+/** A warning's field: `screens[<raw index>].<key>`, or `screens.<key>` when the entry is unknown (unreachable after a parse). */
+const markFieldOf = (rawById: RawById, id: string, key: string): string => {
+  const raw = rawById.get(id);
+  return raw === undefined ? `screens.${key}` : `screens[${raw.index}].${key}`;
+};
+
 /**
  * The list-wide flow rules (§2.3), after `validateDirections` so only valid direction marks count.
  * A flow mark stays only on a step of a valid flow: never on a direction, 2..`FLOW_STEPS_MAX`
  * steps (the rest are normal screens), at least one viewport every step shows. Split and paused
  * flows keep their marks and get a note. Every consumer then just groups by key.
  */
-const validateFlows = (
-  rawById: ReadonlyMap<string, { entry: Rec; index: number }>,
-  screens: Screen[],
-  viewports: readonly Viewport[],
-  warnings: Warnings,
-): void => {
-  const fieldOf = (id: string): string => {
-    const raw = rawById.get(id);
-    return raw === undefined ? 'screens.flow' : `screens[${raw.index}].flow`;
-  };
+const validateFlows = (rawById: RawById, screens: Screen[], viewports: readonly Viewport[], warnings: Warnings): void => {
   const warn = (problem: FlowProblem, at: Screen, facts: WarningData): void => {
-    warnings.add(FLOW_WARNING_CODES[problem], fieldOf(at.id), flowProblemSentence(problem, facts), facts);
+    warnings.add(FLOW_WARNING_CODES[problem], markFieldOf(rawById, at.id, 'flow'), flowProblemSentence(problem, facts), facts);
   };
 
   // 1. A direction is never a step: drop its mark first, so the groups below never count it.
@@ -388,45 +470,145 @@ const validateFlows = (
     delete screen.flow;
   }
 
-  const position = new Map(screens.map((screen, index) => [screen.id, index]));
-  const directionRoots = new Set<string>();
-  for (const screen of screens) if (screen.direction !== undefined) directionRoots.add(screen.direction.of);
-
-  // 2. Each flow, by key, in order of first appearance.
+  const { position, directionRoots } = listFacts(screens);
+  // 2. Each flow, by key, in order of first appearance. flowGroups takes the name from the first step.
   for (const group of flowGroups(screens)) {
-    const first = group.steps[0];
-    if (first === undefined) continue;
-    // flowGroups takes the name from the first step, so the title is its spelling.
-    const { name } = group;
-    if (group.steps.length < FLOW_STEPS_MIN) {
-      warn('single-step', first, { screen: first.id, name });
-      for (const screen of group.steps) delete screen.flow;
-      continue;
-    }
-    let steps = group.steps;
-    if (steps.length > FLOW_STEPS_MAX) {
-      warn('too-long', first, { screen: first.id, name, count: steps.length });
-      for (const screen of steps.slice(FLOW_STEPS_MAX)) delete screen.flow;
-      steps = steps.slice(0, FLOW_STEPS_MAX);
-    }
-    if (sharedViewports(steps, viewports).length === 0) {
-      warn('no-shared-size', first, { screen: first.id, name });
-      for (const screen of steps) delete screen.flow;
-      continue;
-    }
+    const steps = settleMarkGroup({
+      members: group.steps,
+      name: group.name,
+      min: FLOW_STEPS_MIN,
+      max: FLOW_STEPS_MAX,
+      screens,
+      viewports,
+      position,
+      directionRoots,
+      drop: (screen) => { delete screen.flow; },
+      warn: (problem, at, facts) => warn(problem === 'single' ? 'single-step' : problem, at, facts),
+    });
     // Every step carries the row's title (the first step's spelling); the key already matched.
-    for (const screen of steps) screen.flow = { key: group.key, name };
+    if (steps !== null) for (const screen of steps) screen.flow = { key: group.key, name: group.name };
+  }
+};
 
-    const kept = new Set(steps.map((screen) => screen.id));
-    const last = steps[steps.length - 1] ?? first;
-    const from = position.get(first.id) ?? 0;
-    const to = position.get(last.id) ?? from;
-    // A direction row between two steps is drawn with its original, so it does not split the flow.
-    const split = screens.slice(from, to + 1).some((screen) => !kept.has(screen.id) && screen.direction === undefined);
-    if (split) warn('split', first, { screen: first.id, name });
+// ---- Row marks (documentation/specs/row-marks-technical.md §2) ----
 
-    const paused = steps.find((screen) => directionRoots.has(screen.id));
-    if (paused !== undefined) warn('paused', paused, { screen: paused.id, name });
+/** The row groups of a screen list by key: groups in order of first appearance, members in list order. */
+export const rowMarkGroups = (screens: readonly Screen[]): { key: string; name: string; members: Screen[] }[] => {
+  const groups = new Map<string, { key: string; name: string; members: Screen[] }>();
+  for (const screen of screens) {
+    const mark = screen.row;
+    if (mark === undefined) continue;
+    const group = groups.get(mark.key);
+    if (group === undefined) groups.set(mark.key, { key: mark.key, name: mark.name, members: [screen] });
+    else group.members.push(screen);
+  }
+  return [...groups.values()];
+};
+
+/** The design.json warning code of each row problem (the check maps them back with `rowProblemOf`). */
+export const ROW_WARNING_CODES: Readonly<Record<RowProblem, string>> = Object.freeze({
+  invalid: 'invalid-row',
+  'single-screen': 'row-single-screen',
+  'too-long': 'row-too-long',
+  'on-direction': 'row-on-direction',
+  'on-flow': 'row-on-flow',
+  split: 'row-split',
+  'no-shared-size': 'row-no-shared-size',
+  paused: 'row-paused',
+  columns: 'row-columns',
+});
+
+const ROW_PROBLEM_BY_CODE: ReadonlyMap<string, RowProblem> = new Map(
+  // Safe: the keys of ROW_WARNING_CODES are exactly the RowProblem union (its Record type).
+  (Object.entries(ROW_WARNING_CODES) as [RowProblem, string][]).map(([problem, code]) => [code, problem]),
+);
+
+/** The row problem a warning code names, or `null` for any other code. */
+export const rowProblemOf = (code: string): RowProblem | null => ROW_PROBLEM_BY_CODE.get(code) ?? null;
+
+/**
+ * The plain sentence for a row problem, shared by the design-warnings band and the check. Same
+ * quoting as `flowProblemSentence`: a `"` in the name becomes `'`, a missing fact reads as `?`.
+ */
+export const rowProblemSentence = (problem: RowProblem, facts: WarningData): string => {
+  const screen = facts.screen ?? '?';
+  const name = facts.name === undefined ? '?' : facts.name.replace(/"/g, "'");
+  const count = facts.count === undefined ? '?' : String(facts.count);
+  switch (problem) {
+    case 'invalid':
+      return `Screen "${screen}" has a row mark Design Chamber can't read, so it shows as a normal screen.`;
+    case 'single-screen':
+      return `Row "${name}" has only one screen, so it shows as a normal screen. Add the other screens or remove the mark.`;
+    case 'too-long':
+      return `Row "${name}" has ${count} screens. Design Chamber shows the first ${ROW_SCREENS_MAX} as the row and the rest as normal screens.`;
+    case 'on-direction':
+      return `Screen "${screen}" is a direction, so its row mark is ignored. Its directions already sit in one row with the original.`;
+    case 'on-flow':
+      return `Screen "${screen}" is a step of a flow, so its row mark is ignored. A screen can be in a flow or a row, not both.`;
+    case 'split':
+      return `The screens of row "${name}" are not next to each other in screens. The wall draws them together where the first one is.`;
+    case 'no-shared-size':
+      return `The screens of row "${name}" have no device size in common, so they show as normal screens.`;
+    case 'paused':
+      return `Row "${name}" shows as separate rows while screen "${screen}" has directions. It comes back when the user keeps one.`;
+    case 'columns':
+      return `Row "${name}" asks for a number of screens per line Design Chamber can't use (a whole number from 1 to ${ROW_COLUMNS_MAX}), so it shows on one line.`;
+  }
+};
+
+/**
+ * The list-wide row rules (§2.4), after `validateFlows` so only valid direction marks and the flow
+ * marks that survived count. A row mark stays only on a member of a valid row group: never on a
+ * direction, never on a flow step (valid or paused, T6), 2..`ROW_SCREENS_MAX` members, a viewport
+ * every member shows. The group's `rowColumns` (L1) is the first kept member's that carries one:
+ * readable (a whole number 1..`ROW_COLUMNS_MAX`) it is set on every member, else a note.
+ */
+const validateRows = (rawById: RawById, screens: Screen[], viewports: readonly Viewport[], warnings: Warnings): void => {
+  const warn = (problem: RowProblem, at: Screen, facts: WarningData, key = 'row'): void => {
+    warnings.add(ROW_WARNING_CODES[problem], markFieldOf(rawById, at.id, key), rowProblemSentence(problem, facts), facts);
+  };
+
+  // 1. A direction is never a member: drop its mark first, so the groups below never count it.
+  for (const screen of screens) {
+    if (screen.row === undefined || screen.direction === undefined) continue;
+    warn('on-direction', screen, { screen: screen.id, name: screen.row.name });
+    delete screen.row;
+  }
+  // 2. A flow step stays a step (R9): only flow marks that survived validateFlows are left here.
+  for (const screen of screens) {
+    if (screen.row === undefined || screen.flow === undefined) continue;
+    warn('on-flow', screen, { screen: screen.id, name: screen.row.name });
+    delete screen.row;
+  }
+
+  const { position, directionRoots } = listFacts(screens);
+  // 3. Each row group, by key, in order of first appearance. rowMarkGroups takes the first member's name.
+  for (const group of rowMarkGroups(screens)) {
+    const kept = settleMarkGroup({
+      members: group.members,
+      name: group.name,
+      min: ROW_SCREENS_MIN,
+      max: ROW_SCREENS_MAX,
+      screens,
+      viewports,
+      position,
+      directionRoots,
+      drop: (screen) => { delete screen.row; },
+      warn: (problem, at, facts) => warn(problem === 'single' ? 'single-screen' : problem, at, facts),
+    });
+    if (kept === null) continue;
+    let columns: number | undefined;
+    const carrier = kept.find((screen) => {
+      const entry = rawById.get(screen.id)?.entry;
+      return entry !== undefined && has(entry, 'rowColumns') && entry.rowColumns !== null;
+    });
+    if (carrier !== undefined) {
+      const value = rawById.get(carrier.id)?.entry.rowColumns;
+      if (isIntIn(value, 1, ROW_COLUMNS_MAX)) columns = value;
+      else warn('columns', carrier, { screen: carrier.id, name: group.name }, 'rowColumns');
+    }
+    // Every member carries the row's title (the first member's spelling); the key already matched.
+    for (const screen of kept) screen.row = { key: group.key, name: group.name, ...(columns === undefined ? {} : { columns }) };
   }
 };
 
@@ -565,6 +747,7 @@ const parseScreens = (raw: Rec, kind: DesignKind, viewports: Viewport[], warning
   }
   validateDirections(rawById, result, warnings);
   validateFlows(rawById, result, viewports, warnings);
+  validateRows(rawById, result, viewports, warnings);
   return result;
 };
 

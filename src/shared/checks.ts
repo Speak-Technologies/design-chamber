@@ -18,7 +18,7 @@ import {
   SYSTEM_NAME_MAX,
   VIEWPORT_ID_PATTERN,
 } from './limits.ts';
-import { flowProblemSentence, parseFlowName } from './design-json.ts';
+import { flowProblemSentence, parseFlowName, rowProblemSentence } from './design-json.ts';
 import { BOARD_LAYOUTS } from './system-json.ts';
 import type {
   ArtboardCheck,
@@ -34,6 +34,7 @@ import type {
   ProposalPartName,
   ProposalProblemReason,
   RenderCheckState,
+  RowProblem,
   SecretShapeKind,
   SystemArea,
   SystemDepth,
@@ -202,6 +203,16 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
       f.params?.flow === undefined
         ? 'design.json: a flow mark was ignored.'
         : flowProblemSentence(f.params.flow, { screen: f.screen ?? undefined, name: f.params.flowName, count: f.params.count }),
+  },
+  // Row marks (row-marks-technical §8): the same shared sentence the design-warnings band uses.
+  // Its own code, so an older reader never prints a row problem in a flow sentence. Without a
+  // valid `row` param the mark reads as ignored.
+  'design-json-row': {
+    severity: 'warning',
+    sentence: (f) =>
+      f.params?.row === undefined
+        ? 'design.json: a row mark was ignored.'
+        : rowProblemSentence(f.params.row, { screen: f.screen ?? undefined, name: f.params.rowName, count: f.params.count }),
   },
   'screen-file-missing': { severity: 'error', sentence: (f) => `${fileOf(f)} is listed in design.json but does not exist.` },
   'screen-unlisted': { severity: 'warning', sentence: (f) => `${fileOf(f)} is not in design.json screens, so the wall does not show it.` },
@@ -546,6 +557,8 @@ export const severityOf = (code: CheckCode, params?: CheckParams): CheckSeverity
   if (code === 'system-contrast-low' && params?.pairs === 'auto') return 'info';
   // Flow rows (§6.6): split and paused are notes to the agent; the other flow problems warn.
   if (code === 'design-json-flow' && (params?.flow === 'split' || params?.flow === 'paused')) return 'info';
+  // Row marks (§8): split, paused and an unusable rowColumns are notes; the other row problems warn.
+  if (code === 'design-json-row' && (params?.row === 'split' || params?.row === 'paused' || params?.row === 'columns')) return 'info';
   return RULES[code].severity;
 };
 
@@ -678,6 +691,7 @@ const LISTED: readonly NonNullable<CheckParams['listed']>[] = ['variants', 'size
 const LIVING_FAILED: readonly NonNullable<CheckParams['failed']>[] = ['too-large', 'bundle', 'unsafe', 'no-snapshot', 'secret'];
 // Flow rows (§6.6): the flow problem and the wall-picture reason are closed enums.
 const FLOW_PROBLEMS: readonly FlowProblem[] = ['invalid', 'single-step', 'too-long', 'on-direction', 'split', 'no-shared-size', 'paused'];
+const ROW_PROBLEMS: readonly RowProblem[] = ['invalid', 'single-screen', 'too-long', 'on-direction', 'on-flow', 'split', 'no-shared-size', 'paused', 'columns'];
 const WALL_REASONS: readonly NonNullable<CheckParams['wall']>[] = ['too-large', 'time', 'write'];
 
 /** One of a closed enum, else null: a forged param never reaches a sentence. */
@@ -740,6 +754,11 @@ const parseParams = (value: unknown): CheckParams | undefined => {
   if (flow !== null) out.flow = flow;
   const flowName = parseFlowName(value.flowName);
   if (flowName !== null) out.flowName = flowName;
+  // Row marks (§8): the same two rules for a row finding.
+  const row = oneOf(value.row, ROW_PROBLEMS);
+  if (row !== null) out.row = row;
+  const rowName = parseFlowName(value.rowName);
+  if (rowName !== null) out.rowName = rowName;
   const wall = oneOf(value.wall, WALL_REASONS);
   if (wall !== null) out.wall = wall;
   return Object.keys(out).length > 0 ? out : undefined;

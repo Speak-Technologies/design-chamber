@@ -4,8 +4,8 @@ import { test } from 'node:test';
 
 import { docHygiene, entryKeyOf, runStaticChecks, screenSetFindings, tokenFindings, tweakFindings } from '../../../src/service/check/static.ts';
 import { findingMessage, withMessage } from '../../../src/shared/checks.ts';
-import { flowProblemOf, parseDesignJsonText } from '../../../src/shared/design-json.ts';
-import type { FlowProblem, Tweak } from '../../../src/shared/types.ts';
+import { flowProblemOf, parseDesignJsonText, rowProblemOf } from '../../../src/shared/design-json.ts';
+import type { FlowProblem, RowProblem, Tweak } from '../../../src/shared/types.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 
 const GOOD = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Home</title></head><body><p>Hi</p></body></html>';
@@ -337,6 +337,89 @@ test('runStaticChecks: a non-flow design.json warning still maps to design-json-
   assert.ok(run.findings.some((finding) => finding.code === 'design-json-flow' && finding.params?.flow === 'single-step'));
   // The flow warning is never reported as an ignored field.
   assert.ok(!field.some((finding) => finding.params?.field?.endsWith('.flow')));
+});
+
+// ---- Row marks (documentation/specs/row-marks-technical.md §8) ----
+
+const rowScreen = (id: string, row: unknown, extra: Record<string, unknown> = {}): Record<string, unknown> =>
+  ({ id, title: id, file: `screens/${id}.html`, row, ...extra });
+
+test('runStaticChecks: each row warning becomes a design-json-row finding with the same sentence', async (t) => {
+  const tmp = await useTmpRoot(t);
+  const cases: { slug: string; problem: RowProblem; screens: Record<string, unknown>[]; viewports?: Record<string, unknown>[] }[] = [
+    { slug: 'row-invalid', problem: 'invalid', screens: [rowScreen('home-a', 42)] },
+    { slug: 'row-single', problem: 'single-screen', screens: [rowScreen('home-a', 'Home')] },
+    { slug: 'row-long', problem: 'too-long', screens: Array.from({ length: 13 }, (_, i) => rowScreen(`s${i}`, 'Home')) },
+    {
+      slug: 'row-on-direction',
+      problem: 'on-direction',
+      screens: [rowScreen('home-a', 'Home'), rowScreen('home-b', 'Home'), directionScreen('home-a-b', 'home-a', 'B', { row: 'Home' })],
+    },
+    {
+      slug: 'row-on-flow',
+      problem: 'on-flow',
+      screens: [flowScreen('cart', 'Checkout', { row: 'Home' }), flowScreen('shipping', 'Checkout'), rowScreen('home-a', 'Home'), rowScreen('home-b', 'Home')],
+    },
+    { slug: 'row-split', problem: 'split', screens: [rowScreen('home-a', 'Home'), plainScreen('account'), rowScreen('home-b', 'Home')] },
+    {
+      slug: 'row-no-size',
+      problem: 'no-shared-size',
+      viewports: [LAPTOP, PHONE],
+      screens: [rowScreen('home-a', 'Home', { viewports: ['laptop'] }), rowScreen('home-b', 'Home', { viewports: ['phone'] })],
+    },
+    {
+      slug: 'row-paused',
+      problem: 'paused',
+      screens: [rowScreen('home-a', 'Home'), rowScreen('home-b', 'Home'), directionScreen('home-a-b', 'home-a', 'B')],
+    },
+    { slug: 'row-columns', problem: 'columns', screens: [rowScreen('home-a', 'Home', { rowColumns: 99 }), rowScreen('home-b', 'Home')] },
+  ];
+  for (const c of cases) {
+    const designObj = designJson({ screens: c.screens, ...(c.viewports ? { viewports: c.viewports } : {}) });
+    const dir = await tmp.writeDesign(c.slug, { 'design.json': designObj });
+    const { run, warnings } = await flowRun(dir, designObj, c.slug);
+    const rowWarnings = warnings.filter((warning) => rowProblemOf(warning.code) !== null);
+    assert.ok(rowWarnings.length >= 1, `${c.slug}: expected a row warning`);
+    const rowFindings = run.findings.filter((finding) => finding.code === 'design-json-row');
+    // Every row warning has a finding that says exactly the same words, with the problem as a param.
+    for (const warning of rowWarnings) {
+      const match = rowFindings.find((finding) => findingMessage(finding) === warning.message);
+      assert.ok(match, `${c.slug}: no finding says "${warning.message}"`);
+      assert.equal(match.params?.row, rowProblemOf(warning.code), c.slug);
+      assert.equal(match.file, 'design.json', c.slug);
+      assert.equal(match.viewport, null, c.slug);
+    }
+    assert.ok(rowFindings.some((finding) => finding.params?.row === c.problem), `${c.slug}: missing ${c.problem}`);
+    for (const finding of rowFindings) {
+      const quiet = finding.params?.row === 'split' || finding.params?.row === 'paused' || finding.params?.row === 'columns';
+      assert.equal(withMessage(finding).severity, quiet ? 'info' : 'warning', `${c.slug}: ${finding.params?.row}`);
+    }
+    // A row warning is never also reported as an ignored field.
+    assert.ok(!run.findings.some((finding) => finding.code === 'design-json-field' && /\.row(Columns)?$/.test(finding.params?.field ?? '')), c.slug);
+  }
+});
+
+test('runStaticChecks: a row finding carries the screen, the cleaned name and the screen count', async (t) => {
+  const tmp = await useTmpRoot(t);
+  const screens = Array.from({ length: 13 }, (_, i) => rowScreen(`s${i}`, '  Home   page  '));
+  const designObj = designJson({ screens });
+  const dir = await tmp.writeDesign('row-facts', { 'design.json': designObj });
+  const { run } = await flowRun(dir, designObj, 'row-facts');
+  const finding = run.findings.find((f) => f.code === 'design-json-row' && f.params?.row === 'too-long');
+  assert.ok(finding);
+  assert.equal(finding.screen, 's0');
+  assert.equal(finding.params?.rowName, 'Home page');
+  assert.equal(finding.params?.count, 13);
+  // The flow code is untouched: this is a row finding only.
+  assert.ok(!run.findings.some((f) => f.code === 'design-json-flow'));
+});
+
+test('runStaticChecks: the per-code cap keeps at most five row findings', async (t) => {
+  const tmp = await useTmpRoot(t);
+  const screens = Array.from({ length: 7 }, (_, i) => rowScreen(`s${i}`, `Row ${i}`));
+  const dir = await tmp.writeDesign('many-rows', { 'design.json': designJson({ screens }) });
+  const run = await runStaticChecks(dir, 10_000);
+  assert.equal(run.findings.filter((finding) => finding.code === 'design-json-row').length, 5);
 });
 
 test('runStaticChecks: the per-code cap keeps at most five flow findings', async (t) => {

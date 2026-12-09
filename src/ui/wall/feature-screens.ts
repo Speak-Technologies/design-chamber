@@ -26,6 +26,7 @@ import { agentIsWorking } from '../model/edit-text-model.ts';
 import { NO_CHOICES, planWall, rowScreenIdsOf, wallRowPlans, type WallPlan } from '../../shared/wall-rows.ts';
 import { directionsOffReason, moveRowToGap, rowIdOf } from '../model/directions-model.ts';
 import { flowCapReason } from '../model/flow-rows-model.ts';
+import { rowCapReason } from '../model/row-marks-model.ts';
 import { directionsRoom, newScreenRoom, screenMenu, shiftOrder, type ScreenGate } from '../model/screens-model.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
 import { undoSlotFor } from './feature-undo.ts';
@@ -124,10 +125,12 @@ export const mount: FeatureMount = (ctx) => {
   /** The wall's row ids, top to bottom. */
   const rowIdsOf = (plan: WallPlan): string[] => wallRowPlans(ctx.detail().design.screens, plan).map(rowIdOf);
 
-  /** What a move of this row is called when it fails: a flow by its name, anything else by its screen. */
+  /** What a move of this row is called when it fails: a flow or a row by its name, anything else by its screen. */
   const moveFailTitle = (id: string, plan: WallPlan = wallPlan()): string => {
     const flow = plan.flows.rows.get(id);
-    return flow === undefined ? `Couldn’t move ${titleOf(id)}` : `Couldn’t move the ${flow.name} flow`;
+    if (flow !== undefined) return `Couldn’t move the ${flow.name} flow`;
+    const group = plan.rowGroups.rows.get(id);
+    return group === undefined ? `Couldn’t move ${titleOf(id)}` : `Couldn’t move the ${group.name} row`;
   };
 
   const reorder = (move: ScreenMove, failTitle: string): void => {
@@ -141,10 +144,10 @@ export const mount: FeatureMount = (ctx) => {
     const ids = screens.map((screen) => screen.id);
     const plan = wallPlan();
     let order: string[] | null;
-    if (plan.directions.rows.size === 0 && plan.flows.rows.size === 0) order = shiftOrder(ids, id, direction);
+    if (plan.directions.rows.size === 0 && plan.flows.rows.size === 0 && plan.rowGroups.rows.size === 0) order = shiftOrder(ids, id, direction);
     else {
-      // A row that has directions takes them along, a flow its steps (in their order, next to each other), and a move passes
-      // over other rows' directions and steps.
+      // A row that has directions takes them along, a flow its steps and a row group its members (in their order, next to each
+      // other), and a move passes over other rows' directions, steps and members.
       const rowIds = rowIdsOf(plan);
       const at = rowIds.indexOf(id);
       const moving = new Set(rowScreenIdsOf(plan, id));
@@ -194,10 +197,19 @@ export const mount: FeatureMount = (ctx) => {
     closeAskBox();
     const facts = () => {
       const { design } = ctx.detail();
-      // The new screen goes after the wall's last row: a flow's last step, a direction row's original, or the screen.
+      // The new screen goes after the wall's last row: a flow's last step, a row's last member, a direction row's original, or the screen.
       const rows = wallRowPlans(design.screens, wallPlan());
       const lastRow = rows[rows.length - 1];
-      const last = lastRow === undefined ? undefined : lastRow.kind === 'screen' ? lastRow.screen : lastRow.kind === 'directions' ? lastRow.row.root : lastRow.row.steps[lastRow.row.steps.length - 1];
+      const last =
+        lastRow === undefined
+          ? undefined
+          : lastRow.kind === 'screen'
+            ? lastRow.screen
+            : lastRow.kind === 'directions'
+              ? lastRow.row.root
+              : lastRow.kind === 'row'
+                ? lastRow.row.members[lastRow.row.members.length - 1]
+                : lastRow.row.steps[lastRow.row.steps.length - 1];
       return { title: design.title, after: last?.title ?? null, free: Math.max(0, SCREENS_MAX - design.screens.length) };
     };
     const box = openAskPopover({
@@ -249,7 +261,7 @@ export const mount: FeatureMount = (ctx) => {
       agentWorking: agentWorking(),
       directionsOff: directionsOffReason(screenId, plan.directions, titleOf),
       part: part ?? 'whole',
-      flowCap: flowCapReason(screens, screenId),
+      groupCap: flowCapReason(screens, screenId) ?? rowCapReason(screens, screenId),
     });
     openMenu(
       anchor,

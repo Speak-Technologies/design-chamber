@@ -17,9 +17,9 @@ import {
   whereOf,
   withMessage,
 } from '../../src/shared/checks.ts';
-import { flowProblemSentence } from '../../src/shared/design-json.ts';
+import { flowProblemSentence, rowProblemSentence } from '../../src/shared/design-json.ts';
 import { CHECK_DETAIL_MAX, CHECK_FILE_MAX_BYTES, CHECK_FINDINGS_MAX, CHECK_SELECTOR_MAX, FLOW_NAME_MAX } from '../../src/shared/limits.ts';
-import type { CheckFindingData, CheckParams, FlowProblem, Viewport } from '../../src/shared/types.ts';
+import type { CheckFindingData, CheckParams, FlowProblem, RowProblem, Viewport } from '../../src/shared/types.ts';
 
 const viewports: Viewport[] = [
   { id: 'laptop', label: 'Laptop', width: 1280, height: 800 },
@@ -549,6 +549,77 @@ test('design-json-flow is a warning, but split and paused are notes; wall-pictur
   }
   assert.equal(severityOf('wall-picture-failed'), 'info');
   assert.equal(severityOf('wall-picture-failed', { wall: 'too-large' }), 'info');
+});
+
+// ---- Row marks (documentation/specs/row-marks-technical.md §8) ----
+
+const ROW_PROBLEMS: readonly RowProblem[] = ['invalid', 'single-screen', 'too-long', 'on-direction', 'on-flow', 'split', 'no-shared-size', 'paused', 'columns'];
+
+test('design-json-row: the sentence is the design.json warning\'s own, for every problem', () => {
+  for (const problem of ROW_PROBLEMS) {
+    const finding: CheckFindingData = { code: 'design-json-row', file: 'design.json', screen: 'home-a', viewport: null, params: { row: problem, rowName: 'Home', count: 15 } };
+    assert.equal(findingMessage(finding), rowProblemSentence(problem, { screen: 'home-a', name: 'Home', count: 15 }), problem);
+  }
+  // The copy is pinned too, so a drift in the shared sentence is caught here as well.
+  assert.equal(
+    findingMessage({ code: 'design-json-row', file: 'design.json', screen: 'home-a', viewport: null, params: { row: 'single-screen', rowName: 'Home' } }),
+    'Row "Home" has only one screen, so it shows as a normal screen. Add the other screens or remove the mark.',
+  );
+  assert.equal(
+    findingMessage({ code: 'design-json-row', file: 'design.json', screen: 'home-a', viewport: null, params: { row: 'on-flow' } }),
+    'Screen "home-a" is a step of a flow, so its row mark is ignored. A screen can be in a flow or a row, not both.',
+  );
+});
+
+test('design-json-row: no valid row reads as an ignored mark; missing facts read as ?', () => {
+  assert.equal(findingMessage({ code: 'design-json-row', file: 'design.json', screen: null, viewport: null }), 'design.json: a row mark was ignored.');
+  assert.equal(
+    findingMessage({ code: 'design-json-row', file: 'design.json', screen: null, viewport: null, params: { row: 'too-long' } }),
+    'Row "?" has ? screens. Design Chamber shows the first 12 as the row and the rest as normal screens.',
+  );
+});
+
+test('design-json-row is a warning, but split, paused and columns are notes', () => {
+  assert.equal(severityOf('design-json-row'), 'warning');
+  for (const problem of ROW_PROBLEMS) {
+    const expected = problem === 'split' || problem === 'paused' || problem === 'columns' ? 'info' : 'warning';
+    assert.equal(severityOf('design-json-row', { row: problem }), expected, problem);
+  }
+  // A row problem never lowers a flow finding, and the other way round.
+  assert.equal(severityOf('design-json-flow', { row: 'columns' } as CheckParams), 'warning');
+});
+
+test('row params survive check.json parsing only as closed values and a clean name', () => {
+  const base = goodReport();
+  const rowFinding = (params: unknown): Record<string, unknown> => ({ code: 'design-json-row', file: 'design.json', screen: 'home-a', viewport: null, params });
+  (base.static as { findings: unknown[] }).findings = [
+    rowFinding({ row: 'too-long', rowName: 'Home', count: 15 }),
+    rowFinding({ row: 'because I said so', rowName: 'Home' }),
+    rowFinding({ row: 'split', rowName: 'Ho‮me' }),
+    rowFinding({ row: 'paused', rowName: 'Ho​me' }),
+    rowFinding({ row: 'invalid', rowName: 'Ho\u0007me' }),
+    rowFinding({ row: 'single-screen', rowName: 'x'.repeat(FLOW_NAME_MAX + 1) }),
+    rowFinding({ row: 'columns', rowName: '  Home   page  ' }),
+    rowFinding({ row: 'on-flow', rowName: 42 }),
+  ];
+  const findings = parseCheckReport(base)?.static.findings;
+  assert.ok(findings);
+  assert.deepEqual(findings[0]?.params, { row: 'too-long', rowName: 'Home', count: 15 });
+  assert.deepEqual(findings[1]?.params, { rowName: 'Home' }, 'a forged row is dropped');
+  assert.deepEqual(findings[2]?.params, { row: 'split' }, 'a bidi override in the name is dropped');
+  assert.deepEqual(findings[3]?.params, { row: 'paused' }, 'a zero-width space in the name is dropped');
+  assert.deepEqual(findings[4]?.params, { row: 'invalid' }, 'a control character in the name is dropped');
+  assert.deepEqual(findings[5]?.params, { row: 'single-screen' }, 'an over-long name is dropped');
+  assert.deepEqual(findings[6]?.params, { row: 'columns', rowName: 'Home page' }, 'a good name is cleaned');
+  assert.deepEqual(findings[7]?.params, { row: 'on-flow' }, 'a non-string name is dropped');
+  // Without a valid row the finding falls back to the closed sentence, never the forged one.
+  const dropped = findings[1];
+  assert.ok(dropped);
+  assert.equal(withMessage(dropped).message, 'design.json: a row mark was ignored.');
+  assert.equal(withMessage(dropped).severity, 'warning');
+  // An older reader that doesn't know the code drops the finding: a forged code never survives either.
+  (base.static as { findings: unknown[] }).findings = [{ code: 'design-json-rows', file: 'design.json', screen: null, viewport: null }];
+  assert.deepEqual(parseCheckReport(base)?.static.findings, []);
 });
 
 test('wall-picture-failed: one closed reason completes the sentence', () => {
