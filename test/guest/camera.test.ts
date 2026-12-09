@@ -576,3 +576,93 @@ test('layoutWall: walls without flows lay out exactly as before the flow row (de
   assert.deepEqual(layoutWall(TODAY_MIXED, [LAPTOP, PHONE], { directionColumns: 2, ghost: { width: 1280, height: 240 } }), TODAY_RAIL);
   assert.deepEqual(layoutWall(TODAY_MIXED, [LAPTOP, PHONE], { ghost: { width: 1280, height: 240 } }), TODAY_PAGE);
 });
+
+// ---- Row groups (documentation/specs/row-marks-technical.md §3.2) ----
+
+const ROW_MEMBERS = (count: number): WallScreen[] =>
+  // A member's own viewport subset never hides it: the row is read at one size.
+  Array.from({ length: count }, (_, n) => ({ id: `m${n}`, title: `Member ${n + 1}`, ...(n === 1 ? { viewports: ['phone'] } : {}) }));
+
+/** [id, line, col, frame.x, frame.y] of the cells in `row`. */
+const cellsOf = (layout: WallLayout, row: number): [string, number | undefined, number, number, number][] =>
+  layout.artboards.filter((artboard) => artboard.row === row).map((artboard) => [artboard.id, artboard.line, artboard.col, artboard.frame.x, artboard.frame.y]);
+
+test('layoutWall: a row group on the page is one line at its own viewport and takes one row index', () => {
+  const layout = layoutWall([{ rowGroup: { members: ROW_MEMBERS(3) }, viewport: LAPTOP }, { id: 'next', title: 'Next' }], [LAPTOP, PHONE]);
+  const step = 1280 + WALL_GAP;
+  assert.deepEqual(cellsOf(layout, 0), [
+    ['m0@laptop', 0, 0, 0, ARTBOARD_LABEL_HEIGHT],
+    ['m1@laptop', 0, 1, step, ARTBOARD_LABEL_HEIGHT],
+    ['m2@laptop', 0, 2, 2 * step, ARTBOARD_LABEL_HEIGHT],
+  ]);
+  const first = layout.artboards[0];
+  assert.ok(first);
+  assert.equal(first.screenTitle, 'Member 1');
+  assert.deepEqual(first.label, { x: 0, y: 0, width: 1280, height: ARTBOARD_LABEL_HEIGHT });
+  const next = layout.artboards.find((artboard) => artboard.id === 'next@laptop');
+  assert.equal(next?.row, 1);
+  assert.equal(next?.label.y, ARTBOARD_LABEL_HEIGHT + 800 + WALL_GAP);
+});
+
+test('layoutWall: a row group\'s columns wraps it into lines on the page (L1)', () => {
+  const layout = layoutWall([{ rowGroup: { members: ROW_MEMBERS(5), columns: 3 }, viewport: PHONE }, { id: 'next', title: 'Next' }], [LAPTOP, PHONE]);
+  const col = 390 + WALL_GAP;
+  const line = ARTBOARD_LABEL_HEIGHT + 844 + WALL_GAP;
+  assert.deepEqual(cellsOf(layout, 0), [
+    ['m0@phone', 0, 0, 0, ARTBOARD_LABEL_HEIGHT],
+    ['m1@phone', 0, 1, col, ARTBOARD_LABEL_HEIGHT],
+    ['m2@phone', 0, 2, 2 * col, ARTBOARD_LABEL_HEIGHT],
+    ['m3@phone', 1, 0, 0, line + ARTBOARD_LABEL_HEIGHT],
+    ['m4@phone', 1, 1, col, line + ARTBOARD_LABEL_HEIGHT],
+  ]);
+  // Two lines, one row index; the next row starts below both.
+  const next = layout.artboards.find((artboard) => artboard.id === 'next@laptop');
+  assert.equal(next?.row, 1);
+  assert.equal(next?.label.y, 2 * line);
+});
+
+test('layoutWall: columns larger than the member count is one line; columns 1 is a column', () => {
+  const wide = layoutWall([{ rowGroup: { members: ROW_MEMBERS(3), columns: 12 }, viewport: PHONE }], [LAPTOP, PHONE]);
+  assert.deepEqual(wide, layoutWall([{ rowGroup: { members: ROW_MEMBERS(3) }, viewport: PHONE }], [LAPTOP, PHONE]));
+  const column = layoutWall([{ rowGroup: { members: ROW_MEMBERS(3), columns: 1 }, viewport: PHONE }], [LAPTOP, PHONE]);
+  assert.deepEqual(column.artboards.map((artboard) => [artboard.line, artboard.col, artboard.frame.x]), [[0, 0, 0], [1, 0, 0], [2, 0, 0]]);
+});
+
+test('layoutWall: on the rail a row group wraps at directionColumns, and its own columns 1 still wins', () => {
+  const rail = layoutWall([{ rowGroup: { members: ROW_MEMBERS(4) }, viewport: LAPTOP }], [LAPTOP, PHONE], { directionColumns: 2 });
+  assert.deepEqual(rail.artboards.map((artboard) => [artboard.line, artboard.col]), [[0, 0], [0, 1], [1, 0], [1, 1]]);
+  // The smaller of the two wins (T8): 3 on the page is 2 on the rail.
+  const three = layoutWall([{ rowGroup: { members: ROW_MEMBERS(4), columns: 3 }, viewport: LAPTOP }], [LAPTOP, PHONE], { directionColumns: 2 });
+  assert.deepEqual(three, rail);
+  const one = layoutWall([{ rowGroup: { members: ROW_MEMBERS(3), columns: 1 }, viewport: LAPTOP }], [LAPTOP, PHONE], { directionColumns: 2 });
+  assert.deepEqual(one.artboards.map((artboard) => [artboard.line, artboard.col]), [[0, 0], [1, 0], [2, 0]]);
+  assert.deepEqual(one.bounds, { x: 0, y: 0, width: 1280, height: 3 * (ARTBOARD_LABEL_HEIGHT + 800) + 2 * WALL_GAP });
+});
+
+test('layoutWall: an unusable columns from a bad caller never divides by zero', () => {
+  for (const columns of [0, -3, Number.NaN, Number.POSITIVE_INFINITY]) {
+    const layout = layoutWall([{ rowGroup: { members: ROW_MEMBERS(3), columns }, viewport: PHONE }], [LAPTOP, PHONE]);
+    assert.equal(layout.artboards.length, 3, String(columns));
+    for (const artboard of layout.artboards) assert.ok(Number.isFinite(artboard.frame.x) && Number.isFinite(artboard.frame.y), String(columns));
+  }
+});
+
+test('layoutWall: row groups, flows, direction rows and screens share one row counter and y cursor', () => {
+  const layout = layoutWall(
+    [
+      { rowGroup: { members: ROW_MEMBERS(3) }, viewport: PHONE },
+      { flow: { steps: [{ id: 'cart', title: 'Cart' }, { id: 'pay', title: 'Pay' }] }, viewport: PHONE },
+      { group: { of: { id: 'help', title: 'Help' }, members: [{ id: 'help-a', title: 'Help, a' }] }, viewport: LAPTOP },
+      { id: 'account', title: 'Account' },
+    ],
+    [LAPTOP, PHONE],
+    { ghost: { width: 1280, height: 240 } },
+  );
+  const phoneLine = ARTBOARD_LABEL_HEIGHT + 844 + WALL_GAP;
+  const laptopLine = ARTBOARD_LABEL_HEIGHT + 800 + WALL_GAP;
+  assert.deepEqual([...new Set(layout.artboards.map((artboard) => artboard.row))], [0, 1, 2, 3]);
+  assert.equal(layout.artboards.find((artboard) => artboard.id === 'cart@phone')?.label.y, phoneLine);
+  assert.equal(layout.artboards.find((artboard) => artboard.id === 'help@laptop')?.label.y, 2 * phoneLine);
+  assert.equal(layout.artboards.find((artboard) => artboard.id === 'account@laptop')?.label.y, 2 * phoneLine + laptopLine);
+  assert.deepEqual(layout.ghost, { kind: 'ghost', row: 4, box: { x: 0, y: 2 * phoneLine + laptopLine + ROW_STEP, width: 1280, height: 240 } });
+});

@@ -147,8 +147,19 @@ export type WallFlowRow = {
   viewport: Viewport;
 };
 
-/** What `layoutWall` lays out: a screen row, a direction group in the root screen's place, or a flow in its first step's place. */
-export type WallRow = WallScreen | WallDirectionRow | WallFlowRow;
+/**
+ * A row group shown as one row (row marks §3.2): its members in list order, every cell at
+ * `viewport`, on one line on the page or wrapped into lines of `columns` (L1); on the rail never
+ * more per line than `directionColumns`. A member's own viewport subset is ignored: the row is
+ * read at one size, like a direction row or a flow.
+ */
+export type WallRowGroupRow = {
+  rowGroup: { members: readonly WallScreen[]; columns?: number };
+  viewport: Viewport;
+};
+
+/** What `layoutWall` lays out: a screen row, a direction group in the root screen's place, or a flow or a row group in its first screen's place. */
+export type WallRow = WallScreen | WallDirectionRow | WallFlowRow | WallRowGroupRow;
 
 export type WallArtboard = {
   /** `artboardIdOf(screen, viewport.id)`. */
@@ -160,8 +171,9 @@ export type WallArtboard = {
   col: number;
   /**
    * 0-based line within the row: 0 on every screen and flow row, the grid line on a direction row
-   * laid out with `directionColumns`. `layoutWall` always sets it; absent (the page cell built in
-   * board-set) reads as 0.
+   * laid out with `directionColumns` and on a row group that wraps (its `columns` or
+   * `directionColumns`). `layoutWall` always sets it; absent (the page cell built in board-set)
+   * reads as 0.
    */
   line?: number;
   /** The design frame, world px, at the viewport's size. */
@@ -195,9 +207,10 @@ export type LayoutOptions = {
   gap?: number;
   labelHeight?: number;
   /**
-   * Cells per line for direction rows: unset keeps them on one row (the page); the rail passes
-   * 2 for its 2×2 grid. A finite value below 1 clamps to one cell per line. Flow rows ignore it:
-   * their steps always sit on one line.
+   * Cells per line for direction rows and row groups: unset keeps them on one row (the page); the
+   * rail passes 2 for its 2×2 grid. A finite value below 1 clamps to one cell per line. A row
+   * group's own `columns` wraps it further (the smaller wins). Flow rows ignore it: their steps
+   * always sit on one line.
    */
   directionColumns?: number;
   /** Size of the "+ Screen" ghost row after the last row; absent draws no ghost. */
@@ -218,8 +231,10 @@ export const artboardBox = (artboard: WallArtboard): Box => ({
  * is dropped. A direction group lays its cells out at its own viewport, one row by default or a
  * grid of `directionColumns` cells per line, and takes one row index whatever its line count. A
  * flow lays its steps on one line at its own viewport whatever `directionColumns` says (OQ2),
- * and takes one row index. `options.ghost` adds the "+ Screen" cell after the last row. Without
- * a group, a flow or a ghost, the layout is exactly the screen grid.
+ * and takes one row index. A row group lays its members out like a direction group, at
+ * `min(its columns, directionColumns)` per line (T8), and takes one row index. `options.ghost`
+ * adds the "+ Screen" cell after the last row. Without a group, a flow or a ghost, the layout is
+ * exactly the screen grid.
  */
 export const layoutWall = (rows: readonly WallRow[], viewports: readonly Viewport[], options: LayoutOptions = {}): WallLayout => {
   const gap = options.gap ?? WALL_GAP;
@@ -239,30 +254,41 @@ export const layoutWall = (rows: readonly WallRow[], viewports: readonly Viewpor
   const artboards: WallArtboard[] = [];
   let y = 0;
   let row = 0;
+  /** Lays `cells` at one viewport, `perLine` to a line, from the current `y`; answers the height used. */
+  const placeGrid = (cells: readonly WallScreen[], viewport: Viewport, perLine: number): number => {
+    const lineHeight = labelHeight + viewport.height;
+    cells.forEach((cell, index) => {
+      const line = Math.floor(index / perLine);
+      const col = index % perLine;
+      const left = col * (viewport.width + gap);
+      const top = y + line * (lineHeight + gap);
+      artboards.push({
+        id: artboardIdOf(cell.id, viewport.id),
+        screen: cell.id,
+        screenTitle: cell.title,
+        viewport,
+        row,
+        col,
+        line,
+        label: { x: left, y: top, width: viewport.width, height: labelHeight },
+        frame: { x: left, y: top + labelHeight, width: viewport.width, height: viewport.height },
+      });
+    });
+    const lines = Math.floor((cells.length - 1) / perLine) + 1;
+    return lines * (lineHeight + gap);
+  };
   for (const entry of rows) {
     if ('group' in entry) {
-      const { viewport } = entry;
-      const cells = [entry.group.of, ...entry.group.members];
-      const lineHeight = labelHeight + viewport.height;
-      cells.forEach((cell, index) => {
-        const line = Math.floor(index / columns);
-        const col = index % columns;
-        const left = col * (viewport.width + gap);
-        const top = y + line * (lineHeight + gap);
-        artboards.push({
-          id: artboardIdOf(cell.id, viewport.id),
-          screen: cell.id,
-          screenTitle: cell.title,
-          viewport,
-          row,
-          col,
-          line,
-          label: { x: left, y: top, width: viewport.width, height: labelHeight },
-          frame: { x: left, y: top + labelHeight, width: viewport.width, height: viewport.height },
-        });
-      });
-      const lines = Math.floor((cells.length - 1) / columns) + 1;
-      y += lines * (lineHeight + gap);
+      y += placeGrid([entry.group.of, ...entry.group.members], entry.viewport, columns);
+      row += 1;
+      continue;
+    }
+    if ('rowGroup' in entry) {
+      // T8: the agent's columns (L1) on the page, never more than the rail's directionColumns. The
+      // parser only sets an integer 1..ROW_COLUMNS_MAX; the clamp keeps a bad caller from dividing by 0.
+      const own = entry.rowGroup.columns;
+      const perLine = Math.min(own === undefined || !Number.isFinite(own) ? Infinity : Math.max(1, Math.floor(own)), columns);
+      y += placeGrid(entry.rowGroup.members, entry.viewport, perLine);
       row += 1;
       continue;
     }
