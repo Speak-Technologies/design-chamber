@@ -561,6 +561,14 @@ gains `flow?: { key, name }`. No new top-level key; old designs parse byte-ident
 (directions and flows, the viewport each row shows) is `src/shared/wall-rows.ts` (`planWall`, `wallRowPlans`),
 shared by the UI and the check.
 
+**Row marks** (agent-owned, `documentation/specs/row-marks-technical.md` §1, §2): `screens[].row` is a name read like a
+flow's (`parseFlowName`, `flowKeyOf`); `null` is no mark. `validateRows` (after `validateFlows`) keeps it only on 2..12
+members with a shared viewport that are neither a direction nor a surviving flow step, and warns `invalid-row`,
+`row-on-direction`, `row-on-flow`, `row-single-screen`, `row-too-long`, `row-no-shared-size`, `row-columns` and the
+notes `row-split`, `row-paused`. Optional `screens[].rowColumns` (1..12, the first kept member that carries it) wraps
+the row on the page; the rail shows 2 per line. The normalised `Screen` gains `row?: { key, name, columns? }`;
+`planWall` plans row groups beside directions and flows.
+
 **Phase 2.5 field** (agent-owned, P25 §2.7): `"systemChoice": "<system id>" | "none"`, placed after `tweaks`
 in `CANONICAL_ORDER`; anything else is dropped with `invalid-system-choice`. It records the user's answer when
 the agent asked which system to use; the service acts on it (§9.19 choice reconciler) and never writes it.
