@@ -158,7 +158,7 @@ describe('RULES.md assembly', () => {
     assert.ok(canvas.includes('- Options for the user to compare go on one canvas, side by side, never in separate design folders unless the user asks for separate designs.'));
     assert.ok(canvas.includes('An option in another look keeps that look in its own stylesheet, `assets/<id>.css`, linked after tokens.css.'));
     assert.ok(canvas.includes('- Wall layout: choose it before you write design.json.'));
-    assert.ok(canvas.includes('Directions (the design.json contract shows the mark) are only for versions of a screen that already exists when the user will keep one'));
+    assert.ok(canvas.includes('When the user will keep one version of a screen that already exists, use directions instead'));
     assert.ok(!canvas.includes('Always mark options; never leave them as unmarked siblings.'), 'the old direction-first steer is gone');
     assert.ok(!canvas.includes('Variants/options = separate sibling screens'), 'the old options bullet is replaced');
   });
