@@ -4,18 +4,11 @@
 // verbatim → rendering constraints. Deterministic for equal inputs (no clock), so the service
 // can skip a rewrite when nothing changed.
 
-import { BRIEF_MAX, DIRECTION_NAME_MAX, DIRECTION_OPTIONS_MAX, DIRECTION_OPTIONS_MIN, FLOW_NAME_MAX, FLOW_STEPS_MAX, FLOW_STEPS_MIN, FOLDER_REQUEST_NAMES_MAX, SCREEN_DESCRIPTION_MAX, SCREENS_MAX, TITLE_MAX, TWEAKS_MAX, TWEAK_CHOICES_MAX, TWEAK_CHOICES_MIN, VIEWPORT_HEIGHT_MAX, VIEWPORT_HEIGHT_MIN, VIEWPORT_WIDTH_MAX, VIEWPORT_WIDTH_MIN, VIEWPORTS_MAX } from '../limits.ts';
+import { BRIEF_MAX, DIRECTION_NAME_MAX, DIRECTION_OPTIONS_MAX, DIRECTION_OPTIONS_MIN, FLOW_NAME_MAX, FLOW_STEPS_MAX, FLOW_STEPS_MIN, FOLDER_REQUEST_NAMES_MAX, ROW_COLUMNS_MAX, ROW_SCREENS_MAX, ROW_SCREENS_MIN, SCREEN_DESCRIPTION_MAX, SCREENS_MAX, TITLE_MAX, TWEAKS_MAX, TWEAK_CHOICES_MAX, TWEAK_CHOICES_MIN, VIEWPORT_HEIGHT_MAX, VIEWPORT_HEIGHT_MIN, VIEWPORT_WIDTH_MAX, VIEWPORT_WIDTH_MIN, VIEWPORTS_MAX } from '../limits.ts';
 import { VIEWPORT_LAPTOP, VIEWPORT_PHONE } from '../design-json.ts';
 import type { DesignKind, Viewport } from '../types.ts';
 import { clip, codeSpan, designFilePath, formatViewport, joinFolder, oneLine, SYSTEM_GUIDANCE_ONLY, systemOf, VIEWPORT_DESKTOP, VIEWPORT_TABLET, type AgentContext, type AgentSystem, type ProjectBreakpoint, type ProjectRules } from './context.ts';
 import { CHECK_TOOL_NAME } from './guide.ts';
-
-// Row group limits (documentation/specs/row-marks-technical.md §1.3). They equal ROW_SCREENS_MIN,
-// ROW_SCREENS_MAX and ROW_COLUMNS_MAX in limits.ts; this file takes literals until those constants
-// land, then imports them (a test pins the sentence, so a drift shows).
-const ROW_SCREENS_MIN = 2;
-const ROW_SCREENS_MAX = 12;
-const ROW_COLUMNS_MAX = 12;
 
 /** The two bundled rules files, exactly as read from `rules/`. */
 export type RulesDocFiles = { designRules: string; questions: string };
