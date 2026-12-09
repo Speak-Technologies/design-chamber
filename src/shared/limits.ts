@@ -387,6 +387,15 @@ export const FLOW_NAME_MAX = 40;
 /** Steps in one flow row: fewer is a normal row, more and the rest show as normal rows (flow rows §1.3). */
 export const FLOW_STEPS_MIN = 2;
 export const FLOW_STEPS_MAX = 12;
+/**
+ * Screens in one row group (row marks §1.3): fewer is a normal row, more and the rest show as
+ * normal rows. Equal to the flow numbers by decision R5, separate so one can change alone. The
+ * name length is `FLOW_NAME_MAX` (one parser for both marks).
+ */
+export const ROW_SCREENS_MIN = 2;
+export const ROW_SCREENS_MAX = 12;
+/** The largest `rowColumns` (screens per line on the page) a row group accepts (row marks §1.3, L1). */
+export const ROW_COLUMNS_MAX = 12;
 
 /** Saved page data per design, in UTF-16 code units of keys plus values (owner 19-7). */
 export const PAGE_STATE_MAX_CHARS = 1_048_576;
