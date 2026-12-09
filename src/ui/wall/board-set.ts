@@ -23,7 +23,7 @@ import { layoutWall, type Box, type WallArtboard } from '../../guest/camera.ts';
 import { artboardIdOf, type FrameToPageMessage } from '../../shared/bridge-protocol.ts';
 import { ARTBOARD_LABEL_HEIGHT, FRAME_UNLOAD_MARGIN, PAGE_FILL_VIEWPORT_ID, WALL_GAP } from '../../shared/limits.ts';
 import type { Comment, Screen, Viewport } from '../../shared/types.ts';
-import { planWall, rowScreenIdsOf, type FlowRowPlan, type WallPlan } from '../../shared/wall-rows.ts';
+import { emptyRowGroups, planWall, rowScreenIdsOf, type FlowRowPlan, type WallPlan } from '../../shared/wall-rows.ts';
 import { append, h } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import { btn, iconBtn, openMenu } from '../components/kit.ts';
@@ -140,7 +140,7 @@ type GroupHead = {
 /** Screen px of the chevron between two steps (its icon size). */
 const ARROW_SIZE = 12;
 
-const emptyPlan = (): WallPlan => ({ directions: { rows: new Map(), memberOf: new Map() }, flows: { rows: new Map(), stepOf: new Map(), paused: new Map() } });
+const emptyPlan = (): WallPlan => ({ directions: { rows: new Map(), memberOf: new Map() }, flows: { rows: new Map(), stepOf: new Map(), paused: new Map() }, rowGroups: emptyRowGroups() });
 
 /** Screen px between a header's foot and the label strip under it. */
 const HEAD_GAP = 6;
@@ -789,7 +789,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       heads = new Map();
     } else {
       const visible = design.viewports.filter((viewport) => !ctx.hidden.has(viewport.id));
-      plan = design.kind === 'page' ? emptyPlan() : planWall(design.screens, design.viewports, { direction: (of) => options.directionViewport?.(of), flow: (key) => options.flowViewport?.(key) });
+      plan = design.kind === 'page' ? emptyPlan() : planWall(design.screens, design.viewports, { direction: (of) => options.directionViewport?.(of), flow: (key) => options.flowViewport?.(key), row: (key) => options.rowViewport?.(key) });
       const rows = design.kind === 'page' ? [{ id: null, title: design.title }] : wallRows(design.screens, plan);
       const first = visible[0];
       const showGhost = first !== undefined && ghostVisible({ kind: design.kind, mode: ctx.mode, viewing: ctx.readOnly(), count: design.screens.length });

@@ -55,6 +55,9 @@ export type WallOptions = {
   /** The same for a flow row, by the flow's key (`FlowMark.key`): undefined → the first size every step shares. */
   flowViewport?: (key: string) => string | undefined;
   onFlowViewport?: (key: string, viewportId: string) => void;
+  /** The same for a row group, by its key (`RowMark.key`), saved apart from flows so a "Home" row and a "Home" flow never share a size. */
+  rowViewport?: (key: string) => string | undefined;
+  onRowViewport?: (key: string, viewportId: string) => void;
   /** "Keep this one" was pressed on a direction row's board (the directions feature turns it into one request). */
   onKeepDirection?: (press: DirectionKeepPress) => void;
 };
@@ -121,9 +124,10 @@ export type Board = {
 
 /**
  * The user opened a screen's ⋯ menu; the screens feature draws it (the wall only reports the press). `part`: `flow` is a flow
- * row's header (`screenId` is its first step), `step` one step's label; absent is a screen row's or a direction row's menu.
+ * row's header (`screenId` is its first step), `step` one step's label; `row` a row group's header (`screenId` is its first
+ * member), `member` one member's label; absent is a screen row's or a direction row's menu.
  */
-export type ScreenMenuPress = { screenId: string; anchor: HTMLElement; part?: 'flow' | 'step' };
+export type ScreenMenuPress = { screenId: string; anchor: HTMLElement; part?: 'flow' | 'step' | 'row' | 'member' };
 
 /** A screen dropped into a new place by dragging its label: the whole new order, ids as the design lists them. */
 export type ScreenMove = { id: string; order: string[] };

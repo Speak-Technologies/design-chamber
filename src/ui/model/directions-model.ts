@@ -7,7 +7,7 @@
 import { unionBoxes, artboardBox, type Box, type WallArtboard, type WallLayout, type WallRow, type WallScreen } from '../../guest/camera.ts';
 import type { EditRequest, FileStamp } from '../../shared/api.ts';
 import type { Screen, Viewport } from '../../shared/types.ts';
-import { wallRowPlans, type DirectionPlan, type DirectionRowPlan, type WallPlan } from '../../shared/wall-rows.ts';
+import { emptyRowGroups, wallRowPlans, type DirectionPlan, type DirectionRowPlan, type WallPlan } from '../../shared/wall-rows.ts';
 import { screensBlock, type ScreenGate } from './screens-model.ts';
 
 // ---- The rows ----
@@ -18,20 +18,28 @@ export { pickViewport, planDirections, rowViewports, type DirectionPlan, type Di
 
 const wallScreen = (screen: Screen): WallScreen => ({ id: screen.id, title: screen.title, ...(screen.viewports ? { viewports: screen.viewports } : {}) });
 
-/** The wall's rows in list order: a direction row in its original's place, a flow in its first step's place, a screen row for the rest. */
+/** The wall's rows in list order: a direction row in its original's place, a flow in its first step's place, a row group in its first member's place, a screen row for the rest. */
 export const wallRows = (screens: readonly Screen[], plan: WallPlan): WallRow[] =>
   wallRowPlans(screens, plan).map((entry): WallRow => {
     if (entry.kind === 'screen') return wallScreen(entry.screen);
     if (entry.kind === 'directions') return { group: { of: wallScreen(entry.row.root), members: entry.row.members.map(wallScreen) }, viewport: entry.row.viewport };
+    if (entry.kind === 'row') {
+      const { columns } = entry.row;
+      return { rowGroup: { members: entry.row.members.map(wallScreen), ...(columns === undefined ? {} : { columns }) }, viewport: entry.row.viewport };
+    }
     return { flow: { steps: entry.row.steps.map(wallScreen) }, viewport: entry.row.viewport };
   });
 
-/** A plan with no flow in it: what a direction-only caller passes where a `WallPlan` is wanted. */
-export const directionsOnly = (directions: DirectionPlan): WallPlan => ({ directions, flows: { rows: new Map(), stepOf: new Map(), paused: new Map() } });
+/** A plan with no flow and no row group in it: what a direction-only caller passes where a `WallPlan` is wanted. */
+export const directionsOnly = (directions: DirectionPlan): WallPlan => ({ directions, flows: { rows: new Map(), stepOf: new Map(), paused: new Map() }, rowGroups: emptyRowGroups() });
 
-/** The id a wall row goes by: a direction row's original, a flow's first step, or the screen. */
-export const rowIdOf = (entry: ReturnType<typeof wallRowPlans>[number]): string =>
-  entry.kind === 'screen' ? entry.screen.id : entry.kind === 'directions' ? entry.row.root.id : (entry.row.steps[0]?.id ?? '');
+/** The id a wall row goes by: a direction row's original, a flow's first step, a row group's first member, or the screen. */
+export const rowIdOf = (entry: ReturnType<typeof wallRowPlans>[number]): string => {
+  if (entry.kind === 'screen') return entry.screen.id;
+  if (entry.kind === 'directions') return entry.row.root.id;
+  if (entry.kind === 'row') return entry.row.members[0]?.id ?? '';
+  return entry.row.steps[0]?.id ?? '';
+};
 
 /** The rail lays a group out as a 2×2 grid so every direction is on screen at once; the full-screen page keeps one row. */
 export const directionColumns = (compact: boolean): number | undefined => (compact ? 2 : undefined);

@@ -194,10 +194,19 @@ export const mount: FeatureMount = (ctx) => {
     closeAskBox();
     const facts = () => {
       const { design } = ctx.detail();
-      // The new screen goes after the wall's last row: a flow's last step, a direction row's original, or the screen.
+      // The new screen goes after the wall's last row: a flow's last step, a row's last member, a direction row's original, or the screen.
       const rows = wallRowPlans(design.screens, wallPlan());
       const lastRow = rows[rows.length - 1];
-      const last = lastRow === undefined ? undefined : lastRow.kind === 'screen' ? lastRow.screen : lastRow.kind === 'directions' ? lastRow.row.root : lastRow.row.steps[lastRow.row.steps.length - 1];
+      const last =
+        lastRow === undefined
+          ? undefined
+          : lastRow.kind === 'screen'
+            ? lastRow.screen
+            : lastRow.kind === 'directions'
+              ? lastRow.row.root
+              : lastRow.kind === 'row'
+                ? lastRow.row.members[lastRow.row.members.length - 1]
+                : lastRow.row.steps[lastRow.row.steps.length - 1];
       return { title: design.title, after: last?.title ?? null, free: Math.max(0, SCREENS_MAX - design.screens.length) };
     };
     const box = openAskPopover({
@@ -249,7 +258,7 @@ export const mount: FeatureMount = (ctx) => {
       agentWorking: agentWorking(),
       directionsOff: directionsOffReason(screenId, plan.directions, titleOf),
       part: part ?? 'whole',
-      flowCap: flowCapReason(screens, screenId),
+      groupCap: flowCapReason(screens, screenId),
     });
     openMenu(
       anchor,
