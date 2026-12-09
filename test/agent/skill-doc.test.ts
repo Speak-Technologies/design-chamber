@@ -87,8 +87,8 @@ describe('buildBundledSkill (§U2.4)', () => {
   test('the workflow names tweaks among the owned keys and the two kinds of directions (Phase 2)', async () => {
     const skill = buildBundledSkill(await realInput());
     assert.ok(skill.includes('In an existing design.json change only title, updated, viewports, screens, designSystem, tweaks and folderRequest, and keep every other key as it is.'));
-    assert.ok(skill.includes('To let the user pick between directions you made as separate design folders, ask with DirectionPick.'));
-    assert.ok(skill.includes('Directions of one canvas screen are screens you mark in design.json instead; the user keeps one on the wall.'));
+    assert.ok(skill.includes('Options go on one canvas (see Wall layout), so the user compares them on the wall. DirectionPick only chooses between separate design folders: use it when the user asked for separate designs.'));
+    assert.ok(!skill.includes('To let the user pick between directions you made as separate design folders'), 'the old steer to separate folders is gone');
   });
 
   test('the design-system lines and the 30 000-character ceiling (Phase 2.5 §8.11)', async () => {
@@ -133,6 +133,15 @@ describe('buildBundledSkill (§U2.4)', () => {
     const skill = buildBundledSkill(await realInput());
     assert.ok(skill.includes('"flow": "Checkout"'), 'the wall layout rule shows the mark');
     assert.ok(skill.includes('On a canvas it also saves wall.png'), 'the check section names the wall picture');
+  });
+
+  test('row marks §10: the built skill steers options onto one canvas, names the row mark and stays within 19 700', async () => {
+    const skill = buildBundledSkill(await realInput());
+    assert.ok(skill.includes('"row": "Home"'), 'the wall layout rule shows the row mark');
+    assert.ok(skill.includes('"rowColumns"'), 'the wall layout rule names rowColumns');
+    assert.ok(skill.includes('Options go on one canvas'), 'the workflow says options go on one canvas');
+    assert.ok(skill.includes('Say in your reply, in one line, how the wall is laid out.'), 'the check section asks for a layout line');
+    assert.ok(skill.length <= 19_700, `${skill.length} characters (the row marks headroom rule)`);
   });
 
   test('no absolute path, no path from this machine', async () => {

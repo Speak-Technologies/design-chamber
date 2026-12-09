@@ -147,10 +147,20 @@ describe('RULES.md assembly', () => {
   test('the contract names flow marks with the limits; the check saves the wall picture; the wall rule orders steps (flow rows §7)', async () => {
     const canvas = buildRulesDoc(baseContext(), await realFiles());
     assert.ok(canvas.includes('never on the original). A step of a click-through flow carries `"flow": "Checkout"`: the same name (1 to 40 characters) on 2 to 12 screens listed next to each other in step order that share at least one viewport, never on a direction. The wall draws them as one numbered row.'), 'the flow sentence sits in the screens row, after the direction sentence');
-    assert.ok(canvas.includes('Fix every error, open the PNGs to see the result, and check again. On a canvas it also saves wall.png, the whole wall as the user sees it: check that options sit side by side and that each flow reads left to right in the order the brief describes. If not, fix the marks or the order of `screens` and check again.'), 'the wall picture step follows the fix-and-check sentence');
-    assert.ok(canvas.includes('Order `screens` the way someone reads the work. Steps of one click-through flow (cart, shipping, payment) go next to each other in step order'), 'the wall layout rule carries the flow guidance');
-    assert.ok(canvas.includes('the wall shows them as one numbered row, left to right, at a size every step has'));
+    assert.ok(canvas.includes('Fix every error, open the PNGs to see the result, and check again. On a canvas it also saves wall.png, the whole wall as the user sees it: check that it shows the layout you chose (options side by side in rows, each flow numbered left to right, single screens where you meant them). If not, fix the marks or the order of `screens` and check again. Say in your reply, in one line, how the wall is laid out.'), 'the wall picture step follows the fix-and-check sentence and asks for a layout line');
+    assert.ok(canvas.includes('the steps of a click-through journey get `"flow": "Checkout"` (one numbered row in step order)'), 'the wall layout rule carries the flow guidance');
     assert.ok(!canvas.includes('(a flow in step order)'), 'the old last sentence is replaced, not kept beside the new one');
+  });
+
+  test('the contract names row marks with the limits; the wall rule chooses a layout on purpose (row marks §10)', async () => {
+    const canvas = buildRulesDoc(baseContext(), await realFiles());
+    assert.ok(canvas.includes('The wall draws them as one numbered row. Screens to see side by side without numbers (options, states, related screens) carry `"row": "Home"` with the same name rules, 2 to 12 screens next to each other that share a viewport, never on a direction and never with `flow`; the wall draws them as one row at one size, titles only. `"rowColumns": 3` (1 to 12) on the row\'s first screen wraps it into lines of that many on the full-screen page.'), 'the row sentence follows the flow sentence in the screens row');
+    assert.ok(canvas.includes('- Options for the user to compare go on one canvas, side by side, never in separate design folders unless the user asks for separate designs.'));
+    assert.ok(canvas.includes('An option in another look keeps that look in its own stylesheet, `assets/<id>.css`, linked after tokens.css.'));
+    assert.ok(canvas.includes('- Wall layout: choose it before you write design.json.'));
+    assert.ok(canvas.includes('Directions (the design.json contract shows the mark) are only for versions of a screen that already exists when the user will keep one'));
+    assert.ok(!canvas.includes('Always mark options; never leave them as unmarked siblings.'), 'the old direction-first steer is gone');
+    assert.ok(!canvas.includes('Variants/options = separate sibling screens'), 'the old options bullet is replaced');
   });
 
   test('the contract names folderRequest as agent-owned, beside systemChoice, for pages and canvases (Phase 2.6 AD-16)', async () => {
