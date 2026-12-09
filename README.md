@@ -22,15 +22,17 @@ Design canvases, HTML pages and design systems, drawn inside OpenChamber. You as
 
 **One click:** [Install in OpenChamber](openchamber://extensions/install?url=https%3A%2F%2Fgithub.com%2FSpeak-Technologies%2Fdesign-chamber%23release). OpenChamber asks before it adds anything.
 
-**By hand:** open **Settings → Extensions → Add from Git** and paste:
+**By hand:** open **Settings → Extensions**, add an extension and paste this URL, `#release` included:
 
 ```text
 https://github.com/Speak-Technologies/design-chamber#release
 ```
 
-GitHub may not turn the one-click link into a button, so the line above always works. The `release` branch holds the built extension from the latest release. To stay on one version, use `#release-v0.6.0` (or the version you want). **Settings → Extensions** offers **Update** when a newer release is out.
+GitHub may not turn the one-click link into a button, so the line above always works. The `release` branch holds the built extension from the latest release. To stay on one version, use `#release-v0.9.0` (or the version you want). **Settings → Extensions** offers **Update** when a newer release is out.
 
-**From source:** `npm install && npm run build`, then add the repo folder in **Settings → Extensions**. `dist/` is not committed, so build first. `npm run build && npm run pack` makes `design-chamber-<version>.zip` if you would rather install that. Each GitHub release carries one too.
+> **Don't paste the plain repo URL** (`https://github.com/Speak-Technologies/design-chamber` or the `.git` clone URL). That installs `master`, which has only the source and no built files, so OpenChamber stops with "package.json is not a valid extension manifest". Add `#release` to the end and it installs.
+
+**From source:** `npm install && npm run build`, then add the repo folder in **Settings → Extensions**. `dist/` is not committed, so a fresh clone gives the same "not a valid extension manifest" error until you build it. `npm run build && npm run pack` makes `design-chamber-<version>.zip` if you would rather install that. Each GitHub release carries one too.
 
 After the install, OpenChamber asks you to approve permissions: sending prompts, reading sessions, running Design Chamber's local helper (the "service") and showing marks in the sidebar. Updating from an older version asks once more for the new ones. The helper starts with OpenChamber and keeps running while it is open, so chats that made a design get their mark in the sidebar; it uses about 100 MB of memory and next to no CPU while nothing is open. The same install adds instructions, a skill, a `design_check` tool and chat blocks so your agent knows where designs go.
 

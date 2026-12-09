@@ -554,6 +554,8 @@ ${GUEST_UI_LOOK_CSS}`;
   var USER_UNDO_TTL_MS = 30 * 6e4;
   var TOKEN_PREVIEW_VALUE_PATTERN = /^[A-Za-z0-9 #%.,()+\-'"/]{1,100}$/;
   var FLOW_STEPS_MAX = 12;
+  var ROW_SCREENS_MAX = 12;
+  var ROW_COLUMNS_MAX = 12;
   var SYSTEM_TOKEN_VALUE_MAX = 100;
   var SYSTEM_BYTES_MAX = 100 * 1024 * 1024;
   var SYSTEM_FONT_MAX_BYTES = 5 * 1024 * 1024;
@@ -3190,6 +3192,46 @@ ${GUEST_UI_LOOK_CSS}`;
         return `Flow "${name}" shows as separate rows while screen "${screen}" has directions. It comes back when the user keeps one.`;
     }
   };
+  var ROW_WARNING_CODES = Object.freeze({
+    invalid: "invalid-row",
+    "single-screen": "row-single-screen",
+    "too-long": "row-too-long",
+    "on-direction": "row-on-direction",
+    "on-flow": "row-on-flow",
+    split: "row-split",
+    "no-shared-size": "row-no-shared-size",
+    paused: "row-paused",
+    columns: "row-columns"
+  });
+  var ROW_PROBLEM_BY_CODE = new Map(
+    // Safe: the keys of ROW_WARNING_CODES are exactly the RowProblem union (its Record type).
+    Object.entries(ROW_WARNING_CODES).map(([problem, code]) => [code, problem])
+  );
+  var rowProblemSentence = (problem, facts) => {
+    const screen = facts.screen ?? "?";
+    const name = facts.name === void 0 ? "?" : facts.name.replace(/"/g, "'");
+    const count = facts.count === void 0 ? "?" : String(facts.count);
+    switch (problem) {
+      case "invalid":
+        return `Screen "${screen}" has a row mark Design Chamber can't read, so it shows as a normal screen.`;
+      case "single-screen":
+        return `Row "${name}" has only one screen, so it shows as a normal screen. Add the other screens or remove the mark.`;
+      case "too-long":
+        return `Row "${name}" has ${count} screens. Design Chamber shows the first ${ROW_SCREENS_MAX} as the row and the rest as normal screens.`;
+      case "on-direction":
+        return `Screen "${screen}" is a direction, so its row mark is ignored. Its directions already sit in one row with the original.`;
+      case "on-flow":
+        return `Screen "${screen}" is a step of a flow, so its row mark is ignored. A screen can be in a flow or a row, not both.`;
+      case "split":
+        return `The screens of row "${name}" are not next to each other in screens. The wall draws them together where the first one is.`;
+      case "no-shared-size":
+        return `The screens of row "${name}" have no device size in common, so they show as normal screens.`;
+      case "paused":
+        return `Row "${name}" shows as separate rows while screen "${screen}" has directions. It comes back when the user keeps one.`;
+      case "columns":
+        return `Row "${name}" asks for a number of screens per line Design Chamber can't use (a whole number from 1 to ${ROW_COLUMNS_MAX}), so it shows on one line.`;
+    }
+  };
 
   // src/shared/agent/ownership.ts
   var OWNERSHIP_PLACEHOLDER = "0".repeat(64);
@@ -3789,6 +3831,13 @@ ${GUEST_UI_LOOK_CSS}`;
     "design-json-flow": {
       severity: "warning",
       sentence: (f) => f.params?.flow === void 0 ? "design.json: a flow mark was ignored." : flowProblemSentence(f.params.flow, { screen: f.screen ?? void 0, name: f.params.flowName, count: f.params.count })
+    },
+    // Row marks (row-marks-technical §8): the same shared sentence the design-warnings band uses.
+    // Its own code, so an older reader never prints a row problem in a flow sentence. Without a
+    // valid `row` param the mark reads as ignored.
+    "design-json-row": {
+      severity: "warning",
+      sentence: (f) => f.params?.row === void 0 ? "design.json: a row mark was ignored." : rowProblemSentence(f.params.row, { screen: f.screen ?? void 0, name: f.params.rowName, count: f.params.count })
     },
     "screen-file-missing": { severity: "error", sentence: (f) => `${fileOf(f)} is listed in design.json but does not exist.` },
     "screen-unlisted": { severity: "warning", sentence: (f) => `${fileOf(f)} is not in design.json screens, so the wall does not show it.` },

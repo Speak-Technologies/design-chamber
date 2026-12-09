@@ -3216,6 +3216,22 @@ summary.dc-checks-group-title:focus-visible {
 }
 /* ===== end flow rows ===== */
 
+/* ===== Row marks (U1) ===== */
+/* A row's header reuses the direction header above; its members read by title alone: no number, no chevron, no Keep. */
+
+/* The title is the whole label: it takes the room and ends in an ellipsis (the full name and place are in the tooltip). */
+.dc-label[data-row-member='true'] .dc-label-name {
+  flex: 0 1 auto;
+  max-width: none;
+  color: var(--oc-fg);
+}
+.dc-label[data-row-member='true'] .dc-label-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+/* ===== end row marks ===== */
+
 /* ===== Phase 2.5: projects and folders (G1) ===== */
 /* The page library's sidebar, the cards' project line, the rail's Show select and the Add to folder dialog.
    Host tokens only; the selected row says so with a weight and a bar, never with colour alone. */

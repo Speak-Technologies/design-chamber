@@ -1861,6 +1861,9 @@
   var TOKEN_PREVIEW_VALUE_PATTERN = /^[A-Za-z0-9 #%.,()+\-'"/]{1,100}$/;
   var FLOW_STEPS_MIN = 2;
   var FLOW_STEPS_MAX = 12;
+  var ROW_SCREENS_MIN = 2;
+  var ROW_SCREENS_MAX = 12;
+  var ROW_COLUMNS_MAX = 12;
   var PAGE_STATE_MAX_CHARS = 1048576;
   var PAGE_STATE_CHANGES_MAX = 1e4;
   var PAGE_STATE_FLUSH_MS = 1e3;
@@ -9435,6 +9438,57 @@ ${FILED_BY_YOU}` : "";
         return `Flow "${name}" shows as separate rows while screen "${screen}" has directions. It comes back when the user keeps one.`;
     }
   };
+  var rowMarkGroups = (screens) => {
+    const groups = /* @__PURE__ */ new Map();
+    for (const screen of screens) {
+      const mark = screen.row;
+      if (mark === void 0) continue;
+      const group2 = groups.get(mark.key);
+      if (group2 === void 0) groups.set(mark.key, { key: mark.key, name: mark.name, members: [screen] });
+      else group2.members.push(screen);
+    }
+    return [...groups.values()];
+  };
+  var ROW_WARNING_CODES = Object.freeze({
+    invalid: "invalid-row",
+    "single-screen": "row-single-screen",
+    "too-long": "row-too-long",
+    "on-direction": "row-on-direction",
+    "on-flow": "row-on-flow",
+    split: "row-split",
+    "no-shared-size": "row-no-shared-size",
+    paused: "row-paused",
+    columns: "row-columns"
+  });
+  var ROW_PROBLEM_BY_CODE = new Map(
+    // Safe: the keys of ROW_WARNING_CODES are exactly the RowProblem union (its Record type).
+    Object.entries(ROW_WARNING_CODES).map(([problem, code]) => [code, problem])
+  );
+  var rowProblemSentence = (problem, facts) => {
+    const screen = facts.screen ?? "?";
+    const name = facts.name === void 0 ? "?" : facts.name.replace(/"/g, "'");
+    const count = facts.count === void 0 ? "?" : String(facts.count);
+    switch (problem) {
+      case "invalid":
+        return `Screen "${screen}" has a row mark Design Chamber can't read, so it shows as a normal screen.`;
+      case "single-screen":
+        return `Row "${name}" has only one screen, so it shows as a normal screen. Add the other screens or remove the mark.`;
+      case "too-long":
+        return `Row "${name}" has ${count} screens. Design Chamber shows the first ${ROW_SCREENS_MAX} as the row and the rest as normal screens.`;
+      case "on-direction":
+        return `Screen "${screen}" is a direction, so its row mark is ignored. Its directions already sit in one row with the original.`;
+      case "on-flow":
+        return `Screen "${screen}" is a step of a flow, so its row mark is ignored. A screen can be in a flow or a row, not both.`;
+      case "split":
+        return `The screens of row "${name}" are not next to each other in screens. The wall draws them together where the first one is.`;
+      case "no-shared-size":
+        return `The screens of row "${name}" have no device size in common, so they show as normal screens.`;
+      case "paused":
+        return `Row "${name}" shows as separate rows while screen "${screen}" has directions. It comes back when the user keeps one.`;
+      case "columns":
+        return `Row "${name}" asks for a number of screens per line Design Chamber can't use (a whole number from 1 to ${ROW_COLUMNS_MAX}), so it shows on one line.`;
+    }
+  };
   var directionGroups = (screens) => {
     const groups = /* @__PURE__ */ new Map();
     for (const screen of screens) {
@@ -9450,7 +9504,7 @@ ${FILED_BY_YOU}` : "";
   };
 
   // src/ui/model/design-warnings-model.ts
-  var NOT_IN_BAND = /* @__PURE__ */ new Set([FLOW_WARNING_CODES.paused]);
+  var NOT_IN_BAND = /* @__PURE__ */ new Set([FLOW_WARNING_CODES.paused, ROW_WARNING_CODES.paused]);
   var WARNING_LINES_SHOWN = 2;
   var warningLines = (warnings) => {
     const all = [];
@@ -10153,30 +10207,38 @@ ${FILED_BY_YOU}` : "";
     const artboards = [];
     let y = 0;
     let row2 = 0;
+    const placeGrid = (cells, viewport, perLine) => {
+      const lineHeight = labelHeight + viewport.height;
+      cells.forEach((cell, index) => {
+        const line = Math.floor(index / perLine);
+        const col = index % perLine;
+        const left = col * (viewport.width + gap);
+        const top = y + line * (lineHeight + gap);
+        artboards.push({
+          id: artboardIdOf(cell.id, viewport.id),
+          screen: cell.id,
+          screenTitle: cell.title,
+          viewport,
+          row: row2,
+          col,
+          line,
+          label: { x: left, y: top, width: viewport.width, height: labelHeight },
+          frame: { x: left, y: top + labelHeight, width: viewport.width, height: viewport.height }
+        });
+      });
+      const lines = Math.floor((cells.length - 1) / perLine) + 1;
+      return lines * (lineHeight + gap);
+    };
     for (const entry of rows) {
       if ("group" in entry) {
-        const { viewport } = entry;
-        const cells2 = [entry.group.of, ...entry.group.members];
-        const lineHeight = labelHeight + viewport.height;
-        cells2.forEach((cell, index) => {
-          const line = Math.floor(index / columns);
-          const col = index % columns;
-          const left = col * (viewport.width + gap);
-          const top = y + line * (lineHeight + gap);
-          artboards.push({
-            id: artboardIdOf(cell.id, viewport.id),
-            screen: cell.id,
-            screenTitle: cell.title,
-            viewport,
-            row: row2,
-            col,
-            line,
-            label: { x: left, y: top, width: viewport.width, height: labelHeight },
-            frame: { x: left, y: top + labelHeight, width: viewport.width, height: viewport.height }
-          });
-        });
-        const lines = Math.floor((cells2.length - 1) / columns) + 1;
-        y += lines * (lineHeight + gap);
+        y += placeGrid([entry.group.of, ...entry.group.members], entry.viewport, columns);
+        row2 += 1;
+        continue;
+      }
+      if ("rowGroup" in entry) {
+        const own = entry.rowGroup.columns;
+        const perLine = Math.min(own === void 0 || !Number.isFinite(own) ? Infinity : Math.max(1, Math.floor(own)), columns);
+        y += placeGrid(entry.rowGroup.members, entry.viewport, perLine);
         row2 += 1;
         continue;
       }
@@ -10253,7 +10315,28 @@ ${FILED_BY_YOU}` : "";
     }
     return plan;
   };
-  var NO_CHOICES = { direction: () => void 0, flow: () => void 0 };
+  var NO_CHOICES = { direction: () => void 0, flow: () => void 0, row: () => void 0 };
+  var emptyRowGroups = () => ({ rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() });
+  var planRowGroups = (screens, viewports, directions, chosen) => {
+    const plan = emptyRowGroups();
+    for (const group2 of rowMarkGroups(screens)) {
+      const first = group2.members[0];
+      if (first === void 0) continue;
+      const pausedMembers = group2.members.filter((member) => directions.rows.has(member.id));
+      if (pausedMembers.length > 0) {
+        for (const member of pausedMembers) plan.paused.set(member.id, { name: group2.name });
+        continue;
+      }
+      if (group2.members.length < ROW_SCREENS_MIN) continue;
+      const options = sharedViewports(group2.members, viewports);
+      const viewport = pickViewport(options, chosen(group2.key));
+      if (viewport === null) continue;
+      const columns = first.row?.columns;
+      plan.rows.set(first.id, { key: group2.key, name: group2.name, members: group2.members, viewport, options, ...columns === void 0 ? {} : { columns } });
+      for (const member of group2.members) plan.memberOf.set(member.id, first.id);
+    }
+    return plan;
+  };
   var planWall = (screens, viewports, chosen) => {
     const directions = planDirections(screens, viewports, chosen.direction);
     const flows2 = { rows: /* @__PURE__ */ new Map(), stepOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() };
@@ -10272,7 +10355,8 @@ ${FILED_BY_YOU}` : "";
       flows2.rows.set(first.id, { key: group2.key, name: group2.name, steps: group2.steps, viewport, options });
       for (const step of group2.steps) flows2.stepOf.set(step.id, first.id);
     }
-    return { directions, flows: flows2 };
+    const rowGroups = planRowGroups(screens, viewports, directions, chosen.row);
+    return { directions, flows: flows2, rowGroups };
   };
   var wallRowPlans = (screens, plan) => {
     const rows = [];
@@ -10284,6 +10368,12 @@ ${FILED_BY_YOU}` : "";
         continue;
       }
       if (plan.flows.stepOf.has(screen.id)) continue;
+      const group2 = plan.rowGroups.rows.get(screen.id);
+      if (group2 !== void 0) {
+        rows.push({ kind: "row", row: group2 });
+        continue;
+      }
+      if (plan.rowGroups.memberOf.has(screen.id)) continue;
       const direction = plan.directions.rows.get(screen.id);
       rows.push(direction === void 0 ? { kind: "screen", screen } : { kind: "directions", row: direction });
     }
@@ -10292,6 +10382,8 @@ ${FILED_BY_YOU}` : "";
   var rowScreenIdsOf = (plan, rowId) => {
     const flow = plan.flows.rows.get(rowId);
     if (flow !== void 0) return flow.steps.map((step) => step.id);
+    const group2 = plan.rowGroups.rows.get(rowId);
+    if (group2 !== void 0) return group2.members.map((member) => member.id);
     const direction = plan.directions.rows.get(rowId);
     if (direction !== void 0) return [direction.root.id, ...direction.members.map((member) => member.id)];
     return [rowId];
@@ -10327,6 +10419,7 @@ ${FILED_BY_YOU}` : "";
   var SCREEN_LIST_UNREADABLE_MESSAGE = "The screen list in design.json can't be read. Ask the agent to fix it.";
   var SCREENS_CAP_MESSAGE = `A canvas holds up to ${SCREENS_MAX} screens.`;
   var FLOW_CAP_MESSAGE = `A flow holds up to ${FLOW_STEPS_MAX} steps.`;
+  var ROW_CAP_MESSAGE = `A row holds up to ${ROW_SCREENS_MAX} screens.`;
 
   // src/ui/model/screens-model.ts
   var VIEWING_REASON = "You're viewing an old version.";
@@ -10335,6 +10428,8 @@ ${FILED_BY_YOU}` : "";
   var NO_FILE_REASON = "Nothing to copy until the agent writes this screen.";
   var FIRST_FLOW_REASON = "This flow is already at the top.";
   var LAST_FLOW_REASON = "This flow is already at the bottom.";
+  var FIRST_ROW_REASON = "This row is already at the top.";
+  var LAST_ROW_REASON = "This row is already at the bottom.";
   var screensBlock = (gate) => {
     if (gate.viewing) return VIEWING_REASON;
     if (gate.designJson === "missing") return NO_DESIGN_JSON_MESSAGE;
@@ -10349,19 +10444,20 @@ ${FILED_BY_YOU}` : "";
     const capped2 = { disabled: true, explainedBy: "foot" };
     const free = Math.max(0, SCREENS_MAX - input.count);
     const part = input.part ?? "whole";
-    const duplicate = block !== null ? off(block) : !input.hasFile ? off(NO_FILE_REASON) : free === 0 ? capped2 : input.flowCap ? off(input.flowCap) : {};
+    const duplicate = block !== null ? off(block) : !input.hasFile ? off(NO_FILE_REASON) : free === 0 ? capped2 : input.groupCap ? off(input.groupCap) : {};
     const rowIndex = input.rowIndex ?? input.index;
     const rowCount = input.rowCount ?? input.count;
-    const flow = part === "flow";
-    const up = block !== null ? off(block) : rowIndex <= 0 ? off(flow ? FIRST_FLOW_REASON : FIRST_SCREEN_REASON) : {};
-    const down = block !== null ? off(block) : rowIndex >= rowCount - 1 ? off(flow ? LAST_FLOW_REASON : LAST_SCREEN_REASON) : {};
+    const firstReason = part === "flow" ? FIRST_FLOW_REASON : part === "row" ? FIRST_ROW_REASON : FIRST_SCREEN_REASON;
+    const lastReason = part === "flow" ? LAST_FLOW_REASON : part === "row" ? LAST_ROW_REASON : LAST_SCREEN_REASON;
+    const up = block !== null ? off(block) : rowIndex <= 0 ? off(firstReason) : {};
+    const down = block !== null ? off(block) : rowIndex >= rowCount - 1 ? off(lastReason) : {};
     const trash = block !== null ? off(block) : {};
     const directions = block !== null ? off(block) : input.directionsOff ? off(input.directionsOff) : free < DIRECTIONS_MIN_FREE ? capped2 : {};
     const moves = [
       { id: "up", label: "Move up", ...up },
       { id: "down", label: "Move down", ...down }
     ];
-    const items = part === "flow" ? moves : [
+    const items = part === "flow" || part === "row" ? moves : [
       { id: "duplicate", label: "Duplicate", ...duplicate },
       ...part === "whole" ? moves : [],
       { id: "trash", label: "Move to trash", ...trash },
@@ -10426,9 +10522,18 @@ ${FILED_BY_YOU}` : "";
   var wallRows = (screens, plan) => wallRowPlans(screens, plan).map((entry) => {
     if (entry.kind === "screen") return wallScreen(entry.screen);
     if (entry.kind === "directions") return { group: { of: wallScreen(entry.row.root), members: entry.row.members.map(wallScreen) }, viewport: entry.row.viewport };
+    if (entry.kind === "row") {
+      const { columns } = entry.row;
+      return { rowGroup: { members: entry.row.members.map(wallScreen), ...columns === void 0 ? {} : { columns } }, viewport: entry.row.viewport };
+    }
     return { flow: { steps: entry.row.steps.map(wallScreen) }, viewport: entry.row.viewport };
   });
-  var rowIdOf = (entry) => entry.kind === "screen" ? entry.screen.id : entry.kind === "directions" ? entry.row.root.id : entry.row.steps[0]?.id ?? "";
+  var rowIdOf = (entry) => {
+    if (entry.kind === "screen") return entry.screen.id;
+    if (entry.kind === "directions") return entry.row.root.id;
+    if (entry.kind === "row") return entry.row.members[0]?.id ?? "";
+    return entry.row.steps[0]?.id ?? "";
+  };
   var directionColumns = (compact) => compact ? 2 : void 0;
   var rowTitle = (title2, count) => `${title2} \xB7 ${count} ${count === 1 ? "direction" : "directions"}`;
   var boardLabel = (screen, viewport) => {
@@ -10492,20 +10597,20 @@ ${FILED_BY_YOU}` : "";
   var HEAD_PX = { page: 70, rail: 96 };
   var FIT_WIDTH = { page: 1200, rail: 272 };
   var headRoomFor = (input) => {
-    if (!input.hasFlows || !Number.isFinite(input.wallWidth) || input.wallWidth <= 0) return input.base;
+    if (!input.hasLongRows || !Number.isFinite(input.wallWidth) || input.wallWidth <= 0) return input.base;
     const surface = input.compact ? "rail" : "page";
     return Math.max(input.base, Math.ceil(HEAD_PX[surface] * input.wallWidth / FIT_WIDTH[surface]));
   };
   var shiftBox = (box, dy) => ({ ...box, y: box.y + dy });
   var spaceGroupRows = (layout, plan, headRoom = DIRECTION_HEAD_ROOM, lineRoom = DIRECTION_LINE_ROOM, pausedRoom = 0) => {
-    const { directions, flows: flows2 } = plan;
-    if (directions.rows.size === 0 && flows2.rows.size === 0) return { layout, heads: /* @__PURE__ */ new Map() };
-    const isGrouped = (cell) => cell.screen !== null && (directions.rows.has(cell.screen) || directions.memberOf.has(cell.screen) || flows2.stepOf.has(cell.screen));
-    const roomOf = (rowId) => headRoom + (rowId !== void 0 && directions.rows.has(rowId) && flows2.paused.has(rowId) ? pausedRoom : 0);
+    const { directions, flows: flows2, rowGroups } = plan;
+    if (directions.rows.size === 0 && flows2.rows.size === 0 && rowGroups.rows.size === 0) return { layout, heads: /* @__PURE__ */ new Map() };
+    const isGrouped = (cell) => cell.screen !== null && (directions.rows.has(cell.screen) || directions.memberOf.has(cell.screen) || flows2.stepOf.has(cell.screen) || rowGroups.memberOf.has(cell.screen));
+    const roomOf = (rowId) => headRoom + (rowId !== void 0 && directions.rows.has(rowId) && (flows2.paused.has(rowId) || rowGroups.paused.has(rowId)) ? pausedRoom : 0);
     const rows = /* @__PURE__ */ new Map();
     for (const cell of layout.artboards) {
       if (!isGrouped(cell) || cell.screen === null) continue;
-      const rowId = directions.memberOf.get(cell.screen) ?? flows2.stepOf.get(cell.screen) ?? cell.screen;
+      const rowId = directions.memberOf.get(cell.screen) ?? flows2.stepOf.get(cell.screen) ?? rowGroups.memberOf.get(cell.screen) ?? cell.screen;
       const known2 = rows.get(cell.row);
       rows.set(cell.row, { lines: Math.max(known2?.lines ?? 1, (cell.line ?? 0) + 1), room: roomOf(rowId) });
     }
@@ -10522,7 +10627,7 @@ ${FILED_BY_YOU}` : "";
       return { ...cell, label: shiftBox(cell.label, dy), frame: shiftBox(cell.frame, dy) };
     });
     for (const cell of artboards) {
-      if (cell.screen === null || !(directions.rows.has(cell.screen) || flows2.rows.has(cell.screen))) continue;
+      if (cell.screen === null || !(directions.rows.has(cell.screen) || flows2.rows.has(cell.screen) || rowGroups.rows.has(cell.screen))) continue;
       const room = rows.get(cell.row)?.room ?? headRoom;
       heads.set(cell.screen, { x: cell.label.x, y: cell.label.y - room, width: cell.label.width, height: room });
     }
@@ -12033,6 +12138,13 @@ ${FILED_BY_YOU}` : "";
     "design-json-flow": {
       severity: "warning",
       sentence: (f) => f.params?.flow === void 0 ? "design.json: a flow mark was ignored." : flowProblemSentence(f.params.flow, { screen: f.screen ?? void 0, name: f.params.flowName, count: f.params.count })
+    },
+    // Row marks (row-marks-technical §8): the same shared sentence the design-warnings band uses.
+    // Its own code, so an older reader never prints a row problem in a flow sentence. Without a
+    // valid `row` param the mark reads as ignored.
+    "design-json-row": {
+      severity: "warning",
+      sentence: (f) => f.params?.row === void 0 ? "design.json: a row mark was ignored." : rowProblemSentence(f.params.row, { screen: f.screen ?? void 0, name: f.params.rowName, count: f.params.count })
     },
     "screen-file-missing": { severity: "error", sentence: (f) => `${fileOf(f)} is listed in design.json but does not exist.` },
     "screen-unlisted": { severity: "warning", sentence: (f) => `${fileOf(f)} is not in design.json screens, so the wall does not show it.` },
@@ -13785,6 +13897,8 @@ ${view2.error.message}` : "";
     if (direction !== void 0) return offers(direction) ? { kind: "directions", of: direction.root.id, viewport } : null;
     const flow = plan.flows.rows.get(plan.flows.stepOf.get(screen) ?? "");
     if (flow !== void 0) return offers(flow) ? { kind: "flow", key: flow.key, viewport } : null;
+    const group2 = plan.rowGroups.rows.get(plan.rowGroups.memberOf.get(screen) ?? "");
+    if (group2 !== void 0) return offers(group2) ? { kind: "row", key: group2.key, viewport } : null;
     return null;
   };
   var flowCapReason = (screens, screenId) => {
@@ -13792,6 +13906,23 @@ ${view2.error.message}` : "";
     if (mark === void 0) return null;
     const group2 = flowGroups(screens).find((entry) => entry.key === mark.key);
     return group2 !== void 0 && group2.steps.length >= FLOW_STEPS_MAX ? FLOW_CAP_MESSAGE : null;
+  };
+
+  // src/ui/model/row-marks-model.ts
+  var rowGroupTitle = (name, count) => `${name} \xB7 ${count} ${count === 1 ? "screen" : "screens"}`;
+  var rowMemberLabel = (index, count, rowName, screen) => ({
+    name: screen.title,
+    detail: "",
+    full: `${screen.title}, screen ${index + 1} of ${count} in row ${rowName}`
+  });
+  var rowMenuLabel = (name) => `Actions for the ${name} row`;
+  var memberMenuLabel = (label) => `Actions for ${label.full}`;
+  var rowPausedLine = (name) => `Part of the ${name} row, shown as rows until you keep a direction.`;
+  var rowCapReason = (screens, screenId) => {
+    const mark = screens.find((screen) => screen.id === screenId)?.row;
+    if (mark === void 0) return null;
+    const group2 = rowMarkGroups(screens).find((entry) => entry.key === mark.key);
+    return group2 !== void 0 && group2.members.length >= ROW_SCREENS_MAX ? ROW_CAP_MESSAGE : null;
   };
 
   // src/ui/wall/feature-screens.ts
@@ -13862,7 +13993,9 @@ ${view2.error.message}` : "";
     const rowIdsOf = (plan) => wallRowPlans(ctx.detail().design.screens, plan).map(rowIdOf);
     const moveFailTitle = (id, plan = wallPlan()) => {
       const flow = plan.flows.rows.get(id);
-      return flow === void 0 ? `Couldn\u2019t move ${titleOf(id)}` : `Couldn\u2019t move the ${flow.name} flow`;
+      if (flow !== void 0) return `Couldn\u2019t move the ${flow.name} flow`;
+      const group2 = plan.rowGroups.rows.get(id);
+      return group2 === void 0 ? `Couldn\u2019t move ${titleOf(id)}` : `Couldn\u2019t move the ${group2.name} row`;
     };
     const reorder = (move, failTitle) => {
       const stamp = stampOrNotice(failTitle);
@@ -13874,7 +14007,7 @@ ${view2.error.message}` : "";
       const ids = screens.map((screen) => screen.id);
       const plan = wallPlan();
       let order;
-      if (plan.directions.rows.size === 0 && plan.flows.rows.size === 0) order = shiftOrder(ids, id, direction);
+      if (plan.directions.rows.size === 0 && plan.flows.rows.size === 0 && plan.rowGroups.rows.size === 0) order = shiftOrder(ids, id, direction);
       else {
         const rowIds = rowIdsOf(plan);
         const at = rowIds.indexOf(id);
@@ -13918,7 +14051,7 @@ ${view2.error.message}` : "";
         const { design } = ctx.detail();
         const rows = wallRowPlans(design.screens, wallPlan());
         const lastRow = rows[rows.length - 1];
-        const last = lastRow === void 0 ? void 0 : lastRow.kind === "screen" ? lastRow.screen : lastRow.kind === "directions" ? lastRow.row.root : lastRow.row.steps[lastRow.row.steps.length - 1];
+        const last = lastRow === void 0 ? void 0 : lastRow.kind === "screen" ? lastRow.screen : lastRow.kind === "directions" ? lastRow.row.root : lastRow.kind === "row" ? lastRow.row.members[lastRow.row.members.length - 1] : lastRow.row.steps[lastRow.row.steps.length - 1];
         return { title: design.title, after: last?.title ?? null, free: Math.max(0, SCREENS_MAX - design.screens.length) };
       };
       const box = openAskPopover({
@@ -13966,7 +14099,7 @@ ${view2.error.message}` : "";
         agentWorking: agentWorking(),
         directionsOff: directionsOffReason(screenId, plan.directions, titleOf),
         part: part ?? "whole",
-        flowCap: flowCapReason(screens, screenId)
+        groupCap: flowCapReason(screens, screenId) ?? rowCapReason(screens, screenId)
       });
       openMenu(
         anchor,
@@ -15757,7 +15890,7 @@ ${bridge}
   // src/ui/wall/board-set.ts
   var LABEL_GAP_MIN = 18;
   var ARROW_SIZE = 12;
-  var emptyPlan = () => ({ directions: { rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map() }, flows: { rows: /* @__PURE__ */ new Map(), stepOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() } });
+  var emptyPlan = () => ({ directions: { rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map() }, flows: { rows: /* @__PURE__ */ new Map(), stepOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() }, rowGroups: emptyRowGroups() });
   var HEAD_GAP = 6;
   var LABEL_LIFT = 26;
   var toRect = (box) => ({ x: box.x, y: box.y, w: box.width, h: box.height });
@@ -15790,6 +15923,15 @@ ${bridge}
       return index < 0 ? null : { row: row2, index };
     };
     const flowRowId = (row2) => row2.steps[0]?.id ?? "";
+    const rowGroupOf = (board) => {
+      const id = board.art.screen?.id;
+      if (id === void 0) return null;
+      const row2 = plan.rowGroups.rows.get(plan.rowGroups.memberOf.get(id) ?? "");
+      if (row2 === void 0) return null;
+      const index = row2.members.findIndex((member) => member.id === id);
+      return index < 0 ? null : { row: row2, index };
+    };
+    const rowGroupId = (row2) => row2.members[0]?.id ?? "";
     const isFirstOfRow = (board) => {
       const id = board.art.screen?.id;
       if (id === void 0) return false;
@@ -15797,6 +15939,8 @@ ${bridge}
       if (plan.directions.rows.has(id)) return true;
       const flowRow = plan.flows.stepOf.get(id);
       if (flowRow !== void 0) return flowRow === id;
+      const groupRow = plan.rowGroups.memberOf.get(id);
+      if (groupRow !== void 0) return groupRow === id;
       return !layout.boards.some((other) => other.screen?.id === id && other.cell.col < board.art.cell.col);
     };
     const rowScreenIds = (screenId) => new Set(rowScreenIdsOf(plan, screenId));
@@ -15836,13 +15980,14 @@ ${bridge}
       board.label.style.width = `${Math.max(0, Math.min(labelWidth(rect, next, current2.scale), Math.max(width, ctx.surfaceSize.w - x - 8)))}px`;
       const direction = directionOf(board);
       const flow = direction === null ? flowOf(board) : null;
-      const rowId = direction !== null ? direction.row.root.id : flow !== null ? flowRowId(flow.row) : null;
+      const group2 = direction === null && flow === null ? rowGroupOf(board) : null;
+      const rowId = direction !== null ? direction.row.root.id : flow !== null ? flowRowId(flow.row) : group2 !== null ? rowGroupId(group2.row) : null;
       const line = board.art.cell.line ?? 0;
       const room = rowId === null ? 0 : line > 0 ? DIRECTION_LINE_ROOM : heads.get(rowId)?.h ?? 0;
       const crowded = (board.art.cell.row > 0 || line > 0) && (ARTBOARD_LABEL_HEIGHT + WALL_GAP + room) * current2.scale < LABEL_GAP_MIN;
       board.label.hidden = width < 32 || crowded;
     };
-    const rowViewportOf = (rowId) => (plan.directions.rows.get(rowId) ?? plan.flows.rows.get(rowId))?.viewport;
+    const rowViewportOf = (rowId) => (plan.directions.rows.get(rowId) ?? plan.flows.rows.get(rowId) ?? plan.rowGroups.rows.get(rowId))?.viewport;
     const placeHead = (rowId, head) => {
       const viewport = rowViewportOf(rowId);
       const current2 = viewport === void 0 ? void 0 : boards.get(artboardIdOf(rowId, viewport.id));
@@ -15923,14 +16068,15 @@ ${bridge}
       const navigated = board.screenId !== (art.screen?.id ?? null);
       const shown = navigated ? ctx.screens().find((s) => s.id === board.screenId)?.title ?? board.screenId ?? "" : art.screen?.title ?? ctx.detail.design.title;
       const flow = !navigated && art.screen ? flowOf(board) : null;
-      const text = directionOf(board) !== null && !navigated && art.screen ? boardLabel(art.screen, art.viewport) : flow !== null && art.screen ? stepLabel(flow.index, flow.row.steps.length, art.screen) : artboardLabel(shown, art.viewport);
-      const spoken = flow !== null ? h("span", { class: "dc-sr-only" }, text.full) : null;
-      const seen = { "aria-hidden": flow !== null ? "true" : null };
+      const member = !navigated && art.screen && flow === null ? rowGroupOf(board) : null;
+      const text = directionOf(board) !== null && !navigated && art.screen ? boardLabel(art.screen, art.viewport) : flow !== null && art.screen ? stepLabel(flow.index, flow.row.steps.length, art.screen) : member !== null && art.screen ? rowMemberLabel(member.index, member.row.members.length, member.row.name, art.screen) : artboardLabel(shown, art.viewport);
+      const described = flow !== null || member !== null;
+      const spoken = described ? h("span", { class: "dc-sr-only" }, text.full) : null;
+      const seen = { "aria-hidden": described ? "true" : null };
       board.labelText.replaceChildren(
         ...spoken ? [spoken] : [],
         h("span", { class: "dc-label-name", ...seen }, text.name),
-        h("span", { class: "dc-label-sep", "aria-hidden": "true" }, "\xB7"),
-        h("span", { class: "dc-label-dims", ...seen }, text.detail)
+        ...text.detail === "" ? [] : [h("span", { class: "dc-label-sep", "aria-hidden": "true" }, "\xB7"), h("span", { class: "dc-label-dims", ...seen }, text.detail)]
       );
       board.labelText.title = text.full;
       board.labelStatus.replaceChildren();
@@ -15977,6 +16123,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
     const paintFlowLabel = (board, screen, flow) => {
       board.keep.el.hidden = true;
       delete board.label.dataset.direction;
+      delete board.label.dataset.rowMember;
       board.label.dataset.flow = "true";
       const shows = ctx.detail.design.kind === "canvas" && ctx.mode === "edit";
       board.menu.hidden = !shows;
@@ -15985,6 +16132,19 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       board.menu.setAttribute("aria-label", name);
       board.menu.title = name;
       board.label.dataset.draggable = shows && flow.index === 0 && !options.compact && !ctx.readOnly() && ctx.screensBusy === null ? "true" : "false";
+    };
+    const paintMemberLabel = (board, screen, member) => {
+      board.keep.el.hidden = true;
+      delete board.label.dataset.direction;
+      delete board.label.dataset.flow;
+      board.label.dataset.rowMember = "true";
+      const shows = ctx.detail.design.kind === "canvas" && ctx.mode === "edit";
+      board.menu.hidden = !shows;
+      paintMenuBusy(board.menu);
+      const name = memberMenuLabel(rowMemberLabel(member.index, member.row.members.length, member.row.name, screen));
+      board.menu.setAttribute("aria-label", name);
+      board.menu.title = name;
+      board.label.dataset.draggable = shows && member.index === 0 && !options.compact && !ctx.readOnly() && ctx.screensBusy === null ? "true" : "false";
     };
     const paintDirectionLabel = (board, screen, direction) => {
       const state = keepStateOf(board);
@@ -16002,6 +16162,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       else board.menu.removeAttribute("aria-disabled");
       board.label.dataset.direction = "true";
       delete board.label.dataset.flow;
+      delete board.label.dataset.rowMember;
       board.label.dataset.draggable = direction.current && onPage && state.shown && !ctx.readOnly() && busy === null ? "true" : "false";
       const head = headEls.get(direction.row.root.id);
       if (direction.current && head) paintHeadMenu(head, `Actions for screen ${direction.row.root.title}`);
@@ -16020,9 +16181,17 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         if (head) paintHeadMenu(head, flowMenuLabel(flow.row.name));
         return;
       }
+      const member = screen !== null && !pageMode ? rowGroupOf(board) : null;
+      if (member !== null && screen !== null) {
+        paintMemberLabel(board, screen, member);
+        const head = member.index === 0 ? headEls.get(screen.id) : void 0;
+        if (head) paintHeadMenu(head, rowMenuLabel(member.row.name));
+        return;
+      }
       board.keep.el.hidden = true;
       delete board.label.dataset.direction;
       delete board.label.dataset.flow;
+      delete board.label.dataset.rowMember;
       const shows = !pageMode && screen !== null && ctx.detail.design.kind === "canvas" && ctx.mode === "edit" && isFirstOfRow(board);
       board.menu.hidden = !shows;
       paintMenuBusy(board.menu);
@@ -16062,6 +16231,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
           if (screenId === void 0 || ctx.disposed || ctx.screensBusy !== null) return;
           if (self && directionOf(self) !== null) openKeepMenu(self);
           else if (self && flowOf(self) !== null) deps.onScreenMenu({ screenId, anchor: menu, part: "step" });
+          else if (self && rowGroupOf(self) !== null) deps.onScreenMenu({ screenId, anchor: menu, part: "member" });
           else deps.onScreenMenu({ screenId, anchor: menu });
         }
       });
@@ -16202,7 +16372,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         size: "sm",
         onClick: () => {
           if (ctx.disposed || ctx.screensBusy !== null || self === null) return;
-          deps.onScreenMenu(self.kind === "flow" ? { screenId: rowId, anchor: menu, part: "flow" } : { screenId: rowId, anchor: menu });
+          deps.onScreenMenu(self.kind === "directions" ? { screenId: rowId, anchor: menu } : { screenId: rowId, anchor: menu, part: self.kind });
         }
       });
       menu.classList.add("dc-label-menu");
@@ -16214,6 +16384,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         onChange: (id) => {
           if (self === null) return;
           if (self.kind === "flow") options.onFlowViewport?.(self.key, id);
+          else if (self.kind === "row") options.onRowViewport?.(self.key, id);
           else options.onDirectionViewport?.(rowId, id);
           rebuild();
           camera.fit();
@@ -16230,9 +16401,11 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
     const paintDirectionHead = (head, row2) => {
       head.title.textContent = rowTitle(row2.root.title, row2.members.length);
       head.title.title = head.title.textContent;
-      const paused = plan.flows.paused.get(row2.root.id);
-      head.paused.hidden = paused === void 0;
-      head.paused.textContent = paused === void 0 ? "" : pausedLine(paused.name);
+      const pausedRow = plan.rowGroups.paused.get(row2.root.id);
+      const pausedFlow = plan.flows.paused.get(row2.root.id);
+      const line = pausedRow !== void 0 ? rowPausedLine(pausedRow.name) : pausedFlow !== void 0 ? pausedLine(pausedFlow.name) : "";
+      head.paused.hidden = line === "";
+      head.paused.textContent = line;
       paintShowAt(head, row2.viewport, row2.options);
       paintHeadMenu(head, `Actions for screen ${row2.root.title}`);
     };
@@ -16244,9 +16417,17 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       paintShowAt(head, row2.viewport, row2.options);
       paintHeadMenu(head, flowMenuLabel(row2.name));
     };
+    const paintRowHead = (head, row2) => {
+      head.title.textContent = rowGroupTitle(row2.name, row2.members.length);
+      head.title.title = head.title.textContent;
+      head.paused.hidden = true;
+      head.paused.textContent = "";
+      paintShowAt(head, row2.viewport, row2.options);
+      paintHeadMenu(head, rowMenuLabel(row2.name));
+    };
     const syncHeads = () => {
       for (const [rowId, head] of headEls) {
-        if (plan.directions.rows.has(rowId) || plan.flows.rows.has(rowId)) continue;
+        if (plan.directions.rows.has(rowId) || plan.flows.rows.has(rowId) || plan.rowGroups.rows.has(rowId)) continue;
         head.select.dispose();
         head.root.remove();
         headEls.delete(rowId);
@@ -16265,6 +16446,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       };
       for (const row2 of plan.directions.rows.values()) paintDirectionHead(headFor(row2.root.id, "directions", row2.root.id), row2);
       for (const row2 of plan.flows.rows.values()) paintFlowHead(headFor(flowRowId(row2), "flow", row2.key), row2);
+      for (const row2 of plan.rowGroups.rows.values()) paintRowHead(headFor(rowGroupId(row2), "row", row2.key), row2);
     };
     const syncArrows = () => {
       for (const [rowId, arrows] of arrowEls) {
@@ -16292,13 +16474,13 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         heads = /* @__PURE__ */ new Map();
       } else {
         const visible = design.viewports.filter((viewport) => !ctx.hidden.has(viewport.id));
-        plan = design.kind === "page" ? emptyPlan() : planWall(design.screens, design.viewports, { direction: (of) => options.directionViewport?.(of), flow: (key) => options.flowViewport?.(key) });
+        plan = design.kind === "page" ? emptyPlan() : planWall(design.screens, design.viewports, { direction: (of) => options.directionViewport?.(of), flow: (key) => options.flowViewport?.(key), row: (key) => options.rowViewport?.(key) });
         const rows = design.kind === "page" ? [{ id: null, title: design.title }] : wallRows(design.screens, plan);
         const first = visible[0];
         const showGhost = first !== void 0 && ghostVisible({ kind: design.kind, mode: ctx.mode, viewing: ctx.readOnly(), count: design.screens.length });
         const columns = directionColumns(options.compact);
         const placed = layoutWall(rows, visible, { ...showGhost ? { ghost: { width: first.width, height: GHOST_HEIGHT } } : {}, ...columns !== void 0 ? { directionColumns: columns } : {} });
-        const headRoom = headRoomFor({ base: options.compact ? DIRECTION_HEAD_ROOM_RAIL : DIRECTION_HEAD_ROOM, compact: options.compact, wallWidth: placed.bounds?.width ?? 0, hasFlows: plan.flows.rows.size > 0 });
+        const headRoom = headRoomFor({ base: options.compact ? DIRECTION_HEAD_ROOM_RAIL : DIRECTION_HEAD_ROOM, compact: options.compact, wallWidth: placed.bounds?.width ?? 0, hasLongRows: plan.flows.rows.size > 0 || plan.rowGroups.rows.size > 0 });
         const spaced = spaceGroupRows(placed, plan, headRoom, DIRECTION_LINE_ROOM, options.compact ? PAUSED_LINE_ROOM_RAIL : PAUSED_LINE_ROOM);
         const wall = spaced.layout;
         heads = new Map([...spaced.heads].map(([id, box]) => [id, toRect(box)]));
@@ -16344,6 +16526,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       const change = showAtForComment(plan, comment);
       if (change === null) return false;
       if (change.kind === "directions") options.onDirectionViewport?.(change.of, change.viewport);
+      else if (change.kind === "row") options.onRowViewport?.(change.key, change.viewport);
       else options.onFlowViewport?.(change.key, change.viewport);
       rebuild();
       return true;
@@ -16401,6 +16584,8 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
           if (plan.directions.memberOf.has(screen.id)) continue;
           const flowRow = plan.flows.stepOf.get(screen.id);
           if (flowRow !== void 0 && flowRow !== screen.id) continue;
+          const groupRow = plan.rowGroups.memberOf.get(screen.id);
+          if (groupRow !== void 0 && groupRow !== screen.id) continue;
           const ids = rowScreenIds(screen.id);
           const own = layout.boards.filter((art) => art.screen !== null && ids.has(art.screen.id));
           if (own.length === 0) continue;
@@ -16419,9 +16604,11 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         return { x: left, y: top, w: Math.max(...own.map((art) => art.rect.x + art.rect.w)) - left, h: Math.max(...own.map((art) => art.rect.y + art.rect.h)) - top };
       },
       rowScreenIds,
-      flowRowOf: (rowId) => {
-        const row2 = plan.flows.rows.get(rowId);
-        return row2 === void 0 ? null : { name: row2.name, steps: row2.steps.length };
+      groupRowOf: (rowId) => {
+        const flow = plan.flows.rows.get(rowId);
+        if (flow !== void 0) return { kind: "flow", name: flow.name, count: flow.steps.length };
+        const row2 = plan.rowGroups.rows.get(rowId);
+        return row2 === void 0 ? null : { kind: "row", name: row2.name, count: row2.members.length };
       },
       isFirstOfRow,
       rebuild,
@@ -17613,8 +17800,8 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
     };
     const startDrag = (current2, board) => {
       const screen = board.art.screen;
-      const flow = deps.boards.flowRowOf(current2.id);
-      current2.chip = flow ? h("div", { class: "dc-drag-chip", "aria-hidden": "true" }, h("strong", null, `${flow.name} flow`), h("span", null, `${flow.steps} steps`)) : h("div", { class: "dc-drag-chip", "aria-hidden": "true" }, h("strong", null, screen?.title ?? ""), h("span", null, board.art.viewport.label));
+      const group2 = deps.boards.groupRowOf(current2.id);
+      current2.chip = group2 ? h("div", { class: "dc-drag-chip", "aria-hidden": "true" }, h("strong", null, `${group2.name} ${group2.kind}`), h("span", null, `${group2.count} ${group2.kind === "flow" ? "steps" : "screens"}`)) : h("div", { class: "dc-drag-chip", "aria-hidden": "true" }, h("strong", null, screen?.title ?? ""), h("span", null, board.art.viewport.label));
       current2.line = h("div", { class: "dc-drop", "aria-hidden": "true", hidden: true });
       ctx.overlay.append(current2.chip);
       ctx.world.append(current2.line);
@@ -18053,10 +18240,10 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
   var hiddenRemote = /* @__PURE__ */ new Map();
   var isRecord2 = (value) => typeof value === "object" && value !== null;
   var readPrefs = (raw) => {
-    if (!isRecord2(raw)) return { hidden: [], camera: null, pageView: null, directionViewport: {}, flowViewport: {} };
+    if (!isRecord2(raw)) return { hidden: [], camera: null, pageView: null, directionViewport: {}, flowViewport: {}, rowViewport: {} };
     const hidden = Array.isArray(raw.hidden) ? raw.hidden.filter((entry) => typeof entry === "string") : [];
     const camera = isRecord2(raw.camera) && typeof raw.camera.x === "number" && typeof raw.camera.y === "number" && typeof raw.camera.scale === "number" ? { x: raw.camera.x, y: raw.camera.y, scale: raw.camera.scale } : null;
-    return { hidden, camera, pageView: raw.pageView, directionViewport: readDirectionViewports(raw.directionViewport), flowViewport: readDirectionViewports(raw.flowViewport) };
+    return { hidden, camera, pageView: raw.pageView, directionViewport: readDirectionViewports(raw.directionViewport), flowViewport: readDirectionViewports(raw.flowViewport), rowViewport: readDirectionViewports(raw.rowViewport) };
   };
   var savedChoice = (saved, key) => Object.hasOwn(saved, key) ? saved[key] : void 0;
   var mountDesignView = (options) => {
@@ -18098,8 +18285,9 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       let htmlChars = null;
       let directionViewport = prefs.directionViewport;
       let flowViewport = prefs.flowViewport;
+      let rowViewport = prefs.rowViewport;
       const savePrefs = debounce((camera) => {
-        void host.storage.set(`view:${slug}`, { hidden: [...hidden], camera, pageView, directionViewport, flowViewport });
+        void host.storage.set(`view:${slug}`, { hidden: [...hidden], camera, pageView, directionViewport, flowViewport, rowViewport });
       }, 500);
       const keepListeners = createListeners();
       const zoomLabel = btn({ label: "100%", variant: "ghost", size: "xs", title: "Reset zoom to 100%", onClick: () => wall.zoomReset() });
@@ -18137,6 +18325,11 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
           flowViewport: (key) => savedChoice(flowViewport, key),
           onFlowViewport: (key, viewportId) => {
             flowViewport = { ...flowViewport, [key]: viewportId };
+            savePrefs(wall.getCamera());
+          },
+          rowViewport: (key) => savedChoice(rowViewport, key),
+          onRowViewport: (key, viewportId) => {
+            rowViewport = { ...rowViewport, [key]: viewportId };
             savePrefs(wall.getCamera());
           },
           onKeepDirection: keepListeners.emit,

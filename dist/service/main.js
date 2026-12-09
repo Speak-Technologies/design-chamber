@@ -159,6 +159,9 @@ var DIRECTION_NAME_MAX = 40;
 var FLOW_NAME_MAX = 40;
 var FLOW_STEPS_MIN = 2;
 var FLOW_STEPS_MAX = 12;
+var ROW_SCREENS_MIN = 2;
+var ROW_SCREENS_MAX = 12;
+var ROW_COLUMNS_MAX = 12;
 var PAGE_STATE_MAX_CHARS = 1048576;
 var PAGE_STATE_FILE_MAX_BYTES = 8388608;
 var PAGE_STATE_CHANGES_MAX = 1e4;
@@ -1895,6 +1898,14 @@ var parseScreen = (value, index, viewportIds, warnings) => {
       screen.flow = { key: flowKeyOf(name), name };
     }
   }
+  if (has(value, "row") && value.row !== null) {
+    const name = parseFlowName(value.row);
+    if (name === null) {
+      warnings.add(ROW_WARNING_CODES.invalid, `${field}.row`, rowProblemSentence("invalid", { screen: id }), { screen: id });
+    } else {
+      screen.row = { key: flowKeyOf(name), name };
+    }
+  }
   return screen;
 };
 var FLOW_NAME_FORBIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\u{e0000}-\u{e007f}]/u;
@@ -1951,51 +1962,168 @@ var flowProblemSentence = (problem, facts) => {
       return `Flow "${name}" shows as separate rows while screen "${screen}" has directions. It comes back when the user keeps one.`;
   }
 };
+var settleMarkGroup = (input) => {
+  const { members, name, warn: warn2, drop } = input;
+  const first = members[0];
+  if (first === void 0) return null;
+  if (members.length < input.min) {
+    warn2("single", first, { screen: first.id, name });
+    for (const screen of members) drop(screen);
+    return null;
+  }
+  let kept = [...members];
+  if (kept.length > input.max) {
+    warn2("too-long", first, { screen: first.id, name, count: kept.length });
+    for (const screen of kept.slice(input.max)) drop(screen);
+    kept = kept.slice(0, input.max);
+  }
+  if (sharedViewports(kept, input.viewports).length === 0) {
+    warn2("no-shared-size", first, { screen: first.id, name });
+    for (const screen of kept) drop(screen);
+    return null;
+  }
+  const keptIds = new Set(kept.map((screen) => screen.id));
+  const last = kept[kept.length - 1] ?? first;
+  const from = input.position.get(first.id) ?? 0;
+  const to = input.position.get(last.id) ?? from;
+  const split2 = input.screens.slice(from, to + 1).some((screen) => !keptIds.has(screen.id) && screen.direction === void 0);
+  if (split2) warn2("split", first, { screen: first.id, name });
+  const paused = kept.find((screen) => input.directionRoots.has(screen.id));
+  if (paused !== void 0) warn2("paused", paused, { screen: paused.id, name });
+  return kept;
+};
+var listFacts = (screens) => {
+  const position = new Map(screens.map((screen, index) => [screen.id, index]));
+  const directionRoots = /* @__PURE__ */ new Set();
+  for (const screen of screens) if (screen.direction !== void 0) directionRoots.add(screen.direction.of);
+  return { position, directionRoots };
+};
+var markFieldOf = (rawById, id, key) => {
+  const raw = rawById.get(id);
+  return raw === void 0 ? `screens.${key}` : `screens[${raw.index}].${key}`;
+};
 var validateFlows = (rawById, screens, viewports, warnings) => {
-  const fieldOf = (id) => {
-    const raw = rawById.get(id);
-    return raw === void 0 ? "screens.flow" : `screens[${raw.index}].flow`;
-  };
   const warn2 = (problem, at, facts) => {
-    warnings.add(FLOW_WARNING_CODES[problem], fieldOf(at.id), flowProblemSentence(problem, facts), facts);
+    warnings.add(FLOW_WARNING_CODES[problem], markFieldOf(rawById, at.id, "flow"), flowProblemSentence(problem, facts), facts);
   };
   for (const screen of screens) {
     if (screen.flow === void 0 || screen.direction === void 0) continue;
     warn2("on-direction", screen, { screen: screen.id, name: screen.flow.name });
     delete screen.flow;
   }
-  const position = new Map(screens.map((screen, index) => [screen.id, index]));
-  const directionRoots = /* @__PURE__ */ new Set();
-  for (const screen of screens) if (screen.direction !== void 0) directionRoots.add(screen.direction.of);
+  const { position, directionRoots } = listFacts(screens);
   for (const group of flowGroups(screens)) {
-    const first = group.steps[0];
-    if (first === void 0) continue;
-    const { name } = group;
-    if (group.steps.length < FLOW_STEPS_MIN) {
-      warn2("single-step", first, { screen: first.id, name });
-      for (const screen of group.steps) delete screen.flow;
-      continue;
+    const steps = settleMarkGroup({
+      members: group.steps,
+      name: group.name,
+      min: FLOW_STEPS_MIN,
+      max: FLOW_STEPS_MAX,
+      screens,
+      viewports,
+      position,
+      directionRoots,
+      drop: (screen) => {
+        delete screen.flow;
+      },
+      warn: (problem, at, facts) => warn2(problem === "single" ? "single-step" : problem, at, facts)
+    });
+    if (steps !== null) for (const screen of steps) screen.flow = { key: group.key, name: group.name };
+  }
+};
+var rowMarkGroups = (screens) => {
+  const groups = /* @__PURE__ */ new Map();
+  for (const screen of screens) {
+    const mark = screen.row;
+    if (mark === void 0) continue;
+    const group = groups.get(mark.key);
+    if (group === void 0) groups.set(mark.key, { key: mark.key, name: mark.name, members: [screen] });
+    else group.members.push(screen);
+  }
+  return [...groups.values()];
+};
+var ROW_WARNING_CODES = Object.freeze({
+  invalid: "invalid-row",
+  "single-screen": "row-single-screen",
+  "too-long": "row-too-long",
+  "on-direction": "row-on-direction",
+  "on-flow": "row-on-flow",
+  split: "row-split",
+  "no-shared-size": "row-no-shared-size",
+  paused: "row-paused",
+  columns: "row-columns"
+});
+var ROW_PROBLEM_BY_CODE = new Map(
+  // Safe: the keys of ROW_WARNING_CODES are exactly the RowProblem union (its Record type).
+  Object.entries(ROW_WARNING_CODES).map(([problem, code2]) => [code2, problem])
+);
+var rowProblemOf = (code2) => ROW_PROBLEM_BY_CODE.get(code2) ?? null;
+var rowProblemSentence = (problem, facts) => {
+  const screen = facts.screen ?? "?";
+  const name = facts.name === void 0 ? "?" : facts.name.replace(/"/g, "'");
+  const count2 = facts.count === void 0 ? "?" : String(facts.count);
+  switch (problem) {
+    case "invalid":
+      return `Screen "${screen}" has a row mark Design Chamber can't read, so it shows as a normal screen.`;
+    case "single-screen":
+      return `Row "${name}" has only one screen, so it shows as a normal screen. Add the other screens or remove the mark.`;
+    case "too-long":
+      return `Row "${name}" has ${count2} screens. Design Chamber shows the first ${ROW_SCREENS_MAX} as the row and the rest as normal screens.`;
+    case "on-direction":
+      return `Screen "${screen}" is a direction, so its row mark is ignored. Its directions already sit in one row with the original.`;
+    case "on-flow":
+      return `Screen "${screen}" is a step of a flow, so its row mark is ignored. A screen can be in a flow or a row, not both.`;
+    case "split":
+      return `The screens of row "${name}" are not next to each other in screens. The wall draws them together where the first one is.`;
+    case "no-shared-size":
+      return `The screens of row "${name}" have no device size in common, so they show as normal screens.`;
+    case "paused":
+      return `Row "${name}" shows as separate rows while screen "${screen}" has directions. It comes back when the user keeps one.`;
+    case "columns":
+      return `Row "${name}" asks for a number of screens per line Design Chamber can't use (a whole number from 1 to ${ROW_COLUMNS_MAX}), so it shows on one line.`;
+  }
+};
+var validateRows = (rawById, screens, viewports, warnings) => {
+  const warn2 = (problem, at, facts, key = "row") => {
+    warnings.add(ROW_WARNING_CODES[problem], markFieldOf(rawById, at.id, key), rowProblemSentence(problem, facts), facts);
+  };
+  for (const screen of screens) {
+    if (screen.row === void 0 || screen.direction === void 0) continue;
+    warn2("on-direction", screen, { screen: screen.id, name: screen.row.name });
+    delete screen.row;
+  }
+  for (const screen of screens) {
+    if (screen.row === void 0 || screen.flow === void 0) continue;
+    warn2("on-flow", screen, { screen: screen.id, name: screen.row.name });
+    delete screen.row;
+  }
+  const { position, directionRoots } = listFacts(screens);
+  for (const group of rowMarkGroups(screens)) {
+    const kept = settleMarkGroup({
+      members: group.members,
+      name: group.name,
+      min: ROW_SCREENS_MIN,
+      max: ROW_SCREENS_MAX,
+      screens,
+      viewports,
+      position,
+      directionRoots,
+      drop: (screen) => {
+        delete screen.row;
+      },
+      warn: (problem, at, facts) => warn2(problem === "single" ? "single-screen" : problem, at, facts)
+    });
+    if (kept === null) continue;
+    let columns;
+    const carrier = kept.find((screen) => {
+      const entry = rawById.get(screen.id)?.entry;
+      return entry !== void 0 && has(entry, "rowColumns") && entry.rowColumns !== null;
+    });
+    if (carrier !== void 0) {
+      const value = rawById.get(carrier.id)?.entry.rowColumns;
+      if (isIntIn(value, 1, ROW_COLUMNS_MAX)) columns = value;
+      else warn2("columns", carrier, { screen: carrier.id, name: group.name }, "rowColumns");
     }
-    let steps = group.steps;
-    if (steps.length > FLOW_STEPS_MAX) {
-      warn2("too-long", first, { screen: first.id, name, count: steps.length });
-      for (const screen of steps.slice(FLOW_STEPS_MAX)) delete screen.flow;
-      steps = steps.slice(0, FLOW_STEPS_MAX);
-    }
-    if (sharedViewports(steps, viewports).length === 0) {
-      warn2("no-shared-size", first, { screen: first.id, name });
-      for (const screen of steps) delete screen.flow;
-      continue;
-    }
-    for (const screen of steps) screen.flow = { key: group.key, name };
-    const kept = new Set(steps.map((screen) => screen.id));
-    const last = steps[steps.length - 1] ?? first;
-    const from = position.get(first.id) ?? 0;
-    const to = position.get(last.id) ?? from;
-    const split2 = screens.slice(from, to + 1).some((screen) => !kept.has(screen.id) && screen.direction === void 0);
-    if (split2) warn2("split", first, { screen: first.id, name });
-    const paused = steps.find((screen) => directionRoots.has(screen.id));
-    if (paused !== void 0) warn2("paused", paused, { screen: paused.id, name });
+    for (const screen of kept) screen.row = { key: group.key, name: group.name, ...columns === void 0 ? {} : { columns } };
   }
 };
 var DIRECTION_LETTERS = ["A", "B", "C", "D"];
@@ -2112,6 +2240,7 @@ var parseScreens = (raw, kind, viewports, warnings) => {
   }
   validateDirections(rawById, result, warnings);
   validateFlows(rawById, result, viewports, warnings);
+  validateRows(rawById, result, viewports, warnings);
   return result;
 };
 var CHOICE_REASON = "a choice needs 2 to 6 options with distinct plain values";
@@ -3882,7 +4011,7 @@ var contractSection = (context) => [
   "| `sessionId`, `projectDirectory`, `preset` | extension | Links to the chat, the project and the preset. Never change. |",
   '| `entry` | extension | Page only: always `"index.html"`. |',
   `| \`viewports\` | you | 1\u2013${VIEWPORTS_MAX} items \`{ id, label, width, height }\`; \`id\` letters, digits, \`-\`, \`_\`. |`,
-  `| \`screens\` | you | Canvas only, 0\u2013${SCREENS_MAX}, in the order they appear on the wall: \`{ id, title, file, viewports?, description? }\`. \`id\` is lower-case letters, digits and \`-\`; \`file\` is exactly \`screens/<id>.html\`; \`viewports\` is an optional subset of the viewport ids (default: all); \`description\` \u2264 ${SCREEN_DESCRIPTION_MAX} characters. A direction of another screen carries \`"direction": { "of": "home", "letter": "A", "name": "Bold" }\` (${DIRECTION_OPTIONS_MIN} to ${DIRECTION_OPTIONS_MAX} directions per screen, letters A to D, name up to ${DIRECTION_NAME_MAX} characters; never on the original). A step of a click-through flow carries \`"flow": "Checkout"\`: the same name (1 to ${FLOW_NAME_MAX} characters) on ${FLOW_STEPS_MIN} to ${FLOW_STEPS_MAX} screens listed next to each other in step order that share at least one viewport, never on a direction. The wall draws them as one numbered row. Design Chamber also writes this list when the user reorders, duplicates, trashes or keeps a screen, so read design.json again right before you write it. |`,
+  `| \`screens\` | you | Canvas only, 0\u2013${SCREENS_MAX}, in the order they appear on the wall: \`{ id, title, file, viewports?, description? }\`. \`id\` is lower-case letters, digits and \`-\`; \`file\` is exactly \`screens/<id>.html\`; \`viewports\` is an optional subset of the viewport ids (default: all); \`description\` \u2264 ${SCREEN_DESCRIPTION_MAX} characters. A direction of another screen carries \`"direction": { "of": "home", "letter": "A", "name": "Bold" }\` (${DIRECTION_OPTIONS_MIN} to ${DIRECTION_OPTIONS_MAX} directions per screen, letters A to D, name up to ${DIRECTION_NAME_MAX} characters; never on the original). A step of a click-through flow carries \`"flow": "Checkout"\`: the same name (1 to ${FLOW_NAME_MAX} characters) on ${FLOW_STEPS_MIN} to ${FLOW_STEPS_MAX} screens listed next to each other in step order that share at least one viewport, never on a direction. The wall draws them as one numbered row. Screens to see side by side without numbers (options, states, related screens) carry \`"row": "Home"\` with the same name rules, ${ROW_SCREENS_MIN} to ${ROW_SCREENS_MAX} screens next to each other that share a viewport, never on a direction and never with \`flow\`; the wall draws them as one row at one size, titles only. \`"rowColumns": 3\` (1 to ${ROW_COLUMNS_MAX}) on the row's first screen wraps it into lines of that many on the full-screen page. Design Chamber also writes this list when the user reorders, duplicates, trashes or keeps a screen, so read design.json again right before you write it. |`,
   '| `designSystem` | you | `{ "confirmed": false }`; set `true` once the user confirms DESIGN.md and tokens.css. |',
   `| \`tweaks\` | you | Optional, up to ${TWEAKS_MAX} knobs for the Tweaks panel. A number knob: \`{ "var", "label", "kind": "number", "min", "max", "step", "unit" }\`; a choice knob: \`{ "var", "label", "kind": "choice", "options": [{ "label", "value" }] }\` with ${TWEAK_CHOICES_MIN} to ${TWEAK_CHOICES_MAX} options. \`var\` must be set with a plain value in the \`:root\` block of tokens.css, in the knob's unit. When the user saves, Design Chamber writes only those values into tokens.css. |`,
   ...systemOf(context).state === "ask" || systemOf(context).state === "linked" ? ['| `systemChoice` | you | The user\'s answer about the design system: a system id, or `"none"`. Design Chamber copies the system into `system/`; never edit that folder. |'] : [],
@@ -3915,7 +4044,7 @@ var checkSection = ({ tool, command }) => [
     `Check the design with the ${tool} tool after each change, before you say you are done. If you don't have that tool, look for the check command in the Designs folder's AGENTS.md and run it with the design's folder name. If there is none, read your HTML once more for overflow, contrast, alt text and labels.`
   ] : [`Check the design with the ${tool} tool after each change, before you say you are done. If you don't have that tool, run:`, "", `    ${command}`],
   "",
-  `The check renders every screen at every viewport in design.json, saves PNGs in the design's .chamber/check/ folder and lists what it found: files that don't load, content wider than the viewport, cut-off or overlapping text, low contrast, images without alt text, fields without labels, script errors. Fix every error, open the PNGs to see the result, and check again. On a canvas it also saves wall.png, the whole wall as the user sees it: check that options sit side by side and that each flow reads left to right in the order the brief describes. If not, fix the marks or the order of \`screens\` and check again.${command === null ? "" : " The command exits with 0 when there are no errors."} If the check says no browser was found, it still checks the files; say in your reply that the design was not rendered.`
+  `The check renders every screen at every viewport in design.json, saves PNGs in the design's .chamber/check/ folder and lists what it found: files that don't load, content wider than the viewport, cut-off or overlapping text, low contrast, images without alt text, fields without labels, script errors. Fix every error, open the PNGs to see the result, and check again. On a canvas it also saves wall.png, the whole wall as the user sees it: check that it shows the layout you chose (options side by side in rows, each flow numbered left to right, single screens where you meant them). If not, fix the marks or the order of \`screens\` and check again. Say in your reply, in one line, how the wall is laid out.${command === null ? "" : " The command exits with 0 when there are no errors."} If the check says no browser was found, it still checks the files; say in your reply that the design was not rendered.`
 ];
 var buildRulesDoc = (context, files2) => [
   ...headerSection(context),
@@ -8427,6 +8556,13 @@ var RULES = {
     severity: "warning",
     sentence: (f) => f.params?.flow === void 0 ? "design.json: a flow mark was ignored." : flowProblemSentence(f.params.flow, { screen: f.screen ?? void 0, name: f.params.flowName, count: f.params.count })
   },
+  // Row marks (row-marks-technical §8): the same shared sentence the design-warnings band uses.
+  // Its own code, so an older reader never prints a row problem in a flow sentence. Without a
+  // valid `row` param the mark reads as ignored.
+  "design-json-row": {
+    severity: "warning",
+    sentence: (f) => f.params?.row === void 0 ? "design.json: a row mark was ignored." : rowProblemSentence(f.params.row, { screen: f.screen ?? void 0, name: f.params.rowName, count: f.params.count })
+  },
   "screen-file-missing": { severity: "error", sentence: (f) => `${fileOf(f)} is listed in design.json but does not exist.` },
   "screen-unlisted": { severity: "warning", sentence: (f) => `${fileOf(f)} is not in design.json screens, so the wall does not show it.` },
   "screen-per-viewport": {
@@ -8733,6 +8869,7 @@ var severityOf = (code2, params) => {
   if ((code2 === "system-example-missing" || code2 === "system-coverage-gap") && params?.depth === "full") return "warning";
   if (code2 === "system-contrast-low" && params?.pairs === "auto") return "info";
   if (code2 === "design-json-flow" && (params?.flow === "split" || params?.flow === "paused")) return "info";
+  if (code2 === "design-json-row" && (params?.row === "split" || params?.row === "paused" || params?.row === "columns")) return "info";
   return RULES[code2].severity;
 };
 var ARTBOARD_CODES = /* @__PURE__ */ new Set([
@@ -8840,6 +8977,7 @@ var DEPTHS2 = ["tokens", "core", "full"];
 var LISTED = ["variants", "sizes", "states"];
 var LIVING_FAILED = ["too-large", "bundle", "unsafe", "no-snapshot", "secret"];
 var FLOW_PROBLEMS = ["invalid", "single-step", "too-long", "on-direction", "split", "no-shared-size", "paused"];
+var ROW_PROBLEMS = ["invalid", "single-screen", "too-long", "on-direction", "on-flow", "split", "no-shared-size", "paused", "columns"];
 var WALL_REASONS = ["too-large", "time", "write"];
 var oneOf = (value, options) => typeof value === "string" && options.includes(value) ? value : null;
 var nameParam = (value, max) => {
@@ -8893,6 +9031,10 @@ var parseParams = (value) => {
   if (flow !== null) out.flow = flow;
   const flowName = parseFlowName(value.flowName);
   if (flowName !== null) out.flowName = flowName;
+  const row = oneOf(value.row, ROW_PROBLEMS);
+  if (row !== null) out.row = row;
+  const rowName = parseFlowName(value.rowName);
+  if (rowName !== null) out.rowName = rowName;
   const wall = oneOf(value.wall, WALL_REASONS);
   if (wall !== null) out.wall = wall;
   return Object.keys(out).length > 0 ? out : void 0;
@@ -9068,7 +9210,28 @@ var planDirections = (screens, viewports, chosen) => {
   }
   return plan;
 };
-var NO_CHOICES = { direction: () => void 0, flow: () => void 0 };
+var NO_CHOICES = { direction: () => void 0, flow: () => void 0, row: () => void 0 };
+var emptyRowGroups = () => ({ rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() });
+var planRowGroups = (screens, viewports, directions, chosen) => {
+  const plan = emptyRowGroups();
+  for (const group of rowMarkGroups(screens)) {
+    const first = group.members[0];
+    if (first === void 0) continue;
+    const pausedMembers = group.members.filter((member) => directions.rows.has(member.id));
+    if (pausedMembers.length > 0) {
+      for (const member of pausedMembers) plan.paused.set(member.id, { name: group.name });
+      continue;
+    }
+    if (group.members.length < ROW_SCREENS_MIN) continue;
+    const options = sharedViewports(group.members, viewports);
+    const viewport = pickViewport(options, chosen(group.key));
+    if (viewport === null) continue;
+    const columns = first.row?.columns;
+    plan.rows.set(first.id, { key: group.key, name: group.name, members: group.members, viewport, options, ...columns === void 0 ? {} : { columns } });
+    for (const member of group.members) plan.memberOf.set(member.id, first.id);
+  }
+  return plan;
+};
 var planWall = (screens, viewports, chosen) => {
   const directions = planDirections(screens, viewports, chosen.direction);
   const flows = { rows: /* @__PURE__ */ new Map(), stepOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() };
@@ -9087,7 +9250,8 @@ var planWall = (screens, viewports, chosen) => {
     flows.rows.set(first.id, { key: group.key, name: group.name, steps: group.steps, viewport, options });
     for (const step of group.steps) flows.stepOf.set(step.id, first.id);
   }
-  return { directions, flows };
+  const rowGroups = planRowGroups(screens, viewports, directions, chosen.row);
+  return { directions, flows, rowGroups };
 };
 var wallRowPlans = (screens, plan) => {
   const rows = [];
@@ -9099,6 +9263,12 @@ var wallRowPlans = (screens, plan) => {
       continue;
     }
     if (plan.flows.stepOf.has(screen.id)) continue;
+    const group = plan.rowGroups.rows.get(screen.id);
+    if (group !== void 0) {
+      rows.push({ kind: "row", row: group });
+      continue;
+    }
+    if (plan.rowGroups.memberOf.has(screen.id)) continue;
     const direction = plan.directions.rows.get(screen.id);
     rows.push(direction === void 0 ? { kind: "screen", screen } : { kind: "directions", row: direction });
   }
@@ -11859,6 +12029,7 @@ var SCREEN_LIST_UNREADABLE_MESSAGE = "The screen list in design.json can't be re
 var PAGE_HAS_NO_SCREENS_MESSAGE = "This design is a page, so it has no screens to change.";
 var SCREENS_CAP_MESSAGE = `A canvas holds up to ${SCREENS_MAX} screens.`;
 var FLOW_CAP_MESSAGE = `A flow holds up to ${FLOW_STEPS_MAX} steps.`;
+var ROW_CAP_MESSAGE = `A row holds up to ${ROW_SCREENS_MAX} screens.`;
 var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var NORMALIZE_ONE = { kind: "canvas", fallbackTitle: "screen", fallbackTime: "1970-01-01T00:00:00.000Z" };
 var parsesAsScreen = (entry) => normalizeDesign({ kind: "canvas", screens: [entry] }, NORMALIZE_ONE).design.screens.length === 1;
@@ -11908,6 +12079,10 @@ var flowRowGroups = (screens) => {
   const withDirections = new Set(directionGroups(screens).map((group) => group.of));
   return flowGroups(screens).filter((group) => !group.steps.some((step) => withDirections.has(step.id)));
 };
+var rowGroupRows = (screens) => {
+  const withDirections = new Set(directionGroups(screens).map((group) => group.of));
+  return rowMarkGroups(screens).filter((group) => !group.members.some((member) => withDirections.has(member.id)));
+};
 var collapseFlowSteps = (ids, groups) => {
   const later = new Set(groups.flatMap((group) => group.steps.slice(1).map((step) => step.id)));
   return ids.filter((id) => !later.has(id));
@@ -11931,6 +12106,10 @@ var duplicateRaw = (raw, id, copyId, title, options = {}) => {
   const copy = { ...structuredClone(source), id: copyId, title, file: screenFileOf(copyId) };
   delete copy.direction;
   if (options.keepFlow !== true) delete copy.flow;
+  if (options.keepRow !== true) {
+    delete copy.row;
+    delete copy.rowColumns;
+  }
   return [...raw.slice(0, slot.index + 1), copy, ...raw.slice(slot.index + 1)];
 };
 var removeRaw = (raw, ids) => raw.filter((entry) => !(isRecord(entry) && typeof entry.id === "string" && ids.has(entry.id)));
@@ -17196,13 +17375,15 @@ var planReorder = async ({ record, dir, request }) => {
   if (request.order.every((id, index) => list.ids[index] === id)) throw new ApiError("invalid", SAME_ORDER_MESSAGE);
   const step = screensStep(request.screens, list.raw, (raw) => reorderRaw(raw, request.order));
   const flows = flowRowGroups(list.screens);
-  const move = describeMove(collapseFlowSteps(list.ids, flows), collapseFlowSteps(request.order, flows), directionGroups(list.screens));
-  const flowNameOf = new Map(flows.flatMap((group) => group.steps[0] === void 0 ? [] : [[group.steps[0].id, group.name]]));
+  const rowGroups = rowGroupRows(list.screens);
+  const grouped = [...flows, ...rowGroups.map((group) => ({ steps: group.members }))];
+  const move = describeMove(collapseFlowSteps(list.ids, grouped), collapseFlowSteps(request.order, grouped), directionGroups(list.screens));
+  const groupNameOf = new Map([
+    ...flows.flatMap((group) => group.steps[0] === void 0 ? [] : [[group.steps[0].id, `the ${quoted(group.name)} flow`]]),
+    ...rowGroups.flatMap((group) => group.members[0] === void 0 ? [] : [[group.members[0].id, `the ${quoted(group.name)} row`]])
+  ]);
   const title = (id) => quoted(list.titleOf(id));
-  const rowName = (id) => {
-    const flow = flowNameOf.get(id);
-    return flow === void 0 ? title(id) : `the ${quoted(flow)} flow`;
-  };
+  const rowName = (id) => groupNameOf.get(id) ?? title(id);
   if (move === null) {
     return { label: "Screens reordered", steps: [step], ledger: { kind: "reorder-many", order: request.order.map(title) } };
   }
@@ -17213,10 +17394,16 @@ var planDuplicate = async ({ record, dir, request }) => {
   const list = await readScreenList(record, dir, request.screens);
   if (!list.ids.includes(request.id)) throw badRequest();
   if (list.ids.length >= SCREENS_MAX) throw new ApiError("invalid", SCREENS_CAP_MESSAGE);
-  const mark = list.screens.find((screen) => screen.id === request.id)?.flow;
-  const keepFlow = mark !== void 0;
-  if (mark !== void 0 && flowGroups(list.screens).some((group) => group.key === mark.key && group.steps.length >= FLOW_STEPS_MAX)) {
+  const source = list.screens.find((screen) => screen.id === request.id);
+  const flowMark = source?.flow;
+  const rowMark = source?.row;
+  const keepFlow = flowMark !== void 0;
+  const keepRow = rowMark !== void 0;
+  if (flowMark !== void 0 && flowGroups(list.screens).some((group) => group.key === flowMark.key && group.steps.length >= FLOW_STEPS_MAX)) {
     throw new ApiError("invalid", FLOW_CAP_MESSAGE);
+  }
+  if (rowMark !== void 0 && rowMarkGroups(list.screens).some((group) => group.key === rowMark.key && group.members.length >= ROW_SCREENS_MAX)) {
+    throw new ApiError("invalid", ROW_CAP_MESSAGE);
   }
   const bytes = await readScreenFile(dir, request.id, request.file);
   if (bytes === null) throw stale3();
@@ -17225,13 +17412,13 @@ var planDuplicate = async ({ record, dir, request }) => {
   const copyId = freeCopyId(request.id, taken2);
   if (copyId === null) throw new ApiError("conflict", NO_COPY_NAME_MESSAGE);
   const title = copyTitle(list.titleOf(request.id));
-  if (duplicateRaw(list.raw, request.id, copyId, title, { keepFlow }) === null) throw badRequest();
+  if (duplicateRaw(list.raw, request.id, copyId, title, { keepFlow, keepRow }) === null) throw badRequest();
   const rel = screenFileOf(copyId);
   return {
     label: `Duplicated ${quoted(list.titleOf(request.id))}`,
     steps: [
       { kind: "create", rel, bytes, undo: { kind: "create", file: rel, sha: sha2567(bytes) } },
-      screensStep(request.screens, list.raw, (raw) => duplicateRaw(raw, request.id, copyId, title, { keepFlow }))
+      screensStep(request.screens, list.raw, (raw) => duplicateRaw(raw, request.id, copyId, title, { keepFlow, keepRow }))
     ],
     ledger: { kind: "duplicate", screen: quoted(list.titleOf(request.id)), copy: quoted(title), file: rel },
     created: { id: copyId, title }
@@ -23432,6 +23619,7 @@ var runStaticChecks = async (designDir, budgetMs, clock2 = Date.now) => {
       parsed = parseDesignJsonText(designText, { kind: recordKind ?? guessedKind, fallbackTitle: path37.basename(designDir), fallbackTime });
       for (const warning of parsed.warnings) {
         const problem = flowProblemOf(warning.code);
+        const rowProblem = rowProblemOf(warning.code);
         if (problem !== null) {
           const data = warning.data ?? {};
           findings.push({
@@ -23442,6 +23630,19 @@ var runStaticChecks = async (designDir, budgetMs, clock2 = Date.now) => {
             params: {
               flow: problem,
               ...data.name === void 0 ? {} : { flowName: data.name },
+              ...data.count === void 0 ? {} : { count: data.count }
+            }
+          });
+        } else if (rowProblem !== null) {
+          const data = warning.data ?? {};
+          findings.push({
+            code: "design-json-row",
+            file: DESIGN_JSON_FILE,
+            screen: data.screen ?? null,
+            viewport: null,
+            params: {
+              row: rowProblem,
+              ...data.name === void 0 ? {} : { rowName: data.name },
               ...data.count === void 0 ? {} : { count: data.count }
             }
           });
@@ -23986,6 +24187,7 @@ var MARGIN = 24;
 var ROW_GAP = 32;
 var COL_GAP = 16;
 var FLOW_GAP = 28;
+var LINE_GAP = 16;
 var BAND = CAPTION_BAND;
 var CHEVRON_SIZE = 12;
 var GROUND = 240;
@@ -24039,6 +24241,23 @@ var computeRows = (scale, rows, viewports, sourceOf2) => {
       });
       maxContent = Math.max(maxContent, content);
       y += 2 * BAND + cellHeight + ROW_GAP;
+    } else if (row.kind === "row") {
+      const plan = row.row;
+      const cellWidth = boardWidth(plan.viewport, scale);
+      const cellHeight = boardHeight(plan.viewport, scale);
+      const count2 = plan.members.length;
+      const perLine = Math.max(1, Math.min(plan.columns ?? count2, count2));
+      const lines = Math.ceil(count2 / perLine);
+      const content = perLine * cellWidth + (perLine - 1) * COL_GAP;
+      chrome.push({ kind: "head", box: { x: MARGIN, y, width: content, height: BAND }, prefix: "", name: plan.name, suffix: ` \xB7 ${count2} SCREENS \xB7 ${plan.viewport.label}`, fallback: plan.members[0]?.id ?? plan.key });
+      plan.members.forEach((member, index) => {
+        const x = MARGIN + index % perLine * (cellWidth + COL_GAP);
+        const lineTop = y + BAND + Math.floor(index / perLine) * (BAND + cellHeight + LINE_GAP);
+        chrome.push({ kind: "label", box: { x, y: lineTop, width: cellWidth, height: BAND }, prefix: "", name: member.title, suffix: "", fallback: member.id });
+        boards.push({ kind: "board", box: { x, y: lineTop + BAND, width: cellWidth, height: cellHeight }, source: sourceOf2(member.id, plan.viewport.id) });
+      });
+      maxContent = Math.max(maxContent, content);
+      y += BAND + lines * (BAND + cellHeight) + (lines - 1) * LINE_GAP + ROW_GAP;
     } else {
       const plan = row.row;
       const cellWidth = boardWidth(plan.viewport, scale);
@@ -24347,7 +24566,7 @@ var runCheck = async (input) => {
 
 // src/service/check/service.ts
 var shown2 = (findings) => findings.filter((finding) => finding.code !== "page-height");
-var defaultProbeSource = () => true ? '"use strict";var __dcProbe=(()=>{var H=Object.defineProperty;var ct=Object.getOwnPropertyDescriptor;var Et=Object.getOwnPropertyNames;var lt=Object.prototype.hasOwnProperty;var it=(e,t)=>{for(var o in t)H(e,o,{get:t[o],enumerable:!0})},St=(e,t,o,n)=>{if(t&&typeof t=="object"||typeof t=="function")for(let s of Et(t))!lt.call(e,s)&&s!==o&&H(e,s,{get:()=>t[s],enumerable:!(n=ct(t,s))||n.enumerable});return e};var Tt=e=>St(H({},"__esModule",{value:!0}),e);var ee={};it(ee,{collect:()=>te,collectBoard:()=>tt,collectMotion:()=>j,collectStates:()=>J,visuallyHidden:()=>f});var ne=30*6e4;var re=100*1024*1024,_e=5*1024*1024,se=10*1024*1024,ce=20*1024*1024;var Ee=10*6e4;var le=60*6e4;var X=120;var Y=1e3,W=50,h=400;var ie=7*864e5;var V=60;var Se=20*1024*1024,Te=4*1024*1024;var Ae=2*1024*1024;var ae=50*1024*1024;var at=["data-testid","data-screen","data-dc-id"],pt=/^(is-|has-|js-|active|hover|focus)/,z=/^-?[A-Za-z_][A-Za-z0-9_-]*$/,Mt=3,$=e=>e.tagName===e.tagName.toUpperCase()?e.tagName.toLowerCase():e.tagName,k=e=>e.replace(/\\\\/g,"\\\\\\\\").replace(/"/g,\'\\\\"\').replace(/\\n/g,"\\\\a ").replace(/\\r/g,"\\\\d ").replace(/\\f/g,"\\\\c "),v=e=>e===""?null:z.test(e)?`#${e}`:`[id="${k(e)}"]`,xt=(e,t)=>{try{return e.querySelectorAll(t)}catch{return null}},I=(e,t,o)=>{let n=xt(e,t);return n!==null&&n.length===1&&n[0]===o},ut=e=>{let t=[];for(let o=0;o<e.classList.length&&t.length<Mt;o+=1){let n=e.classList[o];n!==void 0&&z.test(n)&&!pt.test(n)&&t.push(n)}return t},dt=e=>{let t=e.parentElement;if(!t)return null;let o=0,n=0;for(let s=0;s<t.children.length;s+=1){let _=t.children[s];!_||_.tagName!==e.tagName||(n+=1,_===e&&(o=n))}return n>1?o:null},Rt=e=>{let t=$(e);if(t==="html"||t==="body")return t;let o=ut(e).map(s=>`.${s}`).join(""),n=dt(e);return`${t}${o}${n===null?"":`:nth-of-type(${n})`}`},B=e=>{let t=[...e];for(;t.join(" > ").length>1e3&&t.length>1;)t.shift();return t.join(" > ").slice(0,1e3)},Z=(e,t)=>{let o=$(e);if(o==="html"||o==="body"||o==="head")return o;let n=v(e.id);if(n&&I(t,n,e))return n;for(let c of at){let r=e.getAttribute(c);if(r===null||r==="")continue;let E=`[${c}="${k(r)}"]`;if(I(t,E,e))return E}let s=[],_=e;for(let c=0;_&&c<6;c+=1){s.unshift(Rt(_));let r=s.join(" > ");if(I(t,r,e))return B(s);let E=_.parentElement;if(!E)break;let i=v(E.id);if(i&&I(t,i,E)){let T=[i,...s];if(I(t,T.join(" > "),e))return B(T)}_=E}return B(s)};var It=4,Ot=V*2,Nt=2,Ct=400,q=(e,t)=>{let o=0;for(let n of Array.from(e))n.width<1||n.height<1||(o=Math.max(o,n.right+window.scrollX-(t.x+t.w),t.x-(n.left+window.scrollX),n.bottom+window.scrollY-(t.y+t.h),t.y-(n.top+window.scrollY)));return o},Xt=(e,t,o,n)=>{let s=/\\S+/g,_=0,c=0;for(let r=s.exec(t.data);r!==null;r=s.exec(t.data)){if(c+=1,c>Ct)return n;e.setStart(t,r.index),e.setEnd(t,r.index+r[0].length),_=Math.max(_,q(e.getClientRects(),o))}return _},ht=()=>{let e=document.querySelectorAll("[data-dc-pair]");if(e.length===0)return[];let t=document.createElement("canvas");t.width=1,t.height=1;let o=t.getContext("2d",{willReadFrequently:!0});if(o===null)return[];let n=_=>(o.clearRect(0,0,1,1),o.fillStyle="rgba(0, 0, 0, 0)",o.fillStyle=_,o.fillRect(0,0,1,1),Array.from(o.getImageData(0,0,1,1).data)),s=[];for(let _=0;_<e.length&&s.length<Ot;_+=1){let c=e[_];if(!c)continue;let r=getComputedStyle(c),E=c.closest(".dc-ground");s.push({key:(c.getAttribute("data-dc-pair")??"").slice(0,16),fg:n(r.color),bg:n(r.backgroundColor),ground:n(E===null?"rgb(255, 255, 255)":getComputedStyle(E).backgroundColor)})}return s},Q=["hover","focus","focus-visible","active"],ft=["rest","default","normal","idle","enabled"],J=e=>{let t=[],o=!1,n=document.querySelectorAll("[data-dc-example-host]"),s=new Set;for(let _=0;_<n.length;_+=1){let c=n[_],r=c?.shadowRoot;if(!c||!r||c.closest(".dc-dark")!==null)continue;let E=(c.closest("[data-dc-entry]")?.getAttribute("data-dc-entry")??"").slice(0,X);if(!E.startsWith("component:")||s.has(E))continue;s.add(E);let i=r.querySelectorAll("*"),T=[];for(let S=0;S<i.length&&S<h;S+=1){let p=i[S],M=p?.getAttribute("data-dc-state");!p||M===null||M===void 0||T.push({index:S,state:M.trim().toLowerCase().slice(0,40),variant:(p.getAttribute("data-dc-variant")??"").trim().toLowerCase(),size:(p.getAttribute("data-dc-size")??"").trim().toLowerCase()})}let l=new Set;for(let S of T){let p=Q.find(x=>x===S.state);if(p===void 0)continue;let M=T.find(x=>ft.includes(x.state)&&x.variant===S.variant&&x.size===S.size),a=M?.index??S.index;if(l.has(`${a}|${p}`))continue;if(l.add(`${a}|${p}`),t.length>=e){o=!0;continue}let A=(i[a]??c).getBoundingClientRect();t.push({entry:E,state:p,host:_,element:a,twin:M!==void 0,variant:S.variant.slice(0,40),box:{x:A.left+window.scrollX,y:A.top+window.scrollY,w:A.width,h:A.height}})}}return{states:t,truncated:o}},j=(e,t)=>{let o=[],n=!1,s=l=>{o.length>=e?n=!0:o.push(l)},_=l=>{let S=l.getBoundingClientRect();return{x:S.left+window.scrollX,y:S.top+window.scrollY,w:S.width,h:S.height}},c=l=>(l.closest("[data-dc-entry]")?.getAttribute("data-dc-entry")??"").slice(0,X),r=l=>t.includes(l.slice(0,l.indexOf(":"))),E=document.querySelectorAll("[data-dc-example-host]"),i=new Set;for(let l=0;l<E.length;l+=1){let S=E[l],p=S?.shadowRoot;if(!S||!p||S.closest(".dc-dark")!==null)continue;let M=c(S);if(M===""||i.has(M)||!r(M))continue;i.add(M);let a=p.querySelectorAll("*");for(let A=0;A<a.length&&A<h;A+=1){let x=a[A];if(!x||!x.hasAttribute("data-dc-motion"))continue;let u=(x.getAttribute("data-dc-state")??"").trim().toLowerCase();s({entry:M,kind:"example",host:l,element:A,trigger:Q.find(R=>R===u)??"hover",box:_(x)})}}let T=document.querySelectorAll(".dc-motion-demo");for(let l=0;l<T.length;l+=1){let S=T[l];if(!S)continue;let p=c(S);if(!r(p))continue;let M=S.closest("[data-dc-entry]"),a=_(S),A=M===null?a:_(M),x=Math.min(a.x,A.x),u=Math.min(a.y,A.y);s({entry:p,kind:"demo",host:null,element:l,trigger:"hover",box:{x,y:u,w:Math.max(a.x+a.w,A.x+A.w)-x,h:Math.max(a.y+a.h,A.y+A.h)-u}})}return{items:o,truncated:n}},tt=()=>{let e=document.scrollingElement??document.documentElement,t=[],o=document.querySelectorAll("[data-dc-area]");for(let c=0;c<o.length&&t.length<It;c+=1){let r=o[c];if(!r)continue;let E=r.getBoundingClientRect();t.push({area:(r.getAttribute("data-dc-area")??"").slice(0,40),top:E.top+window.scrollY,height:E.height})}let n=[],s=document.querySelectorAll("[data-dc-entry]"),_=document.createRange();for(let c=0;c<s.length&&n.length<Y;c+=1){let r=s[c];if(!r)continue;let E=r.getBoundingClientRect(),i={x:E.left+window.scrollX,y:E.top+window.scrollY,w:E.width,h:E.height},T=[],l=r.querySelectorAll("[data-dc-example-host]");for(let a=0;a<l.length&&T.length<Nt;a+=1){let A=l[a];if(!A)continue;let x=A.shadowRoot;if(!x)continue;let u=A.getBoundingClientRect(),R=getComputedStyle(A),m=parseFloat(R.paddingLeft)||0,G=parseFloat(R.paddingRight)||0,st=u.left+(parseFloat(R.borderLeftWidth)||0)+m,L=0,g=0,P=0,b=0,K=x.querySelectorAll("*");for(let N=0;N<K.length&&N<h;N+=1){let C=K[N];if(!C)continue;let D=getComputedStyle(C);if(D.display==="none"||D.visibility==="hidden"||f(C,D,!0))continue;let d=C.getBoundingClientRect();d.width<1&&d.height<1||(L=Math.max(L,d.right-st),g=Math.max(g,i.x-(d.left+window.scrollX)),P=Math.max(P,i.y-(d.top+window.scrollY)),b=Math.max(b,d.bottom+window.scrollY-(i.y+i.h)))}T.push({w:Math.max(0,A.clientWidth-m-G),scrollW:Math.max(0,A.scrollWidth-m-G),contentRight:Math.max(0,L),outLeft:Math.max(0,g),outTop:Math.max(0,P),outBottom:Math.max(0,b)})}let S=0,p=document.createTreeWalker(r,NodeFilter.SHOW_TEXT),M=0;for(let a=p.nextNode();a!==null&&M<W;a=p.nextNode()){M+=1,_.selectNodeContents(a);let A=q(_.getClientRects(),i);S=Math.max(S,A>1&&a instanceof Text?Xt(_,a,i,A):A)}n.push({entry:(r.getAttribute("data-dc-entry")??"").slice(0,X),widened:r.classList.contains("dc-wide"),box:i,previews:T,textOut:Math.max(0,S)})}return{innerWidth,scrollWidth:e.scrollWidth,scrollHeight:e.scrollHeight,areas:t,items:n,truncated:s.length>Y,pairs:ht()}};var Lt=new Set(["SCRIPT","STYLE","NOSCRIPT","TEMPLATE","TITLE","HEAD","OPTION","TEXTAREA"]),gt=new Set(["IMG","VIDEO","CANVAS","PICTURE","SVG","IFRAME","OBJECT","EMBED"]),Pt=new Set(["hidden","submit","button","reset","image"]),nt=20,bt=5e3,Dt=80,et=100,Ht=64,y=e=>Z(e,document),Yt=e=>{let t=/^rgba?\\(([^)]*)\\)$/.exec(e.trim());if(!t)return!1;let o=t[1]??"";if(o.includes("/"))return/\\/\\s*1(\\.0*)?\\s*$|\\/\\s*100%/.test(o);let n=o.split(",").map(s=>s.trim());return n.length===3||n.length===4&&Number.parseFloat(n[3]??"1")>=1},U=e=>{let t=getComputedStyle(e);return t.display!=="none"&&t.visibility!=="hidden"&&e.getClientRects().length>0},Bt=e=>{let t=[],o=document.createRange();for(let n of e){if(t.length>=et)break;o.selectNodeContents(n);for(let s of Array.from(o.getClientRects()))if(!(s.width<1||s.height<1)&&(t.push({x:s.left+window.scrollX,y:s.top+window.scrollY,w:s.width,h:s.height}),t.length>=et))break}return t},wt=e=>{let t=1/0,o=1/0,n=-1/0,s=-1/0;for(let _ of e)t=Math.min(t,_.x),o=Math.min(o,_.y),n=Math.max(n,_.x+_.w),s=Math.max(s,_.y+_.h);return{x:t,y:o,w:n-t,h:s-o}},O=(e,t,o,n)=>{if(!o&&!n)return e;let s=[];for(let _ of e){let c=o?Math.max(_.x,t.x):_.x,r=n?Math.max(_.y,t.y):_.y,E=o?Math.min(_.x+_.w,t.x+t.w):_.x+_.w,i=n?Math.min(_.y+_.h,t.y+t.h):_.y+_.h,T=E-c,l=i-r;T>=1&&l>=1&&s.push({x:c,y:r,w:T,h:l})}return s},yt=(e,t,o,n)=>o&&(e.x<t.x-1||e.x+e.w>t.x+t.w+1)||n&&(e.y<t.y-1||e.y+e.h>t.y+t.h+1),Ut=(e,t,o,n)=>{if(!o&&!n)return e;let s=[];for(let _ of e){let c={x:o?t.x:_.x,y:n?t.y:_.y,w:o?t.w:_.w,h:n?t.h:_.h};c.w>=1&&c.h>=1&&s.push(c)}return s},rt=(e,t)=>{let o=getComputedStyle(e);return o.display==="contents"?!1:!!(t==="absolute"&&o.position!=="static"||o.transform!=="none"||o.perspective!=="none"||o.filter!=="none"||o.backdropFilter!=="none"||o.translate!=="none"||o.rotate!=="none"||o.scale!=="none"||/transform|translate|rotate|scale|perspective|filter/.test(o.willChange)||/paint|layout|strict|content/.test(o.contain))},Gt=e=>{for(let t=e.parentElement;t!==null;t=t.parentElement)if(rt(t,"fixed"))return t;return null},Kt=e=>{if(e!==document.body)return!1;let t=getComputedStyle(document.documentElement);return t.overflowX==="visible"&&t.overflowY==="visible"},Wt=new Set(["inline","contents","table-row","table-row-group","table-header-group","table-footer-group"]),Vt=e=>{let t=e.getBoundingClientRect(),o=e instanceof HTMLElement&&e.offsetWidth>0?t.width/e.offsetWidth:1,n=e instanceof HTMLElement&&e.offsetHeight>0?t.height/e.offsetHeight:1;return{x:t.left+e.clientLeft*o+window.scrollX,y:t.top+e.clientTop*n+window.scrollY,w:e.clientWidth*o,h:e.clientHeight*n}},ot=(e,t)=>{if(t.overflowX==="visible"&&t.overflowY==="visible"||e===document.documentElement||Kt(e)||Wt.has(t.display))return null;let o=_=>_==="auto"||_==="scroll",n=o(t.overflowX)&&e.scrollWidth>e.clientWidth+1,s=o(t.overflowY)&&e.scrollHeight>e.clientHeight+1;return{box:Vt(e),cutX:t.overflowX!=="visible"&&!n,cutY:t.overflowY!=="visible"&&!s,scrollX:n,scrollY:s}},Ft=(e,t,o)=>{let n={lines:o,reachable:!0,scrolled:null},s=o,_=(c,r)=>{if(r===null)return;let{box:E,cutX:i,cutY:T,scrollX:l,scrollY:S}=r,p=O(n.lines,E,i,T);n.scrolled===null&&p.some(M=>yt(M,E,l,S))&&(n.scrolled={box:c,lines:p}),n.lines=O(p,E,l,S),s=Ut(O(s,E,i,T),E,l,S)};if(_(e,ot(e,t)),t.position==="fixed"&&Gt(e)===null){let c={x:window.scrollX,y:window.scrollY,w:innerWidth,h:innerHeight};n.lines=O(n.lines,c,!0,!0),s=O(s,c,!0,!0)}else{let c=e,r=t.position;for(;n.lines.length>0||s.length>0;){let E=c.parentElement;if(r==="absolute"||r==="fixed")for(;E!==null&&!rt(E,r);)E=E.parentElement;if(E===null)break;let i=getComputedStyle(E);_(E,ot(E,i)),c=E,r=i.position}}return n.reachable=s.length>0,n},vt=e=>{let t=/^rect\\(([^)]*)\\)$/.exec(e.trim());if(!t)return!1;let o=(t[1]??"").split(/[\\s,]+/).filter(r=>r!=="").map(r=>Number.parseFloat(r));if(o.length!==4||o.some(r=>!Number.isFinite(r)))return!1;let n=o[0]??0,s=o[1]??0,_=o[2]??0,c=o[3]??0;return _<=n||s<=c},zt=(e,t)=>{let o=/^inset\\(([^)]*)\\)$/.exec(e.trim());if(!o)return!1;let n=(o[1]??"").trim().split(/\\s+/).filter(i=>i!=="");if(n.length===0||n.length>4)return!1;let s=(i,T)=>{if(i===void 0)return null;let l=/^(-?[\\d.]+)(px|%)$/.exec(i);if(!l)return null;let S=Number.parseFloat(l[1]??"");return l[2]==="%"?S/100*T:S},_=s(n[0],t.height),c=s(n[1]??n[0],t.width),r=s(n[2]??n[0],t.height),E=s(n[3]??n[1]??n[0],t.width);return _===null||c===null||r===null||E===null?!1:_+r>=t.height||E+c>=t.width},f=(e,t,o)=>{if(!o)return!0;for(let _=e;_;_=_.parentElement)if(Number.parseFloat(getComputedStyle(_).opacity)===0)return!0;if((t.position==="absolute"||t.position==="fixed")&&vt(t.clip))return!0;let n=e.getBoundingClientRect();if(zt(t.clipPath,n))return!0;let s=t.overflowX==="hidden"||t.overflowX==="clip"||t.overflowY==="hidden"||t.overflowY==="clip";return n.width<=1&&n.height<=1&&s},$t=(e,t)=>{let o=[];for(let _=e;_;_=_.parentElement){let c=getComputedStyle(_);if(c.backgroundImage!=="none"||c.filter!=="none"||c.mixBlendMode!=="normal"||Number.parseFloat(c.opacity)<1)return null;if(o.push(c.backgroundColor),Yt(c.backgroundColor))break}let n=t.x-window.scrollX+t.w/2,s=t.y-window.scrollY+t.h/2;if(n>=0&&s>=0&&n<=innerWidth&&s<=innerHeight){let _=document.elementsFromPoint(n,s),c=_.findIndex(r=>r===e||e.contains(r));for(let r of c<0?[]:_.slice(c+1))if(!r.contains(e)&&(gt.has(r.tagName.toUpperCase())||getComputedStyle(r).backgroundImage!=="none"))return null}return o},kt=e=>{for(let t=e;t;t=t.parentElement){let o=getComputedStyle(t).position;if(o==="fixed"||o==="sticky")return!0}return!1},Zt=(e,t)=>{let o=n=>n==="hidden"||n==="clip";return!o(t.overflowX)&&!o(t.overflowY)?!1:e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+1},qt=e=>{let t=new Map,o=document.createTreeWalker(document.body??document.documentElement,NodeFilter.SHOW_TEXT);for(let r=o.nextNode();r&&t.size<e;r=o.nextNode()){let E=r,i=E.parentElement;if(!i||Lt.has(i.tagName.toUpperCase())||E.data.trim()==="")continue;let T=t.get(i);T?T.push(E):t.set(i,[E])}let n=[],s=new Map,_=r=>{let E=s.get(r);return E!==void 0?E:(s.set(r,s.size),s.size-1)};for(let[r,E]of t){if(!U(r))continue;let i=Bt(E);if(i.length===0)continue;let T=wt(i),l=getComputedStyle(r),S=Ft(r,l,i);n.push({element:r,text:{selector:y(r),text:E.map(p=>p.data).join(" ").replace(/\\s+/g," ").trim().slice(0,Dt),rect:T,lines:S.lines,...S.scrolled===null?{}:{inScroll:{box:_(S.scrolled.box),lines:S.scrolled.lines}},hidden:f(r,l,S.reachable),color:l.color,bgChain:$t(r,T),fontPx:Number.parseFloat(l.fontSize)||0,weight:Number.parseInt(l.fontWeight,10)||400,fixed:kt(r),disabled:r.closest(\':disabled, [aria-disabled="true"]\')!==null,clipped:Zt(r,l),ellipsis:l.textOverflow.includes("ellipsis")||l.getPropertyValue("-webkit-line-clamp")!==""&&l.getPropertyValue("-webkit-line-clamp")!=="none",ancestors:[]}})}let c=new Map(n.map((r,E)=>[r.element,E]));return n.map(({element:r,text:E})=>{let i=[];for(let T=r.parentElement;T&&i.length<Ht;T=T.parentElement){let l=c.get(T);l!==void 0&&i.push(l)}return{...E,ancestors:i}})},Qt=()=>{let e=[],t=document.body?document.body.querySelectorAll("*"):[];for(let o=0;o<t.length&&o<bt;o+=1){let n=t[o];if(!n)continue;let s=n.getBoundingClientRect().right+window.scrollX;if(s<=innerWidth+1||!U(n))continue;let _=!1,c=0;for(let r=n.parentElement;r&&r!==document.body&&r!==document.documentElement;r=r.parentElement){c+=1;let E=getComputedStyle(r);(E.overflowX!=="visible"||E.position==="fixed")&&(_=!0)}_||e.push({element:n,depth:c,right:s})}return e.sort((o,n)=>n.depth-o.depth||n.right-o.right).slice(0,nt).map(o=>({selector:y(o.element),right:Math.round(o.right)}))},_t=e=>(e??"").split(/\\s+/).map(t=>t===""?"":document.getElementById(t)?.textContent??"").join(" ").trim(),Jt=e=>(e.getAttribute("aria-label")??"").trim()!==""||_t(e.getAttribute("aria-labelledby"))!==""||(e.getAttribute("title")??"").trim()!==""||(e.textContent??"").trim()!==""||e.querySelector(\'img[alt]:not([alt=""]), svg title, [aria-label]\')!==null,jt=e=>(e.getAttribute("aria-label")??"").trim()!==""||_t(e.getAttribute("aria-labelledby"))!==""||(e.getAttribute("title")??"").trim()!==""?!0:Array.from(e.labels??[]).some(t=>(t.textContent??"").trim()!==""),w=(e,t)=>{let o=[];for(let n of Array.from(document.querySelectorAll(e))){if(o.length>=nt)break;U(n)&&t(n)&&o.push(y(n))}return o},te=(e={})=>{let t=document.scrollingElement??document.documentElement;return{scrollWidth:t.scrollWidth,scrollHeight:t.scrollHeight,innerWidth,innerHeight,wide:Qt(),texts:qt(e.maxTexts??2e3),imgsNoAlt:w("img",o=>!o.hasAttribute("alt")&&!["presentation","none"].includes(o.getAttribute("role")??"")&&o.getAttribute("aria-hidden")!=="true"),unlabeled:w("input, select, textarea",o=>{let n=(o.getAttribute("type")??"").toLowerCase();return!Pt.has(n)&&!jt(o)}),nameless:w(\'button, a[href], [role="button"]\',o=>!Jt(o))}};return Tt(ee);})();\n' : null;
+var defaultProbeSource = () => true ? '"use strict";var __dcProbe=(()=>{var H=Object.defineProperty;var ct=Object.getOwnPropertyDescriptor;var Et=Object.getOwnPropertyNames;var lt=Object.prototype.hasOwnProperty;var it=(e,t)=>{for(var o in t)H(e,o,{get:t[o],enumerable:!0})},St=(e,t,o,n)=>{if(t&&typeof t=="object"||typeof t=="function")for(let s of Et(t))!lt.call(e,s)&&s!==o&&H(e,s,{get:()=>t[s],enumerable:!(n=ct(t,s))||n.enumerable});return e};var Tt=e=>St(H({},"__esModule",{value:!0}),e);var ee={};it(ee,{collect:()=>te,collectBoard:()=>tt,collectMotion:()=>j,collectStates:()=>J,visuallyHidden:()=>f});var ne=30*6e4;var re=100*1024*1024,_e=5*1024*1024,se=10*1024*1024,ce=20*1024*1024;var Ee=10*6e4;var le=60*6e4;var X=120;var Y=1e3,K=50,h=400;var ie=7*864e5;var V=60;var Se=20*1024*1024,Te=4*1024*1024;var Ae=2*1024*1024;var ae=50*1024*1024;var at=["data-testid","data-screen","data-dc-id"],pt=/^(is-|has-|js-|active|hover|focus)/,z=/^-?[A-Za-z_][A-Za-z0-9_-]*$/,Mt=3,$=e=>e.tagName===e.tagName.toUpperCase()?e.tagName.toLowerCase():e.tagName,k=e=>e.replace(/\\\\/g,"\\\\\\\\").replace(/"/g,\'\\\\"\').replace(/\\n/g,"\\\\a ").replace(/\\r/g,"\\\\d ").replace(/\\f/g,"\\\\c "),v=e=>e===""?null:z.test(e)?`#${e}`:`[id="${k(e)}"]`,xt=(e,t)=>{try{return e.querySelectorAll(t)}catch{return null}},O=(e,t,o)=>{let n=xt(e,t);return n!==null&&n.length===1&&n[0]===o},ut=e=>{let t=[];for(let o=0;o<e.classList.length&&t.length<Mt;o+=1){let n=e.classList[o];n!==void 0&&z.test(n)&&!pt.test(n)&&t.push(n)}return t},dt=e=>{let t=e.parentElement;if(!t)return null;let o=0,n=0;for(let s=0;s<t.children.length;s+=1){let _=t.children[s];!_||_.tagName!==e.tagName||(n+=1,_===e&&(o=n))}return n>1?o:null},Rt=e=>{let t=$(e);if(t==="html"||t==="body")return t;let o=ut(e).map(s=>`.${s}`).join(""),n=dt(e);return`${t}${o}${n===null?"":`:nth-of-type(${n})`}`},B=e=>{let t=[...e];for(;t.join(" > ").length>1e3&&t.length>1;)t.shift();return t.join(" > ").slice(0,1e3)},Z=(e,t)=>{let o=$(e);if(o==="html"||o==="body"||o==="head")return o;let n=v(e.id);if(n&&O(t,n,e))return n;for(let c of at){let r=e.getAttribute(c);if(r===null||r==="")continue;let E=`[${c}="${k(r)}"]`;if(O(t,E,e))return E}let s=[],_=e;for(let c=0;_&&c<6;c+=1){s.unshift(Rt(_));let r=s.join(" > ");if(O(t,r,e))return B(s);let E=_.parentElement;if(!E)break;let i=v(E.id);if(i&&O(t,i,E)){let T=[i,...s];if(O(t,T.join(" > "),e))return B(T)}_=E}return B(s)};var Ot=4,It=V*2,Nt=2,Ct=400,q=(e,t)=>{let o=0;for(let n of Array.from(e))n.width<1||n.height<1||(o=Math.max(o,n.right+window.scrollX-(t.x+t.w),t.x-(n.left+window.scrollX),n.bottom+window.scrollY-(t.y+t.h),t.y-(n.top+window.scrollY)));return o},Xt=(e,t,o,n)=>{let s=/\\S+/g,_=0,c=0;for(let r=s.exec(t.data);r!==null;r=s.exec(t.data)){if(c+=1,c>Ct)return n;e.setStart(t,r.index),e.setEnd(t,r.index+r[0].length),_=Math.max(_,q(e.getClientRects(),o))}return _},ht=()=>{let e=document.querySelectorAll("[data-dc-pair]");if(e.length===0)return[];let t=document.createElement("canvas");t.width=1,t.height=1;let o=t.getContext("2d",{willReadFrequently:!0});if(o===null)return[];let n=_=>(o.clearRect(0,0,1,1),o.fillStyle="rgba(0, 0, 0, 0)",o.fillStyle=_,o.fillRect(0,0,1,1),Array.from(o.getImageData(0,0,1,1).data)),s=[];for(let _=0;_<e.length&&s.length<It;_+=1){let c=e[_];if(!c)continue;let r=getComputedStyle(c),E=c.closest(".dc-ground");s.push({key:(c.getAttribute("data-dc-pair")??"").slice(0,16),fg:n(r.color),bg:n(r.backgroundColor),ground:n(E===null?"rgb(255, 255, 255)":getComputedStyle(E).backgroundColor)})}return s},Q=["hover","focus","focus-visible","active"],ft=["rest","default","normal","idle","enabled"],J=e=>{let t=[],o=!1,n=document.querySelectorAll("[data-dc-example-host]"),s=new Set;for(let _=0;_<n.length;_+=1){let c=n[_],r=c?.shadowRoot;if(!c||!r||c.closest(".dc-dark")!==null)continue;let E=(c.closest("[data-dc-entry]")?.getAttribute("data-dc-entry")??"").slice(0,X);if(!E.startsWith("component:")||s.has(E))continue;s.add(E);let i=r.querySelectorAll("*"),T=[];for(let S=0;S<i.length&&S<h;S+=1){let p=i[S],M=p?.getAttribute("data-dc-state");!p||M===null||M===void 0||T.push({index:S,state:M.trim().toLowerCase().slice(0,40),variant:(p.getAttribute("data-dc-variant")??"").trim().toLowerCase(),size:(p.getAttribute("data-dc-size")??"").trim().toLowerCase()})}let l=new Set;for(let S of T){let p=Q.find(x=>x===S.state);if(p===void 0)continue;let M=T.find(x=>ft.includes(x.state)&&x.variant===S.variant&&x.size===S.size),a=M?.index??S.index;if(l.has(`${a}|${p}`))continue;if(l.add(`${a}|${p}`),t.length>=e){o=!0;continue}let A=(i[a]??c).getBoundingClientRect();t.push({entry:E,state:p,host:_,element:a,twin:M!==void 0,variant:S.variant.slice(0,40),box:{x:A.left+window.scrollX,y:A.top+window.scrollY,w:A.width,h:A.height}})}}return{states:t,truncated:o}},j=(e,t)=>{let o=[],n=!1,s=l=>{o.length>=e?n=!0:o.push(l)},_=l=>{let S=l.getBoundingClientRect();return{x:S.left+window.scrollX,y:S.top+window.scrollY,w:S.width,h:S.height}},c=l=>(l.closest("[data-dc-entry]")?.getAttribute("data-dc-entry")??"").slice(0,X),r=l=>t.includes(l.slice(0,l.indexOf(":"))),E=document.querySelectorAll("[data-dc-example-host]"),i=new Set;for(let l=0;l<E.length;l+=1){let S=E[l],p=S?.shadowRoot;if(!S||!p||S.closest(".dc-dark")!==null)continue;let M=c(S);if(M===""||i.has(M)||!r(M))continue;i.add(M);let a=p.querySelectorAll("*");for(let A=0;A<a.length&&A<h;A+=1){let x=a[A];if(!x||!x.hasAttribute("data-dc-motion"))continue;let u=(x.getAttribute("data-dc-state")??"").trim().toLowerCase();s({entry:M,kind:"example",host:l,element:A,trigger:Q.find(R=>R===u)??"hover",box:_(x)})}}let T=document.querySelectorAll(".dc-motion-demo");for(let l=0;l<T.length;l+=1){let S=T[l];if(!S)continue;let p=c(S);if(!r(p))continue;let M=S.closest("[data-dc-entry]"),a=_(S),A=M===null?a:_(M),x=Math.min(a.x,A.x),u=Math.min(a.y,A.y);s({entry:p,kind:"demo",host:null,element:l,trigger:"hover",box:{x,y:u,w:Math.max(a.x+a.w,A.x+A.w)-x,h:Math.max(a.y+a.h,A.y+A.h)-u}})}return{items:o,truncated:n}},tt=()=>{let e=document.scrollingElement??document.documentElement,t=[],o=document.querySelectorAll("[data-dc-area]");for(let c=0;c<o.length&&t.length<Ot;c+=1){let r=o[c];if(!r)continue;let E=r.getBoundingClientRect();t.push({area:(r.getAttribute("data-dc-area")??"").slice(0,40),top:E.top+window.scrollY,height:E.height})}let n=[],s=document.querySelectorAll("[data-dc-entry]"),_=document.createRange();for(let c=0;c<s.length&&n.length<Y;c+=1){let r=s[c];if(!r)continue;let E=r.getBoundingClientRect(),i={x:E.left+window.scrollX,y:E.top+window.scrollY,w:E.width,h:E.height},T=[],l=r.querySelectorAll("[data-dc-example-host]");for(let a=0;a<l.length&&T.length<Nt;a+=1){let A=l[a];if(!A)continue;let x=A.shadowRoot;if(!x)continue;let u=A.getBoundingClientRect(),R=getComputedStyle(A),m=parseFloat(R.paddingLeft)||0,G=parseFloat(R.paddingRight)||0,st=u.left+(parseFloat(R.borderLeftWidth)||0)+m,L=0,g=0,P=0,b=0,W=x.querySelectorAll("*");for(let N=0;N<W.length&&N<h;N+=1){let C=W[N];if(!C)continue;let D=getComputedStyle(C);if(D.display==="none"||D.visibility==="hidden"||f(C,D,!0))continue;let d=C.getBoundingClientRect();d.width<1&&d.height<1||(L=Math.max(L,d.right-st),g=Math.max(g,i.x-(d.left+window.scrollX)),P=Math.max(P,i.y-(d.top+window.scrollY)),b=Math.max(b,d.bottom+window.scrollY-(i.y+i.h)))}T.push({w:Math.max(0,A.clientWidth-m-G),scrollW:Math.max(0,A.scrollWidth-m-G),contentRight:Math.max(0,L),outLeft:Math.max(0,g),outTop:Math.max(0,P),outBottom:Math.max(0,b)})}let S=0,p=document.createTreeWalker(r,NodeFilter.SHOW_TEXT),M=0;for(let a=p.nextNode();a!==null&&M<K;a=p.nextNode()){M+=1,_.selectNodeContents(a);let A=q(_.getClientRects(),i);S=Math.max(S,A>1&&a instanceof Text?Xt(_,a,i,A):A)}n.push({entry:(r.getAttribute("data-dc-entry")??"").slice(0,X),widened:r.classList.contains("dc-wide"),box:i,previews:T,textOut:Math.max(0,S)})}return{innerWidth,scrollWidth:e.scrollWidth,scrollHeight:e.scrollHeight,areas:t,items:n,truncated:s.length>Y,pairs:ht()}};var Lt=new Set(["SCRIPT","STYLE","NOSCRIPT","TEMPLATE","TITLE","HEAD","OPTION","TEXTAREA"]),gt=new Set(["IMG","VIDEO","CANVAS","PICTURE","SVG","IFRAME","OBJECT","EMBED"]),Pt=new Set(["hidden","submit","button","reset","image"]),nt=20,bt=5e3,Dt=80,et=100,Ht=64,y=e=>Z(e,document),Yt=e=>{let t=/^rgba?\\(([^)]*)\\)$/.exec(e.trim());if(!t)return!1;let o=t[1]??"";if(o.includes("/"))return/\\/\\s*1(\\.0*)?\\s*$|\\/\\s*100%/.test(o);let n=o.split(",").map(s=>s.trim());return n.length===3||n.length===4&&Number.parseFloat(n[3]??"1")>=1},U=e=>{let t=getComputedStyle(e);return t.display!=="none"&&t.visibility!=="hidden"&&e.getClientRects().length>0},Bt=e=>{let t=[],o=document.createRange();for(let n of e){if(t.length>=et)break;o.selectNodeContents(n);for(let s of Array.from(o.getClientRects()))if(!(s.width<1||s.height<1)&&(t.push({x:s.left+window.scrollX,y:s.top+window.scrollY,w:s.width,h:s.height}),t.length>=et))break}return t},wt=e=>{let t=1/0,o=1/0,n=-1/0,s=-1/0;for(let _ of e)t=Math.min(t,_.x),o=Math.min(o,_.y),n=Math.max(n,_.x+_.w),s=Math.max(s,_.y+_.h);return{x:t,y:o,w:n-t,h:s-o}},I=(e,t,o,n)=>{if(!o&&!n)return e;let s=[];for(let _ of e){let c=o?Math.max(_.x,t.x):_.x,r=n?Math.max(_.y,t.y):_.y,E=o?Math.min(_.x+_.w,t.x+t.w):_.x+_.w,i=n?Math.min(_.y+_.h,t.y+t.h):_.y+_.h,T=E-c,l=i-r;T>=1&&l>=1&&s.push({x:c,y:r,w:T,h:l})}return s},yt=(e,t,o,n)=>o&&(e.x<t.x-1||e.x+e.w>t.x+t.w+1)||n&&(e.y<t.y-1||e.y+e.h>t.y+t.h+1),Ut=(e,t,o,n)=>{if(!o&&!n)return e;let s=[];for(let _ of e){let c={x:o?t.x:_.x,y:n?t.y:_.y,w:o?t.w:_.w,h:n?t.h:_.h};c.w>=1&&c.h>=1&&s.push(c)}return s},rt=(e,t)=>{let o=getComputedStyle(e);return o.display==="contents"?!1:!!(t==="absolute"&&o.position!=="static"||o.transform!=="none"||o.perspective!=="none"||o.filter!=="none"||o.backdropFilter!=="none"||o.translate!=="none"||o.rotate!=="none"||o.scale!=="none"||/transform|translate|rotate|scale|perspective|filter/.test(o.willChange)||/paint|layout|strict|content/.test(o.contain))},Gt=e=>{for(let t=e.parentElement;t!==null;t=t.parentElement)if(rt(t,"fixed"))return t;return null},Wt=e=>{if(e!==document.body)return!1;let t=getComputedStyle(document.documentElement);return t.overflowX==="visible"&&t.overflowY==="visible"},Kt=new Set(["inline","contents","table-row","table-row-group","table-header-group","table-footer-group"]),Vt=e=>{let t=e.getBoundingClientRect(),o=e instanceof HTMLElement&&e.offsetWidth>0?t.width/e.offsetWidth:1,n=e instanceof HTMLElement&&e.offsetHeight>0?t.height/e.offsetHeight:1;return{x:t.left+e.clientLeft*o+window.scrollX,y:t.top+e.clientTop*n+window.scrollY,w:e.clientWidth*o,h:e.clientHeight*n}},ot=(e,t)=>{if(t.overflowX==="visible"&&t.overflowY==="visible"||e===document.documentElement||Wt(e)||Kt.has(t.display))return null;let o=_=>_==="auto"||_==="scroll",n=o(t.overflowX)&&e.scrollWidth>e.clientWidth+1,s=o(t.overflowY)&&e.scrollHeight>e.clientHeight+1;return{box:Vt(e),cutX:t.overflowX!=="visible"&&!n,cutY:t.overflowY!=="visible"&&!s,scrollX:n,scrollY:s}},Ft=(e,t,o)=>{let n={lines:o,reachable:!0,scrolled:null},s=o,_=(c,r)=>{if(r===null)return;let{box:E,cutX:i,cutY:T,scrollX:l,scrollY:S}=r,p=I(n.lines,E,i,T);n.scrolled===null&&p.some(M=>yt(M,E,l,S))&&(n.scrolled={box:c,lines:p}),n.lines=I(p,E,l,S),s=Ut(I(s,E,i,T),E,l,S)};if(_(e,ot(e,t)),t.position==="fixed"&&Gt(e)===null){let c={x:window.scrollX,y:window.scrollY,w:innerWidth,h:innerHeight};n.lines=I(n.lines,c,!0,!0),s=I(s,c,!0,!0)}else{let c=e,r=t.position;for(;n.lines.length>0||s.length>0;){let E=c.parentElement;if(r==="absolute"||r==="fixed")for(;E!==null&&!rt(E,r);)E=E.parentElement;if(E===null)break;let i=getComputedStyle(E);_(E,ot(E,i)),c=E,r=i.position}}return n.reachable=s.length>0,n},vt=e=>{let t=/^rect\\(([^)]*)\\)$/.exec(e.trim());if(!t)return!1;let o=(t[1]??"").split(/[\\s,]+/).filter(r=>r!=="").map(r=>Number.parseFloat(r));if(o.length!==4||o.some(r=>!Number.isFinite(r)))return!1;let n=o[0]??0,s=o[1]??0,_=o[2]??0,c=o[3]??0;return _<=n||s<=c},zt=(e,t)=>{let o=/^inset\\(([^)]*)\\)$/.exec(e.trim());if(!o)return!1;let n=(o[1]??"").trim().split(/\\s+/).filter(i=>i!=="");if(n.length===0||n.length>4)return!1;let s=(i,T)=>{if(i===void 0)return null;let l=/^(-?[\\d.]+)(px|%)$/.exec(i);if(!l)return null;let S=Number.parseFloat(l[1]??"");return l[2]==="%"?S/100*T:S},_=s(n[0],t.height),c=s(n[1]??n[0],t.width),r=s(n[2]??n[0],t.height),E=s(n[3]??n[1]??n[0],t.width);return _===null||c===null||r===null||E===null?!1:_+r>=t.height||E+c>=t.width},f=(e,t,o)=>{if(!o)return!0;for(let _=e;_;_=_.parentElement)if(Number.parseFloat(getComputedStyle(_).opacity)===0)return!0;if((t.position==="absolute"||t.position==="fixed")&&vt(t.clip))return!0;let n=e.getBoundingClientRect();if(zt(t.clipPath,n))return!0;let s=t.overflowX==="hidden"||t.overflowX==="clip"||t.overflowY==="hidden"||t.overflowY==="clip";return n.width<=1&&n.height<=1&&s},$t=(e,t)=>{let o=[];for(let _=e;_;_=_.parentElement){let c=getComputedStyle(_);if(c.backgroundImage!=="none"||c.filter!=="none"||c.mixBlendMode!=="normal"||Number.parseFloat(c.opacity)<1)return null;if(o.push(c.backgroundColor),Yt(c.backgroundColor))break}let n=t.x-window.scrollX+t.w/2,s=t.y-window.scrollY+t.h/2;if(n>=0&&s>=0&&n<=innerWidth&&s<=innerHeight){let _=document.elementsFromPoint(n,s),c=_.findIndex(r=>r===e||e.contains(r));for(let r of c<0?[]:_.slice(c+1))if(!r.contains(e)&&(gt.has(r.tagName.toUpperCase())||getComputedStyle(r).backgroundImage!=="none"))return null}return o},kt=e=>{for(let t=e;t;t=t.parentElement){let o=getComputedStyle(t).position;if(o==="fixed"||o==="sticky")return!0}return!1},Zt=(e,t)=>{let o=n=>n==="hidden"||n==="clip";return!o(t.overflowX)&&!o(t.overflowY)?!1:e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+1},qt=e=>{let t=new Map,o=document.createTreeWalker(document.body??document.documentElement,NodeFilter.SHOW_TEXT);for(let r=o.nextNode();r&&t.size<e;r=o.nextNode()){let E=r,i=E.parentElement;if(!i||Lt.has(i.tagName.toUpperCase())||E.data.trim()==="")continue;let T=t.get(i);T?T.push(E):t.set(i,[E])}let n=[],s=new Map,_=r=>{let E=s.get(r);return E!==void 0?E:(s.set(r,s.size),s.size-1)};for(let[r,E]of t){if(!U(r))continue;let i=Bt(E);if(i.length===0)continue;let T=wt(i),l=getComputedStyle(r),S=Ft(r,l,i);n.push({element:r,text:{selector:y(r),text:E.map(p=>p.data).join(" ").replace(/\\s+/g," ").trim().slice(0,Dt),rect:T,lines:S.lines,...S.scrolled===null?{}:{inScroll:{box:_(S.scrolled.box),lines:S.scrolled.lines}},hidden:f(r,l,S.reachable),color:l.color,bgChain:$t(r,T),fontPx:Number.parseFloat(l.fontSize)||0,weight:Number.parseInt(l.fontWeight,10)||400,fixed:kt(r),disabled:r.closest(\':disabled, [aria-disabled="true"]\')!==null,clipped:Zt(r,l),ellipsis:l.textOverflow.includes("ellipsis")||l.getPropertyValue("-webkit-line-clamp")!==""&&l.getPropertyValue("-webkit-line-clamp")!=="none",ancestors:[]}})}let c=new Map(n.map((r,E)=>[r.element,E]));return n.map(({element:r,text:E})=>{let i=[];for(let T=r.parentElement;T&&i.length<Ht;T=T.parentElement){let l=c.get(T);l!==void 0&&i.push(l)}return{...E,ancestors:i}})},Qt=()=>{let e=[],t=document.body?document.body.querySelectorAll("*"):[];for(let o=0;o<t.length&&o<bt;o+=1){let n=t[o];if(!n)continue;let s=n.getBoundingClientRect().right+window.scrollX;if(s<=innerWidth+1||!U(n))continue;let _=!1,c=0;for(let r=n.parentElement;r&&r!==document.body&&r!==document.documentElement;r=r.parentElement){c+=1;let E=getComputedStyle(r);(E.overflowX!=="visible"||E.position==="fixed")&&(_=!0)}_||e.push({element:n,depth:c,right:s})}return e.sort((o,n)=>n.depth-o.depth||n.right-o.right).slice(0,nt).map(o=>({selector:y(o.element),right:Math.round(o.right)}))},_t=e=>(e??"").split(/\\s+/).map(t=>t===""?"":document.getElementById(t)?.textContent??"").join(" ").trim(),Jt=e=>(e.getAttribute("aria-label")??"").trim()!==""||_t(e.getAttribute("aria-labelledby"))!==""||(e.getAttribute("title")??"").trim()!==""||(e.textContent??"").trim()!==""||e.querySelector(\'img[alt]:not([alt=""]), svg title, [aria-label]\')!==null,jt=e=>(e.getAttribute("aria-label")??"").trim()!==""||_t(e.getAttribute("aria-labelledby"))!==""||(e.getAttribute("title")??"").trim()!==""?!0:Array.from(e.labels??[]).some(t=>(t.textContent??"").trim()!==""),w=(e,t)=>{let o=[];for(let n of Array.from(document.querySelectorAll(e))){if(o.length>=nt)break;U(n)&&t(n)&&o.push(y(n))}return o},te=(e={})=>{let t=document.scrollingElement??document.documentElement;return{scrollWidth:t.scrollWidth,scrollHeight:t.scrollHeight,innerWidth,innerHeight,wide:Qt(),texts:qt(e.maxTexts??2e3),imgsNoAlt:w("img",o=>!o.hasAttribute("alt")&&!["presentation","none"].includes(o.getAttribute("role")??"")&&o.getAttribute("aria-hidden")!=="true"),unlabeled:w("input, select, textarea",o=>{let n=(o.getAttribute("type")??"").toLowerCase();return!Pt.has(n)&&!jt(o)}),nameless:w(\'button, a[href], [role="button"]\',o=>!Jt(o))}};return Tt(ee);})();\n' : null;
 var renderIsFresh = (report, current) => {
   const render3 = report.render;
   if (render3 === null) return false;
