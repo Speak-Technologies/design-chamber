@@ -176,7 +176,7 @@ export const formatCheckText = (input: TextInput): string => {
     const wall = input.wall ?? null;
     if (wall !== null) {
       lines.push(`Wall: ${wall.path}`);
-      lines.push('  The whole canvas as the user sees it. Check that options sit side by side and flows read left to right.');
+      lines.push('  The whole canvas as the user sees it. Check that options sit side by side in rows and flows read left to right.');
       if (wall.small) lines.push('  The wall is large, so labels are small in the wall picture.');
     }
     const rendered = render.artboards.filter((artboard) => artboard.pngs.length > 0);

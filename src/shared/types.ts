@@ -533,6 +533,8 @@ export type CheckCode =
   // ---- end system-builder-depth Phase 3 ----
   // Flow rows (documentation/specs/flow-rows-technical.md §1.2)
   | 'design-json-flow'
+  // Row marks (documentation/specs/row-marks-technical.md §8)
+  | 'design-json-row'
   | 'wall-picture-failed';
 
 export type CheckSeverity = 'error' | 'warning' | 'info';

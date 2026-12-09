@@ -51,6 +51,7 @@ const MARGIN = 24;
 const ROW_GAP = 32;
 const COL_GAP = 16;
 const FLOW_GAP = 28; // room for the chevron between steps
+const LINE_GAP = 16; // between the lines of a row group that wraps (rowColumns)
 const BAND = CAPTION_BAND;
 const CHEVRON_SIZE = 12;
 const GROUND = 0xf0;
@@ -89,7 +90,8 @@ const boardHeight = (viewport: Viewport, scale: number): number => Math.max(1, M
 
 /**
  * Lay the rows out at `scale` in picture pixels: screen rows share one column per design viewport,
- * direction and flow rows sit on one line at their own viewport with a header band above. Chrome
+ * direction and flow rows sit on one line at their own viewport with a header band above, and a
+ * row group does too unless its `columns` wraps it into several lines. Chrome
  * (heads, labels, chevrons) is returned before boards so the composition draws boards last.
  */
 const computeRows = (
@@ -144,6 +146,25 @@ const computeRows = (
       });
       maxContent = Math.max(maxContent, content);
       y += 2 * BAND + cellHeight + ROW_GAP;
+    } else if (row.kind === 'row') {
+      // A row group (row-marks-technical §7): options side by side at one size, wrapped like the
+      // page does with `rowColumns`. Title-only labels: no number, no letter, no chevron.
+      const plan = row.row;
+      const cellWidth = boardWidth(plan.viewport, scale);
+      const cellHeight = boardHeight(plan.viewport, scale);
+      const count = plan.members.length;
+      const perLine = Math.max(1, Math.min(plan.columns ?? count, count));
+      const lines = Math.ceil(count / perLine);
+      const content = perLine * cellWidth + (perLine - 1) * COL_GAP;
+      chrome.push({ kind: 'head', box: { x: MARGIN, y, width: content, height: BAND }, prefix: '', name: plan.name, suffix: ` · ${count} SCREENS · ${plan.viewport.label}`, fallback: plan.members[0]?.id ?? plan.key });
+      plan.members.forEach((member, index) => {
+        const x = MARGIN + (index % perLine) * (cellWidth + COL_GAP);
+        const lineTop = y + BAND + Math.floor(index / perLine) * (BAND + cellHeight + LINE_GAP);
+        chrome.push({ kind: 'label', box: { x, y: lineTop, width: cellWidth, height: BAND }, prefix: '', name: member.title, suffix: '', fallback: member.id });
+        boards.push({ kind: 'board', box: { x, y: lineTop + BAND, width: cellWidth, height: cellHeight }, source: sourceOf(member.id, plan.viewport.id) });
+      });
+      maxContent = Math.max(maxContent, content);
+      y += BAND + lines * (BAND + cellHeight) + (lines - 1) * LINE_GAP + ROW_GAP;
     } else {
       const plan = row.row;
       const cellWidth = boardWidth(plan.viewport, scale);

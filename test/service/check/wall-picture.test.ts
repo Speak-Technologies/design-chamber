@@ -5,9 +5,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { FlowMark, Screen, Viewport } from '../../../src/shared/types.ts';
+import type { FlowMark, RowMark, Screen, Viewport } from '../../../src/shared/types.ts';
 import { NO_CHOICES, planWall, wallRowPlans, type WallRowPlan } from '../../../src/shared/wall-rows.ts';
-import { decodePng, encodePng, type DecodedPng } from '../../../src/service/check/png-stitch.ts';
+import { CAPTION_BAND, decodePng, encodePng, type DecodedPng } from '../../../src/service/check/png-stitch.ts';
 import {
   captionText,
   composeWallPicture,
@@ -64,6 +64,126 @@ test('the checkout example plans one header, four numbered labels and three chev
   const firstBoard = plan.items.findIndex((item) => item.kind === 'board');
   const lastChrome = plan.items.reduce((last, item, index) => (item.kind === 'board' ? last : index), -1);
   assert.ok(lastChrome < firstBoard);
+});
+
+const rowMark = (name: string, columns?: number): RowMark => ({ key: name.toLowerCase(), name, ...(columns === undefined ? {} : { columns }) });
+const BAND = CAPTION_BAND;
+const LINE_GAP = 16;
+const ROW_GAP = 32;
+const MARGIN = 24;
+
+test('a row of 3 plans one header, three title-only labels, no chevron, boards on one line', () => {
+  const viewports = [vp('laptop', 1280, 800, 'Laptop')];
+  const titles = ['Home A · Bold', 'Home B · Editorial', 'Home C · Calm'];
+  const members = ['home-a', 'home-b', 'home-c'].map((id, index) => screen(id, { title: titles[index], row: rowMark('Home') }));
+  const plan = planWallPicture({ rows: rowsOf(members, viewports), viewports, sourceOf: notChecked });
+  assert.ok(!('error' in plan));
+  const heads = plan.items.filter((item) => item.kind === 'head');
+  const labels = plan.items.filter((item) => item.kind === 'label');
+  const boards = plan.items.filter((item) => item.kind === 'board');
+  assert.equal(heads.length, 1);
+  const head = heads[0];
+  assert.ok(head !== undefined);
+  assert.equal(captionText(head).toUpperCase(), 'HOME · 3 SCREENS · LAPTOP');
+  // Title only: no number, no letter, no suffix.
+  assert.deepEqual(labels.map((label) => captionText(label)), titles);
+  assert.equal(plan.items.filter((item) => item.kind === 'chevron').length, 0);
+  assert.equal(boards.length, 3);
+  assert.equal(new Set(boards.map((board) => board.box.y)).size, 1, 'one line');
+  boards.forEach((board, index) => {
+    if (index > 0) assert.ok(board.box.x > (boards[index - 1]?.box.x ?? Infinity));
+  });
+  // Header, label band, board: height is margin + 2 bands + board + margin.
+  const cellHeight = boards[0]?.box.height ?? 0;
+  assert.equal(plan.height, MARGIN + 2 * BAND + cellHeight + MARGIN);
+  // Each label sits over its board and the header spans the whole row.
+  labels.forEach((label, index) => {
+    const board = boards[index];
+    assert.ok(board !== undefined);
+    assert.equal(label.box.x, board.box.x);
+    assert.equal(label.box.y + BAND, board.box.y);
+  });
+  assert.equal(head.box.width, plan.width - 2 * MARGIN);
+});
+
+test('rowColumns 2 with 3 members wraps to two lines, a full line then one cell', () => {
+  const viewports = [vp('laptop', 1280, 800, 'Laptop')];
+  const members = ['a', 'b', 'c'].map((id) => screen(id, { row: rowMark('Home', 2) }));
+  const plan = planWallPicture({ rows: rowsOf(members, viewports), viewports, sourceOf: notChecked });
+  assert.ok(!('error' in plan));
+  const boards = plan.items.filter((item) => item.kind === 'board');
+  const labels = plan.items.filter((item) => item.kind === 'label');
+  assert.equal(boards.length, 3);
+  const [first, second, third] = boards;
+  assert.ok(first !== undefined && second !== undefined && third !== undefined);
+  const cellWidth = first.box.width;
+  const cellHeight = first.box.height;
+  assert.equal(first.box.y, second.box.y);
+  assert.equal(third.box.y, first.box.y + cellHeight + LINE_GAP + BAND, 'the next line sits one label band, board and line gap lower');
+  assert.equal(third.box.x, first.box.x, 'the wrap starts at the left edge again');
+  assert.equal(second.box.x, first.box.x + cellWidth + 16);
+  // Every board still has its own title label right above it.
+  labels.forEach((label, index) => {
+    assert.equal(label.box.x, boards[index]?.box.x);
+    assert.equal(label.box.y + BAND, boards[index]?.box.y);
+  });
+  // Content is two cells wide, not three; height = margin + header + 2 × (label + board) + line gap + margin.
+  assert.equal(plan.width, 2 * cellWidth + 16 + 2 * MARGIN);
+  assert.equal(plan.height, MARGIN + BAND + 2 * (BAND + cellHeight) + LINE_GAP + MARGIN);
+});
+
+test('a row advances the next wall row by its own height; columns larger than the count stay on one line', () => {
+  const viewports = [vp('laptop', 1280, 800, 'Laptop')];
+  const members = [screen('a', { row: rowMark('Home', 9) }), screen('b', { row: rowMark('Home', 9) })];
+  const plain = screen('about');
+  const plan = planWallPicture({ rows: rowsOf([...members, plain], viewports), viewports, sourceOf: notChecked });
+  assert.ok(!('error' in plan));
+  const boards = plan.items.filter((item) => item.kind === 'board');
+  assert.equal(boards.length, 3);
+  const [a, b, about] = boards;
+  assert.ok(a !== undefined && b !== undefined && about !== undefined);
+  assert.equal(a.box.y, b.box.y, 'columns above the count is one line');
+  // The plain screen starts after the row: header + label + board, then the row gap, then its own label band.
+  assert.equal(about.box.y, a.box.y + a.box.height + ROW_GAP + BAND);
+});
+
+test('non-Latin names in a row fall back to ids; the header keeps its count (KI-44)', () => {
+  const viewports = [vp('laptop', 1280, 800, 'Laptop')];
+  const members = [screen('home-a', { title: '首页', row: rowMark('首页') }), screen('home-b', { title: 'Home B', row: rowMark('首页') })];
+  const plan = planWallPicture({ rows: rowsOf(members, viewports), viewports, sourceOf: notChecked });
+  assert.ok(!('error' in plan));
+  const head = plan.items.find((item) => item.kind === 'head');
+  assert.ok(head !== undefined);
+  assert.equal(captionText(head).toUpperCase(), 'HOME-A · 2 SCREENS · LAPTOP');
+  const labels = plan.items.filter((item) => item.kind === 'label');
+  assert.deepEqual(labels.map((label) => captionText(label).toUpperCase()), ['HOME-A', 'HOME B']);
+});
+
+test('a 40-screen wall of rows of 12 at the largest viewports plans within both bounds or answers too-large', () => {
+  const viewports = [vp('big', 3840, 4320, 'Big')];
+  const screens: Screen[] = [];
+  for (let group = 0; group < 3; group += 1) {
+    for (let index = 0; index < 12; index += 1) screens.push(screen(`g${group}-${index}`, { row: rowMark(`Group ${group}`) }));
+  }
+  for (let index = 0; index < 4; index += 1) screens.push(screen(`p${index}`));
+  const plan = planWallPicture({ rows: rowsOf(screens, viewports), viewports, sourceOf: notChecked });
+  if ('error' in plan) {
+    assert.equal(plan.error, 'too-large');
+    return;
+  }
+  assert.ok(plan.width <= WALL_PICTURE_SIDE_MAX, `width ${plan.width}`);
+  assert.ok(plan.height <= WALL_PICTURE_SIDE_MAX, `height ${plan.height}`);
+  assert.ok(plan.width * plan.height <= WALL_PICTURE_PIXELS_MAX, `pixels ${plan.width * plan.height}`);
+});
+
+test('a row group composes to a PNG of the plan size', async () => {
+  const viewports = [vp('laptop', 1280, 800, 'Laptop')];
+  const members = ['a', 'b', 'c'].map((id) => screen(id, { row: rowMark('Home', 2) }));
+  const plan = planWallPicture({ rows: rowsOf(members, viewports), viewports, sourceOf: notChecked });
+  assert.ok(!('error' in plan));
+  const png = await composeWallPicture(plan, { readPng: async () => null, ...farDeadline });
+  assert.ok(Buffer.isBuffer(png));
+  assert.equal(decodePng(png).height, plan.height);
 });
 
 test('drawsWhole needs ink and no lost character; captionText picks the name or the id (KI-44)', () => {

@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { DESIGN_JSON_FILE, ENTRY_FILE, flowProblemOf, normalizeKind, parseDesignJsonText } from '../../shared/design-json.ts';
+import { DESIGN_JSON_FILE, ENTRY_FILE, flowProblemOf, normalizeKind, parseDesignJsonText, rowProblemOf } from '../../shared/design-json.ts';
 import { CHECK_DETAIL_MAX, CHECK_FINDINGS_MAX, CHECK_TOKEN_LITERALS_MIN, SCREEN_ID_PATTERN, SYSTEM_ID_PATTERN, SYSTEM_JSON_MAX_BYTES } from '../../shared/limits.ts';
 import { cleanDetail, normalizeExternalUrl } from '../../shared/checks.ts';
 import { COPY_DIR, COPY_JSON_FILE, copyDrift } from '../../shared/system-copy.ts';
@@ -329,6 +329,7 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
         // it from these facts, the same ones the design-warnings band used). Every other warning
         // stays the ignored-field finding. The screen id matches SCREEN_ID_PATTERN by construction.
         const problem = flowProblemOf(warning.code);
+        const rowProblem = rowProblemOf(warning.code);
         if (problem !== null) {
           const data = warning.data ?? {};
           findings.push({
@@ -339,6 +340,21 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
             params: {
               flow: problem,
               ...(data.name === undefined ? {} : { flowName: data.name }),
+              ...(data.count === undefined ? {} : { count: data.count }),
+            },
+          });
+        } else if (rowProblem !== null) {
+          // Row marks (row-marks-technical §8): the same mapping under its own code, so a row
+          // problem is never worded as a flow one.
+          const data = warning.data ?? {};
+          findings.push({
+            code: 'design-json-row',
+            file: DESIGN_JSON_FILE,
+            screen: data.screen ?? null,
+            viewport: null,
+            params: {
+              row: rowProblem,
+              ...(data.name === undefined ? {} : { rowName: data.name }),
               ...(data.count === undefined ? {} : { count: data.count }),
             },
           });
