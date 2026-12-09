@@ -51,12 +51,12 @@ export const chevronSpots = (cells: readonly ChevronCell[], min: number = CHEVRO
   return spots;
 };
 
-/** The Show at change that brings a comment's board onto the wall: a direction row by its original, a flow by its key. */
-export type ShowAtSwitch = { kind: 'directions'; of: string; viewport: string } | { kind: 'flow'; key: string; viewport: string };
+/** The Show at change that brings a comment's board onto the wall: a direction row by its original, a flow or a row group by its key. */
+export type ShowAtSwitch = { kind: 'directions'; of: string; viewport: string } | { kind: 'flow'; key: string; viewport: string } | { kind: 'row'; key: string; viewport: string };
 
 /**
- * A comment made on a screen of a direction row (its original or a direction) or a flow row, at a size that row could show but
- * does not: the switch that shows it. Null for a plain row, a size the row does not offer, or the size already shown.
+ * A comment made on a screen of a direction row (its original or a direction), a flow row or a row group, at a size that row
+ * could show but does not: the switch that shows it. Null for a plain row, a size the row does not offer, or the size already shown.
  */
 export const showAtForComment = (plan: WallPlan, comment: Pick<Comment, 'screen' | 'viewport'>): ShowAtSwitch | null => {
   const { screen, viewport } = comment;
@@ -66,6 +66,8 @@ export const showAtForComment = (plan: WallPlan, comment: Pick<Comment, 'screen'
   if (direction !== undefined) return offers(direction) ? { kind: 'directions', of: direction.root.id, viewport } : null;
   const flow = plan.flows.rows.get(plan.flows.stepOf.get(screen) ?? '');
   if (flow !== undefined) return offers(flow) ? { kind: 'flow', key: flow.key, viewport } : null;
+  const group = plan.rowGroups.rows.get(plan.rowGroups.memberOf.get(screen) ?? '');
+  if (group !== undefined) return offers(group) ? { kind: 'row', key: group.key, viewport } : null;
   return null;
 };
 

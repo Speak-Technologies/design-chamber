@@ -75,9 +75,10 @@ export type DesignViewHandle = {
 /**
  * Per-design view settings in `host.storage` `view:<slug>`; `pageView` is checked against the design's viewports when it is used.
  * `directionViewport` is the size each direction row is shown at, by its original's screen id (an unknown id shows the first size);
- * `flowViewport` the same for each flow row, by the flow's key (a renamed flow has a new key and shows its default).
+ * `flowViewport` the same for each flow row, by the flow's key (a renamed flow has a new key and shows its default); `rowViewport`
+ * the same for each row group, by the row's key, kept apart so a "Home" row and a "Home" flow never share a size.
  */
-type Prefs = { hidden: string[]; camera: Camera | null; pageView: unknown; directionViewport: Record<string, string>; flowViewport: Record<string, string> };
+type Prefs = { hidden: string[]; camera: Camera | null; pageView: unknown; directionViewport: Record<string, string>; flowViewport: Record<string, string>; rowViewport: Record<string, string> };
 type Drawer = { kind: DrawerKind; sheet: SheetHandle; handle: CommentsHandle | VersionsHandle | DrawerContent; stop: (() => void) | null };
 
 /** How long the "Export saved" notice stays (it holds while the pointer or focus is on it). */
@@ -92,10 +93,10 @@ const hiddenRemote = new Map<string, readonly string[]>();
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 const readPrefs = (raw: unknown): Prefs => {
-  if (!isRecord(raw)) return { hidden: [], camera: null, pageView: null, directionViewport: {}, flowViewport: {} };
+  if (!isRecord(raw)) return { hidden: [], camera: null, pageView: null, directionViewport: {}, flowViewport: {}, rowViewport: {} };
   const hidden = Array.isArray(raw.hidden) ? raw.hidden.filter((entry): entry is string => typeof entry === 'string') : [];
   const camera = isRecord(raw.camera) && typeof raw.camera.x === 'number' && typeof raw.camera.y === 'number' && typeof raw.camera.scale === 'number' ? { x: raw.camera.x, y: raw.camera.y, scale: raw.camera.scale } : null;
-  return { hidden, camera, pageView: raw.pageView, directionViewport: readDirectionViewports(raw.directionViewport), flowViewport: readDirectionViewports(raw.flowViewport) };
+  return { hidden, camera, pageView: raw.pageView, directionViewport: readDirectionViewports(raw.directionViewport), flowViewport: readDirectionViewports(raw.flowViewport), rowViewport: readDirectionViewports(raw.rowViewport) };
 };
 
 /** A saved choice by its key, own keys only: a flow named "constructor" or "__proto__" reads as unset, never as the prototype's. */
@@ -151,8 +152,9 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
 
     let directionViewport = prefs.directionViewport;
     let flowViewport = prefs.flowViewport;
+    let rowViewport = prefs.rowViewport;
     const savePrefs = debounce((camera: Camera | null) => {
-      void host.storage.set(`view:${slug}`, { hidden: [...hidden], camera, pageView, directionViewport, flowViewport });
+      void host.storage.set(`view:${slug}`, { hidden: [...hidden], camera, pageView, directionViewport, flowViewport, rowViewport });
     }, 500);
     // "Keep this one" presses from the wall's direction rows go to the directions feature (seam S9).
     const keepListeners = createListeners<[DirectionKeepPress]>();
@@ -197,6 +199,11 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         flowViewport: (key) => savedChoice(flowViewport, key),
         onFlowViewport: (key, viewportId) => {
           flowViewport = { ...flowViewport, [key]: viewportId };
+          savePrefs(wall.getCamera());
+        },
+        rowViewport: (key) => savedChoice(rowViewport, key),
+        onRowViewport: (key, viewportId) => {
+          rowViewport = { ...rowViewport, [key]: viewportId };
           savePrefs(wall.getCamera());
         },
         onKeepDirection: keepListeners.emit,

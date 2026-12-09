@@ -113,3 +113,13 @@ test('a comment on a direction row\'s original or one of its directions switches
   const atPhone = planWall(list, VIEWPORTS, { ...NO_CHOICES, direction: () => 'phone' });
   assert.equal(showAtForComment(atPhone, { screen: 'pricing-a', viewport: 'phone' }), null);
 });
+
+test('a comment at a size its row group offers but does not show switches that row\'s Show at', () => {
+  const inRow = (id: string): Screen => ({ ...step(id, null), row: { key: 'home', name: 'Home' } });
+  const list = [inRow('home-a'), inRow('home-b'), step('cart', 'Checkout'), step('ship', 'Checkout')];
+  const plan = planWall(list, VIEWPORTS, NO_CHOICES);
+  assert.deepEqual(showAtForComment(plan, { screen: 'home-b', viewport: 'phone' }), { kind: 'row', key: 'home', viewport: 'phone' });
+  assert.equal(showAtForComment(plan, { screen: 'home-b', viewport: 'laptop' }), null, 'already shown');
+  assert.equal(showAtForComment(plan, { screen: 'home-a', viewport: 'tv' }), null, 'a size the row does not offer');
+  assert.deepEqual(showAtForComment(plan, { screen: 'ship', viewport: 'phone' }), { kind: 'flow', key: 'checkout', viewport: 'phone' }, 'flows still switch their own');
+});

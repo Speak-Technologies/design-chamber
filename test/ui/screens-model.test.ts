@@ -295,3 +295,21 @@ test('a paused flow\'s step has the whole menu, and its Duplicate still honours 
   assert.deepEqual(labels(menu), ['Duplicate', 'Move up', 'Move down', 'Move to trash', '-', 'Try 3 directions…']);
   assert.equal(entry(menu, 'duplicate').reason, 'A flow holds up to 12 steps.');
 });
+
+// ---- row groups (row marks U1) ----
+
+test('a row\'s header offers only the moves, with the row\'s own reasons at the top and the bottom', () => {
+  assert.deepEqual(labels(menuOf({ part: 'row' })), ['Move up', 'Move down']);
+  assert.equal(entry(menuOf({ part: 'row', rowIndex: 0, rowCount: 3 }), 'up').reason, 'This row is already at the top.');
+  assert.equal(entry(menuOf({ part: 'row', rowIndex: 2, rowCount: 3 }), 'down').reason, 'This row is already at the bottom.');
+  assert.equal(entry(menuOf({ part: 'row', rowIndex: 1, rowCount: 3 }), 'down').disabled, undefined);
+});
+
+test('a member\'s menu is a step\'s: no moves, and a full row turns Duplicate off with the row cap; 40 screens wins', () => {
+  const cap = 'A row holds up to 12 screens.';
+  assert.deepEqual(labels(menuOf({ part: 'member' })), ['Duplicate', 'Move to trash', '-', 'Try 3 directions…']);
+  assert.deepEqual(entry(menuOf({ part: 'member', groupCap: cap }), 'duplicate'), { id: 'duplicate', label: 'Duplicate', disabled: true, reason: cap });
+  const both = menuOf({ part: 'member', groupCap: cap, count: SCREENS_MAX, index: 5 });
+  assert.deepEqual(entry(both, 'duplicate'), { id: 'duplicate', label: 'Duplicate', disabled: true, explainedBy: 'foot' });
+  assert.equal(both.notes.foot, 'A canvas holds up to 40 screens.');
+});

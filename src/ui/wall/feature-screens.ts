@@ -26,6 +26,7 @@ import { agentIsWorking } from '../model/edit-text-model.ts';
 import { NO_CHOICES, planWall, rowScreenIdsOf, wallRowPlans, type WallPlan } from '../../shared/wall-rows.ts';
 import { directionsOffReason, moveRowToGap, rowIdOf } from '../model/directions-model.ts';
 import { flowCapReason } from '../model/flow-rows-model.ts';
+import { rowCapReason } from '../model/row-marks-model.ts';
 import { directionsRoom, newScreenRoom, screenMenu, shiftOrder, type ScreenGate } from '../model/screens-model.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
 import { undoSlotFor } from './feature-undo.ts';
@@ -124,10 +125,12 @@ export const mount: FeatureMount = (ctx) => {
   /** The wall's row ids, top to bottom. */
   const rowIdsOf = (plan: WallPlan): string[] => wallRowPlans(ctx.detail().design.screens, plan).map(rowIdOf);
 
-  /** What a move of this row is called when it fails: a flow by its name, anything else by its screen. */
+  /** What a move of this row is called when it fails: a flow or a row by its name, anything else by its screen. */
   const moveFailTitle = (id: string, plan: WallPlan = wallPlan()): string => {
     const flow = plan.flows.rows.get(id);
-    return flow === undefined ? `Couldn’t move ${titleOf(id)}` : `Couldn’t move the ${flow.name} flow`;
+    if (flow !== undefined) return `Couldn’t move the ${flow.name} flow`;
+    const group = plan.rowGroups.rows.get(id);
+    return group === undefined ? `Couldn’t move ${titleOf(id)}` : `Couldn’t move the ${group.name} row`;
   };
 
   const reorder = (move: ScreenMove, failTitle: string): void => {
@@ -141,10 +144,10 @@ export const mount: FeatureMount = (ctx) => {
     const ids = screens.map((screen) => screen.id);
     const plan = wallPlan();
     let order: string[] | null;
-    if (plan.directions.rows.size === 0 && plan.flows.rows.size === 0) order = shiftOrder(ids, id, direction);
+    if (plan.directions.rows.size === 0 && plan.flows.rows.size === 0 && plan.rowGroups.rows.size === 0) order = shiftOrder(ids, id, direction);
     else {
-      // A row that has directions takes them along, a flow its steps (in their order, next to each other), and a move passes
-      // over other rows' directions and steps.
+      // A row that has directions takes them along, a flow its steps and a row group its members (in their order, next to each
+      // other), and a move passes over other rows' directions, steps and members.
       const rowIds = rowIdsOf(plan);
       const at = rowIds.indexOf(id);
       const moving = new Set(rowScreenIdsOf(plan, id));
@@ -258,7 +261,7 @@ export const mount: FeatureMount = (ctx) => {
       agentWorking: agentWorking(),
       directionsOff: directionsOffReason(screenId, plan.directions, titleOf),
       part: part ?? 'whole',
-      groupCap: flowCapReason(screens, screenId),
+      groupCap: flowCapReason(screens, screenId) ?? rowCapReason(screens, screenId),
     });
     openMenu(
       anchor,
