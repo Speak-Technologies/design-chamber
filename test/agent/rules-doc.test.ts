@@ -148,7 +148,7 @@ describe('RULES.md assembly', () => {
     const canvas = buildRulesDoc(baseContext(), await realFiles());
     assert.ok(canvas.includes('never on the original). A step of a click-through flow carries `"flow": "Checkout"`: the same name (1 to 40 characters) on 2 to 12 screens listed next to each other in step order that share at least one viewport, never on a direction. The wall draws them as one numbered row.'), 'the flow sentence sits in the screens row, after the direction sentence');
     assert.ok(canvas.includes('Fix every error, open the PNGs to see the result, and check again. On a canvas it also saves wall.png, the whole wall as the user sees it: check that it shows the layout you chose (options side by side in rows, each flow numbered left to right, single screens where you meant them). If not, fix the marks or the order of `screens` and check again. Say in your reply, in one line, how the wall is laid out.'), 'the wall picture step follows the fix-and-check sentence and asks for a layout line');
-    assert.ok(canvas.includes('the steps of a click-through journey get `"flow": "Checkout"` (one numbered row in step order)'), 'the wall layout rule carries the flow guidance');
+    assert.ok(canvas.includes('the steps of a click-through journey get `"flow": "Checkout"` (one numbered row in step order; the wall adds the numbers, so keep them out of titles)'), 'the wall layout rule carries the flow guidance');
     assert.ok(!canvas.includes('(a flow in step order)'), 'the old last sentence is replaced, not kept beside the new one');
   });
 
