@@ -280,8 +280,8 @@ type ItemView = { dispose(): void; focus(): void; onChange(event: ChangeEvent): 
 - **Phone**: the rail surface with `device.form === 'phone'` (`src/ui/model/device-model.ts:20-25`); the mount gets
   `mode = capabilities.surfaces.phone` and must not show controls that `view` forbids.
 - **No new manifest surface.** Types live inside the existing panel and page entries (`package.json`
-  `openchamber.panel`). A type's slash command (`/whiteboard`, `/data`) is a manifest `commands` entry the main
-  agent adds when that slice ships.
+  `openchamber.panel`). A type's slash command (`/board` for the whiteboard, `/data`; owner decision with the agent playbook) is a
+  manifest `commands` entry the main agent adds when that slice ships.
 - Library: type tiles, New entries, the Type select, marks and counts all come from `ARTIFACT_TYPES` filtered by
   `shipped` (V1, §B).
 
@@ -316,11 +316,12 @@ markup would be a full compromise. Rules (normative for every type, tested):
 
 ### A.8 How the agent finds and edits a type
 
-- **Skill and rules.** The skill gains a "Types" list (V1 text in §K): one line per shipped type with when to pick
-  it and its contract file. A type not shipped in this build is never listed (built from `ARTIFACT_TYPES` with
-  `shipped: true` at build time by `scripts/build.mjs` through `skill-doc.ts`).
+- **Skill and rules.** The skill's type lines are the playbook's chooser (`phase-4-agent-playbook.md` Appendix 1,
+  source `rules/CHOOSER.md`, budget `SKILL_CHOOSER_MAX` 1,750): one line per shipped type with when to pick it and the
+  reference doc to read. A type not shipped in this build is never listed: the build filters `[type]` and `[!type]`
+  lines by `ARTIFACT_TYPES` `shipped` (playbook B.4, `src/shared/agent/type-filter.ts`, PB-2).
 - **Per-type guide.** Each `artifact-json` type ships a reference doc in the skill (`reference/<type>.md`, rules
-  author) with: the `artifact.json` example, the content files and their schema, the write order (artifact.json
+  author, on the playbook's B.2 outline, at most 12,000 characters, inside the 90,000 total) with: the `artifact.json` example, the content files and their schema, the write order (artifact.json
   first, then content, as design.json first today), the four forbidden top-level names (A.1), and what the user owns.
 - **`dc check <slug>`** dispatches through the registry: design types as today; `checks: 'type'` runs the adapter's
   check; `checks: 'none'` prints "This <type> has no checks yet." and exits 0; an unknown type prints "This Design
@@ -381,7 +382,9 @@ markup would be a full compromise. Rules (normative for every type, tested):
 New routes: **7** (118 → 125), owner `P4L`. Data and Whiteboard add their own under their prefixes. New dependencies:
 **none** (A recommendation for an MIT library was considered: §P). `design.json`: additive agent fields `walls`,
 `notes`, `screens[].wall`, viewport `kind`/`paper`/`orientation`; new versioned file `layout.json` (user-owned,
-written only by the service). Every addition is readable by older builds (§D.3).
+written only by the service). Every addition is readable by older builds (§D.3). Rows and flows hold up to
+**20** screens (was 12; owner decision for carousels, §G, §O). Agent guidance follows the agent playbook
+(`phase-4-agent-playbook.md`): canvas rules live in `reference/canvas.md`, the type list is the playbook's chooser (§K).
 
 ---
 
@@ -412,7 +415,7 @@ written only by the service). Every addition is readable by older builds (§D.3)
 
 ### AD-L1 One registry drives every type surface
 `ARTIFACT_TYPES` (§A.3) is the single list. Library tiles, New ▾, the Type select, marks, counts, the empty
-states, the skill's Types list and `dc check` read it, filtered by `shipped`. Order is `spec.order`, then Other.
+states, the skill's chooser lines (playbook Appendix 1) and `dc check` read it, filtered by `shipped`. Order is `spec.order`, then Other.
 
 ### AD-L2 Type select replaces kind tabs
 `list-model.ts` gains `type: 'all' | ArtifactTypeId | 'other'` stored under `list-type:<surface>`. Read order:
@@ -756,9 +759,10 @@ note.
 | `screens[].wall`, viewport `kind`/`paper`/`orientation` | ignored by the parser; preserved in the raw list on screen actions (`screen-ops.ts:60-71`); a viewport write by an old build never happens (it has no size ops) |
 | 41 to 120 screens | first 40 shown, warning "Only the first 40 screens are shown." (`design-json.ts:744-746`); reorder, duplicate and trash keep the unlisted entries in place (`screen-ops.ts:43-71`) |
 | `data-dc-group`, `data-dc-goto`, `data-dc-slot` | inert attributes; `data-dc-goto` already plays |
+| A row or flow of 13 to 20 screens | first 12 as the row or flow, the rest as normal screens, with the existing warning (`design-json.ts:365`, `:543`); the marks stay on disk (normalising is in memory; screen actions move raw entries verbatim, `screen-ops.ts:60-71`), so the full row returns after updating |
 
 Known-issues entry text (WP-T0 adds it): "An older Design Chamber shows a canvas in the agent's layout and only its first
-40 screens. Your arrangement is kept in layout.json and comes back after updating."
+40 screens, and rows and flows of up to 12. Your arrangement and longer rows are kept and come back after updating."
 
 ---
 
@@ -830,6 +834,8 @@ ARTIFACT_TYPE_PATTERN = /^[a-z][a-z0-9-]{1,23}$/   ARTIFACT_JSON_MAX_BYTES = 65_
 ARTIFACT_STATE_MAX_BYTES = 1_048_576               ARTIFACT_ANCHOR_MAX_BYTES = 4_096
 ARTIFACT_SUMMARY_READ_BYTES = 1_048_576            OPENED_MAX = 1_000
 SCREENS_MAX = 120 (was 40)                         SCREENS_PER_WALL_MAX = 40
+FLOW_STEPS_MAX = 20 (was 12)                       ROW_SCREENS_MAX = 20 (was 12)
+ROW_COLUMNS_MAX = 12 (unchanged: a 20-screen row wraps at 10, 5 or 4; more per line adds nothing)
 WALLS_MAX = 20                                     WALL_NAME_MAX = 40
 BOARDS_MAX = 3_000 (all walls: artboards, notes, stickies, sections, arrows, link cards)
 AGENT_NOTES_MAX = 200                              LINK_CARDS_MAX = 50
@@ -855,7 +861,12 @@ SYSTEM_ASSET_GROUPS_MAX = 24                       SYSTEM_COMPONENT_GROUPS_MAX =
 REVIEW_UPDATES_ROWS = 60                           REVIEW_UPDATES_APPLY_MAX = 200
 ```
 
-Design video follows the owner's 32 MB per file (the spec's proposed 50 MB is replaced to keep one upload cap; §21
+Rows and flows: both caps move together (decision R5 keeps them equal, `limits.ts:388-396`). Every message and check
+derives from the constants (`screen-ops.ts:24-25`, `design-json.ts:365`, `:543`, `flow-rows-model.ts:82`,
+`row-marks-model.ts:40`), so T0 changes two numbers and the tests that build a full row from the constant
+(`test/guest/fake-flow-ops.test.ts:46`, `fake-row-ops.test.ts:54-65`, `test/ui/flow-rows-model.test.ts:74`, `:86`)
+follow; `fake-row-ops.test.ts:64` fills `SCREENS_MAX - ROW_SCREENS_MAX` (100 after T0) and stays valid. A row of 20
+fits a wall (40) twice. Design video follows the owner's 32 MB per file (the spec's proposed 50 MB is replaced to keep one upload cap; §21
 amendment). `SCREENS_MAX` 120 also raises `listedSlots`; the check stays at `CHECK_ARTBOARDS_MAX` 24 per run and the
 exports at their Phase 3 caps.
 
@@ -961,25 +972,26 @@ logged (slug and op name only).
 
 ## K. Agent guidance (exact text; the rules author writes it into `rules/**`)
 
-Types list (skill and `rules/DESIGN-RULES.md`, generated lines in brackets appear only when that type ships;
-≈ 330 characters without them):
+**Replaced by the agent playbook** (`phase-4-agent-playbook.md` §E item 1, owner decision): this design no longer adds a
+Types list or a canvas paragraph to SKILL.md. The type lines are the playbook's chooser (its Appendix 1, source
+`rules/CHOOSER.md`), and the canvas text below goes into `rules/reference/canvas.md` (playbook B.1, shipped as
+`reference/canvas.md`, target ≤ 9,500 characters of the 12,000 per-doc cap; all reference docs together ≤ 90,000,
+`SKILL_REFERENCE_TOTAL_MAX`). The skill's net growth from this design is about 0 (playbook B.3); its planned total is
+about 18,620 of the 19,000 self budget. The rules author places the two blocks below under `canvas.md`'s B.2 outline
+headings; the wording is final.
 
-> Types. Each item is one folder with one type. Canvas: several screens, design.json "kind": "canvas". Page: one HTML
-> page, design.json "kind": "page". A design system: use /design-system. [Data: rows, numbers and charts, artifact.json
-> "type": "data"; read reference/data.md.] [Whiteboard: an infinite board, artifact.json "type": "whiteboard"; read
-> reference/whiteboard.md.] Never put another type in design.json "kind".
-
-Canvas paragraph (≈ 690 characters):
+`canvas.md`, walls, arranging and notes (≈ 900 characters):
 
 > Walls. A canvas can have walls: list them in design.json "walls": [{"id": "admin", "name": "Admin"}] and put "wall":
-> "admin" on a screen. No walls means one wall, Main. Up to 40 screens per wall and 120 per canvas. The user may
-> arrange boards by hand: positions live in layout.json, which only Design Chamber writes; never edit it, and never
-> try to move a board the user placed. You may add notes in design.json "notes": [{"id", "kind": "note" | "sticky" |
-> "section", "text", "above": "<screen id>"}]. A note the user edited is theirs. Elements the user locked are listed
-> by design_read; leave them alone unless asked. Run dc check and open the wall pictures it names to see each wall as
-> the user arranged it.
+> "admin" on a screen. No walls means one wall, Main. Up to 40 screens per wall and 120 per canvas. A row or a flow
+> holds 2 to 20 screens, so a 20-slide carousel fits in one row. The user may arrange boards by hand: positions live
+> in layout.json, which only Design Chamber writes; never edit it, and never try to move a board the user placed. You
+> may add notes in design.json "notes": [{"id", "kind": "note" | "sticky" | "section", "text", "above": "<screen
+> id>"}]. A note the user edited is theirs. Elements the user locked are listed by design_read; leave them alone unless
+> asked. To see each wall as the user arranged it, run dc check --wall <id> (or design_check) and open the wall
+> picture it names; to read one row or screen up close, run dc look <design> row:<name> or design_look.
 
-Picture slots and links (≈ 200 characters, rules only):
+`canvas.md`, picture slots and links (≈ 200 characters):
 
 > Mark a placeholder picture the user should fill with data-dc-slot="<name>" on an <img> or <video>. Link an element to
 > another screen with data-dc-goto="<screen id>".
@@ -1003,8 +1015,8 @@ Hand-edit lines (rendered by `src/shared/agent/hand-edits.ts`): "Moved 4 boards 
 to 1104 wide." · "Changed the font size of the "Get started" button on Home from 16 to 18 px." · "Replaced the hero
 image on Home with assets/hero-2.jpg." · "Linked "Continue" on Cart to Shipping." · "Added a note "Needs legal review"
 on Main." · "Added the wall Admin with 6 screens." · "Replaced "Sign in" with "Log in" in 6 places on 3 screens." ·
-"Locked the hero heading on Home." Skill size test: net growth ≤ 1,100 characters (types 400, canvas 700); if the
-skill passes its 20,000 cap, the canvas paragraph moves to a reference doc with a one-line pointer (Phase 3 precedent).
+"Locked the hero heading on Home." Size tests are the playbook's (B.5): SKILL.md ≤ `SKILL_SELF_BUDGET`
+19,000 with all types shipped and with none, `canvas.md` ≤ 12,000, all reference docs ≤ 90,000.
 
 ---
 
@@ -1087,7 +1099,7 @@ design's copy still carries only what it uses (unchanged rule).
 
 ---
 
-## O. Performance: 40 screens per wall, 120 per canvas, 3,000 boards
+## O. Performance: 40 screens per wall, 120 per canvas, rows of 20, 3,000 boards
 
 | Cost | Bound | Reasoning |
 |---|---|---|
@@ -1101,9 +1113,14 @@ design's copy still carries only what it uses (unchanged rule).
 | Versions | one per minute of arranging (coalescing) | no growth from drags |
 | Checks | `CHECK_ARTBOARDS_MAX` 24 per run, one picture per wall | 120 screens do not raise the run's work; more walls add pictures within `WALL_PICTURE_BUDGET_MS` split across walls (each wall at least 2 s, walls past the budget get "not drawn this run") |
 | Exports | Phase 3 caps (320 artboards, 160 slides) | open wall ≤ 40 screens fits; All walls may be refused by name |
+| A row or flow of 20 on one line | 20 × (viewport width + `WALL_GAP` 96): 1080 wide ≈ 23,500 px, 1920 wide ≈ 40,300 px | inside `WORLD_HALF` 100,000 and `CAMERA_PAN_MAX` 1e6 (`limits.ts:192`); shells are 20 more boxes, not frames. Zoomed to fit, more than 12 boards are visible but only 12 load live (4 on the rail), the rest keep their thumbnail, exactly as a 40-screen wall does today. On the rail the row wraps at `directionColumns` 2 (`camera.ts:152`), 10 lines |
+| A row of 20 in pictures | whole-wall picture fits ≤ `WALL_EXPORT_SIDE_MAX` 16,384 (`limits.ts:733`) by scale, a 40,300 px row at about 0.4 | the overview stays an overview; the agent reads the row up close with `dc look row:<name>`, which splits below scale 0.5 (playbook C.3) |
+| A row of 20 in a check | 20 artboards ≤ `CHECK_ARTBOARDS_MAX` 24 | one row at one viewport fits one run; larger walls use `dc check --wall` and `--from-screen` batches (playbook PB-3, §E item 7) |
+| Present and exports of a carousel | 20 slides, 20 PNGs | under `PPTX_SLIDES_MAX` 160 and the 320 artboard cap |
 
 Confirmation gate (WP-C1 acceptance, measured, not assumed): a visual-harness scenario `free-canvas-perf` loads a fake
-canvas with one wall of 40 screens × 2 viewports and 500 notes, runs a scripted 3 s pan and zoom and a 2 s board drag in
+canvas with one wall of 40 screens × 2 viewports (two of them 20-screen rows at 1080 × 1350, one on a single line)
+and 500 notes, runs a scripted 3 s pan and zoom and a 2 s board drag in
 headless Chrome, and records frame times with `requestAnimationFrame` deltas; acceptance is p95 ≤ 20 ms on the CI
 Ubuntu runner and no long task over 50 ms (`PerformanceObserver` `longtask`). A second run with 3,000 notes spread over
 20 walls checks wall switching under 300 ms. If the gate fails, the cap the owner approved stays and culling is tuned
@@ -1133,6 +1150,7 @@ before ship; the numbers are reported to the owner either way.
 | §A.10 table | the contract | as listed there |
 | `test/shared/layout-json.test.ts` | caps, ids, finite numbers, unknown keys kept, unreadable state, patch and inverse | allow `NaN` x; drop unknown keys on serialise |
 | `test/shared/wall-place.test.ts` | no-layout geometry equals today's `spaceGroupRows` output byte for byte; arranged wins; new lane never overlaps an arranged box (property test over random layouts); units move members; pulled-out tag; world clamp; determinism | remove the overlap test in rule 3; place units without offset |
+| `test/shared/design-json.test.ts` (add) | a row and a flow of 20 are whole; the 21st shows as a normal screen with the warning | set `ROW_SCREENS_MAX` back to 12 (the 20-row test goes red) |
 | `test/shared/walls.test.ts` | agent walls, user renames win, removed walls, groups never split, caps 40/120/20 | let a flow split across walls |
 | `test/service/edits/ops-layout.test.ts` | one write per patch, version coalescing, inverse undo after an agent `design.json` rewrite, per-path undo refusal, two-window merge | undo by whole-file bytes |
 | `test/shared/element-target.test.ts` | locate by path, id, class, text; script-built DOM differing from source refused; implicit tbody | ignore `className` in the match |
@@ -1148,7 +1166,7 @@ before ship; the numbers are reported to the owner either way.
 | `test/service/check/system-fit.test.ts` | A1 findings, overrides never reported, tie names "or", no system → none | report overrides |
 | `test/service/systems/review-updates.test.ts` | per design version first, skipped with reason, batch undo guarded, root change ends | apply without version |
 | `test/service/check/wall-picture.test.ts` (add) | arranged plan within caps, one picture per wall, notes as glyph text | draw notes from raw text without the KI-44 fallback |
-| `test/shared/skill-size` (existing) | skill under cap with §K text | n/a |
+| playbook B.5 tests (PB-2) | SKILL.md ≤ 19,000 with all types and with none; `canvas.md` holds the §K text and ≤ 12,000 | n/a (owned by PB-2) |
 | Visual harness `free-canvas-*`, `library-types`, `hand-styling`, `walls` | 320/480 rail, 1400 page, phone 390, light and dark | n/a (browser-tester) |
 | `free-canvas-perf` | §O gate | n/a |
 
@@ -1166,13 +1184,21 @@ default to the open wall" needs **WP-B** (export sheet) and **WP-C2**. C-4's pag
 are independent of Phase 3 except S-E video stills (none: they use the existing living-example renderer). C-7 needs the
 Whiteboard's shape tools (V5).
 
+Against the agent playbook's packages (`phase-4-agent-playbook.md` §D): PB-0 follows this T0 (it extends the adapter
+interface §A.2/A.4 with `lookParts` and `renderTrusted(part)` and sets the skill constants); PB-1 and PB-2 replace this
+design's skill text work (WP-K keeps only its code-text part); PB-3 (`dc look`, `design_look`, `--wall`,
+`--from-screen`) is how a 120-screen canvas is seen, and its `--wall` batch needs WP-C3's `screensOfWall`; PB-5 (the
+carousel example, 7 slides in one flow) is valid at either row cap.
+
 ### T0 Contracts and stubs (High | M) **Agent:** main agent (Opus medium) · **Blocks:** all
 **Files:** `src/shared/{types,api,limits,bridge-protocol,design-json}.ts` (types §F, 7 routes with owner `P4L` and stub
 handlers answering `NOT_BUILT_MESSAGE`, limits §G, `inspect`/`inspect-result`/`preview-style`, design.json additive
 fields parsed and preserved with warnings), `src/shared/artifact-types.ts` (registry with canvas, page, system shipped;
 data and whiteboard `shipped: false`), `test/shared/api.test.ts` (118 → 125), `src/guest/fake-services.ts` stubs,
+`FLOW_STEPS_MAX` and `ROW_SCREENS_MAX` 12 → 20 (§G) with a 20-member row and flow test,
 `documentation/known-issues.md` downgrade lines (§A.5, §D.3), `docs/SPEC.md` §14 pointer (already added by this design).
-**Acceptance:** gates pass; old designs normalise exactly as before (existing tests green); new fields round-trip.
+**Acceptance:** gates pass; old designs normalise exactly as before (existing tests green, the full-row tests now at 20);
+new fields round-trip. The UI that names the cap ("A row holds up to 20 screens.") follows from the constant.
 
 ### WP-L1 Type contract service (High | M) **Agent:** backend-developer (**Opus**: filesystem writes, untrusted files)
 `classifyFolder` wiring in `root.ts`, `store.ts`, `check/target.ts`, `dc.ts`; `service/artifacts/**`; `POST /artifacts`;
@@ -1194,9 +1220,12 @@ scenario. **Depends:** WP-C1a. **Shared file:** `board-set.ts`, `design-view.ts`
 
 ### WP-C3 Walls (Med | M) **Agent:** backend (Opus: multi-file op) for `ops-walls.ts`, `screensOfWall` callers in check,
 export plan, present; ui-ux (Sonnet high) for the strip. **Depends:** WP-C1b; Phase 3 WP-B, WP-C2 for the defaults.
+**Blocks:** PB-3's `--wall` batch and the `wall:<id>` look target.
 
 ### WP-C4 Sizes (Med | M) **Agent:** backend (Opus: writes, PDF path) for `ops-sizes.ts` and print capture; ui-ux (Sonnet)
-for presets and responsive handles. **Depends:** WP-C1b; Phase 3 WP-A2.
+for presets and responsive handles. The check pictures arranged responsive widths (at the stored width) and print
+boards (one picture per page, ≤ `PRINT_WALL_PAGES_MAX`) (playbook §E item 6). **Depends:** WP-C1b; Phase 3 WP-A2; the
+check half goes after PB-3 when PB-3 lands first (both touch `check/render.ts`).
 
 ### WP-C5a Style core (High | L) **Agent:** backend-developer (**Opus high**; QA on **Fable**)
 `css-safe.ts`, `element-target.ts`, `style-edit.ts`, `ops-style.ts`, `ops-element.ts`, bridge `inspect` and
@@ -1222,8 +1251,10 @@ docs drift by a small model (Haiku high is enough: copy only). **Depends:** T0.
 ### WP-S-E S1 asset groups, S5 cover (Med | M) backend (Opus: limits, uploads) + ui-ux (Sonnet high).
 ### WP-S-F S2 Files, S3, S4 (Med | M) backend (Sonnet high) + ui-ux (Sonnet high). **Depends:** WP-S-E.
 
-### WP-K Guidance (Med | S) **Agent:** rules author (separate lane) with the §K text; backend (Sonnet) for
-`rules-doc.ts`, `hand-edits.ts`, `report-text.ts`, generated Types lines. **Depends:** T0.
+### WP-K Guidance code text (Med | S) **Agent:** backend-developer (Sonnet high) for `rules-doc.ts` (A2), `hand-edits.ts`,
+`report-text.ts` check sentences (§K). **Depends:** T0. The skill text (chooser, `canvas.md` with the §K blocks) is
+**PB-1** (rules author) and its build is **PB-2**; WP-K no longer edits `rules/**` or the skill build. `report-text.ts`
+goes WP-K → PB-3 (playbook order).
 
 ### QA
 qa-tester (Opus medium) after each WP; **Fable** for WP-C5a, WP-C5b, WP-L1 and any second round on a risk surface;
@@ -1241,12 +1272,17 @@ T0 ─┬─ WP-L1 ── WP-L2
     │          └─ WP-C6 (after WP-C3 for All walls)
     ├─ WP-S-A, WP-S-B, WP-S-C, WP-S-D (parallel)
     ├─ WP-S-E ── WP-S-F
-    └─ WP-K
+    ├─ WP-K (code text) ── PB-3 (report-text.ts)
+    └─ PB-0 ─┬─ PB-2 (with PB-1's content; canvas.md carries §K)
+             └─ PB-3 ── PB-4a, PB-4b (their types' WPs); PB-3 --wall after WP-C3
+PB-1 (rules author) starts now; canvas.md's §K blocks are final in this design
 ```
 Shared files to sequence (main agent): `src/ui/wall/board-set.ts` and `design-view.ts` (C1b → C2 → C3 → C5a-UI → C6 →
 C7); `src/service/edits/pipeline.ts` op map (T0 stubs every op, each WP replaces only its module); `src/ui/main.ts` and
 the page and rail apps (L2 first); `src/service/check/engine.ts` (C1a → C3 → S-B); `system.json` parser
-(`system-json.ts`, S-A → S-E → S-F); `package.json` (`commands` for Data and Whiteboard, main agent only).
+(`system-json.ts`, S-A → S-E → S-F); `package.json` (`commands` `/data` and `/board`, main agent only);
+`src/service/check/render.ts` (Phase 3 → PB-3 → WP-C4's check half); `src/service/check/report-text.ts` (WP-K → PB-3);
+`rules/DESIGN-RULES.md` and `rules/reference/canvas.md` (PB-1 only, one rules author at a time).
 
 ---
 
@@ -1270,7 +1306,8 @@ the page and rail apps (L2 first); `src/service/check/engine.ts` (C1a → C3 →
 C slices), `screens-and-directions.md`, `edit-on-canvas.md`, `design-systems.md`, `design-system-brand-files.md`,
 `rendering-versions-export-thumbnails.md`, `phone.md`, `agent-instructions.md`, `design-checks.md`,
 `projects-and-folders.md`; pages `library.md`, `full-screen-page.md`, `rail.md`, `rail-panel.md`, `viewer.md`,
-`design-systems.md`; `documentation/specs/row-marks.md` R19 and Out of Scope pointer (WP-C1a); `docs/SPEC.md` §6
+`design-systems.md`; `documentation/specs/row-marks.md` R19 and Out of Scope pointer (WP-C1a); the row and flow cap
+of 20 in `row-marks.md`, the flow rows spec and `features/screens-and-directions.md` (T0); `docs/SPEC.md` §6
 (artifact contract, layout.json), §7 (routes), limits, after T0 lands (architect on the main agent's request);
 `known-issues.md` downgrade lines (T0).
 
@@ -1285,6 +1322,9 @@ C slices), `screens-and-directions.md`, `edit-on-canvas.md`, `design-systems.md`
 3. The agent does not write screen positions in Phase 4 (it may position its notes); the spec's open question on
    D-C2 is answered "marks only".
 4. Check pictures: one per wall (`wall.png` for the first wall, `wall-<id>.png` for the others).
+5. Rows and flows hold 2 to **20** screens (owner decision with the agent playbook, its Q1).
+6. Agent guidance follows the agent playbook: no Types list or canvas paragraph in SKILL.md; the chooser carries the
+   types and `reference/canvas.md` carries the canvas rules. The whiteboard command is `/board`; data's is `/data`.
 
 ## Open Questions
 
