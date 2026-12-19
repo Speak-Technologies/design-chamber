@@ -44,7 +44,9 @@ design: Present only reads, plus the comments you add or edit from it.
 | H | Show or hide pins (announced, remembered) |
 | Esc | Cancel Comment, else close the open card, else exit |
 
-A page design keeps only Esc and H; the other keys scroll the page. Swipe left or right in the margin moves on a
+A page design keeps only Esc and H; the other keys scroll the page. On a canvas, Enter on a link or button inside the design
+(reached with Tab) follows the link or presses the button, unless a number was just typed: then it jumps to that
+screen. Space on a button still moves to the next screen. Swipe left or right in the margin moves on a
 touch screen. Each move is announced: "Screen 3 of 8, Shipping, 2 comments".
 
 ## Comments

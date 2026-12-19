@@ -8,13 +8,13 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { readInit } from '../../src/guest/bridge/init.ts';
-import { createThrottle, dragHasFiles, forwardedKeys, keyDecision, scrollsSideways, swipeOf, type KeyInput } from '../../src/guest/bridge/present.ts';
+import { createDigitWatch, createThrottle, dragHasFiles, forwardedKeys, keyDecision, scrollsSideways, swipeOf, type KeyInput } from '../../src/guest/bridge/present.ts';
 import { bridgeInitOf } from '../../src/guest/frame-doc.ts';
 import { BRIDGE_KEYS, BRIDGE_PRESENT_SCROLL_KEYS, BRIDGE_WALL_KEYS, type BridgeMode, type PresentKeys } from '../../src/shared/bridge-protocol.ts';
-import { PRESENT_ACTIVITY_THROTTLE_MS, PRESENT_SWIPE_MAX_MS, PRESENT_SWIPE_MIN_PX } from '../../src/shared/limits.ts';
+import { PRESENT_ACTIVITY_THROTTLE_MS, PRESENT_DIGITS_MS, PRESENT_SWIPE_MAX_MS, PRESENT_SWIPE_MIN_PX } from '../../src/shared/limits.ts';
 
 const press = (key: string, over: Partial<KeyInput> = {}): ReturnType<typeof keyDecision> =>
-  keyDecision({ key, mode: 'present', keys: 'sequence', editable: false, ctrl: false, meta: false, alt: false, composing: false, ...over });
+  keyDecision({ key, mode: 'present', keys: 'sequence', editable: false, activatable: false, digitsPending: false, ctrl: false, meta: false, alt: false, composing: false, ...over });
 
 const PRESENT_ONLY = BRIDGE_KEYS.filter((key) => !BRIDGE_WALL_KEYS.includes(key));
 /** Keys a design uses for its own typing and that no mode may take. */
@@ -92,6 +92,65 @@ describe('keyDecision: which keys leave the frame, and when the frame keeps its 
     assert.deepEqual(forwardedKeys('present', 'sequence'), BRIDGE_KEYS);
     assert.deepEqual(forwardedKeys('present', 'scroll'), BRIDGE_PRESENT_SCROLL_KEYS);
     for (const key of [...BRIDGE_WALL_KEYS, ...BRIDGE_PRESENT_SCROLL_KEYS]) assert.ok(BRIDGE_KEYS.includes(key), key);
+  });
+
+  test('present: Enter on a link or button of the design keeps its default and is still forwarded', () => {
+    // Mutation: dropping `designsEnter` (preventing Enter on an activatable target) turns this red.
+    assert.deepEqual(press('Enter', { activatable: true }), { action: 'forward', key: 'Enter', prevent: false });
+    assert.deepEqual(press('Enter', { activatable: true, keys: undefined }), { action: 'forward', key: 'Enter', prevent: false });
+    // Not on a link or button: Enter is the stage's as before.
+    assert.deepEqual(press('Enter'), { action: 'forward', key: 'Enter', prevent: true });
+  });
+
+  test('present: with a number being typed, Enter is the stage\'s even on a link or button', () => {
+    // Mutation: ignoring `digitsPending` turns this red.
+    assert.deepEqual(press('Enter', { activatable: true, digitsPending: true }), { action: 'forward', key: 'Enter', prevent: true });
+  });
+
+  test('present: only Enter changes on a link or button; Space and the other keys stay the stage\'s', () => {
+    for (const key of BRIDGE_KEYS) {
+      if (key === 'Enter') continue;
+      assert.deepEqual(press(key, { activatable: true }), { action: 'forward', key, prevent: true }, key);
+    }
+  });
+
+  test('activatable changes nothing outside present sequence mode', () => {
+    for (const mode of ['edit', 'play'] as const) {
+      assert.deepEqual(press('Enter', { mode, keys: undefined, activatable: true }), { action: 'none' }, mode);
+      assert.deepEqual(press(' ', { mode, keys: undefined, activatable: true }), { action: 'forward', key: ' ', prevent: false }, mode);
+    }
+    assert.deepEqual(press('Enter', { keys: 'scroll', activatable: true }), { action: 'none' });
+    assert.deepEqual(press('Enter', { activatable: true, ctrl: true, digitsPending: true }), { action: 'forward', key: 'Enter', prevent: false });
+  });
+});
+
+describe('createDigitWatch: the frame\'s view of "a number then Enter"', () => {
+  test('a plain present digit opens the window for PRESENT_DIGITS_MS; Enter closes it', () => {
+    let now = 10_000;
+    const watch = createDigitWatch(() => now);
+    assert.equal(watch.pending(), false, 'nothing typed yet');
+    watch.note(press('3'));
+    assert.equal(watch.pending(), true);
+    now += PRESENT_DIGITS_MS;
+    assert.equal(watch.pending(), true, 'still live at exactly the window, as the stage buffer is');
+    now += 1;
+    assert.equal(watch.pending(), false, 'one millisecond late: the stage forgot the number too');
+    watch.note(press('1'));
+    watch.note(press('ArrowRight'));
+    assert.equal(watch.pending(), true, 'another key leaves the number, as on the stage');
+    watch.note(press('Enter', { digitsPending: true }));
+    assert.equal(watch.pending(), false, 'Enter used the number');
+  });
+
+  test('digits that are not the stage\'s never open the window', () => {
+    // Mutation: noting every forwarded digit (ignoring `prevent`) turns this red.
+    const watch = createDigitWatch(() => 5_000);
+    watch.note(press('1', { mode: 'play', keys: undefined }));
+    watch.note(press('0', { mode: 'edit', keys: undefined }));
+    watch.note(press('4', { ctrl: true }));
+    watch.note(press('5', { editable: true }));
+    watch.note(press('6', { composing: true }));
+    assert.equal(watch.pending(), false);
   });
 });
 

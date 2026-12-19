@@ -198,7 +198,13 @@ test('bridge e2e: real bridge in a sandboxed blob frame under the guest CSP', { 
   // Present mode (Phase 3 §9, AD-10). Play forwards no present key and keeps the frame's default.
   assert.deepEqual(pick(r.playArrow, ['forwarded', 'prevented']), { forwarded: 'none', prevented: false });
   const presentKeys = r.presentKeys as Record<string, { forwarded: string; prevented: boolean }>;
+  // Pressed on the document body (nothing Enter activates there), so Enter is the stage's too.
   for (const [key, seen] of Object.entries(presentKeys)) assert.deepEqual(pick(seen, ['forwarded', 'prevented']), { forwarded: key, prevented: true }, `present ${JSON.stringify(key)}`);
+  assert.deepEqual(pick(r.presentEnterOnLink, ['forwarded', 'prevented']), { forwarded: 'Enter', prevented: false }, 'Enter on a link keeps its default');
+  assert.deepEqual(pick(r.presentEnterOnButton, ['forwarded', 'prevented']), { forwarded: 'Enter', prevented: false }, 'Enter on a button keeps its default');
+  assert.deepEqual(pick(r.presentEnterInShadow, ['forwarded', 'prevented']), { forwarded: 'Enter', prevented: false }, 'a button inside an open shadow root too');
+  assert.deepEqual(pick(r.presentSpaceOnButton, ['forwarded', 'prevented']), { forwarded: ' ', prevented: true }, 'Space stays the stage\'s "next"');
+  assert.deepEqual(pick(r.presentNumberEnterOnLink, ['forwarded', 'prevented']), { forwarded: 'Enter', prevented: true }, 'a number then Enter jumps, link or not');
   assert.deepEqual(pick(r.presentShiftSpace, ['forwarded', 'shift', 'prevented']), { forwarded: ' ', shift: true, prevented: true });
   assert.deepEqual(pick(r.presentCtrlArrow, ['forwarded', 'prevented']), { forwarded: 'ArrowRight', prevented: false }, 'Ctrl combinations stay the browser\'s');
   assert.deepEqual(pick(r.presentNotABridgeKey, ['forwarded', 'prevented']), { forwarded: 'none', prevented: false });

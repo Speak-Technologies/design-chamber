@@ -95,6 +95,9 @@ export const createFrameMessageHandler = (ctx: WallContext, deps: FrameMessageDe
         return;
       }
       case 'key':
+        // The wall's own keydown leaves every Ctrl or Cmd combination to the browser and the host
+        // (Ctrl+P is print, Ctrl+0 and Ctrl+= are zoom); a key forwarded from a frame follows the same rule.
+        if (message.ctrl || message.meta) return;
         // Space is a hold-to-pan key on the wall itself; a frame only sends key-down, so it would stick.
         if (message.key !== ' ') deps.shortcut(message.key, message.shift);
         return;

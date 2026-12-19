@@ -15,7 +15,7 @@ import {
   type BridgeMode,
   type PresentKeys,
 } from '../../shared/bridge-protocol.ts';
-import { PRESENT_SWIPE_MAX_MS, PRESENT_SWIPE_MIN_PX } from '../../shared/limits.ts';
+import { PRESENT_DIGITS_MS, PRESENT_SWIPE_MAX_MS, PRESENT_SWIPE_MIN_PX } from '../../shared/limits.ts';
 
 /** What the bridge does with one keydown. */
 export type KeyDecision =
@@ -32,6 +32,10 @@ export type KeyInput = {
   keys: PresentKeys | undefined;
   /** The event's real target is a text field, a select or an editable element. */
   editable: boolean;
+  /** The event's real target is something Enter activates: a link, a button, a summary, or a button, link, menu item or tab role. */
+  activatable: boolean;
+  /** Present: a plain digit left this frame within `PRESENT_DIGITS_MS`, so Enter finishes "a number then Enter". */
+  digitsPending: boolean;
   ctrl: boolean;
   meta: boolean;
   alt: boolean;
@@ -56,15 +60,40 @@ const isBridgeKey = (key: string, set: readonly BridgeKey[]): key is BridgeKey =
  *   Space would scroll it), unless Ctrl, Cmd or Alt is held: those combinations stay the browser's
  *   and the system's, and are forwarded for the page to ignore or use;
  * - present with `scroll` (a page design) forwards only Esc and H, so Space, Page Up/Down, Home and
- *   End scroll the page natively.
+ *   End scroll the page natively;
+ * - Enter on a link or button of the design keeps its default, so a keyboard presenter can follow a
+ *   prototype's link or press its button. It is still forwarded (the stage ignores Enter with no
+ *   number typed). Only while a number is being typed does Enter belong to the stage and get
+ *   prevented, so "3 then Enter" jumps even with a button focused. Space stays the stage's "next".
  */
 export const keyDecision = (input: KeyInput): KeyDecision => {
   if (input.composing) return { action: 'none' };
   if (input.editable) return input.mode === 'present' && input.key === 'Escape' ? { action: 'leave-field' } : { action: 'none' };
   const set = forwardedKeys(input.mode, input.keys);
   if (!isBridgeKey(input.key, set)) return { action: 'none' };
-  const prevent = input.mode === 'present' && input.keys !== 'scroll' && !input.ctrl && !input.meta && !input.alt;
-  return { action: 'forward', key: input.key, prevent };
+  const sequenceKey = input.mode === 'present' && input.keys !== 'scroll' && !input.ctrl && !input.meta && !input.alt;
+  const designsEnter = input.key === 'Enter' && input.activatable && !input.digitsPending;
+  return { action: 'forward', key: input.key, prevent: sequenceKey && !designsEnter };
+};
+
+/**
+ * The frame's view of the stage's "a number then Enter" buffer (`present-keys.ts` `pushDigit`), so
+ * Enter on a focused link can be left to the link unless a number is under way. A plain digit the
+ * frame forwarded in present sequence mode opens the same `PRESENT_DIGITS_MS` window the stage
+ * uses; Enter or the window running out closes it. Digits typed on the stage itself never reach the
+ * frame: then Enter on a focused link both follows it and lets the stage jump.
+ */
+export const createDigitWatch = (now: () => number): { note: (decision: KeyDecision) => void; pending: () => boolean } => {
+  let at = Number.NEGATIVE_INFINITY;
+  return {
+    /** After each keydown's decision. A digit is prevented exactly when it is a plain key in present sequence mode. */
+    note: (decision) => {
+      if (decision.action !== 'forward') return;
+      if (decision.key === 'Enter') at = Number.NEGATIVE_INFINITY;
+      else if (decision.prevent && /^[0-9]$/.test(decision.key)) at = now();
+    },
+    pending: () => now() - at <= PRESENT_DIGITS_MS,
+  };
 };
 
 /**

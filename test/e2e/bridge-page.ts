@@ -46,7 +46,9 @@ const DESIGN = `<!doctype html>
   <form id="form" action="https://example.com/post"><input id="field" name="q"><button>Send</button></form>
   <div id="editable" contenteditable="true">Notes</div>
   <div id="carousel" style="overflow-x:auto;width:200px"><div style="width:800px;height:20px"></div></div>
+  <div id="shadow-host"></div>
 </main>
+<script>document.getElementById('shadow-host').attachShadow({ mode: 'open' }).innerHTML = '<button id="inner">Inside</button>';</script>
 <div id="bottom" style="position:absolute;top:2400px;height:10px;width:10px"></div>
 <script>
   addEventListener('message', function (event) {
@@ -55,9 +57,9 @@ const DESIGN = `<!doctype html>
     if (d.action === 'click') { document.querySelector(d.selector).click(); report(location.protocol); }
     if (d.action === 'submit') { document.getElementById('form').requestSubmit(); report(location.protocol); }
     if (d.action === 'key') {
-      var target = d.inInput ? document.getElementById('field') : d.on ? document.querySelector(d.on) : document.body;
+      var target = d.inInput ? document.getElementById('field') : d.inShadow ? document.getElementById('shadow-host').shadowRoot.getElementById('inner') : d.on ? document.querySelector(d.on) : document.body;
       if (d.focus) target.focus();
-      var kept = target.dispatchEvent(new KeyboardEvent('keydown', { key: d.key, bubbles: true, cancelable: true, ctrlKey: !!d.ctrl, shiftKey: !!d.shift }));
+      var kept = target.dispatchEvent(new KeyboardEvent('keydown', { key: d.key, bubbles: true, cancelable: true, composed: true, ctrlKey: !!d.ctrl, shiftKey: !!d.shift }));
       report({ prevented: !kept, active: document.activeElement ? document.activeElement.id : null });
     }
     if (d.action === 'pointer-flood') {
@@ -306,6 +308,14 @@ const run = async (): Promise<void> => {
   const presentKeys: Record<string, unknown> = {};
   for (const key of ['ArrowRight', 'ArrowLeft', 'PageDown', 'Home', 'End', ' ', 'Enter', '5', 'h', 'Escape', 'p']) presentKeys[key] = await pressKey(key);
   results.presentKeys = presentKeys;
+  // Enter on a link or button of the design keeps its default (still forwarded); with a number being typed it is the stage's.
+  await pressKey('Enter'); // closes the number window the '5' above opened
+  results.presentEnterOnLink = await pressKey('Enter', { on: '#to-pricing' });
+  results.presentEnterOnButton = await pressKey('Enter', { on: '#goto' });
+  results.presentEnterInShadow = await pressKey('Enter', { inShadow: true });
+  results.presentSpaceOnButton = await pressKey(' ', { on: '#goto' });
+  await pressKey('2');
+  results.presentNumberEnterOnLink = await pressKey('Enter', { on: '#to-pricing' });
   results.presentShiftSpace = await pressKey(' ', { shift: true });
   results.presentCtrlArrow = await pressKey('ArrowRight', { ctrl: true });
   results.presentNotABridgeKey = await pressKey('a');

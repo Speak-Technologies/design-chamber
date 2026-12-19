@@ -31,7 +31,7 @@ import { elementText, openingTag, resolveAnchor } from './anchor.ts';
 import { editProbeOf } from './edit-probe.ts';
 import { readInit } from './init.ts';
 import { classifyGoto, classifyLink, type LinkAction } from './links.ts';
-import { createThrottle, dragHasFiles, keyDecision, scrollsSideways, swipeOf, type TouchPoint } from './present.ts';
+import { createDigitWatch, createThrottle, dragHasFiles, keyDecision, scrollsSideways, swipeOf, type TouchPoint } from './present.ts';
 import { buildSelector, tagNameOf } from './selector.ts';
 import { installStorage } from './storage-shim.ts';
 
@@ -53,6 +53,18 @@ const isEditable = (event: Event): boolean => {
   if (!(origin instanceof Element)) return false;
   if (origin instanceof HTMLElement && origin.isContentEditable) return true;
   return origin.closest(EDITABLE) !== null;
+};
+
+/**
+ * What Enter activates natively, or by ARIA promise: Present leaves Enter on these to the design.
+ * Every `input` (button, submit, checkbox and radio types included) is already `EDITABLE`, so its keys never leave the frame.
+ */
+const ACTIVATABLE = 'a[href], area[href], button, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"]';
+
+/** The event's real target (through an open shadow root, as `isEditable`) is something Enter activates. */
+const isActivatable = (event: Event): boolean => {
+  const origin = event.composedPath()[0] ?? event.target;
+  return origin instanceof Element && origin.closest(ACTIVATABLE) !== null;
 };
 
 const start = (init: BridgeInit): void => {
@@ -320,8 +332,20 @@ const start = (init: BridgeInit): void => {
     { passive: false, capture: true },
   );
 
+  const digits = createDigitWatch(() => Date.now());
   const decide = (event: KeyboardEvent): ReturnType<typeof keyDecision> =>
-    keyDecision({ key: event.key, mode, keys, editable: isEditable(event), ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey, composing: event.isComposing });
+    keyDecision({
+      key: event.key,
+      mode,
+      keys,
+      editable: isEditable(event),
+      activatable: isActivatable(event),
+      digitsPending: digits.pending(),
+      ctrl: event.ctrlKey,
+      meta: event.metaKey,
+      alt: event.altKey,
+      composing: event.isComposing,
+    });
 
   // ---- Present: activity, so the page shows its auto-hidden bar (§9) ----
   const activityAllowed = createThrottle(PRESENT_ACTIVITY_THROTTLE_MS, () => Date.now());
@@ -335,6 +359,7 @@ const start = (init: BridgeInit): void => {
     (event) => {
       activity();
       const decision = decide(event);
+      digits.note(decision);
       if (decision.action !== 'forward') return;
       if (decision.prevent) event.preventDefault();
       post({ type: 'key', key: decision.key, ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey });
