@@ -11,8 +11,13 @@ pinned style, image-model pictures are ordinary pictures; first release W1 with 
 
 This design **conforms to the Artifact type contract** (`documentation/specs/phase-4-library-and-canvas-technical.md`
 §A, commit 6f0c8a0): the whiteboard is an `artifact-json` type, its folder never holds `design.json`, `index.html`,
-`screens/` or `.chamber/state.json`, its routes live under `/whiteboards/:slug/...`, its UI under `src/ui/whiteboard/**`.
-Two small contract amendments are requested in §3.3.
+`screens/` or `.chamber/state.json`, its routes live under `/whiteboards/:slug/...` (and the type-named root prefixes
+`/board-templates`, `/whiteboard-imports`), its UI under `src/ui/whiteboard/**`. The contract adopted this design's
+amendments in its §A.11 (commit 6e376ff) and fixed the order between lanes in its §V; §3.3 records how each was settled.
+Owner decisions of 2026-12-19 (`docs/BRIEF.md`, "Whiteboard (technical answers)"): own drawing engine; media in
+versions by the AD-11 order (clone, else hard link with read-only marking, else copy, else by reference); agent embeds
+do not ship until OpenChamber isolates embedded frames (built-in widgets ship); an embed reads only a text summary of
+its board page, only after the user ticks "Let this embed read the board".
 
 House style follows `phase-3-technical.md`: numbered decisions (AD-n), then contracts, modules, threat model, tests and
 work packages. No production code: shapes and pseudocode only. Amendments to the requirement spec are in §23.
@@ -30,7 +35,7 @@ work packages. No production code: shapes and pseudocode only. Amendments to the
 | W5 | Group, lock, tidy, align, snapping, find and replace, item links, nested pages, link cards, minimap, design system row | `src/ui/model/board/**`, `src/shared/board/find.ts` | none new |
 | W6 | Templates, export PNG/PDF/SVG/Board ZIP, Board ZIP import, copy, Present | Phase 3 job kinds, `src/service/whiteboard/export/**`, ZIP reader | writes, ZIP parsing |
 | W7 | Illustrations with layers, pinned style | `src/shared/board/vector.ts` (path grammar) | parsing agent vectors |
-| W8 | Built-in widgets; agent embeds behind a host-isolation gate | `src/ui/whiteboard/widgets/**`, embed render route | sandbox, bridge |
+| W8 | Built-in widgets; agent embeds only once OpenChamber isolates embedded frames (owner decision) | `src/ui/whiteboard/widgets/**`, embed render route | sandbox, bridge |
 | W9 | Mermaid flowchart and mind map, Markdown outline import | `src/shared/board/import/**` | parsing |
 
 **Data flow.** The agent writes `artifact.json`, then `board.json` (and files in `assets/`) → the watcher emits a
@@ -39,7 +44,9 @@ pure parser, rebases the user's unsaved operations onto it and draws it with the
 become item-level operations sent to `POST /whiteboards/:slug/board/patch` (version first, compare-and-swap, own-write
 recorded, hand changes logged) → the next ask, comment send or fix carries the board-changes block to the linked chat.
 
-New routes: **24** (owner `P4W`; W1 needs 3, W2 adds 10, W6 adds 7, W8 adds 4). New dependencies: **none**. New
+New routes: **24** (owner `P4W`; W1 needs 3, W2 adds 10, W6 adds 7, W8 adds 4), registered last of the Phase 4 lanes:
+**148 → 172** (contract §V.1). Release: the whiteboard is **Phase 4 release 3** (W1, W4 and playbook PB-4a), after
+Release 1 (foundation) and beside Release 2 (free canvas) in build, shipped after it (contract §V.4). New dependencies: **none**. New
 manifest key: the `/board` slash command when W1 ships (owner accepted the playbook's name) (main agent, contract A.6). `design.json`: untouched.
 
 ---
@@ -434,8 +441,9 @@ files** (board ⋯) moves files no item references to `<root>/.trash` with Undo.
 the media in `assets/` past `BOARD_MEDIA_BYTES_MAX` (250 MB) or `BOARD_MEDIA_FILES_MAX` (800). Media the agent adds past a
 cap does not break the board (§23 A3): it is a check finding, uploads are refused, and the versions note below applies.
 
-**Versions keep media without copying.** For a whiteboard (`VersionTarget.mediaRule = 'link'`, a contract
-`VersionTarget` field added by this design, §3.3), tracked files that are media (by `assets/` + picture or video type)
+**Versions keep media without copying.** The whiteboard adapter declares `versions: { mediaRule: 'link' }`, which the
+registry carries into `VersionTarget.mediaRule` (contract A.4, A.11 item 2; implemented in `versions.ts` by W2 after
+WP-L1 lands `VersionTarget`). For such a target, tracked files that are media (by `assets/` + picture or video type)
 and at least `MEDIA_LINK_MIN_BYTES` (256 KiB) are stored in `.versions/objects/<aa>/<sha>` by, in order:
 1. **Clone**: `copyFile(src, tmp, COPYFILE_FICLONE_FORCE)` then rename into place. Zero extra bytes and safe if the
    asset is later overwritten (copy on write). Works on APFS (macOS), Btrfs and XFS (Linux) and ReFS.
@@ -460,11 +468,14 @@ gone is reported: "2 pictures in this version were deleted since, so they couldn
 (`unlink` of a linked object drops one link).
 
 Why: the owner wants 250 MB of media with versions that do not copy it. Clone and hard link are the only ways a file can
-be in two places at no cost; read-only is the price of a hard link, and only on disks without cloning (Q-W1).
+be in two places at no cost; read-only is the price of a hard link, and only on disks without cloning. **Owner
+decision** (Q-W1, the recommended answer): read-only marking accepted. `docs/BRIEF.md` words it "marked read-only on
+disks that cannot hard-link"; the order above (read-only exactly when a hard link is used, because cloning is
+unavailable) is what the contract adopted (§A.11, "Not settled") and what this design builds.
 
 ### AD-12 Media in the guest: reads, previews, posters, playback
 
-**Upload** (W2). Disk-backed, chunks in any order: `POST /whiteboards/:slug/media-uploads { name, bytes }` checks the
+**Upload** (W2; kept as the board's own routes by the contract, §A.11 item 9). Disk-backed, chunks in any order: `POST /whiteboards/:slug/media-uploads { name, bytes }` checks the
 name, the declared size against the caps and free disk (`fs.statfs`, bytes + 64 MB), and answers `{ uploadId,
 chunkBytes: 45_000 }`; the guest sends `PUT .../:uploadId/:index { data: base64 }` with up to `MEDIA_UPLOAD_PARALLEL` (4)
 in flight, each written at its offset into `.chamber/media-staging/<uploadId>.part`; `POST .../finish` sniffs the
@@ -735,10 +746,15 @@ existing render bundler (`GET /whiteboards/:slug/embed?id` + chunk route). New b
 sent on start and on change (throttled to 2 per second), only when the user ticked "Let this embed read the board"
 (remembered per embed in view state). No frame → page message carries a write; the only frame → page messages are the
 existing `ready`, `size` and a new `pong`. **Watchdog**: the page posts `ping` every 2 s; no `pong` for 6 s removes the
-iframe and shows "This embed was stopped because it stopped responding." **Gate**: this only works if OpenChamber runs
-sandboxed frames in their own process (otherwise a busy loop in the embed freezes our document and the watchdog with
-it). W8's agent-embed part ships only after the folder-install check in §15 shows an embed's `while (true) {}` leaves the
-board responsive (Q-W2). Export and Present show the embed's snapshot or a labelled placeholder.
+iframe and shows "This embed was stopped because it stopped responding." **Owner decision** (Q-W2): agent embeds do
+not ship until OpenChamber isolates embedded frames, because otherwise a busy loop in the embed freezes our document
+and the watchdog with it. W8 ships the built-in widgets; the agent-embed half (routes 22 to 24, the bridge messages)
+stays unbuilt until the §15 check shows an embed's `while (true) {}` leaves the board responsive. Until then an `embed`
+item draws as a labelled placeholder ("Embed: <id>. Embeds made by the agent can't run in this version.") and its
+`snapshot` when there is one. **Owner decision** (Q-W3): the summary is text only (item type, text, colour name,
+position and section of that board page; never pictures, media bytes, comments, other pages or the linked chat), sent
+only after the user ticks "Let this embed read the board". Export and Present show the embed's snapshot or a labelled
+placeholder.
 
 ### AD-24 Imports (W9)
 
@@ -775,21 +791,23 @@ editor's canvas backend is not involved, so "the editor is host code" does not m
 Checks badge (`POST /designs/:slug/checks/run`, contract dispatch) runs the same engine in-process and writes the same
 `check.json`.
 
-**Contract gap, closed with the playbook's adapter extension.** The contract names `check?: CheckAdapter` (contract
-A.4) without a shape; the playbook's PB-0 adds `lookParts(dir): Promise<LookPart[]>` and `renderTrusted(dir, signal,
-part?: LookPart)` to the adapter. This design uses that pair for every board picture, the check's and the look's, and
-asks the contract owner (§3.3 item 3) for the smallest check shape on top:
+**The contract's adapter, as the whiteboard fills it** (contract A.4 `ArtifactAdapter` and `CheckAdapter`, adopted
+from this design and extended for Data, §A.11 item 3). The engine dispatch (static, plan, render each part, optional
+inspect, `check.json`) is generic and built once by WP-L1; W1-C adds the whiteboard's adapter and report text only.
+
+| Member | The whiteboard's answer |
+|---|---|
+| `check.static(dir, signal)` | the static pass below (step 1); runs without Chrome |
+| `check.plan(dir, signal, only)` | `only === null`: the parts of "Which pictures" below. `only` given (`dc check --screen`, `design_check` `screens`): `{ refused: "screens is for a canvas. To look closer at a whiteboard use dc look (design_look) with page:, section: or item:." }`, which the engine prints and exits 2 |
+| `check.inspect(part, page, signal)` | present: awaits `document.fonts.ready` in the isolated world, then one capture clipped to the part's pixel box; returns `{ findings: [], docHeight: part height, pngs: [path] }`. Declared so a picture is never taken before the embedded fonts load (an absent `inspect` captures at once) |
+| `renderTrusted(dir, signal, part?)` | no part: page 1 fit at `THUMB_WIDTH` (thumbnail); a part: the SVG of that region (step 3) |
+| `lookParts(dir, signal)` | board pages and top-level sections (`dc look` with no target picks the first board page) |
+| `versions` | `{ mediaRule: 'link' }` (AD-11) |
 
 ```ts
-type CheckAdapter = {
-  /** Files only, no browser; bounded by CHECK_STATIC_BUDGET_MS. */
-  static: (dir: string, signal: AbortSignal) => Promise<{ findings: CheckFindingData[] }>;
-  /** The parts the check pictures (drawn with renderTrusted(dir, signal, part)), plus what caps left out. */
-  plan: (dir: string, signal: AbortSignal) => Promise<{ parts: LookPart[]; skipped: number; notes: CheckFindingData[] }>;
-};
-// The whiteboard's LookPart (the name and the envelope are PB-0's; to conform when PB-0 lands):
-type BoardLookPart = { type: 'whiteboard'; kind: 'page' | 'section' | 'area' | 'item' | 'items' | 'region';
-  page: string; id?: string; ids?: string[]; region: Rect; scale: number; tile: number | null; label: string };
+// The whiteboard's LookPart, inside the contract's envelope `{ type: ArtifactTypeId; label: string } & JsonObject`:
+type BoardLookPart = { type: 'whiteboard'; label: string; kind: 'page' | 'section' | 'area' | 'item' | 'items' | 'region';
+  page: string; id?: string; ids?: string[]; region: Rect; scale: number; tile: number | null };
 ```
 
 **Pipeline** (`src/service/whiteboard/check.ts`, engine shell unchanged apart from dispatch):
@@ -802,9 +820,10 @@ type BoardLookPart = { type: 'whiteboard'; kind: 'page' | 'section' | 'area' | '
    network-blocked memory document of `src/service/check/render.ts:4`), **one document per picture**:
    `<!doctype html>` + a `<style>` holding `@font-face` rules with the four faces as `data:` URLs and the background, +
    the SVG of only the items whose bounds meet the picture's region (spatial index, AD-13), `viewBox` = the region.
-   CSP: the contract's render-trusted policy plus `font-src data:` (§3.3 item 1). Viewport set to the picture's pixel
-   size at device scale 1; the engine awaits `document.fonts.ready` through CDP `Runtime.evaluate` (the page itself
-   runs no script); `Page.captureScreenshot` PNG. Pictures over 16 MP are never planned (the plan tiles instead).
+   CSP: the committed `TRUSTED_DOCUMENT_CSP` (`src/service/check/render.ts:75-84`: `script-src 'none'`, `img-src data:`,
+   `font-src data:`, `connect-src 'none'`), which the contract uses for every `render-trusted` document (§A.11 item 1).
+   Viewport set to the picture's pixel size at device scale 1; the adapter's `inspect` awaits `document.fonts.ready`
+   in the isolated world (the page itself runs no script) and captures the PNG. Pictures over 16 MP are never planned (the plan tiles instead).
 4. **Media in pictures**: pictures from `.chamber/media-previews/<sha>-2048.webp` as `data:` URLs; a missing preview is
    made in the same browser session (load the original as a `data:` URL into a fixed `<img>` page, capture WebP at 2048)
    and written to the cache atomically (keyed by sha, so a concurrent service write of the same key is harmless);
@@ -902,8 +921,9 @@ item ids and the line):
 Palette pairs that ship are tested to pass contrast in both renderings (a test over `scene/look.ts`), so
 `board-contrast` fires only on custom colours and `token:` colours.
 
-**`check.json`** (existing `CheckReport`, `src/shared/types.ts:670`, additive at T0): `kind` widens to the contract's
-type id (to conform with the contract's `ArtifactTypeId` when it is written); `render.artboards` stays `[]` for a board;
+**`check.json`** (existing `CheckReport`, `src/shared/types.ts:670`): `kind` is widened to `DesignKind | 'data' |
+'whiteboard'` by the contract's T0 (`P4L`, §A.11 item 4), not by this design; W-T0 adds the fields below.
+`render.artboards` stays `[]` for a board;
 `render.board?: { pictures: BoardPictureRecord[] }` (the `--json` record above); `CheckFindingData` gains `board?: {
 page: string; ids: string[]; section?: string; line?: number }` (ids ≤ 20, validated by `BOARD_ID_PATTERN` when read
 back, like `CheckParams`' id rule). `screen` holds the board page id, `viewport` is `null`.
@@ -962,17 +982,18 @@ when W1 with W4 ships.
 `src/service/whiteboard/adapter.ts`: `summarize` (AD-21), `scaffold` (AD-3), `parseAnchor` (AD-20), `renderTrusted`
 (AD-21), `check` (AD-26), `lookParts` (AD-26, PB-0 interface). No `fileClass` override (AD-3). Type-specific routes under `/whiteboards/:slug/...` (§5).
 
-### 3.3 Contract amendments requested (for the contract owner; the rest conforms)
+### 3.3 Contract amendments: how each was settled (contract §A.11, commit 6e376ff)
 
-1. **`render-trusted` CSP gains `font-src data:`** for types whose trusted render embeds their own fonts. Without it the
-   thumbnail and check pictures fall back to system fonts and the widths of AD-2 no longer match.
-2. **`VersionTarget` gains `mediaRule?: 'link'`** (AD-11), so a type can store large media objects by clone or hard link
-   and keep them out of the 100 MB snapshot cap. Default absent: today's behaviour for every other type.
-3. **`CheckAdapter` gets a shape** (AD-26: `static` and `plan` returning `LookPart[]`, drawn by the playbook PB-0's
-   `renderTrusted(dir, signal, part)`). The contract names the adapter but does not define it; Data needs the same two
-   steps, so the shape belongs in the contract.
-4. ~~§K Types line~~: settled by the playbook (§E item 1): the chooser's type lines replace §K's list. Nothing to
-   request.
+| This design asked | Settled as | Effect here |
+|---|---|---|
+| `font-src data:` for trusted renders | the committed `TRUSTED_DOCUMENT_CSP` (`render.ts:75-84`) for every `render-trusted` document (§A.11 item 1) | AD-21, AD-26 cite that constant |
+| `VersionTarget.mediaRule: 'link'` | adopted as written in AD-11; the adapter opts in with `versions: { mediaRule: 'link' }`; implemented in `versions.ts` by W2 after WP-L1 (§A.11 item 2) | AD-11 |
+| A `CheckAdapter` shape | adopted and extended: `plan(dir, signal, only)` may answer `{ refused }`, optional `inspect(part, page, signal)` on today's `InspectPage`; the engine dispatch is generic (WP-L1) (§A.11 item 3) | AD-26: the `screens` refusal is `plan`'s answer, `inspect` waits for fonts; W1-C writes no engine or plugin code |
+| `CheckReport.kind` widened | one field, `DesignKind \| 'data' \| 'whiteboard'`, widened by the contract's T0 (§A.11 item 4) | W-T0 adds only `render.board` and `CheckFindingData.board` |
+| Create from the New dialog and `/board` | `ChipBody.kind` widened to `DesignKind \| 'data' \| 'whiteboard'` by the contract's T0; `POST /chip` creates the item then the chip with `/board`'s text (§A.11 item 7, A.4 Create) | W1-B supplies `scaffold` and W1-G the attached text; no whiteboard create route |
+| Root routes with no item | type-named root prefixes allowed (§A.11 item 8, A.4 Routes) | `/board-templates`, `/whiteboard-imports` stand |
+| Media uploads | the whiteboard keeps its own positional, parallel routes staged inside the board, so a finished file is renamed into `assets/` on the same volume (§A.11 item 9); design media and system files use Data's disk staging with `purpose: 'media'` instead | AD-12 unchanged |
+| §K Types line | the playbook's chooser lines replace §K (playbook §E item 1) | §14.1 |
 
 ---
 
@@ -1038,7 +1059,8 @@ upload's chunk count; `rel` passes `isSafeRel` and the first-segment rule.
 Generic routes the whiteboard uses through contract dispatch (no change to their keys): detail, rename, trash,
 versions (list, create, diff, restore), comments (create, update, delete, mark-sent), checks (get, run), thumbnail,
 prompt (`purpose: 'ask' | 'revision' | 'checks' | 'continue'`), hand-edits clear, reveal, memberships, export jobs
-(new kinds, §6). Route count: 118 + the contract's own + **24**; `test/shared/api.test.ts` gains a `P4W` block (24 routes,
+(new kinds, §6). Route count (contract §V.1): 118 today, 125 after the contract's T0, 148 after T0-D, **172 after
+W-T0**; W-T0 bumps the asserted total by 24 from whatever the file holds; `test/shared/api.test.ts` gains a `P4W` block (24 routes,
 params `:slug`, `:uploadId`, `:index`, `:templateId`). T0 registers all 24 as stubs answering `ApiError('internal', 'Not
 built yet.')` and slices replace them.
 
@@ -1083,7 +1105,8 @@ Changed existing types (T0): `ExportKind` gains `'board-png' | 'board-pdf' | 'bo
 `{ kind: 'board-zip'; slug }`, `{ kind: 'board-import'; importId }`; `ChangeEvent` gains `writer?: string`
 (`/^w_[A-Za-z0-9]{8,24}$/`) and `sha?: string`; `HandEdit` gains the `board` kind (AD-20); `PromptBody` gains `board?: {
 page; ids; area? }`; `ChangeKind` unchanged. Every body is validated in its route with strict keys and lengths from
-`limits.ts`, never trusted from the guest's types.
+`limits.ts`, never trusted from the guest's types. Not W-T0's (the contract's T0 widens them, §V.1): `ChipBody.kind`
+and `CheckReport.kind`. W-T0 adds the board `ExportKind` values after T0-D's data kinds.
 
 ---
 
@@ -1252,7 +1275,7 @@ Rail at 320 px: Select, Hand, Sticky, Text, Draw, More tools, Ask the agent; at 
 
 **No change** to `ARTBOARD_SANDBOX` (`allow-scripts` only), the frame CSP, the srcdoc/blob feed or `frame-channel.ts`'s
 source and origin checks. The whiteboard editor is part of the panel and page guests (themselves host-sandboxed) and
-shows no design HTML. W1 to W7 add **no** bridge message. W8 adds, in `src/shared/bridge-protocol.ts`:
+shows no design HTML. W1 to W7 add **no** bridge message. W8's widgets add none. Agent embeds, once OpenChamber isolates embedded frames (owner decision), add these to `src/shared/bridge-protocol.ts`:
 
 | Message | Direction | Payload | Validation | Effect |
 |---|---|---|---|---|
@@ -1262,7 +1285,7 @@ shows no design HTML. W1 to W7 add **no** bridge message. W8 adds, in `src/share
 
 An embed can forge `pong` (staying alive is its own business) and nothing else new; it can never write the board, reach a
 route, read comments or see the token. The check, thumbnail and export renders are trusted HTML we compose with no
-agent markup and no script (contract render-trusted CSP + `font-src data:`).
+agent markup and no script (`TRUSTED_DOCUMENT_CSP`, `render.ts:75-84`).
 
 ---
 
@@ -1305,7 +1328,7 @@ second finish answers the first result); clean and undo by `undoId`; DELETE rout
 |---|---|---|
 | The OpenChamber user (panel and page, our code) | every route above through `serviceRequest`; the host bridge | nothing beyond the root and the export folder |
 | The chat agent (files only) | write `artifact.json`, `board.json`, `assets/**`, `embeds/**`; run `dc check`, `dc board` | reach a route, the token or the host bridge; make Design Chamber write anywhere |
-| An agent embed (sandboxed frame) | run its own script; read the board summary if allowed | everything else (§10) |
+| An agent embed (sandboxed frame; not shipped until frames are isolated) | run its own script; read the text summary of its board page after the user ticks "Let this embed read the board" | everything else (§10) |
 | Other local programs | write files in the folder (same as the agent) | as the agent |
 
 **The asset.** Our panel and page document can call every route and the host bridge (contract A.0 row 8). Anything
@@ -1584,7 +1607,7 @@ a board adds: "Look at these pictures from the last check: <paths>." (≤ 6 path
 | A canvas drawn from a `blob:` video is not tainted (poster `toBlob`) | first play | posters stay placeholders |
 | Media upload throughput (100 MB, 4 in flight) and read throughput | timing | raise `MEDIA_UPLOAD_PARALLEL` or keep the "ask the agent" hint |
 | Host storage holds a 256 KB draft | write and read back | draft off, memory only |
-| W8 gate: an embed running `while (true) {}` leaves the board responsive | scratch embed | agent embeds do not ship (Q-W2) |
+| W8 gate: an embed running `while (true) {}` leaves the board responsive | scratch embed | agent embeds stay unbuilt (owner decision) |
 | `fs.link` and `COPYFILE_FICLONE_FORCE` on NTFS, ext4, APFS, Btrfs, exFAT | snapshot a board with a video | the copy path with its cap (AD-11) |
 | Performance on a real five-year-old laptop at the reference board | W1 browser round | tune LOD thresholds |
 | `dc check` board pictures match the editor (wrapping, fonts, colours) on Windows, macOS and Linux | the reference board and the four guide examples, side by side with page screenshots | fix the metrics generator; `board-fonts-missing` path |
@@ -1684,7 +1707,7 @@ the host passes them; no middle-click paste.
 | `documentation/features/agent-instructions.md`, `agent-discovery.md` | `reference/whiteboard.md`, `examples/whiteboard-mindmap`, `/board`, `dc board` (the chooser lines are PB-2's) | backend (W1-G) |
 | `documentation/features/rendering-versions-export-thumbnails.md` | board thumbnails; W2 media in versions (clone, link, copy, read-only files); W6 board exports and Board ZIP | backend (W1-B, W2, W6) |
 | `documentation/features/phone.md` | the board on a phone | ui-ux (W1-E) |
-| `documentation/pages/library.md` | the Whiteboard type in New and the list | ui-ux (W1-E), to conform with the contract's library docs |
+| `documentation/pages/library.md` | the Whiteboard type in New and the list (after WP-L2's library docs) | ui-ux (W1-E) |
 | `documentation/known-issues.md` | downgrade line (contract A.5); any accepted 🟣 | qa-tester |
 | `documentation/README.md` | index entries for the new files | main agent |
 | `THIRD-PARTY.md` (new) | the four OFL fonts with licence links | backend (W1-A) |
@@ -1735,7 +1758,7 @@ All service and CLI tests run on a scratch root (`test/helpers/tmp-root.ts`); br
 | `test/cli/dc-board-check.test.ts` (W1-C, Chrome or skip) | with no service running: `dc check <board>` writes one PNG per page of the planned size; a large fixture adds section and area pictures; `--json` lists them with scales; `--screen` on a board exits 2 with its sentence; no browser: static findings and the `unavailable` sentence | write pictures outside `.chamber/check/`; skip the large-page rule |
 | `test/cli/dc-look-whiteboard.test.ts` (PB-4a, Chrome or skip) | `dc look <board> section:<id>`, `item:`, `items:`, `region:`, `--scheme dark` write pictures under `.chamber/look/` at scale ≥ 0.5 and ≤ 1,600 a side; no `check.json` change; no watcher event | draw the target at the overview scale |
 | `test/cli/dc-board.test.ts` | `dc board outline` and `show` on the reference board: caps, line numbers, unknown id sentence | no cap on lines |
-| `test/plugin/check-tool.test.ts` (changed, W1-C) | `screens` on a whiteboard is refused with its sentence | accept `screens` on a board |
+| `test/service/whiteboard/check.test.ts` (refusal case, W1-C) | `plan(dir, signal, ['home'])` answers `{ refused }` with the sentence; through the engine, `dc check <board> --screen home` exits 2 printing it | return parts for `only` |
 | `test/agent/whiteboard-guide.test.ts` (W1-G) | every `json` block in `rules/reference/whiteboard.md` wrapped into a board parses with `parseBoard`, places, and gets no error and no `board-overlap`, `board-far`, `board-connector-loose`, `board-text-clipped`; every item type it names exists in `schema.ts`; every `dc look` target it names parses with PB-4a's grammar; `examples/whiteboard-mindmap/board.json` passes the same; the `/board` text names `reference/whiteboard.md` | `placeMissing` ignores `in` on sections (the carousel's slides overlap) |
 | playbook B.5 tests (PB-2; not duplicated here) | the ten outline headings, ≤ 11,500 and ≤ 90,000 in total, no em dash, the doc ships only when the type does | as playbook B.5 |
 | `test/agent/board-prompts.test.ts` | the board-changes block wording and caps; ask text quotes item text read from the file, never from the request | take text from the request body |
@@ -1764,13 +1787,16 @@ work; Sonnet high for scoped and UI work; Fable for a second failed QA round). E
 
 ### WP-W-T0 Contracts and stubs (High | M)
 **Agent:** backend-developer (Opus high: WP0 interface files every lane builds on) through the main agent, who notifies
-every lane (`docs/SPEC.md` §14). **Depends on:** the contract's T0 (`ARTIFACT_TYPES`, registry, `classifyFolder`).
-**Files:** `src/shared/api.ts` (24 `P4W` routes and types, `ExportKind`, `PromptBody.board`), `src/shared/types.ts`
-(`ChangeEvent.writer`/`sha`, `HandEdit` `board`, `CheckCode` board codes, `CheckFindingData.board`, `CheckReport.kind`
-and `render.board`), `src/shared/limits.ts` (§7), `src/shared/board/schema.ts`, `src/service/routes/whiteboards.ts`,
-`whiteboard-media.ts`, `board-templates.ts`, `whiteboard-imports.ts` (stubs "Not built yet."), `src/guest/fake-services.ts`,
-`test/shared/api.test.ts`. **Acceptance:** the stubs answer through the real router with the bearer check; the type
-entry exists with `shipped: false`. **Docs:** none (no user-facing change).
+every lane (`docs/SPEC.md` §14). **Depends on:** the contract's T0 (`P4L`: `ARTIFACT_TYPES`, registry,
+`classifyFolder`, `ChipBody.kind`, `CheckReport.kind`) and, for the shared WP0 files, T0-D (contract §V.2 write order:
+contract T0 → PB-0 → T0-D → W-T0 in `limits.ts`, `api.ts`, `types.ts`, `artifact-types.ts`, `fake-services.ts`).
+**Files:** `src/shared/api.ts` (24 `P4W` routes and types, board `ExportKind` values after Data's, `PromptBody.board`),
+`src/shared/types.ts` (`ChangeEvent.writer`/`sha`, `HandEdit` `board`, `CheckCode` board codes, `CheckFindingData.board`,
+`render.board`), `src/shared/limits.ts` (section "Phase 4: whiteboard", §7), `src/shared/artifact-types.ts` (whiteboard
+entry, `shipped: false`), `src/shared/board/schema.ts`, `src/service/routes/whiteboards.ts`, `whiteboard-media.ts`,
+`board-templates.ts`, `whiteboard-imports.ts` (stubs "Not built yet."), `src/guest/fake-services.ts`,
+`test/shared/api.test.ts` (a `P4W` block; the asserted total 148 → **172**). **Acceptance:** the stubs answer through the
+real router with the bearer check; the type entry exists with `shipped: false`. **Docs:** none (no user-facing change).
 
 ### WP-W1-A Board core (High | L, split by files below)
 **Agent:** backend-developer (Opus high: the parser, merge and text layout decide data safety and what every surface
@@ -1790,13 +1816,14 @@ AD-21 summary and thumbnail; §19.2 patch and routes tests. **Docs:** `rendering
 ### WP-W1-C The agent sees the board (High | M) (owner addition)
 **Agent:** backend-developer (Opus high: the check, the CLI and the plugin are what the agent relies on; file writes
 under the root). **Depends on:** W1-A (`scene`, `svg-backend`, `placement`, `fonts`). Parallel with W1-B (disjoint
-files). **Files:** `src/shared/board/{picture-plan,check-rules}.ts`, `src/service/whiteboard/check.ts`, the engine
-dispatch in `src/service/check/engine.ts` (contract's change; this WP adds the whiteboard branch only), the
-adapter's `renderTrusted(dir, signal, part)` and `lookParts` for check parts (the PB-0 interface),
-`src/service/check/report-text.ts` (board text output, the `screens` refusal), `src/cli/dc.ts` (`dc board
-outline|show` only), `src/plugin/check-tool.ts` (the `screens` refusal only). **Acceptance:** AD-26 check pictures,
-findings and `check.json`, AD-5 `dc board`; §19 picture-plan, check-rules, check, dc-board-check, dc-board, check-tool
-rows. **Not in this WP:** `dc look`, `design_look` and their caps (playbook PB-3), whiteboard look targets (PB-4a).
+files); after WP-L1 (generic check dispatch) and, for `dc.ts` and `report-text.ts`, after PB-3 (contract §V.2).
+**Files:** `src/shared/board/{picture-plan,check-rules}.ts`, `src/service/whiteboard/check.ts` (the adapter's
+`check.static`, `check.plan` with its `only` refusal, `check.inspect`, `renderTrusted(dir, signal, part)`, `lookParts`),
+`src/service/check/report-text.ts` (board text output only), `src/cli/dc.ts` (`dc board outline|show` only). The engine
+is untouched beyond registration (WP-L1 builds the dispatch); `src/plugin/check-tool.ts` is untouched (the engine
+prints `plan`'s refusal). **Acceptance:** AD-26 check pictures, findings and `check.json`, AD-5 `dc board`; §19
+picture-plan, check-rules, check, dc-board-check, dc-board rows, and the `screens` refusal through the engine. **Not in
+this WP:** `dc look`, `design_look` and their caps (playbook PB-3), whiteboard look targets (PB-4a).
 **Docs:** `design-checks.md`.
 
 ### WP-W1-D Guest sync, undo, clipboard (High | M)
@@ -1807,7 +1834,7 @@ documents the behaviour).
 
 ### WP-W1-E Board editor UI (High | L, split: render and input; tools; chrome and notices)
 **Agent:** ui-ux-developer (Opus high: a new page and flow, a design direction, host code drawing agent data; loads the
-`frontend-design` skill). **Depends on:** W1-A, W1-D; the contract's `TypeView` mount. **Files:** `src/ui/whiteboard/**`
+`frontend-design` skill). **Depends on:** W1-A, W1-D; WP-L2 (the `TypeView` registry, contract §V.3). **Files:** `src/ui/whiteboard/**`
 (W1 list in §9), `src/ui/model/board/**`, `src/ui/components/icons.ts`, `src/ui/styles.css`, `test/ui/board/**`,
 `test/ui/visual/scenarios/whiteboard-*.mjs`. **Acceptance:** spec W1 acceptance criteria; AD-13 budgets met in the
 harness; AD-15, AD-18 (W1 subset), AD-19; rail 320 and 480, page, phone, light and dark. **Docs:** `features/whiteboard.md`,
@@ -1832,8 +1859,11 @@ grammar (the "See it" section names it). **Not in this WP:** the chooser lines (
 tests (PB-2), `see.md` (PB-1). **Acceptance:** AD-27 table rows owned by W1-G; §19.2 guide test; the playbook's
 `playbook-docs` test green with the whiteboard shipped. **Docs:** `agent-instructions.md`, `agent-discovery.md`.
 
-**First release = W1 (A to E, G) + W4 (A, B) + playbook PB-4a**, then qa-tester (Fable medium, the merge and check are
-high-stakes), then browser-tester (Sonnet high).
+**Whiteboard first release = Phase 4 release 3** (contract §V.4): W1 (A to E, G) + W4 (A, B) + playbook PB-4a, with
+`shipped: true` and `/board` flipped by the main agent. It ships after Release 1 (contract T0, L-1, PB-0 to PB-3, WP-K,
+S-A, S-D) and after Release 2 (free canvas) in release order, though it can be built in parallel with Release 2 once
+Release 1 is done; it may swap with Data's Release 4 if Data finishes first. Then qa-tester (Fable medium, the merge and
+check are high-stakes), then browser-tester (Sonnet high).
 
 ### Who owns the agent's view of a board (owner addition 2, aligned with the playbook's packages)
 
@@ -1852,44 +1882,44 @@ high-stakes), then browser-tester (Sonnet high).
 
 | WP | Agent and model (reason) | Files | Depends |
 |---|---|---|---|
-| W2 Media and tables | backend Opus high (uploads, sniffing, versions on disk); ui Sonnet high (media layer, tables) | `src/service/whiteboard/media/**`, `src/service/versions.ts` (media rule, after the contract's `VersionTarget`), routes 4 to 14, `src/guest/board/media-cache.ts`, `src/shared/board/table/**`, `src/ui/whiteboard/{media-layer,tools/table,tools/insert}.ts` | W1 shipped |
-| W3 Draw and full toolbar | backend Sonnet high (ink outline and recognition, pure); ui Sonnet high | `src/shared/board/ink/**`, `scene/shapes.ts` (all shapes), `src/shared/board/stickers.ts`, `src/ui/whiteboard/tools/{draw,eraser}.ts`, toolbar files | W1 |
-| W5 Organise | backend Sonnet high (`find.ts`, links); ui Sonnet high | `src/shared/board/find.ts`, `src/ui/model/board/{align,tidy}.ts`, `src/ui/whiteboard/{minimap,find-bar}.ts` | W1 |
-| W6 Templates, exports, import, Present | backend Opus high (ZIP reader, export jobs); ui Sonnet high | `src/service/whiteboard/{export/**,zip-read,templates}.ts`, routes 15 to 21, `src/shared/board/{present,templates/**}.ts`, `src/ui/whiteboard/{export-sheet,present,templates-strip}.ts` | W1, W2, Phase 3 WP-A2 and WP-C2 |
-| W7 Illustrations | backend Sonnet high (`vector.ts`); ui Sonnet high (layers panel); rules author (guide paragraph) | `src/shared/board/vector.ts`, `src/ui/whiteboard/tools/illustration.ts` | W1 |
-| W8 Widgets, then agent embeds | ui Sonnet high (widgets); backend Opus high (embed bundling, bridge messages; only after the Q-W2 gate) | `src/ui/whiteboard/widgets/**`, `src/service/whiteboard/embeds.ts`, routes 22 to 24, `src/shared/bridge-protocol.ts` (main agent sequences) | W1; gate §15 |
-| W9 Imports | backend Sonnet high (parsers) | `src/shared/board/import/**` | W1, W4 |
+| W2 Media and tables (release 6) | backend Opus high (uploads, sniffing, versions on disk); ui Sonnet high (media layer, tables) | `src/service/whiteboard/media/**`, `src/service/versions.ts` (the `mediaRule` implementation, after WP-L1's `VersionTarget`), routes 4 to 14, `src/guest/board/media-cache.ts`, `src/shared/board/table/**`, `src/ui/whiteboard/{media-layer,tools/table,tools/insert}.ts` | W1 shipped, WP-L1 |
+| W3 Draw and full toolbar (release 6; its shapes unblock the canvas's WP-C7) | backend Sonnet high (ink outline and recognition, pure); ui Sonnet high | `src/shared/board/ink/**`, `scene/shapes.ts` (all shapes), `src/shared/board/stickers.ts`, `src/ui/whiteboard/tools/{draw,eraser}.ts`, toolbar files | W1 |
+| W5 Organise (release 6) | backend Sonnet high (`find.ts`, links); ui Sonnet high | `src/shared/board/find.ts`, `src/ui/model/board/{align,tidy}.ts`, `src/ui/whiteboard/{minimap,find-bar}.ts` | W1 |
+| W6 Templates, exports, import, Present (release 7) | backend Opus high (ZIP reader, export jobs); ui Sonnet high | `src/service/whiteboard/{export/**,zip-read,templates}.ts`, routes 15 to 21, `src/shared/board/{present,templates/**}.ts`, `src/ui/whiteboard/{export-sheet,present,templates-strip}.ts` | W1, W2, Phase 3 WP-A2 and WP-C2 |
+| W7 Illustrations (release 7) | backend Sonnet high (`vector.ts`); ui Sonnet high (layers panel); rules author (guide paragraph) | `src/shared/board/vector.ts`, `src/ui/whiteboard/tools/illustration.ts` | W1 |
+| W8 Widgets (release 7); agent embeds only once OpenChamber isolates embedded frames (owner decision) | ui Sonnet high (widgets); backend Opus high (embed bundling, bridge messages), not started before the §15 check passes | `src/ui/whiteboard/widgets/**`; later `src/service/whiteboard/embeds.ts`, routes 22 to 24 (stubs until then), `src/shared/bridge-protocol.ts` (after T0-D's `open-part`, contract §V.2) | W1; agent embeds: the §15 check |
+| W9 Imports (release 7) | backend Sonnet high (parsers) | `src/shared/board/import/**` | W1, W4 |
 
 ### Order
 
 ```
-contract T0 ─► W-T0 ─► W1-A ─┬─► W1-B ─┬─► W1-D ─► W1-E ─► W4-B ─┐
-                             ├─► W1-C ─┼─► PB-4a (needs PB-3) ───┤
-                             ├─► W4-A ─┘                         ├─► QA ─► browser ─► first release
-                             └─► W1-G (needs PB-2, PB-4a grammar)┘
-playbook: PB-0 ─► PB-2, PB-3 ─► PB-4a
-first release ─► W2 ─► W6 ;  W3, W5, W7, W9 in parallel after the first release ;  W8 widgets any time after W1, agent embeds after the gate
+(contract §V.3, whiteboard branch)
+contract T0 (P4L) ─► T0-D (shared WP0 files) ─► W-T0 ─► W1-A ─┬─► W1-B ─► W1-D ─► W1-E (after WP-L2) ─► W4-B ─┐
+                                                             ├─► W1-C (after WP-L1) ─► PB-4a (after PB-3) ───┤
+                                                             ├─► W4-A ───────────────────────────────────────┤
+                                                             └─► W1-G (after PB-2, PB-4a grammar) ───────────┴─► QA ─► browser ─► release 3
+release 3 ─► W2 (after WP-L1), W3, W5 (release 6) ─► W6 (Phase 3 WP-A2, WP-C2), W7, W9, W8 widgets (release 7)
+agent embeds: only after OpenChamber isolates embedded frames (owner decision)
 ```
 
 ### Shared files (one writer at a time; the main agent sequences)
 
 | File | Writers, in order |
 |---|---|
-| `src/shared/{api,types,limits}.ts` | contract T0, then W-T0; later changes only through the main agent |
+| `src/shared/{api,types,limits}.ts`, `src/shared/artifact-types.ts` | contract T0 → PB-0 (`limits.ts` only) → T0-D → W-T0 (contract §V.2); later changes only through the main agent; `shipped: true` is the main agent's flip at release 3 |
 | `src/shared/board/ops.ts`, `rebase.ts` | W1-A, then W4-A (topic ops), W2 (cells, rows), W5 (move-to-page) |
-| `src/cli/dc.ts`, `src/service/check/report-text.ts` | playbook PB-3 (`look` verb, USAGE) and W1-C (`dc board`, board text), one at a time in the order they are ready; the main agent sequences |
-| `src/plugin/check-tool.ts` | W1-C (one refusal); PB-3 adds `look-tool.ts` beside it |
+| `src/cli/dc.ts`, `src/service/check/report-text.ts` | WP-K → WP-L1 (`dc` dispatch) → PB-3 → W1-C and WP-D1g, one at a time (contract §V.2) |
 | `src/shared/board/picture-plan.ts`, the whiteboard adapter | W1-C, then PB-4a |
-| `src/service/check/engine.ts` | the contract's dispatch WP, then W1-C (whiteboard branch) |
-| `src/service/routes/chat.ts` | W1-B; the Data design's prompt work is sequenced around it |
-| `src/service/versions.ts` | the contract's `VersionTarget` WP, then W2 |
-| `src/guest/fake-services.ts` | W-T0, then each slice's backend WP in turn |
-| `src/ui/main.ts` | the contract's `TypeView` registration; W1-E adds no entry code |
-| `src/ui/styles.css`, `src/ui/components/icons.ts` | W1-E, then later UI WPs in turn |
+| `src/service/check/engine.ts` | WP-L1 (generic dispatch) → WP-C1a → W1-C registers its adapter only (contract §V.2) |
+| `src/service/routes/chat.ts`, `src/shared/agent/rules-doc.ts` | WP-K → W1-B / W1-G (`/board`) and WP-D1f (`/data`), never at once → WP-D3 → WP-D5 (contract §V.2) |
+| `src/service/versions.ts` | WP-L1 (`VersionTarget`) → W2 (`mediaRule`) |
+| `src/guest/fake-services.ts` | contract T0 → T0-D → W-T0, then each slice's backend WP in turn |
+| `src/ui/main.ts`, `src/ui/types/registry.ts` | WP-L2 → W1-E and WP-D1e register their `TypeView` |
+| `src/ui/styles.css`, `src/ui/components/icons.ts` | WP-L2 → WP-C1b → W1-E and WP-D1e → later UI WPs in turn |
+| `src/shared/bridge-protocol.ts` | contract T0 → T0-D → W8's embed messages, only once agent embeds are unblocked |
 | `src/shared/agent/skill-doc.ts`, `guide.ts`, `instructions.ts` | playbook PB-2 only |
-| `src/shared/agent/rules-doc.ts` | W1-G (`/board`), the Data guidance WP (`/data`), never at once |
-| `scripts/build.mjs`, `package.json` | main agent (fonts copy, the `main.js` size test, the `/board` command) |
-| `rules/**` | the rules author |
+| `scripts/build.mjs`, `package.json` | main agent (fonts copy at W1-A, the `main.js` size test, `/board` with release 3) |
+| `rules/**` | the rules author only: PB-1 → W1-G and WP-D1f texts → PB-5 |
 
 ---
 
@@ -1900,12 +1930,12 @@ first release ─► W2 ─► W6 ;  W3, W5, W7, W9 in parallel after the first 
 | R-1 A merge bug loses the user's or the agent's work | High | Pure `rebase` with a test per table row; version first before every patch; nothing is dropped without a listed clash; qa on Fable |
 | R-2 Canvas text editing feels worse than a DOM editor | Medium | Editing is a DOM `contenteditable` (AD-15); the canvas only draws |
 | R-3 3,000 items too slow on older laptops | Medium | AD-13 culling, layers, LOD; harness budgets at CPU ×4; a real-laptop round in W1 |
-| R-4 Read-only assets surprise an agent or user (hard-link path) | Medium | Only on disks without cloning; the guide says never overwrite; Q-W1 |
+| R-4 Read-only assets surprise an agent or user (hard-link path) | Medium | Only on disks without cloning; the guide says never overwrite; owner accepted (Q-W1) |
 | R-5 Shaped scripts wrap differently from our metrics | Low | Fallback widths; check pictures use the same metrics, so the agent and the check agree; logged as a known issue if seen |
 | R-6 SKILL.md has 437 characters left today | Low | The playbook's budget (B.3) frees about 1,400; the whiteboard adds only its two chooser lines; the build fails loudly, never truncates |
-| R-7 The host runs embed frames in our process (a hang freezes the board) | Medium | W8 agent embeds gated on the §15 check (Q-W2) |
+| R-7 The host runs embed frames in our process (a hang freezes the board) | Low | Owner decision: agent embeds don't ship until frames are isolated (§15 check); widgets are host code |
 | R-8 Codecs missing on a platform | Low | `canPlayType` and the placeholder sentence; H.264 and AV1 and WebM accepted |
-| R-9 Contract drift (another architect) | Medium | Items marked "to conform"; §3.3 amendments sent to the contract owner |
+| R-9 Contract drift (another architect) | Low | The contract adopted this design's amendments (§A.11) and fixed the cross-lane order (§V); §3.3 records each |
 | R-10 Check pictures differ from the editor | Medium | One scene builder and one set of metrics for both; drift test; side-by-side browser round |
 | R-13 Visibility work split across two specs drifts | Medium | The ownership table above; PB-4a builds on W1-C's `picture-plan.ts`, never a second planner; the playbook's C.2 rows to update are listed in §24 |
 | R-11 100 MB uploads too slow through 45 KB chunks | Low | 4 in flight; measured in §15; "ask the agent to copy the file" hint |
@@ -1913,18 +1943,18 @@ first release ─► W2 ─► W6 ;  W3, W5, W7, W9 in parallel after the first 
 
 ---
 
-## 22. Owner questions (new in this design)
+## 22. Owner decisions (2026-12-19; `docs/BRIEF.md`, "Whiteboard (technical answers)")
 
-- **Q-W1** "On disks that can't share a file between two places (most Windows and many Linux disks), versions keep
-  videos and pictures without copying them by marking the board's media files read-only. The agent and other programs
-  can still replace a file by saving a new copy, but can't edit it in place. Is that acceptable, or should versions
-  copy media on those disks up to 100 MB per version and keep the rest by reference only?" Recommendation: read-only.
-- **Q-W2** "If OpenChamber runs embedded frames in the same process as the board, an agent embed that hangs would freeze
-  the board until it is stopped. Should agent embeds then not ship at all (widgets only), or ship with a warning?"
-  Recommendation: not ship until the host isolates them.
-- **Q-W3** "Agent embeds can read a summary of their board page (each item's text, colour, position and section),
-  never pictures, comments or other pages, and only when you tick 'Let this embed read the board'. Is that the right
-  amount?" Recommendation: yes.
+All three questions this design raised are answered; each took the recommended option.
+
+| Question | Decision | Where applied |
+|---|---|---|
+| Q-W1 Media in versions on disks that can't share files | read-only marking accepted, in AD-11's order: clone first, else hard link plus read-only marking, else copy up to 100 MB per version, else by reference. BRIEF's wording ("disks that cannot hard-link") differs from that order; the contract follows AD-11 (§A.11, "Not settled") and so does this design | AD-11, §13 read-only media, guide "Pictures and video" |
+| Q-W2 Agent embeds when frames are not isolated | agent embeds do not ship until OpenChamber isolates embedded frames; built-in widgets ship | AD-23, W8, §10, §15 |
+| Q-W3 What an embed may read | a text summary of its board page only, and only after the user ticks "Let this embed read the board" | AD-23, §10, §12 |
+
+No owner question is open in this design.
+
 ---
 
 ## 23. Amendments to the requirement spec (`phase-4-whiteboard.md`)
@@ -1939,7 +1969,7 @@ first release ─► W2 ─► W6 ;  W3, W5, W7, W9 in parallel after the first 
 | A12 | Carousels are a canvas first; the whiteboard is offered for planning or reordering slides | owner decision with the playbook |
 | A6 | HEIC pictures are refused with the spec's sentence (convert first) | Chromium does not decode HEIC |
 | A7 | Copy as PNG is hidden where the frame can't write pictures to the clipboard | the SDK says the frame has no clipboard API; to verify on a folder install |
-| A8 | The agent-embed half of W8 ships only after the hang check passes | a hang in our process would freeze the board |
+| A8 | The agent-embed half of W8 does not ship until OpenChamber isolates embedded frames; embeds read a text summary only, after the user's tick (owner decisions) | a hang in our process would freeze the board |
 | A9 | Mermaid import covers flowcharts and mind maps only | the rest has no board equivalent; refused with a sentence |
 | A10 | Text in board PDFs is not selectable | Phase 3's picture-page writer (Phase 3 Q-N4) |
 | A11 | A video's poster is made the first time it plays in the editor; until then exports and pictures show a labelled tile | headless Chromium has no reliable video decoding |
@@ -1948,15 +1978,14 @@ first release ─► W2 ─► W6 ;  W3, W5, W7, W9 in parallel after the first 
 
 ## 24. Open Questions
 
-- Q-W1 to Q-W3 (§22), for the owner.
-- **Playbook** (58b8862): conformed (chooser lines, B.2 outline, 11,500 budget, `/board`, `dc look`). Requests to its
-  owner: (1) C.3's whiteboard row gains `items:` and `region:` (PB-4a); (2) C.2's whiteboard rows read "check: page
-  overview plus section and area pictures at scale ≥ 0.5, ≤ 1,600 a side (AD-26)" instead of "≤ 2,048"; (3) §E item 5
-  points at AD-26 (the check moved out of AD-21). `LookPart`'s envelope is PB-0's; `BoardLookPart` conforms to it.
-- **Contract**: §3.3 amendments 1 to 3 await the contract owner; `CheckReport.kind` follows the contract's type id
-  type once named (**to conform**).
-- **Folder-install verifications** (§15) decide A7, W8's gate, pressure handling, codec acceptance and the media
-  version path per disk; none changes the design's shape.
+- **For the main agent:** confirm that the owner's Q-W1 answer meant AD-11's order (read-only marking where a hard link
+  is used because cloning is unavailable), and reword `docs/BRIEF.md` if so (BRIEF changes only on the user's
+  instruction). The contract and this design already build that order.
+- **Playbook** (fe33167): its C.2, C.3 and §E rows already carry `items:`, `region:` and AD-26. Its verified-ground
+  row (line 46) still lists the section presets without Square 1:1, Portrait 4:5 and Story 9:16; a one-line follow-up
+  for its owner, no design change.
+- **Folder-install verifications** (§15) decide A7, when agent embeds can start, pressure handling, codec acceptance and
+  the media version path per disk; none changes the design's shape.
 
 Architecture Complete → main agent (task breakdown) | → backend-developer (W-T0, W1-A to W1-D, W1-G plumbing, W4-A;
 PB-4a with the playbook) / ui-ux-developer (W1-E, W4-B, `scene/look.ts`) / rules author (W1-G text)
