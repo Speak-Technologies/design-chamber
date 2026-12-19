@@ -190,6 +190,22 @@ Precedence, highest first:
 - Living-page component examples are rendered to PNG by the headless-Chrome thumbnail pipeline and embedded
   as data:image, so no agent-written markup ever reaches the unsandboxed page.
 
+## Owner decisions (2026-12-19, Phase 3)
+Spec: `documentation/specs/phase-3-ways-out.md`. The owner's note: "we want to be as close to native features in
+claude code's artifacts as possible, so let's go above and beyond".
+- PPTX slides are pictures: one full-bleed picture of the screen per slide, the screen title as the slide title and
+  its description in the speaker notes. No editable shapes.
+- URL capture ships. Only the user starts it, never the agent. Public web addresses only, plus `localhost` after a
+  confirm so the user can capture their own running app; private network and cloud addresses are refused; only a PNG
+  is kept.
+- "Start coding chat" starts the chat from the Design Chamber window with the permission it already has (no
+  `sessionControl`, no re-approval prompt). The handoff bundle is written to `<design>/handoff/`, with an optional ZIP
+  to the export folder.
+- Handoff for a canvas with several sizes and directions: one picture per screen per size, the sizes described as
+  responsive breakpoints of one screen, only Current for screens that still have directions (a warning offers to keep
+  one first), open comments included as notes, references left out.
+- Present mode works on the full-screen page, the rail and the phone, and comment pins stay visible while presenting.
+
 ## Process
 - Public GitHub repo, MIT, default branch `master` with branch protection (PR + 1 approval + CI; owner-only bypass). (Updated 2026-10-27; was local-only.)
 - Agents may folder-install into the user's running OpenChamber for smoke tests.

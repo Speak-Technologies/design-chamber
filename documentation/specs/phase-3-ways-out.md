@@ -1,8 +1,12 @@
 # Feature Specification: Phase 3, ways out
 
-Status: requirement spec (product-specialist, 2026-12-19), on branch `feat/phase-3`. Every default marked
-**(pending owner answer)** is the recommended answer to a question in "Questions for the user" or "Open
-Questions". Work can start on it, but it must be confirmed before that slice ships. The technical design comes
+Status: requirement spec (product-specialist, 2026-12-19), on branch `feat/phase-3`. The owner answered the first
+five questions on 2026-12-19 (D9 to D13, recorded in `docs/BRIEF.md`, "Owner decisions (2026-12-19, Phase 3)"):
+questions 1 to 4 as recommended, question 5 changed (Present on the rail too, pins stay visible). The owner's note:
+"we want to be as close to native features in claude code's artifacts as possible, so let's go above and beyond".
+"Parity and beyond" below answers that note. Anything still marked **(pending owner answer)** belongs to the second
+round of "Questions for the user"; work can start on the recommended default, but it is confirmed before that
+slice ships. The technical design comes
 next (architect) and will be `documentation/specs/phase-3-technical.md`. Where the two differ, the technical
 design's decision table records why and this file is amended.
 
@@ -64,7 +68,7 @@ Scope (from the roadmap in the review page, Phase 3 block), sharpened below:
    old skill copy. Every new write in this spec stays inside the designs root or the existing export folder.
    The service never writes a project repo (BRIEF 2026-11-19); the handoff must respect that.
 4. A new `sessionControl` grant would make every installed user approve the extension again on update. This
-   spec does not need it (see 16, pending owner answer).
+   spec does not need it (see 16; owner decision D10).
 
 ---
 
@@ -241,59 +245,103 @@ sometimes a deck file they can send or drop into an existing presentation.
 - As the chat agent asked for "a deck", I want a clear way to make a canvas that presents and exports as
   slides, so I don't invent my own slide system in one HTML file.
 
-### Present mode
+### Present mode (owner decision Q5: page, rail and phone; pins stay visible)
 
-**Entry.** Full-screen page, canvas only: a **Present** button in the toolbar (icon and label; icon only when
-the toolbar is tight), with a chevron for **Present at: Laptop / Phone / …** (the design's sizes). Also
-keyboard **P** on the wall when focus is not in a text field (shown in the button's tooltip). Starts at the
-selected screen if one is selected, else the first. Step budget: 1 click to start, 1 key to exit.
+**Entry.**
+- **Full-screen page**, canvas: a **Present** button in the toolbar (icon and label; icon only when the toolbar
+  is tight), with a chevron for **Present at: Laptop / Phone / …** (the design's sizes) and **Include
+  directions**. Also the key **P** on the wall when focus is not in a text field (named in the tooltip). Starts at
+  the selected screen if one is selected, else the first. Step budget: 1 click (or 1 key) to start, 1 key to exit.
+- **Rail (320 to 480 px)**, canvas: a **Present** icon button in the second header row, after Fit. Where the row
+  has no room for it (below 360 px, the same break Tweaks uses), it moves into More actions as **Present**, right
+  after Continue in chat. Step budget: 1 tap (2 at 320 px).
+- **Phone** (the full-screen page and the rail tab on a phone): **Present** in the viewer menu. Step budget: 2 taps.
+- Page designs: see B15-5 in "Parity and beyond" (pending owner answer).
 
-**Rail.** No Present button on the rail (too small to present from). (pending owner answer)
-
-**Phone (the full-screen page on a phone).** **Present** in the viewer's menu; swipe left and right to move;
-tap shows the bar. (pending owner answer)
-
-**Page designs.** No Present mode in v1 (a page already fills the viewer and has nothing to step through).
-
-**The stage.**
-- The page's whole area (everything inside OpenChamber's page frame) becomes the stage: no toolbar, no wall,
-  no labels, no pins, no Checks badge, no ask bar, no build strip.
+**The stage, full-screen page.**
+- The page's whole area becomes the stage: no toolbar, no wall, no board labels, no Checks badge, no ask bar, no
+  build strip. Comment pins stay (below).
 - One screen at the chosen size, scaled to fit with its aspect kept, centred on a dark neutral background from
-  host tokens (the same in light and dark themes, so the screen stands out). A screen taller than the stage
-  (Full length content) scrolls inside its frame, as a real page would; the frame itself is the viewport size.
-- A small bar at the bottom, hidden after 2 s without pointer movement and shown on move or any key:
-  "3 / 8 · Shipping", Previous, Next, the size picker, **Exit**. Hiding the bar is visual only; it stays
+  host tokens (the same in light and dark themes). A screen with more content than its viewport scrolls inside its
+  frame, as a real page would.
+- A bar at the bottom, hidden after 2 s without pointer movement and shown on move or any key:
+  "3 / 8 · Shipping", Previous, Next, **Pins** (pressed while pins show, with the open comment count),
+  **Comment** (B15-2, pending owner answer), the size picker, **Exit**. Hiding the bar is visual only; it stays
   reachable by keyboard and screen readers.
-- Live announcement on every move: "Screen 3 of 8, Shipping".
-- Real browser fullscreen (hiding OpenChamber's own window chrome) is wanted if the host allows it; if it
-  does not, the stage fills the page area and nothing else changes. (architect verifies; see Open Questions)
+- Real browser fullscreen is wanted if the host allows it; if not, the stage fills the page area and nothing else
+  changes (architect verifies).
+
+**The stage, rail.**
+- The rail's viewer area (everything under OpenChamber's own panel header) becomes the stage. The screen is scaled
+  to fit the rail's width and height.
+- Default size on the rail: the design's narrowest size (Phone when it has one), because a tall phone screen fills
+  a tall, narrow rail; the full-screen page defaults to the first size. Each surface remembers its own choice per
+  design. (pending owner answer)
+- The bar sits at the bottom and **does not auto-hide** on the rail (it is the only way out by touch, and there is
+  no hover). One line at 320 px: Previous, "3 / 8", Next, **Pins**, a ⋯ (Present at, Include directions, Comment),
+  **Exit** (×). The screen title shows above the bar in one muted line, truncated, full text in the tooltip.
+- Swipe left and right on the stage moves between screens when the swipe starts outside a scrollable part of the
+  design; keys work as on the page while the rail has focus.
+- Dragging the rail wider or narrower refits the screen without reloading it.
+- Closing the rail or switching the rail to another design ends Present; reopening shows the wall.
+- The rail and the full-screen page can present the same design at the same time, independently.
+
+**The stage, phone.** As the rail, with swipe; a tap on the stage background shows the bar if the host hid it.
+
+**Pins while presenting (owner decision Q5).**
+- Pins show by default: the same numbered pins as the wall, at the shown size, for open and sent comments
+  (resolved ones are hidden, as on the wall), on the screen whose own file is on stage. When a link inside a screen
+  changes the frame's document without moving the stage, pins hide until the stage moves (the wall's existing rule).
+- Pins keep their fixed size at every scale and follow their element and the frame's scroll; pins scrolled out of
+  view hide. Overlapping pins fold into one count badge (wall rule); because the stage does not zoom, a click or tap
+  on the badge opens a small list of those comments instead, and picking one opens its card.
+- Comments made at another size: the bar adds "2 comments at Phone"; clicking it switches the stage to that size.
+- **Opening a pin**: click or tap opens the same comment card as the wall (read, edit, resolve, delete, **Send
+  this**). The design underneath gets no click. Arrow keys move the stage only while focus is not in the card.
+- **Dismissing a card**: Esc (the first Esc closes the card, a second exits Present), the card's ×, a click or tap on
+  the stage background, or moving to another screen. Unsaved words stay as a draft (the wall's draft rule) and come
+  back when that pin opens again.
+- **Hiding pins**: the **Pins** button in the bar, or the key **H**. The choice is remembered per design and per
+  surface, and is announced ("Pins hidden", "Pins shown"). Hidden pins never block clicks on the design.
+- Resolving a comment removes its pin at once; Undo as on the wall.
+- A new comment from the linked chat's agent or another surface appears on stage without a reload.
 
 **Keys.** Right, Down, Page Down, Space: next. Left, Up, Page Up, Shift+Space: previous. Home, End: first,
-last. Esc: exit. Number then Enter: go to that screen. These work after the user clicks inside the design, except
-while a text field, select or editable element inside the design has focus (then the design gets its keys and
-Esc first leaves the field, a second Esc exits).
+last. Esc: close an open card, else exit. H: pins on or off. Number then Enter: go to that screen. They work after the
+user clicks inside the design, except while a text field, select or editable element in the design or in a comment
+card has focus (then that field gets its keys; Esc first leaves the field).
 
-**What is in the sequence.** The wall order, with these rules: a flow's steps in order; for a screen with
-directions, only Current (the original) unless the user picked "Include directions" in the Present at menu,
-then Current, A, B, C in turn with the letter in the bar; screens not written yet are skipped; a screen that does
-not exist at the chosen size is skipped and the bar says "(2 screens aren't made at Phone)".
+**Live announcement** on every move: "Screen 3 of 8, Shipping, 2 comments".
+
+**What is in the sequence.** The wall order: a flow's steps in order; for a screen with directions, only Current
+unless **Include directions** is on, then Current, A, B, C in turn with the letter in the bar; screens not written
+yet are skipped; a screen that does not exist at the chosen size is skipped and the bar says "(2 screens aren't
+made at Phone)".
 
 **Play behaviour.** Present is Play mode: links to `*.html` and `[data-dc-goto]` work. A link to another screen
-moves the stage to that screen's place in the sequence (the counter updates); a link to a screen not in the
-sequence shows it with the counter reading "Shipping (linked)" until the next arrow.
+moves the stage to that screen's place in the sequence (the counter and pins update); a link to a screen not in
+the sequence shows it with the counter reading "Shipping (linked)" until the next arrow. A link to the internet asks
+"Open this link in your browser?" as on the wall.
 
-**Page data.** Same store as the wall's Play mode (the design's saved page data), so a demo that remembers a
-cart still remembers it.
+**Page data.** Same store as the wall's Play mode, so a demo that remembers a cart still remembers it.
 
-**Comments.** No pins, no comment box, no comment count. (pending owner answer)
+**Exit.** Back to the wall with the camera where it was, the mode it was in, and the last presented screen
+selected. On the rail, the wall's zoom and position as they were.
 
-**Exit.** Back to the wall with the camera where it was and the last presented screen selected.
-
-**States.** Canvas with no written screens: Present off, reason "Nothing to present yet." Agent rewrites a
-screen while presenting: the current screen reloads in place (same index); a screen removed while on stage:
-the stage moves to the next one and the bar says "Payment was removed." design.json unreadable: present exits
-with the existing error. Old version on show: Present shows the version on show (it is a viewer, not an
-export), bar says "Version 12". Remote content blocked: as on the wall.
+**States.**
+| State | Page | Rail and phone |
+|---|---|---|
+| No written screens | Present off, reason "Nothing to present yet." | Same, in the menu entry's second line |
+| One screen | Arrows do nothing, "1 / 1" | Same; swipe bounces |
+| Agent rewrites the screen on stage | Reloads in place, same index, pins re-anchor; detached pins dashed as on the wall | Same |
+| Agent adds a screen | Joins the sequence in its place; counter updates | Same |
+| Screen on stage removed | Moves to the next one; bar says "Payment was removed." | Same |
+| design.json unreadable | Exits Present with the existing error | Same |
+| Old version on show | Present shows that version, bar says "Version 12"; pins show the comments as the wall does for a version (read only, no Comment) | Same |
+| Remote content blocked | As on the wall | As on the wall |
+| Rail narrower than 320 px (host minimum) | n/a | The bar keeps Previous, counter, Next and Exit; Pins and the ⋯ fold into one ⋯ |
+| Comment card open at 320 px | n/a | The card opens as the rail's existing bottom card, over the bar; closing it shows the bar again |
+| Service down | Present still works for screens already loaded; opening a pin card says the existing "Design Chamber's service isn't running" line | Same |
 
 ### PPTX export
 
@@ -304,7 +352,7 @@ export), bar says "Version 12". Remote content blocked: as on the wall.
 directions** (off); **Speaker notes** (on: each slide's notes hold the screen title and its design.json
 description). Summary: "8 slides at Laptop (1280 × 800)". **Export** and **Cancel**. Step budget: 3 clicks.
 
-**Output (pending owner answer: pictures, not editable shapes).**
+**Output (owner decision D9: pictures, not editable shapes).**
 - One slide per screen in the Present sequence (same rules), visible area only (a slide is a frame).
 - Slide size equals the chosen viewport's aspect, so nothing is letterboxed (16:9 for 1280 × 720 or
   1920 × 1080; a phone size gives a tall slide).
@@ -326,18 +374,26 @@ cap (existing test).
 canvas with 4 directions on each of 10 screens: up to 40 slides, fine.
 
 ### Acceptance criteria
-- [ ] Present starts in 1 click from the page toolbar and with P; Esc exits to the same camera.
-- [ ] Arrow, Page, Space, Home and End keys move as listed, also after a click inside the design; inside a text field in the design they do not.
-- [ ] The stage shows no wall chrome, no pins and no labels; the bar hides after 2 s idle and returns on move or key.
-- [ ] Every move announces "Screen N of M, Title" to screen readers.
+- [ ] Page: Present starts in 1 click from the toolbar and with P; Esc exits to the same camera and mode.
+- [ ] Rail 480 px: Present is a header button (1 tap); rail 320 px: it is in More actions (2 taps); phone: in the viewer menu.
+- [ ] Rail default size is the design's narrowest size, the page's is the first; each surface remembers its own choice per design.
+- [ ] Rail and phone: the bar never auto-hides and fits one line at 320 px; swipe moves between screens; resizing the rail refits without a reload.
+- [ ] Arrow, Page, Space, Home, End, H and Esc behave as listed, also after a click inside the design; inside a text field in the design or a comment card they do not.
+- [ ] The page stage shows no wall chrome or labels; its bar hides after 2 s idle and returns on move or key.
+- [ ] Pins show by default on the screen on stage for open and sent comments, follow their element and the frame scroll, and hide when a link swaps the frame without moving the stage.
+- [ ] Clicking or tapping a pin opens the wall's comment card (edit, resolve, delete, Send this); the design gets no click.
+- [ ] A card closes with Esc, ×, a click on the stage background or a move to another screen; unsaved words come back as a draft; a second Esc exits.
+- [ ] Pins and H hide and show pins, announced, remembered per design and surface; hidden pins never block the design.
+- [ ] Folded pins open a list on click; "N comments at <size>" switches the stage to that size.
+- [ ] Every move announces "Screen N of M, Title, K comments".
 - [ ] Sequence: flow steps in order, Current only for directions unless Include directions, unwritten and missing-size screens skipped with the count in the bar.
-- [ ] A `data-dc-goto` or link to another screen moves the stage and the counter.
-- [ ] The agent rewriting the shown screen reloads it in place; removing it moves on with the notice.
-- [ ] Phone page: Present from the menu, swipe moves, tap shows the bar.
+- [ ] A `data-dc-goto` or link to another screen moves the stage, the counter and the pins.
+- [ ] The agent rewriting the shown screen reloads it in place with pins re-anchored; removing it moves on with the notice.
+- [ ] Closing the rail ends Present; the page and the rail present the same design independently.
+- [ ] Rail 320 and 480 px, page 1400 px, phone 390 px, light and dark: bar, stage background, pins and cards use host tokens only.
 - [ ] PPTX: one slide per screen at the chosen size, slide aspect equal to the viewport, picture at 2x, alt text and slide title set, notes as chosen.
 - [ ] A generated PPTX opens without a repair prompt in LibreOffice Impress (automated where CI allows) and in PowerPoint (manual check in the browser test round).
 - [ ] The deck guidance is in the rules and skill; the skill size test passes.
-- [ ] Light and dark, page: the bar and the stage background use host tokens only.
 
 ---
 
@@ -395,7 +451,7 @@ Step budget: Hand off → Start coding chat = 2 clicks when the default project 
 4. The design remembers the handoff: the viewer header shows a quiet line "Handed off to <project> ·
    Open chat" until the design changes after the handoff, then "Changed since handoff · Hand off again".
 
-### The bundle (pending owner answer on location and contents)
+### The bundle (owner decisions D11 and D14)
 Made fresh on every handoff in the design's own folder at `<design>/handoff/` (visible in the design folder so
 the coding agent and the user can open it; replaced as a whole each time; never in versions, ZIP export or the
 check). **Export bundle (ZIP)** writes the same set to `<slug>-handoff.zip` in the export folder.
@@ -429,12 +485,10 @@ see a permission prompt to read outside its project. The sheet says so in one li
 time: "The coding chat reads the bundle from your Designs folder. OpenChamber may ask you to allow that." The
 service still never copies anything into the project.
 
-### How the chat is started (pending owner answer)
-Recommended: the panel or page starts the chat with the `sessions` capability it already has, so no new grant
-and no re-approval prompt for installed users. A service-started chat (SDK `sessionControl`) is only needed to
-hand off with no Design Chamber window open, which no flow here needs. If the owner wants handoff from the
-Work Status row or a chat block with no window, `sessionControl` is added and every user approves the
-extension again on update.
+### How the chat is started (owner decision D10)
+Decided: the panel or page starts the chat with the `sessions` capability it already has, so no new grant and no
+re-approval prompt for installed users. No `sessionControl`. A handoff from a surface with no Design Chamber window
+open is not offered.
 
 ### States
 | State | What the user sees |
@@ -487,7 +541,7 @@ agent is told about new ones.
 - As the OpenChamber user, I want to add a reference from where I am typing in chat, so I don't open the viewer.
 - As the OpenChamber user, I want to add a note to a reference ("match this header"), so the agent knows why.
 - As the OpenChamber user, I want to capture a web page as a picture by its address, so I don't screenshot by
-  hand. (pending owner answer)
+  hand. (owner decision D15)
 - As the chat agent, I want to be told which references are new and where they are, so I read them before the
   next change.
 
@@ -496,7 +550,7 @@ Each design may have `references/`. Files there are the design's references, who
 through Design Chamber, the agent, or the user in a file manager). Each reference can carry a note and, for a
 capture, its source address and time (kept by Design Chamber; the file itself stays plain).
 
-**Accepted (pending owner answer on limits).** Pictures `.png .jpg .jpeg .webp .gif .svg` up to 10 MB; documents
+**Accepted (default; reference limits are in Open Questions).** Pictures `.png .jpg .jpeg .webp .gif .svg` up to 10 MB; documents
 `.pdf .md .txt` up to 20 MB. Contents must match the ending (same rules as brand files). Anything else is refused
 by name: `.pptx` and `.key` get "Save the deck as PDF first, then add it." At most 50 files and 100 MB per design.
 Names cleaned and never replacing an existing file (brand-file rules). Notes up to 500 characters, plain text.
@@ -531,11 +585,11 @@ Names cleaned and never replacing an existing file (brand-file rules). Notes up 
   send (not sent by itself).
 - `design_read` lists references with notes.
 
-### URL capture (pending owner answer: ship it, user only)
+### URL capture (owner decision D15: ship it, user only)
 - Only the user starts it (drawer or attach dialog). No agent tool and no route the agent can call.
 - The user types an address. Allowed: `https://` and `http://` on the default ports to a **public** address;
   `localhost` and `127.0.0.1` allowed after a confirm ("This is a page on this computer, like your running app.
-  Capture it?") so the user can capture their own app. (pending owner answer)
+  Capture it?") so the user can capture their own app.
 - Refused with a plain reason, before anything loads: other schemes (`file:`, `data:`, `javascript:`, `chrome:`,
   `about:`, `ftp:`, `view-source:`), user names or passwords in the address, private network addresses
   (10/8, 172.16/12, 192.168/16, 100.64/10, 169.254/16 including cloud metadata, IPv6 local and unique-local
@@ -592,7 +646,7 @@ contract in use.
 - As the OpenChamber user, I want the agent's first try to have the right shape, so I spend reviews on design,
   not on fixing files.
 
-### What ships (pending owner answer on the set)
+### What ships (default; the set is in Open Questions)
 1. **A page**: a one-page product landing, one viewport set (Laptop, Phone), `tokens.css` with tweak knobs, local
    SVG art only.
 2. **A canvas with a flow**: 4 screens of a small app, a `flow` of 3 steps plus one normal screen, one screen
@@ -606,7 +660,7 @@ copy (structure) and what not to (content, look).
 
 ### Where they live and who sees them
 - Shipped with the extension inside the bundled skill's folder (read-only to agents), never copied into the
-  user's Designs folder, never in the Library. (pending owner answer)
+  user's Designs folder, never in the Library. (default; see Open Questions)
 - The skill and RULES.md point to them by path in one or two lines: "For structure, look at the example that
   matches: page, canvas with a flow, or deck. Copy the structure, never the content or look." The skill stays
   under 20,000 characters.
@@ -621,6 +675,112 @@ copy (structure) and what not to (content, look).
 
 ---
 
+## Parity and beyond (owner note, D16)
+Source for what Claude offers: the "Next to Claude Design" table in the review page
+(`/home/sam/Documents/Designs/design-chamber-review/index.html`, section 04, itself sourced from the Claude Help
+Center page "Get started with Claude Design", fetched 8 Nov 2026), plus the BRIEF's own line that ZIP export is
+"like Claude Desktop artifact download". Nothing else is claimed about Claude's products. Each "beyond" item is a
+product requirement that stays inside the local-files model (no hosting, no uploads, the service never writes a
+project) and is **proposed scope, pending owner answer** (question 1 below).
+
+### 14. Export
+- **Claude (source):** export to ZIP, PDF, PPTX, Google Slides, HTML, and 15 tool connectors.
+- **After Phase 3:** ZIP, single-file HTML, PNG (per artboard, every screen, whole wall), PDF, PPTX. Parity on every
+  file format. Google Slides is reached by uploading the PPTX (D9 slides open there); connectors stay out (local by
+  design).
+- **Beyond:**
+  - **B14-1 PDF links between screens (P3-2).** A link or `data-dc-goto` from one screen to another, where both are
+    in the PDF, becomes a link to that page, so the PDF clicks through like the prototype.
+    - [ ] In an exported Every screen PDF, clicking "Continue" on the Cart page opens the Shipping page (same size).
+    - [ ] A link to a screen not in the PDF, or to the internet, is left as plain content (internet links stay
+      clickable to their address).
+  - **B14-2 Review PDF with comments (P3-2, pending owner answer, question 3).** An **Include comments** option in
+    the PDF sheet (off by default): numbered pin markers drawn on each page where the pins sit, and after each screen
+    a page listing its open and sent comments by number, with status and date. Pictures, PPTX and the whole wall stay
+    clean.
+    - [ ] With Include comments on, each pin's number appears at its element and the following page lists the same
+      numbers with the comment text.
+    - [ ] With it off (the default), no pin, number or comment text appears anywhere in the file.
+  - **B14-3 Export a saved version (P3-2).** The Versions drawer's entry for a version gains **Export pictures…** and
+    **Export PDF…**, which open the same sheet on that version's files; names add `-v12`. (Moves "export an old
+    version" out of Out of Scope.)
+    - [ ] Exporting version 12 renders version 12's files, names the file `<slug>-v12…`, and does not change the
+      current design.
+
+### 15. Present and slides
+- **Claude (source):** slides and present mode, "decks, one-pagers".
+- **After Phase 3:** Present on the page, rail and phone with arrow keys, Play links and pins (D12); PPTX one screen
+  per slide; deck guidance with a Slide size. Parity.
+- **Beyond:**
+  - **B15-1 Present from chat (P3-3).** The DesignCard block in a reply and the design's Work Status line gain
+    **Present**, which opens the rail viewer straight into Present on that design.
+    - [ ] Clicking Present on a DesignCard opens the rail on that design already presenting the first screen.
+    - [ ] If the design is gone, the card says the existing "This design isn't there any more" line and nothing opens.
+  - **B15-2 Comment while presenting (P3-3, pending owner answer, question 2).** A **Comment** button in the bar (in
+    the ⋯ on the rail): the next click or tap on an element opens the comment card for it, then the stage goes back to
+    Play. Lets a review meeting capture feedback without leaving the stage.
+    - [ ] Comment, then a click on a heading, opens the card anchored to that heading; Add saves a pin that shows on
+      stage and on the wall.
+    - [ ] Esc or a click on the background cancels Comment with no card opened; the design never gets that click.
+  - **B15-3 Slide links in PPTX (P3-4).** Links between screens that are both in the deck become links to that slide.
+    - [ ] In the exported PPTX, clicking the picture area of "Continue" on slide 1 in slideshow mode goes to the
+      Shipping slide (verified in LibreOffice Impress and PowerPoint).
+  - **B15-4 Live stage (P3-3).** What the agent writes appears on stage as it lands (already in the states table),
+    and the build strip's "Agent is writing pricing.html" shows as one muted line above the bar while the agent works
+    on the screen on stage.
+    - [ ] While the agent writes the screen on stage, the line shows; it goes when the agent's turn ends.
+  - **B15-5 Present a page design, a one-pager (P3-3).** Page designs get Present too: the page on the stage at the
+    chosen size, pins as above, Space and Page Down scroll one viewport height, Home and End go to the top and bottom,
+    no counter.
+    - [ ] Present on a page design shows it on the stage with its pins; Page Down scrolls by one viewport height; Esc
+      exits to the viewer.
+
+### 16. Handoff to code
+- **Claude (source):** handoff to a local coding agent or to Claude Code on the web.
+- **After Phase 3:** a bundle (tokens, components, copy, interactions, pictures, assets, source) with a ready,
+  editable prompt, and Start coding chat in a local project. Parity for the local agent; the web agent is out (local
+  by design).
+- **Beyond:**
+  - **B16-1 Hand off the changes (P3-8).** When the design changed since the last handoff, the sheet offers **Only
+    what changed** (on by default then): the index marks each screen as new, changed or unchanged since the handoff's
+    version, and the prompt asks the coder to update only the new and changed ones.
+    - [ ] After a handoff at version 10 and an edit to Shipping only, the next handoff marks Shipping changed, the rest
+      unchanged, and the prompt names Shipping.
+    - [ ] With Only what changed off, the bundle is the full handoff.
+  - **B16-2 Token map to the project (P3-8).** When the target project has token files Design Chamber can already read
+    (the system scan's parser) or a linked repo-backed system, `HANDOFF.md` lists which design tokens match a project
+    token by value ("`--brand-500` matches `--color-primary` in `src/styles/tokens.css`") and which have no match. Read
+    only; nothing in the project is written.
+    - [ ] For a scratch project with a `tokens.css`, matching values are listed with the project file and name;
+      unmatched ones are listed as new.
+    - [ ] A project with no readable tokens gives the line "No project tokens found; map them by hand." and no error.
+  - **B16-3 The coding chat links back (P3-8).** The coding chat's first message carries the design as a mention, so
+    the design shows in that chat's Work Status and opens in the rail from there.
+    - [ ] After Start coding chat, the new chat's Work Status lists the design with Open.
+
+### 17. References
+- **Claude (source):** reference context from screenshots, decks, docs, the codebase and web capture.
+- **After Phase 3:** pictures, PDF decks and docs, Markdown and text, URL capture (D15), and the codebase (the agent
+  already reads the project). Parity, except a deck must be a PDF: `.pptx` and `.key` are refused with "Save the deck
+  as PDF first, then add it."
+- **Beyond:**
+  - **B17-1 Paste a picture (P3-5).** Ctrl or ⌘+V in the References drawer, or on the wall when nothing editable has
+    focus, adds a picture from the clipboard as a reference named `pasted-<date>-<time>.png`.
+    - [ ] Pasting a copied screenshot adds one PNG reference and shows it in the drawer; pasting text does nothing.
+  - **B17-2 Capture at the design's sizes (P3-7).** Capture takes one picture per design viewport width (for example
+    1280 and 390) in one go, each named with its size, so the agent sees the source at both breakpoints.
+    - [ ] Capturing a public page on a Laptop and Phone design saves two PNGs, `…-laptop.png` and `…-phone.png`.
+  - **B17-3 References follow the design into any chat (P3-5).** Mentioning a design with `@` in any chat, and the
+    `/design` card for an existing design, carry its reference list and notes, so references work in every chat, not
+    only the linked one.
+    - [ ] Picking a design with references in the `@` menu attaches text that lists each reference path and note.
+
+### 18. Example designs
+- **Claude (source):** the review page's table has no row for bundled examples, so no claim is made.
+- **Beyond (P3-1):** the examples are checked on every CI run so they never fall behind the contract; the deck example
+  exercises Present and PPTX; each has a README saying what to copy (structure) and what not to (content, look).
+  These are already acceptance criteria in item 18.
+
 ## Decisions Made
 | # | Decision | Rationale | Date |
 |---|---|---|---|
@@ -632,11 +792,14 @@ copy (structure) and what not to (content, look).
 | D6 | References are inputs: kept out of every export, the handoff bundle and checks. | They may be third-party material; exports carry the design only. | 2026-12-19 |
 | D7 | URL capture, if shipped, is user-started only and saves a picture, never HTML. | Removes the agent as an SSRF source and keeps untrusted HTML out of the design folder. | 2026-12-19 |
 | D8 | Agents get no export tool in v1. | Not asked for; the user owns the ways out. | 2026-12-19 |
-| D9 | PPTX slides are pictures (pending owner answer). | Faithful to the design, no new dependency needed for layout, works in every slide app. | pending |
-| D10 | Handoff starts the chat from the panel or page with the existing `sessions` grant (pending owner answer). | No re-approval prompt for installed users. | pending |
-| D11 | Handoff bundle in `<design>/handoff/`, plus an optional ZIP (pending owner answer). | The coding agent can read a path; the user can send a ZIP. | pending |
-| D12 | Present mode hides pins and comments; page only, not the rail (pending owner answer). | A clean stage; the rail is too small. | pending |
-| D13 | Examples ship in the skill folder, agent-only (pending owner answer). | No user clutter; agents already read the skill. | pending |
+| D9 | PPTX slides are pictures: one full-bleed picture per slide, screen title as slide title, description in speaker notes. No editable shapes. (Owner Q1) | Faithful to the design, opens everywhere, no new dependency. | 2026-12-19 |
+| D10 | "Start coding chat" starts the chat from the panel or page with the existing `sessions` grant; no `sessionControl`. (Owner Q3) | No re-approval prompt for installed users. | 2026-12-19 |
+| D11 | The handoff bundle is written to `<design>/handoff/`, with an optional `<slug>-handoff.zip` in the export folder. (Owner Q3) | The coding agent reads a path; the user can send a ZIP. | 2026-12-19 |
+| D12 | Present mode works on the full-screen page, the rail and the phone, and comment pins stay visible while presenting. (Owner Q5, changed from the recommendation) | The owner wants Present as close to native artifacts as possible and above them. | 2026-12-19 |
+| D13 | Examples ship in the skill folder, agent-only. (Default only; still in Open Questions, not an owner answer) | No user clutter; agents already read the skill. | open |
+| D14 | Handoff for a multi-size canvas: one picture per screen per size, sizes described as responsive breakpoints of one screen, only Current for screens with directions (warning offers to keep one first), open comments as notes, references left out. (Owner Q4) | A coder builds one responsive screen, not one page per size. | 2026-12-19 |
+| D15 | URL capture ships, started only by the user, public addresses only plus `localhost` after a confirm; private network and cloud addresses refused; only a PNG is kept. (Owner Q2) | The user's own running app is the most common thing to capture; nothing untrusted can start a capture. | 2026-12-19 |
+| D16 | Phase 3 aims at parity with Claude Design and Claude artifacts for each way out, and goes beyond it within the local-files model ("Parity and beyond"). (Owner note) | The owner's note, verbatim in the status line. | 2026-12-19 |
 
 ## User Flow (end to end)
 1. The user asks for a checkout canvas, dropping two competitor screenshots on it first. The agent is told of
@@ -663,7 +826,9 @@ copy (structure) and what not to (content, look).
 - **An untrusted design (sandboxed iframe)**: gains nothing. It cannot start an export, Present, a handoff, a
   capture or a reference add, cannot read references or the handoff folder, and cannot learn the export path.
   Present keys reach the stage through the same checked channel as Play; a design that swallows keys can only
-  block its own Present keys while it has focus, and Esc and the bar's buttons still work.
+  block its own Present keys while it has focus, and Esc and the bar's buttons still work. Pins and comment cards
+  are host chrome drawn over the frame: a design cannot read comment text, move, hide or forge a pin, and cannot
+  draw something that looks like the bar outside its own frame.
 - **First run, no designs folder**: no designs, so no entries apply; the attach dialog says "No designs yet.
   Start one with /design or /page." **Changed designs folder**: references and handoff folders live inside each
   design, so they move with it; the handoff record points at the old path and shows "Open chat" only while that
@@ -746,8 +911,8 @@ copy (structure) and what not to (content, look).
 
 ## Data Requirements
 - Per design: references (files) with a note, capture address and time per file; the latest handoff (time,
-  project, chat id, the design's version at handoff); the export sheet's last choices and the Present size
-  (view state). Notes and addresses may be personal; never logged.
+  project, chat id, the design's version at handoff); the export sheet's last choices, and per surface (page, rail)
+  the Present size and whether pins show (view state). Notes and addresses may be personal; never logged.
 - The handoff bundle as listed. Derived and replaceable; not versioned.
 - Example designs: static files shipped with the extension.
 - No new settings, unless the owner wants a toggle to turn URL capture off (Open Questions).
@@ -772,7 +937,7 @@ Each slice is releasable on its own. Owner wants Phase 3 in full; the slices can
 | P3-0 | Shared export rules: destination and names for new types, progress and Cancel, one-per-design, Chrome gate, partial-failure notice | none | S |
 | P3-1 | 18 Example designs (page, canvas with flow) and guidance | none (deck example waits for P3-3 guidance) | S |
 | P3-2 | 14 PNG and PDF export (per artboard, every screen, whole wall, page designs) | P3-0 | M |
-| P3-3 | 15a Present mode, deck guidance, Slide viewport, deck example | none (shares the sequence rule with P3-4) | M |
+| P3-3 | 15a Present mode on the page, rail and phone with pins (D12), deck guidance, Slide viewport, deck example, B15-1, B15-2, B15-5 | none (shares the sequence rule with P3-4) | L |
 | P3-4 | 15b PPTX export | P3-2 (pictures), P3-3 (sequence rule); owner answer D9 | M |
 | P3-5 | 17a References folder, drawer, drop, agent told, design_read | none | M |
 | P3-6 | 17b Attach dialog on the + menu | P3-5 | S |
@@ -784,12 +949,13 @@ Shared files (`src/ui/main.ts`, the Export menu, shared types, the manifest for 
 main agent.
 
 ## Out of Scope
-- Exporting an old version as pictures, PDF or slides.
 - An export or capture tool for the agent.
-- Editable PPTX shapes and text (if the owner picks pictures).
-- Figma, Sketch or Penpot export.
-- Present mode on the rail; presenter notes view; timers; a second-screen presenter view.
-- Present mode for page designs.
+- Editable PPTX shapes and text (D9).
+- Figma, Sketch or Penpot files.
+- Presenter notes view; timers; a second-screen presenter view; remote control from a phone.
+- Google Slides, Figma or any other connector that uploads a design (local only, by design).
+- Sending the handoff to a cloud coding agent (Claude Code on the web); the handoff targets a local project chat.
+- Sharing links, viewers or comments for other people (the compare table marks this out of scope).
 - Video or GIF export of a flow.
 - Reference boards drawn on the wall.
 - Capturing a page's HTML or assets; capturing behind a login.
@@ -798,32 +964,33 @@ main agent.
 - Exporting a design system's board as PDF (systems keep their token export).
 
 ## Questions for the user
-1. **PPTX slides: pictures or editable?** Recommendation: each slide is one picture of the screen, with the
-   screen title as the slide title and the description in speaker notes. Text is not editable in PowerPoint, but
-   it looks exactly like the design, opens everywhere, and needs no new dependency. Editable text and shapes
-   would mean rebuilding each screen as PowerPoint shapes, which rarely looks right and is a much larger job.
-2. **URL capture: ship it, and may it capture localhost?** Recommendation: ship it, started only by you (never
-   the agent), public web addresses only, plus `localhost` after a confirm so you can capture your own running
-   app; private network and cloud addresses refused; only a PNG is kept.
-3. **How should "Start coding chat" start the chat, and where does the bundle go?** Recommendation: start it from
-   the Design Chamber window with the permission it already has (no re-approval prompt for anyone), and write the
-   bundle to `<design>/handoff/` so the coding agent can read it by path, with an optional ZIP to your Downloads
-   for sending to a person. The alternative, a service-started chat that works with no window open, makes every
-   installed user approve the extension again.
-4. **Handoff contents for a canvas with several sizes and directions.** Recommendation: one picture per screen per
-   size, the sizes described as responsive breakpoints of one screen (not separate pages), only Current for
-   screens that still have directions (with a warning offering to keep one first), open comments included as
-   notes, references left out.
-5. **Present mode: what shows and where?** Recommendation: full-screen page and phone only (not the rail); no
-   pins or comments; links and Play work; Current only for directions unless you tick "Include directions";
-   arrow keys, Space, Home, End, Esc.
+Round 1 (2026-12-19), **RESOLVED**:
+1. PPTX slides: pictures or editable? **RESOLVED: pictures, as recommended (D9).**
+2. URL capture: ship it, and may it capture localhost? **RESOLVED: ship it, user only, public plus localhost after a
+   confirm, as recommended (D15).**
+3. How "Start coding chat" starts the chat, and where the bundle goes. **RESOLVED: from the window with the existing
+   grant, bundle in `<design>/handoff/` plus an optional ZIP, as recommended (D10, D11).**
+4. Handoff contents for several sizes and directions. **RESOLVED: as recommended (D14).**
+5. Present mode: what shows and where. **RESOLVED, CHANGED: Present works on the full-screen page, the rail and the
+   phone, and pins stay visible (D12).** Owner's note: "we want to be as close to native features in claude code's
+   artifacts as possible, so let's go above and beyond".
+
+Round 2 (new, from the owner's note and the Q5 change):
+1. **Take every "Parity and beyond" item into Phase 3?** Recommendation: yes, all of B14-1 to B17-3. If anything is
+   trimmed, the two largest are B16-2 (token map) and B14-2 (review PDF); defer those first.
+2. **Add comments while presenting (B15-2)?** Q5 keeps pins visible; this goes one step further and lets you drop a
+   new pin from the stage. Recommendation: yes, with a Comment button in the bar that arms one click, so Play clicks
+   never place a pin by accident.
+3. **Pins in exported files (B14-2)?** Recommendation: never in pictures, PPTX or the wall picture; in PDF only when you
+   tick "Include comments" (off by default), which adds numbered markers and a comment list page per screen.
+4. **Which size Present starts at on the rail?** Recommendation: the design's narrowest size (Phone when there is one)
+   on the rail and phone, the first size on the full-screen page, each surface remembering your last choice per design.
 
 ## Open Questions
-(Recommended defaults are in the spec, marked pending owner answer, and do not block the start.)
+(Recommended defaults are in the spec and do not block the start; the owner has not answered these yet.)
 - **Reference limits**: 50 files and 100 MB per design, 10 MB pictures, 20 MB documents. Recommended as written.
 - **Example designs set**: page, canvas with a flow, deck; agent-only in the skill folder. Recommended as written.
 - **A Settings switch to turn URL capture off**: recommended no switch in v1 (it only runs when clicked).
-- **Present on the phone**: recommended yes (swipe), included above.
 - **Architect to verify**: whether the host lets the page request real fullscreen (else the stage fills the page
   area); whether PDF text can stay selectable while matching the screen exactly (screen look wins if not); how
   keys reach the stage when focus is in the design frame; the exact pixel caps for whole-wall pictures; whether
@@ -832,8 +999,8 @@ main agent.
   writes the line).
 
 ## Handoff
-Recommended next: the main agent relays the five questions; the architect can start the technical design on the
-defaults for P3-0, P3-1, P3-2, P3-3 and P3-5 at once. Complexity: **L** overall (nine slices; P3-8 is L, the
-rest S or M).
+Recommended next: the main agent relays the four round-2 questions; the architect designs everything on the decided
+answers (D9 to D12, D14 to D16) and on the round-2 defaults, which only add to P3-2, P3-3, P3-5, P3-7 and P3-8.
+Complexity: **L** overall (nine slices; P3-3 and P3-8 are L, the rest S or M).
 
-Spec Complete → main agent (5 questions for the user)
+Spec Complete → main agent (4 questions for the user)
