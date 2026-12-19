@@ -113,7 +113,7 @@ export const startHandoffChat = async (deps: { host: Pick<HostLike, 'listProject
   // Recorded whatever `sent` says, as `flows.ts` keeps a new linked chat whose first message failed: the
   // chat exists in the project, and Work Status should list the design there (B16-3).
   try {
-    const view = await deps.client.call('POST /designs/:slug/handoff/started', { params: { slug: input.slug }, body: { jobId: input.jobId, sessionId, projectDirectory: input.projectDirectory } });
+    const view = await deps.client.call('POST /designs/:slug/handoff/started', { params: { slug: input.slug }, body: { jobId: input.jobId, sessionId, projectDirectory: input.projectDirectory, promptSent: sent === 'sent' } });
     return { sessionId, sent, view };
   } catch {
     // The chat exists; only the link back is missing.

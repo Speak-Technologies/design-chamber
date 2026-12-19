@@ -58,7 +58,7 @@ test('starts the chat in the chosen project, then records it', async () => {
     },
   ]);
   assert.match(String(s.starts[0]?.url), /^https:\/\/.+\/shop$/);
-  assert.deepEqual(s.calls, [{ key: 'POST /designs/:slug/handoff/started', options: { params: { slug: 'shop' }, body: { jobId: 'j_abcdefgh12', sessionId: 'ses_coding', projectDirectory: '/work/shop-web/' } } }]);
+  assert.deepEqual(s.calls, [{ key: 'POST /designs/:slug/handoff/started', options: { params: { slug: 'shop' }, body: { jobId: 'j_abcdefgh12', sessionId: 'ses_coding', projectDirectory: '/work/shop-web/', promptSent: true } } }]);
 });
 
 test('nothing starts without a known project or with a bad prompt', async () => {
@@ -92,6 +92,7 @@ test('a chat created without its prompt (no-model, failed) is still recorded, an
     assert.equal(result.sent, sent, 'the sheet must know the chat is empty');
     assert.notEqual(result.view, null);
     assert.equal(s.calls.length, 1, 'the chat exists, so the handoff is recorded');
+    assert.equal((s.calls[0]?.options as { body: { promptSent: boolean } }).body.promptSent, false, 'the record says the chat is empty');
   }
   assert.equal(HANDOFF_MESSAGES.promptNotSent, "The chat was created but the prompt wasn't sent. Copy the prompt and paste it into the chat.");
 });

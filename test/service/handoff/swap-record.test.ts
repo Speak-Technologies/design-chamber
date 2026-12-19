@@ -103,6 +103,7 @@ const RECORD: HandoffRecord = {
   at: '2026-12-19T10:00:00.000Z',
   projectDirectory: '/work/shop-web',
   sessionId: 'ses_abc123',
+  promptSent: true,
   versionId: null,
   files: { 'screens/cart.html': 'a'.repeat(64) },
   bundlePath: '/designs/shop/handoff',
@@ -120,6 +121,11 @@ test('the record round-trips, and a damaged one reads as no handoff', async (t) 
   assert.equal(parseHandoffRecord({ schema: HANDOFF_SCHEMA, last: { ...RECORD, files: { '../x': 'a'.repeat(64) } } }), null, 'an unsafe path');
   assert.equal(parseHandoffRecord({ schema: HANDOFF_SCHEMA, last: { ...RECORD, files: { a: 'nothex' } } }), null);
   assert.equal(parseHandoffRecord({ schema: 'other', last: RECORD }), null);
+  // promptSent: a record written before the field reads as unknown, never as damaged; a non-boolean is damage.
+  const { promptSent: _omitted, ...older } = RECORD;
+  assert.equal(parseHandoffRecord({ schema: HANDOFF_SCHEMA, last: older })?.promptSent, null);
+  assert.equal(parseHandoffRecord({ schema: HANDOFF_SCHEMA, last: { ...RECORD, promptSent: false } })?.promptSent, false);
+  assert.equal(parseHandoffRecord({ schema: HANDOFF_SCHEMA, last: { ...RECORD, promptSent: 'no' } }), null);
   for (const bad of ['/work/a\nb', '/work/\u202eshop', '/work/\u2066x']) {
     assert.equal(parseHandoffRecord({ schema: HANDOFF_SCHEMA, last: { ...RECORD, projectDirectory: bad } }), null, JSON.stringify(bad));
   }

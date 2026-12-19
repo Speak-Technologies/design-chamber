@@ -61,6 +61,10 @@ A quiet line under the toolbar once a design was handed off: "Handed off to embe
 saved for ember-oak" after a ZIP, then "Changed since handoff · **Hand off again**" once a screen changed. The
 project's folder is in its tooltip. Every word from the record, the service or the host is shown as plain text.
 
+The handoff record remembers whether the coding chat got the prompt (`promptSent` in the sheet's view: true, false
+when the host made the chat but left it empty, or empty for a ZIP or a handoff recorded before this was kept), so the
+line never says a chat was handed off when it never got the prompt.
+
 ## Work Status in the coding chat
 The coding chat's Work Status lists the design with **Open**, so it opens in the rail from there (the service ranks a
 design whose handoff chat is this chat like its own design chat).

@@ -427,7 +427,7 @@ const run = async (deps: HandoffKindDeps, prep: Prep, job: JobRun): Promise<JobO
     if (zipPath !== null) {
       // A ZIP export is a handoff too (AD-13 step 6), with no chat.
       try {
-        await writeHandoffRecord(designDir, { at: built.at, projectDirectory: options.projectDirectory, sessionId: null, versionId: built.versionId, files: built.files, bundlePath });
+        await writeHandoffRecord(designDir, { at: built.at, projectDirectory: options.projectDirectory, sessionId: null, promptSent: null, versionId: built.versionId, files: built.files, bundlePath });
         ensureHandoffSessions(ctx.store).set(record.slug, null);
       } catch (error) {
         ctx.log.warn('handoff.record-failed', { slug: record.slug, error: error instanceof Error ? error.name : 'unknown' });

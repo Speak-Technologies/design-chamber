@@ -311,6 +311,7 @@ test('no file of the bundle carries the token, a home folder, the designs root o
   // A ZIP export is a handoff without a chat.
   const record = await readHandoffRecord(design);
   assert.equal(record?.sessionId, null);
+  assert.equal(record?.promptSent, null, 'no chat, so no prompt state');
   assert.equal(record?.bundlePath, bundle);
 });
 
@@ -349,8 +350,15 @@ test('the sheet view, Start recorded, then Only what changed', async (t) => {
   const stale = await h.call('/designs/shop/handoff/started', { method: 'POST', body: { jobId: job.id, sessionId: 'ses_old', projectDirectory: '/work/shop-web' } });
   assert.equal(stale.status, 404, 'an older build of the design is refused');
   assert.equal((await readHandoffRecord(design))?.sessionId, 'ses_coding1', 'the refused start wrote nothing');
-  assert.equal((await h.call('/designs/shop/handoff/started', { method: 'POST', body: { jobId: newer.id, sessionId: 'ses_coding1', projectDirectory: '/work/shop-web' } })).status, 200);
+  // A chat the host left empty: recorded, and the view says the prompt wasn't sent.
+  const empty = await h.call('/designs/shop/handoff/started', { method: 'POST', body: { jobId: newer.id, sessionId: 'ses_coding1', projectDirectory: '/work/shop-web', promptSent: false } });
+  assert.equal(empty.status, 200);
+  assert.equal(((await empty.json()) as HandoffViewResponse).last?.promptSent, false);
+  assert.equal((await readHandoffRecord(design))?.promptSent, false);
+  assert.equal(((await (await h.call('/designs/shop/handoff')).json()) as HandoffViewResponse).last?.promptSent, false, 'the sheet view reads it back');
+  assert.equal((await h.call('/designs/shop/handoff/started', { method: 'POST', body: { jobId: newer.id, sessionId: 'ses_coding1', projectDirectory: '/work/shop-web', promptSent: true } })).status, 200);
   assert.equal(view.last?.sessionId, 'ses_coding1');
+  assert.equal(view.last?.promptSent, true, 'an older guest sends no promptSent: the prompt was sent');
   assert.equal(view.last?.projectDirectory, '/work/shop-web');
   assert.equal(view.last?.changedSince, false);
   assert.ok(view.changes?.every((change) => change.state === 'unchanged'));
@@ -450,6 +458,7 @@ test('refusals: busy, nothing written, bad options, unknown job, link, auth and 
   assert.equal((await started({ jobId: running.id, sessionId: 'ses_x', projectDirectory: '/work/\u202eshop' })).status, 400, 'a bidi control in the folder');
   assert.equal((await started({ jobId: running.id, sessionId: 'ses_x', projectDirectory: '/work/a\nb' })).status, 400, 'a line break in the folder');
   assert.equal((await started({ jobId: running.id, sessionId: 'ses_x', projectDirectory: '/work', more: 1 })).status, 400);
+  assert.equal((await started({ jobId: running.id, sessionId: 'ses_x', projectDirectory: '/work', promptSent: 'no' })).status, 400, 'promptSent must be a boolean');
 
   // Bearer: missing or wrong token is refused before anything runs.
   for (const token of [null, 'wrong-token']) {

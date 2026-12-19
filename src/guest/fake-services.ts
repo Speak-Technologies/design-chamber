@@ -923,7 +923,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   // ---- Phase 3 WP-A2a: export jobs, in memory ----
   const exportJobs = new Map<string, { view: ExportJobView; ext: 'png' | 'zip' | 'pdf' | 'pptx' }>();
   // Phase 3 WP-I: the last handoff of each design (the service's `.chamber/handoff.json`), in memory.
-  const handoffs = new Map<string, { at: string; projectDirectory: string | null; sessionId: string | null }>();
+  const handoffs = new Map<string, { at: string; projectDirectory: string | null; sessionId: string | null; promptSent: boolean | null }>();
   const handoffView = (slug: string) => {
     const entry = get(slug);
     const bundlePath = `${root}\\${slug}\\handoff`;
@@ -1698,11 +1698,11 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         return handoffView(slug);
       case 'POST /designs/:slug/handoff/started': {
         get(slug);
-        const { jobId, sessionId, projectDirectory } = body;
+        const { jobId, sessionId, projectDirectory, promptSent } = body;
         const job = typeof jobId === 'string' ? exportJobs.get(jobId) : undefined;
         if (job === undefined || job.view.slug !== slug || job.view.kind !== 'handoff' || job.view.state !== 'done') throw new FakeHttpError('not-found', "That handoff isn't there any more. Hand off again.");
         if (typeof sessionId !== 'string' || sessionId === '' || typeof projectDirectory !== 'string' || projectDirectory === '') throw new FakeHttpError('bad-request', "That handoff request isn't one Design Chamber understands.");
-        handoffs.set(slug, { at: new Date().toISOString(), projectDirectory, sessionId });
+        handoffs.set(slug, { at: new Date().toISOString(), projectDirectory, sessionId, promptSent: promptSent !== false });
         return handoffView(slug);
       }
       // ---- end WP-I ----

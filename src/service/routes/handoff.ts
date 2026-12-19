@@ -41,7 +41,10 @@ export const parseHandoffStarted = (body: unknown): HandoffStartedBody => {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) throw refuse();
   const value = body as Record<string, unknown>;
   const keys = ['jobId', 'sessionId', 'projectDirectory'];
-  if (Object.keys(value).some((key) => !keys.includes(key)) || keys.some((key) => !Object.hasOwn(value, key))) throw refuse();
+  if (Object.keys(value).some((key) => !keys.includes(key) && key !== 'promptSent') || keys.some((key) => !Object.hasOwn(value, key))) throw refuse();
+  // Optional (older guests send none): absent means the prompt was sent.
+  if (value.promptSent !== undefined && typeof value.promptSent !== 'boolean') throw refuse();
+  const promptSent = value.promptSent !== false;
   const { jobId, sessionId } = value;
   if (typeof jobId !== 'string' || !EXPORT_JOB_ID_PATTERN.test(jobId)) throw refuse();
   if (typeof sessionId !== 'string' || sessionId.length === 0 || sessionId.length > SESSION_ID_MAX || /\s/.test(sessionId) || stripDisplayControls(sessionId) !== sessionId) throw refuse();
@@ -49,7 +52,7 @@ export const parseHandoffStarted = (body: unknown): HandoffStartedBody => {
   if (projectDirectory === null) throw refuse('Choose a project for the coding chat.');
   // A path with a line break or a bidi control would be stored and shown back; no real folder needs one.
   if (stripDisplayControls(projectDirectory) !== projectDirectory) throw new ApiError('bad-path', 'The project folder must be an absolute path.');
-  return { jobId, sessionId, projectDirectory };
+  return { jobId, sessionId, projectDirectory, promptSent };
 };
 
 /** A handoff job of this design is queued or running (its swap must not be recovered under it). */
@@ -129,7 +132,7 @@ const viewOf = async (ctx: ServiceContext, slug: string): Promise<HandoffViewRes
     prompt,
     bundlePath,
     warnings: await warningsOf(ctx, record, plan, last),
-    last: last === null ? null : { at: last.at, projectDirectory: last.projectDirectory, sessionId: last.sessionId, changedSince: changedSince(plan, last) },
+    last: last === null ? null : { at: last.at, projectDirectory: last.projectDirectory, sessionId: last.sessionId, promptSent: last.promptSent, changedSince: changedSince(plan, last) },
     changes: changes === null ? null : plan.screens.map((screen, index) => ({ screen: screen.title, state: changes[index]?.state ?? 'new' })),
     browser,
   };
@@ -170,7 +173,7 @@ export function registerHandoffRoutes(router: Router, ctx: ServiceContext): void
     if (built === null || built.slug !== slug || newestBuiltHandoff(ctx, slug)?.jobId !== built.jobId) throw new ApiError('not-found', HANDOFF_GONE_SENTENCE);
     const designDir = await ctx.store.dir(slug);
     try {
-      await writeHandoffRecord(designDir, { at: built.at, projectDirectory: started.projectDirectory, sessionId: started.sessionId, versionId: built.versionId, files: built.files, bundlePath: built.bundlePath });
+      await writeHandoffRecord(designDir, { at: built.at, projectDirectory: started.projectDirectory, sessionId: started.sessionId, promptSent: started.promptSent ?? true, versionId: built.versionId, files: built.files, bundlePath: built.bundlePath });
     } catch (error) {
       ctx.log.error('handoff.record-failed', { slug, error: error instanceof Error ? error.name : 'unknown' });
       throw new ApiError('internal', RECORD_FAILED_SENTENCE);

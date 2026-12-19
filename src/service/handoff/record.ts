@@ -3,7 +3,7 @@
 // (`POST /designs/:slug/handoff/started`) or after a bundle ZIP; Copy prompt alone records nothing.
 //
 //   { schema: 'design-chamber/handoff@1',
-//     last: { at, projectDirectory, sessionId, versionId, files: { [rel]: sha256 } (≤ 2 000), bundlePath } | null }
+//     last: { at, projectDirectory, sessionId, promptSent?, versionId, files: { [rel]: sha256 } (≤ 2 000), bundlePath } | null }
 //
 // The file sits in `.chamber/` (never versioned, exported or watched). It is read with the containment
 // and link rules (`resolvePlainTarget`), parsed field by field, and an unreadable one reads as no
@@ -35,6 +35,8 @@ export type HandoffRecord = {
   at: IsoDate;
   projectDirectory: string | null;
   sessionId: string | null;
+  /** The chat got the prompt (true), or was left empty (false); null without a chat or in an older record. */
+  promptSent: boolean | null;
   versionId: string | null;
   /** Design-relative file → sha256 of what was handed off (B16-1). */
   files: Record<string, string>;
@@ -56,7 +58,9 @@ export const parseHandoffRecord = (raw: unknown): HandoffRecord | null => {
   const sessionId = textOrNull(last.sessionId, SESSION_ID_MAX);
   const versionId = last.versionId === null ? null : typeof last.versionId === 'string' && VERSION_ID_PATTERN.test(last.versionId) ? last.versionId : undefined;
   const bundlePath = typeof last.bundlePath === 'string' && last.bundlePath.length <= BUNDLE_PATH_MAX ? last.bundlePath : null;
-  if (at === null || projectDirectory === undefined || sessionId === undefined || versionId === undefined || bundlePath === null || !isObject(last.files)) return null;
+  // Absent in records written before the field: unknown, never refused.
+  const promptSent = last.promptSent === undefined || last.promptSent === null ? null : typeof last.promptSent === 'boolean' ? last.promptSent : undefined;
+  if (promptSent === undefined || at === null || projectDirectory === undefined || sessionId === undefined || versionId === undefined || bundlePath === null || !isObject(last.files)) return null;
   const entries = Object.entries(last.files);
   if (entries.length > HANDOFF_FILE_HASHES_MAX) return null;
   const files: Record<string, string> = {};
@@ -64,7 +68,7 @@ export const parseHandoffRecord = (raw: unknown): HandoffRecord | null => {
     if (!isSafeRel(rel) || typeof hash !== 'string' || !SHA256.test(hash)) return null;
     files[rel] = hash;
   }
-  return { at, projectDirectory, sessionId, versionId, files, bundlePath };
+  return { at, projectDirectory, sessionId, promptSent, versionId, files, bundlePath };
 };
 
 const codeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | null)?.code;

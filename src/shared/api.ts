@@ -969,7 +969,18 @@ export type HandoffWarning =
   | { kind: 'agent-working' }
   | { kind: 'folder-edited' }
   | { kind: 'system-damaged'; system: string };
-export type HandoffRecordView = { at: IsoDate; projectDirectory: string | null; sessionId: string | null; changedSince: boolean };
+export type HandoffRecordView = {
+  at: IsoDate;
+  projectDirectory: string | null;
+  sessionId: string | null;
+  changedSince: boolean;
+  /**
+   * Whether the coding chat got the prompt: false when the host made the chat but left it empty
+   * (`sent` was `no-model` or `failed`); null when there is no chat (a ZIP export) or the record predates
+   * this field. Optional and additive: the service always sets it.
+   */
+  promptSent?: boolean | null;
+};
 /** `GET /designs/:slug/handoff`: what the Hand off sheet shows before anything is built (AD-12, AD-14). */
 export type HandoffViewResponse = {
   /** The default prompt (AD-14), ≤ `HANDOFF_PROMPT_MAX`. */
@@ -982,7 +993,13 @@ export type HandoffViewResponse = {
   browser: 'ready' | 'missing';
 };
 /** `POST /designs/:slug/handoff/started`: the chat the guest started from a finished handoff job. */
-export type HandoffStartedBody = { jobId: string; sessionId: string; projectDirectory: string };
+export type HandoffStartedBody = {
+  jobId: string;
+  sessionId: string;
+  projectDirectory: string;
+  /** False when the host made the chat but didn't send the prompt. Optional: absent reads as true (older guests). */
+  promptSent?: boolean;
+};
 
 export type ReferenceType = 'png' | 'jpeg' | 'webp' | 'gif' | 'svg' | 'pdf' | 'md' | 'txt';
 export type ReferenceView = {
