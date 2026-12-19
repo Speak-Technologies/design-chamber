@@ -904,10 +904,16 @@ export type HandoffOptions = { projectDirectory: string | null; onlyChanged: boo
 /** `allowLoopback`: the user confirmed a localhost address (`capture-check` answered `confirm-local`); `sizes` B17-2. */
 export type CaptureOptions = { url: string; allowLoopback: boolean; sizes: 'default' | 'design' };
 
+/**
+ * The user's saved Show at choices (they live in the host's storage, so the window sends them): a direction row
+ * by its original's id, a flow row and a row group by their keys; the value is a viewport id. Missing means default.
+ */
+export type WallShowAt = { direction: Record<string, string>; flow: Record<string, string>; row: Record<string, string> };
+
 /** `POST /export-jobs`. `version` (B14-3): export a saved version instead of the current design. */
 export type ExportJobBody =
   | { kind: 'png'; slug: string; version?: string; options: PictureOptions }
-  | { kind: 'wall'; slug: string; version?: string }
+  | { kind: 'wall'; slug: string; version?: string; showAt?: WallShowAt }
   | { kind: 'pdf'; slug: string; version?: string; options: PdfOptions }
   | { kind: 'pptx'; slug: string; options: PptxOptions }
   | { kind: 'handoff'; slug: string; options: HandoffOptions }
