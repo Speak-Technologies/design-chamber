@@ -299,6 +299,15 @@ export const run = async (helpers) => {
     await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
     await p.settle(400);
     if (rail) {
+      // B's ⋯ is in its label, which a 2×2 grid hides at the rail's fit-all zoom while the trash notice takes room. The notice
+      // leaving does not re-zoom the wall on its own (camera-controller.ts, a height-only change); Fit then uses the room.
+      const zoomWithNotice = await p.guest(`return doc.querySelector('.dc-wall-world').style.transform`);
+      await checkSoon(async () => !(await p.guest(`return !!doc.querySelector('.dc-notices .dc-edit-notice')`)), `${tag}: the trash notice goes by itself`, 15000);
+      await p.settle(300);
+      const zoomAfter = await p.guest(`return doc.querySelector('.dc-wall-world').style.transform`);
+      check(/scale\(([\d.]+)\)/.exec(zoomAfter)?.[1] === /scale\(([\d.]+)\)/.exec(zoomWithNotice)?.[1], `${tag}: the notice leaving keeps the zoom (${zoomWithNotice} then ${zoomAfter})`);
+      await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
+      await p.settle(400);
       await p.click('.dc-label-menu[aria-label^="Actions for B"]');
       await p.click(`${MENU} [role=menuitem]`, { text: 'Keep this one' });
     } else await p.click('.dc-label-keep[aria-label^="Keep this one: direction B"]');
