@@ -3336,6 +3336,14 @@ spec `documentation/specs/phase-3-ways-out.md`: 15 new routes (owner `P3`), an `
 manifest with no new capability, no `design.json` change, and work packages T0 and WP-A to WP-K. The
 route, limit and module sections here are updated when its T0 lands.
 
+**Phase 4 (planned): row-marks R19 reversed.** Library types, the free design canvas and design system
+gaps are designed in `documentation/specs/phase-4-library-and-canvas-technical.md` (requirement spec
+`documentation/specs/phase-4-library-and-canvas.md`). It reverses `documentation/specs/row-marks.md` R19:
+board positions belong to the design, in a versioned `layout.json` that only the service writes for the
+user; the agent never moves a board the user placed, and Tidy up restores the agent's layout. Its §A
+"Artifact type contract" (`artifact.json` beside, never inside, `design.json`) is shared by the Data and
+Whiteboard designs. The sections here change when its T0 lands.
+
 Order: **WP0** first (one agent, ~half a day), then **WP1–WP5 in parallel**. Interfaces are the
 WP0 files; a WP that needs a change to a WP0 file asks the main agent, who edits it once and
 notifies all lanes. Each WP ships tests in its own `test/<area>/` folder and passes
