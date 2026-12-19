@@ -2,7 +2,8 @@
 // extra entries (continue, export, copy) because it has no room for buttons (Comments and Versions
 // sit beside the title instead; Tweaks does too until the rail is narrower than NARROW_RAIL_QUERY,
 // where it moves in here and the title gets its room back);
-// the full-screen page shows those as toolbar buttons and keeps only the design-level entries here.
+// the full-screen page shows those as toolbar buttons (Export holds ZIP, HTML and the pictures on a page and a canvas
+// alike) and keeps only the design-level entries here.
 
 import type { MenuEntry } from '../components/kit.ts';
 import { PAGE_DATA_CLEAR_LABEL, PAGE_DATA_DISABLED_REASON, type PageDataEntry } from './page-state-model.ts';
@@ -33,6 +34,11 @@ export type ViewerMenuInput = {
    * `NARROW_RAIL_QUERY` where the header has no room for its icon. `reason` set: offered off, saying why. Absent: not in the menu.
    */
   present?: { reason: string | null } | null;
+  /**
+   * The rail's picture entries ("Export pictures…", "Export PDF…", requirement spec §14), right after the HTML export.
+   * The full-screen page has them in its Export button's menu instead.
+   */
+  pictures?: readonly MenuEntry[];
 };
 
 /**
@@ -41,7 +47,7 @@ export type ViewerMenuInput = {
  * path names a path on its disk (documentation/specs/native-extras.md §2.2). The service keeps every check; this
  * only hides them.
  */
-const COMPUTER_ONLY: ReadonlySet<string> = new Set(['reveal', 'zip', 'html', 'path', 'export']);
+const COMPUTER_ONLY: ReadonlySet<string> = new Set(['reveal', 'zip', 'html', 'path', 'export', 'png', 'pdf']);
 
 const isSeparator = (entry: { id: string } | { separator: true } | undefined): boolean => entry !== undefined && 'separator' in entry;
 
@@ -90,6 +96,7 @@ const allViewerEntries = (input: ViewerMenuInput): MenuEntry[] => {
       { separator: true },
       { id: 'zip', label: 'Export ZIP' },
       { id: 'html', label: input.isPage ? 'Export single-file HTML' : 'Export screen as HTML…' },
+      ...(input.pictures ?? []),
       ...(input.isPage ? [{ id: 'copy-html', label: 'Copy HTML', disabled: input.copyHtmlTooLarge, hint: input.copyHtmlTooLarge ? 'too large' : undefined } satisfies MenuEntry] : []),
       copyPath,
       addToFolder,
@@ -100,6 +107,7 @@ const allViewerEntries = (input: ViewerMenuInput): MenuEntry[] => {
       remove,
     ];
   }
-  const rest: MenuEntry[] = input.isPage ? baseEntries(input.pageData) : [{ id: 'zip', label: 'Export ZIP' }, { id: 'html', label: 'Export screen as HTML…' }, { separator: true }, ...baseEntries(input.pageData)];
+  // The full-screen page and canvas both have an Export button for ZIP, HTML and pictures, so this menu keeps the design-level entries.
+  const rest: MenuEntry[] = baseEntries(input.pageData);
   return input.askForTweaks ? [askTweaks, { separator: true }, ...rest] : rest;
 };

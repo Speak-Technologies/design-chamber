@@ -19,7 +19,9 @@ import { toast } from '../components/actions.ts';
 import { openAskPopover } from '../components/ask-popover.ts';
 import { errorText } from '../components/dom.ts';
 import { createEditNotice } from '../components/edit-notice.ts';
+import { currentDevice } from '../components/device.ts';
 import { openMenu } from '../components/kit.ts';
+import { pictureExportsFor } from '../export/picture-exports.ts';
 import { flows, guestHost, store } from '../guest.ts';
 import { askRequestToast, askTarget } from '../model/ask-bar-model.ts';
 import { agentIsWorking } from '../model/edit-text-model.ts';
@@ -244,7 +246,7 @@ export const mount: FeatureMount = (ctx) => {
 
   // ---------------------------------------------------------------- wall events
 
-  const offMenu = wall.onScreenMenu(({ screenId, anchor, part }) => {
+  const offMenu = wall.onScreenMenu(({ screenId, anchor, part, viewport }) => {
     const detail = ctx.detail();
     const screens = detail.design.screens;
     const index = screens.findIndex((screen) => screen.id === screenId);
@@ -263,14 +265,20 @@ export const mount: FeatureMount = (ctx) => {
       part: part ?? 'whole',
       groupCap: flowCapReason(screens, screenId) ?? rowCapReason(screens, screenId),
     });
+    // A board's ⋯ also saves that screen at that size as a picture or a PDF (Phase 3 §14), on the computer only, and
+    // only for the current design: an old version on show exports from the Versions drawer instead (B14-3).
+    const exports = pictureExportsFor(wall);
+    const exportable = exports !== undefined && viewport !== undefined && currentDevice().form !== 'phone' && ctx.viewing() === null && part !== 'flow' && part !== 'row';
+    const items = exportable ? [...menu.items, { separator: true } as const, ...exports.boardEntries(screenId)] : menu.items;
     openMenu(
       anchor,
-      menu.items,
+      items,
       (id) => {
         if (id === 'duplicate') duplicate(screenId);
         else if (id === 'up' || id === 'down') shift(screenId, id);
         else if (id === 'trash') trash(screenId);
         else if (id === 'directions') askForDirections(screenId, anchor);
+        else if ((id === 'export-png' || id === 'export-pdf') && exportable && viewport !== undefined) exports.boardPick(id === 'export-pdf' ? 'pdf' : 'png', screenId, viewport);
       },
       menu.notes,
     );

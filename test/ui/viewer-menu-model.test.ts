@@ -14,8 +14,8 @@ const entriesOf = (input: Partial<ViewerMenuInput>): MenuEntry[] => viewerMenuEn
 const shape = (input: Partial<ViewerMenuInput>): string[] =>
   viewerMenuEntries({ compact: false, isPage: false, copyHtmlTooLarge: false, ...input }).map((entry) => ('id' in entry ? entry.id : '-'));
 
-test('the full-screen canvas menu: export, then the design-level entries', () => {
-  assert.deepEqual(shape({}), ['zip', 'html', '-', 'add-to-folder', 'reveal', 'path', 'rename', '-', 'delete']);
+test('the full-screen canvas menu has only the design-level entries (export is the Export button, Phase 3 §14)', () => {
+  assert.deepEqual(shape({}), ['add-to-folder', 'reveal', 'path', 'rename', '-', 'delete']);
 });
 
 test('the full-screen page menu has only the design-level entries (export and copy are toolbar buttons)', () => {
@@ -55,7 +55,7 @@ test('Delete is the only destructive entry, last', () => {
 });
 
 test('a design with no tweaks gets "Ask for tweaks": first on the page, right after the chat link in the rail', () => {
-  assert.deepEqual(shape({ askForTweaks: true }), ['ask-tweaks', '-', 'zip', 'html', '-', 'add-to-folder', 'reveal', 'path', 'rename', '-', 'delete']);
+  assert.deepEqual(shape({ askForTweaks: true }), ['ask-tweaks', '-', 'add-to-folder', 'reveal', 'path', 'rename', '-', 'delete']);
   assert.deepEqual(shape({ isPage: true, askForTweaks: true }), ['ask-tweaks', '-', 'add-to-folder', 'reveal', 'path', 'rename', '-', 'delete']);
   assert.deepEqual(shape({ compact: true, askForTweaks: true }), ['chat', 'ask-tweaks', '-', 'zip', 'html', 'path', 'add-to-folder', 'reveal', 'rename', '-', 'delete']);
   assert.equal(find(entriesOf({ askForTweaks: true }), 'ask-tweaks')?.label, 'Ask for tweaks');
@@ -82,7 +82,7 @@ describe('Clear saved page data', () => {
 
   test('sits just before Rename, after Copy path, on the page and the canvas, in the rail and full screen', () => {
     assert.deepEqual(shape({ isPage: true, pageData: 'enabled' }), ['add-to-folder', 'reveal', 'path', 'page-data', 'rename', '-', 'delete']);
-    assert.deepEqual(shape({ pageData: 'enabled' }), ['zip', 'html', '-', 'add-to-folder', 'reveal', 'path', 'page-data', 'rename', '-', 'delete']);
+    assert.deepEqual(shape({ pageData: 'enabled' }), ['add-to-folder', 'reveal', 'path', 'page-data', 'rename', '-', 'delete']);
     assert.deepEqual(shape({ compact: true, isPage: true, pageData: 'enabled' }), ['chat', '-', 'zip', 'html', 'copy-html', 'path', 'add-to-folder', 'reveal', 'page-data', 'rename', '-', 'delete']);
     assert.deepEqual(shape({ compact: true, pageData: 'enabled' }), ['chat', '-', 'zip', 'html', 'path', 'add-to-folder', 'reveal', 'page-data', 'rename', '-', 'delete']);
   });
@@ -122,7 +122,7 @@ test('the media query hiding the rail Tweaks button matches NARROW_RAIL_QUERY (K
 });
 
 describe('on a phone (native-extras §2.2)', () => {
-  const COMPUTER_ONLY = ['reveal', 'zip', 'html', 'path', 'export'];
+  const COMPUTER_ONLY = ['reveal', 'zip', 'html', 'path', 'export', 'png', 'pdf'];
 
   test('the rail menus leave out Reveal, Export and Copy path, and keep everything that works from the phone', () => {
     assert.deepEqual(shape({ compact: true, phone: true }), ['chat', '-', 'add-to-folder', 'rename', '-', 'delete']);
@@ -159,5 +159,25 @@ describe('on a phone (native-extras §2.2)', () => {
     assert.deepEqual(withoutComputerOnly([{ id: 'reveal' }]), []);
     assert.deepEqual(withoutComputerOnly([{ id: 'rename' }, { id: 'export' }]), [{ id: 'rename' }], "a system's Export tokens");
     assert.deepEqual(withoutComputerOnly([]), []);
+  });
+});
+
+describe('picture export in the rail (Phase 3 §14)', () => {
+  const pictures: MenuEntry[] = [
+    { id: 'png', label: 'Export pictures…' },
+    { id: 'pdf', label: 'Export PDF…' },
+  ];
+
+  test('right after the HTML export, on a canvas and a page', () => {
+    assert.deepEqual(shape({ compact: true, pictures }), ['chat', '-', 'zip', 'html', 'png', 'pdf', 'path', 'add-to-folder', 'reveal', 'rename', '-', 'delete']);
+    assert.deepEqual(shape({ compact: true, isPage: true, pictures }), ['chat', '-', 'zip', 'html', 'png', 'pdf', 'copy-html', 'path', 'add-to-folder', 'reveal', 'rename', '-', 'delete']);
+  });
+
+  test('a phone never shows them (they save on the computer)', () => {
+    assert.deepEqual(shape({ compact: true, phone: true, pictures }), ['chat', '-', 'add-to-folder', 'rename', '-', 'delete']);
+  });
+
+  test('the full-screen page never lists them here (its Export button has them)', () => {
+    assert.deepEqual(shape({ pictures }), ['add-to-folder', 'reveal', 'path', 'rename', '-', 'delete']);
   });
 });

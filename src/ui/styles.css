@@ -261,7 +261,9 @@ body {
   text-overflow: ellipsis;
 }
 
-.dc-popup {
+/* Two classes: the kit's own .oc-sdk-popup (z-index 50) is injected after this file, so a menu opened from inside a sheet
+   (the Versions dock's ⋯) would sit under it. */
+.oc-sdk-popup.dc-popup {
   z-index: 200;
 }
 
@@ -8033,4 +8035,233 @@ button.dc-sp-value:focus-visible {
   .dc-present[data-surface='page'] .dc-present-foot {
     transition: none;
   }
+}
+
+/*
+ * Picture export (Phase 3 §14, src/ui/export/**): the export sheet and the export notice. A dialog on the full-screen
+ * page; on the rail and the phone the same modal dialog sits at the bottom, full width, so the primary button is in
+ * thumb reach and nothing scrolls sideways at 320 px. Host tokens and --dc-s* only.
+ */
+.dc-sheet[data-variant='dialog'].dc-export-sheet .dc-sheet-panel {
+  width: min(440px, 100%);
+}
+.dc-sheet[data-variant='dialog'].dc-export-sheet[data-compact='true'] {
+  align-items: flex-end;
+  padding: 0;
+}
+.dc-sheet[data-variant='dialog'].dc-export-sheet[data-compact='true'] .dc-sheet-panel {
+  width: 100%;
+  max-height: calc(100% - var(--dc-s6));
+  border-width: 1px 0 0;
+  border-radius: var(--dc-r-lg) var(--dc-r-lg) 0 0;
+}
+.dc-export-sheet .dc-sheet-body {
+  gap: var(--dc-s4);
+}
+.dc-export-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s4);
+  min-width: 0;
+}
+.dc-export-field {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.dc-export-field > legend {
+  padding: 0;
+  margin-bottom: var(--dc-s2);
+}
+
+/* What: one row per choice, the words under the name say what it makes. */
+.dc-export-field[data-look='rows'] .dc-export-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+}
+.dc-export-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dc-s2);
+  min-width: 0;
+  cursor: pointer;
+}
+.dc-export-field[data-look='rows'] .dc-export-option {
+  padding: var(--dc-s2) var(--dc-s3);
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+}
+.dc-export-field[data-look='rows'] .dc-export-option[data-on='true'] {
+  border-color: color-mix(in srgb, var(--oc-primary) 45%, var(--oc-border));
+  background: color-mix(in srgb, var(--oc-primary) 6%, transparent);
+}
+.dc-export-option[data-disabled='true'] {
+  cursor: default;
+  color: var(--oc-muted);
+}
+.dc-export-radio {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--oc-primary);
+}
+.dc-export-radio:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+  border-radius: 9999px;
+}
+.dc-export-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.dc-export-option-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.dc-export-option-hint {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* Length and Scale: two short choices side by side, as a segmented control; the radio itself is kept for the keyboard. */
+.dc-export-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s4);
+}
+.dc-export-field[data-look='segmented'] .dc-export-options {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+  background: var(--oc-sdk-field-bg);
+}
+.dc-export-field[data-look='segmented'] .dc-export-option {
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0 var(--dc-s3);
+  border-radius: calc(var(--dc-r) - 2px);
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+.dc-export-field[data-look='segmented'] .dc-export-option[data-on='true'] {
+  background: var(--oc-sdk-raised-bg, var(--oc-bg));
+  color: var(--oc-fg);
+  box-shadow: var(--oc-sdk-raised-lift, 0 1px 2px color-mix(in srgb, var(--oc-fg) 12%, transparent));
+}
+.dc-export-field[data-look='segmented'] .dc-export-option-label {
+  font-size: inherit;
+  font-weight: 500;
+}
+.dc-export-field[data-look='segmented'] .dc-export-radio {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.dc-export-field[data-look='segmented'] .dc-export-option:has(.dc-export-radio:focus-visible) {
+  box-shadow: var(--dc-ring);
+}
+
+/* Sizes: as many columns as fit, so eight sizes stay short on the page and still fit 320 px. */
+.dc-export-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: var(--dc-s2) var(--dc-s3);
+}
+.dc-export-check {
+  min-width: 0;
+}
+
+/* What it makes, what it leaves out, and what is wrong: under the fields, above the buttons. */
+.dc-export-outcome {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+}
+.dc-export-outcome > [hidden] {
+  display: none;
+}
+.dc-export-summary {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.dc-export-summary[data-tone='muted'] {
+  color: var(--oc-muted);
+  font-weight: 400;
+}
+.dc-export-summary[data-tone='error'] {
+  color: var(--dc-error-text);
+}
+.dc-export-summary:empty {
+  display: none;
+}
+.dc-export-skipped {
+  margin: 0;
+  padding-left: var(--dc-s4);
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.dc-export-problem,
+.dc-export-outcome .dc-form-error {
+  margin: 0;
+}
+
+/* The notice: the saved path wraps rather than pushing the rail sideways; the bar is the kit's progress. */
+.dc-export-notice .dc-export-path {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.dc-export-progress {
+  margin-top: var(--dc-s1);
+  max-width: 360px;
+}
+.dc-export-lines,
+.dc-export-details ul {
+  margin: var(--dc-s1) 0 0;
+  padding-left: var(--dc-s4);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+.dc-export-details summary {
+  margin-top: var(--dc-s1);
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.dc-export-details summary:focus-visible {
+  outline: none;
+  border-radius: 4px;
+  box-shadow: var(--dc-ring);
+}
+.dc-version-more {
+  margin-left: auto;
+}
+
+/* A phone: every choice is a 44 px target. */
+[data-dc-form='phone'] .dc-export-field[data-look='rows'] .dc-export-option,
+[data-dc-form='phone'] .dc-export-field[data-look='segmented'] .dc-export-option {
+  min-height: 44px;
+}
+[data-dc-form='phone'] .dc-export-field[data-look='rows'] .dc-export-option {
+  align-items: center;
+}
+[data-dc-form='phone'] .dc-export-check .oc-sdk-check {
+  min-height: 44px;
+  align-items: center;
 }

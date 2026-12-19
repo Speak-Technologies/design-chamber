@@ -47,6 +47,8 @@ import { createWall, type WallHandle, type WallOptions } from './wall.ts';
 import { presentStorageKey, presentSurfaceOf, readPresentChoice, type PresentChoice } from '../../shared/present-sequence.ts';
 import { NOTHING_TO_PRESENT, presentOffReason, presentStartEntries } from '../model/present-model.ts';
 import { mountPresent, type PresentHandle } from '../present/present-view.ts';
+import { createPictureExports, type PictureExports } from '../export/picture-exports.ts';
+import { wallShowAt } from '../model/export-sheet-model.ts';
 
 export type DesignViewOptions = {
   slug: string;
@@ -477,6 +479,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         phone: currentDevice().form === 'phone',
         // The rail's header has no room for the icon under 360 px; a phone keeps Present in this menu (AD-10).
         present: compact && (currentDevice().form === 'phone' || window.matchMedia(NARROW_RAIL_QUERY).matches) ? { reason: presentReason() } : null,
+        pictures: compact ? pictures.railEntries() : undefined,
       });
 
     const onMore = (id: string): void => {
@@ -504,6 +507,10 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
           if (isPage) void doExport('html');
           else pickScreenThenExport(moreButton);
           return;
+        case 'png':
+        case 'pdf':
+          pictures.pick(id);
+          return;
         case 'copy-html':
           void copyHtml(slug);
           return;
@@ -530,11 +537,14 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
     attachMenu(moreButton, moreEntries, onMore);
     attachMenu(
       exportMenu.el,
-      () => [
-        { id: 'zip', label: 'Download ZIP', hint: 'HTML + assets' },
-        { id: 'html', label: 'Download single-file HTML', hint: 'assets inlined' },
-      ],
-      (id) => void doExport(id === 'zip' ? 'zip' : 'html'),
+      () => pictures.menu(),
+      (id) => {
+        if (id === 'zip') void doExport('zip');
+        else if (id === 'html') {
+          if (isPage) void doExport('html');
+          else pickScreenThenExport(exportMenu.el);
+        } else if (id === 'png' || id === 'pdf') pictures.pick(id);
+      },
     );
     attachMenu(
       copyMenu.el,
@@ -601,7 +611,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         h('div', { class: 'dc-toolbar-group' }, back.el, titleInput),
         h('div', { class: 'dc-toolbar-group' }, modeHost, pinsToggle.el, chipHost, zoomGroup, presentGroup),
         slots.statusSlot,
-        h('div', { class: 'dc-toolbar-group' }, commentsButton.el, slots.tweaksSlot, versionsButton.el, chatButton.el, moreButton),
+        h('div', { class: 'dc-toolbar-group' }, commentsButton.el, slots.tweaksSlot, versionsButton.el, exportMenu.el, chatButton.el, moreButton),
       );
     }
 
@@ -610,6 +620,21 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
     // Problems the service found in what the agent wrote (a folder or design system it could not apply); fed by `apply`.
     const warningsBand = mountDesignWarnings();
     bscope.add(() => warningsBand.dispose());
+    // Pictures and PDF (Phase 3 §14): the Export menu's entries, the rail's ⋯, a board's ⋯, the Versions drawer, and the notice.
+    const pictures: PictureExports = createPictureExports(wall, {
+      slug,
+      compact,
+      host: options.actions.host,
+      notices,
+      detail: () => data,
+      viewing: () => viewing !== null,
+      selectedScreen: () => wall.selectedScreen(),
+      // The whole-wall picture is laid out with the Show at sizes this wall is showing.
+      showAt: () => wallShowAt({ directionViewport, flowViewport, rowViewport }),
+      // "Run check" after nothing could be rendered opens the Checks badge, where the check runs.
+      onRunCheck: () => el.querySelector<HTMLElement>('.dc-checks-badge')?.click(),
+      focusWall: () => wall.focus(),
+    });
 
     // "Ask the agent to fix it": one request at a time; the button is busy until it finishes,
     // also when the banner was repainted meanwhile.
@@ -826,6 +851,15 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
           onBackToCurrent: () => leaveVersion(),
           restoring: restoreFlow.busyId,
           onRestore: restoreVersion,
+          // B14-3: a version's pictures and PDF save on the computer, so a phone does not offer them.
+          onExport:
+            currentDevice().form === 'phone'
+              ? null
+              : (kind, version) =>
+                  // Once it starts, the rail's Versions sheet goes: it covers the notice that shows the progress.
+                  pictures.openForVersion(kind, version, () => {
+                    if (compact && drawer?.kind === 'versions') closeDrawer();
+                  }),
         });
         sheet.body.append(versions.el);
         handle = versions;
@@ -994,6 +1028,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         for (const unmount of [...unmounts].reverse()) unmount();
         pageData.dispose();
         restoreFlow.dispose();
+        pictures.dispose();
         closeDrawer();
         notices.dispose();
         bscope.dispose();

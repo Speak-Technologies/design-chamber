@@ -595,10 +595,11 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
         if (screenId === undefined || ctx.disposed || ctx.screensBusy !== null) return;
         // On a direction row's board the ⋯ holds Keep this one; the row's own screen menu is in its header. A flow step's ⋯ is the
         // step's menu, a row member's the member's.
+        const viewport = self?.art.viewport.id;
         if (self && directionOf(self) !== null) openKeepMenu(self);
-        else if (self && flowOf(self) !== null) deps.onScreenMenu({ screenId, anchor: menu, part: 'step' });
-        else if (self && rowGroupOf(self) !== null) deps.onScreenMenu({ screenId, anchor: menu, part: 'member' });
-        else deps.onScreenMenu({ screenId, anchor: menu });
+        else if (self && flowOf(self) !== null) deps.onScreenMenu({ screenId, anchor: menu, part: 'step', viewport });
+        else if (self && rowGroupOf(self) !== null) deps.onScreenMenu({ screenId, anchor: menu, part: 'member', viewport });
+        else deps.onScreenMenu({ screenId, anchor: menu, viewport });
       },
     });
     menu.classList.add('dc-label-menu');

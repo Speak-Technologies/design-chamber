@@ -146,7 +146,8 @@ export type Board = {
  * row's header (`screenId` is its first step), `step` one step's label; `row` a row group's header (`screenId` is its first
  * member), `member` one member's label; absent is a screen row's or a direction row's menu.
  */
-export type ScreenMenuPress = { screenId: string; anchor: HTMLElement; part?: 'flow' | 'step' | 'row' | 'member' };
+/** `viewport`: the size of the board whose ⋯ was pressed (a board's label); absent for a row's header. */
+export type ScreenMenuPress = { screenId: string; anchor: HTMLElement; part?: 'flow' | 'step' | 'row' | 'member'; viewport?: string };
 
 /** A screen dropped into a new place by dragging its label: the whole new order, ids as the design lists them. */
 export type ScreenMove = { id: string; order: string[] };

@@ -32,7 +32,7 @@ rounded and clamped to 0 to 400 px before it reaches a style. A tablet keeps the
   chats list → More → Design Chamber".
 
 ## On both
-- **Hidden actions.** Reveal in folder, Export ZIP, Export single-file HTML, Export screen as HTML and Copy
+- **Hidden actions.** Reveal in folder, Export ZIP, Export single-file HTML, Export screen as HTML, Export pictures, Export PDF (also a board's and a version's export entries) and Copy
   path act on the computer, not the phone (a folder opens there, a download lands in its Downloads), so they
   are left out of the viewer's ⋯ menu, the list rows' menu and the design systems menus
   ([viewer menu](../pages/img/phone-390-dark-page-4-canvas-menu.png) ·

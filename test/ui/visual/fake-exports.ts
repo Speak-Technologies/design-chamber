@@ -1,0 +1,219 @@
+// Visual harness only: in-memory export jobs (Phase 3 AD-1) for the export sheet and notice. A job moves one step per
+// poll (or not at all while held), so a scenario can look at the running notice before the result. The real rules are
+// the service's (src/service/export/**, test/service/export/*.test.ts); this answers the same shapes and sentences.
+// Busy, queue full, a lost job and a silent service are shown with route overrides (`p.route`), not here.
+
+import type { ExportJobBody, ExportJobResponse, ExportJobsResponse, ExportJobView, ExportPlanBody, ExportPlanResponse, OkResponse } from '../../../src/shared/api.ts';
+import { EXPORT_FILE_BYTES_MAX } from '../../../src/shared/limits.ts';
+import type { DesignJson } from '../../../src/shared/types.ts';
+import { ServiceError } from './service-error.ts';
+
+type Req = { params: Record<string, string> };
+
+/** How the next job ends. `wall-scale` adds the scale note; `partial` fails two artboards; `none` renders nothing. */
+export type FakeExportEnd = 'done' | 'partial' | 'none' | 'deleted' | 'notes' | 'save-failed';
+
+export type FakeExports = {
+  handlers: {
+    'POST /designs/:slug/export-plan': (req: Req & { body: ExportPlanBody }) => ExportPlanResponse;
+    'POST /export-jobs': (req: { body: ExportJobBody }) => ExportJobResponse;
+    'GET /export-jobs': () => ExportJobsResponse;
+    'GET /export-jobs/:jobId': (req: Req) => ExportJobResponse;
+    'DELETE /export-jobs/:jobId': (req: Req) => OkResponse;
+  };
+  /** Test hooks (shoot.mjs reaches them through `window.__dcFake.exports`). */
+  hooks: {
+    /** Jobs stop moving (true) or move one step per poll again (false). */
+    hold: (on: boolean) => void;
+    /** How the next job ends. */
+    endNext: (end: FakeExportEnd) => void;
+    /** Plans and starts refuse with this reason until cleared with null. */
+    refuse: (reason: 'too-large' | 'no-browser' | null) => void;
+    /** The bodies of the jobs started, oldest first. */
+    started: () => ExportJobBody[];
+    /** How many cancels reached the fake. */
+    cancels: () => number;
+    /** The service restarted: every job is forgotten. */
+    restart: () => void;
+    /** Settings' browser: a path, or null for none (the menus read it again when a design opens). */
+    setChrome: (path: string | null) => void;
+  };
+};
+
+const NO_BROWSER = 'Needs Chrome, Edge or Chromium. Choose one in Settings, Browser for thumbnails.';
+const TOO_LARGE = 'This export would be over 500 MB. Export fewer screens or use 1x.';
+const DOWNLOADS = 'C:\\Users\\you\\Downloads';
+
+export const createFakeExports = (deps: { design: (slug: string) => DesignJson; written: (slug: string, screen: string) => boolean; setChrome: (path: string | null) => void }): FakeExports => {
+  const jobs = new Map<string, { view: ExportJobView; body: ExportJobBody; end: FakeExportEnd }>();
+  const started: ExportJobBody[] = [];
+  const names = new Set<string>();
+  let counter = 0;
+  let held = false;
+  let nextEnd: FakeExportEnd = 'done';
+  let refusal: 'too-large' | 'no-browser' | null = null;
+  let cancels = 0;
+
+  /** The artboards a body asks for: written screens times chosen sizes, as the service plans them. */
+  const count = (slug: string, body: ExportPlanBody): { boards: number; unwritten: string[] } => {
+    const design = deps.design(slug);
+    if (design.kind === 'page') return { boards: body.kind === 'png' || body.kind === 'pdf' ? body.options.viewports.length : 1, unwritten: [] };
+    const screens = body.kind === 'png' || body.kind === 'pdf' ? (body.options.what.scope === 'all' ? design.screens : design.screens.filter((screen) => body.options.what.scope === 'screens' && body.options.what.screens.includes(screen.id))) : design.screens;
+    const written = screens.filter((screen) => deps.written(slug, screen.id));
+    const unwritten = screens.filter((screen) => !deps.written(slug, screen.id)).map((screen) => screen.title);
+    const sizes = body.kind === 'png' || body.kind === 'pdf' ? body.options.viewports.length : 1;
+    return { boards: written.length * (body.kind === 'wall' ? 1 : sizes), unwritten };
+  };
+
+  const plan = (slug: string, body: ExportPlanBody): ExportPlanResponse => {
+    const { boards, unwritten } = count(slug, body);
+    const scale = body.kind === 'png' ? body.options.scale : 2;
+    const estimateBytes = refusal === 'too-large' ? EXPORT_FILE_BYTES_MAX + 1 : boards * (scale === 2 ? 1_400_000 : 380_000);
+    const reason =
+      refusal === 'no-browser'
+        ? { reason: 'no-browser' as const, message: NO_BROWSER }
+        : refusal === 'too-large'
+          ? { reason: 'too-large' as const, message: TOO_LARGE }
+          : boards === 0
+            ? { reason: 'no-screens' as const, message: 'This canvas has no screens yet.' }
+            : null;
+    return {
+      browser: refusal === 'no-browser' ? 'missing' : 'ready',
+      artboards: boards,
+      files: boards === 0 ? 0 : 1,
+      pages: body.kind === 'pdf' ? boards : 0,
+      estimateBytes,
+      refusal: reason,
+      skipped: { unwritten, missingSize: [] },
+      ...(body.kind === 'wall' ? { wallScale: 0.32 } : {}),
+    };
+  };
+
+  const fileName = (job: ExportJobView, body: ExportJobBody): string => {
+    const version = 'version' in body && typeof body.version === 'string' ? `-${body.version}` : '';
+    const base =
+      body.kind === 'wall'
+        ? `${job.slug}${version}-wall.png`
+        : body.kind === 'pdf'
+          ? `${job.slug}${version}.pdf`
+          : job.progress.total > 1
+            ? `${job.slug}${version}-pictures.zip`
+            : body.kind === 'png' && body.options.what.scope === 'screens'
+              ? `${job.slug}-${body.options.what.screens[0] ?? 'screen'}-${body.options.viewports[0] ?? 'size'}${version}.png`
+              : `${job.slug}${version}.png`;
+    // Never replaces a file: the second one with a name gets " (2)", as the service names it.
+    let name = base;
+    for (let n = 2; names.has(name); n += 1) name = base.replace(/(\.[a-z]+)$/, ` (${n})$1`);
+    names.add(name);
+    return name;
+  };
+
+  const advance = (entry: { view: ExportJobView; body: ExportJobBody; end: FakeExportEnd }): void => {
+    if (held || (entry.view.state !== 'running' && entry.view.state !== 'queued')) return;
+    const total = entry.view.progress.total;
+    const done = entry.view.progress.done + 1;
+    const noun = entry.view.kind === 'pdf' ? 'pages' : 'pictures';
+    if (done < total) {
+      entry.view = { ...entry.view, state: 'running', progress: { done, total, label: `Exporting ${done + 1} of ${total} ${noun}` } };
+      return;
+    }
+    const finished = new Date().toISOString();
+    // The name is chosen when the file is written, as the service does, so a cancelled job takes no name.
+    const path = `${DOWNLOADS}\\${fileName(entry.view, entry.body)}`;
+    switch (entry.end) {
+      case 'none':
+        entry.view = { ...entry.view, state: 'failed', error: 'Nothing could be rendered. Run Check to see why.', finished };
+        return;
+      case 'deleted':
+        entry.view = { ...entry.view, state: 'failed', error: 'This design was deleted while exporting.', finished };
+        return;
+      case 'save-failed':
+        entry.view = { ...entry.view, state: 'failed', error: `Couldn't save to ${DOWNLOADS}: the disk is full.`, finished };
+        return;
+      case 'partial':
+        entry.view = {
+          ...entry.view,
+          state: 'done',
+          progress: { done: total, total, label: `Exported ${total} of ${total}` },
+          result: {
+            path,
+            bytes: total * 900_000,
+            failed: [
+              { screen: 'Checkout', viewport: 'Phone', reason: 'It took longer than 20 seconds to draw.' },
+              { screen: 'Pricing', viewport: 'Laptop', reason: 'The page stopped with an error.' },
+            ],
+            notes: ['Home is taller than this picture allows at 2x, so it stops at 8,192 px. Export at 1x for 16,384 px.'],
+          },
+          finished,
+        };
+        return;
+      default: {
+        const notes = entry.view.kind === 'wall' ? ['Saved at 32% so the whole wall fits.'] : entry.end === 'notes' ? ["Files from the internet aren't in the export: fonts.example.com/inter.css."] : [];
+        entry.view = { ...entry.view, state: 'done', progress: { done: total, total, label: `Exported ${total} of ${total}` }, result: { path, bytes: total * 900_000, failed: [], notes }, finished };
+      }
+    }
+  };
+
+  return {
+    handlers: {
+      'POST /designs/:slug/export-plan': ({ params, body }) => {
+        deps.design(params.slug ?? '');
+        return plan(params.slug ?? '', body);
+      },
+      'POST /export-jobs': ({ body }) => {
+        const design = deps.design(body.slug);
+        if ([...jobs.values()].some((job) => job.view.slug === body.slug && (job.view.state === 'queued' || job.view.state === 'running'))) throw new ServiceError('conflict', 'An export of this design is already running.');
+        if (body.kind === 'handoff' || body.kind === 'capture' || body.kind === 'pptx') throw new ServiceError('invalid', "This kind of export isn't available here.");
+        const planned = plan(body.slug, body);
+        if (planned.refusal) throw new ServiceError('invalid', planned.refusal.message);
+        started.push(structuredClone(body));
+        counter += 1;
+        const total = Math.max(1, planned.artboards);
+        const view: ExportJobView = {
+          id: `j_fake${counter.toString().padStart(8, '0')}`,
+          kind: body.kind,
+          slug: body.slug,
+          title: design.title,
+          state: 'running',
+          progress: { done: 0, total, label: `Exporting 1 of ${total} ${body.kind === 'pdf' ? 'pages' : 'pictures'}` },
+          result: null,
+          error: null,
+          started: new Date().toISOString(),
+          finished: null,
+        };
+        const entry = { view, body: structuredClone(body), end: nextEnd };
+        nextEnd = 'done';
+        jobs.set(view.id, entry);
+        return { job: structuredClone(view) };
+      },
+      'GET /export-jobs': () => ({ jobs: [...jobs.values()].map((job) => structuredClone(job.view)) }),
+      'GET /export-jobs/:jobId': ({ params }) => {
+        const entry = jobs.get(params.jobId ?? '');
+        if (!entry) throw new ServiceError('not-found', 'That export is not running any more.');
+        advance(entry);
+        return { job: structuredClone(entry.view) };
+      },
+      'DELETE /export-jobs/:jobId': ({ params }) => {
+        cancels += 1;
+        const entry = jobs.get(params.jobId ?? '');
+        if (entry && (entry.view.state === 'queued' || entry.view.state === 'running')) entry.view = { ...entry.view, state: 'cancelled', finished: new Date().toISOString() };
+        return { ok: true };
+      },
+    },
+    hooks: {
+      hold: (on) => {
+        held = on;
+      },
+      endNext: (end) => {
+        nextEnd = end;
+      },
+      refuse: (reason) => {
+        refusal = reason;
+      },
+      started: () => structuredClone(started),
+      cancels: () => cancels,
+      restart: () => jobs.clear(),
+      setChrome: deps.setChrome,
+    },
+  };
+};
