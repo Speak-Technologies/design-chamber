@@ -102,12 +102,24 @@ test('several sizes say which picture is on its way', () => {
   assert.equal(line.progress, 1 / 3);
 });
 
+test('until the first picture is done the bar is waiting, not a measure; then it measures', () => {
+  assert.equal(captureLine(tracked({ state: 'queued' }), 'https://example.com').waiting, true);
+  assert.equal(captureLine(tracked({ progress: { done: 0, total: 0, label: '' } }), 'https://example.com').waiting, true);
+  assert.equal(captureLine(tracked({ progress: { done: 0, total: 3, label: '' } }), 'https://example.com').waiting, true);
+  assert.equal(captureLine(tracked({ progress: { done: 1, total: 3, label: '' } }), 'https://example.com').waiting, false);
+  // Cancelling is not waiting for a picture, and neither is a service that went quiet or a finished job.
+  assert.equal(captureLine(tracked({}, { cancelling: true }), 'https://example.com').waiting, false);
+  assert.equal(captureLine(tracked({}, { silent: true }), 'https://example.com').waiting, false);
+  assert.equal(captureLine(tracked({ state: 'done', result: { path: 'a.png', bytes: 1, failed: [], notes: [] } }), 'https://example.com').waiting, false);
+});
+
 test('a failure is the service’s sentence, with a way to try again and the address kept by the panel', () => {
   const line = captureLine(tracked({ state: 'failed', error: 'Couldn’t find example.invalid.' }), 'https://example.invalid');
   assert.equal(line.tone, 'error');
   assert.equal(line.title, 'That page wasn’t captured');
   assert.equal(line.body, 'Couldn’t find example.invalid.');
-  assert.deepEqual(line.actions, ['again']);
+  // Try again runs the same address; the way back to the form is its own button, never hidden behind "Try again".
+  assert.deepEqual(line.actions, ['retry', 'again']);
 });
 
 test('a finished capture says where the picture went; a partial one says which size failed', () => {
@@ -124,6 +136,7 @@ test('a finished capture says where the picture went; a partial one says which s
 
 test('a lost job and a silent service are said, and cancelled reads as nothing added', () => {
   assert.equal(captureLine(tracked({}, { lost: true }), 'https://example.com').body, CAPTURE_COPY.lost);
+  assert.deepEqual(captureLine(tracked({}, { lost: true }), 'https://example.com').actions, ['retry', 'again']);
   const silent = captureLine(tracked({}, { silent: true }), 'https://example.com');
   assert.equal(silent.body, CAPTURE_COPY.silent);
   assert.deepEqual(silent.actions, ['recheck']);

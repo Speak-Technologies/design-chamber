@@ -241,14 +241,16 @@ describe('menus', () => {
     assert.equal(action(entries, 'pptx')?.label, 'Slides (PPTX)…');
     assert.equal(action(entries, 'png')?.label, 'Pictures (PNG)…');
     assert.equal(action(entries, 'pdf')?.label, 'PDF…');
-    assert.equal(action(entries, 'html')?.label, 'Download screen as HTML…');
+    assert.equal(action(entries, 'html')?.label, 'Export screen as HTML…');
+    // One term per concept: the rail's More actions says Export ZIP too (viewer-menu.ts).
+    assert.equal(action(entries, 'zip')?.label, 'Export ZIP');
   });
 
   test('a page with one size exports in one click: no "…"; with several sizes the sheet opens', () => {
     const one = exportMenuEntries({ ...input, isPage: true, viewportCount: 1 });
     assert.equal(action(one, 'png')?.label, 'Picture (PNG)');
     assert.equal(action(one, 'pdf')?.label, 'PDF');
-    assert.equal(action(one, 'html')?.label, 'Download single-file HTML');
+    assert.equal(action(one, 'html')?.label, 'Export single-file HTML');
     assert.equal(action(exportMenuEntries({ ...input, isPage: true }), 'png')?.label, 'Picture (PNG)…');
   });
 
@@ -348,12 +350,20 @@ describe('the notice', () => {
   });
   const tracked = (over: Partial<ExportJobView> = {}, extra: Partial<TrackedState> = {}): TrackedState => ({ job: job(over), lost: false, silent: false, cancelling: false, ...extra });
 
-  test('running: the service label with "…", the bar, Cancel', () => {
+  test('running: the title says what is made, the bar line says how far (never the same words twice), Cancel', () => {
     const notice = noticeOf(tracked());
-    assert.equal(notice.title, 'Exporting 3 of 12 pictures…');
+    assert.equal(notice.title, 'Exporting pictures…');
+    assert.equal(notice.step, 'Picture 3 of 12');
     assert.equal(notice.progress, 2 / 12);
     assert.deepEqual(notice.actions, ['cancel']);
     assert.equal(noticeOf(tracked({}, { cancelling: true })).title, 'Cancelling the export');
+    assert.equal(noticeOf(tracked({}, { cancelling: true })).step, null);
+    // Each kind counts its own thing, and a count past the total never overruns it.
+    assert.equal(noticeOf(tracked({ kind: 'wall', progress: { done: 1, total: 6, label: '' } })).step, 'Screen 2 of 6');
+    assert.equal(noticeOf(tracked({ kind: 'pdf', progress: { done: 3, total: 3, label: '' } })).step, 'Page 3 of 3');
+    assert.equal(noticeOf(tracked({ kind: 'pptx', progress: { done: 0, total: 4, label: '' } })).title, 'Exporting slides…');
+    assert.equal(noticeOf(tracked({ progress: { done: 0, total: 0, label: '' } })).step, null);
+    assert.ok(!noticeOf(tracked()).title.includes('3 of 12'));
   });
 
   test('queued: waiting for another export, still cancellable', () => {

@@ -47,8 +47,8 @@ const QUEUE_MAX = 100;
 const STORAGE_WAIT_MS = 1500;
 const CONNECTION_CODES: ReadonlySet<string> = new Set(['NO_SERVICE', 'SERVICE_FAILED', 'HOST_TIMEOUT', 'REQUEST_FAILED', 'DISABLED', 'HOST_UNAVAILABLE']);
 
-const kindIcon = (type: string): IconName => (type === 'png' || type === 'jpeg' || type === 'webp' || type === 'gif' || type === 'svg' ? 'image' : 'page');
-const iconForName = (name: string): IconName => (/\.(png|jpe?g|webp|gif|svg)$/i.test(name) ? 'image' : 'page');
+const kindIcon = (type: string): IconName => (type === 'png' || type === 'jpeg' || type === 'webp' || type === 'gif' || type === 'svg' ? 'image' : 'document');
+const iconForName = (name: string): IconName => (/\.(png|jpe?g|webp|gif|svg)$/i.test(name) ? 'image' : 'document');
 
 type DesignsState = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; designs: DesignSummary[] };
 type CapacityState = { kind: 'none' } | { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; held: Capacity; folder: string };

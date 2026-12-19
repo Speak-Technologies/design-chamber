@@ -6,9 +6,9 @@ computer's Downloads folder. Works on the full-screen page and in the rail; the 
 would land on the computer, not the phone.
 
 ## Where to start it
-- **Full-screen page, a canvas:** the **Export** button in the toolbar: Download ZIP, Download screen as HTML…, then
+- **Full-screen page, a canvas:** the **Export** button in the toolbar: Export ZIP, Export screen as HTML…, then
   **Pictures (PNG)…**, **PDF…** and **Slides (PPTX)…**. Export left the ⋯ menu for this button.
-- **Full-screen page, a page design:** **Export ▾**: Download ZIP, Download single-file HTML, then **Picture (PNG)** and
+- **Full-screen page, a page design:** **Export ▾**: Export ZIP, Export single-file HTML, then **Picture (PNG)** and
   **PDF**. With one size these save in one click; with several sizes the sheet opens ("…").
 - **Rail:** **More actions** → **Export pictures…**, **Export PDF…** and **Export slides…**, right after the HTML export.
 - **A board's ⋯ (Edit mode, a row's first board):** **Export picture** and **Export PDF** save that screen at that size
@@ -22,7 +22,10 @@ Settings, Browser for thumbnails.") or the canvas has no screens yet. While an o
 entries say "uses the current design". Download ZIP still works without a browser.
 
 ## The sheet
-A dialog on the full-screen page; a sheet along the bottom in the rail, so the main button is in reach at 320 px.
+A dialog on the full-screen page; a sheet along the bottom in the rail, so the main button is in reach at 320 px. It opens already drawn (the last choices are laid over it only if they differ and nothing was touched), never on a
+"loading" line. The size line under the fields stays, dimmed, while the next one is worked out. Every sheet and dialog
+eases in over 160 ms (opacity and an 8 px rise; the bottom sheets slide up; none with reduced motion). "This screen" with
+nothing selected says to select one on the wall or use a screen's ⋯ menu.
 - **What** (canvas only): **Whole wall** (pictures only: one picture laid out like the wall, with the Show at sizes the
   wall is showing), **Every screen**, **This screen** (off until a screen is selected; preselected when one is).
 - **Sizes:** one tick per size the design has. At least one must stay ticked, said next to it, and Export is off until
@@ -52,8 +55,9 @@ the shape of the size, so nothing is letterboxed (a phone size makes tall slides
 - Pins and references never go into a deck. Choices are remembered per design with the others.
 
 ## While it runs
-The sheet closes and a notice at the top of the viewer shows the service's count ("Exporting 3 of 12 pictures…"), a
-progress bar and **Cancel export**. Pressing Cancel twice is safe: the second press does nothing. A screen reader
+The sheet closes and a notice at the top of the viewer says what is being made ("Exporting pictures…"), with a progress
+bar that says how far ("Picture 3 of 12"; "Screen 3 of 12" for the whole wall, "Page" for a PDF, "Slide" for slides) and
+**Cancel export**. Pressing Cancel twice is safe: the second press does nothing. A screen reader
 hears the count at the start, each quarter and the end, not every step. One export per design at a time.
 
 ## How it ends

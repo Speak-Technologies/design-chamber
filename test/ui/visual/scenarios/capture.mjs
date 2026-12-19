@@ -120,6 +120,11 @@ export const run = async (helpers) => {
     check(await p.guest('return [...doc.querySelectorAll(".dc-cap-state .oc-sdk-btn")].some((n) => n.textContent.trim() === "Cancel capture")'), `${tag}: with Cancel capture`);
     check((await exportsFake('started()[0].options.allowLoopback')) === true, `${tag}: the job carries the localhost confirmation`);
     check(await p.guest('return [...doc.querySelectorAll(".dc-cap-actions .oc-sdk-btn")].some((n) => n.textContent.trim() === "Hide")'), `${tag}: while it runs the sheet button says Hide (it carries on in the notice)`);
+    check(await p.guest('return doc.querySelector(".dc-cap-state .dc-refs-bar")?.dataset.indeterminate === "true"'), `${tag}: until the first picture is done the bar is moving, not stuck at nothing`);
+    // A poll must not rebuild the panel: focus on Cancel capture stays through several polls.
+    await p.guest(`const b = [...doc.querySelectorAll('.dc-cap-state .oc-sdk-btn')].find((n) => n.textContent.trim() === 'Cancel capture'); b.focus(); win.__capCancel = b; return true`);
+    await sleep(2600);
+    check(await p.guest('return win.__capCancel.isConnected && doc.activeElement === win.__capCancel'), `${tag}: keyboard focus stays on Cancel capture while it runs`);
     await p.shot(`${tag}-4-running`);
     await p.click('.dc-cap-state .oc-sdk-btn', { text: 'Cancel capture' });
     await p.guest(`[...doc.querySelectorAll('.dc-cap-state .oc-sdk-btn')].find((n) => n.textContent.trim() === 'Cancel capture')?.click(); return true`);
@@ -146,8 +151,14 @@ export const run = async (helpers) => {
     await checkSoon(async () => (await bannerTitle()) === 'That page wasn’t captured', `${tag}: a failed capture says so (${await bannerTitle()})`, 10000);
     check(((await bannerBody()) ?? '').endsWith('it took too long.'), `${tag}: and the service says why (${await bannerBody()})`);
     await p.shot(`${tag}-6-failed`);
+    // Try again runs the same address at once; Change address is the way back to the form.
+    const startedBefore = await exportsFake('started().length');
     await p.click('.dc-cap-state .oc-sdk-btn', { text: 'Try again' });
-    check((await p.guest('return doc.querySelector(".dc-cap-input").value')) === 'timeout.example.com', `${tag}: Try again brings the form back with the address kept`);
+    await checkSoon(async () => (await exportsFake('started().length')) === startedBefore + 1, `${tag}: Try again starts the capture again`);
+    check(((await exportsFake(`started()[${startedBefore}].options.url`)) ?? '').includes('timeout.example.com'), `${tag}: with the same address`);
+    await checkSoon(async () => (await bannerTitle()) === 'That page wasn’t captured', `${tag}: and it can fail again the same way (${await bannerTitle()})`, 10000);
+    await p.click('.dc-cap-state .oc-sdk-btn', { text: 'Change address' });
+    check((await p.guest('return doc.querySelector(".dc-cap-input").value')) === 'timeout.example.com', `${tag}: Change address brings the form back with the address kept`);
 
     // ---- 8. the drawer closed while it runs: the notice carries on
     if (full) {

@@ -9,7 +9,7 @@ import type { ExportJobView, ExportPlanResponse, WallShowAt } from '../../shared
 import type { Viewport } from '../../shared/types.ts';
 import { client, host } from '../guest.ts';
 import { createScope, debounce, errorText, h, nextId } from '../components/dom.ts';
-import { btn, loadingRow, openSheet, type SheetHandle } from '../components/kit.ts';
+import { btn, openSheet, type SheetHandle } from '../components/kit.ts';
 import {
   BUSY_LINE,
   choicesProblem,
@@ -88,6 +88,10 @@ export const openExportSheet = (options: ExportSheetOptions): SheetHandle => {
   let planToken = 0;
   let starting = false;
   let startError: string | null = null;
+  /** A choice was made before the remembered ones arrived: theirs win, the stored ones are not laid over them. */
+  let touched = false;
+  /** The last size line the service gave: it stays, dimmed, while the next one is worked out, so a tick never blanks it. */
+  let lastSummary: string | null = null;
 
   const layoutOf = () => sheetLayout({ ...context, screenTitle: options.screen?.title ?? null, version: options.version?.n ?? null }, choices);
   const sheet = openSheet(options.host, { title: layoutOf().title, variant: 'dialog', onClose: () => scope.dispose() });
@@ -107,6 +111,7 @@ export const openExportSheet = (options: ExportSheetOptions): SheetHandle => {
   sheet.foot.append(cancel.el, go.el);
 
   const change = (next: Partial<ExportChoices>): void => {
+    touched = true;
     const wallBefore = choices.what === 'wall';
     choices = { ...choices, ...next };
     startError = null;
@@ -265,15 +270,16 @@ export const openExportSheet = (options: ExportSheetOptions): SheetHandle => {
       summary.textContent = '';
       extra.hidden = true;
     } else if (plan.state === 'loading') {
-      summary.textContent = 'Working out the size…';
+      summary.textContent = lastSummary ?? 'Working out the size…';
       summary.dataset.tone = 'muted';
-      extra.hidden = true;
+      if (lastSummary === null) extra.hidden = true;
     } else if (plan.state === 'error') {
       summary.textContent = `Couldn’t work out the size. ${plan.message}`;
       summary.dataset.tone = 'muted';
       extra.hidden = true;
     } else {
       summary.textContent = summaryLine(options.kind, choices, plan.data, locale, options.viewports);
+      lastSummary = summary.textContent;
       summary.dataset.tone = plan.data.refusal ? 'error' : 'default';
       const lines = plan.data.refusal ? [] : skippedLines(plan.data, options.kind, options.viewports.find((viewport) => viewport.id === choices.slideSize)?.label ?? null);
       extra.replaceChildren(...lines.map((line) => h('li', null, line)));
@@ -322,15 +328,21 @@ export const openExportSheet = (options: ExportSheetOptions): SheetHandle => {
   // A job of this design starting or ending elsewhere changes the button.
   scope.add(watchExports(options.slug, () => paintOutcome()));
 
-  // The remembered choices come first (a quick read of host storage), so the fields are drawn once, already right.
-  fields.append(loadingRow('Loading your last choices…'));
+  // The fields are drawn at once with the defaults, so the sheet never opens on a loading line. The remembered choices
+  // (a quick read of host storage) are laid over them only when they differ and nothing was touched in the meantime.
+  paintFields();
   paintOutcome();
+  void replan();
+  queueMicrotask(() => focusFirstField());
   void host.storage.get(exportStorageKey(options.slug)).then((raw) => {
     if (!sheet.el.isConnected) return;
     remembered = readRememberedExport(raw);
-    choices = initialChoices(context, remembered);
+    if (touched) return;
+    const next = initialChoices(context, remembered);
+    if (JSON.stringify(next) === JSON.stringify(choices)) return;
+    choices = next;
     paintFields();
-    focusFirstField();
+    paintOutcome();
     void replan();
   });
   return sheet;

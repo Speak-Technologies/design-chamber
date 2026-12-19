@@ -8,7 +8,7 @@
 
 import { createScope, h, replace } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
-import { banner, bannerWithActions, btn, iconBtn } from '../components/kit.ts';
+import { banner, bannerWithActions, btn, iconBtn, type BtnHandle } from '../components/kit.ts';
 import type { ReferenceView } from '../../shared/api.ts';
 import { REFERENCE_NOTE_MAX } from '../../shared/limits.ts';
 import { shownName } from '../model/attach-model.ts';
@@ -48,7 +48,8 @@ export const mountReferencesDrawer = (options: DrawerOptions): DrawerHandle => {
   const reason = h('p', { class: 'dc-refs-reason', role: 'status' });
   const actions = h('div', { class: 'dc-refs-actions' }, addButton.el, options.capture ? captureButton.el : null);
   const status = h('div', { class: 'dc-refs-status', 'aria-live': 'polite' });
-  const list = h('div', { class: 'dc-refs-list' });
+  // tabindex -1: focus can wait here for a moment after Undo, while the restored row is on its way.
+  const list = h('div', { class: 'dc-refs-list', tabindex: '-1', 'data-focus-key': 'list' });
   const el = h('div', { class: 'dc-refs' }, picker, h('div', { class: 'dc-refs-head' }, lede, used, actions, reason), options.capture?.el ?? null, status, list);
 
   const tellButton = btn({ label: REFS_COPY.tell, variant: 'outline', size: 'sm', icon: 'chat', onClick: () => tell() });
@@ -59,6 +60,8 @@ export const mountReferencesDrawer = (options: DrawerOptions): DrawerHandle => {
   const drafts = new Map<string, string>();
   /** What each note's line under the box says: it survives the repaint a save causes. */
   const hints = new Map<string, { text: string; tone: 'info' | 'success' | 'error' }>();
+  /** Set when Undo is pressed: the file coming back is where focus goes once its row is drawn. */
+  let afterUndo: string | null = null;
 
   const tell = (): void => {
     const load = controller.state().load;
@@ -84,7 +87,7 @@ export const mountReferencesDrawer = (options: DrawerOptions): DrawerHandle => {
   // ---------------------------------------------------------------- rows
 
   const thumb = (reference: ReferenceView): HTMLElement => {
-    const box = h('span', { class: 'dc-ref-thumb', 'aria-hidden': 'true' }, icon(isPictureType(reference.type) ? 'image' : 'page', 18));
+    const box = h('span', { class: 'dc-ref-thumb', 'aria-hidden': 'true' }, icon(isPictureType(reference.type) ? 'image' : 'document', 18));
     if (isPictureType(reference.type) || reference.type === 'pdf') {
       void controller.preview(reference).then((answer) => {
         if (answer.dataUrl === null) return;
@@ -134,6 +137,7 @@ export const mountReferencesDrawer = (options: DrawerOptions): DrawerHandle => {
       maxlength: REFERENCE_NOTE_MAX,
       placeholder: REFS_COPY.notePlaceholder,
       'aria-label': `Note for ${rowName(reference)}`,
+      'data-focus-key': 'note',
       spellcheck: true,
     });
     area.value = drafts.get(reference.name) ?? reference.note;
@@ -175,6 +179,7 @@ export const mountReferencesDrawer = (options: DrawerOptions): DrawerHandle => {
     });
     const remove = iconBtn({ icon: 'trash', label: `Remove ${rowName(reference)}`, size: 'sm', onClick: () => void controller.remove(reference.name) });
     remove.classList.add('dc-ref-remove');
+    remove.dataset.focusKey = 'remove';
     const sourceTitle = reference.source?.url;
     return h(
       'li',
@@ -183,7 +188,7 @@ export const mountReferencesDrawer = (options: DrawerOptions): DrawerHandle => {
       h(
         'div',
         { class: 'dc-ref-main' },
-        h('div', { class: 'dc-ref-line' }, h('span', { class: 'dc-ref-name', id: nameId, title: reference.path }, rowName(reference)), remove),
+        h('div', { class: 'dc-ref-line' }, h('span', { class: 'dc-ref-name', id: nameId, title: reference.path, tabindex: '-1', 'data-focus-key': 'name' }, rowName(reference)), remove),
         h('span', { class: 'dc-ref-meta', title: sourceTitle }, rowMeta(reference, locale)),
         area,
         h('div', { class: 'dc-ref-foot' }, hint, counter),
@@ -196,17 +201,32 @@ export const mountReferencesDrawer = (options: DrawerOptions): DrawerHandle => {
   const skeleton = (): HTMLElement =>
     h('div', { class: 'dc-refs-skel', role: 'status', 'aria-label': REFS_COPY.loading }, ...[0, 1, 2].map(() => h('div', { class: 'dc-refs-skel-row' }, h('span', { class: 'dc-refs-skel-thumb' }), h('span', { class: 'dc-refs-skel-lines' }, h('span'), h('span')))));
 
+  /** The running group is built once per run and then updated in place, so the bar can ease and Stop keeps focus. */
+  let runGroup: { el: HTMLElement; line: HTMLElement; bar: HTMLElement; fill: HTMLElement; stop: BtnHandle } | null = null;
   const adding = (state: RefsState): HTMLElement | null => {
     const run = state.adding;
-    if (run === null) return null;
+    if (run === null) {
+      runGroup = null;
+      return null;
+    }
     const done = run.files.filter((file) => file.state === 'added').length;
-    const stop = btn({ label: run.stopping ? 'Stopping…' : 'Stop', variant: 'outline', size: 'xs', disabled: run.stopping, onClick: () => controller.stop() });
-    return h(
-      'div',
-      { class: 'dc-refs-adding', role: 'group', 'aria-label': 'Adding files' },
-      h('div', { class: 'dc-refs-adding-head' }, h('span', { class: 'dc-refs-adding-line' }, addingLine(done, run.of)), stop.el),
-      h('div', { class: 'dc-refs-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': run.of, 'aria-valuenow': done, 'aria-label': 'Files added' }, h('span', { style: `width:${run.of === 0 ? 0 : Math.round((done / run.of) * 100)}%` })),
-    );
+    if (runGroup === null) {
+      const stop = btn({ label: 'Stop', variant: 'outline', size: 'xs', onClick: () => controller.stop() });
+      stop.el.dataset.focusKey = 'stop';
+      const line = h('span', { class: 'dc-refs-adding-line' });
+      // A bar that moves by transform, not width, so a step never makes the page lay itself out again.
+      const fill = h('span');
+      const bar = h('div', { class: 'dc-refs-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-label': 'Files added' }, fill);
+      const group = h('div', { class: 'dc-refs-adding', role: 'group', 'aria-label': 'Adding files', tabindex: '-1', 'data-focus-key': 'adding' }, h('div', { class: 'dc-refs-adding-head' }, line, stop.el), bar);
+      runGroup = { el: group, line, bar, fill, stop };
+    }
+    const group = runGroup;
+    group.line.textContent = addingLine(done, run.of);
+    group.bar.setAttribute('aria-valuemax', String(run.of));
+    group.bar.setAttribute('aria-valuenow', String(done));
+    group.fill.style.transform = `scaleX(${run.of === 0 ? 0 : Math.min(1, done / run.of)})`;
+    group.stop.set({ label: run.stopping ? 'Stopping…' : 'Stop', disabled: run.stopping });
+    return group.el;
   };
 
   const paintStatus = (state: RefsState): void => {
@@ -214,6 +234,7 @@ export const mountReferencesDrawer = (options: DrawerOptions): DrawerHandle => {
     if (state.result !== null && state.adding === null) {
       const result = state.result;
       const dismiss = btn({ label: 'Dismiss', variant: 'ghost', size: 'xs', onClick: () => controller.dismissResult() });
+      dismiss.el.dataset.focusKey = 'dismiss-result';
       nodes.push(
         h(
           'div',
@@ -223,14 +244,27 @@ export const mountReferencesDrawer = (options: DrawerOptions): DrawerHandle => {
       );
     }
     if (state.undo !== null) {
-      const undo = btn({ label: REFS_COPY.undo, variant: 'outline', size: 'xs', onClick: () => void controller.undo() });
+      const removed = state.undo.name;
+      const undo = btn({
+        label: REFS_COPY.undo,
+        variant: 'outline',
+        size: 'xs',
+        onClick: () => {
+          afterUndo = removed;
+          void controller.undo();
+        },
+      });
+      undo.el.dataset.focusKey = 'undo';
       nodes.push(h('div', { class: 'dc-banner' }, ...bannerWithActions('info', `Removed ${shownName(state.undo.name)}.`, [], [undo.el])));
     }
     if (state.problem !== null) {
       const dismiss = btn({ label: 'Dismiss', variant: 'ghost', size: 'xs', onClick: () => controller.dismissProblem() });
+      dismiss.el.dataset.focusKey = 'dismiss-problem';
       nodes.push(h('div', { class: 'dc-banner' }, ...bannerWithActions('error', state.problem, [], [dismiss.el])));
     }
-    replace(status, ...nodes);
+    // The running group is the same element on each step: leave it where it is, so focus on Stop is not disturbed.
+    const same = nodes.length === status.children.length && nodes.every((node, index) => node === status.children[index]);
+    if (!same) replace(status, ...nodes);
   };
 
   const paintList = (state: RefsState): void => {
@@ -247,6 +281,7 @@ export const mountReferencesDrawer = (options: DrawerOptions): DrawerHandle => {
     const blocks: Array<HTMLElement | null> = [];
     if (load.kind === 'error') {
       const retry = btn({ label: REFS_COPY.tryAgain, variant: 'outline', size: 'sm', onClick: () => void controller.refresh() });
+      retry.el.dataset.focusKey = 'retry';
       blocks.push(h('div', { class: 'dc-banner' }, ...bannerWithActions('error', REFS_COPY.couldntRead, [load.message, ready ? ' The list below is what was here a moment ago.' : ''], [retry.el])));
     }
     if (ready === null) {
@@ -292,21 +327,68 @@ export const mountReferencesDrawer = (options: DrawerOptions): DrawerHandle => {
     } else if (!nothing && tellHint.textContent === REFS_COPY.tellNone) tellHint.textContent = '';
   };
 
+  // ---------------------------------------------------------------- focus across a repaint
+
+  type Spot = { row: string | null; part: string };
+  const spotOf = (node: Element): Spot | null => {
+    const keyed = node.closest<HTMLElement>('[data-focus-key]');
+    if (keyed === null || !el.contains(keyed)) return null;
+    return { row: keyed.closest<HTMLElement>('.dc-ref')?.dataset.name ?? null, part: keyed.dataset.focusKey ?? '' };
+  };
+  const find = (spot: Spot): HTMLElement | null =>
+    spot.row === null ? el.querySelector<HTMLElement>(`[data-focus-key="${spot.part}"]`) : list.querySelector<HTMLElement>(`.dc-ref[data-name="${CSS.escape(spot.row)}"] [data-focus-key="${spot.part}"]`);
+  const usable = (node: HTMLElement | null): node is HTMLElement => node !== null && !(node instanceof HTMLButtonElement && node.disabled);
+
+  /**
+   * Put focus back where it was before the repaint, by the row's file name and the control's role. When that control is
+   * gone it goes to the nearest thing that took its place: Undo after a Remove, the restored file after an Undo, the
+   * result's Dismiss after Stop. Only when focus was inside the drawer: a repaint never takes it from somewhere else.
+   */
+  const restoreFocus = (spot: Spot | null, typing: { start: number | null; end: number | null } | null, state: RefsState): void => {
+    if (afterUndo !== null) {
+      const restored = find({ row: afterUndo, part: 'name' });
+      if (restored !== null) {
+        afterUndo = null;
+        restored.focus();
+        return;
+      }
+      // The file is on its way: hold focus on the list until its row is drawn, unless the undo failed or focus moved on.
+      if (state.problem === null && spot !== null && (spot.part === 'undo' || spot.part === 'list')) {
+        list.focus({ preventScroll: true });
+        return;
+      }
+      afterUndo = null;
+    }
+    if (spot === null) return;
+    const same = find(spot);
+    if (usable(same)) {
+      same.focus();
+      if (same instanceof HTMLTextAreaElement && typing !== null && typing.start !== null && typing.end !== null) same.setSelectionRange(typing.start, typing.end);
+      return;
+    }
+    const successors: Array<HTMLElement | null> =
+      spot.row !== null
+        ? [state.undo !== null ? find({ row: null, part: 'undo' }) : null]
+        : spot.part === 'stop' || spot.part === 'adding'
+          ? [find({ row: null, part: 'adding' }), find({ row: null, part: 'dismiss-result' })]
+          : spot.part === 'undo'
+            ? [find({ row: null, part: 'dismiss-problem' })]
+            : [];
+    const next = [...successors, addButton.el].find(usable);
+    next?.focus();
+  };
+
   /** Focus and half typed notes survive a repaint: the note a person is writing is never torn out from under them. */
   const paint = (): void => {
     const active = document.activeElement;
-    const typing = active instanceof HTMLTextAreaElement && el.contains(active) ? { name: active.closest<HTMLElement>('.dc-ref')?.dataset.name ?? null, start: active.selectionStart, end: active.selectionEnd } : null;
+    const inside = active instanceof HTMLElement && el.contains(active);
+    const spot = inside ? spotOf(active) : null;
+    const typing = inside && active instanceof HTMLTextAreaElement ? { start: active.selectionStart, end: active.selectionEnd } : null;
     const state = controller.state();
     paintHead(state);
     paintStatus(state);
     paintList(state);
-    if (typing?.name) {
-      const area = list.querySelector<HTMLElement>(`.dc-ref[data-name="${CSS.escape(typing.name)}"] textarea`);
-      if (area instanceof HTMLTextAreaElement) {
-        area.focus();
-        area.setSelectionRange(typing.start, typing.end);
-      }
-    }
+    if (inside) restoreFocus(spot, typing, state);
   };
 
   scope.add(controller.subscribe(paint));

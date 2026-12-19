@@ -130,13 +130,18 @@ at a time.
   design can send one with no drag) is dropped after a second unless a real drag shows up, then such messages are ignored
   for five seconds.
 - A capture at several sizes saves one picture per size; "Tell the agent" names every one of them.
-- **What the answer says:** "Added 3 references", then a line for each file refused with the sentences above (a deck, a
-  wrong type, too large, past 50 files). The files that were fine are in. A refusal never loses the rest. If the whole
+- **What the answer says:** "Added 2 references", and when some were left out, "Added 2 references. 1 file wasn't
+  added:" with a line for each, naming the file and the sentence above (a deck, a wrong type, too large, past 50 files),
+  so the list can never read as added. The files that were fine are in. A refusal never loses the rest. If the whole
   request fails, the message says so and nothing was added.
 - **Remove** takes the file out at once and shows "Removed logo.png" with **Undo** for 30 seconds ("That can't be undone
-  any more." after that).
+  any more." after that). Focus moves to Undo after a remove and to the file that came back after an Undo; a repaint
+  (a note saving, a poll) puts focus back on the same control of the same file. A progress step moves the bar by
+  `transform`, not width.
 - **Tell the agent** (foot of the drawer, and on the quiet notice) only fills the ask bar with one sentence naming the
-  new and changed references and their notes. The user adds to it and presses Send; nothing is sent by this button. It is
+  new and changed references, each with its note in brackets: "I added a reference, logo.png (use the mark only). Read
+  it before your next change." or "I added 3 references: a.png, b.pdf (match this header), c.png. Read them before
+  your next change." Up to six names, then "and N more"; the closing sentence is never the part that is cut. The user adds to it and presses Send; nothing is sent by this button. It is
   off, with the reason beside it, while there is nothing to tell about.
 - **Room used:** "3 of 50 files, 170 KB of 100 MB" above the buttons.
 - **States:** a skeleton that matches the rows while the first read is on its way (a later change never shows it again,
@@ -156,10 +161,12 @@ page**, done; a page on this computer adds one question.
 3. A page on this computer asks first: "This is a page on this computer, like your running app. Capture it?" with
    **Capture it** and **Cancel**. Nothing starts before the answer.
 4. Running: "Capturing example.com…" with a progress bar (and "Picture 2 of 3" for several sizes) and **Cancel capture**
-   (pressed twice sends one cancel). The panel can be hidden; the same progress shows in the viewer's notice.
+   (pressed twice sends one cancel). Until the first picture is done the bar slides along its track instead of sitting
+   at nothing, so it never looks stalled. A poll updates the words and the bar in place, so keyboard focus on Cancel
+   capture is kept. The panel can be hidden; the same progress shows in the viewer's notice.
 5. Done: "Captured example.com", "The picture is in References." with **Show references** and **Capture another**.
-   Failed: "That page wasn't captured" with the service's sentence (the list above) and **Try again** with the address
-   kept. Cancelled: "Capture cancelled. Nothing was added."
+   Failed: "That page wasn't captured" with the service's sentence (the list above) and **Try again** (the same address and
+   size, started at once) and **Change address** (back to the form, address kept). Cancelled: "Capture cancelled. Nothing was added."
 
 Capture is off, with "Needs Chrome, Edge or Chromium. Choose one in Settings, Browser for thumbnails.", while no browser
 is set; Add files stays on. A capture never blocks an export of the same design: it has its own lane in the service.

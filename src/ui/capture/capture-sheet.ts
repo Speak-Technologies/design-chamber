@@ -10,8 +10,8 @@ import type { Viewport } from '../../shared/types.ts';
 import { toServiceError } from '../../guest/service-client.ts';
 import { client } from '../guest.ts';
 import { createScope, errorText, h, replace } from '../components/dom.ts';
-import { bannerWithActions, btn } from '../components/kit.ts';
-import { afterCheck, CAPTURE_COPY, captureLine, normalizeAddress, sizeOptions, type SizeChoice } from '../model/capture-model.ts';
+import { bannerWithActions, btn, type BtnHandle } from '../components/kit.ts';
+import { afterCheck, CAPTURE_COPY, captureLine, normalizeAddress, sizeOptions, type CaptureLine, type SizeChoice } from '../model/capture-model.ts';
 import { cancelExport, markSeen, recheck, startExport, trackedJob, watchExports } from '../export/export-jobs.ts';
 import type { TrackedState } from '../model/export-sheet-model.ts';
 
@@ -37,8 +37,8 @@ export type CaptureHandle = {
 };
 
 /** The capture each design started in this window, so a closed drawer can still say how it went. */
-const started = new Map<string, { id: string; address: string }>();
-export const captureStartedFor = (slug: string): { id: string; address: string; tracked: TrackedState } | null => {
+const started = new Map<string, { id: string; address: string; allowLoopback: boolean }>();
+export const captureStartedFor = (slug: string): { id: string; address: string; allowLoopback: boolean; tracked: TrackedState } | null => {
   const known = started.get(slug);
   const tracked = known ? trackedJob(known.id) : null;
   return known && tracked ? { ...known, tracked } : null;
@@ -57,6 +57,8 @@ export const mountCapture = (options: CaptureOptions): CaptureHandle => {
   let jobId: string | null = null;
   let checkToken = 0;
   let disposed = false;
+  /** The saved picture of the current job has been reported to the drawer. */
+  let reported = false;
 
   const input = h('input', {
     type: 'url',
@@ -117,32 +119,61 @@ export const mountCapture = (options: CaptureOptions): CaptureHandle => {
     close.set({ label: running ? 'Hide' : CAPTURE_COPY.close });
   };
 
+  /** What the job panel is made of, kept so a poll updates the words and the bar where they stand and never rebuilds the panel. */
+  let jobDom: { key: string; title: HTMLElement | null; body: HTMLElement | null; bar: HTMLElement | null; fill: HTMLElement | null; cancel: BtnHandle | null } | null = null;
+
+  const paintBar = (dom: NonNullable<typeof jobDom>, line: CaptureLine): void => {
+    if (dom.bar === null || dom.fill === null) return;
+    // Nothing done yet: the bar moves by itself, so a slow start never looks stuck. After that it is a measure.
+    dom.bar.dataset.indeterminate = line.waiting ? 'true' : 'false';
+    if (line.waiting) dom.bar.removeAttribute('aria-valuenow');
+    else dom.bar.setAttribute('aria-valuenow', String(Math.round((line.progress ?? 0) * 100)));
+    dom.fill.style.transform = line.waiting ? '' : `scaleX(${line.progress ?? 0})`;
+  };
+
   const paintJob = (): void => {
     const tracked = jobId === null ? null : trackedJob(jobId);
     if (tracked === null) {
+      jobDom = null;
       replace(state);
       return;
     }
     const line = captureLine(tracked, address);
     const finished = tracked.job.state === 'done' || tracked.job.state === 'failed' || tracked.job.state === 'cancelled' || tracked.lost;
-    const buttons = line.actions.map((action) => {
-      switch (action) {
-        case 'cancel':
-          return btn({ label: CAPTURE_COPY.stop, variant: 'outline', size: 'xs', disabled: tracked.cancelling, onClick: () => void stop() }).el;
-        case 'recheck':
-          return btn({ label: 'Check again', variant: 'outline', size: 'xs', onClick: () => recheck(tracked.job.id) }).el;
-        case 'open':
-          return btn({ label: 'Show references', variant: 'outline', size: 'xs', onClick: () => options.onShowList() }).el;
-        case 'again':
-          return btn({ label: tracked.job.state === 'failed' || tracked.lost ? 'Try again' : CAPTURE_COPY.again, variant: 'outline', size: 'xs', onClick: () => again() }).el;
-      }
-    });
-    const nodes = bannerWithActions(line.tone === 'info' ? 'info' : line.tone, line.title, line.body === null ? [] : [line.body], buttons);
-    const bar =
-      line.progress === null
-        ? null
-        : h('div', { class: 'dc-refs-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(line.progress * 100), 'aria-label': 'Capture progress' }, h('span', { style: `width:${Math.round(line.progress * 100)}%` }));
-    replace(state, h('div', { class: 'dc-banner' }, ...nodes), bar);
+    const showBar = line.progress !== null || line.waiting;
+    // What changes the panel's shape. The title, the "Picture 2 of 3" line, the bar and Cancel's state move in place.
+    const key = JSON.stringify([jobId, tracked.job.state, tracked.lost, tracked.silent, line.tone, line.actions, showBar, line.body === null, finished ? [line.title, line.body] : null]);
+    if (jobDom === null || jobDom.key !== key || !state.contains(jobDom.title)) {
+      const hadFocus = state.contains(document.activeElement);
+      let cancel: BtnHandle | null = null;
+      const buttons = line.actions.map((action) => {
+        switch (action) {
+          case 'cancel':
+            cancel = btn({ label: CAPTURE_COPY.stop, variant: 'outline', size: 'xs', disabled: tracked.cancelling, onClick: () => void stop() });
+            return cancel.el;
+          case 'recheck':
+            return btn({ label: 'Check again', variant: 'outline', size: 'xs', onClick: () => recheck(tracked.job.id) }).el;
+          case 'open':
+            return btn({ label: 'Show references', variant: 'outline', size: 'xs', onClick: () => options.onShowList() }).el;
+          case 'retry':
+            return btn({ label: CAPTURE_COPY.retry, variant: 'outline', size: 'xs', onClick: () => void retry() }).el;
+          case 'again':
+            return btn({ label: tracked.job.state === 'failed' || tracked.lost ? CAPTURE_COPY.changeAddress : CAPTURE_COPY.again, variant: 'ghost', size: 'xs', onClick: () => again() }).el;
+        }
+      });
+      const wrap = h('div', { class: 'dc-banner' }, ...bannerWithActions(line.tone === 'info' ? 'info' : line.tone, line.title, line.body === null ? [] : [line.body], buttons));
+      const fill = showBar ? h('span') : null;
+      const bar = fill === null ? null : h('div', { class: 'dc-refs-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': 'Capture progress' }, fill);
+      replace(state, wrap, bar);
+      jobDom = { key, title: wrap.querySelector<HTMLElement>('.oc-sdk-banner-title'), body: wrap.querySelector<HTMLElement>('.oc-sdk-banner-body'), bar, fill, cancel };
+      if (hadFocus) buttons.find((node) => !(node instanceof HTMLButtonElement && node.disabled))?.focus({ preventScroll: true });
+    } else {
+      const { title, body, cancel } = jobDom;
+      if (title && title.textContent !== line.title) title.textContent = line.title;
+      if (body && line.body !== null && body.textContent !== line.body) body.textContent = line.body;
+      cancel?.set({ label: CAPTURE_COPY.stop, disabled: tracked.cancelling });
+    }
+    paintBar(jobDom, line);
     paintClose();
     if (finished && tracked.job.state === 'done') {
       markSeen(tracked.job.id);
@@ -163,6 +194,7 @@ export const mountCapture = (options: CaptureOptions): CaptureHandle => {
       replace(state, h('p', { class: 'dc-cap-checking', role: 'status' }, CAPTURE_COPY.checking));
     } else if (step === 'job') paintJob();
     else replace(state);
+    if (step !== 'job') jobDom = null;
     paintClose();
     options.onChange();
   };
@@ -183,6 +215,16 @@ export const mountCapture = (options: CaptureOptions): CaptureHandle => {
   };
 
   let pending: string | null = null;
+  /** What the last capture was started with, so Try again runs the same address and size without the form. */
+  let lastStart: { url: string; allowLoopback: boolean } | null = null;
+
+  const retry = async (): Promise<void> => {
+    if (lastStart === null) {
+      again();
+      return;
+    }
+    await begin(lastStart.url, lastStart.allowLoopback);
+  };
 
   const begin = async (url: string, allowLoopback: boolean): Promise<void> => {
     step = 'checking';
@@ -190,8 +232,11 @@ export const mountCapture = (options: CaptureOptions): CaptureHandle => {
     try {
       const job = await startExport({ kind: 'capture', slug, options: { url, allowLoopback, sizes } });
       if (disposed) return;
+      lastStart = { url, allowLoopback };
+      // A new job reports its own saved picture; the last one's flag must not hide it.
+      reported = false;
       jobId = job.id;
-      started.set(slug, { id: job.id, address: url });
+      started.set(slug, { id: job.id, address: url, allowLoopback });
       step = 'job';
       say(null);
       paint();
@@ -269,7 +314,6 @@ export const mountCapture = (options: CaptureOptions): CaptureHandle => {
   });
 
   // The job moves on: the tracker polls; this repaints and reports a saved picture once.
-  let reported = false;
   scope.add(
     watchExports(slug, () => {
       if (disposed || jobId === null) return;
@@ -297,6 +341,8 @@ export const mountCapture = (options: CaptureOptions): CaptureHandle => {
       if (running !== null && jobId === null) {
         jobId = running.id;
         address = running.address;
+        input.value = running.address;
+        lastStart = { url: running.address, allowLoopback: running.allowLoopback };
         step = 'job';
         reported = running.tracked.job.state === 'done';
       }

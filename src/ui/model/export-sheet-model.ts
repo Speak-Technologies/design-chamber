@@ -125,7 +125,7 @@ export type SheetLayout = {
 /** The sheet says this before the export, so nobody opens the deck expecting text they can edit (the saved notice repeats it). */
 export const SLIDES_PICTURES_NOTE = 'Slides are pictures of each screen. Text isn’t editable in PowerPoint.';
 
-export const SCREEN_HINT_NONE = 'Select a screen on the wall first.';
+export const SCREEN_HINT_NONE = 'Select a screen on the wall first, or use a screen’s ⋯ menu.';
 
 export const sheetLayout = (context: SheetContext & { screenTitle: string | null; version: number | null }, choices: ExportChoices): SheetLayout => {
   const of = context.version === null ? '' : ` of v${context.version}`;
@@ -274,10 +274,10 @@ export const pictureEntries = (input: PictureEntriesInput, where: 'menu' | 'rail
   return [entry('png', png), entry('pdf', pdf), ...(input.isPage ? [] : [entry('pptx', where === 'menu' ? 'Slides (PPTX)' : 'Export slides', true)])];
 };
 
-/** The full-screen page's Export menu (page and canvas): the two downloads, then the pictures. */
+/** The full-screen page's Export menu (page and canvas): the two file exports, then the pictures. */
 export const exportMenuEntries = (input: PictureEntriesInput): MenuEntry[] => [
-  { id: 'zip', label: 'Download ZIP', hint: 'HTML + assets' },
-  { id: 'html', label: input.isPage ? 'Download single-file HTML' : 'Download screen as HTML…', hint: 'assets inlined' },
+  { id: 'zip', label: 'Export ZIP', hint: 'HTML + assets' },
+  { id: 'html', label: input.isPage ? 'Export single-file HTML' : 'Export screen as HTML…', hint: 'assets inlined' },
   { separator: true },
   ...pictureEntries(input, 'menu'),
 ];
@@ -303,6 +303,8 @@ export type ExportNotice = {
   path: string | null;
   /** 0 to 1 while running; null otherwise. */
   progress: number | null;
+  /** While running, what the bar is on ("Picture 3 of 12"): the title says what is being made, this says how far. Null otherwise. */
+  step: string | null;
   lines: string[];
   /** Failed artboards, "Payment at Phone: it took too long". */
   details: string[];
@@ -312,6 +314,11 @@ export type ExportNotice = {
 };
 
 const KIND_NOUN: Record<ExportJobView['kind'], string> = { png: 'picture', wall: 'picture', pdf: 'page', pptx: 'slide', handoff: 'file', capture: 'picture' };
+
+/** The running title, by what is being made: the count lives in the bar's own line, so the two never say the same thing. */
+const RUNNING_TITLE: Record<ExportJobView['kind'], string> = { png: 'Exporting pictures…', wall: 'Exporting the wall…', pdf: 'Exporting the PDF…', pptx: 'Exporting slides…', handoff: 'Exporting…', capture: 'Exporting…' };
+/** What one step of a running job is called ("Screen 2 of 6" for the wall, whose count is screens). */
+const STEP_NOUN: Partial<Record<ExportJobView['kind'], string>> = { png: 'Picture', wall: 'Screen', pdf: 'Page', pptx: 'Slide' };
 
 /** Sentence the job tracker uses when the service no longer knows a job (it restarted). */
 export const JOB_LOST_SENTENCE = 'The export stopped because Design Chamber restarted. Export again.';
@@ -324,7 +331,7 @@ export type TrackedState = { job: ExportJobView; lost: boolean; silent: boolean;
 
 export const noticeOf = (tracked: TrackedState): ExportNotice => {
   const { job } = tracked;
-  const base = { path: null, progress: null, lines: [] as string[], details: [] as string[], fades: false };
+  const base = { path: null, progress: null, step: null, lines: [] as string[], details: [] as string[], fades: false };
   if (tracked.lost) return { ...base, tone: 'warning', title: 'Export stopped', lines: [JOB_LOST_SENTENCE], actions: ['again', 'dismiss'] };
   if (tracked.silent && (job.state === 'running' || job.state === 'queued')) return { ...base, tone: 'warning', title: job.progress.label || 'Exporting', lines: [SERVICE_SILENT_SENTENCE], actions: ['recheck', 'dismiss'] };
   switch (job.state) {
@@ -332,8 +339,9 @@ export const noticeOf = (tracked: TrackedState): ExportNotice => {
       return { ...base, tone: 'info', title: 'Export waiting', progress: 0, lines: ['Another export is running. This one starts when it finishes.'], actions: ['cancel'] };
     case 'running': {
       const { done, total } = job.progress;
-      const label = job.progress.label.trim() === '' ? `Exporting ${Math.min(total, done + 1)} of ${total}` : job.progress.label;
-      return { ...base, tone: 'info', title: tracked.cancelling ? 'Cancelling the export' : `${label.replace(/[.…]+$/, '')}…`, progress: total > 0 ? Math.min(1, done / total) : 0, actions: ['cancel'] };
+      const noun = STEP_NOUN[job.kind];
+      const step = noun !== undefined && total > 0 ? `${noun} ${Math.min(total, done + 1)} of ${total}` : null;
+      return { ...base, tone: 'info', title: tracked.cancelling ? 'Cancelling the export' : RUNNING_TITLE[job.kind], step: tracked.cancelling ? null : step, progress: total > 0 ? Math.min(1, done / total) : 0, actions: ['cancel'] };
     }
     case 'cancelled':
       return { ...base, tone: 'info', title: 'Export cancelled.', actions: ['dismiss'], fades: true };

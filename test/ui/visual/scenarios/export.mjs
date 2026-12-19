@@ -92,7 +92,7 @@ export const run = async (helpers) => {
     await openMenuFor();
     const labels = await menuLabels();
     // Hand off… (Phase 3 item 16) closes the menu after a separator.
-    if (page) check(labels === 'Download ZIP|Download screen as HTML…|Pictures (PNG)…|PDF…|Slides (PPTX)…|Hand off…', `${tag}: Export lists ZIP, HTML, then Pictures, PDF and Slides (${labels})`);
+    if (page) check(labels === 'Export ZIP|Export screen as HTML…|Pictures (PNG)…|PDF…|Slides (PPTX)…|Hand off…', `${tag}: Export lists ZIP, HTML, then Pictures, PDF and Slides (${labels})`);
     else check(labels.includes('Export screen as HTML…|Export pictures…|Export PDF…|Export slides…'), `${tag}: More actions has Export pictures…, Export PDF… and Export slides… after the HTML export (${labels})`);
     await p.shot(`${tag}-1-menu`);
     await p.key('Escape', { focus: MENU });
@@ -123,7 +123,8 @@ export const run = async (helpers) => {
     await p.guest('win.__dcFake.exports.hold(true)');
     await pressExport();
     await checkSoon(async () => !(await visible(SHEET)), `${tag}: the sheet closes once the export starts`);
-    await waitNotice('Exporting 1 of 6 pictures', 'the progress notice shows the count');
+    await waitNotice('Exporting pictures…', 'the progress notice says what is being made');
+    check(((await text('.dc-export-notice .oc-sdk-progress-label')) ?? '').includes('Picture 1 of 6'), `${tag}: and the bar says how far, in other words (${await text('.dc-export-notice .oc-sdk-progress-label')})`);
     check(await visible('.dc-export-notice .oc-sdk-progress, .dc-export-notice .dc-export-progress'), `${tag}: with a progress bar`);
     check(await noOverflow(), `${tag}: no horizontal overflow with the notice`);
     await p.shot(`${tag}-5-running`);

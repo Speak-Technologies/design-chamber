@@ -112,7 +112,7 @@ export const mountExportNotices = (options: ExportNoticesOptions): ExportNotices
     if (notice.path) body.push(h('code', { class: 'dc-path dc-export-path', title: notice.path }, notice.path));
     if (notice.progress !== null) {
       const bar = h('div', { class: 'dc-export-progress' });
-      progress = mountProgress(bar, { value: Math.round(notice.progress * 100), label: notice.title });
+      progress = mountProgress(bar, { value: Math.round(notice.progress * 100), label: notice.step ?? notice.title });
       body.push(bar);
     }
     if (notice.lines.length > 0) body.push(h('ul', { class: 'dc-export-lines' }, ...notice.lines.map((line) => h('li', null, line))));
@@ -170,9 +170,9 @@ export const mountExportNotices = (options: ExportNoticesOptions): ExportNotices
       cancelButton?.set({ label: tracked.cancelling ? 'Cancelling…' : 'Cancel export', loading: tracked.cancelling });
     }
     if (notice.progress !== null) {
-      progress?.update({ value: Math.round(notice.progress * 100), label: notice.title });
+      progress?.update({ value: Math.round(notice.progress * 100), label: notice.step ?? notice.title });
       if (live && progressAnnouncement(spoken, notice.progress)) {
-        live.textContent = notice.title;
+        live.textContent = notice.step === null ? notice.title : `${notice.title} ${notice.step}`;
         spoken = notice.progress;
       }
     }

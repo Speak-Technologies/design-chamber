@@ -27,6 +27,8 @@ export const CAPTURE_COPY = {
   /** The service's own sentence (it names the address and why) goes under this. */
   failedTitle: 'That page wasn’t captured',
   stop: 'Cancel capture',
+  retry: 'Try again',
+  changeAddress: 'Change address',
   stopping: 'Cancelling…',
   again: 'Capture another',
   empty: 'Type the web address to capture.',
@@ -108,26 +110,42 @@ export const afterCheck = (answer: CaptureCheckResponse): CheckStep => {
 /** Capture is off while no browser is set (null: Settings has not been read yet, so it stays on and the service says). */
 export const captureOffReason = (input: { browser: boolean | null; atLimit: boolean }): string | null => (input.browser === false ? CAPTURE_COPY.noBrowser : input.atLimit ? CAPTURE_COPY.atLimit : null);
 
-export type CaptureLine = { tone: 'info' | 'success' | 'warning' | 'error'; title: string; body: string | null; progress: number | null; actions: ('cancel' | 'again' | 'recheck' | 'open')[] };
+export type CaptureLine = {
+  tone: 'info' | 'success' | 'warning' | 'error';
+  title: string;
+  body: string | null;
+  progress: number | null;
+  /** Queued or running with nothing done yet: the bar is not a measure yet, so the panel shows it moving, never stalled. */
+  waiting: boolean;
+  /** `retry`: the same address and size again. `again`: back to the form (after a success or a cancel it is "Capture another"; after a failure, "Change address"). */
+  actions: ('cancel' | 'again' | 'retry' | 'recheck' | 'open')[];
+};
 
 /** What the panel and the notice say about a capture job. `names` are the references it saved. */
 export const captureLine = (tracked: { job: ExportJobView; lost: boolean; silent: boolean; cancelling: boolean }, address: string): CaptureLine => {
   const { job } = tracked;
   const host = hostOf(address);
-  if (tracked.lost) return { tone: 'warning', title: 'Capture stopped', body: CAPTURE_COPY.lost, progress: null, actions: ['again'] };
+  if (tracked.lost) return { tone: 'warning', title: 'Capture stopped', body: CAPTURE_COPY.lost, progress: null, waiting: false, actions: ['retry', 'again'] };
   const running = job.state === 'running' || job.state === 'queued';
-  if (running && tracked.silent) return { tone: 'warning', title: `Capturing ${host}…`, body: CAPTURE_COPY.silent, progress: null, actions: ['recheck'] };
+  if (running && tracked.silent) return { tone: 'warning', title: `Capturing ${host}…`, body: CAPTURE_COPY.silent, progress: null, waiting: false, actions: ['recheck'] };
   switch (job.state) {
     case 'queued':
-      return { tone: 'info', title: `Capturing ${host}…`, body: null, progress: 0, actions: ['cancel'] };
+      return { tone: 'info', title: `Capturing ${host}…`, body: null, progress: 0, waiting: !tracked.cancelling, actions: ['cancel'] };
     case 'running': {
       const { done, total } = job.progress;
-      return { tone: 'info', title: tracked.cancelling ? CAPTURE_COPY.stopping : `Capturing ${host}…`, body: total > 1 ? `Picture ${Math.min(total, done + 1)} of ${total}` : null, progress: total > 0 ? Math.min(1, done / total) : null, actions: ['cancel'] };
+      return {
+        tone: 'info',
+        title: tracked.cancelling ? CAPTURE_COPY.stopping : `Capturing ${host}…`,
+        body: total > 1 ? `Picture ${Math.min(total, done + 1)} of ${total}` : null,
+        progress: total > 0 ? Math.min(1, done / total) : null,
+        waiting: done === 0 && !tracked.cancelling,
+        actions: ['cancel'],
+      };
     }
     case 'cancelled':
-      return { tone: 'info', title: CAPTURE_COPY.cancelled, body: null, progress: null, actions: ['again'] };
+      return { tone: 'info', title: CAPTURE_COPY.cancelled, body: null, progress: null, waiting: false, actions: ['again'] };
     case 'failed':
-      return { tone: 'error', title: CAPTURE_COPY.failedTitle, body: job.error ?? 'The capture didn’t finish. Try again.', progress: null, actions: ['again'] };
+      return { tone: 'error', title: CAPTURE_COPY.failedTitle, body: job.error ?? 'The capture didn’t finish. Try again.', progress: null, waiting: false, actions: ['retry', 'again'] };
     case 'done': {
       const failed = job.result?.failed ?? [];
       const notes = job.result?.notes ?? [];
@@ -135,7 +153,7 @@ export const captureLine = (tracked: { job: ExportJobView; lost: boolean; silent
       const made = Math.max(1, total - failed.length);
       const title = made === 1 ? `Captured ${host}` : `Captured ${host} in ${made} sizes`;
       const lines = [...failed.map((one) => `${one.viewport}: ${one.reason}`), ...notes];
-      return { tone: failed.length > 0 ? 'warning' : 'success', title, body: lines.length > 0 ? lines.join(' ') : 'The picture is in References.', progress: null, actions: ['open', 'again'] };
+      return { tone: failed.length > 0 ? 'warning' : 'success', title, body: lines.length > 0 ? lines.join(' ') : 'The picture is in References.', progress: null, waiting: false, actions: ['open', 'again'] };
     }
   }
 };

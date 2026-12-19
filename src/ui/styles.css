@@ -35,6 +35,8 @@
   --dc-z-sheet: 60;
   --dc-z-drop: 70;
   --dc-z-popup: 200;
+  /* A finger's target. On :root, not .dc-app: the kit's menus are mounted on the body, outside .dc-app, where --dc-s* is not set. */
+  --dc-touch: 44px;
   --dc-warning-text: color-mix(in srgb, var(--oc-warning-text) 75%, var(--oc-fg));
   --dc-success-text: color-mix(in srgb, var(--oc-success-text) 75%, var(--oc-fg));
   --dc-error-text: color-mix(in srgb, var(--oc-error-text) 75%, var(--oc-fg));
@@ -383,6 +385,55 @@ body {
 .dc-sheet[data-variant='dock'] .dc-sheet-body {
   padding: 0;
   gap: 0;
+}
+
+/* Sheet entry motion: the scrim fades and the panel rises 8 px while it fades in (160 ms, transform and opacity only,
+   so it never reflows). The bottom dialogs on the rail and the phone slide up from the edge, a side sheet from its
+   side. The dock sits in the layout and does not animate. Entry only: closing is instant, which keeps Escape snappy. */
+@keyframes dc-sheet-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes dc-sheet-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes dc-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(min(100%, 48px));
+  }
+}
+@keyframes dc-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+.dc-sheet:not([data-variant='dock']) .dc-sheet-scrim {
+  animation: dc-sheet-fade 160ms ease-out backwards;
+}
+.dc-sheet:not([data-variant='dock']) .dc-sheet-panel {
+  animation: dc-sheet-rise 160ms cubic-bezier(0.25, 1, 0.5, 1) backwards;
+}
+.dc-sheet[data-variant='side'] .dc-sheet-panel {
+  animation-name: dc-sheet-in;
+}
+.dc-sheet[data-variant='dialog'][data-compact='true'] .dc-sheet-panel,
+.dc-sheet[data-variant='bottom'] .dc-sheet-panel {
+  animation-name: dc-sheet-up;
+}
+.dc-sheet[data-variant='full'] .dc-sheet-panel {
+  animation-name: dc-sheet-fade;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-sheet .dc-sheet-scrim,
+  .dc-sheet .dc-sheet-panel {
+    animation: none !important;
+  }
 }
 
 /* ------------------------------------------------------------------ thumbnails */
@@ -5255,8 +5306,10 @@ button.dc-sp-value:focus-visible {
   border: 0;
   min-width: 0;
 }
-/* The kit's unticked box is drawn in the border colour, too faint to read as a box here. */
-.dc-export .oc-sdk-check[aria-checked='false'] .oc-sdk-check-box {
+/* The kit's unticked box is drawn in the border colour, too faint to read as a box here. Every sheet and dialog gets
+   the muted colour (3:1 against the panel), so an unticked box is always visible. */
+.dc-export .oc-sdk-check[aria-checked='false'] .oc-sdk-check-box,
+.dc-sheet .oc-sdk-check[aria-checked='false'] .oc-sdk-check-box {
   border-color: var(--oc-muted);
 }
 .dc-export .dc-muted {
@@ -7650,6 +7703,12 @@ button.dc-sp-value:focus-visible {
 [data-dc-pointer='coarse'] :is(.oc-sdk-btn, .oc-sdk-option, .dc-row-main) {
   min-height: calc(var(--dc-s4) * 2 + var(--dc-s3));
 }
+/* Menus sit on the body, outside .dc-app, so the rule above (built from --dc-s*) never reached them. On the phone and under
+   a finger every menu item is a 44 px target, whatever the pointer reports (an emulated or hybrid screen). */
+[data-dc-form='phone'] .oc-sdk-popup .oc-sdk-option,
+[data-dc-pointer='coarse'] .oc-sdk-popup .oc-sdk-option {
+  min-height: var(--dc-touch);
+}
 [data-dc-pointer='coarse'] .dc-iconbtn {
   width: calc(var(--dc-s4) * 2 + var(--dc-s3));
   height: calc(var(--dc-s4) * 2 + var(--dc-s3));
@@ -8007,6 +8066,11 @@ button.dc-sp-value:focus-visible {
 .dc-present[data-surface='page'][data-bar='hidden'] .dc-present-foot:focus-within {
   opacity: 1;
   pointer-events: auto;
+}
+/* The bar has gone quiet, so the pointer goes with it; any movement brings both back. */
+.dc-present[data-surface='page'][data-bar='hidden'],
+.dc-present[data-surface='page'][data-bar='hidden'] * {
+  cursor: none;
 }
 
 /* The rail and the phone: under the stage, never hiding; the name on its own muted line above the buttons. */
@@ -8587,15 +8651,43 @@ button.dc-sp-value:focus-visible {
   background: color-mix(in srgb, var(--oc-border) 70%, transparent);
   overflow: hidden;
 }
+/* The fill is full width and scaled from the left (transform, not width), so a step never reflows the drawer. */
 .dc-refs-bar > span {
   display: block;
+  width: 100%;
   height: 100%;
   background: var(--oc-primary);
-  transition: width 160ms ease-out;
+  transform-origin: left center;
+  transition: transform 160ms ease-out;
+}
+/* Nothing done yet (a capture that has just started): a short block slides along the track, so it never looks stalled. */
+@keyframes dc-refs-slide {
+  from {
+    transform: translateX(-40%) scaleX(0.4);
+  }
+  to {
+    transform: translateX(100%) scaleX(0.4);
+  }
+}
+.dc-refs-bar[data-indeterminate='true'] > span {
+  transition: none;
+  animation: dc-refs-slide 1.3s ease-in-out infinite;
+}
+/* Focus can land on these programmatically (after Remove, Undo or Stop); they are not controls, so no ring. */
+.dc-refs-list:focus,
+.dc-refs-adding:focus,
+.dc-ref-name:focus {
+  outline: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .dc-refs-bar > span {
     transition: none;
+  }
+  /* No movement: a still, shorter block says "waiting". */
+  .dc-refs-bar[data-indeterminate='true'] > span {
+    animation: none;
+    transform: scaleX(0.35);
+    opacity: 0.6;
   }
 }
 
@@ -8812,6 +8904,15 @@ button.dc-sp-value:focus-visible {
 }
 .dc-refdrop[hidden] {
   display: none;
+}
+/* It fades in each time it is shown (display flips from none, so the animation restarts); opacity only. */
+.dc-refdrop:not([hidden]) {
+  animation: dc-sheet-fade 120ms ease-out backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-refdrop:not([hidden]) {
+    animation: none;
+  }
 }
 .dc-refdrop-card {
   display: flex;

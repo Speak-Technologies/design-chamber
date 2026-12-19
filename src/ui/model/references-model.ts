@@ -116,25 +116,29 @@ const TELL_NOTE_MAX = 160;
 const TELL_TOTAL_MAX = 1200;
 
 /**
- * The words "Tell the agent" puts in the ask bar (never sent): "I added references: a.png, b.pdf. a.png: match this
- * header." `recent` names the files added in this viewer (what the agent has not heard about); with none, the newest few.
- * Null when the folder is empty. Names and notes are the user's or the agent's text, so each is one line and clipped.
+ * The words "Tell the agent" puts in the ask bar (never sent). One file: "I added a reference, logo.png (use the mark
+ * only). Read it before your next change." Several: "I added 3 references: a.png (match this header), b.pdf, c.png.
+ * Read them before your next change." Each name carries its note in brackets, so a name is said once. `recent` names the
+ * files added in this viewer (what the agent has not heard about); with none, the newest few. Null when the folder is
+ * empty. Names and notes are the user's or the agent's text, so each is one line and clipped; the closing sentence is
+ * never the part that gets cut.
  */
 export const tellAgentText = (references: readonly ReferenceView[], recent: ReadonlySet<string>): string | null => {
   if (references.length === 0) return null;
   const fresh = newestFirst(references).filter((reference) => recent.has(reference.name));
   const picked = (fresh.length > 0 ? fresh : newestFirst(references).slice(0, 3)).slice().reverse();
   const shown = picked.slice(0, TELL_NAMES_MAX);
-  const names = shown.map((reference) => rowName(reference)).join(', ');
   const rest = picked.length - shown.length;
-  const notes = shown
-    .filter((reference) => oneLine(reference.note) !== '')
-    .map((reference) => {
-      const note = clip(stripDisplayControls(oneLine(reference.note)), TELL_NOTE_MAX);
-      return `${rowName(reference)}: ${note}${/[.!?…]$/.test(note) ? '' : '.'}`;
-    });
-  const text = `I added references: ${names}${rest > 0 ? ` and ${rest} more` : ''}.${notes.length > 0 ? ` ${notes.join(' ')}` : ''}`;
-  return clip(text, TELL_TOTAL_MAX);
+  const named = shown.map((reference) => {
+    // A note's own full stop would sit oddly before the closing bracket.
+    const note = clip(stripDisplayControls(oneLine(reference.note)), TELL_NOTE_MAX).replace(/\.+$/, '');
+    return note === '' ? rowName(reference) : `${rowName(reference)} (${note})`;
+  });
+  const single = picked.length === 1;
+  const closing = single ? ' Read it before your next change.' : ' Read them before your next change.';
+  const opening = single ? 'I added a reference, ' : `I added ${picked.length} references: `;
+  const body = `${opening}${named.join(', ')}${rest > 0 ? ` and ${rest} more` : ''}.`;
+  return `${clip(body, TELL_TOTAL_MAX - closing.length)}${closing}`;
 };
 
 // ---------------------------------------------------------------- drops, paste and Add files
@@ -196,8 +200,9 @@ export const addNotice = (result: AddResult): AddNotice => {
   if (result.clipped > 0) lines.push(`Only the first ${ADD_BATCH_MAX} files were taken. Add the rest in a second go.`);
   if (result.added.length === 0) return { tone: 'error', title: result.stopped ? 'Stopped before anything was added' : 'Nothing was added', lines };
   const noun = result.added.length === 1 ? 'reference' : 'references';
-  const title = `Added ${result.added.length} ${noun}`;
-  return { tone: lines.length > 0 ? 'warning' : 'success', title, lines };
+  // The title says what went in first, then how many did not, so the list below it can never read as "added".
+  const missed = bad.length === 0 ? '' : `. ${bad.length === 1 ? '1 file wasn’t' : `${bad.length} files weren’t`} added:`;
+  return { tone: lines.length > 0 ? 'warning' : 'success', title: `Added ${result.added.length} ${noun}${missed}`, lines };
 };
 
 /** The running line: "Adding 2 of 5…". */

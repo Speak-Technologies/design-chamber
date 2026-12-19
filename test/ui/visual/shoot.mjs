@@ -573,7 +573,7 @@ const pageScenario = async (width, theme) => {
   await p.shot(`${tag}-10-artifact`);
   await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Export' });
   await p.shot(`${tag}-11-artifact-export-menu`);
-  await menuItem(p, 'Download ZIP');
+  await menuItem(p, 'Export ZIP');
   await p.waitFor('return !!doc.querySelector(".dc-notices .oc-sdk-banner")', 'export notice');
   await checkSoon(async () => (await p.host('JSON.stringify(window.__host.toasts.map((t) => t.message))')).includes('Saved to'), `${tag}: export toast with the saved path`);
   await p.shot(`${tag}-12-artifact-exported`);

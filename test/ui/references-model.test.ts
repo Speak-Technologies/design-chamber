@@ -80,9 +80,16 @@ test('a note is trimmed and cut to the cap, and the counter shows only near it',
 test('Tell the agent names what was added here, with its notes, and says nothing for an empty folder', () => {
   assert.equal(tellAgentText([], new Set()), null);
   const list = [ref('logo.png', { note: 'use the mark only' }), ref('header.png', { note: 'match this header', added: '2026-12-19T10:05:00.000Z' }), ref('old.pdf', { type: 'pdf', added: '2026-12-18T10:00:00.000Z' })];
-  assert.equal(tellAgentText(list, new Set(['logo.png', 'header.png'])), 'I added references: logo.png, header.png. logo.png: use the mark only. header.png: match this header.');
+  // A name is said once, with its note in brackets; the closing sentence tells the agent what to do.
+  assert.equal(tellAgentText(list, new Set(['logo.png', 'header.png'])), 'I added 2 references: logo.png (use the mark only), header.png (match this header). Read them before your next change.');
   // Nothing new in this viewer: the newest few, so the button still has something to say.
-  assert.equal(tellAgentText(list, new Set()), 'I added references: old.pdf, logo.png, header.png. logo.png: use the mark only. header.png: match this header.');
+  assert.equal(tellAgentText(list, new Set()), 'I added 3 references: old.pdf, logo.png (use the mark only), header.png (match this header). Read them before your next change.');
+});
+
+test('Tell the agent says one file in the singular, with or without its note, and drops a note\u2019s own full stop', () => {
+  assert.equal(tellAgentText([ref('logo.png', { note: 'use the mark only, not the wordmark.' })], new Set(['logo.png'])), 'I added a reference, logo.png (use the mark only, not the wordmark). Read it before your next change.');
+  assert.equal(tellAgentText([ref('logo.png')], new Set(['logo.png'])), 'I added a reference, logo.png. Read it before your next change.');
+  assert.equal(tellAgentText([ref('logo.png', { note: '   ' })], new Set(['logo.png'])), 'I added a reference, logo.png. Read it before your next change.');
 });
 
 test('Tell the agent keeps to one line per name, cuts long notes and counts the rest', () => {
@@ -90,8 +97,13 @@ test('Tell the agent keeps to one line per name, cuts long notes and counts the 
   const text = tellAgentText(many, new Set(many.map((one) => one.name)));
   assert.ok(text !== null);
   assert.ok(!text.includes('\n'));
-  assert.match(text, /and 3 more\./);
+  assert.match(text, /and 3 more\. Read them before your next change\.$/);
+  assert.match(text, /^I added 9 references: /);
   assert.ok(text.length <= 1200);
+  // Even with every note at its longest, the closing sentence is what survives the cut.
+  const loud = Array.from({ length: 6 }, (_, i) => ref(`${'long-name-'.repeat(8)}${i}.png`, { added: `2026-12-19T10:0${i}:00.000Z`, note: 'y'.repeat(300) }));
+  const cut = tellAgentText(loud, new Set(loud.map((one) => one.name)));
+  assert.ok(cut !== null && cut.length <= 1200 && cut.endsWith('Read them before your next change.'), cut ?? '');
   const hostile = tellAgentText([ref('a‮b.png', { note: 'ok‮' })], new Set(['a‮b.png']));
   assert.ok(hostile !== null && !/[‪-‮⁦-⁩]/.test(hostile));
 });
@@ -158,11 +170,14 @@ test('the result says what went in and names each file that did not', () => {
   assert.equal(addNotice({ added: [ref('a.png')], refused: [], failed: [], clipped: 0, stopped: false }).title, 'Added 1 reference');
   const some = addNotice({ added, refused: [{ name: 'deck.pptx', reason: 'Save the deck as PDF first, then add it.' }], failed: [], clipped: 0, stopped: false });
   assert.equal(some.tone, 'warning');
+  // The title says what went in and how many did not, so the list under it never reads as added.
+  assert.equal(some.title, 'Added 2 references. 1 file wasn’t added:');
   assert.deepEqual(some.lines, ['deck.pptx: Save the deck as PDF first, then add it.']);
   // A reason that already names its file is not given the name twice.
   assert.deepEqual(addNotice({ added, refused: [{ name: 'x.docx', reason: 'x.docx isn\'t a picture.' }], failed: [], clipped: 0, stopped: false }).lines, ['x.docx isn\'t a picture.']);
   const two = addNotice({ added, refused: [{ name: 'a.pptx', reason: 'Save the deck as PDF first, then add it.' }, { name: 'b.key', reason: 'Save the deck as PDF first, then add it.' }], failed: [], clipped: 0, stopped: false });
   assert.deepEqual(two.lines, ['a.pptx: Save the deck as PDF first, then add it.', 'b.key: Save the deck as PDF first, then add it.']);
+  assert.equal(two.title, 'Added 2 references. 2 files weren’t added:');
   const none = addNotice({ added: [], refused: [{ name: 'x.docx', reason: 'x.docx isn\'t a picture.' }], failed: [], clipped: 0, stopped: false });
   assert.equal(none.tone, 'error');
   assert.equal(none.title, 'Nothing was added');
@@ -175,6 +190,8 @@ test('a long list of refusals shows four and counts the rest', () => {
   assert.equal(notice.lines.length, 5);
   assert.equal(notice.lines[4], 'and 2 more didn’t go in.');
   assert.match(addNotice({ added: [ref('a.png')], refused: [], failed: [], clipped: 3, stopped: false }).lines[0] ?? '', /first 100 files/);
+  // Nothing was refused: no "weren’t added:" before a line that is not a file.
+  assert.equal(addNotice({ added: [ref('a.png')], refused: [], failed: [], clipped: 3, stopped: false }).title, 'Added 1 reference');
 });
 
 test('the running line counts from one and never passes the total', () => {

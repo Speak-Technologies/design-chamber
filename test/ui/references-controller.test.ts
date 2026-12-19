@@ -116,8 +116,8 @@ test('an add sends the good files, names the refused ones, and refreshes the fol
   assert.deepEqual(fake.folder.map((one) => one.name), ['logo.png', 'shot.png']);
   const result = refs.state().result;
   assert.equal(result?.notice.tone, 'warning');
-  assert.equal(result?.notice.title, 'Added 2 references');
-  assert.deepEqual(result?.notice.lines, ['Save the deck as PDF first, then add it.']);
+  assert.equal(result?.notice.title, 'Added 2 references. 1 file wasn’t added:');
+  assert.deepEqual(result?.notice.lines, ['deck.pptx: Save the deck as PDF first, then add it.']);
   assert.deepEqual([...refs.recent()].sort(), ['logo.png', 'shot.png']);
   assert.equal(refs.state().adding, null);
   const ready = refs.state().load;
@@ -153,7 +153,7 @@ test('a service that stops answering leaves the rest unsent and says so', async 
   await refs.add([file('a.png'), file('b.png'), file('c.png')]);
   assert.deepEqual(fake.folder.map((one) => one.name), ['a.png']);
   const result = refs.state().result;
-  assert.equal(result?.notice.title, 'Added 1 reference');
+  assert.equal(result?.notice.title, 'Added 1 reference. 2 files weren’t added:');
   assert.equal(result?.notice.tone, 'warning');
   assert.ok(result?.notice.lines.some((line) => line.includes('Not tried, because Design Chamber stopped answering.')));
   refs.dispose();
@@ -172,7 +172,8 @@ test('Stop finishes the file on its way and leaves the rest', async () => {
   });
   await refs.add([file('a.png'), file('b.png'), file('c.png')]);
   assert.deepEqual(fake.folder.map((one) => one.name), ['a.png']);
-  assert.ok(refs.state().result?.notice.lines.includes('You stopped before this one.'));
+  // Each line names its file (the refusal sentence itself does not).
+  assert.ok(refs.state().result?.notice.lines.some((line) => line.includes('You stopped before this one.')));
   refs.dispose();
 });
 

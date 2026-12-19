@@ -125,7 +125,7 @@ export const run = async (helpers) => {
     await p.waitFor('return doc.querySelectorAll(".dc-ref").length === 3', 'three references');
     check(JSON.stringify((await names()).sort()) === JSON.stringify(['brief.pdf', 'checkout-screenshot.png', 'logo.png']), `${tag}: the three good files are listed (${await names()})`);
     const result = await p.guest('return [...doc.querySelectorAll(".dc-refs-status .oc-sdk-banner-title, .dc-refs-lines li")].map((n) => n.textContent.trim())');
-    check(result[0] === 'Added 3 references', `${tag}: the result says how many went in (${result[0]})`);
+    check(result[0] === 'Added 3 references. 3 files weren’t added:', `${tag}: the result says how many went in (${result[0]})`);
     check(result.includes('launch-deck.pptx: Save the deck as PDF first, then add it.'), `${tag}: a deck is named, then says to save it as PDF first (${result.join(' / ')})`);
     check(result.some((line) => line.includes("notes.docx isn't a picture, PDF or text file")), `${tag}: a Word file says what is taken`);
     check(result.some((line) => line.includes('hero-photo.png is too large')), `${tag}: a huge picture says so`);
@@ -160,9 +160,11 @@ export const run = async (helpers) => {
     await p.waitFor('return doc.querySelectorAll(".dc-ref").length === 2', 'the file to go');
     check(((await text('.dc-refs-status .oc-sdk-banner-title')) ?? '') === 'Removed checkout-screenshot.png.', `${tag}: Remove says what went and offers Undo`);
     await p.shot(`${tag}-5-removed`);
+    check(await p.guest('return doc.activeElement?.textContent?.trim() === "Undo"'), `${tag}: focus moves to Undo after a Remove, so the keyboard is not left nowhere`);
     await p.click('.dc-refs-status .oc-sdk-btn', { text: 'Undo' });
     await p.waitFor('return doc.querySelectorAll(".dc-ref").length === 3', 'the file to come back');
     check(true, `${tag}: Undo brings it back`);
+    await checkSoon(async () => await p.guest('return doc.activeElement?.closest(".dc-ref")?.dataset.name === "checkout-screenshot.png"'), `${tag}: and focus goes to the file that came back`);
     await p.click('.dc-ref[data-name="brief.pdf"] .dc-ref-remove');
     await p.waitFor('return doc.querySelectorAll(".dc-ref").length === 2', 'the second file to go');
     await p.guest('win.__dcFake.references.expireUndo(); return true');
@@ -177,7 +179,7 @@ export const run = async (helpers) => {
     if (!phone) {
       if (page) await closeDrawer();
       const written = await p.guest('return doc.querySelector(".dc-ask-input")?.value ?? null');
-      check(typeof written === 'string' && written.startsWith('I added references: '), `${tag}: the ask bar holds the sentence (${written})`);
+      check(typeof written === 'string' && /^I added (a reference|\d+ references)[,:] /.test(written) && written.endsWith('before your next change.'), `${tag}: the ask bar holds the sentence (${written})`);
       check(await p.guest('return doc.querySelector(".dc-ask .oc-sdk-btn[data-emphasis=primary]") !== null'), `${tag}: Send is still the person's to press`);
       await p.shot(`${tag}-7-told`);
       if (page) await openDrawer();
