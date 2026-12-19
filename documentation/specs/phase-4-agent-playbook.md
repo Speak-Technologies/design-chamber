@@ -437,7 +437,7 @@ With no Phase 4 type shipped, the chooser drops the whiteboard and data lines an
 | `see.md` | ≤ 3,500 | new, PB-1 after PB-3's grammar |
 | `whiteboard.md` | ≤ 11,500 (whiteboard technical says ≤ 12,000) | WP-W1 guidance, ships when whiteboard ships |
 | `data.md` | ≤ 10,000; **9,675 measured** (data technical §12.3), **7,174** in a build without live sources (`[data-web]` and `[data-agent]` lines dropped) | WP-D1f, ships when data ships |
-| **Total, everything shipped** | **about 82,600** (sum of the targets above with data.md at 9,675; about 80,100 with no live sources) | ≤ 90,000 |
+| **Total, everything shipped** | **about 83,100** (sum of the targets above with data.md at 9,675; about 80,600 with no live sources) | ≤ 90,000 |
 
 ### B.4 How the build makes it (backend, PB-2)
 
