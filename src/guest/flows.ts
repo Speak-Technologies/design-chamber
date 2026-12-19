@@ -857,7 +857,7 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
               return;
             }
             if (SLUG_PATTERN.test(request.slug)) {
-              open({ kind: 'open-design', slug: request.slug, intent: request.intent === 'comment' ? 'comment' : 'view' });
+              open({ kind: 'open-design', slug: request.slug, intent: openIntentOf(request.intent) });
             }
           },
           () => {
@@ -878,6 +878,9 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
 
   return flows;
 };
+
+/** The service's answer is a boundary: a known intent passes, anything else opens as `view`. */
+export const openIntentOf = (intent: unknown): OpenIntent => (intent === 'comment' || intent === 'present' ? intent : 'view');
 
 const isFresh = (outbox: Outbox, at: number): boolean => {
   const created = Date.parse(outbox.created);

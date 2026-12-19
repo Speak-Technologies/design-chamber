@@ -1107,7 +1107,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         const wanted = typeof body.slug === 'string' ? body.slug : '';
         if (!SLUG_PATTERN.test(wanted)) throw new FakeHttpError('bad-slug', 'That is not a design folder name.');
         if (!designs.has(wanted)) throw new FakeHttpError('not-found', 'That design is no longer in your Designs folder.');
-        openRequest.value = { slug: wanted, intent: body.intent === 'comment' ? 'comment' : 'view', created: new Date().toISOString() };
+        openRequest.value = { slug: wanted, intent: body.intent === 'comment' || body.intent === 'present' ? body.intent : 'view', created: new Date().toISOString() };
         emit(wanted, 'open');
         return { ok: true };
       }

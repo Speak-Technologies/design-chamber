@@ -12,6 +12,7 @@ import {
   BRIDGE_KEYS,
   BRIDGE_PROTOCOL_VERSION,
   parseFrameMessage,
+  type BridgeMode,
   type EditProbe,
   type FrameToPageMessage,
   type FrameToPageType,
@@ -96,7 +97,7 @@ afterEach(() => {
   for (const rig of rigs.splice(0)) rig.dispose();
 });
 
-const makeRig = (over: { readOnly?: boolean; pageMode?: boolean; frameMode?: 'edit' | 'play'; version?: string | null; compare?: boolean } = {}): Rig => {
+const makeRig = (over: { readOnly?: boolean; pageMode?: boolean; frameMode?: BridgeMode; version?: string | null; compare?: boolean } = {}): Rig => {
   const posted: unknown[] = [];
   const keys: Array<{ key: string; shift: boolean }> = [];
   const notices: string[] = [];
@@ -400,6 +401,72 @@ describe('E1/E2: a frame cannot redirect which file an edit reads', () => {
     const rig = makeRig({ readOnly: true, frameMode: 'play' });
     rig.handle({ ...env('navigate'), href: 'screens/checkout.html', hash: '' });
     assert.equal(rig.board.screenId, 'checkout');
+  });
+});
+
+// Phase 3 §9 (WP-C1): present mode adds `activity`, `swipe` and `drag-files`, and forwards the
+// present keys. A design can forge all of them for its own artboard; on the wall none of them
+// reaches the store, starts a pick, moves the board, opens a link or a notice, or turns into a key.
+describe('Phase 3: present and drop messages from a frame', () => {
+  const PHASE3 = (): FrameToPageMessage[] => [...VALID.activity, ...VALID.swipe, ...VALID['drag-files']];
+  const FORGED_PHASE3: unknown[] = [
+    { ...env('swipe'), direction: 'up' },
+    { ...env('swipe'), direction: 'next', screen: 'checkout', href: 'screens/checkout.html' },
+    { ...env('swipe') },
+    { ...env('drag-files'), files: [{ name: 'secret.txt', data: 'x' }], drop: true },
+    { ...env('activity'), apply: true, after: 'Free' },
+    { ...env('present' as FrameToPageType), keys: 'sequence' },
+    { ...env('set-mode' as FrameToPageType), mode: 'present', keys: 'sequence' },
+    { ...env('key'), key: 'ArrowRight', ctrl: false, meta: false, shift: false, mode: 'present' },
+  ];
+
+  test('a junk direction or an unknown type is refused at the channel; extra fields on a valid type pass as that type only', () => {
+    // Mutation: accepting any `direction` in the validator turns the first line red.
+    assert.equal(parseFrameMessage({ ...env('swipe'), direction: 'up' }), null);
+    assert.equal(parseFrameMessage({ ...env('swipe') }), null);
+    assert.equal(parseFrameMessage({ ...env('present' as FrameToPageType), keys: 'sequence' }), null);
+    assert.equal(parseFrameMessage({ ...env('set-mode' as FrameToPageType), mode: 'present' }), null);
+    for (const raw of FORGED_PHASE3) {
+      const parsed = parseFrameMessage(raw);
+      if (parsed !== null) assert.ok(['swipe', 'drag-files', 'activity', 'key'].includes(parsed.type), `forged ${JSON.stringify(raw)} parsed as ${parsed.type}`);
+    }
+  });
+
+  test('flooded in every frame mode, valid and forged, they cause nothing on the wall', async () => {
+    for (const frameMode of ['edit', 'play', 'present'] as const) {
+      for (const readOnly of [false, true]) {
+        const rig = makeRig({ frameMode, readOnly });
+        for (let round = 0; round < 25; round++) {
+          for (const message of shuffle(PHASE3(), round + 3)) rig.handle(message);
+          for (const raw of FORGED_PHASE3) {
+            // Safe: deliberately unvalidated, to prove the handler alone does nothing with them.
+            if (raw !== null && typeof raw === 'object') rig.handle(raw as FrameToPageMessage);
+          }
+        }
+        await flush();
+        const where = `frameMode=${frameMode} readOnly=${readOnly}`;
+        assert.deepEqual(rig.calls, [], `no store call, not even a read: ${where}`);
+        assert.equal(rig.pickEvents.length, 0, where);
+        assert.equal(rig.board.screenId, 'home', `the board keeps its screen: ${where}`);
+        assert.equal(rig.loads, 0, where);
+        assert.deepEqual(rig.notices, [], where);
+        assert.deepEqual(rig.externals, [], where);
+        assert.deepEqual(rig.storage, [], where);
+        assert.deepEqual(rig.posted, [], `nothing posted back to the frame: ${where}`);
+        // Only the one forged `key` (a valid key with an extra field) reaches the shortcut table, as any key would.
+        assert.ok(rig.keys.every((key) => key.key === 'ArrowRight'), where);
+      }
+    }
+  });
+
+  test('every present key a frame forwards stays clear of undo on the wall', () => {
+    const rig = makeRig({ frameMode: 'present' });
+    for (const message of VALID.key) rig.handle(message);
+    assert.ok(rig.keys.length > 0);
+    for (const { key, shift } of rig.keys) {
+      for (const pageMode of [false, true]) assert.notEqual(shortcutAction({ key, shift, pageMode })?.type, 'undo-edit', `key ${key}`);
+    }
+    assert.deepEqual(writes(rig.calls), []);
   });
 });
 

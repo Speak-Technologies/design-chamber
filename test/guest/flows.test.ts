@@ -6,7 +6,7 @@ import { HostRequestError, type ComposeRequest, type GuestFileItem, type GuestMe
 
 import { createFakeServices, createFakeService, type FakeServices } from '../../src/guest/fake-services.ts';
 import type { ChangeBatch } from '../../src/guest/changes.ts';
-import { createFlows, FlowError, MESSAGES, OPEN_FILE_AS_PAGE_ACTION, openInRail, openSystemInRail, planReconciliation, takesOpenRequest, type Flows, type ItemTarget } from '../../src/guest/flows.ts';
+import { createFlows, FlowError, MESSAGES, OPEN_FILE_AS_PAGE_ACTION, openInRail, openIntentOf, openSystemInRail, planReconciliation, takesOpenRequest, type Flows, type ItemTarget } from '../../src/guest/flows.ts';
 import type { ChangeKind } from '../../src/shared/types.ts';
 import { sameDirectory } from '../../src/shared/path-compare.ts';
 import { createGuestHost } from '../../src/guest/host.ts';
@@ -1004,6 +1004,28 @@ test('the open rail takes a request on an `open` event, with its intent; other e
   await until(() => opened.length === 1, 'rail opened on the open event');
   assert.deepEqual(opened, [{ kind: 'open-design', slug: COFFEE, intent: 'comment' }]);
   stop();
+});
+
+test('Phase 3 B15-1: a `present` request reaches the rail as `present`', async () => {
+  const status = setup({ surface: 'panel' });
+  const opened: ItemTarget[] = [];
+  let feed: ((batch: ChangeBatch) => void) | null = null;
+  const stop = status.flows.watchOpenRequests((listener) => {
+    feed = listener;
+    return () => (feed = null);
+  }, (target) => opened.push(target));
+  await tick();
+  assert.equal(await openInRail({ client: status.client, host: status.host }, COFFEE, 'present'), 'opened');
+  assert.deepEqual(JSON.parse(status.service.requests.find((request) => request.body?.includes('present'))?.body ?? '{}'), { slug: COFFEE, intent: 'present' });
+  (feed as ((batch: ChangeBatch) => void) | null)?.(batchOf('open'));
+  await until(() => opened.length === 1, 'rail opened on the open event');
+  assert.deepEqual(opened, [{ kind: 'open-design', slug: COFFEE, intent: 'present' }]);
+  stop();
+});
+
+test('openIntentOf: the known intents pass; anything else from the service opens as view', () => {
+  for (const intent of ['view', 'comment', 'present'] as const) assert.equal(openIntentOf(intent), intent);
+  for (const intent of [undefined, null, '', 'Present', 'edit', 1, {}]) assert.equal(openIntentOf(intent), 'view', JSON.stringify(intent));
 });
 
 test('openInRail: request then openSurface on the rail panel → opened', async () => {

@@ -240,7 +240,8 @@ export const parseOpenRequestBody = (body: unknown): { slug: string; intent: Ope
   }
   const { slug, intent } = record;
   if (typeof slug !== 'string' || !SLUG_PATTERN.test(slug)) throw new ApiError('bad-slug', 'That is not a design folder name.');
-  if (intent !== undefined && intent !== 'view' && intent !== 'comment') throw new ApiError('bad-request', 'The intent must be "view" or "comment".');
+  // Phase 3 B15-1: `present` opens the rail straight into Present.
+  if (intent !== undefined && intent !== 'view' && intent !== 'comment' && intent !== 'present') throw new ApiError('bad-request', 'The intent must be "view", "comment" or "present".');
   return { slug, intent: intent ?? 'view' };
 };
 

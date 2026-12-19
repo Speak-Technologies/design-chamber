@@ -44,6 +44,8 @@ const DESIGN = `<!doctype html>
   <a id="to-bottom" href="#bottom">Bottom</a>
   <button id="goto" data-dc-goto="checkout">Checkout</button>
   <form id="form" action="https://example.com/post"><input id="field" name="q"><button>Send</button></form>
+  <div id="editable" contenteditable="true">Notes</div>
+  <div id="carousel" style="overflow-x:auto;width:200px"><div style="width:800px;height:20px"></div></div>
 </main>
 <div id="bottom" style="position:absolute;top:2400px;height:10px;width:10px"></div>
 <script>
@@ -53,8 +55,30 @@ const DESIGN = `<!doctype html>
     if (d.action === 'click') { document.querySelector(d.selector).click(); report(location.protocol); }
     if (d.action === 'submit') { document.getElementById('form').requestSubmit(); report(location.protocol); }
     if (d.action === 'key') {
-      var target = d.inInput ? document.getElementById('field') : document.body;
-      target.dispatchEvent(new KeyboardEvent('keydown', { key: d.key, bubbles: true, cancelable: true, ctrlKey: !!d.ctrl }));
+      var target = d.inInput ? document.getElementById('field') : d.on ? document.querySelector(d.on) : document.body;
+      if (d.focus) target.focus();
+      var kept = target.dispatchEvent(new KeyboardEvent('keydown', { key: d.key, bubbles: true, cancelable: true, ctrlKey: !!d.ctrl, shiftKey: !!d.shift }));
+      report({ prevented: !kept, active: document.activeElement ? document.activeElement.id : null });
+    }
+    if (d.action === 'pointer-flood') {
+      for (var p = 0; p < d.n; p++) window.dispatchEvent(new PointerEvent('pointermove', { clientX: p, clientY: 5, bubbles: true }));
+      report(true);
+    }
+    if (d.action === 'swipe') {
+      try {
+        var on = document.querySelector(d.on);
+        var t0 = new Touch({ identifier: 1, target: on, clientX: d.x0, clientY: d.y0 });
+        var t1 = new Touch({ identifier: 1, target: on, clientX: d.x1, clientY: d.y1 });
+        on.dispatchEvent(new TouchEvent('touchstart', { touches: [t0], targetTouches: [t0], changedTouches: [t0], bubbles: true, cancelable: true }));
+        on.dispatchEvent(new TouchEvent('touchend', { touches: [], targetTouches: [], changedTouches: [t1], bubbles: true, cancelable: true }));
+        report(true);
+      } catch (e) { report('no touch: ' + e.name); }
+    }
+    if (d.action === 'drag') {
+      var dt = new DataTransfer();
+      if (d.files) dt.items.add(new File(['secret body'], 'secret-name.txt', { type: 'text/plain' }));
+      else dt.setData('text/plain', 'words');
+      document.querySelector('h1').dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true, cancelable: true }));
       report(true);
     }
     if (d.action === 'wheel') {
@@ -268,6 +292,72 @@ const run = async (): Promise<void> => {
   await act({ action: 'click', selector: '#to-bottom' });
   results.fragment = (await fragment) ?? 'none';
   results.submit = await act({ action: 'submit' });
+
+  // Present mode (Phase 3 §9, AD-10): Play plus the present keys, activity and swipe.
+  const pressKey = async (key: string, extra: Record<string, unknown> = {}): Promise<{ forwarded: unknown; shift?: unknown; prevented: unknown; active: unknown }> => {
+    const forwarded = next('key', (m) => m.key === key, 500);
+    const report = (await act({ action: 'key', key, ...extra })) as { prevented: unknown; active: unknown };
+    const message = await forwarded;
+    return { forwarded: message?.key ?? 'none', ...(message ? { shift: message.shift } : {}), prevented: report.prevented, active: report.active };
+  };
+  results.playArrow = await pressKey('ArrowRight');
+  channel.send({ type: 'set-mode', mode: 'present', keys: 'sequence' });
+  await sleep(50);
+  const presentKeys: Record<string, unknown> = {};
+  for (const key of ['ArrowRight', 'ArrowLeft', 'PageDown', 'Home', 'End', ' ', 'Enter', '5', 'h', 'Escape', 'p']) presentKeys[key] = await pressKey(key);
+  results.presentKeys = presentKeys;
+  results.presentShiftSpace = await pressKey(' ', { shift: true });
+  results.presentCtrlArrow = await pressKey('ArrowRight', { ctrl: true });
+  results.presentNotABridgeKey = await pressKey('a');
+  results.presentInField = await pressKey('ArrowRight', { inInput: true });
+  results.presentInEditable = await pressKey(' ', { on: '#editable' });
+  results.presentFieldControl = await pressKey('a', { on: '#field', focus: true });
+  results.presentEscInField = await pressKey('Escape', { on: '#field', focus: true });
+
+  const activityFrom = inbox.length;
+  await act({ action: 'pointer-flood', n: 40 });
+  await sleep(100);
+  results.presentActivity = inbox.slice(activityFrom).filter((m) => m.type === 'activity').length;
+
+  const swipeLeft = next('swipe', () => true, 500);
+  results.swipeSupported = await act({ action: 'swipe', on: 'h1', x0: 300, y0: 120, x1: 150, y1: 130 });
+  results.swipeLeft = (await swipeLeft) ?? 'none';
+  const swipeRight = next('swipe', () => true, 500);
+  await act({ action: 'swipe', on: 'h1', x0: 150, y0: 120, x1: 300, y1: 120 });
+  results.swipeRight = (await swipeRight) ?? 'none';
+  const swipeCarousel = next('swipe', () => true, 400);
+  await act({ action: 'swipe', on: '#carousel', x0: 300, y0: 120, x1: 150, y1: 120 });
+  results.swipeCarousel = (await swipeCarousel) ?? 'none';
+  const swipeVertical = next('swipe', () => true, 400);
+  await act({ action: 'swipe', on: 'h1', x0: 300, y0: 120, x1: 200, y1: 300 });
+  results.swipeVertical = (await swipeVertical) ?? 'none';
+
+  // A page design (keys: 'scroll'): Space and Page Down stay the frame's, Esc and H leave.
+  channel.send({ type: 'set-mode', mode: 'present', keys: 'scroll' });
+  await sleep(50);
+  results.scrollKeys = { space: await pressKey(' '), pageDown: await pressKey('PageDown'), escape: await pressKey('Escape'), h: await pressKey('h') };
+  const scrollSwipe = next('swipe', () => true, 400);
+  await act({ action: 'swipe', on: 'h1', x0: 300, y0: 120, x1: 150, y1: 120 });
+  results.scrollSwipe = (await scrollSwipe) ?? 'none';
+
+  // Back in Play: no present keys, no activity, no swipe; a drag with files raises the drop layer only.
+  channel.send({ type: 'set-mode', mode: 'play' });
+  await sleep(300);
+  results.playAgainArrow = await pressKey('ArrowRight');
+  const playActivityFrom = inbox.length;
+  await act({ action: 'pointer-flood', n: 5 });
+  const playSwipe = next('swipe', () => true, 400);
+  await act({ action: 'swipe', on: 'h1', x0: 300, y0: 120, x1: 150, y1: 120 });
+  results.playSwipe = (await playSwipe) ?? 'none';
+  results.playActivity = inbox.slice(playActivityFrom).filter((m) => m.type === 'activity').length;
+  const dragFiles = next('drag-files', () => true, 500);
+  await act({ action: 'drag', files: true });
+  const dragMessage = await dragFiles;
+  results.dragFiles = dragMessage ? Object.keys(dragMessage).sort() : 'none';
+  await sleep(300);
+  const dragText = next('drag-files', () => true, 400);
+  await act({ action: 'drag', files: false });
+  results.dragText = (await dragText) ?? 'none';
 
   // Forged and foreign messages.
   const forgedNav = next('navigate', (m) => m.href === 'forged.html', 500);
