@@ -706,3 +706,95 @@ export const MARK_SETTLE_MS = 5000;
 export const QUIET_AFTER_MS = 600_000;
 /** The watcher's backstop poll in quiet mode (§4.3); WATCH_POLL_MS while active. */
 export const WATCH_POLL_QUIET_MS = 60_000;
+
+// ---- Phase 3: ways out (documentation/specs/phase-3-technical.md §6) ----
+
+/** One exported picture: a side in output px, and its pixels (AD-3). At 2x a full-length screen stops at 8,192 CSS px. */
+export const EXPORT_PICTURE_SIDE_MAX = 16_384;
+export const EXPORT_PICTURE_PIXELS_MAX = 64_000_000;
+/** Device px per captured strip; memory holds one strip, not the picture (AD-2). */
+export const EXPORT_STRIP_DEVICE_PX = 2048;
+/** Artboards one job renders (40 screens × 8 viewports). */
+export const EXPORT_ARTBOARDS_MAX = 320;
+/** One artboard's render, and one whole job; at the budget the job ends with what is done (AD-1). */
+export const EXPORT_ARTBOARD_TIMEOUT_MS = 20_000;
+export const EXPORT_JOB_BUDGET_MS = 600_000;
+/** One output file; estimated before work and counted while writing (AD-3). */
+export const EXPORT_FILE_BYTES_MAX = 500 * 1024 * 1024;
+/** Jobs waiting behind the running one (AD-1). */
+export const EXPORT_JOBS_QUEUED_MAX = 8;
+/** A finished job stays in `GET /export-jobs` this long, so a reopened viewer shows its notice. */
+export const EXPORT_JOBS_KEPT_MS = 600_000;
+/** The guest polls a running job this often. */
+export const EXPORT_POLL_MS = 750;
+/** An export job id (§11). */
+export const EXPORT_JOB_ID_PATTERN = /^j_[A-Za-z0-9_-]{8,40}$/;
+/** The whole-wall picture (AD-4): scale ≤ 1, chosen to fit. */
+export const WALL_EXPORT_SIDE_MAX = 16_384;
+export const WALL_EXPORT_PIXELS_MAX = 64_000_000;
+/** A PDF page side in points (PDF 1.x viewers), and the CSS px length a PDF page is cut at (AD-3). */
+export const PDF_PAGE_PT_MAX = 14_400;
+export const PDF_PAGE_CSS_PX_MAX = 16_384;
+/** `/Link` annotations per PDF page (B14-1). */
+export const PDF_LINKS_PER_PAGE_MAX = 500;
+/** Slides per deck (40 screens × Current + up to 3 directions). */
+export const PPTX_SLIDES_MAX = 160;
+/** Slide size in EMU: the long side (13.333 in, PowerPoint's 16:9 width), and the format's minimum side (AD-6). */
+export const PPTX_SLIDE_LONG_EMU = 12_192_000;
+export const PPTX_SLIDE_EMU_MIN = 914_400;
+/** Slide title and speaker notes, in characters after `xmlText`. */
+export const PPTX_TITLE_MAX = 200;
+export const PPTX_NOTES_MAX = 4_000;
+/** The export probe's answer after `sanitizeExportProbe` (AD-7). */
+export const EXPORT_PROBE_LINKS_MAX = 500;
+export const EXPORT_PROBE_COPY_ENTRIES_MAX = 2_000;
+export const EXPORT_PROBE_COPY_CHARS_MAX = 20_000;
+export const EXPORT_PROBE_ANCHORS_MAX = 200;
+/** A design's `references/` folder (AD-15): files, total bytes, and bytes per picture and per document. */
+export const REFERENCES_FILES_MAX = 50;
+export const REFERENCES_BYTES_MAX = 100 * 1024 * 1024;
+export const REFERENCE_PICTURE_BYTES_MAX = 10 * 1024 * 1024;
+export const REFERENCE_DOCUMENT_BYTES_MAX = 20 * 1024 * 1024;
+/** A reference's name (after cleaning, before the suffix) and its note, in characters. */
+export const REFERENCE_NAME_MAX = 120;
+export const REFERENCE_NOTE_MAX = 500;
+/** Folder entries read for the drawer's list. */
+export const REFERENCES_SCAN_MAX = 2_000;
+/** Pictures previewed as a data URL up to this size; a PDF's pages are counted up to the next. */
+export const REFERENCE_PREVIEW_BYTES_MAX = 2 * 1024 * 1024;
+export const REFERENCE_PDF_COUNT_BYTES_MAX = 4 * 1024 * 1024;
+/** The references block in front of a message, in characters (dropped last before comments). */
+export const REFERENCES_BLOCK_MAX = 1_500;
+/** Ledger entries kept in `.chamber/references.json`. */
+export const REFERENCES_LEDGER_MAX = 100;
+/** A removed reference can be put back this long (in memory). */
+export const REFERENCE_UNDO_MS = 30_000;
+/** URL capture (AD-17): the address, the job, main-frame redirects, the default width, the length and the sizes (B17-2). */
+export const CAPTURE_URL_MAX = 2_000;
+export const CAPTURE_TIMEOUT_MS = 20_000;
+export const CAPTURE_REDIRECTS_MAX = 5;
+export const CAPTURE_WIDTH = 1280;
+export const CAPTURE_HEIGHT_MAX = 16_384;
+export const CAPTURE_SIZES_MAX = 8;
+/** The egress proxy: bytes in, open connections, and an idle socket's life. */
+export const CAPTURE_BYTES_IN_MAX = 50 * 1024 * 1024;
+export const CAPTURE_CONNECTIONS_MAX = 64;
+export const CAPTURE_SOCKET_IDLE_MS = 10_000;
+/** The handoff prompt; equals the SDK's GUEST_ATTACH_TEXT_MAX (a test asserts it). */
+export const HANDOFF_PROMPT_MAX = 16_000;
+/** File hashes kept in `.chamber/handoff.json` (B16-1). */
+export const HANDOFF_FILE_HASHES_MAX = 2_000;
+/** Token map rows in HANDOFF.md (B16-2). */
+export const HANDOFF_TOKEN_MAP_ROWS_MAX = 500;
+/** The handoff bundle and its ZIP. */
+export const HANDOFF_BUNDLE_BYTES_MAX = 500 * 1024 * 1024;
+/** One example design shipped beside the skill (AD-18), all its files together. */
+export const EXAMPLE_BYTES_MAX = 150 * 1024;
+/** Present (AD-10): the page bar hides after this idle time; a swipe's least distance and longest time. */
+export const PRESENT_BAR_IDLE_MS = 2_000;
+export const PRESENT_SWIPE_MIN_PX = 48;
+export const PRESENT_SWIPE_MAX_MS = 600;
+/** The bridge posts `activity` at most this often in present mode. */
+export const PRESENT_ACTIVITY_THROTTLE_MS = 250;
+/** A typed screen number clears after this. */
+export const PRESENT_DIGITS_MS = 1_500;

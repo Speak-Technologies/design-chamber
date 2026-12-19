@@ -230,6 +230,13 @@ const VALID: { [T in FrameToPageType]: Array<Extract<FrameToPageMessage, { type:
     { ...env('storage-batch'), clear: true, changes: [['k', 'v']] },
     { ...env('storage-batch'), clear: false, changes: [['k', null]] },
   ],
+  // Phase 3 §9: present mode and the drop layer.
+  activity: [env('activity')],
+  swipe: [
+    { ...env('swipe'), direction: 'next' },
+    { ...env('swipe'), direction: 'previous' },
+  ],
+  'drag-files': [env('drag-files')],
 };
 
 const allValid = (): FrameToPageMessage[] => Object.values(VALID).flat();

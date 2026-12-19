@@ -19,6 +19,7 @@ import { createPace } from './pace.ts';
 import { ensureRenderService } from './render-cache.ts';
 import { ensureLauncherService } from './check/launcher.ts';
 import { ensureChecksService } from './check/service.ts';
+import { registerCaptureRoutes } from './routes/capture.ts';
 import { registerChangesRoutes } from './routes/changes.ts';
 import { registerChecksRoutes } from './routes/checks.ts';
 import { registerChatRoutes } from './routes/chat.ts';
@@ -27,7 +28,9 @@ import { registerDesignSystemRoutes } from './routes/design-system.ts';
 import { registerDesignsRoutes } from './routes/designs.ts';
 import { registerEditRoutes } from './routes/edits.ts';
 import { registerExportRoutes } from './routes/export.ts';
+import { registerExportJobRoutes } from './routes/export-jobs.ts';
 import { registerFoldersRoutes } from './routes/folders.ts';
+import { registerHandoffRoutes } from './routes/handoff.ts';
 import { registerMembershipsRoutes } from './routes/memberships.ts';
 import { registerSystemRegisterRoutes } from './routes/system-register.ts';
 import { ensureFoldersService } from './folders.ts';
@@ -35,6 +38,7 @@ import { registerMentionsRoutes } from './routes/mentions.ts';
 import { registerOutboxRoutes } from './routes/outbox.ts';
 import { registerPageStateRoutes } from './routes/page-state.ts';
 import { registerPresetsRoutes } from './routes/presets.ts';
+import { registerReferencesRoutes } from './routes/references.ts';
 import { registerRenderRoutes } from './routes/render.ts';
 import { registerSessionEventsRoutes } from './routes/session-events.ts';
 import { registerSettingsRoutes } from './routes/settings.ts';
@@ -320,6 +324,12 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   registerSystemRegisterRoutes(router, ctx);
   // Use the project and the native agent: what the user has open, in view.json beside settings.json.
   registerViewRoutes(router, ctx, { file: viewFilePath(options.env ?? process.env, process.platform, options.homeDir) });
+  // Phase 3: ways out (documentation/specs/phase-3-technical.md §4); T0 stubs answer "Not built yet."
+  // until WP-A2 (export jobs), WP-I (handoff), WP-E (references) and WP-H (capture) replace them.
+  registerExportJobRoutes(router, ctx);
+  registerHandoffRoutes(router, ctx);
+  registerReferencesRoutes(router, ctx);
+  registerCaptureRoutes(router, ctx);
 
   let disposed = false;
   return {

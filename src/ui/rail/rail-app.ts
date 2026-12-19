@@ -242,7 +242,8 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
   if (phonePage) return;
   flows.watchOpenRequests(
     (listener) => feed.subscribe(listener),
-    (target) => openViewer(target.slug, { startIn: target.intent }),
+    // `present` (Phase 3 B15-1) opens as `view` until Present lands (WP-C2).
+    (target) => openViewer(target.slug, { startIn: target.intent === 'comment' ? 'comment' : 'view' }),
     (target) => openSystem(target.system, target.target),
   );
 };

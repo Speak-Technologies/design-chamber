@@ -127,7 +127,7 @@ export const screenMenu = (input: ScreenMenuInput): ScreenMenu => {
 // ---- The "+ Screen" board ----
 
 /** Edit mode, a live design, a canvas, and room for one more screen. Hidden in Play, on an old version and at the cap. */
-export const ghostVisible = (input: { kind: 'canvas' | 'page'; mode: 'edit' | 'play'; viewing: boolean; count: number }): boolean =>
+export const ghostVisible = (input: { kind: 'canvas' | 'page'; mode: 'edit' | 'play' | 'present'; viewing: boolean; count: number }): boolean =>
   input.kind === 'canvas' && input.mode === 'edit' && !input.viewing && input.count < SCREENS_MAX;
 
 /** The ghost board's height in world px (its width is the first viewport's). */

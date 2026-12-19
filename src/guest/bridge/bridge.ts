@@ -11,8 +11,8 @@
 // artboard id and nonce.
 
 import {
-  BRIDGE_KEYS,
   BRIDGE_PROTOCOL_VERSION,
+  BRIDGE_WALL_KEYS,
   parsePageMessage,
   type AnchorResult,
   type BridgeInit,
@@ -312,8 +312,9 @@ const start = (init: BridgeInit): void => {
     'keydown',
     (event) => {
       if (isEditable(event.target)) return;
-      if (!(BRIDGE_KEYS as readonly string[]).includes(event.key)) return;
-      // Safe: membership in BRIDGE_KEYS was checked just above.
+      // Edit and Play forward the wall keys only; present mode's own keys arrive with WP-C1 (Phase 3 §9).
+      if (!(BRIDGE_WALL_KEYS as readonly string[]).includes(event.key)) return;
+      // Safe: membership in BRIDGE_WALL_KEYS (a subset of BRIDGE_KEYS) was checked just above.
       post({ type: 'key', key: event.key as BridgeKey, ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey });
     },
     true,

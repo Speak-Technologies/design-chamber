@@ -334,11 +334,14 @@ export type BrowserSource = 'setting' | 'detected' | 'none';
  * `page-state`: the design's saved page data changed (Phase 2 §8.2; no data in the event).
  * `system`: a design system changed (Phase 2.5 §3.4; `slug` null, `system` + `systemChange` set).
  * `folders`: the folder registry changed (Phase 2.5 G1; `slug` null).
+ * `references`: a file in the design's `references/` folder or its record changed (Phase 3 AD-8); it
+ * refreshes the references drawer only: never agent writing, a thumbnail or a check.
  * None of these but `page-state` changes design data.
  */
 export type ChangeKind =
   | 'added' | 'removed' | 'design' | 'files' | 'thumb' | 'versions' | 'comments' | 'root' | 'loose' | 'checks' | 'open' | 'activity' | 'page-state'
-  | 'system' | 'folders';
+  | 'system' | 'folders'
+  | 'references';
 
 /**
  * What changed on a system (Phase 2.5 §3.4, §3.5); `build` = BUILD.json adoption or problem, `proposal` = a new, superseded, rewritten or approved proposal, or a new preview.
@@ -386,6 +389,11 @@ export type DesignSummary = {
    * index; null when it has none. Optional until T7 fills it (absent reads as null).
    */
   system?: DesignSystemSummary | null;
+  /**
+   * Phase 3 B16-3 (phase-3-technical.md AD-12): the coding chat the last handoff started, from
+   * `.chamber/handoff.json`; null when none. Optional until WP-I fills it (absent reads as null).
+   */
+  handoffSessionId?: string | null;
 };
 
 /** A design's linked system as the list shows it (§2.7). */

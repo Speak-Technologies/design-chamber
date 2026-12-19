@@ -40,7 +40,14 @@ export const BRIDGE_PROTOCOL_VERSION = 1;
  */
 export const BRIDGE_PLACEHOLDER = '<!--dc-bridge-->';
 
-export type BridgeMode = 'edit' | 'play';
+/** `present` is Play plus the present keys (Phase 3 AD-10, §9). */
+export type BridgeMode = 'edit' | 'play' | 'present';
+
+/**
+ * Which keys present mode forwards (Phase 3 §9): `sequence` (a canvas: every `BRIDGE_KEYS` key moves
+ * the stage) or `scroll` (a page design: only `BRIDGE_PRESENT_SCROLL_KEYS`, the rest scroll the frame).
+ */
+export type PresentKeys = 'sequence' | 'scroll';
 
 /** One custom property of the tweak preview, set inline on `<html>` (Phase 2 §4.4). */
 export type TokenVar = { name: string; value: string };
@@ -57,6 +64,8 @@ export type BridgeInit = {
   /** Design-relative file this document renders (`screens/home.html`, `index.html`). */
   file: string;
   mode: BridgeMode;
+  /** Present mode only: the key set, as `set-mode` carries it (a stage frame that loads straight into present). */
+  keys?: PresentKeys;
   /** Scroll position to restore after a reload. */
   scroll: { x: number; y: number };
   /** Random per document load; echoed on every message so stale documents are ignored. */
@@ -75,7 +84,8 @@ export type AnchorQuery = { id: string; selector: string; text: string; html: st
 
 export type PageToFrameMessage =
   | Envelope<'init-ack'>
-  | (Envelope<'set-mode'> & { mode: BridgeMode })
+  /** `keys` only with `mode: 'present'` (Phase 3 §9). */
+  | (Envelope<'set-mode'> & { mode: BridgeMode; keys?: PresentKeys })
   /** Frame-px point; the bridge answers `hit`. */
   | (Envelope<'hit-test'> & { x: number; y: number })
   | (Envelope<'resolve-anchors'> & { anchors: AnchorQuery[] })
@@ -143,11 +153,30 @@ export type FrameToPageMessage =
   /** Answer to `edit-probe` at (`x`,`y`); `probe` is null when nothing is under the point (Phase 2 §3.1). */
   | (Envelope<'edit-probe-result'> & { x: number; y: number; probe: EditProbe | null })
   /** One task's saved page data, split to fit both caps; only the first batch carries `clear` (Phase 2 §8.3). */
-  | (Envelope<'storage-batch'> & { clear: boolean; changes: StorageChange[] });
+  | (Envelope<'storage-batch'> & { clear: boolean; changes: StorageChange[] })
+  /** Present mode: the user did something in the frame, so the page shows the bar (Phase 3 §9). Throttled in the frame. */
+  | Envelope<'activity'>
+  /** Present mode: a horizontal swipe inside the frame (`PRESENT_SWIPE_MIN_PX`, `PRESENT_SWIPE_MAX_MS`). */
+  | (Envelope<'swipe'> & { direction: 'next' | 'previous' })
+  /** A drag carrying files entered the frame: the page raises its drop layer. Carries no file data, names or types. */
+  | Envelope<'drag-files'>;
 
-/** Wall shortcuts the bridge forwards: Escape, Space, + (and = unshifted), −, 0, 1. */
-export const BRIDGE_KEYS = ['Escape', ' ', '+', '=', '-', '0', '1'] as const;
+/**
+ * Every key a frame may forward (Phase 3 §9): the wall shortcuts (Escape, Space, + and = unshifted, −, 0,
+ * 1), P to start Present, and the present keys (arrows, Page Up/Down, Home, End, Enter, H, 2 to 9).
+ * Which subset the bridge forwards depends on the mode: `BRIDGE_WALL_KEYS` in Edit and Play, all of
+ * these in present mode with `keys: 'sequence'`, `BRIDGE_PRESENT_SCROLL_KEYS` with `keys: 'scroll'`.
+ */
+export const BRIDGE_KEYS = [
+  'Escape', ' ', '+', '=', '-', '0', '1', 'p', 'P',
+  'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Enter', 'h', 'H',
+  '2', '3', '4', '5', '6', '7', '8', '9',
+] as const;
 export type BridgeKey = (typeof BRIDGE_KEYS)[number];
+/** The keys Edit and Play forward: the wall shortcuts plus P. */
+export const BRIDGE_WALL_KEYS: readonly BridgeKey[] = ['Escape', ' ', '+', '=', '-', '0', '1', 'p', 'P'];
+/** The keys present mode forwards on a page design (`keys: 'scroll'`): the rest scroll the frame natively. */
+export const BRIDGE_PRESENT_SCROLL_KEYS: readonly BridgeKey[] = ['Escape', 'h', 'H'];
 
 export type PageToFrameType = PageToFrameMessage['type'];
 export type FrameToPageType = FrameToPageMessage['type'];
@@ -167,7 +196,8 @@ const isNum = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= BRIDGE_COORD_MAX;
 const isSize = (value: unknown): value is number => isNum(value) && value >= 0;
 const isBool = (value: unknown): value is boolean => typeof value === 'boolean';
-const isMode = (value: unknown): value is BridgeMode => value === 'edit' || value === 'play';
+const isMode = (value: unknown): value is BridgeMode => value === 'edit' || value === 'play' || value === 'present';
+const isPresentKeys = (value: unknown): value is PresentKeys => value === 'sequence' || value === 'scroll';
 const isRect = (value: unknown): value is Rect =>
   isRec(value) && isNum(value.x) && isNum(value.y) && isSize(value.w) && isSize(value.h);
 const isKey = (value: unknown): value is BridgeKey => (BRIDGE_KEYS as readonly unknown[]).includes(value);
@@ -251,7 +281,7 @@ const hasEnvelope = (value: Rec): boolean =>
 
 const PAGE_TO_FRAME: Record<PageToFrameType, (m: Rec) => boolean> = {
   'init-ack': () => true,
-  'set-mode': (m) => isMode(m.mode),
+  'set-mode': (m) => isMode(m.mode) && (m.keys === undefined || (m.mode === 'present' && isPresentKeys(m.keys))),
   'hit-test': (m) => isNum(m.x) && isNum(m.y),
   'resolve-anchors': (m) => isList(m.anchors, BRIDGE_ANCHORS_MAX, isAnchorQuery),
   'scroll-by': (m) => isNum(m.dx) && isNum(m.dy),
@@ -274,6 +304,9 @@ const FRAME_TO_PAGE: Record<FrameToPageType, (m: Rec) => boolean> = {
   key: (m) => isKey(m.key) && isBool(m.ctrl) && isBool(m.meta) && isBool(m.shift),
   'edit-probe-result': (m) => isNum(m.x) && isNum(m.y) && (m.probe === null || isEditProbe(m.probe)),
   'storage-batch': (m) => isBool(m.clear) && isStorageChanges(m.changes),
+  activity: () => true,
+  swipe: (m) => m.direction === 'next' || m.direction === 'previous',
+  'drag-files': () => true,
 };
 
 const parseWith = <T>(table: Record<string, (m: Rec) => boolean>, data: unknown): T | null => {

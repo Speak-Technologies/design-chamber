@@ -26,6 +26,10 @@
       "background": {
         "entry": "dist/background/index.html"
       },
+      "attach": {
+        "mode": "dialog",
+        "entry": "dist/attach/index.html"
+      },
       "commands": [
         {
           "name": "design",
