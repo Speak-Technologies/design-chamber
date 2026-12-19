@@ -54,7 +54,7 @@ export type ExportService = {
   systemTokens(id: string, files: readonly SystemExportFile[]): Promise<{ path: string; bytes: number }>;
 };
 
-const defaultDownloads = (): string => userDir('DOWNLOAD');
+export const defaultDownloads = (): string => userDir('DOWNLOAD');
 
 /**
  * The folder exports go to: the configured (or default) Downloads when usable, else `<root>/.exports`.

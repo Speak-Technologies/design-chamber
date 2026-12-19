@@ -14,7 +14,7 @@ import { createRevealRegistry, createRevealService, type LaunchFn, type RevealSe
 import { TAILWIND_CONFIG } from '../systems/extract-rules.ts';
 import { ensureSystemStore } from '../systems/store.ts';
 
-type ExportLane = { exports: ExportService; reveal: RevealService };
+type ExportLane = { exports: ExportService; reveal: RevealService; issue: (absolutePath: string) => void };
 
 // One registry per context: /reveal accepts exactly the paths THIS service's /export issued.
 const lanes = new WeakMap<ServiceContext, ExportLane>();
@@ -38,10 +38,14 @@ const laneOf = (ctx: ServiceContext): ExportLane => {
       const launch = launchers.get(ctx);
       return createRevealService({ store: ctx.store, log: ctx.log, registry, systems: ensureSystemStore(ctx), ...(launch !== undefined ? { launch } : {}) });
     })(),
+    issue: registry.issue,
   };
   lanes.set(ctx, lane);
   return lane;
 };
+
+/** Record a file another export (the Phase 3 job engine) wrote, so this context's /reveal opens it. */
+export const issueForReveal = (ctx: ServiceContext, absolutePath: string): void => laneOf(ctx).issue(absolutePath);
 
 /**
  * Registers:

@@ -51,6 +51,12 @@ export type ThumbnailServiceFull = ThumbnailService & {
   get(slug: string): Promise<ThumbnailResponse>;
   /** Force a fresh capture; answers the state right after enqueueing. */
   refresh(slug: string): Promise<ThumbnailRefreshResponse>;
+  /**
+   * Start no new capture until the answered release is called (an export job is running; exports go
+   * ahead of thumbnails, phase-3-technical AD-1). A capture already running finishes. Pauses nest;
+   * calling a release twice is harmless.
+   */
+  pause(): () => void;
 };
 
 export type ThumbnailDeps = {
@@ -181,9 +187,10 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
   let running: string | null = null;
   let runningChild: ChildProcess | null = null;
   let disposed = false;
+  let pauses = 0;
 
   const kick = (): void => {
-    if (disposed || running !== null) return;
+    if (disposed || running !== null || pauses > 0) return;
     const slug = queue.shift();
     if (slug === undefined) return;
     queued.delete(slug);
@@ -392,6 +399,17 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
 
   const service: ThumbnailServiceFull = {
     __dcThumbnailService: true,
+
+    pause(): () => void {
+      pauses += 1;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        pauses -= 1;
+        kick();
+      };
+    },
 
     peek(slug: string): { state: ThumbState; key: string | null } {
       const known = memory.get(slug);

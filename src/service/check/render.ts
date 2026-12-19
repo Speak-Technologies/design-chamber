@@ -51,9 +51,37 @@ export const DOCUMENT_ORIGIN = 'https://design.invalid';
  * One artboard to render. `scheme` is the colour scheme the page is emulated in (absent: light, as every
  * design artboard); the system board's dark pass sets `dark` (system-builder-depth D8).
  */
-export type PlannedArtboard = { file: string; screen: string | null; viewport: Viewport; scheme?: 'light' | 'dark' };
+export type PlannedArtboard = {
+  file: string;
+  screen: string | null;
+  viewport: Viewport;
+  scheme?: 'light' | 'dark';
+  /** Device pixels per CSS px (`deviceScaleFactor`); absent: 1, as every check artboard. Picture exports set 1 or 2, the wall its scale (Phase 3 AD-2). */
+  scale?: number;
+};
 
-export type LoadedDocument = { ok: true; html: string } | { ok: false; reason: 'missing' | 'too-large' };
+/**
+ * A document to serve. `trusted` is only ever set for a document Design Chamber writes itself (the
+ * export's wall picture, Phase 3 AD-4): it is served with `TRUSTED_DOCUMENT_CSP`, which lets its
+ * `<img>` load the pictures in `RenderDeps.resources` from the document origin. A design document is
+ * never trusted: it keeps `CHECK_CSP` and the resources are not served to it.
+ */
+export type LoadedDocument = { ok: true; html: string; trusted?: boolean } | { ok: false; reason: 'missing' | 'too-large' };
+
+/**
+ * A trusted document's CSP: no page script (`script-src 'none'`; the sandbox keeps scripting on only so
+ * the render's own isolated-world settle step runs), pictures only from data: and the document origin.
+ */
+export const TRUSTED_DOCUMENT_CSP = [
+  'sandbox allow-scripts',
+  "default-src 'none'",
+  "script-src 'none'",
+  "style-src 'unsafe-inline'",
+  `img-src data: ${DOCUMENT_ORIGIN}`,
+  'font-src data:',
+  "connect-src 'none'",
+  "form-action 'none'",
+].join('; ');
 
 /**
  * The page as the inspect hook sees it (documentation/specs/system-board-layout-and-visual-check.md
@@ -67,7 +95,7 @@ export type InspectPage = {
    * A PNG of the clip (document coordinates); `x` and `width` default to the viewport's full width, and
    * `scale` below 1 draws it smaller (overview strips).
    */
-  capture: (clip: { y: number; height: number; scale?: number; x?: number; width?: number }) => Promise<Buffer>;
+  capture: (clip: CaptureClip) => Promise<Buffer>;
   save: (label: string, part: number, parts: number, bytes: Buffer) => Promise<string>;
   /**
    * Force pseudo-classes on the element at `path` (system-builder-depth T16), from Node over CDP: no
@@ -87,8 +115,11 @@ export type InspectPage = {
   animationFrames: (path: ElementPath, trigger: ForcedState, clip: CaptureClip, frames: number) => Promise<MotionFrames | null>;
 };
 
-/** A clip in document coordinates. */
-export type CaptureClip = { y: number; height: number; scale?: number; x?: number; width?: number };
+/**
+ * A clip in document coordinates. `beyond` captures past the viewport (`captureBeyondViewport`), so
+ * one call can take a strip of a full-length page without scrolling (Phase 3 AD-2).
+ */
+export type CaptureClip = { y: number; height: number; scale?: number; x?: number; width?: number; beyond?: boolean };
 
 /** What `animationFrames` saw: the frames and the time each shows (ms from the start), whether anything moved, and the end with reduced motion. */
 export type MotionFrames = { frames: Buffer[]; moved: boolean; reduced: Buffer; reducedMoves: boolean; times: number[] };
@@ -166,6 +197,12 @@ export type RenderDeps = {
    * with the page and the artboard; `null` reads as "could not be measured". Absent → the design path.
    */
   inspect?: (page: InspectPage, artboard: PlannedArtboard) => Promise<InspectResult | null>;
+  /**
+   * Pictures a trusted document may load (Phase 3 AD-4, the wall's boards), by absolute URL under
+   * `DOCUMENT_ORIGIN`. Read when a request arrives, so pictures added during the run are served.
+   * Served only while a trusted document is the current one; every other request is still failed.
+   */
+  resources?: ReadonlyMap<string, { mime: string; body: Buffer }>;
   clock?: () => number;
   signal?: AbortSignal;
   artboardTimeoutMs?: number;
@@ -207,9 +244,9 @@ type Page = {
   scheme: 'light' | 'dark';
 };
 
-type Serving = { url: string; html: Buffer; served: boolean; blocked: string[] };
+type Serving = { url: string; html: Buffer; served: boolean; blocked: string[]; trusted: boolean };
 
-const openPage = async (session: CdpSession, serving: { current: Serving | null }): Promise<Page> => {
+const openPage = async (session: CdpSession, serving: { current: Serving | null }, resources?: ReadonlyMap<string, { mime: string; body: Buffer }>): Promise<Page> => {
   const { targetId } = await session.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await session.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
   const page: Page = { targetId, sessionId, send: (method, params, timeoutMs) => session.send(method, params, { sessionId, ...(timeoutMs ? { timeoutMs } : {}) }), scheme: 'light' };
@@ -239,10 +276,23 @@ const openPage = async (session: CdpSession, serving: { current: Serving | null 
         responseCode: 200,
         responseHeaders: [
           { name: 'content-type', value: 'text/html; charset=utf-8' },
-          { name: 'content-security-policy', value: CHECK_CSP },
+          { name: 'content-security-policy', value: current.trusted ? TRUSTED_DOCUMENT_CSP : CHECK_CSP },
           { name: 'cache-control', value: 'no-store' },
         ],
         body: current.html.toString('base64'),
+      });
+      return;
+    }
+    // The memory map (Phase 3 AD-4): only for a trusted document, only exact URLs we put there.
+    const resource = current?.trusted === true ? resources?.get(url) : undefined;
+    if (resource !== undefined) {
+      respond('Fetch.fulfillRequest', {
+        responseCode: 200,
+        responseHeaders: [
+          { name: 'content-type', value: resource.mime },
+          { name: 'cache-control', value: 'no-store' },
+        ],
+        body: resource.body.toString('base64'),
       });
       return;
     }
@@ -287,6 +337,7 @@ const renderOne = async (
   counter: number,
   deps: RenderDeps,
   alive: { value: boolean; wake?: () => void },
+  trusted = false,
 ): Promise<ArtboardResult> => {
   const started = (deps.clock ?? Date.now)();
   const { viewport } = art;
@@ -307,7 +358,7 @@ const renderOne = async (
   };
 
   const url = `${DOCUMENT_ORIGIN}/${counter}/${art.file}`;
-  const mine: Serving = { url, html: Buffer.from(html, 'utf8'), served: false, blocked: [] };
+  const mine: Serving = { url, html: Buffer.from(html, 'utf8'), served: false, blocked: [], trusted };
   serving.current = mine;
   let loaded: () => void = () => undefined;
   const loadFired = new Promise<void>((resolve) => {
@@ -406,7 +457,7 @@ const renderOne = async (
       guard();
       page.scheme = scheme;
     }
-    await page.send('Emulation.setDeviceMetricsOverride', { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: false });
+    await page.send('Emulation.setDeviceMetricsOverride', { width: viewport.width, height: viewport.height, deviceScaleFactor: art.scale ?? 1, mobile: false });
     const navigation = await page.send<{ frameId: string; errorText?: string }>('Page.navigate', { url });
     guard();
     if (navigation.errorText) return { ok: false, reason: 'failed', detail: cleanDetail(navigation.errorText, CHECK_DETAIL_MAX) };
@@ -418,7 +469,11 @@ const renderOne = async (
     if (deps.inspect !== undefined) {
       // The board path: the hook measures and tiles; the console, dialog and blocked-request findings still apply.
       const captureClip = async (clip: CaptureClip): Promise<Buffer> => {
-        const shot = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png', clip: { x: clip.x ?? 0, y: clip.y, width: clip.width ?? viewport.width, height: clip.height, scale: clip.scale ?? 1 } });
+        const shot = await page.send<{ data: string }>('Page.captureScreenshot', {
+          format: 'png',
+          clip: { x: clip.x ?? 0, y: clip.y, width: clip.width ?? viewport.width, height: clip.height, scale: clip.scale ?? 1 },
+          ...(clip.beyond === true ? { captureBeyondViewport: true } : {}),
+        });
         guard();
         return Buffer.from(shot.data, 'base64');
       };
@@ -721,7 +776,7 @@ export const renderArtboards = async (deps: RenderDeps): Promise<RenderOutcome> 
         }
       }
       try {
-        page ??= await openPage(session, serving);
+        page ??= await openPage(session, serving, deps.resources);
       } catch (error) {
         if (error instanceof CdpUnavailable || error instanceof CdpError) {
           failed('render-failed', 'The browser could not open a page.');
@@ -737,7 +792,7 @@ export const renderArtboards = async (deps: RenderDeps): Promise<RenderOutcome> 
       const current = page;
       let result: Awaited<ReturnType<typeof withTimeout<ArtboardResult>>>;
       try {
-        result = await withTimeout(renderOne(session, current, serving, art, loadedDocument.html, counter, deps, alive), artboardMs, () => {
+        result = await withTimeout(renderOne(session, current, serving, art, loadedDocument.html, counter, deps, alive, loadedDocument.trusted === true), artboardMs, () => {
           alive.value = false;
           alive.wake?.();
         });
