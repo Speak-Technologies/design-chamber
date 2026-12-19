@@ -44,7 +44,7 @@ Appendix 1 is the SKILL.md chooser text, Appendix 2 the first six recipes in fin
 | Phase 4 contract: types in `ARTIFACT_TYPES` with `shipped`; adapter `renderTrusted(dir, signal)`; Types list text; `reference/<type>.md` per type | `phase-4-library-and-canvas-technical.md` §A.3, A.4 (line 200), A.8, §K |
 | Phase 4 §K wants **+1,100** characters in SKILL.md (Types 400, walls paragraph 700) and says the walls paragraph moves to a reference doc if the cap is passed | `phase-4-library-and-canvas-technical.md` §K, last paragraph |
 | Whiteboard check: one PNG per board page fit to content (≤ 4,096, 16 MP) plus up to 12 section pictures per page at ≤ 2,048; section presets `free, 16:9, 4:3, a4, letter, phone` | `phase-4-whiteboard-technical.md` AD-21 (line 671), §4 schema (line 199), limits (line 959) |
-| Data check: static findings only; layout and contrast computed from the scene at 1,400, 400 and 390 px, light and dark; **no PNGs** | `phase-4-data-technical.md` AD-D20 (lines 734-755) |
+| Data check: at the first writing, static findings only and no PNGs. The committed data technical design (1800b82) adds check pictures built in its WP-D1g: dashboard at full 1,400 (scale 1) and beside the chat 400 (scale 2), in the page's scheme, one per section; the first section in the other scheme; each story step (≤ 12) at full width; at most 21 pictures. No 390 px check picture | `phase-4-data-technical.md` AD-D20; the picture table and "Built once, owned once" (lines 845-874); WP-D1g (line 1704) |
 | Data guidance source is `rules/DATA.md`; whiteboard guidance source is `rules/reference/whiteboard.md` | `phase-4-data-technical.md` §12 line 1118; `phase-4-whiteboard-technical.md` §14 line 1198 |
 
 ---
@@ -351,7 +351,7 @@ making more than two items in one turn ("I'd make three things: ... Start with a
 Rules sources (rules author's lane), one folder for every type doc so the build has one rule:
 `rules/reference/<name>.md` → `reference/<name>.md`. Existing sources stay where they are and keep their build path
 (`DESIGN-RULES.md` §4, `QUESTIONS.md`, `WAYS-OUT.md`). Amendment: the data technical doc's `rules/DATA.md` becomes
-`rules/reference/data.md` (§E).
+`rules/reference/data.md` (§E; adopted by the data technical design, §12.1).
 
 ### B.2 The outline every type doc follows
 
@@ -436,8 +436,8 @@ With no Phase 4 type shipped, the chooser drops the whiteboard and data lines an
 | `system.md` | ≤ 3,500 | new, PB-1 |
 | `see.md` | ≤ 3,500 | new, PB-1 after PB-3's grammar |
 | `whiteboard.md` | ≤ 11,500 (whiteboard technical says ≤ 12,000) | WP-W1 guidance, ships when whiteboard ships |
-| `data.md` | ≤ 10,000 (data technical) | WP-D1f, ships when data ships |
-| **Total, everything shipped** | **about 87,000** | ≤ 90,000 |
+| `data.md` | ≤ 10,000; **9,675 measured** (data technical §12.3), **7,174** in a build without live sources (`[data-web]` and `[data-agent]` lines dropped) | WP-D1f, ships when data ships |
+| **Total, everything shipped** | **about 82,600** (sum of the targets above with data.md at 9,675; about 80,100 with no live sources) | ≤ 90,000 |
 
 ### B.4 How the build makes it (backend, PB-2)
 
@@ -447,7 +447,14 @@ With no Phase 4 type shipped, the chooser drops the whiteboard and data lines an
 - **Line filter** (pure, `src/shared/agent/type-filter.ts`, new): in `rules/CHOOSER.md` and every
   `rules/reference/*.md`, a line starting `[whiteboard] ` or `[data] ` ships only when that type ships; `[!whiteboard] `
   and `[!data] ` only when it does not; the marker is removed. A recipe whose heading line carries a marker is dropped
-  whole (up to the next `**R` heading or `#` heading). Unknown markers fail the build with one sentence.
+  whole (up to the next `**R` heading or `#` heading).
+- **Data source markers** (data technical A12): two more markers from a closed list, `[data-web] ` (kept when
+  `DATA_SOURCE_KINDS_SHIPPED` in `src/shared/data/types.ts` holds `web`, slice D4) and `[data-agent] ` (kept when it
+  holds `agent`, slice D5). Same rule: at the start of a line, one space after, removed when kept. No `[!data-web]`
+  form. A build where data is unshipped drops these lines with the rest of data.md. They exist so the guide never
+  describes a data source the build cannot run; only data.md uses them today.
+- Any marker outside the closed list (`whiteboard`, `data`, `data-web`, `data-agent`, and `!` before the first two)
+  fails the build with one sentence.
 - **Heading split** generalised: `splitDesignRules` today moves `## 4. Design best practices`; a table of
   `{ heading, doc, pointer }` moves `## 4.` to `design-practice.md` and `## 7. Canvas layout` to the head of
   `canvas.md` (the rest of `canvas.md` comes from `rules/reference/canvas.md`). RULES.md and the `/design` attachment
@@ -477,7 +484,7 @@ With no Phase 4 type shipped, the chooser drops the whiteboard and data lines an
 | same | with whiteboard unshipped, no shipped doc and no SKILL.md line names `whiteboard` except inside "Until" lines, and every recipe that `Uses` an unshipped type has an `[!type]` line | drop R16's "Until then" line |
 | same | every `examples/<name>` a doc names exists in `rules/examples/` | rename `canvas-carousel` |
 | same | every `reference/<x>.md` a doc or SKILL.md names is shipped | point at `reference/motion.md` |
-| `test/agent/type-filter.test.ts` | the filter keeps, drops and unmarks lines and whole recipes; an unknown marker throws | treat `[!data]` as `[data]` |
+| `test/agent/type-filter.test.ts` | the filter keeps, drops and unmarks lines and whole recipes; `[data-web]` and `[data-agent]` follow `DATA_SOURCE_KINDS_SHIPPED` (web only: agent lines gone; neither: both gone); `[!data-web]` and an unknown marker throw | treat `[!data]` as `[data]`; keep `[data-agent]` lines when only `web` ships |
 | `test/agent/skill-doc.test.ts` (extend) | SKILL.md ≤ `SKILL_SELF_BUDGET` with everything shipped and with nothing shipped; chooser ≤ `SKILL_CHOOSER_MAX`; the §7 pointer present and `canvas.md` starts with §7's text | inline §7 again |
 | `test/build-skill.test.ts` (extend) | a fixture with an over-cap `recipes-make.md` or a missing outline heading fails the build with its sentence | |
 | recipe count | `recipes-make.md` + `recipes-plan.md` hold at least 25 `**R` recipes with all seven fields | delete the "Ask first" field of one |
@@ -569,9 +576,10 @@ Columns: **Sees** = how the agent sees it today; **Caps**; **Findings**; **Gap**
 | Whiteboard | one item, a mind map branch | not pictured | n/a | n/a | can't zoom on one thing | **PB-4a** look `item:<id>` (item box plus 200 units) |
 | Whiteboard | dark rendering (W-D5) | light only | n/a | n/a | low: exports default light | **PB-4a** look `--scheme dark` |
 | Whiteboard | video, embeds | poster frame, last picture | as spec | n/a | none beyond spec | n/a |
-| Data | dashboard at 1,400, 400 and 390, light and dark | **computed only, no picture** (data technical AD-D20) | n/a | layout and contrast from the scene | **the agent never sees a data page** | **PB-4b**: the data check also saves PNGs of the dashboard at 1,400 / 400 / 390 light and 1,400 dark (render-trusted, the same offline browser) |
-| Data | story view, each step | not pictured | n/a | n/a | unseen | **PB-4b** check pictures each step at 1,400 (≤ 12 steps); look `story`, `step:<n>` |
-| Data | one part | not pictured | n/a | summary mismatch finding | unseen | **PB-4b** look `part:<id>` |
+| Data | dashboard at full 1,400 and beside the chat 400, page's scheme, plus the other scheme | not yet built (data technical AD-D20) | ≤ 21 pictures a run; sections ≤ 1,600 device px; ≤ 4 sections per view and width | static findings plus layout and contrast, `data-check-partial` for what was not pictured | until WP-D1g ships, the agent never sees a data page | **WP-D1g** (data technical): check pictures, one build, host-code render path |
+| Data | story view, each step | not yet built | ≤ 12 steps (`DATA_CHECK_STORY_STEPS_MAX`) | as above | steps past 12; the story beside the chat | **WP-D1g** check pictures each step at full width; **PB-4b** look `story`, `step:<n>` at any look width |
+| Data | phone width 390 | not a check picture (by decision, data technical A11) | n/a | layout computed at 390 in the static check | seen only on request | **PB-4b** look `--width 390` |
+| Data | one part | not pictured | n/a | summary mismatch finding | unseen | **PB-4b** look `part:<id>`, on WP-D1g's functions |
 | Data | a part embedded in a design (`data-dc-part`) | the design check renders the bundled picture | as design | as design | none | n/a |
 | Ways out | PDF, PPTX, Pictures | the same renderer as the check | Phase 3 caps | n/a | none: the export draws what the check draws | n/a |
 | Ways out | handoff bundle | files in `handoff/` the agent can open | Phase 3 caps | n/a | none | n/a |
@@ -604,7 +612,7 @@ dc [--root <folder>] look --system <id> [<area>[/<entry id>] | screen:<id>]... [
 | any | `open` | what the user has open now (screen and viewport, board page, data view), from the same view file `dc read` uses |
 | system | `<area>`, `<area>/<entry id>`, `screen:<id>` | the area or one entry at full size (tiles of 900 px bands), or a system screen |
 | whiteboard (PB-4a) | `page:<id>`, `section:<id>`, `item:<id>` | at scale ≥ 0.5, tiled ≤ 1,600 a side |
-| data (PB-4b) | `dashboard`, `story`, `step:<n>`, `part:<id>` | at `--width` 1,400 (default), 400 or 390 |
+| data (PB-4b) | `dashboard`, `story`, `step:<n>`, `part:<id>` | at `--width` 1,400 (default), 400 or 390, drawn by WP-D1g's `renderTrusted(dir, signal, part)`; 390 exists only here, never in the check |
 
 Options: `--width` (page, canvas: 320 to 1,920 CSS px, replaces the viewport width, keeps its height; data: 1,400,
 400, 390); `--from` (start the tiles at this document y); `--element` (crop to the first element that matches, its box
@@ -708,7 +716,8 @@ draft with a Sonnet edit pass), with the main agent's permission for `rules/**`.
 `canvas.md`, `system.md`, `see.md` (after PB-3's grammar is merged), `rules/DESIGN-RULES.md` (§5 de-dup, new §7),
 `rules/QUESTIONS.md` (the type question), `rules/WAYS-OUT.md` (exports by type).
 **Acceptance:** 30 recipes with all fields; every doc on the B.2 outline; sizes within B.3; no em dash; plain words,
-no AI phrasing; markers `[whiteboard]`, `[data]`, `[!...]` on every line that needs them.
+no AI phrasing; markers `[whiteboard]`, `[data]`, `[!...]` on every line that needs them (data.md's `[data-web]` and
+`[data-agent]` lines are WP-D1f's, not PB-1's).
 **Docs:** `documentation/features/agent-playbook.md` (new), `agent-instructions.md`.
 
 ### PB-2 Skill build and guidance text (High | M) **Agent:** backend-developer (Sonnet high)
@@ -717,7 +726,9 @@ no AI phrasing; markers `[whiteboard]`, `[data]`, `[!...]` on every line that ne
 `src/shared/agent/guide.ts` (description, Types list in the guide), `src/shared/agent/instructions.ts` (one line),
 the `/design` and `/page` chip text (`src/shared/agent/chip.ts`, sequenced after Phase 3 work in it), tests in B.5
 and B.8.
-**Acceptance:** B.4 and B.5 in full; SKILL.md ≤ 19,000 with all types shipped and with none.
+**Acceptance:** B.4 and B.5 in full, including the `[data-web]` and `[data-agent]` markers read from
+`DATA_SOURCE_KINDS_SHIPPED` (data technical A12; until that constant exists the filter treats both kinds as unshipped);
+data.md builds at 9,675 with every source kind and 7,174 with none; SKILL.md ≤ 19,000 with all types shipped and with none.
 **Docs:** `documentation/features/agent-discovery.md`, `agent-instructions.md`.
 
 ### PB-3 `dc look`, `design_look`, check batches (High | L) **Agent:** backend-developer (**Opus**: filesystem writes
@@ -739,12 +750,15 @@ invalid-selector sentence); output links refused; no watcher event; Windows path
 **Depends on:** PB-3, WP-W1. **Files:** the whiteboard adapter's `lookParts` and `renderTrusted(part)`; tests.
 **Acceptance:** `page:`, `section:`, `item:` at scale ≥ 0.5; `--scheme dark`. **Docs:** whiteboard feature page.
 
-### PB-4b Data pictures and look (Med | M) **Agent:** backend-developer (Sonnet high; Opus if the trusted render path
-changes). **Depends on:** PB-3, WP-D1c, WP-D1d.
-**Files:** `src/service/data/check.ts` (pictures), the data adapter's `lookParts` and `renderTrusted(part)`; tests.
-**Acceptance:** the data check saves dashboard PNGs at 1,400, 400 and 390 light and 1,400 dark, and story steps (≤ 12)
-when a story exists, without Chrome it says so and keeps the static findings; look `dashboard`, `story`, `step:`,
-`part:`. **Docs:** data feature pages.
+### PB-4b Data look targets (Med | S) **Agent:** backend-developer (Sonnet high)
+**Depends on:** PB-3, WP-D1g (which builds the data render path, the adapter's `lookParts` and
+`renderTrusted(dir, signal, part)`, and the check pictures; data technical A11).
+**Files:** the data branch of `src/service/look/targets.ts` and `run.ts` (PB-3's modules), `design_look` input
+validation for data ids (`DATA_ID_PATTERN`), tests. No render code of its own: it calls WP-D1g's functions.
+**Acceptance:** look `dashboard`, `story`, `step:<n>`, `part:<id>` at `--width` 1,400, 400 and 390 and `--scheme`;
+caps and sentences as C.3; an unknown view gives the data technical sentence ("Those aren't views of this data
+page. Use dashboard, story or step:1 to step:6."); without Chrome, exit 2 with the C.3 sentence. **Docs:** data
+feature pages (the look targets).
 
 ### PB-5 Carousel example (Low | S) **Agent:** rules author (Sonnet), backend for the examples test entry.
 **Depends on:** PB-1. **Files:** `rules/examples/canvas-carousel/**` (7 slides, 1080×1350, one flow, ≤ 150 KB),
@@ -761,7 +775,7 @@ asks one round. browser-tester is not needed (no UI change).
 ```
 Phase 3 done ── Phase 4 T0 ── PB-0 ─┬─ PB-2 ──────────────┐
                                     ├─ PB-3 ─┬─ PB-4a (after WP-W1)
-                                    │        └─ PB-4b (after WP-D1c, D1d)
+                                    │        └─ PB-4b (after WP-D1g)
 PB-1 (starts with this spec) ───────┴─ see.md after PB-3 ─ PB-5
 ```
 Shared files to sequence: `src/service/check/render.ts` (Phase 3 → PB-3), `src/shared/agent/chip.ts` and `guide.ts`
@@ -775,11 +789,14 @@ WP-K → PB-1; one rules author at a time).
 1. **Library technical §K and A.8:** the Types list is the chooser's type lines (Appendix 1), not a separate list; the
    walls paragraph and picture slots line go to `reference/canvas.md`. The +1,100 skill growth becomes about +0 net
    (B.3).
-2. **Data technical §12:** `rules/DATA.md` → `rules/reference/data.md`; the 300-character skill paragraph is not added
-   (the chooser's data line carries "never type numbers" via data.md and the secrets rule moves into data.md's
-   `## Common mistakes`); data.md follows the B.2 outline.
-3. **Data technical AD-D20:** the check also saves PNGs (PB-4b); "optional check pictures" (§13 line 1170) become the
-   default when Chrome is present.
+2. **Data technical §12 (done in 1800b82):** `rules/reference/data.md`, no separate skill paragraph, the B.2 outline;
+   9,675 characters, 7,174 without live sources, inside the 12,000 doc cap and this doc's ≤ 10,000 target.
+3. **Data technical AD-D20 and WP-D1g (A11, accepted):** the data check saves pictures, built once in WP-D1g on the
+   host-code render path: full 1,400 and beside the chat 400 in the page's scheme, the other scheme's first section,
+   story steps (≤ 12). No 390 px check picture; 390 is a `dc look` width only. PB-4b keeps only the look targets and
+   reuses WP-D1g's functions.
+3b. **Line filter markers (A12, accepted):** PB-2 accepts `[data-web]` and `[data-agent]` (B.4); until PB-2 lands,
+   WP-D1f ships data.md without the marked lines.
 4. **Whiteboard technical §14:** the Types line is the chooser's whiteboard line; `whiteboard.md` follows the B.2
    outline; the section presets gain `1:1`, `4:5`, `9:16` if the owner agrees (Q2).
 5. **Whiteboard technical AD-21:** unchanged; PB-4a adds look targets on top.
@@ -799,7 +816,8 @@ WP-K → PB-1; one rules author at a time).
 | `dc look` | over a cap | pictures up to the cap and a line naming the next `--from` | run again with `--from` |
 | `dc look` | `.chamber` is a link | the existing refusal sentence (`output.ts`) | the user removes the link |
 | `dc look` | run budget passes | pictures so far, "Stopped after 60 s; 4 of 9 pictures saved." exit 0 | fewer targets |
-| PB-4b data pictures | Chrome missing | static findings and "No browser, so the data page wasn't pictured." | Settings |
+| WP-D1g data check pictures | Chrome missing | static findings and the data technical sentence | Settings |
+| PB-4b data look | Chrome missing | exit 2 with the C.3 sentence | Settings |
 
 ## G. Not building
 
