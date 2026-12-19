@@ -78,6 +78,17 @@ describe('keyDecision: which keys leave the frame, and when the frame keeps its 
     assert.deepEqual(press(' ', {}), { action: 'forward', key: ' ', prevent: true });
   });
 
+  test('Edit and Play: a wall key held with Alt never leaves the frame (KI-52); present still forwards it unprevented', () => {
+    // Mutation: removing the Alt line in keyDecision turns this red.
+    for (const mode of ['edit', 'play'] as const) {
+      for (const key of BRIDGE_WALL_KEYS) assert.deepEqual(press(key, { mode, keys: undefined, alt: true }), { action: 'none' }, `${mode} Alt+${key}`);
+      // Ctrl and Cmd combinations are still forwarded (the wall drops them, Ctrl+Z aside in its own keydown).
+      assert.deepEqual(press('p', { mode, keys: undefined, ctrl: true }), { action: 'forward', key: 'p', prevent: false }, mode);
+    }
+    assert.deepEqual(press('ArrowRight', { alt: true }), { action: 'forward', key: 'ArrowRight', prevent: false });
+    assert.deepEqual(press('Escape', { keys: 'scroll', alt: true }), { action: 'forward', key: 'Escape', prevent: false });
+  });
+
   test('keys outside the protocol are never forwarded, in any mode', () => {
     for (const mode of ['edit', 'play', 'present'] as BridgeMode[]) {
       for (const keys of [undefined, 'sequence', 'scroll'] as Array<PresentKeys | undefined>) {

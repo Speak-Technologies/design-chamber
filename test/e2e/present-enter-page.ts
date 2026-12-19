@@ -33,8 +33,14 @@ iframe.style.cssText = 'position:absolute;left:0;top:0;width:800px;height:600px;
 const frameDoc = createFrameDocument(DESIGN, { artboardId: 'home@laptop', file: 'screens/home.html', mode: 'present', keys: 'sequence' });
 const channel = createFrameChannel({ artboardId: 'home@laptop', nonce: frameDoc.init.nonce, frame: iframe });
 channel.subscribe((message) => {
-  if (message.type === 'activity' || message.type === 'size' || message.type === 'scroll') return;
-  up({ frame: message.type, ...(message.type === 'key' ? { key: message.key } : {}), ...(message.type === 'navigate' ? { href: message.href } : {}) });
+  if (message.type === 'activity' || message.type === 'scroll') return;
+  up({
+    frame: message.type,
+    ...(message.type === 'key' ? { key: message.key } : {}),
+    ...(message.type === 'navigate' ? { href: message.href } : {}),
+    // The laid-out width tells the test the nested frames have their size, so a click can land in the design.
+    ...(message.type === 'size' || message.type === 'ready' ? { docWidth: message.docWidth } : {}),
+  });
 });
 addEventListener('message', (event) => {
   if (event.source === iframe.contentWindow && event.data && typeof event.data.test === 'string') up({ design: event.data });

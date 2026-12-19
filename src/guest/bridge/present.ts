@@ -55,7 +55,8 @@ const isBridgeKey = (key: string, set: readonly BridgeKey[]): key is BridgeKey =
  * One keydown inside the frame (§9 `key` row):
  * - never from an editable target, and never mid-composition: the field gets its keys. In present
  *   mode, Esc there leaves the field instead (requirement spec §15 Keys: "Esc first leaves the field");
- * - Edit and Play forward the wall keys and keep the frame's default, as before Phase 3;
+ * - Edit and Play forward the wall keys and keep the frame's default, as before Phase 3, but never
+ *   with Alt held (Alt+P is a menu accelerator, not the wall's P);
  * - present with `sequence` forwards every bridge key and prevents the frame's default (arrows and
  *   Space would scroll it), unless Ctrl, Cmd or Alt is held: those combinations stay the browser's
  *   and the system's, and are forwarded for the page to ignore or use;
@@ -71,6 +72,8 @@ export const keyDecision = (input: KeyInput): KeyDecision => {
   if (input.editable) return input.mode === 'present' && input.key === 'Escape' ? { action: 'leave-field' } : { action: 'none' };
   const set = forwardedKeys(input.mode, input.keys);
   if (!isBridgeKey(input.key, set)) return { action: 'none' };
+  // Edit and Play: the wall's own keydown ignores Alt combinations, and the `key` message carries no Alt, so the key stays here.
+  if (input.mode !== 'present' && input.alt) return { action: 'none' };
   const sequenceKey = input.mode === 'present' && input.keys !== 'scroll' && !input.ctrl && !input.meta && !input.alt;
   const designsEnter = input.key === 'Enter' && input.activatable && !input.digitsPending;
   return { action: 'forward', key: input.key, prevent: sequenceKey && !designsEnter };

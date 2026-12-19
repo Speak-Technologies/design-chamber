@@ -181,12 +181,3 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** cosmetic; nothing overlaps or is hidden.
 **Fix prompt:**
 > In `src/guest/camera.ts`, give the line gap inside a wrapped row group (and direction grid) the same label room the header gap reserves, in world units scaled like `spaceGroupRows` does. Update `test/guest/camera.test.ts` for the new y positions and keep `wall-picture.ts` in step if it mirrors the gap. Run `npm run check` and the row-marks visual scenario.
-
-### KI-52: Alt+P inside a design frame still starts Present
-🟣 Minor · found 2026-12-19 · `src/guest/bridge/present.ts` (`keyDecision`, Edit and Play) · owner: backend-developer
-**What:** the KI-51 fix drops forwarded keys with Ctrl or Cmd in `src/ui/wall/frame-messages.ts`, but the `key` message carries no `alt`, and in Edit and Play the bridge still forwards the wall keys with Alt held. So Alt+P (Windows and Linux, where `event.key` stays `p`) with focus inside a screen starts Present, while the wall's own keydown ignores Alt.
-**Who:** the OpenChamber user · **Seen:** visible (the stage takes over the viewer)
-**Happens:** focus inside a screen on the wall, then Alt+P (a menu accelerator habit) · rare · **Effect:** Present starts unasked; Esc leaves it with the wall as it was
-**Why not fixed now:** one key undoes it, nothing is lost, and Ctrl+P and Cmd+P (the common ones) are fixed.
-**Fix prompt:**
-> In `src/guest/bridge/present.ts` `keyDecision`, in Edit and Play (`mode !== 'present'`) return `{ action: 'none' }` when `input.alt` is set, so a wall key held with Alt never leaves the frame (present mode keeps forwarding Alt combinations, unprevented, as today). Add a case to `test/guest/bridge-present.test.ts`: Play, `{ key: 'p', alt: true }` is `none`, and present `{ key: 'ArrowRight', alt: true }` is still forwarded with `prevent: false`. Mutation-check it by removing the new line. Run `npm run check`.
