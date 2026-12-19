@@ -345,9 +345,11 @@ const run = async (deps: HandoffKindDeps, prep: Prep, job: JobRun): Promise<JobO
     const changes = options.onlyChanged && last !== null ? screenChanges(plan, last) : null;
     const changedTitles = changes === null ? null : plan.screens.filter((_, index) => changes[index]?.state !== 'unchanged').map((screen) => screen.title);
     const comments = openComments(design);
-    const prompt = buildHandoffPrompt({
+    // The prompt names where the bundle is: the absolute folder on this machine, or (inside the ZIP, which
+    // is shared) the ZIP's own folder, so no home folder name leaves the machine with it.
+    const promptAt = (where: string): string => buildHandoffPrompt({
       title: design.title,
-      bundlePath,
+      bundlePath: where,
       viewports: design.viewports,
       changedScreens: changedTitles,
       tokenMap: tokenMap !== null && tokenMap.found,
@@ -372,10 +374,9 @@ const run = async (deps: HandoffKindDeps, prep: Prep, job: JobRun): Promise<JobO
       flows.set(screen.flow.key, flow);
     }
     const project = options.projectDirectory ?? design.projectDirectory;
-    await out.put(
-      COMPLETE_MARKER,
+    const indexAt = (where: string): string =>
       buildHandoffIndex({
-        prompt,
+        prompt: promptAt(where),
         title: design.title,
         kind: design.kind,
         project: project === null ? null : path.basename(project),
@@ -390,8 +391,8 @@ const run = async (deps: HandoffKindDeps, prep: Prep, job: JobRun): Promise<JobO
         parts: { pictures: hasPictures, copy: hasCopy, components: tokens.components !== null },
         tokenMap,
         comments,
-      }),
-    );
+      });
+    await out.put(COMPLETE_MARKER, indexAt(bundlePath));
     stopped();
 
     // Export bundle: the staged set as `<slug>-handoff.zip`, before the swap (AD-13 step 5).
@@ -401,7 +402,13 @@ const run = async (deps: HandoffKindDeps, prep: Prep, job: JobRun): Promise<JobO
       const delivery = await deps.openDelivery();
       try {
         const folder = `${record.slug}-handoff`;
-        const sources: ZipSource[] = out.written.map((rel) => ({ name: `${folder}/${rel}`, label: rel, read: async () => readFile(await resolveInside(staging, rel.split('/'))) }));
+        // HANDOFF.md inside the ZIP names the ZIP's folder, never this machine's absolute bundle path.
+        const zipIndex = Buffer.from(indexAt(`${folder}/`), 'utf8');
+        const sources: ZipSource[] = out.written.map((rel) => ({
+          name: `${folder}/${rel}`,
+          label: rel,
+          read: async () => (rel === COMPLETE_MARKER ? zipIndex : readFile(await resolveInside(staging, rel.split('/')))),
+        }));
         const staged = await delivery.staged('handoff.zip');
         await writeZipFile(staged, sources);
         zipBytes = (await stat(staged)).size;

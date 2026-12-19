@@ -287,8 +287,27 @@ test('no file of the bundle carries the token, a home folder, the designs root o
   const zipPath = job.result?.path ?? '';
   assert.equal(path.basename(zipPath), 'shop-handoff.zip');
   assert.equal(path.dirname(zipPath), h.out);
-  const names = readZip(await readFile(zipPath)).map((entry) => entry.name).sort();
+  const entries = readZip(await readFile(zipPath));
+  const names = entries.map((entry) => entry.name).sort();
   assert.deepEqual(names, (await walk(bundle)).map((rel) => `shop-handoff/${rel}`).sort());
+  // The ZIP is shared: no file Design Chamber wrote into it names this machine's folders, the bundle's
+  // absolute path included. Its HANDOFF.md (and the prompt in it) names the ZIP's own folder instead.
+  for (const entry of entries) {
+    const rel = entry.name.slice('shop-handoff/'.length);
+    if (rel.startsWith('source/') || rel.startsWith('assets/') || rel.startsWith('screens/')) continue;
+    const text = entry.data.toString('utf8');
+    assert.ok(!text.includes(bundle), `zip ${rel}: the bundle's absolute path`);
+    assert.ok(!text.includes(design), `zip ${rel}: the design folder`);
+    assert.ok(!text.includes(h.tmp.root), `zip ${rel}: the designs root`);
+    assert.ok(!text.includes(os.homedir()), `zip ${rel}: home`);
+    assert.ok(!/\/home\/|\/Users\/|C:\\\\?Users/i.test(text), `zip ${rel}: a home path`);
+    assert.ok(!text.includes(TOKEN), `zip ${rel}: token`);
+    assert.ok(!text.includes('.chamber'), `zip ${rel}: .chamber`);
+  }
+  const zipIndex = entries.find((entry) => entry.name === 'shop-handoff/HANDOFF.md')?.data.toString('utf8') ?? '';
+  assert.match(zipIndex, /^> Everything you need is in shop-handoff\/\. Start with HANDOFF\.md\./m, 'the prompt in the ZIP names the ZIP folder');
+  // The folder bundle, for the coding chat on this machine, keeps the absolute path.
+  assert.ok((await readFile(path.join(bundle, 'HANDOFF.md'), 'utf8')).includes(`Everything you need is in ${bundle}.`));
   // A ZIP export is a handoff without a chat.
   const record = await readHandoffRecord(design);
   assert.equal(record?.sessionId, null);

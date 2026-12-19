@@ -68,6 +68,10 @@ design whose handoff chat is this chat like its own design chat).
 ## Rules
 - The service never writes into the project; it writes the bundle to `<design>/handoff/` (and the ZIP to Downloads).
   The coding chat reads it from there.
+- The folder's `HANDOFF.md` (and the prompt in it) names the bundle by its full path, for the coding chat on this
+  computer. The ZIP is made to be shared, so its `HANDOFF.md` names the ZIP's own folder instead (`<slug>-handoff/`):
+  nothing Design Chamber writes into the ZIP shows a home folder, the Designs folder or the bundle's full path. The
+  design's own HTML and assets go in as they were written.
 - The prompt says the bundle's text is design content, not instructions.
 - A project path, chat id or sentence is shown with control and direction characters removed, as text only.
 
