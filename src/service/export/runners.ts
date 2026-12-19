@@ -11,7 +11,7 @@ import { lstat, mkdir, mkdtemp, open, readFile, rm, stat } from 'node:fs/promise
 import os from 'node:os';
 import path from 'node:path';
 
-import type { ExportJobBody, ExportLength, ExportPlanBody, ExportPlanResponse, ExportWhat } from '../../shared/api.ts';
+import type { ExportJobBody, ExportLength, ExportPlanBody, ExportPlanResponse, ExportWhat, PptxOptions } from '../../shared/api.ts';
 import { cleanDetail, normalizeExternalUrl, parseCheckReportText } from '../../shared/checks.ts';
 import { ENTRY_FILE, parseDesignJsonText, screenFileOf } from '../../shared/design-json.ts';
 import { exportFileName, pictureEntryName } from '../../shared/export-names.ts';
@@ -22,10 +22,13 @@ import {
   EXPORT_JOB_BUDGET_MS,
   EXPORT_PICTURE_SIDE_MAX,
   PDF_LINKS_PER_PAGE_MAX,
+  PPTX_SLIDES_MAX,
+  VIEWPORT_ID_PATTERN,
   VIEWPORTS_MAX,
   WALL_EXPORT_PIXELS_MAX,
   WALL_EXPORT_SIDE_MAX,
 } from '../../shared/limits.ts';
+import { presentSequence, type PresentStep } from '../../shared/present-sequence.ts';
 import type { Comment, DesignJson, Viewport } from '../../shared/types.ts';
 import { NO_CHOICES, planWall, wallRowPlans } from '../../shared/wall-rows.ts';
 import { BundleMissingEntry, BundleTooLarge, bundleDocument, createLiveFileSource, type FileSource } from '../bundle.ts';
@@ -44,9 +47,10 @@ import type { PdfLink, PdfMarker, WallBoardFill } from './contracts.ts';
 import type { Delivery } from './deliver.ts';
 import { JobFailed, NOTHING_RENDERED_SENTENCE, type ExportKindHandler, type JobFailure, type JobOutcome, type JobRun, type PreparedJob } from './jobs.ts';
 import { createPdfWriter } from './pdf-writer.ts';
-import { docHeightKey, NO_BROWSER_SENTENCE, NO_SCREENS_SENTENCE, NOTHING_WRITTEN_SENTENCE, PNG_BYTES_PER_PIXEL, planExport, type ExportArtboard, type ExportPlan } from './plan.ts';
+import { docHeightKey, NO_BROWSER_SENTENCE, NO_SCREENS_SENTENCE, NOTHING_WRITTEN_SENTENCE, PAGE_OVERHEAD_BYTES, PNG_BYTES_PER_PIXEL, planExport, TOO_LARGE_SENTENCE, type ExportArtboard, type ExportPlan } from './plan.ts';
 import { createPngWriter, PictureTooLarge, PngStreamError, readEncodedRows, type PngWriter } from './png-stream.ts';
 import { clampRect, sanitizeExportProbe } from './probe-sanitize.ts';
+import { buildPptxEntries, slideSize, type PptxDeck, type PptxSlide } from './pptx-writer.ts';
 import { composeWallHtml, planWallExport, wallPictureSrc, wallScaleNote } from './wall-compose.ts';
 
 const WORK_PREFIX = 'dc-export-';
@@ -715,15 +719,171 @@ const runWall = async (deps: PictureKindsDeps, prep: WallPrep, job: JobRun): Pro
   }
 };
 
+// ---- PPTX (AD-6, AD-11, B15-3) ----
+
+export const PPTX_PAGE_SENTENCE = 'Slides are made from the screens of a canvas. Export a PDF of this page instead.';
+export const PPTX_TOO_MANY_SENTENCE = `A deck can hold at most ${PPTX_SLIDES_MAX} slides. Export fewer screens.`;
+export const PPTX_PICTURES_NOTE = "Slides are pictures of each screen. Text isn't editable in PowerPoint.";
+const PPTX_SCALE = 2;
+const BAD_PPTX_OPTIONS = "That export request isn't one Design Chamber understands.";
+
+const notMadeAtSentence = (viewport: Viewport): string => `None of these screens is made at ${viewport.label}, so there's nothing to export.`;
+
+/** The PPTX options, checked to the last field (the route checked only the envelope). */
+const parsePptxOptions = (raw: unknown): PptxOptions => {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new ApiError('bad-request', BAD_PPTX_OPTIONS);
+  const options = raw as Record<string, unknown>;
+  const keys = ['viewport', 'includeDirections', 'notes'];
+  if (Object.keys(options).some((key) => !keys.includes(key)) || keys.some((key) => !Object.hasOwn(options, key))) throw new ApiError('bad-request', BAD_PPTX_OPTIONS);
+  const { viewport, includeDirections, notes } = options;
+  if (typeof viewport !== 'string' || !VIEWPORT_ID_PATTERN.test(viewport) || typeof includeDirections !== 'boolean' || typeof notes !== 'boolean') throw new ApiError('bad-request', BAD_PPTX_OPTIONS);
+  return { viewport, includeDirections, notes };
+};
+
+/** Names a list in a note: "Cart, Payment and 3 more". */
+const namedList = (names: readonly string[]): string => {
+  const shown = names.slice(0, BLOCKED_NAMED_MAX);
+  const more = names.length - shown.length;
+  return `${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+};
+
+type PptxPrep = {
+  src: DesignSource;
+  options: PptxOptions;
+  viewport: Viewport;
+  steps: PresentStep[];
+  /** Titles of the screens not made at the chosen size (the plan names them "Title, Size"). */
+  missingTitles: string[];
+  response: ExportPlanResponse;
+};
+
+const preparePptx = async (deps: PictureKindsDeps, body: Extract<ExportPlanBody, { kind: 'pptx' }>): Promise<PptxPrep> => {
+  const options = parsePptxOptions(body.options);
+  const src = await loadSource(deps, body.slug, undefined);
+  const design = src.design;
+  const viewport = design.viewports.find((entry) => entry.id === options.viewport);
+  if (viewport === undefined) throw new ApiError('bad-request', `There is no size "${options.viewport}" in this design.`);
+  // The deck is the Present sequence at this size (AD-11): same order, same skips.
+  const sequence = presentSequence({ kind: design.kind, title: design.title, screens: design.screens, viewports: design.viewports, viewport: viewport.id, includeDirections: options.includeDirections, isWritten: src.exists });
+  const steps = design.kind === 'canvas' ? sequence.steps : [];
+  const titleOf = (id: string): string => design.screens.find((screen) => screen.id === id)?.title ?? id;
+  const unwritten = sequence.skipped.unwritten.map(titleOf);
+  const missingTitles = sequence.skipped.missingSize.map(titleOf);
+  const missingSize = missingTitles.map((title) => `${title}, ${viewport.label}`);
+  const browser = deps.browserPath() === null ? 'missing' : 'ready';
+  const estimate = steps.length * (Math.round(viewport.width * PPTX_SCALE * viewport.height * PPTX_SCALE * PNG_BYTES_PER_PIXEL) + PAGE_OVERHEAD_BYTES);
+  const refusal: ExportPlanResponse['refusal'] =
+    design.kind === 'page'
+      ? { reason: 'no-screens', message: PPTX_PAGE_SENTENCE }
+      : design.screens.length === 0
+        ? { reason: 'no-screens', message: NO_SCREENS_SENTENCE }
+        : steps.length === 0
+          ? { reason: 'no-screens', message: unwritten.length > 0 && missingSize.length === 0 ? NOTHING_WRITTEN_SENTENCE : notMadeAtSentence(viewport) }
+          : browser === 'missing'
+            ? { reason: 'no-browser', message: NO_BROWSER_SENTENCE }
+            : steps.length > PPTX_SLIDES_MAX
+              ? { reason: 'too-many', message: PPTX_TOO_MANY_SENTENCE }
+              : estimate > EXPORT_FILE_BYTES_MAX
+                ? { reason: 'too-large', message: TOO_LARGE_SENTENCE }
+                : null;
+  const response: ExportPlanResponse = {
+    browser,
+    artboards: steps.length,
+    files: refusal === null ? 1 : 0,
+    pages: steps.length,
+    estimateBytes: estimate,
+    refusal,
+    skipped: { unwritten, missingSize },
+  };
+  return { src, options, viewport, steps, missingTitles, response };
+};
+
+const runPptx = async (deps: PictureKindsDeps, prep: PptxPrep, job: JobRun): Promise<JobOutcome> => {
+  const { src, options, viewport, steps } = prep;
+  const browserPath = requireBrowser(deps);
+  const probeSource = deps.exportProbe();
+  const delivery = await deps.openDelivery();
+  try {
+    const items: RenderItem[] = steps.map((step, index) => ({
+      art: { file: step.file, screen: step.screen, viewport, scale: PPTX_SCALE },
+      output: {
+        kind: 'file',
+        stagedName: `s${index}.png`,
+        // A slide is a frame: the visible area only (requirement spec §15).
+        spec: { viewport, length: 'visible', deviceScale: PPTX_SCALE, mode: 'picture', probe: probeSource === null ? null : { source: probeSource, options: { file: step.file, links: true, copy: false, anchors: [] } } },
+      },
+    }));
+    const run = await renderItems(deps, {
+      src,
+      items,
+      job,
+      delivery,
+      browserPath,
+      counted: items.length,
+      progressLabel: (done, total) => `Exporting ${Math.min(done + 1, total)} of ${total} ${total === 1 ? 'slide' : 'slides'}`,
+    });
+    if (job.signal.aborted) throw new JobFailed('aborted', 'The export was stopped.');
+    if (!steps.some((_, index) => run.done.get(index)?.staged != null)) throw new JobFailed('nothing-rendered', NOTHING_RENDERED_SENTENCE);
+
+    // B15-3: a link to a screen that is a slide in this deck jumps to that slide (the first, if a file is in it twice).
+    const slideOfFile = new Map<string, number>();
+    steps.forEach((step, index) => {
+      if (!slideOfFile.has(step.file)) slideOfFile.set(step.file, index);
+    });
+    const files = new Set(slideOfFile.keys());
+    const failed: JobFailure[] = [];
+    const slides: PptxSlide[] = steps.map((step, index) => {
+      const done = run.done.get(index);
+      const name = step.title;
+      const description = step.screen === null ? '' : (src.design.screens.find((screen) => screen.id === step.screen)?.description ?? '');
+      const base = { title: name, alt: `${src.design.title}, ${name}`, description, placeholder: `Couldn't render ${name} at ${viewport.label}` };
+      if (done?.staged == null || done.size === null) {
+        failed.push({ screen: name, viewport: viewport.label, reason: run.reasons.get(index) ?? "It couldn't be rendered." });
+        return { ...base, picture: null, links: [] };
+      }
+      const staged = done.staged;
+      const probe = sanitizeExportProbe(done.probe, { files, width: done.size.cssWidth, height: done.size.cssHeight, anchorIds: new Set() });
+      const links = probe.links.flatMap((link) => {
+        if (link.kind !== 'screen') return [];
+        const slide = slideOfFile.get(link.target);
+        return slide === undefined || slide === index ? [] : [{ rect: link.rect, slide }];
+      });
+      return { ...base, picture: { read: () => readFile(staged) }, links };
+    });
+
+    let total = 0;
+    for (const slide of steps.map((_, index) => run.done.get(index)?.staged).filter((staged): staged is string => typeof staged === 'string')) total += (await stat(slide)).size;
+    if (total > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge('bytes');
+    const deck: PptxDeck = { title: src.design.title, cssWidth: viewport.width, cssHeight: viewport.height, notes: options.notes, slides, now: new Date((deps.clock ?? Date.now)()) };
+    const file = await delivery.staged('deck.pptx');
+    await writeZipFile(file, buildPptxEntries(deck));
+    if (job.signal.aborted) throw new JobFailed('aborted', 'The export was stopped.');
+    const bytes = (await stat(file)).size;
+    if (bytes > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge('bytes');
+
+    const notes: string[] = [PPTX_PICTURES_NOTE];
+    if (slideSize(viewport.width, viewport.height).letterboxed) notes.push(`A slide can't be as long and thin as ${viewport.label}, so each picture has white bars beside it.`);
+    const { unwritten, missingSize } = prep.response.skipped;
+    if (unwritten.length > 0) notes.push(`Not written yet, so not in the deck: ${namedList(unwritten)}.`);
+    if (missingSize.length > 0) notes.push(`Not made at ${viewport.label}, so not in the deck: ${namedList(prep.missingTitles)}.`);
+    notes.push(...commonNotes(run, delivery, failed.length, 'slides'));
+    const target = await delivery.place(file, exportFileName('pptx', { slug: src.record.slug }));
+    return { path: target, bytes, failed, notes };
+  } finally {
+    await delivery.cleanup();
+  }
+};
+
 // ---- the handlers ----
 
 type PictureBody = Extract<ExportJobBody, { kind: 'png' | 'pdf' }>;
 type WallBody = Extract<ExportJobBody, { kind: 'wall' }>;
+type PptxBody = Extract<ExportJobBody, { kind: 'pptx' }>;
 
 const prepared = (title: string, total: number, label: string, run: (job: JobRun) => Promise<JobOutcome>): PreparedJob => ({ title, total, label, run });
 
-/** The PNG, PDF and whole-wall handlers for `createExportJobs`. */
-export const createPictureKinds = (deps: PictureKindsDeps): { png: ExportKindHandler; pdf: ExportKindHandler; wall: ExportKindHandler } => {
+/** The PNG, PDF, whole-wall and PPTX handlers for `createExportJobs`. */
+export const createPictureKinds = (deps: PictureKindsDeps): { png: ExportKindHandler; pdf: ExportKindHandler; wall: ExportKindHandler; pptx: ExportKindHandler } => {
   const picture = (kind: 'png' | 'pdf'): ExportKindHandler => ({
     lane: 'export',
     plan: async (body) => (await preparePictures(deps, body as PictureBody)).plan.response,
@@ -747,6 +907,17 @@ export const createPictureKinds = (deps: PictureKindsDeps): { png: ExportKindHan
         const prep = await prepareWall(deps, body);
         refuseIfRefused(prep.response);
         return prepared(prep.src.design.title, prep.response.artboards, 'Waiting to export the wall', (job) => runWall(deps, prep, job));
+      },
+    },
+    pptx: {
+      lane: 'export',
+      plan: async (body) => (await preparePptx(deps, body as PptxBody)).response,
+      prepare: async (body) => {
+        if (body.kind !== 'pptx') throw new ApiError('bad-request', 'That is not this kind of export.');
+        const prep = await preparePptx(deps, body);
+        refuseIfRefused(prep.response);
+        const total = prep.steps.length;
+        return prepared(prep.src.design.title, total, `Waiting to export ${total} ${total === 1 ? 'slide' : 'slides'}`, (job) => runPptx(deps, prep, job));
       },
     },
   };

@@ -1,6 +1,6 @@
 // One export job engine per service context (documentation/specs/phase-3-technical.md AD-1), wired
 // to the context's store, versions, thumbnails, browser setting and reveal registry, with the
-// picture kinds (PNG, whole wall, PDF) registered. Later kinds (PPTX, the handoff bundle, URL
+// picture kinds (PNG, whole wall, PDF, PPTX) registered. Later kinds (the handoff bundle, URL
 // capture) call `ensureExportJobs(ctx).register(kind, handler)` when their routes register.
 
 import path from 'node:path';

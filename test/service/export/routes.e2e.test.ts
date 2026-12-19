@@ -21,6 +21,8 @@ import { ensureVersionsService } from '../../../src/service/versions.ts';
 import { chromeOrSkip } from '../../helpers/chrome-or-skip.ts';
 import { createFakeContext, type FakeContext } from '../../helpers/fake-context.ts';
 import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
+import { readZip } from '../render/zip-reader.ts';
+import { closureProblems } from './pptx-fixtures.ts';
 
 const TOKEN = 'export-jobs-test-token-0123456789';
 
@@ -146,8 +148,8 @@ test('bad bodies are 400 before anything is read; unknown jobs 404; cancel is id
   assert.equal((await h.call('/export-jobs', { method: 'POST', body: pngBody({ what: { scope: 'screens', screens: ['nope'] } }) })).status, 400);
   // A design that does not exist.
   assert.equal((await h.call('/export-jobs', { method: 'POST', body: { ...pngBody(), slug: 'gone' } })).status, 404);
-  // A kind nobody registered yet.
-  assert.equal((await h.call('/export-jobs', { method: 'POST', body: { kind: 'pptx', slug: 'shop', options: { viewport: 'laptop', includeDirections: false, notes: false } } })).status, 422);
+  // PPTX options are checked by its handler (WP-D) before anything is read.
+  assert.equal((await h.call('/export-jobs', { method: 'POST', body: { kind: 'pptx', slug: 'shop', options: { viewport: 'laptop', includeDirections: false } } })).status, 400);
 
   assert.equal((await h.call('/export-jobs/j_unknownjob1')).status, 404);
   assert.equal((await h.call('/export-jobs/not-a-job-id')).status, 404);
@@ -223,6 +225,18 @@ test('with a browser: one PNG, a ZIP of pictures, a PDF with links and markers, 
   assert.equal((pdfText.match(/\/Type\s*\/Page\b/g) ?? []).length, 3, 'two screens and one comment list');
   assert.match(pdfText, /\/URI\s*\(https:\/\/example\.com\/help\)/);
   assert.match(pdfText, /\/Dest\s*\[/, 'the Pay link goes to the payment page');
+
+  // A deck (WP-D): a 2x picture a slide, and the Pay link on Cart jumps to the Payment slide (B15-3).
+  const deck = await run({ kind: 'pptx', slug: 'shop', options: { viewport: 'laptop', includeDirections: false, notes: true } });
+  assert.equal(path.basename(deck.result?.path ?? ''), 'shop.pptx');
+  const deckParts = new Map(readZip(await readFile(deck.result?.path ?? '')).map((entry) => [entry.name, entry.data.toString('latin1')] as const));
+  assert.deepEqual(closureProblems(new Map([...deckParts].map(([name, data]) => [name, Buffer.from(data, 'latin1')] as const))), []);
+  const jump = /<a:hlinkClick r:id="(rId\d+)" action="ppaction:\/\/hlinksldjump"\/>/.exec(deckParts.get('ppt/slides/slide1.xml') ?? '');
+  assert.ok(jump, 'the Pay link is a slide jump');
+  assert.match(deckParts.get('ppt/slides/_rels/slide1.xml.rels') ?? '', new RegExp(`Id="${jump[1]}" Type="[^"]+/slide" Target="slide2\\.xml"`));
+  const slidePicture = decodePng(Buffer.from(deckParts.get('ppt/media/image2.png') ?? '', 'latin1'));
+  assert.deepEqual([slidePicture.width, slidePicture.height], [1280, 800]);
+  assert.deepEqual([...(slidePicture.rows[400] ?? Buffer.alloc(0)).subarray(640 * slidePicture.channels, 640 * slidePicture.channels + 3)], [0x00, 0x50, 0xff], 'the payment slide is blue');
 
   // The whole wall.
   const wall = await run({ kind: 'wall', slug: 'shop' });

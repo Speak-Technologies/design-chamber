@@ -919,7 +919,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   // ---- end F1 ----
 
   // ---- Phase 3 WP-A2a: export jobs, in memory ----
-  const exportJobs = new Map<string, { view: ExportJobView; ext: 'png' | 'zip' | 'pdf' }>();
+  const exportJobs = new Map<string, { view: ExportJobView; ext: 'png' | 'zip' | 'pdf' | 'pptx' }>();
   /** Artboards a picture or PDF export would make: chosen screens (or the page) times chosen sizes. */
   const fakeExportArtboards = (entry: FakeDesign, request: Record<string, unknown>): number => {
     const options = typeof request.options === 'object' && request.options !== null ? (request.options as { viewports?: unknown; what?: { scope?: unknown; screens?: unknown } }) : {};
@@ -927,6 +927,12 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
     if (entry.design.kind === 'page') return sizes;
     const picked = options.what?.scope === 'screens' && Array.isArray(options.what.screens) ? options.what.screens.length : entry.design.screens.length;
     return picked * sizes;
+  };
+  /** WP-D: slides in a fake deck: written screens made at the chosen size, directions only when included; a page has none. */
+  const fakePptxSlides = (entry: FakeDesign, request: Record<string, unknown>): number => {
+    if (entry.design.kind === 'page') return 0;
+    const options = typeof request.options === 'object' && request.options !== null ? (request.options as { viewport?: unknown; includeDirections?: unknown }) : {};
+    return entry.design.screens.filter((screen) => Boolean(entry.files[screen.file]) && (options.includeDirections === true || screen.direction === undefined) && (screen.viewports === undefined || screen.viewports.includes(String(options.viewport)))).length;
   };
 
   // ---- Phase 3 WP-E: references (AD-15), in memory ----
@@ -1498,6 +1504,11 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
           const boards = entry.design.screens.length;
           return { browser: 'ready', artboards: boards, files: boards === 0 ? 0 : 1, pages: 0, estimateBytes: boards * 420_000, refusal: boards === 0 ? { reason: 'no-screens', message: 'This canvas has no screens yet.' } : null, skipped: { unwritten: [], missingSize: [] }, wallScale: 0.5 };
         }
+        if (body.kind === 'pptx') {
+          const slides = fakePptxSlides(entry, body);
+          const message = entry.design.kind === 'page' ? 'Slides are made from the screens of a canvas. Export a PDF of this page instead.' : 'This canvas has no screens yet.';
+          return { browser: 'ready', artboards: slides, files: slides === 0 ? 0 : 1, pages: slides, estimateBytes: slides * 1_200_000, refusal: slides === 0 ? { reason: 'no-screens', message } : null, skipped: { unwritten: [], missingSize: [] } };
+        }
         const artboards = fakeExportArtboards(entry, body);
         return { browser: 'ready', artboards, files: artboards === 0 ? 0 : 1, pages: body.kind === 'pdf' ? artboards : 0, estimateBytes: artboards * 1_200_000, refusal: artboards === 0 ? { reason: 'no-screens', message: 'This canvas has no screens yet.' } : null, skipped: { unwritten: [], missingSize: [] } };
       }
@@ -1506,7 +1517,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         const entry = get(target);
         if ([...exportJobs.values()].some((job) => job.view.slug === target && (job.view.state === 'queued' || job.view.state === 'running'))) throw new FakeHttpError('conflict', 'An export of this design is already running.');
         counter += 1;
-        const total = body.kind === 'wall' ? entry.design.screens.length : Math.max(1, fakeExportArtboards(entry, body));
+        const total = body.kind === 'wall' ? entry.design.screens.length : Math.max(1, body.kind === 'pptx' ? fakePptxSlides(entry, body) : fakeExportArtboards(entry, body));
         const kind = typeof body.kind === 'string' ? body.kind : 'png';
         const view: ExportJobView = {
           id: `j_fake${counter.toString().padStart(8, '0')}`,
@@ -1520,7 +1531,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
           started: new Date().toISOString(),
           finished: null,
         };
-        exportJobs.set(view.id, { view, ext: kind === 'pdf' ? 'pdf' : kind === 'wall' ? 'png' : total > 1 ? 'zip' : 'png' });
+        exportJobs.set(view.id, { view, ext: kind === 'pdf' ? 'pdf' : kind === 'pptx' ? 'pptx' : kind === 'wall' ? 'png' : total > 1 ? 'zip' : 'png' });
         return { job: structuredClone(view) };
       }
       case 'GET /export-jobs':
@@ -1532,7 +1543,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
           const done = job.view.progress.done + 1;
           const total = job.view.progress.total;
           job.view = done >= total
-            ? { ...job.view, state: 'done', progress: { done: total, total, label: `Exported ${total} of ${total}` }, result: { path: `C:\\Users\\you\\Downloads\\${job.view.slug}${job.ext === 'zip' ? '-pictures' : job.view.kind === 'wall' ? '-wall' : ''}.${job.ext}`, bytes: total * 640_000, failed: [], notes: [] }, finished: new Date().toISOString() }
+            ? { ...job.view, state: 'done', progress: { done: total, total, label: `Exported ${total} of ${total}` }, result: { path: `C:\\Users\\you\\Downloads\\${job.view.slug}${job.ext === 'zip' ? '-pictures' : job.view.kind === 'wall' ? '-wall' : ''}.${job.ext}`, bytes: total * 640_000, failed: [], notes: job.ext === 'pptx' ? ["Slides are pictures of each screen. Text isn't editable in PowerPoint."] : [] }, finished: new Date().toISOString() }
             : { ...job.view, progress: { done, total, label: `Exporting ${done + 1} of ${total}` } };
         }
         return { job: structuredClone(job.view) };

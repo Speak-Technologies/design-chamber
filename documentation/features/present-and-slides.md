@@ -57,9 +57,34 @@ touch screen. Each move is announced: "Screen 3 of 8, Shipping, 2 comments".
 **Exit** or Esc returns to the wall exactly as it was: camera, mode and selection. The wall stays underneath, inert,
 while Present is up.
 
+## Slides (PPTX)
+An export job (`POST /export-jobs` with `kind: "pptx"`) that turns a canvas into a slide deck, `<slug>.pptx`, saved
+where the other exports go and never over an existing file. Options: the size, Include directions, Speaker notes.
+- **Which slides:** exactly what Present shows at that size, in the same order (the service uses the same sequence
+  function as the stage). Screens not written yet and screens not made at the size are left out and named in the
+  saved notice ("Not written yet, so not in the deck: Draft.").
+- **Each slide** is one picture of the screen's visible area at 2x, filling the slide. The slide is the size's shape:
+  16:9 for 1280 × 720 or 1920 × 1080, tall for a phone. A shape more extreme than a slide can be gets white bars and
+  a note says so.
+- **Titles and alt text:** the screen title is the slide's title, hidden under the picture, so the outline, the slide
+  sorter and screen readers name every slide. The picture's alt text is "<design title>, <screen title>".
+- **Speaker notes** (on by default): the screen title, a blank line, then the screen's description from design.json.
+  Off means the deck has no notes at all.
+- **Links between slides:** a link or `data-dc-goto` in a screen that leads to another screen in the deck becomes a
+  clickable area over the picture that jumps to that slide in slideshow mode. Links to anything else are left out.
+- **A screen that can't be rendered** keeps its place as a slide with its title and "Couldn't render Payment at
+  Laptop", and is listed in the notice. If nothing renders, nothing is saved.
+- **Refused before any work:** a page design ("Slides are made from the screens of a canvas. Export a PDF of this
+  page instead."), no browser, nothing written at the size, more than 160 slides, or over 500 MB.
+- The deck's properties hold only the design title and the dates, with "Design Chamber" as the application. Text in
+  the slides isn't editable: the saved notice says "Slides are pictures of each screen. Text isn't editable in
+  PowerPoint."
+- Checked automatically by opening it in LibreOffice Impress where it is installed
+  (`test/service/export/pptx-libreoffice.test.ts`); PowerPoint and Keynote are checked by hand in the browser round.
+
 ## Related
 [Full-screen page](../pages/full-screen-page.md) · [Rail panel](../pages/rail-panel.md) · [Phone](phone.md) ·
-`documentation/specs/phase-3-technical.md` AD-10 · `documentation/specs/phase-3-ways-out.md` §15
+`documentation/specs/phase-3-technical.md` AD-6, AD-10, AD-11 · `documentation/specs/phase-3-ways-out.md` §15
 
 ---
-*Last updated: 2026-12-19: first version (Phase 3 WP-C2).*
+*Last updated: 2026-12-19: Slides (PPTX) section (Phase 3 WP-D); first version (Phase 3 WP-C2).*
