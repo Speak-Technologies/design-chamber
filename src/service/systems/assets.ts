@@ -132,6 +132,9 @@ const TYPES: Readonly<Record<string, AssetType>> = {
   txt: text('text'),
 };
 
+/** Does `bytes` match the brand-file type of this lower-cased extension? False for an extension no system takes. Shared with references (Phase 3 AD-15). */
+export const contentMatches = (extension: string, bytes: Uint8Array): boolean => TYPES[extension]?.matches(bytes) ?? false;
+
 const extensionOf = (name: string): string => {
   const base = name.split(/[\\/]/).at(-1) ?? '';
   const dot = base.lastIndexOf('.');

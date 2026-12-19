@@ -31,15 +31,19 @@ import {
   API_ERROR_STATUS,
   ROUTE_KEYS,
   splitRouteKey,
+  type AddReferenceResponse,
   type ApiErrorCode,
   type ChangesResponse,
   type EditStamps,
   type EditResponse,
+  type ExportJobView,
   type FolderListResponse,
   type FromFileResponse,
   type MembershipResult,
   type MembershipTarget,
   type OpenRequest,
+  type ReferencesResponse,
+  type ReferenceView,
   type RouteKey,
   type StatusDesignRow,
   type TokensResponse,
@@ -47,12 +51,13 @@ import {
   type UndoEditResponse,
 } from '../shared/api.ts';
 import { CHIP_PROVIDER_ID, type AgentSkillStatus, type ChangeEvent, type ChangeKind, type Comment, type DesignJson, type DesignKind, type DesignSummary, type HandEdit, type HandEditBase, type LooseHtmlFile, type Outbox, type Preset, type Screen, type SystemDefaultSetting, type SystemPinSetting, type VersionSummary, type Viewport } from '../shared/types.ts';
-import { CHANGES_RING_SIZE, EDIT_ID_PATTERN, FLOW_STEPS_MAX, FOLDER_DESIGNS_MAX, HAND_EDITS_LEDGER_MAX, HAND_EDIT_QUOTE_MAX, LOOSE_LIST_MAX, ROW_SCREENS_MAX, SCREENS_MAX, SLUG_PATTERN, SYSTEM_ID_PATTERN, STATUS_ROWS_MAX, TEXT_EDIT_MAX, USER_EDIT_COALESCE_MS, USER_UNDO_KEEP } from '../shared/limits.ts';
+import { CHANGES_RING_SIZE, EDIT_ID_PATTERN, REFERENCE_NOTE_MAX, REFERENCES_FILES_MAX, FLOW_STEPS_MAX, FOLDER_DESIGNS_MAX, HAND_EDITS_LEDGER_MAX, HAND_EDIT_QUOTE_MAX, LOOSE_LIST_MAX, ROW_SCREENS_MAX, SCREENS_MAX, SLUG_PATTERN, SYSTEM_ID_PATTERN, STATUS_ROWS_MAX, TEXT_EDIT_MAX, USER_EDIT_COALESCE_MS, USER_UNDO_KEEP } from '../shared/limits.ts';
 import { sameDirectory } from '../shared/path-compare.ts';
 import { ENTRY_FILE, screenFileOf } from '../shared/design-json.ts';
 import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, ROW_CAP_MESSAGE, rowGroupRows, rowMarkGroups, SCREEN_LIST_STALE_MESSAGE, SCREENS_CAP_MESSAGE } from '../shared/screen-ops.ts';
 import { clip, oneLine } from '../shared/agent/context.ts';
 import { mentionUrlOf } from '../shared/agent/mention.ts';
+import { buildReferencesBlock, type ReferencesBlockEntry } from '../shared/agent/references-block.ts';
 import { settingsSystemsView } from '../shared/systems.ts';
 import { createGuestHost, type GuestHost, type HostLike } from './host.ts';
 import { createServiceClient, type ServiceClient } from './service-client.ts';
@@ -303,6 +308,8 @@ export type FakeService = {
   readonly projectMembers: Map<string, Set<string>>;
   /** What the next new `POST /pages/from-file` copy reports as left out; a test sets it. */
   fromFileLeft: FromFileResponse['left'];
+  /** Phase 3 WP-E: each design's references, oldest first; a test or the harness may seed them. */
+  readonly references: Map<string, ReferenceView[]>;
 };
 
 /** F1: a seeded folder in the fake service. */
@@ -911,6 +918,67 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   };
   // ---- end F1 ----
 
+  // ---- Phase 3 WP-A2a: export jobs, in memory ----
+  const exportJobs = new Map<string, { view: ExportJobView; ext: 'png' | 'zip' | 'pdf' }>();
+  /** Artboards a picture or PDF export would make: chosen screens (or the page) times chosen sizes. */
+  const fakeExportArtboards = (entry: FakeDesign, request: Record<string, unknown>): number => {
+    const options = typeof request.options === 'object' && request.options !== null ? (request.options as { viewports?: unknown; what?: { scope?: unknown; screens?: unknown } }) : {};
+    const sizes = Array.isArray(options.viewports) ? options.viewports.length : entry.design.viewports.length;
+    if (entry.design.kind === 'page') return sizes;
+    const picked = options.what?.scope === 'screens' && Array.isArray(options.what.screens) ? options.what.screens.length : entry.design.screens.length;
+    return picked * sizes;
+  };
+
+  // ---- Phase 3 WP-E: references (AD-15), in memory ----
+  const references = new Map<string, ReferenceView[]>();
+  const refPreviews = new Map<string, string>();
+  const refUndos = new Map<string, { slug: string; view: ReferenceView }>();
+  const refLedger = new Map<string, ReferencesBlockEntry[]>();
+  let refSeq = 0;
+  const REF_TYPES: Readonly<Record<string, { type: ReferenceView['type']; mime: string; picture: boolean }>> = {
+    png: { type: 'png', mime: 'image/png', picture: true },
+    jpg: { type: 'jpeg', mime: 'image/jpeg', picture: true },
+    jpeg: { type: 'jpeg', mime: 'image/jpeg', picture: true },
+    webp: { type: 'webp', mime: 'image/webp', picture: true },
+    gif: { type: 'gif', mime: 'image/gif', picture: true },
+    svg: { type: 'svg', mime: 'image/svg+xml', picture: true },
+    pdf: { type: 'pdf', mime: 'application/pdf', picture: false },
+    md: { type: 'md', mime: 'text/markdown', picture: false },
+    txt: { type: 'txt', mime: 'text/plain', picture: false },
+  };
+  const pushRefLedger = (slug: string, change: ReferencesBlockEntry['change'], name: string, note: string): void => {
+    refSeq += 1;
+    const others = (refLedger.get(slug) ?? []).filter((entry) => entry.name !== name);
+    refLedger.set(slug, [...others, { seq: refSeq, change, name, note }]);
+  };
+  const fakeReferencesList = (slug: string): ReferencesResponse => {
+    const all = references.get(slug) ?? [];
+    return { references: all.slice(0, REFERENCES_FILES_MAX), more: Math.max(0, all.length - REFERENCES_FILES_MAX), totalBytes: all.reduce((sum, one) => sum + one.bytes, 0), folder: `${root}\\${slug}\\references` };
+  };
+  /** As the service answers: a refusal by name, type, count or size; else a unique `-2` name, never a replace. */
+  const fakeAddReference = (slug: string, name: string, note: string, base64: string): AddReferenceResponse => {
+    const base = name.split(/[\\/]/).at(-1) ?? 'file';
+    const extension = base.includes('.') ? (base.split('.').at(-1) ?? '').toLowerCase() : '';
+    const refuse = (reason: string): AddReferenceResponse => ({ reference: null, refused: { name: base, reason } });
+    if (extension === 'pptx' || extension === 'key') return refuse('Save the deck as PDF first, then add it.');
+    const kind = REF_TYPES[extension];
+    if (!kind) return refuse(`${base} isn't a picture, PDF or text file, so it wasn't added.`);
+    const bytes = Math.floor((base64.replace(/=+$/, '').length * 3) / 4);
+    if (bytes > (kind.picture ? 10 : 20) * 1024 * 1024) return refuse(`${base} is too large. ${kind.picture ? 'Pictures can be up to 10 MB.' : 'PDF and text files can be up to 20 MB.'}`);
+    const list = references.get(slug) ?? [];
+    if (list.length >= REFERENCES_FILES_MAX) return refuse(`This design already has ${REFERENCES_FILES_MAX} references. Remove one to add another.`);
+    const stem = base.slice(0, base.length - extension.length - 1) || 'file';
+    let finalName = `${stem}.${extension}`;
+    for (let n = 2; list.some((one) => one.name.toLowerCase() === finalName.toLowerCase()); n += 1) finalName = `${stem}-${n}.${extension}`;
+    const view: ReferenceView = { name: finalName, path: `references/${finalName}`, bytes, type: kind.type, note: oneLine(note).slice(0, REFERENCE_NOTE_MAX), source: null, added: new Date().toISOString() };
+    references.set(slug, [...list, view]);
+    if (kind.picture) refPreviews.set(`${slug}/${finalName}`, `data:${kind.mime};base64,${base64}`);
+    pushRefLedger(slug, 'added', finalName, view.note);
+    emit(slug, 'references');
+    return { reference: view, refused: null };
+  };
+  // ---- end WP-E ----
+
   const route = async ({ key, params }: Matched, query: Record<string, string>, body: Record<string, unknown>): Promise<unknown> => {
     const slug = params.slug ?? '';
     switch (key) {
@@ -1294,8 +1362,9 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
             words,
           ];
           const hand = handEditsOf(entry);
-          const text = lines.join('\n');
-          return { text: hand ? `${hand.text}\n\n${text}` : text, commentIds: [], omitted: [], chip: chipOf(slug), handEdits: hand ? { upTo: hand.upTo, count: hand.count } : null };
+          const refs = buildReferencesBlock(refLedger.get(slug) ?? []);
+          const text = [...(hand ? [hand.text] : []), ...(refs ? [refs.text] : []), lines.join('\n')].join('\n\n');
+          return { text, commentIds: [], omitted: [], chip: chipOf(slug), handEdits: hand ? { upTo: hand.upTo, count: hand.count } : null, references: refs ? { upTo: refs.upTo } : null };
         }
         const wanted = Array.isArray(body.commentIds) ? new Set(body.commentIds.map(String)) : null;
         // Like the service: no ids means every open comment; named ids are sent whatever their status.
@@ -1312,7 +1381,17 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
                 : `[Design Chamber] Let's continue "${entry.design.title}".`;
         // A continue message carries no hand-edit block (§7.3); the revision/ask/fix purposes do.
         const hand = body.purpose === 'continue' ? null : handEditsOf(entry);
-        return { text: hand ? `${hand.text}\n\n${text}` : text, commentIds: body.purpose === 'revision' ? comments.map((comment) => comment.id) : [], omitted: [], chip: chipOf(slug), handEdits: hand ? { upTo: hand.upTo, count: hand.count } : null };
+        // Phase 3 WP-E: the references block rides after the hand edits, as the service sends it.
+        const refs = body.purpose === 'continue' ? null : buildReferencesBlock(refLedger.get(slug) ?? []);
+        const blocks = [...(hand ? [hand.text] : []), ...(refs ? [refs.text] : [])];
+        return {
+          text: [...blocks, text].join('\n\n'),
+          commentIds: body.purpose === 'revision' ? comments.map((comment) => comment.id) : [],
+          omitted: [],
+          chip: chipOf(slug),
+          handEdits: hand ? { upTo: hand.upTo, count: hand.count } : null,
+          references: refs ? { upTo: refs.upTo } : null,
+        };
       }
       case 'POST /pages/from-message': {
         const upload = uploads.get(String(body.uploadId));
@@ -1351,6 +1430,119 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         entry.edits.ledger = entry.edits.ledger.filter((item) => item.seq > upTo);
         return { ok: true };
       }
+      // ---- Phase 3 WP-E: references (AD-15), in memory ----
+      case 'GET /designs/:slug/references':
+        get(slug);
+        return fakeReferencesList(slug);
+      case 'POST /designs/:slug/references': {
+        get(slug);
+        const upload = uploads.get(String(body.uploadId));
+        if (!upload) throw new FakeHttpError('not-found', 'That upload is gone or has expired. Send the text again.');
+        uploads.delete(String(body.uploadId));
+        return fakeAddReference(slug, String(body.name), typeof body.note === 'string' ? body.note : '', upload.parts.join(''));
+      }
+      case 'PATCH /designs/:slug/references': {
+        get(slug);
+        const found = (references.get(slug) ?? []).find((one) => one.name === body.name);
+        if (!found) throw new FakeHttpError('not-found', `${String(body.name)} isn't in this design's references any more.`);
+        const note = typeof body.note === 'string' ? oneLine(body.note).slice(0, REFERENCE_NOTE_MAX) : '';
+        if (found.note !== note) {
+          found.note = note;
+          pushRefLedger(slug, 'note', found.name, note);
+        }
+        emit(slug, 'references');
+        return fakeReferencesList(slug);
+      }
+      case 'GET /designs/:slug/references/preview': {
+        get(slug);
+        const found = (references.get(slug) ?? []).find((one) => one.name === query.name);
+        if (!found) throw new FakeHttpError('not-found', `${String(query.name)} isn't in this design's references any more.`);
+        return { dataUrl: refPreviews.get(`${slug}/${found.name}`) ?? null, pages: found.type === 'pdf' ? 1 : null };
+      }
+      case 'POST /designs/:slug/references/remove': {
+        get(slug);
+        const list = references.get(slug) ?? [];
+        const found = list.find((one) => one.name === body.name);
+        if (!found) throw new FakeHttpError('not-found', `${String(body.name)} isn't in this design's references any more.`);
+        references.set(slug, list.filter((one) => one !== found));
+        counter += 1;
+        const undoId = `ru_fake${counter.toString().padStart(8, '0')}`;
+        refUndos.set(undoId, { slug, view: found });
+        pushRefLedger(slug, 'removed', found.name, '');
+        emit(slug, 'references');
+        return { undoId };
+      }
+      case 'POST /designs/:slug/references/undo': {
+        get(slug);
+        const undo = refUndos.get(String(body.undoId));
+        if (!undo || undo.slug !== slug) throw new FakeHttpError('not-found', "That can't be undone any more.");
+        refUndos.delete(String(body.undoId));
+        references.set(slug, [...(references.get(slug) ?? []), undo.view]);
+        pushRefLedger(slug, 'added', undo.view.name, undo.view.note);
+        emit(slug, 'references');
+        return fakeReferencesList(slug);
+      }
+      case 'POST /designs/:slug/references/told': {
+        get(slug);
+        const upTo = body.upTo;
+        if (typeof upTo !== 'number' || !Number.isSafeInteger(upTo) || upTo < 1) throw new FakeHttpError('bad-request', 'That references position is not one Design Chamber handed out.');
+        refLedger.set(slug, (refLedger.get(slug) ?? []).filter((entry) => entry.seq > upTo));
+        return { ok: true };
+      }
+      // ---- end WP-E ----
+      // ---- Phase 3 WP-A2a: export jobs (AD-1), in memory. A job moves one step per poll, so the
+      // harness shows the running notice before the done one; nothing is rendered or written. ----
+      case 'POST /designs/:slug/export-plan': {
+        const entry = get(slug);
+        if (body.kind === 'wall') {
+          const boards = entry.design.screens.length;
+          return { browser: 'ready', artboards: boards, files: boards === 0 ? 0 : 1, pages: 0, estimateBytes: boards * 420_000, refusal: boards === 0 ? { reason: 'no-screens', message: 'This canvas has no screens yet.' } : null, skipped: { unwritten: [], missingSize: [] }, wallScale: 0.5 };
+        }
+        const artboards = fakeExportArtboards(entry, body);
+        return { browser: 'ready', artboards, files: artboards === 0 ? 0 : 1, pages: body.kind === 'pdf' ? artboards : 0, estimateBytes: artboards * 1_200_000, refusal: artboards === 0 ? { reason: 'no-screens', message: 'This canvas has no screens yet.' } : null, skipped: { unwritten: [], missingSize: [] } };
+      }
+      case 'POST /export-jobs': {
+        const target = typeof body.slug === 'string' ? body.slug : '';
+        const entry = get(target);
+        if ([...exportJobs.values()].some((job) => job.view.slug === target && (job.view.state === 'queued' || job.view.state === 'running'))) throw new FakeHttpError('conflict', 'An export of this design is already running.');
+        counter += 1;
+        const total = body.kind === 'wall' ? entry.design.screens.length : Math.max(1, fakeExportArtboards(entry, body));
+        const kind = typeof body.kind === 'string' ? body.kind : 'png';
+        const view: ExportJobView = {
+          id: `j_fake${counter.toString().padStart(8, '0')}`,
+          kind: kind as ExportJobView['kind'],
+          slug: target,
+          title: entry.design.title,
+          state: 'running',
+          progress: { done: 0, total, label: `Exporting 1 of ${total}` },
+          result: null,
+          error: null,
+          started: new Date().toISOString(),
+          finished: null,
+        };
+        exportJobs.set(view.id, { view, ext: kind === 'pdf' ? 'pdf' : kind === 'wall' ? 'png' : total > 1 ? 'zip' : 'png' });
+        return { job: structuredClone(view) };
+      }
+      case 'GET /export-jobs':
+        return { jobs: [...exportJobs.values()].map((job) => structuredClone(job.view)) };
+      case 'GET /export-jobs/:jobId': {
+        const job = exportJobs.get(String(params.jobId));
+        if (!job) throw new FakeHttpError('not-found', 'That export is not running any more.');
+        if (job.view.state === 'running') {
+          const done = job.view.progress.done + 1;
+          const total = job.view.progress.total;
+          job.view = done >= total
+            ? { ...job.view, state: 'done', progress: { done: total, total, label: `Exported ${total} of ${total}` }, result: { path: `C:\\Users\\you\\Downloads\\${job.view.slug}${job.ext === 'zip' ? '-pictures' : job.view.kind === 'wall' ? '-wall' : ''}.${job.ext}`, bytes: total * 640_000, failed: [], notes: [] }, finished: new Date().toISOString() }
+            : { ...job.view, progress: { done, total, label: `Exporting ${done + 1} of ${total}` } };
+        }
+        return { job: structuredClone(job.view) };
+      }
+      case 'DELETE /export-jobs/:jobId': {
+        const job = exportJobs.get(String(params.jobId));
+        if (job && (job.view.state === 'queued' || job.view.state === 'running')) job.view = { ...job.view, state: 'cancelled', finished: new Date().toISOString() };
+        return { ok: true };
+      }
+      // ---- end WP-A2a ----
       // Phase 2 page-state seam stub: the service side is built (T8); the fake answers when its
       // controller/UI consumer lands (T11b/U5 develop against their own fakes and the visual harness).
       case 'GET /designs/:slug/page-state':
@@ -1416,6 +1608,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
     get fromFileLeft() {
       return fromFile.left;
     },
+    references,
     set fromFileLeft(value: FromFileResponse['left']) {
       fromFile.left = value;
     },

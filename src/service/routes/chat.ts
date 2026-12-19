@@ -12,10 +12,11 @@ import { pathToFileURL } from 'node:url';
 
 import { AskTooLongError, buildAskPrompt } from '../../shared/agent/ask-prompt.ts';
 import { buildChip, titleFromBrief } from '../../shared/agent/chip.ts';
-import { clip, noProject, type AgentContext, type AgentPreset, type ProjectRules } from '../../shared/agent/context.ts';
+import { clip, noProject, type AgentContext, type AgentPreset, type AgentReferences, type ProjectRules } from '../../shared/agent/context.ts';
 import { buildHandEditsBlock, type HandEditsBlock } from '../../shared/agent/hand-edits.ts';
 import { derivePageTitle, extractHtml } from '../../shared/agent/html-extract.ts';
 import { buildChecksPrompt, buildContinuePrompt, buildOfflinePrompt, buildRevisionPrompt, type ExternalList } from '../../shared/agent/revision-prompt.ts';
+import { buildReferencesBlock, type ReferencesBlock } from '../../shared/agent/references-block.ts';
 import { buildRulesDoc } from '../../shared/agent/rules-doc.ts';
 import { buildDesignRestylePrompt, buildDesignSystemUpdatePrompt } from '../../shared/agent/system-prompts.ts';
 import { normalizeExternalUrl, sortFindings } from '../../shared/checks.ts';
@@ -80,6 +81,7 @@ import { foldsCase } from '../paths.ts';
 import { readCopyRecord } from '../store.ts';
 import { ensureVersionsService } from '../versions.ts';
 import { parseElement } from './comments.ts';
+import { ensureReferences, listReferenceViews } from '../references/store.ts';
 import { readPreset, readRulesDocs } from './presets.ts';
 
 // ---- request validation (every body here is untrusted) ----
@@ -343,11 +345,21 @@ const createInstructions = (ctx: ServiceContext): Instructions => {
     return found === null ? null : { id: found.preset.id, name: found.preset.name, text: found.text };
   };
 
+  const referencesOf = async (record: DesignRecord): Promise<AgentReferences> => {
+    try {
+      const { views } = await listReferenceViews(record.path);
+      return { count: views.length, files: views.map((view) => ({ name: view.name, note: view.note })) };
+    } catch (error) {
+      ctx.log.warn('agent.references-unreadable', { slug: record.slug, error: error instanceof ApiError ? error.code : ((error as NodeJS.ErrnoException | null)?.code ?? 'unknown') });
+      return { count: 0, files: [] };
+    }
+  };
+
   return {
     discover,
     async prepare(record) {
       const { design } = record;
-      const [files, preset, project, hasDesignMd, hasTokensCss, checkCommand, system] = await Promise.all([
+      const [files, preset, project, hasDesignMd, hasTokensCss, checkCommand, system, references] = await Promise.all([
         readRulesDocs(ctx.packageRoot),
         loadPreset(design.preset),
         discover(design.projectDirectory),
@@ -356,6 +368,8 @@ const createInstructions = (ctx: ServiceContext): Instructions => {
         ensureLauncherService(ctx).commandFor(ctx.settings.root(), record.slug),
         // Phase 2.5 §8.1: the design's system (linked, ask, none or unset) for the precedence layer.
         agentSystemOf({ systems: ensureSystemStore(ctx), settings: () => ctx.settings.read(), log: ctx.log }, record),
+        // Phase 3 AD-15, B17-3: the references the RULES.md line and the continue chip name. A read only; unreadable reads as none.
+        referencesOf(record),
       ]);
       const context: AgentContext = {
         title: design.title,
@@ -371,6 +385,7 @@ const createInstructions = (ctx: ServiceContext): Instructions => {
         designSystem: { confirmed: design.designSystem.confirmed, hasDesignMd, hasTokensCss },
         checkCommand,
         system,
+        references,
       };
       return { context, text: buildRulesDoc(context, files) };
     },
@@ -441,13 +456,37 @@ const selectComments = (all: readonly Comment[], ids: readonly string[] | null):
   return picked;
 };
 
-// ---- the hand-edit block (Phase 2 §7.3) ----
+// ---- the hand-edit block (Phase 2 §7.3) and the references block (Phase 3 AD-15) ----
 
-/** The block goes first, then a blank line, then the message; the budget leaves room for both. */
+/**
+ * The blocks in front of a message: the hand edits first, then the references, each followed by a
+ * blank line, then the message; the budget leaves room for all of them.
+ */
+export type Blocks = { hand: HandEditsBlock | null; refs: ReferencesBlock | null };
 const BLOCK_SEPARATOR = '\n\n';
-const budgetFor = (block: HandEditsBlock | null): number => REVISION_TEXT_MAX - (block === null ? 0 : block.text.length + BLOCK_SEPARATOR.length);
-const withBlock = (block: HandEditsBlock | null, text: string): string => (block === null ? text : block.text + BLOCK_SEPARATOR + text);
-const handEditsOf = (block: HandEditsBlock | null): PromptResponse['handEdits'] => (block === null ? null : { upTo: block.upTo, count: block.count });
+const blockTexts = (blocks: Blocks): string[] => [...(blocks.hand === null ? [] : [blocks.hand.text]), ...(blocks.refs === null ? [] : [blocks.refs.text])];
+export const budgetFor = (blocks: Blocks): number => REVISION_TEXT_MAX - blockTexts(blocks).reduce((sum, text) => sum + text.length + BLOCK_SEPARATOR.length, 0);
+export const withBlocks = (blocks: Blocks, text: string): string => [...blockTexts(blocks), text].join(BLOCK_SEPARATOR);
+const handEditsOf = (blocks: Blocks): PromptResponse['handEdits'] => (blocks.hand === null ? null : { upTo: blocks.hand.upTo, count: blocks.hand.count });
+const referencesOf = (blocks: Blocks): PromptResponse['references'] => (blocks.refs === null ? null : { upTo: blocks.refs.upTo });
+
+/**
+ * The ways the blocks shrink when a message does not fit, in order: as built; the hand edits compact;
+ * the references compact; the references gone (their ledger stays for the next message); with
+ * `dropAll` (an ask, whose words are never cut) the hand edits gone too. The references are dropped
+ * last before anything of the message itself (spec AD-15). Steps that change nothing are left out.
+ */
+export const blockLadder = (full: Blocks, compact: Blocks, dropAll: boolean): Blocks[] => {
+  const steps: Blocks[] = [full];
+  const push = (step: Blocks): void => {
+    if (!steps.some((one) => one.hand === step.hand && one.refs === step.refs)) steps.push(step);
+  };
+  push({ hand: compact.hand, refs: full.refs });
+  push({ hand: compact.hand, refs: compact.refs });
+  push({ hand: compact.hand, refs: null });
+  if (dropAll) push({ hand: null, refs: null });
+  return steps;
+};
 
 /**
  * Registers:
@@ -583,14 +622,26 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
     if (input.purpose === 'continue') {
       const openComments = design.comments.filter((comment) => comment.status === 'open').length;
       // No hand-edit block on a resume: nothing is asked, so nothing is cleared (§7.3).
-      return { text: buildContinuePrompt({ title: design.title, kind: design.kind, folder: record.path, openComments }), commentIds: [], omitted: [], chip, handEdits: null };
+      return { text: buildContinuePrompt({ title: design.title, kind: design.kind, folder: record.path, openComments }), commentIds: [], omitted: [], chip, handEdits: null, references: null };
     }
 
     // The user's hand edits since the last message ride along on every other purpose (§7.3).
     // A read only: the edits file is replaced atomically, and a damaged one reads as empty.
     const edits = await ensureEditService(ctx).editsFile.read(record.slug, record.path);
-    const block = buildHandEditsBlock(edits.ledger, edits.dropped);
-    const compactBlock = (): HandEditsBlock | null => buildHandEditsBlock(edits.ledger, edits.dropped, { compact: true });
+    // Phase 3 AD-15: the references added, removed or re-noted since the last message. Reading them
+    // brings the record in line with the folder (an agent's or a file manager's change is found here).
+    const ledger = await ensureReferences(ctx)
+      .pending(record.slug)
+      .catch((error: unknown) => {
+        // The message still goes out; the same changes are found next time.
+        ctx.log.warn('agent.references-pending-failed', { slug: record.slug, error: error instanceof ApiError ? error.code : ((error as NodeJS.ErrnoException | null)?.code ?? 'unknown') });
+        return [];
+      });
+    const block: Blocks = { hand: buildHandEditsBlock(edits.ledger, edits.dropped), refs: buildReferencesBlock(ledger) };
+    const compact: Blocks = {
+      hand: block.hand === null ? null : buildHandEditsBlock(edits.ledger, edits.dropped, { compact: true }),
+      refs: block.refs === null ? null : buildReferencesBlock(ledger, { compact: true }),
+    };
 
     if (input.purpose === 'restyle' || input.purpose === 'system-update') {
       // Phase 2.5 §8.5: the names and the changes are read from the two copies (the before
@@ -605,7 +656,7 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
       if (input.purpose === 'restyle') {
         if (from === null && to === null) throw new ApiError('invalid', "This design's design system didn't change.");
         const text = buildDesignRestylePrompt({ title: design.title, kind: design.kind, folder: record.path, from, to, maxChars: budgetFor(block) });
-        return { text: withBlock(block, text), commentIds: [], omitted: [], chip, handEdits: handEditsOf(block) };
+        return { text: withBlocks(block, text), commentIds: [], omitted: [], chip, handEdits: handEditsOf(block), references: referencesOf(block) };
       }
       if (nowCopy.kind !== 'ok') throw new ApiError('invalid', LINK_NO_COPY_MESSAGE);
       const oldCss = await source.read(`${COPY_DIR}/tokens.css`);
@@ -626,14 +677,14 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
         components,
         maxChars: budgetFor(block),
       });
-      return { text: withBlock(block, text), commentIds: [], omitted: [], chip, handEdits: handEditsOf(block) };
+      return { text: withBlocks(block, text), commentIds: [], omitted: [], chip, handEdits: handEditsOf(block), references: referencesOf(block) };
     }
 
     if (input.purpose === 'offline') {
       const external = await collectExternal(ctx, record);
       if (external.urls.length === 0) throw new ApiError('invalid', "This design doesn't load anything from the internet.");
       const text = buildOfflinePrompt({ title: design.title, kind: design.kind, folder: record.path, external, maxChars: budgetFor(block) });
-      return { text: withBlock(block, text), commentIds: [], omitted: [], chip, handEdits: handEditsOf(block) };
+      return { text: withBlocks(block, text), commentIds: [], omitted: [], chip, handEdits: handEditsOf(block), references: referencesOf(block) };
     }
 
     if (input.purpose === 'ask') {
@@ -647,13 +698,12 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
         }
       }
       // The words are never cut: the element detail goes first (the builder's ladder), then the
-      // block shrinks to its compact form, then the block goes and the ledger stays for next time.
-      const attempts: (HandEditsBlock | null)[] = block === null ? [null] : [block, compactBlock(), null];
+      // blocks shrink to their compact forms, then they go and their ledgers stay for next time.
       let over = 0;
-      for (const use of attempts) {
+      for (const use of blockLadder(block, compact, true)) {
         try {
           const { text } = buildAskPrompt({ title: design.title, kind: design.kind, folder: record.path, screens: design.screens, viewports: design.viewports, text: input.text, element, maxChars: budgetFor(use) });
-          return { text: withBlock(use, text), commentIds: [], omitted: [], chip, handEdits: handEditsOf(use) };
+          return { text: withBlocks(use, text), commentIds: [], omitted: [], chip, handEdits: handEditsOf(use), references: referencesOf(use) };
         } catch (error) {
           if (!(error instanceof AskTooLongError)) throw error;
           over = error.over;
@@ -674,14 +724,15 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
         renderStale: checks.renderStale,
         checkCommand: context.checkCommand,
       };
-      let prompt = buildChecksPrompt({ ...base, maxChars: budgetFor(block) });
+      // Findings had to go: give them the room back, a block step at a time.
       let used = block;
-      if (block !== null && prompt.omitted > 0) {
-        // Findings had to go: give them the room back with the compact block, once.
-        used = compactBlock();
+      let prompt = buildChecksPrompt({ ...base, maxChars: budgetFor(used) });
+      for (const step of blockLadder(block, compact, false).slice(1)) {
+        if (prompt.omitted === 0) break;
+        used = step;
         prompt = buildChecksPrompt({ ...base, maxChars: budgetFor(used) });
       }
-      return { text: withBlock(used, prompt.text), commentIds: [], omitted: [], chip, handEdits: handEditsOf(used) };
+      return { text: withBlocks(used, prompt.text), commentIds: [], omitted: [], chip, handEdits: handEditsOf(used), references: referencesOf(used) };
     }
 
     // Validate the comment choice before spending time on the scan.
@@ -696,14 +747,17 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
       anchorStates: input.anchorStates,
       external: await collectExternal(ctx, record),
     };
-    let prompt = buildRevisionPrompt({ ...base, maxChars: budgetFor(block) });
     let used = block;
-    if (block !== null && prompt.level >= 2) {
-      // Anchor text had to be shortened: try once more with the compact block before comments go.
-      used = compactBlock();
+    let prompt = buildRevisionPrompt({ ...base, maxChars: budgetFor(used) });
+    // Anchor text had to be shortened (level 2): the hand edits go compact. Comments had to go
+    // (level 3): the references go compact, then go, before any comment is left out.
+    for (const step of blockLadder(block, compact, false).slice(1)) {
+      const needed = step.refs === used.refs ? 2 : 3;
+      if (prompt.level < needed) break;
+      used = step;
       prompt = buildRevisionPrompt({ ...base, maxChars: budgetFor(used) });
     }
-    return { text: withBlock(used, prompt.text), commentIds: prompt.commentIds, omitted: prompt.omitted, chip, handEdits: handEditsOf(used) };
+    return { text: withBlocks(used, prompt.text), commentIds: prompt.commentIds, omitted: prompt.omitted, chip, handEdits: handEditsOf(used), references: referencesOf(used) };
   });
 
   router.on('POST /pages/from-message', async ({ body }): Promise<FromMessageResponse> => {

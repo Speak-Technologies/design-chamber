@@ -22,7 +22,7 @@ import type { DesignSystemLine, ListAnswer, ListRow, ListSystem, OpenView, Proje
 import { viewportLabel } from '../shared/agent/revision-prompt.ts';
 import { countFindings, parseCheckReportText, sortFindings, withMessage } from '../shared/checks.ts';
 import { applyServiceState, DESIGN_JSON_FILE, ENTRY_FILE, normalizeKind, normalizeServiceState, parseDesignJsonText, serviceStateOf } from '../shared/design-json.ts';
-import { CHECK_FILE_MAX_BYTES, EDITS_FILE_MAX_BYTES, PAGE_FILL_VIEWPORT_ID, SCREEN_ID_PATTERN, SLUG_PATTERN } from '../shared/limits.ts';
+import { CHECK_FILE_MAX_BYTES, EDITS_FILE_MAX_BYTES, PAGE_FILL_VIEWPORT_ID, REFERENCES_FILES_MAX, SCREEN_ID_PATTERN, SLUG_PATTERN } from '../shared/limits.ts';
 import { sameDirectory } from '../shared/path-compare.ts';
 import { COPY_DIR, COPY_JSON_FILE } from '../shared/system-copy.ts';
 import { choiceSystemsOf } from '../shared/systems.ts';
@@ -36,6 +36,7 @@ import { cliSystemStore } from './check/system-run.ts';
 import { parseEditsFile } from './edits/file.ts';
 import { isPlainTarget, resolveInside, resolvePlainTarget, samePath } from './paths.ts';
 import { isDesignFolder } from './root.ts';
+import { listReferenceViews } from './references/store.ts';
 import { readCopyRecord } from './store.ts';
 
 /** design.json and state.json carry up to 500 comments of 2 000 characters with anchors: a few MB at most. */
@@ -395,6 +396,11 @@ export const readOneDesign = async (input: ReadInput): Promise<ReadResult> => {
   const system: DesignSystemLine = followed.state === 'project' ? { state: 'project', files: await projectFilesOf(design.projectDirectory, root.real) } : followed;
 
   const editsRaw = jsonOf(await readPlainBounded(folder.dir, ['.chamber', 'edits.json'], EDITS_FILE_MAX_BYTES));
+  // Phase 3 AD-15: the references with notes and capture addresses. A read only (the record is never written here).
+  const references = await listReferenceViews(folder.dir).then(
+    ({ views }) => ({ count: views.length, files: views.slice(0, REFERENCES_FILES_MAX).map((view) => ({ name: view.name, note: view.note, source: view.source?.url ?? null })) }),
+    () => ({ count: 0, files: [] }),
+  );
   const edits = editsRaw === null ? null : parseEditsFile(editsRaw, folder.slug).file;
 
   const view = await readViewFile(input.dataDir, nowMs);
@@ -421,6 +427,7 @@ export const readOneDesign = async (input: ReadInput): Promise<ReadResult> => {
       comments: design.comments,
       handEdits: edits === null ? { count: 0, kinds: [] } : { count: edits.ledger.length + edits.dropped, kinds: handEditKinds(edits.ledger) },
       check: await lastCheckOf(folder, design),
+      references,
     },
   };
 };

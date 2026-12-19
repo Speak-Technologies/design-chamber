@@ -1249,3 +1249,55 @@ test('the outbox outcome clears once on the page; the rail\'s delivery does not 
     'the rail has no upTo to clear with; the page already did',
   );
 });
+
+// ---- Phase 3 WP-E: references told after delivery (AD-15) ----
+
+const toldRoute = `POST /designs/${COFFEE}/references/told`;
+const toldBodies = (s: Setup, from = 0): unknown[] =>
+  s.service.requests.slice(from).filter((request) => `${request.method} ${request.path}` === toldRoute).map((request) => JSON.parse(request.body ?? '{}'));
+
+/** One reference added through the fake's routes, the way the drawer adds one. */
+const seedReference = async (s: Setup): Promise<void> => {
+  const data = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64');
+  const created = await s.service.handle({ method: 'POST', path: '/uploads', body: JSON.stringify({ total: data.length, encoding: 'base64' }) });
+  const { uploadId } = JSON.parse(created.body ?? '{}') as { uploadId: string };
+  await s.service.handle({ method: 'PUT', path: `/uploads/${uploadId}/0`, body: JSON.stringify({ data }) });
+  const added = await s.service.handle({ method: 'POST', path: `/designs/${COFFEE}/references`, body: JSON.stringify({ uploadId, name: 'logo.png', note: 'the mark' }) });
+  assert.equal(added.status, 200, added.body);
+};
+
+test('references: a delivered message marks them told up to the seq it carried; continue never does', async () => {
+  const s = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
+  await seedReference(s);
+  const before = s.service.requests.length;
+  const result = await s.flows.sendComments(COFFEE);
+  assert.equal(result.outcome, 'sent');
+  const [prompt] = s.host.callsOf('prompt')[0] as [PromptRequest];
+  assert.match(prompt.text, /- Added references\/logo\.png, note: "the mark"/, 'the message carried the block');
+  assert.deepEqual(toldBodies(s, before), [{ upTo: 1 }]);
+
+  const again = await s.service.handle({ method: 'POST', path: `/designs/${COFFEE}/prompt`, body: JSON.stringify({ purpose: 'ask', text: 'x' }) });
+  assert.equal((JSON.parse(again.body ?? '{}') as { references: unknown }).references, null, 'nothing left to tell');
+
+  const cont = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
+  await seedReference(cont);
+  await cont.flows.continueInChat(COFFEE);
+  assert.deepEqual(toldBodies(cont), [], 'a continue message carries no references block');
+});
+
+test('references: a failed delivery marks nothing; a failing told never fails the send', async (t) => {
+  const failed = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
+  await seedReference(failed);
+  failed.host.behavior.prompt = async () => ({ sent: 'no-model' });
+  await assert.rejects(failed.flows.sendComments(COFFEE), FlowError);
+  assert.deepEqual(toldBodies(failed), []);
+
+  const down = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
+  await seedReference(down);
+  const warn = t.mock.method(console, 'warn', () => undefined);
+  const original = down.service.handle;
+  down.service.handle = async (request) => (request.path.endsWith('/references/told') ? { status: 500, body: JSON.stringify({ error: 'internal', message: 'down' }) } : original(request));
+  const result = await down.flows.sendComments(COFFEE);
+  assert.equal(result.outcome, 'sent');
+  assert.equal(warn.mock.callCount(), 1, 'the failure is logged');
+});

@@ -73,7 +73,22 @@ test('every Phase 3 route with a path parameter refuses an encoded separator (tr
 });
 
 // Routes a package has built since T0, each with its own tests.
-const BUILT: ReadonlySet<RouteKey> = new Set<RouteKey>([]);
+const BUILT: ReadonlySet<RouteKey> = new Set<RouteKey>([
+  // WP-E: test/service/references/*.test.ts
+  'GET /designs/:slug/references',
+  'POST /designs/:slug/references',
+  'PATCH /designs/:slug/references',
+  'GET /designs/:slug/references/preview',
+  'POST /designs/:slug/references/remove',
+  'POST /designs/:slug/references/undo',
+  'POST /designs/:slug/references/told',
+  // WP-A2a: test/service/export/*.test.ts
+  'POST /designs/:slug/export-plan',
+  'POST /export-jobs',
+  'GET /export-jobs',
+  'GET /export-jobs/:jobId',
+  'DELETE /export-jobs/:jobId',
+]);
 
 test('every Phase 3 route not built yet answers 500 "Not built yet." with the token', async (t) => {
   const { call } = await serve(t);

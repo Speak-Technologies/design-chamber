@@ -466,7 +466,7 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
   type Delivery = { outcome: AskOutcome; sessionId: string | null };
 
   /** The prompt as `deliver` needs it: the message, its chip, and the hand-edit block it carries (Phase 2 §7.3). */
-  type DeliverPrompt = Pick<PromptResponse, 'text' | 'chip' | 'commentIds' | 'handEdits'>;
+  type DeliverPrompt = Pick<PromptResponse, 'text' | 'chip' | 'commentIds' | 'handEdits' | 'references'>;
 
   /**
    * §10.4 steps 1 to 3, shared by the comments and the ask bar: the prompt goes to the linked
@@ -515,9 +515,9 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
   /**
    * The one delivery path (comments, ask bar, "Ask the agent to fix"). After the message reaches
    * the chat or its outbox queue, the hand-edit lines it carried are cleared from the ledger
-   * (Phase 2 §7.3), so they are not repeated in the next message. A failed delivery clears
-   * nothing (`deliverOnce` threw); a failed clear is logged and ignored — the same lines may
-   * repeat next time, which is harmless.
+   * (Phase 2 §7.3), so they are not repeated in the next message; then the references it carried
+   * are marked told (Phase 3 AD-15). A failed delivery clears nothing (`deliverOnce` threw); a
+   * failed clear is logged and ignored: the same lines may repeat next time, which is harmless.
    */
   const deliver = async (
     slug: string,
@@ -532,6 +532,13 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
         await client.call('POST /designs/:slug/hand-edits/clear', { params: { slug }, body: { upTo: prompt.handEdits.upTo } });
       } catch (error) {
         console.warn('Design Chamber: the hand-edit ledger could not be cleared after the message was delivered', error);
+      }
+    }
+    if (prompt.references) {
+      try {
+        await client.call('POST /designs/:slug/references/told', { params: { slug }, body: { upTo: prompt.references.upTo } });
+      } catch (error) {
+        console.warn('Design Chamber: the references could not be marked as told after the message was delivered', error);
       }
     }
     return delivery;

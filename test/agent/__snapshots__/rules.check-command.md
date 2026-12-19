@@ -112,6 +112,10 @@ Schema `design-chamber/design@1`. The extension and you both write this file, so
 - The user's hand edits (text, tweaks, the screen list) land in your files directly. Re-read a file before you change it.
 - Update `screens` / `viewports` / `updated` in the same turn you write the files they describe. A listed screen whose file is missing shows as "not written yet".
 
+## References and interactions
+
+If a click does something a link can't show (validation, hover, loading, errors), describe it in INTERACTIONS.md at the design's root, one line per interaction.
+
 ## Design rules
 
 The built-in design rules, exactly as shipped (layer 5):

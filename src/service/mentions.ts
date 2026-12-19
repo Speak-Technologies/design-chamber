@@ -14,6 +14,7 @@ import type { MentionsResolveResponse, MentionsSearchResponse } from '../shared/
 import { buildMentionText, searchDesigns, type CheckCounts } from '../shared/agent/mention.ts';
 import { MENTION_INDEX_WAIT_MS, SLUG_PATTERN } from '../shared/limits.ts';
 import { ensureChecksService, type ChecksService } from './check/service.ts';
+import { listReferenceViews } from './references/store.ts';
 import type { ServiceContext } from './context.ts';
 import { ApiError } from './http.ts';
 
@@ -91,11 +92,19 @@ export const resolveMention = async (ctx: ServiceContext, id: string, deps: Reso
     if (error instanceof ApiError && (error.code === 'not-found' || error.code === 'bad-slug' || error.code === 'bad-path')) throw new ApiError('not-found', GONE);
     throw error;
   }
-  const [counts, hasTokensCss, hasDesignMd, hasRules] = await Promise.all([
+  const [counts, hasTokensCss, hasDesignMd, hasRules, references] = await Promise.all([
     countsInTime(ctx, id, checkCounts(ctx, deps.checks ?? ensureChecksService(ctx), id)),
     hasFile(record.path, 'tokens.css'),
     hasFile(record.path, 'DESIGN.md'),
     hasFile(record.path, '.chamber', 'RULES.md'),
+    // Phase 3 B17-3: the references follow the design into any chat. A read only; unreadable reads as none.
+    listReferenceViews(record.path).then(
+      ({ views }) => ({ count: views.length, files: views.map((view) => ({ name: view.name, note: view.note })) }),
+      (error: unknown) => {
+        ctx.log.warn('mentions.references-unreadable', { slug: id, error: error instanceof ApiError ? error.code : ((error as NodeJS.ErrnoException | null)?.code ?? 'unknown') });
+        return { count: 0, files: [] };
+      },
+    ),
   ]);
   const { text } = buildMentionText({
     design: record.design,
@@ -105,6 +114,7 @@ export const resolveMention = async (ctx: ServiceContext, id: string, deps: Reso
     hasDesignMd,
     hasRules,
     counts,
+    references,
     readAt: now(),
     maxChars: MENTION_TEXT_MAX,
   });
