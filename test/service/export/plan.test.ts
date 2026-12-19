@@ -7,7 +7,7 @@ import { normalizeDesign } from '../../../src/shared/design-json.ts';
 import { EXPORT_ARTBOARDS_MAX, EXPORT_FILE_BYTES_MAX, EXPORT_PICTURE_PIXELS_MAX, EXPORT_PICTURE_SIDE_MAX, PDF_PAGE_CSS_PX_MAX } from '../../../src/shared/limits.ts';
 import type { DesignJson } from '../../../src/shared/types.ts';
 import { pdfPictureSize, pictureSize, stripPlan, stripRows } from '../../../src/service/export/capture.ts';
-import { NO_BROWSER_SENTENCE, NOTHING_WRITTEN_SENTENCE, planExport, TOO_LARGE_SENTENCE, TOO_MANY_SENTENCE, wallOrder, type PlanInput } from '../../../src/service/export/plan.ts';
+import { NO_BROWSER_SENTENCE, NOTHING_WRITTEN_SENTENCE, PAGE_OVERHEAD_BYTES, pictureBytes, planExport, PNG_BYTES_PER_PIXEL_1X, pngBytesPerPixel, TOO_LARGE_SENTENCE, TOO_MANY_SENTENCE, wallOrder, type PlanInput } from '../../../src/service/export/plan.ts';
 
 const LAPTOP = { id: 'laptop', label: 'Laptop', width: 1280, height: 800 };
 const PHONE = { id: 'phone', label: 'Phone', width: 390, height: 844 };
@@ -76,26 +76,51 @@ test('refusals, first that applies: nothing written, no browser, too many, too l
   assert.ok(41 * 8 > EXPORT_ARTBOARDS_MAX);
   assert.equal(planExport(base(many)).response.refusal?.message, TOO_MANY_SENTENCE);
 
-  // 40 full-length 2x laptop screens of 8 000 px: about 40 × 2560 × 16000 × 0.35 bytes, over 500 MB.
-  const tall = canvas(Array.from({ length: 40 }, (_, i) => ({ id: `s${i}`, title: `S${i}` })), [LAPTOP]);
-  const heights = new Map(tall.screens.map((screen) => [`${screen.id}@laptop`, 8000] as const));
+  // 40 screens at 8 sizes (the most a design can have), full length 5 000 CSS px: at 2x each picture is
+  // 2560 × 10 000 × 0.1 bytes, about 820 MB in all, over 500 MB.
+  const tall = canvas(Array.from({ length: 40 }, (_, i) => ({ id: `s${i}`, title: `S${i}` })), sizes.map((size) => ({ ...size, width: 1280, height: 800 })));
+  const heights = new Map(tall.screens.flatMap((screen) => sizes.map((size) => [`${screen.id}@${size.id}`, 5000] as const)));
   const big = planExport(base(tall, { length: 'full', docHeights: heights }));
   assert.equal(big.response.refusal?.message, TOO_LARGE_SENTENCE);
-  // The same at 1x fits.
+  // The same at 1x fits: 1280 × 5 000 × 0.2 bytes each, about 410 MB.
   assert.equal(planExport(base(tall, { length: 'full', docHeights: heights, scale: 1 })).response.refusal, null);
 });
 
-test('an estimate of exactly 500 MiB is allowed; one byte-row more is refused', () => {
-  // 40 laptop screens at 2x, full length 7 312 CSS px: each 2560 × 14 624 × 0.35 + 4096 = 13 107 200 bytes,
-  // 40 of them exactly EXPORT_FILE_BYTES_MAX (500 × 1024 × 1024).
-  const tall = canvas(Array.from({ length: 40 }, (_, i) => ({ id: `s${i}`, title: `S${i}` })), [LAPTOP]);
-  const heights = new Map(tall.screens.map((screen) => [`${screen.id}@laptop`, 7312] as const));
-  const exact = planExport(base(tall, { length: 'full', docHeights: heights }));
+test('an estimate of exactly 500 MiB is allowed; one CSS row more is refused', () => {
+  // 40 screens at 8 sizes 3 840 px wide, at 1x, full length 2 128 CSS px: each 3840 × 2128 × 0.2 + 4096 =
+  // 1 638 400 bytes, 320 of them exactly EXPORT_FILE_BYTES_MAX (500 × 1024 × 1024).
+  const sizes = Array.from({ length: 8 }, (_, i) => ({ id: `v${i}`, label: `V${i}`, width: 3840, height: 800 }));
+  const wide = canvas(Array.from({ length: 40 }, (_, i) => ({ id: `s${i}`, title: `S${i}` })), sizes);
+  const heights = new Map(wide.screens.flatMap((screen) => sizes.map((size) => [`${screen.id}@${size.id}`, 2128] as const)));
+  const exact = planExport(base(wide, { length: 'full', scale: 1, docHeights: heights }));
+  assert.equal(exact.response.artboards, EXPORT_ARTBOARDS_MAX);
   assert.equal(exact.response.estimateBytes, EXPORT_FILE_BYTES_MAX);
   assert.equal(exact.response.refusal, null);
-  const over = planExport(base(tall, { length: 'full', docHeights: new Map([...heights, ['s0@laptop', 7313]]) }));
+  const over = planExport(base(wide, { length: 'full', scale: 1, docHeights: new Map([...heights, ['s0@v0', 2129]]) }));
   assert.ok(over.response.estimateBytes > EXPORT_FILE_BYTES_MAX);
   assert.equal(over.response.refusal?.message, TOO_LARGE_SENTENCE);
+});
+
+test('the rate: 0.2 bytes a pixel at 1x, halving with each doubling of the scale, never above 1x\'s', () => {
+  assert.equal(PNG_BYTES_PER_PIXEL_1X, 0.2);
+  assert.equal(pngBytesPerPixel(1), 0.2);
+  assert.equal(pngBytesPerPixel(2), 0.1);
+  assert.equal(pngBytesPerPixel(0.32), 0.2, 'the whole wall, drawn smaller than 1x');
+  assert.equal(pngBytesPerPixel(Number.NaN), 0.2);
+  assert.equal(pictureBytes({ width: 2560, height: 1600, scale: 2 }), 409_600 + PAGE_OVERHEAD_BYTES);
+});
+
+test('the estimate stays near the real file for flat screens (measured), and a PDF costs what its pictures cost', () => {
+  // A 2x laptop picture of one viewport measured 0.05 to 0.10 bytes a pixel through the real encoder;
+  // a 1x one 0.10 to 0.19. The estimate is within about 1 to 4 times of those, never under them.
+  const design = canvas([{ id: 'cart', title: 'Cart' }], [LAPTOP]);
+  const two = planExport(base(design, { scale: 2 })).response.estimateBytes;
+  const pixels = 2560 * 1600;
+  assert.ok(two >= pixels * 0.0965 && two <= pixels * 0.05 * 4 + PAGE_OVERHEAD_BYTES, `${two}`);
+  const one = planExport(base(design, { scale: 1 })).response.estimateBytes;
+  assert.ok(one >= 1280 * 800 * 0.186 && one <= 1280 * 800 * 0.1 * 4, `${one}`);
+  // The PDF stores the same compressed rows at 2x.
+  assert.equal(planExport(base(design, { kind: 'pdf' })).response.estimateBytes, two);
 });
 
 test('the estimate grows with scale and length; a PDF counts pages', () => {
@@ -103,7 +128,7 @@ test('the estimate grows with scale and length; a PDF counts pages', () => {
   const one = planExport(base(design, { scale: 1 })).response.estimateBytes;
   const two = planExport(base(design, { scale: 2 })).response.estimateBytes;
   const full = planExport(base(design, { scale: 2, length: 'full' })).response.estimateBytes;
-  assert.ok(two > one * 3 && full > two * 2, `${one} ${two} ${full}`);
+  assert.ok(two > one * 1.5 && full > two * 2, `${one} ${two} ${full}`);
   const pdf = planExport(base(design, { kind: 'pdf' })).response;
   assert.equal(pdf.pages, 1);
 });

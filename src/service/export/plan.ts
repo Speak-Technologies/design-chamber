@@ -11,9 +11,16 @@ import { NO_CHOICES, planWall, wallRowPlans } from '../../shared/wall-rows.ts';
 import { ENTRY_FILE, screenFileOf } from '../../shared/design-json.ts';
 import { pdfPictureSize, pictureSize } from './capture.ts';
 
-/** Bytes per output pixel the estimate uses (AD-3): screens are mostly flat colour. */
-export const PNG_BYTES_PER_PIXEL = 0.35;
-export const PDF_BYTES_PER_PIXEL = 0.4;
+/**
+ * Bytes per output pixel at 1x (AD-3): an upper bound for screens, which are mostly flat colour.
+ * Measured on real designs through the real encoder (RGB, Sub filter, deflate level 6): 0.10 to 0.19
+ * bytes per pixel at 1x, 0.02 to 0.10 at 2x full length, up to 0.12 for 2x slides (visible area only,
+ * denser). A 2x picture is the same detail spread over four times the pixels, so the rate per pixel
+ * halves with each doubling of the scale (`pngBytesPerPixel`). Kept at or just over what was measured,
+ * so the sheet reads 1 to 5 times the real file, never much under it; the hard 500 MB stop is on the
+ * real bytes as the job writes them (`runners.ts`).
+ */
+export const PNG_BYTES_PER_PIXEL_1X = 0.2;
 /** Fixed bytes per page or picture on top of its pixels. */
 export const PAGE_OVERHEAD_BYTES = 4096;
 /** A full-length artboard the last check did not measure is estimated at this many viewport heights. */
@@ -57,6 +64,17 @@ export type PlanInput = {
 };
 
 export type ExportPlan = { response: ExportPlanResponse; artboards: ExportArtboard[] };
+
+/**
+ * The estimate's bytes per output pixel for a picture rendered at `scale` (at least 1x's bound, so a
+ * picture drawn smaller than 1x, such as the whole wall, uses the 1x rate). A PDF page uses the
+ * same rate: the PDF writer stores the PNG encoder's own compressed rows (`pdf-writer.ts`).
+ */
+export const pngBytesPerPixel = (scale: number): number => PNG_BYTES_PER_PIXEL_1X / Math.max(1, Number.isFinite(scale) ? scale : 1);
+
+/** Estimated bytes of one picture or PDF page: its pixels at the scale's rate, plus the fixed overhead. */
+export const pictureBytes = (size: { width: number; height: number; scale: number }): number =>
+  Math.round(size.width * size.height * pngBytesPerPixel(size.scale)) + PAGE_OVERHEAD_BYTES;
 
 export const docHeightKey = (screen: string | null, viewport: string): string => `${screen ?? ''}@${viewport}`;
 
@@ -135,7 +153,6 @@ export const planExport = (input: PlanInput): ExportPlan => {
     }
   }
 
-  const perPixel = input.kind === 'pdf' ? PDF_BYTES_PER_PIXEL : PNG_BYTES_PER_PIXEL;
   let estimate = 0;
   for (const artboard of artboards) {
     const measured = input.docHeights?.get(docHeightKey(artboard.screen, artboard.viewport.id));
@@ -144,7 +161,7 @@ export const planExport = (input: PlanInput): ExportPlan => {
       input.kind === 'pdf'
         ? pdfPictureSize({ viewport: artboard.viewport, length: input.length, docHeight })
         : pictureSize({ viewport: artboard.viewport, length: input.length, docHeight, scale: input.scale });
-    estimate += Math.round(size.width * size.height * perPixel) + PAGE_OVERHEAD_BYTES;
+    estimate += pictureBytes(size);
   }
 
   const nothing = artboards.length === 0;

@@ -47,7 +47,7 @@ import type { PdfLink, PdfMarker, WallBoardFill } from './contracts.ts';
 import { DeliveryError, saveFailedSentence, type Delivery } from './deliver.ts';
 import { JobFailed, NOTHING_RENDERED_SENTENCE, type ExportKindHandler, type JobFailure, type JobOutcome, type JobRun, type PreparedJob } from './jobs.ts';
 import { createPdfWriter } from './pdf-writer.ts';
-import { docHeightKey, NO_BROWSER_SENTENCE, NO_SCREENS_SENTENCE, NOTHING_WRITTEN_SENTENCE, PAGE_OVERHEAD_BYTES, PNG_BYTES_PER_PIXEL, planExport, TOO_LARGE_SENTENCE, type ExportArtboard, type ExportPlan } from './plan.ts';
+import { docHeightKey, NO_BROWSER_SENTENCE, NO_SCREENS_SENTENCE, NOTHING_WRITTEN_SENTENCE, pictureBytes, planExport, pngBytesPerPixel, TOO_LARGE_SENTENCE, type ExportArtboard, type ExportPlan } from './plan.ts';
 import { createPngWriter, PictureTooLarge, PngStreamError, readEncodedRows, type PngWriter } from './png-stream.ts';
 import { clampRect, sanitizeExportProbe } from './probe-sanitize.ts';
 import { buildPptxEntries, slideSize, type PptxDeck, type PptxSlide } from './pptx-writer.ts';
@@ -702,7 +702,7 @@ const prepareWall = async (deps: PictureKindsDeps, body: Extract<ExportPlanBody,
     artboards: boards,
     files: refusal === null ? 1 : 0,
     pages: 0,
-    estimateBytes: 'error' in wall ? 0 : Math.round(wall.width * wall.height * PNG_BYTES_PER_PIXEL),
+    estimateBytes: 'error' in wall ? 0 : Math.round(wall.width * wall.height * pngBytesPerPixel(wall.scale)),
     refusal,
     skipped: { unwritten, missingSize: [] },
     ...('error' in wall ? {} : { wallScale: wall.scale }),
@@ -836,7 +836,7 @@ const preparePptx = async (deps: PictureKindsDeps, body: Extract<ExportPlanBody,
   const missingTitles = sequence.skipped.missingSize.map(titleOf);
   const missingSize = missingTitles.map((title) => `${title}, ${viewport.label}`);
   const browser = deps.browserPath() === null ? 'missing' : 'ready';
-  const estimate = steps.length * (Math.round(viewport.width * PPTX_SCALE * viewport.height * PPTX_SCALE * PNG_BYTES_PER_PIXEL) + PAGE_OVERHEAD_BYTES);
+  const estimate = steps.length * pictureBytes({ width: Math.round(viewport.width * PPTX_SCALE), height: Math.round(viewport.height * PPTX_SCALE), scale: PPTX_SCALE });
   const refusal: ExportPlanResponse['refusal'] =
     design.kind === 'page'
       ? { reason: 'no-screens', message: PPTX_PAGE_SENTENCE }

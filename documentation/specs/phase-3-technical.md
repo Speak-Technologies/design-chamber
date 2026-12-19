@@ -134,7 +134,8 @@ Why: the existing stitcher holds the whole canvas and stops at 20 MP (`PNG_STITC
 | Output file | 500 MiB | Estimated before work (AD-1 plan); checked again while writing; past it the job stops and deletes its staging |
 | Job | 10 min; 20 s per artboard | |
 
-The estimate is `pixels × 0.35 bytes` for PNG at 2x (screens are mostly flat colour), `× 0.4` for PDF images,
+The estimate is `pixels × 0.2 / max(1, scale)` bytes (`pngBytesPerPixel` in `plan.ts`: measured on real designs at
+0.10 to 0.19 bytes a pixel at 1x and 0.02 to 0.10 at 2x), the same for PDF images (the writer stores the PNG rows),
 plus 4 KiB per page or slide; full length uses the last check's measured `docHeight` when `.chamber/check.json`
 has it, else `3 × vh`. It decides the refusal before work starts and is shown as "about N MB". The writer still
 counts real bytes and stops at the cap.

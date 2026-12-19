@@ -36,6 +36,9 @@ nothing selected says to select one on the wall or use a screen's ⋯ menu.
   screen. Pins never go into pictures.
 - A summary line from the service's plan: "6 pictures in one ZIP, about 8.4 MB", "1 PDF, 6 pages, about 8.4 MB", or
   "1 picture of the whole wall, about 3 MB, at 32% so it fits". Screens not written yet are named as left out.
+  The size is an estimate from the picture sizes, before anything renders: 0.2 bytes a pixel at 1x, half that at 2x
+  (the same for PDF pages and slides), with full length taken from the last check, or three screen heights when no
+  check has measured it. On real designs it reads about 1 to 5 times the real file, rarely a little under.
 - Choices are remembered per design (`export:<slug>` in host storage), except This screen and Include comments (every PDF export starts with it off). New sizes start ticked.
 
 ## Slides (PPTX)
@@ -75,7 +78,8 @@ hears the count at the start, each quarter and the end, not every step. One expo
   the design while a job runs shows its notice again.
 
 ## Refused before it starts
-- **Too large** (over 500 MB): the summary says so and Export is off.
+- **Too large** (estimated over 500 MB): the summary says so and Export is off. An export whose real files pass
+  500 MB while it runs stops there, whatever the estimate said.
 - **Busy:** the button reads "Exporting…" and the summary says an export of this design is already running.
 - **Queue full:** said in the sheet; the choices stay.
 - **No browser:** the menus are off with the reason; the sheet's plan says it too.
