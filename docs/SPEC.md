@@ -95,7 +95,10 @@ and folders organise only: **nothing here changes a design's rules, pinned syste
   port), offline (§9.9).
 - No design-canvas `service/gates/` port as such. Its overflow, contrast, alt-text and label probes
   are rebuilt as design checks (§9.9); a gate that blocks the agent's turn is not built.
-- No PNG/PDF export, no manual artboard dragging (auto-grid only), no multi-user/comments sync.
+- No manual artboard dragging (auto-grid only), no multi-user/comments sync. (PNG, PDF and PPTX export
+  were a non-goal until Phase 3, which adds them: `documentation/specs/phase-3-technical.md`. Phase 3 also
+  uses CDP in two more places: the export render, on the same offline browser path as the check, and URL
+  capture, in a separate browser whose only network is the service's egress proxy.)
 - No runtime `fetch()`/XHR of local files from inside a design, no ES-module graphs across files,
   no remote assets (CDN scripts, web fonts, remote images): the host CSP blocks them (§4.1).
 - No automatic move of designs when the root changes.
@@ -3326,6 +3329,12 @@ radii and spacing from the kit scale); swatch strips paint system content, never
 ---
 
 ## 14. Work packages
+
+**Phase 3 (planned).** Ways out (PNG, PDF, PPTX, Present, handoff to a coding chat, references, URL
+capture, example designs) are designed in `documentation/specs/phase-3-technical.md`, on the requirement
+spec `documentation/specs/phase-3-ways-out.md`: 15 new routes (owner `P3`), an `attach` dialog in the
+manifest with no new capability, no `design.json` change, and work packages T0 and WP-A to WP-K. The
+route, limit and module sections here are updated when its T0 lands.
 
 Order: **WP0** first (one agent, ~half a day), then **WP1–WP5 in parallel**. Interfaces are the
 WP0 files; a WP that needs a change to a WP0 file asks the main agent, who edits it once and
