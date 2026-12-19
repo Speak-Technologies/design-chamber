@@ -49,4 +49,4 @@ Where a design shows which design system it uses, and how to change it or take a
 `src/ui/components/system-chip.ts`, `src/ui/wall/feature-system.ts`, pure rules in `src/ui/model/design-system-model.ts` (`test/ui/design-system-model.test.ts`). Screens: `test/ui/visual/scenarios/design-system-chip.mjs`.
 
 ## Notices and the wall
-A notice or banner appearing above the wall (or going) never makes the wall jump: the wall's new place is reached with a 160 ms ease (a transform only, so the camera rules are untouched; none with reduced motion).
+A notice or banner appearing above the wall (or going) never moves the boards: they stay exactly where they were on every frame, at the same zoom. Only the wall's top edge moves, sliding to its new place over 160 ms to reveal or cover the notice (at once with reduced motion), and the view follows the edge on the same frame. A camera the user moved is kept as it is.

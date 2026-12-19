@@ -144,7 +144,8 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
       }
       return;
     }
-    const box: SurfaceBox = { w: ctx.surfaceSize.w, h: ctx.surfaceSize.h, top: Math.round(rect.top) };
+    // The exact top, not rounded: an eased edge moves by fractions of a pixel each frame and the view follows it to the fraction.
+    const box: SurfaceBox = { w: ctx.surfaceSize.w, h: ctx.surfaceSize.h, top: rect.top };
     camera = { ...camera, ...cameraAfterResize({ camera, userMoved, before: lastBox, after: box, fit: fitView }) };
     lastBox = box;
     apply();
