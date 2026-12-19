@@ -32,6 +32,7 @@ import { viewingBanner } from '../model/versions-model.ts';
 import { pageViewOptions, remoteBannerHidden, remoteNotice, resolvePageView, shortUrl } from '../model/wall-model.ts';
 import * as askBar from './feature-ask-bar.ts';
 import { askBarFor } from './feature-ask-bar.ts';
+import * as references from './feature-references.ts';
 import * as buildStrip from './feature-build-strip.ts';
 import * as checks from './feature-checks.ts';
 import * as directions from './feature-directions.ts';
@@ -50,6 +51,7 @@ import { mountPresent, type PresentHandle } from '../present/present-view.ts';
 import { createPictureExports, type PictureExports } from '../export/picture-exports.ts';
 import { createDesignHandoff, type DesignHandoff } from '../handoff/design-handoff.ts';
 import { wallShowAt } from '../model/export-sheet-model.ts';
+import { REFS_COPY } from '../model/references-model.ts';
 
 export type DesignViewOptions = {
   slug: string;
@@ -171,6 +173,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
     }, 500);
     // "Keep this one" presses from the wall's direction rows go to the directions feature (seam S9).
     const keepListeners = createListeners<[DirectionKeepPress]>();
+    const dragFilesListeners = createListeners();
 
     const zoomLabel = btn({ label: '100%', variant: 'ghost', size: 'xs', title: 'Reset zoom to 100%', onClick: () => wall.zoomReset() });
     zoomLabel.el.classList.add('dc-zoom-label');
@@ -185,6 +188,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       compactActions: h('div', { class: 'dc-compact-actions' }),
       tweaksSlot: h('span', { class: 'dc-tweaks-slot' }),
       railTools: h('span', { class: 'dc-rail-tools' }),
+      referencesSlot: h('span', { class: 'dc-references-slot' }),
     };
     // Set once the drawers exist; on a narrow page the dock is laid over the wall (styles.css).
     let dockEl: HTMLElement | null = null;
@@ -243,6 +247,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
           savePrefs(wall.getCamera());
         },
         onKeepDirection: keepListeners.emit,
+        onDragFiles: dragFilesListeners.emit,
         onScale: (next) => zoomLabel.set({ label: zoomPercent(next) }),
         onCameraSettled: (camera) => savePrefs(camera),
         ...commentHandlers,
@@ -497,6 +502,9 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         case 'tweaks':
           toggleDrawer('tweaks');
           return;
+        case 'references':
+          toggleDrawer('references');
+          return;
         case 'ask-tweaks': {
           // Words for the ask bar, not sent: the user adds what they want and presses Send.
           const bar = askBarFor(wall);
@@ -513,6 +521,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
           return;
         case 'png':
         case 'pdf':
+        case 'pptx':
           pictures.pick(id);
           return;
         case 'handoff':
@@ -550,7 +559,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         else if (id === 'html') {
           if (isPage) void doExport('html');
           else pickScreenThenExport(exportMenu.el);
-        } else if (id === 'png' || id === 'pdf') pictures.pick(id);
+        } else if (id === 'png' || id === 'pdf' || id === 'pptx') pictures.pick(id);
         else if (id === 'handoff') handoff.open();
       },
     );
@@ -610,7 +619,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         h('div', { class: 'dc-toolbar-group' }, back.el, titleInput),
         h('div', { class: 'dc-toolbar-group' }, viewportHost, commentMode.el, presentGroup, handoffSlot),
         slots.statusSlot,
-        h('div', { class: 'dc-toolbar-group' }, commentsButton.el, slots.tweaksSlot, versionsButton.el, exportMenu.el, copyMenu.el, chatButton.el, moreButton),
+        h('div', { class: 'dc-toolbar-group' }, commentsButton.el, slots.referencesSlot, slots.tweaksSlot, versionsButton.el, exportMenu.el, copyMenu.el, chatButton.el, moreButton),
       );
     } else {
       toolbar = h(
@@ -619,7 +628,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         h('div', { class: 'dc-toolbar-group' }, back.el, titleInput),
         h('div', { class: 'dc-toolbar-group' }, modeHost, pinsToggle.el, chipHost, zoomGroup, presentGroup, handoffSlot),
         slots.statusSlot,
-        h('div', { class: 'dc-toolbar-group' }, commentsButton.el, slots.tweaksSlot, versionsButton.el, exportMenu.el, chatButton.el, moreButton),
+        h('div', { class: 'dc-toolbar-group' }, commentsButton.el, slots.referencesSlot, slots.tweaksSlot, versionsButton.el, exportMenu.el, chatButton.el, moreButton),
       );
     }
 
@@ -639,6 +648,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       selectedScreen: () => wall.selectedScreen(),
       // The whole-wall picture is laid out with the Show at sizes this wall is showing.
       showAt: () => wallShowAt({ directionViewport, flowViewport, rowViewport }),
+      // Only a size the person chose for Present: the rail's own default (a phone size) is not a choice to follow.
+      presentViewport: () => (presentRaw === undefined || presentRaw === null ? null : (presentChoice()?.viewport ?? null)),
       // "Run check" after nothing could be rendered opens the Checks badge, where the check runs.
       onRunCheck: () => el.querySelector<HTMLElement>('.dc-checks-badge')?.click(),
       focusWall: () => wall.focus(),
@@ -802,7 +813,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       current.stop?.();
     };
     // Tweaks fills its own sheet (feature-tweaks.ts registers the filler); the view only opens it.
-    let tweaksFill: ((sheet: SheetHandle) => DrawerContent) | null = null;
+    const fills: Partial<Record<'tweaks' | 'references', (sheet: SheetHandle) => DrawerContent>> = {};
     const closeDrawer = (): void => {
       const current = drawer;
       drawer = null;
@@ -820,14 +831,14 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         closeDrawer();
         return;
       }
-      if (kind === 'tweaks' && !tweaksFill) return;
+      if ((kind === 'tweaks' || kind === 'references') && !fills[kind]) return;
       if (drawer) {
         const previous = drawer;
         drawer = null;
         release(previous);
         previous.sheet.close();
       }
-      const title = kind === 'comments' ? 'Comments' : kind === 'versions' ? 'Versions' : TWEAKS_TITLE;
+      const title = kind === 'comments' ? 'Comments' : kind === 'versions' ? 'Versions' : kind === 'references' ? REFS_COPY.title : TWEAKS_TITLE;
       // The rail's Tweaks is a bottom sheet with the wall live above it when the rail is tall enough; Comments and Versions stay full height.
       const variant: SheetVariant = !compact ? 'dock' : kind === 'tweaks' ? tweaksSheetVariant(options.actions.host.clientHeight) : 'full';
       const sheet = openSheet(compact ? options.actions.host : dock, {
@@ -848,7 +859,9 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       });
       let handle: CommentsHandle | VersionsHandle | DrawerContent;
       if (kind === 'tweaks') {
-        handle = (tweaksFill ?? ((): DrawerContent => ({ dispose: () => undefined })))(sheet);
+        handle = (fills.tweaks ?? ((): DrawerContent => ({ dispose: () => undefined })))(sheet);
+      } else if (kind === 'references') {
+        handle = (fills.references ?? ((): DrawerContent => ({ dispose: () => undefined })))(sheet);
       } else if (kind === 'comments') {
         const comments = mountComments({
           slug,
@@ -978,18 +991,19 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         toggle: toggleDrawer,
         active: () => drawer?.kind ?? null,
         onChange: drawerListeners.add,
-        register: (_kind, fill) => {
-          tweaksFill = fill;
+        register: (kind, fill) => {
+          fills[kind] = fill;
           return () => {
-            if (tweaksFill !== fill) return;
-            tweaksFill = null;
-            if (drawer?.kind === 'tweaks') closeDrawer();
+            if (fills[kind] !== fill) return;
+            delete fills[kind];
+            if (drawer?.kind === kind) closeDrawer();
           };
         },
         close: closeDrawer,
         isBottomSheet: () => drawer?.sheet.el.dataset.variant === 'bottom',
       },
       onKeepDirection: keepListeners.add,
+      onDragFiles: dragFilesListeners.add,
       onBeforeLeave: (guard) => {
         leaveGuards.push(guard);
         return () => {
@@ -1031,6 +1045,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       mountFeature('directions', directions.mount),
       // After the build strip (its phase is the panel's agent-working hint), the ask bar (Send goes quiet while the panel is open) and Edit text (they share one undo slot).
       mountFeature('tweaks', tweaks.mount),
+      mountFeature('references', references.mount),
       // Last: the notices it shows land after the ones the other features raise (their order is fixed by the notices region).
       mountFeature('saved page data', pageData.mount),
     ];

@@ -49,7 +49,10 @@ const DESIGNS = 'C:\\Users\\you\\Documents\\Designs';
 /** Phase 3 WP-J: a handoff job's steps are its pictures plus one for the files, as the service counts them. */
 const HANDOFF_LABEL = (done: number, total: number): string => (done < total - 1 ? `Preparing handoff: picture ${done + 1} of ${total - 1}` : 'Preparing handoff: writing the files');
 
-export const createFakeExports = (deps: { design: (slug: string) => DesignJson; written: (slug: string, screen: string) => boolean; setChrome: (path: string | null) => void }): FakeExports => {
+/** Phase 3 WP-H: a picture a capture saved goes into the design's references (fake-references.ts). */
+export type CapturedPicture = (slug: string, name: string, url: string, width: number, bytes: number) => string;
+
+export const createFakeExports = (deps: { design: (slug: string) => DesignJson; written: (slug: string, screen: string) => boolean; setChrome: (path: string | null) => void; captured?: CapturedPicture }): FakeExports => {
   const jobs = new Map<string, { view: ExportJobView; body: ExportJobBody; end: FakeExportEnd }>();
   const started: ExportJobBody[] = [];
   const names = new Set<string>();
@@ -86,7 +89,7 @@ export const createFakeExports = (deps: { design: (slug: string) => DesignJson; 
       browser: refusal === 'no-browser' ? 'missing' : 'ready',
       artboards: boards,
       files: boards === 0 ? 0 : 1,
-      pages: body.kind === 'pdf' ? boards : 0,
+      pages: body.kind === 'pdf' || body.kind === 'pptx' ? boards : 0,
       estimateBytes,
       refusal: reason,
       skipped: { unwritten, missingSize: [] },
@@ -99,7 +102,9 @@ export const createFakeExports = (deps: { design: (slug: string) => DesignJson; 
     const base =
       body.kind === 'handoff'
         ? `${job.slug}-handoff.zip`
-        : body.kind === 'wall'
+        : body.kind === 'pptx'
+          ? `${job.slug}${version}.pptx`
+          : body.kind === 'wall'
         ? `${job.slug}${version}-wall.png`
         : body.kind === 'pdf'
           ? `${job.slug}${version}.pdf`
@@ -119,9 +124,35 @@ export const createFakeExports = (deps: { design: (slug: string) => DesignJson; 
     if (held || (entry.view.state !== 'running' && entry.view.state !== 'queued')) return;
     const total = entry.view.progress.total;
     const done = entry.view.progress.done + 1;
-    const noun = entry.view.kind === 'pdf' ? 'pages' : 'pictures';
+    const noun = entry.view.kind === 'pdf' ? 'pages' : entry.view.kind === 'pptx' ? 'slides' : 'pictures';
     if (done < total) {
       entry.view = { ...entry.view, state: 'running', progress: { done, total, label: entry.body.kind === 'handoff' ? HANDOFF_LABEL(done, total) : `Exporting ${done + 1} of ${total} ${noun}` } };
+      return;
+    }
+    if (entry.body.kind === 'capture') {
+      const finished = new Date().toISOString();
+      const address = new URL(entry.body.options.url);
+      const host = address.hostname.replace(/[^a-z0-9.-]/gi, '-');
+      const fail = (error: string): void => {
+        entry.view = { ...entry.view, state: 'failed', error, finished };
+      };
+      if (host.startsWith('timeout.')) return fail(`Couldn't capture ${entry.body.options.url}: it took too long.`);
+      if (host.startsWith('empty.')) return fail('The page was empty, so nothing was captured.');
+      if (host.startsWith('notfound.')) return fail(`Couldn't find ${address.host}.`);
+      if (host.startsWith('refused.')) return fail(`${address.host} refused the connection.`);
+      if (host.startsWith('cert.')) return fail("The site's certificate isn't valid, so it wasn't captured.");
+      if (entry.end === 'deleted') return fail('This design was deleted while capturing.');
+      const sizes = entry.body.options.sizes === 'design' ? deps.design(entry.view.slug).viewports : [{ label: '', width: 1280 }];
+      const failedSize = entry.end === 'partial' && sizes.length > 1 ? sizes.at(-1) : undefined;
+      const made = sizes.filter((size) => size !== failedSize);
+      const saved = made.map((size) => deps.captured?.(entry.view.slug, size.label === '' ? `${host}.png` : `${host}-${size.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`, address.href, size.width, 380_000 + size.width * 40) ?? `${host}.png`);
+      entry.view = {
+        ...entry.view,
+        state: 'done',
+        progress: { done: total, total, label: 'Captured' },
+        result: { path: saved[0] ?? null, bytes: made.length * 420_000, failed: failedSize ? [{ screen: address.host, viewport: failedSize.label, reason: 'It took longer than 20 seconds to draw.' }] : [], notes: [] },
+        finished,
+      };
       return;
     }
     if (entry.body.kind === 'handoff') {
@@ -167,7 +198,7 @@ export const createFakeExports = (deps: { design: (slug: string) => DesignJson; 
         };
         return;
       default: {
-        const notes = entry.view.kind === 'wall' ? ['Saved at 32% so the whole wall fits.'] : entry.end === 'notes' ? ["Files from the internet aren't in the export: fonts.example.com/inter.css."] : [];
+        const notes = entry.view.kind === 'pptx' ? ["Slides are pictures of each screen. Text isn't editable in PowerPoint."] : entry.view.kind === 'wall' ? ['Saved at 32% so the whole wall fits.'] : entry.end === 'notes' ? ["Files from the internet aren't in the export: fonts.example.com/inter.css."] : [];
         entry.view = { ...entry.view, state: 'done', progress: { done: total, total, label: `Exported ${total} of ${total}` }, result: { path, bytes: total * 900_000, failed: [], notes }, finished };
       }
     }
@@ -181,7 +212,21 @@ export const createFakeExports = (deps: { design: (slug: string) => DesignJson; 
       },
       'POST /export-jobs': ({ body }) => {
         const design = deps.design(body.slug);
-        if ([...jobs.values()].some((job) => job.view.slug === body.slug && (job.view.state === 'queued' || job.view.state === 'running'))) throw new ServiceError('conflict', 'An export of this design is already running.');
+        const isCapture = body.kind === 'capture';
+        // A capture has its own lane: one at a time per design, never behind an export.
+        if ([...jobs.values()].some((job) => job.view.slug === body.slug && (job.view.kind === 'capture') === isCapture && (job.view.state === 'queued' || job.view.state === 'running'))) {
+          throw new ServiceError('conflict', isCapture ? 'A capture of this design is already running.' : 'An export of this design is already running.');
+        }
+        if (body.kind === 'capture') {
+          if (refusal === 'no-browser') throw new ServiceError('invalid', NO_BROWSER);
+          started.push(structuredClone(body));
+          counter += 1;
+          const total = body.options.sizes === 'design' ? design.viewports.length : 1;
+          const view: ExportJobView = { id: `j_fake${counter.toString().padStart(8, '0')}`, kind: 'capture', slug: body.slug, title: body.options.url, state: 'running', progress: { done: 0, total, label: `Capturing 1 of ${total}` }, result: null, error: null, started: new Date().toISOString(), finished: null };
+          jobs.set(view.id, { view, body: structuredClone(body), end: nextEnd });
+          nextEnd = 'done';
+          return { job: structuredClone(view) };
+        }
         if (body.kind === 'handoff') {
           // Phase 3 WP-J: Chrome missing does not refuse a handoff; the bundle is made without pictures (a note says so).
           const written = design.kind === 'page' ? 1 : design.screens.filter((screen) => deps.written(body.slug, screen.id)).length;
@@ -194,7 +239,6 @@ export const createFakeExports = (deps: { design: (slug: string) => DesignJson; 
           nextEnd = 'done';
           return { job: structuredClone(view) };
         }
-        if (body.kind === 'capture' || body.kind === 'pptx') throw new ServiceError('invalid', "This kind of export isn't available here.");
         const planned = plan(body.slug, body);
         if (planned.refusal) throw new ServiceError('invalid', planned.refusal.message);
         started.push(structuredClone(body));
@@ -206,7 +250,7 @@ export const createFakeExports = (deps: { design: (slug: string) => DesignJson; 
           slug: body.slug,
           title: design.title,
           state: 'running',
-          progress: { done: 0, total, label: `Exporting 1 of ${total} ${body.kind === 'pdf' ? 'pages' : 'pictures'}` },
+          progress: { done: 0, total, label: `Exporting 1 of ${total} ${body.kind === 'pdf' ? 'pages' : body.kind === 'pptx' ? 'slides' : 'pictures'}` },
           result: null,
           error: null,
           started: new Date().toISOString(),

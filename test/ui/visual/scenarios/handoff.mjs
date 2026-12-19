@@ -87,7 +87,7 @@ export const run = async (helpers) => {
       await openMore();
       const labels = await menuLabels();
       check(labels.includes('Hand off…'), `${tag}: More actions has Hand off… (${labels})`);
-      if (!phone) check(labels.includes('Export PDF…|Hand off…'), `${tag}: right after the picture exports`);
+      if (!phone) check(labels.includes('Export PDF…|Export slides…|Hand off…'), `${tag}: right after the picture exports`);
     }
     await p.shot(`${tag}-1-entry`);
     await p.key('Escape', { focus: MENU });

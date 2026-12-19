@@ -40,7 +40,7 @@ const finish = (entry: Entry): void => {
   entry.timer = undefined;
   if (watched(entry.job.slug)) return;
   // Nobody is looking at this design: say it in a host toast, once. A handoff says how it ended itself (src/ui/handoff).
-  if (entry.seen || entry.job.kind === 'handoff') return;
+  if (entry.seen || entry.job.kind === 'handoff' || entry.job.kind === 'capture') return;
   const said = finishedToast(entry.job);
   if (said === null) return;
   entry.seen = true;
@@ -90,9 +90,10 @@ const track = (job: ExportJobView, body: ExportJobBody | null): Entry => {
 /**
  * The newest job of a design that a viewer should show: running or queued first, else a finished one not seen yet.
  * Not a handoff: its progress and result are the handoff notice's (src/ui/handoff/design-handoff.ts).
+ * Not a capture either: it reports in the References drawer, or its own notice when that is closed (src/ui/capture).
  */
 export const currentJob = (slug: string): TrackedState | null => {
-  const mine = [...entries.values()].filter((entry) => entry.job.slug === slug && entry.job.kind !== 'handoff');
+  const mine = [...entries.values()].filter((entry) => entry.job.slug === slug && entry.job.kind !== 'handoff' && entry.job.kind !== 'capture');
   const running = mine.find((entry) => active(entry.job) && !entry.lost);
   if (running) return running;
   const unseen = mine.filter((entry) => !entry.seen).sort((a, b) => b.job.started.localeCompare(a.job.started));
@@ -103,7 +104,8 @@ export const currentJob = (slug: string): TrackedState | null => {
 export const trackedJob = (id: string): TrackedState | null => entries.get(id) ?? null;
 
 /** True while this design has a job queued or running. */
-export const isBusy = (slug: string): boolean => [...entries.values()].some((entry) => entry.job.slug === slug && active(entry.job) && !entry.lost);
+/** A capture has its own lane in the service, so it does not make an export wait. */
+export const isBusy = (slug: string): boolean => [...entries.values()].some((entry) => entry.job.slug === slug && entry.job.kind !== 'capture' && active(entry.job) && !entry.lost);
 
 /** The body that started this job here, for "Export again"; null for a job found in the list. */
 export const bodyOf = (id: string): ExportJobBody | null => entries.get(id)?.body ?? null;

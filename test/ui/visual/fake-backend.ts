@@ -478,6 +478,7 @@ export const createFakeBackend = (): FakeBackend => {
   const exportJobs: FakeExports = createFakeExports({
     design: (slug) => get(slug).design,
     written: (slug, screen) => get(slug).written.has(screen),
+    captured: (slug, name, url, width, bytes) => references.hooks.addCaptured(slug, name, url, width, bytes),
     setChrome: (path) => {
       chromePath = path;
     },
@@ -934,7 +935,7 @@ export const createFakeBackend = (): FakeBackend => {
     ...exportJobs.handlers,
     // Hand off to a coding chat (Phase 3 AD-12): the sheet's state and the chat record, in fake-handoff.ts.
     ...handoff.handlers,
-    // References (Phase 3 AD-15), in memory, in fake-references.ts. The binary upload door is the systems fake's.
+    // References and the binary upload door (Phase 3 AD-15), in memory, in fake-references.ts.
     ...references.handlers,
     ...folderBook.handlers,
     ...systemBook.handlers,

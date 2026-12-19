@@ -44,6 +44,8 @@ export type WallOptions = {
   /** Play mode asked to open an external URL; the page confirms with the user. */
   onExternal: (url: string) => void;
   onNotice: (message: string) => void;
+  /** A file drag is over a design frame (the bridge's `drag-files`): the viewer raises its drop layer (Phase 3 AD-15). */
+  onDragFiles?: () => void;
   /** Anchor resolution finished or a frame changed state: detached pins and remote references may have changed. */
   onStatus: () => void;
   /**

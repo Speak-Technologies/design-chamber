@@ -8,6 +8,8 @@ import type { MenuEntry } from '../components/kit.ts';
 import { fileSize, plural } from './format.ts';
 
 export type PictureKind = 'png' | 'pdf';
+/** What the sheet can be opened for: the two picture files, or the slides (PPTX, canvas only). */
+export type SheetKind = PictureKind | 'pptx';
 /** `wall`: one picture of the whole wall (PNG, canvas only); `screen`: the screen the sheet was opened for. */
 export type WhatChoice = 'all' | 'screen' | 'wall';
 
@@ -21,14 +23,20 @@ export type ExportChoices = {
   scale: 1 | 2;
   /** B14-2: PDF only, off by default. */
   includeComments: boolean;
+  /** Slides only: the one size the deck is made at (a viewport id); null until the design's sizes are known. */
+  slideSize: string | null;
+  /** Slides only: also the alternate directions after each screen. Off by default. */
+  includeDirections: boolean;
+  /** Slides only: the screen's title and description go in each slide's speaker notes. On by default. */
+  notes: boolean;
 };
 
 /** What the sheet remembers per design (view state in host storage, never design.json). */
-export type RememberedExport = { what: 'all' | 'wall'; off: string[]; length: ExportLength; scale: 1 | 2; includeComments: boolean };
+export type RememberedExport = { what: 'all' | 'wall'; off: string[]; length: ExportLength; scale: 1 | 2; includeComments: boolean; slideSize: string | null; includeDirections: boolean; notes: boolean };
 
 export const exportStorageKey = (slug: string): string => `export:${slug}`;
 
-export const EXPORT_DEFAULTS: RememberedExport = { what: 'all', off: [], length: 'full', scale: 2, includeComments: false };
+export const EXPORT_DEFAULTS: RememberedExport = { what: 'all', off: [], length: 'full', scale: 2, includeComments: false, slideSize: null, includeDirections: false, notes: true };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -41,6 +49,9 @@ export const readRememberedExport = (raw: unknown): RememberedExport => {
     length: raw.length === 'visible' ? 'visible' : 'full',
     scale: raw.scale === 1 ? 1 : 2,
     includeComments: raw.includeComments === true,
+    slideSize: typeof raw.slideSize === 'string' && raw.slideSize !== '' ? raw.slideSize : null,
+    includeDirections: raw.includeDirections === true,
+    notes: raw.notes !== false,
   };
 };
 
@@ -51,14 +62,27 @@ export const rememberedOf = (choices: ExportChoices, previous: RememberedExport)
   length: choices.length,
   scale: choices.scale,
   includeComments: choices.includeComments,
+  slideSize: choices.slideSize,
+  includeDirections: choices.includeDirections,
+  notes: choices.notes,
 });
 
 export type SheetContext = {
-  kind: PictureKind;
+  kind: SheetKind;
   isPage: boolean;
   viewports: readonly Viewport[];
   /** The screen to preselect (opened from a board's ⋯, or a screen is selected on the wall). */
   screen: string | null;
+  /** Slides: the size Present was last used at, the deck's default when nothing was chosen before. */
+  presentViewport?: string | null;
+};
+
+/** The size a deck starts at: the one chosen last time, else the Present size, else the first; null when the design has no sizes. */
+export const initialSlideSize = (viewports: readonly Viewport[], remembered: string | null, presentViewport: string | null | undefined): string | null => {
+  const has = (id: string | null | undefined): id is string => id !== null && id !== undefined && viewports.some((viewport) => viewport.id === id);
+  if (has(remembered)) return remembered;
+  if (has(presentViewport)) return presentViewport;
+  return viewports[0]?.id ?? null;
 };
 
 /** The sheet's first choices: the remembered ones, checked against the sizes the design has now. */
@@ -67,7 +91,17 @@ export const initialChoices = (context: SheetContext, remembered: RememberedExpo
   let off = remembered.off.filter((id) => ids.has(id));
   if (off.length >= ids.size) off = [];
   const what: WhatChoice = context.isPage ? 'all' : context.screen !== null ? 'screen' : remembered.what === 'wall' && context.kind === 'png' ? 'wall' : 'all';
-  return { what, screen: context.isPage ? null : context.screen, off, length: remembered.length, scale: remembered.scale, includeComments: remembered.includeComments };
+  return {
+    what,
+    screen: context.isPage ? null : context.screen,
+    off,
+    length: remembered.length,
+    scale: remembered.scale,
+    includeComments: remembered.includeComments,
+    slideSize: initialSlideSize(context.viewports, remembered.slideSize, context.presentViewport),
+    includeDirections: remembered.includeDirections,
+    notes: remembered.notes,
+  };
 };
 
 export type WhatOption = { id: WhatChoice; label: string; hint: string | null; disabled: boolean };
@@ -81,14 +115,23 @@ export type SheetLayout = {
   length: boolean;
   scale: boolean;
   comments: boolean;
+  /** Slides: the Size choice, and the two switches. Null for the pictures and the PDF. */
+  slides: { sizes: Array<{ id: string; label: string; detail: string }>; size: string | null; note: string } | null;
   /** The primary button's words. */
   action: string;
 };
+
+/** The sheet says this before the export, so nobody opens the deck expecting text they can edit (the saved notice repeats it). */
+export const SLIDES_PICTURES_NOTE = 'Slides are pictures of each screen. Text isn’t editable in PowerPoint.';
 
 export const SCREEN_HINT_NONE = 'Select a screen on the wall first.';
 
 export const sheetLayout = (context: SheetContext & { screenTitle: string | null; version: number | null }, choices: ExportChoices): SheetLayout => {
   const of = context.version === null ? '' : ` of v${context.version}`;
+  if (context.kind === 'pptx') {
+    const sizes = context.viewports.map((viewport) => ({ id: viewport.id, label: viewport.label, detail: `${viewport.width} × ${viewport.height}` }));
+    return { title: 'Export slides', what: null, sizes: null, length: false, scale: false, comments: false, slides: { sizes, size: choices.slideSize, note: SLIDES_PICTURES_NOTE }, action: 'Export slides' };
+  }
   const title = context.kind === 'png' ? `Export pictures${of}` : `Export PDF${of}`;
   const what: WhatOption[] | null = context.isPage
     ? null
@@ -105,12 +148,14 @@ export const sheetLayout = (context: SheetContext & { screenTitle: string | null
     length: !wall,
     scale: context.kind === 'png' && !wall,
     comments: context.kind === 'pdf',
+    slides: null,
     action: context.kind === 'png' ? 'Export pictures' : 'Export PDF',
   };
 };
 
 /** Why the choices cannot be exported as they are, said next to the problem; null when they can. */
-export const choicesProblem = (choices: ExportChoices, viewports: readonly Viewport[]): string | null => {
+export const choicesProblem = (choices: ExportChoices, viewports: readonly Viewport[], kind: SheetKind = 'png'): string | null => {
+  if (kind === 'pptx') return choices.slideSize !== null && viewports.some((viewport) => viewport.id === choices.slideSize) ? null : 'Pick the size for the slides.';
   if (choices.what === 'screen' && choices.screen === null) return SCREEN_HINT_NONE;
   if (choices.what !== 'wall' && viewports.every((viewport) => choices.off.includes(viewport.id))) return 'Tick at least one size.';
   return null;
@@ -136,7 +181,8 @@ export const wallShowAt = (saved: { directionViewport: Readonly<Record<string, s
 };
 
 /** The request for these choices. `version` (B14-3) exports a saved version, "v12"; `showAt` lays the whole wall out as the user sees it. */
-export const exportBodyOf = (input: { kind: PictureKind; slug: string; viewports: readonly Viewport[]; version: string | null; showAt?: WallShowAt | null }, choices: ExportChoices): ExportPlanBody => {
+export const exportBodyOf = (input: { kind: SheetKind; slug: string; viewports: readonly Viewport[]; version: string | null; showAt?: WallShowAt | null }, choices: ExportChoices): ExportPlanBody => {
+  if (input.kind === 'pptx') return { kind: 'pptx', slug: input.slug, options: { viewport: choices.slideSize ?? input.viewports[0]?.id ?? '', includeDirections: choices.includeDirections, notes: choices.notes } };
   const version = input.version === null ? {} : { version: input.version };
   if (input.kind === 'png' && choices.what === 'wall') return { kind: 'wall', slug: input.slug, ...version, ...(input.showAt ? { showAt: input.showAt } : {}) };
   const what = choices.what === 'screen' && choices.screen !== null ? { scope: 'screens' as const, screens: [choices.screen] } : { scope: 'all' as const };
@@ -157,8 +203,15 @@ export const oneClickBody = (input: { kind: PictureKind; slug: string; screen: s
 const about = (bytes: number, locale: string): string => `about ${fileSize(bytes, locale)}`;
 
 /** The summary under the choices: "12 pictures in one ZIP, about 8 MB", "1 PDF, 12 pages, about 9 MB". The refusal's own sentence when there is one. */
-export const summaryLine = (kind: PictureKind, choices: ExportChoices, plan: ExportPlanResponse, locale: string): string => {
+export const summaryLine = (kind: SheetKind, choices: ExportChoices, plan: ExportPlanResponse, locale: string, viewports: readonly Viewport[] = []): string => {
   if (plan.refusal) return plan.refusal.message;
+  if (kind === 'pptx') {
+    const size = viewports.find((viewport) => viewport.id === choices.slideSize);
+    const at = size ? ` at ${size.label} (${size.width} × ${size.height})` : '';
+    // A phone size makes a tall slide: say so, so the shape is no surprise in PowerPoint.
+    const tall = size !== undefined && size.height > size.width ? '. The slides are tall.' : '';
+    return `${plural(plan.pages, 'slide')}${at}${tall}`;
+  }
   if (kind === 'png' && choices.what === 'wall') {
     const scale = plan.wallScale !== undefined && plan.wallScale < 1 ? `, at ${Math.max(1, Math.round(plan.wallScale * 100))}% so it fits` : '';
     return `1 picture of the whole wall, ${about(plan.estimateBytes, locale)}${scale}`;
@@ -167,11 +220,17 @@ export const summaryLine = (kind: PictureKind, choices: ExportChoices, plan: Exp
   return plan.artboards === 1 ? `1 picture, ${about(plan.estimateBytes, locale)}` : `${plural(plan.artboards, 'picture')} in one ZIP, ${about(plan.estimateBytes, locale)}`;
 };
 
-/** What the export leaves out, one line each; empty when nothing is. */
-export const skippedLines = (plan: ExportPlanResponse): string[] => [
-  ...(plan.skipped.unwritten.length > 0 ? [`Not written yet, so left out: ${listOf(plan.skipped.unwritten)}.`] : []),
-  ...(plan.skipped.missingSize.length > 0 ? [`Not made at every size you ticked, so left out there: ${listOf(plan.skipped.missingSize)}.`] : []),
-];
+/**
+ * What the export leaves out, one line each; empty when nothing is. For slides the service names a screen that is not
+ * made at the chosen size as "Title, Size"; the size is named by the summary line, so only the titles are listed here.
+ */
+export const skippedLines = (plan: ExportPlanResponse, kind: SheetKind = 'png', sizeLabel: string | null = null): string[] => {
+  const missing = kind === 'pptx' ? plan.skipped.missingSize.map((entry) => (sizeLabel !== null && entry.endsWith(`, ${sizeLabel}`) ? entry.slice(0, -(sizeLabel.length + 2)) : entry)) : plan.skipped.missingSize;
+  return [
+    ...(plan.skipped.unwritten.length > 0 ? [`Not written yet, so left out: ${listOf(plan.skipped.unwritten)}.`] : []),
+    ...(missing.length > 0 ? [kind === 'pptx' ? `Not made at ${sizeLabel ?? 'this size'}, so left out: ${listOf(missing)}.` : `Not made at every size you ticked, so left out there: ${listOf(missing)}.`] : []),
+  ];
+};
 
 const LIST_SHOWN = 4;
 const listOf = (names: readonly string[]): string => (names.length <= LIST_SHOWN ? names.join(', ') : `${names.slice(0, LIST_SHOWN).join(', ')} and ${names.length - LIST_SHOWN} more`);
@@ -209,8 +268,9 @@ export const pictureEntries = (input: PictureEntriesInput, where: 'menu' | 'rail
   const hint = input.viewing ? CURRENT_DESIGN_HINT : undefined;
   const png = where === 'menu' ? (input.isPage ? 'Picture (PNG)' : 'Pictures (PNG)') : input.isPage ? 'Export picture' : 'Export pictures';
   const pdf = where === 'menu' ? 'PDF' : 'Export PDF';
-  const entry = (id: PictureKind, label: string): MenuEntry => ({ id, label: dots ? `${label}…` : label, ...(hint ? { hint } : {}), ...(reason !== null ? { disabled: true, reason } : {}) });
-  return [entry('png', png), entry('pdf', pdf)];
+  const entry = (id: SheetKind, label: string, withDots: boolean = dots): MenuEntry => ({ id, label: withDots ? `${label}…` : label, ...(hint ? { hint } : {}), ...(reason !== null ? { disabled: true, reason } : {}) });
+  // Slides come from the screens of a canvas, so a page has no such entry; the sheet always opens (a size to pick), hence the dots.
+  return [entry('png', png), entry('pdf', pdf), ...(input.isPage ? [] : [entry('pptx', where === 'menu' ? 'Slides (PPTX)' : 'Export slides', true)])];
 };
 
 /** The full-screen page's Export menu (page and canvas): the two downloads, then the pictures. */

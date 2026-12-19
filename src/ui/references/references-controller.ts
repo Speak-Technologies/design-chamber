@@ -242,7 +242,8 @@ export const createReferencesController = (options: RefsOptions): ReferencesCont
   };
 
   const remove = async (name: string): Promise<void> => {
-    set({ problem: null });
+    // The last add's result is old news once the person does something else.
+    set({ problem: null, result: null });
     try {
       const answer = await client.call('POST /designs/:slug/references/remove', { params: { slug }, body: { name } });
       clearUndo();
@@ -259,7 +260,7 @@ export const createReferencesController = (options: RefsOptions): ReferencesCont
   const undo = async (): Promise<void> => {
     const pending = state.undo;
     if (pending === null) return;
-    set({ problem: null });
+    set({ problem: null, result: null });
     try {
       await client.call('POST /designs/:slug/references/undo', { params: { slug }, body: { undoId: pending.id } });
       clearUndo();

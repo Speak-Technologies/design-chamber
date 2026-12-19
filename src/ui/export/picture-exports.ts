@@ -8,7 +8,7 @@ import { errorText } from '../components/dom.ts';
 import type { MenuEntry } from '../components/kit.ts';
 import type { NoticesHandle } from '../components/notices.ts';
 import { store } from '../guest.ts';
-import { boardExportEntries, exportMenuEntries, oneClickBody, pictureEntries, pictureOffReason, type PictureEntriesInput, type PictureKind } from '../model/export-sheet-model.ts';
+import { boardExportEntries, exportMenuEntries, oneClickBody, pictureEntries, pictureOffReason, type PictureEntriesInput, type PictureKind, type SheetKind } from '../model/export-sheet-model.ts';
 import type { WallHandle } from '../wall/wall.ts';
 import { openExportSheet } from './export-sheet.ts';
 import { startExport } from './export-jobs.ts';
@@ -27,6 +27,8 @@ export type PictureExportsOptions = {
   selectedScreen: () => string | null;
   /** The wall's saved Show at choices for the whole-wall picture; null when there are none. */
   showAt: () => WallShowAt | null;
+  /** The size Present was last used at: the slides start there. */
+  presentViewport?: () => string | null;
   onRunCheck: () => void;
   focusWall: () => void;
 };
@@ -38,8 +40,8 @@ export type PictureExports = {
   railEntries: () => MenuEntry[];
   /** A board's ⋯ entries for this screen. */
   boardEntries: (screenId: string) => MenuEntry[];
-  /** An Export menu entry was picked (`png` or `pdf`): the sheet, or one click for a page with one size. */
-  pick: (kind: PictureKind) => void;
+  /** An Export menu entry was picked (`png`, `pdf` or `pptx`): the sheet, or one click for a page with one size. */
+  pick: (kind: SheetKind) => void;
   /** A board's entry: that screen at that size, in one click. */
   boardPick: (kind: PictureKind, screenId: string, viewportId: string) => void;
   /** B14-3: the sheet on a saved version's files. */
@@ -54,7 +56,9 @@ export const createPictureExports = (wall: WallHandle, options: PictureExportsOp
   const { slug } = options;
   // Whether a browser is set comes from Settings, read again on each open (it may have changed there); until it is
   // read, entries stay on and the sheet's plan says it.
-  void store.loadSettings().catch(() => undefined);
+  // After this tick: the store answers its subscribers at once, and the view's own subscriber builds the view again while it is
+  // still being built (every feature mounted twice, the first set never unmounted).
+  queueMicrotask(() => void store.loadSettings().catch(() => undefined));
   const browser = (): boolean | null => {
     const settings = store.getState().settings.data;
     return settings ? settings.chrome.path !== null : null;
@@ -75,7 +79,7 @@ export const createPictureExports = (wall: WallHandle, options: PictureExportsOp
     }
   };
 
-  const openSheet = (kind: PictureKind, version: { id: string; n: number } | null, screenId: string | null, onStarted: () => void = () => undefined): void => {
+  const openSheet = (kind: SheetKind, version: { id: string; n: number } | null, screenId: string | null, onStarted: () => void = () => undefined): void => {
     const screen = screenId === null ? null : design().screens.find((one) => one.id === screenId);
     openExportSheet({
       host: options.host,
@@ -87,11 +91,12 @@ export const createPictureExports = (wall: WallHandle, options: PictureExportsOp
       screen: screen ? { id: screen.id, title: screen.title } : null,
       version,
       showAt: options.showAt(),
+      presentViewport: options.presentViewport?.() ?? null,
       onStarted,
     });
   };
 
-  const pick = (kind: PictureKind): void => {
+  const pick = (kind: SheetKind): void => {
     const reason = pictureOffReason(entriesInput());
     if (reason !== null) {
       toast('info', reason);
@@ -99,7 +104,7 @@ export const createPictureExports = (wall: WallHandle, options: PictureExportsOp
     }
     const viewports = design().viewports;
     const only = viewports[0];
-    if (isPage() && viewports.length === 1 && only) {
+    if (kind !== 'pptx' && isPage() && viewports.length === 1 && only) {
       void run(oneClickBody({ kind, slug, screen: null, viewport: only.id }));
       return;
     }

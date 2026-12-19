@@ -109,6 +109,57 @@ beside it. Spec: `documentation/specs/phase-3-technical.md` AD-17; owner decisio
 - `POST /capture-check { url }` answers `ok`, `confirm-local` (ask first) or `refused` with its sentence, so the panel
   can say so before starting. It only looks the name up; no page is loaded.
 
+## In the viewer: the References drawer
+
+The same list, notes and capture are in the viewer of a design, so the user does not have to go through the chat's +
+menu. Entry points: the **References** button in the full-screen page's toolbar (with the count, "References · 3") and
+**References** in the rail's ⋯ menu (also on a phone). It opens a drawer like Versions: a dock beside the wall on the
+page, a full sheet on the rail and the phone. The drawer is a third kind next to Tweaks and Versions, so only one is open
+at a time.
+
+- **The list:** newest first, a small preview (or an icon for a PDF or text file), the name, "PNG · 88 KB", where a
+  captured picture came from ("captured from example.com/pricing, 1280 px wide"), and a note box ("What should the agent
+  take from this?"). A note saves when the box loses focus and says "Saved"; near the 500 character cap a counter shows
+  ("470 of 500"); Escape puts back what was saved. Words typed while a save is on its way stay in the box.
+- **Add files…** opens the browser's file picker. **Dropping files on the viewer** (anywhere on it, also over a design's
+  frame) shows a layer, "Drop to add as references to <design>", and adding them is the whole step. **Pasting a picture**
+  (Ctrl or Cmd V, nothing typed in a field) adds it as `pasted-<date>-<time>.png`; pasted text does nothing. A drop or
+  paste works with the drawer closed: the result shows as a quiet notice.
+- **What the answer says:** "Added 3 references", then a line for each file refused with the sentences above (a deck, a
+  wrong type, too large, past 50 files). The files that were fine are in. A refusal never loses the rest. If the whole
+  request fails, the message says so and nothing was added.
+- **Remove** takes the file out at once and shows "Removed logo.png" with **Undo** for 30 seconds ("That can't be undone
+  any more." after that).
+- **Tell the agent** (foot of the drawer, and on the quiet notice) only fills the ask bar with one sentence naming the
+  new and changed references and their notes. The user adds to it and presses Send; nothing is sent by this button. It is
+  off, with the reason beside it, while there is nothing to tell about.
+- **Room used:** "3 of 50 files, 170 KB of 100 MB" above the buttons.
+- **States:** a skeleton that matches the rows while the first read is on its way (a later change never shows it again,
+  so a note being typed does not jump), an empty state ("No references yet. Drop screenshots, logos or a PDF here, and
+  the agent reads them before its next change."), and an error that says what failed with **Try again** when the service
+  doesn't answer.
+
+### Capture a web page, in the drawer
+
+**Capture a web page…** (beside Add files…) opens a panel inside the drawer: a **Web address** field, with a size choice
+("One picture" or "One per size") when the design has more than one width. Steps: type the address, press **Capture
+page**, done; a page on this computer adds one question.
+
+1. Empty, spaces and other schemes are said at once, under the field, before anything is asked of the service ("Type
+   the web address to capture.", "A web address has no spaces.", "Only web addresses (http or https) can be captured.").
+2. The service checks the address (`POST /capture-check`). A refused one shows its sentence and the typed address stays.
+3. A page on this computer asks first: "This is a page on this computer, like your running app. Capture it?" with
+   **Capture it** and **Cancel**. Nothing starts before the answer.
+4. Running: "Capturing example.com…" with a progress bar (and "Picture 2 of 3" for several sizes) and **Cancel capture**
+   (pressed twice sends one cancel). The panel can be hidden; the same progress shows in the viewer's notice.
+5. Done: "Captured example.com", "The picture is in References." with **Show references** and **Capture another**.
+   Failed: "That page wasn't captured" with the service's sentence (the list above) and **Try again** with the address
+   kept. Cancelled: "Capture cancelled. Nothing was added."
+
+Capture is off, with "Needs Chrome, Edge or Chromium. Choose one in Settings, Browser for thumbnails.", while no browser
+is set; Add files stays on. A capture never blocks an export of the same design: it has its own lane in the service.
+The query part of an address is never shown back.
+
 ## The + menu dialog
 
 The chat's + menu lists Design Chamber. It opens a window where the user picks a design, drops or pastes files, adds

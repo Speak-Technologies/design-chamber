@@ -84,6 +84,9 @@ export const createFrameMessageHandler = (ctx: WallContext, deps: FrameMessageDe
       case 'open-external':
         options.onExternal(message.url);
         return;
+      case 'drag-files':
+        options.onDragFiles?.();
+        return;
       case 'wheel': {
         // A plain wheel reaches us only from Edit mode: it pans the wall, the same as a wheel over
         // the wall surface, so the design never scrolls under it. On a page there is no zoom; a

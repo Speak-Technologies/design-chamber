@@ -25,9 +25,11 @@ export type ViewSlots = {
   tweaksSlot: HTMLElement;
   /** Rail header row two, after the mode controls (it takes the free room, so a button here costs the title nothing). Detached on the full-screen page. */
   railTools: HTMLElement;
+  /** Full-screen toolbar, after Comments: the References button goes here (out of the layout while empty). */
+  referencesSlot: HTMLElement;
 };
 
-export type DrawerKind = 'comments' | 'versions' | 'tweaks';
+export type DrawerKind = 'comments' | 'versions' | 'tweaks' | 'references';
 
 /** What a feature puts in a drawer's sheet: the view opens the sheet, the feature fills it and tears it down. */
 export type DrawerContent = { dispose: () => void };
@@ -53,7 +55,7 @@ export type ViewContext = {
     toggle: (kind: DrawerKind) => void;
     active: () => DrawerKind | null;
     onChange: (listener: () => void) => () => void;
-    register: (kind: 'tweaks', fill: (sheet: SheetHandle) => DrawerContent) => () => void;
+    register: (kind: 'tweaks' | 'references', fill: (sheet: SheetHandle) => DrawerContent) => () => void;
     /** Close whichever drawer is open. */
     close: () => void;
     /** The open drawer is the rail's bottom sheet (wall visible above it). */
@@ -64,6 +66,8 @@ export type ViewContext = {
    * Returns the function that removes the guard.
    */
   onBeforeLeave: (guard: () => Promise<boolean>) => () => void;
+  /** A file drag is over a design frame (which never sees it in this document). Returns the unsubscribe function. */
+  onDragFiles: (listener: () => void) => () => void;
   /** "Keep this one" was pressed on a direction row's board (Phase 2 §6.3). Returns the unsubscribe function. */
   onKeepDirection: (listener: (press: DirectionKeepPress) => void) => () => void;
   /** The aria-live notices region (also a seam: transient notices, S7). */

@@ -8447,3 +8447,433 @@ button.dc-sp-value:focus-visible {
 [data-dc-form='phone'] .dc-handoff-notice .oc-sdk-btn {
   min-height: 44px;
 }
+
+/* ===== Phase 3: references, drop layer and web page capture (WP-F, WP-H; AD-15, AD-17) ===== */
+/* The page toolbar's References button goes in a slot that takes no room while it is empty. */
+.dc-references-slot {
+  display: contents;
+}
+.dc-references-slot:empty {
+  display: none;
+}
+
+.dc-refs {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--dc-s3);
+  min-width: 0;
+  min-height: 0;
+}
+.dc-sheet[data-variant='dock'] .dc-refs {
+  padding: var(--dc-s2) var(--dc-s4) var(--dc-s4);
+  overflow: auto;
+}
+.dc-refs-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+}
+.dc-refs-lede,
+.dc-refs-used,
+.dc-refs-reason {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+.dc-refs-used:empty,
+.dc-refs-reason[hidden] {
+  display: none;
+}
+.dc-refs-reason {
+  color: var(--dc-warning-text);
+}
+.dc-refs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s2);
+}
+.dc-refs-status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+}
+.dc-refs-status:empty {
+  display: none;
+}
+.dc-refs-lines {
+  margin: 0;
+  padding-left: var(--dc-s4);
+}
+.dc-refs-adding {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  padding: var(--dc-s3);
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+}
+.dc-refs-adding-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dc-s2);
+}
+.dc-refs-adding-line {
+  font-size: 0.8125rem;
+}
+.dc-refs-bar {
+  height: 4px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--oc-border) 70%, transparent);
+  overflow: hidden;
+}
+.dc-refs-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--oc-primary);
+  transition: width 160ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-refs-bar > span {
+    transition: none;
+  }
+}
+
+.dc-refs-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s3);
+  min-width: 0;
+}
+.dc-refs-ul {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-ref {
+  display: flex;
+  gap: var(--dc-s3);
+  padding: var(--dc-s3) 0;
+  border-top: 1px solid var(--dc-hair);
+  min-width: 0;
+}
+.dc-ref:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.dc-ref-thumb {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+  background: var(--oc-elevated);
+  color: var(--oc-muted);
+  overflow: hidden;
+}
+.dc-ref-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.dc-ref-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  min-width: 0;
+}
+.dc-ref-line {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-width: 0;
+}
+.dc-ref-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-ref-meta {
+  overflow: hidden;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-ref .dc-ref-note.oc-sdk-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  padding: var(--dc-s1) var(--dc-s2);
+  font-family: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  resize: none;
+}
+.dc-ref-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--dc-s2);
+  font-size: 0.75rem;
+}
+.dc-ref-foot > :empty {
+  display: none;
+}
+.dc-ref-note-hint {
+  color: var(--oc-muted);
+}
+.dc-ref-note-hint[data-tone='error'] {
+  color: var(--dc-error-text);
+}
+.dc-ref-note-hint[data-tone='success'] {
+  color: var(--dc-success-text);
+}
+.dc-ref-counter {
+  margin-left: auto;
+  color: var(--oc-muted);
+}
+.dc-ref-counter[data-near='true'] {
+  color: var(--dc-warning-text);
+}
+.dc-refs-more {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+}
+.dc-refs-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dc-s2);
+  padding: var(--dc-s4);
+  border: 1px dashed var(--oc-border);
+  border-radius: var(--dc-r);
+}
+.dc-refs-empty-icon {
+  color: var(--oc-muted);
+}
+.dc-refs-empty-title {
+  margin: 0;
+  font-weight: 600;
+}
+.dc-refs-empty-body {
+  margin: 0;
+  max-width: 36ch;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.dc-refs-skel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s3);
+}
+.dc-refs-skel-row {
+  display: flex;
+  gap: var(--dc-s3);
+}
+.dc-refs-skel-thumb,
+.dc-refs-skel-lines > span {
+  display: block;
+  border-radius: var(--dc-r);
+  background: color-mix(in srgb, var(--oc-border) 55%, transparent);
+  animation: dc-refs-pulse 1.4s ease-in-out infinite;
+}
+.dc-refs-skel-thumb {
+  flex: none;
+  width: 56px;
+  height: 56px;
+}
+.dc-refs-skel-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  padding-top: var(--dc-s1);
+}
+.dc-refs-skel-lines > span {
+  height: 12px;
+}
+.dc-refs-skel-lines > span:last-child {
+  width: 60%;
+}
+@keyframes dc-refs-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-refs-skel-thumb,
+  .dc-refs-skel-lines > span {
+    animation: none;
+  }
+}
+
+/* The sheet's foot holds "Tell the agent" and what it did. */
+.dc-refs-foot {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dc-s2);
+}
+.dc-refs-tell-hint {
+  flex: 1 1 12rem;
+  min-width: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.dc-refs-tell-hint[data-tone='warning'] {
+  color: var(--dc-warning-text);
+}
+
+/* The drop layer: one card over the whole viewer while a file is dragged in. */
+.dc-refdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--dc-s4);
+  background: color-mix(in srgb, var(--oc-bg) 82%, transparent);
+}
+.dc-refdrop[hidden] {
+  display: none;
+}
+.dc-refdrop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dc-s2);
+  box-sizing: border-box;
+  width: min(100%, 26rem);
+  padding: var(--dc-s5) var(--dc-s4);
+  border: 2px dashed var(--oc-primary);
+  border-radius: var(--oc-radius, 9px);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  text-align: center;
+}
+.dc-refdrop[data-off='true'] .dc-refdrop-card {
+  border-color: var(--oc-border);
+  border-style: solid;
+}
+.dc-refdrop-icon {
+  color: var(--oc-primary);
+}
+.dc-refdrop[data-off='true'] .dc-refdrop-icon {
+  color: var(--oc-muted);
+}
+.dc-refdrop-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.dc-refdrop-help {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+}
+.dc-refdrop-help:empty {
+  display: none;
+}
+
+/* Capture a web page: opens inside the References drawer. */
+.dc-cap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s3);
+  padding: var(--dc-s3);
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+}
+.dc-cap[hidden] {
+  display: none;
+}
+.dc-cap-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.dc-cap-lede,
+.dc-cap-help,
+.dc-cap-checking {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+.dc-cap-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+}
+.dc-cap-input.oc-sdk-input {
+  box-sizing: border-box;
+  width: 100%;
+}
+.dc-cap-problem[hidden] {
+  display: none;
+}
+.dc-cap-sizes {
+  margin-top: var(--dc-s2);
+}
+.dc-cap-state:empty {
+  display: none;
+}
+.dc-cap-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--dc-s2);
+}
+
+/* Phone: every control in the drawer and the capture panel is a 44 px target. */
+[data-dc-form='phone'] .dc-refs .oc-sdk-btn,
+[data-dc-form='phone'] .dc-refs .dc-iconbtn,
+[data-dc-form='phone'] .dc-refs-foot .oc-sdk-btn {
+  min-height: 44px;
+}
+[data-dc-form='phone'] .dc-refs .dc-iconbtn {
+  min-width: 44px;
+}
+[data-dc-form='phone'] .dc-ref .dc-ref-note.oc-sdk-input,
+[data-dc-form='phone'] .dc-cap-input.oc-sdk-input {
+  min-height: 44px;
+}
+[data-dc-form='phone'] .dc-cap .dc-export-option {
+  min-height: 44px;
+  align-items: center;
+}
+/* ===== end Phase 3: references and capture ===== */
+
+/* Slides (PPTX) in the export sheet (Phase 3 WP-D): a Size, two switches and the note that slides are pictures. */
+.dc-export-select {
+  min-width: 0;
+}
+.dc-export-switches {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+}
+.dc-export-note {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--oc-muted);
+}

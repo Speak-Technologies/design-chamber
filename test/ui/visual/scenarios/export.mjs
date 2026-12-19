@@ -80,7 +80,7 @@ export const run = async (helpers) => {
     if (phone) {
       await openMenuFor();
       const labels = await menuLabels();
-      check(!/Export pictures|Export PDF|Export ZIP/.test(labels), `${tag}: More actions has no export entries (${labels})`);
+      check(!/Export pictures|Export PDF|Export ZIP|Export slides/.test(labels), `${tag}: More actions has no export entries (${labels})`);
       await p.shot(`${tag}-0-menu`);
       await p.key('Escape', { focus: MENU });
       await p.close();
@@ -92,8 +92,8 @@ export const run = async (helpers) => {
     await openMenuFor();
     const labels = await menuLabels();
     // Hand off… (Phase 3 item 16) closes the menu after a separator.
-    if (page) check(labels === 'Download ZIP|Download screen as HTML…|Pictures (PNG)…|PDF…|Hand off…', `${tag}: Export lists ZIP, HTML, then Pictures and PDF (${labels})`);
-    else check(labels.includes('Export screen as HTML…|Export pictures…|Export PDF…'), `${tag}: More actions has Export pictures… and Export PDF… after the HTML export (${labels})`);
+    if (page) check(labels === 'Download ZIP|Download screen as HTML…|Pictures (PNG)…|PDF…|Slides (PPTX)…|Hand off…', `${tag}: Export lists ZIP, HTML, then Pictures, PDF and Slides (${labels})`);
+    else check(labels.includes('Export screen as HTML…|Export pictures…|Export PDF…|Export slides…'), `${tag}: More actions has Export pictures…, Export PDF… and Export slides… after the HTML export (${labels})`);
     await p.shot(`${tag}-1-menu`);
     await p.key('Escape', { focus: MENU });
 
@@ -176,6 +176,37 @@ export const run = async (helpers) => {
     check(!(await p.guest(`return doc.querySelector('${SHEET} .dc-export-comments .oc-sdk-check')?.getAttribute('aria-checked') !== 'false'`)), `${tag}: off by default`);
     check(((await summary()) ?? '').startsWith('1 PDF, 6 pages'), `${tag}: the PDF summary (${await summary()})`);
     await p.shot(`${tag}-10-pdf`);
+    await closeSheet();
+
+    // ---- 6b. slides (PPTX): Size, two switches, the pictures note; three clicks from the page, in the Export menu
+    await openMenuFor();
+    await p.click(`${MENU} [role=menuitem]`, { text: page ? 'Slides (PPTX)…' : 'Export slides…' });
+    await p.waitFor(`return !!doc.querySelector('${SHEET} .dc-export-select')`, 'the slides sheet');
+    await checkSoon(async () => !((await summary()) ?? '').startsWith('Working'), `${tag}: the slides summary arrives`);
+    check((await text(`${SHEET} .dc-sheet-title`)) === 'Export slides', `${tag}: titled Export slides`);
+    check((await summary()) === '3 slides at Laptop (1280 × 800)', `${tag}: the summary counts slides at the size (${await summary()})`);
+    check(((await text(`${SHEET} .dc-export-note`)) ?? '') === 'Slides are pictures of each screen. Text isn’t editable in PowerPoint.', `${tag}: and says they are pictures`);
+    check(!(await p.guest(`return !!doc.querySelector('${SHEET} .dc-export-option, ${SHEET} [data-look="checks"], ${SHEET} .dc-export-comments')`)), `${tag}: none of the picture choices show`);
+    check((await p.guest(`return [...doc.querySelectorAll('${SHEET} .dc-export-switches .oc-sdk-check')].map((n) => n.getAttribute('aria-checked')).join()`)) === 'false,true', `${tag}: Include directions is off and Speaker notes is on`);
+    check(await sheetFits(), `${tag}: the slides sheet fits with no sideways scroll`);
+    await p.shot(`${tag}-10b-slides`);
+    // The Size select is the kit's; a native pick through its listbox is covered by the model tests, here the switches and the request.
+    await p.click(`${SHEET} .dc-export-switches .dc-export-check:nth-child(1) .oc-sdk-check`);
+    await p.click(`${SHEET} .dc-export-switches .dc-export-check:nth-child(2) .oc-sdk-check`);
+    await pressExport();
+    await waitNotice('Export saved', 'the slides export saves');
+    const deck = (await fake('started()')).at(-1);
+    check(deck.kind === 'pptx' && deck.options.viewport === 'laptop' && deck.options.includeDirections === true && deck.options.notes === false, `${tag}: the request carries size, directions and notes (${JSON.stringify(deck?.options)})`);
+    check(((await text('.dc-export-notice .dc-export-lines')) ?? '').includes('Text isn’t editable in PowerPoint') || ((await text('.dc-export-notice .dc-export-lines')) ?? '').includes("Text isn't editable in PowerPoint"), `${tag}: the saved notice repeats the pictures note`);
+    check(((await text('.dc-export-notice .dc-export-path')) ?? '').endsWith('.pptx'), `${tag}: the file is a .pptx`);
+    await p.shot(`${tag}-10c-slides-saved`);
+    await dismiss();
+    // Next time the sheet starts where this one ended.
+    await openMenuFor();
+    await p.click(`${MENU} [role=menuitem]`, { text: page ? 'Slides (PPTX)…' : 'Export slides…' });
+    await p.waitFor(`return !!doc.querySelector('${SHEET} .dc-export-select')`, 'the slides sheet again');
+    await p.settle(200);
+    check((await p.guest(`return [...doc.querySelectorAll('${SHEET} .dc-export-switches .oc-sdk-check')].map((n) => n.getAttribute('aria-checked')).join()`)) === 'true,false', `${tag}: the switches come back as they were left`);
     await closeSheet();
 
     // ---- 7. a board's ⋯, one click
@@ -287,7 +318,7 @@ export const run = async (helpers) => {
       await p.settle(400);
       await openMenuFor();
       const reason = await p.guest(`return [...doc.querySelectorAll('${MENU} .dc-menu-reason')].map((n) => n.textContent)`);
-      check(reason.length === 2 && reason.every((line) => line === 'Needs Chrome, Edge or Chromium. Choose one in Settings, Browser for thumbnails.'), `${tag}: both entries are off with the reason (${reason.join(' / ')})`);
+      check(reason.length === 3 && reason.every((line) => line === 'Needs Chrome, Edge or Chromium. Choose one in Settings, Browser for thumbnails.'), `${tag}: the picture, PDF and slides entries are off with the reason (${reason.join(' / ')})`);
       check(await p.guest(`return [...doc.querySelectorAll('${MENU} [role=menuitem]')].some((n) => /ZIP/.test(n.textContent) && n.getAttribute('aria-disabled') !== 'true')`), `${tag}: ZIP still works`);
       await p.shot(`${tag}-19-no-chrome`);
       await p.key('Escape', { focus: MENU });
@@ -303,7 +334,7 @@ export const run = async (helpers) => {
       await p.settle(300);
       await openMenuFor();
       const pageLabels = await menuLabels();
-      check(page ? pageLabels.endsWith('Picture (PNG)|PDF') : pageLabels.includes('Export picture|Export PDF'), `${tag}: a page with one size has no "…" (${pageLabels})`);
+      check(page ? pageLabels.includes('Picture (PNG)|PDF') : pageLabels.includes('Export picture|Export PDF'), `${tag}: a page with one size has no "…" (${pageLabels})`);
       await p.click(`${MENU} [role=menuitem]`, { text: page ? 'Picture (PNG)' : 'Export picture' });
       check(!(await visible(SHEET)), `${tag}: no sheet for one size`);
       await waitNotice('Export saved', 'a page saves in one click');

@@ -11,6 +11,7 @@ import {
   exportMenuEntries,
   finishedToast,
   initialChoices,
+  initialSlideSize,
   JOB_LOST_SENTENCE,
   NO_BROWSER_REASON,
   NO_SCREENS_REASON,
@@ -33,19 +34,23 @@ const LAPTOP: Viewport = { id: 'laptop', label: 'Laptop', width: 1280, height: 8
 const PHONE: Viewport = { id: 'phone', label: 'Phone', width: 390, height: 844 };
 const SIZES = [LAPTOP, PHONE];
 
-const choices = (over: Partial<ExportChoices> = {}): ExportChoices => ({ what: 'all', screen: null, off: [], length: 'full', scale: 2, includeComments: false, ...over });
+const choices = (over: Partial<ExportChoices> = {}): ExportChoices => ({ what: 'all', screen: null, off: [], length: 'full', scale: 2, includeComments: false, slideSize: 'laptop', includeDirections: false, notes: true, ...over });
 const plan = (over: Partial<ExportPlanResponse> = {}): ExportPlanResponse => ({ browser: 'ready', artboards: 12, files: 1, pages: 0, estimateBytes: 8_200_000, refusal: null, skipped: { unwritten: [], missingSize: [] }, ...over });
 const ids = (entries: readonly MenuEntry[]): string[] => entries.map((entry) => ('id' in entry ? entry.id : '-'));
 const action = (entries: readonly MenuEntry[], id: string) => entries.find((entry): entry is Extract<MenuEntry, { id: string }> => 'id' in entry && entry.id === id);
 
 describe('remembered choices', () => {
   test('defaults: every screen, full length, 2x, comments off', () => {
-    assert.deepEqual(readRememberedExport(undefined), { what: 'all', off: [], length: 'full', scale: 2, includeComments: false });
-    assert.deepEqual(readRememberedExport({ what: 'nonsense', scale: 3, length: 'tall', includeComments: 'yes', off: 'phone' }), { what: 'all', off: [], length: 'full', scale: 2, includeComments: false });
+    assert.deepEqual(readRememberedExport(undefined), { what: 'all', off: [], length: 'full', scale: 2, includeComments: false, slideSize: null, includeDirections: false, notes: true });
+    assert.deepEqual(readRememberedExport({ what: 'nonsense', scale: 3, length: 'tall', includeComments: 'yes', off: 'phone' }), { what: 'all', off: [], length: 'full', scale: 2, includeComments: false, slideSize: null, includeDirections: false, notes: true });
   });
 
   test('a stored value comes back field by field', () => {
-    assert.deepEqual(readRememberedExport({ what: 'wall', off: ['phone', 'phone', 4], length: 'visible', scale: 1, includeComments: true }), { what: 'wall', off: ['phone'], length: 'visible', scale: 1, includeComments: true });
+    assert.deepEqual(readRememberedExport({ what: 'wall', off: ['phone', 'phone', 4], length: 'visible', scale: 1, includeComments: true }), { what: 'wall', off: ['phone'], length: 'visible', scale: 1, includeComments: true, slideSize: null, includeDirections: false, notes: true });
+    assert.deepEqual(
+      readRememberedExport({ slideSize: 'phone', includeDirections: true, notes: false }),
+      { ...readRememberedExport(undefined), slideSize: 'phone', includeDirections: true, notes: false },
+    );
   });
 
   test('"This screen" is never remembered: the last remembered What stays', () => {
@@ -222,7 +227,8 @@ describe('menus', () => {
 
   test('the Export menu: downloads, a divider, then pictures and PDF with "…"', () => {
     const entries = exportMenuEntries(input);
-    assert.deepEqual(ids(entries), ['zip', 'html', '-', 'png', 'pdf']);
+    assert.deepEqual(ids(entries), ['zip', 'html', '-', 'png', 'pdf', 'pptx']);
+    assert.equal(action(entries, 'pptx')?.label, 'Slides (PPTX)…');
     assert.equal(action(entries, 'png')?.label, 'Pictures (PNG)…');
     assert.equal(action(entries, 'pdf')?.label, 'PDF…');
     assert.equal(action(entries, 'html')?.label, 'Download screen as HTML…');
@@ -237,7 +243,7 @@ describe('menus', () => {
   });
 
   test('the rail words start with Export', () => {
-    assert.deepEqual(pictureEntries(input, 'rail').map((entry) => ('label' in entry ? entry.label : '-')), ['Export pictures…', 'Export PDF…']);
+    assert.deepEqual(pictureEntries(input, 'rail').map((entry) => ('label' in entry ? entry.label : '-')), ['Export pictures…', 'Export PDF…', 'Export slides…']);
     assert.deepEqual(pictureEntries({ ...input, isPage: true, viewportCount: 1 }, 'rail').map((entry) => ('label' in entry ? entry.label : '-')), ['Export picture', 'Export PDF']);
   });
 
@@ -259,6 +265,60 @@ describe('menus', () => {
     ]);
     assert.equal(action(boardExportEntries({ browser: true, written: false }), 'export-png')?.reason, 'Nothing to export until the agent writes this screen.');
     assert.equal(action(boardExportEntries({ browser: false, written: true }), 'export-pdf')?.reason, NO_BROWSER_REASON);
+  });
+});
+
+describe('slides (PPTX)', () => {
+  const ctx = { kind: 'pptx' as const, isPage: false, viewports: SIZES, screen: null };
+
+  test('a page has no slides entry; a canvas has it in the menu and the rail, off for the same reasons', () => {
+    const page = { browser: true, isPage: true, screenCount: 1, viewportCount: 1, viewing: false } as const;
+    assert.deepEqual(ids(pictureEntries(page, 'menu')), ['png', 'pdf']);
+    const canvas = { ...page, isPage: false, screenCount: 3, viewportCount: 2 };
+    assert.equal(action(pictureEntries(canvas, 'menu'), 'pptx')?.label, 'Slides (PPTX)…');
+    assert.equal(action(pictureEntries({ ...canvas, browser: false }, 'rail'), 'pptx')?.reason, NO_BROWSER_REASON);
+  });
+
+  test('the first size: the one chosen last time, else the Present size, else the first; an unknown id is ignored', () => {
+    assert.equal(initialSlideSize(SIZES, 'phone', 'laptop'), 'phone');
+    assert.equal(initialSlideSize(SIZES, null, 'phone'), 'phone');
+    assert.equal(initialSlideSize(SIZES, 'gone', 'also-gone'), 'laptop');
+    assert.equal(initialSlideSize([], null, null), null);
+    assert.equal(initialChoices({ ...ctx, presentViewport: 'phone' }, readRememberedExport(undefined)).slideSize, 'phone');
+  });
+
+  test('the layout is a Size, two switches and the pictures note, with none of the picture fields', () => {
+    const layout = sheetLayout({ ...ctx, screenTitle: null, version: null }, choices());
+    assert.equal(layout.title, 'Export slides');
+    assert.equal(layout.action, 'Export slides');
+    assert.deepEqual(layout.slides?.sizes.map((size) => [size.id, size.detail]), [['laptop', '1280 × 800'], ['phone', '390 × 844']]);
+    assert.equal(layout.slides?.note, 'Slides are pictures of each screen. Text isn’t editable in PowerPoint.');
+    assert.deepEqual([layout.what, layout.sizes, layout.length, layout.scale, layout.comments], [null, null, false, false, false]);
+    assert.equal(sheetLayout({ ...ctx, kind: 'png', screenTitle: null, version: null }, choices()).slides, null);
+  });
+
+  test('the request carries the size, directions and notes, and no version', () => {
+    assert.deepEqual(exportBodyOf({ kind: 'pptx', slug: 'deck', viewports: SIZES, version: null }, choices({ slideSize: 'phone', includeDirections: true, notes: false })), { kind: 'pptx', slug: 'deck', options: { viewport: 'phone', includeDirections: true, notes: false } });
+    assert.deepEqual(exportBodyOf({ kind: 'pptx', slug: 'deck', viewports: SIZES, version: 'v3' }, choices()), { kind: 'pptx', slug: 'deck', options: { viewport: 'laptop', includeDirections: false, notes: true } });
+  });
+
+  test('a size that is not in the design is a problem to fix, and the picture rules do not apply', () => {
+    assert.equal(choicesProblem(choices({ slideSize: 'tablet' }), SIZES, 'pptx'), 'Pick the size for the slides.');
+    assert.equal(choicesProblem(choices({ slideSize: null }), SIZES, 'pptx'), 'Pick the size for the slides.');
+    assert.equal(choicesProblem(choices({ slideSize: 'phone', off: ['laptop', 'phone'] }), SIZES, 'pptx'), null);
+  });
+
+  test('the summary names the count and the size; a phone size says the slides are tall', () => {
+    assert.equal(summaryLine('pptx', choices(), plan({ pages: 8 }), 'en', SIZES), '8 slides at Laptop (1280 × 800)');
+    assert.equal(summaryLine('pptx', choices(), plan({ pages: 1 }), 'en', SIZES), '1 slide at Laptop (1280 × 800)');
+    assert.equal(summaryLine('pptx', choices({ slideSize: 'phone' }), plan({ pages: 5 }), 'en', SIZES), '5 slides at Phone (390 × 844). The slides are tall.');
+    assert.equal(summaryLine('pptx', choices(), plan({ refusal: { reason: 'too-many', message: 'A deck can hold at most 160 slides. Export fewer screens.' } }), 'en', SIZES), 'A deck can hold at most 160 slides. Export fewer screens.');
+  });
+
+  test('screens not made at the size are listed by title, not as "Title, Size"', () => {
+    const skipped = plan({ skipped: { unwritten: ['Cart'], missingSize: ['Home, Laptop', 'Pricing, Laptop'] } });
+    assert.deepEqual(skippedLines(skipped, 'pptx', 'Laptop'), ['Not written yet, so left out: Cart.', 'Not made at Laptop, so left out: Home, Pricing.']);
+    assert.deepEqual(skippedLines(skipped), ['Not written yet, so left out: Cart.', 'Not made at every size you ticked, so left out there: Home, Laptop, Pricing, Laptop.']);
   });
 });
 

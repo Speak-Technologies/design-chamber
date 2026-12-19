@@ -52,7 +52,7 @@ export type ViewerMenuInput = {
  * path names a path on its disk (documentation/specs/native-extras.md §2.2). The service keeps every check; this
  * only hides them.
  */
-const COMPUTER_ONLY: ReadonlySet<string> = new Set(['reveal', 'zip', 'html', 'path', 'export', 'png', 'pdf']);
+const COMPUTER_ONLY: ReadonlySet<string> = new Set(['reveal', 'zip', 'html', 'path', 'export', 'png', 'pdf', 'pptx']);
 
 const isSeparator = (entry: { id: string } | { separator: true } | undefined): boolean => entry !== undefined && 'separator' in entry;
 
@@ -98,6 +98,8 @@ const allViewerEntries = (input: ViewerMenuInput): MenuEntry[] => {
       ...(input.present ? [{ id: 'present', label: 'Present', ...(input.present.reason !== null ? { disabled: true, reason: input.present.reason } : {}) } satisfies MenuEntry] : []),
       ...(input.railTweaks ? [{ id: 'tweaks', label: input.railTweaks } satisfies MenuEntry] : []),
       ...ask,
+      // Phase 3 AD-15: the rail's way to the References drawer (the full-screen page has a toolbar button).
+      { id: 'references', label: 'References' },
       { separator: true },
       { id: 'zip', label: 'Export ZIP' },
       { id: 'html', label: input.isPage ? 'Export single-file HTML' : 'Export screen as HTML…' },

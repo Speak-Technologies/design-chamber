@@ -3,7 +3,7 @@
 // the phone the same dialog sits at the bottom (styles.css, `.dc-export-sheet`). It remembers the choices per design
 // (`export:<slug>` in host storage) and keeps them when a start fails. The rules are `model/export-sheet-model.ts`.
 
-import { mountCheckbox } from '@openchamber/sdk/ui';
+import { mountCheckbox, mountSelect } from '@openchamber/sdk/ui';
 
 import type { ExportJobView, ExportPlanResponse, WallShowAt } from '../../shared/api.ts';
 import type { Viewport } from '../../shared/types.ts';
@@ -22,7 +22,7 @@ import {
   skippedLines,
   summaryLine,
   type ExportChoices,
-  type PictureKind,
+  type SheetKind,
   type RememberedExport,
 } from '../model/export-sheet-model.ts';
 import { isBusy, startExport, watchExports } from './export-jobs.ts';
@@ -32,7 +32,7 @@ export type ExportSheetOptions = {
   host: HTMLElement;
   /** The rail or the phone: the dialog sits at the bottom with room for a thumb. */
   compact: boolean;
-  kind: PictureKind;
+  kind: SheetKind;
   slug: string;
   isPage: boolean;
   viewports: readonly Viewport[];
@@ -42,6 +42,8 @@ export type ExportSheetOptions = {
   version: { id: string; n: number } | null;
   /** The wall's saved Show at choices, so the whole-wall picture is laid out as the user sees it; null when not known. */
   showAt: WallShowAt | null;
+  /** Slides: the size Present was last used at, so the deck starts there; null when not known. */
+  presentViewport?: string | null;
   onStarted: (job: ExportJobView) => void;
 };
 
@@ -79,7 +81,7 @@ const radioGroup = <T extends string>(legend: string, options: readonly Option<T
 export const openExportSheet = (options: ExportSheetOptions): SheetHandle => {
   const scope = createScope();
   const locale = host.snapshot()?.locale ?? 'en';
-  const context = { kind: options.kind, isPage: options.isPage, viewports: options.viewports, screen: options.screen?.id ?? null };
+  const context = { kind: options.kind, isPage: options.isPage, viewports: options.viewports, screen: options.screen?.id ?? null, presentViewport: options.presentViewport ?? null };
   let remembered: RememberedExport = readRememberedExport(undefined);
   let choices: ExportChoices = initialChoices(context, remembered);
   let plan: { state: 'loading' } | { state: 'ready'; data: ExportPlanResponse } | { state: 'error'; message: string } = { state: 'loading' };
@@ -147,6 +149,43 @@ export const openExportSheet = (options: ExportSheetOptions): SheetHandle => {
       set.append(list);
       fields.append(set);
     }
+    if (layout.slides) {
+      const holder = h('div', { class: 'dc-export-select' });
+      const select = mountSelect(holder, {
+        label: 'Size',
+        value: layout.slides.size,
+        options: layout.slides.sizes.map((size) => ({ id: size.id, label: `${size.label} (${size.detail})` })),
+        onChange: (id) => change({ slideSize: id }),
+      });
+      fieldScope.own(select);
+      fields.append(holder);
+      const switches = h('div', { class: 'dc-export-switches' });
+      const directionsHost = h('div', { class: 'dc-export-check' });
+      const notesHost = h('div', { class: 'dc-export-check' });
+      switches.append(directionsHost, notesHost);
+      const directions = mountCheckbox(directionsHost, {
+        label: 'Include directions',
+        description: 'Adds each screen’s alternate directions after it.',
+        checked: choices.includeDirections,
+        onChange: (on) => {
+          directions.update({ checked: on });
+          change({ includeDirections: on });
+        },
+      });
+      const notes = mountCheckbox(notesHost, {
+        label: 'Speaker notes',
+        description: 'Each slide’s notes hold the screen’s title and description.',
+        checked: choices.notes,
+        onChange: (on) => {
+          notes.update({ checked: on });
+          change({ notes: on });
+        },
+      });
+      fieldScope.own(directions);
+      fieldScope.own(notes);
+      fields.append(switches);
+      fields.append(h('p', { class: 'dc-export-note' }, layout.slides.note));
+    }
     const twoUp = h('div', { class: 'dc-export-pair' });
     if (layout.length) {
       twoUp.append(
@@ -212,7 +251,7 @@ export const openExportSheet = (options: ExportSheetOptions): SheetHandle => {
   const busyNow = (): boolean => isBusy(options.slug);
 
   const paintOutcome = (): void => {
-    const issue = choicesProblem(choices, options.viewports);
+    const issue = choicesProblem(choices, options.viewports, options.kind);
     problem.textContent = issue ?? '';
     problem.hidden = issue === null;
     failure.textContent = startError ?? '';
@@ -234,9 +273,9 @@ export const openExportSheet = (options: ExportSheetOptions): SheetHandle => {
       summary.dataset.tone = 'muted';
       extra.hidden = true;
     } else {
-      summary.textContent = summaryLine(options.kind, choices, plan.data, locale);
+      summary.textContent = summaryLine(options.kind, choices, plan.data, locale, options.viewports);
       summary.dataset.tone = plan.data.refusal ? 'error' : 'default';
-      const lines = plan.data.refusal ? [] : skippedLines(plan.data);
+      const lines = plan.data.refusal ? [] : skippedLines(plan.data, options.kind, options.viewports.find((viewport) => viewport.id === choices.slideSize)?.label ?? null);
       extra.replaceChildren(...lines.map((line) => h('li', null, line)));
       extra.hidden = lines.length === 0;
     }
@@ -247,7 +286,7 @@ export const openExportSheet = (options: ExportSheetOptions): SheetHandle => {
   const replan = async (): Promise<void> => {
     planToken += 1;
     const mine = planToken;
-    if (choicesProblem(choices, options.viewports) !== null) return;
+    if (choicesProblem(choices, options.viewports, options.kind) !== null) return;
     plan = { state: 'loading' };
     paintOutcome();
     try {
@@ -261,7 +300,7 @@ export const openExportSheet = (options: ExportSheetOptions): SheetHandle => {
   const replanSoon = debounce(() => void replan(), PLAN_DEBOUNCE_MS);
 
   const start = async (): Promise<void> => {
-    if (starting || busyNow() || choicesProblem(choices, options.viewports) !== null) return;
+    if (starting || busyNow() || choicesProblem(choices, options.viewports, options.kind) !== null) return;
     starting = true;
     startError = null;
     paintOutcome();

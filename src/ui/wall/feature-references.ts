@@ -1,0 +1,190 @@
+// Phase 3 feature mount (seam S9, AD-15): a design's references in its viewer. The full-screen page gets a References
+// button (with the file count) in its toolbar, the rail gets the entry in its ⋯ menu; both open the References drawer.
+// A drag with files over the viewer, and a pasted picture, add references without opening anything: a quiet notice says
+// how it went and offers "Tell the agent", which only writes in the ask bar (it never sends).
+
+import type { ChangeEvent } from '../../shared/types.ts';
+import { captureStartedFor, mountCapture } from '../capture/capture-sheet.ts';
+import { toast } from '../components/actions.ts';
+import { h } from '../components/dom.ts';
+import { bannerWithActions, btn, type SheetHandle } from '../components/kit.ts';
+import { client, feed, host, store } from '../guest.ts';
+import { captureLine, captureOffReason } from '../model/capture-model.ts';
+import { cancelExport, markSeen, watchExports } from '../export/export-jobs.ts';
+import { REFS_COPY, referencesIconLabel, referencesLabel, tellAgentText } from '../model/references-model.ts';
+import { mountReferencesDrawer, type DrawerHandle } from '../references/references-drawer.ts';
+import { createReferencesController } from '../references/references-controller.ts';
+import { createIntake } from '../references/intake.ts';
+import { askBarFor } from './feature-ask-bar.ts';
+import type { DrawerContent, FeatureMount } from './view-context.ts';
+
+/** How long the quiet notice stays when nothing is pressed (it keeps still while the pointer or focus is on it). */
+const NOTICE_MS = 14_000;
+
+const touchesReferences = (event: ChangeEvent, slug: string): boolean => event.kind === 'references' && event.slug === slug;
+
+export const mount: FeatureMount = (ctx) => {
+  const { slug } = ctx;
+  const locale = host.snapshot()?.locale ?? 'en';
+  const controller = createReferencesController({ slug, client });
+  // Settings (the browser) are loaded by the picture exports (createPictureExports) and read here when the drawer opens. Nothing is asked of the
+  // store while the view mounts: its subscribers run at once, and one of them builds the view again.
+
+  const browser = (): boolean | null => {
+    const settings = store.getState().settings.data;
+    return settings ? settings.chrome.path !== null : null;
+  };
+  const count = (): number => {
+    const load = controller.state().load;
+    const ready = load.kind === 'ready' ? load : load.kind === 'error' ? load.previous : null;
+    return ready === null ? 0 : ready.references.length + ready.more;
+  };
+
+  // ---------------------------------------------------------------- the toolbar button (full-screen page)
+  const button = ctx.surface === 'page' ? btn({ label: referencesLabel(0), variant: 'outline', size: 'sm', icon: 'image', pressed: false, onClick: () => ctx.drawers.toggle('references') }) : null;
+  if (button) ctx.slots.referencesSlot.append(button.el);
+  const paintButton = (): void => {
+    if (!button) return;
+    button.set({ label: referencesLabel(count()), pressed: ctx.drawers.active() === 'references' });
+    button.el.setAttribute('aria-label', referencesIconLabel(count()));
+  };
+
+  // ---------------------------------------------------------------- Tell the agent
+  const tell = (text: string): boolean => {
+    const bar = askBarFor(ctx.wall);
+    if (!bar) return false;
+    bar.setText(text);
+    bar.focus();
+    return true;
+  };
+  const tellFromList = (): boolean => {
+    const load = controller.state().load;
+    const references = load.kind === 'ready' ? load.references : load.kind === 'error' ? (load.previous?.references ?? []) : [];
+    const text = tellAgentText(references, controller.recent());
+    return text !== null && tell(text);
+  };
+
+  // ---------------------------------------------------------------- the drawer
+  let drawer: DrawerHandle | null = null;
+  const fill = (sheet: SheetHandle): DrawerContent => {
+    const capture = mountCapture({
+      slug,
+      viewports: () => ctx.detail().design.viewports,
+      onAdded: (names) => controller.noteAdded(names),
+      onShowList: () => capture.close(),
+      onChange: () => drawer?.paint(),
+    });
+    const content = mountReferencesDrawer({
+      controller,
+      locale,
+      capture,
+      captureOff: () => captureOffReason({ browser: browser(), atLimit: count() >= 50 }),
+      onTell: tell,
+      addOff: () => null,
+    });
+    drawer = content;
+    sheet.body.append(content.el);
+    sheet.foot.append(content.foot);
+    return {
+      dispose: () => {
+        drawer = null;
+        content.dispose();
+        capture.dispose();
+      },
+    };
+  };
+  const unregister = ctx.drawers.register('references', fill);
+
+  // ---------------------------------------------------------------- the quiet notice (drawer closed)
+  let noticedCapture: string | null = null;
+  const openList = (): void => {
+    if (ctx.drawers.active() !== 'references') ctx.drawers.toggle('references');
+  };
+  const showNotice = (node: HTMLElement | null, ttl?: number): void => ctx.notices.setTransient('references', node, ttl);
+
+  const paintNotice = (): void => {
+    if (ctx.drawers.active() === 'references') {
+      showNotice(null);
+      return;
+    }
+    const state = controller.state();
+    if (state.adding !== null) {
+      const stop = btn({ label: state.adding.stopping ? 'Stopping…' : 'Stop', variant: 'outline', size: 'xs', disabled: state.adding.stopping, onClick: () => controller.stop() });
+      const done = state.adding.files.filter((file) => file.state === 'added').length;
+      showNotice(h('div', { class: 'dc-banner' }, ...bannerWithActions('info', `Adding ${Math.min(state.adding.of, done + 1)} of ${state.adding.of}…`, [], [stop.el])));
+      return;
+    }
+    if (state.result !== null) {
+      const { notice } = state.result;
+      const buttons: HTMLElement[] = [];
+      if (state.result.names.length > 0) buttons.push(btn({ label: REFS_COPY.tell, variant: 'outline', size: 'xs', onClick: () => void (tellFromList() || toast('info', 'There is no message box to write in.')) }).el);
+      buttons.push(btn({ label: 'Open references', variant: 'ghost', size: 'xs', onClick: () => openList() }).el);
+      const body = notice.lines.length > 0 ? [h('ul', { class: 'dc-refs-lines' }, ...notice.lines.map((line) => h('li', null, line)))] : [];
+      showNotice(h('div', { class: 'dc-banner' }, ...bannerWithActions(notice.tone, notice.title, body, buttons)), notice.tone === 'error' ? undefined : NOTICE_MS);
+      // Said once: the drawer would show it again when opened.
+      controller.dismissResult();
+      return;
+    }
+    const started = captureStartedFor(slug);
+    if (started !== null) {
+      const line = captureLine(started.tracked, started.address);
+      const running = started.tracked.job.state === 'running' || started.tracked.job.state === 'queued';
+      if (!running && noticedCapture === started.id) return;
+      const buttons: HTMLElement[] = [];
+      if (running) buttons.push(btn({ label: 'Cancel capture', variant: 'outline', size: 'xs', disabled: started.tracked.cancelling, onClick: () => void cancelExport(started.id).catch(() => undefined) }).el);
+      else {
+        if (started.tracked.job.state === 'done') buttons.push(btn({ label: REFS_COPY.tell, variant: 'outline', size: 'xs', onClick: () => void (tellFromList() || toast('info', 'There is no message box to write in.')) }).el);
+        buttons.push(btn({ label: 'Open references', variant: 'ghost', size: 'xs', onClick: () => openList() }).el);
+      }
+      if (!running) {
+        noticedCapture = started.id;
+        markSeen(started.id);
+        if (started.tracked.job.state === 'done') controller.noteAdded(started.tracked.job.result?.path ? [started.tracked.job.result.path] : []);
+      }
+      showNotice(h('div', { class: 'dc-banner' }, ...bannerWithActions(line.tone === 'info' ? 'info' : line.tone, line.title, line.body === null ? [] : [line.body], buttons)), running || line.tone === 'error' ? undefined : NOTICE_MS);
+    }
+  };
+
+  // ---------------------------------------------------------------- drops and paste
+  const intake = createIntake({
+    host: ctx.actions.host,
+    title: () => ctx.detail().design.title,
+    off: () => (ctx.actions.host.querySelector('.dc-present') !== null ? REFS_COPY.dropWhilePresenting : null),
+    onFiles: (files) => {
+      void controller.add(files).then((took) => {
+        if (!took) toast('info', 'Files are still being added. Drop these again when that finishes.');
+      });
+    },
+    onNotice: (message) => toast('info', message),
+  });
+  const offDrag = ctx.onDragFiles(() => intake.raise());
+
+  // ---------------------------------------------------------------- wiring
+  const offController = controller.subscribe(() => {
+    paintButton();
+    paintNotice();
+  });
+  const offDrawer = ctx.drawers.onChange(() => {
+    paintButton();
+    paintNotice();
+  });
+  const offJobs = watchExports(slug, paintNotice);
+  const offFeed = feed.subscribe((batch) => {
+    if (batch.reset || batch.events.some((event) => touchesReferences(event, slug))) void controller.refresh(true);
+  });
+  void controller.refresh(true);
+  paintButton();
+
+  return () => {
+    offFeed();
+    offJobs();
+    offDrawer();
+    offController();
+    offDrag();
+    intake.dispose();
+    unregister();
+    showNotice(null);
+    button?.el.remove();
+    controller.dispose();
+  };
+};

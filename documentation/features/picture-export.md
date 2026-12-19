@@ -1,23 +1,23 @@
-# Pictures and PDF export
+# Pictures, PDF and slides export
 
 Saves a design as PNG pictures (one per screen and size, in a ZIP when there are several), one picture of the whole
-wall, or one PDF. The local service draws each screen in headless Chrome, Edge or Chromium and writes the file to the
+wall, one PDF, or a slide deck (PPTX). The local service draws each screen in headless Chrome, Edge or Chromium and writes the file to the
 computer's Downloads folder. Works on the full-screen page and in the rail; the phone has no export, because the file
 would land on the computer, not the phone.
 
 ## Where to start it
 - **Full-screen page, a canvas:** the **Export** button in the toolbar: Download ZIP, Download screen as HTML…, then
-  **Pictures (PNG)…** and **PDF…**. Export left the ⋯ menu for this button.
+  **Pictures (PNG)…**, **PDF…** and **Slides (PPTX)…**. Export left the ⋯ menu for this button.
 - **Full-screen page, a page design:** **Export ▾**: Download ZIP, Download single-file HTML, then **Picture (PNG)** and
   **PDF**. With one size these save in one click; with several sizes the sheet opens ("…").
-- **Rail:** **More actions** → **Export pictures…** and **Export PDF…**, right after the HTML export.
+- **Rail:** **More actions** → **Export pictures…**, **Export PDF…** and **Export slides…**, right after the HTML export.
 - **A board's ⋯ (Edit mode, a row's first board):** **Export picture** and **Export PDF** save that screen at that size
   in one click (full length, 2x, no comments). Not on a flow's or row group's header menu, nor while an old version is
   on show.
 - **Versions:** each row's ⋯ has **Export pictures…** and **Export PDF…** for that saved version. The sheet's title says
   which ("Export pictures of v12"). In the rail the Versions sheet closes once the export starts, so the progress shows.
 
-Off, with the reason in the menu, when no browser is set in Settings ("Needs Chrome, Edge or Chromium. Choose one in
+A page design has no slides entry (slides are made from the screens of a canvas). Off, with the reason in the menu, when no browser is set in Settings ("Needs Chrome, Edge or Chromium. Choose one in
 Settings, Browser for thumbnails.") or the canvas has no screens yet. While an old version is on show the toolbar
 entries say "uses the current design". Download ZIP still works without a browser.
 
@@ -34,6 +34,22 @@ A dialog on the full-screen page; a sheet along the bottom in the rail, so the m
 - A summary line from the service's plan: "6 pictures in one ZIP, about 8.4 MB", "1 PDF, 6 pages, about 8.4 MB", or
   "1 picture of the whole wall, about 3 MB, at 32% so it fits". Screens not written yet are named as left out.
 - Choices are remembered per design (`export:<slug>` in host storage), except This screen. New sizes start ticked.
+
+## Slides (PPTX)
+
+A canvas as a deck: one slide per screen, in the order Present uses (same rules: screens not written, or not made at the
+chosen size, are left out and named). Each slide is one picture of the screen at 2x, visible area only; the slide takes
+the shape of the size, so nothing is letterboxed (a phone size makes tall slides, and the summary says so).
+
+- **Entry:** Export menu → **Slides (PPTX)…** on the page; **More actions** → **Export slides…** on the rail. Hidden on a
+  phone (the file would land on the computer). Three clicks: Export, Slides (PPTX)…, Export slides.
+- **Sheet:** **Size** (one of the design's sizes: the one used last time, else the size the user last chose in Present,
+  else the first), **Include directions** (off: also each screen's alternate directions after it), **Speaker notes** (on:
+  each slide's notes hold the screen title and its description). The sheet says "Slides are pictures of each screen.
+  Text isn't editable in PowerPoint." before the export, and the saved notice repeats it.
+- **Summary:** "8 slides at Laptop (1280 × 800)". Screens left out are named ("Not made at Laptop, so left out: Cart.").
+  A refusal (no screens, none made at the size, over 160 slides, too large) is the service's sentence and Export is off.
+- Pins and references never go into a deck. Choices are remembered per design with the others.
 
 ## While it runs
 The sheet closes and a notice at the top of the viewer shows the service's count ("Exporting 3 of 12 pictures…"), a
