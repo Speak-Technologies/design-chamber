@@ -182,11 +182,3 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/guest/camera.ts`, give the line gap inside a wrapped row group (and direction grid) the same label room the header gap reserves, in world units scaled like `spaceGroupRows` does. Update `test/guest/camera.test.ts` for the new y positions and keep `wall-picture.ts` in step if it mirrors the gap. Run `npm run check` and the row-marks visual scenario.
 
-### KI-57: The capture notice outside the drawer drops keyboard focus on every poll
-🟣 Minor · found 2026-12-19 · `src/ui/wall/feature-references.ts:155` (`paintNotice`, capture branch) · owner: ui-ux-developer
-**What:** while a capture runs and the References drawer is closed, the quiet notice is rebuilt as a new element on every job poll, so a keyboard user who tabs to its **Cancel capture** loses focus at the next poll. The drawer's own capture panel was changed to update in place (09393c5); this notice was not. Older than that change.
-**Who:** the OpenChamber user on the keyboard or a screen reader · **Seen:** visible (focus jumps away)
-**Happens:** start a capture, close the drawer, Tab to Cancel capture in the notice · rare (the drawer's panel works, a mouse works) · **Effect:** Cancel has to be pressed within one poll of reaching it
-**Why not fixed now:** not introduced by this round; the drawer panel and a mouse both cancel fine.
-**Fix prompt:**
-> In `src/ui/wall/feature-references.ts`, make the running-capture branch of `paintNotice` keep its banner and Cancel button between polls (build once per job id and state, then update the title, body and the button's disabled state in place, as `src/ui/capture/capture-sheet.ts` `paintJob` does with its `jobDom` key), and only call `showNotice` when the shape changes. Add a step to `test/ui/visual/scenarios/capture.mjs` that focuses the notice's Cancel capture, waits two polls and checks it still has focus. Run `npm run check` and `node test/ui/visual/shoot.mjs capture --out <scratch>`.

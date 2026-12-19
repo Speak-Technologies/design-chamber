@@ -3068,7 +3068,7 @@ Escape and outside-click handling.
   no pan or zoom (background wheel, Ctrl/⌘+wheel, Space-drag, `+ − 0 1` and `H` ignored; wheel and
   arrow keys scroll the page itself). Toolbar: back · title · **View** select ("Full width" default,
   then each design viewport "Laptop · 1280×800") · Comment mode toggle · **Comments · n** (opens P3)
-  · Versions · **Export ▾** (Download ZIP, Download single-file HTML) · **Copy ▾** (Copy HTML,
+  · Versions · **Export ▾** (Export ZIP, Download single-file HTML) · **Copy ▾** (Copy HTML,
   enabled ≤ 32 000 chars, `writeClipboard` limit, else Copy path) · **Continue in chat** · ⋯. No
   zoom group. Full width fills the viewer like a browser tab; a viewport shows that width centred
   at full viewer height, shrunk to fit when narrower, never enlarged (`pageCamera` in

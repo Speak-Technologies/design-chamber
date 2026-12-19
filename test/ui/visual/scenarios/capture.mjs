@@ -171,6 +171,10 @@ export const run = async (helpers) => {
       await checkSoon(async () => (await bannerTitle()) === 'Capturing example.org…', `${tag}: running again`);
       await closeDrawer();
       await checkSoon(async () => ((await text('.dc-notices .oc-sdk-banner-title')) ?? '') === 'Capturing example.org…', `${tag}: the notice shows the capture with the drawer closed (${await text('.dc-notices .oc-sdk-banner-title')})`);
+      // KI-57: the notice moves in place; a poll must not rebuild it, so focus on its Cancel capture survives (drawer closed).
+      await p.guest(`const b = [...doc.querySelectorAll('.dc-notices .oc-sdk-btn')].find((n) => n.textContent.trim() === 'Cancel capture'); if (!b) return false; b.focus(); win.__noticeCancel = b; return true`);
+      await sleep(2600);
+      check(await p.guest('return !!win.__noticeCancel && win.__noticeCancel.isConnected && doc.activeElement === win.__noticeCancel'), `${tag}: keyboard focus stays on the notice's Cancel capture across two polls`);
       await p.shot(`${tag}-7-notice-running`);
       await p.guest('win.__dcFake.exports.hold(false); return true');
       await checkSoon(async () => ((await text('.dc-notices .oc-sdk-banner-title')) ?? '') === 'Captured example.org', `${tag}: and the notice says it is done`, 10000);
