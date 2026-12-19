@@ -63,6 +63,7 @@ import {
   highestVersionNumber,
   historyStateOf,
   INDEX_READ_MAX_BYTES,
+  isRestorable,
   isSafeRel,
   isTracked,
   parseDamagedFileName,
@@ -811,9 +812,13 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     const { index } = await readableIndex(designDir);
     const versionsDir = await versionsDirOf(designDir);
     const wanted = findEntry(index, vid);
+    // Only the design's own files go back (AD-8): an older version's `references/` or `handoff/`
+    // entries are neither written nor needed, so a missing object there does not block the restore.
+    const caseFolds = foldsCase();
+    const restoring = Object.entries(wanted.files).filter(([rel]) => isRestorable(rel, caseFolds));
 
     // Every object must exist before anything is written.
-    for (const hash of Object.values(wanted.files)) {
+    for (const [, hash] of restoring) {
       const info = await stat(objectPath(versionsDir, hash)).catch(() => null);
       if (!info?.isFile()) throw new ApiError('invalid', 'This version is damaged (a stored file is gone) and cannot be restored.');
     }
@@ -856,14 +861,15 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
       restorePoint = await snapshotNow(slug, 'restore-point', { keep: wanted.id, required: true });
     }
 
-    for (const [rel, hash] of Object.entries(wanted.files)) {
+    for (const [rel, hash] of restoring) {
       const bytes = rel === DESIGN_JSON_FILE && designBytes !== null ? designBytes : await readFile(objectPath(versionsDir, hash));
       const destination = await resolveInside(designDir, rel.split('/'));
       await mkdir(path.dirname(destination), { recursive: true });
       await writeAtomic(destination, bytes);
     }
-    // Delete tracked files the version does not have (restore removes what was added since).
-    for (const rel of relsToRemoveOnRestore(Object.keys(current.files), Object.keys(wanted.files), foldsCase())) {
+    // Delete tracked files the version does not have (restore removes what was added since). The
+    // current tree is tracked files only, so `references/` and `handoff/` are never deleted.
+    for (const rel of relsToRemoveOnRestore(Object.keys(current.files), Object.keys(wanted.files), caseFolds)) {
       await rm(await resolveInside(designDir, rel.split('/')), { force: true });
     }
     treeCache.delete(slug);

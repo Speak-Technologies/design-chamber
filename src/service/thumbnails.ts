@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { touchesDesign } from '../shared/design-files.ts';
 import { VIEWPORT_LAPTOP, screenFileOf, ENTRY_FILE } from '../shared/design-json.ts';
 import { SLUG_PATTERN, THUMB_DEBOUNCE_MS, THUMB_TIMEOUT_MS, THUMB_WIDTH } from '../shared/limits.ts';
 import type { ThumbnailRefreshResponse, ThumbnailResponse } from '../shared/api.ts';
@@ -29,6 +30,7 @@ import { ApiError } from './http.ts';
 import type { ChangeHub, DesignRecord, DesignStore, Logger, RenderService, ServiceContext, SettingsStore, ThumbnailService } from './context.ts';
 import { OFFLINE_NETWORK_ARGS } from './check/cdp.ts';
 import { resolveBrowser as detectBrowser, type BrowserResolution } from './chrome.ts';
+import { foldsCase } from './paths.ts';
 import { ensureRenderService } from './render-cache.ts';
 
 export const THUMB_FILE = '.thumb.png';
@@ -365,6 +367,8 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       return;
     }
     if (event.kind !== 'files' && event.kind !== 'design' && event.kind !== 'added') return;
+    // Only the design's own files redraw it (AD-8): references and the handoff bundle never do.
+    if (event.kind === 'files' && !touchesDesign(event.files, foldsCase())) return;
     const existing = debounceTimers.get(slug);
     if (existing) clearTimeout(existing);
     debounceTimers.set(

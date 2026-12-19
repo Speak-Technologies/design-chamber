@@ -23,8 +23,17 @@ loading the document into a sandboxed frame. Exports never contain the marker. V
 
 ## Versions
 The service snapshots the design folder (everything except `.versions/`, `.chamber/`, the
-thumbnail and the macOS Finder files `.DS_Store` and `._*`; `design.json` without comments) as
-content-addressed objects:
+thumbnail, the macOS Finder files `.DS_Store` and `._*`, and the top-level `references/` and
+`handoff/` folders; `design.json` without comments) as content-addressed objects. `references/`
+holds the design's input material and `handoff/` the bundle Design Chamber writes, so neither is
+design content: adding or changing them makes no new version, a restore never deletes or writes
+them (an older version that listed files there restores without them), the ZIP export leaves
+them out, they never redraw a thumbnail or plan a check, and the folder watcher does not count them as the agent writing. A change in
+`references/` refreshes only the references list; `handoff/` is ignored. On Windows and macOS the
+folder names match in any letter case. A folder with either name deeper down (`assets/references/`)
+is ordinary design content. The rule lives in one place, `src/shared/design-files.ts`.
+
+Snapshots are taken:
 - automatically 8 s after the files go quiet, immediately when an agent turn completes (the
   selected chat's, or a linked chat's that is not selected — seen in the project's sessions list
   while any Design Chamber frame is open),
@@ -103,7 +112,7 @@ newest 100 versions), cleanup, damaged-list handling and restore. The difference
 
 ## Export
 Because a guest frame cannot download files, the service writes them itself:
-- **ZIP** — the whole design folder (without `design.json` or the macOS Finder files) under `<slug>/`;
+- **ZIP** — the whole design folder (without `design.json`, the macOS Finder files, `references/` or `handoff/`) under `<slug>/`;
 - **single-file HTML** — the bundled document with every asset inlined (no bridge marker),
   for a page or one chosen canvas screen.
 The ZIP is written to disk file by file as it goes, so a large design does not freeze the

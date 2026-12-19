@@ -18,6 +18,7 @@ import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { ExportBody, ExportResponse } from '../shared/api.ts';
+import { isDesignFile } from '../shared/design-files.ts';
 import { DESIGN_JSON_FILE, screenFileOf } from '../shared/design-json.ts';
 import { SYSTEM_ID_PATTERN } from '../shared/limits.ts';
 import { ApiError } from './http.ts';
@@ -55,8 +56,11 @@ export type ExportService = {
 
 const defaultDownloads = (): string => userDir('DOWNLOAD');
 
-/** The folder exports go to: the configured (or default) Downloads when usable, else `<root>/.exports`. */
-const destinationDir = async (deps: ExportDeps): Promise<string> => {
+/**
+ * The folder exports go to: the configured (or default) Downloads when usable, else `<root>/.exports`.
+ * Exported for the Phase 3 export jobs (`export/deliver.ts`), which share the destination rule.
+ */
+export const destinationDir = async (deps: Pick<ExportDeps, 'settings' | 'downloadsDir'>): Promise<string> => {
   const preferred = deps.downloadsDir ? deps.downloadsDir() : (deps.settings.read().downloadsDir ?? defaultDownloads());
   const fallback = path.join(deps.settings.root(), '.exports');
   for (const candidate of [preferred, fallback]) {
@@ -70,11 +74,14 @@ const destinationDir = async (deps: ExportDeps): Promise<string> => {
   throw new ApiError('internal', 'Design Chamber could not find a folder to save the export in.');
 };
 
-/** Case-insensitive disks (Windows, macOS) must treat `A.zip` and `a.zip` as one name. */
-const reservationKey = (target: string): string => (foldsCase() ? target.toLowerCase() : target);
+/** Case-insensitive disks (Windows, macOS) must treat `A.zip` and `a.zip` as one name; the key `reserved` sets hold. */
+export const reservationKey = (target: string): string => (foldsCase() ? target.toLowerCase() : target);
 
-/** First free name in `dir`: not on disk and not reserved by an export that is still writing. */
-const uniqueTarget = (dir: string, baseName: string, reserved: ReadonlySet<string>): string => {
+/**
+ * First free name in `dir`: not on disk and not reserved (by `reservationKey`) by an export that is
+ * still writing. ` (2)`, ` (3)`… before the extension. Exported for the Phase 3 export jobs.
+ */
+export const uniqueTarget = (dir: string, baseName: string, reserved: ReadonlySet<string>): string => {
   const ext = path.extname(baseName);
   const stem = baseName.slice(0, baseName.length - ext.length);
   const taken = (candidate: string): boolean => existsSync(candidate) || reserved.has(reservationKey(candidate));
@@ -90,13 +97,15 @@ const uniqueTarget = (dir: string, baseName: string, reserved: ReadonlySet<strin
 const COPY_ASSET_PATTERN = /^system\/(?:system\.css|fonts\.css|tokens\.css|fonts\/[^/]+|logos\/[^/]+|icons\/[^/]+)$/;
 
 /**
- * Whether a tracked file goes into the ZIP (Phase 2.5 §2.6). Everything outside `system/` does, as
- * before. Under `system/` only what the bundled pages reference (`referenced`, design-relative), and
- * never the agent's reference (OVERVIEW.md, notes, patterns, brand, components, system.json) or
- * COPY.json. `referenced` null means the pages could not be bundled to tell: then the stylesheets,
- * fonts and logos go in, and still none of the reference.
+ * Whether a file goes into an export (Phase 2.5 §2.6, Phase 3 AD-8). Only the design's own files:
+ * never `references/**` or `handoff/**` (nor the service's). Everything else outside `system/`
+ * does, as before. Under `system/` only what the bundled pages reference (`referenced`,
+ * design-relative), and never the agent's reference (OVERVIEW.md, notes, patterns, brand,
+ * components, system.json) or COPY.json. `referenced` null means the pages could not be bundled to
+ * tell: then the stylesheets, fonts and logos go in, and still none of the reference.
  */
-export const exportIncludes = (rel: string, referenced: ReadonlySet<string> | null): boolean => {
+export const exportIncludes = (rel: string, referenced: ReadonlySet<string> | null, caseFolds: boolean = foldsCase()): boolean => {
+  if (!isDesignFile(rel, caseFolds)) return false;
   if (rel !== 'system' && !rel.startsWith('system/')) return true;
   if (!COPY_ASSET_PATTERN.test(rel)) return false;
   return referenced === null || referenced.has(rel);
@@ -121,11 +130,10 @@ const referencedFiles = async (record: DesignRecord): Promise<Set<string> | null
 
 /** What the tracked-minus-design.json set holds, or `no-html` when there is nothing to put in a ZIP. */
 const zipRels = async (record: DesignRecord): Promise<string[]> => {
-  let rels = (await listTracked(record.path)).filter((rel) => rel !== DESIGN_JSON_FILE);
-  if (rels.some((rel) => rel.startsWith('system/'))) {
-    const referenced = await referencedFiles(record);
-    rels = rels.filter((rel) => exportIncludes(rel, referenced));
-  }
+  const tracked = (await listTracked(record.path)).filter((rel) => rel !== DESIGN_JSON_FILE);
+  // Bundling only tells which `system/` files the pages use, so it runs only when there are some.
+  const referenced = tracked.some((rel) => rel.startsWith('system/')) ? await referencedFiles(record) : null;
+  const rels = tracked.filter((rel) => exportIncludes(rel, referenced));
   if (rels.length === 0) throw new ApiError('no-html', 'This design has no files to export yet.');
   return rels;
 };

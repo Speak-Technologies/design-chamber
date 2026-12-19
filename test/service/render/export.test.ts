@@ -8,7 +8,7 @@ import { describe, test, type TestContext } from 'node:test';
 import { refuseRenames } from '../../helpers/refuse-rename.ts';
 import { createFakeContext, type FakeContext } from '../../helpers/fake-context.ts';
 import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
-import { createExportService, type ExportService } from '../../../src/service/export.ts';
+import { createExportService, exportIncludes, type ExportService } from '../../../src/service/export.ts';
 import { ApiError } from '../../../src/service/http.ts';
 import { pageDesign, canvasDesign, redPng } from './harness.ts';
 import { readZip } from './zip-reader.ts';
@@ -198,5 +198,38 @@ describe('export service', () => {
     const entries = readZip(await readFile(result.path));
     assert.equal(entries.length, 7);
     assert.ok(worstStallMs < 500, `the event loop stalled for ${Math.round(worstStallMs)} ms during the export`);
+  });
+});
+
+describe('export and the Phase 3 file classes (AD-8)', () => {
+  test('exportIncludes: never references/ or handoff/, folding case where the disk does; design files as before', () => {
+    for (const rel of ['references/a.png', 'references/deep/b.pdf', 'handoff/HANDOFF.md', 'handoff/screens/a.png', '.chamber/x']) {
+      assert.equal(exportIncludes(rel, null, false), false, rel);
+      assert.equal(exportIncludes(rel, new Set([rel]), false), false, `${rel} even when a page reads it`);
+    }
+    assert.equal(exportIncludes('References/a.png', null, true), false);
+    assert.equal(exportIncludes('References/a.png', null, false), true, 'Linux: a design folder of its own');
+    for (const rel of ['index.html', 'assets/references/a.png', 'INTERACTIONS.md', 'tokens.css']) assert.equal(exportIncludes(rel, null, false), true, rel);
+  });
+
+  test('the ZIP leaves out references/ and handoff/, and is otherwise exactly the ZIP of the same design without them', async (t) => {
+    const { tmp, exports } = await setup(t);
+    const design = canvasDesign({ 'assets/pic.png': redPng(), 'assets/references/kept.png': redPng(), 'tokens.css': ':root{--x:1}' });
+    await tmp.writeDesign('plain', design);
+    await tmp.writeDesign('cv', {
+      ...design,
+      'references/brief.pdf': '%PDF-1.4',
+      'references/sub/logo.svg': '<svg/>',
+      'handoff/HANDOFF.md': '# Handoff',
+      'handoff/screens/home-laptop.png': redPng(),
+    });
+
+    const plain = readZip(await readFile((await exports.export('plain', { format: 'zip' })).path));
+    const withFolders = readZip(await readFile((await exports.export('cv', { format: 'zip' })).path));
+    const shape = (entries: { name: string; data: Buffer; method: number }[], slug: string): string[] =>
+      entries.map((entry) => `${entry.name.slice(slug.length + 1)}:${entry.method}:${entry.data.toString('base64')}`).sort();
+    assert.ok(!withFolders.some((entry) => /\/(references|handoff)\//.test(entry.name) && !entry.name.includes('assets/references/')), 'no reference or handoff file');
+    assert.deepEqual(shape(withFolders, 'cv'), shape(plain, 'plain'));
+    assert.ok(withFolders.some((entry) => entry.name === 'cv/assets/references/kept.png'), 'a design folder named references deeper down is kept');
   });
 });

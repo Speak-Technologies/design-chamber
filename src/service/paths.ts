@@ -265,11 +265,8 @@ export const renameWithRetry = async (from: string, to: string): Promise<void> =
   }
 };
 
-/** `<name>.<12 hex>.tmp`, with or without the leading dot: the temp names of the service's atomic writers (older builds left no dot). */
-const ATOMIC_TEMP_PATTERN = /\.[0-9a-f]{12}\.tmp$/;
-
-/** True for a file name the service's atomic writers use for a half-written file: never a design file. */
-export const isAtomicTempName = (name: string): boolean => ATOMIC_TEMP_PATTERN.test(name);
+/** The temp-name rule lives with the design file classes (Phase 3 AD-8); re-exported for the service's callers. */
+export { isAtomicTempName } from '../shared/design-files.ts';
 
 /**
  * A temp path in the same folder as `target` (so the rename stays on one volume and is atomic),
