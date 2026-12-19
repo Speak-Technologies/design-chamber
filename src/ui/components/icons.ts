@@ -51,6 +51,9 @@ const ICONS = {
   repo: ['M6 3v12', 'M18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M18 9a9 9 0 0 1-9 9'],
   // A right chevron: a heading that opens a list.
   'chevron-right': ['m9 6 6 6-6 6'],
+  // Present: back a screen, and a screen on a stand with a play mark (Phase 3 AD-10).
+  'chevron-left': ['m15 6-6 6 6 6'],
+  present: ['M3 4h18v12H3z', 'M12 16v4', 'M8 20h8', 'm10 7.5 4.5 2.5-4.5 2.5z'],
   // Three sliders with their knobs: the Tweaks button.
   tune: ['M4 21v-7', 'M4 10V3', 'M12 21v-9', 'M12 8V3', 'M20 21v-5', 'M20 12V3', 'M2 14h4', 'M10 8h4', 'M18 16h4'],
 } as const satisfies Record<string, readonly string[]>;

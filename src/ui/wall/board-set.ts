@@ -618,6 +618,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       artboardId: art.id,
       title: art.viewport.id === PAGE_FILL_VIEWPORT_ID && pageMode ? `${ctx.detail.design.title}, full width` : `${art.screen?.title ?? ctx.detail.design.title} at ${viewportLabel(art.viewport)}`,
       mode: () => ctx.frameMode(),
+      ...(ctx.present && options.present ? { keys: options.present.keys } : {}),
       scroll: () => self?.scroll ?? { x: 0, y: 0 },
       onState: () => {
         if (self && !ctx.disposed) {
@@ -707,8 +708,12 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     const chosen = ctx.pageViewport();
     const viewport: Viewport = chosen ?? { id: PAGE_FILL_VIEWPORT_ID, label: 'Full width', width: geometry.frameW, height: geometry.frameH };
     const frame = { x: 0, y: 0, width: geometry.frameW, height: geometry.frameH };
-    const cell: WallArtboard = { id: artboardIdOf(null, viewport.id), screen: null, screenTitle: ctx.detail.design.title, viewport, row: 0, col: 0, frame, label: { x: 0, y: 0, width: frame.width, height: 0 } };
-    return { boards: [{ id: cell.id, screen: null, viewport, rect: toRect(frame), cell }], ghost: null, bounds: toRect(frame) };
+    // The Present stage shows the screen it was asked for; a page (and a page design on stage) its one entry.
+    const target = ctx.present ? (options.present?.target().screen ?? null) : null;
+    const screen = target === null ? null : (ctx.screens().find((candidate) => candidate.id === target) ?? null);
+    const id = artboardIdOf(screen?.id ?? null, viewport.id);
+    const cell: WallArtboard = { id, screen: screen?.id ?? null, screenTitle: screen?.title ?? ctx.detail.design.title, viewport, row: 0, col: 0, frame, label: { x: 0, y: 0, width: frame.width, height: 0 } };
+    return { boards: [{ id, screen, viewport, rect: toRect(frame), cell }], ghost: null, bounds: toRect(frame) };
   };
 
   /** The "+ Screen" board: a dashed cell after the last row. Made on first use; it carries no frame. */

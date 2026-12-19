@@ -109,7 +109,15 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
     }
   };
 
+  /** P starts Present (Phase 3 AD-10) where the view offers it; never on the stage itself. */
+  const presentKey = (key: string): boolean => {
+    if ((key !== 'p' && key !== 'P') || ctx.present || !ctx.options.onPresentKey) return false;
+    ctx.options.onPresentKey();
+    return true;
+  };
+
   const shortcut = (key: string, shift: boolean): boolean => {
+    if (presentKey(key)) return true;
     const action = shortcutAction({ key, shift, pageMode });
     if (!action) return false;
     const used = run(action);
@@ -143,6 +151,10 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
       // The one modified key the wall uses: Ctrl/⌘+Z undoes the last hand edit (the decision is in model/wall-input.ts).
       const undo = wallKeyAction({ key: event.key, code: event.code, shift: event.shiftKey, pageMode, ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey, inField });
       if (undo?.type === 'undo-edit' && run(undo)) event.preventDefault();
+      return;
+    }
+    if (presentKey(event.key)) {
+      event.preventDefault();
       return;
     }
     if (pageMode) {

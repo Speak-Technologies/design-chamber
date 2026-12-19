@@ -42,10 +42,14 @@ export const createFrameMessageHandler = (ctx: WallContext, deps: FrameMessageDe
   const { camera, hit, popovers, picks } = deps;
   const { options } = ctx;
 
+  const present = ctx.present ? options.present : undefined;
+
   return (board, message) => {
+    // The Present stage hears its frame first: keys, swipes, activity and links that move the stage are its own.
+    if (present?.onMessage(message)) return;
     switch (message.type) {
       case 'ready':
-        board.main.post({ type: 'set-mode', mode: ctx.frameMode() });
+        board.main.post(present ? { type: 'set-mode', mode: ctx.frameMode(), keys: present.keys } : { type: 'set-mode', mode: ctx.frameMode() });
         return;
       case 'scroll':
         // The pin tracker repaints the pins; an empty card anchored to the old position closes, a half-written one stays.
@@ -59,9 +63,10 @@ export const createFrameMessageHandler = (ctx: WallContext, deps: FrameMessageDe
         picks.onProbeResult(board, message, (screen) => store.loadSource(ctx.options.slug, screen));
         return;
       case 'navigate': {
-        // E1/E2: only Play mode follows a link. In Edit mode the board keeps the screen the user sees, so a
+        // E1/E2: only Play mode (and the Present stage) follows a link. In Edit mode the board keeps the screen the user sees, so a
         // pick (and the file it reads and writes) can never be pointed elsewhere by a design script or a forged message.
-        if (ctx.frameMode() !== 'play') return;
+        // The Present stage follows a link like Play; one to a screen in its sequence was already taken by Present.
+        if (ctx.frameMode() !== 'play' && ctx.frameMode() !== 'present') return;
         const target = ctx.screens().find((candidate) => candidate.file === message.href);
         if (!target) {
           options.onNotice('That link doesn’t lead to a screen of this design.');

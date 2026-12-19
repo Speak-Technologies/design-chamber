@@ -21,7 +21,10 @@ import type { Artboard, WallOptions } from './wall-types.ts';
 
 export type WallContext = {
   readonly options: WallOptions;
+  /** One frame, no pan or zoom: a page design's viewer, or the Present stage. */
   readonly pageMode: boolean;
+  /** The Present stage (`presentation: 'present'`): one screen at one size, its frame in present mode. */
+  readonly present: boolean;
   /** How many artboards may hold a loaded frame at once. */
   readonly liveBudget: number;
   readonly scope: Scope;
@@ -67,8 +70,9 @@ export type WallContext = {
 };
 
 export const createWallContext = (options: WallOptions, initialDetail: DesignDetailResponse): WallContext => {
-  const pageMode = options.presentation === 'page';
-  const mode: BridgeMode = 'edit';
+  const present = options.presentation === 'present';
+  const pageMode = options.presentation !== 'wall';
+  const mode: BridgeMode = present ? 'present' : 'edit';
   const world = h('div', { class: 'dc-wall-world' });
   const labels = h('div', { class: 'dc-wall-labels' });
   const overlay = h('div', { class: 'dc-wall-overlay' });
@@ -78,8 +82,8 @@ export const createWallContext = (options: WallOptions, initialDetail: DesignDet
       class: 'dc-wall',
       tabindex: '0',
       role: 'application',
-      'aria-roledescription': pageMode ? 'page preview' : 'canvas wall',
-      'aria-label': inputWords(currentDevice().form)[pageMode ? 'page' : 'wall'],
+      'aria-roledescription': present ? 'presentation' : pageMode ? 'page preview' : 'canvas wall',
+      'aria-label': present ? 'Screen on show' : inputWords(currentDevice().form)[pageMode ? 'page' : 'wall'],
       'data-mode': mode,
       'data-presentation': options.presentation,
     },
@@ -91,6 +95,7 @@ export const createWallContext = (options: WallOptions, initialDetail: DesignDet
   const ctx: WallContext = {
     options,
     pageMode,
+    present,
     liveBudget: liveBudget(options.compact, currentDevice().form),
     scope: createScope(),
     surface,
@@ -110,15 +115,20 @@ export const createWallContext = (options: WallOptions, initialDetail: DesignDet
     surfaceSize: { w: 0, h: 0 },
 
     readOnly: () => ctx.version !== null,
-    frameMode: () => frameModeOf(ctx.mode, ctx.readOnly()),
+    // The stage stays in present mode on an old version too: present is Play plus its keys, and a version is read only either way.
+    frameMode: () => (present ? 'present' : frameModeOf(ctx.mode, ctx.readOnly())),
     comments: () => ctx.detail.design.comments,
     numbers: () => pinNumbers(ctx.comments()),
     // A page shows every comment in every view: the bridge re-finds each element in the current layout.
-    commentsOf: (art) => (pageMode ? pageComments(ctx.comments()) : commentsForArtboard(ctx.comments(), art.screen?.id ?? null, art.viewport.id)),
+    // The stage shows a canvas screen's own pins at the size on show, like its artboard on the wall.
+    commentsOf: (art) => (pageMode && art.screen === null ? pageComments(ctx.comments()) : commentsForArtboard(ctx.comments(), art.screen?.id ?? null, art.viewport.id)),
     screens: () => ctx.detail.design.screens,
     fileOf: (screenId) =>
       screenId === null ? (ctx.detail.design.entry ?? 'index.html') : (ctx.screens().find((s) => s.id === screenId)?.file ?? `screens/${screenId}.html`),
-    pageViewport: () => (ctx.pageView === PAGE_FILL_VIEWPORT_ID ? null : (ctx.detail.design.viewports.find((viewport) => viewport.id === ctx.pageView) ?? null)),
+    pageViewport: () => {
+      const id = present ? (options.present?.target().viewport ?? '') : ctx.pageView;
+      return id === PAGE_FILL_VIEWPORT_ID ? null : (ctx.detail.design.viewports.find((viewport) => viewport.id === id) ?? null);
+    },
     size: () => ({ width: ctx.surfaceSize.w, height: ctx.surfaceSize.h }),
     surfaceRect: () => surface.getBoundingClientRect(),
     local: (event) => {

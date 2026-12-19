@@ -5,6 +5,7 @@
 
 import { DEFAULT_CAMERA, fitArea, fitBox, focusArtboard, zoomAt, type Camera } from '../../guest/camera.ts';
 import { debounce } from '../components/dom.ts';
+import { PRESENT_GUTTER, PRESENT_GUTTER_COMPACT, presentCamera } from '../model/present-model.ts';
 import { PAGE_GUTTER, PAGE_GUTTER_COMPACT, pageCamera } from '../model/wall-model.ts';
 import type { Late, WallContext } from './wall-context.ts';
 import type { Board, Rect } from './wall-types.ts';
@@ -67,6 +68,9 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
 
   const pageGeometry = (): ReturnType<typeof pageCamera> => {
     const insets = coveredInsets();
+    // The stage fits the whole screen both ways (AD-10); a viewport the design lost keeps the last layout's room until Present moves on.
+    const shown = ctx.present ? ctx.pageViewport() : null;
+    if (shown) return presentCamera({ stageW: ctx.surfaceSize.w - insets.right, stageH: ctx.surfaceSize.h - insets.bottom, viewport: shown, gutter: options.compact ? PRESENT_GUTTER_COMPACT : PRESENT_GUTTER });
     return pageCamera({ stageW: ctx.surfaceSize.w - insets.right, stageH: ctx.surfaceSize.h - insets.bottom, frameW: ctx.pageViewport()?.width ?? null, gutter: pageGutter });
   };
 

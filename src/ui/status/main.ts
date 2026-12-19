@@ -192,9 +192,10 @@ const runCheck = async (slug: string): Promise<void> => {
   paint();
 };
 
-const openDesign = async (slug: string): Promise<void> => {
+/** Open the design in the rail; `present` (B15-1) starts Present there. */
+const openDesign = async (slug: string, intent: 'view' | 'present' = 'view'): Promise<void> => {
   try {
-    const outcome = await openInRail({ client, host: guestHost.client }, slug, 'view');
+    const outcome = await openInRail({ client, host: guestHost.client }, slug, intent);
     if (outcome === 'gone') {
       toast('error', STATUS_COPY.gone);
       void load();
@@ -243,7 +244,21 @@ const buildRow = (slug: string): RowNode => {
       });
     },
   });
-  const el = h('li', { class: 'ws-row', 'data-slug': slug }, dot, title, meta, h('div', { class: 'ws-actions' }, check.el, open.el), reason);
+  const present: BtnHandle = btn({
+    label: 'Present',
+    variant: 'ghost',
+    size: 'xs',
+    onClick: () => {
+      if (busyOpen.has(slug)) return;
+      busyOpen.add(slug);
+      present.set({ loading: true });
+      void openDesign(slug, 'present').finally(() => {
+        busyOpen.delete(slug);
+        present.set({ loading: false });
+      });
+    },
+  });
+  const el = h('li', { class: 'ws-row', 'data-slug': slug }, dot, title, meta, h('div', { class: 'ws-actions' }, check.el, present.el, open.el), reason);
 
   return {
     el,
@@ -260,6 +275,7 @@ const buildRow = (slug: string): RowNode => {
       else el.removeAttribute('title');
       check.el.setAttribute('aria-label', `Check ${view.title}`);
       open.el.setAttribute('aria-label', `Open ${view.title}`);
+      present.el.setAttribute('aria-label', `Present ${view.title}`);
       check.set({ loading: view.check.state === 'busy', disabled: view.check.state === 'disabled', title: view.check.reason ?? undefined });
       // A disabled button gives its reason through this, not only a tooltip: to a screen reader, and in words on a touch screen.
       reason.textContent = view.check.reason ?? '';

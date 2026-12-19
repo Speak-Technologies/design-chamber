@@ -41,6 +41,7 @@ import { viewStateOf, type ViewFocus } from '../model/view-report-model.ts';
 import { reportWall } from '../components/view-report.ts';
 import { panBy } from '../../guest/camera.ts';
 import { revealPan } from '../model/screens-model.ts';
+import { screenToFrame } from '../model/wall-model.ts';
 import { feed, store } from '../guest.ts';
 import { createWallContext, late } from './wall-context.ts';
 import type { Rect, Board, BoardLookup, ScreenMenuPress, ScreenMove, WallOptions, WallPick, WallSelection, WallSelectionEvent } from './wall-types.ts';
@@ -141,6 +142,14 @@ export type WallHandle = {
   setScreensBusy: (busy: { id: string | null } | null) => void;
   /** Pan the least that shows a screen's whole row (a moved or copied one); no zoom change. */
   revealScreen: (id: string) => void;
+  /** The screen the user last centred or picked an element on, or null: where Present starts (AD-10). */
+  selectedScreen: () => string | null;
+  /** Present stage: the target changed (another step or size); lay the one frame out again, back on the target's own screen. */
+  setPresentTarget: () => void;
+  /** Present stage, Comment's one armed click: ask the frame what is at this client point and open the composer on it. False off the screen. */
+  commentAt: (client: { clientX: number; clientY: number }) => boolean;
+  /** Present stage: open a comment's card on the one board (a pick from a folded group's list). */
+  openPin: (id: string) => void;
   dispose: () => void;
 };
 
@@ -434,6 +443,27 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
         options.compact ? 12 : 32,
       );
       if (pan.dx !== 0 || pan.dy !== 0) camera.set(panBy(current, pan.dx, pan.dy), true);
+    },
+    selectedScreen: () => focused?.screen ?? selected?.element.screen ?? null,
+    setPresentTarget: () => {
+      if (!ctx.present) return;
+      popovers.close();
+      if (ctx.surfaceSize.w > 0) camera.layoutPage();
+      else boards.rebuild();
+      // The same step again after a link opened another screen in its frame: back to the step's own screen.
+      const board = boards.first();
+      if (board && board.screenId !== (board.art.screen?.id ?? null)) boards.reset(board);
+    },
+    commentAt: (client) => {
+      const at = ctx.local(client);
+      const board = boards.at(at);
+      if (!board || board.main.state() !== 'ready' || ctx.readOnly()) return false;
+      hit.requestHit(board, screenToFrame(camera.get(), board.art.rect, at), 'click');
+      return true;
+    },
+    openPin: (id) => {
+      const board = boards.first();
+      if (board) popovers.openThread(board, id);
     },
     dispose: () => {
       ctx.disposed = true;

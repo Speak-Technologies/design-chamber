@@ -9,7 +9,7 @@
 import { createFrameChannel, type FrameChannel, type PageMessageBody } from '../../guest/frame-channel.ts';
 import { ARTBOARD_SANDBOX, createFrameDocument, type FrameDocument } from '../../guest/frame-doc.ts';
 import type { RenderMeta } from '../../shared/api.ts';
-import type { BridgeMode, FrameToPageMessage } from '../../shared/bridge-protocol.ts';
+import type { BridgeMode, FrameToPageMessage, PresentKeys } from '../../shared/bridge-protocol.ts';
 import { h } from '../components/dom.ts';
 import type { RenderDoc } from '../../guest/service-client.ts';
 import { client, isServiceError } from '../guest.ts';
@@ -28,6 +28,8 @@ export type SlotOptions = {
   artboardId: string;
   title: string;
   mode: () => BridgeMode;
+  /** The Present stage's key set; the bridge reads it only with `mode` present (Phase 3 §9). */
+  keys?: PresentKeys;
   scroll: () => { x: number; y: number };
   onState: (state: SlotState) => void;
 };
@@ -109,7 +111,7 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
         drop();
         const tokens = [...slotTokens(options.slug)];
         const storage = saved?.init();
-        doc = createFrameDocument(rendered.html, { artboardId: options.artboardId, file, mode: options.mode(), scroll: options.scroll(), ...(tokens.length > 0 ? { tokens } : {}), ...(storage ? { storage } : {}) });
+        doc = createFrameDocument(rendered.html, { artboardId: options.artboardId, file, mode: options.mode(), ...(options.keys ? { keys: options.keys } : {}), scroll: options.scroll(), ...(tokens.length > 0 ? { tokens } : {}), ...(storage ? { storage } : {}) });
         // The channel exists before the document loads, so the bridge's first `ready` is answered.
         const next = createFrameChannel({ artboardId: options.artboardId, nonce: doc.init.nonce, frame: iframe });
         next.subscribe((message) => {

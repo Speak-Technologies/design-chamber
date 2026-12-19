@@ -28,6 +28,11 @@ export type ViewerMenuInput = {
   pageData?: PageDataEntry;
   /** On a phone: leave out what acts on the computer that runs OpenChamber (see `withoutComputerOnly`). */
   phone?: boolean;
+  /**
+   * Present (Phase 3 AD-10) in the rail's menu, right after Continue in chat: on a phone, and on a rail narrower than
+   * `NARROW_RAIL_QUERY` where the header has no room for its icon. `reason` set: offered off, saying why. Absent: not in the menu.
+   */
+  present?: { reason: string | null } | null;
 };
 
 /**
@@ -79,6 +84,7 @@ const allViewerEntries = (input: ViewerMenuInput): MenuEntry[] => {
   if (input.compact) {
     return [
       { id: 'chat', label: 'Continue in chat' },
+      ...(input.present ? [{ id: 'present', label: 'Present', ...(input.present.reason !== null ? { disabled: true, reason: input.present.reason } : {}) } satisfies MenuEntry] : []),
       ...(input.railTweaks ? [{ id: 'tweaks', label: input.railTweaks } satisfies MenuEntry] : []),
       ...ask,
       { separator: true },

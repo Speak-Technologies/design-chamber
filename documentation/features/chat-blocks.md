@@ -27,7 +27,8 @@ The Checks badge is the viewer's own: the same words, colour and description ("3
 checks cannot be read the badge is left out rather than guessed.
 
 **Open** opens the rail panel on the design. **Comment** does the same with the viewer already in
-Edit mode and Comment pressed. Where the rail cannot open (a chat with no project), a toast says
+Edit mode and Comment pressed. **Present** opens it with [Present](present-and-slides.md) running (a page
+design presents as one stage). Where the rail cannot open (a chat with no project), a toast says
 "Open Design Chamber from the rail to see it." If the design was deleted in the meantime, the card
 turns into the "no longer in your Designs folder" sentence.
 

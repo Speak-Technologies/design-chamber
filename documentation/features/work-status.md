@@ -110,6 +110,7 @@ checked (`readSessionTool`) and only ever shown as text.
 - **Open** (outline, small) asks the service to open the design (`POST /open-request`) and then opens the
   Design Chamber rail, which takes the request. "That design was deleted." when the design is gone;
   "Open Design Chamber from the rail to see it." where the host cannot open the rail.
+- **Present** (ghost, small, before Open) does the same and starts [Present](present-and-slides.md) in the rail.
   On a phone, Open and **Show all** open Design Chamber's tab in the workspace drawer; where that fails the toast
   says "Design Chamber can't open here yet. Open it from the More menu in your chats list."
 - On a touch screen there is no tooltip to hover, so the reason Check is off is also written under that row's

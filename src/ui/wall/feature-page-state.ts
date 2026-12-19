@@ -40,6 +40,11 @@ export type PageData = {
   confirmClear: () => void;
   /** Wire the wall's writes, the change feed and the notices. Mounted with the other features. */
   mount: FeatureMount;
+  /**
+   * A second wall on the same design (the Present stage, Phase 3 AD-10) writes to the same store: its batches go to the one
+   * controller, which syncs the view's own frames. Returns the unsubscribe.
+   */
+  attachWall: (wall: WallHandle) => () => void;
   /** Flush what is unsaved and let go. Safe to call twice. */
   dispose: () => void;
 };
@@ -102,6 +107,7 @@ export const createPageData = (options: PageDataOptions): PageData => {
         notices = null;
       };
     },
+    attachWall: (wall) => wall.onStorageBatch((boardId, batch) => controller.apply(boardId, batch)),
     dispose: () => {
       if (disposed) return;
       disposed = true;

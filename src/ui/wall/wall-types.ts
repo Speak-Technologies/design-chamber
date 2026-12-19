@@ -4,7 +4,7 @@
 import type { PinPlacement, PinTracker } from '../../guest/anchoring.ts';
 import type { Camera, WallArtboard } from '../../guest/camera.ts';
 import type { AskElement, CreateCommentBody, PatchCommentBody } from '../../shared/api.ts';
-import type { HitElement } from '../../shared/bridge-protocol.ts';
+import type { FrameToPageMessage, HitElement, PresentKeys } from '../../shared/bridge-protocol.ts';
 import type { Screen, Viewport } from '../../shared/types.ts';
 import type { BtnHandle } from '../components/kit.ts';
 import type { PickCheck } from '../model/edit-text-model.ts';
@@ -22,8 +22,13 @@ export type WallLayout = { boards: Artboard[]; ghost: Rect | null; bounds: Rect 
 export type WallOptions = {
   slug: string;
   compact: boolean;
-  /** `wall`: the pan/zoom canvas. `page`: one frame shown like a browser tab (a page design). */
-  presentation: 'wall' | 'page';
+  /**
+   * `wall`: the pan/zoom canvas. `page`: one frame shown like a browser tab (a page design). `present`: the Present stage
+   * (Phase 3 AD-10), one screen at one size scaled to fit, its frame in the bridge's present mode; `present` says which.
+   */
+  presentation: 'wall' | 'page' | 'present';
+  /** Present presentation only: what the one frame shows, and who hears its messages first. */
+  present?: PresentStageOptions;
   /** Page presentation: `PAGE_FILL_VIEWPORT_ID` (Full width) or a viewport id. */
   initialPageView?: string;
   /** Screen px of the wall's right edge a drawer currently covers (laid over it on narrow pages). */
@@ -60,6 +65,20 @@ export type WallOptions = {
   onRowViewport?: (key: string, viewportId: string) => void;
   /** "Keep this one" was pressed on a direction row's board (the directions feature turns it into one request). */
   onKeepDirection?: (press: DirectionKeepPress) => void;
+  /** P on the wall (or forwarded by a frame) with no modifier: start Present (Phase 3 AD-10). Absent: P does nothing. */
+  onPresentKey?: () => void;
+};
+
+/** The Present stage's one frame (`presentation: 'present'`). */
+export type PresentStageOptions = {
+  /** The screen on stage (null: a page design's `index.html`) and the viewport id it is shown at. Read on every layout. */
+  target: () => { screen: string | null; viewport: string };
+  /** The key set the stage frame runs with: `sequence` on a canvas, `scroll` on a page design (B15-5). */
+  keys: PresentKeys;
+  /** A message from the stage frame, before the wall acts on it; true when Present used it and the wall should not. */
+  onMessage: (message: FrameToPageMessage) => boolean;
+  /** A folded group of pins was pressed: the stage cannot zoom in, so Present lists them (`anchor` is the badge). */
+  onCluster: (ids: readonly string[], anchor: HTMLElement) => void;
 };
 
 /** A press on "Keep this one": `of` is the row's original, `keep` the board's screen (`of` itself for Current). */

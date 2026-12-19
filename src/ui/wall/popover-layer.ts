@@ -142,6 +142,9 @@ export const createPopoverLayer = (ctx: WallContext, camera: CameraController, d
     drafts.drop(draftKey);
   };
 
+  /** The board shows a page design (its viewer, or a page on the Present stage): a comment there re-anchors at every size. */
+  const onPage = (board: Board): boolean => ctx.pageMode && board.art.screen === null;
+
   /** Which view a page comment was made in: "Full width" or the viewport's name. */
   const pageWhere = (comment: Comment): string =>
     comment.viewport === PAGE_FILL_VIEWPORT_ID ? 'Made at full width' : `Made at ${ctx.detail.design.viewports.find((viewport) => viewport.id === comment.viewport)?.label ?? comment.viewport} size`;
@@ -166,7 +169,7 @@ export const createPopoverLayer = (ctx: WallContext, camera: CameraController, d
       draft: drafts.get(draftKey),
       comment,
       number,
-      where: ctx.pageMode ? pageWhere(comment) : `${board.art.screen?.title ?? 'Page'} · ${board.art.viewport.label}`,
+      where: onPage(board) ? pageWhere(comment) : `${board.art.screen?.title ?? 'Page'} · ${board.art.viewport.label}`,
       anchorState,
       readOnly: ctx.readOnly(),
       onSave: async (body) => {
@@ -203,7 +206,7 @@ export const createPopoverLayer = (ctx: WallContext, camera: CameraController, d
     const anchor = anchorFromHit(element, framePoint, board.scroll);
     const target = { screen: board.art.screen?.id ?? null, viewport: board.art.viewport.id };
     // The same place name the thread card shows, so the ask bar's chip reads like the composer.
-    const where = ctx.pageMode ? viewportOf(ctx.detail.design.viewports, target.viewport) : `${board.art.screen?.title ?? 'Page'} · ${board.art.viewport.label}`;
+    const where = onPage(board) ? viewportOf(ctx.detail.design.viewports, target.viewport) : `${board.art.screen?.title ?? 'Page'} · ${board.art.viewport.label}`;
     return { key: `${board.art.id}:${anchor.selector}`, element: { ...target, anchor }, tag: element.tag, where };
   };
 
@@ -216,7 +219,7 @@ export const createPopoverLayer = (ctx: WallContext, camera: CameraController, d
     board.hover.hidden = true;
     const temp = h('span', { class: 'dc-pin dc-temp-pin', 'aria-hidden': 'true' }, '+');
     board.overlay.append(temp);
-    const draftKey = composerDraftKey({ slug: options.slug, screen: target.screen, artboard: board.art.id, selector: anchor.selector, pageMode: ctx.pageMode });
+    const draftKey = composerDraftKey({ slug: options.slug, screen: target.screen, artboard: board.art.id, selector: anchor.selector, pageMode: onPage(board) });
     const card: CardHandle = createComposer({
       tag: element.tag,
       snippet: element.text.length > 80 ? `${element.text.slice(0, 77)}…` : element.text,

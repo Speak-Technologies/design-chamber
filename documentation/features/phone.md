@@ -82,5 +82,9 @@ synthesized two-finger gesture, so Play after a pinch still needs a try on a rea
 `test/ui/visual/scenarios/phone.mjs` shoots a 390 × 844 phone, dark and light:
 `node test/ui/visual/shoot.mjs '^phone$' --out <folder>` (after `npm run build`).
 
+## Present on the phone
+Present is in the viewer's **More actions**, after Continue in chat. It uses the rail's layout: the bar under the
+stage, never hiding, every control 44 px, swipe in the margin to move. See [Present](present-and-slides.md).
+
 ---
-*Last updated: 2026-11-27: the phone shell (page and drawer tab, hidden computer actions, keyboard, two live frames).*
+*Last updated: 2026-12-19: Present. Before that, 2026-11-27: the phone shell (page and drawer tab, hidden computer actions, keyboard, two live frames).*
