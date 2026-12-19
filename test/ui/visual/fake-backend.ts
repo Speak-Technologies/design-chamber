@@ -29,6 +29,7 @@ import { createFakePageState, type FakePageState } from './fake-page-state.ts';
 import { createFakeReferences, type FakeReferences } from './fake-references.ts';
 import { createFakeTokens, type FakeTokens } from './fake-tokens.ts';
 import { createFakeExports, type FakeExports } from './fake-exports.ts';
+import { createFakeHandoff, type FakeHandoff } from './fake-handoff.ts';
 import { COFFEE, SAGE, SLATE, coffeeCheckout, coffeeDirection, coffeeHome, coffeePricing, invoicePage, onboardingScreen, pricingPage, type Palette } from './fake-docs.ts';
 import { CHIP_PROVIDER_ID, type DesignChip } from '../../../src/shared/types.ts';
 import { ServiceError } from './service-error.ts';
@@ -332,6 +333,8 @@ export type FakeBackend = {
   pageState: FakePageState['hooks'];
   /** Test hooks (Phase 3 picture export): hold jobs, choose how the next one ends, refuse plans (fake-exports.ts). */
   exports: FakeExports['hooks'];
+  /** Test hooks (Phase 3 handoff): seed a past handoff, add warnings, read the chats recorded (fake-handoff.ts). */
+  handoff: FakeHandoff['hooks'];
   /** Test hooks (Phase 3 references): seed a design's references folder, read the names and notes the adds carried (fake-references.ts). */
   references: FakeReferences['hooks'];
   /** Test hooks (Phase 2.5 G1): seed folders, fail their load, play another window (fake-folders.ts). */
@@ -478,6 +481,12 @@ export const createFakeBackend = (): FakeBackend => {
     setChrome: (path) => {
       chromePath = path;
     },
+  });
+  const handoff: FakeHandoff = createFakeHandoff({
+    design: (slug) => get(slug).design,
+    written: (slug, screen) => get(slug).written.has(screen),
+    job: (id) => exportJobs.hooks.job(id),
+    chrome: () => chromePath !== null,
   });
 
   const screenEdit = (slug: string, rec: Rec, request: Extract<EditRequest, { op: 'reorder' | 'duplicate' | 'trash-screen' | 'keep-direction' }>): RouteResponse<'POST /designs/:slug/edits'> => {
@@ -923,6 +932,8 @@ export const createFakeBackend = (): FakeBackend => {
     ...pageState.handlers,
     // Picture export jobs (Phase 3 AD-1), in memory, in fake-exports.ts.
     ...exportJobs.handlers,
+    // Hand off to a coding chat (Phase 3 AD-12): the sheet's state and the chat record, in fake-handoff.ts.
+    ...handoff.handlers,
     // References (Phase 3 AD-15), in memory, in fake-references.ts. The binary upload door is the systems fake's.
     ...references.handlers,
     ...folderBook.handlers,
@@ -1098,6 +1109,7 @@ export const createFakeBackend = (): FakeBackend => {
     views: () => views,
     pageState: pageState.hooks,
     exports: exportJobs.hooks,
+    handoff: handoff.hooks,
     references: references.hooks,
     folders: folderBook.hooks,
     systems: systemBook.hooks,

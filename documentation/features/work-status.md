@@ -18,7 +18,8 @@ and are only compared with what the service already knows; they are never used a
 
 Order, first match wins:
 
-1. The design linked to this chat (always listed, whatever its age or project).
+1. The design linked to this chat, or handed off to it (the coding chat a handoff started, see
+   [Hand off to a coding chat](handoff.md)): always listed, whatever its age or project.
 2. Designs whose linked agent is working right now, in this project.
 3. This project's designs updated in the last 7 days, newest first.
 

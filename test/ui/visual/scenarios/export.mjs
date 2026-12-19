@@ -91,7 +91,8 @@ export const run = async (helpers) => {
     // ---- 1. the entry
     await openMenuFor();
     const labels = await menuLabels();
-    if (page) check(labels === 'Download ZIP|Download screen as HTML…|Pictures (PNG)…|PDF…', `${tag}: Export lists ZIP, HTML, then Pictures and PDF (${labels})`);
+    // Hand off… (Phase 3 item 16) closes the menu after a separator.
+    if (page) check(labels === 'Download ZIP|Download screen as HTML…|Pictures (PNG)…|PDF…|Hand off…', `${tag}: Export lists ZIP, HTML, then Pictures and PDF (${labels})`);
     else check(labels.includes('Export screen as HTML…|Export pictures…|Export PDF…'), `${tag}: More actions has Export pictures… and Export PDF… after the HTML export (${labels})`);
     await p.shot(`${tag}-1-menu`);
     await p.key('Escape', { focus: MENU });

@@ -48,6 +48,7 @@ import { presentStorageKey, presentSurfaceOf, readPresentChoice, type PresentCho
 import { NOTHING_TO_PRESENT, presentOffReason, presentStartEntries } from '../model/present-model.ts';
 import { mountPresent, type PresentHandle } from '../present/present-view.ts';
 import { createPictureExports, type PictureExports } from '../export/picture-exports.ts';
+import { createDesignHandoff, type DesignHandoff } from '../handoff/design-handoff.ts';
 import { wallShowAt } from '../model/export-sheet-model.ts';
 
 export type DesignViewOptions = {
@@ -332,6 +333,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
     const presentGroup = h('div', { class: 'dc-present-entry dc-split', role: 'group', 'aria-label': 'Present' }, presentButton.el, presentChevron);
     const railPresent = iconBtn({ icon: 'present', label: 'Present', size: 'sm', onClick: () => startPresent() });
     railPresent.classList.add('dc-present-entry');
+    // Hand off (Phase 3 item 16) sits beside Present on the full-screen page; the button is made with the notices below.
+    const handoffSlot = h('span', { class: 'dc-handoff-slot' });
     const paintPresentEntry = (): void => {
       const reason = presentReason();
       presentButton.set({ disabled: reason !== null, title: reason ?? PRESENT_TITLE });
@@ -480,6 +483,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         // The rail's header has no room for the icon under 360 px; a phone keeps Present in this menu (AD-10).
         present: compact && (currentDevice().form === 'phone' || window.matchMedia(NARROW_RAIL_QUERY).matches) ? { reason: presentReason() } : null,
         pictures: compact ? pictures.railEntries() : undefined,
+        handoff: compact ? handoff.entry() : undefined,
       });
 
     const onMore = (id: string): void => {
@@ -511,6 +515,9 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         case 'pdf':
           pictures.pick(id);
           return;
+        case 'handoff':
+          handoff.open();
+          return;
         case 'copy-html':
           void copyHtml(slug);
           return;
@@ -537,13 +544,14 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
     attachMenu(moreButton, moreEntries, onMore);
     attachMenu(
       exportMenu.el,
-      () => pictures.menu(),
+      () => [...pictures.menu(), { separator: true }, handoff.entry()],
       (id) => {
         if (id === 'zip') void doExport('zip');
         else if (id === 'html') {
           if (isPage) void doExport('html');
           else pickScreenThenExport(exportMenu.el);
         } else if (id === 'png' || id === 'pdf') pictures.pick(id);
+        else if (id === 'handoff') handoff.open();
       },
     );
     attachMenu(
@@ -600,7 +608,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         'header',
         { class: 'dc-toolbar' },
         h('div', { class: 'dc-toolbar-group' }, back.el, titleInput),
-        h('div', { class: 'dc-toolbar-group' }, viewportHost, commentMode.el, presentGroup),
+        h('div', { class: 'dc-toolbar-group' }, viewportHost, commentMode.el, presentGroup, handoffSlot),
         slots.statusSlot,
         h('div', { class: 'dc-toolbar-group' }, commentsButton.el, slots.tweaksSlot, versionsButton.el, exportMenu.el, copyMenu.el, chatButton.el, moreButton),
       );
@@ -609,7 +617,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         'header',
         { class: 'dc-toolbar' },
         h('div', { class: 'dc-toolbar-group' }, back.el, titleInput),
-        h('div', { class: 'dc-toolbar-group' }, modeHost, pinsToggle.el, chipHost, zoomGroup, presentGroup),
+        h('div', { class: 'dc-toolbar-group' }, modeHost, pinsToggle.el, chipHost, zoomGroup, presentGroup, handoffSlot),
         slots.statusSlot,
         h('div', { class: 'dc-toolbar-group' }, commentsButton.el, slots.tweaksSlot, versionsButton.el, exportMenu.el, chatButton.el, moreButton),
       );
@@ -635,6 +643,26 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       onRunCheck: () => el.querySelector<HTMLElement>('.dc-checks-badge')?.click(),
       focusWall: () => wall.focus(),
     });
+    // Hand off to a coding chat (Phase 3 item 16): the toolbar button, the Export menu and the rail's ⋯, the sheet, and its notice.
+    const handoff: DesignHandoff = createDesignHandoff({
+      slug,
+      compact,
+      phone: currentDevice().form === 'phone',
+      host: options.actions.host,
+      notices,
+      detail: () => data,
+      viewingVersion: () => (viewing ? Number(viewing.id.slice(1)) : null),
+      // "Keep one first": the original of that direction row, shown on the current design.
+      onKeepOne: (screenTitle) => {
+        const screens = design().screens;
+        const screen = screens.find((one) => one.title === screenTitle && one.direction === undefined) ?? screens.find((one) => one.title === screenTitle);
+        if (!screen) return;
+        if (viewing) leaveVersion();
+        wall.revealScreen(screen.id);
+      },
+      focusWall: () => wall.focus(),
+    });
+    handoffSlot.append(handoff.button.el);
 
     // "Ask the agent to fix it": one request at a time; the button is busy until it finishes,
     // also when the banner was repainted meanwhile.
@@ -900,6 +928,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       paintNotices();
       warningsBand.set(next.warnings);
       paintPresentEntry();
+      handoff.refresh();
       // The agent removed the viewport this page was shown at: back to Full width.
       if (isPage && resolvePageView(pageView, next.design.viewports) !== pageView) showPageView(PAGE_FILL_VIEWPORT_ID);
       detailListeners.emit();
@@ -1029,6 +1058,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         pageData.dispose();
         restoreFlow.dispose();
         pictures.dispose();
+        handoff.dispose();
         closeDrawer();
         notices.dispose();
         bscope.dispose();

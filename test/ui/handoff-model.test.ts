@@ -5,6 +5,7 @@ import type { ExportJobView } from '../../src/shared/api.ts';
 import { buildHandoffPrompt } from '../../src/shared/agent/handoff-prompt.ts';
 import { HANDOFF_MESSAGES } from '../../src/guest/handoff-chat.ts';
 import { BUSY_LINE, type TrackedState } from '../../src/ui/model/export-sheet-model.ts';
+import { viewerMenuEntries } from '../../src/ui/model/viewer-menu.ts';
 import {
   afterPoll,
   changedSentenceOf,
@@ -79,6 +80,21 @@ describe('entry', () => {
   test('off with the reason when nothing is written', () => {
     assert.deepEqual(handoffEntry({ isPage: false, written: false }), { id: 'handoff', label: 'Hand off…', disabled: true, reason: 'Nothing to hand off yet.' });
     assert.deepEqual(handoffEntry({ isPage: true, written: true }), { id: 'handoff', label: 'Hand off…' });
+  });
+});
+
+describe('the rail menu', () => {
+  const ids = (phone: boolean) =>
+    viewerMenuEntries({ compact: true, isPage: false, copyHtmlTooLarge: false, phone, pictures: [{ id: 'png', label: 'Export pictures…' }, { id: 'pdf', label: 'Export PDF…' }], handoff: handoffEntry({ isPage: false, written: true }) }).map((entry) => ('id' in entry ? entry.id : '-'));
+  test('Hand off… follows the exports, and a phone keeps it', () => {
+    const rail = ids(false);
+    assert.equal(rail.indexOf('handoff'), rail.indexOf('pdf') + 1);
+    assert.ok(ids(true).includes('handoff'));
+    assert.ok(!ids(true).includes('pdf'));
+  });
+  test('the full-screen page menu does not carry it (toolbar and Export menu do)', () => {
+    const page = viewerMenuEntries({ compact: false, isPage: false, copyHtmlTooLarge: false, handoff: handoffEntry({ isPage: false, written: true }) });
+    assert.ok(!page.some((entry) => 'id' in entry && entry.id === 'handoff'));
   });
 });
 
@@ -177,12 +193,19 @@ describe('Start coding chat', () => {
 });
 
 describe('a run', () => {
+  test('a failure line does not repeat the title', () => {
+    const failed = runViewOf(run({ phase: 'failed', error: "Couldn't prepare the handoff: the disk is full." }), false);
+    assert.equal(failed.lines[0], 'The disk is full.');
+    const other = runViewOf(run({ phase: 'failed', error: 'This design was deleted while exporting.' }), false);
+    assert.equal(other.lines[0], 'This design was deleted while exporting.');
+  });
   test('preparing shows the progress with Cancel', () => {
     const view = runViewOf(run({ tracked: tracked({}) }), false);
     assert.equal(view.title, 'Preparing handoff…');
     assert.equal(view.progress, 0.25);
     assert.deepEqual(view.actions, ['cancel']);
-    assert.deepEqual(view.lines, ['Preparing handoff: picture 3 of 7', HANDOFF_COPY.keepOpen]);
+    assert.deepEqual(view.lines, [HANDOFF_COPY.keepOpen]);
+    assert.equal(view.step, 'Picture 3 of 7');
     assert.equal(runViewOf(run({ mode: 'zip', tracked: tracked({}) }), false).lines.includes(HANDOFF_COPY.keepOpen), false);
     assert.deepEqual(runViewOf(run({ tracked: tracked({}, { silent: true }) }), false).actions, ['recheck', 'cancel']);
   });
@@ -197,7 +220,7 @@ describe('a run', () => {
   test('failed, cancelled and lost', () => {
     const failed = afterPoll(run({ hadPrevious: true }), tracked({ state: 'failed', error: "Couldn't prepare the handoff: the disk is full." }));
     assert.equal(failed.phase, 'failed');
-    assert.deepEqual(runViewOf(failed, false).lines, ["Couldn't prepare the handoff: the disk is full.", HANDOFF_COPY.previousKept]);
+    assert.deepEqual(runViewOf(failed, false).lines, ['The disk is full.', HANDOFF_COPY.previousKept]);
     const failedFresh = afterPoll(run({ hadPrevious: false }), tracked({ state: 'failed', error: 'x.' }));
     assert.deepEqual(runViewOf(failedFresh, false).lines, ['x.']);
     // The service already says the previous folder is unchanged: not twice.

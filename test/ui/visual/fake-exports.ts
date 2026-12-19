@@ -37,12 +37,17 @@ export type FakeExports = {
     restart: () => void;
     /** Settings' browser: a path, or null for none (the menus read it again when a design opens). */
     setChrome: (path: string | null) => void;
+    /** Phase 3 WP-J: a job as the service would answer it now, without moving it (the handoff record checks it); null when unknown. */
+    job: (id: string) => ExportJobView | null;
   };
 };
 
 const NO_BROWSER = 'Needs Chrome, Edge or Chromium. Choose one in Settings, Browser for thumbnails.';
 const TOO_LARGE = 'This export would be over 500 MB. Export fewer screens or use 1x.';
 const DOWNLOADS = 'C:\\Users\\you\\Downloads';
+const DESIGNS = 'C:\\Users\\you\\Documents\\Designs';
+/** Phase 3 WP-J: a handoff job's steps are its pictures plus one for the files, as the service counts them. */
+const HANDOFF_LABEL = (done: number, total: number): string => (done < total - 1 ? `Preparing handoff: picture ${done + 1} of ${total - 1}` : 'Preparing handoff: writing the files');
 
 export const createFakeExports = (deps: { design: (slug: string) => DesignJson; written: (slug: string, screen: string) => boolean; setChrome: (path: string | null) => void }): FakeExports => {
   const jobs = new Map<string, { view: ExportJobView; body: ExportJobBody; end: FakeExportEnd }>();
@@ -92,7 +97,9 @@ export const createFakeExports = (deps: { design: (slug: string) => DesignJson; 
   const fileName = (job: ExportJobView, body: ExportJobBody): string => {
     const version = 'version' in body && typeof body.version === 'string' ? `-${body.version}` : '';
     const base =
-      body.kind === 'wall'
+      body.kind === 'handoff'
+        ? `${job.slug}-handoff.zip`
+        : body.kind === 'wall'
         ? `${job.slug}${version}-wall.png`
         : body.kind === 'pdf'
           ? `${job.slug}${version}.pdf`
@@ -114,7 +121,19 @@ export const createFakeExports = (deps: { design: (slug: string) => DesignJson; 
     const done = entry.view.progress.done + 1;
     const noun = entry.view.kind === 'pdf' ? 'pages' : 'pictures';
     if (done < total) {
-      entry.view = { ...entry.view, state: 'running', progress: { done, total, label: `Exporting ${done + 1} of ${total} ${noun}` } };
+      entry.view = { ...entry.view, state: 'running', progress: { done, total, label: entry.body.kind === 'handoff' ? HANDOFF_LABEL(done, total) : `Exporting ${done + 1} of ${total} ${noun}` } };
+      return;
+    }
+    if (entry.body.kind === 'handoff') {
+      const finished = new Date().toISOString();
+      const zip = entry.body.options.zip;
+      if (entry.end === 'save-failed' || entry.end === 'none') entry.view = { ...entry.view, state: 'failed', error: "Couldn't prepare the handoff: the disk is full.", finished };
+      else if (entry.end === 'deleted') entry.view = { ...entry.view, state: 'failed', error: 'This design was deleted while exporting.', finished };
+      else {
+        const notes = [...(refusal === 'no-browser' ? ['Pictures and copy need Chrome, Edge or Chromium.'] : []), ...(entry.end === 'notes' ? ['The design changed while the handoff was made. Hand off again for the latest.'] : [])];
+        const path = zip ? `${DOWNLOADS}\\${fileName(entry.view, entry.body)}` : `${DESIGNS}\\${entry.view.slug}\\handoff`;
+        entry.view = { ...entry.view, state: 'done', progress: { done: total, total, label: 'Handoff ready' }, result: { path, bytes: zip ? total * 900_000 : 0, failed: [], notes }, finished };
+      }
       return;
     }
     const finished = new Date().toISOString();
@@ -163,7 +182,19 @@ export const createFakeExports = (deps: { design: (slug: string) => DesignJson; 
       'POST /export-jobs': ({ body }) => {
         const design = deps.design(body.slug);
         if ([...jobs.values()].some((job) => job.view.slug === body.slug && (job.view.state === 'queued' || job.view.state === 'running'))) throw new ServiceError('conflict', 'An export of this design is already running.');
-        if (body.kind === 'handoff' || body.kind === 'capture' || body.kind === 'pptx') throw new ServiceError('invalid', "This kind of export isn't available here.");
+        if (body.kind === 'handoff') {
+          // Phase 3 WP-J: Chrome missing does not refuse a handoff; the bundle is made without pictures (a note says so).
+          const written = design.kind === 'page' ? 1 : design.screens.filter((screen) => deps.written(body.slug, screen.id)).length;
+          if (written === 0) throw new ServiceError('invalid', 'Nothing to hand off yet.');
+          started.push(structuredClone(body));
+          counter += 1;
+          const total = (refusal === 'no-browser' ? 0 : written * design.viewports.length) + 1;
+          const view: ExportJobView = { id: `j_fake${counter.toString().padStart(8, '0')}`, kind: 'handoff', slug: body.slug, title: design.title, state: 'running', progress: { done: 0, total, label: HANDOFF_LABEL(0, total) }, result: null, error: null, started: new Date().toISOString(), finished: null };
+          jobs.set(view.id, { view, body: structuredClone(body), end: nextEnd });
+          nextEnd = 'done';
+          return { job: structuredClone(view) };
+        }
+        if (body.kind === 'capture' || body.kind === 'pptx') throw new ServiceError('invalid', "This kind of export isn't available here.");
         const planned = plan(body.slug, body);
         if (planned.refusal) throw new ServiceError('invalid', planned.refusal.message);
         started.push(structuredClone(body));
@@ -214,6 +245,10 @@ export const createFakeExports = (deps: { design: (slug: string) => DesignJson; 
       cancels: () => cancels,
       restart: () => jobs.clear(),
       setChrome: deps.setChrome,
+      job: (id) => {
+        const entry = jobs.get(id);
+        return entry ? structuredClone(entry.view) : null;
+      },
     },
   };
 };

@@ -39,8 +39,8 @@ const finish = (entry: Entry): void => {
   clearTimeout(entry.timer);
   entry.timer = undefined;
   if (watched(entry.job.slug)) return;
-  // Nobody is looking at this design: say it in a host toast, once.
-  if (entry.seen) return;
+  // Nobody is looking at this design: say it in a host toast, once. A handoff says how it ended itself (src/ui/handoff).
+  if (entry.seen || entry.job.kind === 'handoff') return;
   const said = finishedToast(entry.job);
   if (said === null) return;
   entry.seen = true;
@@ -87,9 +87,12 @@ const track = (job: ExportJobView, body: ExportJobBody | null): Entry => {
   return entry;
 };
 
-/** The newest job of a design that a viewer should show: running or queued first, else a finished one not seen yet. */
+/**
+ * The newest job of a design that a viewer should show: running or queued first, else a finished one not seen yet.
+ * Not a handoff: its progress and result are the handoff notice's (src/ui/handoff/design-handoff.ts).
+ */
 export const currentJob = (slug: string): TrackedState | null => {
-  const mine = [...entries.values()].filter((entry) => entry.job.slug === slug);
+  const mine = [...entries.values()].filter((entry) => entry.job.slug === slug && entry.job.kind !== 'handoff');
   const running = mine.find((entry) => active(entry.job) && !entry.lost);
   if (running) return running;
   const unseen = mine.filter((entry) => !entry.seen).sort((a, b) => b.job.started.localeCompare(a.job.started));

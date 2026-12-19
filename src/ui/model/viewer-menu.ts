@@ -39,6 +39,11 @@ export type ViewerMenuInput = {
    * The full-screen page has them in its Export button's menu instead.
    */
   pictures?: readonly MenuEntry[];
+  /**
+   * The rail's "Hand off…" (requirement spec item 16), after the exports. Not computer-only: a phone starts the coding
+   * chat too (the sheet hides the ZIP there). The full-screen page has a toolbar button and its Export menu instead.
+   */
+  handoff?: MenuEntry | null;
 };
 
 /**
@@ -97,6 +102,7 @@ const allViewerEntries = (input: ViewerMenuInput): MenuEntry[] => {
       { id: 'zip', label: 'Export ZIP' },
       { id: 'html', label: input.isPage ? 'Export single-file HTML' : 'Export screen as HTML…' },
       ...(input.pictures ?? []),
+      ...(input.handoff ? [input.handoff] : []),
       ...(input.isPage ? [{ id: 'copy-html', label: 'Copy HTML', disabled: input.copyHtmlTooLarge, hint: input.copyHtmlTooLarge ? 'too large' : undefined } satisfies MenuEntry] : []),
       copyPath,
       addToFolder,

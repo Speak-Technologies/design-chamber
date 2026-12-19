@@ -8265,3 +8265,185 @@ button.dc-sp-value:focus-visible {
   min-height: 44px;
   align-items: center;
 }
+
+/*
+ * Hand off to a coding chat (Phase 3 item 16, src/ui/handoff/**): the sheet (it also carries .dc-export-sheet, so
+ * the rail and a phone get the same bottom dialog), its run, the viewer's notice and the quiet handoff line. Host
+ * tokens and --dc-s* only.
+ */
+.dc-sheet[data-variant='dialog'].dc-handoff-sheet .dc-sheet-panel {
+  width: min(560px, 100%);
+}
+.dc-sheet[data-variant='dialog'].dc-handoff-sheet[data-compact='true'] .dc-sheet-panel {
+  width: 100%;
+}
+.dc-handoff-sheet .dc-sheet-body > [hidden] {
+  display: none;
+}
+.dc-handoff-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s4);
+  min-width: 0;
+}
+.dc-handoff-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  min-width: 0;
+}
+.dc-handoff-line,
+.dc-handoff-note,
+.dc-handoff-reason {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.dc-handoff-line[data-tone='warning'] {
+  color: var(--dc-warning-text);
+}
+.dc-handoff-note[data-tone='info'] {
+  color: var(--oc-fg);
+}
+
+/* Before you hand off: one row per thing to know, its fix beside it, wrapping under it when the rail is narrow. */
+.dc-handoff-before {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  padding: var(--dc-s3);
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+  background: color-mix(in srgb, var(--oc-warning) 5%, transparent);
+}
+.dc-handoff-before > h3 {
+  margin: 0;
+  font-weight: 600;
+}
+.dc-handoff-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-handoff-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1) var(--dc-s2);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+.dc-handoff-warning-text {
+  flex: 1 1 16ch;
+  min-width: 0;
+}
+
+/* The prompt: its label and the counter on one line, the text in the host's mono face so paths read cleanly. */
+.dc-handoff-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--dc-s2);
+}
+.dc-handoff-count {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.dc-handoff-count[data-over='true'] {
+  color: var(--dc-error-text);
+  font-weight: 600;
+}
+.dc-handoff-prompt {
+  width: 100%;
+  min-height: 140px;
+  font-family: var(--oc-mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+/* The buttons wrap rather than squeeze; on the rail and a phone the leading one takes the last row, in thumb reach. */
+.dc-handoff-sheet .dc-sheet-foot {
+  flex-wrap: wrap;
+}
+.dc-handoff-sheet[data-compact='true'] .dc-sheet-foot > [data-emphasis='primary'] {
+  flex: 1 0 100%;
+  order: 1;
+}
+
+/* The run in the sheet: what is happening in a line, the bar, then what to know. */
+.dc-handoff-run {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  min-width: 0;
+}
+.dc-handoff-run:focus {
+  outline: none;
+}
+.dc-handoff-run-title {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.dc-handoff-run[data-tone='error'] .dc-handoff-run-title {
+  color: var(--dc-error-text);
+}
+.dc-handoff-run[data-tone='warning'] .dc-handoff-run-title {
+  color: var(--dc-warning-text);
+}
+.dc-handoff-run-lines {
+  margin: 0;
+  padding-left: var(--dc-s4);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.dc-handoff-path {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.dc-handoff-notice .dc-export-path {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+/* The viewer's quiet line after a handoff: no banner, just where it went and the one way on. */
+.dc-handoff-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1) var(--dc-s2);
+  padding: var(--dc-s1) var(--dc-s3);
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-handoff-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--oc-success);
+}
+.dc-handoff-strip[data-changed='true'] .dc-handoff-dot {
+  background: var(--oc-warning);
+}
+.dc-handoff-strip-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dc-handoff-slot:empty {
+  display: none;
+}
+
+/* A phone: every button and fix is a 44 px target. */
+[data-dc-form='phone'] .dc-handoff-sheet .dc-sheet-foot .oc-sdk-btn,
+[data-dc-form='phone'] .dc-handoff-warning .oc-sdk-btn,
+[data-dc-form='phone'] .dc-handoff-strip .oc-sdk-btn,
+[data-dc-form='phone'] .dc-handoff-notice .oc-sdk-btn {
+  min-height: 44px;
+}

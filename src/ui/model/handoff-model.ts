@@ -221,6 +221,8 @@ export type RunView = {
   path: string | null;
   /** 0 to 1 while the bundle is made; null otherwise. */
   progress: number | null;
+  /** The step the bar is on ("Picture 3 of 7"), its label; null when there is none. */
+  step: string | null;
   actions: RunAction[];
   /** Still going: the sheet keeps its progress, the notice its Cancel. */
   active: boolean;
@@ -228,11 +230,19 @@ export type RunView = {
 
 const notPhone = (phone: boolean, action: RunAction): RunAction[] => (phone ? [] : [action]);
 
+/** The service's sentence under a title that already says it: "Couldn't prepare the handoff: the disk is full." reads "The disk is full." */
+const afterTitle = (title: string, sentence: string): string => {
+  const lead = title.replace(/[.…]+$/, '').toLowerCase();
+  if (!sentence.toLowerCase().startsWith(lead)) return sentence;
+  const rest = sentence.slice(lead.length).replace(/^[\s:.,]+/, '');
+  return rest === '' ? sentence : `${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
+};
+
 const previousLine = (run: RunState, sentence: string): string[] => (run.hadPrevious && !/previous handoff folder/i.test(sentence) ? [HANDOFF_COPY.previousKept] : []);
 
 /** What the sheet and the viewer's notice show for this run. `phone`: no folder to show (it is on the computer). */
 export const runViewOf = (run: RunState, phone: boolean): RunView => {
-  const base = { lines: [] as string[], path: null, progress: null, active: false };
+  const base = { lines: [] as string[], path: null, progress: null, step: null, active: false };
   switch (run.phase) {
     case 'preparing': {
       const tracked = run.tracked;
@@ -242,8 +252,10 @@ export const runViewOf = (run: RunState, phone: boolean): RunView => {
       if (tracked?.cancelling) return { ...base, tone: 'info', title: 'Stopping the handoff…', progress: 0, actions: [], active: true };
       if (job === null || job.state === 'queued') return { ...base, tone: 'info', title: 'Waiting to prepare the handoff…', progress: 0, lines: intro, actions: ['cancel'], active: true };
       const { done, total } = job.progress;
-      const label = plainLine(job.progress.label, 120).replace(/[.…]+$/, '');
-      return { ...base, tone: 'info', title: 'Preparing handoff…', lines: [...(label ? [label] : []), ...intro], progress: total > 0 ? Math.min(1, done / total) : 0, actions: ['cancel'], active: true };
+      // The title already says "Preparing handoff", so the bar names only the step: "Picture 3 of 7".
+      const label = plainLine(job.progress.label, 120).replace(/[.…]+$/, '').replace(/^preparing (the )?handoff:?\s*/i, '');
+      const step = label === '' ? null : `${label.charAt(0).toUpperCase()}${label.slice(1)}`;
+      return { ...base, tone: 'info', title: 'Preparing handoff…', lines: intro, step, progress: total > 0 ? Math.min(1, done / total) : 0, actions: ['cancel'], active: true };
     }
     case 'starting':
       return { ...base, tone: 'info', title: 'Starting the coding chat…', actions: [], active: true };
@@ -266,11 +278,11 @@ export const runViewOf = (run: RunState, phone: boolean): RunView => {
         actions: ['copy-prompt', 'open-chat', 'dismiss'],
       };
     case 'start-failed':
-      return { ...base, tone: 'error', title: "Couldn't start the coding chat", lines: [run.error ?? "Couldn't start the chat.", HANDOFF_COPY.bundleReady], path: run.path, actions: ['retry-start', 'copy-prompt', 'dismiss'] };
+      return { ...base, tone: 'error', title: "Couldn't start the coding chat", lines: [afterTitle("Couldn't start the coding chat", run.error ?? "Couldn't start the chat."), HANDOFF_COPY.bundleReady], path: run.path, actions: ['retry-start', 'copy-prompt', 'dismiss'] };
     case 'zipped':
       return { ...base, tone: 'success', title: 'Handoff bundle saved', lines: run.notes, path: run.path, actions: [...notPhone(phone, 'show-folder'), 'dismiss'] };
     case 'failed': {
-      const sentence = run.error ?? "Couldn't prepare the handoff. Try again.";
+      const sentence = afterTitle("Couldn't prepare the handoff", run.error ?? "Couldn't prepare the handoff. Try again.");
       return { ...base, tone: 'error', title: "Couldn't prepare the handoff", lines: [sentence, ...previousLine(run, sentence)], actions: ['hand-off-again', 'dismiss'] };
     }
     case 'cancelled':

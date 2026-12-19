@@ -368,14 +368,14 @@ export const openHandoffSheet = (options: HandoffSheetOptions): SheetHandle => {
     const shown = runViewOf(run, options.phone);
     const key = JSON.stringify([run.phase, shown.title, shown.lines, shown.path, shown.actions, shown.progress === null, startError]);
     if (shown.progress !== null && progress && key === runKey) {
-      progress.update({ value: Math.round(shown.progress * 100), label: shown.title });
+      progress.update({ value: Math.round(shown.progress * 100), label: shown.step ?? shown.title });
     } else if (key !== runKey) {
       runKey = key;
       const hadFocus = sheet.el.contains(document.activeElement) && document.activeElement !== sheet.el.querySelector('.dc-sheet-panel');
       progress?.dispose();
       progress = null;
       const bar = shown.progress === null ? null : h('div', { class: 'dc-export-progress' });
-      if (bar && shown.progress !== null) progress = mountProgress(bar, { value: Math.round(shown.progress * 100), label: shown.title });
+      if (bar && shown.progress !== null) progress = mountProgress(bar, { value: Math.round(shown.progress * 100), label: shown.step ?? shown.title });
       runEl.dataset.tone = shown.tone;
       runEl.replaceChildren(
         ...[
@@ -396,7 +396,7 @@ export const openHandoffSheet = (options: HandoffSheetOptions): SheetHandle => {
     }
     // Read out at the start, each quarter and the end, never at every step.
     if (progressAnnouncement(said, shown.progress) || shown.progress === null) {
-      const words = [shown.title, ...shown.lines.slice(0, 1)].join(' ');
+      const words = [shown.title, shown.step ?? '', ...shown.lines.slice(0, 1)].filter((part) => part !== '').join(' ');
       if (spoken.textContent !== words) spoken.textContent = words;
       said = shown.progress;
     }
