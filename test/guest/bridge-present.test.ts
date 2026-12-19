@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { readInit } from '../../src/guest/bridge/init.ts';
-import { createDigitWatch, createThrottle, dragHasFiles, forwardedKeys, keyDecision, scrollsSideways, swipeOf, type KeyInput } from '../../src/guest/bridge/present.ts';
+import { createDigitWatch, createThrottle, dragHasFiles, forwardedKeys, keyDecision, presentTouchMove, scrollsSideways, swipeOf, TOUCH_AXIS_LOCK_PX, type KeyInput, type PresentTouch } from '../../src/guest/bridge/present.ts';
 import { bridgeInitOf } from '../../src/guest/frame-doc.ts';
 import { BRIDGE_KEYS, BRIDGE_PRESENT_SCROLL_KEYS, BRIDGE_WALL_KEYS, type BridgeMode, type PresentKeys } from '../../src/shared/bridge-protocol.ts';
 import { PRESENT_ACTIVITY_THROTTLE_MS, PRESENT_DIGITS_MS, PRESENT_SWIPE_MAX_MS, PRESENT_SWIPE_MIN_PX } from '../../src/shared/limits.ts';
@@ -222,6 +222,40 @@ describe('swipeOf', () => {
     assert.equal(scrollsSideways({ scrollWidth: 900, clientWidth: 390, overflowX: 'visible', root: true }), true);
     assert.equal(scrollsSideways({ scrollWidth: 900, clientWidth: 390, overflowX: 'clip', root: true }), false);
     assert.equal(scrollsSideways({ scrollWidth: 390, clientWidth: 390, overflowX: 'auto', root: false }), false, 'nothing more to show');
+  });
+});
+
+describe('presentTouchMove: a sideways present touch never overscrolls into the host page', () => {
+  const LOCK = TOUCH_AXIS_LOCK_PX;
+  const from = (over: Partial<PresentTouch> = {}): PresentTouch => ({ x: 200, y: 300, sideways: false, axis: null, ...over });
+
+  test('a sideways move locks to x at the threshold and is prevented, both ways', () => {
+    assert.deepEqual(presentTouchMove(from(), { x: 200 + LOCK, y: 300 }), { axis: 'x', prevent: true }, 'to the right (back in the history)');
+    assert.deepEqual(presentTouchMove(from(), { x: 200 - LOCK, y: 302 }), { axis: 'x', prevent: true }, 'to the left');
+  });
+
+  test('under the threshold nothing is decided and nothing is prevented', () => {
+    assert.deepEqual(presentTouchMove(from(), { x: 200 + LOCK - 1, y: 300 }), { axis: null, prevent: false });
+  });
+
+  test('a vertical move locks to y and keeps the scroll; a tie is not sideways', () => {
+    assert.deepEqual(presentTouchMove(from(), { x: 203, y: 300 + LOCK }), { axis: 'y', prevent: false });
+    assert.deepEqual(presentTouchMove(from(), { x: 200 + LOCK, y: 300 + LOCK }), { axis: 'y', prevent: false });
+  });
+
+  test('the lock holds for the rest of the gesture', () => {
+    assert.deepEqual(presentTouchMove(from({ axis: 'y' }), { x: 400, y: 305 }), { axis: 'y', prevent: false }, 'a vertical scroll that drifts sideways stays a scroll');
+    assert.deepEqual(presentTouchMove(from({ axis: 'x' }), { x: 202, y: 500 }), { axis: 'x', prevent: true }, 'a swipe that drifts down stays held');
+  });
+
+  test('a touch that started on a sideways scroller is the design\'s: never prevented', () => {
+    assert.deepEqual(presentTouchMove(from({ sideways: true }), { x: 20, y: 300 }), { axis: null, prevent: false });
+    assert.deepEqual(presentTouchMove(from({ sideways: true, axis: 'x' }), { x: 20, y: 300 }), { axis: 'x', prevent: false });
+  });
+
+  test('broken numbers decide nothing', () => {
+    assert.deepEqual(presentTouchMove(from(), { x: Number.NaN, y: 300 }), { axis: null, prevent: false });
+    assert.deepEqual(presentTouchMove(from(), { x: 200, y: Number.POSITIVE_INFINITY }), { axis: null, prevent: false });
   });
 });
 

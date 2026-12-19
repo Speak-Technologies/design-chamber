@@ -133,6 +133,38 @@ export const swipeOf = (start: TouchPoint, end: TouchPoint, startedOnSidewaysScr
 };
 
 /**
+ * How far a finger moves before its touch is called sideways or not, in CSS px. At or under the
+ * browser's own touch slop (about 8 px on Android), so the touchmove that would start a scroll, or a
+ * sideways overscroll that navigates the history, is the one this rule decides on.
+ */
+export const TOUCH_AXIS_LOCK_PX = 8;
+
+export type TouchAxis = 'x' | 'y';
+
+/** A one-finger touch in present mode, from its start: where it began and the axis it locked to. */
+export type PresentTouch = { x: number; y: number; sideways: boolean; axis: TouchAxis | null };
+
+/**
+ * One touchmove in present mode (AD-10): once the finger has moved `TOUCH_AXIS_LOCK_PX`, the touch
+ * locks to its main axis for the rest of the gesture. A sideways touch that did not start on
+ * something scrolling sideways has nothing of the design's to move, so its default is prevented:
+ * left alone, the overscroll reaches the host page and Chrome navigates its history (a swipe to the
+ * right went back, out of Present). Vertical touches and touches on the design's own carousels keep
+ * their default.
+ */
+export const presentTouchMove = (touch: PresentTouch, point: { x: number; y: number }): { axis: TouchAxis | null; prevent: boolean } => {
+  if (touch.sideways) return { axis: touch.axis, prevent: false };
+  let axis = touch.axis;
+  if (axis === null) {
+    const dx = Math.abs(point.x - touch.x);
+    const dy = Math.abs(point.y - touch.y);
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return { axis: null, prevent: false };
+    if (Math.max(dx, dy) >= TOUCH_AXIS_LOCK_PX) axis = dx > dy ? 'x' : 'y';
+  }
+  return { axis, prevent: axis === 'x' };
+};
+
+/**
  * One element on the path from a touch target up: does it scroll sideways? `overflow-x` auto or
  * scroll with more to show; the document's root element also scrolls the frame when `visible`.
  */

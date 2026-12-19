@@ -31,7 +31,7 @@ import { elementText, openingTag, resolveAnchor } from './anchor.ts';
 import { editProbeOf } from './edit-probe.ts';
 import { readInit } from './init.ts';
 import { classifyGoto, classifyLink, type LinkAction } from './links.ts';
-import { createDigitWatch, createThrottle, dragHasFiles, keyDecision, scrollsSideways, swipeOf, type TouchPoint } from './present.ts';
+import { createDigitWatch, createThrottle, dragHasFiles, keyDecision, presentTouchMove, scrollsSideways, swipeOf, type PresentTouch, type TouchPoint } from './present.ts';
 import { buildSelector, tagNameOf } from './selector.ts';
 import { installStorage } from './storage-shim.ts';
 
@@ -383,19 +383,40 @@ const start = (init: BridgeInit): void => {
     }
     return false;
   };
-  let touchStart: (TouchPoint & { sideways: boolean }) | null = null;
+  // Every present touch is tracked (a page design's too, `keys: 'scroll'`): its sideways overscroll
+  // would navigate the host page's history just the same. Only `sequence` turns it into a swipe.
+  let touchStart: (TouchPoint & PresentTouch) | null = null;
   window.addEventListener(
     'touchstart',
     (event) => {
       const touch = event.touches[0];
       // A second finger (a pinch) cancels the swipe.
-      if (mode !== 'present' || keys === 'scroll' || event.touches.length !== 1 || !touch) {
+      if (mode !== 'present' || event.touches.length !== 1 || !touch) {
         touchStart = null;
         return;
       }
-      touchStart = { x: touch.clientX, y: touch.clientY, t: event.timeStamp, sideways: startsOnSidewaysScroller(event.target) };
+      touchStart = { x: touch.clientX, y: touch.clientY, t: event.timeStamp, sideways: startsOnSidewaysScroller(event.target), axis: null };
     },
     { passive: true, capture: true },
+  );
+  // Not passive: a sideways present touch with nothing of the design's to scroll is prevented, so its
+  // overscroll never reaches the host page (rule in `presentTouchMove`). The design's listeners still get the event.
+  window.addEventListener(
+    'touchmove',
+    (event) => {
+      const start = touchStart;
+      const touch = event.touches[0];
+      if (!start || !touch || mode !== 'present') return;
+      if (event.touches.length !== 1) {
+        touchStart = null;
+        return;
+      }
+      const move = presentTouchMove(start, { x: touch.clientX, y: touch.clientY });
+      start.axis = move.axis;
+      // Once a scroll has started the browser marks later moves uncancelable; preventing those only logs a warning.
+      if (move.prevent && event.cancelable) event.preventDefault();
+    },
+    { passive: false, capture: true },
   );
   window.addEventListener(
     'touchend',

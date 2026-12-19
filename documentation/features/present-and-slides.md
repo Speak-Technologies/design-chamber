@@ -54,8 +54,9 @@ design: Present only reads, plus the comments you add or edit from it.
 
 A page design keeps only Esc and H; the other keys scroll the page. On a canvas, Enter on a link or button inside the design
 (reached with Tab) follows the link or presses the button, unless a number was just typed: then it jumps to that
-screen. Space on a button still moves to the next screen. Swipe left or right in the margin moves on a
-touch screen. Each move is announced: "Screen 3 of 8, Shipping, 2 comments".
+screen. Space on a button still moves to the next screen. Swipe left or right on the screen or in the margin moves on a
+touch screen (a swipe on the design's own sideways scroller, such as a carousel, scrolls it instead). A sideways swipe
+never takes the browser back a page, so Present stays open. Each move is announced: "Screen 3 of 8, Shipping, 2 comments".
 
 ## Comments
 - Pins show at the size on stage; clicking one opens the same card as on the wall (edit, resolve, Send this).
