@@ -172,11 +172,14 @@ designs before their slices ship, A.8):
 | checks | design | design | system | its design | its design |
 | exports | zip, html, png, wall, pdf, pptx | zip, html, png, pdf, pptx | tokens | its design | its design |
 | present, handoff | yes, yes | yes, yes | no, no | its design | its design |
-| systems | copy | copy | n/a (`none`) | its design (expected `reads`) | its design |
-| thumbnail | render-html | render-html | plate | its design (expected `render-trusted`) | its design (expected `render-trusted`) |
+| systems | copy | copy | n/a (`none`) | **copy** (Data AD-D1, accepted A.11) | `none`, then `reads` from W5 |
+| thumbnail | render-html | render-html | plate | render-trusted | render-trusted |
 | projects and folders | both | both | project | its design | its design |
 | linked chat, references, mentions | yes, yes, yes | yes, yes, yes | yes, no, no | its design | its design |
 | trash, rename | yes, yes | yes, yes | yes, yes | yes, yes (required) | yes, yes (required) |
+
+The Data and Whiteboard columns are filled in full in their designs (Data AD-D1, Whiteboard §3.1) and conform; the two
+rows above are the ones this contract's first draft left open.
 
 `trash`, `rename` and `linkedChat` are **required** for every `artifact-json` type (the library's ⋯ and Continue in
 chat rely on them); a type that cannot offer them is a design defect, not a flag.
@@ -188,7 +191,10 @@ One adapter per type on the service side (`src/service/artifacts/registry.ts`, n
 ```ts
 type ArtifactAdapter = {
   spec: ArtifactTypeSpec;
-  /** Extra file classes inside the folder (e.g. a type cache that is not content). Default: designFileClass. */
+  /**
+   * Extra file classes inside the folder. Default: designFileClass. `DesignFileClass` gains `incoming` (Data AD-D3, T0-D):
+   * never versioned, exported, thumbnailed or a check trigger; the watcher hands it to the type. Only an adapter returns it.
+   */
   fileClass?: (rel: string, foldsCase: boolean) => DesignFileClass;
   /** Summary facts from the type's own files, bounded reads only (≤ ARTIFACT_SUMMARY_READ_BYTES 1 MiB). Never throws. */
   summarize: (dir: string, state: ArtifactState, signal: AbortSignal) => Promise<ArtifactFacts>;
@@ -196,10 +202,40 @@ type ArtifactAdapter = {
   scaffold: (input: { title: string; brief: string; now: IsoDate }) => { rel: string; bytes: Uint8Array }[];
   /** Validates one stored comment anchor; null drops the comment with a warning. */
   parseAnchor?: (raw: unknown) => JsonObject | null;
-  /** Trusted render for thumbnails and checks (A.6); the HTML it returns holds no agent markup. */
-  renderTrusted?: (dir: string, signal: AbortSignal) => Promise<{ html: string; width: number; height: number }>;
-  check?: CheckAdapter;   // the type's static and render checks, run by the existing check engine shell
+  /**
+   * Trusted render for thumbnails, check pictures and `dc look` (A.6). No part = the thumbnail view. The HTML holds no
+   * agent markup and no script; pictures, media and fonts only as `data:` URLs. Served as a trusted document (A.4 row
+   * Thumbnails). `part` is the playbook PB-0 extension.
+   */
+  renderTrusted?: (dir: string, signal: AbortSignal, part?: LookPart) => Promise<{ html: string; width: number; height: number }>;
+  /** What `dc look` can name for this type (playbook PB-0, C.3). */
+  lookParts?: (dir: string, signal: AbortSignal) => Promise<LookPart[]>;
+  /** Present when `checks: 'type'`. Run by the existing check engine shell (`runCheck`), in the CLI and the service. */
+  check?: CheckAdapter;
+  /** Present only to opt into media sharing in versions (A.4 row Versions). */
+  versions?: { mediaRule?: 'link' };
 };
+/** Adopted from the whiteboard design (AD-26), with `only` and `inspect` added for Data (AD-D24). */
+type CheckAdapter = {
+  /** Files only, no browser; bounded by CHECK_STATIC_BUDGET_MS. Runs also when Chrome is missing. */
+  static: (dir: string, signal: AbortSignal) => Promise<{ findings: CheckFindingData[] }>;
+  /**
+   * The parts to picture, plus what caps left out. `only` = the names given with `dc check --screen` or design_check's
+   * `screens` (null = all); a type that has no such names, or does not know one, answers `refused` with its sentence
+   * and the engine prints it and exits 2 (the whiteboard's `screens` refusal, Data's view names).
+   */
+  plan: (dir: string, signal: AbortSignal, only: readonly string[] | null) =>
+    Promise<{ parts: LookPart[]; skipped: number; notes: CheckFindingData[] } | { refused: string }>;
+  /**
+   * Optional measure step per part, run on the loaded trusted document with today's `InspectPage`
+   * (`src/service/check/render.ts:91`, isolated world, capture with clips), as the system check does. It returns
+   * `InspectResult` (`render.ts:179`): measured findings and the PNGs it cut (Data cuts sections on measured row
+   * boundaries). Absent = the engine takes one capture of the part at its width and height.
+   */
+  inspect?: (part: LookPart, page: InspectPage, signal: AbortSignal) => Promise<InspectResult>;
+};
+/** The envelope is the playbook PB-0's; every type's part carries at least these. */
+type LookPart = { type: ArtifactTypeId; label: string } & JsonObject;
 type ArtifactFacts = { pending: boolean; counts: { label: string; n: number }[]; warnings: DesignWarning[] };
 ```
 
@@ -207,13 +243,13 @@ type ArtifactFacts = { pending: boolean; counts: { label: string; n: number }[];
 |---|---|---|
 | **List** | `GET /designs` keeps `designs: DesignSummary[]` for page and canvas only (so nothing that iterates designs meets another type) and gains `artifacts: ArtifactSummary[]` for every `artifact-json` folder, known or unknown. Systems keep `GET /systems`. The library model merges the three | `store.ts:599-626`; `DesignListResponse` (`api.ts:174`) |
 | **Read** | `classifyFolder` (A.1) runs first for every slug folder; `artifact-json` folders go to `createArtifactStore` (new), designs to today's store | `store.ts:269-352` unchanged for designs |
-| **Create** | `POST /artifacts` `{ type, title, brief, projectDirectory, sessionId? }`: slug minted like designs (`SLUG_PATTERN`, unique across all types, one namespace), writes `artifact-state.json`, then `artifact.json`, then `scaffold()` files, each atomic after `resolveInside`; refuses a type with `shipped: false` or `create.*` off | `store.create` (`store.ts:633`) slug rules |
+| **Create** | One create function in the artifact store: slug minted like designs (`SLUG_PATTERN`, unique across all types, one namespace), writes `artifact-state.json`, then `artifact.json`, then `scaffold()` files, each atomic after `resolveInside`; refuses a type with `shipped: false` or `create.*` off. Two routes call it: `POST /artifacts` `{ type, title, brief, projectDirectory, sessionId? }` (made in Design Chamber, no chat) and `POST /chip` with `ChipBody.kind` widened to `DesignKind \| 'data' \| 'whiteboard'` (the New dialog and `/board`, `/data`: create, then the chip with the type's attached text from `rules-doc.ts`), as `POST /chip` creates a design today (`api.ts:336-346`) | `store.create` (`store.ts:633`) slug rules; `POST /chip` |
 | **Watch** | No new watcher. Events for any slug folder already arrive (`watch.ts:94`, `:404`). The artifact store reconciles `added` and `files` events for its folders (P1/P2 adoption, the `folderRequest`/`systemChoice` acts), using the type's `fileClass` for "agent writing" and thumbnail triggers (`touchesDesign`) | `watch.ts`, `design-files.ts` `touchesDesign` |
-| **Versions** | The version store is file-based on a folder (`versions.ts:93`, `:156`, `:253`). It gains a `VersionTarget = { dir, fileClass, liveState }` resolved through the registry instead of `store.get` (`versions.ts:609-612`); format of `.versions/` unchanged; tracked set = files the type's `fileClass` calls `design` (so `.chamber/**` and `artifact-state.json` are never versioned, `artifact.json` is). Turn snapshots: `design-index.ts` lists artifact items with a `sessionId` when `versions: 'turn+manual'` | `versions.ts`, `design-index.ts:42`, `turn-events.ts` |
+| **Versions** | The version store is file-based on a folder (`versions.ts:93`, `:156`, `:253`). It gains a `VersionTarget = { dir, fileClass, liveState }` resolved through the registry instead of `store.get` (`versions.ts:609-612`); format of `.versions/` unchanged; tracked set = files the type's `fileClass` calls `design` (so `.chamber/**`, `incoming` files and `artifact-state.json` are never versioned, `artifact.json` is). Turn snapshots: `design-index.ts` lists artifact items with a `sessionId` when `versions: 'turn+manual'`. **`VersionTarget.mediaRule?: 'link'`** (Whiteboard AD-11, adopted): media files (under `assets/`, a picture or video type, ≥ `MEDIA_LINK_MIN_BYTES` 256 KiB) are kept in `.versions/objects/` without copying: clone first, else a hard link with the asset marked read-only (the price of sharing an inode), else a copy counted against the type's media copy cap (100 MB per version for the whiteboard), past it by reference only with the drawer's sentence; linked and cloned media count against the type's media cap instead of `SNAPSHOT_BYTES_MAX`; restore clears read-only before it replaces a file. Absent = today's behaviour for every other type. `.versions/index.json` format unchanged | `versions.ts`, `design-index.ts:42`, `turn-events.ts` |
 | **Trash** | `DELETE /designs/:slug` works for every known type (folder move to `<root>/.trash/<slug>-<stamp>`, `store.ts:719-732`); refused `409` for unknown types | unchanged route |
 | **Rename** | `PATCH /designs/:slug { title }` dispatches by type: design.json path today, `artifact.json` compare-and-swap for new types | unchanged route |
-| **Thumbnails** | `render-html`: today's pipeline. `render-trusted`: the thumbnail queue renders `adapter.renderTrusted()` HTML in the same offline browser (`check/render.ts` memory document) with its own CSP `default-src 'none'; img-src blob: data:; style-src 'unsafe-inline'`, no script; `plate` and `none`: no render | `thumbnails.ts:328`, `:418` read through the registry |
-| **Routes** | Generic routes keep the `/designs/:slug` prefix and dispatch by type: detail (answers `ArtifactDetail` for new types), rename, trash, versions (list, create, diff, restore), comments (when `comments` is not `none`), folders and memberships, reveal, link session, checks (when not `none`). Type-specific routes live under the type's own prefix (`/whiteboards/:slug/...`, `/data/:slug/...`), owned by that type's design | `api.ts` `ROUTE_OWNERS` |
+| **Thumbnails** | `render-html`: today's pipeline. `render-trusted`: the thumbnail queue, the check and `dc look` render `adapter.renderTrusted()` HTML in the same offline browser as a **trusted document** (`LoadedDocument.trusted`, `check/render.ts:69`), served with `TRUSTED_DOCUMENT_CSP` (`render.ts:75-84`: `default-src 'none'`, `script-src 'none'`, `style-src 'unsafe-inline'`, `img-src data:` and the document origin, **`font-src data:`**, `connect-src 'none'`, `form-action 'none'`; the sandbox keeps scripting on only for the render's own isolated-world step). One policy for every type; no type gets its own. `plate` and `none`: no render | `thumbnails.ts:328`, `:418` read through the registry; `render.ts` |
+| **Routes** | Generic routes keep the `/designs/:slug` prefix and dispatch by type: detail (answers `ArtifactDetail` for new types), rename, trash, versions (list, create, diff, restore), comments (when `comments` is not `none`), folders and memberships, reveal, link session, checks (when not `none`). Type-specific routes live under the type's own prefix (`/whiteboards/:slug/...`, `/data/:slug/...`) or, for type data that belongs to no item, a root prefix named for the type (`/board-templates`, `/whiteboard-imports`), owned by that type's design. **Checks** for `checks: 'type'` go through `POST /designs/:slug/checks/run` and `GET /designs/:slug/checks`, and the engine dispatch (static, plan, render each part, optional inspect, `check.json`) is generic, built once by WP-L1; a type adds only its adapter. `CheckReport.kind` widens from `DesignKind` to `DesignKind \| 'data' \| 'whiteboard'` (one field for all; A.11 item 4) | `api.ts` `ROUTE_OWNERS`; `check/engine.ts:185` |
 | **Unknown type** | Every mutation route answers `409 unsupported` "This item was made with a newer Design Chamber. Update to open it." before any read beyond `classifyFolder`; no version, no reconcile write, no thumbnail render | new guard `assertKnownType(slug)` in the artifact store |
 
 Rules every type follows:
@@ -336,7 +372,11 @@ markup would be a full compromise. Rules (normative for every type, tested):
 - [ ] An `ARTIFACT_TYPES` entry with every capability filled (A.3) and `shipped` set by its slice.
 - [ ] Its content files named, with byte and item caps in `src/shared/limits.ts` (own section).
 - [ ] A service adapter: `summarize`, `scaffold`, `fileClass` if it has non-content files, `parseAnchor` if it has
-      comments, `renderTrusted` if its thumbnail is `render-trusted`, `check` if `checks: 'type'`.
+      comments, `renderTrusted(dir, signal, part?)` if its thumbnail is `render-trusted`, `lookParts` (playbook PB-0),
+      `check: CheckAdapter` if `checks: 'type'` (static findings without a browser, a plan of parts, optional
+      `inspect`), `versions.mediaRule` only if it keeps large media.
+- [ ] Its trusted render passes under `TRUSTED_DOCUMENT_CSP` unchanged (fonts and pictures as `data:`).
+- [ ] Its `ChipBody.kind` value and attached text, if the agent can make it from the New dialog or a slash command.
 - [ ] Its folder never holds `design.json`, `index.html`, `screens/` or `.chamber/state.json` at the top level; its
       scaffold and its agent guide say so; its check reports a violation.
 - [ ] A `TypeView` with `newFlow` and `mount` for each surface its capabilities name, phone mode included.
@@ -344,7 +384,8 @@ markup would be a full compromise. Rules (normative for every type, tested):
 - [ ] Its type-specific routes under its own prefix, each with the bearer check (`http.ts`, unchanged) and
       `resolveInside` containment, typed in `api.ts` with a route owner.
 - [ ] A mark (icon) and names drawn from host tokens; never colour alone.
-- [ ] Agent guidance: the Types line, the reference doc, and `dc check` behaviour.
+- [ ] Agent guidance: its chooser lines (playbook Appendix 1), `reference/<type>.md` on the playbook's B.2 outline
+      (≤ 12,000), its `dc check` and `dc look` behaviour.
 - [ ] Versions: which files are content (`fileClass`), what a restore touches; Undo for user writes as E1 (version
       first, compare-and-swap, refused if stale, listed to the agent).
 - [ ] Tests: `classifyFolder` fixture for the type, unknown-type and old-build fixtures (A.10), scaffold
@@ -361,6 +402,54 @@ markup would be a full compromise. Rules (normative for every type, tested):
 | `test/service/artifacts/unknown-type.test.ts` | every mutation route answers 409 and the folder bytes are unchanged; reveal works | drop `assertKnownType` from one route |
 | `test/service/artifacts/state.test.ts` | P1/P2 adoption, type fixed after content (rule 4), unknown keys kept on rename | write `artifact.json` with `JSON.stringify(normalized)` |
 | `test/ui/no-html-sinks.test.ts` | A.7 rule 1 | add an `innerHTML =` line in a fixture file under `src/ui` |
+| `test/service/check/type-dispatch.test.ts` | a fake `CheckAdapter`: static findings without Chrome; `refused` exits 2 with its sentence; parts rendered under `TRUSTED_DOCUMENT_CSP`; `inspect` PNGs and findings land in `check.json` with `kind` = the type; nothing written outside `<slug>/.chamber/` | serve the part with `CHECK_CSP`, or drop `font-src data:` (a `data:` font fails to load in the fixture) |
+| `test/service/versions-media.test.ts` | `mediaRule: 'link'`: clone, else link plus read-only, else copy to the cap, then by reference; restore clears read-only; without the rule nothing changes; object hash verified | copy media without counting the cap; skip the read-only mark after a link |
+
+### A.11 Amendments adopted from the Data and Whiteboard designs, and the check against both
+
+Both designs were read against this contract (Data `phase-4-data-technical.md` at 1800b82, Whiteboard
+`phase-4-whiteboard-technical.md` at 774aa7a). Adopted into A.3, A.4, A.9 and A.10 above:
+
+1. **`font-src data:`** for trusted renders (Whiteboard §3.3 item 1). Settled by using the committed
+   `TRUSTED_DOCUMENT_CSP` (`render.ts:75-84`), which already has it, for every `render-trusted` document; this
+   contract's first CSP line (with `img-src blob:`, which a check document cannot use) is withdrawn. Data's check
+   already names that policy (AD-D24), so both types now cite one constant.
+2. **`VersionTarget.mediaRule`** (Whiteboard AD-11, §3.3 item 2), as written there. Implemented in `versions.ts` by
+   Whiteboard W2, after WP-L1 lands `VersionTarget`.
+3. **`CheckAdapter`** (Whiteboard AD-26, §3.3 item 3), plus two things Data needs that the whiteboard shape lacked:
+   `only` (Data's `--screen dashboard|story|step:<n>`; the whiteboard answers `refused`) and an optional `inspect`
+   on today's `InspectPage` (Data's measured layout findings and section cuts). The engine dispatch is generic and
+   built once by WP-L1; Data's WP-D1g and Whiteboard's W1-C add adapters and their report text only.
+4. **One report field.** Whiteboard widens `CheckReport.kind`; Data adds `CheckReport.type?: 'data'`. Settled on
+   **`kind`** (`types.ts:673` already discriminates by it; one field, no state where the two disagree). Data's
+   `type` becomes `kind: 'data'`; `ArtboardCheck.scheme`, `CheckParams.part` (Data) and `render.board`,
+   `CheckFindingData.board` (Whiteboard) are additive and stay. No older build reads a new type's `check.json` (its
+   folder is invisible to them, A.5).
+5. **`systems: 'copy'` for Data** (AD-D1): accepted. Copy-on-link and the update path run on the folder the registry
+   gives; Review updates (§L A5, routes 3 to 5) list data pages beside designs.
+6. **`DesignFileClass` `incoming`** (Data AD-D3): accepted, returned only by the data adapter.
+7. **Create path.** Data widens `ChipBody.kind` with `data`; the contract now states both creators (A.4 Create row),
+   and the whiteboard's New dialog and `/board` use the same widening with `whiteboard`.
+8. **Root type prefixes.** The whiteboard's `/board-templates` and `/whiteboard-imports` hold no item; A.4 Routes now
+   allows a type-named root prefix for that.
+9. **Uploads.** Three designs planned three upload paths. Data stages uploads on disk through `POST /uploads`
+   `purpose: 'data-file'` (AD-D22, ≤ 50 MiB); the whiteboard has its own positional, parallel media upload routes
+   staged inside the board (W2, ≤ 100 MB, so a finished file is renamed into `assets/` on the same volume). This
+   design's own plan (raising the in-memory cap to 44.8 MB of base64) is withdrawn: design media and system files up to
+   32 MiB use Data's disk staging with a new `purpose: 'media'` (AD-H6, §G). The whiteboard keeps its routes; merging
+   them would cost it the parallel chunks and the same-volume rename.
+
+Checked with no conflict: the forbidden top-level markers, one slug namespace, `artifact-state.json` for state and
+comment anchors, unknown-type guards on every type route, A.7 host-code rules (both use `h()`-style building and the
+sinks test), `shipped: false` at T0, capability values, `HandEdit` kind names (library: `layout`, `wall`, `note`,
+`size`, `style`, `element`, `media`, `goto`, `replace-text`; Data: `data-text`, `data-layout`, `saved-rows`;
+Whiteboard: `board`; no clash), `ChangeEvent` additions (Whiteboard `writer`, `sha`; Data `ChangeKind` `data`; this
+design none), export kinds (`board-*`, `data-*`, no clash).
+
+**Not settled (owner wording):** the owner's answer as relayed reads "read-only marking where hard links are
+unavailable". In the whiteboard's AD-11, read-only marking is needed **because** a hard link is used (cloning is the
+one unavailable), and where hard links are unavailable media are copied up to 100 MB. The contract follows AD-11; the
+main agent should confirm the owner meant "where cloning is unavailable" (Whiteboard Q-W1).
 
 ---
 
@@ -668,7 +757,9 @@ calls `design`, exists, ends in `.css`, is not under `system/`), and the rule is
   their own slips, not a security boundary.
 
 ### AD-H6 Media (op `media`, C-5b)
-Bytes arrive through the existing binary uploads (`POST /uploads`, `PUT /uploads/:id/:index`). The op sniffs the
+Bytes arrive through `POST /uploads` with `purpose: 'media'`, staged on disk as Data's `purpose: 'data-file'` is
+(Data AD-D22: `<root>/.chamber/uploads/<id>.part`, swept, one open at a time, ≤ `DESIGN_VIDEO_BYTES_MAX`); the
+in-memory upload path and its cap are unchanged. The op sniffs the
 content (the brand-file signature checks, `src/service/systems/assets.ts`), refuses by name over the caps or bound
 (§G), cleans the name (existing reserved-name, trailing-dot, NFD and case-clash rules), creates
 `assets/<name>` with `create` (no-replace; a taken name gets `-2`, `-3`), and sets `src` (img, video) or `poster`
@@ -787,7 +878,8 @@ existing `POST /designs/:slug/edits` and `POST /designs/:slug/edits/:id/undo`. S
 `POST /systems/:id/edits`. `ROUTE_KEYS.length` 118 → **125**; `test/shared/api.test.ts` gains a P4L block asserting the 7
 routes and that earlier owners did not change. Changed existing types (not routes): `DesignListResponse.artifacts`,
 `DesignDetailResponse.layout: LayoutView | null` (parsed, with `walls`, `placements` not included: the UI computes
-placement), `ChipBody.kind?` and `anyType?`, `EditRequest` gains the ops below, `ChecksRunBody { wall?: string }`,
+placement), `ChipBody.kind` widened to `DesignKind | 'data' | 'whiteboard'` and optional with `anyType?` (A.4
+Create row), `CreateUploadBody.purpose: 'media'` (beside Data's `'data-file'`), `CheckReport.kind` widened (A.11), `EditRequest` gains the ops below, `ChecksRunBody { wall?: string }`,
 `ExportWhat` gains `{ scope: 'wall'; wall: string }`, `OpenRequest.wall?`, `ChangeEvent` unchanged.
 
 ---
@@ -853,7 +945,7 @@ CSS_VALUE_MAX = 2_000                              CSS_DECLARATIONS_MAX = 200
 CSS_EDIT_TEXT_MAX = 20_000                         FIND_MATCHES_MAX = 2_000
 DESIGN_PICTURE_BYTES_MAX = 10 * 1024 * 1024        DESIGN_VIDEO_BYTES_MAX = 32 * 1024 * 1024
 DESIGN_MEDIA_BYTES_MAX = 200 * 1024 * 1024         MEDIA_PIXELS_MAX = 64_000_000 (and 16_384 a side)
-BINARY_UPLOAD_TOTAL_MAX = 44_800_000 (was 28_000_000; 32 MiB in base64 with headroom)
+BINARY_UPLOAD_TOTAL_MAX unchanged (28_000_000); media and 32 MiB system files use the disk-staged purpose 'media'
 SYSTEM_FILES_MAX = 1_000 (was 400)                 SYSTEM_BYTES_MAX = 256 * 1024 * 1024 (was 100 MB)
 SYSTEM_VIDEO_MAX_BYTES = 32 * 1024 * 1024          SYSTEM_DOCUMENT_MAX_BYTES = 32 * 1024 * 1024 (was 20 MB)
 SYSTEM_FONT_MAX_BYTES, SYSTEM_IMAGE_MAX_BYTES unchanged (5 MB, 10 MB)
@@ -1196,13 +1288,17 @@ handlers answering `NOT_BUILT_MESSAGE`, limits §G, `inspect`/`inspect-result`/`
 fields parsed and preserved with warnings), `src/shared/artifact-types.ts` (registry with canvas, page, system shipped;
 data and whiteboard `shipped: false`), `test/shared/api.test.ts` (118 → 125), `src/guest/fake-services.ts` stubs,
 `FLOW_STEPS_MAX` and `ROW_SCREENS_MAX` 12 → 20 (§G) with a 20-member row and flow test,
-`documentation/known-issues.md` downgrade lines (§A.5, §D.3), `docs/SPEC.md` §14 pointer (already added by this design).
+`documentation/known-issues.md` downgrade lines (§A.5, §D.3), `docs/SPEC.md` §14 pointer (already added by this design),
+the contract's shared types used by every type (`CheckAdapter`, `LookPart` placeholder until PB-0, `VersionTarget`
+with `mediaRule`, `ChipBody.kind`, `CheckReport.kind`, `DesignFileClass` `incoming`). Route counts and the order of
+the three T0s: §V.
 **Acceptance:** gates pass; old designs normalise exactly as before (existing tests green, the full-row tests now at 20);
 new fields round-trip. The UI that names the cap ("A row holds up to 20 screens.") follows from the constant.
 
 ### WP-L1 Type contract service (High | M) **Agent:** backend-developer (**Opus**: filesystem writes, untrusted files)
-`classifyFolder` wiring in `root.ts`, `store.ts`, `check/target.ts`, `dc.ts`; `service/artifacts/**`; `POST /artifacts`;
-`VersionTarget`; unknown-type guards; §A.10 tests. **Depends:** T0. **Docs:** `features/library-types.md`.
+`classifyFolder` wiring in `root.ts`, `store.ts`, `check/target.ts`, `dc.ts`; `service/artifacts/**`; `POST /artifacts`
+and the `POST /chip` type widening; `VersionTarget` (the `mediaRule` field, honoured by Whiteboard W2); the generic
+`checks: 'type'` engine dispatch (A.4, A.11 item 3) with `TRUSTED_DOCUMENT_CSP`; unknown-type guards; §A.10 tests. **Depends:** T0. **Docs:** `features/library-types.md`.
 
 ### WP-L2 Library UI (High | M) **Agent:** ui-ux-developer (Sonnet high; Opus for the tile row's first pass as a new flow)
 §B.1. **Depends:** T0 (fake service), WP-L1 for the real list. **Docs:** `pages/library.md`, `rail.md`, `full-screen-page.md`.
@@ -1296,7 +1392,7 @@ the page and rail apps (L2 first); `src/service/check/engine.ts` (C1a → C3 →
 | Performance at caps | Med | live budget, culling, measured gate (§O) |
 | Agents write `layout.json` | Med | treated as untrusted, check warning, guidance says never |
 | Host storage namespace (2,000 keys) fills with `view:<slug>`, `present:*`, `export:*` keys | Low (pre-existing) | 🔵 FYI for the main agent: a later cleanup of stale per-design keys |
-| Upload of 32 MB through 75 KB chunks is slow (≈ 600 requests) | Low | progress in the drop layer; cancel; existing chunk path |
+| Upload of 32 MB through 75 KB chunks is slow (≈ 600 requests) | Low | progress in the drop layer; cancel; Data's disk-staged path (AD-D22) |
 
 ---
 
@@ -1331,6 +1427,101 @@ of 20 in `row-marks.md`, the flow rows spec and `features/screens-and-directions
 None for the owner. For the main agent: confirm the "Downgrade" and "older build" known-issues wording in T0; confirm
 at WP-C1b start that host frames do not already pass a pointer-capture restriction that blocks board drag across the
 iframe edge (the wall's Edit mode sets `pointer-events: none` on frames, `docs/SPEC.md:1265`, so it should not).
+
+## V. Phase 4 combined order
+
+Across this design (P4L), Data (`phase-4-data-technical.md`, P4D), Whiteboard (`phase-4-whiteboard-technical.md`,
+P4W) and the agent playbook (`phase-4-agent-playbook.md`, PB). Each design's own order stays valid inside its lane;
+this section fixes the order between lanes.
+
+### V.1 Routes and `ROUTE_OWNERS`
+
+| Lands in | Owner key | New routes | Total after | Prefixes |
+|---|---|---|---|---|
+| today (Phase 3 T0 landed) | | | **118** (`test/shared/api.test.ts:20`) | |
+| Phase 4 T0 (this design) | `P4L` | 7 | **125** | `/artifacts`, `/designs/:slug/versions/:vid/layout`, `/systems/:id/review-updates` (3), `/systems/:id/files`, `/systems/:id/code-changed` |
+| PB-0 (playbook) | none | 0 | 125 | `dc look` and `design_look` are CLI and plugin, no route |
+| T0-D (Data) | `P4D` | 23 | **148** | `/data/:slug/...` |
+| W-T0 (Whiteboard) | `P4W` | 24 | **172** | `/whiteboards/:slug/...`, `/board-templates`, `/whiteboard-imports` |
+
+T0-D and W-T0 may land in either order; each bumps the asserted total by its own count from whatever the file holds,
+and each adds its own owner block to `test/shared/api.test.ts` (the earlier-owners line keeps every prior block). Every
+T0 registers its routes as stubs answering "Not built yet." through the real router with the bearer check. Changed
+existing types that more than one design touches, and who adds each: `ChipBody.kind` (`P4L` T0 widens it to the three
+values at once), `CheckReport.kind` (`P4L` T0), `DesignFileClass` `incoming` (T0-D), `ExportKind` and `ExportJobBody`
+(T0-D data kinds, then W-T0 board kinds), `CreateUploadBody.purpose` (T0-D `data-file`, `P4L` T0 `media`; whichever
+lands second adds its value), `ChangeEvent` (W-T0), `ChangeKind` (T0-D), `HandEdit` (all three, each its own kinds).
+
+### V.2 Shared WP0 files (one writer at a time; the main agent sequences and notifies every lane)
+
+| File | Writers, in order |
+|---|---|
+| `src/shared/limits.ts` | Phase 4 T0 (§G, row and flow cap 20) → PB-0 ("Agent look") → T0-D ("Phase 4: Data") → W-T0 ("Phase 4: whiteboard"); later changes only through the main agent |
+| `src/shared/api.ts` | Phase 4 T0 (`P4L`, contract types) → T0-D (`P4D`) → W-T0 (`P4W`) |
+| `src/shared/types.ts` | Phase 4 T0 (design.json fields, `HandEdit` library kinds, `CheckReport.kind`) → T0-D (`ChangeKind`, data `HandEdit`, `ArtboardCheck.scheme`, `CheckParams.part`) → W-T0 (`ChangeEvent`, `board` `HandEdit`, board check fields) |
+| `src/shared/artifact-types.ts` | Phase 4 T0 (registry, canvas, page, system) → T0-D (data entry) → W-T0 (whiteboard entry); `shipped: true` flips are the main agent's, one per release |
+| `src/shared/bridge-protocol.ts` | Phase 4 T0 (`inspect`, `preview-style`) → T0-D (`open-part`) → Whiteboard W8 (embed messages, after its gate) |
+| `src/shared/design-files.ts` | T0-D only (`incoming`) |
+| `src/shared/agent/skill-doc.ts` | PB-0 (constants) → PB-2 |
+| `src/guest/fake-services.ts` | Phase 4 T0 → T0-D → W-T0, then each slice's backend WP in turn |
+| `src/service/check/engine.ts` | WP-L1 (generic dispatch) → WP-C1a (arranged pictures) → W1-C and WP-D1g (adapters only; engine untouched beyond registration) → WP-C3 (walls) → WP-S-B (A1) |
+| `src/service/check/render.ts` | Phase 3 → PB-3 → WP-C4 check half |
+| `src/service/check/report-text.ts`, `src/cli/dc.ts` | WP-K → WP-L1 (`dc` dispatch) → PB-3 → W1-C and WP-D1g, one at a time |
+| `src/service/versions.ts` | WP-L1 (`VersionTarget`) → Whiteboard W2 (`mediaRule` implementation) |
+| `src/service/uploads.ts` | WP-D1d (disk staging) → WP-C5b (`media` purpose) |
+| `src/service/routes/chat.ts`, `src/shared/agent/rules-doc.ts` | WP-K → W1-B / W1-G (`/board`) and WP-D1f (`/data`), never at once → WP-D3 → WP-D5 |
+| `src/ui/main.ts`, `src/ui/types/registry.ts` | WP-L2 (registry, library) → W1-E and WP-D1e (register their `TypeView`) |
+| `src/ui/styles.css`, `src/ui/components/icons.ts` | WP-L2 → WP-C1b → W1-E and WP-D1e → later UI WPs in turn |
+| `package.json`, `scripts/build.mjs` | main agent: `/board` with the whiteboard release, `/data` with Data D1, fonts copy (W1-A), snapshot entry (D8), `blocks` (D7), `sessionControl` (D5, after Q-D1) |
+| `rules/**` | the rules author only: PB-1 → W1-G and WP-D1f texts → PB-5 |
+
+### V.3 One dependency graph
+
+```
+Phase 3 (WP-A2, WP-B, WP-C2, WP-H, WP-I as named per node)
+Phase 4 T0 (P4L, contract) ─┬─ PB-0 ─┬─ PB-2 (with PB-1 text) 
+                            │        └─ PB-3 ─┬─ PB-4a (after W1-C)
+                            │                 └─ PB-4b (after D1c, D1d, D1g)
+                            ├─ WP-L1 ─── WP-L2
+                            ├─ WP-K
+                            ├─ WP-C1a ── WP-C1b ─┬─ WP-C2 ── WP-C7 (after Whiteboard W3 shapes)
+                            │                    ├─ WP-C3 (Phase 3 WP-B, WP-C2) ── PB-3 --wall
+                            │                    └─ WP-C4 (Phase 3 WP-A2; check half after PB-3)
+                            ├─ WP-C5a ─┬─ WP-C5a-UI (after WP-C1b) ─ WP-C5b (media after WP-D1d uploads)
+                            │          └─ WP-C6 (after WP-C3)
+                            ├─ WP-S-A, S-B, S-C, S-D; WP-S-E ── WP-S-F
+                            ├─ T0-D ─┬─ D1a ── D1b ─┐
+                            │        └─ D1c ────────┴─ D1d (after WP-L1) ─┬─ D1e, D1f, D1g ── Data release 1
+                            │                                             ├─ D2, D3, D6 (D6 after Phase 3 WP-C2), D7, D8 (Phase 3 WP-A2), D10
+                            │                                             └─ D4 (Phase 3 WP-H) ── D5 (Q-D1) ── D9
+                            └─ W-T0 ── W1-A ─┬─ W1-B ── W1-D ── W1-E (after WP-L2 registry) ── W4-B ─┐
+                                             ├─ W1-C ── PB-4a                                       ├─ Whiteboard release 1
+                                             ├─ W4-A                                                │
+                                             └─ W1-G (after PB-2) ──────────────────────────────────┘
+                                                Whiteboard W2 (after WP-L1 VersionTarget) ── W6 (Phase 3 WP-A2, WP-C2); W3, W5, W7, W9; W8 (gate)
+PB-1 (rules author) starts now; PB-5 after PB-1
+```
+
+Hard cross-lane edges, the only ones: every type needs **WP-L1** (store, dispatch, `VersionTarget`) and **WP-L2**
+(`TypeView` registry) before its editor mounts; **PB-2** before any type's reference doc ships; **PB-3** before PB-4a,
+PB-4b and WP-C4's check half; **WP-D1d** (disk-staged uploads) before WP-C5b media; **Whiteboard W3** shapes before
+WP-C7; **WP-C3** before PB-3's `--wall`.
+
+### V.4 Recommended release order (slices the user gets)
+
+| Release | Slices | Why this place |
+|---|---|---|
+| 1. Foundation | Phase 4 T0, L-1 (library types for canvas, page, system; unknown card; Type select; Opened), PB-0 to PB-3 (chooser, reference docs, `dc look`), WP-K, S-A, S-D | every later type and the canvas sit on it; no new type is visible yet; the agent gets the chooser and `dc look` at once |
+| 2. Free canvas | C-1, C-2, S-B, S-C | the largest change to existing designs, shipped on its own so a regression is easy to place; needs nothing from new types |
+| 3. Whiteboard | W1, W4, PB-4a (`shipped: true`, `/board`) | no Phase 3 dependency in its first release; reuses Release 1 whole |
+| 4. Data | D1a to D1g, PB-4b (`shipped: true`, `/data`) | its first release has no Phase 3 dependency either; after the whiteboard because it brings the disk-staged uploads Release 5 reuses, and its own QA is longer (parsers, evaluator) |
+| 5. Canvas depth | C-3 walls, C-4 sizes, C-5a hand styling, S-E, S-F | C-3 and C-4 wait for Phase 3 WP-A2, WP-B, WP-C2; C-5a is the highest-risk hand edit and ships alone with Fable QA |
+| 6. Second wave | C-5b, C-6; Whiteboard W2, W3, W5; Data D2, D3, D10 | each builds on a shipped first release; C-5b's media needs Release 4's uploads |
+| 7. Ways out and live data | C-7 (after W3), Whiteboard W6, W7, W9, W8 (after its gate); Data D4 to D9 (Phase 3 WP-H, Q-D1), D6, D7, D8 | the parts that wait on Phase 3 exports and Present, owner answers or the embed gate |
+
+Releases 3 and 4 may swap if the Data lane finishes first; nothing else in the table depends on their order except
+C-5b, which needs D1d's uploads whichever comes first. Releases 2, 3 and 4 can be built in parallel after Release 1;
+they are released one at a time so each has its own QA and browser round.
 
 ## Handoff
 
