@@ -262,6 +262,56 @@ const leaveAndOpen = async (
   }
 };
 
+/**
+ * Where a click on one of our chips lands when the attach dialog is on (phase-3-technical.md AD-16).
+ * OpenChamber opens a dialog-mode guest's chip in the dialog window, not on the rail, so the dialog
+ * decides first:
+ * - `add`: no chip of ours (the + menu, or a chip this build cannot read): the add flow.
+ * - `references`: a chip the dialog made: show that design's references (`names` as they were when it was added).
+ * - `opened`: handed to the rail, so the dialog can close; the person lands where a chip click landed before.
+ * - `not-here`: this window has no rail (a mini chat): say so; `title` is the chip's own.
+ * - `gone`: the design or system is no longer in the Designs folder.
+ */
+export type ChipRoute =
+  | { kind: 'add' }
+  | { kind: 'references'; slug: string; title: string; names: string[] }
+  | { kind: 'opened' }
+  | { kind: 'not-here'; what: 'design' | 'system' | 'build'; title: string }
+  | { kind: 'gone'; what: 'design' | 'system' };
+
+/** The most reference names a chip lists back: the add flow caps a design at `REFERENCES_FILES_MAX`, and a chip's data is untrusted. */
+const CHIP_NAMES_MAX = 50;
+const CHIP_TITLE_MAX = 80;
+
+/**
+ * The attach dialog's first decision for `ready.item` (`null` from the + menu). Only a chip of ours with
+ * data we can read routes anywhere; everything else is the add flow. A service failure reaches the caller
+ * (the dialog shows it with Try again); a rail that cannot open is an outcome, not an error.
+ */
+export const routeChipInDialog = async (deps: { client: ServiceClient; host: Pick<HostLike, 'openSurface'> }, item: GuestItem | null): Promise<ChipRoute> => {
+  if (!isGuestAttachItem(item) || item.providerId !== CHIP_PROVIDER_ID) return { kind: 'add' };
+  const data = item.data;
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return { kind: 'add' };
+  const title = clip(stripDisplayControls(oneLine(item.title)), CHIP_TITLE_MAX);
+  const { slug, build, system, role, names } = data;
+  if (typeof build === 'string') {
+    // A build has no open request, so the rail cannot be sent to it from here.
+    return SYSTEM_BUILD_TICKET_PATTERN.test(build) ? { kind: 'not-here', what: 'build', title } : { kind: 'add' };
+  }
+  if (typeof system === 'string') {
+    if (!SYSTEM_ID_PATTERN.test(system)) return { kind: 'add' };
+    const outcome = await openSystemInRail(deps, system, 'page');
+    return outcome === 'opened' ? { kind: 'opened' } : outcome === 'gone' ? { kind: 'gone', what: 'system' } : { kind: 'not-here', what: 'system', title };
+  }
+  if (typeof slug !== 'string' || !SLUG_PATTERN.test(slug)) return { kind: 'add' };
+  if (role === 'references') {
+    const listed = Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string').slice(0, CHIP_NAMES_MAX) : [];
+    return { kind: 'references', slug, title, names: listed.map((name) => clip(stripDisplayControls(oneLine(name)), 120)) };
+  }
+  const outcome = await openInRail(deps, slug, 'view');
+  return outcome === 'opened' ? { kind: 'opened' } : outcome === 'gone' ? { kind: 'gone', what: 'design' } : { kind: 'not-here', what: 'design', title };
+};
+
 export type Flows = {
   /** Background frame: `/design <brief>` and `/page <brief>` → our chip. */
   resolveSlashCommand(request: ResolveRequest): Promise<AttachIssueRequest>;

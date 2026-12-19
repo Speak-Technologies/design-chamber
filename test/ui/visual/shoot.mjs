@@ -74,6 +74,7 @@ const frameJs = async (entry) => (await build({ ...browser, entryPoints: [entry]
 const frames = {
   '/status/main.js': await frameJs(path.join(root, 'src', 'ui', 'status', 'main.ts')),
   '/blocks/main.js': await frameJs(path.join(root, 'src', 'ui', 'blocks', 'main.ts')),
+  '/attach/main.js': await frameJs(path.join(root, 'src', 'ui', 'attach', 'main.ts')),
   '/probe/main.js': await frameJs(path.join(here, 'probe-frame.ts')),
 };
 
@@ -136,7 +137,7 @@ const server = createServer((request, response) => {
   }
   if (url.pathname === '/host.html') file = path.join(here, 'host.html');
   else if (url.pathname === '/probe/index.html') file = path.join(here, 'probe.html');
-  else if (/^\/(panel|status|blocks)\//.test(url.pathname)) file = path.join(root, 'dist', url.pathname);
+  else if (/^\/(panel|status|blocks|attach)\//.test(url.pathname)) file = path.join(root, 'dist', url.pathname);
   else {
     response.writeHead(404).end();
     return;

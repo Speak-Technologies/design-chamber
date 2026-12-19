@@ -26,6 +26,7 @@ import { createFakeSystemComments, type FakeSystemComments } from './fake-system
 import { createFakeDesignSystem, type FakeDesignSystem } from './fake-design-system.ts';
 import { createFakeChecks, type FakeChecks } from './fake-checks.ts';
 import { createFakePageState, type FakePageState } from './fake-page-state.ts';
+import { createFakeReferences, type FakeReferences } from './fake-references.ts';
 import { createFakeTokens, type FakeTokens } from './fake-tokens.ts';
 import { COFFEE, SAGE, SLATE, coffeeCheckout, coffeeDirection, coffeeHome, coffeePricing, invoicePage, onboardingScreen, pricingPage, type Palette } from './fake-docs.ts';
 import { CHIP_PROVIDER_ID, type DesignChip } from '../../../src/shared/types.ts';
@@ -328,6 +329,8 @@ export type FakeBackend = {
   touchTokens: (slug: string) => void;
   /** Test hooks (saved page data): seed it, play another surface clearing it, count the accepted writes (fake-page-state.ts). */
   pageState: FakePageState['hooks'];
+  /** Test hooks (Phase 3 references): seed a design's references folder, read the names and notes the adds carried (fake-references.ts). */
+  references: FakeReferences['hooks'];
   /** Test hooks (Phase 2.5 G1): seed folders, fail their load, play another window (fake-folders.ts). */
   folders: FakeFolders['hooks'];
   /** Test hooks (Phase 2.5 U1): the design systems book (fake-systems.ts). */
@@ -464,6 +467,7 @@ export const createFakeBackend = (): FakeBackend => {
   const undos = new Map<string, { screens: Screen[]; written: Set<string>; comments: Comment[]; content: Map<string, string> | undefined }>();
   let editSeq = 0;
   const pageState: FakePageState = createFakePageState({ emit: (slug, kind) => emit(slug, kind), exists: (slug) => void get(slug) });
+  const references: FakeReferences = createFakeReferences({ emit: (slug, kind) => emit(slug, kind), exists: (slug) => void get(slug), uploadTotal: (id) => systemBook.hooks.uploadTotal(id) });
   const tokens: FakeTokens = createFakeTokens({ emit: (slug, files) => emit(slug, 'files', files) });
 
   const screenEdit = (slug: string, rec: Rec, request: Extract<EditRequest, { op: 'reorder' | 'duplicate' | 'trash-screen' | 'keep-direction' }>): RouteResponse<'POST /designs/:slug/edits'> => {
@@ -907,6 +911,8 @@ export const createFakeBackend = (): FakeBackend => {
     },
     // Saved page data (feature 19): in memory, in fake-page-state.ts.
     ...pageState.handlers,
+    // References (Phase 3 AD-15), in memory, in fake-references.ts. The binary upload door is the systems fake's.
+    ...references.handlers,
     ...folderBook.handlers,
     ...systemBook.handlers,
     ...designSystem.handlers,
@@ -1079,6 +1085,7 @@ export const createFakeBackend = (): FakeBackend => {
     touchTokens: (slug) => tokens.touch(slug),
     views: () => views,
     pageState: pageState.hooks,
+    references: references.hooks,
     folders: folderBook.hooks,
     systems: systemBook.hooks,
     systemComments: boardComments.hooks,

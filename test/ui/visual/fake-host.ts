@@ -13,7 +13,7 @@ import { ROUTE_KEYS, type RouteKey } from '../../../src/shared/api.ts';
 import type { HostLike } from '../../../src/guest/host.ts';
 import { createFakeTransport, type FakeTransport, type RouteOverride } from './fake-transport.ts';
 
-export type FakeHooks = Pick<FakeTransport['backend'], 'writePending' | 'writeFile' | 'ageDesign' | 'linkDesign' | 'padScreens' | 'unwriteScreen' | 'addDirections' | 'addFlow' | 'addRow' | 'failNextRestore' | 'touchTokens' | 'checks' | 'pageState' | 'folders' | 'systems' | 'systemComments' | 'designSystem' | 'setProject' | 'setWarnings' | 'setMissingProjects' | 'requestSystemOpen' | 'views' | 'setInstructions'> & {
+export type FakeHooks = Pick<FakeTransport['backend'], 'writePending' | 'writeFile' | 'ageDesign' | 'linkDesign' | 'padScreens' | 'unwriteScreen' | 'addDirections' | 'addFlow' | 'addRow' | 'failNextRestore' | 'touchTokens' | 'checks' | 'pageState' | 'references' | 'folders' | 'systems' | 'systemComments' | 'designSystem' | 'setProject' | 'setWarnings' | 'setMissingProjects' | 'requestSystemOpen' | 'views' | 'setInstructions'> & {
   route: FakeTransport['routes']['set'];
   clearRoutes: FakeTransport['routes']['clear'];
   routeHits: FakeTransport['routes']['hits'];
@@ -75,6 +75,7 @@ export const installFakeHost = <T extends HostLike>(real: T): T => {
     touchTokens: fake.backend.touchTokens,
     checks: fake.backend.checks,
     pageState: fake.backend.pageState,
+    references: fake.backend.references,
     folders: fake.backend.folders,
     systems: fake.backend.systems,
     systemComments: fake.backend.systemComments,

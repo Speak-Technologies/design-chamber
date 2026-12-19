@@ -14,7 +14,10 @@
      of the surface's real entry. The page's query is passed on to the frame (it reads ?routes=).
      ?storage=<json> seeds storage ({"place:panel":{"slug":"northwind-pricing"}}); __host.storageGet(key) reads it.
      ?device=<json> sends `ready.device` (formFactor, pointer, insets, keyboard); __host.setDevice(device) changes it
-     with a new `ready`, as rotation or the on-screen keyboard do. Without it `ready` has no device, as older hosts. -->
+     with a new `ready`, as rotation or the on-screen keyboard do. Without it `ready` has no device, as older hosts.
+     Surface `attach` is the + menu's dialog: the frame is the dialog entry (/attach/index.html), `ready.surface` says `dialog`,
+     ?item=<json> is the chip it was opened for, `attach` is recorded in __host.attached (refused with __host.failAttach
+     when that is a sentence) and `close` counts in __host.closed. -->
 <html>
   <head>
     <meta charset="utf-8" />
@@ -41,6 +44,9 @@
         try { const call = JSON.parse(params.get('block') || 'null'); return call ? { name: call.name, args: call.args || {}, answered: call.answered ?? null } : null; } catch { return null; }
       };
       let block = surface === 'block' ? readBlock() : null;
+      // ?item=<json>: the chip a dialog frame was opened for (the attach dialog's chip clicks); absent is the + menu.
+      let itemFromUrl = null;
+      try { itemFromUrl = JSON.parse(params.get('item') || 'null'); } catch { /* a bad value is the scenario's typo; no item */ }
       let device = null;
       // ?session=<id> selects a chat, so a design linked to it gets prompts directly; ?session=none opens with no chat.
       let session = params.get('session') === 'none' ? null : { id: params.get('session') || 'ses_current', title: params.get('session') ? 'Coffee subscription chat' : 'Pricing page', busy: false };
@@ -67,18 +73,20 @@
       window.__host = {
         toasts: [], clipboard: [], opened: [],
         prompts: [], composes: [], sessionsOpened: [], sessionsStarted: [], attached: [],
-        heights: [], blockAnswers: [], surfacesOpened: [],
+        heights: [], blockAnswers: [], surfacesOpened: [], closed: 0,
         storageGet: (key) => (store.has(key) ? store.get(key) : undefined),
         /** Set true right before the click a scenario simulates: `block-answer` is refused (DENIED) without it, as the host does. */
         blockClick: false,
         /** 'NO_DIRECTORY' or 'UNSUPPORTED': the next open-surface calls fail with it. */
-        openSurfaceFails: null,
+        openSurfaceFails: params.get('openSurfaceFails'),
         /** Replace the block call of a block frame, as the host does when a block's arguments change. */
         setBlock: (call) => { block = call ? { name: call.name, args: call.args || {}, answered: call.answered ?? null } : null; sendReady(); },
         /** Push a chat item to the frame, as the host does when a chip is clicked in the chat (null clears it). */
         setItem: (item) => send({ type: 'item', payload: { item } }),
         /** Set to 'prompt' to make the next prompt call fail once. */
         failNext: null,
+        /** A sentence: the next attach calls are refused with it (the chip could not be put on the message). Set back to null to allow them. */
+        failAttach: null,
         promptGate: null,
         setTheme: (next) => { mode = next; sendReady(); },
         /** A new device snapshot (rotation, keyboard), sent with a new `ready`; null leaves it out. */
@@ -106,10 +114,10 @@
         locale: 'en-US',
         directory: DIRECTORY,
         session,
-        surface,
+        surface: surface === 'attach' ? 'dialog' : surface,
         connection: { connected: false, account: '' },
         settings: {},
-        item: null,
+        item: itemFromUrl,
         ...(block ? { block } : {}),
         ...(device ? { device } : {}),
         features: { deviceStorage: true },
@@ -185,13 +193,14 @@
           });
         } else if (m.type === 'compose') { window.__host.composes.push(m.payload); ok({}); }
         else if (m.type === 'start-session') { window.__host.sessionsStarted.push(m.payload); ok({ sessionId: `ses_started_${window.__host.sessionsStarted.length}`, sent: 'sent' }); }
-        else if (m.type === 'attach') { window.__host.attached.push(m.payload); ok({}); }
+        else if (m.type === 'attach') { window.__host.attached.push(m.payload); if (window.__host.failAttach) { fail(window.__host.failAttach, 'HOST_REJECTED'); } else ok({}); }
+        else if (m.type === 'close') { window.__host.closed += 1; ok({}); }
         else if (m.type === 'open-session') { window.__host.sessionsOpened.push(m.payload.sessionId); ok({}); }
         else if (m.id) ok({});
       });
       if (surface === 'status') g.style.height = '120px';
       if (surface === 'block') g.style.height = `${BLOCK_HEIGHTS[(block && block.name) || ''] || 232}px`;
-      const ENTRIES = { panel: '/panel/index.html', page: '/panel/index.html', status: '/status/index.html', block: '/blocks/index.html' };
+      const ENTRIES = { panel: '/panel/index.html', page: '/panel/index.html', status: '/status/index.html', block: '/blocks/index.html', attach: '/attach/index.html' };
       g.src = (params.get('entry') === 'probe' ? '/probe/index.html' : ENTRIES[surface] || '/panel/index.html') + location.search;
     </script>
   </body>
