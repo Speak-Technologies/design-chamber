@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { normalizeDesign } from '../../../src/shared/design-json.ts';
-import { EXPORT_ARTBOARDS_MAX, EXPORT_PICTURE_PIXELS_MAX, EXPORT_PICTURE_SIDE_MAX, PDF_PAGE_CSS_PX_MAX } from '../../../src/shared/limits.ts';
+import { EXPORT_ARTBOARDS_MAX, EXPORT_FILE_BYTES_MAX, EXPORT_PICTURE_PIXELS_MAX, EXPORT_PICTURE_SIDE_MAX, PDF_PAGE_CSS_PX_MAX } from '../../../src/shared/limits.ts';
 import type { DesignJson } from '../../../src/shared/types.ts';
 import { pdfPictureSize, pictureSize, stripPlan, stripRows } from '../../../src/service/export/capture.ts';
 import { NO_BROWSER_SENTENCE, NOTHING_WRITTEN_SENTENCE, planExport, TOO_LARGE_SENTENCE, TOO_MANY_SENTENCE, wallOrder, type PlanInput } from '../../../src/service/export/plan.ts';
@@ -83,6 +83,19 @@ test('refusals, first that applies: nothing written, no browser, too many, too l
   assert.equal(big.response.refusal?.message, TOO_LARGE_SENTENCE);
   // The same at 1x fits.
   assert.equal(planExport(base(tall, { length: 'full', docHeights: heights, scale: 1 })).response.refusal, null);
+});
+
+test('an estimate of exactly 500 MiB is allowed; one byte-row more is refused', () => {
+  // 40 laptop screens at 2x, full length 7 312 CSS px: each 2560 × 14 624 × 0.35 + 4096 = 13 107 200 bytes,
+  // 40 of them exactly EXPORT_FILE_BYTES_MAX (500 × 1024 × 1024).
+  const tall = canvas(Array.from({ length: 40 }, (_, i) => ({ id: `s${i}`, title: `S${i}` })), [LAPTOP]);
+  const heights = new Map(tall.screens.map((screen) => [`${screen.id}@laptop`, 7312] as const));
+  const exact = planExport(base(tall, { length: 'full', docHeights: heights }));
+  assert.equal(exact.response.estimateBytes, EXPORT_FILE_BYTES_MAX);
+  assert.equal(exact.response.refusal, null);
+  const over = planExport(base(tall, { length: 'full', docHeights: new Map([...heights, ['s0@laptop', 7313]]) }));
+  assert.ok(over.response.estimateBytes > EXPORT_FILE_BYTES_MAX);
+  assert.equal(over.response.refusal?.message, TOO_LARGE_SENTENCE);
 });
 
 test('the estimate grows with scale and length; a PDF counts pages', () => {

@@ -188,7 +188,11 @@ export const createExportJobs = (deps: ExportJobsDeps): ExportJobs => {
       finish(job, { state: 'failed', result: null, error: failure.message });
       // Never a path, a URL or file contents: the id, kind, slug, a code and the time it took.
       deps.log.warn('export.failed', { job: job.view.id, kind: job.view.kind, slug: job.view.slug, reason: failure.code, ms: clock() - job.startedAt });
-      if (failure.code === 'unexpected') deps.log.error('export.unexpected', { job: job.view.id, error: error instanceof Error ? error.name : 'unknown' });
+      if (failure.code === 'unexpected') {
+        // The error's name and its Node code (ENOSPC, EIO), never its message or a path.
+        const code = (error as NodeJS.ErrnoException | null)?.code;
+        deps.log.error('export.unexpected', { job: job.view.id, error: error instanceof Error ? error.name : 'unknown', ...(typeof code === 'string' && /^[A-Z0-9_]{1,32}$/.test(code) ? { code } : {}) });
+      }
     }
   };
 

@@ -11,7 +11,7 @@ import { lstat, mkdir, mkdtemp, open, readFile, rm, stat } from 'node:fs/promise
 import os from 'node:os';
 import path from 'node:path';
 
-import type { ExportJobBody, ExportLength, ExportPlanBody, ExportPlanResponse, ExportWhat, PptxOptions } from '../../shared/api.ts';
+import type { ExportJobBody, ExportLength, ExportPlanBody, ExportPlanResponse, ExportWhat, PptxOptions, WallShowAt } from '../../shared/api.ts';
 import { cleanDetail, normalizeExternalUrl, parseCheckReportText } from '../../shared/checks.ts';
 import { ENTRY_FILE, parseDesignJsonText, screenFileOf } from '../../shared/design-json.ts';
 import { exportFileName, pictureEntryName } from '../../shared/export-names.ts';
@@ -30,11 +30,11 @@ import {
 } from '../../shared/limits.ts';
 import { presentSequence, type PresentStep } from '../../shared/present-sequence.ts';
 import type { Comment, DesignJson, Viewport } from '../../shared/types.ts';
-import { NO_CHOICES, planWall, wallRowPlans } from '../../shared/wall-rows.ts';
+import { NO_CHOICES, planWall, wallRowPlans, type ViewChoices } from '../../shared/wall-rows.ts';
 import { BundleMissingEntry, BundleTooLarge, bundleDocument, createLiveFileSource, type FileSource } from '../bundle.ts';
 import { checkBrowserArgs, launchOpenOptions, openCdp, type CdpSession, type OpenBrowserOptions } from '../check/cdp.ts';
 import { PngStitchError } from '../check/png-stitch.ts';
-import { renderArtboards, type InspectPage, type InspectResult, type LoadedDocument, type PlannedArtboard } from '../check/render.ts';
+import { DOCUMENT_ORIGIN, renderArtboards, type InspectPage, type InspectResult, type LoadedDocument, type PlannedArtboard } from '../check/render.ts';
 import type { DesignRecord, DesignStore, Logger } from '../context.ts';
 import { ApiError } from '../http.ts';
 import { resolveInside, resolvePlainTarget } from '../paths.ts';
@@ -44,7 +44,7 @@ import { writeZipFile, type ZipSource } from '../zip.ts';
 import { captureArtboard, type CaptureSpec, type PictureSize } from './capture.ts';
 import { commentsForArtboard, commentsPageHtml } from './comments-page.ts';
 import type { PdfLink, PdfMarker, WallBoardFill } from './contracts.ts';
-import type { Delivery } from './deliver.ts';
+import { DeliveryError, saveFailedSentence, type Delivery } from './deliver.ts';
 import { JobFailed, NOTHING_RENDERED_SENTENCE, type ExportKindHandler, type JobFailure, type JobOutcome, type JobRun, type PreparedJob } from './jobs.ts';
 import { createPdfWriter } from './pdf-writer.ts';
 import { docHeightKey, NO_BROWSER_SENTENCE, NO_SCREENS_SENTENCE, NOTHING_WRITTEN_SENTENCE, PAGE_OVERHEAD_BYTES, PNG_BYTES_PER_PIXEL, planExport, TOO_LARGE_SENTENCE, type ExportArtboard, type ExportPlan } from './plan.ts';
@@ -171,6 +171,14 @@ export type RenderRun = {
   changed: boolean;
 };
 
+const isDocumentOrigin = (url: string): boolean => {
+  try {
+    return new URL(url).origin === DOCUMENT_ORIGIN;
+  } catch {
+    return false;
+  }
+};
+
 const reasonOf = (code: string | undefined, detail: string | undefined): string => {
   if (code === 'render-timeout') return `It took longer than ${EXPORT_ARTBOARD_TIMEOUT_MS / 1000} seconds to render.`;
   if (detail === 'over 60 MB') return "It's too large to render.";
@@ -195,6 +203,29 @@ const defaultLaunch = (deps: PictureKindsDeps) => async (browserPath: string, de
   };
 };
 
+/** Error codes of a write into the export folder that failed for a reason the user can act on. */
+const SAVE_FAILURE_CODES = new Set(['ENOSPC', 'EDQUOT', 'EACCES', 'EPERM', 'EROFS', 'EIO', 'EFBIG']);
+
+/**
+ * A filesystem error while staging or building the export file, as "Couldn't save to <folder>"
+ * (`DeliveryError`); anything else as it is. Used only around writes into the staging folder, so a
+ * failed read of the design is never called a save failure.
+ */
+export const asSaveFailure = (error: unknown, delivery: Pick<Delivery, 'dir'>): unknown => {
+  if (error instanceof JobFailed || error instanceof ApiError || error instanceof DeliveryError) return error;
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return typeof code === 'string' && SAVE_FAILURE_CODES.has(code) ? new DeliveryError(saveFailedSentence(error, delivery.dir)) : error;
+};
+
+/** Run a write into the staging folder; a filesystem failure becomes the save-failed sentence. */
+const saving = async <T>(delivery: Pick<Delivery, 'dir'>, write: () => Promise<T>): Promise<T> => {
+  try {
+    return await write();
+  } catch (error) {
+    throw asSaveFailure(error, delivery);
+  }
+};
+
 /** Close what `createPngWriter` opened after a failure: stop the writer, close the handle, remove the half file. */
 const discard = async (writer: PngWriter | null, handle: { close: () => Promise<void> } | null, file: string): Promise<void> => {
   writer?.abort();
@@ -215,6 +246,8 @@ export const renderItems = async (
     progressLabel: (done: number, total: number) => string;
     /** Items counted in progress (the wall's own composed page is not a picture the user asked for). */
     counted: number;
+    /** Stop the job (`PictureTooLarge`) as soon as the staged pictures together pass this many bytes. */
+    bytesMax?: number;
   },
 ): Promise<RenderRun> => {
   const { src, items, job, delivery } = input;
@@ -234,6 +267,7 @@ export const renderItems = async (
   const read = new Map<string, { size: number; mtimeMs: number }>();
   let cached: { file: string; html: string } | null = null;
   let started = 0;
+  let written = 0;
 
   const loadDocument = async (file: string): Promise<LoadedDocument> => {
     const shown = Math.min(started, input.counted);
@@ -280,13 +314,18 @@ export const renderItems = async (
       await opened.finish();
       await (handle as Awaited<ReturnType<typeof open>> | null)?.close();
       handle = null;
+      // The running total of the pictures written: past the cap the job stops now, not after every picture.
+      if (input.bytesMax !== undefined) {
+        written += (await stat(file)).size;
+        if (written > input.bytesMax) throw new PictureTooLarge('bytes');
+      }
       done.set(index, { staged: file, png: null, size: result, probe: result.probe });
       return { findings: [], docHeight: result.docHeight ?? art.viewport.height, pngs: [] };
     } catch (error) {
       await discard(writer, handle, file);
       // A strip Chrome sent that the decoder refuses fails this artboard only; anything else (disk, cap) ends the job.
       if (error instanceof PngStitchError || error instanceof PngStreamError) return null;
-      throw error;
+      throw asSaveFailure(error, delivery);
     }
   };
 
@@ -323,6 +362,9 @@ export const renderItems = async (
     for (const finding of outcome.findings) {
       if (finding.code !== 'request-blocked' || finding.detail === undefined) continue;
       const url = normalizeExternalUrl(finding.detail) ?? finding.detail;
+      // A request under the document's own origin (the wall page's favicon, a file the page asked for
+      // from its own folder) never left the computer, so it is not a file from the internet.
+      if (isDocumentOrigin(url)) continue;
       if (!blocked.includes(url)) blocked.push(url);
     }
     let changed = false;
@@ -364,10 +406,14 @@ const commonNotes = (run: RenderRun, delivery: Delivery, notMade: number, noun: 
   return notes;
 };
 
-const failureOf = (artboard: ExportArtboard, reason: string): JobFailure => ({ screen: artboard.label.slice(0, artboard.label.length - artboard.viewport.label.length - 2) || artboard.title, viewport: artboard.viewport.label, reason });
+/**
+ * The board's name without its size: "Payment B" from "Payment B, Phone". A page's label is only the
+ * size ("Desktop"), so a page is named by its title.
+ */
+export const nameOf = (artboard: Pick<ExportArtboard, 'screen' | 'title' | 'label' | 'viewport'>): string =>
+  artboard.screen === null ? artboard.title : artboard.label.slice(0, artboard.label.length - artboard.viewport.label.length - 2) || artboard.title;
 
-/** The board label without its size: "Payment B" from "Payment B, Phone". */
-const nameOf = (artboard: ExportArtboard): string => failureOf(artboard, '').screen;
+const failureOf = (artboard: ExportArtboard, reason: string): JobFailure => ({ screen: nameOf(artboard), viewport: artboard.viewport.label, reason });
 
 // ---- PNG and PDF: shared preparation ----
 
@@ -421,6 +467,7 @@ const runPictures = async (deps: PictureKindsDeps, prep: PicturePrep, job: JobRu
       delivery,
       browserPath,
       counted: items.length,
+      bytesMax: EXPORT_FILE_BYTES_MAX,
       progressLabel: (done, total) => `Exporting ${Math.min(done + 1, total)} of ${total} ${total === 1 ? 'picture' : 'pictures'}`,
     });
     const made = artboards.map((artboard, index) => ({ artboard, index, done: run.done.get(index) })).filter((entry): entry is { artboard: ExportArtboard; index: number; done: ItemDone & { staged: string; size: PictureSize } } => entry.done?.staged != null && entry.done.size != null);
@@ -452,7 +499,9 @@ const runPictures = async (deps: PictureKindsDeps, prep: PicturePrep, job: JobRu
         return { name, read: () => readFile(entry.done.staged) };
       });
       staged = await delivery.staged('pictures.zip');
-      await writeZipFile(staged, sources);
+      const zipped = staged;
+      const { bytes: zipBytes } = await saving(delivery, () => writeZipFile(zipped, sources));
+      if (zipBytes > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge('bytes');
       baseName = exportFileName('pictures', { slug: src.record.slug, version: src.versionNumber });
     }
     if (job.signal.aborted) throw new JobFailed('aborted', 'The export was stopped.');
@@ -546,7 +595,7 @@ const runPdf = async (deps: PictureKindsDeps, prep: PicturePrep, job: JobRun): P
     const failed: JobFailure[] = [];
     const notes: string[] = [];
     const file = await delivery.staged('export.pdf');
-    const handle = await open(file, 'wx');
+    const handle = await saving(delivery, () => open(file, 'wx'));
     let bytes = 0;
     try {
       const writer = createPdfWriter(handle);
@@ -590,6 +639,9 @@ const runPdf = async (deps: PictureKindsDeps, prep: PicturePrep, job: JobRun): P
       }
       bytes = (await writer.finish(src.design.title)).bytes;
       if (bytes > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge('bytes');
+    } catch (error) {
+      // Only staging is touched in here: the pictures this job wrote and the PDF it is writing.
+      throw asSaveFailure(error, delivery);
     } finally {
       await handle.close();
     }
@@ -612,12 +664,25 @@ const runPdf = async (deps: PictureKindsDeps, prep: PicturePrep, job: JobRun): P
 
 type WallPrep = { src: DesignSource; response: ExportPlanResponse; wall: ReturnType<typeof planWallExport> };
 
+/**
+ * The user's Show at choices (the route checked their shape) as the row planner asks for them. An id
+ * the design does not have is never asked for, and a viewport a row does not offer falls back to the
+ * row's first (`pickViewport`), as on the wall.
+ */
+export const viewChoicesOf = (showAt: WallShowAt | undefined): ViewChoices => {
+  if (showAt === undefined) return NO_CHOICES;
+  const direction = new Map(Object.entries(showAt.direction));
+  const flow = new Map(Object.entries(showAt.flow));
+  const row = new Map(Object.entries(showAt.row));
+  return { direction: (of) => direction.get(of), flow: (key) => flow.get(key), row: (key) => row.get(key) };
+};
+
 const prepareWall = async (deps: PictureKindsDeps, body: Extract<ExportPlanBody, { kind: 'wall' }>): Promise<WallPrep> => {
   const src = await loadSource(deps, body.slug, body.version);
   const browser = deps.browserPath() === null ? 'missing' : 'ready';
   const written = src.design.kind === 'canvas' ? src.design.screens.filter((screen) => src.exists(screenFileOf(screen.id))) : [];
   const unwritten = src.design.kind === 'canvas' ? src.design.screens.filter((screen) => !src.exists(screenFileOf(screen.id))).map((screen) => screen.title) : [];
-  const rows = wallRowPlans(src.design.screens, planWall(src.design.screens, src.design.viewports, NO_CHOICES));
+  const rows = wallRowPlans(src.design.screens, planWall(src.design.screens, src.design.viewports, viewChoicesOf(body.showAt)));
   const wall = planWallExport({ title: src.design.title, rows, viewports: src.design.viewports });
   const boards = 'error' in wall ? 0 : wall.boards.filter((board) => src.exists(screenFileOf(board.screen))).length;
   const refusal: ExportPlanResponse['refusal'] =
@@ -820,6 +885,7 @@ const runPptx = async (deps: PictureKindsDeps, prep: PptxPrep, job: JobRun): Pro
       delivery,
       browserPath,
       counted: items.length,
+      bytesMax: EXPORT_FILE_BYTES_MAX,
       progressLabel: (done, total) => `Exporting ${Math.min(done + 1, total)} of ${total} ${total === 1 ? 'slide' : 'slides'}`,
     });
     if (job.signal.aborted) throw new JobFailed('aborted', 'The export was stopped.');
@@ -856,7 +922,7 @@ const runPptx = async (deps: PictureKindsDeps, prep: PptxPrep, job: JobRun): Pro
     if (total > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge('bytes');
     const deck: PptxDeck = { title: src.design.title, cssWidth: viewport.width, cssHeight: viewport.height, notes: options.notes, slides, now: new Date((deps.clock ?? Date.now)()) };
     const file = await delivery.staged('deck.pptx');
-    await writeZipFile(file, buildPptxEntries(deck));
+    await saving(delivery, () => writeZipFile(file, buildPptxEntries(deck)));
     if (job.signal.aborted) throw new JobFailed('aborted', 'The export was stopped.');
     const bytes = (await stat(file)).size;
     if (bytes > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge('bytes');

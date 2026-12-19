@@ -5,8 +5,8 @@
 // ids through `EXPORT_JOB_ID_PATTERN`; every file the engine writes is staged under the export folder
 // (`export/deliver.ts`) and moved into it with a name that never replaces a file.
 
-import type { ExportJobBody, ExportJobResponse, ExportJobsResponse, ExportLength, ExportPlanBody, ExportPlanResponse, ExportWhat, OkResponse } from '../../shared/api.ts';
-import { SCREEN_ID_PATTERN, SCREENS_MAX, VERSION_ID_PATTERN, VIEWPORT_ID_PATTERN, VIEWPORTS_MAX } from '../../shared/limits.ts';
+import type { ExportJobBody, ExportJobResponse, ExportJobsResponse, ExportLength, ExportPlanBody, ExportPlanResponse, ExportWhat, OkResponse, WallShowAt } from '../../shared/api.ts';
+import { FLOW_NAME_MAX, SCREEN_ID_PATTERN, SCREENS_MAX, VERSION_ID_PATTERN, VIEWPORT_ID_PATTERN, VIEWPORTS_MAX } from '../../shared/limits.ts';
 import type { ServiceContext } from '../context.ts';
 import { ensureExportJobs } from '../export/engine.ts';
 import { ApiError, type Router } from '../http.ts';
@@ -61,6 +61,33 @@ const parseVersion = (value: unknown): { version?: string } => {
 };
 
 /**
+ * Longest key or value in a Show at choice: flow and row keys are lowercased names of up to
+ * `FLOW_NAME_MAX` characters (lowercasing can lengthen a few letters), screen and viewport ids are shorter.
+ */
+export const SHOW_AT_ID_MAX = FLOW_NAME_MAX * 3;
+
+/** One Show at map: a plain object of at most `SCREENS_MAX` string ids to string viewport ids. */
+const choiceMap = (value: unknown): Record<string, string> => {
+  if (!isObject(value)) throw refuse();
+  const entries = Object.entries(value);
+  if (entries.length > SCREENS_MAX) throw refuse();
+  const checked: [string, string][] = [];
+  for (const [key, id] of entries) {
+    if (key.length > SHOW_AT_ID_MAX || typeof id !== 'string' || id.length > SHOW_AT_ID_MAX) throw refuse();
+    checked.push([key, id]);
+  }
+  // `fromEntries` defines own properties, so a "__proto__" key stays a plain key; ids the design lacks are ignored later.
+  return Object.fromEntries(checked);
+};
+
+/** The wall's Show at choices: absent, or all three maps and nothing else. */
+const parseShowAt = (value: unknown): { showAt?: WallShowAt } => {
+  if (value === undefined) return {};
+  const showAt = closed(value, ['direction', 'flow', 'row']);
+  return { showAt: { direction: choiceMap(showAt.direction), flow: choiceMap(showAt.flow), row: choiceMap(showAt.row) } };
+};
+
+/**
  * The picture kinds' bodies, checked to the last field (PNG, whole wall, PDF). PPTX, handoff and
  * capture keep their envelope checked here and their options checked by their own handler, which
  * WP-D, WP-I and WP-H register; until then those kinds answer 422 "isn't available".
@@ -83,8 +110,8 @@ export const parseExportJobBody = (body: unknown, slugFromPath?: string): Export
       return { kind: 'pdf', slug, ...parseVersion(top.version), options: { what: parseWhat(options.what), viewports: parseViewports(options.viewports), length: parseLength(options.length), includeComments: options.includeComments } };
     }
     case 'wall': {
-      const top = closed(body, ['kind', 'slug', 'version'], ['kind', 'slug']);
-      return { kind: 'wall', slug, ...parseVersion(top.version) };
+      const top = closed(body, ['kind', 'slug', 'version', 'showAt'], ['kind', 'slug']);
+      return { kind: 'wall', slug, ...parseVersion(top.version), ...parseShowAt(top.showAt) };
     }
     case 'pptx':
     case 'handoff':
