@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import { createHandoffSessions, HANDOFF_SCHEMA, parseHandoffRecord, readHandoffRecord, writeHandoffRecord, type HandoffRecord } from '../../../src/service/handoff/record.ts';
 import { HANDOFF_LINK_SENTENCE, HANDOFF_NOT_FOLDER_SENTENCE, makeStaging, recoverHandoff, swapIntoPlace } from '../../../src/service/handoff/swap.ts';
 import { refuseRenames } from '../../helpers/refuse-rename.ts';
+import { recoverAllHandoffs } from '../../../src/service/routes/handoff.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 
 const fill = async (dir: string, files: Record<string, string>): Promise<void> => {
@@ -155,4 +156,32 @@ test('handoff sessions follow the record files', async (t) => {
   assert.equal(sessions.get('page'), 'ses_new');
   await sessions.load(['shop']);
   assert.equal(sessions.get('page'), null, 'a design that left the list is forgotten');
+});
+
+// QA (WP-I review): the startup pass. Every design folder is recovered; a folder that is not a design
+// (`.trash`, `_systems`) and a design folder that is a link out of the root are never walked.
+test('startup recovery walks design folders only, and never through a link out of the root', async (t) => {
+  const tmp = await useTmpRoot(t);
+  const shop = await tmp.writeDesign('shop', { 'design.json': {} });
+  await fill(path.join(shop, '.chamber', 'handoff-old-aaaa'), { 'HANDOFF.md': 'old' });
+  const cart = await tmp.writeDesign('cart', { 'design.json': {} });
+  await fill(path.join(cart, 'handoff'), { 'HANDOFF.md': 'live' });
+  await fill(path.join(cart, '.chamber', 'handoff-staging-bbbb'), { 'HANDOFF.md': 'left over' });
+  for (const notDesign of ['.trash', '_systems']) await fill(path.join(tmp.root, notDesign, '.chamber', 'handoff-old-cccc'), { 'HANDOFF.md': 'not ours' });
+  const outside = path.join(tmp.root, '..', `outside-startup-${path.basename(tmp.root)}`);
+  t.after(async () => (await import('node:fs/promises')).rm(outside, { recursive: true, force: true }));
+  await fill(path.join(outside, '.chamber', 'handoff-old-dddd'), { 'HANDOFF.md': 'theirs' });
+  await symlink(outside, path.join(tmp.root, 'linked'), 'dir');
+  const warnings: string[] = [];
+  const log = { debug: () => undefined, info: () => undefined, warn: (event: string) => void warnings.push(event), error: () => undefined };
+  await recoverAllHandoffs(tmp.root, log as unknown as Parameters<typeof recoverAllHandoffs>[1]);
+  assert.equal(await bundleText(shop), 'old', 'the old bundle of an interrupted swap is back');
+  assert.equal(await bundleText(cart), 'live');
+  assert.deepEqual(await chamberEntries(cart), [], 'a leftover staging is removed');
+  for (const notDesign of ['.trash', '_systems']) {
+    assert.deepEqual(await readdir(path.join(tmp.root, notDesign, '.chamber')), ['handoff-old-cccc']);
+    assert.equal(await lstat(path.join(tmp.root, notDesign, 'handoff')).catch(() => null), null);
+  }
+  assert.deepEqual(await readdir(path.join(outside, '.chamber')), ['handoff-old-dddd'], 'nothing outside the root is moved or removed');
+  assert.equal(await lstat(path.join(outside, 'handoff')).catch(() => null), null);
 });

@@ -440,3 +440,38 @@ test('refusals: busy, nothing written, bad options, unknown job, link, auth and 
   assert.equal(((await linked.json()) as { message: string }).message, "This design's handoff folder is a link, so Design Chamber can't replace it.");
   assert.deepEqual(await readdir(elsewhere), []);
 });
+
+// QA (WP-I review): the fixture's reference above is read by no screen, so it is absent with or without
+// the class filter. A screen that reads references/, handoff/ and .chamber/ files is the case the filter
+// (`exportIncludes` in handoff/plan.ts) is there for: none of them may reach the bundle, the ZIP or the record.
+test('a screen that reads references/, handoff/ and .chamber/ files hands off none of them', async (t) => {
+  const h = await harness(t);
+  const design = await seedShop(h.tmp);
+  await mkdir(path.join(design, 'handoff'), { recursive: true });
+  await writeFile(path.join(design, 'handoff', 'old.png'), 'QA-OLD-BUNDLE-FILE');
+  await writeFile(path.join(design, 'references', 'brief.png'), 'QA-REFERENCE-CONTENT');
+  await writeFile(path.join(design, 'references', 'theirs.css'), '.qa-reference-style { color: red; }');
+  await writeFile(path.join(design, '.chamber', 'secret.png'), 'QA-CHAMBER-CONTENT');
+  await writeFile(
+    path.join(design, 'screens', 'home.html'),
+    page('Home', '<link rel="stylesheet" href="../references/theirs.css"><img src="../references/brief.png"><img src="../handoff/old.png"><img src="../.chamber/secret.png"><img src="../assets/logo.png">'),
+  );
+  const job = await h.run(handoffBody({ zip: true }));
+  assert.equal(job.state, 'done', JSON.stringify(job));
+  const bundle = path.join(design, 'handoff');
+  const files = await walk(bundle);
+  assert.ok(files.includes('assets/logo.png'), 'the design asset is still handed off');
+  const kept = /references|old\.png|secret\.png|theirs\.css|\.chamber/;
+  for (const rel of files) {
+    assert.ok(!kept.test(rel), `${rel} must not be in the bundle`);
+    if (rel.startsWith('screens/')) continue;
+    const text = await readFile(path.join(bundle, rel), 'utf8');
+    // source/ keeps the designer's HTML as written (it names the files), never the files' content.
+    for (const leak of ['QA-REFERENCE-CONTENT', 'QA-OLD-BUNDLE-FILE', 'QA-CHAMBER-CONTENT', 'qa-reference-style']) assert.ok(!text.includes(leak), `${rel}: ${leak}`);
+  }
+  const names = readZip(await readFile(job.result?.path ?? '')).map((entry) => entry.name);
+  assert.ok(!names.some((name) => kept.test(name)), names.join(', '));
+  const record = await readHandoffRecord(design);
+  assert.notEqual(record, null);
+  assert.deepEqual(Object.keys(record?.files ?? {}).filter((rel) => /^(references|handoff|\.chamber)\//.test(rel)), []);
+});

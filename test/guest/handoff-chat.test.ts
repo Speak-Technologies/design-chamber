@@ -8,8 +8,10 @@ import { test } from 'node:test';
 
 import type { StartSessionRequest } from '@openchamber/sdk';
 
-import { FlowError } from '../../src/guest/flows.ts';
-import { HANDOFF_MESSAGES, startHandoffChat } from '../../src/guest/handoff-chat.ts';
+import { createFakeServices } from '../../src/guest/fake-services.ts';
+import { FlowError, planReconciliation, routeChipInDialog } from '../../src/guest/flows.ts';
+import { HANDOFF_CHIP_PREFIX, HANDOFF_MESSAGES, startHandoffChat } from '../../src/guest/handoff-chat.ts';
+import { chipsOf } from '../../src/service/session-links.ts';
 import type { ServiceClient } from '../../src/guest/service-client.ts';
 import { HANDOFF_PROMPT_MAX } from '../../src/shared/limits.ts';
 
@@ -80,4 +82,26 @@ test('a refused start says why and records nothing; a failed record keeps the ch
   const unrecorded = setup({ recordThrows: true });
   const result = await startHandoffChat(unrecorded.deps, input);
   assert.deepEqual(result, { sessionId: 'ses_coding', view: null });
+});
+
+// QA (WP-I review): what the `handoff:` chip id buys. The coding chat never becomes the design's own
+// chat (neither the guest's reconciliation nor the service's session links read the chip), and a click
+// on it still opens the design (AD-16: chips route by `data.slug`).
+test('the handoff chip never links the coding chat to the design, and a click on it opens the design', async () => {
+  const s = setup();
+  await startHandoffChat(s.deps, { ...input, slug: 'coffee-subscription' });
+  const sent = s.starts[0];
+  assert.ok(sent !== undefined);
+  assert.equal(sent.id, `${HANDOFF_CHIP_PREFIX}coffee-subscription`);
+
+  const session = { id: 'ses_coding', updatedAt: 9, items: [{ id: sent.id, data: sent.data }] };
+  const snapshot = { state: 'ready', sessions: [session] } as unknown as Parameters<typeof planReconciliation>[0];
+  assert.deepEqual(planReconciliation(snapshot, [{ slug: 'coffee-subscription', sessionId: null }]), [], 'reconciliation leaves the design without a chat');
+  assert.deepEqual(chipsOf([{ kind: 'guest', id: `guest:${sent.providerId}:${sent.id}`, url: sent.url }]), [], 'the service links no design to it');
+
+  const fakes = createFakeServices({ surface: 'dialog' });
+  fakes.host.emitReady();
+  const route = await routeChipInDialog({ client: fakes.client, host: fakes.host }, { providerId: sent.providerId, id: sent.id, title: sent.title, url: sent.url, data: sent.data } as never);
+  assert.deepEqual(route, { kind: 'opened' });
+  assert.deepEqual(JSON.parse(fakes.service.requests.find((request) => request.method === 'POST')?.body ?? '{}'), { slug: 'coffee-subscription', intent: 'view' });
 });
