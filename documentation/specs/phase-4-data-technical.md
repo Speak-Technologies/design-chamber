@@ -21,8 +21,15 @@ and flow caps rise to 20 screens, `/board` names the whiteboard command, carouse
 
 House style follows `phase-3-technical.md`: numbered decisions (AD-Dn), then contracts, modules, threat model, tests
 and work packages. No production code: shapes and pseudocode only. Where this design changes the requirement spec,
-§21 lists the amendment and why. Two new owner questions are in §20; both have a recommended default and only the
-first blocks a slice (D5).
+§21 lists the amendment and why. The owner answered both questions this design raised (§20, recorded in
+`docs/BRIEF.md`): Q-D1 yes, `sessionControl` is added with the live-source slice; Q-D2 rows written while building
+show marked "Not approved for refresh".
+
+**Conformed to the contract's settlement** (`phase-4-library-and-canvas-technical.md` §A.11 and §V, commit 6e376ff):
+`CheckReport.kind: 'data'` (not a `type` field); the check is a Data adapter on the generic `CheckAdapter` dispatch
+built by WP-L1 (AD-D24); large files use the shared disk-staged `POST /uploads` (AD-D22); `ChipBody.kind` is widened by
+the library T0; T0-D's route count and WP0 write order follow §V.1 and §V.2; Data's slices follow §V.3 and §V.4 (Data is
+release 4, live data release 7; §18 "Releases").
 
 ---
 
@@ -30,7 +37,7 @@ first blocks a slice (D5).
 
 | Slice | What ships | Main new code | Risk surfaces |
 |---|---|---|---|
-| D1 | `data` type; file sources (CSV, TSV, JSON) with import preview; numbers, v1 charts, tables, text; tracing; Sources panel (files); library card, rail, page, phone; `/data`; `reference/data.md` and a worked example; `design_read`; `dc check` with pictures of every view at 1400 and 400 px (AD-D24) | `src/shared/data/**` (formats, parsers, engine, scene, view plan), `src/service/data/**` (incl. `check-render.ts`), `src/ui/data/**`, `rules/reference/data.md` | untrusted data drawn as host code and as trusted check HTML, filesystem writes, uploads to disk |
+| D1 | `data` type; file sources (CSV, TSV, JSON) with import preview; numbers, v1 charts, tables, text; tracing; Sources panel (files); library card, rail, page, phone; `/data`; `reference/data.md` and a worked example; `design_read`; `dc check` with pictures of every view at 1400 and 400 px (AD-D24) | `src/shared/data/**` (formats, parsers, engine, scene, view plan), `src/service/data/**` (incl. `check-adapter.ts`), `src/ui/data/**`, `rules/reference/data.md` | untrusted data drawn as host code and as trusted check HTML, filesystem writes, uploads to disk |
 | D2 | Formulas with visible text; filters with rules; click-to-filter; Reset | `shared/data/formula/**`, filter rules | expression evaluator (no eval) |
 | D3 | Saved rows, editable tables; hand edits; versions; pins on parts and points (BD-6) | `service/data/saved.ts`, `edits.ts` | writes under Documents |
 | D4 | Web address sources: approval, refresh, cache age, Stale, open-refresh opt-in, offline, history (BD-2) | `service/data/fetch-source.ts`, `approvals.ts`, `refresh.ts` | SSRF, network, approval integrity |
@@ -43,7 +50,7 @@ first blocks a slice (D5).
 
 New routes: **23** under `/data/...` (owner `P4D`), on top of whatever the library T0 lands. New runtime dependencies:
 **none** (charts and the XLSX reader are built in; licence table in AD-D2 and AD-D5). New manifest keys: `commands`
-`data`, `blocks` `DataCard`, and (Q-D1, recommended) `contributes.sessionControl: {}`, which makes every installed user
+`data`, `blocks` `DataCard`, and (Q-D1, owner: yes) `contributes.sessionControl: {}`, which makes every installed user
 approve once more.
 
 ---
@@ -521,9 +528,8 @@ cannot switch it on), only web sources, only approved ones, only stale ones, and
 route).
 
 ### AD-D10 Through-the-agent sources: the refresh chat, the request and what is checked
-**Decision (Q-D1, recommended).** The service starts and reuses the refresh chat with `contributes.sessionControl:
-{}` (no `content`, no `answers`): least privilege for the owner's decision 3. Without it the design falls back as in
-AD-D23.
+**Decision (Q-D1, owner: yes).** The service starts and reuses the refresh chat with `contributes.sessionControl:
+{}` (no `content`, no `answers`): least privilege for the owner's decision 3. Added with the live-source slice (WP-D5, release 7).
 
 **Run.**
 1. The user clicks Refresh (one source), Refresh all, or Approve with Refresh now. The guest calls
@@ -588,7 +594,7 @@ openRuns, tombstones) → 'accept' | 'hold' | 'reject' | 'discard'`):
 3. `run` set and in the tombstone set: `discard`. `run` set and open: it settles that run's dataset.
 4. Hash: `queryHash` must equal the approved hash, or `query` (canonicalised) must hash to it; `params` must equal the
    run's parameters. Approved and equal: **accept**. Approved and different, or the source was declined: **hold**
-   (BD-1). Never approved: **accept** while building, marked "Not approved for refresh" (Q-D2). A definition whose
+   (BD-1). Never approved: **accept** while building, marked "Not approved for refresh" (Q-D2, owner decision). A definition whose
    own query differs from the envelope's while never approved: **hold** with reason "differs from the page".
 5. Accept: write the exact accepted bytes (normalised) to `.chamber/data/rows/<id>.json` with `writeFileAtomic`,
    record `sha256`, `by: 'agent'`, `startedBy` (a scheduled task the agent reports shows "Last refreshed by a
@@ -772,20 +778,26 @@ Read only from `<projectDirectory>/.design-chamber/certified-queries/*.json`, ea
 source whose canonical hash equals a certified one shows "Certified in <project name>"; any change drops it. The
 format is a proposal for the rules author (Open Question).
 
-### AD-D22 Uploads of data files go to disk
-`POST /uploads` gains `{ encoding: 'base64', purpose: 'data-file', name, bytes }`: chunks are decoded and appended to
-`<root>/.chamber/uploads/<id>.part` (dot folder, swept at start and after `UPLOAD_TTL_MS`), ≤ 50 MiB, one open at a
-time; the consumer route moves the file into `sources/` with `moveNoReplace` (same volume). The import preview for
+### AD-D22 Uploads of data files go to disk (the shared disk-staged path)
+One staging mechanism in `src/service/uploads.ts`, built by WP-D1d and reused by the library's media (contract §A.11
+item 9, AD-H6; `uploads.ts` writers in order: WP-D1d → WP-C5b). `CreateUploadBody` gains `purpose?: 'data-file' |
+'media'` (T0-D adds `'data-file'`, the library T0 adds `'media'`; whichever lands second adds its value, §V.1); no
+purpose keeps today's in-memory path and caps (`limits.ts:105-113`, `:453-454`). With a purpose and `encoding:
+'base64'`, `total` is checked against the purpose's cap (`DATA_UPLOAD_FILE_MAX` 50 MiB for `data-file`;
+`DESIGN_VIDEO_BYTES_MAX` for `media`, the library's constant), and each `PUT /uploads/:id/:index` chunk is decoded and
+appended to `<root>/.chamber/uploads/<id>.part` (dot folder, `ensureNormalFolder`, links refused, swept at start and
+after `UPLOAD_TTL_MS`), one staged upload open at a time per purpose. The consumer route moves the finished file into
+place with `moveNoReplace` (same volume): for Data, `POST /data/:slug/sources` into `sources/`. The import preview for
 CSV, TSV and JSON runs in the guest on the first 256 KiB of the dropped file with the shared readers before any
 upload; XLSX (and a file already in the folder) is previewed by `POST /data/:slug/sources/preview` after upload. The
-guest shows "Adding sales.csv… 40%" and Cancel (DELETE upload).
+guest shows "Adding sales.csv… 40%" and Cancel (`DELETE /uploads/:id`, which removes the `.part`).
 
 ### AD-D23 Owner answers, with the change each other answer would cause
 | Question | Answer used | If answered otherwise |
 |---|---|---|
 | 1 Live kinds, credentials | agent and web, none held | Web only: drop D5 and Q-D1. Agent only: drop D4, keep the policy unused |
 | 2 When queries run | clicks; web on open when opted in | Agent on open too: the mount call sends `reason: 'open'` for agent sources (paid turns): not recommended |
-| 3 Refresh chat | separate, titled, reused | Linked chat: `sessions.send(linkedSessionId)` instead of start/reuse; **Q-D1 no (no `sessionControl`)**: the window starts a **new** chat per refresh with `startSession({ projectId, text, navigation: 'preserve' })` and the chip "Refresh: <title>"; no reuse (sending to a chat that is not selected would navigate away), no Stop (Stop only stops waiting, "Stop it in the chat" with Open chat), runs only while a window is open |
+| 3 Refresh chat | separate, titled, reused; **Q-D1 answered yes** (service-started chats with `sessionControl`) | Linked chat: `sessions.send(linkedSessionId)` instead of start/reuse; the window-only path a Q-D1 "no" would have needed (not built): the window starts a **new** chat per refresh with `startSession({ projectId, text, navigation: 'preserve' })` and the chip "Refresh: <title>"; no reuse (sending to a chat that is not selected would navigate away), no Stop (Stop only stops waiting, "Stop it in the chat" with Open chat), runs only while a window is open |
 | 4 Approval | exact, held back | Looser (approve per tool): canonical source drops `query` from the hash; not recommended |
 | 5 XLSX | values only, own reader | Not taking XLSX: drop D10, `.xlsx` joins the refusal sentence |
 
@@ -857,15 +869,32 @@ A **section** is a run of whole layout rows whose picture keeps its long side wi
 px at beside-chat (scale 2). Cuts fall on row boundaries measured in the render (a part is never cut in half; a
 single row taller than that is cut at the limit with the finding `data-part-tall`). At most `CHECK_SLICES_MAX` (4) sections per view and width; the rest are counted.
 Anything not pictured is counted in `render.skipped` and named by the note `data-check-partial` ("Pictured 24 of 31
-views and sections. Run dc look <slug> step:13 to see the rest of the story."). For a data page the existing
-`--screen` flag and `design_check`'s `screens` parameter (`src/plugin/check-tool.ts:42-43`) take the playbook's view
-names: `dashboard`, `story` (every step) or `step:<n>` (1-based), with a data sentence for an unknown one ("Those
-aren't views of this data page. Use dashboard, story or step:1 to step:6."). Names:
+views and sections. Run dc look <slug> step:13 to see the rest of the story."). The existing `--screen` flag and
+`design_check`'s `screens` parameter reach the adapter's `plan` as `only` through the generic dispatch (above). Names:
 `pngStem({ screen: 'dashboard' | 'story-<step>', viewport: 'full' | 'beside-chat', slice, slices, label: scheme })`
 (`output.ts:62`), under `.chamber/check/<runId>/` as today.
 
+**On the generic dispatch (contract §A.4, §A.11 item 3).** The check engine's dispatch for `checks: 'type'` (static,
+plan, render each part as a trusted document, optional inspect, `check.json`) is generic and built once by WP-L1. Data
+adds only its adapter, `dataAdapter.check: CheckAdapter` (`src/service/data/check-adapter.ts`), and its report text:
+- `static(dir, signal)`: the AD-D20 findings and the layout findings estimated from the plan (so they exist without
+  Chrome), within `CHECK_STATIC_BUDGET_MS`.
+- `plan(dir, signal, only)`: the parts to picture in the table's order, each a `LookPart` `{ type: 'data', label,
+  view: 'dashboard' | 'step', step?: number, width: 1400 | 400, scale: 1 | 2, scheme }`, plus `skipped` and `notes`
+  (`data-check-partial`, `data-theme-stand-in`, `data-check-unverified`). `only` holds the names from `dc check
+  --screen` or `design_check`'s `screens` (`dashboard`, `story`, `step:<n>`); an unknown name answers `{ refused:
+  "Those aren't views of this data page. Use dashboard, story or step:1 to step:6." }` and the engine exits 2.
+- The engine renders each part from `renderTrusted(dir, signal, part)` under `TRUSTED_DOCUMENT_CSP` (§A.11 item 1).
+- `inspect(part, page, signal)`: on today's `InspectPage` (`render.ts:91`), measures the row boundaries and the
+  `data-dc-k` boxes, cuts the sections (≤ 4, long side ≤ 1,600 device px), and returns `InspectResult`
+  (`render.ts:179`): the measured findings (replacing the estimates for that part) and the PNGs.
+- Results are computed once per run: the adapter memoises the engine results per (definition hash, rows hashes, view)
+  for the run, so `plan`, `renderTrusted` and `inspect` never recompute a view.
+The CLI, `design_check` and the service's check route reach this through the generic dispatch; WP-D1g writes no
+dispatch code: it registers the adapter in `engine.ts` and adds its sentences to `report-text.ts` (§V.2).
+
 **Built once, owned once (playbook PB-4b aligned).** The render path is this decision and **WP-D1g builds it**: the
-view plan, the trusted HTML, the check pictures and the findings. The data adapter exposes it through the contract
+view plan, the trusted HTML, the check adapter and the findings. The data adapter exposes it through the contract
 hooks the playbook's PB-0 adds: `renderTrusted(dir, signal, part?)` returns `viewPlanHtml(planDataView(...))`; with
 no part it is the dashboard at full width (the library thumbnail, contract §A.4), with a `LookPart` it is that view,
 step or single part at the asked width. `lookParts(dir)` lists `dashboard`, `story`, `step:<n>`, `part:<id>`. **PB-4b
@@ -873,9 +902,9 @@ keeps only the look side**: those two hooks wired into `dc look` / `design_look`
 top of WP-D1g's functions, with no render code of its own. PB-4b's acceptance line "the data check saves dashboard
 PNGs ... and story steps" moves to WP-D1g (amendment A11).
 
-**Report.** `CheckReport` (T0, main agent, `types.ts`) gains `type?: 'data'` (absent = a design, so old readers are
-unchanged) and `ArtboardCheck` gains `scheme?: 'light' | 'dark'`; for a data page `artboards[].screen` is the view id
-(`dashboard`, `story:<id>`) and `viewport` is `full` or `beside-chat`. `CheckParams` gains `part?: string` (pattern
+**Report.** `CheckReport.kind` is `'data'` (the library T0 widens `kind` to `DesignKind | 'data' | 'whiteboard'`,
+§A.11 item 4; no separate field). T0-D adds `ArtboardCheck.scheme?: 'light' | 'dark'`; for a data page
+`artboards[].screen` is the view name (`dashboard`, `step:<n>`) and `viewport` is `full` or `beside-chat`. `CheckParams` gains `part?: string` (pattern
 `DATA_ID_PATTERN`). `design_read` and the viewer's Checks badge list pictures and findings by view; `dc check`
 prints one line per picture ("dashboard, full, light, rows 1 to 3: .chamber/check/r-…/dashboard-full-light-1.png").
 
@@ -978,9 +1007,10 @@ Every file path is `resolveInside(root, [slug, ...segments])` with segments from
 | 22 | `POST /data/:slug/saved/:dataset/undo` | `{ undoId }` | `SavedRowsResponse` | |
 | 23 | `POST /data/:slug/duplicate` | `{ title, keepApprovals }` | `{ slug }` | approvals re-MAC'd only when kept |
 
-Changed existing types: `POST /uploads` body (`purpose: 'data-file'`), `ExportJobBody` (four data kinds),
+Changed existing types: `CreateUploadBody.purpose` (`'data-file'`; the library adds `'media'`, §V.1), `ExportJobBody` (four data kinds),
 `DesignFileClass` (`incoming`), `ChangeKind` (`data`), `HandEdit` (three kinds), bridge `open-part` (frame → page),
-`POST /chip` kind (`data`, to conform with the contract's create path). `test/shared/api.test.ts` gains a P4D block
+`ArtboardCheck.scheme`, `CheckParams.part`. Not changed here: `ChipBody.kind` and `CheckReport.kind`, both widened
+to include `'data'` by the library T0 (§V.1). `test/shared/api.test.ts` gains a P4D block
 (23 routes, params `:slug :dataset :part :runId`).
 
 ---
@@ -1120,13 +1150,13 @@ CHECK_RUN_BUDGET_MS`, `DATA_GUIDE_TEXT_MAX <= SKILL_REFERENCE_DOC_MAX`, `DATA_RE
 | `src/shared/data/view-plan.ts` | AD-D24: the one layout plan for the window and the check | `planDataView` |
 | `src/shared/data/view-html.ts`, `view-css.ts` | AD-D24: trusted, script-free HTML of a plan; the layout CSS constants both drawings use | `viewPlanHtml`, `DATA_VIEW_CSS` |
 | `src/shared/data/chrome-tokens.ts` | AD-D24: the closed token list, parse, stand-in sets | `parseChromeTokens`, `DATA_CHECK_STAND_IN_TOKENS` |
-| `src/service/data/check-render.ts` | AD-D24: picture plan, sections, probe, layout findings, budgets | `runDataVisualCheck` |
+| `src/service/data/check-adapter.ts` | AD-D24: the Data `CheckAdapter` (`static`, `plan` with `only`, `inspect`), per-run memo, budgets | `dataCheckAdapter` |
 | `src/shared/agent/data-chip.ts` | §12.5 | `buildDataChipText` |
 | `src/service/data/xlsx/{zip-read,xml-stream,workbook,sheet}.ts` | AD-D5 | `readXlsxSheet`, `listXlsxSheets` |
 | `src/service/routes/data.ts` | the 23 routes | |
 | changed: `host-calls.ts` (`sessions.start/send/status/stop`), `turn-events.ts` (hand events to `agent-refresh`), `uploads.ts` (disk staging), `bundle.ts` + `render-cache.ts` (part pictures, key), `design-index.ts` (embed reverse map), `export/jobs.ts` (data kinds), `agent-read.ts`, `mentions.ts`, `routes/chat.ts` (data comment and hand-edit blocks), `shared/design-files.ts` (`incoming`), `shared/agent/hand-edits.ts`, `guest/bridge/bridge.ts` (`open-part`), `shared/bridge-protocol.ts`, `src/guest/fake-services.ts` (every new route), `artifacts/registry.ts` (register); for AD-D24 and §12:
-`check/engine.ts` (dispatch to the data visual check), `check/report-text.ts` (sentences), `src/cli/dc.ts` and
-`src/plugin/check-tool.ts` (view ids), `src/shared/view.ts` and `routes/view.ts` (`themes`), `shared/agent/skill-doc.ts`,
+`check/report-text.ts` (Data sentences only; the engine, CLI and plugin dispatch are WP-L1's generic code),
+`src/shared/view.ts` and `routes/view.ts` (`themes`), `shared/agent/skill-doc.ts`,
 `shared/agent/guide.ts`, `scripts/build-skill.mjs`, `scripts/build-examples.mjs` | | |
 
 ---
@@ -1621,7 +1651,7 @@ Requirement spec amendments in §21 go into `phase-4-data.md`.
 | `test/shared/data/view-plan.test.ts` | columns 4 / 2 / 1 at 1400 / 800 / 400; spans clamped; header chips and as-of text; part states; the plan the DOM view receives equals the plan `viewPlanHtml` receives for the same input (one function, asserted by calling both entry points on fixtures) | give the HTML path its own column rule |
 | `test/shared/data/view-html.test.ts` | hostile fixture (titles and cells with `<script>`, `"><img onerror>`, `</style>`, `url(javascript:)`, bidi): output has no `<script`, `on*=`, `href`, `javascript:`, `@import`, `url(` outside `data:`; text intact once unescaped; every part a `section` with a pattern-valid `data-dc-part` | drop `escapeXml` in card titles; allow a `style` value from data |
 | `test/shared/data/chrome-tokens.test.ts` | the 14 names only; `red; } body { background: url(x)` refused; over 2 KiB refused; px only for sizes; stand-in used for a missing scheme | accept any string value |
-| `test/service/data/check-render.test.ts` | picture order and the 24 cap (rows 1 to 4 of AD-D24); sections cut at row boundaries, never inside a part, long side ≤ 1,600 device px; a row taller than a section gives `data-part-tall`; story steps 13+ counted; budgets give `partial`; `--screen` names (`dashboard`, `story`, `step:<n>`) and the unknown-name sentence; `renderTrusted(part)` for each `lookParts` entry returns the same HTML the check draws for that view; files written only under `<slug>/.chamber/check/<run>/` (scratch root, listing before and after); no network request reaches the Fetch handler as allowed; no route call (no token in the environment) | let a section end mid-part; raise the cap to 25 |
+| `test/service/data/check-adapter.test.ts` (against WP-L1's dispatch with the real adapter) | picture order and the 24 cap (rows 1 to 4 of AD-D24); sections cut at row boundaries, never inside a part, long side ≤ 1,600 device px; a row taller than a section gives `data-part-tall`; story steps 13+ counted; budgets give `partial`; `plan(only)` with `dashboard`, `story`, `step:<n>`, and `refused` with the sentence for an unknown name; `check.json` `kind` is `'data'`; `renderTrusted(part)` for each `lookParts` entry returns the same HTML the check draws for that view; files written only under `<slug>/.chamber/check/<run>/` (scratch root, listing before and after); no network request reaches the Fetch handler as allowed; no route call (no token in the environment) | let a section end mid-part; raise the cap to 25 |
 | `test/service/data/check-findings.test.ts` | with a fake `InspectPage`: overlapping tick boxes give `data-axis-unreadable`; `scrollWidth > clientWidth` on the table gives `data-table-clipped` "3 of 7"; a value wider than its card gives `data-number-clipped`; the measured result replaces the estimate; without a browser the estimates alone appear; empty after default filters gives `data-chart-empty`; a stale dataset gives `data-stale` with the right severity per status | keep the estimate when a measurement exists; treat equal widths as clipped |
 | `test/service/data/check-cli.test.ts` | `dc check` on a scratch root with `DC_SETTINGS_PATH`: runs with no service process; reads `view.json` themes; a hand-edited `live.json` without a valid MAC pictures the rows as "changed outside", never fresh; the key is never in stdout, stderr or `check.json` | draw unverified rows as fresh |
 | `test/agent/data-guide.test.ts` | `rules/reference/data.md` ≤ `DATA_GUIDE_TEXT_MAX`, the ten §B.2 headings in order, no em dash; every source kind, part kind, column type, filter kind, bucket and function the doc names exists in the parser, and every one the parser accepts and has shipped is named in the doc; every JSON snippet in the doc parses (after filling `<...>`) with `parseDataJson` / `parseRowsEnvelope` with no warning; source kinds named ⊆ `DATA_SOURCE_KINDS_SHIPPED` | add a part kind to the parser only; name `agent` before it ships |
@@ -1631,7 +1661,7 @@ Requirement spec amendments in §21 go into `phase-4-data.md`.
 | `test/agent/data-chip.test.ts` | chip text exact, includes the reference path when known, under `CHIP_TEXT_HARD_MAX`, no em dash | |
 | `test/guest/bridge-open-part.test.ts` | forwarded only from `[data-dc-part]` clicks in Play and Present; bad ref dropped | forward in Edit mode |
 | `test/shared/artifact-types.test.ts` (extend) | the data fixture classifies as data; a data folder with `design.json` follows the contract precedence | |
-| `test/manifest.test.ts` (extend) | `commands` has `data`; `blocks` has `DataCard`; capabilities `["prompt","sessions"]` unchanged; `sessionControl` is exactly `{}` (when Q-D1 is yes); no `provides` | add `content: true` |
+| `test/manifest.test.ts` (extend) | `commands` has `data`; `blocks` has `DataCard`; capabilities `["prompt","sessions"]` unchanged; `sessionControl` is exactly `{}` once D5 has landed, and absent before it; no `provides` | add `content: true` |
 | `test/shared/api.test.ts` (extend) | 23 P4D routes, params | |
 | `test/ui/data/*.test.ts` (pure models) | header fit at 320/360/480; chips; age text ("as of 09:14", "as of 3 Dec"); approval sheet text; no refresh call on mount, scroll, filter (spy on the client) except the open rule | call refresh on mount for agent sources |
 | `test/ui/no-html-sinks.test.ts` (contract) plus `test/ui/data/hostile-fixture.test.ts` | hostile `data.json` and rows drawn by the DOM backend into a JSDOM-free fake document: no element with an event attribute, no `script` element, all text intact as text | set `innerHTML` in one part renderer |
@@ -1650,17 +1680,22 @@ writes; the strongest model judges D4, D5 and D10). "Narrow tests" = the package
 full gates after each batch. All packages depend on the library T0 having landed `artifact-types.ts` and the
 registry (contract §A).
 
-### T0-D Contracts and stubs (High | M) **Agent:** main agent (Opus) · **Blocks:** all
+### T0-D Contracts and stubs (High | M) **Agent:** main agent (Opus) · **Depends on:** Phase 4 T0 (`P4L`, contract,
+`ChipBody.kind` and `CheckReport.kind` widened) and PB-0 (its `limits.ts` section and the adapter hooks) · **Blocks:** all
+**Write order (contract §V.2):** `limits.ts` after Phase 4 T0 and PB-0; `api.ts`, `types.ts`, `artifact-types.ts`,
+`bridge-protocol.ts` and `fake-services.ts` after Phase 4 T0. §V.2 lists T0-D before W-T0; §V.1 lets the two swap,
+each bumping the route total by its own count.
 **Files:** `src/shared/data/types.ts`, `src/shared/api.ts` (23 routes, §5 types, owner `P4D`, `ExportJobBody` kinds,
-upload purpose, `POST /chip` kind), `src/shared/limits.ts` (§6), `src/shared/design-files.ts` (`incoming` class),
-`src/shared/types.ts` (`ChangeKind` `data`, `HandEdit` kinds, `CheckReport.type`, `ArtboardCheck.scheme`,
-`CheckParams.part` for AD-D24), `src/shared/bridge-protocol.ts` (`open-part`), `DATA_SOURCE_KINDS_SHIPPED` (empty
+`CreateUploadBody.purpose` `'data-file'`), `src/shared/limits.ts` (§6), `src/shared/design-files.ts` (`incoming` class),
+`src/shared/types.ts` (`ChangeKind` `data`, `HandEdit` kinds, `ArtboardCheck.scheme`, `CheckParams.part` for AD-D24), `src/shared/bridge-protocol.ts` (`open-part`), `DATA_SOURCE_KINDS_SHIPPED` (empty
 of `web` and `agent` until D4 and D5) in `src/shared/data/types.ts`,
 `src/shared/artifact-types.ts` (the data entry with `shipped: false`), `src/service/routes/data.ts` (stubs answering
 "Not built yet."), `src/service/compose.ts` (register), `src/guest/fake-services.ts` (stub section),
 `test/shared/api.test.ts`, `test/shared/bridge-protocol.test.ts`. Coordinates with WP-H the export of
 `resolveChecked` from `address-policy.ts`. Coordinates with playbook PB-0 (the `renderTrusted(part)` and `lookParts` hooks) and PB-2 (the two data markers).
-**Acceptance:** gates green; route count asserted; every lane notified.
+**Acceptance:** gates green; the asserted route total rises by 23 from whatever `test/shared/api.test.ts` holds (148
+after the library T0's 125, 172 if W-T0 landed first) with its own `P4D` block; every route a stub answering "Not built
+yet." through the real router with the bearer check; every lane notified.
 **Docs:** none.
 
 ### WP-D1a Formats and readers (High | L) **Agent:** backend-developer (**Opus**: parsing untrusted files)
@@ -1676,12 +1711,14 @@ filter rules. **Depends on:** WP-D1a.
 ### WP-D1d Data service, adapter, sources, uploads (High | L) **Agent:** backend-developer (**Opus**: writes under Documents)
 `src/service/data/{adapter,sources,live,key,part-picture,check}.ts`, `routes/data.ts` (read, query, trace, rows,
 picture, sources, preview, settings), `uploads.ts` disk staging, `agent-read.ts`, `mentions.ts`, fake services.
-**Depends on:** WP-D1a, WP-D1b, WP-D1c (string backend for pictures and render-trusted).
+**Depends on:** WP-D1a, WP-D1b, WP-D1c (string backend for pictures and render-trusted), **WP-L1** (artifact store,
+registry, `VersionTarget`, generic check dispatch). `uploads.ts` disk staging lands here first; WP-C5b adds `media`
+after it.
 
 ### WP-D1e Data page UI (High | L) **Agent:** ui-ux-developer (**Opus**: new page and flow on three surfaces)
 `src/ui/data/**` (view, DOM backend, part card, trace, Sources panel for files, import preview, Data tile `newFlow`),
 `src/ui/model/data-*.ts`, `viewer-menu.ts`, `styles.css`, registry entry, visual scenarios, hostile fixture test.
-**Depends on:** WP-D1c; fake service from T0-D, real data from WP-D1d. **Docs:** `features/data-pages.md`,
+**Depends on:** WP-D1c, **WP-L2** (the `TypeView` registry); fake service from T0-D, real data from WP-D1d. **Docs:** `features/data-pages.md`,
 `pages/data-page.md`, library, rail, phone docs.
 
 ### WP-D1f Agent guidance (High | M) **Agent:** rules author for `rules/reference/data.md` (§12.3) and
@@ -1705,11 +1742,12 @@ adds the through-you bullet, "From a database or a tool", Refresh and Rows, each
 surface and every picture shows; named lane exception for `src/shared/data/view-plan.ts`, `view-html.ts`,
 `view-css.ts`, assigned by the main agent) for the view plan, the HTML assembly and the parity scenario;
 backend-developer (**Opus**: offline render, a new trusted document, files under the designs root, the CLI reading
-the key file) for `src/service/data/check-render.ts` (plan pictures, sections, budgets, probe expressions, findings),
-the `runCheck` dispatch for data, `report-text.ts` sentences, `src/cli/dc.ts` and `src/plugin/check-tool.ts` view
-ids, `src/shared/view.ts` + `routes/view.ts` (`themes`), `agent-read.ts` (pictures by view); main agent for the
-`CheckReport` / `ArtboardCheck` / `CheckParams` fields in `types.ts` (T0-D). **Depends on:** WP-D1c (scene and
-string backend), WP-D1d (adapter check, engine in the CLI). **Blocks:** `shipped: true` for data, which needs D1e,
+the key file) for `src/service/data/check-adapter.ts` (the Data `CheckAdapter`: `static`, `plan` with `only`,
+`inspect`; per-run memo; budgets), the adapter's `renderTrusted(part)` and `lookParts`, registering the adapter,
+`report-text.ts` Data sentences (after WP-L1 and PB-3, §V.2), `src/shared/view.ts` + `routes/view.ts` (`themes`),
+`agent-read.ts` (pictures by view). **No engine, CLI or plugin dispatch code**: that is WP-L1's generic dispatch.
+`ArtboardCheck.scheme` and `CheckParams.part` land in T0-D; `CheckReport.kind` is the library T0's. **Depends on:**
+WP-D1c (scene and string backend), WP-D1d (adapter), **WP-L1** (generic dispatch). **Blocks:** `shipped: true` for data, which needs D1e,
 D1f and D1g. WP-D1e builds `data-view.ts` on `planDataView` from the start (the plan lands first in this package, so
 D1e and D1g share it; sequence: D1g's `view-plan.ts` → D1e's DOM view → D1g's HTML and render). **Acceptance:** AD-D24
 end to end with no service and no window: on a scratch root, `dc check` on the example and on the hostile fixture
@@ -1726,8 +1764,8 @@ approval sheet is a security surface) for `approval-sheet.ts`, Sources panel liv
 **Phase 3 WP-H** (address policy). **Docs:** `data-sources-and-refresh.md`.
 ### WP-D5 Agent sources (High | L) **Agent:** backend-developer (**Opus**, judge on the strongest model) for
 `agent-refresh.ts`, `ingest.ts`, `ingest-decision.ts`, `data-refresh-request.ts`, `host-calls.ts`, `turn-events.ts`;
-ui-ux-developer (Sonnet) for run states, held review, Open chat; main agent for `contributes.sessionControl` (after
-the owner's yes to Q-D1). **Depends on:** WP-D4, Q-D1 answer.
+ui-ux-developer (Sonnet) for run states, held review, Open chat; main agent for `contributes.sessionControl: {}`
+(owner: yes, with this slice). **Depends on:** WP-D4.
 ### WP-D6 Palette in use, story, present, read aloud (Med | M) **Agent:** ui-ux-developer (Sonnet) · **Depends on:**
 WP-D1e, Phase 3 WP-C2. **Docs:** `data-story-and-read-aloud.md`.
 ### WP-D7 Embedding (Med | M) **Agent:** backend-developer (**Opus**: bundler and bridge) for `bundle.ts`,
@@ -1748,20 +1786,31 @@ scenario's window drawing beside the check's pictures at 1400 and 400 and report
 
 ### Order and parallelism
 ```
-T0-D
+Phase 4 T0 ── PB-0 ── T0-D        (WP-D1d also after WP-L1; WP-D1e after WP-L2; WP-D1f after PB-2)
 ├─ WP-D1a ── WP-D1b ─┐
 ├─ WP-D1c ───────────┼─ WP-D1d ─┬─ WP-D1e ─┬─ WP-D2      (WP-D1g's view plan lands before WP-D1e's DOM view)
 │                    │          │          ├─ WP-D3
 │                    │          │          └─ WP-D6
 │                    │          ├─ WP-D1f
 │                    │          ├─ WP-D1g (plan, then with D1e, then HTML and render)
-│                    │          ├─ WP-D4 (also Phase 3 WP-H) ── WP-D5 (also Q-D1) ── WP-D9
+│                    │          ├─ WP-D4 (also Phase 3 WP-H) ── WP-D5 (sessionControl) ── WP-D9
 │                    │          ├─ WP-D7
 │                    │          ├─ WP-D8 (also Phase 3 WP-A2)
 │                    │          └─ WP-D10
 ```
-Parallel from the start: WP-D1a and WP-D1c. After WP-D1d: D1e, D1f, D1g, D4, D7, D8, D10 in parallel (D1e
-and D1g share `view-plan.ts`, sequenced as above). Data ships (`shipped: true`, main agent) after D1e, D1f and D1g.
+Parallel from the start: WP-D1a and WP-D1c. After WP-D1d: D1e, D1f, D1g, D4, D7, D8, D10 can be built in parallel
+(D1e and D1g share `view-plan.ts`, sequenced as above; PB-4b waits for PB-3 and WP-D1g); they are released as below.
+
+### Releases (contract §V.3 and §V.4)
+
+| Release | Data slices | Switch | Waits for |
+|---|---|---|---|
+| 4. Data | D1a to D1g, PB-4b (`dc look` data targets) | `shipped: true` and `/data` (main agent) | Release 1 (Phase 4 T0, L-1, PB-0 to PB-3); WP-L1, WP-L2, PB-2, PB-3. No Phase 3 dependency |
+| 6. Second wave | D2, D3, D10 | none (inside the shipped type) | Release 4 |
+| 7. Ways out and live data | D4 (`[data-web]` lines un-filtered), D5 (`sessionControl` added, `[data-agent]` lines), D6, D7 (`blocks` DataCard), D8 (snapshot entry), D9 | manifest changes per slice (main agent) | Phase 3 WP-H (D4), WP-C2 (D6), WP-A2 (D8); D5 after D4; D9 after D5 |
+
+Releases 3 (whiteboard) and 4 may swap if Data finishes first (§V.4). WP-D1d's disk-staged uploads land before the
+library's WP-C5b media, whichever release comes first. Each release has its own QA and browser round.
 
 **Shared files to sequence (main agent):**
 
@@ -1770,15 +1819,20 @@ and D1g share `view-plan.ts`, sequenced as above). Data ships (`shipped: true`, 
 | `src/service/routes/data.ts` | D1d → D3 → D4 → D5 (each adds its handlers) |
 | `src/guest/fake-services.ts` | D1d → D3 → D4 → D5 → D7 |
 | `src/ui/data/sources-panel.ts` | D1e → D4 → D5 |
-| `src/ui/styles.css` | D1e → D2 → D3 → D6 |
-| `src/service/routes/chat.ts`, `src/shared/agent/**` | D1f → D3 → D5 (D4 and D5 also flip `DATA_SOURCE_KINDS_SHIPPED`, which un-filters their lines of `rules/reference/data.md`) |
+| `src/ui/styles.css`, `src/ui/components/icons.ts` | WP-L2 → WP-C1b → W1-E and WP-D1e (§V.2) → D2 → D3 → D6 |
+| `src/ui/main.ts`, `src/ui/types/registry.ts` | WP-L2 → W1-E and WP-D1e (registers the data `TypeView`) |
+| `src/service/routes/chat.ts`, `src/shared/agent/**` | WP-K → W1-B / W1-G (`/board`) and D1f (`/data`), never at once (§V.2) → D3 → D5 (D4 and D5 also flip `DATA_SOURCE_KINDS_SHIPPED`, which un-filters their lines of `rules/reference/data.md`) |
 | `src/shared/data/view-plan.ts` | D1g (first) → D1e → D1g |
-| `src/service/check/**`, `src/cli/dc.ts`, `src/plugin/check-tool.ts`, `src/service/agent-read.ts` | D1d → D1g |
+| `src/service/check/report-text.ts`, `src/cli/dc.ts` | WP-K → WP-L1 (`dc` dispatch) → PB-3 → W1-C and WP-D1g, one at a time (§V.2); D1g adds Data sentences only |
+| `src/service/check/engine.ts` | WP-L1 (generic dispatch) → WP-C1a → W1-C and WP-D1g (adapter registration only) → WP-C3 → WP-S-B (§V.2) |
+| `src/plugin/check-tool.ts` | not edited by Data (`screens` already reaches `plan` as `only` through WP-L1's dispatch) |
+| `src/service/agent-read.ts` | D1d → D1g |
+| `src/service/uploads.ts` | D1d → the library's WP-C5b (`media`) |
 | `src/shared/view.ts`, `src/service/routes/view.ts` | D1g only |
 | `src/service/host-calls.ts`, `turn-events.ts` | D5 only |
 | `src/service/bundle.ts`, `render-cache.ts`, `design-index.ts` | D7 only |
 | `src/guest/bridge/bridge.ts` | D7 only (after Phase 3 WP-C1, landed) |
-| `package.json`, `scripts/build.mjs` | main agent: T0-D, D1f (`commands`), D5 (`sessionControl`), D7 (`blocks`), D8 (snapshot entry) |
+| `package.json`, `scripts/build.mjs` | main agent: `/data` with release 4, `sessionControl` with D5, `blocks` with D7, snapshot entry with D8 (§V.2) |
 
 ---
 
@@ -1786,7 +1840,7 @@ and D1g share `view-plan.ts`, sequenced as above). Data ships (`shipped: true`, 
 
 | Risk | Severity | Mitigation |
 |---|---|---|
-| Owner declines `sessionControl` | High | AD-D23 fallback keeps D5 shippable with a new chat per refresh |
+| Users decline the re-approval that `sessionControl` brings | Med | added only with D5 (release 7), so earlier releases update without a dialog; the release note says why it is asked |
 | SSRF bypass through a web source | High | Phase 3 policy reused per hop, checked lookup, strongest-model judge, shared test fixtures |
 | Approval forged by a file write | High | MAC with a key outside the root; honest limit documented |
 | Prompt injection through column names or titles | Med | no values in requests; flattened names in JSON; framing sentence; fresh chat |
@@ -1802,25 +1856,21 @@ and D1g share `view-plan.ts`, sequenced as above). Data ships (`shipped: true`, 
 
 ---
 
-## 20. Questions for the owner (new)
+## 20. Owner decisions on this design (recorded in `docs/BRIEF.md`, "Data (technical answers)")
 
-1. **Q-D1 Let the service run refresh chats (`sessionControl`).** Your decision 3 (a chat titled "Refresh: <title>",
-   reused for every refresh, stoppable, working even with the Design Chamber window closed) needs one more
-   OpenChamber permission, `sessionControl`. Every installed user sees the approval dialog once more when the
-   update arrives. Design Chamber would only ever send its own refresh requests, only to the refresh chats it started,
-   only after your click; it would not read chats or answer permissions. Without it, each refresh starts a new chat
-   (no title, no reuse, Stop only stops waiting). *Recommendation: yes, add it with D5.*
-2. **Q-D2 Rows the agent writes while building, before you approved anything.** Show them on the page marked "Not
-   approved for refresh" (the requirement spec's flow), or hold them back until you approve the query?
-   *Recommendation: show them. You watched the agent run that query in chat under OpenCode's own permission prompts;
-   holding back applies once an approval exists, so nothing is ever presented as coming from an approved query.*
+1. **Q-D1 Let the service run refresh chats: yes.** Design Chamber starts and reuses the "Refresh: <title>" chats
+   itself; `contributes.sessionControl: {}` is added with the live-source slice (WP-D5, release 7), and every
+   installed user approves the update once. AD-D10 is the design; the window-only path in AD-D23 is not built.
+2. **Q-D2 Rows written while building, before any approval: shown,** marked "Not approved for refresh" (AD-D10 ingest
+   step 4). Rows that differ from an approved query are still held back (BD-1).
+
+No owner question is open.
 
 ---
 
 ## 21. Amendments to the requirement spec (for `phase-4-data.md`)
 
-- **A1** The refresh chat's title is set by the service (`sessions.start` `title`), which needs Q-D1; without it the
-  chip carries the title and OpenChamber names the chat.
+- **A1** The refresh chat's title is set by the service (`sessions.start` `title`, under `sessionControl`, owner Q-D1 yes).
 - **A2** The refresh chat uses the linked chat's agent; the model is OpenChamber's default (session records carry no
   model). The edge case "linked chat's model no longer available" goes away.
 - **A3** Added caps: 5,000,000 cells per dataset and 10,000,000 per page; JSON files 20 MB; XLSX inflated sizes;
@@ -1858,8 +1908,7 @@ and D1g share `view-plan.ts`, sequenced as above). Data ships (`shipped: true`, 
   them, data.md is edited by hand at D4 and D5 instead (the drift test still guards it).
 - Playbook PB-4b and C.2 to be amended as in §21 A11 (the check pictures move to WP-D1g; PB-4b keeps the look
   targets); 390 px stays a look width, not a check width.
-- `CheckReport.type`, `ArtboardCheck.scheme` and `CheckParams.part` are WP0 interface changes (`types.ts`): the main
-  agent lands them in T0-D and notifies every lane; the library contract owner may prefer one generic shape for all
-  artifact checks.
+- `ArtboardCheck.scheme` and `CheckParams.part` are WP0 interface changes (`types.ts`) the main agent lands in T0-D
+  after the library T0 (`CheckReport.kind` is the library T0's, §A.11 item 4).
 
-Architecture Complete → main agent (task breakdown; 2 owner questions: Q-D1 blocks WP-D5 only; relay A11 and A12 to the playbook owner) | → backend-developer / ui-ux-developer (T0-D first, then WP-D1a and WP-D1c in parallel; WP-D1f and WP-D1g gate `shipped: true`)
+Architecture Complete → main agent (task breakdown; no owner question open; relay A11 and A12 to the playbook owner) | → backend-developer / ui-ux-developer (T0-D after the library T0 and PB-0, then WP-D1a and WP-D1c in parallel; WP-D1e, WP-D1f and WP-D1g gate `shipped: true` in release 4)
