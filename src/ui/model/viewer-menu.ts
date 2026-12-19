@@ -30,8 +30,9 @@ export type ViewerMenuInput = {
   /** On a phone: leave out what acts on the computer that runs OpenChamber (see `withoutComputerOnly`). */
   phone?: boolean;
   /**
-   * Present (Phase 3 AD-10) in the rail's menu, right after Continue in chat: on a phone, and on a rail narrower than
-   * `NARROW_RAIL_QUERY` where the header has no room for its icon. `reason` set: offered off, saying why. Absent: not in the menu.
+   * Present (Phase 3 AD-10) in the rail's menu, right after Continue in chat, at every width (from `NARROW_RAIL_QUERY` up the
+   * header carries its icon as well; a phone has only this). `reason` set: offered off, saying why. Absent: not in the menu.
+   * The full-screen page has its toolbar button instead and ignores it.
    */
   present?: { reason: string | null } | null;
   /**

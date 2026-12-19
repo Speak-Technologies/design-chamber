@@ -81,6 +81,8 @@ export type PresentStageOptions = {
   onMessage: (message: FrameToPageMessage) => boolean;
   /** A folded group of pins was pressed: the stage cannot zoom in, so Present lists them (`anchor` is the badge). */
   onCluster: (ids: readonly string[], anchor: HTMLElement) => void;
+  /** Screens to keep loaded beside the one on stage (at the same size), so a move swaps at once. Read on every layout. */
+  neighbours?: () => readonly string[];
 };
 
 /** A press on "Keep this one": `of` is the row's original, `keep` the board's screen (`of` itself for Current). */

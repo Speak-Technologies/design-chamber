@@ -9,6 +9,7 @@ import { mountSelect } from '@openchamber/sdk/ui';
 
 import { attachMenu, btn, iconBtn, type MenuEntry } from '../components/kit.ts';
 import { h } from '../components/dom.ts';
+import { otherSizeAction } from '../model/present-model.ts';
 
 export type PresentBarView = {
   /** "3 / 8"; null on a page design (one stage, no counter, no Previous or Next). */
@@ -21,7 +22,7 @@ export type PresentBarView = {
   notes: string[];
   /** "Version 12" while a saved version is on show (read only). */
   version: string | null;
-  /** "2 comments at Phone": a button that switches the stage to that size. */
+  /** "2 comments at Phone": the button reads "Show 2 comments at Phone" and switches the stage to that size. */
   otherSize: string | null;
   /** B15-4: what the linked agent is doing to the file on stage, one muted line above the bar. */
   live: string | null;
@@ -66,7 +67,8 @@ export const createPresentBar = (options: PresentBarOptions): PresentBar => {
   const title = h('span', { class: 'dc-present-name' });
   const notes = h('span', { class: 'dc-present-notes' });
   const version = h('span', { class: 'dc-present-version' });
-  const otherSize = btn({ label: '', variant: 'ghost', size: 'xs', onClick: options.onOtherSize });
+  // Worded and drawn as an action ("Show 2 comments at Laptop" with the comment icon), not as a note about the screen.
+  const otherSize = btn({ label: '', variant: 'ghost', size: 'xs', icon: 'comment', onClick: options.onOtherSize });
   otherSize.el.classList.add('dc-present-other');
   const info = h('div', { class: 'dc-present-info' }, title, version, notes, otherSize.el);
   const live = h('p', { class: 'dc-present-live', hidden: true });
@@ -101,7 +103,7 @@ export const createPresentBar = (options: PresentBarOptions): PresentBar => {
       notes.hidden = view.notes.length === 0;
       notes.textContent = view.notes.join(' ');
       otherSize.el.hidden = view.otherSize === null;
-      if (view.otherSize !== null) otherSize.set({ label: view.otherSize, title: `Show this screen at that size` });
+      if (view.otherSize !== null) otherSize.set({ label: otherSizeAction(view.otherSize), title: 'Show this screen at that size' });
       live.hidden = view.live === null;
       live.textContent = view.live ?? '';
       pins.el.hidden = view.pins.folded || !view.pins.offered;

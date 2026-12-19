@@ -485,8 +485,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         railTweaks: railTweaksLabel(),
         pageData: pageData.entry(),
         phone: currentDevice().form === 'phone',
-        // The rail's header has no room for the icon under 360 px; a phone keeps Present in this menu (AD-10).
-        present: compact && (currentDevice().form === 'phone' || window.matchMedia(NARROW_RAIL_QUERY).matches) ? { reason: presentReason() } : null,
+        // Present is in the rail's menu at every width (the header adds its icon from 360 px, a phone has only this).
+        present: compact ? { reason: presentReason() } : null,
         pictures: compact ? pictures.railEntries() : undefined,
         handoff: compact ? handoff.entry() : undefined,
       });

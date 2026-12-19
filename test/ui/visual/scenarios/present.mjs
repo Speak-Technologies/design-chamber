@@ -55,7 +55,7 @@ export const run = async (helpers) => {
         await openMore();
         await p.click(`${MENU} [role=menuitem]`, { text: 'Present' });
       }
-      await p.waitFor('return !!doc.querySelector(".dc-present .dc-board[data-state=ready]")', 'the stage to load', 20000);
+      await p.waitFor('return !!doc.querySelector(".dc-present .dc-board[data-present=current][data-state=ready]")', 'the stage to load', 20000);
       await p.settle(400);
     };
 
@@ -79,6 +79,10 @@ export const run = async (helpers) => {
       await p.key('Escape', { focus: MENU });
     } else if (width >= 360 && !phone) {
       check(await visible('.dc-toolbar-tools .dc-present-entry'), `${tag}: the tools row has the Present icon at ${width} px`);
+      await openMore();
+      const order = await p.guest(`return [...doc.querySelectorAll('${MENU} [role=menuitem] .oc-sdk-option-label')].slice(0, 2).map((n) => n.textContent).join('|')`);
+      check(order === 'Continue in chat|Present', `${tag}: More actions has Present too, at every width (${order})`);
+      await p.key('Escape', { focus: MENU });
     } else {
       check(!(await visible('.dc-toolbar-tools .dc-present-entry')), `${tag}: no Present icon in the header (${phone ? 'a phone' : 'under 360 px'})`);
       await openMore();
@@ -96,10 +100,10 @@ export const run = async (helpers) => {
     await checkSoon(async () => (await live()).startsWith('Screen 1 of 3, Home'), `${tag}: the start is announced (${await live()})`);
     check(await p.guest(`return [...doc.querySelectorAll('.dc-design > :not(.dc-present)')].every((n) => n.inert)`), `${tag}: the toolbar and the wall behind are inert`);
     check(await p.guest(`const s = doc.querySelector('.dc-present').getBoundingClientRect(); const d = doc.querySelector('.dc-design').getBoundingClientRect(); return Math.abs(s.width - d.width) < 1 && Math.abs(s.height - d.height) < 1`), `${tag}: the stage covers the whole viewer`);
-    check(await p.guest(`const b = doc.querySelector('.dc-present .dc-board').getBoundingClientRect(); const s = doc.querySelector('.dc-present-stage').getBoundingClientRect(); return b.left >= s.left - 1 && b.right <= s.right + 1 && b.top >= s.top - 1 && b.bottom <= s.bottom + 1`), `${tag}: the screen fits the stage both ways`);
+    check(await p.guest(`const b = doc.querySelector('.dc-present .dc-board[data-present=current]').getBoundingClientRect(); const s = doc.querySelector('.dc-present-stage').getBoundingClientRect(); return b.left >= s.left - 1 && b.right <= s.right + 1 && b.top >= s.top - 1 && b.bottom <= s.bottom + 1`), `${tag}: the screen fits the stage both ways`);
     check(await p.guest(`return !doc.querySelector('.dc-present .dc-label:not([hidden])')`), `${tag}: no board labels on the stage`);
     const expected = page ? 'Laptop' : 'Phone';
-    check(await p.guest(`return !!doc.querySelector('.dc-present .dc-board[data-board="home@${expected.toLowerCase()}"]')`), `${tag}: the stage starts at ${expected} (${page ? 'the first size' : 'the narrowest'})`);
+    check(await p.guest(`return !!doc.querySelector('.dc-present .dc-board[data-present=current][data-board="home@${expected.toLowerCase()}"]')`), `${tag}: the stage starts at ${expected} (${page ? 'the first size' : 'the narrowest'})`);
     if (!page) {
       check(await p.guest(`const nav = doc.querySelector('.dc-present-nav').getBoundingClientRect(); const exit = doc.querySelector('.dc-present-exit').getBoundingClientRect(); return Math.abs(nav.top - exit.top) < 6`), `${tag}: the bar is one line`);
       check(await visible('.dc-present-name'), `${tag}: the name sits on its own line above the bar`);
@@ -110,26 +114,31 @@ export const run = async (helpers) => {
     check(await noOverflow(), `${tag}: no horizontal overflow`);
     await p.shot(`${tag}-1-stage`);
 
-    // 3. keys
+    // 3. keys. Every animation frame of the move: what is on top at the stage's centre must be a screen, never a loading panel.
+    await p.guest(`win.__swap = []; const stage = doc.querySelector('.dc-present-stage'); const tick = () => { const r = stage.getBoundingClientRect(); const top = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const board = top?.closest('.dc-board'); win.__swap.push(!top ? 'none' : top.closest('.dc-placeholder') ? 'placeholder:' + (board?.dataset.state ?? '?') : board ? 'frame:' + board.dataset.present + ':' + board.dataset.state : 'stage'); if (win.__swap.length < 60) win.requestAnimationFrame(tick); }; win.requestAnimationFrame(tick); return true`);
     await stageKey('ArrowRight');
     await checkSoon(async () => (await counter()) === '2 / 3', `${tag}: Right goes to 2 / 3`);
     check((await title()) === 'Pricing', `${tag}: and names Pricing`);
     await checkSoon(async () => (await live()).startsWith('Screen 2 of 3, Pricing'), `${tag}: the move is announced (${await live()})`);
-    await p.waitFor('return !!doc.querySelector(".dc-present .dc-board[data-state=ready]")', 'Pricing to load', 20000);
-    await p.settle(300);
+    await p.waitFor('return !!doc.querySelector(".dc-present .dc-board[data-present=current][data-state=ready]")', 'Pricing to load', 20000);
+    await p.settle(600);
+    const swap = await p.guest(`const out = []; for (const s of win.__swap) { if (!out.length || out.at(-1).s !== s) out.push({ s, n: 1 }); else out.at(-1).n += 1; } return out.map((o) => o.s + ' x' + o.n).join(', ')`);
+    console.log(`  ${tag}: frames of the move, at the stage's centre: ${swap}`);
+    check(!swap.includes('placeholder'), `${tag}: no frame of the move shows a loading panel`);
+    check(await p.guest(`return doc.querySelectorAll('.dc-present .dc-board[data-present=spare]').length`) <= (phone ? 1 : 2), `${tag}: at most ${phone ? 1 : 2} screens wait loaded beside the stage`);
     await p.shot(`${tag}-2-next`);
     await stageKey('Home');
     await checkSoon(async () => (await counter()) === '1 / 3', `${tag}: Home goes back to the first`);
     await stageKey('h');
     await checkSoon(async () => (await live()) === 'Pins hidden', `${tag}: H hides the pins and says so`);
-    check(await p.guest(`return doc.querySelector('.dc-present .dc-board-overlay').dataset.pins === 'hidden'`), `${tag}: the pins are gone from the stage`);
+    check(await p.guest(`return doc.querySelector('.dc-present .dc-board[data-present=current] .dc-board-overlay').dataset.pins === 'hidden'`), `${tag}: the pins are gone from the stage`);
     await stageKey('h');
     await checkSoon(async () => (await live()) === 'Pins shown', `${tag}: H again shows them`);
-    await p.waitFor('return !!doc.querySelector(".dc-present .dc-board[data-state=ready]")', 'Home to load', 20000);
+    await p.waitFor('return !!doc.querySelector(".dc-present .dc-board[data-present=current][data-state=ready]")', 'Home to load', 20000);
 
     // 4. a pin's card, then Esc closes it and Present stays
-    await checkSoon(async () => (await p.guest(`return [...doc.querySelectorAll('.dc-present .dc-pin:not(.dc-temp-pin)')].filter((n) => !n.hidden).length`)) > 0, `${tag}: Home shows its pins at this size`);
-    await p.click('.dc-present .dc-pin:not(.dc-temp-pin):not([hidden])');
+    await checkSoon(async () => (await p.guest(`return [...doc.querySelectorAll('.dc-present .dc-board[data-present=current] .dc-pin:not(.dc-temp-pin)')].filter((n) => !n.hidden).length`)) > 0, `${tag}: Home shows its pins at this size`);
+    await p.click('.dc-present .dc-board[data-present=current] .dc-pin:not(.dc-temp-pin):not([hidden])');
     await checkSoon(() => visible('.dc-present .dc-thread'), `${tag}: a pin opens the wall's comment card`);
     await p.shot(`${tag}-3-card`);
     await p.key('Escape', { focus: '.dc-present .dc-wall' });
@@ -143,7 +152,8 @@ export const run = async (helpers) => {
       await p.click(`${MENU} [role=menuitem]`, { text: 'Comment' });
     }
     await checkSoon(() => visible('.dc-present-capture'), `${tag}: Comment lays the capture layer over the stage`);
-    check((await text('.dc-present-hint')) === 'Click what the comment is about. Esc cancels.', `${tag}: with its hint`);
+    const hint = phone ? 'Tap what the comment is about. Tap outside the screen to cancel.' : 'Click what the comment is about. Esc cancels.';
+    check((await text('.dc-present-hint')) === hint, `${tag}: with its hint (${await text('.dc-present-hint')})`);
     await p.shot(`${tag}-4-comment-armed`);
     await stageKey('Escape');
     await checkSoon(async () => !(await visible('.dc-present-capture')), `${tag}: Esc disarms`);
@@ -165,9 +175,9 @@ export const run = async (helpers) => {
     if (await visible('.dc-present-other')) {
       const said = await text('.dc-present-other');
       await p.click('.dc-present-other');
-      await p.waitFor('return !!doc.querySelector(".dc-present .dc-board[data-state=ready]")', 'the other size', 20000);
+      await p.waitFor('return !!doc.querySelector(".dc-present .dc-board[data-present=current][data-state=ready]")', 'the other size', 20000);
       const other = page ? 'phone' : 'laptop';
-      await checkSoon(() => p.guest(`return !!doc.querySelector('.dc-present .dc-board[data-board="home@${other}"]')`), `${tag}: "${said}" shows Home at that size`);
+      await checkSoon(() => p.guest(`return !!doc.querySelector('.dc-present .dc-board[data-present=current][data-board="home@${other}"]')`), `${tag}: "${said}" shows Home at that size`);
       await p.settle(300);
       await p.shot(`${tag}-6-other-size`);
     }
@@ -179,7 +189,7 @@ export const run = async (helpers) => {
     await checkSoon(async () => (await title()) === 'Checkout', `${tag}: the stage moves on to Checkout (${await title()})`);
     check((await text('.dc-present-notes'))?.includes('Pricing was removed.') ?? false, `${tag}: the bar says "Pricing was removed."`);
     check((await counter()) === '2 / 2', `${tag}: the counter follows (${await counter()})`);
-    await p.waitFor('return !!doc.querySelector(".dc-present .dc-board[data-state=ready]")', 'Checkout to load', 20000);
+    await p.waitFor('return !!doc.querySelector(".dc-present .dc-board[data-present=current][data-state=ready]")', 'Checkout to load', 20000);
     await p.settle(300);
     await p.shot(`${tag}-7-removed`);
 
@@ -190,7 +200,7 @@ export const run = async (helpers) => {
     if (page) {
       await p.key('p', { focus: '.dc-wall' });
       await checkSoon(() => visible('.dc-present'), `${tag}: P on the wall starts Present`);
-      await p.waitFor('return !!doc.querySelector(".dc-present .dc-board[data-state=ready]")', 'the stage again', 20000);
+      await p.waitFor('return !!doc.querySelector(".dc-present .dc-board[data-present=current][data-state=ready]")', 'the stage again', 20000);
       await p.click('.dc-present-exit');
       await checkSoon(async () => !(await visible('.dc-present')), `${tag}: Exit leaves it`);
     }

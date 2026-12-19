@@ -51,6 +51,40 @@ export const presentCamera = (input: { stageW: number; stageH: number; viewport:
   return { camera: { x: (stageW - frameW * scale) / 2, y: (stageH - frameH * scale) / 2, scale }, frameW, frameH };
 };
 
+// ---------------------------------------------------------------- moving between screens without a blank
+
+/** The old screen fades out over the new one once the new one is ready (none under reduced motion). */
+export const PRESENT_SWAP_FADE_MS = 120;
+/** The old screen stays on stage at most this long while the new one loads; after it the new one's own loading state shows. */
+export const PRESENT_HOLD_MS = 2_000;
+/** A stage frame that has not said `ready` by now shows the error state with Try again. */
+export const PRESENT_READY_TIMEOUT_MS = 10_000;
+/** What the error state says when that happens. */
+export const PRESENT_TIMEOUT_ERROR = 'This screen took too long to show.';
+/** At most this many screens wait loaded beside the one on stage (the next and the previous). */
+export const PRESENT_PRELOAD_MAX = 2;
+
+/**
+ * How many screens to keep loaded beside the one on stage: two, but never past the wall's own live-frame budget (the stage
+ * itself takes one of it), so a phone (2 live frames) keeps only the next screen ready.
+ */
+export const presentPreloadCount = (liveBudget: number): number => Math.max(0, Math.min(PRESENT_PRELOAD_MAX, liveBudget - 1));
+
+/**
+ * The screens to keep loaded beside step `index`: the next first (the likely move), then the previous, without the screen on
+ * stage itself and without repeats, cut to `count`.
+ */
+export const presentNeighbours = (screens: readonly (string | null)[], index: number, count: number): string[] => {
+  const here = screens[index] ?? null;
+  const out: string[] = [];
+  for (const at of [index + 1, index - 1]) {
+    const screen = screens[at];
+    if (screen === undefined || screen === null || screen === here || out.includes(screen)) continue;
+    out.push(screen);
+  }
+  return out.slice(0, Math.max(0, count));
+};
+
 // ---------------------------------------------------------------- the bar's words
 
 /** "3 / 8". */
@@ -85,6 +119,12 @@ export const NOTHING_TO_PRESENT = 'Nothing to present yet.';
 
 /** The Comment button's hint while it waits for the one click. */
 export const COMMENT_ARMED_HINT = 'Click what the comment is about. Esc cancels.';
+/** The same on a touch screen, which has no Esc key: a tap off the screen disarms. */
+export const COMMENT_ARMED_HINT_TOUCH = 'Tap what the comment is about. Tap outside the screen to cancel.';
+export const commentArmedHint = (touch: boolean): string => (touch ? COMMENT_ARMED_HINT_TOUCH : COMMENT_ARMED_HINT);
+
+/** The bar's "Show 2 comments at Laptop": the stage switches to the size those comments were made at. */
+export const otherSizeAction = (text: string): string => `Show ${text}`;
 
 /** Comments that show as pins on a stage: open and sent (resolved ones are hidden, as on the wall). */
 const pinned = (comment: Comment): boolean => comment.status !== 'resolved';

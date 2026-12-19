@@ -306,7 +306,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       ctx.compare = nextCompare && next !== null;
       surface.dataset.readonly = ctx.readOnly() ? 'true' : 'false';
       popovers.close();
-      for (const board of boards.values()) {
+      for (const board of [...boards.values(), ...boards.spares()]) {
         board.screenId = board.art.screen?.id ?? null;
         board.scroll = { x: 0, y: 0 };
         if (board.live) void boards.load(board);
@@ -335,7 +335,8 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       for (const board of boards.values()) pins.paint(board);
     },
     reload: (sources) => {
-      for (const board of boards.values()) {
+      // The Present stage's spares too: a screen the agent rewrote while it waited out of sight must not swap in stale.
+      for (const board of [...boards.values(), ...boards.spares()]) {
         const state = board.main.state();
         const affected = sources === undefined || sources.has(board.art.screen?.id ?? null) || state === 'missing' || state === 'error';
         if (affected && board.live) void boards.load(board);
@@ -421,7 +422,8 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     syncStorage: (batch, exceptBoardId) => {
       // A frame that is still loading was seeded when its document was made; one on an old version has storage of its own.
       if (ctx.version !== null && !ctx.compare) return;
-      for (const board of boards.values()) {
+      // The Present stage's spares too, so a screen that swaps in shows what the one before it just saved.
+      for (const board of [...boards.values(), ...boards.spares()]) {
         if (board.art.id !== exceptBoardId && board.main.state() === 'ready') board.main.post({ type: 'storage-sync', clear: batch.clear, changes: batch.changes });
       }
     },

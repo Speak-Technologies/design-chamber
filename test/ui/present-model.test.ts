@@ -5,15 +5,19 @@ import type { PresentSequence } from '../../src/shared/present-sequence.ts';
 import type { Comment, Viewport } from '../../src/shared/types.ts';
 import {
   barHides,
+  commentArmedHint,
   counterText,
   foldsPins,
   missingSizeNote,
   moveAnnouncement,
+  otherSizeAction,
   otherSizeComments,
   pinsLabel,
   presentCamera,
   presentMenuEntries,
+  presentNeighbours,
   presentOffReason,
+  presentPreloadCount,
   reconcileIndex,
   removedNotice,
   shownTitle,
@@ -126,5 +130,40 @@ describe('following the agent', () => {
     assert.equal(presentOffReason(unwritten, { viewport: 'laptop', includeDirections: false }), 'Nothing to present yet.');
     assert.equal(presentOffReason(written, { viewport: 'laptop', includeDirections: false }), null);
     assert.equal(presentOffReason(written, null), 'Nothing to present yet.');
+  });
+});
+
+describe('moving without a blank: which screens wait loaded beside the stage', () => {
+  test('the next and the previous, the next first, two at most', () => {
+    const screens = ['home', 'pricing', 'checkout', 'done'];
+    assert.deepEqual(presentNeighbours(screens, 1, 2), ['checkout', 'home']);
+    assert.deepEqual(presentNeighbours(screens, 0, 2), ['pricing']);
+    assert.deepEqual(presentNeighbours(screens, 3, 2), ['checkout']);
+    assert.deepEqual(presentNeighbours(screens, 1, 1), ['checkout']);
+    assert.deepEqual(presentNeighbours(screens, 1, 0), []);
+  });
+  test('no repeats, never the screen on stage, never a page entry', () => {
+    // The same screen twice (a sequence that repeats one) is loaded once, and never the one already on stage.
+    assert.deepEqual(presentNeighbours(['a', 'b', 'b', 'a'], 1, 2), ['a']);
+    assert.deepEqual(presentNeighbours(['a', 'b', 'a'], 1, 2), ['a']);
+    assert.deepEqual(presentNeighbours([null], 0, 2), []);
+    assert.deepEqual(presentNeighbours([], 0, 2), []);
+  });
+  test('within the live budget: the page and the rail keep two, a phone one, never below none', () => {
+    assert.equal(presentPreloadCount(12), 2);
+    assert.equal(presentPreloadCount(4), 2);
+    assert.equal(presentPreloadCount(2), 1);
+    assert.equal(presentPreloadCount(1), 0);
+    assert.equal(presentPreloadCount(0), 0);
+  });
+});
+
+describe('the bar and the hint in words a touch screen can follow', () => {
+  test('a touch screen is told to tap, and how to cancel without Esc', () => {
+    assert.equal(commentArmedHint(false), 'Click what the comment is about. Esc cancels.');
+    assert.equal(commentArmedHint(true), 'Tap what the comment is about. Tap outside the screen to cancel.');
+  });
+  test('the other size reads as an action', () => {
+    assert.equal(otherSizeAction('2 comments at Laptop'), 'Show 2 comments at Laptop');
   });
 });

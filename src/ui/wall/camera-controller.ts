@@ -6,7 +6,7 @@
 import { DEFAULT_CAMERA, fitArea, fitBox, focusArtboard, zoomAt, type Camera } from '../../guest/camera.ts';
 import { debounce } from '../components/dom.ts';
 import { PRESENT_GUTTER, PRESENT_GUTTER_COMPACT, presentCamera } from '../model/present-model.ts';
-import { PAGE_GUTTER, PAGE_GUTTER_COMPACT, pageCamera } from '../model/wall-model.ts';
+import { cameraAfterResize, PAGE_GUTTER, PAGE_GUTTER_COMPACT, pageCamera, type SurfaceBox } from '../model/wall-model.ts';
 import type { Late, WallContext } from './wall-context.ts';
 import type { Board, Rect } from './wall-types.ts';
 
@@ -130,6 +130,8 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
   const layoutPageSoon = debounce(() => {
     if (!ctx.disposed) layoutPage();
   }, PAGE_RELAYOUT_MS);
+  /** The last real size the wall had (and where its top was), for telling a height-only change from a new width. */
+  let lastBox: SurfaceBox | null = null;
   const observer = new ResizeObserver(() => {
     const rect = ctx.surfaceRect();
     ctx.surfaceSize = { w: Math.round(rect.width), h: Math.round(rect.height) };
@@ -142,7 +144,9 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
       }
       return;
     }
-    if (!userMoved) camera = fitView();
+    const box: SurfaceBox = { w: ctx.surfaceSize.w, h: ctx.surfaceSize.h, top: Math.round(rect.top) };
+    camera = { ...camera, ...cameraAfterResize({ camera, userMoved, before: lastBox, after: box, fit: fitView }) };
+    lastBox = box;
     apply();
   });
   observer.observe(ctx.surface);

@@ -26,6 +26,23 @@ test('the rail canvas menu carries continue, export and the design-level entries
   assert.deepEqual(shape({ compact: true }), ['chat', 'references', '-', 'zip', 'html', 'path', 'add-to-folder', 'reveal', 'rename', '-', 'delete']);
 });
 
+test('Present sits right after Continue in chat in the rail menu, on, or off with its reason; the full-screen page keeps it in its toolbar', () => {
+  assert.deepEqual(shape({ compact: true, present: { reason: null } }).slice(0, 3), ['chat', 'present', 'references']);
+  assert.deepEqual(shape({ compact: true, present: { reason: null }, phone: true }).slice(0, 2), ['chat', 'present']);
+  const off = find(entriesOf({ compact: true, present: { reason: 'Nothing to present yet.' } }), 'present');
+  assert.equal(off?.disabled, true);
+  assert.equal(off && 'reason' in off ? off.reason : undefined, 'Nothing to present yet.');
+  assert.equal(find(entriesOf({ compact: false, present: { reason: null } }), 'present'), undefined);
+});
+
+test('the rail view offers Present in its menu at every width, not only under 360 px or on a phone', () => {
+  // design-view.ts decides what it passes; the narrow-rail query must not gate it any more (the header icon is extra from 360 px).
+  const source = readFileSync(fileURLToPath(new URL('../../src/ui/wall/design-view.ts', import.meta.url)), 'utf8');
+  const line = source.split('\n').find((text) => text.trim().startsWith('present: compact'));
+  assert.ok(line, 'design-view passes present to the menu');
+  assert.equal(line.trim(), 'present: compact ? { reason: presentReason() } : null,');
+});
+
 test('the rail page menu adds Copy HTML and says what its export does', () => {
   assert.deepEqual(shape({ compact: true, isPage: true }), ['chat', 'references', '-', 'zip', 'html', 'copy-html', 'path', 'add-to-folder', 'reveal', 'rename', '-', 'delete']);
   assert.equal(find(entriesOf({ compact: true, isPage: true }), 'html')?.label, 'Export single-file HTML');

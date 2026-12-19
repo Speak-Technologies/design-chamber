@@ -32,6 +32,8 @@ export type SlotOptions = {
   keys?: PresentKeys;
   scroll: () => { x: number; y: number };
   onState: (state: SlotState) => void;
+  /** The Present stage: a document that has not said `ready` this long after it was handed to the frame turns `error` with this text. */
+  readyTimeout?: { ms: number; message: string };
 };
 
 export type FrameSlot = {
@@ -62,6 +64,7 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
   let doc: FrameDocument | null = null;
   let current: FrameChannel | null = null;
   let token = 0;
+  let readyTimer: ReturnType<typeof setTimeout> | null = null;
   const listeners = new Set<(message: FrameToPageMessage) => void>();
 
   const setState = (next: SlotState): void => {
@@ -69,7 +72,13 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
     options.onState(next);
   };
 
+  const stopReadyTimer = (): void => {
+    if (readyTimer !== null) clearTimeout(readyTimer);
+    readyTimer = null;
+  };
+
   const drop = (): void => {
+    stopReadyTimer();
     current?.dispose();
     current = null;
     doc?.revoke();
@@ -98,6 +107,7 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
     load: async (screenId, version, file) => {
       token += 1;
       const mine = token;
+      stopReadyTimer();
       error = null;
       setState('loading');
       try {
@@ -120,11 +130,24 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
             // The preview may have moved while this document loaded: say where it stands now, also when it is empty (KI-20).
             for (const reply of onReadyMessages(options.slug)) next.send(reply);
           }
-          if (message.type === 'ready' && state === 'loading') setState('ready');
+          if (message.type === 'ready' && state === 'loading') {
+            stopReadyTimer();
+            setState('ready');
+          }
           for (const listener of [...listeners]) listener(message);
         });
         current = next;
         iframe.src = doc.url;
+        const timeout = options.readyTimeout;
+        if (timeout) {
+          readyTimer = setTimeout(() => {
+            readyTimer = null;
+            if (mine !== token || state !== 'loading') return;
+            // The document stays in the frame (it may still finish); a late `ready` no longer flips the state, Try again reloads.
+            error = timeout.message;
+            setState('error');
+          }, timeout.ms);
+        }
       } catch (failure) {
         if (mine !== token) return;
         meta = null;

@@ -29,6 +29,8 @@ import {
   pinsAnnouncement,
   pinsLabel,
   NOTHING_TO_PRESENT,
+  PRESENT_PRELOAD_MAX,
+  presentNeighbours,
   presentMenuEntries,
   presentSequenceFor,
   reconcileIndex,
@@ -75,6 +77,10 @@ export type PresentHandle = {
   anchorStates: () => ReturnType<WallHandle['anchorStates']>;
   dispose: () => void;
 };
+
+/** Present fades in and out over this long (styles.css says the same), not at all under reduced motion. */
+const PRESENT_FADE_MS = 120;
+const prefersReducedMotion = (): boolean => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** How long "Payment was removed." stays on the bar. */
 const REMOVED_NOTICE_MS = 6_000;
@@ -125,6 +131,8 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
     compact: options.compact,
     detail: options.detail(),
     target: () => ({ screen: step()?.screen ?? null, viewport: viewportId() }),
+    // The next and previous steps wait loaded, so a move swaps at once (the wall caps them by its live budget).
+    neighbours: () => (canvas ? presentNeighbours(sequence.steps.map((entry) => entry.screen), index, PRESENT_PRELOAD_MAX) : []),
     keys: canvas ? 'sequence' : 'scroll',
     comments: options.comments,
     onMessage: (message) => onFrameMessage(message),
@@ -527,18 +535,32 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
 
   // ---------------------------------------------------------------- exit
   let exited = false;
+  let closeTimer: ReturnType<typeof setTimeout> | null = null;
   const exit = (): void => {
     if (exited) return;
     exited = true;
     const screen = step()?.screen ?? null;
     if (document.fullscreenElement === root) void document.exitFullscreen().catch(() => undefined);
-    dispose();
-    options.onExit(screen);
+    const finish = (): void => {
+      closeTimer = null;
+      if (disposed) return;
+      dispose();
+      options.onExit(screen);
+    };
+    // The stage fades out (styles.css) before the wall comes back; nothing on it takes a key or a press meanwhile.
+    if (prefersReducedMotion()) {
+      finish();
+      return;
+    }
+    root.dataset.closing = 'true';
+    root.inert = true;
+    closeTimer = setTimeout(finish, PRESENT_FADE_MS);
   };
 
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    if (closeTimer !== null) clearTimeout(closeTimer);
     if (idleTimer !== null) clearTimeout(idleTimer);
     clearRemoved();
     resized.disconnect();

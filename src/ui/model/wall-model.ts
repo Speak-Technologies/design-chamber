@@ -84,6 +84,22 @@ export const liveBoards = <T extends { id: string; rect: BoardRect }>(
   return visible.slice(0, Math.max(1, budget)).map((entry) => entry.board);
 };
 
+/** The wall surface's size and where its top edge sits on screen (CSS px). */
+export type SurfaceBox = { w: number; h: number; top: number };
+
+/**
+ * The wall's camera after its surface changed size. A camera the user moved stays. Otherwise the first real size and a
+ * change of width (the rail dragged wider or narrower) fit everything again. A change of height alone (a notice above or
+ * below the wall comes or goes) keeps the zoom and only shifts the view by how far the surface's top moved, so what is on
+ * screen stays put instead of the whole wall zooming out and back in around every export.
+ */
+export const cameraAfterResize = (input: { camera: CameraLike; userMoved: boolean; before: SurfaceBox | null; after: SurfaceBox; fit: () => CameraLike }): CameraLike => {
+  if (input.userMoved) return input.camera;
+  const { before, after } = input;
+  if (before === null || before.w === 0 || before.h === 0 || before.w !== after.w) return input.fit();
+  return { ...input.camera, y: input.camera.y - (after.top - before.top) };
+};
+
 /** The same zoom, with the content's top edge `padding` below the top of the surface instead of centred. */
 export const alignTop = (camera: CameraLike, bounds: BoardRect, padding: number): CameraLike => ({ ...camera, y: padding - bounds.y * camera.scale });
 

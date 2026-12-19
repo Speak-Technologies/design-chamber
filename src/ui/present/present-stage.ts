@@ -15,6 +15,8 @@ export type PresentStageOptions = {
   compact: boolean;
   detail: DesignDetailResponse;
   target: () => { screen: string | null; viewport: string };
+  /** Screens to keep loaded beside the one on show, the likeliest move first. */
+  neighbours: () => readonly string[];
   keys: PresentKeys;
   /** What the stage's comment card does: the same handlers the wall's card has. */
   comments: Pick<WallOptions, 'createComment' | 'updateComment' | 'deleteComment' | 'onSendComment' | 'onExternal' | 'onNotice'>;
@@ -48,7 +50,7 @@ export const createPresentStage = (options: PresentStageOptions): PresentStage =
       slug: options.slug,
       compact: options.compact,
       presentation: 'present',
-      present: { target: options.target, keys: options.keys, onMessage: options.onMessage, onCluster: options.onCluster },
+      present: { target: options.target, neighbours: options.neighbours, keys: options.keys, onMessage: options.onMessage, onCluster: options.onCluster },
       initialCamera: null,
       onScale: () => undefined,
       onCameraSettled: () => undefined,

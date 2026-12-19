@@ -7,8 +7,8 @@ design: Present only reads, plus the comments you add or edit from it.
 ## Starting it
 - **Full-screen page:** **Present** in the toolbar, with a chevron beside it: **Present at <size>** for each of the
   design's sizes, and **Include directions** on a canvas that has some. **P** on the wall starts it too.
-- **Rail:** a Present icon in the tools row. Under 360 px, and on a phone, it moves into **More actions**, right
-  after Continue in chat.
+- **Rail:** **Present** in **More actions** at every width, right after Continue in chat; from 360 px wide the tools
+  row has a Present icon as well. A phone has the menu entry only.
 - **Work Status and chat design cards:** a **Present** button opens the design in the rail with Present running.
 - Off with a reason ("Nothing to present yet.") until at least one screen is written at the chosen size.
 
@@ -18,7 +18,14 @@ design: Present only reads, plus the comments you add or edit from it.
   skipped and the bar says so ("(2 screens aren't made at Phone)").
 - **A page design:** one stage you scroll as usual. No counter, no Previous or Next.
 - The screen fits the stage both ways, centred, aspect kept, on a dark neutral ground made from the host's colours,
-  and refits when the viewer is resized. No labels, no wall chrome.
+  and refits when the viewer is resized. No labels, no wall chrome. Present fades in and out (120 ms; none with reduced
+  motion), and the stage's keyboard focus shows as a hairline, not a coloured ring.
+- **Moving never blanks the stage.** The screen on show stays until the next one is ready, then fades out over it
+  (120 ms; none with reduced motion). The next and previous screens wait loaded out of sight (two at most, one on a
+  phone, within the wall's live-frame limit), so most moves are instant. A jump to a far screen keeps the old one up
+  while the new one loads, for 2 seconds at most; after that the new screen's own loading state shows. A screen that
+  has not shown after 10 seconds shows "This screen took too long to show." with **Try again**. Held arrow keys go
+  straight to the latest screen, nothing queues. The move is announced when it happens, not when the picture lands.
 - The first size on the page, the narrowest in the rail and on a phone. A size you pick is remembered per design and
   per surface (`present:<surface>:<slug>` in `host.storage`), with the Pins and Include directions choices.
 
@@ -28,8 +35,9 @@ design: Present only reads, plus the comments you add or edit from it.
 - On the full-screen page it floats over the bottom of the stage and fades out after a short idle; a move, a key or
   focus brings it back, and it stays reachable by Tab while faded. In the rail and on a phone it sits under the stage
   on one line, the name on a muted line above, and never hides. Under 320 px Pins folds into ⋯. On a phone every
-  control is 44 px.
-- Muted notes beside the name: "2 comments at Phone" (a button that switches the stage to that size), "(linked)" when
+  control is 44 px, and the bar's own colour runs down under the home indicator.
+- Beside the name: **Show 2 comments at Phone** (a button with a comment icon that switches the stage to that size),
+  and muted notes: "(linked)" when
   a link in the design opened another screen, **Version 12** when an old version is on show (read only), and
   "Payment was removed." when the agent removes the screen on stage (the next one takes its place).
 - While the linked agent is working, a muted line over the bar says what it is doing, as the build strip does.
@@ -51,7 +59,8 @@ touch screen. Each move is announced: "Screen 3 of 8, Shipping, 2 comments".
 
 ## Comments
 - Pins show at the size on stage; clicking one opens the same card as on the wall (edit, resolve, Send this).
-- **Comment** arms one click: "Click what the comment is about. Esc cancels." The click lands on the element, never
+- **Comment** arms one click: "Click what the comment is about. Esc cancels." (on a touch screen: "Tap what the
+  comment is about. Tap outside the screen to cancel."). The click lands on the element, never
   on the design's own handlers, and opens the composer. Off while an old version is on show.
 - Words typed in a card are kept as a draft, the same as on the wall.
 

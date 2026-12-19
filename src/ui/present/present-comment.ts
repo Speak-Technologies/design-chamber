@@ -1,11 +1,13 @@
 // Comment on the Present stage (Phase 3 B15-2, AD-10): one armed click. Arming lays a transparent layer of our
-// own over the stage with a crosshair and the hint "Click what the comment is about. Esc cancels."; the next
+// own over the stage with a crosshair and the hint "Click what the comment is about. Esc cancels." (on a touch
+// screen "Tap what the comment is about. Tap outside the screen to cancel."); the next
 // click becomes the wall's `hit-test` at that point and opens the same composer the wall's Comment mode opens.
 // The design never receives that click. A click off the screen, Esc, or a move to another screen disarms; one
 // click only, then the layer goes. The view never offers it while a saved version is on show.
 
+import { currentDevice } from '../components/device.ts';
 import { h } from '../components/dom.ts';
-import { COMMENT_ARMED_HINT } from '../model/present-model.ts';
+import { commentArmedHint } from '../model/present-model.ts';
 
 export type PresentComment = {
   /** The layer and its hint, laid over the stage (hidden until armed). */
@@ -33,7 +35,8 @@ export const createPresentComment = (options: PresentCommentOptions): PresentCom
     armed = next;
     el.hidden = !next;
     // Written when shown, so a screen reader hears it as the layer appears.
-    hint.textContent = next ? COMMENT_ARMED_HINT : '';
+    // A touch screen has no Esc: it is told to tap off the screen instead.
+    hint.textContent = next ? commentArmedHint(currentDevice().coarse) : '';
     options.onChange(next);
   };
 
