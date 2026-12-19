@@ -233,6 +233,11 @@ built in slices after it. The bar is the same: as close to Claude's native artif
   "Use mine". Embeds in two steps (built-in widgets first, agent-written apps later in a locked sandbox). Caps: 3,000
   items, 5 MB board file, pictures 20 MB, video 100 MB and 10 minutes, 250 MB media per board. The agent's drawings
   are vector illustrations with layers and a pinned style. First slice: the infinite board plus mind maps.
+- Whiteboard (technical answers): own drawing engine (tldraw's licence forbids production use without a paid key);
+  versions keep a board's pictures and video by reference, with the media files marked read-only on disks that cannot
+  hard-link; agent-written embeds do not ship until OpenChamber isolates embedded frames (built-in widgets ship); an
+  agent embed may read only a text summary of its board page, and only after the user ticks "Let this embed read the
+  board".
 - An MIT-licensed library may be used for the whiteboard or charts if the architect shows it saves months (licence
   checked, not assumed).
 - Phase 5: all live sharing and collaboration. Research on a shared Google Drive folder is in
