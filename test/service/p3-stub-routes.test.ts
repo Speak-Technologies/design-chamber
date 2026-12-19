@@ -93,6 +93,9 @@ const BUILT: ReadonlySet<RouteKey> = new Set<RouteKey>([
   'GET /export-jobs',
   'GET /export-jobs/:jobId',
   'DELETE /export-jobs/:jobId',
+  // WP-I: test/service/handoff/*.test.ts
+  'GET /designs/:slug/handoff',
+  'POST /designs/:slug/handoff/started',
   // WP-H: test/service/capture/*.test.ts
   'POST /capture-check',
 ]);

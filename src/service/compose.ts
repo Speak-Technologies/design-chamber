@@ -11,6 +11,7 @@ import { createAgentSetup } from './agent-setup.ts';
 import { createChangeHub } from './changes.ts';
 import { unavailable, type Logger, type ServiceContext } from './context.ts';
 import { createDesignIndex } from './design-index.ts';
+import { ensureHandoffSessions } from './handoff/record.ts';
 import { createHostCalls } from './host-calls.ts';
 import { createRouter, registerHealthRoute, type Router } from './http.ts';
 import { findSkillReferenceDir, instructionsFileOf, startInstructions } from './instructions.ts';
@@ -124,7 +125,8 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   // the store asks through the context, which holds the real service before any request runs.
   const store = createDesignStore({ settings, log, hub, thumbnails: { peek: (slug) => ctx.thumbnails.peek(slug) } });
   // In-memory summaries for the routes the host calls on its own clock (mentions, session events, Work Status).
-  const designIndex = createDesignIndex({ store, hub, log });
+  // Phase 3 B16-3: summaries carry each design's handoff chat, so Work Status lists it in that chat.
+  const designIndex = createDesignIndex({ store, hub, log, handoffSessions: ensureHandoffSessions(store) });
 
   const ctx: ServiceContext = {
     packageRoot,

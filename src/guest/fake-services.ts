@@ -37,6 +37,7 @@ import {
   type EditStamps,
   type EditResponse,
   type ExportJobView,
+  type HandoffViewResponse,
   type FolderListResponse,
   type FromFileResponse,
   type MembershipResult,
@@ -58,6 +59,7 @@ import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_M
 import { clip, oneLine } from '../shared/agent/context.ts';
 import { mentionUrlOf } from '../shared/agent/mention.ts';
 import { buildReferencesBlock, type ReferencesBlockEntry } from '../shared/agent/references-block.ts';
+import { buildHandoffPrompt } from '../shared/agent/handoff-prompt.ts';
 import { settingsSystemsView } from '../shared/systems.ts';
 import { createGuestHost, type GuestHost, type HostLike } from './host.ts';
 import { createServiceClient, type ServiceClient } from './service-client.ts';
@@ -920,6 +922,28 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
 
   // ---- Phase 3 WP-A2a: export jobs, in memory ----
   const exportJobs = new Map<string, { view: ExportJobView; ext: 'png' | 'zip' | 'pdf' | 'pptx' }>();
+  // Phase 3 WP-I: the last handoff of each design (the service's `.chamber/handoff.json`), in memory.
+  const handoffs = new Map<string, { at: string; projectDirectory: string | null; sessionId: string | null }>();
+  const handoffView = (slug: string) => {
+    const entry = get(slug);
+    const bundlePath = `${root}\\${slug}\\handoff`;
+    const directions = entry.design.screens.filter((screen) => screen.direction !== undefined);
+    const roots = new Map<string, number>();
+    for (const screen of directions) if (screen.direction) roots.set(screen.direction.of, (roots.get(screen.direction.of) ?? 0) + 1);
+    const open = entry.design.comments.filter((comment) => comment.status === 'open').length;
+    const last = handoffs.get(slug) ?? null;
+    const warnings: HandoffViewResponse['warnings'] = [...roots].map(([id, count]) => ({ kind: 'directions' as const, screen: entry.design.screens.find((screen) => screen.id === id)?.title ?? id, count }));
+    if (open > 0) warnings.push({ kind: 'open-comments', count: open });
+    const kept = entry.design.screens.filter((screen) => screen.direction === undefined);
+    return {
+      prompt: buildHandoffPrompt({ title: entry.design.title, bundlePath, viewports: entry.design.viewports, changedScreens: null, tokenMap: false, pictures: true, copy: true, openComments: open }),
+      bundlePath,
+      warnings,
+      last: last === null ? null : { ...last, changedSince: false },
+      changes: last === null ? null : kept.map((screen) => ({ screen: screen.title, state: 'unchanged' as const })),
+      browser: 'ready' as const,
+    };
+  };
   /** Artboards a picture or PDF export would make: chosen screens (or the page) times chosen sizes. */
   const fakeExportArtboards = (entry: FakeDesign, request: Record<string, unknown>): number => {
     const options = typeof request.options === 'object' && request.options !== null ? (request.options as { viewports?: unknown; what?: { scope?: unknown; screens?: unknown } }) : {};
@@ -1657,7 +1681,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
           const done = job.view.progress.done + 1;
           const total = job.view.progress.total;
           job.view = done >= total
-            ? { ...job.view, state: 'done', progress: { done: total, total, label: `Exported ${total} of ${total}` }, result: { path: `C:\\Users\\you\\Downloads\\${job.view.slug}${job.ext === 'zip' ? '-pictures' : job.view.kind === 'wall' ? '-wall' : ''}.${job.ext}`, bytes: total * 640_000, failed: [], notes: job.ext === 'pptx' ? ["Slides are pictures of each screen. Text isn't editable in PowerPoint."] : [] }, finished: new Date().toISOString() }
+            ? { ...job.view, state: 'done', progress: { done: total, total, label: `Exported ${total} of ${total}` }, result: { path: job.view.kind === 'handoff' ? `${root}\\${job.view.slug}\\handoff` : `C:\\Users\\you\\Downloads\\${job.view.slug}${job.ext === 'zip' ? '-pictures' : job.view.kind === 'wall' ? '-wall' : ''}.${job.ext}`, bytes: total * 640_000, failed: [], notes: job.ext === 'pptx' ? ["Slides are pictures of each screen. Text isn't editable in PowerPoint."] : [] }, finished: new Date().toISOString() }
             : { ...job.view, progress: { done, total, label: `Exporting ${done + 1} of ${total}` } };
         }
         return { job: structuredClone(job.view) };
@@ -1668,6 +1692,20 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         return { ok: true };
       }
       // ---- end WP-A2a ----
+      // ---- Phase 3 WP-I: handoff (AD-12, AD-13). The bundle job runs through the export jobs above; its
+      // done result names the bundle folder. Nothing is written. ----
+      case 'GET /designs/:slug/handoff':
+        return handoffView(slug);
+      case 'POST /designs/:slug/handoff/started': {
+        get(slug);
+        const { jobId, sessionId, projectDirectory } = body;
+        const job = typeof jobId === 'string' ? exportJobs.get(jobId) : undefined;
+        if (job === undefined || job.view.slug !== slug || job.view.kind !== 'handoff' || job.view.state !== 'done') throw new FakeHttpError('not-found', "That handoff isn't there any more. Hand off again.");
+        if (typeof sessionId !== 'string' || sessionId === '' || typeof projectDirectory !== 'string' || projectDirectory === '') throw new FakeHttpError('bad-request', "That handoff request isn't one Design Chamber understands.");
+        handoffs.set(slug, { at: new Date().toISOString(), projectDirectory, sessionId });
+        return handoffView(slug);
+      }
+      // ---- end WP-I ----
       // Phase 2 page-state seam stub: the service side is built (T8); the fake answers when its
       // controller/UI consumer lands (T11b/U5 develop against their own fakes and the visual harness).
       case 'GET /designs/:slug/page-state':

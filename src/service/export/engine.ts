@@ -11,6 +11,7 @@ import { defaultDownloads } from '../export.ts';
 import { issueForReveal } from '../routes/export.ts';
 import { ensureThumbnailService } from '../thumbnails.ts';
 import { ensureVersionsService } from '../versions.ts';
+import { createHandoffKind, type HandoffKindDeps } from '../handoff/build.ts';
 import { openDelivery, sweepStaging } from './deliver.ts';
 import { createExportJobs, type ExportJobs } from './jobs.ts';
 import { createPictureKinds, type PictureKindsDeps } from './runners.ts';
@@ -19,7 +20,7 @@ import { createPictureKinds, type PictureKindsDeps } from './runners.ts';
 export const defaultExportProbe = (): string | null => (typeof __DC_EXPORT_PROBE__ === 'string' ? __DC_EXPORT_PROBE__ : null);
 
 /** Test seams for the picture kinds (a fake browser, a short timeout); production passes none. */
-export type ExportEngineOverrides = Partial<Pick<PictureKindsDeps, 'launch' | 'render' | 'artboardTimeoutMs' | 'browserPath' | 'exportProbe'>> & {
+export type ExportEngineOverrides = Partial<Pick<PictureKindsDeps, 'launch' | 'render' | 'artboardTimeoutMs' | 'browserPath' | 'exportProbe'>> & Pick<HandoffKindDeps, 'projectTokens'> & {
   downloadsDir?: () => string;
   budgetMs?: number;
 };
@@ -36,7 +37,7 @@ export const ensureExportJobs = (ctx: ServiceContext, overrides: ExportEngineOve
     issue: (absolutePath: string) => issueForReveal(ctx, absolutePath),
     ...(overrides.downloadsDir !== undefined ? { downloadsDir: overrides.downloadsDir } : {}),
   };
-  const kinds = createPictureKinds({
+  const pictureDeps: PictureKindsDeps = {
     store: ctx.store,
     versions: ensureVersionsService(ctx),
     log: ctx.log,
@@ -46,7 +47,9 @@ export const ensureExportJobs = (ctx: ServiceContext, overrides: ExportEngineOve
     ...(overrides.launch !== undefined ? { launch: overrides.launch } : {}),
     ...(overrides.render !== undefined ? { render: overrides.render } : {}),
     ...(overrides.artboardTimeoutMs !== undefined ? { artboardTimeoutMs: overrides.artboardTimeoutMs } : {}),
-  });
+  };
+  // The handoff bundle (WP-I) renders with the same deps, and reads the project through the context's scan jobs.
+  const kinds = { ...createPictureKinds(pictureDeps), handoff: createHandoffKind({ ...pictureDeps, ctx, ...(overrides.projectTokens !== undefined ? { projectTokens: overrides.projectTokens } : {}) }) };
   const jobs = createExportJobs({
     hub: ctx.hub,
     log: ctx.log,

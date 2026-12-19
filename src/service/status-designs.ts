@@ -43,7 +43,8 @@ export const pickStatusDesigns = (designs: readonly DesignSummary[], input: Stat
   const { directory, sessionId, working, now } = input;
   const ranked: { design: DesignSummary; rank: 0 | 1 | 2 }[] = [];
   for (const design of designs) {
-    const here = sessionId !== null && design.sessionId === sessionId;
+    // B16-3: the coding chat a design was handed off to lists it first too.
+    const here = sessionId !== null && (design.sessionId === sessionId || design.handoffSessionId === sessionId);
     const inProject = directory === null || (design.projectDirectory !== null && sameDirectory(design.projectDirectory, directory));
     if (here) {
       ranked.push({ design, rank: 0 });

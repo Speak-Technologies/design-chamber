@@ -472,3 +472,15 @@ test('GET /status/designs answers an empty list, not a 500, when the index fails
   assert.deepEqual(await answer.json(), { rows: [], total: 0 });
   assert.ok(s.ctx.logs.some((line) => line.event === 'status.designs-failed'));
 });
+
+test('Phase 3 B16-3: a design handed off to this chat comes first in it, from any project', () => {
+  const designs = [
+    summary('recent', { updated: iso(NOW - 1000), projectDirectory: '/work/shop' }),
+    summary('handed-off', { updated: iso(NOW - 20 * DAY), sessionId: 'ses_design', handoffSessionId: 'ses_coding', projectDirectory: '/designs-project' }),
+  ];
+  const { picked } = pick(designs, { directory: '/work/shop', sessionId: 'ses_coding' });
+  assert.deepEqual(slugs(picked), ['handed-off', 'recent']);
+  // Another chat does not see it first, and a missing handoff session matches nothing.
+  assert.deepEqual(slugs(pick(designs, { directory: '/work/shop', sessionId: 'ses_other' }).picked), ['recent']);
+  assert.deepEqual(slugs(pick([summary('none', { handoffSessionId: null, projectDirectory: '/x' })], { directory: '/work/shop', sessionId: 'ses_coding' }).picked), []);
+});

@@ -85,7 +85,7 @@ export type PictureKindsDeps = {
 
 // ---- the design's files: the live folder or a saved version ----
 
-type DesignSource = {
+export type DesignSource = {
   record: DesignRecord;
   design: DesignJson;
   source: FileSource;
@@ -95,7 +95,7 @@ type DesignSource = {
   live: boolean;
 };
 
-const loadSource = async (deps: PictureKindsDeps, slug: string, version: string | undefined): Promise<DesignSource> => {
+export const loadSource = async (deps: PictureKindsDeps, slug: string, version: string | undefined): Promise<DesignSource> => {
   const record = await deps.store.get(slug);
   if (record.designJson === 'invalid') throw new ApiError('invalid', "This design's design.json can't be read, so it can't be exported. Ask the agent to fix it.");
   if (version === undefined) {
@@ -151,7 +151,7 @@ const checkWhat = (design: DesignJson, what: ExportWhat): void => {
 // ---- rendering ----
 
 /** One thing to render. `html` is a document we wrote (comment pages, the wall); else the design's file through the bundler. */
-type RenderItem = {
+export type RenderItem = {
   art: PlannedArtboard;
   html?: () => string;
   trusted?: boolean;
@@ -159,9 +159,9 @@ type RenderItem = {
   output: { kind: 'file'; stagedName: string; spec: CaptureSpec } | { kind: 'board' };
 };
 
-type ItemDone = { staged: string | null; png: Buffer | null; size: PictureSize | null; probe: unknown };
+export type ItemDone = { staged: string | null; png: Buffer | null; size: PictureSize | null; probe: unknown };
 
-type RenderRun = {
+export type RenderRun = {
   done: Map<number, ItemDone>;
   /** Why each item that did not finish failed, in the notice's words. */
   reasons: Map<number, string>;
@@ -202,7 +202,7 @@ const discard = async (writer: PngWriter | null, handle: { close: () => Promise<
   await rm(file, { force: true }).catch(() => undefined);
 };
 
-const renderItems = async (
+export const renderItems = async (
   deps: PictureKindsDeps,
   input: {
     src: DesignSource;
