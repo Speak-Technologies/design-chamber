@@ -43,7 +43,7 @@ Appendix 1 is the SKILL.md chooser text, Appendix 2 the first six recipes in fin
 | Flow and row: 2 to 12 screens | `limits.ts:389` (`FLOW_STEPS_MAX`), `:395-396` |
 | Phase 4 contract: types in `ARTIFACT_TYPES` with `shipped`; adapter `renderTrusted(dir, signal)`; Types list text; `reference/<type>.md` per type | `phase-4-library-and-canvas-technical.md` §A.3, A.4 (line 200), A.8, §K |
 | Phase 4 §K wants **+1,100** characters in SKILL.md (Types 400, walls paragraph 700) and says the walls paragraph moves to a reference doc if the cap is passed | `phase-4-library-and-canvas-technical.md` §K, last paragraph |
-| Whiteboard check (committed design 774aa7a, AD-26): a page overview per board page (≤ 4,096 a side, 16 MP, for layout), plus section and loose-area detail pictures at scale ≥ 0.5 and ≤ 1,600 a side (`LOOK_SCALE_MIN`, `LOOK_SIDE_MAX`), tiled up to 4; caps 12 detail pictures per page, 20 pages, 60 PNGs a run. Section presets `free, 16:9, 4:3, a4, letter, phone` | `phase-4-whiteboard-technical.md` AD-26 (line 767), picture table (lines 819-830), §4 schema |
+| Whiteboard check (committed design 774aa7a, AD-26): a page overview per board page (≤ 4,096 a side, 16 MP, for layout), plus section and loose-area detail pictures at scale ≥ 0.5 and ≤ 1,600 a side (`LOOK_SCALE_MIN`, `LOOK_SIDE_MAX`), tiled up to 4; caps 12 detail pictures per page, 20 pages, 60 PNGs a run. Section presets `free, 16:9, 4:3, 1:1, 4:5, 9:16, a4, letter, phone` (Square 1:1, Portrait 4:5 and Story 9:16 added on the owner's acceptance) | `phase-4-whiteboard-technical.md` AD-26 (line 767), picture table (lines 819-830), §4 schema (line 207), §14.4 (line 1500) |
 | Data check: at the first writing, static findings only and no PNGs. The committed data technical design (1800b82) adds check pictures built in its WP-D1g: dashboard at full 1,400 (scale 1) and beside the chat 400 (scale 2), in the page's scheme, one per section; the first section in the other scheme; each story step (≤ 12) at full width; at most 21 pictures. No 390 px check picture | `phase-4-data-technical.md` AD-D20; the picture table and "Built once, owned once" (lines 845-874); WP-D1g (line 1704) |
 | Data guidance source is `rules/DATA.md`; whiteboard guidance source is `rules/reference/whiteboard.md` | `phase-4-data-technical.md` §12 line 1118; `phase-4-whiteboard-technical.md` §14 line 1198 |
 
@@ -154,8 +154,8 @@ text at least 32 px (read on a phone). More than 12 slides: two flows, "Carousel
 until the cap question (Q1) is answered. A seamless swipe (a shape crossing a slide edge): draw each part on its own
 screen at matching offsets and look at the row (`dc look <slug> flow:Carousel`) to see the seams. They can then: edit
 text today; Phase 4 C-5: move, resize and restyle each element, swap pictures into slots. Whiteboard alternative
-(once shipped): one section per slide with a social preset (Q2), side by side left to right; every item moves freely;
-export each section as a PNG. Way out: Export, Pictures, 1x (exactly 1080×1350). Ask first: slide count (**7**), size
+(once shipped): one section per slide with the matching preset (`4:5` portrait, `1:1` square, `9:16` story), side by
+side left to right; every item moves freely; export each section as a PNG. Way out: Export, Pictures, 1x (exactly 1080×1350). Ask first: slide count (**7**), size
 (**4:5 portrait**), the hook and the call to action (**proposed**), brand (**the project's system**, else 2 directions),
 pictures (**slots the user fills**). Not: one tall page cut into slices. Uses: canvas, whiteboard, png.
 
@@ -800,7 +800,7 @@ WP-K → PB-1; one rules author at a time).
 3b. **Line filter markers (A12, accepted):** PB-2 accepts `[data-web]` and `[data-agent]` (B.4); until PB-2 lands,
    WP-D1f ships data.md without the marked lines.
 4. **Whiteboard technical §14:** the Types line is the chooser's whiteboard line; `whiteboard.md` follows the B.2
-   outline; the section presets gain `1:1`, `4:5`, `9:16` if the owner agrees (Q2).
+   outline; the section presets gain `1:1`, `4:5`, `9:16` (owner accepted; whiteboard technical §4 line 207 has them).
 5. **Whiteboard technical AD-26** (the check moved there from AD-21): unchanged; PB-4a adds the look targets on top,
    including `items:` and `region:`, which that design added.
 6. **Phase 4 WP-C4:** the check pictures arranged responsive widths and print pages (C.2).
@@ -848,8 +848,8 @@ WP-K → PB-1; one rules author at a time).
 1. **Carousels longer than 12 slides.** Rows and flows hold 2 to 12 screens today; Instagram allows 20 slides and
    LinkedIn document posts more. Raise the row and flow cap to 20? **Recommend yes, to 20** (long rows already wrap
    with `rowColumns`).
-2. **Social section sizes on the whiteboard.** Whiteboard sections come in 16:9, 4:3, A4, Letter and Phone. Add
-   Square 1:1, Portrait 4:5 and Story 9:16 so a carousel can be laid out on a board? **Recommend yes.**
+2. **Social section sizes on the whiteboard.** Answered: yes. Sections come in 16:9, 4:3, Square 1:1, Portrait 4:5,
+   Story 9:16, A4, Letter and Phone.
 3. **A motion or video type.** Today a storyboard is a canvas with real CSS motion in each shot. Do you want a future
    "Motion" type (a timeline with keyframes, export to MP4 or GIF) on the roadmap? **Recommend: list it as a Phase 6
    candidate, not Phase 4.**
@@ -979,6 +979,7 @@ They say: "an Instagram carousel about our new feature", "10 slides for IG", "a 
 Make: a canvas with the slides as one flow. Say: "I'll make a canvas with the slides in one numbered row, each 1080 by 1350, so each one exports as its own picture." Then offer the other choice: "A whiteboard works too if you'd rather move every piece yourself."
 Layout: one viewport { "id": "post", "label": "Instagram 4:5", "width": 1080, "height": 1350 }, or 1080 by 1080 if they want square. One screen per slide, slide-1 to slide-7, each with "flow": "Carousel" so the wall numbers them. Each screen is exactly one slide tall, with no scroll. The shared look goes in tokens.css. The first slide hooks, the last one asks for the action. Keep text at 32px or more: people read it on a phone.
 For a seamless swipe, where a shape runs across two slides, draw each half on its own screen at matching positions, then look at the row with dc look <slug> flow:Carousel to check the join.
+[whiteboard]On a whiteboard instead: one section per slide with the preset "4:5" ("1:1" for square, "9:16" for a story), in a row left to right. Each section exports as its own picture.
 They can then: change the text, swap pictures into the marked slots, comment on any slide.
 Way out: Export, Pictures, at 1x. Each picture is exactly 1080 by 1350.
 Ask first:
@@ -991,8 +992,9 @@ Not: one tall page cut into slices later.
 Uses: canvas, whiteboard, png
 ```
 
-Note on the appendix: the R6 whiteboard sentence carries a `[whiteboard]` marker in the shipped source, so a build
-without whiteboards drops it, and `Uses:` then reads `canvas, png`.
+Note on the appendix: the R6 whiteboard sentences (the offer in "Make" and the "On a whiteboard instead" line) carry
+a `[whiteboard]` marker in the shipped source, so a build without whiteboards drops them, and `Uses:` then reads
+`canvas, png`. The presets match whiteboard technical §14.4 (line 1500) and its carousel example (lines 1543-1568).
 
 ---
 
