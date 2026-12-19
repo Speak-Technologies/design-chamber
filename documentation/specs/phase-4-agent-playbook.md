@@ -43,7 +43,7 @@ Appendix 1 is the SKILL.md chooser text, Appendix 2 the first six recipes in fin
 | Flow and row: 2 to 12 screens | `limits.ts:389` (`FLOW_STEPS_MAX`), `:395-396` |
 | Phase 4 contract: types in `ARTIFACT_TYPES` with `shipped`; adapter `renderTrusted(dir, signal)`; Types list text; `reference/<type>.md` per type | `phase-4-library-and-canvas-technical.md` §A.3, A.4 (line 200), A.8, §K |
 | Phase 4 §K wants **+1,100** characters in SKILL.md (Types 400, walls paragraph 700) and says the walls paragraph moves to a reference doc if the cap is passed | `phase-4-library-and-canvas-technical.md` §K, last paragraph |
-| Whiteboard check: one PNG per board page fit to content (≤ 4,096, 16 MP) plus up to 12 section pictures per page at ≤ 2,048; section presets `free, 16:9, 4:3, a4, letter, phone` | `phase-4-whiteboard-technical.md` AD-21 (line 671), §4 schema (line 199), limits (line 959) |
+| Whiteboard check (committed design 774aa7a, AD-26): a page overview per board page (≤ 4,096 a side, 16 MP, for layout), plus section and loose-area detail pictures at scale ≥ 0.5 and ≤ 1,600 a side (`LOOK_SCALE_MIN`, `LOOK_SIDE_MAX`), tiled up to 4; caps 12 detail pictures per page, 20 pages, 60 PNGs a run. Section presets `free, 16:9, 4:3, a4, letter, phone` | `phase-4-whiteboard-technical.md` AD-26 (line 767), picture table (lines 819-830), §4 schema |
 | Data check: at the first writing, static findings only and no PNGs. The committed data technical design (1800b82) adds check pictures built in its WP-D1g: dashboard at full 1,400 (scale 1) and beside the chat 400 (scale 2), in the page's scheme, one per section; the first section in the other scheme; each story step (≤ 12) at full width; at most 21 pictures. No 390 px check picture | `phase-4-data-technical.md` AD-D20; the picture table and "Built once, owned once" (lines 845-874); WP-D1g (line 1704) |
 | Data guidance source is `rules/DATA.md`; whiteboard guidance source is `rules/reference/whiteboard.md` | `phase-4-data-technical.md` §12 line 1118; `phase-4-whiteboard-technical.md` §14 line 1198 |
 
@@ -435,9 +435,9 @@ With no Phase 4 type shipped, the chooser drops the whiteboard and data lines an
 | `canvas.md` | ≤ 9,500 | new, PB-1 (moved §7 plus §K) |
 | `system.md` | ≤ 3,500 | new, PB-1 |
 | `see.md` | ≤ 3,500 | new, PB-1 after PB-3's grammar |
-| `whiteboard.md` | ≤ 11,500 (whiteboard technical says ≤ 12,000) | WP-W1 guidance, ships when whiteboard ships |
+| `whiteboard.md` | ≤ 11,500; **10,211 measured** (whiteboard technical §14.4: the ten-heading B.2 outline, four worked examples) | WP-W1-G, ships when whiteboard ships |
 | `data.md` | ≤ 10,000; **9,675 measured** (data technical §12.3), **7,174** in a build without live sources (`[data-web]` and `[data-agent]` lines dropped) | WP-D1f, ships when data ships |
-| **Total, everything shipped** | **about 83,100** (sum of the targets above with data.md at 9,675; about 80,600 with no live sources) | ≤ 90,000 |
+| **Total, everything shipped** | **about 83,100** at the targets above (data.md at 9,675); **about 81,800** with whiteboard.md at its measured 10,211; about 79,300 with that and no live data sources | ≤ 90,000 |
 
 ### B.4 How the build makes it (backend, PB-2)
 
@@ -519,7 +519,7 @@ every type:
 | `/page <brief>` | page | keep, same line. |
 | `/design-system` | system | keep. |
 | `/data <brief>` | data technical §12 | ship it as specified. |
-| whiteboard | library technical says `/whiteboard` | **recommend `/board`**: short, what people say ("put it on a board"), and the UI calls the item a board. The skill is named `design-chamber`, so no clash with the build check (`build-skill.mjs:100-106`). |
+| `/board <brief>` | owner accepted (whiteboard technical line 43, §14.3) | ships with W1. Its attached text names `reference/whiteboard.md`, the same file the chooser's whiteboard line points at; whiteboard technical §14.1 quotes both chooser lines from Appendix 1 word for word (checked). The skill is named `design-chamber`, so no clash with the build check (`build-skill.mjs:100-106`). |
 | `/make <brief>` (chooser only) | not built | **not recommended**: the skill and the one-line rule already choose; a fifth command adds a choice to the user's menu for no new power. |
 
 ### B.8 The instructions note size
@@ -571,9 +571,9 @@ Columns: **Sees** = how the agent sees it today; **Caps**; **Findings**; **Gap**
 | Design system | each board area at two widths, dark | overviews plus tiles (`board-pictures.ts`, `limits.ts:519-543`) | 120 PNGs, 100 MP of tiles | board findings | an entry far down a huge area may only be in the overview | **PB-3** look `--system <id> components/<entry>` |
 | Design system | system screens at their viewports | `system-run.ts:827` (light and dark twins) | as design check | design checks | none | n/a |
 | Design system | a design's linked copy (`system/`) | via the design's own render | n/a | Phase 4 S-B A1 warnings (font, colour, spacing) | none | **WP-S-B** |
-| Whiteboard | each board page | one PNG fit to content (whiteboard technical AD-21) | ≤ 4,096 a side, 16 MP | parse, media, overlap, cut-off, far items, empty sections, connectors | a 3,000-item page fit to 4,096 is unreadable | its 12 section pictures help; **PB-4a** look `page:<id>` tiles at ≥ 0.5 scale |
-| Whiteboard | each section | up to 12 per page at ≤ 2,048 | 12 per page | as above | sections past 12 unseen | **PB-4a** look `section:<id>` |
-| Whiteboard | one item, a mind map branch | not pictured | n/a | n/a | can't zoom on one thing | **PB-4a** look `item:<id>` (item box plus 200 units) |
+| Whiteboard | each board page | check: page overview (whiteboard technical AD-26), for layout only | ≤ 4,096 a side, 16 MP; 20 pages a run | parse, media, overlap, cut-off, far items, empty sections, connectors | a large page's overview is too small to read (and is scaled down again past 1,600 px before the agent sees it) | **WP-W1** detail pictures (next rows); **PB-4a** look `page:<id>` tiles at ≥ 0.5 scale |
+| Whiteboard | each section and loose area | check: section and area pictures at scale ≥ 0.5 and ≤ 1,600 a side, tiled up to 4 (AD-26); images over 1,600 px would be scaled down before the agent sees them | 12 detail pictures per page (areas ≤ 4), 60 PNGs a run | as above | sections and areas past 12 a page | **WP-W1** (AD-26); **PB-4a** look `section:<id>` |
+| Whiteboard | one item, a mind map branch, a group of items, any area | not pictured | n/a | n/a | can't zoom on one thing or an area | **PB-4a** look `item:<id>` (item box plus 200 units), `items:<id>,<id>,...` (≤ 50, their box plus 200 units), `region:<page id>:<x>,<y>,<w>,<h>` (board units) |
 | Whiteboard | dark rendering (W-D5) | light only | n/a | n/a | low: exports default light | **PB-4a** look `--scheme dark` |
 | Whiteboard | video, embeds | poster frame, last picture | as spec | n/a | none beyond spec | n/a |
 | Data | dashboard at full 1,400 and beside the chat 400, page's scheme, plus the other scheme | not yet built (data technical AD-D20) | ≤ 21 pictures a run; sections ≤ 1,600 device px; ≤ 4 sections per view and width | static findings plus layout and contrast, `data-check-partial` for what was not pictured | until WP-D1g ships, the agent never sees a data page | **WP-D1g** (data technical): check pictures, one build, host-code render path |
@@ -611,7 +611,7 @@ dc [--root <folder>] look --system <id> [<area>[/<entry id>] | screen:<id>]... [
 | canvas | `wall`, `wall:<wall id>` (after WP-C3) | an overview ≤ 1,600 px plus the printed list of rows and flows to look at next |
 | any | `open` | what the user has open now (screen and viewport, board page, data view), from the same view file `dc read` uses |
 | system | `<area>`, `<area>/<entry id>`, `screen:<id>` | the area or one entry at full size (tiles of 900 px bands), or a system screen |
-| whiteboard (PB-4a) | `page:<id>`, `section:<id>`, `item:<id>` | at scale ≥ 0.5, tiled ≤ 1,600 a side |
+| whiteboard (PB-4a) | `page:<id>`, `section:<id>`, `item:<id>`, `items:<id>,<id>,...` (≤ `BOARD_ANCHOR_IDS_MAX` 50), `region:<page id>:<x>,<y>,<w>,<h>` | at scale ≥ 0.5, tiled ≤ 1,600 a side; `item:` and `items:` take their box plus `BOARD_LOOK_ITEM_MARGIN` (200 units); `region:` is four finite numbers within `±BOARD_COORD_MAX`, positive sizes, on a board page that exists (whiteboard technical AD-26) |
 | data (PB-4b) | `dashboard`, `story`, `step:<n>`, `part:<id>` | at `--width` 1,400 (default), 400 or 390, drawn by WP-D1g's `renderTrusted(dir, signal, part)`; 390 exists only here, never in the check |
 
 Options: `--width` (page, canvas: 320 to 1,920 CSS px, replaces the viewport width, keeps its height; data: 1,400,
@@ -748,7 +748,9 @@ invalid-selector sentence); output links refused; no watcher event; Windows path
 
 ### PB-4a Whiteboard look (Med | S) **Agent:** backend-developer (Sonnet high)
 **Depends on:** PB-3, WP-W1. **Files:** the whiteboard adapter's `lookParts` and `renderTrusted(part)`; tests.
-**Acceptance:** `page:`, `section:`, `item:` at scale ≥ 0.5; `--scheme dark`. **Docs:** whiteboard feature page.
+**Acceptance:** `page:`, `section:`, `item:`, `items:`, `region:` at scale ≥ 0.5 and ≤ 1,600 a side, at most 6 tiles
+then the "Showing 6 of N" note, unknown ids named; `--scheme dark`; tests as whiteboard technical
+`picture-plan-look.test.ts` and `dc-look-whiteboard.test.ts`. **Docs:** whiteboard feature page.
 
 ### PB-4b Data look targets (Med | S) **Agent:** backend-developer (Sonnet high)
 **Depends on:** PB-3, WP-D1g (which builds the data render path, the adapter's `lookParts` and
@@ -799,7 +801,8 @@ WP-K → PB-1; one rules author at a time).
    WP-D1f ships data.md without the marked lines.
 4. **Whiteboard technical §14:** the Types line is the chooser's whiteboard line; `whiteboard.md` follows the B.2
    outline; the section presets gain `1:1`, `4:5`, `9:16` if the owner agrees (Q2).
-5. **Whiteboard technical AD-21:** unchanged; PB-4a adds look targets on top.
+5. **Whiteboard technical AD-26** (the check moved there from AD-21): unchanged; PB-4a adds the look targets on top,
+   including `items:` and `region:`, which that design added.
 6. **Phase 4 WP-C4:** the check pictures arranged responsive widths and print pages (C.2).
 7. **Library technical §O:** `dc check --wall` and `--from-screen` batches (PB-3) are how a 120-screen canvas is seen.
 
