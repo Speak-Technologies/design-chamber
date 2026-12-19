@@ -330,19 +330,26 @@ export const runToast = (run: RunState, title: string): { kind: 'success' | 'err
   }
 };
 
+/** How a coding chat that exists ends: `started` only when the host sent the prompt; any other answer (no model chosen, a failed send) is an empty chat. */
+export const phaseAfterStart = (sent: string): 'started' | 'not-sent' => (sent === 'sent' ? 'started' : 'not-sent');
+
 // ---------------------------------------------------------------- the viewer's line
 
-export type HandoffLine = { text: string; detail: string | null; action: 'open-chat' | 'hand-off-again' | null };
+/** `open-chat-copy`: the chat was made but the host left it empty, so the line also offers the prompt to copy. */
+export type HandoffLine = { text: string; detail: string | null; action: 'open-chat' | 'open-chat-copy' | 'hand-off-again' | null };
 
 /**
  * The quiet line in the viewer after a handoff (spec item 16, On Start step 4): "Handed off to <project> · Open chat"
- * until the design changes, then "Changed since handoff · Hand off again". A ZIP export is a handoff with no chat.
+ * until the design changes, then "Changed since handoff · Hand off again". A ZIP export is a handoff with no chat. A chat the
+ * host made but left empty says so ("Prompt not sent · Open chat · Copy prompt"), never "Handed off".
  */
 export const handoffLineOf = (last: HandoffRecordView | null, projects: readonly ProjectInfo[]): HandoffLine | null => {
   if (last === null) return null;
   const detail = last.projectDirectory ? plainLine(last.projectDirectory, 1000) : null;
   if (last.changedSince) return { text: 'Changed since handoff', detail, action: 'hand-off-again' };
   const project = last.projectDirectory ? projectName(last.projectDirectory, projects) : null;
+  // `promptSent === false` only: null (a ZIP export, or a record from before the field) and true keep the usual line.
+  if (last.sessionId !== null && last.promptSent === false) return { text: 'Prompt not sent', detail, action: 'open-chat-copy' };
   if (last.sessionId !== null) return { text: project ? `Handed off to ${project}` : 'Handed off to a coding chat', detail, action: 'open-chat' };
   return { text: project ? `Handoff bundle saved for ${project}` : 'Handoff bundle saved', detail, action: null };
 };

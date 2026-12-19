@@ -64,13 +64,19 @@ export const mount: FeatureMount = (ctx) => {
     return text !== null && tell(text);
   };
 
+  // A capture saved its pictures: the first name now (the service reports that one), then every one it made once the folder is read.
+  const noteCapture = (since: string, first: string | null): void => {
+    if (first !== null) controller.noteAdded([first]);
+    void controller.noteCaptured(since);
+  };
+
   // ---------------------------------------------------------------- the drawer
   let drawer: DrawerHandle | null = null;
   const fill = (sheet: SheetHandle): DrawerContent => {
     const capture = mountCapture({
       slug,
       viewports: () => ctx.detail().design.viewports,
-      onAdded: (names) => controller.noteAdded(names),
+      onAdded: (since, first) => noteCapture(since, first),
       onShowList: () => capture.close(),
       onChange: () => drawer?.paint(),
     });
@@ -97,6 +103,10 @@ export const mount: FeatureMount = (ctx) => {
 
   // ---------------------------------------------------------------- the quiet notice (drawer closed)
   let noticedCapture: string | null = null;
+  // An add's result is said once and then dismissed from the controller; a capture running for this design must not
+  // paint over it at once (the capture notice shares the slot and repaints with every poll), so it waits until the result's time is up.
+  let holdResultUntil = 0;
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
   const openList = (): void => {
     if (ctx.drawers.active() !== 'references') ctx.drawers.toggle('references');
   };
@@ -121,10 +131,14 @@ export const mount: FeatureMount = (ctx) => {
       buttons.push(btn({ label: 'Open references', variant: 'ghost', size: 'xs', onClick: () => openList() }).el);
       const body = notice.lines.length > 0 ? [h('ul', { class: 'dc-refs-lines' }, ...notice.lines.map((line) => h('li', null, line)))] : [];
       showNotice(h('div', { class: 'dc-banner' }, ...bannerWithActions(notice.tone, notice.title, body, buttons)), notice.tone === 'error' ? undefined : NOTICE_MS);
+      holdResultUntil = Date.now() + NOTICE_MS;
+      clearTimeout(holdTimer);
+      holdTimer = setTimeout(paintNotice, NOTICE_MS);
       // Said once: the drawer would show it again when opened.
       controller.dismissResult();
       return;
     }
+    if (Date.now() < holdResultUntil) return;
     const started = captureStartedFor(slug);
     if (started !== null) {
       const line = captureLine(started.tracked, started.address);
@@ -139,7 +153,7 @@ export const mount: FeatureMount = (ctx) => {
       if (!running) {
         noticedCapture = started.id;
         markSeen(started.id);
-        if (started.tracked.job.state === 'done') controller.noteAdded(started.tracked.job.result?.path ? [started.tracked.job.result.path] : []);
+        if (started.tracked.job.state === 'done') noteCapture(started.tracked.job.started, started.tracked.job.result?.path ?? null);
       }
       showNotice(h('div', { class: 'dc-banner' }, ...bannerWithActions(line.tone === 'info' ? 'info' : line.tone, line.title, line.body === null ? [] : [line.body], buttons)), running || line.tone === 'error' ? undefined : NOTICE_MS);
     }
@@ -181,6 +195,7 @@ export const mount: FeatureMount = (ctx) => {
     offDrawer();
     offController();
     offDrag();
+    clearTimeout(holdTimer);
     intake.dispose();
     unregister();
     showNotice(null);

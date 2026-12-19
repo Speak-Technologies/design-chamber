@@ -113,6 +113,10 @@ export const run = async (helpers) => {
     await p.guest(`${dt([LOGO])} window.__dragTimer = win.setInterval(() => doc.dispatchEvent(new win.DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true })), 80); doc.dispatchEvent(new win.DragEvent('dragenter', { dataTransfer: dt, bubbles: true, cancelable: true })); return true`);
     await checkSoon(() => visible('.dc-refdrop'), `${tag}: a drag with files raises the drop layer`);
     check(((await text('.dc-refdrop-title')) ?? '').startsWith('Drop to add as references to Coffee subscription'), `${tag}: it names the design (${await text('.dc-refdrop-title')})`);
+    // What is on top, not only that it is shown: the drawer (a sheet) is open here, and the layer must paint over it (KI-53).
+    const onTop = await p.guest(`const card = doc.querySelector('.dc-refdrop-card'); const r = card.getBoundingClientRect(); const top = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { layer: !!top && !!top.closest('.dc-refdrop'), sheet: doc.querySelector('.dc-sheet') !== null }`);
+    check(onTop.layer, `${tag}: the drop layer is what is on top at its card, over ${onTop.sheet ? 'the open drawer' : 'the wall'}`);
+    check(onTop.sheet, `${tag}: and a sheet really was open under it`);
     await p.shot(`${tag}-2-drop-layer`);
     await p.guest('win.clearInterval(window.__dragTimer); return true');
     await checkSoon(async () => !(await visible('.dc-refdrop')), `${tag}: the layer goes by itself when the drag leaves`);
@@ -122,7 +126,7 @@ export const run = async (helpers) => {
     check(JSON.stringify((await names()).sort()) === JSON.stringify(['brief.pdf', 'checkout-screenshot.png', 'logo.png']), `${tag}: the three good files are listed (${await names()})`);
     const result = await p.guest('return [...doc.querySelectorAll(".dc-refs-status .oc-sdk-banner-title, .dc-refs-lines li")].map((n) => n.textContent.trim())');
     check(result[0] === 'Added 3 references', `${tag}: the result says how many went in (${result[0]})`);
-    check(result.includes('Save the deck as PDF first, then add it.'), `${tag}: a deck says to save it as PDF first`);
+    check(result.includes('launch-deck.pptx: Save the deck as PDF first, then add it.'), `${tag}: a deck is named, then says to save it as PDF first (${result.join(' / ')})`);
     check(result.some((line) => line.includes("notes.docx isn't a picture, PDF or text file")), `${tag}: a Word file says what is taken`);
     check(result.some((line) => line.includes('hero-photo.png is too large')), `${tag}: a huge picture says so`);
     check((await fake('names("coffee-subscription")')).length === 3, `${tag}: only the three reached the service`);
@@ -187,6 +191,52 @@ export const run = async (helpers) => {
       check((await names()).length === before, `${tag}: pasted text adds nothing`);
       await paste([['image.png', 3_000, 'image/png']]);
       await checkSoon(async () => (await names()).some((name) => /^pasted-\d{8}-\d{6}\.png$/.test(name)), `${tag}: a pasted picture is added as pasted-<date>-<time>.png (${await names()})`);
+    }
+
+    // ---- 6b. a paste into a field is the person's text, even with a picture on the clipboard (cells copied from a sheet)
+    if (!phone) {
+      const before = (await names()).length;
+      const prevented = await p.guest(`const target = doc.querySelector('.dc-ask-input'); target.focus(); const dt = new win.DataTransfer(); dt.items.add(${fileCode(['cells.png', 3_000, 'image/png'])}); dt.setData('text/plain', 'a\\tb\\n1\\t2');
+        const event = new win.ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true, composed: true }); target.dispatchEvent(event); return event.defaultPrevented`);
+      await p.settle(400);
+      check(prevented === false, `${tag}: a paste into the ask bar is left to the field (its text is not cancelled)`);
+      check((await names()).length === before, `${tag}: and no picture was added from it`);
+    }
+
+    // ---- 6c. a design that posts drag-files with no drag cannot hold the layer up
+    if (full) {
+      const layerUp = () => visible('.dc-refdrop');
+      const clear = () => p.guest(`const r = doc.documentElement.getBoundingClientRect(); const top = doc.elementFromPoint(r.width / 2, r.height / 2); return !top || !top.closest('.dc-refdrop')`);
+      const frameSays = () =>
+        p.guest(`const frame = [...doc.querySelectorAll('iframe:not(.dc-thumb-frame)')].find((f) => f.src.startsWith('blob:'));
+          if (!frame) return false;
+          return win.fetch(frame.src).then((r) => r.text()).then((text) => {
+            const init = JSON.parse(/window\\.__DC=(\\{[^\\n]*\\});\\n/.exec(text)[1]);
+            win.dispatchEvent(new win.MessageEvent('message', { data: { dc: 1, type: 'drag-files', artboardId: init.artboardId, nonce: init.nonce }, source: frame.contentWindow }));
+            return true;
+          })`);
+      check(await frameSays(), `${tag}: a drag-files message from the design frame is delivered (harness)`);
+      await checkSoon(layerUp, `${tag}: the message raises the layer at first`);
+      for (let i = 0; i < 14; i += 1) {
+        await frameSays();
+        await p.settle(150);
+      }
+      check(!(await layerUp()), `${tag}: a flood of messages with no real drag does not hold the layer up past a second`);
+      check(await clear(), `${tag}: nothing of the layer is over the viewer, so a click gets through`);
+      await frameSays();
+      await p.settle(200);
+      check(!(await layerUp()), `${tag}: and the messages are ignored for a while after that`);
+      // A real drag (this document's own drag events) raises it, and the first pointer move or Esc takes it away.
+      const realDrag = `${dt([LOGO])} doc.dispatchEvent(new win.DragEvent('dragenter', { dataTransfer: dt, bubbles: true, cancelable: true })); return true`;
+      await p.guest(realDrag);
+      await checkSoon(layerUp, `${tag}: a real drag still raises the layer after the flood`);
+      await p.guest(`doc.dispatchEvent(new win.PointerEvent('pointermove', { bubbles: true })); return true`);
+      await checkSoon(async () => !(await layerUp()), `${tag}: a pointer move takes the layer away (no pointer reaches the page during a real drag)`);
+      await p.guest(realDrag);
+      await checkSoon(layerUp, `${tag}: raised again`);
+      await p.guest(`doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true`);
+      await checkSoon(async () => !(await layerUp()), `${tag}: Esc takes the layer away`);
+      check(await drawerOpen(), `${tag}: and only the layer: the drawer under it stays open`);
     }
 
     // ---- 7. the limit

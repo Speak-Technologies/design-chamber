@@ -13,6 +13,7 @@ import {
   HANDOFF_COPY,
   handoffEntry,
   handoffLineOf,
+  phaseAfterStart,
   onlyChangedOffer,
   plainLine,
   projectName,
@@ -263,7 +264,26 @@ describe('the viewer line', () => {
     assert.deepEqual(handoffLineOf({ ...last, sessionId: null, projectDirectory: null }, PROJECTS), { text: 'Handoff bundle saved', detail: null, action: null });
     assert.equal(handoffLineOf(null, PROJECTS), null);
   });
+  test('a chat the host made but left empty does not say "Handed off"', () => {
+    const empty = handoffLineOf({ ...last, promptSent: false }, PROJECTS);
+    assert.deepEqual(empty, { text: 'Prompt not sent', detail: '/home/you/code/shop', action: 'open-chat-copy' });
+    assert.equal(/handed off/i.test(empty?.text ?? ''), false);
+    // true, null (a ZIP export or an old record) and absent keep today's line.
+    for (const promptSent of [true, null, undefined]) assert.equal(handoffLineOf({ ...last, promptSent }, PROJECTS)?.action, 'open-chat');
+    // A change since the handoff still wins: the next handoff sends the prompt anew. No chat at all is the bundle line.
+    assert.equal(handoffLineOf({ ...last, promptSent: false, changedSince: true }, PROJECTS)?.action, 'hand-off-again');
+    assert.equal(handoffLineOf({ ...last, promptSent: false, sessionId: null }, PROJECTS)?.text, 'Handoff bundle saved for Shop');
+    assert.equal(/—/.test(empty?.text ?? ''), false);
+  });
   test('a hostile project path is one plain line', () => {
     assert.equal(handoffLineOf({ ...last, projectDirectory: '/x/\u202Eevil\nname' }, [])?.text, 'Handed off to evil name');
+  });
+});
+
+describe('after the chat starts', () => {
+  test('only a sent prompt is "started"; a made but empty chat is "not-sent", never started', () => {
+    assert.equal(phaseAfterStart('sent'), 'started');
+    // What startHandoffChat reports when the host made the chat but not the message (StartSessionSent).
+    for (const sent of ['no-model', 'failed', '']) assert.equal(phaseAfterStart(sent), 'not-sent');
   });
 });

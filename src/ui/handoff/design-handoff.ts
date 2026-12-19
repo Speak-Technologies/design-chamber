@@ -54,6 +54,8 @@ export const createDesignHandoff = (options: DesignHandoffOptions): DesignHandof
   const { slug } = options;
   let disposed = false;
   let last: HandoffRecordView | null = null;
+  /** The default prompt from the last read: what "Copy prompt" on the line copies when the chat was made empty. */
+  let lastPrompt = '';
   let projects: ProjectInfo[] = [];
   let node: HTMLElement | null = null;
   let key = '';
@@ -89,6 +91,7 @@ export const createDesignHandoff = (options: DesignHandoffOptions): DesignHandof
 
   const takeView = (view: HandoffViewResponse): void => {
     last = view.last;
+    lastPrompt = view.prompt;
     paint();
   };
 
@@ -139,14 +142,17 @@ export const createDesignHandoff = (options: DesignHandoffOptions): DesignHandof
   const lineNode = (): HTMLElement | null => {
     const line = handoffLineOf(last, projects);
     if (line === null) return null;
-    const action =
-      line.action === 'open-chat' && last?.sessionId
-        ? btn({ label: 'Open chat', variant: 'ghost', size: 'xs', onClick: () => void openCodingChat(last?.sessionId ?? '') }).el
-        : line.action === 'hand-off-again'
-          ? btn({ label: 'Hand off again', variant: 'ghost', size: 'xs', onClick: () => open() }).el
-          : null;
+    const openChat = (): HTMLElement | null => (last?.sessionId ? btn({ label: 'Open chat', variant: 'ghost', size: 'xs', onClick: () => void openCodingChat(last?.sessionId ?? '') }).el : null);
+    const actions: Array<HTMLElement | null> =
+      line.action === 'open-chat'
+        ? [openChat()]
+        : line.action === 'open-chat-copy'
+          ? [openChat(), btn({ label: 'Copy prompt', variant: 'ghost', size: 'xs', onClick: () => void copyPrompt(lastPrompt) }).el]
+          : line.action === 'hand-off-again'
+            ? [btn({ label: 'Hand off again', variant: 'ghost', size: 'xs', onClick: () => open() }).el]
+            : [];
     // The path is the project's folder from the record: shown as text in the tooltip, never as markup.
-    return h('div', { class: 'dc-handoff-strip', 'data-changed': last?.changedSince ? 'true' : 'false' }, h('span', { class: 'dc-handoff-dot', 'aria-hidden': 'true' }), h('span', { class: 'dc-handoff-strip-text', title: line.detail }, line.text), action);
+    return h('div', { class: 'dc-handoff-strip', 'data-changed': last?.changedSince ? 'true' : 'false' }, h('span', { class: 'dc-handoff-dot', 'aria-hidden': 'true' }), h('span', { class: 'dc-handoff-strip-text', title: line.detail }, line.text), ...actions.filter((one): one is HTMLElement => one !== null));
   };
 
   const paint = (): void => {
@@ -154,7 +160,7 @@ export const createDesignHandoff = (options: DesignHandoffOptions): DesignHandof
     paintButton();
     const run = runOf(slug);
     const shown = run ? runViewOf(run, options.phone) : null;
-    const nextKey = JSON.stringify(shown ? [run?.phase, shown.title, shown.lines, shown.path, shown.actions, shown.progress === null] : ['line', last, projects.length]);
+    const nextKey = JSON.stringify(shown ? [run?.phase, shown.title, shown.lines, shown.path, shown.actions, shown.progress === null] : ['line', last, projects.length, lastPrompt]);
     if (nextKey === key && node?.isConnected) {
       if (shown?.progress !== null && shown?.progress !== undefined) progress?.update({ value: Math.round(shown.progress * 100), label: shown.step ?? shown.title });
       return;

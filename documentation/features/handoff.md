@@ -63,7 +63,8 @@ project's folder is in its tooltip. Every word from the record, the service or t
 
 The handoff record remembers whether the coding chat got the prompt (`promptSent` in the sheet's view: true, false
 when the host made the chat but left it empty, or empty for a ZIP or a handoff recorded before this was kept), so the
-line never says a chat was handed off when it never got the prompt.
+line never says a chat was handed off when it never got the prompt. When it did not, the line reads "Prompt not
+sent · **Open chat** · **Copy prompt**" (the prompt copied is the sheet's default one), until a screen changes.
 
 ## Work Status in the coding chat
 The coding chat's Work Status lists the design with **Open**, so it opens in the rail from there (the service ranks a

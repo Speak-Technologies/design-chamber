@@ -9,6 +9,7 @@ import {
   addNotice,
   addOffReason,
   addingLine,
+  capturedSince,
   dragHasFiles,
   newestFirst,
   noteChanged,
@@ -157,7 +158,11 @@ test('the result says what went in and names each file that did not', () => {
   assert.equal(addNotice({ added: [ref('a.png')], refused: [], failed: [], clipped: 0, stopped: false }).title, 'Added 1 reference');
   const some = addNotice({ added, refused: [{ name: 'deck.pptx', reason: 'Save the deck as PDF first, then add it.' }], failed: [], clipped: 0, stopped: false });
   assert.equal(some.tone, 'warning');
-  assert.deepEqual(some.lines, ['Save the deck as PDF first, then add it.']);
+  assert.deepEqual(some.lines, ['deck.pptx: Save the deck as PDF first, then add it.']);
+  // A reason that already names its file is not given the name twice.
+  assert.deepEqual(addNotice({ added, refused: [{ name: 'x.docx', reason: 'x.docx isn\'t a picture.' }], failed: [], clipped: 0, stopped: false }).lines, ['x.docx isn\'t a picture.']);
+  const two = addNotice({ added, refused: [{ name: 'a.pptx', reason: 'Save the deck as PDF first, then add it.' }, { name: 'b.key', reason: 'Save the deck as PDF first, then add it.' }], failed: [], clipped: 0, stopped: false });
+  assert.deepEqual(two.lines, ['a.pptx: Save the deck as PDF first, then add it.', 'b.key: Save the deck as PDF first, then add it.']);
   const none = addNotice({ added: [], refused: [{ name: 'x.docx', reason: 'x.docx isn\'t a picture.' }], failed: [], clipped: 0, stopped: false });
   assert.equal(none.tone, 'error');
   assert.equal(none.title, 'Nothing was added');
@@ -189,4 +194,16 @@ test('Add and Capture go off at the 50 file limit, counting the files past what 
   assert.equal(addOffReason(49, 0), null);
   assert.match(addOffReason(50, 0) ?? '', /already has 50 references/);
   assert.match(addOffReason(50, 3) ?? '', /already has 50 references/);
+  // The files past the list count too: 40 shown and 10 more is a full folder, 40 and 9 is not.
+  assert.match(addOffReason(40, 10) ?? '', /already has 50 references/);
+  assert.equal(addOffReason(40, 9), null);
+});
+
+test('a capture at several sizes names every picture it saved, and none from before', () => {
+  const shot = (name: string, capturedAt: string): ReferenceView => ref(name, { source: { url: 'https://example.com', capturedAt, width: 1280 } });
+  const refs = [shot('old.png', '2026-12-19T09:00:00.000Z'), shot('example.com-laptop.png', '2026-12-19T10:00:01.000Z'), shot('example.com-phone.png', '2026-12-19T10:00:02.000Z'), ref('logo.png')];
+  assert.deepEqual(capturedSince(refs, '2026-12-19T10:00:00.000Z'), ['example.com-laptop.png', 'example.com-phone.png']);
+  const text = tellAgentText(refs, new Set(capturedSince(refs, '2026-12-19T10:00:00.000Z')));
+  assert.ok(text?.includes('example.com-laptop.png') && text.includes('example.com-phone.png'), text ?? '');
+  assert.ok(!text?.includes('old.png') && !text?.includes('logo.png'), text ?? '');
 });

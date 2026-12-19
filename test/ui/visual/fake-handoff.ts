@@ -18,7 +18,7 @@ export type FakeHandoff = {
   /** Test hooks (shoot.mjs reaches them through `window.__dcFake.handoff`). */
   hooks: {
     /** A design was handed off before: to this project, with this chat; `changed` names screens changed since. */
-    seed: (slug: string, record: { projectDirectory: string | null; sessionId: string | null; changed?: string[] }) => void;
+    seed: (slug: string, record: { projectDirectory: string | null; sessionId: string | null; changed?: string[]; promptSent?: boolean | null }) => void;
     /** Extra rows under "Before you hand off" (checks, agent working and the like the fake does not work out). */
     warn: (slug: string, warnings: HandoffWarning[]) => void;
     /** The chats recorded, oldest first. */
@@ -34,7 +34,7 @@ export const createFakeHandoff = (deps: {
   job: (id: string) => ExportJobView | null;
   chrome: () => boolean;
 }): FakeHandoff => {
-  const records = new Map<string, { at: string; projectDirectory: string | null; sessionId: string | null; changed: string[] }>();
+  const records = new Map<string, { at: string; projectDirectory: string | null; sessionId: string | null; changed: string[]; promptSent: boolean | null }>();
   const extra = new Map<string, HandoffWarning[]>();
   const started: HandoffStartedBody[] = [];
 
@@ -52,7 +52,7 @@ export const createFakeHandoff = (deps: {
     const record = records.get(slug) ?? null;
     const kept = design.screens.filter((screen) => screen.direction === undefined);
     const changes = record === null ? null : kept.map((screen) => ({ screen: screen.title, state: record.changed.includes(screen.title) ? ('changed' as const) : ('unchanged' as const) }));
-    const last: HandoffRecordView | null = record === null ? null : { at: record.at, projectDirectory: record.projectDirectory, sessionId: record.sessionId, changedSince: record.changed.length > 0 };
+    const last: HandoffRecordView | null = record === null ? null : { at: record.at, projectDirectory: record.projectDirectory, sessionId: record.sessionId, promptSent: record.promptSent, changedSince: record.changed.length > 0 };
     // As the service: the prompt names the screens to update when any changed since the last handoff.
     const changedScreens = changes !== null && changes.some((change) => change.state !== 'unchanged') ? changes.filter((change) => change.state !== 'unchanged').map((change) => change.screen) : null;
     return {
@@ -74,13 +74,13 @@ export const createFakeHandoff = (deps: {
         const job = deps.job(body.jobId);
         if (job === null || job.slug !== slug || job.kind !== 'handoff' || job.state !== 'done') throw new ServiceError('not-found', "That handoff isn't there any more. Hand off again.");
         started.push({ ...body });
-        records.set(slug, { at: new Date().toISOString(), projectDirectory: body.projectDirectory, sessionId: body.sessionId, changed: [] });
+        records.set(slug, { at: new Date().toISOString(), projectDirectory: body.projectDirectory, sessionId: body.sessionId, changed: [], promptSent: body.promptSent === false ? false : true });
         return view(slug);
       },
     },
     hooks: {
       seed: (slug, record) => {
-        records.set(slug, { at: new Date(Date.now() - 3 * 3600_000).toISOString(), projectDirectory: record.projectDirectory, sessionId: record.sessionId, changed: record.changed ?? [] });
+        records.set(slug, { at: new Date(Date.now() - 3 * 3600_000).toISOString(), projectDirectory: record.projectDirectory, sessionId: record.sessionId, changed: record.changed ?? [], promptSent: record.promptSent === undefined ? (record.sessionId === null ? null : true) : record.promptSent });
       },
       warn: (slug, warnings) => {
         extra.set(slug, warnings);

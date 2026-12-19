@@ -31,6 +31,10 @@
  * switch repaints them with no script. On :root so a menu or toast mounted on the body gets them too.
  */
 :root {
+  /* The layers that stack over the viewer: a sheet or drawer, the file drop layer (it must show over an open sheet), then menus. */
+  --dc-z-sheet: 60;
+  --dc-z-drop: 70;
+  --dc-z-popup: 200;
   --dc-warning-text: color-mix(in srgb, var(--oc-warning-text) 75%, var(--oc-fg));
   --dc-success-text: color-mix(in srgb, var(--oc-success-text) 75%, var(--oc-fg));
   --dc-error-text: color-mix(in srgb, var(--oc-error-text) 75%, var(--oc-fg));
@@ -264,7 +268,7 @@ body {
 /* Two classes: the kit's own .oc-sdk-popup (z-index 50) is injected after this file, so a menu opened from inside a sheet
    (the Versions dock's ⋯) would sit under it. */
 .oc-sdk-popup.dc-popup {
-  z-index: 200;
+  z-index: var(--dc-z-popup);
 }
 
 /* ------------------------------------------------------------------ sheets and dialogs */
@@ -272,7 +276,7 @@ body {
 .dc-sheet {
   position: absolute;
   inset: 0;
-  z-index: 60;
+  z-index: var(--dc-z-sheet);
   display: flex;
 }
 .dc-sheet-scrim {
@@ -8745,7 +8749,7 @@ button.dc-sp-value:focus-visible {
 .dc-refdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--dc-z-drop);
   display: flex;
   align-items: center;
   justify-content: center;

@@ -165,10 +165,38 @@ export const run = async (helpers) => {
     check(((await t2(`${SHEET} .dc-handoff-only`)) ?? '').length > 0, `${tag}: with what changed (${await t2(`${SHEET} .dc-handoff-only`)})`);
     await p2.shot(`${tag}-8-only-changed`);
 
+    // ---- 5b. the host made the chat but left it empty (record promptSent false): the line never says "Handed off"
+    const emptyChat = async () => {
+      const p3 = phone
+        ? await openPage({ ...PHONE, surface: 'page', theme, label: `${tag}-empty-chat` })
+        : await openPage({ width, height: page ? 900 : 780, surface: page ? 'page' : 'panel', theme, label: `${tag}-empty-chat` });
+      await p3.waitFor('return !!doc.querySelector(".dc-app")', 'the app to mount');
+      await listReady(p3);
+      await thumbsReady(p3);
+      if (phone) await p3.waitFor('return doc.querySelector(".dc-app")?.dataset.variant === "phone-page"', 'the phone layout');
+      await p3.guest(`win.__dcFake.handoff.seed('${SLUG}', { projectDirectory: ${q(PROJECT)}, sessionId: 'ses_empty', promptSent: false })`);
+      await p3.click(page ? `.dc-card[data-slug="${SLUG}"] .dc-card-main` : `.dc-row[data-slug="${SLUG}"] .dc-row-main`);
+      await wallReady(p3, page ? 6 : 1);
+      await p3.settle(400);
+      const t3 = (selector) => p3.guest(`return doc.querySelector(${q(selector)})?.textContent?.trim() ?? null`);
+      await checkSoon(async () => (await t3('.dc-handoff-strip-text')) === 'Prompt not sent', `${tag}: an empty chat reads "Prompt not sent" (${await t3('.dc-handoff-strip-text')})`);
+      check(!(((await t3('.dc-handoff-strip')) ?? '').includes('Handed off')), `${tag}: and never "Handed off"`);
+      const labels = await p3.guest(`return [...doc.querySelectorAll('.dc-handoff-strip .oc-sdk-btn')].map((n) => n.textContent.trim()).join('|')`);
+      check(labels === 'Open chat|Copy prompt', `${tag}: with Open chat and Copy prompt (${labels})`);
+      const rows = await p3.guest(`const strip = doc.querySelector('.dc-handoff-strip'); const buttons = [...strip.querySelectorAll('.oc-sdk-btn')]; const tops = new Set(buttons.map((n) => Math.round(n.getBoundingClientRect().top))); return { oneLine: tops.size === 1 && strip.getBoundingClientRect().height < buttons[0].getBoundingClientRect().height + 16, overflow: strip.scrollWidth > strip.clientWidth + 1 }`);
+      check(!rows.overflow && rows.oneLine, `${tag}: the line stays on one line, nothing overflows (${JSON.stringify(rows)})`);
+      await p3.shot(`${tag}-6b-empty-chat`);
+      await p3.click('.dc-handoff-strip .oc-sdk-btn', { text: 'Copy prompt' });
+      await checkSoon(async () => (await p3.host('window.__host.clipboard.length')) > 0, `${tag}: Copy prompt copies the prompt`);
+      await p3.close();
+      await sleep(100);
+    };
+
     if (!full) {
       await p2.key('Escape', { focus: `${SHEET} .dc-sheet-panel` });
       await p2.close();
       await sleep(100);
+      await emptyChat();
       continue;
     }
 
@@ -256,5 +284,6 @@ export const run = async (helpers) => {
     await p2.guest("win.__dcFake.exports.setChrome('C:\\\\Program Files\\\\Google\\\\Chrome\\\\Application\\\\chrome.exe')");
     await p2.close();
     await sleep(100);
+    await emptyChat();
   }
 };

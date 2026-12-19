@@ -12,7 +12,7 @@ import { isServiceError, toServiceError, type ServiceClient } from '../../guest/
 import { errorText } from '../components/dom.ts';
 import { shownName, type QueuedFile } from '../model/attach-model.ts';
 import { createListeners } from '../model/listeners.ts';
-import { addNotice, heldOf, noteToSend, planAdd, REFS_COPY, UNDO_GONE, type AddNotice, type AddResult } from '../model/references-model.ts';
+import { addNotice, capturedSince, heldOf, noteToSend, planAdd, REFS_COPY, UNDO_GONE, type AddNotice, type AddResult } from '../model/references-model.ts';
 
 export type RefsReady = { kind: 'ready'; references: ReferenceView[]; more: number; bytes: number; folder: string };
 export type RefsLoad = { kind: 'loading' } | RefsReady | { kind: 'error'; message: string; previous: RefsReady | null } | { kind: 'gone' };
@@ -68,6 +68,8 @@ export type ReferencesController = {
   recent: () => ReadonlySet<string>;
   /** A capture job saved these references (the change event also refreshes, but the names make "Tell the agent" exact). */
   noteAdded: (names: readonly string[]) => void;
+  /** A capture that began at `since` ended: read the folder, then note every picture it saved (a capture at several sizes saves several). */
+  noteCaptured: (since: string) => Promise<void>;
   dispose: () => void;
 };
 
@@ -297,6 +299,11 @@ export const createReferencesController = (options: RefsOptions): ReferencesCont
     recent: () => recent,
     noteAdded: (names) => {
       for (const name of names) recent.add(name);
+    },
+    noteCaptured: async (since) => {
+      await refresh(true);
+      const ready = lastReady();
+      if (ready !== null) for (const name of capturedSince(ready.references, since)) recent.add(name);
     },
     dispose: () => {
       disposed = true;

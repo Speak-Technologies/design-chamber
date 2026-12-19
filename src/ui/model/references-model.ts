@@ -12,7 +12,6 @@ import { clip, oneLine } from '../../shared/agent/context.ts';
 import { stripDisplayControls } from '../../shared/display-text.ts';
 import { REFERENCE_NOTE_MAX, REFERENCE_UNDO_MS, REFERENCES_BYTES_MAX, REFERENCES_FILES_MAX } from '../../shared/limits.ts';
 import { filesPhrase, formatBytes, overCapacity, queuedFile, shownName, toAdd, type Capacity, type QueuedFile } from './attach-model.ts';
-import type { MenuEntry } from '../components/kit.ts';
 
 // ---------------------------------------------------------------- words
 
@@ -106,6 +105,10 @@ export const noteCounter = (text: string): { text: string; near: boolean } => {
 /** A note changed from what the service has (an edit that has not been saved yet). */
 export const noteChanged = (typed: string, saved: string): boolean => noteToSend(typed) !== saved.trim();
 
+/** Names of the references a capture made: every one whose capture time is at or after the job's start (a capture at several sizes saves several). */
+export const capturedSince = (references: readonly ReferenceView[], since: string): string[] =>
+  references.filter((reference) => reference.source !== null && reference.source.capturedAt >= since).map((reference) => reference.name);
+
 // ---------------------------------------------------------------- Tell the agent
 
 const TELL_NAMES_MAX = 6;
@@ -144,8 +147,13 @@ export const EMPTY_DROP = 'Nothing was added. Drop files, not folders.';
 
 /** The drop layer lets go this long after the last drag-over (the browser sends one about every 50 ms while a drag is over it). */
 export const DROP_LAYER_IDLE_MS = 700;
-/** The layer raised by a drag over a design frame, which never reaches this document, waits this long for its first drag-over. */
-export const DROP_LAYER_FIRST_MS = 2500;
+/**
+ * The layer raised by a drag over a design frame (which never reaches this document) waits this long for this document's
+ * own drag-enter or drag-over to prove a real drag is under it. A design can post the same message with no drag at all,
+ * so an unproven layer goes away after this, and frame messages are ignored for `DROP_LAYER_COOLDOWN_MS` after that.
+ */
+export const DROP_LAYER_FIRST_MS = 1000;
+export const DROP_LAYER_COOLDOWN_MS = 5000;
 
 /** At most this many files in one drop or paste; past it the rest wait for a second one (a whole folder must not freeze the viewer). */
 export const ADD_BATCH_MAX = 100;
@@ -182,7 +190,8 @@ export type AddNotice = { tone: 'success' | 'warning' | 'error'; title: string; 
 /** What the quiet notice says when an add ends: one title, one line per file that did not go in. */
 export const addNotice = (result: AddResult): AddNotice => {
   const bad = [...result.refused, ...result.failed];
-  const lines = bad.slice(0, 4).map((one) => one.reason);
+  // Most reasons start with the file's name; the deck one does not, so a line that leaves it out gets "<name>: " in front.
+  const lines = bad.slice(0, 4).map((one) => (one.name === '' || one.reason.includes(one.name) ? one.reason : `${one.name}: ${one.reason}`));
   if (bad.length > 4) lines.push(`and ${bad.length - 4} more didn’t go in.`);
   if (result.clipped > 0) lines.push(`Only the first ${ADD_BATCH_MAX} files were taken. Add the rest in a second go.`);
   if (result.added.length === 0) return { tone: 'error', title: result.stopped ? 'Stopped before anything was added' : 'Nothing was added', lines };
@@ -206,9 +215,6 @@ export const undoOpen = (removedAt: number, now: number): boolean => undoLeftMs(
 export const UNDO_GONE = 'That can’t be undone any more.';
 
 // ---------------------------------------------------------------- the menus
-
-/** The References entry in the rail's ⋯ menu and the page's drawer toggles: id `references`. */
-export const referencesMenuEntry = (count: number): MenuEntry => ({ id: 'references', label: referencesLabel(count) });
 
 /** Why Add files and Capture are off while the folder is full; null when there is room. */
 export const addOffReason = (count: number, more: number): string | null =>

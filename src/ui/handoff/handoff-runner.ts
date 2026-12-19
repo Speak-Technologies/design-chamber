@@ -9,7 +9,7 @@ import { startHandoffChat } from '../../guest/handoff-chat.ts';
 import type { ExportJobBody } from '../../shared/api.ts';
 import { client, guestHost, host } from '../guest.ts';
 import { errorText } from '../components/dom.ts';
-import { afterPoll, plainLine, runToast, type RunMode, type RunState } from '../model/handoff-model.ts';
+import { afterPoll, phaseAfterStart, plainLine, runToast, type RunMode, type RunState } from '../model/handoff-model.ts';
 import { cancelExport, markSeen, recheck, startExport, trackedJob, watchExports } from '../export/export-jobs.ts';
 
 type Entry = { run: RunState; title: string; stopWatch: (() => void) | null };
@@ -62,7 +62,7 @@ const startChat = async (slug: string): Promise<void> => {
       { slug, jobId: run.jobId ?? '', title: entry.title, prompt: run.prompt, projectDirectory: run.projectDirectory ?? '' },
     );
     // Anything but `sent` is a chat that exists but is empty: never "Started" (QA note on WP-I).
-    entry.run = { ...entry.run, phase: result.sent === 'sent' ? 'started' : 'not-sent', sessionId: result.sessionId, recorded: result.view !== null };
+    entry.run = { ...entry.run, phase: phaseAfterStart(result.sent), sessionId: result.sessionId, recorded: result.view !== null };
   } catch (error) {
     entry.run = { ...entry.run, phase: 'start-failed', error: plainLine(errorText(error), 400) };
   }

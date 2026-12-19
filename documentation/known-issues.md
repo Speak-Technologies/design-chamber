@@ -181,39 +181,3 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** cosmetic; nothing overlaps or is hidden.
 **Fix prompt:**
 > In `src/guest/camera.ts`, give the line gap inside a wrapped row group (and direction grid) the same label room the header gap reserves, in world units scaled like `spaceGroupRows` does. Update `test/guest/camera.test.ts` for the new y positions and keep `wall-picture.ts` in step if it mirrors the gap. Run `npm run check` and the row-marks visual scenario.
-
-### KI-53: On the rail and a phone the drop layer sits under an open sheet
-🟣 Minor · found 2026-12-19 · `src/ui/references/intake.ts:35` · owner: ui-ux-developer
-**What:** the drop layer is appended to the viewer host when the view mounts and has the same `z-index` (60) as `.dc-sheet`, so any sheet opened later (the References drawer, Comments, Versions, an export or handoff dialog) paints over it. The layer is still "shown" (`hidden` is false), so a drop on the sheet still adds the files. Seen in `rail-320-dark-references-2-drop-layer.png` and `phone-390-dark-references-2-drop-layer.png` of the references scenario: no layer while the harness check "a drag with files raises the drop layer" passes, because it tests `display`, not what is on top.
-**Who:** the OpenChamber user on the rail or a phone · **Seen:** visible (no "Drop to add as references to <design>" while dragging)
-**Happens:** drag files over the rail while the References drawer (the natural place to drop) or another full sheet is open · common on the rail · **Effect:** no feedback during the drag; the drop still works and the drawer's result says what went in
-**Why not fixed now:** the files still land; only the feedback is missing.
-**Fix prompt:**
-> In `src/ui/styles.css`, give `.dc-refdrop` a z-index above `.dc-sheet` (60) and below the popups (200), or append the layer again on `show()` so it is last in the host. Then make the references scenario's drop-layer check test what is on top (`doc.elementFromPoint` at the layer card's centre is inside `.dc-refdrop`) at rail 320 with the drawer open. Run `npm run check` and `node test/ui/visual/shoot.mjs references --out <scratch>`.
-
-### KI-54: A refused deck is not named in the add result
-🟣 Minor · found 2026-12-19 · `src/ui/model/references-model.ts:185` · owner: ui-ux-developer
-**What:** `addNotice` lists each refused file by its reason only. Every reason names its file except the deck one, "Save the deck as PDF first, then add it.", so the line does not say which file was left out (see `page-1400-dark-references-3-listed.png`). The spec's Refused state is "Named with its reason".
-**Who:** the OpenChamber user · **Seen:** visible
-**Happens:** drop or pick several files including a `.pptx`, `.ppt` or `.key` · edge case · **Effect:** the user has to work out which file was the deck; with two decks, which ones
-**Why not fixed now:** with one deck in the drop it is obvious.
-**Fix prompt:**
-> In `src/ui/model/references-model.ts` `addNotice` (and the attach dialog's list if it shares the sentence), prefix a reason that does not already contain the file's shown name with "<name>: ". Add a case to `test/ui/references-model.test.ts` with a deck and a Word file. Run `npm run check`.
-
-### KI-55: An add's result notice is replaced at once while a capture runs
-🟣 Minor · found 2026-12-19 · `src/ui/wall/feature-references.ts:117` · owner: ui-ux-developer
-**What:** `paintNotice` shows the add result, then calls `controller.dismissResult()`, which emits synchronously and runs `paintNotice` again; with a capture of this design queued or running, that nested call shows the capture notice in the same `references` slot, so the add result (which files were refused) is gone before it is seen, and it was already dismissed so the drawer does not show it either.
-**Who:** the OpenChamber user · **Seen:** visible (the result never shows)
-**Happens:** start a capture, close the drawer, then drop or paste files while it runs · rare · **Effect:** refused files are not reported; the added ones show up in the drawer
-**Why not fixed now:** rare combination; nothing is lost on disk.
-**Fix prompt:**
-> In `src/ui/wall/feature-references.ts`, dismiss the result without re-entering `paintNotice` (for example set a local flag around `controller.dismissResult()` and return early from nested calls), or keep the add result in its own transient id so a running capture does not replace it. Run `npm run check` and the references and capture visual scenarios.
-
-### KI-56: Tell the agent after a capture at several sizes names only the first picture
-🟣 Minor · found 2026-12-19 · `src/ui/capture/capture-sheet.ts:281` · owner: ui-ux-developer
-**What:** a capture job's `result.path` is the first saved reference only (`src/service/capture/run.ts:643`), and the capture panel and notice pass just that name to `noteAdded`, so "Tell the agent" says "I added references: example.com-laptop.png." and leaves out the other sizes.
-**Who:** the OpenChamber user, then the agent · **Seen:** visible in the ask bar
-**Happens:** "One for each size of this design" on a design with two or more widths, then Tell the agent · edge case · **Effect:** the sentence names one picture; the next message's references block still lists all of them
-**Why not fixed now:** the agent is told about every file by the references block anyway.
-**Fix prompt:**
-> Either have the capture job report every saved name (a `names` field on the result, backend-developer) or, in the UI, after a capture ends refresh the list and add every reference whose `source.capturedAt` is from this job to `recent`. Add a model test for the multi-size sentence. Run `npm run check`.

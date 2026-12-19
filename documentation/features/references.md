@@ -123,8 +123,13 @@ at a time.
   ("470 of 500"); Escape puts back what was saved. Words typed while a save is on its way stay in the box.
 - **Add files…** opens the browser's file picker. **Dropping files on the viewer** (anywhere on it, also over a design's
   frame) shows a layer, "Drop to add as references to <design>", and adding them is the whole step. **Pasting a picture**
-  (Ctrl or Cmd V, nothing typed in a field) adds it as `pasted-<date>-<time>.png`; pasted text does nothing. A drop or
-  paste works with the drawer closed: the result shows as a quiet notice.
+  (Ctrl or Cmd V, nothing typed in a field) adds it as `pasted-<date>-<time>.png`; pasted text does nothing. Text pasted
+  into the ask bar, a note or a comment box is always that field's own, even when the clipboard also holds a picture
+  (cells copied from a sheet); a picture alone is still added. A drop or paste works with the drawer closed: the result shows as a quiet notice. The drop layer
+  paints over an open drawer, goes away on Esc or the first pointer move, and a layer raised by a design's own message (a
+  design can send one with no drag) is dropped after a second unless a real drag shows up, then such messages are ignored
+  for five seconds.
+- A capture at several sizes saves one picture per size; "Tell the agent" names every one of them.
 - **What the answer says:** "Added 3 references", then a line for each file refused with the sentences above (a deck, a
   wrong type, too large, past 50 files). The files that were fine are in. A refusal never loses the rest. If the whole
   request fails, the message says so and nothing was added.

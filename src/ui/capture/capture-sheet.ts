@@ -18,8 +18,8 @@ import type { TrackedState } from '../model/export-sheet-model.ts';
 export type CaptureOptions = {
   slug: string;
   viewports: () => readonly Viewport[];
-  /** Called when a capture finished and saved a picture, with its name (the reference list refreshes by its own change event). */
-  onAdded: (names: string[]) => void;
+  /** A capture was saved: the job's start time (service clock), so the caller can name every picture it made, and the first name. */
+  onAdded: (since: string, firstName: string | null) => void;
   /** The drawer shows "Show references" after a capture; this is its action. */
   onShowList: () => void;
   /** Opened or closed, or the job moved on: the drawer repaints what depends on it (the disabled Add button). */
@@ -278,8 +278,7 @@ export const mountCapture = (options: CaptureOptions): CaptureHandle => {
       if (step === 'job') paintJob();
       if (tracked.job.state === 'done' && !reported) {
         reported = true;
-        const name = tracked.job.result?.path ?? null;
-        options.onAdded(name === null ? [] : [name]);
+        options.onAdded(tracked.job.started, tracked.job.result?.path ?? null);
       }
       options.onChange();
     }),
