@@ -190,12 +190,3 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** not introduced by this round; the drawer panel and a mouse both cancel fine.
 **Fix prompt:**
 > In `src/ui/wall/feature-references.ts`, make the running-capture branch of `paintNotice` keep its banner and Cancel button between polls (build once per job id and state, then update the title, body and the button's disabled state in place, as `src/ui/capture/capture-sheet.ts` `paintJob` does with its `jobDom` key), and only call `showNotice` when the shape changes. Add a step to `test/ui/visual/scenarios/capture.mjs` that focuses the notice's Cancel capture, waits two polls and checks it still has focus. Run `npm run check` and `node test/ui/visual/shoot.mjs capture --out <scratch>`.
-
-### KI-58: "Copy prompt" on the handoff line copies the default prompt, not the one the user edited
-🟣 Minor · found 2026-12-19 · `src/ui/handoff/design-handoff.ts:150` · owner: ui-ux-developer
-**What:** when the coding chat was made but the prompt was not sent, the run panel's Copy prompt copies `run.prompt` (what the user wrote in the sheet), but once that panel is gone the line "Prompt not sent · Open chat · Copy prompt" copies `lastPrompt`, the service's default prompt from `GET /handoff`. Any instructions the user added are not in it.
-**Who:** the OpenChamber user · **Seen:** silent until they paste and read it
-**Happens:** edit the prompt in the Hand off sheet, Start with no model chosen (or a failed send), dismiss the run panel or reopen the design, then press Copy prompt on the line · rare · **Effect:** the pasted prompt lacks their edits
-**Why not fixed now:** rare; the run panel offers the right text first and the sheet can be reopened.
-**Fix prompt:**
-> In `src/ui/handoff/design-handoff.ts`, keep the prompt of the last run that ended `not-sent` for this design (from `runOf(slug)` while it exists, held in a module map by slug once it is dismissed) and have the line's Copy prompt use it, falling back to `lastPrompt` only when none is known (a fresh window). Add a case to `test/ui/handoff-model.test.ts` if the choice moves into a pure helper. Run `npm run check`.

@@ -19,7 +19,7 @@ would land on the computer, not the phone.
 
 A page design has no slides entry (slides are made from the screens of a canvas). Off, with the reason in the menu, when no browser is set in Settings ("Needs Chrome, Edge or Chromium. Choose one in
 Settings, Browser for thumbnails.") or the canvas has no screens yet. While an old version is on show the toolbar
-entries say "uses the current design". Download ZIP still works without a browser.
+entries say "uses the current design". Export ZIP still works without a browser.
 
 ## The sheet
 A dialog on the full-screen page; a sheet along the bottom in the rail, so the main button is in reach at 320 px. It opens already drawn (the last choices are laid over it only if they differ and nothing was touched), never on a
