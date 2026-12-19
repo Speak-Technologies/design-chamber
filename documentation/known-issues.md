@@ -181,3 +181,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** cosmetic; nothing overlaps or is hidden.
 **Fix prompt:**
 > In `src/guest/camera.ts`, give the line gap inside a wrapped row group (and direction grid) the same label room the header gap reserves, in world units scaled like `spaceGroupRows` does. Update `test/guest/camera.test.ts` for the new y positions and keep `wall-picture.ts` in step if it mirrors the gap. Run `npm run check` and the row-marks visual scenario.
+
+### KI-51: Ctrl+P (or Cmd+P) inside a design frame starts Present
+🟣 Minor · found 2026-12-19 · `src/ui/wall/frame-messages.ts:99` · owner: ui-ux-developer
+**What:** in Edit and Play the bridge forwards `p` and `P` with their modifiers (`src/guest/bridge/present.ts` `keyDecision` keeps the frame's default but still posts the key), and the wall's `key` handler calls `deps.shortcut(message.key, message.shift)` without looking at `message.ctrl` or `message.meta`, so `presentKey` in `input-controller.ts:113` starts Present. The wall's own keydown path drops modified keys first, so the same shortcut with focus on the wall does nothing.
+**Who:** the OpenChamber user · **Seen:** visible (the stage takes over the viewer)
+**Happens:** the user clicked inside a screen (Play, or Edit after a pick) and presses Ctrl+P or Cmd+P out of habit (print, or a host shortcut) · rare · **Effect:** Present starts unasked; Esc leaves it with the wall as it was
+**Why not fixed now:** one key press undoes it and nothing is lost.
+**Fix prompt:**
+> In `src/ui/wall/frame-messages.ts`, in the `key` case, ignore `p`/`P` when `message.ctrl` or `message.meta` is set (the simplest form: return before `deps.shortcut` when the key is `p` or `P` and a modifier is held), so a forwarded key starts Present only under the same rule as the wall's own keydown. Add a case to an existing wall test (or a small pure helper with a test) that a forwarded `{ key: 'p', ctrl: true }` does not call `onPresentKey` and `{ key: 'p' }` does. Run `npm run check`.
