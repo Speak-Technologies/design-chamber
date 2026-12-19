@@ -34,12 +34,12 @@ const savedTick = (): string => `<label id="dc-demo" class="sans" style="positio
 <script>(function(){var box=document.getElementById('dc-demo-box'),text=document.getElementById('dc-demo-text');function paint(){var on=localStorage.getItem('paid')==='1';box.checked=on;text.textContent=on?'Paid (kept for next time)':'Mark as paid';}paint();box.addEventListener('change',function(){try{localStorage.setItem('paid',box.checked?'1':'0');}catch(e){text.textContent='Could not keep this';return;}paint();});})();</script>`;
 
 /**
- * The same tick on a screen that has none of its own, and on Pricing a write made as the screen loads (scenarios/present-data.mjs).
+ * The same tick on a screen that has none of its own, and on Pricing a write made as the screen loads: it counts its loads in `pricing-loads` (scenarios/present-data.mjs).
  * Added to the served document by the fake backend when a scenario asked for it.
  */
 export const withPageDataDemo = (html: string, screen: string | undefined): string => {
   const tick = html.includes('id="dc-demo"') ? '' : savedTick();
-  const onLoad = screen === 'pricing' ? `<script>try{localStorage.setItem('visited-pricing','1');}catch(e){}</script>` : '';
+  const onLoad = screen === 'pricing' ? `<script>try{localStorage.setItem('pricing-loads',String(Number(localStorage.getItem('pricing-loads')||0)+1));}catch(e){}</script>` : '';
   return html.replace('</body>', `${tick}${onLoad}</body>`);
 };
 

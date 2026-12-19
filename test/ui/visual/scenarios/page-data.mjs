@@ -105,7 +105,7 @@ export const run = async (helpers) => {
     await p.click(`${MENU} [role=menuitem]`, { text: CLEAR });
     await checkSoon(() => visible(dialog), `${tag}: the confirm opens`);
     check((await text(`${dialog} .dc-sheet-title`)) === 'Clear saved page data for Invoice template?', `${tag}: it names the design ("${await text(`${dialog} .dc-sheet-title`)}")`);
-    check((await text(`${dialog} .dc-confirm-body`)) === "Ticks, toggles and filters this design saved will be reset. This can't be undone.", `${tag}: and says what resets`);
+    check((await text(`${dialog} .dc-confirm-body`)) === 'Ticks, toggles and filters this design saved will be reset. This can’t be undone.', `${tag}: and says what resets`);
     check(await p.guest(`const b = [...doc.querySelectorAll(${q(dialog + ' .dc-sheet-foot .oc-sdk-btn')})]; return b.length === 2 && b[0].textContent.trim() === 'Cancel' && b[1].textContent.trim() === 'Clear' && b[1].dataset.variant === 'destructive'`), `${tag}: Cancel, then Clear in the destructive style`);
     check(await noOverflow(), `${tag}: no horizontal overflow with the confirm open`);
     await p.shot(`${tag}-2-confirm`);
@@ -170,7 +170,7 @@ export const run = async (helpers) => {
     await liveFrameAnswers();
     await pressTick();
     await pressTick();
-    await checkSoon(async () => (await noticeTitles()).includes("This design tried to save more than 1 MB of page data. The extra wasn't saved."), `${tag}: the cap notice shows`, 9000);
+    await checkSoon(async () => (await noticeTitles()).includes('This design tried to save more than 1 MB of page data. The extra wasn’t saved.'), `${tag}: the cap notice shows`, 9000);
     check((await noticeTones()).split('|').includes('warning'), `${tag}: in the warning tone`);
     await p.shot(`${tag}-6-cap`);
     await p.clearRoutes();
@@ -184,7 +184,7 @@ export const run = async (helpers) => {
     await backToList();
     await p.route('GET /designs/:slug/page-state', { status: 500, body: { error: 'internal', message: 'The local service didn’t answer.' } });
     await openDesign(PAGE, 1);
-    await checkSoon(async () => (await noticeTitles()).includes("Page data can't be saved right now."), `${tag}: the "can't be saved" notice shows`, 9000);
+    await checkSoon(async () => (await noticeTitles()).includes('Page data can’t be saved right now.'), `${tag}: the "can't be saved" notice shows`, 9000);
     check((await noticeBody()) === 'Changes last until you close this design.', `${tag}: with what that means ("${await noticeBody()}")`);
     check((await noticeTones()).split('|').includes('warning'), `${tag}: in the warning tone`);
     const patchesBefore = await fake('patches()');

@@ -424,8 +424,11 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     syncStorage: (batch, exceptBoardId) => {
       // A frame that is still loading was seeded when its document was made; one on an old version has storage of its own.
       if (ctx.version !== null && !ctx.compare) return;
-      // The Present stage's spares too, so a screen that swaps in shows what the one before it just saved.
-      for (const board of [...boards.values(), ...boards.spares()]) {
+      // The Present stage counts the change: a `storage-sync` updates a frame's storage, not what the design has drawn from it,
+      // so a screen that is not on show is loaded again before it is (board-set.ts). Its boards get the sync all the same, so
+      // one that still saves on its way out writes over nothing newer.
+      boards.dataChanged(exceptBoardId);
+      for (const board of [...boards.values(), ...boards.offStage()]) {
         if (board.art.id !== exceptBoardId && board.main.state() === 'ready') board.main.post({ type: 'storage-sync', clear: batch.clear, changes: batch.changes });
       }
     },

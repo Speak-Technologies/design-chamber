@@ -27,6 +27,10 @@ design: Present only reads, plus the comments you add or edit from it.
   has not shown after 10 seconds shows "This screen took too long to show." with **Try again**. Held arrow keys go
   straight to the latest screen, nothing queues. The move is announced when it happens, not when the picture lands;
   the counter and the name in the bar follow the picture, so they never read ahead of what is on stage.
+- **A design that remembers its state stays right.** When the design saved page data (a tick, a chosen plan) after a
+  waiting screen was loaded, that screen is loaded again as it comes on stage, so it shows the data as it is now; the
+  old screen stays up meanwhile. A screen waiting out of sight cannot save anything until it is on stage. See
+  `saved-page-data.md`, "In Present".
 - **Entering is smooth.** Until the first screen is ready the stage is only its own ground (never the screen's white
   paper), the "Loading <screen>…" line shows only after 300 ms of waiting (a quick screen never flashes it), and the
   screen then fades in over 120 ms the way later ones do (none with reduced motion).

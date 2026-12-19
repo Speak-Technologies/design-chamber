@@ -28,7 +28,7 @@ export type FakePageState = {
     /** Another surface cleared the data: the data goes, `gen` moves on, a `page-state` event says so. */
     clearElsewhere: (slug: string) => void;
     /**
-     * Every screen of this canvas keeps the `paid` tick from now on, and its Pricing screen writes `visited-pricing` as it loads
+     * Every screen of this canvas keeps the `paid` tick from now on, and its Pricing screen counts its loads in `pricing-loads` as it loads
      * (a screen that changes the saved data by being opened). For Present with shared page data (scenarios/present-data.mjs).
      */
     demo: (slug: string) => void;

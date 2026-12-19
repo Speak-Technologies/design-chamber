@@ -185,7 +185,7 @@ export const run = async (helpers) => {
     check(await p.guest(`return doc.querySelector('${BOX} textarea').readOnly === true`), `${tag}: the words are read-only while sending`);
     check(await p.guest(`return doc.querySelector('${BOX} .oc-sdk-btn[data-emphasis=primary]').getAttribute('aria-busy') === 'true'`), `${tag}: the button shows it is busy`);
     await p.shot(`${tag}-5-new-sending`);
-    await checkSoon(async () => (await text(`${BOX} .dc-form-error`)) === "Couldn't send. The local service didn't answer. Your message is still here.", `${tag}: a failure says what happened and that the message is still there`);
+    await checkSoon(async () => (await text(`${BOX} .dc-form-error`)) === "Couldn’t send. The local service didn’t answer. Your message is still here.", `${tag}: a failure says what happened and that the message is still there`);
     check((await p.guest(`return doc.querySelector('${BOX} textarea').value`)) === words, `${tag}: the typed words are kept`);
     check(await p.guest(`return !doc.querySelector('${BOX} .oc-sdk-btn[data-emphasis=primary]').disabled`), `${tag}: Ask the agent is ready again`);
     await p.shot(`${tag}-5-new-failed`);

@@ -103,3 +103,23 @@ The rail and the full-screen page behave the same way, for pages and canvases al
     what is saved now, and this window's unsaved changes are dropped.
 - **Known gap.** A frame that is still loading when another frame saves has the data from the moment
   it started loading; it does not hear that one change. It matches again the next time it loads.
+  Present does not have this gap (below).
+
+## In Present
+Present shows one screen at a time and keeps the next and the previous loaded out of sight, so a
+move is instant. With saved page data two rules keep that honest:
+
+- **A screen never comes on stage with old data.** A design draws what it read when it loaded, so
+  a waiting screen that was loaded before the last save would show the old state (tick a plan on
+  Pricing, press Next, and Checkout would not know). When the saved data has changed since a waiting
+  screen was loaded, that screen is loaded again as it comes on stage, with the data as it is now.
+  The screen you were on stays up until the new one is ready, so the stage is never blank; the move
+  is just not instant that one time. Going back to a screen works the same way. The screen that
+  made the change itself is not loaded again: it already shows it.
+- **A screen that is not on stage cannot change the data.** Some screens save as they load (an
+  order screen that empties the cart). A screen waiting out of sight has not been reached yet, so
+  what it saves there is dropped, and it is loaded again when it comes on stage, where its save
+  counts. The screen that just left the stage can still finish a save it had started.
+
+Saves made in Present reach the wall behind it, and saves from the wall or another window reach
+Present, the same way as between any two frames.

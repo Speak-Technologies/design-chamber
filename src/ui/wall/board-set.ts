@@ -7,7 +7,9 @@
 //
 // The Present stage (`presentation: 'present'`) never blanks between screens: the screen that was on show stays over the
 // new one until that one is ready, then fades out (120 ms, none under reduced motion), and the next and previous screens
-// wait loaded out of sight, within the wall's live budget, so most moves swap at once.
+// wait loaded out of sight, within the wall's live budget, so most moves swap at once. A screen that waited while the design's
+// saved page data changed is loaded again as it comes on stage (the old one stays up meanwhile), and one that has never been
+// on stage cannot change that data (`../model/present-data-model.ts`).
 //
 // Phase 2 directions (§6.3): screens the agent marked as directions of another screen draw as one row,
 // Current first, all at one viewport, under a header ("Pricing · 3 directions", Show at, ⋯). The page
@@ -55,6 +57,7 @@ import {
 } from '../model/directions-model.ts';
 import { chevronSpots, flowMenuLabel, flowRowTitle, pausedLine, showAtForComment, stepLabel, stepMenuLabel } from '../model/flow-rows-model.ts';
 import { artboardLabel, viewportLabel } from '../model/format.ts';
+import { createStageData } from '../model/present-data-model.ts';
 import { PRESENT_HOLD_MS, PRESENT_READY_TIMEOUT_MS, PRESENT_SWAP_FADE_MS, PRESENT_TIMEOUT_ERROR, presentPreloadCount } from '../model/present-model.ts';
 import { memberMenuLabel, rowGroupTitle, rowMemberLabel, rowMenuLabel, rowPausedLine } from '../model/row-marks-model.ts';
 import { boardAt, labelWidth, liveBoards, type Point } from '../model/wall-model.ts';
@@ -120,6 +123,13 @@ export type BoardSet = BoardLookup & {
   queueSync: () => void;
   /** Present stage: the boards loaded beside the one on show (hidden, inert); a reload or a version change reaches them too. */
   spares: () => Board[];
+  /** Present stage: every board that is not the one on show (the old screen while it is held or fades, and the spares). */
+  offStage: () => Board[];
+  /**
+   * Present stage: a write was accepted into the design's saved page data. `writerId` is the board of this wall whose frame
+   * made it (null: another wall or window). Every other board now shows old data and is loaded again before it is on show.
+   */
+  dataChanged: (writerId: string | null) => void;
   dispose: () => void;
 };
 
@@ -164,8 +174,9 @@ const emptyPlan = (): WallPlan => ({ directions: { rows: new Map(), memberOf: ne
 /**
  * Present stage: what a board that is not the one on show (the screen fading out, a spare loading beside it) may still pass
  * on. Keys, swipes and activity are Present's own (a frame keeps focus for a moment while it leaves); `ready` only gets the
- * mode reply, and saved page data comes from a frame of the live design whichever board it is. Everything that acts on the
- * wall (a hit, a link, a wheel, a scroll, an external link) is the board on show's alone.
+ * mode reply, and a `storage-batch` is saved only from a document that has been on stage (`stageData.accepts`): the screen
+ * that just left may still finish a save, a spare loaded out of sight may not start one. Everything that acts on the wall (a
+ * hit, a link, a wheel, a scroll, an external link) is the board on show's alone.
  */
 const OFF_STAGE_MESSAGES: ReadonlySet<FrameToPageMessage['type']> = new Set(['ready', 'key', 'swipe', 'activity', 'storage-batch']);
 
@@ -209,6 +220,10 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
   let holdTimer: ReturnType<typeof setTimeout> | null = null;
   /** Boards fading out (`PRESENT_SWAP_FADE_MS`), with the timer that then parks them. */
   const fading = new Map<Board, ReturnType<typeof setTimeout>>();
+  /** Which stage boards show the saved page data as it is now, and which documents may write to it. */
+  const stageData = createStageData<Board>();
+  /** The document a board's frame holds right now, as its channel knows it ('' before the first one). */
+  const docOf = (board: Board): string => board.main.channel.identity.nonce;
 
   const values = (): IterableIterator<Board> => boards.values();
 
@@ -706,6 +721,8 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     main.channel.subscribe((message) => {
       if (ctx.disposed) return;
       if (ctx.present && boards.get(board.art.id) !== board && !OFF_STAGE_MESSAGES.has(message.type)) return;
+      // A screen that has not been on stage cannot change the saved page data; it is loaded again when it gets there.
+      if (ctx.present && message.type === 'storage-batch' && !stageData.accepts(board, docOf(board))) return;
       deps.onFrameMessage(board, message);
     });
     root.append(board.main.iframe, placeholder, overlayLayer);
@@ -1111,6 +1128,9 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
           back.tracker.setComments(back.screenId === (art.screen?.id ?? null) ? ctx.commentsOf(art) : []);
           pins.paint(back);
           boards.set(art.id, back);
+          // The saved page data changed while it waited (or it wrote out of sight): it shows old data, so it is loaded again
+          // with the data as it is now. The screen that just left stays over it until then (`settleSwap`).
+          if (stageData.promote(back, docOf(back)) === 'reload') void load(back);
         } else {
           const made = makeBoard(art);
           if (ctx.present) {
@@ -1155,6 +1175,8 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     // Pins belong to the artboard's own screen: none while play mode shows another one.
     board.tracker.setComments(board.screenId === (board.art.screen?.id ?? null) ? ctx.commentsOf(board.art) : []);
     paint(board);
+    // The document is made from the saved page data as it is now; a spare's is made out of sight.
+    if (ctx.present) stageData.loading(board, docOf(board), spares.get(board.art.id) !== board);
     const tasks = [board.main.load(board.screenId, ctx.compare ? null : ctx.version, file)];
     if (ctx.compare && ctx.version !== null) tasks.push(ensureCompare(board).load(board.screenId, ctx.version, file));
     else dropCompare(board);
@@ -1193,6 +1215,8 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     board.scroll = { x: 0, y: 0 };
     void load(board);
   };
+
+  const offStage = (): Board[] => [...(leaving === null ? [] : [leaving]), ...fading.keys(), ...spares.values()];
 
   return {
     values,
@@ -1273,6 +1297,12 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       requestAnimationFrame(syncLive);
     },
     spares: () => [...spares.values()],
+    offStage,
+    dataChanged: (writerId) => {
+      if (!ctx.present) return;
+      const writer = writerId === null ? undefined : (boards.get(writerId) ?? offStage().find((board) => board.art.id === writerId));
+      stageData.changed(writer ?? null);
+    },
     dispose: () => {
       for (const board of boards.values()) disposeBoard(board);
       boards.clear();

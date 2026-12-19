@@ -11,11 +11,13 @@
 // Like every Phase 2 feature it starts no write from a message of a design frame beyond its own `localStorage` batches, which the
 // service bounds (cap, one store per design). While an old version is on show nothing is read, written or cleared.
 
+import type { StorageBatch } from '../../guest/bridge/storage-shim.ts';
 import { createPageStateController, type PageStateController } from '../../guest/page-state.ts';
 import { banner, confirmDialog } from '../components/kit.ts';
 import { errorText, h } from '../components/dom.ts';
 import { client, feed } from '../guest.ts';
 import { CLEAR_DIALOG_BODY, CLEAR_DIALOG_CONFIRM, clearDialogTitle, clearFailureText, pageDataEntry, pageDataNotice, type PageDataEntry, type PageDataNoticeKind } from '../model/page-state-model.ts';
+import { storageSyncPlan } from '../model/present-data-model.ts';
 import { setSlotStorage } from '../model/slot-seed.ts';
 import type { NoticesHandle } from '../components/notices.ts';
 import type { FeatureMount } from './view-context.ts';
@@ -42,7 +44,8 @@ export type PageData = {
   mount: FeatureMount;
   /**
    * A second wall on the same design (the Present stage, Phase 3 AD-10) writes to the same store: its batches go to the one
-   * controller, which syncs the view's own frames. Returns the unsubscribe.
+   * controller, and every accepted write (its own, the view's, another window's) and every reload reaches it like the view's
+   * own wall. Returns the function that lets it go.
    */
   attachWall: (wall: WallHandle) => () => void;
   /** Flush what is unsaved and let go. Safe to call twice. */
@@ -55,6 +58,19 @@ export const createPageData = (options: PageDataOptions): PageData => {
   // The controller can speak (a failed load, after 2 s at most) before the view's notices exist: keep what it said.
   const waiting: PageDataNoticeKind[] = [];
   let disposed = false;
+  /** Walls on the same design beside the view's own (the Present stage). */
+  const extraWalls = new Set<WallHandle>();
+  /** The wall whose frame's write the controller is applying right now (it syncs the others before `apply` returns). */
+  let source: WallHandle | null = null;
+  const walls = (): WallHandle[] => [options.wall(), ...extraWalls];
+  const applyFrom = (wall: WallHandle) => (boardId: string, batch: StorageBatch): void => {
+    source = wall;
+    try {
+      controller.apply(boardId, batch);
+    } finally {
+      source = null;
+    }
+  };
 
   const show = (kind: PageDataNoticeKind): void => {
     if (!notices) {
@@ -69,9 +85,14 @@ export const createPageData = (options: PageDataOptions): PageData => {
     client,
     slug,
     onNotice: (notice) => show(notice.kind),
-    syncFrames: (batch, exceptBoard) => options.wall().syncStorage(batch, exceptBoard),
+    // The writer's board is skipped on its own wall only: the view and the stage hold boards with the same id.
+    syncFrames: (batch, exceptBoard) => {
+      for (const { wall, except } of storageSyncPlan(walls(), source, exceptBoard)) wall.syncStorage(batch, except);
+    },
     // Every live frame comes back through the frame slot, which reads the controller's data again (empty after a Clear).
-    reloadFrames: () => options.wall().reload(),
+    reloadFrames: () => {
+      for (const wall of walls()) wall.reload();
+    },
   });
   // The frame slot waits for this (the controller answers within its own timeout either way) and seeds each live frame from it.
   const forget = setSlotStorage(slug, { ready: controller.load(), init: controller.init });
@@ -101,13 +122,20 @@ export const createPageData = (options: PageDataOptions): PageData => {
     mount: (ctx) => {
       notices = ctx.notices;
       for (const kind of waiting.splice(0)) show(kind);
-      const stops = [ctx.wall.onStorageBatch((boardId, batch) => controller.apply(boardId, batch)), feed.subscribe((batch) => controller.applyChanges(batch))];
+      const stops = [ctx.wall.onStorageBatch(applyFrom(ctx.wall)), feed.subscribe((batch) => controller.applyChanges(batch))];
       return () => {
         for (const stop of stops) stop();
         notices = null;
       };
     },
-    attachWall: (wall) => wall.onStorageBatch((boardId, batch) => controller.apply(boardId, batch)),
+    attachWall: (wall) => {
+      extraWalls.add(wall);
+      const stop = wall.onStorageBatch(applyFrom(wall));
+      return () => {
+        stop();
+        extraWalls.delete(wall);
+      };
+    },
     dispose: () => {
       if (disposed) return;
       disposed = true;
