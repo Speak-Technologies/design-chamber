@@ -224,6 +224,10 @@ built in slices after it. The bar is the same: as close to Claude's native artif
   separate chat per data page, "Refresh: <title>". Each live query or address is approved once, word for word; any
   change asks again; rows from an unapproved query are held back. XLSX imports values only with a sheet picker (fall
   back to "Save as CSV first" if no safe reader exists).
+- Data (technical answers): Design Chamber may start the "Refresh: <title>" chats itself, which adds the
+  `sessionControl` permission with the live-source slice (every installed user approves the update once);
+  rows the agent writes while it builds a data page, before any approval, show on the page marked "Not approved for
+  refresh".
 - Whiteboard: the agent reads and edits the board as a JSON file; images and video play in place. The user's
   positions and sizes win on a clash, text, colour and deletions take the agent's later write, each clash listed with
   "Use mine". Embeds in two steps (built-in widgets first, agent-written apps later in a locked sandbox). Caps: 3,000
