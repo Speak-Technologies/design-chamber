@@ -234,8 +234,8 @@ built in slices after it. The bar is the same: as close to Claude's native artif
   items, 5 MB board file, pictures 20 MB, video 100 MB and 10 minutes, 250 MB media per board. The agent's drawings
   are vector illustrations with layers and a pinned style. First slice: the infinite board plus mind maps.
 - Whiteboard (technical answers): own drawing engine (tldraw's licence forbids production use without a paid key);
-  versions keep a board's pictures and video by reference, with the media files marked read-only on disks that cannot
-  hard-link; agent-written embeds do not ship until OpenChamber isolates embedded frames (built-in widgets ship); an
+  versions keep a board's pictures and video without copying them: clone where the disk can, else hard-link with the
+  media file marked read-only, else copy up to 100 MB, else keep by reference; agent-written embeds do not ship until OpenChamber isolates embedded frames (built-in widgets ship); an
   agent embed may read only a text summary of its board page, and only after the user ticks "Let this embed read the
   board".
 - An MIT-licensed library may be used for the whiteboard or charts if the architect shows it saves months (licence
