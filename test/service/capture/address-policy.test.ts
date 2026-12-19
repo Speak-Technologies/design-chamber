@@ -156,6 +156,33 @@ describe('classifyIp: IPv6 ranges, one test each', () => {
     publicIp('2606:4700:4700::1111');
     publicIp('[2a00:1450:4009:81f::200e]');
   });
+  test('only global unicast 2000::/3 is public: its edges, and everything outside it', () => {
+    publicIp('2000::');
+    publicIp('2000::1');
+    publicIp('3ffe:ffff:ffff:ffff:ffff:ffff:ffff:ffff');
+    publicIp('3fff:1000::'); // just past the 3fff::/20 documentation block
+    blocked('1fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff', 'reserved');
+    blocked('4000::', 'reserved');
+    blocked('4000::1', 'reserved');
+    blocked('1::1', 'reserved');
+    blocked('101::1', 'reserved'); // past 100::/64
+    blocked('64:ff9c::808:808', 'reserved'); // next to NAT64, not it
+    blocked('8000::1', 'reserved');
+    blocked('e000::1', 'reserved');
+    blocked('fbff:ffff::1', 'reserved'); // just below fc00::/7
+  });
+  test('IPv4 carried in IPv6 is judged by the IPv4, on either side of 2000::/3', () => {
+    // 6to4 sits inside 2000::/3: a private IPv4 inside is still refused, the range is not a pass.
+    blocked('2002:a00:1::', 'private network');
+    blocked('2002:6440:1::', 'shared carrier network');
+    blocked('2002:ffff:ffff::', 'broadcast');
+    publicIp('2002:5db8:d822::1');
+    // Mapped and NAT64 sit outside 2000::/3: a public IPv4 inside still passes.
+    publicIp('::ffff:93.184.216.34');
+    publicIp('64:ff9b::5db8:d822');
+    blocked('::ffff:100.64.0.1', 'shared carrier network');
+    blocked('64:ff9b::c0a8:101', 'private network');
+  });
   test('parseIpv6 handles a trailing dotted quad and rejects malformed text', () => {
     assert.deepEqual(parseIpv6('::ffff:1.2.3.4')?.slice(10), [0xff, 0xff, 1, 2, 3, 4]);
     assert.deepEqual(parseIpv6('1:2:3:4:5:6:7.8.9.10')?.slice(12), [7, 8, 9, 10]);

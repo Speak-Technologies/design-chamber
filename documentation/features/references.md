@@ -79,14 +79,26 @@ beside it. Spec: `documentation/specs/phase-3-technical.md` AD-17; owner decisio
   sentence naming the rule: private networks (10.x, 172.16 to 31, 192.168.x, fc00::/7), cloud metadata and link-local
   (169.254.x, fe80::/10), carrier-grade NAT, multicast, broadcast, `0.0.0.0`, reserved ranges, local names (`.local`,
   `.internal`, `.lan`, `.home.arpa`, `.corp`, `.intranet`), numeric spellings of any of these (decimal, hex, octal,
-  IPv4 inside IPv6), and anything that isn't `http:` or `https:` or has a user name or password in it.
+  IPv4 inside IPv6), and anything that isn't `http:` or `https:` or has a user name or password in it. For IPv6 only
+  global addresses (2000::/3) can pass, less its documentation and reserved blocks; an IPv6 address that carries an
+  IPv4 one (`::ffff:`, NAT64 `64:ff9b::`, 6to4 `2002::`) is judged by the IPv4 address inside.
 - **How it is kept to that:** the page loads in a separate headless browser on a fresh profile, deleted afterwards, with
   no cookies, downloads, pop-ups, extensions or permission prompts. That browser looks up no names itself; its only way
   out is a small proxy inside the service on `127.0.0.1`, for this job only. The proxy looks the name up once, checks
   every address it got (one private answer refuses the lot), and connects to the address it checked, so a name can't
   change its answer between the check and the connection. This holds for the page, every redirect and every file the
-  page asks for. A file from a private address is left out and the result says how many were. Limits: 20 seconds for
-  the whole job, 5 redirects (the sixth stops it: "Too many redirects."), 50 MB downloaded, 64 connections.
+  page asks for. A file from a private address is left out and the result says how many were. The proxy also only
+  connects to hosts the page asked for: the page's own, and every host the page, its frames (cross-site ones too) and
+  its workers requested, which the service sees through the browser's request interception. Chrome's own background
+  calls (network time, Google sign-in, search, Safe Browsing, autofill) are switched off by flags where a flag exists,
+  and refused by the proxy before any name lookup where none does, so a capture reaches only the page's hosts. The one
+  exception is a plain-http download of a certificate file (`.crt`, `.cer`, `.der`, `.p7c`, `.p7b`), which Chrome makes
+  itself when a site leaves out an intermediate certificate; it is still checked like any other address. A page's
+  WebSocket to another host is not seen by the interception, so it is refused. Limits: 20 seconds for the whole job, 5
+  redirects (the sixth stops it: "Too many redirects."), 50 MB downloaded, 64 connections.
+- **Leftovers:** the browser profile and the staging folder are removed when the job ends, however it ends. If the
+  service was stopped in the middle of a capture, it removes what that capture left (in the OS temp folder and in each
+  design's `.chamber/`) the next time it starts, once the folders are over 10 minutes old.
 - **What the user sees when it fails:** "Couldn't find <host>.", "<host> refused the connection.", "The site's
   certificate isn't valid, so it wasn't captured.", "Couldn't capture <address>: it took too long.", "<address> is a
   private network address (<rule>), so it can't be captured.", "The page was empty, so nothing was captured.", or the

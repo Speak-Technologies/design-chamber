@@ -10,6 +10,7 @@ import { describe, test, type TestContext } from 'node:test';
 import { OWN_ADDRESS_SENTENCE } from '../../../src/service/capture/address-policy.ts';
 import {
   closingResponseHead,
+  NOT_ASKED_SENTENCE,
   originRequestHead,
   parseAuthority,
   parseProxyRequest,
@@ -256,6 +257,33 @@ describe('egress proxy', () => {
     await h.proxy.close();
     await ended;
     await assert.rejects(send(h.port, 'GET http://public.test/ HTTP/1.1\r\n\r\n'));
+  });
+
+  test('a host the page never asked for is refused before any lookup; asked hosts and certificate files pass (KI-47)', async (t) => {
+    const site = await upstream(t);
+    const asked = new Set(['shop.test', 'cdn.test']);
+    const h = await proxyWith(t, () => ['93.184.216.34'], { '93.184.216.34': site.port }, { allowHost: (host) => asked.has(host) });
+    for (const request of ['CONNECT www.google.com:443 HTTP/1.1\r\n\r\n', 'GET http://clients2.google.com/time/1/current HTTP/1.1\r\n\r\n', 'GET http://ca.test/cert.crt HTTP/1.1\r\n\r\n'.replace('GET', 'POST'), 'CONNECT 93.184.216.34:443 HTTP/1.1\r\n\r\n']) {
+      const answer = await send(h.port, request);
+      assert.match(answer, /^HTTP\/1\.1 403/, request);
+      assert.ok(answer.toLowerCase().includes(`${PROXY_MARK_HEADER}: not-asked`), request);
+      assert.ok(answer.includes(NOT_ASKED_SENTENCE), request);
+    }
+    assert.deepEqual(h.lookups, [], 'no name the page never asked for is looked up');
+    assert.equal(h.connects.length, 0);
+    // The browser's own traffic is not the page's: no event (it never reads as a left-out file).
+    assert.deepEqual(h.proxy.events(), []);
+
+    assert.match(await send(h.port, 'GET http://Shop.test./a HTTP/1.1\r\n\r\n'), /^HTTP\/1\.1 200/, 'an asked host, in another spelling');
+    const { reply, socket } = await tunnel(h.port, 'cdn.test:443');
+    socket.destroy();
+    assert.match(reply, /^HTTP\/1\.1 200 Connection Established/);
+    // Chrome fetches a missing intermediate certificate itself (AIA): a plain GET for a certificate file passes, still judged.
+    for (const file of ['/r3.crt', '/ca.cer?x=1', '/i.der', '/chain.p7c', '/b.P7B']) assert.match(await send(h.port, `GET http://ca.test${file} HTTP/1.1\r\n\r\n`), /^HTTP\/1\.1 200/, file);
+    assert.deepEqual([...new Set(h.lookups)].sort(), ['ca.test', 'cdn.test', 'shop.test']);
+    const privateCa = await proxyWith(t, () => ['10.0.0.5'], {}, { allowHost: () => false });
+    assert.match(await send(privateCa.port, 'GET http://ca.test/r3.crt HTTP/1.1\r\n\r\n'), /^HTTP\/1\.1 403[^]*private network/);
+    assert.equal(privateCa.connects.length, 0);
   });
 
   test('an abort signal closes the proxy', async (t) => {

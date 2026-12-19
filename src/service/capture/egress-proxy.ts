@@ -11,6 +11,12 @@
 // 4. connects to an address it judged, by IP, so the address checked is the address used: no
 //    second lookup anywhere, no rebinding window.
 //
+// Before step 2, a host the capture's pages never asked for is refused without a lookup
+// (`allowHost`, fed by the job from the browser's own request interception): Chrome's background
+// traffic (time, sign-in, search, Safe Browsing, autofill) never leaves, whatever its flags miss.
+// A plain-http GET for a certificate file passes that gate, since Chrome fetches a missing
+// intermediate certificate (AIA) itself, outside any page; it is still judged by the policy.
+//
 // TLS stays end to end (Chrome checks the certificate against the host name). Plain http requests
 // are rewritten to origin form with `Connection: close`. The proxy listens on 127.0.0.1 only, for
 // one capture job, and closes every socket when the job ends. Caps: concurrent connections, total
@@ -29,7 +35,7 @@ export type Lookup = (host: string) => Promise<LookupAnswer[]>;
 /** Open a TCP connection to an address the policy passed. Test seam: production connects by IP. */
 export type Connect = (address: string, port: number) => Socket;
 
-export type ProxyFailure = 'blocked' | 'not-found' | 'refused' | 'timeout' | 'limit' | 'bad-request';
+export type ProxyFailure = 'blocked' | 'not-asked' | 'not-found' | 'refused' | 'timeout' | 'limit' | 'bad-request';
 
 export type ProxyEvent =
   | { kind: 'connected'; host: string; port: number; address: string }
@@ -39,6 +45,12 @@ export type EgressProxyOptions = {
   allowLoopback: AllowedLoopback | null;
   /** Design Chamber's own port: never reached, also under the confirm. */
   servicePort: number | null;
+  /**
+   * Whether a page of the capture asked for this host (canonical, as `canonicalHost` gives it).
+   * Absent: every host may be judged. Consulted before any lookup; refusals are not kept as events
+   * (they are the browser's own traffic, not the page's).
+   */
+  allowHost?: (host: string) => boolean;
   signal?: AbortSignal;
   lookup?: Lookup;
   connect?: Connect;
@@ -183,6 +195,14 @@ const proxyAnswer = (status: number, reason: ProxyFailure, message: string): Buf
 
 const errorCode = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | null)?.code;
 
+export const NOT_ASKED_SENTENCE = 'The capture only connects to addresses the page asked for.';
+
+/** A certificate file (AIA intermediate), by the path's extension, query left out. */
+const CERTIFICATE_PATH = /\.(crt|cer|der|p7c|p7b)$/i;
+
+/** Plain-http GET for a certificate file: what Chrome's own AIA fetch sends, never a tunnel. */
+export const isCertificateFetch = (request: ParsedRequest): boolean => request.kind === 'http' && request.method === 'GET' && CERTIFICATE_PATH.test(request.path.split('?')[0] ?? '');
+
 /** Start the proxy on 127.0.0.1 at a free port. */
 export const startEgressProxy = async (options: EgressProxyOptions): Promise<EgressProxy> => {
   const lookup = options.lookup ?? defaultLookup;
@@ -303,6 +323,10 @@ export const startEgressProxy = async (options: EgressProxyOptions): Promise<Egr
     const { host, port } = request;
     if (limited) {
       fail(client, host, port, 503, 'limit', null, 'The page is too large to capture.');
+      return;
+    }
+    if (options.allowHost !== undefined && !options.allowHost(host) && !isCertificateFetch(request)) {
+      if (!client.destroyed) client.end(proxyAnswer(403, 'not-asked', NOT_ASKED_SENTENCE));
       return;
     }
     const addresses = await authorise(client, host, port);

@@ -115,12 +115,16 @@ export const captureArgs = (input: CaptureArgsInput): string[] => [
   input.url,
 ];
 
-/** Remove work folders a killed run left in `parent` (only folders starting with `prefix`, only old ones). Shared with the check engine (`dc-check-`). */
-export const removeStaleWorkDirs = async (parent: string, prefix: string): Promise<void> => {
+/**
+ * Remove work folders a killed run left in `parent` (only folders starting with `prefix`, or whose
+ * whole name matches it when it is a pattern; only old ones; never a link). Shared with the check
+ * engine (`dc-check-`) and the URL capture's startup sweep.
+ */
+export const removeStaleWorkDirs = async (parent: string, prefix: string | RegExp): Promise<void> => {
   const entries = await readdir(parent, { withFileTypes: true }).catch(() => []);
   const cutoff = Date.now() - STALE_WORK_MS;
   for (const entry of entries) {
-    if (!entry.isDirectory() || !entry.name.startsWith(prefix)) continue;
+    if (!entry.isDirectory() || !(typeof prefix === 'string' ? entry.name.startsWith(prefix) : prefix.test(entry.name))) continue;
     const target = path.join(parent, entry.name);
     const info = await stat(target).catch(() => null);
     if (info !== null && info.mtimeMs < cutoff) await rm(target, { recursive: true, force: true }).catch(() => undefined);

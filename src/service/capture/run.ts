@@ -13,6 +13,8 @@
 //    denied, service workers bypassed, every request whose scheme isn't http, https, data or blob
 //    failed. The proxy resolves and judges every connection again, so what step 1 saw is advisory:
 //    a name that changes its answer meanwhile is judged on the new answer, and connected to it.
+//    The proxy only takes hosts the capture's pages asked for (browser-wide `Fetch` notes each
+//    one), so the browser's own background traffic is refused before any lookup.
 // 3. Per size, the page loads at that width; redirects of the page itself are counted (the sixth
 //    stops it); a failure of the page is named from what the proxy refused or the browser said.
 //    The page is pictured full length (to `CAPTURE_HEIGHT_MAX`) in strips through the streaming
@@ -22,7 +24,7 @@
 // 4. Always: the browser is closed, the proxy closed, the profile and the staging folder removed.
 //    No HTML, script or resource of the page is kept; only the PNG.
 
-import { lstat, mkdir, mkdtemp, open, readFile, rm } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, open, readdir, readFile, rm } from 'node:fs/promises';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import os from 'node:os';
@@ -70,6 +72,9 @@ export const tooBigPictureSentence = (address: string): string => `The picture o
 
 const WORK_PREFIX = 'dc-capture-';
 const STAGING_PREFIX = 'capture-';
+/** A leftover of a capture: its prefix and `mkdtemp`'s six letters and digits, nothing else. */
+const WORK_NAME = /^dc-capture-[A-Za-z0-9]{6}$/;
+const STAGING_NAME = /^capture-[A-Za-z0-9]{6}$/;
 const BROWSER_START_MS = 20_000;
 /** Time kept back from the budget for picturing the page once it has loaded. */
 const CAPTURE_RESERVE_MS = 4_000;
@@ -511,9 +516,15 @@ const runCapture = async (deps: CaptureDeps, plan: CapturePlan, job: JobRun): Pr
     const deadline = Math.min(job.deadlineAt, clock() + budgetMs);
     budgetTimer = setTimeout(() => stopWith('timeout'), Math.max(0, deadline - clock()));
     const loadBy = deadline - Math.min(CAPTURE_RESERVE_MS, Math.floor(budgetMs / 2));
+    // The hosts the capture's pages asked for (the page's own from the start), filled from the
+    // browser-wide request interception below: the proxy connects to no other host, so Chrome's own
+    // background traffic never leaves, whichever of it the flags miss.
+    const asked = new Set<string>([target.host]);
+    let askedOnly = true;
     proxy = await startEgressProxy({
       allowLoopback: plan.allowLoopback,
       servicePort: deps.servicePort(),
+      allowHost: (host) => !askedOnly || asked.has(host),
       signal: stop.signal,
       ...(deps.lookup !== undefined ? { lookup: deps.lookup } : {}),
       ...(deps.connect !== undefined ? { connect: deps.connect } : {}),
@@ -524,10 +535,10 @@ const runCapture = async (deps: CaptureDeps, plan: CapturePlan, job: JobRun): Pr
     const tmp = deps.tmpdir?.() ?? os.tmpdir();
     let parent = thumbWorkParent(platform, plan.designDir, tmp);
     const chamber = await chamberDir(plan.designDir);
-    await removeStaleWorkDirs(chamber, STAGING_PREFIX);
+    await removeStaleWorkDirs(chamber, STAGING_NAME);
     if (parent !== tmp) {
       parent = chamber;
-      await removeStaleWorkDirs(parent, WORK_PREFIX);
+      await removeStaleWorkDirs(parent, WORK_NAME);
     }
     workDir = await mkdtemp(path.join(parent, WORK_PREFIX));
     staging = await mkdtemp(path.join(chamber, STAGING_PREFIX));
@@ -544,6 +555,22 @@ const runCapture = async (deps: CaptureDeps, plan: CapturePlan, job: JobRun): Pr
     const opened = session;
     stop.signal.addEventListener('abort', () => void opened.close(), { once: true });
     await opened.send('Browser.setDownloadBehavior', { behavior: 'deny' }).catch(() => undefined);
+    // Browser-wide interception sees every request a page, its cross-site frames and its workers
+    // make, and none of the browser's own: each host is noted before the request goes on.
+    opened.on('Fetch.requestPaused', (event) => {
+      if (event.sessionId !== undefined) return;
+      const hop = hostPortOf(String((event.params.request as { url?: unknown } | undefined)?.url ?? ''));
+      if (hop !== null) asked.add(hop.host);
+      opened.send('Fetch.continueRequest', { requestId: String(event.params.requestId) }).catch(() => undefined);
+    });
+    try {
+      await opened.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
+    } catch (error) {
+      if (stop.signal.aborted) throw error;
+      // A browser without browser-wide interception: the address policy alone judges every host.
+      askedOnly = false;
+      deps.log.warn('capture.no-request-watch', { job: job.id, slug: plan.slug });
+    }
 
     const pageHop = hostPortOf(target.href);
     for (const [index, size] of plan.sizes.entries()) {
@@ -647,6 +674,32 @@ export const createCaptureKind = (deps: CaptureDeps): ExportKindHandler => ({
     };
   },
 });
+
+/**
+ * At service start (KI-48): what a capture cut off by the service stopping left behind, on every
+ * platform. The browser profile (`dc-capture-*`) in the OS temp folder (Windows, macOS) and in each
+ * design's `.chamber/` (Linux), and the staging folder (`capture-*`) in each `.chamber/`. Only names
+ * a capture makes, only folders, never through a link, and only when older than the stale age
+ * (`removeStaleWorkDirs`, 10 minutes), far past the longest a capture runs, so a capture that is
+ * running (this service's or another's on the same folder) keeps its folders. Never throws.
+ */
+export const sweepCaptureLeftovers = async (input: { root: string; tmpdir: string }): Promise<void> => {
+  await removeStaleWorkDirs(input.tmpdir, WORK_NAME);
+  const designs = await readdir(input.root, { withFileTypes: true }).catch(() => []);
+  for (const design of designs) {
+    if (!design.isDirectory()) continue;
+    try {
+      const lexical = path.join(input.root, design.name, '.chamber');
+      // A plain folder, never a link; `resolveInside` throws for one that leads out of the designs folder.
+      if (!(await lstat(lexical)).isDirectory()) continue;
+      const real = await resolveInside(input.root, [design.name, '.chamber']);
+      await removeStaleWorkDirs(real, WORK_NAME);
+      await removeStaleWorkDirs(real, STAGING_NAME);
+    } catch {
+      // No `.chamber`, or one that is not ours to sweep.
+    }
+  }
+};
 
 /** The service's own port, from the variable the host starts it with; null when absent (tests). */
 export const servicePortFromEnv = (env: NodeJS.ProcessEnv = process.env): number | null => {

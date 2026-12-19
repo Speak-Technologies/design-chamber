@@ -7,9 +7,11 @@
 // - the `capture` export job (`POST /export-jobs`), registered here on the job engine: it re-checks
 //   the address, then loads it in a separate browser whose only route out is the egress proxy.
 
+import os from 'node:os';
+
 import type { CaptureCheckResponse } from '../../shared/api.ts';
 import { resolveBrowser } from '../chrome.ts';
-import { checkCapture, createCaptureKind, servicePortFromEnv, type CaptureDeps } from '../capture/run.ts';
+import { checkCapture, createCaptureKind, servicePortFromEnv, sweepCaptureLeftovers, type CaptureDeps } from '../capture/run.ts';
 import type { ServiceContext } from '../context.ts';
 import { ensureExportJobs } from '../export/engine.ts';
 import { ApiError, type Router } from '../http.ts';
@@ -54,9 +56,12 @@ const parseCheckBody = (body: unknown): string => {
 /**
  * Registers:
  * - 'POST /capture-check'
- * and the `capture` kind of the export job engine (`POST /export-jobs`).
+ * and the `capture` kind of the export job engine (`POST /export-jobs`). At start, the folders of a
+ * capture the service was stopped in the middle of are swept (KI-48).
  */
 export function registerCaptureRoutes(router: Router, ctx: ServiceContext): void {
+  // Not `ensureCapture`: a test sets its seams after registering. Old leftovers only, so a capture starting meanwhile keeps its own.
+  void sweepCaptureLeftovers({ root: ctx.settings.root(), tmpdir: instances.get(ctx)?.tmpdir?.() ?? os.tmpdir() });
   router.on('POST /capture-check', async ({ body }): Promise<CaptureCheckResponse> => {
     const answer = await checkCapture(parseCheckBody(body), ensureCapture(ctx));
     return { verdict: answer.verdict, url: answer.url, message: answer.message };

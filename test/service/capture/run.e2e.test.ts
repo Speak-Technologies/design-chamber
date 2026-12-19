@@ -68,6 +68,33 @@ const startSite = async (t: TestContext) => {
         .end(page('<h1>Shop</h1><img src="http://10.0.0.1/a.png" width="10" height="10"><img src="http://intranet.test/b.png" width="10" height="10"><img src="http://site.test/to-metadata-img" width="10" height="10"><div style="height:1500px;background:#0050ff"></div>'));
       return;
     }
+    if (url.pathname === '/form') {
+      // A form is what made Chrome call its autofill server (KI-47).
+      response.writeHead(200, { 'content-type': 'text/html' }).end(page('<h1>Sign up</h1><form><input name="email" type="email" autocomplete="email"><input name="pw" type="password"><input name="street" autocomplete="street-address"><button>Go</button></form>'));
+      return;
+    }
+    if (url.pathname === '/many-hosts') {
+      // Files from other public hosts: an image, a stylesheet, a cross-site frame (its own renderer),
+      // a worker's fetch and a fetch that needs a CORS preflight. Each must still arrive.
+      const worker = "new Worker(URL.createObjectURL(new Blob(['fetch(\\'http://api.test/from-worker\\')'], { type: 'text/javascript' })));";
+      const preflight = "fetch('http://api.test/preflight', { headers: { 'x-probe': '1' } }).then(() => { document.body.dataset.api = 'ok'; });";
+      response
+        .writeHead(200, { 'content-type': 'text/html' })
+        .end(page(`<link rel="stylesheet" href="http://css.test/style.css"><h1>Hosts</h1><img src="http://cdn.test/pic.png" width="10" height="10"><iframe src="http://frame.test/frame" width="100" height="50"></iframe><script>${worker}${preflight}</script><div style="height:900px"></div>`));
+      return;
+    }
+    if (request.method === 'OPTIONS') {
+      response.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'x-probe' }).end();
+      return;
+    }
+    if (url.pathname === '/from-worker' || url.pathname === '/preflight') {
+      response.writeHead(200, { 'content-type': 'text/plain', 'access-control-allow-origin': '*' }).end('ok');
+      return;
+    }
+    if (url.pathname === '/style.css') {
+      response.writeHead(200, { 'content-type': 'text/css' }).end('h1 { color: #0a0; }');
+      return;
+    }
     if (url.pathname === '/to-metadata-img') {
       response.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data/x.png' }).end();
       return;
@@ -97,6 +124,8 @@ type Harness = {
   tmp: TmpRoot;
   site: Awaited<ReturnType<typeof startSite>>;
   connects: { address: string; port: number }[];
+  /** Every name the proxy looked up, in order (also the typed address's own check). */
+  lookups: string[];
   start(options: Record<string, unknown>): Promise<{ status: number; job: ExportJobView | null; message: string | null }>;
   waitFor(id: string): Promise<ExportJobView>;
   cancel(id: string): Promise<void>;
@@ -121,11 +150,13 @@ const harness = async (t: TestContext, browser: string, timeoutMs = 15_000): Pro
   const site = await startSite(t);
   const https = await deadPort();
   const connects: { address: string; port: number }[] = [];
+  const lookups: string[] = [];
   ensureCapture(ctx, {
     browserPath: () => browser,
     servicePort: () => null,
     timeoutMs,
     lookup: async (host) => {
+      lookups.push(host);
       if (host === 'localhost') return [{ address: '127.0.0.1', family: 4 }];
       if (host === 'intranet.test') return [{ address: '192.168.1.20', family: 4 }];
       if (host.endsWith('.test')) return [{ address: PUBLIC, family: 4 }];
@@ -158,6 +189,7 @@ const harness = async (t: TestContext, browser: string, timeoutMs = 15_000): Pro
     tmp,
     site,
     connects,
+    lookups,
     start: async (options) => {
       const answer = await call('POST', '/export-jobs', { kind: 'capture', slug: 'd', options: { allowLoopback: false, sizes: 'default', ...options } });
       const job = (answer.json as Partial<ExportJobResponse>).job ?? null;
@@ -294,6 +326,28 @@ describe('URL capture with a browser', () => {
     assert.deepEqual(privateConnects(h), []);
     // The browser reached its own computer through the proxy too (`<-loopback>`), never around it.
     assert.ok(h.connects.some((one) => one.address === '127.0.0.1' && one.port === h.site.port), JSON.stringify(h.connects));
+  });
+
+  test('a local page: the browser asks for nothing but the page, even with a form (KI-47)', async (t) => {
+    const browser = chromeOrSkip(t);
+    if (browser === null) return;
+    const h = await harness(t, browser);
+    const job = await started(h, { url: `http://localhost:${h.site.port}/form`, allowLoopback: true, sizes: 'design' });
+    assert.equal(job.state, 'done', job.error ?? '');
+    // Chrome's own calls (time, sign-in, search, Safe Browsing, autofill) are refused before any lookup.
+    assert.deepEqual([...new Set(h.lookups)], ['localhost']);
+    assert.ok(h.connects.every((one) => one.address === '127.0.0.1' && one.port === h.site.port), JSON.stringify(h.connects));
+  });
+
+  test('files from other public hosts still arrive: image, stylesheet, cross-site frame, worker, CORS preflight', async (t) => {
+    const browser = chromeOrSkip(t);
+    if (browser === null) return;
+    const h = await harness(t, browser);
+    const job = await started(h, { url: 'http://site.test/many-hosts' });
+    assert.equal(job.state, 'done', job.error ?? '');
+    for (const file of ['/pic.png', '/style.css', '/frame', '/from-worker', '/preflight']) assert.ok((h.site.hits.get(file) ?? 0) >= 1, `${file} was never asked for: ${JSON.stringify([...h.site.hits])}`);
+    assert.deepEqual([...new Set(h.lookups)].sort(), ['api.test', 'cdn.test', 'css.test', 'frame.test', 'site.test']);
+    assert.equal(job.result?.notes.some((note) => note.startsWith('Left out')), false, JSON.stringify(job.result?.notes));
   });
 
   test('cancel stops the run and keeps nothing', async (t) => {

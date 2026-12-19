@@ -7,10 +7,11 @@
 //   the addresses it resolved itself, and connects only to an address that passed.
 //
 // Only public addresses on the usual web ports pass, plus one confirmed loopback host and port.
-// Every address class below is refused by range, for IPv4 and IPv6, including IPv4 carried inside
-// IPv6 (mapped, NAT64, 6to4). Numeric IPv4 spellings (`2130706433`, `0x7f.1`, `017700000001`) are
-// canonicalised by WHATWG URL parsing before they get here, and the proxy only ever classifies the
-// addresses a lookup answered, so a spelling never reaches a connection unjudged.
+// Every address class below is refused by range, for IPv4 and IPv6 (where only global unicast
+// 2000::/3 can pass), including IPv4 carried inside IPv6 (mapped, NAT64, 6to4). Numeric IPv4
+// spellings (`2130706433`, `0x7f.1`, `017700000001`) are canonicalised by WHATWG URL parsing before
+// they get here, and the proxy only ever classifies the addresses a lookup answered, so a spelling
+// never reaches a connection unjudged.
 
 import { isIP } from 'node:net';
 
@@ -119,8 +120,10 @@ export const classifyIpv4 = (bytes: readonly number[]): IpVerdict => {
 };
 
 /**
- * IPv6 ranges that are never captured (RFC 6890, RFC 4291, RFC 9637). The three that carry an IPv4
- * address are judged by that address first (below).
+ * IPv6: only global unicast (2000::/3, RFC 4291) is ever public; everything outside it is refused
+ * (`IPV6_GLOBAL_UNICAST`). The ranges below name the refusal (RFC 6890, RFC 4291, RFC 9637), the
+ * ones inside 2000::/3 among them. The three that carry an IPv4 address are judged by that address
+ * first (below), whichever side of 2000::/3 they sit on.
  */
 const IPV6_BLOCKED: readonly { range: Range; rule: string }[] = [
   { range: v6('::', 128), rule: 'this network' },
@@ -139,6 +142,8 @@ const IPV6_LOOPBACK = v6('::1', 128);
 const IPV6_MAPPED = v6('::ffff:0:0', 96);
 const IPV6_NAT64 = v6('64:ff9b::', 96);
 const IPV6_6TO4 = v6('2002::', 16);
+/** Every other IPv6 address is IANA-reserved or special: refused as `reserved`. */
+const IPV6_GLOBAL_UNICAST = v6('2000::', 3);
 
 export const classifyIpv6 = (bytes: readonly number[]): IpVerdict => {
   if (inRange(bytes, IPV6_LOOPBACK)) return { kind: 'loopback' };
@@ -151,6 +156,7 @@ export const classifyIpv6 = (bytes: readonly number[]): IpVerdict => {
     return inner.kind === 'loopback' ? { kind: 'blocked', rule: RULE_LOOPBACK } : inner;
   }
   for (const { range, rule } of IPV6_BLOCKED) if (inRange(bytes, range)) return { kind: 'blocked', rule };
+  if (!inRange(bytes, IPV6_GLOBAL_UNICAST)) return { kind: 'blocked', rule: 'reserved' };
   return { kind: 'public' };
 };
 

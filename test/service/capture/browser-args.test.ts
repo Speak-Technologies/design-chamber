@@ -44,6 +44,19 @@ test('never the offline network flags, never a debugging port, the sandbox off o
   assert.ok(checkBrowserArgs(input).includes(OFFLINE_NETWORK_ARGS[0] ?? ''));
 });
 
+test("Chrome's own calls to Google are switched off (KI-47), in one --disable-features", () => {
+  const args = captureBrowserArgs(input);
+  const disabled = args.filter((flag) => flag.startsWith('--disable-features='));
+  assert.equal(disabled.length, 1, 'Chrome reads only one --disable-features');
+  const features = (disabled[0] ?? '').slice('--disable-features='.length).split(',');
+  for (const feature of ['AutofillServerCommunication', 'NetworkTimeServiceQuerying', 'PreconnectToSearch', 'SafeBrowsingHashPrefixRealTimeLookups', 'OptimizationGuideModelDownloading', 'OptimizationHints']) assert.ok(features.includes(feature), feature);
+  assert.deepEqual(args.filter((flag) => flag.startsWith('--enable-features=')), ['--enable-features=SkipListAccountsWithoutGaiaCookies']);
+  assert.ok(args.includes('--allow-browser-signin=false'));
+  // The check browser's flags are not touched by any of this.
+  assert.deepEqual(OFFLINE_NETWORK_ARGS, ['--host-resolver-rules=MAP * ~NOTFOUND', '--proxy-server=http://dc-check.invalid:1', '--proxy-bypass-list=<-loopback>', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--webrtc-ip-handling-policy=disable_non_proxied_udp']);
+  assert.ok(!checkBrowserArgs(input).some((flag) => flag.startsWith('--disable-features=') || flag.startsWith('--enable-features=')));
+});
+
 test('a proxy port that is not a port is refused', () => {
   for (const proxyPort of [0, -1, 65_536, 1.5, Number.NaN]) assert.throws(() => captureBrowserArgs({ ...input, proxyPort }), /not a port/);
 });
