@@ -141,12 +141,13 @@ export const buildDesignChamberSkill = async ({ packageRoot, distDir }) => {
   }
   const designRules = await readRule('DESIGN-RULES.md');
   const questions = await readRule('QUESTIONS.md');
+  const waysOut = await readRule('WAYS-OUT.md');
 
   let skill;
   let references;
   try {
     skill = buildBundledSkill({ designRules, presets: presets.map(({ id, title }) => ({ id, title })) });
-    references = buildSkillReferenceDocs({ designRules, questions });
+    references = buildSkillReferenceDocs({ designRules, questions, waysOut });
   } catch (error) {
     throw new Error(`build: ${error instanceof Error ? error.message : String(error)}`);
   }

@@ -147,6 +147,9 @@ test('the real build ships both skills, disjoint from the commands, and bakes th
     assert.ok(skill.startsWith(`---\nname: ${name}\n`), name);
     assert.ok(!commands.includes(name), `the skill ${name} would hide a command`);
   }
+  // Step (10d): the examples sit beside the skill, never inside its text, and the reference doc is built.
+  assert.deepEqual((await readdir(path.join(REPO, 'dist', 'skills', 'design-chamber', 'examples'))).sort(), (await readdir(path.join(REPO, 'rules', 'examples'))).sort());
+  assert.ok((await readdir(path.join(REPO, 'dist', 'skills', 'design-chamber', SKILL_REFERENCE_FOLDER))).includes('ways-out.md'));
   const builder = await readFile(path.join(REPO, 'dist', 'skills', SYSTEM_SKILL_NAME, 'SKILL.md'), 'utf8');
   assert.ok(builder.length <= SYSTEM_SKILL_TEXT_MAX, `${builder.length}`);
   const blocks = await readFile(path.join(REPO, 'dist', 'blocks', 'main.js'), 'utf8');
@@ -158,17 +161,18 @@ test('the real build ships both skills, disjoint from the commands, and bakes th
 // ---- step (10): the design-chamber skill, its presets and reference docs ----
 
 /** A package root holding a copy of the real rules/, with optional replacements. */
-const rulesFixture = async (t: TestContext, change: { designRules?: string; questions?: string } = {}): Promise<string> => {
+const rulesFixture = async (t: TestContext, change: { designRules?: string; questions?: string; waysOut?: string } = {}): Promise<string> => {
   const tmp = await useTmpRoot(t, 'dc-build-dc-skill-');
   await tmp.write('rules/DESIGN-RULES.md', change.designRules ?? (await readFile(path.join(REPO, 'rules', 'DESIGN-RULES.md'), 'utf8')));
   await tmp.write('rules/QUESTIONS.md', change.questions ?? (await readFile(path.join(REPO, 'rules', 'QUESTIONS.md'), 'utf8')));
+  await tmp.write('rules/WAYS-OUT.md', change.waysOut ?? (await readFile(path.join(REPO, 'rules', 'WAYS-OUT.md'), 'utf8')));
   for (const name of await readdir(path.join(REPO, 'rules', 'presets'))) {
     await tmp.write(`rules/presets/${name}`, await readFile(path.join(REPO, 'rules', 'presets', name), 'utf8'));
   }
   return tmp.root;
 };
 
-test('the design-chamber skill ships SKILL.md within 20 000, the presets and both reference docs', async (t) => {
+test('the design-chamber skill ships SKILL.md within 20 000, the presets and its three reference docs', async (t) => {
   const distDir = await distWith(t, []);
   await buildDesignChamberSkill({ packageRoot: REPO, distDir });
   const folder = path.join(distDir, 'skills', 'design-chamber');
@@ -180,16 +184,25 @@ test('the design-chamber skill ships SKILL.md within 20 000, the presets and bot
   assert.equal(questions, (await readFile(path.join(REPO, 'rules', 'QUESTIONS.md'), 'utf8')).replace(/\r\n?/g, '\n'));
   const practice = await readFile(path.join(folder, SKILL_REFERENCE_FOLDER, 'design-practice.md'), 'utf8');
   assert.ok(practice.includes('## 4. Design best practices'));
+  const waysOut = await readFile(path.join(folder, SKILL_REFERENCE_FOLDER, 'ways-out.md'), 'utf8');
+  assert.equal(waysOut, (await readFile(path.join(REPO, 'rules', 'WAYS-OUT.md'), 'utf8')).replace(/\r\n?/g, '\n'), 'reference/ways-out.md is rules/WAYS-OUT.md');
+  assert.ok(SKILL_REFERENCE_DOCS.includes('ways-out.md'));
+  assert.equal(skill.split('reference/ways-out.md').length - 1, 1, 'SKILL.md points at ways-out.md once, in the rules paragraph');
+  // The examples ship beside the skill (build step 10d), never inside its text.
+  assert.ok(!skill.includes('page-landing') && !skill.includes('canvas-flow'), 'no example is pasted into SKILL.md');
+  assert.ok(!(await readdir(path.join(folder, SKILL_REFERENCE_FOLDER))).some((name) => name.includes('landing') || name.includes('canvas-flow') || name === 'deck.md'), 'no example is copied into reference/');
   assert.deepEqual((await readdir(path.join(folder, 'presets'))).sort(), (await readdir(path.join(REPO, 'rules', 'presets'))).sort());
-  t.diagnostic(`design-chamber skill ${skill.length} characters; reference ${questions.length + practice.length}`);
+  t.diagnostic(`design-chamber skill ${skill.length} characters; reference ${questions.length + practice.length + waysOut.length}`);
 });
 
 test('the design-chamber skill refuses, with one sentence and nothing written: an over-cap SKILL.md, an over-cap or em-dash reference doc, a missing §4 heading', async (t) => {
   const rules = await readFile(path.join(REPO, 'rules', 'DESIGN-RULES.md'), 'utf8');
-  const cases: Array<[{ designRules?: string; questions?: string }, RegExp]> = [
+  const cases: Array<[{ designRules?: string; questions?: string; waysOut?: string }, RegExp]> = [
     [{ designRules: rules.replace('## 1. Precedence', `${'x'.repeat(BUNDLED_SKILL_TEXT_MAX)}\n\n## 1. Precedence`) }, /build: the design-chamber skill is \d+ characters; the cap is 20000\. Move detail into a reference doc\./],
     [{ questions: `# Q\n\n${'q'.repeat(SKILL_REFERENCE_DOC_MAX)}\n` }, /build: the design-chamber skill's reference\/questions\.md is \d+ characters; the cap is 12000\./],
     [{ questions: '# Q\n\nAsk — then wait.\n' }, /build: the design-chamber skill's reference\/questions\.md has an em dash/],
+    [{ waysOut: `# Ways out\n\n${'w'.repeat(SKILL_REFERENCE_DOC_MAX)}\n` }, /build: the design-chamber skill's reference\/ways-out\.md is \d+ characters; the cap is 12000\./],
+    [{ waysOut: '# Ways out\n\nExport — then stop.\n' }, /build: the design-chamber skill's reference\/ways-out\.md has an em dash/],
     [{ designRules: rules.replace('## 4. Design best practices', '## 4. Best practices') }, /build: rules\/DESIGN-RULES\.md has no "## 4\. Design best practices" heading/],
   ];
   for (const [change, expected] of cases) {

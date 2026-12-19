@@ -26,7 +26,7 @@ export const SKILL_REFERENCE_DOC_MAX = 12_000;
 export const SKILL_REFERENCE_TOTAL_MAX = 40_000;
 
 /** The reference docs SKILL.md points at, by file name. */
-export const SKILL_REFERENCE_DOCS = ['design-practice.md', 'questions.md'] as const;
+export const SKILL_REFERENCE_DOCS = ['design-practice.md', 'questions.md', 'ways-out.md'] as const;
 
 /** The DESIGN-RULES.md section that ships as reference/design-practice.md instead of inline. */
 const PRACTICE_HEADING = '## 4. Design best practices';
@@ -47,10 +47,15 @@ export const splitDesignRules = (designRules: string): { core: string; practice:
   return { core: `${text.slice(0, start)}${pointer}${text.slice(end)}`, practice: text.slice(start, end).replace(/\n+$/, '\n') };
 };
 
-/** The reference docs as they ship, in SKILL_REFERENCE_DOCS order: the build checks each and writes them beside SKILL.md. */
-export const buildSkillReferenceDocs = ({ designRules, questions }: { designRules: string; questions: string }): Array<{ name: (typeof SKILL_REFERENCE_DOCS)[number]; text: string }> => [
+/**
+ * The reference docs as they ship, in SKILL_REFERENCE_DOCS order: the build checks each and writes them beside SKILL.md.
+ * `waysOut` is rules/WAYS-OUT.md; the one pointer to it (and to the examples) is a paragraph of DESIGN-RULES.md §5,
+ * which SKILL.md carries verbatim, so nothing here repeats it.
+ */
+export const buildSkillReferenceDocs = ({ designRules, questions, waysOut }: { designRules: string; questions: string; waysOut: string }): Array<{ name: (typeof SKILL_REFERENCE_DOCS)[number]; text: string }> => [
   { name: 'design-practice.md', text: `# Design best practices\n\nPart of Design Chamber's design rules (rules/DESIGN-RULES.md §4).\n\n${splitDesignRules(designRules).practice}` },
   { name: 'questions.md', text: questions.replace(/\r\n?/g, '\n') },
+  { name: 'ways-out.md', text: waysOut.replace(/\r\n?/g, '\n') },
 ];
 
 export type BundledSkillInput = {
