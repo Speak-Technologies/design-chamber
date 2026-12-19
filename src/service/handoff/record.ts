@@ -17,6 +17,7 @@ import { lstat, mkdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { HANDOFF_FILE_HASHES_MAX, PROJECT_DIRECTORY_MAX, SESSION_ID_MAX, VERSION_ID_PATTERN } from '../../shared/limits.ts';
+import { stripDisplayControls } from '../../shared/display-text.ts';
 import type { IsoDate } from '../../shared/types.ts';
 import type { DesignStore } from '../context.ts';
 import { ApiError } from '../http.ts';
@@ -42,8 +43,9 @@ export type HandoffRecord = {
 
 type Obj = Record<string, unknown>;
 const isObject = (value: unknown): value is Obj => typeof value === 'object' && value !== null && !Array.isArray(value);
+/** Null, or text with no control, line-break or bidi character (the record is read back into the UI and the index). */
 const textOrNull = (value: unknown, max: number): string | null | undefined =>
-  value === null ? null : typeof value === 'string' && value.length > 0 && value.length <= max && !value.includes('\u0000') ? value : undefined;
+  value === null ? null : typeof value === 'string' && value.length > 0 && value.length <= max && stripDisplayControls(value) === value ? value : undefined;
 
 /** The record's `last`, checked field by field; null for anything that is not one (a damaged file reads as no handoff). */
 export const parseHandoffRecord = (raw: unknown): HandoffRecord | null => {
@@ -119,8 +121,6 @@ export type HandoffSessions = {
   set(slug: string, sessionId: string | null): void;
   /** Called after `set` or a `load` that changed anything; answers the unsubscribe. */
   subscribe(listener: () => void): () => void;
-  /** The designs root changed: every slug means another design now. */
-  clear(): void;
 };
 
 type Cached = { size: number; mtimeMs: number; sessionId: string | null };
@@ -170,10 +170,6 @@ export const createHandoffSessions = (store: Pick<DesignStore, 'dir'>): HandoffS
     subscribe: (listener) => {
       listeners.add(listener);
       return () => void listeners.delete(listener);
-    },
-    clear: () => {
-      cache.clear();
-      notify();
     },
   };
 };

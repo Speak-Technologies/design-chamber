@@ -10,6 +10,8 @@
 
 import { clip, oneLine } from '../shared/agent/context.ts';
 import { mentionUrlOf } from '../shared/agent/mention.ts';
+import type { StartSessionSent } from '@openchamber/sdk';
+
 import type { HandoffViewResponse } from '../shared/api.ts';
 import { stripDisplayControls } from '../shared/display-text.ts';
 import { HANDOFF_PROMPT_MAX, SLUG_PATTERN } from '../shared/limits.ts';
@@ -30,6 +32,8 @@ export const HANDOFF_MESSAGES = {
   tooLong: (length: number) => `The prompt is too long to send (${length.toLocaleString('en-US')} of ${HANDOFF_PROMPT_MAX.toLocaleString('en-US')}).`,
   startFailed: (reason: string) => `Couldn't start the chat: ${reason}`,
   recordFailed: "The chat started, but Design Chamber couldn't remember it.",
+  /** `sent` is not `sent`: the host made the chat but left it empty (no model chosen, or the send failed). */
+  promptNotSent: "The chat was created but the prompt wasn't sent. Copy the prompt and paste it into the chat.",
 } as const;
 
 export type HandoffChatInput = {
@@ -45,6 +49,12 @@ export type HandoffChatInput = {
 
 export type HandoffChatResult = {
   sessionId: string;
+  /**
+   * What the host did with the prompt. Anything but `sent` means the chat exists but is empty (SDK
+   * `API.md`: after `no-model` or `failed` the session still exists): the handoff is still recorded, and
+   * the sheet shows `promptNotSent` with Copy prompt.
+   */
+  sent: StartSessionSent;
   /** The service's view after recording; null when the record failed (the chat exists; show `recordFailed`). */
   view: HandoffViewResponse | null;
 };
@@ -80,6 +90,7 @@ export const startHandoffChat = async (deps: { host: Pick<HostLike, 'listProject
   if (projectId === undefined) throw new FlowError('no-project', HANDOFF_MESSAGES.notProject(clip(stripDisplayControls(oneLine(input.projectDirectory)), 200)));
 
   let sessionId: string | null;
+  let sent: StartSessionSent;
   try {
     const result = await deps.host.startSession({
       providerId: CHIP_PROVIDER_ID,
@@ -92,16 +103,20 @@ export const startHandoffChat = async (deps: { host: Pick<HostLike, 'listProject
       navigation: 'preserve',
     });
     sessionId = result.sessionId;
+    sent = result.sent;
   } catch (error) {
     throw new FlowError('start-failed', HANDOFF_MESSAGES.startFailed(reasonOf(error)));
   }
+  // `sessionId: null` is the host's bootstrap or create failure: no chat at all, so nothing is recorded.
   if (sessionId === null) throw new FlowError('start-failed', HANDOFF_MESSAGES.startFailed('OpenChamber could not create the chat.'));
 
+  // Recorded whatever `sent` says, as `flows.ts` keeps a new linked chat whose first message failed: the
+  // chat exists in the project, and Work Status should list the design there (B16-3).
   try {
     const view = await deps.client.call('POST /designs/:slug/handoff/started', { params: { slug: input.slug }, body: { jobId: input.jobId, sessionId, projectDirectory: input.projectDirectory } });
-    return { sessionId, view };
+    return { sessionId, sent, view };
   } catch {
-    // The chat exists and has the prompt; only the link back is missing.
-    return { sessionId, view: null };
+    // The chat exists; only the link back is missing.
+    return { sessionId, sent, view: null };
   }
 };

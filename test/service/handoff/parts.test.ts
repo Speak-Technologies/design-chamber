@@ -7,9 +7,12 @@ import { test } from 'node:test';
 
 import { copyMd, mergeCopy } from '../../../src/service/handoff/copy-md.ts';
 import { interactionsMd, screenLinks } from '../../../src/service/handoff/interactions-md.ts';
-import { bundleRelOf } from '../../../src/service/handoff/build.ts';
+import { bundleRelOf, uniqueBundleName } from '../../../src/service/handoff/build.ts';
+import path from 'node:path';
+
+import { folderInProject, locationOf, readRepoSystem, systemTokensOf } from '../../../src/service/handoff/repo-system.ts';
 import { matchTokens } from '../../../src/service/handoff/token-map.ts';
-import type { SystemToken } from '../../../src/shared/types.ts';
+import type { SystemDetail, SystemState, SystemToken } from '../../../src/shared/types.ts';
 
 const titles: Record<string, string> = { 'screens/cart.html': 'Cart', 'screens/shipping.html': 'Shipping' };
 const titleOfFile = (file: string): string | null => titles[file] ?? null;
@@ -90,4 +93,43 @@ test('design files land under source/ (HTML, CSS) or assets/ (everything else), 
   assert.equal(bundleRelOf('assets/logo.png'), 'assets/logo.png');
   assert.equal(bundleRelOf('img/hero.jpg'), 'assets/img/hero.jpg');
   assert.equal(bundleRelOf('system/fonts/a.woff2'), 'assets/system/fonts/a.woff2');
+});
+
+test('KI-49: a bundle name already taken gets -2, -3 before its extension, without regard to case', () => {
+  const taken = new Set<string>(['handoff.md']);
+  assert.equal(uniqueBundleName(taken, 'screens/home-wide-laptop.png'), 'screens/home-wide-laptop.png');
+  assert.equal(uniqueBundleName(taken, 'screens/home-wide-laptop.png'), 'screens/home-wide-laptop-2.png');
+  assert.equal(uniqueBundleName(taken, 'screens/Home-Wide-Laptop.png'), 'screens/Home-Wide-Laptop-3.png');
+  assert.equal(uniqueBundleName(taken, 'assets/.env-like'), 'assets/.env-like', 'a dot file keeps its name');
+  assert.equal(uniqueBundleName(taken, 'assets/.env-like'), 'assets/.env-like-2');
+  assert.equal(uniqueBundleName(taken, 'assets/v1.2/LICENSE'), 'assets/v1.2/LICENSE');
+  assert.equal(uniqueBundleName(taken, 'assets/v1.2/license'), 'assets/v1.2/license-2', 'a dot in a folder is not an extension');
+  assert.equal(uniqueBundleName(taken, 'HANDOFF.md'), 'HANDOFF-2.md');
+});
+
+test('KI-50: the repo-backed system behind a copy, its folder in the project, and its location', async () => {
+  const detail = { tokens: [{ name: '--sys', light: { text: '#ABC' } }, { name: '--dark-only', light: null }] } as unknown as SystemDetail;
+  const store = (home: unknown, fail = false) => ({
+    readState: async () => {
+      if (fail) throw new Error('gone');
+      return { home } as unknown as SystemState;
+    },
+    detail: async () => detail,
+  });
+  const repoDir = path.resolve('/work/shop-web');
+  const read = await readRepoSystem(store({ kind: 'repo', directory: repoDir, folder: '\\design\\system\\', livingPage: 'x.html', adoptedAt: '2026-01-01T00:00:00.000Z' }))('acme');
+  assert.deepEqual(read, { directory: repoDir, repo: 'shop-web', folder: 'design/system', tokens: [{ name: '--sys', light: '#ABC' }, { name: '--dark-only', light: null }] });
+  assert.equal(await readRepoSystem(store({ kind: 'internal' }))('acme'), null);
+  assert.equal(await readRepoSystem(store(undefined))('acme'), null, 'no home is internal');
+  assert.equal(await readRepoSystem(store(null, true))('acme'), null, 'a gone system');
+  if (read === null) return;
+  assert.equal(locationOf(read), 'design/system/ in shop-web');
+  assert.equal(locationOf({ ...read, folder: '' }), 'the root of shop-web');
+  assert.equal(folderInProject(read, repoDir), 'design/system/');
+  assert.equal(folderInProject({ ...read, folder: '' }, repoDir), './');
+  assert.equal(folderInProject(read, path.resolve('/work')), 'shop-web/design/system/', 'a repo inside the project');
+  assert.equal(folderInProject(read, path.resolve('/work/blog')), null, 'another project');
+  assert.deepEqual(systemTokensOf(read, 'design/system/')[0], { name: '--sys', light: '#ABC', file: 'design/system/', system: true });
+  const map = matchTokens([{ name: '--brand', light: { text: '#abc' } }] as unknown as SystemToken[], systemTokensOf(read, 'design/system/'));
+  assert.deepEqual(map.rows[0]?.matches, [{ name: '--sys', file: 'design/system/', system: true }]);
 });

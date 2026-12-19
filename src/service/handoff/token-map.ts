@@ -11,7 +11,8 @@ import { normaliseValue } from '../systems/drift.ts';
 
 const MATCHES_SHOWN = 3;
 
-export type ProjectToken = { name: string; light: string | null; file: string };
+/** A project token; `system` marks one of the linked repo-backed design system (`file` is then its folder). */
+export type ProjectToken = { name: string; light: string | null; file: string; system?: boolean };
 
 export type TokenMap = { rows: HandoffTokenMatch[]; unmatched: string[]; found: boolean; more: number };
 
@@ -40,7 +41,7 @@ export const matchTokens = (design: readonly SystemToken[], project: readonly Pr
     shown += 1;
     const matches = byValue.get(normaliseValue(value)) ?? [];
     if (matches.length === 0) unmatched.push(token.name);
-    else rows.push({ token: token.name, value, matches: matches.slice(0, MATCHES_SHOWN).map((match) => ({ name: match.name, file: match.file })) });
+    else rows.push({ token: token.name, value, matches: matches.slice(0, MATCHES_SHOWN).map((match) => ({ name: match.name, file: match.file, ...(match.system === true ? { system: true } : {}) })) });
   }
   return { rows, unmatched, found: true, more };
 };

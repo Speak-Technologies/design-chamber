@@ -120,6 +120,10 @@ test('the record round-trips, and a damaged one reads as no handoff', async (t) 
   assert.equal(parseHandoffRecord({ schema: HANDOFF_SCHEMA, last: { ...RECORD, files: { '../x': 'a'.repeat(64) } } }), null, 'an unsafe path');
   assert.equal(parseHandoffRecord({ schema: HANDOFF_SCHEMA, last: { ...RECORD, files: { a: 'nothex' } } }), null);
   assert.equal(parseHandoffRecord({ schema: 'other', last: RECORD }), null);
+  for (const bad of ['/work/a\nb', '/work/\u202eshop', '/work/\u2066x']) {
+    assert.equal(parseHandoffRecord({ schema: HANDOFF_SCHEMA, last: { ...RECORD, projectDirectory: bad } }), null, JSON.stringify(bad));
+  }
+  assert.equal(parseHandoffRecord({ schema: HANDOFF_SCHEMA, last: { ...RECORD, sessionId: 'ses_\u200fx' } }), null, 'a bidi mark in the session id');
   assert.equal(parseHandoffRecord({ schema: HANDOFF_SCHEMA, last: null }), null);
   await writeFile(path.join(design, '.chamber', 'handoff.json'), '{ not json');
   assert.equal(await readHandoffRecord(design), null);

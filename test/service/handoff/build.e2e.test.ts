@@ -14,12 +14,14 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
 import type { ExportJobResponse, ExportJobView, HandoffViewResponse } from '../../../src/shared/api.ts';
+import { mdText } from '../../../src/shared/agent/handoff-prompt.ts';
 import { toDesignTokensJson } from '../../../src/shared/token-export.ts';
 import type { InspectPage, renderArtboards } from '../../../src/service/check/render.ts';
 import { ensureExportJobs } from '../../../src/service/export/engine.ts';
 import { BUSY_SENTENCE } from '../../../src/service/export/jobs.ts';
 import { NO_PICTURES_NOTE } from '../../../src/service/handoff/build.ts';
 import { readHandoffRecord } from '../../../src/service/handoff/record.ts';
+import type { RepoSystemReader } from '../../../src/service/handoff/repo-system.ts';
 import { readHandoffTokens } from '../../../src/service/handoff/tokens.ts';
 import { createRouter, createServiceServer, listenLoopback } from '../../../src/service/http.ts';
 import { registerExportJobRoutes } from '../../../src/service/routes/export-jobs.ts';
@@ -131,7 +133,7 @@ type Harness = {
   run(body: unknown): Promise<ExportJobView>;
 };
 
-const harness = async (t: TestContext, options: { browser?: string | null; gate?: Promise<void>; projectTokens?: boolean } = {}): Promise<Harness> => {
+const harness = async (t: TestContext, options: { browser?: string | null; gate?: Promise<void>; projectTokens?: boolean; repoSystem?: RepoSystemReader } = {}): Promise<Harness> => {
   const tmp = await useTmpRoot(t);
   const ctx = createFakeContext({ root: tmp.root });
   t.after(() => ctx.dispose());
@@ -143,6 +145,7 @@ const harness = async (t: TestContext, options: { browser?: string | null; gate?
     launch: async () => ({ openBrowser: () => Promise.reject(new Error('The fake render never opens a browser.')), close: async () => undefined }),
     render: fakeRender(options.gate),
     ...(options.projectTokens === false ? {} : { projectTokens: async () => [{ name: '--color-primary', light: '#ff0000', file: 'src/tokens.css' }] }),
+    ...(options.repoSystem !== undefined ? { repoSystem: options.repoSystem } : {}),
   });
   const router = createRouter({ token: TOKEN, log: ctx.log });
   registerExportJobRoutes(router, ctx);
@@ -321,6 +324,13 @@ test('the sheet view, Start recorded, then Only what changed', async (t) => {
   const started = await h.call('/designs/shop/handoff/started', { method: 'POST', body: { jobId: job.id, sessionId: 'ses_coding1', projectDirectory: '/work/shop-web' } });
   assert.equal(started.status, 200, await started.clone().text());
   const view = (await started.json()) as HandoffViewResponse;
+  // A second build replaces the folder: the first one can no longer be recorded, the newest can.
+  const newer = await h.run(handoffBody({ projectDirectory: '/work/shop-web' }));
+  assert.equal(newer.state, 'done');
+  const stale = await h.call('/designs/shop/handoff/started', { method: 'POST', body: { jobId: job.id, sessionId: 'ses_old', projectDirectory: '/work/shop-web' } });
+  assert.equal(stale.status, 404, 'an older build of the design is refused');
+  assert.equal((await readHandoffRecord(design))?.sessionId, 'ses_coding1', 'the refused start wrote nothing');
+  assert.equal((await h.call('/designs/shop/handoff/started', { method: 'POST', body: { jobId: newer.id, sessionId: 'ses_coding1', projectDirectory: '/work/shop-web' } })).status, 200);
   assert.equal(view.last?.sessionId, 'ses_coding1');
   assert.equal(view.last?.projectDirectory, '/work/shop-web');
   assert.equal(view.last?.changedSince, false);
@@ -417,6 +427,9 @@ test('refusals: busy, nothing written, bad options, unknown job, link, auth and 
   assert.equal((await started({ jobId: running.id, sessionId: 'ses_x', projectDirectory: '/work' }, 'empty')).status, 404, 'a job of another design');
   assert.equal((await started({ jobId: running.id, sessionId: 'ses_x', projectDirectory: 'relative/dir' })).status, 400);
   assert.equal((await started({ jobId: running.id, sessionId: 'ses x\n', projectDirectory: '/work' })).status, 400);
+  assert.equal((await started({ jobId: running.id, sessionId: 'ses_\u202ex', projectDirectory: '/work' })).status, 400, 'a bidi control in the session id');
+  assert.equal((await started({ jobId: running.id, sessionId: 'ses_x', projectDirectory: '/work/\u202eshop' })).status, 400, 'a bidi control in the folder');
+  assert.equal((await started({ jobId: running.id, sessionId: 'ses_x', projectDirectory: '/work/a\nb' })).status, 400, 'a line break in the folder');
   assert.equal((await started({ jobId: running.id, sessionId: 'ses_x', projectDirectory: '/work', more: 1 })).status, 400);
 
   // Bearer: missing or wrong token is refused before anything runs.
@@ -474,4 +487,84 @@ test('a screen that reads references/, handoff/ and .chamber/ files hands off no
   const record = await readHandoffRecord(design);
   assert.notEqual(record, null);
   assert.deepEqual(Object.keys(record?.files ?? {}).filter((rel) => /^(references|handoff|\.chamber)\//.test(rel)), []);
+});
+
+// KI-49: two sources that join to one bundle name are both handed off, the second with -2.
+test('screens and viewports whose names join to the same picture name are all pictured', async (t) => {
+  const h = await harness(t);
+  const WIDE = { id: 'wide-laptop', label: 'Wide laptop', width: 400, height: 200 };
+  const design = await h.tmp.writeDesign('clash', {
+    'design.json': designJson({ title: 'Clash', viewports: [WIDE, LAPTOP], screens: [{ id: 'home', title: 'Home', file: 'screens/home.html' }, { id: 'home-wide', title: 'Home wide', file: 'screens/home-wide.html' }], comments: [], tweaks: [] }),
+    'screens/home.html': page('Home'),
+    'screens/home-wide.html': page('Home wide'),
+  });
+  const job = await h.run(handoffBody({}, 'clash'));
+  assert.equal(job.state, 'done', JSON.stringify(job));
+  const pictures = (await walk(path.join(design, 'handoff'))).filter((rel) => rel.startsWith('screens/'));
+  assert.equal(pictures.length, 4, pictures.join(', '));
+  assert.ok(pictures.includes('screens/home-wide-laptop.png') && pictures.includes('screens/home-wide-laptop-2.png'), pictures.join(', '));
+  const index = await readFile(path.join(design, 'handoff', 'HANDOFF.md'), 'utf8');
+  const lines = [...index.matchAll(/^- .+: (screens\/[^\s]+\.png)$/gm)].map((match) => match[1]);
+  assert.equal(new Set(lines).size, 4, lines.join(', '));
+});
+
+test('a file at the design root and one in assets/ with the same name are both handed off', async (t) => {
+  const h = await harness(t);
+  const design = await h.tmp.writeDesign('logos', {
+    'design.json': designJson({ title: 'Logos', screens: [{ id: 'home', title: 'Home', file: 'screens/home.html' }], comments: [], tweaks: [] }),
+    'screens/home.html': page('Home', '<img src="../logo.png" alt="Root logo"><img src="../assets/logo.png" alt="Asset logo">'),
+    'logo.png': 'ROOT-LOGO',
+    'assets/logo.png': 'ASSET-LOGO',
+  });
+  const job = await h.run(handoffBody({}, 'logos'));
+  assert.equal(job.state, 'done', JSON.stringify(job));
+  const bundle = path.join(design, 'handoff');
+  const assets = (await walk(bundle)).filter((rel) => rel.startsWith('assets/'));
+  assert.deepEqual(assets.sort(), ['assets/logo-2.png', 'assets/logo.png']);
+  const contents = (await Promise.all(assets.map((rel) => readFile(path.join(bundle, rel), 'utf8')))).sort();
+  assert.deepEqual(contents, ['ASSET-LOGO', 'ROOT-LOGO']);
+});
+
+// KI-50 (AD-13 B16-2, requirement spec item 16): a repo-backed system is named with its folder, and its
+// tokens are a second, named source of the map when its repo is the chosen project.
+test('a repo-backed system: HANDOFF.md names its folder, and its tokens match as a named source', async (t) => {
+  const project = await mkdtemp(path.join(os.tmpdir(), 'dc-handoff-repo-'));
+  t.after(() => rm(project, { recursive: true, force: true }));
+  await mkdir(path.join(project, 'src'), { recursive: true });
+  await mkdir(path.join(project, 'design-system'), { recursive: true });
+  await writeFile(path.join(project, 'src', 'tokens.css'), ':root { --color-primary: #ff0000; }\n');
+  await writeFile(path.join(project, 'design-system', 'README.md'), 'The system lives here.\n');
+  const asked: string[] = [];
+  const repoSystem: RepoSystemReader = async (id) => {
+    asked.push(id);
+    return { directory: project, repo: path.basename(project), folder: 'design-system', tokens: [{ name: '--sys-gap', light: '3px' }] };
+  };
+  const h = await harness(t, { projectTokens: false, repoSystem });
+  const design = await seedShop(h.tmp);
+  const treeHash = async (): Promise<string> => {
+    const hash = createHash('sha256');
+    for (const rel of await walk(project)) {
+      const info = await stat(path.join(project, rel));
+      hash.update(`${rel}\0${info.size}\0${info.mtimeMs}\0`).update(await readFile(path.join(project, rel)));
+    }
+    return hash.digest('hex');
+  };
+  const before = await treeHash();
+  const job = await h.run(handoffBody({ projectDirectory: project }));
+  assert.equal(job.state, 'done', JSON.stringify(job));
+  assert.equal(await treeHash(), before, 'nothing in the project changed');
+  assert.deepEqual(asked, ['acme'], 'the system is looked up by the copy\'s id');
+  const index = await readFile(path.join(design, 'handoff', 'HANDOFF.md'), 'utf8');
+  assert.ok(index.includes(`- Design system: Acme, kept in the project repo at ${mdText(`design-system/ in ${path.basename(project)}`, 200)}.`), index);
+  assert.ok(index.includes(`- \`--only-here\` matches \`--sys-gap\` in the design system at ${mdText('design-system/', 200)}`), 'a token only the system has matches');
+  assert.ok(!index.includes(project), 'never the absolute repo path');
+
+  // Another project: the location is still named, but the system's tokens are not a source there.
+  const other = await mkdtemp(path.join(os.tmpdir(), 'dc-handoff-other-'));
+  t.after(() => rm(other, { recursive: true, force: true }));
+  const second = await h.run(handoffBody({ projectDirectory: other }));
+  assert.equal(second.state, 'done');
+  const otherIndex = await readFile(path.join(design, 'handoff', 'HANDOFF.md'), 'utf8');
+  assert.ok(otherIndex.includes(`kept in the project repo at ${mdText('design-system/', 200)}`));
+  assert.doesNotMatch(otherIndex, /--sys-gap/);
 });

@@ -17,7 +17,7 @@ import { HANDOFF_PROMPT_MAX } from '../../src/shared/limits.ts';
 
 type Call = { key: string; options: unknown };
 
-const setup = (options: { projects?: { id: string; directory: string }[]; sessionId?: string | null; startThrows?: Error; recordThrows?: boolean } = {}) => {
+const setup = (options: { projects?: { id: string; directory: string }[]; sessionId?: string | null; sent?: 'sent' | 'no-model' | 'failed'; startThrows?: Error; recordThrows?: boolean } = {}) => {
   const starts: StartSessionRequest[] = [];
   const calls: Call[] = [];
   const host = {
@@ -25,7 +25,7 @@ const setup = (options: { projects?: { id: string; directory: string }[]; sessio
     startSession: async (request: StartSessionRequest) => {
       starts.push(request);
       if (options.startThrows) throw options.startThrows;
-      return options.sessionId === null ? { sessionId: null, sent: 'skipped' as const, directory: '/x', worktree: null as never, failure: 'session-create-failed' as const } : { sessionId: options.sessionId ?? 'ses_coding', sent: 'sent' as const };
+      return options.sessionId === null ? { sessionId: null, sent: 'skipped' as const, directory: '/x', worktree: null as never, failure: 'session-create-failed' as const } : { sessionId: options.sessionId ?? 'ses_coding', sent: options.sent ?? ('sent' as const) };
     },
   };
   const client = {
@@ -81,7 +81,19 @@ test('a refused start says why and records nothing; a failed record keeps the ch
   await assert.rejects(startHandoffChat(none.deps, input), (error: FlowError) => error.code === 'start-failed');
   const unrecorded = setup({ recordThrows: true });
   const result = await startHandoffChat(unrecorded.deps, input);
-  assert.deepEqual(result, { sessionId: 'ses_coding', view: null });
+  assert.deepEqual(result, { sessionId: 'ses_coding', sent: 'sent', view: null });
+});
+
+test('a chat created without its prompt (no-model, failed) is still recorded, and says so', async () => {
+  for (const sent of ['no-model', 'failed'] as const) {
+    const s = setup({ sent });
+    const result = await startHandoffChat(s.deps, input);
+    assert.equal(result.sessionId, 'ses_coding');
+    assert.equal(result.sent, sent, 'the sheet must know the chat is empty');
+    assert.notEqual(result.view, null);
+    assert.equal(s.calls.length, 1, 'the chat exists, so the handoff is recorded');
+  }
+  assert.equal(HANDOFF_MESSAGES.promptNotSent, "The chat was created but the prompt wasn't sent. Copy the prompt and paste it into the chat.");
 });
 
 // QA (WP-I review): what the `handoff:` chip id buys. The coding chat never becomes the design's own

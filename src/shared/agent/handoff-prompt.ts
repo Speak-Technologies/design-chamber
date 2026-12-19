@@ -125,7 +125,8 @@ export type HandoffIndexScreen = {
 
 export type HandoffIndexComment = { screen: string | null; viewport: string; body: string; created: IsoDate };
 
-export type HandoffTokenMatch = { token: string; value: string; matches: { name: string; file: string }[] };
+/** `system`: the match is in the linked repo-backed design system, and `file` is its folder in the project. */
+export type HandoffTokenMatch = { token: string; value: string; matches: { name: string; file: string; system?: boolean }[] };
 
 export type HandoffIndexInput = {
   prompt: string;
@@ -142,7 +143,8 @@ export type HandoffIndexInput = {
   directions: readonly { screen: string; count: number }[];
   /** Screens not written yet, left out. */
   unwritten: readonly string[];
-  system: { name: string; damaged: boolean } | null;
+  /** `location`: where a repo-backed system lives ("design-system/ in shop-web"), never an absolute path. */
+  system: { name: string; damaged: boolean; location?: string | null } | null;
   parts: { pictures: boolean; copy: boolean; components: boolean };
   /** B16-2: null when no project was chosen. */
   tokenMap: null | { rows: readonly HandoffTokenMatch[]; unmatched: readonly string[]; found: boolean; more: number };
@@ -156,7 +158,7 @@ const tokenMapLines = (map: NonNullable<HandoffIndexInput['tokenMap']>): string[
   if (!map.found) return [...lines, 'No project tokens found; map them by hand.'];
   lines.push('Design tokens whose value a project token already has. Nothing in the project was changed.', '');
   for (const row of map.rows) {
-    const where = row.matches.map((match) => `\`${handoffText(match.name, 120).replace(/`/g, "'")}\` in ${mdText(match.file, 200)}`).join(', ');
+    const where = row.matches.map((match) => `\`${handoffText(match.name, 120).replace(/`/g, "'")}\` in ${match.system === true ? 'the design system at ' : ''}${mdText(match.file, 200)}`).join(', ');
     lines.push(`- \`${handoffText(row.token, 120).replace(/`/g, "'")}\` matches ${where}`);
   }
   if (map.unmatched.length > 0) {
@@ -179,7 +181,7 @@ export const buildHandoffIndex = (input: HandoffIndexInput): string => {
     lines.push(
       input.system.damaged
         ? `- Design system: ${mdText(input.system.name, 120)}. The design's copy of it can't be read, so tokens.json holds the design's own tokens.css.`
-        : `- Design system: ${mdText(input.system.name, 120)}. tokens.json holds its tokens with this design's changes; components.md lists its components.`,
+        : `- Design system: ${mdText(input.system.name, 120)}${input.system.location != null ? `, kept in the project repo at ${mdText(maskHomePaths(input.system.location), 200)}` : ''}. tokens.json holds its tokens with this design's changes; components.md lists its components.`,
     );
   } else lines.push('- Design system: none linked. tokens.json holds the design\'s own tokens.css.');
 

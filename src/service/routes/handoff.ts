@@ -13,12 +13,13 @@ import path from 'node:path';
 
 import type { HandoffStartedBody, HandoffViewResponse, HandoffWarning } from '../../shared/api.ts';
 import { buildHandoffPrompt } from '../../shared/agent/handoff-prompt.ts';
+import { stripDisplayControls } from '../../shared/display-text.ts';
 import { EXPORT_JOB_ID_PATTERN, SESSION_ID_MAX } from '../../shared/limits.ts';
 import { resolveBrowser } from '../chrome.ts';
 import { ensureChecksService } from '../check/service.ts';
 import type { DesignRecord, Logger, ServiceContext } from '../context.ts';
 import { defaultExportProbe, ensureExportJobs } from '../export/engine.ts';
-import { bundlePathOf, builtHandoff } from '../handoff/build.ts';
+import { bundlePathOf, builtHandoff, newestBuiltHandoff } from '../handoff/build.ts';
 import { changedSince, planHandoff, screenChanges } from '../handoff/plan.ts';
 import { ensureHandoffSessions, readHandoffRecord, writeHandoffRecord, type HandoffRecord } from '../handoff/record.ts';
 import { BUNDLE_DIR, recoverHandoff } from '../handoff/swap.ts';
@@ -43,9 +44,11 @@ export const parseHandoffStarted = (body: unknown): HandoffStartedBody => {
   if (Object.keys(value).some((key) => !keys.includes(key)) || keys.some((key) => !Object.hasOwn(value, key))) throw refuse();
   const { jobId, sessionId } = value;
   if (typeof jobId !== 'string' || !EXPORT_JOB_ID_PATTERN.test(jobId)) throw refuse();
-  if (typeof sessionId !== 'string' || sessionId.length === 0 || sessionId.length > SESSION_ID_MAX || /[\u0000-\u001f\u007f\s]/.test(sessionId)) throw refuse();
+  if (typeof sessionId !== 'string' || sessionId.length === 0 || sessionId.length > SESSION_ID_MAX || /\s/.test(sessionId) || stripDisplayControls(sessionId) !== sessionId) throw refuse();
   const projectDirectory = projectDirectoryOf(value.projectDirectory);
   if (projectDirectory === null) throw refuse('Choose a project for the coding chat.');
+  // A path with a line break or a bidi control would be stored and shown back; no real folder needs one.
+  if (stripDisplayControls(projectDirectory) !== projectDirectory) throw new ApiError('bad-path', 'The project folder must be an absolute path.');
   return { jobId, sessionId, projectDirectory };
 };
 
@@ -163,7 +166,8 @@ export function registerHandoffRoutes(router: Router, ctx: ServiceContext): void
     const slug = assertSlug(params.slug);
     const started = parseHandoffStarted(body);
     const built = builtHandoff(ctx, started.jobId);
-    if (built === null || built.slug !== slug) throw new ApiError('not-found', HANDOFF_GONE_SENTENCE);
+    // Only the design's newest build: an older one's folder was replaced, so its files and version would be wrong.
+    if (built === null || built.slug !== slug || newestBuiltHandoff(ctx, slug)?.jobId !== built.jobId) throw new ApiError('not-found', HANDOFF_GONE_SENTENCE);
     const designDir = await ctx.store.dir(slug);
     try {
       await writeHandoffRecord(designDir, { at: built.at, projectDirectory: started.projectDirectory, sessionId: started.sessionId, versionId: built.versionId, files: built.files, bundlePath: built.bundlePath });

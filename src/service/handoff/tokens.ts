@@ -25,6 +25,8 @@ export type HandoffTokens = {
   /** The copy's component inventory; null when no system is linked or its copy can't be read. */
   components: SystemComponent[] | null;
   system: { name: string; damaged: boolean } | null;
+  /** The id of the system the design's copy came from (COPY.json), or null without a readable copy. */
+  systemId: string | null;
 };
 
 const textOf = async (designDir: string, segments: readonly string[], max?: number): Promise<string | null> => {
@@ -50,10 +52,10 @@ export const readHandoffTokens = async (designDir: string, now: IsoDate): Promis
       files: [],
       build: null,
     });
-    return { tokens: detail.tokens, components: detail.components, system: { name: copy.record.name, damaged: false } };
+    return { tokens: detail.tokens, components: detail.components, system: { name: copy.record.name, damaged: false }, systemId: copy.record.id };
   }
   const detail = buildSystemDetail({ id: 'design', dir: '.', state: parseSystemState({}, 'design', now), systemJson: null, tokensCss: designCss, texts: {}, files: [], build: null });
-  return { tokens: detail.tokens, components: null, system: copy.kind === 'invalid' ? { name: 'its design system', damaged: true } : null };
+  return { tokens: detail.tokens, components: null, system: copy.kind === 'invalid' ? { name: 'its design system', damaged: true } : null, systemId: null };
 };
 
 /** tokens.json (W3C design tokens) and tokens.css, from the system export's writers. */

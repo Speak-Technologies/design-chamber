@@ -12,7 +12,7 @@
 // Everything a file of the bundle says about the design is untrusted text: it goes through
 // `handoffText` / `mdText` (one line, no controls, no home folder, no secret shape, clipped).
 
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { HandoffOptions } from '../../shared/api.ts';
@@ -25,6 +25,7 @@ import type { DesignRecord, ServiceContext } from '../context.ts';
 import { ApiError } from '../http.ts';
 import { foldsCase, resolveInside, resolvePlainTarget } from '../paths.ts';
 import { ensureScanJobs } from '../systems/extract.ts';
+import { ensureSystemStore } from '../systems/store.ts';
 import { validateScanFolder } from '../systems/scan-folder.ts';
 import { ensureVersionsService } from '../versions.ts';
 import { writeZipFile, type ZipSource } from '../zip.ts';
@@ -36,6 +37,7 @@ import { interactionsMd, screenLinks } from './interactions-md.ts';
 import { NOTHING_TO_HAND_OFF, planHandoff, screenChanges, type HandoffPlan, type PlannedScreen } from './plan.ts';
 import { ensureHandoffSessions, readHandoffRecord, writeHandoffRecord, type HandoffRecord } from './record.ts';
 import { assertReplaceable, BUNDLE_DIR, COMPLETE_MARKER, makeStaging, recoverHandoff, swapIntoPlace } from './swap.ts';
+import { folderInProject, locationOf, readRepoSystem, systemTokensOf, type RepoSystemReader } from './repo-system.ts';
 import { matchTokens, type ProjectToken, type TokenMap } from './token-map.ts';
 import { componentsMd, readHandoffTokens, tokenFiles } from './tokens.ts';
 
@@ -78,6 +80,13 @@ const buildsOf = (ctx: object): Map<string, BuiltHandoff> => {
 
 /** The bundle a finished handoff job built, or null (unknown job, another design, a service restart). */
 export const builtHandoff = (ctx: object, jobId: string): BuiltHandoff | null => buildsOf(ctx).get(jobId) ?? null;
+
+/** The design's newest finished handoff in memory: an older build's folder has been replaced since. */
+export const newestBuiltHandoff = (ctx: object, slug: string): BuiltHandoff | null => {
+  let newest: BuiltHandoff | null = null;
+  for (const built of buildsOf(ctx).values()) if (built.slug === slug) newest = built; // insertion order: last wins
+  return newest;
+};
 
 const remember = (ctx: object, built: BuiltHandoff): void => {
   const map = buildsOf(ctx);
@@ -130,6 +139,22 @@ const pictureName = (screen: PlannedScreen, viewportId: string): string => `scre
 /** Where a design file goes: HTML and CSS under `source/`, everything else under `assets/` (one `assets/` prefix, never two). */
 export const bundleRelOf = (rel: string): string => (/\.(?:html?|css)$/i.test(rel) ? `source/${rel}` : rel.startsWith('assets/') ? rel : `assets/${rel}`);
 
+/**
+ * `wanted`, or `-2`, `-3`… before its extension when that name is already in `taken` (compared without
+ * case: Windows and macOS fold it). Two sources can join to one name (screens `home` and `home-wide` at
+ * `wide-laptop` and `laptop`; `logo.png` and `assets/logo.png`), and the bundle never replaces a file (KI-49).
+ * Adds the answer to `taken`.
+ */
+export const uniqueBundleName = (taken: Set<string>, wanted: string): string => {
+  const slash = wanted.lastIndexOf('/');
+  const dot = wanted.lastIndexOf('.');
+  const cut = dot > slash + 1 ? dot : wanted.length;
+  let name = wanted;
+  for (let n = 2; taken.has(name.toLowerCase()); n += 1) name = `${wanted.slice(0, cut)}-${n}${wanted.slice(cut)}`;
+  taken.add(name.toLowerCase());
+  return name;
+};
+
 /** A staging folder writer: contained, never replaces, counts bytes against the bundle cap. */
 const stagingWriter = (staging: string) => {
   const written: string[] = [];
@@ -166,6 +191,8 @@ export type HandoffKindDeps = PictureKindsDeps & {
   ctx: ServiceContext;
   /** B16-2 project tokens; default the systems scan. Test seam. */
   projectTokens?: (directory: string) => Promise<ProjectToken[]>;
+  /** KI-50: the repo-backed system behind the design's copy; default the system store (read only). Test seam. */
+  repoSystem?: RepoSystemReader;
   now?: () => Date;
 };
 
@@ -201,6 +228,10 @@ const run = async (deps: HandoffKindDeps, prep: Prep, job: JobRun): Promise<JobO
   const notes: string[] = [];
   const failed: JobOutcome['failed'] = [];
   const total = boardCount(prep) + 1;
+  /** Every name the bundle holds so far, lower-cased (`uniqueBundleName`). */
+  const names = new Set<string>(['handoff.md', 'tokens.json', 'tokens.css', 'components.md', 'copy.md', 'interactions.md']);
+  /** Design-relative file → its name in the bundle. */
+  const bundled = new Map<string, string>();
   try {
     // Pictures and copy (AD-2: 1x, full length; the probe's copy per artboard).
     const pictures = new Map<string, string>();
@@ -238,7 +269,7 @@ const run = async (deps: HandoffKindDeps, prep: Prep, job: JobRun): Promise<JobO
               failed.push({ screen: screen.title, viewport: viewport.label, reason: rendered.reasons.get(index) ?? "It couldn't be rendered." });
               continue;
             }
-            const name = pictureName(screen, viewport.id);
+            const name = uniqueBundleName(names, pictureName(screen, viewport.id));
             await out.put(name, await readFile(done.staged));
             await rm(done.staged, { force: true });
             pictures.set(`${screen.file}@${viewport.id}`, name);
@@ -259,22 +290,14 @@ const run = async (deps: HandoffKindDeps, prep: Prep, job: JobRun): Promise<JobO
     job.progress(total - 1, total, 'Preparing handoff: writing the files');
 
     // The design's own files: screens and stylesheets under source/, what they read under assets/.
-    const copied = new Set<string>();
-    for (const screen of plan.screens) {
-      for (const rel of screen.inputs) {
-        if (copied.has(rel)) continue;
-        copied.add(rel);
-        const file = await source.read(rel).catch(() => null);
-        if (file !== null) await out.put(bundleRelOf(rel), file.bytes);
-      }
-    }
-    for (const extra of ['tokens.css', 'system/system.css']) {
-      if (copied.has(extra)) continue;
-      const file = await source.read(extra).catch(() => null);
-      if (file !== null) {
-        copied.add(extra);
-        await out.put(`source/${extra}`, file.bytes);
-      }
+    const extras = ['tokens.css', 'system/system.css'];
+    for (const rel of [...plan.screens.flatMap((screen) => screen.inputs), ...extras]) {
+      if (bundled.has(rel)) continue;
+      const file = await source.read(rel).catch(() => null);
+      if (file === null) continue;
+      const name = uniqueBundleName(names, bundleRelOf(rel));
+      bundled.set(rel, name);
+      await out.put(name, file.bytes);
     }
     stopped();
 
@@ -296,6 +319,9 @@ const run = async (deps: HandoffKindDeps, prep: Prep, job: JobRun): Promise<JobO
     }
     await out.put('interactions.md', interactionsMd({ screens: linked, tweaks: design.tweaks, notes: await readNotes(designDir) }));
 
+    // KI-50: a system that lives in a project repo is named with its folder, and is a second token source.
+    const repoSystem = tokens.systemId === null ? null : await (deps.repoSystem ?? readRepoSystem(ensureSystemStore(ctx)))(tokens.systemId).catch(() => null);
+
     // B16-2: the token map, read only.
     let tokenMap: TokenMap | null = null;
     if (options.projectDirectory !== null) {
@@ -304,6 +330,11 @@ const run = async (deps: HandoffKindDeps, prep: Prep, job: JobRun): Promise<JobO
         projectTokens = await (deps.projectTokens ?? ((directory: string) => scanProjectTokens(ctx, directory)))(options.projectDirectory);
       } catch {
         projectTokens = []; // a folder the scan refuses or can't read: "No project tokens found".
+      }
+      if (repoSystem !== null) {
+        const projectReal = await realpath(options.projectDirectory).catch(() => null);
+        const folder = projectReal === null ? null : folderInProject(repoSystem, projectReal);
+        if (folder !== null) projectTokens = [...projectTokens, ...systemTokensOf(repoSystem, folder)];
       }
       tokenMap = matchTokens(tokens.tokens, projectTokens);
     }
@@ -328,7 +359,7 @@ const run = async (deps: HandoffKindDeps, prep: Prep, job: JobRun): Promise<JobO
     const indexScreens: HandoffIndexScreen[] = plan.screens.map((screen, index) => ({
       title: screen.title,
       description: screen.description,
-      source: bundleRelOf(screen.file),
+      source: bundled.get(screen.file) ?? bundleRelOf(screen.file),
       sizes: screen.viewports.map((viewport) => ({ viewport, picture: pictures.get(`${screen.file}@${viewport.id}`) ?? null })),
       state: changes?.[index]?.state ?? null,
       sharedChanged: changes?.[index]?.shared ?? false,
@@ -355,7 +386,7 @@ const run = async (deps: HandoffKindDeps, prep: Prep, job: JobRun): Promise<JobO
         flows: [...flows.values()],
         directions: plan.directions,
         unwritten: plan.unwritten,
-        system: tokens.system,
+        system: tokens.system === null ? null : { ...tokens.system, location: repoSystem === null ? null : locationOf(repoSystem) },
         parts: { pictures: hasPictures, copy: hasCopy, components: tokens.components !== null },
         tokenMap,
         comments,
