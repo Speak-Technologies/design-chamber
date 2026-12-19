@@ -62,8 +62,51 @@ AD-15; requirement: `documentation/specs/phase-3-ways-out.md` §17.
   to 4 MB gets a page count. Nothing else is read for a preview.
 - The only write outside the design folder is a removal into the designs folder's `.trash`.
 
+## Capture a web page
+
+The user can type a web address and get a full-length PNG of the page as a reference, with where it came from saved
+beside it. Spec: `documentation/specs/phase-3-technical.md` AD-17; owner decision D15.
+
+- **Only the user starts it.** It is an export job of kind `capture` behind the service token. The agent has no token
+  and `dc` has no capture command.
+- **What it keeps:** only the PNG, added like any other reference (never replacing a file, `-2` when the name is
+  taken). No HTML, script or file of the page is kept. Sizes: one picture 1280 px wide named `<host>.png`, or one per
+  distinct width of the design's sizes (at most 8) named `<host>-<size>.png`. The page is pictured to its full length,
+  cut at 16,384 px with a note. A picture over 10 MB is not kept.
+- **Which addresses:** public web addresses on the usual ports (80, 443). A page on this computer (`localhost`,
+  `127.x`, `[::1]`, any port) is taken only after the user confirms ("This is a page on this computer, like your running
+  app. Capture it?"), and then only that host and port. Design Chamber's own port is never captured. Refused with a
+  sentence naming the rule: private networks (10.x, 172.16 to 31, 192.168.x, fc00::/7), cloud metadata and link-local
+  (169.254.x, fe80::/10), carrier-grade NAT, multicast, broadcast, `0.0.0.0`, reserved ranges, local names (`.local`,
+  `.internal`, `.lan`, `.home.arpa`, `.corp`, `.intranet`), numeric spellings of any of these (decimal, hex, octal,
+  IPv4 inside IPv6), and anything that isn't `http:` or `https:` or has a user name or password in it.
+- **How it is kept to that:** the page loads in a separate headless browser on a fresh profile, deleted afterwards, with
+  no cookies, downloads, pop-ups, extensions or permission prompts. That browser looks up no names itself; its only way
+  out is a small proxy inside the service on `127.0.0.1`, for this job only. The proxy looks the name up once, checks
+  every address it got (one private answer refuses the lot), and connects to the address it checked, so a name can't
+  change its answer between the check and the connection. This holds for the page, every redirect and every file the
+  page asks for. A file from a private address is left out and the result says how many were. Limits: 20 seconds for
+  the whole job, 5 redirects (the sixth stops it: "Too many redirects."), 50 MB downloaded, 64 connections.
+- **What the user sees when it fails:** "Couldn't find <host>.", "<host> refused the connection.", "The site's
+  certificate isn't valid, so it wasn't captured.", "Couldn't capture <address>: it took too long.", "<address> is a
+  private network address (<rule>), so it can't be captured.", "The page was empty, so nothing was captured.", or the
+  browser sentence when no Chrome or Edge is found. A page that showed but never finished loading (an image that never
+  came) is pictured as it was, with a note saying so.
+- **Cancel** stops the browser and the proxy at once. Nothing is kept from the picture being taken; with several
+  sizes, the ones already added stay in references. Logs name the job and the design, never the address.
+- `POST /capture-check { url }` answers `ok`, `confirm-local` (ask first) or `refused` with its sentence, so the panel
+  can say so before starting. It only looks the name up; no page is loaded.
+
+## The + menu dialog
+
+The chat's + menu lists Design Chamber. It opens a window where the user picks a design, drops or pastes files, adds
+an optional note and presses Add: three steps. The files go into the design's `references/` folder one at a time and
+one chip ("Reference for <design>: 3 files") goes on the message, so the agent reads them. Refusals use the sentences
+above and are shown per file before anything is sent. Clicking that chip later shows the design's references with Add
+more files and Open the design. States, keys and the chip routing are in [Attach dialog](../pages/attach-dialog.md).
+
 ## Routes
 
 `GET`, `POST`, `PATCH /designs/:slug/references`, `GET .../references/preview?name=`, `POST .../references/remove`,
-`POST .../references/undo`, `POST .../references/told`. All need the service token; names are checked as one plain
-file name before any file is touched.
+`POST .../references/undo`, `POST .../references/told`, and `POST /capture-check`. All need the service token; names
+are checked as one plain file name before any file is touched.

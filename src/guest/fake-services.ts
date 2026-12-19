@@ -51,7 +51,7 @@ import {
   type UndoEditResponse,
 } from '../shared/api.ts';
 import { CHIP_PROVIDER_ID, type AgentSkillStatus, type ChangeEvent, type ChangeKind, type Comment, type DesignJson, type DesignKind, type DesignSummary, type HandEdit, type HandEditBase, type LooseHtmlFile, type Outbox, type Preset, type Screen, type SystemDefaultSetting, type SystemPinSetting, type VersionSummary, type Viewport } from '../shared/types.ts';
-import { CHANGES_RING_SIZE, EDIT_ID_PATTERN, REFERENCE_NOTE_MAX, REFERENCES_FILES_MAX, FLOW_STEPS_MAX, FOLDER_DESIGNS_MAX, HAND_EDITS_LEDGER_MAX, HAND_EDIT_QUOTE_MAX, LOOSE_LIST_MAX, ROW_SCREENS_MAX, SCREENS_MAX, SLUG_PATTERN, SYSTEM_ID_PATTERN, STATUS_ROWS_MAX, TEXT_EDIT_MAX, USER_EDIT_COALESCE_MS, USER_UNDO_KEEP } from '../shared/limits.ts';
+import { CAPTURE_URL_MAX, CHANGES_RING_SIZE, EDIT_ID_PATTERN, REFERENCE_NOTE_MAX, REFERENCES_FILES_MAX, FLOW_STEPS_MAX, FOLDER_DESIGNS_MAX, HAND_EDITS_LEDGER_MAX, HAND_EDIT_QUOTE_MAX, LOOSE_LIST_MAX, ROW_SCREENS_MAX, SCREENS_MAX, SLUG_PATTERN, SYSTEM_ID_PATTERN, STATUS_ROWS_MAX, TEXT_EDIT_MAX, USER_EDIT_COALESCE_MS, USER_UNDO_KEEP } from '../shared/limits.ts';
 import { sameDirectory } from '../shared/path-compare.ts';
 import { ENTRY_FILE, screenFileOf } from '../shared/design-json.ts';
 import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, ROW_CAP_MESSAGE, rowGroupRows, rowMarkGroups, SCREEN_LIST_STALE_MESSAGE, SCREENS_CAP_MESSAGE } from '../shared/screen-ops.ts';
@@ -985,6 +985,114 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   };
   // ---- end WP-E ----
 
+  // ---- Phase 3 WP-H: URL capture (AD-17), in memory. A stand-in for the address policy (the real
+  // one and its sentences: src/service/capture/address-policy.ts): public names are fine,
+  // `localhost`, 127.x and [::1] ask first, private literals and local names are refused, a name
+  // ending `.invalid` isn't found. For the harness, a host starting `timeout.` or `empty.` fails the
+  // job as a real one would. Nothing is fetched; a done job adds PNG references with their source. ----
+  type FakeCaptureCheck = { verdict: 'ok' | 'confirm-local' | 'refused'; url: string; message: string | null };
+  const fakeCaptures = new Map<string, { slug: string; url: string; display: string; file: string; sizes: { label: string; width: number }[] }>();
+  const fakeCaptureCheck = (input: unknown): FakeCaptureCheck => {
+    const text = typeof input === 'string' ? input.trim() : '';
+    const refused = (message: string, url = text.slice(0, CAPTURE_URL_MAX)): FakeCaptureCheck => ({ verdict: 'refused', url, message });
+    if (text === '') return refused('Type the address of the page to capture.');
+    if (text.length > CAPTURE_URL_MAX) return refused('That address is too long to capture.');
+    const local = /^(localhost|127\.|\[::1\])/i.test(text);
+    const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[^/:]+:[0-9]/.test(text);
+    let url: URL;
+    try {
+      url = new URL(hasScheme ? text : `${local ? 'http' : 'https'}://${text}`);
+    } catch {
+      return refused("That isn't a web address.");
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return refused('Only web addresses (http or https) can be captured.');
+    if (url.username !== '' || url.password !== '') return refused("Addresses with a user name or password can't be captured.");
+    url.hash = '';
+    const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    const blocked = (rule: string): FakeCaptureCheck => refused(`${url.hostname} is a private network address (${rule}), so it can't be captured.`, url.href);
+    if (/^169\.254\./.test(host) || /^fe80:/i.test(host)) return blocked('cloud metadata and link-local');
+    if (/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|0\.0\.0\.0$)/.test(host) || /^f[cd]/i.test(host)) return blocked('private network');
+    if (/\.(local|internal|localhost|lan|home\.arpa|intranet|corp)$/.test(host)) return blocked('local network name');
+    if (host.endsWith('.invalid')) return refused(`Couldn't find ${host}.`, url.href);
+    if (host === 'localhost' || host.startsWith('127.') || host === '::1') return { verdict: 'confirm-local', url: url.href, message: 'This is a page on this computer, like your running app. Capture it?' };
+    if (url.port !== '') return refused('Only the usual web ports can be captured, unless the page is on this computer.', url.href);
+    return { verdict: 'ok', url: url.href, message: null };
+  };
+  /** `POST /export-jobs` for `kind: 'capture'`: refused before it is queued exactly where the service refuses. */
+  const fakeStartCapture = (body: Record<string, unknown>): { job: ExportJobView } => {
+    const bad = (): FakeHttpError => new FakeHttpError('bad-request', "That capture request isn't one Design Chamber understands.");
+    const options = body.options;
+    if (typeof options !== 'object' || options === null || Array.isArray(options)) throw bad();
+    const { url: typed, allowLoopback, sizes } = options as Record<string, unknown>;
+    if (Object.keys(options).some((key) => key !== 'url' && key !== 'allowLoopback' && key !== 'sizes')) throw bad();
+    if (typeof typed !== 'string' || typeof allowLoopback !== 'boolean' || (sizes !== 'default' && sizes !== 'design')) throw bad();
+    const slug = typeof body.slug === 'string' ? body.slug : '';
+    const entry = get(slug);
+    const check = fakeCaptureCheck(typed);
+    if (check.verdict === 'refused') throw new FakeHttpError('invalid', check.message ?? "Couldn't capture that address.");
+    if (check.verdict === 'confirm-local' && !allowLoopback) throw new FakeHttpError('invalid', 'This page is on this computer. Confirm it before capturing.');
+    if ([...exportJobs.values()].some((job) => job.view.slug === slug && job.view.kind === 'capture' && (job.view.state === 'queued' || job.view.state === 'running'))) throw new FakeHttpError('conflict', 'An export of this design is already running.');
+    const display = new URL(check.url).hostname.replace(/\.$/, '');
+    const file = display.toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replace(/^[.-]+|[.-]+$/g, '') || 'page';
+    const widths = new Set<number>();
+    const picked = sizes === 'design' ? entry.design.viewports.filter((viewport) => !widths.has(viewport.width) && widths.add(viewport.width) !== undefined).slice(0, 8) : [];
+    const chosen = picked.length > 0 ? picked.map((viewport) => ({ label: viewport.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || viewport.id, width: viewport.width })) : [{ label: '', width: 1280 }];
+    counter += 1;
+    const view: ExportJobView = {
+      id: `j_fake${counter.toString().padStart(8, '0')}`,
+      kind: 'capture',
+      slug,
+      title: `Capture of ${display}`,
+      state: 'running',
+      progress: { done: 0, total: chosen.length, label: `Capturing ${display}` },
+      result: null,
+      error: null,
+      started: new Date().toISOString(),
+      finished: null,
+    };
+    exportJobs.set(view.id, { view, ext: 'png' });
+    fakeCaptures.set(view.id, { slug, url: check.url, display, file, sizes: chosen });
+    return { job: structuredClone(view) };
+  };
+  /** One poll of a running capture: a step of progress, then the references added (or the failure). */
+  const fakeStepCapture = (job: { view: ExportJobView }): void => {
+    const capture = fakeCaptures.get(job.view.id);
+    if (capture === undefined) return;
+    const now = new Date().toISOString();
+    const total = job.view.progress.total;
+    const done = job.view.progress.done + 1;
+    const failWith = (error: string): void => {
+      job.view = { ...job.view, state: 'failed', error, finished: now };
+    };
+    if (capture.display.startsWith('timeout.')) return failWith(`Couldn't capture ${capture.display}: it took too long.`);
+    if (capture.display.startsWith('empty.')) return failWith('The page was empty, so nothing was captured.');
+    if (done < total) {
+      job.view = { ...job.view, progress: { done, total, label: `Capturing ${capture.display}` } };
+      return;
+    }
+    const list = [...(references.get(capture.slug) ?? [])];
+    if (list.length + capture.sizes.length > REFERENCES_FILES_MAX) return failWith(`This design already has ${REFERENCES_FILES_MAX} references. Remove one to add another.`);
+    const names: string[] = [];
+    for (const size of capture.sizes) {
+      const stem = size.label === '' ? capture.file : `${capture.file}-${size.label}`;
+      let name = `${stem}.png`;
+      for (let n = 2; list.some((one) => one.name.toLowerCase() === name.toLowerCase()); n += 1) name = `${stem}-${n}.png`;
+      list.push({ name, path: `references/${name}`, bytes: 480_000, type: 'png', note: '', source: { url: capture.url, capturedAt: now, width: size.width }, added: now });
+      pushRefLedger(capture.slug, 'added', name, '');
+      names.push(name);
+    }
+    references.set(capture.slug, list);
+    emit(capture.slug, 'references');
+    job.view = {
+      ...job.view,
+      state: 'done',
+      progress: { done: total, total, label: `Captured ${capture.display}` },
+      result: { path: names[0] ?? null, bytes: names.length * 480_000, failed: [], notes: names.length > 1 ? [`Saved ${names.join(', ')} to references.`] : [] },
+      finished: now,
+    };
+  };
+  // ---- end WP-H ----
+
   const route = async ({ key, params }: Matched, query: Record<string, string>, body: Record<string, unknown>): Promise<unknown> => {
     const slug = params.slug ?? '';
     switch (key) {
@@ -1496,6 +1604,10 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         return { ok: true };
       }
       // ---- end WP-E ----
+      // ---- Phase 3 WP-H: URL capture (AD-17); the job itself runs through the export jobs below. ----
+      case 'POST /capture-check':
+        if (typeof body.url !== 'string' || Object.keys(body).some((name) => name !== 'url')) throw new FakeHttpError('bad-request', "That capture request isn't one Design Chamber understands.");
+        return fakeCaptureCheck(body.url);
       // ---- Phase 3 WP-A2a: export jobs (AD-1), in memory. A job moves one step per poll, so the
       // harness shows the running notice before the done one; nothing is rendered or written. ----
       case 'POST /designs/:slug/export-plan': {
@@ -1513,6 +1625,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         return { browser: 'ready', artboards, files: artboards === 0 ? 0 : 1, pages: body.kind === 'pdf' ? artboards : 0, estimateBytes: artboards * 1_200_000, refusal: artboards === 0 ? { reason: 'no-screens', message: 'This canvas has no screens yet.' } : null, skipped: { unwritten: [], missingSize: [] } };
       }
       case 'POST /export-jobs': {
+        if (body.kind === 'capture') return fakeStartCapture(body);
         const target = typeof body.slug === 'string' ? body.slug : '';
         const entry = get(target);
         if ([...exportJobs.values()].some((job) => job.view.slug === target && (job.view.state === 'queued' || job.view.state === 'running'))) throw new FakeHttpError('conflict', 'An export of this design is already running.');
@@ -1539,7 +1652,8 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       case 'GET /export-jobs/:jobId': {
         const job = exportJobs.get(String(params.jobId));
         if (!job) throw new FakeHttpError('not-found', 'That export is not running any more.');
-        if (job.view.state === 'running') {
+        if (job.view.kind === 'capture' && job.view.state === 'running') fakeStepCapture(job);
+        else if (job.view.state === 'running') {
           const done = job.view.progress.done + 1;
           const total = job.view.progress.total;
           job.view = done >= total

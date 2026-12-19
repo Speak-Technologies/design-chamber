@@ -13,6 +13,8 @@ import { registerCaptureRoutes } from '../../src/service/routes/capture.ts';
 import { registerExportJobRoutes } from '../../src/service/routes/export-jobs.ts';
 import { registerHandoffRoutes } from '../../src/service/routes/handoff.ts';
 import { registerReferencesRoutes } from '../../src/service/routes/references.ts';
+import { createFakeContext } from '../helpers/fake-context.ts';
+import { useTmpRoot } from '../helpers/tmp-root.ts';
 
 const TOKEN = 'p3-stub-routes-token-0123456789';
 const P3 = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P3');
@@ -20,8 +22,11 @@ const P3 = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P3');
 const serve = async (t: TestContext) => {
   const quiet: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
   const router = createRouter({ token: TOKEN, log: quiet });
-  // Safe: no route reads the context at registration and the stubs never read it.
-  const ctx = {} as ServiceContext;
+  // The capture routes register their job kind on the context's export engine (WP-H), so the
+  // context is a real fake on a scratch root; the stubs never read it.
+  const tmp = await useTmpRoot(t, 'dc-p3-stub-');
+  const ctx: ServiceContext = createFakeContext({ root: tmp.root });
+  t.after(() => (ctx as ReturnType<typeof createFakeContext>).dispose());
   for (const register of [registerExportJobRoutes, registerHandoffRoutes, registerReferencesRoutes, registerCaptureRoutes]) register(router, ctx);
   const server = createServiceServer(router);
   await listenLoopback(server, 0);
@@ -88,6 +93,8 @@ const BUILT: ReadonlySet<RouteKey> = new Set<RouteKey>([
   'GET /export-jobs',
   'GET /export-jobs/:jobId',
   'DELETE /export-jobs/:jobId',
+  // WP-H: test/service/capture/*.test.ts
+  'POST /capture-check',
 ]);
 
 test('every Phase 3 route not built yet answers 500 "Not built yet." with the token', async (t) => {

@@ -106,6 +106,55 @@ export const checkBrowserArgs = (input: BrowserArgsInput): string[] => [
   'about:blank',
 ];
 
+export type CaptureBrowserArgsInput = BrowserArgsInput & {
+  /** The egress proxy's port on 127.0.0.1 (`capture/egress-proxy.ts`): the browser's only route out. */
+  proxyPort: number;
+};
+
+/**
+ * The URL capture browser (documentation/specs/phase-3-technical.md AD-17): a separate headless
+ * browser on its own throwaway profile, never the check's or the thumbnails'. It resolves no name
+ * itself (`MAP * ~NOTFOUND`, only the proxy's literal address is left alone) and every request,
+ * loopback included (`<-loopback>`), goes through the egress proxy, which resolves, judges and
+ * connects. No QUIC (UDP would skip the proxy), no WebRTC UDP outside it, no extensions, sync,
+ * background or component traffic, no pop-ups, permission prompts denied. `OFFLINE_NETWORK_ARGS` is
+ * not used here: this browser has a network, and the proxy is all of it.
+ */
+export const captureBrowserArgs = (input: CaptureBrowserArgsInput): string[] => {
+  if (!Number.isInteger(input.proxyPort) || input.proxyPort < 1 || input.proxyPort > 65_535) throw new Error('captureBrowserArgs: the proxy port is not a port.');
+  return [
+    '--headless=new',
+    '--disable-gpu',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--hide-scrollbars',
+    '--mute-audio',
+    '--disable-extensions',
+    '--disable-background-networking',
+    '--disable-component-update',
+    '--disable-domain-reliability',
+    '--disable-sync',
+    '--disable-default-apps',
+    '--disable-client-side-phishing-detection',
+    '--no-pings',
+    '--dns-prefetch-disable',
+    '--disable-quic',
+    '--block-new-web-contents',
+    '--deny-permission-prompts',
+    '--password-store=basic',
+    '--use-mock-keychain',
+    '--remote-debugging-pipe',
+    `--proxy-server=http://127.0.0.1:${input.proxyPort}`,
+    '--proxy-bypass-list=<-loopback>',
+    '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
+    '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+    '--webrtc-ip-handling-policy=disable_non_proxied_udp',
+    ...(input.platform === 'linux' && input.isRoot ? ['--no-sandbox'] : []),
+    `--user-data-dir=${input.join(input.workDir, 'profile')}`,
+    'about:blank',
+  ];
+};
+
 // ---- the session ----
 
 export type CdpEvent = { method: string; params: Record<string, unknown>; sessionId?: string };
