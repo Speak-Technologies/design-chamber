@@ -100,7 +100,7 @@ const plural = (count: number, one: string, many: string): string => `${count} $
 
 /** "(2 screens aren't made at Phone)"; null when nothing was left out for its size. */
 export const missingSizeNote = (count: number, viewportName: string): string | null =>
-  count <= 0 ? null : count === 1 ? `(1 screen isn't made at ${viewportName})` : `(${count} screens aren't made at ${viewportName})`;
+  count <= 0 ? null : count === 1 ? `(1 screen isn’t made at ${viewportName})` : `(${count} screens aren’t made at ${viewportName})`;
 
 /** "Screen 3 of 8, Shipping, 2 comments": said on every move. A page design has one stage: "Pricing page, 1 comment". */
 export const moveAnnouncement = (input: { index: number; total: number; title: string; comments: number; page: boolean }): string => {
@@ -110,6 +110,20 @@ export const moveAnnouncement = (input: { index: number; total: number; title: s
 
 /** Announced when H or the Pins button changes them. */
 export const pinsAnnouncement = (shown: boolean): string => (shown ? 'Pins shown' : 'Pins hidden');
+
+/** Enter after a number that is not a screen: said on the bar for a moment and read out. */
+export const noScreenNotice = (number: number): string => `There is no screen ${number}.`;
+
+/**
+ * Which step the bar names while the picture catches up. A move changes the target at once, but the stage keeps the old
+ * screen up until the new one is ready; the counter and the name follow the picture, not the key. `shown` is the screen
+ * the stage shows (null for a page's own entry, undefined when it cannot say): when it is not a step, the target stands.
+ */
+export const shownStepIndex = (screens: readonly (string | null)[], target: number, shown: string | null | undefined): number => {
+  if (shown === undefined || screens[target] === shown) return target;
+  const at = screens.indexOf(shown);
+  return at >= 0 ? at : target;
+};
 
 /** "Payment was removed.": the screen on stage left the sequence and the stage moved on. */
 export const removedNotice = (title: string): string => `${title} was removed.`;

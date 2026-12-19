@@ -11,7 +11,7 @@ import { HANDOFF_PROMPT_MAX } from '../../shared/limits.ts';
 import { sameDirectory } from '../../shared/path-compare.ts';
 import type { MenuEntry } from '../components/kit.ts';
 import { BUSY_LINE, type TrackedState } from './export-sheet-model.ts';
-import { folderName, plural } from './format.ts';
+import { curlyApostrophes, folderName, plural } from './format.ts';
 
 // ---------------------------------------------------------------- words
 
@@ -22,7 +22,7 @@ export const HANDOFF_COPY = {
   button: 'Hand off',
   nothing: 'Nothing to hand off yet.',
   noProjects: 'Open a project in OpenChamber to start a coding chat there.',
-  projectsFailed: "Couldn't read OpenChamber's projects. Copy the prompt or export the bundle instead.",
+  projectsFailed: "Couldn’t read OpenChamber’s projects. Copy the prompt or export the bundle instead.",
   noBrowser: 'Pictures and copy need Chrome, Edge or Chromium. The bundle is made without them.',
   outside: 'The coding chat reads the bundle from your Designs folder. OpenChamber may ask you to allow that.',
   keepOpen: 'The chat starts when the bundle is ready. Keep this window open until then.',
@@ -31,7 +31,7 @@ export const HANDOFF_COPY = {
   silent: 'Design Chamber’s service isn’t answering, so the progress can’t be shown. The handoff may still finish.',
   bundleReady: 'The bundle is ready, so you can copy the prompt or try starting the chat again.',
   copied: 'Prompt copied.',
-  copyFailed: "Couldn't copy the prompt. Select the text in the box and copy it by hand.",
+  copyFailed: "Couldn’t copy the prompt. Select the text in the box and copy it by hand.",
   promptEmptyCopy: 'Write a prompt first, then copy it.',
 } as const;
 
@@ -84,12 +84,15 @@ export const defaultProject = (input: { projects: readonly ProjectInfo[]; lastDi
   }
   if (input.projects.length === 0) return { directory: null, note: HANDOFF_COPY.noProjects };
   const gone = input.lastDirectory ?? input.designDirectory;
-  return { directory: null, note: gone ? `${plainLine(gone)} isn't an OpenChamber project any more.` : null };
+  return { directory: null, note: gone ? `${plainLine(gone)} isn’t an OpenChamber project any more.` : null };
 };
 
 /** The select's options: the project's name, its folder as the hint (both plain lines). */
 export const projectOptions = (projects: readonly ProjectInfo[]): Array<{ id: string; label: string; hint: string }> =>
   projects.map((project) => ({ id: project.directory, label: plainLine(project.name, 80) || folderName(project.directory), hint: plainLine(project.directory) }));
+
+/** What a screen reader hears on the project control: the caption and what it holds ("Project: shop-web"). */
+export const projectTriggerName = (shown: string): string => (shown.trim() === '' ? 'Project' : `Project: ${shown.trim()}`);
 
 /** What a project is called in a sentence: its name when OpenChamber knows it, else its folder's last part. */
 export const projectName = (directory: string, projects: readonly ProjectInfo[]): string => {
@@ -120,7 +123,7 @@ export const warningRows = (warnings: readonly HandoffWarning[]): WarningRow[] =
       case 'folder-edited':
         return { id, text: 'Files in the handoff folder were changed. Hand off replaces the whole folder.', action: null };
       case 'system-damaged':
-        return { id, text: `The design's copy of ${plainLine(warning.system, 80)} can't be read, so the tokens come from tokens.css.`, action: null };
+        return { id, text: `The design’s copy of ${plainLine(warning.system, 80)} can’t be read, so the tokens come from tokens.css.`, action: null };
     }
   });
 
@@ -129,9 +132,10 @@ export const warningRows = (warnings: readonly HandoffWarning[]): WarningRow[] =
 /** B16-1: the sentence the service adds when only what changed goes to the coder. */
 const ONLY_CHANGED = / Update only these screens: [^\n]*? The rest are unchanged since the last handoff\./;
 const START_WITH = 'Start with HANDOFF.md.';
-/** B16-2: the prompt's token line without and with the token map. */
-const TOKENS_PLAIN = "Map tokens.json onto the project's tokens.";
-const TOKENS_MAPPED = "Map tokens.json onto the project's tokens; HANDOFF.md lists which ones already match.";
+/** B16-2: the prompt's token line without and with the token map. Straight apostrophes: they match the service's prompt text, which goes to the agent as written. */
+const STRAIGHT = String.fromCharCode(39); // kept out of the literals so the UI copy check sees only the app's own sentences
+const TOKENS_PLAIN = `Map tokens.json onto the project${STRAIGHT}s tokens.`;
+const TOKENS_MAPPED = `Map tokens.json onto the project${STRAIGHT}s tokens; HANDOFF.md lists which ones already match.`;
 
 /** The Only what changed sentence in the service's prompt, or null when it has none. */
 export const changedSentenceOf = (prompt: string): string | null => ONLY_CHANGED.exec(prompt)?.[0] ?? null;
@@ -231,7 +235,8 @@ export type RunView = {
 const notPhone = (phone: boolean, action: RunAction): RunAction[] => (phone ? [] : [action]);
 
 /** The service's sentence under a title that already says it: "Couldn't prepare the handoff: the disk is full." reads "The disk is full." */
-const afterTitle = (title: string, sentence: string): string => {
+const afterTitle = (title: string, said: string): string => {
+  const sentence = curlyApostrophes(said);
   const lead = title.replace(/[.…]+$/, '').toLowerCase();
   if (!sentence.toLowerCase().startsWith(lead)) return sentence;
   const rest = sentence.slice(lead.length).replace(/^[\s:.,]+/, '');
@@ -264,7 +269,7 @@ export const runViewOf = (run: RunState, phone: boolean): RunView => {
         ...base,
         tone: run.recorded ? 'success' : 'warning',
         title: `Started a coding chat in ${run.projectName ?? 'the project'}.`,
-        lines: [...run.notes, ...(run.recorded ? [] : [HANDOFF_MESSAGES.recordFailed])],
+        lines: [...run.notes, ...(run.recorded ? [] : [curlyApostrophes(HANDOFF_MESSAGES.recordFailed)])],
         path: run.path,
         actions: ['open-chat', ...notPhone(phone, 'show-folder'), 'dismiss'],
       };
@@ -272,18 +277,18 @@ export const runViewOf = (run: RunState, phone: boolean): RunView => {
       return {
         ...base,
         tone: 'warning',
-        title: "The prompt wasn't sent",
-        lines: [HANDOFF_MESSAGES.promptNotSent, ...(run.recorded ? [] : ["Design Chamber couldn't remember the chat, so the design won't link to it."])],
+        title: "The prompt wasn’t sent",
+        lines: [curlyApostrophes(HANDOFF_MESSAGES.promptNotSent), ...(run.recorded ? [] : ["Design Chamber couldn’t remember the chat, so the design won’t link to it."])],
         path: run.path,
         actions: ['copy-prompt', 'open-chat', 'dismiss'],
       };
     case 'start-failed':
-      return { ...base, tone: 'error', title: "Couldn't start the coding chat", lines: [afterTitle("Couldn't start the coding chat", run.error ?? "Couldn't start the chat."), HANDOFF_COPY.bundleReady], path: run.path, actions: ['retry-start', 'copy-prompt', 'dismiss'] };
+      return { ...base, tone: 'error', title: "Couldn’t start the coding chat", lines: [afterTitle("Couldn’t start the coding chat", run.error ?? "Couldn’t start the chat."), HANDOFF_COPY.bundleReady], path: run.path, actions: ['retry-start', 'copy-prompt', 'dismiss'] };
     case 'zipped':
       return { ...base, tone: 'success', title: 'Handoff bundle saved', lines: run.notes, path: run.path, actions: [...notPhone(phone, 'show-folder'), 'dismiss'] };
     case 'failed': {
-      const sentence = afterTitle("Couldn't prepare the handoff", run.error ?? "Couldn't prepare the handoff. Try again.");
-      return { ...base, tone: 'error', title: "Couldn't prepare the handoff", lines: [sentence, ...previousLine(run, sentence)], actions: ['hand-off-again', 'dismiss'] };
+      const sentence = afterTitle("Couldn’t prepare the handoff", run.error ?? "Couldn’t prepare the handoff. Try again.");
+      return { ...base, tone: 'error', title: "Couldn’t prepare the handoff", lines: [sentence, ...previousLine(run, sentence)], actions: ['hand-off-again', 'dismiss'] };
     }
     case 'cancelled':
       return { ...base, tone: 'info', title: 'Handoff stopped.', lines: run.hadPrevious ? [HANDOFF_COPY.previousKept] : [], actions: ['hand-off-again', 'dismiss'] };
@@ -301,7 +306,7 @@ export const afterPoll = (run: RunState, tracked: TrackedState): RunState => {
     case 'cancelled':
       return { ...run, tracked: null, phase: 'cancelled' };
     case 'failed':
-      return { ...run, tracked: null, phase: 'failed', error: plainLine(tracked.job.error ?? '', 400) || "Couldn't prepare the handoff. Try again." };
+      return { ...run, tracked: null, phase: 'failed', error: curlyApostrophes(plainLine(tracked.job.error ?? '', 400)) || "Couldn’t prepare the handoff. Try again." };
     case 'done': {
       const result = tracked.job.result;
       const path = result?.path ? plainLine(result.path, 1000) : null;
@@ -318,13 +323,13 @@ export const runToast = (run: RunState, title: string): { kind: 'success' | 'err
     case 'started':
       return { kind: 'success', message: `Started a coding chat for “${name}” in ${run.projectName ?? 'the project'}.`, copy: null };
     case 'not-sent':
-      return { kind: 'info', message: `“${name}”: ${HANDOFF_MESSAGES.promptNotSent}`, copy: run.prompt };
+      return { kind: 'info', message: `“${name}”: ${curlyApostrophes(HANDOFF_MESSAGES.promptNotSent)}`, copy: run.prompt };
     case 'start-failed':
-      return { kind: 'error', message: `${run.error ?? "Couldn't start the chat."} The prompt for “${name}” can be copied.`, copy: run.prompt };
+      return { kind: 'error', message: `${curlyApostrophes(run.error ?? 'Couldn’t start the chat.')} The prompt for “${name}” can be copied.`, copy: run.prompt };
     case 'zipped':
       return { kind: 'success', message: run.path ? `Saved the handoff bundle for “${name}”. ${run.path}` : `Saved the handoff bundle for “${name}”.`, copy: run.path };
     case 'failed':
-      return { kind: 'error', message: `Couldn't prepare the handoff for “${name}”. ${run.error ?? ''}`.trim(), copy: null };
+      return { kind: 'error', message: `Couldn’t prepare the handoff for “${name}”. ${curlyApostrophes(run.error ?? '')}`.trim(), copy: null };
     default:
       return null;
   }

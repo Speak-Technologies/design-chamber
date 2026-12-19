@@ -82,6 +82,17 @@ export const commitDigits = (buffer: DigitBuffer, now: number, total: number): n
   return Number.isInteger(number) && number >= 1 && number <= total ? number - 1 : null;
 };
 
+/**
+ * Enter after a number that names no screen ("9" on a deck of 8, or "0"): that number, so the bar can say there is no such
+ * screen. Null when nothing fresh was typed or the number is a step (`commitDigits` then moves).
+ */
+export const missedNumber = (buffer: DigitBuffer, now: number, total: number): number | null => {
+  const digits = live(buffer, now);
+  if (digits === '') return null;
+  const number = Number.parseInt(digits, 10);
+  return Number.isInteger(number) && (number < 1 || number > total) ? number : null;
+};
+
 /** The index a move lands on; the ends hold (one screen: nothing moves). Null when there is nowhere to go. */
 export const movedIndex = (index: number, total: number, action: 'next' | 'previous' | 'first' | 'last'): number | null => {
   if (total <= 0) return null;

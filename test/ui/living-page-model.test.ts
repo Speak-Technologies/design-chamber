@@ -48,7 +48,7 @@ test('every committed state has its label, tone, sentence and actions', () => {
     ['unreadable', 'Can’t read', 'error', '', ['reveal']],
   ];
   for (const [state, label, tone, sentence, actions] of table) {
-    const card = livingCard(view(state, state === 'unreadable' ? { committed: { state, revision: null, sentence: 'Design Chamber can\'t read the living page: it is a folder.', reasons: [] } } : {}), context(), OPTIONS);
+    const card = livingCard(view(state, state === 'unreadable' ? { committed: { state, revision: null, sentence: 'Design Chamber can’t read the living page: it is a folder.', reasons: [] } } : {}), context(), OPTIONS);
     assert.equal(card.label, label, state);
     assert.equal(card.tone, tone, state);
     assert.equal(card.sentence, state === 'unreadable' ? 'Design Chamber can’t read the living page: it is a folder.' : sentence, state);

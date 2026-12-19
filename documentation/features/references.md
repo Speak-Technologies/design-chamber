@@ -33,6 +33,11 @@ AD-15; requirement: `documentation/specs/phase-3-ways-out.md` §17.
   characters Windows can't hold, no trailing dots or spaces, the extension in lower case, at most 120 characters.
 - A name already there (ignoring case) gets `-2`, `-3` and so on. A file already in the folder is never replaced.
 
+## Keyboard
+Opening the drawer (the toolbar's References button, or the rail's More actions entry) moves focus into it, onto its first
+control; Esc closes it at once, and focus goes back to what opened it. On the rail the drawer is a modal sheet, on the page a
+dock beside the wall; both behave the same.
+
 ## Remove and Undo
 
 - Remove moves the file to `<Designs>/.trash/<design>-references-<time>/`. Undo is offered for 30 seconds and puts it
@@ -134,6 +139,9 @@ at a time.
   added:" with a line for each, naming the file and the sentence above (a deck, a wrong type, too large, past 50 files),
   so the list can never read as added. The files that were fine are in. A refusal never loses the rest. If the whole
   request fails, the message says so and nothing was added.
+- **The drop layer** (a drag with files over the viewer) is a faint shade of the text colour in the light theme, so the wall
+  stays readable behind it, and a wash of the background in dark; the "Drop files to add them" card is lifted and keeps its
+  dashed edge in both.
 - **Remove** takes the file out at once and shows "Removed logo.png" with **Undo** for 30 seconds ("That can't be undone
   any more." after that). Focus moves to Undo after a remove and to the file that came back after an Undo; a repaint
   (a note saving, a poll) puts focus back on the same control of the same file. A progress step moves the bar by
@@ -163,7 +171,8 @@ page**, done; a page on this computer adds one question.
 4. Running: "Capturing example.com…" with a progress bar (and "Picture 2 of 3" for several sizes) and **Cancel capture**
    (pressed twice sends one cancel). Until the first picture is done the bar slides along its track instead of sitting
    at nothing, so it never looks stalled. A poll updates the words and the bar in place, so keyboard focus on Cancel
-   capture is kept. The panel can be hidden; the same progress shows in the viewer's notice.
+   capture is kept. The bar is the bottom edge of the blue box (6 px, with a track that shows in light and dark), not a line
+   beneath it. The panel can be hidden; the same progress shows in the viewer's notice.
 5. Done: "Captured example.com", "The picture is in References." with **Show references** and **Capture another**.
    Failed: "That page wasn't captured" with the service's sentence (the list above) and **Try again** (the same address and
    size, started at once) and **Change address** (back to the form, address kept). Cancelled: "Capture cancelled. Nothing was added."

@@ -7,6 +7,7 @@ import type { CaptureCheckResponse, ExportJobView } from '../../shared/api.ts';
 import { stripDisplayControls } from '../../shared/display-text.ts';
 import { CAPTURE_SIZES_MAX, CAPTURE_URL_MAX, CAPTURE_WIDTH } from '../../shared/limits.ts';
 import { clip, oneLine } from '../../shared/agent/context.ts';
+import { curlyApostrophes } from './format.ts';
 import type { Viewport } from '../../shared/types.ts';
 import { NO_BROWSER_REASON } from './export-sheet-model.ts';
 
@@ -145,7 +146,7 @@ export const captureLine = (tracked: { job: ExportJobView; lost: boolean; silent
     case 'cancelled':
       return { tone: 'info', title: CAPTURE_COPY.cancelled, body: null, progress: null, waiting: false, actions: ['again'] };
     case 'failed':
-      return { tone: 'error', title: CAPTURE_COPY.failedTitle, body: job.error ?? 'The capture didn’t finish. Try again.', progress: null, waiting: false, actions: ['retry', 'again'] };
+      return { tone: 'error', title: CAPTURE_COPY.failedTitle, body: curlyApostrophes(job.error ?? 'The capture didn’t finish. Try again.'), progress: null, waiting: false, actions: ['retry', 'again'] };
     case 'done': {
       const failed = job.result?.failed ?? [];
       const notes = job.result?.notes ?? [];

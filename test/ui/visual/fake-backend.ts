@@ -30,7 +30,7 @@ import { createFakeReferences, type FakeReferences } from './fake-references.ts'
 import { createFakeTokens, type FakeTokens } from './fake-tokens.ts';
 import { createFakeExports, type FakeExports } from './fake-exports.ts';
 import { createFakeHandoff, type FakeHandoff } from './fake-handoff.ts';
-import { COFFEE, SAGE, SLATE, coffeeCheckout, coffeeDirection, coffeeHome, coffeePricing, invoicePage, onboardingScreen, pricingPage, type Palette } from './fake-docs.ts';
+import { COFFEE, SAGE, SLATE, coffeeCheckout, coffeeDirection, coffeeHome, coffeePricing, invoicePage, onboardingScreen, pricingPage, withPageDataDemo, type Palette } from './fake-docs.ts';
 import { CHIP_PROVIDER_ID, type DesignChip } from '../../../src/shared/types.ts';
 import { ServiceError } from './service-error.ts';
 
@@ -435,6 +435,7 @@ export const createFakeBackend = (): FakeBackend => {
               ? coffeeCheckout()
               : coffeeHome();
       if (old) html = html.replace('Roasted this week.', 'Fresh coffee, monthly.').replace('Pick a rhythm', 'Choose a plan');
+      else if (pageState.demoOn(slug)) html = withPageDataDemo(html, shown);
     } else if (slug === 'northwind-pricing' || slug === 'launch-announcement') {
       html = pricingPage();
     } else if (slug === 'invoice-template') {

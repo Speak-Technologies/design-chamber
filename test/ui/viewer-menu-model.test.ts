@@ -174,7 +174,7 @@ describe('on a phone (native-extras §2.2)', () => {
     const entries = [{ id: 'reveal' }, { separator: true as const }, { id: 'open' }, { id: 'path' }, { separator: true as const }, { separator: true as const }, { id: 'rename' }, { separator: true as const }, { id: 'zip' }];
     assert.deepEqual(withoutComputerOnly(entries), [{ id: 'open' }, { separator: true }, { id: 'rename' }]);
     assert.deepEqual(withoutComputerOnly([{ id: 'reveal' }]), []);
-    assert.deepEqual(withoutComputerOnly([{ id: 'rename' }, { id: 'export' }]), [{ id: 'rename' }], "a system's Export tokens");
+    assert.deepEqual(withoutComputerOnly([{ id: 'rename' }, { id: 'export' }]), [{ id: 'rename' }], "a system’s Export tokens");
     assert.deepEqual(withoutComputerOnly([]), []);
   });
 });

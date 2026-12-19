@@ -14,6 +14,7 @@ import { directionsAsk, newScreenAsk } from '../../shared/agent/screen-asks.ts';
 import type { EditRequest, EditResponse } from '../../shared/api.ts';
 import { SCREENS_MAX } from '../../shared/limits.ts';
 import { NO_DESIGN_JSON_MESSAGE } from '../../shared/screen-ops.ts';
+import { curlyApostrophes } from '../model/format.ts';
 import type { FileStatus } from '../../shared/types.ts';
 import { toast } from '../components/actions.ts';
 import { openAskPopover } from '../components/ask-popover.ts';
@@ -109,7 +110,7 @@ export const mount: FeatureMount = (ctx) => {
 
   const stampOrNotice = (failTitle: string): string | null => {
     const stamp = ctx.detail().screensStamp;
-    if (stamp === null) notice.failed(failTitle, NO_DESIGN_JSON_MESSAGE);
+    if (stamp === null) notice.failed(failTitle, curlyApostrophes(NO_DESIGN_JSON_MESSAGE));
     return stamp;
   };
 

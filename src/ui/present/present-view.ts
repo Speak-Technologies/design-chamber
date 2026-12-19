@@ -18,13 +18,14 @@ import { pillText } from '../model/build-strip-model.ts';
 import { h } from '../components/dom.ts';
 import { openMenu } from '../components/kit.ts';
 import { pinGlyph, pinNumbers } from '../model/comments-model.ts';
-import { commitDigits, escapeAction, movedIndex, presentKeyAction, pushDigit, type DigitBuffer, type PresentKeyAction } from '../model/present-keys.ts';
+import { commitDigits, escapeAction, missedNumber, movedIndex, presentKeyAction, pushDigit, type DigitBuffer, type PresentKeyAction } from '../model/present-keys.ts';
 import {
   barHides,
   counterText,
   foldsPins,
   missingSizeNote,
   moveAnnouncement,
+  noScreenNotice,
   otherSizeComments,
   pinsAnnouncement,
   pinsLabel,
@@ -35,6 +36,7 @@ import {
   presentSequenceFor,
   reconcileIndex,
   removedNotice,
+  shownStepIndex,
   shownTitle,
   stageComments,
 } from '../model/present-model.ts';
@@ -84,6 +86,8 @@ const prefersReducedMotion = (): boolean => typeof window.matchMedia === 'functi
 
 /** How long "Payment was removed." stays on the bar. */
 const REMOVED_NOTICE_MS = 6_000;
+/** How long "There is no screen 9." stays on the bar: a reply to a key press, so shorter. */
+const NO_SCREEN_NOTICE_MS = 3_500;
 /** The page ignores `activity` faster than this (8 a second, §9): a design that floods it changes nothing. */
 const ACTIVITY_MIN_GAP_MS = 125;
 
@@ -206,7 +210,9 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
 
   const paint = (): void => {
     if (disposed) return;
-    const current = step();
+    // The counter and the name follow the picture: a held key moves the target at once, the stage swaps when the new screen is ready.
+    const shownAt = linked !== null ? index : shownStepIndex(sequence.steps.map((entry) => entry.screen), index, wall.presentShown());
+    const current = sequence.steps[shownAt] ?? step();
     const total = sequence.steps.length;
     const viewport = sequence.viewport;
     const missing = viewport === null ? null : missingSizeNote(sequence.skipped.missingSize.length, viewport.label);
@@ -214,7 +220,7 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
     const versionNumber = options.viewing ? Number(options.viewing.id.slice(1)) : null;
     const pageSizes = surface === 'page' && options.detail().design.viewports.length > 1;
     bar.paint({
-      counter: canvas ? counterText(index, total) : null,
+      counter: canvas ? counterText(shownAt, total) : null,
       canPrevious: canvas && index > 0,
       canNext: canvas && index < total - 1,
       title: shownTitle(current, linked),
@@ -318,6 +324,18 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
       return;
     }
     goTo(next);
+  };
+
+  /** A reply to a key on the bar's notes line for a moment, and read out. */
+  const say = (text: string): void => {
+    clearRemoved();
+    removed = text;
+    removedTimer = setTimeout(() => {
+      removed = null;
+      paint();
+    }, NO_SCREEN_NOTICE_MS);
+    paint();
+    announce(text);
   };
 
   const remember = (): void => options.onChoice({ ...choice });
@@ -424,9 +442,12 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
         digits = pushDigit(digits, action.digit, Date.now());
         return;
       case 'enter': {
-        const target = commitDigits(digits, Date.now(), sequence.steps.length);
+        const total = sequence.steps.length;
+        const target = commitDigits(digits, Date.now(), total);
+        const missed = missedNumber(digits, Date.now(), total);
         digits = null;
         if (target !== null) goTo(target);
+        else if (missed !== null) say(noScreenNotice(missed));
         return;
       }
       case 'escape': {

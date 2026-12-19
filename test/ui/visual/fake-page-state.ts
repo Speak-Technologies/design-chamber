@@ -27,7 +27,14 @@ export type FakePageState = {
     patches: () => number;
     /** Another surface cleared the data: the data goes, `gen` moves on, a `page-state` event says so. */
     clearElsewhere: (slug: string) => void;
+    /**
+     * Every screen of this canvas keeps the `paid` tick from now on, and its Pricing screen writes `visited-pricing` as it loads
+     * (a screen that changes the saved data by being opened). For Present with shared page data (scenarios/present-data.mjs).
+     */
+    demo: (slug: string) => void;
   };
+  /** Whether `hooks.demo` was called for this design (the fake backend adds the controls to the screens it serves). */
+  demoOn: (slug: string) => boolean;
 };
 
 const sizeOf = (items: ReadonlyMap<string, string>): number => {
@@ -39,6 +46,7 @@ const sizeOf = (items: ReadonlyMap<string, string>): number => {
 export const createFakePageState = (deps: { emit: (slug: string, kind: ChangeEvent['kind']) => void; exists: (slug: string) => void }): FakePageState => {
   const recs = new Map<string, Rec>();
   let patches = 0;
+  const demos = new Set<string>();
   const rec = (slug: string | undefined): Rec => {
     deps.exists(slug ?? ''); // throws not-found for a design that is gone
     const key = slug ?? '';
@@ -92,6 +100,10 @@ export const createFakePageState = (deps: { emit: (slug: string, kind: ChangeEve
         r.clears += 1;
         deps.emit(slug, 'page-state');
       },
+      demo: (slug) => {
+        demos.add(slug);
+      },
     },
+    demoOn: (slug) => demos.has(slug),
   };
 };

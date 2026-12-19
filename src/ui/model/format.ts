@@ -20,6 +20,12 @@ export const relativeTime = (iso: string, nowMs: number, locale: string): string
   return new Date(then).toLocaleDateString(locale, { month: 'short', day: 'numeric', year: diff > 300 * DAY ? 'numeric' : undefined });
 };
 
+/**
+ * One apostrophe style across the app: the curly one the UI's own sentences use. Messages that come from the service
+ * (or a thrown error) may carry a straight one; this makes them read the same.
+ */
+export const curlyApostrophes = (text: string): string => text.replace(/(?<=[A-Za-z])'(?=[a-z])/g, '’');
+
 export const viewportSize = (viewport: Pick<Viewport, 'width' | 'height'>): string => `${viewport.width}×${viewport.height}`;
 
 /** "Laptop 1280×800". */

@@ -10,6 +10,7 @@ import {
   foldsPins,
   missingSizeNote,
   moveAnnouncement,
+  noScreenNotice,
   otherSizeAction,
   otherSizeComments,
   pinsLabel,
@@ -20,6 +21,7 @@ import {
   presentPreloadCount,
   reconcileIndex,
   removedNotice,
+  shownStepIndex,
   shownTitle,
   stageComments,
 } from '../../src/ui/model/present-model.ts';
@@ -54,8 +56,8 @@ describe('the bar’s words', () => {
     assert.equal(shownTitle({ title: 'Pricing', letter: 'B' }, null), 'Pricing (B)');
     assert.equal(shownTitle({ title: 'Pricing', letter: null }, 'Shipping'), 'Shipping (linked)');
     assert.equal(missingSizeNote(0, 'Phone'), null);
-    assert.equal(missingSizeNote(1, 'Phone'), "(1 screen isn't made at Phone)");
-    assert.equal(missingSizeNote(2, 'Phone'), "(2 screens aren't made at Phone)");
+    assert.equal(missingSizeNote(1, 'Phone'), "(1 screen isn’t made at Phone)");
+    assert.equal(missingSizeNote(2, 'Phone'), "(2 screens aren’t made at Phone)");
     assert.equal(removedNotice('Payment'), 'Payment was removed.');
     assert.equal(moveAnnouncement({ index: 2, total: 8, title: 'Shipping', comments: 2, page: false }), 'Screen 3 of 8, Shipping, 2 comments');
     assert.equal(moveAnnouncement({ index: 0, total: 1, title: 'Pricing page', comments: 1, page: true }), 'Pricing page, 1 comment');
@@ -165,5 +167,24 @@ describe('the bar and the hint in words a touch screen can follow', () => {
   });
   test('the other size reads as an action', () => {
     assert.equal(otherSizeAction('2 comments at Laptop'), 'Show 2 comments at Laptop');
+  });
+});
+
+describe('the bar follows the picture', () => {
+  const screens = ['a', 'b', 'c', 'd'];
+  test('while the old screen is still on stage the counter stays on it; once the new one is shown it moves', () => {
+    assert.equal(shownStepIndex(screens, 2, 'a'), 0, 'a held key ran to c, the picture is still a');
+    assert.equal(shownStepIndex(screens, 2, 'b'), 1);
+    assert.equal(shownStepIndex(screens, 2, 'c'), 2);
+  });
+  test('a screen the sequence does not have, or a stage that cannot say, leaves the target', () => {
+    assert.equal(shownStepIndex(screens, 2, 'zzz'), 2);
+    assert.equal(shownStepIndex(screens, 2, undefined), 2);
+    assert.equal(shownStepIndex(screens, 2, null), 2);
+    assert.equal(shownStepIndex([null], 0, null), 0, 'a page design has one stage');
+  });
+  test('"There is no screen 9." says the number the user typed', () => {
+    assert.equal(noScreenNotice(9), 'There is no screen 9.');
+    assert.equal(noScreenNotice(0), 'There is no screen 0.');
   });
 });

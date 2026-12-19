@@ -223,7 +223,7 @@ export type UndoSlotEvent =
   | { type: 'notice-undo'; id: string };
 
 /** E12: what an Undo refused because an old version is on show says. */
-export const UNDO_VIEWING_TEXT = "You're viewing an old version.";
+export const UNDO_VIEWING_TEXT = "You’re viewing an old version.";
 
 /**
  * One slot, the id of the last hand edit this mount made. A new edit replaces it; the key sends

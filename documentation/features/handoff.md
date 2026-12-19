@@ -32,7 +32,12 @@ in thumb reach.
 - When Chrome, Edge or Chromium is missing, a note says pictures and copy are left out; the handoff still runs.
 - The first time, a line says the coding chat reads the bundle from the Designs folder and OpenChamber may ask to
   allow that.
-- Buttons: Cancel, **Copy prompt**, **Export bundle (ZIP)** (not on a phone), **Start coding chat**. Start is off with
+- Buttons: Cancel, **Copy prompt**, **Export ZIP** (not on a phone), **Start coding chat**. On the rail and a phone the
+  footer is two rows at most: Copy prompt and Export ZIP share the first, Start coding chat takes the second, and Cancel
+  steps aside (the header's Close and Esc do the same). Focus lands on the Project control once the form is there, so
+  keyboard use starts in the form; Close is the last stop of the Tab cycle, as in the export sheets. The Project control
+  is named with its value ("Project: shop-web") and is a 44 px target, as wide as the sheet, on a phone. While the sheet
+  is open the viewer's own handoff notice stays hidden (the sheet shows the same run); it returns when the sheet closes. Start is off with
   the reason under it: no project, an empty prompt, a prompt over the limit, or an export of this design running.
 
 ## While it runs

@@ -93,8 +93,21 @@ export const run = async (helpers) => {
     }
     await p.settle(200);
 
-    // 2. the stage
+    // 2. the stage. Every frame of entering it: the stage is its own ground (never white), nothing white is drawn before the screen
+    // is ready, the "Loading" line waits 300 ms, and the screen fades in instead of cutting in.
+    await p.guest(`win.__enter = []; const t0 = performance.now(); const tick = () => { const st = doc.querySelector('.dc-present'); const board = st?.querySelector('.dc-board[data-present=current]'); if (st && board) { const inner = board.querySelector('.dc-placeholder-inner'); win.__enter.push({ at: Math.round(performance.now() - t0), state: board.dataset.state, bg: getComputedStyle(board).backgroundColor, boardOpacity: Number(getComputedStyle(board).opacity), ground: getComputedStyle(st).backgroundColor, loadingOpacity: inner ? Number(getComputedStyle(inner).opacity) : null, shown: getComputedStyle(board.querySelector('.dc-placeholder')).display !== 'none' }); } if (performance.now() - t0 < 3000) win.requestAnimationFrame(tick); }; win.requestAnimationFrame(tick); return true`);
     await startPresent();
+    const entered = JSON.parse(await p.guest(`return JSON.stringify(win.__enter)`));
+    const alphaOf = (color) => (color.startsWith('rgba') ? Number(color.split(',').at(-1).replace(')', '')) : 1);
+    const waiting = entered.filter((f) => f.state !== 'ready');
+    const readyFrames = entered.filter((f) => f.state === 'ready');
+    console.log(`  ${tag}: entering Present: ${entered.length} frames, ${waiting.length} before ready; first ready frame opacity ${readyFrames[0]?.boardOpacity}; loading line opacity while waiting: ${[...new Set(waiting.map((f) => f.loadingOpacity))].join('/')}`);
+    check(entered.length > 3, `${tag}: the enter frames were sampled (${entered.length})`);
+    check(entered.every((f) => f.ground !== 'rgb(255, 255, 255)' && alphaOf(f.ground) > 0), `${tag}: the stage ground is never white (${entered[0]?.ground})`);
+    check(waiting.every((f) => alphaOf(f.bg) === 0), `${tag}: nothing white is drawn before the screen is ready (${[...new Set(waiting.map((f) => f.bg))].join(' | ')})`);
+    check(readyFrames.length > 0 && readyFrames[0].boardOpacity < 1, `${tag}: the screen fades in, it does not cut in (first ready frame at opacity ${readyFrames[0]?.boardOpacity})`);
+    check(waiting.filter((f) => f.at < 280).every((f) => f.loadingOpacity === 0), `${tag}: the Loading line stays away for the first 300 ms`);
+
     check((await counter()) === '1 / 3', `${tag}: the counter reads 1 / 3 (${await counter()})`);
     check((await title()) === 'Home', `${tag}: the bar names Home (${await title()})`);
     await checkSoon(async () => (await live()).startsWith('Screen 1 of 3, Home'), `${tag}: the start is announced (${await live()})`);
@@ -136,8 +149,45 @@ export const run = async (helpers) => {
     await checkSoon(async () => (await live()) === 'Pins shown', `${tag}: H again shows them`);
     await p.waitFor('return !!doc.querySelector(".dc-present .dc-board[data-present=current][data-state=ready]")', 'Home to load', 20000);
 
+    // 3b. a number that is not a screen: said on the bar and read out, and nothing moves
+    await stageKey('9');
+    await stageKey('Enter');
+    await checkSoon(async () => ((await text('.dc-present-notes')) ?? '').includes('There is no screen 9.'), `${tag}: "9" then Enter says there is no screen 9 (${await text('.dc-present-notes')})`);
+    await checkSoon(async () => (await live()).includes('There is no screen 9.'), `${tag}: and it is read out (${await live()})`, 3000);
+    check((await counter()) === '1 / 3', `${tag}: and the stage stays on screen 1 (${await counter()})`);
+    await checkSoon(async () => !((await text('.dc-present-notes')) ?? '').includes('There is no screen'), `${tag}: the line goes after a moment`, 6000);
+
+    // 3c. the counter and the name follow the picture: End from the first screen goes to a screen that is not loaded yet, and
+    // at no frame may the bar say 3 / 3 while the stage still shows Home.
+    await p.guest(`win.__lag = []; const t0 = performance.now(); const order = ['home', 'pricing', 'checkout']; const tick = () => { const st = doc.querySelector('.dc-present'); const shownBoard = st?.querySelector('.dc-board[data-present=leaving]') ?? st?.querySelector('.dc-board[data-present=current]'); const n = Number((st?.querySelector('.dc-present-counter')?.textContent ?? '0').split('/')[0]); if (shownBoard) win.__lag.push({ counter: n, shown: order.indexOf(shownBoard.dataset.board.split('@')[0]) + 1, name: st.querySelector('.dc-present-name')?.textContent }); if (performance.now() - t0 < 2500) win.requestAnimationFrame(tick); }; win.requestAnimationFrame(tick); return true`);
+    await stageKey('End');
+    await checkSoon(async () => (await counter()) === '3 / 3', `${tag}: End reaches 3 / 3`);
+    await p.waitFor('return !!doc.querySelector(".dc-present .dc-board[data-present=current][data-state=ready]")', 'Checkout to load', 20000);
+    await p.settle(2400);
+    const lag = JSON.parse(await p.guest(`return JSON.stringify(win.__lag)`));
+    const ahead = lag.filter((f) => f.counter > f.shown);
+    console.log(`  ${tag}: ${lag.length} frames of End, ${lag.filter((f) => f.counter < 3).length} still on the old counter while the picture moved on`);
+    check(ahead.length === 0, `${tag}: the counter never runs ahead of the picture (${ahead.length} frames did)`);
+    check(lag.at(-1)?.counter === 3 && lag.at(-1)?.name === 'Checkout', `${tag}: and ends on 3 / 3, Checkout (${lag.at(-1)?.counter}, ${lag.at(-1)?.name})`);
+    await stageKey('Home');
+    await checkSoon(async () => (await counter()) === '1 / 3', `${tag}: Home goes back to 1 / 3`);
+    await p.waitFor('return !!doc.querySelector(".dc-present .dc-board[data-present=current][data-state=ready]")', 'Home to load', 20000);
+    await p.settle(300);
+
+    // 3d. the stage's keyboard hairline is a boundary a person can see (3:1 against the ground it sits on)
+    const edge = JSON.parse(await p.guest(`const wall = doc.querySelector('.dc-present .dc-wall[data-presentation=present]'); wall.focus(); const shadow = getComputedStyle(wall, '::after').boxShadow; const ground = getComputedStyle(wall).backgroundColor; const colour = shadow.match(/(rgba?\\([^)]*\\)|oklab\\([^)]*\\)|color\\([^)]*\\))/)?.[1] ?? ''; const c = doc.createElement('canvas'); c.width = c.height = 1; const cx = c.getContext('2d', { willReadFrequently: true }); const px = (paint) => { cx.clearRect(0, 0, 1, 1); for (const fill of paint) { cx.fillStyle = fill; cx.fillRect(0, 0, 1, 1); } const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2]]; }; const lum = ([r, gg, b]) => { const f = (v) => { const u = v / 255; return u <= 0.03928 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(gg) + 0.0722 * f(b); }; const a = lum(px([ground])); const b = lum(px([ground, colour])); return JSON.stringify({ shown: shadow !== 'none', ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) })`));
+    console.log(`  ${tag}: the stage hairline is ${edge.ratio.toFixed(2)}:1 against the ground`);
+    check(edge.shown && edge.ratio >= 3, `${tag}: the stage's focus hairline is at least 3:1 against the ground (${edge.ratio.toFixed(2)}:1)`);
+
     // 4. a pin's card, then Esc closes it and Present stays
     await checkSoon(async () => (await p.guest(`return [...doc.querySelectorAll('.dc-present .dc-board[data-present=current] .dc-pin:not(.dc-temp-pin)')].filter((n) => !n.hidden).length`)) > 0, `${tag}: Home shows its pins at this size`);
+    if (phone) {
+      const reach = await p.guest(`const pin = doc.querySelector('.dc-present .dc-board[data-present=current] .dc-pin:not(.dc-temp-pin):not([hidden])'); const r = pin.getBoundingClientRect(); const cx = r.left + r.width / 2; const cy = r.top + r.height / 2; const hit = (dx, dy) => doc.elementFromPoint(cx + dx, cy + dy)?.closest('.dc-pin') === pin; return JSON.stringify({ w: Math.round(r.width), h: Math.round(r.height), right: hit(21, 0), left: hit(-21, 0), up: hit(0, -21), down: hit(0, 21), far: hit(30, 0) })`);
+      const r = JSON.parse(reach);
+      check(r.right && r.left && r.up && r.down, `${tag}: a pin can be hit 21 px from its centre every way (a 44 px target): ${reach}`);
+      check(!r.far, `${tag}: but not 30 px away`);
+      check(r.w <= 24 && r.h <= 24, `${tag}: the pin itself looks the same size (${r.w} x ${r.h})`);
+    }
     await p.click('.dc-present .dc-board[data-present=current] .dc-pin:not(.dc-temp-pin):not([hidden])');
     await checkSoon(() => visible('.dc-present .dc-thread'), `${tag}: a pin opens the wall's comment card`);
     await p.shot(`${tag}-3-card`);

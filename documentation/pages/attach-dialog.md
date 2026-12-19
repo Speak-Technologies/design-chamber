@@ -15,7 +15,7 @@ The window is our own frame (`src/ui/attach/`), with the same sandbox as the pan
    is shown. Arrow keys move in the list; picking a row folds it away and puts focus on Choose files.
 2. **Drop, paste or choose files.** Each file is checked on the spot with the service's own sentences: a deck says
    "Save the deck as PDF first, then add it.", a big picture says "Pictures can be up to 10 MB.", another type says
-   what is taken. Refused files stay in the list with their reason and an icon (never colour alone), and can be
+   what is taken. Refused files stay in the list with their reason, written under the file's name without repeating it ("Not a picture, PDF or text file, so it wasn’t added."), and an icon (never colour alone), and can be
    removed. Files past the room left in the design (50 files, 100 MB) say so and are not sent. A pasted picture gets a
    dated name. An optional note (up to 500 characters) is added to every file.
 3. **Add.** The button counts the files that can go ("Add 3 files"), and says what is missing when it is off ("Choose or drop a file to add.", "Choose a design first."). Files go one at a time; the button shows "Adding 2 of 3" and

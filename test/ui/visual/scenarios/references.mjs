@@ -99,6 +99,14 @@ export const run = async (helpers) => {
       await p.key('Escape', { focus: MENU });
     }
     await openDrawer();
+    // Keyboard: opening moves focus into the drawer, Esc closes it at once (no Tab first), and focus goes back to what opened it.
+    const where = await p.guest(`const a = doc.activeElement; return a ? (a.getAttribute('aria-label') || a.textContent.trim() || a.tagName).slice(0, 40) + ' in ' + (a.closest('.dc-sheet-panel') ? 'the drawer' : 'the app') : 'nothing'`);
+    check(where.endsWith('in the drawer'), `${tag}: opening moves focus into the drawer (${where})`);
+    await p.key('Escape');
+    await checkSoon(async () => !(await drawerOpen()), `${tag}: Esc closes it without a Tab first`);
+    const back = await p.guest(`const a = doc.activeElement; return a ? (a.getAttribute('aria-label') || a.textContent.trim() || a.tagName).slice(0, 40) : 'nothing'`);
+    check(page ? back.startsWith('References') : back === 'More actions', `${tag}: and focus goes back to what opened it (${back})`);
+    await openDrawer();
     check((await text('.dc-sheet-title')) === 'References', `${tag}: the drawer is titled References`);
     check((await text('.dc-refs-empty-title')) === 'No references yet', `${tag}: an empty folder says so`);
     check(((await text('.dc-refs-empty-body')) ?? '').startsWith('Drop screenshots, logos or a PDF here'), `${tag}: and says what to do`);
@@ -112,6 +120,11 @@ export const run = async (helpers) => {
     // ---- 2. a drop: the layer, then rows and the refusals
     await p.guest(`${dt([LOGO])} window.__dragTimer = win.setInterval(() => doc.dispatchEvent(new win.DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true })), 80); doc.dispatchEvent(new win.DragEvent('dragenter', { dataTransfer: dt, bubbles: true, cancelable: true })); return true`);
     await checkSoon(() => visible('.dc-refdrop'), `${tag}: a drag with files raises the drop layer`);
+    const scrim = JSON.parse(await p.guest(`const layer = doc.querySelector('.dc-refdrop'); const card = layer.querySelector('.dc-refdrop-card'); const bg = getComputedStyle(layer).backgroundColor; const m = bg.match(/[\\d.]+/g) || []; return JSON.stringify({ bg, alpha: bg.startsWith('rgba') ? Number(m.at(-1)) : (bg.includes('/') ? Number(bg.split('/')[1].replace(')', '')) : 1), dashed: getComputedStyle(card).borderTopStyle, shadow: getComputedStyle(card).boxShadow !== 'none' })`));
+    console.log(`  ${tag}: drop scrim ${scrim.bg}, alpha ${scrim.alpha}`);
+    check(scrim.dashed === 'dashed' && scrim.shadow, `${tag}: the 'Drop files' card is still the obvious target (dashed edge, lifted)`);
+    if (theme === 'light') check(scrim.alpha <= 0.25, `${tag}: the light scrim leaves the wall readable (alpha ${scrim.alpha})`);
+    await p.shot(`${tag}-drop-layer`);
     check(((await text('.dc-refdrop-title')) ?? '').startsWith('Drop to add as references to Coffee subscription'), `${tag}: it names the design (${await text('.dc-refdrop-title')})`);
     // What is on top, not only that it is shown: the drawer (a sheet) is open here, and the layer must paint over it (KI-53).
     const onTop = await p.guest(`const card = doc.querySelector('.dc-refdrop-card'); const r = card.getBoundingClientRect(); const top = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { layer: !!top && !!top.closest('.dc-refdrop'), sheet: doc.querySelector('.dc-sheet') !== null }`);
@@ -127,8 +140,8 @@ export const run = async (helpers) => {
     const result = await p.guest('return [...doc.querySelectorAll(".dc-refs-status .oc-sdk-banner-title, .dc-refs-lines li")].map((n) => n.textContent.trim())');
     check(result[0] === 'Added 3 references. 3 files weren’t added:', `${tag}: the result says how many went in (${result[0]})`);
     check(result.includes('launch-deck.pptx: Save the deck as PDF first, then add it.'), `${tag}: a deck is named, then says to save it as PDF first (${result.join(' / ')})`);
-    check(result.some((line) => line.includes("notes.docx isn't a picture, PDF or text file")), `${tag}: a Word file says what is taken`);
-    check(result.some((line) => line.includes('hero-photo.png is too large')), `${tag}: a huge picture says so`);
+    check(result.some((line) => line.startsWith('notes.docx: Not a picture, PDF or text file')), `${tag}: a Word file says what is taken`);
+    check(result.some((line) => line.startsWith('hero-photo.png: Too large.')), `${tag}: a huge picture says so`);
     check((await fake('names("coffee-subscription")')).length === 3, `${tag}: only the three reached the service`);
     check(((await text('.dc-refs-used')) ?? '').startsWith('3 of 50 files'), `${tag}: the room used is shown (${await text('.dc-refs-used')})`);
     check(await noOverflow(), `${tag}: no horizontal overflow with rows`);

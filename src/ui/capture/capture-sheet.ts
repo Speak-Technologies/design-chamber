@@ -164,7 +164,7 @@ export const mountCapture = (options: CaptureOptions): CaptureHandle => {
       const wrap = h('div', { class: 'dc-banner' }, ...bannerWithActions(line.tone === 'info' ? 'info' : line.tone, line.title, line.body === null ? [] : [line.body], buttons));
       const fill = showBar ? h('span') : null;
       const bar = fill === null ? null : h('div', { class: 'dc-refs-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': 'Capture progress' }, fill);
-      replace(state, wrap, bar);
+      replace(state, h('div', { class: 'dc-refs-job' }, wrap, bar));
       jobDom = { key, title: wrap.querySelector<HTMLElement>('.oc-sdk-banner-title'), body: wrap.querySelector<HTMLElement>('.oc-sdk-banner-body'), bar, fill, cancel };
       if (hadFocus) buttons.find((node) => !(node instanceof HTMLButtonElement && node.disabled))?.focus({ preventScroll: true });
     } else {

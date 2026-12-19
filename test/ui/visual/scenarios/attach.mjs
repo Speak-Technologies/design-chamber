@@ -76,7 +76,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon }) => {
       check(rows.filter((row) => row.state === 'refused').length === 3, label('three files are refused with their reason, before anything is sent'));
       check(rows.find((row) => row.name === 'launch-deck.pptx')?.meta.includes('Save the deck as PDF first, then add it.'), label('a deck says to save it as PDF first'));
       check(rows.find((row) => row.name === 'hero-photo.png')?.meta.includes('Pictures can be up to 10 MB.'), label('a picture over 10 MB says so'));
-      check(rows.find((row) => row.name === 'demo.mov')?.meta.includes("isn't a picture, PDF or text file"), label('another type says what is taken'));
+      check(rows.find((row) => row.name === 'demo.mov')?.meta.includes('Not a picture, PDF or text file'), label('another type says what is taken'));
+      check(rows.filter((row) => row.state === 'refused').every((row) => !row.meta.includes(row.name)), label('a refusal does not say the file name again, it is right above'));
       check((await addLabel(p))?.label === 'Add 2 files' && (await addLabel(p))?.disabled === false, label('Add counts the two files that can go'));
       check(await p.guest('return [...doc.querySelectorAll(".at-file-meta .dc-icon")].length >= 3'), label('a refusal has an icon as well as colour'));
 

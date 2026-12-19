@@ -84,7 +84,7 @@ describe('checkPick: why Edit text is off', () => {
     const failed = checkPick({ viewing: false, probe: probe(), source: { ok: false, kind: 'failed', message: 'The service did not answer.' } });
     assert.equal(failed.editable, false);
     assert.equal(failed.editable ? '' : failed.reason, 'loading-failed');
-    assert.match(failed.editable ? '' : reasonSentence(failed.reason, failed.detail), /^Couldn't read this file\. The service did not answer\.$/);
+    assert.match(failed.editable ? '' : reasonSentence(failed.reason, failed.detail), /^Couldn’t read this file\. The service did not answer\.$/);
     assert.equal(refused(checkPick({ viewing: false, probe: null, source: file(html) })), 'loading-failed');
   });
 
@@ -106,16 +106,16 @@ describe('checkPick: why Edit text is off', () => {
 
 describe('the sentences, exactly as the design says them (§3.3)', () => {
   const table: [EditReason, string][] = [
-    ['not-in-source', "This text is made by the page's script. Ask the agent to change it."],
+    ['not-in-source', "This text is made by the page’s script. Ask the agent to change it."],
     ['formatted', 'This has formatting inside. Ask the agent to change it.'],
-    ['ambiguous', "This text appears more than once and the exact one can't be found. Ask the agent to change it."],
-    ['viewing', "You're viewing an old version."],
+    ['ambiguous', "This text appears more than once and the exact one can’t be found. Ask the agent to change it."],
+    ['viewing', "You’re viewing an old version."],
     ['file-too-large', 'This file is too large to edit here.'],
-    ['too-long', "That's too long to edit here. Ask the agent instead."],
-    ['not-utf8', "This file isn't plain UTF-8 text, so it can't be edited here. Ask the agent instead."],
-    ['unclear', "Design Chamber can't find this text in the file exactly. Ask the agent to change it."],
+    ['too-long', "That’s too long to edit here. Ask the agent instead."],
+    ['not-utf8', "This file isn’t plain UTF-8 text, so it can’t be edited here. Ask the agent instead."],
+    ['unclear', "Design Chamber can’t find this text in the file exactly. Ask the agent to change it."],
     ['no-file', 'Nothing to edit until the agent writes this screen.'],
-    ['link', "This file is a link, so Design Chamber can't edit it here. Ask the agent instead."],
+    ['link', "This file is a link, so Design Chamber can’t edit it here. Ask the agent instead."],
   ];
   for (const [reason, sentence] of table) {
     test(reason, () => assert.equal(reasonSentence(reason), sentence));
@@ -193,7 +193,7 @@ describe('refusalOf: what a refused save says', () => {
     const tooBig = refusalOf({ code: 'too-large', message: 'This file is too large to edit here. Ask the agent instead.', status: 413 });
     assert.equal(tooBig.text, 'This file is too large to edit here. Ask the agent instead.');
     assert.equal(tooBig.askAgent, true);
-    assert.equal(refusalOf({ code: 'invalid', message: "This file is a link, so Design Chamber can't edit it here. Ask the agent instead.", status: 422 }).askAgent, true);
+    assert.equal(refusalOf({ code: 'invalid', message: "This file is a link, so Design Chamber can’t edit it here. Ask the agent instead.", status: 422 }).askAgent, true);
   });
 
   test('other service sentences go through as written, with no extra way out', () => {
@@ -207,7 +207,7 @@ describe('refusalOf: what a refused save says', () => {
 
   test('a service that did not answer says so and that the text is still here', () => {
     const down = refusalOf({ code: 'HOST_TIMEOUT', message: 'The Design Chamber service took too long to answer. Try again.' });
-    assert.equal(down.text, "Couldn't save your change. The Design Chamber service took too long to answer. Try again. Your text is still here.");
+    assert.equal(down.text, "Couldn’t save your change. The Design Chamber service took too long to answer. Try again. Your text is still here.");
     assert.equal(down.stale, false);
   });
 });

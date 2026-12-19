@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { PRESENT_DIGITS_MS } from '../../src/shared/limits.ts';
-import { commitDigits, escapeAction, movedIndex, presentKeyAction, pushDigit, type PresentKeyInput } from '../../src/ui/model/present-keys.ts';
+import { commitDigits, escapeAction, missedNumber, movedIndex, presentKeyAction, pushDigit, type PresentKeyInput } from '../../src/ui/model/present-keys.ts';
 
 const key = (k: string, over: Partial<PresentKeyInput> = {}) => presentKeyAction({ key: k, shift: false, ctrl: false, meta: false, alt: false, keys: 'sequence', ...over });
 
@@ -80,4 +80,14 @@ describe('movedIndex', () => {
     assert.equal(movedIndex(0, 1, 'next'), null);
     assert.equal(movedIndex(0, 0, 'next'), null);
   });
+});
+
+test('missedNumber: Enter after a number that is not a screen names it; a screen, nothing typed or an old number name nothing', () => {
+  assert.equal(missedNumber(pushDigit(null, '9', 0), 10, 8), 9);
+  assert.equal(missedNumber(pushDigit(null, '0', 0), 10, 8), 0);
+  assert.equal(missedNumber(pushDigit(pushDigit(null, '1', 0), '2', 100), 200, 8), 12);
+  assert.equal(missedNumber(pushDigit(null, '8', 0), 10, 8), null, 'the last screen is a screen');
+  assert.equal(missedNumber(pushDigit(null, '1', 0), 10, 8), null);
+  assert.equal(missedNumber(pushDigit(null, '9', 0), PRESENT_DIGITS_MS + 1, 8), null, 'digits typed long ago are forgotten');
+  assert.equal(missedNumber(null, 10, 8), null);
 });

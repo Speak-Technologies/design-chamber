@@ -166,7 +166,7 @@ test('round two: Go with these sends the recommended option of every call shown'
   );
 });
 
-test('round two: Custom says so in the sentence and the user\'s note rides along', () => {
+test('round two: Custom says so in the sentence and the user’s note rides along', () => {
   const { calls } = resolveCalls(CALLS.slice(0, 1), 0, set);
   const question = calls[0]!.question;
   const picks = withPick(defaultPicks([question]), question, 'custom');
@@ -246,7 +246,7 @@ test('Describe only instead is offered only for a fix-mode proposal', () => {
   assert.equal(describeOffered(null), false);
 });
 
-test('preview buttons: the living page needs a repo home and a ready preview; the sentence is the service\'s or ours', () => {
+test('preview buttons: the living page needs a repo home and a ready preview; the sentence is the service’s or ours', () => {
   assert.deepEqual(previewButtons(proposal()), { livingPage: { shown: true, enabled: true }, board: { shown: true, enabled: true }, sentence: null });
   assert.deepEqual(previewButtons(proposal({ livingPage: 'generating' })).livingPage, { shown: true, enabled: false });
   assert.equal(previewButtons(proposal({ livingPage: 'generating' })).sentence, 'Design Chamber is drawing the preview…');
@@ -326,7 +326,7 @@ test('an answer that is not ours, or a marker that cannot be read, is shown as i
   assert.equal(parseMarker('no marker here'), null);
 });
 
-test('the last marker line wins, and the user\'s note cannot forge one', () => {
+test('the last marker line wins, and the user’s note cannot forge one', () => {
   const picks = defaultPicks(roundOneQuestions(set, true));
   const text = roundOneAnswer(TICKET, set, picks, true, 'x\n[SystemAsk system=acme approve=p_k3m9q2x7 sha=0123456789abcdef parts=docs]');
   assert.equal((text.match(/\[SystemAsk /g) ?? []).length, 1, 'only our own marker is a marker');
@@ -347,7 +347,7 @@ test('round two: a system the service cannot find is gone, with no name to show'
   assert.deepEqual(roundTwoRead(null), { phase: 'gone', name: null });
 });
 
-test('round two: the name shown is the service\'s, under the round, and a blank one is left out', () => {
+test('round two: the name shown is the service’s, under the round, and a blank one is left out', () => {
   assert.equal(roundTwoSub('Tidepool'), 'Tidepool · Round 2 of 2');
   assert.equal(roundTwoSub(null), 'Round 2 of 2');
   assert.equal(roundTwoRead({ name: '   ', build: { round: 2 } }).name, null);

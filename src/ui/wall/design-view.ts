@@ -34,6 +34,7 @@ import * as askBar from './feature-ask-bar.ts';
 import { askBarFor } from './feature-ask-bar.ts';
 import * as references from './feature-references.ts';
 import * as buildStrip from './feature-build-strip.ts';
+import { easeShift } from './shift-ease.ts';
 import * as checks from './feature-checks.ts';
 import * as directions from './feature-directions.ts';
 import * as editText from './feature-edit-text.ts';
@@ -965,6 +966,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
 
     const main = h('div', { class: 'dc-design-main' }, h('div', { class: 'dc-wall-col' }, stage, slots.bottomDock), dock);
     replace(el, toolbar, warningsBand.el, notices.el, main, compact && options.hint ? h('footer', { class: 'dc-hint' }, options.hint) : null);
+    bscope.add(easeShift([warningsBand.el, notices.el], main));
     apply(first);
     refreshHtmlSize();
     if (isPage) {

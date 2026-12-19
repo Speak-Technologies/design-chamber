@@ -371,7 +371,7 @@ const FOLDER_NAME_CONTROL = new RegExp('[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\
 export const folderNameProblem = (raw: string, folders: ReadonlyArray<Pick<FolderLite, 'id' | 'name'>>, ignoreId: string | null = null): string | null => {
   const name = raw.normalize('NFKC').trim();
   if (name.length === 0) return 'Give the folder a name.';
-  if (FOLDER_NAME_CONTROL.test(name)) return "A folder name can't contain line breaks or tabs.";
+  if (FOLDER_NAME_CONTROL.test(name)) return "A folder name can’t contain line breaks or tabs.";
   if (name.length > FOLDER_NAME_MAX) return `Keep the folder name to ${FOLDER_NAME_MAX} characters or fewer.`;
   const taken = folders.find((folder) => folder.id !== ignoreId && folder.name.toLowerCase() === name.toLowerCase());
   if (taken) return `You already have a folder called ${taken.name}.`;

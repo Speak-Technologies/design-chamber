@@ -127,11 +127,11 @@ test('an add sends the good files, names the refused ones, and refreshes the fol
 
 test('the service refusing a file by its content is shown as that file’s sentence', async () => {
   const fake = fakeClient();
-  fake.refuse.set('fake.png', 'fake.png isn\'t a real PNG file, so it wasn\'t added.');
+  fake.refuse.set('fake.png', 'fake.png isn’t a real PNG file, so it wasn’t added.');
   const refs = createReferencesController({ slug: 'x', client: fake.client });
   await refs.add([file('fake.png')]);
   assert.equal(refs.state().result?.notice.title, 'Nothing was added');
-  assert.deepEqual(refs.state().result?.notice.lines, ['fake.png isn\'t a real PNG file, so it wasn\'t added.']);
+  assert.deepEqual(refs.state().result?.notice.lines, ['fake.png isn’t a real PNG file, so it wasn’t added.']);
   refs.dispose();
 });
 

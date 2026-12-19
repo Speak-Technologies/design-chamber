@@ -100,7 +100,16 @@ export const run = async (helpers) => {
     check(((await p.guest(`return doc.querySelector('${SHEET} .dc-handoff-prompt').value`)) ?? '').startsWith('Please build the design'), `${tag}: the prompt is filled in`);
     check(((await text(`${SHEET} .dc-handoff-count`)) ?? '') !== '', `${tag}: with a counter`);
     const foot = await footLabels();
-    check(phone ? foot === 'Cancel|Copy prompt|Start coding chat' : foot === 'Cancel|Copy prompt|Export bundle (ZIP)|Start coding chat', `${tag}: the buttons (${foot})`);
+    check(phone ? foot === 'Cancel|Copy prompt|Start coding chat' : foot === 'Cancel|Copy prompt|Export ZIP|Start coding chat', `${tag}: the buttons (${foot})`);
+    // Focus is in the form (the first control), as in the export sheets, so Close is the last stop of the Tab cycle in both.
+    await checkSoon(() => p.guest(`const a = doc.activeElement; return !!a && a.classList.contains('oc-sdk-trigger') && !!a.closest('${SHEET}')`), `${tag}: focus lands on the Project control once the form is there`);
+    const trigger = JSON.parse(await p.guest(`const t = doc.querySelector('${SHEET} .dc-handoff-project .oc-sdk-trigger'); const r = t.getBoundingClientRect(); return JSON.stringify({ name: t.getAttribute('aria-label'), labelledby: t.getAttribute('aria-labelledby'), h: Math.round(r.height), w: Math.round(r.width) })`));
+    check(trigger.name === 'Project: ember-oak' && trigger.labelledby === null, `${tag}: the Project control is named with what it holds (${trigger.name})`);
+    if (phone) check(trigger.h >= 44 && trigger.w >= 200, `${tag}: and is a 44 px target wide enough to read (${trigger.w} x ${trigger.h})`);
+    if (kind !== 'page') {
+      const rows = await p.guest(`return new Set([...doc.querySelectorAll('${SHEET} .dc-sheet-foot .oc-sdk-btn')].filter((n) => n.getClientRects().length > 0).map((n) => Math.round(n.getBoundingClientRect().top))).size`);
+      check(rows <= 2, `${tag}: the footer is ${rows} rows (two at most)`);
+    }
     check(!(await p.guest(`return doc.querySelector(${q(primary)}).disabled`)), `${tag}: Start is on with ember-oak chosen`);
     await p.shot(`${tag}-2-sheet`);
     await p.guest(`doc.querySelector('${SHEET} .dc-sheet-body').scrollTop = 9999`);
@@ -123,6 +132,7 @@ export const run = async (helpers) => {
     await waitRun('Preparing handoff', 'Start shows the bundle being prepared');
     check(await visible(`${SHEET} .oc-sdk-progress, ${SHEET} .dc-export-progress`), `${tag}: with a progress bar`);
     check((await footLabels()).includes('Cancel handoff'), `${tag}: and Cancel handoff`);
+    check(await p.guest(`return doc.querySelectorAll('.dc-notices .dc-handoff-notice').length === 0`), `${tag}: the viewer's own notice stays away while the sheet shows the run`);
     await p.shot(`${tag}-4-preparing`);
     await p.guest('win.__dcFake.exports.hold(false)');
     await waitRun('Started a coding chat in ember-oak', 'the chat starts once the bundle is ready');
@@ -234,17 +244,25 @@ export const run = async (helpers) => {
 
     // The prompt didn't go: never "Started", Copy prompt leads.
     await p2.host("window.__host.startSent = 'failed'");
+    await p2.type(`${SHEET} .dc-handoff-prompt`, 'Build the pricing page first. My own words, not the default.');
     await p2.click(primary);
-    await wait2("The prompt wasn't sent", 'a prompt that did not go says so');
+    await wait2('The prompt wasn’t sent', 'a prompt that did not go says so');
     check((await foot2()).includes('Copy prompt') && (await foot2()).includes('Open chat'), `${tag}: with Copy prompt and Open chat (${await foot2()})`);
     await p2.shot(`${tag}-9-not-sent`);
     await p2.host('window.__host.startSent = null');
-    await again();
+    // The sheet is closed and the run panel gone: the viewer's own line copies the prompt that was written, not the default.
+    await p2.click(`${SHEET} .dc-sheet-foot .oc-sdk-btn`, { text: 'Done' });
+    await checkSoon(async () => !(await p2.guest(`return !!doc.querySelector(${q(SHEET)})`)), `${tag}: Done closes the sheet`);
+    await checkSoon(async () => (await t2('.dc-handoff-strip-text')) === 'Prompt not sent', `${tag}: the line reads Prompt not sent (${await t2('.dc-handoff-strip-text')})`);
+    await p2.host('window.__host.clipboard.length = 0');
+    await p2.click('.dc-handoff-strip .oc-sdk-btn', { text: 'Copy prompt' });
+    await checkSoon(async () => (await p2.host('window.__host.clipboard.join(" ")')).includes('My own words, not the default.'), `${tag}: the line's Copy prompt copies what was written (${await p2.host('window.__host.clipboard.join(" ").slice(0, 80)')})`);
+    await reopen();
 
     // The host refuses the chat: the bundle is kept, Try again starts it.
     await p2.host("window.__host.failNext = 'start-session'");
     await p2.click(primary);
-    await wait2("Couldn't start the coding chat", 'a refused chat says so');
+    await wait2('Couldn’t start the coding chat', 'a refused chat says so');
     await p2.shot(`${tag}-10-start-failed`);
     await p2.click(`${SHEET} .dc-sheet-foot .oc-sdk-btn`, { text: 'Try again' });
     await wait2('Started a coding chat', 'Try again starts it');
@@ -253,7 +271,7 @@ export const run = async (helpers) => {
     // The bundle fails: the sentence, and the previous folder kept.
     await p2.guest(`win.__dcFake.exports.endNext('save-failed')`);
     await p2.click(primary);
-    await wait2("Couldn't prepare the handoff", 'a failed bundle says so');
+    await wait2('Couldn’t prepare the handoff', 'a failed bundle says so');
     await p2.shot(`${tag}-11-failed`);
     await again();
 
@@ -277,7 +295,7 @@ export const run = async (helpers) => {
     await p2.shot(`${tag}-13-no-chrome`);
 
     // ZIP only.
-    await p2.click(`${SHEET} .dc-sheet-foot .oc-sdk-btn`, { text: 'Export bundle (ZIP)' });
+    await p2.click(`${SHEET} .dc-sheet-foot .oc-sdk-btn`, { text: 'Export ZIP' });
     await wait2('Handoff bundle saved', 'the ZIP is saved');
     check(((await t2(`${SHEET} .dc-handoff-path`)) ?? '').endsWith('coffee-subscription-handoff.zip'), `${tag}: with the ZIP's path (${await t2(`${SHEET} .dc-handoff-path`)})`);
     await p2.shot(`${tag}-14-zip`);

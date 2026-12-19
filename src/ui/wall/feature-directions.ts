@@ -12,6 +12,7 @@ import { createEditNotice } from '../components/edit-notice.ts';
 import { store } from '../guest.ts';
 import { keepRequest, keptNotice, planDirections } from '../model/directions-model.ts';
 import { NO_DESIGN_JSON_MESSAGE } from '../../shared/screen-ops.ts';
+import { curlyApostrophes } from '../model/format.ts';
 import { undoSlotFor } from './feature-undo.ts';
 import type { FeatureMount } from './view-context.ts';
 import type { DirectionKeepPress } from './wall-types.ts';
@@ -54,7 +55,7 @@ export const mount: FeatureMount = (ctx) => {
     const kept = row === undefined ? undefined : [row.root, ...row.members].find((screen) => screen.id === press.keep);
     const failTitle = kept?.direction ? `Couldn’t keep direction ${kept.direction.letter}` : 'Couldn’t keep the current screen';
     if (detail.screensStamp === null) {
-      notice.failed(failTitle, NO_DESIGN_JSON_MESSAGE);
+      notice.failed(failTitle, curlyApostrophes(NO_DESIGN_JSON_MESSAGE));
       return;
     }
     if (row === undefined || kept === undefined) {

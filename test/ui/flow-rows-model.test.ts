@@ -70,7 +70,7 @@ test('one step or none has no gap and no chevron', () => {
 
 // ---- the cap ----
 
-test('Duplicate is off with the cap sentence when the step\'s flow already has 12 steps', () => {
+test('Duplicate is off with the cap sentence when the step’s flow already has 12 steps', () => {
   const full = Array.from({ length: FLOW_STEPS_MAX }, (_, n) => step(`s${n + 1}`, 'Checkout'));
   assert.equal(flowCapReason(full, 's3'), 'A flow holds up to 12 steps.');
   assert.equal(flowCapReason(full.slice(1), 's3'), null, 'eleven steps leave room for one more');
@@ -95,7 +95,7 @@ const VIEWPORTS = [
 ];
 const direction = (id: string, of: string): Screen => ({ ...step(id, null), direction: { of, letter: 'A', name: 'Bold' } });
 
-test('a comment at a size its flow row offers but does not show switches that flow\'s Show at', () => {
+test('a comment at a size its flow row offers but does not show switches that flow’s Show at', () => {
   const list = [step('cart', 'Checkout'), step('ship', 'Checkout'), step('home', null)];
   const plan = planWall(list, VIEWPORTS, NO_CHOICES);
   assert.deepEqual(showAtForComment(plan, { screen: 'ship', viewport: 'phone' }), { kind: 'flow', key: 'checkout', viewport: 'phone' });
@@ -105,7 +105,7 @@ test('a comment at a size its flow row offers but does not show switches that fl
   assert.equal(showAtForComment(plan, { screen: null, viewport: 'phone' }), null);
 });
 
-test('a comment on a direction row\'s original or one of its directions switches the row\'s Show at', () => {
+test('a comment on a direction row’s original or one of its directions switches the row’s Show at', () => {
   const list = [step('pricing', null), direction('pricing-a', 'pricing')];
   const plan = planWall(list, VIEWPORTS, NO_CHOICES);
   assert.deepEqual(showAtForComment(plan, { screen: 'pricing-a', viewport: 'phone' }), { kind: 'directions', of: 'pricing', viewport: 'phone' });
@@ -114,7 +114,7 @@ test('a comment on a direction row\'s original or one of its directions switches
   assert.equal(showAtForComment(atPhone, { screen: 'pricing-a', viewport: 'phone' }), null);
 });
 
-test('a comment at a size its row group offers but does not show switches that row\'s Show at', () => {
+test('a comment at a size its row group offers but does not show switches that row’s Show at', () => {
   const inRow = (id: string): Screen => ({ ...step(id, null), row: { key: 'home', name: 'Home' } });
   const list = [inRow('home-a'), inRow('home-b'), step('cart', 'Checkout'), step('ship', 'Checkout')];
   const plan = planWall(list, VIEWPORTS, NO_CHOICES);

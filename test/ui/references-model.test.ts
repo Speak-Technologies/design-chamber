@@ -132,8 +132,8 @@ test('a batch refuses by type and size with the attach dialog’s sentences and 
   );
   assert.deepEqual(plan.queue.map((file) => file.name), ['logo.png']);
   assert.equal(plan.refused.find((file) => file.name === 'deck.pptx')?.reason, 'Save the deck as PDF first, then add it.');
-  assert.equal(plan.refused.find((file) => file.name === 'notes.docx')?.reason, 'notes.docx isn\'t a picture, PDF or text file, so it wasn\'t added.');
-  assert.equal(plan.refused.find((file) => file.name === 'huge.pdf')?.reason, 'huge.pdf is too large. PDF and text files can be up to 20 MB.');
+  assert.equal(plan.refused.find((file) => file.name === 'notes.docx')?.reason, 'Not a picture, PDF or text file, so it wasn’t added.');
+  assert.equal(plan.refused.find((file) => file.name === 'huge.pdf')?.reason, 'Too large. PDF and text files can be up to 20 MB.');
   assert.equal(plan.clipped, 0);
 });
 
@@ -174,11 +174,11 @@ test('the result says what went in and names each file that did not', () => {
   assert.equal(some.title, 'Added 2 references. 1 file wasn’t added:');
   assert.deepEqual(some.lines, ['deck.pptx: Save the deck as PDF first, then add it.']);
   // A reason that already names its file is not given the name twice.
-  assert.deepEqual(addNotice({ added, refused: [{ name: 'x.docx', reason: 'x.docx isn\'t a picture.' }], failed: [], clipped: 0, stopped: false }).lines, ['x.docx isn\'t a picture.']);
+  assert.deepEqual(addNotice({ added, refused: [{ name: 'x.docx', reason: 'x.docx isn’t a picture.' }], failed: [], clipped: 0, stopped: false }).lines, ['x.docx isn’t a picture.']);
   const two = addNotice({ added, refused: [{ name: 'a.pptx', reason: 'Save the deck as PDF first, then add it.' }, { name: 'b.key', reason: 'Save the deck as PDF first, then add it.' }], failed: [], clipped: 0, stopped: false });
   assert.deepEqual(two.lines, ['a.pptx: Save the deck as PDF first, then add it.', 'b.key: Save the deck as PDF first, then add it.']);
   assert.equal(two.title, 'Added 2 references. 2 files weren’t added:');
-  const none = addNotice({ added: [], refused: [{ name: 'x.docx', reason: 'x.docx isn\'t a picture.' }], failed: [], clipped: 0, stopped: false });
+  const none = addNotice({ added: [], refused: [{ name: 'x.docx', reason: 'x.docx isn’t a picture.' }], failed: [], clipped: 0, stopped: false });
   assert.equal(none.tone, 'error');
   assert.equal(none.title, 'Nothing was added');
   assert.equal(addNotice({ added: [], refused: [], failed: [{ name: 'a', reason: 'r' }], clipped: 0, stopped: true }).title, 'Stopped before anything was added');
@@ -223,4 +223,11 @@ test('a capture at several sizes names every picture it saved, and none from bef
   const text = tellAgentText(refs, new Set(capturedSince(refs, '2026-12-19T10:00:00.000Z')));
   assert.ok(text?.includes('example.com-laptop.png') && text.includes('example.com-phone.png'), text ?? '');
   assert.ok(!text?.includes('old.png') && !text?.includes('logo.png'), text ?? '');
+});
+
+test('a picture captured at the very moment the job started counts, one a moment before does not', () => {
+  const shot = (name: string, capturedAt: string): ReferenceView => ref(name, { source: { url: 'https://example.com', capturedAt, width: 1280 } });
+  const since = '2026-12-19T10:00:00.000Z';
+  const refs = [shot('before.png', '2026-12-19T09:59:59.999Z'), shot('exactly.png', since), shot('after.png', '2026-12-19T10:00:00.001Z')];
+  assert.deepEqual(capturedSince(refs, since), ['exactly.png', 'after.png']);
 });

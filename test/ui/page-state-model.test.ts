@@ -12,6 +12,7 @@ import {
   PAGE_DATA_CLEAR_LABEL,
   type PageDataNoticeKind,
 } from '../../src/ui/model/page-state-model.ts';
+import { curlyApostrophes } from '../../src/ui/model/format.ts';
 import { onReadyMessages, setSlotStorage, setSlotTokens, slotStorage, slotTokens } from '../../src/ui/model/slot-seed.ts';
 
 describe('the Clear saved page data menu entry', () => {
@@ -38,7 +39,7 @@ describe('the Clear saved page data menu entry', () => {
 describe('the confirm dialog words', () => {
   test('the title names the design, the body says what resets and that it cannot be undone', () => {
     assert.equal(clearDialogTitle('Tidepool site'), 'Clear saved page data for Tidepool site?');
-    assert.equal(CLEAR_DIALOG_BODY, "Ticks, toggles and filters this design saved will be reset. This can't be undone.");
+    assert.equal(CLEAR_DIALOG_BODY, "Ticks, toggles and filters this design saved will be reset. This can’t be undone.");
   });
 
   test('a failure keeps the service’s own words after ours', () => {
@@ -48,7 +49,7 @@ describe('the confirm dialog words', () => {
 
 describe('the notices', () => {
   test('each shows the exact sentence, warning for the ones about data not saved', () => {
-    assert.deepEqual(pageDataNotice('cap'), { tone: 'warning', title: "This design tried to save more than 1 MB of page data. The extra wasn't saved.", ttlMs: 10_000 });
+    assert.deepEqual(pageDataNotice('cap'), { tone: 'warning', title: "This design tried to save more than 1 MB of page data. The extra wasn’t saved.", ttlMs: 10_000 });
     assert.deepEqual(pageDataNotice('cleared'), { tone: 'success', title: 'Saved page data cleared.', ttlMs: 5_000 });
     assert.equal(pageDataNotice('cleared-elsewhere').title, 'Saved page data was cleared.');
     assert.equal(pageDataNotice('cleared-elsewhere').tone, 'info');
@@ -57,12 +58,12 @@ describe('the notices', () => {
   test('"can’t be saved" is a title and a body that read as the controller’s one sentence', () => {
     const notice = pageDataNotice('unsaved');
     assert.equal(notice.tone, 'warning');
-    assert.equal(`${notice.title} ${notice.body}`, PAGE_STATE_UNSAVED_SENTENCE);
+    assert.equal(`${notice.title} ${notice.body}`, curlyApostrophes(PAGE_STATE_UNSAVED_SENTENCE));
   });
 
   test('the sentences the controller owns come through unchanged', () => {
-    assert.equal(pageDataNotice('cap').title, PAGE_STATE_CAP_SENTENCE);
-    assert.equal(pageDataNotice('cleared-elsewhere').title, PAGE_STATE_CLEARED_ELSEWHERE_SENTENCE);
+    assert.equal(pageDataNotice('cap').title, curlyApostrophes(PAGE_STATE_CAP_SENTENCE));
+    assert.equal(pageDataNotice('cleared-elsewhere').title, curlyApostrophes(PAGE_STATE_CLEARED_ELSEWHERE_SENTENCE));
     assert.equal(CLEARED_SENTENCE, 'Saved page data cleared.');
   });
 

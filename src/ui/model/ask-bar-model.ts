@@ -35,7 +35,7 @@ export const askSendState = (input: { text: string; sending: boolean; viewingVer
   if (input.viewingVersion) return { enabled: false, reason: VIEWING, counter };
   if (length > ASK_TEXT_MAX) {
     const over = length - ASK_TEXT_MAX;
-    return { enabled: false, reason: `That's ${over.toLocaleString()} ${over === 1 ? 'character' : 'characters'} over the limit. Shorten it to send.`, counter };
+    return { enabled: false, reason: `That’s ${over.toLocaleString()} ${over === 1 ? 'character' : 'characters'} over the limit. Shorten it to send.`, counter };
   }
   return { enabled: length > 0 && !input.sending, reason: null, counter };
 };
@@ -84,4 +84,4 @@ export const askRequestToast = (outcome: AskOutcome): string | null => {
 };
 
 /** Under the bar when a send fails; the message and the chip are still there. */
-export const askFailureText = (reason: string): string => `Couldn't send. ${reason.trim()} Your message is still here.`;
+export const askFailureText = (reason: string): string => `Couldn’t send. ${reason.trim()} Your message is still here.`;

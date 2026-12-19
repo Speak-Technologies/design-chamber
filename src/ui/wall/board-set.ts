@@ -72,6 +72,11 @@ export type BoardSet = BoardLookup & {
   get: (id: string) => Board | undefined;
   /** The first board; a page has exactly one. */
   first: () => Board | undefined;
+  /**
+   * Present stage: the screen a viewer sees right now (null for a page's own entry), which is the old one until the new one
+   * has taken over. Undefined when the stage has no board.
+   */
+  shownScreen: () => string | null | undefined;
   /** The board a comment was made on. */
   forComment: (comment: Comment) => Board | undefined;
   /**
@@ -815,6 +820,8 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       reducedMotion() ? 0 : PRESENT_SWAP_FADE_MS,
     );
     fading.set(board, timer);
+    // The stage has swapped: the bar's counter and name follow the picture, so they are told now.
+    options.onStatus();
   };
 
   /** The board on show settled (ready, not written, failed): the old screen goes. While it loads, the old one stays. */
@@ -1106,7 +1113,11 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
           boards.set(art.id, back);
         } else {
           const made = makeBoard(art);
-          if (ctx.present) setRole(made, 'current');
+          if (ctx.present) {
+            setRole(made, 'current');
+            // The first screen of Present has nothing to crossfade from: it fades in when it is ready (styles.css), as later ones do.
+            if (leaving === null && fading.size === 0) made.root.dataset.enter = 'true';
+          }
           boards.set(art.id, made);
         }
       }
@@ -1188,6 +1199,10 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     at: (point: Point) => boardAt(camera.get(), [...boards.values()].map((entry) => ({ rect: entry.art.rect, board: entry })), point)?.board ?? null,
     get: (id) => boards.get(id),
     first: () => boards.values().next().value,
+    shownScreen: () => {
+      const on = leaving ?? boards.values().next().value;
+      return on === undefined ? undefined : (on.art.screen?.id ?? null);
+    },
     forComment: (comment) =>
       layout.boards.map((art) => boards.get(art.id)).find((candidate) => candidate && candidate.art.screen?.id === (comment.screen ?? undefined) && candidate.art.viewport.id === comment.viewport) ??
       [...boards.values()].find((candidate) => comment.screen === null && candidate.art.viewport.id === comment.viewport),

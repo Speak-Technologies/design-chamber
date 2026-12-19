@@ -25,7 +25,11 @@ design: Present only reads, plus the comments you add or edit from it.
   phone, within the wall's live-frame limit), so most moves are instant. A jump to a far screen keeps the old one up
   while the new one loads, for 2 seconds at most; after that the new screen's own loading state shows. A screen that
   has not shown after 10 seconds shows "This screen took too long to show." with **Try again**. Held arrow keys go
-  straight to the latest screen, nothing queues. The move is announced when it happens, not when the picture lands.
+  straight to the latest screen, nothing queues. The move is announced when it happens, not when the picture lands;
+  the counter and the name in the bar follow the picture, so they never read ahead of what is on stage.
+- **Entering is smooth.** Until the first screen is ready the stage is only its own ground (never the screen's white
+  paper), the "Loading <screen>…" line shows only after 300 ms of waiting (a quick screen never flashes it), and the
+  screen then fades in over 120 ms the way later ones do (none with reduced motion).
 - The first size on the page, the narrowest in the rail and on a phone. A size you pick is remembered per design and
   per surface (`present:<surface>:<slug>` in `host.storage`), with the Pins and Include directions choices.
 
@@ -48,7 +52,7 @@ design: Present only reads, plus the comments you add or edit from it.
 | Right, Down, Page Down, Space | Next screen |
 | Left, Up, Page Up, Shift+Space | Previous screen |
 | Home / End | First / last |
-| A number, then Enter | That screen |
+| A number, then Enter | That screen. A number that is not a screen says "There is no screen 9." on the bar for a moment and is read out |
 | H | Show or hide pins (announced, remembered) |
 | Esc | Cancel Comment, else close the open card, else exit |
 
@@ -59,7 +63,8 @@ touch screen (a swipe on the design's own sideways scroller, such as a carousel,
 never takes the browser back a page, so Present stays open. Each move is announced: "Screen 3 of 8, Shipping, 2 comments".
 
 ## Comments
-- Pins show at the size on stage; clicking one opens the same card as on the wall (edit, resolve, Send this).
+- Pins show at the size on stage; clicking one opens the same card as on the wall (edit, resolve, Send this). On a phone
+  or a touch screen every pin has a 44 px tap area (a transparent ring around it); the pin itself looks the same.
 - **Comment** arms one click: "Click what the comment is about. Esc cancels." (on a touch screen: "Tap what the
   comment is about. Tap outside the screen to cancel."). The click lands on the element, never
   on the design's own handlers, and opens the composer. Off while an old version is on show.

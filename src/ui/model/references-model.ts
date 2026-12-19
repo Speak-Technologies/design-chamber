@@ -9,6 +9,7 @@
 
 import type { ReferenceType, ReferenceView } from '../../shared/api.ts';
 import { clip, oneLine } from '../../shared/agent/context.ts';
+import { curlyApostrophes } from './format.ts';
 import { stripDisplayControls } from '../../shared/display-text.ts';
 import { REFERENCE_NOTE_MAX, REFERENCE_UNDO_MS, REFERENCES_BYTES_MAX, REFERENCES_FILES_MAX } from '../../shared/limits.ts';
 import { filesPhrase, formatBytes, overCapacity, queuedFile, shownName, toAdd, type Capacity, type QueuedFile } from './attach-model.ts';
@@ -195,7 +196,7 @@ export type AddNotice = { tone: 'success' | 'warning' | 'error'; title: string; 
 export const addNotice = (result: AddResult): AddNotice => {
   const bad = [...result.refused, ...result.failed];
   // Most reasons start with the file's name; the deck one does not, so a line that leaves it out gets "<name>: " in front.
-  const lines = bad.slice(0, 4).map((one) => (one.name === '' || one.reason.includes(one.name) ? one.reason : `${one.name}: ${one.reason}`));
+  const lines = bad.slice(0, 4).map((one) => curlyApostrophes(one.name === '' || one.reason.includes(one.name) ? one.reason : `${one.name}: ${one.reason}`));
   if (bad.length > 4) lines.push(`and ${bad.length - 4} more didn’t go in.`);
   if (result.clipped > 0) lines.push(`Only the first ${ADD_BATCH_MAX} files were taken. Add the rest in a second go.`);
   if (result.added.length === 0) return { tone: 'error', title: result.stopped ? 'Stopped before anything was added' : 'Nothing was added', lines };

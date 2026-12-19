@@ -245,7 +245,7 @@ test('nextUndoSlot: the key empties the slot whatever the service answers (a ref
 test('nextUndoSlot E12: Ctrl+Z while viewing sends nothing, keeps the slot and says why', () => {
   const slot = nextUndoSlot(null, { type: 'edited', id: 'e_one' }).slot;
   const refused = nextUndoSlot(slot, { type: 'undo-key' }, true);
-  assert.deepEqual(refused, { slot: 'e_one', undo: null, refusal: "You're viewing an old version." });
+  assert.deepEqual(refused, { slot: 'e_one', undo: null, refusal: "You’re viewing an old version." });
   assert.equal(refused.refusal, UNDO_VIEWING_TEXT);
   // Back on the current design the same edit can still be undone, once.
   assert.deepEqual(nextUndoSlot(refused.slot, { type: 'undo-key' }, false), { slot: null, undo: 'e_one', refusal: null });

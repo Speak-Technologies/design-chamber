@@ -146,6 +146,8 @@ export type WallHandle = {
   selectedScreen: () => string | null;
   /** Present stage: the target changed (another step or size); lay the one frame out again, back on the target's own screen. */
   setPresentTarget: () => void;
+  /** Present stage: the screen on show right now. The old one stays until the new one is ready, so this can trail the target. */
+  presentShown: () => string | null | undefined;
   /** Present stage, Comment's one armed click: ask the frame what is at this client point and open the composer on it. False off the screen. */
   commentAt: (client: { clientX: number; clientY: number }) => boolean;
   /** Present stage: open a comment's card on the one board (a pick from a folded group's list). */
@@ -447,6 +449,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       if (pan.dx !== 0 || pan.dy !== 0) camera.set(panBy(current, pan.dx, pan.dy), true);
     },
     selectedScreen: () => focused?.screen ?? selected?.element.screen ?? null,
+    presentShown: () => boards.shownScreen(),
     setPresentTarget: () => {
       if (!ctx.present) return;
       popovers.close();

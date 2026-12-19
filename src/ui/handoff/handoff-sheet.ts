@@ -1,5 +1,5 @@
 // The Hand off sheet (requirement spec item 16; technical design AD-12): the project, Before you hand off, Only what
-// changed (B16-1), the prompt with its counter, then Start coding chat, Copy prompt and Export bundle (ZIP). Once
+// changed (B16-1), the prompt with its counter, then Start coding chat, Copy prompt and Export ZIP. Once
 // started it shows the run (`handoff-runner.ts`): the bundle's progress with Cancel, then how it ended. A dialog on
 // the full-screen page; on the rail and a phone the same dialog sits at the bottom (the export sheet's layout).
 // Every word from the design, the service or the host reaches the page as text, never as markup.
@@ -20,6 +20,7 @@ import {
   plainLine,
   projectName,
   projectOptions,
+  projectTriggerName,
   promptCount,
   runViewOf,
   startBlocker,
@@ -51,6 +52,8 @@ export type HandoffSheetOptions = {
   onKeepOne: (screenTitle: string) => void;
   /** The service's view changed (read on open, or after a chat was recorded): the viewer's line follows it. */
   onView: (view: HandoffViewResponse) => void;
+  /** The sheet went away (any way): the viewer's own notice may show again. */
+  onClosed?: () => void;
 };
 
 /** Host storage: the "reads the bundle from your Designs folder" line was shown once a chat was started (spec item 16). */
@@ -75,7 +78,11 @@ export const openHandoffSheet = (options: HandoffSheetOptions): SheetHandle => {
   const { slug } = options;
   const scope = createScope();
   const locale = host.snapshot()?.locale ?? 'en';
-  const sheet = openSheet(options.host, { title: HANDOFF_COPY.title, variant: 'dialog', onClose: () => scope.dispose() });
+  const sheet = openSheet(options.host, { title: HANDOFF_COPY.title, variant: 'dialog', onClose: () => {
+      scope.dispose();
+      options.onClosed?.();
+    },
+  });
   sheet.el.classList.add('dc-export-sheet', 'dc-handoff-sheet');
   sheet.el.dataset.compact = options.compact ? 'true' : 'false';
 
@@ -122,6 +129,13 @@ export const openHandoffSheet = (options: HandoffSheetOptions): SheetHandle => {
     prompt = withTokenMap(withOnlyChanged(data.prompt, sentence, onlyChanged), chosen !== null && chosen !== undefined);
     buildForm();
     paint();
+    // The sheet opened on a loading line, so focus rests on its panel: once the form is there it goes to the first control,
+    // as in the export sheets (Close is then the last stop of the Tab cycle in both).
+    const rest = document.activeElement;
+    if (rest === null || rest === document.body || rest === sheet.el.querySelector('.dc-sheet-panel')) {
+      const first = projectTrigger !== null && !(projectTrigger as HTMLButtonElement).disabled ? projectTrigger : area;
+      first?.focus({ preventScroll: true });
+    }
   };
 
   // ---------------------------------------------------------------- the form
@@ -134,12 +148,13 @@ export const openHandoffSheet = (options: HandoffSheetOptions): SheetHandle => {
   let projectLine: HTMLElement | null = null;
   let counter: HTMLElement | null = null;
   let area: HTMLTextAreaElement | null = null;
+  let projectTrigger: HTMLElement | null = null;
   let formScope = createScope();
   scope.add(() => formScope.dispose());
 
   const cancel = btn({ label: 'Cancel', variant: 'ghost', onClick: () => sheet.close() });
   const copy = btn({ label: 'Copy prompt', variant: 'outline', icon: 'copy', onClick: () => void copyPrompt(prompt) });
-  const zip = btn({ label: 'Export bundle (ZIP)', variant: 'outline', icon: 'download', onClick: () => void start('zip') });
+  const zip = btn({ label: 'Export ZIP', variant: 'outline', icon: 'download', title: 'Saves the bundle as a ZIP in your export folder', onClick: () => void start('zip') });
   const go = btn({ label: 'Start coding chat', variant: 'default', emphasis: 'primary', icon: 'chat', onClick: () => void start('chat') });
   go.el.setAttribute('aria-describedby', reasonId);
 
@@ -187,11 +202,21 @@ export const openHandoffSheet = (options: HandoffSheetOptions): SheetHandle => {
       onChange: (id) => {
         chosen = id;
         select.update({ value: id });
+        nameTrigger();
         setPrompt(withTokenMap(prompt, true));
         paintProjectLine();
         paintState();
       },
     });
+    // The control says what it holds ("Project: shop-web"), not only its caption.
+    const trigger = projectHost.querySelector<HTMLElement>('.oc-sdk-trigger');
+    projectTrigger = trigger;
+    const nameTrigger = (): void => {
+      const value = projectHost.querySelector('.oc-sdk-trigger-value')?.textContent?.trim() ?? '';
+      trigger?.removeAttribute('aria-labelledby');
+      trigger?.setAttribute('aria-label', projectTriggerName(value));
+    };
+    nameTrigger();
     formScope.own(select);
     projectLine = h('p', { class: 'dc-handoff-line', 'aria-live': 'polite' });
     form.append(h('div', { class: 'dc-handoff-field' }, projectHost, projectLine));
@@ -272,7 +297,7 @@ export const openHandoffSheet = (options: HandoffSheetOptions): SheetHandle => {
     failure.hidden = startError === null;
     outside.hidden = !ready || told || blocker !== null;
     go.set({ label: starting === 'chat' ? 'Starting…' : 'Start coding chat', loading: starting === 'chat', disabled: !ready || blocker !== null || starting !== null });
-    zip.set({ label: starting === 'zip' ? 'Exporting…' : 'Export bundle (ZIP)', loading: starting === 'zip', disabled: !ready || busy || starting !== null });
+    zip.set({ label: starting === 'zip' ? 'Exporting…' : 'Export ZIP', loading: starting === 'zip', disabled: !ready || busy || starting !== null });
     copy.set({ disabled: !ready || prompt.trim() === '' });
     zip.el.hidden = options.phone;
   };
@@ -419,7 +444,7 @@ export const openHandoffSheet = (options: HandoffSheetOptions): SheetHandle => {
     if (view.state === 'loading') {
       sheet.body.replaceChildren(loadingRow('Reading the design…'));
     } else if (view.state === 'error') {
-      sheet.body.replaceChildren(banner({ tone: 'error', title: "Couldn't read this design for the handoff", body: view.message, action: { label: 'Try again', onClick: () => void load() } }));
+      sheet.body.replaceChildren(banner({ tone: 'error', title: "Couldn’t read this design for the handoff", body: view.message, action: { label: 'Try again', onClick: () => void load() } }));
     } else if (!sheet.body.contains(form)) {
       sheet.body.replaceChildren(form, reason, failure, outside);
     }

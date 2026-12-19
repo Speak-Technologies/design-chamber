@@ -32,6 +32,7 @@ import {
   overCapacity,
   pastedName,
   queuedFile,
+  reasonUnderName,
   referenceChip,
   referencesStateLine,
   shownName,
@@ -297,8 +298,8 @@ export const mountAddFlow = (root: HTMLElement, options: AddFlowOptions): AddFlo
   const stateMeta = (file: QueuedFile, over: string | undefined): { icon: IconName | null; text: string } => {
     if (file.state === 'adding') return { icon: null, text: 'Adding…' };
     if (file.state === 'added') return { icon: 'check', text: `Added as ${file.added?.name ?? shownName(file.name)}` };
-    if (file.state === 'refused') return { icon: 'alert', text: file.reason ?? '' };
-    if (file.state === 'failed') return { icon: 'alert', text: `${file.reason ?? 'It didn’t go in.'} Add tries it again.` };
+    if (file.state === 'refused') return { icon: 'alert', text: reasonUnderName(file.reason ?? '', file.name) };
+    if (file.state === 'failed') return { icon: 'alert', text: `${reasonUnderName(file.reason ?? 'It didn’t go in.', file.name)} Add tries it again.` };
     if (over !== undefined) return { icon: 'alert', text: over };
     return { icon: null, text: formatBytes(file.bytes, locale) };
   };
@@ -617,7 +618,7 @@ export const mountAddFlow = (root: HTMLElement, options: AddFlowOptions): AddFlo
         : h(
             'ul',
             { class: 'at-reflist', 'aria-label': 'Files that were not added' },
-            ...rest.map((file) => h('li', { class: 'at-ref' }, h('span', { class: 'at-kind' }, icon('alert', 18)), h('span', { class: 'at-who' }, h('span', { class: 'at-name' }, shownName(file.name)), h('span', { class: 'at-ref-note' }, file.reason ?? '')))),
+            ...rest.map((file) => h('li', { class: 'at-ref' }, h('span', { class: 'at-kind' }, icon('alert', 18)), h('span', { class: 'at-who' }, h('span', { class: 'at-name' }, shownName(file.name)), h('span', { class: 'at-ref-note' }, reasonUnderName(file.reason ?? '', file.name))))),
           );
     const chipRetry = btn({
       label: 'Put the chip on my message',

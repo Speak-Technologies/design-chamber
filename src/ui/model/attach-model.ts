@@ -16,6 +16,7 @@ import type { ReferenceType, ReferenceView } from '../../shared/api.ts';
 import { stripDisplayControls } from '../../shared/display-text.ts';
 import { REFERENCE_DOCUMENT_BYTES_MAX, REFERENCE_NOTE_MAX, REFERENCE_PICTURE_BYTES_MAX, REFERENCES_BYTES_MAX, REFERENCES_FILES_MAX, SLUG_PATTERN } from '../../shared/limits.ts';
 import { CHIP_PROVIDER_ID, type DesignSummary } from '../../shared/types.ts';
+import { curlyApostrophes } from './format.ts';
 
 // ---------------------------------------------------------------- words
 
@@ -115,6 +116,23 @@ const extensionOf = (name: string): string => {
   return dot > 0 ? base.slice(dot + 1).toLowerCase() : '';
 };
 
+/**
+ * A refusal is shown right under the file's name, so it must not say the name again. The service's sentences start with
+ * it ("brief.mov isn't a picture..."): that opening is dropped here and the rest begins with a capital.
+ */
+export const reasonUnderName = (reason: string, name: string): string => {
+  const shown = shownName(name);
+  const rest = reason.startsWith(`${shown} `)
+    ? reason
+        .slice(shown.length + 1)
+        .replace(/^isn[’']t /, 'not ')
+        .replace(/^is too large\./, 'too large.')
+        .replace(/^would take /, 'this would take ')
+    : reason;
+  const plain = curlyApostrophes(rest);
+  return plain === '' ? plain : plain.charAt(0).toUpperCase() + plain.slice(1);
+};
+
 export type FileVerdict = { ok: true; type: ReferenceType } | { ok: false; reason: string };
 
 /** Type by ending, then the size cap of that type. The same sentences the service answers with. */
@@ -122,10 +140,10 @@ export const checkAttachFile = (name: string, bytes: number): FileVerdict => {
   const extension = extensionOf(name);
   if (DECK_EXTENSIONS.has(extension)) return { ok: false, reason: DECK_SENTENCE };
   const type = TYPE_OF_EXTENSION[extension];
-  if (type === undefined) return { ok: false, reason: `${shownName(name)} isn't a picture, PDF or text file, so it wasn't added.` };
+  if (type === undefined) return { ok: false, reason: 'Not a picture, PDF or text file, so it wasn’t added.' };
   const picture = PICTURES.has(type);
   if (bytes > (picture ? REFERENCE_PICTURE_BYTES_MAX : REFERENCE_DOCUMENT_BYTES_MAX)) {
-    return { ok: false, reason: `${shownName(name)} is too large. ${picture ? 'Pictures can be up to 10 MB.' : 'PDF and text files can be up to 20 MB.'}` };
+    return { ok: false, reason: `Too large. ${picture ? 'Pictures can be up to 10 MB.' : 'PDF and text files can be up to 20 MB.'}` };
   }
   return { ok: true, type };
 };
@@ -177,7 +195,7 @@ export const overCapacity = (files: readonly QueuedFile[], held: Capacity): Map<
   for (const file of files) {
     if (file.state !== 'queued' && file.state !== 'failed') continue;
     if (count >= REFERENCES_FILES_MAX) over.set(file.id, `This design can hold ${REFERENCES_FILES_MAX} references. Remove a file from the list to add this one.`);
-    else if (bytes + file.bytes > REFERENCES_BYTES_MAX) over.set(file.id, `${shownName(file.name)} would take this design's references over 100 MB.`);
+    else if (bytes + file.bytes > REFERENCES_BYTES_MAX) over.set(file.id, 'This would take the design’s references over 100 MB.');
     else {
       count += 1;
       bytes += file.bytes;

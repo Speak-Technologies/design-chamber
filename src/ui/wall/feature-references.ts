@@ -7,7 +7,7 @@ import type { ChangeEvent } from '../../shared/types.ts';
 import { captureStartedFor, mountCapture } from '../capture/capture-sheet.ts';
 import { toast } from '../components/actions.ts';
 import { h } from '../components/dom.ts';
-import { bannerWithActions, btn, type SheetHandle } from '../components/kit.ts';
+import { bannerWithActions, btn, type BtnHandle, type SheetHandle } from '../components/kit.ts';
 import { client, feed, host, store } from '../guest.ts';
 import { captureLine, captureOffReason } from '../model/capture-model.ts';
 import { cancelExport, markSeen, watchExports } from '../export/export-jobs.ts';
@@ -110,7 +110,12 @@ export const mount: FeatureMount = (ctx) => {
   const openList = (): void => {
     if (ctx.drawers.active() !== 'references') ctx.drawers.toggle('references');
   };
-  const showNotice = (node: HTMLElement | null, ttl?: number): void => ctx.notices.setTransient('references', node, ttl);
+  // The running-capture notice, kept between polls: a keyboard user on its Cancel capture keeps focus while the words move.
+  let live: { id: string; shape: string; root: HTMLElement; title: HTMLElement | null; body: HTMLElement | null; cancel: BtnHandle } | null = null;
+  const showNotice = (node: HTMLElement | null, ttl?: number): void => {
+    live = null;
+    ctx.notices.setTransient('references', node, ttl);
+  };
 
   const paintNotice = (): void => {
     if (ctx.drawers.active() === 'references') {
@@ -145,8 +150,20 @@ export const mount: FeatureMount = (ctx) => {
       const running = started.tracked.job.state === 'running' || started.tracked.job.state === 'queued';
       if (!running && noticedCapture === started.id) return;
       const buttons: HTMLElement[] = [];
-      if (running) buttons.push(btn({ label: 'Cancel capture', variant: 'outline', size: 'xs', disabled: started.tracked.cancelling, onClick: () => void cancelExport(started.id).catch(() => undefined) }).el);
-      else {
+      const shape = `${line.tone}|${line.body === null}`;
+      if (running && live !== null && live.id === started.id && live.shape === shape && live.root.isConnected) {
+        // Same capture, same shape: the title, the body and Cancel's state move in place.
+        const { title, body, cancel } = live;
+        if (title && title.textContent !== line.title) title.textContent = line.title;
+        if (body && line.body !== null && body.textContent !== line.body) body.textContent = line.body;
+        cancel.set({ label: 'Cancel capture', disabled: started.tracked.cancelling });
+        return;
+      }
+      let cancel: BtnHandle | null = null;
+      if (running) {
+        cancel = btn({ label: 'Cancel capture', variant: 'outline', size: 'xs', disabled: started.tracked.cancelling, onClick: () => void cancelExport(started.id).catch(() => undefined) });
+        buttons.push(cancel.el);
+      } else {
         if (started.tracked.job.state === 'done') buttons.push(btn({ label: REFS_COPY.tell, variant: 'outline', size: 'xs', onClick: () => void (tellFromList() || toast('info', 'There is no message box to write in.')) }).el);
         buttons.push(btn({ label: 'Open references', variant: 'ghost', size: 'xs', onClick: () => openList() }).el);
       }
@@ -155,7 +172,9 @@ export const mount: FeatureMount = (ctx) => {
         markSeen(started.id);
         if (started.tracked.job.state === 'done') noteCapture(started.tracked.job.started, started.tracked.job.result?.path ?? null);
       }
-      showNotice(h('div', { class: 'dc-banner' }, ...bannerWithActions(line.tone === 'info' ? 'info' : line.tone, line.title, line.body === null ? [] : [line.body], buttons)), running || line.tone === 'error' ? undefined : NOTICE_MS);
+      const root = h('div', { class: 'dc-banner' }, ...bannerWithActions(line.tone === 'info' ? 'info' : line.tone, line.title, line.body === null ? [] : [line.body], buttons));
+      showNotice(root, running || line.tone === 'error' ? undefined : NOTICE_MS);
+      if (running && cancel !== null) live = { id: started.id, shape, root, title: root.querySelector<HTMLElement>('.oc-sdk-banner-title'), body: root.querySelector<HTMLElement>('.oc-sdk-banner-body'), cancel };
     }
   };
 
@@ -178,9 +197,15 @@ export const mount: FeatureMount = (ctx) => {
     paintButton();
     paintNotice();
   });
+  // The page's drawer is a non-modal dock, which gives no focus back when it closes: the References button does. (The rail's
+  // is a modal sheet that returns focus to what opened it.)
+  let wasOpen = false;
   const offDrawer = ctx.drawers.onChange(() => {
     paintButton();
     paintNotice();
+    const open = ctx.drawers.active() === 'references';
+    if (wasOpen && !open && button && (document.activeElement === document.body || document.activeElement === null)) button.el.focus({ preventScroll: true });
+    wasOpen = open;
   });
   const offJobs = watchExports(slug, paintNotice);
   const offFeed = feed.subscribe((batch) => {

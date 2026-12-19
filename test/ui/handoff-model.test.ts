@@ -5,6 +5,7 @@ import type { ExportJobView } from '../../src/shared/api.ts';
 import { buildHandoffPrompt } from '../../src/shared/agent/handoff-prompt.ts';
 import { HANDOFF_MESSAGES } from '../../src/guest/handoff-chat.ts';
 import { BUSY_LINE, type TrackedState } from '../../src/ui/model/export-sheet-model.ts';
+import { curlyApostrophes } from '../../src/ui/model/format.ts';
 import { viewerMenuEntries } from '../../src/ui/model/viewer-menu.ts';
 import {
   afterPoll,
@@ -18,6 +19,7 @@ import {
   plainLine,
   projectName,
   projectOptions,
+  projectTriggerName,
   promptCount,
   runToast,
   runViewOf,
@@ -108,7 +110,7 @@ describe('the project', () => {
   });
   test('a project that is gone: none chosen, and the line names it', () => {
     const answer = defaultProject({ projects: PROJECTS, lastDirectory: null, designDirectory: '/old/place\u202E', currentDirectory: null });
-    assert.deepEqual(answer, { directory: null, note: "/old/place isn't an OpenChamber project any more." });
+    assert.deepEqual(answer, { directory: null, note: "/old/place isn’t an OpenChamber project any more." });
   });
   test('no projects at all', () => {
     assert.deepEqual(defaultProject({ projects: [], lastDirectory: null, designDirectory: '/x', currentDirectory: '/x' }), { directory: null, note: HANDOFF_COPY.noProjects });
@@ -140,7 +142,7 @@ describe('Before you hand off', () => {
         'Checks found 5 issues.',
         'The agent is still working on this design.',
         'Files in the handoff folder were changed. Hand off replaces the whole folder.',
-        "The design's copy of its design system can't be read, so the tokens come from tokens.css.",
+        "The design’s copy of its design system can’t be read, so the tokens come from tokens.css.",
       ],
     );
     assert.deepEqual(rows[0]?.action, { kind: 'keep-one', screen: 'Payment' });
@@ -195,7 +197,7 @@ describe('Start coding chat', () => {
 
 describe('a run', () => {
   test('a failure line does not repeat the title', () => {
-    const failed = runViewOf(run({ phase: 'failed', error: "Couldn't prepare the handoff: the disk is full." }), false);
+    const failed = runViewOf(run({ phase: 'failed', error: "Couldn’t prepare the handoff: the disk is full." }), false);
     assert.equal(failed.lines[0], 'The disk is full.');
     const other = runViewOf(run({ phase: 'failed', error: 'This design was deleted while exporting.' }), false);
     assert.equal(other.lines[0], 'This design was deleted while exporting.');
@@ -219,13 +221,13 @@ describe('a run', () => {
     assert.equal(afterPoll(run({ mode: 'zip' }), done).phase, 'zipped');
   });
   test('failed, cancelled and lost', () => {
-    const failed = afterPoll(run({ hadPrevious: true }), tracked({ state: 'failed', error: "Couldn't prepare the handoff: the disk is full." }));
+    const failed = afterPoll(run({ hadPrevious: true }), tracked({ state: 'failed', error: "Couldn’t prepare the handoff: the disk is full." }));
     assert.equal(failed.phase, 'failed');
     assert.deepEqual(runViewOf(failed, false).lines, ['The disk is full.', HANDOFF_COPY.previousKept]);
     const failedFresh = afterPoll(run({ hadPrevious: false }), tracked({ state: 'failed', error: 'x.' }));
     assert.deepEqual(runViewOf(failedFresh, false).lines, ['x.']);
     // The service already says the previous folder is unchanged: not twice.
-    const said = afterPoll(run({ hadPrevious: true }), tracked({ state: 'failed', error: "Couldn't prepare the handoff because something went wrong. The previous handoff folder is unchanged. Try again." }));
+    const said = afterPoll(run({ hadPrevious: true }), tracked({ state: 'failed', error: "Couldn’t prepare the handoff because something went wrong. The previous handoff folder is unchanged. Try again." }));
     assert.equal(runViewOf(said, false).lines.length, 1);
     assert.equal(afterPoll(run(), tracked({ state: 'cancelled' })).phase, 'cancelled');
     const lost = afterPoll(run(), tracked({}, { lost: true }));
@@ -233,21 +235,21 @@ describe('a run', () => {
   });
   test('a prompt that was not sent never says Started', () => {
     const view = runViewOf(run({ phase: 'not-sent', sessionId: 'ses_1' }), false);
-    assert.equal(view.title, "The prompt wasn't sent");
+    assert.equal(view.title, "The prompt wasn’t sent");
     assert.ok(!view.title.startsWith('Started'));
-    assert.deepEqual(view.lines, [HANDOFF_MESSAGES.promptNotSent]);
+    assert.deepEqual(view.lines, [curlyApostrophes(HANDOFF_MESSAGES.promptNotSent)]);
     assert.deepEqual(view.actions, ['copy-prompt', 'open-chat', 'dismiss']);
   });
   test('started, with and without the record; a phone has no folder to show', () => {
     assert.deepEqual(runViewOf(run({ phase: 'started', sessionId: 'ses_1' }), false).actions, ['open-chat', 'show-folder', 'dismiss']);
     assert.deepEqual(runViewOf(run({ phase: 'started', sessionId: 'ses_1' }), true).actions, ['open-chat', 'dismiss']);
-    assert.deepEqual(runViewOf(run({ phase: 'started', recorded: false }), false).lines, [HANDOFF_MESSAGES.recordFailed]);
+    assert.deepEqual(runViewOf(run({ phase: 'started', recorded: false }), false).lines, [curlyApostrophes(HANDOFF_MESSAGES.recordFailed)]);
     assert.equal(runViewOf(run({ phase: 'started' }), false).title, 'Started a coding chat in ember-oak.');
   });
   test('start failed keeps the bundle and offers the prompt', () => {
     const view = runViewOf(run({ phase: 'start-failed', error: HANDOFF_MESSAGES.startFailed('OpenChamber did not answer.') }), false);
     assert.deepEqual(view.actions, ['retry-start', 'copy-prompt', 'dismiss']);
-    assert.equal(view.lines[0], "Couldn't start the chat: OpenChamber did not answer.");
+    assert.equal(view.lines[0], "Couldn’t start the chat: OpenChamber did not answer.");
   });
   test('toasts when nobody is looking', () => {
     assert.equal(runToast(run({ phase: 'started' }), 'Coffee')?.kind, 'success');
@@ -286,4 +288,10 @@ describe('after the chat starts', () => {
     // What startHandoffChat reports when the host made the chat but not the message (StartSessionSent).
     for (const sent of ['no-model', 'failed', '']) assert.equal(phaseAfterStart(sent), 'not-sent');
   });
+});
+
+test('the project control is named with what it holds', () => {
+  assert.equal(projectTriggerName('shop-web'), 'Project: shop-web');
+  assert.equal(projectTriggerName('  shop-web  '), 'Project: shop-web');
+  assert.equal(projectTriggerName(''), 'Project');
 });

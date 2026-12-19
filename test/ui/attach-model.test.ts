@@ -10,6 +10,7 @@ import {
   DECK_SENTENCE,
   addView,
   checkAttachFile,
+  reasonUnderName,
   defaultSlug,
   designRows,
   designTitleOfChip,
@@ -54,14 +55,14 @@ test('checkAttachFile: type by ending, the deck sentence, and each size cap at i
   assert.deepEqual(checkAttachFile('photo.jpg', 10), { ok: true, type: 'jpeg' });
   assert.deepEqual(checkAttachFile('notes.md', 10), { ok: true, type: 'md' });
   for (const name of ['deck.pptx', 'deck.PPT', 'talk.key']) assert.deepEqual(checkAttachFile(name, 10), { ok: false, reason: DECK_SENTENCE }, name);
-  assert.deepEqual(checkAttachFile('movie.mp4', 10), { ok: false, reason: "movie.mp4 isn't a picture, PDF or text file, so it wasn't added." });
+  assert.deepEqual(checkAttachFile('movie.mp4', 10), { ok: false, reason: 'Not a picture, PDF or text file, so it wasn’t added.' });
   assert.equal(checkAttachFile('noextension', 10).ok, false);
   assert.equal(checkAttachFile('.png', 10).ok, false, 'a dot file has no ending');
 
   assert.equal(checkAttachFile('a.png', REFERENCE_PICTURE_BYTES_MAX).ok, true);
-  assert.deepEqual(checkAttachFile('a.png', REFERENCE_PICTURE_BYTES_MAX + 1), { ok: false, reason: 'a.png is too large. Pictures can be up to 10 MB.' });
+  assert.deepEqual(checkAttachFile('a.png', REFERENCE_PICTURE_BYTES_MAX + 1), { ok: false, reason: 'Too large. Pictures can be up to 10 MB.' });
   assert.equal(checkAttachFile('a.pdf', REFERENCE_DOCUMENT_BYTES_MAX).ok, true);
-  assert.deepEqual(checkAttachFile('a.pdf', REFERENCE_DOCUMENT_BYTES_MAX + 1), { ok: false, reason: 'a.pdf is too large. PDF and text files can be up to 20 MB.' });
+  assert.deepEqual(checkAttachFile('a.pdf', REFERENCE_DOCUMENT_BYTES_MAX + 1), { ok: false, reason: 'Too large. PDF and text files can be up to 20 MB.' });
 });
 
 test('shownName: the base name on one line without control or direction characters, clipped', () => {
@@ -110,7 +111,7 @@ test('overCapacity: the 100 MB total; a file already added or refused is not jud
   ];
   const over = overCapacity(files, { count: 3, bytes: REFERENCES_BYTES_MAX - REFERENCE_DOCUMENT_BYTES_MAX + 1 });
   assert.deepEqual([...over.keys()], ['f0'], 'only the big file is over, and the small one still fits behind it');
-  assert.equal(over.get('f0'), "big.pdf would take this design's references over 100 MB.");
+  assert.equal(over.get('f0'), 'This would take the design’s references over 100 MB.');
   assert.deepEqual(toAdd(files, over).map((file) => file.id), ['f3']);
 });
 
@@ -230,4 +231,13 @@ test('designTitleOfChip gives back the design title a references chip was made w
   const chip = referenceChip({ slug: 'pricing', title: 'Pricing: v2', folder: 'C:/Designs/pricing/references', added: [{ name: 'a.png', path: 'references/a.png', bytes: 1, type: 'png', note: '', source: null, added: '2026-12-19T10:00:00.000Z' }], stamp: 1 });
   assert.equal(designTitleOfChip(chip.title), 'Pricing: v2');
   assert.equal(designTitleOfChip('Coffee subscription'), 'Coffee subscription');
+});
+
+test('reasonUnderName: the name the row already shows is not said again, and the sentence starts with a capital', () => {
+  assert.equal(reasonUnderName("movie.mp4 isn't a picture, PDF or text file, so it wasn't added.", 'movie.mp4'), 'Not a picture, PDF or text file, so it wasn’t added.');
+  assert.equal(reasonUnderName('a.png is too large. Pictures can be up to 10 MB.', 'a.png'), 'Too large. Pictures can be up to 10 MB.');
+  assert.equal(reasonUnderName(DECK_SENTENCE, 'deck.pptx'), DECK_SENTENCE);
+  assert.equal(reasonUnderName('Not a picture, PDF or text file, so it wasn’t added.', 'x.mov'), 'Not a picture, PDF or text file, so it wasn’t added.');
+  assert.equal(reasonUnderName('', 'x.mov'), '');
+  assert.equal(reasonUnderName('big.pdf would take this design’s references over 100 MB.', 'big.pdf'), 'This would take this design’s references over 100 MB.');
 });

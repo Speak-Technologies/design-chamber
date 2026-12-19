@@ -270,7 +270,7 @@ describe('menus', () => {
     for (const entry of pictureEntries({ ...input, viewing: true }, 'menu')) assert.equal('id' in entry && entry.hint, 'uses the current design');
   });
 
-  test("a board's ⋯: two one-click entries, off until the screen is written", () => {
+  test("a board’s ⋯: two one-click entries, off until the screen is written", () => {
     assert.deepEqual(boardExportEntries({ browser: true, written: true }), [
       { id: 'export-png', label: 'Export picture' },
       { id: 'export-pdf', label: 'Export PDF' },

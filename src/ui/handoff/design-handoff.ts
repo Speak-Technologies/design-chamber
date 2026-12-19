@@ -9,7 +9,7 @@ import { mountProgress, type ProgressHandle } from '@openchamber/sdk/ui';
 import type { DesignDetailResponse, HandoffRecordView, HandoffViewResponse } from '../../shared/api.ts';
 import { client, guestHost } from '../guest.ts';
 import { debounce, errorText, h } from '../components/dom.ts';
-import { bannerWithActions, btn, type BtnHandle, type MenuEntry } from '../components/kit.ts';
+import { bannerWithActions, btn, type BtnHandle, type MenuEntry, type SheetHandle } from '../components/kit.ts';
 import type { NoticesHandle } from '../components/notices.ts';
 import { HANDOFF_COPY, handoffEntry, handoffLineOf, handoffOffReason, runViewOf, type ProjectInfo, type RunAction } from '../model/handoff-model.ts';
 import { copyPrompt, openCodingChat, showBundle } from './handoff-actions.ts';
@@ -50,6 +50,13 @@ export type DesignHandoff = {
 const REFRESH_MS = 1500;
 const BUTTON_TITLE = 'Start a coding chat that builds this design in a project';
 
+/**
+ * The prompt of the latest run of each design, as the user left it in the sheet. The run panel is dismissed and the
+ * design closed and reopened, but "Copy prompt" on the "Prompt not sent" line must still copy what they wrote, not the
+ * service's default. Kept here, not in the instance, so it outlives the viewer.
+ */
+const writtenPrompts = new Map<string, string>();
+
 export const createDesignHandoff = (options: DesignHandoffOptions): DesignHandoff => {
   const { slug } = options;
   let disposed = false;
@@ -60,6 +67,8 @@ export const createDesignHandoff = (options: DesignHandoffOptions): DesignHandof
   let node: HTMLElement | null = null;
   let key = '';
   let progress: ProgressHandle | null = null;
+  /** The open Hand off sheet shows the run itself, so the viewer's notice stays away until it closes. */
+  let sheet: SheetHandle | null = null;
 
   const written = (): boolean => {
     const data = options.detail();
@@ -76,7 +85,11 @@ export const createDesignHandoff = (options: DesignHandoffOptions): DesignHandof
   const open = (): void => {
     const reason = handoffOffReason(entryInput());
     if (reason !== null) return toast('info', reason);
-    openHandoffSheet({
+    sheet = openHandoffSheet({
+      onClosed: () => {
+        sheet = null;
+        paint();
+      },
       host: options.host,
       compact: options.compact,
       phone: options.phone,
@@ -87,6 +100,7 @@ export const createDesignHandoff = (options: DesignHandoffOptions): DesignHandof
       onKeepOne: options.onKeepOne,
       onView: (view) => takeView(view),
     });
+    paint();
   };
 
   const takeView = (view: HandoffViewResponse): void => {
@@ -147,7 +161,7 @@ export const createDesignHandoff = (options: DesignHandoffOptions): DesignHandof
       line.action === 'open-chat'
         ? [openChat()]
         : line.action === 'open-chat-copy'
-          ? [openChat(), btn({ label: 'Copy prompt', variant: 'ghost', size: 'xs', onClick: () => void copyPrompt(lastPrompt) }).el]
+          ? [openChat(), btn({ label: 'Copy prompt', variant: 'ghost', size: 'xs', onClick: () => void copyPrompt(writtenPrompts.get(slug) ?? lastPrompt) }).el]
           : line.action === 'hand-off-again'
             ? [btn({ label: 'Hand off again', variant: 'ghost', size: 'xs', onClick: () => open() }).el]
             : [];
@@ -158,6 +172,18 @@ export const createDesignHandoff = (options: DesignHandoffOptions): DesignHandof
   const paint = (): void => {
     if (disposed) return;
     paintButton();
+    const written = runOf(slug)?.prompt;
+    if (written !== undefined && written.trim() !== '') writtenPrompts.set(slug, written);
+    if (sheet?.el.isConnected) {
+      if (node !== null) {
+        progress?.dispose();
+        progress = null;
+        node = null;
+        key = '';
+        options.notices.setTransient('handoff', null);
+      }
+      return;
+    }
     const run = runOf(slug);
     const shown = run ? runViewOf(run, options.phone) : null;
     const nextKey = JSON.stringify(shown ? [run?.phase, shown.title, shown.lines, shown.path, shown.actions, shown.progress === null] : ['line', last, projects.length, lastPrompt]);

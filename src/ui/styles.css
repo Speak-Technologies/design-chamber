@@ -387,7 +387,7 @@ body {
   gap: 0;
 }
 
-/* Sheet entry motion: the scrim fades and the panel rises 8 px while it fades in (160 ms, transform and opacity only,
+/* Sheet entry motion: the scrim fades and the panel rises one step (--dc-s2) while it fades in (160 ms, transform and opacity only,
    so it never reflows). The bottom dialogs on the rail and the phone slide up from the edge, a side sheet from its
    side. The dock sits in the layout and does not animate. Entry only: closing is instant, which keeps Escape snappy. */
 @keyframes dc-sheet-fade {
@@ -398,7 +398,7 @@ body {
 @keyframes dc-sheet-rise {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(var(--dc-s2));
   }
 }
 @keyframes dc-sheet-up {
@@ -410,7 +410,7 @@ body {
 @keyframes dc-sheet-in {
   from {
     opacity: 0;
-    transform: translateX(16px);
+    transform: translateX(var(--dc-s4));
   }
 }
 .dc-sheet:not([data-variant='dock']) .dc-sheet-scrim {
@@ -1319,6 +1319,18 @@ body {
 }
 .dc-pin[hidden] {
   display: none;
+}
+/* A finger needs 44 px: a transparent hit area around the pin on the Present stage, without changing how the pin looks. */
+[data-dc-form='phone'] .dc-wall[data-presentation='present'] .dc-pin::after,
+[data-dc-pointer='coarse'] .dc-wall[data-presentation='present'] .dc-pin::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--dc-touch);
+  height: var(--dc-touch);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
 }
 .dc-board-overlay[data-pins='hidden'] .dc-pin:not(.dc-temp-pin),
 .dc-board:not([data-state='ready']) .dc-pin:not(.dc-temp-pin) {
@@ -7882,6 +7894,8 @@ button.dc-sp-value:focus-visible {
 }
 :root[data-oc-theme='dark'] .dc-present {
   --dc-present-ground: var(--oc-bg);
+  /* The host's border is 1.15:1 on this ground; its muted text colour is 6:1. (Light: the border is 3.8:1 on its ground.) */
+  --dc-present-edge: var(--oc-muted);
 }
 .dc-present-stage {
   position: relative;
@@ -7899,7 +7913,7 @@ button.dc-sp-value:focus-visible {
   content: '';
   position: absolute;
   inset: 0;
-  box-shadow: inset 0 0 0 1px var(--oc-border);
+  box-shadow: inset 0 0 0 1px var(--dc-present-edge, var(--oc-border));
   pointer-events: none;
 }
 .dc-wall[data-mode='present']:not([data-panning='true']) .dc-frame {
@@ -8138,6 +8152,31 @@ button.dc-sp-value:focus-visible {
     opacity: 0;
   }
 }
+/*
+ * Entering Present: until the first screen is ready the stage is only its own ground (the theme's, never the screen's white
+ * paper), the "Loading" line waits 300 ms before it shows (a screen that is quick never flashes it), and the screen then
+ * fades in over 120 ms as every later one does. data-enter is set by board-set.ts on the first board only; a later screen
+ * crossfades with the one it replaces instead.
+ */
+.dc-wall[data-presentation='present'] .dc-board:is([data-state='loading'], [data-state='idle']) {
+  background: transparent;
+  box-shadow: none;
+}
+.dc-wall[data-presentation='present'] .dc-board:is([data-state='loading'], [data-state='idle']) .dc-placeholder {
+  background: transparent;
+}
+.dc-wall[data-presentation='present'] .dc-board:is([data-state='loading'], [data-state='idle']) .dc-placeholder-inner {
+  opacity: 0;
+  animation: dc-present-late 160ms ease-out 300ms forwards;
+}
+@keyframes dc-present-late {
+  to {
+    opacity: 1;
+  }
+}
+.dc-wall[data-presentation='present'] .dc-board[data-enter][data-state='ready'] {
+  animation: dc-present-in 120ms ease-out;
+}
 /* The name and "Show 2 comments at Laptop" (a button with an icon) share one centre line. */
 .dc-present-info {
   align-items: center;
@@ -8156,6 +8195,13 @@ button.dc-sp-value:focus-visible {
   }
   .dc-present {
     animation: none;
+  }
+  .dc-wall[data-presentation='present'] .dc-board[data-enter][data-state='ready'] {
+    animation: none;
+  }
+  .dc-wall[data-presentation='present'] .dc-board:is([data-state='loading'], [data-state='idle']) .dc-placeholder-inner {
+    animation: none;
+    opacity: 1;
   }
 }
 
@@ -8497,6 +8543,15 @@ button.dc-sp-value:focus-visible {
   flex: 1 0 100%;
   order: 1;
 }
+/* The rail and a phone: two rows at most. The header's Close and Esc already cancel, so the form's Cancel steps aside there;
+   the secondary buttons share the first row and the leading one takes the second, in thumb reach. */
+.dc-handoff-sheet[data-compact='true'][data-mode='form'] .dc-sheet-foot > [data-variant='ghost'] {
+  display: none;
+}
+.dc-handoff-sheet[data-compact='true'] .dc-sheet-foot > .oc-sdk-btn:not([data-emphasis='primary']):not([hidden]) {
+  flex: 1 1 0;
+  min-width: 0;
+}
 
 /* The run in the sheet: what is happening in a line, the bar, then what to know. */
 .dc-handoff-run {
@@ -8568,6 +8623,14 @@ button.dc-sp-value:focus-visible {
 [data-dc-form='phone'] .dc-handoff-strip .oc-sdk-btn,
 [data-dc-form='phone'] .dc-handoff-notice .oc-sdk-btn {
   min-height: 44px;
+}
+/* The project control is a 44 px target as wide as the sheet, so the name reads in full. */
+[data-dc-form='phone'] .dc-handoff-project .oc-sdk-select,
+[data-dc-form='phone'] .dc-handoff-project .oc-sdk-trigger {
+  width: 100%;
+}
+[data-dc-form='phone'] .dc-handoff-project .oc-sdk-trigger {
+  min-height: var(--dc-touch);
 }
 
 /* ===== Phase 3: references, drop layer and web page capture (WP-F, WP-H; AD-15, AD-17) ===== */
@@ -8650,6 +8713,20 @@ button.dc-sp-value:focus-visible {
   border-radius: 9999px;
   background: color-mix(in srgb, var(--oc-border) 70%, transparent);
   overflow: hidden;
+}
+/* A running capture: the bar is the bottom edge of the blue box (not a hairline under it), with a track that shows in both themes. */
+.dc-refs-job {
+  overflow: hidden;
+  border-radius: var(--dc-r);
+}
+.dc-refs-job > .dc-refs-bar {
+  height: 6px;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--oc-fg) 16%, var(--oc-bg));
+}
+.dc-refs-job:has(> .dc-refs-bar) > .dc-banner .oc-sdk-banner {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }
 /* The fill is full width and scaled from the left (transform, not width), so a step never reflows the drawer. */
 .dc-refs-bar > span {
@@ -8905,6 +8982,10 @@ button.dc-sp-value:focus-visible {
 .dc-refdrop[hidden] {
   display: none;
 }
+/* Light: a wash of white would erase the wall, so a faint shade of the text colour instead; the card carries the message. */
+:root:not([data-oc-theme='dark']) .dc-refdrop {
+  background: color-mix(in srgb, var(--oc-fg) 12%, transparent);
+}
 /* It fades in each time it is shown (display flips from none, so the animation restarts); opacity only. */
 .dc-refdrop:not([hidden]) {
   animation: dc-sheet-fade 120ms ease-out backwards;
@@ -8926,6 +9007,7 @@ button.dc-sp-value:focus-visible {
   border-radius: var(--oc-radius, 9px);
   background: var(--oc-elevated);
   color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
   text-align: center;
 }
 .dc-refdrop[data-off='true'] .dc-refdrop-card {

@@ -35,7 +35,7 @@ test('no em dash in any sentence the wall shows', () => {
 
 // ---- the cap ----
 
-test('Duplicate is off with the cap sentence when the member\'s row already has 12 screens', () => {
+test('Duplicate is off with the cap sentence when the member’s row already has 12 screens', () => {
   const full = Array.from({ length: ROW_SCREENS_MAX }, (_, n) => member(`h${n + 1}`, 'Home'));
   assert.equal(rowCapReason(full, 'h3'), 'A row holds up to 12 screens.');
   assert.equal(rowCapReason(full.slice(1), 'h3'), null, 'eleven leave room for one more');
