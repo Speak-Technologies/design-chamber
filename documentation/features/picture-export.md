@@ -33,7 +33,7 @@ A dialog on the full-screen page; a sheet along the bottom in the rail, so the m
   screen. Pins never go into pictures.
 - A summary line from the service's plan: "6 pictures in one ZIP, about 8.4 MB", "1 PDF, 6 pages, about 8.4 MB", or
   "1 picture of the whole wall, about 3 MB, at 32% so it fits". Screens not written yet are named as left out.
-- Choices are remembered per design (`export:<slug>` in host storage), except This screen. New sizes start ticked.
+- Choices are remembered per design (`export:<slug>` in host storage), except This screen and Include comments (every PDF export starts with it off). New sizes start ticked.
 
 ## Slides (PPTX)
 

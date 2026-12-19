@@ -207,11 +207,11 @@ const onFakeService = async (helpers, width, theme) => {
   check(slugs[0] === 'coffee-subscription' && (await p.guest('return doc.querySelector(".ws-row").dataset.here')) === 'true', `${tag}: this chat's design comes first (${slugs[0]})`);
   check((await text(p, '.ws-more'))[0] === 'Show all 6 designs', `${tag}: five of six rows, then "Show all 6 designs"`);
 
-  // Tab order: row by row, Check then Open.
+  // Tab order: row by row, Check, Present, then Open.
   const order = await p.guest('return [...doc.querySelectorAll(".ws-row button, .ws-more button")].map((b) => b.getAttribute("aria-label") ?? b.textContent.trim())');
   const titles = await text(p, '.ws-title');
-  const expected = titles.flatMap((title) => [`Check ${title}`, `Open ${title}`]);
-  check(order.slice(0, -1).join('|') === expected.join('|'), `${tag}: focus goes Check then Open, row by row (${order.slice(0, 4).join(' | ')} ...)`);
+  const expected = titles.flatMap((title) => [`Check ${title}`, `Present ${title}`, `Open ${title}`]);
+  check(order.slice(0, -1).join('|') === expected.join('|'), `${tag}: focus goes Check, Present, then Open, row by row (${order.slice(0, 4).join(' | ')} ...)`);
   check(order.at(-1) === 'Show all 6 designs', `${tag}: the footer link comes last`);
 
   // Check: the line says "Checking" at once, then the result; a second press cannot double up.

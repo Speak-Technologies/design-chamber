@@ -142,11 +142,15 @@ const server = createServer((request, response) => {
     response.writeHead(404).end();
     return;
   }
+  // Read first: a missing file answers 404 instead of throwing after the 200 headers went out (which crashed the run).
+  let body;
   try {
-    response.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' }).end(readFileSync(file));
+    body = readFileSync(file);
   } catch {
     response.writeHead(404).end();
+    return;
   }
+  response.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' }).end(body);
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;

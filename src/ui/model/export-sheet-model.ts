@@ -31,12 +31,15 @@ export type ExportChoices = {
   notes: boolean;
 };
 
-/** What the sheet remembers per design (view state in host storage, never design.json). */
-export type RememberedExport = { what: 'all' | 'wall'; off: string[]; length: ExportLength; scale: 1 | 2; includeComments: boolean; slideSize: string | null; includeDirections: boolean; notes: boolean };
+/**
+ * What the sheet remembers per design (view state in host storage, never design.json). Not "Include comments"
+ * (B14-2): every PDF export starts with it off, so an old stored value is ignored.
+ */
+export type RememberedExport = { what: 'all' | 'wall'; off: string[]; length: ExportLength; scale: 1 | 2; slideSize: string | null; includeDirections: boolean; notes: boolean };
 
 export const exportStorageKey = (slug: string): string => `export:${slug}`;
 
-export const EXPORT_DEFAULTS: RememberedExport = { what: 'all', off: [], length: 'full', scale: 2, includeComments: false, slideSize: null, includeDirections: false, notes: true };
+export const EXPORT_DEFAULTS: RememberedExport = { what: 'all', off: [], length: 'full', scale: 2, slideSize: null, includeDirections: false, notes: true };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -48,7 +51,6 @@ export const readRememberedExport = (raw: unknown): RememberedExport => {
     off: Array.isArray(raw.off) ? [...new Set(raw.off.filter((id): id is string => typeof id === 'string'))].slice(0, 32) : [],
     length: raw.length === 'visible' ? 'visible' : 'full',
     scale: raw.scale === 1 ? 1 : 2,
-    includeComments: raw.includeComments === true,
     slideSize: typeof raw.slideSize === 'string' && raw.slideSize !== '' ? raw.slideSize : null,
     includeDirections: raw.includeDirections === true,
     notes: raw.notes !== false,
@@ -61,7 +63,6 @@ export const rememberedOf = (choices: ExportChoices, previous: RememberedExport)
   off: [...choices.off],
   length: choices.length,
   scale: choices.scale,
-  includeComments: choices.includeComments,
   slideSize: choices.slideSize,
   includeDirections: choices.includeDirections,
   notes: choices.notes,
@@ -85,7 +86,7 @@ export const initialSlideSize = (viewports: readonly Viewport[], remembered: str
   return viewports[0]?.id ?? null;
 };
 
-/** The sheet's first choices: the remembered ones, checked against the sizes the design has now. */
+/** The sheet's first choices: the remembered ones, checked against the sizes the design has now. Include comments always starts off. */
 export const initialChoices = (context: SheetContext, remembered: RememberedExport): ExportChoices => {
   const ids = new Set(context.viewports.map((viewport) => viewport.id));
   let off = remembered.off.filter((id) => ids.has(id));
@@ -97,7 +98,7 @@ export const initialChoices = (context: SheetContext, remembered: RememberedExpo
     off,
     length: remembered.length,
     scale: remembered.scale,
-    includeComments: remembered.includeComments,
+    includeComments: false,
     slideSize: initialSlideSize(context.viewports, remembered.slideSize, context.presentViewport),
     includeDirections: remembered.includeDirections,
     notes: remembered.notes,

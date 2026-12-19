@@ -41,16 +41,26 @@ const action = (entries: readonly MenuEntry[], id: string) => entries.find((entr
 
 describe('remembered choices', () => {
   test('defaults: every screen, full length, 2x, comments off', () => {
-    assert.deepEqual(readRememberedExport(undefined), { what: 'all', off: [], length: 'full', scale: 2, includeComments: false, slideSize: null, includeDirections: false, notes: true });
-    assert.deepEqual(readRememberedExport({ what: 'nonsense', scale: 3, length: 'tall', includeComments: 'yes', off: 'phone' }), { what: 'all', off: [], length: 'full', scale: 2, includeComments: false, slideSize: null, includeDirections: false, notes: true });
+    assert.deepEqual(readRememberedExport(undefined), { what: 'all', off: [], length: 'full', scale: 2, slideSize: null, includeDirections: false, notes: true });
+    assert.deepEqual(readRememberedExport({ what: 'nonsense', scale: 3, length: 'tall', includeComments: 'yes', off: 'phone' }), { what: 'all', off: [], length: 'full', scale: 2, slideSize: null, includeDirections: false, notes: true });
   });
 
   test('a stored value comes back field by field', () => {
-    assert.deepEqual(readRememberedExport({ what: 'wall', off: ['phone', 'phone', 4], length: 'visible', scale: 1, includeComments: true }), { what: 'wall', off: ['phone'], length: 'visible', scale: 1, includeComments: true, slideSize: null, includeDirections: false, notes: true });
+    assert.deepEqual(readRememberedExport({ what: 'wall', off: ['phone', 'phone', 4], length: 'visible', scale: 1 }), { what: 'wall', off: ['phone'], length: 'visible', scale: 1, slideSize: null, includeDirections: false, notes: true });
     assert.deepEqual(
       readRememberedExport({ slideSize: 'phone', includeDirections: true, notes: false }),
       { ...readRememberedExport(undefined), slideSize: 'phone', includeDirections: true, notes: false },
     );
+  });
+
+  test('Include comments is never remembered (B14-2): not saved, and a stored "on" is ignored', () => {
+    const previous = readRememberedExport(undefined);
+    assert.equal('includeComments' in rememberedOf(choices({ includeComments: true }), previous), false);
+    const stored = readRememberedExport({ includeComments: true, scale: 1 });
+    assert.equal('includeComments' in stored, false);
+    const context = { kind: 'pdf' as const, isPage: false, viewports: SIZES, screen: null };
+    assert.equal(initialChoices(context, stored).includeComments, false);
+    assert.equal(initialChoices(context, stored).scale, 1);
   });
 
   test('"This screen" is never remembered: the last remembered What stays', () => {
