@@ -45,6 +45,7 @@ import { screenToFrame } from '../model/wall-model.ts';
 import { feed, store } from '../guest.ts';
 import { createWallContext, late } from './wall-context.ts';
 import { createArrangeController, type ArrangeSeam } from './arrange-controller.ts';
+import { createNotesLayer, type NotesSeam } from './notes-layer.ts';
 import { arrangeSurface } from '../model/arrange-model.ts';
 import { currentDevice } from '../components/device.ts';
 import type { Rect, Board, BoardLookup, ScreenMenuPress, ScreenMove, WallOptions, WallPick, WallSelection, WallSelectionEvent } from './wall-types.ts';
@@ -146,6 +147,11 @@ export type WallHandle = {
    * arrange feature sends them). Null on a page and on the Present stage. `editable` is false on the rail and a phone.
    */
   arrange: ArrangeSeam | null;
+  /**
+   * Notes, stickies, sections and arrows (Phase 4 C-2): drawn from the placement on every surface, changed only where
+   * `editable` (the full-screen page of a canvas). Null where `arrange` is.
+   */
+  notes: NotesSeam | null;
   /** A screen action is running: the ⋯ buttons and dragging are off, and the screen it is about (if any) shows progress. */
   setScreensBusy: (busy: { id: string | null } | null) => void;
   /** Pan the least that shows a screen's whole row (a moved or copied one); no zoom change. */
@@ -261,6 +267,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   const arrange = pageMode
     ? null
     : createArrangeController(ctx, { camera, boards, popovers, hit, reorder }, arrangeSurface({ compact: options.compact, phone: currentDevice().form === 'phone', kind: initialDetail.design.kind, present: ctx.present }) === 'edit');
+  const notes = arrange === null ? null : createNotesLayer(ctx, { camera, boards, arrange, hit, popovers, onLink: options.onExternal });
   const inputController = createInputController(ctx, { camera, boards, popovers, hit, onUndoEdit: undoEdit.emit, reorder });
   input.bind(inputController);
   // The handler reads sources through the view's cache and can reach nothing that writes (E1, see frame-messages.ts).
@@ -455,6 +462,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     onGhost: ghostPress.add,
     onReorder: reorders.add,
     arrange,
+    notes,
     setScreensBusy: (busy) => {
       ctx.screensBusy = busy;
       for (const board of boards.values()) boards.paintLabel(board);
@@ -497,6 +505,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       ctx.disposed = true;
       cancelAnimationFrame(previewFrame);
       setSlotTokens(options.slug, []);
+      notes?.dispose();
       arrange?.dispose();
       reorder.dispose();
       popovers.close();

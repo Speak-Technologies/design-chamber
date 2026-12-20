@@ -1199,6 +1199,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       let wall = spaced.layout;
       let headBoxes: ReadonlyMap<string, Box> = spaced.heads;
       arrangement = null;
+      let notesBox: Box | null = null;
       if (design.kind === 'canvas' && !ctx.present) {
         // The free canvas (AD-C2, AD-C5): the user's positions over the agent layout. A wall nobody arranged keeps exactly the boxes
         // above; the rail keeps its compact layout until something is arranged, then shows the page's geometry like the page does.
@@ -1225,6 +1226,8 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
           placement = place(geometry);
         }
         arrangement = arrangementOf(wallId, placement, geometry.layout.artboards, geometry.heads, plan, stored);
+        // Fit and the minimap see the notes too (a wall with none keeps exactly the bounds it had).
+        notesBox = unionBoxes(placement.notes.map((note) => note.box));
         if (placement.arrangedAny) {
           wall = placedLayout(geometry.layout, placement);
           headBoxes = placement.heads;
@@ -1243,7 +1246,10 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
           cell,
         })),
         ghost: wall.ghost ? toRect(wall.ghost.box) : null,
-        bounds: wall.bounds ? toRect(wall.bounds) : { x: 0, y: 0, w: 0, h: 0 },
+        bounds: (() => {
+          const all = notesBox === null ? wall.bounds : unionBoxes([...(wall.bounds ? [wall.bounds] : []), notesBox]);
+          return all ? toRect(all) : { x: 0, y: 0, w: 0, h: 0 };
+        })(),
       };
     }
     placeGhost(layout.ghost);

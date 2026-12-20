@@ -102,6 +102,32 @@ export type ArrangeSeam = {
   map: () => { boards: ModelRect[]; notes: ModelRect[]; view: ModelRect };
   /** Centre the view on a world point at the same zoom (the minimap's click and drag). */
   centreOn: (point: Point) => void;
+  // What the notes layer needs of the arranging (documentation/features/free-canvas.md, notes): it saves through the same request
+  // pipeline (one layout edit, the notice with Undo, the shared undo slot, the revert on a failed save), and reads and previews boards.
+  /** Send a layout change the notes layer made: saved, announced and undone exactly like a move. */
+  submit: (request: ArrangeRequest) => void;
+  /** A save failed and the boards went back: the notes go back too. Returns the unsubscribe function. */
+  onRevert: (listener: () => void) => () => void;
+  /** The live box of an `a:` or `r:` item, world px, a drag or a nudge in progress included; null for a key the wall does not have. */
+  boxOf: (key: string) => ModelRect | null;
+  /** Every top-level board (a plain board, a pulled-out member, a grouped row) with its box as it shows now. */
+  tops: () => { key: string; box: ModelRect; locked: boolean }[];
+  /** The board key under a point of the surface (px), or null. */
+  keyAt: (point: Point) => string | null;
+  /**
+   * Move boards by an offset together with other layout ops (a section carrying its boards): one request. False when nothing was
+   * sent (a locked board, nothing to change). `hooks: false` leaves section membership as the caller wrote it.
+   */
+  moveKeys: (keys: readonly string[], dx: number, dy: number, extra: LayoutPatchOp[], reason: LayoutReason, label?: string, hooks?: boolean) => boolean;
+  /** Show boards moved by these offsets (a section being dragged) without saving; null goes back to what is saved or on its way. */
+  preview: (moves: ReadonlyMap<string, { dx: number; dy: number }> | null) => void;
+  /** Draw snap guides for a drag of the notes layer's (world px); an empty list clears them. */
+  guides: (guides: readonly SnapGuide[]) => void;
+  /**
+   * Ops to add to every move of boards (a drop, a nudge, an align): `finals` is where each moved key ends up. The notes layer
+   * keeps the sections' members. Returns the unsubscribe function.
+   */
+  addPatchHook: (hook: (finals: ReadonlyMap<string, ModelRect>) => LayoutPatchOp[]) => () => void;
   dispose: () => void;
 };
 
@@ -131,6 +157,8 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
   const changed = createListeners();
   const requests = createListeners<[ArrangeRequest]>();
   const refusals = createListeners<[string]>();
+  const reverted = createListeners();
+  const patchHooks: ((finals: ReadonlyMap<string, ModelRect>) => LayoutPatchOp[])[] = [];
 
   let selection: string[] = [];
   /** A press that may become a move (a board's body or a row's header) or a selection box (Shift on empty wall). */
@@ -186,6 +214,21 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
   };
 
   const toArrangeItem = (item: Item): ArrangeItem => ({ key: item.key, box: { x: item.origin.x, y: item.origin.y, w: item.size.w, h: item.size.h }, locked: item.locked });
+
+  /** How far a key's item shows from where it was laid out: a drag, a nudge, or a move sent and not yet laid out. A row's members follow their row. */
+  const offsetOf = (key: string): Point => {
+    const direct = (one: string): Point | null => {
+      if (drag !== null && drag.moving.some((item) => item.key === one)) return drag.delta;
+      if (nudge !== null && nudge.keys.includes(one)) return { x: nudge.dx, y: nudge.dy };
+      const sent = pending?.moves.get(one);
+      return sent === undefined ? null : { x: sent.dx, y: sent.dy };
+    };
+    const own = direct(key);
+    if (own !== null) return own;
+    const unit = boards.arrangement()?.placement.boards.find((board) => board.key === key)?.unit ?? null;
+    if (unit !== null && boards.arrangement()?.pulled.has(key) !== true) return direct(unitKeyOf(unit)) ?? { x: 0, y: 0 };
+    return { x: 0, y: 0 };
+  };
 
   const keyOfBoard = (board: Board): string | null => boards.arrangement()?.keyOf.get(board.art.id) ?? null;
 
@@ -314,17 +357,28 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
     requests.emit(request);
   };
 
-  /** Moves become one patch; the boards stay where they were put until the wall is laid out from the saved arrangement. */
-  const commitMoves = (moves: Move[], reason: LayoutReason, preview: Map<string, { dx: number; dy: number }>, label?: string): void => {
+  /**
+   * Moves become one patch; the boards stay where they were put until the wall is laid out from the saved arrangement. `extra` ops
+   * (a section carrying its boards) leave in the same request; the patch hooks add theirs (the sections a board was dropped in or out of).
+   */
+  const commitMoves = (moves: Move[], reason: LayoutReason, preview: Map<string, { dx: number; dy: number }>, label?: string, extra: LayoutPatchOp[] = [], hooks = true): boolean => {
     const arrangement = boards.arrangement();
-    if (arrangement === null || moves.length === 0) return;
-    const patch = movePatch(storedLayout(), arrangement.wall, moves, [...items.values()].map(toArrangeItem));
+    if (arrangement === null || moves.length === 0) return false;
+    const moved = movePatch(storedLayout(), arrangement.wall, moves, [...items.values()].map(toArrangeItem));
+    const finals = new Map<string, ModelRect>();
+    for (const [key, offset] of preview) {
+      const item = items.get(key);
+      if (item !== undefined) finals.set(key, { x: item.visual.x + offset.dx, y: item.visual.y + offset.dy, w: item.visual.w, h: item.visual.h });
+    }
+    const added = hooks ? patchHooks.flatMap((hook) => hook(finals)) : [];
+    const patch = [...moved, ...extra, ...added];
     if (patch.length === 0) {
       boards.preview(null);
-      return;
+      return false;
     }
-    pending = { moves: preview, sha: ctx.detail.layout?.sha ?? null };
+    if (moved.length > 0) pending = { moves: preview, sha: ctx.detail.layout?.sha ?? null };
     send({ patch, reason, count: patch.length, ...(label !== undefined ? { label } : {}) });
+    return true;
   };
 
   /** Moves for items given their new visual top-left: stored origins move by the same amount. */
@@ -531,7 +585,7 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
       press = null;
       if (offNow() !== null || deps.reorder.active() || !event.isPrimary) return;
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('.dc-pop, .dc-label, .dc-pin, .dc-seltoolbar, .dc-editor, .dc-ghost-add, .dc-arrange-bar, .dc-minimap')) return;
+      if (target?.closest('.dc-pop, .dc-label, .dc-pin, .dc-seltoolbar, .dc-editor, .dc-ghost-add, .dc-arrange-bar, .dc-minimap, .dc-note, .dc-arrow, .dc-arrow-pick, .dc-notes-hint')) return;
       const at = local(event);
       const board = boards.at(at);
       const key = board === null ? null : keyOfBoard(board);
@@ -819,6 +873,7 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
       settle();
       boards.preview(null);
       changed.emit();
+      reverted.emit();
     },
     arrangement: () => boards.arrangement(),
     cameraMoved: () => {
@@ -836,6 +891,44 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
     centreOn: (point) => {
       const view = camera.get();
       camera.set({ x: ctx.surfaceSize.w / 2 - point.x * view.scale, y: ctx.surfaceSize.h / 2 - point.y * view.scale, scale: view.scale }, true);
+    },
+    submit: send,
+    onRevert: reverted.add,
+    boxOf: (key) => {
+      const item = items.get(key);
+      if (item === undefined) return null;
+      const offset = offsetOf(key);
+      return { x: item.visual.x + offset.x, y: item.visual.y + offset.y, w: item.visual.w, h: item.visual.h };
+    },
+    tops: () =>
+      tops.map((item) => {
+        const offset = offsetOf(item.key);
+        return { key: item.key, box: { x: item.visual.x + offset.x, y: item.visual.y + offset.y, w: item.visual.w, h: item.visual.h }, locked: item.locked };
+      }),
+    keyAt: (point) => {
+      const board = boards.at(point);
+      return board === null ? null : keyOfBoard(board);
+    },
+    moveKeys: (keys, dx, dy, extra, reason, label, hooks = true) => {
+      const chosen = keys.flatMap((key) => items.get(key) ?? []);
+      if (refuseLocked(chosen.map((item) => item.key))) return false;
+      if (chosen.length === 0 && extra.length === 0) return false;
+      const { moves, preview } = movesFrom(chosen.map((item) => ({ key: item.key, x: item.visual.x + dx, y: item.visual.y + dy })));
+      if (moves.length === 0) {
+        if (extra.length === 0) return false;
+        send({ patch: extra, reason, count: extra.length, ...(label !== undefined ? { label } : {}) });
+        return true;
+      }
+      return commitMoves(moves, reason, preview, label, extra, hooks);
+    },
+    preview: (moves) => boards.preview(moves ?? pending?.moves ?? null),
+    guides: (guides) => drawLines(guideLines(guides)),
+    addPatchHook: (hook) => {
+      patchHooks.push(hook);
+      return () => {
+        const at = patchHooks.indexOf(hook);
+        if (at >= 0) patchHooks.splice(at, 1);
+      };
     },
     dispose: () => {
       if (nudge !== null) flushNudge();

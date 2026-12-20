@@ -235,14 +235,20 @@ export const mount: FeatureMount = (ctx) => {
     menuAnchor.style.transform = `translate(${event.clientX - box.left}px, ${event.clientY - box.top}px)`;
     const off = arrange.offReason({ type: 'tidy', whole: true });
     const none = arrange.offReason({ type: 'select-all' });
+    // On the full-screen page the same menu also adds a note, a sticky, a section or an arrow where the pointer is.
+    const notes = wall.notes !== null && wall.notes.editable ? wall.notes : null;
+    const at = { x: event.clientX - box.left, y: event.clientY - box.top };
     openMenu(
       menuAnchor,
       [
         { id: 'tidy', label: 'Tidy up', disabled: off !== null, reason: off ?? undefined },
         { id: 'all', label: 'Select all boards', disabled: none !== null, reason: none ?? undefined },
+        ...(notes === null ? [] : [{ separator: true } as const, ...notes.menu()]),
       ],
       (id) => {
-        arrange.act(id === 'tidy' ? { type: 'tidy', whole: true } : { type: 'select-all' });
+        if (id === 'tidy') arrange.act({ type: 'tidy', whole: true });
+        else if (id === 'all') arrange.act({ type: 'select-all' });
+        else notes?.run(id, at);
       },
     );
   };

@@ -32,6 +32,7 @@ import { viewingBanner } from '../model/versions-model.ts';
 import { pageViewOptions, remoteBannerHidden, remoteNotice, resolvePageView, shortUrl } from '../model/wall-model.ts';
 import * as arrangeFeature from './feature-arrange.ts';
 import * as askBar from './feature-ask-bar.ts';
+import * as notesFeature from './feature-notes.ts';
 import { askBarFor } from './feature-ask-bar.ts';
 import * as references from './feature-references.ts';
 import * as buildStrip from './feature-build-strip.ts';
@@ -1050,6 +1051,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       mountFeature('tweaks', tweaks.mount),
       mountFeature('references', references.mount),
       mountFeature('free canvas', arrangeFeature.mount),
+      // After the free canvas: the notes' changes leave through its one pipeline, and its Add button sits next to Tidy up.
+      mountFeature('notes', notesFeature.mount),
       // Last: the notices it shows land after the ones the other features raise (their order is fixed by the notices region).
       mountFeature('saved page data', pageData.mount),
     ];
