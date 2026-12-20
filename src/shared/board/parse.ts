@@ -1119,11 +1119,14 @@ const OP_KEYS: Readonly<Record<string, { required: readonly string[]; optional: 
   'board-set': { required: ['op', 'props'], optional: [] },
 };
 
-/** Keys a `set` of each kind may not touch: the ones that give an item, topic, page or the board its identity or structure. */
+/**
+ * Keys a `set` of each kind may not touch: the ones that give an item, topic, page or the board its identity or
+ * structure. A page's `parent` changes only through `page-move`, which checks for cycles and depth.
+ */
 export const PROTECTED_KEYS = Object.freeze({
   item: Object.freeze(['id', 'type']),
   topic: Object.freeze(['id', 'children']),
-  page: Object.freeze(['id', 'items']),
+  page: Object.freeze(['id', 'items', 'parent']),
   board: Object.freeze(['schema', 'pages']),
 });
 

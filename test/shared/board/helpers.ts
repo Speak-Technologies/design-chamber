@@ -1,8 +1,10 @@
 // Shared fixtures for the board core tests: a seeded random number source (no Math.random, so every property test
 // replays), a board builder, and a random board generator that uses every W1 item type, unknown types and unknown keys.
 
+import { applyOps, topicIds } from '../../../src/shared/board/ops.ts';
 import { parseBoard } from '../../../src/shared/board/parse.ts';
-import type { BoardFile, BoardItem, BoardPage } from '../../../src/shared/board/schema.ts';
+import type { BoardFile, BoardItem, BoardOp, BoardPage, BoardProps } from '../../../src/shared/board/schema.ts';
+import type { JsonObject } from '../../../src/shared/types.ts';
 import { serializeBoard } from '../../../src/shared/board/serialize.ts';
 
 /** mulberry32: a small seeded generator, the same sequence on every run. */
@@ -97,4 +99,82 @@ export const randomBoard = (seed: number, size = 30): BoardFile => {
     pages.push(clone(page(id('p'), items, random() < 0.3 ? { pageKey: p } : {})));
   }
   return board(pages, random() < 0.5 ? { settings: { grid: 'dots' }, futureKey: { a: 1 } } : {});
+};
+
+/**
+ * A random sequence of valid ops against `start`, each chosen against the board the earlier ones made: sets (geometry,
+ * content, unknown keys, deletes), adds, removes, z, moves between pages, topic ops, page ops, board sets and table ops.
+ */
+export const randomOps = (start: BoardFile, seed: number, count: number, prefix = 'new'): BoardOp[] => {
+  const random = rng(seed);
+  let current = start;
+  const ops: BoardOp[] = [];
+  let fresh = 0;
+  const freshId = (): string => `${prefix}_${seed}_${(fresh += 1)}`;
+  for (let n = 0; n < count; n += 1) {
+    const pages = current.pages;
+    const items = pages.flatMap((p) => p.items.map((item) => ({ page: p, item })));
+    const maps = items.filter((entry) => entry.item.type === 'mindmap');
+    const tables = items.filter((entry) => entry.item.type === 'table');
+    const roll = random();
+    let op: BoardOp | null = null;
+    const anyItem = items.length > 0 ? pick(random, items) : null;
+    if (roll < 0.3 && anyItem !== null) {
+      const props = pick(random, [
+        { x: int(random, -500, 500), y: int(random, -500, 500) },
+        { w: int(random, 20, 300) },
+        { color: pick(random, ['blue', 'pink', null]) },
+        { text: pick(random, ['edited', 'changed again', 'x']) },
+        { [`userKey${int(random, 0, 3)}`]: pick(random, [1, 'v', null, { deep: [1] }]) },
+        { lock: pick(random, [true, null]) },
+      ]) as BoardProps;
+      op = { op: 'set', id: anyItem.item.id, props };
+    } else if (roll < 0.42) {
+      const target = pick(random, pages);
+      const item: JsonObject = { id: freshId(), type: 'sticky', text: 'added' };
+      if (random() < 0.5) Object.assign(item, { x: int(random, 0, 100), y: int(random, 0, 100) });
+      op = random() < 0.5 ? { op: 'add', page: target.id, item } : { op: 'add', page: target.id, item, index: int(random, 0, target.items.length) };
+    } else if (roll < 0.5 && anyItem !== null) {
+      op = { op: 'remove', id: anyItem.item.id };
+    } else if (roll < 0.56 && anyItem !== null) {
+      op = { op: 'z', id: anyItem.item.id, index: int(random, 0, anyItem.page.items.length) };
+    } else if (roll < 0.6 && anyItem !== null && pages.length > 1) {
+      op = { op: 'move-to-page', id: anyItem.item.id, page: pick(random, pages).id, index: int(random, 0, 3) };
+    } else if (roll < 0.7 && maps.length > 0) {
+      const map = pick(random, maps).item;
+      const ids = topicIds(map.root);
+      const topic = pick(random, ids);
+      const which = random();
+      if (which < 0.35) op = { op: 'topic-add', map: map.id, parent: topic, index: int(random, 0, 2), topic: { id: freshId(), text: 'new topic' } };
+      else if (which < 0.65) op = { op: 'topic-set', map: map.id, id: topic, props: { text: pick(random, ['renamed', 'again']), color: pick(random, ['green', null]) } };
+      else if (which < 0.85) op = { op: 'topic-remove', map: map.id, id: topic };
+      else op = { op: 'topic-move', map: map.id, id: topic, parent: pick(random, ids), index: int(random, 0, 2) };
+    } else if (roll < 0.74 && pages.length < 8) {
+      op = { op: 'page-add', page: { id: freshId(), title: 'New page', parent: null }, index: int(random, 0, pages.length) };
+    } else if (roll < 0.78) {
+      op = { op: 'page-set', id: pick(random, pages).id, props: { title: pick(random, ['Renamed', 'Ideas']), present: pick(random, [null, []]) } };
+    } else if (roll < 0.8 && pages.length > 1) {
+      op = { op: 'page-remove', id: pick(random, pages).id };
+    } else if (roll < 0.83) {
+      const moving = pick(random, pages);
+      const parent = random() < 0.5 ? null : pick(random, pages).id;
+      op = { op: 'page-move', id: moving.id, parent: parent === moving.id ? null : parent, index: int(random, 0, pages.length - 1) };
+    } else if (roll < 0.87) {
+      op = { op: 'board-set', props: pick(random, [{ settings: { grid: 'lines' } }, { settings: null }, { style: { stroke: 2 } }]) as unknown as BoardProps };
+    } else if (tables.length === 0) {
+      op = { op: 'add', page: pick(random, pages).id, item: { id: freshId(), type: 'table', rows: [['a', 'b'], [1, 2]], cols: [{ w: 100 }, { w: 120 }] } };
+    } else {
+      const table = pick(random, tables).item as unknown as { id: string; rows: unknown[][] };
+      const height = table.rows.length;
+      const width = table.rows[0]?.length ?? 0;
+      const which = random();
+      if (which < 0.5 && height > 0 && width > 0) op = { op: 'cells', id: table.id, cells: [{ r: int(random, 0, height - 1), c: int(random, 0, width - 1), value: pick(random, ['x', 3, null]) }] };
+      else if (which < 0.75) op = { op: 'rows', id: table.id, at: int(random, 0, height), insert: 1, remove: 0, data: [Array.from({ length: width }, () => 'r')] };
+      else if (width > 1) op = { op: 'cols', id: table.id, at: 0, insert: 0, remove: 1 };
+    }
+    if (op === null) continue;
+    ops.push(op);
+    current = applyOps(current, [op]).board;
+  }
+  return ops;
 };
