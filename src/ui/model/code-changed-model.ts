@@ -71,3 +71,50 @@ export const createCodeChangedCache = (request: (id: string) => Promise<CodeChan
     recheck: (id) => start(id),
   };
 };
+
+// ---------------------------------------------------------------- the rows and tiles that follow an answer
+
+/** Something on a page that may have been drawn again since: only its `isConnected` is read. */
+type Anchored = { isConnected: boolean };
+
+export type WatcherSet<W extends Anchored & { id: string }> = {
+  /** Follow a row or tile. A sweep is scheduled to run a moment later: a tile is built before it is put on the page, so it can't be judged on the spot. */
+  add: (watcher: W) => void;
+  /** Drop every watcher whose anchor has left the page. */
+  prune: () => void;
+  /** The watchers of one system that are still on the page (the rest are dropped on the way). */
+  of: (id: string) => W[];
+  size: () => number;
+};
+
+/** How long a new row or tile has to be put on the page before a sweep may drop it. */
+export const WATCHER_SWEEP_MS = 250;
+
+/**
+ * The rows and tiles waiting for an answer. A library repaint draws its tiles again and the old ones are never told, so the
+ * set sweeps them out itself: once after each burst of additions (`later` runs the sweep), and whenever an answer is applied.
+ */
+export const createWatcherSet = <W extends Anchored & { id: string }>(later: (sweep: () => void) => void = (sweep) => void setTimeout(sweep, WATCHER_SWEEP_MS)): WatcherSet<W> => {
+  const all = new Set<W>();
+  let queued = false;
+  const prune = (): void => {
+    for (const watcher of [...all]) if (!watcher.isConnected) all.delete(watcher);
+  };
+  return {
+    add: (watcher) => {
+      all.add(watcher);
+      if (queued) return;
+      queued = true;
+      later(() => {
+        queued = false;
+        prune();
+      });
+    },
+    prune,
+    of: (id) => {
+      prune();
+      return [...all].filter((watcher) => watcher.id === id);
+    },
+    size: () => all.size,
+  };
+};

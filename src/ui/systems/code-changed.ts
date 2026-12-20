@@ -7,19 +7,16 @@ import type { SystemSummary } from '../../shared/types.ts';
 import { h } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import { client } from '../guest.ts';
-import { CODE_CHANGED_LABEL, CODE_CHANGED_TITLE, codeChangedAria, codeChangedEligible, createCodeChangedCache } from '../model/code-changed-model.ts';
+import { CODE_CHANGED_LABEL, CODE_CHANGED_TITLE, codeChangedAria, codeChangedEligible, createCodeChangedCache, createWatcherSet } from '../model/code-changed-model.ts';
 
-type Watcher = { id: string; anchor: HTMLElement; apply: (changed: boolean) => void };
-const watchers = new Set<Watcher>();
+type Watcher = { id: string; anchor: HTMLElement; isConnected: boolean; apply: (changed: boolean) => void };
+const watchers = createWatcherSet<Watcher>();
 
 export const codeChanged = createCodeChangedCache(
   (id) => client.call('GET /systems/:id/code-changed', { params: { id } }),
+  // A row the list has drawn again is gone from the page and the set drops it; its replacement asked for itself.
   (id, answer) => {
-    for (const watcher of [...watchers]) {
-      // A row the list has drawn again is gone from the page; its replacement asked for itself.
-      if (!watcher.anchor.isConnected) watchers.delete(watcher);
-      else if (watcher.id === id) watcher.apply(answer.changed);
-    }
+    for (const watcher of watchers.of(id)) watcher.apply(answer.changed);
   },
 );
 
@@ -29,7 +26,7 @@ export const codeChanged = createCodeChangedCache(
  */
 export const watchCodeChanged = (summary: Pick<SystemSummary, 'id' | 'status' | 'unreadable' | 'sources'>, anchor: HTMLElement, apply: (changed: boolean) => void): void => {
   if (!codeChangedEligible(summary)) return;
-  watchers.add({ id: summary.id, anchor, apply });
+  watchers.add({ id: summary.id, anchor, get isConnected() { return anchor.isConnected; }, apply });
   void codeChanged.ask(summary.id).then((answer) => {
     if (answer !== null) apply(answer.changed);
   });

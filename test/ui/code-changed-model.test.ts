@@ -9,6 +9,7 @@ import {
   codeChangedEligible,
   codeChangedLine,
   createCodeChangedCache,
+  createWatcherSet,
 } from '../../src/ui/model/code-changed-model.ts';
 
 const code = { directory: 'C:\\work\\shop', lastScan: '2026-01-01T00:00:00Z', partial: false };
@@ -127,4 +128,31 @@ test('a row still on screen hears every answer the cache keeps, and no failure',
   await cache.recheck('shop');
   await cache.recheck('shop');
   assert.deepEqual(heard, [['shop', true], ['shop', false]]);
+});
+
+test('rows and tiles drawn again do not pile up: a sweep drops the ones that left the page', () => {
+  const sweeps: (() => void)[] = [];
+  const set = createWatcherSet<{ id: string; isConnected: boolean }>((sweep) => sweeps.push(sweep));
+  const kept = { id: 'a', isConnected: true };
+  set.add(kept);
+  for (let i = 0; i < 1000; i += 1) set.add({ id: 'a', isConnected: false });
+  assert.equal(sweeps.length, 1, 'one sweep per burst of additions, not one per tile');
+  assert.equal(set.size(), 1001, 'a tile is built before it is on the page: nothing is judged during the burst');
+  sweeps.shift()?.();
+  assert.equal(set.size(), 1, 'the detached tiles are gone, the one on the page stays');
+  assert.deepEqual(set.of('a'), [kept]);
+  // The next repaint starts a new burst and a new sweep.
+  set.add({ id: 'a', isConnected: false });
+  assert.equal(sweeps.length, 1);
+});
+
+test('asking for the watchers of one system drops the detached ones too', () => {
+  const set = createWatcherSet<{ id: string; isConnected: boolean }>(() => undefined);
+  const live = { id: 'a', isConnected: true };
+  const gone = { id: 'a', isConnected: true };
+  set.add(live);
+  set.add(gone);
+  gone.isConnected = false;
+  assert.deepEqual(set.of('a'), [live]);
+  assert.equal(set.size(), 1);
 });
