@@ -98,7 +98,7 @@ skill's DirectionPick line actively steers agents to separate design folders.
 | R16 | Viewing an old version keeps the current layout with the version's files; restoring a version restores its marks. Export carries marks unchanged. | Same as D14; no new behaviour. | 2026-12-09 |
 | R17 | Guidance: options for the user to compare go on **one canvas**, side by side. A **row** is the default for new options and for related screens or states; **directions** only when the user will keep one of several versions of a screen that already exists; a **flow** for a step-by-step journey. Separate design folders for options only when the user asks for separate designs. | The user's words ("it should just be at the agent's disposal", options A B C with no Keep). Directions keep their value (Keep replaces the original in place) where there is an original to replace. Pending Q1 for options that differ in design system. | 2026-12-09 |
 | R18 | The DirectionPick line in the skill stops steering agents to separate folders (it is a chat block over design folder slugs only, verified). See "Agent guidance". | It is the strongest steer toward the pentima outcome. | 2026-12-09 |
-| R19 | Free x/y placement is not built. | See "Layout menu"; not cheap, not safe for the rail's Fit and every move op. | 2026-12-09 (user: do not require) |
+| R19 | Free x/y placement is not built. | See "Layout menu"; not cheap, not safe for the rail's Fit and every move op. | 2026-12-09 (user: do not require). Superseded by Phase 4: the free canvas stores positions in `layout.json`, never in row marks; see [Free canvas](../features/free-canvas.md). |
 
 ## The agent-facing contract
 

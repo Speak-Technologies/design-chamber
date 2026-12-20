@@ -32,6 +32,9 @@ them out, they never redraw a thumbnail or plan a check, and the folder watcher 
 `references/` refreshes only the references list; `handoff/` is ignored. On Windows and macOS the
 folder names match in any letter case. A folder with either name deeper down (`assets/references/`)
 is ordinary design content. The rule lives in one place, `src/shared/design-files.ts`.
+A canvas's `layout.json` (the user's arrangement, Phase 4) is design content like any other file: a
+version keeps it and a restore brings it back. Viewing an old version shows how it was arranged
+(`GET /designs/:slug/versions/:vid/layout`). See [Free canvas](free-canvas.md).
 
 Snapshots are taken:
 - automatically 8 s after the files go quiet, immediately when an agent turn completes (the
@@ -134,3 +137,7 @@ setting) so the thumbnail matches the in-app render. The PNG is
 cached at `<design>/.thumb.png` with its render key in `.chamber/thumb.json`, regenerated
 2 s after content changes, killed after 20 s, one at a time. Without any installed browser the
 state is `unavailable` and the UI falls back to live mini-frames.
+A canvas whose `layout.json` names a board with **Set as thumbnail** (Phase 4) is pictured from that
+screen at that viewport instead; the choice is part of the thumbnail's key, so changing it redraws the
+card. A choice that names a gone screen or size, or a screen not written yet, falls back to the default
+above. See [Free canvas](free-canvas.md).
