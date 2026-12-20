@@ -9,11 +9,13 @@ import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promis
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
-import { buildAnyTypeChipText } from '../../../src/shared/agent/chip.ts';
+import { buildAnyTypeChip, buildAnyTypeChipText, CHIP_URL_FALLBACK } from '../../../src/shared/agent/chip.ts';
 import type { ChipResponse } from '../../../src/shared/api.ts';
 import { ARTIFACT_TYPES } from '../../../src/shared/artifact-types.ts';
-import { BRIEF_MAX, CHIP_TEXT_HARD_MAX } from '../../../src/shared/limits.ts';
+import { BRIEF_MAX, CHIP_TEXT_HARD_MAX, HOST_ATTACH_URL_MAX } from '../../../src/shared/limits.ts';
+import { assertHostAcceptsChip } from '../../helpers/host-accepts-chip.ts';
 import { useServiceProcess } from '../../helpers/service-process.ts';
 
 const start = async (t: TestContext) => {
@@ -39,7 +41,8 @@ test('Something else answers a chip that asks the agent to pick a type, and make
   assert.equal(chip.providerId, 'design-chamber');
   assert.ok(!chip.id.startsWith('design:') && !chip.id.startsWith('system') && !chip.id.startsWith('handoff:'), chip.id);
   assert.deepEqual(chip.data, { slug: '', kind: 'canvas' });
-  assert.equal(chip.url, '');
+  assert.equal(chip.url, pathToFileURL(root).href, 'the designs folder: no item folder exists yet, and the host refuses an empty URL');
+  assertHostAcceptsChip(chip, 'Something else');
   assert.match(chip.title, /team offsite/i);
   const text = chip.text;
   assert.match(text, /^\[Design Chamber\] Something new/);
@@ -86,6 +89,9 @@ test('once a new type ships, the text names its line and artifact.json, and stay
   assert.match(text, /For any other type, write artifact\.json first\./);
   assert.match(text, /design\.json or artifact\.json: "sessionId": "ses_\\"quoted\\"\\nline"/);
   assert.ok(text.length <= CHIP_TEXT_HARD_MAX, String(text.length));
+  const chip = buildAnyTypeChip({ brief: 'x', designsRoot: '/d', sessionId: null, checkCommand: null, nonce: 'abc', rootUrl: `file:///${'d'.repeat(HOST_ATTACH_URL_MAX)}` });
+  assert.equal(chip.url, CHIP_URL_FALLBACK);
+  assertHostAcceptsChip(chip, 'Something else with a root URL over the cap');
 });
 
 test('Something else from a new chat (no chat id yet) leaves the chat id out of the contract', async (t) => {
@@ -94,5 +100,8 @@ test('Something else from a new chat (no chat id yet) leaves the chat id out of 
   assert.equal(answer.status, 200);
   const { chip } = (await answer.json()) as ChipResponse;
   assert.doesNotMatch(chip.text, /"sessionId": /);
-  assert.match(chip.text, /Leave "sessionId" out of design\.json/);
+  // Nothing links an `any:` chip, so the text promises no link; the agent names its folder instead.
+  assert.match(chip.text, /Leave "sessionId" out of design\.json\. Design Chamber can't link this chat to what you make, so tell the user the folder's name when you finish\./);
+  assert.doesNotMatch(chip.text, /links the chat later/);
+  assertHostAcceptsChip(chip, 'Something else from a new chat');
 });

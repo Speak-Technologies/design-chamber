@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { chipMarkerInUrl, chipMarkerOf } from '../../src/shared/agent/chip.ts';
+import { CHIP_URL_FALLBACK, chipMarkerInUrl, chipMarkerOf } from '../../src/shared/agent/chip.ts';
+import { assertHostAcceptsChip } from '../helpers/host-accepts-chip.ts';
 import {
   buildSystemBuildChip,
   buildSystemBuildChipText,
@@ -50,7 +51,9 @@ test('the build chip: id, title, data and the ticket marker on the rules URL', (
   assert.deepEqual(chip.data, { build: TICKET });
   assert.equal(chipMarkerInUrl(chip.url), chipMarkerOf(created));
   const tooLong = buildSystemBuildChip({ ticket: TICKET, brief: '', projectDirectory: null, rulesFile: '/d/x.md', rulesUrl: `file:///${'x'.repeat(5000)}`, created });
-  assert.equal(tooLong.url, '', 'a URL over the host cap is left out rather than cut');
+  assert.equal(tooLong.url, CHIP_URL_FALLBACK, 'a URL over the host cap is replaced, never cut and never empty');
+  assertHostAcceptsChip(chip, 'a build chip');
+  assertHostAcceptsChip(tooLong, 'a build chip over the URL cap');
 });
 
 test('the ticket header fits SYSTEM_BUILD_HEADER_MAX even with the longest paths', () => {

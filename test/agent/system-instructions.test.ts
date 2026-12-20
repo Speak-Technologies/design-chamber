@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { buildChip, buildChipText } from '../../src/shared/agent/chip.ts';
+import { buildChip, buildChipText, CHIP_URL_FALLBACK } from '../../src/shared/agent/chip.ts';
 import type { AgentContext, AgentSystem } from '../../src/shared/agent/context.ts';
 import { AGENT_SYSTEM_CHOICES_MAX, overviewLineOf, SYSTEM_GUIDANCE_ONLY } from '../../src/shared/agent/context.ts';
 import { buildRulesDoc } from '../../src/shared/agent/rules-doc.ts';
@@ -34,6 +34,7 @@ import {
 } from '../../src/shared/agent/system-rules.ts';
 import { CHIP_TEXT_HARD_MAX, HOST_TEXT_MAX, SYSTEM_NAME_MAX } from '../../src/shared/limits.ts';
 import { baseContext } from './helpers.ts';
+import { assertHostAcceptsChip } from '../helpers/host-accepts-chip.ts';
 
 const FILES = { designRules: '# Design rules\n\nRule text.\n', questions: '# Questions\n\nAsk text.\n' };
 const PRESET = { id: 'editorial', name: 'Editorial', text: '# Editorial preset\n' };
@@ -236,6 +237,10 @@ describe('system prompts (§8.5, §8.10)', () => {
     assert.equal(chip.title, 'Acme (design system)');
     assert.match(chip.url, /#dc-created=[0-9a-z]+$/);
     assert.deepEqual(chip.data, { system: 'acme' });
+    assertHostAcceptsChip(chip, 'a system chip');
+    const tooLong = buildSystemChip(SYSTEM, { folderUrl: `file:///${'x'.repeat(5000)}`, created: '2026-11-20T10:00:00.000Z' });
+    assert.equal(tooLong.url, CHIP_URL_FALLBACK);
+    assertHostAcceptsChip(tooLong, 'a system chip over the URL cap');
     assert.ok(chip.text.includes(SYSTEM_INJECTION_SENTENCE));
     assert.ok(buildSystemChipText(REPO_SYSTEM).includes(SYSTEM_INJECTION_REPO_TAIL));
   });

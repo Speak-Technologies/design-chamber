@@ -615,6 +615,7 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
           sessionId: input.sessionId,
           checkCommand: await ensureLauncherService(ctx).commandFor(root, '<slug>'),
           nonce: randomBytes(6).toString('hex'),
+          rootUrl: pathToFileURL(root).href,
         });
         return { slug: '', chip };
       }

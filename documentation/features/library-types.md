@@ -63,11 +63,15 @@ still works, so the user can look at the files.
 - `GET /designs/:slug` and `PATCH /designs/:slug` answer 409 for a known item until the route's answer is widened
   for new types. The New dialog's chip for a named new type answers "Not built yet." until the first type ships.
 - Something else (`POST /chip` with `anyType: true` and a brief, no kind) makes no folder. It answers a chip
-  (`any:<random>`, empty slug, no URL, so nothing can link it) whose text lists the shipped types one line each,
-  names the designs folder and its `AGENTS.md`, and asks the agent to pick a type, say which in one line, and write
-  `design.json` first with the chat's id as `"sessionId"`. When the agent's folder appears it is adopted like any
-  design an agent made, linked to that chat. An empty brief answers 400 "Say what you want made, so the agent can
-  pick the type."; sending a kind as well answers 400.
+  (`any:<random>`, empty slug, the designs folder's file URL; no session event links an `any:` chip) whose text
+  lists the shipped types one line each, names the designs folder and its `AGENTS.md`, and asks the agent to pick a
+  type, say which in one line, and write `design.json` first. Sent to the current chat, the text gives that chat's
+  id as `"sessionId"`, so the adopted design is linked to it. Sent to a new chat, no id exists yet when the chip is
+  made: the text tells the agent to leave `"sessionId"` out and tell the user the folder's name, and the design
+  arrives unlinked. An empty brief answers 400 "Say what you want made, so the agent can pick the type."; sending a
+  kind as well answers 400.
+- No chip of ours ever has an empty URL (the host refuses one): a URL over the host's cap is replaced by `file:///`,
+  which names no folder and links nothing.
 - Thumbnails: an item never gets a page thumbnail. Its card shows the type's plate.
 
 ## The agent's commands

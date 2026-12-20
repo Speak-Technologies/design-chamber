@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
-import { buildChip, buildChipText, chipMarkerInUrl, chipMarkerOf, markChipUrl, titleFromBrief } from '../../src/shared/agent/chip.ts';
+import { buildChip, buildChipText, CHIP_URL_FALLBACK, chipMarkerInUrl, chipMarkerOf, markChipUrl, titleFromBrief } from '../../src/shared/agent/chip.ts';
 import { noPatterns, rulesPathOf, type ProjectRules, type ProjectSource } from '../../src/shared/agent/context.ts';
 import { BRIEF_MAX, CHIP_PROJECT_PATHS_MAX, CHIP_TEXT_HARD_MAX, CHIP_TEXT_TARGET, HOST_ATTACH_ID_MAX, HOST_ATTACH_TITLE_MAX, HOST_ATTACH_URL_MAX, HOST_TEXT_MAX } from '../../src/shared/limits.ts';
 import { baseContext } from './helpers.ts';
 import { assertSnapshot } from './snapshot.ts';
+import { assertHostAcceptsChip } from '../helpers/host-accepts-chip.ts';
 
 const scanned = (sources: ProjectSource[], extra: Partial<ProjectRules> = {}): ProjectRules => ({
   state: 'scanned',
@@ -227,15 +228,17 @@ describe('buildChip', () => {
     assert.equal(chipMarkerInUrl(chip.url), chipMarkerOf(CREATED));
     assert.equal(new URL(chip.url).pathname, new URL(url).pathname, 'the marker never changes the folder the URL names');
     assert.equal(chip.text, buildChipText(context, 'new'));
+    assertHostAcceptsChip(chip, 'a design chip');
     assert.ok(chip.id.length <= HOST_ATTACH_ID_MAX);
   });
 
-  test('over the host cap: unmarked when only the marker is too much, dropped when the folder URL is; the title is capped', () => {
+  test('over the host cap: unmarked when only the marker is too much, a fixed fallback when the folder URL is; the title is capped', () => {
     const nearCap = `file:///${'x'.repeat(HOST_ATTACH_URL_MAX - 'file:///'.length - 3)}`;
     assert.equal(buildChip(baseContext(), { slug: 's', mode: 'new', folderUrl: nearCap, created: CREATED }).url, nearCap);
     const chip = buildChip(baseContext({ title: 'T'.repeat(400) }), { slug: 's', mode: 'new', folderUrl: `file:///${'x'.repeat(HOST_ATTACH_URL_MAX)}`, created: CREATED });
-    assert.equal(chip.url, '');
+    assert.equal(chip.url, CHIP_URL_FALLBACK, 'never empty: the host refuses a chip without a URL');
     assert.ok(chip.title.length <= HOST_ATTACH_TITLE_MAX);
+    assertHostAcceptsChip(chip, 'a design chip over the URL cap');
   });
 
   test('markers: one per created time, none for a time that does not parse or a URL without one', () => {

@@ -218,7 +218,7 @@ export const buildAnyTypeChipText = (input: {
   const contractWords = contracts.length === 0 ? 'the contract file' : contracts.join(' or ');
   const sessionLine =
     input.sessionId === null
-      ? `Leave "sessionId" out of ${contractWords}; Design Chamber links the chat later.`
+      ? `Leave "sessionId" out of ${contractWords}. Design Chamber can't link this chat to what you make, so tell the user the folder's name when you finish.`
       : `Put this chat's id in ${contractWords}: "sessionId": ${JSON.stringify(clip(input.sessionId, 200))}, so Design Chamber links what you make to this chat.`;
   const lines = [
     `[Design Chamber] Something new: "${clip(oneLine(anyTypeChipTitle(brief)), TITLE_MAX)}"`,
@@ -233,6 +233,17 @@ export const buildAnyTypeChipText = (input: {
   ];
   return lines.join('\n');
 };
+
+/**
+ * Every chip's URL when its own is empty or over the host cap. The host refuses a chip with an empty URL (the SDK's
+ * attach and start-session schemas need at least one character), so a chip never carries `''`. It names no folder
+ * and carries no marker, so it links nothing.
+ */
+export const CHIP_URL_FALLBACK = 'file:///';
+
+/** The first candidate URL that fits the host cap, else `CHIP_URL_FALLBACK`; never empty. */
+export const chipUrlOf = (...candidates: readonly string[]): string =>
+  candidates.find((url) => url.trim().length > 0 && url.length <= HOST_ATTACH_URL_MAX) ?? CHIP_URL_FALLBACK;
 
 // The chip marker: which design a chip was made for, not just which slug. A slug is free again once
 // its design is deleted, while a chip stays on its chat for good, so the service links a design only
@@ -267,7 +278,7 @@ export const buildChip = (context: AgentContext, input: { slug: string; mode: Ch
     providerId: CHIP_PROVIDER_ID,
     id: `design:${input.slug}`,
     title: clip(oneLine(context.title), HOST_ATTACH_TITLE_MAX),
-    url: marked.length <= HOST_ATTACH_URL_MAX ? marked : input.folderUrl.length <= HOST_ATTACH_URL_MAX ? input.folderUrl : '',
+    url: chipUrlOf(marked, input.folderUrl),
     text: buildChipText(context, input.mode),
     data: { slug: input.slug, kind: context.kind },
   };
@@ -275,14 +286,14 @@ export const buildChip = (context: AgentContext, input: { slug: string; mode: Ch
 
 /**
  * The Something else chip (AD-L4). Its id is `any:<nonce>`, never `design:<slug>`, so neither session events nor
- * the guest reconciliation can link it to a design; its slug is empty, so a click on it opens the add flow. No URL:
- * there is no folder to point at yet.
+ * the guest reconciliation can link it to a design; its slug is empty, so a click on it opens the add flow. Its URL
+ * is the designs folder's (`rootUrl`): no item folder exists yet, and the host refuses an empty URL.
  */
-export const buildAnyTypeChip = (input: Parameters<typeof buildAnyTypeChipText>[0] & { nonce: string }): DesignChip => ({
+export const buildAnyTypeChip = (input: Parameters<typeof buildAnyTypeChipText>[0] & { nonce: string; rootUrl: string }): DesignChip => ({
   providerId: CHIP_PROVIDER_ID,
   id: `any:${input.nonce}`,
   title: clip(oneLine(anyTypeChipTitle(input.brief)), HOST_ATTACH_TITLE_MAX),
-  url: '',
+  url: chipUrlOf(input.rootUrl),
   text: buildAnyTypeChipText(input),
   data: { slug: '', kind: 'canvas' },
 });

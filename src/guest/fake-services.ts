@@ -1511,7 +1511,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
           const sessionId = typeof body.sessionId === 'string' ? body.sessionId : null;
           return {
             slug: '',
-            chip: buildAnyTypeChip({ brief, designsRoot: root, sessionId, checkCommand: null, nonce: String(Date.now()) }),
+            chip: buildAnyTypeChip({ brief, designsRoot: root, sessionId, checkCommand: null, nonce: String(Date.now()), rootUrl: 'file:///C:/Users/you/Documents/Designs' }),
           };
         }
         const kind = body.kind === 'page' ? 'page' : 'canvas';

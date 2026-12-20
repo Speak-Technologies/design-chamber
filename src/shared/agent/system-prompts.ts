@@ -8,9 +8,9 @@
 // Names, notes and paths come from files an agent wrote, so each is flattened to one line where it
 // sits inside our sentences; the user's words keep their line breaks, indented under their label.
 
-import { CHECK_PROMPT_FINDINGS_MAX, CHIP_TEXT_HARD_MAX, CODE_DRIFT_NAMES_MAX, HOST_ATTACH_TITLE_MAX, HOST_ATTACH_URL_MAX, HOST_TEXT_MAX, SYSTEM_BUILD_HEADER_MAX, SYSTEM_SKILL_TEXT_MAX } from '../limits.ts';
+import { CHECK_PROMPT_FINDINGS_MAX, CHIP_TEXT_HARD_MAX, CODE_DRIFT_NAMES_MAX, HOST_ATTACH_TITLE_MAX, HOST_TEXT_MAX, SYSTEM_BUILD_HEADER_MAX, SYSTEM_SKILL_TEXT_MAX } from '../limits.ts';
 import { CHIP_PROVIDER_ID, type BuildChipData, type Chip, type DesignKind, type SystemChipData, type SystemSection } from '../types.ts';
-import { markChipUrl } from './chip.ts';
+import { chipUrlOf, markChipUrl } from './chip.ts';
 import { clip, codeSpan, indentContinuation, joinFolder, oneLine, rulesPathOf } from './context.ts';
 import { CHECK_TOOL_NAME } from './guide.ts';
 import { SYSTEM_INJECTION_REPO_TAIL, SYSTEM_INJECTION_SENTENCE, systemReferenceSentence } from './system-rules.ts';
@@ -103,7 +103,7 @@ export const buildSystemChip = (system: SystemPromptSystem, input: { folderUrl: 
     providerId: CHIP_PROVIDER_ID,
     id: `system:${system.id}`,
     title: clip(`${oneLine(system.name)} (design system)`, HOST_ATTACH_TITLE_MAX),
-    url: marked.length <= HOST_ATTACH_URL_MAX ? marked : input.folderUrl.length <= HOST_ATTACH_URL_MAX ? input.folderUrl : '',
+    url: chipUrlOf(marked, input.folderUrl),
     text: buildSystemChipText(system),
     data: { system: system.id },
   };
@@ -581,7 +581,7 @@ export const buildSystemBuildChip = (input: SystemBuildChipInput & { rulesUrl: s
     providerId: CHIP_PROVIDER_ID,
     id: `system-build:${input.ticket}`,
     title: 'New design system',
-    url: marked.length <= HOST_ATTACH_URL_MAX ? marked : input.rulesUrl.length <= HOST_ATTACH_URL_MAX ? input.rulesUrl : '',
+    url: chipUrlOf(marked, input.rulesUrl),
     text: buildSystemBuildChipText(input),
     data: { build: input.ticket },
   };
