@@ -1215,16 +1215,55 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  /* Constant on-screen size: the world scales by --dc-scale, this scales back, and the width is the board's on-screen width. */
+  /* Constant on-screen size: the world scales by --dc-scale, this scales back, and the box is the board's on-screen size. */
   width: calc(100% * var(--dc-scale, 1));
-  padding: 8px;
+  height: calc(100% * var(--dc-scale, 1));
   overflow: hidden;
   transform: scale(var(--dc-inv, 1));
+  /* The board's on-screen size, so a board shown small drops words before they break one letter per line (issue #54). */
+  container-type: size;
 }
 .dc-placeholder-title,
 .dc-placeholder-sub {
+  max-width: 100%;
   margin: 0;
+  padding-inline: 8px;
+}
+/* A small board (a far zoom, or a phone board on a phone): the title and the spinner's ring or the icon, no sentence. */
+@container (max-width: 150px) or (max-height: 96px) {
+  .dc-placeholder-sub,
+  .dc-placeholder-inner .oc-sdk-spinner > span:not(.oc-sdk-spinner-ring) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* A tiny board: the icon or the ring alone. The board's label still says Loading or Didn't load; zoom in for Try again. */
+@container (max-width: 72px) or (max-height: 52px) {
+  .dc-placeholder-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .dc-placeholder-inner > .oc-sdk-btn {
+    display: none;
+  }
+}
+/* Narrower than the icon itself: the board's own colour is enough. */
+@container (max-width: 24px) or (max-height: 24px) {
+  .dc-placeholder-inner > :is(svg, .oc-sdk-spinner) {
+    display: none;
+  }
 }
 .dc-placeholder-title {
   color: var(--oc-fg);

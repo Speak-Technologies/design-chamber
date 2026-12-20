@@ -7,7 +7,6 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { fileURLToPath } from 'node:url';
 
 import type { StopBuildResponse, SystemBuildTicketResponse, SystemChipResponse } from '../../../src/shared/api.ts';
 import { chipMarkerInUrl, chipMarkerOf } from '../../../src/shared/agent/chip.ts';
@@ -88,8 +87,10 @@ test('POST /systems/chip: a ticket bound to the project and session, the build c
   assert.equal(chip.id, `system-build:${ticket}`);
   assert.equal(chip.title, 'New design system');
   assert.deepEqual(chip.data, { build: ticket });
-  const rulesFile = fileURLToPath(chip.url.replace(/#.*$/, ''));
-  assert.equal(rulesFile, path.join(tmp.root, '.chamber', 'system-builds', `${ticket}.md`));
+  // Issue #54: an https link OpenChamber 2.10 and newer take; the rules file is named in the text.
+  assert.ok(chip.url.startsWith(`https://design-chamber.invalid/system-build/${ticket}#dc-created=`), chip.url);
+  const rulesFile = path.join(tmp.root, '.chamber', 'system-builds', `${ticket}.md`);
+  assert.ok(chip.text?.includes(rulesFile));
   const stored = JSON.parse(await tmp.read(`.chamber/system-builds/${ticket}.json`)) as { created: string; projectDirectory: string; sessionId: string };
   assert.equal(stored.projectDirectory, project.root);
   assert.equal(stored.sessionId, 'ses_here');
@@ -116,10 +117,10 @@ test('system-builder-depth T3: the ticket file names the absolute reference fold
   const pkg = await useTmpRoot(t, 'dc-pkg-');
   await pkg.write('rules/SYSTEM-QUESTIONS.md', await readFile(path.resolve(import.meta.dirname, '../../../rules/SYSTEM-QUESTIONS.md'), 'utf8'));
   const rulesOf = async (packageRoot: string): Promise<string> => {
-    const { call } = await serve(t, packageRoot);
+    const { tmp, call } = await serve(t, packageRoot);
     const answer = await call('POST', '/systems/chip', { brief: 'x', projectDirectory: null, sessionId: null });
     assert.equal(answer.status, 200, JSON.stringify(answer.json));
-    return readFile(fileURLToPath((answer.json as SystemChipResponse).chip.url.replace(/#.*$/, '')), 'utf8');
+    return readFile(path.join(tmp.root, '.chamber', 'system-builds', `${(answer.json as SystemChipResponse).ticket}.md`), 'utf8');
   };
   const missing = await rulesOf(pkg.root);
   assert.ok(!missing.includes('read its reference doc'), 'no folder, no pointer');
