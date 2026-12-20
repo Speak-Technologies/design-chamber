@@ -7,8 +7,14 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import { NotADesignError } from '../../../src/service/artifacts/registry.ts';
 import { composeService } from '../../../src/service/compose.ts';
 import type { Logger } from '../../../src/service/context.ts';
+import { createFolderRequestReconciler } from '../../../src/service/folder-requests.ts';
+import { ApiError } from '../../../src/service/http.ts';
+import { createChoiceReconciler } from '../../../src/service/systems/choice.ts';
+import type { LinkService } from '../../../src/service/systems/link.ts';
+import { createFakeContext } from '../../helpers/fake-context.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 import { REPO_ROOT } from '../core/harness.ts';
 
@@ -42,4 +48,28 @@ test('a folder whose design.json names another kind, or a later type, logs no re
   await sleep(1500);
   const noisy = warnings.filter((event) => event === 'folders.request-failed' || event === 'systems.choice-failed');
   assert.deepEqual(noisy, [], JSON.stringify(warnings));
+});
+
+test('only a folder that is not a design, or is gone, is passed over quietly: any other 409 still logs', async (t) => {
+  const tmp = await useTmpRoot(t);
+  const errors: Record<string, Error> = {
+    'not-a-design': new NotADesignError('conflict', 'This item was made with a newer Design Chamber. Update to open it.'),
+    gone: new ApiError('not-found', 'That design does not exist.'),
+    busy: new ApiError('conflict', 'design.json changed while Design Chamber was reading it.'),
+  };
+  const ctx = createFakeContext({ root: tmp.root });
+  t.after(() => ctx.dispose());
+  // Every read of a slug throws that slug's error, as the store's classify-first read would.
+  Object.assign(ctx.store, { get: async (slug: string) => Promise.reject(errors[slug] ?? new Error(`no ${slug}`)) });
+  // Safe: the link service is never reached; every reconcile stops at the store read.
+  const link = {} as LinkService;
+  const choices = createChoiceReconciler({ ctx, link });
+  const requests = createFolderRequestReconciler({ ctx, folders: { changeByName: async () => Promise.reject(new Error('not reached')) } });
+  t.after(() => { choices.stop(); requests.stop(); });
+  for (const slug of Object.keys(errors)) {
+    await choices.reconcile(slug);
+    await requests.reconcile(slug);
+  }
+  const warned = ctx.logs.filter((line) => line.level === 'warn').map((line) => `${line.event} ${String(line.fields?.slug)}`);
+  assert.deepEqual(warned.sort(), ['folders.request-failed busy', 'systems.choice-failed busy']);
 });
