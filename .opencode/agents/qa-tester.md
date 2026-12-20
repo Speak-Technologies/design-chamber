@@ -72,8 +72,6 @@ backslash variants, drive letters and symlinks.
 **Filesystem writes**: only inside the designs root; atomic; snapshot before overwrite; nothing
 deleted that the service did not create (Delete moves a design to `<root>/.trash`); changing the
 folder never moves existing designs; behaviour on a missing or unwritable folder.
-**Older builds safe**: a folder with an `artifact.json` or an unshipped type is classified with
-`classifyFolder` first, shown inert and never changed (mutating routes answer 409).
 **Untrusted HTML**: renders only in a sandboxed iframe; single-file export inlines assets without
 executing anything; comment selectors and snippets are escaped wherever shown or sent to chat.
 **Theme fidelity**: host tokens only (grep UI sources for raw hex), live theme switch, light and

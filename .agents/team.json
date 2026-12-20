@@ -268,7 +268,7 @@
       "description": "Use ONLY when designing the implementation approach for a feature or solving a cross-cutting architectural problem. Produces a senior-level technical spec, threat model and edge cases included, that a developer can implement without questions. Do NOT use for writing code."
     },
     "backend-developer": {
-      "focus": "All non-presentation code: `src/shared/**`, `src/service/**`, `src/guest/**` (incl. `bridge/**` and `fakes/*.ts`), `src/cli/**`, `src/plugin/**`, `test/**` except `test/ui/**`; layout per `docs/SPEC.md` §12; the WP0 interface files only through the main agent",
+      "focus": "All non-presentation code: `src/shared/**`, `src/service/**`, `src/guest/**` (incl. `bridge/**`), `src/cli/**`, `src/plugin/**`, `test/**` except `test/ui/**`; layout per `docs/SPEC.md` §12; the WP0 interface files only through the main agent",
       "hands_off_to": "qa-tester",
       "template": "backend-developer-design-chamber",
       "body_file": ".agents/roles/backend-developer.md",
@@ -280,7 +280,7 @@
       "description": "Use when building or modifying {{stack.data_layer_summary}}. Frontend UI and pages belong to ui-ux-developer."
     },
     "ui-ux-developer": {
-      "focus": "Presentation: `src/ui/**` (the rail, page, wall and other frames, `components/`, `model/`, `styles/<lane>.css`; `src/ui/styles.css` itself is the main agent's) and `test/ui/**` (view-model tests and the visual harness scenarios); layout per `docs/SPEC.md` §12; carries the Design and Usability bars",
+      "focus": "Presentation: `src/ui/**` (the rail, page, wall and other frames, `components/`, `model/`, `styles.css`) and `test/ui/**` (view-model tests and the visual harness scenarios); layout per `docs/SPEC.md` §12; carries the Design and Usability bars",
       "hands_off_to": "qa-tester",
       "description": "Use when building or modifying UI in `src/ui/**` and `test/ui/**` (panel and page markup, styles, layouts, the visual harness, accessibility), to a designed, non-generic standard. Service, shared types, guest logic, CLI, plugin and other tests belong to backend-developer.",
       "template": "ui-ux-developer-design-chamber",

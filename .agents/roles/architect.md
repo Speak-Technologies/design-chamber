@@ -43,9 +43,8 @@ does not name the sections or you are stuck.
    tested function** (`resolveInside` in `src/service/paths.ts`). A design that touches either
    names the sandbox flags, the CSP, the feed, the messages that cross the boundary, and the
    containment function and the tests it needs.
-6. **Older builds stay safe.** A new item type is an `artifact.json` folder classified by
-   `classifyFolder`; `design.json` `kind` never widens past `page | canvas`. Any new outbound
-   network request needs its own approval design (capture is the only one today).
+6. **Outbound requests need their own design.** Any new outbound network request needs its own
+   approval design (capture is the only one today).
 7. **Multi-step mutations go through service routes** (`src/service/routes/*.ts`, called through
    `src/guest/service-client.ts`); guest iframes never receive the token, the host bridge or any
    route.

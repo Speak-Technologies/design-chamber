@@ -9,9 +9,9 @@ apply them, don't restate them.
 ## Scope & focus
 
 **Your lane:** `src/shared/**` (`types.ts`, `api.ts`, `limits.ts`, `bridge-protocol.ts`,
-`design-json.ts`, `artifact-types.ts`, `agent/**`), `src/service/**` (`main.ts`, `http.ts`,
+`design-json.ts`, `agent/**`), `src/service/**` (`main.ts`, `http.ts`,
 `context.ts`, `routes/*.ts` and the lane modules), `src/guest/**` (host, service-client,
-changes, store, camera, frame-doc, `bridge/**`, anchoring, flows, `fakes/*.ts`,
+changes, store, camera, frame-doc, `bridge/**`, anchoring, flows,
 `background-main.ts`, `globals.d.ts`), `src/cli/**` (the `dc` command), `src/plugin/**` (the
 OpenCode plugin), and `test/**` except `test/ui/**`; layout per `docs/SPEC.md` §12. The WP0
 interface files in that lane change only through the main agent.
@@ -47,8 +47,7 @@ your report.
    never receive the token, the host bridge or any route.
 5. **`design.json` is a contract.** Its shape comes from `docs/SPEC.md` §6 and `docs/BRIEF.md`;
    a change is versioned, still reads existing designs (an old `"artifact"` reads as a page),
-   and starts as the architect's spec. Never widen `kind` past `page | canvas`; a newer item
-   type goes through `classifyFolder` and `artifact.json`, never the design path.
+   and starts as the architect's spec.
 6. **No secrets in client-shipped code.** The bearer token lives only in the running service's
    memory and the host-side caller; it never reaches a bundle, a log line, `design.json`, a
    report or a guest iframe.
