@@ -8,7 +8,7 @@
 // the items that meet a region) in z-order.
 //
 // Expects a placed page (placement.ts `placeMissing`, AD-6): an item without `x` and `y` is not drawn and is listed
-// in `unplaced`. Missing `w`/`h` take `DEFAULT_SIZES`. Every number read from the file is checked finite and
+// in `unplaced`. Missing `w`/`h` take placement.ts `defaultSize`. Every number read from the file is checked finite and
 // clamped; colours go through the look and the SVG backend accepts only `#rrggbb` / `#rrggbbaa`.
 //
 // The look (palette values, sizes, radii, padding) is `scene/look.ts` (ui-ux lane); this file names what it needs
@@ -17,6 +17,7 @@
 import { BOARD_COORD_MAX, BOARD_ITEM_SIDE_MAX, BOARD_ITEM_SIDE_MIN, BOARD_STROKE_POINTS_MAX, BOARD_TITLE_MAX } from '../../limits.ts';
 import type { FaceId } from '../fonts/faces.ts';
 import { faceMetrics } from '../fonts/metrics.ts';
+import { defaultSize } from '../placement.ts';
 import { fitText, layoutText, type LaidSpan, type LayoutStyle, type TextAlign, type TextLayout } from '../fonts/layout.ts';
 import {
   BOARD_FONTS,
@@ -139,21 +140,6 @@ export type SceneLook = {
 
 // ---- per-item building ----
 
-/** Sides an item takes when the file gives a position but no size. */
-export const DEFAULT_SIZES: Readonly<Record<string, { w: number; h: number }>> = Object.freeze({
-  sticky: { w: 200, h: 200 },
-  shape: { w: 160, h: 100 },
-  text: { w: 240, h: 40 },
-  section: { w: 640, h: 480 },
-  image: { w: 320, h: 240 },
-  video: { w: 480, h: 270 },
-  emoji: { w: 64, h: 64 },
-  sticker: { w: 120, h: 120 },
-  dot: { w: 24, h: 24 },
-  stroke: { w: 1, h: 1 },
-  other: { w: 240, h: 160 },
-});
-
 /** Labels of item types a later slice draws, shown as placeholders until then. */
 const LATER_LABELS: Readonly<Record<string, string>> = Object.freeze({
   table: 'Table',
@@ -193,15 +179,18 @@ const fontOf = (value: unknown, fallback: BoardFont): BoardFont => ((BOARD_FONTS
 const alignOf = (value: unknown, fallback: TextAlign | undefined): TextAlign | undefined => (value === 'left' || value === 'center' || value === 'right' ? value : fallback);
 const sizeOf = (value: unknown): BoardTextSize | undefined => (typeof value === 'string' || num(value) !== undefined ? (value as BoardTextSize) : undefined);
 
-/** The item's stored box, sizes defaulted and clamped; null when it has no position. */
+/**
+ * The item's stored box, a missing size taken from placement's `defaultSize` (the one table, so an item the editor
+ * placed and an agent item with a position but no size draw alike) and clamped; null when it has no position.
+ */
 export function frameOf(item: BoardItem): Box | null {
   const x = num(item.x);
   const y = num(item.y);
   if (x === undefined || y === undefined) return null;
-  const size = DEFAULT_SIZES[item.type] ?? DEFAULT_SIZES.other ?? { w: 240, h: 160 };
   const w = num(item.w);
   const h = num(item.h);
-  return { x: clampCoord(x), y: clampCoord(y), w: clampSide(w !== undefined && w > 0 ? w : size.w), h: clampSide(h !== undefined && h > 0 ? h : size.h) };
+  const fallback = w !== undefined && w > 0 && h !== undefined && h > 0 ? null : defaultSize(item);
+  return { x: clampCoord(x), y: clampCoord(y), w: clampSide(w !== undefined && w > 0 ? w : (fallback?.w ?? 1)), h: clampSide(h !== undefined && h > 0 ? h : (fallback?.h ?? 1)) };
 }
 
 const rotationOf = (item: BoardItem): number => {
