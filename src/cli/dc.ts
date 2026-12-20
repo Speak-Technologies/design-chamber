@@ -4,6 +4,7 @@
 // it found and exits 0 (no errors), 1 (errors) or 2 (it could not run).
 // `dc list` and `dc read <design>` (use-the-project spec §2.3) only read: the library, one design's
 // pins, hand edits, system and last check, and what the user has open. Exit 0 or 2.
+// `dc board <whiteboard> outline|show` (whiteboard AD-5) only reads board.json, bounded. Exit 0 or 2.
 //
 // Built to dist/cli/dc.mjs (scripts/build.mjs) with the probe embedded as `__DC_PROBE__`; the
 // launcher the service writes (`<root>/.chamber/bin/dc`) calls it with `--root`.
@@ -14,7 +15,25 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CheckInterrupted, CheckUsageError, runCheck, runTypeCheck } from '../service/check/engine.ts';
-import { allFindings, exitCodeOf, formatCheckText, formatLookText, formatSystemCheckText, jsonOutput, lookExitCode, lookJsonOutput, parseArgs, systemFindingsOf, systemJsonOutput, USAGE, type CliCommand } from '../service/check/report-text.ts';
+import {
+  allFindings,
+  boardJsonOutput,
+  exitCodeOf,
+  formatBoardCheckText,
+  formatBoardOutline,
+  formatBoardShow,
+  formatCheckText,
+  formatLookText,
+  formatSystemCheckText,
+  jsonOutput,
+  lookExitCode,
+  lookJsonOutput,
+  parseArgs,
+  systemFindingsOf,
+  systemJsonOutput,
+  USAGE,
+  type CliCommand,
+} from '../service/check/report-text.ts';
 import { CheckOutputError } from '../service/check/output.ts';
 import { cliSystemStore, runSystemCheck } from '../service/check/system-run.ts';
 import { resolveSystemTarget, resolveTarget } from '../service/check/target.ts';
@@ -27,6 +46,7 @@ import { readSettingsFile, settingsFilePath } from '../service/settings.ts';
 import { formatItemText, listDesigns, readOneDesign, readOneItem, readViewFile } from '../service/agent-read.ts';
 import { LookInterrupted, LookRefused, runDesignLook, runSystemLook, type LookResult } from '../service/look/run.ts';
 import { lookUnshippedSentence } from '../service/look/targets.ts';
+import { readBoardSource } from '../service/whiteboard/check.ts';
 import { formatListText, formatReadText, listJson, parseReadArgs, readJson, type ReadCommand } from '../shared/agent/read-text.ts';
 import type { SettingsFile, SystemArea } from '../shared/types.ts';
 import type { CheckScheme } from '../service/check/report-text.ts';
@@ -168,6 +188,13 @@ const checkItem = async (input: {
       signal: controller.signal,
     });
     const findings = [...result.report.static.findings, ...(result.report.render?.findings ?? [])].map((finding) => withMessage(finding));
+    if (folder.type === 'whiteboard') {
+      // Whiteboard AD-26: the board's own text, each picture with what it shows and each finding with its page, ids and line.
+      const source = await readBoardSource(input.dir);
+      const text = { report: result.report, title: folder.parsed.contract.title, slug: input.slug, dir: input.dir, board: source.ok ? source.board : null, reportPath: result.reportPath };
+      out(input.json ? boardJsonOutput(text) : formatBoardCheckText(text));
+      return exitCodeOf(findings);
+    }
     if (input.json) out(`${JSON.stringify({ report: result.report, reportPath: result.reportPath, pngs: result.pngs }, null, 2)}\n`);
     else {
       const lines = [`${spec.name.one} check: ${findings.length === 0 ? 'nothing to report.' : `${findings.length} ${findings.length === 1 ? 'finding' : 'findings'}.`}`];
@@ -180,6 +207,37 @@ const checkItem = async (input: {
   } catch (error) {
     if (error instanceof CheckUsageError || error instanceof CheckOutputError || error instanceof CheckInterrupted) return fail(error.message);
     return fail(`The check could not run: ${error instanceof Error ? error.message : String(error)}`);
+  }
+};
+
+/**
+ * `dc board <slug> outline|show` (whiteboard AD-5): read board.json bounded and print an outline or some of its lines.
+ * Reads only; exit 0 when answered, 2 when it could not (the sentence says why).
+ */
+const boardRead = async (input: { registry: ArtifactRegistry; command: Extract<CliCommand, { kind: 'board' }>; target: { dir: string; slug: string; folder?: FolderClass } }): Promise<number> => {
+  const { command, target } = input;
+  const folder = target.folder;
+  if (folder === undefined || folder.as === 'design') return fail(`dc board is for a whiteboard, and ${target.slug} is a design. Read it with dc read ${target.slug}.`);
+  if (folder.as === 'none') return fail(`That is not a whiteboard: ${target.slug}.`);
+  if (folder.as === 'unknown') {
+    if (folder.declared !== null && folder.reason !== 'unreadable') return fail(`This Design Chamber doesn't know the type "${folder.declared}". Use canvas or page.`);
+    return fail(unknownItemMessage(folder.reason));
+  }
+  if (folder.type !== 'whiteboard') return fail(`dc board is for a whiteboard, and ${target.slug} is a ${(artifactTypeOf(folder.type, input.registry.types)?.name.one ?? folder.type).toLowerCase()}.`);
+  try {
+    const source = await readBoardSource(target.dir);
+    if (!source.ok) return fail(source.message);
+    const board = { title: folder.parsed.contract.title, slug: target.slug, board: source.board, text: source.text };
+    if (command.action === 'outline') {
+      out(formatBoardOutline(board));
+      return 0;
+    }
+    const shown = formatBoardShow(board, { page: command.page ?? '', section: command.section, items: command.items });
+    if (!shown.ok) return fail(shown.message);
+    out(shown.text);
+    return 0;
+  } catch (error) {
+    return fail(`Design Chamber couldn't read the board: ${error instanceof Error ? error.message : String(error)}`);
   }
 };
 
@@ -326,6 +384,7 @@ const main = async (): Promise<number> => {
     case 'check-system':
     case 'look':
     case 'look-system':
+    case 'board':
       break;
   }
 
@@ -343,6 +402,7 @@ const main = async (): Promise<number> => {
   );
   if (!target.ok) return fail(target.message);
   if (command.kind === 'look') return lookDesign({ registry, command, target, chromePath });
+  if (command.kind === 'board') return boardRead({ registry, command, target });
   if (target.folder !== undefined && target.folder.as !== 'design') {
     return checkItem({ registry, folder: target.folder, dir: target.dir, slug: target.slug, json: command.json, staticOnly: command.staticOnly, screens: command.screens, chromePath });
   }

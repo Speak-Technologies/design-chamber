@@ -36,6 +36,12 @@ describe('board-overlap', () => {
     assert.equal(only([sticky('st_1', 0, 0), sticky('st_2', 150, 0)], 'board-overlap').length, 0);
   });
 
+  test('the 30% line: exactly 30% of the smaller one is not reported, just over it is', () => {
+    // Two 200 x 200 stickies: a shift of 140 shares 60 x 200 = 30% of 40,000; 139 shares 30.5%.
+    assert.equal(only([sticky('st_1', 0, 0), sticky('st_2', 140, 0)], 'board-overlap').length, 0);
+    assert.equal(only([sticky('st_1', 0, 0), sticky('st_2', 139, 0)], 'board-overlap').length, 1);
+  });
+
   test('exemptions: its own section, a decoration, connectors and strokes, two items the user placed', () => {
     const section: BoardItem = { id: 'sec_1', type: 'section', title: 'S', x: 0, y: 0, w: 800, h: 600 };
     assert.equal(only([section, sticky('st_1', 10, 60, { in: 'sec_1' })], 'board-overlap').length, 0);
@@ -179,6 +185,18 @@ describe('sections', () => {
     assert.equal(only([section, ...members], 'board-section-small', fits).length, 0);
     // An item the agent placed outside is outside-section, not section-small.
     assert.equal(only([section, sticky('st_9', 900, 0, { in: 'sec_ideas' })], 'board-section-small').length, 0);
+  });
+});
+
+describe('placement', () => {
+  test('items without a position are placed as the editor places them, so they overlap nothing and sit inside their section', () => {
+    const items: BoardItem[] = [
+      { id: 'sec_ideas', type: 'section', title: 'Ideas', x: 0, y: 0 },
+      ...Array.from({ length: 6 }, (_, n) => ({ id: `st_${n}`, type: 'sticky', text: `idea ${n}`, in: 'sec_ideas' }) as BoardItem),
+      ...Array.from({ length: 4 }, (_, n) => ({ id: `fr_${n}`, type: 'sticky', text: `free ${n}` }) as BoardItem),
+    ];
+    const found = findingsOf(items);
+    for (const code of ['board-overlap', 'board-outside-section', 'board-section-small', 'board-section-empty', 'board-far'] as const) assert.deepEqual(codes(found, code), [], code);
   });
 });
 

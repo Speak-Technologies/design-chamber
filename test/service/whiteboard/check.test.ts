@@ -19,6 +19,7 @@ import type { BoardFile, BoardItem } from '../../../src/shared/board/schema.ts';
 import { parseCheckReportText } from '../../../src/shared/checks.ts';
 import { BOARD_CHECK_PNGS_MAX, LOOK_SCALE_MIN, LOOK_SIDE_MAX } from '../../../src/shared/limits.ts';
 import { CheckUsageError, runTypeCheck, type RunTypeCheckInput } from '../../../src/service/check/engine.ts';
+import { formatBoardCheckText } from '../../../src/service/check/report-text.ts';
 import { BOARD_SCREENS_REFUSAL, checkPart, createWhiteboardCheck } from '../../../src/service/whiteboard/check.ts';
 import { chromeOrSkip } from '../../helpers/chrome-or-skip.ts';
 import { probeSource } from '../../helpers/probe-source.ts';
@@ -116,7 +117,7 @@ describe('the static pass', () => {
     const tmp = await useTmpRoot(t, 'dc-wb-check-');
     const items: BoardItem[] = Array.from({ length: 3000 }, (_, n) =>
       n % 3 === 0
-        ? sticky(`st_${n}`, 0, 0, { fit: 'fixed', h: 30, color: '#ffffff', text: `‮${'word '.repeat(200)}` })
+        ? sticky(`st_${n}`, 0, 0, { fit: 'fixed', h: 30, color: '#ffffff', text: `\u202e${'word '.repeat(200)}` })
         : n % 3 === 1
           ? { id: `cn_${n}`, type: 'connector', from: { x: n, y: 0 }, to: { item: `gone_${n}` } }
           : { id: `tx_${n}`, type: 'text', text: '</text><script>x</script>', size: 8, x: 0, y: 0 },
@@ -154,6 +155,19 @@ describe('the static pass', () => {
       'board-media-cap im_big assets/big.png',
       'board-media-missing im_up board.json',
     ]);
+  });
+
+  test('past 5 of a media code: one "and N more" entry, shown as such in the text', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const items: BoardItem[] = Array.from({ length: 8 }, (_, n) => ({ id: `im_${n}`, type: 'image', src: `assets/gone-${n}.png`, x: n * 400, y: 0 }) as BoardItem);
+    const dir = await writeBoard(tmp, boardOf(items));
+    const { findings } = await adapter().check.static(dir, SIGNAL);
+    const missing = findings.filter((f) => f.code === 'board-media-missing');
+    assert.equal(missing.length, 6);
+    assert.deepEqual(missing[5], { code: 'board-media-missing', file: null, screen: null, viewport: null, params: { count: 3, field: 'more' } });
+    const report = { version: 1, slug: 'q4-retro', kind: 'whiteboard', createdAt: '2026-12-20T10:00:00.000Z', tool: 'cli', static: { findings }, render: null } as const;
+    const text = formatBoardCheckText({ report, title: 'Q4', slug: 'q4-retro', dir, board: boardOf(items), reportPath: null });
+    assert.ok(text.includes('  board-media-missing  and 3 more like this in the full report.'), text);
   });
 
   test('fonts that cannot be read are a warning', async (t) => {

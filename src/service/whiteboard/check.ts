@@ -23,6 +23,7 @@ import type { LookPart } from '../../shared/artifact-types.ts';
 import { boardFindings, boardModel, lineIndexOf, pageLabel, parseFindings, planPagesOf, BOARD_FILE_REL, type BoardModel, type PlaceFn } from '../../shared/board/check-rules.ts';
 import { BOARD_FACES, type FaceId } from '../../shared/board/fonts/faces.ts';
 import { parseBoard, type ParseBoardResult } from '../../shared/board/parse.ts';
+import type { BoardFile } from '../../shared/board/schema.ts';
 import { planBoardPictures, type PlannedBoardPicture } from '../../shared/board/picture-plan.ts';
 import { boxesMeet, type Scene, type SceneLook } from '../../shared/board/scene/build.ts';
 import { sceneToSvg } from '../../shared/board/scene/svg-backend.ts';
@@ -91,6 +92,19 @@ const unreadable = async (dir: string, kind: 'absent' | 'refused'): Promise<Chec
     return { code: 'board-cap', ...base, params: { count: info.size, max: BOARD_FILE_BYTES_MAX }, detail: `board.json is ${Math.ceil(info.size / (1024 * 1024))} MB, over the ${BOARD_FILE_BYTES_MAX / (1024 * 1024)} MB limit` };
   }
   return { code: 'board-invalid', ...base, detail: "board.json is a link or not a plain file, and Design Chamber doesn't follow links" };
+};
+
+/**
+ * board.json read bounded and parsed, for `dc board` and the check text: the text and the board, or the sentence
+ * that says why it can't be read (never a throw for a bad file).
+ */
+export const readBoardSource = async (dir: string): Promise<{ ok: true; text: string; board: BoardFile } | { ok: false; message: string }> => {
+  const read = await readPlainBounded(dir, [BOARD_FILE], BOARD_FILE_BYTES_MAX);
+  if (read.kind === 'absent') return { ok: false, message: 'This whiteboard has no board.json yet.' };
+  if (read.kind !== 'ok') return { ok: false, message: `board.json can't be read: ${(await unreadable(dir, 'refused')).detail ?? 'it is not a plain file'}.` };
+  const parsed = parseBoard(read.text);
+  if (!parsed.ok) return { ok: false, message: `board.json can't be read: ${parseFindings(parsed)[0]?.detail ?? 'it is not a board'}. Fix it, then run this again.` };
+  return { ok: true, text: read.text, board: parsed.board };
 };
 
 const fileKey = async (dir: string): Promise<string> => {
@@ -204,7 +218,7 @@ const MB = 1024 * 1024;
 /** The media findings: each `src` the board names, once, checked for presence, letter case, type and caps. */
 const mediaFindings = async (dir: string, model: BoardModel, lineOf: (id: string) => number | undefined, signal: AbortSignal): Promise<CheckFindingData[]> => {
   const out: CheckFindingData[] = [];
-  const perCode = new Map<string, number>();
+  const perCode = new Map<CheckFindingData['code'], number>();
   const push = (finding: CheckFindingData): void => {
     const n = perCode.get(finding.code) ?? 0;
     perCode.set(finding.code, n + 1);
@@ -251,6 +265,10 @@ const mediaFindings = async (dir: string, model: BoardModel, lineOf: (id: string
       const cap = CAP_OF[type.kind];
       if (read.size > cap) push(where('board-media-cap', { params: { count: Math.ceil(read.size / MB), max: cap / MB, field: type.kind } }));
     }
+  }
+  // Past the cap of a code: one "and N more" entry (no file, no ids; `field: 'more'` keeps it apart from a cap finding).
+  for (const [code, n] of perCode) {
+    if (n > CHECK_FINDINGS_PER_CODE) out.push({ code, file: null, screen: null, viewport: null, params: { count: n - CHECK_FINDINGS_PER_CODE, field: 'more' } });
   }
   if (seen.size > BOARD_MEDIA_FILES_MAX) out.push({ code: 'board-media-cap', file: BOARD_FILE_REL, screen: null, viewport: null, params: { count: seen.size, max: BOARD_MEDIA_FILES_MAX, field: 'files' } });
   if (total > BOARD_MEDIA_BYTES_MAX) out.push({ code: 'board-media-cap', file: BOARD_FILE_REL, screen: null, viewport: null, params: { count: Math.ceil(total / MB), max: BOARD_MEDIA_BYTES_MAX / MB, field: 'total' } });

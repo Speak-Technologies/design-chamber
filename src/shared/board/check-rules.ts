@@ -23,6 +23,7 @@ import {
   CHECK_FINDINGS_PER_CODE,
 } from '../limits.ts';
 import type { CheckCode, CheckFindingData, CheckParams, Rect } from '../types.ts';
+import { placeMissing } from './placement.ts';
 import { runsToPlain } from './rich-text.ts';
 import { boxesMeet, buildScene, rotatedBounds, type PathCommand, type Point, type Scene, type SceneItem, type SceneLook } from './scene/build.ts';
 import type { BoardProblem, ParseBoardResult } from './parse.ts';
@@ -82,14 +83,14 @@ const num = (value: unknown): number | undefined => (typeof value === 'number' &
 const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 const hasPosition = (item: BoardItem): boolean => num(item.x) !== undefined && num(item.y) !== undefined;
 
-/** The board as the editor draws it: placement applied, each page built into a scene with `look`. */
-export const boardModel = (board: BoardFile, look: SceneLook, place?: PlaceFn): BoardModel => {
+/** The board as the editor draws it: placement applied (`placeMissing` unless a test gives another), each page built into a scene with `look`. */
+export const boardModel = (board: BoardFile, look: SceneLook, place: PlaceFn = placeMissing): BoardModel => {
   const pages: BoardPageModel[] = [];
   let count = 0;
   const textCache = new Map();
   (Array.isArray(board.pages) ? board.pages : []).forEach((raw, index) => {
     if (!isRecord(raw) || typeof raw.id !== 'string') return;
-    const boxes = place?.(raw) ?? new Map<string, Rect>();
+    const boxes = place(raw);
     const placed = new Set<string>();
     const items: BoardItem[] = (Array.isArray(raw.items) ? raw.items : []).filter((item): item is BoardItem => isRecord(item) && typeof item.id === 'string' && typeof item.type === 'string').map((item) => {
       const box = hasPosition(item) ? undefined : boxes.get(item.id);
@@ -216,7 +217,8 @@ const sectionOf = (item: BoardItem, items: ReadonlyMap<string, BoardItem>): Boar
 
 // ---- text and colour ----
 
-const plainText = (item: BoardItem): string => {
+/** The words an item shows (a sticky's text, a section's title, a connector's label, a mind map's root), unclean. */
+export const plainText = (item: BoardItem): string => {
   switch (item.type) {
     case 'sticky':
     case 'text':
@@ -226,6 +228,11 @@ const plainText = (item: BoardItem): string => {
       return str(item.title) ?? '';
     case 'connector':
       return str(item.label) ?? '';
+    case 'mindmap':
+      return isRecord(item.root) ? runsToPlain(item.root.text) : '';
+    case 'image':
+    case 'video':
+      return str(item.alt) ?? '';
     default:
       return '';
   }

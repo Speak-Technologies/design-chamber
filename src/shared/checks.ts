@@ -668,7 +668,12 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
     sentence: (f) => `A section is too small for its ${f.params?.count === undefined ? '' : `${num(f.params.count)} `}items. Remove its w and h so it grows.`,
   },
   'board-section-empty': { severity: 'info', sentence: () => 'A section is empty.' },
-  'board-media-missing': { severity: 'error', sentence: (f) => `${f.file ?? 'A picture or video board.json names'} is missing.` },
+  'board-media-missing': {
+    severity: 'error',
+    // `file` is board.json when the `src` itself can't be used (not under assets/, or a path that leaves the folder).
+    sentence: (f) =>
+      f.file === 'board.json' ? 'A picture or video in board.json names a file outside assets/. Put the file in assets/ and name it "assets/<name>".' : `${f.file ?? 'A picture or video board.json names'} is missing.`,
+  },
   'board-media-case': { severity: 'error', sentence: (f) => `${f.file ?? 'A picture or video board.json names'} matches a file only in another letter case. Use the exact name.` },
   'board-media-type': { severity: 'error', sentence: (f) => `${f.file ?? 'A picture or video board.json names'} is not the kind of file its name says.` },
   'board-media-cap': { severity: 'warning', sentence: () => "The board's pictures and videos are over a limit, so new uploads are refused." },
