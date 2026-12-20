@@ -3,8 +3,8 @@
 Phase 4 lets the user arrange a canvas by hand: drag boards anywhere on a wall, resize them, add notes, lock
 what should stay put and pick the board the library card shows. The agent still decides what is on the canvas
 (`design.json`); the user decides where it sits. This page covers what the user does on the wall (first) and what
-the local service does with the arrangement (after). Notes, stickies, sections and arrows on the wall come with the
-next piece of Phase 4 and are described here when they ship.
+the local service does with the arrangement (after). Notes, stickies, sections and arrows on the wall have their own
+section below.
 
 Spec: `documentation/specs/phase-4-library-and-canvas-technical.md` AD-C1 to AD-C6, D.2 and §K.
 
@@ -76,6 +76,59 @@ pure rules in `src/ui/model/arrange-model.ts` and `snap-model.ts` (`test/ui/arra
 `test/ui/snap-model.test.ts`), styles in `src/ui/styles/free-canvas.css`. Screens:
 `test/ui/visual/scenarios/free-canvas-arrange.mjs` (page), `free-canvas-surfaces.mjs` (rail, phone, empty wall),
 `free-canvas-perf.mjs` (80 boards and 500 notes; frame times printed).
+
+## Notes, stickies, sections and arrows
+These are drawn on the wall as part of it (they are never design frames and never run anything). On the full-screen page,
+in Edit mode, on a canvas, they can be added and changed. The rail and a phone show them exactly as placed and change
+nothing: no Add button, no keys, no editor (the same rule as arranging boards).
+
+**Adding.** The **Add** button next to Tidy up opens a menu: note, sticky, section, arrow. The same four are on a
+right-click on empty wall (the new one lands at the pointer). The keys do it too, with the wall focused: **N** a note,
+**S** a sticky, **Shift+S** a section. A new note opens in place with the cursor in it, in the middle of the view; a new
+note never lands exactly on top of another one. The text size of a new note follows the zoom so it can be read.
+
+**Writing.** Double-click a note (or select it and press Enter) to edit its text where it stands. Ctrl or ⌘+Enter, or
+clicking away, saves it. **Escape** cancels what was typed. A note left empty is removed. Nothing is sent until the note
+has text, and a note that fails to save opens again with what was typed. The text is plain with a little formatting
+(`**bold**`, `*italic*`, `` `code` ``, `- ` and `1. ` lists, `[a link](https://...)`). It is shown as text, never as
+HTML. A link opens only after "Open this link in your browser?".
+
+**The four kinds**
+- **Note**: a text card in the floating-surface colours; the text size (Title, Heading, Subheading, Body) is set from its
+  toolbar.
+- **Sticky**: a square, coloured card (yellow, orange, pink, green, blue, purple, gray). The colour is the page
+  background mixed with a hue from the theme, so it follows light and dark; its text always keeps at least 4.5:1 contrast
+  (checked in the harness for every colour in both themes). The text grows with the size of the sticky.
+- **Section**: a dashed region behind the boards with a title. Only its title and its handles take presses, so dragging
+  across it still pans the wall. Boards (and notes) whose centre is inside it are its members, worked out when something
+  is dropped; **moving a section moves its members in the same saved change** (a section with a locked member does not
+  move). Resizing a section takes in whatever is inside it afterwards. Select boards first and press Shift+S to wrap them.
+  Sections do not nest.
+- **Arrow**: a line with a head between two boards or notes, straight or with right angles, with an optional label.
+  Start one with **Arrow** on a selected note's toolbar, or from the Add menu (with one board or note selected it starts from that one, otherwise click both ends), then click the other end (or use the
+  arrow keys to move through the boards and notes and Enter). Esc cancels. An arrow goes when either end goes.
+
+**Changing.** A press on a note selects it and shows its toolbar (Edit, Size or Colour, Arrow, Lock, Remove). Drag to
+move, drag a corner handle to resize (snapping and the 8 px grid as for boards; Ctrl or ⌘ turns snapping off). The arrow
+keys move a selected note 1 px (Shift 10 px) and Alt+arrows resize it, so nothing needs a drag. **Lock** (Ctrl or
+⌘+Shift+L) and Delete work as for boards. Every change is one saved change with the same notice and **Undo** as a board
+move, and the same put-back with a sentence when the save fails.
+
+**The agent's notes.** A note the agent wrote in `design.json` shows the same way and carries a small **Agent** mark (it
+is left off when the wall is zoomed out so it doesn't cover the note). The user can edit its text, move it, resize it or
+remove it; the change is stored in `layout.json` under `noteEdits` and the agent's file is never touched. From then on
+the agent's own later text or place for that note is ignored, and `design_check` says the user edited it.
+
+**Fit and the minimap** take the notes into account, so a note placed far away is not lost. A wall with no notes fits
+exactly as before.
+
+**After Reorder.** Reordering screens on a wall where some boards are arranged moves only the boards that are not
+arranged; the notice says "Order changed. Your arranged boards stayed put."
+
+Flow, from an open canvas: add a note: N (1), type (2), Ctrl or ⌘+Enter (3). Draw an arrow: select the note (1),
+**Arrow** (2), click the board (3). Undo any of it: **Undo** on the notice or Ctrl or ⌘+Z (1).
+
+Screens: `test/ui/visual/scenarios/free-canvas-notes.mjs`; the 500-note timing is `free-canvas-perf.mjs`.
 
 ## Where the arrangement lives
 In `layout.json` in the design folder, next to `design.json`. Only Design Chamber writes it, and it always writes

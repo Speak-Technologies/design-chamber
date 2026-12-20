@@ -65,5 +65,10 @@ minimap from 400 px wide.
 Flow, from opening a canvas: drag a board (1 step, saved on drop). To line two up: Shift+click each (2), **Align**
 (3), pick the edge (4). To undo any of it: **Undo** on the notice or Ctrl/⌘+Z (1).
 
-Everything else (snapping, keys, New chips, what happens when a save fails): [Free canvas](../features/free-canvas.md).
-Screens: `test/ui/visual/scenarios/free-canvas-arrange.mjs`, `free-canvas-surfaces.mjs`.
+**Notes on the wall.** The same wall also carries notes, stickies, sections and arrows. **Add** in the header (or the
+right-click menu, or the keys N, S and Shift+S) makes one, written in place; double-click edits, a section carries the
+boards inside it, an arrow joins two boards or notes. The agent's own notes show with an **Agent** mark and can be edited
+like any other. The rail and a phone show them and change none. Fit takes them in.
+
+Everything else (snapping, keys, New chips, what happens when a save fails, the notes in full): [Free canvas](../features/free-canvas.md).
+Screens: `test/ui/visual/scenarios/free-canvas-arrange.mjs`, `free-canvas-surfaces.mjs`, `free-canvas-notes.mjs`.

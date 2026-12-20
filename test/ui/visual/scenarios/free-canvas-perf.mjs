@@ -13,8 +13,9 @@ const notes = () =>
     id: `n${index + 1}`,
     kind: index % 3 === 0 ? 'sticky' : 'note',
     text: `Note ${index + 1}`,
-    // Beside the boards, down the whole wall (the agent's own spots, in world px).
-    at: { x: 2400 + (index % 10) * 200, y: Math.floor(index / 10) * 760 },
+    // Beside the boards, in a block about as tall as the six first boards (Fit takes in the notes too, so a block far taller than the
+    // boards would zoom the wall out until no board is drawn). The agent's own spots, in world px.
+    at: { x: 2400 + (index % 25) * 200, y: Math.floor(index / 25) * 240 },
   }));
 
 export const run = async (helpers) => {
@@ -105,7 +106,15 @@ export const run = async (helpers) => {
 
   // 2. a dozen boards: a Shift+drag box over the top-left of the wall, then drag one of them
   const wall = await p.guest('const r = doc.querySelector(".dc-wall").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }');
-  await move({ x: wall.x + wall.w * 0.42, y: wall.y + 8 }, { x: wall.x + wall.w * 0.62, y: wall.y + wall.h * 0.5 }, 12, 8);
+  // Over the boards that are on screen (the notes beside them widen the wall, so the box follows the boards, not a share of the wall).
+  const span = await p.guest(`
+    const wall = doc.querySelector('.dc-wall').getBoundingClientRect();
+    const rects = [...doc.querySelectorAll('.dc-board')].map((n) => n.getBoundingClientRect()).filter((r) => r.width > 8 && r.left > wall.left && r.right < wall.right && r.top > wall.top + 20 && r.bottom < wall.bottom - 20);
+    rects.sort((a, b) => a.top - b.top || a.left - b.left);
+    const first = rects.slice(0, 14);
+    return { left: Math.min(...first.map((r) => r.left)), right: Math.max(...first.map((r) => r.right)), bottom: Math.max(...first.map((r) => r.bottom)) };
+  `);
+  await move({ x: span.left - 12, y: wall.y + 8 }, { x: span.right + 12, y: span.bottom + 4 }, 12, 8);
   await p.settle(300);
   const picked = await p.guest('return doc.querySelectorAll(".dc-board[data-picked=true]").length');
   console.log(`  selection box picked ${picked} boards`);
