@@ -484,8 +484,9 @@ describe('a .chamber that dangles or loops', { skip: process.platform === 'win32
     assert.equal((await store.readState('acme')).id, 'acme', 'the state reads as provisional');
     await store.get('acme');
     await store.detail('acme');
-    await store.patch('acme', { name: 'Acme Brand' }).catch((error: unknown) => {
+    await assert.rejects(store.patch('acme', { name: 'Acme Brand' }), (error: unknown) => {
       assert.ok(error instanceof ApiError, `a plain sentence, not ${String(error)}`);
+      return true;
     });
   });
 });
