@@ -88,6 +88,7 @@ export const clashEntry = (clash: BoardClash, mine: BoardIndex, now: BoardIndex)
 };
 
 export const clashEntries = (clashes: readonly BoardClash[], mine: BoardFile, now: BoardFile): DocClashEntry[] => {
+  if (clashes.length === 0) return [];
   const mineIndex = indexBoard(mine);
   const nowIndex = indexBoard(now);
   return clashes.map((clash) => clashEntry(clash, mineIndex, nowIndex));

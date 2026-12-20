@@ -174,6 +174,8 @@ type AgentRecord = {
   /** The view before the first merge of this notice and after the last, for the clash labels. */
   mine: BoardFile;
   prunedUndo: boolean;
+  /** The changes grew past what one undo step can hold: Undo is no longer offered for this notice. */
+  undoGone: boolean;
 };
 type OtherRecord = { kind: 'other'; id: string; clashes: BoardClash[]; mine: BoardFile };
 type PlainRecord = { kind: 'plain'; notice: DocNotice };
@@ -468,7 +470,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       const inverse = invertDiff(before, board);
       let record = records.find((entry): entry is AgentRecord => entry.kind === 'agent');
       if (record === undefined) {
-        record = { kind: 'agent', id: nextNoticeId(), pages: new Map(), pageChanges: 0, inverse: [], clashes: [], mine: before, prunedUndo: false };
+        record = { kind: 'agent', id: nextNoticeId(), pages: new Map(), pageChanges: 0, inverse: [], clashes: [], mine: before, prunedUndo: false, undoGone: false };
         addNotice(record);
       }
       for (const entry of summary.pages) {
@@ -477,7 +479,11 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
         record.pages.set(entry.page, set);
       }
       record.pageChanges += summary.pageChanges;
-      record.inverse = [...inverse, ...record.inverse];
+      record.inverse = record.undoGone ? [] : [...inverse, ...record.inverse];
+      if (record.inverse.length > BOARD_PATCH_OPS_MAX) {
+        record.inverse = [];
+        record.undoGone = true;
+      }
       record.clashes = [...record.clashes.filter((old) => !clashes.some((clash) => clash.entity === old.entity)), ...clashes];
       record.prunedUndo = record.prunedUndo || pruned;
       // A new change after the agent's was taken back: the "undone" line is about the older one.

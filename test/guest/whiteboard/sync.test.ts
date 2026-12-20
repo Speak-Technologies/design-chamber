@@ -374,6 +374,24 @@ describe('the agent writes while the user has unsaved changes', () => {
     doc.dispose();
   });
 
+  test('agent changes too many for one undo step: the notice stays, Undo is no longer offered, and nothing piles up', async () => {
+    const items = Array.from({ length: 2_800 }, (_, n) => ({ id: `st_${n}`, type: 'sticky', x: n, y: n, w: 200, h: 200, text: 'v0' })) as BoardItem[];
+    const rig = createRig({ ...START, pages: [{ id: 'pg_1', title: 'Ideas', items }] });
+    const doc = await rig.open();
+    const rewrite = (text: string): BoardOp[] => items.map((item) => setText(item.id, text));
+    rig.agent(rewrite('v1'));
+    await rig.deliver();
+    const first = doc.state().notices[0];
+    assert.ok(first?.kind === 'agent-change' && first.undoable && first.count === 2_800);
+    rig.agent(rewrite('v2'));
+    await rig.deliver();
+    const second = doc.state().notices[0];
+    assert.ok(second?.kind === 'agent-change' && !second.undoable && second.count === 2_800);
+    assert.deepEqual(doc.undoAgentChange(second.id), { ok: true, changed: false });
+    assert.equal(itemOf(doc.state().board, 'st_5')?.text, 'v2');
+    doc.dispose();
+  });
+
   test('another view of the same user: merged with no notice, and only a clash says so', async () => {
     const rig = createRig();
     const doc = await rig.open();
