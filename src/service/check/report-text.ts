@@ -339,9 +339,9 @@ export const unknownTypeSentence = (type: string): string => `This Design Chambe
 export const systemFontSentence = (design: string, font: string, system: string): string =>
   `${clean(design)} uses the font "${clean(font)}", which the system ${clean(system)} doesn't have.`;
 
-/** A1, warning: a colour written out when the system has a token with that value. */
-export const hardcodedColourSentence = (design: string, colour: string, token: string): string =>
-  `${clean(design)} hardcodes ${clean(colour)}; use var(${clean(token)}).`;
+/** A1, warning: a colour written out when the system has a token with that value. Two tokens with the same value read "var(--a) or var(--b)". */
+export const hardcodedColourSentence = (design: string, colour: string, token: string | readonly string[]): string =>
+  `${clean(design)} hardcodes ${clean(colour)}; use ${(typeof token === 'string' ? [token] : token).map((name) => `var(${clean(name)})`).join(' or ')}.`;
 
 const SCALE_NOUNS = { spacing: 'spacing', radius: 'radius', 'font-size': 'font size' } as const;
 

@@ -322,6 +322,32 @@ Overrides are never drift. They live in the design's own `tokens.css`, which is 
 Tweaks panel writes, so a tweak on a system token is an override. "A newer version of the system
 exists" is never a finding; the viewer's banner says that.
 
+### Fit against the system (A1, Phase 4)
+`src/service/check/system-fit.ts` reads each screen's own CSS (`<style>` blocks and `style=""`
+values) against the design's copy of the system and finds three things:
+
+- **A font the system doesn't have** (warning): "Home uses the font "Inter", which the system Acme
+  doesn't have." Only the first family of a `font-family` list counts. The system's families are its
+  font tokens, its type styles and its font files. Generic families (`sans-serif`, `system-ui`) and
+  `var()` are never reported.
+- **A colour a token already holds** (warning): "Home hardcodes #1f6feb; use var(--brand-500)." Hex
+  case and spaces inside `rgb()` don't matter, and the dark value of a token counts. When two tokens
+  have the same value both are named: "use var(--surface) or var(--paper)".
+- **Values off the scale** (note, one per kind per screen): "Home has 6 spacing values off the
+  system's scale, for example 13px." The kinds are spacing (margin, padding, gap), radius and font
+  size. `rem` counts as 16px; `0`, percentages, pills (999px and up) and `calc()` are left alone. A
+  scale needs at least two steps before anything can be off it.
+
+Overrides are never reported. A font, colour or length that the design's own `tokens.css` sets again
+on a token the system defines (a tweak, or "Reset to system" undone) is the user's choice, so a screen
+that uses it is left alone. Values defined in `tokens.css` itself are not looked at, only the screens.
+A design with no linked system, or that follows the project, is not checked this way. One run returns
+at most 30 findings, warnings first; each screen names at most 3 fonts and 5 colours.
+
+*Not in the report yet:* the checks and their sentences are built and tested, but the three finding
+codes (`system-font`, `system-colour-token`, `system-off-scale`) are added to the report's code table
+in a separate step, so nothing shows them until then. Remove this line when it lands.
+
 ## Checking a design system
 `dc check --system <id> [--area <area>] [--scheme <scheme>] [--json]` and `design_check { "system": "<id>" }` check one system in
 `<designs folder>/_systems/<id>`. The id must be a system id (never a path, never `none` or `ask`),
