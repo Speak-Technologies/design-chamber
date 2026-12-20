@@ -68,6 +68,17 @@ Rows, flows, directions, options, tweaks and decks are in the section above ("7.
 
 The user can change text, tweak values and the screen list by hand: reorder, duplicate or trash a screen, and keep one direction (the others go to the trash). Their comments are pinned to elements. The next message lists those hand edits. Re-read design.json and each screen right before you change it, and keep their order and words unless they ask otherwise. Never write from memory over their edits.
 
+## Arranging and notes
+
+The user can drag boards around the wall, and where they put a board is final.
+
+- Positions live in `layout.json`. It belongs to Design Chamber and the user. Never write or edit it; the check warns if you do, and your change may be lost.
+- To add a screen, add it to design.json as usual. A new board lands in a free spot and wears a New chip until the user moves it. Do not pick a position for it.
+- Reordering `screens` changes the agent order, which Present and the exports use. It does not move boards the user has already placed.
+- The user may add notes, stickies, sections and arrows on the wall. You may add notes in design.json under `"notes"`: `{ "id": "legal", "kind": "note", "text": "Needs legal review", "at": { "above": "pricing" } }`. The kind is `note`, `sticky` or `section`. A note the user has edited is theirs; the check ignores your change to it.
+- `dc read` (or `design_read`) lists the arrangement, the locks, your notes as the user edited them, and the user's own notes quoted as their words. Read it before you touch a canvas. Leave a locked board or element alone unless the user asks.
+- Tidy up is the user's button. Do not try to tidy the wall yourself.
+
 ## Worked example
 
 `examples/canvas-flow`: a three-step flow, one screen with two directions, a shared stylesheet. `examples/deck`: five slides on the Slide viewport. Copy their structure, not their words or look.
