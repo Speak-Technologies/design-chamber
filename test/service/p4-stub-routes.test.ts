@@ -244,15 +244,23 @@ test('whiteboard: every P4W route with a path parameter refuses an encoded separ
   assert.deepEqual(await snapshot(tmp.root), before);
 });
 
+// Routes WP-W1-B built (the board read, its chunks and the patch), each with its own tests in test/service/whiteboard/.
+const P4W_BUILT: ReadonlySet<RouteKey> = new Set<RouteKey>(['GET /whiteboards/:slug/board', 'GET /whiteboards/:slug/board/chunk', 'POST /whiteboards/:slug/board/patch']);
+
 test('whiteboard: with the token, every P4W stub answers 500 "Not built yet." on a whiteboard and writes nothing', async (t) => {
   const { tmp, call } = await serveBoard(t, { shipped: true });
   const before = await snapshot(tmp.root);
-  for (const key of P4W) {
+  for (const key of P4W.filter((route) => !P4W_BUILT.has(route))) {
     const answer = await call(key, boardSample);
     assert.equal(answer.status, 500, key);
     assert.deepEqual(await answer.json(), { error: 'internal', message: 'Not built yet.' }, key);
   }
   assert.equal(P4W_ROOT.length, 7);
+  assert.equal(P4W.length - P4W_BUILT.size, 21, '21 routes are still stubs: media (11), templates (3), imports (4), embeds (3)');
+  // The built ones answer for real, and an empty request to them writes nothing either.
+  assert.equal((await call('GET /whiteboards/:slug/board', boardSample)).status, 200);
+  assert.equal((await call('GET /whiteboards/:slug/board/chunk', boardSample)).status, 400);
+  assert.equal((await call('POST /whiteboards/:slug/board/patch', boardSample)).status, 400);
   assert.deepEqual(await snapshot(tmp.root), before);
 });
 

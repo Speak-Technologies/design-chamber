@@ -1,15 +1,19 @@
 // Whiteboard routes (documentation/specs/phase-4-whiteboard-technical.md §5 rows 1 to 3 and 22 to 24). The router
 // has already checked the bearer token and refused encoded separators and NUL in every path parameter.
 //
-// W-T0 stubs: each handler runs the whiteboard guard (`assertWhiteboard`: the slug pattern and containment, the
-// folder's classification, `assertKnownType`, then the type) and answers "Not built yet." until its slice
-// replaces it: WP-W1-B the board read, chunk and patch; W8 the embed routes. Nothing past the classification is
-// read and nothing is written.
+// Every handler starts with the whiteboard guard (`assertWhiteboard`: the slug pattern and containment, the folder's
+// classification, `assertKnownType`, then the type), so a page, a canvas, another type's item and a whiteboard in a
+// build that does not ship the type are refused before anything past the classification is read.
+//
+// Built (WP-W1-B): the board read, its chunks and the patch (src/service/whiteboard/board-store.ts: bounded reads,
+// no link followed, version first, compare-and-swap on the base hash). Still "Not built yet.": the embed routes (W8).
 
 import type { BoardPatchResponse, BoardReadResponse, OkResponse, RenderChunkResponse, RenderMeta } from '../../shared/api.ts';
+import { SHA256_PATTERN } from '../../shared/limits.ts';
 import { ensureArtifactStore, type KnownItem } from '../artifacts/store.ts';
 import type { ServiceContext } from '../context.ts';
 import { ApiError, type Router } from '../http.ts';
+import { ensureBoardStore } from '../whiteboard/board-store.ts';
 
 /** The sentence of a stub route; the same words every Phase 4 stub answers. */
 export const NOT_BUILT_YET = 'Not built yet.';
@@ -43,19 +47,26 @@ export const assertWhiteboard = async (ctx: ServiceContext, slug: string): Promi
  * - 'POST /whiteboards/:slug/embed/snapshot'
  */
 export function registerWhiteboardsRoutes(router: Router, ctx: ServiceContext): void {
-  router.on('GET /whiteboards/:slug/board', async ({ params }): Promise<BoardReadResponse> => {
-    await assertWhiteboard(ctx, params.slug);
-    return notBuilt();
+  router.on('GET /whiteboards/:slug/board', async ({ params, query }): Promise<BoardReadResponse> => {
+    const board = await assertWhiteboard(ctx, params.slug);
+    const fallback = query.get('fallback');
+    if (fallback !== null && fallback !== 'last-good') throw new ApiError('bad-request', 'The fallback can only be "last-good".');
+    return ensureBoardStore(ctx).read(board, { lastGood: fallback === 'last-good' });
   });
 
-  router.on('GET /whiteboards/:slug/board/chunk', async ({ params }): Promise<RenderChunkResponse> => {
-    await assertWhiteboard(ctx, params.slug);
-    return notBuilt();
+  router.on('GET /whiteboards/:slug/board/chunk', async ({ params, query }): Promise<RenderChunkResponse> => {
+    // The slug is guarded even though the key names the text: one board's chunk is never read through another's route.
+    const board = await assertWhiteboard(ctx, params.slug);
+    const key = query.get('key') ?? '';
+    if (!SHA256_PATTERN.test(key)) throw new ApiError('bad-request', 'That is not a board key.');
+    const rawN = query.get('n') ?? '';
+    if (!/^[0-9]{1,9}$/.test(rawN)) throw new ApiError('bad-request', 'That is not a chunk number.');
+    return ensureBoardStore(ctx).chunk(board, key, Number(rawN));
   });
 
-  router.on('POST /whiteboards/:slug/board/patch', async ({ params }): Promise<BoardPatchResponse> => {
-    await assertWhiteboard(ctx, params.slug);
-    return notBuilt();
+  router.on('POST /whiteboards/:slug/board/patch', async ({ params, body }): Promise<BoardPatchResponse> => {
+    const board = await assertWhiteboard(ctx, params.slug);
+    return ensureBoardStore(ctx).patch(board, body);
   });
 
   // W8, agent embeds: they stay unbuilt until the §15 check (owner decision Q-W2).
