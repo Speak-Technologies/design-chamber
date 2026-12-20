@@ -55,7 +55,8 @@ export const layoutFindings = (input: { design: DesignJson; file: LayoutFileText
   }
 
   for (const note of design.notes ?? []) {
-    if (layout.noteEdits?.[note.id] === undefined) continue;
+    // Own keys only: `constructor` is a valid note id, and a plain object answers it from its prototype.
+    if (layout.noteEdits === undefined || !Object.hasOwn(layout.noteEdits, note.id)) continue;
     findings.push({ code: 'note-edited', ...where, screen: null, params: { text: clip(oneLine(note.text), NOTE_TEXT_MAX) } });
   }
 

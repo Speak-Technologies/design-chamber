@@ -162,7 +162,8 @@ export const groupTagOf = (plan: WallPlan, rowId: string, screen: string): strin
 // ---- placement ----
 
 const boardOn = (layout: LayoutJson | null, key: string, wall: string): LayoutBoard | null => {
-  const board = layout?.boards?.[key];
+  const boards = layout?.boards ?? {};
+  const board = Object.hasOwn(boards, key) ? boards[key] : undefined;
   return board !== undefined && board.wall === wall ? board : null;
 };
 
@@ -341,7 +342,8 @@ const placeNotes = (input: PlaceInput, boards: readonly PlacedBoard[], heads: Re
   let columnY = boardBounds?.y ?? 0;
   const columnRight = (boardBounds?.x ?? 0) - WALL_GAP;
   for (const note of input.notes ?? []) {
-    const edit = edits[note.id];
+    // Own keys only: `constructor` is a valid note id, and a plain object answers it from its prototype.
+    const edit = Object.hasOwn(edits, note.id) ? edits[note.id] : undefined;
     if (edit?.deleted === true) continue;
     const size = NOTE_DEFAULT_SIZE[note.kind];
     let box: PlaceBox;

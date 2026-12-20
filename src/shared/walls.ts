@@ -69,7 +69,8 @@ export const resolveWalls = (design: DesignWalls, layout: LayoutJson | null): Wa
   const add = (id: string, name: string, source: ResolvedWall['source']): void => {
     if (seen.has(id)) return;
     seen.add(id);
-    const userName = names[id];
+    // Own keys only: `constructor` is a valid wall id, and a plain object answers it from its prototype.
+    const userName = Object.hasOwn(names, id) ? names[id] : undefined;
     listed.push({ id, name: userName ?? name, source });
     if (source === 'agent' && userName !== undefined && userName !== name) problems.push({ code: 'renamed-wall', wall: id, agentName: name, userName });
   };
@@ -94,8 +95,9 @@ export const resolveWalls = (design: DesignWalls, layout: LayoutJson | null): Wa
   const agentKnown = new Set((design.walls ?? []).map((wall) => wall.id));
 
   const own = new Map<string, string>();
+  const screenWall = layout?.screenWall ?? {};
   for (const screen of design.screens) {
-    const userWall = layout?.screenWall?.[screen.id];
+    const userWall = Object.hasOwn(screenWall, screen.id) ? screenWall[screen.id] : undefined;
     const agentWall = screen.wall;
     if (userWall !== undefined && known.has(userWall)) {
       own.set(screen.id, userWall);

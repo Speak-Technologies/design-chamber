@@ -86,6 +86,15 @@ test('the four layout findings, each one a valid stored finding', () => {
   assert.deepEqual(layoutFindings({ design: { ...agent, kind: 'page' }, file: { kind: 'text', text: '{' } }), []);
 });
 
+// QA PR 2 round 1: `constructor` is a valid note id; only an own `noteEdits` entry is an edit.
+test('a note called constructor is not edited unless the user edited it', () => {
+  const agent = design({ notes: [{ id: 'constructor', kind: 'note', text: 'Build?' }] });
+  const untouched = serializeLayout({ schema: LAYOUT_SCHEMA, noteEdits: {} });
+  assert.deepEqual(layoutFindings({ design: agent, file: { kind: 'text', text: untouched } }), []);
+  const edited = serializeLayout({ schema: LAYOUT_SCHEMA, noteEdits: { constructor: { text: 'Built' } } });
+  assert.deepEqual(layoutFindings({ design: agent, file: { kind: 'text', text: edited } }).map((one) => one.code), ['note-edited']);
+});
+
 test('the static check reads layout.json and hands the layout on', async (t) => {
   const tmp = await useTmpRoot(t);
   const dir = tmp.at('demo');

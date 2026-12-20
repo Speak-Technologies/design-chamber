@@ -218,3 +218,17 @@ test('arrangedOrder reads left to right, top to bottom', () => {
   const moved = placeBoards(inputOf(layout({ boards: { [boardKeyOf('about', 'laptop')]: { wall: 'main', x: -20000, y: -20000 }, [boardKeyOf('home', 'laptop')]: { wall: 'main', x: -10000, y: -20000 }, [boardKeyOf('home', 'phone')]: { wall: 'main', x: -10000, y: 50000 } } })));
   assert.deepEqual(arrangedOrder(moved).slice(0, 2), ['about', 'home']);
 });
+
+// QA PR 2 round 1: `constructor` is a valid note id and `noteEdits` is a plain object, so only an own entry is an edit.
+test('rule 5: an agent note called constructor or toString is not edited by the prototype', () => {
+  const notes: AgentNote[] = ['constructor', 'toString', 'valueOf', '__proto__'].map((id) => ({ id, kind: 'note', text: `Note ${id}` }));
+  for (const stored of [null, layout({}), layout({ noteEdits: {} })]) {
+    const placement = placeBoards(inputOf(stored, notes));
+    assert.deepEqual(
+      placement.notes.map((note) => ({ id: note.id, edited: note.edited, text: 'text' in note ? note.text : null })),
+      notes.map((note) => ({ id: note.id, edited: false, text: note.text })),
+    );
+  }
+  const edited = placeBoards(inputOf(layout({ noteEdits: { constructor: { text: 'Mine' } } }), notes));
+  assert.deepEqual(edited.notes.map((note) => note.edited), [true, false, false, false]);
+});

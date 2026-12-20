@@ -84,3 +84,24 @@ test(`caps: ${WALLS_MAX} walls, ${SCREENS_PER_WALL_MAX} screens on one wall`, ()
   assert.deepEqual([...full.hidden], [`s${SCREENS_PER_WALL_MAX}`, `s${SCREENS_PER_WALL_MAX + 1}`]);
   assert.deepEqual(full.problems, [{ code: 'wall-full', wall: 'main', hidden: [...full.hidden] }]);
 });
+
+// QA PR 2 round 1: `constructor` is a valid wall and screen id, and the layout's records are plain objects, so a
+// lookup must read own keys only. Ids that cannot come out of a parsed file (`toString`, `__proto__`) are given
+// straight to the function too.
+test('a wall or screen named like an Object property is plain data', () => {
+  const ids = ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__'];
+  const walls = ids.map((id, index) => ({ id, name: `Wall ${index}` }));
+  const screens = ids.map((id) => screen(id, { wall: id }));
+  for (const stored of [null, layout({}), layout({ walls: { names: {} }, screenWall: {} })]) {
+    const resolved = resolveWalls(design(screens, walls), stored);
+    assert.deepEqual(resolved.walls, walls.map((wall) => ({ ...wall, source: 'agent' })));
+    assert.deepEqual([...resolved.wallOf], ids.map((id) => [id, id]));
+    assert.deepEqual(resolved.problems, []);
+    assert.equal(findWall(resolved, 'constructor').name, 'Wall 0');
+    assert.equal(findWall(resolved, 'Wall 1').id, 'toString');
+  }
+  // The user's own entries under those ids still win.
+  const renamed = resolveWalls(design(screens, walls), layout({ walls: { names: { constructor: 'Build' } }, screenWall: { constructor: 'toString' } }));
+  assert.equal(findWall(renamed, 'constructor').name, 'Build');
+  assert.equal(renamed.wallOf.get('constructor'), 'toString');
+});
