@@ -353,3 +353,21 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found in QA of W1-C round 2 as an FYI; the caller already resolves the path with `resolvePlainTarget` and the bytes must still look like a picture
 **Fix prompt:**
 > In `src/service/whiteboard/check.ts` `readSmallFile` (and `headOf`, which opens the same way), open with `constants.O_RDONLY | constants.O_NOFOLLOW` from `node:fs` (on Windows `O_NOFOLLOW` is undefined: use `constants.O_NOFOLLOW ?? 0`), then take the size and `isFile()` from `handle.stat()` on the open handle instead of `lstat` on the name, and read from that handle. Test in `test/service/whiteboard/check.test.ts`: a symlinked `assets/x.png` pointing outside the folder is never inlined (skip on Windows). Gates: `npm run typecheck`, `node --test test/service/whiteboard/check.test.ts`.
+
+### KI-85: A disk read or write error while a board is saved reaches the editor as a raw error, not a sentence
+🟣 Minor · found 2026-12-20 · `src/service/whiteboard/board-store.ts` (`writeFailure`) · owner: backend-developer
+**What:** when the write of `board.json` fails with an I/O error (`EIO`), the error is rethrown as it is. The save answers 500 with the system's own text instead of a plain sentence, where a full disk or a read-only folder already gets one.
+**Who:** anyone saving a board on a failing disk or a network folder that drops · **Seen:** a save that fails with a message nobody wrote for a person
+**Happens:** only when the disk reports an I/O error mid-write · rare · **Effect:** the change stays pending in the editor and is tried again; nothing is lost, the message is just unhelpful
+**Why not fixed now:** found by QA of the W1 fix pass as log only; the file itself stays whole (temp file, then rename)
+**Fix prompt:**
+> In `src/service/whiteboard/board-store.ts` `writeFailure`, map `EIO` (and any other errno it does not name: check `codeOf(error)` is a string) to an `ApiError('invalid', ...)` with a plain sentence such as "Design Chamber couldn't save the board because the disk reported an error. Check the folder and try again.", next to the existing full-disk and read-only cases. Keep non-errno errors rethrown. Test in `test/service/whiteboard/patch.test.ts` beside the existing write-failure cases: a write that fails with `EIO` answers that sentence with status 422 and leaves `board.json` byte for byte the same. Gates: `npm run typecheck`, `node --test test/service/whiteboard/patch.test.ts`, `node --test test/copy-no-em-dash.test.ts`.
+
+### KI-86: A thumbnail temp file left by a crash is never removed
+🟣 Minor · found 2026-12-20 · `src/service/thumbnails.ts` (`publish`, `capture`) · owner: backend-developer
+**What:** a thumbnail is saved as a temp file (`.thumb.<time>.<random>.<name>.tmp` in an item's `.chamber/`, `.thumb.<time>.png` in a design folder) and then renamed. If the service is killed between the two steps the temp file stays, and nothing sweeps it later (old work folders are swept, these files are not).
+**Who:** anyone whose OpenChamber is killed mid-capture · **Seen:** silent
+**Happens:** only on a kill between a write and a rename · rare · **Effect:** a stray file of a few kilobytes per crash; it is ignored by the watcher, versions and exports
+**Why not fixed now:** found by QA of the W1 fix pass as log only; no user-visible effect
+**Fix prompt:**
+> In `src/service/thumbnails.ts`, add a sweep beside `removeStaleWorkDirs`: before a capture, remove plain files (never a link or a folder: `lstat`) older than `STALE_WORK_MS` whose names match `/^\.thumb\.\d+\.([0-9a-f]+\.)?[\w.]+\.tmp$/` in an item's `.chamber/`, and `/^\.thumb\.\d+\.png$/` in a design folder. Call it from `captureItem` (after the `.chamber` check) and `capture`. Tests in `test/service/whiteboard/thumbnail.test.ts` (fake browser) and `test/service/render/thumbnails.test.ts`: an old temp file is gone after a capture, a fresh one and a link with a matching name are left alone. Gates: `npm run typecheck`, `node --test test/service/whiteboard/thumbnail.test.ts test/service/render/thumbnails.test.ts`.

@@ -190,6 +190,15 @@ picture, or answers "Design Chamber couldn't draw this item's picture." if it ne
 Without a browser it is "unavailable", like a design. A build that does not ship whiteboards
 answers "made with a newer Design Chamber" here too and draws nothing.
 
+Nothing is written or read through a link. If the board's `.chamber` is a link (to a folder outside
+the designs folder, or to another item) or is not a folder, no browser starts and the answer is
+"Design Chamber could not create a work folder for the thumbnail."; a `thumb.png` or `thumb.json`
+that is a link is never shown, and the next picture replaces the link itself, not the file it points
+at. If the picture can't be saved (the disk is full, `thumb.png` is a folder) the answer is "Design
+Chamber could not save the thumbnail.", said once: it is tried again on a refresh or when the board
+changes, not on every ask. A browser that does not stop when told to is killed two seconds later, so
+one stuck capture never holds up the others and no browser is left running after the service ends.
+
 **The card.** The library card shows the number of board pages and items. A board over 1 MB is
 not read again for every card: the service keeps the counts in `.chamber/board-facts.json` and
 uses them only while the file's size and time still match.

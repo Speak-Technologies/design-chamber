@@ -3,8 +3,8 @@
 // whiteboard, the thumbnail routes answer the newer-type 409 and nothing is drawn or written.
 
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
-import { readdir, rm, stat } from 'node:fs/promises';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { chmod, mkdir, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 
@@ -46,7 +46,13 @@ const outsideChamber = async (dir: string): Promise<string[]> => {
   return out.sort();
 };
 
-const thumbsFor = async (t: TestContext, rig: BoardRig, browser: () => BrowserResolution, itemOf?: (slug: string) => Promise<ItemOf>): Promise<{ thumbs: ThumbnailServiceFull; osTmp: string }> => {
+const thumbsFor = async (
+  t: TestContext,
+  rig: BoardRig,
+  browser: () => BrowserResolution,
+  itemOf?: (slug: string) => Promise<ItemOf>,
+  timing: { captureTimeoutMs?: number; killGraceMs?: number } = {},
+): Promise<{ thumbs: ThumbnailServiceFull; osTmp: string }> => {
   const osTmp = await useTmpRoot(t, 'dc-thumb-os-');
   const thumbs = createThumbnailService({
     store: rig.ctx.store,
@@ -60,8 +66,78 @@ const thumbsFor = async (t: TestContext, rig: BoardRig, browser: () => BrowserRe
     tmpdir: () => osTmp.root,
     platform: 'linux',
     isRoot: () => false,
+    ...timing,
   });
   return { thumbs, osTmp: osTmp.root };
+};
+
+/** How many thumbnail jobs have told the hub they finished. */
+const thumbEvents = (rig: BoardRig): number => rig.events.filter((event) => event.kind === 'thumb' && event.slug === SLUG).length;
+const waitThumb = async (rig: BoardRig, after: number): Promise<void> => {
+  const deadline = Date.now() + 30_000;
+  while (thumbEvents(rig) <= after) {
+    if (Date.now() > deadline) throw new Error('no thumbnail job finished');
+    await sleep(50);
+  }
+};
+
+/** The fake browser scripts are run by their first line, which Windows does not do; links need rights there too. */
+const POSIX_ONLY = process.platform === 'win32' ? { skip: 'needs a script run by its first line and symlinks' } : {};
+
+/**
+ * A stand-in browser: a script that notes each start (its pid, one per line, in `runs`) and then does `body`. `shoot()`
+ * in the body writes a PNG header of the window's size to the `--screenshot` path, which is all the service reads.
+ */
+const fakeBrowser = async (t: TestContext, body = 'shoot();'): Promise<{ path: string; runs: () => number[] }> => {
+  const tmp = await useTmpRoot(t, 'dc-fake-browser-');
+  const log = path.join(tmp.root, 'runs.log');
+  const file = path.join(tmp.root, 'browser');
+  await writeFile(
+    file,
+    `#!${process.execPath}
+const fs = require('node:fs');
+const arg = (name) => (process.argv.find((each) => each.startsWith(name)) ?? '').slice(name.length);
+fs.appendFileSync(${JSON.stringify(log)}, process.pid + '\\n');
+const shoot = () => {
+  const [width, height] = arg('--window-size=').split(',').map(Number);
+  const png = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png);
+  png.writeUInt32BE(13, 8);
+  png.write('IHDR', 12, 'latin1');
+  png.writeUInt32BE(width, 16);
+  png.writeUInt32BE(height, 20);
+  fs.writeFileSync(arg('--screenshot='), png);
+};
+${body}
+`,
+  );
+  await chmod(file, 0o755);
+  return { path: file, runs: () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).map(Number) : []) };
+};
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Every file under a folder with its bytes: what a refused write must leave exactly as it was. */
+const snapshot = async (dir: string): Promise<Record<string, string>> => {
+  const out: Record<string, string> = {};
+  const walk = async (rel: string): Promise<void> => {
+    for (const entry of await readdir(path.join(dir, rel), { withFileTypes: true })) {
+      const name = rel === '' ? entry.name : `${rel}/${entry.name}`;
+      if (entry.isDirectory()) {
+        out[`${name}/`] = '';
+        await walk(name);
+      } else out[name] = readFileSync(path.join(dir, name)).toString('base64');
+    }
+  };
+  await walk('');
+  return out;
 };
 
 const settle = async (thumbs: ThumbnailServiceFull, slug: string, timeoutMs = 30_000): Promise<ThumbnailResponse> => {
@@ -164,7 +240,210 @@ describe('whiteboard thumbnail: what the queue does with a render', () => {
   });
 });
 
+const WORK_FOLDER_SENTENCE = 'Design Chamber could not create a work folder for the thumbnail.';
+const HEAD_DOC = '<!doctype html><html><head><title>x</title></head><body></body></html>';
+
+describe('whiteboard thumbnail: nothing is written or read through a link', POSIX_ONLY, () => {
+  const fakeItem = (rig: BoardRig, render: (dir: string, signal: AbortSignal) => Promise<{ html: string; width: number; height: number }>) => async (): Promise<ItemOf> => ({ as: 'artifact', thumbnail: 'render-trusted', dir: rig.dir, render });
+
+  test('the fake browser alone: a picture in .chamber/, as the real one leaves it', async (t) => {
+    const rig = await setupBoard(t);
+    const browser = await fakeBrowser(t);
+    const { thumbs } = await thumbsFor(t, rig, () => ({ path: browser.path, source: 'setting' }));
+    const got = await settle(thumbs, SLUG);
+    assert.equal(got.state, 'ready', got.message);
+    assert.equal(browser.runs().length, 1);
+    assert.ok(lstatSync(path.join(rig.dir, ITEM_THUMB_FILE)).isFile());
+    assert.deepEqual((await readdir(path.join(rig.dir, '.chamber'))).filter((name) => name.includes('.tmp') || name.startsWith('dc-thumb-')), []);
+  });
+
+  test('.chamber linked to a folder outside the designs root: failed, the browser never started, the folder untouched', async (t) => {
+    const rig = await setupBoard(t);
+    const outside = await useTmpRoot(t, 'dc-outside-');
+    await writeFile(path.join(outside.root, 'keep.txt'), 'ORIGINAL');
+    const before = await snapshot(outside.root);
+    await rm(path.join(rig.dir, '.chamber'), { recursive: true, force: true });
+    await symlink(outside.root, path.join(rig.dir, '.chamber'));
+    const browser = await fakeBrowser(t);
+    const { thumbs } = await thumbsFor(t, rig, () => ({ path: browser.path, source: 'setting' }));
+    const got = await settle(thumbs, SLUG);
+    assert.equal(got.state, 'failed');
+    assert.equal(got.message, WORK_FOLDER_SENTENCE);
+    assert.deepEqual(await snapshot(outside.root), before);
+    assert.deepEqual(browser.runs(), []);
+    assert.ok(lstatSync(path.join(rig.dir, '.chamber')).isSymbolicLink(), 'the link is left for the user to see');
+    // Asked again: the same answer, still nothing written.
+    assert.equal((await thumbs.get(SLUG)).state, 'failed');
+    await sleep(300);
+    assert.deepEqual(await snapshot(outside.root), before);
+  });
+
+  test('.chamber linked to another item, or a plain file: failed, the other item byte for byte the same', async (t) => {
+    const rig = await setupBoard(t);
+    const victim = await rig.tmp.writeDesign('victim', { 'artifact.json': { schema: 'design-chamber/artifact@1', type: 'whiteboard', title: 'Victim' }, 'board.json': BOARD_TEXT });
+    const before = await snapshot(victim);
+    await rm(path.join(rig.dir, '.chamber'), { recursive: true, force: true });
+    await symlink(victim, path.join(rig.dir, '.chamber'));
+    const browser = await fakeBrowser(t);
+    const { thumbs } = await thumbsFor(t, rig, () => ({ path: browser.path, source: 'setting' }));
+    const got = await settle(thumbs, SLUG);
+    assert.equal(got.state, 'failed');
+    assert.equal(got.message, WORK_FOLDER_SENTENCE);
+    assert.deepEqual(await snapshot(victim), before);
+    assert.deepEqual(browser.runs(), []);
+
+    const plain = await setupBoard(t);
+    await rm(path.join(plain.dir, '.chamber'), { recursive: true, force: true });
+    await writeFile(path.join(plain.dir, '.chamber'), 'a file');
+    const second = await thumbsFor(t, plain, () => ({ path: browser.path, source: 'setting' }));
+    const refused = await settle(second.thumbs, SLUG);
+    assert.equal(refused.state, 'failed');
+    assert.equal(refused.message, WORK_FOLDER_SENTENCE);
+    assert.equal(readFileSync(path.join(plain.dir, '.chamber'), 'utf8'), 'a file');
+    assert.deepEqual(browser.runs(), []);
+  });
+
+  test('a linked thumb.png or thumb.json is never served, and the capture replaces the link, not what it points at', async (t) => {
+    for (const linked of ['png', 'json', 'both'] as const) {
+      const rig = await setupBoard(t);
+      const outside = await useTmpRoot(t, 'dc-outside-');
+      const browser = await fakeBrowser(t);
+      // A real picture and its key outside the root, as another item's `.chamber/` would hold them.
+      const secretPng = Buffer.alloc(33);
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(secretPng);
+      secretPng.writeUInt32BE(77, 16);
+      secretPng.writeUInt32BE(77, 20);
+      const secretMeta = JSON.stringify({ key: 'k', createdAt: 'x', viewport: 'thumb', scheme: 'light' });
+      await writeFile(path.join(outside.root, 'secret.png'), secretPng);
+      await writeFile(path.join(outside.root, 'secret.json'), secretMeta);
+      const before = await snapshot(outside.root);
+      await mkdir(path.join(rig.dir, '.chamber'), { recursive: true });
+      if (linked === 'json') await writeFile(path.join(rig.dir, ITEM_THUMB_FILE), secretPng);
+      else await symlink(path.join(outside.root, 'secret.png'), path.join(rig.dir, ITEM_THUMB_FILE));
+      if (linked === 'png') await writeFile(path.join(rig.dir, '.chamber', 'thumb.json'), secretMeta);
+      else await symlink(path.join(outside.root, 'secret.json'), path.join(rig.dir, '.chamber', 'thumb.json'));
+      const { thumbs } = await thumbsFor(t, rig, () => ({ path: browser.path, source: 'setting' }), fakeItem(rig, async () => ({ html: HEAD_DOC, width: 200, height: 100 })));
+      assert.notEqual(thumbs.peek(SLUG).key, 'k', `${linked}: the list is not told a key read through a link`);
+      const first = await thumbs.get(SLUG);
+      assert.equal(first.state, 'pending', `${linked}: not served`);
+      const got = await settle(thumbs, SLUG);
+      assert.equal(got.state, 'ready', got.message);
+      assert.deepEqual([got.width, got.height], [200, 100], 'the picture taken now, not the linked one');
+      assert.deepEqual(await snapshot(outside.root), before, linked);
+      assert.ok(lstatSync(path.join(rig.dir, ITEM_THUMB_FILE)).isFile() && lstatSync(path.join(rig.dir, '.chamber', 'thumb.json')).isFile(), 'plain files now');
+    }
+  });
+
+  test('thumb.png is a folder: failed once with a sentence, and asking again starts no second browser', async (t) => {
+    const rig = await setupBoard(t);
+    await mkdir(path.join(rig.dir, ITEM_THUMB_FILE), { recursive: true });
+    const browser = await fakeBrowser(t);
+    const { thumbs } = await thumbsFor(t, rig, () => ({ path: browser.path, source: 'setting' }));
+    const seen = thumbEvents(rig);
+    const got = await settle(thumbs, SLUG);
+    assert.equal(got.state, 'failed');
+    assert.equal(got.message, 'Design Chamber could not save the thumbnail.');
+    assert.ok(thumbEvents(rig) > seen, 'the list is told');
+    for (let i = 0; i < 10; i += 1) {
+      assert.equal((await thumbs.get(SLUG)).state, 'failed');
+      await sleep(50);
+    }
+    assert.equal(browser.runs().length, 1);
+    assert.deepEqual((await readdir(path.join(rig.dir, '.chamber'))).filter((name) => name !== 'thumb.png' && name !== 'facts.json' && name !== 'artifact-state.json' && name !== 'board-facts.json'), [], 'no temp file or work folder left');
+    // A refresh tries again.
+    assert.deepEqual(await thumbs.refresh(SLUG), { state: 'pending' });
+    await waitThumb(rig, thumbEvents(rig));
+    assert.equal(browser.runs().length, 2);
+  });
+});
+
+describe('whiteboard thumbnail: the rules a capture keeps', POSIX_ONLY, () => {
+  const fakeItem = (rig: BoardRig, render: (dir: string, signal: AbortSignal) => Promise<{ html: string; width: number; height: number }>) => async (): Promise<ItemOf> => ({ as: 'artifact', thumbnail: 'render-trusted', dir: rig.dir, render });
+
+  test('a render 9,000 tall gives a picture 400 tall; a tiny one is not smaller than 16', async (t) => {
+    const browser = await fakeBrowser(t);
+    for (const [given, taken] of [[{ width: 200, height: 9_000 }, { width: 200, height: ITEM_THUMB_HEIGHT_MAX }], [{ width: 3, height: 2 }, { width: 16, height: 16 }]] as const) {
+      const rig = await setupBoard(t);
+      const { thumbs } = await thumbsFor(t, rig, () => ({ path: browser.path, source: 'setting' }), fakeItem(rig, async () => ({ html: HEAD_DOC, ...given })));
+      const got = await settle(thumbs, SLUG);
+      assert.equal(got.state, 'ready', got.message);
+      assert.deepEqual({ width: got.width, height: got.height }, taken);
+      assert.deepEqual(pngSize(readFileSync(path.join(rig.dir, ITEM_THUMB_FILE))), taken);
+    }
+  });
+
+  test('a change to the text alone, with the size the same, is a new key and a new picture', async (t) => {
+    const rig = await setupBoard(t);
+    const browser = await fakeBrowser(t);
+    const { thumbs } = await thumbsFor(t, rig, () => ({ path: browser.path, source: 'setting' }));
+    const item = await thumbnailItemOf(rig.ctx)(SLUG);
+    assert.ok(item.as === 'artifact' && item.render !== undefined);
+    const drawn = await item.render(rig.dir, new AbortController().signal);
+    const first = await settle(thumbs, SLUG);
+    assert.equal(first.state, 'ready', first.message);
+
+    await rig.tmp.write(`${SLUG}/board.json`, BOARD_TEXT.replace('"Pricing"', '"Costing"'));
+    const redrawn = await item.render(rig.dir, new AbortController().signal);
+    assert.deepEqual([redrawn.width, redrawn.height], [drawn.width, drawn.height], 'the size did not change');
+    assert.notEqual(redrawn.html, drawn.html);
+    const seen = thumbEvents(rig);
+    await thumbs.refresh(SLUG);
+    await waitThumb(rig, seen);
+    const second = await thumbs.get(SLUG);
+    assert.equal(second.state, 'ready', second.message);
+    assert.notEqual(second.key, first.key);
+    assert.equal(browser.runs().length, 2);
+  });
+
+  test('a browser that ignores the stop signal is killed: the queue moves on, and none is left after the service ends', { timeout: 30_000 }, async (t) => {
+    const hung = await fakeBrowser(t, "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);");
+    const rig = await setupBoard(t);
+    const { thumbs } = await thumbsFor(t, rig, () => ({ path: hung.path, source: 'setting' }), fakeItem(rig, async () => ({ html: HEAD_DOC, width: 200, height: 100 })), { captureTimeoutMs: 400, killGraceMs: 200 });
+    const started = Date.now();
+    const got = await settle(thumbs, SLUG, 10_000);
+    assert.equal(got.state, 'failed');
+    assert.equal(got.message, 'The browser took too long to render this thumbnail.');
+    assert.ok(Date.now() - started < 5_000, 'the queue was not held');
+    const [pid] = hung.runs();
+    assert.ok(pid !== undefined && !alive(pid), 'the browser is gone');
+    assert.deepEqual((await readdir(path.join(rig.dir, '.chamber'))).filter((name) => name.startsWith('dc-thumb-')), []);
+
+    // The service ends while a browser that will not stop is running.
+    const other = await setupBoard(t);
+    const second = await thumbsFor(t, other, () => ({ path: hung.path, source: 'setting' }), fakeItem(other, async () => ({ html: HEAD_DOC, width: 200, height: 100 })), { captureTimeoutMs: 60_000, killGraceMs: 200 });
+    assert.equal((await second.thumbs.get(SLUG)).state, 'pending');
+    const deadline = Date.now() + 10_000;
+    while (hung.runs().length < 2 && Date.now() < deadline) await sleep(50);
+    const orphan = hung.runs()[1];
+    assert.ok(orphan !== undefined && alive(orphan));
+    await sleep(200); // the script has set its signal handler
+    await other.ctx.dispose();
+    const gone = Date.now() + 5_000;
+    while (alive(orphan) && Date.now() < gone) await sleep(50);
+    assert.ok(!alive(orphan), 'no browser outlives the service');
+  });
+});
+
 describe('whiteboard thumbnail with the real browser', () => {
+  test('a document whose script would paint is pictured as if it had none: the capture carries the no-script policy', { timeout: 90_000 }, async (t) => {
+    const chrome = chromeOrSkip(t);
+    if (!chrome) return;
+    const doc = (body: string): string => `<!doctype html><html><head><style>body{margin:0;background:#fff}</style></head><body>${body}</body></html>`;
+    const red = '<div style="width:200px;height:200px;background:#f00"></div>';
+    const shot = async (html: string): Promise<string> => {
+      const rig = await setupBoard(t);
+      const { thumbs } = await thumbsFor(t, rig, () => ({ path: chrome, source: 'detected' }), async () => ({ as: 'artifact', thumbnail: 'render-trusted', dir: rig.dir, render: async () => ({ html, width: 200, height: 200 }) }));
+      const got = await settle(thumbs, SLUG);
+      assert.equal(got.state, 'ready', got.message);
+      return got.png ?? '';
+    };
+    const blank = await shot(doc(''));
+    assert.notEqual(await shot(doc(red)), blank, 'the picture shows what is drawn');
+    assert.equal(await shot(doc(`<script>document.body.innerHTML = '${red}'</script>`)), blank, 'a script does not run');
+    assert.equal(await shot(doc(`<svg width="0" height="0" onload="document.body.innerHTML = '${red.replace(/"/g, '&quot;')}'"></svg>`)), blank, 'nor an event handler');
+  });
+
+
   test('page 1 drawn into .chamber/thumb.png at the render size, kept while the board draws the same, redrawn when it changes', { timeout: 90_000 }, async (t) => {
     const chrome = chromeOrSkip(t);
     if (!chrome) return;
@@ -190,18 +469,10 @@ describe('whiteboard thumbnail with the real browser', () => {
 
     // The same board again (a save that changed nothing drawn): the job runs, the key is the same and the picture is not
     // taken again.
-    const thumbEvents = (): number => rig.events.filter((event) => event.kind === 'thumb' && event.slug === SLUG).length;
-    const waitThumb = async (after: number): Promise<void> => {
-      const deadline = Date.now() + 30_000;
-      while (thumbEvents() <= after) {
-        if (Date.now() > deadline) throw new Error('no thumbnail job finished');
-        await sleep(50);
-      }
-    };
     const taken = (await stat(path.join(rig.dir, ITEM_THUMB_FILE))).mtimeMs;
-    let seen = thumbEvents();
+    let seen = thumbEvents(rig);
     await thumbs.refresh(SLUG);
-    await waitThumb(seen);
+    await waitThumb(rig, seen);
     const again = await thumbs.get(SLUG);
     assert.equal(again.state, 'ready');
     assert.equal(again.key, ready.key);
@@ -209,9 +480,9 @@ describe('whiteboard thumbnail with the real browser', () => {
 
     // A change to the board: after the debounce, a new key and a new picture.
     await rig.tmp.write(`${SLUG}/board.json`, BOARD_TEXT.replace('"Pricing"', '"Pricing tiers, with a much longer note"').replace('"w":800,"h":600', '"w":1600,"h":600'));
-    seen = thumbEvents();
+    seen = thumbEvents(rig);
     rig.ctx.hub.emit({ slug: SLUG, kind: 'files', files: ['board.json'] });
-    await waitThumb(seen);
+    await waitThumb(rig, seen);
     const renewed = await thumbs.get(SLUG);
     assert.equal(renewed.state, 'ready');
     assert.notEqual(renewed.key, ready.key);
@@ -221,6 +492,8 @@ describe('whiteboard thumbnail with the real browser', () => {
     // The picture removed from disk: drawn again, not pending for ever.
     await rm(path.join(rig.dir, ITEM_THUMB_FILE));
     assert.equal((await thumbs.get(SLUG)).state, 'pending');
-    assert.equal((await settle(thumbs, SLUG)).key, renewed.key);
+    const back = await settle(thumbs, SLUG);
+    assert.equal(back.state, 'ready', back.message);
+    assert.equal(back.key, renewed.key);
   });
 });

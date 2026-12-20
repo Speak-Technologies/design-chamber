@@ -21,9 +21,9 @@
 // Only a shipped type has an adapter (`assertKnownType`), so in a build where the type is not shipped nothing changes.
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -94,6 +94,10 @@ export type ThumbnailDeps = {
   platform?: NodeJS.Platform;
   /** Injectable for tests: whether the service runs as root (Linux containers). */
   isRoot?: () => boolean;
+  /** Injectable for tests: how long one browser run may take (`THUMB_TIMEOUT_MS`). */
+  captureTimeoutMs?: number;
+  /** Injectable for tests: how long a browser told to stop is given before it is killed (`THUMB_KILL_GRACE_MS`). */
+  killGraceMs?: number;
   /**
    * Phase 4 §A.4 Thumbnails: what a slug is before anything is read. A page or canvas goes through today's pipeline;
    * an item of a new type answers its type's thumbnail kind; an unknown item throws its 409, no folder its 404.
@@ -107,6 +111,11 @@ type ArtifactThumbnail = 'render-html' | 'render-trusted' | 'plate' | 'none';
 export type TrustedRender = (dir: string, signal: AbortSignal) => Promise<{ html: string; width: number; height: number }>;
 export type ItemOf = { as: 'design' } | { as: 'artifact'; thumbnail: ArtifactThumbnail; dir: string; render?: TrustedRender };
 
+/** How long a browser told to stop is given before it is killed outright (one that ignores the signal never ends). */
+export const THUMB_KILL_GRACE_MS = 2_000;
+
+const WORK_FOLDER_FAILED = 'Design Chamber could not create a work folder for the thumbnail.';
+const SAVE_FAILED = 'Design Chamber could not save the thumbnail.';
 const NO_BROWSER_MESSAGE = 'No Chrome, Edge or Chromium browser was found; the list shows live previews instead.';
 const ITEM_RENDER_FAILED = "Design Chamber couldn't draw this item's picture.";
 
@@ -249,6 +258,8 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
   const tmp = deps.tmpdir ?? (() => os.tmpdir());
   const platform = deps.platform ?? process.platform;
   const isRoot = deps.isRoot ?? (() => process.getuid?.() === 0);
+  const captureTimeoutMs = deps.captureTimeoutMs ?? THUMB_TIMEOUT_MS;
+  const killGraceMs = deps.killGraceMs ?? THUMB_KILL_GRACE_MS;
 
   // Browser probe cache (peek is synchronous and runs per list row).
   let browserCache: { at: number; resolution: BrowserResolution } | null = null;
@@ -316,10 +327,10 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     return text === null ? null : parseThumbMeta(text);
   };
 
-  const readyResponse = async (slug: string, designDir: string, key: string, pngRel: string = THUMB_FILE): Promise<ThumbnailResponse | null> => {
+  const readyResponse = async (slug: string, designDir: string, key: string): Promise<ThumbnailResponse | null> => {
     const meta = await readMeta(designDir);
     if (meta?.key !== key) return null;
-    const png = await readFile(path.join(designDir, pngRel)).catch(() => null);
+    const png = await readFile(path.join(designDir, THUMB_FILE)).catch(() => null);
     if (png === null) return null;
     const size = pngSize(png);
     if (size === null) return null;
@@ -327,7 +338,64 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     return { state: 'ready', key, png: png.toString('base64'), width: size.width, height: size.height };
   };
 
-  /** One headless run, killed after `THUMB_TIMEOUT_MS`. */
+  /**
+   * A new-type item's `.chamber/`, as the service may use it: 'folder', 'absent', or 'refused' when it is a link or not
+   * a folder. The agent can put a link there, to a folder outside the designs root or to another item, and nothing is
+   * read or written through it (as `writeArtifactState` and the board's facts refuse it).
+   */
+  const itemChamber = async (dir: string): Promise<'folder' | 'absent' | 'refused'> => {
+    const info = await lstat(path.join(dir, '.chamber')).catch(() => null);
+    if (info === null) return 'absent';
+    return info.isDirectory() && !info.isSymbolicLink() ? 'folder' : 'refused';
+  };
+
+  /** A file in an item's `.chamber/`, only when both are what the service made: a real folder and a plain file. */
+  const readItemFile = async (dir: string, rel: string): Promise<Buffer | null> => {
+    if ((await itemChamber(dir)) !== 'folder') return null;
+    const file = path.join(dir, rel);
+    const info = await lstat(file).catch(() => null);
+    if (info === null || !info.isFile()) return null;
+    return readFile(file).catch(() => null);
+  };
+
+  const readItemMeta = async (dir: string): Promise<ThumbMeta | null> => {
+    const bytes = await readItemFile(dir, THUMB_META_FILE);
+    return bytes === null ? null : parseThumbMeta(bytes.toString('utf8'));
+  };
+
+  /** The picture of a new-type item when it is on disk under `key`, never through a link. */
+  const itemReadyResponse = async (slug: string, dir: string, key: string): Promise<ThumbnailResponse | null> => {
+    const meta = await readItemMeta(dir);
+    if (meta?.key !== key) return null;
+    const png = await readItemFile(dir, ITEM_THUMB_FILE);
+    const size = png === null ? null : pngSize(png);
+    if (png === null || size === null) return null;
+    memory.set(slug, { state: 'ready', key, ...size });
+    return { state: 'ready', key, png: png.toString('base64'), width: size.width, height: size.height };
+  };
+
+  /** Tells a browser to stop, and kills it when it has not gone after the grace. Resolves when it is gone. */
+  const stopBrowser = (child: ChildProcess): Promise<void> =>
+    new Promise<void>((resolve) => {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        resolve();
+        return;
+      }
+      const hard = setTimeout(() => {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // Already gone.
+        }
+      }, killGraceMs);
+      child.once('exit', () => {
+        clearTimeout(hard);
+        resolve();
+      });
+      child.kill();
+    });
+
+  /** One headless run, stopped after `THUMB_TIMEOUT_MS` and killed when it does not stop. */
   const runBrowser = (slug: string, browserPath: string, args: string[]): Promise<{ code: number | null; timedOut: boolean }> =>
     new Promise<{ code: number | null; timedOut: boolean }>((resolve) => {
       const child = spawn(browserPath, args, { stdio: 'ignore' });
@@ -335,8 +403,8 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       let timedOut = false;
       const timer = setTimeout(() => {
         timedOut = true;
-        child.kill();
-      }, THUMB_TIMEOUT_MS);
+        void stopBrowser(child);
+      }, captureTimeoutMs);
       child.on('error', (error) => {
         clearTimeout(timer);
         runningChild = null;
@@ -418,11 +486,14 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     }
   };
 
-  /** Publishes a file atomically: a dot-named temp beside it, then rename. */
+  /**
+   * Publishes a file atomically: a dot-named temp beside it, then rename. The temp has a name nobody can guess and is
+   * only ever made new (a link put there first is not written through); the rename replaces a link, never follows it.
+   */
   const publish = async (file: string, bytes: string | Buffer): Promise<void> => {
-    const temp = path.join(path.dirname(file), `.thumb.${Date.now()}.${path.basename(file)}.tmp`);
+    const temp = path.join(path.dirname(file), `.thumb.${Date.now()}.${randomBytes(6).toString('hex')}.${path.basename(file)}.tmp`);
     try {
-      await writeFile(temp, bytes);
+      await writeFile(temp, bytes, { flag: 'wx' });
       await rename(temp, file);
     } catch (error) {
       await rm(temp, { force: true }).catch(() => undefined);
@@ -441,12 +512,19 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     const workParent = thumbWorkParent(platform, dir, tmp());
     let work: string;
     try {
-      await mkdir(chamber, { recursive: true });
+      // `.chamber` is made here only when it is not there (never recursively), and must be a real folder: the work
+      // folder, the picture and its key all go inside it.
+      if ((await itemChamber(dir)) === 'absent') {
+        await mkdir(chamber).catch((error: unknown) => {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        });
+      }
+      if ((await itemChamber(dir)) !== 'folder') throw new Error('.chamber is a link or not a folder');
       if (workParent !== tmp()) await removeStaleWorkDirs(workParent, WORK_PREFIX);
       work = await mkdtemp(path.join(workParent, WORK_PREFIX));
     } catch (error) {
       log.warn('thumbnail.workdir-failed', { slug, error: error instanceof Error ? error.message : String(error) });
-      memory.set(slug, { state: 'failed', key, message: 'Design Chamber could not create a work folder for the thumbnail.' });
+      memory.set(slug, { state: 'failed', key, message: WORK_FOLDER_FAILED });
       hub.emit({ slug, kind: 'thumb' });
       return;
     }
@@ -468,9 +546,19 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
         hub.emit({ slug, kind: 'thumb' });
         return;
       }
-      await publish(path.join(dir, ITEM_THUMB_FILE), png);
-      const meta: ThumbMeta = { key, createdAt: new Date().toISOString(), viewport: viewport.id, scheme: THUMB_SCHEME };
-      await publish(path.join(dir, THUMB_META_FILE), `${JSON.stringify(meta, null, 2)}\n`);
+      try {
+        // Checked again after the browser ran: the folder may have been swapped for a link meanwhile.
+        if ((await itemChamber(dir)) !== 'folder') throw new Error('.chamber is a link or not a folder');
+        await publish(path.join(dir, ITEM_THUMB_FILE), png);
+        const meta: ThumbMeta = { key, createdAt: new Date().toISOString(), viewport: viewport.id, scheme: THUMB_SCHEME };
+        await publish(path.join(dir, THUMB_META_FILE), `${JSON.stringify(meta, null, 2)}\n`);
+      } catch (error) {
+        // The picture could not be kept (thumb.png is a folder, the disk is full): said once, tried again on a refresh.
+        log.warn('thumbnail.save-failed', { slug, error: error instanceof Error ? error.message : String(error) });
+        memory.set(slug, { state: 'failed', key, message: SAVE_FAILED });
+        hub.emit({ slug, kind: 'thumb' });
+        return;
+      }
       memory.set(slug, { state: 'ready', key, ...shot });
       hub.emit({ slug, kind: 'thumb' });
     } finally {
@@ -486,7 +574,7 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       timer = setTimeout(() => {
         controller.abort();
         reject(new Error('The picture took too long to draw.'));
-      }, THUMB_TIMEOUT_MS);
+      }, captureTimeoutMs);
     });
     try {
       return await Promise.race([render(dir, controller.signal), deadline]);
@@ -510,8 +598,8 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     } catch (error) {
       log.warn('thumbnail.item-render-failed', { slug, error: error instanceof Error ? error.message : String(error) });
       // A board the agent is halfway through writing keeps the last picture it had.
-      const meta = await readMeta(item.dir);
-      const kept = meta === null ? null : await readyResponse(slug, item.dir, meta.key, ITEM_THUMB_FILE);
+      const meta = await readItemMeta(item.dir);
+      const kept = meta === null ? null : await itemReadyResponse(slug, item.dir, meta.key);
       if (kept === null) memory.set(slug, { state: 'failed', key: null, message: ITEM_RENDER_FAILED });
       hub.emit({ slug, kind: 'thumb' });
       return;
@@ -526,7 +614,7 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     }
     const size = { width: Math.max(ITEM_THUMB_SIDE_MIN, width), height: Math.max(ITEM_THUMB_SIDE_MIN, Math.min(ITEM_THUMB_HEIGHT_MAX, height)) };
     const key = createHash('sha256').update(`${size.width}x${size.height}\n`).update(html).digest('hex').slice(0, 32);
-    const fresh = await readyResponse(slug, item.dir, key, ITEM_THUMB_FILE);
+    const fresh = await itemReadyResponse(slug, item.dir, key);
     if (fresh !== null) {
       hub.emit({ slug, kind: 'thumb' });
       return;
@@ -545,8 +633,8 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       if (known.state === 'pending' || running === slug || queued.has(slug)) return { state: 'pending', key: known.key };
       return { state: known.state, key: known.key, ...(known.message !== undefined ? { message: known.message } : {}) };
     }
-    const meta = await readMeta(item.dir);
-    const ready = meta === null ? null : await readyResponse(slug, item.dir, meta.key, ITEM_THUMB_FILE);
+    const meta = await readItemMeta(item.dir);
+    const ready = meta === null ? null : await itemReadyResponse(slug, item.dir, meta.key);
     if (ready === null) {
       // Nothing on disk (or the picture was removed): draw it.
       memory.delete(slug);
@@ -631,7 +719,8 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     debounceTimers.clear();
     queue.length = 0;
     queued.clear();
-    runningChild?.kill();
+    // Waited for: a browser that ignores the stop signal is killed after the grace, so none outlives the service.
+    return runningChild === null ? undefined : stopBrowser(runningChild);
   });
 
   const service: ThumbnailServiceFull = {
@@ -656,7 +745,12 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       try {
         const text = readFileSync(path.join(designDir, THUMB_META_FILE), 'utf8');
         const meta = parseThumbMeta(text);
-        if (meta && (existsSync(path.join(designDir, THUMB_FILE)) || existsSync(path.join(designDir, ITEM_THUMB_FILE)))) {
+        // An item's picture and key count only as plain files in a real `.chamber/` (never read through a link).
+        const plain = (rel: string, folder = false): boolean => {
+          const info = lstatSync(path.join(designDir, rel), { throwIfNoEntry: false });
+          return info !== undefined && (folder ? info.isDirectory() : info.isFile());
+        };
+        if (meta && (existsSync(path.join(designDir, THUMB_FILE)) || (plain('.chamber', true) && plain(THUMB_META_FILE) && plain(ITEM_THUMB_FILE)))) {
           memory.set(slug, { state: 'ready', key: meta.key });
           return { state: 'ready', key: meta.key };
         }
