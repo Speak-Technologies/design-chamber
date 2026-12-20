@@ -123,6 +123,17 @@ describe('elbow', () => {
     ]);
   });
 
+  test('a section an end belongs to is not an obstacle even where it does not cover the end', () => {
+    // Both ends name the section with `in` but sit outside it; it stands between them like a wall.
+    const items = [{ id: 's', type: 'section', x: 150, y: -300, w: 100, h: 700 }, shape('a', 0, 0, { in: 's' }), shape('b', 400, 0, { in: 's' })];
+    assert.deepEqual(route(items, { item: 'a' }, { item: 'b' }, 'elbow').points, [
+      { x: 100, y: 30 },
+      { x: 400, y: 30 },
+    ]);
+    const stranger = [{ id: 's', type: 'section', x: 150, y: -300, w: 100, h: 700 }, shape('a', 0, 0), shape('b', 400, 0)];
+    assert.ok(route(stranger, { item: 'a' }, { item: 'b' }, 'elbow').points.length > 2, 'any other section is gone around');
+  });
+
   test('at most the 40 nearest obstacles, each grown by 16', () => {
     const items: Record<string, unknown>[] = [shape('a', 0, 0), shape('b', 2000, 0)];
     for (let n = 0; n < 100; n += 1) items.push({ id: `o${n}`, type: 'sticky', x: 150 + n * 17, y: 120 + (n % 5) * 20, w: 10, h: 10 });
