@@ -18,7 +18,7 @@ import { BOARD_COORD_MAX, BOARD_ITEM_SIDE_MAX, BOARD_ITEM_SIDE_MIN, BOARD_STROKE
 import type { FaceId } from '../fonts/faces.ts';
 import { faceMetrics } from '../fonts/metrics.ts';
 import { defaultSize } from '../placement.ts';
-import { fitText, layoutText, type LaidSpan, type LayoutStyle, type TextAlign, type TextLayout } from '../fonts/layout.ts';
+import { fitText, layoutText, LINE_HEIGHT, type LaidSpan, type LayoutStyle, type TextAlign, type TextLayout } from '../fonts/layout.ts';
 import {
   BOARD_FONTS,
   type BoardColor,
@@ -44,6 +44,8 @@ import {
   sampleCubic,
   shapePath,
   shapeTextBox,
+  shapeTextSpan,
+  isConvexShape,
   type Box,
   type PathCommand,
   type Point,
@@ -272,6 +274,48 @@ export type ItemTextBox = {
   height: number;
 };
 
+/** The most lines a shape's text is tried at before it falls back to the shape's fixed text box. */
+const SHAPE_TEXT_LINES_MAX = 24;
+
+/**
+ * Middle-aligned text in a convex shape (AD-2): the fewest lines it fits in, each try as wide as the shape is across the
+ * band those lines need (`shapeTextSpan`), less the padding at each side; so a word that fits across the shape is never
+ * broken, and a word is cut only when it alone is wider than the shape. The band is centred on the shape's own middle
+ * (low in a triangle) and, when the text does not fit there, moved half a line at a time toward the wider part, the
+ * nearest place that fits winning. Null for other shapes, and when nothing fits inside the outline (the caller then
+ * clips to the fixed box, and the text counts as overflowing).
+ */
+const textInConvexShape = (ctx: ItemContext, kind: string, box: Box, pad: number, text: RichText | undefined, style: LayoutStyle): ItemTextBox | null => {
+  if (!isConvexShape(kind)) return null;
+  const room = box.h - pad * 2;
+  const line = style.size * LINE_HEIGHT;
+  const area = shapeTextBox(kind, box);
+  const middle = area.y + area.h / 2;
+  const first = box.y + pad;
+  for (let lines = 1; lines <= SHAPE_TEXT_LINES_MAX && line * lines <= room + 1e-6; lines += 1) {
+    const band = line * lines;
+    const last = box.y + box.h - pad - band;
+    const centre = Math.min(Math.max(middle - band / 2, first), last);
+    const tops: number[] = [centre];
+    for (let step = line / 2; centre - step > first - line / 2 || centre + step < last + line / 2; step += line / 2) {
+      for (const top of [centre + step, centre - step]) {
+        const placed = Math.min(Math.max(top, first), last);
+        if (!tops.some((known) => Math.abs(known - placed) < 1e-6)) tops.push(placed);
+      }
+    }
+    for (const top of tops) {
+      const span = shapeTextSpan(kind, box, top, top + band);
+      const width = span === null ? 0 : span.w - pad * 2;
+      if (span === null || width <= 0) continue;
+      const layout = cachedLayout(ctx, text, { ...style, maxHeight: room }, width);
+      if (layout.overflow || layout.height > band + 1e-6) continue;
+      const clip = { x: span.x + pad, y: top, w: width, h: band };
+      return { layout, x: clip.x, y: top + (band - layout.height) / 2, clip, overflow: false, height: box.h };
+    }
+  }
+  return null;
+};
+
 const valignOffset = (valign: unknown, room: number): number => (valign === 'top' ? 0 : valign === 'bottom' ? room : room / 2);
 
 /** The text of a sticky, text, shape or section, laid out as the scene draws it; null for other types or no box. */
@@ -301,10 +345,17 @@ export function itemTextBox(item: BoardItem, box: Box, ctx: ItemContext): ItemTe
       return { layout, x: box.x, y: box.y, clip: { x: box.x, y: box.y, w: width ?? layout.width, h: layout.height }, overflow: layout.truncated, height: layout.height };
     }
     case 'shape': {
-      const area = shapeTextBox(str(item.shape) ?? 'rect', box);
+      const kind = str(item.shape) ?? 'rect';
       const pad = look.padding.shape;
+      const size = look.textSize(sizeOf(item.textSize), 'shape');
+      const align = alignOf(item.align, 'center') ?? 'center';
+      if (item.valign !== 'top' && item.valign !== 'bottom') {
+        const fitted = textInConvexShape(ctx, kind, box, pad, richOf(item.text), { font: 'sans', size, align });
+        if (fitted !== null) return fitted;
+      }
+      const area = shapeTextBox(kind, box);
       const inner = { x: area.x + pad, y: area.y + pad, w: Math.max(0, area.w - pad * 2), h: Math.max(0, area.h - pad * 2) };
-      const style: LayoutStyle = { font: 'sans', size: look.textSize(sizeOf(item.textSize), 'shape'), align: alignOf(item.align, 'center') ?? 'center', maxHeight: inner.h };
+      const style: LayoutStyle = { font: 'sans', size, align, maxHeight: inner.h };
       const layout = cachedLayout(ctx, richOf(item.text), style, inner.w);
       const y = inner.y + Math.max(0, valignOffset(item.valign, inner.h - layout.height));
       return { layout, x: inner.x, y, clip: inner, overflow: layout.overflow, height: box.h };

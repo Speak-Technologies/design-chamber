@@ -130,6 +130,84 @@ const arrowRight = (b: Box): Point[] => {
 /** Mirror or turn points made for a box of swapped sides (arrows pointing other ways). */
 const mapPoints = (points: readonly Point[], f: (p: Point) => Point): Point[] => points.map(f);
 
+const CONVEX: ReadonlySet<string> = new Set(['ellipse', 'diamond', 'triangle', 'triangle-down', 'parallelogram', 'trapezoid', 'pentagon', 'hexagon', 'octagon']);
+/** The shapes whose text goes where the outline is wide enough (`shapeTextSpan`); the rest use `shapeTextBox`. */
+export const isConvexShape = (kind: string): boolean => CONVEX.has(kind);
+
+/** The corners of the convex polygon shapes, clockwise from the top; null for every other kind. */
+const convexCorners = (kind: string, b: Box): Point[] | null => {
+  const { x, y, w, h } = b;
+  switch (kind) {
+    case 'diamond':
+      return [{ x: x + w / 2, y }, { x: x + w, y: y + h / 2 }, { x: x + w / 2, y: y + h }, { x, y: y + h / 2 }];
+    case 'triangle':
+      return [{ x: x + w / 2, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+    case 'triangle-down':
+      return [{ x, y }, { x: x + w, y }, { x: x + w / 2, y: y + h }];
+    case 'parallelogram': {
+      const s = Math.min(w * 0.25, h);
+      return [{ x: x + s, y }, { x: x + w, y }, { x: x + w - s, y: y + h }, { x, y: y + h }];
+    }
+    case 'trapezoid': {
+      const s = Math.min(w * 0.2, h);
+      return [{ x: x + s, y }, { x: x + w - s, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+    }
+    case 'pentagon':
+      return regular(b, 5);
+    case 'hexagon':
+      return regular(b, 6, Math.PI / 6);
+    case 'octagon':
+      return regular(b, 8, Math.PI / 8);
+    default:
+      return null;
+  }
+};
+
+/** Where a convex polygon is at height `at`: its left and right edges, or null above or below it. */
+const polygonRow = (corners: readonly Point[], at: number): { left: number; right: number } | null => {
+  let left = Infinity;
+  let right = -Infinity;
+  corners.forEach((a, i) => {
+    const b = corners[(i + 1) % corners.length] ?? a;
+    const low = Math.min(a.y, b.y);
+    const high = Math.max(a.y, b.y);
+    if (at < low - 1e-9 || at > high + 1e-9) return;
+    const xs = high - low < 1e-9 ? [a.x, b.x] : [a.x + ((at - a.y) / (b.y - a.y)) * (b.x - a.x)];
+    for (const each of xs) {
+      left = Math.min(left, each);
+      right = Math.max(right, each);
+    }
+  });
+  return Number.isFinite(left) ? { left, right } : null;
+};
+
+/**
+ * For text that needs the band from `top` to `bottom`: the widest stretch across a convex shape (ellipse, diamond,
+ * triangles, parallelogram, trapezoid, pentagon, hexagon, octagon) that stays inside its outline over the whole band.
+ * A convex outline is narrowest at one end of a band, so that is the stretch both ends share. Null for any other kind
+ * (their text box is `shapeTextBox`) and for a band that leaves the shape.
+ */
+export function shapeTextSpan(kind: string, b: Box, top: number, bottom: number): { x: number; w: number } | null {
+  if (!(top <= bottom) || top < b.y - 1e-9 || bottom > b.y + b.h + 1e-9) return null;
+  if (kind === 'ellipse') {
+    const rx = b.w / 2;
+    const ry = b.h / 2;
+    const cy = b.y + ry;
+    const far = Math.max(Math.abs(top - cy), Math.abs(bottom - cy)) / ry;
+    if (far > 1) return null;
+    const half = rx * Math.sqrt(1 - far * far);
+    return { x: b.x + rx - half, w: half * 2 };
+  }
+  const corners = convexCorners(kind, b);
+  if (corners === null) return null;
+  const upper = polygonRow(corners, top);
+  const lower = polygonRow(corners, bottom);
+  if (upper === null || lower === null) return null;
+  const left = Math.max(upper.left, lower.left);
+  const right = Math.min(upper.right, lower.right);
+  return right > left ? { x: left, w: right - left } : null;
+}
+
 /** The outline of a shape in its box. An unknown kind is a rectangle. */
 export function shapePath(kind: string, b: Box, radius?: number): PathCommand[] {
   const x = b.x;
@@ -144,25 +222,14 @@ export function shapePath(kind: string, b: Box, radius?: number): PathCommand[] 
     case 'ellipse':
       return ellipsePath(b);
     case 'diamond':
-      return polygon([{ x: x + w / 2, y }, { x: x + w, y: y + h / 2 }, { x: x + w / 2, y: y + h }, { x, y: y + h / 2 }]);
     case 'triangle':
-      return polygon([{ x: x + w / 2, y }, { x: x + w, y: y + h }, { x, y: y + h }]);
     case 'triangle-down':
-      return polygon([{ x, y }, { x: x + w, y }, { x: x + w / 2, y: y + h }]);
-    case 'parallelogram': {
-      const s = Math.min(w * 0.25, h);
-      return polygon([{ x: x + s, y }, { x: x + w, y }, { x: x + w - s, y: y + h }, { x, y: y + h }]);
-    }
-    case 'trapezoid': {
-      const s = Math.min(w * 0.2, h);
-      return polygon([{ x: x + s, y }, { x: x + w - s, y }, { x: x + w, y: y + h }, { x, y: y + h }]);
-    }
+    case 'parallelogram':
+    case 'trapezoid':
     case 'pentagon':
-      return polygon(regular(b, 5));
     case 'hexagon':
-      return polygon(regular(b, 6, Math.PI / 6));
     case 'octagon':
-      return polygon(regular(b, 8, Math.PI / 8));
+      return polygon(convexCorners(kind, b) ?? []);
     case 'star': {
       const outer = regular({ x: 0, y: 0, w: 1, h: 1 }, 5);
       const points: Point[] = [];

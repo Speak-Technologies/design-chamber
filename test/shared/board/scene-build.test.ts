@@ -6,6 +6,8 @@ import { describe, test } from 'node:test';
 
 import { buildItem, buildScene, frameOf, itemTextBox, rotatedBounds, spanDecorations, type ItemContext, type SceneItem, type ScenePrim } from '../../../src/shared/board/scene/build.ts';
 import { SHAPE_KINDS, commandsBounds, headPath, pointAlong, shapePath, shapeTextBox } from '../../../src/shared/board/scene/shapes.ts';
+import { defaultSize } from '../../../src/shared/board/placement.ts';
+import { lookFor } from '../../../src/shared/board/scene/look.ts';
 import type { BoardItem } from '../../../src/shared/board/schema.ts';
 import { TEST_LOOK, boardOf } from './scene-fixtures.ts';
 
@@ -128,10 +130,53 @@ describe('items', () => {
     assert.ok(outline?.prims[0]?.kind === 'path' && outline.prims[0].fill === TEST_LOOK.background && outline.prims[0].stroke?.width === 2 && (outline.prims[0].stroke.dash?.length ?? 0) > 0);
     const hollow = buildItem(item({ id: 'h', type: 'shape', x: 0, y: 0, fill: 'hollow' }), CTX);
     assert.ok(hollow?.prims[0]?.kind === 'path' && hollow.prims[0].fill === undefined && hollow.prims[0].stroke !== undefined);
-    const box = itemTextBox(item({ id: 'h', type: 'shape', shape: 'diamond', text: 'x' }), { x: 0, y: 0, w: 200, h: 100 }, CTX);
-    assert.ok(box !== null && box.clip.x === 58 && box.clip.w === 84, 'diamond text box: a quarter in from each side, less padding');
+    // A rectangle's text box is the whole box less padding; a shape with corners cut away keeps text inside its outline.
+    const rect = itemTextBox(item({ id: 'h', type: 'shape', text: 'x' }), { x: 0, y: 0, w: 200, h: 100 }, CTX);
+    assert.deepEqual(rect?.clip, { x: 8, y: 8, w: 184, h: 84 });
+    const top = itemTextBox(item({ id: 'h', type: 'shape', shape: 'diamond', valign: 'top', text: 'x' }), { x: 0, y: 0, w: 200, h: 100 }, CTX);
+    assert.ok(top !== null && top.clip.x === 58 && top.clip.w === 84, 'top or bottom text in a diamond: a quarter in from each side, less padding');
     const over = buildItem(item({ id: 'h', type: 'shape', x: 0, y: 0, w: 60, h: 40, text: 'word '.repeat(30) }), CTX);
     assert.ok(over?.textOverflow === true && over.prims[1]?.kind === 'group-clip');
+  });
+
+  test('text in a diamond, ellipse or other convex shape: a word that fits across the middle is never broken', () => {
+    // The default shape size (placement.ts) with the real look: "Diamond" broke as "Diamon / d" in a box a quarter in.
+    const look = lookFor('light');
+    const real: ItemContext = { look, frameOf: () => undefined };
+    const box = { x: 0, y: 0, ...defaultSize(item({ id: 'h', type: 'shape' })) };
+    const linesOf = (shape: string, text: string): string[] => (itemTextBox(item({ id: 'h', type: 'shape', shape, text }), box, real)?.layout.lines ?? []).map((l) => l.spans.map((s) => s.text).join(''));
+    for (const shape of ['diamond', 'ellipse', 'hexagon', 'octagon', 'pentagon', 'trapezoid']) {
+      for (const word of ['Diamond', 'Email valid?', 'Verification']) assert.deepEqual(linesOf(shape, word), [word], `${shape}: ${word}`);
+    }
+    assert.deepEqual(linesOf('triangle', 'Triangle'), ['Triangle']);
+    assert.deepEqual(linesOf('triangle-down', 'Decision'), ['Decision']);
+    // Several words wrap between words.
+    const wrapped = linesOf('ellipse', 'Send the welcome email');
+    assert.ok(wrapped.length > 1 && wrapped.map((l) => l.trim()).join(' ') === 'Send the welcome email', wrapped.join(' / '));
+    // A word wider than the shape at any height is cut, and only then.
+    assert.ok(linesOf('diamond', 'Authentication').length > 1);
+    // Every line sits inside the outline: the clip's corners are inside the shape, for every convex kind and size.
+    const inside = (shape: string, b: typeof box, p: { x: number; y: number }): boolean => {
+      if (shape === 'ellipse') return ((p.x - b.x - b.w / 2) / (b.w / 2)) ** 2 + ((p.y - b.y - b.h / 2) / (b.h / 2)) ** 2 <= 1 + 1e-9;
+      const corners = shapePath(shape, b).flatMap((c) => (c[0] === 'M' || c[0] === 'L' ? [{ x: c[1], y: c[2] }] : []));
+      return corners.every((a, i) => {
+        const z = corners[(i + 1) % corners.length] ?? a;
+        return (z.x - a.x) * (p.y - a.y) - (z.y - a.y) * (p.x - a.x) >= -1e-6;
+      });
+    };
+    const texts = ['A', 'Diamond', 'Email valid?', 'Send the welcome email to new people', 'x '.repeat(40)];
+    for (const shape of ['diamond', 'ellipse', 'triangle', 'triangle-down', 'parallelogram', 'trapezoid', 'pentagon', 'hexagon', 'octagon']) {
+      for (const size of [box, { x: 30, y: -20, w: 300, h: 120 }, { x: 0, y: 0, w: 120, h: 240 }]) {
+        for (const text of texts) {
+          const laid = itemTextBox(item({ id: 'h', type: 'shape', shape, text }), size, real);
+          assert.ok(laid !== null);
+          if (laid.overflow) continue;
+          const { x, y, w, h } = laid.clip;
+          for (const p of [{ x, y }, { x: x + w, y }, { x, y: y + h }, { x: x + w, y: y + h }]) assert.ok(inside(shape, size, p), `${shape} ${JSON.stringify(size)} ${JSON.stringify(text)}: ${JSON.stringify(p)}`);
+          assert.ok(laid.y >= y - 1e-9 && laid.y + laid.layout.height <= y + h + 1e-9 && laid.layout.width <= w + 1e-9);
+        }
+      }
+    }
   });
 
   test('section: tinted box, bold title kept readable at low zoom, cut when wider than the section', () => {
