@@ -69,6 +69,7 @@ import { REGENERATING_LABEL, livingCard, previewTarget, type LivingActionId, typ
 import { driftLines, landedLine, readOnlyLine, repoHeaderLine, systemBanners, type BannerActionId, type BannerSpec } from '../model/system-home-model.ts';
 import { viewingBanner } from '../model/versions-model.ts';
 import { exportMenuEntry, renamedSentence } from '../model/token-export-model.ts';
+import { REVIEW_NOTICE_MS, UNDO_LASTS, reviewCount, reviewEntry, undoSentence, outcomeOf } from '../model/review-updates-model.ts';
 import type { WallSelection } from '../wall/wall-types.ts';
 import { renderLivingCard } from './living-card.ts';
 import { mountLivingPreview, type LivingPreviewHandle } from './living-preview.ts';
@@ -76,6 +77,7 @@ import { paintRepoReview } from './repo-review.ts';
 import { openResyncSheet, type ResyncApplied } from './resync-sheet.ts';
 import { sendSystemMessage } from './system-ask.ts';
 import { openExportSheet } from './export-sheet.ts';
+import { openReviewUpdatesSheet, undoReviewBatches, type ReviewBatch } from './review-updates-sheet.ts';
 import { mountBoard, type BoardHandle } from './system-board.ts';
 import { mountBoardComments, type BoardCommentsHandle } from './board-pins.ts';
 import { boardCommentsChanged, systemDetailChanged } from '../model/system-events-model.ts';
@@ -166,6 +168,10 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   let versionsSheet: { close: () => void } | null = null;
   let versions: SystemVersionsHandle | null = null;
   let exportSheet: { close: () => void } | null = null;
+  let reviewSheet: { close: () => void } | null = null;
+  /** How many designs are on an older revision of this system (null: not known, so the menu offers nothing), and the revision it was asked at. */
+  let outOfDate: number | null = null;
+  let outOfDateAt = -1;
   let loadTicket = 0;
   /** A repo-backed system's living page, as the service last described it. */
   let living: LivingRepoView | null = null;
@@ -366,6 +372,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     } else paint();
     build.relink();
     applyWanted();
+    if (detail !== null && detail.revision !== outOfDateAt) void loadOutOfDate();
   };
 
   function setStageView(next: StageView): void {
@@ -530,6 +537,64 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     }
     if (detail.sources.code === null) return;
     openResyncSheet(sheetHost, { id, systemName: detail.name, directory: detail.sources.code.directory, onApplied: applied });
+  }
+
+  // ------------------------------------------------------------ review updates
+  /** Ask how many designs are on an older revision. Only a count the service gave is shown; a failure leaves the menu without the entry. */
+  const loadOutOfDate = async (): Promise<void> => {
+    const revision = detail?.revision ?? -1;
+    if (detail === null || detail.status !== 'ready') {
+      outOfDate = null;
+      return;
+    }
+    try {
+      const view = await client.call('GET /systems/:id/review-updates', { params: { id } });
+      if (disposed) return;
+      outOfDate = reviewCount(view);
+      outOfDateAt = revision;
+    } catch {
+      if (!disposed) outOfDate = null;
+    }
+  };
+
+  const undoBatchFromNotice = async (batch: ReviewBatch): Promise<void> => {
+    const answer = await undoReviewBatches(id, batch.batchIds);
+    if (disposed) return;
+    const back = outcomeOf(answer.results);
+    const sentence = answer.failure === null ? undoSentence(back) : `${undoSentence(back)} ${answer.failure}`;
+    showEditNotice(sentence, '', [], SHORT_NOTICE_MS, answer.failure === null && back.skipped.length === 0 ? 'success' : 'info');
+    void loadOutOfDate();
+  };
+
+  const reviewedNotice = (batch: ReviewBatch): void => {
+    if (disposed) return;
+    const undo = btn({
+      label: 'Undo',
+      variant: 'outline',
+      size: 'xs',
+      onClick: () => {
+        undo.set({ loading: true });
+        void undoBatchFromNotice(batch);
+      },
+    });
+    showEditNotice(batch.sentence, UNDO_LASTS, [undo], REVIEW_NOTICE_MS);
+  };
+
+  const reviewMenu = (): Array<NonNullable<ReturnType<typeof reviewEntry>>> => {
+    const entry = reviewEntry({ count: outOfDate, viewing: viewing !== null, dirty: dirty(), viewingReason: OLD_VERSION_SENTENCE });
+    return entry === null ? [] : [entry];
+  };
+
+  function startReviewUpdates(): void {
+    if (!detail || reviewMenu()[0]?.disabled === true) return;
+    reviewSheet?.close();
+    reviewSheet = openReviewUpdatesSheet(sheetHost, {
+      id,
+      systemName: detail.name,
+      compact,
+      onChanged: () => void loadOutOfDate(),
+      onClosedWithBatch: reviewedNotice,
+    });
   }
 
   // ------------------------------------------------------------ token export
@@ -947,6 +1012,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
           ...(compact || newDesign.disabled ? [{ id: 'new-design', label: newDesign.label, ...(newDesign.reason === null ? {} : { disabled: true, reason: newDesign.reason }) }] : []),
           { id: 'chat', label: 'Continue in chat' },
           ...(canResync() ? [resyncEntry()] : []),
+          ...reviewMenu(),
           exportMenuEntry({ viewing: viewing !== null, dirty: dirty(), unreadable: detail?.unreadable != null }),
           ...(compact ? [{ id: 'versions', label: 'Versions' }] : []),
         ]),
@@ -955,6 +1021,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
           else if (choice === 'new-design') startNewDesign();
           else if (choice === 'chat') void continueChat();
           else if (choice === 'resync') startResync();
+          else if (choice === 'review-updates') startReviewUpdates();
           else if (choice === 'export') openExport();
           else if (choice === 'versions') openVersions();
         },
@@ -1386,6 +1453,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     stopSession();
     versionsSheet?.close();
     exportSheet?.close();
+    reviewSheet?.close();
     restore.dispose();
     build.dispose();
     askBar.dispose();

@@ -1,0 +1,129 @@
+/*
+ * Review updates (Phase 4 WP-S-C, src/ui/systems/review-updates-sheet.ts): the sheet that updates many designs to a
+ * system's latest revision. A dialog on the full-screen page; on the rail and the phone the same modal sits at the
+ * bottom, full width, so the primary button is in thumb reach and nothing scrolls sideways at 320 px. Host tokens
+ * and --dc-s* only. It opens and closes with the other sheets' rise (styles.css), so it adds no motion of its own
+ * beyond the kit progress bar's fill.
+ */
+.dc-sheet[data-variant='dialog'].dc-review .dc-sheet-panel {
+  width: min(520px, 100%);
+}
+.dc-sheet[data-variant='dialog'].dc-review[data-compact='true'] {
+  align-items: flex-end;
+  padding: 0;
+}
+.dc-sheet[data-variant='dialog'].dc-review[data-compact='true'] .dc-sheet-panel {
+  width: 100%;
+  max-height: calc(100% - var(--dc-s6));
+  border-width: 1px 0 0;
+  border-radius: var(--dc-r-lg) var(--dc-r-lg) 0 0;
+}
+.dc-review .dc-muted {
+  font-size: 0.8125rem;
+}
+.dc-review-stack,
+.dc-review-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  min-width: 0;
+}
+.dc-review-stack p,
+.dc-review-kept,
+.dc-review-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dc-review-sentence {
+  font-weight: 500;
+}
+.dc-review-grouphead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dc-s2);
+  min-width: 0;
+}
+.dc-review-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--dc-s2);
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.dc-review-count {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.dc-review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--dc-hair);
+}
+.dc-review-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  min-width: 0;
+  padding: var(--dc-s2) 0;
+  border-bottom: 1px solid var(--dc-hair);
+}
+.dc-review-check {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dc-review-name {
+  margin: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.dc-review-why {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.dc-review-progress {
+  max-width: 360px;
+}
+.dc-review .dc-sheet-foot {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.dc-review-sel {
+  flex: 1 1 10rem;
+  margin: 0;
+  min-width: 0;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  text-align: left;
+}
+.dc-review-sel[data-empty='true'] {
+  color: var(--dc-warning-text);
+}
+.dc-review .dc-sheet-body[inert] {
+  opacity: 0.6;
+}
+
+/* A phone, or a finger on the rail: every tick row and button in the sheet is a 44 px target. */
+[data-dc-form='phone'] .dc-review-check .oc-sdk-check {
+  min-height: var(--dc-touch);
+  align-items: center;
+}
+[data-dc-form='phone'] .dc-review .dc-sheet-foot .oc-sdk-btn,
+[data-dc-form='phone'] .dc-review .dc-review-grouphead .oc-sdk-btn {
+  min-height: var(--dc-touch);
+}
+.dc-review[data-compact='true'] .dc-sheet-foot > .oc-sdk-btn[data-emphasis='primary'] {
+  flex: 1 1 100%;
+  order: 3;
+  min-height: var(--dc-touch);
+}
+.dc-review-again {
+  display: flex;
+  margin-top: calc(var(--dc-s2) * -1);
+}
