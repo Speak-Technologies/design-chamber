@@ -1,0 +1,620 @@
+// Cartesian charts for the data scene (documentation/specs/phase-4-data-technical.md AD-D2): line, area, bar
+// (vertical, horizontal, grouped, stacked), scatter, combo (bars and lines, a second axis) and the sparkline. Pure.
+//
+// Rules:
+// - caps first: at most `DATA_SERIES_MAX` series and `DATA_CHART_POINTS_MAX` points (x values times series), each
+//   cut said in a plain sentence in `notes`;
+// - a missing value (null, NaN, Infinity) is a gap, never 0; values are clamped to ±1e300 so no span overflows;
+// - the y axis has nice ticks, about one per 36 px; bars and areas start at 0;
+// - x labels are thinned (every k-th) so none overlap, and each is cut with an ellipsis to the room it has; labels
+//   cut under 4 characters mark the axis unreadable for the check;
+// - every bar, point and dot has a trace ref and a mark; every coordinate stays inside the chart's box.
+
+import { DATA_CHART_POINTS_MAX, DATA_LABEL_MAX, DATA_SERIES_MAX } from '../../limits.ts';
+import type { TraceRef } from '../types.ts';
+import { formatValue, formatX, type FormatOptions } from './format.ts';
+import { seriesSlot } from './palette.ts';
+import { asText, ASCENT, FONT, layoutLegend, LEGEND_LINE_H, LINE, messageGroup, paint, READABLE_CHARS, textLine, type LegendEntry } from './prims.ts';
+import { bandScale, linearScale, type LinearScale } from './scale.ts';
+import { calendarTicks, clampValue, niceTicks } from './ticks.ts';
+import { cleanText, textWidth } from './text-width.ts';
+import type { ChartInput, ChartKind, PathCommand, SceneGroup, SceneMark, SceneMeasures, ScenePrim, SceneSlot, ValueFormat } from './types.ts';
+
+export type Box = { x: number; y: number; w: number; h: number };
+export type PartLayout = { items: ScenePrim[]; marks: SceneMark[]; notes: string[]; description: string; state: 'ok' | 'empty'; measures: Partial<SceneMeasures> };
+
+/** The least height a plot is drawn at. */
+const PLOT_MIN_H = 12;
+
+type Series = { name: string; values: (number | null)[]; as: 'bar' | 'line'; axis: 'left' | 'right'; slot: SceneSlot };
+type Chart = {
+  part: string;
+  chart: ChartKind;
+  stacked: boolean;
+  horizontal: boolean;
+  xFormat: ValueFormat;
+  xValues: (string | number | null)[];
+  series: Series[];
+  yLabel: string;
+  yFormat: ValueFormat;
+  y2Label: string;
+  y2Format: ValueFormat;
+  notes: string[];
+};
+
+const KINDS: readonly ChartKind[] = ['line', 'area', 'bar', 'scatter', 'combo', 'sparkline'];
+const COLUMN_TYPES = ['number', 'money', 'percent', 'date', 'datetime', 'text', 'yesno'];
+
+/** A format from a result, every field checked; anything unknown is a plain number. */
+export const cleanFormat = (format: unknown): ValueFormat => {
+  if (typeof format !== 'object' || format === null) return { type: 'number' };
+  const f = format as Record<string, unknown>;
+  const type = typeof f.type === 'string' && COLUMN_TYPES.includes(f.type) ? (f.type as ValueFormat['type']) : 'number';
+  const out: ValueFormat = { type };
+  if (typeof f.currency === 'string') out.currency = f.currency.slice(0, 8);
+  if (typeof f.unit === 'string') out.unit = f.unit.slice(0, 24);
+  if (f.as === 'number' || f.as === 'money' || f.as === 'percent' || f.as === 'compact') out.as = f.as;
+  if (f.bucket === 'day' || f.bucket === 'week' || f.bucket === 'month' || f.bucket === 'quarter' || f.bucket === 'year') out.bucket = f.bucket;
+  return out;
+};
+
+/** A value for drawing: finite and clamped, else null (a gap). */
+const cleanValue = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? clampValue(v) : null);
+
+const grouped = (n: number, locale: string): string => {
+  try {
+    return new Intl.NumberFormat(locale).format(n);
+  } catch {
+    return String(n);
+  }
+};
+
+/** The input checked and capped: series, points and text, each cut said once in `notes`. */
+const cleanChart = (input: ChartInput, locale: string): Chart => {
+  const notes: string[] = [];
+  const chart = KINDS.includes(input.chart) ? input.chart : 'bar';
+  const rawSeries = Array.isArray(input.series) ? input.series.filter((s) => typeof s === 'object' && s !== null) : [];
+  if (rawSeries.length > DATA_SERIES_MAX) notes.push(`Showing ${DATA_SERIES_MAX} of ${grouped(rawSeries.length, locale)} series. Ask the agent to group the rest.`);
+  const kept = rawSeries.slice(0, DATA_SERIES_MAX);
+  const rawX = input.x !== null && typeof input.x === 'object' && Array.isArray(input.x.values) ? input.x.values : [];
+  const longest = Math.max(rawX.length, ...kept.map((s) => (Array.isArray(s.values) ? s.values.length : 0)));
+  const perSeries = Math.max(1, Math.floor(DATA_CHART_POINTS_MAX / Math.max(1, kept.length)));
+  const count = Math.min(longest, perSeries);
+  if (longest > perSeries) notes.push(`Showing the first ${grouped(count, locale)} of ${grouped(longest, locale)} points. Ask the agent to group them.`);
+  const xValues: (string | number | null)[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const v = rawX[i];
+    xValues.push(typeof v === 'string' ? cleanText(v, DATA_LABEL_MAX) : typeof v === 'number' && Number.isFinite(v) ? v : null);
+  }
+  const series: Series[] = kept.map((s, index) => {
+    const values: (number | null)[] = [];
+    const raw = Array.isArray(s.values) ? s.values : [];
+    for (let i = 0; i < count; i += 1) values.push(cleanValue(raw[i]));
+    const name = cleanText(s.name, DATA_LABEL_MAX) || `Series ${index + 1}`;
+    const as: 'bar' | 'line' = chart === 'combo' ? (s.as === 'line' ? 'line' : 'bar') : chart === 'bar' ? 'bar' : 'line';
+    const axis: 'left' | 'right' = chart === 'combo' && s.axis === 'right' ? 'right' : 'left';
+    return { name, values, as, axis, slot: seriesSlot(index) };
+  });
+  const y = input.y !== null && typeof input.y === 'object' ? input.y : { format: { type: 'number' as const } };
+  const y2 = input.y2 !== null && typeof input.y2 === 'object' ? input.y2 : null;
+  return {
+    part: input.part,
+    chart,
+    stacked: input.stacked === true && (chart === 'bar' || chart === 'area' || chart === 'combo'),
+    horizontal: input.horizontal === true && chart === 'bar',
+    xFormat: cleanFormat(input.x?.format),
+    xValues,
+    series,
+    yLabel: cleanText(y.label ?? '', DATA_LABEL_MAX),
+    yFormat: cleanFormat(y.format),
+    y2Label: cleanText(y2?.label ?? '', DATA_LABEL_MAX),
+    y2Format: cleanFormat(y2?.format ?? y.format),
+    notes,
+  };
+};
+
+const xKey = (v: string | number | null): string | number | undefined => (v === null ? undefined : typeof v === 'string' ? v.slice(0, 120) : v);
+
+const refOf = (part: string, series: Series, x: string | number | null, many: boolean): TraceRef => {
+  const key: TraceRef['key'] = {};
+  if (many) key.series = series.name.slice(0, 120);
+  const k = xKey(x);
+  if (k !== undefined) key.x = k;
+  return { part, slot: 'point', key };
+};
+
+const clampTo = (n: number, lo: number, hi: number): number => Math.min(Math.max(n, Math.min(lo, hi)), Math.max(lo, hi));
+
+/** Whether a series is drawn stacked. */
+const stacks = (c: Chart, s: Series): boolean => c.stacked && (c.chart !== 'combo' || s.as === 'bar');
+
+/** The value range of one axis, stacked sums included. */
+const axisRange = (c: Chart, axis: 'left' | 'right'): { lo: number; hi: number; any: boolean } => {
+  let lo = Infinity;
+  let hi = -Infinity;
+  const on = c.series.filter((s) => s.axis === axis);
+  for (let i = 0; i < c.xValues.length; i += 1) {
+    let pos = 0;
+    let neg = 0;
+    for (const s of on) {
+      const v = s.values[i];
+      if (v === null || v === undefined) continue;
+      if (stacks(c, s)) {
+        if (v >= 0) pos = clampValue(pos + v);
+        else neg = clampValue(neg + v);
+        lo = Math.min(lo, neg);
+        hi = Math.max(hi, pos);
+      } else {
+        lo = Math.min(lo, v);
+        hi = Math.max(hi, v);
+      }
+    }
+  }
+  const any = Number.isFinite(lo) && Number.isFinite(hi);
+  const fromZero = c.chart === 'bar' || c.chart === 'area' || (c.chart === 'combo' && on.some((s) => s.as === 'bar'));
+  if (any && fromZero) {
+    lo = Math.min(lo, 0);
+    hi = Math.max(hi, 0);
+  }
+  return any ? { lo, hi, any } : { lo: 0, hi: 1, any };
+};
+
+type XAxis =
+  | { mode: 'band'; count: number; pos: (i: number) => number; step: number; band: number }
+  | { mode: 'linear' | 'time'; scale: LinearScale; pos: (i: number) => number };
+
+const isNumeric = (values: readonly (string | number | null)[]): boolean => values.some((v) => typeof v === 'number') && values.every((v) => v === null || typeof v === 'number');
+
+const xModeOf = (c: Chart): 'band' | 'linear' | 'time' => {
+  if (c.chart === 'scatter') return c.xFormat.type === 'date' || c.xFormat.type === 'datetime' ? 'time' : 'linear';
+  if ((c.chart === 'line' || c.chart === 'area') && isNumeric(c.xValues)) {
+    if (c.xFormat.type === 'date' || c.xFormat.type === 'datetime') return 'time';
+    if (c.xFormat.type === 'number' || c.xFormat.type === 'money' || c.xFormat.type === 'percent') return 'linear';
+  }
+  return 'band';
+};
+
+const DAY_MS = 86_400_000;
+/** An x value as a number on a linear or time axis: datetimes become day numbers. */
+const xNumber = (c: Chart, v: string | number | null): number | null => {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+  return c.xFormat.type === 'datetime' ? v / DAY_MS : v;
+};
+
+type Tick = { at: number; label: string };
+
+/** Tick labels along a horizontal axis: thinned so none overlap, each cut to its room and kept inside `[left, right]`. */
+const xLabels = (ticks: readonly Tick[], spacing: number, left: number, right: number, baseline: number): { group: SceneGroup; unreadable: boolean } => {
+  const size = FONT.tick;
+  const natural = Math.max(0, ...ticks.map((t) => Math.min(160, textWidth(t.label, size))));
+  const gap = 8;
+  const every = spacing > 0 ? Math.max(1, Math.ceil((natural + gap) / spacing)) : 1;
+  const room = Math.max(0, every * spacing - gap);
+  const children: ScenePrim[] = [];
+  let unreadable = false;
+  ticks.forEach((t, i) => {
+    if (i % every !== 0) return;
+    const maxW = Math.min(room, 2 * (t.at - left), 2 * (right - t.at));
+    const line = textLine(t.label, t.at, baseline, maxW, { size, anchor: 'middle', slot: 'muted' });
+    if (line.cut && line.kept < READABLE_CHARS) unreadable = true;
+    if (line.text !== '') children.push(asText(line));
+  });
+  return { group: { t: 'group', k: 'axis-x', children }, unreadable };
+};
+
+/** Formats a tick on a value axis. */
+const tickText = (v: number, f: ValueFormat, o: FormatOptions): string => formatValue(v, f, { ...o, compact: true });
+
+/** Lays out a cartesian chart in `box`. */
+export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): PartLayout {
+  const c = cleanChart(input, o.locale);
+  const many = c.series.length > 1;
+  const pointCount = c.xValues.length;
+  const kindWord = c.chart === 'bar' ? (c.horizontal ? 'Horizontal bar chart' : c.stacked ? 'Stacked bar chart' : 'Bar chart') : c.chart === 'combo' ? 'Bar and line chart' : `${c.chart[0]?.toUpperCase() ?? ''}${c.chart.slice(1)} chart`;
+  const description = `${kindWord}, ${grouped(pointCount, o.locale)} ${pointCount === 1 ? 'point' : 'points'}, ${c.series.length} series.`;
+  const measures: Partial<SceneMeasures> = { series: c.series.length };
+  const left = axisRange(c, 'left');
+  const right = axisRange(c, 'right');
+  const hasRight = c.series.some((s) => s.axis === 'right');
+  if (c.series.length === 0 || pointCount === 0 || (!left.any && !right.any)) {
+    return { items: [messageGroup('No values to draw.', box.w, box.h)].map((g) => shiftGroup(g, box)), marks: [], notes: c.notes, description, state: 'empty', measures };
+  }
+  if (c.chart === 'sparkline') return { ...sparkline(c, box, o), notes: c.notes, description, measures };
+
+  const items: ScenePrim[] = [];
+  const marks: SceneMark[] = [];
+
+  // Legend under the chart.
+  const legendEntries: LegendEntry[] = many || c.chart === 'combo' ? c.series.map((s) => ({ label: s.name, slot: s.slot, line: s.as === 'line' })) : [];
+  const tickH = Math.ceil(FONT.tick * LINE) + 6;
+  const topLabelH = c.yLabel !== '' || (hasRight && c.y2Label !== '') ? Math.ceil(FONT.axisTitle * LINE) + 4 : 0;
+  // The legend takes what is left once the plot has its least height.
+  const legendLines = Math.floor((box.h - tickH - topLabelH - 6 - PLOT_MIN_H - 6) / LEGEND_LINE_H);
+  const legend = layoutLegend(legendEntries, box.x, 0, box.w, legendLines);
+  measures.legendLines = legend.lines;
+  const legendH = legend.height > 0 ? legend.height + 6 : 0;
+
+  const top = box.y + topLabelH + 6;
+  const bottom = box.y + box.h - legendH - tickH;
+  const plotH = bottom - top;
+  if (plotH < PLOT_MIN_H || box.w < 40) {
+    return { items: [shiftGroup(messageGroup('Too small to draw.', box.w, box.h), box)], marks: [], notes: c.notes, description, state: 'empty', measures };
+  }
+  // The legend sits under the x labels.
+  items.push(shiftY(legend.group, bottom + tickH + 4));
+
+  if (c.horizontal) {
+    horizontalBars(c, box, top, bottom, left, o, items, marks, measures, many);
+    return { items, marks, notes: c.notes, description, state: 'ok', measures };
+  }
+
+  // Value axes.
+  const yTicks = niceTicks(left.lo, left.hi, Math.round(plotH / 36) + 1);
+  const yLabels = yTicks.ticks.map((t) => tickText(t, c.yFormat, o));
+  const y2Ticks = hasRight ? niceTicks(right.lo, right.hi, yTicks.ticks.length) : null;
+  const y2Labels = y2Ticks === null ? [] : y2Ticks.ticks.map((t) => tickText(t, c.y2Format, o));
+  const axisW = (labels: readonly string[]): number => Math.min(Math.max(24, box.w * 0.28), Math.max(0, ...labels.map((l) => textWidth(l, FONT.tick))) + 8);
+  const yW = axisW(yLabels);
+  const y2W = hasRight ? axisW(y2Labels) : 0;
+  const x0 = box.x + yW;
+  const x1 = box.x + box.w - (hasRight ? y2W : 6);
+  if (x1 - x0 < 16) {
+    return { items: [shiftGroup(messageGroup('Too small to draw.', box.w, box.h), box)], marks: [], notes: c.notes, description, state: 'empty', measures };
+  }
+  const ys = linearScale(yTicks.min, yTicks.max, bottom, top);
+  const ys2 = y2Ticks === null ? ys : linearScale(y2Ticks.min, y2Ticks.max, bottom, top);
+
+  // Axis titles above the plot.
+  if (topLabelH > 0) {
+    const titleY = box.y + FONT.axisTitle * ASCENT + 2;
+    if (c.yLabel !== '') items.push({ t: 'group', k: 'axis-y', children: [asText(textLine(c.yLabel, box.x, titleY, hasRight ? box.w / 2 - 4 : box.w, { size: FONT.axisTitle, slot: 'muted' }))] });
+    if (hasRight && c.y2Label !== '') items.push({ t: 'group', k: 'axis-y', children: [asText(textLine(c.y2Label, box.x + box.w, titleY, box.w / 2 - 4, { size: FONT.axisTitle, anchor: 'end', slot: 'muted' }))] });
+  }
+
+  // Grid and y tick labels.
+  const grid: ScenePrim[] = [];
+  const yTickText: ScenePrim[] = [];
+  yTicks.ticks.forEach((t, i) => {
+    const y = ys(t);
+    grid.push({ t: 'line', x1: x0, y1: y, x2: x1, y2: y, stroke: paint('grid'), width: 1 });
+    const label = textLine(yLabels[i] ?? '', x0 - 6, clampTo(y + FONT.tick * 0.35, box.y + FONT.tick, bottom + FONT.tick * 0.35), yW - 6, { size: FONT.tick, anchor: 'end', slot: 'muted' });
+    if (label.cut && label.kept < READABLE_CHARS) measures.axisUnreadable = true;
+    if (label.text !== '') yTickText.push(asText(label));
+  });
+  y2Ticks?.ticks.forEach((t, i) => {
+    const y = ys2(t);
+    const label = textLine(y2Labels[i] ?? '', x1 + 6, clampTo(y + FONT.tick * 0.35, box.y + FONT.tick, bottom + FONT.tick * 0.35), y2W - 6, { size: FONT.tick, anchor: 'start', slot: 'muted' });
+    if (label.cut && label.kept < READABLE_CHARS) measures.axisUnreadable = true;
+    if (label.text !== '') yTickText.push(asText(label));
+  });
+  items.push({ t: 'group', k: 'tick', children: grid });
+  items.push({ t: 'group', k: 'axis-y', children: yTickText });
+
+  // X axis.
+  const mode = xModeOf(c);
+  let xAxis: XAxis;
+  const labelBaseline = bottom + 4 + FONT.tick * ASCENT + 1;
+  if (mode === 'band') {
+    const bands = bandScale(pointCount, x0, x1, c.chart === 'line' || c.chart === 'area' ? 0 : 0.2);
+    xAxis = { mode, count: pointCount, pos: bands.center, step: bands.step, band: bands.band };
+    const ticks = c.xValues.map((v, i) => ({ at: bands.center(i), label: formatX(v, c.xFormat, o) }));
+    const labels = xLabels(ticks, bands.step, box.x, box.x + box.w, labelBaseline);
+    if (labels.unreadable) measures.axisUnreadable = true;
+    items.push(labels.group);
+  } else {
+    const nums = c.xValues.map((v) => xNumber(c, v)).filter((n): n is number => n !== null);
+    let lo = Math.min(...nums);
+    let hi = Math.max(...nums);
+    if (!Number.isFinite(lo) || !Number.isFinite(hi)) {
+      lo = 0;
+      hi = 1;
+    }
+    let tickList: Tick[] = [];
+    let scale = linearScale(lo, hi, x0, x1);
+    // Fewer ticks until their labels fit side by side.
+    for (let want = Math.max(2, Math.floor((x1 - x0) / 60)); want >= 2; want -= 1) {
+      if (mode === 'time') {
+        const cal = calendarTicks(lo, hi, want);
+        const lo2 = lo === hi ? lo - 1 : lo;
+        const hi2 = lo === hi ? hi + 1 : hi;
+        scale = linearScale(lo2, hi2, x0, x1);
+        const bucket = cal.unit === 'year' ? 'year' : cal.unit === 'month' ? 'month' : cal.unit === 'quarter' ? 'quarter' : undefined;
+        tickList = cal.ticks.map((t) => ({ at: scale(t), label: formatValue(t, { type: 'date', bucket }, o) }));
+      } else {
+        const nice = niceTicks(lo, hi, want);
+        scale = linearScale(nice.min, nice.max, x0, x1);
+        tickList = nice.ticks.map((t) => ({ at: scale(t), label: tickText(t, c.xFormat.type === 'text' ? { type: 'number' } : c.xFormat, o) }));
+      }
+      const widest = Math.max(0, ...tickList.map((t) => textWidth(t.label, FONT.tick)));
+      const spacing = tickList.length > 1 ? (x1 - x0) / (tickList.length - 1) : x1 - x0;
+      if (widest + 8 <= spacing) break;
+    }
+    const spacing = tickList.length > 1 ? Math.abs((tickList[1]?.at ?? 0) - (tickList[0]?.at ?? 0)) : x1 - x0;
+    const labels = xLabels(tickList, spacing, box.x, box.x + box.w, labelBaseline);
+    if (labels.unreadable) measures.axisUnreadable = true;
+    items.push(labels.group);
+    const s = scale;
+    xAxis = { mode, scale: s, pos: (i) => clampTo(s(xNumber(c, c.xValues[i] ?? null) ?? NaN), x0, x1) };
+  }
+
+  // Axis lines: the baseline at zero (or the bottom).
+  const zeroY = yTicks.min <= 0 && yTicks.max >= 0 ? ys(0) : bottom;
+  items.push({ t: 'group', k: 'axis-x', children: [{ t: 'line', x1: x0, y1: zeroY, x2: x1, y2: zeroY, stroke: paint('axis'), width: 1 }] });
+
+  // Series.
+  const plot: ScenePrim[] = [];
+  const barSeries = c.series.filter((s) => s.as === 'bar');
+  const lineSeries = c.series.filter((s) => s.as === 'line');
+  if (barSeries.length > 0 && xAxis.mode === 'band') drawBars(c, barSeries, xAxis, ys, ys2, top, bottom, o, plot, marks, many);
+  const posStack = new Map<string, number>();
+  const negStack = new Map<string, number>();
+  for (const s of lineSeries) {
+    const scale = s.axis === 'right' ? ys2 : ys;
+    const pts: ({ x: number; y: number; base: number } | null)[] = s.values.map((v, i) => {
+      if (v === null) return null;
+      const x = xAxis.pos(i);
+      if (!Number.isFinite(x)) return null;
+      let value = v;
+      let base = 0;
+      if (stacks(c, s)) {
+        const map = v >= 0 ? posStack : negStack;
+        const key = `${s.axis}:${i}`;
+        base = map.get(key) ?? 0;
+        value = clampValue(base + v);
+        map.set(key, value);
+      }
+      const baseY = c.chart === 'area' ? clampTo(scale(stacks(c, s) ? base : Math.max(Math.min(0, scale.d1), scale.d0)), top, bottom) : 0;
+      return { x, y: clampTo(scale(value), top, bottom), base: baseY };
+    });
+    const segments: { x: number; y: number; base: number }[][] = [];
+    let current: { x: number; y: number; base: number }[] = [];
+    for (const p of pts) {
+      if (p === null) {
+        if (current.length > 0) segments.push(current);
+        current = [];
+      } else current.push(p);
+    }
+    if (current.length > 0) segments.push(current);
+    for (const seg of segments) {
+      if (c.chart === 'area' && seg.length > 1) {
+        const d: PathCommand[] = [['M', seg[0]?.x ?? x0, seg[0]?.base ?? bottom]];
+        for (const p of seg) d.push(['L', p.x, p.y]);
+        for (let i = seg.length - 1; i >= 0; i -= 1) d.push(['L', seg[i]?.x ?? x0, seg[i]?.base ?? bottom]);
+        d.push(['Z']);
+        plot.push({ t: 'path', d, fill: paint(s.slot, 0.22) });
+      }
+      if (c.chart !== 'scatter' && seg.length > 1) {
+        const d: PathCommand[] = seg.map((p, i) => (i === 0 ? ['M', p.x, p.y] : ['L', p.x, p.y]));
+        plot.push({ t: 'path', d, stroke: paint(s.slot), width: 2 });
+      }
+    }
+    const dots = c.chart === 'scatter' || pts.length <= (x1 - x0) / 10;
+    const r = c.chart === 'scatter' ? 3.5 : 3;
+    pts.forEach((p, i) => {
+      if (p === null) return;
+      const ref = refOf(c.part, s, c.xValues[i] ?? null, many);
+      const value = s.values[i] ?? null;
+      const formatted = formatValue(value, s.axis === 'right' ? c.y2Format : c.yFormat, o);
+      const xText = formatX(c.xValues[i] ?? null, c.xFormat, o);
+      // A lone point (one row, or a gap on both sides) is always drawn as a dot.
+      const alone = (pts[i - 1] ?? null) === null && (pts[i + 1] ?? null) === null;
+      if (dots || alone) plot.push({ t: 'circle', cx: p.x, cy: p.y, r, fill: paint(s.slot, c.chart === 'scatter' ? 0.85 : 1), ref });
+      marks.push(markAround(p.x, p.y, 8, x0, x1, top, bottom, ref, many ? `${xText}, ${s.name}` : xText, formatted));
+    });
+  }
+  items.push({ t: 'group', k: 'plot', children: plot });
+  return { items, marks, notes: c.notes, description, state: 'ok', measures };
+}
+
+/** A square mark of side `side` centred on a point, kept inside the plot. */
+const markAround = (x: number, y: number, side: number, x0: number, x1: number, top: number, bottom: number, ref: TraceRef, label: string, value: string): SceneMark => {
+  const w = Math.min(side, Math.max(0, x1 - x0));
+  const h = Math.min(side, Math.max(0, bottom - top));
+  return { ref, x: clampTo(x - w / 2, x0, x1 - w), y: clampTo(y - h / 2, top, bottom - h), w, h, label, value };
+};
+
+const drawBars = (
+  c: Chart,
+  bars: readonly Series[],
+  xAxis: Extract<XAxis, { mode: 'band' }>,
+  ys: LinearScale,
+  ys2: LinearScale,
+  top: number,
+  bottom: number,
+  o: FormatOptions,
+  plot: ScenePrim[],
+  marks: SceneMark[],
+  many: boolean,
+): void => {
+  const stacked = c.stacked;
+  const slots = stacked ? 1 : bars.length;
+  const sub = xAxis.band / Math.max(1, slots);
+  const pos = new Map<number, number>();
+  const neg = new Map<number, number>();
+  bars.forEach((s, si) => {
+    const scale = s.axis === 'right' ? ys2 : ys;
+    const zero = clampTo(scale(Math.min(Math.max(0, scale.d0), scale.d1)), top, bottom);
+    s.values.forEach((v, i) => {
+      if (v === null) return;
+      const center = xAxis.pos(i);
+      const left = center - xAxis.band / 2 + (stacked ? 0 : si * sub);
+      let from = zero;
+      let to: number;
+      if (stacked) {
+        const map = v >= 0 ? pos : neg;
+        const base = map.get(i) ?? 0;
+        const next = clampValue(base + v);
+        map.set(i, next);
+        from = clampTo(scale(base), top, bottom);
+        to = clampTo(scale(next), top, bottom);
+      } else to = clampTo(scale(v), top, bottom);
+      const y = Math.min(from, to);
+      const h = Math.abs(to - from);
+      const w = Math.max(0.5, sub - (slots > 1 ? 1 : 0));
+      const ref = refOf(c.part, s, c.xValues[i] ?? null, many);
+      plot.push({ t: 'rect', x: left, y, w, h, fill: paint(s.slot), ref });
+      const xText = formatX(c.xValues[i] ?? null, c.xFormat, o);
+      marks.push({ ref, x: left, y: Math.min(y, bottom - 4), w, h: Math.max(4, h), label: many ? `${xText}, ${s.name}` : xText, value: formatValue(v, s.axis === 'right' ? c.y2Format : c.yFormat, o) });
+    });
+  });
+};
+
+const horizontalBars = (
+  c: Chart,
+  box: Box,
+  top: number,
+  bottom: number,
+  range: { lo: number; hi: number },
+  o: FormatOptions,
+  items: ScenePrim[],
+  marks: SceneMark[],
+  measures: Partial<SceneMeasures>,
+  many: boolean,
+): void => {
+  const count = c.xValues.length;
+  const catLabels = c.xValues.map((v) => formatX(v, c.xFormat, o));
+  const labelW = Math.min(box.w * 0.4, Math.max(0, ...catLabels.map((l) => textWidth(l, FONT.tick))) + 8);
+  const x0 = box.x + labelW;
+  const x1 = box.x + box.w - 8;
+  const bands = bandScale(count, top, bottom, 0.2);
+  // Value ticks along the bottom, fewer until they fit.
+  let nice = niceTicks(range.lo, range.hi, 2);
+  for (let want = Math.max(2, Math.floor((x1 - x0) / 60)); want >= 2; want -= 1) {
+    nice = niceTicks(range.lo, range.hi, want);
+    const widest = Math.max(0, ...nice.ticks.map((t) => textWidth(tickText(t, c.yFormat, o), FONT.tick)));
+    if (widest + 8 <= (x1 - x0) / Math.max(1, nice.ticks.length - 1)) break;
+  }
+  const xs = linearScale(nice.min, nice.max, x0, x1);
+  const grid: ScenePrim[] = nice.ticks.map((t) => ({ t: 'line', x1: xs(t), y1: top, x2: xs(t), y2: bottom, stroke: paint('grid'), width: 1 }));
+  items.push({ t: 'group', k: 'tick', children: grid });
+  const spacing = nice.ticks.length > 1 ? (x1 - x0) / (nice.ticks.length - 1) : x1 - x0;
+  const ticks = xLabels(
+    nice.ticks.map((t) => ({ at: xs(t), label: tickText(t, c.yFormat, o) })),
+    spacing,
+    box.x,
+    box.x + box.w,
+    bottom + 4 + FONT.tick * ASCENT + 1,
+  );
+  if (ticks.unreadable) measures.axisUnreadable = true;
+  items.push(ticks.group);
+  // Category labels, every k-th when the bands are thinner than a line.
+  const lineH = FONT.tick * LINE;
+  const every = Math.max(1, Math.ceil(lineH / Math.max(0.01, bands.step)));
+  const cats: ScenePrim[] = [];
+  catLabels.forEach((label, i) => {
+    if (i % every !== 0) return;
+    const y = clampTo(bands.center(i) + FONT.tick * 0.35, top + FONT.tick * ASCENT, bottom);
+    const line = textLine(label, x0 - 6, y, labelW - 6, { size: FONT.tick, anchor: 'end', slot: 'muted' });
+    if (line.cut && line.kept < READABLE_CHARS) measures.axisUnreadable = true;
+    if (line.text !== '') cats.push(asText(line));
+  });
+  items.push({ t: 'group', k: 'axis-y', children: cats });
+  const zero = clampTo(xs(Math.min(Math.max(0, nice.min), nice.max)), x0, x1);
+  items.push({ t: 'group', k: 'axis-y', children: [{ t: 'line', x1: zero, y1: top, x2: zero, y2: bottom, stroke: paint('axis'), width: 1 }] });
+  const plot: ScenePrim[] = [];
+  const slots = c.stacked ? 1 : c.series.length;
+  const sub = bands.band / Math.max(1, slots);
+  const pos = new Map<number, number>();
+  const neg = new Map<number, number>();
+  c.series.forEach((s, si) => {
+    s.values.forEach((v, i) => {
+      if (v === null) return;
+      const topY = bands.start(i) + (c.stacked ? 0 : si * sub);
+      let from = zero;
+      let to: number;
+      if (c.stacked) {
+        const map = v >= 0 ? pos : neg;
+        const base = map.get(i) ?? 0;
+        const next = clampValue(base + v);
+        map.set(i, next);
+        from = clampTo(xs(base), x0, x1);
+        to = clampTo(xs(next), x0, x1);
+      } else to = clampTo(xs(v), x0, x1);
+      const x = Math.min(from, to);
+      const w = Math.abs(to - from);
+      const h = Math.max(0.5, sub - (slots > 1 ? 1 : 0));
+      const ref = refOf(c.part, s, c.xValues[i] ?? null, many);
+      plot.push({ t: 'rect', x, y: topY, w, h, fill: paint(s.slot), ref });
+      const label = catLabels[i] ?? '';
+      marks.push({ ref, x: Math.min(x, x1 - 4), y: topY, w: Math.max(4, w), h, label: many ? `${label}, ${s.name}` : label, value: formatValue(v, c.yFormat, o) });
+    });
+  });
+  items.push({ t: 'group', k: 'plot', children: plot });
+};
+
+/** A sparkline: one line across the box, no axes, a dot on the last value. */
+const sparkline = (c: Chart, box: Box, o: FormatOptions): Omit<PartLayout, 'notes' | 'description' | 'measures'> => {
+  const s = c.series[0];
+  if (s === undefined) return { items: [], marks: [], state: 'empty' };
+  const pad = 3;
+  const range = axisRange({ ...c, series: [s] }, 'left');
+  const ys = linearScale(range.lo, range.hi, box.y + box.h - pad, box.y + pad);
+  const xs = bandScale(s.values.length, box.x + pad, box.x + box.w - pad, 0);
+  return sparkPath(c.part, s, (i) => xs.center(i), ys, box, pad, c, o);
+};
+
+/** The path, the last dot and a mark per value of a one-series sparkline. Shared with the headline number. */
+export const sparkPath = (
+  part: string,
+  s: { name: string; values: (number | null)[]; slot: SceneSlot },
+  x: (i: number) => number,
+  ys: LinearScale,
+  box: Box,
+  pad: number,
+  c: Pick<Chart, 'xValues' | 'xFormat' | 'yFormat'> | null,
+  o: FormatOptions,
+): Omit<PartLayout, 'notes' | 'description' | 'measures'> => {
+  const top = box.y + pad;
+  const bottom = box.y + box.h - pad;
+  const left = box.x + pad;
+  const right = box.x + box.w - pad;
+  const d: PathCommand[] = [];
+  const marks: SceneMark[] = [];
+  let pen = false;
+  let last: { x: number; y: number } | null = null;
+  s.values.forEach((v, i) => {
+    if (v === null) {
+      pen = false;
+      return;
+    }
+    const px = clampTo(x(i), left, right);
+    const py = clampTo(ys(v), top, bottom);
+    d.push(pen ? ['L', px, py] : ['M', px, py]);
+    pen = true;
+    last = { x: px, y: py };
+    const xv = c?.xValues[i] ?? null;
+    const key: TraceRef['key'] = {};
+    const k = xKey(xv);
+    key.x = k ?? i;
+    const ref: TraceRef = { part, slot: 'point', key };
+    marks.push(markAround(px, py, 6, left, right, top, bottom, ref, c === null ? `Point ${i + 1}` : formatX(xv, c.xFormat, o), formatValue(v, c?.yFormat ?? { type: 'number' }, o)));
+  });
+  const items: ScenePrim[] = [];
+  if (d.length > 0) items.push({ t: 'path', d, stroke: paint(s.slot), width: 1.5 });
+  const end = last as { x: number; y: number } | null;
+  if (end !== null) items.push({ t: 'circle', cx: end.x, cy: end.y, r: Math.min(2.5, pad), fill: paint(s.slot) });
+  return { items: [{ t: 'group', k: 'plot', children: items }], marks, state: d.length > 0 ? 'ok' : 'empty' };
+};
+
+/** A group moved by the box origin (messages are laid out at 0, 0). */
+export const shiftGroup = (g: SceneGroup, box: Box): SceneGroup => ({ ...g, children: g.children.map((p) => shiftPrim(p, box.x, box.y)) });
+const shiftY = (g: SceneGroup, dy: number): SceneGroup => ({ ...g, children: g.children.map((p) => shiftPrim(p, 0, dy)) });
+
+/** A primitive moved by `dx`, `dy`. */
+export const shiftPrim = (p: ScenePrim, dx: number, dy: number): ScenePrim => {
+  switch (p.t) {
+    case 'rect':
+      return { ...p, x: p.x + dx, y: p.y + dy };
+    case 'line':
+      return { ...p, x1: p.x1 + dx, y1: p.y1 + dy, x2: p.x2 + dx, y2: p.y2 + dy };
+    case 'circle':
+      return { ...p, cx: p.cx + dx, cy: p.cy + dy };
+    case 'text':
+      return { ...p, x: p.x + dx, y: p.y + dy };
+    case 'path':
+      return { ...p, d: p.d.map((cmd): PathCommand => (cmd[0] === 'M' || cmd[0] === 'L' ? [cmd[0], cmd[1] + dx, cmd[2] + dy] : cmd[0] === 'A' ? ['A', cmd[1], cmd[2], cmd[3], cmd[4], cmd[5], cmd[6] + dx, cmd[7] + dy] : cmd)) };
+    case 'group':
+      return { ...p, children: p.children.map((q) => shiftPrim(q, dx, dy)) };
+  }
+};
+
