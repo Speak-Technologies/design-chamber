@@ -16,12 +16,27 @@ import {
   WALL_GAP,
   WHEEL_ZOOM_RATE,
 } from '../shared/limits.ts';
+import { artboardBox, unionBoxes, type Box, type WallArtboard, type WallGhost, type WallLayout, type WallRow, type WallScreen } from '../shared/wall-spacing.ts';
+
+// The wall geometry types, `unionBoxes` and `artboardBox` live in `src/shared/wall-spacing.ts` (the service lays a wall out
+// the same way); these names stay here so every importer keeps working.
+export {
+  artboardBox,
+  unionBoxes,
+  type Box,
+  type WallArtboard,
+  type WallDirectionRow,
+  type WallFlowRow,
+  type WallGhost,
+  type WallLayout,
+  type WallRow,
+  type WallRowGroupRow,
+  type WallScreen,
+} from '../shared/wall-spacing.ts';
 
 export type Camera = { x: number; y: number; scale: number };
 export type Point = { x: number; y: number };
 export type Size = { width: number; height: number };
-export type Box = { x: number; y: number; width: number; height: number };
-
 export const DEFAULT_CAMERA: Readonly<Camera> = Object.freeze({ x: 0, y: 0, scale: 1 });
 /** Step for the `+` / `−` buttons and keys. */
 export const ZOOM_STEP = 1.25;
@@ -69,21 +84,6 @@ export const wheelZoom = (camera: Camera, deltaY: number, point: Point): Camera 
 export const panBy = (camera: Camera, dx: number, dy: number): Camera =>
   Number.isFinite(dx) && Number.isFinite(dy) ? clampCamera({ ...camera, x: camera.x + dx, y: camera.y + dy }) : camera;
 
-export const unionBoxes = (boxes: readonly Box[]): Box | null => {
-  if (boxes.length === 0) return null;
-  let left = Infinity;
-  let top = Infinity;
-  let right = -Infinity;
-  let bottom = -Infinity;
-  for (const box of boxes) {
-    left = Math.min(left, box.x);
-    top = Math.min(top, box.y);
-    right = Math.max(right, box.x + box.width);
-    bottom = Math.max(bottom, box.y + box.height);
-  }
-  return { x: left, y: top, width: right - left, height: bottom - top };
-};
-
 export type FitOptions = { padding?: number; maxScale?: number };
 
 /** Camera that shows `box` whole and centred in `viewport`, never above `maxScale` (default 100 %). */
@@ -124,85 +124,6 @@ export const focusArtboard = (artboard: WallArtboard, viewport: Size, options?: 
 
 // ---- Auto-grid layout ----
 
-/** A wall row: a canvas screen, or the page (`id: null`). */
-export type WallScreen = { id: string | null; title: string; viewports?: readonly string[] };
-
-/**
- * A direction group shown as one row (Phase 2 §6.3): Current (the root screen `of`) first, then
- * `members` in letter order (`directionGroups` sorts them), every cell at `viewport`. A member's
- * own viewport subset is ignored: directions are compared at one size.
- */
-export type WallDirectionRow = {
-  group: { of: WallScreen; members: readonly WallScreen[] };
-  viewport: Viewport;
-};
-
-/**
- * A flow shown as one row (flow rows §3.2): its steps in list order, every cell at `viewport`,
- * on one line whatever `directionColumns` says (the page and the rail alike, OQ2). A step's own
- * viewport subset is ignored: the flow is read at one size, like a direction row.
- */
-export type WallFlowRow = {
-  flow: { steps: readonly WallScreen[] };
-  viewport: Viewport;
-};
-
-/**
- * A row group shown as one row (row marks §3.2): its members in list order, every cell at
- * `viewport`, on one line on the page or wrapped into lines of `columns` (L1); on the rail never
- * more per line than `directionColumns`. A member's own viewport subset is ignored: the row is
- * read at one size, like a direction row or a flow.
- */
-export type WallRowGroupRow = {
-  rowGroup: { members: readonly WallScreen[]; columns?: number };
-  viewport: Viewport;
-};
-
-/** What `layoutWall` lays out: a screen row, a direction group in the root screen's place, or a flow or a row group in its first screen's place. */
-export type WallRow = WallScreen | WallDirectionRow | WallFlowRow | WallRowGroupRow;
-
-export type WallArtboard = {
-  /** `artboardIdOf(screen, viewport.id)`. */
-  id: string;
-  screen: string | null;
-  screenTitle: string;
-  viewport: Viewport;
-  row: number;
-  col: number;
-  /**
-   * 0-based line within the row: 0 on every screen and flow row, the grid line on a direction row
-   * laid out with `directionColumns` and on a row group that wraps (its `columns` or
-   * `directionColumns`). `layoutWall` always sets it; absent (the page cell built in board-set)
-   * reads as 0.
-   */
-  line?: number;
-  /** The design frame, world px, at the viewport's size. */
-  frame: Box;
-  /** The label strip above the frame ("Home · Laptop 1280×800"). */
-  label: Box;
-};
-
-/**
- * The "+ Screen" ghost row (Phase 2 §5.3): a button cell the wall draws, not a design frame.
- * It sits after the last row in the first column, at the size the caller passed (the UI uses
- * the first viewport's width × 240 px).
- */
-export type WallGhost = {
-  kind: 'ghost';
-  /** The row index after the last screen or direction row. */
-  row: number;
-  /** World px; `x` is always the first column (0). */
-  box: Box;
-};
-
-export type WallLayout = {
-  artboards: WallArtboard[];
-  /** Present only when `options.ghost` was passed. */
-  ghost?: WallGhost;
-  /** Union of every frame, label and the ghost box; null when there is nothing to show. */
-  bounds: Box | null;
-};
-
 export type LayoutOptions = {
   gap?: number;
   labelHeight?: number;
@@ -216,13 +137,6 @@ export type LayoutOptions = {
   /** Size of the "+ Screen" ghost row after the last row; absent draws no ghost. */
   ghost?: Size;
 };
-
-export const artboardBox = (artboard: WallArtboard): Box => ({
-  x: artboard.label.x,
-  y: artboard.label.y,
-  width: artboard.frame.width,
-  height: artboard.label.height + artboard.frame.height,
-});
 
 /**
  * Rows = screens, direction groups or flows (in order), columns = viewports (in order). Column

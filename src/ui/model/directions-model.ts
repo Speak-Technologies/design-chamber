@@ -4,10 +4,10 @@
 // No DOM, so the rules are tested without one. The service decides again at every write
 // (`src/service/edits/ops-screens.ts`); everything here is advice that saves the user a try.
 
-import { unionBoxes, artboardBox, type Box, type WallArtboard, type WallLayout, type WallRow, type WallScreen } from '../../guest/camera.ts';
 import type { EditRequest, FileStamp } from '../../shared/api.ts';
 import type { Screen, Viewport } from '../../shared/types.ts';
 import { emptyRowGroups, wallRowPlans, type DirectionPlan, type DirectionRowPlan, type WallPlan } from '../../shared/wall-rows.ts';
+import { DIRECTION_HEAD_ROOM, DIRECTION_LINE_ROOM, spaceGroupRows, type SpacedLayout, type WallLayout } from '../../shared/wall-spacing.ts';
 import { screensBlock, type ScreenGate } from './screens-model.ts';
 
 // ---- The rows ----
@@ -16,19 +16,19 @@ import { screensBlock, type ScreenGate } from './screens-model.ts';
 // every importer keeps working.
 export { pickViewport, planDirections, rowViewports, type DirectionPlan, type DirectionRowPlan } from '../../shared/wall-rows.ts';
 
-const wallScreen = (screen: Screen): WallScreen => ({ id: screen.id, title: screen.title, ...(screen.viewports ? { viewports: screen.viewports } : {}) });
-
-/** The wall's rows in list order: a direction row in its original's place, a flow in its first step's place, a row group in its first member's place, a screen row for the rest. */
-export const wallRows = (screens: readonly Screen[], plan: WallPlan): WallRow[] =>
-  wallRowPlans(screens, plan).map((entry): WallRow => {
-    if (entry.kind === 'screen') return wallScreen(entry.screen);
-    if (entry.kind === 'directions') return { group: { of: wallScreen(entry.row.root), members: entry.row.members.map(wallScreen) }, viewport: entry.row.viewport };
-    if (entry.kind === 'row') {
-      const { columns } = entry.row;
-      return { rowGroup: { members: entry.row.members.map(wallScreen), ...(columns === undefined ? {} : { columns }) }, viewport: entry.row.viewport };
-    }
-    return { flow: { steps: entry.row.steps.map(wallScreen) }, viewport: entry.row.viewport };
-  });
+// The wall rows and the room above grouped rows live in `src/shared/wall-spacing.ts` (the service pictures the wall the same
+// way); these names stay here so every importer keeps working.
+export {
+  DIRECTION_HEAD_ROOM,
+  DIRECTION_HEAD_ROOM_RAIL,
+  DIRECTION_LINE_ROOM,
+  headRoomFor,
+  PAUSED_LINE_ROOM,
+  PAUSED_LINE_ROOM_RAIL,
+  spaceGroupRows,
+  wallRows,
+  type SpacedLayout,
+} from '../../shared/wall-spacing.ts';
 
 /** A plan with no flow and no row group in it: what a direction-only caller passes where a `WallPlan` is wanted. */
 export const directionsOnly = (directions: DirectionPlan): WallPlan => ({ directions, flows: { rows: new Map(), stepOf: new Map(), paused: new Map() }, rowGroups: emptyRowGroups() });
@@ -154,96 +154,6 @@ export const readDirectionViewports = (raw: unknown): Record<string, string> => 
   return out;
 };
 
-// ---- Room on the wall ----
-
-/**
- * World px reserved above a row for its header ("Pricing · 3 directions", Show at). The header and the label under it are screen px
- * (about 62 of them, 88 when a narrow rail wraps the select under the title), so the room has to cover that at the zoom Fit gives:
- * about 0.17 on the full-screen page, 0.11 on the rail, whose grid is two boards wide.
- */
-export const DIRECTION_HEAD_ROOM = 360;
-export const DIRECTION_HEAD_ROOM_RAIL = 780;
-/** World px added between the lines of the rail's grid, so the second line's labels have room at the rail's small zoom. */
-export const DIRECTION_LINE_ROOM = 160;
-
-/**
- * World px added to the header room of a direction row whose screen is a step of a paused flow, for the muted line under
- * its title ("Part of Checkout, shown as rows until you keep a direction."). The rail's line wraps, so it gets more.
- */
-export const PAUSED_LINE_ROOM = 140;
-export const PAUSED_LINE_ROOM_RAIL = 340;
-
-/** Screen px a row header and its label need at the zoom Fit gives, and the wall width (screen px) Fit fills, per surface. */
-const HEAD_PX = { page: 70, rail: 96 } as const;
-const FIT_WIDTH = { page: 1200, rail: 272 } as const;
-
-/**
- * World px reserved above every grouped row (directions, flows and row groups) of one wall. Without a flow or a row group it is
- * `base`, exactly as before. A flow or a row group can be one long line, so Fit zooms out with the wall's width: the room grows
- * with it, so the header still has its `HEAD_PX` on screen at Fit (technical design A7, row marks T11). `wallWidth` is the
- * laid-out wall's width before any room is added.
- */
-export const headRoomFor = (input: { base: number; compact: boolean; wallWidth: number; hasLongRows: boolean }): number => {
-  if (!input.hasLongRows || !Number.isFinite(input.wallWidth) || input.wallWidth <= 0) return input.base;
-  const surface = input.compact ? 'rail' : 'page';
-  return Math.max(input.base, Math.ceil((HEAD_PX[surface] * input.wallWidth) / FIT_WIDTH[surface]));
-};
-
-export type SpacedLayout = {
-  layout: WallLayout;
-  /** Each grouped row's header strip, world px, by the row's id (a direction row's original, a flow's first step, a row's first member). */
-  heads: Map<string, Box>;
-};
-
-const shiftBox = (box: Box, dy: number): Box => ({ ...box, y: box.y + dy });
-
 /** `spaceGroupRows` for a wall of direction rows only (its output is unchanged by flows; the tests pin it). */
 export const spaceDirectionRows = (layout: WallLayout, plan: DirectionPlan, headRoom: number = DIRECTION_HEAD_ROOM, lineRoom: number = DIRECTION_LINE_ROOM): SpacedLayout =>
   spaceGroupRows(layout, directionsOnly(plan), headRoom, lineRoom);
-
-/**
- * The layout with room for every grouped row's header above it and between the lines of a grid. `layoutWall` places the cells;
- * this moves them down (a row's cells by what the rows above reserved plus its own header, a grid's second line by one more line
- * of room) and answers where each header goes. A flow's steps are always on line 0; a row group wraps like the rail's direction
- * grid (2 per line on the rail, `rowColumns` on the page). A direction row whose original is a member of a paused flow or row
- * gets `pausedRoom` more, for its paused line. Plain rows move only by what the rows above them reserved.
- */
-export const spaceGroupRows = (layout: WallLayout, plan: WallPlan, headRoom: number = DIRECTION_HEAD_ROOM, lineRoom: number = DIRECTION_LINE_ROOM, pausedRoom = 0): SpacedLayout => {
-  const { directions, flows, rowGroups } = plan;
-  if (directions.rows.size === 0 && flows.rows.size === 0 && rowGroups.rows.size === 0) return { layout, heads: new Map() };
-  const isGrouped = (cell: WallArtboard): boolean =>
-    cell.screen !== null && (directions.rows.has(cell.screen) || directions.memberOf.has(cell.screen) || flows.stepOf.has(cell.screen) || rowGroups.memberOf.has(cell.screen));
-  /** The room above one row: its header, plus the paused line when it has one. */
-  const roomOf = (rowId: string | undefined): number => headRoom + (rowId !== undefined && directions.rows.has(rowId) && (flows.paused.has(rowId) || rowGroups.paused.has(rowId)) ? pausedRoom : 0);
-  // By wall row index: how many lines the row has and its own header room.
-  const rows = new Map<number, { lines: number; room: number }>();
-  for (const cell of layout.artboards) {
-    if (!isGrouped(cell) || cell.screen === null) continue;
-    const rowId = directions.memberOf.get(cell.screen) ?? flows.stepOf.get(cell.screen) ?? rowGroups.memberOf.get(cell.screen) ?? cell.screen;
-    const known = rows.get(cell.row);
-    rows.set(cell.row, { lines: Math.max(known?.lines ?? 1, (cell.line ?? 0) + 1), room: roomOf(rowId) });
-  }
-  /** What the rows above row `row` reserved. */
-  const before = (row: number): number => {
-    let total = 0;
-    for (const [groupRow, entry] of rows) if (groupRow < row) total += entry.room + (entry.lines - 1) * lineRoom;
-    return total;
-  };
-  const heads = new Map<string, Box>();
-  const artboards = layout.artboards.map((cell): WallArtboard => {
-    const own = rows.get(cell.row);
-    const dy = isGrouped(cell) && own !== undefined ? before(cell.row) + own.room + (cell.line ?? 0) * lineRoom : before(cell.row);
-    if (dy === 0) return cell;
-    return { ...cell, label: shiftBox(cell.label, dy), frame: shiftBox(cell.frame, dy) };
-  });
-  for (const cell of artboards) {
-    if (cell.screen === null || !(directions.rows.has(cell.screen) || flows.rows.has(cell.screen) || rowGroups.rows.has(cell.screen))) continue;
-    // The original (or the first step, or the first member) sits first on line 0 of its row: its label's top is the row's top.
-    const room = rows.get(cell.row)?.room ?? headRoom;
-    heads.set(cell.screen, { x: cell.label.x, y: cell.label.y - room, width: cell.label.width, height: room });
-  }
-  const ghost = layout.ghost === undefined ? undefined : { ...layout.ghost, box: shiftBox(layout.ghost.box, before(layout.ghost.row)) };
-  const boxes = [...artboards.map(artboardBox), ...heads.values(), ...(ghost ? [ghost.box] : [])];
-  const bounds = unionBoxes(boxes);
-  return { layout: { artboards, ...(ghost ? { ghost } : {}), bounds }, heads };
-};
