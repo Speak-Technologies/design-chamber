@@ -94,7 +94,9 @@ test(`pruning keeps the ${LOOK_RUNS_KEPT} newest runs and any younger than the k
     // Day 2 is young by its folder time; the rest are old.
     if (day !== 2) await utimes(path.join(dir, '.chamber', 'look', id), old, old);
   }
+  // A folder that is not a run, old enough to go if it were one: only the run-id filter keeps it.
   await mkdir(path.join(dir, '.chamber', 'look', 'notes'));
+  await utimes(path.join(dir, '.chamber', 'look', 'notes'), old, old);
   const removed = await cleanupLookRuns(dir, new Set(), now, LOOK_RUNS_KEPT);
   assert.deepEqual(removed.sort(), [ids[0], ids[2]].sort());
   assert.deepEqual((await readdir(path.join(dir, '.chamber', 'look'))).sort(), [ids[1], ids[3], ids[4], ids[5], 'notes'].sort());
