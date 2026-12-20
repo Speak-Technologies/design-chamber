@@ -93,6 +93,8 @@
         setDevice: (next) => { device = next; sendReady(); },
         /** Switch the chat the frame is open in, as the host does when the user opens another chat (null: none). */
         setSession: (id) => { session = id ? { id, title: 'Another chat', busy: false } : null; send({ type: 'session', payload: { session } }); },
+        /** The selected chat is working (true) or idle (false): a send then goes to its message box instead of the chat. */
+        setBusy: (busy) => { session = session ? { ...session, busy } : session; send({ type: 'session', payload: { session } }); },
         /** Set a session's activity ('idle', 'running', 'retrying', 'waiting-permission', 'waiting-question') and outcome ('completed', 'failed' or null) and push it to every sessions subscription. `tool` is the call it is making ({name, target}), as a 2.8 host reports it. */
         setActivity: (sessionId, activity, outcome = null, tool = null) => {
           const now = Date.now();

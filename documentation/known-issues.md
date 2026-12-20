@@ -102,24 +102,6 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** intended additive-schema behaviour (P26 R-3); the older version cannot know about a key it never had. Documented in `docs/SPEC.md` §6.9 and the technical spec §8.
 **Fix prompt:** none. Re-file the designs under their projects after upgrading again; the picker lists projects and folders for exactly this.
 
-### KI-35 — Links in system notes on the board look clickable but only select the card
-🟣 Minor · found 2026-11-26 · `src/service/systems/markdown-html.ts:294` · `src/ui/systems/system-board.ts` (click overlay → `hit-test`) · owner: backend-developer
-**What:** the board now draws markdown links as underlined `<a>` elements, but the system board puts a click overlay over the frame that turns every click into an entry hit-test, and `system-board.ts` has no `open-external` handling. Clicking a link selects the note instead of opening anything.
-**Who:** end user reading a system's notes on the board · **Seen:** visible: an underlined link that does nothing when clicked
-**Happens:** any note or overview with a link, clicked · common · **Effect:** mild confusion; the address is still readable by hovering in the panel's raw text
-**Why not fixed now:** out of this diff's scope (the overlay predates it) and low impact
-**Fix prompt:**
-> In Design Chamber's system board, choose one: (a) make links work: when the board's hit-test lands on a `.dc-md-link`, ask the host to open http(s) and mailto addresses through the same external-open path designs use (`frame-messages.ts` `open-external`), and ignore relative ones; or (b) stop them looking clickable on the board by styling `.dc-md-link` there without the underline-as-affordance and adding the address after the label as the living page does. Add a test for the chosen behaviour (a view-model or generator test), and update `documentation/pages/design-systems.md`. Run `npm run check`.
-
-### KI-36 — Pattern and brand bodies that open with their own title show it twice
-🟣 Minor · found 2026-11-26 · `src/service/systems/specimen-html.ts` (`entryTextCard`, `entryTextRow`) · owner: backend-developer
-**What:** a note whose markdown body opens with its own title as a heading shows that heading once (`withoutLeadingTitle`, from the markdown PR), in every board layout including table rows. Pattern and brand entries don't get the same treatment: a `patterns/<id>.md` that starts with `# App frame` under an entry titled "App frame" shows the title as the card's label and again as the body's first heading, and in a table row both in the Title cell and at the top of the Guidance cell.
-**Who:** the user reading a system's Patterns & voice or Brand & marketing on the board or the living page · **Seen:** yes, a repeated heading (nexus's patterns all do this)
-**Happens:** whenever the agent starts a pattern or brand file with its title, which agents commonly do · **Effect:** a little visual noise; nothing is lost or wrong
-**Why not fixed now:** the markdown PR chose notes only; extending it to patterns and brand is a product call, not part of merging the layout hints
-**Fix prompt:**
-> In `src/service/systems/specimen-html.ts`, pass pattern and brand bodies through `withoutLeadingTitle(entry.text, entry.title)` in `entryTextCard` and `entryTextRow`, as notes already are (drop the `isEntryText` branch in `entryTextRow`). Extend the "markdown bodies render inside card, compact, full and table runs" test in `test/service/systems/specimen-html.test.ts` so a pattern shows its title once in every layout, both profiles. Update the board paragraph in `documentation/pages/design-systems.md` ("A note whose body opens with its own title…") to say notes, patterns and brand entries. Bump `BOARD_GENERATOR_VERSION` and `LIVING_PAGE_GENERATOR_VERSION`. Run `npm run check`.
-
 ### KI-38: Older builds skip pattern and brand entries with the new kinds
 🟣 Minor · found 2026-11-27 · `src/shared/system-json.ts` (`ENTRY_KINDS`) · owner: deliberate, no fix planned
 **What:** the builder depth work (the release after 0.7.0) adds pattern kinds (`navigation`, `overlay`, `forms`, `data-display`, `feedback`, `states`, `page`, `responsive`, `motion`, `accessibility`) and brand kinds (`colour`, `social`, `email`). 0.7.0 and older read an entry with one of them as a problem ("Its kind must be one of …") and leave it off the board, the panel and the living page. They also ignore `depth`, `pairs`, `outOfScope`, component `sizes` and pattern or brand `example` (kept in the file, not used), and a copy made on an older build leaves out pattern and brand example files.
@@ -145,24 +127,6 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the design's own RULES.md, which the agent reads first, is right; the note is one line
 **Fix prompt:**
 > In `desiredPinTexts` (`src/service/instructions.ts`), for every pin under a project-owned system's folder (`isInsideOrEqual(directory, pin.directory)`) whose choice is `none` or `follow-default`, or names another system, give that pin's folder its own line (`""` for none, the default's or the pinned system's `buildPinInstruction` otherwise), so the narrower folder overrides the repo-wide line in its sessions. Check in `GUEST_SERVICES.md` that a deeper directory's instructions win or are both shown; if both are shown, add a line such as "This package uses no design system." instead of `""`. Add a test in `test/service/core/pin-instructions.test.ts`: a system owned by `/work/shop`, a `none` pin on `/work/shop/packages/app`, and assert the package folder gets a text that does not name the system. Run `npm run check`.
-
-### KI-42: The specimen board doesn't point to the system's screens
-🟣 Minor · found 2026-11-27 · `src/service/systems/specimen-html.ts` (`patternsParts`, `brandParts`) · `src/ui/systems/system-board.ts` · owner: backend-developer, then ui-ux-developer
-**What:** the design (`documentation/specs/system-builder-depth.md` §4.6) had the board list a system's screens as a link row to the Screens view. Phase 2 left it out, so a system's page templates and marketing screens appear only behind the Board / Screens switch, never on the board or in its check pictures.
-**Who:** the user reading a system on the board, and the agent reading the board pictures · **Seen:** visible as an absence: Patterns & voice and Brand & marketing don't mention screens the system has
-**Happens:** any system with `screens`, viewed on the board · common for full systems · **Effect:** screens are easy to miss; the switch still reaches them, and the check still draws them
-**Why not fixed now:** cut from Phase 2 to keep T12a and T13 on the route and the view; a new board entry kind touches the shared entry pattern and the board script
-**Fix prompt:**
-> In Design Chamber, make the specimen board point to a system's screens. In `src/service/systems/specimen-html.ts`, after the entries of Patterns & voice (screens of kind page, pattern or state) and Brand & marketing (kind marketing), add a "Screens" row: one compact card per screen with its title, kind and sizes (no frame, no screen markup), carrying `data-dc-entry="screen:<id>"`. Add `screen` to `BoardEntryKind` and `screen:[a-z0-9-]{1,40}` to `BOARD_ENTRY_PATTERN` in `src/shared/system-board.ts`, with `sectionOfEntry` answering patterns or brand by kind. In `src/ui/systems/system-board.ts`, a hit on a `screen:` entry switches the stage to Screens and opens that screen (in the rail, its one-screen view). The living page keeps its screen pictures and gets no link. Bump `BOARD_GENERATOR_VERSION`. Tests: a generator test for the row and its escaping, a `system-board` entry-key test, and a UI model test for the switch. Update `documentation/pages/design-systems.md` and `documentation/features/design-systems.md`. Run `npm run check`.
-
-### KI-43: Board comments read Sent before the agent has them
-🟣 Minor · found 2026-11-27 · `src/ui/systems/system-ask.ts` (`sendSystemComments`, `deliverSystemMessage`) · owner: ui-ux-developer
-**What:** Send comments marks the comments sent as soon as the message is handed over. When the linked chat is busy the text is only appended to its message box (`compose`), and when another chat is selected it is queued in the outbox for that chat; in both cases the comments already read **Sent**. If the user clears the box or never opens that chat, the agent never gets them.
-**Who:** the user sending board comments while the system's chat is busy or not selected · **Seen:** visible: pins and rows say Sent to chat
-**Happens:** send while the agent is working, or from the rail with another chat open, then discard the text · edge case · **Effect:** the comments look delivered but weren't; Reopen and send again recovers them
-**Why not fixed now:** the outbox has no delivery receipt for system messages, and the busy case leaves sending to the user by design
-**Fix prompt:**
-> In Design Chamber, mark board comments sent only when the agent will get them. In `src/ui/systems/system-ask.ts` `sendSystemComments`, call `markSent` only when the outcome is `sent` or a new chat started. For `composed`, leave the comments open and show "Added to the chat's message box. Send it there, then mark these sent." with a **Mark sent** action. For `outbox`, put the comment ids in the `PUT /outbox` body's `commentIds` (today `[]`) and have the outbox delivery path mark them sent through `POST /systems/:id/comments/mark-sent` when it delivers, as design comments do. Add model tests for the three outcomes and update `documentation/features/design-systems.md` ("Send comments") and `documentation/pages/design-systems.md`. Run `npm run check`.
 
 ### KI-44: On a zoomed-out rail, later lines of a wrapped row lose their labels
 🟣 Minor · found 2026-12-09 · `src/ui/wall/board-set.ts` (label crowding rule) · owner: ui-ux-developer

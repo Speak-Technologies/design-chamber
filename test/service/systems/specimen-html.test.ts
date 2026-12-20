@@ -335,14 +335,15 @@ test('an invalid hint falls back without a trace in the markup', () => {
 
 // ---- markdown bodies inside every layout (the markdown renderer and the layout runs together) ----
 
-test('markdown bodies render inside card, compact, full and table runs, in both profiles; a note title is shown once', () => {
+test('markdown bodies render inside card, compact, full and table runs, in both profiles; a note, pattern or brand title is shown once', () => {
   const md = '# Same title\n\nUse **bold** words.\n\n## Part\n\n- one\n- two\n\n```\ncode here\n```';
   const four = ['card', 'compact', 'full', 'table'] as const;
   const base = runsFixture({});
   const detail: SystemDetail = {
     ...base,
     notes: four.map((layout) => ({ id: `n-${layout}`, title: 'Same title', text: md, problem: null, layout })),
-    patterns: four.map((layout) => ({ id: `p-${layout}`, kind: 'voice', title: `Pattern ${layout}`, note: '', text: md, problem: null, layout, example: null })),
+    patterns: four.map((layout) => ({ id: `p-${layout}`, kind: 'voice', title: 'Same title', note: '', text: md, problem: null, layout, example: null })),
+    brand: four.map((layout) => ({ id: `b-${layout}`, kind: 'voice', title: 'Same title', note: '', text: md, problem: null, layout, example: null })),
   };
   // Each entry's own block: from its entry mark to the next one.
   const blockOf = (html: string, key: string): string => {
@@ -354,6 +355,7 @@ test('markdown bodies render inside card, compact, full and table runs, in both 
   for (const profile of ['board', 'living'] as const) {
     const overview = renderSpecimenSection(detail, 'overview', { markdown: profile });
     const patterns = renderSpecimenSection(detail, 'patterns', { markdown: profile });
+    const brandSection = renderSpecimenSection(detail, 'brand', { markdown: profile });
     for (const layout of four) {
       const note = blockOf(overview, `note:n-${layout}`);
       assert.ok(note.includes('<strong>bold</strong>'), `${profile} note ${layout}: ${note}`);
@@ -364,8 +366,100 @@ test('markdown bodies render inside card, compact, full and table runs, in both 
       assert.ok(pattern.includes('<strong>bold</strong>') && pattern.includes('dc-md-list'), `${profile} pattern ${layout}: ${pattern}`);
       if (profile === 'board') assert.ok(pattern.includes('<pre class="dc-md-pre">'), `board pattern ${layout}: a code block`);
       else assert.ok(!pattern.includes('<pre') && pattern.includes('<div class="dc-md-pre">'), `living pattern ${layout}: the allowlist form`);
+      // KI-36: the body's leading "# Same title" repeats the entry's title, in every layout (the card's label or the Title cell).
+      assert.equal((pattern.match(/Same title/g) ?? []).length, 1, `${profile} pattern ${layout}: the title once: ${pattern}`);
+      const brand = blockOf(brandSection, `brand:b-${layout}`);
+      assert.ok(brand.includes('<strong>bold</strong>'), `${profile} brand ${layout}`);
+      assert.equal((brand.match(/Same title/g) ?? []).length, 1, `${profile} brand ${layout}: the title once: ${brand}`);
     }
-    // Table rows put the body in the guidance cell.
-    assert.ok(/data-dc-entry="pattern:p-table"><div class="dc-tcell dc-tcell-name" role="cell">[\s\S]*?<div class="dc-tcell dc-tcell-preview" role="cell"><div class="dc-body"><h3 class="dc-md-h3">Same title<\/h3>/.test(patterns), 'a pattern keeps its own heading (only notes drop the title)');
+    // Table rows put the rest of the body in the guidance cell, starting at "Use bold words", not at the repeated heading.
+    assert.ok(/data-dc-entry="pattern:p-table"><div class="dc-tcell dc-tcell-name" role="cell">[\s\S]*?<div class="dc-tcell dc-tcell-preview" role="cell"><div class="dc-body"><p>Use <strong>bold<\/strong> words\.<\/p>/.test(patterns), 'the guidance cell opens on the body, not on a repeated title');
   }
+});
+
+test('a pattern whose body is only its own title has no empty body block, and a different heading stays', () => {
+  const base = runsFixture({});
+  const detail: SystemDetail = {
+    ...base,
+    patterns: [
+      { id: 'only', kind: 'voice', title: 'Only title', note: '', text: '# Only title\n', problem: null, layout: null, example: null },
+      { id: 'other', kind: 'voice', title: 'Other', note: '', text: '# A different heading\n\nBody.', problem: null, layout: null, example: null },
+    ],
+  };
+  const patterns = renderSpecimenSection(detail, 'patterns');
+  const only = patterns.slice(patterns.indexOf('data-dc-entry="pattern:only"'), patterns.indexOf('data-dc-entry="pattern:other"'));
+  assert.ok(!only.includes('dc-body'), only);
+  assert.ok(patterns.includes('<h3 class="dc-md-h3">A different heading</h3>'), 'only an exact leading title is dropped');
+});
+
+// ---- the Screens row on the board (KI-42) ----
+
+const withScreens = (): SystemDetail => ({
+  ...boardFixture(),
+  viewports: [
+    { id: 'laptop', label: 'Laptop', width: 1280, height: 800 },
+    { id: 'phone', label: 'Phone', width: 390, height: 844 },
+  ],
+  screens: [
+    { id: 'dashboard', title: 'Dashboard', kind: 'page', viewports: null, problem: null, source: null },
+    { id: 'empty-inbox', title: 'Empty inbox', kind: 'state', viewports: [{ id: 'phone', label: 'Phone', width: 390, height: 844 }], problem: null, source: null },
+    { id: 'launch-card', title: 'Launch card', kind: 'marketing', viewports: [{ id: 'social', label: 'Social card', width: 1200, height: 630 }], problem: null, source: null },
+    { id: 'checkout', title: 'Checkout', kind: 'pattern', viewports: null, problem: 'screens/checkout.html is missing.', source: null },
+  ],
+});
+
+test('the board points at the system screens: a card per screen after the entries of its area, with title, kind, sizes and its entry key', () => {
+  const html = buildBoardHtml(withScreens(), { scheme: 'light', ...OPTIONS });
+  const patterns = sectionOf(html, 'patterns');
+  const brand = sectionOf(html, 'brand');
+  // Page, pattern and state screens go under Patterns & voice after its entries; marketing under Brand & marketing.
+  assert.ok(patterns.indexOf('data-dc-entry="pattern:voice"') < patterns.indexOf('<h3>Screens</h3>'), 'after the pattern entries');
+  assert.deepEqual([...patterns.matchAll(/data-dc-entry="(screen:[^"]*)"/g)].map((match) => match[1]), ['screen:dashboard', 'screen:empty-inbox', 'screen:checkout']);
+  assert.deepEqual([...brand.matchAll(/data-dc-entry="(screen:[^"]*)"/g)].map((match) => match[1]), ['screen:launch-card']);
+  assert.ok(brand.indexOf('data-dc-entry="brand:hero"') < brand.indexOf('<h3>Screens</h3>') && brand.indexOf('<h3>Screens</h3>') < brand.indexOf('<h3>Logos</h3>'), 'between the entries and the logos');
+  const card = (key: string): string => {
+    // From the card's mark to the next entry's.
+    const at = html.indexOf(`data-dc-entry="${key}"`);
+    assert.ok(at !== -1, key);
+    const next = html.indexOf('data-dc-entry="', at + 1);
+    return html.slice(at, next === -1 ? undefined : next);
+  };
+  const dashboard = card('screen:dashboard');
+  assert.ok(dashboard.includes('Dashboard') && dashboard.includes('Page template') && dashboard.includes('Laptop 1280×800, Phone 390×844') && dashboard.includes('Open in Screens'), dashboard);
+  // A screen's own sizes replace the system's.
+  assert.ok(card('screen:launch-card').includes('Social card 1200×630') && !card('screen:launch-card').includes('Laptop'));
+  assert.ok(card('screen:empty-inbox').includes('Screen state') && card('screen:empty-inbox').includes('Phone 390×844') && !card('screen:empty-inbox').includes('Laptop'));
+  // A screen the reader refused says why instead of offering to open it.
+  const checkout = card('screen:checkout');
+  assert.ok(checkout.includes('screens/checkout.html is missing.') && !checkout.includes('Open in Screens'), checkout);
+  // Cards only point: no frame and none of a screen's markup.
+  assert.ok(!/<iframe|<img[^>]*screens\//.test(patterns + brand));
+  for (const match of html.matchAll(/data-dc-entry="([^"]*)"/g)) assert.ok(isBoardEntryKey(match[1] ?? ''), match[1]);
+});
+
+test('the Screens row escapes agent text, leaves an id off the pattern unmarked, and a system with no screens draws no row', () => {
+  const hostile = '</div><script>alert(1)</script>"\'&';
+  const base = withScreens();
+  const html = buildBoardHtml(
+    {
+      ...base,
+      screens: [
+        { id: 'a-b', title: hostile, kind: 'page', viewports: [{ id: 'x', label: hostile, width: 100, height: 50 }], problem: hostile, source: null },
+        { id: 'Bad Id', title: 'Odd one', kind: 'page', viewports: null, problem: null, source: null },
+      ],
+    },
+    { scheme: 'light', ...OPTIONS },
+  );
+  assert.equal((html.match(/<script\b/gi) ?? []).length, 1, 'only the board script');
+  assert.ok(html.includes(escapeHtml(hostile)));
+  assert.ok(html.includes('Odd one') && !html.includes('screen:Bad Id'), 'shown, never selectable');
+  const none = buildBoardHtml(boardFixture(), { scheme: 'light', ...OPTIONS });
+  assert.ok(!none.includes('<h3>Screens</h3>') && !none.includes('screen:'));
+});
+
+test('the living page keeps its own screen pictures: the area options still decide what follows the entries', () => {
+  const detail = withScreens();
+  const section = renderSpecimenSection(detail, 'patterns', { screens: (area) => `<p data-area="${area}">PICTURES</p>` });
+  assert.ok(section.includes('<p data-area="patterns">PICTURES</p>') && !section.includes('Open in Screens'));
+  assert.ok(!renderSpecimenSection(detail, 'patterns').includes('screen:'), 'no row unless the caller asks for one');
 });

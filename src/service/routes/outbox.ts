@@ -3,7 +3,7 @@
 // (openSession closes the page, F12). DELETE takes the slot exactly once.
 
 import type { OutboxResponse, PutOutboxBody } from '../../shared/api.ts';
-import { COMMENT_ID_PATTERN, COMMENTS_MAX, HOST_TEXT_MAX, SESSION_ID_MAX } from '../../shared/limits.ts';
+import { COMMENT_ID_PATTERN, COMMENTS_MAX, HOST_TEXT_MAX, SESSION_ID_MAX, SYSTEM_ID_PATTERN } from '../../shared/limits.ts';
 import type { ServiceContext } from '../context.ts';
 import { ApiError, type Router } from '../http.ts';
 import { isSlug } from '../paths.ts';
@@ -27,8 +27,14 @@ const validatePut = (body: unknown): PutOutboxBody => {
   if (version !== null && (!Number.isInteger(version) || (version as number) < 1)) {
     throw new ApiError('bad-request', 'The version is a version number or null.');
   }
+  // A message about a design system's board names the system, so the rail marks that system's comments once it delivers them.
+  const system = (body as { system?: unknown }).system;
+  if (system !== undefined) {
+    if (typeof system !== 'string') throw new ApiError('bad-request', 'The system must be a design system name.');
+    if (!SYSTEM_ID_PATTERN.test(system)) throw new ApiError('bad-slug', 'That is not a design system name.');
+  }
   // Safe: every field was type-checked just above.
-  return { sessionId, slug, text, commentIds: commentIds as string[], version: version as number | null };
+  return { sessionId, slug, ...(system === undefined ? {} : { system }), text, commentIds: commentIds as string[], version: version as number | null };
 };
 
 /**

@@ -52,6 +52,7 @@ import {
   readyNotice,
   reviewFoot,
   reviewProgress,
+  screenOfHit,
   sectionOfHit,
   screensSource,
   screensTabShown,
@@ -188,6 +189,13 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     name: () => detail?.name ?? 'Design system',
     onEntry: (entry) => {
       if (!detail) return;
+      // A card in the board's Screens row points at a screen: the stage switches to the Screens view and shows it (KI-42).
+      const screen = screenOfHit(detail, entry);
+      if (screen !== null) {
+        setStageView('screens');
+        screens.open(screen);
+        return;
+      }
       const target = sectionOfHit(detail, entry);
       if (target === null || entry === undefined) return;
       select(target, entry);

@@ -468,6 +468,23 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
     return false;
   };
 
+  /**
+   * As `markSent`, for a design system's board comments: the outbox entry a system's send left names the system, and its
+   * comments stay open until the chat has the message (KI-43).
+   */
+  const markSystemSent = async (system: string, ids: string[]): Promise<boolean> => {
+    if (ids.length === 0) return true;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await client.call('POST /systems/:id/comments/mark-sent', { params: { id: system }, body: { ids } });
+        return true;
+      } catch {
+        // Retried once; then the caller tells the user to resolve them by hand.
+      }
+    }
+    return false;
+  };
+
   const projectIdFor = async (directory: string | null): Promise<string | undefined> => {
     if (!directory) return undefined;
     try {
@@ -743,7 +760,8 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
         }
         // An ask carries no comments; its busy notice says message, not revision.
         const outcome = await promptSelected(session, taken.text, taken.commentIds.length === 0 ? MESSAGES.busyAsk : MESSAGES.busy);
-        if (!(await markSent(taken.slug, taken.commentIds, taken.version))) await toast('info', MESSAGES.markFailed);
+        const marked = taken.system === undefined ? await markSent(taken.slug, taken.commentIds, taken.version) : await markSystemSent(taken.system, taken.commentIds);
+        if (!marked) await toast('info', MESSAGES.markFailed);
         return outcome === 'sent' ? 'delivered' : 'composed';
       } finally {
         delivering = false;

@@ -11,16 +11,18 @@
 import { AREA_OF_SECTION, SYSTEM_AREAS, SYSTEM_SECTIONS } from '../../shared/system-json.ts';
 import type { SystemArea, SystemDetail, SystemSection } from '../../shared/types.ts';
 import { markdownCss } from './markdown-html.ts';
-import { AREA_TITLES, CURRENT_COLOR_CSS, escapeHtml, GROUND_TEXT, renderSpecimenSection, specimenSystemCss, type ExampleEntry } from './specimen-html.ts';
+import { AREA_TITLES, CURRENT_COLOR_CSS, escapeHtml, GROUND_TEXT, renderSpecimenSection, screenCards, specimenSystemCss, type ExampleEntry } from './specimen-html.ts';
 
 export { escapeHtml } from './specimen-html.ts';
 
 /**
  * Bumped when the generated document changes shape, so cached boards are not reused (8: motion specimens, the icon grid;
  * 9: a motion demo plays under the pointer the page reports, `BOARD_POINTER_VAR`; 10: an example's box has room around
- * it, so a card that lifts on hover isn't clipped).
+ * it, so a card that lifts on hover isn't clipped; 11: a pattern or brand body drops a leading heading that repeats its title,
+ * the Screens row (`screenCards`), and a markdown link on the board reads as text with its address after it, not as an
+ * underlined link the board can't follow).
  */
-export const BOARD_GENERATOR_VERSION = 10;
+export const BOARD_GENERATOR_VERSION = 11;
 
 /**
  * The page's click layer lies over the board's frame, so the frame never sees the pointer and `:hover` never matches. The page
@@ -124,6 +126,9 @@ ${CURRENT_COLOR_CSS}
 .dc-area-title { margin: 24px 0 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dc-board-muted, ${f.muted}); }
 .dc-text-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
 .dc-body { margin-top: 8px; }
+/* The Screens row: small cards that point at a screen; a click opens it in the Screens view. */
+.dc-screen-title { font-weight: 600; overflow-wrap: anywhere; }
+.dc-screen .dc-screen-open { margin-top: 8px; }
 /* Components: columns, not grid rows, so each card is as tall as its own content (a short card never stretches to a tall
    neighbour's row, a long preview never gets a fixed-height box). The 600px minimum gives a table, a KPI row or a tab strip room to
    fit: two columns on a full-screen page, one in a narrow stage. A card whose preview is still wider than its column (the board script
@@ -320,7 +325,7 @@ export const buildBoardHtml = (detail: SystemDetail, options: BoardHtmlOptions):
   const sub = detail.empty
     ? '<p class="dc-board-sub">This design system has nothing in it yet. Ask the agent to fill it in.</p>'
     : `<p class="dc-board-sub">${escapeHtml(detail.status === 'ready' ? 'Ready' : 'Draft')}</p>`;
-  const specimen = { unusable, tinted: options.tinted ?? new Set<string>(), example: boardExample(examples, hasDark(detail)) };
+  const specimen = { unusable, tinted: options.tinted ?? new Set<string>(), example: boardExample(examples, hasDark(detail)), screens: (area: 'patterns' | 'brand') => screenCards(detail, area) };
   const areas = AREA_SECTIONS.map(({ area, sections }) => areaBlock(area, sections.map((section) => renderSpecimenSection(detail, section, specimen)).join('')));
   const body = [heading, sub, ...areas].join('');
   return documentOf(title, options.scheme, specimenSystemCss(detail, unusable), body, true, options.eager === true);

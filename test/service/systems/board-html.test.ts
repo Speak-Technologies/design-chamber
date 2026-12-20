@@ -222,6 +222,24 @@ test('entry keys: build, parse, sections and the custom property names', () => {
   assert.equal(section('overview'), 'overview');
   assert.equal(section('pattern:x'), null);
   assert.equal(section('brand:x'), null);
+  // KI-42: a screen's card is an entry too; the section is its area's, and a screen the system doesn't have is nothing.
+  assert.deepEqual(parseEntryKey('screen:home'), { kind: 'screen', key: 'home' });
+  assert.equal(entryKeyOf('screen', 'og-card'), 'screen:og-card');
+  assert.equal(section('screen:nope'), null);
+  const withScreens: SystemDetail = {
+    ...detail,
+    screens: [
+      { id: 'home', title: 'Home', kind: 'page', viewports: null, problem: null, source: null },
+      { id: 'og-card', title: 'Social card', kind: 'marketing', viewports: null, problem: null, source: null },
+    ],
+  };
+  const sectionIn = (text: string) => {
+    const key = parseEntryKey(text);
+    return key === null ? 'unparsed' : sectionOfEntry(key, withScreens);
+  };
+  assert.equal(sectionIn('screen:home'), 'patterns');
+  assert.equal(sectionIn('screen:og-card'), 'brand');
+  for (const bad of ['screen:', 'screen:Home', `screen:${'a'.repeat(41)}`, 'screen:a b']) assert.equal(parseEntryKey(bad), null, bad);
 
   assert.equal(darkVarOf('--brand'), '--dc-dark-brand');
   assert.notEqual(darkVarOf('---brand'), darkVarOf('--brand'));
@@ -246,8 +264,8 @@ test('eager: the check lays every section out; the page leaves off-screen sectio
   assert.ok(check.indexOf(EAGER_SECTIONS_CSS) > check.indexOf('content-visibility: auto'));
 });
 
-test('the generator version is 10 (9 played the motion demo under the reported pointer), so boards cached before an example had room to lift are made again', () => {
-  assert.equal(BOARD_GENERATOR_VERSION, 10);
+test('the generator version is 11 (10 gave an example room to lift), so boards cached before the Screens row, the single title and the link text are made again', () => {
+  assert.equal(BOARD_GENERATOR_VERSION, 11);
 });
 
 test('the board script measures .dc-fit (cards and table rows) and re-measures on load, fonts.ready and <html> style', () => {

@@ -593,6 +593,19 @@ describe('outbox over HTTP', () => {
     assert.deepEqual(await json<OutboxResponse>(await core.request('/outbox', { method: 'DELETE' })), { outbox: null });
   });
 
+  // KI-43: a board message names its system, so the rail marks the system's comments (not a design's) once it delivers them.
+  test('a delivery for a design system keeps the system id, and a made-up one is refused', async (t) => {
+    const core = await useServedCore(t);
+    const put = await json<OutboxResponse>(await core.request('/outbox', { method: 'PUT', body: { ...body, slug: 'harbor', system: 'harbor' } }));
+    assert.equal(put.outbox?.system, 'harbor');
+    const taken = await json<OutboxResponse>(await core.request('/outbox', { method: 'DELETE' }));
+    assert.equal(taken.outbox?.system, 'harbor');
+    assert.equal((await errorOf(await core.request('/outbox', { method: 'PUT', body: { ...body, system: '../x' } }))).error, 'bad-slug');
+    assert.equal((await core.request('/outbox', { method: 'PUT', body: { ...body, system: 4 } })).status, 400);
+    const plain = await json<OutboxResponse>(await core.request('/outbox', { method: 'PUT', body }));
+    assert.equal(Object.hasOwn(plain.outbox ?? {}, 'system'), false, 'a design delivery has no system');
+  });
+
   test('validation: slug, text and ids', async (t) => {
     const core = await useServedCore(t);
     assert.equal((await errorOf(await core.request('/outbox', { method: 'PUT', body: { ...body, slug: 'BAD SLUG' } }))).error, 'bad-slug');

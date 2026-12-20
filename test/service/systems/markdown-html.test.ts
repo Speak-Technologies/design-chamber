@@ -371,6 +371,21 @@ test('markdownLinkUrl answers the allowlist directly', () => {
   assert.equal(markdownLinkUrl(''), null);
 });
 
+// KI-35: the board's click layer turns every click into an entry hit-test, so a link can't be followed there. It must not look like
+// one (no underline), and it shows its address after the label instead; the living page's underlined link is untouched.
+test('on the board a link reads as text with its address after it; the living page keeps its underlined link', () => {
+  const board = markdownCss('board', 'light');
+  const rule = /\.dc-md-link \{([^}]*)\}/.exec(board)?.[1] ?? '';
+  assert.ok(rule.includes('text-decoration: none') && !rule.includes('underline'), `the board link has no underline: ${rule}`);
+  assert.ok(/\.dc-md-link:not\(\[href\^="#"\]\)::after \{[^}]*content: " \(" attr\(href\) "\)"/.test(board), 'the address follows the label, except for a fragment');
+  assert.ok(!board.includes('url('), 'generated content is the attribute, never a url');
+  const living = markdownCss('living', 'light');
+  assert.ok(/\.dc-md-link \{ color: #1d1d1f; text-decoration: underline; \}/.test(living), living);
+  assert.ok(!living.includes('::after') && !living.includes('attr('), 'the living page adds no generated content');
+  // The markup is the same in both documents: only the board's CSS changed, so the escaping stays where it was.
+  assert.ok(md('[docs](https://example.com/a)').includes('<a class="dc-md-link" href="https://example.com/a" rel="noopener noreferrer" target="_blank">docs</a>'));
+});
+
 test('the markdown CSS is scoped, theme-aware on the board, and allowlist-safe on the living page', () => {
   assert.deepEqual(livingCssProblems(markdownCss('living', 'light')), []);
   assert.deepEqual(livingCssProblems(markdownCss('living', 'dark')), []);

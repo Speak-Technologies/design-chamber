@@ -19,6 +19,7 @@ import {
   readyNotice,
   reviewFoot,
   reviewProgress,
+  screenOfHit,
   sectionOfHit,
   sectionRow,
   unreviewedSections,
@@ -133,6 +134,28 @@ test('a board click is resolved against the detail, so a made-up entry selects n
   assert.equal(sectionOfHit(d, 'nonsense'), null);
   assert.equal(sectionOfHit(d, undefined), null);
   assert.equal(sectionOfHit(d, '"]<script>'), null);
+});
+
+// KI-42: a card in the board's Screens row opens that screen in the Screens view, and anything else selects as it did.
+test('a click on a Screens-row card names the screen to open; a made-up or other entry opens nothing', () => {
+  const d = detail({
+    screens: [
+      { id: 'dashboard', title: 'Dashboard', kind: 'page', viewports: null, problem: null, source: null },
+      { id: 'checkout', title: 'Checkout', kind: 'pattern', viewports: null, problem: 'screens/checkout.html is missing.', source: null },
+    ],
+  });
+  assert.equal(screenOfHit(d, 'screen:dashboard'), 'dashboard');
+  assert.equal(screenOfHit(d, 'screen:checkout'), 'checkout', 'a refused screen still opens, so the Screens view can say why');
+  assert.equal(screenOfHit(d, 'screen:gone'), null, 'the frame’s advice is checked against the detail');
+  assert.equal(screenOfHit(d, 'token:--brand'), null);
+  assert.equal(screenOfHit(d, 'component:button'), null);
+  assert.equal(screenOfHit(d, 'screen:Bad Id'), null);
+  assert.equal(screenOfHit(d, '"]<script>'), null);
+  assert.equal(screenOfHit(d, undefined), null);
+  // The card is an entry of its area, so a comment on it has a section and a name.
+  assert.equal(sectionOfHit(d, 'screen:dashboard'), 'patterns');
+  assert.deepEqual(entryLabel(d, 'screen:dashboard'), { tag: 'screen', text: 'Dashboard' });
+  assert.deepEqual(entryLabel(d, 'screen:gone'), { tag: 'screen', text: 'gone' });
 });
 
 test('the entry a section scrolls the board to', () => {

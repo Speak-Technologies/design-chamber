@@ -484,7 +484,20 @@ export const entryLabel = (detail: SystemDetail, entry: string): { tag: string; 
       const pair = detail.pairs[Number(parsed.key)];
       return { tag: 'pair', text: pair === undefined ? 'Colour pair' : `${pair.fg} on ${pair.bg}` };
     }
+    case 'screen':
+      return { tag: 'screen', text: detail.screens.find((screen) => screen.id === parsed.key)?.title ?? parsed.key };
   }
+};
+
+/**
+ * The screen a click on the board's Screens row opens (KI-42): the id of a `screen:<id>` entry the system still has, else null.
+ * The frame's `entry` is advisory, so it is checked against the detail here; any other entry selects as before.
+ */
+export const screenOfHit = (detail: Pick<SystemDetail, 'screens'>, entry: string | undefined): string | null => {
+  if (entry === undefined || !BOARD_ENTRY_PATTERN.test(entry)) return null;
+  const parsed = parseEntryKey(entry);
+  if (parsed === null || parsed.kind !== 'screen') return null;
+  return detail.screens.some((screen) => screen.id === parsed.key) ? parsed.key : null;
 };
 
 /** "From tidepool-web", "From brand files", "From a description"; null when the system has no recorded source. */

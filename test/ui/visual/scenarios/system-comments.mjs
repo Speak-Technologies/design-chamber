@@ -174,7 +174,14 @@ const flow = async (h, surface, width, theme) => {
   await h.checkSoon(() => p.guest('return doc.activeElement?.dataset.focusKey === "send-all"'), `${tag}: after a failed send focus is back on Send comments (${await focusName()})`);
   await p.shot(`${tag}-5a-send-failed`);
   await p.host(`${FAKE}.clearRoutes()`);
+  // The first send started the system's chat, which is not the one selected: the message waits in the outbox for it, and the
+  // comments stay open until that chat gets it (KI-43). Selecting the linked chat then sends them for real.
   await enterHere(p);
+  await h.checkSoon(async () => ((await p.host('JSON.stringify(window.__host.toasts.map((t) => t.message))')) || '').includes('Opening the system’s chat with comment'), `${tag}: a send for another chat says it is opening that chat`);
+  h.check((await current(p, 'harbor')).filter((entry) => entry.status === 'open').length === 1, `${tag}: the comment waits in the outbox, still open, until that chat has it`);
+  await p.host('window.__host.setSession("ses_started_1")');
+  await p.settle(400);
+  await p.click('.dc-bc-foot [data-focus-key="send-all"]');
   await h.checkSoon(async () => (await current(p, 'harbor')).filter((entry) => entry.status === 'open').length === 0, `${tag}: every open comment is marked sent`);
   await h.checkSoon(async () => !(await focusOnBody(p)) && (await p.guest('return !!doc.activeElement?.closest(".dc-bc")')), `${tag}: after the send focus is in the list, not on the page (${await focusName()})`);
   const marked = JSON.parse(await p.host(`JSON.stringify(${FAKE}.systemComments.marked())`));

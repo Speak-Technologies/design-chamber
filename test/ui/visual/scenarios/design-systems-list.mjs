@@ -82,7 +82,7 @@ const listFlow = async (h, surface, width, theme) => {
   await p.hover(row('acme'));
   await p.click(`${row('acme')} .dc-iconbtn`);
   const items = await p.guest('return [...doc.querySelectorAll(".dc-popup [role=menuitem]")].map((n) => n.textContent.replace(/\\s+/g, " ").trim())');
-  h.check(items.join('|') === 'Open|Make defaultMark it ready first.|Reveal in folder|Rename|Delete…', `${tag}: the menu is Open, Make default (off, with its reason), Reveal, Rename, Delete (${items.join(' | ')})`);
+  h.check(items.join('|') === 'Open|Continue in chat|Make defaultMark it ready first.|Reveal in folder|Rename|Delete…', `${tag}: the menu is Open, Continue in chat, Make default (off, with its reason), Reveal, Rename, Delete (${items.join(' | ')})`);
   await p.shot(`${tag}-2-menu`);
   await p.key('Escape');
   await p.hover(row('tidepool'));

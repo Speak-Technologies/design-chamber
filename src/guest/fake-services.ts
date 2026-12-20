@@ -1336,6 +1336,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         outbox.value = {
           sessionId: String(body.sessionId),
           slug: String(body.slug),
+          ...(typeof body.system === 'string' ? { system: body.system } : {}),
           text: String(body.text),
           commentIds: Array.isArray(body.commentIds) ? body.commentIds.map(String) : [],
           version: typeof body.version === 'number' ? body.version : null,

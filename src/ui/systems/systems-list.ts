@@ -14,11 +14,13 @@ import { createScope, errorText, h } from '../components/dom.ts';
 import { btn, confirmDialog, iconBtn, openSheet } from '../components/kit.ts';
 import { systems, type SystemsState } from '../components/systems-store.ts';
 import { client, guestHost } from '../guest.ts';
+import { askResultText } from '../model/ask-bar-model.ts';
 import { folderName, plural } from '../model/format.ts';
 import { systemNameProblem } from '../model/new-system-model.ts';
 import { EMPTY_BODY, EMPTY_TITLE, atSystemsCap, deleteSentence, loadFailure, systemMenu, systemsListState, type SystemMenuId } from '../model/systems-model.ts';
 import { BUILD_BUTTON_LABEL, openBuildWithAgent } from './build-with-agent.ts';
 import { openNewSystemSheet } from './new-system-sheet.ts';
+import { sendSystemMessage } from './system-ask.ts';
 import { mountSystemRow } from './system-row.ts';
 import { menuOnThisDevice } from '../components/device.ts';
 
@@ -208,7 +210,11 @@ export const mountSystemsList = (options: SystemsListOptions): SystemsListHandle
   const runAction = async (id: SystemMenuId, summary: SystemSummary): Promise<void> => {
     try {
       if (id === 'open') options.onOpen(summary.id);
-      else if (id === 'rename') rename(summary);
+      else if (id === 'chat') {
+        // The list row doesn't carry the linked chat, so it is read from the system the way the system page has it.
+        const { sessionId } = await client.call('GET /systems/:id', { params: { id: summary.id } });
+        toast('success', askResultText(await sendSystemMessage(summary.id, { sessionId }, { purpose: 'continue' })));
+      } else if (id === 'rename') rename(summary);
       else if (id === 'delete') remove(summary);
       else if (id === 'make-default') {
         await store.setDefault({ id: summary.id, name: summary.name });
@@ -220,7 +226,7 @@ export const mountSystemsList = (options: SystemsListOptions): SystemsListHandle
         await client.call('POST /reveal', { body: { system: summary.id, target: 'folder' } });
       }
     } catch (error) {
-      toast('error', `${id === 'reveal' ? 'Couldn’t open the folder' : 'That didn’t work'}. ${errorText(error)}`);
+      toast('error', `${id === 'reveal' ? 'Couldn’t open the folder' : id === 'chat' ? 'Couldn’t open the chat' : 'That didn’t work'}. ${errorText(error)}`);
     }
   };
 
