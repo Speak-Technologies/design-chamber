@@ -37,6 +37,7 @@ export const boardAnchorOf = (comment: Pick<TypedComment, 'anchor'>): BoardAncho
     text: typeof raw.text === 'string' ? raw.text : '',
   };
   if (typeof raw.id === 'string') anchor.id = raw.id;
+  if (kind === 'area' && Array.isArray(raw.ids)) anchor.ids = raw.ids.filter((id): id is string => typeof id === 'string');
   return anchor;
 };
 
@@ -49,11 +50,17 @@ export const boardPinNumbers = (comments: readonly TypedComment[]): Map<string, 
 /** A pin's glyph: its number while the comment is live, a check once resolved. */
 export const boardPinGlyph = (comment: Pick<TypedComment, 'status'>, number: number): string => (comment.status === 'resolved' ? '✓' : String(number));
 
-/** "Comment 3 on Pricing tiers: Make this shorter (open)". The anchor's text is the item's words when the comment was made. */
+/** "an area with 3 items": what an area comment is on, mid-sentence. */
+export const areaWords = (count: number): string => (count === 0 ? 'an empty area' : count === 1 ? 'an area with 1 item' : `an area with ${count} items`);
+
+/**
+ * "Comment 3 on Pricing tiers: Make this shorter (open)", "Comment 4 on an area with 3 items: ...". The anchor's text
+ * is the item's words when the comment was made.
+ */
 export const boardPinLabel = (comment: Pick<TypedComment, 'body' | 'status'>, anchor: BoardAnchor | null, number: number): string => {
   const body = stripDisplayControls(comment.body.replace(/\s+/g, ' ')).trim();
   const cut = body.length > 60 ? `${body.slice(0, 57)}…` : body;
-  const on = anchor && anchor.text !== '' ? ` on ${shorten(anchor.text)}` : '';
+  const on = anchor?.kind === 'area' ? ` on ${areaWords(anchor.ids?.length ?? 0)}` : anchor && anchor.text !== '' ? ` on ${shorten(anchor.text)}` : '';
   return `Comment ${number}${on}: ${cut} (${statusLabel(comment.status).toLowerCase()})`;
 };
 
@@ -77,8 +84,11 @@ export type PinPlan = {
 
 export type PinCluster = { ids: string[]; x: number; y: number };
 
-/** The corner of a frame a pin hangs on: top right, nudged out by the anchor's point so two pins on one item do not stack. */
-const spotOn = (frame: { x: number; y: number; w: number; h: number }, point: { x: number; y: number }): { x: number; y: number } => ({ x: frame.x + frame.w * Math.max(0.5, point.x), y: frame.y + frame.h * Math.min(0.5, point.y) });
+/**
+ * Where an item's pin hangs: on its top edge, in the right half, where the click was across it, so a pin never covers
+ * the item's words and two pins on one item do not stack.
+ */
+const spotOn = (frame: { x: number; y: number; w: number; h: number }, point: { x: number; y: number }): { x: number; y: number } => ({ x: frame.x + frame.w * Math.max(0.5, point.x), y: frame.y });
 
 /**
  * The pins of one board page. Each pin goes to its item's current frame, else to its stored rect (detached). A comment
@@ -92,7 +102,8 @@ export const planPins = (comments: readonly TypedComment[], pageId: string | nul
     const anchor = boardAnchorOf(comment);
     if (!anchor || anchor.page !== pageId) continue;
     const frame = anchor.id !== undefined ? host.itemFrame(anchor.id) : undefined;
-    const spot = frame ? spotOn(frame, anchor.point) : { x: anchor.rect.x + anchor.rect.w * anchor.point.x, y: anchor.rect.y + anchor.rect.h * anchor.point.y };
+    // An item's pin follows the item, else stays where the item was; an area's or a point's sits at its point.
+    const spot = frame ? spotOn(frame, anchor.point) : anchor.kind === 'item' ? spotOn(anchor.rect, anchor.point) : { x: anchor.rect.x + anchor.rect.w * anchor.point.x, y: anchor.rect.y + anchor.rect.h * anchor.point.y };
     const at = host.toScreen(spot);
     if (!finite(at.x) || !finite(at.y)) continue;
     const number = numbers.get(comment.id) ?? 0;

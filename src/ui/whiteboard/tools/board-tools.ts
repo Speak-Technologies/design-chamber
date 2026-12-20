@@ -22,7 +22,8 @@ import type { ConnectorChoice, ShapeChoice, ToolId } from '../chrome/port.ts';
 import type { BoardTool, BoardView } from '../render/board-view-types.ts';
 import { readChromeTheme, type ChromeTheme } from '../render/chrome-theme.ts';
 import { GRID_STEP } from '../render/grid.ts';
-import { createTextEditor, type CloseReason, type TextEditor } from '../text-editor/text-editor.ts';
+import { onBoard } from '../input/pointer-input.ts';
+import { createTextEditor, type CloseReason, type KeptWords, type TextEditor } from '../text-editor/text-editor.ts';
 import { createMindMap, type MindMapController } from '../mindmap/controller.ts';
 import { createBoxTool } from './box-tool.ts';
 import { createConnectorTool } from './connector-tool.ts';
@@ -47,8 +48,8 @@ export type BoardToolsDeps = {
   look?: () => SceneLook;
   /** A sentence for screen readers (the editor's limits, what a key did). */
   announce?: (text: string) => void;
-  /** The text editor closed (`removed`: its item went away while it was open). */
-  onEditorClose?: (id: string | null, reason: CloseReason) => void;
+  /** The text editor closed (`removed`: its item went away while it was open; `kept` holds what was typed). */
+  onEditorClose?: (id: string | null, reason: CloseReason, kept?: KeptWords) => void;
 };
 
 export type BoardTools = {
@@ -78,8 +79,6 @@ const MADE_WAIT_MS = 3000;
 
 const EDITABLE = new Set(['sticky', 'text', 'shape', 'section', 'connector']);
 
-const isTyping = (target: EventTarget | null): boolean =>
-  target instanceof Element && target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]') !== null;
 
 export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
   const view = deps.view;
@@ -126,7 +125,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     commit: (ops, label) => deps.commit(ops, label),
     look: () => sceneLook(),
     ...(deps.announce ? { announce: deps.announce } : {}),
-    onClose: (id, reason) => deps.onEditorClose?.(id, reason),
+    onClose: (id, reason, kept) => deps.onEditorClose?.(id, reason, kept),
   });
 
   const setTool = (tool: ToolId, option?: ShapeChoice | ConnectorChoice): void => {
@@ -247,7 +246,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
 
   // The tool letters and Enter, before the board's own keys (capture), only when nothing is being typed.
   const onKey = (e: KeyboardEvent): void => {
-    if (e.defaultPrevented || editor.isOpen() || isTyping(e.target) || e.isComposing) return;
+    if (e.defaultPrevented || editor.isOpen() || !onBoard(e, view.element) || e.isComposing) return;
     const action = toolKeyAction({ key: e.key, code: e.code, shift: e.shiftKey, ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey, typing: false, composing: false, repeat: e.repeat });
     if (action !== null) {
       e.preventDefault();

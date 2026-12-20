@@ -54,6 +54,12 @@ const isTyping = (target: EventTarget | null): boolean => {
   return el !== null;
 };
 
+/**
+ * Whether a key was pressed on the board surface itself. A key on something inside it (a comment pin, a button of the
+ * DOM layer, the text field) is that control's own: Enter and Space on a pin press the pin.
+ */
+const onBoard = (e: Event, element: HTMLElement): boolean => e.target === element;
+
 export type BoardInput = {
   /** Whether Space is held (pans with any tool). */
   spaceHeld: () => boolean;
@@ -261,7 +267,7 @@ export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardIn
   });
 
   listen(element, 'keydown', (e) => {
-    if (e.key !== ' ' || e.repeat || isTyping(e.target) || e.isComposing) return;
+    if (e.key !== ' ' || e.repeat || !onBoard(e, element) || e.isComposing) return;
     e.preventDefault();
     if (!space) {
       space = true;
@@ -302,4 +308,4 @@ export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardIn
   };
 };
 
-export { isTyping };
+export { isTyping, onBoard };

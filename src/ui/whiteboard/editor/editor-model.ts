@@ -10,6 +10,7 @@ import type { Surface } from '../../../shared/artifact-types.ts';
 import { freeId } from '../../../shared/board/ops.ts';
 import type { BoardFile, BoardId, BoardItem, BoardOp, BoardPage } from '../../../shared/board/schema.ts';
 import { stripDisplayControls } from '../../../shared/display-text.ts';
+import type { JsonObject } from '../../../shared/types.ts';
 import { BOARD_ASK_IDS_MAX, BOARD_PAGE_DEPTH_MAX, BOARD_PAGES_MAX } from '../../../shared/limits.ts';
 import type { Device } from '../../model/device-model.ts';
 import type { StylePatch } from '../../model/board/tools/style.ts';
@@ -22,12 +23,12 @@ import type { BoardLayout, ChromeMode, PageEntry } from '../chrome/port.ts';
 export const boardLayoutOf = (surface: 'page' | 'panel', device: Pick<Device, 'form'>): BoardLayout => (device.form === 'phone' ? 'phone' : surface === 'page' ? 'page' : 'rail');
 
 /**
- * The rail shows the board to look at, with Open in page: editing a board wants the room of the full-screen page.
- * The phone gets what the type's phone capability allows (`mode`), with the phone's touch subset of the tools.
+ * Every layout edits when the type's surface says so (WB §"Rail": full editing on the rail and the phone, not a view
+ * only); the rail and the phone get the compact toolbar (`toolbarPlan`). A `view` surface looks only.
  */
-export const chromeModeOf = (layout: BoardLayout, mode: Surface): ChromeMode => (mode !== 'edit' || layout === 'rail' ? 'view' : 'edit');
+export const chromeModeOf = (_layout: BoardLayout, mode: Surface): ChromeMode => (mode === 'edit' ? 'edit' : 'view');
 
-/** The sentence the rail's Open in page leaves, since a frame can't open the full-screen page itself. */
+/** The sentence a view-only board's Open in page leaves, since a frame can't open the full-screen page itself. */
 export const OPEN_IN_PAGE_SENTENCE = 'To edit this board, open Design Chamber full screen: sidebar, Extension pages, Design Chamber.';
 
 // ---------------------------------------------------------------- pages
@@ -175,8 +176,20 @@ export const fixAskText = (problem: string | null, line: number | null): string 
   return `${lead}${where}. Please fix board.json so the board opens again.`;
 };
 
-/** The Comment tool before board comments reach this build. */
-export const COMMENTS_LATER_SENTENCE = 'Comments on a whiteboard aren’t ready yet. To tell the agent about something, select it and use the message box below.';
+// ---------------------------------------------------------------- the item removed while it was being typed in
+
+/** "sticky note", "mind map": the item a notice is about, in the middle of a sentence. */
+export const removedItemLabel = (type: string | undefined): string => (type === undefined ? 'item' : typeName(type).toLowerCase());
+
+/**
+ * Put it back for an item the agent removed while the user typed in it: the item as it was, at its old place in the
+ * page's order, then what was typed (`kept`), as one change (one undo step).
+ */
+export const putBackOps = (page: string, item: BoardItem, index: number, kept: readonly BoardOp[]): BoardOp[] => [
+  // A copy: the item is the board's own object. Safe: a board item is plain JSON read from board.json.
+  { op: 'add', page, item: JSON.parse(JSON.stringify(item)) as JsonObject, index: Math.max(0, index) },
+  ...kept,
+];
 
 /** Leaving while the last save has not landed: what happens to it. */
 export const LEAVE_UNSAVED_SENTENCE = 'Your last changes to the board aren’t saved yet. They’re kept on this computer and saved when you open the board again.';

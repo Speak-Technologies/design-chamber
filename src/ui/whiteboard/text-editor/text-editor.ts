@@ -17,7 +17,7 @@ import { BOARD_TEXT_MAX, BOARD_TITLE_MAX } from '../../../shared/limits.ts';
 import { boardFontStack } from '../../../shared/board/fonts/faces.ts';
 import { indentBlocks, markdownShortcut, runsToPlain, setLink, toggleBlock, toggleMark, type RichMark } from '../../../shared/board/rich-text.ts';
 import type { SceneLook } from '../../../shared/board/scene/build.ts';
-import type { BoardFont, BoardOp, BoardProps, BoardRichBlockType, BoardTextSize, RichText } from '../../../shared/board/schema.ts';
+import type { BoardFont, BoardItem, BoardOp, BoardProps, BoardRichBlockType, BoardTextSize, RichText } from '../../../shared/board/schema.ts';
 import type { JsonValue } from '../../../shared/types.ts';
 import type { Box, Point } from '../../model/board/geometry.ts';
 import { roundUnit } from '../../model/board/geometry.ts';
@@ -39,7 +39,18 @@ export type EditTarget =
    * topic is gone), what saving it is (`save`), and may take a key first (`key`, true when used: Enter adds a sibling).
    * The map leaves the topic's words out of its own drawing while the field is open, until `closed`.
    */
-  | { kind: 'topic'; id: string; field: string; value: RichText; box: (value: RichText) => EditBox | null; save: (value: RichText) => { ops: BoardOp[]; label: string }; key?: (e: KeyboardEvent) => boolean; closed?: () => void };
+  | {
+      kind: 'topic';
+      id: string;
+      field: string;
+      value: RichText;
+      box: (value: RichText) => EditBox | null;
+      save: (value: RichText) => { ops: BoardOp[]; label: string };
+      key?: (e: KeyboardEvent) => boolean;
+      closed?: () => void;
+      /** The map went away while the field was open: the ops that put `value` into the topic of `map` once it is back. */
+      keep?: (value: RichText, map: BoardItem) => BoardOp[];
+    };
 
 export type OpenOptions = {
   /** Where the caret starts: at the end (default), the whole text selected, or a text offset. */
@@ -47,6 +58,12 @@ export type OpenOptions = {
 };
 
 export type CloseReason = 'commit' | 'cancel' | 'removed';
+
+/**
+ * What was typed in a field whose item went away (`removed`), as the ops that put it back into `item` (the item as it
+ * was, added back first). Empty when nothing needs writing.
+ */
+export type KeptWords = (item: BoardItem) => BoardOp[];
 
 export type TextEditorDeps = {
   view: BoardView;
@@ -56,8 +73,11 @@ export type TextEditorDeps = {
   look: () => SceneLook;
   /** A sentence for screen readers (the editor also shows it under the field when it is about a limit). */
   announce?: (text: string) => void;
-  /** The editor closed. `removed`: the item went away while it was open (the editor's notices say so). */
-  onClose?: (id: string | null, reason: CloseReason) => void;
+  /**
+   * The editor closed. `removed`: the item went away while it was open (the editor's notices say so); `kept` then
+   * holds what was typed, to go back in with the item.
+   */
+  onClose?: (id: string | null, reason: CloseReason, kept?: KeptWords) => void;
 };
 
 export type TextEditor = {
@@ -842,7 +862,35 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     if (s.id !== null && s.target.kind !== 'topic') view.setEditing(null);
     if (s.target.kind === 'topic') s.target.closed?.();
     if (refocus && view.element.isConnected) view.element.focus({ preventScroll: true });
-    deps.onClose?.(s.id, reason);
+    deps.onClose?.(s.id, reason, reason === 'removed' ? keptOf(s) : undefined);
+  };
+
+  /** What was typed, as ops that write it into the item once it is back (`removed`). Read now: the session ends. */
+  const keptOf = (s: Session): KeptWords | undefined => {
+    const t = s.target;
+    if (t.kind === 'new-text') return undefined;
+    if (t.kind === 'topic') {
+      const typed = capText(s.value).text;
+      const keep = t.keep;
+      return keep === undefined ? undefined : (map) => keep(typed, map);
+    }
+    if (t.kind === 'label' || !s.rich) {
+      const next = capLine(String(s.value), BOARD_TITLE_MAX).text.trim();
+      const key = t.kind === 'label' ? 'label' : 'title';
+      return (item) => [{ op: 'set', id: item.id, props: { [key]: next === '' ? null : next } }];
+    }
+    const value = capText(s.value).text;
+    const height = roundUnit(s.measured.h);
+    const width = s.edit.grow === 'right' ? roundUnit(s.measured.w) : null;
+    return (item) => {
+      if (isBlank(value)) return [];
+      const props: BoardProps = { text: value as JsonValue, by: 'user' };
+      if (item.type === 'text') {
+        props.h = height;
+        if (width !== null) props.w = width;
+      }
+      return [{ op: 'set', id: item.id, props }];
+    };
   };
 
   return {

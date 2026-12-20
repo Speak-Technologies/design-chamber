@@ -9,10 +9,10 @@
 import type { TypedComment } from '../../../shared/artifact-types.ts';
 import type { BoardAnchor, BoardFile, BoardItem } from '../../../shared/board/schema.ts';
 import { stripDisplayControls } from '../../../shared/display-text.ts';
-import { ANCHOR_TEXT_MAX } from '../../../shared/limits.ts';
+import { ANCHOR_TEXT_MAX, BOARD_ANCHOR_IDS_MAX, BOARD_COORD_MAX, BOARD_ITEM_SIDE_MAX } from '../../../shared/limits.ts';
 import { textOf } from '../a11y-model.ts';
 import { typeName } from '../chrome/format-model.ts';
-import { boardAnchorOf, boardPinNumbers } from '../chrome/pins-model.ts';
+import { areaWords, boardAnchorOf, boardPinNumbers } from '../chrome/pins-model.ts';
 
 type Frame = { x: number; y: number; w: number; h: number };
 type Point = { x: number; y: number };
@@ -39,6 +39,39 @@ export const anchorForItem = (page: string, item: BoardItem, frame: Frame, at?: 
     point,
     text: textOf(item).slice(0, ANCHOR_TEXT_MAX),
   };
+};
+
+/** An item on the page, for an area comment: its id, where it is now and its words. */
+export type AreaItem = { id: string; frame: Frame; text: string };
+
+const coord = (value: number): number => round(Math.min(BOARD_COORD_MAX, Math.max(-BOARD_COORD_MAX, value)));
+
+/**
+ * The anchor of a comment on an area of board page `page`, from two opposite corners in board units (WB "Comment on
+ * an area"). It carries the ids of the items whose middle is inside it (at most BOARD_ANCHOR_IDS_MAX, top to bottom,
+ * left to right) and their words; the pin hangs on its top right corner. An area of no size still has 1 unit a side.
+ */
+export const anchorForArea = (page: string, a: Point, b: Point, items: readonly AreaItem[]): BoardAnchor => {
+  const x = coord(Math.min(a.x, b.x));
+  const y = coord(Math.min(a.y, b.y));
+  const w = round(Math.min(BOARD_ITEM_SIDE_MAX, Math.max(1, Math.abs(b.x - a.x))));
+  const h = round(Math.min(BOARD_ITEM_SIDE_MAX, Math.max(1, Math.abs(b.y - a.y))));
+  const inside = items
+    .filter((item) => {
+      const cx = item.frame.x + item.frame.w / 2;
+      const cy = item.frame.y + item.frame.h / 2;
+      return cx >= x && cx <= x + w && cy >= y && cy <= y + h;
+    })
+    .sort((p, q) => p.frame.y - q.frame.y || p.frame.x - q.frame.x)
+    .slice(0, BOARD_ANCHOR_IDS_MAX);
+  const words = inside.map((item) => cut(item.text, ANCHOR_TEXT_MAX)).filter((text) => text !== '');
+  return { kind: 'area', page, ids: inside.map((item) => item.id), rect: { x, y, w, h }, point: { x: 1, y: 0 }, text: cut(words.join('; '), ANCHOR_TEXT_MAX) };
+};
+
+/** An area comment's chip: "Area with 3 items", "Empty area". */
+export const areaChip = (count: number): string => {
+  const words = areaWords(count).replace(/^an /, '');
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 };
 
 /** "Sticky", "Section": the kind of item a comment is on, for the card's chip. */
@@ -70,6 +103,18 @@ export const isDetached = (anchor: BoardAnchor | null, board: BoardFile | null, 
   if (anchor === null || board === null) return false;
   if (!board.pages.some((page) => page.id === anchor.page)) return true;
   return anchor.kind === 'item' && anchor.id !== undefined && !ids.has(anchor.id);
+};
+
+/** The item a comment is on, as the board has it now: its kind and its words. */
+export type ItemNow = { kind: string; text: string };
+
+/**
+ * The chip of a comment: an item's kind and its words now (the words the comment was made on once the item is gone),
+ * or the area and how many items it holds.
+ */
+export const commentChip = (anchor: BoardAnchor | null, now: ItemNow | undefined): string => {
+  if (anchor?.kind === 'area') return areaChip(anchor.ids?.length ?? 0);
+  return anchorChip(now?.kind ?? 'Item', now?.text ?? anchor?.text ?? '');
 };
 
 /** The plain line a detached comment carries, in its card and its row. */
@@ -122,9 +167,10 @@ export type BoardCommentGroup = { page: string; title: string; rows: BoardCommen
 
 /**
  * The drawer's list for one status: grouped by board page in the board's page order (a page that is gone comes last,
- * as "A page that was removed"), numbered as the pins are. `kinds` names each item id's kind as the board has it now.
+ * as "A page that was removed"), numbered as the pins are. `itemNow` names each item id's kind and words as the board
+ * has them now (undefined once the item is gone).
  */
-export const groupBoardComments = (comments: readonly TypedComment[], status: TypedComment['status'], board: BoardFile | null, kindOf: (id: string) => string | undefined): BoardCommentGroup[] => {
+export const groupBoardComments = (comments: readonly TypedComment[], status: TypedComment['status'], board: BoardFile | null, itemNow: (id: string) => ItemNow | undefined): BoardCommentGroup[] => {
   const numbers = boardPinNumbers(comments);
   const titles = pageTitles(board);
   const ids = itemIdsOf(board);
@@ -139,8 +185,8 @@ export const groupBoardComments = (comments: readonly TypedComment[], status: Ty
       group = { page, title, rows: [] };
       groups.set(page, group);
     }
-    const kind = anchor?.id === undefined ? 'Item' : (kindOf(anchor.id) ?? 'Item');
-    group.rows.push({ comment, anchor, number: numbers.get(comment.id) ?? 0, chip: anchorChip(kind, anchor?.text ?? ''), detached: isDetached(anchor, board, ids) });
+    const now = anchor?.id === undefined ? undefined : itemNow(anchor.id);
+    group.rows.push({ comment, anchor, number: numbers.get(comment.id) ?? 0, chip: commentChip(anchor, now), detached: isDetached(anchor, board, ids) });
   }
   const order = [...titles.keys()];
   const rank = (page: string): number => {
@@ -152,8 +198,16 @@ export const groupBoardComments = (comments: readonly TypedComment[], status: Ty
   return sorted;
 };
 
-/** What the Comment tool says while it is on: how to place a comment, and how to stop. */
-export const commentToolHint = (coarse: boolean): string => (coarse ? 'Tap an item to comment on it.' : 'Click an item to comment on it, or select one and press Enter. Esc stops.');
+/**
+ * What the Comment tool says while it is on: how to place a comment, and how to stop. `start`: the tool was picked;
+ * `area`: Comment on an area was picked (the next two presses are corners); `corner`: one corner is down.
+ */
+export const commentToolHint = (coarse: boolean, step: 'start' | 'area' | 'corner' = 'start'): string => {
+  const press = coarse ? 'Tap' : 'Click';
+  if (step === 'corner') return coarse ? 'Now tap the opposite corner.' : 'Now click the opposite corner. Esc cancels.';
+  if (step === 'area') return coarse ? 'Tap one corner of the area, then the opposite one.' : 'Click one corner of the area, then the opposite one. Esc cancels.';
+  return coarse ? `${press} an item, or two corners of an area.` : `${press} an item, or two corners of an area. Esc stops.`;
+};
 
 /** Said when the press found no item to comment on. */
 export const NO_ITEM_SENTENCE = 'Comments go on an item. Click a sticky, a shape or any other item.';
@@ -163,4 +217,4 @@ export const SELECT_FIRST_SENTENCE = 'Select an item first, then press Enter to 
 
 /** The drawer's empty list: what goes here and how to add one. */
 export const EMPTY_TITLE = 'No comments yet';
-export const emptyBody = (canComment: boolean): string => (canComment ? 'Press C or pick Comment in the toolbar, then click an item to pin a comment to it.' : 'Open the board full screen to add a comment.');
+export const emptyBody = (canComment: boolean): string => (canComment ? 'Press C or pick Comment in the toolbar, then click an item, or two corners of an area, to pin a comment there.' : 'This board can only be looked at here, so comments can’t be added.');

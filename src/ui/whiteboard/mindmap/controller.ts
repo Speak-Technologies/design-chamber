@@ -368,6 +368,12 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
           return { ops: edit.ops, label: 'Edit topic' };
         },
         key: (e) => typingKey(map, id, e),
+        // The agent removed the map while this topic was open: Put it back writes the words into the map as it was.
+        keep: (value, was) => {
+          if (was.type !== 'mindmap') return [];
+          const edit = setTopicText(refOf(was), id, value);
+          return edit.ok ? edit.ops : [];
+        },
         closed: () => {
           if (mapDraw.editing(map) === id) mapDraw.setEditing(map, null);
           view.refresh?.([map]);
@@ -662,7 +668,8 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
 
   // ---- keys ----
   const onKeyDown = (e: KeyboardEvent): void => {
-    if (disposed || e.defaultPrevented || deps.editor.isOpen() || isTyping(e.target)) return;
+    // Only keys on the board itself: Enter or Space on a comment pin presses the pin.
+    if (disposed || e.defaultPrevented || deps.editor.isOpen() || e.target !== element) return;
     if (press !== null && e.key === 'Escape') {
       e.preventDefault();
       e.stopImmediatePropagation();

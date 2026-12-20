@@ -21,12 +21,15 @@ import { banner, btn, iconBtn, loadingRow, type SheetHandle } from '../../compon
 import { createDraftStore, threadDraftKey } from '../../model/comment-drafts.ts';
 import { COMMENT_FILTERS, countByStatus, sendResultCopy, sendState, sendThisProblem, statusLabel, type CommentFilter } from '../../model/comments-model.ts';
 import { createComposer, createThread, type CardHandle } from '../../wall/comment-ui.ts';
+import { textOf } from '../a11y-model.ts';
 import { boardAnchorOf, boardPinNumbers } from '../chrome/pins-model.ts';
 import type { BoardTool, BoardView } from '../render/board-view-types.ts';
+import { readChromeTheme } from '../render/chrome-theme.ts';
 import {
-  anchorChip,
+  anchorForArea,
   anchorForItem,
   anchorKind,
+  commentChip,
   commentToolHint,
   DETACHED_LINE,
   EMPTY_TITLE,
@@ -37,13 +40,19 @@ import {
   NO_ITEM_SENTENCE,
   pageTitles,
   SELECT_FIRST_SENTENCE,
+  type AreaItem,
   type BoardCommentRow,
+  type ItemNow,
 } from './board-comments-model.ts';
 import type { BoardCommentsClient } from './board-comments-port.ts';
 
 /** Unsaved card text, for every board, for as long as Design Chamber stays open. */
 const drafts = createDraftStore();
-const composerKey = (slug: string, anchor: BoardAnchor): string => JSON.stringify(['board-new', slug, anchor.page, anchor.id ?? '']);
+const composerKey = (slug: string, anchor: BoardAnchor): string =>
+  JSON.stringify(['board-new', slug, anchor.page, anchor.kind === 'area' ? [anchor.rect.x, anchor.rect.y, anchor.rect.w, anchor.rect.h] : (anchor.id ?? '')]);
+
+/** A press and its letting go further apart than this (screen px) drew the area in one drag. */
+const AREA_DRAG_PX = 8;
 
 export type BoardCommentsDeps = {
   slug: string;
@@ -71,8 +80,10 @@ export type BoardCommentsDeps = {
 
 export type BoardComments = {
   comments: () => readonly TypedComment[];
-  /** The Comment tool was picked: presses on items open a composer. */
+  /** The Comment tool was picked: presses on items open a composer; on the empty board, two presses mark an area. */
   startTool: () => void;
+  /** Comment on an area (the board's right-click menu): the tool, with the next two presses as the area's corners. */
+  startArea: () => void;
   /** Another tool was picked. */
   stopTool: () => void;
   /** A pin was pressed: its thread opens in the drawer. */
@@ -101,6 +112,10 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
   let sending = false;
   let sendError: string | null = null;
   let toolOn = false;
+  /** Comment on an area was picked: a press on an item is a corner too. */
+  let areaOnly = false;
+  /** The area being marked: its first corner, where the pointer is now (board units), and the press in screen px. */
+  let area: { from: { x: number; y: number }; to: { x: number; y: number }; press: { x: number; y: number } | null } | null = null;
   let card: Card | null = null;
   let drawer: { sheet: SheetHandle; root: HTMLElement; cardHost: HTMLElement } | null = null;
 
@@ -135,9 +150,10 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
 
   const byId = (id: string): TypedComment | undefined => comments.find((comment) => comment.id === id);
   const numberOf = (id: string): number => boardPinNumbers(comments).get(id) ?? 0;
-  const kindOf = (id: string): string | undefined => {
+  /** The item as the board has it now: its kind and its words (a comment's chip shows these, not the old ones). */
+  const itemNow = (id: string): ItemNow | undefined => {
     const item = view.item(id) ?? deps.board()?.pages.flatMap((page) => page.items).find((entry) => entry.id === id);
-    return item === undefined ? undefined : anchorKind(item);
+    return item === undefined ? undefined : { kind: anchorKind(item), text: textOf(item) };
   };
   const detachedNow = (anchor: BoardAnchor | null): boolean => isDetached(anchor, deps.board(), itemIdsOf(deps.board()));
 
@@ -214,11 +230,12 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
       return;
     }
     const counts = countByStatus(comments);
-    if (!filterTouched && counts.open === 0 && comments.length > 0) filter = counts.sent > 0 ? 'sent' : 'resolved';
+    // Nothing open: the tab that has something, until the user picks one. A new open comment brings Open back.
+    const shown: CommentFilter = !filterTouched && counts.open === 0 && comments.length > 0 ? (counts.sent > 0 ? 'sent' : 'resolved') : filter;
     const tabsHost = h('div', { class: 'dc-comments-tabs' });
     mountTabs(tabsHost, {
       items: COMMENT_FILTERS.map(({ id, label }) => ({ id, label, count: counts[id] })),
-      activeId: filter,
+      activeId: shown,
       trackBackground: true,
       onChange: (id) => {
         filter = COMMENT_FILTERS.find((entry) => entry.id === id)?.id ?? 'open';
@@ -228,11 +245,11 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
     });
 
     const list = h('div', { class: 'dc-comments-list' });
-    const groups = groupBoardComments(comments, filter, deps.board(), kindOf);
+    const groups = groupBoardComments(comments, shown, deps.board(), itemNow);
     if (comments.length === 0) {
       list.append(h('div', { class: 'dc-empty' }, h('p', { class: 'dc-empty-title' }, EMPTY_TITLE), h('p', { class: 'dc-empty-body' }, emptyBody(!readOnly))));
     } else if (groups.length === 0) {
-      list.append(h('div', { class: 'dc-empty' }, h('p', { class: 'dc-empty-title' }, `No ${statusLabel(filter).toLowerCase()} comments`), h('p', { class: 'dc-empty-body' }, filter === 'open' ? 'Everything has been sent or resolved.' : 'Nothing here yet.')));
+      list.append(h('div', { class: 'dc-empty' }, h('p', { class: 'dc-empty-title' }, `No ${statusLabel(shown).toLowerCase()} comments`), h('p', { class: 'dc-empty-body' }, shown === 'open' ? 'Everything has been sent or resolved.' : 'Nothing here yet.')));
     } else {
       for (const group of groups) {
         list.append(h('section', { class: 'dc-comment-group' }, h('h3', { class: 'dc-group-title' }, group.title, h('span', { class: 'dc-muted' }, String(group.rows.length))), h('ul', { class: 'dc-comment-items' }, ...group.rows.map(row))));
@@ -298,11 +315,38 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
       return;
     }
     view.setSelection([id]);
-    const anchor = anchorForItem(page, item, frame, at);
+    compose(anchorForItem(page, item, frame, at), item.type, anchorKind(item));
+  };
+
+  /** Every item on the page on show, for an area comment. */
+  const areaItems = (): AreaItem[] => {
+    const out: AreaItem[] = [];
+    for (const item of view.page()?.items ?? []) {
+      const frame = view.itemFrame(item.id);
+      if (frame !== undefined) out.push({ id: item.id, frame, text: textOf(item) });
+    }
+    return out;
+  };
+
+  /**
+   * Open a new comment's card on an area of the page on show, from two corners in board units. `only`: the area is
+   * around these items (a selection) and holds just them.
+   */
+  const commentOnArea = (a: { x: number; y: number }, b: { x: number; y: number }, only?: readonly string[]): void => {
+    const page = deps.pageId();
+    if (page === null) return;
+    const items = only === undefined ? areaItems() : areaItems().filter((item) => only.includes(item.id));
+    const anchor = anchorForArea(page, a, b, items);
+    view.setSelection(anchor.ids ?? []);
+    compose(anchor, 'area', commentChip(anchor, undefined));
+  };
+
+  /** The new comment's card, docked at the top of the drawer. */
+  const compose = (anchor: BoardAnchor, tag: string, chip: string): void => {
     const key = composerKey(slug, anchor);
     const handle = createComposer({
-      tag: item.type,
-      chip: anchorKind(item),
+      tag,
+      chip,
       snippet: anchor.text,
       draft: drafts.get(key),
       enterSubmits: true,
@@ -353,14 +397,13 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
     const number = numberOf(id);
     const detached = detachedNow(anchor);
     const where = anchor === null ? '' : (pageTitles(deps.board()).get(anchor.page) ?? 'A page that was removed');
-    const kind = anchor?.id === undefined ? 'Item' : (kindOf(anchor.id) ?? 'Item');
     const draftKey = threadDraftKey(slug, id);
     const handle = createThread({
       // A board anchor has no selector: the chip names the item instead.
       comment: { body: comment.body, status: comment.status },
       number,
       where,
-      chip: anchorChip(kind, anchor?.text ?? ''),
+      chip: commentChip(anchor, anchor?.id === undefined ? undefined : itemNow(anchor.id)),
       anchorState: detached ? 'detached' : 'exact',
       note: detached ? DETACHED_LINE : null,
       readOnly,
@@ -401,50 +444,137 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
   const locate = (id: string): void => {
     const anchor = boardAnchorOf(byId(id) ?? { anchor: {} });
     if (anchor !== null && anchor.page !== deps.pageId() && deps.board()?.pages.some((page) => page.id === anchor.page)) deps.selectPage(anchor.page);
-    if (anchor?.id !== undefined && view.item(anchor.id) !== undefined) {
-      view.setSelection([anchor.id]);
+    const ids = (anchor?.kind === 'area' ? (anchor.ids ?? []) : anchor?.id !== undefined ? [anchor.id] : []).filter((entry) => view.item(entry) !== undefined);
+    if (ids.length > 0) {
+      view.setSelection(ids);
       view.fit('selection');
     }
     open(id);
   };
 
   // ---------------------------------------------------------------- the tool
+  const showHint = (): void => {
+    hint.textContent = commentToolHint(deps.coarse, area !== null ? 'corner' : areaOnly ? 'area' : 'start');
+    hint.hidden = !toolOn;
+  };
+
+  const dropArea = (): void => {
+    if (area === null) return;
+    area = null;
+    view.requestOverlay();
+  };
+
+  /** The second corner is down: the area's card opens and the tool goes back to the way it started. */
+  const finishArea = (to: { x: number; y: number }): void => {
+    const from = area?.from;
+    dropArea();
+    areaOnly = false;
+    showHint();
+    if (from !== undefined) commentOnArea(from, to);
+  };
+
   const tool: BoardTool = {
     id: 'comment',
     cursor: 'crosshair',
     down: (p, v) => {
       if (p.button !== 0) return false;
-      const hit = v.hitTest(p.screen);
-      if (hit === null) deps.say(NO_ITEM_SENTENCE, 'info');
-      else commentOn(hit.id, p.world);
+      if (area !== null) {
+        finishArea(p.world);
+        return true;
+      }
+      const hit = areaOnly ? null : v.hitTest(p.screen);
+      if (hit !== null) {
+        commentOn(hit.id, p.world);
+        return true;
+      }
+      // The empty board (or any press after Comment on an area): the first corner of an area.
+      area = { from: p.world, to: p.world, press: p.screen };
+      showHint();
+      v.requestOverlay();
       return true;
+    },
+    move: (p, v) => {
+      if (area === null) return;
+      area.to = p.world;
+      v.requestOverlay();
+    },
+    up: (p) => {
+      if (area === null || area.press === null) return;
+      // A drag marks the area in one go; a click leaves the first corner down for the second.
+      if (Math.hypot(p.screen.x - area.press.x, p.screen.y - area.press.y) > AREA_DRAG_PX) finishArea(p.world);
+      else area.press = null;
+    },
+    hover: (p, v) => {
+      if (area === null || p === null) return;
+      area.to = p.world;
+      v.requestOverlay();
+    },
+    cancel: () => dropArea(),
+    drawOverlay: (ctx, v) => {
+      if (area === null) return;
+      const theme = readChromeTheme(v.element.ownerDocument.documentElement, v.element.ownerDocument.defaultView ?? window);
+      const a = v.toScreen(area.from);
+      const b = v.toScreen(area.to);
+      ctx.save();
+      ctx.strokeStyle = theme.accent;
+      ctx.fillStyle = theme.selection;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     },
     key: (event) => {
       if (event.key === 'Escape') {
+        // A corner that is down goes first; then the tool.
+        if (area !== null || areaOnly) {
+          dropArea();
+          areaOnly = false;
+          showHint();
+          return true;
+        }
         stopTool();
         deps.onToolEnd();
         return true;
       }
       if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false;
       const selected = view.selection();
-      const id = selected.length === 1 ? selected[0] : undefined;
-      if (id === undefined) deps.say(SELECT_FIRST_SENTENCE, 'info');
-      else commentOn(id);
+      if (selected.length === 0) {
+        deps.say(SELECT_FIRST_SENTENCE, 'info');
+        return true;
+      }
+      const only = selected.length === 1 ? selected[0] : undefined;
+      if (only !== undefined) {
+        commentOn(only);
+        return true;
+      }
+      // Several items selected: a comment on the area around them, the keyboard way to an area comment.
+      const frames = selected.map((id) => view.itemFrame(id)).filter((frame): frame is NonNullable<typeof frame> => frame !== undefined);
+      if (frames.length === 0) return true;
+      const x = Math.min(...frames.map((f) => f.x));
+      const y = Math.min(...frames.map((f) => f.y));
+      commentOnArea({ x, y }, { x: Math.max(...frames.map((f) => f.x + f.w)), y: Math.max(...frames.map((f) => f.y + f.h)) }, selected);
       return true;
     },
   };
 
-  const startTool = (): void => {
+  /** `corners`: Comment on an area was picked, so the next two presses are corners even on an item. */
+  const startTool = (corners = false): void => {
     if (readOnly) return;
     toolOn = true;
-    view.setTool(tool);
-    hint.textContent = commentToolHint(deps.coarse);
-    hint.hidden = false;
+    areaOnly = corners;
+    dropArea();
+    if (view.tool() !== 'comment') view.setTool(tool);
+    showHint();
   };
 
   const stopTool = (): void => {
     if (!toolOn) return;
     toolOn = false;
+    areaOnly = false;
+    dropArea();
     hint.hidden = true;
     if (view.tool() === 'comment') view.setTool('select');
   };
@@ -458,7 +588,8 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
 
   return {
     comments: () => comments,
-    startTool,
+    startTool: () => startTool(),
+    startArea: () => startTool(true),
     stopTool,
     open,
     toggleDrawer: () => (drawer === null ? openDrawer() : closeDrawer()),

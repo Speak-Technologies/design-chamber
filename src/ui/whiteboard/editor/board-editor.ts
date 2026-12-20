@@ -18,7 +18,7 @@ import type { ItemLink } from '../../../guest/flows.ts';
 import { toast } from '../../components/actions.ts';
 import { createAskBar } from '../../components/ask-bar.ts';
 import { createScope, errorText, h } from '../../components/dom.ts';
-import { btn, iconBtn, openSheet, type SheetHandle } from '../../components/kit.ts';
+import { btn, iconBtn, openMenu, openSheet, type SheetHandle } from '../../components/kit.ts';
 import { createNotices } from '../../components/notices.ts';
 import { createRestoreFlow } from '../../components/restore-flow.ts';
 import { mountVersions, type VersionsHandle } from '../../components/versions-drawer.ts';
@@ -34,6 +34,7 @@ import { isTyping } from '../input/pointer-input.ts';
 import { createBoardView } from '../render/board-surface.ts';
 import type { BoardOpLabel, BoardView } from '../render/board-view-types.ts';
 import { createBoardTools, type BoardTools } from '../tools/board-tools.ts';
+import type { KeptWords } from '../text-editor/text-editor.ts';
 import type { ItemContext } from '../../types/registry.ts';
 import { mountBoardCommentsUi, type BoardComments } from './board-comments.ts';
 import { commentNotes, commentsButtonLabel, commentsIconLabel, openCount } from './board-comments-model.ts';
@@ -45,7 +46,6 @@ import {
   boardLayoutOf,
   boardTaken,
   chromeModeOf,
-  COMMENTS_LATER_SENTENCE,
   deletePageOps,
   editorKeyAction,
   fixAskText,
@@ -56,6 +56,8 @@ import {
   pageById,
   pageEntries,
   pickPage,
+  putBackOps,
+  removedItemLabel,
   renamePageOps,
   stateScreenOf,
   stylePatchOf,
@@ -134,7 +136,12 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   let saidSerial = 0;
   /** Comments on the board's items: a registered client (the visual harness's), else the service's own. */
   const commentsClient = boardCommentsClient() ?? createBoardCommentsClient(client, flows);
+  /** Made once the view and the tools exist (below); null only while they are made. */
   let comments: BoardComments | null = null;
+  /** The item open in the text editor, as the board last had it (the agent may remove it while the user types). */
+  let editingWas: { page: string; item: BoardItem; index: number } | null = null;
+  /** The notices of items the agent removed while they were typed in, and how to put each back. */
+  const putBacks = new Map<string, { page: string; item: BoardItem; index: number; kept: KeptWords | undefined }>();
 
   const readOnlyIn = (state: BoardDocState): boolean => mode === 'view' || state.phase !== 'ready' || state.readOnlyReason !== null;
 
@@ -143,12 +150,19 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     saidSerial += 1;
     const notice: ChromeNotice = { kind: 'info', id: `editor-${saidSerial}`, text, tone };
     said = [...said, notice].slice(-SAID_MAX);
+    for (const id of putBacks.keys()) if (!said.some((entry) => entry.id === id)) putBacks.delete(id);
     const timer = setTimeout(() => {
       timers.delete(timer);
       said = said.filter((entry) => entry.id !== notice.id);
       paintChrome();
     }, SAY_MS);
     timers.add(timer);
+    paintChrome();
+  };
+
+  const forgetSaid = (id: string): void => {
+    said = said.filter((notice) => notice.id !== id);
+    putBacks.delete(id);
     paintChrome();
   };
 
@@ -170,6 +184,9 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     onDelete: (ids) => tools.deleteItems(ids),
     onDuplicate: (ids, offset) => tools.duplicateItems(ids, offset),
     onActivate: (id, world) => tools.activate(id, world),
+    onContextMenu: (at) => {
+      if (live()) boardMenu(at);
+    },
     onSelectionChange: () => {
       if (!live()) return;
       attachChip = true;
@@ -200,26 +217,45 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       chrome.update({ tool, ...(tool === 'shape' && option !== 'connector' && option !== 'line' ? { shape: option } : {}), ...(tool === 'connector' && (option === 'connector' || option === 'line') ? { connector: option } : {}) });
     },
     onOtherTool: (tool) => {
-      if (tool !== 'comment' || !live()) return;
-      if (comments !== null) {
-        comments.startTool();
-        return;
-      }
-      say(COMMENTS_LATER_SENTENCE, 'info');
-      tools.setTool('select');
+      if (tool === 'comment' && live()) comments?.startTool();
     },
     onAsk: (prompt) => {
       if (!live()) return;
       if (prompt !== undefined) askBar.setText(prompt);
       askBar.focus();
     },
-    onEditorClose: (id, reason) => {
+    onEditorClose: (id, reason, kept) => {
+      const was = editingWas;
+      editingWas = null;
       if (reason !== 'removed' || id === null || !live()) return;
+      if (was === null || was.item.id !== id) {
+        say('The agent removed the item you were editing.', 'warning');
+        return;
+      }
       saidSerial += 1;
-      said = [...said, { kind: 'removed-editing' as const, id: `editor-${saidSerial}`, label: 'An item you were typing in' }].slice(-SAID_MAX);
+      const noticeId = `editor-${saidSerial}`;
+      putBacks.set(noticeId, { ...was, kept });
+      said = [...said, { kind: 'removed-editing' as const, id: noticeId, label: removedItemLabel(was.item.type) }].slice(-SAID_MAX);
       paintChrome();
     },
   });
+
+  // ---------------------------------------------------------------- the board's own menu (right click, long press)
+  /** Where the menu opens: a point on the board the menu hangs from; focus that lands on it goes back to the board. */
+  const menuAnchor = h('span', { class: 'dc-wb-menu-anchor', tabindex: '-1', 'aria-label': 'Board menu' });
+  menuAnchor.addEventListener('focus', () => view.element.focus({ preventScroll: true }));
+
+  /** Right click (or a long press) on the empty board: Comment on an area. Items keep their own menus. */
+  const boardMenu = (at: { screen: { x: number; y: number }; id: string | null }): void => {
+    if (at.id !== null || readOnlyIn(doc.state())) return;
+    menuAnchor.style.left = `${Math.round(at.screen.x)}px`;
+    menuAnchor.style.top = `${Math.round(at.screen.y)}px`;
+    openMenu(menuAnchor, [{ id: 'comment-area', label: 'Comment on an area…' }], (choice) => {
+      if (choice !== 'comment-area') return;
+      tools.setTool('comment');
+      comments?.startArea();
+    });
+  };
 
   // ---------------------------------------------------------------- the chrome's actions
   const selectedItems = (): BoardItem[] => view.selection().map((id) => view.item(id)).filter((item): item is BoardItem => item !== undefined);
@@ -290,7 +326,22 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     },
     undoAgentChange: (id) => report(doc.undoAgentChange(id)),
     useMine: (id, itemId) => report(doc.useMine(id, itemId)),
-    putBack: (id) => report(doc.putBack(id)),
+    putBack: (id) => {
+      const entry = putBacks.get(id);
+      if (entry === undefined) {
+        report(doc.putBack(id));
+        return;
+      }
+      // The item as it was, with what was typed in it, as one undo step.
+      const outcome = doc.apply(putBackOps(entry.page, entry.item, entry.index, entry.kept?.(entry.item) ?? []), 'Put it back');
+      if (!outcome.ok) {
+        say(outcome.message, 'warning');
+        return;
+      }
+      forgetSaid(id);
+      selectPage(entry.page);
+      view.setSelection([entry.item.id]);
+    },
     askToFix: (id) => {
       const notice = noticeOf(id);
       void askToFix(notice?.kind === 'broken-file' ? notice.reason : doc.state().message, notice?.kind === 'broken-file' ? notice.line : null);
@@ -299,10 +350,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     // The version before the agent's change is in Versions (a version is saved before each agent turn).
     restoreBeforeAgent: () => openVersions(),
     dismissNotice: (id) => {
-      if (said.some((notice) => notice.id === id)) {
-        said = said.filter((notice) => notice.id !== id);
-        paintChrome();
-      } else doc.dismissNotice(id);
+      if (said.some((notice) => notice.id === id)) forgetSaid(id);
+      else doc.dismissNotice(id);
     },
     ...(mode === 'view' ? { openInPage: () => toast('info', OPEN_IN_PAGE_SENTENCE) } : {}),
   };
@@ -315,7 +364,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     popupHost: ctx.actions.host,
     coarse: ctx.device.coarse,
   });
-  stage.append(chrome.el, notices.el, screen);
+  stage.append(chrome.el, notices.el, screen, menuAnchor);
   const a11y = mountA11yTree(view, { mindmap: tools.mindmap, notes: () => commentNotes(comments?.comments() ?? [], pageId) });
 
   // ---------------------------------------------------------------- doc to view and chrome
@@ -373,12 +422,30 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     }
   };
 
+  /**
+   * Keep the item the text editor is open on as the board has it: on the new page while it is there, else as the page
+   * on show had it, the last moment before the agent's change took it away.
+   */
+  const rememberEditing = (page: BoardPage | null): void => {
+    const id = tools.editor.isOpen() ? tools.editor.editingId() : null;
+    if (id === null) return;
+    for (const from of [page, shown?.page ?? null]) {
+      const index = from?.items.findIndex((item) => item.id === id) ?? -1;
+      const item = index === -1 ? undefined : from?.items[index];
+      if (from && item !== undefined) {
+        editingWas = { page: from.id, item, index };
+        return;
+      }
+    }
+  };
+
   const sync = (state: BoardDocState): void => {
     if (!live()) return;
     pageId = pickPage(state.board, pageId);
     const page = pageById(state.board, pageId);
     const readOnly = readOnlyIn(state);
     const grid = gridOf(state.board);
+    rememberEditing(page);
     if (page !== null && (shown === null || shown.page !== page || shown.readOnly !== readOnly || shown.grid !== grid)) {
       view.setPage(page, { grid, readOnly });
       shown = { page, readOnly, grid };
@@ -484,6 +551,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
         drawer = null;
         dock.hidden = true;
         setVersionsPressed(false);
+        focusBackFromDock();
       },
     });
     dock.hidden = compact;
@@ -513,6 +581,12 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     commentsIcon.title = commentsIconLabel(open);
   };
 
+  /** A dock closed with the keyboard inside it (Escape, its Close): the keyboard goes back to the board. */
+  const focusBackFromDock = (): void => {
+    const active = root.ownerDocument.activeElement;
+    if (!compact && (active === null || active === root.ownerDocument.body)) view.element.focus({ preventScroll: true });
+  };
+
   const openCommentsPanel = (onClose: () => void): SheetHandle => {
     drawer?.sheet.close();
     const sheet = openSheet(compact ? ctx.actions.host : dock, {
@@ -521,40 +595,40 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       onClose: () => {
         dock.hidden = true;
         onClose();
+        focusBackFromDock();
       },
     });
     dock.hidden = compact;
     return sheet;
   };
 
-  if (commentsClient !== null) {
-    comments = mountBoardCommentsUi({
-      slug,
-      client: commentsClient,
-      view,
-      mode,
-      coarse: ctx.device.coarse,
-      board: () => doc.state().board,
-      pageId: () => pageId,
-      selectPage,
-      openPanel: openCommentsPanel,
-      link,
-      say,
-      changes: (listener) => feed.subscribe(listener),
-      onChange: (list) => {
-        if (!live()) return;
-        chrome.update({ comments: list });
-        a11y.update();
-        paintCommentCount(list);
-      },
-      onDrawer: (open) => {
-        commentsButton.set({ pressed: open });
-        commentsIcon.setAttribute('aria-pressed', String(open));
-      },
-      onToolEnd: () => tools.setTool('select'),
-    });
-    stage.append(comments.hint);
-  }
+  const commentsUi = mountBoardCommentsUi({
+    slug,
+    client: commentsClient,
+    view,
+    mode,
+    coarse: ctx.device.coarse,
+    board: () => doc.state().board,
+    pageId: () => pageId,
+    selectPage,
+    openPanel: openCommentsPanel,
+    link,
+    say,
+    changes: (listener) => feed.subscribe(listener),
+    onChange: (list) => {
+      if (!live()) return;
+      chrome.update({ comments: list });
+      a11y.update();
+      paintCommentCount(list);
+    },
+    onDrawer: (open) => {
+      commentsButton.set({ pressed: open });
+      commentsIcon.setAttribute('aria-pressed', String(open));
+    },
+    onToolEnd: () => tools.setTool('select'),
+  });
+  comments = commentsUi;
+  stage.append(commentsUi.hint);
 
   // ---------------------------------------------------------------- the bar above
   const title = h('h1', { class: 'dc-title-text dc-wb-title' });
@@ -582,7 +656,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
           iconBtn({ icon: 'back', label: 'Back to the list', onClick: () => ctx.onBack() }),
           title,
           versionsIcon,
-          comments === null ? null : commentsIcon,
+          commentsIcon,
           iconBtn({ icon: 'chat', label: 'Continue in chat', onClick: () => void continueChat() }),
         ),
       )
@@ -590,7 +664,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
         'header',
         { class: 'dc-toolbar dc-wb-bar' },
         h('div', { class: 'dc-toolbar-group' }, btn({ label: 'Library', variant: 'ghost', size: 'sm', icon: 'back', onClick: () => ctx.onBack() }).el, title),
-        h('div', { class: 'dc-toolbar-group' }, comments === null ? null : commentsButton.el, versionsButton.el, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el),
+        h('div', { class: 'dc-toolbar-group' }, commentsButton.el, versionsButton.el, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el),
       );
 
   const shell = h('div', { class: 'dc-wb-frame', 'data-layout': layout, 'data-mode': mode }, header, main, askBar.el);

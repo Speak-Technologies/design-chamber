@@ -40,6 +40,29 @@
 .dc-wb-frame .dc-ask[hidden] {
   display: none;
 }
+/* The point the board's own menu (right click, long press) hangs from: no size, never in the way. */
+.dc-wb-menu-anchor {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+/* The message box takes a finger on a touch screen. */
+[data-dc-pointer='coarse'] .dc-wb-frame .dc-ask .dc-ask-input.oc-sdk-input {
+  min-height: var(--dc-touch);
+}
+/* A thread that can only be read (no actions under it): its words, not a field to type in. A field disabled while it
+   saves keeps its look. */
+.dc-wb-comments-card .dc-thread:not(:has(.dc-pop-foot)) .dc-textarea:disabled {
+  resize: none;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  padding-inline: 0;
+  color: inherit;
+  cursor: default;
+  opacity: 1;
+}
 
 /* ---------------------------------------------------------------- no board to draw */
 

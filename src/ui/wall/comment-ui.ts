@@ -104,7 +104,8 @@ export const createComposer = (options: ComposerOptions): CardHandle => {
   const el = h(
     'div',
     { class: 'dc-pop dc-composer', role: 'dialog', 'aria-label': 'New comment' },
-    h('div', { class: 'dc-pop-head' }, h('span', { class: 'dc-pop-title' }, 'Comment on'), h('code', { class: 'dc-chip-code' }, options.chip ?? `<${options.tag}>`)),
+    // A tag reads as code; the words of a board item or area (`chip`) read as words, as in the thread.
+    h('div', { class: 'dc-pop-head' }, h('span', { class: 'dc-pop-title' }, 'Comment on'), options.chip !== undefined ? h('span', { class: 'dc-pop-where' }, options.chip) : h('code', { class: 'dc-chip-code' }, `<${options.tag}>`)),
     options.snippet ? h('p', { class: 'dc-pop-snippet' }, `“${options.snippet}”`) : null,
     area,
     failure,

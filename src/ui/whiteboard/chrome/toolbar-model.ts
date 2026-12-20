@@ -95,7 +95,7 @@ export const toolAnnouncement = (id: ToolId, option?: ShapeChoice | ConnectorCho
     shape: '',
     connector: '',
     mindmap: 'Mind map tool. Click the board to start a map, then press Tab to add a branch.',
-    comment: 'Comment tool. Click an item to pin a comment to it.',
+    comment: 'Comment tool. Click an item, or two corners of an area, to pin a comment there. Or select items and press Enter.',
   };
   return hints[id];
 };

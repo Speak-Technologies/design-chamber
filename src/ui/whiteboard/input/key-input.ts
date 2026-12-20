@@ -2,7 +2,7 @@
 // key first (tool letters are the tools' own). Nothing acts while text is typed or an IME composition is open.
 
 import { boardKeyAction, isMacPlatform, type BoardKeyAction } from '../../model/board/keys.ts';
-import { isTyping } from './pointer-input.ts';
+import { isTyping, onBoard } from './pointer-input.ts';
 
 export type KeySink = {
   /** A tool's own keys, before the board's. True when it used the key. */
@@ -26,6 +26,8 @@ export const createBoardKeys = (element: HTMLElement, sink: KeySink): BoardKeys 
   const onKey = (e: KeyboardEvent): void => {
     if (e.defaultPrevented) return;
     const typing = isTyping(e.target);
+    // A key on a control inside the board (a comment pin) is the control's own: its Enter and Space press it.
+    if (!typing && !onBoard(e, element)) return;
     if (!typing && !composing && !e.isComposing && sink.toolKey(e)) {
       e.preventDefault();
       return;

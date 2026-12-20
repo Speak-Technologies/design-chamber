@@ -203,7 +203,9 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
     paint();
   });
   area.addEventListener('keydown', (event) => {
-    const action = askKeyAction(keyOf(event), { hasChip: selection !== null || custom !== null });
+    // Only a wall element's chip goes on Escape. A chip of the caller's own (a whiteboard's "What I'm looking at")
+    // follows the board and goes only by its ×: Escape leaves the box.
+    const action = askKeyAction(keyOf(event), { hasChip: selection !== null });
     if (action === 'send') {
       event.preventDefault();
       void submit();
