@@ -352,6 +352,58 @@ class Work {
     return false;
   }
 
+  /**
+   * True when `item`, on page `pageId` with `inside` as its `in`, would put something too many sections or groups deep:
+   * the sections and groups on the chain above it plus the most on any chain from inside it up to it, counted the way
+   * parse.ts `chains()` counts (only a section or group on the same page holds anything). Each side of a valid board is
+   * within the caps, so a merge that joins two chains is what this catches.
+   */
+  private passesDepth(item: Obj, pageId: string, inside: unknown): boolean {
+    if (typeof item.type !== 'string' || !CONTAINER_TYPES.has(item.type)) return false;
+    let sections = 0;
+    let groups = 0;
+    const seen = new Set<string>([item.id as string]);
+    let at = inside;
+    for (let hops = 0; typeof at === 'string' && !seen.has(at) && hops <= BOARD_SECTION_DEPTH_MAX + BOARD_GROUP_DEPTH_MAX + 1; hops += 1) {
+      seen.add(at);
+      if (this.itemPage.get(at) !== pageId) break;
+      const holder = this.itemAt(at)?.item;
+      if (holder === undefined || typeof holder.type !== 'string' || !CONTAINER_TYPES.has(holder.type)) break;
+      if (holder.type === 'section') sections += 1;
+      if (holder.type === 'group') groups += 1;
+      at = own(holder, 'in');
+    }
+    // Below: every chain from an item on the page up to `item`, through containers only.
+    const children = new Map<string, Obj[]>();
+    const found = this.pageAt(pageId);
+    for (const each of found === null ? [] : this.items(found.page)) {
+      const parent = own(each, 'in');
+      if (typeof parent !== 'string' || each.id === item.id) continue;
+      const list = children.get(parent);
+      if (list === undefined) children.set(parent, [each]);
+      else list.push(each);
+    }
+    const start = { sections: item.type === 'section' ? 1 : 0, groups: item.type === 'group' ? 1 : 0 };
+    let deepSections = start.sections;
+    let deepGroups = start.groups;
+    const visited = new Set<string>([item.id as string]);
+    const stack: { holder: Obj; sections: number; groups: number }[] = [{ holder: item, ...start }];
+    while (stack.length > 0) {
+      const entry = stack.pop();
+      if (entry === undefined) break;
+      if (typeof entry.holder.type !== 'string' || !CONTAINER_TYPES.has(entry.holder.type)) continue;
+      for (const child of children.get(entry.holder.id as string) ?? []) {
+        if (visited.has(child.id as string)) continue;
+        visited.add(child.id as string);
+        const next = { holder: child, sections: entry.sections + (child.type === 'section' ? 1 : 0), groups: entry.groups + (child.type === 'group' ? 1 : 0) };
+        deepSections = Math.max(deepSections, next.sections);
+        deepGroups = Math.max(deepGroups, next.groups);
+        stack.push(next);
+      }
+    }
+    return sections + deepSections > BOARD_SECTION_DEPTH_MAX || groups + deepGroups > BOARD_GROUP_DEPTH_MAX;
+  }
+
   // -- items --
 
   add(op: Extract<BoardOp, { op: 'add' }>): StepResult {
@@ -368,6 +420,7 @@ class Work {
     if (topics.some((topic) => this.taken(topic) || topic === id) || new Set(topics).size !== topics.length) return skip('exists');
     if (this.count + 1 + topics.length > BOARD_ITEMS_MAX) return skip('cap');
     if (this.closesLoop(item, op.page, own(item, 'in'))) return skip('invalid');
+    if (this.passesDepth(item, op.page, own(item, 'in'))) return skip('cap');
     const items = this.items(found.page);
     items.splice(clampIndex(op.index, items.length), 0, item);
     this.learnItem(item, op.page);
@@ -381,6 +434,8 @@ class Work {
     if (propsHeld(found.item, op.props)) return NOTHING;
     // An item is never inside itself: the file would be refused on the next read.
     if (Object.hasOwn(op.props, 'in') && this.closesLoop(found.item, found.page.id as string, op.props.in)) return skip('invalid');
+    // Nor too many sections or groups deep (parse.ts refuses that file too).
+    if (Object.hasOwn(op.props, 'in') && this.passesDepth(found.item, found.page.id as string, op.props.in)) return skip('cap');
     const inverse: BoardOp = { op: 'set', id: op.id, props: priorProps(found.item, Object.keys(op.props)) };
     found.items[found.index] = withProps(found.item, op.props);
     return { changed: true, inverse: [inverse], effects: [{ entity: itemKey(op.id), change: 'changed' }] };
@@ -416,6 +471,7 @@ class Work {
     }
     // Two containers on different pages may name each other (it means nothing across pages); side by side it is a loop.
     if (this.closesLoop(found.item, op.page, own(found.item, 'in'))) return skip('invalid');
+    if (this.passesDepth(found.item, op.page, own(found.item, 'in'))) return skip('cap');
     found.items.splice(found.index, 1);
     const items = this.items(target.page);
     items.splice(clampIndex(op.index, items.length), 0, found.item);

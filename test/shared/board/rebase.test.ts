@@ -294,6 +294,20 @@ describe('rebase: beyond the table', () => {
     assert.equal(item(fine.board, 's2')?.in, 's1');
   });
 
+  test('nesting at both ends of a chain: the user\'s "in" that would make it four sections deep is listed, the rest stays', () => {
+    const base = parsed(board([page('p1', ['a', 'b', 'c', 'd'].map((id, n) => ({ id, type: 'section', x: n * 900, y: 0 })))]));
+    const theirs = applyOps(base, [{ op: 'set', id: 'a', props: { in: 'b' } }, { op: 'set', id: 'b', props: { in: 'c' } }]).board;
+    assert.ok(parseBoard(serializeBoard(theirs)).ok);
+    const result = rebase(base, theirs, [{ id: 't1', ops: [{ op: 'set', id: 'c', props: { in: 'd', x: 5 } }] }]);
+    assert.ok(parseBoard(serializeBoard(result.board)).ok, 'the merged board is one the service saves');
+    assert.deepEqual(result.ops, [{ op: 'set', id: 'c', props: { x: 5 } }]);
+    assert.deepEqual([item(result.board, 'c')?.x, item(result.board, 'c')?.in], [5, undefined]);
+    assert.deepEqual(kinds(result.clashes), ['failed:item:c']);
+    assert.deepEqual(result.clashes[0]?.useMine, [{ op: 'set', id: 'c', props: { in: 'd' } }]);
+    assert.deepEqual(result.dropped, []);
+    assert.deepEqual(applyOps(theirs, result.ops).board, result.board);
+  });
+
   test('many pending cell edits on a large table stay quick (one table index for the whole rebase)', () => {
     // 5,000 single-cell edits on a 200 by 25 table took 31 s when every edit compared the table with every later
     // version of it. The ceiling is 5 s (about 0.3 s on a laptop), far under that and loose enough for a slow CI box.

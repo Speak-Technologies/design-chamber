@@ -634,11 +634,12 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
           }
           const whole: BoardOp = { op: 'set', id: op.id, props };
           const result = current.apply(whole);
-          // The user's `in` would put the item inside itself now (they nested the other one the opposite way): that key
-          // is listed for Use mine to retry, and the rest of the set stays.
-          // (A set is refused for a protected key or for a loop, nothing else, so no protected key means the loop.)
+          // The user's `in` would put the item inside itself now (they nested the other one the opposite way), or too
+          // many sections or groups deep (they nested at the other end of the chain): that key is listed for Use mine to
+          // retry, and the rest of the set stays.
+          // (A set is refused for a protected key, a loop or a nesting cap, nothing else, so no protected key means `in`.)
           const rest = Object.fromEntries(Object.entries(props).filter(([key]) => key !== 'in')) as BoardProps;
-          if (result.skip === 'invalid' && typeof props.in === 'string' && Object.keys(rest).length > 0 && !Object.keys(props).some((key) => PROTECTED_KEYS.item.includes(key))) {
+          if ((result.skip === 'invalid' || result.skip === 'cap') && typeof props.in === 'string' && Object.keys(rest).length > 0 && !Object.keys(props).some((key) => PROTECTED_KEYS.item.includes(key))) {
             clash({ kind: 'failed', entity: itemKey(op.id), id: op.id, keys: [], op: { op: 'set', id: op.id, props: { in: props.in } } });
             keep({ op: 'set', id: op.id, props: rest });
             break;

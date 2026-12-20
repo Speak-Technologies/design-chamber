@@ -196,6 +196,42 @@ describe('applyOps: rules', () => {
     assert.ok(accepted(named.board));
   });
 
+  test('nesting caps through "in": a 4th section level and a 9th group level are skipped as cap, by set, add and move', () => {
+    const accepted = (value: BoardFile): boolean => parseBoard(serializeBoard(value)).ok;
+    const chain = (type: string, count: number, prefix: string): Record<string, unknown>[] => Array.from({ length: count }, (_, n) => ({ id: `${prefix}${n}`, type, ...(n > 0 ? { in: `${prefix}${n - 1}` } : {}) }));
+    // Two chains joined: s0 > s1 above, t0 > t1 below; putting t0 in s1 makes t1 four sections deep.
+    const sections = parsed(board([page('p1', [...chain('section', 2, 's'), ...chain('section', 2, 't'), { id: 'k', type: 'sticky', in: 't1' }]), page('p2', [])]));
+    const joined = applyOps(sections, [{ op: 'set', id: 't0', props: { in: 's1', x: 5 } }]);
+    assert.deepEqual(joined.skipped, [{ index: 0, op: 'set', id: 't0', reason: 'cap' }]);
+    assert.equal(joined.board, sections);
+    assert.ok(accepted(joined.board));
+    // Three deep is fine: t1 alone goes into s1.
+    const three = applyOps(sections, [{ op: 'set', id: 't1', props: { in: 's1' } }]);
+    assert.deepEqual(three.skipped, []);
+    assert.ok(accepted(three.board));
+    // A sticky never deepens anything; a sticky in a full chain is fine.
+    assert.deepEqual(applyOps(three.board, [{ op: 'set', id: 'k', props: { in: 't1' } }]).skipped, []);
+    // Groups: eight deep is the cap, a ninth level is refused from above and from below.
+    const groups = parsed(board([page('p1', [...chain('group', 8, 'g'), { id: 'h', type: 'group' }]), page('p2', [])]));
+    assert.deepEqual(applyOps(groups, [{ op: 'set', id: 'h', props: { in: 'g7' } }]).skipped, [{ index: 0, op: 'set', id: 'h', reason: 'cap' }]);
+    assert.deepEqual(applyOps(groups, [{ op: 'set', id: 'g0', props: { in: 'h' } }]).skipped, [{ index: 0, op: 'set', id: 'g0', reason: 'cap' }]);
+    assert.ok(accepted(applyOps(groups, [{ op: 'set', id: 'h', props: { in: 'g6' } }]).board), 'a sibling at the eighth level is fine');
+    // Sections and groups count apart: a group under three sections is fine.
+    assert.deepEqual(applyOps(three.board, [{ op: 'add', page: 'p1', item: { id: 'gg', type: 'group', in: 't1' } }]).skipped, []);
+    // An add: above (in a full chain) and below (sections already waiting for it).
+    const added = applyOps(three.board, [{ op: 'add', page: 'p1', item: { id: 'n', type: 'section', in: 't1' } }]);
+    assert.deepEqual(added.skipped, [{ index: 0, op: 'add', id: 'n', reason: 'cap' }]);
+    const waiting = parsed(board([page('p1', [{ id: 'a', type: 'section', in: 'late' }, { id: 'b', type: 'section', in: 'a' }, { id: 'c', type: 'section', in: 'b' }])]));
+    assert.deepEqual(applyOps(waiting, [{ op: 'add', page: 'p1', item: { id: 'late', type: 'section' } }]).skipped, [{ index: 0, op: 'add', id: 'late', reason: 'cap' }]);
+    assert.deepEqual(applyOps(waiting, [{ op: 'add', page: 'p1', item: { id: 'late', type: 'group' } }]).skipped, [], 'a group above sections adds no section level');
+    // A move between pages: the chain it lands next to counts.
+    const apart = parsed(board([page('p1', [...chain('section', 2, 's'), { id: 't0', type: 'section', in: 's1' }]), page('p2', [{ id: 't1', type: 'section', in: 't0' }, { id: 't2', type: 'section', in: 't1' }])]));
+    assert.ok(accepted(apart));
+    const moved = applyOps(apart, [{ op: 'move-to-page', id: 't1', page: 'p1' }]);
+    assert.deepEqual(moved.skipped, [{ index: 0, op: 'move-to-page', id: 't1', reason: 'cap' }]);
+    assert.equal(moved.board, apart);
+  });
+
   test('caps: the item cap, map depth', () => {
     const full = parsed(board([page('p', Array.from({ length: BOARD_ITEMS_MAX }, (_, n) => ({ id: `s${n}`, type: 'sticky' })))]));
     assert.equal(applyOps(full, [{ op: 'add', page: 'p', item: { id: 'one-more', type: 'sticky' } }]).skipped[0]?.reason, 'cap');
