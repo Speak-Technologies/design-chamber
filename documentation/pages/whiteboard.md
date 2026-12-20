@@ -39,7 +39,20 @@ change is saved as it is made; the save status sits by Undo and Redo.
   The tool bar's **Ask the agent** moves to the message box.
 - **Versions:** the same drawer as a design, with **Restore** on each version (a board has no View or Compare yet).
   A restore says "Restored vN" with **Undo**, and never shows as an agent change.
-- **Comment tool:** comments on a whiteboard aren't ready yet; the tool says so and goes back to Select.
+- **Comments:** **C** (or Comment in the tool bar) turns the Comment tool on; a hint at the top says "Click an item to
+  comment on it, or select one and press Enter. Esc stops." A click on an item, or Enter on the selected one, opens the
+  card at the top of the **Comments** drawer, naming the item ("Sticky note “Pricing tiers”"). **Enter** adds the
+  comment, **Shift+Enter** starts a new line, **Esc** closes the card and keeps the words for next time. A failed add
+  says why and keeps the words. The tool stays on until Esc or another tool. The comment is pinned to the item by its
+  id and page, so the pin follows the item when the user moves it or the agent rewrites the file; when the item is
+  gone the pin stays where it was, dashed, and its card and row say "The item this was on is gone. The pin stays where
+  it was." A pin opens its thread in the drawer: edit (Enter saves), **Resolve**, **Delete**, **Send this**. The
+  drawer lists Open, Sent and Resolved by board page, with **Send N comments to chat** at the foot; a row goes to its
+  page and item. The bar's **Comments · N** counts the open ones (the rail's icon says "Comments, N open"). The
+  screen-reader mirror adds "2 comments, 1 open" to an item's name. In the rail the threads are read only; Send still
+  works. On a phone a pin opens its thread with a tap. Comments and Versions share the drawer: one at a time.
+  **Not wired to the service yet:** the service's comment routes don't take a board anchor, so the app has no comments
+  client and the Comment tool still says comments come later. The visual harness has one (see the feature doc).
 - **Leaving:** Library waits up to 4 seconds for the last save. If it has not landed, a toast says the changes are
   kept on this computer and saved when the board opens again.
 

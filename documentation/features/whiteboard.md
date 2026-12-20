@@ -243,6 +243,13 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   row and the rail row once the type is shipped; a board with no picture yet keeps its mark.
 
 ## Not yet
-- **Comments on a board.** The Comment tool says they aren't ready yet and goes back to Select.
+- **Comments on a board: the service side.** The editor's side is built (`src/ui/whiteboard/editor/board-comments*.ts`:
+  the Comment tool, the drawer and its cards, pins, Send) behind a small client (`board-comments-port.ts`). The app
+  registers none yet, so the Comment tool still says comments come later; the visual harness registers an in-memory
+  one (`test/ui/visual/fake-board-comments.ts`). It needs: the comment routes (`POST`, `PATCH`, `DELETE
+  /designs/:slug/comments`, `mark-sent`) to take `{ anchor: BoardAnchor, body }` for a whiteboard (checked by the
+  adapter's `parseAnchor`, kept in `.chamber/artifact-state.json`, a `comments` change event after each write), a way
+  to read a board's comments (`GET /designs/:slug` answering `ArtifactDetail`, or a list route), and Send without
+  `GET /designs/:slug` (the board's chat link passed in, as the ask does).
 - **A new chat from a board's message box** can't record its link yet: the service answers a board's
   `PATCH /designs/:slug` with 409. The message still goes to the new chat.
