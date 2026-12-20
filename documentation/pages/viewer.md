@@ -50,3 +50,20 @@ Where a design shows which design system it uses, and how to change it or take a
 
 ## Notices and the wall
 A notice or banner appearing above the wall (or going, or changing its words) never moves the boards: they stay exactly where they were on every frame, at the same zoom. That holds for the fitted view and for one you panned or zoomed, before the notice came or while it is up, and with a pin's thread open. Only the wall's top edge moves, sliding to its new place over 160 ms to reveal or cover the notice (at once with reduced motion), and the view follows the edge on the same frame. A pan or zoom made while the edge slides lands exactly where the gesture puts it, and a drag held still through the slide moves nothing. With the side dock open (Versions, comments), its top edge slides level with the wall's. A view you moved keeps its zoom and your position; it is never fitted again by a notice, only by Fit or a first open. Dragging the rail wider or narrower fits an untouched view again and leaves a moved one alone.
+
+## Arranging boards
+On a canvas, in Edit mode on the full-screen page, boards move freely and stay where you put them, even when the
+agent rewrites the design. Drag a board (or a grouped row by its header), Shift+click or Shift+drag to select several,
+use the arrow keys to nudge, and the floating toolbar above the selection to align, group, lock or tidy them up.
+**Tidy up** in the header (also on a right-click on empty wall) puts every unlocked board back where the agent put it.
+Each change is saved as one hand edit with **Undo**; a drag or a nudge says nothing, the rest get a short notice.
+The minimap at the bottom right shows the whole wall and where you are; drag its frame to pan, or hide it.
+
+The rail and a phone show the arrangement but don't move boards: a drag there moves the wall. The rail shows the
+minimap from 400 px wide.
+
+Flow, from opening a canvas: drag a board (1 step, saved on drop). To line two up: Shift+click each (2), **Align**
+(3), pick the edge (4). To undo any of it: **Undo** on the notice or Ctrl/⌘+Z (1).
+
+Everything else (snapping, keys, New chips, what happens when a save fails): [Free canvas](../features/free-canvas.md).
+Screens: `test/ui/visual/scenarios/free-canvas-arrange.mjs`, `free-canvas-surfaces.mjs`.

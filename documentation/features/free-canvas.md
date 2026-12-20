@@ -1,11 +1,81 @@
-# Free canvas: arranging boards (the service side)
+# Free canvas: arranging boards
 
 Phase 4 lets the user arrange a canvas by hand: drag boards anywhere on a wall, resize them, add notes, lock
 what should stay put and pick the board the library card shows. The agent still decides what is on the canvas
-(`design.json`); the user decides where it sits. This page is what the local service does with the arrangement.
-The wall, the rail and their menus are described with the viewer pages as they ship.
+(`design.json`); the user decides where it sits. This page covers what the user does on the wall (first) and what
+the local service does with the arrangement (after). Notes, stickies, sections and arrows on the wall come with the
+next piece of Phase 4 and are described here when they ship.
 
 Spec: `documentation/specs/phase-4-library-and-canvas-technical.md` AD-C1 to AD-C6, D.2 and §K.
+
+## On the wall
+Arranging happens on the full-screen page, in Edit mode, on a canvas. The rail and a phone show the arrangement
+exactly as placed but never move anything (see the end of this section). Present, Play and an old version on show
+move nothing either.
+
+**Moving boards**
+- Drag a board by its picture or its label. It follows the pointer with no lag, across other boards' frames (they
+  take no pointer input in Edit mode), and eases into place over 120 ms when dropped. The drop is saved as one
+  change; the board stays selected.
+- A click that doesn't drag is still a comment, as before, and clears the selection.
+- A grouped row moves by its header.
+- Boards snap to an 8 px grid and to other boards' edges and centres (6 screen pixels from them); a guide line
+  fades in while they line up. Hold Ctrl (⌘ on a Mac) to place freely. With boards selected, hold Alt and point at
+  another board to see the gaps between them.
+- Arrow keys nudge the selection 1 px, Shift+arrow 10 px. A burst of nudges is saved as one change.
+
+**Selecting**
+- Shift+click adds or removes a board. Shift+drag on empty wall draws a selection box. Ctrl+A (⌘+A) selects every
+  board on the wall. Escape clears the selection, and so does a click on empty wall.
+- Tab reaches every board's label; a label with keyboard focus selects its board.
+- A finger moves only a board that is already selected, so a swipe on a touch screen still moves the wall.
+
+**The selection toolbar** floats just above the selection (below it when there's no room), never over it, and
+steps out of the way while boards move. It says how many boards are picked and offers:
+- **Align**: left, centre or right edges, top, middle or bottom edges, and Spread out across or down (three or more);
+- **Group** / **Ungroup** (Ctrl+G or ⌘+G): grouped boards move together and their labels carry the group's tag;
+- **Lock** / **Unlock** (Ctrl+Shift+L or ⌘+Shift+L): a locked board shows a lock on its label and can't be dragged,
+  nudged, aligned or tidied. Trying says "This board is locked. Unlock it to move it.";
+- **Tidy up**: those boards go back to where the agent put them.
+Each action is one change with a notice such as "Lined up 2 boards", "Grouped 3 boards" or "Locked 1 board",
+with **Undo**. An action that can't apply is off and says why ("Select two or more boards to line them up.").
+
+**Tidy up the whole wall** from **Tidy up** in the header, or right-click on empty wall (the menu also has **Select
+all boards**). Every unlocked board eases home over 200 ms (at once with reduced motion) and the notice says "Back
+to the agent's layout." with **Undo**, adding "2 locked boards stayed put." when some did. With nothing to tidy it is
+off and says "Everything is already where the agent put it."
+
+**New boards.** A screen the agent adds whose usual spot is taken lands in the new lane to the right of the
+arranged boards, with a **New** chip on its label. The chip goes once you select or move the board, and stays gone
+(remembered per design in OpenChamber's storage, key `new-seen:<slug>`, up to 500 boards).
+
+**The minimap** sits at the bottom right of the wall: a block for every board and note, and a frame for what is on
+screen. Press anywhere on it to centre the wall there, or drag the frame to pan. **Hide** (the ×) leaves a small
+**Map** button; the choice is kept per surface (`minimap:page`, `minimap:panel`). It shows on the page always, and
+in the rail only when it is 400 px or wider. An empty wall has none; it shows **+ Screen** as before.
+
+**When saving goes wrong**
+- A save that fails puts the boards back where they were and says "Couldn't save the arrangement" with the reason.
+- An arrangement another window changed: the wall shows it as it is now and says "The arrangement changed in another
+  window. The wall shows it as it is now."
+- An unreadable `layout.json`: a banner says so and offers **Start a new arrangement**. Only that button replaces
+  the file (the old one stays in Versions); until then the wall shows the agent's layout and nothing is written.
+- Past 3,000 boards, the service's sentence: "A canvas holds up to 3,000 boards."
+
+**The rail and a phone** show the arrangement as placed (the rail drops its compact two-column layout once anything is
+arranged; with nothing arranged it is exactly as before). A drag there moves the wall, never a board: no selection,
+no toolbar, no Tidy up, nothing saved.
+
+**Keys at a glance** (Edit mode on the page; none of them clash with Present's): arrows and Shift+arrows nudge,
+Ctrl/⌘+A selects all, Ctrl/⌘+G groups or ungroups, Ctrl/⌘+Shift+L locks or unlocks, Escape clears the selection,
+Ctrl/⌘+Z undoes the last change. With a coarse pointer the toolbar buttons and the minimap's controls are 44 px.
+
+Code: `src/ui/wall/arrange-controller.ts` (input, snapping, actions), `feature-arrange.ts` (saving, notices, the
+banner, New chips, the right-click menu), `arrange-toolbar.ts`, `minimap.ts`, `board-set.ts` (placing the boards),
+pure rules in `src/ui/model/arrange-model.ts` and `snap-model.ts` (`test/ui/arrange-model.test.ts`,
+`test/ui/snap-model.test.ts`), styles in `src/ui/styles/free-canvas.css`. Screens:
+`test/ui/visual/scenarios/free-canvas-arrange.mjs` (page), `free-canvas-surfaces.mjs` (rail, phone, empty wall),
+`free-canvas-perf.mjs` (80 boards and 500 notes; frame times printed).
 
 ## Where the arrangement lives
 In `layout.json` in the design folder, next to `design.json`. Only Design Chamber writes it, and it always writes

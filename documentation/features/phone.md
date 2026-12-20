@@ -44,6 +44,9 @@ rounded and clamped to 0 to 400 px before it reaches a style. A tablet keeps the
   OpenChamber." ([Settings](../pages/img/phone-390-dark-page-8-settings.png))
 - **Two live frames.** A canvas keeps at most two artboards loaded (the rail keeps 4, the desktop page 12);
   the rest say "Paused" until you pan to them.
+- **Arranged canvases.** A canvas the user arranged on the computer shows as arranged, but boards can't be
+  moved on a phone: a drag moves the wall, and there's no selection toolbar or Tidy up. The minimap follows the
+  rail's rule (from 400 px wide), so a phone held upright has none. See [Free canvas](free-canvas.md).
 - **Touch-sized controls.** With a coarse pointer, buttons, menu rows, list rows and the ask bar's Send are
   at least 44 px tall, and icon buttons 44 px square. The Checks badge and the design system button keep their
   small look and take taps over 44 px.
@@ -87,4 +90,4 @@ Present is in the viewer's **More actions**, after Continue in chat. It uses the
 stage, never hiding, every control 44 px, swipe in the margin to move. See [Present](present-and-slides.md).
 
 ---
-*Last updated: 2026-12-19: Present. Before that, 2026-11-27: the phone shell (page and drawer tab, hidden computer actions, keyboard, two live frames).*
+*Last updated: 2026-12-20: arranged canvases. Earlier: 2026-12-19, Present; 2026-11-27, the phone shell (page and drawer tab, hidden computer actions, keyboard, two live frames).*
