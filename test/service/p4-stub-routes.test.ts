@@ -114,8 +114,9 @@ test('every Phase 4 route not built yet answers 500 "Not built yet." with the to
 
 // The Phase 4 edit ops (library and canvas §F) not built yet, on the real service process: refused before any
 // file is read or written, so design.json and the screen stay byte for byte as they were. `layout` is built
-// (WP-C1a, test/service/core/edits-layout.test.ts), and so is `wall` (WP-C3, edits-walls.test.ts).
-const NEW_OPS = ['size', 'css', 'media', 'goto', 'replace-text'] as const;
+// (WP-C1a, test/service/core/edits-layout.test.ts), so are `wall` (WP-C3, edits-walls.test.ts) and `size`
+// (WP-C4, edits-sizes.test.ts; below it is only refused for a wrong token and a bad body).
+const NEW_OPS = ['css', 'media', 'goto', 'replace-text'] as const;
 
 test('the Phase 4 edit ops not built yet answer not built, a per-wall check of a wall that is not there is refused, and nothing changes', async (t) => {
   const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'dc-p4-ops-')));
@@ -135,6 +136,13 @@ test('the Phase 4 edit ops not built yet answer not built, a per-wall check of a
     assert.deepEqual((await answer.json()) as ApiErrorBody, { error: 'internal', message: NOT_BUILT_MESSAGE }, op);
     const wrong = await service.request('/designs/demo/edits', { method: 'POST', body: { op, screen: 'home' }, token: 'wrong' });
     assert.equal(wrong.status, 401, `${op} wrong token`);
+  }
+  // Op `size` (WP-C4) is built: a wrong token is 401 and a body it can't read is 400, before anything is read.
+  const sizeBody = { op: 'size', screens: 'a'.repeat(64), screen: 'home', action: { kind: 'add', viewport: { label: 'Tablet', width: 834, height: 1194 } } };
+  assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: sizeBody, token: 'wrong' })).status, 401, 'size wrong token');
+  for (const body of [{ op: 'size', screen: 'home' }, { ...sizeBody, screen: '../home' }, { ...sizeBody, action: { kind: 'add', viewport: { label: 'T', width: 99_999, height: 1 } } }]) {
+    const refused = await service.request('/designs/demo/edits', { method: 'POST', body });
+    assert.equal(refused.status, 400, JSON.stringify(body));
   }
   // ChecksRunBody.wall (AD-C4): a wall the canvas does not have is refused before any job starts, anything else stays refused.
   const wallRun = await service.request('/designs/demo/checks/run', { method: 'POST', body: { wall: 'gone' } });

@@ -29,7 +29,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { EditRequest, EditResponse, EditStamps, EditTarget, FileStamp, LayoutEditRequest, LayoutReason, TokensResponse, TweakValue, UndoEditResponse } from '../../shared/api.ts';
 import { DESIGN_JSON_FILE, ENTRY_FILE } from '../../shared/design-json.ts';
 import { applyLayoutPatch, checkPatch, guardsHold, LAYOUT_FILE, LayoutPatchError, patchOf, serializeLayout, utf8Length, type CheckedOp } from '../../shared/layout-json.ts';
-import type { JsonObject } from '../../shared/types.ts';
+import type { JsonObject, JsonValue } from '../../shared/types.ts';
 import {
   DIRECTION_OPTIONS_MAX,
   EDIT_ID_PATTERN,
@@ -49,7 +49,7 @@ import type { ChangeHub, DesignRecord, DesignStore, Logger, SelfWrites, ServiceC
 import { ApiError } from '../http.ts';
 import { resolvePlainTarget } from '../paths.ts';
 import { folderErrorSentence } from '../root.ts';
-import { screensStampOf } from '../store.ts';
+import { screensStampOf, viewportsShaOf } from '../store.ts';
 import { ensureVersionsService, toSummary, type UserEditReason, type VersionsService, type WrittenFile } from '../versions.ts';
 import { BUSY_MESSAGE, codeOf, createStepExecutor, executeSteps, ROLLED_BACK_MESSAGE, sha256, UNDO_GONE_MESSAGE, type ExecPlace, type ExecRun, type MoveAlternatives } from './execute.ts';
 import { applyUndone, appendEdit, clearLedger, createEditsFile, findUndo, isEditableRel, isLayoutRel, screenIdOfFile, type EditsFileStore, type UndoRecord, type UndoStep } from './file.ts';
@@ -62,7 +62,7 @@ import { LAYOUT_STALE_MESSAGE, layoutOp } from './ops-layout.ts';
 import { mediaOp } from './ops-media.ts';
 import { replaceTextOp } from './ops-replace.ts';
 import { screensOp } from './ops-screens.ts';
-import { sizeOp } from './ops-sizes.ts';
+import { parseSizeRequest, sizeOp } from './ops-sizes.ts';
 import { parseStyleRequest, styleOp } from './ops-style.ts';
 import { textOp } from './ops-text.ts';
 import { readTokens, tokensOp } from './ops-tokens.ts';
@@ -268,7 +268,9 @@ export const parseEditRequest = (body: unknown): EditRequest => {
     // WP-C3 walls (AD-C4).
     case 'wall':
       return parseWallRequest(body);
+    // WP-C4 sizes (AD-C7).
     case 'size':
+      return parseSizeRequest(body);
     case 'css':
     case 'media':
     case 'goto':
@@ -310,7 +312,9 @@ export const stepAllowed = (op: EditRequest['op'], record: DesignRecord, slug: s
       if (op === 'keep-direction') return isOwnTrashPlace(step.to, slug) || listedScreen(record, step.to);
       return false;
     case 'screens':
-      return (screenOp || op === 'wall') && record.design.kind === 'canvas';
+      // Only op `size` changes the design's sizes along with the list.
+      if (step.viewports !== undefined) return op === 'size' && record.design.kind === 'canvas';
+      return (screenOp || op === 'wall' || op === 'size') && record.design.kind === 'canvas';
     case 'comments':
       return op === 'keep-direction' && record.design.kind === 'canvas';
   }
@@ -465,7 +469,7 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
         return step.undo.kind === 'move' && step.undo.to === step.to && used !== step.to ? { ...step.undo, to: used } : step.undo;
       }
       case 'screens': {
-        const result = await store.writeScreens(run.slug, step.expectStamp, step.mutate, run.hooks);
+        const result = await store.writeScreens(run.slug, step.expectStamp, step.mutate, run.hooks, step.viewports);
         run.written.push([DESIGN_JSON_FILE, result.bytes]);
         run.files.add(DESIGN_JSON_FILE);
         run.designJson = true;
@@ -492,7 +496,16 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
         return exec.reverseSplice(run, step);
       case 'screens': {
         const before = step.before;
-        const result = await store.writeScreens(run.slug, step.afterStamp, () => structuredClone(before), run.hooks);
+        const sizes = step.viewports;
+        // A size edit's undo puts the sizes back only while they are still what the edit wrote (the agent's later write wins).
+        const viewports =
+          sizes === undefined
+            ? undefined
+            : (raw: JsonValue | undefined): JsonValue[] | null => {
+                if (viewportsShaOf(raw) !== sizes.afterSha) throw stale(run);
+                return sizes.before === null ? null : structuredClone(sizes.before);
+              };
+        const result = await store.writeScreens(run.slug, step.afterStamp, () => structuredClone(before), run.hooks, viewports);
         run.written.push([DESIGN_JSON_FILE, result.bytes]);
         run.files.add(DESIGN_JSON_FILE);
         run.designJson = true;

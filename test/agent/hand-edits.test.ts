@@ -279,6 +279,13 @@ describe('hand-edit block: the Phase 4 kinds (library and canvas §K)', () => {
     assert.deepEqual(lines({ kind: 'size', screen: 'Home', action: 'change', label: 'Phone 390x844' }), ['- Resized Home to Phone 390x844']);
   });
 
+  test('Add size and Save as a size (WP-C4) each read as what the user did', () => {
+    assert.deepEqual(lines({ kind: 'size', screen: 'Home', action: 'add', label: 'Tablet' }, { kind: 'size', screen: 'Home', action: 'save-width', label: '1104' }), [
+      '- Added the size Tablet to Home',
+      '- Saved Home at 1104 wide as a size',
+    ]);
+  });
+
   test('the Phase 4 lines carry no em dash and their files are named in the compact form', () => {
     const entries = [
       mk(1, { kind: 'layout', wall: 'Main', moved: 1, resized: 1, tidied: false }),
