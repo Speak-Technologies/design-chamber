@@ -23,6 +23,7 @@ import {
   CHECK_FINDINGS_PER_CODE,
 } from '../limits.ts';
 import type { CheckCode, CheckFindingData, CheckParams, Rect } from '../types.ts';
+import { stripDisplayControls } from '../display-text.ts';
 import { placeMissing } from './placement.ts';
 import { runsToPlain } from './rich-text.ts';
 import { boxesMeet, buildScene, rotatedBounds, type PathCommand, type Point, type Scene, type SceneItem, type SceneLook } from './scene/build.ts';
@@ -239,8 +240,14 @@ export const plainText = (item: BoardItem): string => {
 };
 
 /** An item's text, cleaned to one line and cut, for a finding's `detail`. */
+/**
+ * Board text made safe to show on one line: line breaks and tabs become spaces, and C0, C1, the line separators,
+ * every bidi control and the invisible U+200B and U+FEFF are removed. Nothing is cut.
+ */
+export const boardPlain = (text: string): string => stripDisplayControls(text.replace(/[\r\n\t]+/g, ' ')).replace(/[\u200b\ufeff]/g, '');
+
 export const excerptOf = (text: string): string => {
-  const flat = cleanDetail(text, 10_000);
+  const flat = cleanDetail(boardPlain(text), 10_000);
   return flat.length <= EXCERPT_MAX ? flat : `${flat.slice(0, EXCERPT_MAX).trimEnd()}…`;
 };
 
@@ -573,7 +580,7 @@ const PROBLEM_DETAIL_MAX = 160;
 
 /** A parser problem as a finding's detail: its sentence, with the line when the finding can't carry it. */
 const problemDetail = (problem: BoardProblem, withLine: boolean): string =>
-  cleanDetail(`${problem.message.replace(/\.$/, '')}${withLine && problem.line !== undefined ? ` (line ${problem.line})` : ''}`, PROBLEM_DETAIL_MAX);
+  cleanDetail(`${boardPlain(problem.message).replace(/\.$/, '')}${withLine && problem.line !== undefined ? ` (line ${problem.line})` : ''}`, PROBLEM_DETAIL_MAX);
 
 /**
  * `parseBoard`'s answer as findings: a fatal problem is `board-cap` (a cap passed, the file too big) or

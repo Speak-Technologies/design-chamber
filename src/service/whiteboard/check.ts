@@ -20,14 +20,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { LookPart } from '../../shared/artifact-types.ts';
-import { boardFindings, boardModel, lineIndexOf, pageLabel, parseFindings, planPagesOf, BOARD_FILE_REL, type BoardModel, type PlaceFn } from '../../shared/board/check-rules.ts';
+import { boardFindings, boardModel, boardPlain, lineIndexOf, pageLabel, parseFindings, planPagesOf, BOARD_FILE_REL, type BoardModel, type PlaceFn } from '../../shared/board/check-rules.ts';
 import { BOARD_FACES, type FaceId } from '../../shared/board/fonts/faces.ts';
 import { parseBoard, type ParseBoardResult } from '../../shared/board/parse.ts';
 import type { BoardFile } from '../../shared/board/schema.ts';
 import { planBoardPictures, type PlannedBoardPicture } from '../../shared/board/picture-plan.ts';
 import { boxesMeet, type Scene, type SceneLook } from '../../shared/board/scene/build.ts';
 import { sceneToSvg } from '../../shared/board/scene/svg-backend.ts';
-import { cleanDetail, isDesignRelativeFile } from '../../shared/checks.ts';
+import { cleanDetail } from '../../shared/checks.ts';
 import {
   BOARD_CHECK_PICTURE_SIDE_MAX,
   BOARD_CHECK_PNGS_MAX,
@@ -125,7 +125,8 @@ const fontCandidates = (given: string | undefined): string[] => {
 const readSmallFile = async (file: string, max: number): Promise<Buffer | null> => {
   try {
     const info = await lstat(file);
-    if (!info.isFile() || info.size > max) return null;
+    // `!(size <= max)` also refuses a cap that is not a number.
+    if (!info.isFile() || !(info.size <= max)) return null;
     const handle = await open(file, 'r');
     try {
       const buffer = Buffer.alloc(info.size);
@@ -172,6 +173,15 @@ const MEDIA_TYPES: Readonly<Record<string, { kind: 'picture' | 'svg' | 'video'; 
   webm: { kind: 'video', matches: (b) => b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3, mime: 'video/webm' },
 };
 const CAP_OF = { picture: BOARD_PICTURE_BYTES_MAX, svg: BOARD_SVG_PICTURE_BYTES_MAX, video: BOARD_VIDEO_BYTES_MAX } as const;
+
+/** The media type of a file name, by its extension: own keys of `MEDIA_TYPES` only (never `constructor`, `__proto__`). */
+const mediaTypeOf = (rel: string): (typeof MEDIA_TYPES)[string] | undefined => {
+  const ext = extensionOf(rel);
+  return Object.hasOwn(MEDIA_TYPES, ext) ? MEDIA_TYPES[ext] : undefined;
+};
+
+/** The byte cap of a media kind (own keys only), or 0 when the kind is not one of ours. */
+const capOf = (kind: string): number => (Object.hasOwn(CAP_OF, kind) ? CAP_OF[kind as keyof typeof CAP_OF] : 0);
 
 const extensionOf = (rel: string): string => {
   const base = rel.split('/').at(-1) ?? '';
@@ -233,14 +243,15 @@ const mediaFindings = async (dir: string, model: BoardModel, lineOf: (id: string
       const src = item.src;
       const where = (code: CheckFindingData['code'], extra: Partial<CheckFindingData> = {}): CheckFindingData => {
         const line = lineOf(item.id);
-        const file = typeof src === 'string' && isDesignRelativeFile(src) ? src : BOARD_FILE_REL;
+        // The src is the finding's file only when it is a usable assets/ path; otherwise board.json, the src in detail.
+        const file = isMediaRel(src) ? src : BOARD_FILE_REL;
         return {
           code,
           file,
           screen: page.page.id,
           viewport: null,
           board: { page: page.page.id, ids: BOARD_ID_PATTERN.test(item.id) ? [item.id] : [], ...(line !== undefined ? { line } : {}) },
-          ...(file === BOARD_FILE_REL && typeof src === 'string' ? { detail: cleanDetail(src, 80) } : {}),
+          ...(file === BOARD_FILE_REL && typeof src === 'string' ? { detail: cleanDetail(boardPlain(src), 80) } : {}),
           ...extra,
         };
       };
@@ -249,7 +260,7 @@ const mediaFindings = async (dir: string, model: BoardModel, lineOf: (id: string
         continue;
       }
       if (seen.has(src) || seen.size >= BOARD_MEDIA_FILES_MAX + 1) continue;
-      const type = MEDIA_TYPES[extensionOf(src)];
+      const type = mediaTypeOf(src);
       const read = await headOf(dir, src, type?.kind === 'svg' ? 4_096 : 64);
       if (read === null) {
         push(where((await caseMatchOf(dir, src)) ? 'board-media-case' : 'board-media-missing'));
@@ -262,7 +273,7 @@ const mediaFindings = async (dir: string, model: BoardModel, lineOf: (id: string
         push(where('board-media-type'));
         continue;
       }
-      const cap = CAP_OF[type.kind];
+      const cap = capOf(type.kind);
       if (read.size > cap) push(where('board-media-cap', { params: { count: Math.ceil(read.size / MB), max: cap / MB, field: type.kind } }));
     }
   }
@@ -278,11 +289,11 @@ const mediaFindings = async (dir: string, model: BoardModel, lineOf: (id: string
 /** A picture's bytes as a `data:` URL for a check picture: contained, sniffed, capped; null otherwise (a grey box). */
 const pictureDataUrl = async (dir: string, rel: string): Promise<{ url: string; bytes: number } | null> => {
   if (!isMediaRel(rel)) return null;
-  const type = MEDIA_TYPES[extensionOf(rel)];
+  const type = mediaTypeOf(rel);
   if (type === undefined || type.kind === 'video') return null;
   try {
     const file = await resolvePlainTarget(dir, rel.split('/'));
-    const bytes = await readSmallFile(file, Math.min(INLINE_PICTURE_BYTES_MAX, CAP_OF[type.kind]));
+    const bytes = await readSmallFile(file, Math.min(INLINE_PICTURE_BYTES_MAX, capOf(type.kind)));
     if (bytes === null || !type.matches(bytes)) return null;
     return { url: `data:${type.mime};base64,${bytes.toString('base64')}`, bytes: bytes.length };
   } catch {
@@ -411,6 +422,9 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
       const count = field === 'sections' ? gap.sections.length : field === 'areas' ? gap.areas : gap.pictures;
       return { code: 'board-pictures-partial', file: BOARD_FILE_REL, screen: gap.page, viewport: null, board: { page: gap.page, ids: gap.sections.slice(0, 20) }, params: { count, field } };
     });
+    // Pages past the cap of 5 notes: one "and N more" (pages), like every other capped code.
+    const morePages = planned.gaps.length - notes.length;
+    if (morePages > 0) notes.push({ code: 'board-pictures-partial', file: BOARD_FILE_REL, screen: null, viewport: null, params: { count: morePages, field: 'more' } });
     return { parts, skipped: planned.skipped, notes };
   };
 

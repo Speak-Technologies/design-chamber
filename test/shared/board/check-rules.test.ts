@@ -67,6 +67,14 @@ describe('board-text-clipped', () => {
     assert.equal(only([sticky('st_8f2k', 0, 0, { h: 60, text: long })], 'board-text-clipped').length, 0);
   });
 
+  test('the excerpt carries no bidi control and no invisible character', () => {
+    const text = `\u202eReversed \u2066isolated\u2069 zero\u200bwidth \ufeffmark and a long tail of words that will not fit`;
+    const hit = only([sticky('st_bidi', 0, 0, { fit: 'fixed', h: 40, text })], 'board-text-clipped');
+    assert.equal(hit.length, 1);
+    assert.ok(!/[\u202e\u2066\u2069\u200b\ufeff]/.test(hit[0]?.detail ?? ''), hit[0]?.detail);
+    assert.match(hit[0]?.detail ?? '', /^Reversed isolated zerowi/);
+  });
+
   test('a shape whose text does not fit is cut', () => {
     const hit = only([{ id: 'sh_1', type: 'shape', shape: 'rect', x: 0, y: 0, w: 60, h: 30, text: long }], 'board-text-clipped');
     assert.equal(hit[0]?.params?.field, 'shape');

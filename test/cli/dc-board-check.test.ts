@@ -135,6 +135,15 @@ describe('the text, from a report', () => {
     );
   });
 
+  test('a tiled loose area counts its own tiles, not every area tile on the page', () => {
+    const tile = (area: number, n: number) => ({ path: `.chamber/check/r-20261220100000-abcdef/area-pg_main-${area}-t${n}@part.png`, page: 'pg_main', section: null, region: { x: 0, y: 0, w: 3200, h: 3200 }, scale: 0.5, readable: true, tile: n });
+    const pictures = [tile(1, 1), tile(1, 2), tile(2, 1), tile(2, 2)];
+    const base = report();
+    const text = formatBoardCheckText({ report: { ...base, render: base.render === null ? null : { ...base.render, board: { pictures } } }, title: 'Q', slug: 'q', dir, board, reportPath: null });
+    assert.equal(text.match(/, part 1 of 2 at 50%/g)?.length, 2, text);
+    assert.ok(!text.includes('of 4'), text);
+  });
+
   test('no browser, --static, and a board that cannot be read', () => {
     const none = formatBoardCheckText({ report: report({ render: { state: 'unavailable', browser: null, keys: { design: 'a'.repeat(64), entries: {} }, artboards: [], skipped: 0, findings: [] } }), title: 'Q', slug: 'q', dir, board, reportPath: null });
     assert.ok(none.includes('\nPictures need Chrome, Edge or Chromium; none was found.\n'));

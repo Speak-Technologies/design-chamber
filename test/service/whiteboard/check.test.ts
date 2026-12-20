@@ -16,8 +16,9 @@ import { boardFindings, boardModel, lineIndexOf, parseFindings } from '../../../
 import { parseBoard } from '../../../src/shared/board/parse.ts';
 import { serializeBoard } from '../../../src/shared/board/serialize.ts';
 import type { BoardFile, BoardItem } from '../../../src/shared/board/schema.ts';
-import { parseCheckReportText } from '../../../src/shared/checks.ts';
-import { BOARD_CHECK_PNGS_MAX, LOOK_SCALE_MIN, LOOK_SIDE_MAX } from '../../../src/shared/limits.ts';
+import { parseCheckReportText, withMessage } from '../../../src/shared/checks.ts';
+import { BOARD_CHECK_PNGS_MAX, CHECK_ARTBOARDS_MAX, LOOK_SCALE_MIN, LOOK_SIDE_MAX } from '../../../src/shared/limits.ts';
+import type { LookPart } from '../../../src/shared/artifact-types.ts';
 import { CheckUsageError, runTypeCheck, type RunTypeCheckInput } from '../../../src/service/check/engine.ts';
 import { formatBoardCheckText } from '../../../src/service/check/report-text.ts';
 import { BOARD_SCREENS_REFUSAL, checkPart, createWhiteboardCheck } from '../../../src/service/whiteboard/check.ts';
@@ -170,6 +171,57 @@ describe('the static pass', () => {
     assert.ok(text.includes('  board-media-missing  and 3 more like this in the full report.'), text);
   });
 
+  test('an extension that names an object key (constructor, __proto__) is the wrong type, never a throw', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const items: BoardItem[] = ['constructor', '__proto__', 'toString', 'hasOwnProperty'].map((ext, n) => ({ id: `im_${n}`, type: 'image', src: `assets/x.${ext}`, x: n * 400, y: 0 }) as BoardItem);
+    const dir = await writeBoard(tmp, boardOf(items), { 'assets/x.constructor': 'abc', 'assets/x.__proto__': 'abc', 'assets/x.toString': 'abc', 'assets/x.hasOwnProperty': 'abc' });
+    const { findings } = await adapter().check.static(dir, SIGNAL);
+    assert.deepEqual(findings.filter((f) => f.code.startsWith('board-media')).map((f) => [f.code, f.board?.ids[0]]), [
+      ['board-media-type', 'im_0'],
+      ['board-media-type', 'im_1'],
+      ['board-media-type', 'im_2'],
+      ['board-media-type', 'im_3'],
+    ]);
+  });
+
+  test('renderTrusted never reads a big picture whole: a sparse 50 MB file leaves no data: URL and no 50 MB buffer', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const items: BoardItem[] = [{ id: 'im_a', type: 'image', src: 'assets/big.constructor', x: 0, y: 0, w: 100, h: 100 }, { id: 'im_b', type: 'image', src: 'assets/big.png', x: 200, y: 0, w: 100, h: 100 }];
+    const dir = await writeBoard(tmp, boardOf(items), { 'assets/big.constructor': '', 'assets/big.png': Buffer.from('89504e470d0a1a0a', 'hex') });
+    await truncate(path.join(dir, 'assets', 'big.constructor'), 50 * 1024 * 1024);
+    await truncate(path.join(dir, 'assets', 'big.png'), 50 * 1024 * 1024);
+    const wb = adapter();
+    const plan = await wb.check.plan(dir, SIGNAL, null);
+    assert.ok(!('refused' in plan));
+    const before = process.memoryUsage().arrayBuffers;
+    let peak = before;
+    const timer = setInterval(() => {
+      peak = Math.max(peak, process.memoryUsage().arrayBuffers);
+    }, 1);
+    let html = '';
+    try {
+      html = (await wb.renderTrusted(dir, SIGNAL, plan.parts[0])).html;
+    } finally {
+      clearInterval(timer);
+    }
+    peak = Math.max(peak, process.memoryUsage().arrayBuffers);
+    assert.ok(!html.includes('data:image/'), 'no picture was embedded');
+    assert.ok(peak - before < 30 * 1024 * 1024, `${Math.round((peak - before) / 1048576)} MB read`);
+  });
+
+  test('a src outside assets/ is board.json naming a file outside assets/; a missing assets/ file says it is missing', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const items: BoardItem[] = [{ id: 'im_out', type: 'image', src: 'img/photo.png', x: 0, y: 0 }, { id: 'im_gone', type: 'image', src: 'assets/a.png', x: 400, y: 0 }];
+    const dir = await writeBoard(tmp, boardOf(items), { 'img/photo.png': png });
+    const media = (await adapter().check.static(dir, SIGNAL)).findings.filter((f) => f.code === 'board-media-missing').map((f) => withMessage(f));
+    assert.equal(media[0]?.file, 'board.json');
+    assert.equal(media[0]?.detail, 'img/photo.png');
+    assert.equal(media[0]?.message, 'A picture or video in board.json names a file outside assets/. Put the file in assets/ and name it "assets/<name>".');
+    assert.equal(media[1]?.file, 'assets/a.png');
+    assert.equal(media[1]?.message, 'assets/a.png is missing.');
+  });
+
   test('fonts that cannot be read are a warning', async (t) => {
     const tmp = await useTmpRoot(t, 'dc-wb-check-');
     const dir = await writeBoard(tmp, sample());
@@ -208,6 +260,16 @@ describe('the plan', () => {
     assert.equal(largePlan.parts.length, 13);
     assert.equal(largePlan.skipped, 2);
     assert.deepEqual(largePlan.notes.map((n) => [n.code, n.params?.count, n.params?.field, n.board?.ids]), [['board-pictures-partial', 2, 'sections', ['sec_12', 'sec_13']]]);
+  });
+
+  test('past 5 pages with pictures left out: one "and N more" note with the count of pages', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const pageOf = (p: number) => ({ id: `pg_${p}`, title: `P${p}`, items: Array.from({ length: 14 }, (_, n) => ({ id: `sec_${p}_${n}`, type: 'section', title: `S${n}`, x: n * 4000, y: 0, w: 800, h: 600 }) as BoardItem) });
+    const dir = await writeBoard(tmp, { schema: 'design-chamber/board@1', pages: Array.from({ length: 7 }, (_, p) => pageOf(p)) });
+    const plan = await adapter().check.plan(dir, SIGNAL, null);
+    assert.ok(!('refused' in plan));
+    assert.equal(plan.notes.length, 6);
+    assert.deepEqual(plan.notes[5], { code: 'board-pictures-partial', file: 'board.json', screen: null, viewport: null, params: { count: 2, field: 'more' } });
   });
 
   test('checkPart refuses a forged part', () => {
@@ -303,6 +365,21 @@ describe('through the engine', () => {
     assert.equal(parsed.static.findings[0]?.board, undefined);
     assert.deepEqual(parsed.static.findings[1]?.board, { page: 'pg_1', ids: ['st_1'], line: 4 });
     assert.equal(parsed.render?.board?.pictures.length, 1);
+
+    // At most 20 ids a finding: 21 drops `board`, 20 keeps it.
+    const ids = (n: number): string[] => Array.from({ length: n }, (_, i) => `st_${i}`);
+    const withIds = (n: number) => ({ ...report, static: { findings: [{ code: 'board-overlap', file: 'board.json', screen: 'pg_1', viewport: null, board: { page: 'pg_1', ids: ids(n) } }] } });
+    assert.equal(parseCheckReportText(JSON.stringify(withIds(21)))?.static.findings[0]?.board, undefined);
+    assert.equal(parseCheckReportText(JSON.stringify(withIds(20)))?.static.findings[0]?.board?.ids.length, 20);
+    // At most 60 pictures read back.
+    const picture = (n: number) => ({ path: `.chamber/check/r-20261220100000-abcdef/p${n}.png`, page: 'pg_1', section: null, region: { x: 0, y: 0, w: 10, h: 10 }, scale: 1, readable: true, tile: null });
+    const many = { ...report, render: { ...report.render, board: { pictures: Array.from({ length: BOARD_CHECK_PNGS_MAX + 1 }, (_, n) => picture(n)) } } };
+    assert.equal(parseCheckReportText(JSON.stringify(many))?.render?.board?.pictures.length, BOARD_CHECK_PNGS_MAX);
+    // `render.board` only on a whiteboard's report.
+    const canvas = { ...report, kind: 'canvas', static: { findings: [] }, render: { ...report.render, board: { pictures: [picture(0)] } } };
+    const canvasRead = parseCheckReportText(JSON.stringify(canvas));
+    assert.ok(canvasRead !== null && canvasRead.render !== null);
+    assert.equal(canvasRead.render.board, undefined);
   });
 
   test('with a browser: one picture per page at its planned size, render.board recorded, artboards empty, nothing outside .chamber/check', async (t) => {
@@ -339,6 +416,25 @@ describe('through the engine', () => {
     assert.deepEqual(stored?.render?.board?.pictures, pictures);
     const added = (await filesUnder(dir)).filter((rel) => !before.includes(rel));
     for (const rel of added) assert.match(rel, /^\.chamber\/(check\.json|check\/r-[^/]+\/[^/]+\.png)$/, rel);
+  });
+
+  test('with a browser: a board run draws more parts than the canvas limit (partsMax)', async (t) => {
+    const browserPath = chromeOrSkip(t);
+    if (browserPath === null) return;
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const dir = await writeBoard(tmp, boardOf([sticky('st_1', 0, 0)]));
+    const wb = adapter();
+    const plan = await wb.check.plan(dir, SIGNAL, null);
+    assert.ok(!('refused' in plan));
+    const overview = plan.parts[0];
+    assert.ok(overview !== undefined);
+    const count = CHECK_ARTBOARDS_MAX + 2;
+    // The real overview, planned as many times as a big board would plan pictures, each under its own name.
+    const parts: LookPart[] = Array.from({ length: count }, (_, n) => ({ ...overview, name: `page-pg_1-c${n}` }));
+    const check = { ...wb.check, plan: async () => ({ parts, skipped: 0, notes: [] }) };
+    const result = await runTypeCheck({ ...engineInput(dir), browserPath, probeSource: await probeSource(), adapter: { check, renderTrusted: wb.renderTrusted } });
+    assert.equal(result.report.render?.board?.pictures.length, count, JSON.stringify(result.report.render?.findings));
+    assert.ok(!result.report.render?.findings.some((f) => f.code === 'render-skipped'));
   });
 
   test('with a browser: a large page adds section pictures, each readable and at most 1,600 px a side', async (t) => {

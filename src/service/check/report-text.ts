@@ -5,7 +5,7 @@
 import path from 'node:path';
 
 import { codeSpan } from '../../shared/agent/context.ts';
-import { lineIndexOf, pageLabel, plainText } from '../../shared/board/check-rules.ts';
+import { boardPlain, lineIndexOf, pageLabel, plainText } from '../../shared/board/check-rules.ts';
 import type { BoardFile, BoardItem, BoardPage } from '../../shared/board/schema.ts';
 import { serializeItem } from '../../shared/board/serialize.ts';
 import { AREA_LABELS, cleanDetail, countFindings, sortFindings, withMessage } from '../../shared/checks.ts';
@@ -748,7 +748,7 @@ export const systemJsonOutput = (input: SystemTextInput): string => {
 // never by its title. Ids are only ever shown after `BOARD_ID_PATTERN` passed, so they can't carry a quote or a space.
 
 /** A string from board.json as a quoted, one-line, cut piece of data. */
-const boardQuote = (text: string, max: number): string => `"${cleanDetail(stripDisplayControls(text.replace(/[\r\n\t]+/g, ' ')), max).replace(/"/g, "'")}"`;
+const boardQuote = (text: string, max: number): string => `"${cleanDetail(boardPlain(text), max).replace(/"/g, "'")}"`;
 const safeId = (value: unknown): string | null => (typeof value === 'string' && BOARD_ID_PATTERN.test(value) ? value : null);
 const isObj = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const pagesOfBoard = (board: BoardFile | null): BoardPage[] => (board === null || !Array.isArray(board.pages) ? [] : board.pages.filter((page) => isObj(page) && safeId(page.id) !== null));
@@ -874,7 +874,9 @@ const pictureShows = (picture: BoardPictureRecord, pictures: readonly BoardPictu
     const details = pictures.some((other) => other.page === picture.page && !fileNameOf(other.path).startsWith('page-'));
     return `${page}, whole page at ${pct(picture.scale)}${unreadable}, ${details ? 'open the section pictures' : `look closer with dc look ${slug} page:${picture.page}`}`;
   }
-  const tiles = picture.tile === null ? 0 : pictures.filter((other) => other.page === picture.page && other.section === picture.section && other.tile !== null && fileNameOf(other.path).split('-')[0] === name.split('-')[0]).length;
+  // Tiles of this one picture (the same name before `-t<n>`): one section, or one loose area, never all areas of the page.
+  const tileBase = (file: string): string => file.replace(/-t[0-9]+(@[^.]*)?[.]png$/, '');
+  const tiles = picture.tile === null ? 0 : pictures.filter((other) => other.page === picture.page && other.tile !== null && tileBase(fileNameOf(other.path)) === tileBase(name)).length;
   const part = picture.tile === null ? '' : `, part ${picture.tile} of ${tiles}`;
   if (picture.section !== null) {
     const title = facts.sectionTitle.get(picture.section);
