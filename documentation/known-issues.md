@@ -213,3 +213,11 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** small effect; found in re-QA of Phase 4 PR 1
 **Fix prompt:**
 > In `src/ui/model/new-system-model.ts` `missedLine`, count `codeThemes` again whatever `otherThemesOf(summary)` holds, and word it so the two lines don't read as a repeat (for example "1 theme file in code"). Update the test in `test/ui/new-system-model.test.ts` and the `system-brand-files.mjs` harness check that asserts "themes in code" is absent, and fix the "Other themes" paragraph in `documentation/features/design-systems.md`. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-70: On a phone the Filters selects are 26 px tall, below the 44 px touch target
+🟣 Minor · found 2026-12-20 · `src/ui/styles.css` (the Filters block), `src/ui/rail/`, `src/ui/page/` · owner: ui-ux-developer
+**What:** at phone width (390 px, coarse pointer) the Type, System and Sort selects in Filters are 26 px tall. Buttons, options and icon buttons already grow to 44 px under `[data-dc-pointer='coarse']`, but the selects do not. The Type select follows the same existing pattern as the other two.
+**Who:** the OpenChamber user on a phone · **Seen:** visible, and felt as missed taps · **Happens:** opening Filters on a touch device · common there · **Effect:** harder to hit, nothing breaks
+**Why not fixed now:** found in the browser test of Phase 4 PR 1; the System and Sort selects had the same height before it
+**Fix prompt:**
+> In `src/ui/styles.css`, next to the other `[data-dc-pointer='coarse']` rules, make the select triggers (`.dc-type-select`, `.dc-system-select`, `.dc-sort-select` `.oc-sdk-select`) at least 44 px tall without moving the label or the chevron. Add a check to the `library-types` and `rail-filters` scenarios that every Filters select is at least 44 px tall at phone 390, light and dark, with no horizontal overflow. Gates: `npm run check`, `npm run guest-check`.

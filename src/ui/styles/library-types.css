@@ -331,6 +331,17 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
+/* On the rail the sentence is the row's second line and carries the way out ("Update to open it"), so it wraps to two
+   lines instead of ending in an ellipsis. The row is as tall in every state, so nothing moves when it renders. */
+.dc-unknown-row .dc-row-meta.dc-unknown-line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .dc-unknown-card .dc-card-main[data-static='true'],
 .dc-unknown-row [data-static='true'] {
   cursor: default;

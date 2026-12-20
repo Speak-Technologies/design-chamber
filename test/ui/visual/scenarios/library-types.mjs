@@ -173,6 +173,11 @@ const railWalk = async (h, width, theme) => {
   await h.checkSoon(async () => (await itemCount(p)) === 2, `${tag}: Other shows the two unknown items`);
   h.check((await storageGet(p, 'list-type:panel')) === '"other"', `${tag}: the type is written to list-type:panel`);
   h.check(await noOverflow(p), `${tag}: no horizontal overflow with Filters open`);
+  // The sentence carries the way out, so it is shown whole: it may wrap to two lines but is never cut by an ellipsis.
+  h.check(
+    await p.guest('const lines = [...doc.querySelectorAll(".dc-unknown-row .dc-row-meta.dc-unknown-line")]; return lines.length === 2 && lines.every((n) => n.scrollHeight <= n.clientHeight + 1 && n.scrollWidth <= n.clientWidth + 1)'),
+    `${tag}: the unknown rows' sentences are not clipped`,
+  );
   await p.shot(`${tag}-2-other`);
   await p.close();
 };
