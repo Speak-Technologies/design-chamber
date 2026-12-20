@@ -5,7 +5,7 @@
 // reconcile included). The reads answer 409 too, the list shows the cards, and "Reveal in folder" still works.
 
 import assert from 'node:assert/strict';
-import { mkdir, readdir, readFile, realpath, rm, writeFile, mkdtemp } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, rm, symlink, writeFile, mkdtemp } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +13,7 @@ import { test, type TestContext } from 'node:test';
 
 import { ROUTE_KEYS, splitRouteKey, type ArtifactSummary, type DesignListResponse, type RouteKey } from '../../../src/shared/api.ts';
 import { CONFLICT_ITEM_MESSAGE, NEWER_TYPE_MESSAGE, UNREADABLE_ITEM_MESSAGE } from '../../../src/service/artifacts/registry.ts';
+import { ARTIFACT_JSON_MAX_BYTES } from '../../../src/shared/limits.ts';
 import { createRouter, createServiceServer, listenLoopback } from '../../../src/service/http.ts';
 import { registerExportRoutes } from '../../../src/service/routes/export.ts';
 import { createDesignStore } from '../../../src/service/store.ts';
@@ -155,4 +156,38 @@ test('"Reveal in folder" still opens an item this build cannot open', async (t) 
   assert.equal((await reveal(path.dirname(tmp.root))).status, 400);
   await rm(tmp.at('plain-folder'), { recursive: true });
   assert.deepEqual(await snapshot(tmp.root), before);
+});
+
+test('a linked, folder-shaped or oversized artifact.json shows the unreadable card, and is never followed', async (t) => {
+  const { root, service } = await startWithItems(t);
+  const good = JSON.stringify({ schema: 'design-chamber/artifact@1', type: 'mindmap', title: 'Followed' });
+  const expected = ['shaped-as-folder', 'too-big'];
+  await mkdir(path.join(root, 'shaped-as-folder', 'artifact.json'), { recursive: true });
+  await mkdir(path.join(root, 'too-big'));
+  // Valid JSON, padded past the cap: only the size makes it unreadable.
+  await writeFile(path.join(root, 'too-big', 'artifact.json'), `${good}${' '.repeat(ARTIFACT_JSON_MAX_BYTES)}`);
+  const outside = path.join(path.dirname(root), 'outside-artifact.json');
+  await writeFile(outside, good);
+  await mkdir(path.join(root, 'linked'));
+  try {
+    await symlink(outside, path.join(root, 'linked', 'artifact.json'), 'file');
+    expected.push('linked');
+  } catch (error) {
+    t.diagnostic(`file symlinks are not available here (${(error as NodeJS.ErrnoException).code ?? 'unknown'}); the linked case is skipped`);
+  }
+  const answer = await service.request('/designs');
+  assert.equal(answer.status, 200);
+  const list = (await answer.json()) as DesignListResponse;
+  const cards = new Map((list.artifacts ?? []).map((card: ArtifactSummary) => [card.slug, card]));
+  for (const slug of expected) {
+    const card = cards.get(slug);
+    assert.ok(card !== undefined, `${slug} is listed: ${JSON.stringify([...cards.keys()])}`);
+    assert.equal(card.type, 'unknown');
+    if (card.type !== 'unknown') continue;
+    assert.equal(card.reason, 'unreadable', slug);
+    assert.equal(card.title, null, `${slug}: the file is never read for its title`);
+  }
+  assert.ok(!list.designs.some((design) => expected.includes(design.slug)));
+  // Never followed: the file outside the root is untouched.
+  assert.equal(await readFile(outside, 'utf8'), good);
 });
