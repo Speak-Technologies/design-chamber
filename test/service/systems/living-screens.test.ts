@@ -173,7 +173,7 @@ test('example cache keys are what they were; a screen key follows its width and 
 });
 
 test('a repo system stages its screens as pictures, records the one that failed, and a secret shape in a title names the screen', async (t) => {
-  assert.equal(LIVING_PAGE_GENERATOR_VERSION, 6, 'one bump for the wave (T10b); screens add no second one');
+  assert.equal(LIVING_PAGE_GENERATOR_VERSION, 7, 'one bump for the wave (T10b), one more for KI-36; screens add no bump');
   const repo = await setupRepo(t);
   t.after(() => livingPagesIdle(repo.ctx));
   const json = JSON.parse(SYSTEM_JSON) as Record<string, unknown>;
