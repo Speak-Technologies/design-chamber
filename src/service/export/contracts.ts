@@ -77,7 +77,19 @@ export type CommentsPageHtml = (input: CommentsPageInput, width: number) => stri
 
 // ---- Whole wall (AD-4) ----
 
-export type WallLayoutInput = { title: string; rows: readonly WallRowPlan[]; viewports: readonly Viewport[] };
+/**
+ * A wall the user arranged (Phase 4 AD-C2, `placeWall`): every box in wall px as the page places it. A
+ * board's box holds its label strip and its frame (`artboardBox`); heads and notes carry agent or user
+ * text, shown as escaped text only.
+ */
+export type ArrangedWallInput = {
+  bounds: CssRect;
+  boards: readonly { screen: string; title: string; viewport: Viewport; box: CssRect }[];
+  heads: readonly { box: CssRect; name: string; detail: string }[];
+  notes: readonly { box: CssRect; text: string }[];
+};
+/** `arranged` set: the picture is the placed wall, not `rows` (which stay for the plan's other uses). */
+export type WallLayoutInput = { title: string; rows: readonly WallRowPlan[]; viewports: readonly Viewport[]; arranged?: ArrangedWallInput };
 /** One board of the wall at the plan's scale: the job captures it at `viewport` with deviceScaleFactor `scale`. */
 export type WallBoardSlot = { screen: string; viewport: Viewport; box: CssRect };
 /**

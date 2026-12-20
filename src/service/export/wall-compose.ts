@@ -12,9 +12,9 @@
 // the same anywhere), never the host theme. Pure: no I/O.
 
 import { stripDisplayControls } from '../../shared/display-text.ts';
-import { WALL_EXPORT_PIXELS_MAX, WALL_EXPORT_SIDE_MAX, WALL_GAP } from '../../shared/limits.ts';
+import { ARTBOARD_LABEL_HEIGHT, WALL_EXPORT_PIXELS_MAX, WALL_EXPORT_SIDE_MAX, WALL_GAP } from '../../shared/limits.ts';
 import type { Screen, Viewport } from '../../shared/types.ts';
-import type { CssRect, WallBoardFill, WallBoardSlot, WallExportPlan, WallLayoutInput } from './contracts.ts';
+import type { ArrangedWallInput, CssRect, WallBoardFill, WallBoardSlot, WallExportPlan, WallLayoutInput } from './contracts.ts';
 
 /** The scale is at most 1 (a board never larger than its viewport) and at least this. */
 export const WALL_EXPORT_SCALE_MIN = 0.01;
@@ -55,7 +55,7 @@ const sizeText = (viewport: Viewport): string => `${viewport.label} ${viewport.w
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
 type Caption = { box: CssRect; name: string; detail: string };
-type Layout = { width: number; height: number; boards: WallBoardSlot[]; heads: Caption[]; labels: Caption[]; chevrons: { x: number; y: number }[] };
+type Layout = { width: number; height: number; boards: WallBoardSlot[]; heads: Caption[]; labels: Caption[]; chevrons: { x: number; y: number }[]; notes: { box: CssRect; text: string }[] };
 
 const boardSize = (viewport: Viewport, scale: number): { width: number; height: number } => ({
   width: Math.max(1, Math.round(viewport.width * scale)),
@@ -69,6 +69,7 @@ const boardSize = (viewport: Viewport, scale: number): { width: number; height: 
  * their own size under a header.
  */
 const layoutAt = (input: WallLayoutInput, scale: number): Layout => {
+  if (input.arranged !== undefined) return arrangedAt(input.arranged, scale);
   const gap = Math.max(GAP_MIN, Math.round(WALL_GAP * scale));
   const flowGap = Math.max(FLOW_GAP_MIN, gap);
   const columns = input.viewports.map((viewport) => boardSize(viewport, scale).width);
@@ -150,7 +151,40 @@ const layoutAt = (input: WallLayoutInput, scale: number): Layout => {
   // The last row's trailing gap becomes the bottom margin; the title band is at least a readable width.
   const height = boards.length === 0 ? MARGIN * 2 + TITLE_BAND : y - gap + MARGIN;
   for (const caption of heads) right = Math.max(right, caption.box.x + caption.box.width);
-  return { width: Math.max(right, MARGIN + 320) + MARGIN, height, boards, heads, labels, chevrons };
+  return { width: Math.max(right, MARGIN + 320) + MARGIN, height, boards, heads, labels, chevrons, notes: [] };
+};
+
+/**
+ * An arranged wall (Phase 4 AD-C2) at `scale`: the whole wall scaled as one under the title band, so
+ * the picture is what the user arranged. Each frame sits where the page puts it; its label is a fixed
+ * band in picture px just above the frame (readable at any scale), drawn over whatever is there.
+ */
+const arrangedAt = (wall: ArrangedWallInput, scale: number): Layout => {
+  const top = MARGIN + TITLE_BAND + LABEL_BAND;
+  const to = (box: CssRect): CssRect => ({
+    x: MARGIN + Math.round((box.x - wall.bounds.x) * scale),
+    y: top + Math.round((box.y - wall.bounds.y) * scale),
+    width: Math.max(1, Math.round(box.width * scale)),
+    height: Math.max(1, Math.round(box.height * scale)),
+  });
+  const boards: WallBoardSlot[] = [];
+  const labels: Caption[] = [];
+  for (const board of wall.boards) {
+    const frame = to({ x: board.box.x, y: board.box.y + ARTBOARD_LABEL_HEIGHT, width: board.box.width, height: Math.max(1, board.box.height - ARTBOARD_LABEL_HEIGHT) });
+    boards.push({ screen: board.screen, viewport: board.viewport, box: frame });
+    labels.push({ box: { x: frame.x, y: frame.y - LABEL_BAND, width: frame.width, height: LABEL_BAND }, name: board.title, detail: sizeText(board.viewport) });
+  }
+  const heads = wall.heads.map((head) => ({ box: { ...to(head.box), height: HEAD_BAND }, name: head.name, detail: head.detail }));
+  const notes = wall.notes.map((note) => ({ box: to(note.box), text: note.text }));
+  return {
+    width: Math.max(2 * MARGIN + Math.max(1, Math.round(wall.bounds.width * scale)), 2 * MARGIN + 320),
+    height: top + Math.max(1, Math.round(wall.bounds.height * scale)) + MARGIN,
+    boards,
+    heads,
+    labels,
+    chevrons: [],
+    notes,
+  };
 };
 
 const fits = (layout: Pick<Layout, 'width' | 'height'>): boolean =>
@@ -195,7 +229,7 @@ const STYLE = [
   '*{box-sizing:border-box;margin:0;padding:0}',
   `html,body{background:${PALETTE.ground};color:${PALETTE.text};overflow:hidden}`,
   `body{position:relative;font-family:${FONT}}`,
-  'h1,.l,.h,.b,.p,.c{position:absolute}',
+  'h1,.l,.h,.b,.p,.c,.n{position:absolute}',
   `h1{font-size:22px;line-height:32px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`,
   `.l,.h{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden}`,
   `.l{font-size:13px;line-height:${LABEL_BAND}px}`,
@@ -206,6 +240,7 @@ const STYLE = [
   `.b{display:block;background:${PALETTE.board};box-shadow:0 0 0 1px ${PALETTE.rule}}`,
   `.p{display:flex;align-items:center;justify-content:center;text-align:center;padding:8px;background:${PALETTE.placeholder};box-shadow:0 0 0 1px ${PALETTE.rule};color:${PALETTE.muted};font-size:13px;line-height:18px;overflow:hidden;overflow-wrap:anywhere}`,
   `.c{width:${CHEVRON}px;height:${CHEVRON}px}`,
+  `.n{padding:8px;background:${PALETTE.board};box-shadow:0 0 0 1px ${PALETTE.rule};color:${PALETTE.text};font-size:13px;line-height:18px;overflow:hidden;overflow-wrap:anywhere}`,
 ].join('');
 
 /**
@@ -229,6 +264,7 @@ export const composeWallHtml = (plan: WallExportPlan, labels: { fill: (board: Wa
     '</head><body>',
     `<h1>${title}</h1>`,
   ];
+  for (const note of layout.notes) parts.push(`<div class="n" style="${at(note.box)}">${escapeHtml(wallText(note.text))}</div>`);
   for (const caption of layout.heads) parts.push(captionHtml('h', caption));
   for (const caption of layout.labels) parts.push(captionHtml('l', caption));
   for (const chevron of layout.chevrons) {

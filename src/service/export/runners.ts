@@ -52,6 +52,7 @@ import { createPngWriter, PictureTooLarge, PngStreamError, readEncodedRows, type
 import { clampRect, sanitizeExportProbe } from './probe-sanitize.ts';
 import { buildPptxEntries, slideSize, type PptxDeck, type PptxSlide } from './pptx-writer.ts';
 import { composeWallHtml, planWallExport, wallPictureSrc, wallScaleNote } from './wall-compose.ts';
+import { arrangedWallOf, placeWall, readLayoutFrom } from '../wall-geometry.ts';
 
 const WORK_PREFIX = 'dc-export-';
 const BROWSER_START_MS = 20_000;
@@ -684,8 +685,11 @@ const prepareWall = async (deps: PictureKindsDeps, body: Extract<ExportPlanBody,
   const browser = deps.browserPath() === null ? 'missing' : 'ready';
   const written = src.design.kind === 'canvas' ? src.design.screens.filter((screen) => src.exists(screenFileOf(screen.id))) : [];
   const unwritten = src.design.kind === 'canvas' ? src.design.screens.filter((screen) => !src.exists(screenFileOf(screen.id))).map((screen) => screen.title) : [];
-  const rows = wallRowPlans(src.design.screens, planWall(src.design.screens, src.design.viewports, viewChoicesOf(body.showAt)));
-  const wall = planWallExport({ title: src.design.title, rows, viewports: src.design.viewports });
+  const choices = viewChoicesOf(body.showAt);
+  const rows = wallRowPlans(src.design.screens, planWall(src.design.screens, src.design.viewports, choices));
+  // Phase 4 AD-C2: a wall the user arranged (or with notes) is pictured as placed, from the same version's layout.json.
+  const arranged = src.design.kind === 'canvas' ? arrangedWallOf(placeWall(src.design, await readLayoutFrom(src.source), null, choices), src.design.viewports) : undefined;
+  const wall = planWallExport({ title: src.design.title, rows, viewports: src.design.viewports, ...(arranged === undefined ? {} : { arranged }) });
   const boards = 'error' in wall ? 0 : wall.boards.filter((board) => src.exists(screenFileOf(board.screen))).length;
   const refusal: ExportPlanResponse['refusal'] =
     src.design.kind === 'page'
