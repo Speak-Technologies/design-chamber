@@ -1,0 +1,306 @@
+// The board's tools (WP-W1-E2): Select and Hand (the view's own), Sticky note, Text, the four W1 shapes, Section, Line
+// and Connector, their letters, the text editor, and the operations behind delete, duplicate and style changes. The
+// editor around the board makes one of these per board view and wires the view's callbacks to it:
+//
+//   const tools = createBoardTools({ view, commit, onToolChange });
+//   createBoardView(host, { onActivate: tools.activate, onDelete: tools.deleteItems, onDuplicate: tools.duplicateItems, ... })
+//
+// Every change leaves through `commit` as one transaction (one undo step) with words for it. Draw, Eraser, Mind map
+// and Table come with their slices (W3, W4, W2); Comment and Ask the agent belong to the editor (`onOtherTool`, `onAsk`).
+
+import type { BoardItem, BoardOp } from '../../../shared/board/schema.ts';
+import { centerOf, roundUnit } from '../../model/board/geometry.ts';
+import { newItemOps, pageTaken, type ToolItem } from '../../model/board/tools/create.ts';
+import { deleteOps, duplicateOps } from '../../model/board/tools/item-ops.ts';
+import { applyStyleOps, DEFAULT_TOOL_STYLE, rememberStyle, type StylePatch, type ToolStyle } from '../../model/board/tools/style.ts';
+import { toolKeyAction } from '../../model/board/tools/tool-keys.ts';
+import type { SceneLook } from '../../../shared/board/scene/build.ts';
+import { darkLook, lightLook } from '../../../shared/board/scene/look.ts';
+import type { ConnectorChoice, ShapeChoice, ToolId } from '../chrome/port.ts';
+import type { BoardTool, BoardView } from '../render/board-view-types.ts';
+import { readChromeTheme, type ChromeTheme } from '../render/chrome-theme.ts';
+import { GRID_STEP } from '../render/grid.ts';
+import { createTextEditor, type CloseReason, type TextEditor } from '../text-editor/text-editor.ts';
+import { createBoxTool } from './box-tool.ts';
+import { createConnectorTool } from './connector-tool.ts';
+import type { AfterMake, ToolHost } from './tool-host.ts';
+
+export type BoardToolsDeps = {
+  view: BoardView;
+  /** One transaction (one undo step) and its words ("Add sticky note"). */
+  commit: (ops: BoardOp[], label: string) => void;
+  /** The tool changed (a letter, or back to Select once an item is made): the toolbar shows it. */
+  onToolChange?: (tool: ToolId, option: ShapeChoice | ConnectorChoice) => void;
+  /** A tool these tools leave to the editor around them (Comment). */
+  onOtherTool?: (tool: ToolId) => void;
+  /** A (Ask the agent). */
+  onAsk?: () => void;
+  /** The board's id check (ids are unique across every page); default: this page's ids. */
+  taken?: (id: string) => boolean;
+  /** Whether the grid is on (new boxes snap to it). Default: on. */
+  gridOn?: () => boolean;
+  readOnly?: () => boolean;
+  /** The board's look as the view draws it; default: the light or dark look by the host theme. */
+  look?: () => SceneLook;
+  /** A sentence for screen readers (the editor's limits, what a key did). */
+  announce?: (text: string) => void;
+  /** The text editor closed (`removed`: its item went away while it was open). */
+  onEditorClose?: (id: string | null, reason: CloseReason) => void;
+};
+
+export type BoardTools = {
+  setTool: (tool: ToolId, option?: ShapeChoice | ConnectorChoice) => void;
+  tool: () => ToolId;
+  shape: () => ShapeChoice;
+  connector: () => ConnectorChoice;
+  /** The view's `onActivate`: a double-click (or a tap on the selected item) edits its text, title or label. */
+  activate: (id: string) => void;
+  /** Open the editor on an item (Enter on the selection does this too). */
+  edit: (id: string, caret?: 'end' | 'all') => void;
+  /** The view's `onDelete`. */
+  deleteItems: (ids: readonly string[]) => void;
+  /** The view's `onDuplicate`. */
+  duplicateItems: (ids: readonly string[], offset: { dx: number; dy: number }) => void;
+  /** A style change on the selection (one undo step); the tools remember it for the next item. */
+  applyStyle: (patch: StylePatch) => void;
+  style: () => ToolStyle;
+  editor: TextEditor;
+  dispose: () => void;
+};
+
+/** How long a made item may take to come back from the doc before the tools stop waiting to select it. */
+const MADE_WAIT_MS = 3000;
+
+const EDITABLE = new Set(['sticky', 'text', 'shape', 'section', 'connector']);
+
+const isTyping = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]') !== null;
+
+export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
+  const view = deps.view;
+  const doc = view.element.ownerDocument;
+  const win = doc.defaultView ?? window;
+  const readOnly = (): boolean => deps.readOnly?.() === true;
+  let current: ToolId = 'select';
+  let shape: ShapeChoice = 'rect';
+  let connector: ConnectorChoice = 'connector';
+  let style: ToolStyle = DEFAULT_TOOL_STYLE;
+  let theme: { at: number; value: ChromeTheme } | null = null;
+  let disposed = false;
+  const waits = new Set<number>();
+
+  const taken = (id: string): boolean => {
+    if (deps.taken) return deps.taken(id);
+    const page = view.page();
+    return page === null ? false : pageTaken(page)(id);
+  };
+
+  const items = (): ToolItem[] => {
+    const page = view.page();
+    if (page === null) return [];
+    const ids = new Set(page.items.map((item) => item.id));
+    const out: ToolItem[] = [];
+    page.items.forEach((item, z) => {
+      const frame = view.itemFrame(item.id);
+      if (frame === undefined) return;
+      out.push({ id: item.id, type: item.type, frame, z, locked: item.lock === true, parent: typeof item.in === 'string' && ids.has(item.in) ? item.in : null });
+    });
+    return out;
+  };
+
+  /** The host's chrome colours, read at most twice a second (a theme switch shows within one). */
+  const themeNow = (): ChromeTheme => {
+    const now = win.performance.now();
+    if (theme === null || now - theme.at > 500) theme = { at: now, value: readChromeTheme(doc.documentElement, win) };
+    return theme.value;
+  };
+  const sceneLook = (): SceneLook => deps.look?.() ?? (themeNow().mode === 'dark' ? darkLook : lightLook);
+
+  const editor = createTextEditor({
+    view,
+    commit: (ops, label) => deps.commit(ops, label),
+    look: () => sceneLook(),
+    ...(deps.announce ? { announce: deps.announce } : {}),
+    onClose: (id, reason) => deps.onEditorClose?.(id, reason),
+  });
+
+  const setTool = (tool: ToolId, option?: ShapeChoice | ConnectorChoice): void => {
+    if (disposed) return;
+    if (readOnly() && tool !== 'select' && tool !== 'hand') return;
+    if (tool === 'shape' && option !== undefined && option !== 'connector' && option !== 'line') shape = option;
+    if (tool === 'connector' && (option === 'connector' || option === 'line')) connector = option;
+    current = tool;
+    if (tool === 'select' || tool === 'hand') view.setTool(tool);
+    else if (tool === 'comment') {
+      view.setTool('select');
+      deps.onOtherTool?.(tool);
+    } else view.setTool(tools[tool]);
+    deps.onToolChange?.(tool, tool === 'connector' ? connector : shape);
+  };
+
+  const done = (): void => setTool('select');
+
+  /** Select a new item as soon as the board shows it (the doc may answer a frame or two later), then maybe edit it. */
+  const made = (id: string, then: AfterMake): void => {
+    const until = win.performance.now() + MADE_WAIT_MS;
+    const step = (): void => {
+      if (disposed) return;
+      if (view.item(id) !== undefined && view.itemFrame(id) !== undefined) {
+        view.setSelection([id]);
+        if (then !== 'select') edit(id, then === 'edit-all' ? 'all' : 'end');
+        return;
+      }
+      if (win.performance.now() < until) {
+        const handle = win.requestAnimationFrame(() => {
+          waits.delete(handle);
+          step();
+        });
+        waits.add(handle);
+      }
+    };
+    step();
+  };
+
+  const host: ToolHost = {
+    view,
+    readOnly,
+    items,
+    style: () => style,
+    taken,
+    grid: () => (deps.gridOn === undefined || deps.gridOn() ? GRID_STEP : null),
+    commit: (ops, label) => {
+      if (ops.length > 0) deps.commit(ops, label);
+    },
+    made,
+    editor,
+    theme: themeNow,
+    done,
+  };
+
+  const tools: Record<'sticky' | 'text' | 'shape' | 'section' | 'connector', BoardTool> = {
+    sticky: createBoxTool('sticky', host, () => shape),
+    text: createBoxTool('text', host, () => shape),
+    shape: createBoxTool('shape', host, () => shape),
+    section: createBoxTool('section', host, () => shape),
+    connector: createConnectorTool(host, () => connector),
+  };
+
+  const edit = (id: string, caret: 'end' | 'all' = 'end'): void => {
+    if (readOnly()) return;
+    const item = view.item(id);
+    if (item === undefined || item.lock === true || !EDITABLE.has(item.type)) return;
+    if (item.type === 'connector') {
+      const frame = view.itemFrame(id);
+      if (frame === undefined) return;
+      editor.open({ kind: 'label', id, at: centerOf(frame) }, { caret });
+      return;
+    }
+    editor.open({ kind: 'item', id }, { caret: item.type === 'section' ? 'all' : caret });
+  };
+
+  /** Ctrl/Cmd+Enter on one sticky: a new one to its right, the same colour, ready for typing (requirement spec). */
+  const nextSticky = (item: BoardItem): boolean => {
+    const page = view.page();
+    const frame = view.itemFrame(item.id);
+    if (page === null || frame === undefined || readOnly()) return false;
+    const gap = 24;
+    const box = { x: roundUnit(frame.x + frame.w + gap), y: roundUnit(frame.y), w: roundUnit(frame.w), h: roundUnit(frame.h) };
+    const color = typeof item.color === 'string' ? item.color : null;
+    const made2 = newItemOps({ kind: 'sticky', page, box, dragged: true, style: { ...style, sticky: { color } }, items: items(), taken });
+    deps.commit(made2.ops, 'Add sticky note');
+    made(made2.id, 'edit');
+    return true;
+  };
+
+  // The tool letters and Enter, before the board's own keys (capture), only when nothing is being typed.
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.defaultPrevented || editor.isOpen() || isTyping(e.target) || e.isComposing) return;
+    const action = toolKeyAction({ key: e.key, code: e.code, shift: e.shiftKey, ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey, typing: false, composing: false, repeat: e.repeat });
+    if (action !== null) {
+      e.preventDefault();
+      if (action.kind === 'ask') deps.onAsk?.();
+      else setTool(action.tool, action.option);
+      return;
+    }
+    if (e.key !== 'Enter' || e.altKey || e.repeat) return;
+    const selected = view.selection();
+    if (selected.length !== 1) return;
+    const id = selected[0];
+    const item = id === undefined ? undefined : view.item(id);
+    if (item === undefined) return;
+    const mac = /Mac|iPhone|iPad/i.test(win.navigator.platform);
+    const command = mac ? e.metaKey : e.ctrlKey;
+    if (command && !e.shiftKey && item.type === 'sticky') {
+      if (nextSticky(item)) e.preventDefault();
+      return;
+    }
+    if (command || e.shiftKey || e.ctrlKey || e.metaKey) return;
+    if (EDITABLE.has(item.type) && item.lock !== true && !readOnly()) {
+      e.preventDefault();
+      edit(item.id);
+    }
+  };
+  view.element.addEventListener('keydown', onKey, true);
+
+  return {
+    setTool,
+    tool: () => current,
+    shape: () => shape,
+    connector: () => connector,
+    activate: (id) => edit(id),
+    edit,
+    deleteItems: (ids) => {
+      const page = view.page();
+      if (page === null || readOnly()) return;
+      if (editor.isOpen() && ids.includes(editor.editingId() ?? '')) editor.close('cancel');
+      const ops = deleteOps(page, ids);
+      if (ops.length === 0) return;
+      deps.commit(ops, ids.length === 1 ? 'Delete item' : `Delete ${ids.length} items`);
+      view.setSelection([]);
+    },
+    duplicateItems: (ids, offset) => {
+      const page = view.page();
+      if (page === null || readOnly()) return;
+      const result = duplicateOps(page, ids, offset, taken);
+      if (result.ops.length === 0) return;
+      deps.commit(result.ops, result.ids.length === 1 ? 'Duplicate item' : `Duplicate ${result.ids.length} items`);
+      const last = result.ids[result.ids.length - 1];
+      if (last === undefined) return;
+      // Select the copies once the board shows the last of them.
+      const until = win.performance.now() + MADE_WAIT_MS;
+      const step = (): void => {
+        if (disposed) return;
+        if (view.item(last) !== undefined) view.setSelection(result.ids);
+        else if (win.performance.now() < until) {
+          const handle = win.requestAnimationFrame(() => {
+            waits.delete(handle);
+            step();
+          });
+          waits.add(handle);
+        }
+      };
+      step();
+    },
+    applyStyle: (patch) => {
+      if (readOnly()) return;
+      const selected = view
+        .selection()
+        .map((id) => view.item(id))
+        .filter((item): item is BoardItem => item !== undefined);
+      const ops = applyStyleOps(selected, patch);
+      style = rememberStyle(style, new Set(selected.map((item) => item.type)), patch);
+      if (ops.length > 0) deps.commit(ops, 'Change style');
+    },
+    style: () => style,
+    editor,
+    dispose: () => {
+      if (disposed) return;
+      editor.dispose();
+      disposed = true;
+      for (const handle of waits) win.cancelAnimationFrame(handle);
+      waits.clear();
+      view.element.removeEventListener('keydown', onKey, true);
+      if (view.tool() !== 'select' && view.tool() !== 'hand') view.setTool('select');
+    },
+  };
+};

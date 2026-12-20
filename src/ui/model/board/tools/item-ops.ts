@@ -35,10 +35,35 @@ export const withContents = (page: BoardPage, ids: Iterable<string>): string[] =
 export const deleteOps = (page: BoardPage, ids: readonly string[]): BoardOp[] => {
   const byId = new Map(page.items.map((item) => [item.id, item]));
   const roots = ids.filter((id) => byId.has(id) && byId.get(id)?.lock !== true);
+  // A locked item a deleted section holds is kept (with what it holds) and moves out to the nearest container that
+  // stays, or the page.
+  const doomed = new Set(withContents(page, roots));
+  const kept = new Set<string>();
+  for (const id of doomed) if (byId.get(id)?.lock === true) for (const inner of withContents(page, [id])) kept.add(inner);
+  const removed = new Set([...doomed].filter((id) => !kept.has(id)));
+  const parentOf = (id: string): string | null => {
+    const parent = byId.get(id)?.in;
+    return typeof parent === 'string' && byId.has(parent) ? parent : null;
+  };
+  const released: BoardOp[] = [];
+  for (const id of kept) {
+    const parent = parentOf(id);
+    if (parent === null || !removed.has(parent)) continue;
+    let home: string | null = parent;
+    const seen = new Set<string>();
+    while (home !== null && removed.has(home) && !seen.has(home)) {
+      seen.add(home);
+      home = parentOf(home);
+    }
+    released.push({ op: 'set', id, props: { in: home } });
+  }
   // Top-most first, so an undo puts them back in their order.
-  return withContents(page, roots)
+  const removes: BoardOp[] = page.items
+    .map((item) => item.id)
+    .filter((id) => removed.has(id))
     .reverse()
     .map((id) => ({ op: 'remove', id }));
+  return [...released, ...removes];
 };
 
 const shiftNumber = (value: unknown, by: number): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? roundUnit(Math.max(-BOARD_COORD_MAX, Math.min(BOARD_COORD_MAX, value + by))) : undefined);

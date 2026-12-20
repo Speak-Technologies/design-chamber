@@ -4,8 +4,8 @@
 // the rest (fill, shape, line weight and style, heads, route, vertical alignment) is here. A locked item is never
 // changed; an item that already has the value gets no operation. Pure.
 
-import type { BoardConnectorHead, BoardConnectorRoute, BoardFont, BoardItem, BoardOp, BoardProps } from '../../../../shared/board/schema.ts';
-import { BOARD_CONNECTOR_HEADS, BOARD_CONNECTOR_ROUTES, BOARD_FONTS, BOARD_SHAPES_W1 } from '../../../../shared/board/schema.ts';
+import type { BoardConnectorHead, BoardConnectorRoute, BoardFont, BoardItem, BoardOp, BoardProps, BoardTextSize } from '../../../../shared/board/schema.ts';
+import { BOARD_CONNECTOR_HEADS, BOARD_CONNECTOR_ROUTES, BOARD_FONTS, BOARD_SHAPES_W1, BOARD_TEXT_SIZES } from '../../../../shared/board/schema.ts';
 import type { JsonValue } from '../../../../shared/types.ts';
 import { formatOps } from '../../../whiteboard/chrome/format-model.ts';
 import type { ShapeChoice } from '../../../whiteboard/chrome/port.ts';
@@ -26,7 +26,7 @@ export type ConnectorStyle = {
 /** What each tool gives the next item it makes; null leaves the key out (the scene's default). */
 export type ToolStyle = {
   sticky: { color: string | null };
-  text: { color: string | null; size: string | null; font: BoardFont | null };
+  text: { color: string | null; size: BoardTextSize | null; font: BoardFont | null };
   shape: { kind: ShapeChoice; color: string | null; fill: ShapeFill | null };
   section: { color: string | null };
   connector: ConnectorStyle;
@@ -136,7 +136,8 @@ export const rememberStyle = (style: ToolStyle, types: ReadonlySet<string>, patc
   if (types.has('sticky') && patch.color !== undefined) next.sticky.color = patch.color;
   if (types.has('text')) {
     if (patch.color !== undefined) next.text.color = patch.color;
-    if (patch.size !== undefined) next.text.size = patch.size;
+    // Only a size the board names is remembered for new text (the row offers no other).
+    if (patch.size !== undefined && (BOARD_TEXT_SIZES as readonly string[]).includes(patch.size)) next.text.size = patch.size as BoardTextSize;
     if (patch.font !== undefined) next.text.font = patch.font;
   }
   if (types.has('shape')) {

@@ -71,6 +71,56 @@ no undo, redo, page add, page menu, formatting row or editing tool, and **Open f
   "Sticky, yellow: Pricing tiers" or "Connector from Pricing tiers to Plans".
 - Every button has a name; the selected tool, colour and align are shown by shape as well as colour.
 
+## Tools and typing
+
+What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/whiteboard/tools/` (the tools and
+`createBoardTools`, which the editor wires to the board view), `src/ui/whiteboard/text-editor/`, the pure rules in
+`src/ui/model/board/tools/` and `src/ui/model/board/text/`, `src/ui/styles/whiteboard-tools.css`. Tests:
+`test/ui/board/tools/` and the `whiteboard-tools` scenario.
+
+### Making things
+
+| Tool | Key | A click | A drag |
+|---|---|---|---|
+| Select | V | Selects | Moves, or draws a selection box |
+| Hand | H | | Pans |
+| Text | T | Opens a text where you clicked; it is made once it has words | Sets the text’s width |
+| Sticky note | S | A 200 by 200 sticky, ready for typing | Draws it (always square) |
+| Section | F | A default section with its title selected | Draws it; items wholly inside go into it |
+| Shape | R (the last shape), Shift+R rounded, O ellipse, D diamond | The shape at its default size | Draws it |
+| Connector | Shift+L | A short arrow to the right | From one item to another |
+| Line | L | A short line | Straight, no arrow heads |
+| Comment, Ask the agent | C, A | Handled by the editor around the board | |
+
+- A drag snaps to other items’ edges and centres and to the grid, with guide lines. Shift keeps it square, Alt draws
+  from the centre, Ctrl or Cmd turns snapping off. Escape stops a drag, or goes back to Select.
+- After making something the tool goes back to Select and the new item is selected. A new item takes the colour,
+  size and line style last used for its kind.
+- Every new item, delete, duplicate and style change is one undo step.
+- A connector end near an item shows the item’s outline and its four side points; the one it will use is filled.
+  An end on an item stays attached when either item moves; an end on empty board stays where it was dropped. The
+  line shown while dragging takes the same route the saved connector will.
+- Deleting a section deletes what it holds, except locked items, which stay and move out of it. Connectors to a
+  deleted item stay. Duplicating a section copies what it holds inside the copy.
+- Draw (P), Eraser (E), Mind map (M) and Table (Shift+T) come with later slices.
+
+### Typing
+
+- Double click an item, or select it and press Enter, to type in it. Ctrl or Cmd+Enter on a sticky makes the next
+  sticky to its right.
+- The text stays where the board draws it, in the same size, font and colour, and moves and zooms with the board.
+  A sticky’s text gets smaller to fit as you type; past the smallest size the sticky grows taller.
+- Clicking anywhere else on the board, or leaving the field, saves (one undo step). Escape leaves without saving.
+  Ctrl or Cmd+Z inside the field undoes typing.
+- A bar above the item has Bold, Italic, Underline, Strikethrough, Code, Link, and bulleted, numbered and check
+  lists, each with its key (Ctrl or Cmd+B, I, U, Shift+X, E, K). Typing "- ", "1. " or "[] " at the start of a line
+  starts a list too. Section titles and connector labels are one plain line.
+- While an input method is composing (Japanese, Chinese, Korean), Enter, Escape and Tab belong to it.
+- Text is limited to 10,000 characters and titles and labels to 200. A paste past the limit is cut, and a note under
+  the item says so. Anything typed or pasted is kept as plain words: markup never becomes part of the page, and
+  hidden direction and control characters are removed.
+- On a phone the board moves so the text sits above the keyboard, and the bar sits on top of the keyboard.
+
 ## States
 
 | State | What shows |
@@ -81,4 +131,4 @@ no undo, redo, page add, page menu, formatting row or editing tool, and **Open f
 | Success | The board, the chrome and "Saved". |
 
 ---
-*Last updated: 2026-12-20: the chrome slice (WP-W1-E3).*
+*Last updated: 2026-12-20: the chrome slice (WP-W1-E3); tools and typing (WP-W1-E2).*

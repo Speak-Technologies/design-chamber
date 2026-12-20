@@ -206,6 +206,20 @@ describe('delete and duplicate (one transaction each)', () => {
     assert.deepEqual(run(after, invertOps(file(p), ops)).items.map((i) => i.id), p.items.map((i) => i.id));
   });
 
+  test('a locked item inside a deleted section stays, moved out to the container that stays', () => {
+    const nested = page([
+      { id: 'outer', type: 'section', x: 0, y: 0, w: 900, h: 900 },
+      { id: 'inner', type: 'section', x: 10, y: 10, w: 500, h: 500, in: 'outer' },
+      { id: 'keep', type: 'sticky', x: 20, y: 20, in: 'inner', lock: true },
+      { id: 'go', type: 'sticky', x: 300, y: 20, in: 'inner' },
+    ]);
+    const ops = deleteOps(nested, ['inner']);
+    assert.deepEqual(ops, [{ op: 'set', id: 'keep', props: { in: 'outer' } }, { op: 'remove', id: 'go' }, { op: 'remove', id: 'inner' }]);
+    assert.deepEqual(deleteOps(nested, ['outer'])[0], { op: 'set', id: 'keep', props: { in: null } });
+    const after = run(nested, deleteOps(nested, ['outer']));
+    assert.deepEqual(after.items.map((i) => [i.id, i.in ?? null]), [['keep', null]]);
+  });
+
   test('duplicating keeps a section’s contents inside the copy and joins copied connectors to the copies', () => {
     const taken = pageTaken(p);
     const result = duplicateOps(p, ['s', 'c', 'd'], { dx: 24, dy: 24 }, taken);

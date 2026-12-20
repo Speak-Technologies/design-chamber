@@ -1,0 +1,307 @@
+/* The board's text editor and its formatting bar (WP-W1-E2). The editor sits in the board view's DOM layer and is
+   placed, turned and scaled with the camera by a transform set at runtime; the font, size, line height and alignment
+   are the item's own (set at runtime too). The field's text is see-through: the mirror under it shows the words with
+   their marks. Chrome colours come from the host tokens. */
+
+.dc-wb-editor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  transform-origin: 0 0;
+  color: var(--oc-fg);
+  --dc-wb-editor-top: 0px;
+  --dc-wb-editor-gutter: 0px;
+  animation: dc-wb-editor-in 120ms ease-out;
+}
+
+.dc-wb-editor[data-gutter='true'] {
+  --dc-wb-editor-gutter: 1.25em;
+}
+
+/* The field and its mirror set text the same way, so their lines break in the same places. Kerning and ligatures are
+   off, as in the board's own layout. */
+.dc-wb-editor-input,
+.dc-wb-editor-mirror {
+  box-sizing: border-box;
+  margin: 0;
+  border: 0;
+  padding: 0 0 0 var(--dc-wb-editor-gutter);
+  font: inherit;
+  line-height: inherit;
+  text-align: inherit;
+  letter-spacing: 0;
+  word-spacing: 0;
+  text-transform: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  tab-size: 4;
+  font-kerning: none;
+  font-variant-ligatures: none;
+  font-feature-settings: 'kern' 0, 'liga' 0, 'calt' 0;
+}
+
+.dc-wb-editor-mirror {
+  position: absolute;
+  top: var(--dc-wb-editor-top);
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+.dc-wb-editor-input {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding-top: var(--dc-wb-editor-top);
+  overflow: hidden;
+  resize: none;
+  outline: none;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--oc-primary);
+  -webkit-text-fill-color: transparent;
+}
+
+.dc-wb-editor-input::selection {
+  background: var(--oc-selection);
+  color: transparent;
+}
+
+/* A text with auto width: one line per paragraph, as wide as the longest. */
+.dc-wb-editor[data-grow='right'] .dc-wb-editor-mirror {
+  right: auto;
+  width: max-content;
+  white-space: pre;
+}
+.dc-wb-editor[data-grow='right'] .dc-wb-editor-input {
+  white-space: pre;
+}
+
+.dc-wb-editor-block {
+  position: relative;
+  min-height: 1.3em;
+  min-height: 1lh;
+}
+
+.dc-wb-editor-marker {
+  position: absolute;
+  inset-inline-start: calc(-1 * var(--dc-wb-editor-gutter));
+  width: var(--dc-wb-editor-gutter);
+  text-align: center;
+  font-weight: 400;
+}
+
+/* Marks in the mirror. Bold is drawn with a stroke so it keeps the regular letters' widths (and the caret's place);
+   italic shows on the bar's Italic button. */
+.dc-m-b {
+  -webkit-text-stroke: 0.035em currentColor;
+}
+.dc-m-u {
+  text-decoration-line: underline;
+}
+.dc-m-s {
+  text-decoration-line: line-through;
+}
+.dc-m-u.dc-m-s {
+  text-decoration-line: underline line-through;
+}
+.dc-m-code {
+  border-radius: 2px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.dc-m-link {
+  color: var(--oc-primary-text, var(--oc-primary));
+  text-decoration-line: underline;
+}
+/* The stretch an IME is composing. */
+.dc-m-ime {
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 0.15em;
+}
+
+/* The formatting bar: above the editor on a computer, on top of the keyboard on a phone. */
+.dc-wb-editor-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - var(--dc-s2));
+  padding: var(--dc-s1);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  font-family: var(--oc-font, inherit);
+  font-size: 0.875rem;
+  line-height: 1;
+  animation: dc-wb-editor-in 120ms ease-out;
+}
+
+.dc-wb-editor-bar[data-dock='keyboard'] {
+  top: auto;
+  right: 0;
+  max-width: none;
+  flex-wrap: nowrap;
+  justify-content: center;
+  overflow-x: auto;
+  border-width: 1px 0 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.dc-wb-editor-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 var(--dc-s1);
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-fg);
+  font: inherit;
+  cursor: pointer;
+  transition: background 120ms ease-out, color 120ms ease-out;
+}
+.dc-wb-editor-bar[data-dock='keyboard'] .dc-wb-editor-btn {
+  min-width: var(--dc-touch);
+  height: var(--dc-touch);
+}
+.dc-wb-editor-bar[data-compact='true'] {
+  gap: 0;
+}
+.dc-wb-editor-bar[data-compact='true'] .dc-wb-editor-btn {
+  min-width: 28px;
+  padding: 0;
+}
+.dc-wb-editor-bar[data-compact='true'] .dc-wb-editor-sep {
+  margin: 0 2px;
+}
+.dc-wb-editor-btn:hover {
+  background: var(--oc-hover);
+}
+.dc-wb-editor-btn[aria-pressed='true'] {
+  background: var(--oc-selection);
+  color: var(--oc-selection-fg);
+}
+.dc-wb-editor-btn:focus-visible,
+.dc-wb-editor-link-input:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-wb-editor-btn code {
+  font-family: var(--oc-mono, monospace);
+  font-size: 0.75rem;
+}
+.dc-wb-editor-text-btn {
+  padding: 0 var(--dc-s2);
+}
+.dc-wb-editor-text-btn[data-primary='true'] {
+  background: var(--oc-primary);
+  color: var(--oc-primary-fg);
+}
+.dc-wb-editor-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 var(--dc-s1);
+  background: var(--oc-border);
+}
+
+/* The link field opens inside the bar, on its own row. */
+.dc-wb-editor-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1);
+  flex-basis: 100%;
+  padding-top: var(--dc-s1);
+}
+.dc-wb-editor-link-input {
+  flex: 1 1 10rem;
+  min-width: 0;
+  height: 30px;
+  padding: 0 var(--dc-s2);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  background: var(--oc-sdk-field-bg, var(--oc-bg));
+  color: var(--oc-fg);
+  font: inherit;
+  font-size: 0.8125rem;
+}
+.dc-wb-editor-link-input[aria-invalid='true'] {
+  border-color: var(--oc-error);
+}
+.dc-wb-editor-link-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--oc-error-text, var(--oc-error));
+  font-size: 0.75rem;
+}
+.dc-wb-editor-link-error[hidden] {
+  display: none;
+}
+
+/* A limit was reached (the rest of a paste was left out): a short line under the editor. */
+.dc-wb-editor-note {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 16rem;
+  padding: var(--dc-s1) var(--dc-s2);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  background: var(--oc-elevated);
+  color: var(--oc-warning-text, var(--oc-warning));
+  box-shadow: var(--oc-sdk-float);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  pointer-events: none;
+}
+.dc-wb-editor-note[hidden] {
+  display: none;
+}
+
+@keyframes dc-wb-editor-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-wb-editor,
+  .dc-wb-editor-bar {
+    animation: none;
+  }
+  .dc-wb-editor-btn {
+    transition: none;
+  }
+}
+
+/* Forced colours: the field shows its own text in the system colour; the mirror steps aside. */
+@media (forced-colors: active) {
+  .dc-wb-editor-input {
+    color: CanvasText;
+    -webkit-text-fill-color: CanvasText;
+    caret-color: CanvasText;
+  }
+  .dc-wb-editor-mirror {
+    visibility: hidden;
+  }
+  .dc-wb-editor-bar,
+  .dc-wb-editor-note {
+    border: 1px solid CanvasText;
+  }
+  .dc-wb-editor-btn[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+  }
+}

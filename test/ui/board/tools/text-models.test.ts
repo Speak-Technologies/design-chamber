@@ -4,7 +4,8 @@ import { describe, test } from 'node:test';
 import { BOARD_TEXT_MAX, BOARD_TITLE_MAX } from '../../../../src/shared/limits.ts';
 import { runsToPlain, toBlocks } from '../../../../src/shared/board/rich-text.ts';
 import type { BoardItem, RichText } from '../../../../src/shared/board/schema.ts';
-import { DEFAULT_TEXT_LOOK, editBoxFor, editorTransform, keyboardHeight, keyboardLift, labelBox, newTextBox, stickyFit } from '../../../../src/ui/model/board/text/edit-box.ts';
+import { lightLook, darkLook } from '../../../../src/shared/board/scene/look.ts';
+import { barPlace, editBoxFor, editorTransform, keyboardHeight, keyboardLift, labelBox, newTextBox } from '../../../../src/ui/model/board/text/edit-box.ts';
 import { applyChange, blockAt, capLine, capText, diffText, endListAt, isBlank, linkAt, marksAt, marksOver, replaceRange, safeAt } from '../../../../src/ui/model/board/text/edit-text.ts';
 import { hasMarkers, mirrorBlocks } from '../../../../src/ui/model/board/text/mirror.ts';
 
@@ -114,53 +115,75 @@ describe('the caps (BOARD_TEXT_MAX, titles)', () => {
   });
 });
 
-describe('where the editor sits (edit-box)', () => {
+describe('where the editor sits (edit-box, from the scene)', () => {
   const frame = { x: 100, y: 200, w: 200, h: 200, rotation: 0 };
+  const look = lightLook;
 
-  test('a sticky edits inside its padding, centred, multi-line', () => {
-    const box = editBoxFor({ id: 's', type: 'sticky' } as BoardItem, frame);
+  test('a sticky edits inside its padding, centred, multi-line, in the ink the scene draws it with', () => {
+    const box = editBoxFor({ id: 's', type: 'sticky', color: 'yellow' } as BoardItem, frame, look);
     assert.ok(box);
     assert.equal(box.kind, 'sticky');
-    assert.equal(box.box.x, 100 + DEFAULT_TEXT_LOOK.sticky.pad);
+    assert.equal(box.box.x, 100 + look.padding.sticky);
+    assert.equal(box.box.w, 200 - look.padding.sticky * 2);
     assert.equal(box.align, 'center');
     assert.equal(box.multiline, true);
     assert.equal(box.max, BOARD_TEXT_MAX);
+    assert.equal(box.ink, look.inkOn(look.paint('yellow', 'sticky')));
+    assert.deepEqual(box.backing, { fill: look.paint('yellow', 'sticky'), pad: look.padding.sticky }, 'a grown sticky is backed by its own fill');
+    assert.equal(editBoxFor({ id: 't', type: 'text' } as BoardItem, frame, look)?.backing, null);
+    // The dark board draws the same sticky with its own ink.
+    assert.equal(editBoxFor({ id: 's', type: 'sticky', color: 'yellow' } as BoardItem, frame, darkLook)?.ink, darkLook.inkOn(darkLook.paint('yellow', 'sticky')));
   });
 
-  test('a sticky shrinks to fit while typing and never grows back for more text', () => {
-    const inner = { w: 168, h: 168 };
-    const short = stickyFit('Hi', DEFAULT_TEXT_LOOK, 20, inner);
-    const long = stickyFit('word '.repeat(80), DEFAULT_TEXT_LOOK, 20, inner);
-    const longer = stickyFit('word '.repeat(120), DEFAULT_TEXT_LOOK, 20, inner);
-    assert.equal(short.size, 20);
-    assert.ok(long.size < 20);
+  test('a sticky shrinks to fit while typing, the same way each time, and grows taller past the smallest size', () => {
+    const item = { id: 's', type: 'sticky' } as BoardItem;
+    const short = editBoxFor(item, frame, look, 'Hi');
+    const long = editBoxFor(item, frame, look, 'word '.repeat(60));
+    const longer = editBoxFor(item, frame, look, 'word '.repeat(120));
+    const huge = editBoxFor(item, frame, look, 'word '.repeat(600));
+    assert.ok(short && long && longer && huge);
+    assert.equal(short.size, look.textSize(undefined, 'sticky'));
+    assert.ok(long.size < short.size);
     assert.ok(longer.size <= long.size, 'more text, never a larger size');
-    // The same text twice gives the same size (stable while typing).
-    assert.deepEqual(stickyFit('word '.repeat(80), DEFAULT_TEXT_LOOK, 20, inner), long);
+    assert.deepEqual(editBoxFor(item, frame, look, 'word '.repeat(60)), long, 'stable while typing');
+    assert.equal(huge.size, look.stickyMinSize);
+    assert.ok(huge.box.h > frame.h - look.padding.sticky * 2, 'the sticky grows when even the smallest size does not fit');
   });
 
-  test('a section edits its title strip, one line, title cap; a connector has none', () => {
-    const box = editBoxFor({ id: 'sec', type: 'section', title: 'Ideas' } as BoardItem, frame);
+  test('a section edits its title strip, one line, title cap; a connector has its label instead', () => {
+    const box = editBoxFor({ id: 'sec', type: 'section', title: 'Ideas' } as BoardItem, frame, look);
     assert.ok(box);
     assert.equal(box.multiline, false);
     assert.equal(box.rich, false);
+    assert.equal(box.bold, true);
     assert.equal(box.max, BOARD_TITLE_MAX);
-    assert.ok(box.box.y < frame.y, 'the title sits above the section');
-    assert.equal(editBoxFor({ id: 'c', type: 'connector' } as BoardItem, frame), null);
-    assert.equal(labelBox({ x: 0, y: 0 }).multiline, false);
+    assert.equal(box.box.y, frame.y + look.padding.section, 'the title sits in the strip at the top');
+    assert.equal(editBoxFor({ id: 'c', type: 'connector' } as BoardItem, frame, look), null);
+    const label = labelBox({ id: 'c', type: 'connector' } as BoardItem, { x: 0, y: 0 }, look);
+    assert.equal(label.multiline, false);
+    assert.equal(label.size, look.textSize(undefined, 'connector'));
   });
 
   test('a new text grows to the right until it was dragged to a width', () => {
-    assert.equal(newTextBox({ x: 0, y: 0 }, 20, 'sans').grow, 'right');
-    assert.equal(newTextBox({ x: 0, y: 0 }, 20, 'sans', DEFAULT_TEXT_LOOK, 300).grow, 'down');
+    const style = { size: null, font: null, color: null };
+    assert.equal(newTextBox({ x: 0, y: 0 }, look, style).grow, 'right');
+    assert.equal(newTextBox({ x: 0, y: 0 }, look, style, 300).grow, 'down');
+    assert.equal(newTextBox({ x: 0, y: 0 }, look, { ...style, size: 'xl' }).size, look.textSize('xl', 'text'));
   });
 
   test('the transform follows the camera (pan, zoom and turn)', () => {
-    const box = editBoxFor({ id: 's', type: 'shape' } as BoardItem, { ...frame, rotation: 30 });
+    const box = editBoxFor({ id: 's', type: 'shape' } as BoardItem, { ...frame, rotation: 30 }, look);
     assert.ok(box);
     const toScreen = (p: { x: number; y: number }) => ({ x: p.x * 2 + 10, y: p.y * 2 - 5 });
     const t = editorTransform(box, toScreen, 2);
-    assert.match(t, /^translate\(410px, 595px\) rotate\(30deg\) scale\(2\) translate\(-90px, -90px\)$/);
+    const dx = box.box.x - 200;
+    const dy = box.box.y - 300;
+    assert.equal(t, `translate(410px, 595px) rotate(30deg) scale(2) translate(${dx}px, ${dy}px)`);
+  });
+
+  test('the formatting bar sits above the item clear of the rotate handle, else below it, inside the layer', () => {
+    assert.deepEqual(barPlace({ top: 200, bottom: 400, left: 100 }, { w: 300, h: 40 }, { w: 1000, h: 800 }, 36), { x: 100, y: 124 });
+    assert.deepEqual(barPlace({ top: 20, bottom: 300, left: 900 }, { w: 300, h: 40 }, { w: 1000, h: 800 }, 36), { x: 696, y: 308 });
   });
 
   test('on a phone the board moves up just enough to clear the keyboard', () => {
