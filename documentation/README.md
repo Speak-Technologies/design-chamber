@@ -15,7 +15,7 @@ fix the doc and note what drifted.
 | [Viewer](pages/viewer.md) | a design open on the wall | The build strip's words for what the agent is doing; the system chip, popover, update banner and sheet, Change…, Undo and the agent switch notice. |
 | [Settings: Design systems](pages/settings.md) | Settings → Design systems, and the New design dialog | The default and per-project pins, and the dialog's Design system field. |
 | [Attach dialog](pages/attach-dialog.md) | the chat's + menu → Design Chamber (an attach `dialog` window), and any click on one of our chips | Add pictures, PDFs and notes to a design as references and put one chip on the message: pick the design, drop files, Add. A references chip click shows the design's references; a design chip goes straight to the rail. |
-| [Whiteboard](pages/whiteboard.md) | a whiteboard open on the rail, the phone or the page (hidden until whiteboards ship) | The board’s chrome: tool bar, formatting row, page strip, undo and zoom, notices with Use mine, pins, empty hint and loading. |
+| [Whiteboard](pages/whiteboard.md) | a whiteboard open on the rail, the phone or the page (hidden until whiteboards ship) | The board’s chrome: tool bar, formatting row, page strip, undo and zoom, notices with Use mine and Put it back, comments on items and areas with their pins, empty hint and loading. The rail edits like the page. |
 
 ## Features
 | Feature | One-liner | Pages involved |

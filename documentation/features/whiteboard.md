@@ -62,7 +62,12 @@ made after the message was built are kept for the next one.
 - **Comments** are sent as a numbered list: the board page, the items the comment points at with
   their current text, then the user's words. An item that has since been deleted is said to be gone.
 - **Where comments live.** A board comment is pinned to an item: the board page, the item's id, where on the item
-  it was placed, and the item's frame and words when it was made (kept for a pin whose item is later deleted). The
+  it was placed, and the item's frame and words when it was made (kept for a pin whose item is later deleted). Or it
+  is pinned to an area (**Comment on an area**: right click on the empty board, or the Comment tool, then two
+  corners): the board page, the area's frame and the ids of the items whose middle is inside it (at most 50), with
+  their words. An area comment is detached only when its page is gone. With several items selected, Enter with the
+  Comment tool comments on the area around exactly those items. The drawer and the cards name an item by its words
+  now; the words from when the comment was made show only once the item is gone. The
   service keeps it in the board's `.chamber/artifact-state.json`, never in `board.json` or a `design.json`. It is added,
   edited, resolved, deleted and marked sent through the same comment routes a page or canvas uses
   (`/designs/:slug/comments`), which take `{ anchor, body }` for a board and nothing else: an anchor with an unknown key,
@@ -225,9 +230,12 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
 `editor-model.ts` for the rules that need no page), started by `src/ui/whiteboard/type-view.ts`.
 
 ## What it does
-- **Opens a board where it fits.** The full-screen page edits. The rail shows the board to look at, with Open full
-  screen, even when the type could edit there: editing wants the room of the page. A phone gets what the type allows
-  on a phone, with the phone's tool set.
+- **Opens a board where it fits.** The full-screen page, the rail and the phone all edit when the type allows it
+  (WB "Rail": full editing, not a view only). The rail and the phone get the compact tool bar for their width, with
+  the rest under More tools. A board the type only lets you look at shows Select and Hand and Open full screen.
+- **The item being typed in is never lost.** If the agent removes an item while the user types in it, the field
+  closes and a notice names the item ("The agent removed the sticky note you were editing."). **Put it back** adds the
+  item back as it was, in its old place, with the typed words, as one undo step.
 - **Every change goes through the open board.** The tools, the formatting row, the page strip, paste and the mind
   map all hand their changes to the open board, which shows them at once and saves them. A colour, size, font or
   alignment picked for the selection is also remembered for the next item made.
@@ -248,8 +256,10 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
 ## Rules it enforces
 - **Agent text is only ever text.** Titles, page names and item text are set with `textContent` or drawn on the
   canvas; `test/ui/no-html-sinks.test.ts` scans the folder.
-- **The rail never writes.** In the rail every editing tool, Delete, paste and the page menu are off; a drag only
-  moves the view.
+- **A view-only board never writes.** On a board the type only lets you look at, every editing tool, Delete, paste and
+  the page menu are off; a drag only moves the view.
+- **Keys on a pin are the pin's.** The board's keys (tool letters, Enter to edit, Space to pan, a mind map's keys)
+  act only when the board itself has focus, so Enter or Space on a focused comment pin opens its thread.
 - **One draft per view, only while editing.** A view that only looks keeps no draft.
 - **Nothing runs after leaving.** Leaving the board removes its listeners, observers, timers and frame loop
   (checked by the `whiteboard-editor` scenario: the same listener count after every open and leave).

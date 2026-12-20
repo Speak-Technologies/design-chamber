@@ -20,14 +20,15 @@ chrome, the screen-reader mirror, the message box and Versions; `editor-model.ts
 ## Opening a board
 
 A whiteboard opens from its card in the library like a design. Above the board is one bar: **Library** (back), the
-board's title, **Versions** and **Continue in chat**. Under the board is the message box (**Ask the agent**). Every
-change is saved as it is made; the save status sits by Undo and Redo.
+board's title, **Comments**, **Versions** and **Continue in chat** (icons on the rail and the phone). Under the board
+is the message box (**Ask the agent**). Every change is saved as it is made; the save status sits by Undo and Redo.
 
 | Where | What it can do |
 |---|---|
-| Full-screen page | Everything: every tool, the page strip, the formatting row, copy and paste, Versions. |
-| Rail (320 to 480 px) | Look only: Select and Hand, zoom, pages, the message box. **Open full screen** says how to get to the page ("To edit this board, open Design Chamber full screen: sidebar, Extension pages, Design Chamber."). A drag, a tool key or Delete changes nothing. |
-| Phone | What the whiteboard type allows on a phone, with the phone's tool set (no Connector or Comment) and 44 px controls. |
+| Full-screen page | Everything: every tool, the page strip, the formatting row, copy and paste, comments, Versions. |
+| Rail (320 to 480 px) | Full editing, as on the page, with a compact tool bar (see "The tool bar by width"): a sticky takes 2 taps (Sticky, then the board), undo, comments and Ask the agent all work. Each open view keeps its own unsaved changes, so the rail beside the page never writes over the page's. |
+| Phone | The same as the rail, with 44 px controls. Connector, Line and Comment are under **More tools**. |
+| View only (a board the type lets you look at but not change) | Select and Hand, zoom, pages, the message box, and **Open full screen**, which says how to get to the page. A drag, a tool key or Delete changes nothing. |
 
 - **Keys:** Ctrl+Z (Cmd+Z on a Mac) undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and
   paste the selection; a copy carries the board's own format and plain text, so it pastes into another board or as
@@ -35,24 +36,33 @@ change is saved as it is made; the save status sits by Undo and Redo.
   everything on the page, Delete removes the selection. Nothing happens while you type in a sticky or the message box.
 - **Ask the agent:** the chip in the message box names what is selected and the page ("2 sticky notes and 1 shape on
   Ideas"); with nothing selected it says "What I’m looking at on Ideas" and sends the part of the page on screen. The
-  message carries the page and the item ids, never their text. Removing the chip sends the message without them.
+  message carries the page and the item ids, never their text. Removing the chip (its ×) sends the message without
+  them; Esc in the message box goes back to the board and keeps the chip.
   The tool bar's **Ask the agent** moves to the message box.
 - **Versions:** the same drawer as a design, with **Restore** on each version (a board has no View or Compare yet).
   A restore says "Restored vN" with **Undo**, and never shows as an agent change.
-- **Comments:** **C** (or Comment in the tool bar) turns the Comment tool on; a hint at the top says "Click an item to
-  comment on it, or select one and press Enter. Esc stops." A click on an item, or Enter on the selected one, opens the
-  card at the top of the **Comments** drawer, naming the item ("Sticky note “Pricing tiers”"). **Enter** adds the
+- **Comments:** **C** (or Comment in the tool bar) turns the Comment tool on; a hint at the top says "Click an item, or
+  two corners of an area. Esc stops." A click on an item, or Enter on the selected one, opens the card at the top of
+  the **Comments** drawer, naming the item by its words now ("Sticky note “Pricing tiers”"). **Enter** adds the
   comment, **Shift+Enter** starts a new line, **Esc** closes the card and keeps the words for next time. A failed add
   says why and keeps the words. The tool stays on until Esc or another tool. The comment is pinned to the item by its
-  id and page, so the pin follows the item when the user moves it or the agent rewrites the file; when the item is
+  id and page, so the pin follows the item when the user moves it or the agent rewrites the file. The pin hangs on the
+  item's top edge, so it never covers the item's words. When the item is
   gone the pin stays where it was, dashed, and its card and row say "The item this was on is gone. The pin stays where
   it was." A pin opens its thread in the drawer: edit (Enter saves), **Resolve**, **Delete**, **Send this**. The
   drawer lists Open, Sent and Resolved by board page, with **Send N comments to chat** at the foot; a row goes to its
   page and item. The bar's **Comments · N** counts the open ones (the rail's icon says "Comments, N open"). The
-  screen-reader mirror adds "2 comments, 1 open" to an item's name. In the rail the threads are read only; Send still
-  works. On a phone a pin opens its thread with a tap. Comments and Versions share the drawer: one at a time.
-  **Not wired to the service yet:** the service's comment routes don't take a board anchor, so the app has no comments
-  client and the Comment tool still says comments come later. The visual harness has one (see the feature doc).
+  screen-reader mirror adds "2 comments, 1 open" to an item's name. A focused pin opens its thread with Enter or Space,
+  whatever tool is on. On a phone a pin opens its thread with a tap. Comments and Versions share the drawer: one at a
+  time, and Esc in either gives the keyboard back to the board. Comments are kept by the service with the board (its
+  `.chamber/artifact-state.json`), so they are there in every view and after a restart.
+- **Comment on an area:** right click (a long press on a phone) on the empty board, then **Comment on an area…**, then
+  click two opposite corners (the hint says "Click one corner of the area, then the opposite one", then "Now click the
+  opposite corner. Esc cancels."). A dashed box follows the pointer between the clicks. With the Comment tool on, a
+  click on the empty board starts an area the same way, and a drag marks one in a single move; with several items
+  selected, Enter comments on the area around them. The card says "Area with 3 items" and the words of those items;
+  the comment carries the ids inside the area, so sending it tells the agent which items it is about. Its pin hangs on
+  the area's top right corner and is never dashed (only a page that is gone detaches it).
 - **Leaving:** Library waits up to 4 seconds for the last save. If it has not landed, a toast says the changes are
   kept on this computer and saved when the board opens again.
 
@@ -80,7 +90,8 @@ The chrome is a layer over the board. It never changes the board's size, so noth
 | Rail 440 px and wider | Select, Hand, Sticky, Text, Shape, Connector | **More tools**: Section, Mind map, Comment |
 | Rail 360 to 439 px | Select, Hand, Sticky, Text | More tools |
 | Rail under 360 px | Select, Sticky | More tools |
-| View (phone read only, or a board that can’t be edited) | Select and Hand only | |
+| Phone (390 px) | Select, Hand, Sticky, Text | More tools: Section, Shape, Connector (and Line), Mind map, Comment |
+| View only (a board that can’t be edited) | Select and Hand only | |
 
 Switching tools is instant: the button is pressed before anything else happens.
 
@@ -93,17 +104,19 @@ Switching tools is instant: the button is pressed before anything else happens.
   agent to fix and Restore the last good version. It has no Dismiss and stays until the file is fixed. The board is
   read only meanwhile.
 - **Not saved: <reason>.** Your changes stay on the board; **Try again**.
-- The agent removed the item you were editing (**Put it back**), the agent’s change was undone (**Undo**), and a clash
-  with your other Design Chamber view.
+- **The agent removed the sticky note you were editing.** (or the text, shape, section, connector or mind map) "What
+  you typed is kept." **Put it back** returns the item as it was, in its old place, with the words you typed, as one
+  undo step. Also: the agent’s change was undone (**Undo**), and a clash with your other Design Chamber view.
 
 At most three notices show; the rest are counted. A notice slides in with a short fade and move (off with reduced
 motion). Agent-written names are cut to 40 characters, flattened to one line and shown as text only.
 
-### Phone and the rail’s view mode
+### Phone and view mode
 
-On the phone the chrome follows the rules in [Phone](../features/phone.md): every control is at least 44 px, the
-formatting row sits above the tool bar and takes its place while the on-screen keyboard is up. In view mode there is
-no undo, redo, page add, page menu, formatting row or editing tool, and **Open full screen** is shown instead.
+On the phone the chrome follows the rules in [Phone](../features/phone.md): every control is at least 44 px (the
+message box too), the formatting row sits above the tool bar and takes its place while the on-screen keyboard is up.
+A board in view mode has no undo, redo, page add, page menu, formatting row or editing tool, and **Open full screen**
+is shown instead; its comment threads can be read and sent but not changed.
 
 ### Keyboard and screen readers
 
