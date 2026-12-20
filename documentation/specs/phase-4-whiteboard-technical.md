@@ -2,7 +2,7 @@
 
 Status: technical design (architect, 2026-12-19), branch `feat/phase-3`. Requirement spec:
 `documentation/specs/phase-4-whiteboard.md` (decisions F1 to F6 and W-D1 to W-D9, slices W1 to W9). Owner answers in
-`docs/BRIEF.md`, "Owner decisions (2026-12-19, Phase 4 and Phase 5)": on a clash the user's positions and sizes win and
+`docs/BRIEF.md`, "Owner decisions (2026-12-19, Phase 4, Phase 5 and Phase 5.5)": on a clash the user's positions and sizes win and
 text, colour and deletions take the agent's later write, each clash listed with **Use mine**, different items always
 both kept; embeds in two steps (built-in widgets, then agent apps in the design sandbox, run on click, offline, read
 only, stopped if they hang); caps 3,000 items, 5 MB board file, pictures 20 MB, video 100 MB and 10 minutes, 250 MB of
@@ -1703,7 +1703,7 @@ the host passes them; no middle-click paste.
 - A text layer in PDF exports (Phase 3 Q-N4 stands).
 - Reading `text/html` from the clipboard (pasted spreadsheet colours are not kept).
 - Workers for parsing (main-thread cost measured acceptable; revisit if the 2 s open budget fails).
-- Sharing, cursors, follow, roles, the shared timer, `/` bubbles, the "Me" sticker (Phase 5).
+- Sharing, cursors, follow, roles, the shared timer, `/` bubbles, the "Me" sticker (Phase 5.5).
 - Importing other board formats (Excalidraw, Miro, FigJam).
 - Close-up flags on `dc check`: `dc look` (playbook C.3) is the one command for close-ups across every type; this
   design adds only whiteboard targets to it.

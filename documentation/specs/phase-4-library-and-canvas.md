@@ -10,7 +10,7 @@ architect decides how.
 Owner decisions this spec builds on (fixed, not re-asked), from `documentation/specs/phase-4-claude-native-notes.md`
 and the task brief, 2026-12-19:
 - Free-moving design canvas: **the user's positions win**, and **Tidy up** brings the agent's layout back.
-- Phase 3 first, then Phase 4 in slices. Local only: sharing and live collaboration are Phase 5.
+- Phase 3 first, then Phase 4 in slices. Local only: sharing and live collaboration are Phase 5.5.
 - The architect may recommend an MIT-licensed library if it saves months.
 - The owner's standing bar: as close to Claude's native artifacts as possible, then above and beyond.
 - Design systems audit answers (`phase-4-design-systems-audit.md` §15): Q1 warnings for a font the system lacks and
@@ -528,7 +528,7 @@ free to rewrite any file; its later write wins and the user's change is then onl
     says adding needs a pointer).
   - **B-C7 Present in arranged order** and **Play from here** following destinations across the wall.
   - **B-C8 Token-first pickers** that warn when a raw value equals a token.
-- **Not matched, on purpose:** live cursors, Follow, roles (Phase 5); touch editing on phones (D-C5).
+- **Not matched, on purpose:** live cursors, Follow, roles (Phase 5.5); touch editing on phones (D-C5).
 
 ### Acceptance criteria (V2)
 **Positions and Tidy up**
@@ -727,7 +727,7 @@ Question 4. Default until answered: the A8 notice only.
 | D-C2 | The agent may place boards with no user position; never arranged ones. Tidy up is user-only. | Owner decision, made concrete. | 2026-12-19 |
 | D-C3 | Hand style edits write the design's files with today's version, stale-refusal, Undo and tell-the-agent rules. | Same rule as text edits (BRIEF 2026-11-11); one model of hand edits. | 2026-12-19 |
 | D-C4 | Boards move on the full-screen page only; the rail shows the arranged layout without drag. | Drag is page-only today (screen reorder); the rail is a navigator. | 2026-12-19 |
-| D-C5 | Phone is view, comment and Present only. | Touch drag fights pan; Claude's touch editing is a Phase 5-era collaboration item in N§3. | 2026-12-19 |
+| D-C5 | Phone is view, comment and Present only. | Touch drag fights pan; Claude's touch editing is a Phase 5.5-era collaboration item in N§3. | 2026-12-19 |
 | D-C6 | Present and Every screen exports keep agent order; Whole wall follows the arrangement. | Order is meaning; the wall picture is "as I see it". | 2026-12-19 |
 | D-C7 | Shapes, tables and pencil on the design canvas are in Phase 5 (owner, 2026-12-20) and reuse the Whiteboard's tools. | One set of drawing tools, built once. | 2026-12-19 |
 | D-S1 | The audit stands with the owner's answers; this spec only adds S1 to S5. | Reconcile, not redo. | 2026-12-19 |
@@ -900,7 +900,7 @@ C-5b, C-6, S-F. C-7 last, after the Whiteboard's tools exist. Shared files (the 
 shared types) are sequenced by the main agent.
 
 ## Out of Scope
-- Live cursors, Follow, shared editing, sharing links, roles (Phase 5).
+- Live cursors, Follow, shared editing, sharing links, roles (Phase 5.5).
 - Docs, Slides, Sheets and Motion as types (Slides covered by Phase 3's deck guidance).
 - Recents, Chats and Scheduled library tabs.
 - Moving boards on the rail; any editing on a phone.

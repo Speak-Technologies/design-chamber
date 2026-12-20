@@ -3,7 +3,7 @@
 Status: technical design (architect, 2026-12-19), branch `feat/phase-3`. Requirement specs:
 `documentation/specs/phase-4-library-and-canvas.md` (V1 library types, V2 free canvas, V3 design systems; slices
 L-1, S-A to S-F, C-1 to C-7) and `documentation/specs/phase-4-design-systems-audit.md` (items A1 to A8). Owner
-answers: `docs/BRIEF.md`, "Owner decisions (2026-12-19, Phase 4 and Phase 5)": full hand styling (C-5a and C-5b)
+answers: `docs/BRIEF.md`, "Owner decisions (2026-12-19, Phase 4, Phase 5 and Phase 5.5)": full hand styling (C-5a and C-5b)
 ships; Claude's pages are **walls**; 40 screens per wall and 120 per canvas; no extra theme modes (notice only);
 system limits 1,000 files, 256 MB per system, 32 MB per file for video and PDF.
 

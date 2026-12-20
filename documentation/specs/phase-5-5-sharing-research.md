@@ -1,4 +1,4 @@
-# Phase 5 sharing research: a shared Google Drive folder
+# Phase 5.5 sharing research: a shared Google Drive folder
 
 Status: research report, 2026-12-19. No product decision is made here. It answers the owner's question: can we recommend a shared Google Drive folder as the way to share designs, whiteboards, charts and documents, with no hosted Design Chamber service?
 

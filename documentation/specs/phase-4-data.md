@@ -6,7 +6,7 @@ block). Input: the owner's research notes `documentation/specs/phase-4-claude-na
 Help Center pages fetched on 2026-12-19 (listed under "Parity and beyond"). The library, the "Make something new"
 row and the other Phase 4 types are specified elsewhere (`documentation/specs/phase-4-library-and-canvas.md`,
 `documentation/specs/phase-4-whiteboard.md`); this file covers Data only and refers to them where they meet. Live
-sharing and collaboration are Phase 5 and out of scope here. The technical design comes next (architect).
+sharing and collaboration are Phase 5.5 and out of scope here. The technical design comes next (architect).
 
 Anything marked **(pending owner answer)** is tied to "Questions for the owner" below. Work can start on the
 recommended default except where a slice says it waits for an answer.
@@ -316,7 +316,7 @@ Order: failed and held-back first, then stale, then the rest by name.
 - Saved rows are kept in the data page's folder, versioned with it, readable by the agent, and can feed charts and
   formulas like any dataset.
 - At most 5,000 saved rows and 1 MB per data page (product bound, matching the saved page data cap).
-- Per-person private rows and shared rows are Phase 5 (one user locally).
+- Per-person private rows and shared rows are Phase 5.5 (one user locally).
 - The agent may add or change saved rows only when the user asks; its rules say so. The next message Design Chamber
   sends to the linked chat lists saved rows the user changed since the last one, the same way hand edits are listed.
 
@@ -514,7 +514,7 @@ Order: failed and held-back first, then stale, then the rest by name.
 |---|---|---|---|
 | D1 | Data includes live sources, not only dropped files. (Owner) | "the same, plus live sources" | 2026-12-19 |
 | D2 | The architect may recommend an MIT-licensed chart library if it saves months. (Owner) | Owner note | 2026-12-19 |
-| D3 | Phase 3 ships first; Data is built in slices after it. Local only. Sharing, live collaboration, per-person private rows and shared connections are Phase 5. (Owner) | Owner note | 2026-12-19 |
+| D3 | Phase 3 ships first; Data is built in slices after it. Local only. Sharing, live collaboration, per-person private rows and shared connections are Phase 5.5. (Owner) | Owner note | 2026-12-19 |
 | D4 | Every number on a data page is drawn by Design Chamber from a dataset or a formula; the agent never hand-types numbers into the page. | Tracing, filters and checks need it; follows the roadmap's "Design Chamber's own JSON, drawn by Design Chamber" direction. | 2026-12-19 (proposed) |
 | D5 | Design Chamber never stores, asks for or sees credentials, never connects to a database or MCP server itself, and never runs agent-written code. | Smallest attack surface; the agent's connector already holds the user's access under OpenCode permissions. | 2026-12-19 (proposed, confirmed by question 1) |
 | D6 | Only a user gesture starts a query or fetch; nothing runs on a timer inside Design Chamber. | The owner's brief: queries touch the user's real systems. Parity: Claude has no timer either. | 2026-12-19 (proposed, detail in question 2) |
@@ -666,11 +666,11 @@ Sources:
 | Dashboard page of charts, numbers and tables on a data layer [N]; "each chart shows its query and when it was last refreshed" [H1] | Same; every part shows its age; the query is one click away | Parity |
 | Live queries on connectors, run with the viewer's access [N][H1][H3] | Through the agent with the user's own connectors; Web address for public data | Parity, adapted to local |
 | Refresh when opened and due; "doesn't refresh on a schedule" [H1] | Web addresses on open if the user opts in; agent sources on a click; schedules via an OpenChamber scheduled task the agent sets up | Parity for web; deliberately stricter for agent sources (model cost, D6) |
-| Shared connectors and live sharing, "only the exact approved calls run" [N][H1] | Exact approval per query (D7); sharing is Phase 5 | Parity on approval; sharing out of scope |
+| Shared connectors and live sharing, "only the exact approved calls run" [N][H1] | Exact approval per query (D7); sharing is Phase 5.5 | Parity on approval; sharing out of scope |
 | Certified queries; editing drops the badge; connector-certified marks [N][H1] | Certified in <project> from the repo; Approved by you; connector marks as text only | Parity, adapted |
 | Attached files CSV, TSV, JSON, text [N]; uploads up to 20 MB per file [H2] | Same plus a preview with types, encodings and delimiters; 50 MB per file; XLSX pending | Beyond (preview, bigger files) |
 | Files made by code, code kept with the file to check and rerun [N] **unverified** | Script sources: the script shown word for word, rerun through the agent | Parity |
-| Saved rows, private and shared [N]; artifact storage personal and shared [H2] | Saved rows, versioned; private vs shared is Phase 5 | Parity for one user |
+| Saved rows, private and shared [N]; artifact storage personal and shared [H2] | Saved rows, versioned; private vs shared is Phase 5.5 | Parity for one user |
 | Calculated values with visible formulas [N] **unverified** | Same, in plain words and as written | Parity |
 | Sources panel: datasets, freshness, query, link, filter rules [N]; data sidebar [H1] | Same plus status, preview rows, history | Beyond (history, held-back rows) |
 | Click a number to see dataset and column [N][H1] | Trace card with rows used, filters, formula, age, Show rows | Beyond (rows used, Show rows) |
@@ -685,7 +685,7 @@ Sources:
 | Comments, drafts and remix versions [N]; version history with read-only preview and Restore [H1] | Pins on parts and data points, Send comments, versions with Undo | Beyond (pins on a data point) |
 | Edit titles, captions and charts directly [H1] | Edit text, Show as, Hide, Move up and down | Parity plus reorder |
 | No drag-and-drop builder [N] | Same; Move up and down only | Parity |
-| People outside the org see no live data [N] | n/a until Phase 5 | n/a |
+| People outside the org see no live data [N] | n/a until Phase 5.5 | n/a |
 | "Ask Claude from inside an artifact" is not available on Data [H2] | Ask the agent on any part, through the ask bar | Beyond |
 | Live artifacts warn: "Only open shared artifacts from people you trust" [H3] | Local only; untrusted values shown as text; approval before any run | Parity in spirit |
 
@@ -799,7 +799,7 @@ risk-surface slices: they get the strongest-model review (protocol §3) and a th
 ## Out of Scope
 - Design Chamber holding credentials or connecting to databases, MCP servers or company APIs itself.
 - A refresh timer inside Design Chamber (schedules go through OpenChamber scheduled tasks the agent sets up).
-- Sharing, shared connections, live sharing, per-person private rows, viewer roles (Phase 5).
+- Sharing, shared connections, live sharing, per-person private rows, viewer roles (Phase 5.5).
 - Visual short videos and letters (Claude Data formats); a written summary is a text part.
 - A drag-and-drop dashboard builder; free layout.
 - Maps, funnels, heat maps and box plots in v1 (unless the chosen library gives them for free).

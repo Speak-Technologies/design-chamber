@@ -8,7 +8,7 @@ the requirements spec relies on as "per owner notes" unless it is checked agains
 Owner decisions that came with the notes (2026-12-19):
 - Data: **live sources are in scope** ("the same, plus live sources"), not only dropped files. The owner also said
   "feel free to web search too".
-- Live sharing, live collaboration and sharing of documents, charts and designs is **Phase 5**, not Phase 4. The
+- Live sharing, live collaboration and sharing of documents, charts and designs is **Phase 5.5**, not Phase 4. The
   owner wants to look into recommending a **shared Google Drive** folder as the way to share.
 - Order: Phase 3 first, then Phase 4 in slices.
 - Whiteboard and charts: the architect may recommend an MIT-licensed library if it saves months.
@@ -112,7 +112,7 @@ hand.
 - Colour palette: yellow, orange, pink, green, blue, purple, gray for blocks; ink, terracotta, blue, green,
   purple for text and lines.
 
-### Collaboration (Phase 5 for Design Chamber)
+### Collaboration (Phase 5.5 for Design Chamber)
 - Live cursors (can be hidden), Follow a person or Follow me (the nearest thing to presenting).
 - `/` opens a quick chat bubble at your cursor.
 - Comments (C) pinned to items. `@claude` in a comment sends the ask to your own Claude chat.
@@ -174,7 +174,7 @@ prototypes, and export or hand them off.
 - Turn into another artifact (such as a deck).
 - Hand off to Claude Code.
 
-### Collaboration (Phase 5 for Design Chamber)
+### Collaboration (Phase 5.5 for Design Chamber)
 - Live edits and cursors, Follow / Follow me, comments (Alt Cmd M) with @mentions.
 - Viewer, Commenter and Editor roles. Duplicate, rename.
 - Works by touch on phones and tablets.
