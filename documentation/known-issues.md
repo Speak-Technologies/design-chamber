@@ -290,3 +290,57 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found in QA of W1-A1; in ops, null means "delete" by contract, so an exact undo needs a decision on stored nulls
 **Fix prompt:**
 > Decide with the architect whether a stored `null` value is kept or dropped on read (`src/shared/board/parse.ts`); dropping it on read with a warning makes `priorProps` exact with no change to the ops contract. For `cols` in `src/shared/board/ops.ts` `lines`, record the removed cells per row only for rows long enough to have them, and on insert leave a row shorter than `at` untouched, so the inverse restores uneven rows. Tests in `test/shared/board/ops.test.ts`: `invertOps` round trip for `board-set` on a null-valued key and for `cols` insert and remove on rows of lengths 2 and 3. Gates: `npm run typecheck`, `node --test test/shared/board/ops.test.ts`.
+
+### KI-78: The board check's "and N more like this in the full report" promises findings that are only counted
+🟣 Minor · found 2026-12-20 · `src/shared/board/check-rules.ts` (`Findings`), `src/service/check/report-text.ts` (`boardFindingLine`, `formatBoardCheckText`) · owner: backend-developer
+**What:** past 5 findings of a code the board check keeps one entry with the count of the rest, and the text says "and N more like this in the full report". The full report holds only that count, not the findings. The header's tally also counts that entry as one warning or error, so "3 warnings" can stand for 5 shown plus 40 more.
+**Who:** the agent reading `dc check` on a busy board · **Seen:** visible: the wording and the count in the header
+**Happens:** any code past 5 findings · common on big boards · **Effect:** the agent may look in check.json for findings that are not there; the tally understates
+**Why not fixed now:** found in QA of W1-C; the wording and the counting rule are a small decision
+**Fix prompt:**
+> In `src/service/check/report-text.ts` `boardFindingLine`, say "and N more like this (counted, not listed). Fix these and check again." In `formatBoardCheckText`, count a "more" entry (no `board`, `params.count`) as `params.count` findings of its severity in the header tally, and do the same in `boardJsonOutput` `counts`. Keep `countFindings` for designs unchanged. Tests in `test/cli/dc-board-check.test.ts`: a report with 5 overlaps and a more entry of 3 reads "8 warnings" and the new sentence. Gates: `npm run typecheck`, `node --test test/cli/dc-board-check.test.ts`.
+
+### KI-79: A board check cut short by the time limit says "artboards were not rendered", with no dc look hint
+🟣 Minor · found 2026-12-20 · `src/service/check/engine.ts` (`runTypeCheck`, the `render-skipped` for `budget`/`failures`, ~484) · owner: backend-developer
+**What:** when the run's deadline or repeated failures stop the pictures, a whiteboard gets the generic "N artboards were not rendered" note. AD-26 says what a cap or the deadline leaves out is a `board-pictures-partial` note with the `dc look` command for the rest.
+**Who:** the agent checking a large board on a slow machine · **Seen:** visible: the wrong words and no next step
+**Happens:** a board run that hits the 165 s budget or three failures in a row · rare · **Effect:** the agent doesn't learn which pictures are missing or how to get them
+**Why not fixed now:** found in QA of W1-C; the engine is generic and needs a hook for the type's own note
+**Fix prompt:**
+> Give `CheckAdapter` an optional `partialNote(notDrawn: LookPart[]): CheckFindingData[]` in `src/service/artifacts/registry.ts`; in `src/service/check/engine.ts` `runTypeCheck`, when it is present, use it instead of `render-skipped` for `budget` and `failures` (keep `render-skipped` otherwise). In `src/service/whiteboard/check.ts`, answer one `board-pictures-partial` per page with the parts not drawn (field `tiles` or `sections`, ids of the sections). Test in `test/service/whiteboard/check.test.ts` with a fake budget (an inspect that aborts after the first part). Gates: `npm run typecheck`, `node --test test/service/whiteboard/check.test.ts test/service/check/type-dispatch.test.ts`.
+
+### KI-80: A picture in assets/ that is a link is reported as missing
+🟣 Minor · found 2026-12-20 · `src/service/whiteboard/check.ts` (`headOf`, `mediaFindings`) · owner: backend-developer
+**What:** a board picture whose `assets/` file is a symbolic link is refused (correctly: links are never followed), but the finding says "assets/x.png is missing." The file is there; the problem is that it is a link.
+**Who:** an agent that linked a picture into `assets/` instead of copying it · **Seen:** visible: a misleading sentence
+**Happens:** a symlink under `assets/` · rare · **Effect:** the agent may copy the file again under the same name and still fail
+**Why not fixed now:** found in QA of W1-C; needs its own sentence
+**Fix prompt:**
+> In `src/service/whiteboard/check.ts` `headOf`, return `'link'` when `lstat` of the target (each segment) is a symbolic link, and in `mediaFindings` report `board-media-type` with `detail: 'a link'` (or add a `field: 'link'` param to `board-media-missing` with its own RULES sentence in `src/shared/checks.ts`: "assets/x.png is a link. Copy the file into assets/ instead."). Test in `test/service/whiteboard/check.test.ts` with a symlinked `assets/x.png`. Gates: `npm run typecheck`, `node --test test/service/whiteboard/check.test.ts test/shared/checks.test.ts`.
+
+### KI-81: Media count past the limit reports the limit plus one
+🟣 Minor · found 2026-12-20 · `src/service/whiteboard/check.ts` (`mediaFindings`, `seen.size >= BOARD_MEDIA_FILES_MAX + 1`) · owner: backend-developer
+**What:** the media scan stops reading new files once it has seen one more than the limit, so the `board-media-cap` finding for the number of files always says "limit + 1", whatever the real count is.
+**Who:** the agent on a board with far too many pictures · **Seen:** visible: a wrong number
+**Happens:** more media files than `BOARD_MEDIA_FILES_MAX` · rare · **Effect:** the agent doesn't know how many to remove
+**Why not fixed now:** found in QA of W1-C
+**Fix prompt:**
+> In `src/service/whiteboard/check.ts` `mediaFindings`, keep counting distinct `src` values past the limit without reading them (a `Set` of names, bounded by the item cap), and report that count in the `files` finding. Test in `test/service/whiteboard/check.test.ts`: `BOARD_MEDIA_FILES_MAX + 5` distinct missing images give `params.count` of `BOARD_MEDIA_FILES_MAX + 5`. Gates: `npm run typecheck`, `node --test test/service/whiteboard/check.test.ts`.
+
+### KI-82: Board check pictures are named page-<id>@part.png, not page-<id>.png as AD-26 says
+🟣 Minor · found 2026-12-20 · `src/service/check/engine.ts` (`savePng` names `<label>@<viewport>`), `src/service/whiteboard/check.ts` (`inspect`) · owner: backend-developer
+**What:** the generic engine adds `@part` to every saved picture, so a board's pictures are `page-pg_main@part.png` and `section-pg_main-sec_a@part.png`. The spec's names have no suffix. The docs follow the code.
+**Who:** the agent and anyone reading the spec · **Seen:** visible: file names differ from the spec
+**Happens:** every board check with pictures · always · **Effect:** cosmetic; paths in the text and check.json are right
+**Why not fixed now:** found in QA of W1-C; the name comes from the shared engine
+**Fix prompt:**
+> In `src/service/check/engine.ts`, let a type's `inspect` save a picture under its plain name (an option on `page.save`, or a `CheckAdapter.pngName(part)` hook) still matched by `PNG_PATTERN`; use it in `src/service/whiteboard/check.ts` `inspect`. Update `documentation/features/design-checks.md` and the tests in `test/service/whiteboard/check.test.ts` and `test/cli/dc-board-check.test.ts` that match `@part`. Gates: `npm run typecheck`, `node --test test/service/whiteboard/check.test.ts test/cli/dc-board-check.test.ts test/service/check/type-dispatch.test.ts`.
+
+### KI-83: `facts` in the whiteboard check is never called
+🟣 Minor · found 2026-12-20 · `src/service/whiteboard/check.ts` (`facts`) · owner: backend-developer
+**What:** `createWhiteboardCheck` returns a `facts` function (board pages and item count) that nothing uses; the check text reads `board.json` again through `readBoardSource`.
+**Who:** maintainers · **Seen:** silent
+**Happens:** always · **Effect:** dead code
+**Why not fixed now:** found in QA of W1-C; W1-B may use it when it registers the adapter
+**Fix prompt:**
+> Once W1-B's `src/service/whiteboard/adapter.ts` has landed, grep for `.facts(`; if nothing calls it, delete `facts` from `WhiteboardCheck` and `createWhiteboardCheck` in `src/service/whiteboard/check.ts`. Gates: `npm run typecheck`, `node --test test/service/whiteboard/check.test.ts`.
