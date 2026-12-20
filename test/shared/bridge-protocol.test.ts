@@ -261,3 +261,85 @@ describe('present mode (Phase 3 §9)', () => {
     assert.equal(parsePageMessage({ ...env, type: 'swipe', direction: 'next' }), null);
   });
 });
+
+// Phase 4 library and canvas AD-H1, AD-H3, AD-H4, J.1: the element target beside a probe, inspect and its
+// report, and the style preview. Advisory messages: each validates here, bounded, in its own direction only.
+describe('Phase 4: element target, inspect, preview-style', () => {
+  const target = { steps: [{ tag: 'main', nth: 0 }, { tag: 'h1', nth: 2 }], id: null, className: 'hero big', textHead: 'Simple pricing' };
+  const report = {
+    target,
+    computed: [['color', 'rgb(0, 0, 0)'], ['--brand', '#123']],
+    rules: [{ selectorText: '.hero h1', declarations: 'color: black;', src: 'assets/site.css', matches: 3 }],
+    ownStyle: 'margin: 0',
+    layout: { parentDisplay: 'flex', position: 'static' },
+    media: null,
+  };
+
+  test('edit-probe-result carries a target only beside a probe', () => {
+    assert.notEqual(parseFrameMessage({ ...env, type: 'edit-probe-result', x: 1, y: 1, probe, target }), null);
+    assert.equal(parseFrameMessage({ ...env, type: 'edit-probe-result', x: 1, y: 1, probe: null, target }), null);
+    for (const bad of [
+      { ...target, steps: Array.from({ length: 65 }, () => ({ tag: 'div', nth: 0 })) },
+      { ...target, steps: [{ tag: 'div', nth: -1 }] },
+      { ...target, steps: [{ tag: '', nth: 0 }] },
+      { ...target, id: '' },
+      { ...target, className: 'x'.repeat(201) },
+      { ...target, textHead: 'x'.repeat(81) },
+      { ...target, textHead: undefined },
+    ]) {
+      assert.equal(parseFrameMessage({ ...env, type: 'edit-probe-result', x: 1, y: 1, probe, target: bad }), null, JSON.stringify(bad).slice(0, 80));
+    }
+  });
+
+  test('inspect goes page to frame; inspect-result frame to page, with a report or null', () => {
+    assert.notEqual(parsePageMessage({ ...env, type: 'inspect', x: 5, y: 6 }), null);
+    assert.equal(parseFrameMessage({ ...env, type: 'inspect', x: 5, y: 6 }), null);
+    assert.notEqual(parseFrameMessage({ ...env, type: 'inspect-result', x: 5, y: 6, report }), null);
+    assert.notEqual(parseFrameMessage({ ...env, type: 'inspect-result', x: 5, y: 6, report: null }), null);
+    assert.notEqual(parseFrameMessage({ ...env, type: 'inspect-result', x: 5, y: 6, report: { ...report, media: { tag: 'img', source: 'file', width: 640, height: 480 } } }), null);
+    assert.equal(parsePageMessage({ ...env, type: 'inspect-result', x: 5, y: 6, report: null }), null);
+  });
+
+  test('a report out of shape or over a cap is dropped whole', () => {
+    for (const bad of [
+      { ...report, computed: [['Not A Prop', 'x']] },
+      { ...report, computed: [['color']] },
+      { ...report, computed: Array.from({ length: 65 }, () => ['color', 'red']) },
+      { ...report, rules: Array.from({ length: 51 }, () => report.rules[0]) },
+      { ...report, rules: [{ ...report.rules[0], matches: 1000 }] },
+      { ...report, rules: [{ ...report.rules[0], src: '' }] },
+      { ...report, ownStyle: 'x'.repeat(4001) },
+      { ...report, layout: { parentDisplay: 'x'.repeat(41), position: 'static' } },
+      { ...report, media: { tag: 'canvas', source: 'file', width: 1, height: 1 } },
+      { ...report, media: { tag: 'img', source: 'ftp', width: 1, height: 1 } },
+    ]) {
+      assert.equal(parseFrameMessage({ ...env, type: 'inspect-result', x: 0, y: 0, report: bad }), null, JSON.stringify(bad).slice(0, 120));
+    }
+  });
+
+  test('inspect-result over the whole-message byte cap is dropped even when every field is within its own cap', () => {
+    // 50 rules of 2,000 characters each pass the field caps and add up to about 100 KB, over 64 KiB.
+    const rules = Array.from({ length: 50 }, () => ({ selectorText: 'h1', declarations: 'x'.repeat(2_000), src: null, matches: 1 }));
+    assert.equal(parseFrameMessage({ ...env, type: 'inspect-result', x: 0, y: 0, report: { ...report, rules } }), null);
+    assert.notEqual(parseFrameMessage({ ...env, type: 'inspect-result', x: 0, y: 0, report: { ...report, rules: rules.slice(0, 20) } }), null);
+  });
+
+  test('preview-style sets plain declarations or clears; never both, never CSS text', () => {
+    assert.notEqual(parsePageMessage({ ...env, type: 'preview-style', decls: [{ prop: 'color', value: 'red' }, { prop: '--gap', value: '12px' }] }), null);
+    assert.notEqual(parsePageMessage({ ...env, type: 'preview-style', clear: true }), null);
+    assert.equal(parseFrameMessage({ ...env, type: 'preview-style', clear: true }), null);
+    for (const bad of [
+      { clear: true, decls: [] },
+      { clear: false },
+      {},
+      { decls: Array.from({ length: 51 }, () => ({ prop: 'color', value: 'red' })) },
+      { decls: [{ prop: 'color; background', value: 'red' }] },
+      { decls: [{ prop: 'Color', value: 'red' }] },
+      { decls: [{ prop: 'color', value: 'red\n}' }] },
+      { decls: [{ prop: 'color', value: 'red\u0085' }] },
+      { decls: [{ prop: 'color', value: 'x'.repeat(2_001) }] },
+    ]) {
+      assert.equal(parsePageMessage({ ...env, type: 'preview-style', ...bad }), null, JSON.stringify(bad).slice(0, 80));
+    }
+  });
+});

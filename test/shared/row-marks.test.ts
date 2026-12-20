@@ -14,7 +14,7 @@ import {
   rowProblemSentence,
   type NormalizeOptions,
 } from '../../src/shared/design-json.ts';
-import { FLOW_NAME_MAX, ROW_COLUMNS_MAX, ROW_SCREENS_MAX, ROW_SCREENS_MIN } from '../../src/shared/limits.ts';
+import { FLOW_NAME_MAX, FLOW_STEPS_MAX, ROW_COLUMNS_MAX, ROW_SCREENS_MAX, ROW_SCREENS_MIN } from '../../src/shared/limits.ts';
 import type { DesignWarning, JsonObject, JsonValue, RowProblem, Screen, Viewport } from '../../src/shared/types.ts';
 
 const OPTS: NormalizeOptions = { fallbackTitle: 'shop', fallbackTime: '2026-01-01T00:00:00.000Z' };
@@ -88,7 +88,7 @@ describe('row warning codes and sentences', () => {
       rowProblemSentence('single-screen', { name: 'The "big" one' }),
       'Row "The \'big\' one" has only one screen, so it shows as a normal screen. Add the other screens or remove the mark.',
     );
-    assert.equal(rowProblemSentence('too-long', {}), 'Row "?" has ? screens. Design Chamber shows the first 12 as the row and the rest as normal screens.');
+    assert.equal(rowProblemSentence('too-long', {}), 'Row "?" has ? screens. Design Chamber shows the first 20 as the row and the rest as normal screens.');
     assert.equal(rowProblemSentence('on-flow', {}), 'Screen "?" is a step of a flow, so its row mark is ignored. A screen can be in a flow or a row, not both.');
   });
 
@@ -100,7 +100,8 @@ describe('row warning codes and sentences', () => {
 
   test('the limits are the flow numbers (decision R5)', () => {
     assert.equal(ROW_SCREENS_MIN, 2);
-    assert.equal(ROW_SCREENS_MAX, 12);
+    assert.equal(ROW_SCREENS_MAX, 20);
+    assert.equal(ROW_SCREENS_MAX, FLOW_STEPS_MAX, 'a row holds as many screens as a flow has steps (Phase 4: both 20)');
     assert.equal(ROW_COLUMNS_MAX, 12);
   });
 });
@@ -225,18 +226,18 @@ describe('normalizeDesign: broken row input degrades with a warning', () => {
     }]);
   });
 
-  test('too-long: 13 members keep the first 12; the 13th is a normal screen in its place', () => {
+  test('too-long: 21 members keep the first 20; the 21st is a normal screen in its place', () => {
     const screens: JsonValue[] = [];
     for (let i = 1; i <= ROW_SCREENS_MAX + 1; i += 1) screens.push(member(`m${i}`, 'Home'));
     screens.push(plain('account'));
     const { design, warnings } = run(screens);
-    assert.deepEqual(design.screens.map((s) => s.id), [...Array.from({ length: 13 }, (_, i) => `m${i + 1}`), 'account']);
+    assert.deepEqual(design.screens.map((s) => s.id), [...Array.from({ length: ROW_SCREENS_MAX + 1 }, (_, i) => `m${i + 1}`), 'account']);
     assert.deepEqual(rows(design.screens), [...times(ROW_SCREENS_MAX, HOME), null, null]);
     assert.deepEqual(warnings, [{
       code: 'row-too-long',
       field: 'screens[0].row',
-      message: 'Row "Home" has 13 screens. Design Chamber shows the first 12 as the row and the rest as normal screens.',
-      data: { screen: 'm1', name: 'Home', count: 13 },
+      message: 'Row "Home" has 21 screens. Design Chamber shows the first 20 as the row and the rest as normal screens.',
+      data: { screen: 'm1', name: 'Home', count: ROW_SCREENS_MAX + 1 },
     }]);
     assert.equal(rowMarkGroups(design.screens)[0]?.members.length, ROW_SCREENS_MAX);
   });
@@ -420,7 +421,7 @@ describe('normalizeDesign: rowColumns (L1)', () => {
     assert.deepEqual(run([plain('a', { rowColumns: 0 }), plain('b', { rowColumns: 3 })]).warnings, []);
     const screens: JsonValue[] = [];
     for (let i = 1; i <= ROW_SCREENS_MAX; i += 1) screens.push(member(`m${i}`, 'Home'));
-    screens.push(member('m13', 'Home', { rowColumns: 99 }));
+    screens.push(member(`m${ROW_SCREENS_MAX + 1}`, 'Home', { rowColumns: 99 }));
     const { design, warnings } = run(screens);
     assert.deepEqual(codes(warnings), ['row-too-long']);
     assert.equal(design.screens[0]?.row?.columns, undefined);

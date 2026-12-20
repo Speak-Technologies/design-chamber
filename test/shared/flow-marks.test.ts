@@ -145,7 +145,7 @@ describe('flow warning codes and sentences', () => {
     );
     assert.equal(
       flowProblemSentence('too-long', {}),
-      'Flow "?" has ? steps. Design Chamber shows the first 12 as the flow and the rest as normal screens.',
+      'Flow "?" has ? steps. Design Chamber shows the first 20 as the flow and the rest as normal screens.',
     );
     assert.equal(
       flowProblemSentence('paused', { name: 'Checkout' }),
@@ -253,19 +253,19 @@ describe('normalizeDesign: broken flow input degrades with a warning', () => {
     assert.equal(warnings.length, 1);
   });
 
-  test('too-long: 13 steps keep the first 12; the 13th is a normal screen in its place', () => {
+  test('too-long: 21 steps keep the first 20; the 21st is a normal screen in its place', () => {
     const screens: JsonValue[] = [];
     for (let i = 1; i <= FLOW_STEPS_MAX + 1; i += 1) screens.push(step(`s${i}`, 'Checkout'));
     screens.push(plain('account'));
     const { design, warnings } = run(screens);
-    assert.deepEqual(design.screens.map((s) => s.id), [...Array.from({ length: 13 }, (_, i) => `s${i + 1}`), 'account']);
+    assert.deepEqual(design.screens.map((s) => s.id), [...Array.from({ length: FLOW_STEPS_MAX + 1 }, (_, i) => `s${i + 1}`), 'account']);
     const mark = { key: 'checkout', name: 'Checkout' };
     assert.deepEqual(marks(design.screens), [...times(FLOW_STEPS_MAX, mark), null, null]);
     assert.deepEqual(only(warnings, 'flow-too-long'), {
       code: 'flow-too-long',
       field: 'screens[0].flow',
-      message: 'Flow "Checkout" has 13 steps. Design Chamber shows the first 12 as the flow and the rest as normal screens.',
-      data: { screen: 's1', name: 'Checkout', count: 13 },
+      message: 'Flow "Checkout" has 21 steps. Design Chamber shows the first 20 as the flow and the rest as normal screens.',
+      data: { screen: 's1', name: 'Checkout', count: FLOW_STEPS_MAX + 1 },
     });
     assert.equal(warnings.length, 1);
     assert.equal(flowGroups(design.screens)[0]?.steps.length, FLOW_STEPS_MAX);
@@ -320,11 +320,11 @@ describe('normalizeDesign: broken flow input degrades with a warning', () => {
     assert.deepEqual(warnings.map((w) => w.data), [{ screen: 'a1', name: 'One' }, { screen: 'b1', name: 'Two' }]);
   });
 
-  test('split: a 13th step after the 12 kept does not count as one in the gap', () => {
+  test('split: a step after the 20 kept does not count as one in the gap', () => {
     const screens: JsonValue[] = [];
     for (let i = 1; i <= FLOW_STEPS_MAX; i += 1) screens.push(step(`s${i}`, 'Checkout'));
     screens.push(plain('account'));
-    screens.push(step('s13', 'Checkout'));
+    screens.push(step(`s${FLOW_STEPS_MAX + 1}`, 'Checkout'));
     const { warnings } = run(screens);
     assert.deepEqual(codes(warnings), ['flow-too-long']);
   });

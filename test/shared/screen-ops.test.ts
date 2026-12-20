@@ -261,7 +261,7 @@ describe('the copy and removal', () => {
 
   test('FLOW_CAP_MESSAGE names the step cap in plain words', () => {
     assert.equal(FLOW_CAP_MESSAGE, `A flow holds up to ${FLOW_STEPS_MAX} steps.`);
-    assert.equal(FLOW_CAP_MESSAGE, 'A flow holds up to 12 steps.');
+    assert.equal(FLOW_CAP_MESSAGE, 'A flow holds up to 20 steps.');
   });
 
   test('duplicateRaw drops the row mark and rowColumns unless keepRow, so only a member\'s copy joins its row (T12)', () => {
@@ -291,7 +291,7 @@ describe('the copy and removal', () => {
 
   test('ROW_CAP_MESSAGE names the member cap in plain words', () => {
     assert.equal(ROW_CAP_MESSAGE, `A row holds up to ${ROW_SCREENS_MAX} screens.`);
-    assert.equal(ROW_CAP_MESSAGE, 'A row holds up to 12 screens.');
+    assert.equal(ROW_CAP_MESSAGE, 'A row holds up to 20 screens.');
   });
 
   test('removeRaw drops every entry carrying a named id (a hidden duplicate must not come back as the screen); the rest stays', () => {

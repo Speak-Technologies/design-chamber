@@ -76,7 +76,65 @@ const lineOf = (entry: HandEdit, quoteMax: number): string => {
       return `- Changed ${bare(entry.what)} in system.json`;
     case 'system-text':
       return `- Edited ${safe(entry.file, HAND_EDIT_QUOTE_MAX)}`;
+    // Phase 4 library and canvas §K: never coordinates; WP-K owns the final wording.
+    case 'layout':
+      return `- ${layoutWords(entry)} on ${bare(entry.wall)} (layout only)`;
+    case 'wall':
+      return `- ${wallWords(entry.action, bare(entry.name), entry.count)}`;
+    case 'note':
+      return `- ${NOTE_VERBS[entry.action]} ${NOTE_NOUNS[entry.noteKind]}${entry.text === '' ? '' : ` ${q(entry.text)}`} on ${bare(entry.wall)}`;
+    case 'size':
+      return entry.action === 'add' ? `- Added the size ${bare(entry.label)} to ${bare(entry.screen)}` : `- Resized ${bare(entry.screen)} to ${bare(entry.label)}`;
+    case 'style':
+      return `- Changed the ${bare(entry.property)} of ${q(entry.element)} on ${onScreen(entry.screen, bare)} from ${q(entry.before)} to ${q(entry.after)}${entry.count > 1 ? ` (${entry.count} elements share it)` : ''}`;
+    case 'element':
+      return `- ${ELEMENT_VERBS[entry.action]} ${q(entry.element)} on ${onScreen(entry.screen, bare)}`;
+    case 'media':
+      return `- Replaced ${q(entry.element)} on ${onScreen(entry.screen, bare)} with ${safe(entry.file, HAND_EDIT_QUOTE_MAX)}`;
+    case 'goto':
+      return entry.target === null
+        ? `- Removed the link from ${q(entry.element)} on ${onScreen(entry.screen, bare)}`
+        : `- Linked ${q(entry.element)} on ${onScreen(entry.screen, bare)} to ${bare(entry.target)}`;
+    case 'replace-text':
+      return `- Replaced ${q(entry.find)} with ${q(entry.replace)} in ${plural(entry.count, 'place')} on ${plural(entry.screens, 'screen')}`;
   }
+};
+
+const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
+const onScreen = (screen: string | null, bare: (text: string) => string): string => (screen === null ? 'the page' : bare(screen));
+
+const layoutWords = (entry: Extract<HandEdit, { kind: 'layout' }>): string => {
+  if (entry.tidied) return 'Tidied up the boards';
+  const parts = [entry.moved > 0 ? `moved ${plural(entry.moved, 'board')}` : '', entry.resized > 0 ? `resized ${plural(entry.resized, 'board')}` : ''].filter((part) => part !== '');
+  const words = parts.length === 0 ? 'arranged the boards' : parts.join(' and ');
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+};
+
+const wallWords = (action: Extract<HandEdit, { kind: 'wall' }>['action'], name: string, count: number): string => {
+  switch (action) {
+    case 'add':
+      return `Added the wall ${name}${count > 0 ? ` with ${plural(count, 'screen')}` : ''}`;
+    case 'rename':
+      return `Renamed a wall to ${name}`;
+    case 'duplicate':
+      return `Duplicated a wall as ${name} with ${plural(count, 'screen')}`;
+    case 'delete':
+      return `Deleted the wall ${name}${count > 0 ? ` and its ${plural(count, 'screen')}` : ''}`;
+    case 'move':
+      return `Moved ${plural(count, 'screen')} to the wall ${name}`;
+  }
+};
+
+const NOTE_VERBS: Readonly<Record<Extract<HandEdit, { kind: 'note' }>['action'], string>> = { add: 'Added', edit: 'Edited', delete: 'Deleted' };
+const NOTE_NOUNS: Readonly<Record<Extract<HandEdit, { kind: 'note' }>['noteKind'], string>> = { note: 'a note', sticky: 'a sticky', section: 'a section', arrow: 'an arrow', link: 'a link card' };
+const ELEMENT_VERBS: Readonly<Record<Extract<HandEdit, { kind: 'element' }>['action'], string>> = {
+  move: 'Moved',
+  resize: 'Resized',
+  group: 'Grouped',
+  ungroup: 'Ungrouped',
+  delete: 'Deleted',
+  lock: 'Locked',
+  unlock: 'Unlocked',
 };
 
 /** The line with the largest quote cap that still fits `HAND_EDIT_LINE_MAX` (cap 0 always fits). */
@@ -110,7 +168,15 @@ const filesOf = (entries: readonly HandEdit[]): string[] => {
                 ? ['system.json']
                 : entry.kind === 'system-text'
                   ? [entry.file]
-                  : [];
+                  : entry.kind === 'layout' || entry.kind === 'note'
+                    ? ['layout.json']
+                    : entry.kind === 'wall'
+                      ? ['layout.json', 'design.json']
+                      : entry.kind === 'size'
+                        ? ['design.json']
+                        : entry.kind === 'style' || entry.kind === 'element' || entry.kind === 'media' || entry.kind === 'goto'
+                          ? [entry.screen === null ? 'index.html' : `screens/${safe(entry.screen, HAND_EDIT_QUOTE_MAX)}.html`]
+                          : [];
     for (const file of named) if (!files.includes(file)) files.push(file);
   }
   return files;

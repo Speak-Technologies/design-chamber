@@ -23,7 +23,17 @@ export type Viewport = {
   width: number;
   /** CSS px, integer `VIEWPORT_HEIGHT_MIN..MAX`. */
   height: number;
+  /** Phase 4 sizes (library and canvas AD-C7); absent = fixed. Older builds ignore it and show a fixed size. */
+  kind?: ViewportKind;
+  /** Only on a print size. */
+  paper?: PaperSize;
+  /** Only on a print size. */
+  orientation?: PaperOrientation;
 };
+
+export type ViewportKind = 'fixed' | 'responsive' | 'print';
+export type PaperSize = 'letter' | 'a4';
+export type PaperOrientation = 'portrait' | 'landscape';
 
 export type Screen = {
   /** `SCREEN_ID_PATTERN`, unique within the design. */
@@ -42,7 +52,39 @@ export type Screen = {
   flow?: FlowMark;
   /** Set only on a member of a valid row group (2..`ROW_SCREENS_MAX` members, a shared viewport, not a direction, not a flow step). */
   row?: RowMark;
+  /** The agent's wall for this screen (library and canvas AD-C4), an `AgentWall` id; absent = the first wall. */
+  wall?: string;
 };
+
+/** A wall the agent names in design.json (AD-C4). `id` follows `SCREEN_ID_PATTERN`; `name` 1..`WALL_NAME_MAX`. */
+export type AgentWall = { id: string; name: string };
+
+/** Sticky colours: names, drawn from host tokens (AD-C6), never a value the agent picks. */
+export type StickyColor = 'yellow' | 'orange' | 'pink' | 'green' | 'blue' | 'purple' | 'gray';
+/** A note's text size (library and canvas D.2). */
+export type NoteSize = 'h1' | 'h2' | 'h3' | 'body';
+
+/**
+ * A note the agent puts on the wall from design.json (AD-C6): `at` a wall point, or `above` a
+ * screen (the board holding it). Absent `at` = placed by the layout rules.
+ */
+export type AgentNote = {
+  id: string;
+  kind: 'note' | 'sticky' | 'section';
+  wall?: string;
+  text: string;
+  at?: { x: number; y: number } | { above: string };
+  color?: StickyColor;
+  size?: NoteSize;
+};
+
+/**
+ * An element as a design frame saw it (Phase 4 library and canvas AD-H1): the path of same-tag element
+ * children from `<body>` (≤ `ELEMENT_DEPTH_MAX` steps), the id (≤ `EDIT_PROBE_ID_MAX`), the raw class
+ * attribute (≤ `ELEMENT_CLASS_MAX`) and the first `ELEMENT_TEXT_HEAD_MAX` normalised characters of its
+ * text. Advisory: the service re-finds it in the file's source scan and refuses any mismatch.
+ */
+export type ElementTarget = { steps: { tag: string; nth: number }[]; id: string | null; className: string; textHead: string };
 
 /** A step's flow: `key` groups steps (`flowKeyOf`), `name` is the flow's title (its first step's spelling). */
 export type FlowMark = { key: string; name: string };
@@ -149,6 +191,10 @@ export type DesignJson = {
    * by the service. Agent-owned; unknown names warn, never create. Absent on old designs.
    */
   folderRequest?: FolderRequest;
+  /** The agent's walls (library and canvas AD-C4); absent = one wall "Main". Absent stays absent. */
+  walls?: AgentWall[];
+  /** The agent's notes on the wall (AD-C6). Absent stays absent. */
+  notes?: AgentNote[];
   comments: Comment[];
 };
 
@@ -169,7 +215,7 @@ export type ServiceOwnedField =
  * rename; `screens` is shared — the service writes it for the user's screen actions and the
  * agent's later write wins (Phase 2 §5.1).
  */
-export type AgentOwnedField = 'title' | 'updated' | 'viewports' | 'screens' | 'designSystem' | 'tweaks' | 'systemChoice' | 'folderRequest';
+export type AgentOwnedField = 'title' | 'updated' | 'viewports' | 'screens' | 'designSystem' | 'tweaks' | 'systemChoice' | 'folderRequest' | 'walls' | 'notes';
 
 /**
  * `.chamber/state.json` — authoritative service-owned fields [§6.3].
@@ -291,7 +337,17 @@ export type HandEdit = HandEditBase & (
   | { kind: 'system-token-remove'; name: string }
   /** `what` names the changed thing, e.g. "the note of --brand-500", ≤ 80 chars. */
   | { kind: 'system-meta'; what: string }
-  | { kind: 'system-text'; file: string });
+  | { kind: 'system-text'; file: string }
+  // Phase 4 library and canvas §F: the free canvas, hand styling, media, links and find. Never coordinates.
+  | { kind: 'layout'; wall: string; moved: number; resized: number; tidied: boolean }
+  | { kind: 'wall'; action: 'add' | 'rename' | 'duplicate' | 'delete' | 'move'; name: string; count: number }
+  | { kind: 'note'; action: 'add' | 'edit' | 'delete'; noteKind: 'note' | 'sticky' | 'section' | 'arrow' | 'link'; text: string; wall: string }
+  | { kind: 'size'; screen: string; action: 'add' | 'change' | 'save-width'; label: string }
+  | { kind: 'style'; screen: string | null; element: string; property: string; before: string; after: string; count: number }
+  | { kind: 'element'; screen: string | null; element: string; action: 'move' | 'resize' | 'group' | 'ungroup' | 'delete' | 'lock' | 'unlock' }
+  | { kind: 'media'; screen: string | null; element: string; file: string }
+  | { kind: 'goto'; screen: string | null; element: string; target: string | null }
+  | { kind: 'replace-text'; find: string; replace: string; count: number; screens: number });
 
 // ---- Settings [§6.5] ----
 
@@ -666,11 +722,15 @@ export type ArtboardCheck = {
   ms: number;
 };
 
+/** What a check report is about: a design kind, or a Phase 4 type that has its own check. */
+export type CheckReportKind = DesignKind | 'data' | 'whiteboard';
+
 /** `<design>/.chamber/check.json` (schema `design-chamber/check@1`). */
 export type CheckReport = {
   version: 1;
   slug: string;
-  kind: DesignKind;
+  /** Widened in Phase 4 (library and canvas A.11 item 4): a new type's report names its type here. Design code only meets `page` and `canvas`. */
+  kind: CheckReportKind;
   createdAt: IsoDate;
   tool: 'cli' | 'service';
   static: { findings: CheckFindingData[] };

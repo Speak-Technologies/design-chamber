@@ -29,6 +29,7 @@ import type {
   CheckFindingData,
   CheckParams,
   CheckReport,
+  CheckReportKind,
   CheckSeverity,
   FlowProblem,
   ProposalPartName,
@@ -827,6 +828,8 @@ const parseKeys = (value: unknown): { design: string; entries: Record<string, st
   return { design: value.design, entries };
 };
 
+const CHECK_REPORT_KINDS: readonly CheckReportKind[] = ['page', 'canvas', 'data', 'whiteboard'];
+
 /**
  * Validate a parsed `check.json`. `null` when the whole file is unusable (not an object, wrong
  * version, bad slug or time, a render part whose state or keys cannot be trusted); inside a
@@ -835,7 +838,10 @@ const parseKeys = (value: unknown): { design: string; entries: Record<string, st
 export const parseCheckReport = (value: unknown): CheckReport | null => {
   if (!isRec(value) || value.version !== 1) return null;
   if (typeof value.slug !== 'string' || !SLUG_PATTERN.test(value.slug)) return null;
-  if (value.kind !== 'page' && value.kind !== 'canvas') return null;
+  // Phase 4 (library and canvas A.11 item 4): a new type's own check names its type here. Design code never
+  // meets these: the registry dispatches a folder to its type before any check is read.
+  const kind = CHECK_REPORT_KINDS.find((one) => one === value.kind);
+  if (kind === undefined) return null;
   if (typeof value.createdAt !== 'string' || !ISO_PATTERN.test(value.createdAt) || Number.isNaN(Date.parse(value.createdAt))) return null;
   if (value.tool !== 'cli' && value.tool !== 'service') return null;
   const staticPart = isRec(value.static) ? parseFindingList(value.static.findings) : [];
@@ -868,7 +874,7 @@ export const parseCheckReport = (value: unknown): CheckReport | null => {
       ...(wall === undefined ? {} : { wall }),
     };
   }
-  return { version: 1, slug: value.slug, kind: value.kind, createdAt: value.createdAt, tool: value.tool, static: { findings: staticPart }, render };
+  return { version: 1, slug: value.slug, kind, createdAt: value.createdAt, tool: value.tool, static: { findings: staticPart }, render };
 };
 
 /** Parse the text of a `check.json`: `null` when over the size cap or not JSON. */

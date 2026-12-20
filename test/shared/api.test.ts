@@ -17,7 +17,8 @@ test('the route table lists every §7 route once, each with an owner lane', () =
   // System builder depth Phase 3 adds two token export and five board comments routes (§13 T19, T20): 102.
   // Native extras adds POST /pages/from-file to WP3 (documentation/specs/native-extras.md §3.3): 103.
   // Phase 3 ways out adds 15 (documentation/specs/phase-3-technical.md §4): 118.
-  assert.equal(ROUTE_KEYS.length, 118);
+  // Phase 4 library and canvas adds 7 (documentation/specs/phase-4-library-and-canvas-technical.md §E): 125.
+  assert.equal(ROUTE_KEYS.length, 125);
   assert.equal(new Set(ROUTE_KEYS).size, ROUTE_KEYS.length);
   for (const key of ROUTE_KEYS) {
     const { method, pattern } = splitRouteKey(key);
@@ -36,7 +37,8 @@ test('Phase 2.5 routes: 38, all owned by P25, each new param named as the spec n
   const sbd = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'SBD');
   const sbd3 = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'SBD3');
   const p3 = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P3');
-  assert.equal(ROUTE_KEYS.length - p25.length - p26.length - up.length - sbd.length - sbd3.length - p3.length, 53, 'no earlier route changed owner (51, plus WP1 DELETE /uploads/:id, plus WP3 POST /pages/from-file)');
+  const p4l = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4L');
+  assert.equal(ROUTE_KEYS.length - p25.length - p26.length - up.length - sbd.length - sbd3.length - p3.length - p4l.length, 53, 'no earlier route changed owner (51, plus WP1 DELETE /uploads/:id, plus WP3 POST /pages/from-file)');
   const params = new Set(p25.flatMap((key) => splitRouteKey(key).pattern.split('/').filter((part) => part.startsWith(':'))));
   assert.deepEqual([...params].sort(), [':eid', ':folderId', ':id', ':proposalId', ':scanId', ':slug', ':ticket', ':undoId', ':vid']);
   for (const key of ['GET /systems/:id/board/chunk', 'GET /systems/:id/living-page/render/chunk'] as const) {
@@ -152,4 +154,21 @@ test('Phase 3 limits: the handoff prompt cap is the SDK attach text cap; job ids
   assert.equal(HANDOFF_PROMPT_MAX, GUEST_ATTACH_TEXT_MAX);
   assert.match('j_abcdefgh', EXPORT_JOB_ID_PATTERN);
   for (const bad of ['j_abc', 'x_abcdefgh', 'j_abcd/efgh', `j_${'a'.repeat(41)}`]) assert.doesNotMatch(bad, EXPORT_JOB_ID_PATTERN, bad);
+});
+
+test('Phase 4 library and canvas routes: 7, owned by P4L, all JSON, params :slug, :vid and :id only', () => {
+  const p4l = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4L');
+  assert.deepEqual([...p4l].sort(), [
+    'GET /designs/:slug/versions/:vid/layout',
+    'GET /systems/:id/code-changed',
+    'GET /systems/:id/files',
+    'GET /systems/:id/review-updates',
+    'POST /artifacts',
+    'POST /systems/:id/review-updates',
+    'POST /systems/:id/review-updates/undo',
+  ]);
+  for (const key of p4l) assert.ok(!RAW_TEXT_ROUTES.has(key), key);
+  const params = new Set(p4l.flatMap((key) => splitRouteKey(key).pattern.split('/').filter((part) => part.startsWith(':'))));
+  assert.deepEqual([...params].sort(), [':id', ':slug', ':vid']);
+  assert.equal(routePath('GET /designs/:slug/versions/:vid/layout', { slug: 'checkout', vid: 'v3' }), '/designs/checkout/versions/v3/layout');
 });

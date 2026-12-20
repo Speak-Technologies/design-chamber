@@ -1,0 +1,130 @@
+// Phase 4 T0 (documentation/specs/phase-4-build-plan.md T0-1, C27): the 7 library and canvas routes are
+// registered as stubs behind the same bearer check and path-parameter gate as every other route, and the
+// nine new hand-edit ops are refused before anything is read. Each package that builds a route moves it to
+// BUILT below and keeps the refusals.
+
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+
+import { ROUTE_KEYS, ROUTE_OWNERS, splitRouteKey, type ApiErrorBody, type RouteKey } from '../../src/shared/api.ts';
+import type { Logger, ServiceContext } from '../../src/service/context.ts';
+import { NOT_BUILT_MESSAGE } from '../../src/service/edits/op-module.ts';
+import { createRouter, createServiceServer, listenLoopback } from '../../src/service/http.ts';
+import { registerArtifactsRoutes } from '../../src/service/routes/artifacts.ts';
+import { registerSystemsRoutes } from '../../src/service/routes/systems.ts';
+import { registerVersionsRoutes } from '../../src/service/routes/versions.ts';
+import { createFakeContext } from '../helpers/fake-context.ts';
+import { useServiceProcess } from '../helpers/service-process.ts';
+import { useTmpRoot } from '../helpers/tmp-root.ts';
+
+const TOKEN = 'p4-stub-routes-token-0123456789';
+const P4L = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4L');
+
+const serve = async (t: TestContext) => {
+  const quiet: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
+  const router = createRouter({ token: TOKEN, log: quiet });
+  const tmp = await useTmpRoot(t, 'dc-p4-stub-');
+  const ctx: ServiceContext = createFakeContext({ root: tmp.root });
+  t.after(() => (ctx as ReturnType<typeof createFakeContext>).dispose());
+  for (const register of [registerArtifactsRoutes, registerVersionsRoutes, registerSystemsRoutes]) register(router, ctx);
+  const server = createServiceServer(router);
+  await listenLoopback(server, 0);
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const { port } = server.address() as AddressInfo;
+  const call = (key: RouteKey, param: (name: string) => string, token: string | null = TOKEN) => {
+    const { method, pattern } = splitRouteKey(key);
+    const url = pattern.replace(/:([A-Za-z]+)/g, (_match, name: string) => param(name));
+    return fetch(`http://127.0.0.1:${port}${url}`, {
+      method,
+      headers: token === null ? {} : { authorization: `Bearer ${token}` },
+      ...(method === 'GET' || method === 'DELETE' ? {} : { body: '{}' }),
+    });
+  };
+  return { router, call };
+};
+
+const SAMPLE: Readonly<Record<string, string>> = { slug: 'checkout', vid: 'v3', id: 'acme' };
+const sample = (name: string): string => SAMPLE[name] ?? 'x';
+
+test('the artifacts, versions and systems route files register all 7 P4L routes', async (t) => {
+  const { router } = await serve(t);
+  assert.equal(P4L.length, 7);
+  const registered = new Set(router.registered());
+  for (const key of P4L) assert.ok(registered.has(key), key);
+});
+
+test('every Phase 4 route refuses a missing or wrong token with 401', async (t) => {
+  const { call } = await serve(t);
+  for (const key of P4L) {
+    for (const token of [null, 'wrong-token']) {
+      const answer = await call(key, sample, token);
+      assert.equal(answer.status, 401, `${key} ${String(token)}`);
+      assert.deepEqual(await answer.json(), { error: 'unauthorized', message: 'This request did not carry the service token.' });
+    }
+  }
+});
+
+test('every Phase 4 route with a path parameter refuses an encoded separator (traversal) with 400', async (t) => {
+  const { call } = await serve(t);
+  const withParams = P4L.filter((key) => key.includes(':'));
+  assert.equal(withParams.length, 6, 'all but POST /artifacts carry a param');
+  for (const key of withParams) {
+    for (const hostile of ['..%2F..%2Fetc', '..%5C..%5Cwindows', 'a%00b']) {
+      const answer = await call(key, () => hostile);
+      assert.equal(answer.status, 400, `${key} ${hostile}`);
+      assert.equal(((await answer.json()) as { error: string }).error, 'bad-path', `${key} ${hostile}`);
+    }
+  }
+});
+
+// Routes a package has built since T0, each with its own tests.
+const BUILT: ReadonlySet<RouteKey> = new Set<RouteKey>([]);
+
+test('every Phase 4 route not built yet answers 500 "Not built yet." with the token', async (t) => {
+  const { call } = await serve(t);
+  for (const key of P4L.filter((route) => !BUILT.has(route))) {
+    const answer = await call(key, sample);
+    assert.equal(answer.status, 500, key);
+    assert.deepEqual(await answer.json(), { error: 'internal', message: 'Not built yet.' }, key);
+  }
+});
+
+// The nine Phase 4 edit ops (library and canvas §F) on the real service process: refused before any file is
+// read or written, so design.json and the screen stay byte for byte as they were.
+const NEW_OPS = ['layout', 'wall', 'size', 'style', 'css', 'element', 'media', 'goto', 'replace-text'] as const;
+
+test('the nine Phase 4 edit ops and a per-wall check answer not built and change nothing', async (t) => {
+  const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'dc-p4-ops-')));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
+  const root = path.join(dir, 'designs');
+  await mkdir(path.join(root, 'demo', 'screens'), { recursive: true });
+  const json = JSON.stringify({ version: 1, kind: 'canvas', title: 'Demo', screens: [{ id: 'home', title: 'Home' }] });
+  await writeFile(path.join(root, 'demo', 'design.json'), json);
+  await writeFile(path.join(root, 'demo', 'screens', 'home.html'), '<h1>Home</h1>');
+  const settings = path.join(dir, 'settings.json');
+  await writeFile(settings, JSON.stringify({ version: 1, root, downloadsDir: path.join(dir, 'downloads') }));
+  const service = await useServiceProcess(t, { DC_SETTINGS_PATH: settings });
+
+  for (const op of NEW_OPS) {
+    const answer = await service.request('/designs/demo/edits', { method: 'POST', body: { op, screen: 'home' } });
+    assert.equal(answer.status, 500, op);
+    assert.deepEqual((await answer.json()) as ApiErrorBody, { error: 'internal', message: NOT_BUILT_MESSAGE }, op);
+    const wrong = await service.request('/designs/demo/edits', { method: 'POST', body: { op, screen: 'home' }, token: 'wrong' });
+    assert.equal(wrong.status, 401, `${op} wrong token`);
+  }
+  // ChecksRunBody.wall (AD-C4) is in the contract; the per-wall run is not built yet, and anything else stays refused.
+  const wallRun = await service.request('/designs/demo/checks/run', { method: 'POST', body: { wall: 'main' } });
+  assert.equal(wallRun.status, 500);
+  assert.deepEqual((await wallRun.json()) as ApiErrorBody, { error: 'internal', message: 'Not built yet.' });
+  for (const body of [{ wall: 3 }, { wall: 'main', extra: 1 }, { other: 'x' }]) {
+    const refused = await service.request('/designs/demo/checks/run', { method: 'POST', body });
+    assert.equal(refused.status, 400, JSON.stringify(body));
+  }
+  assert.equal(await readFile(path.join(root, 'demo', 'design.json'), 'utf8'), json);
+  assert.equal(await readFile(path.join(root, 'demo', 'screens', 'home.html'), 'utf8'), '<h1>Home</h1>');
+  assert.doesNotMatch(service.output(), new RegExp(service.token), 'the token never reaches the log');
+});

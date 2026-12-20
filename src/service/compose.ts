@@ -20,6 +20,7 @@ import { createPace } from './pace.ts';
 import { ensureRenderService } from './render-cache.ts';
 import { ensureLauncherService } from './check/launcher.ts';
 import { ensureChecksService } from './check/service.ts';
+import { registerArtifactsRoutes } from './routes/artifacts.ts';
 import { registerCaptureRoutes } from './routes/capture.ts';
 import { registerChangesRoutes } from './routes/changes.ts';
 import { registerChecksRoutes } from './routes/checks.ts';
@@ -332,6 +333,9 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   registerHandoffRoutes(router, ctx);
   registerReferencesRoutes(router, ctx);
   registerCaptureRoutes(router, ctx);
+  // Phase 4: library and canvas (documentation/specs/phase-4-library-and-canvas-technical.md §E). `POST /artifacts`
+  // is a T0 stub until WP-L1; the layout and system stubs register with their lanes (versions, systems).
+  registerArtifactsRoutes(router, ctx);
 
   let disposed = false;
   return {

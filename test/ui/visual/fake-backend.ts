@@ -714,13 +714,16 @@ export const createFakeBackend = (): FakeBackend => {
     // ---- Phase 2.6 F2: the New dialog's chip, with filing (AD-5). The design is made first; a
     // filing failure answers per-target results and never fails the chip. F1 owns the real route. ----
     'POST /chip': ({ body }) => {
+      // As the real route until Phase 4 WP-L1 widens it: a page or a canvas only.
+      const kind = body.kind;
+      if (kind !== 'page' && kind !== 'canvas') throw new ServiceError('bad-request', 'Say whether the design is a "canvas" or a "page".');
       const title = body.brief.trim() === '' ? 'Untitled design' : body.brief.trim().slice(0, 60);
       const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'design';
       const unique = db.has(slug) ? `${slug}-${(nextId += 1)}` : slug;
-      const design = baseDesign({ kind: body.kind, title, brief: body.brief, projectDirectory: body.projectDirectory ?? null, sessionId: body.sessionId ?? null, preset: body.preset ?? null, created: new Date().toISOString(), updated: new Date().toISOString() });
+      const design = baseDesign({ kind, title, brief: body.brief, projectDirectory: body.projectDirectory ?? null, sessionId: body.sessionId ?? null, preset: body.preset ?? null, created: new Date().toISOString(), updated: new Date().toISOString() });
       db.set(unique, { design, palette: SLATE, thumb: 'pending', written: new Set(), external: [], blocked: [], rev: 1, versions: [], dirty: false });
       emit(unique, 'added');
-      const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${unique}`, title, url: `file:///designs/${unique}`, text: 'Continue this design.', data: { slug: unique, kind: body.kind } };
+      const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${unique}`, title, url: `file:///designs/${unique}`, text: 'Continue this design.', data: { slug: unique, kind } };
       const filing = folderBook.fileDesign(unique, body.filing);
       return filing === undefined ? { slug: unique, chip } : { slug: unique, chip, filing };
     },

@@ -20,7 +20,7 @@ import {
   VIEWPORT_PHONE,
   type NormalizeOptions,
 } from '../../src/shared/design-json.ts';
-import { COMMENTS_MAX } from '../../src/shared/limits.ts';
+import { AGENT_NOTES_MAX, COMMENTS_MAX, FLOW_STEPS_MAX, ROW_SCREENS_MAX, WALLS_MAX } from '../../src/shared/limits.ts';
 import type { JsonObject, ServiceState } from '../../src/shared/types.ts';
 
 const OPTS: NormalizeOptions = { fallbackTitle: 'my-slug', fallbackTime: '2026-01-01T00:00:00.000Z' };
@@ -111,10 +111,10 @@ describe('normalizeDesign — valid input', () => {
 
 describe('normalizeDesign — unknown keys are kept', () => {
   test('top-level unknown keys travel in extra, verbatim', () => {
-    const raw = { ...validCanvas(), $schema: 'design-chamber/design@1', notes: { nested: [1, 2, { deep: true }] }, tags: ['a'] };
+    const raw = { ...validCanvas(), $schema: 'design-chamber/design@1', scratch: { nested: [1, 2, { deep: true }] }, tags: ['a'] };
     const { extra, warnings } = normalizeDesign(raw, OPTS);
     assert.deepEqual(warnings, []);
-    assert.deepEqual(extra, { $schema: 'design-chamber/design@1', notes: { nested: [1, 2, { deep: true }] }, tags: ['a'] });
+    assert.deepEqual(extra, { $schema: 'design-chamber/design@1', scratch: { nested: [1, 2, { deep: true }] }, tags: ['a'] });
   });
 
   test('a "__proto__" key from JSON stays an own data key and does not touch prototypes', () => {
@@ -1060,5 +1060,118 @@ describe('folderRequest (Phase 2.6 AD-16)', () => {
     assert.deepEqual(problemOf({ unknown: [], waiting: true }), { unknown: [], waiting: true });
     assert.deepEqual(problemOf({ unknown: [], waiting: true, reason: 'disk' }), { unknown: [], waiting: true });
     assert.deepEqual(problemOf({ unknown: ['Q4'], reason: 'write' }), { unknown: ['Q4'] });
+  });
+});
+
+// Phase 4 T0 (documentation/specs/phase-4-build-plan.md T0-1; library and canvas §C, §D): rows and flows hold
+// 20, and design.json gains `walls`, `notes`, `screens[].wall` and viewport `kind/paper/orientation`. Absent
+// stays absent, so every design written before reads exactly as it did.
+describe('Phase 4 design.json fields', () => {
+  const laptop = { id: 'laptop', label: 'Laptop', width: 1280, height: 800 };
+  const many = (count: number, mark: 'row' | 'flow'): JsonObject[] => Array.from({ length: count }, (_, n) => ({ id: `s${n + 1}`, title: `S${n + 1}`, [mark]: 'Home' }));
+  const canvas = (extra: JsonObject): JsonObject => ({ version: 1, kind: 'canvas', title: 'T', viewports: [laptop], screens: [{ id: 'home', title: 'Home' }], ...extra });
+
+  test('a row of 20 and a flow of 20 are whole, with no warning', () => {
+    assert.equal(ROW_SCREENS_MAX, 20);
+    assert.equal(FLOW_STEPS_MAX, 20);
+    for (const mark of ['row', 'flow'] as const) {
+      const { design, warnings } = normalizeDesign(canvas({ screens: many(20, mark) }), OPTS);
+      assert.deepEqual(warnings, [], mark);
+      assert.equal(design.screens.filter((screen) => (mark === 'row' ? screen.row : screen.flow) !== undefined).length, 20, mark);
+    }
+  });
+
+  test('the 21st screen of a row or flow is a normal screen, with the too-long warning', () => {
+    for (const mark of ['row', 'flow'] as const) {
+      const { design, warnings } = normalizeDesign(canvas({ screens: many(21, mark) }), OPTS);
+      assert.deepEqual(warnings.map((warning) => warning.code), [`${mark}-too-long`], mark);
+      assert.equal(warnings[0]?.message, mark === 'row'
+        ? 'Row "Home" has 21 screens. Design Chamber shows the first 20 as the row and the rest as normal screens.'
+        : 'Flow "Home" has 21 steps. Design Chamber shows the first 20 as the flow and the rest as normal screens.');
+      const last = design.screens[20];
+      assert.equal(last?.id, 's21');
+      assert.equal(mark === 'row' ? last?.row : last?.flow, undefined, `${mark}: the 21st screen is a normal one`);
+    }
+  });
+
+  test('a design without the new keys normalises with none of them: absent stays absent', () => {
+    for (const raw of [validCanvas(), { ...validCanvas(), kind: 'page', screens: [] }, { version: 1, kind: 'artifact', title: 'Old' }]) {
+      const { design, warnings } = normalizeDesign(raw, OPTS);
+      assert.ok(!('walls' in design) && !('notes' in design), 'no walls or notes key');
+      for (const viewport of design.viewports) assert.deepEqual(Object.keys(viewport).sort(), ['height', 'id', 'label', 'width']);
+      for (const screen of design.screens) assert.ok(!('wall' in screen), screen.id);
+      assert.ok(!warnings.some((warning) => /wall|note|viewport-(kind|paper|orientation)/.test(warning.code)), JSON.stringify(warnings));
+    }
+  });
+
+  test('walls, notes, a screen wall and a print viewport round-trip through serializeJson', () => {
+    const raw = canvas({
+      viewports: [laptop, { id: 'letter', label: 'Letter', width: 816, height: 1056, kind: 'print', paper: 'letter', orientation: 'portrait' }, { id: 'fluid', label: 'Fluid', width: 1024, height: 768, kind: 'responsive' }],
+      screens: [{ id: 'home', title: 'Home' }, { id: 'menu', title: 'Menu', wall: 'print' }],
+      walls: [{ id: 'main', name: 'Main' }, { id: 'print', name: 'Print' }],
+      notes: [
+        { id: 'n1', kind: 'sticky', text: 'Check the copy\nwith legal', wall: 'main', at: { x: 10, y: -20 }, color: 'pink' },
+        { id: 'n2', kind: 'section', text: 'Onboarding', at: { above: 'home' }, size: 'h2' },
+        { id: 'n3', kind: 'note', text: 'Plain note' },
+      ],
+    });
+    const first = normalizeDesign(raw, OPTS);
+    assert.deepEqual(first.warnings, []);
+    assert.deepEqual(first.design.walls, raw.walls);
+    assert.deepEqual(first.design.notes, raw.notes);
+    assert.equal(first.design.screens[1]?.wall, 'print');
+    assert.deepEqual(first.design.viewports[1], raw.viewports && (raw.viewports as JsonObject[])[1]);
+    assert.equal(first.design.viewports[2]?.kind, 'responsive');
+    const again = normalizeDesign(JSON.parse(serializeJson(first.design as unknown as JsonObject)), OPTS);
+    assert.deepEqual(again.design, first.design);
+    assert.deepEqual(again.warnings, []);
+  });
+
+  test('bad new fields are dropped with a warning each, never fatal', () => {
+    const { design, warnings } = normalizeDesign(
+      canvas({
+        viewports: [{ ...laptop, kind: 'tv', paper: 'a4', orientation: 'sideways' }],
+        screens: [{ id: 'home', title: 'Home', wall: 'Not a wall!' }],
+        walls: [{ id: 'main', name: 'Main' }, { id: 'main', name: 'Again' }, { id: 'BAD', name: 'x' }],
+        notes: [{ id: 'n1', kind: 'sticky', text: 'Hi', color: 'teal', size: 'h9', at: { x: 1e9, y: 0 }, wall: 'BAD WALL' }, { id: 'n1', kind: 'note', text: 'dup' }, { id: 'n2', kind: 'poster', text: 'x' }],
+      }),
+      OPTS,
+    );
+    assert.deepEqual(warnings.map((warning) => warning.code).sort(), [
+      'duplicate-note',
+      'duplicate-wall',
+      'invalid-note',
+      'invalid-note-at',
+      'invalid-note-color',
+      'invalid-note-size',
+      'invalid-note-wall',
+      'invalid-screen-wall',
+      'invalid-viewport-kind',
+      'invalid-viewport-orientation',
+      'invalid-viewport-paper',
+      'invalid-wall',
+    ]);
+    assert.deepEqual(design.walls, [{ id: 'main', name: 'Main' }]);
+    assert.deepEqual(design.notes, [{ id: 'n1', kind: 'sticky', text: 'Hi' }]);
+    assert.deepEqual(design.viewports[0], laptop);
+    assert.ok(!('wall' in (design.screens[0] ?? {})));
+  });
+
+  test('walls and notes that are not lists are ignored with one warning each; past the caps the rest are not shown', () => {
+    const notLists = normalizeDesign(canvas({ walls: { main: 1 }, notes: 'hello' }), OPTS);
+    assert.deepEqual(notLists.warnings.map((warning) => warning.code), ['invalid-walls', 'invalid-notes']);
+    assert.ok(!('walls' in notLists.design) && !('notes' in notLists.design));
+    const walls = Array.from({ length: WALLS_MAX + 1 }, (_, n) => ({ id: `w${n}`, name: `W${n}` }));
+    const notes = Array.from({ length: AGENT_NOTES_MAX + 1 }, (_, n) => ({ id: `n${n}`, kind: 'note', text: 'x' }));
+    const capped = normalizeDesign(canvas({ walls, notes }), OPTS);
+    assert.deepEqual(capped.warnings.map((warning) => warning.code), ['too-many-walls', 'too-many-notes']);
+    assert.equal(capped.design.walls?.length, WALLS_MAX);
+    assert.equal(capped.design.notes?.length, AGENT_NOTES_MAX);
+  });
+
+  test('walls and notes are agent-owned and sit before comments in the canonical order', () => {
+    const { design } = normalizeDesign(canvas({ notes: [{ id: 'n1', kind: 'note', text: 'x' }], walls: [{ id: 'main', name: 'Main' }] }), OPTS);
+    const keys = Object.keys(design);
+    assert.ok(keys.indexOf('walls') < keys.indexOf('notes') && keys.indexOf('notes') < keys.indexOf('comments'), keys.join(','));
   });
 });

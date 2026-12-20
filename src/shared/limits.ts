@@ -386,14 +386,15 @@ export const DIRECTION_NAME_MAX = 40;
 export const FLOW_NAME_MAX = 40;
 /** Steps in one flow row: fewer is a normal row, more and the rest show as normal rows (flow rows §1.3). */
 export const FLOW_STEPS_MIN = 2;
-export const FLOW_STEPS_MAX = 12;
+/** Raised from 12 in Phase 4 (library and canvas §G); rows follow (decision R5). */
+export const FLOW_STEPS_MAX = 20;
 /**
  * Screens in one row group (row marks §1.3): fewer is a normal row, more and the rest show as
  * normal rows. Equal to the flow numbers by decision R5, separate so one can change alone. The
  * name length is `FLOW_NAME_MAX` (one parser for both marks).
  */
 export const ROW_SCREENS_MIN = 2;
-export const ROW_SCREENS_MAX = 12;
+export const ROW_SCREENS_MAX = 20;
 /** The largest `rowColumns` (screens per line on the page) a row group accepts (row marks §1.3, L1). */
 export const ROW_COLUMNS_MAX = 12;
 
@@ -798,3 +799,116 @@ export const PRESENT_SWIPE_MAX_MS = 600;
 export const PRESENT_ACTIVITY_THROTTLE_MS = 250;
 /** A typed screen number clears after this. */
 export const PRESENT_DIGITS_MS = 1_500;
+
+// ---- Phase 4: library and canvas (documentation/specs/phase-4-library-and-canvas-technical.md §G) ----
+// Not here yet, by the build plan (documentation/specs/phase-4-build-plan.md): `SCREENS_MAX` stays 40
+// until walls ship (C7, T0-5), the design-system file limits and groups move with S-E (C9, T0-5), and
+// `INSPECT_PROPS` lands with the properties panel's property list (WP-C5a).
+
+/** A new type's id in `artifact.json` (§A.2). */
+export const ARTIFACT_TYPE_PATTERN = /^[a-z][a-z0-9-]{1,23}$/;
+/** `artifact.json`, `.chamber/artifact-state.json`, one typed comment anchor, and a type's summary read. */
+export const ARTIFACT_JSON_MAX_BYTES = 65_536;
+export const ARTIFACT_STATE_MAX_BYTES = 1_048_576;
+export const ARTIFACT_ANCHOR_MAX_BYTES = 4_096;
+export const ARTIFACT_SUMMARY_READ_BYTES = 1_048_576;
+/** Entries kept in the library's Opened list (view state). */
+export const OPENED_MAX = 1_000;
+/** Screens shown on one wall; past it a screen is not shown there (`wall-full`). */
+export const SCREENS_PER_WALL_MAX = 40;
+/** Walls per canvas, and a wall name's length (flow-name character rules). */
+export const WALLS_MAX = 20;
+export const WALL_NAME_MAX = FLOW_NAME_MAX;
+/** Everything placed on all walls of one canvas: artboards, notes, stickies, sections, arrows, link cards. */
+export const BOARDS_MAX = 3_000;
+/** Notes the agent may put in design.json, and link cards in layout.json. */
+export const AGENT_NOTES_MAX = 200;
+export const LINK_CARDS_MAX = 50;
+/** Text lengths of a note, a sticky, a section title and an arrow label. */
+export const NOTE_TEXT_MAX = 2_000;
+export const STICKY_TEXT_MAX = 500;
+export const SECTION_TITLE_MAX = 120;
+export const ARROW_LABEL_MAX = 120;
+/** Board groups and element locks in layout.json. */
+export const BOARD_GROUPS_MAX = 200;
+export const ELEMENT_LOCKS_MAX = 500;
+/** layout.json on disk. */
+export const LAYOUT_JSON_MAX_BYTES = 2 * 1024 * 1024;
+/** Every placed coordinate stays within this many px of the origin, each way. */
+export const WORLD_HALF = 100_000;
+/** px between an agent note placed `above` a screen and that screen's board. */
+export const NOTE_ABOVE_GAP = 24;
+/** Alt+arrow nudges within this time become one layout write. */
+export const NUDGE_COMMIT_MS = 400;
+/** A responsive board's width range, and how close to a design width it snaps. */
+export const RESPONSIVE_WIDTH_MIN = 320;
+export const RESPONSIVE_WIDTH_MAX = 1_920;
+export const RESPONSIVE_SNAP_PX = 12;
+/** Pages of a print size drawn on the wall. */
+export const PRINT_WALL_PAGES_MAX = 20;
+/** Steps of an `ElementTarget` path from `<body>`, its class attribute and its text head (AD-H1). */
+export const ELEMENT_DEPTH_MAX = 64;
+export const ELEMENT_CLASS_MAX = 200;
+export const ELEMENT_TEXT_HEAD_MAX = 80;
+/** What an `inspect-result` may carry. */
+export const INSPECT_RULES_MAX = 50;
+export const INSPECT_RULE_TEXT_MAX = 2_000;
+export const INSPECT_MESSAGE_MAX_BYTES = 65_536;
+/** Computed properties one `inspect-result` lists (the panel's list is about 45), each value, and the own `style` text (AD-H3). */
+export const INSPECT_COMPUTED_MAX = 64;
+export const INSPECT_VALUE_MAX = 200;
+export const INSPECT_OWN_STYLE_MAX = 4_000;
+/** A matched rule's selector text, and the most a rule's `matches` count says. */
+export const INSPECT_SELECTOR_MAX = 300;
+export const INSPECT_MATCHES_MAX = 999;
+/** Declarations one `preview-style` message sets (J.1). */
+export const PREVIEW_STYLE_DECLS_MAX = 50;
+/** A CSS property name a bridge message may carry: a standard name or a custom property. */
+export const CSS_PROPERTY_PATTERN = /^(?:--[A-Za-z0-9_-]{1,62}|-?[a-z][a-z0-9-]{0,62})$/;
+/** Elements listed in the Layers panel. */
+export const LAYERS_NODES_MAX = 5_000;
+/** Hand styling: one CSS value, the declarations in one edit, and the Code panel's text. */
+export const CSS_VALUE_MAX = 2_000;
+export const CSS_DECLARATIONS_MAX = 200;
+export const CSS_EDIT_TEXT_MAX = 20_000;
+/** Matches one find counts. */
+export const FIND_MATCHES_MAX = 2_000;
+/** Media a user puts into a design: a picture, a video, all media together, and the picture bounds. */
+export const DESIGN_PICTURE_BYTES_MAX = 10 * 1024 * 1024;
+export const DESIGN_VIDEO_BYTES_MAX = 32 * 1024 * 1024;
+export const DESIGN_MEDIA_BYTES_MAX = 200 * 1024 * 1024;
+export const MEDIA_PIXELS_MAX = 64_000_000;
+export const MEDIA_SIDE_MAX = 16_384;
+/** Review updates: rows listed, and designs updated in one batch. */
+export const REVIEW_UPDATES_ROWS = 60;
+export const REVIEW_UPDATES_APPLY_MAX = 200;
+/**
+ * `dist/panel/main.js` in bytes (build plan C11). A drift alarm, not a host limit: raised only by the
+ * main agent with the measured size in the PR text.
+ */
+export const PANEL_BUNDLE_MAX_BYTES = 2_000_000;
+
+// ---- end Phase 4: library and canvas ----
+
+// ---- Agent look (documentation/specs/phase-4-agent-playbook.md C.3) ----
+
+/** Targets in one `dc look` call, and pictures it answers across all of them. */
+export const LOOK_TARGETS_MAX = 4;
+export const LOOK_PICTURES_MAX = 12;
+/** A picture's longest side; above it a model downscales, so a look tiles instead. */
+export const LOOK_SIDE_MAX = 1_600;
+/** Below half size text stops being readable: split rather than shrink. */
+export const LOOK_SCALE_MIN = 0.5;
+/** Tiles per target. */
+export const LOOK_TILES_MAX = 6;
+/** Animation frames per target, each at 0 to `LOOK_FRAME_AT_MAX_MS`. */
+export const LOOK_FRAMES_MAX = 6;
+export const LOOK_FRAME_AT_MAX_MS = 10_000;
+/** A selector a look names (the check's own cap). */
+export const LOOK_SELECTOR_MAX = CHECK_SELECTOR_MAX;
+/** One look run, under the tool's `CHECK_TOOL_TIMEOUT_MS`. */
+export const LOOK_RUN_BUDGET_MS = 60_000;
+/** Look runs kept; older ones are pruned after `CHECK_RUN_KEEP_MS`. */
+export const LOOK_RUNS_KEPT = 3;
+
+// ---- end Agent look ----

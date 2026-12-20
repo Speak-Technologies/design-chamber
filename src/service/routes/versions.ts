@@ -8,6 +8,7 @@ import type {
   TurnSnapshotBody,
   TurnSnapshotResponse,
   VersionDiffResponse,
+  VersionLayoutResponse,
   VersionListResponse,
 } from '../../shared/api.ts';
 import { ApiError, type Router } from '../http.ts';
@@ -74,4 +75,10 @@ export function registerVersionsRoutes(router: Router, ctx: ServiceContext): voi
   router.on('POST /designs/:slug/versions/:vid/restore', async ({ params }): Promise<RestoreVersionResponse> =>
     ensureVersionsService(ctx).restore(params.slug, parseVid(params.vid)),
   );
+
+  // Phase 4 T0 stub (library and canvas §E row 2): an old version's layout. WP-C1a builds it (the version read
+  // through the versions service, `layout.json` parsed with `parseLayout`); nothing is read until then.
+  router.on('GET /designs/:slug/versions/:vid/layout', async (): Promise<VersionLayoutResponse> => {
+    throw new ApiError('internal', 'Not built yet.');
+  });
 }

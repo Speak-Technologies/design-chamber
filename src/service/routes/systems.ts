@@ -7,13 +7,18 @@
 // and the committed page's state (T14); the Embed fonts switch regenerates the staged page.
 
 import type {
+  CodeChangedResponse,
   CreateSystemBody,
   CreateSystemResponse,
   DeleteSystemResponse,
   LivingPageResponse,
   PatchSystemBody,
   PatchSystemResponse,
+  ReviewUpdatesResponse,
+  ReviewUpdatesUndoResponse,
+  ReviewUpdatesView,
   RouteKey,
+  SystemFilesView,
   SystemListResponse,
 } from '../../shared/api.ts';
 import { PRESET_ID_PATTERN, SCAN_ID_PATTERN, SESSION_ID_MAX, SYSTEMS_MAX } from '../../shared/limits.ts';
@@ -115,6 +120,8 @@ export const validatePatchSystem = (body: unknown): PatchSystemBody => {
  * - 'PATCH /systems/:id'
  * - 'DELETE /systems/:id'
  * - 'GET /systems/:id/living-page'
+ * - 'GET /systems/:id/review-updates', 'POST /systems/:id/review-updates', 'POST /systems/:id/review-updates/undo',
+ *   'GET /systems/:id/files', 'GET /systems/:id/code-changed' (Phase 4 T0 stubs)
  *
  * The store is reached on the first request, never at registration.
  */
@@ -147,4 +154,16 @@ export function registerSystemsRoutes(router: Router, ctx: ServiceContext): void
   router.on('DELETE /systems/:id', async ({ params }): Promise<DeleteSystemResponse> => ensureSystemStore(ctx).trash(params.id));
 
   router.on('GET /systems/:id/living-page', async ({ params }): Promise<LivingPageResponse> => livingPageState(ctx, params.id));
+
+  // Phase 4 T0 stubs (library and canvas §E rows 3 to 7): Review updates (WP-S-C), Files (WP-S-F) and Code
+  // changed (WP-S-B) answer "Not built yet." until their packages build them; nothing is read until then.
+  router.on('GET /systems/:id/review-updates', async (): Promise<ReviewUpdatesView> => notBuilt());
+  router.on('POST /systems/:id/review-updates', async (): Promise<ReviewUpdatesResponse> => notBuilt());
+  router.on('POST /systems/:id/review-updates/undo', async (): Promise<ReviewUpdatesUndoResponse> => notBuilt());
+  router.on('GET /systems/:id/files', async (): Promise<SystemFilesView> => notBuilt());
+  router.on('GET /systems/:id/code-changed', async (): Promise<CodeChangedResponse> => notBuilt());
 }
+
+const notBuilt = (): never => {
+  throw new ApiError('internal', 'Not built yet.');
+};

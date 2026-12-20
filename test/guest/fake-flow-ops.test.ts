@@ -42,7 +42,7 @@ test("fake duplicate: a step's copy is the next step; a plain screen's copy has 
   assert.deepEqual(ids(), ['cart:Checkout', 'cart-copy:Checkout', 'shipping:Checkout', 'account:', 'account-copy:']);
 });
 
-test('fake duplicate: at 12 steps the cap sentence, nothing changed', async () => {
+test('fake duplicate: at the cap (20 steps) the cap sentence, nothing changed', async () => {
   const { client, ids } = rigWith(Array.from({ length: FLOW_STEPS_MAX }, (_, n) => step(`s${n + 1}`)));
   const before = ids();
   await assert.rejects(duplicate(client, 's1'), (error: unknown) => error instanceof Error && error.message === FLOW_CAP_MESSAGE);

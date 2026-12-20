@@ -7,7 +7,7 @@
 // a 6-step phone flow at rail 320 (Fit shows all six numbers), Move down and Undo (a plain screen below), the drag of the whole
 // flow by its first label (page only), Duplicate a step (it joins as the next step), Move to trash a step (the rest renumber) and
 // Undo, a second flow trashed down to one step (a normal row, the band's sentence), a paused flow (a step with directions: rows and
-// the muted line, Keep brings the flow back), a 12-step flow (Fit shows every step, Duplicate off with the cap reason), and a
+// the muted line, Keep brings the flow back), a full 20-step flow (Fit shows every step, Duplicate off with the cap reason), and a
 // direction row's comment made at another size (picking it switches that row's Show at).
 // DC_FLOWS_ONLY=<tag regex> limits the variants while iterating.
 
@@ -316,36 +316,36 @@ export const run = async (helpers) => {
     check((await stepNames()).startsWith('Step 1 of 4, Home|Step 2 of 4, Pricing'), `${tag}: Pricing is step 2 again`);
     await p.shot(`${tag}-14-kept`);
 
-    // 15. twelve steps: Fit shows every one, Duplicate is off with the cap reason
-    const more = Array.from({ length: 8 }, (_, n) => `{ id: 'step-${n + 5}', title: 'Step ${n + 5}' }`).join(', ');
-    await p.guest(`win.__dcFake.addFlow(${q(SLUG)}, 'Subscribe', [${more}], 8)`);
-    await checkSoon(async () => (await title()) === 'Subscribe · 12 steps', `${tag}: twelve steps (${await title()})`);
+    // 15. a full flow (20 steps, FLOW_STEPS_MAX): Fit shows every one, Duplicate is off with the cap reason
+    const more = Array.from({ length: 16 }, (_, n) => `{ id: 'step-${n + 5}', title: 'Step ${n + 5}' }`).join(', ');
+    await p.guest(`win.__dcFake.addFlow(${q(SLUG)}, 'Subscribe', [${more}], 16)`);
+    await checkSoon(async () => (await title()) === 'Subscribe · 20 steps', `${tag}: twenty steps (${await title()})`);
     await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
     await p.settle(600);
-    // 12 laptop steps are 16,416 px wide. The page fits them; the rail would need about 1.7 % at 320 px, under the camera's 5 %
+    // 20 laptop steps are about 27,400 px wide. The page fits them; the rail would need about 1 % at 320 px, under the camera's 5 %
     // floor (CAMERA_SCALE_MIN), so Fit stops at 5 % with the middle of the wall in view.
     if (!rail) {
-      for (const id of ['home', 'step-12']) check(await inWall(board(id)), `${tag}: ${id} is on the wall after Fit`);
+      for (const id of ['home', 'step-20']) check(await inWall(board(id)), `${tag}: ${id} is on the wall after Fit`);
       check(await inWall(FLOW_HEAD), `${tag}: the header still shows at Fit on the page`);
     } else {
       check((await text('.dc-zoom-label')) === '5%', `${tag}: Fit goes as far out as the camera allows (${await text('.dc-zoom-label')})`);
     }
     const longArrows = await p.guest(`const a = [...doc.querySelectorAll('.dc-flow-arrow')]; return { total: a.length, shown: a.filter((n) => !n.hidden).length }`);
-    check(longArrows.total === 11, `${tag}: eleven gaps, eleven chevrons made (${JSON.stringify(longArrows)})`);
+    check(longArrows.total === 19, `${tag}: nineteen gaps, nineteen chevrons made (${JSON.stringify(longArrows)})`);
     if (rail) check(longArrows.shown === 0, `${tag}: zoomed out on the rail, the chevrons give way (${longArrows.shown} shown)`);
     check(await noOverflow(), `${tag}: no horizontal overflow`);
-    await p.shot(`${tag}-15-twelve`);
+    await p.shot(`${tag}-15-full`);
     // Any step on screen says the same: the flow is full.
     const onScreen = await p.guest(`const w = doc.querySelector('.dc-wall').getBoundingClientRect(); const b = [...doc.querySelectorAll('.dc-label-menu[aria-label^="Actions for Step "]')].find((n) => { const r = n.getBoundingClientRect(); return !n.hidden && r.width > 0 && r.left >= w.left && r.right <= w.right && r.top >= w.top && r.bottom <= w.bottom; }); return b?.getAttribute('aria-label') ?? null`);
     check(onScreen !== null, `${tag}: a step's ⋯ is on screen (${onScreen})`);
     await p.click(`.dc-label-menu[aria-label=${q(onScreen ?? '')}]`);
     await p.waitFor(`return !!doc.querySelector(${q(MENU)})`, 'a step menu');
-    check((await reasonOf('duplicate')) === 'A flow holds up to 12 steps.', `${tag}: Duplicate is off with "A flow holds up to 12 steps." (${await reasonOf('duplicate')})`);
+    check((await reasonOf('duplicate')) === 'A flow holds up to 20 steps.', `${tag}: Duplicate is off with "A flow holds up to 20 steps." (${await reasonOf('duplicate')})`);
     await p.shot(`${tag}-15-cap`);
     await closeMenu();
 
     // 16. a direction row's comment made at another size: picking it switches that row's Show at (the flow kind is covered in 5).
-    // Home is a step of the 12-step flow, so giving it directions pauses the flow and Home draws as a direction row.
+    // Home is a step of the 20-step flow, so giving it directions pauses the flow and Home draws as a direction row.
     await p.guest(`win.__dcFake.addDirections(${q(SLUG)}, 'home', 2, 2)`);
     await checkSoon(async () => (await p.guest(`return doc.querySelectorAll('${DIR_HEAD}').length`)) >= 1, `${tag}: Home's direction row appears`);
     // Open the drawer, take the Sent tab and pick the comment; every press is guarded by presence and the whole thing retried,

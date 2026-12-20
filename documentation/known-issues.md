@@ -223,3 +223,19 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Who:** the OpenChamber user on a phone · **Seen:** visible · **Happens:** opening References on the phone · common there · **Effect:** cosmetic only
 **Fix prompt:**
 > Find the element that paints the strip in the References sheet at phone 390 (`node test/ui/visual/shoot.mjs '^references$' --out <scratch>` and look at the phone shots), remove or clip its shadow, and add a pixel check to the references scenario.
+
+### KI-65: An older Design Chamber does not list Data or Whiteboard items
+🟣 Minor · found 2026-12-20 · `src/shared/artifact-types.ts` (`classifyFolder`, `artifact.json`) · owner: deliberate, no fix planned
+**What:** An older Design Chamber does not list Data or Whiteboard items at all; they are untouched and come back after updating. A build from before Phase 4 only reads folders with a design marker (`design.json`, `index.html`, `screens/` or `.chamber/state.json`), and a new type's folder has none of them, so it is never read, reconciled or rewritten there.
+**Who:** a user who downgrades the extension, or opens the same Designs folder from an older install · **Seen:** visible: the items are missing from the library
+**Happens:** downgrade or mixed versions only · rare · **Effect:** the items are hidden until the user updates again; nothing is lost
+**Why not fixed now:** an older build can't know a type it never had; keeping the new types invisible to it is what keeps them safe (library and canvas spec §A.1, §A.5).
+**Fix prompt:** none. Update again; every item reads as before.
+
+### KI-66: An older Design Chamber shows rows and flows of up to 12 and ignores the arrangement
+🟣 Minor · found 2026-12-20 · `src/shared/design-json.ts` (`ROW_SCREENS_MAX`, `FLOW_STEPS_MAX`), `src/shared/limits.ts` · owner: deliberate, no fix planned
+**What:** An older Design Chamber shows a canvas in the agent's layout, and rows and flows of up to 12. Your arrangement and longer rows are kept and come back after updating. This build holds 20 screens in a row or a flow; a build from before Phase 4 shows the first 12 as the row or flow and the rest as normal screens, with its existing warning. It also keeps `walls` and `notes` in design.json as keys it does not know, and ignores a screen's `wall` and a viewport's `kind`, `paper` and `orientation`, all of which stay on disk.
+**Who:** a user who downgrades the extension, or opens the same Designs folder from an older install, after an agent made a longer row or flow or arranged the canvas · **Seen:** visible: the wall looks different and a row or flow is cut at 12
+**Happens:** downgrade or mixed versions only · rare · **Effect:** a different wall on the older build only; the marks and the arrangement are kept (normalising happens in memory, and screen actions move the raw entries as they are), so the full rows and the arrangement return after updating
+**Why not fixed now:** an older build can't know limits or fields it never had; every addition is readable by it (library and canvas spec §D.3).
+**Fix prompt:** none. Update again; the canvas reads as before.

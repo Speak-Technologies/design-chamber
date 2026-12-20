@@ -19,10 +19,24 @@ import {
   BRIDGE_TAG_MAX,
   BRIDGE_TITLE_MAX,
   BRIDGE_URL_MAX,
+  CSS_PROPERTY_PATTERN,
+  CSS_VALUE_MAX,
   EDIT_PROBE_ID_MAX,
   EDIT_PROBE_SCAN_MAX,
+  ELEMENT_CLASS_MAX,
+  ELEMENT_DEPTH_MAX,
+  ELEMENT_TEXT_HEAD_MAX,
+  INSPECT_COMPUTED_MAX,
+  INSPECT_MATCHES_MAX,
+  INSPECT_MESSAGE_MAX_BYTES,
+  INSPECT_OWN_STYLE_MAX,
+  INSPECT_RULE_TEXT_MAX,
+  INSPECT_RULES_MAX,
+  INSPECT_SELECTOR_MAX,
+  INSPECT_VALUE_MAX,
   PAGE_STATE_BATCH_MAX_CHARS,
   PAGE_STATE_CHANGES_MAX,
+  PREVIEW_STYLE_DECLS_MAX,
   TEXT_EDIT_MAX,
   TOKEN_PREVIEW_NAME_PATTERN,
   TOKEN_PREVIEW_VALUE_PATTERN,
@@ -30,7 +44,7 @@ import {
 } from './limits.ts';
 import { isBoardEntryKey } from './system-board.ts';
 import { isBalancedQuotes } from './tokens-css.ts';
-import type { Rect } from './types.ts';
+import type { ElementTarget, Rect } from './types.ts';
 
 export const BRIDGE_PROTOCOL_VERSION = 1;
 
@@ -97,7 +111,17 @@ export type PageToFrameMessage =
   /** The tweak preview: inline custom properties on `<html>`; `vars: []` clears it (Phase 2 §4.4). */
   | (Envelope<'set-tokens'> & { vars: TokenVar[] })
   /** Another frame's saved page data; updates the stand-in's map, never posts back (Phase 2 §8.3). */
-  | (Envelope<'storage-sync'> & { clear: boolean; changes: StorageChange[] });
+  | (Envelope<'storage-sync'> & { clear: boolean; changes: StorageChange[] })
+  /** Phase 4 (library and canvas AD-H3): frame-px point; the bridge answers `inspect-result`. */
+  | (Envelope<'inspect'> & { x: number; y: number })
+  /**
+   * Phase 4 (AD-H4): a live preview on the selected element's inline style, or `clear` to drop it. The page
+   * runs `parseDeclarations` before sending; the bridge only sets properties, it never parses CSS text.
+   */
+  | (Envelope<'preview-style'> & ({ decls: StyleDecl[] } | { clear: true }));
+
+/** One property of a style preview: a CSS property name and a value without control characters. */
+export type StyleDecl = { prop: string; value: string };
 
 // ---- Frame → page ----
 
@@ -137,6 +161,24 @@ export type EditProbe = {
   rect: Rect;
 };
 
+/** A style rule that applies to the inspected element (AD-H3). `src` is the owning sheet's `data-dc-src`, null for this screen's own `<style>`. */
+export type InspectRule = { selectorText: string; declarations: string; src: string | null; matches: number };
+
+/**
+ * What the frame reports about the inspected element (AD-H3). Advisory: it only fills the panels; a
+ * design can forge it for its own artboard, and every write is planned from the file by the service.
+ */
+export type InspectReport = {
+  target: ElementTarget;
+  /** Computed values as pairs (a key is never an object key), ≤ `INSPECT_COMPUTED_MAX`; the page keeps only its own property list. */
+  computed: [string, string][];
+  rules: InspectRule[];
+  ownStyle: string;
+  layout: { parentDisplay: string; position: string };
+  /** A picture or video element's source kind and natural size; null for anything else. */
+  media: { tag: 'img' | 'video'; source: 'file' | 'data' | 'remote' | 'none'; width: number; height: number } | null;
+};
+
 export type FrameToPageMessage =
   | (Envelope<'ready'> & { docWidth: number; docHeight: number; title: string })
   | (Envelope<'size'> & { docWidth: number; docHeight: number })
@@ -150,8 +192,13 @@ export type FrameToPageMessage =
   /** Forwarded only for ctrl/meta wheel, and any wheel in Edit mode. */
   | (Envelope<'wheel'> & { deltaX: number; deltaY: number; x: number; y: number; ctrl: boolean })
   | (Envelope<'key'> & { key: BridgeKey; ctrl: boolean; meta: boolean; shift: boolean })
-  /** Answer to `edit-probe` at (`x`,`y`); `probe` is null when nothing is under the point (Phase 2 §3.1). */
-  | (Envelope<'edit-probe-result'> & { x: number; y: number; probe: EditProbe | null })
+  /**
+   * Answer to `edit-probe` at (`x`,`y`); `probe` is null when nothing is under the point (Phase 2 §3.1).
+   * `target` (Phase 4 AD-H1) only beside a probe; text edits keep their own locator.
+   */
+  | (Envelope<'edit-probe-result'> & { x: number; y: number; probe: EditProbe | null; target?: ElementTarget })
+  /** Phase 4 (AD-H3): answer to `inspect` at (`x`,`y`); `report` is null when nothing is under the point. */
+  | (Envelope<'inspect-result'> & { x: number; y: number; report: InspectReport | null })
   /** One task's saved page data, split to fit both caps; only the first batch carries `clear` (Phase 2 §8.3). */
   | (Envelope<'storage-batch'> & { clear: boolean; changes: StorageChange[] })
   /** Present mode: the user did something in the frame, so the page shows the bar (Phase 3 §9). Throttled in the frame. */
@@ -274,6 +321,57 @@ const isEditProbe = (value: unknown): value is EditProbe =>
   (value.dir === 'ltr' || value.dir === 'rtl') &&
   isRect(value.rect);
 
+const isElementTarget = (value: unknown): value is ElementTarget =>
+  isRec(value) &&
+  isList(value.steps, ELEMENT_DEPTH_MAX, (step: unknown): step is ElementTarget['steps'][number] => isRec(step) && isId(step.tag, BRIDGE_TAG_MAX) && isInt(step.nth) && step.nth >= 0 && step.nth <= EDIT_PROBE_SCAN_MAX) &&
+  (value.id === null || isId(value.id, EDIT_PROBE_ID_MAX)) &&
+  isStr(value.className, ELEMENT_CLASS_MAX) &&
+  isStr(value.textHead, ELEMENT_TEXT_HEAD_MAX);
+
+/** No C0, DEL or C1 control in a style value: it reaches `style.setProperty` only, never CSS text. */
+const isStyleValue = (value: unknown): value is string => isStr(value, CSS_VALUE_MAX) && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
+const isPropName = (value: unknown): value is string => typeof value === 'string' && CSS_PROPERTY_PATTERN.test(value);
+const isStyleDecl = (value: unknown): value is StyleDecl => isRec(value) && isPropName(value.prop) && isStyleValue(value.value);
+
+const isInspectRule = (value: unknown): value is InspectRule =>
+  isRec(value) &&
+  isStr(value.selectorText, INSPECT_SELECTOR_MAX) &&
+  isStr(value.declarations, INSPECT_RULE_TEXT_MAX) &&
+  (value.src === null || isId(value.src, BRIDGE_URL_MAX)) &&
+  isInt(value.matches) &&
+  value.matches >= 0 &&
+  value.matches <= INSPECT_MATCHES_MAX;
+
+const isComputedPair = (value: unknown): value is [string, string] =>
+  Array.isArray(value) && value.length === 2 && isPropName(value[0]) && isStr(value[1], INSPECT_VALUE_MAX);
+
+const isInspectMedia = (value: unknown): value is NonNullable<InspectReport['media']> =>
+  isRec(value) &&
+  (value.tag === 'img' || value.tag === 'video') &&
+  (value.source === 'file' || value.source === 'data' || value.source === 'remote' || value.source === 'none') &&
+  isSize(value.width) &&
+  isSize(value.height);
+
+const isInspectReport = (value: unknown): value is InspectReport =>
+  isRec(value) &&
+  isElementTarget(value.target) &&
+  isList(value.computed, INSPECT_COMPUTED_MAX, isComputedPair) &&
+  isList(value.rules, INSPECT_RULES_MAX, isInspectRule) &&
+  isStr(value.ownStyle, INSPECT_OWN_STYLE_MAX) &&
+  isRec(value.layout) &&
+  isStr(value.layout.parentDisplay, 40) &&
+  isStr(value.layout.position, 40) &&
+  (value.media === null || isInspectMedia(value.media));
+
+/** The whole message's size, so a frame can't post a large report that passes every field cap. */
+const withinBytes = (value: Rec, max: number): boolean => {
+  try {
+    return new TextEncoder().encode(JSON.stringify(value)).length <= max;
+  } catch {
+    return false;
+  }
+};
+
 const hasEnvelope = (value: Rec): boolean =>
   value.dc === BRIDGE_PROTOCOL_VERSION &&
   isId(value.artboardId, BRIDGE_ARTBOARD_ID_MAX) &&
@@ -290,6 +388,8 @@ const PAGE_TO_FRAME: Record<PageToFrameType, (m: Rec) => boolean> = {
   'edit-probe': (m) => isNum(m.x) && isNum(m.y),
   'set-tokens': (m) => isList(m.vars, TOKEN_PREVIEW_VARS_MAX, isTokenVar),
   'storage-sync': (m) => isBool(m.clear) && isStorageChanges(m.changes),
+  inspect: (m) => isNum(m.x) && isNum(m.y),
+  'preview-style': (m) => (m.clear === true && m.decls === undefined) || (m.clear === undefined && isList(m.decls, PREVIEW_STYLE_DECLS_MAX, isStyleDecl)),
 };
 
 const FRAME_TO_PAGE: Record<FrameToPageType, (m: Rec) => boolean> = {
@@ -302,7 +402,9 @@ const FRAME_TO_PAGE: Record<FrameToPageType, (m: Rec) => boolean> = {
   'open-external': (m) => isId(m.url, BRIDGE_URL_MAX) && /^https?:\/\//i.test(m.url),
   wheel: (m) => isNum(m.deltaX) && isNum(m.deltaY) && isNum(m.x) && isNum(m.y) && isBool(m.ctrl),
   key: (m) => isKey(m.key) && isBool(m.ctrl) && isBool(m.meta) && isBool(m.shift),
-  'edit-probe-result': (m) => isNum(m.x) && isNum(m.y) && (m.probe === null || isEditProbe(m.probe)),
+  'edit-probe-result': (m) =>
+    isNum(m.x) && isNum(m.y) && (m.probe === null || isEditProbe(m.probe)) && (m.target === undefined || (m.probe !== null && isElementTarget(m.target))),
+  'inspect-result': (m) => isNum(m.x) && isNum(m.y) && (m.report === null || isInspectReport(m.report)) && withinBytes(m, INSPECT_MESSAGE_MAX_BYTES),
   'storage-batch': (m) => isBool(m.clear) && isStorageChanges(m.changes),
   activity: () => true,
   swipe: (m) => m.direction === 'next' || m.direction === 'previous',

@@ -153,7 +153,7 @@ Each problem names the screen by id and the flow by name, and says what to do:
 - A mark Design Chamber can't read (not a string, empty, over 40 characters, or holding a control,
   bidi or zero-width character): the screen shows as a normal row.
 - A flow with only one screen: add the other steps or remove the mark.
-- More than 12 steps: the first 12 form the flow, the rest show as normal screens.
+- More than 20 steps: the first 20 form the flow, the rest show as normal screens.
 - A mark on a direction: it is ignored; put the mark on the original screen only.
 - The steps share no device size: they show as normal screens.
 
@@ -186,7 +186,7 @@ Each problem names the screen by id and the row by name, and says what to do:
 - A mark Design Chamber can't read (not a string, empty, over 40 characters, or holding a control,
   bidi or zero-width character): the screen shows as a normal row.
 - A row with only one screen: add the other screens or remove the mark.
-- More than 12 screens: the first 12 form the row, the rest show as normal screens.
+- More than 20 screens: the first 20 form the row, the rest show as normal screens.
 - A mark on a direction: it is ignored; its directions already sit in one row with the original.
 - A mark on a screen that is a step of a flow: it is ignored. A screen is in a flow or a row, not both.
 - The screens share no device size: they show as normal screens.

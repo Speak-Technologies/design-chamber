@@ -50,7 +50,7 @@ test("fake duplicate: a member's copy joins its row right after it, columns kept
   assert.equal(screens()[1]?.row?.columns, 3);
 });
 
-test('fake duplicate: at 12 members the row cap sentence, nothing changed; a paused row counts too', async () => {
+test('fake duplicate: at the cap (20 members) the row cap sentence, nothing changed; a paused row counts too', async () => {
   const full = rigWith(Array.from({ length: ROW_SCREENS_MAX }, (_, n) => member(`h${n + 1}`)));
   const before = full.ids();
   await assert.rejects(duplicate(full.client, 'h1'), (error: unknown) => error instanceof Error && error.message === ROW_CAP_MESSAGE);

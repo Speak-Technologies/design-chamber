@@ -23,7 +23,12 @@ export const SKILL_REFERENCE_FOLDER = 'reference';
 
 /** One reference doc's cap, and all of them together. */
 export const SKILL_REFERENCE_DOC_MAX = 12_000;
-export const SKILL_REFERENCE_TOTAL_MAX = 40_000;
+/** Raised for the per-type docs (Phase 4 playbook B.5). */
+export const SKILL_REFERENCE_TOTAL_MAX = 90_000;
+
+/** Phase 4 playbook B.5: the type chooser in SKILL.md, and SKILL.md's own budget with every type shipped or none. */
+export const SKILL_CHOOSER_MAX = 1_750;
+export const SKILL_SELF_BUDGET = 19_000;
 
 /** The reference docs SKILL.md points at, by file name. */
 export const SKILL_REFERENCE_DOCS = ['design-practice.md', 'questions.md', 'ways-out.md'] as const;
