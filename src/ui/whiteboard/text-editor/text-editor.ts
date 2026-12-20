@@ -33,7 +33,13 @@ export type EditTarget =
   /** A connector's label, edited where it sits on the line. */
   | { kind: 'label'; id: string; at: Point }
   /** A text item that exists only once something is typed (the Text tool). `width` is fixed when it was dragged. */
-  | { kind: 'new-text'; at: Point; width: number | null; style: { size: BoardTextSize | null; font: BoardFont | null; color: string | null }; create: (text: RichText, box: Box) => void };
+  | { kind: 'new-text'; at: Point; width: number | null; style: { size: BoardTextSize | null; font: BoardFont | null; color: string | null }; create: (text: RichText, box: Box) => void }
+  /**
+   * A mind map's topic (`id` is the map's): the map says where the field goes for what is typed (`box`, null once the
+   * topic is gone), what saving it is (`save`), and may take a key first (`key`, true when used: Enter adds a sibling).
+   * The map leaves the topic's words out of its own drawing while the field is open, until `closed`.
+   */
+  | { kind: 'topic'; id: string; field: string; value: RichText; box: (value: RichText) => EditBox | null; save: (value: RichText) => { ops: BoardOp[]; label: string }; key?: (e: KeyboardEvent) => boolean; closed?: () => void };
 
 export type OpenOptions = {
   /** Where the caret starts: at the end (default), the whole text selected, or a text offset. */
@@ -206,6 +212,7 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
       const at = s.edit.box;
       return { ...s.edit, box: { ...at } };
     }
+    if (t.kind === 'topic') return t.box(s.value);
     const item = view.item(t.id);
     if (t.kind === 'label') {
       return item === undefined ? null : labelBox(item, t.at, deps.look());
@@ -526,6 +533,7 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
   const onKey = (s: Session, e: KeyboardEvent): void => {
     // Nothing acts while an IME composes: its own Enter and Escape choose and cancel candidates.
     if (e.isComposing || s.composing || e.keyCode === 229) return;
+    if (s.target.kind === 'topic' && s.target.key?.(e) === true) return;
     const mac = /Mac|iPhone|iPad/i.test(win.navigator.platform);
     const command = mac ? e.metaKey : e.ctrlKey;
     if (e.key === 'Escape') {
@@ -618,6 +626,11 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     if (target.kind === 'new-text') {
       edit = newTextBox(target.at, deps.look(), target.style, target.width);
       value = '';
+    } else if (target.kind === 'topic') {
+      if (view.item(target.id) === undefined) return;
+      id = target.id;
+      value = capText(target.value).text;
+      edit = target.box(value);
     } else {
       const item = view.item(target.id);
       if (item === undefined) return;
@@ -640,7 +653,7 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     const kind = edit.kind;
     const input = h('textarea', {
       class: 'dc-wb-editor-input',
-      'aria-label': FIELD_NAMES[kind] ?? 'Text',
+      'aria-label': target.kind === 'topic' ? target.field : (FIELD_NAMES[kind] ?? 'Text'),
       spellcheck: 'true',
       autocapitalize: kind === 'label' ? 'off' : 'sentences',
       autocomplete: 'off',
@@ -682,7 +695,7 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     applyFont(s);
     view.domLayer.append(root, note);
     if (s.bar) view.domLayer.append(s.bar);
-    if (id !== null) view.setEditing(id);
+    if (id !== null && target.kind !== 'topic') view.setEditing(id);
     const plain = rich ? plainOf(value) : String(value);
     input.value = plain;
     renderMirror(s);
@@ -776,6 +789,10 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
   const opsFor = (s: Session): { ops: BoardOp[]; label: string } => {
     const t = s.target;
     if (t.kind === 'new-text') return { ops: [], label: '' };
+    if (t.kind === 'topic') {
+      const typed = capText(s.value).text;
+      return JSON.stringify(typed) === JSON.stringify(s.original) ? { ops: [], label: '' } : t.save(typed);
+    }
     const item = view.item(t.id);
     if (item === undefined) return { ops: [], label: '' };
     if (t.kind === 'label' || !s.rich) {
@@ -822,7 +839,8 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     s.root.remove();
     s.note.remove();
     s.bar?.remove();
-    if (s.id !== null) view.setEditing(null);
+    if (s.id !== null && s.target.kind !== 'topic') view.setEditing(null);
+    if (s.target.kind === 'topic') s.target.closed?.();
     if (refocus && view.element.isConnected) view.element.focus({ preventScroll: true });
     deps.onClose?.(s.id, reason);
   };

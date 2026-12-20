@@ -39,8 +39,9 @@ describe('tool letters (AD-18, from the toolbar table)', () => {
     assert.deepEqual(pick('l', true), { kind: 'tool', tool: 'connector', option: 'connector' });
     assert.deepEqual(pick('c'), { kind: 'tool', tool: 'comment' });
     assert.deepEqual(pick('a'), { kind: 'ask' });
-    // N is not a tool letter; later slices' letters (P draw, E eraser, M mind map) are not taken yet.
-    for (const letter of ['n', 'p', 'e', 'm']) assert.equal(pick(letter), null, letter);
+    assert.deepEqual(pick('m'), { kind: 'tool', tool: 'mindmap' });
+    // N is not a tool letter; later slices' letters (P draw, E eraser) are not taken yet.
+    for (const letter of ['n', 'p', 'e']) assert.equal(pick(letter), null, letter);
   });
 
   test('every key the toolbar names in a tooltip works, so the two never disagree', () => {

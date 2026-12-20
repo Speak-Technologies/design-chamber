@@ -115,6 +115,13 @@ export type BoardView = {
   requestOverlay: () => void;
   /** Redraw everything (fonts loaded, the scene's palette changed). */
   redraw: () => void;
+  /**
+   * Draw on the active layer after the selection and the tool's overlay, whatever the tool (a mind map's focused topic,
+   * its slide while it tidies up). `ctx` is in surface px, as for `BoardTool.drawOverlay`. Returns the way to stop.
+   */
+  addOverlay?: (draw: (ctx: CanvasRenderingContext2D) => void) => () => void;
+  /** Build these items' scenes again although the items did not change (what the scene draws for them did). */
+  refresh?: (ids: readonly string[]) => void;
   stats: () => BoardViewStats;
   dispose: () => void;
 };

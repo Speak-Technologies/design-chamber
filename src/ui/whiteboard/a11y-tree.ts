@@ -4,15 +4,33 @@
 // the element's `aria-activedescendant` points at. Tab and Shift+Tab walk the items in reading order and select them;
 // at either end Tab leaves the board, so a keyboard user is never trapped.
 //
-// Built with `textContent` and attributes only. A mind map's tree (`role="tree"`) joins this file in WP-W4-B.
+// A mind map (WP-W4-B): while one of its topics is selected, a `role="tree"` of `role="treeitem"` nodes (level, place
+// among siblings, expanded, a name like "Pricing, level 2, 3 of 5, collapsed, 4 children") stands for it, and the
+// selected topic is the active descendant. The first time a map gets focus in a session, the live region says how to
+// grow it.
+//
+// Built with `textContent` and attributes only.
 
 import type { BoardItem, BoardPage } from '../../shared/board/schema.ts';
 import { h } from '../components/dom.ts';
 import type { BoardView } from './render/board-view-types.ts';
+import { MAP_HINT, treeItems, treeLabel } from '../model/board/mindmap/a11y.ts';
+import { flattenTopics } from '../../shared/board/mindmap/tree.ts';
+import { runsToPlain } from '../../shared/board/rich-text.ts';
+import type { RichText } from '../../shared/board/schema.ts';
 import { A11Y_NODES_MAX, itemLabel, labelContext, mirrorIds, pageAnnouncement, readingOrder, selectionAnnouncement, stepOrder, type ItemBox } from './a11y-model.ts';
 
 /** The part of the board view the tree reads and drives. */
 export type A11yHost = Pick<BoardView, 'element' | 'page' | 'camera' | 'selection' | 'setSelection' | 'itemFrame'>;
+
+/** The selected topic of a mind map, and a way to hear when it changes (the mind map controller). */
+export type MapFocusSource = {
+  focus: () => { map: string; topic: string } | null;
+  subscribe: (listener: () => void) => () => void;
+};
+
+/** "Tab adds a branch" is said once per session, the first time any map gets focus. */
+let mapHintSaid = false;
 
 export type A11yTree = {
   /** The page, the selection or the camera changed: rebuild the mirror (once per frame). */
@@ -22,13 +40,14 @@ export type A11yTree = {
 
 let serial = 0;
 
-export const mountA11yTree = (view: A11yHost): A11yTree => {
+export const mountA11yTree = (view: A11yHost, options: { mindmap?: MapFocusSource } = {}): A11yTree => {
   serial += 1;
   const uid = `dc-wb-a11y-${serial}`;
   const element = view.element;
   const mirror = h('div', { class: 'dc-wb-a11y dc-sr-only', id: `${uid}-items`, role: 'group', 'aria-label': 'Board items' });
   const live = h('div', { class: 'dc-sr-only', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' });
-  element.append(mirror, live);
+  const tree = h('div', { class: 'dc-wb-a11y dc-sr-only', id: `${uid}-tree`, role: 'tree', hidden: true });
+  element.append(mirror, tree, live);
   element.setAttribute('role', 'application');
   element.setAttribute('aria-roledescription', 'whiteboard');
   element.setAttribute('aria-label', 'Whiteboard');
@@ -39,6 +58,60 @@ export const mountA11yTree = (view: A11yHost): A11yTree => {
   let lastPage: string | null = null;
   let order: string[] = [];
   const nodes = new Map<string, HTMLElement>();
+  const topicNodes = new Map<string, HTMLElement>();
+  let topicSerial = 0;
+
+  /** The tree of the focused map; answers the node of the selected topic, or null when no topic is selected. */
+  const paintMap = (page: BoardPage): HTMLElement | null => {
+    const at = options.mindmap?.focus() ?? null;
+    const item = at === null ? undefined : page.items.find((entry) => entry.id === at.map && entry.type === 'mindmap');
+    if (at === null || item === undefined) {
+      if (!tree.hidden) {
+        tree.hidden = true;
+        tree.replaceChildren();
+        topicNodes.clear();
+      }
+      return null;
+    }
+    const items = treeItems(item.root, at.topic);
+    const rootText = item.root !== null && typeof item.root === 'object' && 'text' in item.root ? runsToPlain((item.root as { text?: RichText }).text ?? '') : '';
+    const label = treeLabel(rootText, flattenTopics(item.root).list.length);
+    if (tree.getAttribute('aria-label') !== label) tree.setAttribute('aria-label', label);
+    const keep = new Set<string>();
+    const wanted: HTMLElement[] = [];
+    for (const entry of items) {
+      keep.add(entry.id);
+      let node = topicNodes.get(entry.id);
+      if (!node) {
+        topicSerial += 1;
+        // Topic ids are agent-written: the node's own id is a serial, never the topic id.
+        node = h('div', { role: 'treeitem', id: `${uid}-t${topicSerial}` });
+        topicNodes.set(entry.id, node);
+      }
+      node.setAttribute('aria-level', String(entry.level));
+      node.setAttribute('aria-posinset', String(entry.position));
+      node.setAttribute('aria-setsize', String(entry.siblings));
+      if (entry.expanded === null) node.removeAttribute('aria-expanded');
+      else node.setAttribute('aria-expanded', String(entry.expanded));
+      node.setAttribute('aria-selected', String(entry.id === at.topic));
+      if (node.getAttribute('aria-label') !== entry.label) node.setAttribute('aria-label', entry.label);
+      wanted.push(node);
+    }
+    for (const [id, node] of topicNodes) {
+      if (keep.has(id)) continue;
+      node.remove();
+      topicNodes.delete(id);
+    }
+    wanted.forEach((node, index) => {
+      if (tree.children[index] !== node) tree.insertBefore(node, tree.children[index] ?? null);
+    });
+    tree.hidden = false;
+    if (!mapHintSaid) {
+      mapHintSaid = true;
+      live.textContent = MAP_HINT;
+    }
+    return topicNodes.get(at.topic) ?? null;
+  };
 
   const boxes = (page: BoardPage): Map<string, ItemBox> => {
     const out = new Map<string, ItemBox>();
@@ -109,7 +182,8 @@ export const mountA11yTree = (view: A11yHost): A11yTree => {
     wanted.forEach((node, index) => {
       if (mirror.children[index] !== node) mirror.insertBefore(node, mirror.children[index] ?? null);
     });
-    const current = focused === null ? null : nodes.get(focused);
+    const topicNode = paintMap(page);
+    const current = topicNode ?? (focused === null ? null : nodes.get(focused));
     if (current) element.setAttribute('aria-activedescendant', current.id);
     else element.removeAttribute('aria-activedescendant');
 
@@ -117,7 +191,7 @@ export const mountA11yTree = (view: A11yHost): A11yTree => {
       lastPage = page.id;
       live.textContent = pageAnnouncement(page.title, page.items.length);
       element.setAttribute('aria-label', `Whiteboard, page ${page.title}`.slice(0, 120));
-    } else {
+    } else if (topicNode === null) {
       const spoken = selectionAnnouncement(selection);
       if (spoken !== '' && live.textContent !== spoken) live.textContent = spoken;
     }
@@ -140,6 +214,7 @@ export const mountA11yTree = (view: A11yHost): A11yTree => {
     paint();
   };
   element.addEventListener('keydown', onKeydown);
+  const unsubscribe = options.mindmap?.subscribe(update) ?? null;
   paint();
 
   return {
@@ -147,7 +222,9 @@ export const mountA11yTree = (view: A11yHost): A11yTree => {
     dispose: () => {
       if (frame !== 0) cancelAnimationFrame(frame);
       element.removeEventListener('keydown', onKeydown);
+      unsubscribe?.();
       mirror.remove();
+      tree.remove();
       live.remove();
       element.removeAttribute('aria-activedescendant');
     },

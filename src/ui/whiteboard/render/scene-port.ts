@@ -25,6 +25,11 @@ export type ItemScene = {
   /** The section or group that holds it, when that container is on the page. */
   parent: string | null;
   prims: readonly ScenePrim[];
+  /**
+   * The same primitives in parts, each with the box it covers (a mind map: one part per topic). A renderer drawing an
+   * area draws only the parts that meet it; without `parts` it draws `prims`.
+   */
+  parts?: readonly { box: Box; prims: readonly ScenePrim[] }[];
   /** Every font face the item's text uses: loaded before they are drawn with. */
   faces: readonly FaceId[];
 };

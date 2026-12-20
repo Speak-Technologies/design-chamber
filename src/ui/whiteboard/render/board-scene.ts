@@ -15,6 +15,7 @@ import { placeMissing } from '../../../shared/board/placement.ts';
 import type { BoardItem, BoardPage } from '../../../shared/board/schema.ts';
 import { unionBox, type Box, type Point } from '../../model/board/geometry.ts';
 import type { HitShape } from '../../model/board/view-items.ts';
+import { buildMapItem } from '../mindmap/map-scene.ts';
 import type { ItemScene, SceneContext, ScenePort } from './scene-port.ts';
 
 /** Layouts kept; past this the cache starts over at the next page (a board edited for hours would otherwise grow it). */
@@ -166,6 +167,8 @@ export const createBoardScene = (): BoardScene => {
     build: (item, box, ctx) => {
       if (item.type === 'group') return null;
       const withBox = placedItem(item, box);
+      // A mind map lays out its own topics (WB AD-16).
+      if (item.type === 'mindmap') return buildMapItem(withBox, ctx);
       const itemCtx: ItemContext = {
         look: ctx.look,
         frameOf: (id) => ctx.frameOf(id),

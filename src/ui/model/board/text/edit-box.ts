@@ -11,7 +11,7 @@ import { itemTextBox, type Paint, type SceneLook } from '../../../../shared/boar
 import { BOARD_FONTS, type BoardFont, type BoardItem, type BoardTextSize, type RichText } from '../../../../shared/board/schema.ts';
 import { centerOf, type Box, type Frame, type Point } from '../geometry.ts';
 
-export type EditKind = 'sticky' | 'text' | 'shape' | 'section' | 'label';
+export type EditKind = 'sticky' | 'text' | 'shape' | 'section' | 'label' | 'topic';
 export type Align = 'left' | 'center' | 'right';
 export type VAlign = 'top' | 'middle' | 'bottom';
 

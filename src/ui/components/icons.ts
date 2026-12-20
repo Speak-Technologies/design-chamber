@@ -76,6 +76,14 @@ const ICONS = {
   // A right-angle connector with an arrow head, and a plain line.
   connector: ['M4 17h6a2 2 0 0 0 2-2V9a2 2 0 0 1 2-2h6', 'm17 4 3 3-3 3'],
   line: ['M5 19 19 5'],
+  // Mind map (WP-W4-B): a central box with three branches curving out to the right.
+  mindmap: ['M3 10h6v4H3z', 'M9 12c3 0 3-6 6-6h1', 'M9 12h7', 'M9 12c3 0 3 6 6 6h1', 'M18 5h3v2h-3z', 'M18 11h3v2h-3z', 'M18 17h3v2h-3z'],
+  // A topic with a new one beside it (a child) or under it (a sibling).
+  'topic-child': ['M2 9h8v6H2z', 'M10 12h3', 'M15 12h7', 'M18.5 8.5v7'],
+  'topic-sibling': ['M6 3h12v6H6z', 'M12 13v8', 'M8 17h8'],
+  // Collapse and expand a branch: a circle with a minus or a plus, as the toggle on the board.
+  collapse: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M8 12h8'],
+  expand: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M8 12h8', 'M12 8v8'],
   // Ask the agent: a sparkle.
   sparkle: ['M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9z', 'M19 15v4', 'M17 17h4'],
   undo: ['M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11'],

@@ -2,8 +2,8 @@
 // toolbar", "Rail"). One table says each tool's words, key and icon; `toolbarPlan` picks which tools sit in the row and
 // which go under "More tools" for a width; `viewTools` is the short list a `view` mount keeps. Pure.
 //
-// Keys follow the requirement spec's shortcut table (S sticky, F section, R shape, Shift+L connector, L line, C
-// comment, A ask). The key handler itself belongs to the tools (WP-W1-E2); this table only names them in tooltips.
+// Keys follow the requirement spec's shortcut table (S sticky, F section, R shape, Shift+L connector, L line, M mind
+// map, C comment, A ask). The key handler itself belongs to the tools (WP-W1-E2); this table only names them in tooltips.
 
 import type { IconName } from '../../components/icons.ts';
 import type { BoardLayout, ChromeMode, ConnectorChoice, ShapeChoice, ToolId } from './port.ts';
@@ -26,6 +26,7 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
   { id: 'section', label: 'Section', key: 'F', icon: 'section', edits: true },
   { id: 'shape', label: 'Shapes', key: 'R', icon: 'shape-rect', edits: true },
   { id: 'connector', label: 'Connector', key: 'Shift+L', icon: 'connector', edits: true },
+  { id: 'mindmap', label: 'Mind map', key: 'M', icon: 'mindmap', edits: true },
   { id: 'comment', label: 'Comment', key: 'C', icon: 'comment', edits: true },
 ]);
 
@@ -66,7 +67,7 @@ export type ToolbarPlan = {
   more: readonly ToolId[];
 };
 
-const PAGE_ORDER: readonly ToolId[] = Object.freeze(['select', 'hand', 'text', 'sticky', 'section', 'shape', 'connector', 'comment']);
+const PAGE_ORDER: readonly ToolId[] = Object.freeze(['select', 'hand', 'text', 'sticky', 'section', 'shape', 'connector', 'mindmap', 'comment']);
 
 /**
  * The row for a width. The page keeps every tool. The rail and the phone keep Select, Hand, Sticky and Text; at 480 px
@@ -93,6 +94,7 @@ export const toolAnnouncement = (id: ToolId, option?: ShapeChoice | ConnectorCho
     section: 'Section tool. Drag to draw a section.',
     shape: '',
     connector: '',
+    mindmap: 'Mind map tool. Click the board to start a map, then press Tab to add a branch.',
     comment: 'Comment tool. Click an item to pin a comment to it.',
   };
   return hints[id];

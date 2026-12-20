@@ -32,8 +32,11 @@ export type ViewItem = {
   ends?: readonly string[];
 };
 
-/** Whether the item can be resized and turned (a connector follows its ends; W1 draws no handles on it). */
-export const isFramed = (item: ViewItem): boolean => item.hit.kind !== 'line';
+/**
+ * Whether the item can be resized and turned (a connector follows its ends; W1 draws no handles on it; a mind map's
+ * size is its layout's, so it only moves).
+ */
+export const isFramed = (item: ViewItem): boolean => item.hit.kind !== 'line' && item.type !== 'mindmap';
 
 /** Minimum size by type when resizing (board units). */
 export const minSizeOf = (type: string): { w: number; h: number } => {

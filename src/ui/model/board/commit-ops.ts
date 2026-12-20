@@ -7,6 +7,7 @@ import type { JsonValue } from '../../../shared/types.ts';
 import { boxContains, centerOf, roundUnit, type Frame } from './geometry.ts';
 import type { SelectCommit } from './select-tool.ts';
 import type { ItemTable } from './view-items.ts';
+import { frameOffset } from './mindmap/geometry.ts';
 
 const same = (a: number, b: number): boolean => Math.abs(a - b) < 0.005;
 
@@ -60,14 +61,16 @@ export const opsForCommit = ({ commit, table, raw }: CommitInput): BoardOp[] => 
       if (from !== null) props.from = from;
       if (to !== null) props.to = to;
     } else {
-      if (!same(frame.x, start.x) || typeof item.x !== 'number') props.x = frame.x;
-      if (!same(frame.y, start.y) || typeof item.y !== 'number') props.y = frame.y;
-      if (commit.kind === 'resize' || !same(frame.w, start.w) || !same(frame.h, start.h)) {
+      // A mind map's `x`, `y` is its central topic's corner, not its frame's corner; it only moves, never resizes.
+      const map = item.type === 'mindmap' ? frameOffset(item) : null;
+      if (!same(frame.x, start.x) || typeof item.x !== 'number') props.x = map === null ? frame.x : roundUnit(frame.x - map.x);
+      if (!same(frame.y, start.y) || typeof item.y !== 'number') props.y = map === null ? frame.y : roundUnit(frame.y - map.y);
+      if (map === null && (commit.kind === 'resize' || !same(frame.w, start.w) || !same(frame.h, start.h))) {
         props.w = frame.w;
         props.h = frame.h;
         if (item.type === 'text' && !same(frame.w, start.w)) props.width = 'fixed';
       }
-      if (!same(frame.rotation, start.rotation)) props.rotation = frame.rotation === 0 ? null : frame.rotation;
+      if (map === null && !same(frame.rotation, start.rotation)) props.rotation = frame.rotation === 0 ? null : frame.rotation;
       // A move drops an item into the section under its centre, or out of the one it left.
       if (commit.kind === 'move' && item.type !== 'section' && item.type !== 'group') {
         const current = typeof item.in === 'string' ? item.in : null;

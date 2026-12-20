@@ -7,7 +7,7 @@
 import { boardFontStack, faceInfo, type FaceId } from '../../../shared/board/fonts/faces.ts';
 import type { LaidLine } from '../../../shared/board/fonts/layout.ts';
 import { checkTick, spanDecorations, type PathCommand, type Paint, type SceneText, type Stroke } from '../../../shared/board/scene/build.ts';
-import { centerOf } from '../../model/board/geometry.ts';
+import { centerOf, type Box } from '../../model/board/geometry.ts';
 import type { ItemScene, ScenePrim } from './scene-port.ts';
 
 /** Below this zoom, body text is drawn as bars (AD-13). */
@@ -28,6 +28,8 @@ export type DrawOptions = {
   skipText?: boolean;
   /** What a picture is drawn as until it loads: the look's placeholder fill and ink. */
   picture: { fill: Paint; ink: Paint };
+  /** The area being drawn (board units): an item drawn in parts draws only the parts that meet it. */
+  area?: Box;
 };
 
 const paths = new WeakMap<readonly PathCommand[], Path2D>();
@@ -314,6 +316,13 @@ export const drawItem = (ctx: CanvasRenderingContext2D, scene: ItemScene, option
     ctx.rotate((scene.frame.rotation * Math.PI) / 180);
     ctx.translate(-c.x, -c.y);
   }
-  for (const prim of scene.prims) drawPrimitive(ctx, prim, options);
+  const area = options.area;
+  if (scene.parts !== undefined && area !== undefined && !turned) {
+    for (const part of scene.parts) {
+      const b = part.box;
+      if (b.x > area.x + area.w || b.y > area.y + area.h || b.x + b.w < area.x || b.y + b.h < area.y) continue;
+      for (const prim of part.prims) drawPrimitive(ctx, prim, options);
+    }
+  } else for (const prim of scene.prims) drawPrimitive(ctx, prim, options);
   if (turned) ctx.restore();
 };

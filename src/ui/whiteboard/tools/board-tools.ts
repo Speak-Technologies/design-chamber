@@ -5,11 +5,13 @@
 //   const tools = createBoardTools({ view, commit, onToolChange });
 //   createBoardView(host, { onActivate: tools.activate, onDelete: tools.deleteItems, onDuplicate: tools.duplicateItems, ... })
 //
-// Every change leaves through `commit` as one transaction (one undo step) with words for it. Draw, Eraser, Mind map
-// and Table come with their slices (W3, W4, W2); Comment and Ask the agent belong to the editor (`onOtherTool`, `onAsk`).
+// Every change leaves through `commit` as one transaction (one undo step) with words for it. The Mind map tool and the
+// topics inside a map are the mind map controller's (mindmap/controller.ts, W4). Draw, Eraser and Table come with their
+// slices (W3, W2); Comment and Ask the agent belong to the editor (`onOtherTool`, `onAsk`).
 
 import type { BoardItem, BoardOp } from '../../../shared/board/schema.ts';
-import { centerOf, roundUnit } from '../../model/board/geometry.ts';
+import { centerOf, roundUnit, type Point } from '../../model/board/geometry.ts';
+import { pageTopicIds, remintMapCopies } from '../../model/board/mindmap/edits.ts';
 import { newItemOps, pageTaken, type ToolItem } from '../../model/board/tools/create.ts';
 import { deleteOps, duplicateOps } from '../../model/board/tools/item-ops.ts';
 import { applyStyleOps, DEFAULT_TOOL_STYLE, rememberStyle, type StylePatch, type ToolStyle } from '../../model/board/tools/style.ts';
@@ -21,6 +23,7 @@ import type { BoardTool, BoardView } from '../render/board-view-types.ts';
 import { readChromeTheme, type ChromeTheme } from '../render/chrome-theme.ts';
 import { GRID_STEP } from '../render/grid.ts';
 import { createTextEditor, type CloseReason, type TextEditor } from '../text-editor/text-editor.ts';
+import { createMindMap, type MindMapController } from '../mindmap/controller.ts';
 import { createBoxTool } from './box-tool.ts';
 import { createConnectorTool } from './connector-tool.ts';
 import type { AfterMake, ToolHost } from './tool-host.ts';
@@ -33,8 +36,8 @@ export type BoardToolsDeps = {
   onToolChange?: (tool: ToolId, option: ShapeChoice | ConnectorChoice) => void;
   /** A tool these tools leave to the editor around them (Comment). */
   onOtherTool?: (tool: ToolId) => void;
-  /** A (Ask the agent). */
-  onAsk?: () => void;
+  /** A (Ask the agent); `prompt` fills the ask bar ("Ask the agent to expand this branch" from a mind map's ⋯). */
+  onAsk?: (prompt?: string) => void;
   /** The board's id check (ids are unique across every page); default: this page's ids. */
   taken?: (id: string) => boolean;
   /** Whether the grid is on (new boxes snap to it). Default: on. */
@@ -53,8 +56,8 @@ export type BoardTools = {
   tool: () => ToolId;
   shape: () => ShapeChoice;
   connector: () => ConnectorChoice;
-  /** The view's `onActivate`: a double-click (or a tap on the selected item) edits its text, title or label. */
-  activate: (id: string) => void;
+  /** The view's `onActivate`: a double-click (or a tap on the selected item) edits its text, title, label or topic. */
+  activate: (id: string, world?: Point) => void;
   /** Open the editor on an item (Enter on the selection does this too). */
   edit: (id: string, caret?: 'end' | 'all') => void;
   /** The view's `onDelete`. */
@@ -65,6 +68,8 @@ export type BoardTools = {
   applyStyle: (patch: StylePatch) => void;
   style: () => ToolStyle;
   editor: TextEditor;
+  /** The topics inside mind maps: the selected topic, its keys, its text (the screen reader's tree reads it). */
+  mindmap: MindMapController;
   dispose: () => void;
 };
 
@@ -177,12 +182,40 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     done,
   };
 
-  const tools: Record<'sticky' | 'text' | 'shape' | 'section' | 'connector', BoardTool> = {
+  const deleteItems = (ids: readonly string[]): void => {
+    const page = view.page();
+    if (page === null || readOnly()) return;
+    if (editor.isOpen() && ids.includes(editor.editingId() ?? '')) editor.close('cancel');
+    const ops = deleteOps(page, ids);
+    if (ops.length === 0) return;
+    deps.commit(ops, ids.length === 1 ? 'Delete item' : `Delete ${ids.length} items`);
+    view.setSelection([]);
+  };
+
+  // Before the tools' own keys (below), so a selected topic's Tab, Enter and letters are the map's.
+  const mindmap = createMindMap({
+    view,
+    readOnly,
+    commit: (ops, label) => {
+      if (ops.length > 0) deps.commit(ops, label);
+    },
+    taken,
+    editor,
+    look: sceneLook,
+    theme: themeNow,
+    ...(deps.announce ? { announce: deps.announce } : {}),
+    ask: (prompt) => deps.onAsk?.(prompt),
+    deleteItems,
+    done,
+  });
+
+  const tools: Record<'sticky' | 'text' | 'shape' | 'section' | 'connector' | 'mindmap', BoardTool> = {
     sticky: createBoxTool('sticky', host, () => shape),
     text: createBoxTool('text', host, () => shape),
     shape: createBoxTool('shape', host, () => shape),
     section: createBoxTool('section', host, () => shape),
     connector: createConnectorTool(host, () => connector),
+    mindmap: mindmap.tool,
   };
 
   const edit = (id: string, caret: 'end' | 'all' = 'end'): void => {
@@ -235,6 +268,11 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
       return;
     }
     if (command || e.shiftKey || e.ctrlKey || e.metaKey) return;
+    // Enter on a selected mind map goes in to its central topic.
+    if (item.type === 'mindmap' && mindmap.enterMap(item.id)) {
+      e.preventDefault();
+      return;
+    }
     if (EDITABLE.has(item.type) && item.lock !== true && !readOnly()) {
       e.preventDefault();
       edit(item.id);
@@ -247,23 +285,20 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     tool: () => current,
     shape: () => shape,
     connector: () => connector,
-    activate: (id) => edit(id),
-    edit,
-    deleteItems: (ids) => {
-      const page = view.page();
-      if (page === null || readOnly()) return;
-      if (editor.isOpen() && ids.includes(editor.editingId() ?? '')) editor.close('cancel');
-      const ops = deleteOps(page, ids);
-      if (ops.length === 0) return;
-      deps.commit(ops, ids.length === 1 ? 'Delete item' : `Delete ${ids.length} items`);
-      view.setSelection([]);
+    activate: (id, world) => {
+      if (!mindmap.activate(id, world)) edit(id);
     },
+    edit,
+    deleteItems,
     duplicateItems: (ids, offset) => {
       const page = view.page();
       if (page === null || readOnly()) return;
       const result = duplicateOps(page, ids, offset, taken);
       if (result.ops.length === 0) return;
-      deps.commit(result.ops, result.ids.length === 1 ? 'Duplicate item' : `Duplicate ${result.ids.length} items`);
+      // A copied mind map's topics take new ids (topic ids are unique across the board).
+      const topics = pageTopicIds(page.items);
+      const ops = remintMapCopies(result.ops, (id) => taken(id) || topics.has(id));
+      deps.commit(ops, result.ids.length === 1 ? 'Duplicate item' : `Duplicate ${result.ids.length} items`);
       const last = result.ids[result.ids.length - 1];
       if (last === undefined) return;
       // Select the copies once the board shows the last of them.
@@ -293,8 +328,10 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     },
     style: () => style,
     editor,
+    mindmap,
     dispose: () => {
       if (disposed) return;
+      mindmap.dispose();
       editor.dispose();
       disposed = true;
       for (const handle of waits) win.cancelAnimationFrame(handle);

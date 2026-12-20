@@ -17,7 +17,7 @@ export type BoardLayout = 'page' | 'rail' | 'phone';
 export type ChromeMode = 'edit' | 'view';
 
 /** The tools the toolbar can pick (W1 set; Draw, Mind map and Table join with their slices). */
-export type ToolId = 'select' | 'hand' | 'text' | 'sticky' | 'section' | 'shape' | 'connector' | 'comment';
+export type ToolId = 'select' | 'hand' | 'text' | 'sticky' | 'section' | 'shape' | 'connector' | 'mindmap' | 'comment';
 
 /** The shapes of the Shapes menu in W1. */
 export type ShapeChoice = 'rect' | 'rounded' | 'ellipse' | 'diamond';

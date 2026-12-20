@@ -41,7 +41,7 @@ import type { HandleId } from '../../model/board/transform.ts';
 import { createSelectTool, IDLE_PREVIEW, type SelectEffect, type SelectPreview, type ToolPointer } from '../../model/board/select-tool.ts';
 import { EMPTY_SELECTION, enterGroup, escapeSelection, movableIds, normalizeIds, reconcileSelection, sameIds, selectAll, type Selection } from '../../model/board/select.ts';
 import { baseCanvasSize, baseComposition, baseTransform, boardDpr, nextLevel, TILE_PREFETCH_RING, type BaseComposition } from '../../model/board/tiles.ts';
-import { buildItemTable, withDescendants, type ItemTable, type ViewItem } from '../../model/board/view-items.ts';
+import { buildItemTable, isFramed, withDescendants, type ItemTable, type ViewItem } from '../../model/board/view-items.ts';
 import { createBoardKeys } from '../input/key-input.ts';
 import { createBoardInput, type InputPointer } from '../input/pointer-input.ts';
 import type { BoardPointer, BoardTool, BoardView, BoardViewOptions, BoardViewStats } from './board-view-types.ts';
@@ -190,7 +190,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       }
       list.sort((a, b) => a.z - b.z);
       const shadows = scale >= 0.3 * dpr;
-      for (const { s } of list) drawItem(ctx, s, drawOptions(scale, shadows, s.id === editing));
+      for (const { s } of list) drawItem(ctx, s, { ...drawOptions(scale, shadows, s.id === editing), area: box });
     },
   });
 
@@ -422,7 +422,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     if (items.length === 0) return null;
     if (items.length === 1) {
       const only = items[0];
-      return only && only.hit.kind !== 'line' ? only.frame : null;
+      return only && isFramed(only) ? only.frame : null;
     }
     const box = unionBox(items.map((i) => i.aabb));
     if (!box) return null;
@@ -539,7 +539,13 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       tool.drawOverlay(activeCtx, view);
       activeCtx.restore();
     }
+    for (const draw of overlays) {
+      activeCtx.save();
+      draw(activeCtx);
+      activeCtx.restore();
+    }
   };
+  const overlays = new Set<(ctx: CanvasRenderingContext2D) => void>();
 
   const frame = (at: number): void => {
     raf = 0;
@@ -1098,6 +1104,31 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     toWorld: (screen) => toWorld(camera, screen),
     toScreen: (world) => toScreen(camera, world),
     requestOverlay: markOverlay,
+    addOverlay: (draw) => {
+      overlays.add(draw);
+      markOverlay();
+      return () => {
+        if (overlays.delete(draw)) markOverlay();
+      };
+    },
+    refresh: (ids) => {
+      if (page === null) return;
+      const boxes: Box[] = [];
+      for (const id of ids) {
+        const item = raw.get(id);
+        const before = scenes.get(id);
+        if (!item || !before || item.type === 'group') continue;
+        const s = scene.build(item, placedOf.get(id), sceneCtx());
+        if (!s) continue;
+        scenes.set(id, s);
+        index.set(id, s.aabb);
+        boxes.push(before.aabb, s.aabb);
+      }
+      if (boxes.length === 0) return;
+      reindex();
+      invalidate(boxes);
+      markOverlay();
+    },
     redraw: () => {
       if (page) rebuild(page, true);
       tiles.invalidateAll();
@@ -1135,6 +1166,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       tiles.clear();
       index.clear();
       scenes.clear();
+      overlays.clear();
       element.remove();
     },
   };

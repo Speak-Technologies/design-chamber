@@ -1,0 +1,152 @@
+/* A mind map's controls on the board (WP-W4-B): the map's ⋯ button, the phone's floating topic bar, the note under a
+   topic when a key is refused, and the hint while a topic is dragged off its map. All sit in the board view's DOM
+   layer, placed by a transform set at runtime. Chrome colours are the host's tokens; the map's own colours are board
+   content and are drawn on the canvas. */
+
+.dc-wb-map-more {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 1px solid var(--oc-border);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  animation: dc-wb-map-in 120ms ease-out;
+}
+.dc-wb-map-more:hover {
+  background: var(--oc-hover);
+  color: var(--oc-fg);
+}
+.dc-wb-map-more:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-wb-map-more[hidden] {
+  display: none;
+}
+
+/* The phone's bar under the selected topic: 44 px targets in one row. */
+.dc-wb-map-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  animation: dc-wb-map-in 120ms ease-out;
+}
+.dc-wb-map-bar[hidden] {
+  display: none;
+}
+
+.dc-wb-map-btn {
+  display: inline-grid;
+  place-items: center;
+  width: var(--dc-touch);
+  height: var(--dc-touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-fg);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 120ms ease-out;
+}
+.dc-wb-map-btn[hidden] {
+  display: none;
+}
+.dc-wb-map-btn:hover,
+.dc-wb-map-btn:active {
+  background: var(--oc-hover);
+}
+.dc-wb-map-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-wb-map-btn-danger {
+  color: var(--oc-destructive, var(--oc-fg));
+}
+
+.dc-wb-map-sep {
+  width: 1px;
+  height: 24px;
+  margin: 0 2px;
+  background: var(--oc-border);
+}
+
+.dc-wb-map-note {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: var(--dc-s1) var(--dc-s2);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  background: var(--oc-elevated);
+  color: var(--oc-warning-text, var(--oc-warning));
+  box-shadow: var(--oc-sdk-float);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  pointer-events: none;
+  animation: dc-wb-map-in 120ms ease-out;
+}
+.dc-wb-map-note[hidden] {
+  display: none;
+}
+
+.dc-wb-map-hint {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 15rem;
+  padding: var(--dc-s1) var(--dc-s2);
+  border-radius: var(--dc-r);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  border: 1px solid var(--oc-border);
+  box-shadow: var(--oc-sdk-float);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.dc-wb-map-hint[hidden] {
+  display: none;
+}
+
+/* A topic's text field: the topic's own corners behind it while it grows. */
+.dc-wb-editor[data-kind='topic'] {
+  border-radius: var(--dc-r);
+}
+
+@keyframes dc-wb-map-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-wb-map-more,
+  .dc-wb-map-bar,
+  .dc-wb-map-note {
+    animation: none;
+  }
+  .dc-wb-map-btn {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .dc-wb-map-more,
+  .dc-wb-map-bar,
+  .dc-wb-map-note,
+  .dc-wb-map-hint {
+    border-color: CanvasText;
+  }
+}
