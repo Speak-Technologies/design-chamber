@@ -12,6 +12,7 @@ import { test, type TestContext } from 'node:test';
 
 import { ROUTE_KEYS, ROUTE_OWNERS, splitRouteKey, type ApiErrorBody, type RouteKey } from '../../src/shared/api.ts';
 import type { Logger, ServiceContext } from '../../src/service/context.ts';
+import { CHECK_WALL_GONE_MESSAGE } from '../../src/service/check/service.ts';
 import { NOT_BUILT_MESSAGE } from '../../src/service/edits/op-module.ts';
 import { createRouter, createServiceServer, listenLoopback } from '../../src/service/http.ts';
 import { configureArtifactRegistry } from '../../src/service/artifacts/store.ts';
@@ -113,10 +114,10 @@ test('every Phase 4 route not built yet answers 500 "Not built yet." with the to
 
 // The Phase 4 edit ops (library and canvas §F) not built yet, on the real service process: refused before any
 // file is read or written, so design.json and the screen stay byte for byte as they were. `layout` is built
-// (WP-C1a, test/service/core/edits-layout.test.ts).
-const NEW_OPS = ['wall', 'size', 'css', 'media', 'goto', 'replace-text'] as const;
+// (WP-C1a, test/service/core/edits-layout.test.ts), and so is `wall` (WP-C3, edits-walls.test.ts).
+const NEW_OPS = ['size', 'css', 'media', 'goto', 'replace-text'] as const;
 
-test('the Phase 4 edit ops not built yet and a per-wall check answer not built and change nothing', async (t) => {
+test('the Phase 4 edit ops not built yet answer not built, a per-wall check of a wall that is not there is refused, and nothing changes', async (t) => {
   const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'dc-p4-ops-')));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   const root = path.join(dir, 'designs');
@@ -135,11 +136,13 @@ test('the Phase 4 edit ops not built yet and a per-wall check answer not built a
     const wrong = await service.request('/designs/demo/edits', { method: 'POST', body: { op, screen: 'home' }, token: 'wrong' });
     assert.equal(wrong.status, 401, `${op} wrong token`);
   }
-  // ChecksRunBody.wall (AD-C4) is in the contract; the per-wall run is not built yet, and anything else stays refused.
-  const wallRun = await service.request('/designs/demo/checks/run', { method: 'POST', body: { wall: 'main' } });
-  assert.equal(wallRun.status, 500);
-  assert.deepEqual((await wallRun.json()) as ApiErrorBody, { error: 'internal', message: 'Not built yet.' });
-  for (const body of [{ wall: 3 }, { wall: 'main', extra: 1 }, { other: 'x' }]) {
+  // ChecksRunBody.wall (AD-C4): a wall the canvas does not have is refused before any job starts, anything else stays refused.
+  const wallRun = await service.request('/designs/demo/checks/run', { method: 'POST', body: { wall: 'gone' } });
+  assert.equal(wallRun.status, 422);
+  assert.deepEqual((await wallRun.json()) as ApiErrorBody, { error: 'invalid', message: CHECK_WALL_GONE_MESSAGE });
+  const noToken = await service.request('/designs/demo/checks/run', { method: 'POST', body: { wall: 'main' }, token: 'wrong' });
+  assert.equal(noToken.status, 401);
+  for (const body of [{ wall: 3 }, { wall: 'main', extra: 1 }, { other: 'x' }, { wall: '../main' }, { wall: '' }]) {
     const refused = await service.request('/designs/demo/checks/run', { method: 'POST', body });
     assert.equal(refused.status, 400, JSON.stringify(body));
   }

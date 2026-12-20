@@ -92,8 +92,11 @@ export const emptyEditsFile = (): EditsFile => ({ v: 1, seq: 0, ledger: [], drop
 
 /** Characters of the raw text one splice may put back (entity-heavy text, §2.1). */
 export const UNDO_REMOVED_MAX = TEXT_EDIT_MAX * 8;
-/** Steps one undo record may hold (keep-direction with four members is well under). */
-export const UNDO_STEPS_MAX = 32;
+/**
+ * Steps one undo record may hold: a wall delete moves every screen on the wall (up to `SCREENS_MAX`)
+ * to the trash, plus the list and layout.json steps (Phase 4 WP-C3).
+ */
+export const UNDO_STEPS_MAX = SCREENS_MAX + 8;
 /** Characters of an undo record's label. */
 export const UNDO_LABEL_MAX = 200;
 
@@ -230,6 +233,16 @@ export const parseHandEdit = (value: unknown): HandEdit | null => {
       if ((value.screen !== null && screen === null) || element === null) return null;
       if (!(action === 'move' || action === 'resize' || action === 'group' || action === 'ungroup' || action === 'delete' || action === 'lock' || action === 'unlock')) return null;
       return { ...base, kind: 'element', screen, element, action };
+    }
+    // Phase 4 WP-C3 (AD-C4): one entry per wall action. A move of no screens (how a wall reorder,
+    // which tells the agent nothing, reports itself) adds no entry.
+    case 'wall': {
+      const name = quote(value.name);
+      const { action, count } = value;
+      if (name === null || !isCount(count, SCREENS_MAX)) return null;
+      if (!(action === 'add' || action === 'rename' || action === 'duplicate' || action === 'delete' || action === 'move')) return null;
+      if (action === 'move' && count === 0) return null;
+      return { ...base, kind: 'wall', action, name, count };
     }
     default:
       return null;

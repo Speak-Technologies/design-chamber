@@ -67,7 +67,7 @@ import { parseStyleRequest, styleOp } from './ops-style.ts';
 import { textOp } from './ops-text.ts';
 import { readTokens, tokensOp } from './ops-tokens.ts';
 import { tokensResetOp } from './ops-tokens-reset.ts';
-import { wallOp } from './ops-walls.ts';
+import { parseWallRequest, WALL_STALE_MESSAGE, wallOp } from './ops-walls.ts';
 import { ensureTrashDir, isOwnTrashPlace, nextTrashPlace, trashPlaceOf, trashStampOf, TRASH_PREFIX } from './trash.ts';
 
 // ---- the fixed op map (T3, T4, T5 replace only their module, never this table) ----
@@ -115,7 +115,7 @@ export const STALE_MESSAGES: Readonly<Record<EditRequest['op'], string>> = {
   'token-reset': 'This override changed since you opened the update. Reload and try again.',
   // Phase 4 library and canvas: each package may refine its own sentence.
   layout: LAYOUT_STALE_MESSAGE,
-  wall: SCREEN_LIST_STALE,
+  wall: WALL_STALE_MESSAGE,
   size: "The design's sizes changed while you were working. Nothing was changed.",
   style: FILE_STALE,
   css: FILE_STALE,
@@ -265,7 +265,9 @@ export const parseEditRequest = (body: unknown): EditRequest => {
       return parseStyleRequest(body);
     case 'element':
       return parseElementRequest(body);
+    // WP-C3 walls (AD-C4).
     case 'wall':
+      return parseWallRequest(body);
     case 'size':
     case 'css':
     case 'media':
@@ -293,20 +295,22 @@ export const stepAllowed = (op: EditRequest['op'], record: DesignRecord, slug: s
   const screenOp = op === 'reorder' || op === 'duplicate' || op === 'trash-screen' || op === 'keep-direction';
   switch (step.kind) {
     case 'write':
-      if (op === 'layout') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
+      if (op === 'layout' || op === 'wall') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
       // Text, style and element edits only ever write the artboard's own file (AD-H2, T7).
       if (op === 'text' || op === 'style' || op === 'element') return record.design.kind === 'page' ? step.rel === ENTRY_FILE : record.design.kind === 'canvas' && listedScreen(record, step.rel);
       return (op === 'tokens' || op === 'token-reset') && step.rel === 'tokens.css';
     case 'create':
       if (op === 'layout') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
-      return op === 'duplicate' && record.design.kind === 'canvas' && screenIdOfFile(step.rel) !== null && !listedScreen(record, step.rel);
+      // A wall op creates layout.json when there is none yet; a wall duplicate also creates its copies' screen files.
+      if (op === 'wall' && record.design.kind === 'canvas' && isLayoutRel(step.rel)) return true;
+      return (op === 'duplicate' || op === 'wall') && record.design.kind === 'canvas' && screenIdOfFile(step.rel) !== null && !listedScreen(record, step.rel);
     case 'move':
       if (record.design.kind !== 'canvas' || !listedScreen(record, step.from)) return false;
-      if (op === 'trash-screen') return isOwnTrashPlace(step.to, slug);
+      if (op === 'trash-screen' || op === 'wall') return isOwnTrashPlace(step.to, slug);
       if (op === 'keep-direction') return isOwnTrashPlace(step.to, slug) || listedScreen(record, step.to);
       return false;
     case 'screens':
-      return screenOp && record.design.kind === 'canvas';
+      return (screenOp || op === 'wall') && record.design.kind === 'canvas';
     case 'comments':
       return op === 'keep-direction' && record.design.kind === 'canvas';
   }
