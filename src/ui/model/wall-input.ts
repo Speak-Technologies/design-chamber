@@ -67,6 +67,54 @@ export const wallKeyAction = (input: { key: string; code: string; shift: boolean
 export const isUndoEditKey = (input: { key: string; shift: boolean; ctrl: boolean; meta: boolean; alt: boolean; inField: boolean }): boolean =>
   !input.inField && (input.ctrl || input.meta) && !input.shift && !input.alt && input.key.toLowerCase() === 'z';
 
+/**
+ * What a key does to the boards on the free canvas (documentation/specs/phase-4-library-and-canvas.md
+ * "Positions", the C1 keyboard model): only on the full-screen page in Edit mode, where the arrange
+ * controller asks first.
+ */
+export type ArrangeKeyAction =
+  /** Arrows (or Alt+arrows) with boards selected: move them `dx`, `dy` world px (1, or 10 with Shift). */
+  | { type: 'nudge'; dx: number; dy: number }
+  /** Escape with boards selected (and no card open): clear the selection. */
+  | { type: 'clear' }
+  /** Ctrl or ⌘+A: select every board on the wall. */
+  | { type: 'select-all' }
+  /** Ctrl or ⌘+G groups the selection; with Shift it ungroups. */
+  | { type: 'group' }
+  | { type: 'ungroup' }
+  /** Ctrl or ⌘+Shift+L: lock the selection, or unlock it when it is all locked. */
+  | { type: 'lock' }
+  /** Shift+2: fit the selection. */
+  | { type: 'fit-selection' };
+
+/**
+ * The arrange keys. Arrows move a selection and otherwise fall through to the wall's pan; Escape clears
+ * a selection only when no card is open (the card closes first). No key here is one Present uses (P,
+ * arrows on the stage, Escape there): the stage is a page-mode wall and never asks. A field keeps its keys.
+ */
+export const arrangeKeyAction = (input: { key: string; code: string; shift: boolean; ctrl: boolean; meta: boolean; alt: boolean; hasSelection: boolean; cardOpen: boolean; inField: boolean }): ArrangeKeyAction | null => {
+  if (input.inField) return null;
+  const mod = input.ctrl || input.meta;
+  const letter = input.key.length === 1 ? input.key.toLowerCase() : '';
+  if (mod && !input.alt) {
+    if (letter === 'a' && !input.shift) return { type: 'select-all' };
+    if (letter === 'g') return input.hasSelection ? { type: input.shift ? 'ungroup' : 'group' } : null;
+    if (letter === 'l' && input.shift) return input.hasSelection ? { type: 'lock' } : null;
+    return null;
+  }
+  if (mod) return null;
+  if (input.hasSelection) {
+    const step = input.shift ? 10 : 1;
+    if (input.key === 'ArrowLeft') return { type: 'nudge', dx: -step, dy: 0 };
+    if (input.key === 'ArrowRight') return { type: 'nudge', dx: step, dy: 0 };
+    if (input.key === 'ArrowUp') return { type: 'nudge', dx: 0, dy: -step };
+    if (input.key === 'ArrowDown') return { type: 'nudge', dx: 0, dy: step };
+    if (input.key === 'Escape' && !input.cardOpen && !input.alt) return { type: 'clear' };
+    if (input.code === 'Digit2' && input.shift && !input.alt) return { type: 'fit-selection' };
+  }
+  return null;
+};
+
 /** What a key does on a page: scroll the design like a browser tab, or close the open card. */
 export type PageKeyAction = { type: 'scroll-by'; dx: number; dy: number } | { type: 'scroll-to'; x: number; y: number } | { type: 'escape' };
 
@@ -152,6 +200,23 @@ export const pointerDownAction = (input: {
   const wantsPan = input.button === 1 || input.spaceDown || input.panTool || !input.onBoard || input.mode === 'play' || input.readOnly;
   if (input.button !== 0 && input.button !== 1) return 'ignore';
   return wantsPan ? 'pan' : 'press';
+};
+
+/**
+ * What a primary press on the wall does when the boards can be arranged (the full-screen page in Edit
+ * mode, the current version), asked before `pointerDownAction`:
+ * - `move`: on a board with a mouse or a pen; it moves the board if it drags, and a click without a
+ *   drag is still a comment. A finger moves only a board that is already selected (a finger on any
+ *   other board pans, as before), so touch never moves a board by accident.
+ * - `marquee`: Shift and a press on empty wall draws a selection box (without Shift the wall pans).
+ * - `none`: the wall's own rules apply (pan, comment, ignore).
+ * Space, the pan tool and the middle button always pan.
+ */
+export const arrangePressAction = (input: { button: number; spaceDown: boolean; panTool: boolean; onBoard: boolean; shift: boolean; touch: boolean; selected: boolean }): 'move' | 'marquee' | 'none' => {
+  if (input.button !== 0 || input.spaceDown || input.panTool) return 'none';
+  if (!input.onBoard) return input.shift && !input.touch ? 'marquee' : 'none';
+  if (input.touch && !input.selected) return 'none';
+  return 'move';
 };
 
 /** A press that moved more than this many screen px is a drag, not a click. */
