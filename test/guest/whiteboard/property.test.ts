@@ -5,6 +5,8 @@
 //     to the user as a clash (with Use mine), or was saved first and then changed by the agent (the agent's right);
 //   - the view shows exactly the file;
 //   - every board the view was ever given passes the file's rules, and no change was ever "left out".
+// One seed in four runs two views of the board (the rail and the page), both changed by the user; one in four closes
+// the board at random points with changes unsaved and opens it again, so the draft is what carries them.
 // Seeded: a failure names its seed and replays.
 // Mutation that must turn it red: in `merge`, keep `pending` as it was instead of the rebased queue, or drop the
 // queue on a stale save.
@@ -19,7 +21,8 @@ import { parseBoard } from '../../../src/shared/board/parse.ts';
 import type { BoardFile, BoardOp } from '../../../src/shared/board/schema.ts';
 import { serializeBoard } from '../../../src/shared/board/serialize.ts';
 import { int, pick, randomBoard, randomOps, rng } from '../../shared/board/helpers.ts';
-import { createRig, itemOf } from './rig.ts';
+import type { BoardDoc } from '../../../src/guest/whiteboard/doc.ts';
+import { createRig, itemOf, settle } from './rig.ts';
 
 const SEEDS = 2_000;
 
@@ -40,27 +43,38 @@ const isPatch = (request: GuestRequest): boolean => request.method === 'POST' &&
 const pageOfItem = (board: BoardFile, id: string): string => board.pages.find((page) => page.items.some((item) => item.id === id))?.id ?? '';
 
 /** What the runs met, so the test fails if it ever stops meeting it. */
-const met = { changes: 0, inFile: 0, replaced: 0, clashed: 0, agentAfterSave: 0, stale: 0, lost: 0, dropped: 0, agentWrites: 0, notices: 0 };
+const met = { changes: 0, inFile: 0, replaced: 0, clashed: 0, agentAfterSave: 0, stale: 0, lost: 0, dropped: 0, agentWrites: 0, notices: 0, reloads: 0, reloadsUnsaved: 0, otherView: 0 };
 
 const run = async (seed: number): Promise<void> => {
   const random = rng(seed);
   const rig = createRig(randomBoard(seed, 8));
-  const doc = await rig.open();
+  const mode = seed % 4 === 0 ? 'two-views' : seed % 4 === 1 ? 'reload' : 'one';
   const tracked: Tracked[] = [];
   const clashed = new Set<string>();
   let leftOut = false;
   let unique = 0;
+  let opened = 0;
 
-  doc.subscribe((state) => {
+  const watch = (state: ReturnType<BoardDoc['state']>): void => {
     if (state.board !== null) {
       const parsed = parseBoard(serializeBoard(state.board));
       assert.ok(parsed.ok, `seed ${seed}: the view was given a board that breaks the rules: ${parsed.ok ? '' : parsed.fatal.message}`);
     }
     for (const notice of state.notices) {
       if (notice.kind === 'agent-change' || notice.kind === 'other-view') for (const clash of notice.clashes) clashed.add(clash.id);
+      if (notice.kind === 'other-view') met.otherView += 1;
       if (notice.kind === 'info' && /left out/.test(notice.text)) leftOut = true;
     }
-  });
+  };
+  const open = async (): Promise<BoardDoc> => {
+    const view = await rig.open({ writer: `w_view${String((opened += 1)).padStart(8, '0')}` });
+    view.subscribe(watch);
+    // What a reopen says at once (a draft that clashed) is said before anyone subscribes.
+    watch(view.state());
+    return view;
+  };
+  const docs = [await open()];
+  if (mode === 'two-views') docs.push(await open());
 
   const agentWrites = (step: number): void => {
     const parsed = parseBoard(rig.text());
@@ -74,6 +88,7 @@ const run = async (seed: number): Promise<void> => {
   };
 
   const userChanges = (): void => {
+    const doc = pick(random, docs);
     const board = doc.state().board;
     if (board === null) return;
     const items = board.pages.flatMap((page) => page.items.map((item) => ({ page: page.id, item })));
@@ -112,6 +127,15 @@ const run = async (seed: number): Promise<void> => {
 
   const steps = int(random, 6, 14);
   for (let step = 0; step < steps; step += 1) {
+    if (mode === 'reload' && random() < 0.15) {
+      // The frame goes away with whatever is unsaved (the draft has had time to be written) and the board is opened again.
+      await settle();
+      met.reloads += 1;
+      if ((docs[0]?.state().pending ?? 0) > 0) met.reloadsUnsaved += 1;
+      docs[0]?.dispose();
+      docs[0] = await open();
+      continue;
+    }
     const roll = random();
     if (roll < 0.45) userChanges();
     else if (roll < 0.62) agentWrites(step);
@@ -139,34 +163,42 @@ const run = async (seed: number): Promise<void> => {
   }
   rig.intercept = null;
   rig.between = null;
-  await rig.drain(doc, 300_000);
+  for (let round = 0; round < 3; round += 1) for (const doc of docs) await rig.drain(doc, 300_000);
 
-  const state = doc.state();
-  assert.equal(state.pending, 0, `seed ${seed}: everything is saved in the end`);
-  assert.deepEqual(state.save, { kind: 'saved' }, `seed ${seed}`);
   assert.equal(leftOut, false, `seed ${seed}: no change was left out of a merge`);
   const file = rig.file();
-  assert.equal(state.board === null ? null : serializeBoard(state.board), rig.text(), `seed ${seed}: the view is the file`);
+  for (const doc of docs) {
+    const state = doc.state();
+    assert.equal(state.pending, 0, `seed ${seed}: everything is saved in the end`);
+    assert.deepEqual(state.save, { kind: 'saved' }, `seed ${seed}`);
+    assert.equal(state.board === null ? null : serializeBoard(state.board), rig.text(), `seed ${seed}: the view is the file`);
+    met.notices += state.notices.filter((notice) => notice.kind === 'agent-change').length;
+  }
+  await settle();
+  assert.equal(rig.draft.values.size, 0, `seed ${seed}: no draft is left once everything is saved`);
   // A number never carries two different saves, and the service never had to refuse one as "already made".
-  const bodies = new Map<number, string>();
+  const bodies = new Map<string, string>();
   for (const patch of rig.patches()) {
     const body = JSON.stringify([patch.ops ?? null, patch.uploadId ?? null]);
-    assert.equal(bodies.get(patch.seq) ?? body, body, `seed ${seed}: save number ${patch.seq} was used for two different saves`);
-    bodies.set(patch.seq, body);
+    const key = `${patch.writer} ${patch.seq}`;
+    assert.equal(bodies.get(key) ?? body, body, `seed ${seed}: save number ${patch.seq} was used for two different saves`);
+    bodies.set(key, body);
   }
   for (const answer of rig.patchAnswers) assert.ok(answer.status === 200 || answer.status === 409, `seed ${seed}: a save was answered ${answer.status}: ${answer.message}`);
   met.stale += rig.patchAnswers.filter((answer) => answer.status === 409).length;
-  met.notices += state.notices.filter((notice) => notice.kind === 'agent-change').length;
   for (const entry of tracked) {
     met.changes += 1;
     if (entry.holds(file)) met.inFile += 1;
     else if (entry.replaced) met.replaced += 1;
     else if (entry.agentAfterSave) met.agentAfterSave += 1;
     else met.clashed += 1;
-    const kept = entry.holds(file) || entry.replaced || entry.agentAfterSave || clashed.has(entry.id) || clashed.has(entry.page) || clashed.has(pageOfItem(file, entry.id));
+    // Between two views of one user a position is whoever saved last, with nothing to say (AD-8: positions are the
+    // user's): a move counts as kept when the other view's move or removal of the same item is what the file holds.
+    const otherViewWon = mode === 'two-views' && entry.what === 'place' && tracked.some((other) => other !== entry && other.id === entry.id && (other.what === 'place' || other.what === 'remove') && (other.holds(file) || other.agentAfterSave));
+    const kept = entry.holds(file) || entry.replaced || entry.agentAfterSave || otherViewWon || clashed.has(entry.id) || clashed.has(entry.page) || clashed.has(pageOfItem(file, entry.id));
     assert.ok(kept, `seed ${seed}: the user's ${entry.what} on ${entry.id} is not in the file and was never listed as a clash`);
   }
-  doc.dispose();
+  for (const doc of docs) doc.dispose();
   assert.equal(rig.clock.pending(), 0, `seed ${seed}: no timer left`);
 };
 
@@ -177,5 +209,6 @@ test(`${SEEDS} seeded runs of user changes against an agent that writes at any m
   assert.ok(met.agentWrites > 2_000 && met.notices > 500, JSON.stringify(met));
   assert.ok(met.stale > 200 && met.lost > 100 && met.dropped > 100, JSON.stringify(met));
   assert.ok(met.clashed > 100, JSON.stringify(met));
+  assert.ok(met.reloads > 300 && met.reloadsUnsaved > 100 && met.otherView > 20, JSON.stringify(met));
   if (process.env.DC_PROPERTY_STATS !== undefined) console.error(JSON.stringify(met));
 });

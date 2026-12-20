@@ -5,13 +5,14 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { BOARD_DRAFT_VALUE_BYTES_MAX, boardDraftKey } from '../../../src/guest/whiteboard/doc.ts';
+import { BOARD_DRAFT_VALUE_BYTES_MAX, boardDraftKey, type BoardDoc } from '../../../src/guest/whiteboard/doc.ts';
+import type { DocNotice } from '../../../src/guest/whiteboard/notices.ts';
 import { createUndoStack, touchedBy, type UndoEntry } from '../../../src/guest/whiteboard/undo.ts';
 import { isWriterId, newWriterId } from '../../../src/guest/whiteboard/writer-id.ts';
 import type { BoardOp } from '../../../src/shared/board/schema.ts';
 import { serializeBoard } from '../../../src/shared/board/serialize.ts';
 import { BOARD_SAVE_DEBOUNCE_MS, BOARD_UNDO_KEEP, BOARD_UNDO_STEPS } from '../../../src/shared/limits.ts';
-import { createRig, itemOf, moveTo, setText, sha, SLUG, START, viewIsFile } from './rig.ts';
+import { createRig, itemOf, moveTo, settle, setText, sha, SLUG, START, viewIsFile, WRITER, type Rig } from './rig.ts';
 
 const entry = (label: string, ...ids: string[]): UndoEntry => {
   const forward: BoardOp[] = ids.map((id) => setText(id, label));
@@ -157,7 +158,15 @@ describe('unsaved changes across a reload', () => {
     doc.apply([setText('st_1', 'typed before the reload')], 'Edit text');
     doc.apply([moveTo('st_2', 77, 88)], 'Move');
     await rig.clock.advance(10);
-    assert.deepEqual(rig.draft.values.get(boardDraftKey(SLUG)), { v: 1, base: sha(serializeBoard(START)), txs: [{ ops: [setText('st_1', 'typed before the reload')] }, { ops: [moveTo('st_2', 77, 88)] }] });
+    // The draft is this view's own, and holds what the things it touched were in the file.
+    const [st1, st2] = START.pages[0]?.items ?? [];
+    assert.deepEqual(rig.draft.values.get(boardDraftKey(SLUG, WRITER)), {
+      v: 2,
+      writer: WRITER,
+      base: sha(serializeBoard(START)),
+      txs: [{ ops: [setText('st_1', 'typed before the reload')] }, { ops: [moveTo('st_2', 77, 88)] }],
+      was: { board: null, pages: [['pg_1', { page: { id: 'pg_1', title: 'Ideas' }, index: 0, ids: null }]], items: [['st_1', { item: st1, page: 'pg_1', index: 0 }], ['st_2', { item: st2, page: 'pg_1', index: 1 }]] },
+    });
     doc.dispose();
 
     // The agent wrote in between: the draft's changes go on top of the file as it is now.
@@ -174,22 +183,56 @@ describe('unsaved changes across a reload', () => {
     const file = rig.file();
     assert.deepEqual([itemOf(file, 'st_1')?.text, itemOf(file, 'st_2')?.x, itemOf(file, 'st_3')?.text], ['typed before the reload', 77, 'while you were away']);
     await rig.clock.advance(10);
-    assert.equal(rig.draft.values.has(boardDraftKey(SLUG)), false, 'a saved draft is removed');
+    assert.equal(rig.draft.values.size, 0, 'a saved draft is removed, the one taken in at open too');
     again.dispose();
   });
 
-  test('a draft that is not ours, or holds a change the board cannot take, never reaches the view unchecked', async () => {
-    for (const value of ['text', { v: 2, base: 'a'.repeat(64), txs: [] }, { v: 1, base: 'nope', txs: [] }, { v: 1, base: 'a'.repeat(64), txs: [{ ops: [{ op: 'launch' }] }] }, { v: 1, base: 'a'.repeat(64), txs: 'all' }]) {
+  test('a draft that is not a draft, or holds a change the board cannot take, never reaches the view unchecked', async () => {
+    const base = sha(serializeBoard(START));
+    const was = { board: null, pages: [], items: [] };
+    const good = { ops: [setText('st_2', 'good')] };
+    const head = { v: 2, writer: 'w_someoneelse1', base, was };
+    const notDrafts: unknown[] = [
+      'text',
+      null,
+      { ...head, v: 1, txs: [good] },
+      { ...head, base: 'nope', txs: [good] },
+      { ...head, writer: '../x', txs: [good] },
+      { ...head, txs: 'all' },
+      { ...head, txs: [{ ops: [{ op: 'launch' }] }] },
+      // Mutation: skip a transaction that does not read instead of refusing the draft: 'good' is put back here.
+      { ...head, txs: [good, { ops: [{ op: 'set', id: 'st_1' }] }] },
+      { ...head, txs: [good, 'not a transaction'] },
+      { ...head, txs: [good, { ops: [{ op: 'set', id: 'st_1', props: { link: 'javascript:alert(1)', x: 1e999 } }] }] },
+      { ...head, txs: [good], was: null },
+      { ...head, txs: [good], was: { ...was, items: [['st_1', { item: { id: 'st_other', type: 'sticky', x: 0, y: 0, w: 1, h: 1 }, page: 'pg_1', index: 0 }]] } },
+      { ...head, txs: [good], was: { ...was, items: [['st_1', { item: 'Pricing', page: 'pg_1', index: 0 }]] } },
+      { ...head, txs: [good], was: { ...was, items: [['../etc', null]] } },
+      { ...head, txs: [good], was: { ...was, pages: [['pg_1', { page: 'Ideas', index: 0, ids: null }]] } },
+      { ...head, txs: [good], was: { ...was, pages: [['pg_1', { page: { id: 'pg_1' }, index: -1, ids: null }]] } },
+    ];
+    for (const value of notDrafts) {
       const rig = createRig();
-      rig.draft.values.set(boardDraftKey(SLUG), value);
+      rig.draft.values.set(boardDraftKey(SLUG, 'w_someoneelse1'), value);
       const doc = await rig.open();
       assert.deepEqual([doc.state().phase, doc.state().pending, doc.state().notices.length], ['ready', 0, 0], JSON.stringify(value));
+      assert.equal(itemOf(doc.state().board, 'st_2')?.text, 'Launch', JSON.stringify(value));
+      await settle();
+      assert.equal(rig.draft.values.size, 0, 'what is not a draft is cleared away');
       doc.dispose();
     }
+    // A key of another board, or of something else, is never read or removed.
+    const other = createRig();
+    other.draft.values.set(boardDraftKey('another-board', 'w_someoneelse1'), { ...head, txs: [good] });
+    other.draft.values.set(`board-draft:${SLUG}`, { ...head, txs: [good] });
+    const untouched = await other.open();
+    await settle();
+    assert.deepEqual([untouched.state().pending, other.draft.values.size], [0, 2]);
+    untouched.dispose();
 
     // Ops of the right shape that would break the board's rules: left out and said, the good one kept and saved.
     const rig = createRig();
-    rig.draft.values.set(boardDraftKey(SLUG), { v: 1, base: sha(serializeBoard(START)), txs: [{ ops: [{ op: 'set', id: 'st_1', props: { w: -5 } }] }, { ops: [setText('st_2', 'good')] }] });
+    rig.draft.values.set(boardDraftKey(SLUG, 'w_someoneelse1'), { ...head, txs: [{ ops: [{ op: 'set', id: 'st_1', props: { w: -5 } }] }, good] });
     const doc = await rig.open();
     // Mutation: hand `rebase`'s board to the view without `checkBoard`: st_1 is -5 wide here and the save is refused.
     assert.deepEqual([itemOf(doc.state().board, 'st_1')?.w, itemOf(doc.state().board, 'st_2')?.text], [200, 'good']);
@@ -201,7 +244,7 @@ describe('unsaved changes across a reload', () => {
     doc.dispose();
   });
 
-  test('unsaved changes too big for the store stay in memory only, and an older draft is removed', async () => {
+  test('unsaved changes too big for the store stay in memory only, and a reload says they were not kept', async () => {
     const rig = createRig();
     const doc = await rig.open();
     doc.apply([setText('st_1', 'small')], 'Edit text');
@@ -212,18 +255,213 @@ describe('unsaved changes across a reload', () => {
     assert.ok(JSON.stringify(ops).length > BOARD_DRAFT_VALUE_BYTES_MAX);
     doc.apply(ops, 'Paste');
     await rig.clock.advance(10);
-    assert.equal(rig.draft.values.size, 0);
+    // Not half of it: only that there was something.
+    assert.deepEqual(rig.draft.values.get(boardDraftKey(SLUG, WRITER)), { v: 2, writer: WRITER, base: sha(serializeBoard(START)), txs: null });
     assert.equal(doc.state().pending, 2);
     doc.dispose();
+    rig.intercept = null;
+    const again = await rig.open({ writer: 'w_afterreload1' });
+    assert.equal(again.state().pending, 0);
+    assert.deepEqual(again.state().notices.map((notice) => notice.kind === 'info' && [notice.tone, notice.text]), [['warning', 'The board was closed with more unsaved changes than could be kept, so they were not saved.']]);
+    await settle();
+    assert.equal(rig.draft.values.size, 0);
+    again.dispose();
   });
 
   test('storage that never answers does not keep the board from opening', async () => {
     const rig = createRig();
-    const doc = await rig.open({ draft: { get: () => new Promise(() => undefined), set: async () => undefined, delete: async () => undefined } });
+    const doc = await rig.open({ draft: { keys: () => new Promise(() => undefined), get: () => new Promise(() => undefined), set: async () => undefined, delete: async () => undefined } });
     assert.equal(doc.state().phase, 'loading');
     await rig.clock.advance(3_000);
     assert.equal(doc.state().phase, 'ready');
     assert.equal(rig.clock.pending(), 0);
     doc.dispose();
+
+    // Storage that answers after the board gave up: the draft is neither put back late nor cleared away unread.
+    const slow = createRig();
+    slow.draft.values.set(boardDraftKey(SLUG, 'w_someoneelse1'), { v: 2, writer: 'w_someoneelse1', base: sha(serializeBoard(START)), txs: [{ ops: [setText('st_2', 'late')] }], was: { board: null, pages: [], items: [] } });
+    let answer = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (answer = resolve));
+    const late = await slow.open({ draft: { ...slow.draft, get: (key) => gate.then(() => slow.draft.get(key)) } });
+    await slow.clock.advance(3_000);
+    answer();
+    await settle();
+    late.apply([setText('st_1', 'typed')], 'Edit text');
+    await slow.drain(late);
+    await settle();
+    // Mutation: go on reading after giving up (drop `if (late) return`): the unread draft is cleared here.
+    assert.deepEqual([late.state().pending, itemOf(slow.file(), 'st_2')?.text, [...slow.draft.values.keys()]], [0, 'Launch', [boardDraftKey(SLUG, 'w_someoneelse1')]]);
+    late.dispose();
+  });
+});
+
+// AD-7: a draft made on a file that changed since is merged like any unsaved change. Each of these was a silent loss
+// when the draft was simply put on top of the file (mutation: `rebased(file, file, txs)` in `restoreDrafts`).
+describe('a draft against a file that changed while the board was closed', () => {
+  const closedWith = async (ops: BoardOp[], then: BoardOp[]): Promise<{ rig: Rig; doc: BoardDoc; notice: Extract<DocNotice, { kind: 'agent-change' }> }> => {
+    const rig = createRig();
+    const first = await rig.open();
+    assert.equal(first.apply(ops, 'Edit').ok, true);
+    await settle();
+    first.dispose();
+    rig.agent(then);
+    const doc = await rig.open({ writer: 'w_afterreload1' });
+    const notice = doc.state().notices.find((entry) => entry.kind === 'agent-change');
+    assert.ok(notice?.kind === 'agent-change', JSON.stringify(doc.state().notices));
+    // Never "put back and being saved" when something was not.
+    assert.deepEqual(doc.state().notices.filter((entry) => entry.kind === 'info').map((entry) => entry.kind === 'info' && entry.tone), ['warning']);
+    return { rig, doc, notice };
+  };
+
+  test('text typed into an item the agent then removed: listed as removed, and Put it back brings it back with the text', async () => {
+    const { rig, doc, notice } = await closedWith([setText('st_1', 'Typed and never saved')], [{ op: 'remove', id: 'st_1' }]);
+    assert.equal(itemOf(doc.state().board, 'st_1'), null);
+    assert.deepEqual(notice.clashes, [{ id: 'st_1', label: 'Typed and never saved', fields: ['removed'] }]);
+    assert.deepEqual([notice.count, notice.pageId, notice.undoable], [1, 'pg_1', false]);
+    assert.deepEqual(doc.putBack(notice.id), { ok: true, changed: true });
+    await rig.drain(doc);
+    assert.equal(itemOf(rig.file(), 'st_1')?.text, 'Typed and never saved');
+    assert.ok(viewIsFile(doc.state(), rig));
+    assert.equal(doc.state().canUndo, true, 'Put it back is a step of the user’s own');
+    await settle();
+    assert.equal(rig.draft.values.size, 0);
+    doc.dispose();
+  });
+
+  test('text the agent also changed: the agent’s shows, and Use mine puts the user’s back', async () => {
+    const { rig, doc, notice } = await closedWith([setText('st_1', 'Mine'), moveTo('st_2', 70, 80)], [setText('st_1', 'The agent’s'), moveTo('st_2', 1, 2)]);
+    // Text: theirs, listed. A position is the user's, with nothing to say.
+    assert.equal(itemOf(doc.state().board, 'st_1')?.text, 'The agent’s');
+    assert.deepEqual([itemOf(doc.state().board, 'st_2')?.x, itemOf(doc.state().board, 'st_2')?.y], [70, 80]);
+    assert.deepEqual(notice.clashes, [{ id: 'st_1', label: 'The agent’s', fields: ['text'] }]);
+    assert.deepEqual(doc.useMine(notice.id, 'st_1'), { ok: true, changed: true });
+    await rig.drain(doc);
+    assert.deepEqual([itemOf(rig.file(), 'st_1')?.text, itemOf(rig.file(), 'st_2')?.x], ['Mine', 70]);
+    doc.dispose();
+  });
+
+  test('an item the user removed and the agent rewrote: it stays, listed, and Use mine removes it', async () => {
+    const { rig, doc, notice } = await closedWith([{ op: 'remove', id: 'st_2' }], [setText('st_2', 'Rewritten by the agent')]);
+    assert.equal(itemOf(doc.state().board, 'st_2')?.text, 'Rewritten by the agent');
+    assert.deepEqual(notice.clashes, [{ id: 'st_2', label: 'Rewritten by the agent', fields: ['kept'] }]);
+    assert.equal(doc.state().pending, 0);
+    doc.useMine(notice.id, null);
+    await rig.drain(doc);
+    assert.equal(itemOf(rig.file(), 'st_2'), null);
+    doc.dispose();
+  });
+
+  test('an item added on a page the agent removed, and an id the agent also took: nothing is lost and nothing is overwritten', async () => {
+    const two = { ...START, pages: [...START.pages, { id: 'pg_2', title: 'Later', items: [] }] };
+    const rig = createRig(two);
+    const first = await rig.open();
+    first.apply([{ op: 'add', page: 'pg_2', item: { id: 'st_new', type: 'sticky', x: 0, y: 0, w: 200, h: 200, text: 'On the page that went' } }], 'Add');
+    first.apply([{ op: 'add', page: 'pg_1', item: { id: 'st_same', type: 'sticky', x: 0, y: 300, w: 200, h: 200, text: 'mine' } }], 'Add');
+    await settle();
+    first.dispose();
+    rig.agent([{ op: 'page-remove', id: 'pg_2' }, { op: 'add', page: 'pg_1', item: { id: 'st_same', type: 'sticky', x: 500, y: 300, w: 200, h: 200, text: 'the agent’s' } }]);
+    const doc = await rig.open({ writer: 'w_afterreload1' });
+    const notice = doc.state().notices.find((entry) => entry.kind === 'agent-change');
+    assert.ok(notice?.kind === 'agent-change');
+    assert.deepEqual(notice.clashes.map((clash) => clash.fields), [['removed']]);
+    doc.putBack(notice.id);
+    await rig.drain(doc);
+    const file = rig.file();
+    assert.equal(itemOf(file, 'st_new')?.text, 'On the page that went');
+    assert.deepEqual(file.pages[0]?.items.filter((item) => item.text === 'mine' || item.text === 'the agent’s').map((item) => item.text).sort(), ['mine', 'the agent’s']);
+    doc.dispose();
+  });
+
+  test('a draft whose save had landed before the board closed is not applied again and says nothing', async () => {
+    const rig = createRig();
+    const first = await rig.open();
+    rig.intercept = (request) => (request.path.endsWith('/board/patch') ? 'lose' : undefined);
+    first.apply([{ op: 'add', page: 'pg_1', item: { id: 'st_9', type: 'sticky', x: 5, y: 5, w: 200, h: 200, text: 'New' } }], 'Add');
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    first.dispose();
+    rig.intercept = null;
+    rig.agent([moveTo('st_2', 900, 900)]);
+    const doc = await rig.open({ writer: 'w_afterreload1' });
+    assert.deepEqual([doc.state().pending, doc.state().notices.length, rig.patches().length], [0, 0, 1]);
+    assert.deepEqual(rig.file().pages[0]?.items.map((item) => item.id), ['st_1', 'st_2', 'st_3', 'st_9']);
+    await settle();
+    assert.equal(rig.draft.values.size, 0);
+    doc.dispose();
+  });
+});
+
+describe('two views of one board', () => {
+  test('each keeps its own draft: one view saving does not take the other’s unsaved change with it', async () => {
+    const rig = createRig();
+    const a = await rig.open({ writer: 'w_viewAAAAAAAA' });
+    const b = await rig.open({ writer: 'w_viewBBBBBBBB' });
+    b.apply([setText('st_2', 'B edit')], 'Edit text');
+    await rig.clock.advance(500);
+    a.apply([setText('st_1', 'A edit')], 'Edit text');
+    await settle();
+    assert.equal(rig.draft.values.size, 2);
+    await rig.clock.advance(400);
+    // B saved and cleared its own draft. Mutation: one key for the whole board: A's draft went with it.
+    assert.deepEqual([b.state().save.kind, a.state().pending], ['saved', 1]);
+    assert.deepEqual([...rig.draft.values.keys()], [boardDraftKey(SLUG, 'w_viewAAAAAAAA')]);
+    // The frame reloads before A's save.
+    a.dispose();
+    b.dispose();
+    const again = await rig.open({ writer: 'w_viewCCCCCCCC' });
+    await rig.drain(again);
+    assert.deepEqual([itemOf(rig.file(), 'st_1')?.text, itemOf(rig.file(), 'st_2')?.text], ['A edit', 'B edit']);
+    await settle();
+    assert.equal(rig.draft.values.size, 0);
+    again.dispose();
+  });
+
+  test('a view that opens beside one with unsaved work takes it in without doubling it, and leaves a newer draft alone', async () => {
+    const rig = createRig();
+    const rail = await rig.open({ writer: 'w_viewAAAAAAAA' });
+    rail.apply([{ op: 'add', page: 'pg_1', item: { id: 'st_9', type: 'sticky', x: 5, y: 5, w: 200, h: 200, text: 'New' } }], 'Add');
+    await settle();
+    // The page's save is held back, so both views have the add unsaved.
+    rig.intercept = (request) => (request.path.endsWith('/board/patch') ? 'drop' : undefined);
+    const page = await rig.open({ writer: 'w_viewBBBBBBBB' });
+    assert.equal(page.state().pending, 1);
+    // The add is in the page's own draft now, so the copy it read is cleared: every unsaved change is in one draft.
+    assert.deepEqual([...rig.draft.values.keys()], [boardDraftKey(SLUG, 'w_viewBBBBBBBB')]);
+    // The rail goes on working: its draft is its own again, and the page saving does not take it away.
+    rail.apply([setText('st_1', 'more from the rail')], 'Edit text');
+    await settle();
+    assert.deepEqual([...rig.draft.values.keys()].sort(), [boardDraftKey(SLUG, 'w_viewAAAAAAAA'), boardDraftKey(SLUG, 'w_viewBBBBBBBB')]);
+    rig.intercept = null;
+    await rig.drain(page);
+    await rig.drain(rail);
+    assert.deepEqual([rig.file().pages[0]?.items.filter((item) => item.text === 'New').length, itemOf(rig.file(), 'st_1')?.text], [1, 'more from the rail']);
+    assert.ok(viewIsFile(rail.state(), rig));
+    await rig.deliver();
+    assert.ok(viewIsFile(page.state(), rig));
+    await settle();
+    assert.equal(rig.draft.values.size, 0);
+    rail.dispose();
+    page.dispose();
+  });
+
+  test('a draft taken in at open is cleared only as it was read: what its view wrote to it since stays', async () => {
+    const rig = createRig();
+    const rail = await rig.open({ writer: 'w_viewAAAAAAAA' });
+    rail.apply([setText('st_1', 'from the rail')], 'Edit text');
+    await settle();
+    rig.intercept = (request) => (request.path.endsWith('/board/patch') ? 'drop' : undefined);
+    // The page's own draft is slow to store, and the rail writes more to its draft in the meantime.
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const slow = { ...rig.draft, set: async (key: string, value: unknown) => (key === boardDraftKey(SLUG, 'w_viewBBBBBBBB') ? gate.then(() => rig.draft.set(key, value)) : rig.draft.set(key, value)) };
+    const page = await rig.open({ writer: 'w_viewBBBBBBBB', draft: slow });
+    rail.apply([setText('st_2', 'more from the rail')], 'Edit text');
+    await settle();
+    release();
+    await settle();
+    // Mutation: clear a taken-in draft without looking at it again: the rail's second change is in no draft at all.
+    const kept = rig.draft.values.get(boardDraftKey(SLUG, 'w_viewAAAAAAAA')) as { txs: unknown[] } | undefined;
+    assert.equal(kept?.txs.length, 2);
+    rail.dispose();
+    page.dispose();
   });
 });

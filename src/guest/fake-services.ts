@@ -1508,7 +1508,8 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         const restorePoint = pushVersion(entry, 'restore-point', null);
         const restored = pushVersion(entry, 'restored', null);
         emit(slug, 'versions');
-        emit(slug, 'files', Object.keys(entry.files));
+        // As the service does (versions.ts): a restore's `files` event names no files.
+        emit(slug, 'files');
         return { restorePoint, restored, before: restorePoint };
       }
       case 'POST /designs/:slug/export': {

@@ -89,6 +89,7 @@ export const createDraftStore = (): DocDraftStore & { values: Map<string, unknow
     delete: async (key) => {
       values.delete(key);
     },
+    keys: async () => [...values.keys()].sort(),
   };
 };
 

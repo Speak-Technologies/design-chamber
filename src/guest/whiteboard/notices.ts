@@ -14,7 +14,11 @@ import type { BoardFile, BoardOp, EntityKey } from '../../shared/board/schema.ts
 
 export type DocSaveState = { kind: 'saved' } | { kind: 'saving' } | { kind: 'waiting' } | { kind: 'failed'; reason: string };
 
-export type DocClashField = 'position' | 'size' | 'text' | 'style' | 'removed';
+/**
+ * What a clash was about. `kept`: the user removed it and someone else changed it, so it is still there.
+ * `not-applied`: a change of the user's no longer fits the board (a cap, a loop of sections) and was left out.
+ */
+export type DocClashField = 'position' | 'size' | 'text' | 'style' | 'removed' | 'kept' | 'not-applied';
 export type DocClashEntry = { id: string; label: string; fields: readonly DocClashField[] };
 
 export type DocNotice =
@@ -75,6 +79,8 @@ const FIELD_OF: Readonly<Record<string, DocClashField>> = Object.freeze({ x: 'po
 const fieldsOf = (clash: BoardClash): DocClashField[] => {
   if (clash.kind === 'removed' || clash.kind === 'page-removed') return ['removed'];
   if (clash.kind === 'cells') return ['text'];
+  if (clash.kind === 'kept') return ['kept'];
+  if (clash.kind === 'failed') return ['not-applied'];
   const out = new Set<DocClashField>();
   for (const key of clash.keys) out.add(FIELD_OF[key] ?? 'style');
   return [...out];
