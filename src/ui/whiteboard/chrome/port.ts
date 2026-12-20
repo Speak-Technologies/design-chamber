@@ -34,8 +34,11 @@ export type Swatch = { name: string; label: string; css: string };
 /** The two palettes (requirement spec "Colour palette"): blocks for stickies, shapes and sections; ink for text and lines. */
 export type Palettes = { block: readonly Swatch[]; ink: readonly Swatch[] };
 
-/** What a clash was about, for the clash list. */
-export type ClashField = 'position' | 'size' | 'text' | 'style' | 'removed';
+/**
+ * What a clash was about, for the clash list. `kept`: the user removed the item and the agent changed it, so it is
+ * still there. `not-applied`: a change of the user's no longer fits the board (a cap, a loop of sections) and was left out.
+ */
+export type ClashField = 'position' | 'size' | 'text' | 'style' | 'removed' | 'kept' | 'not-applied';
 export type ClashEntry = { id: BoardId; label: string; fields: readonly ClashField[] };
 
 export type ChromeNotice =

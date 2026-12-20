@@ -42,7 +42,15 @@ export const shortText = (text: string, max = NAME_MAX): string => {
 
 const reasonText = (reason: string): string => shortText(reason, REASON_MAX).replace(/[.\s]+$/, '');
 
-const FIELD_WORDS: Readonly<Record<ClashField, string>> = Object.freeze({ position: 'position', size: 'size', text: 'text', style: 'colour or style', removed: 'removed' });
+const FIELD_WORDS: Readonly<Record<ClashField, string>> = Object.freeze({
+  position: 'position',
+  size: 'size',
+  text: 'text',
+  style: 'colour or style',
+  removed: 'removed',
+  kept: 'kept, because the agent changed it',
+  'not-applied': 'your change didn’t fit, so it was left out',
+});
 
 /** "position and text", "position, size and text". */
 export const clashWhat = (fields: readonly ClashField[]): string => {
@@ -55,10 +63,12 @@ export const clashWhat = (fields: readonly ClashField[]): string => {
 const clashRow = (clash: ClashEntry, tone: 'agent' | 'other'): ClashRow => {
   const label = shortText(clash.label, NAME_MAX) || 'Item';
   const removed = clash.fields.includes('removed');
+  // A kept or left-out change says only that: it is about the whole item, not about some of its keys.
+  const whole = clash.fields.find((field) => field === 'kept' || field === 'not-applied');
   return {
     id: clash.id,
     label,
-    what: removed ? 'removed' : clashWhat(clash.fields),
+    what: removed ? 'removed' : whole !== undefined ? FIELD_WORDS[whole] : clashWhat(clash.fields),
     action: { id: 'use-mine', label: 'Use mine', describe: `Use mine for ${label}${tone === 'agent' ? ', instead of the agent’s version' : ''}` },
   };
 };

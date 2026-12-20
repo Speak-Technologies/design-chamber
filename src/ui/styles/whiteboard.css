@@ -223,6 +223,7 @@
 }
 .dc-wb-open {
   width: auto;
+  grid-auto-flow: column;
   gap: var(--dc-s1);
   padding: 0 var(--dc-s3);
   border: 1px solid var(--oc-border);

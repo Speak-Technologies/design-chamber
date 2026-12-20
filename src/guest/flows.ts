@@ -27,7 +27,7 @@ import {
 
 import { extractHtml } from '../shared/agent/html-extract.ts';
 import { clip, oneLine } from '../shared/agent/context.ts';
-import type { AskElement, ChipFiling, FromFileResponse, MembershipResult, OpenIntent, PromptBody, PromptResponse, SystemOpenTarget } from '../shared/api.ts';
+import type { AskElement, BoardAskTarget, ChipFiling, FromFileResponse, MembershipResult, OpenIntent, PromptBody, PromptResponse, SystemOpenTarget } from '../shared/api.ts';
 import { stripDisplayControls } from '../shared/display-text.ts';
 import type { AnchorState, BuildChipData, Chip, DesignChip, DesignKind, Outbox } from '../shared/types.ts';
 import { CHIP_PROVIDER_ID } from '../shared/types.ts';
@@ -196,7 +196,13 @@ export type SendCommentsOutcome = 'sent' | 'composed' | 'outbox' | 'new-session'
 export type SendCommentsResult = { outcome: SendCommentsOutcome; sessionId: string | null; commentIds: string[]; omitted: string[]; markFailed?: true };
 
 /** What the ask bar sends: the user's words and, when one is attached, the element they are about. */
-export type AskInput = { text: string; element?: AskElement | null };
+/**
+ * `board`: what the ask is about on a whiteboard (its page and selected ids, or the area on show). `link`: the item's
+ * chat link when the caller already has it (an item of a new type has no `GET /designs/:slug` to read it from).
+ */
+export type AskInput = { text: string; element?: AskElement | null; board?: BoardAskTarget | null; link?: ItemLink };
+/** An item's linked chat and project, as the library summary carries them. */
+export type ItemLink = { sessionId: string | null; projectDirectory: string | null };
 /** As `SendCommentsOutcome`, minus `nothing`: an ask always has something to send. */
 export type AskOutcome = 'sent' | 'composed' | 'outbox' | 'new-session';
 export type AskResult = { outcome: AskOutcome; sessionId: string | null };
@@ -323,7 +329,8 @@ export type Flows = {
   newAnyType(input: NewAnyTypeInput): Promise<{ sessionId: string | null }>;
   /** Build with the agent… on the systems list: a build ticket, then the chip to the current or a new chat. */
   buildSystem(input: BuildSystemInput): Promise<BuildSystemResult>;
-  continueInChat(slug: string): Promise<ContinueResult>;
+  /** `link`: as `AskInput.link`, for an item with no `GET /designs/:slug`. */
+  continueInChat(slug: string, link?: ItemLink): Promise<ContinueResult>;
   /**
    * One revision request with the given (default: all open) comments. `anchorStates` comes from
    * the artboards' pin trackers (`anchorStatesOf`) so the prompt flags moved or missing elements.
@@ -717,8 +724,8 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
       }
     },
 
-    continueInChat: async (slug) => {
-      const { design } = await client.call('GET /designs/:slug', { params: { slug } });
+    continueInChat: async (slug, link) => {
+      const design = link ?? (await client.call('GET /designs/:slug', { params: { slug } })).design;
       if (design.sessionId) {
         try {
           await api.openSession(design.sessionId);
@@ -756,8 +763,9 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
     ask: async (slug, input) => {
       const body: PromptBody = { purpose: 'ask', text: input.text };
       if (input.element) body.element = input.element;
+      if (input.board) body.board = input.board;
       const prompt = await client.call('POST /designs/:slug/prompt', { params: { slug }, body });
-      const { design } = await client.call('GET /designs/:slug', { params: { slug } });
+      const design = input.link ?? (await client.call('GET /designs/:slug', { params: { slug } })).design;
       return deliver(slug, prompt, design, null, MESSAGES.busyAsk);
     },
 

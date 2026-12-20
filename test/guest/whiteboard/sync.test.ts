@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { BOARD_BUSY_RETRIES, BOARD_STALE_WAIT_MS } from '../../../src/guest/whiteboard/doc.ts';
-import type { DocClashEntry, DocClashField, DocNotice, DocSaveState } from '../../../src/guest/whiteboard/notices.ts';
+import type { DocNotice, DocSaveState } from '../../../src/guest/whiteboard/notices.ts';
 import { parseBoard } from '../../../src/shared/board/parse.ts';
 import type { BoardItem, BoardOp } from '../../../src/shared/board/schema.ts';
 import { serializeBoard } from '../../../src/shared/board/serialize.ts';
@@ -19,11 +19,8 @@ const isPatch = (request: { method: string; path: string }): boolean => request.
 const kinds = (notices: readonly DocNotice[]): string[] => notices.map((notice) => notice.kind);
 const refusal = (status: number, error: string, message: string) => ({ status, body: JSON.stringify({ error, message }) });
 
-// The doc's notices and save state are the chrome's own shapes (src/ui/whiteboard/chrome/port.ts), both ways. Two
-// clash fields are the doc's alone until the chrome has words for them: `kept` and `not-applied`.
-type ChromeField = Exclude<DocClashField, 'kept' | 'not-applied'>;
-type AsChrome<T> = T extends { clashes: readonly DocClashEntry[] } ? Omit<T, 'clashes'> & { clashes: readonly (Omit<DocClashEntry, 'fields'> & { fields: readonly ChromeField[] })[] } : T;
-const pinNotice = (notice: AsChrome<DocNotice>): ChromeNotice => notice;
+// The doc's notices and save state are the chrome's own shapes (src/ui/whiteboard/chrome/port.ts), both ways.
+const pinNotice = (notice: DocNotice): ChromeNotice => notice;
 const pinBack = (notice: Exclude<ChromeNotice, { kind: 'removed-editing' }>): DocNotice => notice;
 const pinSave = (state: DocSaveState): SaveState => state;
 void [pinNotice, pinBack, pinSave];

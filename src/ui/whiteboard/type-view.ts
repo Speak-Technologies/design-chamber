@@ -11,11 +11,13 @@ import { h } from '../components/dom.ts';
 import { openNewDialog } from '../components/new-dialog.ts';
 import { btn } from '../components/kit.ts';
 import type { ItemContext, ItemView, TypeView } from '../types/registry.ts';
+import { startBoardEditor } from './editor/board-editor.ts';
 
 /** Starts the board editor in `host` for the item; null when it can't start (the shell then shows why). */
 export type BoardEditorStart = (ctx: ItemContext, host: HTMLElement) => { dispose: () => void; beforeLeave?: () => Promise<boolean> } | null;
 
-let startEditor: BoardEditorStart | null = null;
+/** The board editor built into this panel (editor/board-editor.ts); a test may swap it with `registerBoardEditor`. */
+let startEditor: BoardEditorStart | null = startBoardEditor;
 
 /** The editor registers itself here when it is built into the panel. */
 export const registerBoardEditor = (start: BoardEditorStart | null): void => {
@@ -40,7 +42,10 @@ const mountWhiteboard = (ctx: ItemContext): ItemView => {
   return {
     el,
     beforeLeave: () => editor?.beforeLeave?.() ?? Promise.resolve(true),
-    dispose: () => editor?.dispose(),
+    dispose: () => {
+      editor?.dispose();
+      el.remove();
+    },
   };
 };
 

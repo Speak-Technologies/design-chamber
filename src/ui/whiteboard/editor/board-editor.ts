@@ -1,0 +1,659 @@
+// The board editor (WP-W1-E glue): one open whiteboard, put together from the parts the other slices built. The doc
+// (src/guest/whiteboard/doc.ts) holds the board, the save loop, undo and the notices; the board view draws the page;
+// the tools and the mind map controller make the changes; the chrome shows the toolbar, pages, notices and pins; the
+// a11y tree mirrors the page for screen readers. This file only connects them, adds the bar above (Back, title,
+// Versions, Continue in chat), the ask bar below, the keys the view leaves to the editor (undo, redo, copy, cut,
+// paste) and the screen shown when there is no board to draw.
+//
+// Every change goes through `doc.apply` as one undo step. Nothing here reads or writes a file. Titles, item text and
+// reasons are agent-written data: they reach the DOM through `textContent` (`h` children) only.
+
+import type { KnownArtifactSummary } from '../../../shared/api.ts';
+import type { BoardFile, BoardGrid, BoardItem, BoardOp, BoardPage } from '../../../shared/board/schema.ts';
+import type { JsonValue } from '../../../shared/types.ts';
+import { BOARD_DUPLICATE_OFFSET, copyItems, createClipboardMemory, pasteItems, pasteText, readPaste, removeOps, writeCopy, type ClipboardPort } from '../../../guest/whiteboard/clipboard.ts';
+import { openBoardDoc, type BoardDoc, type BoardDocState, type DocDraftStore } from '../../../guest/whiteboard/doc.ts';
+import type { ItemLink } from '../../../guest/flows.ts';
+import { toast } from '../../components/actions.ts';
+import { createAskBar } from '../../components/ask-bar.ts';
+import { createScope, errorText, h } from '../../components/dom.ts';
+import { btn, iconBtn, openSheet, type SheetHandle } from '../../components/kit.ts';
+import { createNotices } from '../../components/notices.ts';
+import { createRestoreFlow } from '../../components/restore-flow.ts';
+import { mountVersions, type VersionsHandle } from '../../components/versions-drawer.ts';
+import { client, feed, flows, guestHost, store } from '../../guest.ts';
+import { askResultText } from '../../model/ask-bar-model.ts';
+import { isMacPlatform } from '../../model/board/keys.ts';
+import { mountA11yTree } from '../a11y-tree.ts';
+import { initialChromeState, mountBoardChrome } from '../chrome/chrome.ts';
+import { palettesFor } from '../chrome/palettes.ts';
+import type { ChromeActions, ChromeNotice, ChromeState } from '../chrome/port.ts';
+import { viewActions, viewPinHost } from '../chrome/view-adapter.ts';
+import { isTyping } from '../input/pointer-input.ts';
+import { createBoardView } from '../render/board-surface.ts';
+import type { BoardOpLabel, BoardView } from '../render/board-view-types.ts';
+import { createBoardTools, type BoardTools } from '../tools/board-tools.ts';
+import type { ItemContext } from '../../types/registry.ts';
+import {
+  addPageOps,
+  boardAskChip,
+  boardAskTarget,
+  boardLayoutOf,
+  boardTaken,
+  chromeModeOf,
+  COMMENTS_LATER_SENTENCE,
+  deletePageOps,
+  editorKeyAction,
+  fixAskText,
+  LEAVE_UNSAVED_SENTENCE,
+  movePageOps,
+  OPEN_IN_PAGE_SENTENCE,
+  pageAfterDelete,
+  pageById,
+  pageEntries,
+  pickPage,
+  renamePageOps,
+  stateScreenOf,
+  stylePatchOf,
+  type ScreenAction,
+} from './editor-model.ts';
+
+/** `parts`: what the editor is made of, for the visual harness's scenario (never read by the app). */
+export type BoardEditorHandle = { dispose: () => void; beforeLeave: () => Promise<boolean>; parts: { view: BoardView; tools: BoardTools; doc: BoardDoc } };
+
+/** How long leaving waits for the last save before it goes anyway (the unsaved changes stay in the draft). */
+const LEAVE_WAIT_MS = 4000;
+/** A sentence of the editor's own (a refused paste, a cap) stays this long. */
+const SAY_MS = 8000;
+/** How long the camera rests before the screen-reader mirror follows it. */
+const CAMERA_REST_MS = 160;
+const SAID_MAX = 2;
+
+const OP_WORDS: Readonly<Record<BoardOpLabel, string>> = { move: 'Move', resize: 'Resize', rotate: 'Rotate', nudge: 'Move' };
+
+const gridOf = (board: BoardFile | null): BoardGrid => {
+  const grid = board?.settings?.grid;
+  return grid === 'dots' || grid === 'lines' || grid === 'none' ? grid : 'dots';
+};
+
+/** The host's extension storage as the doc's draft store (one value per view; the host caps a value at 64 KiB). */
+const hostDrafts = (): DocDraftStore => {
+  const storage = guestHost.client.storage;
+  return {
+    get: (key) => storage.get(key),
+    // Safe: the doc stores plain JSON drafts (draft.ts encodes them); the host refuses anything else.
+    set: (key, value) => storage.set(key, value as JsonValue),
+    delete: (key) => storage.delete(key),
+    keys: () => storage.keys(),
+  };
+};
+
+const summaryOf = (slug: string): KnownArtifactSummary | null => {
+  const found = store.getState().designs.data?.artifacts?.find((item) => item.slug === slug);
+  return found === undefined || found.type === 'unknown' ? null : found;
+};
+
+export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEditorHandle => {
+  const { slug } = ctx;
+  const layout = boardLayoutOf(ctx.surface, ctx.device);
+  const mode = chromeModeOf(layout, ctx.mode);
+  const compact = layout !== 'page';
+  const scope = createScope();
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  let cameraRest: ReturnType<typeof setTimeout> | undefined;
+  let disposed = false;
+  /** The view and the tools can call back while they are made, before the parts they call exist. */
+  let started = false;
+  const live = (): boolean => started && !disposed;
+
+  const link = (): ItemLink => {
+    const summary = summaryOf(slug);
+    return { sessionId: summary?.sessionId ?? null, projectDirectory: summary?.projectDirectory ?? null };
+  };
+  const titleNow = (): string => summaryOf(slug)?.title ?? slug;
+
+  // ---------------------------------------------------------------- DOM
+  const stage = h('div', { class: 'dc-wb-stage' });
+  const screen = h('div', { class: 'dc-wb-screen', role: 'status', hidden: true });
+  const dock = h('aside', { class: 'dc-dock', hidden: true });
+  const notices = createNotices();
+  notices.el.classList.add('dc-wb-frame-notices');
+  const main = h('div', { class: 'dc-wb-frame-main' }, stage, dock);
+
+  // ---------------------------------------------------------------- doc and view
+  const doc: BoardDoc = openBoardDoc(client, slug, { changes: (listener) => feed.subscribe(listener), draft: mode === 'edit' ? hostDrafts() : null });
+
+  let pageId: string | null = null;
+  let shown: { page: BoardPage; readOnly: boolean; grid: BoardGrid } | null = null;
+  let focused = false;
+  let said: ChromeNotice[] = [];
+  let saidSerial = 0;
+
+  const readOnlyIn = (state: BoardDocState): boolean => mode === 'view' || state.phase !== 'ready' || state.readOnlyReason !== null;
+
+  /** One sentence of the editor's own in the notices band, gone after a while or when dismissed. */
+  const say = (text: string, tone: 'info' | 'warning'): void => {
+    saidSerial += 1;
+    const notice: ChromeNotice = { kind: 'info', id: `editor-${saidSerial}`, text, tone };
+    said = [...said, notice].slice(-SAID_MAX);
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      said = said.filter((entry) => entry.id !== notice.id);
+      paintChrome();
+    }, SAY_MS);
+    timers.add(timer);
+    paintChrome();
+  };
+
+  const commit = (ops: BoardOp[], label: string): void => {
+    if (ops.length === 0) return;
+    const outcome = doc.apply(ops, label);
+    if (!outcome.ok) say(outcome.message, 'warning');
+  };
+
+  let takenCache: { board: BoardFile | null; taken: (id: string) => boolean } | null = null;
+  const taken = (id: string): boolean => {
+    const board = doc.state().board;
+    if (takenCache === null || takenCache.board !== board) takenCache = { board, taken: boardTaken(board) };
+    return takenCache.taken(id);
+  };
+
+  const view = createBoardView(stage, {
+    onOps: (ops, label) => commit(ops, OP_WORDS[label]),
+    onDelete: (ids) => tools.deleteItems(ids),
+    onDuplicate: (ids, offset) => tools.duplicateItems(ids, offset),
+    onActivate: (id, world) => tools.activate(id, world),
+    onSelectionChange: () => {
+      if (!live()) return;
+      attachChip = true;
+      paintSelection();
+    },
+    onSchemeChange: (scheme) => {
+      if (live()) chrome.update({ palettes: palettesFor(scheme) });
+    },
+    onCameraChange: (camera) => {
+      if (!live()) return;
+      chrome.update({ zoom: camera.scale });
+      chrome.refreshPins();
+      // The screen-reader mirror re-sorts every item by distance from the middle: once the view rests, not every frame.
+      clearTimeout(cameraRest);
+      cameraRest = setTimeout(() => live() && a11y.update(), CAMERA_REST_MS);
+    },
+  });
+
+  const tools = createBoardTools({
+    view,
+    commit,
+    taken,
+    gridOn: () => gridOf(doc.state().board) !== 'none',
+    readOnly: () => readOnlyIn(doc.state()),
+    onToolChange: (tool, option) => live() && chrome.update({ tool, ...(tool === 'shape' && option !== 'connector' && option !== 'line' ? { shape: option } : {}), ...(tool === 'connector' && (option === 'connector' || option === 'line') ? { connector: option } : {}) }),
+    onOtherTool: (tool) => {
+      if (tool !== 'comment' || !live()) return;
+      say(COMMENTS_LATER_SENTENCE, 'info');
+      tools.setTool('select');
+    },
+    onAsk: (prompt) => {
+      if (!live()) return;
+      if (prompt !== undefined) askBar.setText(prompt);
+      askBar.focus();
+    },
+    onEditorClose: (id, reason) => {
+      if (reason !== 'removed' || id === null || !live()) return;
+      saidSerial += 1;
+      said = [...said, { kind: 'removed-editing' as const, id: `editor-${saidSerial}`, label: 'An item you were typing in' }].slice(-SAID_MAX);
+      paintChrome();
+    },
+  });
+
+  // ---------------------------------------------------------------- the chrome's actions
+  const selectedItems = (): BoardItem[] => view.selection().map((id) => view.item(id)).filter((item): item is BoardItem => item !== undefined);
+
+  const selectPage = (id: string): void => {
+    if (id === pageId) return;
+    pageId = id;
+    sync(doc.state());
+  };
+
+  const noticeOf = (id: string): ChromeNotice | undefined => doc.state().notices.find((notice) => notice.id === id);
+
+  const report = (outcome: { ok: true } | { ok: false; message: string }): void => {
+    if (!outcome.ok) say(outcome.message, 'warning');
+  };
+
+  const parts = viewActions(view, (tool, option) => tools.setTool(tool, option === 'rect' || option === 'rounded' || option === 'ellipse' || option === 'diamond' || option === 'connector' || option === 'line' ? option : undefined));
+  const actions: ChromeActions = {
+    ...parts,
+    setTool: (tool, option) => tools.setTool(tool, option),
+    undo: () => void doc.undo(),
+    redo: () => void doc.redo(),
+    selectPage,
+    addPage: () => {
+      const board = doc.state().board;
+      const added = board === null ? null : addPageOps(board);
+      if (added === null) {
+        say('This board has as many pages as it can hold.', 'warning');
+        return;
+      }
+      const outcome = doc.apply(added.ops, 'Add page');
+      if (outcome.ok) selectPage(added.id);
+      else say(outcome.message, 'warning');
+    },
+    renamePage: (id, title) => {
+      const board = doc.state().board;
+      if (board !== null) commit(renamePageOps(board, id, title), 'Rename page');
+    },
+    deletePage: (id) => {
+      const board = doc.state().board;
+      if (board === null) return;
+      const next = pageAfterDelete(board, id);
+      const ops = deletePageOps(board, id);
+      if (ops.length === 0) return;
+      const outcome = doc.apply(ops, 'Delete page');
+      if (!outcome.ok) say(outcome.message, 'warning');
+      else if (id === pageId && next !== null) selectPage(next);
+    },
+    movePage: (id, direction) => {
+      const board = doc.state().board;
+      if (board !== null) commit(movePageOps(board, id, direction), 'Move page');
+    },
+    applyOps: (ops, label) => {
+      // A colour, size, font or alignment the tools can remember for the next item goes through them.
+      const patch = stylePatchOf(ops);
+      if (patch !== null) tools.applyStyle(patch);
+      else commit(ops, label);
+    },
+    askAgent: () => askBar.focus(),
+    openComment: () => undefined,
+    retrySave: () => doc.retry(),
+    showChange: (id) => {
+      const change = doc.noticeChange(id);
+      if (change === null) return;
+      selectPage(change.pageId);
+      view.setSelection(change.ids);
+      if (change.ids.length > 0) view.fit('selection');
+    },
+    undoAgentChange: (id) => report(doc.undoAgentChange(id)),
+    useMine: (id, itemId) => report(doc.useMine(id, itemId)),
+    putBack: (id) => report(doc.putBack(id)),
+    askToFix: (id) => {
+      const notice = noticeOf(id);
+      void askToFix(notice?.kind === 'broken-file' ? notice.reason : doc.state().message, notice?.kind === 'broken-file' ? notice.line : null);
+    },
+    restoreLastGood: () => restoreLastGood(),
+    // The version before the agent's change is in Versions (a version is saved before each agent turn).
+    restoreBeforeAgent: () => openVersions(),
+    dismissNotice: (id) => {
+      if (said.some((notice) => notice.id === id)) {
+        said = said.filter((notice) => notice.id !== id);
+        paintChrome();
+      } else doc.dismissNotice(id);
+    },
+    ...(mode === 'view' ? { openInPage: () => toast('info', OPEN_IN_PAGE_SENTENCE) } : {}),
+  };
+
+  const chrome = mountBoardChrome({
+    actions,
+    initial: { ...initialChromeState(layout, mode), palettes: palettesFor(view.scheme()) },
+    pinLayer: view.domLayer,
+    pinHost: viewPinHost(view),
+    popupHost: ctx.actions.host,
+    coarse: ctx.device.coarse,
+  });
+  stage.append(chrome.el, notices.el, screen);
+  const a11y = mountA11yTree(view, { mindmap: tools.mindmap });
+
+  // ---------------------------------------------------------------- doc to view and chrome
+  const chromeOf = (state: BoardDocState): Partial<ChromeState> => {
+    const page = pageById(state.board, pageId);
+    return {
+      pages: pageEntries(state.board),
+      pageId,
+      canUndo: state.canUndo && mode === 'edit',
+      canRedo: state.canRedo && mode === 'edit',
+      save: state.save,
+      notices: [...state.notices, ...said],
+      empty: state.phase === 'ready' && page !== null && page.items.length === 0,
+      loading: state.phase === 'loading',
+      readOnlyReason: mode === 'edit' ? state.readOnlyReason : null,
+      selection: { items: selectedItems() },
+    };
+  };
+
+  const paintChrome = (): void => {
+    if (live()) chrome.update(chromeOf(doc.state()));
+  };
+
+  const paintScreen = (state: BoardDocState): void => {
+    const shownScreen = stateScreenOf(state);
+    screen.hidden = shownScreen === null;
+    chrome.el.hidden = shownScreen !== null;
+    if (shownScreen === null) {
+      screen.replaceChildren();
+      return;
+    }
+    screen.dataset.tone = shownScreen.tone;
+    const buttons = shownScreen.actions.map((action) => screenButton(action, state));
+    screen.replaceChildren(
+      h(
+        'div',
+        { class: 'dc-wb-screen-box' },
+        h('p', { class: 'dc-wb-screen-text' }, shownScreen.text),
+        shownScreen.detail === null ? null : h('p', { class: 'dc-wb-screen-detail' }, shownScreen.detail),
+        h('div', { class: 'dc-wb-screen-actions' }, ...buttons),
+      ),
+    );
+  };
+
+  const screenButton = (action: ScreenAction, state: BoardDocState): HTMLElement => {
+    switch (action) {
+      case 'retry':
+        return btn({ label: 'Try again', variant: 'default', size: 'sm', icon: 'reset', onClick: () => doc.retry() }).el;
+      case 'ask-to-fix':
+        return btn({ label: 'Ask the agent to fix it', variant: 'default', size: 'sm', icon: 'chat', emphasis: 'primary', onClick: () => void askToFix(state.message, null) }).el;
+      case 'restore-last-good':
+        return btn({ label: state.lastGood === null ? 'Open the last good version' : `Restore v${state.lastGood.n}`, variant: 'outline', size: 'sm', icon: 'restore', onClick: () => restoreLastGood() }).el;
+      case 'back':
+        return btn({ label: compact ? 'Back to the list' : 'Back to the library', variant: 'ghost', size: 'sm', icon: 'back', onClick: () => ctx.onBack() }).el;
+    }
+  };
+
+  const sync = (state: BoardDocState): void => {
+    if (!live()) return;
+    pageId = pickPage(state.board, pageId);
+    const page = pageById(state.board, pageId);
+    const readOnly = readOnlyIn(state);
+    const grid = gridOf(state.board);
+    if (page !== null && (shown === null || shown.page !== page || shown.readOnly !== readOnly || shown.grid !== grid)) {
+      view.setPage(page, { grid, readOnly });
+      shown = { page, readOnly, grid };
+    }
+    paintScreen(state);
+    chrome.update(chromeOf(state));
+    a11y.update();
+    paintSelection();
+    askBar.el.hidden = state.board === null;
+    if (!focused && state.phase === 'ready' && layout === 'page') {
+      focused = true;
+      view.element.focus({ preventScroll: true });
+    }
+  };
+
+  // ---------------------------------------------------------------- Ask the agent
+  let attachChip = true;
+  const askBar = createAskBar({
+    surface: ctx.surface,
+    onSend: async (text) => {
+      const result = await flows.ask(slug, { text, board: attachChip ? askTargetNow() : null, link: link() });
+      return result.outcome;
+    },
+    onChipRemoved: () => {
+      attachChip = false;
+    },
+    onLeave: () => view.element.focus(),
+  });
+
+  /** The selection on this page, or the part of the page on show when nothing is selected. */
+  const askTargetNow = (): ReturnType<typeof boardAskTarget> | null => {
+    if (pageId === null) return null;
+    const ids = view.selection();
+    if (ids.length > 0) return boardAskTarget(pageId, ids);
+    const box = view.element.getBoundingClientRect();
+    const a = view.toWorld({ x: 0, y: 0 });
+    const b = view.toWorld({ x: box.width, y: box.height });
+    return boardAskTarget(pageId, [], { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) });
+  };
+
+  const paintSelection = (): void => {
+    const items = selectedItems();
+    chrome.update({ selection: { items } });
+    a11y.update();
+    const page = pageById(doc.state().board, pageId);
+    askBar.setChipLabel(attachChip && page !== null ? { tag: '', text: boardAskChip(items, page.title), where: '' } : null);
+  };
+
+  const syncLink = (): void => {
+    const session = guestHost.session.get();
+    askBar.setLink({ sessionId: link().sessionId, selectedId: session?.id ?? null, selectedTitle: session?.title ?? null });
+  };
+
+  const askToFix = async (problem: string | null, line: number | null): Promise<void> => {
+    try {
+      const result = await flows.ask(slug, { text: fixAskText(problem, line), board: null, link: link() });
+      toast('success', askResultText(result.outcome));
+    } catch (error) {
+      toast('error', `Couldn’t ask the agent. ${errorText(error)}`);
+    }
+  };
+
+  // ---------------------------------------------------------------- versions
+  let drawer: { sheet: SheetHandle; versions: VersionsHandle } | null = null;
+  const restoreFlow = createRestoreFlow({
+    slug,
+    notices,
+    onRestored: () => {
+      if (compact) drawer?.sheet.close();
+    },
+    onBusy: () => drawer?.versions.refresh(),
+    focusWall: () => view.element.focus(),
+    onFailed: (version) => drawer?.versions.focusRestore(version.id),
+  });
+
+  const restoreLastGood = (): void => {
+    const lastGood = doc.state().lastGood;
+    if (lastGood === null) {
+      openVersions();
+      return;
+    }
+    void restoreFlow.restore({ id: lastGood.versionId, n: lastGood.n });
+  };
+
+  const versionsButton = btn({ label: 'Versions', variant: 'ghost', size: 'sm', icon: 'history', pressed: false, onClick: () => toggleVersions() });
+  const versionsIcon = iconBtn({ icon: 'history', label: 'Versions', pressed: false, onClick: () => toggleVersions() });
+
+  const setVersionsPressed = (pressed: boolean): void => {
+    versionsButton.set({ pressed });
+    versionsIcon.setAttribute('aria-pressed', String(pressed));
+  };
+
+  const openVersions = (): void => {
+    if (drawer !== null) return;
+    const sheet = openSheet(compact ? ctx.actions.host : dock, {
+      title: 'Versions',
+      variant: compact ? 'full' : 'dock',
+      onClose: () => {
+        drawer?.versions.dispose();
+        drawer = null;
+        dock.hidden = true;
+        setVersionsPressed(false);
+      },
+    });
+    dock.hidden = compact;
+    // A board can't show an old version yet: Restore it (Undo puts this one back), so View and Compare are left out.
+    const versions = mountVersions({ slug, viewing: () => null, onBackToCurrent: () => undefined, restoring: restoreFlow.busyId, onRestore: (version) => restoreFlow.restore(version) });
+    sheet.body.append(versions.el);
+    drawer = { sheet, versions };
+    setVersionsPressed(true);
+    void store.loadVersions(slug);
+  };
+
+  const toggleVersions = (): void => {
+    if (drawer !== null) drawer.sheet.close();
+    else openVersions();
+  };
+
+  // ---------------------------------------------------------------- the bar above
+  const title = h('h1', { class: 'dc-title-text dc-wb-title' });
+  const paintTitle = (): void => {
+    const text = titleNow();
+    if (title.textContent !== text) {
+      title.textContent = text;
+      title.title = text;
+    }
+  };
+  const continueChat = async (): Promise<void> => {
+    try {
+      await flows.continueInChat(slug, link());
+    } catch (error) {
+      toast('error', `Couldn’t open the chat. ${errorText(error)}`);
+    }
+  };
+  const header = compact
+    ? h(
+        'header',
+        { class: 'dc-toolbar dc-toolbar-compact dc-wb-bar' },
+        h(
+          'div',
+          { class: 'dc-toolbar-row' },
+          iconBtn({ icon: 'back', label: 'Back to the list', onClick: () => ctx.onBack() }),
+          title,
+          versionsIcon,
+          iconBtn({ icon: 'chat', label: 'Continue in chat', onClick: () => void continueChat() }),
+        ),
+      )
+    : h(
+        'header',
+        { class: 'dc-toolbar dc-wb-bar' },
+        h('div', { class: 'dc-toolbar-group' }, btn({ label: 'Library', variant: 'ghost', size: 'sm', icon: 'back', onClick: () => ctx.onBack() }).el, title),
+        h('div', { class: 'dc-toolbar-group' }, versionsButton.el, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el),
+      );
+
+  const shell = h('div', { class: 'dc-wb-frame', 'data-layout': layout, 'data-mode': mode }, header, main, askBar.el);
+  root.append(shell);
+
+  // ---------------------------------------------------------------- keys the view leaves to the editor
+  const nav = root.ownerDocument.defaultView?.navigator;
+  const mac = isMacPlatform(nav?.platform ?? '', nav?.userAgent ?? '');
+  let composing = false;
+  let perLine = false;
+  scope.listen(stage, 'compositionstart', () => void (composing = true));
+  scope.listen(stage, 'compositionend', () => void (composing = false));
+  scope.listen(stage, 'keydown', (event: KeyboardEvent) => {
+    perLine = event.shiftKey && (event.key === 'V' || event.key === 'v' || event.code === 'KeyV');
+    if (event.defaultPrevented || mode !== 'edit') return;
+    const action = editorKeyAction({ key: event.key, code: event.code, shift: event.shiftKey, ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey, mac, typing: isTyping(event.target) || tools.editor.isOpen(), composing: composing || event.isComposing });
+    if (action === null) return;
+    event.preventDefault();
+    if (action === 'undo') doc.undo();
+    else doc.redo();
+  });
+
+  // ---------------------------------------------------------------- copy, cut and paste
+  const memory = createClipboardMemory();
+  let pasteRun: { json: string; n: number } | null = null;
+
+  const clipboardOf = (event: ClipboardEvent): ClipboardPort | null => {
+    if (event.defaultPrevented || event.clipboardData === null || isTyping(event.target) || tools.editor.isOpen()) return null;
+    return event.clipboardData;
+  };
+
+  const copyOut = (event: ClipboardEvent, cut: boolean): void => {
+    const port = clipboardOf(event);
+    const board = doc.state().board;
+    const ids = view.selection();
+    if (port === null || board === null || ids.length === 0) return;
+    const copied = copyItems(board, ids, slug);
+    if (!copied.ok) {
+      say(copied.message, 'info');
+      return;
+    }
+    event.preventDefault();
+    writeCopy(port, copied.copy, memory);
+    pasteRun = { json: copied.copy.json, n: 0 };
+    if (cut && !readOnlyIn(doc.state())) commit(removeOps(board, ids), 'Cut');
+  };
+
+  const pasteIn = (event: ClipboardEvent): void => {
+    const port = clipboardOf(event);
+    const board = doc.state().board;
+    if (port === null || board === null || pageId === null || readOnlyIn(doc.state())) return;
+    const data = readPaste(port, memory);
+    if (data === null) return;
+    event.preventDefault();
+    const box = view.element.getBoundingClientRect();
+    const middle = view.toWorld({ x: box.width / 2, y: box.height / 2 });
+    let result;
+    if (data.kind === 'board') {
+      // The same copy pasted again steps down and right each time; anything else lands in the middle of the view.
+      const again = pasteRun !== null && pasteRun.json === data.json;
+      const n = again && pasteRun !== null ? pasteRun.n + 1 : 0;
+      pasteRun = { json: data.json, n };
+      result = again ? pasteItems(board, pageId, data.json, { offset: { dx: BOARD_DUPLICATE_OFFSET * n, dy: BOARD_DUPLICATE_OFFSET * n } }, slug) : pasteItems(board, pageId, data.json, { at: middle }, slug);
+    } else result = pasteText(board, pageId, data.text, middle, { perLine });
+    if (!result.ok) {
+      say(result.message, 'info');
+      return;
+    }
+    const outcome = doc.apply(result.ops, 'Paste');
+    if (!outcome.ok) say(outcome.message, 'warning');
+    else view.setSelection(result.ids);
+  };
+
+  scope.listen(stage, 'copy', (event: ClipboardEvent) => copyOut(event, false));
+  scope.listen(stage, 'cut', (event: ClipboardEvent) => copyOut(event, mode === 'edit'));
+  scope.listen(stage, 'paste', (event: ClipboardEvent) => pasteIn(event));
+
+  // ---------------------------------------------------------------- start
+  // The board's picture holds the place while the first read comes (the library already has it).
+  const thumb = summaryOf(slug)?.thumb;
+  if (thumb !== undefined && thumb.state === 'ready' && thumb.key !== null) {
+    client.thumbnail(slug, thumb.key).then(
+      (answer) => {
+        if (!disposed && answer.state === 'ready' && answer.png && doc.state().phase === 'loading') chrome.update({ thumbnailUrl: `data:image/png;base64,${answer.png}` });
+      },
+      () => undefined,
+    );
+  }
+
+  scope.add(doc.subscribe((state) => sync(state)));
+  scope.add(
+    store.subscribe(() => {
+      paintTitle();
+      syncLink();
+    }),
+  );
+  scope.add(guestHost.session.subscribe(syncLink));
+  started = true;
+  paintTitle();
+  syncLink();
+  sync(doc.state());
+
+  return {
+    parts: { view, tools, doc },
+    beforeLeave: async () => {
+      if (mode !== 'edit' || doc.state().pending === 0) return true;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const waited = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), LEAVE_WAIT_MS);
+      });
+      const saved = await Promise.race([doc.flush(), waited]);
+      clearTimeout(timer);
+      if (!saved) toast('info', LEAVE_UNSAVED_SENTENCE);
+      return true;
+    },
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+      clearTimeout(cameraRest);
+      drawer?.sheet.close();
+      restoreFlow.dispose();
+      scope.dispose();
+      askBar.dispose();
+      a11y.dispose();
+      chrome.dispose();
+      tools.dispose();
+      view.dispose();
+      notices.dispose();
+      doc.dispose();
+      shell.remove();
+    },
+  };
+};
+
+/** The editor as the whiteboard's type view starts it (`registerBoardEditor`). */
+export const startBoardEditor = (ctx: ItemContext, host: HTMLElement): BoardEditorHandle | null => {
+  if (ctx.mode === 'none') return null;
+  return mountBoardEditor(ctx, host);
+};
