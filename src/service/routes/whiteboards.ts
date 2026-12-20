@@ -10,7 +10,7 @@
 
 import type { BoardPatchResponse, BoardReadResponse, OkResponse, RenderChunkResponse, RenderMeta } from '../../shared/api.ts';
 import { SHA256_PATTERN } from '../../shared/limits.ts';
-import { ensureArtifactStore, type KnownItem } from '../artifacts/store.ts';
+import { ensureArtifactStore, readArtifactState, typedCommentsOf, type KnownItem } from '../artifacts/store.ts';
 import type { ServiceContext } from '../context.ts';
 import { ApiError, type Router } from '../http.ts';
 import { ensureBoardStore } from '../whiteboard/board-store.ts';
@@ -67,7 +67,10 @@ export function registerWhiteboardsRoutes(router: Router, ctx: ServiceContext): 
     const board = await assertWhiteboard(ctx, params.slug);
     const fallback = query.get('fallback');
     if (fallback !== null && fallback !== 'last-good') throw new ApiError('bad-request', 'The fallback can only be "last-good".');
-    return ensureBoardStore(ctx).read(board, { lastGood: fallback === 'last-good' });
+    const read = await ensureBoardStore(ctx).read(board, { lastGood: fallback === 'last-good' });
+    // The comments (AD-20) live in the service's own state, whatever board.json holds: read bounded, never through a link.
+    const state = await readArtifactState(board.dir);
+    return { ...read, comments: typedCommentsOf(board.adapter, state?.comments ?? []) };
   });
 
   router.on('GET /whiteboards/:slug/board/chunk', async ({ params, query }): Promise<RenderChunkResponse> => {

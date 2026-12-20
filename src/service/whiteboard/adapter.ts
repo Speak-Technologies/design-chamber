@@ -83,6 +83,24 @@ export const parseBoardAnchor = (raw: unknown): JsonObject | null => {
   return anchor as unknown as JsonObject;
 };
 
+const ANCHOR_KEYS: ReadonlySet<string> = new Set(['kind', 'page', 'id', 'ids', 'rect', 'point', 'text']);
+const RECT_KEYS: ReadonlySet<string> = new Set(['x', 'y', 'w', 'h']);
+const POINT_KEYS: ReadonlySet<string> = new Set(['x', 'y']);
+/** A plain object whose own keys are all in `allowed` (a `__proto__` or `constructor` key from JSON is just an unknown key). */
+const keysWithin = (value: unknown, allowed: ReadonlySet<string>): boolean => isObj(value) && Object.keys(value).every((key) => allowed.has(key));
+
+/**
+ * A new comment's anchor as the editor sends it (AD-20, `POST /designs/:slug/comments`): strict where the stored reader
+ * is forgiving. Any key the anchor, its rect or its point does not have is refused, and so is text longer than
+ * `ANCHOR_TEXT_MAX` (never clipped). Then the stored reader's rules: ids, finite numbers in range, the size cap.
+ */
+export const parseBoardAnchorInput = (raw: unknown): JsonObject | null => {
+  if (!isObj(raw) || !keysWithin(raw, ANCHOR_KEYS)) return null;
+  if (!keysWithin(raw.rect, RECT_KEYS) || !keysWithin(raw.point, POINT_KEYS)) return null;
+  if (typeof raw.text !== 'string' || raw.text.length > ANCHOR_TEXT_MAX) return null;
+  return parseBoardAnchor(raw);
+};
+
 const plural = (n: number, one: string, many: string): string => (n === 1 ? one : many);
 
 /**
@@ -134,6 +152,7 @@ export const createWhiteboardAdapter = (deps: WhiteboardAdapterDeps): ArtifactAd
     // artifact.json and the service state are written by the create itself (contract A.4); the board follows.
     scaffold: () => [{ rel: BOARD_FILE, bytes: new TextEncoder().encode(scaffoldBoardText()) }],
     parseAnchor: parseBoardAnchor,
+    parseAnchorInput: parseBoardAnchorInput,
     renderTrusted: createBoardRender(check),
     lookParts: check.lookParts,
     lookIndex: check.lookIndex,

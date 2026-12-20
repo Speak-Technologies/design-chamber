@@ -20,7 +20,7 @@
 import { lstat, mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
-import type { ArtifactDetail, ArtifactSummary, KnownArtifactSummary, PatchDesignBody, UnknownArtifactSummary } from '../../shared/api.ts';
+import type { ArtifactDetail, ArtifactSummary, CreateTypedCommentBody, KnownArtifactSummary, PatchCommentBody, PatchDesignBody, UnknownArtifactSummary } from '../../shared/api.ts';
 import {
   ARTIFACT_JSON_FILE,
   ARTIFACT_STATE_FILE,
@@ -38,13 +38,13 @@ import {
 } from '../../shared/artifact-types.ts';
 import { serializeJson } from '../../shared/design-json.ts';
 import { stripDisplayControls } from '../../shared/display-text.ts';
-import { ARTIFACT_JSON_MAX_BYTES, ARTIFACT_STATE_MAX_BYTES } from '../../shared/limits.ts';
-import type { DesignWarning, IsoDate, JsonValue, ThumbState } from '../../shared/types.ts';
+import { ARTIFACT_JSON_MAX_BYTES, ARTIFACT_STATE_MAX_BYTES, COMMENTS_MAX } from '../../shared/limits.ts';
+import type { DesignWarning, IsoDate, JsonObject, JsonValue, ThumbState } from '../../shared/types.ts';
 import type { ChangeHub, Logger, ServiceContext, SettingsStore, ThumbnailService } from '../context.ts';
 import { ApiError } from '../http.ts';
 import { assertSlug, isSlug, replaceFileIfUnchanged, resolveInside, resolvePlainTarget, writeFileAtomic } from '../paths.ts';
 import { createFolderClassifier, folderFactsOf, folderErrorSentence, isDirectory, plainJsonOf, readPlainBounded } from '../root.ts';
-import { DESIGN_JSON_BUSY_MESSAGE, moveToTrash } from '../store.ts';
+import { DESIGN_JSON_BUSY_MESSAGE, mintCommentId, moveToTrash } from '../store.ts';
 import { createArtifactRegistry, PRODUCTION_ADAPTERS, unknownItemMessage, unsupportedMessage, UNREADABLE_ITEM_MESSAGE, type ArtifactAdapter, type ArtifactRegistry } from './registry.ts';
 
 /** A type's summary read may take this long before the card shows what it has (never a hung list). */
@@ -98,6 +98,17 @@ export type ArtifactStore = {
   patch(slug: string, patch: PatchDesignBody): Promise<KnownArtifactSummary>;
   /** Move a known item to `<root>/.trash/`; answers the new path. Unknown items: 409. */
   trash(slug: string): Promise<string>;
+  /**
+   * Typed comments (§A.4 `comments: 'type-anchor'`, whiteboard AD-20), kept in `.chamber/artifact-state.json` and
+   * followed by a `comments` event. A type that takes none answers 409 with its sentence; an unknown item 409 before
+   * any read. `anchor` is re-judged by the type's stored-anchor reader. Every write keeps the other comments as they
+   * are, the ones this build can't read included.
+   */
+  addComment(slug: string, input: CreateTypedCommentBody): Promise<TypedComment>;
+  updateComment(slug: string, id: string, patch: PatchCommentBody): Promise<TypedComment>;
+  deleteComment(slug: string, id: string): Promise<void>;
+  /** Marks these comments sent (ids it doesn't hold are skipped); nothing is written when none matched. */
+  markSent(slug: string, ids: readonly string[], version: number | null): Promise<TypedComment[]>;
   /** Folders of every new-type item, known or unknown, for "Reveal in folder". */
   itemDirs(): Promise<string[]>;
   /** The per-slug lock (create uses `\0create`). */
@@ -164,6 +175,30 @@ export const readArtifactState = async (dir: string): Promise<ArtifactState | nu
   const raw = plainJsonOf(await readPlainBounded(dir, ARTIFACT_STATE_FILE.split('/'), ARTIFACT_STATE_MAX_BYTES));
   return raw === undefined ? null : parseArtifactState(raw);
 };
+
+/**
+ * The new-comment anchor reader of a known item, or 409 with the type's sentence when it takes no comments here
+ * (§A.4: `comments: 'type-anchor'`, and an adapter that reads both a stored anchor and a request's).
+ */
+export const commentAnchorInput = (item: Pick<KnownItem, 'spec' | 'adapter'>): ((raw: unknown) => JsonObject | null) => {
+  const { parseAnchor, parseAnchorInput } = item.adapter;
+  if (item.spec.capabilities.comments !== 'type-anchor' || parseAnchor === undefined || parseAnchorInput === undefined) throw new ApiError('conflict', unsupportedMessage(item.spec));
+  return parseAnchorInput;
+};
+
+/** The comments a type's stored-anchor reader accepts, each with the reader's copy of its anchor (all of them when the type has no reader). */
+export const typedCommentsOf = (adapter: Pick<ArtifactAdapter, 'parseAnchor'>, comments: readonly TypedComment[]): TypedComment[] => {
+  const parse = adapter.parseAnchor;
+  if (parse === undefined) return [...comments];
+  const kept: TypedComment[] = [];
+  for (const comment of comments) {
+    const anchor = parse(comment.anchor);
+    if (anchor !== null) kept.push({ ...comment, anchor });
+  }
+  return kept;
+};
+
+const NO_COMMENT = 'That comment does not exist.';
 
 const isoOf = (ms: number): IsoDate => new Date(ms).toISOString();
 
@@ -321,15 +356,29 @@ export const createArtifactStore = (options: ArtifactStoreOptions): ArtifactStor
   };
 
   /** The comments a type's own anchor reader accepts (all of them when the type has none). */
-  const commentsOf = (read: ItemRead): TypedComment[] => {
-    const parse = read.adapter.parseAnchor;
-    if (parse === undefined) return read.state.comments;
-    const kept: TypedComment[] = [];
-    for (const comment of read.state.comments) {
-      const anchor = parse(comment.anchor);
-      if (anchor !== null) kept.push({ ...comment, anchor });
-    }
-    return kept;
+  const commentsOf = (read: ItemRead): TypedComment[] => typedCommentsOf(read.adapter, read.state.comments);
+
+  /**
+   * One typed-comment change under the item's lock: a fresh read (an unknown item is 409 here, before anything is
+   * written), the type's comments check, then the state written atomically when `change` answers new comments.
+   * The `comments` event follows the write.
+   */
+  const changeComments = async <T>(slug: string, change: (comments: readonly TypedComment[], read: ItemRead) => { comments: TypedComment[] | null; answer: T }): Promise<T> => {
+    const outcome = await withLock(slug, async () => {
+      const read = await readKnown(slug);
+      commentAnchorInput(read);
+      const next = change(read.state.comments, read);
+      if (next.comments !== null) await writeArtifactState(read.dir, { ...read.state, comments: next.comments });
+      return next;
+    });
+    if (outcome.comments !== null) hub?.emit({ slug, kind: 'comments' });
+    return outcome.answer;
+  };
+
+  const indexOrThrow = (comments: readonly TypedComment[], id: string): number => {
+    const index = comments.findIndex((comment) => comment.id === id);
+    if (index === -1) throw new ApiError('not-found', NO_COMMENT);
+    return index;
   };
 
   /**
@@ -480,6 +529,55 @@ export const createArtifactStore = (options: ArtifactStoreOptions): ArtifactStor
       });
       hub?.emit({ slug, kind: 'removed' });
       return trashedTo;
+    },
+
+    async addComment(slug, input) {
+      const created = now().toISOString();
+      return changeComments(slug, (comments, read) => {
+        // The anchor was judged by the request reader; the stored reader's copy is what the file keeps.
+        const anchor = read.adapter.parseAnchor?.(input.anchor) ?? null;
+        if (anchor === null) throw new ApiError('bad-request', `That is not a place on this ${read.spec.name.one.toLowerCase()} a comment can go.`);
+        if (comments.length >= COMMENTS_MAX) {
+          throw new ApiError('conflict', `This ${read.spec.name.one.toLowerCase()} already carries ${COMMENTS_MAX} comments. Resolve or delete some before adding more.`);
+        }
+        const comment: TypedComment = { id: mintCommentId(new Set(comments.map((entry) => entry.id))), anchor, body: input.body, status: 'open', created, sentAt: null, sentVersion: null };
+        return { comments: [...comments, comment], answer: comment };
+      });
+    },
+
+    async updateComment(slug, id, patch) {
+      return changeComments(slug, (comments) => {
+        const index = indexOrThrow(comments, id);
+        const current = comments[index] as TypedComment; // Safe: indexOrThrow answered a valid index.
+        const updated: TypedComment = {
+          ...current,
+          ...(patch.body !== undefined ? { body: patch.body } : {}),
+          ...(patch.status !== undefined ? { status: patch.status } : {}),
+        };
+        return { comments: comments.map((comment, position) => (position === index ? updated : comment)), answer: updated };
+      });
+    },
+
+    async deleteComment(slug, id) {
+      await changeComments(slug, (comments) => {
+        indexOrThrow(comments, id);
+        return { comments: comments.filter((comment) => comment.id !== id), answer: undefined };
+      });
+    },
+
+    async markSent(slug, ids, version) {
+      const sentAt = now().toISOString();
+      return changeComments(slug, (comments) => {
+        const wanted = new Set(ids);
+        const found: TypedComment[] = [];
+        const next = comments.map((comment) => {
+          if (!wanted.has(comment.id)) return comment;
+          const sent: TypedComment = { ...comment, status: 'sent', sentAt, sentVersion: version };
+          found.push(sent);
+          return sent;
+        });
+        return { comments: found.length > 0 ? next : null, answer: found };
+      });
     },
 
     async itemDirs() {

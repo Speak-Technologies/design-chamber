@@ -19,7 +19,7 @@ const PROBLEMS_MAX = 50;
 const MESSAGE_MAX = 500;
 
 export const BOARD_BAD_ANSWER = "Design Chamber got an answer about this board it couldn't read. Try again.";
-export const BOARD_MISSING_SENTENCE = "The agent hasn't written this board yet.";
+export const BOARD_MISSING_SENTENCE = 'The agent hasn’t written this board yet.';
 export const BOARD_LINK_SENTENCE = "This board's file is a link, so Design Chamber can't open it here.";
 export const BOARD_TOO_LARGE_SENTENCE = "This board's file is bigger than 5 MB, the most a board can hold.";
 export const BOARD_NEWER_SENTENCE = 'This board was made by a newer Design Chamber. You can look at it here, but not change it.';

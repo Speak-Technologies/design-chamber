@@ -231,7 +231,8 @@ const timestampOf = (date: Date): string => {
   return `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;
 };
 
-const mintCommentId = (existing: ReadonlySet<string>): string => {
+/** A new comment id not in `existing` (designs here, new types in the artifact store). */
+export const mintCommentId = (existing: ReadonlySet<string>): string => {
   for (let attempt = 0; attempt < 10; attempt += 1) {
     const id = `c_${randomBytes(6).toString('hex')}`;
     if (!existing.has(id)) return id;

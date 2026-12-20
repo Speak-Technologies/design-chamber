@@ -619,7 +619,7 @@ describe('opening, and a file that cannot be read', () => {
   test('no file yet: the sentence, then the board when the agent writes it', async () => {
     const rig = createRig(null);
     const doc = await rig.open();
-    assert.deepEqual([doc.state().phase, doc.state().message, doc.state().board], ['missing', "The agent hasn't written this board yet.", null]);
+    assert.deepEqual([doc.state().phase, doc.state().message, doc.state().board], ['missing', 'The agent hasn’t written this board yet.', null]);
     assert.equal(doc.apply([setText('st_1', 'x')], 'Edit text').ok, false);
     rig.agent(serializeBoard(START));
     await rig.deliver();

@@ -55,6 +55,11 @@ export type ArtifactAdapter = {
   /** Validates one stored comment anchor; null drops the comment. */
   parseAnchor?: (raw: unknown) => JsonObject | null;
   /**
+   * A new comment's anchor as a request sends it (`POST /designs/:slug/comments`): strict, known keys only, every
+   * length capped; null refuses it. Answers the anchor as it is stored. Absent: the type takes no new comments.
+   */
+  parseAnchorInput?: (raw: unknown) => JsonObject | null;
+  /**
    * Trusted render for thumbnails, check pictures and `dc look`: no agent markup and no script; pictures, media
    * and fonts only as `data:` URLs. Served with `TRUSTED_DOCUMENT_CSP`, unchanged. Width and height in CSS px.
    */

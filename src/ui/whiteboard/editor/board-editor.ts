@@ -13,6 +13,7 @@ import type { BoardFile, BoardGrid, BoardItem, BoardOp, BoardPage } from '../../
 import type { JsonValue } from '../../../shared/types.ts';
 import { BOARD_DUPLICATE_OFFSET, copyItems, createClipboardMemory, pasteItems, pasteText, readPaste, removeOps, writeCopy, type ClipboardPort } from '../../../guest/whiteboard/clipboard.ts';
 import { openBoardDoc, type BoardDoc, type BoardDocState, type DocDraftStore } from '../../../guest/whiteboard/doc.ts';
+import { createBoardCommentsClient } from '../../../guest/whiteboard/board-comments-client.ts';
 import type { ItemLink } from '../../../guest/flows.ts';
 import { toast } from '../../components/actions.ts';
 import { createAskBar } from '../../components/ask-bar.ts';
@@ -131,8 +132,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   let focused = false;
   let said: ChromeNotice[] = [];
   let saidSerial = 0;
-  /** Comments on the board's items; null while this build has no way to keep them (`board-comments-port.ts`). */
-  const commentsClient = boardCommentsClient();
+  /** Comments on the board's items: a registered client (the visual harness's), else the service's own. */
+  const commentsClient = boardCommentsClient() ?? createBoardCommentsClient(client, flows);
   let comments: BoardComments | null = null;
 
   const readOnlyIn = (state: BoardDocState): boolean => mode === 'view' || state.phase !== 'ready' || state.readOnlyReason !== null;

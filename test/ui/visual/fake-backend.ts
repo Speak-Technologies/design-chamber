@@ -779,6 +779,8 @@ export const createFakeBackend = (): FakeBackend => {
     },
     'POST /designs/:slug/comments': ({ params, body }) => {
       const rec = get(params.slug);
+      // A page or canvas takes an element comment; a board's typed comments are the board fake's.
+      if (!('viewport' in body)) throw new ServiceError('bad-request', 'The comment needs the viewport id it was made on.');
       nextId += 1;
       const created: Comment = { id: `c_n${nextId}`, screen: body.screen, viewport: body.viewport, anchor: body.anchor, body: body.body, status: 'open', created: new Date().toISOString(), sentAt: null, sentVersion: null };
       rec.design.comments.push(created);

@@ -1,10 +1,9 @@
 // What a whiteboard's comments are read, written and sent through (WB AD-20). The board's comments are `TypedComment`s
 // in its `.chamber/artifact-state.json`, owned by the service; this file only names the calls the editor needs.
 //
-// Not wired to the service yet: the comment routes take a design's element anchor and the detail route answers 409 for
-// a board, so no client is registered in the app and the Comment tool says comments come later. The visual harness
-// registers an in-memory one (`test/ui/visual/fake-board-comments.ts`) so the editor's side can be built and seen. Once
-// the service takes a board anchor on the generic comment routes, the app registers a client made of those routes.
+// In the app the editor uses the service's client (`src/guest/whiteboard/board-comments-client.ts`: the generic comment
+// routes, which take a board anchor for a board, and the board read, which answers the board's comments). A client
+// registered here replaces it: the visual harness registers an in-memory one (`test/ui/visual/fake-board-comments.ts`).
 
 import type { TypedComment } from '../../../shared/artifact-types.ts';
 import type { BoardAnchor } from '../../../shared/board/schema.ts';
@@ -24,7 +23,7 @@ export type BoardCommentsClient = {
 
 let registered: BoardCommentsClient | null = null;
 
-/** Set the client the editor uses (null: comments are not available in this build). */
+/** Set the client the editor uses instead of the service's (null: the service's). */
 export const registerBoardComments = (client: BoardCommentsClient | null): void => {
   registered = client;
 };

@@ -270,7 +270,8 @@ export const parseBoardPatchBody = (body: unknown): BoardPatchInput => {
 export type BoardTarget = { slug: string; dir: string };
 
 export type BoardStore = {
-  read(board: BoardTarget, options?: { lastGood?: boolean }): Promise<BoardReadResponse>;
+  /** The board file's part of `GET /whiteboards/:slug/board`; the route adds the comments. */
+  read(board: BoardTarget, options?: { lastGood?: boolean }): Promise<Omit<BoardReadResponse, 'comments'>>;
   /** One chunk of a board too large to answer inline. 409 `stale` when the key is no longer held. */
   chunk(board: BoardTarget, key: string, n: number): string;
   patch(board: BoardTarget, body: unknown): Promise<BoardPatchResponse>;

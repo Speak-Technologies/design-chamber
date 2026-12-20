@@ -40,7 +40,7 @@ export const register = (fake: FakeLane): WhiteboardFakes => {
   fake.on('GET /whiteboards/:slug/board', ({ params, query }): BoardReadResponse => {
     if (query.fallback !== undefined && query.fallback !== 'last-good') fake.fail('bad-request', 'The fallback can only be "last-good".');
     const text = textOf(params.slug ?? '');
-    const base = { sha: null, bytes: 0, text: null, chunk: null, problems: [], lastGood: null, media: { bytes: 0, files: 0 } };
+    const base = { sha: null, bytes: 0, text: null, chunk: null, problems: [], lastGood: null, media: { bytes: 0, files: 0 }, comments: [] };
     if (text === null) return { ...base, state: 'missing' };
     const bytes = bytesOf(text);
     if (bytes > BOARD_FILE_BYTES_MAX) {

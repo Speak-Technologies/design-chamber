@@ -237,6 +237,13 @@ export type DeleteDesignResponse = { trashedTo: string };
 
 export type CreateCommentBody = { screen: string | null; viewport: string; anchor: CommentAnchor; body: string };
 export type CommentResponse = { comment: Comment };
+/**
+ * A comment on an item of a new type (Phase 4 whiteboard AD-20): the type's own anchor, judged by its adapter, and
+ * nothing else in the body. Kept in the item's `.chamber/artifact-state.json`; answered as a `TypedComment`.
+ */
+export type CreateTypedCommentBody = { anchor: JsonObject; body: string };
+export type TypedCommentResponse = { comment: TypedComment };
+export type TypedMarkSentResponse = { comments: TypedComment[] };
 export type PatchCommentBody = { body?: string; status?: CommentStatus };
 export type OkResponse = { ok: true };
 
@@ -1216,6 +1223,11 @@ export type BoardReadResponse = {
   /** Asked for and the state is not ok: the newest version whose board.json parses. */
   lastGood: { versionId: string; n: number; created: IsoDate } | null;
   media: { bytes: number; files: number };
+  /**
+   * The board's comments (AD-20) from `.chamber/artifact-state.json`, in the order the file holds them, each anchor
+   * the adapter's own copy; whatever state board.json is in. Comments with an anchor the board can't read are left out.
+   */
+  comments: TypedComment[];
 };
 /**
  * `POST /whiteboards/:slug/board/patch` (AD-7). `writer` matches `BOARD_WRITER_ID_PATTERN`; `(writer, seq)` makes a retry
@@ -1313,10 +1325,11 @@ export interface ApiRoutes {
   'GET /designs/:slug': Route<NoQuery, undefined, DesignDetailResponse>;
   'PATCH /designs/:slug': Route<NoQuery, PatchDesignBody, PatchDesignResponse>;
   'DELETE /designs/:slug': Route<NoQuery, undefined, DeleteDesignResponse>;
-  'POST /designs/:slug/comments': Route<NoQuery, CreateCommentBody, CommentResponse>;
-  'PATCH /designs/:slug/comments/:id': Route<NoQuery, PatchCommentBody, CommentResponse>;
+  // A page or canvas takes and answers element comments; an item of a new type (a whiteboard) its typed ones.
+  'POST /designs/:slug/comments': Route<NoQuery, CreateCommentBody | CreateTypedCommentBody, CommentResponse | TypedCommentResponse>;
+  'PATCH /designs/:slug/comments/:id': Route<NoQuery, PatchCommentBody, CommentResponse | TypedCommentResponse>;
   'DELETE /designs/:slug/comments/:id': Route<NoQuery, undefined, OkResponse>;
-  'POST /designs/:slug/comments/mark-sent': Route<NoQuery, MarkSentBody, MarkSentResponse>;
+  'POST /designs/:slug/comments/mark-sent': Route<NoQuery, MarkSentBody, MarkSentResponse | TypedMarkSentResponse>;
   'POST /uploads': Route<NoQuery, CreateUploadBody, CreateUploadResponse>;
   'PUT /uploads/:id/:index': Route<NoQuery, PutUploadChunkBody, PutUploadChunkResponse>;
   /** Drop an upload the guest gave up on (KI-22): `{ ok: true }` whether or not it was still open. */

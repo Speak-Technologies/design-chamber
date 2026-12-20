@@ -333,7 +333,7 @@ const SYSTEM_CHOICE_PROBLEM_REASONS: readonly SystemChoiceProblem['reason'][] = 
 const optionalText = (value: unknown, max: number): string | null => (typeof value === 'string' && value.length >= 1 && value.length <= max ? value : null);
 
 /** One stored comment of a new type; its anchor only checked for shape and size here (the type's `parseAnchor` judges it). */
-const parseTypedComment = (value: unknown): TypedComment | null => {
+export const parseTypedComment = (value: unknown): TypedComment | null => {
   if (!isRec(value)) return null;
   const { id, anchor, body, status, created } = value;
   if (typeof id !== 'string' || !COMMENT_ID_PATTERN.test(id)) return null;

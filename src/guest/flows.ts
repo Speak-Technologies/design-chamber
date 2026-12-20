@@ -334,8 +334,9 @@ export type Flows = {
   /**
    * One revision request with the given (default: all open) comments. `anchorStates` comes from
    * the artboards' pin trackers (`anchorStatesOf`) so the prompt flags moved or missing elements.
+   * `link`: as `AskInput.link`, for an item with no `GET /designs/:slug` (a whiteboard).
    */
-  sendComments(slug: string, commentIds?: string[], anchorStates?: Readonly<Record<string, AnchorState>>): Promise<SendCommentsResult>;
+  sendComments(slug: string, commentIds?: string[], anchorStates?: Readonly<Record<string, AnchorState>>, link?: ItemLink): Promise<SendCommentsResult>;
   /**
    * The ask bar: one message to the design's linked chat by the same delivery path as the
    * comments (selected chat, outbox, or a new linked chat). Nothing is recorded on the design.
@@ -740,13 +741,13 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
       return { outcome: 'new-session', sessionId: result.sessionId as string };
     },
 
-    sendComments: async (slug, commentIds, anchorStates) => {
+    sendComments: async (slug, commentIds, anchorStates, link) => {
       const body: PromptBody = { purpose: 'revision' };
       if (commentIds) body.commentIds = commentIds;
       if (anchorStates && Object.keys(anchorStates).length > 0) body.anchorStates = { ...anchorStates };
       const prompt = await client.call('POST /designs/:slug/prompt', { params: { slug }, body });
       if (prompt.commentIds.length === 0) return { outcome: 'nothing', sessionId: null, commentIds: [], omitted: prompt.omitted };
-      const { design } = await client.call('GET /designs/:slug', { params: { slug } });
+      const design = link ?? (await client.call('GET /designs/:slug', { params: { slug } })).design;
       const version = await latestVersion(slug);
       const delivery = await deliver(slug, prompt, design, version, MESSAGES.busy);
       // Through the outbox the rail delivers, and marks the comments sent when it does.

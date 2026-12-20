@@ -260,6 +260,28 @@ test('send comments passes the pins\' anchor states to the prompt route (only wh
   assert.deepEqual(JSON.parse(plain?.body ?? '{}'), { purpose: 'revision' });
 });
 
+test('send comments with a link (an item with no GET /designs/:slug, a whiteboard) delivers by that link and never reads the detail', async () => {
+  const s = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
+  const before = s.service.requests.length;
+  const result = await s.flows.sendComments(COFFEE, undefined, undefined, { sessionId: LINKED, projectDirectory: null });
+  assert.equal(result.outcome, 'sent');
+  assert.deepEqual(result.commentIds, ['c_hero01']);
+  assert.ok(!routes(s, before).includes(`GET /designs/${COFFEE}`), routes(s, before).join(', '));
+  assert.ok(routes(s, before).includes(`POST /designs/${COFFEE}/comments/mark-sent`));
+  assert.equal(comments(s)[0]?.status, 'sent');
+
+  // The link is the item's, not the detail's: a link naming no chat starts a new one even though the design has one.
+  const t = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
+  const fresh = await t.flows.sendComments(COFFEE, undefined, undefined, { sessionId: null, projectDirectory: null });
+  assert.equal(fresh.outcome, 'new-session');
+
+  // Without a link the detail is read, as before.
+  const u = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
+  const start = u.service.requests.length;
+  await u.flows.sendComments(COFFEE);
+  assert.ok(routes(u, start).includes(`GET /designs/${COFFEE}`));
+});
+
 test('send comments, branch 1 busy: composed + toast, still marked sent; SESSION_BUSY race also composes', async () => {
   const s = setup({ session: { id: LINKED, title: 'Coffee', busy: true } });
   const result = await s.flows.sendComments(COFFEE);
