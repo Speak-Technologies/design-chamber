@@ -677,6 +677,8 @@ export type ScanSummary = {
   /** Project scans only: existing-system locations found in the walk (Phase 2.6 §5.5). */
   candidates?: SystemCandidate[];
   candidatesMore?: number;
+  /** Phase 4 A8: themes other than light and dark the scan saw (`[data-theme=ocean]`), by name; absent when there are none. */
+  otherThemes?: string[];
   /** Location scans only: what the chosen folder holds (Phase 2.6 §5.6). */
   location?: LocationView;
 };
