@@ -7,9 +7,11 @@ import { test } from 'node:test';
 
 import type { TypedComment } from '../../../../src/shared/artifact-types.ts';
 import type { BoardAnchor, BoardFile, BoardItem } from '../../../../src/shared/board/schema.ts';
-import { ANCHOR_TEXT_MAX, BOARD_ANCHOR_IDS_MAX, BOARD_ITEM_SIDE_MAX } from '../../../../src/shared/limits.ts';
+import { ANCHOR_TEXT_MAX, BOARD_ANCHOR_IDS_MAX, BOARD_COORD_MAX, BOARD_ITEM_SIDE_MAX } from '../../../../src/shared/limits.ts';
 import type { JsonObject } from '../../../../src/shared/types.ts';
 import {
+  AREA_OFF_BOARD_SENTENCE,
+  AREA_TOO_BIG_SENTENCE,
   anchorChip,
   anchorForArea,
   anchorForItem,
@@ -26,6 +28,12 @@ import {
   itemIdsOf,
   openCount,
 } from '../../../../src/ui/whiteboard/editor/board-comments-model.ts';
+
+/** The anchor of an area that is taken; fails the test when it was refused. */
+const areaOk = (made: ReturnType<typeof anchorForArea>): BoardAnchor => {
+  assert.ok(made.ok, 'the area is taken');
+  return made.anchor;
+};
 
 const sticky = (id: string, text: string): BoardItem => ({ id, type: 'sticky', x: 0, y: 0, w: 200, h: 200, text }) as BoardItem;
 
@@ -142,7 +150,7 @@ test('an area takes the items whose middle is inside it, top to bottom, with the
     { id: 'd', frame: { x: 20, y: 20, w: 10, h: 10 }, text: '' },
   ];
   // The corners in any order.
-  const made = anchorForArea('p_ideas', { x: 300, y: 250 }, { x: -10, y: -10 }, items);
+  const made = areaOk(anchorForArea('p_ideas', { x: 300, y: 250 }, { x: -10, y: -10 }, items));
   assert.deepEqual(made, { kind: 'area', page: 'p_ideas', ids: ['a', 'd', 'b'], rect: { x: -10, y: -10, w: 310, h: 260 }, point: { x: 1, y: 0 }, text: 'First; Second' });
   assert.equal(areaChip(made.ids?.length ?? 0), 'Area with 3 items');
   assert.equal(commentChip(made, undefined), 'Area with 3 items');
@@ -150,13 +158,30 @@ test('an area takes the items whose middle is inside it, top to bottom, with the
 
 test('an area keeps the service caps: at most BOARD_ANCHOR_IDS_MAX ids, a side of at least 1 and at most the item cap', () => {
   const many = Array.from({ length: BOARD_ANCHOR_IDS_MAX + 5 }, (_, i) => ({ id: `i${i}`, frame: { x: i, y: i, w: 1, h: 1 }, text: 'x'.repeat(40) }));
-  const made = anchorForArea('p', { x: 0, y: 0 }, { x: 500, y: 500 }, many);
+  const made = areaOk(anchorForArea('p', { x: 0, y: 0 }, { x: 500, y: 500 }, many));
   assert.equal(made.ids?.length, BOARD_ANCHOR_IDS_MAX);
   assert.ok(made.text.length <= ANCHOR_TEXT_MAX);
-  const dot = anchorForArea('p', { x: 5, y: 5 }, { x: 5, y: 5 }, []);
+  const dot = areaOk(anchorForArea('p', { x: 5, y: 5 }, { x: 5, y: 5 }, []));
   assert.deepEqual([dot.rect.w, dot.rect.h, dot.ids, areaChip(0)], [1, 1, [], 'Empty area']);
-  assert.equal(anchorForArea('p', { x: 0, y: 0 }, { x: 900_000, y: 1 }, []).rect.w, BOARD_ITEM_SIDE_MAX);
+  assert.equal(areaOk(anchorForArea('p', { x: 0, y: 0 }, { x: BOARD_ITEM_SIDE_MAX, y: 1 }, [])).rect.w, BOARD_ITEM_SIDE_MAX);
   assert.equal(areaChip(1), 'Area with 1 item');
+});
+
+test('an item below or beside the area is not in it, whichever edge it is past', () => {
+  const at = (id: string, x: number, y: number) => ({ id, frame: { x, y, w: 10, h: 10 }, text: id });
+  // The area is 0..100 both ways; each item's middle is 5 past one edge.
+  const items = [at('in', 40, 40), at('below', 40, 100), at('above', 40, -10), at('right', 100, 40), at('left', -10, 40)];
+  assert.deepEqual(areaOk(anchorForArea('p', { x: 0, y: 0 }, { x: 100, y: 100 }, items)).ids, ['in']);
+});
+
+test('an area off the board or too big is refused with a sentence, never moved to fit', () => {
+  const far = anchorForArea('p', { x: 5_000_000, y: 10 }, { x: 5_000_100, y: 110 }, []);
+  assert.deepEqual(far, { ok: false, message: AREA_OFF_BOARD_SENTENCE });
+  assert.equal(anchorForArea('p', { x: BOARD_COORD_MAX - 10, y: 0 }, { x: BOARD_COORD_MAX + 10, y: 10 }, []).ok, false, 'one corner past the edge');
+  assert.equal(anchorForArea('p', { x: -BOARD_COORD_MAX - 1, y: 0 }, { x: 0, y: 10 }, []).ok, false);
+  assert.equal(areaOk(anchorForArea('p', { x: BOARD_COORD_MAX - 10, y: -BOARD_COORD_MAX }, { x: BOARD_COORD_MAX, y: 10 - BOARD_COORD_MAX }, [])).rect.x, BOARD_COORD_MAX - 10, 'right at the edge is fine');
+  assert.deepEqual(anchorForArea('p', { x: 0, y: 0 }, { x: BOARD_ITEM_SIDE_MAX + 1, y: 10 }, []), { ok: false, message: AREA_TOO_BIG_SENTENCE });
+  assert.match(AREA_OFF_BOARD_SENTENCE, /^That area is off the edge of the board\./);
 });
 
 test('an area comment is detached only when its page is gone', () => {
@@ -179,7 +204,9 @@ test('the tool and the empty list say how to add a comment, on an item or an are
   assert.match(commentToolHint(false, 'area'), /^Click one corner/);
   assert.match(commentToolHint(false, 'corner'), /opposite corner\. Esc cancels/);
   assert.equal(commentToolHint(true, 'corner'), 'Now tap the opposite corner.');
-  assert.match(emptyBody(true), /Press C/);
-  assert.match(emptyBody(true), /area/);
-  assert.match(emptyBody(false), /only be looked at/);
+  assert.equal(emptyBody(true, false), 'Press C or pick Comment in the toolbar, then click an item, or two corners of an area, to pin a comment there.');
+  assert.equal(emptyBody(true, true), 'Pick Comment in the toolbar or under More tools, then tap an item, or tap two corners for an area.');
+  assert.doesNotMatch(emptyBody(true, true), /Press C|click/i);
+  assert.match(emptyBody(false, false), /only be looked at/);
+  assert.equal(emptyBody(false, true), emptyBody(false, false));
 });

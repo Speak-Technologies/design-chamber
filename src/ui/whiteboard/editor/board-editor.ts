@@ -616,6 +616,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     view,
     mode,
     coarse: ctx.device.coarse,
+    coversBoard: compact,
     board: () => doc.state().board,
     pageId: () => pageId,
     selectPage,

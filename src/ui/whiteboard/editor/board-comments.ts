@@ -61,6 +61,8 @@ export type BoardCommentsDeps = {
   /** `view`: the rail looks only; its cards are read-only and there is no Comment tool. */
   mode: 'edit' | 'view';
   coarse: boolean;
+  /** The drawer is a sheet over the whole board (the rail and the phone), not a dock beside it. */
+  coversBoard: boolean;
   board: () => BoardFile | null;
   pageId: () => string | null;
   selectPage: (id: string) => void;
@@ -118,6 +120,8 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
   let area: { from: { x: number; y: number }; to: { x: number; y: number }; press: { x: number; y: number } | null } | null = null;
   let card: Card | null = null;
   let drawer: { sheet: SheetHandle; root: HTMLElement; cardHost: HTMLElement } | null = null;
+  /** The drawer was opened by a new comment's card (not by Comments): it closes with the card, back to the board. */
+  let drawerForNew = false;
 
   const hint = h('p', { class: 'dc-bc-hint dc-wb-comment-hint', role: 'status', hidden: true });
 
@@ -167,6 +171,7 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
       keepDraft();
       card = null;
       drawer = null;
+      drawerForNew = false;
       deps.onDrawer(false);
     });
     sheet.body.append(cardHost, root);
@@ -247,7 +252,7 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
     const list = h('div', { class: 'dc-comments-list' });
     const groups = groupBoardComments(comments, shown, deps.board(), itemNow);
     if (comments.length === 0) {
-      list.append(h('div', { class: 'dc-empty' }, h('p', { class: 'dc-empty-title' }, EMPTY_TITLE), h('p', { class: 'dc-empty-body' }, emptyBody(!readOnly))));
+      list.append(h('div', { class: 'dc-empty' }, h('p', { class: 'dc-empty-title' }, EMPTY_TITLE), h('p', { class: 'dc-empty-body' }, emptyBody(!readOnly, deps.coarse))));
     } else if (groups.length === 0) {
       list.append(h('div', { class: 'dc-empty' }, h('p', { class: 'dc-empty-title' }, `No ${statusLabel(shown).toLowerCase()} comments`), h('p', { class: 'dc-empty-body' }, shown === 'open' ? 'Everything has been sent or resolved.' : 'Nothing here yet.')));
     } else {
@@ -293,7 +298,10 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
 
   const showCard = (next: Card): void => {
     closeCard(true);
+    const opened = drawer === null;
     openDrawer();
+    // Any other card (a thread) means the user is in the list now: it stays open.
+    drawerForNew = next.kind === 'new' && (opened || drawerForNew);
     card = next;
     next.handle.el.dataset.docked = 'true';
     drawer?.cardHost.replaceChildren(next.handle.el);
@@ -304,6 +312,16 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
   };
 
   const backToBoard = (): void => view.element.focus({ preventScroll: true });
+
+  /**
+   * A new comment's card is done (added, cancelled or dismissed). On the rail and the phone the drawer covers the
+   * board: when the card opened it, it closes too, so the board (and the new pin) is back in one step.
+   */
+  const doneWithNew = (): void => {
+    if (deps.coversBoard && drawerForNew) closeDrawer();
+    drawerForNew = false;
+    backToBoard();
+  };
 
   /** Open a new comment's card on an item. `at`: the press, in board units. */
   const commentOn = (id: string, at?: { x: number; y: number }): void => {
@@ -336,7 +354,12 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
     const page = deps.pageId();
     if (page === null) return;
     const items = only === undefined ? areaItems() : areaItems().filter((item) => only.includes(item.id));
-    const anchor = anchorForArea(page, a, b, items);
+    const made = anchorForArea(page, a, b, items);
+    if (!made.ok) {
+      deps.say(made.message, 'info');
+      return;
+    }
+    const anchor = made.anchor;
     view.setSelection(anchor.ids ?? []);
     compose(anchor, 'area', commentChip(anchor, undefined));
   };
@@ -355,16 +378,16 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
         drafts.drop(key);
         closeCard(false);
         await load();
-        backToBoard();
+        doneWithNew();
       },
       onCancel: () => {
         drafts.drop(key);
         closeCard(false);
-        backToBoard();
+        doneWithNew();
       },
       onDismiss: () => {
         closeCard(true);
-        backToBoard();
+        doneWithNew();
       },
     });
     showCard({ kind: 'new', key, anchor, handle });

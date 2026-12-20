@@ -44,18 +44,30 @@ export const anchorForItem = (page: string, item: BoardItem, frame: Frame, at?: 
 /** An item on the page, for an area comment: its id, where it is now and its words. */
 export type AreaItem = { id: string; frame: Frame; text: string };
 
-const coord = (value: number): number => round(Math.min(BOARD_COORD_MAX, Math.max(-BOARD_COORD_MAX, value)));
+/** An area with a corner past the board's edge: refused, never moved to fit (its pin would not be where it was drawn). */
+export const AREA_OFF_BOARD_SENTENCE = 'That area is off the edge of the board. Mark one nearer the items.';
+
+/** An area wider or taller than the board allows an item to be. */
+export const AREA_TOO_BIG_SENTENCE = 'That area is too big to comment on. Mark a smaller one.';
+
+export type AreaAnchor = { ok: true; anchor: BoardAnchor } | { ok: false; message: string };
 
 /**
- * The anchor of a comment on an area of board page `page`, from two opposite corners in board units (WB "Comment on
- * an area"). It carries the ids of the items whose middle is inside it (at most BOARD_ANCHOR_IDS_MAX, top to bottom,
- * left to right) and their words; the pin hangs on its top right corner. An area of no size still has 1 unit a side.
+ * The anchor of an area from two corners in board units, in any order: the items whose middle is inside it, top to
+ * bottom (at most `BOARD_ANCHOR_IDS_MAX`), with their words, pinned at its top right. An area with a corner past
+ * `BOARD_COORD_MAX` or a side past `BOARD_ITEM_SIDE_MAX` is refused with a sentence: the service would not take it,
+ * and moving it to fit would put the pin somewhere the user did not draw.
  */
-export const anchorForArea = (page: string, a: Point, b: Point, items: readonly AreaItem[]): BoardAnchor => {
-  const x = coord(Math.min(a.x, b.x));
-  const y = coord(Math.min(a.y, b.y));
-  const w = round(Math.min(BOARD_ITEM_SIDE_MAX, Math.max(1, Math.abs(b.x - a.x))));
-  const h = round(Math.min(BOARD_ITEM_SIDE_MAX, Math.max(1, Math.abs(b.y - a.y))));
+export const anchorForArea = (page: string, a: Point, b: Point, items: readonly AreaItem[]): AreaAnchor => {
+  const corners = [a.x, a.y, b.x, b.y];
+  if (!corners.every((value) => Number.isFinite(value) && Math.abs(value) <= BOARD_COORD_MAX)) return { ok: false, message: AREA_OFF_BOARD_SENTENCE };
+  const x = round(Math.min(a.x, b.x));
+  const y = round(Math.min(a.y, b.y));
+  const wide = Math.abs(b.x - a.x);
+  const tall = Math.abs(b.y - a.y);
+  if (wide > BOARD_ITEM_SIDE_MAX || tall > BOARD_ITEM_SIDE_MAX) return { ok: false, message: AREA_TOO_BIG_SENTENCE };
+  const w = round(Math.max(1, wide));
+  const h = round(Math.max(1, tall));
   const inside = items
     .filter((item) => {
       const cx = item.frame.x + item.frame.w / 2;
@@ -65,7 +77,7 @@ export const anchorForArea = (page: string, a: Point, b: Point, items: readonly 
     .sort((p, q) => p.frame.y - q.frame.y || p.frame.x - q.frame.x)
     .slice(0, BOARD_ANCHOR_IDS_MAX);
   const words = inside.map((item) => cut(item.text, ANCHOR_TEXT_MAX)).filter((text) => text !== '');
-  return { kind: 'area', page, ids: inside.map((item) => item.id), rect: { x, y, w, h }, point: { x: 1, y: 0 }, text: cut(words.join('; '), ANCHOR_TEXT_MAX) };
+  return { ok: true, anchor: { kind: 'area', page, ids: inside.map((item) => item.id), rect: { x, y, w, h }, point: { x: 1, y: 0 }, text: cut(words.join('; '), ANCHOR_TEXT_MAX) } };
 };
 
 /** An area comment's chip: "Area with 3 items", "Empty area". */
@@ -217,4 +229,7 @@ export const SELECT_FIRST_SENTENCE = 'Select an item first, then press Enter to 
 
 /** The drawer's empty list: what goes here and how to add one. */
 export const EMPTY_TITLE = 'No comments yet';
-export const emptyBody = (canComment: boolean): string => (canComment ? 'Press C or pick Comment in the toolbar, then click an item, or two corners of an area, to pin a comment there.' : 'This board can only be looked at here, so comments can’t be added.');
+export const emptyBody = (canComment: boolean, coarse: boolean): string => {
+  if (!canComment) return 'This board can only be looked at here, so comments can’t be added.';
+  return coarse ? 'Pick Comment in the toolbar or under More tools, then tap an item, or tap two corners for an area.' : 'Press C or pick Comment in the toolbar, then click an item, or two corners of an area, to pin a comment there.';
+};

@@ -405,6 +405,13 @@
 .dc-wb-chrome[data-layout='page'] .dc-wb-ask-short {
   display: none;
 }
+/* On a touch screen the tools are 44 px: the rail's row fits only with the short label, at every rail width. */
+[data-dc-pointer='coarse'] .dc-wb-chrome:not([data-layout='page']) .dc-wb-ask-full {
+  display: none;
+}
+[data-dc-pointer='coarse'] .dc-wb-chrome:not([data-layout='page']) .dc-wb-ask-short {
+  display: inline;
+}
 
 /* Formatting row */
 .dc-wb-format {

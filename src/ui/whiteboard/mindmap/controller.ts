@@ -34,6 +34,7 @@ import { topicToward } from '../../model/board/mindmap/nav.ts';
 import { movedGeometry, topicPaint } from '../../model/board/mindmap/scene.ts';
 import { TIDY_MS, tweenAt } from '../../model/board/mindmap/tween.ts';
 import type { EditBox } from '../../model/board/text/edit-box.ts';
+import { isTyping, onBoard } from '../input/pointer-input.ts';
 import type { BoardPointer, BoardTool, BoardView } from '../render/board-view-types.ts';
 import type { ChromeTheme } from '../render/chrome-theme.ts';
 import type { TextEditor } from '../text-editor/text-editor.ts';
@@ -85,9 +86,6 @@ const DOUBLE_MS = 400;
 /** Words of the central topic a new map starts with (selected, so typing replaces them). */
 export const NEW_MAP_TEXT = 'Main idea';
 export const DETACH_HINT = 'Let go to make it a new mind map';
-
-const isTyping = (target: EventTarget | null): boolean =>
-  target instanceof Element && target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]') !== null;
 
 const plainWords = (text: unknown, max = 60): string => {
   const flat = stripDisplayControls(runsToPlain((typeof text === 'string' || (typeof text === 'object' && text !== null) ? text : '') as RichText).replace(/\s+/g, ' ')).trim();
@@ -669,7 +667,7 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
   // ---- keys ----
   const onKeyDown = (e: KeyboardEvent): void => {
     // Only keys on the board itself: Enter or Space on a comment pin presses the pin.
-    if (disposed || e.defaultPrevented || deps.editor.isOpen() || e.target !== element) return;
+    if (disposed || e.defaultPrevented || deps.editor.isOpen() || !onBoard(e, element)) return;
     if (press !== null && e.key === 'Escape') {
       e.preventDefault();
       e.stopImmediatePropagation();

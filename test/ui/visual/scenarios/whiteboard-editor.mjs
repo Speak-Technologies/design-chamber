@@ -499,6 +499,23 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
 
     // ------------------------------------------------------------ rail
     if (part('rail')) {
+      // A touch screen's rail: 44 px tools, the row still fits its box with its padding, at both widths.
+      for (const width of [320, 480]) {
+        const tag = `rail-${width}-${theme}-wb-editor-coarse`;
+        console.log(tag);
+        const p = await open('panel', width, 800, theme, tag, { device: { formFactor: 'tablet', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 } });
+        await openBoard(p, 'sprint-retro');
+        await sleep(200);
+        const fit = await p.guest('const t = doc.querySelector(".dc-wb-toolbar"); const last = [...t.children].filter((c) => c.offsetParent !== null).pop(); const tb = t.getBoundingClientRect(); return { scroll: t.scrollWidth, client: t.clientWidth, gap: Math.round(tb.right - last.getBoundingClientRect().right), right: Math.round(tb.right), page: doc.documentElement.clientWidth }');
+        check(fit.scroll <= fit.client + 1 && fit.gap >= 4 && fit.right <= fit.page, `${tag}: the touch toolbar fits with its padding (scroll ${fit.scroll} vs ${fit.client}, right gap ${fit.gap})`);
+        check((await p.guest('return Math.round(doc.querySelector(".dc-wb-toolbar [data-tool=\\"select\\"]").getBoundingClientRect().height)')) >= 44, `${tag}: the tools are 44 px`);
+        await p.click('.dc-wb-toolbar [data-tool="more"]');
+        await p.waitFor('return !!doc.querySelector("[role=menu]")', 'the More tools menu');
+        const cut = await p.guest('const m = doc.querySelector("[role=menu]"); const rows = [...m.querySelectorAll("[role=menuitem], [role=menuitemradio]")]; const last = rows[rows.length - 1]; return Math.round(last.getBoundingClientRect().bottom) <= Math.round(m.getBoundingClientRect().bottom)');
+        check(cut, `${tag}: More tools shows its last row in full`);
+        await p.shot(`${tag}-01-more`);
+        await p.close();
+      }
       for (const width of [320, 480]) {
         const tag = `rail-${width}-${theme}-wb-editor`;
         console.log(tag);
@@ -516,6 +533,14 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         check(await p.guest('return !doc.querySelector(".dc-wb-open") || doc.querySelector(".dc-wb-open").hidden'), `${tag}: no Open full screen: the rail edits`);
         check(await p.guest('const t = doc.querySelector(".dc-wb-toolbar"); return !!t && t.scrollWidth <= t.clientWidth + 1 && t.getBoundingClientRect().right <= doc.documentElement.clientWidth + 1'), `${tag}: the toolbar fits the rail`);
         check(await p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1'), `${tag}: nothing scrolls sideways`);
+        // More tools shows every row in full: the last (Comment) is inside the menu, not cut off under its edge.
+        await p.click('.dc-wb-toolbar [data-tool="more"]');
+        await p.waitFor('return !!doc.querySelector("[role=menu]")', 'the More tools menu');
+        const cut = await p.guest('const m = doc.querySelector("[role=menu]"); const rows = [...m.querySelectorAll("[role=menuitem], [role=menuitemradio]")]; const last = rows[rows.length - 1]; const mb = m.getBoundingClientRect(); const lb = last.getBoundingClientRect(); return { label: last.textContent.trim(), last: Math.round(lb.bottom), menu: Math.round(mb.bottom), top: Math.round(mb.top) }');
+        check(/^Comment/.test(cut.label) && cut.last <= cut.menu && cut.top >= 0, `${tag}: More tools ends with Comment, shown in full (row bottom ${cut.last}, menu bottom ${cut.menu})`);
+        await p.shot(`${tag}-01b-more`);
+        await p.key('Escape');
+        await sleep(100);
         // A sticky in 2 taps: Sticky, then the board.
         const before = (await fileItems(p, 'sprint-retro', 'p_ideas')).length;
         await p.click('.dc-wb-toolbar [data-tool="sticky"]');
@@ -826,6 +851,9 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await ph.waitFor('return !!doc.querySelector(".dc-wb-comments-card .dc-composer")', 'the phone area card');
       check(/Empty area/.test(await ph.guest('return doc.querySelector(".dc-wb-comments-card .dc-composer").textContent')), `${ptag}: two taps open an area's card`);
       await ph.shot(`${ptag}-03-area-card`);
+      // Cancel on a new comment's card the board's own sheet opened: the sheet goes too, so the board is back in one tap.
+      await ph.guest('[...doc.querySelectorAll(".dc-wb-comments-card .dc-composer button")].find((b) => b.textContent.trim() === "Cancel")?.click(); return true');
+      await checkSoon(() => ph.guest('return !doc.querySelector(".dc-wb-comments")'), `${ptag}: Cancel closes the Comments sheet it opened, back to the board`);
       await ph.close();
     }
 
