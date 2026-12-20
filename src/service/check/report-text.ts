@@ -120,6 +120,45 @@ export const parseArgs = (argv: readonly string[]): CliCommand => {
   return { kind: 'check', root, target, screens, staticOnly, json };
 };
 
+// ---- Phase 4 sentences (library and canvas spec §K) ----
+//
+// The words of the Phase 4 check findings, one pure function each, so the check code that finds the problem and the
+// text the agent reads stay in one place. Every name that comes from a design (a screen id, a wall, a note, a font, a
+// colour) is one line, clipped, and has its double quotes turned into single ones, so it cannot close the quote it sits in.
+
+const NAME_MAX = 80;
+const clean = (text: string): string => cleanDetail(text, NAME_MAX).replace(/"/g, "'");
+
+/** The agent edited `layout.json`, which only Design Chamber writes. */
+export const LAYOUT_FILE_SENTENCE = 'layout.json is written by Design Chamber for the user; your change may be lost.';
+
+/** The agent put a screen on one wall, the user moved it to another: the user's move stays. */
+export const wallOverruledSentence = (screen: string, agentWall: string, userWall: string): string =>
+  `You put "${clean(screen)}" on ${clean(agentWall)}, but the user moved it to ${clean(userWall)}. Yours is ignored.`;
+
+/** The agent changed a note the user had edited: the user's text stays. */
+export const noteEditedSentence = (text: string): string => `The user edited the note "${clean(text)}"; your change to it is ignored.`;
+
+/** A board the user placed whose screen is no longer in design.json. */
+export const placedScreenGoneSentence = (screen: string): string => `${clean(screen)} had a position the user set; the screen is gone.`;
+
+/** An artifact folder that declares a type this build does not ship. */
+export const unknownTypeSentence = (type: string): string => `This Design Chamber doesn't know the type "${clean(type)}". Use canvas or page.`;
+
+/** A1, warning: a font the linked system does not have. */
+export const systemFontSentence = (design: string, font: string, system: string): string =>
+  `${clean(design)} uses the font "${clean(font)}", which the system ${clean(system)} doesn't have.`;
+
+/** A1, warning: a colour written out when the system has a token with that value. */
+export const hardcodedColourSentence = (design: string, colour: string, token: string): string =>
+  `${clean(design)} hardcodes ${clean(colour)}; use var(${clean(token)}).`;
+
+const SCALE_NOUNS = { spacing: 'spacing', radius: 'radius', 'font-size': 'font size' } as const;
+
+/** A1, note: values of one kind that are not on the system's scale, with the first as an example. */
+export const offScaleSentence = (design: string, kind: keyof typeof SCALE_NOUNS, count: number, example: string): string =>
+  `${clean(design)} has ${count} ${SCALE_NOUNS[kind]} value${count === 1 ? '' : 's'} off the system's scale, for example ${clean(example)}.`;
+
 // ---- the report ----
 
 export const exitCodeOf = (findings: readonly CheckFinding[]): 0 | 1 => (findings.some((finding) => finding.severity === 'error') ? 1 : 0);
