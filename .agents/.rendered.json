@@ -1,7 +1,10 @@
 {
   "note": "Written by render-team.cjs. Files this skill rendered; verify-team.cjs checks only these.",
+  "generator": "agent-team-generator 2.0.1",
+  "known_issues_path": "documentation/known-issues.md",
   "files": [
     ".agents/rules/claude-agent-protocol.md",
+    ".agents/rules/review-standard.md",
     ".claude/agents/architect.md",
     ".claude/agents/backend-developer.md",
     ".claude/agents/browser-tester.md",
