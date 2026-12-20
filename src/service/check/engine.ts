@@ -20,7 +20,8 @@ import { checkBrowserArgs, launchOpenOptions, openCdp } from './cdp.ts';
 import { cleanupRuns, createRunDir, ensureChamberDir, newRunId, pngNames, pngRelOf, pngStem, reportPathOf, writeCheckReport, writePng, type CheckOwner } from './output.ts';
 import { CHECK_RUN_DEADLINE_MS, renderArtboards, type LoadedDocument, type PlannedArtboard } from './render.ts';
 import { entryKeyOf, runStaticChecks, type StaticRun } from './static.ts';
-import { composeWallPicture, planWallPicture, WALL_PICTURE_BUDGET_MS, WALL_PICTURE_FILE, WALL_PICTURE_SOURCE_BYTES_MAX, type BoardSource } from './wall-picture.ts';
+import { composeWallPicture, planArrangedWallPicture, planWallPicture, WALL_PICTURE_BUDGET_MS, WALL_PICTURE_FILE, WALL_PICTURE_SOURCE_BYTES_MAX, type BoardSource } from './wall-picture.ts';
+import { placeWall } from '../wall-geometry.ts';
 import { normalizeExternalUrl } from '../../shared/checks.ts';
 
 const WORK_PREFIX = 'dc-check-';
@@ -317,8 +318,13 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
           return null;
         }
       };
+      // Phase 4 AD-C2: a wall the user arranged (or with notes) is pictured as placed; otherwise today's rows.
+      const placed = staticRun.layout === null && (design.notes ?? []).length === 0 ? null : placeWall(design, staticRun.layout);
       const rows = wallRowPlans(design.screens, planWall(design.screens, design.viewports, NO_CHOICES));
-      const picture = (input.picturePlan ?? planWallPicture)({ rows, viewports: design.viewports, sourceOf });
+      const picture =
+        placed !== null && placed.arranged && input.picturePlan === undefined
+          ? planArrangedWallPicture({ placed, viewports: design.viewports, sourceOf })
+          : (input.picturePlan ?? planWallPicture)({ rows, viewports: design.viewports, sourceOf });
       if ('error' in picture) {
         note('too-large');
       } else {

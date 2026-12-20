@@ -11,7 +11,8 @@ import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { DESIGN_JSON_FILE, ENTRY_FILE, flowProblemOf, normalizeKind, parseDesignJsonText, rowProblemOf } from '../../shared/design-json.ts';
-import { CHECK_DETAIL_MAX, CHECK_FINDINGS_MAX, CHECK_TOKEN_LITERALS_MIN, SCREEN_ID_PATTERN, SYSTEM_ID_PATTERN, SYSTEM_JSON_MAX_BYTES } from '../../shared/limits.ts';
+import { CHECK_DETAIL_MAX, CHECK_FINDINGS_MAX, CHECK_TOKEN_LITERALS_MIN, LAYOUT_JSON_MAX_BYTES, SCREEN_ID_PATTERN, SYSTEM_ID_PATTERN, SYSTEM_JSON_MAX_BYTES } from '../../shared/limits.ts';
+import { LAYOUT_FILE, type LayoutJson } from '../../shared/layout-json.ts';
 import { cleanDetail, FINDING_NAME_MAX, normalizeExternalUrl } from '../../shared/checks.ts';
 import { COPY_DIR, COPY_JSON_FILE, copyDrift } from '../../shared/system-copy.ts';
 import { isReservedSystemId, parseSystemState, SYSTEMS_DIR } from '../../shared/system-json.ts';
@@ -24,6 +25,7 @@ import { readCopyRecord } from '../store.ts';
 import { hashCopyFolder } from '../systems/link.ts';
 import { capPerCode } from './analyze.ts';
 import { systemFitFindings, type SystemFitDoc, type SystemFitFinding, type SystemFitSystem } from './system-fit.ts';
+import { layoutFindings, layoutOfFile, type LayoutFileText } from './layout-findings.ts';
 
 /** Raw HTML read for the hygiene checks. */
 const HYGIENE_BYTES = 256 * 1024;
@@ -292,6 +294,8 @@ export type StaticRun = {
   entries: { rel: string; screen: string | null }[];
   /** The budget ran out before every file was checked. */
   partial: boolean;
+  /** Phase 4 AD-C1: the user's arrangement (a canvas's readable layout.json), for the arranged wall picture; null otherwise. */
+  layout: LayoutJson | null;
 };
 
 const isRegularFile = async (file: string): Promise<boolean> => (await lstat(file).catch(() => null))?.isFile() === true;
@@ -387,6 +391,19 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
   const kind = design.kind;
 
   findings.push(...screenSetFindings({ design: designFound ? design : null, screenFiles }));
+  // Phase 4 §K: where the user's arrangement overrules the agent. Read through the same file source (no links);
+  // a file over the cap is never loaded.
+  let layoutFile: LayoutFileText = { kind: 'absent' };
+  if (kind === 'canvas') {
+    const size = (await source.stat?.(LAYOUT_FILE).catch(() => null))?.size ?? null;
+    if (size !== null && size > LAYOUT_JSON_MAX_BYTES) layoutFile = { kind: 'too-large' };
+    else {
+      const read = await source.read(LAYOUT_FILE).catch(() => null);
+      if (read !== null) layoutFile = read.bytes.length > LAYOUT_JSON_MAX_BYTES ? { kind: 'too-large' } : { kind: 'text', text: read.bytes.toString('utf8') };
+    }
+    if (designFound) findings.push(...layoutFindings({ design, file: layoutFile }));
+  }
+  const layout = layoutOfFile(layoutFile);
   if (kind === 'page' && !hasEntry) findings.push({ code: 'entry-missing', file: ENTRY_FILE, screen: null, viewport: null });
 
   // Entry documents in wall order: listed screens that exist, then the unlisted ones on disk.
@@ -470,5 +487,5 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
   findings.push(...systemFitFindings(fitSystem, fitDocs).map(systemFitData));
   if (partial) findings.push({ code: 'check-partial', file: null, screen: null, viewport: null });
 
-  return { findings: limited(findings), keys, design, designFound, kind, entries, partial };
+  return { findings: limited(findings), keys, design, designFound, kind, entries, partial, layout };
 };
