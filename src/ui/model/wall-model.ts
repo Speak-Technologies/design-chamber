@@ -57,6 +57,15 @@ export const WALL_READY_TIMEOUT_MS = 20_000;
 export const frameStallMessage = (opened: boolean): string =>
   opened ? 'The screen opened but never finished starting.' : 'The screen arrived but its frame never opened on this device.';
 
+/**
+ * Whether a frame's `ready` message is taken now: always while it loads, and after the stall timer fired only when the
+ * slot may recover (the wall does, Present does not: its stage keeps showing Try again).
+ */
+export const acceptsReady = (state: string, stalled: boolean, recover: boolean): boolean => state === 'loading' || (state === 'error' && stalled && recover);
+
+/** Whether the stall timer of load `mine` gives up on the frame: only the current load, and only while it still loads. */
+export const shouldStall = (mine: number, token: number, state: string): boolean => mine === token && state === 'loading';
+
 /** Live design frames on a phone: its memory and battery are the tightest (documentation/specs/native-extras.md §2.2). */
 export const PHONE_LIVE_FRAMES_MAX = 2;
 

@@ -13,6 +13,7 @@ import type { BridgeMode, FrameToPageMessage, PresentKeys } from '../../shared/b
 import { h } from '../components/dom.ts';
 import type { RenderDoc } from '../../guest/service-client.ts';
 import { client, isServiceError } from '../guest.ts';
+import { acceptsReady, shouldStall } from '../model/wall-model.ts';
 import { onReadyMessages, slotStorage, slotTokens } from '../model/slot-seed.ts';
 
 // The Tweaks preview and the saved page data a frame is seeded with live in `model/slot-seed.ts` (by design slug): a frame reads
@@ -139,7 +140,7 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
             // The preview may have moved while this document loaded: say where it stands now, also when it is empty (KI-20).
             for (const reply of onReadyMessages(options.slug)) next.send(reply);
           }
-          if (message.type === 'ready' && (state === 'loading' || (stalled && options.readyTimeout?.recover === true && state === 'error'))) {
+          if (message.type === 'ready' && acceptsReady(state, stalled, options.readyTimeout?.recover === true)) {
             stopReadyTimer();
             stalled = false;
             error = null;
@@ -161,7 +162,7 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
         if (timeout) {
           readyTimer = setTimeout(() => {
             readyTimer = null;
-            if (mine !== token || state !== 'loading') return;
+            if (!shouldStall(mine, token, state)) return;
             // The document stays in the frame (it may still finish): with `recover` a late `ready` shows it; Try again reloads.
             error = timeout.message ?? timeout.stalled?.(opened) ?? 'This could not be loaded.';
             stalled = true;
