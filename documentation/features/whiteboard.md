@@ -38,6 +38,7 @@ item of another type answers "That item isn't a whiteboard." even if it has a `b
 - **Nothing unknown is dropped.** Keys and item types from a newer build survive a save.
 - **A board from a newer Design Chamber opens read only** and cannot be saved here.
 - **One save per request.** The same save sent twice is applied once and answers the same.
+- **The linked chat** is saved with the page and canvas route (`PATCH /designs/:slug`, body `{ "sessionId": "…" }`, `null` to unlink) in `.chamber/artifact-state.json`, never in `artifact.json` and never a `design.json`. Only that one key is accepted; a rename answers "Whiteboards can't do that in this version of Design Chamber."
 
 ## Board changes in the next message
 Each save is summed up per board page in the board's ledger (`.chamber/edits.json`): what was

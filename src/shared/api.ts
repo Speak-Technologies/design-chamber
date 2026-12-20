@@ -226,7 +226,11 @@ export type DesignDetailResponse = {
 
 /** `title` writes design.json's title (a user rename). */
 export type PatchDesignBody = { title?: string; sessionId?: string | null; projectDirectory?: string | null };
-export type PatchDesignResponse = { design: DesignJson };
+/**
+ * A page or canvas answers its `design.json`. An item of a new type that offers a linked chat (a whiteboard) takes
+ * only `{ sessionId }` here (`null` unlinks) and answers `design: null` with its library entry.
+ */
+export type PatchDesignResponse = { design: DesignJson } | { design: null; artifact: KnownArtifactSummary };
 
 /** Moves the folder to `<root>/.trash/<slug>-<yyyymmddhhmmss>/`. */
 export type DeleteDesignResponse = { trashedTo: string };

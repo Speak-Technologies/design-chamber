@@ -458,6 +458,7 @@ export const createArtifactStore = (options: ArtifactStoreOptions): ArtifactStor
       const read = await withLock(slug, async () => {
         const current = await readKnown(slug);
         if (body.title !== undefined && !current.spec.capabilities.rename) throw new ApiError('conflict', unsupportedMessage(current.spec));
+        if (body.sessionId !== undefined && !current.spec.capabilities.linkedChat) throw new ApiError('conflict', unsupportedMessage(current.spec));
         let state = finalOf(current.state);
         if (body.sessionId !== undefined) state = { ...state, sessionId: body.sessionId };
         if (body.projectDirectory !== undefined) state = { ...state, projectDirectory: body.projectDirectory };

@@ -280,6 +280,8 @@ export const createStore = ({ client }: StoreDeps): Store => {
     patchDesign: (slug, body) =>
       mutate(async () => {
         const { design } = await client.call('PATCH /designs/:slug', { params: { slug }, body });
+        // A new type's item answers `design: null` and its library entry; this store only patches pages and canvases.
+        if (design === null) throw new Error('That item is not a page or a canvas.');
         const open = state.open;
         if (open?.slug === slug && open.data) set({ open: { ...open, data: { ...open.data, design } } });
         const list = state.designs.data;

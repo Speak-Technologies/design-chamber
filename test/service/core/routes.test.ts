@@ -230,7 +230,7 @@ describe('designs CRUD over HTTP', () => {
     assert.equal(await readFile(path.join(created.path, 'index.html'), 'utf8'), '<!doctype html><h1>Hero</h1>');
 
     const renamed = await json<PatchDesignResponse>(await core.request('/designs/hero-page', { method: 'PATCH', body: { title: 'Hero v2' } }));
-    assert.equal(renamed.design.title, 'Hero v2');
+    assert.equal(renamed.design?.title, 'Hero v2');
 
     const deleted = await json<DeleteDesignResponse>(await core.request('/designs/hero-page', { method: 'DELETE' }));
     assert.match(path.basename(deleted.trashedTo), /^hero-page-\d{14}$/);
