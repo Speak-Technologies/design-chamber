@@ -84,7 +84,7 @@ if (!exportProbeFile) throw new Error('build: the export probe bundle produced n
 const exportProbe = exportProbeFile.text;
 
 // (2) Panel + page guest.
-await build({ ...browser, entryPoints: [at('src', 'ui', 'main.ts')], outfile: at('dist', 'panel', 'main.js'), define: { ...uiDefines, __DC_BRIDGE__: JSON.stringify(bridge) } });
+await build({ ...browser, entryPoints: [at('src', 'ui', 'main.ts')], outfile: at('dist', 'panel', 'main.js'), minify: true, define: { ...uiDefines, __DC_BRIDGE__: JSON.stringify(bridge) } });
 if ((await readFile(at('dist', 'panel', 'main.js'), 'utf8')).includes('__DC_BRIDGE__')) {
   throw new Error('build: __DC_BRIDGE__ was not replaced in the panel bundle.');
 }
