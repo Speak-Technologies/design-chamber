@@ -1818,7 +1818,7 @@ real router with the bearer check; the type entry exists with `shipped: false`. 
 **Agent:** backend-developer (Opus high: the parser, merge and text layout decide data safety and what every surface
 shows), `scene/look.ts` by ui-ux-developer (Sonnet high: palette values). **Depends on:** T0. **Files:**
 `src/shared/board/{parse,serialize,ops,rebase,diff,placement,layered,spatial,rich-text,route}.ts`,
-`fonts/{metrics.generated,layout}.ts`, `scene/{build,shapes,svg-backend,look}.ts`, `scripts/board-fonts.mjs` (main
+`fonts/{metrics.generated,layout}.ts`, `scene/{build,shapes,svg-backend,look}.ts`, `scripts/gen-board-metrics.mjs` (main
 agent's build lane, assigned to this WP), the font files and `THIRD-PARTY.md`. **Acceptance:** §19.1 rows for these
 files green. **Docs:** `THIRD-PARTY.md`.
 
