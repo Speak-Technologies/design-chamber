@@ -96,11 +96,13 @@ describe('chip core text', () => {
     }
   });
 
-  test('says what a page and a canvas are; the tall-page hint is on a page that can still switch, only', () => {
-    const hint = 'a canvas with one screen per board fits better: ask, and if they agree set "kind": "canvas" in design.json before you write any screen.';
+  test('says what a page and a canvas are; the page hint is on a page that can still switch, only', () => {
+    const hint = 'a canvas fits better: ask, and if they agree set "kind": "canvas" in design.json before you write any screen.';
     const page = buildChipText(baseContext({ kind: 'page' }), 'new');
     assert.ok(page.includes('A page is one index.html shown full screen, like a browser tab.'));
-    assert.ok(page.includes('If the user wants several screens, or the page would be very tall with board-like sections,'));
+    assert.ok(page.includes('If the user wants several screens, a canvas fits better'));
+    assert.ok(page.includes('A brainstorm, retro, journey or architecture board is a plan, not screens: keep it on a page.'));
+    assert.ok(!page.includes('board-like'));
     assert.ok(page.includes(hint));
 
     const written = buildChipText(baseContext({ kind: 'page', pending: false }), 'continue');

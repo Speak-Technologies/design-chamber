@@ -210,8 +210,8 @@ export const buildAgentGuide = ({ root, platform, checkCommand = null, types = A
     '',
     '- A **page** is one `index.html`, shown full screen like a browser tab.',
     '- A **canvas** is a wall of screens, each one shown at several device sizes side by side, like Claude Design. Each screen is `screens/<id>.html`.',
-    '- Make a canvas when the user says canvas, or when the work has several screens, steps or boards.',
-    '- A very tall page made of board-like sections works better as a canvas with one screen per board.',
+    '- Make a canvas when the user says canvas, or when the work has several screens or steps.',
+    '- A brainstorm, retro, journey or architecture board is a plan, not screens: put it on a page.',
     '',
     ...(withTypes ? typesSection(types) : []),
     '## Write order',
@@ -335,7 +335,7 @@ export const buildSkillDoc = ({ root, guidePath, checkCommand = null }: SkillDoc
     `- Every design is its own folder, ${code(designFolder)}, never a loose file. The slug uses lower-case letters, digits and hyphens, ` +
       'starts with a letter or digit and is at most 63 characters. Use a new slug, and never edit another design\'s folder unless the user asks.',
     '- A page is one `index.html` shown full screen. A canvas is a wall of screens (`screens/<id>.html`) shown at several device sizes side by side. ' +
-      'Make a canvas when the user says canvas or the work has several screens or boards. A very tall page of board-like sections fits better as a canvas.',
+      'Make a canvas when the user says canvas or the work has several screens. A brainstorm, retro or architecture board is a plan, not screens: put it on a page.',
     '- Write `design.json` first, then the HTML, then `tokens.css`, `DESIGN.md` and `assets/`. design.json holds `"version": 1`, `"kind"` ' +
       '(`"page"` or `"canvas"`), `"title"`, `"updated"`, `"viewports"`, and `"screens"` for a canvas. In an existing design.json change only ' +
       '`title`, `updated`, `viewports`, `screens` and `designSystem`.',

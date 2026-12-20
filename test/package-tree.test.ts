@@ -43,7 +43,7 @@ test('dist/skills/design-chamber/SKILL.md has the frontmatter and the rules, and
   const skill = read('dist/skills/design-chamber/SKILL.md');
   assert.match(skill, /^---\r?\nname: design-chamber\r?\ndescription: .+\r?\n---\r?\n/, 'SKILL.md needs name and description frontmatter');
   // DESIGN-RULES.md ships in three places: SKILL.md carries every section but §4 and §7 word for word (a pointer takes
-  // each one's place), reference/design-practice.md is §4 and reference/canvas.md starts with §7; QUESTIONS.md is reference/questions.md.
+  // each one's place), reference/design-practice.md is §4 and reference/canvas.md has §7 after its title and intro; QUESTIONS.md is reference/questions.md.
   const rules = read('rules/DESIGN-RULES.md').replace(/\r\n?/g, '\n');
   const sections = rules.split(/\n(?=## )/).map((section) => section.trim());
   const section = (heading: string): string => sections.find((one) => one.startsWith(heading)) ?? '';
@@ -57,9 +57,10 @@ test('dist/skills/design-chamber/SKILL.md has the frontmatter and the rules, and
   assert.ok(skill.includes(rules.slice(0, rules.indexOf('\n## ')).trim()), 'SKILL.md carries the title and intro of DESIGN-RULES.md');
   for (const one of moved) assert.ok(!skill.includes(one.split('\n').slice(2).join('\n').trim()), `SKILL.md does not carry "${one.split('\n')[0]}" itself`);
   assert.ok(skill.includes('## 4. Design best practices\n\nIn reference/design-practice.md next to this file'), 'a pointer to design-practice.md stands where §4 was');
-  assert.ok(skill.includes('## 7. Canvas layout\n\nIn reference/canvas.md next to this file'), 'a pointer to canvas.md stands where §7 was');
+  assert.ok(skill.includes('## 7. Canvas layout\n\nIn reference/canvas.md next to this file, under "7. Canvas layout"'), 'a pointer to canvas.md stands where §7 was');
   assert.ok(read('dist/skills/design-chamber/reference/design-practice.md').includes(practice), 'reference/design-practice.md is §4');
-  assert.ok(read('dist/skills/design-chamber/reference/canvas.md').startsWith(layout), 'reference/canvas.md starts with §7');
+  const canvasDoc = read('dist/skills/design-chamber/reference/canvas.md');
+  assert.ok(canvasDoc.startsWith('# Canvas\n') && canvasDoc.includes(layout), 'reference/canvas.md has its title, then §7');
   assert.equal(read('dist/skills/design-chamber/reference/questions.md'), read('rules/QUESTIONS.md').replace(/\r\n?/g, '\n'));
   assert.ok(skill.length <= 19_000, `SKILL.md is ${skill.length} characters`);
   assert.doesNotMatch(skill, /\/home\/|\/Users\/|[A-Za-z]:\\Users\\/, 'the skill is static and ships to everyone: no absolute path');

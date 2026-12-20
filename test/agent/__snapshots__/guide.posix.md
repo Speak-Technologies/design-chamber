@@ -1,4 +1,4 @@
-<!-- design-chamber:guide v1 sha256:07f5ab1c2f25822a9ad05112b2af431632d02ec0cc05d00b15af198dc1af79d2 -->
+<!-- design-chamber:guide v1 sha256:af71751e6b94f00ca8a7a03029007493eab2d446bc91c99554d3ec7c4142cb83 -->
 # Designs folder (Design Chamber)
 
 This folder, `/home/you/Documents/Designs`, is the user's designs folder for Design Chamber, the design viewer inside OpenChamber. The user sets it in Design Chamber settings (the default is `~/Documents/Designs`). Designs saved anywhere else do not show up.
@@ -13,8 +13,8 @@ This folder, `/home/you/Documents/Designs`, is the user's designs folder for Des
 
 - A **page** is one `index.html`, shown full screen like a browser tab.
 - A **canvas** is a wall of screens, each one shown at several device sizes side by side, like Claude Design. Each screen is `screens/<id>.html`.
-- Make a canvas when the user says canvas, or when the work has several screens, steps or boards.
-- A very tall page made of board-like sections works better as a canvas with one screen per board.
+- Make a canvas when the user says canvas, or when the work has several screens or steps.
+- A brainstorm, retro, journey or architecture board is a plan, not screens: put it on a page.
 
 ## Types
 

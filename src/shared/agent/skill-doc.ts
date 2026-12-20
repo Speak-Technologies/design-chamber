@@ -105,7 +105,7 @@ const MOVED_SECTIONS = [
   {
     heading: '## 7. Canvas layout',
     doc: 'canvas.md',
-    pointer: `In ${SKILL_REFERENCE_FOLDER}/canvas.md next to this file: rows, flows and directions, walls and notes, tweaks, decks, sizes and what the user arranges by hand. Read it before you write a canvas's design.json.`,
+    pointer: `In ${SKILL_REFERENCE_FOLDER}/canvas.md next to this file, under "7. Canvas layout": rows, flows and directions, walls and notes, tweaks, decks, sizes and what the user arranges by hand. Read it before you write a canvas's design.json.`,
   },
 ] as const;
 
@@ -146,7 +146,7 @@ export type SkillReferenceInput = {
  * The reference docs as they ship, in `skillReferenceDocs` order: the build checks each and writes them beside SKILL.md.
  * `waysOut` is rules/WAYS-OUT.md; the one pointer to it (and to the examples) is a paragraph of DESIGN-RULES.md §5,
  * which SKILL.md carries verbatim, so nothing here repeats it. Lines about a type the build does not ship are dropped
- * (type-filter.ts); `canvas.md` is DESIGN-RULES.md §7 followed by rules/reference/canvas.md. Throws one sentence for a
+ * (type-filter.ts); `canvas.md` is rules/reference/canvas.md with DESIGN-RULES.md §7 between its title and intro and the rest. Throws one sentence for a
  * missing source or a marker outside the closed list.
  */
 export const buildSkillReferenceDocs = ({ designRules, questions, waysOut, reference, shipped = shippedTypesOf() }: SkillReferenceInput): Array<{ name: string; text: string }> => {
@@ -161,8 +161,14 @@ export const buildSkillReferenceDocs = ({ designRules, questions, waysOut, refer
         return { name, text: filterTypeLines(questions, shipped, 'rules/QUESTIONS.md') };
       case 'ways-out.md':
         return { name, text: filterTypeLines(waysOut, shipped, 'rules/WAYS-OUT.md') };
-      case 'canvas.md':
-        return { name, text: `${filterTypeLines(canvas, shipped, 'rules/DESIGN-RULES.md section 7')}\n${filterTypeLines(source ?? '', shipped, 'rules/reference/canvas.md')}` };
+      case 'canvas.md': {
+        // The guide's own title and intro come first, then the layout section, then the rest of the guide.
+        const guide = filterTypeLines(source ?? '', shipped, 'rules/reference/canvas.md');
+        const firstSection = guide.indexOf('\n## ');
+        const intro = firstSection === -1 ? guide : guide.slice(0, firstSection + 1);
+        const rest = firstSection === -1 ? '' : guide.slice(firstSection + 1);
+        return { name, text: `${intro.replace(/\n*$/, '\n')}\n${filterTypeLines(canvas, shipped, 'rules/DESIGN-RULES.md section 7')}${rest === '' ? '' : `\n${rest}`}` };
+      }
       default:
         return { name, text: filterTypeLines(source ?? '', shipped, `rules/reference/${name}`) };
     }

@@ -90,11 +90,11 @@ const rootLine = (context: AgentContext): string =>
 /** What the kind means on screen, and the page → canvas hint while the kind can still change. */
 const kindLine = (context: AgentContext): string => {
   if (context.kind === 'canvas') {
-    return 'A canvas is an infinite wall of screens, each shown at every viewport side by side, like Claude Design. Write one file per screen; never put several screens or boards in one long page.';
+    return 'A canvas is an infinite wall of screens, each shown at every viewport side by side, like Claude Design. Write one file per screen; never put several screens in one long page.';
   }
   const meaning = 'A page is one index.html shown full screen, like a browser tab.';
   if (!context.pending) return `${meaning} If the user now wants several screens, suggest a new canvas with /design; this design stays a page.`;
-  return `${meaning} If the user wants several screens, or the page would be very tall with board-like sections, a canvas with one screen per board fits better: ask, and if they agree set "kind": "canvas" in design.json before you write any screen.`;
+  return `${meaning} If the user wants several screens, a canvas fits better: ask, and if they agree set "kind": "canvas" in design.json before you write any screen. A brainstorm, retro, journey or architecture board is a plan, not screens: keep it on a page.`;
 };
 
 /** Playbook B.7: a brief that fits another type is offered that type in one line, before any file is written. */

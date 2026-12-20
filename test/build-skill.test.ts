@@ -226,7 +226,7 @@ test('the real rules build into SKILL.md within 20 000, the presets, the chooser
   const practice = await readFile(path.join(folder, SKILL_REFERENCE_FOLDER, 'design-practice.md'), 'utf8');
   assert.ok(practice.includes('## 4. Design best practices'));
   const canvas = await readFile(path.join(folder, SKILL_REFERENCE_FOLDER, 'canvas.md'), 'utf8');
-  assert.ok(canvas.startsWith('## 7. Canvas layout\n'), 'canvas.md starts with the moved section');
+  assert.ok(canvas.startsWith('# Canvas\n') && canvas.includes('\n## 7. Canvas layout\n'), 'canvas.md has its title, then the moved section');
   const waysOut = await readFile(path.join(folder, SKILL_REFERENCE_FOLDER, 'ways-out.md'), 'utf8');
   assert.ok(waysOut.length > 0 && !waysOut.includes('\u2014'));
   // The examples ship beside the skill (build step 10d), never inside its text.

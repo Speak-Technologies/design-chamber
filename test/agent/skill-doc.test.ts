@@ -70,7 +70,7 @@ describe('buildBundledSkill (§U2.4)', () => {
     assert.ok(!skill.includes(canvas.trim()), 'the §7 section itself is not inline');
     assert.ok(core.includes('## 4. Design best practices\n\nIn reference/design-practice.md next to this file:'), 'a pointer stands in §4 place');
     assert.ok(
-      core.includes("## 7. Canvas layout\n\nIn reference/canvas.md next to this file: rows, flows and directions, walls and notes, tweaks, decks, sizes and what the user arranges by hand. Read it before you write a canvas's design.json."),
+      core.includes("## 7. Canvas layout\n\nIn reference/canvas.md next to this file, under \"7. Canvas layout\": rows, flows and directions, walls and notes, tweaks, decks, sizes and what the user arranges by hand. Read it before you write a canvas's design.json."),
       'the exact §7 pointer stands in its place',
     );
     for (const heading of ['## 1. Precedence', '## 2. Discover', '## 3. Anti-slop', '## 5. File & technical rules', '## 6. Self-check']) assert.ok(skill.includes(heading), heading);
@@ -94,7 +94,7 @@ describe('buildBundledSkill (§U2.4)', () => {
     assert.equal(later.practice, '## 4. Design best practices\n\nbody\n');
     assert.equal(later.canvas, '## 7. Canvas layout\n\ncanvas body\n');
     assert.ok(later.core.startsWith('# R\n\n## 3. A\n\nx\n\n## 4. Design best practices\n\nIn reference/design-practice.md'));
-    assert.ok(later.core.includes('## 5. B\n\ny\n\n## 7. Canvas layout\n\nIn reference/canvas.md next to this file:'));
+    assert.ok(later.core.includes('## 5. B\n\ny\n\n## 7. Canvas layout\n\nIn reference/canvas.md next to this file, under'));
     assert.ok(later.core.endsWith('## 8. C\n\nz\n'));
     const first = splitDesignRules('## 4. Design best practices\n\nfirst\n\n## 7. Canvas layout\n\nlast\n');
     assert.equal(first.practice, '## 4. Design best practices\n\nfirst\n');
@@ -295,30 +295,37 @@ describe('Phase 4 playbook B.3 to B.5: the chooser and the skill budget', () => 
     assert.deepEqual(skillReferenceDocs({ ...NOTHING, data: true }).slice(10), ['data.md']);
   });
 
-  test('buildSkillReferenceDocs: an unshipped type\'s doc is not copied; a missing source is one sentence; canvas.md is §7 then rules/reference/canvas.md', () => {
+  test('buildSkillReferenceDocs: an unshipped type\'s doc is not copied; a missing source is one sentence; canvas.md is its title and intro, then §7, then the rest', () => {
     const reference: Record<string, string> = {};
     for (const name of skillReferenceDocs(EVERYTHING)) if (!['design-practice.md', 'questions.md', 'ways-out.md'].includes(name)) reference[name] = `# ${name}\n\nbody of ${name}\n[whiteboard] board line\n[!whiteboard] no board line\n`;
+    reference['canvas.md'] = '# canvas.md\n\nIntro of canvas.md.\n\n## When\n\nbody of canvas.md\n[!whiteboard] no board line\n';
     const base = { designRules: STUB_RULES.designRules, questions: 'Q\n', waysOut: 'W\n', reference };
     const docs = buildSkillReferenceDocs({ ...base, shipped: NOTHING });
     assert.deepEqual(docs.map((doc) => doc.name), skillReferenceDocs(NOTHING));
     assert.ok(!docs.some((doc) => doc.name === 'whiteboard.md' || doc.name === 'data.md'));
     const canvas = docs.find((doc) => doc.name === 'canvas.md')?.text ?? '';
-    assert.ok(canvas.startsWith(splitDesignRules(STUB_RULES.designRules).canvas), 'canvas.md starts with §7 word for word');
-    assert.ok(canvas.endsWith('# canvas.md\n\nbody of canvas.md\nno board line\n'));
+    const layout = splitDesignRules(STUB_RULES.designRules).canvas;
+    assert.ok(canvas.startsWith(`# canvas.md\n\nIntro of canvas.md.\n\n${layout}\n## When\n`), 'the title and intro first, then §7 word for word, then the next heading');
+    assert.ok(canvas.endsWith('## When\n\nbody of canvas.md\nno board line\n'), 'the rest of the guide follows, filtered');
+    // A guide with no section of its own: its text, then §7.
+    const bare = buildSkillReferenceDocs({ ...base, reference: { ...reference, 'canvas.md': '# canvas.md\n\nOnly an intro.\n' }, shipped: NOTHING }).find((doc) => doc.name === 'canvas.md')?.text ?? '';
+    assert.equal(bare, `# canvas.md\n\nOnly an intro.\n\n${layout}`);
     assert.equal(docs.find((doc) => doc.name === 'see.md')?.text, '# see.md\n\nbody of see.md\nno board line\n');
     assert.ok(buildSkillReferenceDocs({ ...base, shipped: EVERYTHING }).find((doc) => doc.name === 'see.md')?.text.includes('\nboard line\n'));
     delete reference['page.md'];
     assert.throws(() => buildSkillReferenceDocs({ ...base, shipped: NOTHING }), sentence(/^rules\/reference\/page\.md is missing; the skill points at it\.$/));
   });
 
-  test('canvas.md of the real rules starts with §7 and SKILL.md holds its pointer, not the section', async () => {
+  test('canvas.md of the real rules has its title and intro, then §7, then the rest; SKILL.md holds the pointer, not the section', async () => {
     const input = await realInput();
     const { canvas, core } = splitDesignRules(input.designRules);
     const shipped = existingShipped(input.reference);
     const doc = buildSkillReferenceDocs({ ...input, shipped }).find((one) => one.name === 'canvas.md')?.text ?? '';
-    assert.ok(doc.startsWith(filterTypeLines(canvas, shipped, 'c')));
+    assert.ok(doc.startsWith('# Canvas\n'), 'the guide\'s own title comes first');
+    const layoutAt = doc.indexOf(filterTypeLines(canvas, shipped, 'c'));
+    assert.ok(layoutAt > 0 && layoutAt < doc.indexOf('\n## When to use it'), '§7 comes after the intro and before the first section');
     const skill = buildBundledSkill(input);
-    assert.ok(skill.includes('In reference/canvas.md next to this file: rows, flows and directions, walls and notes, tweaks, decks, sizes and what the user arranges by hand.'));
+    assert.ok(skill.includes('In reference/canvas.md next to this file, under "7. Canvas layout": rows, flows and directions, walls and notes, tweaks, decks, sizes and what the user arranges by hand.'));
     assert.ok(core.includes('## 7. Canvas layout'));
     assert.ok(!skill.includes(canvas.trim()), 'the section is not inline again');
   });

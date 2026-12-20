@@ -102,7 +102,7 @@ describe('buildAgentGuide (§4)', () => {
       'at most 63 characters',             // 2 slug rule
       'A **page** is one `index.html`',    // 3 page
       'A **canvas** is a wall of screens', // 3 canvas
-      'A very tall page',                  // 3 tall-page hint
+      'A brainstorm, retro, journey',      // 3 plan-board hint
       'Write `design.json` first',         // 4 write order
       'No CDNs, no Google Fonts',          // 5 offline
       'Relative paths only',               // 6
@@ -272,7 +272,7 @@ describe('buildSkillDoc (§5.1, §5.2)', () => {
 
   test('body: reads the guide first and repeats points 2 to 6', () => {
     const doc = buildSkillDoc({ root: POSIX_ROOT, guidePath: POSIX_GUIDE });
-    for (const needle of [`Read \`${POSIX_GUIDE}\` first`, `${POSIX_ROOT}/<slug>/`, 'at most 63 characters', 'canvas', 'A very tall page', 'Write `design.json` first', 'no Google Fonts', 'Relative paths only', '`.chamber/`', '`/page <brief>`']) {
+    for (const needle of [`Read \`${POSIX_GUIDE}\` first`, `${POSIX_ROOT}/<slug>/`, 'at most 63 characters', 'canvas', 'A brainstorm, retro or architecture board is a plan', 'Write `design.json` first', 'no Google Fonts', 'Relative paths only', '`.chamber/`', '`/page <brief>`']) {
       assert.ok(doc.includes(needle), `missing: ${needle}`);
     }
     assert.ok(buildSkillDoc({ root: WIN_ROOT, guidePath: WIN_GUIDE }).includes(`${WIN_ROOT}\\<slug>\\`));

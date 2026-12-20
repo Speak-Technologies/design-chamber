@@ -53,7 +53,7 @@ In reference/design-practice.md next to this file: hierarchy, type, spacing, col
 
 ## 7. Canvas layout
 
-In reference/canvas.md next to this file: rows, flows and directions, walls and notes, tweaks, decks, sizes and what the user arranges by hand. Read it before you write a canvas's design.json.
+In reference/canvas.md next to this file, under "7. Canvas layout": rows, flows and directions, walls and notes, tweaks, decks, sizes and what the user arranges by hand. Read it before you write a canvas's design.json.
 
 <!-- END rules/DESIGN-RULES.md, §4 and §7 in reference/ -->
 
