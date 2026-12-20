@@ -236,6 +236,34 @@ describe('RULES.md assembly', () => {
     assert.ok(buildRulesDoc(baseContext({ checkCommand: null }), files).includes(none));
   });
 
+  describe('linked system: component examples (Phase 4 A2)', () => {
+    const linked = (over: { hasExamples?: true; folder?: string } = {}) =>
+      baseContext({
+        system: { state: 'linked', id: 'acme', name: 'Acme', revision: 3, folder: '/d/pricing/system', complete: true, missing: [], overviewEmpty: false, breakpoints: [], repo: null, ...over },
+      });
+    const OLD = "and a component's note in system.json before you build that component. ";
+    const NEW = "and, before you build a component, its note in system.json and its example in /d/pricing/system/components/<id>.html: start from that markup and the system's tokens. ";
+
+    test('a system with examples sends the agent to the example markup', async () => {
+      const text = buildRulesDoc(linked({ hasExamples: true }), await realFiles());
+      assert.ok(text.includes(NEW), 'the A2 sentence');
+      assert.ok(!text.includes(OLD), 'the old clause is replaced, not repeated');
+    });
+
+    test('a system with no examples keeps today\'s sentence, byte for byte', async () => {
+      const files = await realFiles();
+      const text = buildRulesDoc(linked(), files);
+      assert.ok(text.includes(OLD));
+      assert.ok(!text.includes('start from that markup'));
+      assert.ok(!text.includes('its example in'));
+    });
+
+    test('the example path keeps the folder\'s own separators (a Windows design folder)', async () => {
+      const text = buildRulesDoc(linked({ hasExamples: true, folder: 'C:\\Designs\\pricing\\system' }), await realFiles());
+      assert.ok(text.includes('its example in C:\\Designs\\pricing\\system\\components\\<id>.html:'), text.slice(text.indexOf('its example'), text.indexOf('its example') + 120));
+    });
+  });
+
   test('is deterministic: the same inputs give the same bytes (the service skips unchanged writes)', async () => {
     const files = await realFiles();
     assert.equal(buildRulesDoc(baseContext({ project }), files), buildRulesDoc(baseContext({ project }), files));

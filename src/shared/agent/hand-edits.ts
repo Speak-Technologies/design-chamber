@@ -84,9 +84,9 @@ const lineOf = (entry: HandEdit, quoteMax: number): string => {
     case 'note':
       return `- ${NOTE_VERBS[entry.action]} ${NOTE_NOUNS[entry.noteKind]}${entry.text === '' ? '' : ` ${q(entry.text)}`} on ${bare(entry.wall)}`;
     case 'size':
-      return entry.action === 'add' ? `- Added the size ${bare(entry.label)} to ${bare(entry.screen)}` : `- Resized ${bare(entry.screen)} to ${bare(entry.label)}`;
+      return entry.action === 'add' ? `- Added the size ${bare(entry.label)} to ${bare(entry.screen)}` : `- Resized ${bare(entry.screen)} to ${widthWords(bare(entry.label))}`;
     case 'style':
-      return `- Changed the ${bare(entry.property)} of ${q(entry.element)} on ${onScreen(entry.screen, bare)} from ${q(entry.before)} to ${q(entry.after)}${entry.count > 1 ? ` (${entry.count} elements share it)` : ''}`;
+      return `- Changed the ${propertyWords(entry.property, bare)} of ${q(entry.element)} on ${onScreen(entry.screen, bare)} from ${changeWords(bare(entry.before), bare(entry.after), q)}${entry.count > 1 ? ` (${entry.count} elements share it)` : ''}`;
     case 'element':
       return `- ${ELEMENT_VERBS[entry.action]} ${q(entry.element)} on ${onScreen(entry.screen, bare)}`;
     case 'media':
@@ -102,6 +102,28 @@ const lineOf = (entry: HandEdit, quoteMax: number): string => {
 
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
 const onScreen = (screen: string | null, bare: (text: string) => string): string => (screen === null ? 'the page' : bare(screen));
+
+/** A bare number is a responsive width ("1104" reads "1104 wide"); a label that already says more stays as it is. */
+const widthWords = (label: string): string => (/^\d{1,5}$/.test(label) ? `${label} wide` : label);
+
+/** `font-size` reads "font size"; a custom property (`--gap`) keeps its name. */
+const propertyWords = (property: string, bare: (text: string) => string): string => {
+  const name = bare(property);
+  return name.startsWith('--') ? name : name.replace(/-/g, ' ');
+};
+
+const NUMBER_WITH_UNIT = /^(-?\d+(?:\.\d+)?)([a-z%]{1,4})$/;
+
+/**
+ * "16px" and "18px" read "16 to 18 px" (a checked number and unit, so nothing to quote). Any other value comes from
+ * the design's own CSS, which is untrusted, so it is quoted like the rest of the user's text.
+ */
+const changeWords = (before: string, after: string, q: (text: string) => string): string => {
+  const from = NUMBER_WITH_UNIT.exec(before);
+  const to = NUMBER_WITH_UNIT.exec(after);
+  if (from !== null && to !== null && from[2] === to[2]) return `${from[1]} to ${to[1]} ${from[2]}`;
+  return `${q(before)} to ${q(after)}`;
+};
 
 const layoutWords = (entry: Extract<HandEdit, { kind: 'layout' }>): string => {
   if (entry.tidied) return 'Tidied up the boards';

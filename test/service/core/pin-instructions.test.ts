@@ -374,5 +374,13 @@ test('agentSystemOf reads the copy, the decision and the systems (real files)', 
     assert.equal(linked.complete, false);
     assert.equal(linked.overviewEmpty, true);
     assert.equal(linked.repo, '/code/shop');
+    assert.equal(linked.hasExamples, undefined, 'no components/*.html in the copy: the rules read as before');
   }
+
+  await writeFile(
+    path.join(design, 'system', 'COPY.json'),
+    JSON.stringify({ v: 1, id: 'shop', name: 'Shop old', revision: 3, treeHash: hash, at: CREATED, by: 'user', before: null, files: { 'tokens.css': hash, 'components/button.html': hash } }),
+  );
+  const withExamples = await agentSystemOf(deps, record('system'));
+  assert.equal(withExamples.state === 'linked' ? withExamples.hasExamples : undefined, true, 'a component example in the copy (Phase 4 A2)');
 });
