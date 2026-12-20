@@ -348,7 +348,8 @@ const toParagraphs = (text: RichText | null | undefined, style: LayoutStyle): So
               em += measured.em;
               usedSans ||= measured.sans;
             }
-          current.atoms.push({ text: cluster, em, run: runIndex, space: inRanges(base, SPACES), sans: usedSans });
+          // A tab reaches the renderers as the spaces it was measured as, so it draws the same width everywhere.
+          current.atoms.push({ text: base === 0x09 ? ' '.repeat(TAB_SPACES) : cluster, em, run: runIndex, space: inRanges(base, SPACES), sans: usedSans });
         }
       });
     });

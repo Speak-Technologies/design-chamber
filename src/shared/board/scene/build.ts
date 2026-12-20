@@ -1,0 +1,713 @@
+// The whiteboard's one scene (documentation/specs/phase-4-whiteboard-technical.md AD-2): a board page turned into
+// an ordered list of drawing primitives, with text already broken into lines and positioned by our own layout
+// (fonts/layout.ts). Pure, no DOM: the Canvas backend (the editor), the SVG backend (thumbnails, `dc check`
+// pictures, exports) and anything else draw exactly these primitives, so they show the same board.
+//
+// Per item (AD-13): `buildItem` makes one item's nodes from the item, its frame and the look, and nothing else, so
+// the editor can cache nodes per item and rebuild only what changed. `buildScene` builds a page (optionally only
+// the items that meet a region) in z-order.
+//
+// Expects a placed page (placement.ts `placeMissing`, AD-6): an item without `x` and `y` is not drawn and is listed
+// in `unplaced`. Missing `w`/`h` take `DEFAULT_SIZES`. Every number read from the file is checked finite and
+// clamped; colours go through the look and the SVG backend accepts only `#rrggbb` / `#rrggbbaa`.
+//
+// The look (palette values, sizes, radii, padding) is `scene/look.ts` (ui-ux lane); this file names what it needs
+// as `SceneLook`.
+
+import { BOARD_COORD_MAX, BOARD_ITEM_SIDE_MAX, BOARD_ITEM_SIDE_MIN, BOARD_STROKE_POINTS_MAX, BOARD_TITLE_MAX } from '../../limits.ts';
+import type { FaceId } from '../fonts/faces.ts';
+import { faceMetrics } from '../fonts/metrics.ts';
+import { fitText, layoutText, type LaidSpan, type LayoutStyle, type TextAlign, type TextLayout } from '../fonts/layout.ts';
+import {
+  BOARD_FONTS,
+  type BoardColor,
+  type BoardConnectorEnd,
+  type BoardFile,
+  type BoardFont,
+  type BoardId,
+  type BoardItem,
+  type BoardPage,
+  type BoardTextSize,
+  type BoardUnitRect,
+  type RichText,
+} from '../schema.ts';
+import {
+  checkMarkPath,
+  commandsBounds,
+  connectorPath,
+  headInset,
+  headPath,
+  headSize,
+  playMarkPath,
+  pointAlong,
+  sampleCubic,
+  shapePath,
+  shapeTextBox,
+  type Box,
+  type PathCommand,
+  type Point,
+} from './shapes.ts';
+
+export type { Box, PathCommand, Point } from './shapes.ts';
+
+// ---- what the scene is made of ----
+
+/** A colour the look resolved: `#rrggbb` or `#rrggbbaa`. The SVG backend refuses anything else. */
+export type Paint = string;
+
+export type Stroke = { paint: Paint; width: number; dash?: readonly number[] };
+
+/** Laid-out text at `x`, `y` (the layout's top left). `title` keeps its letters at low zoom (AD-13). */
+export type SceneText = { kind: 'text'; x: number; y: number; layout: TextLayout; paint: Paint; linkPaint: Paint; title?: boolean };
+
+export type ScenePrim =
+  | { kind: 'rect'; x: number; y: number; w: number; h: number; radius?: number; fill?: Paint; stroke?: Stroke; shadow?: boolean }
+  | { kind: 'ellipse'; x: number; y: number; w: number; h: number; fill?: Paint; stroke?: Stroke }
+  | { kind: 'path'; commands: readonly PathCommand[]; fill?: Paint; stroke?: Stroke; shadow?: boolean }
+  | SceneText
+  /** A picture: `rel` is the file's `assets/...` path; the backend is handed the bytes (never a URL from the file). */
+  | { kind: 'image'; x: number; y: number; w: number; h: number; rel: string; alt: string; crop: BoardUnitRect | null; radius: number; flipX: boolean; flipY: boolean }
+  | { kind: 'video-poster'; x: number; y: number; w: number; h: number; rel: string; alt: string; seconds: number }
+  /** Something not drawn (an unknown type, a missing picture, a type a later slice draws): a box and a label. */
+  | { kind: 'placeholder'; x: number; y: number; w: number; h: number; label: string; fill: Paint; ink: Paint; text: SceneText }
+  /** Children clipped to the box (fixed stickies, shape text, section titles). */
+  | { kind: 'group-clip'; x: number; y: number; w: number; h: number; prims: readonly ScenePrim[] };
+
+export type SceneItem = {
+  id: BoardId;
+  type: string;
+  /** The item's box as drawn (a sticky that grew is taller than its stored `h`). */
+  box: Box;
+  /** Degrees, about the box centre. Primitives are in unrotated board units; the renderer applies the turn. */
+  rotation: number;
+  /** Everything the item draws, rotation, strokes, heads and labels included. */
+  bounds: Box;
+  prims: readonly ScenePrim[];
+  /** The text did not fit and is cut (a fixed sticky, a shape, a section title). */
+  textOverflow: boolean;
+  /** The text's size after a sticky's shrink-then-grow, else its size; null without text. */
+  textSize: number | null;
+  faces: readonly FaceId[];
+  /** A connector's attached item ids. */
+  ends: readonly BoardId[];
+  /** The section or group that holds it. */
+  parent: BoardId | null;
+  locked: boolean;
+};
+
+export type Scene = {
+  page: BoardId;
+  /** In z-order, bottom first. */
+  items: readonly SceneItem[];
+  /** The union of the items' bounds; null for an empty page. */
+  bounds: Box | null;
+  /** Every face any text uses, sorted: what an SVG must embed. */
+  faces: readonly FaceId[];
+  /** Items with no position (run `placeMissing` first). */
+  unplaced: readonly BoardId[];
+};
+
+// ---- what the scene needs from the look (scene/look.ts implements it) ----
+
+export type PaintRole = 'sticky' | 'shape' | 'section' | 'section-line' | 'section-title' | 'text' | 'line' | 'connector' | 'stroke' | 'dot';
+export type TextKind = 'sticky' | 'text' | 'shape' | 'section' | 'connector' | 'label';
+
+export type SceneLook = {
+  theme: 'light' | 'dark';
+  /** The board behind everything (connector label backs, outline shapes). */
+  background: Paint;
+  /** A board colour (palette name, `#rrggbb`, `token:<--name>` or absent) for one use. Must answer a `Paint`. */
+  paint(color: BoardColor | undefined, role: PaintRole): Paint;
+  /** Text that reads on this fill. */
+  inkOn(fill: Paint): Paint;
+  link: Paint;
+  /** Board units for a named or numeric size, per kind of item. */
+  textSize(size: BoardTextSize | undefined, kind: TextKind): number;
+  /** The smallest a sticky's text shrinks to before the sticky grows. */
+  stickyMinSize: number;
+  stickyFont: BoardFont;
+  /** Board units for `line.weight` 1, 2 or 4 (absent: the default weight). */
+  lineWidth(weight: number | undefined): number;
+  /** Dash pattern for a line style at a width; undefined for solid. */
+  dash(style: string | undefined, width: number): readonly number[] | undefined;
+  radius: { sticky: number; section: number; picture: number };
+  padding: { sticky: number; shape: number; section: number; label: number };
+  placeholder: { fill: Paint; ink: Paint };
+  /** Shadows under stickies (the canvas draws them; the SVG backend leaves them out). */
+  shadows: boolean;
+};
+
+// ---- per-item building ----
+
+/** Sides an item takes when the file gives a position but no size. */
+export const DEFAULT_SIZES: Readonly<Record<string, { w: number; h: number }>> = Object.freeze({
+  sticky: { w: 200, h: 200 },
+  shape: { w: 160, h: 100 },
+  text: { w: 240, h: 40 },
+  section: { w: 640, h: 480 },
+  image: { w: 320, h: 240 },
+  video: { w: 480, h: 270 },
+  emoji: { w: 64, h: 64 },
+  sticker: { w: 120, h: 120 },
+  dot: { w: 24, h: 24 },
+  stroke: { w: 1, h: 1 },
+  other: { w: 240, h: 160 },
+});
+
+/** Labels of item types a later slice draws, shown as placeholders until then. */
+const LATER_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  table: 'Table',
+  mindmap: 'Mind map',
+  sticker: 'Sticker',
+  linkcard: 'Link',
+  illustration: 'Illustration',
+  widget: 'Widget',
+  embed: 'Embed',
+});
+
+/** How long a placeholder's type name may be before it is cut. */
+const TYPE_LABEL_MAX = 40;
+/** How far a free connector end sits from the other end when its item is gone (AD-17). */
+const LOST_END_OFFSET = 80;
+
+export type ConnectorRoute = { points: Point[]; curved: boolean };
+
+export type ItemContext = {
+  look: SceneLook;
+  /** The drawn box of another item on the page (connector ends), or undefined when it is not there. */
+  frameOf: (id: BoardId) => Box | undefined;
+  /** route.ts `routeConnector`, wired by the caller; without it connectors go straight, elbow or curved simply. */
+  route?: (connector: BoardItem, from: Point, to: Point) => ConnectorRoute | null;
+  /** Optional cache of text layouts (keyed here by the text and every input that changes it). */
+  textCache?: Map<string, TextLayout>;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const num = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+const clampCoord = (n: number): number => Math.min(BOARD_COORD_MAX, Math.max(-BOARD_COORD_MAX, n));
+const clampSide = (n: number): number => Math.min(BOARD_ITEM_SIDE_MAX, Math.max(BOARD_ITEM_SIDE_MIN, n));
+const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
+const richOf = (value: unknown): RichText | undefined => (typeof value === 'string' || isRecord(value) ? (value as RichText) : undefined);
+const fontOf = (value: unknown, fallback: BoardFont): BoardFont => ((BOARD_FONTS as readonly string[]).includes(value as string) ? (value as BoardFont) : fallback);
+/** The item's align, or the fallback; `undefined` lets layout pick by direction (left, or right for right-to-left). */
+const alignOf = (value: unknown, fallback: TextAlign | undefined): TextAlign | undefined => (value === 'left' || value === 'center' || value === 'right' ? value : fallback);
+const sizeOf = (value: unknown): BoardTextSize | undefined => (typeof value === 'string' || num(value) !== undefined ? (value as BoardTextSize) : undefined);
+
+/** The item's stored box, sizes defaulted and clamped; null when it has no position. */
+export function frameOf(item: BoardItem): Box | null {
+  const x = num(item.x);
+  const y = num(item.y);
+  if (x === undefined || y === undefined) return null;
+  const size = DEFAULT_SIZES[item.type] ?? DEFAULT_SIZES.other ?? { w: 240, h: 160 };
+  const w = num(item.w);
+  const h = num(item.h);
+  return { x: clampCoord(x), y: clampCoord(y), w: clampSide(w !== undefined && w > 0 ? w : size.w), h: clampSide(h !== undefined && h > 0 ? h : size.h) };
+}
+
+const rotationOf = (item: BoardItem): number => {
+  const r = num(item.rotation);
+  return r !== undefined && Math.abs(r) <= 360 ? r : 0;
+};
+
+const union = (a: Box | null, b: Box | null): Box | null => {
+  if (a === null) return b;
+  if (b === null) return a;
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+};
+
+const grow = (b: Box, by: number): Box => ({ x: b.x - by, y: b.y - by, w: b.w + by * 2, h: b.h + by * 2 });
+
+/** The bounds of a box turned `deg` degrees about its centre. */
+export const rotatedBounds = (b: Box, deg: number): Box => {
+  if (deg === 0) return { ...b };
+  const rad = (deg * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(rad));
+  const sin = Math.abs(Math.sin(rad));
+  const w = b.w * cos + b.h * sin;
+  const h = b.w * sin + b.h * cos;
+  return { x: b.x + b.w / 2 - w / 2, y: b.y + b.h / 2 - h / 2, w, h };
+};
+
+export const boxesMeet = (a: Box, b: Box): boolean => a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
+
+const layoutKey = (text: RichText | undefined, style: LayoutStyle, width: number | null, fit: { w: number; h: number; min: number } | null): string =>
+  JSON.stringify([text ?? null, style.font, style.size, style.bold === true, style.italic === true, style.align ?? null, style.maxHeight ?? null, width, fit]);
+
+const cachedLayout = (ctx: ItemContext, text: RichText | undefined, style: LayoutStyle, width: number | null): TextLayout => {
+  if (ctx.textCache === undefined) return layoutText(text, style, width);
+  const key = layoutKey(text, style, width, null);
+  const known = ctx.textCache.get(key);
+  if (known !== undefined) return known;
+  const made = layoutText(text, style, width);
+  ctx.textCache.set(key, made);
+  return made;
+};
+
+const cachedFit = (ctx: ItemContext, text: RichText | undefined, style: LayoutStyle, box: { w: number; h: number }, min: number): { layout: TextLayout; height: number } => {
+  const run = (): { layout: TextLayout; height: number } => {
+    const fit = fitText(text, style, box, min);
+    return { layout: fit.layout, height: fit.height };
+  };
+  if (ctx.textCache === undefined) return run();
+  const key = layoutKey(text, style, null, { w: box.w, h: box.h, min });
+  const known = ctx.textCache.get(key);
+  // The cache holds layouts; a fit's height is the box height or the grown layout height, whichever is larger.
+  if (known !== undefined) return { layout: known, height: Math.max(box.h, known.height) };
+  const made = run();
+  ctx.textCache.set(key, made.layout);
+  return made;
+};
+
+const textPrim = (look: SceneLook, x: number, y: number, layout: TextLayout, paint: Paint, title = false): SceneText => ({
+  kind: 'text',
+  x,
+  y,
+  layout,
+  paint,
+  linkPaint: look.link,
+  ...(title ? { title: true } : {}),
+});
+
+/** The layout of an item's text and where it sits: what the scene draws and the check reads (AD-26). */
+export type ItemTextBox = {
+  layout: TextLayout;
+  /** Top left of the layout. */
+  x: number;
+  y: number;
+  /** The box the text must fit (clipped to when it overflows). */
+  clip: Box;
+  overflow: boolean;
+  /** For a sticky that grew: its drawn height. */
+  height: number;
+};
+
+const valignOffset = (valign: unknown, room: number): number => (valign === 'top' ? 0 : valign === 'bottom' ? room : room / 2);
+
+/** The text of a sticky, text, shape or section, laid out as the scene draws it; null for other types or no box. */
+export function itemTextBox(item: BoardItem, box: Box, ctx: ItemContext): ItemTextBox | null {
+  const { look } = ctx;
+  switch (item.type) {
+    case 'sticky': {
+      const pad = look.padding.sticky;
+      const inner = { w: Math.max(0, box.w - pad * 2), h: Math.max(0, box.h - pad * 2) };
+      const style: LayoutStyle = { font: look.stickyFont, size: look.textSize(sizeOf(item.size), 'sticky'), align: 'center' };
+      const text = richOf(item.text);
+      if (item.fit === 'fixed') {
+        const layout = cachedLayout(ctx, text, { ...style, maxHeight: inner.h }, inner.w);
+        const top = box.y + pad + Math.max(0, (inner.h - layout.height) / 2);
+        return { layout, x: box.x + pad, y: top, clip: { x: box.x + pad, y: box.y + pad, w: inner.w, h: inner.h }, overflow: layout.overflow, height: box.h };
+      }
+      const fit = cachedFit(ctx, text, style, inner, look.stickyMinSize);
+      const height = Math.max(box.h, fit.height + pad * 2);
+      const room = height - pad * 2 - fit.layout.height;
+      return { layout: fit.layout, x: box.x + pad, y: box.y + pad + Math.max(0, room / 2), clip: { x: box.x + pad, y: box.y + pad, w: inner.w, h: height - pad * 2 }, overflow: fit.layout.truncated, height };
+    }
+    case 'text': {
+      const align = alignOf(item.align, undefined);
+      const style: LayoutStyle = { font: fontOf(item.font, 'sans'), size: look.textSize(sizeOf(item.size), 'text'), ...(align !== undefined ? { align } : {}) };
+      const width = item.width === 'fixed' ? box.w : null;
+      const layout = cachedLayout(ctx, richOf(item.text), style, width);
+      return { layout, x: box.x, y: box.y, clip: { x: box.x, y: box.y, w: width ?? layout.width, h: layout.height }, overflow: layout.truncated, height: layout.height };
+    }
+    case 'shape': {
+      const area = shapeTextBox(str(item.shape) ?? 'rect', box);
+      const pad = look.padding.shape;
+      const inner = { x: area.x + pad, y: area.y + pad, w: Math.max(0, area.w - pad * 2), h: Math.max(0, area.h - pad * 2) };
+      const style: LayoutStyle = { font: 'sans', size: look.textSize(sizeOf(item.textSize), 'shape'), align: alignOf(item.align, 'center') ?? 'center', maxHeight: inner.h };
+      const layout = cachedLayout(ctx, richOf(item.text), style, inner.w);
+      const y = inner.y + Math.max(0, valignOffset(item.valign, inner.h - layout.height));
+      return { layout, x: inner.x, y, clip: inner, overflow: layout.overflow, height: box.h };
+    }
+    case 'section': {
+      const pad = look.padding.section;
+      const title = (str(item.title) ?? '').slice(0, BOARD_TITLE_MAX).replace(/\n/g, ' ');
+      // One unwrapped line in the strip at the top; a right-to-left title sits at the strip's right end (and, when
+      // too long, keeps its start visible and is cut on the left).
+      const layout = cachedLayout(ctx, title, { font: 'sans', size: look.textSize(undefined, 'section'), bold: true }, null);
+      const clip = { x: box.x + pad, y: box.y + pad, w: Math.max(0, box.w - pad * 2), h: layout.height };
+      const x = layout.lines[0]?.dir === 'rtl' ? clip.x + clip.w - layout.width : clip.x;
+      return { layout, x, y: clip.y, clip, overflow: layout.width > clip.w + 1e-6, height: box.h };
+    }
+    default:
+      return null;
+  }
+}
+
+const clipped = (text: ItemTextBox, prim: SceneText): ScenePrim => (text.overflow ? { kind: 'group-clip', ...text.clip, prims: [prim] } : prim);
+
+const placeholder = (look: SceneLook, box: Box, label: string, ctx: ItemContext): ScenePrim => {
+  const layout = cachedLayout(ctx, label, { font: 'sans', size: look.textSize(undefined, 'label'), align: 'center' }, Math.max(0, box.w - look.padding.label * 2));
+  const text = textPrim(look, box.x + look.padding.label, box.y + Math.max(0, (box.h - layout.height) / 2), layout, look.placeholder.ink);
+  return { kind: 'placeholder', ...box, label, fill: look.placeholder.fill, ink: look.placeholder.ink, text };
+};
+
+const isMediaRel = (value: unknown): value is string => typeof value === 'string' && value.startsWith('assets/') && !value.includes('..') && !value.includes('\\');
+
+const unitRectOf = (value: unknown): BoardUnitRect | null => {
+  if (!isRecord(value)) return null;
+  const [x, y, w, h] = [num(value.x), num(value.y), num(value.w), num(value.h)];
+  if (x === undefined || y === undefined || w === undefined || h === undefined) return null;
+  const c = (n: number): number => Math.min(1, Math.max(0, n));
+  return { x: c(x), y: c(y), w: c(w), h: c(h) };
+};
+
+type EndPoint = { point: Point; item: BoardId | null; lost: boolean };
+
+const sidePoint = (box: Box, side: string, at: number): Point | null => {
+  const t = Math.min(1, Math.max(0, at));
+  switch (side) {
+    case 'top':
+      return { x: box.x + box.w * t, y: box.y };
+    case 'bottom':
+      return { x: box.x + box.w * t, y: box.y + box.h };
+    case 'left':
+      return { x: box.x, y: box.y + box.h * t };
+    case 'right':
+      return { x: box.x + box.w, y: box.y + box.h * t };
+    default:
+      return null;
+  }
+};
+
+/** Where the line from the box centre towards `toward` leaves the box. */
+const boxExit = (box: Box, toward: Point): Point => {
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const dx = toward.x - cx;
+  const dy = toward.y - cy;
+  if (dx === 0 && dy === 0) return { x: cx, y: cy };
+  const sx = dx === 0 ? Infinity : box.w / 2 / Math.abs(dx);
+  const sy = dy === 0 ? Infinity : box.h / 2 / Math.abs(dy);
+  const s = Math.min(sx, sy, 1);
+  return { x: cx + dx * s, y: cy + dy * s };
+};
+
+const centre = (b: Box): Point => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+
+const endTarget = (end: BoardConnectorEnd | undefined, ctx: ItemContext): { box: Box | null; free: Point | null; item: BoardId | null; side: string; at: number } => {
+  if (!isRecord(end)) return { box: null, free: null, item: null, side: 'auto', at: 0.5 };
+  const item = str(end.item);
+  if (item !== undefined) {
+    const box = ctx.frameOf(item) ?? null;
+    return { box, free: null, item, side: str(end.side) ?? 'auto', at: num(end.at) ?? 0.5 };
+  }
+  const x = num(end.x);
+  const y = num(end.y);
+  return { box: null, free: x !== undefined && y !== undefined ? { x: clampCoord(x), y: clampCoord(y) } : null, item: null, side: 'auto', at: 0.5 };
+};
+
+const resolveEnds = (item: BoardItem, ctx: ItemContext): [EndPoint, EndPoint] => {
+  const from = endTarget(item.from as BoardConnectorEnd | undefined, ctx);
+  const to = endTarget(item.to as BoardConnectorEnd | undefined, ctx);
+  const rough = (t: typeof from): Point | null => t.free ?? (t.box !== null ? centre(t.box) : null);
+  const roughFrom = rough(from);
+  const roughTo = rough(to);
+  const place = (t: typeof from, other: Point | null): EndPoint => {
+    if (t.free !== null) return { point: t.free, item: null, lost: false };
+    if (t.box !== null) {
+      const fixed = sidePoint(t.box, t.side, t.at);
+      return { point: fixed ?? boxExit(t.box, other ?? centre(t.box)), item: t.item, lost: false };
+    }
+    // The end's item is missing (or the end is malformed): draw it near the other end, dashed (AD-17).
+    const base = other ?? { x: 0, y: 0 };
+    return { point: { x: base.x + LOST_END_OFFSET, y: base.y }, item: t.item, lost: true };
+  };
+  const a = place(from, roughTo);
+  const b = place(to, roughFrom ?? a.point);
+  return [a, b];
+};
+
+const defaultRoute = (route: unknown, a: Point, b: Point): ConnectorRoute => {
+  if (route === 'elbow') {
+    const midX = (a.x + b.x) / 2;
+    return { points: [a, { x: midX, y: a.y }, { x: midX, y: b.y }, b], curved: false };
+  }
+  if (route === 'curved') {
+    const dx = (b.x - a.x) * 0.4;
+    return { points: [a, { x: a.x + dx, y: a.y }, { x: b.x - dx, y: b.y }, b], curved: true };
+  }
+  return { points: [a, b], curved: false };
+};
+
+/** Move the end of a polyline back by `by` along its last segment (so a solid head is not poked through). */
+const trimEnd = (points: Point[], by: number, atStart: boolean): void => {
+  if (by <= 0 || points.length < 2) return;
+  const i = atStart ? 0 : points.length - 1;
+  const j = atStart ? 1 : points.length - 2;
+  const tip = points[i];
+  const prev = points[j];
+  if (tip === undefined || prev === undefined) return;
+  const length = Math.hypot(tip.x - prev.x, tip.y - prev.y);
+  if (length <= by) return;
+  points[i] = { x: tip.x + ((prev.x - tip.x) / length) * by, y: tip.y + ((prev.y - tip.y) / length) * by };
+};
+
+const buildConnector = (item: BoardItem, ctx: ItemContext): Omit<SceneItem, 'id' | 'type' | 'parent' | 'locked'> => {
+  const { look } = ctx;
+  const [a, b] = resolveEnds(item, ctx);
+  const routed = (ctx.route?.(item, a.point, b.point) ?? null) ?? defaultRoute(item.route, a.point, b.point);
+  const points = routed.points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y)).map((p) => ({ x: clampCoord(p.x), y: clampCoord(p.y) }));
+  if (points.length < 2) points.splice(0, points.length, a.point, b.point);
+  const curved = routed.curved && points.length === 4;
+  const line = isRecord(item.line) ? item.line : {};
+  const width = look.lineWidth(num(line.weight));
+  const lost = a.lost || b.lost;
+  const dash = look.dash(lost ? 'dashed' : str(line.style), width);
+  const paint = look.paint(str(line.color), 'connector');
+  const heads = isRecord(item.heads) ? item.heads : {};
+  const startKind = str(heads.start) ?? 'none';
+  const endKind = str(heads.end) ?? 'arrow';
+  const size = headSize(width);
+  // The direction at each tip: the neighbouring point (a curve's control point).
+  const first = points[0] ?? a.point;
+  const last = points[points.length - 1] ?? b.point;
+  const startHead = headPath(startKind, first, points[1] ?? last, size);
+  const endHead = headPath(endKind, last, points[points.length - 2] ?? first, size);
+  const linePoints = points.map((p) => ({ ...p }));
+  if (!curved) {
+    trimEnd(linePoints, headInset(startKind, size), true);
+    trimEnd(linePoints, headInset(endKind, size), false);
+  }
+  const stroke: Stroke = dash === undefined ? { paint, width } : { paint, width, dash };
+  const prims: ScenePrim[] = [{ kind: 'path', commands: connectorPath(linePoints, curved), stroke }];
+  for (const head of [startHead, endHead]) {
+    if (head === null) continue;
+    prims.push(head.filled ? { kind: 'path', commands: head.commands, fill: paint, stroke: { paint, width } } : { kind: 'path', commands: head.commands, stroke: { paint, width } });
+  }
+  let bounds = commandsBounds(prims.flatMap((p) => (p.kind === 'path' ? [...p.commands] : []))) ?? { x: first.x, y: first.y, w: 0, h: 0 };
+  bounds = grow(bounds, width);
+  const faces = new Set<FaceId>();
+  let textSize: number | null = null;
+  const label = str(item.label);
+  if (label !== undefined && label.trim() !== '') {
+    const along = curved ? sampleCubic(points[0] ?? first, points[1] ?? first, points[2] ?? last, points[3] ?? last) : points;
+    const { point } = pointAlong(along, num(item.labelAt) ?? 0.5);
+    const layout = cachedLayout(ctx, label.slice(0, BOARD_TITLE_MAX), { font: 'sans', size: look.textSize(undefined, 'connector'), align: 'center' }, null);
+    const pad = look.padding.label;
+    const back: Box = { x: point.x - layout.width / 2 - pad, y: point.y - layout.height / 2 - pad / 2, w: layout.width + pad * 2, h: layout.height + pad };
+    prims.push({ kind: 'rect', ...back, radius: pad, fill: look.background });
+    prims.push(textPrim(look, point.x - layout.width / 2, point.y - layout.height / 2, layout, look.paint(str(line.color), 'text')));
+    for (const face of layout.faces) faces.add(face);
+    textSize = layout.size;
+    bounds = union(bounds, back) ?? bounds;
+  }
+  return {
+    box: bounds,
+    rotation: 0,
+    bounds,
+    prims,
+    textOverflow: false,
+    textSize,
+    faces: [...faces].sort(),
+    ends: [a.item, b.item].filter((id): id is BoardId => id !== null),
+  };
+};
+
+/**
+ * One item's nodes. Depends only on its arguments, so the editor can keep the result until the item, its frame,
+ * the look or (for a connector) an end's frame changes. Null for an item that draws nothing (a group) or has no
+ * position.
+ */
+export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
+  const { look } = ctx;
+  const base = { id: item.id, type: item.type, parent: str(item.in) ?? null, locked: item.lock === true };
+  if (item.type === 'group') return null;
+  if (item.type === 'connector') return { ...base, ...buildConnector(item, ctx) };
+  const frame = frameOf(item);
+  if (frame === null) return null;
+  const rotation = rotationOf(item);
+  const prims: ScenePrim[] = [];
+  let box = frame;
+  let textOverflow = false;
+  let textSize: number | null = null;
+  const faces = new Set<FaceId>();
+  const addText = (text: ItemTextBox | null, paint: Paint, title = false): void => {
+    if (text === null) return;
+    for (const face of text.layout.faces) faces.add(face);
+    textSize = text.layout.size;
+    textOverflow ||= text.overflow;
+    if (text.layout.lines.length > 0) prims.push(clipped(text, textPrim(look, text.x, text.y, text.layout, paint, title)));
+  };
+
+  switch (item.type) {
+    case 'sticky': {
+      const fill = look.paint(str(item.color), 'sticky');
+      const text = itemTextBox(item, frame, ctx);
+      box = { ...frame, h: text?.height ?? frame.h };
+      prims.push({ kind: 'rect', ...box, radius: look.radius.sticky, fill, ...(look.shadows ? { shadow: true } : {}) });
+      addText(text, look.inkOn(fill));
+      break;
+    }
+    case 'text': {
+      const text = itemTextBox(item, frame, ctx);
+      if (text !== null) box = { x: frame.x, y: frame.y, w: Math.max(BOARD_ITEM_SIDE_MIN, text.clip.w), h: Math.max(BOARD_ITEM_SIDE_MIN, text.layout.height) };
+      addText(text, look.paint(str(item.color), 'text'));
+      break;
+    }
+    case 'shape': {
+      const kind = str(item.shape) ?? 'rect';
+      const mode = item.fill === 'outline' || item.fill === 'hollow' ? item.fill : 'fill';
+      const line = isRecord(item.line) ? item.line : null;
+      const blockFill = look.paint(str(item.color), 'shape');
+      const width = look.lineWidth(num(line?.weight));
+      const dash = look.dash(str(line?.style), width);
+      const linePaint = look.paint(str(line?.color) ?? str(item.color), 'line');
+      const stroke: Stroke | undefined = mode !== 'fill' || line !== null ? (dash === undefined ? { paint: linePaint, width } : { paint: linePaint, width, dash }) : undefined;
+      const fill = mode === 'fill' ? blockFill : mode === 'outline' ? look.background : undefined;
+      prims.push({ kind: 'path', commands: shapePath(kind, frame), ...(fill !== undefined ? { fill } : {}), ...(stroke !== undefined ? { stroke } : {}) });
+      addText(itemTextBox(item, frame, ctx), fill !== undefined && mode === 'fill' ? look.inkOn(fill) : look.paint(undefined, 'text'));
+      break;
+    }
+    case 'section': {
+      const fill = look.paint(str(item.color), 'section');
+      prims.push({ kind: 'rect', ...frame, radius: look.radius.section, fill, stroke: { paint: look.paint(str(item.color), 'section-line'), width: look.lineWidth(1) } });
+      addText(itemTextBox(item, frame, ctx), look.paint(str(item.color), 'section-title'), true);
+      break;
+    }
+    case 'image': {
+      if (isMediaRel(item.src)) {
+        prims.push({
+          kind: 'image',
+          ...frame,
+          rel: item.src,
+          alt: (str(item.alt) ?? '').slice(0, BOARD_TITLE_MAX),
+          crop: unitRectOf(item.crop),
+          radius: Math.max(0, num(item.radius) ?? look.radius.picture),
+          flipX: item.flipX === true,
+          flipY: item.flipY === true,
+        });
+      } else prims.push(placeholder(look, frame, 'Picture not found', ctx));
+      break;
+    }
+    case 'video': {
+      if (isMediaRel(item.src)) {
+        prims.push({ kind: 'video-poster', ...frame, rel: item.src, alt: (str(item.alt) ?? '').slice(0, BOARD_TITLE_MAX), seconds: Math.max(0, num(item.poster) ?? 0) });
+        prims.push({ kind: 'path', commands: playMarkPath(frame), fill: look.placeholder.ink });
+      } else prims.push(placeholder(look, frame, 'Video not found', ctx));
+      break;
+    }
+    case 'emoji': {
+      const char = (str(item.char) ?? '').slice(0, 16);
+      const layout = cachedLayout(ctx, char, { font: 'sans', size: Math.max(1, Math.min(frame.w, frame.h) * 0.8), align: 'center' }, null);
+      for (const face of layout.faces) faces.add(face);
+      prims.push(textPrim(look, frame.x + (frame.w - layout.width) / 2, frame.y + (frame.h - layout.height) / 2, layout, look.paint(undefined, 'text')));
+      break;
+    }
+    case 'dot': {
+      const fill = look.paint(str(item.color), 'dot');
+      prims.push({ kind: 'ellipse', ...frame, fill });
+      const initials = (str(item.initials) ?? '').slice(0, 3);
+      if (initials !== '') {
+        const layout = cachedLayout(ctx, initials, { font: 'sans', size: Math.max(1, frame.h * 0.45), bold: true, align: 'center' }, null);
+        for (const face of layout.faces) faces.add(face);
+        prims.push(textPrim(look, frame.x + (frame.w - layout.width) / 2, frame.y + (frame.h - layout.height) / 2, layout, look.inkOn(fill)));
+      }
+      break;
+    }
+    case 'stroke': {
+      const raw = Array.isArray(item.points) ? (item.points as unknown[]) : [];
+      const commands: PathCommand[] = [];
+      for (let i = 0; i + 1 < raw.length && i < BOARD_STROKE_POINTS_MAX * 3; i += 3) {
+        const px = num(raw[i]);
+        const py = num(raw[i + 1]);
+        if (px === undefined || py === undefined) continue;
+        commands.push([commands.length === 0 ? 'M' : 'L', clampCoord(frame.x + px), clampCoord(frame.y + py)] as PathCommand);
+      }
+      const width = Math.max(0.5, Math.min(200, num(item.width) ?? 4));
+      if (commands.length > 0) prims.push({ kind: 'path', commands, stroke: { paint: look.paint(str(item.color), 'stroke'), width } });
+      box = commandsBounds(commands) ?? frame;
+      box = grow(box, width / 2);
+      break;
+    }
+    default: {
+      const later = LATER_LABELS[item.type];
+      const label = later ?? `Unknown item: ${item.type.slice(0, TYPE_LABEL_MAX)}`;
+      prims.push(placeholder(look, frame, label, ctx));
+    }
+  }
+  for (const prim of prims) if (prim.kind === 'placeholder') for (const face of prim.text.layout.faces) faces.add(face);
+  const drawn = box;
+  const bounds = grow(rotatedBounds(drawn, rotation), 2);
+  return { ...base, box: drawn, rotation, bounds, prims, textOverflow, textSize, faces: [...faces].sort(), ends: [] };
+}
+
+export type BuildOptions = {
+  /** route.ts, wired by the caller (see `ItemContext.route`). */
+  route?: ItemContext['route'];
+  textCache?: Map<string, TextLayout>;
+  /** Only these items (a spatial-index query); connectors whose ends are in it are kept too. */
+  candidates?: ReadonlySet<BoardId>;
+};
+
+/** How far past its stored box an item may draw (a grown sticky, a shape's line): used before building to cull. */
+const CULL_MARGIN = 400;
+
+/**
+ * A board page as a scene: its items in z-order, only those meeting `region` when one is given. `page` is a page
+ * id; an unknown one gives an empty scene.
+ */
+export function buildScene(board: BoardFile, page: BoardId, region: Box | null, look: SceneLook, options: BuildOptions = {}): Scene {
+  const found: BoardPage | undefined = Array.isArray(board.pages) ? board.pages.find((p) => isRecord(p) && p.id === page) : undefined;
+  const items: BoardItem[] = found !== undefined && Array.isArray(found.items) ? found.items.filter((item): item is BoardItem => isRecord(item) && typeof item.id === 'string' && typeof item.type === 'string') : [];
+  // Frames first: connectors need their ends' drawn boxes (a grown sticky), which are built without connectors.
+  const frames = new Map<BoardId, Box>();
+  const ctxBase = { look, ...(options.route !== undefined ? { route: options.route } : {}), ...(options.textCache !== undefined ? { textCache: options.textCache } : {}) };
+  const built = new Map<BoardId, SceneItem | null>();
+  const unplaced: BoardId[] = [];
+  const noFrames: ItemContext = { ...ctxBase, frameOf: () => undefined };
+  for (const item of items) {
+    if (item.type === 'connector' || item.type === 'group') continue;
+    const frame = frameOf(item);
+    if (frame === null) {
+      unplaced.push(item.id);
+      continue;
+    }
+    const wanted = options.candidates === undefined || options.candidates.has(item.id);
+    const near = region === null || boxesMeet(grow(rotatedBounds(frame, rotationOf(item)), CULL_MARGIN), region);
+    if (wanted && near) {
+      const node = buildItem(item, noFrames);
+      built.set(item.id, node);
+      frames.set(item.id, node?.box ?? frame);
+    } else frames.set(item.id, frame);
+  }
+  const ctx: ItemContext = { ...ctxBase, frameOf: (id) => frames.get(id) };
+  const out: SceneItem[] = [];
+  const faces = new Set<FaceId>();
+  let bounds: Box | null = null;
+  for (const item of items) {
+    let node: SceneItem | null | undefined;
+    if (item.type === 'connector') {
+      if (options.candidates !== undefined && !options.candidates.has(item.id)) {
+        const ends = [item.from, item.to].map((end) => (isRecord(end) ? str(end.item) : undefined));
+        if (!ends.some((id) => id !== undefined && options.candidates?.has(id) === true)) continue;
+      }
+      node = buildItem(item, ctx);
+    } else node = built.get(item.id);
+    if (node === null || node === undefined) continue;
+    if (region !== null && !boxesMeet(node.bounds, region)) continue;
+    out.push(node);
+    for (const face of node.faces) faces.add(face);
+    bounds = union(bounds, node.bounds);
+  }
+  return { page, items: out, bounds, faces: [...faces].sort(), unplaced };
+}
+
+// ---- helpers both backends use, so text decorations match ----
+
+/** Underline and strike-through bars of a span on a line with `baseline`, in the layout's coordinates. */
+export function spanDecorations(span: LaidSpan, baseline: number): Box[] {
+  const out: Box[] = [];
+  const thickness = Math.max(0.5, span.size * 0.06);
+  if (span.underline || span.link !== null || span.mention) out.push({ x: span.x, y: baseline + span.size * 0.1, w: span.width, h: thickness });
+  if (span.strike) out.push({ x: span.x, y: baseline - faceMetrics(span.face).xHeight * span.size * 0.5 - thickness / 2, w: span.width, h: thickness });
+  return out;
+}
+
+/** The tick for a checked checklist marker's box. */
+export const checkTick = (box: Box): PathCommand[] => checkMarkPath(box);
+
+/** The shape path helper, for renderers that draw outlines of selected shapes the same way. */
+export { shapePath } from './shapes.ts';
+export { ellipsePath, roundedRectPath } from './shapes.ts';
