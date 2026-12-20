@@ -27,7 +27,7 @@ import type { BoardFile } from '../../shared/board/schema.ts';
 import { planBoardPictures, type PlannedBoardPicture } from '../../shared/board/picture-plan.ts';
 import { boxesMeet, type Scene, type SceneLook } from '../../shared/board/scene/build.ts';
 import { sceneToSvg } from '../../shared/board/scene/svg-backend.ts';
-import { cleanDetail } from '../../shared/checks.ts';
+import { cleanDetail, isDesignRelativeFile } from '../../shared/checks.ts';
 import {
   BOARD_CHECK_PICTURE_SIDE_MAX,
   BOARD_CHECK_PNGS_MAX,
@@ -243,8 +243,13 @@ const mediaFindings = async (dir: string, model: BoardModel, lineOf: (id: string
       const src = item.src;
       const where = (code: CheckFindingData['code'], extra: Partial<CheckFindingData> = {}): CheckFindingData => {
         const line = lineOf(item.id);
-        // The src is the finding's file only when it is a usable assets/ path; otherwise board.json, the src in detail.
-        const file = isMediaRel(src) ? src : BOARD_FILE_REL;
+        // The src is the finding's file only when it is under assets/ AND a name check.json keeps (`FILE_PATTERN`):
+        // anything else (a space, an accent, a line break, a bidi control, a very long name) would go raw into the
+        // agent's text and be dropped on read-back. Then the file is board.json and the src is the cleaned detail.
+        const file = isMediaRel(src) && isDesignRelativeFile(src) ? src : BOARD_FILE_REL;
+        // An assets/ name a check can't report: its own sentence ("rename it"), never "outside assets/".
+        const unnamed = file === BOARD_FILE_REL && isMediaRel(src);
+        const params = unnamed || extra.params !== undefined ? { params: { ...extra.params, ...(unnamed && extra.params?.field === undefined ? { field: 'name' } : {}) } } : {};
         return {
           code,
           file,
@@ -253,6 +258,7 @@ const mediaFindings = async (dir: string, model: BoardModel, lineOf: (id: string
           board: { page: page.page.id, ids: BOARD_ID_PATTERN.test(item.id) ? [item.id] : [], ...(line !== undefined ? { line } : {}) },
           ...(file === BOARD_FILE_REL && typeof src === 'string' ? { detail: cleanDetail(boardPlain(src), 80) } : {}),
           ...extra,
+          ...params,
         };
       };
       if (!isMediaRel(src)) {

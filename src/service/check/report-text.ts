@@ -821,7 +821,7 @@ export const boardSentence = (finding: CheckFinding, page: string, slug: string)
       const what = p.field === 'video' ? 'a video' : p.field === 'svg' ? 'an SVG picture' : 'a picture';
       if (p.field === 'files') return `The board names ${plainNum(p.count)} pictures and videos, over the limit of ${plainNum(p.max)}. Remove some, so new uploads aren't refused.`;
       if (p.field === 'total') return `The board's pictures and videos come to ${plainNum(p.count)} MB, over the ${plainNum(p.max)} MB limit. Remove some, so new uploads aren't refused.`;
-      return `${finding.file ?? 'The file'} is ${plainNum(p.count)} MB, over the ${plainNum(p.max)} MB limit for ${what}. Make it smaller.`;
+      return `${finding.file === null || finding.file === 'board.json' ? 'A file in assets/' : finding.file} is ${plainNum(p.count)} MB, over the ${plainNum(p.max)} MB limit for ${what}. Make it smaller.`;
     }
     case 'board-pictures-partial': {
       const n = p.count ?? 0;
@@ -875,8 +875,9 @@ const pictureShows = (picture: BoardPictureRecord, pictures: readonly BoardPictu
     return `${page}, whole page at ${pct(picture.scale)}${unreadable}, ${details ? 'open the section pictures' : `look closer with dc look ${slug} page:${picture.page}`}`;
   }
   // Tiles of this one picture (the same name before `-t<n>`): one section, or one loose area, never all areas of the page.
+  // The section is compared too: a file name holds only the start of a long section id, so two sections can share it.
   const tileBase = (file: string): string => file.replace(/-t[0-9]+(@[^.]*)?[.]png$/, '');
-  const tiles = picture.tile === null ? 0 : pictures.filter((other) => other.page === picture.page && other.tile !== null && tileBase(fileNameOf(other.path)) === tileBase(name)).length;
+  const tiles = picture.tile === null ? 0 : pictures.filter((other) => other.page === picture.page && other.tile !== null && other.section === picture.section && tileBase(fileNameOf(other.path)) === tileBase(name)).length;
   const part = picture.tile === null ? '' : `, part ${picture.tile} of ${tiles}`;
   if (picture.section !== null) {
     const title = facts.sectionTitle.get(picture.section);

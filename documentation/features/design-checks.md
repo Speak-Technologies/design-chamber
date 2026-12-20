@@ -636,7 +636,7 @@ the file, never by its title), the item ids and the line in `board.json`:
 | `board-outside-section` | warning | an item more than 25% outside the section that holds it |
 | `board-section-small` | warning | a section with a stored size its items don't fit |
 | `board-section-empty` | note | a section with no items |
-| `board-media-missing`, `-case`, `-type` | error | a picture or video `src` that is missing, matches only in another letter case, is not what its name says, or is not under `assets/` |
+| `board-media-missing`, `-case`, `-type` | error | a picture or video `src` that is missing, matches only in another letter case, is not what its name says, or is not under `assets/`. The finding names the file only when its name is letters, digits, dots, dashes and underscores (at most 200 characters); any other name under `assets/` gets a sentence that says to rename it, with board.json as the file and the cleaned `src` in `detail` |
 | `board-media-cap` | warning | a picture, an SVG or a video over its size limit, or too many or too much media in all |
 | `board-fonts-missing` | warning | the bundled fonts couldn't be read, so wrapping in the pictures may differ |
 | `board-pictures-partial` | note | a limit left pictures out; the sentence gives the `dc look` command for the rest |

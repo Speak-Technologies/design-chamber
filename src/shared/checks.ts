@@ -213,6 +213,11 @@ export const offScaleSentence = (design: string, kind: OffScaleKind, count: numb
 
 /** The design or screen an A1 sentence names: the finding's `name`, else its file. */
 const fitNameOf = (f: CheckFindingData): string => f.params?.name ?? fileOf(f);
+/** A board media finding whose `src` is under assets/ but is not a name a check can report (`params.field: 'name'`). */
+const BOARD_MEDIA_NAME = "A picture or video in board.json names a file in assets/ whose name a check can't report. Rename it with letters, digits, dots, dashes and underscores.";
+const BOARD_MEDIA_SOME = 'A picture or video board.json names';
+/** The file a board media sentence names: never board.json itself, which only stands in for a `src` that can't be shown. */
+const boardMediaFile = (f: CheckFindingData): string => (f.file === null || f.file === 'board.json' ? BOARD_MEDIA_SOME : f.file);
 
 /** `<file> @ <Label> <w>×<h>` is built by `whereOf`; the table only places it in a sentence. */
 const RULES: Readonly<Record<CheckCode, CodeRule>> = {
@@ -670,12 +675,23 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
   'board-section-empty': { severity: 'info', sentence: () => 'A section is empty.' },
   'board-media-missing': {
     severity: 'error',
-    // `file` is board.json when the `src` itself can't be used (not under assets/, or a path that leaves the folder).
+    // `file` is board.json when the `src` itself can't be reported: not under assets/ (or a path that leaves the
+    // folder), or under assets/ with a name check.json doesn't keep (`field: 'name'`).
     sentence: (f) =>
-      f.file === 'board.json' ? 'A picture or video in board.json names a file outside assets/. Put the file in assets/ and name it "assets/<name>".' : `${f.file ?? 'A picture or video board.json names'} is missing.`,
+      f.params?.field === 'name'
+        ? BOARD_MEDIA_NAME
+        : f.file === 'board.json'
+          ? 'A picture or video in board.json names a file outside assets/. Put the file in assets/ and name it "assets/<name>".'
+          : `${f.file ?? BOARD_MEDIA_SOME} is missing.`,
   },
-  'board-media-case': { severity: 'error', sentence: (f) => `${f.file ?? 'A picture or video board.json names'} matches a file only in another letter case. Use the exact name.` },
-  'board-media-type': { severity: 'error', sentence: (f) => `${f.file ?? 'A picture or video board.json names'} is not the kind of file its name says.` },
+  'board-media-case': {
+    severity: 'error',
+    sentence: (f) => (f.params?.field === 'name' ? BOARD_MEDIA_NAME : `${boardMediaFile(f)} matches a file only in another letter case. Use the exact name.`),
+  },
+  'board-media-type': {
+    severity: 'error',
+    sentence: (f) => (f.params?.field === 'name' ? BOARD_MEDIA_NAME : `${boardMediaFile(f)} is not the kind of file its name says.`),
+  },
   'board-media-cap': { severity: 'warning', sentence: () => "The board's pictures and videos are over a limit, so new uploads are refused." },
   'board-fonts-missing': { severity: 'warning', sentence: () => "The board fonts couldn't be read, so text in the pictures may wrap differently from the board." },
   'board-pictures-partial': {

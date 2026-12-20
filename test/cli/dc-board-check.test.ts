@@ -144,6 +144,19 @@ describe('the text, from a report', () => {
     assert.ok(!text.includes('of 4'), text);
   });
 
+  test('two tiled sections whose ids share their first 40 characters each count their own tiles', () => {
+    // A picture's file name holds only the first 40 characters of a section id.
+    const start = 'sec_quarterly_revenue_breakdown_by_regio';
+    assert.equal(start.length, 40);
+    const tile = (section: string, n: number) => ({ path: `.chamber/check/r-20261220100000-abcdef/section-pg_main-${start}-t${n}@part.png`, page: 'pg_main', section, region: { x: 0, y: 0, w: 3200, h: 3200 }, scale: 0.5, readable: true, tile: n });
+    const pictures = [tile(`${start}n_north`, 1), tile(`${start}n_north`, 2), tile(`${start}n_south`, 1), tile(`${start}n_south`, 2)];
+    const base = report();
+    const text = formatBoardCheckText({ report: { ...base, render: base.render === null ? null : { ...base.render, board: { pictures } } }, title: 'Q', slug: 'q', dir, board, reportPath: null });
+    assert.equal(text.match(/, part 1 of 2 at 50%/g)?.length, 2, text);
+    assert.equal(text.match(/, part 2 of 2 at 50%/g)?.length, 2, text);
+    assert.ok(!text.includes('of 4'), text);
+  });
+
   test('no browser, --static, and a board that cannot be read', () => {
     const none = formatBoardCheckText({ report: report({ render: { state: 'unavailable', browser: null, keys: { design: 'a'.repeat(64), entries: {} }, artboards: [], skipped: 0, findings: [] } }), title: 'Q', slug: 'q', dir, board, reportPath: null });
     assert.ok(none.includes('\nPictures need Chrome, Edge or Chromium; none was found.\n'));

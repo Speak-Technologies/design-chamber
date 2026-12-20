@@ -344,3 +344,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found in QA of W1-C; W1-B may use it when it registers the adapter
 **Fix prompt:**
 > Once W1-B's `src/service/whiteboard/adapter.ts` has landed, grep for `.facts(`; if nothing calls it, delete `facts` from `WhiteboardCheck` and `createWhiteboardCheck` in `src/service/whiteboard/check.ts`. Gates: `npm run typecheck`, `node --test test/service/whiteboard/check.test.ts`.
+
+### KI-84: A link swapped in between the size check and the read could put an outside file into a check picture
+🟣 Minor · found 2026-12-20 · `src/service/whiteboard/check.ts` (`readSmallFile`) · owner: backend-developer
+**What:** `readSmallFile` asks `lstat` whether the path is a plain file and then opens it by name. If the file is replaced by a symbolic link between those two steps, the open follows the link, and a file outside the board's folder could be embedded in a check picture.
+**Who:** someone with write access to the board's folder while a check runs · **Seen:** silent
+**Happens:** only with a swap timed between two calls · rare · **Effect:** bytes of an outside file (only if they pass the picture type sniff and the size cap) appear in a PNG under `.chamber/`
+**Why not fixed now:** found in QA of W1-C round 2 as an FYI; the caller already resolves the path with `resolvePlainTarget` and the bytes must still look like a picture
+**Fix prompt:**
+> In `src/service/whiteboard/check.ts` `readSmallFile` (and `headOf`, which opens the same way), open with `constants.O_RDONLY | constants.O_NOFOLLOW` from `node:fs` (on Windows `O_NOFOLLOW` is undefined: use `constants.O_NOFOLLOW ?? 0`), then take the size and `isFile()` from `handle.stat()` on the open handle instead of `lstat` on the name, and read from that handle. Test in `test/service/whiteboard/check.test.ts`: a symlinked `assets/x.png` pointing outside the folder is never inlined (skip on Windows). Gates: `npm run typecheck`, `node --test test/service/whiteboard/check.test.ts`.
