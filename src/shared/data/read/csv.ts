@@ -22,6 +22,8 @@ const LF = 0x0a;
 export const DELIMITERS: readonly Delimiter[] = Object.freeze([',', ';', '\t', '|']);
 /** Lines the delimiter is chosen on. */
 export const DELIMITER_SAMPLE_LINES = 50;
+/** The head is tokenized this many characters at a time. */
+const HEAD_SLICE_CHARS = 16 * 1024;
 
 const FIELD_START = 0;
 const UNQUOTED = 1;
@@ -295,7 +297,13 @@ export const readDelimited = async (source: ByteSource, options: ReadFileOptions
   });
   const tokenizer = new CsvTokenizer(delimiter, (fields) => builder.add(fields));
   const named = (refusal: ReadRefusal): ReadRefusal => (refusal.code === 'too-many-columns' ? refuseColumns(options.name) : refusal);
-  let refused = tokenizer.push(head);
+  // The head goes to the tokenizer in slices with a yield between them, like the chunks after it, so the first read
+  // (up to the preview's 256 KiB) never holds the event loop in one stretch (WP-D1b's engine yield test).
+  let refused: ReadRefusal | null = null;
+  for (let at = 0; refused === null && at < head.length; at += HEAD_SLICE_CHARS) {
+    if (at > 0 && options.yieldBetweenChunks !== undefined) await options.yieldBetweenChunks();
+    refused = tokenizer.push(head.slice(at, at + HEAD_SLICE_CHARS));
+  }
   head = '';
   while (refused === null && !ended) {
     const piece = await stream.next();
