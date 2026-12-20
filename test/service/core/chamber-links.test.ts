@@ -10,6 +10,8 @@ import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 
 import type { CommentResponse, CreateDesignResponse, DesignDetailResponse } from '../../../src/shared/api.ts';
+import { readChamberText } from '../../../src/service/paths.ts';
+import { PAGE_STATE_LINK_SENTENCE } from '../../../src/service/page-state.ts';
 import { isImportedFolder } from '../../../src/service/watch.ts';
 import { useServedCore, type ServedCore } from './harness.ts';
 
@@ -155,5 +157,47 @@ describe('a .chamber that is not a folder, and normal designs', () => {
     assert.deepEqual(state.comments.map((entry) => entry.body), ['one', 'two'], 'the comments from the design.json mirror are adopted, then the new one added');
     const detail = await json<DesignDetailResponse>(await core.request(`/designs/${made.slug}`));
     assert.equal(detail.design.comments.length, 2);
+  });
+});
+
+describe('links that loop or dangle, and readChamberText', POSIX_ONLY, () => {
+  test('a state.json link that loops answers the sentence for a comment, a rename and a chat link, never a 500', async (t) => {
+    const core = await useServedCore(t);
+    const made = await json<CreateDesignResponse>(await core.request('/designs', { method: 'POST', body: { kind: 'page', title: 'Looping state' } }));
+    const stateFile = path.join(made.path, '.chamber', 'state.json');
+    await rm(stateFile);
+    await symlink(stateFile, stateFile, 'file');
+    for (const response of [
+      await comment(core, made.slug),
+      await core.request(`/designs/${made.slug}`, { method: 'PATCH', body: { title: 'New name' } }),
+      await core.request(`/designs/${made.slug}`, { method: 'PATCH', body: { sessionId: 'ses_loop' } }),
+    ]) {
+      assert.equal(response.status, 422);
+      assert.equal((await json<{ message: string }>(response)).message, REFUSED);
+    }
+  });
+
+  test('clearing saved page data through a .chamber that loops answers the plain sentence, without a path', async (t) => {
+    const core = await useServedCore(t);
+    const made = await json<CreateDesignResponse>(await core.request('/designs', { method: 'POST', body: { kind: 'page', title: 'Looping chamber' } }));
+    await rm(path.join(made.path, '.chamber'), { recursive: true });
+    await symlink(path.join(made.path, '.chamber'), path.join(made.path, '.chamber'), 'dir');
+    const cleared = await core.request(`/designs/${made.slug}/page-state`, { method: 'DELETE' });
+    assert.equal(cleared.status, 422);
+    const { message } = await json<{ message: string }>(cleared);
+    assert.equal(message, PAGE_STATE_LINK_SENTENCE);
+  });
+
+  test('readChamberText reads one name in .chamber and nothing else', async (t) => {
+    const core = await useServedCore(t);
+    const dir = await mkdirp(core.tmp.at('designs/plain'), '.chamber');
+    await writeFile(path.join(dir, 'state.json'), '{}');
+    await writeFile(core.tmp.at('designs/plain/secret.txt'), 'secret');
+    await mkdirp(dir, 'sub');
+    await writeFile(path.join(dir, 'sub', 'x.json'), 'nested');
+    const design = core.tmp.at('designs/plain');
+    assert.equal(await readChamberText(design, 'state.json'), '{}');
+    for (const name of ['../secret.txt', 'sub/x.json', 'sub\\x.json', '..', '.', '']) assert.equal(await readChamberText(design, name), null, name);
+    assert.equal(await readChamberText(design, 'state.json', 1), null, 'over the cap');
   });
 });

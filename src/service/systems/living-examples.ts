@@ -38,7 +38,7 @@ import { CdpError, CdpUnavailable, checkBrowserArgs, DEFAULT_LAUNCH_BUDGET_MS, l
 import { CHECK_CSP, DOCUMENT_ORIGIN, renderMediaFeatures } from '../check/render.ts';
 import { resolveBrowser } from '../chrome.ts';
 import type { ServiceContext } from '../context.ts';
-import { resolveInside, writeFileAtomic } from '../paths.ts';
+import { ensureChamberFolder, resolveInside, writeFileAtomic } from '../paths.ts';
 import { pngSize, removeStaleWorkDirs, thumbWorkParent } from '../thumbnails.ts';
 import { checkAsset } from './assets.ts';
 import { overlaySource } from './board-assemble.ts';
@@ -550,7 +550,14 @@ const defaultOpenBrowser = (ctx: ServiceContext, systemDir: string, workDirs: st
   if (browserPath === null) return null;
   return async (launch) => {
     const parent = thumbWorkParent(process.platform, systemDir, os.tmpdir());
-    if (parent !== os.tmpdir()) await removeStaleWorkDirs(parent, WORK_PREFIX);
+    if (parent !== os.tmpdir()) {
+      // The profile goes in the system's `.chamber`: made when missing, and a link there (outside the root, another
+      // system) is refused before any old profile is removed or a new one made in it. The shots fail as render-failed.
+      await ensureChamberFolder(systemDir).catch(() => {
+        throw new CdpUnavailable("This design system's .chamber is not a normal folder, so the browser can't start there.");
+      });
+      await removeStaleWorkDirs(parent, WORK_PREFIX);
+    }
     const workDir = await mkdtemp(path.join(parent, WORK_PREFIX));
     workDirs.push(workDir);
     return openCdp(browserPath, checkBrowserArgs({ workDir, platform: process.platform, isRoot: process.getuid?.() === 0, join: path.join }), launchOpenOptions(launch, BROWSER_START_MS));

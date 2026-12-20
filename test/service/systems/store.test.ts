@@ -455,3 +455,23 @@ describe('Phase 2.6 AD-14: swatches and created for the library tile', () => {
     assert.deepEqual(swatchesOf([]), []);
   });
 });
+
+describe('a .chamber that dangles or loops', { skip: process.platform === 'win32' ? 'symlinks need privileges on Windows' : false }, () => {
+  for (const kind of ['dangling', 'looping'] as const) {
+    test(`${kind}: get, detail and a rename answer a plain sentence or a provisional system, never a 500`, async (t) => {
+      const { tmp, store } = await setup(t);
+      await store.create({ name: 'Acme', description: { text: '', preset: null } });
+      const chamber = tmp.at('_systems/acme/.chamber');
+      await rm(chamber, { recursive: true });
+      await symlink(kind === 'dangling' ? tmp.at('nowhere/at-all') : chamber, chamber, 'dir');
+      const state = await store.readState('acme');
+      assert.equal(state.id, 'acme', 'the state reads as provisional');
+      await store.get('acme');
+      await store.detail('acme');
+      await rejectsWith(store.patch('acme', { name: 'Acme Brand' }), 'invalid', "This design system's .chamber is not a normal folder, so Design Chamber can't save its changes. Ask the agent to remove it.");
+      assert.equal(await readdir(tmp.at('nowhere')).catch(() => null), null, 'nothing made where the link points');
+      await store.trash('acme');
+      assert.equal(await readdir(tmp.at('_systems/acme')).catch(() => null), null, 'a delete still moves it to the trash');
+    });
+  }
+});

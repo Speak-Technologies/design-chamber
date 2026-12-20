@@ -69,7 +69,7 @@ import {
 import type { BuildJson, DesignSummary, LivingPageState, SystemDetail, SystemState, SystemSummary, SystemToken } from '../../shared/types.ts';
 import type { ChangeHub, DesignIndex, Logger, SelfWrites, ServiceContext, SettingsStore } from '../context.ts';
 import { ApiError } from '../http.ts';
-import { isAtomicTempName, isInsideOrEqual, LINK_SENTENCE, renameWithRetry, resolveInside, resolvePlainTarget, samePath, slugify, writeFileAtomic } from '../paths.ts';
+import { CHAMBER_REFUSED, chamberFolderOf, ensureChamberFolder, isAtomicTempName, isInsideOrEqual, LINK_SENTENCE, renameWithRetry, resolveInside, resolvePlainTarget, samePath, slugify, writeFileAtomic } from '../paths.ts';
 import { folderErrorSentence, isDirectory } from '../root.ts';
 import { treeHashOf } from '../versions.ts';
 import { systemSelfWritesKey } from '../watch.ts';
@@ -78,6 +78,8 @@ import { currentEntry, readProposalsRecord } from './proposal-record.ts';
 // ---- sentences ----
 
 export const SYSTEM_GONE_MESSAGE = 'That design system is no longer in your Designs folder.';
+/** A system's `.chamber` is a link (dangling, looping, elsewhere) or not a folder: its state can't be saved. */
+export const SYSTEM_CHAMBER_NOT_A_FOLDER_MESSAGE = "This design system's .chamber is not a normal folder, so Design Chamber can't save its changes. Ask the agent to remove it.";
 export const SYSTEMS_CAP_MESSAGE = `You have ${SYSTEMS_MAX} design systems. Delete one to make another.`;
 export const SYSTEM_OVER_LIMIT_MESSAGE = `This folder is over the limit of ${SYSTEMS_MAX} design systems.`;
 const NAME_EMPTY = 'Give the design system a name.';
@@ -393,6 +395,11 @@ export const createSystemStore = (deps: SystemStoreDeps): SystemStore => {
 
   const readStateOf = async (systemDir: string, id: string): Promise<{ state: SystemState; fromDisk: boolean }> => {
     const nowIso = now().toISOString();
+    // lstat `.chamber` first: a link there (dangling, looping, elsewhere) reads as provisional, never a 500.
+    if ((await chamberFolderOf(systemDir)) === 'refused') {
+      log.warn('systems.state-not-plain', { id, message: '.chamber is not a plain folder; the system reads as provisional.' });
+      return { state: parseSystemState(null, id, nowIso), fromDisk: false };
+    }
     let file: string;
     try {
       file = await resolvePlainTarget(systemDir, ['.chamber', 'state.json'], { allowAbsent: true });
@@ -425,13 +432,19 @@ export const createSystemStore = (deps: SystemStoreDeps): SystemStore => {
   /** state.json, atomically; `.chamber` made without recursion, so a deleted system folder is never recreated. */
   const writeStateOf = async (systemDir: string, state: SystemState): Promise<void> => {
     try {
-      await mkdir(path.join(systemDir, '.chamber'));
+      await ensureChamberFolder(systemDir);
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === 'ENOENT') throw gone();
-      if (code !== 'EEXIST') throw error;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw gone();
+      // A link (dangling, looping, elsewhere) or a file at `.chamber`: nothing is written through it.
+      if (error instanceof Error && error.message === CHAMBER_REFUSED) throw new ApiError('invalid', SYSTEM_CHAMBER_NOT_A_FOLDER_MESSAGE);
+      throw error;
     }
-    const file = await resolvePlainTarget(systemDir, ['.chamber', 'state.json'], { allowAbsent: true });
+    const file = await resolvePlainTarget(systemDir, ['.chamber', 'state.json'], { allowAbsent: true }).catch((error: unknown) => {
+      // state.json itself a looping link, say: the same plain sentence, never the filesystem's words.
+      if (error instanceof ApiError) throw error;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw gone();
+      throw new ApiError('invalid', SYSTEM_CHAMBER_NOT_A_FOLDER_MESSAGE);
+    });
     await guardSystemWrite(settings.root(), file, state.id, log);
     try {
       await writeFileAtomic(file, `${JSON.stringify(state, null, 2)}\n`, { createDirs: false });

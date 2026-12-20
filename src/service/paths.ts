@@ -224,6 +224,8 @@ export const ensureChamberFolder = async (dir: string): Promise<void> => {
  * file (at most `maxBytes` when given). Null when absent, a link, too large or unreadable; nothing is read through a link.
  */
 export const readChamberText = async (dir: string, name: string, maxBytes = Number.POSITIVE_INFINITY): Promise<string | null> => {
+  // One plain name only: never `..`, a separator (either kind) or an empty name, so nothing outside `.chamber` is read.
+  if (name === '' || name === '.' || name === '..' || /[\\/]/.test(name)) return null;
   if ((await chamberFolderOf(dir)) !== 'folder') return null;
   const file = path.join(dir, '.chamber', name);
   const info = await fsLstat(file).catch(() => null);

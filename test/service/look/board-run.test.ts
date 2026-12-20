@@ -7,7 +7,7 @@
 // make the folder before the targets are checked; let a view option through on a board.
 
 import assert from 'node:assert/strict';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
@@ -317,4 +317,23 @@ test('an interrupted run keeps no folder', async (t) => {
   controller.abort();
   await assert.rejects(look({ what: ['page:pg_main'], signal: controller.signal }), (error: unknown) => error instanceof LookInterrupted);
   assert.deepEqual(await entries(path.join(dir, '.chamber', 'look')), []);
+});
+
+test('a render that throws after .chamber was swapped for a link removes nothing through it', { skip: process.platform === 'win32' ? 'symlinks need privileges on Windows' : false }, async (t) => {
+  const { tmp, dir, look } = await setup(t);
+  const victim = tmp.at('outside/.chamber');
+  const failing = (async () => {
+    // The run folder exists by now: copy its name into the target, then swap `.chamber` for a link to it.
+    const [runId] = await readdir(path.join(dir, '.chamber', 'look'));
+    assert.ok(runId !== undefined);
+    await mkdir(path.join(victim, 'look', runId), { recursive: true });
+    await writeFile(path.join(victim, 'look', runId, 'their.png'), 'their picture');
+    await rename(path.join(dir, '.chamber'), path.join(dir, 'chamber-moved-aside'));
+    await symlink(victim, path.join(dir, '.chamber'), 'dir');
+    throw new Error('the browser went away');
+  }) as unknown as typeof renderArtboards;
+  await assert.rejects(look({ render: failing }), /the browser went away/);
+  const [runId] = await readdir(path.join(victim, 'look'));
+  assert.deepEqual(await readdir(path.join(victim, 'look', runId ?? '')), ['their.png']);
+  assert.equal(await readFile(path.join(victim, 'look', runId ?? '', 'their.png'), 'utf8'), 'their picture');
 });

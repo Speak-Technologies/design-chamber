@@ -136,8 +136,9 @@ export const pageStateDirOf = async (store: Pick<DesignStore, 'dir'>, slug: stri
 
 const errorCode = (error: unknown): string => (error as NodeJS.ErrnoException | null)?.code ?? 'unknown';
 const isMissing = (error: unknown): boolean => errorCode(error) === 'ENOENT';
-/** `resolvePlainTarget`'s refusals: a link inside the design (`invalid`) or one leading out of it (`bad-path`). */
-const isLinkRefusal = (error: unknown): boolean => error instanceof ApiError && (error.code === 'invalid' || error.code === 'bad-path');
+/** `resolvePlainTarget`'s refusals: a link inside the design (`invalid`), one leading out of it (`bad-path`), or one that loops (ELOOP). */
+const isLinkRefusal = (error: unknown): boolean =>
+  (error instanceof ApiError && (error.code === 'invalid' || error.code === 'bad-path')) || errorCode(error) === 'ELOOP';
 
 export const createPageStateService = (deps: PageStateDeps): PageStateService => {
   const { store, hub, log } = deps;

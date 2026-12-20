@@ -84,7 +84,7 @@ import {
   uniqueSlug,
   writeFileAtomic,
 } from './paths.ts';
-import { createFolderClassifier, folderErrorSentence, isDirectory } from './root.ts';
+import { createFolderClassifier, DESIGN_FILE_READ_MAX_BYTES, folderErrorSentence, isDirectory } from './root.ts';
 import { ARTIFACT_TYPES, type ArtifactTypeSpec } from '../shared/artifact-types.ts';
 import { notADesignError } from './artifacts/registry.ts';
 
@@ -308,7 +308,7 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
 
     // Never through a link: a `.chamber` or state.json the agent pointed elsewhere (outside the root, another
     // design) reads as no state.json, so another design's comments and kind are never taken for this one's.
-    const stateText = await readChamberText(dir, 'state.json');
+    const stateText = await readChamberText(dir, 'state.json', DESIGN_FILE_READ_MAX_BYTES);
     let state: ServiceState | null = null;
     if (stateText !== null) {
       try {
@@ -435,7 +435,8 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
       // state.json itself must be a plain file (or absent): a link there is refused, not replaced.
       target = await resolvePlainTarget(dir, STATE_SEGMENTS, { allowAbsent: true });
     } catch (error) {
-      if (error instanceof ApiError) throw new ApiError('invalid', CHAMBER_NOT_A_FOLDER_MESSAGE);
+      // A link there (ApiError), or one that loops or a step that is a file (ELOOP, ENOTDIR): the plain sentence.
+      if (error instanceof ApiError || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw new ApiError('invalid', CHAMBER_NOT_A_FOLDER_MESSAGE);
       throw await goneOr(error);
     }
     try {
