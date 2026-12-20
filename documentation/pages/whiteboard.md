@@ -62,7 +62,13 @@ is the message box (**Ask the agent**). Every change is saved as it is made; the
   click on the empty board starts an area the same way, and a drag marks one in a single move; with several items
   selected, Enter comments on the area around them. The card says "Area with 3 items" and the words of those items;
   the comment carries the ids inside the area, so sending it tells the agent which items it is about. Its pin hangs on
-  the area's top right corner and is never dashed (only a page that is gone detaches it).
+  the area's top right corner and is never dashed (only a page that is gone detaches it). An area with a corner past
+  the board's edge is refused ("That area is off the edge of the board. Mark one nearer the items."), as is one too
+  big ("That area is too big to comment on. Mark a smaller one."); an area is never moved to fit.
+- **Comments on the rail and the phone:** the drawer covers the board there. When a new comment's card opened it
+  (the Comment tool, or Comment on an area), adding, **Cancel** or Esc closes it too, so the board and the new pin are
+  back in one step; opened with **Comments**, it stays open. On a touch screen the empty list says "Pick Comment in
+  the toolbar or under More tools, then tap an item, or tap two corners for an area."
 - **Leaving:** Library waits up to 4 seconds for the last save. If it has not landed, a toast says the changes are
   kept on this computer and saved when the board opens again.
 
@@ -93,7 +99,9 @@ The chrome is a layer over the board. It never changes the board's size, so noth
 | Phone (390 px) | Select, Hand, Sticky, Text | More tools: Section, Shape, Connector (and Line), Mind map, Comment |
 | View only (a board that can’t be edited) | Select and Hand only | |
 
-Switching tools is instant: the button is pressed before anything else happens.
+Switching tools is instant: the button is pressed before anything else happens. On a touch screen the tools are 44
+px, so the rail's **Ask the agent** button shows just "Ask" to keep the row inside its box. **More tools** shows every
+row in full when the window has room for it, above or below the button; with less room it scrolls.
 
 ### Notices
 
@@ -106,7 +114,12 @@ Switching tools is instant: the button is pressed before anything else happens.
 - **Not saved: <reason>.** Your changes stay on the board; **Try again**.
 - **The agent removed the sticky note you were editing.** (or the text, shape, section, connector or mind map) "What
   you typed is kept." **Put it back** returns the item as it was, in its old place, with the words you typed, as one
-  undo step. Also: the agent’s change was undone (**Undo**), and a clash with your other Design Chamber view.
+  undo step. It never writes over what the agent did since: if the agent deleted the item's page, the item goes on the
+  page on show ("Its page is gone, so the sticky note is back on Risks."); if the agent added an item with the same id
+  again, yours comes back as a copy and the agent's is left alone ("The agent has added its own sticky note in its
+  place, so yours is back as a copy."). If it still can't land, the notice stays with the words ("The sticky note
+  couldn’t be put back. The notice stays so you can try again."). Also: the agent’s change was undone (**Undo**), and a
+  clash with your other Design Chamber view.
 
 At most three notices show; the rest are counted. A notice slides in with a short fade and move (off with reduced
 motion). Agent-written names are cut to 40 characters, flattened to one line and shown as text only.

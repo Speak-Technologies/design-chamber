@@ -235,7 +235,9 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   the rest under More tools. A board the type only lets you look at shows Select and Hand and Open full screen.
 - **The item being typed in is never lost.** If the agent removes an item while the user types in it, the field
   closes and a notice names the item ("The agent removed the sticky note you were editing."). **Put it back** adds the
-  item back as it was, in its old place, with the typed words, as one undo step.
+  item back as it was, in its old place, with the typed words, as one undo step. It never writes over the agent: a
+  deleted page puts it on the page on show, an id the agent has used again gives it a new one (a copy; a mind map's
+  topics get new ids too), and an add that changes nothing keeps the notice and the words.
 - **Every change goes through the open board.** The tools, the formatting row, the page strip, paste and the mind
   map all hand their changes to the open board, which shows them at once and saves them. A colour, size, font or
   alignment picked for the selection is also remembered for the next item made.
