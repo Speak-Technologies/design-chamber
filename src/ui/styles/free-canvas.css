@@ -1,0 +1,241 @@
+/*
+ * The free canvas (Phase 4 C-1): selected boards, the selection box, snap guides and Alt distances, the selection toolbar,
+ * the label marks (New, a moved member's row tag, the lock) and the minimap. Host tokens only: the selection is the
+ * primary colour the element selection already uses, guides are the focus colour, floating chrome is the comment card's
+ * look (--oc-elevated, the kit's float edge and shadow), the New chip is muted. Lines on the wall keep one screen width at
+ * every zoom (`--dc-inv`). Motion is opacity and transform only, and off under reduced motion.
+ */
+
+/* ---- selected boards and rows ---- */
+.dc-board[data-picked='true'] {
+  outline: calc(2px * var(--dc-inv, 1)) solid var(--oc-primary);
+  outline-offset: calc(3px * var(--dc-inv, 1));
+}
+.dc-direction-head[data-picked='true'] {
+  border-radius: var(--dc-r);
+  box-shadow: 0 0 0 2px var(--oc-primary);
+}
+.dc-wall[data-arrange='edit'][data-mode='edit']:not([data-readonly='true']) .dc-direction-head {
+  cursor: grab;
+}
+.dc-wall[data-arrange='edit'] .dc-direction-head .oc-sdk-btn,
+.dc-wall[data-arrange='edit'] .dc-direction-head .dc-direction-select {
+  cursor: default;
+}
+.dc-wall[data-arranging='true'],
+.dc-wall[data-arranging='true'] * {
+  cursor: grabbing;
+}
+/* A board can be grabbed where moving is on: the full-screen page in Edit mode (the controller sets tab stops then). */
+.dc-wall[data-mode='edit']:not([data-readonly='true']) .dc-label[tabindex='0']:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+  border-radius: var(--dc-r);
+}
+
+/* A drop, an align or a snap back eases the boards into place. */
+.dc-wall[data-settling='true'] .dc-board,
+.dc-wall[data-settling='true'] .dc-label {
+  transition: transform 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* ---- the layer of lines, the selection box ---- */
+.dc-arrange-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 4;
+}
+.dc-marquee {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 1px solid var(--oc-primary);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--oc-primary) 8%, transparent);
+}
+.dc-guide {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  background: var(--oc-focus, var(--oc-primary));
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.dc-guide[data-shown='true'] {
+  opacity: 1;
+}
+.dc-guide[data-kind='distance'] {
+  background: var(--oc-warning);
+}
+.dc-distance {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 0 5px;
+  border-radius: 9999px;
+  background: var(--oc-warning);
+  color: var(--oc-bg);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---- the selection toolbar ---- */
+.dc-arrange-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  padding: var(--dc-s1);
+  border: 1px solid var(--oc-sdk-float-edge);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  font-size: 0.75rem;
+  pointer-events: auto;
+  transition: opacity 120ms ease-out;
+}
+.dc-arrange-bar[hidden] {
+  display: none;
+}
+.dc-arrange-bar .oc-sdk-btn {
+  height: 26px;
+}
+.dc-arrange-bar .oc-sdk-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+/* Out of the way while the boards move; back when they are dropped. */
+.dc-wall[data-arranging='true'] .dc-arrange-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+.dc-arrange-count {
+  padding: 0 var(--dc-s2);
+  color: var(--oc-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- label marks ---- */
+.dc-arrange-new {
+  background: color-mix(in srgb, var(--oc-muted) 16%, transparent);
+  color: var(--oc-muted);
+}
+.dc-arrange-tag {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-arrange-lock {
+  display: inline-flex;
+  align-items: center;
+  color: var(--oc-muted);
+}
+
+/* ---- the wall's Tidy up (full-screen toolbar) ---- */
+.dc-arrange-tidy {
+  flex: none;
+}
+
+/* ---- the minimap ---- */
+.dc-minimap {
+  position: absolute;
+  right: var(--dc-s3);
+  bottom: var(--dc-s3);
+  z-index: 3;
+  pointer-events: auto;
+}
+.dc-minimap[hidden] {
+  display: none;
+}
+.dc-minimap-map {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--oc-sdk-float-edge);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  box-shadow: var(--oc-sdk-float);
+  cursor: pointer;
+  touch-action: none;
+}
+.dc-minimap-map:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring), var(--oc-sdk-float);
+}
+.dc-minimap-block {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--oc-fg) 26%, transparent);
+}
+.dc-minimap-block[data-kind='note'] {
+  background: color-mix(in srgb, var(--oc-fg) 12%, transparent);
+}
+.dc-minimap-view {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 1.5px solid var(--oc-primary);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--oc-primary) 10%, transparent);
+  cursor: grab;
+}
+.dc-minimap-map[data-dragging='true'],
+.dc-minimap-map[data-dragging='true'] .dc-minimap-view {
+  cursor: grabbing;
+}
+.dc-minimap-hide {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.dc-minimap:hover .dc-minimap-hide,
+.dc-minimap-hide:focus-visible {
+  opacity: 1;
+}
+.dc-minimap-show {
+  box-shadow: var(--oc-sdk-float);
+}
+
+/* Fingers get 44 px targets. */
+@media (pointer: coarse) {
+  .dc-arrange-bar .oc-sdk-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .dc-minimap-hide {
+    opacity: 1;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .dc-minimap-show {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-wall[data-settling='true'] .dc-board,
+  .dc-wall[data-settling='true'] .dc-label,
+  .dc-guide,
+  .dc-arrange-bar,
+  .dc-minimap-hide {
+    transition: none;
+  }
+}
