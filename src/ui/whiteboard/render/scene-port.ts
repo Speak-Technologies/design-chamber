@@ -1,52 +1,33 @@
-// The renderer's view of the scene (WB AD-2): what one item draws, as primitives in board units, plus the geometry
-// the view hits and moves it by. The shared scene builder (`src/shared/board/scene/*`, WP-W1-A2) stands behind this
-// port; until it lands `fake-scene.ts` does. Text arrives already broken into lines and positioned (our own layout,
-// never the browser's), so the canvas only calls `fillText`: nothing agent-written becomes markup.
+// The renderer's view of the scene (WB AD-2): what one item draws, as the shared scene's primitives in board units,
+// plus the geometry the view hits and moves it by. `board-scene.ts` stands behind this port with the shared scene
+// builder (`src/shared/board/scene/*`). Text arrives already broken into lines and positioned (our own layout, never
+// the browser's), so the canvas only calls `fillText`: nothing agent-written becomes markup.
 
+import type { FaceId } from '../../../shared/board/fonts/faces.ts';
+import type { ScenePrim, SceneLook } from '../../../shared/board/scene/build.ts';
 import type { BoardItem, BoardPage } from '../../../shared/board/schema.ts';
 import type { Box, Frame } from '../../model/board/geometry.ts';
 import type { HitShape } from '../../model/board/view-items.ts';
 
-/** A CSS colour the scene resolved from the palette (content, not chrome). */
-export type Paint = string;
-
-export type PathCommand =
-  | readonly ['M', number, number]
-  | readonly ['L', number, number]
-  | readonly ['Q', number, number, number, number]
-  | readonly ['C', number, number, number, number, number, number]
-  | readonly ['Z'];
-
-export type Stroke = { paint: Paint; width: number; dash?: readonly number[] };
-
-export type TextLine = { text: string; x: number; y: number; w: number };
-
-export type ScenePrimitive =
-  | { kind: 'rect'; x: number; y: number; w: number; h: number; radius?: number; fill?: Paint; stroke?: Stroke; shadow?: boolean }
-  | { kind: 'ellipse'; x: number; y: number; w: number; h: number; fill?: Paint; stroke?: Stroke }
-  | { kind: 'path'; commands: readonly PathCommand[]; fill?: Paint; stroke?: Stroke; shadow?: boolean }
-  /**
-   * Lines of text, baseline at each line's `y`, `x` where the line starts (alignment already applied), `w` its width.
-   * `title` text stays readable when zoomed out (sections); other text turns into bars below 30% (AD-13).
-   */
-  | { kind: 'text'; lines: readonly TextLine[]; family: string; size: number; weight: number; italic: boolean; paint: Paint; title?: boolean }
-  /** A picture or anything not drawn yet: a tinted box with a short label. */
-  | { kind: 'placeholder'; x: number; y: number; w: number; h: number; label: string; fill: Paint; ink: Paint };
+export type { SceneLook, ScenePrim };
 
 export type ItemScene = {
   id: string;
+  type: string;
+  /** The box as drawn (a sticky that grew is taller than its stored `h`), turned about its centre by `rotation`. */
   frame: Frame;
+  /** The axis-aligned box around everything the item draws. */
   aabb: Box;
   hit: HitShape;
   /** Items a connector's ends attach to. */
-  ends?: readonly string[];
+  ends: readonly string[];
   locked: boolean;
+  /** The section or group that holds it, when that container is on the page. */
   parent: string | null;
-  prims: readonly ScenePrimitive[];
+  prims: readonly ScenePrim[];
+  /** Every font face the item's text uses: loaded before they are drawn with. */
+  faces: readonly FaceId[];
 };
-
-/** How the scene colours content: the palette's light or dark rendering (W-D5). */
-export type SceneLook = { mode: 'light' | 'dark' };
 
 export type SceneContext = {
   look: SceneLook;
@@ -54,11 +35,13 @@ export type SceneContext = {
   frameOf: (id: string) => Frame | undefined;
   /** The page's item ids, for checking a container or end exists. */
   has: (id: string) => boolean;
+  /** An item is being dragged: connectors take the cheap route (a simple elbow), the full one comes on drop (AD-17). */
+  live?: boolean;
 };
 
 export type ScenePort = {
-  /** Positions and sizes for items the file leaves out (AD-6); the rest keep their own. */
+  /** Positions and sizes for items the file leaves out (AD-6); the rest keep their own. Called once before a page is built. */
   place: (page: BoardPage) => ReadonlyMap<string, Box>;
-  /** One item's primitives and geometry. Must not depend on anything but its arguments. */
-  build: (item: BoardItem, placed: Box | undefined, ctx: SceneContext) => ItemScene;
+  /** One item's primitives and geometry; null for an item that draws nothing (a group, an item without a position). */
+  build: (item: BoardItem, placed: Box | undefined, ctx: SceneContext) => ItemScene | null;
 };

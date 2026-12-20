@@ -6,7 +6,11 @@
 // `createBoardView` returns the `BoardView` port (board-view-types.ts). It writes nothing: a finished gesture leaves
 // as operations through `onOps`, and the doc's next page comes back through `setPage`.
 
+import { lookFor } from '../../../shared/board/scene/look.ts';
+import type { FaceId } from '../../../shared/board/fonts/faces.ts';
 import type { BoardConnectorEnd, BoardGrid, BoardItem, BoardPage } from '../../../shared/board/schema.ts';
+import { ROUTE_OBSTACLE_GROWTH, ROUTE_STUB } from '../../../shared/board/route.ts';
+import { createGridIndex } from '../../../shared/board/spatial.ts';
 import {
   BOARD_DEFAULT_CAMERA,
   BOARD_ZOOM_STEP,
@@ -28,9 +32,9 @@ import {
 } from '../../model/board/camera.ts';
 import { commitFromNudge } from '../../model/board/nudge.ts';
 import { opsForCommit } from '../../model/board/commit-ops.ts';
-import { boxContains, frameAabb, growBox, unionBox, type Box, type Frame, type Point } from '../../model/board/geometry.ts';
+import { boxContains, boxesTouch, frameAabb, growBox, unionBox, type Box, type Frame, type Point } from '../../model/board/geometry.ts';
 import { GESTURE_SETTLE_MS } from '../../model/board/gesture.ts';
-import { createLocalGridIndex, type SpatialIndex } from '../../model/board/grid-index.ts';
+import type { SpatialIndex } from '../../model/board/grid-index.ts';
 import { hitTest as hitAt } from '../../model/board/hit.ts';
 import type { BoardKeyAction } from '../../model/board/keys.ts';
 import type { HandleId } from '../../model/board/transform.ts';
@@ -41,9 +45,10 @@ import { buildItemTable, withDescendants, type ItemTable, type ViewItem } from '
 import { createBoardKeys } from '../input/key-input.ts';
 import { createBoardInput, type InputPointer } from '../input/pointer-input.ts';
 import type { BoardPointer, BoardTool, BoardView, BoardViewOptions, BoardViewStats } from './board-view-types.ts';
+import { createBoardScene, groupScene } from './board-scene.ts';
+import { ensureFaces } from './board-fonts.ts';
 import { drawItem } from './canvas-backend.ts';
 import { readChromeTheme, sameTheme, type ChromeTheme } from './chrome-theme.ts';
-import { createFakeScene } from './fake-scene.ts';
 import { drawGrid, GRID_STEP } from './grid.ts';
 import { drawOverlay } from './overlay.ts';
 import type { ItemScene, SceneContext, SceneLook } from './scene-port.ts';
@@ -60,6 +65,20 @@ const DUPLICATE_OFFSET = 24;
 const STATS_KEEP = 600;
 /** Board units added around an item's box when finding what a tile draws (shadows reach past the box). */
 const DRAW_MARGIN = 16;
+/**
+ * An elbow connector is routed again when an item that changed (where it was or where it is now) lies this close to
+ * its line: an item the route went around is the one that left a detour, and one that lands on it is the one that
+ * blocks it. The router keeps items this far clear of a line (route.ts `ROUTE_OBSTACLE_GROWTH`, `ROUTE_STUB`).
+ */
+const ROUTE_NEAR = ROUTE_OBSTACLE_GROWTH + ROUTE_STUB;
+/** Time one page rebuild may spend finding elbow routes; the rest are drawn as simple elbows and routed right after (AD-17). */
+const ROUTE_BUDGET_MS = 8;
+/** A change to more items than this (a big drag landing) routes none of its elbows in the rebuild: the frame that shows the move comes first. */
+const ROUTE_BULK = 100;
+/** Time one slice of that later routing may take, so the frames in between stay on time. */
+const ROUTE_SLICE_MS = 4;
+/** The wait before the first slice, so the frame that shows a change, and what the user does next, come first. */
+const ROUTE_DELAY_MS = 250;
 /** A dirty box that means "redraw every tile". */
 const EVERYWHERE: Box = Object.freeze({ x: -Infinity, y: -Infinity, w: Infinity, h: Infinity });
 
@@ -68,7 +87,7 @@ const easeOut = (t: number): number => 1 - (1 - t) ** 3;
 export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {}): BoardView => {
   const doc = host.ownerDocument;
   const win = doc.defaultView ?? window;
-  const scene = options.scene ?? createFakeScene();
+  const scene = options.scene ?? createBoardScene();
 
   // ---- DOM ----
   const element = doc.createElement('div');
@@ -96,7 +115,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   let sourceOf = new Map<string, BoardItem>();
   let placedOf = new Map<string, Box>();
   let table: ItemTable = buildItemTable([]);
-  const index: SpatialIndex = createLocalGridIndex();
+  const index: SpatialIndex = createGridIndex();
   let selection: Selection = EMPTY_SELECTION;
   let camera: Camera = { ...BOARD_DEFAULT_CAMERA };
   const cameras = new Map<string, Camera>();
@@ -107,11 +126,14 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
   let anim: { from: Camera; to: Camera; start: number } | null = null;
   let theme: ChromeTheme = readChromeTheme(doc.documentElement, win);
-  let look: SceneLook = { mode: theme.mode };
+  let look: SceneLook = lookFor(theme.mode);
   let editing: string | null = null;
   let tool: BoardTool | 'select' | 'hand' = 'select';
   let hoverId: string | null = null;
   let hoverHandle: HandleId | null = null;
+  /** Elbow connectors drawn as a simple elbow for now: their full route is found in the slices after a rebuild. */
+  const unrouted = new Set<string>();
+  let routeTimer: ReturnType<typeof setTimeout> | null = null;
   let toolPointer: number | null = null;
   let toolOwner: 'select' | 'hook' | null = null;
   let coarse = typeof win.matchMedia === 'function' && win.matchMedia('(pointer: coarse)').matches && !win.matchMedia('(any-pointer: fine)').matches;
@@ -144,7 +166,10 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     look,
     frameOf: (id) => frameOverride?.get(id) ?? scenes.get(id)?.frame,
     has: (id) => raw.has(id),
+    // A preview (an item being dragged) draws its connectors the cheap way.
+    ...(frameOverride !== undefined ? { live: true } : {}),
   });
+  const drawOptions = (scale: number, shadows: boolean, skipText: boolean) => ({ scale, shadows, skipText, picture: look.placeholder });
 
   const viewItemOf = (s: ItemScene, z: number, type: string): ViewItem => ({ id: s.id, type, frame: s.frame, aabb: s.aabb, z, locked: s.locked, parent: s.parent, hit: s.hit, ends: s.ends });
 
@@ -165,7 +190,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       }
       list.sort((a, b) => a.z - b.z);
       const shadows = scale >= 0.3 * dpr;
-      for (const { s } of list) drawItem(ctx, s, { scale, shadows, skipText: s.id === editing });
+      for (const { s } of list) drawItem(ctx, s, drawOptions(scale, shadows, s.id === editing));
     },
   });
 
@@ -186,32 +211,82 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     for (const item of next.items) if (!nextRaw.has(item.id)) nextRaw.set(item.id, item);
     raw = nextRaw;
     const changed = new Set<string>();
+    /** Where items that changed were and are: an elbow connector near one is routed again (it goes around items). */
+    const moved: Box[] = [];
+    const faces = new Set<FaceId>();
+    let routeSpent = 0;
     const nextScenes = new Map<string, ItemScene>();
     const nextSource = new Map<string, BoardItem>();
+    // One context for the whole rebuild (a connector looks its ends up in the scenes built so far).
+    const full: SceneContext = { ...sceneCtx(), frameOf: (id) => nextScenes.get(id)?.frame };
+    const cheap: SceneContext = { ...full, live: true };
     // Everything but connectors first, so connectors find their ends' new frames.
     const build = (item: BoardItem): void => {
       const before = scenes.get(item.id);
       const box = placed.get(item.id);
       const prevBox = placedOf.get(item.id);
       const sameBox = box === prevBox || (box !== undefined && prevBox !== undefined && box.x === prevBox.x && box.y === prevBox.y && box.w === prevBox.w && box.h === prevBox.h);
-      // A connector redraws when an end item changed, appeared or went away.
-      const endsChanged = item.type === 'connector' && endIds(item).some((end) => changed.has(end) || scenes.has(end) !== nextRaw.has(end));
-      if (!all && before && sourceOf.get(item.id) === item && sameBox && !endsChanged) {
+      const connector = item.type === 'connector';
+      // A connector redraws when an end item changed, appeared or went away, or an item moved near an elbow's way.
+      const endsChanged = connector && endIds(item).some((end) => changed.has(end) || scenes.has(end) !== nextScenes.has(end));
+      const near = connector && before !== undefined && moved.length > 0 && (item as BoardItem & { route?: unknown }).route === 'elbow' ? growBox(before.aabb, ROUTE_NEAR) : null;
+      const crowded = near !== null && moved.some((b) => boxesTouch(near, b));
+      if (!all && before && sourceOf.get(item.id) === item && sameBox && !endsChanged && !crowded && !unrouted.has(item.id)) {
         nextScenes.set(item.id, before);
       } else {
-        const s = scene.build(item, box, { ...sceneCtx(), frameOf: (id) => nextScenes.get(id)?.frame ?? scenes.get(id)?.frame });
-        nextScenes.set(item.id, s);
+        // Finding an elbow's way is the one costly part of a scene: past the budget the rest wait (AD-17).
+        const elbow = connector && (item as BoardItem & { route?: unknown }).route === 'elbow';
+        const late = elbow && (routeSpent > ROUTE_BUDGET_MS || (before !== undefined && changed.size > ROUTE_BULK));
+        const began = elbow && !late ? now() : 0;
+        const s = scene.build(item, box, late ? cheap : full);
+        if (elbow && !late) routeSpent += now() - began;
+        if (late) unrouted.add(item.id);
+        else unrouted.delete(item.id);
+        if (s) {
+          nextScenes.set(item.id, s);
+          for (const face of s.faces) faces.add(face);
+        }
         changed.add(item.id);
         if (before) dirty.push(before.aabb);
-        dirty.push(s.aabb);
+        if (s) dirty.push(s.aabb);
+        if (!connector) {
+          if (before) moved.push(before.aabb);
+          if (s) moved.push(s.aabb);
+        }
       }
       nextSource.set(item.id, item);
     };
-    for (const item of nextRaw.values()) if (item.type !== 'connector') build(item);
+    for (const item of nextRaw.values()) if (item.type !== 'connector' && item.type !== 'group') build(item);
     for (const item of nextRaw.values()) if (item.type === 'connector') build(item);
+    // A group draws nothing: its frame is the box around its members, so it follows them on every page.
+    const groups = [...nextRaw.values()].filter((item) => item.type === 'group');
+    if (groups.length > 0) {
+      const kids = new Map<string, BoardItem[]>();
+      for (const item of nextRaw.values()) {
+        if (typeof item.in !== 'string') continue;
+        const list = kids.get(item.in);
+        if (list) list.push(item);
+        else kids.set(item.in, [item]);
+      }
+      const seen = new Set<string>();
+      const groupOf = (group: BoardItem): ItemScene | null => {
+        if (seen.has(group.id)) return nextScenes.get(group.id) ?? null;
+        // Marked first, so a loop of groups ends.
+        seen.add(group.id);
+        const members: ItemScene[] = [];
+        for (const kid of kids.get(group.id) ?? []) {
+          const s = kid.type === 'group' ? groupOf(kid) : nextScenes.get(kid.id);
+          if (s) members.push(s);
+        }
+        const s = groupScene(group, members);
+        if (s) nextScenes.set(group.id, s);
+        return s;
+      };
+      for (const group of groups) groupOf(group);
+    }
     for (const [id, s] of scenes) {
-      if (nextRaw.has(id)) continue;
-      dirty.push(s.aabb);
+      if (nextScenes.has(id)) continue;
+      if (s.type !== 'group') dirty.push(s.aabb);
       index.remove(id);
     }
     // Order: if the relative order of items that stayed changed (a z operation), everything redraws.
@@ -226,9 +301,44 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       const s = scenes.get(id);
       if (s) index.set(id, s.aabb);
     }
+    for (const group of groups) {
+      const s = scenes.get(group.id);
+      if (s) index.set(group.id, s.aabb);
+    }
+    ensureFaces(doc, faces);
     reindex();
     if (reordered) dirty.push(EVERYWHERE);
+    for (const id of unrouted) if (!nextRaw.has(id)) unrouted.delete(id);
+    if (unrouted.size > 0) routeSoon(ROUTE_DELAY_MS);
     return dirty;
+  };
+
+  /** Route the elbows a rebuild left simple, a few at a time, redrawing only the tiles under each. */
+  const routeSoon = (delay = 0): void => {
+    if (routeTimer !== null || disposed) return;
+    routeTimer = setTimeout(() => {
+      routeTimer = null;
+      if (disposed || page === null) return;
+      const began = now();
+      const boxes: Box[] = [];
+      for (const id of [...unrouted]) {
+        if (now() - began > ROUTE_SLICE_MS) break;
+        unrouted.delete(id);
+        const item = raw.get(id);
+        const before = scenes.get(id);
+        if (!item || !before) continue;
+        const s = scene.build(item, placedOf.get(id), { ...sceneCtx(), frameOf: (end) => scenes.get(end)?.frame });
+        if (!s) continue;
+        scenes.set(id, s);
+        index.set(id, s.aabb);
+        boxes.push(before.aabb, s.aabb);
+      }
+      if (boxes.length > 0) {
+        reindex();
+        invalidate(boxes);
+      }
+      if (unrouted.size > 0) routeSoon();
+    }, delay);
   };
 
   const endIds = (item: BoardItem): string[] => {
@@ -401,7 +511,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
           activeCtx.translate(offset.dx, offset.dy);
           if (preview.duplicate) activeCtx.globalAlpha = 0.85;
         }
-        drawItem(activeCtx, s, { scale: k, shadows: false, skipText: id === editing });
+        drawItem(activeCtx, s, drawOptions(k, false, id === editing));
         if (offset) activeCtx.restore();
       }
     }
@@ -510,10 +620,12 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         if (item.type === 'connector') {
           // A connector moves by its free ends.
           const moved = offset ? shiftConnector(item, offset.dx, offset.dy) : item;
-          nextScenes.set(id, scene.build(moved, placedOf.get(id), sceneCtx(preview.frames)));
+          const built = scene.build(moved, placedOf.get(id), sceneCtx(preview.frames));
+          if (built) nextScenes.set(id, built);
         } else if (!pureMove) {
           const copy = { ...item, x: f.x, y: f.y, w: f.w, h: f.h, rotation: f.rotation };
-          nextScenes.set(id, scene.build(copy, undefined, sceneCtx(preview.frames)));
+          const built = scene.build(copy, undefined, sceneCtx(preview.frames));
+          if (built) nextScenes.set(id, built);
         }
       }
       // Connectors attached to anything moving follow it live.
@@ -524,7 +636,8 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
             const item = raw.get(c);
             if (!item) continue;
             nextHidden.add(c);
-            nextScenes.set(c, scene.build(item, placedOf.get(c), sceneCtx(preview.frames)));
+            const built = scene.build(item, placedOf.get(c), sceneCtx(preview.frames));
+            if (built) nextScenes.set(c, built);
           }
         }
       }
@@ -874,8 +987,9 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     const modeChanged = next.mode !== theme.mode;
     theme = next;
     if (modeChanged) {
-      look = { mode: theme.mode };
+      look = lookFor(theme.mode);
       if (page) rebuild(page, true);
+      options.onSchemeChange?.(theme.mode);
     }
     // Tiles hold the background and grid colours too.
     tiles.invalidateAll();
@@ -889,8 +1003,8 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   const resizeObserver = new ResizeObserver(() => resize());
   resizeObserver.observe(element);
   const fonts = doc.fonts;
+  // A face arrived: the layout was measured from the font tables, so only the pixels change.
   const onFonts = (): void => {
-    if (page) rebuild(page, true);
     tiles.invalidateAll();
     markBase();
     markOverlay();
@@ -920,6 +1034,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         scenes = new Map();
         sourceOf = new Map();
         placedOf = new Map();
+        unrouted.clear();
         page = null;
         hoverId = null;
         selection = EMPTY_SELECTION;
@@ -976,6 +1091,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       if (on && toolOwner !== null) input.cancelAll();
       markOverlay();
     },
+    scheme: () => theme.mode,
     item: (id) => raw.get(id),
     itemFrame: (id) => scenes.get(id)?.frame,
     hitTest: (screen) => hitAt(table, index, toWorld(camera, screen), { scale: camera.scale }),
@@ -1005,6 +1121,9 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       raf = 0;
       if (settleTimer !== null) clearTimeout(settleTimer);
       if (holdPreview !== null) clearTimeout(holdPreview);
+      if (routeTimer !== null) clearTimeout(routeTimer);
+      routeTimer = null;
+      unrouted.clear();
       settleTimer = null;
       holdPreview = null;
       input.dispose();

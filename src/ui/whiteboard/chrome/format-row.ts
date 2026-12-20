@@ -123,7 +123,13 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     update: (next) => {
       // Rebuild only when something the row shows changed: a camera or zoom update must not close an open menu.
       const before = signature(state);
+      const paletteBefore = paletteKey(state);
       state = next;
+      // An open colour list would keep the other rendering's swatches.
+      if (paletteKey(next) !== paletteBefore) {
+        popover?.close(false);
+        popover = null;
+      }
       if (signature(next) !== before) render();
     },
     dispose: () => {
@@ -136,4 +142,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
 
 /** What the row draws from: the selected items' formatting, the palettes and whether editing is on. */
 const signature = (state: ChromeState): string =>
-  JSON.stringify([effectiveMode(state), state.selection.items.map((item) => [item.id, item.type, item.lock, item.color, item.size, item.textSize, item.font, item.align, item.type === 'connector' ? item.line : null]), state.palettes.block.length, state.palettes.ink.length]);
+  JSON.stringify([effectiveMode(state), state.selection.items.map((item) => [item.id, item.type, item.lock, item.color, item.size, item.textSize, item.font, item.align, item.type === 'connector' ? item.line : null]), paletteKey(state)]);
+
+/** The swatches' names and colours: a light or dark switch changes the colours, so the row draws again. */
+const paletteKey = (state: ChromeState): string => [...state.palettes.block, ...state.palettes.ink].map((swatch) => `${swatch.name}:${swatch.css}`).join(',');

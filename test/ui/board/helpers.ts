@@ -2,7 +2,8 @@
 
 import type { Frame, Point } from '../../../src/ui/model/board/geometry.ts';
 import { frameAabb } from '../../../src/ui/model/board/geometry.ts';
-import { createLocalGridIndex, type SpatialIndex } from '../../../src/ui/model/board/grid-index.ts';
+import { createGridIndex } from '../../../src/shared/board/spatial.ts';
+import type { SpatialIndex } from '../../../src/ui/model/board/grid-index.ts';
 import { buildItemTable, type HitShape, type ItemTable, type ViewItem } from '../../../src/ui/model/board/view-items.ts';
 
 type ItemSpec = Partial<Omit<ViewItem, 'frame' | 'id'>> & { id: string; x?: number; y?: number; w?: number; h?: number; rotation?: number };
@@ -33,7 +34,7 @@ export const line = (id: string, points: Point[], ends: string[] = [], width = 2
 export const board = (items: ViewItem[]): { table: ItemTable; index: SpatialIndex } => {
   const withZ = items.map((it, z) => ({ ...it, z }));
   const table = buildItemTable(withZ);
-  const index = createLocalGridIndex();
+  const index = createGridIndex();
   for (const it of withZ) index.set(it.id, it.aabb);
   return { table, index };
 };

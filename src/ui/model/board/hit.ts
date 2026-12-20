@@ -14,6 +14,7 @@ export type HitResult = { id: string; part: HitPart };
 /** Where `p` (board units) falls on one item, or null. `slack` is the line tolerance in board units. */
 export const hitItem = (item: ViewItem, p: Point, slack: number): HitPart | null => {
   const shape = item.hit;
+  if (shape.kind === 'none') return null;
   if (shape.kind === 'line') return polylineDistance(p, shape.points) <= slack + shape.width / 2 ? 'line' : null;
   if (shape.kind === 'section') {
     if (boxHasPoint(shape.title, p)) return 'title';

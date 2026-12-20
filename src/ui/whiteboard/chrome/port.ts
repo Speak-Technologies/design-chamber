@@ -8,6 +8,7 @@
 
 import type { TypedComment } from '../../../shared/artifact-types.ts';
 import type { BoardFont, BoardId, BoardItem, BoardOp } from '../../../shared/board/schema.ts';
+import { palettesFor } from './palettes.ts';
 
 /** Where the board is drawn: the full-screen page, the rail (320 to 480 px) or the phone. */
 export type BoardLayout = 'page' | 'rail' | 'phone';
@@ -135,4 +136,5 @@ export type PinHost = {
   scale: () => number;
 };
 
-export const DEFAULT_PALETTES: Palettes = { block: [], ink: [] };
+/** What a fresh chrome shows until the editor says which rendering the board is in (`palettesFor(view.scheme())`). */
+export const DEFAULT_PALETTES: Palettes = palettesFor('light');

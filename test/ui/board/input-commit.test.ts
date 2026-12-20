@@ -8,7 +8,6 @@ import { boardKeyAction, isMacPlatform, type BoardKeyInput } from '../../../src/
 import { commitFromNudge } from '../../../src/ui/model/board/nudge.ts';
 import { EMPTY_SELECTION, type Selection } from '../../../src/ui/model/board/select.ts';
 import { createSelectTool, type SelectCommit, type SelectEffect, type ToolPointer } from '../../../src/ui/model/board/select-tool.ts';
-import { createFakeScene, layoutLines, plainText } from '../../../src/ui/whiteboard/render/fake-scene.ts';
 import { board, item, line } from './helpers.ts';
 
 const key = (over: Partial<BoardKeyInput>): BoardKeyInput => ({ key: '', code: '', shift: false, ctrl: false, meta: false, alt: false, typing: false, composing: false, mac: false, ...over });
@@ -226,31 +225,5 @@ describe('board operations from gestures (AD-7)', () => {
     assert.deepEqual(opsForCommit({ commit: resize, table, raw }), [{ op: 'set', id: 't', props: { w: 160, h: 40, width: 'fixed' } }]);
     const turn: SelectCommit = { kind: 'rotate', frames: new Map([['t', { x: 600, y: 0, w: 100, h: 40, rotation: 0 }]]), starts: new Map([['t', { x: 600, y: 0, w: 100, h: 40, rotation: 30 }]]), delta: null };
     assert.deepEqual(opsForCommit({ commit: turn, table, raw }), [{ op: 'set', id: 't', props: { rotation: null } }]);
-  });
-});
-
-describe('the stand-in scene with hostile text', () => {
-  const HOSTILE = '<img src=x onerror="window.__pwned=1"><script>alert(1)</script>';
-
-  test('markup is kept as plain text to draw, never parsed', () => {
-    const scene = createFakeScene();
-    const built = scene.build({ id: 's', type: 'sticky', x: 0, y: 0, w: 240, h: 240, text: HOSTILE } as BoardItem, undefined, { look: { mode: 'light' }, frameOf: () => undefined, has: () => false });
-    const text = built.prims.filter((p) => p.kind === 'text').flatMap((p) => (p.kind === 'text' ? p.lines.map((l) => l.text) : []));
-    assert.ok(text.join(' ').includes('<img'));
-    assert.ok(text.join(' ').includes('<script>'));
-  });
-
-  test('a 100 KB string lays out quickly and only what fits', () => {
-    const long = 'A very long sticky text that keeps going '.repeat(2600);
-    const started = performance.now();
-    const out = layoutLines(long, 16, 200, 12);
-    const spent = performance.now() - started;
-    assert.equal(out.lines.length, 12);
-    assert.equal(out.clipped, true);
-    assert.ok(spent < 50, `${spent} ms`);
-  });
-
-  test('direction overrides are taken out of text to draw', () => {
-    assert.equal(plainText('Safe\u202etxt.exe'), 'Safetxt.exe');
   });
 });

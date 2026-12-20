@@ -2,7 +2,8 @@
 // the panel or page guest, and plays the editor's part with a small fake: pages, an undo stack of snapshots, formatting
 // operations, notices and comments. Exposed as `window.__wbc` for the scenario. Not shipped: the scenario bundles it.
 //
-// What is real here: the board view (E1), the chrome (toolbar, formatting row, page strip, controls, notices, pins,
+// What is real here: the board view (E1) with its real scene and the palette from look.ts, the chrome (toolbar,
+// formatting row, page strip, controls, notices, pins,
 // empty hint, loading veil), the accessibility tree and the view adapter (zoom, fit, Select, Hand). What is fake: the
 // doc (no sync, no service), the other tools (a pick only moves the pressed mark), and every notice's outcome.
 
@@ -10,7 +11,8 @@ import type { TypedComment } from '../../../src/shared/artifact-types.ts';
 import type { BoardItem, BoardOp, BoardPage } from '../../../src/shared/board/schema.ts';
 import { mountA11yTree, type A11yTree } from '../../../src/ui/whiteboard/a11y-tree.ts';
 import { initialChromeState, mountBoardChrome, type BoardChrome } from '../../../src/ui/whiteboard/chrome/chrome.ts';
-import type { BoardLayout, ChromeActions, ChromeMode, ChromeNotice, ChromeState, Palettes, ToolId } from '../../../src/ui/whiteboard/chrome/port.ts';
+import { palettesFor } from '../../../src/ui/whiteboard/chrome/palettes.ts';
+import type { BoardLayout, ChromeActions, ChromeMode, ChromeNotice, ChromeState, ToolId } from '../../../src/ui/whiteboard/chrome/port.ts';
 import { viewActions, viewPinHost } from '../../../src/ui/whiteboard/chrome/view-adapter.ts';
 import { createBoardView } from '../../../src/ui/whiteboard/render/board-surface.ts';
 import type { BoardView } from '../../../src/ui/whiteboard/render/board-view-types.ts';
@@ -18,31 +20,6 @@ import { comment, hostilePageOf, HOSTILE_STRINGS } from './chrome-fixtures.ts';
 import { demoPage } from './fixtures.ts';
 
 const win = window as Window & { __wbc?: Harness };
-
-// The palette's two renderings, as content colours (the scene's own palette replaces these when it lands).
-const BLOCK: Array<[string, string, string, string]> = [
-  ['yellow', 'Yellow', '#ffe58a', '#6e5a12'],
-  ['orange', 'Orange', '#ffc48a', '#7a4410'],
-  ['pink', 'Pink', '#ffb3cf', '#7a2a4c'],
-  ['green', 'Green', '#b6e8a6', '#2f5f23'],
-  ['blue', 'Blue', '#a9d1ff', '#1f4d80'],
-  ['purple', 'Purple', '#d2b8ff', '#4a2f80'],
-  ['gray', 'Gray', '#d4d4d8', '#4a4a52'],
-  ['white', 'White', '#ffffff', '#2b2b30'],
-];
-const INK: Array<[string, string, string, string]> = [
-  ['ink', 'Ink', '#1f1f23', '#ececf1'],
-  ['terracotta', 'Terracotta', '#b5472d', '#e8876b'],
-  ['blue', 'Blue', '#1f5fbf', '#7fb0ff'],
-  ['green', 'Green', '#2a7a3b', '#7fd18f'],
-  ['purple', 'Purple', '#6a3fc0', '#b79bff'],
-  ['white', 'White', '#ffffff', '#ffffff'],
-];
-
-const palettes = (dark: boolean): Palettes => ({
-  block: BLOCK.map(([name, label, light, night]) => ({ name, label, css: dark ? night : light })),
-  ink: INK.map(([name, label, light, night]) => ({ name, label, css: dark ? night : light })),
-});
 
 type Log = { calls: Array<{ name: string; args: unknown[] }> };
 
@@ -97,7 +74,6 @@ const harness: Harness = {
     harness.unmount();
     harness.log = { calls: [] };
     const doc = document;
-    const dark = getComputedStyle(doc.documentElement).colorScheme.includes('dark');
     host = doc.createElement('div');
     host.className = 'dc-app dc-wb-view dc-wb-harness';
     host.style.cssText = 'position:fixed;inset:0;z-index:10;display:flex;background:var(--oc-bg)';
@@ -139,6 +115,8 @@ const harness: Harness = {
       onOps: (ops) => commit(applySet(page, ops)),
       onDelete: (ids) => commit({ ...page, items: page.items.filter((item) => !ids.includes(item.id)) }),
       onSelectionChange: () => syncSelection(),
+      // The colour picker follows the board's palette: a theme switch gives it the other rendering.
+      onSchemeChange: (scheme) => chrome.update({ palettes: palettesFor(scheme) }),
       onCameraChange: (camera) => {
         chrome.update({ zoom: camera.scale });
         chrome.refreshPins();
@@ -248,7 +226,7 @@ const harness: Harness = {
         ...initialChromeState(layout, mode),
         pages: [...pages],
         pageId: pages[0]?.id ?? null,
-        palettes: palettes(dark),
+        palettes: palettesFor(view.scheme()),
         comments: COMMENTS(page.id),
         empty: page.items.length === 0,
         loading,

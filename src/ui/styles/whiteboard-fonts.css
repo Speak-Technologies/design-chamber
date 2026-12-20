@@ -1,0 +1,133 @@
+/* The whiteboard's bundled faces (WB AD-2): one rule per face of src/shared/board/fonts/faces.ts, the files copied to
+   dist/panel/fonts/ by the build. The families are our own names, so an installed font of the same name never stands in
+   for the bundled one (its metrics are what text layout measured). The reference is static CSS, so the host's relay
+   inlines the files; in a direct frame each file is fetched when the board first draws text in that face
+   (render/board-fonts.ts asks for it). test/ui/board/board-scene.test.ts keeps this file and faces.ts in step. */
+
+@font-face {
+  font-family: "DC Board Sans";
+  src: url("fonts/inter/Inter-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "DC Board Sans";
+  src: url("fonts/inter/Inter-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "DC Board Sans";
+  src: url("fonts/inter/Inter-Italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "DC Board Sans";
+  src: url("fonts/inter/Inter-BoldItalic.woff2") format("woff2");
+  font-weight: 700;
+  font-style: italic;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "DC Board Serif";
+  src: url("fonts/source-serif-4/SourceSerif4-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "DC Board Serif";
+  src: url("fonts/source-serif-4/SourceSerif4-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "DC Board Serif";
+  src: url("fonts/source-serif-4/SourceSerif4-Italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "DC Board Serif";
+  src: url("fonts/source-serif-4/SourceSerif4-BoldItalic.woff2") format("woff2");
+  font-weight: 700;
+  font-style: italic;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "DC Board Mono";
+  src: url("fonts/jetbrains-mono/JetBrainsMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "DC Board Mono";
+  src: url("fonts/jetbrains-mono/JetBrainsMono-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "DC Board Mono";
+  src: url("fonts/jetbrains-mono/JetBrainsMono-Italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "DC Board Mono";
+  src: url("fonts/jetbrains-mono/JetBrainsMono-BoldItalic.woff2") format("woff2");
+  font-weight: 700;
+  font-style: italic;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "DC Board Hand";
+  src: url("fonts/shantell-sans/ShantellSans-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "DC Board Hand";
+  src: url("fonts/shantell-sans/ShantellSans-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "DC Board Hand";
+  src: url("fonts/shantell-sans/ShantellSans-Italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "DC Board Hand";
+  src: url("fonts/shantell-sans/ShantellSans-BoldItalic.woff2") format("woff2");
+  font-weight: 700;
+  font-style: italic;
+  font-display: block;
+}

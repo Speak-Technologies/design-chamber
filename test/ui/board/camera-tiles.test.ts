@@ -15,7 +15,6 @@ import {
   visibleWorld,
   zoomLabel,
 } from '../../../src/ui/model/board/camera.ts';
-import { createLocalGridIndex, GRID_OVERSIZE_CELLS, GRID_CELL } from '../../../src/ui/model/board/grid-index.ts';
 import {
   BASE_ROOM,
   baseCanvasSize,
@@ -88,35 +87,6 @@ describe('board camera', () => {
   test('the zoom label is a whole percent', () => {
     assert.equal(zoomLabel(0.456), '46%');
     assert.equal(zoomLabel(100), `${BOARD_CAMERA_SCALE_MAX * 100}%`);
-  });
-});
-
-describe('board spatial index (stand-in for the shared one)', () => {
-  test('a query returns what touches the box, once each', () => {
-    const index = createLocalGridIndex();
-    index.set('a', { x: 0, y: 0, w: 100, h: 100 });
-    index.set('b', { x: 2000, y: 2000, w: 100, h: 100 });
-    index.set('wide', { x: -400, y: 0, w: GRID_CELL * 3, h: 100 });
-    assert.deepEqual(index.query({ x: 50, y: 50, w: 10, h: 10 }).sort(), ['a', 'wide']);
-    assert.deepEqual(index.query({ x: 1990, y: 1990, w: 20, h: 20 }), ['b']);
-    index.set('a', { x: 5000, y: 5000, w: 10, h: 10 });
-    assert.deepEqual(index.query({ x: 50, y: 50, w: 10, h: 10 }), ['wide']);
-    index.remove('wide');
-    assert.deepEqual(index.query({ x: 50, y: 50, w: 10, h: 10 }), []);
-  });
-
-  test('an item over too many cells sits in the oversize list and is still found', () => {
-    const index = createLocalGridIndex();
-    const side = GRID_CELL * (Math.sqrt(GRID_OVERSIZE_CELLS) + 2);
-    index.set('huge', { x: 0, y: 0, w: side, h: side });
-    assert.deepEqual(index.query({ x: side / 2, y: side / 2, w: 1, h: 1 }), ['huge']);
-    assert.deepEqual(index.query({ x: side + 10, y: 0, w: 1, h: 1 }), []);
-  });
-
-  test('a box that is not finite is not filed', () => {
-    const index = createLocalGridIndex();
-    index.set('bad', { x: Number.NaN, y: 0, w: 10, h: 10 });
-    assert.equal(index.size(), 0);
   });
 });
 

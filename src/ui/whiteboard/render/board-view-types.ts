@@ -62,10 +62,12 @@ export type BoardViewCallbacks = {
   onActivate?: (id: string, world: Point) => void;
   /** Right click, or a touch long press. */
   onContextMenu?: (at: { screen: Point; world: Point; id: string | null }) => void;
+  /** The host's theme went light or dark: the board redrew in the other rendering of its palette (the colour picker follows). */
+  onSchemeChange?: (scheme: 'light' | 'dark') => void;
 };
 
 export type BoardViewOptions = BoardViewCallbacks & {
-  /** The scene behind the canvas; the stand-in until the shared scene lands. */
+  /** The scene behind the canvas (default: the shared scene, `board-scene.ts`); a test may give another. */
   scene?: ScenePort;
 };
 
@@ -102,6 +104,8 @@ export type BoardView = {
   /** The item whose text editor is open: the canvas leaves its text out. */
   setEditing: (id: string | null) => void;
   setReadOnly: (readOnly: boolean) => void;
+  /** Which rendering of the palette the board is drawn in now (follows the host theme). */
+  scheme: () => 'light' | 'dark';
   item: (id: string) => BoardItem | undefined;
   itemFrame: (id: string) => Frame | undefined;
   hitTest: (screen: Point) => HitResult | null;

@@ -12,7 +12,9 @@ export type HitShape =
   /** A connector or a stroke: board-unit points and the drawn width. */
   | { kind: 'line'; points: readonly Point[]; width: number }
   /** A section: the title strip above the box is its handle; the inside is hit only where nothing else is. */
-  | { kind: 'section'; title: Box };
+  | { kind: 'section'; title: Box }
+  /** A group: it draws nothing, so a click never lands on it (its members are hit and the group stands for them). */
+  | { kind: 'none' };
 
 export type ViewItem = {
   id: string;
