@@ -4,11 +4,14 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { buildItem, buildScene, frameOf, itemTextBox, rotatedBounds, spanDecorations, type ItemContext, type SceneItem, type ScenePrim } from '../../../src/shared/board/scene/build.ts';
+import { SHAPE_TEXT_LAYOUTS_MAX, buildItem, buildScene, frameOf, itemTextBox, rotatedBounds, spanDecorations, type ItemContext, type SceneItem, type ScenePrim } from '../../../src/shared/board/scene/build.ts';
 import { SHAPE_KINDS, commandsBounds, headPath, pointAlong, shapePath, shapeTextBox } from '../../../src/shared/board/scene/shapes.ts';
 import { defaultSize } from '../../../src/shared/board/placement.ts';
 import { lookFor } from '../../../src/shared/board/scene/look.ts';
 import type { BoardItem } from '../../../src/shared/board/schema.ts';
+import { layoutStats, type TextLayout } from '../../../src/shared/board/fonts/layout.ts';
+import { BOARD_ITEM_SIDE_MAX, BOARD_ITEM_SIDE_MIN, BOARD_TEXT_MAX } from '../../../src/shared/limits.ts';
+
 import { TEST_LOOK, boardOf } from './scene-fixtures.ts';
 
 const CTX: ItemContext = { look: TEST_LOOK, frameOf: () => undefined };
@@ -235,6 +238,81 @@ describe('items', () => {
     assert.equal(spanDecorations(link, line.baseline)[0]?.y, line.baseline + 1.6);
     const bar = spanDecorations(strike, line.baseline)[0];
     assert.ok(bar !== undefined && bar.y < line.baseline && bar.y > line.baseline - 16);
+  });
+});
+
+describe('the work to fit text is bounded (10,000 characters, a side of 200,000)', () => {
+  const look = lookFor('light');
+  const long = 'word '.repeat(BOARD_TEXT_MAX / 5);
+  const unbroken = 'x'.repeat(BOARD_TEXT_MAX);
+  /** Layouts made and time taken by one `itemTextBox`, with a cache as the open board and the check have. */
+  const cost = (fields: Record<string, unknown>, box: { x: number; y: number; w: number; h: number }): { calls: number; ms: number; cached: number; laid: ReturnType<typeof itemTextBox> } => {
+    const textCache = new Map<string, TextLayout>();
+    const before = layoutStats.calls;
+    const started = performance.now();
+    const laid = itemTextBox(item({ id: 'h', ...fields }), box, { look, frameOf: () => undefined, textCache });
+    return { calls: layoutStats.calls - before, ms: performance.now() - started, cached: textCache.size, laid };
+  };
+
+  test('a tall, narrow ellipse or diamond with the longest text: a few layouts, none kept from a failed try', () => {
+    for (const [shape, w, h] of [['ellipse', 60, 20_000], ['diamond', 200, BOARD_ITEM_SIDE_MAX], ['ellipse', 120, 20_000], ['triangle', 200, BOARD_ITEM_SIDE_MAX], ['triangle-down', 60, BOARD_ITEM_SIDE_MAX]] as const) {
+      for (const text of [long, unbroken]) {
+        const got = cost({ type: 'shape', shape, text }, { x: 0, y: 0, w, h });
+        assert.ok(got.laid !== null, shape);
+        assert.ok(got.calls <= 8, `${shape} ${w}x${h}: ${got.calls} layouts`);
+        assert.ok(got.cached <= 1, `${shape} ${w}x${h}: ${got.cached} layouts kept`);
+        assert.ok(got.ms < 1000, `${shape} ${w}x${h}: ${Math.round(got.ms)} ms`);
+      }
+    }
+  });
+
+  test('every convex shape at every extreme of size: the layouts tried stay under one fixed number', () => {
+    const sides = [BOARD_ITEM_SIDE_MIN, 60, 400, 20_000, BOARD_ITEM_SIDE_MAX];
+    const texts = ['A', 'Send the welcome email to new people', 'word '.repeat(60), long];
+    let worst = 0;
+    for (const shape of ['diamond', 'ellipse', 'triangle', 'triangle-down', 'parallelogram', 'trapezoid', 'pentagon', 'hexagon', 'octagon']) {
+      for (const w of sides) {
+        for (const h of sides) {
+          for (const text of texts) {
+            const got = cost({ type: 'shape', shape, text }, { x: 0, y: 0, w, h });
+            worst = Math.max(worst, got.calls);
+            assert.ok(got.calls <= SHAPE_TEXT_LAYOUTS_MAX && got.cached <= 1 && got.ms < 1000, `${shape} ${w}x${h} ${text.length} chars: ${got.calls} layouts, ${got.cached} kept, ${Math.round(got.ms)} ms`);
+          }
+        }
+      }
+    }
+    assert.ok(worst > 1, 'the count is of real tries');
+    assert.ok(worst <= 40, `in practice far under the bound: ${worst}`);
+    assert.ok(SHAPE_TEXT_LAYOUTS_MAX <= 512, 'the bound is a fixed number, whatever the box');
+  });
+
+  test('text slides toward the wide part of a tall triangle however far that is, and still sits inside it', () => {
+    // The middle of the triangle is too narrow for the word; the nearest band that holds it is far below.
+    const box = { x: 0, y: 0, w: 160, h: 20_000 };
+    const got = cost({ type: 'shape', shape: 'triangle', text: 'Verification' }, box);
+    assert.ok(got.laid !== null && !got.laid.overflow && got.laid.layout.lines.length === 1, 'one line, not cut');
+    assert.ok(got.calls <= SHAPE_TEXT_LAYOUTS_MAX, `${got.calls} layouts`);
+    const { x, y, w, h } = got.laid.clip;
+    // Inside the outline: the triangle's width at a height is 160 * (y / 20,000), centred on x = 80.
+    const half = (at: number): number => (80 * at) / 20_000;
+    assert.ok(x >= 80 - half(y) - 1e-6 && x + w <= 80 + half(y) + 1e-6 && y + h <= 20_000);
+    assert.ok(y > 14_500 && got.calls > 3, 'it moved a long way from the middle, by search');
+    // The nearest such band: half a line higher the word no longer fits.
+    const line = got.laid.layout.lineHeight;
+    assert.ok(half(y - line / 2) * 2 - look.padding.shape * 2 < got.laid.layout.width, 'no nearer band holds the word');
+  });
+
+  test('stickies, texts and rectangles: a fixed number of layouts, and time that follows the text, not the box', () => {
+    for (const h of [BOARD_ITEM_SIDE_MIN, 200, BOARD_ITEM_SIDE_MAX]) {
+      for (const w of [BOARD_ITEM_SIDE_MIN, 200, BOARD_ITEM_SIDE_MAX]) {
+        for (const text of [long, unbroken]) {
+          for (const fields of [{ type: 'sticky', text }, { type: 'sticky', fit: 'fixed', text }, { type: 'text', text }, { type: 'text', width: 'fixed', text }, { type: 'shape', text }, { type: 'shape', shape: 'star', text }, { type: 'shape', shape: 'ellipse', valign: 'top', text }]) {
+            const got = cost(fields, { x: 0, y: 0, w, h });
+            assert.ok(got.calls <= 24 && got.ms < 1000, `${JSON.stringify({ ...fields, text: text.length })} ${w}x${h}: ${got.calls} layouts, ${Math.round(got.ms)} ms`);
+          }
+        }
+      }
+    }
   });
 });
 

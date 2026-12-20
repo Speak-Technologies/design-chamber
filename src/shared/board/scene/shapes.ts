@@ -188,6 +188,12 @@ const polygonRow = (corners: readonly Point[], at: number): { left: number; righ
  * (their text box is `shapeTextBox`) and for a band that leaves the shape.
  */
 export function shapeTextSpan(kind: string, b: Box, top: number, bottom: number): { x: number; w: number } | null {
+  const edges = bandEdges(kind, b, top, bottom);
+  return edges !== null && edges.right > edges.left ? { x: edges.left, w: edges.right - edges.left } : null;
+}
+
+/** The stretch both ends of a band share; right is left of left when the band does not fit. Null outside the box. */
+const bandEdges = (kind: string, b: Box, top: number, bottom: number): { left: number; right: number } | null => {
   if (!(top <= bottom) || top < b.y - 1e-9 || bottom > b.y + b.h + 1e-9) return null;
   if (kind === 'ellipse') {
     const rx = b.w / 2;
@@ -196,16 +202,24 @@ export function shapeTextSpan(kind: string, b: Box, top: number, bottom: number)
     const far = Math.max(Math.abs(top - cy), Math.abs(bottom - cy)) / ry;
     if (far > 1) return null;
     const half = rx * Math.sqrt(1 - far * far);
-    return { x: b.x + rx - half, w: half * 2 };
+    return { left: b.x + rx - half, right: b.x + rx + half };
   }
   const corners = convexCorners(kind, b);
   if (corners === null) return null;
   const upper = polygonRow(corners, top);
   const lower = polygonRow(corners, bottom);
   if (upper === null || lower === null) return null;
-  const left = Math.max(upper.left, lower.left);
-  const right = Math.min(upper.right, lower.right);
-  return right > left ? { x: left, w: right - left } : null;
+  return { left: Math.max(upper.left, lower.left), right: Math.min(upper.right, lower.right) };
+};
+
+/**
+ * `shapeTextSpan`'s width as a number that keeps falling when the band does not fit (below zero), so a search for
+ * the widest band always knows which way to go: for a convex shape it rises to one peak and falls, with no flat
+ * stretch but the peak. Minus infinity for a band outside the box or a kind that is not convex.
+ */
+export function shapeTextRoom(kind: string, b: Box, top: number, bottom: number): number {
+  const edges = bandEdges(kind, b, top, bottom);
+  return edges === null ? -Infinity : edges.right - edges.left;
 }
 
 /** The outline of a shape in its box. An unknown kind is a rectangle. */

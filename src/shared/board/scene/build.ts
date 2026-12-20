@@ -45,6 +45,7 @@ import {
   shapePath,
   shapeTextBox,
   shapeTextSpan,
+  shapeTextRoom,
   isConvexShape,
   type Box,
   type PathCommand,
@@ -276,42 +277,137 @@ export type ItemTextBox = {
 
 /** The most lines a shape's text is tried at before it falls back to the shape's fixed text box. */
 const SHAPE_TEXT_LINES_MAX = 24;
+/**
+ * The most steps of the search between the shape's middle and its widest band, for one line count: enough to halve
+ * the tallest shape (200,000) in half lines of the smallest text down to one place.
+ */
+const SHAPE_TEXT_SEARCH_STEPS = 18;
+/**
+ * The most layouts one shape's text can cost, whatever its size and text: the widest row once, then for each line
+ * count the middle, the widest band, the search between them and the place it ends.
+ */
+export const SHAPE_TEXT_LAYOUTS_MAX = 1 + SHAPE_TEXT_LINES_MAX * (3 + SHAPE_TEXT_SEARCH_STEPS);
+/** How many fitted shapes a text cache remembers before it starts again. */
+const SHAPE_FIT_MEMO_MAX = 2_000;
+
+/** A fitted shape text, relative to its box's top left (so a moved shape is not fitted again); null: nothing fits. */
+type ShapeFit = { layout: TextLayout; x: number; y: number; clip: Box } | null;
+/** Fitted shape texts by text cache: only what was chosen is kept, never a try that failed. */
+const shapeFits = new WeakMap<Map<string, TextLayout>, Map<string, ShapeFit>>();
 
 /**
  * Middle-aligned text in a convex shape (AD-2): the fewest lines it fits in, each try as wide as the shape is across the
  * band those lines need (`shapeTextSpan`), less the padding at each side; so a word that fits across the shape is never
  * broken, and a word is cut only when it alone is wider than the shape. The band is centred on the shape's own middle
- * (low in a triangle) and, when the text does not fit there, moved half a line at a time toward the wider part, the
- * nearest place that fits winning. Null for other shapes, and when nothing fits inside the outline (the caller then
- * clips to the fixed box, and the text counts as overflowing).
+ * (low in a triangle) and, when the text does not fit there, moved in half lines toward the wider part, the nearest
+ * place that fits winning. Null for other shapes, and when nothing fits inside the outline (the caller then clips to
+ * the fixed box, and the text counts as overflowing).
+ *
+ * The work is bounded for any box and text (`SHAPE_TEXT_LAYOUTS_MAX`), because a board file can hold a shape 200,000
+ * tall with 10,000 characters and the scene is built in one go:
+ * - the text is laid out once as wide as the box; no row of the shape is wider, so more lines than that takes are
+ *   never tried, and text that does not fit at that width fits nowhere;
+ * - a convex shape has one widest band for a line count (`shapeTextRoom` rises to it and falls), found without laying
+ *   anything out; wider never takes more lines, so when the middle fails the only places worth a try lie between it and
+ *   that band, and they are searched by halving, not one at a time;
+ * - a width at least as wide as one that already took too many lines is not laid out again.
  */
 const textInConvexShape = (ctx: ItemContext, kind: string, box: Box, pad: number, text: RichText | undefined, style: LayoutStyle): ItemTextBox | null => {
   if (!isConvexShape(kind)) return null;
+  const origin = { x: 0, y: 0, w: box.w, h: box.h };
+  if (ctx.textCache === undefined) return placeShapeFit(fitInConvexShape(kind, origin, pad, text, style), box);
+  let memo = shapeFits.get(ctx.textCache);
+  if (memo === undefined) {
+    memo = new Map();
+    shapeFits.set(ctx.textCache, memo);
+  }
+  const key = JSON.stringify([kind, box.w, box.h, pad, text ?? null, style.font, style.size, style.bold === true, style.italic === true, style.align ?? null]);
+  let fit = memo.get(key);
+  if (fit === undefined) {
+    fit = fitInConvexShape(kind, origin, pad, text, style);
+    if (memo.size >= SHAPE_FIT_MEMO_MAX) memo.clear();
+    memo.set(key, fit);
+  }
+  return placeShapeFit(fit, box);
+};
+
+const placeShapeFit = (fit: ShapeFit, box: Box): ItemTextBox | null =>
+  fit === null ? null : { layout: fit.layout, x: box.x + fit.x, y: box.y + fit.y, clip: { x: box.x + fit.clip.x, y: box.y + fit.clip.y, w: fit.clip.w, h: fit.clip.h }, overflow: false, height: box.h };
+
+const fitInConvexShape = (kind: string, box: Box, pad: number, text: RichText | undefined, style: LayoutStyle): ShapeFit => {
   const room = box.h - pad * 2;
   const line = style.size * LINE_HEIGHT;
+  const full = box.w - pad * 2;
+  if (!(line > 0) || !(full > 0) || line > room + 1e-6) return null;
+  const laidStyle = { ...style, maxHeight: room };
+  // Every layout made here, by width. Wider never takes more lines, so a try answers for the widths on one side of it.
+  const tried: { width: number; layout: TextLayout }[] = [];
+  const layoutAt = (width: number): TextLayout => {
+    const known = tried.find((each) => each.width === width);
+    if (known !== undefined) return known.layout;
+    const layout = layoutText(text, laidStyle, width);
+    tried.push({ width, layout });
+    return layout;
+  };
+  const holds = (layout: TextLayout, band: number): boolean => !layout.overflow && layout.height <= band + 1e-6;
+  /** The layout at `width` when it fits the band; null when it does not (without a layout when a wider try failed). */
+  const fitAt = (width: number, band: number): TextLayout | null => {
+    if (!(width > 0)) return null;
+    if (tried.some((each) => each.width >= width && !holds(each.layout, band))) return null;
+    const layout = layoutAt(width);
+    return holds(layout, band) ? layout : null;
+  };
+  const widest = layoutAt(full);
+  if (widest.overflow) return null;
   const area = shapeTextBox(kind, box);
   const middle = area.y + area.h / 2;
   const first = box.y + pad;
+  const half = line / 2;
   for (let lines = 1; lines <= SHAPE_TEXT_LINES_MAX && line * lines <= room + 1e-6; lines += 1) {
     const band = line * lines;
+    if (widest.height > band + 1e-6) continue;
     const last = box.y + box.h - pad - band;
     const centre = Math.min(Math.max(middle - band / 2, first), last);
-    const tops: number[] = [centre];
-    for (let step = line / 2; centre - step > first - line / 2 || centre + step < last + line / 2; step += line / 2) {
-      for (const top of [centre + step, centre - step]) {
-        const placed = Math.min(Math.max(top, first), last);
-        if (!tops.some((known) => Math.abs(known - placed) < 1e-6)) tops.push(placed);
+    // Band positions: half lines from the centre, the last one each way held at the padding.
+    const topAt = (k: number): number => Math.min(Math.max(centre + k * half, first), last);
+    const roomAt = (k: number): number => shapeTextRoom(kind, box, topAt(k), topAt(k) + band) - pad * 2;
+    const placed = (k: number, layout: TextLayout): ShapeFit => {
+      const top = topAt(k);
+      const span = shapeTextSpan(kind, box, top, top + band);
+      if (span === null) return null;
+      return { layout, x: span.x + pad, y: top + (band - layout.height) / 2, clip: { x: span.x + pad, y: top, w: span.w - pad * 2, h: band } };
+    };
+    const here = fitAt(roomAt(0), band);
+    if (here !== null) return placed(0, here);
+    // Which way the shape widens from the centre, and how far: the room rises to one peak, so halving finds it.
+    const reach = { up: Math.ceil((centre - first) / half - 1e-9), down: Math.ceil((last - centre) / half - 1e-9) };
+    const way = reach.down >= 1 && roomAt(1) > roomAt(0) + 1e-9 ? 1 : reach.up >= 1 && roomAt(-1) > roomAt(0) + 1e-9 ? -1 : 0;
+    if (way === 0) continue;
+    const at = (n: number): number => roomAt(n * way);
+    let low = 1;
+    let high = way === 1 ? reach.down : reach.up;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (at(mid + 1) > at(mid) + 1e-9) low = mid + 1;
+      else high = mid;
+    }
+    const peak = low;
+    let best = fitAt(at(peak), band);
+    if (best === null) continue;
+    // The nearest place to the centre that holds the text lies in (0, peak]: fits from there to the peak.
+    let near = 0;
+    let far = peak;
+    for (let step = 0; step < SHAPE_TEXT_SEARCH_STEPS && far - near > 1; step += 1) {
+      const mid = Math.floor((near + far) / 2);
+      const layout = fitAt(at(mid), band);
+      if (layout === null) near = mid;
+      else {
+        far = mid;
+        best = layout;
       }
     }
-    for (const top of tops) {
-      const span = shapeTextSpan(kind, box, top, top + band);
-      const width = span === null ? 0 : span.w - pad * 2;
-      if (span === null || width <= 0) continue;
-      const layout = cachedLayout(ctx, text, { ...style, maxHeight: room }, width);
-      if (layout.overflow || layout.height > band + 1e-6) continue;
-      const clip = { x: span.x + pad, y: top, w: width, h: band };
-      return { layout, x: clip.x, y: top + (band - layout.height) / 2, clip, overflow: false, height: box.h };
-    }
+    const fit = placed(far * way, best);
+    if (fit !== null) return fit;
   }
   return null;
 };

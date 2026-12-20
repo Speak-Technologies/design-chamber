@@ -473,11 +473,15 @@ const round = (n: number): number => Math.round(n * 1000) / 1000;
 
 const safeSize = (size: number): number => (Number.isFinite(size) && size > 0 ? Math.min(size, BOARD_TEXT_SIZE_MAX * 10) : 16);
 
+/** How many layouts have been made since the start: what a test reads to hold a caller to a bound on its work. */
+export const layoutStats = { calls: 0 };
+
 /**
  * Lays `text` out in a box `width` wide (null: no wrapping, as an auto-width text). Coordinates are in board units
  * from the box's top left. Same input, same output, on every surface.
  */
 export function layoutText(text: RichText | null | undefined, style: LayoutStyle, width: number | null): TextLayout {
+  layoutStats.calls += 1;
   const size = safeSize(style.size);
   const lineHeight = size * (typeof style.lineHeight === 'number' && Number.isFinite(style.lineHeight) && style.lineHeight > 0 ? style.lineHeight : LINE_HEIGHT);
   const boxWidthIn = width === null || !Number.isFinite(width) ? null : Math.max(0, width);
