@@ -208,3 +208,20 @@ describe('placeMissing: property over seeded random boards', () => {
     }
   });
 });
+
+describe('placeMissing: hostile item types', () => {
+  test('a type named like an Object.prototype member takes the unknown-type size, never a non-finite box', () => {
+    for (const type of ['constructor', 'toString', 'valueOf', 'hasOwnProperty']) {
+      const p = onlyPage([{ id: 'odd', type }, sticky('a'), sticky('b')]);
+      assert.deepEqual(defaultSize(p.items[0] as BoardItem), { w: 240, h: 160 }, `${type}: the unknown-type size`);
+      const placed = placeMissing(p);
+      assert.deepEqual([...placed.keys()].sort(), ['a', 'b', 'odd']);
+      for (const [id, box] of placed) for (const value of [box.x, box.y, box.w, box.h]) assert.ok(Number.isFinite(value), `${type}: ${id} has a finite box`);
+      const odd = placed.get('odd');
+      assert.deepEqual([odd?.w, odd?.h], [240, 160]);
+      const ops = placementOps(p, placed);
+      assert.equal(ops.length, 3);
+      for (const op of ops) if (op.op === 'set') for (const value of Object.values(op.props)) assert.ok(typeof value === 'number' && Number.isFinite(value), `${type}: every placement number is finite`);
+    }
+  });
+});

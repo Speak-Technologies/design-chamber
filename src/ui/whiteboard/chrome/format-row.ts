@@ -87,7 +87,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     if (controls.color !== null) nodes.push(colorButton(controls, values.color));
     if (controls.size !== null) {
       const sizes = controls.size;
-      const shown = values.size === null ? 'Size' : (SIZE_MARKS[values.size] ?? values.size);
+      const shown = values.size === null ? 'Size' : ((Object.hasOwn(SIZE_MARKS, values.size) ? SIZE_MARKS[values.size] : undefined) ?? values.size);
       nodes.push(menuButton('Size', shown, sizes.map((option) => ({ id: option.value, label: option.label, hint: SIZE_MARKS[option.value] ?? '' })), (id) => change({ control: 'size', value: id }), 'dc-wb-fmt-size'));
     }
     if (controls.font) {

@@ -122,7 +122,7 @@ const textSizeFor = (depth: number): number => (depth <= 1 ? 20 : depth === 2 ? 
 
 /** The topic's box from its text (wrapped at `TOPIC_TEXT_W`) and padding by shape. */
 export const measureTopic: MeasureTopic = (topic, depth, shape) => {
-  const pad = PADDING[shape] ?? PADDING.rounded ?? { x: 12, y: 8 };
+  const pad = (Object.hasOwn(PADDING, shape) ? PADDING[shape] : undefined) ?? PADDING.rounded ?? { x: 12, y: 8 };
   const laid = layoutText(topic.text, { font: 'sans', size: textSizeFor(depth), bold: depth <= 1 }, TOPIC_TEXT_W);
   const w = Math.min(TOPIC_TEXT_W, Math.max(0, laid.width)) + pad.x * 2;
   const h = laid.height + pad.y * 2;

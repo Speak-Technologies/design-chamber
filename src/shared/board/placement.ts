@@ -124,7 +124,8 @@ export const defaultSize = (item: BoardItem): { w: number; h: number } => {
       return { w, h };
     }
     default:
-      return TYPE_SIZES[item.type] ?? TYPE_SIZES.other ?? { w: 240, h: 160 };
+      // Own keys only: a type named `constructor` or `toString` must not read a function off Object.prototype.
+      return (Object.hasOwn(TYPE_SIZES, item.type) ? TYPE_SIZES[item.type] : TYPE_SIZES.other) ?? { w: 240, h: 160 };
   }
 };
 

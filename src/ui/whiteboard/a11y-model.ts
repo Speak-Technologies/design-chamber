@@ -85,7 +85,8 @@ export const itemLabel = (item: BoardItem, ctx: LabelContext): string => {
     case 'text':
       return `Text${text ? `: ${text}` : ', empty'}${locked}`;
     case 'shape': {
-      const name = SHAPE_NAMES[typeof item.shape === 'string' ? item.shape : 'rect'] ?? 'Shape';
+      const shape = typeof item.shape === 'string' ? item.shape : 'rect';
+      const name = (Object.hasOwn(SHAPE_NAMES, shape) ? SHAPE_NAMES[shape] : undefined) ?? 'Shape';
       return `${name}${text ? `: ${text}` : ''}${locked}`;
     }
     case 'section': {

@@ -622,7 +622,7 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
       break;
     }
     default: {
-      const later = LATER_LABELS[item.type];
+      const later = Object.hasOwn(LATER_LABELS, item.type) ? LATER_LABELS[item.type] : undefined;
       const label = later ?? `Unknown item: ${item.type.slice(0, TYPE_LABEL_MAX)}`;
       prims.push(placeholder(look, frame, label, ctx));
     }

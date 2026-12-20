@@ -122,7 +122,7 @@ const FIXED_SIZES: Readonly<Record<'section' | 'connector' | 'label', number>> =
 /** What a size means when the file names none. */
 const DEFAULT_SIZE: Readonly<Record<'sticky' | 'text' | 'shape', string>> = { sticky: 'm', text: 'm', shape: 'm' };
 
-const NAMED = (table: Readonly<Record<string, number>>, size: string): number => table[size] ?? table.m ?? 20;
+const NAMED = (table: Readonly<Record<string, number>>, size: string): number => (Object.hasOwn(table, size) ? table[size] : undefined) ?? table.m ?? 20;
 
 // ---- the look ----
 
