@@ -31,7 +31,7 @@ export const fakeLayoutView = (text: string | null | undefined, hash: (text: str
   if (text === null || text === undefined) return null;
   const parsed = parseLayoutText(text);
   return parsed.state === 'ok'
-    ? { sha: hash(text), state: 'ok', layout: parsed.layout as unknown as JsonObject, warnings: parsed.warnings }
+    ? { sha: hash(text), state: 'ok', layout: parsed.layout, warnings: parsed.warnings }
     : { sha: hash(text), state: 'unreadable', layout: null, warnings: [{ code: 'layout-unreadable', message: LAYOUT_UNREADABLE_MESSAGE }] };
 };
 

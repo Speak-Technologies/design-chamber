@@ -13,7 +13,6 @@ import { readFile, stat } from 'node:fs/promises';
 import type { LayoutView } from '../shared/api.ts';
 import { LAYOUT_FILE, LAYOUT_UNREADABLE_MESSAGE, parseLayoutText, type ParsedLayout } from '../shared/layout-json.ts';
 import { LAYOUT_JSON_MAX_BYTES } from '../shared/limits.ts';
-import type { JsonObject } from '../shared/types.ts';
 import type { Logger } from './context.ts';
 import { ApiError } from './http.ts';
 import { resolvePlainTarget } from './paths.ts';
@@ -77,8 +76,7 @@ export const layoutViewOf = (read: LayoutFileRead): LayoutView | null => {
       return UNREADABLE_VIEW;
     case 'read':
       return read.parsed.state === 'ok'
-        ? // Safe: LayoutJson is plain JSON by construction (every field is a checked string, number, boolean, list or record).
-          { sha: read.sha, state: 'ok', layout: read.parsed.layout as unknown as JsonObject, warnings: read.parsed.warnings }
+        ? { sha: read.sha, state: 'ok', layout: read.parsed.layout, warnings: read.parsed.warnings }
         : { sha: read.sha, state: 'unreadable', layout: null, warnings: read.parsed.warnings };
   }
 };

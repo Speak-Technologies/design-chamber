@@ -168,7 +168,7 @@ export const layoutOp: OpModule<RequestOf<'layout'>> = {
     const { request, record, dir } = input;
     if (record.design.kind !== 'canvas') throw new ApiError('invalid', LAYOUT_NOT_CANVAS_MESSAGE);
     // `restart`: the user confirmed "Start a new arrangement" (sent by the surface only after that question).
-    const restart = 'restart' in request && request.restart === true;
+    const restart = request.restart === true;
 
     let ops: CheckedOp[];
     try {

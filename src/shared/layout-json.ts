@@ -31,6 +31,7 @@ import {
   WALLS_MAX,
   WORLD_HALF,
 } from './limits.ts';
+import type { LayoutPath } from './api.ts';
 import type { CommentAnchor, DesignWarning, JsonObject, JsonValue, NoteSize, StickyColor } from './types.ts';
 
 // ---- constants ----
@@ -494,7 +495,7 @@ export const parseLayoutPath = (value: unknown): LayoutTarget | null => {
 };
 
 /** The tuple form of a target, as a patch and an undo record carry it. */
-export const pathOf = (target: LayoutTarget): [string, ...string[]] => {
+export const pathOf = (target: LayoutTarget): LayoutPath => {
   switch (target.at) {
     case 'boards':
     case 'guides':

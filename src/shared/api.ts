@@ -9,6 +9,7 @@
 import type { GuestSessionEventRequest, GuestSessionEventResult, MentionsResolveRequest, MentionsResolveResult, MentionsSearchRequest, MentionsSearchResult } from '@openchamber/sdk';
 
 import type { ArtifactFacts, ArtifactJson, ArtifactTypeId, TypedComment } from './artifact-types.ts';
+import type { LayoutJson } from './layout-json.ts';
 import type {
   AgentGuideStatus,
   AgentSkillStatus,
@@ -33,7 +34,6 @@ import type {
   ElementTarget,
   ExportFormat,
   IsoDate,
-  JsonObject,
   JsonValue,
   LivingPageView,
   LooseHtmlFile,
@@ -550,12 +550,26 @@ export type EditOp = EditRequest['op'];
 /** Where a style edit writes: the element's own `style` attribute, or one rule of the design's own CSS (AD-H2). */
 export type StyleWhere = 'own' | { file: string; base: string; selector: string; index: number };
 
-/** A path into layout.json a patch may touch (AD-C3). WP-C1a closes it to the exact tuples `parseLayout` accepts. */
-export type LayoutPath = readonly [string, ...string[]];
+/** A path into layout.json a patch may touch (AD-C3): exactly the tuples `parseLayoutPath` accepts (ids checked there). */
+export type LayoutPath =
+  | readonly ['boards', string]
+  | readonly ['walls', 'added' | 'names', string]
+  | readonly ['walls', 'order' | 'removed']
+  | readonly ['screenWall' | 'groups' | 'notes' | 'noteEdits', string]
+  | readonly ['locks', 'boards' | 'elements']
+  | readonly ['guides', string]
+  | readonly ['thumbnail'];
 export type LayoutPatchOp = { set: LayoutPath; value: JsonValue } | { remove: LayoutPath };
 export type LayoutReason = 'move' | 'resize' | 'tidy' | 'lock' | 'group' | 'note' | 'guides' | 'thumbnail' | 'align';
 /** One user layout change (AD-C3): a patch, never a whole file. `base` is the layout.json hash the surface last saw. */
-export type LayoutEditRequest = { op: 'layout'; base: string | null; patch: LayoutPatchOp[]; reason: LayoutReason };
+export type LayoutEditRequest = {
+  op: 'layout';
+  base: string | null;
+  patch: LayoutPatchOp[];
+  reason: LayoutReason;
+  /** The user's yes to "Start a new arrangement?": replaces an unreadable layout.json, only when `base` is its hash. */
+  restart?: true;
+};
 
 /** A wall op (AD-C4). Add, rename and reorder are layout patches; duplicate and delete also touch screens. */
 export type WallAction =
@@ -572,11 +586,8 @@ export type SizeAction =
   | { kind: 'change'; viewport: string; width: number; height: number }
   | { kind: 'save-width'; width: number; label: string };
 
-/**
- * layout.json as a surface reads it (AD-C1, D.2): `sha` is the hash a layout patch sends as `base`. A T0 envelope:
- * WP-C1a narrows `layout` to `LayoutJson` when `src/shared/layout-json.ts` lands.
- */
-export type LayoutView = { sha: string | null; state: 'ok' | 'unreadable'; layout: JsonObject | null; warnings: DesignWarning[] };
+/** layout.json as a surface reads it (AD-C1, D.2): `sha` is the hash a layout patch sends as `base`. */
+export type LayoutView = { sha: string | null; state: 'ok' | 'unreadable'; layout: LayoutJson | null; warnings: DesignWarning[] };
 
 /** The stamps the edit left, for the next action on the same view without a refetch. */
 export type EditStamps = { file?: string; tokens?: string; screens?: string };
