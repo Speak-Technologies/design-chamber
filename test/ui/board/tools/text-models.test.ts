@@ -1,0 +1,200 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import { BOARD_TEXT_MAX, BOARD_TITLE_MAX } from '../../../../src/shared/limits.ts';
+import { runsToPlain, toBlocks } from '../../../../src/shared/board/rich-text.ts';
+import type { BoardItem, RichText } from '../../../../src/shared/board/schema.ts';
+import { DEFAULT_TEXT_LOOK, editBoxFor, editorTransform, keyboardHeight, keyboardLift, labelBox, newTextBox, stickyFit } from '../../../../src/ui/model/board/text/edit-box.ts';
+import { applyChange, blockAt, capLine, capText, diffText, endListAt, isBlank, linkAt, marksAt, marksOver, replaceRange, safeAt } from '../../../../src/ui/model/board/text/edit-text.ts';
+import { hasMarkers, mirrorBlocks } from '../../../../src/ui/model/board/text/mirror.ts';
+
+/** Type `after` over `before` the way the editor reads a change: one diff, applied to the runs. */
+const type = (value: RichText, after: string, caret: number = after.length): RichText => {
+  const change = diffText(runsToPlain(value), after, caret);
+  return change === null ? value : applyChange(value, change, null);
+};
+
+describe('reading a change from the field (diffText)', () => {
+  test('typing, deleting and replacing are one range each', () => {
+    assert.deepEqual(diffText('hello', 'hello!', 6), { start: 5, removed: 0, inserted: '!' });
+    assert.deepEqual(diffText('hello', 'hllo', 1), { start: 1, removed: 1, inserted: '' });
+    assert.deepEqual(diffText('hello world', 'hello there', 11), { start: 6, removed: 5, inserted: 'there' });
+    assert.equal(diffText('same', 'same', 2), null);
+  });
+
+  test('an "a" typed before another "a" is read at the caret', () => {
+    assert.deepEqual(diffText('aa', 'aaa', 1), { start: 0, removed: 0, inserted: 'a' });
+    assert.deepEqual(diffText('aa', 'aaa', 2), { start: 1, removed: 0, inserted: 'a' });
+  });
+
+  test('a surrogate pair is never split', () => {
+    const change = diffText('x😀', 'x😁', 3);
+    assert.ok(change);
+    assert.equal(change.start, 1);
+    assert.equal(change.inserted, '😁');
+    assert.equal(safeAt('😀', 1), 0);
+  });
+});
+
+describe('typing into runs', () => {
+  const rich: RichText = { blocks: [{ type: 'p', runs: [{ t: 'bold', b: true }, { t: ' plain' }] }] };
+
+  test('typed text takes the marks of the character before it', () => {
+    const after = type(rich, 'bold! plain', 5);
+    assert.deepEqual(toBlocks(after)[0]?.runs, [{ t: 'bold!', b: true }, { t: ' plain' }]);
+    assert.deepEqual(marksAt(rich, 0), { b: true }, 'at the start of a block: the first character’s');
+  });
+
+  test('pending marks win at the caret', () => {
+    const change = diffText('ab', 'aXb', 2);
+    assert.ok(change);
+    const after = applyChange('ab', change, { i: true });
+    assert.deepEqual(toBlocks(after)[0]?.runs, [{ t: 'a' }, { t: 'X', i: true }, { t: 'b' }]);
+  });
+
+  test('a link never spreads to what is typed after it', () => {
+    const linked: RichText = { blocks: [{ type: 'p', runs: [{ t: 'site', link: 'https://example.com' }] }] };
+    const after = type(linked, 'site!', 5);
+    assert.deepEqual(toBlocks(after)[0]?.runs, [{ t: 'site', link: 'https://example.com' }, { t: '!' }]);
+    assert.equal(linkAt(linked, 2), 'https://example.com');
+  });
+
+  test('Enter in a list item makes another of the same kind; a checklist item starts unchecked', () => {
+    const list: RichText = { blocks: [{ type: 'check', checked: true, runs: [{ t: 'one' }] }] };
+    const after = type(list, 'one\n', 4);
+    const blocks = toBlocks(after);
+    assert.equal(blocks.length, 2);
+    assert.deepEqual(blocks[1], { type: 'check', checked: false, runs: [] });
+    assert.equal(blockAt(after, 4).empty, true);
+    assert.equal(toBlocks(endListAt(after, 1))[1]?.type, 'p');
+  });
+
+  test('deleting across a line break joins the blocks', () => {
+    const two: RichText = { blocks: [{ type: 'p', runs: [{ t: 'one' }] }, { type: 'p', runs: [{ t: 'two' }] }] };
+    assert.equal(runsToPlain(replaceRange(two, { start: 2, end: 5 }, '', {})), 'onwo');
+  });
+
+  test('hostile text is stored as plain runs: tags stay words, bidi and controls go', () => {
+    const hostile = '<img src=x onerror=alert(1)>‮evil\u0007';
+    const after = type('', hostile, hostile.length);
+    assert.equal(runsToPlain(after), '<img src=x onerror=alert(1)>evil');
+    const words = typeof after === 'string' ? after : JSON.stringify(after);
+    assert.ok(!words.includes('‮'));
+  });
+
+  test('marks over a selection are the ones every character has', () => {
+    assert.deepEqual(marksOver(rich, { start: 0, end: 4 }), { b: true });
+    assert.deepEqual(marksOver(rich, { start: 2, end: 7 }), {});
+  });
+});
+
+describe('the caps (BOARD_TEXT_MAX, titles)', () => {
+  test('a 20 KB paste stays within the limit and says so', () => {
+    const big = 'x'.repeat(20_000);
+    const capped = capText(type('', big));
+    assert.equal(capped.clipped, true);
+    assert.equal(runsToPlain(capped.text).length, BOARD_TEXT_MAX);
+    assert.equal(capText('short').clipped, false);
+    assert.equal(capText({ blocks: [{ type: 'p', runs: [{ t: 'ok', b: true }] }] }).clipped, false, 'a rich value under the cap is not clipped');
+  });
+
+  test('100 KB of hostile text is clipped and cleaned in one go', () => {
+    const big = '‮<b>'.repeat(25_000);
+    const capped = capText(type('', big));
+    assert.ok(runsToPlain(capped.text).length <= BOARD_TEXT_MAX);
+    assert.ok(!runsToPlain(capped.text).includes('‮'));
+  });
+
+  test('a title or label is one line, cleaned, at most 200 characters', () => {
+    assert.deepEqual(capLine('one\ntwo‮', BOARD_TITLE_MAX), { text: 'one two', clipped: false });
+    const long = capLine('y'.repeat(500), BOARD_TITLE_MAX);
+    assert.equal(long.text.length, BOARD_TITLE_MAX);
+    assert.equal(long.clipped, true);
+    assert.equal(isBlank('  \n '), true);
+  });
+});
+
+describe('where the editor sits (edit-box)', () => {
+  const frame = { x: 100, y: 200, w: 200, h: 200, rotation: 0 };
+
+  test('a sticky edits inside its padding, centred, multi-line', () => {
+    const box = editBoxFor({ id: 's', type: 'sticky' } as BoardItem, frame);
+    assert.ok(box);
+    assert.equal(box.kind, 'sticky');
+    assert.equal(box.box.x, 100 + DEFAULT_TEXT_LOOK.sticky.pad);
+    assert.equal(box.align, 'center');
+    assert.equal(box.multiline, true);
+    assert.equal(box.max, BOARD_TEXT_MAX);
+  });
+
+  test('a sticky shrinks to fit while typing and never grows back for more text', () => {
+    const inner = { w: 168, h: 168 };
+    const short = stickyFit('Hi', DEFAULT_TEXT_LOOK, 20, inner);
+    const long = stickyFit('word '.repeat(80), DEFAULT_TEXT_LOOK, 20, inner);
+    const longer = stickyFit('word '.repeat(120), DEFAULT_TEXT_LOOK, 20, inner);
+    assert.equal(short.size, 20);
+    assert.ok(long.size < 20);
+    assert.ok(longer.size <= long.size, 'more text, never a larger size');
+    // The same text twice gives the same size (stable while typing).
+    assert.deepEqual(stickyFit('word '.repeat(80), DEFAULT_TEXT_LOOK, 20, inner), long);
+  });
+
+  test('a section edits its title strip, one line, title cap; a connector has none', () => {
+    const box = editBoxFor({ id: 'sec', type: 'section', title: 'Ideas' } as BoardItem, frame);
+    assert.ok(box);
+    assert.equal(box.multiline, false);
+    assert.equal(box.rich, false);
+    assert.equal(box.max, BOARD_TITLE_MAX);
+    assert.ok(box.box.y < frame.y, 'the title sits above the section');
+    assert.equal(editBoxFor({ id: 'c', type: 'connector' } as BoardItem, frame), null);
+    assert.equal(labelBox({ x: 0, y: 0 }).multiline, false);
+  });
+
+  test('a new text grows to the right until it was dragged to a width', () => {
+    assert.equal(newTextBox({ x: 0, y: 0 }, 20, 'sans').grow, 'right');
+    assert.equal(newTextBox({ x: 0, y: 0 }, 20, 'sans', DEFAULT_TEXT_LOOK, 300).grow, 'down');
+  });
+
+  test('the transform follows the camera (pan, zoom and turn)', () => {
+    const box = editBoxFor({ id: 's', type: 'shape' } as BoardItem, { ...frame, rotation: 30 });
+    assert.ok(box);
+    const toScreen = (p: { x: number; y: number }) => ({ x: p.x * 2 + 10, y: p.y * 2 - 5 });
+    const t = editorTransform(box, toScreen, 2);
+    assert.match(t, /^translate\(410px, 595px\) rotate\(30deg\) scale\(2\) translate\(-90px, -90px\)$/);
+  });
+
+  test('on a phone the board moves up just enough to clear the keyboard', () => {
+    assert.equal(keyboardLift(300, 800, 0), 0);
+    assert.equal(keyboardLift(300, 800, 300), 0);
+    assert.equal(keyboardLift(600, 800, 300), 116);
+    assert.equal(keyboardHeight(0, 800, { height: 500, offsetTop: 0 }), 300);
+    assert.equal(keyboardHeight(320, 800, null), 320);
+    assert.equal(keyboardHeight(Number.NaN, 800, { height: 900, offsetTop: 0 }), 0);
+  });
+});
+
+describe('the mirror', () => {
+  test('marks, list markers and the composing stretch', () => {
+    const value: RichText = {
+      blocks: [
+        { type: 'oli', runs: [{ t: 'one', b: true }] },
+        { type: 'oli', runs: [{ t: 'two' }] },
+        { type: 'check', checked: true, runs: [{ t: 'done' }] },
+      ],
+    };
+    const blocks = mirrorBlocks(value, { start: 4, end: 6 });
+    assert.equal(blocks[0]?.marker, '1.');
+    assert.equal(blocks[1]?.marker, '2.');
+    assert.equal(blocks[2]?.marker, '☑');
+    assert.deepEqual(blocks[0]?.pieces, [{ t: 'one', marks: { b: true }, link: false, composing: false }]);
+    assert.deepEqual(
+      blocks[1]?.pieces.map((p) => [p.t, p.composing]),
+      [
+        ['tw', true],
+        ['o', false],
+      ],
+    );
+    assert.equal(hasMarkers(blocks), true);
+    assert.equal(hasMarkers(mirrorBlocks('plain', null)), false);
+  });
+});

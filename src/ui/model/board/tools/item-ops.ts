@@ -1,0 +1,108 @@
+// Delete and duplicate as board operations (requirement spec "Selection model"; WB AD-7): one transaction each, so
+// one undo step. Deleting a section deletes what it holds; connectors to a deleted item stay and draw their end where
+// the item was (AD-17). Duplicating copies the items with fresh ids, keeps the copies of a section's contents inside
+// the copy, and joins a copied connector to the copies of its ends when they were copied too. Pure.
+
+import { BOARD_COORD_MAX } from '../../../../shared/limits.ts';
+import type { BoardItem, BoardOp, BoardPage } from '../../../../shared/board/schema.ts';
+import type { JsonObject, JsonValue } from '../../../../shared/types.ts';
+import { roundUnit } from '../geometry.ts';
+import { newId } from './create.ts';
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** `ids` and everything held by them (by `in`, at any depth), in the page's z-order. Cycles cannot loop. */
+export const withContents = (page: BoardPage, ids: Iterable<string>): string[] => {
+  const members = new Map<string, string[]>();
+  for (const item of page.items) {
+    if (typeof item.in !== 'string') continue;
+    const list = members.get(item.in) ?? [];
+    list.push(item.id);
+    members.set(item.in, list);
+  }
+  const out = new Set<string>();
+  const stack = [...ids];
+  while (stack.length > 0) {
+    const id = stack.pop();
+    if (id === undefined || out.has(id)) continue;
+    out.add(id);
+    for (const child of members.get(id) ?? []) stack.push(child);
+  }
+  return page.items.map((item) => item.id).filter((id) => out.has(id));
+};
+
+/** Remove the unlocked items among `ids` and what they hold (a locked item inside a section goes with the section). */
+export const deleteOps = (page: BoardPage, ids: readonly string[]): BoardOp[] => {
+  const byId = new Map(page.items.map((item) => [item.id, item]));
+  const roots = ids.filter((id) => byId.has(id) && byId.get(id)?.lock !== true);
+  // Top-most first, so an undo puts them back in their order.
+  return withContents(page, roots)
+    .reverse()
+    .map((id) => ({ op: 'remove', id }));
+};
+
+const shiftNumber = (value: unknown, by: number): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? roundUnit(Math.max(-BOARD_COORD_MAX, Math.min(BOARD_COORD_MAX, value + by))) : undefined);
+
+/** A deep copy of a JSON value read from the file (open keys kept). */
+const copyJson = (value: unknown): JsonValue => JSON.parse(JSON.stringify(value ?? null)) as JsonValue;
+
+export type DuplicateResult = { ops: BoardOp[]; ids: string[] };
+
+/**
+ * Copies of the unlocked items among `ids` and what they hold, `offset` away, placed just above the top-most original.
+ * `taken` is the board's id check (ids are unique across pages).
+ */
+export const duplicateOps = (page: BoardPage, ids: readonly string[], offset: { dx: number; dy: number }, taken: (id: string) => boolean): DuplicateResult => {
+  const byId = new Map(page.items.map((item) => [item.id, item]));
+  const roots = ids.filter((id) => byId.has(id) && byId.get(id)?.lock !== true);
+  const all = withContents(page, roots);
+  if (all.length === 0) return { ops: [], ids: [] };
+  const fresh = new Set<string>();
+  const idOf = new Map<string, string>();
+  for (const id of all) {
+    const item = byId.get(id);
+    const base = (item?.type ?? 'item').replace(/[^A-Za-z0-9_-]/g, '') || 'item';
+    const next = newId(base, (candidate) => taken(candidate) || fresh.has(candidate));
+    fresh.add(next);
+    idOf.set(id, next);
+  }
+  const top = Math.max(...all.map((id) => page.items.findIndex((item) => item.id === id)));
+  const ops: BoardOp[] = [];
+  const copies: string[] = [];
+  all.forEach((id, n) => {
+    const item = byId.get(id) as BoardItem;
+    const copy = copyJson(item) as JsonObject;
+    copy.id = idOf.get(id) ?? id;
+    delete copy.lock;
+    if (copy.by === 'agent') copy.by = 'user';
+    if (typeof item.in === 'string') {
+      const parent = idOf.get(item.in);
+      if (parent !== undefined) copy.in = parent;
+    }
+    if (item.type === 'connector') {
+      for (const key of ['from', 'to'] as const) {
+        const end = (item as Record<string, unknown>)[key];
+        if (!isRecord(end)) continue;
+        const next = { ...(copyJson(end) as JsonObject) };
+        if (typeof end.item === 'string') {
+          const moved = idOf.get(end.item);
+          if (moved !== undefined) next.item = moved;
+        } else {
+          const x = shiftNumber(end.x, offset.dx);
+          const y = shiftNumber(end.y, offset.dy);
+          if (x !== undefined) next.x = x;
+          if (y !== undefined) next.y = y;
+        }
+        copy[key] = next;
+      }
+    } else {
+      const x = shiftNumber(item.x, offset.dx);
+      const y = shiftNumber(item.y, offset.dy);
+      if (x !== undefined) copy.x = x;
+      if (y !== undefined) copy.y = y;
+    }
+    ops.push({ op: 'add', page: page.id, item: copy, index: top + 1 + n });
+    if (roots.includes(id)) copies.push(copy.id as string);
+  });
+  return { ops, ids: copies };
+};
