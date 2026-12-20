@@ -1,0 +1,352 @@
+// The whiteboard's check adapter (documentation/specs/phase-4-whiteboard-technical.md AD-26, AD-21, §12 item 18;
+// §19.2 check rows): the static pass equals `boardFindings` on the placed model plus the parser's, media and font
+// findings; a hostile board.json is a finding and never a throw or a hang; the plan refuses `--screen` with its
+// sentence; through the engine, `check.json` holds `render.board.pictures` (artboards empty) and `board` on findings,
+// validated when read back; the pictures are drawn under `TRUSTED_DOCUMENT_CSP` at their planned size, and nothing is
+// written outside `<slug>/.chamber/`.
+// Mutations that must turn it red: write findings without `board`; return parts for `only`; skip the large-page rule;
+// write pictures outside `.chamber/check/`.
+
+import assert from 'node:assert/strict';
+import { readdir, readFile, symlink, truncate } from 'node:fs/promises';
+import path from 'node:path';
+import { describe, test } from 'node:test';
+
+import { boardFindings, boardModel, lineIndexOf, parseFindings } from '../../../src/shared/board/check-rules.ts';
+import { parseBoard } from '../../../src/shared/board/parse.ts';
+import { serializeBoard } from '../../../src/shared/board/serialize.ts';
+import type { BoardFile, BoardItem } from '../../../src/shared/board/schema.ts';
+import { parseCheckReportText } from '../../../src/shared/checks.ts';
+import { BOARD_CHECK_PNGS_MAX, LOOK_SCALE_MIN, LOOK_SIDE_MAX } from '../../../src/shared/limits.ts';
+import { CheckUsageError, runTypeCheck, type RunTypeCheckInput } from '../../../src/service/check/engine.ts';
+import { BOARD_SCREENS_REFUSAL, checkPart, createWhiteboardCheck } from '../../../src/service/whiteboard/check.ts';
+import { chromeOrSkip } from '../../helpers/chrome-or-skip.ts';
+import { probeSource } from '../../helpers/probe-source.ts';
+import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
+import { LOOKS, sticky } from '../../shared/board/check-rules-fixtures.ts';
+import { TEST_LOOK, boardOf } from '../../shared/board/scene-fixtures.ts';
+
+const FONTS_DIR = path.resolve(import.meta.dirname, '../../../src/shared/board/fonts/files');
+const SIGNAL = new AbortController().signal;
+const ARTIFACT = { schema: 'design-chamber/artifact@1', type: 'whiteboard', title: 'Q4 retro' };
+
+const filesUnder = async (dir: string, prefix = ''): Promise<string[]> => {
+  const out: string[] = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+    if (entry.isDirectory()) out.push(...(await filesUnder(path.join(dir, entry.name), rel)));
+    else out.push(rel);
+  }
+  return out.sort();
+};
+
+const writeBoard = (tmp: TmpRoot, board: BoardFile | string, extra: Record<string, string | Uint8Array | object> = {}, slug = 'q4-retro'): Promise<string> =>
+  tmp.writeDesign(slug, { 'artifact.json': ARTIFACT, 'board.json': typeof board === 'string' ? board : serializeBoard(board), ...extra });
+
+const adapter = (fontsDir = FONTS_DIR) => createWhiteboardCheck({ looks: LOOKS, fontsDir });
+
+const sample = (): BoardFile =>
+  boardOf([
+    { id: 'sec_ideas', type: 'section', title: 'Ideas', x: 0, y: 0, w: 800, h: 600 },
+    sticky('st_1', 20, 60, { in: 'sec_ideas' }),
+    sticky('st_2', 120, 60, { in: 'sec_ideas' }),
+    sticky('st_w', 1200, 0, { color: '#ffffff' }),
+    { id: 'tx_1', type: 'text', text: '</text><script>alert(1)</script>', x: 1200, y: 400 },
+  ]);
+
+const pngSize = (bytes: Buffer): { width: number; height: number } => ({ width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) });
+
+const engineInput = (dir: string): Omit<RunTypeCheckInput, 'browserPath' | 'probeSource' | 'adapter'> => ({
+  dir,
+  slug: 'q4-retro',
+  type: 'whiteboard',
+  only: null,
+  tool: 'cli',
+  platform: process.platform,
+  isRoot: process.getuid?.() === 0,
+  now: () => new Date('2026-12-20T10:00:00.000Z'),
+});
+
+describe('the static pass', () => {
+  test('equals the rules on the placed model plus the parser, with board on every item finding', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const board = sample();
+    const dir = await writeBoard(tmp, board);
+    const { findings } = await adapter().check.static(dir, SIGNAL);
+    const text = serializeBoard(board);
+    const parsed = parseBoard(text);
+    assert.ok(parsed.ok);
+    const expected = [...parseFindings(parsed), ...boardFindings(boardModel(parsed.board, TEST_LOOK), LOOKS, lineIndexOf(text))];
+    assert.deepEqual(findings, expected);
+    assert.ok(findings.some((f) => f.code === 'board-overlap'));
+    assert.ok(findings.some((f) => f.code === 'board-contrast'));
+    for (const finding of findings) assert.ok(finding.board !== undefined && finding.board.ids.length > 0, finding.code);
+  });
+
+  test('design files at the top of the folder are errors', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const dir = await writeBoard(tmp, sample(), { 'index.html': '<p>x</p>' });
+    const { findings } = await adapter().check.static(dir, SIGNAL);
+    assert.deepEqual(findings.filter((f) => f.code === 'board-design-files').map((f) => f.file), ['index.html']);
+  });
+
+  test('a missing, broken, linked or oversized board.json is one finding, never a throw', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const missing = await tmp.writeDesign('no-board', { 'artifact.json': ARTIFACT });
+    assert.deepEqual((await adapter().check.static(missing, SIGNAL)).findings.map((f) => f.code), ['board-invalid']);
+
+    const broken = await writeBoard(tmp, '{"schema":"design-chamber/board@1","pages":[', {}, 'broken');
+    const brokenFindings = (await adapter().check.static(broken, SIGNAL)).findings;
+    assert.deepEqual(brokenFindings.map((f) => f.code), ['board-invalid']);
+    assert.ok((brokenFindings[0]?.detail ?? '').length > 0);
+
+    const linked = await tmp.writeDesign('linked', { 'artifact.json': ARTIFACT, 'elsewhere.json': serializeBoard(sample()) });
+    await symlink(path.join(linked, 'elsewhere.json'), path.join(linked, 'board.json'));
+    assert.deepEqual((await adapter().check.static(linked, SIGNAL)).findings.map((f) => f.code), ['board-invalid']);
+
+    const big = await writeBoard(tmp, sample(), {}, 'big');
+    await truncate(path.join(big, 'board.json'), 6 * 1024 * 1024);
+    const bigFindings = (await adapter().check.static(big, SIGNAL)).findings;
+    assert.deepEqual(bigFindings.map((f) => f.code), ['board-cap']);
+    // Nothing to picture, nothing refused.
+    assert.deepEqual(await adapter().check.plan(big, SIGNAL, null), { parts: [], skipped: 0, notes: [] });
+  });
+
+  test('a hostile board of 3,000 stacked items and odd text: bounded findings, the whole static pass under 5 s', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const items: BoardItem[] = Array.from({ length: 3000 }, (_, n) =>
+      n % 3 === 0
+        ? sticky(`st_${n}`, 0, 0, { fit: 'fixed', h: 30, color: '#ffffff', text: `‮${'word '.repeat(200)}` })
+        : n % 3 === 1
+          ? { id: `cn_${n}`, type: 'connector', from: { x: n, y: 0 }, to: { item: `gone_${n}` } }
+          : { id: `tx_${n}`, type: 'text', text: '</text><script>x</script>', size: 8, x: 0, y: 0 },
+    );
+    const dir = await writeBoard(tmp, boardOf(items));
+    const started = performance.now();
+    const { findings } = await adapter().check.static(dir, SIGNAL);
+    const ms = performance.now() - started;
+    assert.ok(ms < 5000, `${Math.round(ms)} ms`);
+    const perCode = new Map<string, number>();
+    for (const finding of findings) perCode.set(finding.code, (perCode.get(finding.code) ?? 0) + 1);
+    for (const [code, count] of perCode) assert.ok(count <= 6, `${code}: ${count}`);
+    assert.ok(findings.length <= 200);
+  });
+
+  test('media: missing, another letter case, the wrong content, over the cap', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const board = boardOf([
+      { id: 'im_gone', type: 'image', src: 'assets/gone.png', x: 0, y: 0 },
+      { id: 'im_case', type: 'image', src: 'assets/photo.png', x: 400, y: 0 },
+      { id: 'im_fake', type: 'image', src: 'assets/fake.png', x: 800, y: 0 },
+      { id: 'im_big', type: 'image', src: 'assets/big.png', x: 1200, y: 0 },
+      { id: 'im_up', type: 'image', src: 'assets/../../secret.png', x: 1600, y: 0 },
+      { id: 'im_ok', type: 'image', src: 'assets/ok.png', x: 2000, y: 0 },
+    ]);
+    const dir = await writeBoard(tmp, board, { 'assets/Photo.png': png, 'assets/fake.png': 'not a picture', 'assets/big.png': png, 'assets/ok.png': png });
+    await truncate(path.join(dir, 'assets', 'big.png'), 21 * 1024 * 1024);
+    const { findings } = await adapter().check.static(dir, SIGNAL);
+    const media = findings.filter((f) => f.code.startsWith('board-media')).map((f) => `${f.code} ${f.board?.ids[0] ?? ''} ${f.file ?? ''}`);
+    assert.deepEqual(media, [
+      'board-media-missing im_gone assets/gone.png',
+      'board-media-case im_case assets/photo.png',
+      'board-media-type im_fake assets/fake.png',
+      'board-media-cap im_big assets/big.png',
+      'board-media-missing im_up board.json',
+    ]);
+  });
+
+  test('fonts that cannot be read are a warning', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const dir = await writeBoard(tmp, sample());
+    const empty = await tmp.writeDesign('no-fonts', { 'x.txt': 'x' });
+    const { findings } = await createWhiteboardCheck({ looks: LOOKS, fontsDir: empty }).check.static(dir, SIGNAL);
+    assert.ok(findings.some((f) => f.code === 'board-fonts-missing'));
+    assert.ok(!(await adapter().check.static(dir, SIGNAL)).findings.some((f) => f.code === 'board-fonts-missing'));
+  });
+});
+
+describe('the plan', () => {
+  test('--screen on a board is refused with the sentence, also through the engine (exit 2 in the CLI)', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const dir = await writeBoard(tmp, sample());
+    const wb = adapter();
+    assert.deepEqual(await wb.check.plan(dir, SIGNAL, ['home']), { refused: BOARD_SCREENS_REFUSAL });
+    const before = await filesUnder(dir);
+    await assert.rejects(
+      runTypeCheck({ ...engineInput(dir), only: ['home'], browserPath: '/nonexistent/chrome', probeSource: '', adapter: { check: wb.check, renderTrusted: wb.renderTrusted } }),
+      (error: unknown) => error instanceof CheckUsageError && error.message === BOARD_SCREENS_REFUSAL,
+    );
+    assert.deepEqual(await filesUnder(dir), before);
+  });
+
+  test('a small board is one page overview; a large one adds sections and a cap note', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const small = await writeBoard(tmp, sample());
+    const smallPlan = await adapter().check.plan(small, SIGNAL, null);
+    assert.ok(!('refused' in smallPlan));
+    assert.deepEqual(smallPlan.parts.map((p) => p.name), ['page-pg_1']);
+
+    const sections: BoardItem[] = Array.from({ length: 14 }, (_, n) => ({ id: `sec_${n}`, type: 'section', title: `S${n}`, x: n * 4000, y: 0, w: 800, h: 600 }) as BoardItem);
+    const large = await writeBoard(tmp, boardOf([...sections, ...Array.from({ length: 14 }, (_, n) => sticky(`st_${n}`, n * 4000 + 20, 60, { in: `sec_${n}` }))]), {}, 'large');
+    const largePlan = await adapter().check.plan(large, SIGNAL, null);
+    assert.ok(!('refused' in largePlan));
+    assert.equal(largePlan.parts.length, 13);
+    assert.equal(largePlan.skipped, 2);
+    assert.deepEqual(largePlan.notes.map((n) => [n.code, n.params?.count, n.params?.field, n.board?.ids]), [['board-pictures-partial', 2, 'sections', ['sec_12', 'sec_13']]]);
+  });
+
+  test('checkPart refuses a forged part', () => {
+    assert.equal(checkPart({ type: 'whiteboard', label: 'x', kind: 'page', page: '../x', region: { x: 0, y: 0, w: 10, h: 10 }, scale: 1, name: 'page-x' }), null);
+    assert.equal(checkPart({ type: 'whiteboard', label: 'x', kind: 'page', page: 'pg_1', region: { x: 0, y: 0, w: 10, h: 10 }, scale: 1, name: '../page' }), null);
+    assert.equal(checkPart({ type: 'whiteboard', label: 'x', kind: 'page', page: 'pg_1', region: { x: 0, y: 0, w: -1, h: 10 }, scale: 1, name: 'page' }), null);
+    assert.equal(checkPart({ type: 'whiteboard', label: 'x', kind: 'page', page: 'pg_1', region: { x: 0, y: 0, w: 10, h: 10 }, scale: 2, name: 'page' }), null);
+    assert.notEqual(checkPart({ type: 'whiteboard', label: 'x', kind: 'page', page: 'pg_1', region: { x: 0, y: 0, w: 10, h: 10 }, scale: 1, name: 'page' }), null);
+  });
+});
+
+describe('the trusted render', () => {
+  test('our document: no script, agent text escaped, fonts as data: only, the planned size', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const dir = await writeBoard(tmp, sample());
+    const wb = adapter();
+    const plan = await wb.check.plan(dir, SIGNAL, null);
+    assert.ok(!('refused' in plan));
+    const part = plan.parts[0];
+    assert.ok(part !== undefined);
+    const drawn = await wb.renderTrusted(dir, SIGNAL, part);
+    assert.ok(!/<script/i.test(drawn.html));
+    assert.ok(drawn.html.includes('&lt;/text&gt;&lt;script&gt;'));
+    assert.ok(!/https?:\/\//.test(drawn.html.replace('http://www.w3.org/2000/svg', '')));
+    assert.match(drawn.html, /url\(data:font\/woff2;base64,/);
+    assert.equal(drawn.width, part.width);
+    assert.equal(drawn.height, part.height);
+    // The thumbnail: page 1 fit to 320.
+    const thumb = await wb.renderTrusted(dir, SIGNAL);
+    assert.ok(thumb.width <= 320);
+  });
+
+  test('lookParts names board pages and top-level sections', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const dir = await writeBoard(tmp, sample());
+    const parts = await adapter().lookParts(dir, SIGNAL);
+    assert.deepEqual(parts.map((p) => [p.kind, p.page, p.id ?? null]), [
+      ['page', 'pg_1', null],
+      ['section', 'pg_1', 'sec_ideas'],
+    ]);
+  });
+});
+
+describe('through the engine', () => {
+  test('no browser: static findings and the unavailable report, written inside .chamber/ only', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const dir = await writeBoard(tmp, sample());
+    const before = await filesUnder(dir);
+    const wb = adapter();
+    const result = await runTypeCheck({ ...engineInput(dir), browserPath: null, probeSource: '', adapter: { check: wb.check, renderTrusted: wb.renderTrusted } });
+    assert.equal(result.report.render?.state, 'unavailable');
+    assert.ok(result.report.render?.findings.some((f) => f.code === 'browser-missing'));
+    const added = (await filesUnder(dir)).filter((rel) => !before.includes(rel));
+    assert.deepEqual(added, ['.chamber/check.json']);
+    // Read back: board findings keep their page, ids and line; the page id stands in `screen`.
+    const stored = parseCheckReportText(await readFile(result.reportPath ?? '', 'utf8'));
+    assert.ok(stored !== null);
+    assert.deepEqual(stored.static.findings, result.report.static.findings);
+    assert.ok(stored.static.findings.every((f) => f.board !== undefined && f.screen === 'pg_1'));
+  });
+
+  test('a forged report: a bad id or path is dropped on read back', () => {
+    const report = {
+      version: 1,
+      slug: 'q4-retro',
+      kind: 'whiteboard',
+      createdAt: '2026-12-20T10:00:00.000Z',
+      tool: 'cli',
+      static: {
+        findings: [
+          { code: 'board-overlap', file: 'board.json', screen: 'pg_1', viewport: null, board: { page: 'pg_1', ids: ['st_1', '../x'] } },
+          { code: 'board-overlap', file: 'board.json', screen: 'pg_1', viewport: null, board: { page: 'pg_1', ids: ['st_1'], line: 4 } },
+        ],
+      },
+      render: {
+        state: 'done',
+        browser: 'chrome',
+        keys: { design: 'a'.repeat(64), entries: {} },
+        artboards: [],
+        skipped: 0,
+        findings: [],
+        board: {
+          pictures: [
+            { path: '.chamber/check/r-20261220100000-abcdef/page-pg_1@part.png', page: 'pg_1', section: null, region: { x: 0, y: 0, w: 10, h: 10 }, scale: 1, readable: true, tile: null },
+            { path: '../../etc/passwd', page: 'pg_1', section: null, region: { x: 0, y: 0, w: 10, h: 10 }, scale: 1, readable: true, tile: null },
+            { path: '.chamber/check/r-20261220100000-abcdef/x.png', page: 'pg 1', section: null, region: { x: 0, y: 0, w: 10, h: 10 }, scale: 1, readable: true, tile: null },
+          ],
+        },
+      },
+    };
+    const parsed = parseCheckReportText(JSON.stringify(report));
+    assert.ok(parsed !== null);
+    assert.equal(parsed.static.findings[0]?.board, undefined);
+    assert.deepEqual(parsed.static.findings[1]?.board, { page: 'pg_1', ids: ['st_1'], line: 4 });
+    assert.equal(parsed.render?.board?.pictures.length, 1);
+  });
+
+  test('with a browser: one picture per page at its planned size, render.board recorded, artboards empty, nothing outside .chamber/check', async (t) => {
+    const browserPath = chromeOrSkip(t);
+    if (browserPath === null) return;
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const board: BoardFile = {
+      schema: 'design-chamber/board@1',
+      pages: [
+        { id: 'pg_main', title: 'Main', items: [...sample().pages[0]?.items ?? []] },
+        { id: 'pg_two', title: 'Two', items: [sticky('st_x', 0, 0)] },
+      ],
+    };
+    const dir = await writeBoard(tmp, board);
+    const before = await filesUnder(dir);
+    const wb = adapter();
+    const result = await runTypeCheck({ ...engineInput(dir), browserPath, probeSource: await probeSource(), adapter: { check: wb.check, renderTrusted: wb.renderTrusted } });
+    const render = result.report.render;
+    assert.ok(render !== null);
+    assert.equal(render.state, 'done', JSON.stringify(render.findings));
+    assert.deepEqual(render.artboards, []);
+    const pictures = render.board?.pictures ?? [];
+    assert.deepEqual(pictures.map((p) => p.page), ['pg_main', 'pg_two']);
+    const plan = await wb.check.plan(dir, SIGNAL, null);
+    assert.ok(!('refused' in plan));
+    for (const [index, picture] of pictures.entries()) {
+      assert.match(picture.path, /^\.chamber\/check\/r-[0-9]{14}-[0-9a-f]{6}\/page-pg_(main|two)@part\.png$/);
+      const size = pngSize(await readFile(path.join(dir, ...picture.path.split('/'))));
+      assert.deepEqual(size, { width: plan.parts[index]?.width, height: plan.parts[index]?.height });
+    }
+    // No console errors: the CSP refused nothing (fonts are data:, no script).
+    assert.ok(!render.findings.some((f) => f.code === 'console-error' || f.code === 'request-blocked'), JSON.stringify(render.findings));
+    const stored = parseCheckReportText(await readFile(result.reportPath ?? '', 'utf8'));
+    assert.deepEqual(stored?.render?.board?.pictures, pictures);
+    const added = (await filesUnder(dir)).filter((rel) => !before.includes(rel));
+    for (const rel of added) assert.match(rel, /^\.chamber\/(check\.json|check\/r-[^/]+\/[^/]+\.png)$/, rel);
+  });
+
+  test('with a browser: a large page adds section pictures, each readable and at most 1,600 px a side', async (t) => {
+    const browserPath = chromeOrSkip(t);
+    if (browserPath === null) return;
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const items: BoardItem[] = [
+      { id: 'sec_a', type: 'section', title: 'A', x: 0, y: 0, w: 900, h: 700 },
+      ...Array.from({ length: 160 }, (_, n) => sticky(`st_${n}`, (n % 16) * 260 + 2000, Math.floor(n / 16) * 260)),
+    ];
+    const dir = await writeBoard(tmp, boardOf(items));
+    const wb = adapter();
+    const result = await runTypeCheck({ ...engineInput(dir), browserPath, probeSource: await probeSource(), adapter: { check: wb.check, renderTrusted: wb.renderTrusted } });
+    const pictures = result.report.render?.board?.pictures ?? [];
+    assert.ok(pictures.length >= 3, JSON.stringify(pictures));
+    assert.ok(pictures.length <= BOARD_CHECK_PNGS_MAX);
+    const details = pictures.filter((p) => !p.path.includes('/page-'));
+    assert.ok(details.some((p) => p.section === 'sec_a'));
+    for (const picture of details) {
+      assert.ok(picture.scale >= LOOK_SCALE_MIN);
+      const size = pngSize(await readFile(path.join(dir, ...picture.path.split('/'))));
+      assert.ok(size.width <= LOOK_SIDE_MAX && size.height <= LOOK_SIDE_MAX, JSON.stringify(size));
+    }
+  });
+});

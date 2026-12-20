@@ -6,6 +6,9 @@
 // shown as data. No Node imports: the guests can import this file.
 
 import {
+  BOARD_CHECK_PNGS_MAX,
+  BOARD_CHECK_TILES_MAX,
+  BOARD_ID_PATTERN,
   CHECK_DETAIL_MAX,
   CHECK_FILE_MAX_BYTES,
   CHECK_FINDINGS_MAX,
@@ -23,6 +26,7 @@ import { flowProblemSentence, parseFlowName, rowProblemSentence } from './design
 import { BOARD_LAYOUTS } from './system-json.ts';
 import type {
   ArtboardCheck,
+  BoardPictureRecord,
   BuildProblemReason,
   CheckBrowser,
   CheckCode,
@@ -808,6 +812,8 @@ const ARTBOARDS_MAX = 400;
 const PNGS_MAX = 4;
 const ENTRIES_MAX = 200;
 const PX_MAX = 1_000_000;
+/** Ids a board finding names (`CheckFindingData.board.ids`). */
+const BOARD_FINDING_IDS_MAX = 20;
 
 const PARAM_NUMBERS = ['px', 'width', 'ratio', 'min', 'count', 'max', 'revision', 'from', 'unread', 'misplaced'] as const;
 
@@ -930,12 +936,26 @@ const parseParams = (value: unknown): CheckParams | undefined => {
   return Object.keys(out).length > 0 ? out : undefined;
 };
 
+/** Whiteboard AD-26: where on the board a finding is, or undefined when it is not that shape (ids ≤ 20, each `BOARD_ID_PATTERN`). */
+const parseBoardWhere = (value: unknown): CheckFindingData['board'] => {
+  if (!isRec(value) || typeof value.page !== 'string' || !BOARD_ID_PATTERN.test(value.page) || !Array.isArray(value.ids)) return undefined;
+  if (value.ids.length > BOARD_FINDING_IDS_MAX || !value.ids.every((id) => typeof id === 'string' && BOARD_ID_PATTERN.test(id))) return undefined;
+  const where: NonNullable<CheckFindingData['board']> = { page: value.page, ids: [...(value.ids as string[])] };
+  if (typeof value.section === 'string' && BOARD_ID_PATTERN.test(value.section)) where.section = value.section;
+  if (typeof value.line === 'number' && Number.isInteger(value.line) && value.line >= 1 && value.line <= PX_MAX) where.line = value.line;
+  return where;
+};
+
+const isBoardCode = (code: CheckCode): boolean => code.startsWith('board-');
+
 /** One stored finding, or `null` when its code, file, screen or viewport is not valid. */
 export const parseFindingData = (value: unknown): CheckFindingData | null => {
   if (!isRec(value) || !isCheckCode(value.code)) return null;
   const file = value.file === null || value.file === undefined ? null : isDesignRelativeFile(value.file) ? value.file : undefined;
   if (file === undefined) return null;
-  const screen = value.screen === null || value.screen === undefined ? null : typeof value.screen === 'string' && SCREEN_ID_PATTERN.test(value.screen) ? value.screen : undefined;
+  // On a board finding `screen` is the board page id (whiteboard AD-26), which may hold `_` and capitals.
+  const screenPattern = isBoardCode(value.code) ? BOARD_ID_PATTERN : SCREEN_ID_PATTERN;
+  const screen = value.screen === null || value.screen === undefined ? null : typeof value.screen === 'string' && screenPattern.test(value.screen) ? value.screen : undefined;
   if (screen === undefined) return null;
   const viewport = value.viewport === null || value.viewport === undefined ? null : typeof value.viewport === 'string' && VIEWPORT_ID_PATTERN.test(value.viewport) ? value.viewport : undefined;
   if (viewport === undefined) return null;
@@ -950,7 +970,28 @@ export const parseFindingData = (value: unknown): CheckFindingData | null => {
     const selector = cleanDetail(value.selector, CHECK_SELECTOR_MAX);
     if (selector !== '') finding.selector = selector;
   }
+  if (isBoardCode(finding.code)) {
+    const where = parseBoardWhere(value.board);
+    if (where !== undefined) finding.board = where;
+  }
   return finding;
+};
+
+const BOARD_REGION_MAX = 1e7;
+
+/** One recorded board picture, or null when any part of it can't be trusted (a forged path, id or number). */
+const parseBoardPicture = (value: unknown): BoardPictureRecord | null => {
+  if (!isRec(value) || typeof value.path !== 'string' || !PNG_PATTERN.test(value.path)) return null;
+  if (typeof value.page !== 'string' || !BOARD_ID_PATTERN.test(value.page)) return null;
+  const section = value.section === null ? null : typeof value.section === 'string' && BOARD_ID_PATTERN.test(value.section) ? value.section : undefined;
+  if (section === undefined || !isRec(value.region)) return null;
+  const { x, y, w, h } = value.region;
+  const coord = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= BOARD_REGION_MAX;
+  if (!coord(x) || !coord(y) || !coord(w) || !coord(h) || w <= 0 || h <= 0) return null;
+  if (typeof value.scale !== 'number' || !Number.isFinite(value.scale) || value.scale <= 0 || value.scale > 1 || typeof value.readable !== 'boolean') return null;
+  const tile = value.tile === null ? null : typeof value.tile === 'number' && Number.isInteger(value.tile) && value.tile >= 1 && value.tile <= BOARD_CHECK_TILES_MAX ? value.tile : undefined;
+  if (tile === undefined) return null;
+  return { path: value.path, page: value.page, section, region: { x, y, w, h }, scale: value.scale, readable: value.readable, tile };
 };
 
 const parseFindingList = (value: unknown): CheckFindingData[] => {
@@ -1028,6 +1069,14 @@ export const parseCheckReport = (value: unknown): CheckReport | null => {
     // Flow rows (§1.5): the wall picture's path is kept only in the shape a check writes, so a
     // forged report can't name a path outside the run folder. Older readers drop the key.
     const wall = typeof value.render.wall === 'string' && PNG_PATTERN.test(value.render.wall) ? value.render.wall : undefined;
+    // Whiteboard AD-26: a board's pictures, each checked; kept only on a whiteboard report.
+    const boardPictures =
+      kind === 'whiteboard' && isRec(value.render.board) && Array.isArray(value.render.board.pictures)
+        ? value.render.board.pictures.slice(0, BOARD_CHECK_PNGS_MAX).flatMap((entry) => {
+            const picture = parseBoardPicture(entry);
+            return picture === null ? [] : [picture];
+          })
+        : undefined;
     render = {
       // Safe: membership in RENDER_STATES was checked above.
       state: value.render.state as RenderCheckState,
@@ -1037,6 +1086,7 @@ export const parseCheckReport = (value: unknown): CheckReport | null => {
       skipped: boundedInt(value.render.skipped) ?? 0,
       findings: parseFindingList(value.render.findings),
       ...(wall === undefined ? {} : { wall }),
+      ...(boardPictures === undefined ? {} : { board: { pictures: boardPictures } }),
     };
   }
   return { version: 1, slug: value.slug, kind, createdAt: value.createdAt, tool: value.tool, static: { findings: staticPart }, render };

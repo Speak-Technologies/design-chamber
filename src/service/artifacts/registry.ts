@@ -18,7 +18,7 @@ import {
   type UnknownReason,
 } from '../../shared/artifact-types.ts';
 import type { DesignFileClass } from '../../shared/design-files.ts';
-import type { CheckFindingData, IsoDate, JsonObject } from '../../shared/types.ts';
+import type { ArtboardCheck, CheckFindingData, CheckReport, IsoDate, JsonObject } from '../../shared/types.ts';
 import type { InspectPage, InspectResult } from '../check/render.ts';
 import { ApiError } from '../http.ts';
 
@@ -33,6 +33,13 @@ export type CheckAdapter = {
   plan: (dir: string, signal: AbortSignal, only: readonly string[] | null) => Promise<{ parts: LookPart[]; skipped: number; notes: CheckFindingData[] } | { refused: string }>;
   /** Optional measure step per part on the loaded trusted document. Absent = one capture of the part. */
   inspect?: (part: LookPart, page: InspectPage, signal: AbortSignal) => Promise<InspectResult>;
+  /** Optional: how many parts one run draws (default `CHECK_ARTBOARDS_MAX`; a whiteboard's `BOARD_CHECK_PNGS_MAX`). */
+  partsMax?: number;
+  /**
+   * Optional: what the report records of the drawn parts, in plan order, instead of one artboard each (a whiteboard
+   * keeps `artboards` empty and lists `board.pictures`, AD-26). Absent: the artboards as drawn.
+   */
+  record?: (drawn: readonly { part: LookPart; artboard: ArtboardCheck }[]) => Pick<NonNullable<CheckReport['render']>, 'artboards' | 'board'>;
 };
 
 /** One `artifact-json` type's service side (§A.4). Every read is bounded; nothing here may follow a link out. */
