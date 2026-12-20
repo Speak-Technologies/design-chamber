@@ -367,6 +367,7 @@ export const run = async (helpers) => {
       notes: [
         { id: 'note-1', kind: 'note', wall: 'main', x: 0, y: -420, w: 640, h: 200, text: 'Your note, shown here and kept as it is', size: 'h2' },
         { id: 'sticky-1', kind: 'sticky', wall: 'main', x: 700, y: -420, w: 360, h: 360, text: 'A sticky', color: 'yellow' },
+        { id: 'long-1', kind: 'note', wall: 'main', x: 0, y: -720, w: 640, h: 200, text: 'A long note that keeps on going past the end of its card. '.repeat(8), size: 'h3' },
         { id: 'arrow-1', kind: 'arrow', wall: 'main', from: 'n:note-1', to: 'a:home@laptop', shape: 'straight', label: 'look' },
       ],
     };
@@ -390,6 +391,11 @@ export const run = async (helpers) => {
     check((await count('.dc-note-edit')) === 0, `${tag}: a double-click does not open an editor`);
     await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' }).catch(() => undefined);
     await p.settle(500);
+    // A note whose text runs past its card says so: the ellipsis mark, and the whole text as its tooltip
+    check((await p.guest(`return doc.querySelector('.dc-note[data-key="n:long-1"]')?.dataset.clipped`)) === 'true', `${tag}: a long note is marked as cut off`);
+    check((await p.guest(`return doc.querySelector('.dc-note[data-key="n:note-1"]')?.dataset.clipped`)) === 'false', `${tag}: a short one is not`);
+    check((await p.guest(`return doc.querySelector('.dc-note[data-key="n:long-1"]')?.title.length ?? 0`)) > 300, `${tag}: the card's tooltip holds the whole text`);
+    check((await p.guest(`return getComputedStyle(doc.querySelector('.dc-note[data-key="n:long-1"] .dc-note-body'), '::after').content`)).includes('\u2026'), `${tag}: the ellipsis shows`);
     await p.shot(`${tag}-notes`);
     await p.close();
   }

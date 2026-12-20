@@ -87,8 +87,13 @@
   font-size: 0.8125rem;
   overflow-wrap: anywhere;
 }
+/* The bar runs the full width of the sheet, like the sentence and the buttons around it. */
 .dc-review-progress {
-  max-width: 360px;
+  width: 100%;
+}
+.dc-review-progress > * {
+  width: 100%;
+  max-width: none;
 }
 .dc-review .dc-sheet-foot {
   flex-wrap: wrap;

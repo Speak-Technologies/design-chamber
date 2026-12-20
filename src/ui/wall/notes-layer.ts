@@ -270,18 +270,54 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     el.append(h('div', { class: 'dc-note-chips' }), h('div', { class: 'dc-note-body' }));
     const entry: Entry = { key: note.key, note, el, sig: '', boxSig: '', draft };
     (note.kind === 'section' ? back : front).append(el);
+    const body = el.querySelector('.dc-note-body');
+    if (body !== null && (note.kind === 'note' || note.kind === 'sticky')) {
+      clipOf.set(body, entry);
+      clipWatch.observe(body);
+    }
     return entry;
   };
 
   const contentSig = (note: PlacedNote): string =>
     note.kind === 'link' ? 'link' : [note.kind, note.source, note.edited, textOf(note), note.kind === 'sticky' ? (note.color ?? '') : note.kind === 'note' ? (note.size ?? '') : '', isLocked(note.key), interactive()].join('|');
 
+  /**
+   * A note whose text runs past its card is cut off at the edge: say so with a fade and an ellipsis (CSS, `data-clipped`), and
+   * give the card the full text as its tooltip. Measured only when the text or the box changed (zoom does not change it).
+   */
+  const markClipped = (entry: Entry): void => {
+    const { el, note } = entry;
+    if (note.kind !== 'note' && note.kind !== 'sticky') return;
+    const body = el.querySelector<HTMLElement>('.dc-note-body');
+    if (body === null) return;
+    const clipped = editor?.key !== entry.key && body.scrollHeight > body.clientHeight + 1;
+    el.dataset.clipped = clipped ? 'true' : 'false';
+    if (clipped) el.title = textOf(note);
+    else el.removeAttribute('title');
+  };
+
+  // A card can be built before the wall is on screen (no size to measure yet): its body is measured when it first has one.
+  const clipOf = new WeakMap<Element, Entry>();
+  const clipWatch = new ResizeObserver((changes) => {
+    for (const change of changes) {
+      // A card taken off the wall is not watched any more (the observer fires once more when it goes).
+      if (!change.target.isConnected) {
+        clipWatch.unobserve(change.target);
+        continue;
+      }
+      const entry = clipOf.get(change.target);
+      if (entry !== undefined) markClipped(entry);
+    }
+  });
+
   const paintNote = (entry: Entry): void => {
     const sig = contentSig(entry.note);
+    let measure = false;
     // The card being written in keeps its editor: it is filled again when the editor closes (which clears `sig`).
     if (sig !== entry.sig && editor?.key !== entry.key) {
       entry.sig = sig;
       fillNote(entry);
+      measure = true;
     }
     const box = boxOfNote(entry.key) ?? baseBox(entry.note);
     const boxSig = `${box.x},${box.y},${box.w},${box.h}`;
@@ -289,7 +325,9 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
       entry.boxSig = boxSig;
       place(entry.el, box);
       if (entry.note.kind === 'sticky') entry.el.style.fontSize = `${stickyTextPx(box.w)}px`;
+      measure = true;
     }
+    if (measure) markClipped(entry);
   };
 
   /** The marks on a note are left off when the wall is zoomed out (one flag on each layer). */
@@ -611,6 +649,9 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     if (body === null) return;
     body.replaceChildren(area, counter);
     entry.el.dataset.editing = 'true';
+    // The card is open for writing: no cut-off mark and no tooltip of its own text.
+    entry.el.dataset.clipped = 'false';
+    entry.el.removeAttribute('title');
     editor = { key: entry.key, kind, el: entry.el, area, original, draft, done: false };
     ctx.editing = true;
     hit.clearHover();
@@ -1352,6 +1393,7 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
       if (editor !== null) closeEditor(false);
       arrowStop();
       if (frame !== 0) cancelAnimationFrame(frame);
+      clipWatch.disconnect();
       bar?.dispose();
       menuAnchor.remove();
       back.remove();

@@ -59,6 +59,30 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+/*
+ * Text that runs past the card is cut off at its edge: a fade into the card's own colour and an ellipsis say there is more
+ * (the card's tooltip holds the whole text, and editing shows it). Words, not colour alone: the ellipsis is the mark.
+ */
+.dc-note[data-kind='note'] {
+  --dc-note-fill: var(--oc-elevated);
+}
+.dc-note[data-kind='sticky'] {
+  --dc-note-fill: var(--dc-sticky, var(--oc-elevated));
+}
+.dc-note[data-clipped='true'] .dc-note-body::after {
+  content: '\2026';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding-top: 1.6em;
+  background: linear-gradient(to bottom, transparent, var(--dc-note-fill) 70%);
+  color: inherit;
+  font-weight: 600;
+  line-height: 1;
+  text-align: right;
+  pointer-events: none;
+}
 .dc-note[data-interactive='true']:not([data-locked='true']) {
   cursor: grab;
 }

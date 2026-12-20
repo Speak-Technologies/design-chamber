@@ -310,7 +310,7 @@ export const openReviewUpdatesSheet = (hostEl: HTMLElement, options: ReviewUpdat
     const holder = h('div', { class: 'dc-review-progress' });
     bar = mountProgress(holder, { value: 0, label: progressLabel(doneCount, total) });
     paintScope.add(() => bar?.dispose());
-    sheet.body.append(h('div', { class: 'dc-review-stack' }, status, holder, h('p', { class: 'dc-muted' }, 'Closing this stops after the designs being updated now. Undo stays available.')));
+    sheet.body.append(h('div', { class: 'dc-review-stack' }, status, holder, h('p', { class: 'dc-muted' }, 'Closing stops after the ones in progress. Undo stays available.')));
     sheet.foot.append(btn({ label: 'Updating…', variant: 'default', emphasis: 'primary', loading: true, onClick: () => undefined }).el);
     paintProgress();
   }
