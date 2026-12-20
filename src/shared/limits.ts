@@ -357,6 +357,10 @@ export const EDITS_FILE_MAX_BYTES = 262_144;
 export const HAND_EDITS_LEDGER_MAX = 30;
 /** Characters of a quoted before/after/title in a ledger entry [§2.1]. */
 export const HAND_EDIT_QUOTE_MAX = 80;
+/** A `board` ledger entry's lists (whiteboard AD-20); what is over a cap folds into the entry's `...More` count. */
+export const HAND_EDIT_ADDED_MAX = 20;
+export const HAND_EDIT_TEXT_MAX = 5;
+export const HAND_EDIT_DELETED_MAX = 10;
 /** Characters of one rendered ledger line [§7.2]. */
 export const HAND_EDIT_LINE_MAX = 240;
 /** Characters of the whole hand-edit block in a message [§7.2]. */

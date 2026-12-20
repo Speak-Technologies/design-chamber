@@ -7,10 +7,18 @@
 // fell out of the ring answers `reset: true` and must refetch everything. The first call
 // (`since=0&epoch=`) always resets (SPEC §14, WP0 deviation 6).
 
-import { CHANGES_RING_SIZE, CHANGES_WAIT_MAX_MS } from '../shared/limits.ts';
+import { BOARD_WRITER_ID_PATTERN, CHANGES_RING_SIZE, CHANGES_WAIT_MAX_MS, SHA256_PATTERN } from '../shared/limits.ts';
 import type { ChangesResponse } from '../shared/api.ts';
 import type { ChangeEvent } from '../shared/types.ts';
 import type { ChangeEmit, ChangeHub } from './context.ts';
+
+/**
+ * A board patch's `files` event (whiteboard AD-7, AD-9): the surface that wrote board.json and the sha256 it wrote,
+ * so that surface ignores its own echo and another surface merges quietly. `ChangeEmit` (context.ts) does not name
+ * the two fields yet, so the board store passes this wider shape; anything that is not a writer id or a sha256 is
+ * left off the event.
+ */
+export type BoardChangeEmit = ChangeEmit & { writer: string; sha: string };
 
 export type ChangeHubOptions = {
   /** Ring capacity; default `CHANGES_RING_SIZE` (500). */
@@ -36,14 +44,18 @@ export const createChangeHub = (epoch: string, options: ChangeHubOptions = {}): 
   return {
     epoch,
     seq: () => seq,
-    emit(input: ChangeEmit): ChangeEvent {
+    emit(input: ChangeEmit & Partial<Pick<BoardChangeEmit, 'writer' | 'sha'>>): ChangeEvent {
       seq += 1;
+      const writer = typeof input.writer === 'string' && BOARD_WRITER_ID_PATTERN.test(input.writer) ? input.writer : undefined;
+      const sha = typeof input.sha === 'string' && SHA256_PATTERN.test(input.sha) ? input.sha : undefined;
       const event: ChangeEvent = {
         seq,
         slug: input.slug,
         kind: input.kind,
         ...(input.files ? { files: input.files } : {}),
         ...(input.origin ? { origin: input.origin } : {}),
+        ...(writer !== undefined ? { writer } : {}),
+        ...(sha !== undefined ? { sha } : {}),
         ...(input.system !== undefined ? { system: input.system } : {}),
         ...(input.systemChange !== undefined ? { systemChange: input.systemChange } : {}),
       };

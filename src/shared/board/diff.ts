@@ -7,7 +7,7 @@
 // - `boardHandEdits` / `handEditsFromTxs` / `mergeBoardHandEdit`: the AD-20 ledger entry per board page, counted over
 //   the user's own ops (Design Chamber's placement never counts). Moves and resizes are counted, never listed.
 
-import { HAND_EDIT_QUOTE_MAX } from '../limits.ts';
+import { HAND_EDIT_ADDED_MAX, HAND_EDIT_DELETED_MAX, HAND_EDIT_QUOTE_MAX, HAND_EDIT_TEXT_MAX } from '../limits.ts';
 import { stripDisplayControls } from '../display-text.ts';
 import type { BoardHandEdit, JsonObject, JsonValue } from '../types.ts';
 import { applyOps, createApplier, findTopic } from './ops.ts';
@@ -290,9 +290,8 @@ export const invertDiff = (a: BoardFile, b: BoardFile, scope?: DiffScope): Board
 
 // ---- the hand-changes ledger (AD-20) ----
 
-export const HAND_EDIT_ADDED_MAX = 20;
-export const HAND_EDIT_TEXT_MAX = 5;
-export const HAND_EDIT_DELETED_MAX = 10;
+// The list caps live in limits.ts; named here too for the callers that read them beside the diff.
+export { HAND_EDIT_ADDED_MAX, HAND_EDIT_TEXT_MAX, HAND_EDIT_DELETED_MAX };
 
 /** Keys that count as moving an item. */
 const MOVE_KEYS: readonly string[] = Object.freeze(['x', 'y', 'rotation', 'in', 'labelAt']);
