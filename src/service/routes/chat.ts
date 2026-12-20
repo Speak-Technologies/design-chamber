@@ -9,7 +9,6 @@
 import { randomBytes } from 'node:crypto';
 import { lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import { AskTooLongError, buildAskPrompt } from '../../shared/agent/ask-prompt.ts';
 import { buildAnyTypeChip, buildChip, titleFromBrief } from '../../shared/agent/chip.ts';
@@ -615,7 +614,6 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
           sessionId: input.sessionId,
           checkCommand: await ensureLauncherService(ctx).commandFor(root, '<slug>'),
           nonce: randomBytes(6).toString('hex'),
-          rootUrl: pathToFileURL(root).href,
         });
         return { slug: '', chip };
       }
@@ -662,7 +660,7 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
     // The chip makes RULES.md mandatory reading, so a failure to write it is a failure of the chip.
     const { context, text } = await instructions.prepare(record);
     await writeRulesFile(record.path, text);
-    const chip = buildChip(context, { slug: record.slug, mode: 'new', folderUrl: pathToFileURL(record.path).href, created: record.state.created });
+    const chip = buildChip(context, { slug: record.slug, mode: 'new', created: record.state.created });
     return filing === undefined ? { slug: record.slug, chip } : { slug: record.slug, chip, filing };
   });
 
@@ -676,7 +674,7 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
       // A refresh that fails (a file lock) leaves the earlier RULES.md in place; the message can still go out.
       ctx.log.warn('agent.rules-refresh-failed', { slug: record.slug, error: error instanceof Error ? error.message : String(error) });
     }
-    const chip = buildChip(context, { slug: record.slug, mode: 'continue', folderUrl: pathToFileURL(record.path).href, created: record.state.created });
+    const chip = buildChip(context, { slug: record.slug, mode: 'continue', created: record.state.created });
     const { design } = record;
 
     if (input.purpose === 'continue') {

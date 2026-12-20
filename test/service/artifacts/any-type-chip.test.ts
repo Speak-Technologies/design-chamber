@@ -9,12 +9,11 @@ import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promis
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { pathToFileURL } from 'node:url';
 
-import { buildAnyTypeChip, buildAnyTypeChipText, CHIP_URL_FALLBACK } from '../../../src/shared/agent/chip.ts';
+import { buildAnyTypeChip, buildAnyTypeChipText } from '../../../src/shared/agent/chip.ts';
 import type { ChipResponse } from '../../../src/shared/api.ts';
 import { ARTIFACT_TYPES } from '../../../src/shared/artifact-types.ts';
-import { BRIEF_MAX, CHIP_TEXT_HARD_MAX, HOST_ATTACH_URL_MAX } from '../../../src/shared/limits.ts';
+import { BRIEF_MAX, CHIP_TEXT_HARD_MAX } from '../../../src/shared/limits.ts';
 import { assertHostAcceptsChip } from '../../helpers/host-accepts-chip.ts';
 import { useServiceProcess } from '../../helpers/service-process.ts';
 
@@ -41,7 +40,9 @@ test('Something else answers a chip that asks the agent to pick a type, and make
   assert.equal(chip.providerId, 'design-chamber');
   assert.ok(!chip.id.startsWith('design:') && !chip.id.startsWith('system') && !chip.id.startsWith('handoff:'), chip.id);
   assert.deepEqual(chip.data, { slug: '', kind: 'canvas' });
-  assert.equal(chip.url, pathToFileURL(root).href, 'the designs folder: no item folder exists yet, and the host refuses an empty URL');
+  // Issue #54: an https link OpenChamber 2.10 and newer take, never the designs folder's file: URL; no marker, no item yet.
+  assert.match(chip.url, /^https:\/\/design-chamber\.invalid\/any\/[0-9a-f]{12}$/, chip.url);
+  assert.equal(chip.url, `https://design-chamber.invalid/any/${chip.id.slice('any:'.length)}`, 'the link names the chip, nothing else');
   assertHostAcceptsChip(chip, 'Something else');
   assert.match(chip.title, /team offsite/i);
   const text = chip.text;
@@ -89,9 +90,9 @@ test('once a new type ships, the text names its line and artifact.json, and stay
   assert.match(text, /For any other type, write artifact\.json first\./);
   assert.match(text, /design\.json or artifact\.json: "sessionId": "ses_\\"quoted\\"\\nline"/);
   assert.ok(text.length <= CHIP_TEXT_HARD_MAX, String(text.length));
-  const chip = buildAnyTypeChip({ brief: 'x', designsRoot: '/d', sessionId: null, checkCommand: null, nonce: 'abc', rootUrl: `file:///${'d'.repeat(HOST_ATTACH_URL_MAX)}` });
-  assert.equal(chip.url, CHIP_URL_FALLBACK);
-  assertHostAcceptsChip(chip, 'Something else with a root URL over the cap');
+  const chip = buildAnyTypeChip({ brief: 'x', designsRoot: `C:\\${'d'.repeat(4000)}`, sessionId: null, checkCommand: null, nonce: 'abc' });
+  assert.equal(chip.url, 'https://design-chamber.invalid/any/abc', 'a long designs folder never reaches the link');
+  assertHostAcceptsChip(chip, 'Something else with a long designs folder');
 });
 
 test('Something else from a new chat (no chat id yet) leaves the chat id out of the contract', async (t) => {

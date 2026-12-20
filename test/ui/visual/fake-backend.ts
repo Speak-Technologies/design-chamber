@@ -4,6 +4,7 @@
 
 import type { ApiRoutes, ArtifactSummary, ChipBody, EditRequest, OpenRequest, RouteBody, RouteKey, RouteResponse, SettingsResponse, StatusDesignRow, ViewBody } from '../../../src/shared/api.ts';
 import { FLOW_STEPS_MAX, ROW_SCREENS_MAX, SCREENS_MAX, STATUS_ROWS_MAX } from '../../../src/shared/limits.ts';
+import { chipUrlOf } from '../../../src/shared/agent/chip.ts';
 import { mentionUrlOf } from '../../../src/shared/agent/mention.ts';
 import { rowMarkGroups } from '../../../src/shared/design-json.ts';
 import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, ROW_CAP_MESSAGE, rowGroupRows, SCREEN_LIST_STALE_MESSAGE } from '../../../src/shared/screen-ops.ts';
@@ -318,6 +319,8 @@ export type FakeBackend = {
   /** Test hook (screens): a canvas grows to `count` screens (written ones named "Extra n"), or the file of one screen goes missing. */
   padScreens: (slug: string, count: number) => void;
   unwriteScreen: (slug: string, id: string) => void;
+  /** Test hook (issue #54): this design's documents open but never start (a CSP meta blocks the bridge), or start again. */
+  stallFrames: (slug: string, on: boolean) => void;
   /** Test hook (directions): the agent marks `count` screens (<of>-a, -b, …) as directions of `of`; the first `written` of them have a file. */
   addDirections: (slug: string, of: string, count: number, written: number) => void;
   /**
@@ -428,7 +431,11 @@ export const createFakeBackend = (): FakeBackend => {
     system: designSystem.summary(slug),
   });
 
-  const docFor = (slug: string, rec: Rec, screenId: string | undefined, versionId: string | undefined): string => {
+  /** Designs whose frames open but never say `ready` (`stallFrames`). */
+  const stalled = new Set<string>();
+  const docFor = (slug: string, rec: Rec, screenId: string | undefined, versionId: string | undefined): string =>
+    `${stalled.has(slug) ? '<meta http-equiv="Content-Security-Policy" content="script-src \'none\'">' : ''}${docBody(slug, rec, screenId, versionId)}`;
+  const docBody = (slug: string, rec: Rec, screenId: string | undefined, versionId: string | undefined): string => {
     const latest = rec.versions[rec.versions.length - 1]?.id;
     const old = versionId !== undefined && versionId !== latest;
     let html: string;
@@ -735,7 +742,7 @@ export const createFakeBackend = (): FakeBackend => {
       if (body.anyType === true && body.kind === undefined) {
         if (body.brief.trim() === '') throw new ServiceError('bad-request', 'Say what you want made, so the agent can pick the type.');
         anyTypeChips.push(body);
-        const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `any:${(nextId += 1)}`, title: 'Something new', url: 'file:///designs/', text: 'Waiting for the agent to pick a type.', data: { slug: '', kind: 'canvas' } };
+        const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `any:${(nextId += 1)}`, title: 'Something new', url: chipUrlOf('any', String(nextId), ''), text: 'Waiting for the agent to pick a type.', data: { slug: '', kind: 'canvas' } };
         return { slug: '', chip };
       }
       // As the real route until Phase 4 WP-L1 widens it: a page or a canvas only.
@@ -747,7 +754,7 @@ export const createFakeBackend = (): FakeBackend => {
       const design = baseDesign({ kind, title, brief: body.brief, projectDirectory: body.projectDirectory ?? null, sessionId: body.sessionId ?? null, preset: body.preset ?? null, created: new Date().toISOString(), updated: new Date().toISOString() });
       db.set(unique, { design, palette: SLATE, thumb: 'pending', written: new Set(), external: [], blocked: [], rev: 1, versions: [], dirty: false });
       emit(unique, 'added');
-      const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${unique}`, title, url: `file:///designs/${unique}`, text: 'Continue this design.', data: { slug: unique, kind } };
+      const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${unique}`, title, url: chipUrlOf('design', unique, ''), text: 'Continue this design.', data: { slug: unique, kind } };
       const filing = folderBook.fileDesign(unique, body.filing);
       return filing === undefined ? { slug: unique, chip } : { slug: unique, chip, filing };
     },
@@ -813,7 +820,7 @@ export const createFakeBackend = (): FakeBackend => {
       }
       const html = docFor(params.slug ?? '', rec, id === 'index' ? undefined : id, query.version);
       const blocked = params.slug === 'coffee-subscription' && query.screen === 'pricing' ? ['../private/brand-guide.pdf', 'module import ./app.js'] : rec.blocked;
-      return { key: `${params.slug}:${id}:${query.version ?? 'cur'}:${rec.rev}`, chunks: 1, bytes: html.length, title: rec.design.title, missing: [], blocked, external: rec.external, warnings: [] };
+      return { key: `${params.slug}:${id}:${query.version ?? 'cur'}:${rec.rev}${stalled.has(params.slug ?? '') ? ':stalled' : ''}`, chunks: 1, bytes: html.length, title: rec.design.title, missing: [], blocked, external: rec.external, warnings: [] };
     },
     'GET /designs/:slug/render/chunk': ({ params, query }) => {
       const rec = get(params.slug);
@@ -901,7 +908,7 @@ export const createFakeBackend = (): FakeBackend => {
     },
     'POST /designs/:slug/prompt': ({ params, body }) => {
       const rec = get(params.slug);
-      const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${params.slug}`, title: rec.design.title, url: `file:///designs/${params.slug}`, text: 'Continue this design.', data: { slug: params.slug ?? '', kind: rec.design.kind } };
+      const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${params.slug}`, title: rec.design.title, url: chipUrlOf('design', params.slug ?? '', ''), text: 'Continue this design.', data: { slug: params.slug ?? '', kind: rec.design.kind } };
       if (body.purpose === 'revision') {
         const wanted = body.commentIds ? new Set(body.commentIds) : null;
         // Like the service: no ids means every open comment; named ids are sent whatever their status.
@@ -1130,6 +1137,7 @@ export const createFakeBackend = (): FakeBackend => {
     linkDesign,
     padScreens,
     unwriteScreen,
+    stallFrames: (slug: string, on: boolean) => void (on ? stalled.add(slug) : stalled.delete(slug)),
     addDirections,
     addFlow,
     addRow,

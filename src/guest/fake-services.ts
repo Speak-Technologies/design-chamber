@@ -57,8 +57,8 @@ import { CAPTURE_URL_MAX, CHANGES_RING_SIZE, EDIT_ID_PATTERN, REFERENCE_NOTE_MAX
 import { sameDirectory } from '../shared/path-compare.ts';
 import { ENTRY_FILE, screenFileOf } from '../shared/design-json.ts';
 import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, ROW_CAP_MESSAGE, rowGroupRows, rowMarkGroups, SCREEN_LIST_STALE_MESSAGE, SCREENS_CAP_MESSAGE } from '../shared/screen-ops.ts';
-import { buildAnyTypeChip } from '../shared/agent/chip.ts';
 import { clip, oneLine } from '../shared/agent/context.ts';
+import { buildAnyTypeChip, chipUrlOf } from '../shared/agent/chip.ts';
 import { mentionUrlOf } from '../shared/agent/mention.ts';
 import { buildReferencesBlock, type ReferencesBlockEntry } from '../shared/agent/references-block.ts';
 import { buildHandoffPrompt } from '../shared/agent/handoff-prompt.ts';
@@ -435,7 +435,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       providerId: CHIP_PROVIDER_ID,
       id: `design:${slug}`,
       title: entry.design.title,
-      url: `file:///C:/Users/you/Documents/Designs/${slug}`,
+      url: chipUrlOf('design', slug, ''),
       text: `[Design Chamber] ${entry.design.kind === 'canvas' ? 'New canvas' : 'New page'}: "${entry.design.title}"\nWrite ONLY inside: ${root}\\${slug}`,
       data: { slug, kind: entry.design.kind },
     } as const;
@@ -1525,7 +1525,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
           const sessionId = typeof body.sessionId === 'string' ? body.sessionId : null;
           return {
             slug: '',
-            chip: buildAnyTypeChip({ brief, designsRoot: root, sessionId, checkCommand: null, nonce: String(Date.now()), rootUrl: 'file:///C:/Users/you/Documents/Designs' }),
+            chip: buildAnyTypeChip({ brief, designsRoot: root, sessionId, checkCommand: null, nonce: String(Date.now()) }),
           };
         }
         const kind = body.kind === 'page' ? 'page' : 'canvas';
@@ -1561,7 +1561,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
             providerId: 'design-chamber',
             id: `system-build:${ticket}`,
             title: 'New design system',
-            url: `file:///fake/Designs/.chamber/system-builds/${ticket}.md`,
+            url: chipUrlOf('system-build', ticket, ''),
             text: `[Design Chamber] Build a design system with the user.${brief ? ` The user's words: "${brief}"` : ''}`,
             data: { build: ticket },
           },

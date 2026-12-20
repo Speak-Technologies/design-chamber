@@ -10,8 +10,6 @@
 // drift) work either way. Every message rides the system's hand-edit block when its ledger has
 // entries (§8.5), shrunk to its compact form or left for the next message when it would not fit.
 
-import { pathToFileURL } from 'node:url';
-
 import { buildHandEditsBlock, type HandEditsBlock } from '../../shared/agent/hand-edits.ts';
 import { joinFolder } from '../../shared/agent/context.ts';
 import {
@@ -148,7 +146,7 @@ export function registerSystemChatRoutes(router: Router, ctx: ServiceContext): v
     const edits = await ensureSystemEditService(ctx).editsFile.read(id, source.dir);
     const block = buildHandEditsBlock(edits.ledger, edits.dropped);
     const compactBlock = (): HandEditsBlock | null => buildHandEditsBlock(edits.ledger, edits.dropped, { compact: true });
-    const chip = buildSystemChip(system, { folderUrl: pathToFileURL(source.dir).href, created: state.created });
+    const chip = buildSystemChip(system, { created: state.created });
 
     /** Build with the block, then the compact block, then none; the ledger stays for next time. */
     const deliver = (build: (maxChars: number) => string, tooLong: (over: number) => string): SystemPromptResponse => {

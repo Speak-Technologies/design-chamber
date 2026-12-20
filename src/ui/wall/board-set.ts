@@ -64,7 +64,7 @@ import { artboardLabel, viewportLabel } from '../model/format.ts';
 import { createStageData } from '../model/present-data-model.ts';
 import { PRESENT_HOLD_MS, PRESENT_READY_TIMEOUT_MS, PRESENT_SWAP_FADE_MS, PRESENT_TIMEOUT_ERROR, presentPreloadCount } from '../model/present-model.ts';
 import { memberMenuLabel, rowGroupTitle, rowMemberLabel, rowMenuLabel, rowPausedLine } from '../model/row-marks-model.ts';
-import { boardAt, labelWidth, liveBoards, type Point } from '../model/wall-model.ts';
+import { boardAt, frameStallMessage, labelWidth, liveBoards, WALL_READY_TIMEOUT_MS, type Point } from '../model/wall-model.ts';
 import { GHOST_HEIGHT, ghostVisible, type DragRow } from '../model/screens-model.ts';
 import type { CameraController } from './camera-controller.ts';
 import { createFrameSlot, type FrameSlot } from './frame-slot.ts';
@@ -74,6 +74,9 @@ import type { WallContext } from './wall-context.ts';
 import type { Artboard, Board, BoardLookup, Rect, ScreenMenuPress, WallLayout } from './wall-types.ts';
 
 export type { Artboard, Board } from './wall-types.ts';
+
+/** A wall frame that never says `ready` shows Try again and how far it got (issue #54); a late `ready` still shows the screen. */
+const WALL_READY_TIMEOUT = { ms: WALL_READY_TIMEOUT_MS, stalled: frameStallMessage, recover: true };
 
 export type BoardSet = BoardLookup & {
   get: (id: string) => Board | undefined;
@@ -782,7 +785,9 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       artboardId: art.id,
       title: art.viewport.id === PAGE_FILL_VIEWPORT_ID && pageMode ? `${ctx.detail.design.title}, full width` : `${art.screen?.title ?? ctx.detail.design.title} at ${viewportLabel(art.viewport)}`,
       mode: () => ctx.frameMode(),
-      ...(ctx.present && options.present ? { keys: options.present.keys, readyTimeout: { ms: PRESENT_READY_TIMEOUT_MS, message: PRESENT_TIMEOUT_ERROR } } : {}),
+      ...(ctx.present && options.present
+        ? { keys: options.present.keys, readyTimeout: { ms: PRESENT_READY_TIMEOUT_MS, message: PRESENT_TIMEOUT_ERROR } }
+        : { readyTimeout: WALL_READY_TIMEOUT }),
       scroll: () => self?.scroll ?? { x: 0, y: 0 },
       onState: () => {
         if (self && !ctx.disposed) {
@@ -850,6 +855,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       artboardId: board.art.id,
       title: `${board.art.screen?.title ?? ctx.detail.design.title} (saved version)`,
       mode: () => 'play',
+      readyTimeout: WALL_READY_TIMEOUT,
       scroll: () => board.scroll,
       onState: () => paint(board),
     });

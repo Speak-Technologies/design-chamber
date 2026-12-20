@@ -60,6 +60,15 @@
         dark: { background: '#120f0e', elevated: '#1b1918', foreground: '#dbd7cc', muted: '#949187', subtle: '#171616', border: '#242323bf', hover: '#ffffff0f', selection: '#c8c6c52b', focus: '#da7c4755', primary: '#da7c47', mutedSurface: '#0e0c0b', elevatedForeground: '#dbd7cc', active: '#ffffff1a', selectionForeground: '#dbd7cc', primaryForeground: '#120f0e', primaryText: '#eb8c57', successText: '#8fc366', warningText: '#e0a040', errorText: '#ee7a6a', infoText: '#6bb4f0', success: '#76ad4f', warning: '#c67f13', error: '#da5b4a', info: '#479fe6' },
         light: { background: '#fdfcfa', elevated: '#f3f2f0', foreground: '#44443d', muted: '#696960', subtle: '#f7f6f4', border: '#e5e1debf', hover: '#0000000a', selection: '#a9998f2b', focus: '#b3501755', primary: '#b35017', mutedSurface: '#f7f6f4', elevatedForeground: '#44443d', active: '#00000014', selectionForeground: '#44443d', primaryForeground: '#ffffff', primaryText: '#9a4310', successText: '#517734', warningText: '#886914', errorText: '#b7493f', infoText: '#2c6ebd', success: '#517734', warning: '#886914', error: '#b7493f', info: '#2c6ebd' },
       };
+      // OpenChamber 2.10 and newer refuse a chip (attach, start-session) whose url is not http(s) or an app link (issue #54).
+      // The app-link schemes it refuses are the SDK's reserved list (isAppUrlScheme, external-addresses.js in SDK 2.11).
+      const RESERVED_SCHEMES = ['mailto', 'tel', 'sms', 'callto', 'cid', 'xmpp', 'irc', 'news', 'nntp', 'feed', 'webcal', 'javascript', 'data', 'vbscript', 'blob', 'filesystem', 'about', 'chrome', 'chrome-extension', 'devtools', 'moz-extension', 'ms-browser-extension', 'file', 'ws', 'wss', 'ftp', 'ftps', 'intent', 'ms-msdt', 'search-ms', 'search', 'shell', 'openchamber', 'openchamber-ui', 'capacitor'];
+      const CHIP_URL_REFUSED = 'URL must be http, https or an app link.';
+      const chipUrlOk = (url) => {
+        let scheme;
+        try { scheme = new URL(String(url)).protocol.slice(0, -1); } catch { return false; }
+        return scheme === 'http' || scheme === 'https' || (/^[a-z][a-z0-9+.-]{1,31}$/.test(scheme) && !RESERVED_SCHEMES.includes(scheme));
+      };
       const store = new Map();
       // The rail's first-run tip is out of the way, so existing screenshots stay as they are; ?tip=1 shows it.
       if (params.get('tip') !== '1') store.set('tip:full-screen', { dismissed: true, at: '2026-11-01T09:00:00.000Z' });
@@ -196,10 +205,11 @@
         } else if (m.type === 'compose') { window.__host.composes.push(m.payload); ok({}); }
         else if (m.type === 'start-session') {
           // __host.failNext = 'start-session' refuses the next one; __host.startSent = 'failed' starts a chat whose prompt did not go.
-          if (window.__host.failNext === 'start-session') { window.__host.failNext = null; fail('OpenChamber could not start a chat right now.'); }
+          if (m.payload && !chipUrlOk(m.payload.url)) fail(CHIP_URL_REFUSED);
+          else if (window.__host.failNext === 'start-session') { window.__host.failNext = null; fail('OpenChamber could not start a chat right now.'); }
           else { window.__host.sessionsStarted.push(m.payload); ok({ sessionId: `ses_started_${window.__host.sessionsStarted.length}`, sent: window.__host.startSent || 'sent' }); }
         }
-        else if (m.type === 'attach') { window.__host.attached.push(m.payload); if (window.__host.failAttach) { fail(window.__host.failAttach, 'HOST_REJECTED'); } else ok({}); }
+        else if (m.type === 'attach') { window.__host.attached.push(m.payload); if (!chipUrlOk(m.payload && m.payload.url)) fail(CHIP_URL_REFUSED); else if (window.__host.failAttach) { fail(window.__host.failAttach, 'HOST_REJECTED'); } else ok({}); }
         else if (m.type === 'close') { window.__host.closed += 1; ok({}); }
         else if (m.type === 'open-session') { window.__host.sessionsOpened.push(m.payload.sessionId); ok({}); }
         else if (m.id) ok({});

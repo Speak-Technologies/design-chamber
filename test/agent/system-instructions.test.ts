@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { buildChip, buildChipText, CHIP_URL_FALLBACK } from '../../src/shared/agent/chip.ts';
+import { buildChip, buildChipText } from '../../src/shared/agent/chip.ts';
 import type { AgentContext, AgentSystem } from '../../src/shared/agent/context.ts';
 import { AGENT_SYSTEM_CHOICES_MAX, overviewLineOf, SYSTEM_GUIDANCE_ONLY } from '../../src/shared/agent/context.ts';
 import { buildRulesDoc } from '../../src/shared/agent/rules-doc.ts';
@@ -146,7 +146,7 @@ describe('precedence (§8.2): ask', () => {
     assert.ok(text.includes(`"systemChoice": "<id>" or "none", then wait until ${FOLDER}/system/COPY.json exists`));
     assert.ok(text.includes('### Layer 3: style preset Editorial'), 'the Phase 0 order stays');
     for (const mode of ['new', 'continue'] as const) {
-      const chip = buildChip(ctx(ask, { brief: 'b'.repeat(4000) }), { slug: 'pricing-page', mode, folderUrl: `file://${FOLDER}`, created: '2026-11-20T10:00:00.000Z' });
+      const chip = buildChip(ctx(ask, { brief: 'b'.repeat(4000) }), { slug: 'pricing-page', mode, created: '2026-11-20T10:00:00.000Z' });
       assert.ok(chip.text.length <= CHIP_TEXT_HARD_MAX, `${chip.text.length}`);
       assert.ok(chip.text.includes('or none'));
       assert.ok(chip.text.includes('systemChoice'));
@@ -232,15 +232,16 @@ describe('system RULES.md (§8.4)', () => {
 
 describe('system prompts (§8.5, §8.10)', () => {
   test('the chip: system:<id>, "<name> (design system)", the marker, data { system }', () => {
-    const chip = buildSystemChip(SYSTEM, { folderUrl: `file://${SYSTEM.folder}`, created: '2026-11-20T10:00:00.000Z' });
+    const chip = buildSystemChip(SYSTEM, { created: '2026-11-20T10:00:00.000Z' });
     assert.equal(chip.id, 'system:acme');
     assert.equal(chip.title, 'Acme (design system)');
-    assert.match(chip.url, /#dc-created=[0-9a-z]+$/);
+    // Issue #54: an https link OpenChamber 2.10 and newer take, never a file: URL.
+    assert.match(chip.url, /^https:\/\/design-chamber\.invalid\/system\/acme#dc-created=[0-9a-z]+$/);
     assert.deepEqual(chip.data, { system: 'acme' });
     assertHostAcceptsChip(chip, 'a system chip');
-    const tooLong = buildSystemChip(SYSTEM, { folderUrl: `file:///${'x'.repeat(5000)}`, created: '2026-11-20T10:00:00.000Z' });
-    assert.equal(tooLong.url, CHIP_URL_FALLBACK);
-    assertHostAcceptsChip(tooLong, 'a system chip over the URL cap');
+    const unmarked = buildSystemChip(SYSTEM, { created: 'not a time' });
+    assert.equal(unmarked.url, 'https://design-chamber.invalid/system/acme', 'no marker for a time that does not parse, still a link the host takes');
+    assertHostAcceptsChip(unmarked, 'a system chip without a marker');
     assert.ok(chip.text.includes(SYSTEM_INJECTION_SENTENCE));
     assert.ok(buildSystemChipText(REPO_SYSTEM).includes(SYSTEM_INJECTION_REPO_TAIL));
   });
