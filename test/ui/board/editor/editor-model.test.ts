@@ -24,7 +24,9 @@ import {
   pageAfterDelete,
   pageEntries,
   pickPage,
-  putBackOps,
+  putBackFailedSentence,
+  putBackPlan,
+  putBackSentence,
   removedItemLabel,
   renamePageOps,
   stateScreenOf,
@@ -255,20 +257,82 @@ test('the removed item is named by its kind in the middle of a sentence', () => 
   assert.equal(removedItemLabel(undefined), 'item');
 });
 
-test('Put it back adds the item as it was, at its old place, then writes what was typed, as one change', () => {
+const typedInto = (words: string) => (target: BoardItem): BoardOp[] => [{ op: 'set', id: target.id, props: { text: words, by: 'user' } }];
+const landed = (board: BoardFile, ops: readonly BoardOp[]): BoardFile => {
+  const result = applyOps(board, ops);
+  assert.deepEqual(result.skipped, [], 'every op of Put it back lands');
+  return result.board;
+};
+const textOn = (board: BoardFile, id: string): unknown => board.pages.flatMap((each) => each.items).find((each) => each.id === id)?.text;
+
+test('Put it back adds the item as it was, at its old place, with what was typed, as one op', () => {
   const was = item('st_a', 'sticky', { text: 'Before' });
-  const typed: BoardOp[] = [{ op: 'set', id: 'st_a', props: { text: 'Typed words', by: 'user' } }];
-  const ops = putBackOps('p1', was, 2, typed);
-  assert.deepEqual(ops, [{ op: 'add', page: 'p1', item: { id: 'st_a', type: 'sticky', x: 0, y: 0, w: 10, h: 10, text: 'Before' }, index: 2 }, ...typed]);
-  // A copy: the board's own object is never handed on.
-  assert.notEqual((ops[0] as { item: unknown }).item, was);
-  assert.equal((putBackOps('p1', was, -1, [])[0] as { index: number }).index, 0);
-  // The ops apply in order: the item comes back with the words.
-  const result = applyOps(boardOf(page('p1', 'One', {}, [item('x', 'sticky'), item('y', 'sticky')])), ops);
-  assert.deepEqual(result.skipped, []);
-  const items = result.board.pages[0]?.items ?? [];
-  assert.deepEqual(items.map((entry) => entry.id), ['x', 'y', 'st_a']);
-  assert.equal(items[2]?.text, 'Typed words');
+  const board = boardOf(page('p1', 'One', {}, [item('x', 'sticky'), item('y', 'sticky')]));
+  const plan = putBackPlan(board, 'p1', { page: 'p1', item: was, index: 1 }, typedInto('Typed words'));
+  assert.ok(plan.ok);
+  assert.equal(plan.ops.length, 1, 'one add: one undo step');
+  assert.deepEqual([plan.page, plan.id, plan.moved, plan.copied], ['p1', 'st_a', false, false]);
+  // The board's own object is never handed on or changed.
+  assert.equal(was.text, 'Before');
+  const after = landed(board, plan.ops);
+  assert.deepEqual(after.pages[0]?.items.map((each) => each.id), ['x', 'st_a', 'y']);
+  assert.equal(textOn(after, 'st_a'), 'Typed words');
+  // Nothing typed (a blank field): the item as it was.
+  const plain = putBackPlan(board, 'p1', { page: 'p1', item: was, index: -1 }, undefined);
+  assert.ok(plain.ok);
+  assert.equal(textOn(landed(board, plain.ops), 'st_a'), 'Before');
+});
+
+test('Put it back after the agent deleted the page: the item lands on the page on show, on top, with the words', () => {
+  const was = item('st_docs', 'sticky', { text: 'Before', in: 'sec_gone' });
+  const board = boardOf(page('p2', 'Ideas', {}, [item('x', 'sticky')]));
+  const plan = putBackPlan(board, 'p2', { page: 'p1', item: was, index: 0 }, typedInto('My words'));
+  assert.ok(plan.ok);
+  assert.deepEqual([plan.page, plan.id, plan.moved, plan.copied], ['p2', 'st_docs', true, false]);
+  const after = landed(board, plan.ops);
+  assert.deepEqual(after.pages[0]?.items.map((each) => each.id), ['x', 'st_docs'], 'on top of the page it lands on');
+  assert.equal(textOn(after, 'st_docs'), 'My words');
+  assert.equal(after.pages[0]?.items[1]?.in, undefined, 'the section it sat in was on the old page');
+  assert.equal(putBackSentence('sticky note', plan, 'Ideas'), 'Its page is gone, so the sticky note is back on Ideas.');
+  assert.equal(putBackSentence('sticky note', plan, ' '), 'Its page is gone, so the sticky note is back on this page.');
+  // No page on show: the first page.
+  const first = putBackPlan(board, null, { page: 'p1', item: was, index: 0 }, undefined);
+  assert.ok(first.ok);
+  assert.equal(first.page, 'p2');
+});
+
+test('Put it back after the agent re-added the same id: a copy under a free id, the agent’s words untouched', () => {
+  const was = item('st_docs', 'sticky', { text: 'Before' });
+  const board = boardOf(page('p1', 'One', {}, [item('st_docs', 'sticky', { text: 'Agent re-added' }), item('st_docs_2', 'sticky')]));
+  const plan = putBackPlan(board, 'p1', { page: 'p1', item: was, index: 0 }, typedInto('My words'));
+  assert.ok(plan.ok);
+  assert.equal(plan.copied, true);
+  assert.notEqual(plan.id, 'st_docs');
+  assert.notEqual(plan.id, 'st_docs_2');
+  const after = landed(board, plan.ops);
+  assert.equal(textOn(after, 'st_docs'), 'Agent re-added');
+  assert.equal(textOn(after, plan.id), 'My words');
+  assert.equal(putBackSentence('sticky note', plan, 'One'), 'The agent has added its own sticky note in its place, so yours is back as a copy.');
+  assert.equal(putBackSentence('sticky note', { ...plan, copied: false }, 'One'), null, 'back as it was: nothing more to say');
+});
+
+test('Put it back of a mind map whose topic ids the board now uses: the copy takes new topic ids, with the typed words', () => {
+  const root = { id: 't_1', text: 'Centre', children: [{ id: 't_2', text: 'Old', children: [] }] };
+  const was = item('mm_a', 'mindmap', { root });
+  const board = boardOf(page('p1', 'One', {}, [item('mm_b', 'mindmap', { root: { id: 't_2', text: 'Theirs', children: [] } })]));
+  const typed = (target: BoardItem): BoardOp[] => [{ op: 'topic-set', map: target.id, id: 't_2', props: { text: 'Typed topic' } }];
+  const plan = putBackPlan(board, 'p1', { page: 'p1', item: was, index: 0 }, typed);
+  assert.ok(plan.ok);
+  const after = landed(board, plan.ops);
+  const map = after.pages[0]?.items.find((each) => each.id === plan.id) as unknown as { root: { id: string; children: { id: string; text: string }[] } };
+  assert.notEqual(map.root.children[0]?.id, 't_2');
+  assert.equal(map.root.children[0]?.text, 'Typed topic');
+});
+
+test('Put it back with no page to land on fails with a sentence that keeps the notice', () => {
+  const was = item('st_a', 'sticky');
+  assert.equal(putBackPlan(null, null, { page: 'p1', item: was, index: 0 }, undefined).ok, false);
+  assert.equal(putBackFailedSentence('sticky note'), 'The sticky note couldn’t be put back. The notice stays so you can try again.');
 });
 
 test('the notice reads as a sentence for every kind of item that can be typed in', () => {

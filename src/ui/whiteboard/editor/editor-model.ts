@@ -7,12 +7,13 @@
 
 import type { BoardAskTarget } from '../../../shared/api.ts';
 import type { Surface } from '../../../shared/artifact-types.ts';
-import { freeId } from '../../../shared/board/ops.ts';
+import { applyOps, freeId } from '../../../shared/board/ops.ts';
 import type { BoardFile, BoardId, BoardItem, BoardOp, BoardPage } from '../../../shared/board/schema.ts';
 import { stripDisplayControls } from '../../../shared/display-text.ts';
 import type { JsonObject } from '../../../shared/types.ts';
 import { BOARD_ASK_IDS_MAX, BOARD_PAGE_DEPTH_MAX, BOARD_PAGES_MAX } from '../../../shared/limits.ts';
 import type { Device } from '../../model/device-model.ts';
+import { remintMapCopies } from '../../model/board/mindmap/edits.ts';
 import type { StylePatch } from '../../model/board/tools/style.ts';
 import { typeName } from '../chrome/format-model.ts';
 import type { BoardLayout, ChromeMode, PageEntry } from '../chrome/port.ts';
@@ -181,15 +182,64 @@ export const fixAskText = (problem: string | null, line: number | null): string 
 /** "sticky note", "mind map": the item a notice is about, in the middle of a sentence. */
 export const removedItemLabel = (type: string | undefined): string => (type === undefined ? 'item' : typeName(type).toLowerCase());
 
+/** Where an item the agent removed while it was typed in was: its page, the item as it was and its place in the order. */
+export type RemovedWas = { page: BoardId; item: BoardItem; index: number };
+
 /**
- * Put it back for an item the agent removed while the user typed in it: the item as it was, at its old place in the
- * page's order, then what was typed (`kept`), as one change (one undo step).
+ * How Put it back lands. `moved`: its page is gone, so it goes on `page` (the one on show, else the first). `copied`:
+ * the agent has since added an item with its id, so it comes back under `id`, a free one, and the agent's item is left
+ * as it is.
  */
-export const putBackOps = (page: string, item: BoardItem, index: number, kept: readonly BoardOp[]): BoardOp[] => [
-  // A copy: the item is the board's own object. Safe: a board item is plain JSON read from board.json.
-  { op: 'add', page, item: JSON.parse(JSON.stringify(item)) as JsonObject, index: Math.max(0, index) },
-  ...kept,
-];
+export type PutBackPlan = { ok: true; ops: BoardOp[]; page: BoardId; id: BoardId; moved: boolean; copied: boolean } | { ok: false };
+
+/**
+ * Put it back for an item the agent removed while the user typed in it: the item as it was with what was typed
+ * (`kept`) written into it, as one add (one undo step). It never writes over anything the agent has done since: a page
+ * that is gone puts it on the page on show, on top; an id the board uses again gives it a free one (a mind map's
+ * topics too). `ok: false` when the board has no page to put it on.
+ */
+export const putBackPlan = (board: BoardFile | null, shown: BoardId | null, was: RemovedWas, kept: ((item: BoardItem) => BoardOp[]) | undefined): PutBackPlan => {
+  if (board === null) return { ok: false };
+  const moved = !board.pages.some((each) => each.id === was.page);
+  const page = moved ? pickPage(board, shown) : was.page;
+  if (page === null) return { ok: false };
+  // The typed words go into a copy of the item first (on a board of its own), so they land with it whatever its id.
+  // Safe: a board item is plain JSON read from board.json.
+  const copy = JSON.parse(JSON.stringify(was.item)) as BoardItem;
+  const scratch: BoardFile = { schema: 'design-chamber/board@1', pages: [{ id: was.page, title: '', items: [copy] }] };
+  const written = applyOps(scratch, kept?.(copy) ?? []).board.pages[0]?.items[0] ?? copy;
+  const item: Record<string, unknown> = { ...written };
+  const target = board.pages.find((each) => each.id === page);
+  // The section or group it sat in may be gone with its page.
+  if (typeof item.in === 'string' && !(target?.items.some((each) => each.id === item.in) ?? false)) delete item.in;
+  const taken = boardTaken(board);
+  const copied = taken(was.item.id);
+  const id = copied ? freeId(was.item.id, taken) : was.item.id;
+  item.id = id;
+  const index = moved ? (target?.items.length ?? 0) : Math.max(0, was.index);
+  const add: BoardOp = { op: 'add', page, item: item as JsonObject, index };
+  // A mind map's topic ids share the board's id space: any the board uses now gives every topic a new one.
+  const remint = item.type === 'mindmap' && mapTopicsTaken(item.root, taken);
+  const ops = remint ? remintMapCopies([add], (each) => taken(each) || each === id) : [add];
+  return { ok: true, ops, page, id, moved, copied };
+};
+
+const mapTopicsTaken = (root: unknown, taken: (id: string) => boolean): boolean => {
+  const ids = new Set<string>();
+  collectTopicIds(root, ids);
+  return [...ids].some(taken);
+};
+
+/** What the notices band says once Put it back landed somewhere else than it was; null when it is back as it was. */
+export const putBackSentence = (label: string, plan: Extract<PutBackPlan, { ok: true }>, pageTitle: string): string | null => {
+  if (plan.copied) return `The agent has added its own ${label} in its place, so yours is back as a copy.`;
+  const title = stripDisplayControls(pageTitle).trim();
+  if (plan.moved) return `Its page is gone, so the ${label} is back on ${title === '' ? 'this page' : cut(title, 60)}.`;
+  return null;
+};
+
+/** Put it back could not land: the notice (and the words it keeps) stays. */
+export const putBackFailedSentence = (label: string): string => `The ${label} couldn’t be put back. The notice stays so you can try again.`;
 
 /** Leaving while the last save has not landed: what happens to it. */
 export const LEAVE_UNSAVED_SENTENCE = 'Your last changes to the board aren’t saved yet. They’re kept on this computer and saved when you open the board again.';

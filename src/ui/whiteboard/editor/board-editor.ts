@@ -56,7 +56,9 @@ import {
   pageById,
   pageEntries,
   pickPage,
-  putBackOps,
+  putBackFailedSentence,
+  putBackPlan,
+  putBackSentence,
   removedItemLabel,
   renamePageOps,
   stateScreenOf,
@@ -332,15 +334,21 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
         report(doc.putBack(id));
         return;
       }
-      // The item as it was, with what was typed in it, as one undo step.
-      const outcome = doc.apply(putBackOps(entry.page, entry.item, entry.index, entry.kept?.(entry.item) ?? []), 'Put it back');
-      if (!outcome.ok) {
-        say(outcome.message, 'warning');
+      // The item as it was, with what was typed in it, as one undo step; never over what the agent has done since.
+      const label = removedItemLabel(entry.item.type);
+      const board = doc.state().board;
+      const plan = putBackPlan(board, pageId, entry, entry.kept);
+      const outcome = plan.ok ? doc.apply(plan.ops, 'Put it back') : null;
+      // An add that cannot land is skipped, and the change is ok with nothing changed: that is a failure too.
+      if (!plan.ok || outcome === null || !outcome.ok || !outcome.changed) {
+        say(outcome !== null && !outcome.ok ? outcome.message : putBackFailedSentence(label), 'warning');
         return;
       }
       forgetSaid(id);
-      selectPage(entry.page);
-      view.setSelection([entry.item.id]);
+      const where = putBackSentence(label, plan, pageById(board, plan.page)?.title ?? '');
+      if (where !== null) say(where, 'info');
+      selectPage(plan.page);
+      view.setSelection([plan.id]);
     },
     askToFix: (id) => {
       const notice = noticeOf(id);

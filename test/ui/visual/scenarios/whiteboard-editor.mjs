@@ -8,7 +8,8 @@
 //   edit     a sticky and typing, a shape and a connector, a mind map, a drag, undo and redo, copy and paste,
 //            a page switch and a colour change, every one saved to the fake file
 //   agent    the agent writes the file: the notice slides in and the board does not move; Use mine; per-item undo
-//   removed  the agent removes the sticky being typed in: the notice names it, Put it back returns it with the words
+//   removed  the agent removes the sticky being typed in: the notice names it, Put it back returns it with the words;
+//            the agent re-adding its id gets a copy, the agent deleting its page puts it on the page on show
 //   save     a save that fails shows and keeps the edit; Try again saves it
 //   ask      Ask the agent with the board chip: the prompt carries the page and the ids
 //   versions Versions drawer, Restore, and the doc showing no agent notice for it
@@ -373,6 +374,52 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.key('z', { code: 'KeyZ', ctrl: true, focus: '.dc-wb-surface' });
       await savedAll(p, `${tag}: undo`);
       check((await fileItem(p, slug, 'p_ideas', 'st_docs')) === null, `${tag}: one Ctrl+Z takes the put-back sticky and its words away together`);
+
+      // The user types in a sticky, then the agent removes it (`edit`): the notice comes up.
+      const typeThenRemove = async (id, words, edit, what) => {
+        await p.guest(`${ED}.view.setSelection([${JSON.stringify(id)}]); return true`);
+        await p.key('Enter', { focus: '.dc-wb-surface' });
+        await checkSoon(() => p.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: ${what}: Enter opens the sticky for typing`);
+        await p.guest(`const i = ${ED}.tools.editor.input(); i.select(); return true`);
+        await typeText(p, words);
+        const next = await fileBoard(p, slug);
+        edit(next);
+        await p.host(`${ITEM}.agentWrite(${JSON.stringify(slug)}, ${JSON.stringify(JSON.stringify(next, null, 2))}); true`);
+        await checkSoon(() => p.guest('return [...doc.querySelectorAll(".dc-wb-notice")].some((n) => n.textContent.includes("you were editing"))'), `${tag}: ${what}: the notice says the sticky was removed`);
+      };
+      const putBackButton = 'const n = [...doc.querySelectorAll(".dc-wb-notice")].find((x) => x.textContent.includes("you were editing")); const b = n ? [...n.querySelectorAll("button")].find((x) => x.textContent.trim() === "Put it back") : null; if (b) b.click(); return !!b';
+      const noticeSays = (text) => p.guest(`return [...doc.querySelectorAll(".dc-wb-notice")].some((n) => n.textContent.includes(${JSON.stringify(text)}))`);
+      const itemWith = (words) => p.guest(`return (${ED}.view.page()?.items ?? []).filter((i) => JSON.stringify(i.text ?? null).includes(${JSON.stringify(words)})).map((i) => i.id)`);
+
+      // (b) The agent adds an item with the same id again: Put it back adds a copy and leaves the agent's words alone.
+      await typeThenRemove('st_pair', 'My pairing words', (f) => {
+        const pg = f.pages.find((each) => each.id === 'p_ideas');
+        pg.items = pg.items.filter((i) => i.id !== 'st_pair');
+      }, 're-added');
+      const again = await fileBoard(p, slug);
+      again.pages.find((each) => each.id === 'p_ideas').items.push({ id: 'st_pair', type: 'sticky', x: 320, y: 420, w: 200, h: 200, text: 'Agent re-added', color: 'purple' });
+      await p.host(`${ITEM}.agentWrite(${JSON.stringify(slug)}, ${JSON.stringify(JSON.stringify(again, null, 2))}); true`);
+      await checkSoon(() => p.guest(`return JSON.stringify(${ED}.view.item('st_pair')?.text ?? null).includes('Agent re-added')`), `${tag}: re-added: the agent's st_pair is on the board`);
+      check(await p.guest(putBackButton), `${tag}: re-added: Put it back is offered`);
+      await checkSoon(async () => (await itemWith('My pairing words')).some((id) => id !== 'st_pair'), `${tag}: re-added: the typed words land on a copy under a new id`);
+      check(await p.guest(`return JSON.stringify(${ED}.view.item('st_pair')?.text ?? null).includes('Agent re-added')`), `${tag}: re-added: the agent's words are untouched`);
+      check(await noticeSays('The agent has added its own sticky note in its place, so yours is back as a copy.'), `${tag}: re-added: the notices say it is back as a copy`);
+      await savedAll(p, `${tag}: re-added put back`);
+      check(JSON.stringify((await fileItem(p, slug, 'p_ideas', 'st_pair'))?.text ?? null).includes('Agent re-added'), `${tag}: re-added: the file keeps the agent's words`);
+      await p.shot(`${tag}-03-copy`);
+
+      // (a) The agent deletes the page: Put it back puts the sticky, with the words, on the page on show.
+      await typeThenRemove('st_ship', 'Shipped and typed', (f) => {
+        f.pages = f.pages.filter((each) => each.id !== 'p_ideas');
+      }, 'page gone');
+      check(await p.guest(putBackButton), `${tag}: page gone: Put it back is offered`);
+      await checkSoon(async () => (await itemWith('Shipped and typed')).includes('st_ship'), `${tag}: page gone: the sticky lands on the page on show with the typed words`);
+      check(await p.guest(`return ${ED}.view.page()?.id`) === 'p_risks', `${tag}: page gone: it is on Risks`);
+      check(await noticeSays('Its page is gone, so the sticky note is back on Risks.'), `${tag}: page gone: the notices say where it went`);
+      check(!(await noticeSays('you were editing')), `${tag}: page gone: the removed notice goes once it is back`);
+      await savedAll(p, `${tag}: page gone put back`);
+      check(JSON.stringify((await fileItem(p, slug, 'p_risks', 'st_ship'))?.text ?? null).includes('Shipped and typed'), `${tag}: page gone: it is saved on Risks with the words`);
+      await p.shot(`${tag}-04-page-gone`);
       await p.close();
     }
 
