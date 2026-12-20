@@ -347,9 +347,11 @@ describe('what ships when whiteboards ship (the skill build, both ways)', () => 
   });
 });
 
-// The two checks of §19.2 that need modules other work packages build (placement, W1-A; check-rules, W1-C). They run
-// when those files exist and say so when they do not, so the guide's promise is held the day the modules land.
-describe('the guide boards through placement and the board findings (when W1-A and W1-C have landed)', () => {
+// The placement check of §19.2 needs a module another work package builds (placement.ts, W1-A). It runs when the file
+// exists and says so when it does not. The findings half of §19.2 (no overlap, far, loose connector or clipped text on
+// the guide's boards) needs the placed and laid-out model that boardFindings takes (check-rules.ts, W1-C), so it is
+// added with the first test that builds that model from a board (WP-W1-D or W1-C).
+describe('the guide boards through placement (when W1-A has landed)', () => {
   const load = async (name: string): Promise<Record<string, unknown> | null> => {
     try {
       return (await import(new URL(`../../src/shared/board/${name}.ts`, import.meta.url).href)) as Record<string, unknown>;
@@ -376,20 +378,6 @@ describe('the guide boards through placement and the board findings (when W1-A a
           assert.ok(box !== undefined && [box.x, box.y, box.w, box.h].every(Number.isFinite), `${String(item.id)} is placed`);
         }
       }
-    }
-  });
-
-  test('boardFindings has no overlap, far, loose connector or clipped text on the guide boards and the example', async (t) => {
-    const rules = await load('check-rules');
-    if (typeof rules?.boardFindings !== 'function') {
-      t.skip('src/shared/board/check-rules.ts is not built yet (WP-W1-C); this test runs when it is.');
-      return;
-    }
-    const findings = rules.boardFindings as (board: BoardFile) => Array<{ code: string; severity?: string }>;
-    const boards = [...jsonBlocks(guide).map(asBoard)];
-    for (const board of boards) {
-      const bad = findings(board).filter((finding) => ['board-overlap', 'board-far', 'board-connector-loose', 'board-text-clipped'].includes(finding.code) || finding.severity === 'error');
-      assert.deepEqual(bad.map((finding) => finding.code), []);
     }
   });
 });
