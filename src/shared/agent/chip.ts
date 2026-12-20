@@ -4,10 +4,10 @@
 // carries only what the agent needs before it opens that file.
 
 import { BRIEF_MAX, CHIP_PROJECT_PATHS_MAX, HOST_ATTACH_TITLE_MAX, HOST_ATTACH_URL_MAX, TITLE_MAX } from '../limits.ts';
-import { ARTIFACT_TYPES } from '../artifact-types.ts';
+import { ARTIFACT_TYPES, type ArtifactTypeSpec } from '../artifact-types.ts';
 import { VIEWPORT_LAPTOP, VIEWPORT_PHONE } from '../design-json.ts';
 import { CHIP_PROVIDER_ID, type DesignChip, type DesignKind } from '../types.ts';
-import { shippedTypePhrases } from './guide.ts';
+import { GUIDE_FILE, guideTypeLines, shippedTypePhrases } from './guide.ts';
 import { clip, designFilePath, formatViewport, joinFolder, oneLine, rulesPathOf, systemOf, type AgentContext, type ProjectRules } from './context.ts';
 import { referenceListLines } from './references-block.ts';
 
@@ -185,6 +185,55 @@ export const buildChipText = (context: AgentContext, mode: ChipMode): string => 
   return lines.join('\n');
 };
 
+/** The contract file a shipped type is written with, or null for a type made another way (a design system). */
+const CONTRACT_FILE: Readonly<Record<ArtifactTypeSpec['contract'], string | null>> = {
+  'design-json': 'design.json',
+  'artifact-json': 'artifact.json',
+  'system-json': null,
+};
+
+/** The chip title for Something else: the brief's first sentence, or a plain fallback. */
+export const anyTypeChipTitle = (brief: string): string => {
+  const title = titleFromBrief(brief, 'canvas');
+  return title === 'New canvas' ? 'Something new' : title;
+};
+
+/**
+ * Something else (documentation/specs/phase-4-library-and-canvas-technical.md AD-L4): no folder exists yet, so the
+ * text lists the shipped types one line each, names the designs folder and the contract file of each shipped type,
+ * and asks the agent to pick one, say which in one line, and write that contract with the chat's id. The service
+ * adopts the folder when it appears, as it does any design an agent made. Always under `CHIP_TEXT_HARD_MAX`.
+ */
+export const buildAnyTypeChipText = (input: {
+  brief: string;
+  designsRoot: string;
+  sessionId: string | null;
+  checkCommand: string | null;
+  types?: readonly Readonly<ArtifactTypeSpec>[];
+}): string => {
+  const types = input.types ?? ARTIFACT_TYPES;
+  const brief = clip(input.brief.trim(), BRIEF_MAX);
+  const root = clip(input.designsRoot, DIRECTORY_SHOWN_MAX);
+  const contracts = [...new Set(types.filter((spec) => spec.shipped).map((spec) => CONTRACT_FILE[spec.contract]).filter((file): file is string => file !== null))];
+  const contractWords = contracts.length === 0 ? 'the contract file' : contracts.join(' or ');
+  const sessionLine =
+    input.sessionId === null
+      ? `Leave "sessionId" out of ${contractWords}; Design Chamber links the chat later.`
+      : `Put this chat's id in ${contractWords}: "sessionId": ${JSON.stringify(clip(input.sessionId, 200))}, so Design Chamber links what you make to this chat.`;
+  const lines = [
+    `[Design Chamber] Something new: "${clip(oneLine(anyTypeChipTitle(brief)), TITLE_MAX)}"`,
+    `Brief (the user's words):\n${brief}`,
+    "No folder is made yet: you pick what to make. Before you write a file, pick one of these, and say which in one line with the reason:",
+    ...guideTypeLines(types),
+    `Your designs folder is ${root} (set in Design Chamber settings; the default is ~/Documents/Designs). Make one new folder there, named with a short slug (lowercase letters, digits and hyphens). Never save anywhere else, and never as a loose file.`,
+    `FIRST read, in full: ${joinFolder(root, GUIDE_FILE)}. It has the rules and the contract for each type.`,
+    `For a page or a canvas, write design.json first, then the HTML.${contracts.includes('artifact.json') ? ' For any other type, write artifact.json first.' : ''} ${sessionLine}`,
+    ...(input.checkCommand === null ? [] : [`Before you say you are done, run ${input.checkCommand} (your folder's name in place of <slug>). Fix every error it lists.${input.checkCommand.startsWith('"') ? ' (In PowerShell, put & in front.)' : ''}`]),
+    'Your file tools may ask permission to write in your designs folder because it is outside the project; that is expected.',
+  ];
+  return lines.join('\n');
+};
+
 // The chip marker: which design a chip was made for, not just which slug. A slug is free again once
 // its design is deleted, while a chip stays on its chat for good, so the service links a design only
 // to a chat whose chip carries that design's own created time (src/service/session-links.ts). It
@@ -223,3 +272,17 @@ export const buildChip = (context: AgentContext, input: { slug: string; mode: Ch
     data: { slug: input.slug, kind: context.kind },
   };
 };
+
+/**
+ * The Something else chip (AD-L4). Its id is `any:<nonce>`, never `design:<slug>`, so neither session events nor
+ * the guest reconciliation can link it to a design; its slug is empty, so a click on it opens the add flow. No URL:
+ * there is no folder to point at yet.
+ */
+export const buildAnyTypeChip = (input: Parameters<typeof buildAnyTypeChipText>[0] & { nonce: string }): DesignChip => ({
+  providerId: CHIP_PROVIDER_ID,
+  id: `any:${input.nonce}`,
+  title: clip(oneLine(anyTypeChipTitle(input.brief)), HOST_ATTACH_TITLE_MAX),
+  url: '',
+  text: buildAnyTypeChipText(input),
+  data: { slug: '', kind: 'canvas' },
+});

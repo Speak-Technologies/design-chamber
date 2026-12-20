@@ -57,6 +57,7 @@ import { CAPTURE_URL_MAX, CHANGES_RING_SIZE, EDIT_ID_PATTERN, REFERENCE_NOTE_MAX
 import { sameDirectory } from '../shared/path-compare.ts';
 import { ENTRY_FILE, screenFileOf } from '../shared/design-json.ts';
 import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, ROW_CAP_MESSAGE, rowGroupRows, rowMarkGroups, SCREEN_LIST_STALE_MESSAGE, SCREENS_CAP_MESSAGE } from '../shared/screen-ops.ts';
+import { buildAnyTypeChip } from '../shared/agent/chip.ts';
 import { clip, oneLine } from '../shared/agent/context.ts';
 import { mentionUrlOf } from '../shared/agent/mention.ts';
 import { buildReferencesBlock, type ReferencesBlockEntry } from '../shared/agent/references-block.ts';
@@ -1502,6 +1503,17 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       case 'GET /presets':
         return { presets: PRESETS };
       case 'POST /chip': {
+        // Phase 4 Something else (AD-L4), as the real route: no folder is made; the chip asks the agent to pick a type.
+        if (body.anyType === true) {
+          if (body.kind !== undefined) throw new FakeHttpError('bad-request', 'Send either a type or "anyType", not both.');
+          const brief = typeof body.brief === 'string' ? body.brief.trim() : '';
+          if (brief === '') throw new FakeHttpError('bad-request', 'Say what you want made, so the agent can pick the type.');
+          const sessionId = typeof body.sessionId === 'string' ? body.sessionId : null;
+          return {
+            slug: '',
+            chip: buildAnyTypeChip({ brief, designsRoot: root, sessionId, checkCommand: null, nonce: String(Date.now()) }),
+          };
+        }
         const kind = body.kind === 'page' ? 'page' : 'canvas';
         const brief = typeof body.brief === 'string' ? body.brief : '';
         const title = brief ? brief.slice(0, 60) : kind === 'page' ? 'Untitled page' : 'Untitled design';
