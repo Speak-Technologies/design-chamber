@@ -58,6 +58,10 @@ use the arrow keys to nudge, and the floating toolbar above the selection to ali
 **Tidy up** in the header (also on a right-click on empty wall) puts every unlocked board back where the agent put it.
 Each change is saved as one hand edit with **Undo**; a drag or a nudge says nothing, the rest get a short notice.
 The minimap at the bottom right shows the whole wall and where you are; drag its frame to pan, or hide it.
+The first time a wall can be arranged, a one-line tip floats at the bottom ("Drag a board to move it. Tidy up puts them
+back.") with a × to put it away; it shows once and never in the rail. A board you have selected shows the open hand, a
+board in the air the closed hand and sits above the others while it travels. A saved arrangement's failure notice goes
+as soon as a later change saves.
 
 The rail and a phone show the arrangement but don't move boards: a drag there moves the wall. The rail shows the
 minimap from 400 px wide.
@@ -71,4 +75,4 @@ boards inside it, an arrow joins two boards or notes. The agent's own notes show
 like any other. The rail and a phone show them and change none. Fit takes them in.
 
 Everything else (snapping, keys, New chips, what happens when a save fails, the notes in full): [Free canvas](../features/free-canvas.md).
-Screens: `test/ui/visual/scenarios/free-canvas-arrange.mjs`, `free-canvas-surfaces.mjs`, `free-canvas-notes.mjs`.
+Screens: `test/ui/visual/scenarios/free-canvas-arrange.mjs`, `free-canvas-first-run.mjs`, `free-canvas-surfaces.mjs`, `free-canvas-notes.mjs`.

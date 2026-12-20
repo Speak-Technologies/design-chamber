@@ -47,7 +47,25 @@ off and says "Everything is already where the agent put it."
 
 **New boards.** A screen the agent adds whose usual spot is taken lands in the new lane to the right of the
 arranged boards, with a **New** chip on its label. The chip goes once you select or move the board, and stays gone
-(remembered per design in OpenChamber's storage, key `new-seen:<slug>`, up to 500 boards).
+(remembered per design in OpenChamber's storage, key `new-seen:<slug>`, up to 500 boards). The chip marks only what the
+agent added since you last arranged: whenever you move something, every board on the wall at that moment counts as
+seen. So a board that was already there and gets pushed to the new lane because you dropped another board on its spot
+carries no chip; it is yours, not new. (A wall arranged before this was added has no such record yet, so it keeps the
+old behaviour until your next move.)
+
+**The cursor.** Over a board in Edit mode the cursor is the comment crosshair, because a click that does not drag
+still places a pin. A board that is selected shows the open hand (it is the one you are about to move), and every board
+being moved shows the closed hand. A grouped row's header always shows the open hand. While a board is held it is drawn
+above the boards it passes over (and so is the whole selection), and goes back to its place in the stack when dropped.
+
+**First-run hint.** The first time a wall can be arranged, a small line floats near the bottom of the page: "Drag a board
+to move it. Tidy up puts them back." with a **×** to dismiss it. It waits about a second for the wall to be calm, shows
+once per person (`arrange-hint` in OpenChamber's storage, written when it first shows), goes by itself after 14 seconds,
+and goes the moment you pick up or select a board, open a comment or edit a note. It never shows in the rail, on a phone
+or in Play mode, takes no clicks outside its ×, and never moves the wall.
+
+**A long note.** Text that runs past the end of a note or sticky is cut at the card's edge with a fade and an
+ellipsis (…) at the bottom right. Hover the card to read all of it in the tooltip, or open it to edit.
 
 **The minimap** sits at the bottom right of the wall: a block for every board and note, and a frame for what is on
 screen. Press anywhere on it to centre the wall there, or drag the frame to pan. **Hide** (the ×) leaves a small
@@ -56,10 +74,12 @@ in the rail only when it is 400 px or wider. An empty wall has none; it shows **
 
 **When saving goes wrong**
 - A save that fails puts the boards back where they were and says "Couldn't save the arrangement" with the reason.
+  The notice goes by itself as soon as a later move or note saves, so an old failure never sits on a wall that works.
 - An arrangement another window changed: the wall shows it as it is now and says "The arrangement changed in another
   window. The wall shows it as it is now."
-- An unreadable `layout.json`: a banner says so and offers **Start a new arrangement**. Only that button replaces
-  the file (the old one stays in Versions); until then the wall shows the agent's layout and nothing is written.
+- An unreadable `layout.json`: a banner says "Your arrangement couldn't be read. The agent's layout is showing." and,
+  under it, "Start a new one to move boards again. The old one stays in Versions." with **Start a new arrangement**. Only
+  that button replaces the file; until then the wall shows the agent's layout and nothing is written.
 - Past 3,000 boards, the service's sentence: "A canvas holds up to 3,000 boards."
 
 **The rail and a phone** show the arrangement as placed (the rail drops its compact two-column layout once anything is
@@ -71,10 +91,11 @@ Ctrl/⌘+A selects all, Ctrl/⌘+G groups or ungroups, Ctrl/⌘+Shift+L locks or
 Ctrl/⌘+Z undoes the last change. With a coarse pointer the toolbar buttons and the minimap's controls are 44 px.
 
 Code: `src/ui/wall/arrange-controller.ts` (input, snapping, actions), `feature-arrange.ts` (saving, notices, the
-banner, New chips, the right-click menu), `arrange-toolbar.ts`, `minimap.ts`, `board-set.ts` (placing the boards),
+banner, New chips, the right-click menu), `arrange-toolbar.ts`, `arrange-hint.ts` (the first-run hint), `minimap.ts`, `board-set.ts` (placing the boards),
 pure rules in `src/ui/model/arrange-model.ts` and `snap-model.ts` (`test/ui/arrange-model.test.ts`,
 `test/ui/snap-model.test.ts`), styles in `src/ui/styles/free-canvas.css`. Screens:
-`test/ui/visual/scenarios/free-canvas-arrange.mjs` (page), `free-canvas-surfaces.mjs` (rail, phone, empty wall),
+`test/ui/visual/scenarios/free-canvas-arrange.mjs` (page), `free-canvas-first-run.mjs` (the hint, a held board's stacking,
+New chips), `free-canvas-surfaces.mjs` (rail, phone, empty wall),
 `free-canvas-perf.mjs` (80 boards and 500 notes; frame times printed).
 
 ## Notes, stickies, sections and arrows
