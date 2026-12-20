@@ -487,6 +487,7 @@ const main = async (): Promise<number> => {
       slug: target.slug,
       ...(command.screens.length > 0 ? { screens: command.screens } : {}),
       ...(command.fromScreen !== null ? { fromScreen: command.fromScreen } : {}),
+      ...(command.wall !== null ? { wall: command.wall } : {}),
       staticOnly: command.staticOnly,
       tool: 'cli',
       browserPath: browser.path,

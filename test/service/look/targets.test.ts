@@ -8,7 +8,7 @@ import { parseDesignJsonText } from '../../../src/shared/design-json.ts';
 import { LOOK_FRAMES_MAX, LOOK_SELECTOR_MAX } from '../../../src/shared/limits.ts';
 import {
   createNamer,
-  LOOK_ONE_WALL,
+  LOOK_WALL_ID_SENTENCE,
   LOOK_OPTIONS_FOR_VIEWS,
   LOOK_TOO_MANY_TARGETS,
   NO_LOOK_OPTIONS,
@@ -64,7 +64,9 @@ test('the target grammar: words, marks, screen ids, and the refusals', () => {
   assert.deepEqual(parseDesignWhat('screen:wall'), { kind: 'screen', id: 'wall' });
   assert.deepEqual(parseDesignWhat('row:Plans, monthly'), { kind: 'mark', mark: 'row', name: 'Plans, monthly' });
   assert.deepEqual(parseDesignWhat('flow:Checkout'), { kind: 'mark', mark: 'flow', name: 'Checkout' });
-  assert.deepEqual(parseDesignWhat('wall:main'), { error: LOOK_ONE_WALL });
+  assert.deepEqual(parseDesignWhat('wall:main'), { kind: 'wall', id: 'main' });
+  assert.deepEqual(parseDesignWhat('wall:../x'), { error: LOOK_WALL_ID_SENTENCE });
+  assert.deepEqual(parseDesignWhat('wall:'), { error: LOOK_WALL_ID_SENTENCE });
   assert.ok('error' in parseDesignWhat('row:'));
   assert.ok('error' in parseDesignWhat('row:a\nb'));
   assert.ok('error' in parseDesignWhat('../etc'));
@@ -162,6 +164,16 @@ test('open: what the user has open, else a sentence', () => {
   const wall = plan(canvas, whats('open'), {}, { slug: 'shop', screen: null, viewport: null });
   assert.ok(wall.ok);
   assert.deepEqual(wall.jobs, [{ kind: 'wall' }]);
+});
+
+test('wall:<id> pictures one wall of the canvas, by id; an unknown wall is refused naming the walls', () => {
+  const walled = { ...canvas, walls: [{ id: 'site', name: 'Site' }, { id: 'admin', name: 'Admin' }] } as DesignJson;
+  const one = plan(walled, whats('wall:admin', 'wall', 'wall:admin'));
+  assert.ok(one.ok);
+  assert.deepEqual(one.jobs, [{ kind: 'wall', id: 'admin' }, { kind: 'wall' }], 'repeats dropped, the first wall stays its own target');
+  assert.deepEqual(plan(walled, whats('wall:shop')), { ok: false, message: 'No wall "shop". Walls: site, admin.' });
+  assert.deepEqual(plan(canvas, whats('wall:main')).ok, true, 'a canvas without walls has the one wall main');
+  assert.deepEqual(plan(page, whats('wall:main')), { ok: false, message: 'A page has no wall. Use page or open.' });
 });
 
 test('page targets: a page has no screens, rows or wall', () => {

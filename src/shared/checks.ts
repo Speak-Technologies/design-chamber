@@ -208,6 +208,12 @@ export const wallOverruledSentence = (screen: string, agentWall: string, userWal
 /** The agent changed a note the user had edited: the user's text stays. */
 export const noteEditedSentence = (text: string): string => `The user edited the note "${clean(text)}"; your change to it is ignored.`;
 
+/** More screens on one wall than it shows (AD-C4): `count` past the cap, the first of them named. */
+export const wallFullSentence = (wall: string, count: number, max: number, first: string): string =>
+  count === 1
+    ? `${clean(wall)} shows up to ${num(max)} screens, so "${clean(first)}" isn't on it. Put it on another wall.`
+    : `${clean(wall)} shows up to ${num(max)} screens, so ${num(count)} screens from "${clean(first)}" on aren't on it. Put them on another wall.`;
+
 /** A board the user placed whose screen is no longer in design.json. */
 export const placedScreenGoneSentence = (screen: string): string => `${clean(screen)} had a position the user set; the screen is gone.`;
 
@@ -617,6 +623,13 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
   'note-edited': {
     severity: 'info',
     sentence: (f) => (f.params?.text !== undefined ? noteEditedSentence(f.params.text) : 'The user edited a note; your change to it is ignored.'),
+  },
+  'wall-full': {
+    severity: 'warning',
+    sentence: (f) =>
+      f.screen !== null && f.params?.wallTo !== undefined && f.params.count !== undefined && f.params.max !== undefined
+        ? wallFullSentence(f.params.wallTo, Math.max(1, Math.round(f.params.count)), Math.round(f.params.max), f.screen)
+        : 'A wall has more screens than it shows. Put some on another wall.',
   },
   'placed-screen-gone': {
     severity: 'info',

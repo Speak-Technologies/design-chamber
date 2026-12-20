@@ -8,6 +8,8 @@ import { EXPORT_ARTBOARDS_MAX, EXPORT_FILE_BYTES_MAX, EXPORT_PICTURE_PIXELS_MAX,
 import type { DesignJson } from '../../../src/shared/types.ts';
 import { pdfPictureSize, pictureSize, stripPlan, stripRows } from '../../../src/service/export/capture.ts';
 import { NO_BROWSER_SENTENCE, NOTHING_WRITTEN_SENTENCE, PAGE_OVERHEAD_BYTES, pictureBytes, planExport, PNG_BYTES_PER_PIXEL_1X, pngBytesPerPixel, TOO_LARGE_SENTENCE, TOO_MANY_SENTENCE, wallOrder, type PlanInput } from '../../../src/service/export/plan.ts';
+import { LAYOUT_SCHEMA } from '../../../src/shared/layout-json.ts';
+import { resolveWalls } from '../../../src/shared/walls.ts';
 
 const LAPTOP = { id: 'laptop', label: 'Laptop', width: 1280, height: 800 };
 const PHONE = { id: 'phone', label: 'Phone', width: 390, height: 844 };
@@ -59,6 +61,23 @@ test('a chosen subset of screens is all that is planned', () => {
   const design = canvas([{ id: 'cart', title: 'Cart' }, { id: 'pay', title: 'Payment' }]);
   const plan = planExport(base(design, { what: { scope: 'screens', screens: ['pay'] }, viewports: ['phone'] }));
   assert.deepEqual(plan.artboards.map((artboard) => artboard.screen), ['pay']);
+});
+
+test('walls (AD-C4): the open wall exports the screens it shows; All walls goes wall by wall, every screen kept', () => {
+  const design = { ...canvas([
+    { id: 'home', title: 'Home', wall: 'site' },
+    { id: 'users', title: 'Users', wall: 'admin' },
+    { id: 'signup', title: 'Sign up', flow: 'Signup', wall: 'admin' },
+    { id: 'verify', title: 'Verify', flow: 'Signup' },
+    { id: 'about', title: 'About', wall: 'site' },
+  ]), walls: [{ id: 'site', name: 'Site' }, { id: 'admin', name: 'Admin' }] } as DesignJson;
+  const walls = resolveWalls(design, { schema: LAYOUT_SCHEMA, screenWall: { about: 'admin' } });
+  const ids = (input: Partial<PlanInput>): (string | null)[] => planExport(base(design, { viewports: ['laptop'], walls, ...input })).artboards.map((artboard) => artboard.screen);
+  assert.deepEqual(ids({ what: { scope: 'wall', wall: 'admin' } }), ['users', 'signup', 'verify', 'about'], "the flow's unmarked step follows its lead; the user's move wins");
+  assert.deepEqual(ids({ what: { scope: 'wall', wall: 'site' } }), ['home']);
+  assert.deepEqual(ids({ what: { scope: 'all' } }), ['home', 'users', 'signup', 'verify', 'about'], 'All walls: Site first, then Admin');
+  assert.deepEqual(ids({ what: { scope: 'all' }, walls: resolveWalls(design, { schema: LAYOUT_SCHEMA, walls: { order: ['admin', 'site'] } }) }), ['users', 'signup', 'verify', 'home', 'about'], 'in the order the user set');
+  assert.equal(planExport(base(design, { what: { scope: 'wall', wall: 'gone' }, walls })).response.refusal?.reason, 'no-screens', 'a wall with no screens plans nothing');
 });
 
 test('refusals, first that applies: nothing written, no browser, too many, too large', () => {

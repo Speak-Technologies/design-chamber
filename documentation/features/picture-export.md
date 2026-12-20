@@ -28,6 +28,9 @@ eases in over 160 ms (opacity and an 8 px rise; the bottom sheets slide up; none
 nothing selected says to select one on the wall or use a screen's ⋯ menu.
 - **What** (canvas only): **Whole wall** (pictures only: one picture laid out like the wall, with the Show at sizes the
   wall is showing), **Every screen**, **This screen** (off until a screen is selected; preselected when one is).
+- **Walls** (Phase 4, a canvas with walls): the export takes the open wall's screens (`what: { scope: "wall", wall }`).
+  All walls takes every screen, wall by wall in the walls' order. A wall that was deleted meanwhile is refused:
+  "That wall isn't on this canvas any more. Choose another wall or All walls.". See `canvas-walls.md`.
 - **Sizes:** one tick per size the design has. At least one must stay ticked, said next to it, and Export is off until
   then. Hidden for Whole wall, and for a page design with one size.
 - **Length:** Full length or Visible area. **Scale** (pictures): 1x or 2x. Hidden for Whole wall, which picks its own

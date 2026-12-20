@@ -26,9 +26,9 @@ export type ResolvedWall = {
 
 /** Something the check reports about walls (info level; the sentence is the check's). */
 export type WallProblem =
-  /** A screen names a wall nobody lists: it is on the first wall. */
+  /** A screen names a wall nobody lists: it is on the home wall. */
   | { code: 'unknown-wall'; screen: string; wall: string }
-  /** A screen is on an agent wall the user deleted: it is on the first wall. */
+  /** A screen is on an agent wall the user deleted: it is on the home wall. */
   | { code: 'removed-wall'; screen: string; wall: string }
   /** The agent names a wall the user renamed: the user's name is shown. */
   | { code: 'renamed-wall'; wall: string; agentName: string; userName: string }
@@ -42,6 +42,12 @@ export type WallProblem =
 export type WallsResolution = {
   /** In order, never empty, at most `WALLS_MAX`. */
   walls: ResolvedWall[];
+  /**
+   * The wall a screen or note with no wall of its own is on: the first wall before the user's order
+   * (the agent's first, else the first the user added, else Main). Reordering the walls never moves
+   * a screen, so this is not `walls[0]` once the user puts another wall first.
+   */
+  home: string;
   /** Every screen id → its wall id (a wall in `walls`). */
   wallOf: Map<string, string>;
   /** Screens past `SCREENS_PER_WALL_MAX` on their wall, by id: on no wall's view. */
@@ -57,7 +63,7 @@ type DesignWalls = { screens: readonly Screen[]; viewports: readonly Viewport[];
  *    one wall "Main". `walls.order` puts the walls it names first, in its order; the rest keep theirs.
  *    A user name (`walls.names`) wins over the agent's.
  * 2. A screen: the user's `screenWall` when that wall exists, else the agent's `wall` when it exists,
- *    else the first wall (with a problem when it named one).
+ *    else the home wall, the first before `walls.order` (with a problem when it named one).
  * 3. Every member of a group follows the group's first screen, so a group never spans walls.
  * 4. Past `SCREENS_PER_WALL_MAX` on one wall, the later screens (list order) are hidden there.
  */
@@ -90,8 +96,10 @@ export const resolveWalls = (design: DesignWalls, layout: LayoutJson | null): Wa
     problems.push({ code: 'too-many-walls', count: walls.length });
     walls.length = WALLS_MAX;
   }
-  // Never empty: the cap above keeps at least the first wall.
-  const first = walls[0] ?? { ...DEFAULT_WALL, source: 'default' as const };
+  // Never empty: the cap above keeps at least the first wall. Home is the first in listing order, so a
+  // reorder (which only changes `walls`) never moves an unmarked screen.
+  const shown = new Set(walls.map((wall) => wall.id));
+  const first = listed.find((wall) => shown.has(wall.id)) ?? walls[0] ?? { ...DEFAULT_WALL, source: 'default' as const };
   const known = new Set(walls.map((wall) => wall.id));
   const agentKnown = new Set((design.walls ?? []).map((wall) => wall.id));
 
@@ -140,7 +148,7 @@ export const resolveWalls = (design: DesignWalls, layout: LayoutJson | null): Wa
     const over = design.screens.filter((screen) => hidden.has(screen.id) && wallOf.get(screen.id) === wall.id).map((screen) => screen.id);
     if (over.length > 0) problems.push({ code: 'wall-full', wall: wall.id, hidden: over });
   }
-  return { walls, wallOf, hidden, problems };
+  return { walls, home: first.id, wallOf, hidden, problems };
 };
 
 /**

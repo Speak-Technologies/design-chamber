@@ -60,7 +60,8 @@ const headsOf = (plan: WallPlan, boxes: ReadonlyMap<string, PlaceBox>): WallHead
 export const placeWall = (design: DesignJson, layout: LayoutJson | null, wanted?: string | null, choices: ViewChoices = NO_CHOICES): PlacedWall => {
   const resolution = resolveWalls(design, layout);
   const wall = findWall(resolution, wanted);
-  const first = resolution.walls[0]?.id ?? wall.id;
+  // An agent note with no wall (or an unknown one) is on the home wall, like an unmarked screen.
+  const first = resolution.home;
   const screens = design.screens.filter((screen) => resolution.wallOf.get(screen.id) === wall.id && !resolution.hidden.has(screen.id));
   // The Show at choices the page uses (a row's viewport), so board keys match what the user arranged.
   const plan = planWall(screens, design.viewports, choices);

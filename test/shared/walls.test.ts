@@ -37,7 +37,8 @@ test("the user's names, order, added walls, removals and moves win over the agen
     layout({ walls: { added: [{ id: 'ideas', name: 'Ideas' }], names: { site: 'Website' }, order: ['ideas', 'site'], removed: ['admin'] }, screenWall: { about: 'ideas' } }),
   );
   assert.deepEqual(resolved.walls, [{ id: 'ideas', name: 'Ideas', source: 'user' }, { id: 'site', name: 'Website', source: 'agent' }]);
-  assert.equal(resolved.wallOf.get('home'), 'ideas', 'a screen on a removed wall goes to the first wall');
+  assert.equal(resolved.wallOf.get('home'), 'site', 'a screen on a removed wall goes to the home wall (the first before the order)');
+  assert.equal(resolved.home, 'site');
   assert.equal(resolved.wallOf.get('about'), 'ideas', "the user's move wins");
   assert.deepEqual(resolved.problems, [
     { code: 'renamed-wall', wall: 'site', agentName: 'Site', userName: 'Website' },
@@ -47,6 +48,20 @@ test("the user's names, order, added walls, removals and moves win over the agen
   assert.equal(findWall(resolved, 'WEBSITE').id, 'site');
   assert.equal(findWall(resolved, 'site').id, 'site');
   assert.equal(findWall(resolved, 'gone').id, 'ideas');
+});
+
+test('reordering walls never moves a screen: unmarked screens and notes stay on the home wall', () => {
+  const screens = [screen('home'), screen('about'), screen('idea', { wall: 'ideas' })];
+  const added = { added: [{ id: 'main', name: 'Main' }, { id: 'ideas', name: 'Ideas' }] };
+  const before = resolveWalls(design(screens), layout({ walls: added }));
+  const after = resolveWalls(design(screens), layout({ walls: { ...added, order: ['ideas', 'main'] } }));
+  assert.deepEqual(after.walls.map((wall) => wall.id), ['ideas', 'main']);
+  assert.deepEqual([...after.wallOf], [...before.wallOf]);
+  assert.deepEqual([...after.wallOf], [['home', 'main'], ['about', 'main'], ['idea', 'ideas']]);
+  assert.equal(after.home, 'main');
+  // With agent walls, home is the agent's first, wherever the user puts it.
+  const agent = resolveWalls(design([screen('home')], [{ id: 'site', name: 'Site' }, { id: 'admin', name: 'Admin' }]), layout({ walls: { order: ['admin', 'site'] } }));
+  assert.deepEqual([agent.home, agent.wallOf.get('home')], ['site', 'site']);
 });
 
 test('every agent wall removed and none added still leaves one wall', () => {

@@ -9,6 +9,7 @@ import { EXPORT_ARTBOARDS_MAX, EXPORT_FILE_BYTES_MAX } from '../../shared/limits
 import type { DesignJson, Screen, Viewport } from '../../shared/types.ts';
 import { NO_CHOICES, planWall, wallRowPlans } from '../../shared/wall-rows.ts';
 import { ENTRY_FILE, screenFileOf } from '../../shared/design-json.ts';
+import { resolveWalls, screensOfWall, wallMembers, type WallsResolution } from '../../shared/walls.ts';
 import { pdfPictureSize, pictureSize } from './capture.ts';
 
 /**
@@ -61,6 +62,8 @@ export type PlanInput = {
   browser: 'ready' | 'missing';
   /** Measured document heights from the last check, by `<screen or ''>@<viewport>`; absent ones are estimated. */
   docHeights?: ReadonlyMap<string, number>;
+  /** A canvas's walls with the user's arrangement (AD-C4); the agent's alone when not given. */
+  walls?: WallsResolution;
 };
 
 export type ExportPlan = { response: ExportPlanResponse; artboards: ExportArtboard[] };
@@ -98,6 +101,16 @@ export const wallOrder = (design: DesignJson): Screen[] => {
   return ordered;
 };
 
+/**
+ * The screens an export takes, in order (AD-C4): one wall's (the screens it shows), else every wall in
+ * turn with every screen on it ("All walls"; nothing is left out), each wall in wall order.
+ */
+export const exportOrder = (design: DesignJson, what: ExportWhat, walls: WallsResolution): Screen[] => {
+  if (what.scope === 'wall') return wallOrder({ ...design, screens: screensOfWall(design.screens, walls, what.wall) });
+  if (walls.walls.length <= 1) return wallOrder(design);
+  return walls.walls.flatMap((wall) => wallOrder({ ...design, screens: wallMembers(design.screens, walls, wall.id) }));
+};
+
 /** The sizes a screen is made at: its own list, or every viewport of the design. */
 const shownAt = (screen: Screen, viewport: Viewport): boolean => screen.viewports === undefined || screen.viewports.includes(viewport.id);
 
@@ -123,10 +136,10 @@ export const planExport = (input: PlanInput): ExportPlan => {
       unwritten.push(design.title);
     }
   } else {
-    // A wall scope (Phase 4 AD-C4) is refused by the route until walls ship; if one ever got here it plans nothing.
-    const wanted = input.what.scope === 'all' ? null : new Set(input.what.scope === 'screens' ? input.what.screens : []);
+    // A wall scope (AD-C4) takes the screens that wall shows; the route checked the wall is there.
+    const wanted = input.what.scope === 'screens' ? new Set(input.what.screens) : null;
     const byId = new Map(design.screens.map((screen) => [screen.id, screen] as const));
-    for (const screen of wallOrder(design)) {
+    for (const screen of exportOrder(design, input.what, input.walls ?? resolveWalls(design, null))) {
       if (wanted !== null && !wanted.has(screen.id)) continue;
       const file = screenFileOf(screen.id);
       if (!input.exists(file)) {

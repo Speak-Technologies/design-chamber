@@ -654,6 +654,8 @@ export type CheckCode =
   | 'wall-overruled'
   | 'note-edited'
   | 'placed-screen-gone'
+  // Phase 4 walls (AD-C4): a wall shows up to SCREENS_PER_WALL_MAX screens; the rest are on no wall's view
+  | 'wall-full'
   // Phase 4 whiteboard AD-26: findings on a board (the rules are `boardFindings` in src/shared/board/check-rules.ts)
   | 'board-invalid'
   | 'board-problem'
@@ -800,7 +802,7 @@ export type CheckParams = {
   example?: string;
   /** `wall-overruled` only: the wall the agent put the screen on (≤ `WALL_NAME_MAX`). */
   wallFrom?: string;
-  /** `wall-overruled` only: the wall the user moved it to (≤ `WALL_NAME_MAX`). */
+  /** `wall-overruled`: the wall the user moved it to; `wall-full`: the full wall (≤ `WALL_NAME_MAX`). */
   wallTo?: string;
   /** `note-edited` only: the note's text (≤ 80). */
   text?: string;

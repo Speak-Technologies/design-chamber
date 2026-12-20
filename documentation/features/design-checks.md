@@ -103,7 +103,9 @@ writes `check.json`, never moves the Checks badge and never lists findings. The 
   called `wall`, `open` or `page`), `row:<name>` or `flow:<name>` by the exact name in design.json, `wall` (the
   default) or `open`. `open` is what the user has open now, from the same `view.json` `dc read` uses; with
   nothing fresh open it says so. A design system: `foundations`, `components`, `patterns`, `brand`,
-  `<area>/<entry id>` or `screen:<id>`. `wall:<id>` waits for walls (one wall per canvas in this build).
+  `<area>/<entry id>` or `screen:<id>`. On a canvas with walls, `wall` is the first wall and `wall:<id>` one wall by
+  id (saved as `wall-<id>.png`); an unknown one is refused naming the walls (`No wall "shop". Walls: site, admin.`),
+  and after a wall the other walls are listed to look at next.
 - **What each draws.** A page or screen: its full length at each of its viewports (or `--size`), in tiles from
   the top (or `--from`). `--width` (320 to 1,920) replaces the viewport width and keeps its height. `--element`
   crops to the first match, its box plus 24 px, at twice size when that fits. `--frames` pauses every CSS and Web
@@ -151,6 +153,7 @@ chip, RULES.md, the guide and the skill quote the exact command for this compute
 Windows: `"C:\Users\you\Documents\Designs\.chamber\bin\dc.cmd" check signup-flow` (PowerShell
 needs `&` in front; the chip says so). Options: `--screen <id>` (repeatable, canvas only),
 `--from-screen <id>` (canvas only: the next 24 artboards in wall order, starting at that screen),
+`--wall <id>` (canvas only: that wall's screens, its picture as `wall-<id>.png`),
 `--static` (files only: no browser, nothing written), `--json`. The command takes a design folder
 name or a path to a design folder, and refuses anything that is not a design directly inside the
 designs folder. **Exit 0** no errors, **1** errors found, **2** the check could not run (one
@@ -291,6 +294,12 @@ sit side by side in rows and flows read left to right." `check.json` names it as
   render gives that share up front), yields between boards and compresses asynchronously, so a
   service-run check keeps answering. When the wall is so large that boards come out narrow, the text
   adds "The wall is large, so labels are small in the wall picture."
+- **Walls** (Phase 4). The picture is one wall: the first wall, or with `--wall <id>` (or the run route's `{ wall }`)
+  that wall, saved as `wall-<id>.png`, and only that wall's screens are checked. On a canvas with several walls the
+  text says which ("The wall "Admin" as the user sees it.") and lists the others: "Other walls: site. Check one with
+  dc check shop --wall <id>.". A wall past 24 artboards is checked in batches; the next command keeps `--wall`.
+  `--wall` with `--static` or `--system` is refused, and so is a screen that is not on that wall. A wall holding more
+  than 40 screens is a `wall-full` warning naming the first screen past the cap. See `canvas-walls.md`.
 - **When there is none.** `--static`, a page design, no browser found, or a canvas with nothing to
   render write no picture. A source PNG that is a link (even inside the design) is refused and drawn
   "NOT CHECKED", never read.
@@ -941,8 +950,9 @@ opacity). Overlap and cut-off text are heuristics, so they are warnings.
   `running`, `unavailable`, `failed`), counts (errors, warnings, notes of the static findings plus
   the render findings whose files are unchanged since the render, whatever the render's own state:
   a screen that timed out is a real finding), and whether a run can start. Page heights are left out.
-- `POST /designs/:slug/checks/run`: body `{}`. Starts a render and answers at once; ends with a
-  `checks` change event. 409 "Another design is being checked. Try again in a moment." while
+- `POST /designs/:slug/checks/run`: body `{}`, or `{ wall: <wall id> }` to check the open wall only (a wall the
+  canvas does not have: 422 "That wall isn't on this canvas any more, so it can't be checked."; a page: 422).
+  Starts a render and answers at once; ends with a `checks` change event. 409 "Another design is being checked. Try again in a moment." while
   another design is running; 422 when no browser is found.
 - `POST /designs/:slug/prompt` with `purpose: "checks"`: "Ask the agent to fix". Errors and warnings
   only, errors first, at most 40 findings; 422 "There is nothing to fix." when none are counted.

@@ -17,7 +17,7 @@ import type { CheckFindingData } from '../../../src/shared/types.ts';
 import type { InspectPage, PlannedArtboard, renderArtboards } from '../../../src/service/check/render.ts';
 import { ensureExportJobs } from '../../../src/service/export/engine.ts';
 import { NOTHING_RENDERED_SENTENCE } from '../../../src/service/export/jobs.ts';
-import { asSaveFailure, nameOf, viewChoicesOf } from '../../../src/service/export/runners.ts';
+import { asSaveFailure, EXPORT_WALL_GONE_MESSAGE, nameOf, viewChoicesOf } from '../../../src/service/export/runners.ts';
 import { DeliveryError } from '../../../src/service/export/deliver.ts';
 import { createRouter, createServiceServer, listenLoopback } from '../../../src/service/http.ts';
 import { registerExportJobRoutes, SHOW_AT_ID_MAX } from '../../../src/service/routes/export-jobs.ts';
@@ -403,4 +403,36 @@ test('an export folder that stops taking writes mid-export fails with the save s
   assert.equal(job.state, 'failed', JSON.stringify(job));
   assert.equal(job.error, `Design Chamber is not allowed to write to ${out}. Pick a folder you own, for example in Documents.`);
   assert.ok(!h.ctx.logs.some((line) => line.event === 'export.unexpected'));
+});
+
+test('a wall export (AD-C4) takes the screens of the wall the user arranged; a wall that is gone and a page are refused', { timeout: 120_000 }, async (t) => {
+  const seen: PlannedArtboard[] = [];
+  const h = await start(t, { seen });
+  const screens = [...SHOP_SCREENS.slice(0, 2).map((screen) => ({ ...screen, wall: 'site' })), ...SHOP_SCREENS.slice(2).map((screen) => ({ ...screen, wall: 'deals' }))];
+  const files: Record<string, string | object> = {
+    'design.json': { ...designJson('canvas', 'Shop', [LAPTOP, TABLET], screens), walls: [{ id: 'site', name: 'Site' }, { id: 'deals', name: 'Deals' }] },
+    // The user moved Cart to Deals: the export follows the user.
+    'layout.json': `${JSON.stringify({ schema: 'design-chamber/layout@1', screenWall: { cart: 'deals' } })}\n`,
+  };
+  for (const screen of SHOP_SCREENS) files[screen.file] = html(screen.title);
+  await h.tmp.writeDesign('shop', files);
+  await seedLanding(h.tmp);
+
+  const plan = await h.plan(pngBody('shop', { what: { scope: 'wall', wall: 'deals' } }));
+  assert.equal(plan.artboards, 3);
+  const job = await h.run(pngBody('shop', { what: { scope: 'wall', wall: 'deals' } }));
+  assert.equal(job.state, 'done', JSON.stringify(job));
+  assert.deepEqual(seen.map((art) => art.screen), ['cart', 'pricing', 'pricing-b']);
+
+  const gone = await h.call('/designs/shop/export-plan', { method: 'POST', body: pngBody('shop', { what: { scope: 'wall', wall: 'archive' } }) });
+  assert.equal(gone.status, 422);
+  assert.deepEqual(await gone.json(), { error: 'invalid', message: EXPORT_WALL_GONE_MESSAGE });
+  const page = await h.call('/designs/landing/export-plan', { method: 'POST', body: { ...pngBody('landing', { what: { scope: 'wall', wall: 'main' } }), options: { what: { scope: 'wall', wall: 'main' }, viewports: ['desktop'], length: 'visible', scale: 1 } } });
+  assert.equal(page.status, 400);
+  for (const what of [{ scope: 'wall' }, { scope: 'wall', wall: '../x' }, { scope: 'wall', wall: 'deals', screens: ['cart'] }, { scope: 'all', wall: 'deals' }]) {
+    const refused = await h.call('/designs/shop/export-plan', { method: 'POST', body: pngBody('shop', { what }) });
+    assert.equal(refused.status, 400, JSON.stringify(what));
+  }
+  const noToken = await h.call('/designs/shop/export-plan', { method: 'POST', body: pngBody('shop', { what: { scope: 'wall', wall: 'deals' } }), token: 'wrong' });
+  assert.equal(noToken.status, 401);
 });

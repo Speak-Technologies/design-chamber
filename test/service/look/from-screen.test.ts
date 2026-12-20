@@ -81,7 +81,7 @@ test('--from-screen refuses a screen that is not there, and a page', async (t) =
 });
 
 test('dc check --from-screen: parsed, refused with --static and with --system', () => {
-  assert.deepEqual(parseArgs(['check', 'shop', '--from-screen', 'cart']), { kind: 'check', root: null, target: 'shop', screens: [], staticOnly: false, json: false, fromScreen: 'cart' });
+  assert.deepEqual(parseArgs(['check', 'shop', '--from-screen', 'cart']), { kind: 'check', root: null, target: 'shop', screens: [], staticOnly: false, json: false, fromScreen: 'cart', wall: null });
   assert.deepEqual(parseArgs(['check', 'shop', '--from-screen=cart']).kind, 'check');
   assert.deepEqual(parseArgs(['check', 'shop', '--from-screen', '../x']), { kind: 'error', message: '--from-screen needs a screen id such as cart.' });
   assert.equal(parseArgs(['check', 'shop', '--from-screen', 'cart', '--static']).kind, 'error');

@@ -53,6 +53,7 @@ import { clampRect, sanitizeExportProbe } from './probe-sanitize.ts';
 import { buildPptxEntries, slideSize, type PptxDeck, type PptxSlide } from './pptx-writer.ts';
 import { composeWallHtml, planWallExport, wallPictureSrc, wallScaleNote } from './wall-compose.ts';
 import { arrangedWallOf, placeWall, readLayoutFrom } from '../wall-geometry.ts';
+import { resolveWalls, type WallsResolution } from '../../shared/walls.ts';
 
 const WORK_PREFIX = 'dc-export-';
 const BROWSER_START_MS = 20_000;
@@ -143,10 +144,16 @@ const checkViewports = (design: DesignJson, viewports: readonly string[]): void 
   for (const id of viewports) if (!design.viewports.some((viewport) => viewport.id === id)) throw new ApiError('bad-request', `There is no size "${id}" in this design.`);
 };
 
-const checkWhat = (design: DesignJson, what: ExportWhat): void => {
+export const EXPORT_WALL_GONE_MESSAGE = "That wall isn't on this canvas any more. Choose another wall or All walls.";
+
+const checkWhat = (design: DesignJson, what: ExportWhat, walls: WallsResolution | null): void => {
   if (what.scope === 'all') return;
-  // Phase 4 walls (AD-C4): the scope is in the contract; WP-C3 builds it.
-  if (what.scope === 'wall') throw new ApiError('internal', 'Not built yet.');
+  // Phase 4 walls (AD-C4): the open wall, checked against the walls of the version being exported.
+  if (what.scope === 'wall') {
+    if (design.kind === 'page' || walls === null) throw new ApiError('bad-request', 'This design is a page, so it has no walls to pick.');
+    if (!walls.walls.some((wall) => wall.id === what.wall)) throw new ApiError('invalid', EXPORT_WALL_GONE_MESSAGE);
+    return;
+  }
   if (design.kind === 'page') throw new ApiError('bad-request', 'This design is a page, so it has no screens to pick.');
   for (const id of what.screens) if (!design.screens.some((screen) => screen.id === id)) throw new ApiError('bad-request', `There is no screen "${id}" in this design.`);
 };
@@ -425,7 +432,9 @@ type PicturePrep = { src: DesignSource; plan: ExportPlan; length: ExportLength; 
 const preparePictures = async (deps: PictureKindsDeps, body: Extract<ExportPlanBody, { kind: 'png' | 'pdf' }>): Promise<PicturePrep> => {
   const src = await loadSource(deps, body.slug, body.version);
   checkViewports(src.design, body.options.viewports);
-  checkWhat(src.design, body.options.what);
+  // AD-C4: the walls as the user arranged them in the version being exported.
+  const walls = src.design.kind === 'canvas' ? resolveWalls(src.design, await readLayoutFrom(src.source)) : null;
+  checkWhat(src.design, body.options.what, walls);
   const scale: 1 | 2 = body.kind === 'png' ? body.options.scale : 2;
   const plan = planExport({
     design: src.design,
@@ -437,6 +446,7 @@ const preparePictures = async (deps: PictureKindsDeps, body: Extract<ExportPlanB
     scale,
     browser: deps.browserPath() === null ? 'missing' : 'ready',
     ...(src.live ? { docHeights: await measuredHeights(src.record.path) } : {}),
+    ...(walls !== null ? { walls } : {}),
   });
   return { src, plan, length: body.options.length, scale, includeComments: body.kind === 'pdf' && body.options.includeComments };
 };

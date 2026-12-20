@@ -34,7 +34,8 @@ import {
 } from './output.ts';
 import { CHECK_RUN_DEADLINE_MS, renderArtboards, type LoadedDocument, type PlannedArtboard } from './render.ts';
 import { entryKeyOf, runStaticChecks, type StaticRun } from './static.ts';
-import { composeWallPicture, planArrangedWallPicture, planWallPicture, WALL_PICTURE_BUDGET_MS, WALL_PICTURE_FILE, WALL_PICTURE_SOURCE_BYTES_MAX, type BoardSource } from './wall-picture.ts';
+import { composeWallPicture, planArrangedWallPicture, planWallPicture, WALL_PICTURE_BUDGET_MS, WALL_PICTURE_FILE, WALL_PICTURE_SOURCE_BYTES_MAX, wallPictureFileOf, type BoardSource } from './wall-picture.ts';
+import { resolveWalls, screensOfWall, type ResolvedWall } from '../../shared/walls.ts';
 import { placeWall } from '../wall-geometry.ts';
 import { normalizeExternalUrl } from '../../shared/checks.ts';
 
@@ -173,6 +174,11 @@ export type RunCheckInput = {
   screens?: string[];
   /** Canvas only: the next batch, from this screen's first artboard in wall order (playbook C.3). */
   fromScreen?: string;
+  /**
+   * Canvas only (AD-C4): check just the screens this wall shows (an id, else a name ignoring case) and
+   * save its picture as `wall-<id>.png`. Without it every screen is checked and `wall.png` is the first wall.
+   */
+  wall?: string;
   /** Files only: no browser, nothing written. */
   staticOnly?: boolean;
   tool: 'cli' | 'service';
@@ -199,12 +205,15 @@ export type RunCheckResult = {
   reportPath: string | null;
   /** Absolute PNG paths of this run, in artboard order (the wall picture is separate, below). */
   pngs: string[];
-  /** The wall picture's absolute path and whether its labels are small, or null when none was made. */
-  wall: { path: string; small: boolean } | null;
+  /**
+   * The wall picture's absolute path and whether its labels are small, or null when none was made. On a canvas
+   * with several walls: the pictured wall's name and the other walls' ids (AD-C4).
+   */
+  wall: { path: string; small: boolean; name?: string; others?: string[] } | null;
   design: DesignJson;
   entryCount: number;
-  /** When artboards were left for another run: how many this run drew of how many, and the screen to start the next batch from. */
-  batch: { drawn: number; total: number; next: string } | null;
+  /** When artboards were left for another run: how many this run drew of how many, the screen to start the next batch from, and the wall checked. */
+  batch: { drawn: number; total: number; next: string; wall?: string } | null;
 };
 
 const unavailableRender = (keys: StaticRun['keys'], planned: number): NonNullable<CheckReport['render']> => ({
@@ -233,15 +242,31 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
       if (!design.screens.some((screen) => screen.id === id)) throw new CheckUsageError(`There is no screen "${id}" in this design.`);
     }
   }
+  // AD-C4: the wall the run is about (the asked one, else the first), and the screens it shows.
+  const walls = resolveWalls(design, staticRun.layout);
+  let asked: ResolvedWall | null = null;
+  if (input.wall !== undefined) {
+    if (kind === 'page') throw new CheckUsageError('This design is a page, so it has no walls to pick.');
+    const wanted = input.wall.toLowerCase();
+    asked = walls.walls.find((wall) => wall.id === input.wall) ?? walls.walls.find((wall) => wall.name.toLowerCase() === wanted) ?? null;
+    if (asked === null) throw new CheckUsageError(`There is no wall "${input.wall}" in this design.`);
+    const onWall = new Set(screensOfWall(design.screens, walls, asked.id).map((screen) => screen.id));
+    for (const id of picked) {
+      if (!onWall.has(id)) throw new CheckUsageError(`The screen "${id}" isn't on the wall "${asked.name}".`);
+    }
+  }
+  const pictureWall = asked ?? walls.walls[0] ?? null;
+  const wallScreens = pictureWall === null ? design.screens : screensOfWall(design.screens, walls, pictureWall.id);
   if (input.staticOnly === true) return done({ ...base, render: null }, null, [], null);
 
-  const planned = planArtboards({ design, entries: staticRun.entries, ...(input.screens ? { only: input.screens } : {}) });
+  const only = asked === null ? input.screens : (input.screens ?? wallScreens.map((screen) => screen.id));
+  const planned = planArtboards({ design, entries: staticRun.entries, ...(only ? { only } : {}) });
   const plan = batchOf(planned, input.fromScreen ?? null);
   if (input.fromScreen !== undefined && plan.length === 0) throw new CheckUsageError(`The screen "${input.fromScreen}" has no file to draw yet, so there is nothing to check from there.`);
   const start = plan[0] === undefined ? 0 : planned.indexOf(plan[0]);
   const overLimit = planned.length - start - plan.length;
   const nextScreen = planned[start + plan.length]?.screen ?? null;
-  if (nextScreen !== null) batch = { drawn: plan.length, total: planned.length, next: nextScreen };
+  if (nextScreen !== null) batch = { drawn: plan.length, total: planned.length, next: nextScreen, ...(asked !== null ? { wall: asked.id } : {}) };
 
   if (input.browserPath === null) {
     const render = unavailableRender(staticRun.keys, planned.length);
@@ -335,8 +360,9 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
         }
       };
       // Phase 4 AD-C2: a wall the user arranged (or with notes) is pictured as placed; otherwise today's rows.
-      const placed = staticRun.layout === null && (design.notes ?? []).length === 0 ? null : placeWall(design, staticRun.layout);
-      const rows = wallRowPlans(design.screens, planWall(design.screens, design.viewports, NO_CHOICES));
+      // One wall per picture (AD-C4): the asked wall, else the first; a group never spans two walls.
+      const placed = staticRun.layout === null && (design.notes ?? []).length === 0 ? null : placeWall(design, staticRun.layout, pictureWall?.id ?? null);
+      const rows = wallRowPlans(wallScreens, planWall(wallScreens, design.viewports, NO_CHOICES));
       const picture =
         placed !== null && placed.arranged && input.picturePlan === undefined
           ? planArrangedWallPicture({ placed, viewports: design.viewports, sourceOf })
@@ -348,9 +374,11 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
           const composed = await composeWallPicture(picture, { readPng, deadlineAt, clock: Date.now, ...(input.signal ? { signal: input.signal } : {}) });
           if ('error' in composed) note('time');
           else {
-            const file = await space.savePicture(WALL_PICTURE_FILE, composed);
-            wallRel = pngRelOf(space.runId, WALL_PICTURE_FILE);
-            wall = { path: file, small: picture.small };
+            const name = asked === null ? WALL_PICTURE_FILE : wallPictureFileOf(asked.id);
+            const file = await space.savePicture(name, composed);
+            wallRel = pngRelOf(space.runId, name);
+            const others = walls.walls.filter((one) => one.id !== pictureWall?.id).map((one) => one.id);
+            wall = { path: file, small: picture.small, ...(pictureWall !== null && others.length > 0 ? { name: pictureWall.name, others } : {}) };
           }
         } catch {
           note('write');
