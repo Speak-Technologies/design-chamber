@@ -73,8 +73,9 @@ const propsHeld = (value: Obj, props: Readonly<Record<string, unknown>>): boolea
  * pattern's 64 characters. Deterministic.
  */
 export const freeId = (base: string, taken: (id: string) => boolean): string => {
-  const stem = base.replace(/_\d{1,6}$/, '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 56) || 'id';
-  if (!taken(stem)) return stem;
+  const clean = base.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) || 'id';
+  if (!taken(clean)) return clean;
+  const stem = clean.replace(/_\d{1,6}$/, '').slice(0, 56) || 'id';
   for (let n = 2; ; n += 1) {
     const id = `${stem}_${n}`;
     if (!taken(id)) return id;
@@ -214,6 +215,8 @@ export const opEntities = (op: BoardOp): EntityKey[] => {
     case 'board-set':
       return ['board'];
   }
+  // An op of no known kind (unvalidated input) touches nothing.
+  return [];
 };
 
 // ---- applying ----
@@ -704,8 +707,10 @@ class Work {
     return skip('invalid');
   }
 
+  /** A snapshot: later steps change the working arrays, never the board handed out here. */
   result(): BoardFile {
-    return withProps(this.root, { pages: this.pages }) as unknown as BoardFile;
+    const pages = this.pages.map((page) => ({ ...page, items: this.items(page).slice() }));
+    return withProps(this.root, { pages }) as unknown as BoardFile;
   }
 }
 
@@ -771,4 +776,45 @@ export const applyWithInverse = (board: BoardFile, ops: readonly BoardOp[]): App
     effects.push(...result.effects);
   });
   return { board: changed ? work.result() : board, effects, skipped, inverse: inverses.reverse().flat() };
+};
+
+/** A board being changed op by op without copying it each time (what rebase uses). */
+export type BoardApplier = {
+  /** Applies one op; answers whether it changed anything, or why it couldn't apply. */
+  apply: (op: BoardOp) => { changed: boolean; skip?: OpSkipReason };
+  /** The board as it stands (a new object each time something changed since the last call). */
+  board: () => BoardFile;
+  /** The current item, page or map root by id. */
+  item: (id: string) => BoardItem | null;
+  /** The page id an item is on. */
+  itemPage: (id: string) => string | null;
+  page: (id: string) => BoardPage | null;
+  pageIds: () => string[];
+  /** True when the id is a page, an item or a topic. */
+  taken: (id: string) => boolean;
+};
+
+export const createApplier = (start: BoardFile): BoardApplier => {
+  const work = new Work(start);
+  let latest: BoardFile = start;
+  let dirty = false;
+  return {
+    apply: (op) => {
+      const result = work.step(op);
+      if (result.changed) dirty = true;
+      return result.skip === undefined ? { changed: result.changed } : { changed: result.changed, skip: result.skip };
+    },
+    board: () => {
+      if (dirty) {
+        latest = work.result();
+        dirty = false;
+      }
+      return latest;
+    },
+    item: (id) => (work.itemAt(id)?.item as BoardItem | undefined) ?? null,
+    itemPage: (id) => work.itemPage.get(id) ?? null,
+    page: (id) => (work.pageAt(id)?.page as BoardPage | undefined) ?? null,
+    pageIds: () => work.pages.map((page) => page.id as string),
+    taken: (id) => work.taken(id),
+  };
 };
