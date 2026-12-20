@@ -1,0 +1,469 @@
+// The data page view (documentation/specs/phase-4-data.md "The page", "Where it shows", "States"; technical AD-D2,
+// AD-D14, AD-D16, AD-D24 and §8): `mountDataView` is the `TypeView.mount` of the data type. It reads the page
+// (`GET /data/:slug`), asks for its parts' results (`POST /data/:slug/query`), and draws `planDataView`'s plan with the
+// DOM backend: the header (title, the page's As of, Stale), the filter chips, and every part at the box the plan gave
+// it (four columns on the full-screen page, one on the rail and the phone). It never works out a layout of its own: a
+// new width is a new plan.
+//
+// What it adds around the plan is the window's own: the skeletons while results load, a live region that says what
+// changed, the tooltip that follows the pointer over a number, the trace card (click, tap or Enter on a number), the
+// rows table, the chart colours from the host theme (set as `--dc-series-<n>` on this view's root, so a theme switch
+// repaints without drawing again), and reading the page again when the agent or the service changes it.
+//
+// Built for the data type before it ships: the registry entry (`src/ui/types/registry.ts`) and the `shipped` flag are
+// the main agent's last commit; the visual harness mounts it with `?ship=data`.
+
+import type { DataPageResponse, PartResult } from '../../shared/api.ts';
+import { chartPalette, paletteCssVars } from '../../shared/data/scene/palette.ts';
+import type { SceneMark } from '../../shared/data/scene/types.ts';
+import type { TraceRef } from '../../shared/data/types.ts';
+import { DATA_VIEW_METRICS, planDataView, type PlannedPart, type ViewPlan } from '../../shared/data/view-plan.ts';
+import { DATA_ID_PATTERN, DATA_SHOW_ROWS_MAX } from '../../shared/limits.ts';
+import { createScope, errorText, h } from '../components/dom.ts';
+import { btn, confirmDialog, iconBtn, loadingRow } from '../components/kit.ts';
+import { client, feed, flows, host, isServiceError, store } from '../guest.ts';
+import { placeTooltip } from '../model/data-marks-model.ts';
+import { changeAction, dataLayoutOf, headerChips, hostPaletteTokens, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
+import type { ItemContext, ItemView } from '../types/registry.ts';
+import { createPartCard, type PartCard } from './part-card.ts';
+import { openRowsSheet } from './rows-table.ts';
+import { openTraceCard, type TraceCard } from './trace-card.ts';
+import { whenIdle } from './idle.ts';
+import { markOf } from './render/scene-dom.ts';
+
+export const DATA_GONE_MESSAGE = 'This data page isn’t there any more.';
+const LOAD_FAILED = 'Couldn’t open this data page.';
+const QUERY_FAILED = 'Couldn’t work out the numbers.';
+
+type Phase = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'gone' } | { kind: 'ready' };
+
+const timeZoneNow = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+};
+
+/** The dataset a part draws from, read from the definition (untrusted): the rows a whole part's Show rows lists. */
+const datasetOfPart = (definition: unknown, id: string): string | null => {
+  const parts = typeof definition === 'object' && definition !== null ? (definition as { parts?: unknown }).parts : null;
+  if (!Array.isArray(parts)) return null;
+  for (const raw of parts.slice(0, 10_000)) {
+    if (typeof raw !== 'object' || raw === null) continue;
+    const part = raw as { id?: unknown; dataset?: unknown };
+    if (part.id === id) return typeof part.dataset === 'string' && DATA_ID_PATTERN.test(part.dataset) ? part.dataset : null;
+  }
+  return null;
+};
+
+export const mountDataView = (ctx: ItemContext): ItemView => {
+  const slug = ctx.slug;
+  const layout = dataLayoutOf(ctx.surface, ctx.device);
+  const compact = layout !== 'page';
+  const coarse = ctx.device.coarse || layout === 'phone';
+  const scope = createScope();
+  const locale = (): string => host.snapshot()?.locale || 'en-US';
+  const timeZone = timeZoneNow();
+
+  // ---------------------------------------------------------------- the frame
+  const listed = (): { title: string; sessionId: string | null; projectDirectory: string | null } | null => {
+    const item = store.getState().designs.data?.artifacts?.find((entry) => entry.slug === slug);
+    return item && item.type !== 'unknown' ? { title: item.title, sessionId: item.sessionId, projectDirectory: item.projectDirectory } : null;
+  };
+  const title = h('h1', { class: 'dc-title-text dc-data-title' }, listed()?.title ?? 'Data page');
+  const asOf = h('span', { class: 'dc-data-asof', hidden: true });
+  const stale = h('span', { class: 'dc-data-chip', 'data-tone': 'warning', hidden: true }, 'Stale');
+  const continueChat = async (): Promise<void> => {
+    try {
+      const link = listed();
+      await flows.continueInChat(slug, link ? { sessionId: link.sessionId, projectDirectory: link.projectDirectory } : undefined);
+    } catch (error) {
+      void host.toast({ kind: 'error', message: `Couldn’t open the chat. ${errorText(error)}` });
+    }
+  };
+  const meta = h('div', { class: 'dc-data-meta' }, asOf, stale);
+  const header = compact
+    ? h(
+        'header',
+        { class: 'dc-toolbar dc-toolbar-compact dc-data-bar' },
+        h('div', { class: 'dc-toolbar-row' }, iconBtn({ icon: 'back', label: 'Back to the list', onClick: () => ctx.onBack() }), title, iconBtn({ icon: 'chat', label: 'Continue in chat', onClick: () => void continueChat() })),
+        meta,
+      )
+    : h(
+        'header',
+        { class: 'dc-toolbar dc-data-bar' },
+        h('div', { class: 'dc-toolbar-group' }, btn({ label: 'Library', variant: 'ghost', size: 'sm', icon: 'back', onClick: () => ctx.onBack() }).el, title),
+        h('div', { class: 'dc-toolbar-group' }, meta, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el),
+      );
+  const chips = h('ul', { class: 'dc-data-chips', 'aria-label': 'Filters on this page', hidden: true });
+  const status = h('p', { class: 'dc-sr-only', role: 'status', 'aria-live': 'polite' });
+  const grid = h('div', { class: 'dc-data-grid' });
+  const note = h('p', { class: 'dc-data-note', hidden: true });
+  const screen = h('div', { class: 'dc-data-screen', hidden: true });
+  const scroll = h('div', { class: 'dc-data-scroll' }, grid, note, screen);
+  const tipLabel = h('span', { class: 'dc-data-tip-label' });
+  const tipValue = h('span', { class: 'dc-data-tip-value' });
+  const tip = h('div', { class: 'dc-data-tip', 'aria-hidden': 'true', hidden: true }, tipLabel, tipValue);
+  const root = h('div', { class: 'dc-data-view', 'data-layout': layout, 'data-slug': slug, 'data-phase': 'loading', 'data-coarse': String(coarse) }, header, chips, status, scroll, tip);
+  // The plan's card and text metrics, so the stylesheet draws the boxes the plan measured (never a size of its own).
+  const metrics = DATA_VIEW_METRICS;
+  for (const [name, px] of [
+    ['--dc-data-card-pad', metrics.card.padding],
+    ['--dc-data-title-h', metrics.card.title],
+    ['--dc-data-heading-size', metrics.text.heading.size],
+    ['--dc-data-heading-line', metrics.text.heading.line],
+    ['--dc-data-body-size', metrics.text.body.size],
+    ['--dc-data-body-line', metrics.text.body.line],
+    ['--dc-data-note-size', metrics.text.note.size],
+    ['--dc-data-note-line', metrics.text.note.line],
+    ['--dc-data-spark-h', metrics.number.sparkline],
+  ] as const)
+    root.style.setProperty(name, `${px}px`);
+
+  // ---------------------------------------------------------------- the chart colours, from the host theme
+  const stopReady = host.onReady((context) => {
+    const palette = chartPalette({ system: null, host: hostPaletteTokens(context.theme?.tokens), scheme: context.theme?.mode === 'dark' ? 'dark' : 'light' });
+    for (const [name, value] of paletteCssVars(palette)) root.style.setProperty(name, value);
+    root.dataset.scheme = palette.scheme;
+  });
+  scope.add(stopReady);
+
+  // ---------------------------------------------------------------- state
+  let phase: Phase = { kind: 'loading' };
+  let page: DataPageResponse | null = null;
+  /** The parts' results by id; null while the first answer is on its way (the parts show skeletons). */
+  let results: Map<string, PartResult> | null = null;
+  let plan: ViewPlan | null = null;
+  let width = 0;
+  let disposed = false;
+  let loadSeq = 0;
+  const cards = new Map<string, PartCard>();
+  let trace: TraceCard | null = null;
+  let said = '';
+
+  const say = (text: string): void => {
+    if (text === said) return;
+    said = text;
+    status.textContent = text;
+  };
+
+  // ---------------------------------------------------------------- the tooltip
+  const hideTip = (): void => {
+    tip.hidden = true;
+  };
+  const showTip = (hint: { mark: SceneMark; button: HTMLButtonElement; pointer: { x: number; y: number } | null } | null): void => {
+    if (hint === null || coarse) {
+      hideTip();
+      return;
+    }
+    tipLabel.textContent = hint.mark.label;
+    tipValue.textContent = hint.mark.value;
+    tip.hidden = false;
+    const bounds = root.getBoundingClientRect();
+    const at = hint.pointer ?? (() => {
+      const r = hint.button.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.bottom };
+    })();
+    const place = placeTooltip({ x: at.x - bounds.left, y: at.y - bounds.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { left: 0, top: 0, right: bounds.width, bottom: bounds.height });
+    tip.style.transform = `translate(${Math.round(place.x)}px, ${Math.round(place.y)}px)`;
+    tip.dataset.flipX = String(place.flipX);
+    tip.dataset.flipY = String(place.flipY);
+  };
+  scope.listen(scroll, 'scroll', hideTip, { passive: true });
+
+  // ---------------------------------------------------------------- trace and rows
+  const rowsFor = (ref: TraceRef | null, dataset: string | null, heading: string, subtitle: string): void => {
+    openRowsSheet(root, {
+      title: heading,
+      subtitle,
+      layout,
+      locale: locale(),
+      timeZone,
+      source: {
+        cap: ref !== null ? DATA_SHOW_ROWS_MAX : null,
+        load: (offset, limit) => client.call('POST /data/:slug/rows', { params: { slug }, body: { ...(ref !== null ? { ref } : {}), ...(dataset !== null ? { dataset } : {}), filters: {}, offset, limit } }),
+      },
+    });
+  };
+
+  const openTrace = (button: HTMLButtonElement, mark: SceneMark, part: PlannedPart): void => {
+    trace?.close();
+    const ref = mark.ref;
+    // The number says its card is open (and keeps a tint) until the card closes.
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.setAttribute('aria-expanded', 'true');
+    trace = openTraceCard({
+      host: root,
+      anchor: button,
+      layout,
+      locale: locale(),
+      load: () => client.call('POST /data/:slug/trace', { params: { slug }, body: { ref, filters: {} } }),
+      onShowRows: (view) => {
+        trace?.close();
+        rowsFor(ref, null, `Rows behind ${view.shown}`, `${part.title} · ${view.dataset}`);
+      },
+      onClosed: () => {
+        button.setAttribute('aria-expanded', 'false');
+        trace = null;
+      },
+    });
+  };
+
+  const showPartRows = (part: PlannedPart): void => {
+    const dataset = datasetOfPart(page?.definition, part.id);
+    const ref: TraceRef | null = dataset === null ? { part: part.id, slot: 'value', key: {} } : null;
+    rowsFor(ref, dataset, `Rows of ${part.title}`, part.title);
+  };
+
+  const onLink = (href: string): void => {
+    confirmDialog(root, {
+      title: 'Open this link in your browser?',
+      body: h('p', null, h('code', { class: 'dc-path' }, href)),
+      confirmLabel: 'Open in browser',
+      onConfirm: async () => {
+        await host.openUrl(href);
+      },
+    });
+  };
+
+  const onMenu = (part: PlannedPart, id: PartMenuId): void => {
+    if (id === 'show-rows') {
+      showPartRows(part);
+      return;
+    }
+    const button = cards.get(part.id)?.marks().find((b) => markOf(b)?.ref.slot === 'value');
+    const mark = button ? markOf(button) : undefined;
+    if (button && mark) openTrace(button, mark, part);
+  };
+
+  // ---------------------------------------------------------------- drawing what is in view first
+  // The parts in view (and a quarter of a screen either side) draw at once; the others draw one per idle moment, so every
+  // part is drawn soon (a screen reader reads them all) without holding up the first screen.
+  const nearby = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        const id = entry.target instanceof HTMLElement ? entry.target.dataset.part : undefined;
+        if (id !== undefined) cards.get(id)?.setNear(entry.isIntersecting);
+      }
+    },
+    { root: scroll, rootMargin: '25% 0px' },
+  );
+  let idle: (() => void) | null = null;
+  const drainLater = (): void => {
+    if (idle !== null || disposed) return;
+    idle = whenIdle(() => {
+      idle = null;
+      for (const card of cards.values()) {
+        if (card.drawNow()) {
+          drainLater();
+          return;
+        }
+      }
+    });
+  };
+  scope.add(() => {
+    nearby.disconnect();
+    idle?.();
+  });
+
+  // ---------------------------------------------------------------- drawing the plan
+  const paintScreen = (text: string, actions: HTMLElement[], tone: 'muted' | 'error' = 'muted'): void => {
+    screen.hidden = false;
+    screen.dataset.tone = tone;
+    screen.replaceChildren(h('p', { class: 'dc-data-screen-text', role: tone === 'error' ? 'alert' : null }, text), ...(actions.length > 0 ? [h('div', { class: 'dc-row-actions' }, ...actions)] : []));
+  };
+
+  const clearCards = (): void => {
+    for (const card of cards.values()) {
+      nearby.unobserve(card.el);
+      card.dispose();
+    }
+    cards.clear();
+  };
+
+  const draw = (): void => {
+    if (disposed) return;
+    root.dataset.phase = phase.kind;
+    if (phase.kind !== 'ready' || page === null) {
+      clearCards();
+      grid.style.height = '0px';
+      chips.hidden = true;
+      note.hidden = true;
+      if (phase.kind === 'loading') {
+        screen.hidden = false;
+        screen.dataset.tone = 'muted';
+        screen.replaceChildren(loadingRow('Loading the data page…'));
+        say('Loading the data page.');
+      } else if (phase.kind === 'gone') {
+        paintScreen(DATA_GONE_MESSAGE, [btn({ label: 'Back to the list', variant: 'outline', size: 'sm', icon: 'back', onClick: () => ctx.onBack() }).el]);
+        say(DATA_GONE_MESSAGE);
+      } else if (phase.kind === 'error') {
+        paintScreen(phase.message, [btn({ label: 'Try again', variant: 'outline', size: 'sm', onClick: () => void load() }).el, btn({ label: 'Back to the list', variant: 'ghost', size: 'sm', onClick: () => ctx.onBack() }).el], 'error');
+        say(phase.message);
+      }
+      return;
+    }
+    if (width <= 0) return;
+    plan = planDataView({ slug, title: page.title, definition: page.definition, results: results === null ? null : [...results.values()], width, locale: locale(), timeZone });
+
+    // Header: title, the page's As of, Stale, the filters as they are set.
+    if (title.textContent !== plan.header.title) title.textContent = plan.header.title;
+    title.title = plan.header.title;
+    asOf.hidden = plan.header.asOf === null;
+    asOf.textContent = plan.header.asOf ?? '';
+    stale.hidden = plan.header.staleChip === null;
+    stale.textContent = plan.header.staleChip ?? '';
+    const chipList = headerChips(plan.header);
+    chips.hidden = chipList.length === 0;
+    chips.replaceChildren(...chipList.map((chip) => h('li', { class: 'dc-data-filter', 'data-filter': chip.id, title: chip.text }, chip.text)));
+
+    // The page with nothing to lay out says why, with one way forward.
+    if (plan.empty !== null) {
+      clearCards();
+      grid.style.height = '0px';
+      paintScreen(plan.empty.message, [btn({ label: 'Ask the agent', variant: 'outline', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el]);
+      say(plan.empty.message);
+      return;
+    }
+    screen.hidden = true;
+
+    // The parts, each at its box: a card per part, kept across plans so nothing redraws that did not change.
+    grid.style.height = `${plan.height}px`;
+    const seen = new Set<string>();
+    for (const part of plan.parts) {
+      seen.add(part.id);
+      let card = cards.get(part.id);
+      if (card === undefined) {
+        card = createPartCard(part, { layout, coarse, locale: locale(), timeZone, onMark: openTrace, onAction, onMenu, onHint: showTip, onLink });
+        cards.set(part.id, card);
+        grid.append(card.el);
+        nearby.observe(card.el);
+      }
+      card.update(part, plan.header, results?.get(part.id)?.data ?? null);
+    }
+    for (const [id, card] of cards) {
+      if (seen.has(id)) continue;
+      nearby.unobserve(card.el);
+      card.dispose();
+      cards.delete(id);
+    }
+    if ([...cards.values()].some((card) => card.waiting())) drainLater();
+    const left = plan.omitted.parts;
+    note.hidden = left === 0;
+    note.textContent = left === 0 ? '' : `${left} ${left === 1 ? 'part of this page is' : 'parts of this page are'} not shown: this build can’t read ${left === 1 ? 'it' : 'them'}, or the page has more than it can show.`;
+    say(viewStatus(plan));
+  };
+
+  // ---------------------------------------------------------------- reading the page and its results
+  const merge = (answer: readonly PartResult[], only: readonly string[] | null): void => {
+    const next = new Map(only === null ? [] : (results ?? new Map<string, PartResult>()));
+    for (const result of Array.isArray(answer) ? answer : []) {
+      if (typeof result?.part === 'string' && (only === null || only.includes(result.part))) next.set(result.part, result);
+    }
+    results = next;
+  };
+
+  /** Every part, or only `parts`; the old numbers stay on show until the new ones arrive. */
+  const query = async (parts: readonly string[] | null): Promise<void> => {
+    const seq = loadSeq;
+    try {
+      const answer = await client.call('POST /data/:slug/query', { params: { slug }, body: { filters: {}, view: 'dashboard', ...(parts === null ? {} : { parts: [...parts] }) } });
+      if (disposed || seq !== loadSeq) return;
+      merge(answer.results, parts);
+    } catch (error) {
+      if (disposed || seq !== loadSeq) return;
+      if (isServiceError(error, 'not-found')) {
+        phase = { kind: 'gone' };
+      } else if (results === null || parts !== null) {
+        // No numbers yet (or the retried part failed again): each part says so, with Try again.
+        const failed: PartResult[] = (plan?.parts ?? []).filter((p) => parts === null || parts.includes(p.id)).map((p) => ({ part: p.id, state: 'error', message: `${QUERY_FAILED} ${errorText(error)}`, asOf: null, stale: false, data: null }));
+        merge(failed, parts ?? failed.map((r) => r.part));
+      } else {
+        void host.toast({ kind: 'error', message: `${QUERY_FAILED} The numbers on show are from before. ${errorText(error)}` });
+      }
+    }
+    draw();
+  };
+
+  const load = async (): Promise<void> => {
+    loadSeq += 1;
+    const seq = loadSeq;
+    if (page === null) {
+      phase = { kind: 'loading' };
+      draw();
+    }
+    try {
+      const answer = await client.call('GET /data/:slug', { params: { slug } });
+      if (disposed || seq !== loadSeq) return;
+      page = answer;
+      phase = { kind: 'ready' };
+    } catch (error) {
+      if (disposed || seq !== loadSeq) return;
+      phase = isServiceError(error, 'not-found') ? { kind: 'gone' } : page === null ? { kind: 'error', message: `${LOAD_FAILED} ${errorText(error)}` } : phase;
+      draw();
+      return;
+    }
+    draw();
+    await query(null);
+  };
+
+  const onAction = (part: PlannedPart, action: PartAction): void => {
+    if (action === 'retry') void query([part.id]);
+    else if (action === 'reset-filters') void query(null);
+    else if (action === 'show-rows') showPartRows(part);
+    else void continueChat();
+  };
+
+  // ---------------------------------------------------------------- size and changes
+  let frame = 0;
+  const measure = (): void => {
+    frame = 0;
+    const next = Math.round(scroll.clientWidth);
+    if (next === width || next <= 0) return;
+    width = next;
+    hideTip();
+    draw();
+  };
+  const resize = new ResizeObserver(() => {
+    if (frame === 0) frame = requestAnimationFrame(measure);
+  });
+  resize.observe(scroll);
+  scope.add(() => {
+    resize.disconnect();
+    cancelAnimationFrame(frame);
+  });
+
+  let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+  scope.add(
+    feed.subscribe((batch) => {
+      const action = changeAction(batch, slug);
+      if (action === 'gone') {
+        loadSeq += 1;
+        phase = { kind: 'gone' };
+        trace?.close();
+        draw();
+      } else if (action === 'reload') {
+        clearTimeout(reloadTimer);
+        reloadTimer = setTimeout(() => void load(), 150);
+      }
+    }),
+  );
+  scope.add(() => clearTimeout(reloadTimer));
+
+  void load();
+  queueMicrotask(measure);
+
+  return {
+    el: root,
+    beforeLeave: () => Promise.resolve(true),
+    dispose: () => {
+      disposed = true;
+      trace?.close();
+      scope.dispose();
+      for (const card of cards.values()) card.dispose();
+      cards.clear();
+      root.remove();
+    },
+  };
+};

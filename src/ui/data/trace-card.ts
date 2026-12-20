@@ -1,0 +1,114 @@
+// The trace card (documentation/specs/phase-4-data.md "Number tracing", technical AD-D14): where a number came from.
+// On the full-screen page it hangs from the number (the app's anchored popover); on the rail and the phone it is the
+// rail's bottom card. It loads, then shows the value as shown and unrounded, the dataset and columns, the rows used
+// and the filters, the formula, the source and its age, and Show rows. Escape closes it and gives focus back to the
+// number. Every string is the service's answer cleaned by `traceView` and drawn with textContent.
+
+import type { DataTraceResponse } from '../../shared/api.ts';
+import { errorText, h } from '../components/dom.ts';
+import { btn, loadingRow, openPopover, openSheet } from '../components/kit.ts';
+import { traceView, type TraceView } from '../model/data-trace-model.ts';
+import type { DataLayout } from '../model/data-view-model.ts';
+
+export const TRACE_TITLE = 'Where this number comes from';
+
+export type TraceCardOptions = {
+  host: HTMLElement;
+  /** The number's button: the popover hangs from it and focus goes back to it. */
+  anchor: HTMLButtonElement;
+  layout: DataLayout;
+  locale: string;
+  load: () => Promise<DataTraceResponse>;
+  onShowRows: (view: TraceView) => void;
+  onClosed?: () => void;
+};
+
+export type TraceCard = { close: () => void };
+
+const line = (label: string, ...value: (Node | string | null)[]): HTMLElement => h('div', { class: 'dc-data-trace-line' }, h('dt', null, label), h('dd', null, ...value));
+
+const viewOf = (view: TraceView, onShowRows: () => void): { body: HTMLElement[]; foot: HTMLElement[] } => {
+  const value = h('p', { class: 'dc-data-trace-value' }, view.shown);
+  const exact = view.exact === null ? null : h('p', { class: 'dc-data-trace-exact' }, `Exactly ${view.exact}`);
+  const list = h('dl', { class: 'dc-data-trace-list' });
+  list.append(line('Dataset', view.dataset));
+  if (view.columns !== '') list.append(line('Columns', view.columns));
+  list.append(line('Rows', view.rows));
+  if (view.formula !== null) list.append(line('Formula', h('span', null, view.formula.explain), h('code', { class: 'dc-data-trace-code' }, view.formula.text)));
+  const sourceCode = h('pre', { class: 'dc-data-trace-code dc-data-trace-source' }, view.source.head);
+  const source: (Node | string | null)[] = [h('span', null, view.source.kind)];
+  if (view.source.head !== '') source.push(sourceCode);
+  if (view.source.more) {
+    const all = btn({ label: 'Show all', variant: 'ghost', size: 'sm', onClick: () => {
+      sourceCode.textContent = view.source.full;
+      all.el.remove();
+    } });
+    source.push(all.el);
+  }
+  if (view.source.age !== null) source.push(h('span', { class: 'dc-data-trace-muted' }, view.source.age));
+  if (view.source.mark !== null) source.push(h('span', { class: 'dc-data-chip', 'data-tone': 'info' }, view.source.mark));
+  list.append(line('Source', ...source));
+  const rows = btn({ label: 'Show rows', variant: 'outline', size: 'sm', icon: 'list', onClick: onShowRows });
+  return { body: [value, ...(exact ? [exact] : []), list], foot: [rows.el] };
+};
+
+export const openTraceCard = (options: TraceCardOptions): TraceCard => {
+  let closed = false;
+  const onClose = (): void => {
+    closed = true;
+    options.onClosed?.();
+  };
+  let body: HTMLElement;
+  let foot: HTMLElement;
+  let close: () => void;
+  let reposition: () => void = () => undefined;
+  if (options.layout === 'page') {
+    const pop = openPopover(options.host, options.anchor, { title: TRACE_TITLE, onClose });
+    pop.el.classList.add('dc-data-trace');
+    body = pop.body;
+    foot = pop.foot;
+    close = () => pop.close();
+    reposition = pop.reposition;
+  } else {
+    // The rail's bottom card is not modal: it closes on Escape while focus is in it, and gives focus back here.
+    const sheet = openSheet(options.host, {
+      title: TRACE_TITLE,
+      variant: 'bottom',
+      onClose: () => {
+        onClose();
+        if (options.anchor.isConnected) options.anchor.focus();
+      },
+    });
+    sheet.el.classList.add('dc-data-trace');
+    body = sheet.body;
+    foot = sheet.foot;
+    close = () => sheet.close();
+  }
+  body.setAttribute('aria-live', 'polite');
+
+  const load = (): void => {
+    body.replaceChildren(loadingRow('Finding where it comes from…'));
+    foot.replaceChildren();
+    reposition();
+    options.load().then(
+      (answer) => {
+        if (closed) return;
+        const view = traceView(answer, options.locale);
+        const shown = viewOf(view, () => options.onShowRows(view));
+        body.replaceChildren(...shown.body);
+        foot.replaceChildren(...shown.foot);
+        reposition();
+      },
+      (error: unknown) => {
+        if (closed) return;
+        const retry = btn({ label: 'Try again', variant: 'outline', size: 'sm', onClick: load });
+        body.replaceChildren(h('p', { class: 'dc-form-error', role: 'alert' }, `Couldn’t find where this number comes from. ${errorText(error)}`));
+        foot.replaceChildren(retry.el);
+        retry.el.focus();
+        reposition();
+      },
+    );
+  };
+  load();
+  return { close };
+};

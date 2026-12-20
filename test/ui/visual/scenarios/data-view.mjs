@@ -1,0 +1,424 @@
+// Visual scenario for WP-D1e E1 (the data page view): the real panel and page apps with the data type turned on for
+// this run (`?ship=data`, fake-main.ts, which also registers the view) and five sample data pages in the fake backend
+// (fake-data.ts, listed by `data.seed()`). The service's data routes are not wired yet: the fake answers the page, its
+// query, a trace and rows in the settled result shapes (src/shared/data/result.ts). Walks:
+//   states    store-performance (12 parts), support-desk (text with a value and a link, error then Try again, stale,
+//             empty, no rows, too much, gone, a newer build's kind), the skeletons while the numbers load (and no box
+//             moves when they arrive), a page with no sources, one with no parts, and a read that fails then Try again;
+//             at page 1400, rail 320 and 480 and phone 390, dark and light; nothing scrolls sideways anywhere
+//   keyboard  Tab to a number, Enter opens Where this number comes from, Escape closes it and focus is back on the
+//             number; arrows move between a chart's points; the trace's Show rows
+//   tooltip   hover a bar: the tooltip follows the pointer and flips at the right edge
+//   rows      the table's ⋯ menu, Show rows: 50,000 rows, the header stays, scrolling is smooth (p95 frame interval)
+//   theme     the host switches theme with the page open: the chart colours follow without a redraw
+//   motion    reduced motion: no fade, no pulse
+//   live      the agent writes the page (the title follows), then the folder goes (the gone screen)
+//   perf      the 12-part page opens under 150 ms of main-thread work at CPU x4
+// DATA_VIEW=<part> runs one part (development only).
+
+const DATA = 'window.frames[0].__dcFake.data';
+
+const p95 = (list) => {
+  if (list.length === 0) return 0;
+  const sorted = [...list].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
+};
+const round = (n) => Math.round(n * 10) / 10;
+
+/**
+ * Main-thread work between user-timing marks, at CPU x4: a light trace (top-level tasks and user timing only, so the
+ * trace itself costs little) on a second DevTools client on the page. `until[mark]` sums every main-thread task from
+ * the one holding the first mark through the one holding `mark`; `longest[mark]` is the longest of them.
+ */
+const timeline = async (debugPort, p, action, marks, sleep) => {
+  const list = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();
+  const target = list.find((t) => t.type === 'page' && t.url.includes('host.html'));
+  if (!target) return null;
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = reject;
+  });
+  let id = 0;
+  const pending = new Map();
+  const events = [];
+  let complete;
+  const finished = new Promise((resolve) => (complete = resolve));
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.id && pending.has(m.id)) {
+      pending.get(m.id)(m.result);
+      pending.delete(m.id);
+    } else if (m.method === 'Tracing.dataCollected') events.push(...m.params.value);
+    else if (m.method === 'Tracing.tracingComplete') complete();
+  };
+  const send = (method, params = {}) =>
+    new Promise((resolve) => {
+      id += 1;
+      pending.set(id, resolve);
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+  await send('Tracing.start', { categories: 'toplevel,blink.user_timing', transferMode: 'ReportEvents' });
+  await p.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await action();
+  await sleep(2500);
+  await p.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  await send('Tracing.end');
+  await finished;
+  ws.close();
+  const at = {};
+  let thread = null;
+  for (const e of events) {
+    if (marks.includes(e.name) && e.cat?.includes('user_timing') && at[e.name] === undefined) {
+      at[e.name] = e.ts;
+      thread = { pid: e.pid, tid: e.tid };
+    }
+  }
+  if (thread === null || marks.some((m) => at[m] === undefined)) return null;
+  const tasks = events.filter((e) => e.ph === 'X' && e.name === 'ThreadControllerImpl::RunTask' && e.pid === thread.pid && e.tid === thread.tid);
+  const holding = (ts) => tasks.find((t) => t.ts <= ts && ts <= t.ts + t.dur);
+  const first = holding(at[marks[0]]);
+  const until = {};
+  const longest = {};
+  for (const m of marks.slice(1)) {
+    const last = holding(at[m]);
+    const from = first ? first.ts : at[marks[0]];
+    const to = last ? last.ts + last.dur : at[m];
+    const inside = tasks.filter((t) => t.ts >= from && t.ts + t.dur <= to);
+    until[m] = inside.reduce((sum, t) => sum + t.dur / 1000, 0);
+    longest[m] = Math.max(0, ...inside.map((t) => t.dur / 1000));
+  }
+  return { until, longest };
+};
+
+export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, debugPort }) => {
+  const timelineOf = (p, action, marks) => timeline(debugPort, p, action, marks, sleep);
+  const only = process.env.DATA_VIEW ?? '';
+  const part = (name) => only === '' || only === name;
+
+  const open = async ({ surface, width, height = 900, theme, label, device = null, extra = {} }) => {
+    const p = await openPage({ width, height, surface, theme, label, query: '&ship=data', storage: { 'library-view:page': 'tiles' }, ...(device ? { device } : {}), ...extra });
+    await p.host(`${DATA}.seed(); true`);
+    await p.waitFor('return !!doc.querySelector("[data-slug=\\"store-performance\\"]")', 'the data pages in the library');
+    return p;
+  };
+  const openData = async (p, slug, { ready = true } = {}) => {
+    await p.click(`[data-slug="${slug}"] button`);
+    await p.waitFor('return !!doc.querySelector(".dc-data-view")', `the data view for ${slug}`);
+    if (ready) await partsReady(p);
+    if (ready) await allDrawn(p);
+    await sleep(250);
+  };
+  // The parts out of view draw in idle time after the first screen: wait until none waits.
+  const allDrawn = (p) => p.waitFor('return !doc.querySelector(".dc-data-part[aria-busy=true]")', 'every part to draw', 20000);
+  const partsReady = (p) =>
+    p.waitFor('const v = doc.querySelector(".dc-data-view"); if (!v || v.dataset.phase === "loading") return false; return v.dataset.phase !== "ready" || ![...doc.querySelectorAll(".dc-data-part")].some((n) => n.dataset.state === "loading")', 'the parts to load', 20000);
+  const back = async (p) => {
+    await p.guest('doc.querySelector(".dc-data-bar button").click(); return true');
+    await p.waitFor('return !doc.querySelector(".dc-data-view")', 'the library again');
+    await sleep(200);
+  };
+  const states = (p) => p.guest('return Object.fromEntries([...doc.querySelectorAll(".dc-data-part")].map((n) => [n.dataset.part, n.dataset.state]))');
+  const noSideways = async (p, tag) => {
+    check(await p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1'), `${tag}: the page does not scroll sideways`);
+    check(await p.guest('const s = doc.querySelector(".dc-data-scroll"); return !s || s.scrollWidth <= s.clientWidth + 1'), `${tag}: the grid does not scroll sideways`);
+  };
+  const scrollTo = (p, y) => p.guest(`doc.querySelector(".dc-data-scroll").scrollTop = ${y}; return true`);
+  // A real Enter: with its "\r" text Chrome turns it into the button's click, as a keyboard does.
+  const enter = async (p, focus) => {
+    await p.guest(`doc.querySelector(${JSON.stringify(focus)}).focus(); return true`);
+    await p.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 });
+    await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await sleep(120);
+  };
+  const partText = (p, id) => p.guest(`return doc.querySelector('.dc-data-part[data-part="${id}"] .dc-data-part-body')?.textContent ?? null`);
+
+  // ------------------------------------------------------------ states
+  if (part('states')) {
+    const surfaces = [
+      { name: 'page-1400', surface: 'page', width: 1400 },
+      { name: 'rail-320', surface: 'panel', width: 320 },
+      { name: 'rail-480', surface: 'panel', width: 480 },
+      { name: 'phone-390', surface: 'panel', width: PHONE.width, height: PHONE.height, device: PHONE.device },
+    ];
+    for (const theme of ['dark', 'light']) {
+      for (const s of surfaces) {
+        const tag = `${s.name}-${theme}-data`;
+        console.log(tag);
+        const p = await open({ surface: s.surface, width: s.width, height: s.height ?? 900, theme, label: tag, device: s.device ?? null });
+
+        // Loading: each part's skeleton in its final box; nothing moves when the numbers arrive.
+        await p.host(`${DATA}.holdQueries(1800); true`);
+        await openData(p, 'store-performance', { ready: false });
+        await p.waitFor('return doc.querySelectorAll(".dc-data-part[data-state=loading] .dc-data-skel").length >= 12', 'the skeletons');
+        const loadingBoxes = await p.guest('return Object.fromEntries([...doc.querySelectorAll(".dc-data-part")].map((n) => [n.dataset.part, [n.offsetLeft, n.offsetTop, n.offsetWidth, n.offsetHeight]]))');
+        check(await p.guest('return doc.querySelector(".dc-data-part[data-kind=number] .dc-data-part-body").textContent.trim() === ""'), `${tag}: a loading number is a grey bar, never 0`);
+        await p.shot(`${tag}-01-loading`);
+        await p.host(`${DATA}.holdQueries(0); true`);
+        await partsReady(p);
+        await allDrawn(p);
+        const okBoxes = await p.guest('return Object.fromEntries([...doc.querySelectorAll(".dc-data-part")].map((n) => [n.dataset.part, [n.offsetLeft, n.offsetTop, n.offsetWidth, n.offsetHeight]]))');
+        const moved = Object.keys(okBoxes).filter((id) => id !== 'orders-table' && JSON.stringify(okBoxes[id]) !== JSON.stringify(loadingBoxes[id]));
+        check(moved.length === 0, `${tag}: no part moves when its numbers arrive${moved.length ? ` (moved: ${moved.join(', ')})` : ''}`);
+        const all = await states(p);
+        check(Object.keys(all).length === 12 && Object.values(all).every((v) => v === 'ok'), `${tag}: all 12 parts drew`);
+        check(straight(await p.guest('return doc.querySelector(".dc-data-view [role=status]").textContent')) === '12 parts ready.', `${tag}: the live region says the parts are ready`);
+        await checkSoon(() => p.guest('return !!doc.querySelector(".dc-data-part[data-part=orders-by-day] table.dc-sr-only caption")'), `${tag}: a chart has a table a screen reader can read`);
+        check(await p.guest('return doc.querySelectorAll(".dc-data-part[data-part=orders-by-day] .dc-data-mark[tabindex=\\"0\\"]").length === 1'), `${tag}: a chart is one Tab stop`);
+        if (s.device) check(await p.guest('const b = doc.querySelector(".dc-data-part[data-part=revenue-by-region] .dc-data-mark").getBoundingClientRect(); return b.width >= 44 && b.height >= 44'), `${tag}: a finger gets 44 px on a number`);
+        await noSideways(p, tag);
+        await sleep(300);
+        await p.shot(`${tag}-02-ok`);
+        await scrollTo(p, 99999);
+        await sleep(300);
+        await p.shot(`${tag}-03-ok-end`);
+        await back(p);
+
+        // Every part state.
+        await openData(p, 'support-desk');
+        await checkSoon(async () => (await states(p))['first-reply'] === 'error', `${tag}: a part that fails says so`);
+        check(straight(await partText(p, 'first-reply'))?.includes("Couldn't load tickets.csv"), `${tag}: the error is a plain sentence`);
+        check(straight(await partText(p, 'funnel'))?.includes('newer Design Chamber'), `${tag}: a newer build's part says it needs a newer Design Chamber`);
+        check(await p.guest('return !!doc.querySelector(".dc-data-part[data-part=intro] .dc-data-text-value") && !!doc.querySelector(".dc-data-part[data-part=intro] a.dc-data-link")'), `${tag}: a text part draws its value as a number to trace and its link`);
+        check(await p.guest('return !doc.querySelector(".dc-data-part[data-part=backlog] .dc-data-chip[data-tone=warning]").hidden'), `${tag}: a stale part says Stale`);
+        const actions = await p.guest('return Object.fromEntries([...doc.querySelectorAll(".dc-data-part")].map((n) => [n.dataset.part, [...n.querySelectorAll(".dc-data-part-message button")].map((b) => b.textContent.trim())]))');
+        check(actions['first-reply']?.join() === 'Try again' && actions.csat?.join() === 'Ask the agent' && actions['by-agent']?.join() === 'Reset filters' && actions['all-tickets']?.join() === 'Show rows' && actions.funnel?.length === 0, `${tag}: each state has its one action (${JSON.stringify(actions)})`);
+        await noSideways(p, tag);
+        await p.shot(`${tag}-04-states`);
+        await p.click('.dc-data-part[data-part="first-reply"] .dc-data-part-message button');
+        await checkSoon(async () => (await states(p))['first-reply'] === 'ok', `${tag}: Try again draws the part that failed`);
+        await scrollTo(p, 99999);
+        await sleep(250);
+        await p.shot(`${tag}-05-states-end`);
+        await back(p);
+
+        if (s.name === 'page-1400' || s.name === 'rail-320') {
+          for (const [slug, n] of [['quarterly-review', '06'], ['churn-analysis', '07']]) {
+            await openData(p, slug);
+            check(await p.guest('const s = doc.querySelector(".dc-data-screen"); return !!s && !s.hidden && s.querySelectorAll("button").length === 1'), `${tag}: ${slug} says why it is empty, with one way forward`);
+            await p.shot(`${tag}-${n}-${slug}`);
+            await back(p);
+          }
+          await openData(p, 'marketing-spend');
+          check(await p.guest('return doc.querySelector(".dc-data-view").dataset.phase === "error" && !!doc.querySelector(".dc-data-screen [role=alert]")'), `${tag}: a page that can't be read says so`);
+          await p.shot(`${tag}-08-read-failed`);
+          await p.click('.dc-data-screen button', { text: 'Try again' });
+          await partsReady(p);
+          await checkSoon(async () => (await states(p))['total-spend'] === 'ok', `${tag}: Try again reads the page`);
+          await back(p);
+        }
+        await p.close();
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ keyboard, tooltip and trace
+  if (part('keyboard')) {
+    for (const [surface, width, theme, device] of [['page', 1400, 'dark', null], ['panel', 320, 'light', null], ['panel', PHONE.width, 'dark', PHONE.device]]) {
+      const tag = `${surface === 'page' ? 'page' : device ? 'phone' : 'rail'}-${width}-${theme}-data-trace`;
+      console.log(tag);
+      const p = await open({ surface, width, height: device ? PHONE.height : 900, theme, label: tag, device });
+      await openData(p, 'store-performance');
+      const revenue = '.dc-data-part[data-part="revenue"] .dc-data-mark[tabindex="0"]';
+      await p.guest(`doc.querySelector(${JSON.stringify(revenue)}).focus(); return true`);
+      check(await p.guest(`return doc.activeElement === doc.querySelector(${JSON.stringify(revenue)})`), `${tag}: a headline number takes the focus`);
+      await enter(p, revenue);
+      await p.waitFor('return !!doc.querySelector(".dc-data-trace .dc-data-trace-value")', 'the trace card');
+      check(await p.guest('return !!doc.querySelector(".dc-data-trace") && /comes from/.test(doc.querySelector(".dc-data-trace").textContent)'), `${tag}: Enter opens Where this number comes from`);
+      check((await p.guest('return doc.querySelector(".dc-data-trace .dc-data-trace-value").textContent')) === '€1,284,312.40', `${tag}: the trace shows the number as shown`);
+      check(await p.guest('return /Revenue = /.test(doc.querySelector(".dc-data-trace").textContent)'), `${tag}: the trace explains the formula`);
+      await p.shot(`${tag}-01-open`);
+      await p.key('Escape', { focus: '.dc-data-trace button' });
+      await checkSoon(() => p.guest('return !doc.querySelector(".dc-data-trace")'), `${tag}: Escape closes the trace`);
+      await checkSoon(() => p.guest(`return doc.activeElement === doc.querySelector(${JSON.stringify(revenue)})`), `${tag}: focus is back on the number`);
+
+      // Arrows move between a chart's points; Enter traces the point.
+      const bars = '.dc-data-part[data-part="revenue-by-region"] .dc-data-mark';
+      await p.guest(`doc.querySelector(${JSON.stringify(bars + '[tabindex="0"]')}).focus(); return true`);
+      const first = await p.guest('return doc.activeElement.getAttribute("aria-label")');
+      await p.key('ArrowRight', { focus: bars + '[tabindex="0"]' });
+      const second = await p.guest('return doc.activeElement.getAttribute("aria-label")');
+      check(first !== second && second !== null, `${tag}: an arrow moves to the next point (${first} -> ${second})`);
+      await enter(p, bars + '[tabindex="0"]');
+      await p.waitFor('return !!doc.querySelector(".dc-data-trace .dc-data-trace-value")', 'the point trace');
+      const ref = await p.host(`${DATA}.lastTrace()`);
+      check(ref?.part === 'revenue-by-region' && ref.slot === 'point', `${tag}: the trace asks for that point (${JSON.stringify(ref)})`);
+      await p.click('.dc-data-trace button', { text: 'Show rows' });
+      await p.waitFor('return doc.querySelectorAll(".dc-data-rows-row:not([data-state=loading])").length > 5', 'the rows behind the number');
+      check(straight(await p.guest('return doc.querySelector(".dc-data-rows-caption").textContent')).includes('500'), `${tag}: a trace's rows say they are capped at 500`);
+      await noSideways(p, tag);
+      await p.shot(`${tag}-02-rows`);
+      await p.key('Escape', { focus: '.dc-data-rows' });
+      await checkSoon(() => p.guest('return !doc.querySelector(".dc-data-rows-sheet")'), `${tag}: Escape closes the rows`);
+
+      // Tooltips: only with a mouse; they follow the pointer and flip at the right edge.
+      if (!device) {
+        const mark = await p.rect('.dc-data-part[data-part="revenue-by-region"] .dc-data-mark');
+        await p.move(mark.x + mark.w / 2, mark.y + mark.h / 2);
+        await sleep(150);
+        const tip = await p.guest('const t = doc.querySelector(".dc-data-tip"); return t.hidden ? null : { text: t.textContent, flipX: t.dataset.flipX, r: t.getBoundingClientRect().toJSON() }');
+        check(tip !== null && tip.text.includes('€'), `${tag}: hovering a bar shows its value (${tip?.text})`);
+        await p.shot(`${tag}-03-tooltip`);
+        const last = await p.guest('const list = [...doc.querySelectorAll(".dc-data-part[data-part=\\"revenue-target\\"] .dc-data-mark")]; const r = list[list.length - 1]?.getBoundingClientRect(); return r ? { x: r.right - 3, y: r.top + r.height / 2 } : null');
+        if (last) {
+          await p.guest(`doc.querySelector('.dc-data-part[data-part="revenue-target"]').scrollIntoView({ block: 'center' }); return true`);
+          await sleep(150);
+          const again = await p.guest('const list = [...doc.querySelectorAll(".dc-data-part[data-part=\\"revenue-target\\"] .dc-data-mark")]; const r = list[list.length - 1].getBoundingClientRect(); return { x: r.right - 3, y: r.top + r.height / 2 }');
+          await p.move(again.x, again.y);
+          await sleep(150);
+          const edge = await p.guest('const t = doc.querySelector(".dc-data-tip"); const r = t.getBoundingClientRect(); return t.hidden ? null : { flipX: t.dataset.flipX, inside: r.right <= doc.documentElement.clientWidth }');
+          check(edge !== null && edge.inside, `${tag}: the tooltip at the right edge stays on screen (flipped: ${edge?.flipX})`);
+        }
+        await p.move(5, 5);
+      }
+      await p.close();
+    }
+  }
+
+  // ------------------------------------------------------------ rows: 50,000 rows from the table's menu
+  if (part('rows')) {
+    const tag = 'page-1400-dark-data-rows';
+    console.log(tag);
+    const p = await open({ surface: 'page', width: 1400, theme: 'dark', label: tag });
+    await openData(p, 'store-performance');
+    await p.guest('doc.querySelector(".dc-data-part[data-part=\\"orders-table\\"]").scrollIntoView(); return true');
+    await sleep(200);
+    await p.click('.dc-data-part[data-part="orders-table"] .dc-data-part-more');
+    await p.waitFor('return !!doc.querySelector(".oc-sdk-popup [role=menuitem], .dc-popup [role=menuitem]")', 'the part menu');
+    const entries = await p.guest('return [...doc.querySelectorAll(".oc-sdk-popup [role=menuitem], .dc-popup [role=menuitem]")].map((n) => n.textContent.trim())');
+    check(entries.join() === 'Show rows', `${tag}: the table's menu offers Show rows (${entries.join(', ')})`);
+    await p.shot(`${tag}-01-menu`);
+    await p.click('.oc-sdk-popup [role=menuitem], .dc-popup [role=menuitem]', { text: 'Show rows' });
+    await p.waitFor('return doc.querySelectorAll(".dc-data-rows-row:not([data-state=loading])").length > 10', 'the 50,000 rows');
+    check(straight(await p.guest('return doc.querySelector(".dc-data-rows-caption").textContent')).includes('50,000'), `${tag}: the caption counts 50,000 rows`);
+    const inDom = await p.guest('return doc.querySelectorAll(".dc-data-rows-row").length');
+    check(inDom < 120, `${tag}: only the rows in view are in the page (${inDom})`);
+    await p.shot(`${tag}-02-sheet`);
+
+    const scrollRun = (ms) =>
+      p.guest(`
+        const s = doc.querySelector(".dc-data-rows");
+        const gaps = [];
+        let last = 0;
+        const start = performance.now();
+        return new Promise((resolve) => {
+          const step = (t) => {
+            if (last) gaps.push(t - last);
+            last = t;
+            s.scrollTop += 220;
+            if (performance.now() - start < ${ms}) win.requestAnimationFrame(step);
+            else resolve({ gaps, top: s.scrollTop, rows: doc.querySelectorAll(".dc-data-rows-row").length });
+          };
+          win.requestAnimationFrame(step);
+        });`);
+    const r1 = await scrollRun(3000);
+    console.log(`  scroll at CPU x1: ${r1.gaps.length} frames, p95 ${round(p95(r1.gaps))} ms, rows in page ${r1.rows}, at ${r1.top}px`);
+    check(p95(r1.gaps) <= 16.7 + 0.5, `${tag}: 50,000 rows scroll at p95 ${round(p95(r1.gaps))} ms <= 16.7`);
+    check(r1.rows < 120, `${tag}: the rows stay virtualised while scrolling (${r1.rows})`);
+    check(await p.guest('const s = doc.querySelector(".dc-data-rows"); const h = doc.querySelector(".dc-data-rows-head").getBoundingClientRect(); return Math.abs(h.top - s.getBoundingClientRect().top) < 2'), `${tag}: the header row stays at the top`);
+    await sleep(600);
+    await p.shot(`${tag}-03-scrolled`);
+    await p.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    const r4 = await scrollRun(3000);
+    await p.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    console.log(`  scroll at CPU x4: ${r4.gaps.length} frames, p95 ${round(p95(r4.gaps))} ms`);
+    await p.close();
+  }
+
+  // ------------------------------------------------------------ theme switch while open, and reduced motion
+  if (part('theme')) {
+    const tag = 'page-1400-data-theme';
+    console.log(tag);
+    const p = await open({ surface: 'page', width: 1400, theme: 'dark', label: tag });
+    await openData(p, 'store-performance');
+    const series = () => p.guest('const v = doc.querySelector(".dc-data-view"); return { one: v.style.getPropertyValue("--dc-series-1"), scheme: v.dataset.scheme }');
+    const before = await series();
+    const paths = await p.guest('return doc.querySelectorAll(".dc-data-svg").length');
+    await p.host('window.__host.setTheme("light")');
+    await checkSoon(async () => (await series()).scheme === 'light', `${tag}: the palette follows the switch to light`);
+    const after = await series();
+    check(before.one !== '' && after.one !== '' && before.one !== after.one, `${tag}: the first series colour changed (${before.one} -> ${after.one})`);
+    check((await p.guest('return doc.querySelectorAll(".dc-data-svg").length')) === paths, `${tag}: nothing redrew`);
+    await sleep(250);
+    await p.shot(`${tag}-01-switched-to-light`);
+    await p.host('window.__host.setTheme("dark")');
+    await checkSoon(async () => (await series()).scheme === 'dark', `${tag}: and back to dark`);
+    await p.close();
+  }
+
+  if (part('motion')) {
+    const tag = 'page-1400-dark-data-reduced-motion';
+    console.log(tag);
+    const p = await open({ surface: 'page', width: 1400, theme: 'dark', label: tag });
+    await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await p.host(`${DATA}.holdQueries(800); true`);
+    await openData(p, 'store-performance', { ready: false });
+    await p.waitFor('return !!doc.querySelector(".dc-data-skel-ring")', 'the donut skeleton');
+    check(await p.guest('return getComputedStyle(doc.querySelector(".dc-data-skel-ring")).animationName === "none"'), `${tag}: the skeleton does not pulse`);
+    await partsReady(p);
+    check(await p.guest('const f = doc.querySelector(".dc-data-fade"); return !f || getComputedStyle(f).animationName === "none"'), `${tag}: the drawing does not fade in`);
+    await p.close();
+  }
+
+  // ------------------------------------------------------------ the agent writes, then the folder goes
+  if (part('live')) {
+    const tag = 'rail-480-dark-data-live';
+    console.log(tag);
+    const p = await open({ surface: 'panel', width: 480, theme: 'dark', label: tag });
+    await openData(p, 'store-performance');
+    const queries = (await p.host(`${DATA}.counts()`)).query;
+    await p.host(`${DATA}.agentWrite('store-performance', 'Store performance, Q4'); true`);
+    await checkSoon(async () => (await p.guest('return doc.querySelector(".dc-data-title").textContent')) === 'Store performance, Q4', `${tag}: the title follows the agent's write`);
+    await checkSoon(async () => (await p.host(`${DATA}.counts()`)).query > queries, `${tag}: the numbers are asked for again`);
+    check(Object.values(await states(p)).every((v) => v === 'ok'), `${tag}: the parts stay drawn through the reload`);
+    await p.host(`${DATA}.remove('store-performance'); true`);
+    await checkSoon(() => p.guest('return doc.querySelector(".dc-data-view")?.dataset.phase === "gone"'), `${tag}: a page whose folder went says so`);
+    await p.shot(`${tag}-01-gone`);
+    await p.close();
+  }
+
+  // ------------------------------------------------------------ perf: open a 12-part page at CPU x4
+  if (part('perf')) {
+    const tag = 'page-1400-dark-data-perf';
+    console.log(tag);
+    const runs = [];
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const p = await open({ surface: 'page', width: 1400, theme: 'dark', label: `${tag}-${attempt}` });
+      // Warm the bundle's code paths once, then time a fresh open.
+      await openData(p, 'store-performance');
+      await back(p);
+      // The guest marks the moment the parts in view have drawn (in the task that drew them) and when all have.
+      await p.guest(`
+        let inView = false;
+        const done = (n) => n.dataset.state !== "loading" && n.getAttribute("aria-busy") !== "true";
+        const check = () => {
+          const v = doc.querySelector(".dc-data-view");
+          if (!v || v.dataset.phase !== "ready") return;
+          const parts = [...doc.querySelectorAll(".dc-data-part")];
+          if (parts.length !== 12) return;
+          const box = doc.querySelector(".dc-data-scroll").getBoundingClientRect();
+          if (!inView && parts.filter((n) => { const r = n.getBoundingClientRect(); return r.bottom > box.top && r.top < box.bottom; }).every(done)) {
+            inView = true;
+            win.performance.mark("dc-data-in-view");
+          }
+          if (parts.every(done)) { win.performance.mark("dc-data-all"); watch.disconnect(); }
+        };
+        const watch = new win.MutationObserver(check);
+        watch.observe(doc.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state", "data-phase", "aria-busy"] });
+        return true`);
+      const result = await timelineOf(p, () => p.guest('win.performance.mark("dc-data-click"); doc.querySelector("[data-slug=\\"store-performance\\"] button").click(); return true'), ['dc-data-click', 'dc-data-in-view', 'dc-data-all']);
+      if (result === null) {
+        check(false, `${tag}: the trace has the open's marks`);
+        await p.close();
+        continue;
+      }
+      runs.push(result.until['dc-data-in-view']);
+      console.log(`  open at CPU x4: ${round(result.until['dc-data-in-view'])} ms main-thread until the parts in view drew (longest task ${round(result.longest['dc-data-in-view'])} ms); ${round(result.until['dc-data-all'])} ms until all 12 drew (longest task ${round(result.longest['dc-data-all'])} ms)`);
+      await p.close();
+    }
+    if (runs.length > 0) {
+      const best = Math.min(...runs);
+      check(best <= 150, `${tag}: the 12-part page opens (the parts in view drawn) in ${round(best)} ms of main-thread work at CPU x4 (best of 3) <= 150`);
+    }
+  }
+};

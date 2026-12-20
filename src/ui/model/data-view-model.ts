@@ -1,0 +1,130 @@
+// The words and rules of the data page view (documentation/specs/phase-4-data.md "States", technical AD-D14, AD-D16):
+// which layout a surface gets, the host tokens the chart palette reads, what the live region says, the header's
+// chips, a part's own As of, the one action a part offers in each state and its menu. Pure: no DOM.
+
+import type { PaletteHostTokens } from '../../shared/data/scene/palette.ts';
+import type { PlannedPart, ViewPlan } from '../../shared/data/view-plan.ts';
+import type { Device } from './device-model.ts';
+
+export type DataLayout = 'page' | 'rail' | 'phone';
+
+/** The phone is as the rail (one column, bottom cards), with its own touch sizes; the page has the popover trace. */
+export const dataLayoutOf = (surface: 'page' | 'panel', device: Device): DataLayout => (device.form === 'phone' ? 'phone' : surface === 'page' ? 'page' : 'rail');
+
+const PALETTE_KEYS = [
+  'background',
+  'elevated',
+  'foreground',
+  'muted',
+  'border',
+  'primary',
+  'info',
+  'success',
+  'warning',
+  'error',
+  'successText',
+  'errorText',
+  'syntaxKeyword',
+  'syntaxString',
+  'syntaxNumber',
+  'syntaxFunction',
+  'syntaxType',
+  'syntaxVariable',
+  'syntaxOperator',
+] as const;
+
+/**
+ * The host theme's tokens (`ready.theme.tokens`, as the SDK sends them) the chart palette reads (AD-D16). Strings only;
+ * the palette parses each colour itself. No background: null, and the palette uses its stand-in ground.
+ */
+export const hostPaletteTokens = (tokens: unknown): PaletteHostTokens | null => {
+  if (typeof tokens !== 'object' || tokens === null) return null;
+  const source = tokens as Record<string, unknown>;
+  const out: Record<string, string> = {};
+  for (const key of PALETTE_KEYS) {
+    const value = source[key];
+    if (typeof value === 'string' && value.length > 0 && value.length <= 200) out[key] = value;
+  }
+  if (out.background === undefined || out.foreground === undefined || out.muted === undefined) return null;
+  // Safe: background, foreground and muted were checked just above; every other key is an optional string.
+  return out as PaletteHostTokens;
+};
+
+const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** What the live region says about the view now (one sentence or two); the empty view says its own message. */
+export const viewStatus = (plan: ViewPlan): string => {
+  if (plan.empty !== null) return plan.empty.message;
+  const parts = plan.parts;
+  const loading = parts.filter((p) => p.state === 'loading').length;
+  if (loading > 0) return `Loading ${plural(loading, 'part')}.`;
+  const failed = parts.filter((p) => p.state === 'error');
+  const ready = parts.length - failed.length;
+  const head = `${plural(ready, 'part')} ready.`;
+  if (failed.length === 0) return head;
+  const names = failed.slice(0, 3).map((p) => p.title || 'Untitled');
+  const more = failed.length > 3 ? ` and ${failed.length - 3} more` : '';
+  return `${head} ${failed.length} couldn’t be drawn: ${names.join(', ')}${more}.`;
+};
+
+/** A part's own As of, only when its data is from another time than the page's (the header says the page's). */
+export const partAsOf = (part: Pick<PlannedPart, 'asOf'>, header: ViewPlan['header']): string | null => (part.asOf !== null && part.asOf !== header.asOf ? part.asOf : null);
+
+/** The filter chips under the header: what each filter is set to, so a screenshot says what it shows. */
+export const headerChips = (header: ViewPlan['header']): { id: string; text: string }[] => header.filters.map((f) => ({ id: f.id, text: `${f.label}: ${f.value}` }));
+
+export type PartAction = 'retry' | 'ask' | 'reset-filters' | 'show-rows';
+
+export const PART_ACTION_LABEL: Record<PartAction, string> = {
+  retry: 'Try again',
+  ask: 'Ask the agent',
+  'reset-filters': 'Reset filters',
+  'show-rows': 'Show rows',
+};
+
+/** The one action a part's state offers (spec "States"); null when it offers none (drawn, loading, gone, newer). */
+export const partStateAction = (part: Pick<PlannedPart, 'state'>): PartAction | null => {
+  switch (part.state) {
+    case 'error':
+      return 'retry';
+    case 'empty':
+      return 'ask';
+    case 'no-rows':
+      return 'reset-filters';
+    case 'too-many':
+      return 'show-rows';
+    default:
+      return null;
+  }
+};
+
+export type PartMenuId = 'trace' | 'show-rows';
+
+const HAS_ROWS = new Set<PlannedPart['kind']>(['number', 'line', 'area', 'bar', 'scatter', 'combo', 'donut', 'table']);
+
+/**
+ * The part's ⋯ menu (AD-D14). Trace: a drawn headline number. Show rows: any part drawn from rows, also when it was too
+ * much to draw. Nothing while loading, on text and on a part this build can't draw (the menu button is then left out).
+ */
+export const partMenuEntries = (part: Pick<PlannedPart, 'kind' | 'state'>, facts: { hasValueMark: boolean }): { id: PartMenuId; label: string }[] => {
+  if (!HAS_ROWS.has(part.kind)) return [];
+  const out: { id: PartMenuId; label: string }[] = [];
+  if (part.state === 'ok' && part.kind === 'number' && facts.hasValueMark) out.push({ id: 'trace', label: 'Where this number comes from' });
+  if (part.state === 'ok' || part.state === 'too-many') out.push({ id: 'show-rows', label: 'Show rows' });
+  return out;
+};
+
+const RELOAD_KINDS = new Set<string>(['added', 'design', 'files', 'data', 'versions']);
+
+/**
+ * What a batch of change events means for the open data page: read it again (the agent wrote it, its rows or state
+ * changed, the service restarted, the designs root changed), it is gone, or nothing. Gone wins over a reload.
+ */
+export const changeAction = (batch: { reset: boolean; events: readonly { slug: string | null; kind: string }[] }, slug: string): 'gone' | 'reload' | null => {
+  let action: 'reload' | null = batch.reset ? 'reload' : null;
+  for (const event of batch.events) {
+    if (event.slug === slug && event.kind === 'removed') return 'gone';
+    if ((event.slug === slug && RELOAD_KINDS.has(event.kind)) || (event.slug === null && event.kind === 'root')) action = 'reload';
+  }
+  return action;
+};

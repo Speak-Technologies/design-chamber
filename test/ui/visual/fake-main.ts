@@ -11,6 +11,8 @@ import { ARTIFACT_TYPES } from '../../../src/shared/artifact-types.ts';
 import { startApp } from '../../../src/ui/app.ts';
 import { startBoardEditor, type BoardEditorHandle } from '../../../src/ui/whiteboard/editor/board-editor.ts';
 import { registerBoardEditor } from '../../../src/ui/whiteboard/type-view.ts';
+import { registerTypeView } from '../../../src/ui/types/registry.ts';
+import { dataTypeView } from '../../../src/ui/data/type-view.ts';
 import { installFakeHost } from './fake-host.ts';
 
 // `?ship=whiteboard`: the registry's type shows for this run only (the board editor scenario), as it will once the
@@ -38,6 +40,9 @@ registerBoardEditor((ctx, host) => {
     },
   };
 });
+
+// The data page view (WP-D1e) is not in the registry until the main agent ships the type; the harness adds it here.
+registerTypeView(dataTypeView);
 
 const hybrid = installFakeHost(connectHost());
 const guestHost = createGuestHost(hybrid);
