@@ -1,0 +1,141 @@
+// What the notices band says and offers (WB AD-9, requirement spec "Keeping the user's edits and the agent's edits
+// apart"): one `ChromeNotice` in, a `NoticeView` out (the sentence, its tone, its buttons and the clash rows).
+// Pure. Every name, title, reason and item label in a notice is agent-written data: the view puts it in with
+// `textContent` and never reads it as markup; here it is only trimmed and cut to a length.
+
+import { stripDisplayControls } from '../../../shared/display-text.ts';
+import { plural } from '../../model/format.ts';
+import type { ChromeNotice, ClashEntry, ClashField, SaveState } from './port.ts';
+
+/** How many notices show at once; older ones wait behind them until the newer ones are dismissed. */
+export const NOTICES_VISIBLE_MAX = 3;
+/** A page title or item label inside a sentence. */
+const NAME_MAX = 40;
+/** A reason from the service or the parser. */
+const REASON_MAX = 160;
+
+export type NoticeTone = 'info' | 'warning' | 'error';
+export type NoticeActionId = 'show' | 'undo' | 'use-mine' | 'try-again' | 'ask-to-fix' | 'restore-last-good' | 'put-back' | 'restore-before-agent';
+
+export type NoticeAction = { id: NoticeActionId; label: string; /** What a screen reader hears when the label alone is not enough. */ describe?: string };
+
+export type ClashRow = { id: string; label: string; what: string; action: NoticeAction };
+
+export type NoticeView = {
+  id: string;
+  tone: NoticeTone;
+  /** The first sentence (what happened). */
+  text: string;
+  /** A second line: what the clash list is about, or the undo sentence. */
+  detail: string | null;
+  actions: readonly NoticeAction[];
+  clashes: readonly ClashRow[];
+  /** A live-region sentence for a notice that appeared; same as `text` unless a longer one reads better. */
+  announce: string;
+};
+
+/** Text cut to `max` characters with an ellipsis, control and bidi characters gone, on one line. */
+export const shortText = (text: string, max = NAME_MAX): string => {
+  const flat = stripDisplayControls(text.replace(/\s+/g, ' ')).trim();
+  return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
+};
+
+const reasonText = (reason: string): string => shortText(reason, REASON_MAX).replace(/[.\s]+$/, '');
+
+const FIELD_WORDS: Readonly<Record<ClashField, string>> = Object.freeze({ position: 'position', size: 'size', text: 'text', style: 'colour or style', removed: 'removed' });
+
+/** "position and text", "position, size and text". */
+export const clashWhat = (fields: readonly ClashField[]): string => {
+  const words = fields.map((field) => FIELD_WORDS[field]);
+  if (words.length === 0) return 'changed';
+  if (words.length === 1) return words[0] ?? 'changed';
+  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1] ?? ''}`;
+};
+
+const clashRow = (clash: ClashEntry, tone: 'agent' | 'other'): ClashRow => {
+  const label = shortText(clash.label, NAME_MAX) || 'Item';
+  const removed = clash.fields.includes('removed');
+  return {
+    id: clash.id,
+    label,
+    what: removed ? 'removed' : clashWhat(clash.fields),
+    action: { id: 'use-mine', label: 'Use mine', describe: `Use mine for ${label}${tone === 'agent' ? ', instead of the agent’s version' : ''}` },
+  };
+};
+
+/** The line about clashes inside an agent notice ("The agent changed 2 items you were editing. Showing the agent’s version."). */
+export const agentClashSentence = (count: number): string => `The agent changed ${plural(count, 'item')} you were editing. Showing the agent’s version.`;
+
+export const otherViewSentence = (count: number): string => `${plural(count, 'item')} also changed in your other Design Chamber view. Showing that version.`;
+
+export const PRUNED_SENTENCE = 'Some earlier steps can’t be undone because the agent changed those items.';
+
+export const noticeView = (notice: ChromeNotice): NoticeView => {
+  switch (notice.kind) {
+    case 'agent-change': {
+      const title = shortText(notice.pageTitle) || 'this board';
+      const text = `The agent changed ${plural(notice.count, 'item')} on ${title}`;
+      const actions: NoticeAction[] = [{ id: 'show', label: 'Show', describe: 'Show the items the agent changed' }];
+      if (notice.undoable) actions.push({ id: 'undo', label: 'Undo', describe: 'Undo the agent’s changes' });
+      const lines: string[] = [];
+      if (notice.clashes.length > 0) lines.push(agentClashSentence(notice.clashes.length));
+      if (notice.prunedUndo) lines.push(PRUNED_SENTENCE);
+      if (notice.clashes.length > 1) actions.push({ id: 'use-mine', label: 'Use mine for all', describe: 'Use your values for every item in the list' });
+      return { id: notice.id, tone: notice.clashes.length > 0 ? 'warning' : 'info', text, detail: lines.length > 0 ? lines.join(' ') : null, actions, clashes: notice.clashes.map((c) => clashRow(c, 'agent')), announce: [text, ...lines].join('. ') };
+    }
+    case 'agent-undone': {
+      const text = `Undid the agent’s changes to ${plural(notice.count, 'item')}`;
+      return { id: notice.id, tone: 'info', text, detail: null, actions: [{ id: 'restore-before-agent', label: 'Undo', describe: 'Bring the agent’s version back' }], clashes: [], announce: text };
+    }
+    case 'other-view': {
+      const text = otherViewSentence(notice.clashes.length);
+      return { id: notice.id, tone: 'warning', text, detail: null, actions: notice.clashes.length === 1 ? [{ id: 'use-mine', label: 'Use mine' }] : [{ id: 'use-mine', label: 'Use mine for all' }], clashes: notice.clashes.length > 1 ? notice.clashes.map((c) => clashRow(c, 'other')) : [], announce: text };
+    }
+    case 'save-failed': {
+      const text = `Not saved: ${reasonText(notice.reason) || 'the board could not be written'}.`;
+      return { id: notice.id, tone: 'warning', text, detail: 'Your changes are still on the board and will be tried again.', actions: [{ id: 'try-again', label: 'Try again' }], clashes: [], announce: text };
+    }
+    case 'broken-file': {
+      const where = notice.line === null ? '' : `, line ${notice.line}`;
+      const reason = reasonText(notice.reason) || 'the file breaks the rules';
+      const text = notice.hasLastGood ? `The agent’s last change to the board can’t be read: ${reason}${where}. Showing the last good version.` : `This board’s file can’t be read: ${reason}${where}.`;
+      const actions: NoticeAction[] = [{ id: 'ask-to-fix', label: 'Ask the agent to fix' }];
+      if (notice.hasLastGood && notice.canRestore) actions.push({ id: 'restore-last-good', label: 'Restore the last good version' });
+      return { id: notice.id, tone: 'error', text, detail: notice.hasLastGood ? 'The board is read only until the file is fixed. Your unsaved changes are kept.' : null, actions, clashes: [], announce: text };
+    }
+    case 'removed-editing': {
+      const label = shortText(notice.label, NAME_MAX) || 'item';
+      const text = `The agent removed the ${label} you were editing.`;
+      return { id: notice.id, tone: 'warning', text, detail: 'What you typed is kept.', actions: [{ id: 'put-back', label: 'Put it back' }], clashes: [], announce: text };
+    }
+    case 'newer-schema': {
+      const text = 'This board was made by a newer Design Chamber. You can look at it here, but not change it.';
+      return { id: notice.id, tone: 'warning', text, detail: null, actions: [], clashes: [], announce: text };
+    }
+    case 'info':
+      return { id: notice.id, tone: notice.tone, text: shortText(notice.text, REASON_MAX), detail: null, actions: [], clashes: [], announce: shortText(notice.text, REASON_MAX) };
+  }
+};
+
+/** The notices in view: the newest few, newest last; the rest wait. `waiting` is how many are hidden. */
+export const visibleNotices = (notices: readonly ChromeNotice[]): { shown: readonly ChromeNotice[]; waiting: number } => {
+  const shown = notices.slice(-NOTICES_VISIBLE_MAX);
+  return { shown, waiting: notices.length - shown.length };
+};
+
+/** The save state's words for the quiet status next to the controls (requirement spec "Top bar shows Saved or Saving…"). */
+export const saveText = (save: SaveState): string => {
+  switch (save.kind) {
+    case 'saved':
+      return 'Saved';
+    case 'saving':
+      return 'Saving…';
+    case 'waiting':
+      return 'Saving… waiting for the agent to finish';
+    case 'failed':
+      return 'Not saved';
+  }
+};
+
+/** A notice that needs a decision should be read at once; the rest wait politely. */
+export const isUrgent = (notice: ChromeNotice): boolean => notice.kind === 'broken-file' || notice.kind === 'save-failed';

@@ -63,6 +63,26 @@ const ICONS = {
   chart: ['M4 20h16', 'M7 16v-5', 'M12 16V6', 'M17 16v-8'],
   // Whiteboard: a board on two legs with a loose line drawn on it.
   whiteboard: ['M3 4h18v12H3z', 'M7 12c1.5-3 3-3 4.5 0s3 3 4.5 0', 'm8 21 2-5', 'm16 21-2-5'],
+  // Whiteboard tools (WP-W1-E3): drawn to read at 16 px by shape alone. Text: a capital T.
+  text: ['M5 7V5h14v2', 'M12 5v14', 'M9 19h6'],
+  // A square note with a folded corner.
+  sticky: ['M4 4h16v11l-5 5H4z', 'M15 20v-5h5'],
+  // A frame with its title tab.
+  section: ['M4 8h16v12H4z', 'M4 8V4.5h6V8'],
+  'shape-rect': ['M4 6h16v12H4z'],
+  'shape-rounded': ['M7 6h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z'],
+  'shape-ellipse': ['M12 5c4.4 0 8 3.1 8 7s-3.6 7-8 7-8-3.1-8-7 3.6-7 8-7z'],
+  'shape-diamond': ['M12 3l9 9-9 9-9-9z'],
+  // A right-angle connector with an arrow head, and a plain line.
+  connector: ['M4 17h6a2 2 0 0 0 2-2V9a2 2 0 0 1 2-2h6', 'm17 4 3 3-3 3'],
+  line: ['M5 19 19 5'],
+  // Ask the agent: a sparkle.
+  sparkle: ['M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9z', 'M19 15v4', 'M17 17h4'],
+  undo: ['M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11'],
+  redo: ['m15 14 5-5-5-5', 'M20 9H9.5a5.5 5.5 0 0 0 0 11H13'],
+  'align-left': ['M4 6h16', 'M4 10h10', 'M4 14h16', 'M4 18h10'],
+  'align-center': ['M4 6h16', 'M7 10h10', 'M4 14h16', 'M7 18h10'],
+  'align-right': ['M4 6h16', 'M10 10h10', 'M4 14h16', 'M10 18h10'],
   // A type this build does not know: a plain square with a question mark.
   unknown: ['M4 4h16v16H4z', 'M9.75 9.5a2.25 2.25 0 1 1 3.2 2c-.6.3-.95.8-.95 1.4v.35', 'M12 16.5h.01'],
   // Something else: open corners around a plus, a type still to be picked.

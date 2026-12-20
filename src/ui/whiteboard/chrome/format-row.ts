@@ -1,0 +1,139 @@
+// The context formatting row (requirement spec "Selection model"; the task: colour, size, font family, align). It shows
+// above the toolbar while the selection has something to format, and on a phone sits above the keyboard. The controls
+// come from `formatControls`, so the row never offers a change an item would ignore. Each change is one set of
+// operations handed to the editor, which makes one undo step of it.
+
+import { h } from '../../components/dom.ts';
+import { icon } from '../../components/icons.ts';
+import { openMenu, openPopover, type MenuEntry, type PopoverHandle } from '../../components/kit.ts';
+import { ALIGN_LABELS, FONT_CHOICES, FONT_LABELS, SIZE_MARKS, formatControls, formatLabel, formatOps, formatValues, hasFormatControls, selectionLabel, type Align, type FormatControls } from './format-model.ts';
+import { effectiveMode } from './toolbar.ts';
+import type { BoardFont } from '../../../shared/board/schema.ts';
+import type { ChromeActions, ChromeState, FormatChange, Swatch } from './port.ts';
+
+export type FormatRowHandle = { el: HTMLElement; update: (state: ChromeState) => void; dispose: () => void };
+
+const ALIGNS: readonly Align[] = ['left', 'center', 'right'];
+
+export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElement, initial: ChromeState): FormatRowHandle => {
+  let state = initial;
+  let popover: PopoverHandle | null = null;
+  let closeMenu: (() => void) | null = null;
+  const el = h('div', { class: 'dc-wb-format', role: 'toolbar', 'aria-label': 'Format selection', hidden: true });
+
+  const change = (next: FormatChange): void => {
+    const ops = formatOps(state.selection.items, next);
+    if (ops.length > 0) actions.applyOps(ops, formatLabel(next));
+  };
+
+  const swatchesOf = (controls: FormatControls): readonly Swatch[] => (controls.color === 'ink' ? state.palettes.ink : state.palettes.block);
+
+  const colorButton = (controls: FormatControls, current: string | null): HTMLButtonElement => {
+    const swatches = swatchesOf(controls);
+    const now = swatches.find((swatch) => swatch.name === current);
+    const dot = h('span', { class: 'dc-wb-swatch', 'data-empty': now ? 'false' : 'true', 'aria-hidden': 'true' });
+    if (now) dot.style.setProperty('--dc-swatch', now.css);
+    const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt', 'aria-label': `Colour: ${now ? now.label : current === null ? 'mixed' : 'custom'}`, title: 'Colour', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, dot, icon('chevron', 10));
+    button.addEventListener('click', () => {
+      if (popover) {
+        popover.close();
+        popover = null;
+        return;
+      }
+      popover = openPopover(popupHost(), button, { title: 'Colour', onClose: () => (popover = null) });
+      const grid = h('div', { class: 'dc-wb-swatches', role: 'group', 'aria-label': 'Colours' });
+      for (const swatch of swatches) {
+        const chip = h('button', { type: 'button', class: 'oc-sdk dc-wb-swatch-btn', 'aria-label': swatch.label, title: swatch.label, 'aria-pressed': String(swatch.name === current) });
+        const mark = h('span', { class: 'dc-wb-swatch' });
+        mark.style.setProperty('--dc-swatch', swatch.css);
+        chip.append(mark);
+        if (swatch.name === current) chip.append(icon('check', 12));
+        chip.addEventListener('click', () => {
+          change({ control: 'color', value: swatch.name });
+          popover?.close();
+        });
+        grid.append(chip);
+      }
+      popover.body.append(grid);
+      popover.reposition();
+      (grid.querySelector<HTMLElement>('button[aria-pressed="true"]') ?? grid.querySelector<HTMLElement>('button'))?.focus();
+    });
+    return button;
+  };
+
+  const menuButton = (name: string, shown: string, entries: MenuEntry[], onSelect: (id: string) => void, className = ''): HTMLButtonElement => {
+    const button = h('button', { type: 'button', class: `oc-sdk dc-wb-fmt ${className}`.trim(), 'aria-label': `${name}: ${shown}`, title: name, 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, h('span', { class: 'dc-wb-fmt-text' }, shown), icon('chevron', 10));
+    button.addEventListener('click', () => {
+      closeMenu?.();
+      closeMenu = openMenu(button, entries, onSelect);
+    });
+    return button;
+  };
+
+  const render = (): void => {
+    const items = state.selection.items;
+    const controls = formatControls(items);
+    const show = effectiveMode(state) === 'edit' && items.length > 0 && hasFormatControls(controls);
+    el.hidden = !show;
+    if (!show) {
+      popover?.close(false);
+      popover = null;
+      el.replaceChildren();
+      return;
+    }
+    el.setAttribute('aria-label', `Format: ${selectionLabel(items).toLowerCase()}`);
+    const values = formatValues(items);
+    const nodes: HTMLElement[] = [];
+    if (controls.color !== null) nodes.push(colorButton(controls, values.color));
+    if (controls.size !== null) {
+      const sizes = controls.size;
+      const shown = values.size === null ? 'Size' : (SIZE_MARKS[values.size] ?? values.size);
+      nodes.push(menuButton('Size', shown, sizes.map((option) => ({ id: option.value, label: option.label, hint: SIZE_MARKS[option.value] ?? '' })), (id) => change({ control: 'size', value: id }), 'dc-wb-fmt-size'));
+    }
+    if (controls.font) {
+      const shown = values.font === null ? 'Font' : FONT_LABELS[values.font];
+      nodes.push(menuButton('Font', shown, FONT_CHOICES.map((font) => ({ id: font, label: FONT_LABELS[font] })), (id) => change({ control: 'font', value: id as BoardFont }), 'dc-wb-fmt-font'));
+    }
+    if (controls.align) {
+      const group = h('span', { class: 'dc-wb-fmt-group', role: 'group', 'aria-label': 'Alignment' });
+      for (const align of ALIGNS) {
+        const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt dc-wb-fmt-icon', 'aria-label': ALIGN_LABELS[align], title: ALIGN_LABELS[align], 'aria-pressed': String(values.align === align) }, icon(align === 'left' ? 'align-left' : align === 'center' ? 'align-center' : 'align-right', 16));
+        button.addEventListener('click', () => change({ control: 'align', value: align }));
+        group.append(button);
+      }
+      nodes.push(group);
+    }
+    // Roving focus: one tab stop at the first control.
+    el.replaceChildren(...nodes);
+  };
+
+  const onKeydown = (event: KeyboardEvent): void => {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    const focusable = [...el.querySelectorAll<HTMLButtonElement>('button')];
+    const at = focusable.indexOf(document.activeElement as HTMLButtonElement);
+    if (at < 0) return;
+    event.preventDefault();
+    focusable[(at + (event.key === 'ArrowRight' ? 1 : -1) + focusable.length) % focusable.length]?.focus();
+  };
+  el.addEventListener('keydown', onKeydown);
+
+  render();
+  return {
+    el,
+    update: (next) => {
+      // Rebuild only when something the row shows changed: a camera or zoom update must not close an open menu.
+      const before = signature(state);
+      state = next;
+      if (signature(next) !== before) render();
+    },
+    dispose: () => {
+      popover?.close(false);
+      closeMenu?.();
+      el.removeEventListener('keydown', onKeydown);
+    },
+  };
+};
+
+/** What the row draws from: the selected items' formatting, the palettes and whether editing is on. */
+const signature = (state: ChromeState): string =>
+  JSON.stringify([effectiveMode(state), state.selection.items.map((item) => [item.id, item.type, item.lock, item.color, item.size, item.textSize, item.font, item.align, item.type === 'connector' ? item.line : null]), state.palettes.block.length, state.palettes.ink.length]);

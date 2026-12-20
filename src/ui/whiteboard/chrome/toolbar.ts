@@ -1,0 +1,204 @@
+// The bottom toolbar (requirement spec "Bottom toolbar" and "Rail"; WB §9): the tools of `toolbarPlan` for this width,
+// More tools under a menu, and Ask the agent as the one filled button at the end. A tool switch is instant: the pressed
+// mark moves on the click, before the editor answers. One tab stop for the whole bar, arrow keys move inside it (the
+// toolbar pattern), every button has a name and a tooltip with its key.
+
+import { h } from '../../components/dom.ts';
+import { icon, type IconName } from '../../components/icons.ts';
+import { openMenu, type MenuEntry } from '../../components/kit.ts';
+import type { ChromeActions, ChromeState, ConnectorChoice, ShapeChoice, ToolId } from './port.ts';
+import { ASK, CONNECTORS, SHAPES, connectorDef, hintOf, shapeDef, toolDef, toolbarPlan, type ToolbarPlan } from './toolbar-model.ts';
+
+export type ToolbarHandle = {
+  el: HTMLElement;
+  update: (state: ChromeState) => void;
+  dispose: () => void;
+};
+
+type Buttons = Map<string, HTMLButtonElement>;
+
+export const mountToolbar = (actions: ChromeActions, initial: ChromeState): ToolbarHandle => {
+  let state = initial;
+  let plan: ToolbarPlan = toolbarPlan(initial.layout, initial.width, effectiveMode(initial));
+  let planKey = '';
+  let buttons: Buttons = new Map();
+  let askButton: HTMLButtonElement | null = null;
+  let closeMenu: (() => void) | null = null;
+
+  const el = h('div', { class: 'dc-wb-toolbar', role: 'toolbar', 'aria-label': 'Board tools', 'aria-orientation': 'horizontal' });
+
+  const optionOf = (id: ToolId): ShapeChoice | ConnectorChoice | undefined => (id === 'shape' ? state.shape : id === 'connector' ? state.connector : undefined);
+
+  const pick = (id: ToolId, option?: ShapeChoice | ConnectorChoice): void => {
+    // Instant: the bar answers before the editor does.
+    state = { ...state, tool: id, ...(id === 'shape' && option ? { shape: option as ShapeChoice } : {}), ...(id === 'connector' && option ? { connector: option as ConnectorChoice } : {}) };
+    paintState();
+    actions.setTool(id, option ?? optionOf(id));
+  };
+
+  const iconFor = (id: ToolId): IconName => (id === 'shape' ? shapeDef(state.shape).icon : id === 'connector' ? connectorDef(state.connector).icon : toolDef(id).icon);
+  const labelFor = (id: ToolId): string => (id === 'shape' ? shapeDef(state.shape).label : id === 'connector' ? connectorDef(state.connector).label : toolDef(id).label);
+  const keyFor = (id: ToolId): string => (id === 'shape' ? shapeDef(state.shape).key : id === 'connector' ? connectorDef(state.connector).key : toolDef(id).key);
+
+  /** The small menu behind Shapes and Connector. */
+  const openChoices = (anchor: HTMLElement, id: 'shape' | 'connector'): void => {
+    closeMenu?.();
+    const entries: MenuEntry[] = id === 'shape' ? SHAPES.map((shape) => ({ id: shape.id, label: shape.label, hint: shape.key })) : CONNECTORS.map((entry) => ({ id: entry.id, label: entry.label, hint: entry.key }));
+    anchor.setAttribute('aria-label', `${toolDef(id).label} menu`);
+    closeMenu = openMenu(anchor, entries, (choice) => pick(id, choice as ShapeChoice | ConnectorChoice));
+  };
+
+  const toolButton = (id: ToolId): HTMLButtonElement => {
+    const def = toolDef(id);
+    const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-tool', 'data-tool': id, 'aria-keyshortcuts': def.key });
+    const glyph = h('span', { class: 'dc-wb-tool-glyph' });
+    button.append(glyph);
+    const hasMenu = id === 'shape' || id === 'connector';
+    if (hasMenu) {
+      button.setAttribute('aria-haspopup', 'menu');
+      button.append(h('span', { class: 'dc-wb-tool-caret', 'aria-hidden': 'true' }, icon('chevron', 10)));
+    }
+    button.addEventListener('click', () => {
+      if (hasMenu && state.tool === id) openChoices(button, id);
+      else pick(id);
+    });
+    if (hasMenu) {
+      button.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          openChoices(button, id as 'shape' | 'connector');
+        }
+      });
+      // A right click or a long press opens the choices without having to pick the tool first.
+      button.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        openChoices(button, id as 'shape' | 'connector');
+      });
+    }
+    return button;
+  };
+
+  const moreButton = (more: readonly ToolId[]): HTMLButtonElement => {
+    const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-tool', 'data-tool': 'more', 'aria-label': 'More tools', title: 'More tools', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, h('span', { class: 'dc-wb-tool-glyph' }, icon('more', 18)));
+    button.addEventListener('click', () => {
+      if (button.getAttribute('aria-expanded') === 'true') {
+        closeMenu?.();
+        closeMenu = null;
+        return;
+      }
+      closeMenu?.();
+      const entries: MenuEntry[] = [];
+      for (const id of more) {
+        if (id === 'shape') for (const shape of SHAPES) entries.push({ id: `shape:${shape.id}`, label: shape.label, hint: shape.key });
+        else if (id === 'connector') for (const entry of CONNECTORS) entries.push({ id: `connector:${entry.id}`, label: entry.label, hint: entry.key });
+        else entries.push({ id, label: toolDef(id).label, hint: toolDef(id).key });
+      }
+      closeMenu = openMenu(button, entries, (choice) => {
+        const [tool, option] = choice.split(':');
+        if (tool === 'shape' || tool === 'connector') pick(tool, option as ShapeChoice | ConnectorChoice);
+        else pick(choice as ToolId);
+      });
+    });
+    return button;
+  };
+
+  const ask = (): HTMLButtonElement => {
+    const button = h(
+      'button',
+      { type: 'button', class: 'oc-sdk oc-sdk-btn dc-wb-ask', 'data-emphasis': 'primary', 'data-variant': 'default', 'data-size': 'default', 'aria-label': ASK.label, title: hintOf(ASK.label, ASK.key), 'aria-keyshortcuts': ASK.key },
+      icon(ASK.icon, 16),
+      h('span', { class: 'dc-wb-ask-label dc-wb-ask-full' }, ASK.label),
+      h('span', { class: 'dc-wb-ask-label dc-wb-ask-short', 'aria-hidden': 'true' }, 'Ask'),
+    );
+    button.addEventListener('click', () => actions.askAgent());
+    return button;
+  };
+
+  const build = (): void => {
+    closeMenu?.();
+    closeMenu = null;
+    buttons = new Map();
+    const nodes: HTMLElement[] = [];
+    for (const id of plan.row) {
+      const button = toolButton(id);
+      buttons.set(id, button);
+      nodes.push(button);
+    }
+    if (plan.more.length > 0) {
+      const more = moreButton(plan.more);
+      buttons.set('more', more);
+      nodes.push(more);
+    }
+    nodes.push(h('span', { class: 'dc-wb-tool-gap', role: 'separator', 'aria-orientation': 'vertical' }));
+    askButton = ask();
+    nodes.push(askButton);
+    el.replaceChildren(...nodes);
+    paintState();
+  };
+
+  const paintState = (): void => {
+    for (const id of plan.row) {
+      const button = buttons.get(id);
+      if (!button) continue;
+      const on = state.tool === id;
+      const label = labelFor(id);
+      button.setAttribute('aria-pressed', String(on));
+      button.setAttribute('aria-label', label);
+      button.title = hintOf(label, keyFor(id));
+      button.setAttribute('aria-keyshortcuts', keyFor(id));
+      const glyph = button.querySelector('.dc-wb-tool-glyph');
+      const name = iconFor(id);
+      if (glyph && glyph.getAttribute('data-icon') !== name) {
+        glyph.replaceChildren(icon(name, 18));
+        glyph.setAttribute('data-icon', name);
+      }
+    }
+    // One tab stop: the pressed tool, else the first button.
+    const stop = buttons.get(state.tool) ?? buttons.get('select');
+    for (const [id, button] of buttons) button.tabIndex = button === stop || (stop === undefined && id === 'select') ? 0 : -1;
+    const more = buttons.get('more');
+    if (more) more.dataset.active = String(plan.more.includes(state.tool));
+  };
+
+  const onKeydown = (event: KeyboardEvent): void => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const focusable = [...buttons.values(), ...(askButton ? [askButton] : [])];
+    const at = focusable.indexOf(document.activeElement as HTMLButtonElement);
+    if (at < 0) return;
+    let next = -1;
+    if (event.key === 'ArrowRight') next = (at + 1) % focusable.length;
+    else if (event.key === 'ArrowLeft') next = (at - 1 + focusable.length) % focusable.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = focusable.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    const target = focusable[next];
+    if (!target) return;
+    for (const button of focusable) button.tabIndex = button === target ? 0 : -1;
+    target.focus();
+  };
+  el.addEventListener('keydown', onKeydown);
+
+  const update = (next: ChromeState): void => {
+    state = next;
+    plan = toolbarPlan(state.layout, state.width, effectiveMode(state));
+    const key = `${plan.row.join(',')}|${plan.more.join(',')}`;
+    if (key !== planKey) {
+      planKey = key;
+      build();
+    } else paintState();
+  };
+  update(initial);
+
+  return {
+    el,
+    update,
+    dispose: () => {
+      closeMenu?.();
+      el.removeEventListener('keydown', onKeydown);
+    },
+  };
+};
+
+/** A board that can't be changed right now offers what a `view` mount does. */
+export const effectiveMode = (state: Pick<ChromeState, 'mode' | 'readOnlyReason'>): 'edit' | 'view' => (state.mode === 'view' || state.readOnlyReason !== null ? 'view' : 'edit');

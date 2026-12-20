@@ -1,0 +1,878 @@
+/* The whiteboard's chrome (WP-W1-E3): toolbar, formatting row, page strip, undo and zoom controls, notices, the empty
+   hint, the loading veil and the comment pins. The canvas itself is whiteboard-render.css. Host tokens only (--oc-*,
+   --oc-sdk-*) and the spacing scale (--dc-s1 to --dc-s6); no raw colour. The chrome is an overlay over the board: it
+   never changes the board's size, so a notice slides in without moving anything. */
+
+.dc-wb-chrome {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  box-sizing: border-box;
+  padding: var(--dc-s2);
+  pointer-events: none;
+  /* Toolbars, rows and notices share one surface. */
+  --dc-wb-surface: var(--oc-elevated);
+  --dc-wb-ink: var(--oc-elevated-fg);
+}
+.dc-wb-chrome > * {
+  min-width: 0;
+  min-height: 0;
+}
+.dc-wb-chrome :is(button, input) {
+  font-family: inherit;
+}
+
+/* ---------------------------------------------------------------- shared surface and focus */
+
+.dc-wb-toolbar,
+.dc-wb-format,
+.dc-wb-pages,
+.dc-wb-group,
+.dc-wb-zoom,
+.dc-wb-notice {
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r-lg);
+  background: var(--dc-wb-surface);
+  box-shadow: var(--oc-sdk-float);
+  color: var(--dc-wb-ink);
+}
+
+.dc-wb-chrome :is(.dc-wb-tool, .dc-wb-fmt, .dc-wb-ctl, .dc-wb-tab, .dc-wb-tab-more, .dc-wb-tab-add, .dc-wb-zoom-value, .dc-wb-save, .dc-wb-notice-btn, .dc-wb-notice-close, .dc-wb-swatch-btn):focus-visible,
+.dc-wb-swatch-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+
+/* ---------------------------------------------------------------- top: pages and history */
+
+.dc-wb-top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dc-s2);
+}
+.dc-wb-pages {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px;
+  pointer-events: auto;
+}
+.dc-wb-pages[data-single='true'] {
+  display: none;
+}
+.dc-wb-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.dc-wb-tabs::-webkit-scrollbar {
+  display: none;
+}
+.dc-wb-tab-wrap {
+  display: flex;
+  flex: none;
+  align-items: center;
+  border-radius: var(--dc-r);
+}
+.dc-wb-tab-wrap[data-depth='1'] .dc-wb-tab-text,
+.dc-wb-tab-wrap[data-depth='2'] .dc-wb-tab-text,
+.dc-wb-tab-wrap[data-depth='3'] .dc-wb-tab-text {
+  /* A nested page reads as one: a small lead mark, not a different control. */
+  padding-inline-start: var(--dc-s2);
+  border-inline-start: 2px solid var(--oc-border);
+}
+.dc-wb-tab-wrap[data-selected='true'] {
+  background: var(--oc-selection);
+  color: var(--oc-selection-fg);
+}
+.dc-wb-tab {
+  display: inline-flex;
+  align-items: center;
+  max-width: 11rem;
+  height: 28px;
+  padding: 0 var(--dc-s3);
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 120ms ease-out, color 120ms ease-out;
+}
+.dc-wb-tab:hover {
+  background: var(--oc-hover);
+  color: var(--oc-fg);
+}
+.dc-wb-tab[aria-selected='true'] {
+  background: transparent;
+  color: inherit;
+  font-weight: 600;
+}
+.dc-wb-tab-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-wb-tab-more,
+.dc-wb-tab-add {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-muted);
+  cursor: pointer;
+  transition: background 120ms ease-out, color 120ms ease-out;
+}
+.dc-wb-tab-wrap[data-selected='true'] .dc-wb-tab-more {
+  color: inherit;
+}
+.dc-wb-tab-more:hover,
+.dc-wb-tab-more[aria-expanded='true'],
+.dc-wb-tab-add:hover {
+  background: var(--oc-hover);
+  color: var(--oc-fg);
+}
+.dc-wb-tab-add[aria-disabled='true'] {
+  opacity: 0.5;
+}
+.dc-wb-tab-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 var(--dc-s1);
+}
+.dc-wb-tab-input {
+  width: 9rem;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 var(--dc-s2);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  background: var(--oc-bg);
+  color: var(--oc-fg);
+  font-size: 0.8125rem;
+}
+.dc-wb-tab-input:focus-visible {
+  outline: none;
+  border-color: var(--oc-primary);
+  box-shadow: var(--dc-ring);
+}
+.dc-wb-tab-input[aria-invalid='true'] {
+  border-color: var(--oc-error);
+}
+.dc-wb-tab-error {
+  color: var(--dc-error-text);
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+
+.dc-wb-history {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--dc-s2);
+  margin-inline-start: auto;
+  pointer-events: auto;
+}
+.dc-wb-group {
+  display: inline-flex;
+  padding: 2px;
+}
+.dc-wb-group[hidden] {
+  display: none;
+}
+.dc-wb-ctl {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-muted);
+  cursor: pointer;
+  transition: background 120ms ease-out, color 120ms ease-out;
+}
+.dc-wb-ctl:hover,
+.dc-wb-zoom-value:hover {
+  background: var(--oc-hover);
+  color: var(--oc-fg);
+}
+.dc-wb-ctl:active {
+  background: var(--oc-active);
+}
+.dc-wb-ctl:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.dc-wb-open {
+  width: auto;
+  gap: var(--dc-s1);
+  padding: 0 var(--dc-s3);
+  border: 1px solid var(--oc-border);
+  background: var(--dc-wb-surface);
+  color: var(--dc-wb-ink);
+  box-shadow: var(--oc-sdk-float);
+  font-size: 0.8125rem;
+}
+.dc-wb-open[hidden] {
+  display: none;
+}
+.dc-wb-open-label {
+  display: none;
+}
+.dc-wb-chrome[data-width='wide'] .dc-wb-open-label,
+.dc-wb-chrome[data-layout='page'] .dc-wb-open-label {
+  display: inline;
+}
+
+/* The quiet save status. Saved is a whisper; a failure is a button that says what to do. */
+.dc-wb-save {
+  height: 24px;
+  padding: 0 var(--dc-s2);
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: default;
+}
+.dc-wb-save[hidden] {
+  display: none;
+}
+.dc-wb-chrome[data-layout='rail'] .dc-wb-save[data-state='saved'],
+.dc-wb-chrome[data-layout='phone'] .dc-wb-save[data-state='saved'] {
+  display: none;
+}
+.dc-wb-save[data-state='failed'] {
+  background: var(--dc-wb-surface);
+  box-shadow: inset 0 0 0 1px var(--oc-warning);
+  color: var(--dc-warning-text);
+  cursor: pointer;
+}
+.dc-wb-save[data-state='waiting'] {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------------------------------------------------------------- middle: notices (page) and the empty hint */
+
+.dc-wb-middle {
+  position: relative;
+}
+.dc-wb-chrome[data-layout='page'] .dc-wb-notices {
+  position: absolute;
+  top: var(--dc-s2);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(36rem, 100%);
+  z-index: 1;
+}
+.dc-wb-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dc-s3);
+  padding: var(--dc-s4);
+  pointer-events: none;
+  text-align: center;
+}
+.dc-wb-empty[hidden] {
+  display: none;
+}
+.dc-wb-empty-text {
+  max-width: 24rem;
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.dc-wb-empty-ask {
+  pointer-events: auto;
+}
+
+/* ---------------------------------------------------------------- bottom: notices (rail), zoom, formatting row, toolbar */
+
+.dc-wb-bottom {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dc-s2);
+}
+.dc-wb-bottom > * {
+  max-width: 100%;
+}
+
+.dc-wb-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: var(--dc-s1);
+  pointer-events: auto;
+}
+.dc-wb-tool {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-muted);
+  cursor: pointer;
+  transition: background 120ms ease-out, color 120ms ease-out;
+}
+.dc-wb-tool-glyph {
+  display: inline-grid;
+  place-items: center;
+}
+.dc-wb-tool:hover {
+  background: var(--oc-hover);
+  color: var(--oc-fg);
+}
+.dc-wb-tool:active {
+  background: var(--oc-active);
+}
+.dc-wb-tool[aria-pressed='true'],
+.dc-wb-tool[data-active='true'] {
+  background: var(--oc-selection);
+  color: var(--oc-selection-fg);
+}
+.dc-wb-tool[aria-expanded='true'] {
+  background: var(--oc-hover);
+  color: var(--oc-fg);
+}
+.dc-wb-tool-caret {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  display: grid;
+  opacity: 0.7;
+}
+.dc-wb-tool-gap {
+  align-self: stretch;
+  width: 1px;
+  margin: var(--dc-s1) var(--dc-s1);
+  background: var(--oc-border);
+}
+.dc-wb-ask {
+  gap: var(--dc-s2);
+  height: 36px;
+  padding: 0 var(--dc-s3);
+  white-space: nowrap;
+}
+.dc-wb-ask-short {
+  display: none;
+}
+.dc-wb-chrome[data-width='narrow'] .dc-wb-ask-full,
+.dc-wb-chrome[data-width='regular'] .dc-wb-ask-full {
+  display: none;
+}
+.dc-wb-chrome[data-width='narrow'] .dc-wb-ask-short,
+.dc-wb-chrome[data-width='regular'] .dc-wb-ask-short {
+  display: inline;
+}
+.dc-wb-chrome[data-layout='page'] .dc-wb-ask-full {
+  display: inline;
+}
+.dc-wb-chrome[data-layout='page'] .dc-wb-ask-short {
+  display: none;
+}
+
+/* Formatting row */
+.dc-wb-format {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: var(--dc-s1);
+  pointer-events: auto;
+}
+.dc-wb-format[hidden] {
+  display: none;
+}
+.dc-wb-fmt {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  height: 32px;
+  padding: 0 var(--dc-s2);
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-fg);
+  font-size: 0.8125rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 120ms ease-out, color 120ms ease-out;
+}
+.dc-wb-fmt:hover,
+.dc-wb-fmt[aria-expanded='true'] {
+  background: var(--oc-hover);
+}
+.dc-wb-fmt[aria-pressed='true'] {
+  background: var(--oc-selection);
+  color: var(--oc-selection-fg);
+}
+.dc-wb-fmt-icon {
+  width: 32px;
+  justify-content: center;
+  padding: 0;
+}
+.dc-wb-fmt-group {
+  display: inline-flex;
+  gap: 2px;
+  margin-inline-start: var(--dc-s1);
+  padding-inline-start: var(--dc-s2);
+  border-inline-start: 1px solid var(--oc-border);
+}
+.dc-wb-fmt-text {
+  min-width: 1.25rem;
+  text-align: start;
+}
+/* A colour sample: a dot filled from the palette's own rendering (content, so it is set at runtime, never a raw hex here). */
+.dc-wb-swatch {
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--dc-swatch, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--oc-fg) 35%, transparent);
+}
+.dc-wb-swatch[data-empty='true'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--oc-border);
+  outline: 1px dashed var(--oc-muted);
+  outline-offset: -3px;
+}
+.dc-wb-swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--dc-s1);
+  padding: var(--dc-s2);
+}
+.dc-wb-swatch-btn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 100%;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  cursor: pointer;
+}
+.dc-wb-swatch-btn:hover {
+  background: var(--oc-hover);
+}
+.dc-wb-swatch-btn[aria-pressed='true'] {
+  background: var(--oc-selection);
+}
+.dc-wb-swatch-btn .dc-wb-swatch {
+  width: 24px;
+  height: 24px;
+}
+/* The check on the chosen colour: shape, not colour alone. */
+.dc-wb-swatch-btn .dc-icon {
+  position: absolute;
+  color: var(--oc-fg);
+  filter: drop-shadow(0 0 1px var(--oc-bg));
+}
+
+/* Zoom */
+.dc-wb-zoom {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  pointer-events: auto;
+}
+.dc-wb-zoom-value {
+  min-width: 3.25rem;
+  height: 28px;
+  padding: 0 var(--dc-s2);
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-fg);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.dc-wb-chrome[data-layout='page'] .dc-wb-zoom {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+}
+.dc-wb-chrome:not([data-layout='page']) .dc-wb-zoom {
+  align-self: flex-end;
+}
+/* On the rail pinching and the menu zoom; the plus and minus buttons would only crowd the corner. */
+.dc-wb-chrome:not([data-layout='page']) .dc-wb-zoom [aria-label='Zoom in'],
+.dc-wb-chrome:not([data-layout='page']) .dc-wb-zoom [aria-label='Zoom out'] {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- notices */
+
+.dc-wb-notices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  width: 100%;
+  pointer-events: none;
+}
+.dc-wb-notices:empty {
+  display: none;
+}
+.dc-wb-notice-more {
+  align-self: center;
+  margin: 0;
+  padding: 0 var(--dc-s2);
+  border-radius: var(--dc-r);
+  background: var(--dc-wb-surface);
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  pointer-events: auto;
+}
+.dc-wb-notice {
+  --dc-wb-tone: var(--oc-info);
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'icon body close'
+    'icon actions actions'
+    'list list list';
+  align-items: start;
+  gap: var(--dc-s1) var(--dc-s2);
+  padding: var(--dc-s2) var(--dc-s2) var(--dc-s2) var(--dc-s3);
+  box-shadow: var(--oc-sdk-float), inset 3px 0 0 var(--dc-wb-tone);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  pointer-events: auto;
+}
+.dc-wb-notice[data-tone='warning'] {
+  --dc-wb-tone: var(--oc-warning);
+}
+.dc-wb-notice[data-tone='error'] {
+  --dc-wb-tone: var(--oc-error);
+}
+.dc-wb-notice-icon {
+  grid-area: icon;
+  display: grid;
+  padding-top: 2px;
+  color: var(--dc-wb-tone);
+}
+.dc-wb-notice-body {
+  grid-area: body;
+  min-width: 0;
+}
+.dc-wb-notice-body p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dc-wb-notice-detail {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-wb-notice-actions {
+  grid-area: actions;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s1);
+}
+.dc-wb-notice-actions:empty {
+  display: none;
+}
+.dc-wb-notice-btn {
+  height: 26px;
+  padding: 0 var(--dc-s2);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-fg);
+  font-size: 0.75rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 120ms ease-out;
+}
+.dc-wb-notice-btn:hover {
+  background: var(--oc-hover);
+}
+.dc-wb-notice-btn-main {
+  border-color: var(--oc-primary);
+  color: var(--oc-primary-text);
+}
+.dc-wb-notice-close {
+  grid-area: close;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-muted);
+  cursor: pointer;
+}
+.dc-wb-notice-close:hover {
+  background: var(--oc-hover);
+  color: var(--oc-fg);
+}
+.dc-wb-clashes {
+  grid-area: list;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 11rem;
+  margin: 0;
+  padding: var(--dc-s1) 0 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--oc-border);
+  list-style: none;
+}
+.dc-wb-clashes[hidden] {
+  display: none;
+}
+.dc-wb-clash {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-height: 28px;
+}
+.dc-wb-clash-label {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-wb-clash-what {
+  flex: none;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-wb-clash-btn {
+  flex: none;
+}
+/* Slide in over the board: opacity and a short move, nothing that changes layout. */
+@keyframes dc-wb-notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@keyframes dc-wb-notice-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.dc-wb-notice:not([data-seen]) {
+  animation: dc-wb-notice-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.dc-wb-chrome:not([data-layout='page']) .dc-wb-notice:not([data-seen]) {
+  animation-name: dc-wb-notice-in-up;
+}
+
+/* ---------------------------------------------------------------- loading veil */
+
+.dc-wb-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: end center;
+  padding: var(--dc-s6) var(--dc-s4);
+  background: var(--oc-bg);
+  pointer-events: auto;
+  transition: opacity 160ms ease-out;
+}
+.dc-wb-loading[hidden] {
+  display: none;
+}
+.dc-wb-loading[data-state='leaving'] {
+  opacity: 0;
+  pointer-events: none;
+}
+.dc-wb-loading-thumb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0.9;
+}
+.dc-wb-loading-thumb[hidden] {
+  display: none;
+}
+.dc-wb-loading-text {
+  position: relative;
+  margin: 0;
+  padding: var(--dc-s1) var(--dc-s3);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r-lg);
+  background: var(--dc-wb-surface);
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+}
+.dc-wb-loading-text[hidden] {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- pins */
+
+.dc-wb-pins {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.dc-wb-pins[hidden] {
+  display: none;
+}
+.dc-wb-pins .dc-pin {
+  pointer-events: auto;
+}
+
+/* ---------------------------------------------------------------- touch and phone */
+
+[data-dc-pointer='coarse'] .dc-wb-tool {
+  width: var(--dc-touch);
+  height: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-wb-ask {
+  height: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] :is(.dc-wb-ctl, .dc-wb-tab-more, .dc-wb-tab-add, .dc-wb-notice-close) {
+  width: var(--dc-touch);
+  height: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-wb-open {
+  width: auto;
+}
+[data-dc-pointer='coarse'] :is(.dc-wb-fmt, .dc-wb-tab, .dc-wb-zoom-value, .dc-wb-tab-input) {
+  min-height: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-wb-fmt-icon {
+  width: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-wb-notice-btn {
+  min-height: var(--dc-touch);
+  padding: 0 var(--dc-s3);
+}
+[data-dc-pointer='coarse'] .dc-wb-swatch-btn {
+  height: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-wb-save[data-state='failed'] {
+  min-height: var(--dc-touch);
+}
+/* The on-screen keyboard is up: the view already stops above it, so the formatting row takes the toolbar's place. */
+[data-dc-form='phone'][data-dc-keyboard='up'] .dc-wb-toolbar {
+  display: none;
+}
+[data-dc-form='phone'] .dc-wb-chrome {
+  padding-bottom: calc(var(--dc-s2) + var(--dc-inset-bottom, 0px));
+}
+
+/* ---------------------------------------------------------------- motion and contrast */
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-wb-notice:not([data-seen]),
+  .dc-wb-chrome:not([data-layout='page']) .dc-wb-notice:not([data-seen]) {
+    animation: none;
+  }
+  .dc-wb-tool,
+  .dc-wb-tab,
+  .dc-wb-ctl,
+  .dc-wb-fmt,
+  .dc-wb-notice-btn,
+  .dc-wb-loading {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .dc-wb-toolbar,
+  .dc-wb-format,
+  .dc-wb-pages,
+  .dc-wb-group,
+  .dc-wb-zoom,
+  .dc-wb-notice {
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+  .dc-wb-tool[aria-pressed='true'],
+  .dc-wb-tool[data-active='true'],
+  .dc-wb-fmt[aria-pressed='true'],
+  .dc-wb-swatch-btn[aria-pressed='true'],
+  .dc-wb-tab-wrap[data-selected='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .dc-wb-chrome :is(.dc-wb-tool, .dc-wb-fmt, .dc-wb-ctl, .dc-wb-tab, .dc-wb-notice-btn):focus-visible {
+    outline: 2px solid Highlight;
+    box-shadow: none;
+  }
+  .dc-wb-swatch {
+    forced-color-adjust: none;
+  }
+}
+
+/* ---------------------------------------------------------------- the item view shell */
+
+.dc-wb-view {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+.dc-wb-unavailable {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dc-s3);
+  width: 100%;
+  padding: var(--dc-s5) var(--dc-s4);
+  text-align: center;
+}
+.dc-wb-unavailable-text {
+  max-width: 22rem;
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
