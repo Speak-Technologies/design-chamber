@@ -15,6 +15,7 @@
 // (containers); headless=new needs no display.
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -33,6 +34,7 @@ import { resolveBrowser as detectBrowser, type BrowserResolution } from './chrom
 import { foldsCase } from './paths.ts';
 import { ensureRenderService } from './render-cache.ts';
 import { ensureArtifactStore } from './artifacts/store.ts';
+import { readLayoutFile } from './layout-file.ts';
 
 export const THUMB_FILE = '.thumb.png';
 const THUMB_META_FILE = path.join('.chamber', 'thumb.json');
@@ -170,8 +172,35 @@ const parseThumbMeta = (text: string): ThumbMeta | null => {
   }
 };
 
-/** The file to capture: the page entry, or the first screen with a file (SPEC §9.5). */
-const captureSourceOf = (record: DesignRecord): string | null => {
+/** The artboard the user picked with Set as thumbnail (Phase 4, layout.json `thumbnail`). */
+export type ThumbChoice = { screen: string; viewport: Viewport };
+
+/**
+ * The user's thumbnail choice when it still names a listed, written screen at one of its viewports;
+ * null otherwise (the default thumbnail, as today). Pure.
+ */
+export const thumbnailChoiceOf = (record: Pick<DesignRecord, 'design' | 'files'>, chosen: string | null | undefined): ThumbChoice | null => {
+  if (record.design.kind !== 'canvas' || typeof chosen !== 'string') return null;
+  const at = chosen.lastIndexOf('@');
+  if (at < 1) return null;
+  const screen = record.design.screens.find((one) => one.id === chosen.slice(0, at));
+  const viewport = record.design.viewports.find((one) => one.id === chosen.slice(at + 1));
+  if (screen === undefined || viewport === undefined || record.files.screens[screen.id]?.exists !== true) return null;
+  if (screen.viewports !== undefined && !screen.viewports.includes(viewport.id)) return null;
+  return { screen: screen.id, viewport };
+};
+
+/** The choice read from the design's layout.json (null when there is none or it cannot be read). */
+const readThumbChoice = async (record: DesignRecord): Promise<ThumbChoice | null> => {
+  if (record.design.kind !== 'canvas') return null;
+  const file = await readLayoutFile(record.path).catch(() => null);
+  if (file?.kind !== 'read' || file.parsed.state !== 'ok') return null;
+  return thumbnailChoiceOf(record, file.parsed.layout.thumbnail);
+};
+
+/** The file to capture: the chosen screen, else the page entry, or the first screen with a file (SPEC §9.5). */
+const captureSourceOf = (record: DesignRecord, choice: ThumbChoice | null): string | null => {
+  if (choice !== null) return screenFileOf(choice.screen);
   if (record.design.kind === 'page') {
     return record.files.entry?.exists ? ENTRY_FILE : null;
   }
@@ -181,7 +210,7 @@ const captureSourceOf = (record: DesignRecord): string | null => {
   return null;
 };
 
-const viewportOf = (record: DesignRecord): Viewport => record.design.viewports[0] ?? { ...VIEWPORT_LAPTOP };
+const viewportOf = (record: DesignRecord, choice: ThumbChoice | null): Viewport => choice?.viewport ?? record.design.viewports[0] ?? { ...VIEWPORT_LAPTOP };
 
 export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFull => {
   const { store, settings, hub, log, renders } = deps;
@@ -233,10 +262,11 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
   };
 
   /** The render key of a design's default view; null with a memory state when it cannot render. */
-  const renderKeyOf = async (slug: string): Promise<string | null> => {
+  /** The thumbnail's key: the render key of what it shows, and the chosen artboard when the user picked one (so a new choice redraws). */
+  const renderKeyOf = async (slug: string, choice: ThumbChoice | null = null): Promise<string | null> => {
     try {
-      const meta = await renders.render(slug, {});
-      return meta.key;
+      const meta = await renders.render(slug, choice === null ? {} : { screen: choice.screen });
+      return choice === null ? meta.key : createHash('sha256').update(`${meta.key}\n${choice.screen}@${choice.viewport.id}`).digest('hex');
     } catch (error) {
       if (error instanceof ApiError && error.code === 'no-html') {
         memory.set(slug, { state: 'unavailable', key: null, message: 'There is no HTML to capture yet.' });
@@ -266,18 +296,18 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     return { state: 'ready', key, png: png.toString('base64'), width: size.width, height: size.height };
   };
 
-  const capture = async (slug: string, record: DesignRecord, key: string): Promise<void> => {
+  const capture = async (slug: string, record: DesignRecord, key: string, choice: ThumbChoice | null): Promise<void> => {
     const browserPath = browser().path;
     if (browserPath === null) {
       memory.set(slug, { state: 'unavailable', key: null, message: 'No Chrome, Edge or Chromium browser was found; the list shows live previews instead.' });
       return;
     }
-    const sourceRel = captureSourceOf(record);
+    const sourceRel = captureSourceOf(record, choice);
     if (sourceRel === null) {
       memory.set(slug, { state: 'unavailable', key, message: 'There is no HTML to capture yet.' });
       return;
     }
-    const viewport = viewportOf(record);
+    const viewport = viewportOf(record, choice);
     const scale = THUMB_WIDTH / viewport.width;
     const workParent = thumbWorkParent(platform, record.path, tmp());
     let work: string;
@@ -363,7 +393,8 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       memory.set(slug, { state: 'unavailable', key: null, message: 'No Chrome, Edge or Chromium browser was found; the list shows live previews instead.' });
       return;
     }
-    const key = await renderKeyOf(slug);
+    const choice = await readThumbChoice(record);
+    const key = await renderKeyOf(slug, choice);
     if (key === null) {
       hub.emit({ slug, kind: 'thumb' });
       return;
@@ -373,7 +404,7 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       hub.emit({ slug, kind: 'thumb' });
       return;
     }
-    await capture(slug, record, key);
+    await capture(slug, record, key, choice);
   };
 
   // Content events re-run the capture, debounced (§9.5).
@@ -461,7 +492,7 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       if (!browser().path) {
         return { state: 'unavailable', key: null, message: 'No Chrome, Edge or Chromium browser was found; the list shows live previews instead.' };
       }
-      const key = await renderKeyOf(slug);
+      const key = await renderKeyOf(slug, await readThumbChoice(record));
       if (key === null) {
         const known = memory.get(slug);
         return { state: known?.state ?? 'unavailable', key: null, message: known?.message };
@@ -480,12 +511,12 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     async refresh(slug: string): Promise<ThumbnailRefreshResponse> {
       const item = await deps.itemOf?.(slug);
       if (item?.as === 'artifact') return { state: itemThumbnailAnswer(item.thumbnail).state };
-      await store.get(slug); // 404/bad-slug before anything else
+      const record = await store.get(slug); // 404/bad-slug before anything else
       browserCache = null; // a refresh re-probes: the user may just have installed a browser
       if (!browser().path) {
         return { state: 'unavailable' };
       }
-      const key = await renderKeyOf(slug);
+      const key = await renderKeyOf(slug, await readThumbChoice(record));
       if (key === null) return { state: memory.get(slug)?.state ?? 'unavailable' };
       schedule(slug);
       return { state: 'pending' };
