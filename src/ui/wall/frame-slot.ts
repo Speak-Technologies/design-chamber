@@ -9,7 +9,7 @@
 import { createFrameChannel, type FrameChannel, type PageMessageBody } from '../../guest/frame-channel.ts';
 import { ARTBOARD_SANDBOX, createFrameDocument, type FrameDocument } from '../../guest/frame-doc.ts';
 import type { RenderMeta } from '../../shared/api.ts';
-import type { BridgeMode, FrameToPageMessage } from '../../shared/bridge-protocol.ts';
+import type { BridgeMode, FrameToPageMessage, PresentKeys } from '../../shared/bridge-protocol.ts';
 import { h } from '../components/dom.ts';
 import type { RenderDoc } from '../../guest/service-client.ts';
 import { client, isServiceError } from '../guest.ts';
@@ -28,8 +28,12 @@ export type SlotOptions = {
   artboardId: string;
   title: string;
   mode: () => BridgeMode;
+  /** The Present stage's key set; the bridge reads it only with `mode` present (Phase 3 §9). */
+  keys?: PresentKeys;
   scroll: () => { x: number; y: number };
   onState: (state: SlotState) => void;
+  /** The Present stage: a document that has not said `ready` this long after it was handed to the frame turns `error` with this text. */
+  readyTimeout?: { ms: number; message: string };
 };
 
 export type FrameSlot = {
@@ -60,6 +64,7 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
   let doc: FrameDocument | null = null;
   let current: FrameChannel | null = null;
   let token = 0;
+  let readyTimer: ReturnType<typeof setTimeout> | null = null;
   const listeners = new Set<(message: FrameToPageMessage) => void>();
 
   const setState = (next: SlotState): void => {
@@ -67,7 +72,13 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
     options.onState(next);
   };
 
+  const stopReadyTimer = (): void => {
+    if (readyTimer !== null) clearTimeout(readyTimer);
+    readyTimer = null;
+  };
+
   const drop = (): void => {
+    stopReadyTimer();
     current?.dispose();
     current = null;
     doc?.revoke();
@@ -96,6 +107,7 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
     load: async (screenId, version, file) => {
       token += 1;
       const mine = token;
+      stopReadyTimer();
       error = null;
       setState('loading');
       try {
@@ -109,7 +121,7 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
         drop();
         const tokens = [...slotTokens(options.slug)];
         const storage = saved?.init();
-        doc = createFrameDocument(rendered.html, { artboardId: options.artboardId, file, mode: options.mode(), scroll: options.scroll(), ...(tokens.length > 0 ? { tokens } : {}), ...(storage ? { storage } : {}) });
+        doc = createFrameDocument(rendered.html, { artboardId: options.artboardId, file, mode: options.mode(), ...(options.keys ? { keys: options.keys } : {}), scroll: options.scroll(), ...(tokens.length > 0 ? { tokens } : {}), ...(storage ? { storage } : {}) });
         // The channel exists before the document loads, so the bridge's first `ready` is answered.
         const next = createFrameChannel({ artboardId: options.artboardId, nonce: doc.init.nonce, frame: iframe });
         next.subscribe((message) => {
@@ -118,11 +130,24 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
             // The preview may have moved while this document loaded: say where it stands now, also when it is empty (KI-20).
             for (const reply of onReadyMessages(options.slug)) next.send(reply);
           }
-          if (message.type === 'ready' && state === 'loading') setState('ready');
+          if (message.type === 'ready' && state === 'loading') {
+            stopReadyTimer();
+            setState('ready');
+          }
           for (const listener of [...listeners]) listener(message);
         });
         current = next;
         iframe.src = doc.url;
+        const timeout = options.readyTimeout;
+        if (timeout) {
+          readyTimer = setTimeout(() => {
+            readyTimer = null;
+            if (mine !== token || state !== 'loading') return;
+            // The document stays in the frame (it may still finish); a late `ready` no longer flips the state, Try again reloads.
+            error = timeout.message;
+            setState('error');
+          }, timeout.ms);
+        }
       } catch (failure) {
         if (mine !== token) return;
         meta = null;

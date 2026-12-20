@@ -12,7 +12,7 @@ import type { FSWatcher } from 'node:fs';
 
 import { createChangeHub } from '../../../src/service/changes.ts';
 import { createDesignStore } from '../../../src/service/store.ts';
-import { FINGERPRINT_ENTRIES_MAX, carryNested, startWatcher, sweepSlice, takeFingerprint, type Fingerprint, type Watcher } from '../../../src/service/watch.ts';
+import { FINGERPRINT_ENTRIES_MAX, carryNested, startWatcher, sweepSlice, takeFingerprint, takeReferences, type Fingerprint, type Watcher } from '../../../src/service/watch.ts';
 import type { ChangeHub, Logger, SettingsStore } from '../../../src/service/context.ts';
 import { WATCH_POLL_MS } from '../../../src/shared/limits.ts';
 import type { ChangeEvent, ChangeKind } from '../../../src/shared/types.ts';
@@ -930,4 +930,85 @@ test('fingerprints never key a service temp name, at the top level or nested (ch
     assert.ok(keys.includes('index.html'), `${nested ? 'full' : 'cheap'}: real files are keyed`);
     assert.ok(!keys.some((key) => key.endsWith('.tmp')), `${nested ? 'full' : 'cheap'}: no temp name keyed: ${JSON.stringify(keys)}`);
   }
+});
+
+describe('Phase 3 file classes on the watcher (AD-8)', () => {
+  const isFilesWith = (event: ChangeEvent, prefix: string): boolean => event.kind === 'files' && (event.files ?? []).some((rel) => rel.startsWith(prefix));
+
+  test('fs.watch path: a references/ write is one "references" event, never "files"; handoff/ writes emit nothing', async (t) => {
+    const env = await makeWatchEnv(t, { pollMs: 600_000 });
+    await mkdir(env.tmp.at('demo'), { recursive: true });
+    await env.waitForEvent((event) => event.slug === 'demo' && event.kind === 'added');
+    const mark = env.hub.seq();
+
+    await mkdir(env.tmp.at('demo/handoff/screens'), { recursive: true });
+    await writeFile(env.tmp.at('demo/handoff/HANDOFF.md'), '# Handoff', 'utf8');
+    await writeFile(env.tmp.at('demo/handoff/screens/home-laptop.png'), 'PNG', 'utf8');
+    await env.quietFor(400);
+    const afterHandoff = env.events.filter((event) => event.seq > mark);
+    assert.deepEqual(afterHandoff, [], `handoff/ is the service's own: ${JSON.stringify(afterHandoff)}`);
+
+    await mkdir(env.tmp.at('demo/references'), { recursive: true });
+    await writeFile(env.tmp.at('demo/references/brief.png'), 'PNG', 'utf8');
+    await env.waitForEvent((event) => event.slug === 'demo' && event.kind === 'references' && event.seq > mark);
+    await writeFile(env.tmp.at('demo/index.html'), '<h1>one</h1>', 'utf8');
+    const files = await env.waitForEvent((event) => event.slug === 'demo' && event.kind === 'files' && event.seq > mark);
+    assert.deepEqual(files.files, ['index.html'], 'design writes still arrive as files, alone');
+    await env.quietFor(300);
+    const late = env.events.filter((event) => event.seq > mark);
+    assert.ok(!late.some((event) => isFilesWith(event, 'references') || isFilesWith(event, 'handoff')), `no files event names references/ or handoff/: ${JSON.stringify(late)}`);
+    assert.ok(late.every((event) => event.files === undefined || event.kind === 'files'), 'the references event carries no file list');
+  });
+
+  test('poll path: references/ changes are a "references" event, handoff/ changes nothing, design edits still "files"', async (t) => {
+    const env = await makeWatchEnv(t, { watchImpl: deadWatch, pollMs: 120, sweepTicks: 1 });
+    await mkdir(env.tmp.at('polled'), { recursive: true });
+    await writeFile(env.tmp.at('polled/index.html'), '<h1>a</h1>', 'utf8');
+    await env.waitForEvent((event) => event.slug === 'polled' && event.kind === 'added', 6000);
+    await env.quietFor(400);
+    const mark = env.hub.seq();
+
+    await mkdir(env.tmp.at('polled/handoff'), { recursive: true });
+    await writeFile(env.tmp.at('polled/handoff/HANDOFF.md'), '# Handoff', 'utf8');
+    await env.quietFor(600); // five poll ticks
+    assert.deepEqual(env.events.filter((event) => event.seq > mark), [], 'handoff/ is not even fingerprinted');
+
+    await mkdir(env.tmp.at('polled/references'), { recursive: true });
+    await writeFile(env.tmp.at('polled/references/brief.png'), 'PNG', 'utf8');
+    await env.waitForEvent((event) => event.slug === 'polled' && event.kind === 'references' && event.seq > mark, 6000);
+    await writeFile(env.tmp.at('polled/notes.md'), 'notes', 'utf8');
+    await env.waitForEvent((event) => event.slug === 'polled' && event.kind === 'files' && (event.files ?? []).includes('notes.md'), 6000);
+    const late = env.events.filter((event) => event.seq > mark);
+    assert.ok(!late.some((event) => isFilesWith(event, 'references') || isFilesWith(event, 'handoff')), JSON.stringify(late));
+  });
+
+  test('takeReferences: references keys leave the batch and answer true, handoff keys leave silently, the rest stay', () => {
+    const batch = new Set(['index.html', 'references/', 'references/a.png', 'references/…', 'handoff/', 'handoff/HANDOFF.md', 'assets/references/x.png', '.chamber/check.json']);
+    assert.equal(takeReferences(batch, false), true);
+    assert.deepEqual([...batch].sort(), ['.chamber/check.json', 'assets/references/x.png', 'index.html']);
+    const handoffOnly = new Set(['handoff/a.png']);
+    assert.equal(takeReferences(handoffOnly, false), false);
+    assert.equal(handoffOnly.size, 0);
+    const folded = new Set(['References/a.png']);
+    assert.equal(takeReferences(folded, true), true, 'Windows and macOS: the same folder');
+    const exact = new Set(['References/a.png']);
+    assert.equal(takeReferences(exact, false), false, 'Linux: a design folder');
+    assert.equal(exact.size, 1);
+  });
+
+  test('takeFingerprint keys references/ but never handoff/, so the bundle never uses the walk budget', async (t) => {
+    const tmp = path.join((await import('node:os')).tmpdir(), `dc-fp-classes-${randomUUID()}`);
+    t.after(() => rm(tmp, { recursive: true, force: true }));
+    await mkdir(path.join(tmp, 'handoff', 'screens'), { recursive: true });
+    await mkdir(path.join(tmp, 'references'), { recursive: true });
+    await mkdir(path.join(tmp, 'system'), { recursive: true });
+    for (let n = 0; n < FINGERPRINT_ENTRIES_MAX + 10; n += 1) await writeFile(path.join(tmp, 'handoff', 'screens', `s${n}.png`), 'PNG', 'utf8');
+    await writeFile(path.join(tmp, 'references', 'brief.png'), 'PNG', 'utf8');
+    await writeFile(path.join(tmp, 'system', 'system.css'), 'a{}', 'utf8');
+    const keys = [...(await takeFingerprint(tmp)).keys()];
+    assert.ok(!keys.some((key) => key.startsWith('handoff')), JSON.stringify(keys.filter((key) => key.startsWith('handoff')).slice(0, 3)));
+    assert.ok(keys.includes('references/brief.png'));
+    assert.ok(keys.includes('system/system.css'), 'a later folder is still walked: no truncation');
+    assert.ok(!keys.some((key) => key.endsWith('…')));
+  });
 });

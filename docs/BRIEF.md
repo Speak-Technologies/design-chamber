@@ -190,6 +190,59 @@ Precedence, highest first:
 - Living-page component examples are rendered to PNG by the headless-Chrome thumbnail pipeline and embedded
   as data:image, so no agent-written markup ever reaches the unsandboxed page.
 
+## Owner decisions (2026-12-19, Phase 3)
+Spec: `documentation/specs/phase-3-ways-out.md`. The owner's note: "we want to be as close to native features in
+claude code's artifacts as possible, so let's go above and beyond".
+- PPTX slides are pictures: one full-bleed picture of the screen per slide, the screen title as the slide title and
+  its description in the speaker notes. No editable shapes.
+- URL capture ships. Only the user starts it, never the agent. Public web addresses only, plus `localhost` after a
+  confirm so the user can capture their own running app; private network and cloud addresses are refused; only a PNG
+  is kept.
+- "Start coding chat" starts the chat from the Design Chamber window with the permission it already has (no
+  `sessionControl`, no re-approval prompt). The handoff bundle is written to `<design>/handoff/`, with an optional ZIP
+  to the export folder.
+- Handoff for a canvas with several sizes and directions: one picture per screen per size, the sizes described as
+  responsive breakpoints of one screen, only Current for screens that still have directions (a warning offers to keep
+  one first), open comments included as notes, references left out.
+- Present mode works on the full-screen page, the rail and the phone, and comment pins stay visible while presenting.
+
+## Owner decisions (2026-12-19, Phase 4 and Phase 5)
+Specs: `documentation/specs/phase-4-library-and-canvas.md`, `phase-4-data.md`, `phase-4-whiteboard.md`, the
+design systems audit `phase-4-design-systems-audit.md`, the owner's research
+`phase-4-claude-native-notes.md`, and for Phase 5 `phase-5-sharing-research.md`. Phase 3 is built first; Phase 4 is
+built in slices after it. The bar is the same: as close to Claude's native artifacts as possible, then above and beyond.
+- Phase 4 adds artifact types: Design (a free-moving infinite canvas), Design systems (gaps closed), Data and
+  Whiteboard. Docs, Slides and Sheets are not in scope.
+- Free design canvas: the user's positions win; Tidy up brings the agent's layout back. A full hand styling set
+  (properties panel, layers, code panel, element moves) ships. Claude's "pages" inside a canvas are called walls
+  (40 screens per wall, 120 per canvas, architect to confirm performance).
+- Design systems: no extra theme modes in Phase 4 (a notice names skipped themes); limits rise to 1,000 files,
+  256 MB per system, 32 MB per file for video and PDF.
+- Data: live sources are in. Two live kinds ship: through the user's agent, and a public web address; Design Chamber
+  never stores, asks for or sees a credential. A live query runs only on a user's click (a public web address may also
+  refresh on open if the user turns that on per page; agent queries never run on open). Agent refreshes run in a
+  separate chat per data page, "Refresh: <title>". Each live query or address is approved once, word for word; any
+  change asks again; rows from an unapproved query are held back. XLSX imports values only with a sheet picker (fall
+  back to "Save as CSV first" if no safe reader exists).
+- Data (technical answers): Design Chamber may start the "Refresh: <title>" chats itself, which adds the
+  `sessionControl` permission with the live-source slice (every installed user approves the update once);
+  rows the agent writes while it builds a data page, before any approval, show on the page marked "Not approved for
+  refresh".
+- Whiteboard: the agent reads and edits the board as a JSON file; images and video play in place. The user's
+  positions and sizes win on a clash, text, colour and deletions take the agent's later write, each clash listed with
+  "Use mine". Embeds in two steps (built-in widgets first, agent-written apps later in a locked sandbox). Caps: 3,000
+  items, 5 MB board file, pictures 20 MB, video 100 MB and 10 minutes, 250 MB media per board. The agent's drawings
+  are vector illustrations with layers and a pinned style. First slice: the infinite board plus mind maps.
+- Whiteboard (technical answers): own drawing engine (tldraw's licence forbids production use without a paid key);
+  versions keep a board's pictures and video without copying them: clone where the disk can, else hard-link with the
+  media file marked read-only, else copy up to 100 MB, else keep by reference; agent-written embeds do not ship until OpenChamber isolates embedded frames (built-in widgets ship); an
+  agent embed may read only a text summary of its board page, and only after the user ticks "Let this embed read the
+  board".
+- An MIT-licensed library may be used for the whiteboard or charts if the architect shows it saves months (licence
+  checked, not assumed).
+- Phase 5: all live sharing and collaboration. Research on a shared Google Drive folder is in
+  `phase-5-sharing-research.md`; its owner questions are asked when Phase 5 starts.
+
 ## Process
 - Public GitHub repo, MIT, default branch `master` with branch protection (PR + 1 approval + CI; owner-only bypass). (Updated 2026-10-27; was local-only.)
 - Agents may folder-install into the user's running OpenChamber for smoke tests.

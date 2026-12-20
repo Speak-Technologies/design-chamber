@@ -6,7 +6,7 @@ import { HostRequestError, type ComposeRequest, type GuestFileItem, type GuestMe
 
 import { createFakeServices, createFakeService, type FakeServices } from '../../src/guest/fake-services.ts';
 import type { ChangeBatch } from '../../src/guest/changes.ts';
-import { createFlows, FlowError, MESSAGES, OPEN_FILE_AS_PAGE_ACTION, openInRail, openSystemInRail, planReconciliation, takesOpenRequest, type Flows, type ItemTarget } from '../../src/guest/flows.ts';
+import { createFlows, FlowError, MESSAGES, OPEN_FILE_AS_PAGE_ACTION, openInRail, openIntentOf, openSystemInRail, planReconciliation, takesOpenRequest, type Flows, type ItemTarget } from '../../src/guest/flows.ts';
 import type { ChangeKind } from '../../src/shared/types.ts';
 import { sameDirectory } from '../../src/shared/path-compare.ts';
 import { createGuestHost } from '../../src/guest/host.ts';
@@ -1006,6 +1006,28 @@ test('the open rail takes a request on an `open` event, with its intent; other e
   stop();
 });
 
+test('Phase 3 B15-1: a `present` request reaches the rail as `present`', async () => {
+  const status = setup({ surface: 'panel' });
+  const opened: ItemTarget[] = [];
+  let feed: ((batch: ChangeBatch) => void) | null = null;
+  const stop = status.flows.watchOpenRequests((listener) => {
+    feed = listener;
+    return () => (feed = null);
+  }, (target) => opened.push(target));
+  await tick();
+  assert.equal(await openInRail({ client: status.client, host: status.host }, COFFEE, 'present'), 'opened');
+  assert.deepEqual(JSON.parse(status.service.requests.find((request) => request.body?.includes('present'))?.body ?? '{}'), { slug: COFFEE, intent: 'present' });
+  (feed as ((batch: ChangeBatch) => void) | null)?.(batchOf('open'));
+  await until(() => opened.length === 1, 'rail opened on the open event');
+  assert.deepEqual(opened, [{ kind: 'open-design', slug: COFFEE, intent: 'present' }]);
+  stop();
+});
+
+test('openIntentOf: the known intents pass; anything else from the service opens as view', () => {
+  for (const intent of ['view', 'comment', 'present'] as const) assert.equal(openIntentOf(intent), intent);
+  for (const intent of [undefined, null, '', 'Present', 'edit', 1, {}]) assert.equal(openIntentOf(intent), 'view', JSON.stringify(intent));
+});
+
 test('openInRail: request then openSurface on the rail panel → opened', async () => {
   const s = setup({ surface: 'panel' });
   assert.equal(await openInRail({ client: s.client, host: s.host }, COFFEE, 'view'), 'opened');
@@ -1226,4 +1248,56 @@ test('the outbox outcome clears once on the page; the rail\'s delivery does not 
     !service.requests.slice(before).some((request) => request.path.includes('hand-edits/clear')),
     'the rail has no upTo to clear with; the page already did',
   );
+});
+
+// ---- Phase 3 WP-E: references told after delivery (AD-15) ----
+
+const toldRoute = `POST /designs/${COFFEE}/references/told`;
+const toldBodies = (s: Setup, from = 0): unknown[] =>
+  s.service.requests.slice(from).filter((request) => `${request.method} ${request.path}` === toldRoute).map((request) => JSON.parse(request.body ?? '{}'));
+
+/** One reference added through the fake's routes, the way the drawer adds one. */
+const seedReference = async (s: Setup): Promise<void> => {
+  const data = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64');
+  const created = await s.service.handle({ method: 'POST', path: '/uploads', body: JSON.stringify({ total: data.length, encoding: 'base64' }) });
+  const { uploadId } = JSON.parse(created.body ?? '{}') as { uploadId: string };
+  await s.service.handle({ method: 'PUT', path: `/uploads/${uploadId}/0`, body: JSON.stringify({ data }) });
+  const added = await s.service.handle({ method: 'POST', path: `/designs/${COFFEE}/references`, body: JSON.stringify({ uploadId, name: 'logo.png', note: 'the mark' }) });
+  assert.equal(added.status, 200, added.body);
+};
+
+test('references: a delivered message marks them told up to the seq it carried; continue never does', async () => {
+  const s = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
+  await seedReference(s);
+  const before = s.service.requests.length;
+  const result = await s.flows.sendComments(COFFEE);
+  assert.equal(result.outcome, 'sent');
+  const [prompt] = s.host.callsOf('prompt')[0] as [PromptRequest];
+  assert.match(prompt.text, /- Added references\/logo\.png, note: "the mark"/, 'the message carried the block');
+  assert.deepEqual(toldBodies(s, before), [{ upTo: 1 }]);
+
+  const again = await s.service.handle({ method: 'POST', path: `/designs/${COFFEE}/prompt`, body: JSON.stringify({ purpose: 'ask', text: 'x' }) });
+  assert.equal((JSON.parse(again.body ?? '{}') as { references: unknown }).references, null, 'nothing left to tell');
+
+  const cont = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
+  await seedReference(cont);
+  await cont.flows.continueInChat(COFFEE);
+  assert.deepEqual(toldBodies(cont), [], 'a continue message carries no references block');
+});
+
+test('references: a failed delivery marks nothing; a failing told never fails the send', async (t) => {
+  const failed = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
+  await seedReference(failed);
+  failed.host.behavior.prompt = async () => ({ sent: 'no-model' });
+  await assert.rejects(failed.flows.sendComments(COFFEE), FlowError);
+  assert.deepEqual(toldBodies(failed), []);
+
+  const down = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
+  await seedReference(down);
+  const warn = t.mock.method(console, 'warn', () => undefined);
+  const original = down.service.handle;
+  down.service.handle = async (request) => (request.path.endsWith('/references/told') ? { status: 500, body: JSON.stringify({ error: 'internal', message: 'down' }) } : original(request));
+  const result = await down.flows.sendComments(COFFEE);
+  assert.equal(result.outcome, 'sent');
+  assert.equal(warn.mock.callCount(), 1, 'the failure is logged');
 });

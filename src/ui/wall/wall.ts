@@ -41,6 +41,7 @@ import { viewStateOf, type ViewFocus } from '../model/view-report-model.ts';
 import { reportWall } from '../components/view-report.ts';
 import { panBy } from '../../guest/camera.ts';
 import { revealPan } from '../model/screens-model.ts';
+import { screenToFrame } from '../model/wall-model.ts';
 import { feed, store } from '../guest.ts';
 import { createWallContext, late } from './wall-context.ts';
 import type { Rect, Board, BoardLookup, ScreenMenuPress, ScreenMove, WallOptions, WallPick, WallSelection, WallSelectionEvent } from './wall-types.ts';
@@ -141,6 +142,16 @@ export type WallHandle = {
   setScreensBusy: (busy: { id: string | null } | null) => void;
   /** Pan the least that shows a screen's whole row (a moved or copied one); no zoom change. */
   revealScreen: (id: string) => void;
+  /** The screen the user last centred or picked an element on, or null: where Present starts (AD-10). */
+  selectedScreen: () => string | null;
+  /** Present stage: the target changed (another step or size); lay the one frame out again, back on the target's own screen. */
+  setPresentTarget: () => void;
+  /** Present stage: the screen on show right now. The old one stays until the new one is ready, so this can trail the target. */
+  presentShown: () => string | null | undefined;
+  /** Present stage, Comment's one armed click: ask the frame what is at this client point and open the composer on it. False off the screen. */
+  commentAt: (client: { clientX: number; clientY: number }) => boolean;
+  /** Present stage: open a comment's card on the one board (a pick from a folded group's list). */
+  openPin: (id: string) => void;
   dispose: () => void;
 };
 
@@ -297,7 +308,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       ctx.compare = nextCompare && next !== null;
       surface.dataset.readonly = ctx.readOnly() ? 'true' : 'false';
       popovers.close();
-      for (const board of boards.values()) {
+      for (const board of [...boards.values(), ...boards.spares()]) {
         board.screenId = board.art.screen?.id ?? null;
         board.scroll = { x: 0, y: 0 };
         if (board.live) void boards.load(board);
@@ -326,7 +337,8 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       for (const board of boards.values()) pins.paint(board);
     },
     reload: (sources) => {
-      for (const board of boards.values()) {
+      // The Present stage's spares too: a screen the agent rewrote while it waited out of sight must not swap in stale.
+      for (const board of [...boards.values(), ...boards.spares()]) {
         const state = board.main.state();
         const affected = sources === undefined || sources.has(board.art.screen?.id ?? null) || state === 'missing' || state === 'error';
         if (affected && board.live) void boards.load(board);
@@ -412,7 +424,11 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     syncStorage: (batch, exceptBoardId) => {
       // A frame that is still loading was seeded when its document was made; one on an old version has storage of its own.
       if (ctx.version !== null && !ctx.compare) return;
-      for (const board of boards.values()) {
+      // The Present stage counts the change: a `storage-sync` updates a frame's storage, not what the design has drawn from it,
+      // so a screen that is not on show is loaded again before it is (board-set.ts). Its boards get the sync all the same, so
+      // one that still saves on its way out writes over nothing newer.
+      boards.dataChanged(exceptBoardId);
+      for (const board of [...boards.values(), ...boards.offStage()]) {
         if (board.art.id !== exceptBoardId && board.main.state() === 'ready') board.main.post({ type: 'storage-sync', clear: batch.clear, changes: batch.changes });
       }
     },
@@ -434,6 +450,28 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
         options.compact ? 12 : 32,
       );
       if (pan.dx !== 0 || pan.dy !== 0) camera.set(panBy(current, pan.dx, pan.dy), true);
+    },
+    selectedScreen: () => focused?.screen ?? selected?.element.screen ?? null,
+    presentShown: () => boards.shownScreen(),
+    setPresentTarget: () => {
+      if (!ctx.present) return;
+      popovers.close();
+      if (ctx.surfaceSize.w > 0) camera.layoutPage();
+      else boards.rebuild();
+      // The same step again after a link opened another screen in its frame: back to the step's own screen.
+      const board = boards.first();
+      if (board && board.screenId !== (board.art.screen?.id ?? null)) boards.reset(board);
+    },
+    commentAt: (client) => {
+      const at = ctx.local(client);
+      const board = boards.at(at);
+      if (!board || board.main.state() !== 'ready' || ctx.readOnly()) return false;
+      hit.requestHit(board, screenToFrame(camera.get(), board.art.rect, at), 'click');
+      return true;
+    },
+    openPin: (id) => {
+      const board = boards.first();
+      if (board) popovers.openThread(board, id);
     },
     dispose: () => {
       ctx.disposed = true;

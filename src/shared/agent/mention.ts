@@ -10,6 +10,7 @@ import { COMMENT_BODY_MAX, HOST_TEXT_MAX, MENTION_QUERY_MAX } from '../limits.ts
 import { sameDirectory } from '../path-compare.ts';
 import type { Comment, DesignFiles, DesignJson, DesignSummary } from '../types.ts';
 import { clip, codeSpan, formatViewport, indentContinuation, oneLine, rulesPathOf } from './context.ts';
+import { referenceListLines } from './references-block.ts';
 import { locationLabel } from './revision-prompt.ts';
 
 // ---- Search ----
@@ -114,6 +115,8 @@ export type MentionInput = {
   counts: CheckCounts | null;
   /** When the design was read, shown as the local time. */
   readAt: Date;
+  /** Phase 3 B17-3: the design's references (names in `references/`, notes) and how many there are; absent reads as none. */
+  references?: { count: number; files: readonly { name: string; note: string }[] };
   /** Default `HOST_TEXT_MAX`. */
   maxChars?: number;
 };
@@ -181,6 +184,7 @@ export const buildMentionText = (input: MentionInput): MentionText => {
     `Viewports: ${design.viewports.map(formatViewport).join(', ')}`,
     input.hasRules ? `Rules for this design: ${rulesPathOf(folder)}` : 'Use the design-chamber skill for the design rules.',
     ...(input.counts === null ? [] : [checksLine(input.counts)]),
+    ...referenceListLines(input.references?.files ?? [], input.references?.count ?? 0),
   ];
   const tail = ['Edit the files in that folder. Do not touch .versions/ or .chamber/.', `Read at ${clock(input.readAt)}. Comments and checks added after that are not shown here.`];
   const open = design.comments.filter((comment) => comment.status === 'open').sort(byCreated);

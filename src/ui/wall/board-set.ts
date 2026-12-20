@@ -5,6 +5,12 @@
 // `paintLabel` is the one place an artboard's status (loading, not written, blocked files, the
 // saved version on show) is rendered.
 //
+// The Present stage (`presentation: 'present'`) never blanks between screens: the screen that was on show stays over the
+// new one until that one is ready, then fades out (120 ms, none under reduced motion), and the next and previous screens
+// wait loaded out of sight, within the wall's live budget, so most moves swap at once. A screen that waited while the design's
+// saved page data changed is loaded again as it comes on stage (the old one stays up meanwhile), and one that has never been
+// on stage cannot change that data (`../model/present-data-model.ts`).
+//
 // Phase 2 directions (§6.3): screens the agent marked as directions of another screen draw as one row,
 // Current first, all at one viewport, under a header ("Pricing · 3 directions", Show at, ⋯). The page
 // keeps them on one line, the rail lays them out as a 2×2 grid (`directionColumns`). Each written board
@@ -51,6 +57,8 @@ import {
 } from '../model/directions-model.ts';
 import { chevronSpots, flowMenuLabel, flowRowTitle, pausedLine, showAtForComment, stepLabel, stepMenuLabel } from '../model/flow-rows-model.ts';
 import { artboardLabel, viewportLabel } from '../model/format.ts';
+import { createStageData } from '../model/present-data-model.ts';
+import { PRESENT_HOLD_MS, PRESENT_READY_TIMEOUT_MS, PRESENT_SWAP_FADE_MS, PRESENT_TIMEOUT_ERROR, presentPreloadCount } from '../model/present-model.ts';
 import { memberMenuLabel, rowGroupTitle, rowMemberLabel, rowMenuLabel, rowPausedLine } from '../model/row-marks-model.ts';
 import { boardAt, labelWidth, liveBoards, type Point } from '../model/wall-model.ts';
 import { GHOST_HEIGHT, ghostVisible, type DragRow } from '../model/screens-model.ts';
@@ -67,6 +75,11 @@ export type BoardSet = BoardLookup & {
   get: (id: string) => Board | undefined;
   /** The first board; a page has exactly one. */
   first: () => Board | undefined;
+  /**
+   * Present stage: the screen a viewer sees right now (null for a page's own entry), which is the old one until the new one
+   * has taken over. Undefined when the stage has no board.
+   */
+  shownScreen: () => string | null | undefined;
   /** The board a comment was made on. */
   forComment: (comment: Comment) => Board | undefined;
   /**
@@ -108,6 +121,15 @@ export type BoardSet = BoardLookup & {
   recent: () => ReadonlySet<string | null> | null;
   /** Load or pause frames by the live budget on the next animation frame. */
   queueSync: () => void;
+  /** Present stage: the boards loaded beside the one on show (hidden, inert); a reload or a version change reaches them too. */
+  spares: () => Board[];
+  /** Present stage: every board that is not the one on show (the old screen while it is held or fades, and the spares). */
+  offStage: () => Board[];
+  /**
+   * Present stage: a write was accepted into the design's saved page data. `writerId` is the board of this wall whose frame
+   * made it (null: another wall or window). Every other board now shows old data and is loaded again before it is on show.
+   */
+  dataChanged: (writerId: string | null) => void;
   dispose: () => void;
 };
 
@@ -149,6 +171,22 @@ const ARROW_SIZE = 12;
 
 const emptyPlan = (): WallPlan => ({ directions: { rows: new Map(), memberOf: new Map() }, flows: { rows: new Map(), stepOf: new Map(), paused: new Map() }, rowGroups: emptyRowGroups() });
 
+/**
+ * Present stage: what a board that is not the one on show (the screen fading out, a spare loading beside it) may still pass
+ * on. Keys, swipes and activity are Present's own (a frame keeps focus for a moment while it leaves); `ready` only gets the
+ * mode reply, and a `storage-batch` is saved only from a document that has been on stage (`stageData.accepts`): the screen
+ * that just left may still finish a save, a spare loaded out of sight may not start one. Everything that acts on the wall (a
+ * hit, a link, a wheel, a scroll, an external link) is the board on show's alone.
+ */
+const OFF_STAGE_MESSAGES: ReadonlySet<FrameToPageMessage['type']> = new Set(['ready', 'key', 'swipe', 'activity', 'storage-batch']);
+
+/** What a Present stage board is doing: on show, fading out over the new one, or loaded beside it out of sight. */
+type StageRole = 'current' | 'leaving' | 'fading' | 'spare';
+
+const reducedMotion = (): boolean => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const sameRect = (a: Rect, b: Rect): boolean => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+
 /** Screen px between a header's foot and the label strip under it. */
 const HEAD_GAP = 6;
 /** Screen px the label strip sits above its frame (see `placeLabel`). */
@@ -172,6 +210,20 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
   const headEls = new Map<string, GroupHead>();
   /** The chevrons between a flow's steps, by the flow row's id (its first step). */
   const arrowEls = new Map<string, HTMLElement[]>();
+
+  // Present stage only (documentation/features/present.md, "Moving between screens"). `boards` holds the one board on show;
+  // these hold the rest, never in `boards`, so hit tests, pins, the live budget and every caller of `values()` see one board.
+  /** Screens loaded beside the one on show, out of sight and inert, by artboard id (at most `presentPreloadCount`). */
+  const spares = new Map<string, Board>();
+  /** The screen that was on show, kept over the new one until that one is ready (or `PRESENT_HOLD_MS` has passed). */
+  let leaving: Board | null = null;
+  let holdTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Boards fading out (`PRESENT_SWAP_FADE_MS`), with the timer that then parks them. */
+  const fading = new Map<Board, ReturnType<typeof setTimeout>>();
+  /** Which stage boards show the saved page data as it is now, and which documents may write to it. */
+  const stageData = createStageData<Board>();
+  /** The document a board's frame holds right now, as its channel knows it ('' before the first one). */
+  const docOf = (board: Board): string => board.main.channel.identity.nonce;
 
   const values = (): IterableIterator<Board> => boards.values();
 
@@ -595,10 +647,11 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
         if (screenId === undefined || ctx.disposed || ctx.screensBusy !== null) return;
         // On a direction row's board the ⋯ holds Keep this one; the row's own screen menu is in its header. A flow step's ⋯ is the
         // step's menu, a row member's the member's.
+        const viewport = self?.art.viewport.id;
         if (self && directionOf(self) !== null) openKeepMenu(self);
-        else if (self && flowOf(self) !== null) deps.onScreenMenu({ screenId, anchor: menu, part: 'step' });
-        else if (self && rowGroupOf(self) !== null) deps.onScreenMenu({ screenId, anchor: menu, part: 'member' });
-        else deps.onScreenMenu({ screenId, anchor: menu });
+        else if (self && flowOf(self) !== null) deps.onScreenMenu({ screenId, anchor: menu, part: 'step', viewport });
+        else if (self && rowGroupOf(self) !== null) deps.onScreenMenu({ screenId, anchor: menu, part: 'member', viewport });
+        else deps.onScreenMenu({ screenId, anchor: menu, viewport });
       },
     });
     menu.classList.add('dc-label-menu');
@@ -618,11 +671,17 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       artboardId: art.id,
       title: art.viewport.id === PAGE_FILL_VIEWPORT_ID && pageMode ? `${ctx.detail.design.title}, full width` : `${art.screen?.title ?? ctx.detail.design.title} at ${viewportLabel(art.viewport)}`,
       mode: () => ctx.frameMode(),
+      ...(ctx.present && options.present ? { keys: options.present.keys, readyTimeout: { ms: PRESENT_READY_TIMEOUT_MS, message: PRESENT_TIMEOUT_ERROR } } : {}),
       scroll: () => self?.scroll ?? { x: 0, y: 0 },
       onState: () => {
         if (self && !ctx.disposed) {
           paint(self);
           options.onStatus();
+          // The board on show settled (or started again): the old screen can go, and the spares may start loading.
+          if (ctx.present && boards.get(self.art.id) === self) {
+            settleSwap();
+            syncSpares();
+          }
         }
       },
     });
@@ -660,7 +719,11 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       options.onStatus();
     });
     main.channel.subscribe((message) => {
-      if (!ctx.disposed) deps.onFrameMessage(board, message);
+      if (ctx.disposed) return;
+      if (ctx.present && boards.get(board.art.id) !== board && !OFF_STAGE_MESSAGES.has(message.type)) return;
+      // A screen that has not been on stage cannot change the saved page data; it is loaded again when it gets there.
+      if (ctx.present && message.type === 'storage-batch' && !stageData.accepts(board, docOf(board))) return;
+      deps.onFrameMessage(board, message);
     });
     root.append(board.main.iframe, placeholder, overlayLayer);
     ctx.world.append(root);
@@ -702,13 +765,154 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
   // ---------------------------------------------------------------- layout
 
   /** The page's one frame: the chosen viewport's width (or the stage's), as tall as the stage. */
-  const pageLayout = (): WallLayout => {
+  /** The page's one artboard for `screen` (null: the page itself) at the chosen viewport, laid out for the stage as it is now. */
+  const pageArt = (screen: Screen | null): Artboard => {
     const geometry = camera.pageGeometry();
     const chosen = ctx.pageViewport();
     const viewport: Viewport = chosen ?? { id: PAGE_FILL_VIEWPORT_ID, label: 'Full width', width: geometry.frameW, height: geometry.frameH };
     const frame = { x: 0, y: 0, width: geometry.frameW, height: geometry.frameH };
-    const cell: WallArtboard = { id: artboardIdOf(null, viewport.id), screen: null, screenTitle: ctx.detail.design.title, viewport, row: 0, col: 0, frame, label: { x: 0, y: 0, width: frame.width, height: 0 } };
-    return { boards: [{ id: cell.id, screen: null, viewport, rect: toRect(frame), cell }], ghost: null, bounds: toRect(frame) };
+    const id = artboardIdOf(screen?.id ?? null, viewport.id);
+    const cell: WallArtboard = { id, screen: screen?.id ?? null, screenTitle: screen?.title ?? ctx.detail.design.title, viewport, row: 0, col: 0, frame, label: { x: 0, y: 0, width: frame.width, height: 0 } };
+    return { id, screen, viewport, rect: toRect(frame), cell };
+  };
+
+  /** The page's one frame: the chosen viewport's width (or the stage's), as tall as the stage. */
+  const pageLayout = (): WallLayout => {
+    // The Present stage shows the screen it was asked for; a page (and a page design on stage) its one entry.
+    const target = ctx.present ? (options.present?.target().screen ?? null) : null;
+    const screen = target === null ? null : (ctx.screens().find((candidate) => candidate.id === target) ?? null);
+    const art = pageArt(screen);
+    return { boards: [art], ghost: null, bounds: art.rect };
+  };
+
+  // ---------------------------------------------------------------- the Present stage's moves
+
+  /** Mark a stage board's role. Only the board on show is reachable: the rest are inert and hidden from screen readers. */
+  const setRole = (board: Board, role: StageRole): void => {
+    // A frame that has the keyboard and stops being the one on show hands it to the stage, so held arrow keys keep moving.
+    if (role !== 'current' && board.root.contains(document.activeElement)) ctx.surface.focus({ preventScroll: true });
+    board.root.dataset.present = role;
+    board.root.inert = role !== 'current';
+    if (role === 'current') board.root.removeAttribute('aria-hidden');
+    else board.root.setAttribute('aria-hidden', 'true');
+  };
+
+  /** The artboard ids to keep loaded beside the one on show, nearest move first, within the live budget. */
+  const wantedSpares = (): string[] => {
+    const current = layout.boards[0];
+    if (!ctx.present || current === undefined || current.screen === null) return [];
+    const neighbours = options.present?.neighbours?.() ?? [];
+    return neighbours.slice(0, presentPreloadCount(ctx.liveBudget)).map((screen) => artboardIdOf(screen, current.viewport.id));
+  };
+
+  /** A stage board that is no longer wanted on show: kept as a spare when it is one of the neighbours, otherwise gone. */
+  const park = (board: Board): void => {
+    const state = board.main.state();
+    if (board.live && state !== 'error' && state !== 'idle' && !spares.has(board.art.id) && wantedSpares().includes(board.art.id)) {
+      setRole(board, 'spare');
+      spares.set(board.art.id, board);
+      return;
+    }
+    if (board.root.contains(document.activeElement)) ctx.surface.focus({ preventScroll: true });
+    disposeBoard(board);
+  };
+
+  const clearHold = (): void => {
+    if (holdTimer !== null) clearTimeout(holdTimer);
+    holdTimer = null;
+  };
+
+  /** The old screen fades out over the new one, then is parked. */
+  const fadeLeaving = (): void => {
+    clearHold();
+    const board = leaving;
+    if (board === null) return;
+    leaving = null;
+    setRole(board, 'fading');
+    const timer = setTimeout(
+      () => {
+        fading.delete(board);
+        if (!ctx.disposed) park(board);
+      },
+      reducedMotion() ? 0 : PRESENT_SWAP_FADE_MS,
+    );
+    fading.set(board, timer);
+    // The stage has swapped: the bar's counter and name follow the picture, so they are told now.
+    options.onStatus();
+  };
+
+  /** The board on show settled (ready, not written, failed): the old screen goes. While it loads, the old one stays. */
+  const settleSwap = (): void => {
+    if (leaving === null) return;
+    const current = boards.values().next().value;
+    const state = current?.main.state();
+    if (current !== undefined && (state === 'loading' || state === 'idle') && sameRect(leaving.art.rect, current.art.rect)) return;
+    fadeLeaving();
+  };
+
+  /** The board that was on show left `boards` for the screen at `next`: it stays over it while that one loads, when it has a picture in the same place. */
+  const retire = (board: Board, next: Artboard | undefined): void => {
+    if (popovers.current()?.board === board) popovers.close();
+    if (leaving === null && next !== undefined && board.live && board.main.state() === 'ready' && sameRect(board.art.rect, next.rect)) {
+      leaving = board;
+      setRole(board, 'leaving');
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        if (!ctx.disposed) fadeLeaving();
+      }, PRESENT_HOLD_MS);
+      return;
+    }
+    park(board);
+  };
+
+  /** The board for `id` if Present still has it (the old screen, one fading, or a spare): a move back costs nothing. */
+  const takeBack = (id: string): Board | null => {
+    if (leaving !== null && leaving.art.id === id) {
+      const board = leaving;
+      leaving = null;
+      clearHold();
+      return board;
+    }
+    for (const [board, timer] of fading) {
+      if (board.art.id !== id) continue;
+      clearTimeout(timer);
+      fading.delete(board);
+      return board;
+    }
+    const spare = spares.get(id);
+    if (spare !== undefined) spares.delete(id);
+    return spare ?? null;
+  };
+
+  /**
+   * Keep the spares in step with the board on show: drop the ones no longer next to it, lay the rest out at the stage's size,
+   * and, once the one on show has settled (so they never slow it down), load the missing ones.
+   */
+  const syncSpares = (): void => {
+    if (!ctx.present || ctx.disposed) return;
+    const wanted = wantedSpares();
+    for (const [id, spare] of spares) {
+      if (wanted.includes(id)) continue;
+      spares.delete(id);
+      disposeBoard(spare);
+    }
+    for (const spare of spares.values()) {
+      spare.art = pageArt(spare.art.screen);
+      sizeBoard(spare);
+    }
+    const current = boards.values().next().value;
+    const state = current?.main.state();
+    if (current === undefined || state === 'loading' || state === 'idle' || ctx.surfaceSize.w === 0) return;
+    for (const id of wanted) {
+      if (spares.has(id) || boards.has(id) || leaving?.art.id === id || [...fading.keys()].some((board) => board.art.id === id)) continue;
+      const screen = ctx.screens().find((candidate) => artboardIdOf(candidate.id, current.art.viewport.id) === id);
+      if (screen === undefined) continue;
+      const spare = makeBoard(pageArt(screen));
+      setRole(spare, 'spare');
+      spare.live = true;
+      spares.set(id, spare);
+      void load(spare);
+    }
   };
 
   /** The "+ Screen" board: a dashed cell after the last row. Made on first use; it carries no frame. */
@@ -898,9 +1102,13 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     const keep = new Set(layout.boards.map((art) => art.id));
     for (const [id, board] of boards) {
       if (!keep.has(id)) {
-        if (popovers.current()?.board === board) popovers.close();
-        disposeBoard(board);
         boards.delete(id);
+        // The Present stage keeps the old screen up until the new one is ready (and the neighbours loaded); the wall drops it.
+        if (ctx.present) retire(board, layout.boards[0]);
+        else {
+          if (popovers.current()?.board === board) popovers.close();
+          disposeBoard(board);
+        }
       }
     }
     for (const art of layout.boards) {
@@ -911,12 +1119,37 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
         sizeBoard(existing);
         // A page frame just reflows at its new size, like a resized browser tab.
         if (resized && !pageMode) void load(existing);
-      } else boards.set(art.id, makeBoard(art));
+      } else {
+        const back = ctx.present ? takeBack(art.id) : null;
+        if (back !== null) {
+          back.art = art;
+          sizeBoard(back);
+          setRole(back, 'current');
+          back.tracker.setComments(back.screenId === (art.screen?.id ?? null) ? ctx.commentsOf(art) : []);
+          pins.paint(back);
+          boards.set(art.id, back);
+          // The saved page data changed while it waited (or it wrote out of sight): it shows old data, so it is loaded again
+          // with the data as it is now. The screen that just left stays over it until then (`settleSwap`).
+          if (stageData.promote(back, docOf(back)) === 'reload') void load(back);
+        } else {
+          const made = makeBoard(art);
+          if (ctx.present) {
+            setRole(made, 'current');
+            // The first screen of Present has nothing to crossfade from: it fades in when it is ready (styles.css), as later ones do.
+            if (leaving === null && fading.size === 0) made.root.dataset.enter = 'true';
+          }
+          boards.set(art.id, made);
+        }
+      }
     }
     syncHeads();
     syncArrows();
     for (const board of boards.values()) paint(board);
     placeHeads();
+    if (ctx.present) {
+      settleSwap();
+      syncSpares();
+    }
   };
 
   /** A direction or flow row that could show the comment's size but shows another: switch it (see `BoardSet.showComment`). */
@@ -942,6 +1175,8 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     // Pins belong to the artboard's own screen: none while play mode shows another one.
     board.tracker.setComments(board.screenId === (board.art.screen?.id ?? null) ? ctx.commentsOf(board.art) : []);
     paint(board);
+    // The document is made from the saved page data as it is now; a spare's is made out of sight.
+    if (ctx.present) stageData.loading(board, docOf(board), spares.get(board.art.id) !== board);
     const tasks = [board.main.load(board.screenId, ctx.compare ? null : ctx.version, file)];
     if (ctx.compare && ctx.version !== null) tasks.push(ensureCompare(board).load(board.screenId, ctx.version, file));
     else dropCompare(board);
@@ -981,11 +1216,17 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     void load(board);
   };
 
+  const offStage = (): Board[] => [...(leaving === null ? [] : [leaving]), ...fading.keys(), ...spares.values()];
+
   return {
     values,
     at: (point: Point) => boardAt(camera.get(), [...boards.values()].map((entry) => ({ rect: entry.art.rect, board: entry })), point)?.board ?? null,
     get: (id) => boards.get(id),
     first: () => boards.values().next().value,
+    shownScreen: () => {
+      const on = leaving ?? boards.values().next().value;
+      return on === undefined ? undefined : (on.art.screen?.id ?? null);
+    },
     forComment: (comment) =>
       layout.boards.map((art) => boards.get(art.id)).find((candidate) => candidate && candidate.art.screen?.id === (comment.screen ?? undefined) && candidate.art.viewport.id === comment.viewport) ??
       [...boards.values()].find((candidate) => comment.screen === null && candidate.art.viewport.id === comment.viewport),
@@ -1055,9 +1296,26 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       syncQueued = true;
       requestAnimationFrame(syncLive);
     },
+    spares: () => [...spares.values()],
+    offStage,
+    dataChanged: (writerId) => {
+      if (!ctx.present) return;
+      const writer = writerId === null ? undefined : (boards.get(writerId) ?? offStage().find((board) => board.art.id === writerId));
+      stageData.changed(writer ?? null);
+    },
     dispose: () => {
       for (const board of boards.values()) disposeBoard(board);
       boards.clear();
+      clearHold();
+      if (leaving !== null) disposeBoard(leaving);
+      leaving = null;
+      for (const [board, timer] of fading) {
+        clearTimeout(timer);
+        disposeBoard(board);
+      }
+      fading.clear();
+      for (const spare of spares.values()) disposeBoard(spare);
+      spares.clear();
       for (const head of headEls.values()) {
         head.select.dispose();
         head.root.remove();

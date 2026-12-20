@@ -36,7 +36,9 @@ const known = (id: string | null, ids: readonly string[]): id is string => id !=
  * There is no selection in Play mode (the wall does not select there), and none whose screen is gone.
  */
 export const viewStateOf = (facts: WallViewFacts): ViewState => {
-  const { slug, mode } = facts;
+  const { slug } = facts;
+  // view.json knows Edit and Play; present mode (Phase 3) is Play plus the present keys, so it reports as Play.
+  const mode = facts.mode === 'present' ? 'play' : facts.mode;
   const selectionPlace = facts.selection && mode === 'edit' ? facts.selection : null;
   // Only the selector and the clipped text leave the panel: not the opening tag, the rect or the comment.
   const selection = selectionPlace && (facts.isPage || known(selectionPlace.screen, facts.screenIds)) ? { selector: selectionPlace.anchor.selector, text: selectionPlace.anchor.text } : null;

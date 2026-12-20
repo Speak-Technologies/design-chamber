@@ -32,7 +32,7 @@ rounded and clamped to 0 to 400 px before it reaches a style. A tablet keeps the
   chats list → More → Design Chamber".
 
 ## On both
-- **Hidden actions.** Reveal in folder, Export ZIP, Export single-file HTML, Export screen as HTML and Copy
+- **Hidden actions.** Reveal in folder, Export ZIP, Export single-file HTML, Export screen as HTML, Export pictures, Export PDF (also a board's and a version's export entries) and Copy
   path act on the computer, not the phone (a folder opens there, a download lands in its Downloads), so they
   are left out of the viewer's ⋯ menu, the list rows' menu and the design systems menus
   ([viewer menu](../pages/img/phone-390-dark-page-4-canvas-menu.png) ·
@@ -82,5 +82,9 @@ synthesized two-finger gesture, so Play after a pinch still needs a try on a rea
 `test/ui/visual/scenarios/phone.mjs` shoots a 390 × 844 phone, dark and light:
 `node test/ui/visual/shoot.mjs '^phone$' --out <folder>` (after `npm run build`).
 
+## Present on the phone
+Present is in the viewer's **More actions**, after Continue in chat. It uses the rail's layout: the bar under the
+stage, never hiding, every control 44 px, swipe in the margin to move. See [Present](present-and-slides.md).
+
 ---
-*Last updated: 2026-11-27: the phone shell (page and drawer tab, hidden computer actions, keyboard, two live frames).*
+*Last updated: 2026-12-19: Present. Before that, 2026-11-27: the phone shell (page and drawer tab, hidden computer actions, keyboard, two live frames).*

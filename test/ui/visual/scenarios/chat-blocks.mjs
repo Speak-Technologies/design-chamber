@@ -65,7 +65,7 @@ const designCard = async ({ openPage, check }, width, theme) => {
   check(canvas.line === 'Screens: Home, Pricing, Checkout', `${base}: the screens line (${canvas.line})`);
   check(/^\d+ issues?$|^No issues$|^Checking$/.test(canvas.badge ?? '') && (canvas.said ?? '').startsWith('Checks: '), `${base}: the viewer's badge with its words (${canvas.badge} / ${canvas.said})`);
   check(canvas.img === 'data:image/png;base64,', `${base}: the preview is a data: PNG`);
-  check(JSON.stringify(canvas.buttons) === '["Open","Comment"]' && canvas.primary === 'Open', `${base}: Open (filled) and Comment`);
+  check(JSON.stringify(canvas.buttons) === '["Open","Comment","Present"]' && canvas.primary === 'Open', `${base}: Open (filled), Comment and Present`);
   check(!(await p.guest('return !!doc.querySelector("iframe")')), `${base}: no design HTML in the block`);
   check((await p.host('JSON.stringify(window.__host.surfacesOpened)')) === '[]', `${base}: nothing opens before a click`);
   check(await fitsWidth(p), `${base}: nothing wider than the chat column`);
@@ -272,7 +272,7 @@ const phone = async (helpers, theme) => {
   await p.waitFor('return !!doc.querySelector(".dcb-card[data-state=ready] .dcb-preview:is([data-state=ready],[data-state=note])")', 'the card');
   check((await p.guest('return doc.documentElement.dataset.dcForm + " " + doc.documentElement.dataset.dcPointer')) === 'phone coarse', `${base}: the frame knows it is on a phone`);
   const buttons = await p.guest('return [...doc.querySelectorAll(".dcb-actions button")].map((b) => ({ t: b.textContent.trim(), h: Math.round(b.getBoundingClientRect().height) }))');
-  check(buttons.map((b) => b.t).join() === 'Open,Comment' && buttons.every((b) => b.h >= 44), `${base}: Open and Comment, 44 px tall (${JSON.stringify(buttons)})`);
+  check(buttons.map((b) => b.t).join() === 'Open,Comment,Present' && buttons.every((b) => b.h >= 44), `${base}: Open, Comment and Present, 44 px tall (${JSON.stringify(buttons)})`);
   check(await fitsWidth(p), `${base}: nothing wider than the phone`);
   await sized(p, check, base);
   await p.shot(`${base}-1-card`);

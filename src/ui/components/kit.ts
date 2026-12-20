@@ -402,7 +402,8 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
   }
   host.append(el);
   queueMicrotask(() => {
-    const first = body.querySelector<HTMLElement>('input,textarea,select,button');
+    // The first control that can really take focus: a hidden file input (the References drawer has one) would swallow the call.
+    const first = [...body.querySelectorAll<HTMLElement>('input,textarea,select,button')].find((node) => !node.hidden && !(node instanceof HTMLInputElement && node.type === 'hidden') && !(node as HTMLButtonElement).disabled);
     (first ?? panel).focus({ preventScroll: true });
   });
   return { el, body, foot, setTitle: (next) => void (title.textContent = next), close: dismiss };

@@ -9,6 +9,9 @@ declare global {
   /** The minified IIFE source of `src/guest/probe/probe.ts` (`__dcProbe`), embedded in the service and CLI bundles for the design check. */
   const __DC_PROBE__: string;
 
+  /** The minified IIFE source of `src/guest/probe/export-probe.ts` (`__dcExportProbe`), embedded in the service bundle for exports (Phase 3 AD-7). */
+  const __DC_EXPORT_PROBE__: string;
+
   /** The minified IIFE source of `src/guest/bridge/storage-shim-entry.ts`, embedded in the service and CLI bundles and installed in the check browser before page scripts (empty, unsaved storage). */
   const __DC_STORAGE_SHIM__: string;
 

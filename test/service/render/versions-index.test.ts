@@ -12,6 +12,8 @@ import {
   highestVersionNumber,
   historyStateOf,
   INDEX_READ_MAX_BYTES,
+  isFileMap,
+  isRestorable,
   parseDamagedFileName,
   parseIndexText,
   relsToRemoveOnRestore,
@@ -191,4 +193,26 @@ test('limits are the ones the spec names', () => {
   assert.equal(INDEX_READ_MAX_BYTES, 64 * 1024 * 1024);
   assert.equal(DAMAGED_KEEP_MAX, 5);
   assert.equal(DAMAGED_KEEP_MS, 30 * 24 * 60 * 60 * 1000);
+});
+
+describe('Phase 3 file classes in stored versions (AD-8)', () => {
+  test('isStorable is unchanged: an entry that lists references/ and handoff/ files reads as whole', () => {
+    const old = { ...entry(1), files: { 'index.html': hex('a'), 'references/a.png': hex('c'), 'handoff/HANDOFF.md': hex('d') } };
+    assert.equal(isFileMap(old.files), true);
+    const parsed = parseIndexText(indexText([old]));
+    assert.equal(parsed.kind, 'ok');
+    if (parsed.kind !== 'ok') return;
+    assert.equal(parsed.dropped, 0);
+    assert.deepEqual(Object.keys(parsed.index.versions[0]?.files ?? {}).sort(), ['handoff/HANDOFF.md', 'index.html', 'references/a.png']);
+  });
+
+  test('isRestorable: only the design\'s own files go back, the first segment folding case where the disk does', () => {
+    assert.equal(isRestorable('index.html', false), true);
+    assert.equal(isRestorable('assets/references/a.png', false), true);
+    assert.equal(isRestorable('.DS_Store', false), true, 'an old version\'s macOS litter restores as before');
+    assert.equal(isRestorable('references/a.png', false), false);
+    assert.equal(isRestorable('handoff/HANDOFF.md', false), false);
+    assert.equal(isRestorable('References/a.png', true), false);
+    assert.equal(isRestorable('References/a.png', false), true);
+  });
 });

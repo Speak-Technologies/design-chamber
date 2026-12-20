@@ -47,3 +47,6 @@ Where a design shows which design system it uses, and how to change it or take a
 
 ### Code
 `src/ui/components/system-chip.ts`, `src/ui/wall/feature-system.ts`, pure rules in `src/ui/model/design-system-model.ts` (`test/ui/design-system-model.test.ts`). Screens: `test/ui/visual/scenarios/design-system-chip.mjs`.
+
+## Notices and the wall
+A notice or banner appearing above the wall (or going, or changing its words) never moves the boards: they stay exactly where they were on every frame, at the same zoom. That holds for the fitted view and for one you panned or zoomed, before the notice came or while it is up, and with a pin's thread open. Only the wall's top edge moves, sliding to its new place over 160 ms to reveal or cover the notice (at once with reduced motion), and the view follows the edge on the same frame. A pan or zoom made while the edge slides lands exactly where the gesture puts it, and a drag held still through the slide moves nothing. With the side dock open (Versions, comments), its top edge slides level with the wall's. A view you moved keeps its zoom and your position; it is never fitted again by a notice, only by Fit or a first open. Dragging the rail wider or narrower fits an untouched view again and leaves a moved one alone.

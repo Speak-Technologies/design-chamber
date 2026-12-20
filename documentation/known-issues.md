@@ -181,3 +181,45 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** cosmetic; nothing overlaps or is hidden.
 **Fix prompt:**
 > In `src/guest/camera.ts`, give the line gap inside a wrapped row group (and direction grid) the same label room the header gap reserves, in world units scaled like `spaceGroupRows` does. Update `test/guest/camera.test.ts` for the new y positions and keep `wall-picture.ts` in step if it mirrors the gap. Run `npm run check` and the row-marks visual scenario.
+
+### KI-59: A web picture in a design is missing from its picture, PDF and slides export, with no note
+🟣 Minor · found 2026-12-19 · `src/service/check/render.ts:26` (render CSP `img-src data: blob:`) · owner: backend-developer
+**What:** the offline render that picture, PDF and slides exports use blocks every remote image by its security policy before any request is made (on purpose: exports work offline and never call out). An `<img src="https://…">` in a design therefore comes out as an empty box, and neither the export sheet nor the finished notice says anything.
+**Who:** the OpenChamber user exporting a design whose agent linked a picture from the web · **Seen:** visible in the exported file, but nothing tells them why
+**Happens:** the agent writes a remote image URL instead of saving the picture in `assets/` (the guide tells it not to, but it happens) · edge case · **Effect:** the exported PNG/PDF/PPTX has a blank where the picture was; the user may send it on without noticing
+**Why not fixed now:** the block is correct; only the missing note is the bug, and the check already flags remote resources on the wall ("N remote")
+**Fix prompt:**
+> In the export render (`src/service/export/runners.ts`, where each artboard's `InspectResult` is read), count images whose `src` is not `data:`, `blob:` or the document origin (the render's probe can report `img.currentSrc` and `naturalWidth === 0`), and add a skipped/notes line to the job result: "2 pictures from the web aren't in the export. Save them in the design's assets folder." Show it in the export sheet's plan (when the last check saw remote resources) and in the finished notice. Add a test in `test/service/export/` with a design holding `<img src="https://example.invalid/a.png">` that asserts the note. Run `npm run check`.
+
+### KI-60: In Present, a save the old screen finishes after the swap leaves the new screen showing older data
+🟣 Minor · found 2026-12-19 · `src/ui/model/present-data-model.ts:66` (`changed`) and `src/ui/wall/board-set.ts` (`dataChanged`) · owner: ui-ux-developer
+**What:** the screen that just left the stage may still save (by design: "it can still finish a save it had started"). That save makes the screen now on stage stale (`fresh()` turns false), but nothing reloads a screen while it is on stage, so it keeps drawing the old data until the user moves away and back. Reproduced on the model: Cart on stage, Checkout preloaded, Next (Checkout `show`), Cart's save accepted, Checkout `fresh` = false.
+**Who:** the OpenChamber user presenting a design that saves on a timer (a debounced autosave, a save after an animation) · **Seen:** visible: the new screen shows the state from before the last change
+**Happens:** pressing Next within the design's save delay after changing something · rare (a save from a click lands before any human key press; only delayed saves hit it) · **Effect:** Checkout shows the old cart until the user goes back and forth; nothing is lost
+**Why not fixed now:** rare, and the same race existed before screens were preloaded; the fix needs a reload of the screen on stage, which must not blank it
+**Fix prompt:**
+> In `src/ui/wall/board-set.ts` `dataChanged`, when the writer is an off-stage board (the leaving or fading one) and the board on show is no longer `stageData.fresh`, reload the board on show the way a promoted stale spare is reloaded: keep the leaving screen up (or a still copy) until it is ready so the stage never blanks. Add a case to `test/ui/present-data-model.test.ts` for "a save from the screen that left makes the one on show stale" and a step to `test/ui/visual/scenarios/present-data.mjs` (a design that saves 300 ms after a tick, Next at once, the next screen shows the new value). Run `npm run check` and the present-data scenario.
+
+### KI-62: A screen moved or copied into view can end up tucked under the notice that announces it
+🟣 Minor · found 2026-12-20 · `src/ui/wall/wall.ts:442` (`revealScreen`) · owner: ui-ux-developer
+**What:** a screen action (Move up/down, Duplicate) pans the moved row into view with a margin above it, and its notice ("Moved Checkout up") appears above the wall at the same moment. Since 9a7263c the camera follows the wall's edge for a moved view too, so the part of the edge's slide still to come after the pan pushes the row that much closer to the edge. Reproduced at page 1400, zoomed in so the row is taller than the wall, Move up: the row's ⋯ was 35.6 px below the wall's top before 9a7263c (both runs) and 15.1, 26.0 and 20.9 px below it at 9a7263c. When the refresh lands before the ease starts, the whole 50 px is lost and the label sits behind the notice (78 px notice and 12 px margin on the rail).
+**Who:** the OpenChamber user · **Seen:** visible
+**Happens:** a screen action from the ⋯ menu with the wall zoomed in or panned so the row has to be brought into view, the notice not already up · uncommon · **Effect:** the moved row's label and the top of its board are partly or fully under the notice; a pan shows them
+**Why not fixed now:** cosmetic with a one-gesture workaround; the boards holding still under a notice (the point of the change) works
+**Fix prompt:**
+> In `src/ui/wall/wall.ts` `revealScreen`, aim at where the wall's top edge will settle, not where it is mid-slide: measure the surface live (`ctx.surfaceRect()`, not the `ctx.surfaceSize` the resize observer last wrote) and add the part of the notice ease still to come (the wall surface's computed `top`, negative while it slides down, see `currentOffset` in `src/ui/wall/shift-ease.ts`) to the top margin passed to `revealPan`. Add a step to `test/ui/visual/scenarios/screens.mjs` (page 1400): zoom in about Checkout's label until its row is taller than the wall, Move up, settle, and check the row's ⋯ is at least the reveal margin (32 px) below the wall's top. Run `npm run check` and `node test/ui/visual/shoot.mjs '^screens$' --out <scratch>`.
+
+### KI-63: The export sheet's size line runs 4 to 20 times high for flat designs
+🟣 Minor · found 2026-12-20 · `src/service/export/plan.ts` (`pngBytesPerPixel`) · owner: backend-developer
+**What:** the size line uses 0.2 bytes a pixel at 1x (halved per doubling of scale), measured on eight real designs (1 to 5 times the real file). On plain flat designs the real file is far smaller: a flat four-screen canvas shows "about 6.5 MB" and exports at 0.56 MB.
+**Who:** the OpenChamber user · **Seen:** visible, on the sheet only · **Happens:** exporting a flat or text-only design · common for simple designs · **Effect:** a size line that reads too high; it errs on the safe side, and the 500 MB stop counts real bytes, so no export is wrongly refused unless a very large canvas is also flat
+**Why not fixed now:** conservative on purpose; the number is only a plan
+**Fix prompt:**
+> After a design's last check, store the real byte count of its last export per size (or the checked page's screenshot size) and use it for the plan line when it exists. Keep the 0.2 rate as the fallback. Test in `test/service/export/plan.test.ts`. Run `npm run check`.
+
+### KI-64: A soft shadow strip sits under the References footer on the phone
+🟣 Minor · found 2026-12-20 · `src/ui/styles.css` (References sheet footer) · owner: ui-ux-developer
+**What:** at phone width a faint shadow strip, about 190 px wide, shows under the footer on the right, in light and dark.
+**Who:** the OpenChamber user on a phone · **Seen:** visible · **Happens:** opening References on the phone · common there · **Effect:** cosmetic only
+**Fix prompt:**
+> Find the element that paints the strip in the References sheet at phone 390 (`node test/ui/visual/shoot.mjs '^references$' --out <scratch>` and look at the phone shots), remove or clip its shadow, and add a pixel check to the references scenario.

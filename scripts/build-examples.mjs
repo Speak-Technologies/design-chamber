@@ -1,0 +1,121 @@
+// Build step (10d) (documentation/specs/phase-3-technical.md AD-18): the example designs that ship beside
+// the design-chamber skill, for agents only. Kept apart from build.mjs so a test can run it into a temp
+// dist/ with fixture examples, as build-skill.mjs is.
+//
+// Each folder in rules/examples/ is one complete design (design.json, index.html or screens/*.html,
+// tokens.css, README.md, SVG in assets/). It is copied to dist/skills/design-chamber/examples/<name>/
+// only after every check passes: a plain folder name, text files of the known kinds only (no binary, no
+// link, no hidden file), no remote URL in markup or styles, at most EXAMPLE_BYTES_MAX in all, and a
+// design.json that parses with no warning and names files that exist. A malformed example fails the
+// build with one sentence. No rules/examples/ folder yet is fine: nothing is copied.
+
+import { copyFile, lstat, mkdir, readdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
+
+import { parseDesignJsonText } from '../src/shared/design-json.ts';
+import { EXAMPLE_BYTES_MAX } from '../src/shared/limits.ts';
+
+const EXAMPLE_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const FILE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
+const TEXT_EXTENSIONS = new Set(['.json', '.html', '.htm', '.css', '.md', '.svg', '.txt']);
+const MARKUP_EXTENSIONS = new Set(['.html', '.htm', '.css', '.svg']);
+/** A remote reference in markup or styles: an attribute, `url()` or `@import` pointing at http(s) or a protocol-relative address. */
+const REMOTE_PATTERNS = [
+  /\b(?:src|href|srcset|action|poster|data|formaction)\s*=\s*["']?\s*(?:https?:)?\/\//i,
+  /\burl\(\s*["']?\s*(?:https?:)?\/\//i,
+  /@import\s+(?:url\()?\s*["']?\s*(?:https?:)?\/\//i,
+];
+
+export class ExampleError extends Error {}
+
+const fail = (sentence) => {
+  throw new ExampleError(`build: ${sentence}`);
+};
+
+/** Every file of one example, relative with `/`, after the name, kind and link checks. */
+const listFiles = async (folder, name, rel = '') => {
+  const files = [];
+  for (const entry of await readdir(path.join(folder, rel), { withFileTypes: true })) {
+    const childRel = rel === '' ? entry.name : `${rel}/${entry.name}`;
+    const where = `rules/examples/${name}/${childRel}`;
+    if (!FILE_NAME.test(entry.name)) fail(`${where} has a name an example file can't have (letters, digits, dot, dash and underscore only, no hidden files).`);
+    const info = await lstat(path.join(folder, childRel));
+    if (info.isSymbolicLink()) fail(`${where} is a link; an example holds plain files only.`);
+    if (info.isDirectory()) files.push(...(await listFiles(folder, name, childRel)));
+    else if (info.isFile()) {
+      if (!TEXT_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) fail(`${where} isn't one of the text files an example may hold (.json, .html, .css, .md, .svg, .txt).`);
+      files.push({ rel: childRel, bytes: info.size });
+    } else fail(`${where} isn't a plain file.`);
+  }
+  return files;
+};
+
+const decoder = new TextDecoder('utf-8', { fatal: true });
+
+/** Check one example folder; answers its files. Throws ExampleError with one sentence. */
+const checkExample = async (folder, name) => {
+  const files = await listFiles(folder, name);
+  const total = files.reduce((sum, file) => sum + file.bytes, 0);
+  if (total > EXAMPLE_BYTES_MAX) fail(`rules/examples/${name} is ${Math.ceil(total / 1024)} KB; an example may be at most ${EXAMPLE_BYTES_MAX / 1024} KB.`);
+  const texts = new Map();
+  for (const file of files) {
+    const where = `rules/examples/${name}/${file.rel}`;
+    let text;
+    try {
+      text = decoder.decode(await readFile(path.join(folder, file.rel)));
+    } catch {
+      fail(`${where} isn't UTF-8 text.`);
+    }
+    if (text.includes('\0')) fail(`${where} isn't text: it holds a NUL character.`);
+    if (MARKUP_EXTENSIONS.has(path.extname(file.rel).toLowerCase()) && REMOTE_PATTERNS.some((pattern) => pattern.test(text))) {
+      fail(`${where} loads something from the internet; an example must work offline.`);
+    }
+    texts.set(file.rel, text);
+  }
+  const designText = texts.get('design.json');
+  if (designText === undefined) fail(`rules/examples/${name} has no design.json.`);
+  const parsed = parseDesignJsonText(designText, { fallbackTitle: name, fallbackTime: '2026-01-01T00:00:00.000Z' });
+  if (parsed.raw === null) fail(`rules/examples/${name}/design.json isn't valid JSON.`);
+  const [warning] = parsed.warnings;
+  if (warning !== undefined) fail(`rules/examples/${name}/design.json has a problem: ${warning.message}`);
+  const { design } = parsed;
+  const needed = design.kind === 'page' ? ['index.html'] : design.screens.map((screen) => screen.file);
+  if (needed.length === 0) fail(`rules/examples/${name}/design.json lists no screens.`);
+  for (const rel of needed) {
+    if (!texts.has(rel)) fail(`rules/examples/${name}/design.json names ${rel}, which isn't in the example.`);
+  }
+  return files;
+};
+
+/**
+ * Copy every example in `<packageRoot>/rules/examples/` to `<distDir>/skills/design-chamber/examples/`.
+ * Answers the example names copied (empty when there is no examples folder yet).
+ */
+export const buildExamples = async ({ packageRoot, distDir }) => {
+  const source = path.join(packageRoot, 'rules', 'examples');
+  let entries;
+  try {
+    entries = await readdir(source, { withFileTypes: true });
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return [];
+    throw error;
+  }
+  const examples = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) fail(`rules/examples/${entry.name} isn't a folder; rules/examples/ holds one folder per example.`);
+    if (!EXAMPLE_NAME.test(entry.name)) fail(`rules/examples/${entry.name} has a name an example can't have (lower-case letters, digits and dashes).`);
+    examples.push({ name: entry.name, folder: path.join(source, entry.name) });
+  }
+  // Every example is checked before anything is copied, so a bad one never ships half a set.
+  const checked = [];
+  for (const example of examples.sort((a, b) => a.name.localeCompare(b.name))) checked.push({ ...example, files: await checkExample(example.folder, example.name) });
+  const target = path.join(distDir, 'skills', 'design-chamber', 'examples');
+  for (const example of checked) {
+    for (const file of example.files) {
+      const to = path.join(target, example.name, ...file.rel.split('/'));
+      await mkdir(path.dirname(to), { recursive: true });
+      await copyFile(path.join(example.folder, ...file.rel.split('/')), to);
+    }
+  }
+  return checked.map((example) => example.name);
+};

@@ -9,7 +9,7 @@ import { relativeTime } from '../model/format.ts';
 import { changeLabel, historyNotice, versionRows, type VersionRow } from '../model/versions-model.ts';
 import { toast } from './actions.ts';
 import { createScope, errorText, h } from './dom.ts';
-import { banner, btn, loadingRow } from './kit.ts';
+import { attachMenu, banner, btn, iconBtn, loadingRow } from './kit.ts';
 
 export type VersionsHandle = { el: HTMLElement; refresh: () => void; /** Focus that version's Restore button, if it is listed and enabled. */ focusRestore: (id: string) => void; dispose: () => void };
 
@@ -24,6 +24,8 @@ export type VersionsOptions = {
   restoring: () => string | null;
   /** Seam S10: restore this version. The view owns the flow (restore, then an Undo notice); it reports its own errors and never rejects. */
   onRestore: (version: { id: string; n: number }) => Promise<void>;
+  /** B14-3: export this version's pictures or PDF (the export sheet on its files). Null or absent: not offered (a phone). */
+  onExport?: ((kind: 'png' | 'pdf', version: { id: string; n: number }) => void) | null;
 };
 
 export const mountVersions = (options: VersionsOptions): VersionsHandle => {
@@ -69,6 +71,23 @@ export const mountVersions = (options: VersionsOptions): VersionsHandle => {
     return button.el;
   };
 
+  /** A version's ⋯: its pictures and PDF (B14-3), named with -v12 by the service. */
+  const exportButton = (row: VersionRow): HTMLElement | null => {
+    const onExport = options.onExport;
+    if (!onExport) return null;
+    const more = iconBtn({ icon: 'more', label: `More for ${row.title}`, size: 'sm', onClick: () => undefined });
+    more.classList.add('dc-version-more');
+    attachMenu(
+      more,
+      () => [
+        { id: 'png', label: 'Export pictures…' },
+        { id: 'pdf', label: 'Export PDF…' },
+      ],
+      (id) => onExport(id === 'pdf' ? 'pdf' : 'png', { id: row.id, n: row.n }),
+    );
+    return more;
+  };
+
   const rowEl = (row: VersionRow, viewing: { id: string; compare: boolean } | null): HTMLElement => {
     const active = viewing?.id === row.id;
     const restoring = options.restoring();
@@ -80,6 +99,7 @@ export const mountVersions = (options: VersionsOptions): VersionsHandle => {
       btn({ label: active && !viewing?.compare ? 'Viewing' : 'View', variant: 'outline', size: 'xs', pressed: active && !viewing?.compare, onClick: () => { options.onView(row.id); void loadDiff(row.id); } }).el,
       btn({ label: active && viewing?.compare ? 'Comparing' : 'Compare', variant: 'outline', size: 'xs', icon: 'compare', pressed: active && viewing?.compare, onClick: () => { options.onCompare(row.id); void loadDiff(row.id); } }).el,
       row.current ? null : restoreButton(row, restoring),
+      exportButton(row),
     );
     const changed =
       active && diff && diff.id === row.id

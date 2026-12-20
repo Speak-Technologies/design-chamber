@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { GUEST_ATTACH_TEXT_MAX } from '@openchamber/sdk';
+
 import { API_ERROR_STATUS, isApiErrorCode, RAW_TEXT_ROUTES, ROUTE_KEYS, ROUTE_OWNERS, routePath, splitRouteKey } from '../../src/shared/api.ts';
+import { EXPORT_JOB_ID_PATTERN, HANDOFF_PROMPT_MAX } from '../../src/shared/limits.ts';
 
 test('the route table lists every §7 route once, each with an owner lane', () => {
   // 39 routes of Phase 1, minus POST /agent/skill, plus the six of Phase 1.5 and the seven of
@@ -13,7 +16,8 @@ test('the route table lists every §7 route once, each with an owner lane', () =
   // System builder depth Phase 2 adds the two system screens routes (documentation/specs/system-builder-depth.md §13 T12a): 95.
   // System builder depth Phase 3 adds two token export and five board comments routes (§13 T19, T20): 102.
   // Native extras adds POST /pages/from-file to WP3 (documentation/specs/native-extras.md §3.3): 103.
-  assert.equal(ROUTE_KEYS.length, 103);
+  // Phase 3 ways out adds 15 (documentation/specs/phase-3-technical.md §4): 118.
+  assert.equal(ROUTE_KEYS.length, 118);
   assert.equal(new Set(ROUTE_KEYS).size, ROUTE_KEYS.length);
   for (const key of ROUTE_KEYS) {
     const { method, pattern } = splitRouteKey(key);
@@ -31,7 +35,8 @@ test('Phase 2.5 routes: 38, all owned by P25, each new param named as the spec n
   const up = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'UP');
   const sbd = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'SBD');
   const sbd3 = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'SBD3');
-  assert.equal(ROUTE_KEYS.length - p25.length - p26.length - up.length - sbd.length - sbd3.length, 53, 'no earlier route changed owner (51, plus WP1 DELETE /uploads/:id, plus WP3 POST /pages/from-file)');
+  const p3 = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P3');
+  assert.equal(ROUTE_KEYS.length - p25.length - p26.length - up.length - sbd.length - sbd3.length - p3.length, 53, 'no earlier route changed owner (51, plus WP1 DELETE /uploads/:id, plus WP3 POST /pages/from-file)');
   const params = new Set(p25.flatMap((key) => splitRouteKey(key).pattern.split('/').filter((part) => part.startsWith(':'))));
   assert.deepEqual([...params].sort(), [':eid', ':folderId', ':id', ':proposalId', ':scanId', ':slug', ':ticket', ':undoId', ':vid']);
   for (const key of ['GET /systems/:id/board/chunk', 'GET /systems/:id/living-page/render/chunk'] as const) {
@@ -115,3 +120,36 @@ test('system builder depth Phase 3 routes: token export and board comments, owne
   assert.equal(routePath('POST /systems/:id/export', { id: 'acme' }), '/systems/acme/export');
 });
 // ---- end system-builder-depth Phase 3 ----
+
+// ---- Phase 3: ways out (documentation/specs/phase-3-technical.md §4) ----
+test('Phase 3 routes: 15, owned by P3, all JSON, params :slug and :jobId only', () => {
+  const p3 = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P3');
+  assert.deepEqual([...p3].sort(), [
+    'DELETE /export-jobs/:jobId',
+    'GET /designs/:slug/handoff',
+    'GET /designs/:slug/references',
+    'GET /designs/:slug/references/preview',
+    'GET /export-jobs',
+    'GET /export-jobs/:jobId',
+    'PATCH /designs/:slug/references',
+    'POST /capture-check',
+    'POST /designs/:slug/export-plan',
+    'POST /designs/:slug/handoff/started',
+    'POST /designs/:slug/references',
+    'POST /designs/:slug/references/remove',
+    'POST /designs/:slug/references/told',
+    'POST /designs/:slug/references/undo',
+    'POST /export-jobs',
+  ]);
+  for (const key of p3) assert.ok(!RAW_TEXT_ROUTES.has(key), key);
+  const params = new Set(p3.flatMap((key) => splitRouteKey(key).pattern.split('/').filter((part) => part.startsWith(':'))));
+  assert.deepEqual([...params].sort(), [':jobId', ':slug']);
+  assert.equal(routePath('GET /export-jobs/:jobId', { jobId: 'j_abcdefgh' }), '/export-jobs/j_abcdefgh');
+  assert.equal(routePath('GET /designs/:slug/references/preview', { slug: 'checkout' }), '/designs/checkout/references/preview');
+});
+
+test('Phase 3 limits: the handoff prompt cap is the SDK attach text cap; job ids follow §11', () => {
+  assert.equal(HANDOFF_PROMPT_MAX, GUEST_ATTACH_TEXT_MAX);
+  assert.match('j_abcdefgh', EXPORT_JOB_ID_PATTERN);
+  for (const bad of ['j_abc', 'x_abcdefgh', 'j_abcd/efgh', `j_${'a'.repeat(41)}`]) assert.doesNotMatch(bad, EXPORT_JOB_ID_PATTERN, bad);
+});

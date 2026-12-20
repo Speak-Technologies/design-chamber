@@ -6,7 +6,7 @@
 // scripts); a blob document's relative URLs fail closed. The frame that loads it must be
 // `sandbox="allow-scripts"` only — never with `allow-same-origin` (see `ARTBOARD_SANDBOX`).
 
-import { BRIDGE_PLACEHOLDER, type BridgeInit, type BridgeMode, type StorageInit, type TokenVar } from '../shared/bridge-protocol.ts';
+import { BRIDGE_PLACEHOLDER, type BridgeInit, type BridgeMode, type PresentKeys, type StorageInit, type TokenVar } from '../shared/bridge-protocol.ts';
 
 /** The only sandbox value an artboard frame may carry. */
 export const ARTBOARD_SANDBOX = 'allow-scripts';
@@ -25,6 +25,8 @@ export type FrameInit = {
   artboardId: string;
   file: string;
   mode: BridgeMode;
+  /** Present mode only: the key set a stage frame loads with (Phase 3 §9); ignored in Edit and Play. */
+  keys?: PresentKeys;
   scroll?: { x: number; y: number };
   nonce?: string;
   /** The current tweak preview, applied before the first paint (Phase 2 §4.4). */
@@ -37,6 +39,8 @@ export const bridgeInitOf = (init: FrameInit): BridgeInit => ({
   artboardId: init.artboardId,
   file: init.file,
   mode: init.mode,
+  // `keys` travels only with present: the bridge refuses an init that pairs it with Edit or Play.
+  ...(init.mode === 'present' && init.keys ? { keys: init.keys } : {}),
   scroll: init.scroll ?? { x: 0, y: 0 },
   nonce: init.nonce ?? newNonce(),
   ...(init.tokens ? { tokens: init.tokens } : {}),

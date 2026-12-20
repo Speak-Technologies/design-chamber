@@ -9,12 +9,13 @@ import { ASK_TEXT_MAX, SCREENS_MAX } from '../../shared/limits.ts';
 import { directionsAsk, newScreenAsk } from '../../shared/agent/screen-asks.ts';
 import { DESIGN_JSON_UNREADABLE_MESSAGE, NO_DESIGN_JSON_MESSAGE, SCREEN_LIST_UNREADABLE_MESSAGE, SCREENS_CAP_MESSAGE } from '../../shared/screen-ops.ts';
 import { AGENT_WORKING_LINE } from './edit-text-model.ts';
+import { curlyApostrophes } from './format.ts';
 
 export { SCREENS_CAP_MESSAGE };
 
 export type DesignJsonState = 'ok' | 'missing' | 'invalid';
 
-export const VIEWING_REASON = "You're viewing an old version.";
+export const VIEWING_REASON = "You’re viewing an old version.";
 export const FIRST_SCREEN_REASON = 'This is the first screen.';
 export const LAST_SCREEN_REASON = 'This is the last screen.';
 export const NO_FILE_REASON = 'Nothing to copy until the agent writes this screen.';
@@ -37,9 +38,9 @@ export type ScreenGate = {
 /** The sentence that turns every screen action off, or null. An old version first: it is the thing the user can undo by looking away. */
 export const screensBlock = (gate: ScreenGate): string | null => {
   if (gate.viewing) return VIEWING_REASON;
-  if (gate.designJson === 'missing') return NO_DESIGN_JSON_MESSAGE;
-  if (gate.designJson === 'invalid') return DESIGN_JSON_UNREADABLE_MESSAGE;
-  if (gate.listInvalid) return SCREEN_LIST_UNREADABLE_MESSAGE;
+  if (gate.designJson === 'missing') return curlyApostrophes(NO_DESIGN_JSON_MESSAGE);
+  if (gate.designJson === 'invalid') return curlyApostrophes(DESIGN_JSON_UNREADABLE_MESSAGE);
+  if (gate.listInvalid) return curlyApostrophes(SCREEN_LIST_UNREADABLE_MESSAGE);
   return null;
 };
 
@@ -121,13 +122,13 @@ export const screenMenu = (input: ScreenMenuInput): ScreenMenu => {
           { id: 'directions', label: 'Try 3 directions…', ...directions },
         ];
   const explainsCap = items.some((item) => 'id' in item && item.explainedBy === 'foot');
-  return { items, notes: { ...(input.agentWorking ? { lead: AGENT_WORKING_LINE } : {}), ...(explainsCap ? { foot: SCREENS_CAP_MESSAGE } : {}) } };
+  return { items, notes: { ...(input.agentWorking ? { lead: AGENT_WORKING_LINE } : {}), ...(explainsCap ? { foot: curlyApostrophes(SCREENS_CAP_MESSAGE) } : {}) } };
 };
 
 // ---- The "+ Screen" board ----
 
 /** Edit mode, a live design, a canvas, and room for one more screen. Hidden in Play, on an old version and at the cap. */
-export const ghostVisible = (input: { kind: 'canvas' | 'page'; mode: 'edit' | 'play'; viewing: boolean; count: number }): boolean =>
+export const ghostVisible = (input: { kind: 'canvas' | 'page'; mode: 'edit' | 'play' | 'present'; viewing: boolean; count: number }): boolean =>
   input.kind === 'canvas' && input.mode === 'edit' && !input.viewing && input.count < SCREENS_MAX;
 
 /** The ghost board's height in world px (its width is the first viewport's). */

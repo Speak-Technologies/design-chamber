@@ -103,7 +103,7 @@ export const run = async (helpers) => {
     // 2. the menu of the middle screen: five entries, text only, Move to trash and Try 3 directions apart
     await openMenuFor('Pricing');
     const entries = await p.guest(`return [...doc.querySelectorAll('${MENU} [role=menuitem]')].map((n) => n.querySelector('.oc-sdk-option-label').textContent).join('|')`);
-    check(entries === 'Duplicate|Move up|Move down|Move to trash|Try 3 directions…', `${tag}: the menu lists Duplicate, Move up, Move down, Move to trash, Try 3 directions… (${entries})`);
+    check(entries === 'Duplicate|Move up|Move down|Move to trash|Try 3 directions…|Export picture|Export PDF', `${tag}: the menu lists Duplicate, Move up, Move down, Move to trash, Try 3 directions… (${entries})`);
     check(!(await p.guest(`return !!doc.querySelector('${MENU} svg')`)), `${tag}: the entries are text only`);
     check(await p.guest(`return doc.querySelectorAll('${MENU} [aria-disabled=true]').length === 0`), `${tag}: nothing is off for a middle screen`);
     check(!(await visible('.dc-menu-note')), `${tag}: no note lines while the agent is idle and the canvas is under the cap`);
@@ -185,7 +185,7 @@ export const run = async (helpers) => {
     check(await p.guest(`return doc.querySelector('${BOX} textarea').readOnly === true`), `${tag}: the words are read-only while sending`);
     check(await p.guest(`return doc.querySelector('${BOX} .oc-sdk-btn[data-emphasis=primary]').getAttribute('aria-busy') === 'true'`), `${tag}: the button shows it is busy`);
     await p.shot(`${tag}-5-new-sending`);
-    await checkSoon(async () => (await text(`${BOX} .dc-form-error`)) === "Couldn't send. The local service didn't answer. Your message is still here.", `${tag}: a failure says what happened and that the message is still there`);
+    await checkSoon(async () => (await text(`${BOX} .dc-form-error`)) === "Couldn’t send. The local service didn’t answer. Your message is still here.", `${tag}: a failure says what happened and that the message is still there`);
     check((await p.guest(`return doc.querySelector('${BOX} textarea').value`)) === words, `${tag}: the typed words are kept`);
     check(await p.guest(`return !doc.querySelector('${BOX} .oc-sdk-btn[data-emphasis=primary]').disabled`), `${tag}: Ask the agent is ready again`);
     await p.shot(`${tag}-5-new-failed`);

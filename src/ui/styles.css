@@ -31,6 +31,12 @@
  * switch repaints them with no script. On :root so a menu or toast mounted on the body gets them too.
  */
 :root {
+  /* The layers that stack over the viewer: a sheet or drawer, the file drop layer (it must show over an open sheet), then menus. */
+  --dc-z-sheet: 60;
+  --dc-z-drop: 70;
+  --dc-z-popup: 200;
+  /* A finger's target. On :root, not .dc-app: the kit's menus are mounted on the body, outside .dc-app, where --dc-s* is not set. */
+  --dc-touch: 44px;
   --dc-warning-text: color-mix(in srgb, var(--oc-warning-text) 75%, var(--oc-fg));
   --dc-success-text: color-mix(in srgb, var(--oc-success-text) 75%, var(--oc-fg));
   --dc-error-text: color-mix(in srgb, var(--oc-error-text) 75%, var(--oc-fg));
@@ -261,8 +267,10 @@ body {
   text-overflow: ellipsis;
 }
 
-.dc-popup {
-  z-index: 200;
+/* Two classes: the kit's own .oc-sdk-popup (z-index 50) is injected after this file, so a menu opened from inside a sheet
+   (the Versions dock's ⋯) would sit under it. */
+.oc-sdk-popup.dc-popup {
+  z-index: var(--dc-z-popup);
 }
 
 /* ------------------------------------------------------------------ sheets and dialogs */
@@ -270,7 +278,7 @@ body {
 .dc-sheet {
   position: absolute;
   inset: 0;
-  z-index: 60;
+  z-index: var(--dc-z-sheet);
   display: flex;
 }
 .dc-sheet-scrim {
@@ -377,6 +385,55 @@ body {
 .dc-sheet[data-variant='dock'] .dc-sheet-body {
   padding: 0;
   gap: 0;
+}
+
+/* Sheet entry motion: the scrim fades and the panel rises one step (--dc-s2) while it fades in (160 ms, transform and opacity only,
+   so it never reflows). The bottom dialogs on the rail and the phone slide up from the edge, a side sheet from its
+   side. The dock sits in the layout and does not animate. Entry only: closing is instant, which keeps Escape snappy. */
+@keyframes dc-sheet-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes dc-sheet-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--dc-s2));
+  }
+}
+@keyframes dc-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(min(100%, 48px));
+  }
+}
+@keyframes dc-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--dc-s4));
+  }
+}
+.dc-sheet:not([data-variant='dock']) .dc-sheet-scrim {
+  animation: dc-sheet-fade 160ms ease-out backwards;
+}
+.dc-sheet:not([data-variant='dock']) .dc-sheet-panel {
+  animation: dc-sheet-rise 160ms cubic-bezier(0.25, 1, 0.5, 1) backwards;
+}
+.dc-sheet[data-variant='side'] .dc-sheet-panel {
+  animation-name: dc-sheet-in;
+}
+.dc-sheet[data-variant='dialog'][data-compact='true'] .dc-sheet-panel,
+.dc-sheet[data-variant='bottom'] .dc-sheet-panel {
+  animation-name: dc-sheet-up;
+}
+.dc-sheet[data-variant='full'] .dc-sheet-panel {
+  animation-name: dc-sheet-fade;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-sheet .dc-sheet-scrim,
+  .dc-sheet .dc-sheet-panel {
+    animation: none !important;
+  }
 }
 
 /* ------------------------------------------------------------------ thumbnails */
@@ -1262,6 +1319,18 @@ body {
 }
 .dc-pin[hidden] {
   display: none;
+}
+/* A finger needs 44 px: a transparent hit area around the pin on the Present stage, without changing how the pin looks. */
+[data-dc-form='phone'] .dc-wall[data-presentation='present'] .dc-pin::after,
+[data-dc-pointer='coarse'] .dc-wall[data-presentation='present'] .dc-pin::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--dc-touch);
+  height: var(--dc-touch);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
 }
 .dc-board-overlay[data-pins='hidden'] .dc-pin:not(.dc-temp-pin),
 .dc-board:not([data-state='ready']) .dc-pin:not(.dc-temp-pin) {
@@ -5249,8 +5318,10 @@ button.dc-sp-value:focus-visible {
   border: 0;
   min-width: 0;
 }
-/* The kit's unticked box is drawn in the border colour, too faint to read as a box here. */
-.dc-export .oc-sdk-check[aria-checked='false'] .oc-sdk-check-box {
+/* The kit's unticked box is drawn in the border colour, too faint to read as a box here. Every sheet and dialog gets
+   the muted colour (3:1 against the panel), so an unticked box is always visible. */
+.dc-export .oc-sdk-check[aria-checked='false'] .oc-sdk-check-box,
+.dc-sheet .oc-sdk-check[aria-checked='false'] .oc-sdk-check-box {
   border-color: var(--oc-muted);
 }
 .dc-export .dc-muted {
@@ -7644,6 +7715,12 @@ button.dc-sp-value:focus-visible {
 [data-dc-pointer='coarse'] :is(.oc-sdk-btn, .oc-sdk-option, .dc-row-main) {
   min-height: calc(var(--dc-s4) * 2 + var(--dc-s3));
 }
+/* Menus sit on the body, outside .dc-app, so the rule above (built from --dc-s*) never reached them. On the phone and under
+   a finger every menu item is a 44 px target, whatever the pointer reports (an emulated or hybrid screen). */
+[data-dc-form='phone'] .oc-sdk-popup .oc-sdk-option,
+[data-dc-pointer='coarse'] .oc-sdk-popup .oc-sdk-option {
+  min-height: var(--dc-touch);
+}
 [data-dc-pointer='coarse'] .dc-iconbtn {
   width: calc(var(--dc-s4) * 2 + var(--dc-s3));
   height: calc(var(--dc-s4) * 2 + var(--dc-s3));
@@ -7767,4 +7844,1277 @@ button.dc-sp-value:focus-visible {
 /* Never a sliver: with the chooser open in a short rail the rows keep at least part of one row, and the list scrolls. */
 .dc-bc-scroll:has(.dc-bc-list) {
   min-height: 56px;
+}
+
+/* ------------------------------------------------------------------ Present (Phase 3 AD-10) */
+
+/* The present entry: a split button on the full-screen toolbar, an icon in the rail's tools row. */
+.dc-split {
+  display: inline-flex;
+  align-items: center;
+}
+.dc-split > .oc-sdk-btn {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.dc-split > .dc-iconbtn {
+  height: auto;
+  align-self: stretch;
+  border: 1px solid var(--oc-border);
+  border-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+/* Under 360 px (NARROW_RAIL_QUERY, viewer-menu.ts) and on a phone, Present lives in the ⋯ menu instead. */
+@media (max-width: 359.98px) {
+  .dc-toolbar-compact .dc-present-entry {
+    display: none;
+  }
+}
+[data-dc-form='phone'] .dc-present-entry {
+  display: none;
+}
+
+.dc-design[data-presenting] {
+  position: relative;
+}
+/* The stage takes the viewer area over: the toolbar, notices and wall stay underneath, inert, as they were. */
+.dc-present {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  outline: none;
+  /* A dark neutral ground in both themes, from the host's own colours. */
+  --dc-present-ground: color-mix(in oklab, var(--oc-fg) 88%, var(--oc-bg));
+  background: var(--dc-present-ground);
+}
+:root[data-oc-theme='dark'] .dc-present {
+  --dc-present-ground: var(--oc-bg);
+  /* The host's border is 1.15:1 on this ground; its muted text colour is 6:1. (Light: the border is 3.8:1 on its ground.) */
+  --dc-present-edge: var(--oc-muted);
+}
+.dc-present-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.dc-present .dc-wall[data-presentation='present'] {
+  background: var(--dc-present-ground);
+  background-image: none;
+  cursor: default;
+}
+/* The stage has the keyboard for the whole of Present: a quiet hairline says so, not a primary ring around the slide. */
+.dc-present .dc-wall[data-presentation='present']:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 1px var(--dc-present-edge, var(--oc-border));
+  pointer-events: none;
+}
+.dc-wall[data-mode='present']:not([data-panning='true']) .dc-frame {
+  pointer-events: auto;
+}
+
+/* Comment, armed: one click on the screen, never reaching the design. */
+.dc-present-capture {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  cursor: crosshair;
+  touch-action: none;
+}
+.dc-present-capture[hidden] {
+  display: none;
+}
+.dc-present-hint {
+  position: absolute;
+  top: var(--dc-s3);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 2 * var(--dc-s3));
+  margin: 0;
+  width: max-content;
+  padding: var(--dc-s1) var(--dc-s3);
+  border: 1px solid var(--oc-border);
+  /* A card, not a pill: on a narrow rail the hint wraps to two lines. */
+  border-radius: var(--dc-r);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  font-size: 0.8125rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* The bar and the muted lines over it. */
+.dc-present-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--oc-elevated-fg);
+}
+.dc-present-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-width: 0;
+  padding: var(--dc-s1) var(--dc-s2);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+}
+.dc-present-nav,
+.dc-present-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  flex: none;
+}
+.dc-present-nav[hidden] {
+  display: none;
+}
+.dc-present-counter {
+  min-width: 4ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+.dc-present-info {
+  display: flex;
+  align-items: baseline;
+  gap: var(--dc-s2);
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.8125rem;
+}
+.dc-present-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.dc-present-notes,
+.dc-present-live {
+  color: var(--oc-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.dc-present-notes[hidden],
+.dc-present-version[hidden],
+.dc-present-live[hidden],
+.dc-present-other[hidden],
+.dc-present-size[hidden],
+.dc-present-tools > [hidden] {
+  display: none;
+}
+.dc-present-version {
+  flex: none;
+  padding: 0 var(--dc-s2);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--oc-info) 14%, transparent);
+  color: var(--oc-info-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.dc-present-other {
+  flex: none;
+}
+.dc-present-live {
+  margin: 0;
+  font-size: 0.75rem;
+}
+.dc-present-size {
+  min-width: 0;
+}
+/* The caption beside the trigger, like the toolbar's View select, so the bar stays one line. */
+.dc-present-size .oc-sdk-select {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--dc-s2);
+}
+.dc-present-size .oc-sdk-field-label {
+  flex: none;
+  color: var(--oc-muted);
+  font-weight: 500;
+}
+
+/* The full-screen page: one floating line over the bottom of the stage; it fades out when idle but stays focusable. */
+.dc-present[data-surface='page'] .dc-present-foot {
+  position: absolute;
+  left: 50%;
+  bottom: var(--dc-s4);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--dc-s4));
+  border: 1px solid var(--oc-sdk-float-edge);
+  border-radius: 12px;
+  background: var(--oc-elevated);
+  box-shadow: var(--oc-sdk-float);
+  z-index: 7;
+  transition: opacity 180ms ease-out;
+}
+.dc-present[data-surface='page'] .dc-present-bar {
+  border-radius: 12px;
+  padding: var(--dc-s2) var(--dc-s3);
+}
+.dc-present[data-surface='page'] .dc-present-live {
+  padding: var(--dc-s2) var(--dc-s3) 0;
+}
+.dc-present[data-surface='page'] .dc-present-info {
+  max-width: 40ch;
+}
+.dc-present[data-surface='page'][data-bar='hidden'] .dc-present-foot {
+  opacity: 0;
+  pointer-events: none;
+}
+.dc-present[data-surface='page'][data-bar='hidden'] .dc-present-foot:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* The bar has gone quiet, so the pointer goes with it; any movement brings both back. */
+.dc-present[data-surface='page'][data-bar='hidden'],
+.dc-present[data-surface='page'][data-bar='hidden'] * {
+  cursor: none;
+}
+
+/* The rail and the phone: under the stage, never hiding; the name on its own muted line above the buttons. */
+.dc-present[data-surface='rail'] .dc-present-foot {
+  border-top: 1px solid var(--oc-border);
+  background: var(--oc-elevated);
+}
+.dc-present[data-surface='rail'] .dc-present-bar {
+  flex-wrap: wrap;
+  row-gap: 0;
+  padding: var(--dc-s1) var(--dc-s2) var(--dc-s1);
+}
+.dc-present[data-surface='rail'] .dc-present-info {
+  order: -1;
+  flex: 1 0 100%;
+  padding: var(--dc-s1) var(--dc-s1) 0;
+  color: var(--oc-muted);
+}
+.dc-present[data-surface='rail'] .dc-present-nav {
+  flex: 1 1 auto;
+}
+.dc-present[data-surface='rail'] .dc-present-live {
+  padding: var(--dc-s1) var(--dc-s3) 0;
+}
+/* The rail's buttons keep their labels short: Pins shows its count, Exit is the ×. */
+.dc-present[data-surface='rail'] .dc-present-pins .dc-icon {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-present[data-surface='page'] .dc-present-foot {
+    transition: none;
+  }
+}
+
+/*
+ * Present polish (stage swaps, enter and exit, the phone's home indicator). src/ui/wall/board-set.ts keeps the screen that
+ * was on show over the new one (data-present="leaving") until that one is ready, then fades it out ("fading"); spares wait
+ * loaded and out of sight ("spare"). Present itself fades in and out (present-view.ts, data-closing). All 120 ms, none
+ * under reduced motion.
+ */
+.dc-board[data-present='leaving'],
+.dc-board[data-present='fading'] {
+  z-index: 1;
+  pointer-events: none;
+}
+.dc-board[data-present='fading'] {
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.dc-board[data-present='spare'] {
+  visibility: hidden;
+  pointer-events: none;
+}
+.dc-present {
+  animation: dc-present-in 120ms ease-out;
+}
+.dc-present[data-closing] {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease-in;
+}
+@keyframes dc-present-in {
+  from {
+    opacity: 0;
+  }
+}
+/*
+ * Entering Present: until the first screen is ready the stage is only its own ground (the theme's, never the screen's white
+ * paper), the "Loading" line waits 300 ms before it shows (a screen that is quick never flashes it), and the screen then
+ * fades in over 120 ms as every later one does. data-enter is set by board-set.ts on the first board only; a later screen
+ * crossfades with the one it replaces instead.
+ */
+.dc-wall[data-presentation='present'] .dc-board:is([data-state='loading'], [data-state='idle']) {
+  background: transparent;
+  box-shadow: none;
+}
+.dc-wall[data-presentation='present'] .dc-board:is([data-state='loading'], [data-state='idle']) .dc-placeholder {
+  background: transparent;
+}
+.dc-wall[data-presentation='present'] .dc-board:is([data-state='loading'], [data-state='idle']) .dc-placeholder-inner {
+  opacity: 0;
+  animation: dc-present-late 160ms ease-out 300ms forwards;
+}
+@keyframes dc-present-late {
+  to {
+    opacity: 1;
+  }
+}
+.dc-wall[data-presentation='present'] .dc-board[data-enter][data-state='ready'] {
+  animation: dc-present-in 120ms ease-out;
+}
+/* The name and "Show 2 comments at Laptop" (a button with an icon) share one centre line. */
+.dc-present-info {
+  align-items: center;
+}
+/* On a phone the bar's own colour runs under the home indicator: the inset is the bar's padding, not the app's. */
+[data-dc-form='phone'] .dc-app[data-variant='phone-page']:has(.dc-present) {
+  padding-bottom: var(--dc-keyboard, 0px);
+}
+[data-dc-form='phone'] .dc-app[data-variant='phone-page'] .dc-present-bar {
+  padding-bottom: calc(var(--dc-s1) + var(--dc-inset-bottom, 0px));
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-board[data-present='fading'],
+  .dc-present[data-closing] {
+    transition: none;
+  }
+  .dc-present {
+    animation: none;
+  }
+  .dc-wall[data-presentation='present'] .dc-board[data-enter][data-state='ready'] {
+    animation: none;
+  }
+  .dc-wall[data-presentation='present'] .dc-board:is([data-state='loading'], [data-state='idle']) .dc-placeholder-inner {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/*
+ * Picture export (Phase 3 §14, src/ui/export/**): the export sheet and the export notice. A dialog on the full-screen
+ * page; on the rail and the phone the same modal dialog sits at the bottom, full width, so the primary button is in
+ * thumb reach and nothing scrolls sideways at 320 px. Host tokens and --dc-s* only.
+ */
+.dc-sheet[data-variant='dialog'].dc-export-sheet .dc-sheet-panel {
+  width: min(440px, 100%);
+}
+.dc-sheet[data-variant='dialog'].dc-export-sheet[data-compact='true'] {
+  align-items: flex-end;
+  padding: 0;
+}
+.dc-sheet[data-variant='dialog'].dc-export-sheet[data-compact='true'] .dc-sheet-panel {
+  width: 100%;
+  max-height: calc(100% - var(--dc-s6));
+  border-width: 1px 0 0;
+  border-radius: var(--dc-r-lg) var(--dc-r-lg) 0 0;
+}
+.dc-export-sheet .dc-sheet-body {
+  gap: var(--dc-s4);
+}
+.dc-export-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s4);
+  min-width: 0;
+}
+.dc-export-field {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.dc-export-field > legend {
+  padding: 0;
+  margin-bottom: var(--dc-s2);
+}
+
+/* What: one row per choice, the words under the name say what it makes. */
+.dc-export-field[data-look='rows'] .dc-export-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+}
+.dc-export-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dc-s2);
+  min-width: 0;
+  cursor: pointer;
+}
+.dc-export-field[data-look='rows'] .dc-export-option {
+  padding: var(--dc-s2) var(--dc-s3);
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+}
+.dc-export-field[data-look='rows'] .dc-export-option[data-on='true'] {
+  border-color: color-mix(in srgb, var(--oc-primary) 45%, var(--oc-border));
+  background: color-mix(in srgb, var(--oc-primary) 6%, transparent);
+}
+.dc-export-option[data-disabled='true'] {
+  cursor: default;
+  color: var(--oc-muted);
+}
+.dc-export-radio {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--oc-primary);
+}
+.dc-export-radio:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+  border-radius: 9999px;
+}
+.dc-export-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.dc-export-option-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.dc-export-option-hint {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* Length and Scale: two short choices side by side, as a segmented control; the radio itself is kept for the keyboard. */
+.dc-export-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s4);
+}
+.dc-export-field[data-look='segmented'] .dc-export-options {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+  background: var(--oc-sdk-field-bg);
+}
+.dc-export-field[data-look='segmented'] .dc-export-option {
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0 var(--dc-s3);
+  border-radius: calc(var(--dc-r) - 2px);
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+.dc-export-field[data-look='segmented'] .dc-export-option[data-on='true'] {
+  background: var(--oc-sdk-raised-bg, var(--oc-bg));
+  color: var(--oc-fg);
+  box-shadow: var(--oc-sdk-raised-lift, 0 1px 2px color-mix(in srgb, var(--oc-fg) 12%, transparent));
+}
+.dc-export-field[data-look='segmented'] .dc-export-option-label {
+  font-size: inherit;
+  font-weight: 500;
+}
+.dc-export-field[data-look='segmented'] .dc-export-radio {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.dc-export-field[data-look='segmented'] .dc-export-option:has(.dc-export-radio:focus-visible) {
+  box-shadow: var(--dc-ring);
+}
+
+/* Sizes: as many columns as fit, so eight sizes stay short on the page and still fit 320 px. */
+.dc-export-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: var(--dc-s2) var(--dc-s3);
+}
+.dc-export-check {
+  min-width: 0;
+}
+
+/* What it makes, what it leaves out, and what is wrong: under the fields, above the buttons. */
+.dc-export-outcome {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+}
+.dc-export-outcome > [hidden] {
+  display: none;
+}
+.dc-export-summary {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.dc-export-summary[data-tone='muted'] {
+  color: var(--oc-muted);
+  font-weight: 400;
+}
+.dc-export-summary[data-tone='error'] {
+  color: var(--dc-error-text);
+}
+.dc-export-summary:empty {
+  display: none;
+}
+.dc-export-skipped {
+  margin: 0;
+  padding-left: var(--dc-s4);
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.dc-export-problem,
+.dc-export-outcome .dc-form-error {
+  margin: 0;
+}
+
+/* The notice: the saved path wraps rather than pushing the rail sideways; the bar is the kit's progress. */
+.dc-export-notice .dc-export-path {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.dc-export-progress {
+  margin-top: var(--dc-s1);
+  max-width: 360px;
+}
+.dc-export-lines,
+.dc-export-details ul {
+  margin: var(--dc-s1) 0 0;
+  padding-left: var(--dc-s4);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+.dc-export-details summary {
+  margin-top: var(--dc-s1);
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.dc-export-details summary:focus-visible {
+  outline: none;
+  border-radius: 4px;
+  box-shadow: var(--dc-ring);
+}
+.dc-version-more {
+  margin-left: auto;
+}
+
+/* A phone: every choice is a 44 px target. */
+[data-dc-form='phone'] .dc-export-field[data-look='rows'] .dc-export-option,
+[data-dc-form='phone'] .dc-export-field[data-look='segmented'] .dc-export-option {
+  min-height: 44px;
+}
+[data-dc-form='phone'] .dc-export-field[data-look='rows'] .dc-export-option {
+  align-items: center;
+}
+[data-dc-form='phone'] .dc-export-check .oc-sdk-check {
+  min-height: 44px;
+  align-items: center;
+}
+
+/*
+ * Hand off to a coding chat (Phase 3 item 16, src/ui/handoff/**): the sheet (it also carries .dc-export-sheet, so
+ * the rail and a phone get the same bottom dialog), its run, the viewer's notice and the quiet handoff line. Host
+ * tokens and --dc-s* only.
+ */
+.dc-sheet[data-variant='dialog'].dc-handoff-sheet .dc-sheet-panel {
+  width: min(560px, 100%);
+}
+.dc-sheet[data-variant='dialog'].dc-handoff-sheet[data-compact='true'] .dc-sheet-panel {
+  width: 100%;
+}
+.dc-handoff-sheet .dc-sheet-body > [hidden] {
+  display: none;
+}
+.dc-handoff-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s4);
+  min-width: 0;
+}
+.dc-handoff-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  min-width: 0;
+}
+.dc-handoff-line,
+.dc-handoff-note,
+.dc-handoff-reason {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.dc-handoff-line[data-tone='warning'] {
+  color: var(--dc-warning-text);
+}
+.dc-handoff-note[data-tone='info'] {
+  color: var(--oc-fg);
+}
+
+/* Before you hand off: one row per thing to know, its fix beside it, wrapping under it when the rail is narrow. */
+.dc-handoff-before {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  padding: var(--dc-s3);
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+  background: color-mix(in srgb, var(--oc-warning) 5%, transparent);
+}
+.dc-handoff-before > h3 {
+  margin: 0;
+  font-weight: 600;
+}
+.dc-handoff-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-handoff-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1) var(--dc-s2);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+.dc-handoff-warning-text {
+  flex: 1 1 16ch;
+  min-width: 0;
+}
+
+/* The prompt: its label and the counter on one line, the text in the host's mono face so paths read cleanly. */
+.dc-handoff-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--dc-s2);
+}
+.dc-handoff-count {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.dc-handoff-count[data-over='true'] {
+  color: var(--dc-error-text);
+  font-weight: 600;
+}
+.dc-handoff-prompt {
+  width: 100%;
+  min-height: 140px;
+  font-family: var(--oc-mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+/* The buttons wrap rather than squeeze; on the rail and a phone the leading one takes the last row, in thumb reach. */
+.dc-handoff-sheet .dc-sheet-foot {
+  flex-wrap: wrap;
+}
+.dc-handoff-sheet[data-compact='true'] .dc-sheet-foot > [data-emphasis='primary'] {
+  flex: 1 0 100%;
+  order: 1;
+}
+/* The rail and a phone: two rows at most. The header's Close and Esc already cancel, so the form's Cancel steps aside there;
+   the secondary buttons share the first row and the leading one takes the second, in thumb reach. */
+.dc-handoff-sheet[data-compact='true'][data-mode='form'] .dc-sheet-foot > [data-variant='ghost'] {
+  display: none;
+}
+.dc-handoff-sheet[data-compact='true'] .dc-sheet-foot > .oc-sdk-btn:not([data-emphasis='primary']):not([hidden]) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* The run in the sheet: what is happening in a line, the bar, then what to know. */
+.dc-handoff-run {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  min-width: 0;
+}
+.dc-handoff-run:focus {
+  outline: none;
+}
+.dc-handoff-run-title {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.dc-handoff-run[data-tone='error'] .dc-handoff-run-title {
+  color: var(--dc-error-text);
+}
+.dc-handoff-run[data-tone='warning'] .dc-handoff-run-title {
+  color: var(--dc-warning-text);
+}
+.dc-handoff-run-lines {
+  margin: 0;
+  padding-left: var(--dc-s4);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.dc-handoff-path {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.dc-handoff-notice .dc-export-path {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+/* The viewer's quiet line after a handoff: no banner, just where it went and the one way on. */
+.dc-handoff-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1) var(--dc-s2);
+  padding: var(--dc-s1) var(--dc-s3);
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-handoff-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--oc-success);
+}
+.dc-handoff-strip[data-changed='true'] .dc-handoff-dot {
+  background: var(--oc-warning);
+}
+.dc-handoff-strip-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dc-handoff-slot:empty {
+  display: none;
+}
+
+/* A phone: every button and fix is a 44 px target. */
+[data-dc-form='phone'] .dc-handoff-sheet .dc-sheet-foot .oc-sdk-btn,
+[data-dc-form='phone'] .dc-handoff-warning .oc-sdk-btn,
+[data-dc-form='phone'] .dc-handoff-strip .oc-sdk-btn,
+[data-dc-form='phone'] .dc-handoff-notice .oc-sdk-btn {
+  min-height: 44px;
+}
+/* The project control is a 44 px target as wide as the sheet, so the name reads in full. */
+[data-dc-form='phone'] .dc-handoff-project .oc-sdk-select,
+[data-dc-form='phone'] .dc-handoff-project .oc-sdk-trigger {
+  width: 100%;
+}
+[data-dc-form='phone'] .dc-handoff-project .oc-sdk-trigger {
+  min-height: var(--dc-touch);
+}
+
+/* ===== Phase 3: references, drop layer and web page capture (WP-F, WP-H; AD-15, AD-17) ===== */
+/* The page toolbar's References button goes in a slot that takes no room while it is empty. */
+.dc-references-slot {
+  display: contents;
+}
+.dc-references-slot:empty {
+  display: none;
+}
+
+.dc-refs {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--dc-s3);
+  min-width: 0;
+  min-height: 0;
+}
+.dc-sheet[data-variant='dock'] .dc-refs {
+  padding: var(--dc-s2) var(--dc-s4) var(--dc-s4);
+  overflow: auto;
+}
+.dc-refs-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+}
+.dc-refs-lede,
+.dc-refs-used,
+.dc-refs-reason {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+.dc-refs-used:empty,
+.dc-refs-reason[hidden] {
+  display: none;
+}
+.dc-refs-reason {
+  color: var(--dc-warning-text);
+}
+.dc-refs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s2);
+}
+.dc-refs-status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+}
+.dc-refs-status:empty {
+  display: none;
+}
+.dc-refs-lines {
+  margin: 0;
+  padding-left: var(--dc-s4);
+}
+.dc-refs-adding {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  padding: var(--dc-s3);
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+}
+.dc-refs-adding-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dc-s2);
+}
+.dc-refs-adding-line {
+  font-size: 0.8125rem;
+}
+.dc-refs-bar {
+  height: 4px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--oc-border) 70%, transparent);
+  overflow: hidden;
+}
+/* A running capture: the bar is the bottom edge of the blue box (not a hairline under it), with a track that shows in both themes. */
+.dc-refs-job {
+  overflow: hidden;
+  border-radius: var(--dc-r);
+}
+.dc-refs-job > .dc-refs-bar {
+  height: 6px;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--oc-fg) 16%, var(--oc-bg));
+}
+.dc-refs-job:has(> .dc-refs-bar) > .dc-banner .oc-sdk-banner {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+/* The fill is full width and scaled from the left (transform, not width), so a step never reflows the drawer. */
+.dc-refs-bar > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--oc-primary);
+  transform-origin: left center;
+  transition: transform 160ms ease-out;
+}
+/* Nothing done yet (a capture that has just started): a short block slides along the track, so it never looks stalled. */
+@keyframes dc-refs-slide {
+  from {
+    transform: translateX(-40%) scaleX(0.4);
+  }
+  to {
+    transform: translateX(100%) scaleX(0.4);
+  }
+}
+.dc-refs-bar[data-indeterminate='true'] > span {
+  transition: none;
+  animation: dc-refs-slide 1.3s ease-in-out infinite;
+}
+/* Focus can land on these programmatically (after Remove, Undo or Stop); they are not controls, so no ring. */
+.dc-refs-list:focus,
+.dc-refs-adding:focus,
+.dc-ref-name:focus {
+  outline: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-refs-bar > span {
+    transition: none;
+  }
+  /* No movement: a still, shorter block says "waiting". */
+  .dc-refs-bar[data-indeterminate='true'] > span {
+    animation: none;
+    transform: scaleX(0.35);
+    opacity: 0.6;
+  }
+}
+
+.dc-refs-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s3);
+  min-width: 0;
+}
+.dc-refs-ul {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-ref {
+  display: flex;
+  gap: var(--dc-s3);
+  padding: var(--dc-s3) 0;
+  border-top: 1px solid var(--dc-hair);
+  min-width: 0;
+}
+.dc-ref:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.dc-ref-thumb {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+  background: var(--oc-elevated);
+  color: var(--oc-muted);
+  overflow: hidden;
+}
+.dc-ref-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.dc-ref-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  min-width: 0;
+}
+.dc-ref-line {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-width: 0;
+}
+.dc-ref-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-ref-meta {
+  overflow: hidden;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-ref .dc-ref-note.oc-sdk-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  padding: var(--dc-s1) var(--dc-s2);
+  font-family: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  resize: none;
+}
+.dc-ref-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--dc-s2);
+  font-size: 0.75rem;
+}
+.dc-ref-foot > :empty {
+  display: none;
+}
+.dc-ref-note-hint {
+  color: var(--oc-muted);
+}
+.dc-ref-note-hint[data-tone='error'] {
+  color: var(--dc-error-text);
+}
+.dc-ref-note-hint[data-tone='success'] {
+  color: var(--dc-success-text);
+}
+.dc-ref-counter {
+  margin-left: auto;
+  color: var(--oc-muted);
+}
+.dc-ref-counter[data-near='true'] {
+  color: var(--dc-warning-text);
+}
+.dc-refs-more {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+}
+.dc-refs-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dc-s2);
+  padding: var(--dc-s4);
+  border: 1px dashed var(--oc-border);
+  border-radius: var(--dc-r);
+}
+.dc-refs-empty-icon {
+  color: var(--oc-muted);
+}
+.dc-refs-empty-title {
+  margin: 0;
+  font-weight: 600;
+}
+.dc-refs-empty-body {
+  margin: 0;
+  max-width: 36ch;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.dc-refs-skel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s3);
+}
+.dc-refs-skel-row {
+  display: flex;
+  gap: var(--dc-s3);
+}
+.dc-refs-skel-thumb,
+.dc-refs-skel-lines > span {
+  display: block;
+  border-radius: var(--dc-r);
+  background: color-mix(in srgb, var(--oc-border) 55%, transparent);
+  animation: dc-refs-pulse 1.4s ease-in-out infinite;
+}
+.dc-refs-skel-thumb {
+  flex: none;
+  width: 56px;
+  height: 56px;
+}
+.dc-refs-skel-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  padding-top: var(--dc-s1);
+}
+.dc-refs-skel-lines > span {
+  height: 12px;
+}
+.dc-refs-skel-lines > span:last-child {
+  width: 60%;
+}
+@keyframes dc-refs-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-refs-skel-thumb,
+  .dc-refs-skel-lines > span {
+    animation: none;
+  }
+}
+
+/* The sheet's foot holds "Tell the agent" and what it did. */
+.dc-refs-foot {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dc-s2);
+}
+.dc-refs-tell-hint {
+  flex: 1 1 12rem;
+  min-width: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.dc-refs-tell-hint[data-tone='warning'] {
+  color: var(--dc-warning-text);
+}
+
+/* The drop layer: one card over the whole viewer while a file is dragged in. */
+.dc-refdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--dc-z-drop);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--dc-s4);
+  background: color-mix(in srgb, var(--oc-bg) 82%, transparent);
+}
+.dc-refdrop[hidden] {
+  display: none;
+}
+/* Light: a wash of white would erase the wall, so a faint shade of the text colour instead; the card carries the message. */
+:root:not([data-oc-theme='dark']) .dc-refdrop {
+  background: color-mix(in srgb, var(--oc-fg) 12%, transparent);
+}
+/* It fades in each time it is shown (display flips from none, so the animation restarts); opacity only. */
+.dc-refdrop:not([hidden]) {
+  animation: dc-sheet-fade 120ms ease-out backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-refdrop:not([hidden]) {
+    animation: none;
+  }
+}
+.dc-refdrop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dc-s2);
+  box-sizing: border-box;
+  width: min(100%, 26rem);
+  padding: var(--dc-s5) var(--dc-s4);
+  border: 2px dashed var(--oc-primary);
+  border-radius: var(--oc-radius, 9px);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  text-align: center;
+}
+.dc-refdrop[data-off='true'] .dc-refdrop-card {
+  border-color: var(--oc-border);
+  border-style: solid;
+}
+.dc-refdrop-icon {
+  color: var(--oc-primary);
+}
+.dc-refdrop[data-off='true'] .dc-refdrop-icon {
+  color: var(--oc-muted);
+}
+.dc-refdrop-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.dc-refdrop-help {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+}
+.dc-refdrop-help:empty {
+  display: none;
+}
+
+/* Capture a web page: opens inside the References drawer. */
+.dc-cap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s3);
+  padding: var(--dc-s3);
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+}
+.dc-cap[hidden] {
+  display: none;
+}
+.dc-cap-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.dc-cap-lede,
+.dc-cap-help,
+.dc-cap-checking {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+.dc-cap-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+}
+.dc-cap-input.oc-sdk-input {
+  box-sizing: border-box;
+  width: 100%;
+}
+.dc-cap-problem[hidden] {
+  display: none;
+}
+.dc-cap-sizes {
+  margin-top: var(--dc-s2);
+}
+.dc-cap-state:empty {
+  display: none;
+}
+.dc-cap-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--dc-s2);
+}
+
+/* Phone: every control in the drawer and the capture panel is a 44 px target. */
+[data-dc-form='phone'] .dc-refs .oc-sdk-btn,
+[data-dc-form='phone'] .dc-refs .dc-iconbtn,
+[data-dc-form='phone'] .dc-refs-foot .oc-sdk-btn {
+  min-height: 44px;
+}
+[data-dc-form='phone'] .dc-refs .dc-iconbtn {
+  min-width: 44px;
+}
+[data-dc-form='phone'] .dc-ref .dc-ref-note.oc-sdk-input,
+[data-dc-form='phone'] .dc-cap-input.oc-sdk-input {
+  min-height: 44px;
+}
+[data-dc-form='phone'] .dc-cap .dc-export-option {
+  min-height: 44px;
+  align-items: center;
+}
+/* ===== end Phase 3: references and capture ===== */
+
+/* Slides (PPTX) in the export sheet (Phase 3 WP-D): a Size, two switches and the note that slides are pictures. */
+.dc-export-select {
+  min-width: 0;
+}
+.dc-export-switches {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+}
+.dc-export-note {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--oc-muted);
 }

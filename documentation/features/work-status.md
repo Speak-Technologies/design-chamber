@@ -18,7 +18,8 @@ and are only compared with what the service already knows; they are never used a
 
 Order, first match wins:
 
-1. The design linked to this chat (always listed, whatever its age or project).
+1. The design linked to this chat, or handed off to it (the coding chat a handoff started, see
+   [Hand off to a coding chat](handoff.md)): always listed, whatever its age or project.
 2. Designs whose linked agent is working right now, in this project.
 3. This project's designs updated in the last 7 days, newest first.
 
@@ -110,6 +111,7 @@ checked (`readSessionTool`) and only ever shown as text.
 - **Open** (outline, small) asks the service to open the design (`POST /open-request`) and then opens the
   Design Chamber rail, which takes the request. "That design was deleted." when the design is gone;
   "Open Design Chamber from the rail to see it." where the host cannot open the rail.
+- **Present** (ghost, small, before Open) does the same and starts [Present](present-and-slides.md) in the rail.
   On a phone, Open and **Show all** open Design Chamber's tab in the workspace drawer; where that fails the toast
   says "Design Chamber can't open here yet. Open it from the More menu in your chats list."
 - On a touch screen there is no tooltip to hover, so the reason Check is off is also written under that row's

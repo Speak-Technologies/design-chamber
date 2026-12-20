@@ -27,20 +27,20 @@ export type EditReason =
 
 /** §3.3: the sentence under the toolbar. `loading-failed` is built by `reasonSentence`. */
 const REASON_TEXT: Record<Exclude<EditReason, 'loading-failed'>, string> = {
-  'not-in-source': "This text is made by the page's script. Ask the agent to change it.",
+  'not-in-source': "This text is made by the page’s script. Ask the agent to change it.",
   formatted: 'This has formatting inside. Ask the agent to change it.',
-  ambiguous: "This text appears more than once and the exact one can't be found. Ask the agent to change it.",
-  viewing: "You're viewing an old version.",
+  ambiguous: "This text appears more than once and the exact one can’t be found. Ask the agent to change it.",
+  viewing: "You’re viewing an old version.",
   'file-too-large': 'This file is too large to edit here.',
-  'too-long': "That's too long to edit here. Ask the agent instead.",
-  'not-utf8': "This file isn't plain UTF-8 text, so it can't be edited here. Ask the agent instead.",
-  unclear: "Design Chamber can't find this text in the file exactly. Ask the agent to change it.",
+  'too-long': "That’s too long to edit here. Ask the agent instead.",
+  'not-utf8': "This file isn’t plain UTF-8 text, so it can’t be edited here. Ask the agent instead.",
+  unclear: "Design Chamber can’t find this text in the file exactly. Ask the agent to change it.",
   'no-file': 'Nothing to edit until the agent writes this screen.',
-  link: "This file is a link, so Design Chamber can't edit it here. Ask the agent instead.",
+  link: "This file is a link, so Design Chamber can’t edit it here. Ask the agent instead.",
 };
 
 export const reasonSentence = (reason: EditReason, detail?: string): string =>
-  reason === 'loading-failed' ? `Couldn't read this file. ${detail ?? 'Try clicking the element again.'}`.trim() : REASON_TEXT[reason];
+  reason === 'loading-failed' ? `Couldn’t read this file. ${detail ?? 'Try clicking the element again.'}`.trim() : REASON_TEXT[reason];
 
 /** The reasons where asking the agent is the way forward (the sentence already says so, or the refusal does). */
 export const ASK_AGENT_REASONS: ReadonlySet<EditReason> = new Set<EditReason>(['not-in-source', 'formatted', 'ambiguous', 'file-too-large', 'too-long', 'not-utf8', 'unclear', 'link']);
@@ -74,7 +74,7 @@ export const checkPick = (input: { viewing: boolean; probe: EditProbe | null; so
   if (!source.ok) return source.kind === 'no-file' ? refuse('no-file') : refuse('loading-failed', source.message);
   const file = sourceFileReason({ link: source.source.link, charLength: source.source.text.length, utf8: source.source.utf8 });
   if (file !== null) return refuse(file);
-  if (probe === null) return refuse('loading-failed', "The design didn't answer. Click the element again.");
+  if (probe === null) return refuse('loading-failed', "The design didn’t answer. Click the element again.");
   const target: EditTarget = { tag: probe.tag, id: probe.id, text: probe.text, sameIndex: probe.sameIndex, sameCount: probe.sameCount };
   const located = locateTextTarget(scanHtml(source.source.text), { ...target, leaf: probe.leaf, truncated: probe.truncated });
   if ('reason' in located) return refuse(located.reason);
@@ -173,7 +173,7 @@ export const refusalOf = (error: { code: string; message: string; status?: numbe
     const keeps = error.code === 'internal' || error.code === 'conflict';
     return { text: keeps ? `${error.message} Your text is still here.` : error.message, stale: false, askAgent: fileRefusal };
   }
-  return { text: `Couldn't save your change. ${error.message} Your text is still here.`, stale: false, askAgent: false };
+  return { text: `Couldn’t save your change. ${error.message} Your text is still here.`, stale: false, askAgent: false };
 };
 
 /** After Reload and try again: what the editor does with the fresh check. */

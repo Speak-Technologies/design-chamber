@@ -13,6 +13,7 @@
 import { DESIGN_INDEX_REFRESH_MS } from '../shared/limits.ts';
 import type { ChangeEvent, ChangeKind, DesignSummary } from '../shared/types.ts';
 import type { ChangeHub, DesignIndex, DesignStore, Logger } from './context.ts';
+import type { HandoffSessions } from './handoff/record.ts';
 
 /** Kinds that can change a summary the index serves; thumbnails, versions, checks, open requests and activity do not. */
 const REFRESH_KINDS: ReadonlySet<ChangeKind> = new Set<ChangeKind>(['added', 'removed', 'design', 'comments', 'files', 'root']);
@@ -21,6 +22,11 @@ export type DesignIndexDeps = {
   store: Pick<DesignStore, 'list'>;
   hub: Pick<ChangeHub, 'subscribe'>;
   log: Logger;
+  /**
+   * Phase 3 B16-3: each design's handoff chat (`.chamber/handoff.json`), joined onto the summaries as
+   * `handoffSessionId`. Absent: every summary says null.
+   */
+  handoffSessions?: Pick<HandoffSessions, 'load' | 'get' | 'subscribe'>;
   /** Test seam; defaults to `DESIGN_INDEX_REFRESH_MS`. */
   refreshMs?: number;
 };
@@ -39,7 +45,8 @@ const timeOf = (iso: string): number => {
 const newestFirst = (designs: readonly DesignSummary[]): DesignSummary[] =>
   [...designs].sort((a, b) => timeOf(b.updated) - timeOf(a.updated) || a.slug.localeCompare(b.slug));
 
-export const createDesignIndex = ({ store, hub, log, refreshMs = DESIGN_INDEX_REFRESH_MS }: DesignIndexDeps): RefreshingDesignIndex => {
+export const createDesignIndex = ({ store, hub, log, handoffSessions, refreshMs = DESIGN_INDEX_REFRESH_MS }: DesignIndexDeps): RefreshingDesignIndex => {
+  let listed: readonly DesignSummary[] = [];
   let designs: readonly DesignSummary[] = [];
   let bySlug = new Map<string, DesignSummary>();
   let loaded = false;
@@ -58,6 +65,12 @@ export const createDesignIndex = ({ store, hub, log, refreshMs = DESIGN_INDEX_RE
     }, refreshMs);
   };
 
+  /** The last list with each design's handoff chat joined on (B16-3). */
+  const join = (): void => {
+    designs = listed.map((design) => ({ ...design, handoffSessionId: handoffSessions?.get(design.slug) ?? null }));
+    bySlug = new Map(designs.map((design) => [design.slug, design]));
+  };
+
   const refresh = (): void => {
     if (disposed) return;
     if (inFlight !== null) {
@@ -72,10 +85,15 @@ export const createDesignIndex = ({ store, hub, log, refreshMs = DESIGN_INDEX_RE
       listing = Promise.reject(error);
     }
     inFlight = listing
+      .then(async (list) => {
+        // Never fails: an unreadable record reads as no handoff.
+        await handoffSessions?.load(list.map((design) => design.slug));
+        return list;
+      })
       .then(
         (list) => {
-          designs = newestFirst(list);
-          bySlug = new Map(designs.map((design) => [design.slug, design]));
+          listed = newestFirst(list);
+          join();
           if (!loaded) {
             loaded = true;
             for (const wake of [...readyWaiters]) wake();
@@ -103,6 +121,18 @@ export const createDesignIndex = ({ store, hub, log, refreshMs = DESIGN_INDEX_RE
 
   const unsubscribe = hub.subscribe((event: ChangeEvent) => {
     if (REFRESH_KINDS.has(event.kind)) schedule();
+  });
+  // A handoff the service just recorded shows at once, without waiting for a list.
+  const unsubscribeHandoff = handoffSessions?.subscribe(() => {
+    if (!loaded || disposed) return;
+    join();
+    for (const listener of [...refreshListeners]) {
+      try {
+        listener();
+      } catch (error) {
+        log.warn('design-index.listener-failed', { error: error instanceof Error ? error.name : 'unknown' });
+      }
+    }
   });
   refresh();
 
@@ -132,6 +162,7 @@ export const createDesignIndex = ({ store, hub, log, refreshMs = DESIGN_INDEX_RE
     dispose: async () => {
       disposed = true;
       unsubscribe();
+      unsubscribeHandoff?.();
       if (timer !== null) clearTimeout(timer);
       timer = null;
       await inFlight;

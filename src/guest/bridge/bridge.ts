@@ -8,28 +8,30 @@
 // anything else it installs the storage stand-in (`storage-shim.ts`), and it applies the tweak
 // preview as inline custom properties on `<html>`. It posts to `window.parent` only, and
 // accepts only messages from `window.parent` that pass `parsePageMessage` with its own
-// artboard id and nonce.
+// artboard id and nonce. Phase 3 (§9): present mode is Play plus the present keys, the `activity`
+// and `swipe` reports, and in every mode a bare `drag-files` notice; the rules are pure, in
+// `present.ts`.
 
 import {
-  BRIDGE_KEYS,
   BRIDGE_PROTOCOL_VERSION,
   parsePageMessage,
   type AnchorResult,
   type BridgeInit,
-  type BridgeKey,
   type BridgeMode,
   type FrameToPageMessage,
   type HitElement,
   type PageToFrameMessage,
+  type PresentKeys,
   type TokenVar,
 } from '../../shared/bridge-protocol.ts';
-import { BRIDGE_SIZE_THROTTLE_MS, BRIDGE_TITLE_MAX } from '../../shared/limits.ts';
+import { BRIDGE_SIZE_THROTTLE_MS, BRIDGE_TITLE_MAX, PRESENT_ACTIVITY_THROTTLE_MS } from '../../shared/limits.ts';
 import { isBoardEntryKey } from '../../shared/system-board.ts';
 import type { Rect } from '../../shared/types.ts';
 import { elementText, openingTag, resolveAnchor } from './anchor.ts';
 import { editProbeOf } from './edit-probe.ts';
 import { readInit } from './init.ts';
 import { classifyGoto, classifyLink, type LinkAction } from './links.ts';
+import { createDigitWatch, createThrottle, dragHasFiles, keyDecision, presentTouchMove, scrollsSideways, swipeOf, type PresentTouch, type TouchPoint } from './present.ts';
 import { buildSelector, tagNameOf } from './selector.ts';
 import { installStorage } from './storage-shim.ts';
 
@@ -40,14 +42,35 @@ const LINE_PX = 16;
 const READY_RESENDS = 5;
 const READY_RESEND_MS = 300;
 
-const isEditable = (target: EventTarget | null): boolean => {
-  if (!(target instanceof Element)) return false;
-  if (target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return true;
-  return false;
+const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]';
+
+/**
+ * The event's real target (inside an open shadow root too, where `event.target` is retargeted to
+ * the host) is a text field, a select or an editable element: its keys are the user's typing.
+ */
+const isEditable = (event: Event): boolean => {
+  const origin = event.composedPath()[0] ?? event.target;
+  if (!(origin instanceof Element)) return false;
+  if (origin instanceof HTMLElement && origin.isContentEditable) return true;
+  return origin.closest(EDITABLE) !== null;
+};
+
+/**
+ * What Enter activates natively, or by ARIA promise: Present leaves Enter on these to the design.
+ * Every `input` (button, submit, checkbox and radio types included) is already `EDITABLE`, so its keys never leave the frame.
+ */
+const ACTIVATABLE = 'a[href], area[href], button, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"]';
+
+/** The event's real target (through an open shadow root, as `isEditable`) is something Enter activates. */
+const isActivatable = (event: Event): boolean => {
+  const origin = event.composedPath()[0] ?? event.target;
+  return origin instanceof Element && origin.closest(ACTIVATABLE) !== null;
 };
 
 const start = (init: BridgeInit): void => {
   let mode: BridgeMode = init.mode;
+  /** Present only (the validator refuses `keys` with Edit or Play). */
+  let keys: PresentKeys | undefined = init.keys;
   let acknowledged = false;
   const parentWindow = window.parent;
   const framed = parentWindow !== window;
@@ -147,6 +170,7 @@ const start = (init: BridgeInit): void => {
         return;
       case 'set-mode':
         mode = message.mode;
+        keys = message.mode === 'present' ? message.keys : undefined;
         return;
       case 'hit-test': {
         const element = usableAt(message.x, message.y);
@@ -308,13 +332,112 @@ const start = (init: BridgeInit): void => {
     { passive: false, capture: true },
   );
 
+  const digits = createDigitWatch(() => Date.now());
+  const decide = (event: KeyboardEvent): ReturnType<typeof keyDecision> =>
+    keyDecision({
+      key: event.key,
+      mode,
+      keys,
+      editable: isEditable(event),
+      activatable: isActivatable(event),
+      digitsPending: digits.pending(),
+      ctrl: event.ctrlKey,
+      meta: event.metaKey,
+      alt: event.altKey,
+      composing: event.isComposing,
+    });
+
+  // ---- Present: activity, so the page shows its auto-hidden bar (§9) ----
+  const activityAllowed = createThrottle(PRESENT_ACTIVITY_THROTTLE_MS, () => Date.now());
+  const activity = (): void => {
+    if (mode === 'present' && activityAllowed()) post({ type: 'activity' });
+  };
+  for (const type of ['pointermove', 'pointerdown', 'wheel', 'touchstart'] as const) window.addEventListener(type, activity, { passive: true, capture: true });
+
   window.addEventListener(
     'keydown',
     (event) => {
-      if (isEditable(event.target)) return;
-      if (!(BRIDGE_KEYS as readonly string[]).includes(event.key)) return;
-      // Safe: membership in BRIDGE_KEYS was checked just above.
-      post({ type: 'key', key: event.key as BridgeKey, ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey });
+      activity();
+      const decision = decide(event);
+      digits.note(decision);
+      if (decision.action !== 'forward') return;
+      if (decision.prevent) event.preventDefault();
+      post({ type: 'key', key: decision.key, ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey });
+    },
+    true,
+  );
+  // Present, Esc in a field: leave the field once the design has had the key (a design that used
+  // Esc itself, to close its own menu, prevents it and keeps its focus).
+  window.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || decide(event).action !== 'leave-field') return;
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement) focused.blur();
+  });
+
+  // ---- Present: a one-finger sideways swipe moves the stage (canvas only, AD-10) ----
+  /** Walks from the touch target up: does anything on the way scroll sideways (the touch is then the design's)? */
+  const startsOnSidewaysScroller = (target: EventTarget | null): boolean => {
+    for (let element = target instanceof Element ? target : null; element; element = element.parentElement) {
+      const root = element === document.documentElement;
+      if (scrollsSideways({ scrollWidth: element.scrollWidth, clientWidth: element.clientWidth, overflowX: getComputedStyle(element).overflowX, root })) return true;
+    }
+    return false;
+  };
+  // Every present touch is tracked (a page design's too, `keys: 'scroll'`): its sideways overscroll
+  // would navigate the host page's history just the same. Only `sequence` turns it into a swipe.
+  let touchStart: (TouchPoint & PresentTouch) | null = null;
+  window.addEventListener(
+    'touchstart',
+    (event) => {
+      const touch = event.touches[0];
+      // A second finger (a pinch) cancels the swipe.
+      if (mode !== 'present' || event.touches.length !== 1 || !touch) {
+        touchStart = null;
+        return;
+      }
+      touchStart = { x: touch.clientX, y: touch.clientY, t: event.timeStamp, sideways: startsOnSidewaysScroller(event.target), axis: null };
+    },
+    { passive: true, capture: true },
+  );
+  // Not passive: a sideways present touch with nothing of the design's to scroll is prevented, so its
+  // overscroll never reaches the host page (rule in `presentTouchMove`). The design's listeners still get the event.
+  window.addEventListener(
+    'touchmove',
+    (event) => {
+      const start = touchStart;
+      const touch = event.touches[0];
+      if (!start || !touch || mode !== 'present') return;
+      if (event.touches.length !== 1) {
+        touchStart = null;
+        return;
+      }
+      const move = presentTouchMove(start, { x: touch.clientX, y: touch.clientY });
+      start.axis = move.axis;
+      // Once a scroll has started the browser marks later moves uncancelable; preventing those only logs a warning.
+      if (move.prevent && event.cancelable) event.preventDefault();
+    },
+    { passive: false, capture: true },
+  );
+  window.addEventListener(
+    'touchend',
+    (event) => {
+      const start = touchStart;
+      touchStart = null;
+      const touch = event.changedTouches[0];
+      if (!start || !touch || event.touches.length !== 0 || mode !== 'present' || keys === 'scroll') return;
+      const direction = swipeOf(start, { x: touch.clientX, y: touch.clientY, t: event.timeStamp }, start.sideways);
+      if (direction) post({ type: 'swipe', direction });
+    },
+    { passive: true, capture: true },
+  );
+  window.addEventListener('touchcancel', () => (touchStart = null), { passive: true, capture: true });
+
+  // ---- A drag with files over the frame: the page raises its drop layer (every mode; no file data) ----
+  const dragAllowed = createThrottle(PRESENT_ACTIVITY_THROTTLE_MS, () => Date.now());
+  document.addEventListener(
+    'dragenter',
+    (event) => {
+      if (dragHasFiles(event.dataTransfer?.types) && dragAllowed()) post({ type: 'drag-files' });
     },
     true,
   );

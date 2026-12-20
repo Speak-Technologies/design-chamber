@@ -173,7 +173,7 @@ test('how a stop is told apart', () => {
   assert.equal(failureKind('conflict', 'Acme changed after the scan, so nothing was changed. Scan again.'), 'stale');
   assert.equal(failureKind('conflict', 'That scan was made for another design system. Scan again.'), 'stale');
   assert.equal(failureKind('not-found', 'That scan is no longer available. Scan the folder again.'), 'stale');
-  assert.equal(failureKind('bad-path', "Design Chamber can't read C:\\work\\shop. The folder doesn't exist."), 'folder');
+  assert.equal(failureKind('bad-path', "Design Chamber can’t read C:\\work\\shop. The folder doesn’t exist."), 'folder');
   assert.equal(failureKind(null, 'Design Chamber can’t read C:\\work\\shop. Permission denied.'), 'folder');
   assert.equal(failureKind('internal', 'The service did not answer. Try again.'), 'plain');
 });

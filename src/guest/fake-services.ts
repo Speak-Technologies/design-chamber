@@ -31,15 +31,20 @@ import {
   API_ERROR_STATUS,
   ROUTE_KEYS,
   splitRouteKey,
+  type AddReferenceResponse,
   type ApiErrorCode,
   type ChangesResponse,
   type EditStamps,
   type EditResponse,
+  type ExportJobView,
+  type HandoffViewResponse,
   type FolderListResponse,
   type FromFileResponse,
   type MembershipResult,
   type MembershipTarget,
   type OpenRequest,
+  type ReferencesResponse,
+  type ReferenceView,
   type RouteKey,
   type StatusDesignRow,
   type TokensResponse,
@@ -47,12 +52,14 @@ import {
   type UndoEditResponse,
 } from '../shared/api.ts';
 import { CHIP_PROVIDER_ID, type AgentSkillStatus, type ChangeEvent, type ChangeKind, type Comment, type DesignJson, type DesignKind, type DesignSummary, type HandEdit, type HandEditBase, type LooseHtmlFile, type Outbox, type Preset, type Screen, type SystemDefaultSetting, type SystemPinSetting, type VersionSummary, type Viewport } from '../shared/types.ts';
-import { CHANGES_RING_SIZE, EDIT_ID_PATTERN, FLOW_STEPS_MAX, FOLDER_DESIGNS_MAX, HAND_EDITS_LEDGER_MAX, HAND_EDIT_QUOTE_MAX, LOOSE_LIST_MAX, ROW_SCREENS_MAX, SCREENS_MAX, SLUG_PATTERN, SYSTEM_ID_PATTERN, STATUS_ROWS_MAX, TEXT_EDIT_MAX, USER_EDIT_COALESCE_MS, USER_UNDO_KEEP } from '../shared/limits.ts';
+import { CAPTURE_URL_MAX, CHANGES_RING_SIZE, EDIT_ID_PATTERN, REFERENCE_NOTE_MAX, REFERENCES_FILES_MAX, FLOW_STEPS_MAX, FOLDER_DESIGNS_MAX, HAND_EDITS_LEDGER_MAX, HAND_EDIT_QUOTE_MAX, LOOSE_LIST_MAX, ROW_SCREENS_MAX, SCREENS_MAX, SLUG_PATTERN, SYSTEM_ID_PATTERN, STATUS_ROWS_MAX, TEXT_EDIT_MAX, USER_EDIT_COALESCE_MS, USER_UNDO_KEEP } from '../shared/limits.ts';
 import { sameDirectory } from '../shared/path-compare.ts';
 import { ENTRY_FILE, screenFileOf } from '../shared/design-json.ts';
 import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, ROW_CAP_MESSAGE, rowGroupRows, rowMarkGroups, SCREEN_LIST_STALE_MESSAGE, SCREENS_CAP_MESSAGE } from '../shared/screen-ops.ts';
 import { clip, oneLine } from '../shared/agent/context.ts';
 import { mentionUrlOf } from '../shared/agent/mention.ts';
+import { buildReferencesBlock, type ReferencesBlockEntry } from '../shared/agent/references-block.ts';
+import { buildHandoffPrompt } from '../shared/agent/handoff-prompt.ts';
 import { settingsSystemsView } from '../shared/systems.ts';
 import { createGuestHost, type GuestHost, type HostLike } from './host.ts';
 import { createServiceClient, type ServiceClient } from './service-client.ts';
@@ -303,6 +310,8 @@ export type FakeService = {
   readonly projectMembers: Map<string, Set<string>>;
   /** What the next new `POST /pages/from-file` copy reports as left out; a test sets it. */
   fromFileLeft: FromFileResponse['left'];
+  /** Phase 3 WP-E: each design's references, oldest first; a test or the harness may seed them. */
+  readonly references: Map<string, ReferenceView[]>;
 };
 
 /** F1: a seeded folder in the fake service. */
@@ -911,6 +920,203 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   };
   // ---- end F1 ----
 
+  // ---- Phase 3 WP-A2a: export jobs, in memory ----
+  const exportJobs = new Map<string, { view: ExportJobView; ext: 'png' | 'zip' | 'pdf' | 'pptx' }>();
+  // Phase 3 WP-I: the last handoff of each design (the service's `.chamber/handoff.json`), in memory.
+  const handoffs = new Map<string, { at: string; projectDirectory: string | null; sessionId: string | null; promptSent: boolean | null }>();
+  const handoffView = (slug: string) => {
+    const entry = get(slug);
+    const bundlePath = `${root}\\${slug}\\handoff`;
+    const directions = entry.design.screens.filter((screen) => screen.direction !== undefined);
+    const roots = new Map<string, number>();
+    for (const screen of directions) if (screen.direction) roots.set(screen.direction.of, (roots.get(screen.direction.of) ?? 0) + 1);
+    const open = entry.design.comments.filter((comment) => comment.status === 'open').length;
+    const last = handoffs.get(slug) ?? null;
+    const warnings: HandoffViewResponse['warnings'] = [...roots].map(([id, count]) => ({ kind: 'directions' as const, screen: entry.design.screens.find((screen) => screen.id === id)?.title ?? id, count }));
+    if (open > 0) warnings.push({ kind: 'open-comments', count: open });
+    const kept = entry.design.screens.filter((screen) => screen.direction === undefined);
+    return {
+      prompt: buildHandoffPrompt({ title: entry.design.title, bundlePath, viewports: entry.design.viewports, changedScreens: null, tokenMap: false, pictures: true, copy: true, openComments: open }),
+      bundlePath,
+      warnings,
+      last: last === null ? null : { ...last, changedSince: false },
+      changes: last === null ? null : kept.map((screen) => ({ screen: screen.title, state: 'unchanged' as const })),
+      browser: 'ready' as const,
+    };
+  };
+  /** Artboards a picture or PDF export would make: chosen screens (or the page) times chosen sizes. */
+  const fakeExportArtboards = (entry: FakeDesign, request: Record<string, unknown>): number => {
+    const options = typeof request.options === 'object' && request.options !== null ? (request.options as { viewports?: unknown; what?: { scope?: unknown; screens?: unknown } }) : {};
+    const sizes = Array.isArray(options.viewports) ? options.viewports.length : entry.design.viewports.length;
+    if (entry.design.kind === 'page') return sizes;
+    const picked = options.what?.scope === 'screens' && Array.isArray(options.what.screens) ? options.what.screens.length : entry.design.screens.length;
+    return picked * sizes;
+  };
+  /** WP-D: slides in a fake deck: written screens made at the chosen size, directions only when included; a page has none. */
+  const fakePptxSlides = (entry: FakeDesign, request: Record<string, unknown>): number => {
+    if (entry.design.kind === 'page') return 0;
+    const options = typeof request.options === 'object' && request.options !== null ? (request.options as { viewport?: unknown; includeDirections?: unknown }) : {};
+    return entry.design.screens.filter((screen) => Boolean(entry.files[screen.file]) && (options.includeDirections === true || screen.direction === undefined) && (screen.viewports === undefined || screen.viewports.includes(String(options.viewport)))).length;
+  };
+
+  // ---- Phase 3 WP-E: references (AD-15), in memory ----
+  const references = new Map<string, ReferenceView[]>();
+  const refPreviews = new Map<string, string>();
+  const refUndos = new Map<string, { slug: string; view: ReferenceView }>();
+  const refLedger = new Map<string, ReferencesBlockEntry[]>();
+  let refSeq = 0;
+  const REF_TYPES: Readonly<Record<string, { type: ReferenceView['type']; mime: string; picture: boolean }>> = {
+    png: { type: 'png', mime: 'image/png', picture: true },
+    jpg: { type: 'jpeg', mime: 'image/jpeg', picture: true },
+    jpeg: { type: 'jpeg', mime: 'image/jpeg', picture: true },
+    webp: { type: 'webp', mime: 'image/webp', picture: true },
+    gif: { type: 'gif', mime: 'image/gif', picture: true },
+    svg: { type: 'svg', mime: 'image/svg+xml', picture: true },
+    pdf: { type: 'pdf', mime: 'application/pdf', picture: false },
+    md: { type: 'md', mime: 'text/markdown', picture: false },
+    txt: { type: 'txt', mime: 'text/plain', picture: false },
+  };
+  const pushRefLedger = (slug: string, change: ReferencesBlockEntry['change'], name: string, note: string): void => {
+    refSeq += 1;
+    const others = (refLedger.get(slug) ?? []).filter((entry) => entry.name !== name);
+    refLedger.set(slug, [...others, { seq: refSeq, change, name, note }]);
+  };
+  const fakeReferencesList = (slug: string): ReferencesResponse => {
+    const all = references.get(slug) ?? [];
+    return { references: all.slice(0, REFERENCES_FILES_MAX), more: Math.max(0, all.length - REFERENCES_FILES_MAX), totalBytes: all.reduce((sum, one) => sum + one.bytes, 0), folder: `${root}\\${slug}\\references` };
+  };
+  /** As the service answers: a refusal by name, type, count or size; else a unique `-2` name, never a replace. */
+  const fakeAddReference = (slug: string, name: string, note: string, base64: string): AddReferenceResponse => {
+    const base = name.split(/[\\/]/).at(-1) ?? 'file';
+    const extension = base.includes('.') ? (base.split('.').at(-1) ?? '').toLowerCase() : '';
+    const refuse = (reason: string): AddReferenceResponse => ({ reference: null, refused: { name: base, reason } });
+    if (extension === 'pptx' || extension === 'key') return refuse('Save the deck as PDF first, then add it.');
+    const kind = REF_TYPES[extension];
+    if (!kind) return refuse(`${base} isn't a picture, PDF or text file, so it wasn't added.`);
+    const bytes = Math.floor((base64.replace(/=+$/, '').length * 3) / 4);
+    if (bytes > (kind.picture ? 10 : 20) * 1024 * 1024) return refuse(`${base} is too large. ${kind.picture ? 'Pictures can be up to 10 MB.' : 'PDF and text files can be up to 20 MB.'}`);
+    const list = references.get(slug) ?? [];
+    if (list.length >= REFERENCES_FILES_MAX) return refuse(`This design already has ${REFERENCES_FILES_MAX} references. Remove one to add another.`);
+    const stem = base.slice(0, base.length - extension.length - 1) || 'file';
+    let finalName = `${stem}.${extension}`;
+    for (let n = 2; list.some((one) => one.name.toLowerCase() === finalName.toLowerCase()); n += 1) finalName = `${stem}-${n}.${extension}`;
+    const view: ReferenceView = { name: finalName, path: `references/${finalName}`, bytes, type: kind.type, note: oneLine(note).slice(0, REFERENCE_NOTE_MAX), source: null, added: new Date().toISOString() };
+    references.set(slug, [...list, view]);
+    if (kind.picture) refPreviews.set(`${slug}/${finalName}`, `data:${kind.mime};base64,${base64}`);
+    pushRefLedger(slug, 'added', finalName, view.note);
+    emit(slug, 'references');
+    return { reference: view, refused: null };
+  };
+  // ---- end WP-E ----
+
+  // ---- Phase 3 WP-H: URL capture (AD-17), in memory. A stand-in for the address policy (the real
+  // one and its sentences: src/service/capture/address-policy.ts): public names are fine,
+  // `localhost`, 127.x and [::1] ask first, private literals and local names are refused, a name
+  // ending `.invalid` isn't found. For the harness, a host starting `timeout.` or `empty.` fails the
+  // job as a real one would. Nothing is fetched; a done job adds PNG references with their source. ----
+  type FakeCaptureCheck = { verdict: 'ok' | 'confirm-local' | 'refused'; url: string; message: string | null };
+  const fakeCaptures = new Map<string, { slug: string; url: string; display: string; file: string; sizes: { label: string; width: number }[] }>();
+  const fakeCaptureCheck = (input: unknown): FakeCaptureCheck => {
+    const text = typeof input === 'string' ? input.trim() : '';
+    const refused = (message: string, url = text.slice(0, CAPTURE_URL_MAX)): FakeCaptureCheck => ({ verdict: 'refused', url, message });
+    if (text === '') return refused('Type the address of the page to capture.');
+    if (text.length > CAPTURE_URL_MAX) return refused('That address is too long to capture.');
+    const local = /^(localhost|127\.|\[::1\])/i.test(text);
+    const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[^/:]+:[0-9]/.test(text);
+    let url: URL;
+    try {
+      url = new URL(hasScheme ? text : `${local ? 'http' : 'https'}://${text}`);
+    } catch {
+      return refused("That isn't a web address.");
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return refused('Only web addresses (http or https) can be captured.');
+    if (url.username !== '' || url.password !== '') return refused("Addresses with a user name or password can't be captured.");
+    url.hash = '';
+    const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    const blocked = (rule: string): FakeCaptureCheck => refused(`${url.hostname} is a private network address (${rule}), so it can't be captured.`, url.href);
+    if (/^169\.254\./.test(host) || /^fe80:/i.test(host)) return blocked('cloud metadata and link-local');
+    if (/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|0\.0\.0\.0$)/.test(host) || /^f[cd]/i.test(host)) return blocked('private network');
+    if (/\.(local|internal|localhost|lan|home\.arpa|intranet|corp)$/.test(host)) return blocked('local network name');
+    if (host.endsWith('.invalid')) return refused(`Couldn't find ${host}.`, url.href);
+    if (host === 'localhost' || host.startsWith('127.') || host === '::1') return { verdict: 'confirm-local', url: url.href, message: 'This is a page on this computer, like your running app. Capture it?' };
+    if (url.port !== '') return refused('Only the usual web ports can be captured, unless the page is on this computer.', url.href);
+    return { verdict: 'ok', url: url.href, message: null };
+  };
+  /** `POST /export-jobs` for `kind: 'capture'`: refused before it is queued exactly where the service refuses. */
+  const fakeStartCapture = (body: Record<string, unknown>): { job: ExportJobView } => {
+    const bad = (): FakeHttpError => new FakeHttpError('bad-request', "That capture request isn't one Design Chamber understands.");
+    const options = body.options;
+    if (typeof options !== 'object' || options === null || Array.isArray(options)) throw bad();
+    const { url: typed, allowLoopback, sizes } = options as Record<string, unknown>;
+    if (Object.keys(options).some((key) => key !== 'url' && key !== 'allowLoopback' && key !== 'sizes')) throw bad();
+    if (typeof typed !== 'string' || typeof allowLoopback !== 'boolean' || (sizes !== 'default' && sizes !== 'design')) throw bad();
+    const slug = typeof body.slug === 'string' ? body.slug : '';
+    const entry = get(slug);
+    const check = fakeCaptureCheck(typed);
+    if (check.verdict === 'refused') throw new FakeHttpError('invalid', check.message ?? "Couldn't capture that address.");
+    if (check.verdict === 'confirm-local' && !allowLoopback) throw new FakeHttpError('invalid', 'This page is on this computer. Confirm it before capturing.');
+    if ([...exportJobs.values()].some((job) => job.view.slug === slug && job.view.kind === 'capture' && (job.view.state === 'queued' || job.view.state === 'running'))) throw new FakeHttpError('conflict', 'An export of this design is already running.');
+    const display = new URL(check.url).hostname.replace(/\.$/, '');
+    const file = display.toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replace(/^[.-]+|[.-]+$/g, '') || 'page';
+    const widths = new Set<number>();
+    const picked = sizes === 'design' ? entry.design.viewports.filter((viewport) => !widths.has(viewport.width) && widths.add(viewport.width) !== undefined).slice(0, 8) : [];
+    const chosen = picked.length > 0 ? picked.map((viewport) => ({ label: viewport.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || viewport.id, width: viewport.width })) : [{ label: '', width: 1280 }];
+    counter += 1;
+    const view: ExportJobView = {
+      id: `j_fake${counter.toString().padStart(8, '0')}`,
+      kind: 'capture',
+      slug,
+      title: `Capture of ${display}`,
+      state: 'running',
+      progress: { done: 0, total: chosen.length, label: `Capturing ${display}` },
+      result: null,
+      error: null,
+      started: new Date().toISOString(),
+      finished: null,
+    };
+    exportJobs.set(view.id, { view, ext: 'png' });
+    fakeCaptures.set(view.id, { slug, url: check.url, display, file, sizes: chosen });
+    return { job: structuredClone(view) };
+  };
+  /** One poll of a running capture: a step of progress, then the references added (or the failure). */
+  const fakeStepCapture = (job: { view: ExportJobView }): void => {
+    const capture = fakeCaptures.get(job.view.id);
+    if (capture === undefined) return;
+    const now = new Date().toISOString();
+    const total = job.view.progress.total;
+    const done = job.view.progress.done + 1;
+    const failWith = (error: string): void => {
+      job.view = { ...job.view, state: 'failed', error, finished: now };
+    };
+    if (capture.display.startsWith('timeout.')) return failWith(`Couldn't capture ${capture.display}: it took too long.`);
+    if (capture.display.startsWith('empty.')) return failWith('The page was empty, so nothing was captured.');
+    if (done < total) {
+      job.view = { ...job.view, progress: { done, total, label: `Capturing ${capture.display}` } };
+      return;
+    }
+    const list = [...(references.get(capture.slug) ?? [])];
+    if (list.length + capture.sizes.length > REFERENCES_FILES_MAX) return failWith(`This design already has ${REFERENCES_FILES_MAX} references. Remove one to add another.`);
+    const names: string[] = [];
+    for (const size of capture.sizes) {
+      const stem = size.label === '' ? capture.file : `${capture.file}-${size.label}`;
+      let name = `${stem}.png`;
+      for (let n = 2; list.some((one) => one.name.toLowerCase() === name.toLowerCase()); n += 1) name = `${stem}-${n}.png`;
+      list.push({ name, path: `references/${name}`, bytes: 480_000, type: 'png', note: '', source: { url: capture.url, capturedAt: now, width: size.width }, added: now });
+      pushRefLedger(capture.slug, 'added', name, '');
+      names.push(name);
+    }
+    references.set(capture.slug, list);
+    emit(capture.slug, 'references');
+    job.view = {
+      ...job.view,
+      state: 'done',
+      progress: { done: total, total, label: `Captured ${capture.display}` },
+      result: { path: names[0] ?? null, bytes: names.length * 480_000, failed: [], notes: names.length > 1 ? [`Saved ${names.join(', ')} to references.`] : [] },
+      finished: now,
+    };
+  };
+  // ---- end WP-H ----
+
   const route = async ({ key, params }: Matched, query: Record<string, string>, body: Record<string, unknown>): Promise<unknown> => {
     const slug = params.slug ?? '';
     switch (key) {
@@ -1107,7 +1313,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         const wanted = typeof body.slug === 'string' ? body.slug : '';
         if (!SLUG_PATTERN.test(wanted)) throw new FakeHttpError('bad-slug', 'That is not a design folder name.');
         if (!designs.has(wanted)) throw new FakeHttpError('not-found', 'That design is no longer in your Designs folder.');
-        openRequest.value = { slug: wanted, intent: body.intent === 'comment' ? 'comment' : 'view', created: new Date().toISOString() };
+        openRequest.value = { slug: wanted, intent: body.intent === 'comment' || body.intent === 'present' ? body.intent : 'view', created: new Date().toISOString() };
         emit(wanted, 'open');
         return { ok: true };
       }
@@ -1294,8 +1500,9 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
             words,
           ];
           const hand = handEditsOf(entry);
-          const text = lines.join('\n');
-          return { text: hand ? `${hand.text}\n\n${text}` : text, commentIds: [], omitted: [], chip: chipOf(slug), handEdits: hand ? { upTo: hand.upTo, count: hand.count } : null };
+          const refs = buildReferencesBlock(refLedger.get(slug) ?? []);
+          const text = [...(hand ? [hand.text] : []), ...(refs ? [refs.text] : []), lines.join('\n')].join('\n\n');
+          return { text, commentIds: [], omitted: [], chip: chipOf(slug), handEdits: hand ? { upTo: hand.upTo, count: hand.count } : null, references: refs ? { upTo: refs.upTo } : null };
         }
         const wanted = Array.isArray(body.commentIds) ? new Set(body.commentIds.map(String)) : null;
         // Like the service: no ids means every open comment; named ids are sent whatever their status.
@@ -1312,7 +1519,17 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
                 : `[Design Chamber] Let's continue "${entry.design.title}".`;
         // A continue message carries no hand-edit block (§7.3); the revision/ask/fix purposes do.
         const hand = body.purpose === 'continue' ? null : handEditsOf(entry);
-        return { text: hand ? `${hand.text}\n\n${text}` : text, commentIds: body.purpose === 'revision' ? comments.map((comment) => comment.id) : [], omitted: [], chip: chipOf(slug), handEdits: hand ? { upTo: hand.upTo, count: hand.count } : null };
+        // Phase 3 WP-E: the references block rides after the hand edits, as the service sends it.
+        const refs = body.purpose === 'continue' ? null : buildReferencesBlock(refLedger.get(slug) ?? []);
+        const blocks = [...(hand ? [hand.text] : []), ...(refs ? [refs.text] : [])];
+        return {
+          text: [...blocks, text].join('\n\n'),
+          commentIds: body.purpose === 'revision' ? comments.map((comment) => comment.id) : [],
+          omitted: [],
+          chip: chipOf(slug),
+          handEdits: hand ? { upTo: hand.upTo, count: hand.count } : null,
+          references: refs ? { upTo: refs.upTo } : null,
+        };
       }
       case 'POST /pages/from-message': {
         const upload = uploads.get(String(body.uploadId));
@@ -1351,6 +1568,144 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         entry.edits.ledger = entry.edits.ledger.filter((item) => item.seq > upTo);
         return { ok: true };
       }
+      // ---- Phase 3 WP-E: references (AD-15), in memory ----
+      case 'GET /designs/:slug/references':
+        get(slug);
+        return fakeReferencesList(slug);
+      case 'POST /designs/:slug/references': {
+        get(slug);
+        const upload = uploads.get(String(body.uploadId));
+        if (!upload) throw new FakeHttpError('not-found', 'That upload is gone or has expired. Send the text again.');
+        uploads.delete(String(body.uploadId));
+        return fakeAddReference(slug, String(body.name), typeof body.note === 'string' ? body.note : '', upload.parts.join(''));
+      }
+      case 'PATCH /designs/:slug/references': {
+        get(slug);
+        const found = (references.get(slug) ?? []).find((one) => one.name === body.name);
+        if (!found) throw new FakeHttpError('not-found', `${String(body.name)} isn't in this design's references any more.`);
+        const note = typeof body.note === 'string' ? oneLine(body.note).slice(0, REFERENCE_NOTE_MAX) : '';
+        if (found.note !== note) {
+          found.note = note;
+          pushRefLedger(slug, 'note', found.name, note);
+        }
+        emit(slug, 'references');
+        return fakeReferencesList(slug);
+      }
+      case 'GET /designs/:slug/references/preview': {
+        get(slug);
+        const found = (references.get(slug) ?? []).find((one) => one.name === query.name);
+        if (!found) throw new FakeHttpError('not-found', `${String(query.name)} isn't in this design's references any more.`);
+        return { dataUrl: refPreviews.get(`${slug}/${found.name}`) ?? null, pages: found.type === 'pdf' ? 1 : null };
+      }
+      case 'POST /designs/:slug/references/remove': {
+        get(slug);
+        const list = references.get(slug) ?? [];
+        const found = list.find((one) => one.name === body.name);
+        if (!found) throw new FakeHttpError('not-found', `${String(body.name)} isn't in this design's references any more.`);
+        references.set(slug, list.filter((one) => one !== found));
+        counter += 1;
+        const undoId = `ru_fake${counter.toString().padStart(8, '0')}`;
+        refUndos.set(undoId, { slug, view: found });
+        pushRefLedger(slug, 'removed', found.name, '');
+        emit(slug, 'references');
+        return { undoId };
+      }
+      case 'POST /designs/:slug/references/undo': {
+        get(slug);
+        const undo = refUndos.get(String(body.undoId));
+        if (!undo || undo.slug !== slug) throw new FakeHttpError('not-found', "That can't be undone any more.");
+        refUndos.delete(String(body.undoId));
+        references.set(slug, [...(references.get(slug) ?? []), undo.view]);
+        pushRefLedger(slug, 'added', undo.view.name, undo.view.note);
+        emit(slug, 'references');
+        return fakeReferencesList(slug);
+      }
+      case 'POST /designs/:slug/references/told': {
+        get(slug);
+        const upTo = body.upTo;
+        if (typeof upTo !== 'number' || !Number.isSafeInteger(upTo) || upTo < 1) throw new FakeHttpError('bad-request', 'That references position is not one Design Chamber handed out.');
+        refLedger.set(slug, (refLedger.get(slug) ?? []).filter((entry) => entry.seq > upTo));
+        return { ok: true };
+      }
+      // ---- end WP-E ----
+      // ---- Phase 3 WP-H: URL capture (AD-17); the job itself runs through the export jobs below. ----
+      case 'POST /capture-check':
+        if (typeof body.url !== 'string' || Object.keys(body).some((name) => name !== 'url')) throw new FakeHttpError('bad-request', "That capture request isn't one Design Chamber understands.");
+        return fakeCaptureCheck(body.url);
+      // ---- Phase 3 WP-A2a: export jobs (AD-1), in memory. A job moves one step per poll, so the
+      // harness shows the running notice before the done one; nothing is rendered or written. ----
+      case 'POST /designs/:slug/export-plan': {
+        const entry = get(slug);
+        if (body.kind === 'wall') {
+          const boards = entry.design.screens.length;
+          return { browser: 'ready', artboards: boards, files: boards === 0 ? 0 : 1, pages: 0, estimateBytes: boards * 420_000, refusal: boards === 0 ? { reason: 'no-screens', message: 'This canvas has no screens yet.' } : null, skipped: { unwritten: [], missingSize: [] }, wallScale: 0.5 };
+        }
+        if (body.kind === 'pptx') {
+          const slides = fakePptxSlides(entry, body);
+          const message = entry.design.kind === 'page' ? 'Slides are made from the screens of a canvas. Export a PDF of this page instead.' : 'This canvas has no screens yet.';
+          return { browser: 'ready', artboards: slides, files: slides === 0 ? 0 : 1, pages: slides, estimateBytes: slides * 1_200_000, refusal: slides === 0 ? { reason: 'no-screens', message } : null, skipped: { unwritten: [], missingSize: [] } };
+        }
+        const artboards = fakeExportArtboards(entry, body);
+        return { browser: 'ready', artboards, files: artboards === 0 ? 0 : 1, pages: body.kind === 'pdf' ? artboards : 0, estimateBytes: artboards * 1_200_000, refusal: artboards === 0 ? { reason: 'no-screens', message: 'This canvas has no screens yet.' } : null, skipped: { unwritten: [], missingSize: [] } };
+      }
+      case 'POST /export-jobs': {
+        if (body.kind === 'capture') return fakeStartCapture(body);
+        const target = typeof body.slug === 'string' ? body.slug : '';
+        const entry = get(target);
+        if ([...exportJobs.values()].some((job) => job.view.slug === target && (job.view.state === 'queued' || job.view.state === 'running'))) throw new FakeHttpError('conflict', 'An export of this design is already running.');
+        counter += 1;
+        const total = body.kind === 'wall' ? entry.design.screens.length : Math.max(1, body.kind === 'pptx' ? fakePptxSlides(entry, body) : fakeExportArtboards(entry, body));
+        const kind = typeof body.kind === 'string' ? body.kind : 'png';
+        const view: ExportJobView = {
+          id: `j_fake${counter.toString().padStart(8, '0')}`,
+          kind: kind as ExportJobView['kind'],
+          slug: target,
+          title: entry.design.title,
+          state: 'running',
+          progress: { done: 0, total, label: `Exporting 1 of ${total}` },
+          result: null,
+          error: null,
+          started: new Date().toISOString(),
+          finished: null,
+        };
+        exportJobs.set(view.id, { view, ext: kind === 'pdf' ? 'pdf' : kind === 'pptx' ? 'pptx' : kind === 'wall' ? 'png' : total > 1 ? 'zip' : 'png' });
+        return { job: structuredClone(view) };
+      }
+      case 'GET /export-jobs':
+        return { jobs: [...exportJobs.values()].map((job) => structuredClone(job.view)) };
+      case 'GET /export-jobs/:jobId': {
+        const job = exportJobs.get(String(params.jobId));
+        if (!job) throw new FakeHttpError('not-found', 'That export is not running any more.');
+        if (job.view.kind === 'capture' && job.view.state === 'running') fakeStepCapture(job);
+        else if (job.view.state === 'running') {
+          const done = job.view.progress.done + 1;
+          const total = job.view.progress.total;
+          job.view = done >= total
+            ? { ...job.view, state: 'done', progress: { done: total, total, label: `Exported ${total} of ${total}` }, result: { path: job.view.kind === 'handoff' ? `${root}\\${job.view.slug}\\handoff` : `C:\\Users\\you\\Downloads\\${job.view.slug}${job.ext === 'zip' ? '-pictures' : job.view.kind === 'wall' ? '-wall' : ''}.${job.ext}`, bytes: total * 640_000, failed: [], notes: job.ext === 'pptx' ? ["Slides are pictures of each screen. Text isn't editable in PowerPoint."] : [] }, finished: new Date().toISOString() }
+            : { ...job.view, progress: { done, total, label: `Exporting ${done + 1} of ${total}` } };
+        }
+        return { job: structuredClone(job.view) };
+      }
+      case 'DELETE /export-jobs/:jobId': {
+        const job = exportJobs.get(String(params.jobId));
+        if (job && (job.view.state === 'queued' || job.view.state === 'running')) job.view = { ...job.view, state: 'cancelled', finished: new Date().toISOString() };
+        return { ok: true };
+      }
+      // ---- end WP-A2a ----
+      // ---- Phase 3 WP-I: handoff (AD-12, AD-13). The bundle job runs through the export jobs above; its
+      // done result names the bundle folder. Nothing is written. ----
+      case 'GET /designs/:slug/handoff':
+        return handoffView(slug);
+      case 'POST /designs/:slug/handoff/started': {
+        get(slug);
+        const { jobId, sessionId, projectDirectory, promptSent } = body;
+        const job = typeof jobId === 'string' ? exportJobs.get(jobId) : undefined;
+        if (job === undefined || job.view.slug !== slug || job.view.kind !== 'handoff' || job.view.state !== 'done') throw new FakeHttpError('not-found', "That handoff isn't there any more. Hand off again.");
+        if (typeof sessionId !== 'string' || sessionId === '' || typeof projectDirectory !== 'string' || projectDirectory === '') throw new FakeHttpError('bad-request', "That handoff request isn't one Design Chamber understands.");
+        handoffs.set(slug, { at: new Date().toISOString(), projectDirectory, sessionId, promptSent: promptSent !== false });
+        return handoffView(slug);
+      }
+      // ---- end WP-I ----
       // Phase 2 page-state seam stub: the service side is built (T8); the fake answers when its
       // controller/UI consumer lands (T11b/U5 develop against their own fakes and the visual harness).
       case 'GET /designs/:slug/page-state':
@@ -1416,6 +1771,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
     get fromFileLeft() {
       return fromFile.left;
     },
+    references,
     set fromFileLeft(value: FromFileResponse['left']) {
       fromFile.left = value;
     },

@@ -12,6 +12,11 @@
 // apart by bytes instead: a file now holding exactly what the service last wrote there is the
 // edit's echo and is dropped from the batch (`selfWrites`, Phase 2 §2.6).
 //
+// File classes (Phase 3 AD-8, `src/shared/design-files.ts`): `handoff/**` is Design Chamber's own
+// bundle and is ignored like the dot folders (not fingerprinted either); `references/**` is the
+// design's input material and reaches the hub as one `references` event, never inside `files`,
+// so it is never agent writing, a thumbnail, a version or a check.
+//
 // Loose HTML files directly in the root (agent-guidance spec §3.5) are not designs, but the
 // panel offers to import them: a root-level `*.html`/`*.htm` event schedules a root rescan, and
 // a change in the sorted list of loose names emits one `{ slug: null, kind: 'loose' }`.
@@ -48,13 +53,14 @@ import { watch as fsWatch, type FSWatcher } from 'node:fs';
 import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
+import { designFileClass } from '../shared/design-files.ts';
 import { SYSTEM_ID_PATTERN, WATCH_DEBOUNCE_MS, WATCH_POLL_MS } from '../shared/limits.ts';
 import { SYSTEMS_DIR } from '../shared/system-json.ts';
 import type { SystemChangeKind } from '../shared/types.ts';
 import type { ChangeEmit, ChangeHub, Logger, SelfWrites, SettingsStore } from './context.ts';
 import { linuxRecursiveWatch } from './folder-watch.ts';
 import { isLooseHtmlName } from './loose.ts';
-import { isAtomicTempName, isSlug } from './paths.ts';
+import { foldsCase, isAtomicTempName, isSlug } from './paths.ts';
 import { isDirectory } from './root.ts';
 import { parseImportedFrom } from './store.ts';
 
@@ -137,8 +143,10 @@ export const takeFingerprint = async (dir: string, budget: number = FINGERPRINT_
   // Every top-level file and folder is keyed first and outside the walk budget, so the cheap form
   // (`nested` false) and the full one always agree on them. If the walk's budget gated these keys,
   // a design past the cap would flip `fonts/` in and out between the two forms and read as changed.
+  // `handoff/` is Design Chamber's own bundle (AD-8): not keyed, so its pictures never use the budget.
+  const caseFolds = foldsCase();
   const top = (await readdir(dir, { withFileTypes: true }).catch(() => []))
-    .filter((entry) => !entry.name.startsWith('.') && entry.name !== 'screens' && !isAtomicTempName(entry.name))
+    .filter((entry) => !entry.name.startsWith('.') && entry.name !== 'screens' && !isAtomicTempName(entry.name) && designFileClass(entry.name, caseFolds) !== 'handoff')
     .sort(byName);
   for (const entry of top) {
     if (!entry.isFile() || fingerprint.has(entry.name)) continue;
@@ -218,6 +226,22 @@ export const sweepSlice = (sorted: readonly string[], cursor: number, count: num
   const slice: string[] = [];
   for (let i = 0; i < take; i += 1) slice.push(sorted[(start + i) % size] ?? '');
   return { slice, next: (start + take) % size };
+};
+
+/**
+ * Take the non-design keys out of one design's batch (AD-8): `references/**` leaves it and answers
+ * true (a `references` change: never agent writing, a thumbnail, a version or a check), `handoff/**`
+ * leaves it silently (Design Chamber's own bundle). Folder keys (`references/`) and walk markers
+ * (`references/…`) classify by their first segment like files do.
+ */
+export const takeReferences = (files: Set<string>, caseFolds: boolean = foldsCase()): boolean => {
+  let found = false;
+  for (const key of [...files]) {
+    const fileClass = designFileClass(key, caseFolds);
+    if (fileClass === 'references') found = true;
+    if (fileClass === 'references' || fileClass === 'handoff') files.delete(key);
+  }
+  return found;
 };
 
 const diffFingerprints = (previous: Fingerprint, next: Fingerprint): string[] => {
@@ -474,12 +498,14 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     // name is reported with it, because the fingerprint just moved past it and the poll backstop
     // would never see it again (a design.json left unreconciled, a design stuck provisional).
     if (previous !== undefined) for (const key of diffFingerprints(previous, next)) files.add(key);
+    const hasReferences = takeReferences(files);
     await dropEchoes(slug, dir, files);
     const hasDesignJson = files.delete('design.json');
     const hasChecks = files.delete(CHECK_REPORT);
     const rest = [...files].sort();
     if (hasDesignJson) hub.emit({ slug, kind: 'design' });
     if (rest.length > 0) hub.emit({ slug, kind: 'files', files: rest });
+    if (hasReferences) hub.emit({ slug, kind: 'references' });
     if (hasChecks) hub.emit({ slug, kind: 'checks' });
   };
 
@@ -559,6 +585,8 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     if (rest.some((segment) => segment.startsWith('.'))) return;
     // An older build's undotted temp name (`index.html.2bba59ef828e.tmp`) is service-owned too.
     if (isAtomicTempName(segments[segments.length - 1] ?? '')) return;
+    // `handoff/` is Design Chamber's own bundle (AD-8): ignored, as the dot folders are.
+    if (rest.length > 0 && designFileClass(rest.join('/'), foldsCase()) === 'handoff') return;
     schedule(first, rest.length > 0 ? [rest.join('/')] : []);
   };
 

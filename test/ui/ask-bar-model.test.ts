@@ -83,9 +83,9 @@ describe('askSendState', () => {
     assert.equal(askSendState({ ...idle, text: 'a'.repeat(ASK_TEXT_MAX) }).enabled, true);
     const one = askSendState({ ...idle, text: 'a'.repeat(ASK_TEXT_MAX + 1) });
     assert.equal(one.enabled, false);
-    assert.equal(one.reason, "That's 1 character over the limit. Shorten it to send.");
+    assert.equal(one.reason, "That’s 1 character over the limit. Shorten it to send.");
     const many = askSendState({ ...idle, text: 'a'.repeat(ASK_TEXT_MAX + 250) });
-    assert.equal(many.reason, "That's 250 characters over the limit. Shorten it to send.");
+    assert.equal(many.reason, "That’s 250 characters over the limit. Shorten it to send.");
   });
 
   test('the length that counts is the trimmed one, like the service', () => {
@@ -161,5 +161,5 @@ describe('copy', () => {
 });
 
 test('failure text keeps the reason and says the message is still there', () => {
-  assert.equal(askFailureText('The local service did not answer. '), "Couldn't send. The local service did not answer. Your message is still here.");
+  assert.equal(askFailureText('The local service did not answer. '), "Couldn’t send. The local service did not answer. Your message is still here.");
 });

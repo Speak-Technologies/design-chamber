@@ -368,8 +368,8 @@ test('scopeLabel names the scope for a sentence', () => {
 test('folderNameProblem: the same rules and sentences as the service, before the request', () => {
   assert.equal(folderNameProblem('Launch', folders), null);
   assert.equal(folderNameProblem('   ', folders), 'Give the folder a name.');
-  assert.equal(folderNameProblem('a\tb', folders), "A folder name can't contain line breaks or tabs.");
-  assert.equal(folderNameProblem('a\nb', folders), "A folder name can't contain line breaks or tabs.");
+  assert.equal(folderNameProblem('a\tb', folders), "A folder name can’t contain line breaks or tabs.");
+  assert.equal(folderNameProblem('a\nb', folders), "A folder name can’t contain line breaks or tabs.");
   assert.equal(folderNameProblem('x'.repeat(40), folders), null);
   assert.equal(folderNameProblem('x'.repeat(41), folders), 'Keep the folder name to 40 characters or fewer.');
   assert.equal(folderNameProblem('q4 LAUNCH', folders), 'You already have a folder called Q4 launch.');

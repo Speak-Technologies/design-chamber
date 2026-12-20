@@ -11,10 +11,12 @@ import path from 'node:path';
 
 import type { ChecksResponse, ChecksRunResponse } from '../../shared/api.ts';
 import { countFindings, parseCheckReportText, sortFindings, withMessage } from '../../shared/checks.ts';
+import { touchesDesign } from '../../shared/design-files.ts';
 import { CHECK_FILE_MAX_BYTES, CHECK_STATIC_BUDGET_MS } from '../../shared/limits.ts';
 import type { CheckFinding, CheckReport, DesignJson, Viewport } from '../../shared/types.ts';
 import type { ServiceContext } from '../context.ts';
 import { ApiError } from '../http.ts';
+import { foldsCase } from '../paths.ts';
 import { resolveBrowser, type BrowserResolution } from '../chrome.ts';
 import { CheckInterrupted, runCheck } from './engine.ts';
 import { runStaticChecks, type StaticRun } from './static.ts';
@@ -88,6 +90,8 @@ export const createChecksService = (ctx: ServiceContext, deps: ChecksDeps = {}):
       return;
     }
     if (event.slug === null) return;
+    // A `files` change of only references or the handoff bundle plans no new check (AD-8).
+    if (event.kind === 'files' && !touchesDesign(event.files, foldsCase())) return;
     if (event.kind === 'added' || event.kind === 'removed' || event.kind === 'design' || event.kind === 'files') memos.delete(event.slug);
   });
   ctx.onDispose(() => {

@@ -60,6 +60,29 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
   /** A finger dragging a page in Edit mode, where the frame takes no input of its own. */
   let scrolling: { id: number; last: Point; board: Board } | null = null;
 
+  /**
+   * The camera follows the wall's top edge while it eases (a notice above the wall), so the boards hold still on screen. A
+   * point remembered from an earlier event is in the surface's own coordinates: once the edge has moved under it, it is
+   * moved the same way, or a held drag would pan by the edge's travel and a pinch would slide with it.
+   */
+  let followedY = camera.followedY();
+  const keepRemembered = (): void => {
+    camera.followSurface();
+    const dy = camera.followedY() - followedY;
+    if (dy === 0) return;
+    followedY += dy;
+    const moved = (point: Point): Point => ({ x: point.x, y: point.y - dy });
+    if (panning) panning = { ...panning, last: moved(panning.last) };
+    if (downAt) downAt = { ...downAt, point: moved(downAt.point) };
+    if (scrolling) scrolling = { ...scrolling, last: moved(scrolling.last) };
+    for (const [id, point] of touches) touches.set(id, moved(point));
+  };
+  /** A pointer or wheel point on the surface, read after the camera has caught up with an easing top edge (see `followSurface`). */
+  const local = (event: { clientX: number; clientY: number }): Point => {
+    keepRemembered();
+    return ctx.local(event);
+  };
+
   const touchPair = (): TouchPair | null => {
     const [first, second] = touches.values();
     return first && second ? [first, second] : null;
@@ -109,7 +132,15 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
     }
   };
 
+  /** P starts Present (Phase 3 AD-10) where the view offers it; never on the stage itself. */
+  const presentKey = (key: string): boolean => {
+    if ((key !== 'p' && key !== 'P') || ctx.present || !ctx.options.onPresentKey) return false;
+    ctx.options.onPresentKey();
+    return true;
+  };
+
   const shortcut = (key: string, shift: boolean): boolean => {
+    if (presentKey(key)) return true;
     const action = shortcutAction({ key, shift, pageMode });
     if (!action) return false;
     const used = run(action);
@@ -145,6 +176,10 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
       if (undo?.type === 'undo-edit' && run(undo)) event.preventDefault();
       return;
     }
+    if (presentKey(event.key)) {
+      event.preventDefault();
+      return;
+    }
     if (pageMode) {
       if (pageKey(event)) event.preventDefault();
       return;
@@ -167,7 +202,7 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
     surface,
     'wheel',
     (event) => {
-      const at = ctx.local(event);
+      const at = local(event);
       const board = boards.at(at);
       const route = wheelRoute({
         pageMode,
@@ -203,7 +238,7 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
       if (ctx.editing || (event.target instanceof Element && event.target.closest('.dc-pop, .dc-seltoolbar, .dc-editor'))) return;
       // A screen is being dragged by its label: another finger changes nothing.
       if (deps.reorder.active()) return;
-      const at = ctx.local(event);
+      const at = local(event);
       touches.set(event.pointerId, at);
       if (touches.size < 2) {
         // A pin keeps its press to itself, so a swipe that starts on one would move nothing; remember it here.
@@ -229,14 +264,14 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
     if (pinching && event.pointerType === 'touch') return;
     // The "+ Screen" board is a button on the wall: a press is a click, and a drag that starts on it pans like any empty wall.
     if (event.target instanceof Element && event.target.closest('.dc-ghost-add')) {
-      if (event.button === 0 && !ctx.readOnly()) downAt = { point: ctx.local(event), board: null };
+      if (event.button === 0 && !ctx.readOnly()) downAt = { point: local(event), board: null };
       return;
     }
     if (event.target instanceof Element && event.target.closest('.dc-pop, .dc-label, .dc-pin, .dc-seltoolbar, .dc-editor')) return;
     // The text editor is open: it handles a press outside itself (click-away), the wall does nothing.
     if (ctx.editing) return;
     surface.focus({ preventScroll: true });
-    const at = ctx.local(event);
+    const at = local(event);
     const board = boards.at(at);
     const action = pointerDownAction({ pageMode, button: event.button, spaceDown, panTool, onBoard: board !== null, mode: ctx.mode, readOnly: ctx.readOnly() });
     if (action === 'ignore') return;
@@ -256,7 +291,7 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
       hit.clearHover();
       return;
     }
-    const at = ctx.local(event);
+    const at = local(event);
     const touch = event.pointerType === 'touch';
     if (touch && touches.has(event.pointerId)) {
       const before = touchPair();
@@ -330,6 +365,7 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
       delete surface.dataset.panning;
       return;
     }
+    keepRemembered();
     const press = downAt;
     downAt = null;
     if (press && press.board && !press.pin && event.type === 'pointerup' && ctx.mode === 'edit' && !ctx.readOnly()) {
@@ -347,7 +383,7 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
   scope.listen<MouseEvent>(surface, 'dblclick', (event) => {
     if (ctx.mode !== 'edit' || ctx.readOnly() || ctx.editing) return;
     if (event.target instanceof Element && event.target.closest('.dc-pop, .dc-label, .dc-pin, .dc-seltoolbar, .dc-editor')) return;
-    const at = ctx.local(event);
+    const at = local(event);
     const board = boards.at(at);
     if (board) hit.requestHit(board, screenToFrame(camera.get(), board.art.rect, at), 'edit');
   });

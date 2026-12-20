@@ -50,7 +50,7 @@ const planOf = (screens: readonly Screen[], chosen: Record<string, string> = {})
 
 // ---- the rows ----
 
-test('a marked screen is part of its original\'s row, the original comes first, members in letter order', () => {
+test('a marked screen is part of its original’s row, the original comes first, members in letter order', () => {
   const plan = planOf([home, pricing, pricingC, pricingA, checkout]);
   const row = plan.rows.get('pricing');
   assert.ok(row);
@@ -78,13 +78,13 @@ test('wallRows puts a direction row where its original is and gives a member no 
   assert.equal(second.viewport.id, 'laptop');
 });
 
-test('the row shows the first of the original\'s viewports, or the one the user chose', () => {
+test('the row shows the first of the original’s viewports, or the one the user chose', () => {
   assert.equal(planOf(LIST).rows.get('pricing')?.viewport.id, 'laptop');
   assert.equal(planOf(LIST, { pricing: 'phone' }).rows.get('pricing')?.viewport.id, 'phone');
   assert.equal(planOf(LIST, { pricing: 'tv' }).rows.get('pricing')?.viewport.id, 'laptop', 'an unknown id shows the first');
 });
 
-test('Show at offers the original\'s own viewports; a choice it does not have shows the first', () => {
+test('Show at offers the original’s own viewports; a choice it does not have shows the first', () => {
   const phoneOnly = screen('pricing', { viewports: ['phone'] });
   assert.deepEqual(rowViewports(phoneOnly, VIEWPORTS).map((one) => one.id), ['phone']);
   assert.deepEqual(rowViewports(screen('x', { viewports: ['gone'] }), VIEWPORTS).map((one) => one.id), ['laptop', 'phone'], 'a subset that matches nothing falls back to all');
@@ -105,12 +105,12 @@ test('the row title counts the directions and says one in the singular', () => {
   assert.equal(rowTitle('Pricing', 1), 'Pricing · 1 direction');
 });
 
-test('Current carries its viewport, a direction its letter and the agent\'s short name', () => {
+test('Current carries its viewport, a direction its letter and the agent’s short name', () => {
   assert.deepEqual(boardLabel(pricing, LAPTOP), { name: 'Current', detail: 'Laptop 1280×800', full: 'Current · Laptop 1280×800' });
   assert.deepEqual(boardLabel(pricingB, LAPTOP), { name: 'B', detail: 'Editorial', full: 'B · Editorial' });
 });
 
-test('the Keep button\'s accessible name starts with its visible words', () => {
+test('the Keep button’s accessible name starts with its visible words', () => {
   assert.equal(keepLabel(pricing, 'Pricing'), 'Keep this one: the current Pricing');
   assert.equal(keepLabel(pricingA, 'Pricing'), 'Keep this one: direction A, Bold');
 });
@@ -181,7 +181,7 @@ test('the Keep request names the original and every direction with the file the 
   });
 });
 
-test('a direction missing from the wall\'s file list is named with a null stamp, never left out', () => {
+test('a direction missing from the wall’s file list is named with a null stamp, never left out', () => {
   const row = planOf(LIST).rows.get('pricing');
   assert.ok(row);
   const request = keepRequest({ stamp: 's', row, keep: 'pricing', files: { pricing: { exists: true, size: 1, mtime: null } } });
@@ -189,7 +189,7 @@ test('a direction missing from the wall\'s file list is named with a null stamp,
   assert.equal(request.files[1]?.file, null);
 });
 
-test('the notice reads as one sentence from the service\'s label and detail', () => {
+test('the notice reads as one sentence from the service’s label and detail', () => {
   assert.deepEqual(keptNotice({ id: 'e1', label: 'Kept B for "Pricing"', detail: 'The others are in the trash.', undoable: true }), { id: 'e1', label: 'Kept B for "Pricing". The others are in the trash.', undoable: true });
   assert.equal(keptNotice({ id: 'e2', label: 'Kept the current "Pricing"', undoable: false }).label, 'Kept the current "Pricing"');
 });
@@ -216,7 +216,7 @@ test('without a direction row the layout is returned as it is', () => {
   assert.equal(spaced.heads.size, 0);
 });
 
-test('a row\'s header gets room above it, and the rows below it move down by that room', () => {
+test('a row’s header gets room above it, and the rows below it move down by that room', () => {
   const { placed, spaced } = laidOut(LIST);
   const before = (id: string) => placed.artboards.find((cell) => cell.screen === id && cell.viewport.id === 'laptop');
   const after = (id: string) => spaced.layout.artboards.find((cell) => cell.screen === id && cell.viewport.id === 'laptop');
@@ -229,7 +229,7 @@ test('a row\'s header gets room above it, and the rows below it move down by tha
   assert.equal(head.y + head.height, after('pricing')?.label.y, 'the header strip ends where the first label begins');
 });
 
-test('on the page the cells share one line; in the rail\'s grid the second line gets room of its own', () => {
+test('on the page the cells share one line; in the rail’s grid the second line gets room of its own', () => {
   const page = laidOut(LIST).spaced.layout.artboards.filter((cell) => cell.screen?.startsWith('pricing') && cell.viewport.id === 'laptop');
   assert.equal(new Set(page.map((cell) => cell.frame.y)).size, 1);
   const rail = laidOut(LIST, 2);
@@ -248,7 +248,7 @@ test('the bounds include the header, so Fit shows it', () => {
   assert.ok(spaced.layout.bounds.y + spaced.layout.bounds.height >= head.y + head.height);
 });
 
-test('a direction row first on the wall puts its header above the wall\'s top', () => {
+test('a direction row first on the wall puts its header above the wall’s top', () => {
   const screens = [pricing, pricingA];
   const { spaced } = laidOut(screens);
   assert.equal(spaced.heads.get('pricing')?.y, 0);
@@ -315,7 +315,7 @@ const cart = step('cart', 'Checkout');
 const ship = step('ship', 'Checkout');
 const pay = step('pay', 'Checkout');
 
-test('wallRows draws a flow in its first step\'s place, one row for all its steps', () => {
+test('wallRows draws a flow in its first step’s place, one row for all its steps', () => {
   const list = [home, cart, ship, pay, checkout];
   const rows = wallRows(list, planWall(list, VIEWPORTS, NO_CHOICES));
   assert.equal(rows.length, 3);
@@ -365,7 +365,7 @@ test('a flow row gets a header above its first step, and the rows below it move 
   assert.equal(spaced.heads.has('ship'), false, 'a later step has no header of its own');
 });
 
-test('a direction row whose original is a paused step gets the paused line\'s room on top of its header', () => {
+test('a direction row whose original is a paused step gets the paused line’s room on top of its header', () => {
   const list = [cart, ship, member('ship-a', 'ship', 'A', 'Bold'), pay];
   const plan = planWall(list, VIEWPORTS, NO_CHOICES);
   const placed = layoutWall(wallRows(list, plan), VIEWPORTS);
@@ -376,12 +376,12 @@ test('a direction row whose original is a paused step gets the paused line\'s ro
   assert.equal(payAfter?.frame.y, (payBefore?.frame.y ?? 0) + DIRECTION_HEAD_ROOM + PAUSED_LINE_ROOM);
 });
 
-test('headRoomFor keeps the base room without a flow, whatever the wall\'s width', () => {
+test('headRoomFor keeps the base room without a flow, whatever the wall’s width', () => {
   assert.equal(headRoomFor({ base: DIRECTION_HEAD_ROOM, compact: false, wallWidth: 40_000, hasLongRows: false }), DIRECTION_HEAD_ROOM);
   assert.equal(headRoomFor({ base: DIRECTION_HEAD_ROOM_RAIL, compact: true, wallWidth: 40_000, hasLongRows: false }), DIRECTION_HEAD_ROOM_RAIL);
 });
 
-test('headRoomFor grows with a flow wall\'s width so the header keeps its screen px at Fit', () => {
+test('headRoomFor grows with a flow wall’s width so the header keeps its screen px at Fit', () => {
   // A 12-step laptop flow on the page: 12 × 1280 + 11 × 96 = 16,416 px wide; Fit gives about 1200 / 16416 of that.
   const page = headRoomFor({ base: DIRECTION_HEAD_ROOM, compact: false, wallWidth: 16_416, hasLongRows: true });
   assert.equal(page, Math.ceil((70 * 16_416) / 1200));
@@ -414,7 +414,7 @@ const homeA = inRow('home-a', 'Home');
 const homeB = inRow('home-b', 'Home');
 const homeC = inRow('home-c', 'Home');
 
-test('wallRows draws a row group in its first member\'s place, one row for all its members, with its columns', () => {
+test('wallRows draws a row group in its first member’s place, one row for all its members, with its columns', () => {
   const list = [pricing, homeA, homeB, homeC, checkout];
   const rows = wallRows(list, planWall(list, VIEWPORTS, NO_CHOICES));
   assert.equal(rows.length, 3);
@@ -474,7 +474,7 @@ test('a row group on the rail wraps 2 per line, and its second line gets the lin
   assert.equal(after('checkout')?.frame.y, (before('checkout')?.frame.y ?? 0) + DIRECTION_HEAD_ROOM_RAIL + DIRECTION_LINE_ROOM);
 });
 
-test('a direction row whose original is a member of a paused row gets the paused line\'s room on top of its header', () => {
+test('a direction row whose original is a member of a paused row gets the paused line’s room on top of its header', () => {
   const list = [homeA, homeB, member('home-b-a', 'home-b', 'A', 'Bold'), homeC];
   const plan = planWall(list, VIEWPORTS, NO_CHOICES);
   assert.equal(plan.rowGroups.rows.size, 0, 'the row is paused');
@@ -482,7 +482,7 @@ test('a direction row whose original is a member of a paused row gets the paused
   const placed = layoutWall(wallRows(list, plan), VIEWPORTS);
   const spaced = spaceGroupRows(placed, plan, DIRECTION_HEAD_ROOM, DIRECTION_LINE_ROOM, PAUSED_LINE_ROOM);
   assert.equal(spaced.heads.get('home-b')?.height, DIRECTION_HEAD_ROOM + PAUSED_LINE_ROOM);
-  assert.equal(spaced.heads.has('home-a'), false, 'a paused row\'s other members are plain rows');
+  assert.equal(spaced.heads.has('home-a'), false, 'a paused row’s other members are plain rows');
 });
 
 test('without a row group the spacing is what it was', () => {

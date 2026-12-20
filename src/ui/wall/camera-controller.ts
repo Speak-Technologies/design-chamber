@@ -5,7 +5,8 @@
 
 import { DEFAULT_CAMERA, fitArea, fitBox, focusArtboard, zoomAt, type Camera } from '../../guest/camera.ts';
 import { debounce } from '../components/dom.ts';
-import { PAGE_GUTTER, PAGE_GUTTER_COMPACT, pageCamera } from '../model/wall-model.ts';
+import { PRESENT_GUTTER, PRESENT_GUTTER_COMPACT, presentCamera } from '../model/present-model.ts';
+import { cameraAfterResize, surfaceChange, PAGE_GUTTER, PAGE_GUTTER_COMPACT, pageCamera, type SurfaceBox } from '../model/wall-model.ts';
 import type { Late, WallContext } from './wall-context.ts';
 import type { Board, Rect } from './wall-types.ts';
 
@@ -46,6 +47,17 @@ export type CameraController = {
   /** Centre an artboard in the wall. */
   focusBoard: (board: Board) => void;
   coveredInsets: () => CoveredInsets;
+  /**
+   * Catch the camera up with where the wall's top edge is right now, before a pointer or wheel point is read off the
+   * surface. While the edge eases (a notice above the wall), the browser can measure it a little further on than the frame
+   * the camera last followed; without this a zoom would turn about a point a few px off the pointer.
+   */
+  followSurface: () => void;
+  /**
+   * How far down, in px and in total, the camera has followed the wall's top edge. A point remembered in the surface's own
+   * coordinates (where a drag was last) is that much lower on the surface's scale once the edge has moved under it.
+   */
+  followedY: () => number;
   /** Page presentation: the frame box and camera for the stage size, minus what covers it. */
   pageGeometry: () => ReturnType<typeof pageCamera>;
   dispose: () => void;
@@ -67,6 +79,9 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
 
   const pageGeometry = (): ReturnType<typeof pageCamera> => {
     const insets = coveredInsets();
+    // The stage fits the whole screen both ways (AD-10); a viewport the design lost keeps the last layout's room until Present moves on.
+    const shown = ctx.present ? ctx.pageViewport() : null;
+    if (shown) return presentCamera({ stageW: ctx.surfaceSize.w - insets.right, stageH: ctx.surfaceSize.h - insets.bottom, viewport: shown, gutter: options.compact ? PRESENT_GUTTER_COMPACT : PRESENT_GUTTER });
     return pageCamera({ stageW: ctx.surfaceSize.w - insets.right, stageH: ctx.surfaceSize.h - insets.bottom, frameW: ctx.pageViewport()?.width ?? null, gutter: pageGutter });
   };
 
@@ -126,7 +141,12 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
   const layoutPageSoon = debounce(() => {
     if (!ctx.disposed) layoutPage();
   }, PAGE_RELAYOUT_MS);
-  const observer = new ResizeObserver(() => {
+  /** The last real size the wall had (and where its top was), for telling a height-only change from a new width. */
+  let lastBox: SurfaceBox | null = null;
+  /** The exact bottom edge with `lastBox`: an edge easing above the wall moves the top only. */
+  let lastBottom = 0;
+  let followedY = 0;
+  const follow = (): void => {
     const rect = ctx.surfaceRect();
     ctx.surfaceSize = { w: Math.round(rect.width), h: Math.round(rect.height) };
     if (ctx.surfaceSize.w === 0 || ctx.surfaceSize.h === 0) return;
@@ -138,9 +158,15 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
       }
       return;
     }
-    if (!userMoved) camera = fitView();
+    // The exact top, not rounded: an eased edge moves by fractions of a pixel each frame and the view follows it to the fraction.
+    const box: SurfaceBox = { w: ctx.surfaceSize.w, h: ctx.surfaceSize.h, top: rect.top };
+    if (surfaceChange(lastBox, box) === 'height') followedY += box.top - (lastBox?.top ?? box.top);
+    camera = { ...camera, ...cameraAfterResize({ camera, userMoved, before: lastBox, after: box, fit: fitView }) };
+    lastBox = box;
+    lastBottom = rect.bottom;
     apply();
-  });
+  };
+  const observer = new ResizeObserver(follow);
   observer.observe(ctx.surface);
   ctx.scope.add(() => observer.disconnect());
 
@@ -165,6 +191,13 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
     zoomReset: () => set(zoomAt(camera, 1, centre()), true),
     focusBoard: (board) => set(focusArtboard(board.art.cell, ctx.size(), { padding: options.compact ? 12 : 64 }), true),
     coveredInsets,
+    followSurface: () => {
+      if (pageMode || lastBox === null) return;
+      const rect = ctx.surfaceRect();
+      // Only the top edge moving with the bottom where it was (the edge easing); anything else waits for the resize observer.
+      if (rect.top !== lastBox.top && Math.abs(rect.bottom - lastBottom) < 0.5 && Math.round(rect.width) === lastBox.w) follow();
+    },
+    followedY: () => followedY,
     pageGeometry,
     dispose: () => clearTimeout(settleTimer),
   };

@@ -7,7 +7,8 @@
 import type { VersionHistoryState } from '../shared/api.ts';
 import { SHA256_PATTERN, VERSION_ID_PATTERN, VERSION_INDEX_VERSION } from '../shared/limits.ts';
 import type { VersionEntry, VersionIndex } from '../shared/types.ts';
-import { isAtomicTempName } from './paths.ts';
+import { designFileClass, isDesignFile } from '../shared/design-files.ts';
+import { foldsCase } from './paths.ts';
 
 export const VERSIONS_DIR = '.versions';
 export const CHAMBER_DIR = '.chamber';
@@ -26,19 +27,27 @@ export const isMacMetadata = (base: string): boolean => base === '.DS_Store' || 
 
 /**
  * What a stored version may name: everything but `.versions/**`, `.chamber/**`, `.thumb.png` (and
- * its atomic-write temporaries) and the service's own `<name>.<hex>.tmp` files. Wider than
- * `isTracked` on purpose: a version saved before macOS litter was left out may list a
- * `.DS_Store`, and that entry must still read as whole instead of being dropped as damaged.
+ * its atomic-write temporaries) and the service's own `<name>.<hex>.tmp` files (the `service` class
+ * of `designFileClass`). Wider than `isTracked` on purpose: a version saved before macOS litter was
+ * left out may list a `.DS_Store`, and a version saved before Phase 3 may list `references/` or
+ * `handoff/` files; those entries must still read as whole instead of being dropped as damaged.
  */
-const isStorable = (rel: string): boolean => {
-  const segments = rel.split('/');
-  if (segments[0] === VERSIONS_DIR || segments[0] === CHAMBER_DIR) return false;
-  const base = segments[segments.length - 1] ?? '';
-  return base !== '.thumb.png' && !base.startsWith('.thumb.') && !isAtomicTempName(base);
-};
+const isStorable = (rel: string): boolean => designFileClass(rel, false) !== 'service';
 
-/** The files versions and exports carry: every storable file except macOS litter (`isMacMetadata`). */
-export const isTracked = (rel: string): boolean => isStorable(rel) && !isMacMetadata(rel.slice(rel.lastIndexOf('/') + 1));
+/**
+ * Whether a file a stored version lists is written back by a restore: only the design's own files
+ * (Phase 3 AD-8). A pre-Phase-3 version that listed `references/` or `handoff/` files restores
+ * without them, so a restore never writes into either folder.
+ */
+export const isRestorable = (rel: string, caseFolds: boolean): boolean => isDesignFile(rel, caseFolds);
+
+/**
+ * The files versions and exports carry: the design's own files (`designFileClass` is `design`, so
+ * never `references/**` or `handoff/**`, AD-8) except macOS litter (`isMacMetadata`).
+ * `caseFolds` defaults to this platform's rule.
+ */
+export const isTracked = (rel: string, caseFolds: boolean = foldsCase()): boolean =>
+  isDesignFile(rel, caseFolds) && !isMacMetadata(rel.slice(rel.lastIndexOf('/') + 1));
 
 /**
  * The current files a restore deletes: those the version does not list. On a case-folding

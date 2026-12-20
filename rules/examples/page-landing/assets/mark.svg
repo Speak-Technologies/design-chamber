@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <style>
+    .disc { fill: #9e3f1f; }
+    .cut { fill: #fbf6f3; }
+    @media (prefers-color-scheme: dark) {
+      .disc { fill: #ee8f6b; }
+      .cut { fill: #1a1411; }
+    }
+  </style>
+  <rect class="disc" x="2" y="2" width="28" height="28" rx="8"/>
+  <path class="cut" d="M12 8h8v2.5c0 1.4-.6 2.3-1.4 3.2 1.9 1.4 3.4 3.4 3.4 6.3 0 3.5-2.4 5.5-6 5.5s-6-2-6-5.5c0-2.9 1.5-4.9 3.4-6.3C12.6 12.8 12 11.9 12 10.5Z"/>
+</svg>

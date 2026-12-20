@@ -63,7 +63,7 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     if (slug) list.focusRow(slug);
   };
 
-  const showViewer = (slug: string, options: { startIn?: 'view' | 'comment' }): void => {
+  const showViewer = (slug: string, options: { startIn?: 'view' | 'comment' | 'present' }): void => {
     viewer?.handle.dispose();
     // A chip click or an open request lands here while the systems list is up: it gives way to the design.
     systemPage?.handle.dispose();
@@ -88,10 +88,14 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     });
   };
 
-  /** `startIn: 'comment'` comes with an open request (Work Status, a chat block); it also reaches a design that is already open. */
-  const openViewer = (slug: string, options: { startIn?: 'view' | 'comment' } = {}): void => {
+  /**
+   * `startIn: 'comment'` or `'present'` comes with an open request (Work Status, a chat block); it also reaches a design
+   * that is already open.
+   */
+  const openViewer = (slug: string, options: { startIn?: 'view' | 'comment' | 'present' } = {}): void => {
     if (viewer?.slug === slug) {
       if (options.startIn === 'comment') viewer.handle.startComment();
+      else if (options.startIn === 'present') viewer.handle.startPresent();
       return;
     }
     // Another design replaces the open one: the same question as going back.
@@ -242,7 +246,8 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
   if (phonePage) return;
   flows.watchOpenRequests(
     (listener) => feed.subscribe(listener),
-    (target) => openViewer(target.slug, { startIn: target.intent }),
+    // `present` (Phase 3 B15-1) opens the design and starts Present on the rail.
+    (target) => openViewer(target.slug, { startIn: target.intent ?? 'view' }),
     (target) => openSystem(target.system, target.target),
   );
 };

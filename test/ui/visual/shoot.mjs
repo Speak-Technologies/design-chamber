@@ -74,6 +74,7 @@ const frameJs = async (entry) => (await build({ ...browser, entryPoints: [entry]
 const frames = {
   '/status/main.js': await frameJs(path.join(root, 'src', 'ui', 'status', 'main.ts')),
   '/blocks/main.js': await frameJs(path.join(root, 'src', 'ui', 'blocks', 'main.ts')),
+  '/attach/main.js': await frameJs(path.join(root, 'src', 'ui', 'attach', 'main.ts')),
   '/probe/main.js': await frameJs(path.join(here, 'probe-frame.ts')),
 };
 
@@ -136,16 +137,20 @@ const server = createServer((request, response) => {
   }
   if (url.pathname === '/host.html') file = path.join(here, 'host.html');
   else if (url.pathname === '/probe/index.html') file = path.join(here, 'probe.html');
-  else if (/^\/(panel|status|blocks)\//.test(url.pathname)) file = path.join(root, 'dist', url.pathname);
+  else if (/^\/(panel|status|blocks|attach)\//.test(url.pathname)) file = path.join(root, 'dist', url.pathname);
   else {
     response.writeHead(404).end();
     return;
   }
+  // Read first: a missing file answers 404 instead of throwing after the 200 headers went out (which crashed the run).
+  let body;
   try {
-    response.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' }).end(readFileSync(file));
+    body = readFileSync(file);
   } catch {
     response.writeHead(404).end();
+    return;
   }
+  response.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' }).end(body);
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -568,7 +573,7 @@ const pageScenario = async (width, theme) => {
   await p.shot(`${tag}-10-artifact`);
   await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Export' });
   await p.shot(`${tag}-11-artifact-export-menu`);
-  await menuItem(p, 'Download ZIP');
+  await menuItem(p, 'Export ZIP');
   await p.waitFor('return !!doc.querySelector(".dc-notices .oc-sdk-banner")', 'export notice');
   await checkSoon(async () => (await p.host('JSON.stringify(window.__host.toasts.map((t) => t.message))')).includes('Saved to'), `${tag}: export toast with the saved path`);
   await p.shot(`${tag}-12-artifact-exported`);

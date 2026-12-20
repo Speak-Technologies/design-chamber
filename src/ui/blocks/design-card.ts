@@ -85,6 +85,8 @@ export const mountDesignCard = (root: HTMLElement, ctx: BlockContext, slug: stri
 
     const openSlot = h('span', { class: 'dcb-action' });
     const commentSlot = commentOffered(ctx.device(), ctx.panelOnPhone) ? h('span', { class: 'dcb-action' }) : null;
+    // B15-1: Present opens the rail with Present already running (a page design presents as one stage).
+    const presentSlot = h('span', { class: 'dcb-action' });
     const article = h(
       'article',
       { class: 'dcb-block dcb-card', 'data-state': 'ready', 'aria-labelledby': titleId },
@@ -95,20 +97,20 @@ export const mountDesignCard = (root: HTMLElement, ctx: BlockContext, slug: stri
         h('div', { class: 'dcb-card-head' }, h('h2', { class: 'dcb-card-title', id: titleId, title: read.detail.design.title }, view.title), h('span', { class: 'dcb-kind' }, view.kindLabel)),
         h('p', { class: 'dcb-card-line' }, view.detailLine),
         view.badge ? badgeSlot : null,
-        h('div', { class: 'dcb-actions' }, openSlot, commentSlot),
+        h('div', { class: 'dcb-actions' }, openSlot, commentSlot, presentSlot),
       ),
     );
     root.append(article);
 
     let busy = false;
-    const buttons: { open: ButtonHandle | null; comment: ButtonHandle | null } = { open: null, comment: null };
+    const buttons: Record<OpenIntent, ButtonHandle | null> = { view: null, comment: null, present: null };
     const open = async (intent: OpenIntent): Promise<void> => {
       if (busy || disposed) return;
       busy = true;
-      const mine = intent === 'view' ? buttons.open : buttons.comment;
-      const other = intent === 'view' ? buttons.comment : buttons.open;
+      const mine = buttons[intent];
+      const others = (Object.keys(buttons) as OpenIntent[]).filter((key) => key !== intent).map((key) => buttons[key]);
       mine?.update({ loading: true });
-      other?.update({ disabled: true });
+      for (const other of others) other?.update({ disabled: true });
       try {
         const outcome = await openInRail({ client: ctx.client, host: ctx.host }, slug, intent);
         if (outcome === 'gone') {
@@ -121,14 +123,16 @@ export const mountDesignCard = (root: HTMLElement, ctx: BlockContext, slug: stri
       } finally {
         busy = false;
         mine?.update({ loading: false });
-        other?.update({ disabled: false });
+        for (const other of others) other?.update({ disabled: false });
       }
     };
-    buttons.open = mountButton(openSlot, { label: 'Open', variant: 'default', size: 'sm', onClick: () => void open('view') });
+    buttons.view = mountButton(openSlot, { label: 'Open', variant: 'default', size: 'sm', onClick: () => void open('view') });
     if (commentSlot) buttons.comment = mountButton(commentSlot, { label: 'Comment', variant: 'outline', size: 'sm', onClick: () => void open('comment') });
+    buttons.present = mountButton(presentSlot, { label: 'Present', variant: 'outline', size: 'sm', onClick: () => void open('present') });
     openSlot.querySelector('button')?.setAttribute('data-emphasis', 'primary');
     openSlot.querySelector('button')?.setAttribute('aria-describedby', titleId);
     commentSlot?.querySelector('button')?.setAttribute('aria-describedby', titleId);
+    presentSlot.querySelector('button')?.setAttribute('aria-describedby', titleId);
   };
 
   function load(): void {

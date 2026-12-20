@@ -88,8 +88,9 @@ export const createPinLayer = (ctx: WallContext, camera: CameraController, popov
     for (const group of clusterPins(spots, scale, ctx.pinSize())) {
       if (group.ids.length === 1) continue;
       const members = spots.filter((spot) => group.ids.includes(spot.id));
-      // A page cannot zoom in on a folded group, so its pins always fan out.
-      if (scale >= PIN_FAN_SCALE || ctx.pageMode) {
+      // A page cannot zoom in on a folded group, so its pins always fan out. The Present stage cannot zoom either: it folds as the
+      // wall does at that scale, and its badge lists the comments instead (AD-10).
+      if (scale >= PIN_FAN_SCALE || (ctx.pageMode && !ctx.present)) {
         for (const spot of fanOut(group, scale, ctx.pinSize())) {
           const pin = board.pins.get(spot.id);
           if (pin) placePin(pin, spot);
@@ -108,8 +109,8 @@ export const createPinLayer = (ctx: WallContext, camera: CameraController, popov
           type: 'button',
           class: 'dc-pin dc-pin-cluster',
           'data-status': statuses.has('open') ? 'open' : statuses.has('sent') ? 'sent' : 'resolved',
-          'aria-label': `${group.ids.length} comments here (${labels}). Zoom in to see them.`,
-          title: `Comments ${labels}. Click to zoom in`,
+          'aria-label': ctx.present ? `${group.ids.length} comments here (${labels}). Open the list.` : `${group.ids.length} comments here (${labels}). Zoom in to see them.`,
+          title: ctx.present ? `Comments ${labels}` : `Comments ${labels}. Click to zoom in`,
         },
         String(group.ids.length),
       );
@@ -117,7 +118,8 @@ export const createPinLayer = (ctx: WallContext, camera: CameraController, popov
       cluster.addEventListener('pointerdown', (event) => event.stopPropagation());
       cluster.addEventListener('click', (event) => {
         event.stopPropagation();
-        openCluster(board, members, group);
+        if (ctx.present && ctx.options.present) ctx.options.present.onCluster(group.ids, cluster);
+        else openCluster(board, members, group);
       });
       placePin(cluster, group);
       board.overlay.append(cluster);

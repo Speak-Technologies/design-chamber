@@ -113,7 +113,7 @@ export const run = async (helpers) => {
     // 2. a member's menu: Duplicate, Move to trash, Try 3 directions… (a member does not move on its own)
     await p.click(memberMenu('Home B · Editorial'));
     await p.waitFor(`return !!doc.querySelector(${q(MENU)})`, 'the member menu');
-    check((await entries()) === 'Duplicate|Move to trash|Try 3 directions…', `${tag}: the member menu (${await entries()})`);
+    check((await entries()) === 'Duplicate|Move to trash|Try 3 directions…|Export picture|Export PDF', `${tag}: the member menu (${await entries()})`);
     await p.shot(`${tag}-2-member-menu`);
     await closeMenu();
     await p.click(memberMenu('Home C · Cards'));

@@ -88,6 +88,26 @@ describe('POST /open-request', () => {
     assert.deepEqual((await call('/open-request', { method: 'DELETE' })).json, { request: null });
   });
 
+  test('Phase 3 B15-1: intent `present` is left and taken once; near-misses are 400; no token is 401', async (t) => {
+    const tmp = await useTmpRoot(t);
+    await seedDesign(tmp, 'pricing-page');
+    const ctx = createChatContext(tmp);
+    const { call } = await serveRoutes(t, ctx);
+
+    assert.equal((await call('/open-request', { body: { slug: 'pricing-page', intent: 'present' }, token: null })).status, 401);
+    assert.equal((await call('/open-request', { body: { slug: 'pricing-page', intent: 'present' }, token: 'wrong' })).status, 401);
+    for (const body of [{ slug: 'pricing-page', intent: 'Present' }, { slug: 'pricing-page', intent: 'present ' }, { slug: 'pricing-page', intent: 'presenting' }, { slug: '../pricing-page', intent: 'present' }]) {
+      assert.equal((await call('/open-request', { body })).status, 400, JSON.stringify(body));
+    }
+    assert.deepEqual(ctx.events, [], 'nothing refused left an event');
+
+    const reply = await call('/open-request', { body: { slug: 'pricing-page', intent: 'present' } });
+    assert.equal(reply.status, 200, JSON.stringify(reply.json));
+    const request = (await call('/open-request', { method: 'DELETE' })).json.request as { slug: string; intent: string };
+    assert.deepEqual({ slug: request.slug, intent: request.intent }, { slug: 'pricing-page', intent: 'present' });
+    assert.deepEqual((await call('/open-request', { method: 'DELETE' })).json, { request: null }, 'taken once');
+  });
+
   test('POST /pages/from-message with open: true leaves a `view` request', async (t) => {
     const tmp = await useTmpRoot(t);
     const ctx = createChatContext(tmp);

@@ -227,3 +227,32 @@ test('onRefresh is called after each list that succeeds, with the new list; not 
   await sleep(0);
   assert.equal(seen.length, 2, 'unsubscribed');
 });
+
+test('Phase 3 B16-3: each summary carries its handoff chat, refreshed when a handoff is recorded', async (t) => {
+  const sessions = new Map<string, string | null>([['a', 'ses_coding']]);
+  const listeners = new Set<() => void>();
+  let loaded: string[] = [];
+  const handoffSessions = {
+    load: async (slugs: readonly string[]) => void (loaded = [...slugs]),
+    get: (slug: string) => sessions.get(slug) ?? null,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+  const quiet: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
+  const index = createDesignIndex({ store: { list: async () => [summary('a'), summary('b')] }, hub: { subscribe: () => () => undefined }, log: quiet, handoffSessions, refreshMs: 10 });
+  t.after(() => index.dispose());
+  assert.equal(await index.ready(1000), true);
+  assert.deepEqual(loaded, ['a', 'b']);
+  assert.equal(index.get('a')?.handoffSessionId, 'ses_coding');
+  assert.equal(index.get('b')?.handoffSessionId, null);
+  let refreshed = 0;
+  index.onRefresh(() => (refreshed += 1));
+  sessions.set('b', 'ses_new');
+  for (const listener of [...listeners]) listener();
+  assert.equal(index.get('b')?.handoffSessionId, 'ses_new', 'no list needed');
+  assert.equal(refreshed, 1);
+  await index.dispose();
+  assert.equal(listeners.size, 0, 'dispose unsubscribes');
+});

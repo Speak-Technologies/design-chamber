@@ -5,7 +5,7 @@ import { describe, test, type TestContext } from 'node:test';
 
 import { createFakeContext, type FakeContext } from '../../helpers/fake-context.ts';
 import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
-import { createVersionsService, EMPTY_TREE_HASH, isTracked, listTracked, type VersionsService } from '../../../src/service/versions.ts';
+import { computeTree, createVersionsService, EMPTY_TREE_HASH, isTracked, listTracked, type VersionsService } from '../../../src/service/versions.ts';
 import { ApiError } from '../../../src/service/http.ts';
 import { pageDesign, sleep } from './harness.ts';
 
@@ -67,6 +67,39 @@ describe('tracked set', () => {
     });
     const rels = await listTracked(tmp.at('art'));
     assert.deepEqual(rels, ['assets/pic.png', 'design.json', 'index.html']);
+  });
+
+  test('Phase 3 AD-8: references/ and handoff/ are never tracked; a folder of that name deeper down is', () => {
+    for (const caseFolds of [false, true]) {
+      assert.equal(isTracked('references/a.png', caseFolds), false);
+      assert.equal(isTracked('references/deep/b.pdf', caseFolds), false);
+      assert.equal(isTracked('handoff/HANDOFF.md', caseFolds), false);
+      assert.equal(isTracked('handoff/screens/cart-laptop.png', caseFolds), false);
+      assert.equal(isTracked('assets/references/a.png', caseFolds), true);
+      assert.equal(isTracked('INTERACTIONS.md', caseFolds), true);
+    }
+    assert.equal(isTracked('References/a.png', true), false, 'Windows and macOS: the same folder');
+    assert.equal(isTracked('References/a.png', false), true, 'Linux: a different folder');
+  });
+
+  test('Phase 3 AD-8: listTracked skips references/ and handoff/, and adding them leaves the tree hash and the version history as they were', async (t) => {
+    const { tmp, versions } = await setup(t, 60_000);
+    await tmp.writeDesign('art', { ...pageDesign(), 'assets/pic.png': 'x', 'assets/references/kept.png': 'y' });
+    const before = await computeTree(tmp.at('art'));
+    const v1 = await versions.create('art', 'manual');
+    assert.ok(v1);
+
+    await tmp.write('art/references/brief.pdf', '%PDF-1.4');
+    await tmp.write('art/references/sub/logo.svg', '<svg/>');
+    await tmp.write('art/handoff/HANDOFF.md', '# Handoff');
+    await tmp.write('art/handoff/screens/home-laptop.png', 'png');
+
+    assert.deepEqual(await listTracked(tmp.at('art')), ['assets/pic.png', 'assets/references/kept.png', 'design.json', 'index.html']);
+    const after = await computeTree(tmp.at('art'));
+    assert.equal(after.treeHash, before.treeHash, 'the tree a version stores is byte-for-byte the same');
+    assert.deepEqual(after.files, before.files);
+    assert.equal(await versions.create('art', 'manual'), null, 'no new version: nothing the version store holds changed');
+    assert.equal((await versions.list('art')).dirty, false);
   });
 });
 

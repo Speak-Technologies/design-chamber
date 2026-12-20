@@ -165,7 +165,12 @@ export type AgentContext = {
   checkCommand: string | null;
   /** Phase 2.5: the design's system; absent reads as `unset` (the text is exactly as before 2.5). */
   system?: AgentSystem;
+  /** Phase 3 AD-15: the files in the design's `references/` folder with the user's notes; absent reads as none. */
+  references?: AgentReferences;
 };
+
+/** A design's references as the agent is told of them: names (design-relative, in `references/`) and notes. */
+export type AgentReferences = { count: number; files: { name: string; note: string }[] };
 
 /** At most this many systems are offered in an ask (§8.1). */
 export const AGENT_SYSTEM_CHOICES_MAX = 10;

@@ -12,8 +12,8 @@ test('no warnings: nothing to show', () => {
 });
 
 test('the service sentences come through word for word, in order', () => {
-  const unknown = "The agent asked to add this design to Q4, but there's no folder with that name.";
-  const waiting = "Folders couldn't load, so the agent's request wasn't applied.";
+  const unknown = "The agent asked to add this design to Q4, but there’s no folder with that name.";
+  const waiting = "Folders couldn’t load, so the agent’s request wasn’t applied.";
   const lines = warningLines([warn(unknown, 'folder-request-unknown'), warn(waiting, 'folder-request-waiting')]);
   assert.deepEqual(lines.all, [unknown, waiting]);
   assert.deepEqual(lines.shown, [unknown, waiting]);
@@ -44,7 +44,7 @@ test('the region name counts the problems', () => {
   assert.equal(bandLabel(4), '4 problems with this design');
 });
 
-test('a paused flow\'s note stays out of the band (the wall says it on the row); the other flow warnings come through', () => {
+test('a paused flow’s note stays out of the band (the wall says it on the row); the other flow warnings come through', () => {
   const paused = 'Flow "Checkout" shows as separate rows while screen "pay" has directions. It comes back when the user keeps one.';
   const single = 'Flow "Checkout" has only one screen, so it shows as a normal screen. Add the other steps or remove the mark.';
   const lines = warningLines([warn(paused, 'flow-paused'), warn(single, 'flow-single-step')]);

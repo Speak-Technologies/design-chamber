@@ -609,6 +609,8 @@ export type FakeSystems = {
     current: () => SystemSummary[];
     /** An empty list. */
     clear: () => void;
+    /** The `total` an upload was opened with (characters, base64 for a file), or null when the id is unknown or was taken. Shared with the references fake. */
+    uploadTotal: (id: string) => number | null;
     /** `GET /systems` answers a failure until `false`. */
     failLoads: (fail: boolean) => void;
     /** One more row whose files can't be read. */
@@ -1194,6 +1196,7 @@ export const createFakeSystems = (deps: {
       },
     },
     hooks: {
+      uploadTotal: (id) => uploads.get(id)?.total ?? null,
       setBuild: (answer) => {
         buildAnswer = answer;
       },

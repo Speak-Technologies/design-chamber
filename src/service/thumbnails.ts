@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { touchesDesign } from '../shared/design-files.ts';
 import { VIEWPORT_LAPTOP, screenFileOf, ENTRY_FILE } from '../shared/design-json.ts';
 import { SLUG_PATTERN, THUMB_DEBOUNCE_MS, THUMB_TIMEOUT_MS, THUMB_WIDTH } from '../shared/limits.ts';
 import type { ThumbnailRefreshResponse, ThumbnailResponse } from '../shared/api.ts';
@@ -29,6 +30,7 @@ import { ApiError } from './http.ts';
 import type { ChangeHub, DesignRecord, DesignStore, Logger, RenderService, ServiceContext, SettingsStore, ThumbnailService } from './context.ts';
 import { OFFLINE_NETWORK_ARGS } from './check/cdp.ts';
 import { resolveBrowser as detectBrowser, type BrowserResolution } from './chrome.ts';
+import { foldsCase } from './paths.ts';
 import { ensureRenderService } from './render-cache.ts';
 
 export const THUMB_FILE = '.thumb.png';
@@ -49,6 +51,12 @@ export type ThumbnailServiceFull = ThumbnailService & {
   get(slug: string): Promise<ThumbnailResponse>;
   /** Force a fresh capture; answers the state right after enqueueing. */
   refresh(slug: string): Promise<ThumbnailRefreshResponse>;
+  /**
+   * Start no new capture until the answered release is called (an export job is running; exports go
+   * ahead of thumbnails, phase-3-technical AD-1). A capture already running finishes. Pauses nest;
+   * calling a release twice is harmless.
+   */
+  pause(): () => void;
 };
 
 export type ThumbnailDeps = {
@@ -107,12 +115,16 @@ export const captureArgs = (input: CaptureArgsInput): string[] => [
   input.url,
 ];
 
-/** Remove work folders a killed run left in `parent` (only folders starting with `prefix`, only old ones). Shared with the check engine (`dc-check-`). */
-export const removeStaleWorkDirs = async (parent: string, prefix: string): Promise<void> => {
+/**
+ * Remove work folders a killed run left in `parent` (only folders starting with `prefix`, or whose
+ * whole name matches it when it is a pattern; only old ones; never a link). Shared with the check
+ * engine (`dc-check-`) and the URL capture's startup sweep.
+ */
+export const removeStaleWorkDirs = async (parent: string, prefix: string | RegExp): Promise<void> => {
   const entries = await readdir(parent, { withFileTypes: true }).catch(() => []);
   const cutoff = Date.now() - STALE_WORK_MS;
   for (const entry of entries) {
-    if (!entry.isDirectory() || !entry.name.startsWith(prefix)) continue;
+    if (!entry.isDirectory() || !(typeof prefix === 'string' ? entry.name.startsWith(prefix) : prefix.test(entry.name))) continue;
     const target = path.join(parent, entry.name);
     const info = await stat(target).catch(() => null);
     if (info !== null && info.mtimeMs < cutoff) await rm(target, { recursive: true, force: true }).catch(() => undefined);
@@ -179,9 +191,10 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
   let running: string | null = null;
   let runningChild: ChildProcess | null = null;
   let disposed = false;
+  let pauses = 0;
 
   const kick = (): void => {
-    if (disposed || running !== null) return;
+    if (disposed || running !== null || pauses > 0) return;
     const slug = queue.shift();
     if (slug === undefined) return;
     queued.delete(slug);
@@ -365,6 +378,8 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       return;
     }
     if (event.kind !== 'files' && event.kind !== 'design' && event.kind !== 'added') return;
+    // Only the design's own files redraw it (AD-8): references and the handoff bundle never do.
+    if (event.kind === 'files' && !touchesDesign(event.files, foldsCase())) return;
     const existing = debounceTimers.get(slug);
     if (existing) clearTimeout(existing);
     debounceTimers.set(
@@ -388,6 +403,17 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
 
   const service: ThumbnailServiceFull = {
     __dcThumbnailService: true,
+
+    pause(): () => void {
+      pauses += 1;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        pauses -= 1;
+        kick();
+      };
+    },
 
     peek(slug: string): { state: ThumbState; key: string | null } {
       const known = memory.get(slug);

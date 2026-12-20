@@ -98,7 +98,7 @@ test('banners: viewing, then the file problem, then the stale one', () => {
   );
   const stale = all.find((entry) => entry.kind === 'stale');
   assert.ok(stale && stale.kind === 'stale');
-  assert.match(stale.body, /Your values are still shown\. Corner radius can't be applied to the new file/);
+  assert.match(stale.body, /Your values are still shown\. Corner radius can’t be applied to the new file/);
 });
 
 test('no tokens.css reads as one banner, not a reason on every row', () => {
@@ -228,7 +228,7 @@ test('an old version turns both off', () => {
 test('the foot note: a refused save outranks the agent hint, which outranks the empty note', () => {
   const refused = { name: 'ServiceError', message: 'tokens.css is a link.', code: 'invalid', status: 422 } as TweaksState['saveError'];
   const withError = footView(dirty([['--radius', 12]], { saveError: refused }), { viewing: false, agentWorking: true });
-  assert.deepEqual(withError.note, { tone: 'error', text: "Couldn't save your tweaks. tokens.css is a link. Your values are still here." });
+  assert.deepEqual(withError.note, { tone: 'error', text: "Couldn’t save your tweaks. tokens.css is a link. Your values are still here." });
   const working = footView(state(), { viewing: false, agentWorking: true });
   assert.equal(working.note?.tone, 'warning');
   assert.equal(working.note?.text, 'The agent is working on this design. It may write over your edit.');
@@ -241,9 +241,9 @@ test('a stale refusal is not said twice: the banner already says it', () => {
 });
 
 test('sentences keep the service words and name what is kept', () => {
-  assert.equal(readFailedText('The local service did not answer.'), "Couldn't read tokens.css. The local service did not answer.");
+  assert.equal(readFailedText('The local service did not answer.'), "Couldn’t read tokens.css. The local service did not answer.");
   assert.equal(saveFailedText({ code: 'stale', message: 'The tweaks in design.json changed while you were working. Nothing was saved.' }), 'The tweaks in design.json changed while you were working. Nothing was saved.');
-  assert.equal(saveFailedText({ code: 'unavailable', message: 'The local service did not answer.' }), "Couldn't save your tweaks. The local service did not answer. Your values are still here.");
+  assert.equal(saveFailedText({ code: 'unavailable', message: 'The local service did not answer.' }), "Couldn’t save your tweaks. The local service did not answer. Your values are still here.");
 });
 
 // ---- the button and leaving ----

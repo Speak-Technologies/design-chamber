@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { artboardIdOf, parseFrameMessage, parsePageMessage } from '../../src/shared/bridge-protocol.ts';
+import { artboardIdOf, BRIDGE_KEYS, BRIDGE_PRESENT_SCROLL_KEYS, BRIDGE_WALL_KEYS, parseFrameMessage, parsePageMessage } from '../../src/shared/bridge-protocol.ts';
 
 const env = { dc: 1, artboardId: 'home@laptop', nonce: 'n1' };
 
@@ -209,5 +209,55 @@ describe('storage-sync and storage-batch', () => {
     // Exactly at the cap parses (keys plus values).
     const exact = [['k', 'x'.repeat(1_048_575)]];
     assert.notEqual(parseFrameMessage({ ...env, type: 'storage-batch', clear: false, changes: exact }), null);
+  });
+});
+
+// ---- Phase 3: present mode and the drop layer (phase-3-technical.md §9) ----
+
+describe('present mode (Phase 3 §9)', () => {
+  test('set-mode takes present, with keys sequence or scroll only beside present', () => {
+    assert.notEqual(parsePageMessage({ ...env, type: 'set-mode', mode: 'present' }), null);
+    assert.notEqual(parsePageMessage({ ...env, type: 'set-mode', mode: 'present', keys: 'sequence' }), null);
+    assert.notEqual(parsePageMessage({ ...env, type: 'set-mode', mode: 'present', keys: 'scroll' }), null);
+    assert.equal(parsePageMessage({ ...env, type: 'set-mode', mode: 'present', keys: 'all' }), null);
+    assert.equal(parsePageMessage({ ...env, type: 'set-mode', mode: 'present', keys: null }), null);
+    assert.equal(parsePageMessage({ ...env, type: 'set-mode', mode: 'play', keys: 'sequence' }), null);
+    assert.equal(parsePageMessage({ ...env, type: 'set-mode', mode: 'edit', keys: 'scroll' }), null);
+    assert.equal(parsePageMessage({ ...env, type: 'set-mode', mode: 'Present' }), null);
+  });
+
+  test('the present keys are forwardable; anything else is still refused', () => {
+    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Enter', 'h', 'H', 'p', 'P', '2', '5', '9']) {
+      assert.notEqual(parseFrameMessage({ ...env, type: 'key', key, ctrl: false, meta: false, shift: false }), null, key);
+    }
+    for (const key of ['Tab', 'Backspace', 'a', 'F11', 'ArrowLeftX', '10', 'Delete']) {
+      assert.equal(parseFrameMessage({ ...env, type: 'key', key, ctrl: false, meta: false, shift: false }), null, key);
+    }
+  });
+
+  test('Edit and Play forward the old wall keys plus P; a page design in present forwards only Esc and H', () => {
+    assert.deepEqual([...BRIDGE_WALL_KEYS], ['Escape', ' ', '+', '=', '-', '0', '1', 'p', 'P']);
+    assert.deepEqual([...BRIDGE_PRESENT_SCROLL_KEYS], ['Escape', 'h', 'H']);
+    for (const key of [...BRIDGE_WALL_KEYS, ...BRIDGE_PRESENT_SCROLL_KEYS]) assert.ok((BRIDGE_KEYS as readonly string[]).includes(key), key);
+    // Arrows and H pan the wall and toggle its pan tool, so they must never ride in Edit or Play.
+    for (const key of ['ArrowLeft', 'ArrowDown', 'h', 'H', 'Home', 'Enter']) assert.ok(!BRIDGE_WALL_KEYS.includes(key as (typeof BRIDGE_KEYS)[number]), key);
+  });
+
+  test('activity and drag-files are envelope only, frame to page only', () => {
+    assert.notEqual(parseFrameMessage({ ...env, type: 'activity' }), null);
+    assert.notEqual(parseFrameMessage({ ...env, type: 'drag-files' }), null);
+    assert.equal(parsePageMessage({ ...env, type: 'activity' }), null);
+    assert.equal(parsePageMessage({ ...env, type: 'drag-files' }), null);
+    assert.equal(parseFrameMessage({ ...env, type: 'activity', dc: 2 }), null);
+    assert.equal(parseFrameMessage({ ...env, type: 'drag-files', nonce: '' }), null);
+  });
+
+  test('swipe takes next or previous, frame to page only', () => {
+    assert.notEqual(parseFrameMessage({ ...env, type: 'swipe', direction: 'next' }), null);
+    assert.notEqual(parseFrameMessage({ ...env, type: 'swipe', direction: 'previous' }), null);
+    for (const direction of ['left', 'Next', '', null, 1, undefined]) {
+      assert.equal(parseFrameMessage({ ...env, type: 'swipe', direction }), null, String(direction));
+    }
+    assert.equal(parsePageMessage({ ...env, type: 'swipe', direction: 'next' }), null);
   });
 });

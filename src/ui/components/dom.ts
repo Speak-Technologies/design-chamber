@@ -1,6 +1,8 @@
 // Tiny DOM helpers: element builder, disposal scope, async-action wrapper. Every string
 // reaches the DOM through `textContent` / `setAttribute` — never `innerHTML`.
 
+import { curlyApostrophes } from '../model/format.ts';
+
 export type Child = Node | string | null | undefined | false;
 export type Attrs = Record<string, string | number | boolean | null | undefined | ((event: Event) => void)>;
 
@@ -64,7 +66,7 @@ export const createScope = (): Scope => {
 };
 
 /** A sentence for any thrown value; services already throw user-facing messages. */
-export const errorText = (error: unknown): string => (error instanceof Error && error.message !== '' ? error.message : 'Something unexpected happened. Try again.');
+export const errorText = (error: unknown): string => (error instanceof Error && error.message !== '' ? curlyApostrophes(error.message) : 'Something unexpected happened. Try again.');
 
 /** Runs `task` once at a time: ignores re-entry while it runs, reports start/end. */
 export const singleFlight = <A extends unknown[]>(task: (...args: A) => Promise<void>, onBusy: (busy: boolean) => void): ((...args: A) => Promise<void>) => {

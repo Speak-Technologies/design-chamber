@@ -193,7 +193,48 @@ test('bridge e2e: real bridge in a sandboxed blob frame under the guest CSP', { 
   assert.equal(r.foreignSource, 'none');
   assert.notEqual(r.selfPost, 7, 'the bridge ignores messages that are not from its parent');
   assert.equal(r.escapeTop, 'denied');
-  assert.deepEqual(r.inboxTypes, ['anchors', 'edit-probe-result', 'hit', 'key', 'navigate', 'open-external', 'ready', 'scroll', 'size', 'storage-batch', 'wheel']);
+  assert.deepEqual(r.inboxTypes, ['activity', 'anchors', 'drag-files', 'edit-probe-result', 'hit', 'key', 'navigate', 'open-external', 'ready', 'scroll', 'size', 'storage-batch', 'swipe', 'wheel']);
+
+  // Present mode (Phase 3 §9, AD-10). Play forwards no present key and keeps the frame's default.
+  assert.deepEqual(pick(r.playArrow, ['forwarded', 'prevented']), { forwarded: 'none', prevented: false });
+  const presentKeys = r.presentKeys as Record<string, { forwarded: string; prevented: boolean }>;
+  // Pressed on the document body (nothing Enter activates there), so Enter is the stage's too.
+  for (const [key, seen] of Object.entries(presentKeys)) assert.deepEqual(pick(seen, ['forwarded', 'prevented']), { forwarded: key, prevented: true }, `present ${JSON.stringify(key)}`);
+  assert.deepEqual(pick(r.presentEnterOnLink, ['forwarded', 'prevented']), { forwarded: 'Enter', prevented: false }, 'Enter on a link keeps its default');
+  assert.deepEqual(pick(r.presentEnterOnButton, ['forwarded', 'prevented']), { forwarded: 'Enter', prevented: false }, 'Enter on a button keeps its default');
+  assert.deepEqual(pick(r.presentEnterInShadow, ['forwarded', 'prevented']), { forwarded: 'Enter', prevented: false }, 'a button inside an open shadow root too');
+  assert.deepEqual(pick(r.presentSpaceOnButton, ['forwarded', 'prevented']), { forwarded: ' ', prevented: true }, 'Space stays the stage\'s "next"');
+  assert.deepEqual(pick(r.presentNumberEnterOnLink, ['forwarded', 'prevented']), { forwarded: 'Enter', prevented: true }, 'a number then Enter jumps, link or not');
+  assert.deepEqual(pick(r.presentShiftSpace, ['forwarded', 'shift', 'prevented']), { forwarded: ' ', shift: true, prevented: true });
+  assert.deepEqual(pick(r.presentCtrlArrow, ['forwarded', 'prevented']), { forwarded: 'ArrowRight', prevented: false }, 'Ctrl combinations stay the browser\'s');
+  assert.deepEqual(pick(r.presentNotABridgeKey, ['forwarded', 'prevented']), { forwarded: 'none', prevented: false });
+  assert.deepEqual(pick(r.presentInField, ['forwarded', 'prevented']), { forwarded: 'none', prevented: false }, 'a text field keeps its keys');
+  assert.deepEqual(pick(r.presentInEditable, ['forwarded', 'prevented']), { forwarded: 'none', prevented: false }, 'an editable element keeps its keys');
+  assert.deepEqual(pick(r.presentEscInField, ['forwarded', 'prevented']), { forwarded: 'none', prevented: false }, 'Esc in a field is not forwarded');
+  // Chrome refuses script focus in a cross-origin frame without a user gesture, so the blur itself is
+  // checked only where the positive control shows focus did land in the field.
+  if ((r.presentFieldControl as { active: unknown }).active === 'field') assert.equal((r.presentEscInField as { active: unknown }).active, '', 'Esc left the field');
+  else t.diagnostic('script focus refused in the frame; the leave-field rule is covered by the unit tests');
+  assert.equal(r.presentActivity, 1, 'a flood of moves posts one activity within the throttle');
+  if (r.swipeSupported === true) {
+    assert.deepEqual(pick(r.swipeLeft, ['direction']), { direction: 'next' });
+    assert.deepEqual(pick(r.swipeRight, ['direction']), { direction: 'previous' });
+    assert.equal(r.swipeCarousel, 'none', 'a swipe on a sideways scroller is the design\'s');
+    assert.equal(r.swipeVertical, 'none');
+    assert.equal(r.scrollSwipe, 'none', 'a page design has no sequence to swipe');
+    assert.equal(r.playSwipe, 'none');
+  } else {
+    t.diagnostic(`touch events not constructible here (${String(r.swipeSupported)}); swipe covered by the unit tests`);
+  }
+  const scrollKeys = r.scrollKeys as Record<string, unknown>;
+  assert.deepEqual(pick(scrollKeys.space, ['forwarded', 'prevented']), { forwarded: 'none', prevented: false }, 'Space scrolls a page design');
+  assert.deepEqual(pick(scrollKeys.pageDown, ['forwarded', 'prevented']), { forwarded: 'none', prevented: false });
+  assert.deepEqual(pick(scrollKeys.escape, ['forwarded', 'prevented']), { forwarded: 'Escape', prevented: false });
+  assert.deepEqual(pick(scrollKeys.h, ['forwarded', 'prevented']), { forwarded: 'h', prevented: false });
+  assert.deepEqual(pick(r.playAgainArrow, ['forwarded', 'prevented']), { forwarded: 'none', prevented: false }, 'set-mode play drops the present keys');
+  assert.equal(r.playActivity, 0, 'no activity outside present mode');
+  assert.deepEqual(r.dragFiles, ['artboardId', 'dc', 'nonce', 'type'], 'drag-files carries the envelope only: no name, type or data');
+  assert.equal(r.dragText, 'none', 'a drag without files is not reported');
 
   // Storage stand-in (Phase 2 §8.3, §1 re-proved): installed before the design's first script,
   // reached by bare, window., self. and globalThis. access, seeded from window.__DC.

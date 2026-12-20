@@ -62,14 +62,14 @@ test('an old version turns every entry off with one sentence, ahead of any other
   const menu = menuOf({ viewing: true, designJson: 'missing', index: 0, hasFile: false });
   for (const id of ['duplicate', 'up', 'down', 'trash', 'directions']) {
     assert.equal(entry(menu, id).disabled, true, id);
-    assert.equal(entry(menu, id).reason, "You're viewing an old version.", id);
+    assert.equal(entry(menu, id).reason, "You’re viewing an old version.", id);
   }
 });
 
 test('a design with no design.json, an unreadable one, or a screen list that is not a list: every entry says so', () => {
-  assert.equal(entry(menuOf({ designJson: 'missing' }), 'trash').reason, "This design has no design.json yet, so its screens can't be changed here.");
-  assert.equal(entry(menuOf({ designJson: 'invalid' }), 'up').reason, "design.json can't be read right now. Ask the agent to fix it.");
-  assert.equal(entry(menuOf({ listInvalid: true }), 'duplicate').reason, "The screen list in design.json can't be read. Ask the agent to fix it.");
+  assert.equal(entry(menuOf({ designJson: 'missing' }), 'trash').reason, "This design has no design.json yet, so its screens can’t be changed here.");
+  assert.equal(entry(menuOf({ designJson: 'invalid' }), 'up').reason, "design.json can’t be read right now. Ask the agent to fix it.");
+  assert.equal(entry(menuOf({ listInvalid: true }), 'duplicate').reason, "The screen list in design.json can’t be read. Ask the agent to fix it.");
   assert.equal(screensBlock({ viewing: false, designJson: 'ok', listInvalid: false }), null);
 });
 
@@ -149,12 +149,12 @@ const ROWS: DragRow[] = [
 
 test('dropTarget picks the gap by row midpoints and draws the line in the middle of it', () => {
   assert.deepEqual(dropTarget(ROWS, 100, 'checkout'), { gap: 0, y: -24, noop: false }, 'above the first row, the line sits above it');
-  assert.deepEqual(dropTarget(ROWS, 700, 'checkout'), { gap: 1, y: 876, noop: false }, 'past home\'s middle: between home and pricing');
+  assert.deepEqual(dropTarget(ROWS, 700, 'checkout'), { gap: 1, y: 876, noop: false }, 'past home’s middle: between home and pricing');
   assert.deepEqual(dropTarget(ROWS, 1500, 'home'), { gap: 2, y: 1800, noop: false });
   assert.deepEqual(dropTarget(ROWS, 9000, 'home'), { gap: 3, y: 2700, noop: false }, 'past the last row: the line sits below it');
 });
 
-test('dropTarget says no-op for the moved row\'s own place and for an unknown row', () => {
+test('dropTarget says no-op for the moved row’s own place and for an unknown row', () => {
   assert.equal(dropTarget(ROWS, 1300, 'pricing')?.noop, true, 'inside its own row');
   assert.equal(dropTarget(ROWS, 1100, 'pricing')?.noop, true, 'the gap above');
   assert.equal(dropTarget(ROWS, 1800, 'pricing')?.noop, true, 'the gap below');
@@ -179,13 +179,13 @@ test('revealPan does nothing for a box that is already inside, and moves the lea
   assert.deepEqual(revealPan({ x: 700, y: -50, w: 300, h: 200 }, stage, 16), { dx: -216, dy: 66 });
 });
 
-test('revealPan aligns a box taller than the stage to its top, so the screen\'s label shows', () => {
+test('revealPan aligns a box taller than the stage to its top, so the screen’s label shows', () => {
   assert.deepEqual(revealPan({ x: 100, y: 900, w: 300, h: 2000 }, { w: 800, h: 600 }, 16), { dx: 0, dy: -884 });
 });
 
 // ---- the "+ Screen" box ----
 
-test('the room for the user\'s words is the ask limit minus the fixed text; a note of exactly that room fits', () => {
+test('the room for the user’s words is the ask limit minus the fixed text; a note of exactly that room fits', () => {
   const input = { title: 'Tidepool site', after: 'Checkout', free: 5 };
   const room = newScreenRoom(input);
   assert.ok(room > ASK_TEXT_MAX - 400 && room < ASK_TEXT_MAX, `room ${room}`);
@@ -228,7 +228,7 @@ test('Try 3 directions says why inside the option when the screen already has di
   assert.equal(entry(menuOf({ directionsOff: null }), 'directions').disabled, undefined, 'on offer when nothing is said against it');
 });
 
-test('a direction is not a row: Move up and Move down read the screen\'s place among the rows, the cap still counts every screen', () => {
+test('a direction is not a row: Move up and Move down read the screen’s place among the rows, the cap still counts every screen', () => {
   // Five screens, the last two are directions of the third: the third is the last row.
   const last = menuOf({ index: 2, count: 5, rowIndex: 2, rowCount: 3 });
   assert.equal(entry(last, 'down').disabled, true);
@@ -251,14 +251,14 @@ test('Move up reads the row place, not the list place: directions listed before 
 
 test('an old version still wins over the directions reason', () => {
   const viewing = entry(menuOf({ viewing: true, directionsOff: 'This screen already has directions. Keep one first.' }), 'directions');
-  assert.equal(viewing.reason, "You're viewing an old version.");
+  assert.equal(viewing.reason, "You’re viewing an old version.");
 });
 
 // ---- flows (U1) ----
 
 const labels = (menu: ReturnType<typeof screenMenu>) => menu.items.map((item) => ('id' in item ? item.label : '-'));
 
-test('a flow row\'s header offers only the moves: the whole flow moves as one row', () => {
+test('a flow row’s header offers only the moves: the whole flow moves as one row', () => {
   const menu = menuOf({ part: 'flow' });
   assert.deepEqual(labels(menu), ['Move up', 'Move down']);
 });
@@ -269,9 +269,9 @@ test('a flow at the top or the bottom says so in its own words', () => {
   assert.equal(entry(menuOf({ part: 'flow', rowIndex: 1, rowCount: 3 }), 'up').disabled, undefined);
 });
 
-test('a step\'s menu: Duplicate, Move to trash, a separator, Try 3 directions… (a step does not move on its own)', () => {
+test('a step’s menu: Duplicate, Move to trash, a separator, Try 3 directions… (a step does not move on its own)', () => {
   assert.deepEqual(labels(menuOf({ part: 'step' })), ['Duplicate', 'Move to trash', '-', 'Try 3 directions…']);
-  assert.deepEqual(labels(menuOf({ part: 'whole' })), labels(menuOf()), 'whole is today\'s menu');
+  assert.deepEqual(labels(menuOf({ part: 'whole' })), labels(menuOf()), 'whole is today’s menu');
 });
 
 test('a full flow turns Duplicate off with the cap sentence inside it; the other entries stay on', () => {
@@ -283,14 +283,14 @@ test('a full flow turns Duplicate off with the cap sentence inside it; the other
 
 test('the flow cap comes after the other reasons: an old version, a missing file, then the 40-screen cap', () => {
   const cap = 'A flow holds up to 12 steps.';
-  assert.equal(entry(menuOf({ part: 'step', groupCap: cap, viewing: true }), 'duplicate').reason, "You're viewing an old version.");
+  assert.equal(entry(menuOf({ part: 'step', groupCap: cap, viewing: true }), 'duplicate').reason, "You’re viewing an old version.");
   assert.equal(entry(menuOf({ part: 'step', groupCap: cap, hasFile: false }), 'duplicate').reason, 'Nothing to copy until the agent writes this screen.');
   const both = menuOf({ part: 'step', groupCap: cap, count: SCREENS_MAX, index: 5 });
   assert.deepEqual(entry(both, 'duplicate'), { id: 'duplicate', label: 'Duplicate', disabled: true, explainedBy: 'foot' });
   assert.equal(both.notes.foot, 'A canvas holds up to 40 screens.');
 });
 
-test('a paused flow\'s step has the whole menu, and its Duplicate still honours the flow cap', () => {
+test('a paused flow’s step has the whole menu, and its Duplicate still honours the flow cap', () => {
   const menu = menuOf({ groupCap: 'A flow holds up to 12 steps.' });
   assert.deepEqual(labels(menu), ['Duplicate', 'Move up', 'Move down', 'Move to trash', '-', 'Try 3 directions…']);
   assert.equal(entry(menu, 'duplicate').reason, 'A flow holds up to 12 steps.');
@@ -298,14 +298,14 @@ test('a paused flow\'s step has the whole menu, and its Duplicate still honours 
 
 // ---- row groups (row marks U1) ----
 
-test('a row\'s header offers only the moves, with the row\'s own reasons at the top and the bottom', () => {
+test('a row’s header offers only the moves, with the row’s own reasons at the top and the bottom', () => {
   assert.deepEqual(labels(menuOf({ part: 'row' })), ['Move up', 'Move down']);
   assert.equal(entry(menuOf({ part: 'row', rowIndex: 0, rowCount: 3 }), 'up').reason, 'This row is already at the top.');
   assert.equal(entry(menuOf({ part: 'row', rowIndex: 2, rowCount: 3 }), 'down').reason, 'This row is already at the bottom.');
   assert.equal(entry(menuOf({ part: 'row', rowIndex: 1, rowCount: 3 }), 'down').disabled, undefined);
 });
 
-test('a member\'s menu is a step\'s: no moves, and a full row turns Duplicate off with the row cap; 40 screens wins', () => {
+test('a member’s menu is a step’s: no moves, and a full row turns Duplicate off with the row cap; 40 screens wins', () => {
   const cap = 'A row holds up to 12 screens.';
   assert.deepEqual(labels(menuOf({ part: 'member' })), ['Duplicate', 'Move to trash', '-', 'Try 3 directions…']);
   assert.deepEqual(entry(menuOf({ part: 'member', groupCap: cap }), 'duplicate'), { id: 'duplicate', label: 'Duplicate', disabled: true, reason: cap });

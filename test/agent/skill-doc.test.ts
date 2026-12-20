@@ -12,7 +12,7 @@ import { CHECK_TOOL_NAME, LIST_TOOL_NAME, PROJECT_LINE, READ_TOOL_NAME, SKILL_DE
 import { buildInstructions } from '../../src/shared/agent/instructions.ts';
 import { findOwnershipMarker } from '../../src/shared/agent/ownership.ts';
 import { checkSection, renderingSection, verbatim } from '../../src/shared/agent/rules-doc.ts';
-import { BUNDLED_SKILL_TEXT_MAX, buildBundledSkill, buildSkillReferenceDocs, SKILL_REFERENCE_DOC_MAX, SKILL_REFERENCE_DOCS, splitDesignRules } from '../../src/shared/agent/skill-doc.ts';
+import { BUNDLED_SKILL_TEXT_MAX, buildBundledSkill, buildSkillReferenceDocs, SKILL_REFERENCE_DOC_MAX, SKILL_REFERENCE_DOCS, SKILL_REFERENCE_TOTAL_MAX, splitDesignRules } from '../../src/shared/agent/skill-doc.ts';
 import { SKILL_TEXT_MAX_MERGED } from '../../src/shared/limits.ts';
 import { REPO_RULES } from './helpers.ts';
 import { assertSnapshot } from './snapshot.ts';
@@ -28,7 +28,7 @@ const realInput = async () => {
     assert.ok(preset, `rules/presets/${name} parses`);
     if (preset) presets.push({ id: preset.id, title: preset.name });
   }
-  return { designRules: await read('DESIGN-RULES.md'), questions: await read('QUESTIONS.md'), presets };
+  return { designRules: await read('DESIGN-RULES.md'), questions: await read('QUESTIONS.md'), waysOut: await read('WAYS-OUT.md'), presets };
 };
 
 const lines = (parts: string[]): string => parts.join('\n');
@@ -54,10 +54,11 @@ describe('buildBundledSkill (§U2.4)', () => {
     assert.ok(!skill.includes(practice.trim()), 'the section itself is not inline');
     assert.ok(core.includes('## 4. Design best practices\n\nIn reference/design-practice.md next to this file:'), 'a pointer stands in its place');
     for (const heading of ['## 1. Precedence', '## 2. Discover', '## 3. Anti-slop', '## 5. File & technical rules', '## 6. Self-check']) assert.ok(skill.includes(heading), heading);
-    const docs = buildSkillReferenceDocs({ designRules: input.designRules, questions: input.questions });
+    const docs = buildSkillReferenceDocs({ designRules: input.designRules, questions: input.questions, waysOut: input.waysOut });
     assert.deepEqual(docs.map((doc) => doc.name), [...SKILL_REFERENCE_DOCS]);
     assert.ok(docs[0]?.text.endsWith(practice), 'design-practice.md is §4 word for word');
     assert.equal(docs[1]?.text, input.questions, 'questions.md is QUESTIONS.md word for word');
+    assert.equal(docs[2]?.text, input.waysOut, 'ways-out.md is WAYS-OUT.md word for word');
     assert.ok(!skill.includes(input.questions.split('\n').slice(2, 6).join('\n')), 'QUESTIONS.md is not inline');
     assert.ok(skill.includes('read reference/questions.md next to this file'));
     assert.ok(skill.indexOf('## Design rules') < skill.indexOf('## Questions to ask'));
@@ -127,6 +128,23 @@ describe('buildBundledSkill (§U2.4)', () => {
     assert.equal(BUNDLED_SKILL_TEXT_MAX, 20_000);
     const skill = buildBundledSkill(await realInput());
     assert.ok(skill.length <= BUNDLED_SKILL_TEXT_MAX, `${skill.length} characters`);
+  });
+
+  test('phase 3 §18: ways-out.md is a reference doc, and the one pointer to it and to the examples is DESIGN-RULES.md §5, carried once', async () => {
+    const input = await realInput();
+    assert.ok(SKILL_REFERENCE_DOCS.includes('ways-out.md'));
+    const skill = buildBundledSkill(input);
+    const paragraph = input.designRules.split('\n').find((line) => line.startsWith('- **Decks, references, examples.**'));
+    assert.ok(paragraph !== undefined && paragraph.includes('reference/ways-out.md') && paragraph.includes('`examples/`'), 'the rules author wrote the pointer paragraph');
+    const count = (text: string): number => skill.split(text).length - 1;
+    assert.equal(count(paragraph ?? ''), 1, 'the paragraph is in the skill exactly once');
+    assert.equal(count('**Decks, references, examples.**'), 1);
+    assert.equal(count('reference/ways-out.md'), 1, 'skill-doc.ts adds no second pointer');
+    assert.equal(count('examples/'), 1, 'nor a second mention of the examples folder');
+    assert.ok(skill.length <= BUNDLED_SKILL_TEXT_MAX, `${skill.length} characters`);
+    const docs = buildSkillReferenceDocs(input);
+    assert.ok(docs.reduce((sum, doc) => sum + doc.text.length, 0) <= SKILL_REFERENCE_TOTAL_MAX, 'the reference docs together fit their cap');
+    for (const doc of docs) assert.ok(doc.text.length <= SKILL_REFERENCE_DOC_MAX, `${doc.name} ${doc.text.length}`);
   });
 
   test('flow rows §7: the built skill carries the flow mark example and the wall picture step', async () => {

@@ -432,6 +432,20 @@ export const checkSection = ({ tool, command }: CheckSectionInput): string[] => 
   `The check renders every screen at every viewport in design.json, saves PNGs in the design's .chamber/check/ folder and lists what it found: files that don't load, content wider than the viewport, cut-off or overlapping text, low contrast, images without alt text, fields without labels, script errors. Fix every error, open the PNGs to see the result, and check again. On a canvas it also saves wall.png, the whole wall as the user sees it: check that it shows the layout you chose (options side by side in rows, each flow numbered left to right, single screens where you meant them). If not, fix the marks or the order of \`screens\` and check again. Say in your reply, in one line, how the wall is laid out.${command === null ? '' : ' The command exits with 0 when there are no errors.'} If the check says no browser was found, it still checks the files; say in your reply that the design was not rendered.`,
 ];
 
+/**
+ * Phase 3 (§12): the design's references, when it has any, and where click behaviour a link can't
+ * show is written for the coding handoff.
+ */
+export const referencesSection = (context: Pick<AgentContext, 'references'>): string[] => {
+  const count = context.references?.count ?? 0;
+  return [
+    '## References and interactions',
+    '',
+    ...(count > 0 ? [`This design has ${count} reference${count === 1 ? '' : 's'} in references/; read them before your next change.`, ''] : []),
+    "If a click does something a link can't show (validation, hover, loading, errors), describe it in INTERACTIONS.md at the design's root, one line per interaction.",
+  ];
+};
+
 /** The full RULES.md text for one design. */
 export const buildRulesDoc = (context: AgentContext, files: RulesDocFiles): string =>
   [
@@ -442,6 +456,8 @@ export const buildRulesDoc = (context: AgentContext, files: RulesDocFiles): stri
     ...viewportsSection(context),
     '',
     ...contractSection(context),
+    '',
+    ...referencesSection(context),
     '',
     '## Design rules',
     '',

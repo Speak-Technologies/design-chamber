@@ -2,11 +2,12 @@
 // stays intact, or refuses before writing anything when no restore point can be stored.
 
 import assert from 'node:assert/strict';
-import { readFile, rm } from 'node:fs/promises';
-import { describe, test } from 'node:test';
+import { createHash } from 'node:crypto';
+import { readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { describe, test, type TestContext } from 'node:test';
 
 import { createFakeContext } from '../../helpers/fake-context.ts';
-import { useTmpRoot } from '../../helpers/tmp-root.ts';
+import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
 import { ApiError } from '../../../src/service/http.ts';
 import { createVersionsService } from '../../../src/service/versions.ts';
 import { SNAPSHOT_FILES_MAX, VERSIONS_KEEP } from '../../../src/shared/limits.ts';
@@ -180,5 +181,63 @@ describe('version restore safety', () => {
     // Undo: restoring `before` brings the unsaved work back.
     await versions.restore('art', dirty.before.id);
     assert.equal(await readFile(tmp.at('art/index.html'), 'utf8'), '<p>unsaved</p>');
+  });
+});
+
+describe('restore and the Phase 3 file classes (AD-8)', () => {
+  const setup = async (t: TestContext): Promise<{ tmp: TmpRoot; versions: ReturnType<typeof createVersionsService> }> => {
+    const tmp = await useTmpRoot(t);
+    const ctx = createFakeContext({ root: tmp.root });
+    t.after(() => ctx.dispose());
+    const versions = createVersionsService({ store: ctx.store, hub: ctx.hub, log: ctx.log, onDispose: ctx.onDispose, quietMs: 60_000 });
+    return { tmp, versions };
+  };
+
+  test('a restore never deletes or rewrites references/ or handoff/, whatever changed there since', async (t) => {
+    const { tmp, versions } = await setup(t);
+    await tmp.writeDesign('art', pageDesign({ 'index.html': '<p>one</p>', 'references/brief.png': 'brief v1', 'handoff/HANDOFF.md': 'handoff v1' }));
+    const v1 = await versions.create('art', 'manual');
+    assert.ok(v1);
+
+    await tmp.write('art/index.html', '<p>two</p>');
+    await tmp.write('art/references/brief.png', 'brief v2');
+    await tmp.write('art/references/added-later.png', 'new');
+    await tmp.write('art/handoff/HANDOFF.md', 'handoff v2');
+    await tmp.write('art/handoff/screens/home-laptop.png', 'png');
+
+    await versions.restore('art', v1.id);
+    assert.equal(await readFile(tmp.at('art/index.html'), 'utf8'), '<p>one</p>', 'the design itself is restored');
+    assert.equal(await readFile(tmp.at('art/references/brief.png'), 'utf8'), 'brief v2');
+    assert.equal(await readFile(tmp.at('art/references/added-later.png'), 'utf8'), 'new');
+    assert.equal(await readFile(tmp.at('art/handoff/HANDOFF.md'), 'utf8'), 'handoff v2');
+    assert.equal(await readFile(tmp.at('art/handoff/screens/home-laptop.png'), 'utf8'), 'png');
+  });
+
+  test('a version saved before Phase 3 that lists references/ and handoff/ files still reads as whole, and restoring it writes neither', async (t) => {
+    const { tmp, versions } = await setup(t);
+    await tmp.writeDesign('art', pageDesign({ 'index.html': '<p>one</p>' }));
+    const v1 = await versions.create('art', 'manual');
+    assert.ok(v1);
+    // Hand-make the old shape: the entry also names a reference (object stored) and a handoff file
+    // (object gone). Neither may be written back, and the missing object must not block the restore.
+    const stored = Buffer.from('old reference bytes');
+    const refHash = createHash('sha256').update(stored).digest('hex');
+    await tmp.write(`art/.versions/objects/${refHash.slice(0, 2)}/${refHash}`, stored);
+    const indexPath = tmp.at('art/.versions/index.json');
+    const index = JSON.parse(await readFile(indexPath, 'utf8')) as { versions: { files: Record<string, string> }[] };
+    const entry = index.versions[0];
+    assert.ok(entry);
+    entry.files['references/old.png'] = refHash;
+    entry.files['handoff/HANDOFF.md'] = 'f'.repeat(64);
+    await writeFile(indexPath, JSON.stringify(index), 'utf8');
+
+    const listed = await versions.list('art');
+    assert.equal(listed.versions.length, 1, 'the old entry is not dropped as damaged');
+    await tmp.write('art/index.html', '<p>two</p>');
+
+    await versions.restore('art', v1.id);
+    assert.equal(await readFile(tmp.at('art/index.html'), 'utf8'), '<p>one</p>');
+    assert.equal(await stat(tmp.at('art/references/old.png')).catch(() => null), null, 'references/ was not written');
+    assert.equal(await stat(tmp.at('art/handoff')).catch(() => null), null, 'handoff/ was not written');
   });
 });

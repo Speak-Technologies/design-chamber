@@ -8,7 +8,8 @@
 //   dist/plugin/     index.js, package.json           — the OpenCode plugin (ESM, imports nothing)
 //   dist/status/     index.html, status.css, main.js  — Work Status frame (IIFE, browser)
 //   dist/blocks/     index.html, blocks.css, main.js  — chat block frame (IIFE, browser)
-//   dist/skills/     design-chamber/SKILL.md, presets/<id>.md, design-system-builder/SKILL.md — the bundled agent skills
+//   dist/attach/     index.html, main.js              — the + menu's attach dialog (IIFE, browser)
+//   dist/skills/     design-chamber/SKILL.md, presets/<id>.md, examples/<name>/, design-system-builder/SKILL.md — the bundled agent skills
 //
 // The design-frame bridge is bundled first, in memory, and injected into the panel bundle
 // as the string constant `__DC_BRIDGE__` (src/guest/globals.d.ts).
@@ -35,6 +36,7 @@ await mkdir(at('dist', 'background'), { recursive: true });
 await mkdir(at('dist', 'plugin'), { recursive: true });
 await mkdir(at('dist', 'status'), { recursive: true });
 await mkdir(at('dist', 'blocks'), { recursive: true });
+await mkdir(at('dist', 'attach'), { recursive: true });
 await mkdir(at('dist', 'skills', 'design-chamber', 'presets'), { recursive: true });
 
 // (1) Bridge → in-memory IIFE string.
@@ -69,6 +71,18 @@ if (!storageShimFile) throw new Error('build: the storage shim bundle produced n
 const storageShim = storageShimFile.text;
 if (Buffer.byteLength(storageShim) < 512) throw new Error(`build: the storage shim bundle is only ${Buffer.byteLength(storageShim)} bytes — is src/guest/bridge/storage-shim-entry.ts real?`);
 
+// (1d) Export probe → in-memory IIFE string, embedded in the service for exports (Phase 3 AD-7).
+const exportProbeResult = await build({
+  ...browser,
+  entryPoints: [at('src', 'guest', 'probe', 'export-probe.ts')],
+  globalName: '__dcExportProbe',
+  write: false,
+  minify: true,
+});
+const exportProbeFile = exportProbeResult.outputFiles[0];
+if (!exportProbeFile) throw new Error('build: the export probe bundle produced no output.');
+const exportProbe = exportProbeFile.text;
+
 // (2) Panel + page guest.
 await build({ ...browser, entryPoints: [at('src', 'ui', 'main.ts')], outfile: at('dist', 'panel', 'main.js'), define: { ...uiDefines, __DC_BRIDGE__: JSON.stringify(bridge) } });
 if ((await readFile(at('dist', 'panel', 'main.js'), 'utf8')).includes('__DC_BRIDGE__')) {
@@ -87,7 +101,7 @@ const node = {
   sourcemap: false,
   logLevel: 'warning',
   banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
-  define: { __DC_PROBE__: JSON.stringify(probe), __DC_STORAGE_SHIM__: JSON.stringify(storageShim) },
+  define: { __DC_PROBE__: JSON.stringify(probe), __DC_STORAGE_SHIM__: JSON.stringify(storageShim), __DC_EXPORT_PROBE__: JSON.stringify(exportProbe) },
 };
 await build({ ...node, entryPoints: [at('src', 'service', 'main.ts')], outfile: at('dist', 'service', 'main.js') });
 await build({ ...node, entryPoints: [at('src', 'cli', 'dc.ts')], outfile: at('dist', 'cli', 'dc.mjs') });
@@ -95,6 +109,7 @@ for (const file of ['service/main.js', 'cli/dc.mjs']) {
   const text = await readFile(at('dist', file), 'utf8');
   if (text.includes('__DC_PROBE__')) throw new Error(`build: __DC_PROBE__ was not replaced in dist/${file}.`);
   if (text.includes('__DC_STORAGE_SHIM__')) throw new Error(`build: __DC_STORAGE_SHIM__ was not replaced in dist/${file}.`);
+  if (text.includes('__DC_EXPORT_PROBE__')) throw new Error(`build: __DC_EXPORT_PROBE__ was not replaced in dist/${file}.`);
 }
 
 // (5) Static files.
@@ -135,11 +150,27 @@ await build({ ...browser, entryPoints: [at('src', 'ui', 'status', 'main.ts')], o
 await copyFile(at('src', 'ui', 'status', 'index.html'), at('dist', 'status', 'index.html'));
 await copyFile(at('src', 'ui', 'status', 'status.css'), at('dist', 'status', 'status.css'));
 
+// (9) Attach dialog (Phase 3 AD-16): the + menu's window, named by `contributes.attach.entry`.
+await build({ ...browser, entryPoints: [at('src', 'ui', 'attach', 'main.ts')], outfile: at('dist', 'attach', 'main.js') });
+await copyFile(at('src', 'ui', 'attach', 'index.html'), at('dist', 'attach', 'index.html'));
+
 // (10) Bundled skill: SKILL.md within its cap, the presets and the reference docs beside it
 // (scripts/build-skill.mjs). skill-doc.ts and presets.ts are pure TypeScript with no Node imports,
 // so Node (>= 22.18) loads them directly by stripping the types; nothing is bundled twice.
 const { buildBuilderSkill, buildDesignChamberSkill } = await import('./build-skill.mjs');
 await buildDesignChamberSkill({ packageRoot: root, distDir: dist });
+
+// (10d) Example designs beside the skill (Phase 3 AD-18, scripts/build-examples.mjs): copied from
+// rules/examples/ after each passes its checks; a malformed one fails the build with one sentence.
+const { buildExamples, ExampleError } = await import('./build-examples.mjs');
+let examples;
+try {
+  examples = await buildExamples({ packageRoot: root, distDir: dist });
+} catch (error) {
+  if (!(error instanceof ExampleError)) throw error;
+  console.error(error.message);
+  process.exit(1);
+}
 
 // (10b) The design-system-builder skill and the interview the SystemAsk block bakes (§8.8 rev 3).
 // One file feeds both: rules/SYSTEM-QUESTIONS.md is inlined verbatim into the skill and parsed
@@ -158,12 +189,12 @@ await copyFile(at('src', 'ui', 'blocks', 'index.html'), at('dist', 'blocks', 'in
 await copyFile(at('src', 'ui', 'blocks', 'blocks.css'), at('dist', 'blocks', 'blocks.css'));
 
 // Every frame bundle that can read __DC_PANEL_MOBILE__ must have it replaced.
-for (const file of ['panel/main.js', 'background/main.js', 'status/main.js', 'blocks/main.js']) {
+for (const file of ['panel/main.js', 'background/main.js', 'status/main.js', 'blocks/main.js', 'attach/main.js']) {
   if ((await readFile(at('dist', file), 'utf8')).replace(/^\s*\/\/ <define:__DC_PANEL_MOBILE__>\s*$/gm, '').includes('__DC_PANEL_MOBILE__')) {
     throw new Error(`build: __DC_PANEL_MOBILE__ was not replaced in dist/${file}.`);
   }
 }
 
-const outputs = ['panel/index.html', 'panel/styles.css', 'panel/main.js', 'background/index.html', 'background/main.js', 'service/main.js', 'cli/dc.mjs', 'plugin/index.js', 'status/main.js', 'blocks/main.js', 'skills/design-chamber/SKILL.md', 'skills/design-system-builder/SKILL.md'];
+const outputs = ['panel/index.html', 'panel/styles.css', 'panel/main.js', 'background/index.html', 'background/main.js', 'service/main.js', 'cli/dc.mjs', 'plugin/index.js', 'status/main.js', 'blocks/main.js', 'attach/index.html', 'attach/main.js', 'skills/design-chamber/SKILL.md', 'skills/design-system-builder/SKILL.md'];
 const sizes = await Promise.all(outputs.map(async (file) => `${file} ${((await stat(at('dist', file))).size / 1024).toFixed(1)} kB`));
-console.log(`built dist/ (bridge ${(Buffer.byteLength(bridge) / 1024).toFixed(1)} kB)\n  ${sizes.join('\n  ')}`);
+console.log(`built dist/ (bridge ${(Buffer.byteLength(bridge) / 1024).toFixed(1)} kB, ${examples.length} example designs)\n  ${sizes.join('\n  ')}`);

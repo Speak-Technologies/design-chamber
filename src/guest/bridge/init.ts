@@ -23,7 +23,11 @@ export const readInit = (value: unknown): BridgeInit | null => {
   const { artboardId, nonce, file, mode, scroll } = init;
   if (typeof artboardId !== 'string' || artboardId.length === 0 || artboardId.length > BRIDGE_ARTBOARD_ID_MAX) return null;
   if (typeof nonce !== 'string' || nonce.length === 0 || nonce.length > BRIDGE_NONCE_MAX) return null;
-  if (typeof file !== 'string' || (mode !== 'edit' && mode !== 'play')) return null;
+  if (typeof file !== 'string') return null;
+  // The mode and the present key set by the same rule as a `set-mode` message (Phase 3 §9):
+  // `keys` only with `present`, and only `sequence` or `scroll`.
+  const modeMessage = parsePageMessage({ dc: BRIDGE_PROTOCOL_VERSION, type: 'set-mode', artboardId, nonce, mode, keys: init.keys });
+  if (modeMessage?.type !== 'set-mode') return null;
   if (typeof scroll !== 'object' || scroll === null) return null;
   const { x, y } = scroll as { x?: unknown; y?: unknown };
   if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return null;
@@ -33,7 +37,8 @@ export const readInit = (value: unknown): BridgeInit | null => {
   return {
     artboardId,
     file,
-    mode,
+    mode: modeMessage.mode,
+    ...(modeMessage.keys ? { keys: modeMessage.keys } : {}),
     scroll: { x, y },
     nonce,
     ...(tokens ? { tokens } : {}),

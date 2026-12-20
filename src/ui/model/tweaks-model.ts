@@ -15,29 +15,29 @@ import { AGENT_WORKING_LINE } from './edit-text-model.ts';
 export const TWEAKS_TITLE = 'Tweaks';
 export const TWEAKS_SUBTITLE = 'Change a value to preview it. Save writes the values to tokens.css.';
 export const UNSAVED_BADGE = 'Unsaved';
-export const TWEAKS_VIEWING_TEXT = "You're viewing an old version.";
+export const TWEAKS_VIEWING_TEXT = "You’re viewing an old version.";
 /** The ⋯ menu entry of a design with no knobs: it fills the ask bar and sends nothing. */
 export const ASK_FOR_TWEAKS_LABEL = 'Ask for tweaks';
 export const ASK_FOR_TWEAKS_TEXT = 'Add tweaks for this design (accent hue, density, type scale, radius).';
 export const TOKENS_LOADING_TEXT = 'Reading tokens.css…';
 export const NOTHING_TO_SAVE_TEXT = 'Nothing to save yet.';
 export const NO_TOKENS_TEXT = 'This design has no tokens.css.';
-export const TOKENS_READ_ONLY_TEXT = "tokens.css can't be edited here. Ask the agent instead.";
+export const TOKENS_READ_ONLY_TEXT = "tokens.css can’t be edited here. Ask the agent instead.";
 export const VALUES_KEPT_TEXT = 'Your unsaved values are kept.';
 export const DESIGN_GONE_TEXT = 'That design is no longer in your Designs folder. Your unsaved values were:';
-export const PREVIEW_NOTE = "The preview shows this value everywhere; saved, it applies only where tokens.css doesn't set it again.";
+export const PREVIEW_NOTE = "The preview shows this value everywhere; saved, it applies only where tokens.css doesn’t set it again.";
 export const STALE_TITLE = 'tokens.css changed since you started.';
 export const STALE_BODY = 'Your values are still shown.';
 export const STALE_SAVE_TITLE = 'Choose Apply to the new file or Discard my tweaks first.';
 export const SAVED_SENTENCE = 'Tweaks saved to tokens.css';
 export const LEAVE_TITLE = 'Save your tweaks?';
-export const LEAVE_BODY = "Your tweak values aren't saved to tokens.css yet.";
+export const LEAVE_BODY = "Your tweak values aren’t saved to tokens.css yet.";
 
-export const readFailedText = (message: string): string => `Couldn't read tokens.css. ${message}`;
+export const readFailedText = (message: string): string => `Couldn’t read tokens.css. ${message}`;
 
 /** The sentence under the footer when a save did not go through. A stale or gone refusal already says everything. */
 export const saveFailedText = (error: { code: string; message: string }): string =>
-  error.code === 'stale' || error.code === 'not-found' ? error.message : `Couldn't save your tweaks. ${error.message} Your values are still here.`;
+  error.code === 'stale' || error.code === 'not-found' ? error.message : `Couldn’t save your tweaks. ${error.message} Your values are still here.`;
 
 export const tweaksButtonLabel = (dirty: boolean): string => (dirty ? 'Tweaks, unsaved changes' : 'Tweaks');
 
@@ -80,7 +80,7 @@ export const panelBanners = (state: TweaksState, tweaks: readonly Tweak[], conte
   if (state.stale) {
     const labelOf = (name: string): string => tweaks.find((knob) => knob.var === name)?.label ?? name;
     const left = state.staleExcluded.map(labelOf);
-    banners.push({ kind: 'stale', title: STALE_TITLE, body: left.length === 0 ? STALE_BODY : `${STALE_BODY} ${left.join(', ')} can't be applied to the new file and will be left out.` });
+    banners.push({ kind: 'stale', title: STALE_TITLE, body: left.length === 0 ? STALE_BODY : `${STALE_BODY} ${left.join(', ')} can’t be applied to the new file and will be left out.` });
   }
   return banners;
 };

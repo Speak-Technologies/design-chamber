@@ -379,6 +379,11 @@ export type PromptResponse = {
   chip: DesignChip;
   /** The hand-edit block this message carries, for the guest's ledger clear; null when none (Phase 2 §7.3). */
   handEdits: { upTo: number; count: number } | null;
+  /**
+   * Phase 3 AD-15: the references block this message carries, for `POST .../references/told` after
+   * delivery; null when none. Optional until WP-E fills it (absent reads as null).
+   */
+  references?: { upTo: number } | null;
 };
 
 export type FromMessageBody = {
@@ -427,8 +432,11 @@ export type ChecksResponse = {
 /** The run is a background job; it ends with a `checks` change event. 409 `conflict` while another design is being checked. */
 export type ChecksRunResponse = { state: 'running' };
 
-/** How the rail opens a requested design: `comment` starts in Edit mode with Comment pressed. */
-export type OpenIntent = 'view' | 'comment';
+/**
+ * How the rail opens a requested design: `comment` starts in Edit mode with Comment pressed;
+ * `present` starts Present after mount (Phase 3 B15-1).
+ */
+export type OpenIntent = 'view' | 'comment' | 'present';
 /** Where a system open request lands: the system page, its board, or the living page's preview frame. */
 export type SystemOpenTarget = 'page' | 'board' | 'preview';
 /** A design the rail should open as soon as it is up; taken once, kept `OPEN_REQUEST_TTL_MS`. */
@@ -877,6 +885,156 @@ export type ProposalResponse = ProposalView;
 /** GET /systems/:id/living-page. */
 export type LivingPageResponse = LivingPageView;
 
+// ---- Phase 3: ways out (documentation/specs/phase-3-technical.md §4, §5) ----
+// Every body is validated in its route (strict keys, lengths from limits.ts), never trusted from these types.
+
+/** What an export job makes (AD-1). `capture` is a URL capture into `references/` (AD-17). */
+export type ExportKind = 'png' | 'wall' | 'pdf' | 'pptx' | 'handoff' | 'capture';
+/** `full`: the whole document, cut at the picture cap (AD-3); `visible`: the viewport height. */
+export type ExportLength = 'full' | 'visible';
+/** Which screens: all of them, or these screen ids. */
+export type ExportWhat = { scope: 'all' } | { scope: 'screens'; screens: string[] };
+
+export type PictureOptions = { what: ExportWhat; viewports: string[]; length: ExportLength; scale: 1 | 2 };
+/** `includeComments`: B14-2, off by default; off means no marker, number or comment text in the file. */
+export type PdfOptions = { what: ExportWhat; viewports: string[]; length: ExportLength; includeComments: boolean };
+export type PptxOptions = { viewport: string; includeDirections: boolean; notes: boolean };
+/** `projectDirectory`: the project the token map scans (B16-2), or null; `zip`: also write `<slug>-handoff.zip`. */
+export type HandoffOptions = { projectDirectory: string | null; onlyChanged: boolean; zip: boolean };
+/** `allowLoopback`: the user confirmed a localhost address (`capture-check` answered `confirm-local`); `sizes` B17-2. */
+export type CaptureOptions = { url: string; allowLoopback: boolean; sizes: 'default' | 'design' };
+
+/**
+ * The user's saved Show at choices (they live in the host's storage, so the window sends them): a direction row
+ * by its original's id, a flow row and a row group by their keys; the value is a viewport id. Missing means default.
+ */
+export type WallShowAt = { direction: Record<string, string>; flow: Record<string, string>; row: Record<string, string> };
+
+/** `POST /export-jobs`. `version` (B14-3): export a saved version instead of the current design. */
+export type ExportJobBody =
+  | { kind: 'png'; slug: string; version?: string; options: PictureOptions }
+  | { kind: 'wall'; slug: string; version?: string; showAt?: WallShowAt }
+  | { kind: 'pdf'; slug: string; version?: string; options: PdfOptions }
+  | { kind: 'pptx'; slug: string; options: PptxOptions }
+  | { kind: 'handoff'; slug: string; options: HandoffOptions }
+  | { kind: 'capture'; slug: string; options: CaptureOptions };
+
+/** `POST /designs/:slug/export-plan`: the same body as the job it plans, minus handoff and capture. No rendering. */
+export type ExportPlanBody = Exclude<ExportJobBody, { kind: 'handoff' | 'capture' }>;
+export type ExportPlanResponse = {
+  browser: 'ready' | 'missing';
+  artboards: number;
+  files: number;
+  pages: number;
+  /** Shown as "about N MB" (AD-3). */
+  estimateBytes: number;
+  refusal: null | { reason: 'no-screens' | 'too-large' | 'too-many' | 'no-browser'; message: string };
+  skipped: { unwritten: string[]; missingSize: string[] };
+  /** Whole wall only: the scale chosen to fit the caps. */
+  wallScale?: number;
+};
+
+export type ExportJobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+export type ExportJobView = {
+  /** `EXPORT_JOB_ID_PATTERN`. */
+  id: string;
+  kind: ExportKind;
+  slug: string;
+  title: string;
+  state: ExportJobState;
+  /** `label` is the plain line the notice shows ("Exporting 3 of 12 pictures"). */
+  progress: { done: number; total: number; label: string };
+  result: null | {
+    /** The export file, or the handoff folder, or the reference name. */
+    path: string | null;
+    bytes: number;
+    failed: { screen: string; viewport: string; reason: string }[];
+    /** Cut lengths, wall scale, blocked remote files, "changed while exporting". */
+    notes: string[];
+  };
+  /** A plain sentence when the job failed. */
+  error: string | null;
+  started: IsoDate;
+  finished: IsoDate | null;
+};
+export type ExportJobResponse = { job: ExportJobView };
+/** Running and queued jobs, and those that finished in the last `EXPORT_JOBS_KEPT_MS`. */
+export type ExportJobsResponse = { jobs: ExportJobView[] };
+
+export type HandoffWarning =
+  | { kind: 'directions'; screen: string; count: number }
+  | { kind: 'open-comments'; count: number }
+  | { kind: 'unwritten'; screens: string[] }
+  | { kind: 'checks'; count: number }
+  | { kind: 'agent-working' }
+  | { kind: 'folder-edited' }
+  | { kind: 'system-damaged'; system: string };
+export type HandoffRecordView = {
+  at: IsoDate;
+  projectDirectory: string | null;
+  sessionId: string | null;
+  changedSince: boolean;
+  /**
+   * Whether the coding chat got the prompt: false when the host made the chat but left it empty
+   * (`sent` was `no-model` or `failed`); null when there is no chat (a ZIP export) or the record predates
+   * this field. Optional and additive: the service always sets it.
+   */
+  promptSent?: boolean | null;
+};
+/** `GET /designs/:slug/handoff`: what the Hand off sheet shows before anything is built (AD-12, AD-14). */
+export type HandoffViewResponse = {
+  /** The default prompt (AD-14), ≤ `HANDOFF_PROMPT_MAX`. */
+  prompt: string;
+  bundlePath: string;
+  warnings: HandoffWarning[];
+  last: HandoffRecordView | null;
+  /** B16-1: per screen against the last handoff; null for the first handoff. */
+  changes: { screen: string; state: 'new' | 'changed' | 'unchanged' }[] | null;
+  browser: 'ready' | 'missing';
+};
+/** `POST /designs/:slug/handoff/started`: the chat the guest started from a finished handoff job. */
+export type HandoffStartedBody = {
+  jobId: string;
+  sessionId: string;
+  projectDirectory: string;
+  /** False when the host made the chat but didn't send the prompt. Optional: absent reads as true (older guests). */
+  promptSent?: boolean;
+};
+
+export type ReferenceType = 'png' | 'jpeg' | 'webp' | 'gif' | 'svg' | 'pdf' | 'md' | 'txt';
+export type ReferenceView = {
+  name: string;
+  /** Design-relative path (`references/<name>`). */
+  path: string;
+  bytes: number;
+  type: ReferenceType;
+  /** The user's note, ≤ `REFERENCE_NOTE_MAX`; empty when none. */
+  note: string;
+  /** Set on a URL capture (AD-17). */
+  source: { url: string; capturedAt: IsoDate; width: number } | null;
+  added: IsoDate;
+};
+/** First `REFERENCES_FILES_MAX` by added time then name; `more` counts the rest; `folder` is absolute. */
+export type ReferencesResponse = { references: ReferenceView[]; more: number; totalBytes: number; folder: string };
+/** A completed upload (`POST /uploads`, base64) added under `name`; never replaces (`-2`, `-3`). */
+export type AddReferenceBody = { uploadId: string; name: string; note?: string };
+/** Exactly one of the two is set: the added reference, or why it was refused. */
+export type AddReferenceResponse = { reference: ReferenceView | null; refused: null | { name: string; reason: string } };
+export type PatchReferenceBody = { name: string; note: string };
+export type ReferencePreviewQuery = { name: string };
+/** `dataUrl` for pictures ≤ `REFERENCE_PREVIEW_BYTES_MAX` (shown only in an `<img>`); `pages` for a PDF when counted. */
+export type ReferencePreviewResponse = { dataUrl: string | null; pages: number | null };
+export type RemoveReferenceBody = { name: string };
+/** The file went to `.trash`; `undoId` works for `REFERENCE_UNDO_MS`. */
+export type RemoveReferenceResponse = { undoId: string };
+export type UndoReferenceBody = { undoId: string };
+/** Clears ledger entries with `seq ≤ upTo` once the message reached the chat; idempotent. */
+export type ReferencesToldBody = { upTo: number };
+
+export type CaptureCheckBody = { url: string };
+/** A pure check (DNS only, no page load): `confirm-local` asks the user before a localhost capture. */
+export type CaptureCheckResponse = { verdict: 'ok' | 'confirm-local' | 'refused'; url: string; message: string | null };
+
 // ---- The route table ----
 
 type Route<Query, Body, Response> = { query: Query; body: Body; response: Response };
@@ -1008,6 +1166,23 @@ export interface ApiRoutes {
   'DELETE /systems/:id/comments/:commentId': Route<NoQuery, undefined, OkResponse>;
   'POST /systems/:id/comments/mark-sent': Route<NoQuery, MarkSystemCommentsSentBody, MarkSystemCommentsSentResponse>;
   // ---- end system-builder-depth Phase 3 ----
+  // ---- Phase 3: ways out (documentation/specs/phase-3-technical.md §4) ----
+  'POST /designs/:slug/export-plan': Route<NoQuery, ExportPlanBody, ExportPlanResponse>;
+  'POST /export-jobs': Route<NoQuery, ExportJobBody, ExportJobResponse>;
+  'GET /export-jobs': Route<NoQuery, undefined, ExportJobsResponse>;
+  'GET /export-jobs/:jobId': Route<NoQuery, undefined, ExportJobResponse>;
+  'DELETE /export-jobs/:jobId': Route<NoQuery, undefined, OkResponse>;
+  'GET /designs/:slug/handoff': Route<NoQuery, undefined, HandoffViewResponse>;
+  'POST /designs/:slug/handoff/started': Route<NoQuery, HandoffStartedBody, HandoffViewResponse>;
+  'GET /designs/:slug/references': Route<NoQuery, undefined, ReferencesResponse>;
+  'POST /designs/:slug/references': Route<NoQuery, AddReferenceBody, AddReferenceResponse>;
+  'PATCH /designs/:slug/references': Route<NoQuery, PatchReferenceBody, ReferencesResponse>;
+  'GET /designs/:slug/references/preview': Route<ReferencePreviewQuery, undefined, ReferencePreviewResponse>;
+  'POST /designs/:slug/references/remove': Route<NoQuery, RemoveReferenceBody, RemoveReferenceResponse>;
+  'POST /designs/:slug/references/undo': Route<NoQuery, UndoReferenceBody, ReferencesResponse>;
+  'POST /designs/:slug/references/told': Route<NoQuery, ReferencesToldBody, OkResponse>;
+  'POST /capture-check': Route<NoQuery, CaptureCheckBody, CaptureCheckResponse>;
+  // ---- end Phase 3 ----
 }
 
 export type RouteKey = keyof ApiRoutes;
@@ -1034,6 +1209,7 @@ export type RouteResponse<K extends RouteKey> = ApiRoutes[K]['response'];
  * `P25`: the Phase 2.5 task that fills the route (documentation/specs/phase-2-5-technical.md §18).
  * `SBD`: the system-builder-depth Phase 2 task that fills the route (documentation/specs/system-builder-depth.md §13).
  * `SBD3`: the system-builder-depth Phase 3 task that fills the route (T19 export, T20 comments; same spec §13).
+ * `P3`: the Phase 3 ways-out package that fills the route (documentation/specs/phase-3-technical.md §18).
  */
 export const ROUTE_OWNERS = {
   'GET /health': 'WP0',
@@ -1141,7 +1317,23 @@ export const ROUTE_OWNERS = {
   'PATCH /systems/:id/comments/:commentId': 'SBD3',
   'DELETE /systems/:id/comments/:commentId': 'SBD3',
   'POST /systems/:id/comments/mark-sent': 'SBD3',
-} as const satisfies Record<RouteKey, 'WP0' | 'WP1' | 'WP2' | 'WP3' | 'U2' | 'U4' | 'U5' | 'U6' | 'P2' | 'P25' | 'P26' | 'UP' | 'SBD' | 'SBD3'>;
+  // Phase 3: ways out (phase-3-technical.md §4); T0 stubs until WP-A2, WP-E, WP-H and WP-I build them.
+  'POST /designs/:slug/export-plan': 'P3',
+  'POST /export-jobs': 'P3',
+  'GET /export-jobs': 'P3',
+  'GET /export-jobs/:jobId': 'P3',
+  'DELETE /export-jobs/:jobId': 'P3',
+  'GET /designs/:slug/handoff': 'P3',
+  'POST /designs/:slug/handoff/started': 'P3',
+  'GET /designs/:slug/references': 'P3',
+  'POST /designs/:slug/references': 'P3',
+  'PATCH /designs/:slug/references': 'P3',
+  'GET /designs/:slug/references/preview': 'P3',
+  'POST /designs/:slug/references/remove': 'P3',
+  'POST /designs/:slug/references/undo': 'P3',
+  'POST /designs/:slug/references/told': 'P3',
+  'POST /capture-check': 'P3',
+} as const satisfies Record<RouteKey, 'WP0' | 'WP1' | 'WP2' | 'WP3' | 'U2' | 'U4' | 'U5' | 'U6' | 'P2' | 'P25' | 'P26' | 'UP' | 'SBD' | 'SBD3' | 'P3'>;
 
 export const ROUTE_KEYS = Object.keys(ROUTE_OWNERS) as RouteKey[];
 

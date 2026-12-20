@@ -7,6 +7,7 @@ import { BRIEF_MAX, CHIP_PROJECT_PATHS_MAX, HOST_ATTACH_TITLE_MAX, HOST_ATTACH_U
 import { VIEWPORT_LAPTOP, VIEWPORT_PHONE } from '../design-json.ts';
 import { CHIP_PROVIDER_ID, type DesignChip, type DesignKind } from '../types.ts';
 import { clip, designFilePath, formatViewport, joinFolder, oneLine, rulesPathOf, systemOf, type AgentContext, type ProjectRules } from './context.ts';
+import { referenceListLines } from './references-block.ts';
 
 /** `new`: the design was just created. `continue`: it exists; the chat is (re)starting work on it. */
 export type ChipMode = 'new' | 'continue';
@@ -157,6 +158,8 @@ export const buildChipText = (context: AgentContext, mode: ChipMode): string => 
     `[Design Chamber] ${mode === 'new' ? 'New' : 'Continue'} ${kindWord(context.kind)}: "${title}"`,
     brief === '' ? 'Brief: none. Ask the user what to design.' : `Brief (the user's words${mode === 'new' ? '' : ', original'}):\n${brief}`,
     ...(mode === 'continue' ? [stateLine(context)] : []),
+    // Phase 3 B17-3: an existing design's references, so they reach any chat that continues it.
+    ...(mode === 'continue' ? referenceListLines(context.references?.files ?? [], context.references?.count ?? 0) : []),
     `Write ONLY inside this folder: ${context.folder}`,
     rootLine(context),
     kindLine(context),
