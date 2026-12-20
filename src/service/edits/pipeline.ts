@@ -204,8 +204,7 @@ const layoutRequest = (body: Obj): LayoutEditRequest => {
   }
   // Safe: `patchOf` writes every path with `pathOf`, which never answers an empty tuple.
   const request: LayoutEditRequest = { op: 'layout', base, patch: patchOf(patch) as LayoutEditRequest['patch'], reason };
-  // `restart` is not in LayoutEditRequest (an interface file) yet: carried as an extra key the op reads.
-  return body.restart === true ? Object.assign(request, { restart: true as const }) : request;
+  return { ...request, ...(body.restart === true ? { restart: true as const } : {}) };
 };
 
 /**
@@ -698,7 +697,7 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
               try {
                 const at = now();
                 const after = await editsFile.update(slug, run.dir, (file) =>
-                  appendEdit(file, { editId, at: at.toISOString(), label: plan.label, body: plan.ledger, steps: undoSteps }, at.getTime()),
+                  appendEdit(file, { editId, at: at.toISOString(), label: plan.label, body: plan.ledger, steps: plan.undoable === false ? [] : undoSteps }, at.getTime()),
                 );
                 undoable = after.undo.some((record) => record.id === editId);
               } catch (error) {

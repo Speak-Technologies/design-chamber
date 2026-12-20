@@ -13,10 +13,10 @@
 // flood the report. It reads nothing and writes nothing: the caller hands over the text it already has.
 
 import { cleanDetail, COLOUR_PARAM, EXAMPLE_PARAM, FINDING_TOKENS_MAX, hardcodedColourSentence, offScaleSentence, systemFontSentence, type OffScaleKind } from '../../shared/checks.ts';
+import { normaliseValue } from '../../shared/css-normalise.ts';
 import { CHECK_DETAIL_MAX } from '../../shared/limits.ts';
 import { overridesOf, tokenValues } from '../../shared/system-copy.ts';
 import { classifyToken } from '../../shared/token-edit.ts';
-import { normaliseValue } from '../systems/drift.ts';
 import { dropDefinitions, dropFontFaces, dropFunctions, dropVarFallbacks, styleBlocks, withoutCssComments, withoutHtmlComments } from './css-scan.ts';
 
 /** Findings one run returns, warnings first. */

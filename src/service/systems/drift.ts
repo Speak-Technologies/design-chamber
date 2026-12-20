@@ -33,6 +33,8 @@ import {
   SYSTEM_CANDIDATES_SHOWN_MAX,
   SYSTEM_TOKENS_MAX,
 } from '../../shared/limits.ts';
+import { normaliseValue } from '../../shared/css-normalise.ts';
+import { linkDraftMessage } from '../../shared/review-updates-text.ts';
 import { tokenValues } from '../../shared/system-copy.ts';
 import { SYSTEMS_DIR } from '../../shared/system-json.ts';
 import type { SystemState } from '../../shared/types.ts';
@@ -43,7 +45,6 @@ import { isInsideOrEqual, resolvePlainTarget, samePath, writeFileAtomic } from '
 import { findSystemCandidates, locationView } from './candidates.ts';
 import { ensureScanJobs, registeredSystems, ScanStopped, type ScanResult } from './extract.ts';
 import { extractFromCss, extractFromTokenJson, isCssFile, isSecretName, isTokenJsonFile, mergeTokens, type ExtractedToken } from './extract-rules.ts';
-import { linkDraftMessage } from './link.ts';
 import { readProjectFile } from './project-file.ts';
 import { SCAN_FOLDER_PATH_MAX, validateScanFolder } from './scan-folder.ts';
 import { ensureSystemStore, guardSystemWrite } from './store.ts';
@@ -56,8 +57,8 @@ const UNREAD_MAX = 20;
 
 type ModeValues = { name: string; light: string | null; dark: string | null };
 
-/** Trimmed, hex lower-cased: `#FFF ` and `#fff` are the same value (§5.12). */
-export const normaliseValue = (value: string): string => value.trim().replace(/#[0-9a-fA-F]{3,8}\b/g, (hex) => hex.toLowerCase());
+/** Moved to `src/shared/css-normalise.ts` (the check and the handoff use it too); re-exported for the tests. */
+export { normaliseValue };
 
 const differs = (a: string | null, b: string | null): boolean => a !== null && b !== null && normaliseValue(a) !== normaliseValue(b);
 

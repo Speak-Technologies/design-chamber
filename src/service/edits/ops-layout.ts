@@ -34,7 +34,7 @@ import {
   type CheckedOp,
   type LayoutJson,
 } from '../../shared/layout-json.ts';
-import { BOARDS_MAX, LAYOUT_JSON_MAX_BYTES } from '../../shared/limits.ts';
+import { BOARDS_MAX, LAYOUT_JSON_MAX_BYTES, SCREEN_ID_PATTERN } from '../../shared/limits.ts';
 import type { DesignJson, JsonObject } from '../../shared/types.ts';
 import { resolveWalls } from '../../shared/walls.ts';
 import { ApiError } from '../http.ts';
@@ -48,14 +48,19 @@ export const LAYOUT_NOT_CANVAS_MESSAGE = 'Only a canvas has boards to arrange.';
 /** Refused until the user confirms the banner's question (spec state "Layout data unreadable"). */
 export const LAYOUT_RESTART_MESSAGE = "Your arrangement couldn't be read, so nothing was saved. Start a new arrangement? The old one stays in Versions.";
 
+/** The notice title when the user started a new arrangement over an unreadable layout.json (no Undo: the old file is in Versions). */
+export const LAYOUT_RESTARTED_LABEL = 'Started a new arrangement';
+
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
 /** Paths op `layout` may write: everything but the walls, which op `wall` owns. */
 const isLayoutOpTarget = (op: CheckedOp): boolean => op.target.at !== 'screenWall' && !op.target.at.startsWith('walls.');
 
 /** A screen or viewport that is gone: its stored position is an orphan (D.2). */
+const SCREEN_PART = SCREEN_ID_PATTERN.source.slice(1, -1);
+const ORPHAN_KEY = new RegExp(`^([ar]):(${SCREEN_PART})(?:@(.+))?$`);
 const isOrphanKey = (key: string, design: DesignJson): boolean => {
-  const match = /^([ar]):([a-z0-9][a-z0-9-]{0,40})(?:@(.+))?$/.exec(key);
+  const match = ORPHAN_KEY.exec(key);
   if (match === null) return true;
   const [, kind, screen, viewport] = match;
   if (!design.screens.some((one) => one.id === screen)) return true;
@@ -185,6 +190,8 @@ export const layoutOp: OpModule<RequestOf<'layout'>> = {
     let raw: JsonObject | null = null;
     let parsed: LayoutJson | null = null;
     let expectSha: string | null = null;
+    // The user started a new arrangement over bytes that could not be read: nothing to patch back.
+    let startedOver = false;
     if (file.kind === 'read') {
       expectSha = file.sha;
       if (file.parsed.state === 'ok') {
@@ -194,6 +201,8 @@ export const layoutOp: OpModule<RequestOf<'layout'>> = {
         // Never written over without the user's word, given for exactly these bytes (`base`); the
         // version the pipeline takes first keeps them.
         throw new ApiError('conflict', LAYOUT_RESTART_MESSAGE);
+      } else {
+        startedOver = true;
       }
     }
 
@@ -221,13 +230,18 @@ export const layoutOp: OpModule<RequestOf<'layout'>> = {
     // 4. The ledger line names the wall by the name the user sees.
     const walls = resolveWalls(record.design, parsed);
     const wallName = (id: string | null): string => walls.walls.find((wall) => wall.id === id)?.name ?? walls.walls[0]?.name ?? 'Main';
-    const { label, ledger } = describe(request.reason, ops, raw, wallName);
+    const described = describe(request.reason, ops, raw, wallName);
+    const { ledger } = described;
+    // Whatever the surface said the reason was, this edit is a fresh start, not "Moved 0 boards".
+    const label = startedOver ? LAYOUT_RESTARTED_LABEL : described.label;
 
     // Nothing to change (a repeat of the last patch): no write, no undo, no ledger line.
     if (expectSha !== null && sha256(bytes) === expectSha) return { label, steps: [], ledger };
 
     const undo = { kind: 'layout' as const, inverse: patchOf(result.inverse), wrote: patchOf(result.wrote) };
     const step = expectSha === null ? { kind: 'create' as const, rel: LAYOUT_FILE, bytes, undo } : { kind: 'write' as const, rel: LAYOUT_FILE, expectSha, bytes, undo };
-    return { label, steps: [step], ledger };
+    // The old bytes were never read (so no inverse can restore them) and are not stored in the undo record
+    // (never write back over a file Design Chamber did not make). They stay in Versions, as the banner said.
+    return startedOver ? { label, steps: [step], ledger, undoable: false } : { label, steps: [step], ledger };
   },
 };

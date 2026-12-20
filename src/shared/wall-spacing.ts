@@ -4,12 +4,15 @@
 // `src/ui/model/directions-model.ts` (`wallRows`, `headRoomFor`, `spaceGroupRows`); both re-export them.
 // Pure: no DOM, no I/O.
 
+import { artboardIdOf } from './bridge-protocol.ts';
+import { ARTBOARD_LABEL_HEIGHT, WALL_GAP } from './limits.ts';
 import type { Screen, Viewport } from './types.ts';
 import { wallRowPlans, type WallPlan } from './wall-rows.ts';
 
 // ---- Wall geometry ----
 
 export type Box = { x: number; y: number; width: number; height: number };
+type Size = { width: number; height: number };
 
 /** A wall row: a canvas screen, or the page (`id: null`). */
 export type WallScreen = { id: string | null; title: string; viewports?: readonly string[] };
@@ -111,6 +114,145 @@ export const artboardBox = (artboard: WallArtboard): Box => ({
   width: artboard.frame.width,
   height: artboard.label.height + artboard.frame.height,
 });
+
+// ---- Auto-grid layout (moved unchanged from `src/guest/camera.ts`) ----
+
+export type LayoutOptions = {
+  gap?: number;
+  labelHeight?: number;
+  /**
+   * Cells per line for direction rows and row groups: unset keeps them on one row (the page); the
+   * rail passes 2 for its 2×2 grid. A finite value below 1 clamps to one cell per line. A row
+   * group's own `columns` wraps it further (the smaller wins). Flow rows ignore it: their steps
+   * always sit on one line.
+   */
+  directionColumns?: number;
+  /** Size of the "+ Screen" ghost row after the last row; absent draws no ghost. */
+  ghost?: Size;
+};
+
+/**
+ * Rows = screens, direction groups or flows (in order), columns = viewports (in order). Column
+ * width = the widest viewport in that column; row height = label + the tallest viewport that row
+ * shows. A screen's optional `viewports` subset leaves its other cells empty; a row with no cell
+ * is dropped. A direction group lays its cells out at its own viewport, one row by default or a
+ * grid of `directionColumns` cells per line, and takes one row index whatever its line count. A
+ * flow lays its steps on one line at its own viewport whatever `directionColumns` says (OQ2),
+ * and takes one row index. A row group lays its members out like a direction group, at
+ * `min(its columns, directionColumns)` per line (T8), and takes one row index. `options.ghost`
+ * adds the "+ Screen" cell after the last row. Without a group, a flow or a ghost, the layout is
+ * exactly the screen grid.
+ */
+export const layoutWall = (rows: readonly WallRow[], viewports: readonly Viewport[], options: LayoutOptions = {}): WallLayout => {
+  const gap = options.gap ?? WALL_GAP;
+  const labelHeight = options.labelHeight ?? ARTBOARD_LABEL_HEIGHT;
+  // Unset (or not a finite number) keeps the page's single row; below 1 clamps to one cell per line.
+  const columns = options.directionColumns === undefined || !Number.isFinite(options.directionColumns)
+    ? Infinity
+    : Math.max(1, Math.floor(options.directionColumns));
+
+  const columnX: number[] = [];
+  let x = 0;
+  for (const viewport of viewports) {
+    columnX.push(x);
+    x += viewport.width + gap;
+  }
+
+  const artboards: WallArtboard[] = [];
+  let y = 0;
+  let row = 0;
+  /** Lays `cells` at one viewport, `perLine` to a line, from the current `y`; answers the height used. */
+  const placeGrid = (cells: readonly WallScreen[], viewport: Viewport, perLine: number): number => {
+    const lineHeight = labelHeight + viewport.height;
+    cells.forEach((cell, index) => {
+      const line = Math.floor(index / perLine);
+      const col = index % perLine;
+      const left = col * (viewport.width + gap);
+      const top = y + line * (lineHeight + gap);
+      artboards.push({
+        id: artboardIdOf(cell.id, viewport.id),
+        screen: cell.id,
+        screenTitle: cell.title,
+        viewport,
+        row,
+        col,
+        line,
+        label: { x: left, y: top, width: viewport.width, height: labelHeight },
+        frame: { x: left, y: top + labelHeight, width: viewport.width, height: viewport.height },
+      });
+    });
+    const lines = Math.floor((cells.length - 1) / perLine) + 1;
+    return lines * (lineHeight + gap);
+  };
+  for (const entry of rows) {
+    if ('group' in entry) {
+      y += placeGrid([entry.group.of, ...entry.group.members], entry.viewport, columns);
+      row += 1;
+      continue;
+    }
+    if ('rowGroup' in entry) {
+      // T8: the agent's columns (L1) on the page, never more than the rail's directionColumns. The
+      // parser only sets an integer 1..ROW_COLUMNS_MAX; the clamp keeps a bad caller from dividing by 0.
+      const own = entry.rowGroup.columns;
+      const perLine = Math.min(own === undefined || !Number.isFinite(own) ? Infinity : Math.max(1, Math.floor(own)), columns);
+      y += placeGrid(entry.rowGroup.members, entry.viewport, perLine);
+      row += 1;
+      continue;
+    }
+    if ('flow' in entry) {
+      const { viewport } = entry;
+      // One line whatever directionColumns says (OQ2): a flow reads left to right on the page and the rail alike.
+      entry.flow.steps.forEach((cell, index) => {
+        const left = index * (viewport.width + gap);
+        artboards.push({
+          id: artboardIdOf(cell.id, viewport.id),
+          screen: cell.id,
+          screenTitle: cell.title,
+          viewport,
+          row,
+          col: index,
+          line: 0,
+          label: { x: left, y, width: viewport.width, height: labelHeight },
+          frame: { x: left, y: y + labelHeight, width: viewport.width, height: viewport.height },
+        });
+      });
+      y += labelHeight + viewport.height + gap;
+      row += 1;
+      continue;
+    }
+    const screen = entry;
+    const shown = new Set(screen.viewports ?? viewports.map((viewport) => viewport.id));
+    const cells = viewports.map((viewport, col) => ({ viewport, col })).filter(({ viewport }) => shown.has(viewport.id));
+    if (cells.length === 0) continue;
+    const rowHeight = Math.max(...cells.map(({ viewport }) => viewport.height));
+    for (const { viewport, col } of cells) {
+      const left = columnX[col] ?? 0;
+      artboards.push({
+        id: artboardIdOf(screen.id, viewport.id),
+        screen: screen.id,
+        screenTitle: screen.title,
+        viewport,
+        row,
+        col,
+        line: 0,
+        label: { x: left, y, width: viewport.width, height: labelHeight },
+        frame: { x: left, y: y + labelHeight, width: viewport.width, height: viewport.height },
+      });
+    }
+    y += labelHeight + rowHeight + gap;
+    row += 1;
+  }
+
+  const ghost: WallGhost | undefined = options.ghost === undefined ? undefined : {
+    kind: 'ghost',
+    row,
+    box: { x: 0, y, width: options.ghost.width, height: options.ghost.height },
+  };
+  const boxes = artboards.map(artboardBox);
+  if (ghost !== undefined) boxes.push(ghost.box);
+  const bounds = unionBoxes(boxes);
+  return ghost === undefined ? { artboards, bounds } : { artboards, ghost, bounds };
+};
 
 // ---- The rows ----
 

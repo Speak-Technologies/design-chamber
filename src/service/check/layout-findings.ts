@@ -10,14 +10,13 @@
 // tolerant read); names and text are cut here and cleaned again by the report parser.
 
 import { clip, oneLine } from '../../shared/agent/context.ts';
-import { parseLayoutText, serializeLayout, type LayoutJson } from '../../shared/layout-json.ts';
+import { LAYOUT_FILE, parseLayoutText, serializeLayout, type LayoutJson } from '../../shared/layout-json.ts';
 import { SCREEN_ID_PATTERN, WALL_NAME_MAX } from '../../shared/limits.ts';
 import type { CheckFindingData, DesignJson } from '../../shared/types.ts';
 import { resolveWalls } from '../../shared/walls.ts';
 
-const LAYOUT = 'layout.json';
 /** `note-edited` carries the note's text cut to this many characters (types.ts `CheckFindingParams.text`). */
-const NOTE_TEXT_MAX = 80;
+const NOTE_FINDING_TEXT_MAX = 80;
 
 /** layout.json as the static check read it: absent, too large to read, or its text. */
 export type LayoutFileText = { kind: 'absent' } | { kind: 'too-large' } | { kind: 'text'; text: string };
@@ -38,7 +37,7 @@ const screenOfKey = (key: string): string | null => {
 export const layoutFindings = (input: { design: DesignJson; file: LayoutFileText }): CheckFindingData[] => {
   const { design, file } = input;
   if (design.kind !== 'canvas' || file.kind === 'absent') return [];
-  const where = { file: LAYOUT, viewport: null } as const;
+  const where = { file: LAYOUT_FILE, viewport: null } as const;
   if (file.kind === 'too-large') return [{ code: 'layout-file-edited', ...where, screen: null }];
   const parsed = parseLayoutText(file.text);
   if (parsed.state !== 'ok') return [{ code: 'layout-file-edited', ...where, screen: null }];
@@ -57,7 +56,7 @@ export const layoutFindings = (input: { design: DesignJson; file: LayoutFileText
   for (const note of design.notes ?? []) {
     // Own keys only: `constructor` is a valid note id, and a plain object answers it from its prototype.
     if (layout.noteEdits === undefined || !Object.hasOwn(layout.noteEdits, note.id)) continue;
-    findings.push({ code: 'note-edited', ...where, screen: null, params: { text: clip(oneLine(note.text), NOTE_TEXT_MAX) } });
+    findings.push({ code: 'note-edited', ...where, screen: null, params: { text: clip(oneLine(note.text), NOTE_FINDING_TEXT_MAX) } });
   }
 
   const listed = new Set(design.screens.map((screen) => screen.id));

@@ -14,8 +14,8 @@ import type { EditResponse, LayoutPatchOp } from '../../../src/shared/api.ts';
 import { BOARDS_CAP_MESSAGE, LAYOUT_SCHEMA, serializeLayout, utf8Length } from '../../../src/shared/layout-json.ts';
 import { BOARDS_MAX, LAYOUT_JSON_MAX_BYTES, NOTE_TEXT_MAX, USER_EDIT_COALESCE_MS } from '../../../src/shared/limits.ts';
 import type { JsonObject, VersionEntry } from '../../../src/shared/types.ts';
-import { LAYOUT_NOT_CANVAS_MESSAGE, LAYOUT_RESTART_MESSAGE, LAYOUT_STALE_MESSAGE } from '../../../src/service/edits/ops-layout.ts';
-import { createEditService, STALE_MESSAGES, UNDO_STALE_MESSAGE, type EditService } from '../../../src/service/edits/pipeline.ts';
+import { LAYOUT_NOT_CANVAS_MESSAGE, LAYOUT_RESTART_MESSAGE, LAYOUT_RESTARTED_LABEL, LAYOUT_STALE_MESSAGE } from '../../../src/service/edits/ops-layout.ts';
+import { createEditService, STALE_MESSAGES, UNDO_GONE_MESSAGE, UNDO_STALE_MESSAGE, type EditService } from '../../../src/service/edits/pipeline.ts';
 import { ApiError } from '../../../src/service/http.ts';
 import { LINK_SENTENCE } from '../../../src/service/paths.ts';
 import { createVersionsService } from '../../../src/service/versions.ts';
@@ -110,6 +110,22 @@ test('an unreadable layout.json is never written over until the user says yes fo
   assert.notEqual(answer.version, null, 'the old arrangement stays in Versions');
   const kept = await readFile(rig.tmp.at(`demo/.versions/${answer.version?.id}/layout.json`), 'utf8').catch(() => null);
   if (kept !== null) assert.equal(kept, broken);
+
+  // KI-74: whatever reason the surface sends, a fresh start is labelled as one, and it has no Undo (the old
+  // bytes were never read, and are never written back over a file Design Chamber did not make).
+  assert.equal(answer.edit.label, LAYOUT_RESTARTED_LABEL);
+  assert.equal(answer.edit.label, 'Started a new arrangement');
+  assert.equal(answer.edit.undoable, false);
+  const written = await layoutBytes(rig);
+  await assert.rejects(rig.edits.undo('demo', answer.edit.id), rejectsWith('not-found', UNDO_GONE_MESSAGE));
+  assert.ok((await layoutBytes(rig))?.equals(written ?? Buffer.alloc(0)), 'nothing written by the refused undo');
+  const file = await rig.edits.editsFile.read('demo', rig.tmp.at('demo'));
+  assert.equal(file.undo.length, 0, 'no undo record kept');
+
+  // The next move is a normal, undoable edit again.
+  const next = await send(rig, [move('a:checkout@laptop', 4, 4)]);
+  assert.equal(next.edit.label, 'Moved 1 board');
+  assert.equal(next.edit.undoable, true);
 });
 
 test('a layout.json that is a link is never written through', { skip: process.platform === 'win32' }, async (t) => {
@@ -243,4 +259,82 @@ test('undo that would put layout.json over its size cap is refused and writes no
 
   await assert.rejects(rig.edits.undo('demo', deleted.edit.id), rejectsWith('stale', UNDO_STALE_MESSAGE));
   assert.ok((await layoutBytes(rig))?.equals(before), 'nothing written on a refused undo');
+});
+
+test('a layout entry made after the coalesce window is not merged into the last one', async (t) => {
+  const rig = await setup(t);
+  await send(rig, [move('a:home@laptop', 1, 1)]);
+  rig.clock.now += USER_EDIT_COALESCE_MS + 1;
+  await send(rig, [move('a:checkout@laptop', 2, 2)]);
+  const file = await rig.edits.editsFile.read('demo', rig.tmp.at('demo'));
+  assert.deepEqual(
+    file.ledger.map(({ seq: _seq, at: _at, editId: _id, ...rest }) => rest),
+    [
+      { kind: 'layout', wall: 'Main', moved: 1, resized: 0, tidied: false },
+      { kind: 'layout', wall: 'Main', moved: 1, resized: 0, tidied: false },
+    ],
+  );
+});
+
+test('undoing one of two merged moves keeps the merged layout entry and tells the agent', async (t) => {
+  const rig = await setup(t);
+  await send(rig, [move('a:home@laptop', 1, 1)]);
+  rig.clock.now += 10_000;
+  const second = await send(rig, [move('a:checkout@laptop', 2, 2)]);
+  const merged = await rig.edits.editsFile.read('demo', rig.tmp.at('demo'));
+  assert.deepEqual(
+    merged.ledger.map(({ seq: _seq, at: _at, editId: _id, ...rest }) => rest),
+    [{ kind: 'layout', wall: 'Main', moved: 2, resized: 0, tidied: false }],
+    'the two moves are one entry',
+  );
+
+  await rig.edits.undo('demo', second.edit.id);
+  const file = await rig.edits.editsFile.read('demo', rig.tmp.at('demo'));
+  assert.deepEqual(
+    file.ledger.map(({ seq: _seq, at: _at, editId: _id, ...rest }) => rest),
+    [{ kind: 'layout', wall: 'Main', moved: 2, resized: 0, tidied: false }, { kind: 'undo', of: 'Moved 1 board' }],
+    'the merged entry stays (it still counts the first move) and an undo entry is appended',
+  );
+});
+
+/**
+ * A layout.json of long notes whose size is exactly `target` once the note `z0` is added and `n0` (the one a delete
+ * will remove first) is back: the size an undo of that delete would write.
+ */
+const notesTotalling = (target: number): { stored: string; z: JsonObject; n0: JsonObject } => {
+  const note = (id: string, length: number): JsonObject => ({ id, kind: 'note', wall: 'main', x: 0, y: 0, w: 960, h: 200, text: 'x'.repeat(length) });
+  const sizeOf = (list: JsonObject[]): number => utf8Length(serializeLayout({ schema: LAYOUT_SCHEMA, notes: list }));
+  const z = note('z0', 50);
+  const body: JsonObject[] = [note('n0', NOTE_TEXT_MAX)];
+  while (sizeOf([...body, note('n999', NOTE_TEXT_MAX), note('f1', 1), note('f2', 1), z]) <= target) body.push(note(`n${body.length}`, NOTE_TEXT_MAX));
+  const fillers = [note('f1', 1), note('f2', 1)];
+  const diff = target - sizeOf([...body, ...fillers, z]);
+  assert.ok(diff >= 0 && diff <= 2 * (NOTE_TEXT_MAX - 1), `the fillers can take ${diff} bytes`);
+  const first = Math.min(diff, NOTE_TEXT_MAX - 1);
+  fillers[0] = note('f1', 1 + first);
+  fillers[1] = note('f2', 1 + diff - first);
+  assert.equal(sizeOf([...body, ...fillers, z]), target);
+  const [n0] = body;
+  assert.ok(n0 !== undefined);
+  return { stored: serializeLayout({ schema: LAYOUT_SCHEMA, notes: [...body, ...fillers] }), z, n0 };
+};
+
+test('an undo that lands exactly on the layout size cap is accepted, one byte over is refused', async (t) => {
+  for (const [target, accepted] of [[LAYOUT_JSON_MAX_BYTES, true], [LAYOUT_JSON_MAX_BYTES + 1, false]] as const) {
+    const { stored, z } = notesTotalling(target);
+    assert.ok(utf8Length(stored) <= LAYOUT_JSON_MAX_BYTES);
+    const rig = await setup(t, canvasDesign({ 'layout.json': stored }));
+    const deleted = await send(rig, [{ remove: ['notes', 'n0'] }], 'note');
+    await send(rig, [{ set: ['notes', 'z0'], value: z }], 'note');
+    const before = await layoutBytes(rig);
+    assert.ok(before !== null);
+    if (accepted) {
+      await rig.edits.undo('demo', deleted.edit.id);
+      const after = await layoutBytes(rig);
+      assert.equal(after?.length, LAYOUT_JSON_MAX_BYTES, 'exactly the cap');
+    } else {
+      await assert.rejects(rig.edits.undo('demo', deleted.edit.id), rejectsWith('stale', UNDO_STALE_MESSAGE));
+      assert.ok((await layoutBytes(rig))?.equals(before), 'nothing written on a refused undo');
+    }
+  }
 });

@@ -7,7 +7,6 @@
 //
 // Pure: no I/O. The caller reads layout.json (`layout-file.ts`) and passes the parsed layout or null.
 
-import { artboardBox, layoutWall } from '../guest/camera.ts';
 import { LAYOUT_FILE, type LayoutJson } from '../shared/layout-json.ts';
 import { LAYOUT_JSON_MAX_BYTES } from '../shared/limits.ts';
 import type { AgentNote, DesignJson, Screen, Viewport } from '../shared/types.ts';
@@ -16,7 +15,7 @@ import { placeBoards, type PlaceBox, type Placement } from '../shared/wall-place
 import { NO_CHOICES, planWall, type ViewChoices, type WallPlan } from '../shared/wall-rows.ts';
 import { findWall, resolveWalls, type ResolvedWall, type WallsResolution } from '../shared/walls.ts';
 import { parseLayoutBytes } from './layout-file.ts';
-import { DIRECTION_HEAD_ROOM, DIRECTION_LINE_ROOM, headRoomFor, PAUSED_LINE_ROOM, spaceGroupRows, wallRows } from '../shared/wall-spacing.ts';
+import { artboardBox, DIRECTION_HEAD_ROOM, DIRECTION_LINE_ROOM, headRoomFor, layoutWall, PAUSED_LINE_ROOM, spaceGroupRows, wallRows } from '../shared/wall-spacing.ts';
 
 /** A grouped row's header text: its name (agent text, shown as text only) and a short detail. */
 export type WallHead = { rowId: string; box: PlaceBox; name: string; detail: string };

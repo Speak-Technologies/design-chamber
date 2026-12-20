@@ -4,6 +4,9 @@
 /** How long the batch Undo lasts (the Undo toast's tooltip, §N). */
 export const REVIEW_UNDO_TOOLTIP = 'Undo lasts 30 minutes or until Design Chamber restarts.';
 
+/** A draft design system cannot be linked, updated to or picked (link, drift and Review updates all say it). */
+export const linkDraftMessage = (name: string): string => `${name} is a draft, so it can't be used for designs yet.`;
+
 // Whole-request answers (an `ApiErrorBody` message).
 export const REVIEW_PLAN_STALE_MESSAGE = 'This list is out of date. Open Review updates again.';
 export const REVIEW_ROOT_CHANGED_MESSAGE = 'Your Designs folder changed. Nothing was changed.';

@@ -23,6 +23,7 @@ import type { ReviewUpdateResult, ReviewUpdatesBody, ReviewUpdatesResponse, Revi
 import { DESIGN_JSON_FILE } from '../../shared/design-json.ts';
 import { REVIEW_UPDATES_APPLY_MAX, REVIEW_UPDATES_ROWS, SLUG_PATTERN } from '../../shared/limits.ts';
 import {
+  linkDraftMessage,
   REVIEW_PLAN_STALE_MESSAGE,
   REVIEW_ROOT_CHANGED_MESSAGE,
   REVIEW_ROOT_CHANGED_REASON,
@@ -43,7 +44,7 @@ import { ApiError } from '../http.ts';
 import { resolveInside } from '../paths.ts';
 import { readCopyRecord } from '../store.ts';
 import { computeTree, ensureVersionsService, trackedHashOf, type VersionsService } from '../versions.ts';
-import { designSystemStamp, ensureLinkService, linkDraftMessage, type LinkService } from './link.ts';
+import { designSystemStamp, ensureLinkService, type LinkService } from './link.ts';
 import { ensureSystemStore, type SystemStore } from './store.ts';
 
 /** How long a plan and a batch's Undo last (§L A5). */
