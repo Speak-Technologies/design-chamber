@@ -136,6 +136,19 @@ await writeFile(
   '<!doctype html>\n<html lang="en">\n  <head><meta charset="utf-8" /><title>Design Chamber background</title></head>\n  <body><script src="main.js"></script></body>\n</html>\n',
 );
 
+// (5b) Board fonts (Phase 4 whiteboard AD-2, scripts/board-fonts.mjs): every *.woff2 and OFL.txt under
+// src/shared/board/fonts/files/ into dist/panel/fonts/, layout kept. No fonts yet is fine; a bad file fails here.
+{
+  const { copyBoardFonts, BoardFontsError } = await import('./board-fonts.mjs');
+  try {
+    await copyBoardFonts({ packageRoot: root, distDir: dist });
+  } catch (error) {
+    if (!(error instanceof BoardFontsError)) throw error;
+    console.error(error.message);
+    process.exit(1);
+  }
+}
+
 // (7) OpenCode plugin: one ESM file that imports nothing. OpenCode loads it with a bare
 // import() where no node_modules exist, so any import, dynamic import or require fails there.
 // Node built-ins are reached through process.getBuiltinModule inside the plugin's own code.
