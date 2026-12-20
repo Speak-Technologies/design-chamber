@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import type { LookPart } from '../../shared/artifact-types.ts';
 import { boardFindings, boardModel, boardPlain, lineIndexOf, pageLabel, parseFindings, planPagesOf, BOARD_FILE_REL, type BoardModel, type PlaceFn } from '../../shared/board/check-rules.ts';
 import { BOARD_FACES, type FaceId } from '../../shared/board/fonts/faces.ts';
+import { flattenTopics } from '../../shared/board/mindmap/tree.ts';
 import { parseBoard, type ParseBoardResult } from '../../shared/board/parse.ts';
 import type { BoardFile } from '../../shared/board/schema.ts';
 import { planBoardPictures, type PlannedBoardPicture } from '../../shared/board/picture-plan.ts';
@@ -45,6 +46,7 @@ import {
 } from '../../shared/limits.ts';
 import type { BoardPictureRecord, CheckFindingData, Rect } from '../../shared/types.ts';
 import type { CheckAdapter } from '../artifacts/registry.ts';
+import type { BoardLookIndex } from '../look/board-plan.ts';
 import type { InspectPage, InspectResult } from '../check/render.ts';
 import { readPlainBounded } from '../root.ts';
 import { resolvePlainTarget } from '../paths.ts';
@@ -330,7 +332,23 @@ const partOf = (picture: PlannedBoardPicture, pageIndex: number): LookPart => {
   };
 };
 
-type CheckedPart = { kind: 'page' | 'section' | 'area'; page: string; section: string | null; region: Rect; scale: number; tile: number | null; name: string; width: number; height: number; readable: boolean };
+type CheckedPart = {
+  kind: 'page' | 'section' | 'area' | 'item' | 'items' | 'region';
+  page: string;
+  section: string | null;
+  region: Rect;
+  scale: number;
+  tile: number | null;
+  name: string;
+  width: number;
+  height: number;
+  readable: boolean;
+  /** `dark` only when the part says exactly so (a look's `--scheme dark`); anything else is light. */
+  scheme: 'light' | 'dark';
+};
+
+/** The part kinds a part may name: the check's three and the look's three (own words only, never a key lookup). */
+const PART_KINDS: readonly string[] = ['page', 'section', 'area', 'item', 'items', 'region'];
 
 const REGION_LIMIT = BOARD_COORD_MAX * 4;
 const NAME_PATTERN = /^[A-Za-z0-9_-]{1,110}$/;
@@ -342,7 +360,7 @@ export const checkPart = (part: LookPart): CheckedPart | null => {
   if (typeof region !== 'object' || region === null || Array.isArray(region)) return null;
   const { x, y, w, h } = region as Record<string, unknown>;
   if (!finiteIn(x, REGION_LIMIT) || !finiteIn(y, REGION_LIMIT) || !finiteIn(w, REGION_LIMIT) || !finiteIn(h, REGION_LIMIT) || w <= 0 || h <= 0) return null;
-  const kind = part.kind === 'page' || part.kind === 'section' || part.kind === 'area' ? part.kind : null;
+  const kind = typeof part.kind === 'string' && PART_KINDS.includes(part.kind) ? (part.kind as CheckedPart['kind']) : null;
   const scale = part.scale;
   if (kind === null || typeof part.page !== 'string' || !BOARD_ID_PATTERN.test(part.page)) return null;
   if (typeof scale !== 'number' || !Number.isFinite(scale) || scale <= 0 || scale > 1) return null;
@@ -351,8 +369,11 @@ export const checkPart = (part: LookPart): CheckedPart | null => {
   const tile = typeof part.tile === 'number' && Number.isInteger(part.tile) && part.tile >= 1 && part.tile <= 99 ? part.tile : null;
   const width = Math.max(1, Math.min(BOARD_CHECK_PICTURE_SIDE_MAX, Math.round(w * scale)));
   const height = Math.max(1, Math.min(BOARD_CHECK_PICTURE_SIDE_MAX, Math.round(h * scale)));
-  return { kind, page: part.page, section, region: { x, y, w, h }, scale, tile, name: part.name, width, height, readable: part.readable === true };
+  return { kind, page: part.page, section, region: { x, y, w, h }, scale, tile, name: part.name, width, height, readable: part.readable === true, scheme: part.scheme === 'dark' ? 'dark' : 'light' };
 };
+
+/** What a check or look page runs before its picture is taken: ours, constant, no board text in it. */
+export const FONTS_READY = '(async () => { try { await document.fonts.ready; } catch (e) {} return true; })()';
 
 /** The page document around one SVG: ours, no script; the board background under it; an empty icon so the browser asks for no favicon. */
 export const pictureDocument = (svg: string, background: string): string =>
@@ -364,12 +385,15 @@ export type WhiteboardCheck = {
   check: CheckAdapter;
   renderTrusted: (dir: string, signal: AbortSignal, part?: LookPart) => Promise<{ html: string; width: number; height: number }>;
   lookParts: (dir: string, signal: AbortSignal) => Promise<LookPart[]>;
+  /** The boxes `dc look` resolves its targets against (pages, sections, items, topics by id); null when board.json can't be read. */
+  lookIndex: (dir: string, signal: AbortSignal) => Promise<BoardLookIndex | null>;
   /** What the check text names: board pages (in file order) and items; null when board.json can't be read. */
   facts: (dir: string) => Promise<{ pages: string[]; items: number } | null>;
 };
 
 export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardCheck => {
   let memo: Loaded | null = null;
+  let darkMemo: { key: string; model: BoardModel } | null = null;
   let fontMemo: Promise<{ fonts: Map<string, string>; missing: FaceId[] }> | null = null;
   const fonts = (): Promise<{ fonts: Map<string, string>; missing: FaceId[] }> => {
     fontMemo ??= loadFonts(deps.fontsDir);
@@ -393,6 +417,12 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
     const model = boardModel(parsed.board, deps.looks.light, deps.place);
     memo = { ok: true, key, text: read.text, parsed, model, lineOf: lineIndexOf(read.text) };
     return memo;
+  };
+
+  /** The same board built with the dark look (a look's `--scheme dark`), once per file state. */
+  const darkModel = (loaded: Extract<Loaded, { ok: true }>): BoardModel => {
+    if (darkMemo === null || darkMemo.key !== loaded.key) darkMemo = { key: loaded.key, model: boardModel(loaded.parsed.board, deps.looks.dark, deps.place) };
+    return darkMemo.model;
   };
 
   const stopIfAborted = (signal: AbortSignal): void => {
@@ -444,10 +474,11 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
       if (first === undefined) throw new Error('The board has no pages.');
       const region = first.scene.bounds ?? { x: 0, y: 0, w: 800, h: 600 };
       const scale = Math.min(1, THUMB_WIDTH / Math.max(1, region.w));
-      checked = { kind: 'page', page: first.page.id, section: null, region, scale, tile: null, name: 'thumb', width: Math.max(1, Math.round(region.w * scale)), height: Math.max(1, Math.round(region.h * scale)), readable: false };
+      checked = { kind: 'page', page: first.page.id, section: null, region, scale, tile: null, name: 'thumb', width: Math.max(1, Math.round(region.w * scale)), height: Math.max(1, Math.round(region.h * scale)), readable: false, scheme: 'light' };
     } else checked = checkPart(part);
     if (checked === null) throw new Error("That part of the board can't be pictured.");
-    const page = loaded.model.pages.find((one) => one.page.id === checked.page);
+    const model = checked.scheme === 'dark' ? darkModel(loaded) : loaded.model;
+    const page = model.pages.find((one) => one.page.id === checked.page);
     if (page === undefined) throw new Error('That board page is not in board.json any more.');
     stopIfAborted(signal);
     const items = page.scene.items.filter((node) => boxesMeet(node.bounds, checked.region));
@@ -464,7 +495,7 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
         }
       }
     }
-    const background = deps.looks.light.background;
+    const background = deps.looks[checked.scheme].background;
     const svg = sceneToSvg(scene, assets, (await fonts()).fonts, { region: checked.region, scale: checked.scale, background: HEX_PAINT.test(background) ? background : FALLBACK_BACKGROUND });
     return { html: pictureDocument(svg, background), width: checked.width, height: checked.height };
   };
@@ -473,7 +504,7 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
     const checked = checkPart(part);
     if (checked === null) return { findings: [], docHeight: 0, pngs: [] };
     // The embedded faces must be in before the picture is taken (the page runs no script; this is the isolated world).
-    await page.evaluate('(async () => { try { await document.fonts.ready; } catch (e) {} return true; })()', { awaitPromise: true });
+    await page.evaluate(FONTS_READY, { awaitPromise: true });
     const bytes = await page.capture({ x: 0, y: 0, width: checked.width, height: checked.height });
     return { findings: [], docHeight: checked.height, pngs: [await page.save(checked.name, 1, 1, bytes)] };
   };
@@ -498,6 +529,32 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
     return planned.pictures.filter((picture) => picture.kind !== 'area' && (picture.tile === null || picture.tile === 1)).map((picture) => partOf(picture, indexOf.get(picture.page) ?? 0));
   };
 
+  const lookIndex: WhiteboardCheck['lookIndex'] = async (dir) => {
+    const loaded = await load(dir);
+    if (!loaded.ok) return null;
+    const pages: BoardLookIndex['pages'][number][] = [];
+    const sections = new Map<string, { page: string; box: Rect }>();
+    const items = new Map<string, { page: string; box: Rect; map: string | null }>();
+    for (const page of loaded.model.pages) {
+      pages.push({ id: page.page.id, content: page.scene.bounds === null ? null : { ...page.scene.bounds } });
+      for (const node of page.scene.items) {
+        const item = page.items.get(node.id);
+        if (item === undefined) continue;
+        if (!items.has(node.id)) items.set(node.id, { page: page.page.id, box: { ...node.bounds }, map: null });
+        if (item.type === 'section' && !sections.has(node.id)) sections.set(node.id, { page: page.page.id, box: { ...node.box } });
+      }
+      // A mind map is drawn whole in the scene, so a topic id stands for its map's box.
+      for (const item of page.items.values()) {
+        const node = page.nodes.get(item.id);
+        if (item.type !== 'mindmap' || node === undefined) continue;
+        for (const topic of flattenTopics((item as { root?: unknown }).root).list) {
+          if (!items.has(topic.id)) items.set(topic.id, { page: page.page.id, box: { ...node.bounds }, map: item.id });
+        }
+      }
+    }
+    return { pages, sections, items };
+  };
+
   const facts: WhiteboardCheck['facts'] = async (dir) => {
     const loaded = await load(dir);
     return loaded.ok ? { pages: loaded.model.pages.map((page) => page.page.id), items: loaded.model.items } : null;
@@ -507,6 +564,7 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
     check: { static: staticPass, plan, inspect, partsMax: BOARD_CHECK_PNGS_MAX, record },
     renderTrusted,
     lookParts,
+    lookIndex,
     facts,
   };
 };

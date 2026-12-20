@@ -136,6 +136,7 @@ export const createWhiteboardAdapter = (deps: WhiteboardAdapterDeps): ArtifactAd
     parseAnchor: parseBoardAnchor,
     renderTrusted: createBoardRender(check),
     lookParts: check.lookParts,
+    lookIndex: check.lookIndex,
     check: check.check,
     versions: { mediaRule: 'link' },
   };

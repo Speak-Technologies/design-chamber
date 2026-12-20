@@ -44,6 +44,7 @@ import { artifactTypeOf, type FolderClass } from '../shared/artifact-types.ts';
 import { withMessage } from '../shared/checks.ts';
 import { readSettingsFile, settingsFilePath } from '../service/settings.ts';
 import { formatItemText, listDesigns, readOneDesign, readOneItem, readViewFile } from '../service/agent-read.ts';
+import { runBoardLook } from '../service/look/board-run.ts';
 import { LookInterrupted, LookRefused, runDesignLook, runSystemLook, type LookResult } from '../service/look/run.ts';
 import { lookUnshippedSentence } from '../service/look/targets.ts';
 import { readBoardSource } from '../service/whiteboard/check.ts';
@@ -276,7 +277,33 @@ const lookDesign = async (input: {
       if (folder.declared !== null && folder.reason !== 'unreadable') return fail(`This Design Chamber doesn't know the type "${folder.declared}". Use canvas or page.`);
       return fail(unknownItemMessage(folder.reason));
     }
-    // A type this build lists but can't picture yet (a whiteboard, a data page): say so, draw nothing.
+    // A whiteboard is pictured by its own targets (PB-4a); a type this build lists but can't picture yet (a data page) says so.
+    const adapter = folder.type === 'whiteboard' ? input.registry.adapterOf(folder.type) : undefined;
+    if (adapter !== undefined && adapter.renderTrusted !== undefined && adapter.lookIndex !== undefined) {
+      const now = new Date();
+      const view = command.what.some((what) => what.kind === 'open') ? await readViewFile(path.dirname(settingsFilePath()), now.getTime()) : null;
+      const browser = resolveBrowser(input.chromePath === undefined ? {} : { chromePath: input.chromePath });
+      try {
+        const result = await runBoardLook({
+          dir: target.dir,
+          slug: target.slug,
+          title: folder.parsed.contract.title,
+          adapter,
+          targets: command.what,
+          options: command.options,
+          open: view === null || view.slug === null ? null : { slug: view.slug, screen: view.screen, viewport: view.viewport },
+          browserPath: browser.path,
+          probeSource: typeof __DC_PROBE__ === 'string' ? __DC_PROBE__ : '',
+          platform: process.platform,
+          isRoot: process.getuid?.() === 0,
+          now: () => new Date(),
+          signal: stopSignal(),
+        });
+        return printLook(result, command.json);
+      } catch (error) {
+        return lookFailure(error);
+      }
+    }
     return fail(lookUnshippedSentence(artifactTypeOf(folder.type, input.registry.types)?.name.one ?? folder.type));
   }
   const now = new Date();

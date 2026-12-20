@@ -107,6 +107,7 @@ export const USAGE = [
   '         Saves PNGs under <design>/.chamber/look/<run>/ and prints one line per picture. Never changes check.json.',
   '         Targets: page, <screen id>, row:<name>, flow:<name>, wall, open (what the user has open now);',
   '         with --system: foundations, components, patterns, brand, <area>/<entry id>, screen:<id>.',
+  '         A whiteboard: page:<id>, section:<id>, item:<id>, items:<id>,<id>, region:<page id>:<x>,<y>,<w>,<h> (and --scheme).',
   '         Exit 0: at least one picture saved. Exit 2: none (the sentence says why).',
   '--screen   Check only this screen (canvas designs, or a design system\'s screens: then the board is skipped). Repeat for several.',
   '--from-screen  Check the next 24 artboards of a large canvas, starting at this screen in wall order.',
@@ -360,7 +361,7 @@ export const parseBoardArgs = (argv: readonly string[]): CliCommand => {
 
 // ---- a look (playbook C.3) ----
 
-const LOOK_KIND_WORDS: Record<LookResult['what'], string> = { page: 'page', canvas: 'canvas', system: 'design system' };
+const LOOK_KIND_WORDS: Record<LookResult['what'], string> = { page: 'page', canvas: 'canvas', system: 'design system', whiteboard: 'whiteboard' };
 
 /** What `dc look` prints: one line per picture with its absolute path and what it shows, then what was seen and notes. */
 export const formatLookText = (result: LookResult): string => {

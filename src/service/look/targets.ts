@@ -6,6 +6,9 @@
 
 import { flowGroups, rowMarkGroups, sharedViewports } from '../../shared/design-json.ts';
 import {
+  BOARD_ANCHOR_IDS_MAX,
+  BOARD_COORD_MAX,
+  BOARD_ID_PATTERN,
   FLOW_NAME_MAX,
   LOOK_FRAME_AT_MAX_MS,
   LOOK_FRAMES_MAX,
@@ -59,10 +62,10 @@ const oneLine = (text: string, max: number): string => {
 };
 
 /** "a, b, c" with at most 20 names, then "and N more". */
-const nameList = (names: readonly string[]): string =>
+export const nameList = (names: readonly string[]): string =>
   names.length <= NAMES_SHOWN ? names.join(', ') : `${names.slice(0, NAMES_SHOWN).join(', ')} and ${names.length - NAMES_SHOWN} more`;
 
-const quoted = (text: string): string => `"${oneLine(text, 60).replace(/"/g, "'")}"`;
+export const quoted = (text: string): string => `"${oneLine(text, 60).replace(/"/g, "'")}"`;
 
 export const noScreenSentence = (id: string, ids: readonly string[]): string =>
   ids.length === 0 ? `No screen ${quoted(id)}. This canvas has no screens yet.` : `No screen ${quoted(id)}. Screens: ${nameList(ids)}.`;
@@ -114,7 +117,76 @@ export const parseBoardWidthValue = (value: unknown): BoardWidth | null => (valu
 
 // ---- targets ----
 
-export type DesignWhat = { kind: 'page' } | { kind: 'screen'; id: string } | { kind: 'mark'; mark: 'row' | 'flow'; name: string } | { kind: 'wall' } | { kind: 'open' };
+export type DesignWhat =
+  | { kind: 'page' }
+  | { kind: 'screen'; id: string }
+  | { kind: 'mark'; mark: 'row' | 'flow'; name: string }
+  | { kind: 'wall' }
+  | { kind: 'open' }
+  /** A whiteboard target (`page:<id>`, `section:<id>`, `item:<id>`, `items:<id>,<id>`, `region:<page id>:<x>,<y>,<w>,<h>`). */
+  | { kind: 'board'; what: BoardWhat };
+
+// ---- whiteboard targets (playbook C.3, whiteboard technical AD-26 "Close-ups and areas") ----
+
+/** The five whiteboard targets, every id already checked against `BOARD_ID_PATTERN` and every number finite and in range. */
+export type BoardWhat =
+  | { kind: 'page'; id: string }
+  | { kind: 'section'; id: string }
+  | { kind: 'item'; id: string }
+  | { kind: 'items'; ids: string[] }
+  | { kind: 'region'; page: string; x: number; y: number; w: number; h: number };
+
+export const LOOK_BOARD_TARGETS = `Use page:<id>, section:<id>, item:<id>, items:<id>,<id> (up to ${BOARD_ANCHOR_IDS_MAX}) or region:<page id>:<x>,<y>,<w>,<h>.`;
+export const LOOK_BOARD_REGION_SENTENCE = `region needs a board page id and four plain numbers: x and y from -${BOARD_COORD_MAX.toLocaleString('en-US')} to ${BOARD_COORD_MAX.toLocaleString('en-US')}, w and h above 0 up to ${(BOARD_COORD_MAX * 2).toLocaleString('en-US')}, such as region:pg_main:0,0,800,600.`;
+export const LOOK_BOARD_IDS_SENTENCE = `items: takes up to ${BOARD_ANCHOR_IDS_MAX} item ids separated by commas, such as items:st_a,st_b.`;
+export const LOOK_BOARD_ID_SENTENCE = 'A board id is letters, digits, _ and - only, up to 64 characters.';
+export const LOOK_BOARD_OPTIONS = '--size, --width, --from, --element and --frames are for a page or a canvas. A whiteboard takes only --scheme light or dark.';
+export const LOOK_BOARD_NO_BOARD_PAGE = 'This whiteboard has no board pages yet, so there is nothing to picture.';
+/** A design look target on a whiteboard (a screen id, a row, a flow, the wall, a bare `page`). */
+export const lookBoardNeedsBoardTarget = (): string => `A whiteboard has board pages, not screens, rows or a wall. ${LOOK_BOARD_TARGETS}`;
+
+/** The most text a whiteboard target may have: 50 ids of 64 characters, their commas and a prefix. */
+const BOARD_TARGET_TEXT_MAX = BOARD_ANCHOR_IDS_MAX * 65 + 16;
+const BOARD_WORD = /^(?:page|section|items?|region):/;
+const BOARD_COORD_TEXT = /^-?\d{1,8}(?:\.\d{1,6})?$/;
+
+/** Agent text echoed back: only plain characters stay, so no control or bidi character comes through. */
+const plainEcho = (text: string): string => {
+  const flat = text.replace(/[^A-Za-z0-9_:,.\-]/g, '?');
+  return `"${flat.length > 60 ? `${flat.slice(0, 59)}…` : flat}"`;
+};
+
+const notABoardTarget = (text: string): string => `${plainEcho(text)} isn't a whiteboard look target. ${LOOK_BOARD_TARGETS}`;
+
+/** `region:<page id>:<x>,<y>,<w>,<h>` and the other four, strictly: anything off the grammar answers a sentence, never a throw. */
+export const parseBoardWhat = (text: string): BoardWhat | { error: string } => {
+  if (typeof text !== 'string' || text.length > BOARD_TARGET_TEXT_MAX || !BOARD_WORD.test(text)) return { error: notABoardTarget(String(text).slice(0, 80)) };
+  const colon = text.indexOf(':');
+  const word = text.slice(0, colon);
+  const rest = text.slice(colon + 1);
+  if (word === 'page' || word === 'section' || word === 'item') {
+    return BOARD_ID_PATTERN.test(rest) ? { kind: word, id: rest } : { error: `${notABoardTarget(text)} ${LOOK_BOARD_ID_SENTENCE}` };
+  }
+  if (word === 'items') {
+    const ids = rest.split(',');
+    if (ids.length > BOARD_ANCHOR_IDS_MAX) return { error: LOOK_BOARD_IDS_SENTENCE };
+    if (!ids.every((id) => BOARD_ID_PATTERN.test(id))) return { error: `${notABoardTarget(text)} ${LOOK_BOARD_ID_SENTENCE}` };
+    return { kind: 'items', ids: [...new Set(ids)] };
+  }
+  const parts = rest.split(':');
+  const numbers = parts[1]?.split(',') ?? [];
+  const page = parts[0] ?? '';
+  if (parts.length !== 2 || !BOARD_ID_PATTERN.test(page) || numbers.length !== 4 || !numbers.every((one) => BOARD_COORD_TEXT.test(one))) return { error: LOOK_BOARD_REGION_SENTENCE };
+  const [x = NaN, y = NaN, w = NaN, h = NaN] = numbers.map(Number);
+  const inside = (value: number): boolean => Number.isFinite(value) && Math.abs(value) <= BOARD_COORD_MAX;
+  const size = (value: number): boolean => Number.isFinite(value) && value > 0 && value <= BOARD_COORD_MAX * 2;
+  if (!inside(x) || !inside(y) || !size(w) || !size(h)) return { error: LOOK_BOARD_REGION_SENTENCE };
+  return { kind: 'region', page, x, y, w, h };
+};
+
+/** A whiteboard target as the agent wrote it (canonical), for file names and the words of a picture. */
+export const boardWhatText = (what: BoardWhat): string =>
+  what.kind === 'items' ? `items:${what.ids.join(',')}` : what.kind === 'region' ? `region:${what.page}:${what.x},${what.y},${what.w},${what.h}` : `${what.kind}:${what.id}`;
 
 export const SYSTEM_LOOK_AREAS: readonly SystemArea[] = Object.freeze(['foundations', 'components', 'patterns', 'brand']);
 
@@ -132,6 +204,10 @@ export const parseDesignWhat = (text: string): DesignWhat | { error: string } =>
   if (text === 'open') return { kind: 'open' };
   if (text === 'page') return { kind: 'page' };
   if (text.startsWith('wall:')) return { error: LOOK_ONE_WALL };
+  if (BOARD_WORD.test(text)) {
+    const board = parseBoardWhat(text);
+    return 'error' in board ? board : { kind: 'board', what: board };
+  }
   for (const mark of ['row', 'flow'] as const) {
     if (!text.startsWith(`${mark}:`)) continue;
     const name = text.slice(mark.length + 1);
@@ -283,6 +359,9 @@ export const planDesignLook = (input: { slug: string; design: DesignJson; target
   for (const what of targets) {
     let refusal: string | null = null;
     switch (what.kind) {
+      case 'board':
+        refusal = `${plainEcho(boardWhatText(what.what))} is for a whiteboard, and this is a ${isPage ? 'page' : 'canvas'}. ${isPage ? 'Use page or open.' : 'Use a screen id, row:<name>, flow:<name>, wall or open.'}`;
+        break;
       case 'page':
         // On a canvas `page` is a screen id like any other.
         refusal = isPage ? addView('page', 'index.html', null, design.viewports, null) : addScreen('page', null);

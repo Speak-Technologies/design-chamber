@@ -20,6 +20,7 @@ import {
 import type { DesignFileClass } from '../../shared/design-files.ts';
 import type { ArtboardCheck, CheckFindingData, CheckReport, IsoDate, JsonObject } from '../../shared/types.ts';
 import type { InspectPage, InspectResult } from '../check/render.ts';
+import type { BoardLookIndex } from '../look/board-plan.ts';
 import { ApiError } from '../http.ts';
 
 /** A type's check (§A.4, Whiteboard AD-26, Data AD-D24), run by the generic engine shell in the CLI and the service. */
@@ -60,6 +61,8 @@ export type ArtifactAdapter = {
   renderTrusted?: (dir: string, signal: AbortSignal, part?: LookPart) => Promise<{ html: string; width: number; height: number }>;
   /** What `dc look` can name for this type (playbook PB-0). */
   lookParts?: (dir: string, signal: AbortSignal) => Promise<LookPart[]>;
+  /** A whiteboard's boxes by id, for the targets of `dc look` (whiteboard technical AD-26, playbook PB-4a). */
+  lookIndex?: (dir: string, signal: AbortSignal) => Promise<BoardLookIndex | null>;
   /** Present when `checks: 'type'`. */
   check?: CheckAdapter;
   /** Opt into media sharing in versions (Whiteboard AD-11, honoured by its W2). */

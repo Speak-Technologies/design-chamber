@@ -676,6 +676,30 @@ pictures; a board finding keeps `board: { page, ids, section?, line? }` with `sc
 Ids, page ids and picture paths are checked again when the file is read back, so a forged report can't name a path
 outside the board's `.chamber/check/`.
 
+**Looking closer at a board** (`dc look <board> <target>` or `design_look`; draws only, never changes `check.json`):
+
+| Target | What is pictured |
+|---|---|
+| `page:<id>` | that board page, its content plus 80 units |
+| `section:<id>` | that section plus 40 units |
+| `item:<id>` | that item plus 200 units (a mind map topic id shows its whole map, and says so) |
+| `items:<id>,<id>,...` | the box around up to 50 items plus 200 units; they must be on one board page |
+| `region:<page id>:<x>,<y>,<w>,<h>` | that rectangle of the page, in board units |
+
+With no target the first board page is pictured; `open` pictures the page the user has open. `--scheme dark` draws it
+in the dark palette (the file names say `dark`). Every target is drawn at a scale of 1 or the one that fits 1,600
+px, never below 0.5; a region too big for that is cut into tiles of at most 1,600 px (named `-t1`, `-t2`, ...), at most
+six, and the text says "Showing 6 of 14 parts of section:sec_research. Look at a smaller region or a section inside
+it." A call has at most four targets and twelve pictures. An id that is not on the board refuses the whole call and
+names the ids that are (up to 20); ids are looked up as exact names, so `constructor` or `__proto__` is just "not on
+this board". A target that is not in the grammar (a path, a space, a control or direction character, more than 50 ids,
+a number that is not plain, a region outside the board's coordinates or with no size) is refused with one sentence
+that says what is allowed. `--size`, `--width`, `--from`, `--element` and `--frames` are for pages and canvases and are
+refused on a board, and so are screens, rows, flows and the wall. Pictures are drawn from Design Chamber's own markup
+(no script, the check's own security rules), saved under `<board>/.chamber/look/<run>/` with names made only of
+lower-case letters, digits and hyphens (board text never becomes part of a path). No browser: "No browser found, so
+nothing can be pictured. Run dc check <board> --static for the file checks." and exit 2.
+
 **Reading a big board without the whole file** (reads only, exit 0 or 2):
 
 - `dc board <board> outline`: the board pages, each page's sections (with member counts) and mind maps (with
@@ -694,7 +718,10 @@ Until whiteboards ship in a build, both commands answer that build's "doesn't kn
 `formatBoardCheckText`, `boardJsonOutput`, `formatBoardOutline` and `formatBoardShow` in
 `src/service/check/report-text.ts`, `dc board` in `src/cli/dc.ts`. Tests: `test/shared/board/check-rules.test.ts`,
 `test/shared/board/picture-plan.test.ts`, `test/service/whiteboard/check.test.ts`, `test/cli/dc-board.test.ts`,
-`test/cli/dc-board-check.test.ts`.
+`test/cli/dc-board-check.test.ts`. The look: `parseBoardWhat` in `src/service/look/targets.ts` (the grammar),
+`src/service/look/board-plan.ts` (the regions, scales and tiles), `src/service/look/board-run.ts` (the run),
+`lookIndex` in `src/service/whiteboard/check.ts`; tests `test/service/look/board-plan.test.ts`,
+`test/service/look/board-run.test.ts`, `test/cli/dc-look-whiteboard.test.ts`, `test/agent/whiteboard-guide.test.ts`.
 
 ## Where results live
 - `<design>/.chamber/check.json`: the report (schema `design-chamber/check@1`), written atomically

@@ -13,6 +13,7 @@ import { buildAgentGuide } from '../../src/shared/agent/guide.ts';
 import { BOARD_COMMAND_DOC, buildBoardCommandText } from '../../src/shared/agent/rules-doc.ts';
 import { buildBundledSkill, buildSkillReferenceDocs, skillReferenceDocs, TYPE_DOC_HEADINGS, typeDocOutlineProblem, SKILL_REFERENCE_DOC_MAX, SKILL_SELF_BUDGET } from '../../src/shared/agent/skill-doc.ts';
 import { parseBoard } from '../../src/shared/board/parse.ts';
+import { parseBoardWhat, parseDesignWhat } from '../../src/service/look/targets.ts';
 import { BOARD_ARRANGE_RULES, BOARD_CONNECTOR_ROUTES, BOARD_ITEM_TYPES, BOARD_MAP_LAYOUTS, BOARD_SECTION_PRESETS, BOARD_SHAPES_W1, type BoardFile } from '../../src/shared/board/schema.ts';
 import { BOARD_ITEMS_MAX, BOARD_PAGES_MAX, BOARD_PICTURE_BYTES_MAX, BOARD_VIDEO_BYTES_MAX, BOARD_VIDEO_SECONDS_MAX, BRIEF_MAX, GUIDE_TEXT_MAX } from '../../src/shared/limits.ts';
 import { buildDesignChamberSkill } from '../../scripts/build-skill.mjs';
@@ -132,35 +133,32 @@ describe('reference/whiteboard.md: the section presets, the template names and t
 });
 
 describe('reference/whiteboard.md: See it names look targets that fit the grammar', () => {
-  // The playbook's C.3 grammar, as plain patterns until the look module (PB-4a) exports its parser.
-  const ID = '[A-Za-z0-9_-]{1,64}';
-  const NUMBER = '-?\\d+(?:\\.\\d+)?';
-  const GRAMMAR: Record<string, RegExp> = {
-    page: new RegExp(`^page:${ID}$`),
-    section: new RegExp(`^section:${ID}$`),
-    item: new RegExp(`^item:${ID}$`),
-    items: new RegExp(`^items:${ID}(?:,${ID}){0,49}$`),
-    region: new RegExp(`^region:${ID}:${NUMBER},${NUMBER},${NUMBER},${NUMBER}$`),
-  };
+  // The real parser of the look's targets (playbook C.3, PB-4a): `dc look` and `design_look` take exactly these words.
+  const concrete = (target: string): string =>
+    target.replace(/\s+/g, ' ').replace('<page id>', 'pg_main').replace(/<x>|<y>/g, '10').replace(/<w>|<h>/g, '100').replace(/<id>,<id>/, 'st_a,st_b').replace(/<id>/g, 'sec_a');
   const seeIt = guide.slice(guide.indexOf('## See it'), guide.indexOf('## Before you say done'));
   const spans = [...seeIt.matchAll(/`([^`]+)`/g)].map((match) => match[1] ?? '');
 
-  test('page, section, item, items and region are all named, and each example of them fits', () => {
-    const targets = [...seeIt.matchAll(/`((?:page|section|item|items|region):[^`]*)`/g)].map((match) => (match[1] ?? '').replace(/<[^>]*>/g, 'x'));
+  test('page, section, item, items and region are all named, and each example of them is a target the look parses', () => {
+    const targets = [...seeIt.matchAll(/`((?:page|section|item|items|region):[^`]*)`/g)].map((match) => match[1] ?? '');
     const kinds = new Set(targets.map((target) => target.split(':')[0]));
     assert.deepEqual([...kinds].sort(), ['item', 'items', 'page', 'region', 'section']);
     assert.ok(spans.includes('region:<page id>:<x>,<y>,<w>,<h>') || seeIt.includes('`region:<page\nid>:<x>,<y>,<w>,<h>`'), 'the region form is spelled out');
     for (const target of targets) {
-      const kind = target.split(':')[0] ?? '';
-      const form = target.replace(/\bx\b/g, '1').replace(/^items:1,1$/, 'items:a,b').replace(/^(\w+):1/, '$1:a_1');
-      assert.ok(GRAMMAR[kind]?.test(form.replace(/^region:a_1:/, 'region:pg_main:')) ?? false, `${target} fits the grammar of ${kind}`);
+      const parsed = parseBoardWhat(concrete(target));
+      assert.ok(!('error' in parsed), `${target} fits the grammar: ${'error' in parsed ? parsed.error : ''}`);
+      if (!('error' in parsed)) assert.equal(parsed.kind, target.split(':')[0], target);
+      // and the design grammar, which the CLI and the tool use, hands it on as a whiteboard target
+      const viaDesign = parseDesignWhat(concrete(target));
+      assert.ok(!('error' in viaDesign) && viaDesign.kind === 'board', `${target} is a whiteboard target to the design grammar`);
     }
   });
 
   test('the sample command is real: dc look <slug> <target> with a target of that grammar', () => {
     const sample = /`dc look ([a-z0-9-]+) ((?:section|page|item|items|region):[^`]+)`/.exec(seeIt);
     assert.ok(sample !== null, 'a `dc look <slug> <target>` sample is there');
-    assert.ok(GRAMMAR.section?.test(sample?.[2] ?? ''), `${sample?.[2] ?? ''} is a section target`);
+    const parsed = parseBoardWhat(sample?.[2] ?? '');
+    assert.ok(!('error' in parsed) && parsed.kind === 'section', `${sample?.[2] ?? ''} is a section target`);
   });
 
   test('it agrees with reference/see.md on the targets of a whiteboard (a shipped whiteboard gets that row)', () => {

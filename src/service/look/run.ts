@@ -99,7 +99,7 @@ export type LookPicture = {
 
 export type LookResult = {
   title: string;
-  what: 'page' | 'canvas' | 'system';
+  what: 'page' | 'canvas' | 'system' | 'whiteboard';
   pictures: LookPicture[];
   /** Script errors, blocked requests and dialogs seen while drawing: at most five. */
   seen: string[];
@@ -184,7 +184,7 @@ const viewportText = (viewport: Viewport): string => `${viewport.label} ${viewpo
 
 // ---- the run's space: its folder, its names, its pictures ----
 
-type Space = {
+export type Space = {
   runId: string;
   runDir: string;
   pictures: LookPicture[];
@@ -193,7 +193,7 @@ type Space = {
   save: (name: string, bytes: Buffer, about: Omit<LookPicture, 'path'>) => Promise<void>;
 };
 
-const openSpace = async (dir: string, now: Date, owner: CheckOwner): Promise<Space> => {
+export const openSpace = async (dir: string, now: Date, owner: CheckOwner): Promise<Space> => {
   const runId = newRunId(now);
   const runDir = await createLookRunDir(dir, runId, owner);
   const pictures: LookPicture[] = [];
@@ -307,7 +307,7 @@ export const lookAtView = async (page: InspectPage, ctx: ViewContext): Promise<v
 
 // ---- the render loop, shared by designs and systems ----
 
-type Step = {
+export type Step = {
   label: string;
   inspect: (page: InspectPage) => Promise<void>;
   /** Pictures this step would have made, for the "Stopped after 60 s" count. */
@@ -315,7 +315,7 @@ type Step = {
 };
 
 /** Seen-while-drawing lines from the render's findings, in words, at most five. */
-const seenLines = (findings: readonly CheckFindingData[], labelOf: (key: string | null) => string): { seen: string[]; notes: string[] } => {
+export const seenLines = (findings: readonly CheckFindingData[], labelOf: (key: string | null) => string): { seen: string[]; notes: string[] } => {
   const seen: string[] = [];
   const notes: string[] = [];
   for (const finding of findings) {
@@ -330,7 +330,7 @@ const seenLines = (findings: readonly CheckFindingData[], labelOf: (key: string 
   return { seen: [...new Set(seen)].slice(0, SEEN_MAX), notes };
 };
 
-type LoopInput = LookCommon & {
+export type LoopInput = LookCommon & {
   dir: string;
   workDir: string;
   steps: { art: PlannedArtboard; step: Step }[];
@@ -340,7 +340,7 @@ type LoopInput = LookCommon & {
   reserveMs: number;
 };
 
-const runLoop = async (input: LoopInput, started: number): Promise<{ outcome: RenderOutcome; labelOf: (key: string | null) => string; planned: number }> => {
+export const runLoop = async (input: LoopInput, started: number): Promise<{ outcome: RenderOutcome; labelOf: (key: string | null) => string; planned: number }> => {
   const byArt = new Map(input.steps.map(({ art, step }) => [art, step] as const));
   const labels = new Map(input.steps.map(({ art, step }) => [art.screen ?? '', step.label] as const));
   const runMs = input.budgets?.runMs ?? LOOK_RUN_BUDGET_MS;
@@ -373,7 +373,7 @@ const runLoop = async (input: LoopInput, started: number): Promise<{ outcome: Re
 };
 
 /** The end of every run: stop notes, the run folder kept or removed, old runs pruned. */
-const finishRun = async (input: { dir: string; owner: CheckOwner; space: Space; outcome: RenderOutcome; notPictured: number; runMs: number; signal?: AbortSignal; nowMs: number }): Promise<string[]> => {
+export const finishRun = async (input: { dir: string; owner: CheckOwner; space: Space; outcome: RenderOutcome; notPictured: number; runMs: number; signal?: AbortSignal; nowMs: number }): Promise<string[]> => {
   const { space, outcome } = input;
   const notes: string[] = [];
   if (input.signal?.aborted === true || outcome.stoppedBy === 'aborted') {
