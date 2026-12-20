@@ -270,7 +270,7 @@ export const chipMarkerInUrl = (url: string): string | null => CHIP_MARKER_PATTE
 
 /**
  * The attach chip for a design: `id = design:<slug>`; `url` = the folder's file URL with the design's
- * marker, unmarked when the marked one is over the host cap, `''` when even the folder URL is.
+ * marker, unmarked when the marked one is over the host cap, `file:///` when even the folder URL is.
  */
 export const buildChip = (context: AgentContext, input: { slug: string; mode: ChipMode; folderUrl: string; created: string }): DesignChip => {
   const marked = markChipUrl(input.folderUrl, input.created);
