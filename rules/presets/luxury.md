@@ -3,7 +3,7 @@
 
 **Mood:** restrained, dark, unhurried. Space, fine type and a single metallic note.
 
-**Type:** display — elegant high-contrast serif or didone (Cormorant Garamond, "Bodoni Moda", fallback Georgia), light weight; body — refined sans (Jost, "Helvetica Neue", fallback "Segoe UI"). Body 16px, line-height 1.7; labels uppercase 11–12px, 0.18em tracking.
+**Type:** display: elegant high-contrast serif or didone (Cormorant Garamond, "Bodoni Moda", fallback Georgia), light weight; body: refined sans (Jost, "Helvetica Neue", fallback "Segoe UI"). Body 16px, line-height 1.7; labels uppercase 11–12px, 0.18em tracking.
 
 ```css
 :root {

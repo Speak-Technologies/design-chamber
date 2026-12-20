@@ -196,19 +196,10 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** an older build can't know a type it never had; keeping the new types invisible to it is what keeps them safe (library and canvas spec §A.1, §A.5).
 **Fix prompt:** none. Update again; every item reads as before.
 
-### KI-66: An older Design Chamber shows rows and flows of up to 12 and ignores the arrangement
+### KI-66: An older Design Chamber shows rows and flows of up to 12
 🟣 Minor · found 2026-12-20 · `src/shared/design-json.ts` (`ROW_SCREENS_MAX`, `FLOW_STEPS_MAX`), `src/shared/limits.ts` · owner: deliberate, no fix planned
-**What:** An older Design Chamber shows a canvas in the agent's layout, and rows and flows of up to 12. Your arrangement and longer rows are kept and come back after updating. This build holds 20 screens in a row or a flow; a build from before Phase 4 shows the first 12 as the row or flow and the rest as normal screens, with its existing warning. It also keeps `walls` and `notes` in design.json as keys it does not know, and ignores a screen's `wall` and a viewport's `kind`, `paper` and `orientation`, all of which stay on disk.
-**Who:** a user who downgrades the extension, or opens the same Designs folder from an older install, after an agent made a longer row or flow or arranged the canvas · **Seen:** visible: the wall looks different and a row or flow is cut at 12
-**Happens:** downgrade or mixed versions only · rare · **Effect:** a different wall on the older build only; the marks and the arrangement are kept (normalising happens in memory, and screen actions move the raw entries as they are), so the full rows and the arrangement return after updating
+**What:** This build holds 20 screens in a row or a flow. A build from before Phase 4 shows the first 12 as the row or flow and the rest as normal screens, with its existing warning. Longer rows and flows are kept on disk and come back after updating. It also keeps `walls` and `notes` in design.json as keys it does not know, and ignores a screen's `wall` and a viewport's `kind`, `paper` and `orientation`, all of which stay on disk.
+**Who:** a user who downgrades the extension, or opens the same Designs folder from an older install, after an agent made a longer row or flow · **Seen:** visible: a row or flow is cut at 12
+**Happens:** downgrade or mixed versions only · rare · **Effect:** a different wall on the older build only; the marks are kept (normalising happens in memory, and screen actions move the raw entries as they are), so the full rows and flows return after updating
 **Why not fixed now:** an older build can't know limits or fields it never had; every addition is readable by it (library and canvas spec §D.3).
 **Fix prompt:** none. Update again; the canvas reads as before.
-
-### KI-68: The planning recipes say "not a canvas", then R27 makes a canvas
-🟣 Minor · found 2026-12-20 · `rules/reference/recipes-plan.md:3` and `:163` (R27) · owner: rules author
-**What:** recipes-plan.md opens with "Plans, maps and numbers are not screens, so they are not a canvas.", but its R27 ("A product's dashboard screen") says "Make: a canvas." R25 (a dashboard of the user's real numbers, a page) comes first in the same file. A fresh agent given "Design an analytics dashboard for our SaaS admin" reads both and has to guess. In a QA run it chose R27 correctly, but marked the choice "partly confident" and named R25 as a trap.
-**Who:** the chat agent, and through it the OpenChamber user · **Seen:** visible: the agent may make a page of numbers instead of an app screen canvas, or ask an extra question
-**Happens:** a dashboard brief, common · edge case for a wrong pick · **Effect:** the user asks again or gets the other type; nothing is lost
-**Why not fixed now:** guidance wording, no code effect; the agent usually gets it right
-**Fix prompt:**
-> In `rules/reference/recipes-plan.md`, change the line under the title so it allows R27, for example: "Plans, maps and real numbers are not screens, so they are not a canvas. A product screen that shows sample numbers (R27) is a screen, so it is." In R25, add a "Not:" line that points a design of the app's own dashboard screen to R27. Run `npm run build` and `npm test` (playbook-docs and skill-doc tests check the sizes and markers), and check the built `dist/skills/design-chamber/reference/recipes-plan.md`.

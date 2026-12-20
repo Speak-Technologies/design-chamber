@@ -1,6 +1,8 @@
 # Recipes: thinking, planning, numbers and handoff
 
-Same fields as recipes-make.md. Plans, maps and numbers are not screens, so they are not a canvas.
+Same fields as recipes-make.md. Plans, maps and real numbers are not screens, so they are not a canvas. The one exception is R27: a product screen that shows sample numbers is a screen, so it is a canvas.
+
+A dashboard brief has two readings. A dashboard of the user's own numbers is R25 (a page). A design of their app's dashboard screen is R27 (a canvas). If the words don't say which, ask the one question in R27.
 
 **R16 Mind map**
 
@@ -142,7 +144,7 @@ They can then: comment and ask you for changes.
 [data] They can also: trace any number, filter, switch between dashboard and story.
 Way out: Export.
 Ask first: the question it answers, the source, the range? **Your question; the file you gave me; the last six months.**
-Not: numbers typed into HTML. Never ask for a password.
+Not: numbers typed into HTML. Never ask for a password. A design of the app's own dashboard screen with sample numbers is R27, a canvas.
 [data] Uses: data, png, pdf
 [!data] Uses: page, png, pdf
 
@@ -168,7 +170,7 @@ Layout: sample numbers that look real, each marked as sample (a small "sample" t
 They can then: click through in Play, comment, change text.
 Way out: pictures, PDF, or Hand off when it's done.
 [data] Ask first: is this a design for your app, or a dashboard of your real numbers? **A design for the app.**
-[!data] Ask first: which screens and which sizes? **The main view at Laptop and Phone.**
+[!data] Ask first: is this a design for your app, or a dashboard of numbers from a file? **A design for the app.** Then: which screens and which sizes? **The main view at Laptop and Phone.**
 Not: real numbers the user will act on.
 Uses: canvas, handoff
 

@@ -1,9 +1,9 @@
 # Nocturne
-**id:** nocturne · **best for:** media, music, film, gaming, product showcases, ambient/evening apps — dark, cinematic, atmospheric
+**id:** nocturne · **best for:** media, music, film, gaming, product showcases, ambient or evening apps, all dark, cinematic and atmospheric
 
 **Mood:** deep ink-blue night, warm amber light. Atmosphere through depth and grain, not neon.
 
-**Type:** display — characterful grotesque ("Bricolage Grotesque", Syne, fallback "Segoe UI" semibold); body — readable humanist sans (Figtree, "Source Sans 3", fallback system-ui). Large display, tight tracking; body 16px weight 400, muted tone for secondary.
+**Type:** display: characterful grotesque ("Bricolage Grotesque", Syne, fallback "Segoe UI" semibold); body: readable humanist sans (Figtree, "Source Sans 3", fallback system-ui). Large display, tight tracking; body 16px weight 400, muted tone for secondary.
 
 ```css
 :root {

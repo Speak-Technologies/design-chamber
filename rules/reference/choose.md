@@ -43,7 +43,10 @@ One item per job, each in its own folder, each shown in your reply with a Design
 
 ## Common wrong picks
 
-- A tall page made of board-like sections: a canvas with one screen per board.
+- A tall page made of board-like sections that are slides, cards or screens: a canvas with one screen per board.
+[whiteboard] - A workshop board (brainstorm, retro, journey, architecture map): a whiteboard, not a canvas.
+[!whiteboard] - A workshop board (brainstorm, retro, journey, architecture map): a page for now, not a canvas. It is a plan, not screens.
+[!data] - A dashboard brief: a design of the app's own screen is a canvas (R27); numbers from the user's file are a page (R25). Ask which if the words don't say.
 - A deck as one long page: a canvas on the slide size.
 - A carousel as one wide page sliced later: one screen per slide.
 - A copy of a screen per device (`home-phone.html`): one responsive file, several sizes.

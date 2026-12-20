@@ -3,7 +3,7 @@
 
 **Mood:** calm, precise, trustworthy. Neutral canvas, one distinct accent, razor-thin structure.
 
-**Type:** one tight grotesque family for display and body — Geist or "Instrument Sans" (fallback system-ui, "Segoe UI"); mono for code (Geist Mono, ui-monospace). Scale ×1.2, display weight 600 with −0.02em tracking; body 15–16px.
+**Type:** one tight grotesque family for display and body: Geist or "Instrument Sans" (fallback system-ui, "Segoe UI"); mono for code (Geist Mono, ui-monospace). Scale ×1.2, display weight 600 with −0.02em tracking; body 15–16px.
 
 ```css
 :root {

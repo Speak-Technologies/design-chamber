@@ -3,7 +3,7 @@
 
 **Mood:** quiet authority, paper and ink, a confident point of view. Type leads; chrome recedes.
 
-**Type:** display — high-contrast serif (Fraunces, Playfair Display, fallback Georgia); body — a companion serif or quiet grotesque (Source Serif 4, "Iowan Old Style", Georgia); mono for captions/metadata. Base 18px, scale ×1.25, body line-height 1.6, measure 62–68ch.
+**Type:** display: high-contrast serif (Fraunces, Playfair Display, fallback Georgia); body: a companion serif or quiet grotesque (Source Serif 4, "Iowan Old Style", Georgia); mono for captions/metadata. Base 18px, scale ×1.25, body line-height 1.6, measure 62–68ch.
 
 ```css
 :root {

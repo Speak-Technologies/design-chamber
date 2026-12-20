@@ -1,9 +1,9 @@
 # Playful
-**id:** playful · **best for:** kids, learning, games, consumer social, onboarding — anything that should feel fun
+**id:** playful · **best for:** kids, learning, games, consumer social, onboarding, anything that should feel fun
 
 **Mood:** bouncy, saturated, friendly. Chunky shapes, bold colour blocking, personality in every corner.
 
-**Type:** display — chunky rounded (Baloo 2, Fredoka, fallback "Trebuchet MS" bold); body — friendly sans (Nunito, "Segoe UI"). Large sizes, display weight 700–800, body 17px.
+**Type:** display: chunky rounded (Baloo 2, Fredoka, fallback "Trebuchet MS" bold); body: friendly sans (Nunito, "Segoe UI"). Large sizes, display weight 700–800, body 17px.
 
 ```css
 :root {
