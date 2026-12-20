@@ -228,18 +228,31 @@ describe('the regions and the scales', () => {
 
   test('past what half size can show it is cut into tiles of at most 1,600 px, row by row, at scale 0.5', () => {
     const cut = lookTiling({ x: 100, y: 200, w: 6500, h: 3300 });
-    // 3200 units a tile at 0.5: 3 columns by 2 rows
+    // at most 3200 units a tile at 0.5: 3 columns by 2 rows, each tile the same size
     assert.equal(cut.total, 6);
     assert.equal(cut.pictures.length, 6);
     assert.deepEqual(cut.pictures.map((picture) => picture.tile), [1, 2, 3, 4, 5, 6]);
-    assert.deepEqual(cut.pictures.slice(0, 3).map((picture) => picture.region.x), [100, 3300, 6500]);
-    assert.deepEqual([cut.pictures[0]?.region.y, cut.pictures[3]?.region.y], [200, 3400]);
+    assert.deepEqual(cut.pictures.slice(0, 3).map((picture) => Math.round(picture.region.x)), [100, 2267, 4433]);
+    assert.deepEqual([cut.pictures[0]?.region.y, cut.pictures[3]?.region.y], [200, 1850]);
     for (const picture of cut.pictures) {
       assert.equal(picture.scale, LOOK_SCALE_MIN);
       assert.ok(picture.width <= LOOK_SIDE_MAX && picture.height <= LOOK_SIDE_MAX, `${picture.width}x${picture.height}`);
     }
     const covered = cut.pictures.reduce((sum, picture) => sum + picture.region.w * picture.region.h, 0);
-    assert.equal(covered, 6500 * 3300);
+    assert.ok(Math.abs(covered - 6500 * 3300) < 1, `${covered}`);
+  });
+
+  test('tiles are the same size: 3,201 units across is two tiles of about half, never a one-unit sliver', () => {
+    const out = lookTiling({ x: 0, y: 0, w: 3201, h: 400 });
+    assert.equal(out.total, 2);
+    assert.deepEqual(out.pictures.map((picture) => picture.width), [800, 800]);
+    assert.ok(out.pictures.every((picture) => Math.abs(picture.region.w - 1600.5) < 1e-9));
+    const tall = lookTiling({ x: 0, y: 0, w: 400, h: 6401 });
+    assert.deepEqual(tall.pictures.map((picture) => picture.height), [1067, 1067, 1067]);
+    for (const w of [3201, 6401, 9601]) {
+      const sizes = lookTiling({ x: 0, y: 0, w, h: 100 }).pictures.map((picture) => picture.width);
+      assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1, `${w}: ${sizes.join(',')}`);
+    }
   });
 
   test('more than six tiles: the first six are drawn and the note says how many there are and what to do', () => {
@@ -285,6 +298,21 @@ describe('the regions and the scales', () => {
 });
 
 describe('what the plan refuses', () => {
+  test('the note of a 50-id items call names the first five ids and counts the rest, not the whole target', () => {
+    const ids = Array.from({ length: 50 }, (_, n) => `it_${n}`);
+    const spread = index({ items: new Map(ids.map((id, n) => [id, { page: 'pg_main', box: { x: n * 3000, y: 0, w: 100, h: 100 }, map: null }] as const)) });
+    const out = must(plan([`items:${ids.join(',')}`], spread));
+    const note = out.targets[0]?.notes[0] ?? '';
+    assert.equal(note, 'Showing 6 of 47 parts of items:it_0,it_1,it_2,it_3,it_4 (and 45 more). Look at a smaller region or a section inside it.');
+    assert.ok(note.length < 200);
+    assert.ok(out.targets[0]?.text.length === `items:${ids.join(',')}`.length, 'the target itself is whole');
+  });
+
+  test('an empty group is refused with its own sentence', () => {
+    const out = plan(['item:g_empty'], index({ empty: new Set(['g_empty']) }));
+    assert.ok(!out.ok && out.message === 'Group "g_empty" has no items on the page, so there is nothing to picture.', out.ok ? '' : out.message);
+  });
+
   test('an unknown id names itself and the ids that do exist, up to twenty, and nothing is planned', () => {
     const out = plan(['section:sec_nope']);
     assert.ok(!out.ok);

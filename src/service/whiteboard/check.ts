@@ -350,6 +350,9 @@ type CheckedPart = {
 /** The part kinds a part may name: the check's three and the look's three (own words only, never a key lookup). */
 const PART_KINDS: readonly string[] = ['page', 'section', 'area', 'item', 'items', 'region'];
 
+/** How many holders up a group walk goes (a group in a group in a section ...), so a loop of groups ends. */
+const GROUP_DEPTH_MAX = 64;
+
 const REGION_LIMIT = BOARD_COORD_MAX * 4;
 const NAME_PATTERN = /^[A-Za-z0-9_-]{1,110}$/;
 const finiteIn = (value: unknown, limit: number): value is number => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= limit;
@@ -535,6 +538,7 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
     const pages: BoardLookIndex['pages'][number][] = [];
     const sections = new Map<string, { page: string; box: Rect }>();
     const items = new Map<string, { page: string; box: Rect; map: string | null }>();
+    const empty = new Set<string>();
     for (const page of loaded.model.pages) {
       pages.push({ id: page.page.id, content: page.scene.bounds === null ? null : { ...page.scene.bounds } });
       for (const node of page.scene.items) {
@@ -542,6 +546,34 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
         if (item === undefined) continue;
         if (!items.has(node.id)) items.set(node.id, { page: page.page.id, box: { ...node.bounds }, map: null });
         if (item.type === 'section' && !sections.has(node.id)) sections.set(node.id, { page: page.page.id, box: { ...node.box } });
+      }
+      // A group draws nothing and has no node: it stands for its members, so its box is the box around the bounds of
+      // everything it holds, through nested groups (as the editor's `groupScene` does). Walks stop at a bounded depth,
+      // so a loop of groups ends.
+      const around = new Map<string, Rect>();
+      for (const node of page.scene.items) {
+        let holder = page.items.get(node.id)?.in;
+        for (let steps = 0; typeof holder === 'string' && steps < GROUP_DEPTH_MAX; steps += 1) {
+          const parent = page.items.get(holder);
+          if (parent === undefined) break;
+          if (parent.type === 'group') {
+            const known = around.get(parent.id);
+            const b = node.bounds;
+            if (known === undefined) around.set(parent.id, { x: b.x, y: b.y, w: b.w, h: b.h });
+            else {
+              const x = Math.min(known.x, b.x);
+              const y = Math.min(known.y, b.y);
+              around.set(parent.id, { x, y, w: Math.max(known.x + known.w, b.x + b.w) - x, h: Math.max(known.y + known.h, b.y + b.h) - y });
+            }
+          }
+          holder = parent.in;
+        }
+      }
+      for (const item of page.items.values()) {
+        if (item.type !== 'group' || items.has(item.id)) continue;
+        const box = around.get(item.id);
+        if (box === undefined) empty.add(item.id);
+        else items.set(item.id, { page: page.page.id, box, map: null });
       }
       // A mind map is drawn whole in the scene, so a topic id stands for its map's box.
       for (const item of page.items.values()) {
@@ -552,7 +584,7 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
         }
       }
     }
-    return { pages, sections, items };
+    return { pages, sections, items, empty };
   };
 
   const facts: WhiteboardCheck['facts'] = async (dir) => {

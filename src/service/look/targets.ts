@@ -184,6 +184,13 @@ export const parseBoardWhat = (text: string): BoardWhat | { error: string } => {
   return { kind: 'region', page, x, y, w, h };
 };
 
+/** `items:` of many ids as its first five and a count, for a sentence (the target itself stays whole). */
+export const boardWhatShort = (what: BoardWhat): string =>
+  what.kind === 'items' && what.ids.length > 5 ? `items:${what.ids.slice(0, 5).join(',')} (and ${what.ids.length - 5} more)` : boardWhatText(what);
+
+/** A call asked for more than `LOOK_PICTURES_MAX` pictures: which targets lost some. A whiteboard has no --from. */
+export const lookBoardCapSentence = (texts: readonly string[]): string => `Showing ${LOOK_PICTURES_MAX} pictures. Not pictured: ${nameList(texts)}. Look at them in another call.`;
+
 /** A whiteboard target as the agent wrote it (canonical), for file names and the words of a picture. */
 export const boardWhatText = (what: BoardWhat): string =>
   what.kind === 'items' ? `items:${what.ids.join(',')}` : what.kind === 'region' ? `region:${what.page}:${what.x},${what.y},${what.w},${what.h}` : `${what.kind}:${what.id}`;

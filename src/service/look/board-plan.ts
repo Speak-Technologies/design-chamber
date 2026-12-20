@@ -16,7 +16,7 @@ import { pageLabel } from '../../shared/board/check-rules.ts';
 import { DETAIL_MARGIN, EMPTY_PAGE_REGION, PAGE_MARGIN } from '../../shared/board/picture-plan.ts';
 import { BOARD_LOOK_ITEM_MARGIN, LOOK_SCALE_MIN, LOOK_SIDE_MAX, LOOK_TILES_MAX } from '../../shared/limits.ts';
 import type { Rect } from '../../shared/types.ts';
-import { boardWhatText, LOOK_BOARD_NO_BOARD_PAGE, nameList, quoted, type BoardWhat } from './targets.ts';
+import { boardWhatShort, boardWhatText, LOOK_BOARD_NO_BOARD_PAGE, nameList, quoted, type BoardWhat } from './targets.ts';
 
 /** The board as the look reads it: boxes by id, in file order, nothing else. */
 export type BoardLookIndex = {
@@ -26,6 +26,8 @@ export type BoardLookIndex = {
   sections: ReadonlyMap<string, { page: string; box: Rect }>;
   /** Every item by id (everything drawn: its bounds). A mind map topic maps to its map's box, `map` naming the map. */
   items: ReadonlyMap<string, { page: string; box: Rect; map: string | null }>;
+  /** Groups with no member drawn on the page: real items with no box, so a look says so instead of "no such item". */
+  empty?: ReadonlySet<string>;
 };
 
 export type BoardLookPicture = { region: Rect; scale: number; width: number; height: number; tile: number | null };
@@ -81,11 +83,14 @@ export const lookTiling = (input: Rect): { scale: number; pictures: BoardLookPic
   const cols = Math.ceil(region.w / side);
   const rows = Math.ceil(region.h / side);
   const total = cols * rows;
+  // Tiles of one size (the length shared out evenly), so a region a unit past a multiple of the side is two halves, not a sliver.
+  const tileW = region.w / cols;
+  const tileH = region.h / rows;
   const pictures: BoardLookPicture[] = [];
   for (let n = 0; n < Math.min(total, LOOK_TILES_MAX); n += 1) {
     const col = n % cols;
     const row = Math.floor(n / cols);
-    const tile = atLeastOne({ x: region.x + col * side, y: region.y + row * side, w: Math.min(side, region.w - col * side), h: Math.min(side, region.h - row * side) });
+    const tile = atLeastOne({ x: region.x + col * tileW, y: region.y + row * tileH, w: tileW, h: tileH });
     pictures.push({ region: tile, scale: LOOK_SCALE_MIN, width: px(tile.w, LOOK_SCALE_MIN), height: px(tile.h, LOOK_SCALE_MIN), tile: n + 1 });
   }
   return { scale: LOOK_SCALE_MIN, pictures, total };
@@ -141,6 +146,8 @@ export const planBoardLook = (index: BoardLookIndex, targets: readonly BoardWhat
       region = grow(found.box, DETAIL_MARGIN);
     } else if (what.kind === 'item' || what.kind === 'items') {
       const wanted = what.kind === 'item' ? [what.id] : what.ids;
+      const empty = wanted.find((id) => index.empty?.has(id) === true && !index.items.has(id));
+      if (empty !== undefined) return { ok: false, message: `Group ${quoted(empty)} has no items on the page, so there is nothing to picture.` };
       const unknown = wanted.filter((id) => !index.items.has(id));
       if (unknown.length > 0) return { ok: false, message: unknownSentence('item', unknown, [...index.items.keys()]) };
       const found = wanted.flatMap((id) => {
@@ -167,7 +174,7 @@ export const planBoardLook = (index: BoardLookIndex, targets: readonly BoardWhat
     }
 
     const tiling = lookTiling(region);
-    if (tiling.total > tiling.pictures.length) notes.push(lookBoardCutSentence(tiling.pictures.length, tiling.total, text));
+    if (tiling.total > tiling.pictures.length) notes.push(lookBoardCutSentence(tiling.pictures.length, tiling.total, boardWhatShort(what)));
     const stem = what.kind === 'items' ? ['items', what.ids[0] ?? '', `${what.ids.length}`] : what.kind === 'region' ? ['region', what.page] : [what.kind, what.id];
     out.push({ text, what, page, pageIndex: pageAt.get(page) ?? 0, words, stem, ids, region: atLeastOne(region), pictures: tiling.pictures, total: tiling.total, notes });
   }

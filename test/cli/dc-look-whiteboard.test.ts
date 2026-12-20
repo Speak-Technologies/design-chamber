@@ -105,10 +105,10 @@ test('a wide section is tiles at half size or more, none past 1,600 px, and the 
     assert.ok(width <= LOOK_SIDE_MAX && height <= LOOK_SIDE_MAX, `${width}x${height}`);
     assert.ok(width >= 1 && height >= 1);
   }
-  // 7,080 units across at half size is 3,540 px: three columns of at most 1,600 px
+  // 7,080 units across at half size is 3,540 px: three tiles of the same size, 1,180 px each
   assert.equal(result.pictures.length, 3);
-  const first = pngSize(await readFile(result.pictures[0]?.path ?? ''));
-  assert.equal(first.width, LOOK_SIDE_MAX);
+  const widths = await Promise.all(result.pictures.map(async (picture) => pngSize(await readFile(picture.path)).width));
+  assert.deepEqual(widths, [1180, 1180, 1180]);
   assert.ok(LOOK_SCALE_MIN === 0.5);
   assert.deepEqual(result.notes, []);
 });

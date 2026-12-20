@@ -74,6 +74,10 @@ closed early, and item ids are printed only when they are well-formed ids.
 member counts, whether a drawing style is pinned, the open comments with the ids they point at,
 the last check, and a reminder to use `dc board <board> outline` on a big board. It only reads.
 
+To see a board, an agent runs `dc look <board> <target>` or `design_look` with `page:<id>`, `section:<id>`,
+`item:<id>`, `items:<id>,<id>` or `region:<page id>:<x>,<y>,<w>,<h>`. How the pictures are cut, the caps and the
+refusals are in "Looking closer at a board" in `documentation/features/design-checks.md`.
+
 ## Edge cases
 - The agent is halfway through writing `board.json`: the editor sees the broken state and its
   problems, and can be shown the last version that still reads.
@@ -129,10 +133,25 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   the board does not use yet, links that are not web addresses or board links are dropped, and a
   paste that would go over 3,000 items is refused with that number. HTML on the clipboard is never
   read.
-- **Unsaved changes survive a reload.** They are mirrored to the extension's storage and put back
-  on top of the file when the board opens again, with a line saying so. The undo history starts
-  empty after a reload. The host stores at most 64 KB per entry, so a bigger batch of unsaved
-  changes is kept in memory only.
+- **Unsaved changes survive a reload.** They are mirrored to the extension's storage, together
+  with what each thing they touch was in the file, and merged into the file when the board opens
+  again, by the same rules as on an open board. If nothing else changed, a line says they were put
+  back and are being saved. If the agent changed or removed the same things while the board was
+  closed, they are listed with **Use mine** and **Put it back**, and the line says some changes
+  couldn't be put back. The undo history starts empty after a reload.
+- **Each view keeps its own draft.** The rail and the page store their unsaved changes separately,
+  so one saving never clears the other's. A view that opens takes in every draft of the board it
+  finds and clears each one only as it read it.
+- **Too many unsaved changes to keep.** The host stores at most 64 KB per entry. A bigger batch
+  of unsaved changes is kept in memory only; if the board is closed before they are saved, the
+  next open says "The board was closed with more unsaved changes than could be kept, so they were
+  not saved."
+- **A lost answer is asked again before anything is read.** Only the answer says whether the save
+  is in the file, so nothing is merged until it has come.
+- **Restoring a version is not the agent.** The board changes to the restored version with no
+  notice; only a clash with unsaved changes is said.
+- **A read that fails while changes wait** shows the save as not saved, with the reason, until a
+  read works again.
 
 ## What the user sees when a board can't open
 | The file | What is shown | Way forward |
@@ -154,6 +173,9 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   counted, because nothing moved for the user.
 - **A copy with no words** puts "Board items (3)" on the clipboard as text, so another app gets
   something and the board can recognise its own copy where the host clipboard drops custom types.
+- **A save landed, its answer was lost, the board was closed, and the agent then changed that
+  same new item.** On reopen the board cannot tell the item is the user's own, so the user's copy
+  is added beside the agent's under a new id. Nothing is lost; one of the two can be removed.
 - **A connector pasted without the item it was attached to** is left out, unless that item is on
   the page it is pasted to.
 - **Media in a paste from another board** is named for copying, which arrives with media (W2).

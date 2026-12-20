@@ -41,6 +41,10 @@ const BOARD = {
         sticky('st_Mix', 5000, 2000),
         sticky('st_mix', 5300, 2000),
         sticky('constructor', 5600, 2000),
+        { id: 'g_1', type: 'group' },
+        sticky('st_g1', 6000, 1000, { in: 'g_1' }),
+        sticky('st_g2', 6400, 1300, { in: 'g_1' }),
+        { id: 'g_empty', type: 'group' },
       ],
     },
     { id: 'pg_two', title: 'Two', items: [sticky('st_x', 0, 0)] },
@@ -179,12 +183,40 @@ test('past six tiles the first six are drawn and the note says how many parts th
   assert.deepEqual(result.notes, ['Showing 6 of 28 parts of region:pg_main:0,0,20000,12000. Look at a smaller region or a section inside it.']);
 });
 
-test('twelve pictures a call across all targets, then the cap sentence, and the rest is never drawn', async (t) => {
+test('twelve pictures a call across all targets: the notes name what was cut, and a target with no picture gets no "Showing 6 of N" note', async (t) => {
   const { look, seen } = await setup(t);
-  const result = await look({ what: ['region:pg_main:0,0,20000,12000', 'region:pg_main:0,0,20000,13000', 'region:pg_two:0,0,20000,14000'] });
+  const first = 'region:pg_main:0,0,20000,12000';
+  const second = 'region:pg_main:0,0,20000,13000';
+  const third = 'region:pg_two:0,0,20000,14000';
+  const fourth = 'item:st_1';
+  const result = await look({ what: [first, second, third, fourth] });
   assert.equal(result.pictures.length, LOOK_PICTURES_MAX);
-  assert.ok(result.notes.includes(LOOK_TOO_MANY_PICTURES), result.notes.join('\n'));
   assert.equal(seen.docs.length, LOOK_PICTURES_MAX);
+  assert.ok(result.notes.includes(`Showing 6 of 28 parts of ${first}. Look at a smaller region or a section inside it.`), result.notes.join('\n'));
+  assert.ok(result.notes.includes(`Showing 6 of 35 parts of ${second}. Look at a smaller region or a section inside it.`), result.notes.join('\n'));
+  assert.ok(!result.notes.some((note) => note.includes(third) && note.startsWith('Showing 6 of')), 'the third target got no picture, so no note says it showed six');
+  assert.ok(result.notes.includes(`Showing 12 pictures. Not pictured: ${third}, ${fourth}. Look at them in another call.`), result.notes.join('\n'));
+  assert.ok(!result.notes.some((note) => note.includes('--from') || note.includes('ask for fewer targets')), 'a whiteboard has no --from');
+});
+
+test('a target that lost only some of its pictures to the cap is named in the cap sentence', async (t) => {
+  const { look } = await setup(t);
+  const result = await look({ what: ['region:pg_main:0,0,20000,12000', 'region:pg_main:0,0,9000,3000', 'region:pg_main:0,0,20000,13000'] });
+  assert.equal(result.pictures.length, LOOK_PICTURES_MAX);
+  assert.ok(result.notes.some((note) => note.startsWith('Showing 12 pictures. Not pictured: region:pg_main:0,0,20000,13000')), result.notes.join('\n'));
+});
+
+test('a group is an item: item:<group id> pictures the box around its members; an empty group is a plain sentence', async (t) => {
+  const { look, adapter, dir } = await setup(t);
+  const result = await look({ what: ['item:g_1'] });
+  assert.deepEqual(names(result.pictures), ['item-g-1.png']);
+  const index = await adapter.lookIndex(dir, new AbortController().signal);
+  const g = index?.items.get('g_1');
+  const a = index?.items.get('st_g1');
+  const b = index?.items.get('st_g2');
+  assert.ok(g !== undefined && a !== undefined && b !== undefined);
+  assert.deepEqual(g?.box, { x: Math.min(a?.box.x ?? 0, b?.box.x ?? 0), y: Math.min(a?.box.y ?? 0, b?.box.y ?? 0), w: Math.max((a?.box.x ?? 0) + (a?.box.w ?? 0), (b?.box.x ?? 0) + (b?.box.w ?? 0)) - Math.min(a?.box.x ?? 0, b?.box.x ?? 0), h: Math.max((a?.box.y ?? 0) + (a?.box.h ?? 0), (b?.box.y ?? 0) + (b?.box.h ?? 0)) - Math.min(a?.box.y ?? 0, b?.box.y ?? 0) });
+  await assert.rejects(look({ what: ['item:g_empty'] }), (error: unknown) => error instanceof LookRefused && error.message === 'Group "g_empty" has no items on the page, so there is nothing to picture.');
 });
 
 test('--scheme dark: the dark look draws it and the file name says dark', async (t) => {

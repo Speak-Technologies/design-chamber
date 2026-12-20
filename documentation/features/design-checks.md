@@ -682,15 +682,15 @@ outside the board's `.chamber/check/`.
 |---|---|
 | `page:<id>` | that board page, its content plus 80 units |
 | `section:<id>` | that section plus 40 units |
-| `item:<id>` | that item plus 200 units (a mind map topic id shows its whole map, and says so) |
+| `item:<id>` | that item plus 200 units (a group is the box around its members, an empty group is refused; a mind map topic id shows its whole map, and says so) |
 | `items:<id>,<id>,...` | the box around up to 50 items plus 200 units; they must be on one board page |
 | `region:<page id>:<x>,<y>,<w>,<h>` | that rectangle of the page, in board units |
 
 With no target the first board page is pictured; `open` pictures the page the user has open. `--scheme dark` draws it
 in the dark palette (the file names say `dark`). Every target is drawn at a scale of 1 or the one that fits 1,600
-px, never below 0.5; a region too big for that is cut into tiles of at most 1,600 px (named `-t1`, `-t2`, ...), at most
+px, never below 0.5; a region too big for that is cut into tiles of the same size, none over 1,600 px (named `-t1`, `-t2`, ...), at most
 six, and the text says "Showing 6 of 14 parts of section:sec_research. Look at a smaller region or a section inside
-it." A call has at most four targets and twelve pictures. An id that is not on the board refuses the whole call and
+it." A call has at most four targets and twelve pictures; past twelve, the text says "Showing 12 pictures. Not pictured: ..." and names the targets that lost any. A target's own "Showing 6 of N" note is said only if it got a picture. An id that is not on the board refuses the whole call and
 names the ids that are (up to 20); ids are looked up as exact names, so `constructor` or `__proto__` is just "not on
 this board". A target that is not in the grammar (a path, a space, a control or direction character, more than 50 ids,
 a number that is not plain, a region outside the board's coordinates or with no size) is refused with one sentence

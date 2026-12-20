@@ -21,8 +21,8 @@ import { finishRun, LookInterrupted, LookRefused, openSpace, runLoop, seenLines,
 import {
   LOOK_BOARD_NO_BOARD_PAGE,
   LOOK_BOARD_OPTIONS,
-  LOOK_TOO_MANY_PICTURES,
   LOOK_TOO_MANY_TARGETS,
+  lookBoardCapSentence,
   lookBoardNeedsBoardTarget,
   lookNoBrowserSentence,
   lookUnshippedSentence,
@@ -30,6 +30,7 @@ import {
   type DesignWhat,
   type LookOptions,
   type OpenHint,
+  boardWhatShort,
 } from './targets.ts';
 
 /** The look can't read board.json right now (the agent may be writing it). */
@@ -87,19 +88,26 @@ export const runBoardLook = async (input: BoardLookInput): Promise<LookResult> =
   const owner: CheckOwner = "This design's";
   const scheme = input.options.scheme === 'dark' ? 'dark' : 'light';
   const notes = new Set<string>();
-  for (const target of planned.targets) for (const note of target.notes) notes.add(note);
 
-  // The parts to draw, in the order asked, at most `LOOK_PICTURES_MAX` across the call.
+  // The parts to draw, in the order asked, at most `LOOK_PICTURES_MAX` across the call. A target's own notes ("Showing 6
+  // of N parts") are said only when at least one of its pictures is drawn; each target that lost a picture is named.
   const jobs: { part: LookPart; text: string; words: string; stem: string[]; pageIndex: number; tile: number | null; total: number; scale: number }[] = [];
+  const dropped: string[] = [];
   for (const target of planned.targets) {
+    let made = 0;
+    let lost = false;
     for (const picture of target.pictures) {
       if (jobs.length >= LOOK_PICTURES_MAX) {
-        notes.add(LOOK_TOO_MANY_PICTURES);
+        lost = true;
         continue;
       }
       jobs.push({ part: boardLookPart(target, picture, jobs.length + 1, scheme), text: target.text, words: target.words, stem: target.stem, pageIndex: target.pageIndex, tile: picture.tile, total: target.total, scale: picture.scale });
+      made += 1;
     }
+    if (made > 0) for (const note of target.notes) notes.add(note);
+    if (lost) dropped.push(boardWhatShort(target.what));
   }
+  if (dropped.length > 0) notes.add(lookBoardCapSentence(dropped));
 
   await ensureLookDir(dir, owner);
   const work = await openCheckRun(dir, { now: input.now, platform: input.platform, ...(input.tmpdir !== undefined ? { tmpdir: input.tmpdir } : {}), withRunDir: false, owner });
