@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CheckInterrupted, CheckUsageError, runCheck, runTypeCheck } from '../service/check/engine.ts';
-import { allFindings, exitCodeOf, formatCheckText, formatSystemCheckText, jsonOutput, parseArgs, systemFindingsOf, systemJsonOutput, USAGE } from '../service/check/report-text.ts';
+import { allFindings, exitCodeOf, formatCheckText, formatLookText, formatSystemCheckText, jsonOutput, lookExitCode, lookJsonOutput, parseArgs, systemFindingsOf, systemJsonOutput, USAGE, type CliCommand } from '../service/check/report-text.ts';
 import { CheckOutputError } from '../service/check/output.ts';
 import { cliSystemStore, runSystemCheck } from '../service/check/system-run.ts';
 import { resolveSystemTarget, resolveTarget } from '../service/check/target.ts';
@@ -24,7 +24,9 @@ import { createArtifactRegistry, PRODUCTION_ADAPTERS, unknownItemMessage, type A
 import { artifactTypeOf, type FolderClass } from '../shared/artifact-types.ts';
 import { withMessage } from '../shared/checks.ts';
 import { readSettingsFile, settingsFilePath } from '../service/settings.ts';
-import { formatItemText, listDesigns, readOneDesign, readOneItem } from '../service/agent-read.ts';
+import { formatItemText, listDesigns, readOneDesign, readOneItem, readViewFile } from '../service/agent-read.ts';
+import { LookInterrupted, LookRefused, runDesignLook, runSystemLook, type LookResult } from '../service/look/run.ts';
+import { lookUnshippedSentence } from '../service/look/targets.ts';
 import { formatListText, formatReadText, listJson, parseReadArgs, readJson, type ReadCommand } from '../shared/agent/read-text.ts';
 import type { SettingsFile, SystemArea } from '../shared/types.ts';
 import type { CheckScheme } from '../service/check/report-text.ts';
@@ -181,6 +183,98 @@ const checkItem = async (input: {
   }
 };
 
+/** A look's answer: the text or JSON on stdout, exit 0 with a picture, 2 without (the text says why). */
+const printLook = (result: LookResult, json: boolean): number => {
+  out(json ? lookJsonOutput(result) : formatLookText(result));
+  return lookExitCode(result);
+};
+
+const lookFailure = (error: unknown): number => {
+  if (error instanceof LookRefused || error instanceof LookInterrupted || error instanceof CheckOutputError) return fail(error.message);
+  return fail(`The look could not run: ${error instanceof Error ? error.message : String(error)}`);
+};
+
+/** Stop on Ctrl-C or a kill: the run folder is removed and nothing half-done is kept. */
+const stopSignal = (): AbortSignal => {
+  const controller = new AbortController();
+  const stop = (): void => controller.abort();
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  return controller.signal;
+};
+
+/** `dc look <design>` (playbook C.3): pictures of a page or a canvas; never check.json. */
+const lookDesign = async (input: {
+  registry: ArtifactRegistry;
+  command: Extract<CliCommand, { kind: 'look' }>;
+  target: { dir: string; slug: string; folder?: FolderClass };
+  chromePath: string | undefined;
+}): Promise<number> => {
+  const { command, target } = input;
+  const folder = target.folder;
+  if (folder !== undefined && folder.as !== 'design') {
+    if (folder.as === 'none') return fail(`That is not a design: ${target.slug}.`);
+    if (folder.as === 'unknown') {
+      if (folder.declared !== null && folder.reason !== 'unreadable') return fail(`This Design Chamber doesn't know the type "${folder.declared}". Use canvas or page.`);
+      return fail(unknownItemMessage(folder.reason));
+    }
+    // A type this build lists but can't picture yet (a whiteboard, a data page): say so, draw nothing.
+    return fail(lookUnshippedSentence(artifactTypeOf(folder.type, input.registry.types)?.name.one ?? folder.type));
+  }
+  const now = new Date();
+  // `open` reads the same view file `dc read` does (beside settings.json, so DC_SETTINGS_PATH moves both).
+  const view = command.what.some((what) => what.kind === 'open') ? await readViewFile(path.dirname(settingsFilePath()), now.getTime()) : null;
+  const open = view === null || view.slug === null ? null : { slug: view.slug, screen: view.screen, viewport: view.viewport };
+  const browser = resolveBrowser(input.chromePath === undefined ? {} : { chromePath: input.chromePath });
+  try {
+    const result = await runDesignLook({
+      dir: target.dir,
+      slug: target.slug,
+      targets: command.what,
+      options: command.options,
+      open,
+      browserPath: browser.path,
+      probeSource: typeof __DC_PROBE__ === 'string' ? __DC_PROBE__ : '',
+      platform: process.platform,
+      isRoot: process.getuid?.() === 0,
+      now: () => new Date(),
+      signal: stopSignal(),
+    });
+    return printLook(result, command.json);
+  } catch (error) {
+    return lookFailure(error);
+  }
+};
+
+/** `dc look --system <id>`: an area, one entry, or a system screen. */
+const lookSystem = async (input: { root: string; settings: SettingsFile; command: Extract<CliCommand, { kind: 'look-system' }>; chromePath: string | undefined }): Promise<number> => {
+  const { command } = input;
+  const target = await resolveSystemTarget({ id: command.system, root: input.root }, { path, realpath, isRealDirectory, platform: process.platform });
+  if (!target.ok) return fail(target.message);
+  const browser = resolveBrowser(input.chromePath === undefined ? {} : { chromePath: input.chromePath });
+  const store = cliSystemStore(target.root, input.settings);
+  try {
+    const result = await runSystemLook({
+      store,
+      id: target.id,
+      targets: command.what,
+      width: command.width,
+      scheme: command.scheme,
+      browserPath: browser.path,
+      probeSource: typeof __DC_PROBE__ === 'string' ? __DC_PROBE__ : '',
+      platform: process.platform,
+      isRoot: process.getuid?.() === 0,
+      now: () => new Date(),
+      signal: stopSignal(),
+    });
+    return printLook(result, command.json);
+  } catch (error) {
+    return lookFailure(error);
+  } finally {
+    await store.dispose();
+  }
+};
+
 /**
  * `dc list` and `dc read` (use-the-project spec §2.3): read the designs folder and answer.
  * Nothing is written; exit 0 when answered, 2 when it could not run.
@@ -230,6 +324,8 @@ const main = async (): Promise<number> => {
       return fail(command.message);
     case 'check':
     case 'check-system':
+    case 'look':
+    case 'look-system':
       break;
   }
 
@@ -239,12 +335,14 @@ const main = async (): Promise<number> => {
   if (command.kind === 'check-system') {
     return checkSystem({ root, settings, id: command.system, json: command.json, staticOnly: command.staticOnly, chromePath, area: command.area, scheme: command.scheme, screens: command.screens });
   }
+  if (command.kind === 'look-system') return lookSystem({ root, settings, command, chromePath });
   const registry = createArtifactRegistry(undefined, PRODUCTION_ADAPTERS);
   const target = await resolveTarget(
     { arg: command.target, root, cwd: process.cwd() },
     { path, realpath, isDesignFolder, classify: (dir, slug) => classifyDir(dir, slug, registry.types), platform: process.platform },
   );
   if (!target.ok) return fail(target.message);
+  if (command.kind === 'look') return lookDesign({ registry, command, target, chromePath });
   if (target.folder !== undefined && target.folder.as !== 'design') {
     return checkItem({ registry, folder: target.folder, dir: target.dir, slug: target.slug, json: command.json, staticOnly: command.staticOnly, screens: command.screens, chromePath });
   }
@@ -261,6 +359,7 @@ const main = async (): Promise<number> => {
       designDir: target.dir,
       slug: target.slug,
       ...(command.screens.length > 0 ? { screens: command.screens } : {}),
+      ...(command.fromScreen !== null ? { fromScreen: command.fromScreen } : {}),
       staticOnly: command.staticOnly,
       tool: 'cli',
       browserPath: browser.path,
@@ -275,7 +374,7 @@ const main = async (): Promise<number> => {
     return fail(`The check could not run: ${error instanceof Error ? error.message : String(error)}`);
   }
 
-  const input = { report: result.report, design: result.design, pngs: result.pngs, reportPath: result.reportPath, wall: result.wall };
+  const input = { report: result.report, design: result.design, pngs: result.pngs, reportPath: result.reportPath, wall: result.wall, batch: result.batch };
   out(command.json ? jsonOutput(input) : formatCheckText(input));
   return exitCodeOf(allFindings(result.report, result.design.viewports));
 };

@@ -115,6 +115,13 @@
           "output": "text"
         },
         {
+          "match": "design_look",
+          "name": "Design look",
+          "icon": "palette",
+          "title": "Design look · {input.design}",
+          "output": "text"
+        },
+        {
           "match": "design_list",
           "name": "Designs",
           "icon": "palette",

@@ -73,6 +73,15 @@ export const planArtboards = (input: { design: DesignJson; entries: StaticRun['e
 };
 
 /**
+ * One run's artboards: the first `CHECK_ARTBOARDS_MAX` in wall order, or with `fromScreen` the next
+ * `CHECK_ARTBOARDS_MAX` from that screen's first artboard (empty when the screen has none to draw).
+ */
+export const batchOf = (planned: readonly PlannedArtboard[], fromScreen: string | null): PlannedArtboard[] => {
+  const start = fromScreen === null ? 0 : planned.findIndex((artboard) => artboard.screen === fromScreen);
+  return start < 0 ? [] : planned.slice(start, start + CHECK_ARTBOARDS_MAX);
+};
+
+/**
  * The render-run plumbing a design check and a system check share (§B.3): the contained `.chamber/`
  * folders, the throwaway browser profile, the run id and folder, PNG writing with unique names, the
  * interrupt refusal, orphan and old-run cleanup. Everything written lands inside `dir/.chamber/`,
@@ -145,6 +154,8 @@ export type RunCheckInput = {
   slug: string;
   /** Canvas only: check just these screens. */
   screens?: string[];
+  /** Canvas only: the next batch, from this screen's first artboard in wall order (playbook C.3). */
+  fromScreen?: string;
   /** Files only: no browser, nothing written. */
   staticOnly?: boolean;
   tool: 'cli' | 'service';
@@ -175,6 +186,8 @@ export type RunCheckResult = {
   wall: { path: string; small: boolean } | null;
   design: DesignJson;
   entryCount: number;
+  /** When artboards were left for another run: how many this run drew of how many, and the screen to start the next batch from. */
+  batch: { drawn: number; total: number; next: string } | null;
 };
 
 const unavailableRender = (keys: StaticRun['keys'], planned: number): NonNullable<CheckReport['render']> => ({
@@ -193,19 +206,25 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
   const staticRun = await runStaticChecks(designDir, CHECK_STATIC_BUDGET_MS);
   const { design, kind } = staticRun;
   const base = { version: 1 as const, slug: input.slug, kind, createdAt: input.now().toISOString(), tool: input.tool, static: { findings: staticRun.findings } };
-  const done = (report: CheckReport, reportPath: string | null, pngs: string[], wall: RunCheckResult['wall']): RunCheckResult => ({ report, reportPath, pngs, wall, design, entryCount: staticRun.entries.length });
+  let batch: RunCheckResult['batch'] = null;
+  const done = (report: CheckReport, reportPath: string | null, pngs: string[], wall: RunCheckResult['wall']): RunCheckResult => ({ report, reportPath, pngs, wall, design, entryCount: staticRun.entries.length, batch });
 
-  if (input.screens !== undefined) {
+  const picked = [...(input.screens ?? []), ...(input.fromScreen !== undefined ? [input.fromScreen] : [])];
+  if (input.screens !== undefined || input.fromScreen !== undefined) {
     if (kind === 'page') throw new CheckUsageError('This design is a page, so it has no screens to pick.');
-    for (const id of input.screens) {
+    for (const id of picked) {
       if (!design.screens.some((screen) => screen.id === id)) throw new CheckUsageError(`There is no screen "${id}" in this design.`);
     }
   }
   if (input.staticOnly === true) return done({ ...base, render: null }, null, [], null);
 
   const planned = planArtboards({ design, entries: staticRun.entries, ...(input.screens ? { only: input.screens } : {}) });
-  const plan = planned.slice(0, CHECK_ARTBOARDS_MAX);
-  const overLimit = planned.length - plan.length;
+  const plan = batchOf(planned, input.fromScreen ?? null);
+  if (input.fromScreen !== undefined && plan.length === 0) throw new CheckUsageError(`The screen "${input.fromScreen}" has no file to draw yet, so there is nothing to check from there.`);
+  const start = plan[0] === undefined ? 0 : planned.indexOf(plan[0]);
+  const overLimit = planned.length - start - plan.length;
+  const nextScreen = planned[start + plan.length]?.screen ?? null;
+  if (nextScreen !== null) batch = { drawn: plan.length, total: planned.length, next: nextScreen };
 
   if (input.browserPath === null) {
     const render = unavailableRender(staticRun.keys, planned.length);

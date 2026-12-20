@@ -26,7 +26,7 @@ const loadPlugin = async (): Promise<{ id: string; setup: (ctx: unknown) => Prom
   return module.default;
 };
 
-test('setup registers design_check, design_list and design_read, each with plain JSON Schema input', async () => {
+test('setup registers design_check, design_look, design_list and design_read, each with plain JSON Schema input', async () => {
   const plugin = await loadPlugin();
   assert.equal(plugin.id, 'design-chamber');
   const added: RegisteredTool[] = [];
@@ -40,7 +40,7 @@ test('setup registers design_check, design_list and design_read, each with plain
     },
   });
   assert.equal(transforms, 1);
-  assert.deepEqual(added.map((one) => one.name), ['design_check', 'design_list', 'design_read']);
+  assert.deepEqual(added.map((one) => one.name), ['design_check', 'design_look', 'design_list', 'design_read']);
   for (const one of added) {
     assert.deepEqual(one.options, { codemode: false }, one.name);
     assert.ok(one.description.length > 0 && one.description.length <= 200 && !one.description.includes('—'), one.name);
@@ -48,8 +48,9 @@ test('setup registers design_check, design_list and design_read, each with plain
     assert.equal(one.input.type, 'object');
     assert.equal(typeof one.execute, 'function');
   }
-  assert.deepEqual(Object.keys(added[1]?.input.properties as object).sort(), ['kind', 'project', 'text']);
-  assert.deepEqual(Object.keys(added[2]?.input.properties as object), ['design']);
+  assert.deepEqual(Object.keys(added[1]?.input.properties as object), ['design', 'system', 'what', 'size', 'width', 'from', 'element', 'frames', 'scheme']);
+  assert.deepEqual(Object.keys(added[2]?.input.properties as object).sort(), ['kind', 'project', 'text']);
+  assert.deepEqual(Object.keys(added[3]?.input.properties as object), ['design']);
   const [tool] = added;
   assert.ok(tool);
   assert.equal(tool.name, 'design_check');
@@ -74,7 +75,7 @@ test('the built tools refuse a path before they read anything', async () => {
     assert.ok(found, name);
     return found;
   };
-  for (const name of ['design_check', 'design_read']) {
+  for (const name of ['design_check', 'design_look', 'design_read']) {
     const result = await byName(name).execute({ design: '../../etc' }, { sessionID: 'ses_1' });
     assert.equal(result.content, 'That is not a design folder name. Use the name of a folder in the Designs folder, such as pricing-page.', name);
     assert.deepEqual(result.metadata, { designChamber: { exit: 2 } });

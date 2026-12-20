@@ -90,6 +90,13 @@ export const TRUSTED_DOCUMENT_CSP = [
  */
 export type InspectPage = {
   evaluate: (expression: string, options: { awaitPromise: boolean }) => Promise<unknown>;
+  /**
+   * Call a fixed function in the isolated world with values as arguments (`Runtime.callFunctionOn` with
+   * `arguments: [{ value }]`): the way text from outside (a look's CSS selector) reaches the page, never
+   * spliced into script text. `declaration` is always Design Chamber's own constant. Null when it threw.
+   * Absent on pages built outside the render loop (the capture run's).
+   */
+  callFunction?: (declaration: string, args: readonly (string | number)[], options: { awaitPromise: boolean }) => Promise<unknown>;
   scrollTo: (y: number) => Promise<void>;
   /**
    * A PNG of the clip (document coordinates); `x` and `width` default to the viewport's full width, and
@@ -482,6 +489,17 @@ const renderOne = async (
           const evaluated = await page.send<{ result?: { value?: unknown }; exceptionDetails?: unknown }>('Runtime.evaluate', { expression, contextId: executionContextId, awaitPromise, returnByValue: true, timeout: 8000 });
           guard();
           return evaluated.exceptionDetails === undefined ? (evaluated.result?.value ?? null) : null;
+        },
+        callFunction: async (declaration, args, { awaitPromise }) => {
+          const called = await page.send<{ result?: { value?: unknown }; exceptionDetails?: unknown }>('Runtime.callFunctionOn', {
+            functionDeclaration: declaration,
+            executionContextId,
+            arguments: args.map((value) => ({ value })),
+            awaitPromise,
+            returnByValue: true,
+          });
+          guard();
+          return called.exceptionDetails === undefined ? (called.result?.value ?? null) : null;
         },
         scrollTo: async (y) => {
           await page.send('Runtime.evaluate', { expression: `window.scrollTo({ top: ${y}, behavior: 'instant' }); ${FRAMES_EXPRESSION}`, contextId: executionContextId, awaitPromise: true, returnByValue: true });
