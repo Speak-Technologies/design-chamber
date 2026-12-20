@@ -1,0 +1,238 @@
+// Phase 4 feature mount: the free canvas (documentation/features/free-canvas.md, technical AD-C1 to AD-C5). The wall moves
+// the boards and says what the user asked for (`wall.arrange`); this file sends each change as one `layout` edit through
+// `store.applyEdit`, shares the one undo slot (Ctrl or ⌘+Z), speaks the result through the notices region, and puts the
+// selection toolbar, the wall's Tidy up and the minimap on screen.
+//
+// Every write starts from the user's own drag, key or click (E1). A failed save puts the boards back and says why; an
+// arrangement another window changed is shown as it is now; an unreadable layout.json is never written over until the user
+// says "Start a new arrangement" (the old one stays in Versions). The rail and a phone show the arrangement and the minimap
+// (the rail at 400 px and wider) and send nothing.
+
+import type { EditResponse, LayoutEditRequest } from '../../shared/api.ts';
+import { isServiceError } from '../../guest/service-client.ts';
+import { toast } from '../components/actions.ts';
+import { errorText, h } from '../components/dom.ts';
+import { createEditNotice } from '../components/edit-notice.ts';
+import { btn, bannerWithActions } from '../components/kit.ts';
+import { host, store } from '../guest.ts';
+import { addSeen, newChipKeys, OTHER_WINDOW, readSeen, RESTART_BODY, RESTART_LABEL, SAVE_FAILED_TITLE, tidySentence, UNREADABLE_TITLE } from '../model/arrange-model.ts';
+import type { ArrangeRequest } from './arrange-controller.ts';
+import { mountArrangeToolbar } from './arrange-toolbar.ts';
+import { undoSlotFor } from './feature-undo.ts';
+import { mountMinimap } from './minimap.ts';
+import type { FeatureMount } from './view-context.ts';
+
+/** What a request is called when it fails or is announced. */
+const FAIL_TITLES: Record<LayoutEditRequest['reason'], string> = {
+  move: SAVE_FAILED_TITLE,
+  align: 'Couldn’t line the boards up',
+  group: 'Couldn’t change the group',
+  lock: 'Couldn’t change the lock',
+  tidy: 'Couldn’t tidy up',
+  resize: SAVE_FAILED_TITLE,
+  note: SAVE_FAILED_TITLE,
+  guides: SAVE_FAILED_TITLE,
+  thumbnail: SAVE_FAILED_TITLE,
+};
+
+export const mount: FeatureMount = (ctx) => {
+  const arrange = ctx.wall.arrange;
+  if (ctx.isPage || arrange === null) return () => undefined;
+  const { wall, slug } = ctx;
+  let disposed = false;
+  const cleanups: (() => void)[] = [];
+
+  // ---------------------------------------------------------------- New chips
+
+  const seenKey = `new-seen:${slug}`;
+  let seen: string[] = [];
+  let fresh = new Set<string>();
+  let seenLoaded = false;
+  const paintFresh = (): void => {
+    const arrangement = arrange.arrangement();
+    const next = arrangement === null || !seenLoaded ? new Set<string>() : newChipKeys(arrangement.placement.boards, seen);
+    if (next.size === fresh.size && [...next].every((key) => fresh.has(key))) return;
+    fresh = next;
+    arrange.setFresh(fresh);
+  };
+  /** The boards behind these keys (a row's key means its members) were seen: their New chips go, for good. */
+  const markSeen = (keys: readonly string[]): void => {
+    const arrangement = arrange.arrangement();
+    if (arrangement === null || fresh.size === 0) return;
+    const wanted = new Set(keys);
+    const hit = arrangement.placement.boards.filter((board) => fresh.has(board.key) && (wanted.has(board.key) || (board.unit !== null && wanted.has(`r:${board.unit}`)))).map((board) => board.key);
+    if (hit.length === 0) return;
+    seen = addSeen(seen, hit);
+    void host.storage.set(seenKey, seen);
+    paintFresh();
+  };
+  void host.storage.get(seenKey).then((value) => {
+    if (disposed) return;
+    seen = readSeen(value);
+    seenLoaded = true;
+    paintFresh();
+  });
+  cleanups.push(arrange.onChange(() => {
+    paintFresh();
+    markSeen(arrange.selection());
+  }));
+
+  if (!arrange.editable) {
+    // The rail and a phone: the arrangement and the minimap, nothing that writes.
+    const minimap = mountMinimap(ctx.slots.overlay, arrange, ctx.surface, wall.el);
+    return () => {
+      disposed = true;
+      minimap.dispose();
+      for (const cleanup of cleanups) cleanup();
+    };
+  }
+
+  // ---------------------------------------------------------------- saving
+
+  const undoSlot = undoSlotFor(wall);
+  const notice = createEditNotice({
+    notices: ctx.notices,
+    undo: async (editId) => {
+      await store.undoEdit(slug, editId);
+    },
+    onNoticeUndo: undoSlot.noticeUndo,
+    focusWall: () => wall.focus(),
+    viewing: () => ctx.viewing() !== null,
+    onViewing: ctx.onViewing,
+  });
+
+  const refresh = async (): Promise<void> => {
+    try {
+      await store.refreshOpenDesign();
+    } catch {
+      // The service's change event refreshes it a moment later.
+    }
+  };
+
+  /** Requests go one at a time, each with the hash the wall saw after the one before it was saved. */
+  let chain: Promise<void> = Promise.resolve();
+  const run = async (request: ArrangeRequest): Promise<void> => {
+    if (disposed || ctx.viewing() !== null) {
+      arrange.revert();
+      return;
+    }
+    const body: LayoutEditRequest = { op: 'layout', base: ctx.detail().layout?.sha ?? null, patch: request.patch, reason: request.reason };
+    let response: EditResponse;
+    try {
+      response = await store.applyEdit(slug, body);
+    } catch (error) {
+      if (disposed) return;
+      // The boards go back to where the saved arrangement has them, eased, and the notice says why.
+      arrange.revert();
+      if (isServiceError(error, 'conflict')) {
+        // layout.json can't be read: the banner offers to start again; nothing was written.
+        await refresh();
+        paintUnreadable();
+        return;
+      }
+      if (isServiceError(error, 'stale')) {
+        await refresh();
+        notice.failed(FAIL_TITLES[request.reason], OTHER_WINDOW);
+        return;
+      }
+      notice.failed(FAIL_TITLES[request.reason], errorText(error));
+      return;
+    }
+    if (disposed) return;
+    if (response.edit.undoable) undoSlot.edited(response.edit.id);
+    // A drag or a nudge speaks for itself (the board is where it was put); the other actions get a notice with Undo.
+    if (request.reason === 'tidy') notice.saved({ ...response.edit, label: tidySentence(request.locked ?? 0) });
+    else if (request.reason !== 'move') notice.saved({ ...response.edit, label: request.label ?? response.edit.label });
+    await refresh();
+  };
+  cleanups.push(
+    arrange.onRequest((request) => {
+      // Moving a board, or putting it back, means the user has seen it: its New chip goes.
+      const keys = request.patch.flatMap((op) => {
+        const path = 'set' in op ? op.set : op.remove;
+        return path[0] === 'boards' && typeof path[1] === 'string' ? [path[1]] : [];
+      });
+      markSeen(request.reason === 'tidy' ? [...fresh] : keys);
+      chain = chain.then(() => run(request)).catch(() => undefined);
+    }),
+  );
+  cleanups.push(arrange.onRefusal((sentence) => toast('info', sentence)));
+
+  // ---------------------------------------------------------------- an unreadable layout.json
+
+  let restarting = false;
+  const restart = btn({
+    label: RESTART_LABEL,
+    variant: 'outline',
+    size: 'xs',
+    onClick: () => {
+      const sha = ctx.detail().layout?.sha ?? null;
+      if (restarting || sha === null) return;
+      restarting = true;
+      restart.set({ loading: true, disabled: true });
+      const body: LayoutEditRequest = { op: 'layout', base: sha, patch: [{ remove: ['locks', 'boards'] }], reason: 'move', restart: true };
+      void store
+        .applyEdit(slug, body)
+        .then(async (response) => {
+          if (response.edit.undoable) undoSlot.edited(response.edit.id);
+          await refresh();
+        })
+        .catch((error: unknown) => {
+          if (!disposed) notice.failed('Couldn’t start a new arrangement', errorText(error));
+        })
+        .finally(() => {
+          restarting = false;
+          if (disposed) return;
+          restart.set({ loading: false, disabled: false });
+          paintUnreadable();
+        });
+    },
+  });
+  const unreadable = h('div', { class: 'dc-banner dc-arrange-unreadable', 'data-actions': 'stack' });
+  unreadable.append(...bannerWithActions('warning', UNREADABLE_TITLE, [RESTART_BODY], [restart.el]));
+  let unreadableShown = false;
+  const paintUnreadable = (): void => {
+    const show = ctx.detail().layout?.state === 'unreadable' && ctx.viewing() === null;
+    if (show === unreadableShown) return;
+    unreadableShown = show;
+    ctx.notices.setTransient('arrange', show ? unreadable : null);
+  };
+  cleanups.push(ctx.onDetail(paintUnreadable), ctx.onViewing(paintUnreadable));
+  paintUnreadable();
+
+  // ---------------------------------------------------------------- the wall's Tidy up, the toolbar and the minimap
+
+  const tidy = btn({
+    label: 'Tidy up',
+    variant: 'ghost',
+    size: 'xs',
+    title: 'Put every board back where the agent placed it',
+    onClick: () => {
+      // With boards selected the toolbar's Tidy up does only those; this one is the whole wall.
+      if (arrange.selection().length > 0) arrange.act({ type: 'clear' });
+      arrange.act({ type: 'tidy' });
+    },
+  });
+  tidy.el.classList.add('dc-arrange-tidy');
+  ctx.slots.statusSlot.append(tidy.el);
+  const paintTidy = (): void => {
+    const selected = arrange.selection().length > 0;
+    // Asked about the whole wall: a selection would narrow the answer.
+    const off = selected ? null : arrange.offReason({ type: 'tidy' });
+    tidy.set({ disabled: off !== null, title: off ?? 'Put every board back where the agent placed it' });
+  };
+  cleanups.push(arrange.onChange(paintTidy), ctx.onDetail(paintTidy), ctx.onViewing(paintTidy));
+  paintTidy();
+
+  const toolbar = mountArrangeToolbar(wall.overlay, arrange, () => wall.size());
+  const minimap = mountMinimap(ctx.slots.overlay, arrange, ctx.surface, wall.el);
+
+  return () => {
+    disposed = true;
+    for (const cleanup of cleanups) cleanup();
+    toolbar.dispose();
+    minimap.dispose();
+    tidy.el.remove();
+    if (unreadableShown) ctx.notices.setTransient('arrange', null);
+  };
+};

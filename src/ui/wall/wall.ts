@@ -44,6 +44,9 @@ import { revealPan } from '../model/screens-model.ts';
 import { screenToFrame } from '../model/wall-model.ts';
 import { feed, store } from '../guest.ts';
 import { createWallContext, late } from './wall-context.ts';
+import { createArrangeController, type ArrangeSeam } from './arrange-controller.ts';
+import { arrangeSurface } from '../model/arrange-model.ts';
+import { currentDevice } from '../components/device.ts';
 import type { Rect, Board, BoardLookup, ScreenMenuPress, ScreenMove, WallOptions, WallPick, WallSelection, WallSelectionEvent } from './wall-types.ts';
 import type { PickCheck } from '../model/edit-text-model.ts';
 
@@ -138,6 +141,11 @@ export type WallHandle = {
   onScreenMenu: (listener: (press: ScreenMenuPress) => void) => () => void;
   onGhost: (listener: (anchor: HTMLElement) => void) => () => void;
   onReorder: (listener: (move: ScreenMove) => void) => () => void;
+  /**
+   * The free canvas (Phase 4 C-1): the boards as arranged, the selection, and the layout changes the user asks for (the
+   * arrange feature sends them). Null on a page and on the Present stage. `editable` is false on the rail and a phone.
+   */
+  arrange: ArrangeSeam | null;
   /** A screen action is running: the ⋯ buttons and dragging are off, and the screen it is about (if any) shows progress. */
   setScreensBusy: (busy: { id: string | null } | null) => void;
   /** Pan the least that shows a screen's whole row (a moved or copied one); no zoom change. */
@@ -244,10 +252,15 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     placeLabels: () => {
       boards.placeLabels();
       popovers.follow();
+      arrange?.cameraMoved();
     },
     scaleChanged: pins.scaleChanged,
     queueSync: boards.queueSync,
   });
+  // Before the input controller, so its listeners hear a press first (they are capture listeners either way).
+  const arrange = pageMode
+    ? null
+    : createArrangeController(ctx, { camera, boards, popovers, hit, reorder }, arrangeSurface({ compact: options.compact, phone: currentDevice().form === 'phone', kind: initialDetail.design.kind, present: ctx.present }) === 'edit');
   const inputController = createInputController(ctx, { camera, boards, popovers, hit, onUndoEdit: undoEdit.emit, reorder });
   input.bind(inputController);
   // The handler reads sources through the view's cache and can reach nothing that writes (E1, see frame-messages.ts).
@@ -270,7 +283,13 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
         JSON.stringify(next.design.screens) !== JSON.stringify(ctx.detail.design.screens) ||
         JSON.stringify(next.design.viewports) !== JSON.stringify(ctx.detail.design.viewports) ||
         next.design.kind !== ctx.detail.design.kind;
+      // The user's arrangement (layout.json) or the agent's notes changed: the boards are placed again, the camera stays.
+      const placementChanged = !structureChanged && ((next.layout?.sha ?? null) !== (ctx.detail.layout?.sha ?? null) || JSON.stringify(next.design.notes ?? null) !== JSON.stringify(ctx.detail.design.notes ?? null));
       ctx.detail = next;
+      if (placementChanged) {
+        boards.rebuild();
+        camera.apply();
+      }
       if (structureChanged) {
         boards.rebuild();
         if (ctx.surfaceSize.w > 0) camera.quietFit();
@@ -435,6 +454,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     onScreenMenu: screenMenu.add,
     onGhost: ghostPress.add,
     onReorder: reorders.add,
+    arrange,
     setScreensBusy: (busy) => {
       ctx.screensBusy = busy;
       for (const board of boards.values()) boards.paintLabel(board);
@@ -477,6 +497,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       ctx.disposed = true;
       cancelAnimationFrame(previewFrame);
       setSlotTokens(options.slug, []);
+      arrange?.dispose();
       reorder.dispose();
       popovers.close();
       picks.dispose();
