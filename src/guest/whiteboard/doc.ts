@@ -5,10 +5,12 @@
 // The rule every path here keeps: nothing the user did is dropped without being listed.
 //   - A change is a transaction of ops, applied to the view at once and queued. A save sends the queue's front with
 //     the sha256 of the file it was made on (`base`), this view's writer id and a number (`seq`).
-//   - `409 stale` (someone wrote the file): read it, rebase the queue onto it with the shared `rebase`, send again
-//     with the SAME number. After `BOARD_REBASE_ATTEMPTS` in a row the save waits and tries again later.
-//   - A save whose answer never came is sent again exactly as it was first: the service answers a save it already
-//     made from its memo, so nothing is applied twice and nothing is assumed.
+//   - `409 stale` (someone wrote the file): read it, rebase the queue onto it with the shared `rebase`, send again.
+//     After `BOARD_REBASE_ATTEMPTS` in a row the save waits and tries again later.
+//   - A number never carries two different saves. The same changes sent again keep their number; changes the
+//     rebase altered, and every new upload, take the next one (the service refuses a number used for other changes).
+//   - A save whose answer never came is sent again exactly as it was first (same number, same changes, same
+//     upload): the service answers a save it already made from its memo, so nothing is applied twice.
 //   - A change event from this view's own writer id is its echo and is ignored. Anyone else's is read and merged; the
 //     agent's raises one notice (a later change joins the notice that is still up).
 //   - A merged board is checked with the same parser as the file before the view gets it. One that breaks the rules
@@ -18,7 +20,7 @@
 
 import { sha256Hex } from '../../shared/agent/ownership.ts';
 import { diffBoards, invertDiff, isEmptyDiff, summarizeDiff } from '../../shared/board/diff.ts';
-import { applyOps, applyWithInverse } from '../../shared/board/ops.ts';
+import { applyOps, applyWithInverse, itemKey, pageKey } from '../../shared/board/ops.ts';
 import { isObject, own, parseBoard, parseOps, utf8Length } from '../../shared/board/parse.ts';
 import { rebase, renameOp, useMineOps, type BoardClash, type PendingTx } from '../../shared/board/rebase.ts';
 import type { BoardFile, BoardOp, EntityKey } from '../../shared/board/schema.ts';
@@ -26,6 +28,7 @@ import { serializeBoard } from '../../shared/board/serialize.ts';
 import {
   BOARD_DRAFT_BYTES_MAX,
   BOARD_FILE,
+  BOARD_PATCH_INLINE_CHARS_MAX,
   BOARD_PATCH_OPS_MAX,
   BOARD_REBASE_ATTEMPTS,
   BOARD_SAVE_DEBOUNCE_MS,
@@ -210,8 +213,10 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
 
   let txCount = 0;
   let noticeCount = 0;
-  /** The number of the next save. It moves on only when a save is known to have been made (or refused for good). */
+  /** The number of the save being made. */
   let seq = 1;
+  /** The changes last sent under `seq`, as text; null when nothing went out under it yet. */
+  let sentUnder: string | null = null;
   /** A save that was sent and whose answer never came: sent again as it was before anything else. */
   let flight: Flight | null = null;
 
@@ -445,7 +450,10 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     }
     const diff = diffBoards(before, board);
     const changed = diffEntities(diff);
-    const pruned = undoStack.prune(changed);
+    // What changed for undo: the same, less the user's own items under their new names (the steps were just renamed to them).
+    const foreign = new Set(changed);
+    for (const { to } of result.renamed) for (const entity of changed) if (entity === itemKey(to) || entity === pageKey(to) || (entity.startsWith('topic:') && entity.endsWith(`/${to}`))) foreign.delete(entity);
+    const pruned = undoStack.prune(foreign);
     const clashes = result.clashes;
     leftOutNotice(left, reason);
 
@@ -512,7 +520,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
         dropNotices(isKind('broken-file'));
       } else {
         // The file was a board a moment ago: the last good one stays on show, read only, with the reason.
-        showBroken(read.message, null);
+        showBroken(read.state === 'missing' ? 'the file is gone' : read.state === 'link' ? 'the file is now a link' : 'the file is now bigger than 5 MB, the most a board can hold', null);
       }
       return null;
     }
@@ -543,9 +551,9 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       base = read.board;
       baseSha = read.sha;
       current = read.board;
-      phase = 'ready';
-      message = null;
-      if (!draftLoaded) {
+      // A board this build can't change keeps its draft as it is, for a build that can.
+      if (!draftLoaded && !read.readOnly) {
+        // Still `loading` while the draft is read, so nothing can be changed under it.
         const txs = await readDraft();
         draftLoaded = true;
         if (disposed) return null;
@@ -565,6 +573,8 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
           writeDraft();
         }
       }
+      phase = 'ready';
+      message = null;
       return null;
     }
     if (pending.length > 0) saveDue = true;
@@ -634,14 +644,11 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
 
   const canSave = (): boolean => editable() && pending.length > 0 && saveDue && !saveWait && !needRead && baseSha !== null;
 
-  /** The front of the queue that one save may hold; a transaction bigger than a save is cut in two first. */
+  /**
+   * The front of the queue that one save may hold: whole transactions, up to `BOARD_PATCH_OPS_MAX` ops. One
+   * transaction always fits, because `commit` and the draft take no more ops than that in one (`parseOps`).
+   */
   const takeBatch = (): { ops: BoardOp[]; txs: Set<string> } => {
-    const first = pending[0];
-    if (first !== undefined && first.ops.length > BOARD_PATCH_OPS_MAX) {
-      const head: PendingTx = { ...first, id: `${first.id}a`, ops: first.ops.slice(0, BOARD_PATCH_OPS_MAX) };
-      const tail: PendingTx = { ...first, id: `${first.id}b`, ops: first.ops.slice(BOARD_PATCH_OPS_MAX) };
-      pending = [head, tail, ...pending.slice(1)];
-    }
     const ops: BoardOp[] = [];
     const txs = new Set<string>();
     for (const tx of pending) {
@@ -655,6 +662,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   const saved = (sent: Flight, sha: string): void => {
     flight = null;
     seq += 1;
+    sentUnder = null;
     staleRuns = 0;
     busyRuns = 0;
     refusedRuns = 0;
@@ -690,7 +698,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       emit();
       return;
     }
-    // The service answered with a refusal: this save was not made, so its number is free for the next try.
+    // The service answered with a refusal: this save was not made.
     flight = null;
     netWait = NET_WAIT_MIN_MS;
     if (failure.code === 'stale') {
@@ -718,6 +726,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     } else if (failure.code === 'bad-request') {
       // The number was used for other changes, or the service does not take these ops: move to a fresh number once.
       seq += 1;
+      sentUnder = null;
       refusedRuns += 1;
       if (refusedRuns < 2) {
         needRead = true;
@@ -735,6 +744,11 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     let sent = flight;
     if (sent === null) {
       const batch = takeBatch();
+      const body = JSON.stringify(batch.ops);
+      // The number was used for a save that was refused. The same changes may go out under it again; other changes
+      // (the rebase altered them, or more were made) and any upload, which is a new one each time, take the next.
+      if (sentUnder !== null && (sentUnder !== body || body.length > BOARD_PATCH_INLINE_CHARS_MAX)) seq += 1;
+      sentUnder = body;
       try {
         // `canSave` checked `baseSha`.
         sent = { request: await preparePatch(service, { base: baseSha as string, writer, seq, ops: batch.ops }), txs: batch.txs };
@@ -938,6 +952,8 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     flush: () => {
       if (disposed) return Promise.resolve(false);
       if (pending.length === 0) return Promise.resolve(true);
+      // Nothing can be saved while the file is broken or from a newer build: the changes wait, and the caller is told.
+      if (!editable()) return Promise.resolve(false);
       saveDue = true;
       releaseSave();
       const done = new Promise<boolean>((resolve) => waiters.push(() => resolve(!disposed && pending.length === 0)));

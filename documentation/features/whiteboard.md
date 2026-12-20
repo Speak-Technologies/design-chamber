@@ -81,3 +81,79 @@ the last check, and a reminder to use `dc board <board> outline` on a big board.
   "Another program is using this file. Close it and try again."
 - The disk is full or the folder is read only: the save says so and nothing is half-written.
 - The ledger cannot be written: the save still succeeds; the next message just has no summary.
+
+# Whiteboard: the open board (the guest side)
+
+This is the part that sits between the editor on screen and the service: it holds the board the
+user is looking at, saves what they change, and merges what the agent writes. It has no screen of
+its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
+
+## What it does
+- **Shows a change at once and saves it shortly after.** A change is on the board the moment it
+  is made. It is saved 0.8 seconds after the last change, and never later than 3 seconds after the
+  first unsaved one. The top bar says Saving, Saved, or Not saved with the reason and Try again.
+- **Never loses what the user did.** If the agent writes the file while the user has unsaved
+  changes, the board reads the agent's file, puts the user's changes on top of it and saves again.
+- **Says when the agent changed something.** One notice with how many items changed and on which
+  board page, with Show and Undo. Changes that arrive while that notice is still up join it.
+  The user's own saves never raise a notice.
+- **Lists every clash.** Where the user and the agent changed the same text or style, the agent's
+  version shows and the item is listed with **Use mine**. Where the agent removed something the
+  user was editing, **Put it back** re-adds the user's version. Positions and sizes are the
+  user's: theirs win with no notice.
+- **Undo and redo** are the user's own steps only. Undo in the agent's notice is separate: it
+  takes the agent's changes back item by item and keeps everything the user did since.
+- **Copy, cut, paste and duplicate** of items, with the text of what was copied for other apps.
+
+## Rules it enforces
+- **One thing at a time.** A read and a save never run together, so a merge never meets a save
+  that is still on its way.
+- **A save is never applied twice.** Every save carries a number. If the answer to a save is
+  lost, the very same save is sent again and the service answers what it answered the first
+  time. A save that was refused and then changed by a merge goes out under a new number.
+- **The file keeps changing.** After 5 saves in a row that found a newer file, the board says
+  "Saving… waiting for the agent to finish", waits 5 seconds and tries again. The change stays
+  on the board the whole time.
+- **A busy file** is tried again three times (0.4, 0.8 and 1.6 seconds apart) before the save is
+  called failed.
+- **Nothing broken reaches the screen.** Every answer from the service is checked: the state,
+  the fingerprint, the size, the number of chunks, and that the text really has that fingerprint.
+  Every merged board is checked by the same rules as the file before it is shown. A change of the
+  user's that would break those rules after a merge is left out and named in a notice.
+- **A change the board can't hold is refused when it is made**, with a sentence, and is neither
+  shown nor saved.
+- **Undo never takes back the agent's work.** When someone else's change lands, undo steps on the
+  items that changed are dropped, together with older steps on the same items. The notice says
+  "Some earlier steps can't be undone because the agent changed those items."
+- **A paste is never trusted.** It is checked by the file's rules, every pasted item gets an id
+  the board does not use yet, links that are not web addresses or board links are dropped, and a
+  paste that would go over 3,000 items is refused with that number. HTML on the clipboard is never
+  read.
+- **Unsaved changes survive a reload.** They are mirrored to the extension's storage and put back
+  on top of the file when the board opens again, with a line saying so. The undo history starts
+  empty after a reload. The host stores at most 64 KB per entry, so a bigger batch of unsaved
+  changes is kept in memory only.
+
+## What the user sees when a board can't open
+| The file | What is shown | Way forward |
+|---|---|---|
+| Not written yet | "The agent hasn't written this board yet." | Opens by itself when the agent writes it |
+| Breaks the rules | The reason and the line. If the board was open, the last good board stays on show, read only, with unsaved changes kept | Ask the agent to fix; Restore the last good version; opens by itself when fixed |
+| Half written | Nothing changes for 1.5 seconds after the last write, so a file the agent is still writing never flashes as broken | None needed |
+| From a newer build | The board, read only | Update Design Chamber |
+| A link, or over 5 MB | The sentence | Ask the agent to fix |
+| The service did not answer | The sentence | Tried again by itself (2 seconds, doubling to 30); Try again |
+
+## Edge cases
+- **Two views of the same board** (the rail and the page). A save from the other view is merged
+  without the agent's notice; only a clash is said: "1 item also changed in your other Design
+  Chamber view."
+- **The same id on both sides.** If the user and the agent each add an item under the same id, the
+  user's gets a new id and its undo steps follow it.
+- **A notice counts what changed on screen.** An item where the user's position won is not
+  counted, because nothing moved for the user.
+- **A copy with no words** puts "Board items (3)" on the clipboard as text, so another app gets
+  something and the board can recognise its own copy where the host clipboard drops custom types.
+- **A connector pasted without the item it was attached to** is left out, unless that item is on
+  the page it is pasted to.
+- **Media in a paste from another board** is named for copying, which arrives with media (W2).

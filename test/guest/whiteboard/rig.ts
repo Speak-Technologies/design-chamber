@@ -97,8 +97,10 @@ export type Rig = {
   client: ServiceClient;
   clock: Clock;
   draft: ReturnType<typeof createDraftStore>;
-  /** Every request the doc made, as "METHOD path". */
+  /** Every request the doc made. */
   requests: GuestRequest[];
+  /** The status the service gave each save (not the answers a test put in its place). */
+  patchAnswers: { seq: number; status: number; message: string }[];
   intercept: Intercept | null;
   /** Runs after the service handled a request and before its answer goes back. */
   between: ((request: GuestRequest) => void) | null;
@@ -133,6 +135,10 @@ export const createRig = (start: BoardFile | string | null = START): Rig => {
         // Another answer stands in for the service: the request does not reach it.
         if (typeof verdict === 'object') return verdict;
         const answer = await service.handle(request);
+        if (request.method === 'POST' && request.path.endsWith('/board/patch')) {
+          const seq = (JSON.parse(request.body ?? '{}') as { seq: number }).seq;
+          rig.patchAnswers.push({ seq, status: answer.status, message: answer.status === 200 ? '' : (JSON.parse(answer.body) as { message: string }).message });
+        }
         rig.between?.(request);
         if (verdict === 'lose') throw new Error('The answer was lost.');
         return answer;
@@ -141,6 +147,7 @@ export const createRig = (start: BoardFile | string | null = START): Rig => {
     clock: createClock(),
     draft: createDraftStore(),
     requests,
+    patchAnswers: [],
     intercept: null,
     between: null,
     text: () => service.whiteboards.boards.get(SLUG) ?? '',

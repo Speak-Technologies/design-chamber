@@ -41,11 +41,13 @@ describe('saving', () => {
     assert.deepEqual(doc.state().save, { kind: 'saved' });
     assert.ok(viewIsFile(doc.state(), rig));
 
-    // Mutation: treat our own writer as someone else (drop the `event.writer === writer` line): a read and a notice follow.
+    // A second save before the feed is read: the echo of the first names a sha that is no longer the board's.
+    doc.apply([setText('st_2', 'Launch day')], 'Edit text');
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    // Mutation: treat our own writer as someone else (drop the `event.writer === writer` line): the echoes are read.
     const before = rig.requests.length;
     const events = await rig.deliver();
-    assert.equal(events.length, 1);
-    assert.equal(events[0]?.writer, WRITER);
+    assert.deepEqual(events.map((event) => event.writer), [WRITER, WRITER]);
     assert.equal(rig.requests.length, before, 'our own echo is not read');
     assert.deepEqual(doc.state().notices, []);
     doc.dispose();
@@ -114,6 +116,38 @@ describe('saving', () => {
     doc.dispose();
   });
 
+  test('an uploaded save: a lost answer is asked again with the same upload, a stale one goes out as a new upload under a new number', async () => {
+    const big = (tag: string): BoardOp[] => Array.from({ length: 90 }, (_, n) => ({ op: 'add', page: 'pg_1', item: { id: `${tag}_${n}`, type: 'sticky', x: n, y: n, w: 200, h: 200, text: 'words '.repeat(150) } }));
+    const rig = createRig();
+    const doc = await rig.open();
+    let lose = true;
+    rig.intercept = (request) => (isPatch(request) && lose ? ((lose = false), 'lose') : undefined);
+    doc.apply(big('a'), 'Paste');
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    assert.equal(doc.state().save.kind, 'failed');
+    await rig.clock.advance(2_000);
+    const [first, again] = rig.patches();
+    // Mutation: upload again for the retry (build a new request instead of sending `flight`): the service answers
+    // 400 "already made with other changes" and this is not a 200.
+    assert.deepEqual(again, first);
+    assert.equal(typeof first?.uploadId, 'string');
+    assert.deepEqual(rig.patchAnswers.map((answer) => answer.status), [200, 200]);
+    assert.deepEqual(doc.state().save, { kind: 'saved' });
+    assert.equal(rig.file().pages[0]?.items.length, 93);
+
+    // Stale: the service took the upload and refused the save, so the next try is a new upload and a new number.
+    doc.apply(big('b'), 'Paste');
+    rig.agent([setText('st_1', 'Agent')]);
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    const [, , third, fourth] = rig.patches();
+    assert.notEqual(third?.uploadId, fourth?.uploadId);
+    assert.deepEqual([third?.seq, fourth?.seq], [2, 3]);
+    assert.deepEqual(rig.patchAnswers.map((answer) => answer.status), [200, 200, 409, 200]);
+    assert.equal(rig.file().pages[0]?.items.length, 183);
+    assert.ok(viewIsFile(doc.state(), rig));
+    doc.dispose();
+  });
+
   test('flush saves now and says whether everything is saved', async () => {
     const rig = createRig();
     const doc = await rig.open();
@@ -125,6 +159,29 @@ describe('saving', () => {
     rig.intercept = (request) => (isPatch(request) ? refusal(422, 'invalid', 'The disk is full.') : undefined);
     doc.apply([setText('st_1', 'later')], 'Edit text');
     assert.equal(await doc.flush(), false);
+    // While the file is broken nothing can be saved: flush says so at once instead of waiting for ever.
+    rig.intercept = null;
+    rig.agent('{');
+    await rig.deliver();
+    await rig.clock.advance(1_500);
+    assert.match(doc.state().readOnlyReason ?? '', /read only/);
+    assert.equal(await doc.flush(), false);
+    assert.equal(doc.state().pending, 1);
+    doc.dispose();
+  });
+
+  test('more changes than one save holds go out as two saves, whole actions each; one action over the limit is refused', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    const many = (tag: string): BoardOp[] => Array.from({ length: 3_000 }, (_, n) => setText('st_1', `${tag}${n}`));
+    assert.equal(doc.apply(many('a'), 'Replace all').ok, true);
+    assert.equal(doc.apply(many('b'), 'Replace all').ok, true);
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    await rig.drain(doc);
+    assert.deepEqual(rig.patchAnswers.map((answer) => answer.status), [200, 200]);
+    assert.equal(itemOf(rig.file(), 'st_1')?.text, 'b2999');
+    assert.deepEqual(doc.apply(Array.from({ length: 5_001 }, (_, n) => setText('st_1', `v${n}`)), 'Replace all'), { ok: false, message: 'One save holds up to 5,000 changes.' });
+    assert.equal(doc.state().pending, 0);
     doc.dispose();
   });
 });
@@ -136,9 +193,12 @@ describe('the agent writes while the user has unsaved changes', () => {
     doc.apply([setText('st_1', 'Mine')], 'Edit text');
     rig.agent([setText('st_2', 'Agent wrote this')]);
     await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
-    // Mutation: bump the number on a stale answer (`seq += 1` in the stale branch): the second save is number 2.
+    // The rebase left the user's changes as they were, so they go out again under the same number.
+    // Mutation: bump the number on every stale answer (`seq += 1` in the stale branch): the second save is number 2.
     assert.deepEqual(rig.patches().map((patch) => patch.seq), [1, 1]);
+    assert.deepEqual(rig.patches()[0]?.ops, rig.patches()[1]?.ops);
     assert.notEqual(rig.patches()[0]?.base, rig.patches()[1]?.base);
+    assert.deepEqual(rig.patchAnswers.map((answer) => answer.status), [409, 200]);
     assert.equal(itemOf(rig.file(), 'st_1')?.text, 'Mine');
     assert.equal(itemOf(rig.file(), 'st_2')?.text, 'Agent wrote this');
     assert.ok(viewIsFile(doc.state(), rig));
@@ -150,6 +210,27 @@ describe('the agent writes while the user has unsaved changes', () => {
     // The agent's own event arrives after the merge: the file is already this one, so nothing more is said.
     await rig.deliver();
     assert.equal(doc.state().notices.length, 1);
+    doc.dispose();
+  });
+
+  test('a number never carries two different saves: changes the rebase altered go out under the next number', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    doc.apply([{ op: 'add', page: 'pg_1', item: { id: 'st_same', type: 'sticky', x: 0, y: 300, w: 200, h: 200, text: 'mine' } }], 'Add');
+    // The agent takes the same id: the rebase gives the user's item another one, so the save is not the save it was.
+    rig.agent([{ op: 'add', page: 'pg_1', item: { id: 'st_same', type: 'sticky', x: 500, y: 300, w: 200, h: 200, text: 'the agent’s' } }]);
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    const [first, second] = rig.patches();
+    assert.notDeepEqual(first?.ops, second?.ops);
+    // Mutation: always reuse the number after a stale answer (drop the `sentUnder !== body` check): both are number 1.
+    assert.deepEqual([first?.seq, second?.seq], [1, 2]);
+    assert.deepEqual(rig.patchAnswers.map((answer) => answer.status), [409, 200]);
+    assert.equal(rig.file().pages[0]?.items.filter((item) => item.text === 'mine').length, 1);
+    assert.ok(viewIsFile(doc.state(), rig));
+    // The next save does not ride on a used number either.
+    doc.apply([setText('st_1', 'next')], 'Edit text');
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    assert.equal(rig.patches()[2]?.seq, 3);
     doc.dispose();
   });
 
@@ -215,14 +296,15 @@ describe('the agent writes while the user has unsaved changes', () => {
   test('a file that keeps changing: five tries, then the save waits with its sentence, and it is saved once the file settles', async () => {
     const rig = createRig();
     const doc = await rig.open();
+    // The agent rewrites the file just before each of the first eight saves arrives.
     let writes = 0;
     rig.intercept = (request) => {
-      if (isPatch(request)) rig.agent([setText('st_3', `agent ${(writes += 1)}`)]);
+      if (isPatch(request) && writes < 8) rig.agent([setText('st_3', `agent ${(writes += 1)}`)]);
       return undefined;
     };
     doc.apply([setText('st_1', 'Mine')], 'Edit text');
     await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
-    // Mutation: drop the cap (`staleRuns >= BOARD_REBASE_ATTEMPTS`): the saves never stop and this count runs away.
+    // Mutation: drop the cap (`staleRuns >= BOARD_REBASE_ATTEMPTS`): all nine saves go out at once and this is 9.
     assert.equal(rig.patches().length, BOARD_REBASE_ATTEMPTS);
     assert.deepEqual(doc.state().save, { kind: 'waiting' });
     assert.ok(rig.patches().every((patch) => patch.seq === 1));
@@ -231,9 +313,10 @@ describe('the agent writes while the user has unsaved changes', () => {
     assert.equal(itemOf(doc.state().board, 'st_1')?.text, 'Mine', 'the change stays on the board');
     assert.equal(doc.state().pending, 1);
 
-    rig.intercept = null;
+    // After the wait it tries again: three more stale answers, then the file has settled and the save is made.
     await rig.clock.advance(1);
-    assert.equal(rig.patches().length, BOARD_REBASE_ATTEMPTS + 1);
+    assert.equal(rig.patches().length, 9);
+    assert.deepEqual(rig.patchAnswers.map((answer) => answer.status), [409, 409, 409, 409, 409, 409, 409, 409, 200]);
     assert.deepEqual(doc.state().save, { kind: 'saved' });
     assert.equal(itemOf(rig.file(), 'st_1')?.text, 'Mine');
     assert.ok(viewIsFile(doc.state(), rig));
@@ -453,6 +536,15 @@ describe('opening, and a file that cannot be read', () => {
     assert.equal(doc.state().pending, 1);
     assert.equal(rig.text().length, 80, 'the broken file is never written over');
 
+    // The file goes away altogether: the same state, with its own reason.
+    rig.service.whiteboards.boards.set(SLUG, null);
+    rig.service.emit(SLUG, 'files', ['board.json']);
+    await rig.deliver();
+    await rig.clock.advance(1_500);
+    const gone = doc.state().notices.find((entry) => entry.kind === 'broken-file');
+    assert.ok(gone?.kind === 'broken-file' && gone.reason === 'the file is gone' && gone.hasLastGood);
+    assert.equal(itemOf(doc.state().board, 'st_1')?.text, 'Unsaved');
+
     rig.agent(serializeBoard({ ...START, pages: START.pages.map((page) => ({ ...page, title: 'Fixed' })) }));
     await rig.deliver();
     await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
@@ -537,15 +629,18 @@ describe('opening, and a file that cannot be read', () => {
       doc.dispose();
     }
 
-    // Chunks that add up to more than a board, and chunks that are not the bytes the answer named.
-    for (const chunk of ['y'.repeat(3 * 1024 * 1024), 'not the board']) {
+    // Chunks that add up to more than a board (the read stops there, it does not fetch all 64), and chunks that are
+    // not the bytes the answer named.
+    for (const [chunk, most] of [['y'.repeat(1024 * 1024), 6], ['not the board', 64]] as const) {
       const rig = createRig();
       rig.intercept = (request) => {
-        if (request.path.endsWith('/board')) return { status: 200, body: JSON.stringify({ ...good, text: null, chunk: { key: good.sha, count: 2 } }) };
+        if (request.path.endsWith('/board')) return { status: 200, body: JSON.stringify({ ...good, text: null, chunk: { key: good.sha, count: 64 } }) };
         return request.path.endsWith('/board/chunk') ? { status: 200, body: chunk } : undefined;
       };
       const doc = await rig.open();
       assert.equal(doc.state().phase, 'failed');
+      // Mutation: drop the size check inside the chunk loop: all 64 chunks (64 MB) are fetched before the answer is refused.
+      assert.equal(rig.requests.filter((request) => request.path.endsWith('/board/chunk')).length, most);
       doc.dispose();
     }
 
