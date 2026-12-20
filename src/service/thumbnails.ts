@@ -23,7 +23,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
-import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -37,7 +37,7 @@ import { ApiError } from './http.ts';
 import type { ChangeHub, DesignRecord, DesignStore, Logger, RenderService, ServiceContext, SettingsStore, ThumbnailService } from './context.ts';
 import { OFFLINE_NETWORK_ARGS } from './check/cdp.ts';
 import { resolveBrowser as detectBrowser, type BrowserResolution } from './chrome.ts';
-import { foldsCase } from './paths.ts';
+import { chamberFolderOf, ensureChamberFolder, foldsCase } from './paths.ts';
 import { ensureRenderService } from './render-cache.ts';
 import { ensureArtifactStore } from './artifacts/store.ts';
 import { readLayoutFile } from './layout-file.ts';
@@ -327,21 +327,10 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
    * a folder. The agent can put a link there, to a folder outside the designs root or to another item, and nothing is
    * read or written through it (as `writeArtifactState` and the board's facts refuse it).
    */
-  const itemChamber = async (dir: string): Promise<'folder' | 'absent' | 'refused'> => {
-    const info = await lstat(path.join(dir, '.chamber')).catch(() => null);
-    if (info === null) return 'absent';
-    return info.isDirectory() && !info.isSymbolicLink() ? 'folder' : 'refused';
-  };
+  const itemChamber = chamberFolderOf;
 
   /** `.chamber/` of a design or item, made when it is not there (never recursively); throws when it is a link or not a folder. */
-  const ensureChamber = async (dir: string): Promise<void> => {
-    if ((await itemChamber(dir)) === 'absent') {
-      await mkdir(path.join(dir, '.chamber')).catch((error: unknown) => {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      });
-    }
-    if ((await itemChamber(dir)) !== 'folder') throw new Error('.chamber is a link or not a folder');
-  };
+  const ensureChamber = ensureChamberFolder;
 
   /** A file in an item's `.chamber/`, only when both are what the service made: a real folder and a plain file. */
   const readItemFile = async (dir: string, rel: string): Promise<Buffer | null> => {

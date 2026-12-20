@@ -195,3 +195,13 @@ test('startup recovery walks design folders only, and never through a link out o
   assert.deepEqual(await readdir(path.join(outside, '.chamber')), ['handoff-old-dddd'], 'nothing outside the root is moved or removed');
   assert.equal(await lstat(path.join(outside, 'handoff')).catch(() => null), null);
 });
+
+test('a .chamber linked to a folder inside the design is refused: no record and no staging land in the agent files', { skip: process.platform === 'win32' ? 'symlinks need privileges on Windows' : false }, async (t) => {
+  const tmp = await useTmpRoot(t);
+  const design = await tmp.writeDesign('shop', { 'design.json': {}, 'assets/handoff.json': 'the agent file\n' });
+  await symlink(path.join(design, 'assets'), path.join(design, '.chamber'), 'dir');
+  await assert.rejects(writeHandoffRecord(design, RECORD), { code: 'invalid' });
+  await assert.rejects(makeStaging(design), { code: 'invalid' });
+  assert.deepEqual(await readdir(path.join(design, 'assets')), ['handoff.json']);
+  assert.equal(await readFile(path.join(design, 'assets', 'handoff.json'), 'utf8'), 'the agent file\n');
+});

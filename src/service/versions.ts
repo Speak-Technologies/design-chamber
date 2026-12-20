@@ -18,7 +18,7 @@
 // designs and system ids for systems; index safety, caps, GC and restore are shared, not copied.
 
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -55,9 +55,8 @@ import type { ChangeHub, DesignStore, Logger, ServiceContext } from './context.t
 import { RefBlocked, type FileSource } from './bundle.ts';
 import { designFileClass, type DesignFileClass } from '../shared/design-files.ts';
 import { ensureArtifactStore, type ArtifactStore, type KnownItem } from './artifacts/store.ts';
-import { atomicTempPath, foldsCase, resolveInside } from './paths.ts';
+import { atomicTempPath, foldsCase, readChamberText, resolveInside } from './paths.ts';
 import {
-  CHAMBER_DIR,
   DAMAGED_KEEP_MAX,
   DAMAGED_KEEP_MS,
   damagedFileName,
@@ -78,8 +77,6 @@ import {
 } from './versions-index.ts';
 
 export { isTracked, VERSIONS_DIR };
-
-const STATE_FILE = path.join(CHAMBER_DIR, 'state.json');
 
 const sha256 = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex');
 
@@ -252,8 +249,22 @@ const userEditRefusal = (error: SnapshotRefusedError, staleMessage: string, copy
 const errorCode = (error: unknown): string | undefined => (error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined);
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** The contained `.versions` folder: a `.versions` link that leaves the design is refused (`bad-path`). */
-const versionsDirOf = (designDir: string): Promise<string> => resolveInside(designDir, [VERSIONS_DIR]);
+/**
+ * The contained `.versions` folder: a `.versions` link that leaves the design is refused (`bad-path`), and so is one
+ * that stays inside it (to the design's own `assets/`, say) or a `.versions` that is not a folder, so no index or
+ * object is ever written over a file the agent made.
+ */
+const versionsDirOf = async (designDir: string): Promise<string> => {
+  const real = await resolveInside(designDir, [VERSIONS_DIR]);
+  const info = await lstat(path.join(designDir, VERSIONS_DIR)).catch((error: unknown) => {
+    if (errorCode(error) === 'ENOENT') return null;
+    throw error;
+  });
+  if (info !== null && (info.isSymbolicLink() || !info.isDirectory())) {
+    throw new ApiError('bad-path', "This folder's .versions is not a normal folder, so Design Chamber can't keep versions there. Ask the agent to remove it.");
+  }
+  return real;
+};
 
 const objectPath = (versionsDir: string, hash: string): string => path.join(versionsDir, 'objects', hash.slice(0, 2), hash);
 
@@ -779,7 +790,8 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
   };
 
   const readState = async (designDir: string): Promise<ReturnType<typeof normalizeServiceState>> => {
-    const text = await readFile(path.join(designDir, STATE_FILE), 'utf8').catch(() => null);
+    // Only a plain state.json in a real `.chamber`: a link there (outside the root, another design) reads as none.
+    const text = await readChamberText(designDir, 'state.json');
     if (text === null) return null;
     const parsed: unknown = parseJsonObject(text);
     return parsed === null ? null : normalizeServiceState(parsed);

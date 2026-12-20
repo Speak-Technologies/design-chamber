@@ -86,6 +86,43 @@ export const pngNames = (stems: readonly string[]): string[] => {
 /** Design-relative path (`/`) of a PNG in a run. */
 export const pngRelOf = (runId: string, name: string): string => `.chamber/check/${runId}/${name}`;
 
+/**
+ * `<dir>/<names...>` when every step is a real folder (no link, no junction, no file): the lexical path, or null.
+ * Checked right before a removal, so a `.chamber` the agent swapped for a link while a run was going is never
+ * followed: whatever it points at (another design, a folder outside the root) is left alone.
+ */
+const plainFolderPath = async (dir: string, names: readonly string[]): Promise<string | null> => {
+  let at = dir;
+  for (const name of names) {
+    at = path.join(at, name);
+    const info = await lstat(at).catch(() => null);
+    if (info === null || info.isSymbolicLink() || !info.isDirectory()) return null;
+  }
+  return at;
+};
+
+/**
+ * Remove a check run's folder, only through real folders (`.chamber`, `check`, the run); a link anywhere on the way
+ * removes nothing. True when it was tried (a real run folder was there).
+ */
+export const removeRunDir = async (designDir: string, runId: string): Promise<boolean> => {
+  if (!isRunId(runId)) return false;
+  const runDir = await plainFolderPath(designDir, ['.chamber', 'check', runId]);
+  if (runDir === null) return false;
+  await rm(runDir, { recursive: true, force: true }).catch(() => undefined);
+  return true;
+};
+
+/** Remove one picture of a check run, only through real folders and only a plain file; a link anywhere removes nothing. */
+export const removeRunFile = async (designDir: string, runId: string, name: string): Promise<void> => {
+  if (!isRunId(runId) || name !== path.basename(name)) return;
+  const runDir = await plainFolderPath(designDir, ['.chamber', 'check', runId]);
+  if (runDir === null) return;
+  const file = path.join(runDir, name);
+  const info = await lstat(file).catch(() => null);
+  if (info !== null && info.isFile()) await rm(file, { force: true }).catch(() => undefined);
+};
+
 /** Create the run folder; answers its contained real path. */
 export const createRunDir = async (designDir: string, runId: string, owner: CheckOwner = "This design's"): Promise<string> => {
   const checkDir = await ensureCheckDir(designDir, owner);
@@ -131,6 +168,13 @@ export const createLookRunDir = async (dir: string, runId: string, owner: CheckO
   return runDir;
 };
 
+/** Remove a look run's folder, only through real folders (`.chamber`, `look`, the run); a link anywhere on the way removes nothing. */
+export const removeLookRunDir = async (dir: string, runId: string): Promise<void> => {
+  if (!isRunId(runId)) return;
+  const runDir = await plainFolderPath(dir, ['.chamber', 'look', runId]);
+  if (runDir !== null) await rm(runDir, { recursive: true, force: true }).catch(() => undefined);
+};
+
 /** Only names the look makes itself: lower-case ASCII, digits and hyphens, then `.png`. */
 const LOOK_FILE_PATTERN = /^[a-z0-9][a-z0-9-]{0,159}\.png$/;
 
@@ -167,7 +211,10 @@ export const cleanupLookRuns = async (dir: string, keep: ReadonlySet<string>, no
   runs.sort((a, b) => (a.name === b.name ? 0 : a.name < b.name ? 1 : -1) || b.mtimeMs - a.mtimeMs);
   for (const [index, run] of runs.entries()) {
     if (index < keepNewest || keep.has(run.name) || nowMs - run.mtimeMs < keepMs) continue;
-    await rm(path.join(lookDir, run.name), { recursive: true, force: true }).catch(() => undefined);
+    // Checked again right before the removal: `.chamber` may have been swapped for a link since it was listed.
+    const runDir = await plainFolderPath(dir, ['.chamber', 'look', run.name]);
+    if (runDir === null) continue;
+    await rm(runDir, { recursive: true, force: true }).catch(() => undefined);
     removed.push(run.name);
   }
   return removed;
@@ -192,8 +239,8 @@ export const cleanupRuns = async (designDir: string, keep: ReadonlySet<string>, 
     const target = path.join(checkDir, entry.name);
     const info = await stat(target).catch(() => null);
     if (info === null || nowMs - info.mtimeMs < keepMs) continue;
-    await rm(target, { recursive: true, force: true }).catch(() => undefined);
-    removed.push(entry.name);
+    // Checked again right before the removal: `.chamber` may have been swapped for a link since it was listed.
+    if (await removeRunDir(designDir, entry.name)) removed.push(entry.name);
   }
   return removed;
 };

@@ -60,7 +60,7 @@ import type { SystemChangeKind } from '../shared/types.ts';
 import type { ChangeEmit, ChangeHub, Logger, SelfWrites, SettingsStore } from './context.ts';
 import { linuxRecursiveWatch } from './folder-watch.ts';
 import { isLooseHtmlName } from './loose.ts';
-import { foldsCase, isAtomicTempName, isSlug } from './paths.ts';
+import { foldsCase, isAtomicTempName, isSlug, readChamberText } from './paths.ts';
 import { isDirectory } from './root.ts';
 import { parseImportedFrom } from './store.ts';
 
@@ -77,10 +77,8 @@ const IMPORTED_STATE_READ_MAX = 1024 * 1024;
  * folder is seen. Only a yes or no comes out of the file; anything unreadable is no.
  */
 export const isImportedFolder = async (dir: string): Promise<boolean> => {
-  const file = path.join(dir, '.chamber', 'state.json');
-  const info = await lstat(file).catch(() => null);
-  if (info === null || !info.isFile() || info.size > IMPORTED_STATE_READ_MAX) return false;
-  const text = await readFile(file, 'utf8').catch(() => null);
+  // Only a plain state.json in a real `.chamber`: one read through a link (another design's) says nothing about this one.
+  const text = await readChamberText(dir, 'state.json', IMPORTED_STATE_READ_MAX);
   if (text === null) return false;
   try {
     const raw: unknown = JSON.parse(text);

@@ -7,7 +7,6 @@
 // times. Every function declaration below is a constant. File names come from `createNamer` (targets.ts),
 // every write from output.ts (`resolveInside`, temp then rename, `.chamber/look` refused when a link).
 
-import { rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import { AREA_LABELS, cleanDetail } from '../../shared/checks.ts';
@@ -33,7 +32,7 @@ import { BOARD_ENTRY_FILE } from '../systems/board-html.ts';
 import type { SystemStore } from '../systems/store.ts';
 import { sanitizeBoardProbe } from '../check/board-analyze.ts';
 import { checkBrowserArgs, launchOpenOptions, openCdp } from '../check/cdp.ts';
-import { newRunId, cleanupLookRuns, createLookRunDir, ensureLookDir, writeLookPng, type CheckOwner } from '../check/output.ts';
+import { newRunId, cleanupLookRuns, createLookRunDir, ensureLookDir, removeLookRunDir, writeLookPng, type CheckOwner } from '../check/output.ts';
 import { createCanvas, decodePng, drawScaled, encodeCanvasAsync, encodePng, PngStitchError, stitchSideBySide } from '../check/png-stitch.ts';
 import { renderArtboards, type InspectPage, type InspectResult, type LoadedDocument, type PlannedArtboard, type RenderOutcome } from '../check/render.ts';
 import { openCheckRun } from '../check/engine.ts';
@@ -185,6 +184,8 @@ const viewportText = (viewport: Viewport): string => `${viewport.label} ${viewpo
 // ---- the run's space: its folder, its names, its pictures ----
 
 export type Space = {
+  /** The item folder the run belongs to. */
+  dir: string;
   runId: string;
   runDir: string;
   pictures: LookPicture[];
@@ -198,6 +199,7 @@ export const openSpace = async (dir: string, now: Date, owner: CheckOwner): Prom
   const runDir = await createLookRunDir(dir, runId, owner);
   const pictures: LookPicture[] = [];
   return {
+    dir,
     runId,
     runDir,
     pictures,
@@ -377,21 +379,20 @@ export const finishRun = async (input: { dir: string; owner: CheckOwner; space: 
   const { space, outcome } = input;
   const notes: string[] = [];
   if (input.signal?.aborted === true || outcome.stoppedBy === 'aborted') {
-    await removeRun(space.runDir);
+    await removeRun(space);
     throw new LookInterrupted();
   }
   if (outcome.unavailable) notes.push("This browser build can't be driven. Set another browser in Settings.");
   if (outcome.stoppedBy === 'budget') notes.push(lookBudgetSentence(Math.round(input.runMs / 1000), space.pictures.length, space.pictures.length + Math.max(1, input.notPictured)));
   else if (outcome.stoppedBy === 'failures') notes.push('The browser kept failing, so the look stopped early.');
   if (space.budget.refused) notes.push(LOOK_TOO_MANY_PICTURES);
-  if (space.pictures.length === 0) await removeRun(space.runDir);
+  if (space.pictures.length === 0) await removeRun(space);
   await cleanupLookRuns(input.dir, space.pictures.length > 0 ? new Set([space.runId]) : new Set(), input.nowMs, LOOK_RUNS_KEPT, CHECK_RUN_KEEP_MS, input.owner);
   return notes;
 };
 
-const removeRun = async (runDir: string): Promise<void> => {
-  await rm(runDir, { recursive: true, force: true }).catch(() => undefined);
-};
+/** Through real folders only: the agent may have swapped `.chamber` for a link while the run was going. */
+const removeRun = (space: Space): Promise<void> => removeLookRunDir(space.dir, space.runId);
 
 // ---- a design: page or canvas ----
 
@@ -596,7 +597,7 @@ export const runDesignLook = async (input: DesignLookInput): Promise<LookResult>
 };
 
 const removeRunIfEmpty = async (space: Space): Promise<void> => {
-  if (space.pictures.length === 0) await removeRun(space.runDir);
+  if (space.pictures.length === 0) await removeRun(space);
 };
 
 /** A plain light grey picture for a board that didn't draw. */

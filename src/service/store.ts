@@ -71,13 +71,28 @@ import type { CopyRecord, SystemChoiceProblem } from '../shared/types.ts';
 import { DESIGN_JSON_UNREADABLE_MESSAGE, NO_DESIGN_JSON_MESSAGE, PAGE_HAS_NO_SCREENS_MESSAGE, SCREEN_LIST_STALE_MESSAGE } from '../shared/screen-ops.ts';
 import type { ChangeHub, DesignRecord, DesignStore, LinkIfUnlinkedOutcome, Logger, SettingsStore, ThumbnailService } from './context.ts';
 import { ApiError } from './http.ts';
-import { assertSlug, isSlug, replaceFileIfUnchanged, resolveInside, slugify, uniqueSlug, writeFileAtomic } from './paths.ts';
+import {
+  assertSlug,
+  CHAMBER_REFUSED,
+  ensureChamberFolder,
+  isSlug,
+  readChamberText,
+  replaceFileIfUnchanged,
+  resolveInside,
+  resolvePlainTarget,
+  slugify,
+  uniqueSlug,
+  writeFileAtomic,
+} from './paths.ts';
 import { createFolderClassifier, folderErrorSentence, isDirectory } from './root.ts';
 import { ARTIFACT_TYPES, type ArtifactTypeSpec } from '../shared/artifact-types.ts';
 import { notADesignError } from './artifacts/registry.ts';
 
-/** `.chamber/state.json` — the service-owned truth (§6.3). */
-const stateFileOf = (dir: string): string => path.join(dir, '.chamber', 'state.json');
+/** `.chamber/state.json`, the service-owned truth (§6.3), as path segments under the design folder. */
+const STATE_SEGMENTS: readonly string[] = ['.chamber', 'state.json'];
+
+/** A design whose `.chamber` (or state.json) is a link or not a folder: nothing of its state is written, and the user hears why. */
+export const CHAMBER_NOT_A_FOLDER_MESSAGE = "This design's .chamber is not a normal folder, so Design Chamber can't save its changes. Ask the agent to remove it.";
 
 /**
  * A design's `system/COPY.json` (Phase 2.5 §2.7): `absent` when there is no copy, `invalid` when the
@@ -291,7 +306,9 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
     const dir = await designDir(slug);
     const folderTime = (await stat(dir)).mtime.toISOString();
 
-    const stateText = await readFile(stateFileOf(dir), 'utf8').catch(() => null);
+    // Never through a link: a `.chamber` or state.json the agent pointed elsewhere (outside the root, another
+    // design) reads as no state.json, so another design's comments and kind are never taken for this one's.
+    const stateText = await readChamberText(dir, 'state.json');
     let state: ServiceState | null = null;
     if (stateText !== null) {
       try {
@@ -406,12 +423,23 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
       return folderLeft ? error : new ApiError('not-found', 'That design does not exist.');
     };
     try {
-      await mkdir(path.join(dir, '.chamber')); // not recursive: fails with ENOENT when the design folder is gone
+      // Made only when it is not there, never recursively (ENOENT when the design folder is gone), and it must be
+      // a real folder: a link to a folder outside the root or to another design's `.chamber` is never written through.
+      await ensureChamberFolder(dir);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw await goneOr(error);
+      if (error instanceof Error && error.message === CHAMBER_REFUSED) throw new ApiError('invalid', CHAMBER_NOT_A_FOLDER_MESSAGE);
+      throw await goneOr(error);
+    }
+    let target: string;
+    try {
+      // state.json itself must be a plain file (or absent): a link there is refused, not replaced.
+      target = await resolvePlainTarget(dir, STATE_SEGMENTS, { allowAbsent: true });
+    } catch (error) {
+      if (error instanceof ApiError) throw new ApiError('invalid', CHAMBER_NOT_A_FOLDER_MESSAGE);
+      throw await goneOr(error);
     }
     try {
-      await writeFileAtomic(stateFileOf(dir), serializeJson(state as unknown as JsonValue), { createDirs: false }); // Safe: ServiceState is plain JSON.
+      await writeFileAtomic(target, serializeJson(state as unknown as JsonValue), { createDirs: false }); // Safe: ServiceState is plain JSON.
     } catch (error) {
       throw await goneOr(error);
     }
@@ -555,6 +583,11 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
       } catch (error) {
         // The folder was deleted after it was read: nothing to merge, and nothing is written back.
         if (error instanceof ApiError && error.code === 'not-found') return;
+        // `.chamber` (or state.json) is a link or not a folder: nothing is written until the agent removes it.
+        if (error instanceof ApiError && error.message === CHAMBER_NOT_A_FOLDER_MESSAGE) {
+          log.warn('store.chamber-refused', { slug, message: '.chamber is a link or not a folder; nothing was merged.' });
+          return;
+        }
         throw error;
       }
     });
@@ -686,7 +719,8 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
         // native-extras §3.3 step 8: where a Files-row page came from, state.json only (never design.json).
         const importedFrom = parseImportedFrom(input.importedFrom);
         if (importedFrom !== null) state.importedFrom = importedFrom;
-        await writeFileAtomic(stateFileOf(dir), serializeJson(state as unknown as JsonValue)); // Safe: ServiceState is plain JSON.
+        // Through the same refusal as every later state write: the folder is new, but nothing is written through a link.
+        await writeState(dir, state);
         await writeFileAtomic(path.join(dir, DESIGN_JSON_FILE), serializeJson(json));
         if (input.kind === 'page' && typeof input.html === 'string') {
           await writeFileAtomic(path.join(dir, ENTRY_FILE), input.html);

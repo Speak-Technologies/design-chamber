@@ -6,15 +6,13 @@
 // Board text never reaches a path, a script or a selector: file names come from `createNamer` over ids that passed
 // `BOARD_ID_PATTERN`, the page runs no script of the board's, and the only call into the page is a constant.
 
-import { rm } from 'node:fs/promises';
-
 import type { LookPart } from '../../shared/artifact-types.ts';
 import { pageLabel } from '../../shared/board/check-rules.ts';
 import { CHECK_ARTBOARD_TIMEOUT_MS, LOOK_PICTURES_MAX, LOOK_RUN_BUDGET_MS, LOOK_TARGETS_MAX } from '../../shared/limits.ts';
 import type { ArtifactAdapter } from '../artifacts/registry.ts';
 import type { PlannedArtboard } from '../check/render.ts';
 import { openCheckRun } from '../check/engine.ts';
-import { ensureLookDir, type CheckOwner } from '../check/output.ts';
+import { ensureLookDir, removeLookRunDir, type CheckOwner } from '../check/output.ts';
 import { FONTS_READY } from '../whiteboard/check.ts';
 import { boardLookPart, planBoardLook, type BoardLookIndex } from './board-plan.ts';
 import { finishRun, LookInterrupted, LookRefused, openSpace, runLoop, seenLines, type LookCommon, type LookResult, type Step } from './run.ts';
@@ -181,7 +179,8 @@ export const runBoardLook = async (input: BoardLookInput): Promise<LookResult> =
     return { title: input.title, what: 'whiteboard', pictures: space.pictures, seen, notes: [...notes, ...endNotes], next: [], runDir: space.pictures.length > 0 ? space.runDir : null };
   } catch (error) {
     // Nothing half-done is kept: a run folder with no picture in it goes.
-    if (space.pictures.length === 0) await rm(space.runDir, { recursive: true, force: true }).catch(() => undefined);
+    // Through real folders only: `.chamber` may have been swapped for a link while the run was going.
+    if (space.pictures.length === 0) await removeLookRunDir(dir, space.runId);
     throw error;
   } finally {
     await work.close();

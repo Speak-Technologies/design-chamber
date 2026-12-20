@@ -165,6 +165,13 @@ defaults over the agent's `design.json` when it arrived. Now:
   back if the agent changes it.
 - An agent that never writes `design.json` leaves a design that still works: it is listed, opens,
   and keeps its comments in `state.json`.
+- **A `.chamber` that is a link or not a folder.** The agent can replace a design's `.chamber` (or its
+  `state.json`) with a link, to a folder outside the designs folder or to another design's `.chamber`.
+  Nothing is read or written through it: the design reads as having no `state.json` (its values come
+  from `design.json`), and a comment, a rename or a chat link answers "This design's .chamber is not a
+  normal folder, so Design Chamber can't save its changes. Ask the agent to remove it." The watcher's
+  merge writes nothing for it. A missing `.chamber` is still made on the first write. Check and look
+  runs, handoff and system-copy recovery also never remove or move anything through such a link.
 
 ## Items of other types (Phase 4)
 The service looks at what a folder is before it reads anything else in it. A folder with `design.json`,

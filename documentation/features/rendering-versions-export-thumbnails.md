@@ -84,8 +84,9 @@ A torn write, a stray edit by an agent or a sync tool, or a Windows file lock ca
   and the next try works once the lock clears.
 - **A newer Design Chamber.** An index whose `version` is above 1 is left untouched. Saving and
   restoring are refused with a sentence saying to update the extension, and the list shows a notice.
-- **`.versions` stays inside the design.** If `.versions` is a link pointing out of the design
-  folder, every read and write there is refused.
+- **`.versions` stays inside the design.** If `.versions` is a link (pointing out of the design
+  folder, or to a folder inside it such as `assets/`) or not a folder, every read and write there is
+  refused. A restore never reads `state.json` through a linked `.chamber`.
 - The list route reports a `history` state (`repaired`, `recovered`, `reset`, `unsupported`) while
   a notice applies; the Versions drawer turns it into a banner. Listing only reads: the set-aside
   happens on the next save or restore.
