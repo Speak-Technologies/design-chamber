@@ -226,7 +226,7 @@ const walkJson = (root: unknown, problems: Problems): boolean => {
     const { value, depth } = entry;
     if (typeof value === 'number') {
       if (!Number.isFinite(value)) {
-        problems.add('board-number', true, entry.owner === undefined ? 'board.json has a number too large to use.' : `${quote(entry.owner)} has a number too large to use.`, entry.owner);
+        problems.add('board-number', true, entry.owner === undefined ? 'board.json has a number too large to use.' : `"${quote(entry.owner)}" has a number too large to use.`, entry.owner);
         return false;
       }
       continue;
@@ -780,14 +780,17 @@ class Validator {
       let sections = place.type === 'section' ? 1 : 0;
       let groups = place.type === 'group' ? 1 : 0;
       let at: string | undefined = id;
+      let from = id;
       while (at !== undefined) {
         if (seen.has(at)) {
-          this.fatal('board-cycle', `Items "${id}" and "${at}" are inside each other through "in".`, id);
+          // `from` is the item whose "in" closed the loop at `at`; they are the same item when it names itself.
+          this.fatal('board-cycle', from === at ? `Item "${at}" is inside itself.` : `Items "${at}" and "${from}" are inside each other through "in".`, id);
           break;
         }
         seen.add(at);
         const parent = parentOf(at);
         if (parent === undefined) break;
+        from = at;
         const type = this.items.get(parent)?.type;
         if (type === 'section') sections += 1;
         if (type === 'group') groups += 1;
@@ -805,14 +808,16 @@ class Validator {
       const seen = new Set<string>();
       let depth = 0;
       let at: string | undefined = id;
+      let from = id;
       while (at !== undefined) {
         if (seen.has(at)) {
-          this.fatal('board-cycle', `Board pages "${id}" and "${at}" are under each other.`, id);
+          this.fatal('board-cycle', from === at ? `Board page "${at}" is under itself.` : `Board pages "${at}" and "${from}" are under each other.`, id);
           break;
         }
         seen.add(at);
         depth += 1;
         const parent: unknown = own(this.pages.get(at) ?? {}, 'parent');
+        from = at;
         at = typeof parent === 'string' && this.pages.has(parent) ? parent : undefined;
       }
       if (depth > BOARD_PAGE_DEPTH_MAX) this.fatal('board-cap', `Board page "${id}" is ${depth} levels deep; pages nest up to ${BOARD_PAGE_DEPTH_MAX} deep.`, id);

@@ -130,6 +130,15 @@ describe('parseBoard: fatal problems', () => {
     assert.equal(fatalOf(board([page('p1', [], { parent: 'p2' }), page('p2', [], { parent: 'p1' })])).code, 'board-cycle');
   });
 
+  test('a cycle message names the two things in the loop, or the one inside itself', () => {
+    assert.equal(fatalOf(one({ id: 's1', type: 'section', in: 's2' }, { id: 's2', type: 'section', in: 's1' })).message, 'Items "s1" and "s2" are inside each other through "in".');
+    // Found from an item outside the loop: the message still names the loop, not the item the walk started at.
+    assert.equal(fatalOf(one({ id: 'k', type: 'sticky', in: 's1' }, { id: 's1', type: 'section', in: 's2' }, { id: 's2', type: 'section', in: 's1' })).message, 'Items "s1" and "s2" are inside each other through "in".');
+    assert.equal(fatalOf(one({ id: 'g1', type: 'group', in: 'g1' })).message, 'Item "g1" is inside itself.');
+    assert.equal(fatalOf(board([page('p1', [], { parent: 'p2' }), page('p2', [], { parent: 'p1' })])).message, 'Board pages "p1" and "p2" are under each other.');
+    assert.equal(fatalOf(board([page('p1', [], { parent: 'p1' })])).message, 'Board page "p1" is under itself.');
+  });
+
   test('numbers: too large, out of range, wrong type', () => {
     assert.equal(fatalOf('{"schema":"design-chamber/board@1","pages":[{"id":"p","title":"t","items":[{"id":"a","type":"sticky","x":1e999}]}]}').code, 'board-number');
     assert.equal(fatalOf(one(sticky('a', { x: 1_000_001 }))).code, 'board-number');
@@ -143,6 +152,7 @@ describe('parseBoard: fatal problems', () => {
     const problem = fatalOf('{"schema":"design-chamber/board@1","pages":[{"id":"p","title":"t","items":[{"id":"a","type":"sticky","extra":[-1e999]}]}]}');
     assert.equal(problem.code, 'board-number');
     assert.equal(problem.id, 'a');
+    assert.equal(problem.message, '"a" has a number too large to use.');
   });
 
   test('3,001 items are refused before any item is looked at', () => {
