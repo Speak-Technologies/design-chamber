@@ -22,6 +22,7 @@ import type {
 } from '../../../src/shared/types.ts';
 import { createFakeFolders, type FakeFolders } from './fake-folders.ts';
 import { createFakeSystems, type FakeSystems } from './fake-systems.ts';
+import { createFakeCodeChanged, type FakeCodeChanged } from './fake-code-changed.ts';
 import { createFakeReviewUpdates, type FakeReviewUpdates } from './fake-review-updates.ts';
 import { createFakeSystemComments, type FakeSystemComments } from './fake-system-comments.ts';
 import { createFakeDesignSystem, type FakeDesignSystem } from './fake-design-system.ts';
@@ -344,6 +345,8 @@ export type FakeBackend = {
   systems: FakeSystems['hooks'];
   /** Test hooks (Phase 4 WP-S-C): the Review updates book (fake-review-updates.ts). */
   reviewUpdates: FakeReviewUpdates['hooks'];
+  /** Test hooks (Phase 4 A6): what each system answers to "Code changed" (fake-code-changed.ts). */
+  codeChanged: FakeCodeChanged['hooks'];
   /** Test hooks (system-builder-depth T21): board comments (fake-system-comments.ts). */
   systemComments: FakeSystemComments['hooks'];
   /** Test hooks (Phase 2.5 U4): each design's system link (fake-design-system.ts). */
@@ -577,6 +580,7 @@ export const createFakeBackend = (): FakeBackend => {
   const missingProjects = new Set<string>();
   const folderBook: FakeFolders = createFakeFolders({ emit: (slug, kind) => emit(slug, kind), exists: (slug) => db.has(slug) });
   const reviewUpdates: FakeReviewUpdates = createFakeReviewUpdates();
+  const codeChanged: FakeCodeChanged = createFakeCodeChanged();
   const systemBook: FakeSystems = createFakeSystems({ emit: (slug, kind) => emit(slug, kind), emitSystem, visible: rootVisible });
   const boardComments: FakeSystemComments = createFakeSystemComments({
     // As the service sends it after a comment write: origin user, nothing drawn changed.
@@ -964,6 +968,7 @@ export const createFakeBackend = (): FakeBackend => {
     ...folderBook.handlers,
     ...systemBook.handlers,
     ...reviewUpdates.handlers,
+    ...codeChanged.handlers,
     ...designSystem.handlers,
     ...boardComments.handlers,
     // The comments purpose names the comments it carries (T20); every other purpose is the systems book's.
@@ -1140,6 +1145,7 @@ export const createFakeBackend = (): FakeBackend => {
     folders: folderBook.hooks,
     systems: systemBook.hooks,
     reviewUpdates: reviewUpdates.hooks,
+    codeChanged: codeChanged.hooks,
     systemComments: boardComments.hooks,
     designSystem: designSystem.hooks,
     setInstructions: (state) => {

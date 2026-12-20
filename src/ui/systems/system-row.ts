@@ -13,6 +13,7 @@ import { attachMenu, iconBtn, type MenuEntry } from '../components/kit.ts';
 import { client, host } from '../guest.ts';
 import { relativeTime } from '../model/format.ts';
 import { libraryTileLabel, librarySystemMenu, systemRow, usedByLinkLabel, type LibrarySystemMenuId, type ProjectLabel, type RowTone } from '../model/systems-model.ts';
+import { codeChangedMark, markToggle, watchCodeChanged } from './code-changed.ts';
 import { mountPlate } from './system-plate.ts';
 import { menuOnThisDevice } from '../components/device.ts';
 
@@ -63,6 +64,8 @@ export const mountSystemRow = (summary: SystemSummary, options: SystemRowOptions
     if (model.more) badges.append(h('span', { class: 'dc-sys-more', title: model.more.title }, model.more.text, h('span', { class: 'dc-sr-only' }, `: ${model.more.title}`)));
     body.push(badges);
     if (model.notice) body.push(h('span', { class: 'dc-sys-notice' }, model.notice));
+    // Code changed (A6) arrives after the list is drawn. It is a small mark on the name line, never a badge in the wrapping line below, so the row keeps its height.
+    watchCodeChanged(summary, nameLine, markToggle(nameLine, main, codeChangedMark));
     const meta = h('span', { class: 'dc-sys-meta' });
     const parts: Node[] = [...(model.metaParts.depth === null ? [] : [h('span', null, model.metaParts.depth)]), ...model.metaParts.source.map((text) => h('span', null, text)), usedByControl(summary, model.metaParts.usedBy.text, options.onShowDesigns), ...(model.metaParts.updated === null ? [] : [h('span', null, model.metaParts.updated)])];
     parts.forEach((part, index) => {
@@ -111,17 +114,14 @@ export const mountSystemListRow = (summary: SystemSummary, options: LibrarySyste
   const more = iconBtn({ icon: 'more', label: `Actions for ${summary.name}`, size: 'sm', onClick: () => undefined });
   attachMenu(more, () => menuOnThisDevice(librarySystemMenu(summary)), (id) => void runLibrarySystemAction(id as LibrarySystemMenuId, summary, options));
   const updated = relativeTime(summary.updated, Date.now(), locale);
+  const sub = h('span', { class: 'dc-row-sub' }, kind, unreadable ? toneBadge('Can’t read', 'error', model.unreadable ?? undefined) : toneBadge(model.status.label, model.status.tone));
+  watchCodeChanged(summary, sub, markToggle(sub, hit, codeChangedMark));
   return h(
     'li',
     { class: 'dc-row dc-list-row', 'data-kind': 'system', 'data-system-id': summary.id },
     hit,
     h('span', { class: 'dc-row-thumb dc-sys-plate' }, mountPlate(summary, 'row')),
-    h(
-      'span',
-      { class: 'dc-row-name' },
-      h('span', { class: 'dc-row-title', title: summary.name }, summary.name),
-      h('span', { class: 'dc-row-sub' }, kind, unreadable ? toneBadge('Can’t read', 'error', model.unreadable ?? undefined) : toneBadge(model.status.label, model.status.tone)),
-    ),
+    h('span', { class: 'dc-row-name' }, h('span', { class: 'dc-row-title', title: summary.name }, summary.name), sub),
     h('span', { class: 'dc-row-system' }, unreadable ? null : usedByControl(summary, model.metaParts.usedBy.text, options.onShowDesigns)),
     h('span', { class: 'dc-row-in' }, home),
     h('span', { class: 'dc-row-when' }, updated),

@@ -8,7 +8,7 @@
 
 import { mountBadge } from '@openchamber/sdk/ui';
 
-import type { SystemEditResponse, SystemExportResponse } from '../../shared/api.ts';
+import type { CodeChangedResponse, SystemEditResponse, SystemExportResponse } from '../../shared/api.ts';
 import { sectionLabel } from '../../shared/agent/system-prompts.ts';
 import { toServiceError } from '../../guest/service-client.ts';
 import type { AskOutcome } from '../../guest/flows.ts';
@@ -24,6 +24,7 @@ import { openNewDialog } from '../components/new-dialog.ts';
 import { systems } from '../components/systems-store.ts';
 import { client, feed, guestHost, host } from '../guest.ts';
 import { askResultText } from '../model/ask-bar-model.ts';
+import { CHECK_AGAIN_LABEL, codeChangedEligible, codeChangedLine } from '../model/code-changed-model.ts';
 import { RESTORE_NOTICE_MS, SHORT_NOTICE_MS } from '../model/findability-model.ts';
 import { folderName, plural, relativeTime } from '../model/format.ts';
 import { systemNameProblem } from '../model/new-system-model.ts';
@@ -71,6 +72,7 @@ import { viewingBanner } from '../model/versions-model.ts';
 import { exportMenuEntry, renamedSentence } from '../model/token-export-model.ts';
 import { REVIEW_NOTICE_MS, UNDO_LASTS, reviewCount, reviewEntry, undoSentence, outcomeOf } from '../model/review-updates-model.ts';
 import type { WallSelection } from '../wall/wall-types.ts';
+import { codeChanged } from './code-changed.ts';
 import { renderLivingCard } from './living-card.ts';
 import { mountLivingPreview, type LivingPreviewHandle } from './living-preview.ts';
 import { paintRepoReview } from './repo-review.ts';
@@ -175,6 +177,10 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   let loadTicket = 0;
   /** A repo-backed system's living page, as the service last described it. */
   let living: LivingRepoView | null = null;
+  /** Whether the project's code changed since this system was built (A6): a hint, asked once and then only on Check again or a new revision. */
+  let codeNote: CodeChangedResponse | null = null;
+  let codeAt = -1;
+  let checkingCode = false;
   /** The Embed fonts switch was changed and the page is being generated again. */
   let regenerating = false;
   let regenTimer: ReturnType<typeof setTimeout> | null = null;
@@ -373,6 +379,43 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     build.relink();
     applyWanted();
     if (detail !== null && detail.revision !== outOfDateAt) void loadOutOfDate();
+    if (detail !== null && detail.revision !== codeAt) void loadCodeChanged(codeAt !== -1);
+  };
+
+  // ------------------------------------------------------------ code changed (A6)
+  /** The hint on the page: asked when the page opens (from the cache the list may already have filled), and again only after the system's revision moves or the user taps Check again. Never blocks, never re-syncs, and says nothing when the service can't answer. */
+  const loadCodeChanged = async (again: boolean): Promise<void> => {
+    if (detail === null || !codeChangedEligible(detail)) {
+      codeNote = null;
+      return;
+    }
+    const revision = detail.revision;
+    codeAt = revision;
+    const answer = again ? (await codeChanged.recheck(id)).answer : await codeChanged.ask(id);
+    if (disposed) return;
+    codeNote = answer;
+    if (!editingNow()) paintPanel();
+  };
+
+  const checkCodeAgain = async (): Promise<void> => {
+    if (checkingCode) return;
+    checkingCode = true;
+    paintPanel();
+    const result = await codeChanged.recheck(id);
+    checkingCode = false;
+    if (disposed) return;
+    codeNote = result.answer;
+    paintPanel();
+    if (result.failed) toast('error', 'Couldn’t check the code right now. Try again in a moment.');
+    else if (result.answer?.changed !== true) toast('info', 'The code hasn’t changed since this system was built.');
+  };
+
+  /** The page's one line about it: calm, with the one thing the user can do here. */
+  const codeChangedNote = (): HTMLElement | null => {
+    if (codeNote?.changed !== true || detail === null || !codeChangedEligible(detail)) return null;
+    const check = btn({ label: CHECK_AGAIN_LABEL, variant: 'outline', size: 'xs', loading: checkingCode, onClick: () => void checkCodeAgain() });
+    check.el.dataset.focusKey = 'code-check';
+    return h('p', { class: 'dc-syspg-codechanged', 'data-testid': 'code-changed' }, h('span', { class: 'dc-syspg-codechanged-text' }, codeChangedLine(codeNote)), check.el);
   };
 
   function setStageView(next: StageView): void {
@@ -1232,6 +1275,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
         h('div', { class: 'dc-syspg-panelhead' }, h('h2', { class: 'dc-syspg-panel-title' }, 'Sections'), h('span', { class: 'dc-muted' }, progress.text), bar),
         areasView(),
       );
+      const codeEl = codeChangedNote();
+      if (codeEl !== null) panelScroll.prepend(codeEl);
       const readOnlyEl = readOnly === null ? null : h('p', { class: 'dc-syspg-readonly', 'data-testid': 'read-only' }, h('strong', null, readOnly.lead), ` ${readOnly.rest}`);
       const railEl = compact ? railLiving() : null;
       const areas = panelScroll.lastElementChild;

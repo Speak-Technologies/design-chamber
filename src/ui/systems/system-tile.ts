@@ -13,6 +13,7 @@ import { icon } from '../components/icons.ts';
 import { host } from '../guest.ts';
 import { relativeTime } from '../model/format.ts';
 import { librarySystemMenu, libraryTileLabel, showsLivingPageButton, systemRow, type LibrarySystemMenuId } from '../model/systems-model.ts';
+import { codeChangedOverlay, markToggle, watchCodeChanged } from './code-changed.ts';
 import { mountPlate } from './system-plate.ts';
 import { runLibrarySystemAction, toneBadge, usedByControl, type LibrarySystemOptions } from './system-row.ts';
 import { menuOnThisDevice } from '../components/device.ts';
@@ -51,6 +52,8 @@ export const mountSystemTile = (summary: SystemSummary, options: SystemTileOptio
     ? h('div', { class: 'dc-card-main', 'data-static': 'true', role: 'group', 'aria-label': libraryTileLabel(summary, { nowMs: Date.now(), locale }) }, thumb, body, h('span', { class: 'dc-sys-reason dc-sys-tile-reason' }, model.unreadable ?? ''))
     : h('button', { type: 'button', class: 'dc-card-main', 'aria-label': libraryTileLabel(summary, { nowMs: Date.now(), locale }) }, thumb, body);
   if (!unreadable) main.addEventListener('click', () => options.onOpen(summary.id));
+  // Code changed (A6) lays over the plate's corner, so the tile keeps its height whenever the answer arrives.
+  watchCodeChanged(summary, thumb, markToggle(thumb, main, codeChangedOverlay));
 
   const foot = h('div', { class: 'dc-card-foot dc-sys-tile-foot' });
   if (!unreadable) foot.append(usedByControl(summary, model.metaParts.usedBy.text, options.onShowDesigns));

@@ -1,0 +1,53 @@
+/*
+ * Code changed (Phase 4 A6, library and canvas design §L): the small hint that the project's code moved since a design
+ * system was built. A badge on a list row (the kit's own, styled by systems rows), a chip laid over a tile's plate corner
+ * so the tile keeps its height, and one calm line at the top of the system page's panel. Host tokens and --dc-s* only.
+ */
+
+/* The chip on a tile: the same small flag the library uses, in the plate's free top corner, with a solid ground because the plate's own colours sit behind it. */
+.dc-sys-tile .dc-card-overlay.dc-code-changed {
+  inset: 8px 8px auto auto;
+  pointer-events: auto;
+}
+.dc-sys-tile .dc-card-overlay .dc-flag[data-tone='info'] {
+  color: var(--oc-info-text);
+  background: color-mix(in srgb, var(--oc-bg) 82%, var(--oc-info));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--oc-info) 28%, transparent);
+}
+
+/* The page's line: the read-only line's look, in the info tone, with Check again at the end. */
+.dc-syspg-codechanged {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1) var(--dc-s2);
+  margin: var(--dc-s2) var(--dc-s4);
+  padding: var(--dc-s2) var(--dc-s3);
+  border-radius: var(--dc-r);
+  background: color-mix(in srgb, var(--oc-info) 9%, transparent);
+  color: var(--oc-fg);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+.dc-syspg-codechanged-text {
+  flex: 1 1 12ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The mark on a row, beside the name: a round glyph in the info tone. It takes 18 px, wraps with nothing, and is no control. */
+.dc-code-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  color: var(--oc-info-text);
+  background: color-mix(in srgb, var(--oc-info) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--oc-info) 30%, transparent);
+}
+.dc-code-mark svg {
+  display: block;
+}
