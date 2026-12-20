@@ -24,7 +24,8 @@ import { resolveInside, resolvePlainTarget, samePath } from '../paths.ts';
 import { readCopyRecord } from '../store.ts';
 import { hashCopyFolder } from '../systems/link.ts';
 import { capPerCode } from './analyze.ts';
-import { systemFitFindings, type SystemFitDoc, type SystemFitFinding, type SystemFitSystem } from './system-fit.ts';
+import { customDefinitions, dropDefinitions, dropVarFallbacks, firstTag, someTagHas, someTagIsFollowedByText, styleBlocks, withoutCssComments, withoutHtmlComments } from './css-scan.ts';
+import { startSystemFit, type SystemFitFinding, type SystemFitRun } from './system-fit.ts';
 import { layoutFindings, layoutOfFile, type LayoutFileText } from './layout-findings.ts';
 
 /** Raw HTML read for the hygiene checks. */
@@ -43,31 +44,35 @@ export const entryKeyOf = (rel: string, inputs: readonly BundleInput[]): string 
 
 // ---- document hygiene ----
 
-const withoutComments = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, '');
+// The text is the agent's: every scan here is linear (`css-scan.ts`), each the same as the pattern in its comment.
 
 /** Hygiene codes for one document's text: doctype, lang, viewport meta, title, charset. */
 export const docHygiene = (text: string): CheckCode[] => {
-  const html = withoutComments(text.replace(/^﻿/, ''));
+  const html = withoutHtmlComments(text.replace(/^\uFEFF/, ''));
   const found: CheckCode[] = [];
   if (!/^\s*<!doctype\s+html\b/i.test(html)) found.push('doc-doctype');
-  const htmlTag = /<html\b[^>]*>/i.exec(html);
-  if (htmlTag === null || !/\blang\s*=\s*["']?[A-Za-z]/i.test(htmlTag[0])) found.push('doc-lang');
-  if (!/<meta\b[^>]*\bname\s*=\s*["']?viewport\b/i.test(html)) found.push('doc-viewport');
-  if (!/<title\b[^>]*>\s*[^\s<]/i.test(html)) found.push('doc-title');
-  if (!/<meta\b[^>]*\b(charset\s*=|http-equiv\s*=\s*["']?content-type)/i.test(html)) found.push('doc-charset');
+  // `/<html\b[^>]*>/i`
+  const htmlTag = firstTag(html, /<html\b/gi);
+  if (htmlTag === null || !/\blang\s*=\s*["']?[A-Za-z]/i.test(htmlTag)) found.push('doc-lang');
+  // `/<meta\b[^>]*\bname\s*=\s*["']?viewport\b/i`
+  if (!someTagHas(html, /<meta\b/gi, /\bname\s*=\s*["']?viewport\b/i)) found.push('doc-viewport');
+  // `/<title\b[^>]*>\s*[^\s<]/i`
+  if (!someTagIsFollowedByText(html, /<title\b/gi)) found.push('doc-title');
+  // `/<meta\b[^>]*\b(charset\s*=|http-equiv\s*=\s*["']?content-type)/i`
+  if (!someTagHas(html, /<meta\b/gi, /\b(charset\s*=|http-equiv\s*=\s*["']?content-type)/i)) found.push('doc-charset');
   return found;
 };
 
 // ---- tokens ----
 
 const COLOR_LITERAL = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|\b(?:rgba?|hsla?)\(/gi;
-const CUSTOM_PROPERTY_DEFINITION = /(--[A-Za-z0-9_-]+)\s*:/g;
 
 /** The CSS an HTML document carries itself: `<style>` blocks and `style=""` attribute values. */
 const inlineCssOf = (html: string): string[] => {
-  const css: string[] = [];
-  for (const match of withoutComments(html).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) css.push(match[1] ?? '');
-  for (const match of withoutComments(html).matchAll(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) css.push(match[1] ?? match[2] ?? '');
+  const bare = withoutHtmlComments(html);
+  const css = styleBlocks(bare);
+  // Linear as it is: each quote's `[^"]*` stops at the next quote, so only the last start of each kind can fail.
+  for (const match of bare.matchAll(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) css.push(match[1] ?? match[2] ?? '');
   return css;
 };
 
@@ -82,22 +87,22 @@ export type TokenFindings = {
 
 /** Compare a document's own CSS with `tokens.css`. */
 export const tokenFindings = (input: { tokensCss: string; html: string }): TokenFindings => {
-  const tokensCss = input.tokensCss.replace(/\/\*[\s\S]*?\*\//g, '');
+  const tokensCss = withoutCssComments(input.tokensCss);
   const defined = new Set<string>();
   let tokensHaveColors = false;
-  for (const match of tokensCss.matchAll(/(--[A-Za-z0-9_-]+)\s*:([^;}]*)/g)) {
-    defined.add(match[1] ?? '');
+  // `/(--[A-Za-z0-9_-]+)\s*:([^;}]*)/g`
+  for (const definition of customDefinitions(tokensCss, true)) {
+    defined.add(definition.name);
     COLOR_LITERAL.lastIndex = 0;
-    if (COLOR_LITERAL.test(match[2] ?? '')) tokensHaveColors = true;
+    if (COLOR_LITERAL.test(definition.value)) tokensHaveColors = true;
   }
   const redefined = new Set<string>();
   const literals: string[] = [];
   for (const block of inlineCssOf(input.html)) {
-    const css = block.replace(/\/\*[\s\S]*?\*\//g, '');
-    for (const match of css.matchAll(CUSTOM_PROPERTY_DEFINITION)) if (defined.has(match[1] ?? '')) redefined.add(match[1] ?? '');
-    const bare = css
-      .replace(/var\(\s*--[A-Za-z0-9_-]+\s*,[^)]*\)/g, '')
-      .replace(/--[A-Za-z0-9_-]+\s*:[^;}]*/g, '');
+    const css = withoutCssComments(block);
+    // `/(--[A-Za-z0-9_-]+)\s*:/g`
+    for (const definition of customDefinitions(css, false)) if (defined.has(definition.name)) redefined.add(definition.name);
+    const bare = dropDefinitions(dropVarFallbacks(css));
     for (const match of bare.matchAll(COLOR_LITERAL)) literals.push(match[0]);
   }
   return { redefined: [...redefined], literals, tokensHaveColors };
@@ -433,13 +438,13 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
   const systemParam = systemName === undefined ? {} : { system: systemName };
   // A1: only a design with a readable copy is held against a system; one that follows the project, or has
   // no system, has no copy and is left alone. system.json comes from the copy, read through the same source.
-  let fitSystem: SystemFitSystem | null = null;
+  // Each document is held against it inside the loop below, so the fit counts against the same time budget.
+  let fit: SystemFitRun | null = null;
   if (systemName !== undefined) {
     const systemJsonFile = await source.read(`${COPY_DIR}/system.json`).catch(() => null);
     const systemJson = systemJsonFile === null || systemJsonFile.bytes.length > SYSTEM_JSON_MAX_BYTES ? null : systemJsonFile.bytes.toString('utf8');
-    fitSystem = { name: systemName, copyCss: systemCss, systemJson, designCss: tokensCss };
+    fit = startSystemFit({ name: systemName, copyCss: systemCss, systemJson, designCss: tokensCss });
   }
-  const fitDocs: SystemFitDoc[] = [];
 
   const keys: StaticRun['keys'] = { design: sha256(designFile?.bytes ?? ''), entries: {} };
   let partial = false;
@@ -465,10 +470,10 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
     if (raw === null) continue;
     const text = raw.bytes.subarray(0, HYGIENE_BYTES).toString('utf8');
     for (const code of docHygiene(text)) findings.push({ code, ...where });
-    if (fitSystem !== null) {
+    if (fit !== null) {
       // The sentence names a page by its title and a screen by its own title (an unlisted one by its file name).
       const title = kind === 'page' ? design.title : (design.screens.find((screen) => screen.id === entry.screen)?.title ?? path.posix.basename(entry.rel, '.html'));
-      fitDocs.push({ file: entry.rel, screen: entry.screen, name: title, html: text });
+      fit.add({ file: entry.rel, screen: entry.screen, name: title, html: text });
     }
     if (definedCss !== null) {
       const tokens = tokenFindings({ tokensCss: definedCss, html: text });
@@ -484,7 +489,7 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
       }
     }
   }
-  findings.push(...systemFitFindings(fitSystem, fitDocs).map(systemFitData));
+  if (fit !== null) findings.push(...fit.findings().map(systemFitData));
   if (partial) findings.push({ code: 'check-partial', file: null, screen: null, viewport: null });
 
   return { findings: limited(findings), keys, design, designFound, kind, entries, partial, layout };

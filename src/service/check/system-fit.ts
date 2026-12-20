@@ -17,6 +17,7 @@ import { CHECK_DETAIL_MAX } from '../../shared/limits.ts';
 import { overridesOf, tokenValues } from '../../shared/system-copy.ts';
 import { classifyToken } from '../../shared/token-edit.ts';
 import { normaliseValue } from '../systems/drift.ts';
+import { dropDefinitions, dropFontFaces, dropFunctions, dropVarFallbacks, styleBlocks, withoutCssComments, withoutHtmlComments } from './css-scan.ts';
 
 /** Findings one run returns, warnings first. */
 export const SYSTEM_FIT_FINDINGS_MAX = 30;
@@ -61,16 +62,16 @@ export type SystemFitFinding = {
 };
 
 // ---- reading CSS ----
-
-const stripComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, '');
+//
+// The text is the agent's, so every scan is linear (`css-scan.ts`); the patterns below only fail over a bounded stretch.
 
 /** The CSS a document carries itself: `<style>` blocks and `style=""` values, comments and `@font-face` blocks out. */
 const cssOf = (html: string): string[] => {
-  const bare = html.replace(/<!--[\s\S]*?-->/g, '').slice(0, SYSTEM_FIT_CSS_BYTES);
-  const css: string[] = [];
-  for (const match of bare.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) css.push(match[1] ?? '');
+  const bare = withoutHtmlComments(html).slice(0, SYSTEM_FIT_CSS_BYTES);
+  const css = styleBlocks(bare);
+  // Linear as it is: each quote's `[^"]*` stops at the next quote, so only the last start of each kind can fail.
   for (const match of bare.matchAll(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) css.push(match[1] ?? match[2] ?? '');
-  return css.map((block) => stripComments(block).replace(/@font-face\s*\{[^}]*\}/gi, ''));
+  return css.map((block) => dropFontFaces(withoutCssComments(block)));
 };
 
 type Declaration = { property: string; value: string };
@@ -108,7 +109,8 @@ const firstFamily = (value: string): { shown: string; key: string } | null => {
 };
 
 const NOT_A_FAMILY_NAME = /size|weight|leading|line-height|tracking|letter|spacing|^--fs-/i;
-const PLAIN_NUMBER_OR_LENGTH = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:px|rem|em|%|pt|vw|vh)?$/i;
+// `\d+(?:\.\d*)?` is `\d+\.?\d*` without the two ways to split a run of digits (quadratic on a long one).
+const PLAIN_NUMBER_OR_LENGTH = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:px|rem|em|%|pt|vw|vh)?$/i;
 const FONT_KEYWORD = /^(?:normal|bold|bolder|lighter|italic|oblique|inherit|initial|unset)$/i;
 
 const jsonOf = (text: string | null): unknown => {
@@ -167,7 +169,7 @@ export const colourTokensOf = (copyCss: string | null): Map<string, string[]> =>
 
 // ---- scales ----
 
-const LENGTH = /^(-?(?:\d+\.?\d*|\.\d+))(px|rem)$/i;
+const LENGTH = /^(-?(?:\d+(?:\.\d*)?|\.\d+))(px|rem)$/i;
 
 /** A `px` or `rem` length as pixels (1rem = 16px); null for anything else (0, em, %, a function, a keyword). */
 const pixelsOf = (text: string): number | null => {
@@ -207,7 +209,7 @@ export const scalesOf = (copyCss: string | null, systemJson: string | null): Sca
 /** The lengths a value writes out in pixels, with the text as written; functions and keywords are skipped. */
 const literalLengths = (value: string): { text: string; px: number }[] => {
   const out: { text: string; px: number }[] = [];
-  for (const part of value.replace(/[a-z-]+\([^)]*\)/gi, ' ').split(/[\s/]+/)) {
+  for (const part of dropFunctions(value).split(/[\s/]+/)) {
     const px = pixelsOf(part);
     if (px !== null && px > 0) out.push({ text: part, px });
   }
@@ -263,7 +265,7 @@ const docFindings = (doc: SystemFitDoc, system: SystemFitSystem, known: { famili
       else if (SPACING_PROPERTY.test(property)) scaleCheck('spacing', value);
     }
     // Colours outside a token definition and a `var()` fallback, as the token check reads them.
-    const bare = css.replace(/var\(\s*--[A-Za-z0-9_-]+\s*,[^)]*\)/g, '').replace(/--[A-Za-z0-9_-]+\s*:[^;}]*/g, '');
+    const bare = dropDefinitions(dropVarFallbacks(css));
     for (const match of bare.matchAll(COLOUR_LITERAL)) {
       const key = colourKey(match[0]);
       const tokens = known.colours.get(key);
@@ -309,10 +311,31 @@ const docFindings = (doc: SystemFitDoc, system: SystemFitSystem, known: { famili
  */
 export const systemFitFindings = (system: SystemFitSystem | null, docs: readonly SystemFitDoc[]): SystemFitFinding[] => {
   if (system === null) return [];
+  const fit = startSystemFit(system);
+  for (const doc of docs) fit.add(doc);
+  return fit.findings();
+};
+
+/** One run of the check a document at a time, so the caller can hold it to its time budget between documents. */
+export type SystemFitRun = {
+  /** Look at one more document (past `SYSTEM_FIT_SCREENS_MAX` it is skipped). */
+  add: (doc: SystemFitDoc) => void;
+  /** The findings so far, sorted and capped as `systemFitFindings` returns them. */
+  findings: () => SystemFitFinding[];
+};
+
+export const startSystemFit = (system: SystemFitSystem): SystemFitRun => {
   const known = { families: systemFamilies(system.copyCss, system.systemJson), colours: colourTokensOf(system.copyCss), scales: scalesOf(system.copyCss, system.systemJson) };
   const exempt = exemptionsOf(system.copyCss, system.designCss);
   const found: SystemFitFinding[] = [];
-  for (const doc of docs.slice(0, SYSTEM_FIT_SCREENS_MAX)) found.push(...docFindings(doc, system, known, exempt));
-  // Warnings first, so the cap drops notes before it drops a font or a colour; the order is kept within a severity.
-  return [...found.filter((finding) => finding.severity === 'warning'), ...found.filter((finding) => finding.severity === 'info')].slice(0, SYSTEM_FIT_FINDINGS_MAX);
+  let seen = 0;
+  return {
+    add: (doc) => {
+      if (seen >= SYSTEM_FIT_SCREENS_MAX) return;
+      seen += 1;
+      found.push(...docFindings(doc, system, known, exempt));
+    },
+    // Warnings first, so the cap drops notes before it drops a font or a colour; the order is kept within a severity.
+    findings: () => [...found.filter((finding) => finding.severity === 'warning'), ...found.filter((finding) => finding.severity === 'info')].slice(0, SYSTEM_FIT_FINDINGS_MAX),
+  };
 };
