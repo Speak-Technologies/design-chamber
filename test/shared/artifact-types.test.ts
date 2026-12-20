@@ -131,6 +131,14 @@ describe('parseArtifactJson (§A.2)', () => {
     assert.deepEqual(parsed.raw.extra, { keep: true });
   });
 
+  test('an unsupported schema is repeated cleaned and clipped, never whole', () => {
+    const parsed = parseArtifactJson(JSON.stringify({ schema: `v9\u202e\n${'x'.repeat(5000)}`, type: 'data', title: 'Sales' }), 'sales');
+    assert.ok(parsed.ok);
+    const message = parsed.warnings.find((warning) => warning.code === 'unsupported-schema')?.message ?? '';
+    assert.match(message, /^artifact\.json says schema v9x+…; this Design Chamber reads /);
+    assert.ok(message.length < 200, String(message.length));
+  });
+
   test('a valid file reads whole; a BOM is skipped', () => {
     const parsed = parseArtifactJson(`﻿${JSON.stringify({ schema: ARTIFACT_SCHEMA, type: 'whiteboard', title: 'Ideas', updated: NOW })}`, 'x');
     assert.ok(parsed.ok);

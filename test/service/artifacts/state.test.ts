@@ -190,3 +190,16 @@ test('a type this build does not ship is refused before anything is written', as
   await assert.rejects(createArtifact({ settings: ctx.settings, store, log: ctx.log }, { ...input, type: 'canvas' }), (error: unknown) => error instanceof ApiError && error.code === 'bad-request');
   assert.deepEqual(await readdir(tmp.root), []);
 });
+
+test('a state naming a type this build cannot open shows the unknown card with a cleaned title', async (t) => {
+  const { tmp, store } = await rig(t);
+  await tmp.writeDesign('offsite', { 'artifact.json': contract('whiteboard', 'Off‮site\u0007 plan') });
+  await store.reconcile('offsite');
+  const statePath = `offsite/${ARTIFACT_STATE_FILE}`;
+  const state = JSON.parse(await tmp.read(statePath)) as Record<string, unknown>;
+  await tmp.write(statePath, JSON.stringify({ ...state, type: 'mindmap' }));
+  const summary = await store.summary('offsite');
+  if (summary.type !== 'unknown') return assert.fail('the item should read as unknown');
+  assert.equal(summary.declared, 'mindmap');
+  assert.equal(summary.title, 'Offsite plan');
+});

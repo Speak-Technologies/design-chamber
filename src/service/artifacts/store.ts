@@ -37,6 +37,7 @@ import {
   type TypedComment,
 } from '../../shared/artifact-types.ts';
 import { serializeJson } from '../../shared/design-json.ts';
+import { stripDisplayControls } from '../../shared/display-text.ts';
 import { ARTIFACT_JSON_MAX_BYTES, ARTIFACT_STATE_MAX_BYTES } from '../../shared/limits.ts';
 import type { DesignWarning, IsoDate, JsonValue, ThumbState } from '../../shared/types.ts';
 import type { ChangeHub, Logger, ServiceContext, SettingsStore, ThumbnailService } from '../context.ts';
@@ -261,7 +262,9 @@ export const createArtifactStore = (options: ArtifactStoreOptions): ArtifactStor
       const keptAdapter = kept !== undefined && kept.contract === 'artifact-json' ? registry.adapterOf(kept.id) : undefined;
       if (kept === undefined || keptAdapter === undefined) {
         // The state names a type this build can't open (nor judge): the unknown card, never written.
-        return { as: 'unknown', summary: { slug, type: 'unknown', declared: diskState.type, title: folder.parsed.contract.title, reason: 'newer', updated: artifactTime } };
+        // The title is shown on a card, as every unknown card's is: display controls removed.
+        const title = stripDisplayControls(folder.parsed.contract.title).trim();
+        return { as: 'unknown', summary: { slug, type: 'unknown', declared: diskState.type, title: title === '' ? null : title, reason: 'newer', updated: artifactTime } };
       }
       // Rule 4: the item is still its state's type, so that type says whether it has content yet. While it is
       // pending and nobody commented, the agent may switch the type in artifact.json.

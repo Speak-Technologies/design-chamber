@@ -266,6 +266,9 @@ const isRec = (value: unknown): value is Rec => typeof value === 'object' && val
 const has = (record: Rec, key: string): boolean => Object.hasOwn(record, key);
 const utf8Bytes = (text: string): number => new TextEncoder().encode(text).length;
 
+/** How much of an unsupported `schema` value a warning repeats. */
+const SCHEMA_SHOWN_MAX = 80;
+
 /** A title fit to show on a card whose contract could not be read: display controls removed, trimmed, capped. */
 const cardTitle = (value: unknown): string | null => {
   if (typeof value !== 'string') return null;
@@ -301,7 +304,10 @@ export const parseArtifactJson = (text: string, fallbackTitle: string): ParsedAr
 
   const warnings: DesignWarning[] = [];
   if (has(value, 'schema') && value.schema !== ARTIFACT_SCHEMA) {
-    warnings.push({ code: 'unsupported-schema', field: 'schema', message: `artifact.json says schema ${String(value.schema)}; this Design Chamber reads ${ARTIFACT_SCHEMA} and shows what it can.` });
+    // The agent's value is echoed, so it is cleaned and clipped: a warning line, never a copy of the file.
+    const said = stripDisplayControls(String(value.schema)).replace(/\s+/g, ' ').trim();
+    const shown = said.length > SCHEMA_SHOWN_MAX ? `${said.slice(0, SCHEMA_SHOWN_MAX - 1).trimEnd()}…` : said;
+    warnings.push({ code: 'unsupported-schema', field: 'schema', message: `artifact.json says schema ${shown}; this Design Chamber reads ${ARTIFACT_SCHEMA} and shows what it can.` });
   }
   let title = typeof value.title === 'string' ? value.title.trim() : '';
   if (title.length < 1 || title.length > TITLE_MAX) {
