@@ -36,8 +36,9 @@ import {
   reviewUndoFailedReason,
   reviewUpToDateReason,
 } from '../../shared/review-updates-text.ts';
+import { overridesOf, tokenDiff } from '../../shared/system-copy.ts';
 import type { DesignStore, Logger, ServiceContext, SettingsStore } from '../context.ts';
-import { readTokensFile } from '../edits/ops-tokens.ts';
+import { readTokensFile, type TokensFile } from '../edits/ops-tokens.ts';
 import { ApiError } from '../http.ts';
 import { resolveInside } from '../paths.ts';
 import { readCopyRecord } from '../store.ts';
@@ -136,13 +137,32 @@ export const createReviewUpdatesService = (deps: ReviewUpdatesDeps): ReviewUpdat
     for (const [id, at] of endedByRoot) if (at < cutoff) endedByRoot.delete(id);
   };
 
-  /** A design's fingerprint: its copy and tokens stamp, and design.json as a version stores it (comments stripped). */
-  const fingerprintOf = async (designDir: string): Promise<{ stamp: string; fingerprint: string }> => {
+  /**
+   * A design's fingerprint: its copy and tokens stamp, and design.json as a version stores it (comments stripped).
+   * `tokens` is the design's own tokens.css as read for the stamp (the list's counts reuse it).
+   */
+  const fingerprintOf = async (designDir: string): Promise<{ stamp: string; fingerprint: string; tokens: TokensFile }> => {
     const copy = await readCopyRecord(designDir);
     const tokens = await readTokensFile(designDir);
     const stamp = designSystemStamp(copy.kind === 'ok' ? copy.bytes : null, tokens.kind === 'read' ? tokens.bytes : null);
     const raw = await readFile(await resolveInside(designDir, [DESIGN_JSON_FILE])).catch(() => null);
-    return { stamp, fingerprint: `${stamp}|${raw === null ? 'none' : trackedHashOf(DESIGN_JSON_FILE, raw)}` };
+    return { stamp, fingerprint: `${stamp}|${raw === null ? 'none' : trackedHashOf(DESIGN_JSON_FILE, raw)}`, tokens };
+  };
+
+  /** A tokens.css as text for the counts: null when absent, undefined when it can't be read (a link, too large). */
+  const cssOf = (file: TokensFile): string | null | undefined => (file.kind === 'read' ? file.text : file.kind === 'absent' ? null : undefined);
+
+  /**
+   * The row's counts, as the single update's preview counts them (`GET /designs/:slug/system/preview`):
+   * `changes` = tokens added, changed or removed between the design's copy and the system now; `kept` = the
+   * design's own overrides of the system's tokens, which an update keeps. Neither when a file can't be read.
+   */
+  const countsOf = async (designDir: string, own: TokensFile, systemCss: string | null | undefined): Promise<{ changes?: number; kept?: number }> => {
+    const designCss = cssOf(own);
+    const copyCss = cssOf(await readTokensFile(designDir, ['system', 'tokens.css']).catch((): TokensFile => ({ kind: 'link' })));
+    if (systemCss === undefined || designCss === undefined || copyCss === undefined) return {};
+    const diff = tokenDiff(copyCss, systemCss);
+    return { changes: diff.changed.length + diff.added.length + diff.removed.length, kept: overridesOf(systemCss, designCss).length };
   };
 
   /** The system's current revision, settled; 404 when gone, 422 for a draft (an update needs Ready, §5.4). */
@@ -159,6 +179,8 @@ export const createReviewUpdatesService = (deps: ReviewUpdatesDeps): ReviewUpdat
     const root = settings.root();
     const epoch = rootEpoch;
     const { revision } = await readySystem(systemId);
+    // The system's tokens now, read once for every row's counts (a repo-backed system's snapshot, as a copy reads it).
+    const systemCss = cssOf(await readTokensFile(await systems.filesDir(systemId)).catch((): TokensFile => ({ kind: 'link' })));
     const designs = new Map<string, PlannedDesign>();
     const rows: ReviewUpdatesView['rows'] = [];
     for (const summary of await store.list()) {
@@ -167,9 +189,11 @@ export const createReviewUpdatesService = (deps: ReviewUpdatesDeps): ReviewUpdat
         const designDir = await store.dir(summary.slug);
         const copy = await readCopyRecord(designDir);
         if (copy.kind !== 'ok' || copy.record.id !== systemId || copy.record.revision >= revision) continue;
-        const { stamp, fingerprint } = await fingerprintOf(designDir);
+        const { stamp, fingerprint, tokens } = await fingerprintOf(designDir);
         designs.set(summary.slug, { title: summary.title, stamp, fingerprint });
-        rows.push({ slug: summary.slug, title: summary.title, revision: copy.record.revision });
+        // Counts only for the rows shown: the rest are a number in `more`.
+        const counts = rows.length < REVIEW_UPDATES_ROWS ? await countsOf(designDir, tokens, systemCss) : {};
+        rows.push({ slug: summary.slug, title: summary.title, revision: copy.record.revision, ...counts });
       } catch (error) {
         // A design that went away or can't be read mid-list is simply not offered.
         log.warn('systems.review-updates.plan-skip', { slug: summary.slug, error: messageOf(error) });

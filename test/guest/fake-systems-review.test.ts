@@ -23,7 +23,11 @@ test('Review updates in the fake: list, apply, Undo once', async () => {
   assert.equal(view.revision, 4);
   assert.equal(view.more, 0);
   assert.ok(view.rows.length > 0);
-  for (const row of view.rows) assert.equal(row.revision, 3);
+  for (const row of view.rows) {
+    assert.equal(row.revision, 3);
+    assert.equal(typeof row.changes, 'number');
+    assert.equal(typeof row.kept, 'number');
+  }
   const slugs = view.rows.map((row) => row.slug);
   const applied = await client.call('POST /systems/:id/review-updates', { params: { id: 'acme' }, body: { revision: 4, slugs } });
   assert.deepEqual(applied.results, slugs.map((slug) => ({ slug, state: 'updated' })));

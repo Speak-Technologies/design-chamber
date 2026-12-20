@@ -6,10 +6,10 @@
 //     (409 `stale`), and answers each design `updated` or `skipped` with its reason;
 //   - Undo is once per batch, refuses a design changed since the update, and answers 404 when the batch is gone.
 // This fake has no design systems of its own, so it keeps one: `acme` ("Acme", Ready, revision 4), with the
-// fake's first three designs on revision 3. A test or the harness changes it through the returned control.
+// fake's first three designs on revision 3 and sample `changes` and `kept` counts. A test or the harness changes it through the returned control.
 
 import { REVIEW_UPDATES_APPLY_MAX, REVIEW_UPDATES_ROWS, SLUG_PATTERN } from '../../shared/limits.ts';
-import type { ReviewUpdateResult } from '../../shared/api.ts';
+import type { ReviewUpdateResult, ReviewUpdatesView } from '../../shared/api.ts';
 import {
   REVIEW_PLAN_STALE_MESSAGE,
   REVIEW_UNDO_GONE_MESSAGE,
@@ -26,6 +26,8 @@ export type FakeReviewSystem = {
   revision: number;
   /** slug → the revision its copy names. */
   designs: Map<string, number>;
+  /** slug → the row's counts (tokens that differ from the system now, the design's overrides that stay); absent = none shown. */
+  counts: Map<string, { changes: number; kept: number }>;
 };
 
 export type SystemsReviewFakes = {
@@ -40,7 +42,15 @@ const BATCH_ID_PATTERN = /^[a-f0-9]{24}$/;
 export const register = (fake: FakeLane): SystemsReviewFakes => {
   const systems = new Map<string, FakeReviewSystem>();
   const seeded = [...fake.designs.keys()].slice(0, 3);
-  if (seeded.length > 0) systems.set('acme', { name: 'Acme', status: 'ready', revision: 4, designs: new Map(seeded.map((slug) => [slug, 3])) });
+  if (seeded.length > 0) {
+    systems.set('acme', {
+      name: 'Acme',
+      status: 'ready',
+      revision: 4,
+      designs: new Map(seeded.map((slug) => [slug, 3])),
+      counts: new Map(seeded.map((slug, n) => [slug, { changes: 3 + n * 4, kept: n }])),
+    });
+  }
 
   /** Bumped by `touch`: what a design "looks like" for the changed-since checks. */
   const changes = new Map<string, number>();
@@ -60,11 +70,11 @@ export const register = (fake: FakeLane): SystemsReviewFakes => {
   fake.on('GET /systems/:id/review-updates', ({ params }) => {
     const id = params.id ?? '';
     const system = systemOf(id);
-    const rows: { slug: string; title: string; revision: number | null }[] = [];
+    const rows: ReviewUpdatesView['rows'] = [];
     const planned = new Map<string, number>();
     for (const [slug, revision] of system.designs) {
       if (revision >= system.revision || !fake.designs.has(slug)) continue;
-      rows.push({ slug, title: titleOf(slug), revision });
+      rows.push({ slug, title: titleOf(slug), revision, ...system.counts.get(slug) });
       planned.set(slug, stateOf(slug));
     }
     plans.set(id, { revision: system.revision, designs: planned });

@@ -4,7 +4,7 @@
 // Every test runs on a scratch root.
 
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { cp, mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -79,7 +79,8 @@ test('the list names every design on an older revision, and Apply takes each one
   assert.equal(view.revision, s.revision);
   assert.equal(view.more, 0);
   assert.deepEqual(view.rows.map((row) => row.slug).sort(), [...s.slugs].sort());
-  for (const row of view.rows) assert.equal(row.revision, s.oldRevision);
+  // One token moved on (--space-4); the design's own --brand-500 override stays.
+  for (const row of view.rows) assert.deepEqual({ revision: row.revision, changes: row.changes, kept: row.kept }, { revision: s.oldRevision, changes: 1, kept: 1 });
 
   const answer = await s.service.apply(s.id, { revision: view.revision, slugs: s.slugs });
   assert.match(answer.batchId, /^[a-f0-9]{24}$/);
@@ -237,6 +238,30 @@ test(`the list shows ${REVIEW_UPDATES_ROWS} rows and counts the rest; a draft sy
   await assert.rejects(s.service.plan('no-such-system'), { code: 'not-found' });
 });
 
+test('the counts follow each design: its own overrides and what the system changed; a link leaves both out', async (t) => {
+  const s = await setup(t, ['Pricing', 'Checkout', 'Home']);
+  const [pricing, checkout, home] = s.slugs as [string, string, string];
+  // The system adds --own and drops nothing: 2 changes for every design.
+  await s.tmp.write(`_systems/${s.id}/tokens.css`, NEW_TOKENS.replace('}', '  --own: 4px;\n}'));
+  await s.systems.settleRevision(s.id);
+  // Checkout overrides nothing; Home overrides three, one of them (--own) only now in the system: kept counts against the system now.
+  await rm(path.join(s.tmp.root, checkout, 'tokens.css'));
+  await s.tmp.write(`${home}/tokens.css`, ':root {\n  --brand-500: navy;\n  --space-4: 2px;\n  --own: 1px;\n}\n');
+  const view = await s.service.plan(s.id);
+  const counts = new Map(view.rows.map((row) => [row.slug, { changes: row.changes, kept: row.kept }]));
+  assert.deepEqual(counts.get(pricing), { changes: 2, kept: 1 });
+  assert.deepEqual(counts.get(checkout), { changes: 2, kept: 0 });
+  assert.deepEqual(counts.get(home), { changes: 2, kept: 3 });
+  // A copy tokens.css that is a link is never read: that row has no counts, the others keep theirs.
+  await rm(path.join(s.tmp.root, pricing, 'system', 'tokens.css'));
+  await symlink(path.join(s.tmp.root, '_systems', s.id, 'tokens.css'), path.join(s.tmp.root, pricing, 'system', 'tokens.css'));
+  const again = await s.service.plan(s.id);
+  const row = again.rows.find((one) => one.slug === pricing);
+  assert.ok(row !== undefined);
+  assert.equal(Object.hasOwn(row, 'changes') || Object.hasOwn(row, 'kept'), false);
+  assert.deepEqual(again.rows.find((one) => one.slug === checkout)?.changes, 2);
+});
+
 // ---- over HTTP: the bearer check, the path gate and the body checks ----
 
 const serve = async (t: TestContext, s: Setup) => {
@@ -283,7 +308,7 @@ test('list, apply and undo over HTTP', async (t) => {
   const s = await setup(t, ['Pricing']);
   const call = await serve(t, s);
   const view = (await call('GET', `/systems/${s.id}/review-updates`)).json as ReviewUpdatesView;
-  assert.deepEqual(view, { revision: s.revision, rows: [{ slug: s.slugs[0], title: 'Pricing', revision: s.oldRevision }], more: 0 });
+  assert.deepEqual(view, { revision: s.revision, rows: [{ slug: s.slugs[0], title: 'Pricing', revision: s.oldRevision, changes: 1, kept: 1 }], more: 0 });
   const applied = await call('POST', `/systems/${s.id}/review-updates`, { revision: view.revision, slugs: s.slugs });
   assert.equal(applied.status, 200);
   const { batchId, results } = applied.json as ReviewUpdatesResponse;
