@@ -403,13 +403,11 @@ export const createSystemStore = (deps: SystemStoreDeps): SystemStore => {
     let file: string;
     try {
       file = await resolvePlainTarget(systemDir, ['.chamber', 'state.json'], { allowAbsent: true });
-    } catch (error) {
-      // `.chamber` or state.json is a link or a folder: never read through it; the state is provisional.
-      if (error instanceof ApiError) {
-        log.warn('systems.state-not-plain', { id, message: 'state.json is not a plain file; the system reads as provisional.' });
-        return { state: parseSystemState(null, id, nowIso), fromDisk: false };
-      }
-      throw error;
+    } catch {
+      // `.chamber` or state.json is a link (a looping one answers ELOOP) or a folder: never read through it, whatever the
+      // error; the state is provisional.
+      log.warn('systems.state-not-plain', { id, message: 'state.json is not a plain file; the system reads as provisional.' });
+      return { state: parseSystemState(null, id, nowIso), fromDisk: false };
     }
     const read = await readBounded(file, SYSTEM_JSON_MAX_BYTES).catch((error: unknown) => {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;

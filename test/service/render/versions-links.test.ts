@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 
@@ -206,6 +206,28 @@ describe('links below .versions', POSIX_ONLY, () => {
       await assert.rejects(r.versions.restore('ideas', v1.id), refused);
       assert.notEqual(await readFile(path.join(r.dir, r.file), 'utf8'), 'not the stored file');
     });
+
+    for (const level of ['objects', 'a bucket'] as const) {
+      test(`${kind}: a restore that takes no restore point never reads a stored file through linked ${level}`, async (t) => {
+        const r = await rig(t, kind);
+        // A second version of the current files: restoring v1 now needs no restore point, so nothing but the
+        // restore's own read stands between the link and the stored file.
+        await r.edit(r.dir, 'ours later');
+        assert.ok(await r.versions.create('ideas', 'manual'));
+        const later = await readFile(path.join(r.dir, r.file), 'utf8');
+        const objects = path.join(r.dir, '.versions', 'objects');
+        const moved = path.join(r.outside, 'store');
+        await cp(objects, moved, { recursive: true });
+        if (level === 'objects') await relink(objects, moved);
+        else for (const name of await readdir(objects)) await relink(path.join(objects, name), path.join(moved, name));
+        const before = await snapshot(moved);
+        const [v1] = (await r.versions.list('ideas')).versions;
+        assert.ok(v1);
+        await assert.rejects(r.versions.restore('ideas', v1.id), refused);
+        assert.equal(await readFile(path.join(r.dir, r.file), 'utf8'), later, 'no file comes back through the link');
+        assert.deepEqual(await snapshot(moved), before);
+      });
+    }
 
     test(`${kind}: index.json linked to another item's is never read or replaced`, async (t) => {
       const r = await rig(t, kind);

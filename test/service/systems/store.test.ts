@@ -474,4 +474,18 @@ describe('a .chamber that dangles or loops', { skip: process.platform === 'win32
       assert.equal(await readdir(tmp.at('_systems/acme')).catch(() => null), null, 'a delete still moves it to the trash');
     });
   }
+
+  test("a state.json that loops reads as provisional: get, detail and a rename never answer a 500", async (t) => {
+    const { tmp, store } = await setup(t);
+    await store.create({ name: 'Acme', description: { text: '', preset: null } });
+    const state = tmp.at('_systems/acme/.chamber/state.json');
+    await rm(state, { force: true });
+    await symlink(state, state, 'file');
+    assert.equal((await store.readState('acme')).id, 'acme', 'the state reads as provisional');
+    await store.get('acme');
+    await store.detail('acme');
+    await store.patch('acme', { name: 'Acme Brand' }).catch((error: unknown) => {
+      assert.ok(error instanceof ApiError, `a plain sentence, not ${String(error)}`);
+    });
+  });
 });

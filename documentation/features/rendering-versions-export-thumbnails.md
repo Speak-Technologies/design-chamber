@@ -88,7 +88,7 @@ A torn write, a stray edit by an agent or a sync tool, or a Windows file lock ca
   folder, or to a folder inside it such as `assets/`, or looping) or not a folder, saving, listing and
   restoring are refused with "This folder's .versions is not a normal folder, so Design Chamber can't
   keep versions there. Ask the agent to remove it." The same goes for a link one level down: `objects`,
-  a bucket inside it, a stored file, or `index.json` and its backup. No object is written, read or
+  a bucket inside it, a stored file, or `index.json`, or its backup (a linked backup is refused only when it has to be read; otherwise the next save replaces the link with a plain file). No object is written, read or
   deleted through such a link, so another design's history is never touched. The clean-up of unused
   stored files walks only real folders and skips a linked one. A restore never reads `state.json`
   through a linked `.chamber`.

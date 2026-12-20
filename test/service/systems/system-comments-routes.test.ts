@@ -315,6 +315,20 @@ test('a link at comments.json is never followed; a .chamber link refuses every w
   assert.deepEqual(await readdir(tmp.at(`_systems/${third}/inner`)), ['comments.json'], 'nothing renamed or written through the link');
 });
 
+test('a .chamber that loops answers the list without a 500 and every write with the link sentence', async (t) => {
+  const { tmp, call, systems } = await serve(t);
+  const id = await seed(tmp, systems);
+  const chamber = tmp.at(`_systems/${id}/.chamber`);
+  await rm(chamber, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await symlink(chamber, chamber, 'dir');
+  const listed = await call('GET', `/systems/${id}/comments`);
+  assert.equal(listed.status, 200, JSON.stringify(listed.json));
+  assert.deepEqual(listed.json, { comments: [], damaged: true });
+  const made = await call('POST', `/systems/${id}/comments`, { entry: ENTRY, body: 'x' });
+  assert.equal(made.status, 422, JSON.stringify(made.json));
+  assert.equal((made.json as { message: string }).message, LINK_SENTENCE);
+});
+
 test('concurrent writes all land on one queue: no lost comment, one valid file', async (t) => {
   const { tmp, call, systems } = await serve(t);
   const id = await seed(tmp, systems);
