@@ -208,13 +208,13 @@ export const mountPage = (root: HTMLElement): void => {
     if (target !== 'page') handle.showTarget(target);
   };
 
-  const newContext: NewContext = { host: app, onCreated: openDesign, onSystems: showSystems, onOpenSystem: (id) => actions.onOpenSystem?.(id) };
+  const newContext: NewContext = { host: app, surface: 'page', onCreated: openDesign, onSystems: showSystems, onOpenSystem: (id) => actions.onOpenSystem?.(id) };
   const library = mountLibrary({
     actions,
     onOpen: openDesign,
     onSystems: showSystems,
     onSettings: openSettings,
-    onNew: (type) => startNew(type, newContext),
+    onNew: (type, prefill) => startNew(type, newContext, prefill),
   });
   app.append(library.el);
 

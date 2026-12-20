@@ -10,6 +10,10 @@
 // rows table, the chart colours from the host theme (set as `--dc-series-<n>` on this view's root, so a theme switch
 // repaints without drawing again), and reading the page again when the agent or the service changes it.
 //
+// Around the page (WP-D1e E2): the Sources panel (`sources-panel.ts`) from the bar's Sources button (in the ⋯ menu on
+// a rail too narrow for it), and adding a file: Add file… in the empty page and the panel, or a file dropped anywhere
+// on the page, opens the import preview (`import-preview.ts`); once it is added the page says so and offers the agent.
+//
 // Built for the data type before it ships: the registry entry (`src/ui/types/registry.ts`) and the `shipped` flag are
 // the main agent's last commit; the visual harness mounts it with `?ship=data`.
 
@@ -20,7 +24,16 @@ import type { TraceRef } from '../../shared/data/types.ts';
 import { DATA_VIEW_METRICS, planDataView, type PlannedPart, type ViewPlan } from '../../shared/data/view-plan.ts';
 import { DATA_ID_PATTERN, DATA_SHOW_ROWS_MAX } from '../../shared/limits.ts';
 import { createScope, errorText, h } from '../components/dom.ts';
-import { btn, confirmDialog, iconBtn, loadingRow } from '../components/kit.ts';
+import { mountUndoNotice } from '../components/folder-actions.ts';
+import { attachMenu, btn, confirmDialog, iconBtn, loadingRow } from '../components/kit.ts';
+import { copyPath, revealDesign } from '../components/actions.ts';
+import { shownName } from '../../shared/data/read/bytes.ts';
+import { acceptDataFile, DATA_FILE_ACCEPT, pickOneFile } from '../model/data-import-model.ts';
+import { addedLine, sourcesHeadLine } from '../model/data-sources-model.ts';
+import { dataViewerMenuEntries, NARROW_RAIL_QUERY } from '../model/viewer-menu.ts';
+import { dragCarriesData, filesOf } from './data-new.ts';
+import { openAddFileSheet } from './import-preview.ts';
+import { openSourcesPanel, type SourcesPanel } from './sources-panel.ts';
 import { client, feed, flows, host, isServiceError, store } from '../guest.ts';
 import { placeTooltip } from '../model/data-marks-model.ts';
 import { changeAction, dataLayoutOf, headerChips, hostPaletteTokens, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
@@ -83,18 +96,25 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     }
   };
   const meta = h('div', { class: 'dc-data-meta' }, asOf, stale);
+  // Sources: a labelled button on the page, an icon on the rail (it moves into ⋯ below 360 px, the same break Tweaks uses).
+  const sourcesButton = compact
+    ? iconBtn({ icon: 'layers', label: 'Sources', onClick: () => openSources() })
+    : btn({ label: 'Sources', variant: 'ghost', size: 'sm', icon: 'layers', onClick: () => openSources() }).el;
+  sourcesButton.classList.add('dc-data-sources-btn');
+  sourcesButton.setAttribute('aria-haspopup', 'dialog');
+  const moreButton = iconBtn({ icon: 'more', label: 'More actions', onClick: () => undefined });
   const header = compact
     ? h(
         'header',
         { class: 'dc-toolbar dc-toolbar-compact dc-data-bar' },
-        h('div', { class: 'dc-toolbar-row' }, iconBtn({ icon: 'back', label: 'Back to the list', onClick: () => ctx.onBack() }), title, iconBtn({ icon: 'chat', label: 'Continue in chat', onClick: () => void continueChat() })),
+        h('div', { class: 'dc-toolbar-row' }, iconBtn({ icon: 'back', label: 'Back to the list', onClick: () => ctx.onBack() }), title, iconBtn({ icon: 'chat', label: 'Continue in chat', onClick: () => void continueChat() }), sourcesButton, moreButton),
         meta,
       )
     : h(
         'header',
         { class: 'dc-toolbar dc-data-bar' },
         h('div', { class: 'dc-toolbar-group' }, btn({ label: 'Library', variant: 'ghost', size: 'sm', icon: 'back', onClick: () => ctx.onBack() }).el, title),
-        h('div', { class: 'dc-toolbar-group' }, meta, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el),
+        h('div', { class: 'dc-toolbar-group' }, meta, sourcesButton, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el, moreButton),
       );
   const chips = h('ul', { class: 'dc-data-chips', 'aria-label': 'Filters on this page', hidden: true });
   const status = h('p', { class: 'dc-sr-only', role: 'status', 'aria-live': 'polite' });
@@ -105,7 +125,12 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const tipLabel = h('span', { class: 'dc-data-tip-label' });
   const tipValue = h('span', { class: 'dc-data-tip-value' });
   const tip = h('div', { class: 'dc-data-tip', 'aria-hidden': 'true', hidden: true }, tipLabel, tipValue);
-  const root = h('div', { class: 'dc-data-view', 'data-layout': layout, 'data-slug': slug, 'data-phase': 'loading', 'data-coarse': String(coarse) }, header, chips, status, scroll, tip);
+  // The notice under the bar (a file was added: Ask the agent), the file picker, and what a drag over the page shows.
+  const notice = mountUndoNotice({ local: true });
+  notice.el.classList.add('dc-data-notice');
+  const picker = h('input', { type: 'file', accept: DATA_FILE_ACCEPT, hidden: true, tabindex: '-1', 'aria-hidden': 'true' });
+  const dropCover = h('div', { class: 'dc-data-dropcover', 'aria-hidden': 'true', hidden: true }, h('p', { class: 'dc-data-dropcover-text' }, 'Drop to add this file as a source'));
+  const root = h('div', { class: 'dc-data-view', 'data-layout': layout, 'data-slug': slug, 'data-phase': 'loading', 'data-coarse': String(coarse) }, header, notice.el, chips, status, scroll, tip, picker, dropCover);
   // The plan's card and text metrics, so the stylesheet draws the boxes the plan measured (never a size of its own).
   const metrics = DATA_VIEW_METRICS;
   for (const [name, px] of [
@@ -322,7 +347,12 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     if (plan.empty !== null) {
       clearCards();
       grid.style.height = '0px';
-      paintScreen(plan.empty.message, [btn({ label: 'Ask the agent', variant: 'outline', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el]);
+      // One action each: a page with no sources takes a file; one with sources but no layout asks the agent.
+      const action =
+        plan.empty.kind === 'no-sources'
+          ? btn({ label: 'Add file…', variant: 'default', emphasis: 'primary', size: layout === 'phone' ? 'default' : 'sm', icon: 'plus', onClick: () => pickFile() }).el
+          : btn({ label: 'Ask the agent', variant: 'outline', size: layout === 'phone' ? 'default' : 'sm', icon: 'chat', onClick: () => void continueChat() }).el;
+      paintScreen(plan.empty.message, [action]);
       say(plan.empty.message);
       return;
     }
@@ -398,6 +428,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       if (disposed || seq !== loadSeq) return;
       page = answer;
       phase = { kind: 'ready' };
+      paintSourcesButton();
+      sources?.paint();
     } catch (error) {
       if (disposed || seq !== loadSeq) return;
       phase = isServiceError(error, 'not-found') ? { kind: 'gone' } : page === null ? { kind: 'error', message: `${LOAD_FAILED} ${errorText(error)}` } : phase;
@@ -451,6 +483,125 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   );
   scope.add(() => clearTimeout(reloadTimer));
 
+  // ---------------------------------------------------------------- sources and adding a file
+  let sources: SourcesPanel | null = null;
+  const paintSourcesButton = (): void => {
+    const line = page === null ? '' : sourcesHeadLine(page.datasets);
+    sourcesButton.setAttribute('aria-label', line === '' ? 'Sources' : `Sources: ${line}`);
+    sourcesButton.title = line === '' ? 'Sources' : `Sources: ${line}`;
+    sourcesButton.dataset.attention = String(page !== null && page.datasets.some((d) => d.status === 'failed' || d.status === 'unreadable' || d.status === 'held'));
+  };
+  /** A route answered the page as it is now: draw it, ask for its numbers again, and let the panel follow. */
+  const pageChanged = (next: DataPageResponse): void => {
+    if (disposed) return;
+    page = next;
+    phase = { kind: 'ready' };
+    paintSourcesButton();
+    sources?.paint();
+    draw();
+    void query(null);
+  };
+  const openSources = (): void => {
+    if (sources !== null) return;
+    sourcesButton.setAttribute('aria-expanded', 'true');
+    sources = openSourcesPanel({
+      host: root,
+      slug,
+      layout,
+      page: () => page,
+      onChanged: pageChanged,
+      onAddFile: () => pickFile(),
+      onClosed: () => {
+        sources = null;
+        sourcesButton.setAttribute('aria-expanded', 'false');
+        // The panel gives focus back to what opened it; from the ⋯ menu that is the menu button.
+      },
+    });
+  };
+  const addFile = (file: File): void => {
+    const accepted = acceptDataFile(file.name, file.size);
+    if (!accepted.ok) {
+      void host.toast({ kind: 'error', message: accepted.message, dismiss: true });
+      return;
+    }
+    openAddFileSheet({
+      host: root,
+      layout,
+      slug,
+      file,
+      format: accepted.format,
+      baseSha: () => page?.definitionSha ?? '',
+      onAdded: (next, name) => {
+        pageChanged(next);
+        notice.show({
+          title: addedLine(name),
+          undoLabel: 'Ask the agent',
+          onUndo: async () => {
+            try {
+              const link = listed();
+              await flows.ask(slug, { text: `I added ${shownName(name)} to this data page. Use it.`, link: link ? { sessionId: link.sessionId, projectDirectory: link.projectDirectory } : { sessionId: null, projectDirectory: null } });
+            } catch (error) {
+              void host.toast({ kind: 'error', message: `Couldn’t open the chat. ${errorText(error)}` });
+            }
+          },
+        });
+      },
+    });
+  };
+  const pickFile = (): void => {
+    picker.value = '';
+    picker.click();
+  };
+  scope.listen(picker, 'change', () => {
+    const file = picker.files?.[0];
+    if (file) addFile(file);
+  });
+
+  // A file dragged over the page: the page says it will take it; dropped, it opens the import preview.
+  let dragDepth = 0;
+  const canDrop = (event: DragEvent): boolean => dragCarriesData(event) && phase.kind === 'ready' && ctx.mode === 'edit';
+  scope.listen(root, 'dragenter', (event) => {
+    if (!(event instanceof DragEvent) || !canDrop(event)) return;
+    event.preventDefault();
+    dragDepth += 1;
+    dropCover.hidden = false;
+    root.dataset.dropOver = 'true';
+  });
+  scope.listen(root, 'dragover', (event) => {
+    if (!(event instanceof DragEvent) || !canDrop(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+  });
+  const endDrag = (): void => {
+    dragDepth = 0;
+    dropCover.hidden = true;
+    delete root.dataset.dropOver;
+  };
+  scope.listen(root, 'dragleave', () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) endDrag();
+  });
+  scope.listen(root, 'drop', (event) => {
+    endDrag();
+    if (!(event instanceof DragEvent) || !canDrop(event)) return;
+    event.preventDefault();
+    const one = pickOneFile(filesOf(event.dataTransfer));
+    if (one.kind === 'many') void host.toast({ kind: 'error', message: one.message, dismiss: true });
+    else if (one.kind === 'one') addFile(one.file);
+  });
+
+  // ⋯: the page-level actions, plus Continue in chat and (on a narrow rail) Sources.
+  attachMenu(
+    moreButton,
+    () => dataViewerMenuEntries({ compact, phone: layout === 'phone', sourcesInMenu: compact && window.matchMedia(NARROW_RAIL_QUERY).matches }),
+    (id) => {
+      if (id === 'chat') void continueChat();
+      else if (id === 'sources') openSources();
+      else if (id === 'reveal') void revealDesign(slug);
+      else if (id === 'path') void copyPath(slug);
+    },
+  );
+
   void load();
   queueMicrotask(measure);
 
@@ -460,6 +611,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     dispose: () => {
       disposed = true;
       trace?.close();
+      sources?.close();
+      notice.dispose();
       scope.dispose();
       for (const card of cards.values()) card.dispose();
       cards.clear();

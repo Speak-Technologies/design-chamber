@@ -1,0 +1,261 @@
+// The Sources panel (documentation/specs/phase-4-data.md "The Sources panel"; technical §8): the data page's sources
+// beside the page (a sheet from the right on the full-screen page, the whole rail or phone over the page), each with
+// its kind, rows and columns, size, age and status in words, and what it offers: Replace file… (a new file through the
+// same upload, its progress and Stop on the row), Show in folder (computer only) and Remove source, which is undone,
+// never confirmed: the file goes to the trash and Undo brings it back for 30 seconds. A failed action says so on its own
+// row and leaves the others alone. No sources: one sentence and one action, Add file….
+//
+// This build lists file, saved and calculated sources; web addresses and sources through the agent (refresh, approval,
+// history) join with their slices and add their own rows here.
+
+import type { DataPageResponse, DatasetView } from '../../shared/api.ts';
+import { DATA_UNDO_MS } from '../../shared/limits.ts';
+import { errorText, h } from '../components/dom.ts';
+import { mountUndoNotice } from '../components/folder-actions.ts';
+import { icon } from '../components/icons.ts';
+import { btn, openSheet, type SheetHandle } from '../components/kit.ts';
+import { client, store } from '../guest.ts';
+import { acceptDataFile, DATA_FILE_ACCEPT, FILE_TYPES_LINE, replaceFailedLine } from '../model/data-import-model.ts';
+import { orderSources, removedLine, sourceTitleOf, sourceRow, sourcesHeadLine, SOURCES_EMPTY, SOURCES_EMPTY_ACTION, SOURCES_TITLE, type SourceRowView } from '../model/data-sources-model.ts';
+import type { DataLayout } from '../model/data-view-model.ts';
+import { mountUploadLine } from './import-preview.ts';
+
+export type SourcesPanelOptions = {
+  host: HTMLElement;
+  slug: string;
+  layout: DataLayout;
+  /** The page as last read (null while it loads). */
+  page: () => DataPageResponse | null;
+  /** A source was added, replaced, removed or put back: the answer is the page as it is now. */
+  onChanged: (page: DataPageResponse) => void;
+  /** Add file…: the view's own file picker and import preview. */
+  onAddFile: () => void;
+  onClosed: () => void;
+};
+
+export type SourcesPanel = {
+  /** Draws the list again from `page()`. */
+  paint: () => void;
+  close: () => void;
+};
+
+/** Per-row state that survives a repaint: an action in flight, its error, a replace's upload line. */
+type RowState = { busy: 'replace' | 'remove' | 'reveal' | null; error: string | null };
+
+export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => {
+  const phone = options.layout === 'phone';
+  const touch = phone ? 'default' : 'xs';
+  const rows = new Map<string, RowState>();
+  const rowOf = (id: string): RowState => {
+    let state = rows.get(id);
+    if (state === undefined) {
+      state = { busy: null, error: null };
+      rows.set(id, state);
+    }
+    return state;
+  };
+  let sheet: SheetHandle | null = null;
+  /** Set by Undo: focus goes to this source's row once it is drawn again. */
+  let focusAfter: string | null = null;
+
+  sheet = openSheet(options.host, {
+    title: SOURCES_TITLE,
+    variant: options.layout === 'page' ? 'side' : 'full',
+    onClose: () => {
+      replaceLine.cancel();
+      notice.dispose();
+      options.onClosed();
+    },
+  });
+  sheet.el.classList.add('dc-data-sources-sheet');
+  sheet.el.dataset.layout = options.layout;
+
+  const headLine = h('p', { class: 'dc-data-sources-head', role: 'status' });
+  const addButton = btn({ label: SOURCES_EMPTY_ACTION, variant: 'default', emphasis: 'primary', size: phone ? 'default' : 'sm', icon: 'plus', onClick: () => options.onAddFile() });
+  const head = h('div', { class: 'dc-data-sources-top' }, h('div', { class: 'dc-data-sources-top-text' }, headLine, h('p', { class: 'dc-data-sources-types' }, FILE_TYPES_LINE)), addButton.el);
+  const notice = mountUndoNotice({ local: true, ttlMs: DATA_UNDO_MS });
+  const list = h('ul', { class: 'dc-data-sources-list', 'aria-label': 'Sources of this data page', tabindex: '-1' });
+  const empty = h('div', { class: 'dc-data-sources-empty', hidden: true });
+  const loading = h('p', { class: 'dc-data-sources-loading', hidden: true }, 'Reading the sources…');
+  // One file picker for Replace file…, told which source it replaces when it opens.
+  const picker = h('input', { type: 'file', accept: DATA_FILE_ACCEPT, hidden: true, tabindex: '-1', 'aria-hidden': 'true' });
+  let replacing: DatasetView | null = null;
+  const replaceLine = mountUploadLine({ compact: phone });
+  sheet.body.append(picker, head, notice.el, loading, empty, list);
+
+  // ---------------------------------------------------------------- actions
+  const reload = async (): Promise<void> => {
+    const page = await client.call('GET /data/:slug', { params: { slug: options.slug } });
+    options.onChanged(page);
+  };
+
+  const remove = async (dataset: DatasetView): Promise<void> => {
+    const state = rowOf(dataset.id);
+    const page = options.page();
+    if (page === null || state.busy !== null) return;
+    state.busy = 'remove';
+    state.error = null;
+    paint();
+    try {
+      const { undoId } = await client.call('POST /data/:slug/sources/:dataset/remove', { params: { slug: options.slug, dataset: dataset.id }, body: { baseSha: page.definitionSha } });
+      rows.delete(dataset.id);
+      notice.show({
+        title: removedLine(dataset),
+        onUndo: async () => {
+          try {
+            const back = await client.call('POST /data/:slug/sources/undo', { params: { slug: options.slug }, body: { undoId } });
+            focusAfter = dataset.id;
+            options.onChanged(back);
+          } catch (error) {
+            const row = rowOf(dataset.id);
+            row.error = `Couldn’t put ${sourceTitleOf(dataset)} back. ${errorText(error)}`;
+            headLine.textContent = row.error;
+          }
+        },
+      });
+      await reload().catch(() => undefined);
+    } catch (error) {
+      state.error = `Couldn’t remove this source. ${errorText(error)}`;
+    } finally {
+      const after = rows.get(dataset.id);
+      if (after) after.busy = null;
+      paint();
+    }
+  };
+
+  const reveal = async (dataset: DatasetView): Promise<void> => {
+    const state = rowOf(dataset.id);
+    state.error = null;
+    try {
+      // The data page's own folder: its files are in sources/ inside it.
+      const { path } = await client.call('GET /designs/:slug', { params: { slug: options.slug } });
+      await store.reveal(path);
+    } catch (error) {
+      state.error = `Couldn’t open the folder. ${errorText(error)}`;
+      paint();
+    }
+  };
+
+  const startReplace = (dataset: DatasetView): void => {
+    replacing = dataset;
+    picker.value = '';
+    picker.click();
+  };
+
+  picker.addEventListener('change', () => {
+    const file = picker.files?.[0];
+    const dataset = replacing;
+    replacing = null;
+    if (!file || !dataset) return;
+    void replace(dataset, file);
+  });
+
+  const replace = async (dataset: DatasetView, file: File): Promise<void> => {
+    const state = rowOf(dataset.id);
+    const accepted = acceptDataFile(file.name, file.size);
+    if (!accepted.ok) {
+      state.error = accepted.message;
+      paint();
+      return;
+    }
+    state.busy = 'replace';
+    state.error = null;
+    paint();
+    try {
+      const uploadId = await replaceLine.send(file);
+      if (uploadId === null) return;
+      const page = await client.call('POST /data/:slug/sources/:dataset/replace', { params: { slug: options.slug, dataset: dataset.id }, body: { uploadId } });
+      replaceLine.clear();
+      options.onChanged(page);
+    } catch (error) {
+      replaceLine.clear();
+      state.error = replaceFailedLine(file.name, errorText(error));
+    } finally {
+      state.busy = null;
+      paint();
+    }
+  };
+
+  // ---------------------------------------------------------------- drawing
+  const rowNode = (dataset: DatasetView, view: SourceRowView): HTMLElement => {
+    const state = rowOf(dataset.id);
+    const chip = view.chip === null ? null : h('span', { class: 'dc-data-chip', 'data-tone': view.chip.tone }, view.chip.label);
+    const title = h('h3', { class: 'dc-data-source-title', id: `dc-src-${dataset.id}` }, view.title);
+    const facts = [
+      h('p', { class: 'dc-data-source-detail', title: view.detail }, h('span', { class: 'dc-data-source-kind' }, view.kind), ' · ', view.detail),
+      view.meta === '' ? null : h('p', { class: 'dc-data-source-meta' }, view.meta),
+      view.problem === null ? null : h('p', { class: 'dc-data-source-problem' }, icon('alert', 14), h('span', null, view.problem)),
+      view.badValues === null ? null : h('p', { class: 'dc-data-source-note' }, view.badValues),
+      view.usedBy === null ? null : h('p', { class: 'dc-data-source-note' }, view.usedBy),
+    ];
+    const actions = view.actions.map((action) => {
+      const control = btn({
+        label: action.label,
+        variant: action.id === 'replace' ? 'outline' : 'ghost',
+        size: touch,
+        disabled: action.disabled || state.busy !== null,
+        loading: state.busy === action.id && action.id !== 'replace',
+        onClick: () => {
+          if (action.id === 'replace') startReplace(dataset);
+          else if (action.id === 'remove') void remove(dataset);
+          else void reveal(dataset);
+        },
+      });
+      control.el.setAttribute('aria-describedby', title.id);
+      if (action.destructive) control.el.dataset.tone = 'destructive';
+      if (action.reason !== null) control.el.title = action.reason;
+      return control.el;
+    });
+    const error = state.error === null ? null : h('p', { class: 'dc-form-error dc-data-source-error', role: 'alert' }, state.error);
+    const upload = state.busy === 'replace' ? replaceLine.el : null;
+    return h(
+      'li',
+      { class: 'dc-data-source', 'data-source': dataset.id, 'data-status': dataset.status, 'aria-labelledby': title.id, tabindex: '-1', 'aria-busy': String(state.busy !== null) },
+      h('div', { class: 'dc-data-source-head' }, title, chip),
+      ...facts,
+      upload,
+      error,
+      h('div', { class: 'dc-data-source-actions' }, ...actions),
+    );
+  };
+
+  const paint = (): void => {
+    const page = options.page();
+    if (page === null) {
+      loading.hidden = false;
+      empty.hidden = true;
+      list.replaceChildren();
+      headLine.textContent = '';
+      return;
+    }
+    loading.hidden = true;
+    const ordered = orderSources(page.datasets);
+    headLine.textContent = sourcesHeadLine(ordered);
+    head.dataset.empty = String(ordered.length === 0);
+    // Rows that are gone take their state with them.
+    for (const id of [...rows.keys()]) if (!ordered.some((d) => d.id === id) && rows.get(id)?.busy === null) rows.delete(id);
+    if (ordered.length === 0) {
+      list.replaceChildren();
+      list.hidden = true;
+      empty.hidden = false;
+      empty.replaceChildren(h('p', { class: 'dc-data-sources-empty-text' }, SOURCES_EMPTY));
+      addButton.el.hidden = false;
+      return;
+    }
+    empty.hidden = true;
+    list.hidden = false;
+    const now = Date.now();
+    list.replaceChildren(...ordered.map((dataset) => rowNode(dataset, sourceRow(dataset, { nowMs: now, phone }))));
+    if (focusAfter !== null) {
+      const back = list.querySelector<HTMLElement>(`[data-source="${CSS.escape(focusAfter)}"]`);
+      focusAfter = null;
+      back?.focus();
+    }
+  };
+
+  paint();
+  return {
+    paint,
+    close: () => sheet?.close(),
+  };
+};

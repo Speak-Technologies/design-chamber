@@ -13,6 +13,7 @@
 import { mountBanner, mountSearchField, mountSelect } from '@openchamber/sdk/ui';
 
 import type { ArtifactTypeId } from '../../shared/artifact-types.ts';
+import type { NewPrefill } from '../types/registry.ts';
 import type { DesignSummary } from '../../shared/types.ts';
 import { sameDirectory } from '../../shared/path-compare.ts';
 import { toast, type ActionContext } from '../components/actions.ts';
@@ -89,7 +90,8 @@ import { mountMakeRow } from './make-row.ts';
 export type LibraryOptions = {
   actions: ActionContext;
   /** Start a new item of a type (a tile, New ▾, an empty state), or Something else (`any`). */
-  onNew: (type: ArtifactTypeId | 'any') => void;
+  /** `prefill`: a file dropped on a type's tile (the Data tile takes one). */
+  onNew: (type: ArtifactTypeId | 'any', prefill?: NewPrefill) => void;
   onSettings: () => void;
   /** Opens the design systems list (Phase 2.5). */
   onSystems: () => void;
@@ -150,7 +152,7 @@ export const mountLibrary = (options: LibraryOptions): LibraryHandle => {
     },
     pickNew,
   );
-  const makeRow = mountMakeRow({ entries, onPick: (id) => options.onNew(id), hideable: true });
+  const makeRow = mountMakeRow({ entries, onPick: (id, prefill) => options.onNew(id, prefill), hideable: true });
   const settingsButton = iconBtn({ icon: 'gear', label: 'Settings', onClick: () => options.onSettings() });
   const systemsButton = btn({ label: 'Design systems', variant: 'ghost', size: 'default', icon: 'system', onClick: () => options.onSystems() });
 
@@ -414,7 +416,7 @@ export const mountLibrary = (options: LibraryOptions): LibraryHandle => {
   let firstRunRow: ReturnType<typeof mountMakeRow> | null = null;
   const firstRunTiles = (): HTMLElement => {
     firstRunRow?.dispose();
-    firstRunRow = mountMakeRow({ entries, onPick: (id) => options.onNew(id), hideable: false });
+    firstRunRow = mountMakeRow({ entries, onPick: (id, prefill) => options.onNew(id, prefill), hideable: false });
     return firstRunRow.el;
   };
 

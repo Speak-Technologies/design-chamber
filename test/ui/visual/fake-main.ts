@@ -41,7 +41,8 @@ registerBoardEditor((ctx, host) => {
   };
 });
 
-// The data page view (WP-D1e) is not in the registry until the main agent ships the type; the harness adds it here.
+// The data type's view is in the registry (WP-D1e E2) but hidden while `shipped` is false; `?ship=data` above shows it.
+// Registering it again is harmless and keeps this harness working on a build whose registry lacks it.
 registerTypeView(dataTypeView);
 
 const hybrid = installFakeHost(connectHost());

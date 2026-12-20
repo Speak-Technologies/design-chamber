@@ -50,10 +50,10 @@ export type ViewerMenuInput = {
 /**
  * Entries that act on the computer that runs OpenChamber, not on the phone in the user's hand: Reveal opens a
  * folder there, Export (a design's ZIP or HTML, a system's tokens) saves into that computer's export folder, Copy
- * path names a path on its disk (documentation/specs/native-extras.md §2.2). The service keeps every check; this
- * only hides them.
+ * path names a path on its disk (documentation/specs/native-extras.md §2.2), and a data page's Show in folder and
+ * Download data do the same (Data technical §8). The service keeps every check; this only hides them.
  */
-const COMPUTER_ONLY: ReadonlySet<string> = new Set(['reveal', 'zip', 'html', 'path', 'export', 'png', 'pdf', 'pptx']);
+const COMPUTER_ONLY: ReadonlySet<string> = new Set(['reveal', 'zip', 'html', 'path', 'export', 'png', 'pdf', 'pptx', 'show-in-folder', 'download-data']);
 
 const isSeparator = (entry: { id: string } | { separator: true } | undefined): boolean => entry !== undefined && 'separator' in entry;
 
@@ -119,4 +119,27 @@ const allViewerEntries = (input: ViewerMenuInput): MenuEntry[] => {
   // The full-screen page and canvas both have an Export button for ZIP, HTML and pictures, so this menu keeps the design-level entries.
   const rest: MenuEntry[] = baseEntries(input.pageData);
   return input.askForTweaks ? [askTweaks, { separator: true }, ...rest] : rest;
+};
+
+// ---------------------------------------------------------------- the data page (Phase 4 Data WP-D1e)
+
+export type DataMenuInput = {
+  /** The rail or the phone (one header row: back, title, chat, Sources, ⋯). */
+  compact: boolean;
+  phone: boolean;
+  /** The rail is narrower than `NARROW_RAIL_QUERY`: the Sources button leaves the bar and is here instead (spec "Rail"). */
+  sourcesInMenu: boolean;
+};
+
+/**
+ * The data page's ⋯ menu. The full-screen page has Sources and Continue in chat in its bar, so this keeps the
+ * page-level entries; the rail adds Continue in chat, and Sources when its button had to go. Rename, Delete and Add to
+ * folder are on the library card until the library brings them to every type's viewer.
+ */
+export const dataViewerMenuEntries = (input: DataMenuInput): MenuEntry[] => {
+  const page: MenuEntry[] = [reveal, copyPath];
+  const entries: MenuEntry[] = input.compact
+    ? [{ id: 'chat', label: 'Continue in chat' }, ...(input.sourcesInMenu ? [{ id: 'sources', label: 'Sources' } satisfies MenuEntry] : []), { separator: true }, ...page]
+    : page;
+  return input.phone ? withoutComputerOnly(entries) : entries;
 };

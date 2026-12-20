@@ -12,8 +12,13 @@
 //   quarterly-review   no sources yet           churn-analysis  sources but no parts
 //   marketing-spend    the first read fails (Try again reads it)
 // The scenario also opens the page with `?ship=data` (fake-main.ts), since the real registry keeps the type hidden.
+//
+// Adding data (WP-D1e E2): the staged upload (`POST /uploads` with `purpose: 'data-file'`, its chunks and its delete),
+// the source routes (add, replace, remove, undo) and `POST /artifacts` for a new data page. A source added here joins
+// the page's definition, so the page's empty state moves on the way the real one does. Other uploads (a system's
+// brand files) fall through to the fake they belong to.
 
-import type { ArtifactSummary, DataPageResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, KnownArtifactSummary, PartResult, RouteKey } from '../../../src/shared/api.ts';
+import type { AddDataSourceBody, ArtifactSummary, CreateArtifactBody, CreateUploadBody, DatasetView, DataPageResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, KnownArtifactSummary, PartResult, RouteKey } from '../../../src/shared/api.ts';
 import type { ColumnType, DataJson, PartResultData, RowValue, TextNode, TraceRef } from '../../../src/shared/data/types.ts';
 import { formatValue } from '../../../src/shared/data/scene/format.ts';
 import type { ValueFormat } from '../../../src/shared/data/scene/types.ts';
@@ -44,6 +49,23 @@ export type FakeDataHooks = {
   agentWrite: (slug: string, title: string) => void;
   /** The page's folder goes (a `removed` event). */
   remove: (slug: string) => void;
+  /** Every data-file upload chunk takes this long (ms): the progress line and Stop stay up. 0 lets them through. */
+  slowUploads: (ms: number) => void;
+  /** The next `n` source adds (and replaces) are refused with `message`. */
+  failAdds: (n: number, message?: string) => void;
+  /** The next `n` `POST /artifacts` calls for a data page fail. */
+  failCreates: (n: number) => void;
+  /** What the upload and source routes saw. */
+  log: () => FakeDataLog;
+};
+
+export type FakeDataLog = {
+  uploads: { id: string; total: number; chunks: number; deleted: boolean; used: boolean }[];
+  adds: { slug: string; name: string; uploadId: string; read: unknown; columns: { name: string; type: string }[] }[];
+  replaces: { slug: string; dataset: string; uploadId: string }[];
+  removes: { slug: string; dataset: string }[];
+  undos: string[];
+  creates: { title: string; brief: string }[];
 };
 
 const NOW = Date.parse('2026-12-19T10:00:00.000Z');
@@ -212,7 +234,51 @@ const spendDefinition = (): DataJson =>
 
 // ---------------------------------------------------------------- the fake
 
-type Page = { title: string; definition: () => DataJson; results: () => PartResult[]; failLoads: number };
+type Page = { title: string; definition: () => DataJson; results: () => PartResult[]; failLoads: number; datasets: DatasetView[]; removed: Set<string> };
+
+/** A source as the Sources panel lists it. */
+const datasetView = (id: string, title: string, fields: Partial<DatasetView> = {}): DatasetView => ({
+  id,
+  title,
+  kind: 'file',
+  rows: 1_204,
+  columns: 6,
+  bytes: 88_400,
+  status: 'fresh',
+  reason: null,
+  acceptedAt: AS_OF,
+  by: 'you',
+  source: { summary: `sources/${id}.csv`, full: null, tool: null, link: null, file: { name: `${id}.csv`, encoding: 'utf-8', delimiter: ',', sheet: null } },
+  approval: 'none',
+  certifiedIn: null,
+  verified: null,
+  badValues: 0,
+  usedBy: [],
+  ...fields,
+});
+
+/** The seeded pages' sources (the definitions above name the same ids). */
+const SEED_SOURCES: Readonly<Record<string, () => DatasetView[]>> = {
+  'store-performance': () => [
+    datasetView('orders', 'Orders', { rows: 50_000, columns: 6, bytes: 3_412_000, source: { summary: 'sources/orders.csv', full: null, tool: null, link: null, file: { name: 'orders.csv', encoding: 'utf-8', delimiter: ',', sheet: null } }, usedBy: ['revenue', 'orders-by-day', 'by-region'] }),
+    datasetView('targets', 'Targets', { rows: 12, columns: 3, bytes: 640, acceptedAt: OLD, status: 'changed-outside', reason: 'targets.csv changed on disk since it was read. Open the page again to read it.', source: { summary: 'sources/targets.csv', full: null, tool: null, link: null, file: { name: 'targets.csv', encoding: 'utf-8', delimiter: ',', sheet: null } } }),
+    datasetView('by-region', 'Revenue by region', { kind: 'calc', rows: 5, columns: 2, bytes: null, source: { summary: 'From Orders, grouped by region', full: null, tool: null, link: null, file: null } }),
+  ],
+  'support-desk': () => [
+    datasetView('tickets', 'Tickets', { rows: 8_311, columns: 2, bytes: 402_000, badValues: 14, source: { summary: 'sources/tickets.csv', full: null, tool: null, link: null, file: { name: 'tickets.csv', encoding: 'utf-8', delimiter: ',', sheet: null } } }),
+    datasetView('csat', 'Satisfaction survey', { rows: null, columns: 0, bytes: 12_000, status: 'unreadable', reason: 'csat.json isn’t valid JSON: a comma is missing on line 42.', source: { summary: 'sources/csat.json', full: null, tool: null, link: null, file: { name: 'csat.json', encoding: 'utf-8', delimiter: null, sheet: null } } }),
+  ],
+  'churn-analysis': () => [datasetView('accounts', 'Accounts', { rows: 2_480, columns: 9, bytes: 210_000 })],
+  'marketing-spend': () => [datasetView('spend', 'Spend', { rows: 365, columns: 4, bytes: 18_900 })],
+};
+
+/** A dataset id from a file name, as the service makes one (lower case, a letter first, unique on the page). */
+const idOf = (name: string, taken: readonly string[]): string => {
+  const base = (name.replace(/\.[^.]*$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'data').replace(/^(?=[0-9])/, 'd_').slice(0, 40);
+  let id = base;
+  for (let n = 2; taken.includes(id); n += 1) id = `${base}_${n}`;
+  return id;
+};
 
 export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<RouteKey, Handler>>; wrap: (key: RouteKey, fallback: Handler | undefined) => Handler; hooks: FakeDataHooks } => {
   const pages = new Map<string, Page>();
@@ -228,8 +294,8 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     return page;
   };
 
-  const add = (slug: string, title: string, page: Omit<Page, 'title' | 'failLoads'>, failLoads = 0): void => {
-    pages.set(slug, { title, ...page, failLoads });
+  const add = (slug: string, title: string, page: Omit<Page, 'title' | 'failLoads' | 'datasets' | 'removed'>, failLoads = 0): void => {
+    pages.set(slug, { title, ...page, failLoads, datasets: SEED_SOURCES[slug]?.() ?? [], removed: new Set() });
     const summary: KnownArtifactSummary = {
       slug,
       type: 'data',
@@ -248,12 +314,20 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     deps.addArtifact(summary);
   };
 
+  /** The definition with the sources this fake added and removed, so the view's empty state follows them. */
+  const definitionOf = (page: Page): DataJson => {
+    const base = page.definition() as unknown as { datasets: { id: string }[] } & Record<string, unknown>;
+    const kept = base.datasets.filter((d) => !page.removed.has(d.id));
+    const added = page.datasets.filter((d) => !kept.some((k) => k.id === d.id) && !page.removed.has(d.id)).map((d) => ({ id: d.id, title: d.title, columns: [], source: { kind: 'file', path: `sources/${d.source.file?.name ?? `${d.id}.csv`}` } }));
+    return { ...base, datasets: [...kept, ...added] } as unknown as DataJson;
+  };
+  let shaTick = 0;
   const response = (slug: string, page: Page): DataPageResponse => ({
     slug,
     title: page.title,
-    definition: page.definition(),
-    definitionSha: `sha-${slug}`,
-    datasets: [],
+    definition: definitionOf(page),
+    definitionSha: `sha-${slug}-${shaTick}`,
+    datasets: page.datasets.map((d) => ({ ...d })),
     settings: { cacheAge: null, cacheAgeBySource: {}, refreshOnOpen: false },
     history: [],
     runs: [],
@@ -343,6 +417,152 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       counts.rows += 1;
       return rows((req.body ?? {}) as { dataset?: string; ref?: TraceRef; offset?: number; limit?: number });
     },
+    'POST /data/:slug/sources': async (req) => {
+      const slug = req.params.slug ?? '';
+      const page = pageOf(slug);
+      const body = req.body as AddDataSourceBody;
+      const upload = takeUpload(body.uploadId);
+      log.adds.push({ slug, name: body.name, uploadId: body.uploadId, read: body.read, columns: body.columns });
+      await wait();
+      refuseIfAsked();
+      const id = idOf(body.name, page.datasets.map((d) => d.id));
+      const delimiter = body.read.delimiter ?? null;
+      page.datasets.push(
+        datasetView(id, body.name.replace(/\.[^.]*$/, ''), {
+          rows: Math.max(1, Math.round(upload.total / 48)),
+          columns: body.columns.length,
+          bytes: Math.round((upload.total * 3) / 4),
+          acceptedAt: new Date().toISOString(),
+          source: { summary: `sources/${body.name}`, full: null, tool: null, link: null, file: { name: body.name, encoding: body.read.encoding ?? 'utf-8', delimiter, sheet: null } },
+        }),
+      );
+      return changed(slug, page);
+    },
+    'POST /data/:slug/sources/:dataset/replace': async (req) => {
+      const slug = req.params.slug ?? '';
+      const page = pageOf(slug);
+      const id = req.params.dataset ?? '';
+      const body = req.body as { uploadId: string };
+      const upload = takeUpload(body.uploadId);
+      log.replaces.push({ slug, dataset: id, uploadId: body.uploadId });
+      await wait();
+      refuseIfAsked();
+      const at = page.datasets.findIndex((d) => d.id === id);
+      if (at < 0) throw new ServiceError('not-found', 'That source isn’t on this page any more.');
+      const was = page.datasets[at] as DatasetView;
+      page.datasets[at] = { ...was, status: 'fresh', reason: null, rows: Math.max(1, Math.round(upload.total / 48)), bytes: Math.round((upload.total * 3) / 4), acceptedAt: new Date().toISOString() };
+      return changed(slug, page);
+    },
+    'POST /data/:slug/sources/:dataset/remove': (req) => {
+      const slug = req.params.slug ?? '';
+      const page = pageOf(slug);
+      const id = req.params.dataset ?? '';
+      const at = page.datasets.findIndex((d) => d.id === id);
+      if (at < 0) throw new ServiceError('not-found', 'That source isn’t on this page any more.');
+      const [gone] = page.datasets.splice(at, 1);
+      page.removed.add(id);
+      log.removes.push({ slug, dataset: id });
+      undoN += 1;
+      const undoId = `undo-${undoN}`;
+      undos.set(undoId, { slug, dataset: gone as DatasetView, at });
+      changed(slug, page);
+      return { undoId };
+    },
+    'POST /data/:slug/sources/undo': (req) => {
+      const slug = req.params.slug ?? '';
+      const page = pageOf(slug);
+      const { undoId } = req.body as { undoId: string };
+      log.undos.push(undoId);
+      const kept = undos.get(undoId);
+      if (kept === undefined || kept.slug !== slug) throw new ServiceError('conflict', 'It’s too late to undo that: the removed file has been cleared.');
+      undos.delete(undoId);
+      page.removed.delete(kept.dataset.id);
+      page.datasets.splice(Math.min(kept.at, page.datasets.length), 0, kept.dataset);
+      return changed(slug, page);
+    },
+  };
+
+  // ---------------------------------------------------------------- staged uploads and new pages
+  type Upload = { total: number; received: number; chunks: number; deleted: boolean; used: boolean };
+  const uploads = new Map<string, Upload>();
+  const undos = new Map<string, { slug: string; dataset: DatasetView; at: number }>();
+  let uploadN = 0;
+  let undoN = 0;
+  let slowChunk = 0;
+  let addFailures = 0;
+  let addFailMessage = 'The service couldn’t read the file.';
+  let createFailures = 0;
+  const log: FakeDataLog = { uploads: [], adds: [], replaces: [], removes: [], undos: [], creates: [] };
+  const logUpload = (id: string): void => {
+    const upload = uploads.get(id);
+    if (upload === undefined) return;
+    const row = log.uploads.find((u) => u.id === id);
+    const entry = { id, total: upload.total, chunks: upload.chunks, deleted: upload.deleted, used: upload.used };
+    if (row) Object.assign(row, entry);
+    else log.uploads.push(entry);
+  };
+  const takeUpload = (id: string): Upload => {
+    const upload = uploads.get(id);
+    if (upload === undefined || upload.deleted || upload.used) throw new ServiceError('not-found', 'That upload is gone or has expired. Send the file again.');
+    if (upload.received < upload.total) throw new ServiceError('bad-request', 'The file didn’t arrive in full. Send it again.');
+    upload.used = true;
+    logUpload(id);
+    return upload;
+  };
+  const refuseIfAsked = (): void => {
+    if (addFailures <= 0) return;
+    addFailures -= 1;
+    throw new ServiceError('invalid', addFailMessage);
+  };
+  const changed = (slug: string, page: Page): DataPageResponse => {
+    shaTick += 1;
+    deps.emitEvent({ slug, kind: 'files', files: ['data.json'] });
+    return response(slug, page);
+  };
+
+  const own: Partial<Record<RouteKey, Handler>> = {
+    'POST /uploads': (req) => {
+      uploadN += 1;
+      const uploadId = `u_fakedata${String(uploadN).padStart(8, '0')}`;
+      const body = req.body as CreateUploadBody;
+      uploads.set(uploadId, { total: body.total, received: 0, chunks: 0, deleted: false, used: false });
+      logUpload(uploadId);
+      return { uploadId };
+    },
+    'PUT /uploads/:id/:index': async (req) => {
+      const id = req.params.id ?? '';
+      const upload = uploads.get(id);
+      if (upload === undefined || upload.deleted) throw new ServiceError('not-found', 'That upload is gone or has expired. Send the file again.');
+      const { data } = req.body as { data: string };
+      if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new ServiceError('bad-request', 'This part of the file isn’t valid base64. Send the file again.');
+      if (slowChunk > 0) await new Promise((resolve) => setTimeout(resolve, slowChunk));
+      upload.received += data.length;
+      upload.chunks += 1;
+      logUpload(id);
+      return { received: upload.received, complete: upload.received >= upload.total };
+    },
+    'DELETE /uploads/:id': (req) => {
+      const id = req.params.id ?? '';
+      const upload = uploads.get(id);
+      if (upload === undefined) throw new ServiceError('not-found', 'That upload is gone.');
+      upload.deleted = true;
+      logUpload(id);
+      return { ok: true };
+    },
+    'POST /artifacts': (req) => {
+      const body = req.body as CreateArtifactBody;
+      log.creates.push({ title: body.title, brief: body.brief });
+      if (createFailures > 0) {
+        createFailures -= 1;
+        throw new ServiceError('internal', 'Design Chamber’s service couldn’t make the folder.');
+      }
+      let slug = body.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'data-page';
+      for (let n = 2; pages.has(slug); n += 1) slug = `${slug.replace(/-\d+$/, '')}-${n}`;
+      add(slug, body.title, { definition: emptyDefinition, results: () => [] });
+      pages.set(slug, { ...(pages.get(slug) as Page), datasets: [] });
+      return { slug, summary: summaries.get(slug) };
+    },
+    'GET /designs/:slug': (req) => ({ path: `/home/you/Documents/Designs/${req.params.slug ?? ''}`, design: { sessionId: null, projectDirectory: null } }),
   };
 
   const shared: Partial<Record<RouteKey, Handler>> = {
@@ -354,10 +574,18 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     },
   };
 
+  const missing = (key: RouteKey): Handler => () => {
+    throw new ServiceError('internal', `The fake service does not implement ${key}.`);
+  };
   const wrap = (key: RouteKey, fallback: Handler | undefined): Handler => {
-    const own = shared[key];
-    if (own === undefined) return fallback ?? (() => { throw new ServiceError('internal', `The fake service does not implement ${key}.`); });
-    return (req) => (pages.has(req.params.slug ?? '') ? own(req) : fallback?.(req));
+    const next = fallback ?? missing(key);
+    // The upload routes: a data-file upload, or one of this fake's ids; anything else is another fake's upload.
+    if (key === 'POST /uploads') return (req) => ((req.body as CreateUploadBody | undefined)?.purpose === 'data-file' ? own[key]?.(req) : next(req));
+    if (key === 'PUT /uploads/:id/:index' || key === 'DELETE /uploads/:id') return (req) => (uploads.has(req.params.id ?? '') ? own[key]?.(req) : next(req));
+    if (key === 'POST /artifacts') return (req) => ((req.body as CreateArtifactBody | undefined)?.type === 'data' ? own[key]?.(req) : next(req));
+    const mine = shared[key] ?? own[key];
+    if (mine === undefined) return next;
+    return (req) => (pages.has(req.params.slug ?? '') ? mine(req) : next(req));
   };
 
   const hooks: FakeDataHooks = {
@@ -384,6 +612,17 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       deps.updateArtifact(next);
       deps.emitEvent({ slug, kind: 'files', files: ['data.json'] });
     },
+    slowUploads: (ms) => {
+      slowChunk = Math.max(0, ms);
+    },
+    failAdds: (n, message) => {
+      addFailures = Math.max(0, n);
+      if (message !== undefined) addFailMessage = message;
+    },
+    failCreates: (n) => {
+      createFailures = Math.max(0, n);
+    },
+    log: () => structuredClone(log),
     remove: (slug) => {
       pages.delete(slug);
       summaries.delete(slug);

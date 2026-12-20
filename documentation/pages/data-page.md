@@ -112,3 +112,85 @@ Try again), `POST /data/:slug/trace` (where a number comes from) and `POST /data
 hit boxes and tooltips) and the visual scenario `test/ui/visual/scenarios/data-view.mjs` (every state at page 1400,
 rail 320 and 480 and phone 390, light and dark; the keyboard and trace flow; tooltips; 50,000 rows; a theme switch
 while open; reduced motion; the agent's write and a removed folder; the open's speed).
+
+## Adding data and the Sources panel
+
+Built in WP-D1e E2, on the harness fake until the service's data routes land (see Wired and fake below).
+
+**The bar.** On the full-screen page the bar has **Sources**, **Continue in chat** and **⋯** (Show in folder, Copy
+path). On the rail and the phone it is one row: back, title, chat, Sources (a layers icon) and **⋯**, which adds
+Continue in chat; below 360 px the Sources button leaves the bar and is in **⋯** instead. When a source needs a look
+(it failed, couldn't be read or its rows were held back) the Sources button carries a dot and its name says so. On a
+phone, Show in folder and Copy path are left out.
+
+**The Sources panel** ([page](img/page-1400-dark-data-sources-01-panel.png),
+[rail 320](img/rail-320-light-data-sources-01-panel.png),
+[phone](img/phone-390-dark-data-sources-02-removed.png)) is a sheet from the right on the page and covers
+the rail and the phone. Its head says how many sources there are, which files it takes ("CSV, TSV or JSON, up to 50
+MB. XLSX can't be added yet: save it as CSV first.") and has **Add file…**. One card per source, those that need a
+look first, then by name: its name and a status chip in words (Fresh, Stale, Couldn't read, Changed outside and so
+on), its kind and file, rows × columns, size and age, what is wrong in a plain sentence, bad values and how many parts
+use it. A file source offers **Replace file…** (a new file through the same upload, with its progress and Stop on the
+card) and **Show in folder** (not on a phone); every source offers **Remove source**, apart at the end in the
+destructive tone. Remove never asks first: the source goes, the file goes to the trash, and a notice says "Removed
+Targets. Its file went to the trash." with **Undo** for 30 seconds (the clock stops while it is hovered or focused);
+Undo puts it back and moves focus to its card. A failed action says so on its own card and leaves the others alone.
+Escape closes the panel and focus goes back to Sources. No sources: "No sources yet. Add a CSV, TSV or JSON file and
+the agent can build charts from it." with Add file… as the one action.
+
+**Adding a file to an open page.** Add file… (in the panel, or in the empty page's "No data yet" screen, which now
+offers it as its one action) opens the file picker; or drag a file anywhere over the page: the page outlines itself
+and says "Drop to add this file as a source" ([drag](img/page-1400-light-data-drop-01-over.png)). Either
+opens the **import preview** in a dialog (a bottom sheet on the rail and the phone): how the file reads, then **Add**.
+Once it is in, the page reads again and a notice under the bar says "Added renewals.csv. Ask the agent to use it."
+with **Ask the agent**, which sends that to the page's chat ([added](img/rail-480-dark-data-drop-03-added.png)).
+
+**The import preview** ([page](img/page-1400-dark-data-new-03-preview.png),
+[rail 320](img/rail-320-light-data-new-03-preview.png)). The shared readers run on the file's first rows
+in the panel (up to 256 KB, cut on a whole row at 200 rows), so every change redraws at once: **Delimiter** (comma,
+semicolon, tab, pipe; not shown for JSON), **First row is the column names**, **Encoding**, **Decimal mark** and
+**Dates** (when the file has dates whose order is unclear). Each column has its type under its name (Text, Number,
+Money, Percent, Date, Date and time, Yes or no) and a pick is kept through other changes. The first 20 rows show in a
+table that scrolls in its own box, with a caption ("First 20 of 200 rows read for the preview.") and a list of things
+to check. When the reader can't tell whether the first row is names, it asks: "Header looks uncertain. Is the first
+row the column names?" with **Yes, column names** and **No, it is data**. A file the readers refuse shows their
+sentence instead of the table, and Add is off with the reason on hover. While it reads, the table's own shape is
+drawn in grey.
+
+**The upload.** Add (or Start) sends the file in chunks with a progress bar, a percent and **Stop**. Stop ends it at
+the next chunk, deletes what was sent and says "Stopped. Nothing was added." If the add fails, the line says what
+happened and that the file is still there, the button becomes **Try again**, and the file, the choices and the
+question are all kept.
+
+### States (adding)
+
+| Where | Loading | Empty | Error | Done |
+|---|---|---|---|---|
+| Import preview | The table's shape in grey; Add off ("Wait for the preview first") | n/a | The reader's sentence; Add off | The table; Add on |
+| Upload | Progress, percent, Stop | n/a | "Couldn't add sales.csv. … The file is still here, so you can try again." and Try again | The dialog closes; the notice offers the agent |
+| Sources panel | "Reading the sources…" | One sentence and Add file… | On the card: "Couldn't remove this source. …" | The card changes; Remove leaves an Undo notice |
+
+### Data read and written (adding)
+
+`POST /uploads` with `purpose: 'data-file'`, `PUT /uploads/:id/:index` per chunk and `DELETE /uploads/:id` on Stop;
+`POST /data/:slug/sources` (add, with the read options and column types the preview settled), `POST
+/data/:slug/sources/:dataset/replace`, `POST /data/:slug/sources/:dataset/remove` and `POST /data/:slug/sources/undo`;
+`GET /designs/:slug` for Show in folder. The add carries the page's definition hash so a page that changed meanwhile
+is refused rather than overwritten.
+
+### Wired and fake (adding)
+
+| Piece | Now |
+|---|---|
+| The import preview, upload, New data page sheet, Sources panel, drop on the page, the data ⋯ menu | Built (`src/ui/data/{import-preview,data-upload,data-new,sources-panel}.ts`, `src/ui/model/data-{import,sources}-model.ts`, `src/ui/styles/data.css`) |
+| The readers in the preview | Shared code (`src/shared/data/read/`), wired |
+| Uploads with `purpose: 'data-file'`, the source routes, `POST /artifacts` for `type: 'data'` | Typed in `src/shared/api.ts`; answered by the harness fake (`test/ui/visual/fake-data.ts`) until WP-D1d lands them in the service |
+| The type in the library | Registered in `src/ui/types/registry.ts`, still hidden (`shipped: false`); the harness turns it on with `?ship=data` |
+
+Checked by `test/ui/data/data-import-model.test.ts`, `test/ui/data/data-sources-model.test.ts`,
+`test/ui/data/data-import-hostile.test.ts` (hostile names, bidi marks, a 1 MB cell, formula-looking cells, 5,000
+columns, no markup written), the data menu tests in `test/ui/viewer-menu-model.test.ts`, and the visual scenario
+`test/ui/visual/scenarios/data-import.mjs` (the New flow at page 1400 and rail 320 and 480 in both themes, refusals
+and hostile files, Stop and a refused add, the Sources panel on page, rail and phone with Remove and Undo, a drop on
+an open page, reduced motion, and the preview's speed: a delimiter change on a 5 MB file redraws in about 10 ms at
+CPU x4, against a budget of 150 ms).

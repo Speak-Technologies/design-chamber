@@ -101,3 +101,46 @@ The numbers come from Design Chamber's own service (`src/service/data/engine.ts`
 - **Tracing.** Where a number comes from is worked out again with a record of the rows it read: the rows used out of
   the rows after filters, the first 500 of those rows, the columns, the filters and the formula as written. A running
   total traces every group up to its point, and a share every group.
+
+## Adding data (WP-D1e E2)
+
+What it does: a data page starts from a file, and an open page takes more files. The Data tile and New ▾ → Data open
+**New data page**; a file dropped on an open page, or Add file… in its Sources panel or empty screen, opens the import
+preview. The page's Sources panel lists, replaces and removes its sources. The screens are in
+[Data page](../pages/data-page.md#adding-data-and-the-sources-panel).
+
+### Rules it keeps
+
+- **One file at a time.** A drop or pick of several asks for one. CSV, TSV and JSON (`.txt` reads as CSV); XLSX is
+  refused with "XLSX files can't be added yet. Save it as CSV first, then add it." until it is read (PR 6); anything
+  else with "Design Chamber reads CSV, TSV and JSON files. Save it as CSV first, then add it." Files over 50 MB (JSON
+  over 20 MB) and empty files are refused before anything is sent.
+- **The preview is a guide; the service decides.** The panel runs the shared readers on the file's head (header plus
+  200 records, cut on a whole row, at most 256 KB; a JSON file is read whole). The service reads the whole file again
+  when it is added and its answer is the one that counts.
+- **What the preview settles is what is sent.** Add sends the read options the preview used (delimiter, header,
+  encoding, decimal mark, date order) and every column's type, picked or read.
+- **The upload is staged.** `POST /uploads` with `purpose: 'data-file'`, then 44,997-byte chunks read off the disk one
+  at a time (a 50 MB file is never held whole). Stop takes effect at the next chunk and deletes the staged upload; a
+  failure deletes it too. Nothing is added until the source route takes the upload.
+- **Start never makes two pages.** New data page sends the file first, then makes the page, then adds the file, then
+  asks the agent in a new linked chat. A later step that fails keeps the earlier ones: Try again goes on from there,
+  and a refused add sends the file again (a refused upload can't be reused).
+- **Remove is undone, not confirmed.** The file goes to the trash and Undo brings it back for 30 seconds
+  (`DATA_UNDO_MS`).
+- **Words from a file or the definition are text.** File names, source titles, reasons and summaries lose control and
+  bidi marks before they are shown or put in a sentence (`shownName`, `sourceTitleOf`); cells keep their characters
+  but each is isolated so a right-to-left mark stays in its cell; everything goes in as text, never markup.
+- **Computer only.** Show in folder, Copy path and (later) Download data are left off a phone.
+
+### Edge cases
+
+- **Header looks uncertain**: the preview asks, with two answers; the switch stays the way back.
+- **A file that isn't what its name says** (a CSV that is binary, JSON that doesn't parse): the reader's sentence
+  replaces the table, and Add stays off.
+- **The page changed while the dialog was open**: the add carries the page's definition hash, so the service refuses
+  it rather than writing over the agent; the dialog keeps the file for Try again.
+- **Paste**: rows pasted into the New data page sheet (outside the question box) become a file named for what they
+  look like (Pasted rows.csv, Pasted rows.tsv or Pasted rows.json).
+- **A hostile file**: markup in names and cells shows as written and never runs; 5,000 columns show the first 40 with
+  "+4,960 more" in the header row; a 1 MB cell is cut to the cell limit by the reader.

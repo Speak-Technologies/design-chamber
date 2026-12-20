@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import type { MenuEntry } from '../../src/ui/components/kit.ts';
-import { NARROW_RAIL_QUERY, viewerMenuEntries, withoutComputerOnly, type ViewerMenuInput } from '../../src/ui/model/viewer-menu.ts';
+import { dataViewerMenuEntries, NARROW_RAIL_QUERY, viewerMenuEntries, withoutComputerOnly, type ViewerMenuInput } from '../../src/ui/model/viewer-menu.ts';
 
 type Action = Extract<MenuEntry, { id: string }>;
 const find = (entries: readonly MenuEntry[], id: string): Action | undefined => entries.find((entry): entry is Action => 'id' in entry && entry.id === id);
@@ -197,5 +197,30 @@ describe('picture export in the rail (Phase 3 §14)', () => {
 
   test('the full-screen page never lists them here (its Export button has them)', () => {
     assert.deepEqual(shape({ pictures }), ['add-to-folder', 'reveal', 'path', 'rename', '-', 'delete']);
+  });
+});
+
+// ---------------------------------------------------------------- the data page's ⋯ menu (WP-D1e E2)
+
+describe('the data page menu', () => {
+  const ids = (entries: readonly MenuEntry[]): string[] => entries.map((entry) => ('id' in entry ? entry.id : '-'));
+
+  test('the full-screen page keeps only the page-level entries: its bar has Sources and Continue in chat', () => {
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: false, phone: false, sourcesInMenu: false })), ['reveal', 'path']);
+  });
+
+  test('the rail adds Continue in chat; Sources joins the menu only when the bar has no room for it', () => {
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: true, phone: false, sourcesInMenu: false })), ['chat', '-', 'reveal', 'path']);
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: true, phone: false, sourcesInMenu: true })), ['chat', 'sources', '-', 'reveal', 'path']);
+  });
+
+  test('a phone leaves out what acts on the computer, and the separator that leaves alone', () => {
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: true, phone: true, sourcesInMenu: true })), ['chat', 'sources']);
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: false, phone: true, sourcesInMenu: false })), []);
+  });
+
+  test('Show in folder and Download data are computer only', () => {
+    const entries: MenuEntry[] = [{ id: 'show-in-folder', label: 'Show in folder' }, { id: 'download-data', label: 'Download data' }, { id: 'sources', label: 'Sources' }];
+    assert.deepEqual(ids(withoutComputerOnly(entries)), ['sources']);
   });
 });

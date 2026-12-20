@@ -235,7 +235,7 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     if (target !== 'page') handle.showTarget(target);
   };
 
-  const newContext: NewContext = { host: app, onCreated: (slug) => openViewer(slug), onSystems: showSystems, onOpenSystem: (id) => actions.onOpenSystem?.(id) };
+  const newContext: NewContext = { host: app, surface: 'panel', onCreated: (slug) => openViewer(slug), onSystems: showSystems, onOpenSystem: (id) => actions.onOpenSystem?.(id) };
   const list = mountListView({
     actions,
     onOpen: openViewer,

@@ -1055,7 +1055,9 @@ export const createFakeBackend = (): FakeBackend => {
     },
   });
   Object.assign(anyHandlers, data.handlers);
-  anyHandlers['POST /designs/:slug/prompt'] = data.wrap('POST /designs/:slug/prompt', anyHandlers['POST /designs/:slug/prompt'] as Parameters<typeof data.wrap>[1]);
+  for (const key of ['POST /designs/:slug/prompt', 'GET /designs/:slug', 'POST /uploads', 'PUT /uploads/:id/:index', 'DELETE /uploads/:id', 'POST /artifacts'] as const) {
+    anyHandlers[key] = data.wrap(key, anyHandlers[key] as Parameters<typeof data.wrap>[1]);
+  }
 
   const call: FakeBackend['call'] = async (key, args) => {
     await new Promise((resolve) => setTimeout(resolve, 60 + Math.random() * 120));

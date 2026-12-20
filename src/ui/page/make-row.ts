@@ -2,7 +2,8 @@
 // then Something else. The row is one tab stop (roving tabindex): the arrow keys move between tiles, Home and End
 // jump to the ends, Enter or Space opens. It scrolls sideways at narrow widths, with a fade on the side that has
 // more, and never wraps. Hide folds it to its heading line and Show brings it back, remembered per surface
-// (`library-make-row:page`). The first-run empty state mounts its own copy with no Hide.
+// (`library-make-row:page`). The first-run empty state mounts its own copy with no Hide. A tile whose type starts from
+// a file (Data) also takes a dropped file: it lights up while a file is over it and opens its New flow with the file.
 
 import { createScope, h } from '../components/dom.ts';
 import { markIcon } from '../components/icons.ts';
@@ -12,9 +13,13 @@ import type { NewEntry } from '../model/new-model.ts';
 export const MAKE_ROW_STORAGE_KEY = 'library-make-row:page';
 const MAKE_ROW_TITLE = 'Make something new';
 
+/** The types whose New flow starts from a file, so their tile takes a drop. */
+const TAKES_A_FILE: ReadonlySet<string> = new Set(['data']);
+
 export type MakeRowOptions = {
   entries: readonly NewEntry[];
-  onPick: (id: NewEntry['id']) => void;
+  /** `prefill.file`: a file dropped on the tile. */
+  onPick: (id: NewEntry['id'], prefill?: { file: File }) => void;
   /** The library's row: Hide and Show, remembered. The empty state's copy has neither. */
   hideable: boolean;
 };
@@ -59,6 +64,27 @@ export const mountMakeRow = (options: MakeRowOptions): MakeRowHandle => {
       focusIndex = index;
       syncTabStops();
     });
+    if (TAKES_A_FILE.has(entry.id) && !entry.disabled) {
+      const carriesFiles = (event: DragEvent): boolean => [...(event.dataTransfer?.types ?? [])].includes('Files');
+      tile.addEventListener('dragenter', (event) => {
+        if (!carriesFiles(event)) return;
+        event.preventDefault();
+        tile.dataset.dropOver = 'true';
+      });
+      tile.addEventListener('dragover', (event) => {
+        if (!carriesFiles(event)) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+      });
+      tile.addEventListener('dragleave', () => delete tile.dataset.dropOver);
+      tile.addEventListener('drop', (event) => {
+        delete tile.dataset.dropOver;
+        const file = event.dataTransfer?.files[0];
+        if (!file) return;
+        event.preventDefault();
+        options.onPick(entry.id, { file });
+      });
+    }
     return tile;
   });
 

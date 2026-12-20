@@ -14,6 +14,7 @@ import type { Device } from '../model/device-model.ts';
 import { openNewSystemSheet } from '../systems/new-system-sheet.ts';
 import { mountDesignView } from '../wall/design-view.ts';
 import { whiteboardTypeView } from '../whiteboard/type-view.ts';
+import { dataTypeView } from '../data/type-view.ts';
 
 /** What a New flow needs from the surface that started it. */
 export type NewContext = {
@@ -25,10 +26,12 @@ export type NewContext = {
   onSystems: () => void;
   /** Open one system's page (a system the New design system sheet made). */
   onOpenSystem: (id: string) => void;
+  /** Where the flow was started: the full-screen page, or the rail (and the phone, as the rail). Absent reads as the page. */
+  surface?: 'page' | 'panel';
 };
 
-/** What a New flow starts with: today only a brief, from a later "describe it" field. */
-export type NewPrefill = { brief?: string };
+/** What a New flow starts with: a brief, from a later "describe it" field, or a file dropped on a type's tile (Data). */
+export type NewPrefill = { brief?: string; file?: File };
 
 export type ItemContext = {
   slug: string;
@@ -72,9 +75,10 @@ const views = new Map<ArtifactTypeId, TypeView>([
   ['system', { id: 'system', newFlow: (ctx) => openNewSystemSheet(ctx.host, { onMade: (result) => ctx.onOpenSystem(result.id) }), mount: null }],
   // Inert while the type is `shipped: false`: `typeViewOf` skips an unshipped type.
   ['whiteboard', whiteboardTypeView],
+  ['data', dataTypeView],
 ]);
 
-/** A later type's slice adds its view here (Data WP-D1e). */
+/** A view registered at run time (a test swapping a type's view). */
 export const registerTypeView = (view: TypeView): void => {
   views.set(view.id, view);
 };

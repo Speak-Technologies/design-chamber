@@ -1,0 +1,358 @@
+// Visual scenario for WP-D1e E2 (adding data): the New data page flow from the Data tile, the import preview, the
+// upload with its progress and Stop, a failed add that keeps the file, the Sources panel with Remove and Undo, and a
+// file dropped on an open data page. The type is turned on for this run (`?ship=data`); every route is the fake's
+// (fake-data.ts: `POST /uploads` with `purpose: 'data-file'`, its chunks and delete, the source routes and
+// `POST /artifacts`). Files are made in the guest (`new File`) and given to the file input or a drop event.
+//   new        page 1400 and rail 320 and 480, dark and light: drop zone, preview, a delimiter change, the question,
+//              Start; the new page opens with its source; the steps are three (a file, a question, Start)
+//   refusals   an XLSX file, two files at once, a file whose header is uncertain (the question and its answers),
+//              JSON, and hostile names and cells drawn as text
+//   stop       Stop during the upload frees the staged file and keeps the file; a refused add says so and Try again
+//              adds it
+//   sources    the panel on the page, the rail and the phone: rows, a source that needs a look, Remove with Undo
+//              (no confirm), Escape gives focus back, the empty panel's one action; Show in folder is not on the phone
+//   drop       a file dragged over an open data page lights it up; dropped, it is added and the page offers the agent
+//   motion     reduced motion: the drop layer and the skeleton do not move
+//   perf       a 5 MB file: the preview redraws within 150 ms of a delimiter change at CPU x4
+// DATA_IMPORT=<part> runs one part (development only).
+
+const DATA = 'window.frames[0].__dcFake.data';
+
+/** CSV text: a header and `n` rows of sales, with `sep` between fields. */
+const salesCsv = (n, sep = ',') => {
+  const lines = [['date', 'region', 'product', 'units', 'amount'].join(sep)];
+  const regions = ['EU', 'UK', 'US', 'APAC', 'LATAM'];
+  for (let i = 0; i < n; i += 1) {
+    const day = String((i % 28) + 1).padStart(2, '0');
+    lines.push([`2026-11-${day}`, regions[i % 5], `Item ${(i * 7) % 40}`, String((i * 13) % 90 + 1), ((i * 37.5) % 900 + 10).toFixed(2)].join(sep));
+  }
+  return `${lines.join('\n')}\n`;
+};
+
+export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }) => {
+  const only = process.env.DATA_IMPORT ?? '';
+  const part = (name) => only === '' || only === name;
+
+  const open = async ({ surface, width, height = 900, theme, label, device = null }) => {
+    const p = await openPage({ width, height, surface, theme, label, query: '&ship=data', storage: { 'library-view:page': 'tiles' }, ...(device ? { device } : {}) });
+    await p.host(`${DATA}.seed(); true`);
+    await p.waitFor('return !!doc.querySelector("[data-slug=\\"store-performance\\"]")', 'the data pages in the library');
+    return p;
+  };
+  /** Puts a file made in the guest into the file input inside `scope` and sends its change. */
+  const choose = (p, scope, name, text, type = 'text/csv') =>
+    p.guest(`
+      const input = doc.querySelector(${JSON.stringify(`${scope} input[type=file]`)});
+      const dt = new win.DataTransfer();
+      for (const [n, t] of ${JSON.stringify(Array.isArray(name) ? name.map((n, i) => [n, text[i]]) : [[name, text]])}) dt.items.add(new win.File([t], n, { type: ${JSON.stringify(type)} }));
+      input.files = dt.files;
+      input.dispatchEvent(new win.Event('change', { bubbles: true }));
+      return true`);
+  /** A drag of one file over `target`: enter, over, then (when `drop`) the drop. */
+  const drag = (p, target, name, text, { drop = true } = {}) =>
+    p.guest(`
+      const node = doc.querySelector(${JSON.stringify(target)});
+      const dt = new win.DataTransfer();
+      dt.items.add(new win.File([${JSON.stringify(text)}], ${JSON.stringify(name)}, { type: 'text/csv' }));
+      const fire = (type) => { const e = new win.DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }); node.dispatchEvent(e); return e.defaultPrevented; };
+      const took = fire('dragenter') && fire('dragover');
+      if (${drop}) fire('drop');
+      return took`);
+  const openNew = async (p, surface) => {
+    if (surface === 'page') await p.click('.dc-make-tile[data-type="data"]');
+    else {
+      await p.click('.oc-sdk-btn', { text: 'New' });
+      await p.click('.dc-popup [role="menuitem"]', { text: 'Data' });
+    }
+    await p.waitFor('return !!doc.querySelector(".dc-data-new-sheet .dc-data-drop")', 'the New data page sheet');
+    await sleep(250);
+  };
+  const previewReady = (p) => p.waitFor('return doc.querySelector(".dc-data-import")?.dataset.state === "ready" || doc.querySelector(".dc-data-import")?.dataset.state === "refused"', 'the preview');
+  const pick = async (p, scope, label, option) => {
+    await p.click(`${scope} .oc-sdk-trigger, ${scope} button`, { text: label });
+    await p.waitFor('return !!doc.querySelector(".oc-sdk-popup [role=option]")', `the ${label} options`);
+    await p.click('.oc-sdk-popup [role=option]', { text: option });
+  };
+  const noSideways = async (p, tag) => {
+    check(await p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1'), `${tag}: nothing scrolls sideways`);
+    check(await p.guest('const b = doc.querySelector(".dc-sheet .dc-sheet-body"); return !b || b.scrollWidth <= b.clientWidth + 1'), `${tag}: the sheet does not scroll sideways (the table scrolls in its own box)`);
+  };
+  const back = async (p) => {
+    await p.guest('doc.querySelector(".dc-data-bar button").click(); return true');
+    await p.waitFor('return !doc.querySelector(".dc-data-view")', 'the library again');
+    await sleep(200);
+  };
+  const openData = async (p, slug) => {
+    await p.click(`[data-slug="${slug}"] button`);
+    await p.waitFor('const v = doc.querySelector(".dc-data-view"); return !!v && v.dataset.phase !== "loading"', `the data view for ${slug}`);
+    await sleep(300);
+  };
+
+  // ------------------------------------------------------------ new: the Data tile, the preview, the question, Start
+  if (part('new')) {
+    for (const theme of ['dark', 'light']) {
+      for (const s of [
+        { name: 'page-1400', surface: 'page', width: 1400 },
+        { name: 'rail-320', surface: 'panel', width: 320 },
+        { name: 'rail-480', surface: 'panel', width: 480 },
+      ]) {
+        const tag = `${s.name}-${theme}-data-new`;
+        console.log(tag);
+        const p = await open({ surface: s.surface, width: s.width, theme, label: tag });
+        await openNew(p, s.surface);
+        check(straight(await p.guest('return doc.querySelector(".dc-data-new-sheet .dc-sheet-title").textContent')) === 'New data page', `${tag}: the sheet is New data page`);
+        check(await p.guest('return doc.activeElement?.textContent?.includes("Choose file")'), `${tag}: focus starts on Choose file`);
+        check(await p.guest('const b = [...doc.querySelectorAll(".dc-data-new-sheet .dc-sheet-foot button")].find((n) => n.textContent.trim() === "Start"); return !!b && b.disabled && /Add a file first/.test(b.title)'), `${tag}: Start says what is missing`);
+        check(straight(await p.guest('return doc.querySelector(".dc-data-drop-types").textContent')).includes('XLSX'), `${tag}: the drop zone says XLSX is not read yet`);
+        await p.shot(`${tag}-01-empty`);
+
+        // A drag lights the zone up; the drop takes the file.
+        check(await drag(p, '.dc-data-new-sheet .dc-sheet-panel', 'sales.csv', salesCsv(240), { drop: false }), `${tag}: the sheet takes a dragged file`);
+        check(await p.guest('return doc.querySelector(".dc-data-drop").dataset.over === "true"'), `${tag}: the drop zone lights up`);
+        await p.shot(`${tag}-02-drag-over`);
+        await drag(p, '.dc-data-new-sheet .dc-sheet-panel', 'sales.csv', salesCsv(240));
+        await previewReady(p);
+        check(await p.guest('return doc.querySelector(".dc-data-import").dataset.state === "ready"'), `${tag}: the preview read the file`);
+        check(await p.guest('return doc.querySelectorAll(".dc-data-import-table tbody tr").length === 20'), `${tag}: the preview shows the first 20 rows`);
+        check(straight(await p.guest('return doc.querySelector(".dc-data-file-name").textContent')) === 'sales.csv', `${tag}: the file row names the file`);
+        const types = await p.guest('return [...doc.querySelectorAll(".dc-data-import-type .oc-sdk-trigger, .dc-data-import-type button")].map((n) => n.textContent.trim())');
+        check(types.length >= 5 && types[0] === 'Date' && types[3] === 'Number', `${tag}: the columns read as their types (${types.join(', ')})`);
+        await noSideways(p, tag);
+        await p.shot(`${tag}-03-preview`);
+
+        // A delimiter change redraws at once: the five columns become one.
+        await pick(p, '.dc-data-import-controls', 'Comma', 'Semicolon');
+        await checkSoon(() => p.guest('return doc.querySelectorAll(".dc-data-import-table thead th").length === 1'), `${tag}: Semicolon reads one column`);
+        await pick(p, '.dc-data-import-controls', 'Semicolon', 'Comma');
+        await checkSoon(() => p.guest('return doc.querySelectorAll(".dc-data-import-table thead th").length === 5'), `${tag}: Comma reads five again`);
+
+        await p.type('.dc-data-question textarea', 'Which regions grew fastest?');
+        await p.host(`${DATA}.slowUploads(${s.name === 'page-1400' ? 500 : 0}); true`);
+        await p.click('.dc-data-new-sheet .dc-sheet-foot button', { text: 'Start' });
+        if (s.name === 'page-1400') {
+          await p.waitFor('const u = doc.querySelector(".dc-data-upload"); return !!u && !u.hidden', 'the progress line');
+          check(straight(await p.guest('return doc.querySelector(".dc-data-upload-text").textContent')).startsWith('Adding sales.csv'), `${tag}: the progress line names the file`);
+          await p.shot(`${tag}-04-adding`);
+          await p.host(`${DATA}.slowUploads(0); true`);
+        }
+        await p.waitFor('return !!doc.querySelector(".dc-data-view[data-slug=sales]")', 'the new data page', 15000);
+        await sleep(400);
+        const log = await p.host(`${DATA}.log()`);
+        const last = log.adds[log.adds.length - 1];
+        check(log.creates.at(-1)?.title === 'Sales' && log.creates.at(-1)?.brief === 'Which regions grew fastest?', `${tag}: the page is made with the question as its brief`);
+        check(last?.name === 'sales.csv' && last.columns.length === 5 && last.read?.delimiter === ',', `${tag}: the file is added with its columns and read options`);
+        check(log.uploads.at(-1)?.used === true && log.uploads.at(-1)?.deleted === false, `${tag}: the staged upload went into the page`);
+        check(await p.guest('const v = doc.querySelector(".dc-data-view"); return v.dataset.phase === "ready"'), `${tag}: the new page opens`);
+        await p.dismissToasts();
+        await p.shot(`${tag}-05-made`);
+        await p.close();
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ refusals and things to check
+  if (part('refusals')) {
+    for (const [surface, width, theme] of [['page', 1400, 'dark'], ['panel', 320, 'light']]) {
+      const tag = `${surface === 'page' ? 'page' : 'rail'}-${width}-${theme}-data-refusals`;
+      console.log(tag);
+      const p = await open({ surface, width, theme, label: tag });
+      await openNew(p, surface);
+
+      await choose(p, '.dc-data-new-sheet', 'budget.xlsx', 'PK');
+      await checkSoon(() => p.guest('const n = doc.querySelector(".dc-data-drop-problem"); return !n.hidden && /XLSX files can’t be added yet/.test(n.textContent)'), `${tag}: an XLSX file is refused in plain words`);
+      await choose(p, '.dc-data-new-sheet', ['a.csv', 'b.csv'], ['x\n1\n', 'y\n2\n']);
+      await checkSoon(() => p.guest('const n = doc.querySelector(".dc-data-drop-problem"); return !n.hidden && /one file/i.test(n.textContent)'), `${tag}: two files at once ask for one`);
+      await p.shot(`${tag}-01-refused`);
+
+      // No evidence for or against a header row: the question and its two answers.
+      await choose(p, '.dc-data-new-sheet', 'codes.csv', 'alpha,beta\ngamma,delta\nepsilon,zeta\n');
+      await previewReady(p);
+      check(await p.guest('const a = doc.querySelector(".dc-data-import-ask"); return !!a && !a.hidden && /Header looks uncertain/.test(a.textContent)'), `${tag}: an uncertain header asks`);
+      await p.shot(`${tag}-02-header-question`);
+      await p.click('.dc-data-import-ask button', { text: 'No, it is data' });
+      await checkSoon(() => p.guest('return doc.querySelectorAll(".dc-data-import-table tbody tr").length === 3'), `${tag}: No reads the first row as data`);
+
+      // Hostile names and cells: drawn as text, nothing runs, nothing spills.
+      const hostile = 'name,"<img src=x onerror=alert(1)>","‮gnp.exe"\n"<script>win.__pwned=1</script>",=HYPERLINK("http://x"),' + 'A'.repeat(4000) + '\n';
+      await choose(p, '.dc-data-new-sheet', '<b>evil</b>‮.csv', hostile);
+      await previewReady(p);
+      check(await p.guest('return !doc.querySelector(".dc-data-import img, .dc-data-import script, .dc-data-file b") && win.__pwned === undefined'), `${tag}: hostile names and cells stay text`);
+      check(await p.guest('return [...doc.querySelectorAll(".dc-data-import-name")].some((n) => n.textContent.includes("<img"))'), `${tag}: the hostile column name shows as written`);
+      await noSideways(p, tag);
+      await p.shot(`${tag}-03-hostile`);
+
+      await choose(p, '.dc-data-new-sheet', 'people.json', JSON.stringify([{ name: 'Ada', age: 36 }, { name: 'Grace', age: 45 }]), 'application/json');
+      await previewReady(p);
+      check(await p.guest('return doc.querySelector(".dc-data-import").dataset.state === "ready" && doc.querySelectorAll(".dc-data-import-table tbody tr").length === 2'), `${tag}: a JSON list of records reads as rows`);
+      check(await p.guest('return [...doc.querySelectorAll(".dc-data-import-controls > .dc-data-import-control")][0].hidden === true'), `${tag}: JSON has no delimiter to choose`);
+      await p.close();
+    }
+  }
+
+  // ------------------------------------------------------------ stop and a refused add
+  if (part('stop')) {
+    const tag = 'page-1400-dark-data-stop';
+    console.log(tag);
+    const p = await open({ surface: 'page', width: 1400, theme: 'dark', label: tag });
+    await openNew(p, 'page');
+    await choose(p, '.dc-data-new-sheet', 'orders.csv', salesCsv(6000));
+    await previewReady(p);
+    await p.host(`${DATA}.slowUploads(400); true`);
+    await p.click('.dc-data-new-sheet .dc-sheet-foot button', { text: 'Start' });
+    await p.waitFor('const u = doc.querySelector(".dc-data-upload"); return !!u && !u.hidden', 'the progress line');
+    check(await p.guest('return !!doc.querySelector(".dc-data-upload [role=progressbar], .dc-data-upload .oc-sdk-progress")'), `${tag}: the upload shows its progress`);
+    await p.click('.dc-data-upload button', { text: 'Stop' });
+    await checkSoon(() => p.guest('const f = doc.querySelector(".dc-data-upload-failure"); return !f.hidden && f.textContent === "Stopped. Nothing was added."'), `${tag}: Stop says nothing was added`);
+    const log = await p.host(`${DATA}.log()`);
+    check(log.uploads.at(-1)?.deleted === true && log.adds.length === 0 && log.creates.length === 0, `${tag}: the staged file is deleted and no page is made`);
+    check(await p.guest('return doc.querySelector(".dc-data-import").dataset.state === "ready" && doc.querySelector(".dc-data-file-name").textContent === "orders.csv"'), `${tag}: the file and its preview stay`);
+    await p.shot(`${tag}-01-stopped`);
+
+    // The add is refused: the page is made, the file stays, Try again adds it.
+    await p.host(`${DATA}.slowUploads(0); ${DATA}.failAdds(1, 'The file changed while it was read.'); true`);
+    await p.click('.dc-data-new-sheet .dc-sheet-foot button', { text: 'Start' });
+    await checkSoon(() => p.guest('const f = doc.querySelector(".dc-data-upload-failure"); return !f.hidden && /wasn’t added yet/.test(f.textContent)'), `${tag}: a refused add says the page was made but the file not added`);
+    check(await p.guest('return [...doc.querySelectorAll(".dc-data-new-sheet .dc-sheet-foot button")].some((b) => b.textContent.trim() === "Try again" && !b.disabled)'), `${tag}: Start becomes Try again`);
+    await p.shot(`${tag}-02-refused`);
+    await p.click('.dc-data-new-sheet .dc-sheet-foot button', { text: 'Try again' });
+    await p.waitFor('return !!doc.querySelector(".dc-data-view[data-slug=orders]")', 'the page after Try again', 15000);
+    const after = await p.host(`${DATA}.log()`);
+    check(after.creates.length === 1, `${tag}: Try again does not make a second page (${after.creates.length})`);
+    await p.close();
+  }
+
+  // ------------------------------------------------------------ the Sources panel
+  if (part('sources')) {
+    for (const s of [
+      { name: 'page-1400', surface: 'page', width: 1400, theme: 'dark' },
+      { name: 'page-1400', surface: 'page', width: 1400, theme: 'light' },
+      { name: 'rail-480', surface: 'panel', width: 480, theme: 'dark' },
+      { name: 'rail-320', surface: 'panel', width: 320, theme: 'light' },
+      { name: 'phone-390', surface: 'panel', width: PHONE.width, height: PHONE.height, theme: 'dark', device: PHONE.device },
+    ]) {
+      const tag = `${s.name}-${s.theme}-data-sources`;
+      console.log(tag);
+      const p = await open({ surface: s.surface, width: s.width, height: s.height ?? 900, theme: s.theme, label: tag, device: s.device ?? null });
+      await openData(p, 'store-performance');
+      const inMenu = s.name === 'rail-320';
+      const sourcesVisible = await p.guest('const b = doc.querySelector(".dc-data-sources-btn"); return !!b && b.getClientRects().length > 0');
+      check(sourcesVisible === !inMenu, `${tag}: the Sources button is ${inMenu ? 'in the ⋯ menu' : 'in the bar'}`);
+      if (inMenu) {
+        await p.click('.dc-data-bar [aria-label="More actions"]');
+        await p.click('.dc-popup [role="menuitem"]', { text: 'Sources' });
+      } else await p.click('.dc-data-sources-btn');
+      await p.waitFor('return doc.querySelectorAll(".dc-data-source").length === 3', 'the three sources');
+      const order = await p.guest('return [...doc.querySelectorAll(".dc-data-source")].map((n) => n.dataset.source)');
+      check(order.join() === 'targets,orders,by-region', `${tag}: a source that needs a look comes first (${order.join(', ')})`);
+      check(await p.guest('return /changed on disk/.test(doc.querySelector(".dc-data-source[data-source=targets] .dc-data-source-problem").textContent)'), `${tag}: the problem is a plain sentence on its row`);
+      const actions = await p.guest('return [...doc.querySelectorAll(".dc-data-source[data-source=orders] .dc-data-source-actions button")].map((b) => b.textContent.trim())');
+      check(actions.includes('Replace file…') && actions.includes('Remove source') && actions.includes('Show in folder') === !s.device, `${tag}: a file source offers ${actions.join(', ')}`);
+      if (s.device) check(await p.guest('return [...doc.querySelectorAll(".dc-data-source button")].every((b) => b.getBoundingClientRect().height >= 44)'), `${tag}: a finger gets 44 px on every row action`);
+      await noSideways(p, tag);
+      await p.shot(`${tag}-01-panel`);
+
+      // Remove, no confirm; the notice offers Undo; Undo brings it back and focus goes to its row.
+      await p.click('.dc-data-source[data-source="targets"] button', { text: 'Remove source' });
+      await checkSoon(() => p.guest('return !doc.querySelector(".dc-data-source[data-source=targets]") && !doc.querySelector(".dc-dialog, [role=alertdialog]")'), `${tag}: Remove takes it off with no confirm`);
+      check(straight(await p.guest('return doc.querySelector(".dc-data-sources-sheet").textContent')).includes('Removed Targets. Its file went to the trash.'), `${tag}: the notice says what happened`);
+      await p.shot(`${tag}-02-removed`);
+      await p.click('.dc-data-sources-sheet button', { text: 'Undo' });
+      await checkSoon(() => p.guest('return !!doc.querySelector(".dc-data-source[data-source=targets]")'), `${tag}: Undo puts it back`);
+      await checkSoon(() => p.guest('return doc.activeElement?.dataset?.source === "targets"'), `${tag}: focus goes to the source that came back`);
+
+      // Escape closes the panel and gives focus back.
+      await p.key('Escape', { focus: '.dc-data-source[data-source="targets"]' });
+      await checkSoon(() => p.guest('return !doc.querySelector(".dc-data-sources-sheet")'), `${tag}: Escape closes the panel`);
+      if (!inMenu) await checkSoon(() => p.guest('return doc.activeElement?.classList.contains("dc-data-sources-btn")'), `${tag}: focus is back on Sources`);
+      await back(p);
+
+      if (s.name !== 'phone-390') {
+        await openData(p, 'quarterly-review');
+        check(await p.guest('return [...doc.querySelectorAll(".dc-data-screen button")].map((b) => b.textContent.trim()).join() === "Add file…"'), `${tag}: a page with no sources offers Add file…`);
+        if (inMenu) {
+          await p.click('.dc-data-bar [aria-label="More actions"]');
+          await p.click('.dc-popup [role="menuitem"]', { text: 'Sources' });
+        } else await p.click('.dc-data-sources-btn');
+        await p.waitFor('return !!doc.querySelector(".dc-data-sources-empty:not([hidden])")', 'the empty panel');
+        check(await p.guest('return doc.querySelectorAll(".dc-data-sources-sheet .dc-sheet-body button").length === 1'), `${tag}: the empty panel has one action`);
+        await p.shot(`${tag}-03-empty`);
+      }
+      await p.close();
+    }
+  }
+
+  // ------------------------------------------------------------ a file dropped on an open data page
+  if (part('drop')) {
+    for (const [surface, width, theme] of [['page', 1400, 'light'], ['panel', 480, 'dark']]) {
+      const tag = `${surface === 'page' ? 'page' : 'rail'}-${width}-${theme}-data-drop`;
+      console.log(tag);
+      const p = await open({ surface, width, theme, label: tag });
+      await openData(p, 'churn-analysis');
+      await drag(p, '.dc-data-view', 'renewals.csv', salesCsv(80), { drop: false });
+      check(await p.guest('return !doc.querySelector(".dc-data-dropcover").hidden'), `${tag}: the page says it will take the file`);
+      await p.shot(`${tag}-01-over`);
+      await drag(p, '.dc-data-view', 'renewals.csv', salesCsv(80));
+      await p.waitFor('return !!doc.querySelector(".dc-data-import-sheet .dc-data-import")', 'the import preview');
+      check(await p.guest('return doc.querySelector(".dc-data-dropcover").hidden'), `${tag}: the drop layer goes`);
+      await previewReady(p);
+      await p.shot(`${tag}-02-preview`);
+      await p.click('.dc-data-import-sheet .dc-sheet-foot button', { text: 'Add' });
+      await checkSoon(() => p.guest('return !doc.querySelector(".dc-data-import-sheet") && /Added renewals.csv. Ask the agent to use it./.test(doc.querySelector(".dc-data-notice")?.textContent ?? "")'), `${tag}: the page says the file was added and offers the agent`);
+      check(await p.guest('return [...doc.querySelectorAll(".dc-data-notice button")].some((b) => b.textContent.trim() === "Ask the agent")'), `${tag}: the notice's action is Ask the agent`);
+      await p.dismissToasts();
+      await p.shot(`${tag}-03-added`);
+      await p.close();
+    }
+  }
+
+  // ------------------------------------------------------------ reduced motion
+  if (part('motion')) {
+    const tag = 'page-1400-dark-data-import-reduced-motion';
+    console.log(tag);
+    const p = await open({ surface: 'page', width: 1400, theme: 'dark', label: tag });
+    await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await openData(p, 'churn-analysis');
+    await drag(p, '.dc-data-view', 'renewals.csv', salesCsv(10), { drop: false });
+    check(await p.guest('return getComputedStyle(doc.querySelector(".dc-data-dropcover")).animationName === "none"'), `${tag}: the drop layer does not fade`);
+    await p.close();
+  }
+
+  // ------------------------------------------------------------ perf: a 5 MB file's preview at CPU x4
+  if (part('perf')) {
+    const tag = 'page-1400-dark-data-import-perf';
+    console.log(tag);
+    const p = await open({ surface: 'page', width: 1400, theme: 'dark', label: tag });
+    await openNew(p, 'page');
+    // About 5 MB: built in the guest so the text never crosses the DevTools pipe.
+    await p.guest(`
+      const head = 'date,region,product,units,amount,customer,channel,notes\\n';
+      const row = (i) => '2026-11-' + String(i % 28 + 1).padStart(2, '0') + ',EU,Item ' + (i % 40) + ',' + (i % 90 + 1) + ',' + (i * 37.5 % 900 + 10).toFixed(2) + ',Customer ' + (i % 500) + ',Online,"A note, with a comma"\\n';
+      const parts = [head];
+      let size = head.length;
+      for (let i = 0; size < 5 * 1024 * 1024; i += 1) { const r = row(i); parts.push(r); size += r.length; }
+      const input = doc.querySelector('.dc-data-new-sheet input[type=file]');
+      const dt = new win.DataTransfer();
+      dt.items.add(new win.File(parts, 'big.csv', { type: 'text/csv' }));
+      input.files = dt.files;
+      input.dispatchEvent(new win.Event('change', { bubbles: true }));
+      return true`);
+    await previewReady(p);
+    const times = [];
+    for (const [from, to] of [['Comma', 'Semicolon'], ['Semicolon', 'Comma'], ['Comma', 'Tab'], ['Tab', 'Comma']]) {
+      await p.guest('win.performance.clearMarks(); return true');
+      await p.click('.dc-data-import-controls .oc-sdk-trigger, .dc-data-import-controls button', { text: from });
+      await p.waitFor('return !!doc.querySelector(".oc-sdk-popup [role=option]")', 'the delimiter options');
+      await p.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+      await p.click('.oc-sdk-popup [role=option]', { text: to });
+      await p.waitFor('return win.performance.getEntriesByName("dc-import-drawn").length > 0', 'the redraw');
+      await p.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+      const ms = await p.guest('const a = win.performance.getEntriesByName("dc-import-change")[0]; const b = win.performance.getEntriesByName("dc-import-drawn")[0]; return a && b ? b.startTime - a.startTime : null');
+      if (typeof ms === 'number') times.push(ms);
+    }
+    console.log(`  preview redraw at CPU x4: ${times.map((t) => Math.round(t)).join(', ')} ms`);
+    const best = Math.min(...times);
+    const median = [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)];
+    check(times.length === 4 && median <= 150, `${tag}: a delimiter change redraws within 150 ms at CPU x4 (median ${Math.round(median)} ms, best ${Math.round(best)} ms)`);
+    await p.close();
+  }
+};
