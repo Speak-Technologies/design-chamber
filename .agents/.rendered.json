@@ -1,7 +1,6 @@
 {
   "note": "Written by render-team.cjs. Files this skill rendered; verify-team.cjs checks only these.",
   "files": [
-    ".agents/rules/claude-agent-protocol.md",
     ".claude/agents/architect.md",
     ".claude/agents/backend-developer.md",
     ".claude/agents/browser-tester.md",
