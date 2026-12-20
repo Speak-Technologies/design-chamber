@@ -237,12 +237,7 @@ export type DataCommentAnchor = {
 };
 
 /**
- * One part's computed result, by kind (`PartResult.data`). The spec names the five shapes without their fields;
- * WP-D1b (engine) and WP-D1c (scene) settle them, so until then each is its discriminant over an open record.
+ * One part's computed result, by kind (`PartResult.data`), settled by WP-D1b in `result.ts`: the number, chart, donut
+ * and table shapes are the scene's input shapes (`scene/types.ts`), so `data` goes to `layoutPart` as it is.
  */
-export type NumberResult = { kind: 'number'; [field: string]: unknown };
-export type SeriesResult = { kind: 'series'; [field: string]: unknown };
-export type DonutResult = { kind: 'donut'; [field: string]: unknown };
-export type TableResult = { kind: 'table'; [field: string]: unknown };
-export type TextResult = { kind: 'text'; [field: string]: unknown };
-export type PartResultData = NumberResult | SeriesResult | DonutResult | TableResult | TextResult;
+export type { NumberResult, PartResultData, SeriesResult, DonutResult, TableResult, TextNode, TextResult } from './result.ts';

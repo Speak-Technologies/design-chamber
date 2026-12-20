@@ -41,11 +41,21 @@ const DEFINITION = {
 };
 
 const ok = (part: string, extra: Partial<PartResult> = {}): PartResult => ({ part, state: 'ok', message: null, asOf: ASOF, stale: false, data: null, ...extra });
+/** A table result of `count` one-cell rows (the shape WP-D1b settled in result.ts). */
+const tableRows = (count: number): PartResult['data'] => ({
+  kind: 'table',
+  part: 'top',
+  title: 'Top',
+  dataset: 'orders',
+  editable: false,
+  columns: [{ name: 'x', format: { type: 'text' } }],
+  rows: Array.from({ length: count }, (_, n) => ({ id: `#${n}`, cells: ['x'] })),
+});
 const RESULTS: PartResult[] = [
   ok('revenue'),
   ok('orders-count'),
   ok('by-week', { stale: true }),
-  ok('top', { data: { kind: 'table', rows: Array.from({ length: 4 }, () => ['x']) } }),
+  ok('top', { data: tableRows(4) }),
   ok('intro'),
 ];
 
@@ -190,7 +200,7 @@ describe('the grid at each surface', () => {
     const plan = planDataView(input({ width: 320 }));
     assert.ok(part(plan, 'orders-count').box.height > part(plan, 'revenue').box.height);
     const few = part(plan, 'top').box.height;
-    const many = part(planDataView(input({ width: 320, results: RESULTS.map((r) => (r.part === 'top' ? ok('top', { data: { kind: 'table', rows: Array.from({ length: 40 }, () => ['x']) } }) : r)) })), 'top').box.height;
+    const many = part(planDataView(input({ width: 320, results: RESULTS.map((r) => (r.part === 'top' ? ok('top', { data: tableRows(40) }) : r)) })), 'top').box.height;
     assert.ok(many > few);
     const longText = { ...DEFINITION, parts: DEFINITION.parts.map((entry) => (entry.id === 'intro' ? { ...entry, text: 'word '.repeat(300) } : entry)) };
     assert.ok(part(planDataView(input({ width: 320, definition: longText })), 'intro').box.height > part(plan, 'intro').box.height);
