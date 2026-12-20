@@ -39,6 +39,9 @@ const quoted = (text: string, max: number): string => `"${safe(text, max)}"`;
 
 const foldLine = (count: number): string => `- and ${count} earlier hand edit${count === 1 ? '' : 's'}`;
 
+/** Titles a reorder line names; a canvas of 120 screens would not fit one line even with every title clipped to an ellipsis. */
+const REORDER_TITLES_SHOWN = 30;
+
 /**
  * One ledger line, rendered with every quote at `quoteMax` characters. The caller shrinks that
  * cap until the line fits `HAND_EDIT_LINE_MAX`, so a long order or tweak list clips its quotes
@@ -55,7 +58,7 @@ const lineOf = (entry: HandEdit, quoteMax: number): string => {
     case 'reorder':
       return `- Moved ${bare(entry.moved)} ${entry.above === null ? 'to the end' : `above ${bare(entry.above)}`} (design.json screens)`;
     case 'reorder-many':
-      return `- Reordered the screens: ${entry.order.map(bare).join(', ')}`;
+      return `- Reordered the screens: ${entry.order.slice(0, REORDER_TITLES_SHOWN).map(bare).join(', ')}${entry.order.length > REORDER_TITLES_SHOWN ? ` and ${entry.order.length - REORDER_TITLES_SHOWN} more` : ''}`;
     case 'duplicate':
       return `- Duplicated ${bare(entry.screen)} as ${bare(entry.copy)} (${safe(entry.file, HAND_EDIT_QUOTE_MAX)})`;
     case 'trash':

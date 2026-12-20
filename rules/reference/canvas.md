@@ -43,7 +43,7 @@ A minimal design.json, a two-step flow:
 }
 ```
 
-Limits: 40 screens, 8 viewports, 12 tweaks, 20 screens in a row or flow, names up to 40 characters. Design Chamber writes `.chamber/`, `.versions/`, `.thumb.png`, `handoff/` and `.trash/`; never write there.
+Limits: 120 screens, 8 viewports, 12 tweaks, 20 screens in a row or flow, names up to 40 characters. Design Chamber writes `.chamber/`, `.versions/`, `.thumb.png`, `handoff/` and `.trash/`; never write there.
 
 ## Write order
 

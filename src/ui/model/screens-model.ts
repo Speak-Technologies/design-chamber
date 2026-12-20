@@ -70,7 +70,7 @@ export type ScreenMenuInput = ScreenGate & {
   part?: 'whole' | 'flow' | 'step' | 'row' | 'member';
   /**
    * Why Duplicate is off because the screen's flow or row is full (`flowCapReason`, `rowCapReason`), or null/absent. The
-   * 40-screen cap wins over it.
+   * screen cap wins over it.
    */
   groupCap?: string | null;
 };

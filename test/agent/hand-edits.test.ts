@@ -122,6 +122,13 @@ describe('hand-edit block: quotes are data', () => {
     assert.ok(!line.includes('x'.repeat(HAND_EDIT_QUOTE_MAX)), 'never the whole over-cap quote');
   });
 
+  test('a reorder of a full canvas names the first screens and counts the rest', () => {
+    const order = Array.from({ length: SCREENS_MAX }, (_, i) => `S${i}`);
+    const block = buildHandEditsBlock([mk(1, { kind: 'reorder-many', order })], 0);
+    const line = (block?.text ?? '').split('\n').find((one) => one.startsWith('- Reordered')) ?? '';
+    assert.match(line, /^- Reordered the screens: S0, S1, .*S29 and 90 more$/);
+  });
+
   test('every line stays within the line cap, whatever the ledger holds', () => {
     const entries: HandEdit[] = [
       mk(1, { kind: 'reorder-many', order: Array.from({ length: SCREENS_MAX }, (_, i) => `Screen ${i} ${'t'.repeat(80)}`) }),

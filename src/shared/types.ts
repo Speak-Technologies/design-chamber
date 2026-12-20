@@ -326,7 +326,7 @@ export type HandEdit = HandEditBase & (
   | { kind: 'text'; file: string; screen: string | null; before: string; after: string }
   | { kind: 'tweaks'; changes: { label: string; before: string; after: string }[] }
   | { kind: 'reorder'; moved: string; above: string | null }      // exactly one screen moved
-  | { kind: 'reorder-many'; order: string[] }                     // several moved at once (≤ 40 titles)
+  | { kind: 'reorder-many'; order: string[] }                     // several moved at once (≤ `SCREENS_MAX` titles)
   | { kind: 'duplicate'; screen: string; copy: string; file: string }
   | { kind: 'trash'; screen: string; file: string }
   | { kind: 'keep'; screen: string; letter: DirectionLetter | null; name: string | null }

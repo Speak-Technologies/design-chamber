@@ -67,8 +67,9 @@ test('refusals, first that applies: nothing written, no browser, too many, too l
   assert.equal(planExport(base(design, { exists: () => false, browser: 'missing' })).response.refusal?.reason, 'no-screens');
   assert.equal(planExport(base(design, { browser: 'missing' })).response.refusal?.message, NO_BROWSER_SENTENCE);
 
-  // 40 screens × 8 sizes is exactly the cap, so a design.json the parser accepts never passes it; the
-  // planner still refuses one built past it (41 screens, bypassing the parser).
+  // 40 screens × 8 sizes is exactly the cap. A canvas can hold 120 screens now, so a wall of more than 40
+  // is refused with the sentence (the wall scope of Phase 4 PR 5 keeps a job inside one wall); the
+  // planner refuses one past it (41 screens).
   const sizes = Array.from({ length: 8 }, (_, i) => ({ id: `v${i}`, label: `V${i}`, width: 320, height: 200 }));
   const capped = canvas(Array.from({ length: 40 }, (_, i) => ({ id: `s${i}`, title: `S${i}` })), sizes);
   assert.equal(planExport(base(capped)).response.refusal, null);

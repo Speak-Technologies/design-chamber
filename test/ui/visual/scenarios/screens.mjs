@@ -303,14 +303,14 @@ export const run = async (helpers) => {
     }
 
     // 10. the cap: no "+ Screen" board, and the foot note says why Duplicate and Try 3 directions are off
-    await p.guest(`win.__dcFake.padScreens(${q(SLUG)}, 40)`);
+    await p.guest(`win.__dcFake.padScreens(${q(SLUG)}, 120)`);
     await p.settle(700);
-    check(!(await visible('.dc-ghost-add')), `${tag}: at 40 screens the "+ Screen" board is gone`);
-    // 40 screens do not fit the stage at the lowest zoom: take the one nearest the middle of what is shown.
+    check(!(await visible('.dc-ghost-add')), `${tag}: at 120 screens the "+ Screen" board is gone`);
+    // 120 screens do not fit the stage at the lowest zoom: take the one nearest the middle of what is shown.
     const middle = await p.guest(`const w = doc.querySelector('.dc-wall').getBoundingClientRect(); const c = (w.top + w.bottom) / 2; const ids = [...doc.querySelectorAll('.dc-board[data-board$="@laptop"]')].map((n) => [Math.abs(n.getBoundingClientRect().top - c), n.dataset.board.split('@')[0]]).sort((a, b) => a[0] - b[0]); return ids[0][1]`);
     const middleTitle = middle.replace(/^extra-(\d+)$/, 'Extra $1').replace(/^./, (c) => c.toUpperCase());
     await openMenuFor(middleTitle);
-    check((await text('.dc-menu-note[data-kind="foot"]')) === 'A canvas holds up to 40 screens.', `${tag}: the foot note says "A canvas holds up to 40 screens."`);
+    check((await text('.dc-menu-note[data-kind="foot"]')) === 'A canvas holds up to 120 screens.', `${tag}: the foot note says "A canvas holds up to 120 screens."`);
     check(await p.guest(`const row = doc.querySelector('${MENU} [role=menuitem][id$="-duplicate"]'); const foot = doc.querySelector('.dc-menu-note[data-kind="foot"]'); return row.disabled && row.getAttribute('aria-describedby') === foot.id`), `${tag}: Duplicate is off and names the foot note`);
     check(await p.guest(`const row = doc.querySelector('${MENU} [role=menuitem][id$="-directions"]'); return row.disabled && !row.querySelector('.dc-menu-reason')`), `${tag}: so is Try 3 directions, with no reason of its own`);
     check((await p.guest(`return doc.querySelectorAll('${MENU} .dc-menu-reason').length`)) === 0, `${tag}: the cap is said once, in the foot note, not in each option`);

@@ -14,7 +14,7 @@ import {
   rowProblemSentence,
   type NormalizeOptions,
 } from '../../src/shared/design-json.ts';
-import { FLOW_NAME_MAX, FLOW_STEPS_MAX, ROW_COLUMNS_MAX, ROW_SCREENS_MAX, ROW_SCREENS_MIN } from '../../src/shared/limits.ts';
+import { FLOW_NAME_MAX, FLOW_STEPS_MAX, ROW_COLUMNS_MAX, ROW_SCREENS_MAX, ROW_SCREENS_MIN, SCREENS_MAX } from '../../src/shared/limits.ts';
 import type { DesignWarning, JsonObject, JsonValue, RowProblem, Screen, Viewport } from '../../src/shared/types.ts';
 
 const OPTS: NormalizeOptions = { fallbackTitle: 'shop', fallbackTime: '2026-01-01T00:00:00.000Z' };
@@ -162,9 +162,9 @@ describe('normalizeDesign: valid rows', () => {
     assert.deepEqual(keys(design.screens), ['home', null, null, 'home']);
   });
 
-  test('a screen past the 40-screen cut never counts as a member', () => {
+  test('a screen past the screen cap never counts as a member', () => {
     const screens: JsonValue[] = [member('s1', 'Home')];
-    for (let i = 2; i <= 40; i += 1) screens.push(plain(`p${i}`));
+    for (let i = 2; i <= SCREENS_MAX; i += 1) screens.push(plain(`p${i}`));
     screens.push(member('late', 'Home'));
     const { design, warnings } = run(screens);
     assert.deepEqual(codes(warnings), ['too-many-screens', 'row-single-screen']);

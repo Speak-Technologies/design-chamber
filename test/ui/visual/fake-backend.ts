@@ -7,7 +7,7 @@ import { FLOW_STEPS_MAX, ROW_SCREENS_MAX, SCREENS_MAX, STATUS_ROWS_MAX } from '.
 import { chipUrlOf } from '../../../src/shared/agent/chip.ts';
 import { mentionUrlOf } from '../../../src/shared/agent/mention.ts';
 import { rowMarkGroups } from '../../../src/shared/design-json.ts';
-import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, ROW_CAP_MESSAGE, rowGroupRows, SCREEN_LIST_STALE_MESSAGE } from '../../../src/shared/screen-ops.ts';
+import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, ROW_CAP_MESSAGE, rowGroupRows, SCREEN_LIST_STALE_MESSAGE, SCREENS_CAP_MESSAGE } from '../../../src/shared/screen-ops.ts';
 import type {
   ChangeEvent,
   Comment,
@@ -564,7 +564,7 @@ export const createFakeBackend = (): FakeBackend => {
       const rowName = (id: string): string => groupNameOf.get(id) ?? titleOf(id);
       label = move === null ? 'Screens reordered' : move.above === null ? `Moved ${rowName(move.moved)} to the end` : `Moved ${rowName(move.moved)} above ${rowName(move.above)}`;
     } else if (request.op === 'duplicate') {
-      if (rec.design.screens.length >= SCREENS_MAX) throw new ServiceError('invalid', 'A canvas holds up to 40 screens.');
+      if (rec.design.screens.length >= SCREENS_MAX) throw new ServiceError('invalid', SCREENS_CAP_MESSAGE);
       const copyId = freeCopyId(request.id, new Set(ids));
       const index = ids.indexOf(request.id);
       if (copyId === null || index < 0) throw new ServiceError('invalid', 'That screen cannot be copied.');

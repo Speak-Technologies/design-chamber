@@ -65,7 +65,7 @@ const MAX_BYTES_OF_GROUP: Readonly<Record<AssetGroup, number>> = {
 const TOO_LARGE_OF_GROUP: Readonly<Record<AssetGroup, string>> = {
   font: 'Fonts can be up to 5 MB.',
   image: 'Pictures can be up to 10 MB.',
-  document: 'Documents can be up to 20 MB.',
+  document: 'Documents can be up to 32 MB.',
 };
 
 // ---- content checks ----
@@ -404,8 +404,8 @@ const writeOne = async (env: AddEnv, name: string, kind: UploadKind | null, byte
   // Never asked for: `kind` is an upload kind, and a type's own kind is never `icon`.
   if (check.kind === 'icon') return { reason: notAType(name) };
   if (env.totals.files >= SYSTEM_FILES_MAX) return { reason: `This design system already holds ${SYSTEM_FILES_MAX} files.` };
-  if (env.totals.bytes >= SYSTEM_BYTES_MAX) return { reason: 'This design system already holds 100 MB of files.' };
-  if (env.totals.bytes + bytes.length > SYSTEM_BYTES_MAX) return { reason: `${displayName(name)} would take this design system over 100 MB of files.` };
+  if (env.totals.bytes >= SYSTEM_BYTES_MAX) return { reason: 'This design system already holds 256 MB of files.' };
+  if (env.totals.bytes + bytes.length > SYSTEM_BYTES_MAX) return { reason: `${displayName(name)} would take this design system over 256 MB of files.` };
 
   // A picture sent as a source is a reference; a picture with no kind (a brand folder) is a logo or a reference by its look.
   const placed: UploadKind = check.group !== 'image' ? check.kind : kind === 'source' ? 'reference' : kind === null ? pictureRoleOf(name, bytes) : check.kind;

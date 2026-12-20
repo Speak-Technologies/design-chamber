@@ -1,6 +1,6 @@
 // The visual harness's fake service mirrors the real screen ops on row groups (row-marks technical
 // design §4.2): a member's copy joins its row right after it, a plain screen's copy does not, the
-// 12-member cap refuses with the service's sentence (paused rows count, the 40-screen sentence
+// 12-member cap refuses with the service's sentence (paused rows count, the screen-cap sentence
 // wins), and a moved row is named as the row, beside a flow.
 
 import assert from 'node:assert/strict';
@@ -60,7 +60,7 @@ test('fake duplicate: at the cap (20 members) the row cap sentence, nothing chan
   await assert.rejects(duplicate(paused.client, 'h2'), (error: unknown) => error instanceof Error && error.message === ROW_CAP_MESSAGE);
 });
 
-test('fake duplicate: at 40 screens the screen cap sentence wins over the row cap', async () => {
+test('fake duplicate: at the screen cap (SCREENS_MAX) the screen cap sentence wins over the row cap', async () => {
   const filler = Array.from({ length: SCREENS_MAX - ROW_SCREENS_MAX }, (_, n) => titled(`s${n}`));
   const { client } = rigWith([...Array.from({ length: ROW_SCREENS_MAX }, (_, n) => member(`h${n + 1}`)), ...filler]);
   await assert.rejects(duplicate(client, 'h1'), (error: unknown) => error instanceof Error && error.message === SCREENS_CAP_MESSAGE);
