@@ -70,6 +70,13 @@ made after the message was built are kept for the next one.
   element anchor. The board read (`GET /whiteboards/:slug/board`) answers the board's comments; every write sends a
   `comments` change, so every open view updates. **Send** uses the board's own chat link. A board made by a newer
   Design Chamber answers "made with a newer Design Chamber" before anything is read or written.
+- **What a comment write keeps.** The comment state is read up to 1 MB, so it is never saved larger: a board takes
+  500 comments, and a comment or edit that would take the file past 1 MB is refused with "This whiteboard’s comments
+  are too long to save. Shorten or delete some." and nothing is written. Each write (a comment, or a chat link) changes
+  only what it is for: comments and keys in the file that this build doesn't know are written back as they were read.
+  A state file this build can't read at all (too large, a newer version, not JSON, a link) is never written over: the
+  board shows no comments, and a comment or chat link answers "Design Chamber can’t read this whiteboard’s saved
+  comments and chat link, so it left them as they are."
 - **Continue in chat** sends a short resume message and changes nothing.
 - The **chip** on a new board carries the `/board` instructions; its link is a plain https link,
   never a path on disk.
@@ -176,7 +183,7 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
 ## What the user sees when a board can't open
 | The file | What is shown | Way forward |
 |---|---|---|
-| Not written yet | "The agent hasn't written this board yet." | Opens by itself when the agent writes it |
+| Not written yet | "The agent hasn’t written this board yet." | Opens by itself when the agent writes it |
 | Breaks the rules | The reason and the line. If the board was open, the last good board stays on show, read only, with unsaved changes kept | Ask the agent to fix; Restore the last good version; opens by itself when fixed |
 | Half written | Nothing changes for 1.5 seconds after the last write, so a file the agent is still writing never flashes as broken | None needed |
 | From a newer build | The board, read only | Update Design Chamber |
@@ -250,7 +257,3 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   board still pans and zooms at about 60 frames a second on a slow machine (frame p95 16.8 ms at CPU x4).
 - **The library shows the board's picture** (`.chamber/thumb.png` through the thumbnail route) on the tile, the list
   row and the rail row once the type is shipped; a board with no picture yet keeps its mark.
-
-## Not yet
-- **A new chat from a board's message box** can't record its link yet: the service answers a board's
-  `PATCH /designs/:slug` with 409. The message still goes to the new chat.

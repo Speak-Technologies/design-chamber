@@ -9,6 +9,10 @@
 //   - let the route treat a board like a design (skip the item branch) → "add, edit, mark sent, delete"
 //   - drop the comments capability check in the artifact store    → "another type without an anchor reader"
 //   - write the state without `writeArtifactState`'s .chamber check → "a .chamber that is a link"
+//   - raise `COMMENTS_MAX` in the store's `addComment`              → "the 501st comment"
+//   - drop the byte cap in the store's `saveState`                  → "comments that would pass the state file's size"
+//   - drop the unusable-state refusal (comments, patch, reconcile)  → "a state file this build can't read"
+//   - write the parsed view instead of the raw file's entries       → "what this build can't read is kept"
 
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
@@ -19,9 +23,10 @@ import { test, type TestContext } from 'node:test';
 
 import type { BoardReadResponse } from '../../../src/shared/api.ts';
 import type { TypedComment } from '../../../src/shared/artifact-types.ts';
-import { ANCHOR_TEXT_MAX, COMMENT_BODY_MAX } from '../../../src/shared/limits.ts';
+import { ANCHOR_TEXT_MAX, ARTIFACT_STATE_MAX_BYTES, COMMENT_BODY_MAX, COMMENTS_MAX } from '../../../src/shared/limits.ts';
 import { formatItemText, readOneItem } from '../../../src/service/agent-read.ts';
 import { NEWER_TYPE_MESSAGE } from '../../../src/service/artifacts/registry.ts';
+import { ensureArtifactStore } from '../../../src/service/artifacts/store.ts';
 import { createRouter, createServiceServer, listenLoopback } from '../../../src/service/http.ts';
 import { registerCommentsRoutes } from '../../../src/service/routes/comments.ts';
 import { registerWhiteboardsRoutes } from '../../../src/service/routes/whiteboards.ts';
@@ -360,4 +365,161 @@ test('a stored anchor the board no longer accepts is left in the file but not an
   // A later write keeps the comment it could not read (the service never drops what it can't judge).
   await add({ anchor: ANCHOR, body: 'Another' });
   assert.ok((await stateOf(rig)).comments.some((entry) => entry.id === broken.id));
+});
+
+test('the 501st comment is refused with the sentence, nothing written, no event', async (t) => {
+  const { rig, add, listed } = await serve(t);
+  for (let count = 0; count < COMMENTS_MAX; count += 1) assert.equal((await add({ anchor: ANCHOR, body: `Note ${count}` })).status, 200);
+  assert.equal(commentEvents(rig), COMMENTS_MAX);
+  const before = await snapshot(rig.tmp.root);
+  const refused = await add({ anchor: ANCHOR, body: 'One too many' });
+  assert.equal(refused.status, 409, refused.text);
+  assert.deepEqual(refused.json, { error: 'conflict', message: `This whiteboard already carries ${COMMENTS_MAX} comments. Resolve or delete some before adding more.` });
+  assert.deepEqual(await snapshot(rig.tmp.root), before);
+  assert.equal(commentEvents(rig), COMMENTS_MAX);
+  assert.equal((await listed()).length, COMMENTS_MAX);
+});
+
+const TOO_LONG = { error: 'conflict', message: 'This whiteboard’s comments are too long to save. Shorten or delete some.' };
+
+test('comments that would pass the state file’s size are refused; every earlier one still lists, and a delete makes room', async (t) => {
+  const { rig, call, add, listed } = await serve(t);
+  const link = await ensureArtifactStore(rig.ctx).patch(SLUG, { sessionId: 'ses_keepme' });
+  assert.equal(link.sessionId, 'ses_keepme');
+  const stateFile = path.join(rig.dir, STATE_FILE);
+  // 2,000 characters of three bytes each: the cap is met long before 500 comments.
+  const body = '漢'.repeat(COMMENT_BODY_MAX);
+  const ids: string[] = [];
+  let refused: Awaited<ReturnType<typeof add>> | null = null;
+  for (let count = 0; count < COMMENTS_MAX && refused === null; count += 1) {
+    const answer = await add({ anchor: ANCHOR, body });
+    if (answer.status === 200) ids.push((answer.json as { comment: TypedComment }).comment.id);
+    else refused = answer;
+  }
+  assert.ok(refused !== null, 'the size cap was never met');
+  assert.equal(refused.status, 409, refused.text);
+  assert.deepEqual(refused.json, TOO_LONG);
+  assert.ok(ids.length > 100 && ids.length < COMMENTS_MAX, String(ids.length));
+  assert.ok((await readFile(stateFile)).byteLength <= ARTIFACT_STATE_MAX_BYTES);
+  assert.equal(commentEvents(rig), ids.length);
+  assert.deepEqual((await listed()).map((entry) => entry.id), ids);
+
+  // A refusal writes nothing: an edit that grows a comment past the cap, and one more add.
+  const short = ((await add({ anchor: ANCHOR, body: 'x' })).json as { comment: TypedComment }).comment;
+  const before = await readFile(stateFile);
+  const grown = await call('PATCH', `/designs/${SLUG}/comments/${short.id}`, { body });
+  assert.equal(grown.status, 409, grown.text);
+  assert.deepEqual(grown.json, TOO_LONG);
+  assert.deepEqual((await add({ anchor: ANCHOR, body })).json, TOO_LONG);
+  assert.deepEqual(await readFile(stateFile), before);
+  assert.equal(commentEvents(rig), ids.length + 1);
+
+  // Changes that fit still work at the cap, and a delete makes room for the next comment.
+  assert.equal((await call('POST', `/designs/${SLUG}/comments/mark-sent`, { ids: [short.id], version: null })).status, 200);
+  assert.equal((await call('DELETE', `/designs/${SLUG}/comments/${ids[0]}`)).status, 200);
+  assert.equal((await add({ anchor: ANCHOR, body })).status, 200);
+  assert.ok((await readFile(stateFile)).byteLength <= ARTIFACT_STATE_MAX_BYTES);
+  assert.equal((await listed()).length, ids.length + 1);
+  // The chat link and the created time lived through all of it.
+  const state = JSON.parse(await readFile(stateFile, 'utf8')) as { sessionId: string; created: string };
+  assert.equal(state.sessionId, 'ses_keepme');
+  assert.equal((await ensureArtifactStore(rig.ctx).summary(SLUG) as { created: string }).created, state.created);
+});
+
+test('a state file under the cap only because it is tightly packed is saved packed, never past the cap', async (t) => {
+  const { rig, call, add, listed } = await serve(t);
+  const body = '漢'.repeat(COMMENT_BODY_MAX);
+  const comments = Array.from({ length: 165 }, (_, index) => ({ id: `c_${index.toString(16).padStart(12, '0')}`, anchor: ANCHOR, body, status: 'open', created: '2026-12-20T10:00:00.000Z', sentAt: null, sentVersion: null }));
+  const packed = JSON.stringify({ version: 1, type: 'whiteboard', created: '2026-12-20T10:00:00.000Z', brief: '', sessionId: null, projectDirectory: null, comments });
+  assert.ok(Buffer.byteLength(packed) <= ARTIFACT_STATE_MAX_BYTES && Buffer.byteLength(JSON.stringify(JSON.parse(packed), null, 2)) > ARTIFACT_STATE_MAX_BYTES, 'the fixture must fit packed and not fit spread out');
+  await rig.tmp.write(`${SLUG}/${STATE_FILE}`, packed);
+  assert.equal((await listed()).length, 165);
+  // Spread out it would pass the cap and read as nothing afterwards, so it is saved packed instead.
+  assert.equal((await call('DELETE', `/designs/${SLUG}/comments/${comments[0]?.id}`)).status, 200);
+  assert.ok((await readFile(path.join(rig.dir, STATE_FILE))).byteLength <= ARTIFACT_STATE_MAX_BYTES);
+  assert.deepEqual((await listed()).map((entry) => entry.id), comments.slice(1).map((entry) => entry.id));
+  // Adds go on until even the packed form is too long; the file never passes the cap.
+  let statuses = '';
+  for (let count = 0; count < 20 && !statuses.endsWith('409'); count += 1) statuses += ` ${(await add({ anchor: ANCHOR, body })).status}`;
+  assert.match(statuses, /^( 200)+ 409$/);
+  assert.ok((await readFile(path.join(rig.dir, STATE_FILE))).byteLength <= ARTIFACT_STATE_MAX_BYTES);
+  assert.equal((await listed()).length, 164 + statuses.split(' 200').length - 1);
+});
+
+test('a state file this build can’t read (too large, a newer version, not JSON) is never written over', async (t) => {
+  const { rig, call, add, listed } = await serve(t);
+  const store = ensureArtifactStore(rig.ctx);
+  const planted = { id: 'c_aaaaaaaaaaaa', anchor: ANCHOR, body: 'Planted', status: 'open', created: '2026-12-20T10:00:00.000Z', sentAt: null, sentVersion: null };
+  const base = { version: 1, type: 'whiteboard', created: '2026-12-20T10:00:00.000Z', brief: '', sessionId: 'ses_keepme', projectDirectory: null, comments: [planted] };
+  const files: Record<string, string> = {
+    'too large': JSON.stringify({ ...base, padding: 'x'.repeat(ARTIFACT_STATE_MAX_BYTES) }),
+    'a newer version': JSON.stringify({ ...base, version: 2 }),
+    'not JSON': '{"version": 1, "comments": [',
+  };
+  const sentence = 'Design Chamber can’t read this whiteboard’s saved comments and chat link, so it left them as they are. A newer Design Chamber may have saved them.';
+  for (const [name, text] of Object.entries(files)) {
+    await rig.tmp.write(`${SLUG}/${STATE_FILE}`, text);
+    const before = await snapshot(rig.tmp.root);
+    const events = rig.events.length;
+    assert.deepEqual(await listed(), [], name);
+    for (const answer of [
+      await add({ anchor: ANCHOR, body: 'Hi' }),
+      await call('PATCH', `/designs/${SLUG}/comments/${planted.id}`, { body: 'Changed' }),
+      await call('PATCH', `/designs/${SLUG}/comments/${planted.id}`, { status: 'resolved' }),
+      await call('DELETE', `/designs/${SLUG}/comments/${planted.id}`),
+      await call('POST', `/designs/${SLUG}/comments/mark-sent`, { ids: [planted.id], version: null }),
+    ]) {
+      assert.equal(answer.status, 409, `${name}: ${answer.text}`);
+      assert.deepEqual(answer.json, { error: 'conflict', message: sentence }, name);
+    }
+    // Nor by a chat link, nor by the pick-up that follows a file event.
+    await assert.rejects(store.patch(SLUG, { sessionId: 'ses_other' }), { code: 'conflict', message: sentence }, name);
+    await store.reconcile(SLUG);
+    assert.deepEqual(await snapshot(rig.tmp.root), before, name);
+    assert.equal(rig.events.length, events, name);
+  }
+});
+
+test('what this build can’t read is kept: other comments, their extra keys and unknown top-level keys, through add, edit, mark sent, delete and a chat link', async (t) => {
+  const { rig, call, add, listed } = await serve(t);
+  const created = '2026-12-20T10:00:00.000Z';
+  const good = { id: 'c_aaaaaaaaaaaa', anchor: ANCHOR, body: 'Readable', status: 'open', created, sentAt: null, sentVersion: null, replies: [{ body: 'A reply' }] };
+  const strangers = [
+    { id: 'c_bbbbbbbbbbbb', anchor: ANCHOR, body: 'Archived', status: 'archived', created, sentAt: null, sentVersion: null },
+    { id: 'c_cccccccccccc', anchor: ANCHOR, body: 'y'.repeat(COMMENT_BODY_MAX + 1000), status: 'open', created, sentAt: null, sentVersion: null },
+    'not a comment at all',
+  ];
+  const planted = { version: 1, type: 'whiteboard', created, brief: '', sessionId: null, projectDirectory: null, futureKey: { nested: [1, 2, 3] }, comments: [strangers[0], good, strangers[1], strangers[2]] };
+  await rig.tmp.write(`${SLUG}/${STATE_FILE}`, planted);
+  const onDisk = async () => JSON.parse(await rig.tmp.read(`${SLUG}/${STATE_FILE}`)) as typeof planted & { comments: unknown[]; sessionId: string | null };
+  const keptOthers = async (step: string): Promise<void> => {
+    const state = await onDisk();
+    assert.deepEqual(state.futureKey, planted.futureKey, step);
+    for (const stranger of strangers) assert.ok(state.comments.some((entry) => JSON.stringify(entry) === JSON.stringify(stranger)), `${step}: ${JSON.stringify(stranger).slice(0, 60)}`);
+  };
+  assert.deepEqual((await listed()).map((entry) => entry.id), [good.id]);
+
+  const added = ((await add({ anchor: ANCHOR, body: 'Mine' })).json as { comment: TypedComment }).comment;
+  await keptOthers('add');
+  // Order holds: the file's entries where they were, the new comment last.
+  assert.deepEqual((await onDisk()).comments.slice(0, 4), planted.comments);
+  assert.deepEqual((await onDisk()).comments[4], added);
+
+  assert.equal((await call('PATCH', `/designs/${SLUG}/comments/${good.id}`, { body: 'Edited' })).status, 200);
+  await keptOthers('edit');
+  // The edited comment keeps the key this build doesn't know.
+  assert.deepEqual((await onDisk()).comments[1], { ...good, body: 'Edited' });
+
+  assert.equal((await call('POST', `/designs/${SLUG}/comments/mark-sent`, { ids: [added.id, 'c_bbbbbbbbbbbb'], version: 2 })).status, 200);
+  await keptOthers('mark sent');
+  await ensureArtifactStore(rig.ctx).patch(SLUG, { sessionId: 'ses_linked' });
+  await keptOthers('chat link');
+  assert.equal((await onDisk()).sessionId, 'ses_linked');
+
+  // A comment this build can't read is not one it can delete or edit.
+  assert.equal((await call('DELETE', `/designs/${SLUG}/comments/c_bbbbbbbbbbbb`)).status, 404);
+  assert.equal((await call('DELETE', `/designs/${SLUG}/comments/${added.id}`)).status, 200);
+  await keptOthers('delete');
+  assert.deepEqual((await onDisk()).comments, [strangers[0], { ...good, body: 'Edited' }, strangers[1], strangers[2]]);
+  assert.deepEqual((await listed()).map((entry) => entry.id), [good.id]);
 });

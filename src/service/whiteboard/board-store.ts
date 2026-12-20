@@ -51,7 +51,7 @@ import { appendBoardEdits, createBoardLedger, type BoardLedgerStore } from './le
 
 export const BOARD_LINK_MESSAGE = "This board's file is a link, so Design Chamber can't open it here.";
 export const BOARD_TOO_LARGE_MESSAGE = "This board's file is bigger than 5 MB, the most a board can hold.";
-export const BOARD_MISSING_MESSAGE = "The agent hasn't written this board yet.";
+export const BOARD_MISSING_MESSAGE = 'The agent hasn’t written this board yet.';
 export const BOARD_UNREADABLE_MESSAGE = "This board's file can't be read.";
 export const BOARD_NEWER_MESSAGE = 'This board was saved by a newer Design Chamber, so it opens read only here.';
 /** The file is not the one the change was made on (or can't be read): the editor fetches it, rebases and tries again. */
