@@ -11,6 +11,7 @@
 
 import { HAND_EDITS_BLOCK_MAX, HAND_EDIT_LINE_MAX, HAND_EDIT_QUOTE_MAX } from '../limits.ts';
 import type { HandEdit } from '../types.ts';
+import { BOARD_CHANGES_HEADER, boardChangesLine } from './board-prompts.ts';
 import { clip, oneLine } from './context.ts';
 
 export type HandEditsBlock = {
@@ -97,24 +98,10 @@ const lineOf = (entry: HandEdit, quoteMax: number): string => {
         : `- Linked ${q(entry.element)} on ${onScreen(entry.screen, bare)} to ${bare(entry.target)}`;
     case 'replace-text':
       return `- Replaced ${q(entry.find)} with ${q(entry.replace)} in ${plural(entry.count, 'place')} on ${plural(entry.screens, 'screen')}`;
-    // Phase 4 whiteboard AD-20 (W-T0): counts only. WP-W1-B renders the full sentence from board-prompts.ts.
+    // Phase 4 whiteboard AD-20: the board's own sentence (board-prompts.ts), which folds its lists to fit the line.
     case 'board':
-      return `- Changed the board page ${q(entry.pageTitle)} in board.json: ${boardCounts(entry)}`;
+      return boardChangesLine(entry, quoteMax);
   }
-};
-
-/** "added 5 items, moved 12 items, ..." from a `board` entry's counts; never coordinates. */
-const boardCounts = (entry: Extract<HandEdit, { kind: 'board' }>): string => {
-  const parts = [
-    ['added', entry.added.length + entry.addedMore],
-    ['moved', entry.moved],
-    ['resized', entry.resized],
-    ['restyled', entry.restyled],
-    ['changed the text of', entry.text.length + entry.textMore],
-    ['deleted', entry.deleted.length + entry.deletedMore],
-  ] as const;
-  const words = parts.filter(([, n]) => n > 0).map(([verb, n]) => `${verb} ${plural(n, 'item')}`);
-  return words.length === 0 ? 'changed its board pages' : words.join(', ');
 };
 
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
@@ -247,9 +234,11 @@ export const buildHandEditsBlock = (entries: readonly HandEdit[], dropped: numbe
   if (options.compact === true) return answer(compactText(count, filesOf(entries)), true);
 
   const lines = entries.map(fitLine);
+  // A whiteboard's ledger holds board entries only; its block names the one file to re-read.
+  const header = entries.every((entry) => entry.kind === 'board') ? BOARD_CHANGES_HEADER : HEADER;
   const assemble = (folded: number): string => {
     const rest = folded + Math.max(0, dropped);
-    return [HEADER, ...lines.slice(folded), ...(rest > 0 ? [foldLine(rest)] : [])].join('\n');
+    return [header, ...lines.slice(folded), ...(rest > 0 ? [foldLine(rest)] : [])].join('\n');
   };
   const full = assemble(0);
   if (full.length <= max) return { text: full, upTo, count, compact: false };

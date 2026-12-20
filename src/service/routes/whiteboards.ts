@@ -38,6 +38,22 @@ export const assertWhiteboard = async (ctx: ServiceContext, slug: string): Promi
 };
 
 /**
+ * For a route that serves designs and boards alike (`POST /designs/:slug/prompt`, the hand-changes clear): the
+ * whiteboard at `slug`, or null for a design or another type's item. Null too when no folder is there or the name
+ * is not a slug, so the caller's own path answers with its own sentence. An item this build can't use (a whiteboard
+ * while the type is not shipped, an unreadable artifact.json) is refused here with its 409: it is never a design.
+ */
+export const whiteboardOrNull = async (ctx: ServiceContext, slug: string): Promise<KnownItem | null> => {
+  try {
+    const item = await ensureArtifactStore(ctx).assertKnownType(slug);
+    return item.as === 'artifact' && item.type === 'whiteboard' ? item : null;
+  } catch (error) {
+    if (error instanceof ApiError && (error.code === 'not-found' || error.code === 'bad-slug')) return null;
+    throw error;
+  }
+};
+
+/**
  * Registers:
  * - 'GET /whiteboards/:slug/board'
  * - 'GET /whiteboards/:slug/board/chunk'
