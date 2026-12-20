@@ -13,7 +13,7 @@ import type {
 } from '../../shared/api.ts';
 import { ApiError, type Router } from '../http.ts';
 import type { ServiceContext } from '../context.ts';
-import { ensureVersionsService } from '../versions.ts';
+import { ensureArtifactVersions, ensureVersionsService, versionsFor } from '../versions.ts';
 
 const parseVid = (vid: string): string => {
   if (!VERSION_ID_PATTERN.test(vid)) throw new ApiError('bad-request', 'That is not a version id.');
@@ -41,7 +41,7 @@ export function registerVersionsRoutes(router: Router, ctx: ServiceContext): voi
   // The service is created lazily (first request): until integration, main.ts passes
   // placeholder modules whose hub methods throw — registration itself must not.
 
-  router.on('GET /designs/:slug/versions', async ({ params }): Promise<VersionListResponse> => ensureVersionsService(ctx).list(params.slug));
+  router.on('GET /designs/:slug/versions', async ({ params }): Promise<VersionListResponse> => (await versionsFor(ctx, params.slug)).list(params.slug));
 
   router.on('POST /designs/:slug/versions', async ({ params, body }): Promise<CreateVersionResponse> => {
     const input = (body ?? {}) as Partial<CreateVersionBody>;
@@ -50,7 +50,7 @@ export function registerVersionsRoutes(router: Router, ctx: ServiceContext): voi
     if (input.label !== undefined && (typeof input.label !== 'string' || input.label.length > VERSION_LABEL_MAX)) {
       throw new ApiError('bad-request', 'That version label is too long.');
     }
-    const created = await ensureVersionsService(ctx).create(params.slug, input.reason, {
+    const created = await (await versionsFor(ctx, params.slug)).create(params.slug, input.reason, {
       ...(sessionId !== undefined ? { sessionId } : {}),
       ...(typeof input.label === 'string' ? { label: input.label } : {}),
     });
@@ -62,19 +62,22 @@ export function registerVersionsRoutes(router: Router, ctx: ServiceContext): voi
     if (typeof input.sessionId !== 'string' || input.sessionId.length < 1 || input.sessionId.length > SESSION_ID_MAX) {
       throw new ApiError('bad-request', 'That is not a chat session id.');
     }
-    const created = await ensureVersionsService(ctx).turn(input.sessionId);
+    // Phase 4 C2: the chat's pages and canvases, then its new-type items.
+    const created = [...(await ensureVersionsService(ctx).turn(input.sessionId)), ...(await ensureArtifactVersions(ctx).turn(input.sessionId))];
     return { created };
   });
 
   router.on('GET /designs/:slug/versions/:vid/diff', async ({ params, query }): Promise<VersionDiffResponse> => {
     const against = query.get('against') ?? 'current';
     if (against !== 'current') parseVid(against);
-    return ensureVersionsService(ctx).diff(params.slug, parseVid(params.vid), against);
+    const vid = parseVid(params.vid);
+    return (await versionsFor(ctx, params.slug)).diff(params.slug, vid, against);
   });
 
-  router.on('POST /designs/:slug/versions/:vid/restore', async ({ params }): Promise<RestoreVersionResponse> =>
-    ensureVersionsService(ctx).restore(params.slug, parseVid(params.vid)),
-  );
+  router.on('POST /designs/:slug/versions/:vid/restore', async ({ params }): Promise<RestoreVersionResponse> => {
+    const vid = parseVid(params.vid);
+    return (await versionsFor(ctx, params.slug)).restore(params.slug, vid);
+  });
 
   // Phase 4 T0 stub (library and canvas §E row 2): an old version's layout. WP-C1a builds it (the version read
   // through the versions service, `layout.json` parsed with `parseLayout`); nothing is read until then.

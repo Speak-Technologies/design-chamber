@@ -1,0 +1,125 @@
+// The service half of the artifact type contract (documentation/specs/phase-4-library-and-canvas-technical.md
+// §A.4): one adapter per `artifact-json` type, and the registry the store, the routes, the check engine and
+// the `dc` CLI look a type up in. Canvas and page keep the design store; systems keep the systems store.
+//
+// This build ships no `artifact-json` type yet (Data and Whiteboard are `shipped: false`), so the production
+// adapter list is empty and every `artifact.json` folder is an unknown-type card. A test builds a registry
+// with a type flipped to shipped and a fake adapter.
+
+import {
+  ARTIFACT_TYPES,
+  artifactTypeOf,
+  type ArtifactFacts,
+  type ArtifactState,
+  type ArtifactTypeId,
+  type ArtifactTypeSpec,
+  type FolderClass,
+  type LookPart,
+  type UnknownReason,
+} from '../../shared/artifact-types.ts';
+import type { DesignFileClass } from '../../shared/design-files.ts';
+import type { CheckFindingData, IsoDate, JsonObject } from '../../shared/types.ts';
+import type { InspectPage, InspectResult } from '../check/render.ts';
+import { ApiError } from '../http.ts';
+
+/** A type's check (§A.4, Whiteboard AD-26, Data AD-D24), run by the generic engine shell in the CLI and the service. */
+export type CheckAdapter = {
+  /** Files only, no browser; bounded by `CHECK_STATIC_BUDGET_MS`. Runs also when Chrome is missing. */
+  static: (dir: string, signal: AbortSignal) => Promise<{ findings: CheckFindingData[] }>;
+  /**
+   * The parts to picture, plus what caps left out. `only` = the names given with `dc check --screen` (null = all);
+   * a type that has no such names, or does not know one, answers `refused` with its sentence (exit 2).
+   */
+  plan: (dir: string, signal: AbortSignal, only: readonly string[] | null) => Promise<{ parts: LookPart[]; skipped: number; notes: CheckFindingData[] } | { refused: string }>;
+  /** Optional measure step per part on the loaded trusted document. Absent = one capture of the part. */
+  inspect?: (part: LookPart, page: InspectPage, signal: AbortSignal) => Promise<InspectResult>;
+};
+
+/** One `artifact-json` type's service side (§A.4). Every read is bounded; nothing here may follow a link out. */
+export type ArtifactAdapter = {
+  spec: Readonly<ArtifactTypeSpec>;
+  /** Extra file classes inside the folder. Default: `designFileClass`. */
+  fileClass?: (rel: string, foldsCase: boolean) => DesignFileClass;
+  /** Summary facts from the type's own files, bounded reads only (≤ `ARTIFACT_SUMMARY_READ_BYTES`). Never throws. */
+  summarize: (dir: string, state: ArtifactState, signal: AbortSignal) => Promise<ArtifactFacts>;
+  /** Files to write for a new item (paths relative to the folder), after artifact.json and the state. */
+  scaffold: (input: { title: string; brief: string; now: IsoDate }) => { rel: string; bytes: Uint8Array }[];
+  /** Validates one stored comment anchor; null drops the comment. */
+  parseAnchor?: (raw: unknown) => JsonObject | null;
+  /**
+   * Trusted render for thumbnails, check pictures and `dc look`: no agent markup and no script; pictures, media
+   * and fonts only as `data:` URLs. Served with `TRUSTED_DOCUMENT_CSP`, unchanged. Width and height in CSS px.
+   */
+  renderTrusted?: (dir: string, signal: AbortSignal, part?: LookPart) => Promise<{ html: string; width: number; height: number }>;
+  /** What `dc look` can name for this type (playbook PB-0). */
+  lookParts?: (dir: string, signal: AbortSignal) => Promise<LookPart[]>;
+  /** Present when `checks: 'type'`. */
+  check?: CheckAdapter;
+  /** Opt into media sharing in versions (Whiteboard AD-11, honoured by its W2). */
+  versions?: { mediaRule?: 'link' };
+};
+
+/** What the service knows about types: the specs (this build's registry) and the adapter of each shipped `artifact-json` type. */
+export type ArtifactRegistry = {
+  readonly types: readonly Readonly<ArtifactTypeSpec>[];
+  /** The adapter of a shipped `artifact-json` type, or undefined (a design type, a type not shipped, an unknown id). */
+  adapterOf(type: string): ArtifactAdapter | undefined;
+};
+
+/**
+ * A registry over `types` with these adapters. Every shipped `artifact-json` type must have exactly one adapter
+ * (a missing one is a build defect, refused at start-up, never a runtime surprise), and an adapter only ever
+ * serves a shipped `artifact-json` type.
+ */
+export const createArtifactRegistry = (types: readonly Readonly<ArtifactTypeSpec>[] = ARTIFACT_TYPES, adapters: readonly ArtifactAdapter[] = []): ArtifactRegistry => {
+  const byId = new Map<ArtifactTypeId, ArtifactAdapter>();
+  for (const adapter of adapters) {
+    const spec = types.find((one) => one.id === adapter.spec.id);
+    if (spec === undefined || spec.contract !== 'artifact-json') throw new Error(`The adapter for "${adapter.spec.id}" names no artifact-json type.`);
+    if (byId.has(spec.id)) throw new Error(`Two adapters for "${spec.id}".`);
+    if (spec.capabilities.checks === 'type' && adapter.check === undefined) throw new Error(`The type "${spec.id}" has checks: 'type' but its adapter has no check.`);
+    byId.set(spec.id, adapter);
+  }
+  for (const spec of types) {
+    if (spec.contract === 'artifact-json' && spec.shipped && !byId.has(spec.id)) throw new Error(`The type "${spec.id}" is shipped but has no service adapter.`);
+  }
+  return {
+    types,
+    adapterOf: (type) => {
+      const spec = types.find((one) => one.id === type);
+      if (spec === undefined || spec.contract !== 'artifact-json' || !spec.shipped) return undefined;
+      return byId.get(spec.id);
+    },
+  };
+};
+
+/** This build's adapters. A type's slice adds its adapter here in the commit that flips it to shipped. */
+export const PRODUCTION_ADAPTERS: readonly ArtifactAdapter[] = Object.freeze([]);
+
+// ---- the sentences every route and the CLI share ----
+
+/** §A.4 Unknown type: every mutation of a later type's item answers this, before any read beyond classifying it. */
+export const NEWER_TYPE_MESSAGE = 'This item was made with a newer Design Chamber. Update to open it.';
+/** An `artifact.json` this build can't read: nothing is changed until it can. */
+export const UNREADABLE_ITEM_MESSAGE = "Design Chamber can't read this item's artifact.json, so it won't change anything in it. Ask the agent to fix the file.";
+/** A design.json whose kind is not a design, never reconciled by this build (the §A.1 hardening row). */
+export const CONFLICT_ITEM_MESSAGE = 'This folder\'s design.json says it is not a canvas or a page, so Design Chamber leaves it alone. Ask the agent to fix the "kind".';
+
+/** A known type asked for something its capabilities don't offer, or a route that is only for pages and canvases. */
+export const unsupportedMessage = (spec: Readonly<ArtifactTypeSpec>): string => `${spec.name.many} can't do that in this version of Design Chamber.`;
+
+/** A type that is not shipped in this build (POST /artifacts, POST /chip). */
+export const notShippedMessage = (spec: Readonly<ArtifactTypeSpec>): string => `${spec.name.many} aren't available in this version of Design Chamber yet.`;
+
+/** The sentence of an unknown-type card's refusal, by why it is unknown. */
+export const unknownItemMessage = (reason: UnknownReason): string =>
+  reason === 'newer' ? NEWER_TYPE_MESSAGE : reason === 'unreadable' ? UNREADABLE_ITEM_MESSAGE : CONFLICT_ITEM_MESSAGE;
+
+/** What a design is not: 404 for a folder that is no item, 409 for an item of another type (§A.4 Unknown type). */
+export const notADesignError = (folder: Exclude<FolderClass, { as: 'design' }>, types: readonly Readonly<ArtifactTypeSpec>[]): ApiError => {
+  if (folder.as === 'none') return new ApiError('not-found', 'That design does not exist.');
+  if (folder.as === 'unknown') return new ApiError('conflict', unknownItemMessage(folder.reason));
+  const spec = artifactTypeOf(folder.type, types);
+  // A classified artifact always names a spec of `types`; the fallback sentence is the newer-type one.
+  return new ApiError('conflict', spec === undefined ? NEWER_TYPE_MESSAGE : unsupportedMessage(spec));
+};

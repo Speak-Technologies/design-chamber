@@ -79,7 +79,8 @@ import { ensureSystemVersions } from './systems/versions.ts';
 import { ensureThumbnailService } from './thumbnails.ts';
 import { createTurnEvents } from './turn-events.ts';
 import { createUploadStore } from './uploads.ts';
-import { ensureVersionsService } from './versions.ts';
+import { artifactVersionTarget, ensureArtifactVersions, ensureVersionsService } from './versions.ts';
+import { ensureArtifactStore } from './artifacts/store.ts';
 import { startWatcher, type WatcherOptions } from './watch.ts';
 
 export type ComposeOptions = {
@@ -127,7 +128,9 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   const store = createDesignStore({ settings, log, hub, thumbnails: { peek: (slug) => ctx.thumbnails.peek(slug) } });
   // In-memory summaries for the routes the host calls on its own clock (mentions, session events, Work Status).
   // Phase 3 B16-3: summaries carry each design's handoff chat, so Work Status lists it in that chat.
-  const designIndex = createDesignIndex({ store, hub, log, handoffSessions: ensureHandoffSessions(store) });
+  // Phase 4 §A.4 Versions: new-type items with a chat take turn snapshots too (read when the first list lands).
+  const turnItems = async (): Promise<{ slug: string; sessionId: string | null }[]> => (await artifactVersionTarget(ensureArtifactStore(ctx), hub).list()).map(({ key, sessionId }) => ({ slug: key, sessionId }));
+  const designIndex = createDesignIndex({ store, hub, log, handoffSessions: ensureHandoffSessions(store), turnItems });
 
   const ctx: ServiceContext = {
     packageRoot,
@@ -163,6 +166,8 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   ensureSystemVersions(ctx);
   // Eager, so a removed design leaves the folder registry from the first event on (Phase 2.5 §5.8).
   ensureFoldersService(ctx);
+  // Eager, so an item the agent makes is picked up (P1) and a type switch adopted (P2) from the first event on (Phase 4 §A.4).
+  ensureArtifactStore(ctx);
   // Eager, so expired and over-the-cap build tickets are swept at service start (Phase 2.5 §2.12).
   ensureBuildTickets(ctx);
 
@@ -261,7 +266,8 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   // Session events: the route answers at once; this queue snapshots linked designs after each turn.
   const turnEvents = createTurnEvents({
     index: designIndex,
-    versions: { turn: (sessionId) => ensureVersionsService(ctx).turn(sessionId) },
+    // Phase 4 C2: the chat's pages and canvases, then its new-type items.
+    versions: { turn: async (sessionId) => [...(await ensureVersionsService(ctx).turn(sessionId)), ...(await ensureArtifactVersions(ctx).turn(sessionId))] },
     // Phase 2.5 §8.5: the systems linked to the chat get their turn snapshot too.
     systemVersions: { turn: (sessionId) => ensureSystemVersions(ctx).turn(sessionId), any: () => systemStore.index().length > 0 },
     activity: ctx.activity,

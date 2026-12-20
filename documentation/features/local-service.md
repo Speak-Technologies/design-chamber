@@ -166,6 +166,14 @@ defaults over the agent's `design.json` when it arrived. Now:
 - An agent that never writes `design.json` leaves a design that still works: it is listed, opens,
   and keeps its comments in `state.json`.
 
+## Items of other types (Phase 4)
+The service looks at what a folder is before it reads anything else in it. A folder with `design.json`,
+`index.html`, a `screens/` folder or `.chamber/state.json` is a page or canvas, read exactly as before (a stray
+`artifact.json` beside them is ignored with a warning). A folder with only `artifact.json` is an item of another
+type, such as a whiteboard or a data page. Every page and canvas route answers 409 for such a folder before it reads
+or writes anything, and the list never shows it as a design. The full rules, the unknown card and what the routes
+answer are in [Item types](library-types.md).
+
 ## Loose HTML files in the designs folder
 Only folders are designs, so an HTML file an agent saved straight into the designs folder
 (`Designs/pricing.html`) never shows up as one. The service lists those files with the designs:
@@ -209,11 +217,11 @@ file it came from (`importedFrom`: its old path, a sha256 of its bytes and the t
   managers for "Show in folder"): `docs/testing/PLATFORMS.md`.
 
 ## Design checks
-Two routes: `GET /designs/:slug/checks` and `POST /designs/:slug/checks/run` (and `purpose: "checks"` on the prompt route). See [Design checks](design-checks.md). The service runs the static checks itself on every change and renders only on request, one design at a time.
+Two routes: `GET /designs/:slug/checks` and `POST /designs/:slug/checks/run` (and `purpose: "checks"` on the prompt route). See [Design checks](design-checks.md). The service runs the static checks itself on every change and renders only on request, one design at a time. An item of another type with checks of its own goes through the same two routes (see [Item types](library-types.md)).
 
 ## Where it lives
 `src/service/compose.ts` (wiring), `src/service/main.ts` (process entry), `src/service/paths.ts`
 (containment and folder names), `settings.ts` / `root.ts`, `store.ts`, `watch.ts` / `changes.ts`,
 `pace.ts` (quiet mode), `session-marks.ts` (sidebar marks),
-`uploads.ts`, `outbox.ts`, `loose.ts` (loose HTML files), and the routes in `src/service/routes/`. Tests: `test/service/**`
+`uploads.ts`, `outbox.ts`, `loose.ts` (loose HTML files), `artifacts/` (items of other types), and the routes in `src/service/routes/`. Tests: `test/service/**`
 (`test/service/integration/` runs the built service end to end).

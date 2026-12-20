@@ -38,6 +38,7 @@ import type {
   SystemOpenTarget,
 } from '../../shared/api.ts';
 import {
+  ARTIFACT_TYPE_PATTERN,
   ASK_TEXT_MAX,
   BRIEF_MAX,
   COMMENT_ID_PATTERN,
@@ -69,6 +70,8 @@ import { ensureSystemStore, SYSTEM_GONE_MESSAGE } from '../systems/store.ts';
 import { agentSystemOf } from '../agent-system.ts';
 import type { AnchorState, Comment, DesignKind } from '../../shared/types.ts';
 import type { DesignRecord, ServiceContext } from '../context.ts';
+import { assertCreatable } from '../artifacts/create.ts';
+import { ensureArtifactStore } from '../artifacts/store.ts';
 import { ensureChecksService } from '../check/service.ts';
 import { ensureLauncherService } from '../check/launcher.ts';
 import { discoverProjectRules, withDeadline } from '../discovery.ts';
@@ -146,12 +149,32 @@ export const parseChipFiling = (value: unknown): MembershipTarget[] | null => {
 
 export const FILING_FAILED_MESSAGE = "Folders couldn't be updated. Try again.";
 
+/**
+ * Phase 4 §A.4 Create: what a chip request asks for besides a page or canvas. `type` is a new type's id (made by
+ * the artifact store), `any` is Something else (AD-L4: no folder, the agent picks the type).
+ */
+export type ChipRequestOther = { as: 'type'; type: string } | { as: 'any' };
+
+/** `kind` and `anyType` (Phase 4): a page or canvas, a new type's id, or Something else; never both, never neither. */
+export const chipRequestOf = (record: Record<string, unknown>): { as: 'design'; kind: DesignKind } | ChipRequestOther => {
+  const { kind, anyType } = record;
+  if (anyType !== undefined && typeof anyType !== 'boolean') throw new ApiError('bad-request', '"anyType" is true or false.');
+  if (anyType === true) {
+    if (kind !== undefined) throw new ApiError('bad-request', 'Send either a type or "anyType", not both.');
+    return { as: 'any' };
+  }
+  if (kind === 'canvas' || kind === 'page') return { as: 'design', kind };
+  if (typeof kind === 'string' && ARTIFACT_TYPE_PATTERN.test(kind)) return { as: 'type', type: kind };
+  throw new ApiError('bad-request', 'Say whether the design is a "canvas" or a "page".');
+};
+
 const parseChipBody = (
   body: unknown,
-): { kind: DesignKind; brief: string; preset: string | null; projectDirectory: string | null; system: string | null; filing: MembershipTarget[] | null } => {
+): { kind: DesignKind; brief: string; preset: string | null; projectDirectory: string | null; system: string | null; filing: MembershipTarget[] | null } | ChipRequestOther => {
   const record = bodyOf(body, 'the new design');
-  const { kind } = record;
-  if (kind !== 'canvas' && kind !== 'page') throw new ApiError('bad-request', 'Say whether the design is a "canvas" or a "page".');
+  const request = chipRequestOf(record);
+  if (request.as !== 'design') return request;
+  const { kind } = request;
   const brief = (optionalText(record, 'brief', Number.MAX_SAFE_INTEGER, 'brief') ?? '').trim();
   if (brief.length > BRIEF_MAX) {
     throw new ApiError('invalid', `The brief is ${brief.length} characters; Design Chamber keeps ${BRIEF_MAX}. Shorten it, or send the extra detail in the chat after the command.`);
@@ -564,6 +587,13 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
 
   router.on('POST /chip', async ({ body }): Promise<ChipResponse> => {
     const input = parseChipBody(body);
+    if ('as' in input) {
+      // A new type: refused here unless this build ships it (409, nothing made). A shipped type's chip and
+      // Something else both need a chip that is not a design's (`ChipResponse`) and its attached text; neither
+      // exists in this build, and no type ships yet.
+      if (input.as === 'type') assertCreatable(ensureArtifactStore(ctx).registry, input.type, 'chip');
+      throw new ApiError('internal', 'Not built yet.');
+    }
     if (input.preset !== null && (await readPreset(ctx.packageRoot, input.preset)) === null) {
       throw new ApiError('bad-request', 'That style preset is not available. Pick another or start without one.');
     }

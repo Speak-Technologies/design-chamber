@@ -32,6 +32,7 @@ import { OFFLINE_NETWORK_ARGS } from './check/cdp.ts';
 import { resolveBrowser as detectBrowser, type BrowserResolution } from './chrome.ts';
 import { foldsCase } from './paths.ts';
 import { ensureRenderService } from './render-cache.ts';
+import { ensureArtifactStore } from './artifacts/store.ts';
 
 export const THUMB_FILE = '.thumb.png';
 const THUMB_META_FILE = path.join('.chamber', 'thumb.json');
@@ -74,7 +75,24 @@ export type ThumbnailDeps = {
   platform?: NodeJS.Platform;
   /** Injectable for tests: whether the service runs as root (Linux containers). */
   isRoot?: () => boolean;
+  /**
+   * Phase 4 §A.4 Thumbnails: what a slug is before anything is read. A page or canvas goes through today's pipeline;
+   * an item of a new type answers its type's thumbnail kind; an unknown item throws its 409, no folder its 404.
+   * Absent: every slug is read as a design (the store refuses anything else).
+   */
+  itemOf?: (slug: string) => Promise<{ as: 'design' } | { as: 'artifact'; thumbnail: ArtifactThumbnail }>;
 };
+
+type ArtifactThumbnail = 'render-html' | 'render-trusted' | 'plate' | 'none';
+
+/**
+ * A new-type item's thumbnail answer. `plate` and `none` never render. `render-trusted` waits for the first type
+ * that ships a trusted renderer, so for now it shows the type's plate too, and nothing is captured or written.
+ */
+export const itemThumbnailAnswer = (thumbnail: ArtifactThumbnail): ThumbnailResponse =>
+  thumbnail === 'render-trusted' || thumbnail === 'render-html'
+    ? { state: 'unavailable', key: null, message: "Design Chamber can't picture this type yet." }
+    : { state: 'unavailable', key: null, message: 'This type shows no picture.' };
 
 const WORK_PREFIX = 'dc-thumb-';
 /** A work folder this old in a design's `.chamber/` was left by a killed service: removed. */
@@ -437,6 +455,8 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     },
 
     async get(slug: string): Promise<ThumbnailResponse> {
+      const item = await deps.itemOf?.(slug);
+      if (item?.as === 'artifact') return itemThumbnailAnswer(item.thumbnail);
       const record = await store.get(slug);
       if (!browser().path) {
         return { state: 'unavailable', key: null, message: 'No Chrome, Edge or Chromium browser was found; the list shows live previews instead.' };
@@ -458,6 +478,8 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     },
 
     async refresh(slug: string): Promise<ThumbnailRefreshResponse> {
+      const item = await deps.itemOf?.(slug);
+      if (item?.as === 'artifact') return { state: itemThumbnailAnswer(item.thumbnail).state };
       await store.get(slug); // 404/bad-slug before anything else
       browserCache = null; // a refresh re-probes: the user may just have installed a browser
       if (!browser().path) {
@@ -490,6 +512,10 @@ export const ensureThumbnailService = (ctx: ServiceContext): ThumbnailServiceFul
     log: ctx.log,
     onDispose: ctx.onDispose,
     renders: ensureRenderService(ctx),
+    itemOf: async (slug) => {
+      const item = await ensureArtifactStore(ctx).assertKnownType(slug);
+      return item.as === 'design' ? { as: 'design' } : { as: 'artifact', thumbnail: item.spec.capabilities.thumbnail };
+    },
   });
   instances.set(ctx, created);
   return created;

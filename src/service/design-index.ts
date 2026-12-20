@@ -29,6 +29,11 @@ export type DesignIndexDeps = {
   handoffSessions?: Pick<HandoffSessions, 'load' | 'get' | 'subscribe'>;
   /** Test seam; defaults to `DESIGN_INDEX_REFRESH_MS`. */
   refreshMs?: number;
+  /**
+   * Phase 4 §A.4 Versions: items of a new type that take turn snapshots (`versions: 'turn+manual'`), with their
+   * chat. Listed with the designs, so a turn of their chat is snapshotted. Absent or failing: none.
+   */
+  turnItems?: () => Promise<readonly { slug: string; sessionId: string | null }[]>;
 };
 
 export type RefreshingDesignIndex = DesignIndex & {
@@ -45,8 +50,9 @@ const timeOf = (iso: string): number => {
 const newestFirst = (designs: readonly DesignSummary[]): DesignSummary[] =>
   [...designs].sort((a, b) => timeOf(b.updated) - timeOf(a.updated) || a.slug.localeCompare(b.slug));
 
-export const createDesignIndex = ({ store, hub, log, handoffSessions, refreshMs = DESIGN_INDEX_REFRESH_MS }: DesignIndexDeps): RefreshingDesignIndex => {
+export const createDesignIndex = ({ store, hub, log, handoffSessions, refreshMs = DESIGN_INDEX_REFRESH_MS, turnItems }: DesignIndexDeps): RefreshingDesignIndex => {
   let listed: readonly DesignSummary[] = [];
+  let items: readonly { slug: string; sessionId: string | null }[] = [];
   let designs: readonly DesignSummary[] = [];
   let bySlug = new Map<string, DesignSummary>();
   let loaded = false;
@@ -88,6 +94,12 @@ export const createDesignIndex = ({ store, hub, log, handoffSessions, refreshMs 
       .then(async (list) => {
         // Never fails: an unreadable record reads as no handoff.
         await handoffSessions?.load(list.map((design) => design.slug));
+        // New-type items are a hint for turn snapshots: a failed list of them keeps the designs.
+        // `Promise.resolve().then` turns a synchronous throw into the same caught rejection.
+        items = turnItems === undefined ? [] : await Promise.resolve().then(turnItems).catch((error: unknown) => {
+          log.warn('design-index.items-failed', { error: error instanceof Error ? error.message : String(error) });
+          return items;
+        });
         return list;
       })
       .then(
@@ -139,7 +151,10 @@ export const createDesignIndex = ({ store, hub, log, handoffSessions, refreshMs 
   return {
     all: () => designs,
     get: (slug) => bySlug.get(slug) ?? null,
-    bySession: (sessionId) => designs.filter((design) => design.sessionId === sessionId).map((design) => design.slug),
+    bySession: (sessionId) => [
+      ...designs.filter((design) => design.sessionId === sessionId).map((design) => design.slug),
+      ...items.filter((item) => item.sessionId === sessionId).map((item) => item.slug),
+    ],
     ready: (timeoutMs) => {
       if (loaded) return Promise.resolve(true);
       return new Promise<boolean>((resolve) => {

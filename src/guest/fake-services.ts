@@ -32,6 +32,7 @@ import {
   ROUTE_KEYS,
   splitRouteKey,
   type AddReferenceResponse,
+  type ArtifactSummary,
   type ApiErrorCode,
   type ChangesResponse,
   type EditStamps,
@@ -317,6 +318,8 @@ export type FakeService = {
   fromFileLeft: FromFileResponse['left'];
   /** Phase 3 WP-E: each design's references, oldest first; a test or the harness may seed them. */
   readonly references: Map<string, ReferenceView[]>;
+  /** Phase 4 WP-L1: the new-type cards `GET /designs` lists under `artifacts`, by slug; a test or the harness may seed them. */
+  readonly artifacts: Map<string, ArtifactSummary>;
 };
 
 /** F1: a seeded folder in the fake service. */
@@ -1158,7 +1161,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       throw new FakeHttpError('internal', 'Not built yet.');
     },
   };
-  registerArtifactFakes(lane);
+  const artifactFakes = registerArtifactFakes(lane);
   registerLayoutFakes(lane);
   registerWhiteboardFakes(lane);
   registerDataFakes(lane);
@@ -1222,7 +1225,8 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
           .map(([name, entry]) => summary(name, entry))
           .filter((item) => (!query.kind || item.kind === query.kind) && (!query.q || item.title.toLowerCase().includes(query.q.toLowerCase())))
           .sort((a, b) => b.updated.localeCompare(a.updated));
-        return { root, designs: list, loose: looseList() };
+        // Phase 4: the new-type cards (src/guest/fakes/artifacts.ts); a kind filter lists only designs.
+        return { root, designs: list, loose: looseList(), artifacts: query.kind ? [] : artifactFakes.list() };
       }
       case 'POST /loose/import': {
         const name = String(body.name);
@@ -1828,6 +1832,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       return fromFile.left;
     },
     references,
+    artifacts: artifactFakes.items,
     set fromFileLeft(value: FromFileResponse['left']) {
       fromFile.left = value;
     },

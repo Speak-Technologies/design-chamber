@@ -26,6 +26,8 @@ import { createProjectFolderStats } from '../folders.ts';
 import { createLooseImporter, listLooseHtml, type LooseList } from '../loose.ts';
 import { designSystemSummary, type IndexedSystem } from '../../shared/system-copy.ts';
 import { ensureLinkService } from '../systems/link.ts';
+import { unsupportedMessage } from '../artifacts/registry.ts';
+import { ensureArtifactStore } from '../artifacts/store.ts';
 import { projectDirectoryOf } from './chat.ts';
 
 const isBodyRecord = (body: unknown): body is Record<string, unknown> =>
@@ -148,7 +150,10 @@ export function registerDesignsRoutes(router: Router, ctx: ServiceContext): void
       ctx.log.warn('loose.list-failed', { error: error instanceof Error ? error.message : String(error) });
       return { files: [], total: 0 };
     });
-    return { root, designs, loose, projectFolders: await projectFolders(designs) };
+    // Phase 4 §A.4 List: every artifact.json folder, known or not, beside the pages and canvases. The kind filter
+    // and search are the designs' own; the library filters new types itself.
+    const artifacts = kindParam !== undefined ? [] : await ensureArtifactStore(ctx).list();
+    return { root, designs, loose, projectFolders: await projectFolders(designs), artifacts };
   });
 
   router.on('POST /loose/import', async ({ body }): Promise<ImportLooseResponse> => {
@@ -161,7 +166,12 @@ export function registerDesignsRoutes(router: Router, ctx: ServiceContext): void
     return { slug: record.slug, path: record.path, design: record.design };
   });
 
+  // Phase 4 §A.4 Routes: the generic routes classify the folder first. An unknown item answers 409 with nothing
+  // read beyond the classification; a known item of a new type is the artifact store's.
   router.on('GET /designs/:slug', async ({ params }): Promise<DesignDetailResponse> => {
+    const item = await ensureArtifactStore(ctx).assertKnownType(params.slug);
+    // The detail of a new type (`ArtifactDetail`) needs the route's answer type widened in api.ts first.
+    if (item.as === 'artifact') throw new ApiError('conflict', unsupportedMessage(item.spec));
     const record = await ctx.store.get(params.slug);
     return {
       slug: record.slug,
@@ -176,11 +186,17 @@ export function registerDesignsRoutes(router: Router, ctx: ServiceContext): void
   });
 
   router.on('PATCH /designs/:slug', async ({ params, body }): Promise<PatchDesignResponse> => {
-    const record = await ctx.store.patch(params.slug, validatePatch(body));
+    const item = await ensureArtifactStore(ctx).assertKnownType(params.slug);
+    const patch = validatePatch(body);
+    // A new type's rename answers its summary, which needs the route's answer type widened in api.ts first.
+    if (item.as === 'artifact') throw new ApiError('conflict', unsupportedMessage(item.spec));
+    const record = await ctx.store.patch(params.slug, patch);
     return { design: record.design };
   });
 
-  router.on('DELETE /designs/:slug', async ({ params }): Promise<DeleteDesignResponse> => ({
-    trashedTo: await ctx.store.trash(params.slug),
-  }));
+  router.on('DELETE /designs/:slug', async ({ params }): Promise<DeleteDesignResponse> => {
+    const artifacts = ensureArtifactStore(ctx);
+    const item = await artifacts.assertKnownType(params.slug);
+    return { trashedTo: item.as === 'artifact' ? await artifacts.trash(params.slug) : await ctx.store.trash(params.slug) };
+  });
 }

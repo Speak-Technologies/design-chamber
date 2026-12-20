@@ -13,6 +13,7 @@ import { createExportService, type ExportService, type SystemExportFile } from '
 import { createRevealRegistry, createRevealService, type LaunchFn, type RevealService } from '../reveal.ts';
 import { TAILWIND_CONFIG } from '../systems/extract-rules.ts';
 import { ensureSystemStore } from '../systems/store.ts';
+import { ensureArtifactStore } from '../artifacts/store.ts';
 
 type ExportLane = { exports: ExportService; reveal: RevealService; issue: (absolutePath: string) => void };
 
@@ -36,7 +37,9 @@ const laneOf = (ctx: ServiceContext): ExportLane => {
     exports: createExportService({ store: ctx.store, settings: ctx.settings, log: ctx.log, issue: registry.issue }),
     reveal: (() => {
       const launch = launchers.get(ctx);
-      return createRevealService({ store: ctx.store, log: ctx.log, registry, systems: ensureSystemStore(ctx), ...(launch !== undefined ? { launch } : {}) });
+      // Phase 4 §A.5: an item of a new type, known or not, keeps Reveal in folder (the unknown card's ⋯ holds it).
+      const items = (): Promise<string[]> => ensureArtifactStore(ctx).itemDirs();
+      return createRevealService({ store: ctx.store, log: ctx.log, registry, systems: ensureSystemStore(ctx), items, ...(launch !== undefined ? { launch } : {}) });
     })(),
     issue: registry.issue,
   };
