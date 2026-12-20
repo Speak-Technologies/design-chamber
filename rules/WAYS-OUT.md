@@ -6,6 +6,24 @@ How a design leaves Design Chamber, and what the user can put in. Read the part 
 
 When the user asks for a PNG, a PDF or slides, tell them to use Export in the Design Chamber viewer (Pictures, PDF, Slides). Don't make pictures or decks by hand: no screenshots saved into the folder, no hand-written PDF or PPTX files.
 
+What each type saves from Export:
+
+| Type | Export gives | Good to know |
+|---|---|---|
+| Page | ZIP, single-file HTML, picture (PNG), PDF | One picture or PDF page per size. No Slides: slides come from a canvas. |
+| Canvas | ZIP, one screen as HTML, pictures (every screen, one screen or the whole wall), PDF, Slides (PPTX) | Pictures at 1x or 2x, full length or visible area. A PDF has one page per screen per size, each the size of the screen. Slides are pictures, so the text isn't editable in PowerPoint. |
+| Design system | Export tokens, a ZIP of the tokens as files | No pictures, PDF or slides. |
+[whiteboard] | Whiteboard | The board's Export menu | reference/whiteboard.md lists what it saves. |
+[data] | Data page | The page's Export menu | reference/data.md lists what it saves. |
+
+By job:
+
+- Carousel: pictures at 1x give exactly the viewport size. For LinkedIn, the PDF is the file.
+- Ads and stories: pictures at 1x, one per screen per size.
+- Deck: Present full screen, or Slides, or PDF.
+- Poster or print: PDF; the page is the screen's size.
+- Email: pictures to review, then Hand off.
+
 ## 2. Decks
 
 A deck is a canvas, not a new kind of design. For a deck:
