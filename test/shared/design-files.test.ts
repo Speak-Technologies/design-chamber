@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { designFileClass, isAtomicTempName, isDesignFile, touchesDesign } from '../../src/shared/design-files.ts';
+import { designFileClass, INCOMING_DIR, isAtomicTempName, isDesignFile, touchesDesign } from '../../src/shared/design-files.ts';
 
 describe('designFileClass', () => {
   test('references/** is references, handoff/** is handoff, at any depth below the first segment', () => {
@@ -72,5 +72,15 @@ describe('touchesDesign (thumbnail and check trigger)', () => {
 
   test('no list (a restore) touches everything', () => {
     assert.equal(touchesDesign(undefined, false), true);
+  });
+});
+
+describe('the incoming class (Phase 4 Data AD-D3)', () => {
+  test('designFileClass never answers incoming: only the data adapter names it, so a design keeps its incoming/ folder', () => {
+    assert.equal(INCOMING_DIR, 'incoming');
+    for (const rel of ['incoming/sales.json', 'incoming/rows.csv', 'Incoming/sales.json', 'incoming']) {
+      assert.equal(designFileClass(rel, false), 'design', rel);
+      assert.equal(designFileClass(rel, true), 'design', rel);
+    }
   });
 });

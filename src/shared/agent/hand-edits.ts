@@ -101,6 +101,13 @@ const lineOf = (entry: HandEdit, quoteMax: number): string => {
     // Phase 4 whiteboard AD-20: the board's own sentence (board-prompts.ts), which folds its lists to fit the line.
     case 'board':
       return boardChangesLine(entry, quoteMax);
+    // Phase 4 Data AD-D13 (typed in T0-D): plain lines until WP-D3 settles the wording. Saved rows are counts only.
+    case 'data-text':
+      return `- Changed the text of the part ${bare(entry.part)} in data.json: ${q(entry.before)} to ${q(entry.after)}`;
+    case 'data-layout':
+      return `- Changed the layout in data.json: ${bare(entry.what)}`;
+    case 'saved-rows':
+      return `- Edited the saved rows of ${bare(entry.dataset)}: ${plural(entry.added, 'row')} added, ${entry.changed} changed, ${entry.deleted} deleted`;
   }
 };
 
@@ -204,7 +211,11 @@ const filesOf = (entries: readonly HandEdit[]): string[] => {
                           ? [entry.screen === null ? 'index.html' : `screens/${safe(entry.screen, HAND_EDIT_QUOTE_MAX)}.html`]
                           : entry.kind === 'board'
                             ? ['board.json']
-                            : [];
+                            : entry.kind === 'data-text' || entry.kind === 'data-layout'
+                              ? ['data.json']
+                              : entry.kind === 'saved-rows'
+                                ? [`saved/${safe(entry.dataset, HAND_EDIT_QUOTE_MAX)}.json`]
+                                : [];
     for (const file of named) if (!files.includes(file)) files.push(file);
   }
   return files;

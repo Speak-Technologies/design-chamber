@@ -350,7 +350,12 @@ export type HandEdit = HandEditBase & (
   | { kind: 'replace-text'; find: string; replace: string; count: number; screens: number }
   // Phase 4 whiteboard AD-20: the user's board changes on one board page, counted by `diffBoards` over the user's
   // own ops (never Design Chamber's placement). Consecutive patches merge into the newest entry for that page.
-  | BoardHandEdit);
+  | BoardHandEdit
+  // Phase 4 Data AD-D13: a data page's hand edits. `part` and `dataset` match `DATA_ID_PATTERN`; `what` (≤ 80 chars)
+  // is Design Chamber's own words, never the page's; saved rows are counts only, never values.
+  | { kind: 'data-text'; part: string; before: string; after: string }
+  | { kind: 'data-layout'; what: string }
+  | { kind: 'saved-rows'; dataset: string; added: number; changed: number; deleted: number });
 
 /** The `board` hand edit (whiteboard AD-20). Lists are capped and fold into their `...More` counts; moves and resizes are counted, never listed. */
 export type BoardHandEdit = {
@@ -418,11 +423,17 @@ export type BrowserSource = 'setting' | 'detected' | 'none';
  * `references`: a file in the design's `references/` folder or its record changed (Phase 3 AD-8); it
  * refreshes the references drawer only: never agent writing, a thumbnail or a check.
  * None of these but `page-state` changes design data.
+ * `data`: a data page's service-owned state changed (Phase 4 Data AD-D11; `dataChange` says what, never a value);
+ * the guest re-reads `GET /data/:slug` and queries again.
  */
 export type ChangeKind =
   | 'added' | 'removed' | 'design' | 'files' | 'thumb' | 'versions' | 'comments' | 'root' | 'loose' | 'checks' | 'open' | 'activity' | 'page-state'
   | 'system' | 'folders'
-  | 'references';
+  | 'references'
+  | 'data';
+
+/** What changed on a data page (Phase 4 Data AD-D11): accepted rows, held-back rows, approvals, refresh runs or settings. */
+export type DataChangeReason = 'rows' | 'held' | 'approvals' | 'runs' | 'settings';
 
 /**
  * What changed on a system (Phase 2.5 §3.4, §3.5); `build` = BUILD.json adoption or problem, `proposal` = a new, superseded, rewritten or approved proposal, or a new preview.
@@ -450,6 +461,8 @@ export type ChangeEvent = {
   system?: string;
   /** `system` events only: what changed. */
   systemChange?: SystemChangeKind;
+  /** `data` events only: what changed (Phase 4 Data AD-D11). */
+  dataChange?: DataChangeReason;
 };
 
 // ---- Summaries and records [§7] ----
@@ -697,8 +710,12 @@ export type CheckParams = {
   kind?: SecretShapeKind;
   /** `system-living-secret` only: who may open the page; `dev` lowers the severity to warning. */
   access?: 'dev' | 'public';
-  /** `system-landed-differs` only: the part the agent stamped but Design Chamber did not find. */
-  part?: ProposalPartName;
+  /**
+   * `system-landed-differs`: the proposal part the agent stamped but Design Chamber did not find (a `ProposalPartName`).
+   * Phase 4 Data (AD-D24, T0-D): on a data finding, the part's id (`DATA_ID_PATTERN`). One key, read by code: the
+   * parser accepts a data id only for the data codes WP-D1g adds; until then it keeps only proposal part names.
+   */
+  part?: ProposalPartName | string;
   /** `system-choice` only: why the recorded choice was not accepted. */
   choice?: 'unknown' | 'draft';
   /** `system-living-failed` only: why the page could not be generated. */
@@ -822,6 +839,11 @@ export type ArtboardCheck = {
   pngs: string[];
   ok: boolean;
   ms: number;
+  /**
+   * Phase 4 Data (AD-D24, T0-D): the scheme the artboard was drawn in. On a data page `screen` is the view
+   * (`dashboard`, `step:<n>`) and `viewport` is `full` or `beside-chat`. Absent on design artboards.
+   */
+  scheme?: 'light' | 'dark';
 };
 
 /** What a check report is about: a design kind, or a Phase 4 type that has its own check. */

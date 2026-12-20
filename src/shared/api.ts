@@ -10,6 +10,7 @@ import type { GuestSessionEventRequest, GuestSessionEventResult, MentionsResolve
 
 import type { ArtifactFacts, ArtifactJson, ArtifactTypeId, TypedComment } from './artifact-types.ts';
 import type { BoardOp } from './board/schema.ts';
+import type { CacheAge, ColumnType, DataId, DataJson, DataLive, FilterValue, Param, Part, PartResultData, ReadOptions, RowValue, SourceKind, TraceRef } from './data/types.ts';
 import type { LayoutJson } from './layout-json.ts';
 import type {
   AgentGuideStatus,
@@ -267,7 +268,11 @@ export type MarkSentBody = { ids: string[]; version: number | null };
 export type MarkSentResponse = { comments: Comment[] };
 
 /** `total` = length (UTF-16 code units) of the whole text, ≤ `UPLOAD_TOTAL_MAX`. TTL `UPLOAD_TTL_MS`, ≤ `UPLOADS_OPEN_MAX` open. `encoding: "base64"` carries binary (Phase 2.5 §5.6): total ≤ `BINARY_UPLOAD_TOTAL_MAX`, ≤ `BINARY_UPLOADS_OPEN_MAX` open. */
-export type CreateUploadBody = { total: number; encoding?: 'text' | 'base64' };
+/**
+ * `purpose` (Phase 4 Data AD-D22, T0-D): `data-file` is a data source file staged on disk and capped at
+ * `DATA_UPLOAD_FILE_MAX`; absent is the in-memory upload. Refused until WP-D1d builds the disk staging.
+ */
+export type CreateUploadBody = { total: number; encoding?: 'text' | 'base64'; purpose?: 'data-file' };
 export type CreateUploadResponse = { uploadId: string };
 /** Chunk `:index` (0-based, in order); `data` ≤ `UPLOAD_CHUNK_MAX_CHARS` after `JSON.stringify`. */
 export type PutUploadChunkBody = { data: string };
@@ -988,8 +993,8 @@ export type LivingPageResponse = LivingPageView;
 // Every body is validated in its route (strict keys, lengths from limits.ts), never trusted from these types.
 
 /** What an export job makes (AD-1). `capture` is a URL capture into `references/` (AD-17). */
-/** Phase 4 whiteboard (C23): the board kinds are in the contract, refused until W6 builds them. */
-export type ExportKind = 'png' | 'wall' | 'pdf' | 'pptx' | 'handoff' | 'capture' | BoardExportKind;
+/** Phase 4 whiteboard and Data (C23): the board and data kinds are in the contract, refused until PR 7 builds them. */
+export type ExportKind = 'png' | 'wall' | 'pdf' | 'pptx' | 'handoff' | 'capture' | BoardExportKind | DataExportKind;
 /** `full`: the whole document, cut at the picture cap (AD-3); `visible`: the viewport height. */
 export type ExportLength = 'full' | 'visible';
 /** Which screens: all of them, or these screen ids. */
@@ -1023,10 +1028,15 @@ export type ExportJobBody =
   | { kind: 'board-png'; slug: string; version?: string; options: BoardExportOptions }
   | { kind: 'board-pdf'; slug: string; version?: string; options: BoardExportOptions }
   | { kind: 'board-svg'; slug: string; version?: string; options: BoardExportOptions }
-  | { kind: 'board-zip'; slug: string };
+  | { kind: 'board-zip'; slug: string }
+  // Phase 4 Data (C23, DATA AD-D19): refused with "Not built yet." until WP-D8 (PR 7).
+  | { kind: 'data-png'; slug: string; options: DataPictureExportOptions }
+  | { kind: 'data-pdf'; slug: string; options: DataPdfExportOptions }
+  | { kind: 'data-html'; slug: string }
+  | { kind: 'data-csv'; slug: string; options: DataCsvExportOptions };
 
-/** `POST /designs/:slug/export-plan`: the same body as the job it plans, minus handoff, capture and the board kinds. No rendering. */
-export type ExportPlanBody = Exclude<ExportJobBody, { kind: 'handoff' | 'capture' | BoardExportKind }>;
+/** `POST /designs/:slug/export-plan`: the same body as the job it plans, minus handoff, capture and the board and data kinds. No rendering. */
+export type ExportPlanBody = Exclude<ExportJobBody, { kind: 'handoff' | 'capture' | BoardExportKind | DataExportKind }>;
 export type ExportPlanResponse = {
   browser: 'ready' | 'missing';
   artboards: number;
@@ -1311,6 +1321,202 @@ export type BoardAskTarget = { page: string; ids: string[]; area?: Rect };
 
 // ---- end Phase 4: whiteboard ----
 
+// ---- Phase 4: Data (documentation/specs/phase-4-data-technical.md §4, §5) ----
+// T0-D stubs answer "Not built yet." behind the bearer check and the data guard; each work package builds its routes.
+// Every body is validated in its route with strict keys and lengths from limits.ts, never trusted from these types.
+// The file shapes (data.json, rows, saved rows, live state) live in src/shared/data/types.ts.
+
+export type DatasetStatus =
+  | 'fresh'
+  | 'stale'
+  | 'refreshing'
+  | 'failed'
+  | 'not-approved'
+  | 'query-changed'
+  | 'held'
+  | 'declined'
+  | 'never-loaded'
+  | 'changed-outside'
+  | 'unreadable';
+export type DatasetView = {
+  id: DataId;
+  title: string;
+  kind: SourceKind;
+  rows: number | null;
+  columns: number;
+  bytes: number | null;
+  status: DatasetStatus;
+  reason: string | null;
+  acceptedAt: IsoDate | null;
+  by: string | null;
+  /** `full`: the query or address, as data. */
+  source: {
+    summary: string;
+    full: string | null;
+    tool: string | null;
+    link: string | null;
+    file: { name: string; encoding: string; delimiter: string | null; sheet: string | null } | null;
+  };
+  approval: 'approved' | 'declined' | 'none' | 'certified';
+  certifiedIn: string | null;
+  verified: string | null;
+  badValues: number;
+  usedBy: DataId[];
+};
+export type RefreshRunState = 'queued' | 'asking' | 'running' | 'waiting-user' | 'long' | 'done' | 'failed' | 'cancelled' | 'held';
+export type RefreshRunView = {
+  id: string;
+  datasets: { id: DataId; state: RefreshRunState; message: string | null }[];
+  kind: 'web' | 'agent';
+  sessionId: string | null;
+  started: IsoDate;
+  deadline: IsoDate | null;
+};
+/** Route 1, and the answer of every route that changes the page: the definition and its sources, no rows. */
+export type DataPageResponse = {
+  slug: string;
+  title: string;
+  definition: DataJson;
+  definitionSha: string;
+  datasets: DatasetView[];
+  settings: DataLive['settings'];
+  history: DataLive['history'];
+  runs: RefreshRunView[];
+  warnings: DesignWarning[];
+  notice: 'first-live-source' | null;
+  secretFiles: string[];
+};
+/** Route 2 (answer ≤ `DATA_RESULTS_BYTES_MAX`). */
+export type DataQueryBody = {
+  filters: Record<DataId, FilterValue>;
+  clicks?: { column: string; value: string }[];
+  version?: string;
+  parts?: DataId[];
+  view: 'dashboard' | 'story';
+  step?: DataId;
+};
+export type PartResult = {
+  part: DataId;
+  state: 'ok' | 'empty' | 'no-rows' | 'error' | 'too-many' | 'gone';
+  message: string | null;
+  asOf: IsoDate | null;
+  stale: boolean;
+  data: PartResultData | null;
+};
+export type DataResultsResponse = {
+  results: PartResult[];
+  formulas: { id: DataId; value: number | null; reason: string | null }[];
+  filterOptions: Record<DataId, { values: string[]; more: number }>;
+  readAloud: { part: DataId | null; text: string }[];
+  rejected: { filter: DataId; message: string }[];
+};
+/** Route 3. */
+export type DataTraceBody = { ref: TraceRef; filters: Record<DataId, FilterValue>; version?: string };
+export type DataTraceResponse = {
+  shown: string;
+  raw: number | string | null;
+  dataset: { id: DataId; title: string };
+  columns: string[];
+  rowsUsed: number;
+  rowsTotal: number;
+  filters: string[];
+  formula: { text: string; explain: string } | null;
+  source: { kind: SourceKind; text: string; lines: number; age: string | null; mark: string | null };
+};
+/** Route 4: ≤ `DATA_TABLE_PAGE_ROWS` per page, ≤ `DATA_SHOW_ROWS_MAX` in all for a trace. */
+export type DataRowsBody = { dataset?: DataId; ref?: TraceRef; filters: Record<DataId, FilterValue>; offset: number; limit: number };
+export type DataRowsResponse = { columns: { name: string; type: ColumnType }[]; rows: RowValue[][]; total: number };
+/** Route 5: query values are strings (F7); `scheme` is `light` or `dark`, the sizes whole numbers ≤ `DATA_EMBED_SIDE_MAX`. */
+export type DataPictureQuery = { scheme: string; width: string; height: string };
+export type DataPictureResponse = { svg: string; asOf: IsoDate | null; title: string; state: PartResult['state'] };
+/** Route 6. */
+export type DataPreviewBody = { uploadId?: string; dataset?: DataId; read?: ReadOptions; sheet?: string };
+export type DataPreviewResponse = {
+  refused: string | null;
+  encoding: string;
+  delimiter: string | null;
+  header: boolean;
+  decimal: '.' | ',';
+  dateOrder: 'dmy' | 'mdy' | 'ymd' | null;
+  sheets: { name: string; hidden: boolean }[] | null;
+  columns: { name: string; type: ColumnType; bad: number }[];
+  /** ≤ `DATA_PREVIEW_ROWS`, as text. */
+  rows: string[][];
+  duplicateNames: string[];
+};
+/** Route 7: the upload into `sources/`, its dataset into data.json (compare-and-swap on `baseSha`). */
+export type AddDataSourceBody = { uploadId: string; name: string; read: ReadOptions; sheet?: string; columns: { name: string; type: ColumnType }[]; baseSha: string };
+/** Route 8: the old file goes to `.trash`. */
+export type ReplaceDataSourceBody = { uploadId: string };
+/** Route 9: the file goes to `.trash` and the dataset leaves data.json. */
+export type RemoveDataSourceBody = { baseSha: string };
+export type RemoveDataSourceResponse = { undoId: string };
+/** Routes 10 and 22: an undo within `DATA_UNDO_MS`. */
+export type DataUndoBody = { undoId: string };
+/** Routes 11 to 13. `text` is the canonical text, in full; `refused` names a key-like, private or own-port address. */
+export type ApprovalView = {
+  dataset: DataId;
+  title: string;
+  kind: 'web' | 'agent';
+  tool: string | null;
+  language: string | null;
+  text: string;
+  hash: string;
+  params: Param[];
+  expectedColumns: string[];
+  state: 'pending' | 'approved' | 'declined' | 'changed';
+  looksLikeWrite: boolean;
+  isToolOrScript: boolean;
+  loopback: { host: string; port: number } | null;
+  refused: string | null;
+  held: { text: string; hash: string; count: number; at: IsoDate } | null;
+};
+export type DataApprovalsResponse = { approvals: ApprovalView[] };
+/** Route 12: 409 when a hash no longer matches. */
+export type ApproveBody = {
+  decisions: { dataset: DataId; hash: string; decision: 'approve' | 'decline'; allowLoopback?: boolean }[];
+  refreshNow: boolean;
+  agent: string | null;
+};
+/** Route 14: the held-back rows of one dataset. */
+export type HeldRowsBody = { hash: string; decision: 'approve' | 'discard' };
+/** Routes 15 and 16. Route 15 is the only thing that starts a run. */
+export type RefreshBody = { datasets: DataId[] | 'all'; reason: 'click' | 'approve' | 'open'; agent: string | null; params?: Record<string, string | number> };
+export type RefreshSkipReason = 'not-approved' | 'changed' | 'declined' | 'not-live' | 'running' | 'not-stale' | 'offline';
+export type RefreshResponse = { runs: RefreshRunView[]; skipped: { dataset: DataId; reason: RefreshSkipReason; message: string }[] };
+/** Route 19. */
+export type DataSettingsBody = { cacheAge?: CacheAge | null; cacheAgeBySource?: Record<DataId, CacheAge | null>; refreshOnOpen?: boolean; noticeShown?: true };
+/** Route 20: hand edits to data.json, ≤ 20 ops, compare-and-swap on `baseSha`. */
+export type DataEditOp =
+  | { op: 'set-text'; part: DataId; field: 'title' | 'text' | 'summary'; value: string }
+  | { op: 'show-as'; part: DataId; kind: Part['kind'] }
+  | { op: 'hide'; part: DataId; hidden: boolean }
+  | { op: 'move'; part: DataId; dir: 'up' | 'down' }
+  | { op: 'set-appearance'; value: 'light' | 'dark' | 'follow' };
+export type DataEditsBody = { baseSha: string; ops: DataEditOp[] };
+/** Routes 21 and 22: saved rows, ≤ 50 ops, compare-and-swap on `baseSha`. */
+export type SavedRowOp =
+  | { op: 'add'; values: Record<string, RowValue> }
+  | { op: 'set'; row: string; column: string; value: RowValue }
+  | { op: 'delete'; row: string };
+export type SavedRowsBody = { baseSha: string; ops: SavedRowOp[] };
+export type SavedRowsResponse = { sha: string; rows: { id: string; values: Record<string, RowValue> }[]; undoId: string | null };
+/** Route 23: approvals are re-MAC'd only when kept. */
+export type DuplicateDataBody = { title: string; keepApprovals: boolean };
+export type DuplicateDataResponse = { slug: string };
+
+/** The data export kinds (C23, DATA AD-D19): in the contract since T0-D, refused with "Not built yet." until WP-D8. */
+export type DataExportKind = 'data-png' | 'data-pdf' | 'data-html' | 'data-csv';
+export const DATA_EXPORT_KINDS: readonly DataExportKind[] = Object.freeze(['data-png', 'data-pdf', 'data-html', 'data-csv']);
+/** `data-png`: one picture of the dashboard or the story. */
+export type DataPictureExportOptions = { view: 'dashboard' | 'story'; width: 1280 | 390; scale: 1 | 2; filters: Record<DataId, FilterValue> };
+/** `data-pdf`: one page per story step, or the dashboard cut into pages. */
+export type DataPdfExportOptions = { view: 'dashboard' | 'story'; filters: Record<DataId, FilterValue> };
+/** `data-csv`: a whole dataset, or the rows behind one part with its filters. */
+export type DataCsvExportOptions = { dataset: DataId } | { part: DataId; filters: Record<DataId, FilterValue> };
+
+// ---- end Phase 4: Data ----
+
 type Route<Query, Body, Response> = { query: Query; body: Body; response: Response };
 type NoQuery = Record<never, string>;
 
@@ -1495,6 +1701,32 @@ export interface ApiRoutes {
   'GET /whiteboards/:slug/embed/chunk': Route<RenderChunkQuery, undefined, RenderChunkResponse>;
   'POST /whiteboards/:slug/embed/snapshot': Route<NoQuery, BoardEmbedSnapshotBody, OkResponse>;
   // ---- end Phase 4: whiteboard ----
+
+  // ---- Phase 4: Data (DATA §4; rows 1 to 23 in table order) ----
+  'GET /data/:slug': Route<NoQuery, undefined, DataPageResponse>;
+  'POST /data/:slug/query': Route<NoQuery, DataQueryBody, DataResultsResponse>;
+  'POST /data/:slug/trace': Route<NoQuery, DataTraceBody, DataTraceResponse>;
+  'POST /data/:slug/rows': Route<NoQuery, DataRowsBody, DataRowsResponse>;
+  'GET /data/:slug/parts/:part/picture': Route<DataPictureQuery, undefined, DataPictureResponse>;
+  'POST /data/:slug/sources/preview': Route<NoQuery, DataPreviewBody, DataPreviewResponse>;
+  'POST /data/:slug/sources': Route<NoQuery, AddDataSourceBody, DataPageResponse>;
+  'POST /data/:slug/sources/:dataset/replace': Route<NoQuery, ReplaceDataSourceBody, DataPageResponse>;
+  'POST /data/:slug/sources/:dataset/remove': Route<NoQuery, RemoveDataSourceBody, RemoveDataSourceResponse>;
+  'POST /data/:slug/sources/undo': Route<NoQuery, DataUndoBody, DataPageResponse>;
+  'GET /data/:slug/approvals': Route<NoQuery, undefined, DataApprovalsResponse>;
+  'POST /data/:slug/approvals': Route<NoQuery, ApproveBody, DataApprovalsResponse>;
+  'DELETE /data/:slug/approvals/:dataset': Route<NoQuery, undefined, DataApprovalsResponse>;
+  'POST /data/:slug/held/:dataset': Route<NoQuery, HeldRowsBody, DataPageResponse>;
+  'POST /data/:slug/refresh': Route<NoQuery, RefreshBody, RefreshResponse>;
+  'GET /data/:slug/refresh': Route<NoQuery, undefined, RefreshResponse>;
+  'DELETE /data/:slug/refresh/:runId': Route<NoQuery, undefined, OkResponse>;
+  'POST /data/:slug/refresh/:runId/wait': Route<NoQuery, undefined, RefreshResponse>;
+  'PATCH /data/:slug/settings': Route<NoQuery, DataSettingsBody, DataPageResponse>;
+  'POST /data/:slug/edits': Route<NoQuery, DataEditsBody, DataPageResponse>;
+  'PATCH /data/:slug/saved/:dataset': Route<NoQuery, SavedRowsBody, SavedRowsResponse>;
+  'POST /data/:slug/saved/:dataset/undo': Route<NoQuery, DataUndoBody, SavedRowsResponse>;
+  'POST /data/:slug/duplicate': Route<NoQuery, DuplicateDataBody, DuplicateDataResponse>;
+  // ---- end Phase 4: Data ----
 }
 
 export type RouteKey = keyof ApiRoutes;
@@ -1524,6 +1756,7 @@ export type RouteResponse<K extends RouteKey> = ApiRoutes[K]['response'];
  * `P3`: the Phase 3 ways-out package that fills the route (documentation/specs/phase-3-technical.md §18).
  * `P4L`: the Phase 4 library and canvas package that fills the route (documentation/specs/phase-4-library-and-canvas-technical.md §E).
  * `P4W`: the Phase 4 whiteboard slice that fills the route (documentation/specs/phase-4-whiteboard-technical.md §5).
+ * `P4D`: the Phase 4 Data work package that fills the route (documentation/specs/phase-4-data-technical.md §4).
  */
 export const ROUTE_OWNERS = {
   'GET /health': 'WP0',
@@ -1679,7 +1912,31 @@ export const ROUTE_OWNERS = {
   'GET /whiteboards/:slug/embed': 'P4W',
   'GET /whiteboards/:slug/embed/chunk': 'P4W',
   'POST /whiteboards/:slug/embed/snapshot': 'P4W',
-} as const satisfies Record<RouteKey, 'WP0' | 'WP1' | 'WP2' | 'WP3' | 'U2' | 'U4' | 'U5' | 'U6' | 'P2' | 'P25' | 'P26' | 'UP' | 'SBD' | 'SBD3' | 'P3' | 'P4L' | 'P4W'>;
+  // Phase 4 Data (DATA §4); T0-D stubs until the work packages of DATA §18 build them (WP-D1d rows 1 to 10 and 19).
+  'GET /data/:slug': 'P4D',
+  'POST /data/:slug/query': 'P4D',
+  'POST /data/:slug/trace': 'P4D',
+  'POST /data/:slug/rows': 'P4D',
+  'GET /data/:slug/parts/:part/picture': 'P4D',
+  'POST /data/:slug/sources/preview': 'P4D',
+  'POST /data/:slug/sources': 'P4D',
+  'POST /data/:slug/sources/:dataset/replace': 'P4D',
+  'POST /data/:slug/sources/:dataset/remove': 'P4D',
+  'POST /data/:slug/sources/undo': 'P4D',
+  'GET /data/:slug/approvals': 'P4D',
+  'POST /data/:slug/approvals': 'P4D',
+  'DELETE /data/:slug/approvals/:dataset': 'P4D',
+  'POST /data/:slug/held/:dataset': 'P4D',
+  'POST /data/:slug/refresh': 'P4D',
+  'GET /data/:slug/refresh': 'P4D',
+  'DELETE /data/:slug/refresh/:runId': 'P4D',
+  'POST /data/:slug/refresh/:runId/wait': 'P4D',
+  'PATCH /data/:slug/settings': 'P4D',
+  'POST /data/:slug/edits': 'P4D',
+  'PATCH /data/:slug/saved/:dataset': 'P4D',
+  'POST /data/:slug/saved/:dataset/undo': 'P4D',
+  'POST /data/:slug/duplicate': 'P4D',
+} as const satisfies Record<RouteKey, 'WP0' | 'WP1' | 'WP2' | 'WP3' | 'U2' | 'U4' | 'U5' | 'U6' | 'P2' | 'P25' | 'P26' | 'UP' | 'SBD' | 'SBD3' | 'P3' | 'P4L' | 'P4W' | 'P4D'>;
 
 export const ROUTE_KEYS = Object.keys(ROUTE_OWNERS) as RouteKey[];
 

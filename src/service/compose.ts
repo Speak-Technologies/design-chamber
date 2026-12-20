@@ -27,6 +27,7 @@ import { registerChangesRoutes } from './routes/changes.ts';
 import { registerChecksRoutes } from './routes/checks.ts';
 import { registerChatRoutes } from './routes/chat.ts';
 import { registerCommentsRoutes } from './routes/comments.ts';
+import { registerDataRoutes } from './routes/data.ts';
 import { registerDesignSystemRoutes } from './routes/design-system.ts';
 import { registerDesignsRoutes } from './routes/designs.ts';
 import { registerEditRoutes } from './routes/edits.ts';
@@ -352,6 +353,9 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   registerWhiteboardMediaRoutes(router, ctx);
   registerBoardTemplatesRoutes(router, ctx);
   registerWhiteboardImportsRoutes(router, ctx);
+  // Phase 4: Data (documentation/specs/phase-4-data-technical.md §4). T0-D stubs answer "Not built yet." behind the
+  // bearer check and the data guard until the Data work packages build them.
+  registerDataRoutes(router, ctx);
 
   let disposed = false;
   return {

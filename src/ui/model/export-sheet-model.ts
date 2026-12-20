@@ -313,7 +313,7 @@ export type ExportNotice = {
   fades: boolean;
 };
 
-// The board kinds (Phase 4 whiteboard C23) are in the contract before W6 builds them; their words are W6's to settle.
+// The board and data kinds (Phase 4 C23) are in the contract before W6 and WP-D8 build them; their words are theirs to settle.
 const KIND_NOUN: Record<ExportJobView['kind'], string> = {
   png: 'picture',
   wall: 'picture',
@@ -326,6 +326,10 @@ const KIND_NOUN: Record<ExportJobView['kind'], string> = {
   'board-svg': 'picture',
   'board-zip': 'file',
   'board-import': 'file',
+  'data-png': 'picture',
+  'data-pdf': 'page',
+  'data-html': 'file',
+  'data-csv': 'file',
 };
 
 /** The running title, by what is being made: the count lives in the bar's own line, so the two never say the same thing. */
@@ -341,6 +345,10 @@ const RUNNING_TITLE: Record<ExportJobView['kind'], string> = {
   'board-svg': 'Exporting pictures…',
   'board-zip': 'Exporting…',
   'board-import': 'Importing the board…',
+  'data-png': 'Exporting pictures…',
+  'data-pdf': 'Exporting the PDF…',
+  'data-html': 'Exporting…',
+  'data-csv': 'Exporting…',
 };
 /** What one step of a running job is called ("Screen 2 of 6" for the wall, whose count is screens). */
 const STEP_NOUN: Partial<Record<ExportJobView['kind'], string>> = { png: 'Picture', wall: 'Screen', pdf: 'Page', pptx: 'Slide' };

@@ -94,7 +94,8 @@ test('every mutation route answers 409 for an item this build cannot open, and t
   for (const item of ITEMS) {
     for (const key of mutations) {
       const { method, pattern } = splitRouteKey(key);
-      const url = pattern.replace(':slug', item.slug).replace(':vid', 'v1').replace(':id', 'c_abcd1234');
+      // Data ids (DATA §4) are pattern-checked before the guard, so they get well-formed ones.
+      const url = pattern.replace(':slug', item.slug).replace(':vid', 'v1').replace(':id', 'c_abcd1234').replace(':dataset', 'orders').replace(':part', 'revenue').replace(':runId', 'r_abcdefghijklmnop');
       const body = BODIES[key];
       const answer = await service.request(url, { method, ...(method === 'DELETE' ? {} : { body: body ?? {} }) });
       const json = (await answer.json()) as { error?: string; message?: string };

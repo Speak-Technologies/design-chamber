@@ -18,6 +18,7 @@ import { configureArtifactRegistry } from '../../src/service/artifacts/store.ts'
 import { NEWER_TYPE_MESSAGE } from '../../src/service/artifacts/registry.ts';
 import { registerArtifactsRoutes } from '../../src/service/routes/artifacts.ts';
 import { registerBoardTemplatesRoutes } from '../../src/service/routes/board-templates.ts';
+import { NOT_A_DATA_PAGE_MESSAGE, registerDataRoutes } from '../../src/service/routes/data.ts';
 import { registerExportJobRoutes } from '../../src/service/routes/export-jobs.ts';
 import { registerSystemsRoutes } from '../../src/service/routes/systems.ts';
 import { registerVersionsRoutes } from '../../src/service/routes/versions.ts';
@@ -302,4 +303,155 @@ test('whiteboard: the board export kinds (C23) are refused "Not built yet." at t
       assert.equal((await fetchAt('POST', url, body, null)).status, 401, `${url} ${body.kind} without a token`);
     }
   }
+});
+
+// ---- Phase 4 Data (documentation/specs/phase-4-data-technical.md §4; build plan T0-D, C23, C27) ----
+// The 23 P4D routes are stubs behind the bearer check, the path-parameter gate, the id patterns and the data guard: a
+// route answers "Not built yet." only for a data page of a registry that ships the type; a design, a missing folder,
+// a bad id, or a data page in this build (not shipped) is refused first. Nothing past the classification is read and
+// nothing is written.
+
+const P4D = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4D');
+const DATA_SAMPLE: Readonly<Record<string, string>> = { slug: 'sales', dataset: 'orders', part: 'revenue', runId: 'r_abcdefghijklmnop' };
+const dataSample = (name: string): string => DATA_SAMPLE[name] ?? 'x';
+
+const serveData = async (t: TestContext, options: { shipped: boolean }) => {
+  const quiet: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
+  const router = createRouter({ token: TOKEN, log: quiet });
+  const tmp = await useTmpRoot(t, 'dc-p4d-stub-');
+  const ctx = createFakeContext({ root: tmp.root });
+  t.after(() => ctx.dispose());
+  // A registry that ships Data with a fake adapter, as its release will; without it, this build's own.
+  if (options.shipped) configureArtifactRegistry(ctx, fakeRegistry());
+  for (const register of [registerDataRoutes, registerExportJobRoutes]) register(router, ctx);
+  const server = createServiceServer(router);
+  await listenLoopback(server, 0);
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const { port } = server.address() as AddressInfo;
+  const fetchAt = (method: string, url: string, body: unknown, token: string | null = TOKEN) =>
+    fetch(`http://127.0.0.1:${port}${url}`, {
+      method,
+      headers: token === null ? {} : { authorization: `Bearer ${token}` },
+      ...(method === 'GET' || method === 'DELETE' ? {} : { body: JSON.stringify(body) }),
+    });
+  const call = (key: RouteKey, param: (name: string) => string, token: string | null = TOKEN) => {
+    const { method, pattern } = splitRouteKey(key);
+    return fetchAt(method, pattern.replace(/:([A-Za-z]+)/g, (_match, name: string) => param(name)), {}, token);
+  };
+  // A data page (artifact.json and data.json), another type's item, a canvas, and a folder that is no item.
+  await tmp.write('sales/artifact.json', { schema: 'design-chamber/artifact@1', type: 'data', title: 'Sales' });
+  await tmp.write('sales/data.json', { schema: 'design-chamber/data@1', datasets: [], parts: [] });
+  await tmp.write('ideas/artifact.json', { schema: 'design-chamber/artifact@1', type: 'whiteboard', title: 'Ideas' });
+  await tmp.write('ideas/board.json', '{"schema":"design-chamber/board@1","pages":[{"id":"pg_1","title":"Page 1","items":[]}]}\n');
+  await tmp.write('shop/design.json', { version: 1, kind: 'canvas', title: 'Shop', screens: [{ id: 'home', title: 'Home' }] });
+  await tmp.write('shop/screens/home.html', '<h1>Home</h1>');
+  return { tmp, call, fetchAt };
+};
+
+test('data: the data route file registers all 23 P4D routes and nothing else', async (t) => {
+  const quiet: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
+  const router = createRouter({ token: TOKEN, log: quiet });
+  const tmp = await useTmpRoot(t, 'dc-p4d-reg-');
+  const ctx = createFakeContext({ root: tmp.root });
+  t.after(() => ctx.dispose());
+  registerDataRoutes(router, ctx);
+  assert.equal(P4D.length, 23);
+  assert.deepEqual([...router.registered()].sort(), [...P4D].sort());
+});
+
+test('data: every P4D route refuses a missing or wrong token with 401, before any guard', async (t) => {
+  const { tmp, call } = await serveData(t, { shipped: true });
+  const before = await snapshot(tmp.root);
+  for (const key of P4D) {
+    for (const token of [null, 'wrong-token']) {
+      const answer = await call(key, dataSample, token);
+      assert.equal(answer.status, 401, `${key} ${String(token)}`);
+      assert.deepEqual(await answer.json(), { error: 'unauthorized', message: 'This request did not carry the service token.' });
+    }
+  }
+  assert.deepEqual(await snapshot(tmp.root), before);
+});
+
+test('data: every P4D path parameter refuses an encoded separator or NUL (traversal) with 400, and a bad id before the guard', async (t) => {
+  const { tmp, call } = await serveData(t, { shipped: true });
+  const before = await snapshot(tmp.root);
+  for (const key of P4D) {
+    for (const hostile of ['..%2F..%2Fetc', '..%5C..%5Cwindows', 'a%00b']) {
+      // Each parameter in turn is the hostile one; the rest are well formed.
+      for (const name of splitRouteKey(key).pattern.split('/').filter((part) => part.startsWith(':')).map((part) => part.slice(1))) {
+        const answer = await call(key, (param) => (param === name ? hostile : dataSample(param)));
+        assert.equal(answer.status, 400, `${key} ${name}=${hostile}`);
+        assert.equal(((await answer.json()) as { error: string }).error, 'bad-path', `${key} ${name}=${hostile}`);
+      }
+    }
+    // A plain `..` slug is refused by the slug pattern, never resolved outside the root.
+    const dots = await call(key, (param) => (param === 'slug' ? '..' : dataSample(param)));
+    assert.ok(dots.status === 400 || dots.status === 404, `${key} ..: ${dots.status}`);
+  }
+  // `:dataset` and `:part` by DATA_ID_PATTERN, `:runId` by DATA_RUN_ID_PATTERN, on a canvas too: the id is refused first.
+  const ids = P4D.filter((key) => /:(dataset|part|runId)/.test(key));
+  assert.equal(ids.length, 9, 'one :part, six :dataset, two :runId');
+  for (const key of ids) {
+    for (const bad of ['Orders', '1st', 'r_short', '__proto__', 'a.b']) {
+      for (const slug of ['sales', 'shop']) {
+        const answer = await call(key, (param) => (param === 'slug' ? slug : param === 'dataset' || param === 'part' || param === 'runId' ? bad : dataSample(param)));
+        assert.equal(answer.status, 400, `${key} ${bad} on ${slug}`);
+        assert.equal(((await answer.json()) as { error: string }).error, 'bad-request', `${key} ${bad} on ${slug}`);
+      }
+    }
+  }
+  assert.deepEqual(await snapshot(tmp.root), before);
+});
+
+test('data: with the token, every P4D stub answers 500 "Not built yet." on a data page and writes nothing', async (t) => {
+  const { tmp, call } = await serveData(t, { shipped: true });
+  const before = await snapshot(tmp.root);
+  for (const key of P4D) {
+    const answer = await call(key, dataSample);
+    assert.equal(answer.status, 500, key);
+    assert.deepEqual(await answer.json(), { error: 'internal', message: 'Not built yet.' }, key);
+  }
+  assert.deepEqual(await snapshot(tmp.root), before);
+});
+
+test('data: the guard refuses a design, another type, a missing folder, and a data page while this build does not ship the type', async (t) => {
+  const shipped = await serveData(t, { shipped: true });
+  for (const key of P4D) {
+    for (const slug of ['shop', 'ideas']) {
+      const other = await shipped.call(key, (param) => (param === 'slug' ? slug : dataSample(param)));
+      assert.equal(other.status, 409, `${key} on ${slug}`);
+      assert.deepEqual(await other.json(), { error: 'conflict', message: NOT_A_DATA_PAGE_MESSAGE }, `${key} on ${slug}`);
+    }
+    const missing = await shipped.call(key, (param) => (param === 'slug' ? 'nothing-here' : dataSample(param)));
+    assert.equal(missing.status, 404, `${key} on a missing folder`);
+  }
+  // This build: Data is not shipped, so its folder is the newer-type card and nothing past it is read.
+  const own = await serveData(t, { shipped: false });
+  const before = await snapshot(own.tmp.root);
+  for (const key of P4D) {
+    const answer = await own.call(key, dataSample);
+    assert.equal(answer.status, 409, key);
+    assert.deepEqual(await answer.json(), { error: 'conflict', message: NEWER_TYPE_MESSAGE }, key);
+  }
+  assert.deepEqual(await snapshot(own.tmp.root), before);
+});
+
+test('data: the data export kinds (C23) are refused "Not built yet." at the job and plan routes, behind the token', async (t) => {
+  const { tmp, fetchAt } = await serveData(t, { shipped: true });
+  const before = await snapshot(tmp.root);
+  const bodies = [
+    { kind: 'data-png', slug: 'sales', options: { view: 'dashboard', width: 1280, scale: 1, filters: {} } },
+    { kind: 'data-pdf', slug: 'sales', options: { view: 'story', filters: {} } },
+    { kind: 'data-html', slug: 'sales' },
+    { kind: 'data-csv', slug: 'sales', options: { dataset: 'orders' } },
+  ];
+  for (const body of bodies) {
+    for (const url of ['/export-jobs', '/designs/sales/export-plan']) {
+      const answer = await fetchAt('POST', url, body);
+      assert.equal(answer.status, 500, `${url} ${body.kind}`);
+      assert.deepEqual(await answer.json(), { error: 'internal', message: 'Not built yet.' }, `${url} ${body.kind}`);
+      assert.equal((await fetchAt('POST', url, body, null)).status, 401, `${url} ${body.kind} without a token`);
+    }
+  }
+  assert.deepEqual(await snapshot(tmp.root), before);
 });
