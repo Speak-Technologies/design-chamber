@@ -11,7 +11,7 @@
 import { SERVICE_INSTRUCTIONS_MAX } from '@openchamber/sdk';
 
 import { ARTIFACT_TYPES, type ArtifactTypeSpec } from '../artifact-types.ts';
-import { assertRoot, capped, CHECK_TOOL_NAME, code, joinWith, LIST_TOOL_NAME, PROJECT_LINE, READ_TOOL_NAME, shippedTypePhrases, SKILL_NAME } from './guide.ts';
+import { assertRoot, capped, CHECK_TOOL_NAME, code, joinWith, LIST_TOOL_NAME, LOOK_TOOL_NAME, PROJECT_LINE, READ_TOOL_NAME, shippedTypePhrases, SKILL_NAME } from './guide.ts';
 
 export type InstructionsInput = {
   /** Absolute designs root. */
@@ -27,7 +27,7 @@ export type InstructionsInput = {
 };
 
 const toolsLine = (): string =>
-  `- Tools: ${LIST_TOOL_NAME} (the library and what the user has open), ${READ_TOOL_NAME} (one design's pins, state and last check) and ${CHECK_TOOL_NAME} (renders a design and lists what to fix; run it before you say a design is done).`;
+  `- Tools: ${LIST_TOOL_NAME} (the library and what the user has open), ${READ_TOOL_NAME} (one design's pins, state and last check), ${CHECK_TOOL_NAME} (renders a design and lists what to fix; run it before you say a design is done) and ${LOOK_TOOL_NAME} (pictures one part up close).`;
 
 /** Only with the launcher in place: how an agent without the tool checks (any agent outside OpenChamber's OpenCode). */
 const commandLine = (checkCommand: string | null, platform: NodeJS.Platform): string[] => {

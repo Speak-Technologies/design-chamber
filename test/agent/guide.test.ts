@@ -165,7 +165,7 @@ describe('buildAgentGuide (§4)', () => {
   test('use-the-project §2.5: the read tools, then the launcher with list or read for an agent without them, else the files', () => {
     const command = "sh '/home/you/Documents/Designs/.chamber/bin/dc' check <slug>";
     const withCommand = buildAgentGuide({ root: POSIX_ROOT, platform: 'linux', checkCommand: command });
-    assert.ok(withCommand.includes("To see the library, the user's pins and what they have open, use the `design_list` and `design_read` tools.\nIf you don't have them, run the check command above with `list` or `read <slug>` in place of `check <slug>`.\n"));
+    assert.ok(withCommand.includes("To see the library, the user's pins and what they have open, use the `design_list` and `design_read` tools. To see one part of a design up close, use `design_look`.\nIf you don't have them, run the check command above with `list`, `read <slug>` or `look <slug>` in place of `check <slug>`.\n"));
     const without = buildAgentGuide({ root: POSIX_ROOT, platform: 'linux' });
     assert.ok(without.includes("If you don't have them, read the comments in a design's design.json and its `.chamber/check.json` yourself; never change either.\n"));
     assert.ok(without.includes(`- ${PROJECT_LINE}\n`), 'the follow-the-project line, word for word');

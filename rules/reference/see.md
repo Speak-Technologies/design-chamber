@@ -15,10 +15,10 @@ Use look when a check picture is too small to read, or to see further down, at a
 ```
 dc look <slug> [<target>]... [--size <viewport id>] [--width <px>] [--from <px>]
         [--element "<css selector>"] [--frames <ms,ms,...>] [--scheme light|dark] [--json]
-dc look --system <id> [<area>[/<entry id>] | screen:<id>]... [--width wide|narrow] [--scheme light|dark]
+dc look --system <id> [<area>[/<entry id>] | screen:<id>]... [--width wide|narrow] [--scheme light|dark] [--json]
 ```
 
-`design_look` takes the same: `{ design or system, what: [targets], size, width, from, element, frames, scheme }`.
+`design_look` takes the same: `{ design or system, what: [targets], size, width, from, element, frames, scheme }`. With `--json` (or from the tool) the answer is JSON: `pictures` (each with its path and what it `shows`), `notes`, `seen` (what it saw while drawing) and `next` (targets to look at next).
 
 ## Targets
 
@@ -40,10 +40,11 @@ dc look --system <id> [<area>[/<entry id>] | screen:<id>]... [--width wide|narro
 - `--element "<selector>"`: crop to the first match, with a margin.
 - `--frames 0,500,1000`: pause every CSS animation at each time (up to 6, each 0 to 10,000 ms), one picture per time. Script-driven motion can't be seeked, and look says so.
 - `--scheme dark`: draw in dark colours.
+- `--size`, `--width`, `--from`, `--element` and `--frames` work on a page or a screen. A row, a flow and the wall are drawn as the wall shows them. A system takes only `--width wide|narrow` and `--scheme`.
 
 ## Limits
 
-Four targets and 12 pictures a call, each at most 1,600 px on a side (a model shrinks anything bigger), at most 6 tiles a target, never below half size. Past a limit look names the next `--from`. It stops after about 60 seconds. With no browser it exits 2: run `dc check <slug> --static` for the file checks.
+Four targets and 12 pictures a call, each at most 1,600 px on a side (a model shrinks anything bigger), at most 6 tiles a target, never below half size. Past a limit look names the next `--from`. It stops after about 60 seconds. With no browser nothing can be pictured: it exits 2 and says so, with the command to run, such as `dc check shop --static` for the file checks.
 
 ## Examples
 

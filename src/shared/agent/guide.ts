@@ -171,10 +171,11 @@ const checkSectionLines = (checkCommand: string | null): string[] => [
 
 /** The read tools (use-the-project spec §2.5); outside OpenChamber, the same launcher with another verb, or the files themselves. */
 const libraryToolLines = (checkCommand: string | null): string[] => [
-  `To see the library, the user's pins and what they have open, use the ${code(LIST_TOOL_NAME)} and ${code(READ_TOOL_NAME)} tools.`,
+  `To see the library, the user's pins and what they have open, use the ${code(LIST_TOOL_NAME)} and ${code(READ_TOOL_NAME)} tools. ` +
+    `To see one part of a design up close, use ${code(LOOK_TOOL_NAME)}.`,
   checkCommand === null
     ? "If you don't have them, read the comments in a design's design.json and its `.chamber/check.json` yourself; never change either."
-    : `If you don't have them, run the check command above with ${code('list')} or ${code('read <slug>')} in place of ${code('check <slug>')}.`,
+    : `If you don't have them, run the check command above with ${code('list')}, ${code('read <slug>')} or ${code('look <slug>')} in place of ${code('check <slug>')}.`,
 ];
 
 export type AgentGuideInput = {

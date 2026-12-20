@@ -36,7 +36,7 @@ describe('buildInstructions (§U2.2, trimmed in the use-the-project follow-up)',
         `- Load the design-chamber skill first: it has the design rules, the design.json format and the chat blocks. Its longer reference files are in \`${REFERENCE}\`.`,
         "- Pick the type before you write: a page, a canvas, a design system. The skill's chooser and reference/choose.md say which fits the job.",
         `- ${PROJECT_LINE}`,
-        '- Tools: design_list (the library and what the user has open), design_read (one design\'s pins, state and last check) and design_check (renders a design and lists what to fix; run it before you say a design is done).',
+        '- Tools: design_list (the library and what the user has open), design_read (one design\'s pins, state and last check), design_check (renders a design and lists what to fix; run it before you say a design is done) and design_look (pictures one part up close).',
         `- Without design_check, run \`${command}\` with the design's folder name for <slug>.`,
       ].join('\n'),
     );

@@ -1,4 +1,4 @@
-<!-- design-chamber:guide v1 sha256:74301e16ed680d4136adc5df921c4663c94a0757046214ec3fe71b08c21538f8 -->
+<!-- design-chamber:guide v1 sha256:28f36516bcf1d1bc1cfc5c75520f1c0c59c09d6c03abf2732c50ccf7a75ec408 -->
 # Designs folder (Design Chamber)
 
 This folder, `C:\Users\you\Documents\Designs`, is the user's designs folder for Design Chamber, the design viewer inside OpenChamber. The user sets it in Design Chamber settings (the default is `~/Documents/Designs`). Designs saved anywhere else do not show up.
@@ -109,7 +109,7 @@ Leave `_systems/` alone too, unless you were asked to work on a system.
 
 The user browses designs and design systems in the library, as tiles or a list, filtered by project, folder, kind and system. Point the user there when they ask where a design is.
 
-To see the library, the user's pins and what they have open, use the `design_list` and `design_read` tools.
+To see the library, the user's pins and what they have open, use the `design_list` and `design_read` tools. To see one part of a design up close, use `design_look`.
 If you don't have them, read the comments in a design's design.json and its `.chamber/check.json` yourself; never change either.
 
 ## Design rules
