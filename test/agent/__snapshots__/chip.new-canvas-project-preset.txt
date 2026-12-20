@@ -4,6 +4,7 @@ A pricing page for a coffee subscription. Three plans, mobile first.
 Write ONLY inside this folder: C:\Users\you\Documents\Designs\pricing-page
 This is inside your designs folder (C:\Users\you\Documents\Designs, set in Design Chamber settings; the default is ~/Documents/Designs). Never save designs anywhere else, and never as a loose file.
 A canvas is an infinite wall of screens, each shown at every viewport side by side, like Claude Design. Write one file per screen; never put several screens or boards in one long page.
+If this brief fits another type better (a page), say so in one line and offer it before you start.
 
 1. FIRST read, in full: C:\Users\you\Documents\Designs\pricing-page\.chamber\RULES.md
    It is part of this message: the complete design rules, the ask-when-unsure protocol and the design.json contract. Design nothing before you have read it.

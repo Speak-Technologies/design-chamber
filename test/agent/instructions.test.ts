@@ -15,6 +15,7 @@ import { checkCommandFor } from '../../src/shared/agent/check-command.ts';
 import { PROJECT_LINE } from '../../src/shared/agent/guide.ts';
 import { buildInstructions } from '../../src/shared/agent/instructions.ts';
 import { useTmpRoot } from '../helpers/tmp-root.ts';
+import { typesWith } from './playbook-input.ts';
 
 const POSIX_ROOT = '/home/you/Documents/Designs';
 const WIN_ROOT = 'C:\\Users\\you\\Documents\\Designs';
@@ -24,7 +25,7 @@ const winCommand = (root: string): string => checkCommandFor({ root, slug: '<slu
 const REFERENCE = '/opt/openchamber/extensions/design-chamber/dist/skills/design-chamber/reference';
 
 describe('buildInstructions (§U2.2, trimmed in the use-the-project follow-up)', () => {
-  test('the whole note for a usual root: Design Chamber is on, where designs go, the skill, Use the project, the tools, the fallback command', () => {
+  test('the whole note for a usual root: Design Chamber is on, where designs go, the skill, the types, Use the project, the tools, the fallback command', () => {
     const command = posixCommand(POSIX_ROOT);
     const text = buildInstructions({ root: POSIX_ROOT, platform: 'linux', checkCommand: command, referenceDir: REFERENCE });
     assert.equal(
@@ -33,6 +34,7 @@ describe('buildInstructions (§U2.2, trimmed in the use-the-project follow-up)',
         `Design Chamber is on. It shows the designs in the user's designs folder: \`${POSIX_ROOT}\``,
         `- Save each design, mockup, UI screen, landing page or prototype there in its own folder, \`${POSIX_ROOT}/<slug>/\`, never as a loose file.`,
         `- Load the design-chamber skill first: it has the design rules, the design.json format and the chat blocks. Its longer reference files are in \`${REFERENCE}\`.`,
+        "- Pick the type before you write: a page, a canvas, a design system. The skill's chooser and reference/choose.md say which fits the job.",
         `- ${PROJECT_LINE}`,
         '- Tools: design_list (the library and what the user has open), design_read (one design\'s pins, state and last check) and design_check (renders a design and lists what to fix; run it before you say a design is done).',
         `- Without design_check, run \`${command}\` with the design's folder name for <slug>.`,
@@ -40,9 +42,9 @@ describe('buildInstructions (§U2.2, trimmed in the use-the-project follow-up)',
     );
   });
 
-  test('about 900 characters: under 1 000 with a usual root and its command, and the rest is in the skill', () => {
-    const plain = buildInstructions({ root: POSIX_ROOT, platform: 'linux', checkCommand: posixCommand(POSIX_ROOT) });
-    assert.ok(plain.length <= 1_000, `${plain.length} characters`);
+  test('about 1 200 characters: under 1 250 with a usual root and its command, even with every type shipped, and the rest is in the skill', () => {
+    const plain = buildInstructions({ root: POSIX_ROOT, platform: 'linux', checkCommand: posixCommand(POSIX_ROOT), types: typesWith(true) });
+    assert.ok(plain.length <= 1_250, `${plain.length} characters`);
     for (const moved of ['DesignCard', 'DirectionPick', 'openui-lang', '_systems', 'folderRequest', '/design-system', 'A page is one index.html']) {
       assert.ok(!plain.includes(moved), `${moved} is in the skill, not the note`);
     }
@@ -51,7 +53,7 @@ describe('buildInstructions (§U2.2, trimmed in the use-the-project follow-up)',
   test('no reference folder or no launcher: those parts are left out; Windows: native separators and the PowerShell hint', () => {
     const none = buildInstructions({ root: POSIX_ROOT, platform: 'linux', checkCommand: null });
     assert.ok(none.includes('the design.json format and the chat blocks.\n'));
-    assert.ok(!none.includes('reference'));
+    assert.ok(!none.includes('Its longer reference files'));
     assert.ok(!none.includes('Without design_check'));
     assert.ok(none.includes('design_check (renders a design'));
     const win = buildInstructions({ root: WIN_ROOT, platform: 'win32', checkCommand: winCommand(WIN_ROOT) });
@@ -103,7 +105,44 @@ describe('buildInstructions (§U2.2, trimmed in the use-the-project follow-up)',
     assert.ok(!text.includes('\u2014'));
     assert.equal(text, buildInstructions(input));
     assert.doesNotMatch(text, /token|bearer|OPENCHAMBER_/i);
-    assert.equal(text.split('\n').length, 6);
+    assert.equal(text.split('\n').length, 7);
+  });
+
+  test('playbook B.6: the type line names the types that ship, after the skill line and before Use the project', () => {
+    const base = { root: POSIX_ROOT, platform: 'linux', checkCommand: null } as const;
+    const lines = (types?: ReturnType<typeof typesWith>): string[] => buildInstructions({ ...base, ...(types ? { types } : {}) }).split('\n');
+    const typeLine = (all: string[]): number => all.findIndex((line) => line.startsWith('- Pick the type before you write: '));
+    const none = lines();
+    assert.ok(none[typeLine(none)]?.startsWith('- Pick the type before you write: a page, a canvas, a design system. '));
+    assert.ok(none[typeLine(none) - 1]?.startsWith('- Load the design-chamber skill first') && none[typeLine(none) + 1] === `- ${PROJECT_LINE}`);
+    const all = lines(typesWith(true));
+    assert.equal(all[typeLine(all)], "- Pick the type before you write: a page, a canvas, a design system, a whiteboard, a data page. The skill's chooser and reference/choose.md say which fits the job.");
+  });
+
+  test('playbook B.8: a long root drops the type line first, then the command, then the reference folder; the designs folder stays whole; never past 4 096', () => {
+    const marker = '- Pick the type before you write: ';
+    let sawTypeLineGone = false;
+    let sawOnlyTypeLineGone = false;
+    for (let length = 300; length <= 1500; length += 10) {
+      const root = `/home/you/${'a'.repeat(length - '/home/you/'.length)}`;
+      const text = buildInstructions({ root, platform: 'linux', checkCommand: posixCommand(root), referenceDir: REFERENCE, types: typesWith(true) });
+      assert.ok(text.length <= SERVICE_INSTRUCTIONS_MAX, `${length}: ${text.length} characters`);
+      assert.ok(text.includes(`\`${root}\``), `${length}: the designs folder path is whole`);
+      const typeLine = text.includes(marker);
+      const command = text.includes('Without design_check');
+      const reference = text.includes('Its longer reference files');
+      if (!typeLine) sawTypeLineGone = true;
+      if (!typeLine && command && reference) sawOnlyTypeLineGone = true;
+      // The order things leave in: each one is gone before the next is.
+      if (command) assert.ok(typeLine || sawTypeLineGone, `${length}: the command is kept only while nothing earlier was lost`);
+      if (!typeLine && !command) continue;
+      if (typeLine) assert.ok(command && reference, `${length}: the type line is the first to go`);
+      if (command) assert.ok(reference, `${length}: the command goes before the reference folder`);
+    }
+    assert.ok(sawTypeLineGone && sawOnlyTypeLineGone, 'a long enough root dropped the type line while the command and the folder stayed');
+    const sample = `/home/you/${'a'.repeat(512 - '/home/you/'.length)}`;
+    const note = buildInstructions({ root: sample, platform: 'linux', checkCommand: posixCommand(sample), referenceDir: REFERENCE, types: typesWith(true) });
+    assert.ok(note.length <= SERVICE_INSTRUCTIONS_MAX && note.includes(`\`${sample}\``), 'a 512-character root still yields a whole note');
   });
 });
 

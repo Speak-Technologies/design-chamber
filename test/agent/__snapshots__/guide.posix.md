@@ -1,4 +1,4 @@
-<!-- design-chamber:guide v1 sha256:16e30a5b7993608246ddc9d5fb3b816afa6f07ccfbb64c57f47217a3d376884b -->
+<!-- design-chamber:guide v1 sha256:9c73ef4d80805038ff90bde7d148dacccadf3f9a0107a3cc1918bc5b4632dbb5 -->
 # Designs folder (Design Chamber)
 
 This folder, `/home/you/Documents/Designs`, is the user's designs folder for Design Chamber, the design viewer inside OpenChamber. The user sets it in Design Chamber settings (the default is `~/Documents/Designs`). Designs saved anywhere else do not show up.
@@ -15,6 +15,17 @@ This folder, `/home/you/Documents/Designs`, is the user's designs folder for Des
 - A **canvas** is a wall of screens, each one shown at several device sizes side by side, like Claude Design. Each screen is `screens/<id>.html`.
 - Make a canvas when the user says canvas, or when the work has several screens, steps or boards.
 - A very tall page made of board-like sections works better as a canvas with one screen per board.
+
+## Types
+
+Before you write a file, pick what to make, and say it in one line with the reason:
+
+- Page: one HTML page shown full screen. A landing page, one email, a poster, a one-page report.
+- Canvas: screens side by side, each at one or more sizes. App flows, a site with several pages, carousels, ad sets, decks, storyboards, options to compare.
+- Design system: the look a team reuses: tokens, type, components, brand. Use /design-system or the design-system-builder skill.
+- PDF, pictures, slides, Present, Hand off and references are ways out of a type, not types.
+
+The design-chamber skill's reference/choose.md has worked examples.
 
 ## Write order
 

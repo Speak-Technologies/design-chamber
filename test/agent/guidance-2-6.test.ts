@@ -17,7 +17,9 @@ import { baseContext, REPO_RULES } from './helpers.ts';
 const sha = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 
 /** The chip without its owned-field line (step 7), which names folderRequest since Phase 2.6 AD-16; every other line is pinned. */
-const withoutOwnedLine = (chip: string): string => chip.split('\n').filter((line) => !line.startsWith('7. design.json: you own ')).join('\n');
+// The type offer line (phase-4-agent-playbook.md B.7) is the one Phase 4 addition to a new chip; the rest stays as shipped.
+const withoutOwnedLine = (chip: string): string =>
+  chip.split('\n').filter((line) => !line.startsWith('7. design.json: you own ') && !line.startsWith('If this brief fits another type better')).join('\n');
 const read = (name: string): Promise<string> => readFile(path.join(REPO_RULES, name), 'utf8');
 
 /** The `## Precedence` section of a RULES.md: from its heading to the next level-2 heading. */

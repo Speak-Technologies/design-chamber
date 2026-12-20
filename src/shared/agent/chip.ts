@@ -4,8 +4,10 @@
 // carries only what the agent needs before it opens that file.
 
 import { BRIEF_MAX, CHIP_PROJECT_PATHS_MAX, HOST_ATTACH_TITLE_MAX, HOST_ATTACH_URL_MAX, TITLE_MAX } from '../limits.ts';
+import { ARTIFACT_TYPES } from '../artifact-types.ts';
 import { VIEWPORT_LAPTOP, VIEWPORT_PHONE } from '../design-json.ts';
 import { CHIP_PROVIDER_ID, type DesignChip, type DesignKind } from '../types.ts';
+import { shippedTypePhrases } from './guide.ts';
 import { clip, designFilePath, formatViewport, joinFolder, oneLine, rulesPathOf, systemOf, type AgentContext, type ProjectRules } from './context.ts';
 import { referenceListLines } from './references-block.ts';
 
@@ -95,6 +97,10 @@ const kindLine = (context: AgentContext): string => {
   return `${meaning} If the user wants several screens, or the page would be very tall with board-like sections, a canvas with one screen per board fits better: ask, and if they agree set "kind": "canvas" in design.json before you write any screen.`;
 };
 
+/** Playbook B.7: a brief that fits another type is offered that type in one line, before any file is written. */
+const typeOfferLine = (context: AgentContext): string =>
+  `If this brief fits another type better (${shippedTypePhrases(ARTIFACT_TYPES, [context.kind, 'system']).join(', ')}), say so in one line and offer it before you start.`;
+
 const stateLine = (context: AgentContext): string => {
   if (context.pending) return 'State: nothing written yet.';
   if (context.kind === 'page') return 'State: index.html is written.';
@@ -163,6 +169,7 @@ export const buildChipText = (context: AgentContext, mode: ChipMode): string => 
     `Write ONLY inside this folder: ${context.folder}`,
     rootLine(context),
     kindLine(context),
+    ...(mode === 'new' ? [typeOfferLine(context)] : []),
     '',
     `1. FIRST read, in full: ${rulesPathOf(context.folder)}`,
     '   It is part of this message: the complete design rules, the ask-when-unsure protocol and the design.json contract. Design nothing before you have read it.',
