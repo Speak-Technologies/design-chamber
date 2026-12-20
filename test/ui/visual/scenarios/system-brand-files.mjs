@@ -91,6 +91,7 @@ const themesFlow = async (h, surface, width, theme) => {
   await p.settle(300);
   const line = await text(p, '[data-testid="other-themes"]');
   h.check(line === 'Found 2 other themes (ocean, contrast). Design Chamber reads light and dark; tell the agent if they matter.', `${tag}: the scan names the other themes (${line})`);
+  h.check(!(await text(p, '.dc-newsys-scan')).includes('themes in code'), `${tag}: the themes are not counted a second time as themes in code`);
   await p.guest('doc.querySelector(\'[data-testid="other-themes"]\')?.scrollIntoView({ block: "center" })');
   await p.settle(150);
   h.check(await noOverflow(p), `${tag}: no horizontal overflow`);
@@ -119,12 +120,20 @@ const newDesignFlow = async (h, surface, width, theme) => {
   await p.key('Escape');
   await p.settle(150);
 
-  // Mark ready: the notice offers the next step, and it opens the dialog on the system preset.
+  // Mark ready: the notice does not repeat New design (the header's one primary, or the rail's More entry, is on now).
   await p.click('.oc-sdk-btn[data-emphasis="primary"]', { text: 'Mark ready' });
   await h.checkSoon(async () => /is ready/.test(await text(p, '.dc-notices')), `${tag}: the notice says it is ready`);
-  h.check(await p.guest('return [...doc.querySelectorAll(".dc-notices .oc-sdk-btn")].some((b) => b.textContent.trim() === "New design")'), `${tag}: the notice offers New design`);
+  h.check(!(await p.guest('return [...doc.querySelectorAll(".dc-notices .oc-sdk-btn")].some((b) => b.textContent.trim() === "New design")')), `${tag}: the notice does not repeat the New design button`);
   await p.shot(`${tag}-2-ready-notice`);
-  await p.click('.dc-notices .oc-sdk-btn', { text: 'New design' });
+  await p.waitFor('return !!doc.querySelector(".dc-syspg-tools .oc-sdk-btn[data-emphasis=primary]") || !!doc.querySelector(".dc-iconbtn[aria-label=More]")', 'the page actions');
+  if (surface === 'page') {
+    h.check(await p.guest('return [...doc.querySelectorAll(".dc-syspg-tools .oc-sdk-btn")].filter((b) => b.textContent.trim() === "New design").length === 1'), `${tag}: one New design button on a ready system's page`);
+    await p.click('.dc-syspg-tools .oc-sdk-btn', { text: 'New design' });
+  } else {
+    await p.click('.dc-syspg-head .dc-iconbtn[aria-label="More"], .dc-syspg-railactions .dc-iconbtn[aria-label="More"], .dc-syspg-tools .dc-iconbtn[aria-label="More"]');
+    await p.waitFor('return [...doc.querySelectorAll("[role=menuitem]")].some((n) => n.textContent.includes("New design with this system") && n.getAttribute("aria-disabled") !== "true")', 'the New design entry, now on');
+    await p.click('[role=menuitem]', { text: 'New design with this system' });
+  }
   await p.waitFor('return !!doc.querySelector(".dc-sheet")', 'the New design dialog');
   await p.settle(400);
   const dialog = await text(p, '.dc-sheet');

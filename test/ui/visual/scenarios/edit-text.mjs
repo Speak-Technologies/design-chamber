@@ -22,7 +22,7 @@ const AREA = '.dc-editor textarea';
 const SAVED = { edit: { id: 'e_visual001', label: 'Text updated in Home', files: ['screens/home.html'], undoable: true }, version: null, coalesced: false, stamps: { file: 'x' } };
 
 export const run = async (helpers) => {
-  const { openPage, check, checkSoon, listReady, thumbsReady, wallReady, sleep } = helpers;
+  const { openPage, check, checkSoon, listReady, thumbsReady, wallReady, sleep, straight } = helpers;
   const only = process.env.DC_EDIT_ONLY ? new RegExp(process.env.DC_EDIT_ONLY) : null;
 
   for (const [kind, width, theme] of VARIANTS) {
@@ -248,7 +248,7 @@ export const run = async (helpers) => {
     await p.waitFor('return !!doc.querySelector(".dc-edit-notice")', 'the notice of the save that finished', 15000);
     const undoOff = () => p.guest('const b = [...doc.querySelectorAll(".dc-edit-notice .oc-sdk-btn")].find((n) => n.textContent.trim() === "Undo"); return !!b && b.disabled');
     check(await undoOff(), `${tag}: a notice made while an old version is on show starts with Undo off`);
-    check(((await text('.dc-edit-notice .oc-sdk-banner-body')) ?? '') === "You're viewing an old version.", `${tag}: and says why`);
+    check(straight((await text('.dc-edit-notice .oc-sdk-banner-body')) ?? '') === "You're viewing an old version.", `${tag}: and says why`);
     check(await visible('.dc-edit-notice .oc-sdk-banner-body'), `${tag}: the reason is visible`);
     await p.shot(`${tag}-9-undo-off`);
     // A forced click (past the disabled state) still sends nothing: the notice stays as it was.

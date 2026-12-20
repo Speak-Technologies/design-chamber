@@ -34,7 +34,7 @@ const settingsWith = (skill) => ({
   },
 });
 
-export const run = async ({ openPage, check, sleep }) => {
+export const run = async ({ openPage, check, sleep, straight }) => {
   const only = process.env.DC_SKILL_ONLY ? new RegExp(process.env.DC_SKILL_ONLY) : null;
   for (const [width, theme] of VARIANTS) {
     const tag = `rail-${width}-${theme}-skill`;
@@ -94,7 +94,7 @@ export const run = async ({ openPage, check, sleep }) => {
     await p.route('DELETE /agent/skill', { status: 500, body: { error: 'internal', message: "Design Chamber isn't allowed to delete C:\\Users\\you\\.config\\opencode\\skills\\design-chamber\\SKILL.md. Delete it yourself if you don't need it." } });
     await p.click(ACTION);
     await p.waitFor(`return !!doc.querySelector('${ROW} .dc-form-error')`, 'the failure message');
-    check((await p.guest(`return doc.querySelector('${ROW} .dc-form-error').textContent`)) === "Design Chamber isn't allowed to delete C:\\Users\\you\\.config\\opencode\\skills\\design-chamber\\SKILL.md. Delete it yourself if you don't need it.", `${tag}: a failed remove shows the service's message as written`);
+    check(straight(await p.guest(`return doc.querySelector('${ROW} .dc-form-error').textContent`)) === "Design Chamber isn't allowed to delete C:\\Users\\you\\.config\\opencode\\skills\\design-chamber\\SKILL.md. Delete it yourself if you don't need it.", `${tag}: a failed remove shows the service's message as written`);
     check(await p.guest(`return doc.querySelector('${ROW} .dc-form-error').getAttribute('role') === 'alert'`), `${tag}: the failure is announced (role alert)`);
     check(await p.guest(`const b = doc.querySelector('${ACTION}'); return !!b && !b.disabled && b.dataset.loading === 'false'`), `${tag}: Remove old copy is usable again after a failure`);
     check(await p.guest(`return doc.activeElement === doc.querySelector('${ACTION}')`), `${tag}: focus is back on Remove old copy`);

@@ -248,13 +248,17 @@ export const locationLabel = (path: string): string => (path === '' || path === 
 
 export const MISSED_LINE = 'Design Chamber reads CSS and token JSON. Pages, components and themes written in code are left for the agent.';
 
-/** MISSED_LINE plus what this scan saw but never parses; zero parts are left out. */
+/**
+ * MISSED_LINE plus what this scan saw but never parses; zero parts are left out. Themes in code are counted here only when
+ * the scan did not name them: when it did, otherThemesLine says so with the names, and saying it twice is noise.
+ */
 export const missedLine = (summary: ScanSummary): string => {
   const { pages, components, codeThemes } = summary.missed;
+  const themesNamed = otherThemesOf(summary).length > 0;
   const parts = [
     pages > 0 ? plural(pages, 'page') : null,
     components > 0 ? plural(components, 'component file') : null,
-    codeThemes > 0 ? plural(codeThemes, 'theme in code', 'themes in code') : null,
+    codeThemes > 0 && !themesNamed ? plural(codeThemes, 'theme in code', 'themes in code') : null,
   ].filter((part): part is string => part !== null);
   return parts.length === 0 ? MISSED_LINE : `${MISSED_LINE} It saw ${joinParts(parts)}.`;
 };

@@ -317,6 +317,12 @@ test('the missed line says what Design Chamber never parses, leaving out zero co
   assert.equal(missedLine(scan({ missed: { pages: 0, components: 0, codeThemes: 2 } })), `${MISSED_LINE} It saw 2 themes in code.`);
 });
 
+test('the missed line leaves out themes in code when the themes line already names them', () => {
+  const named = (missed: ScanSummary['missed']): ScanSummary => ({ ...scan({ missed }), otherThemes: ['ocean', 'contrast'] }) as ScanSummary;
+  assert.equal(missedLine(named({ pages: 0, components: 0, codeThemes: 2 })), MISSED_LINE);
+  assert.equal(missedLine(named({ pages: 2, components: 0, codeThemes: 2 })), `${MISSED_LINE} It saw 2 pages.`);
+});
+
 const locationView = (over: Partial<LocationView['read']> = {}): LocationView => ({
   path: 'design-system',
   marks: ['contract', 'page', 'tokens', 'docs', 'components'],

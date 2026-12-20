@@ -43,7 +43,7 @@ export const validateBriefFor = (kind: NewKind, brief: string): string | null =>
 };
 
 export const briefPlaceholder = (kind: NewKind): string => {
-  if (kind === 'any') return 'e.g. A board to plan the Q4 launch with the team';
+  if (kind === 'any') return 'e.g. A settings page for a budgeting app, or a design system for my site';
   return kind === 'canvas' ? 'e.g. A pricing page for a coffee subscription, laptop and phone' : 'e.g. A single-page invoice template I can print';
 };
 

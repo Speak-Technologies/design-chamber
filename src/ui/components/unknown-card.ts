@@ -46,10 +46,10 @@ const folderMenu = (slug: string, title: string): HTMLElement | null => {
   return more;
 };
 
-/** The mark on its tone plate, named for sighted users by the tooltip and for everyone by the item's accessible name. */
 /** The rail row's thumbnail slot for an item with no picture: the type's mark, so the rows keep one column. */
 const railThumb = (mark: string): HTMLElement => h('span', { class: 'dc-thumb dc-rail-mark-thumb', 'aria-hidden': 'true' }, markIcon(mark, 18));
 
+/** The mark on its tone plate, named for sighted users by the tooltip and for everyone by the item's accessible name. */
 export const typePlate = (mark: string, typeName: string, size = 16): HTMLElement => h('span', { class: 'dc-type-plate', title: typeName, 'data-mark': mark }, markIcon(mark, size));
 
 const timeOf = (iso: string): string => relativeTime(iso, Date.now(), host.snapshot()?.locale ?? 'en');

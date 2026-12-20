@@ -389,6 +389,8 @@ const wallReady = (p, n = 1) =>
     console.log('  state:', await p.guest('return JSON.stringify({ title: doc.querySelector(".dc-title-text, .dc-title-input")?.textContent || doc.querySelector(".dc-title-input")?.value, app: doc.querySelector(".dc-app")?.innerHTML.slice(0, 300), sheets: [...doc.querySelectorAll(".dc-sheet")].map((n) => n.dataset.variant + ":" + n.querySelector(".dc-sheet-title")?.textContent), active: doc.activeElement?.outerHTML.slice(0, 120), boards: [...doc.querySelectorAll(".dc-board")].map((b) => b.dataset.state) })'));
     throw error;
   });
+// The UI writes curly apostrophes; a scenario compares against the straight ones it is easier to type.
+const straight = (value) => (typeof value === 'string' ? value.replace(/[\u2018\u2019]/g, "'") : value);
 const menuItem = (p, text) => p.click('.dc-popup [role="menuitem"]', { text });
 const scaleLabel = (p) => p.guest('return doc.querySelector(".dc-zoom-label")?.textContent?.trim() ?? null');
 
@@ -691,7 +693,7 @@ const PHONE = { width: 390, height: 844, device: { formFactor: 'phone', pointer:
 
 // What the scenario modules (test/ui/visual/scenarios) use.
 // `debugPort`: a scenario that must look inside a sandboxed frame (its own process) attaches to that frame's DevTools target.
-const helpers = { PHONE, openPage, check, checkSoon, listReady, thumbsReady, wallReady, menuItem, scaleLabel, sleep, outDir, root, debugPort };
+const helpers = { PHONE, straight, openPage, check, checkSoon, listReady, thumbsReady, wallReady, menuItem, scaleLabel, sleep, outDir, root, debugPort };
 
 const plan = [];
 for (const theme of ['dark', 'light']) {

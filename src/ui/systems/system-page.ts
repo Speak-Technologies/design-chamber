@@ -771,8 +771,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
         const first = unreviewedSections(detail)[0];
         if (first) buttons.push(btn({ label: note.action, variant: 'outline', size: 'xs', onClick: () => select(first) }));
       }
-      // Ready is when a system can be used: the next step is one press away (Phase 4 A3).
-      buttons.push(btn({ label: newDesignControl({ status: 'ready' }).short, variant: 'outline', size: 'xs', onClick: () => startNewDesign() }));
+      // No New design button here: the header's one primary (or the More entry in the rail) is already on, so the notice does not repeat it.
       showEditNotice(note.title, note.body, buttons, RESTORE_NOTICE_MS);
     } catch (error) {
       toast('error', `Couldn’t change the status. ${errorText(error)}`);

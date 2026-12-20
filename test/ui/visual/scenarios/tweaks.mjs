@@ -29,7 +29,7 @@ const SLUG = 'coffee-subscription';
 const PLAIN = 'invoice-template';
 
 export const run = async (helpers) => {
-  const { openPage, check, checkSoon, listReady, thumbsReady, wallReady, sleep } = helpers;
+  const { openPage, check, checkSoon, listReady, thumbsReady, wallReady, sleep, straight } = helpers;
   const only = process.env.DC_TWEAKS_ONLY ? new RegExp(process.env.DC_TWEAKS_ONLY) : null;
 
   for (const [kind, width, height, theme] of VARIANTS) {
@@ -215,7 +215,7 @@ export const run = async (helpers) => {
     await p.route('POST /designs/:slug/edits', { status: 422, body: { error: 'invalid', message: "This file is a link, so Design Chamber can't edit it here. Ask the agent instead." } });
     await nudge('--accent-h', 'ArrowRight', 5);
     await p.click(SAVE);
-    await checkSoon(async () => (await text('.dc-tweaks-note'))?.startsWith("Couldn't save your tweaks.") === true, `${tag}: a refused save says so under the values`);
+    await checkSoon(async () => straight(await text('.dc-tweaks-note'))?.startsWith("Couldn't save your tweaks.") === true, `${tag}: a refused save says so under the values`);
     check((await text('.dc-tweaks-note'))?.endsWith('Your values are still here.') === true, `${tag}: and that they are kept`);
     check((await attr('.dc-tweaks-note', 'role')) === 'alert', `${tag}: the refusal is announced`);
     check((await p.guest(`return Number(doc.querySelector(${q(SLIDER('--accent-h'))}).value)`)) > 17, `${tag}: the slider still holds the user's value`);
@@ -306,7 +306,7 @@ export const run = async (helpers) => {
     await p.click('.dc-sheet .oc-sdk-btn', { text: 'View' }).catch(() => undefined);
     await checkSoon(() => visible('.dc-viewing'), `${tag}: an old version is on show`, 8000);
     await openPanel();
-    check((await text('.dc-tweaks-banners .oc-sdk-banner-title')) === "You're viewing an old version.", `${tag}: the panel says so`);
+    check(straight(await text('.dc-tweaks-banners .oc-sdk-banner-title')) === "You're viewing an old version.", `${tag}: the panel says so`);
     check(await p.guest(`return [...doc.querySelectorAll('.dc-knob input[type=range]')].every((n) => n.disabled) && doc.querySelector(${q(SAVE)}).disabled`), `${tag}: the rows and Save are off`);
     // A choice row that is off is announced as off, like the sliders (not `inert`, which would hide its options from a screen reader)
     check(
@@ -326,7 +326,7 @@ export const run = async (helpers) => {
     await openDesign(SLUG, rail ? 2 : 6);
     await openPanel();
     await checkSoon(() => visible('.dc-tweaks-error'), `${tag}: a failed read says so`, 8000);
-    check((await text('.dc-tweaks-error'))?.startsWith("Couldn't read tokens.css.") === true, `${tag}: "Couldn't read tokens.css. …" (${await text('.dc-tweaks-error')})`);
+    check(straight(await text('.dc-tweaks-error'))?.startsWith("Couldn't read tokens.css.") === true, `${tag}: "Couldn't read tokens.css. …" (${await text('.dc-tweaks-error')})`);
     check(await p.guest(`return [...doc.querySelectorAll('.dc-knob input[type=range]')].every((n) => n.disabled) && doc.querySelector(${q(SAVE)}).disabled && doc.querySelector(${q(RESET)}).disabled`), `${tag}: every knob and both buttons are off`);
     check(await visible('.dc-tweaks-failed .oc-sdk-btn'), `${tag}: Try again is there`);
     check(narrow
