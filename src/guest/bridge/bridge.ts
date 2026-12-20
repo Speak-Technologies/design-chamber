@@ -28,7 +28,8 @@ import { BRIDGE_SIZE_THROTTLE_MS, BRIDGE_TITLE_MAX, PRESENT_ACTIVITY_THROTTLE_MS
 import { isBoardEntryKey } from '../../shared/system-board.ts';
 import type { Rect } from '../../shared/types.ts';
 import { elementText, openingTag, resolveAnchor } from './anchor.ts';
-import { editProbeOf } from './edit-probe.ts';
+import { editProbeOf, elementTargetOf } from './edit-probe.ts';
+import { createStylePreview, inspectReportOf, type InspectEnv, type SheetRule } from './inspect.ts';
 import { readInit } from './init.ts';
 import { classifyGoto, classifyLink, type LinkAction } from './links.ts';
 import { createDigitWatch, createThrottle, dragHasFiles, keyDecision, presentTouchMove, scrollsSideways, swipeOf, type PresentTouch, type TouchPoint } from './present.ts';
@@ -162,6 +163,63 @@ const start = (init: BridgeInit): void => {
     if (!overlay.isConnected) document.documentElement.append(overlay);
   };
 
+  // ---- Properties panel: inspect and the live preview (AD-H3, AD-H4) ----
+  const preview = createStylePreview();
+  const hasInlineStyle = (element: Element): element is Element & ElementCSSInlineStyle =>
+    'style' in element && typeof (element as Partial<ElementCSSInlineStyle>).style?.setProperty === 'function';
+
+  /** Every style rule of the frame's sheets in order, out of grouping rules; a sheet that can't be read is skipped. */
+  function* sheetRules(): Generator<SheetRule> {
+    const walk = function* (list: CSSRuleList, src: string | null): Generator<SheetRule> {
+      for (let at = 0; at < list.length; at += 1) {
+        const rule = list[at];
+        if (rule instanceof CSSStyleRule) yield { selectorText: rule.selectorText, cssText: rule.style.cssText, src };
+        else if (rule instanceof CSSGroupingRule) yield* walk(rule.cssRules, src);
+      }
+    };
+    for (let at = 0; at < document.styleSheets.length; at += 1) {
+      const sheet = document.styleSheets[at];
+      if (!sheet) continue;
+      const owner = sheet.ownerNode;
+      const src = owner instanceof Element ? owner.getAttribute('data-dc-src') : null;
+      let list: CSSRuleList;
+      try {
+        list = sheet.cssRules;
+      } catch {
+        continue;
+      }
+      yield* walk(list, src);
+    }
+  }
+
+  const sourceKind = (url: string): 'file' | 'data' | 'remote' | 'none' =>
+    url === '' ? 'none' : /^data:/i.test(url) ? 'data' : /^(?:https?:)?\/\//i.test(url) ? 'remote' : 'file';
+
+  const inspectEnv: InspectEnv<Element> = {
+    computed: (element, prop) => getComputedStyle(element).getPropertyValue(prop),
+    parentDisplay: (element) => (element.parentElement ? getComputedStyle(element.parentElement).display : ''),
+    rules: sheetRules,
+    matches: (element, selector) => {
+      try {
+        return element.matches(selector);
+      } catch {
+        return false;
+      }
+    },
+    count: (selector) => {
+      try {
+        return document.querySelectorAll(selector).length;
+      } catch {
+        return 0;
+      }
+    },
+    media: (element) => {
+      if (element instanceof HTMLImageElement) return { tag: 'img', source: sourceKind(element.currentSrc), width: element.naturalWidth, height: element.naturalHeight };
+      if (element instanceof HTMLVideoElement) return { tag: 'video', source: sourceKind(element.currentSrc), width: element.videoWidth, height: element.videoHeight };
+      return null;
+    },
+  };
+
   // ---- Page → frame ----
   const handle = (message: PageToFrameMessage): void => {
     switch (message.type) {
@@ -181,7 +239,9 @@ const start = (init: BridgeInit): void => {
         const element = usableAt(message.x, message.y);
         const counts = element ? editProbeOf(element, document) : null;
         const probe = element && counts ? { ...counts, dir: getComputedStyle(element).direction === 'rtl' ? ('rtl' as const) : ('ltr' as const), rect: docRect(element) } : null;
-        post({ type: 'edit-probe-result', x: message.x, y: message.y, probe });
+        // Phase 4 AD-H1: the element's path for style and element edits, beside a probe only.
+        const target = element && probe ? elementTargetOf(element) : null;
+        post({ type: 'edit-probe-result', x: message.x, y: message.y, probe, ...(target ? { target } : {}) });
         return;
       }
       case 'set-tokens':
@@ -207,9 +267,17 @@ const start = (init: BridgeInit): void => {
       case 'highlight':
         highlight(message.selector);
         return;
-      // Phase 4 (library and canvas AD-H3, AD-H4): in the contract; WP-C5a builds the answers.
-      case 'inspect':
+      // Phase 4 (library and canvas AD-H3, AD-H4): the selected element's report, and its live preview.
+      case 'inspect': {
+        const element = usableAt(message.x, message.y);
+        preview.select(element && hasInlineStyle(element) ? element.style : null);
+        const report = element ? inspectReportOf(element, inspectEnv, element.getAttribute('style') ?? '') : null;
+        post({ type: 'inspect-result', x: message.x, y: message.y, report });
+        return;
+      }
       case 'preview-style':
+        if ('clear' in message) preview.clear();
+        else preview.show(message.decls);
         return;
     }
   };

@@ -212,6 +212,25 @@ export const parseHandEdit = (value: unknown): HandEdit | null => {
       if (!(noteKind === 'note' || noteKind === 'sticky' || noteKind === 'section' || noteKind === 'arrow' || noteKind === 'link')) return null;
       return { ...base, kind: 'note', action, noteKind, text, wall };
     }
+    // Phase 4 WP-C5a (AD-H2, AD-H5): one entry per style or element edit; every field a short quote.
+    case 'style': {
+      const screen = value.screen === null ? null : quote(value.screen);
+      const element = quote(value.element);
+      const property = quote(value.property);
+      const before = quote(value.before);
+      const after = quote(value.after);
+      if ((value.screen !== null && screen === null) || element === null || property === null || before === null || after === null) return null;
+      if (!isCount(value.count, BOARDS_MAX) || value.count < 1) return null;
+      return { ...base, kind: 'style', screen, element, property, before, after, count: value.count };
+    }
+    case 'element': {
+      const screen = value.screen === null ? null : quote(value.screen);
+      const element = quote(value.element);
+      const { action } = value;
+      if ((value.screen !== null && screen === null) || element === null) return null;
+      if (!(action === 'move' || action === 'resize' || action === 'group' || action === 'ungroup' || action === 'delete' || action === 'lock' || action === 'unlock')) return null;
+      return { ...base, kind: 'element', screen, element, action };
+    }
     default:
       return null;
   }

@@ -56,14 +56,14 @@ import { applyUndone, appendEdit, clearLedger, createEditsFile, findUndo, isEdit
 import { readLayoutFile } from '../layout-file.ts';
 import { NOT_BUILT_MESSAGE, type OpInput, type OpModules, type OpPlan, type PlannedStep } from './op-module.ts';
 import { cssOp } from './ops-css.ts';
-import { elementOp } from './ops-element.ts';
+import { elementOp, parseElementRequest } from './ops-element.ts';
 import { gotoOp } from './ops-goto.ts';
 import { LAYOUT_STALE_MESSAGE, layoutOp } from './ops-layout.ts';
 import { mediaOp } from './ops-media.ts';
 import { replaceTextOp } from './ops-replace.ts';
 import { screensOp } from './ops-screens.ts';
 import { sizeOp } from './ops-sizes.ts';
-import { styleOp } from './ops-style.ts';
+import { parseStyleRequest, styleOp } from './ops-style.ts';
 import { textOp } from './ops-text.ts';
 import { readTokens, tokensOp } from './ops-tokens.ts';
 import { tokensResetOp } from './ops-tokens-reset.ts';
@@ -260,11 +260,14 @@ export const parseEditRequest = (body: unknown): EditRequest => {
     // op is refused before anything is read beyond the design's record.
     case 'layout':
       return layoutRequest(body);
+    // WP-C5a: hand styling and element moves (AD-H1, AD-H2, AD-H5).
+    case 'style':
+      return parseStyleRequest(body);
+    case 'element':
+      return parseElementRequest(body);
     case 'wall':
     case 'size':
-    case 'style':
     case 'css':
-    case 'element':
     case 'media':
     case 'goto':
     case 'replace-text':
@@ -291,7 +294,8 @@ export const stepAllowed = (op: EditRequest['op'], record: DesignRecord, slug: s
   switch (step.kind) {
     case 'write':
       if (op === 'layout') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
-      if (op === 'text') return record.design.kind === 'page' ? step.rel === ENTRY_FILE : record.design.kind === 'canvas' && listedScreen(record, step.rel);
+      // Text, style and element edits only ever write the artboard's own file (AD-H2, T7).
+      if (op === 'text' || op === 'style' || op === 'element') return record.design.kind === 'page' ? step.rel === ENTRY_FILE : record.design.kind === 'canvas' && listedScreen(record, step.rel);
       return (op === 'tokens' || op === 'token-reset') && step.rel === 'tokens.css';
     case 'create':
       if (op === 'layout') return record.design.kind === 'canvas' && isLayoutRel(step.rel);

@@ -67,6 +67,7 @@ import { register as registerArtifactFakes } from './fakes/artifacts.ts';
 import { register as registerDataFakes, type DataFakes } from './fakes/data.ts';
 import type { FakeLane, FakeRouteHandler } from './fakes/lane.ts';
 import { fakeLayoutView, planFakeLayout, register as registerLayoutFakes, rememberLayout } from './fakes/layout.ts';
+import { planFakeStyle } from './fakes/style.ts';
 import { register as registerSystemsCodeChangedFakes } from './fakes/systems-code-changed.ts';
 import { register as registerSystemsReviewFakes } from './fakes/systems-review.ts';
 import { register as registerWhiteboardFakes, type WhiteboardFakes } from './fakes/whiteboard.ts';
@@ -719,6 +720,14 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       case 'layout':
         return {
           ...planFakeLayout(entry, body, fakeHash, (code, message) => {
+            throw new FakeHttpError(code, message);
+          }),
+          reason: 'user-edit',
+        };
+      // WP-C5a: hand styling on an element's own style, with the service's shared rules.
+      case 'style':
+        return {
+          ...planFakeStyle(entry, body, fakeHash, (code, message) => {
             throw new FakeHttpError(code, message);
           }),
           reason: 'user-edit',

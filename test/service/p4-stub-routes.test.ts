@@ -114,7 +114,7 @@ test('every Phase 4 route not built yet answers 500 "Not built yet." with the to
 // The Phase 4 edit ops (library and canvas §F) not built yet, on the real service process: refused before any
 // file is read or written, so design.json and the screen stay byte for byte as they were. `layout` is built
 // (WP-C1a, test/service/core/edits-layout.test.ts).
-const NEW_OPS = ['wall', 'size', 'style', 'css', 'element', 'media', 'goto', 'replace-text'] as const;
+const NEW_OPS = ['wall', 'size', 'css', 'media', 'goto', 'replace-text'] as const;
 
 test('the Phase 4 edit ops not built yet and a per-wall check answer not built and change nothing', async (t) => {
   const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'dc-p4-ops-')));

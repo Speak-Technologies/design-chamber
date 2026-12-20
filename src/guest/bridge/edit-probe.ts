@@ -4,7 +4,9 @@
 // in the source the service reads, and it can only make "Edit text" unavailable, never write.
 
 import type { EditProbe } from '../../shared/bridge-protocol.ts';
-import { BRIDGE_TAG_MAX, EDIT_PROBE_ID_MAX, EDIT_PROBE_SCAN_MAX, TEXT_EDIT_MAX } from '../../shared/limits.ts';
+import { ELEMENT_TAG_PATTERN } from '../../shared/element-target.ts';
+import { BRIDGE_TAG_MAX, EDIT_PROBE_ID_MAX, EDIT_PROBE_SCAN_MAX, ELEMENT_CLASS_MAX, ELEMENT_DEPTH_MAX, ELEMENT_TEXT_HEAD_MAX, TEXT_EDIT_MAX } from '../../shared/limits.ts';
+import type { ElementTarget } from '../../shared/types.ts';
 import { normalizeText, type AnchorElement } from './anchor.ts';
 import { tagNameOf } from './selector.ts';
 
@@ -86,4 +88,43 @@ export const editProbeOf = <E extends ProbeElement>(element: E, root: ProbeRoot<
   // The element itself is always among the candidates in a real document; if a fake root
   // misses it, not counted is the honest answer.
   return index === -1 ? probe : { ...probe, sameIndex: index, sameCount: count };
+};
+
+/**
+ * The element's `ElementTarget` (Phase 4 AD-H1), what the service will look for in the source: the
+ * path of tags from `<body>` (each the nth child of that tag, overlays not counted), its id, its raw
+ * class attribute and the first 80 characters of its text. Null when it can't be named faithfully:
+ * the overlay, `<body>` or `<html>` itself, an element outside `<body>` (a shadow root, `<head>`), a
+ * path deeper than `ELEMENT_DEPTH_MAX`, a tag outside `ELEMENT_TAG_PATTERN`, an empty or long id, a
+ * class attribute over `ELEMENT_CLASS_MAX`, or a sibling count past `EDIT_PROBE_SCAN_MAX`. Advisory:
+ * a design's own script can post anything, and the service refuses what the source does not hold.
+ */
+export const elementTargetOf = (element: ProbeElement): ElementTarget | null => {
+  if (isOverlay(element)) return null;
+  const id = element.getAttribute('id');
+  if (id !== null && (id === '' || id.length > EDIT_PROBE_ID_MAX)) return null;
+  const className = element.getAttribute('class') ?? '';
+  if (className.length > ELEMENT_CLASS_MAX) return null;
+  const steps: ElementTarget['steps'] = [];
+  for (let current: ProbeElement = element; ; ) {
+    const tag = tagNameOf(current).toLowerCase();
+    const parent = current.parentElement;
+    if (parent === null) return null;
+    if (tag === 'body') {
+      if (tagNameOf(parent).toLowerCase() !== 'html' || parent.parentElement !== null) return null;
+      break;
+    }
+    if (!ELEMENT_TAG_PATTERN.test(tag) || steps.length >= ELEMENT_DEPTH_MAX) return null;
+    let nth = 0;
+    for (let at = 0; at < parent.children.length; at += 1) {
+      const sibling = parent.children[at];
+      if (sibling === undefined || sibling === current) break;
+      if (!isOverlay(sibling) && tagNameOf(sibling).toLowerCase() === tag) nth += 1;
+    }
+    if (nth > EDIT_PROBE_SCAN_MAX) return null;
+    steps.unshift({ tag, nth });
+    current = parent;
+  }
+  if (steps.length === 0) return null;
+  return { steps, id, className, textHead: normalizeText(element.textContent ?? '').slice(0, ELEMENT_TEXT_HEAD_MAX) };
 };
