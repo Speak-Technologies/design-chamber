@@ -333,6 +333,21 @@ export const conditionMask = async (table: DataTable, cond: Cond, sel: Int32Arra
 
 // ---- aggregates ----
 
+/** Distinct values per group, from (group, value) pairs: sorted by group then value, then counted. */
+const countDistinctPairs = async (group: Int32Array, value: Float64Array, count: number, groups: number, budget: Budget): Promise<Float64Array> => {
+  const out = new Float64Array(groups);
+  const order = new Int32Array(count);
+  for (let i = 0; i < count; i += 1) order[i] = i;
+  await sortIndexes(order, (a, b) => (group[a] as number) - (group[b] as number) || (value[a] as number) - (value[b] as number), budget);
+  for (let i = 0; i < count; i += 1) {
+    if ((i & 4095) === 0) await budget.tick();
+    const at = order[i] as number;
+    const prev = i === 0 ? -1 : (order[i - 1] as number);
+    if (prev < 0 || group[prev] !== group[at] || value[prev] !== value[at]) out[group[at] as number] = (out[group[at] as number] as number) + 1;
+  }
+  return out;
+};
+
 const aggregate = async (fn: AggFn, arg: RowArg | null, where: Cond | null, frame: Frame, groups: number, budget: Budget): Promise<Values> => {
   const cols = new Columns(frame.table);
   const sel = frame.sel;
@@ -342,7 +357,11 @@ const aggregate = async (fn: AggFn, arg: RowArg | null, where: Cond | null, fram
   const acc = new Float64Array(groups);
   if (fn === 'min') acc.fill(Infinity);
   if (fn === 'max') acc.fill(-Infinity);
-  const sets: Set<number>[] | null = fn === 'countDistinct' ? Array.from({ length: groups }, () => new Set<number>()) : null;
+  // countDistinct keeps (group, value) pairs and counts them sorted, so a large distinct count never grows one big Set
+  // (whose rehash would hold the event loop) and the work yields like every other pass.
+  const pairGroup: Int32Array | null = fn === 'countDistinct' ? new Int32Array(n) : null;
+  const pairValue: Float64Array | null = fn === 'countDistinct' ? new Float64Array(n) : null;
+  let pairs = 0;
   const lists: number[][] | null = fn === 'median' ? Array.from({ length: groups }, () => []) : null;
   let div0Groups: Float64Array | null = null;
   for (let start = 0; start < n; start += CHUNK) {
@@ -385,7 +404,11 @@ const aggregate = async (fn: AggFn, arg: RowArg | null, where: Cond | null, fram
           if (x > (acc[g] as number)) acc[g] = x;
           break;
         case 'countDistinct':
-          sets?.[g]?.add(x);
+          if (pairGroup !== null && pairValue !== null) {
+            pairGroup[pairs] = g;
+            pairValue[pairs] = x;
+            pairs += 1;
+          }
           break;
         case 'median':
           lists?.[g]?.push(x);
@@ -395,9 +418,16 @@ const aggregate = async (fn: AggFn, arg: RowArg | null, where: Cond | null, fram
       }
     }
   }
+  const distinct = pairGroup !== null && pairValue !== null ? await countDistinctPairs(pairGroup, pairValue, pairs, groups, budget) : null;
   const out: Values = { v: new Float64Array(groups), na: null };
+  // Ticks by work done: a median sorts its group's values, so a few big groups tick as often as many small ones.
+  let work = 0;
   for (let g = 0; g < groups; g += 1) {
-    if ((g & 4095) === 0) await budget.tick();
+    work += 1 + (lists?.[g]?.length ?? 0);
+    if (work >= CHUNK) {
+      work = 0;
+      await budget.tick();
+    }
     const bad = div0Groups?.[g] ?? 0;
     if (bad > 0) {
       setNa(out, g, naRowDivide(bad));
@@ -409,7 +439,7 @@ const aggregate = async (fn: AggFn, arg: RowArg | null, where: Cond | null, fram
         out.v[g] = c;
         break;
       case 'countDistinct':
-        out.v[g] = sets?.[g]?.size ?? 0;
+        out.v[g] = distinct?.[g] ?? 0;
         break;
       case 'sum':
         if (c === 0) setNa(out, g, NA_EMPTY);

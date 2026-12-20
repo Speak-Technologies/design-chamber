@@ -43,7 +43,7 @@ export type EngineQuery = {
   definition: DataJson;
   /** The page's file, saved, web and agent datasets (calc datasets are built by the engine). */
   datasets: readonly EngineDataset[];
-  body: Pick<DataQueryBody, 'filters' | 'clicks' | 'view' | 'step' | 'parts'>;
+  body: Pick<DataQueryBody, 'clicks' | 'view' | 'step' | 'parts'> & { filters?: DataQueryBody['filters'] };
 };
 
 export type EngineTrace = { ok: true; trace: TraceAnswer & { shown: string } } | { ok: false; message: string };
@@ -55,6 +55,8 @@ export type DataEngine = {
   rows: (query: EngineQuery, which: { dataset?: DataId; ref?: TraceRef; offset: number; limit: number }) => Promise<EngineRows>;
   /** Forgets memoised results and built tables (the store keeps its own). */
   clear: () => void;
+  /** Memoised results kept, and how many parts were answered from the memo or worked out since the engine started. */
+  stats: () => { memo: number; hits: number; misses: number };
   readonly store: DataStore;
 };
 
@@ -135,6 +137,8 @@ export const createDataEngine = (options: DataEngineOptions = {}): DataEngine =>
   const locale = options.locale ?? 'en-US';
   const memo = new Lru<PartResult>(options.memoEntries ?? MEMO_ENTRIES_MAX, options.memoBytes ?? MEMO_BYTES_MAX);
   const calcs = new Lru<DataTable>(CALC_CACHE_MAX, Number.MAX_SAFE_INTEGER);
+  let hits = 0;
+  let misses = 0;
   const calcCache = { get: (key: string) => calcs.get(key), set: (key: string, table: DataTable) => calcs.set(key, table, 1) };
 
   const newBudget = (): Budget => new Budget({ budgetMs, yieldNow, ...(options.now === undefined ? {} : { now: options.now }), ...(options.sliceMs === undefined ? {} : { sliceMs: options.sliceMs }) });
@@ -153,8 +157,10 @@ export const createDataEngine = (options: DataEngineOptions = {}): DataEngine =>
     return out;
   };
 
-  const runFor = async (query: EngineQuery, budget: Budget): Promise<PageRun> => {
+  /** Loads the page's datasets, then starts the compute budget: reading files is not part of it. */
+  const runFor = async (query: EngineQuery): Promise<PageRun> => {
     const datasets = await loadAll(query);
+    const budget = newBudget();
     const body = query.body;
     return new PageRun(
       {
@@ -189,8 +195,7 @@ export const createDataEngine = (options: DataEngineOptions = {}): DataEngine =>
     let rejected: DataResultsResponse['rejected'] = [];
     let readAloud: DataResultsResponse['readAloud'] = [];
     try {
-      const budget = newBudget();
-      const run = await runFor(q, budget);
+      const run = await runFor(q);
       let spent = false;
       try {
         await run.prepare();
@@ -208,9 +213,11 @@ export const createDataEngine = (options: DataEngineOptions = {}): DataEngine =>
         const key = memoKey(q, run, JSON.stringify(part), filtersJson);
         const hit = memo.get(key);
         if (hit !== undefined) {
+          hits += 1;
           results.set(part.id, hit);
           continue;
         }
+        misses += 1;
         try {
           const { datasets: _used, ...result } = await run.runPart(part);
           results.set(part.id, result);
@@ -240,7 +247,7 @@ export const createDataEngine = (options: DataEngineOptions = {}): DataEngine =>
 
   const trace = async (q: EngineQuery, ref: TraceRef): Promise<EngineTrace> => {
     try {
-      const run = await runFor(q, newBudget());
+      const run = await runFor(q);
       const answer = await run.trace(ref);
       if (answer === null) return { ok: false, message: TRACE_GONE };
       const shown = answer.raw === null ? NA : typeof answer.raw === 'string' || answer.format === null ? String(answer.raw) : formatValue(answer.raw, answer.format, { locale, timeZone });
@@ -252,7 +259,7 @@ export const createDataEngine = (options: DataEngineOptions = {}): DataEngine =>
 
   const rows = async (q: EngineQuery, which: { dataset?: DataId; ref?: TraceRef; offset: number; limit: number }): Promise<EngineRows> => {
     try {
-      const run = await runFor(q, newBudget());
+      const run = await runFor(q);
       const offset = Number.isFinite(which.offset) ? Math.max(0, Math.floor(which.offset)) : 0;
       const limit = Number.isFinite(which.limit) ? Math.max(0, Math.min(DATA_TABLE_PAGE_ROWS, Math.floor(which.limit))) : DATA_TABLE_PAGE_ROWS;
       if (which.ref !== undefined) {
@@ -280,6 +287,7 @@ export const createDataEngine = (options: DataEngineOptions = {}): DataEngine =>
       memo.clear();
       calcs.clear();
     },
+    stats: () => ({ memo: memo.size, hits, misses }),
     store,
   };
 };
