@@ -22,7 +22,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -322,22 +322,6 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     }
   };
 
-  const readMeta = async (designDir: string): Promise<ThumbMeta | null> => {
-    const text = await readFile(path.join(designDir, THUMB_META_FILE), 'utf8').catch(() => null);
-    return text === null ? null : parseThumbMeta(text);
-  };
-
-  const readyResponse = async (slug: string, designDir: string, key: string): Promise<ThumbnailResponse | null> => {
-    const meta = await readMeta(designDir);
-    if (meta?.key !== key) return null;
-    const png = await readFile(path.join(designDir, THUMB_FILE)).catch(() => null);
-    if (png === null) return null;
-    const size = pngSize(png);
-    if (size === null) return null;
-    memory.set(slug, { state: 'ready', key, ...size });
-    return { state: 'ready', key, png: png.toString('base64'), width: size.width, height: size.height };
-  };
-
   /**
    * A new-type item's `.chamber/`, as the service may use it: 'folder', 'absent', or 'refused' when it is a link or not
    * a folder. The agent can put a link there, to a folder outside the designs root or to another item, and nothing is
@@ -347,6 +331,16 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     const info = await lstat(path.join(dir, '.chamber')).catch(() => null);
     if (info === null) return 'absent';
     return info.isDirectory() && !info.isSymbolicLink() ? 'folder' : 'refused';
+  };
+
+  /** `.chamber/` of a design or item, made when it is not there (never recursively); throws when it is a link or not a folder. */
+  const ensureChamber = async (dir: string): Promise<void> => {
+    if ((await itemChamber(dir)) === 'absent') {
+      await mkdir(path.join(dir, '.chamber')).catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      });
+    }
+    if ((await itemChamber(dir)) !== 'folder') throw new Error('.chamber is a link or not a folder');
   };
 
   /** A file in an item's `.chamber/`, only when both are what the service made: a real folder and a plain file. */
@@ -368,6 +362,23 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     const meta = await readItemMeta(dir);
     if (meta?.key !== key) return null;
     const png = await readItemFile(dir, ITEM_THUMB_FILE);
+    const size = png === null ? null : pngSize(png);
+    if (png === null || size === null) return null;
+    memory.set(slug, { state: 'ready', key, ...size });
+    return { state: 'ready', key, png: png.toString('base64'), width: size.width, height: size.height };
+  };
+
+  /**
+   * The picture of a design (page or canvas) when it is on disk under `key`: its key from a real `.chamber/` and its
+   * `.thumb.png` beside `design.json`, both only as plain files, never read through a link.
+   */
+  const readyResponse = async (slug: string, designDir: string, key: string): Promise<ThumbnailResponse | null> => {
+    const meta = await readItemMeta(designDir);
+    if (meta?.key !== key) return null;
+    const file = path.join(designDir, THUMB_FILE);
+    const info = await lstat(file).catch(() => null);
+    if (info === null || !info.isFile()) return null;
+    const png = await readFile(file).catch(() => null);
     const size = png === null ? null : pngSize(png);
     if (png === null || size === null) return null;
     memory.set(slug, { state: 'ready', key, ...size });
@@ -431,17 +442,18 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     }
     const viewport = viewportOf(record, choice);
     const scale = THUMB_WIDTH / viewport.width;
-    const workParent = thumbWorkParent(platform, record.path, tmp());
+    const dir = record.path;
+    const workParent = thumbWorkParent(platform, dir, tmp());
     let work: string;
     try {
-      if (workParent !== tmp()) {
-        await mkdir(workParent, { recursive: true });
-        await removeStaleWorkDirs(workParent, WORK_PREFIX);
-      }
+      // `.chamber` is made here only when it is not there (never recursively), and must be a real folder: the work
+      // folder (on Linux) and the picture's key go inside it, wherever the OS temp folder is.
+      await ensureChamber(dir);
+      if (workParent !== tmp()) await removeStaleWorkDirs(workParent, WORK_PREFIX);
       work = await mkdtemp(path.join(workParent, WORK_PREFIX));
     } catch (error) {
       log.warn('thumbnail.workdir-failed', { slug, error: error instanceof Error ? error.message : String(error) });
-      memory.set(slug, { state: 'failed', key, message: 'Design Chamber could not create a work folder for the thumbnail.' });
+      memory.set(slug, { state: 'failed', key, message: WORK_FOLDER_FAILED });
       hub.emit({ slug, kind: 'thumb' });
       return;
     }
@@ -472,13 +484,19 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
         return;
       }
 
-      // Atomic publish: a tmp file in the design folder (untracked `.thumb.` prefix), then rename.
-      const tmpPng = path.join(record.path, `.thumb.${Date.now()}.png`);
-      await writeFile(tmpPng, png);
-      await rename(tmpPng, path.join(record.path, THUMB_FILE));
-      await mkdir(path.join(record.path, '.chamber'), { recursive: true });
-      const meta: ThumbMeta = { key, createdAt: new Date().toISOString(), viewport: viewport.id, scheme: THUMB_SCHEME };
-      await writeFile(path.join(record.path, THUMB_META_FILE), `${JSON.stringify(meta, null, 2)}\n`);
+      try {
+        // Checked again after the browser ran: the folder may have been swapped for a link meanwhile.
+        if ((await itemChamber(dir)) !== 'folder') throw new Error('.chamber is a link or not a folder');
+        await publish(path.join(dir, THUMB_FILE), png);
+        const meta: ThumbMeta = { key, createdAt: new Date().toISOString(), viewport: viewport.id, scheme: THUMB_SCHEME };
+        await publish(path.join(dir, THUMB_META_FILE), `${JSON.stringify(meta, null, 2)}\n`);
+      } catch (error) {
+        // The picture could not be kept (`.thumb.png` is a folder, the disk is full): said once, tried again on a refresh.
+        log.warn('thumbnail.save-failed', { slug, error: error instanceof Error ? error.message : String(error) });
+        memory.set(slug, { state: 'failed', key, message: SAVE_FAILED });
+        hub.emit({ slug, kind: 'thumb' });
+        return;
+      }
       memory.set(slug, { state: 'ready', key, ...size });
       hub.emit({ slug, kind: 'thumb' });
     } finally {
@@ -508,18 +526,12 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       memory.set(slug, { state: 'unavailable', key: null, message: NO_BROWSER_MESSAGE });
       return;
     }
-    const chamber = path.join(dir, '.chamber');
     const workParent = thumbWorkParent(platform, dir, tmp());
     let work: string;
     try {
       // `.chamber` is made here only when it is not there (never recursively), and must be a real folder: the work
       // folder, the picture and its key all go inside it.
-      if ((await itemChamber(dir)) === 'absent') {
-        await mkdir(chamber).catch((error: unknown) => {
-          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-        });
-      }
-      if ((await itemChamber(dir)) !== 'folder') throw new Error('.chamber is a link or not a folder');
+      await ensureChamber(dir);
       if (workParent !== tmp()) await removeStaleWorkDirs(workParent, WORK_PREFIX);
       work = await mkdtemp(path.join(workParent, WORK_PREFIX));
     } catch (error) {
@@ -743,14 +755,14 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       if (!SLUG_PATTERN.test(slug)) return { state: 'unavailable', key: null };
       const designDir = path.join(settings.root(), slug);
       try {
-        const text = readFileSync(path.join(designDir, THUMB_META_FILE), 'utf8');
-        const meta = parseThumbMeta(text);
-        // An item's picture and key count only as plain files in a real `.chamber/` (never read through a link).
+        // The key and the picture count only as plain files (the key in a real `.chamber/`), never read through a link.
         const plain = (rel: string, folder = false): boolean => {
           const info = lstatSync(path.join(designDir, rel), { throwIfNoEntry: false });
           return info !== undefined && (folder ? info.isDirectory() : info.isFile());
         };
-        if (meta && (existsSync(path.join(designDir, THUMB_FILE)) || (plain('.chamber', true) && plain(THUMB_META_FILE) && plain(ITEM_THUMB_FILE)))) {
+        if (!plain('.chamber', true) || !plain(THUMB_META_FILE)) throw new Error('no key on disk');
+        const meta = parseThumbMeta(readFileSync(path.join(designDir, THUMB_META_FILE), 'utf8'));
+        if (meta && (plain(THUMB_FILE) || plain(ITEM_THUMB_FILE))) {
           memory.set(slug, { state: 'ready', key: meta.key });
           return { state: 'ready', key: meta.key };
         }

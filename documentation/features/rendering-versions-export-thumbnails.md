@@ -142,6 +142,12 @@ screen at that viewport instead; the choice is part of the thumbnail's key, so c
 card. A choice that names a gone screen or size, or a screen not written yet, falls back to the default
 above. See [Free canvas](free-canvas.md).
 
+Nothing is written or read through a link here either. If a design's `.chamber` is a link or not a folder, no
+browser starts and the answer is "Design Chamber could not create a work folder for the thumbnail."; a
+`.thumb.png` or `thumb.json` that is a link is never shown, and the next picture replaces the link itself, not
+the file it points at. A picture that can't be saved (`.thumb.png` is a folder, the disk is full) answers
+"Design Chamber could not save the thumbnail.", said once and tried again on a refresh or a change.
+
 ## Whiteboards (Phase 4, not shipped yet)
 A whiteboard is a folder with `artifact.json` and `board.json`. It has no HTML of its own, so the
 service treats it differently from a page or canvas. Until whiteboards ship, every route below
