@@ -521,16 +521,24 @@ class Work {
   cells(op: Extract<BoardOp, { op: 'cells' }>): StepResult {
     const table = this.table(op.id);
     if (table === null) return skip('missing');
-    const rows = table.rows.map((row) => row.slice());
+    // Only the rows written are copied: the others are shared with the table as it was.
+    const rows = table.rows.slice();
+    const copied = new Set<number>();
     const before: { r: number; c: number; value: JsonValue }[] = [];
     for (const cell of op.cells) {
-      const row = rows[cell.r];
+      let row = rows[cell.r];
       if (row === undefined || cell.c < 0 || cell.c >= row.length) return skip('invalid');
       const old = row[cell.c] as JsonValue;
       if (jsonEqual(old, cell.value)) continue;
-      before.unshift({ r: cell.r, c: cell.c, value: old });
+      before.push({ r: cell.r, c: cell.c, value: old });
+      if (!copied.has(cell.r)) {
+        row = row.slice();
+        rows[cell.r] = row;
+        copied.add(cell.r);
+      }
       row[cell.c] = cell.value;
     }
+    before.reverse();
     if (before.length === 0) return NOTHING;
     table.found.items[table.found.index] = withProps(table.found.item, { rows });
     return { changed: true, inverse: [{ op: 'cells', id: op.id, cells: before }], effects: [{ entity: itemKey(op.id), change: 'changed' }] };

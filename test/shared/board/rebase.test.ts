@@ -7,7 +7,9 @@ import { describe, test } from 'node:test';
 
 import { applyOps, boardIds, findItem, findTopic, jsonEqual } from '../../../src/shared/board/ops.ts';
 import { indexBoard, rebase, type BoardClash, type PendingTx, type RebaseResult, useMineOps } from '../../../src/shared/board/rebase.ts';
+import { parseBoard } from '../../../src/shared/board/parse.ts';
 import type { BoardFile, BoardOp } from '../../../src/shared/board/schema.ts';
+import { serializeBoard } from '../../../src/shared/board/serialize.ts';
 import { board, clone, page, parsed, randomBoard, randomOps, rng } from './helpers.ts';
 
 const BASE = (): BoardFile =>
@@ -184,6 +186,22 @@ describe('rebase: the AD-8 table, row by row', () => {
     assert.ok(!plain.result.board.pages.some((entry) => entry.id === 'p2'), 'removed when they did not touch it');
   });
 
+  test('row 10: the user\'s own new item on the page does not count as theirs', () => {
+    // They did nothing at all: add to a page, then remove the page.
+    const own = run({ theirs: [], mine: [{ id: 't1', ops: [{ op: 'add', page: 'p2', item: { id: 'n', type: 'sticky', text: 'mine' } }] }, { id: 't2', ops: [{ op: 'page-remove', id: 'p2' }] }] }).result;
+    assert.deepEqual(own.clashes, []);
+    assert.deepEqual(own.board.pages.map((entry) => entry.id), ['p1']);
+    assert.equal(findItem(own.board, 'n'), null);
+    // The same when they edited another page.
+    const other = run({ theirs: [{ op: 'set', id: 'a', props: { text: 'agent' } }], mine: [{ op: 'add', page: 'p2', item: { id: 'n', type: 'sticky' } }, { op: 'page-remove', id: 'p2' }] }).result;
+    assert.deepEqual(other.clashes, []);
+    assert.deepEqual(other.board.pages.map((entry) => entry.id), ['p1']);
+    // They added one too, under the id the user picked: theirs keeps the page, the user's copy does not hide it.
+    const both = run({ theirs: [{ op: 'add', page: 'p2', item: { id: 'n', type: 'shape', text: 'agent' } }], mine: [{ op: 'add', page: 'p2', item: { id: 'n', type: 'sticky', text: 'mine' } }, { op: 'page-remove', id: 'p2' }] }).result;
+    assert.deepEqual(kinds(both.clashes), ['kept:page:p2']);
+    assert.equal(item(both.board, 'n')?.text, 'agent');
+  });
+
   test('row 11: a system placement op yields to any position they wrote, and is kept otherwise', () => {
     const system: PendingTx = { id: 'place', system: true, ops: [{ op: 'set', id: 'loose', props: { x: 10, y: 20, w: 200, h: 200 } }] };
     for (const theirs of [[{ op: 'set', id: 'loose', props: { x: 500 } }], [{ op: 'set', id: 'loose', props: { w: 90 } }]] as BoardOp[][]) {
@@ -245,6 +263,68 @@ describe('rebase: beyond the table', () => {
     assert.deepEqual(kinds(result.clashes), ['failed:page:p1']);
     assert.deepEqual(result.clashes[0]?.useMine, [{ op: 'page-move', id: 'p1', parent: 'p2', index: 0 }]);
     assert.deepEqual(result.dropped.map((entry) => entry.reason), ['failed']);
+  });
+
+  test('opposite nesting: the user\'s "in" that would close a loop is dropped and listed, the rest of the set and other work stay', () => {
+    const base = parsed(board([page('p1', [{ id: 's1', type: 'section', x: 0, y: 0 }, { id: 's2', type: 'section', x: 900, y: 0 }])]));
+    const theirs = applyOps(base, [{ op: 'set', id: 's1', props: { in: 's2' } }]).board;
+    const pending: PendingTx[] = [
+      { id: 't1', ops: [{ op: 'set', id: 's2', props: { in: 's1', x: 10 } }] },
+      { id: 't2', ops: [{ op: 'add', page: 'p1', item: { id: 'n', type: 'sticky', text: 'other work' } }] },
+    ];
+    const result = rebase(base, theirs, pending);
+    const read = parseBoard(serializeBoard(result.board));
+    assert.ok(read.ok, 'the merged board is one the service saves');
+    assert.deepEqual(result.ops, [{ op: 'set', id: 's2', props: { x: 10 } }, pending[1]?.ops[0]]);
+    assert.deepEqual([item(result.board, 's2')?.x, item(result.board, 's2')?.in, item(result.board, 's1')?.in], [10, undefined, 's2']);
+    assert.equal(item(result.board, 'n')?.text, 'other work');
+    assert.deepEqual(kinds(result.clashes), ['failed:item:s2']);
+    assert.deepEqual(result.clashes[0]?.useMine, [{ op: 'set', id: 's2', props: { in: 's1' } }]);
+    assert.deepEqual(result.dropped, [], 'the set is kept, less the one key');
+    assert.deepEqual(applyOps(theirs, result.ops).board, result.board);
+    // Nothing else in the set: the op is dropped as failed.
+    const alone = rebase(base, theirs, [{ id: 't1', ops: [{ op: 'set', id: 's2', props: { in: 's1' } }] }]);
+    assert.deepEqual(alone.ops, []);
+    assert.deepEqual(alone.dropped.map((entry) => entry.reason), ['failed']);
+    assert.deepEqual(kinds(alone.clashes), ['failed:item:s2']);
+    assert.ok(parseBoard(serializeBoard(alone.board)).ok);
+    // No loop: a user "in" they also changed still wins without a notice.
+    const fine = rebase(base, applyOps(base, [{ op: 'set', id: 's2', props: { in: null, title: 'T' } }]).board, [{ id: 't1', ops: [{ op: 'set', id: 's2', props: { in: 's1' } }] }]);
+    assert.deepEqual(fine.clashes, []);
+    assert.equal(item(fine.board, 's2')?.in, 's1');
+  });
+
+  test('many pending cell edits on a large table stay quick (one table index for the whole rebase)', () => {
+    // 5,000 single-cell edits on a 200 by 25 table took 31 s when every edit compared the table with every later
+    // version of it. The ceiling is 5 s (about 0.3 s on a laptop), far under that and loose enough for a slow CI box.
+    const rows = Array.from({ length: 200 }, (_, r) => Array.from({ length: 25 }, (_, c) => `${r}.${c}`));
+    const base = parsed(board([page('p1', [{ id: 'tb', type: 'table', rows }, { id: 'a', type: 'sticky', text: 'x' }])]));
+    const theirs = applyOps(base, [{ op: 'set', id: 'a', props: { text: 'agent' } }]).board;
+    const pending: PendingTx[] = Array.from({ length: 5_000 }, (_, n) => ({ id: `tx${n}`, ops: [{ op: 'cells', id: 'tb', cells: [{ r: n % 200, c: n % 25, value: `v${n}` }] }] }));
+    const started = performance.now();
+    const result = rebase(base, theirs, pending);
+    const took = performance.now() - started;
+    assert.equal(result.ops.length, 5_000);
+    assert.deepEqual(result.clashes, []);
+    assert.deepEqual(result.board, applyOps(theirs, pending.flatMap((tx) => tx.ops)).board);
+    assert.ok(took < 5_000, `5,000 cell edits took ${Math.round(took)} ms`);
+    // The save landed and the answer was lost: every edit is found in the file, none replayed.
+    const again = performance.now();
+    const landed = rebase(base, result.board, pending);
+    assert.deepEqual(landed.ops, []);
+    assert.ok(landed.dropped.every((entry) => entry.reason === 'reflected'));
+    assert.ok(performance.now() - again < 5_000, 'the landed pass is quick too');
+  });
+
+  test('a run of row edits that landed is found whatever order a cell\'s keys are in', () => {
+    const base = parsed(board([page('p1', [{ id: 'tb', type: 'table', rows: [['a'], ['b']] }])]));
+    const mine: BoardOp[] = [{ op: 'rows', id: 'tb', at: 1, insert: 1, remove: 0, data: [[{ text: 'new', color: 'blue' }]] }, { op: 'cells', id: 'tb', cells: [{ r: 0, c: 0, value: 'A' }] }];
+    // The file as saved, with the rich cell's keys the other way round.
+    const saved = parsed(board([page('p1', [{ id: 'tb', type: 'table', rows: [['A'], [{ color: 'blue', text: 'new' }], ['b']] }])]));
+    const result = rebase(base, saved, [{ id: 't', ops: mine }]);
+    assert.deepEqual(result.ops, []);
+    assert.deepEqual(result.dropped.map((entry) => entry.reason), ['reflected', 'reflected']);
+    assert.deepEqual(result.clashes, []);
   });
 
   test('what they moved out of a page or a branch before the user removed it stays, listed', () => {
@@ -467,6 +547,29 @@ describe('rebase: properties over seeded random edits on both sides', () => {
       const result = rebase(base, theirs, [{ id: 't', ops: userOps }]);
       assert.deepEqual(result.clashes, [], `seed ${seed}`);
       assert.deepEqual(result.board, applyOps(applyOps(base, userOps).board, theirOps).board, `seed ${seed}`);
+    }
+  });
+
+  test('every pending op is kept or dropped with a reason, and the board is theirs plus the kept ops', () => {
+    const REASONS = ['reflected', 'system', 'gone', 'clash', 'failed'];
+    for (let seed = 1; seed <= 2_000; seed += 1) {
+      const base = parsed(randomBoard(seed, 12));
+      const theirs = applyOps(base, randomOps(base, seed * 13, 8, 'ag')).board;
+      const pending = splitTxs(randomOps(base, seed * 29, 8, 'us'), seed);
+      const result = rebase(base, theirs, pending);
+      assert.deepEqual(result.txs.map((tx) => tx.id), pending.map((tx) => tx.id), `seed ${seed}`);
+      pending.forEach((tx, n) => {
+        const dropped = result.dropped.filter((entry) => entry.tx === tx.id);
+        assert.equal((result.txs[n]?.ops.length ?? 0) + dropped.length, tx.ops.length, `seed ${seed}: ${tx.id} has every op kept or dropped`);
+        for (const entry of dropped) {
+          assert.ok(REASONS.includes(entry.reason), `seed ${seed}: ${entry.reason}`);
+          assert.ok(tx.ops.includes(entry.op), `seed ${seed}: a dropped op is one of the transaction's own`);
+        }
+      });
+      assert.deepEqual(result.ops, result.txs.flatMap((tx) => tx.ops), `seed ${seed}`);
+      const applied = applyOps(theirs, result.ops);
+      assert.deepEqual(applied.skipped, [], `seed ${seed}: every kept op applies`);
+      assert.ok(jsonEqual(applied.board, result.board), `seed ${seed}: board is theirs plus the kept ops`);
     }
   });
 

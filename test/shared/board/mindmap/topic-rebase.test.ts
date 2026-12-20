@@ -69,10 +69,17 @@ describe('rebase: topic rows', () => {
     assert.deepEqual([topic(back, 'a')?.text, topic(back, 'a')?.color], ['my A', 'blue']);
   });
 
-  test('both collapse differently: it is a content key, so theirs shows and the clash keeps ours', () => {
+  test('both collapse differently: the user wins, like a position, with no clash notice', () => {
     const { result } = run({ theirs: [{ op: 'topic-set', map: 'm', id: 'a', props: { collapsed: true } }], mine: [{ op: 'topic-set', map: 'm', id: 'a', props: { collapsed: false } }] });
-    assert.deepEqual(kinds(result.clashes), ['changed:topic:m/a']);
-    assert.equal(topic(result.board, 'a')?.collapsed, true);
+    assert.deepEqual(result.clashes, []);
+    assert.deepEqual(result.dropped, []);
+    assert.deepEqual(result.ops, [{ op: 'topic-set', map: 'm', id: 'a', props: { collapsed: false } }]);
+    assert.equal(topic(result.board, 'a')?.collapsed, false);
+    // In one set with words they also changed: the words clash, the fold is still the user's.
+    const mixed = run({ theirs: [{ op: 'topic-set', map: 'm', id: 'a', props: { collapsed: true, text: 'their A' } }], mine: [{ op: 'topic-set', map: 'm', id: 'a', props: { collapsed: null, text: 'my A' } }] }).result;
+    assert.deepEqual(kinds(mixed.clashes), ['changed:topic:m/a']);
+    assert.deepEqual(mixed.clashes[0]?.keys, ['text']);
+    assert.deepEqual([topic(mixed.board, 'a')?.collapsed, topic(mixed.board, 'a')?.text], [undefined, 'their A']);
   });
 
   test('a free-mode position: ours wins, no clash', () => {

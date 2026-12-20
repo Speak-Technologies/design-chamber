@@ -25,15 +25,18 @@
 
 import type { JsonObject, JsonValue } from '../types.ts';
 import { applyOps, createApplier, findTopic, freeId, itemKey, jsonEqual, opEntities, pageKey, topicIds, topicKey } from './ops.ts';
-import { isObject, own } from './parse.ts';
+import { isObject, own, PROTECTED_KEYS } from './parse.ts';
 import type { BoardFile, BoardItem, BoardOp, BoardPage, BoardProps, EntityKey, Topic } from './schema.ts';
 
 type Obj = Record<string, unknown>;
 
 /** Item keys where the user's value always wins (the owner's rule: positions and sizes are the user's). */
 export const GEOMETRY_KEYS: readonly string[] = Object.freeze(['x', 'y', 'w', 'h', 'rotation', 'in', 'labelAt']);
-/** Topic keys where the user's value wins (free-mode positions; parent and order go through topic-move). */
-export const TOPIC_GEOMETRY_KEYS: readonly string[] = Object.freeze(['x', 'y']);
+/**
+ * Topic keys where the user's value wins with no clash notice: free-mode positions, and whether the branch is folded
+ * (`collapsed` is how the user looks at the map, not what it says). Parent and order go through topic-move.
+ */
+export const TOPIC_GEOMETRY_KEYS: readonly string[] = Object.freeze(['x', 'y', 'collapsed']);
 /** Keys that, written by the other side, count as "wrote a position" for a system placement op. */
 export const POSITION_KEYS: readonly string[] = Object.freeze(['x', 'y', 'w', 'h']);
 
@@ -82,6 +85,50 @@ export const changedKeys = (a: Obj, b: Obj, ignore: readonly string[] = []): str
     if (!jsonEqual(own(a, key), own(b, key))) keys.push(key);
   }
   return keys;
+};
+
+// ---- tables: one key per table state ----
+
+/** A JSON value as text with object keys in order, so two values `jsonEqual` calls equal give the same text. */
+const canonical = (value: unknown): string => {
+  if (typeof value === 'string') return JSON.stringify(value);
+  if (typeof value === 'number') return value === 0 ? '0' : String(value);
+  if (typeof value !== 'object' || value === null) return String(value);
+  // Cell and column values are parsed JSON, so their depth is capped (BOARD_JSON_DEPTH_MAX).
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  const record = value as Obj;
+  return `{${Object.keys(record)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${canonical(record[key])}`)
+    .join(',')}}`;
+};
+
+/**
+ * Keys for the states of tables during one rebase: two tables get the same key exactly when their `rows` and `cols` are
+ * equal. A row or a `cols` list is read once (ops copy only the rows they change, so the versions of a table share the
+ * rest), which makes a key cost one step per row instead of one per cell.
+ */
+const createTableKeys = (): ((item: BoardItem | null | undefined) => string | null) => {
+  const seen = new WeakMap<object, number>();
+  const numbers = new Map<string, number>();
+  const numberOf = (value: unknown): number => {
+    const cached = typeof value === 'object' && value !== null ? seen.get(value) : undefined;
+    if (cached !== undefined) return cached;
+    const text = canonical(value);
+    let n = numbers.get(text);
+    if (n === undefined) {
+      n = numbers.size;
+      numbers.set(text, n);
+    }
+    if (typeof value === 'object' && value !== null) seen.set(value, n);
+    return n;
+  };
+  return (item) => {
+    if (item === null || item === undefined) return null;
+    const rows = own(item, 'rows');
+    const cols = own(item, 'cols');
+    return `${Array.isArray(rows) ? rows.map(numberOf).join(',') : `v${numberOf(rows)}`}|${numberOf(cols)}`;
+  };
 };
 
 // ---- input and output ----
@@ -240,7 +287,9 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
   // Tables are recorded the same way with the op's place in the sequence, so a run of row edits that landed is found.
   const replay = createApplier(base);
   const addedVersions = new Map<string, BoardItem[]>();
-  const tableVersions = new Map<string, { at: number; item: BoardItem }[]>();
+  /** Per table, the last op number at which the user's own table was in each state. */
+  const tableStates = new Map<string, Map<string, number>>();
+  const tableKey = createTableKeys();
   const addedPages = new Map<string, { title: unknown; parent: unknown }[]>();
   const addedTopics = new Map<string, Obj[]>();
   /** Ops that did not apply even in the user's own sequence: nothing of the user's to keep. */
@@ -277,9 +326,10 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
         const now = replay.item(id);
         if (now === null) continue;
         if (now.type === 'table') {
-          const list = tableVersions.get(id);
-          if (list === undefined) tableVersions.set(id, [{ at: seq, item: now }]);
-          else list.push({ at: seq, item: now });
+          const key = tableKey(now);
+          let states = tableStates.get(id);
+          if (states === undefined) tableStates.set(id, (states = new Map()));
+          if (key !== null) states.set(key, seq);
         }
         if (b.items.has(id)) continue;
         const list = addedVersions.get(id);
@@ -290,7 +340,10 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
     }
   }
   /** True when the table is already as the user had it at or after op number `at`. */
-  const tableLanded = (id: string, at: number, table: BoardItem | null): boolean => (tableVersions.get(id) ?? []).some((version) => version.at >= at && sameTable(table, version.item));
+  const tableLanded = (id: string, at: number, table: BoardItem | null): boolean => {
+    const key = tableKey(table);
+    return key !== null && (tableStates.get(id)?.get(key) ?? -1) >= at;
+  };
   const mineBoard = replay.board();
   const m = indexBoard(mineBoard);
   const current = createApplier(theirs);
@@ -335,8 +388,10 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
     const lengths = Array.isArray(rows) ? rows.map((row) => (Array.isArray(row) ? row.length : -1)).join(',') : '';
     return `${lengths}|${Array.isArray(cols) ? cols.length : -1}`;
   };
-  const sameTable = (x: BoardItem | null | undefined, y: BoardItem | null | undefined): boolean =>
-    x !== null && x !== undefined && y !== null && y !== undefined && jsonEqual(own(x, 'rows'), own(y, 'rows')) && jsonEqual(own(x, 'cols'), own(y, 'cols'));
+  const sameTable = (x: BoardItem | null | undefined, y: BoardItem | null | undefined): boolean => {
+    const key = tableKey(x);
+    return key !== null && key === tableKey(y);
+  };
   const theirCell = (id: string, r: number, c: number): boolean => {
     const cell = (item: BoardItem | undefined): unknown => {
       const rows = item === undefined ? undefined : own(item, 'rows');
@@ -353,7 +408,10 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
     // The page as it stands now (the user may have moved items off it first). An item they only moved here that the
     // user removes anyway doesn't keep the page.
     const now = current.page(id);
-    return (now?.items ?? []).some((item) => theyChangedContent(item.id) || (b.items.get(item.id)?.page !== id && (m.items.has(item.id) || !b.items.has(item.id))));
+    // An item that is new since base is theirs only when it is in their file under an id the user's own adds did not
+    // bring (a user add whose id they took was renamed, so that id is theirs).
+    const theirNew = (itemId: string): boolean => t.items.has(itemId) && (!addedVersions.has(itemId) || renames.has(itemId));
+    return (now?.items ?? []).some((item) => theyChangedContent(item.id) || (b.items.get(item.id)?.page !== id && (b.items.has(item.id) ? m.items.has(item.id) : theirNew(item.id))));
   };
   /**
    * True when a topic branch as it stands holds a topic they added, one whose own keys they changed, or one they moved
@@ -453,8 +511,8 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
       ours.apply(raw);
       const oursAfter = tableOp ? ours.item(raw.id) : null;
       let op = renameOp(renames, raw);
-      const keep = (next: BoardOp): void => {
-        const result = current.apply(next);
+      /** Records what applying `next` to the merged board gave: kept, already there, or it could not apply. */
+      const settle = (next: BoardOp, result: ReturnType<typeof current.apply>): void => {
         if (result.skip !== undefined) {
           if (system) return drop(tx.id, raw, 'system');
           const [entity] = opEntities(next);
@@ -464,6 +522,7 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
         if (!result.changed) return drop(tx.id, raw, 'reflected');
         kept.push(next);
       };
+      const keep = (next: BoardOp): void => settle(next, current.apply(next));
       /**
        * Where the user's topic goes among `parent`'s children in theirs: last when the user put it last, first when first
        * (so two writers appending to one topic keep both, the user's last, in the same order every time); otherwise right
@@ -569,8 +628,22 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
           // The author mark follows the text it marks.
           if (lost.includes('text') && Object.hasOwn(props, 'by')) delete props.by;
           if (lost.length > 0) clash({ kind: 'changed', entity: itemKey(op.id), id: op.id, keys: lost });
-          if (Object.keys(props).length === 0) drop(tx.id, raw, lost.length > 0 ? 'clash' : 'reflected');
-          else keep({ op: 'set', id: op.id, props });
+          if (Object.keys(props).length === 0) {
+            drop(tx.id, raw, lost.length > 0 ? 'clash' : 'reflected');
+            break;
+          }
+          const whole: BoardOp = { op: 'set', id: op.id, props };
+          const result = current.apply(whole);
+          // The user's `in` would put the item inside itself now (they nested the other one the opposite way): that key
+          // is listed for Use mine to retry, and the rest of the set stays.
+          // (A set is refused for a protected key or for a loop, nothing else, so no protected key means the loop.)
+          const rest = Object.fromEntries(Object.entries(props).filter(([key]) => key !== 'in')) as BoardProps;
+          if (result.skip === 'invalid' && typeof props.in === 'string' && Object.keys(rest).length > 0 && !Object.keys(props).some((key) => PROTECTED_KEYS.item.includes(key))) {
+            clash({ kind: 'failed', entity: itemKey(op.id), id: op.id, keys: [], op: { op: 'set', id: op.id, props: { in: props.in } } });
+            keep({ op: 'set', id: op.id, props: rest });
+            break;
+          }
+          settle(whole, result);
           break;
         }
         case 'remove': {
