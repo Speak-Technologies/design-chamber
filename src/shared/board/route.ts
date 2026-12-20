@@ -1,0 +1,508 @@
+// Connector routes (documentation/specs/phase-4-whiteboard-technical.md AD-17). Pure and deterministic: the same
+// connector, items and obstacles always give the same points.
+//
+// - **straight**: from the end anchors, clipped at each item's outline (ellipse, diamond and rounded rect follow the
+//   shape; anything else is its box).
+// - **curved**: a cubic whose control points sit along each end side's outward normal at 0.4 x the distance.
+// - **elbow**: every candidate exit and entry side (an `auto` side tries all four), then A* on a sparse orthogonal grid
+//   made of the obstacle edges, with a bend penalty. Obstacles are the items inside the ends' box grown by 200 units,
+//   the 40 nearest at most, each grown by 16; the end items and the sections either end sits in are not obstacles. An
+//   end item is left by a short stub along its side, so the line never doubles back through it. Past 2,000 expansions
+//   (or with no way through) the route is the plain 3-segment elbow.
+//
+// Rotated items are obstacles by their rotated bounds; their ends attach to the unrotated box, as the scene draws them.
+// `createRouter(page)` gives the scene builder its `route` hook (`ItemContext.route` in scene/build.ts).
+
+import { BOARD_COORD_MAX, BOARD_SECTION_DEPTH_MAX } from '../limits.ts';
+import { isObject, own } from './parse.ts';
+import { frameOf, rotatedBounds, type ConnectorRoute } from './scene/build.ts';
+import { ROUNDED_RADIUS_MAX, ROUNDED_RADIUS_SHARE, type Box, type Point } from './scene/shapes.ts';
+import type { BoardItem, BoardPage } from './schema.ts';
+import { createGridIndex } from './spatial.ts';
+
+/** An item as routing sees it: its drawn box, outline, section and whether lines go around it. */
+export type RouteItem = Box & {
+  id: string;
+  /** The shape's outline kind (`rect`, `rounded`, `ellipse`, `diamond`, ...), or null for a plain box. */
+  shape: string | null;
+  /** The section it sits in, or null. */
+  in: string | null;
+  /** Its bounds as an obstacle (rotation included). */
+  bounds: Box;
+  /** False for items lines may cross (freehand strokes). */
+  obstacle: boolean;
+};
+
+export type RouteLimits = { expansions?: number };
+
+/** Where a route ends when its item is gone: what the scene placed (the hint), else the other end + 80. */
+export type RouteHint = { from?: Point; to?: Point };
+
+export const ROUTE_AREA_MARGIN = 200;
+export const ROUTE_OBSTACLES_MAX = 40;
+export const ROUTE_OBSTACLE_GROWTH = 16;
+export const ROUTE_EXPANSIONS_MAX = 2_000;
+/** What a bend costs, in board units of length. */
+export const ROUTE_BEND_PENALTY = 60;
+/** How far an elbow leaves an end item along its side before turning; the end item is kept this far clear. */
+export const ROUTE_STUB = 24;
+/** Control points of a curve sit this share of the distance out from each end. */
+export const ROUTE_CURVE_SHARE = 0.4;
+const LOST_END_OFFSET = 80;
+
+type Side = 'top' | 'right' | 'bottom' | 'left';
+const SIDES: readonly Side[] = Object.freeze(['top', 'right', 'bottom', 'left']);
+const NORMALS: Readonly<Record<Side, Point>> = Object.freeze({ top: { x: 0, y: -1 }, right: { x: 1, y: 0 }, bottom: { x: 0, y: 1 }, left: { x: -1, y: 0 } });
+
+const num = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+const clampCoord = (n: number): number => Math.min(BOARD_COORD_MAX, Math.max(-BOARD_COORD_MAX, n));
+const centre = (box: Box): Point => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 });
+const grow = (box: Box, by: number): Box => ({ x: box.x - by, y: box.y - by, w: box.w + by * 2, h: box.h + by * 2 });
+
+/** The items of a page that routing knows about (everything with a box but connectors and groups). */
+export const routeItems = (page: BoardPage): Map<string, RouteItem> => {
+  const out = new Map<string, RouteItem>();
+  for (const item of page.items) {
+    if (!isObject(item) || typeof item.id !== 'string' || out.has(item.id) || item.type === 'connector' || item.type === 'group') continue;
+    const frame = frameOf(item);
+    if (frame === null) continue;
+    const rotation = num(item.rotation);
+    out.set(item.id, {
+      ...frame,
+      id: item.id,
+      shape: item.type === 'shape' ? (typeof own(item, 'shape') === 'string' ? (own(item, 'shape') as string) : 'rect') : null,
+      in: typeof item.in === 'string' ? item.in : null,
+      bounds: rotatedBounds(frame, rotation !== undefined && Math.abs(rotation) <= 360 ? rotation : 0),
+      obstacle: item.type !== 'stroke',
+    });
+  }
+  return out;
+};
+
+// ---- outlines ----
+
+const roundedRadius = (box: Box): number => Math.min(ROUNDED_RADIUS_MAX, Math.min(box.w, box.h) * ROUNDED_RADIUS_SHARE, box.w / 2, box.h / 2);
+
+/** Where the ray from the item's centre towards `toward` leaves its outline. */
+export const outlineExit = (item: Pick<RouteItem, 'x' | 'y' | 'w' | 'h' | 'shape'>, toward: Point): Point => {
+  const c = centre(item);
+  const dx = toward.x - c.x;
+  const dy = toward.y - c.y;
+  if (dx === 0 && dy === 0) return c;
+  const hw = item.w / 2;
+  const hh = item.h / 2;
+  let s: number;
+  if (item.shape === 'ellipse') s = 1 / Math.hypot(dx / hw, dy / hh);
+  else if (item.shape === 'diamond') s = 1 / (Math.abs(dx) / hw + Math.abs(dy) / hh);
+  else s = Math.min(dx === 0 ? Infinity : hw / Math.abs(dx), dy === 0 ? Infinity : hh / Math.abs(dy));
+  let p = { x: c.x + dx * s, y: c.y + dy * s };
+  if (item.shape === 'rounded') {
+    // In a corner, the ray meets the corner's arc instead of the box.
+    const r = roundedRadius(item);
+    const ix = hw - r;
+    const iy = hh - r;
+    if (r > 0 && Math.abs(p.x - c.x) > ix && Math.abs(p.y - c.y) > iy) {
+      const ox = Math.sign(dx) * ix;
+      const oy = Math.sign(dy) * iy;
+      // |t d - o| = r, the larger root.
+      const a = dx * dx + dy * dy;
+      const b = -2 * (dx * ox + dy * oy);
+      const k = ox * ox + oy * oy - r * r;
+      const t = (-b + Math.sqrt(Math.max(0, b * b - 4 * a * k))) / (2 * a);
+      p = { x: c.x + dx * t, y: c.y + dy * t };
+    }
+  }
+  return p;
+};
+
+/** The point at `at` (0..1) along a side, moved in to the outline for an ellipse or a diamond. */
+export const sideAnchor = (item: Pick<RouteItem, 'x' | 'y' | 'w' | 'h' | 'shape'>, side: Side, at: number): Point => {
+  const t = Math.min(1, Math.max(0, Number.isFinite(at) ? at : 0.5));
+  const c = centre(item);
+  const horizontal = side === 'top' || side === 'bottom';
+  const u = t * 2 - 1;
+  const reach = item.shape === 'ellipse' ? Math.sqrt(Math.max(0, 1 - u * u)) : item.shape === 'diamond' ? 1 - Math.abs(u) : 1;
+  const sign = side === 'top' || side === 'left' ? -1 : 1;
+  return horizontal ? { x: item.x + item.w * t, y: c.y + sign * (item.h / 2) * reach } : { x: c.x + sign * (item.w / 2) * reach, y: item.y + item.h * t };
+};
+
+/** The side of `item` that faces `toward` (by the larger offset relative to the box's shape). */
+const facingSide = (item: Box, toward: Point): Side => {
+  const c = centre(item);
+  const dx = (toward.x - c.x) / Math.max(1, item.w);
+  const dy = (toward.y - c.y) / Math.max(1, item.h);
+  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? 'right' : 'left';
+  return dy >= 0 ? 'bottom' : 'top';
+};
+
+// ---- ends ----
+
+/** An end as read from the file, its item looked up (null for a free point or a lost item). */
+export type EndSpec = { item: RouteItem | null; side: Side | 'auto'; at: number; point: Point | null };
+/** A candidate end: its point, the outward direction it leaves in (null for a free point) and its item. */
+type End = { point: Point; side: Side | null; item: RouteItem | null };
+
+export const readEnd = (value: unknown, items: ReadonlyMap<string, RouteItem>, hint: Point | undefined): EndSpec => {
+  if (!isObject(value)) return { item: null, side: 'auto', at: 0.5, point: hint ?? null };
+  const id = own(value, 'item');
+  if (typeof id === 'string') {
+    const item = items.get(id) ?? null;
+    const side = own(value, 'side');
+    return {
+      item,
+      side: typeof side === 'string' && (SIDES as readonly string[]).includes(side) ? (side as Side) : 'auto',
+      at: num(own(value, 'at')) ?? 0.5,
+      point: item === null ? (hint ?? null) : null,
+    };
+  }
+  const x = num(own(value, 'x'));
+  const y = num(own(value, 'y'));
+  return { item: null, side: 'auto', at: 0.5, point: x !== undefined && y !== undefined ? { x: clampCoord(x), y: clampCoord(y) } : (hint ?? null) };
+};
+
+/** A rough point for an end, for choosing the other end's side. */
+const roughPoint = (end: EndSpec): Point | null => {
+  if (end.item === null) return end.point;
+  return end.side === 'auto' ? centre(end.item) : sideAnchor(end.item, end.side, end.at);
+};
+
+/** Ends whose point is unknown sit near the other end, as the scene draws a lost end. */
+const settle = (a: EndSpec, b: EndSpec): [EndSpec, EndSpec] => {
+  const pa = roughPoint(a);
+  const pb = roughPoint(b);
+  const fix = (end: EndSpec, other: Point | null): EndSpec => (end.item !== null || end.point !== null ? end : { ...end, point: other === null ? { x: 0, y: 0 } : { x: other.x + LOST_END_OFFSET, y: other.y } });
+  const first = fix(a, pb);
+  return [first, fix(b, pb ?? roughPoint(first))];
+};
+
+const fixedEnd = (end: EndSpec, toward: Point, shapeAware: boolean): End => {
+  if (end.item === null) return { point: end.point ?? toward, side: null, item: null };
+  if (end.side !== 'auto') return { point: sideAnchor(end.item, end.side, end.at), side: end.side, item: end.item };
+  const side = facingSide(end.item, toward);
+  return { point: shapeAware ? outlineExit(end.item, toward) : sideAnchor(end.item, side, 0.5), side, item: end.item };
+};
+
+// ---- straight and curved ----
+
+const straight = (a: EndSpec, b: EndSpec): ConnectorRoute => {
+  // Each auto end aims at the other end's centre (or its fixed point).
+  const aim = (end: EndSpec): Point => roughPoint(end) ?? { x: 0, y: 0 };
+  const from = fixedEnd(a, aim(b), true);
+  const to = fixedEnd(b, a.item !== null && a.side === 'auto' ? aim(a) : from.point, true);
+  return { points: [from.point, to.point], curved: false };
+};
+
+const curved = (a: EndSpec, b: EndSpec): ConnectorRoute => {
+  const aim = (end: EndSpec): Point => roughPoint(end) ?? { x: 0, y: 0 };
+  const from = fixedEnd(a, aim(b), false);
+  const to = fixedEnd(b, from.point, false);
+  const distance = Math.hypot(to.point.x - from.point.x, to.point.y - from.point.y);
+  const reach = distance * ROUTE_CURVE_SHARE;
+  const out = (end: End, other: Point): Point => {
+    if (end.side !== null) return { x: end.point.x + NORMALS[end.side].x * reach, y: end.point.y + NORMALS[end.side].y * reach };
+    // A free point heads straight for the other end.
+    return distance === 0 ? end.point : { x: end.point.x + ((other.x - end.point.x) / distance) * reach, y: end.point.y + ((other.y - end.point.y) / distance) * reach };
+  };
+  return { points: [from.point, out(from, to.point), out(to, from.point), to.point], curved: true };
+};
+
+// ---- elbow ----
+
+/** The plain 3-segment elbow between the facing sides (or the fixed ones). */
+const plainElbow = (a: EndSpec, b: EndSpec): ConnectorRoute => {
+  const aim = (end: EndSpec): Point => roughPoint(end) ?? { x: 0, y: 0 };
+  const from = fixedEnd(a, aim(b), false);
+  const to = fixedEnd(b, from.point, false);
+  const vertical = from.side === 'top' || from.side === 'bottom' || (from.side === null && (to.side === 'top' || to.side === 'bottom'));
+  const p = from.point;
+  const q = to.point;
+  const points = vertical
+    ? [p, { x: p.x, y: (p.y + q.y) / 2 }, { x: q.x, y: (p.y + q.y) / 2 }, q]
+    : [p, { x: (p.x + q.x) / 2, y: p.y }, { x: (p.x + q.x) / 2, y: q.y }, q];
+  return { points: simplify(points), curved: false };
+};
+
+const candidates = (end: EndSpec): End[] => {
+  if (end.item === null) return [{ point: end.point ?? { x: 0, y: 0 }, side: null, item: null }];
+  const item = end.item;
+  if (end.side !== 'auto') return [{ point: sideAnchor(item, end.side, end.at), side: end.side, item }];
+  return SIDES.map((side) => ({ point: sideAnchor(item, side, 0.5), side, item }));
+};
+
+const stubOf = (end: End): Point => (end.side === null ? end.point : { x: end.point.x + NORMALS[end.side].x * ROUTE_STUB, y: end.point.y + NORMALS[end.side].y * ROUTE_STUB });
+
+const strictlyInside = (p: Point, box: Box): boolean => p.x > box.x && p.x < box.x + box.w && p.y > box.y && p.y < box.y + box.h;
+
+/** Whether the axis-aligned segment p-q passes through the open interior of `box`. */
+const segmentHits = (p: Point, q: Point, box: Box): boolean => {
+  if (p.y === q.y) return p.y > box.y && p.y < box.y + box.h && Math.max(p.x, q.x) > box.x && Math.min(p.x, q.x) < box.x + box.w;
+  return p.x > box.x && p.x < box.x + box.w && Math.max(p.y, q.y) > box.y && Math.min(p.y, q.y) < box.y + box.h;
+};
+
+/** Distance from a point to the segment a-b. */
+const segmentDistance = (p: Point, a: Point, b: Point): number => {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length = dx * dx + dy * dy;
+  const t = length === 0 ? 0 : Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length));
+  return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
+};
+
+/** The sections an end item sits in (its `in` chain, capped against loops). */
+const containers = (item: RouteItem | null, items: ReadonlyMap<string, RouteItem>): Set<string> => {
+  const out = new Set<string>();
+  for (let at = item?.in ?? null; at !== null && !out.has(at) && out.size <= BOARD_SECTION_DEPTH_MAX; at = items.get(at)?.in ?? null) out.add(at);
+  return out;
+};
+
+/**
+ * The obstacles an elbow between `a` and `b` goes around: items whose bounds meet the ends' box grown by 200, the 40
+ * nearest to the line between the ends (ties in the order given), each grown by 16. End items, their sections and
+ * anything covering an end point are left out.
+ */
+export const routeObstacles = (a: EndSpec, b: EndSpec, items: ReadonlyMap<string, RouteItem>, obstacles: Iterable<RouteItem>): Box[] => {
+  const pa = roughPoint(a) ?? { x: 0, y: 0 };
+  const pb = roughPoint(b) ?? { x: 0, y: 0 };
+  const boxes = [a.item ?? { x: pa.x, y: pa.y, w: 0, h: 0 }, b.item ?? { x: pb.x, y: pb.y, w: 0, h: 0 }];
+  const left = Math.min(...boxes.map((box) => box.x)) - ROUTE_AREA_MARGIN;
+  const top = Math.min(...boxes.map((box) => box.y)) - ROUTE_AREA_MARGIN;
+  const right = Math.max(...boxes.map((box) => box.x + box.w)) + ROUTE_AREA_MARGIN;
+  const bottom = Math.max(...boxes.map((box) => box.y + box.h)) + ROUTE_AREA_MARGIN;
+  const skip = new Set<string>([...containers(a.item, items), ...containers(b.item, items)]);
+  if (a.item !== null) skip.add(a.item.id);
+  if (b.item !== null) skip.add(b.item.id);
+  const points = [...candidates(a), ...candidates(b)].flatMap((end) => [end.point, stubOf(end)]);
+  const near: { box: Box; distance: number; order: number }[] = [];
+  let order = 0;
+  for (const item of obstacles) {
+    order += 1;
+    if (!item.obstacle || skip.has(item.id)) continue;
+    const box = item.bounds;
+    if (box.x > right || box.x + box.w < left || box.y > bottom || box.y + box.h < top) continue;
+    const grown = grow(box, ROUTE_OBSTACLE_GROWTH);
+    if (points.some((p) => strictlyInside(p, grown))) continue;
+    near.push({ box: grown, distance: segmentDistance(centre(box), pa, pb), order });
+  }
+  near.sort((x, y) => x.distance - y.distance || x.order - y.order);
+  return near.slice(0, ROUTE_OBSTACLES_MAX).map((entry) => entry.box);
+};
+
+/** Drops repeated points and the middle of three in a line. */
+const simplify = (points: Point[]): Point[] => {
+  const out: Point[] = [];
+  for (const p of points) {
+    const last = out[out.length - 1];
+    if (last !== undefined && last.x === p.x && last.y === p.y) continue;
+    const before = out[out.length - 2];
+    if (last !== undefined && before !== undefined && ((before.x === last.x && last.x === p.x) || (before.y === last.y && last.y === p.y))) out.pop();
+    out.push(p);
+  }
+  return out;
+};
+
+/** A small binary heap keyed by cost, ties by insertion order, so the search is deterministic. */
+class Heap {
+  private items: { f: number; seq: number; state: number; g: number }[] = [];
+  private seq = 0;
+  get size(): number {
+    return this.items.length;
+  }
+  push(f: number, state: number, g: number): void {
+    const entry = { f, seq: (this.seq += 1), state, g };
+    const list = this.items;
+    list.push(entry);
+    let i = list.length - 1;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (!this.less(list[i] as typeof entry, list[parent] as typeof entry)) break;
+      [list[i], list[parent]] = [list[parent] as typeof entry, list[i] as typeof entry];
+      i = parent;
+    }
+  }
+  pop(): { f: number; seq: number; state: number; g: number } | undefined {
+    const list = this.items;
+    const top = list[0];
+    const last = list.pop();
+    if (top === undefined || last === undefined || list.length === 0) return top;
+    list[0] = last;
+    let i = 0;
+    for (;;) {
+      const l = i * 2 + 1;
+      const r = l + 1;
+      let best = i;
+      if (l < list.length && this.less(list[l] as typeof last, list[best] as typeof last)) best = l;
+      if (r < list.length && this.less(list[r] as typeof last, list[best] as typeof last)) best = r;
+      if (best === i) break;
+      [list[i], list[best]] = [list[best] as typeof last, list[i] as typeof last];
+      i = best;
+    }
+    return top;
+  }
+  private less(a: { f: number; seq: number }, b: { f: number; seq: number }): boolean {
+    return a.f < b.f || (a.f === b.f && a.seq < b.seq);
+  }
+}
+
+/** Directions of travel: +x, -x, +y, -y, and 4 for "none yet" (a free start point). */
+const DIRS: readonly Point[] = Object.freeze([
+  { x: 1, y: 0 },
+  { x: -1, y: 0 },
+  { x: 0, y: 1 },
+  { x: 0, y: -1 },
+]);
+const dirOf = (side: Side | null): number => (side === null ? 4 : side === 'right' ? 0 : side === 'left' ? 1 : side === 'bottom' ? 2 : 3);
+const opposite = (dir: number): number => (dir === 4 ? 4 : dir ^ 1);
+
+const elbow = (a: EndSpec, b: EndSpec, items: ReadonlyMap<string, RouteItem>, obstacles: Iterable<RouteItem>, limits: RouteLimits): ConnectorRoute => {
+  const starts = candidates(a);
+  const goals = candidates(b);
+  const blocks = routeObstacles(a, b, items, obstacles);
+  // The end items are kept clear by the stub's length, so the line never runs back through them.
+  for (const end of [a, b]) if (end.item !== null) blocks.push(grow(end.item, ROUTE_STUB));
+  const stubs = [...starts, ...goals].map(stubOf);
+
+  // The sparse grid: obstacle edges, stub lines, the middle between the ends, and a frame around it all.
+  const xsSet = new Set<number>();
+  const ysSet = new Set<number>();
+  for (const box of blocks) {
+    xsSet.add(box.x).add(box.x + box.w);
+    ysSet.add(box.y).add(box.y + box.h);
+  }
+  for (const p of stubs) {
+    xsSet.add(p.x);
+    ysSet.add(p.y);
+  }
+  const ca = roughPoint(a) ?? { x: 0, y: 0 };
+  const cb = roughPoint(b) ?? { x: 0, y: 0 };
+  xsSet.add((ca.x + cb.x) / 2);
+  ysSet.add((ca.y + cb.y) / 2);
+  const all = [...blocks, ...stubs.map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 }))];
+  xsSet.add(Math.min(...all.map((box) => box.x)) - ROUTE_OBSTACLE_GROWTH).add(Math.max(...all.map((box) => box.x + box.w)) + ROUTE_OBSTACLE_GROWTH);
+  ysSet.add(Math.min(...all.map((box) => box.y)) - ROUTE_OBSTACLE_GROWTH).add(Math.max(...all.map((box) => box.y + box.h)) + ROUTE_OBSTACLE_GROWTH);
+  const xs = [...xsSet].filter(Number.isFinite).sort((p, q) => p - q);
+  const ys = [...ysSet].filter(Number.isFinite).sort((p, q) => p - q);
+  const nx = xs.length;
+  const ny = ys.length;
+  const at = (node: number): Point => ({ x: xs[Math.floor(node / ny)] as number, y: ys[node % ny] as number });
+  const nodeOf = (p: Point): number => xs.indexOf(p.x) * ny + ys.indexOf(p.y);
+  const blocked = (p: Point): boolean => blocks.some((box) => strictlyInside(p, box));
+
+  // Goals: the node, the direction the last step must travel in to enter the side, and the end it reaches.
+  const goalAt = new Map<number, { end: End; enter: number }[]>();
+  for (const end of goals) {
+    const node = nodeOf(stubOf(end));
+    const list = goalAt.get(node) ?? [];
+    list.push({ end, enter: opposite(dirOf(end.side)) });
+    goalAt.set(node, list);
+  }
+  const goalPoints = goals.map(stubOf);
+  const heuristic = (p: Point): number => Math.min(...goalPoints.map((g) => Math.abs(g.x - p.x) + Math.abs(g.y - p.y)));
+
+  // States: node * 5 + direction of the last step; finishing states sit past them, one per goal end.
+  const stateCount = nx * ny * 5;
+  const best = new Map<number, number>();
+  const parent = new Map<number, number>();
+  const startOf = new Map<number, End>();
+  const finishes: { end: End; from: number }[] = [];
+  const heap = new Heap();
+  for (const end of starts) {
+    const stub = stubOf(end);
+    const node = nodeOf(stub);
+    if (node < 0 || blocked(stub)) continue;
+    const state = node * 5 + dirOf(end.side);
+    const g = Math.abs(stub.x - end.point.x) + Math.abs(stub.y - end.point.y);
+    if ((best.get(state) ?? Infinity) <= g) continue;
+    best.set(state, g);
+    startOf.set(state, end);
+    heap.push(g + heuristic(stub), state, g);
+  }
+  const cap = limits.expansions ?? ROUTE_EXPANSIONS_MAX;
+  let expansions = 0;
+  let found: { state: number; finish: { end: End; from: number } } | null = null;
+  while (heap.size > 0) {
+    const top = heap.pop();
+    if (top === undefined) break;
+    if (top.state >= stateCount) {
+      const finish = finishes[top.state - stateCount];
+      if (finish !== undefined) found = { state: finish.from, finish };
+      break;
+    }
+    if (top.g > (best.get(top.state) ?? Infinity)) continue;
+    expansions += 1;
+    if (expansions > cap) break;
+    const node = Math.floor(top.state / 5);
+    const dir = top.state % 5;
+    const p = at(node);
+    for (const goal of goalAt.get(node) ?? []) {
+      const bend = goal.enter === 4 || dir === 4 || dir === goal.enter ? 0 : ROUTE_BEND_PENALTY;
+      const g = top.g + bend + Math.abs(goal.end.point.x - p.x) + Math.abs(goal.end.point.y - p.y);
+      finishes.push({ end: goal.end, from: top.state });
+      heap.push(g, stateCount + finishes.length - 1, g);
+    }
+    const xi = Math.floor(node / ny);
+    const yi = node % ny;
+    for (let d = 0; d < 4; d += 1) {
+      if (dir !== 4 && d === opposite(dir)) continue;
+      const step = DIRS[d] as Point;
+      const qx = xi + step.x;
+      const qy = yi + step.y;
+      if (qx < 0 || qx >= nx || qy < 0 || qy >= ny) continue;
+      const q = { x: xs[qx] as number, y: ys[qy] as number };
+      if (blocked(q) || blocks.some((box) => segmentHits(p, q, box))) continue;
+      const g = top.g + Math.abs(q.x - p.x) + Math.abs(q.y - p.y) + (dir === 4 || dir === d ? 0 : ROUTE_BEND_PENALTY);
+      const state = (qx * ny + qy) * 5 + d;
+      if (g >= (best.get(state) ?? Infinity)) continue;
+      best.set(state, g);
+      parent.set(state, top.state);
+      heap.push(g + heuristic(q), state, g);
+    }
+  }
+  if (found === null) return plainElbow(a, b);
+  const nodes: Point[] = [];
+  let state: number | undefined = found.state;
+  let first: End | undefined;
+  for (let guard = 0; state !== undefined && guard <= stateCount; guard += 1) {
+    nodes.push(at(Math.floor(state / 5)));
+    first = startOf.get(state) ?? first;
+    state = parent.get(state);
+  }
+  nodes.reverse();
+  const start = first ?? starts[0];
+  if (start === undefined) return plainElbow(a, b);
+  return { points: simplify([start.point, ...nodes, found.finish.end.point]), curved: false };
+};
+
+// ---- the entry points ----
+
+/**
+ * The route of one connector. `items` holds the page's items by id (for the ends and their sections); `obstacles` are
+ * the items the elbow may have to go around (all of the page, or a spatial query of the ends' area). `hint` gives the
+ * points the scene placed for ends whose item is gone.
+ */
+export const routeConnector = (connector: BoardItem, items: ReadonlyMap<string, RouteItem>, obstacles: Iterable<RouteItem> = items.values(), hint: RouteHint = {}, limits: RouteLimits = {}): ConnectorRoute => {
+  const [a, b] = settle(readEnd(own(connector, 'from'), items, hint.from), readEnd(own(connector, 'to'), items, hint.to));
+  const kind = own(connector, 'route');
+  const route = kind === 'elbow' ? elbow(a, b, items, obstacles, limits) : kind === 'curved' ? curved(a, b) : straight(a, b);
+  return { points: route.points.map((p) => ({ x: clampCoord(p.x), y: clampCoord(p.y) })), curved: route.curved };
+};
+
+/** The scene builder's `route` hook for one page: items indexed once, obstacles found through the grid index. */
+export const createRouter = (page: BoardPage): ((connector: BoardItem, from: Point, to: Point) => ConnectorRoute) => {
+  const items = routeItems(page);
+  const index = createGridIndex();
+  for (const item of items.values()) if (item.obstacle) index.set(item.id, item.bounds);
+  return (connector, from, to) => {
+    const [a, b] = settle(readEnd(own(connector, 'from'), items, from), readEnd(own(connector, 'to'), items, to));
+    const pa = roughPoint(a) ?? from;
+    const pb = roughPoint(b) ?? to;
+    const area = [a.item ?? { ...pa, w: 0, h: 0 }, b.item ?? { ...pb, w: 0, h: 0 }];
+    const x = Math.min(...area.map((box) => box.x)) - ROUTE_AREA_MARGIN;
+    const y = Math.min(...area.map((box) => box.y)) - ROUTE_AREA_MARGIN;
+    const near = index.query({ x, y, w: Math.max(...area.map((box) => box.x + box.w)) + ROUTE_AREA_MARGIN - x, h: Math.max(...area.map((box) => box.y + box.h)) + ROUTE_AREA_MARGIN - y });
+    const obstacles = near.flatMap((id) => {
+      const item = items.get(id);
+      return item === undefined ? [] : [item];
+    });
+    return routeConnector(connector, items, obstacles, { from, to });
+  };
+};
