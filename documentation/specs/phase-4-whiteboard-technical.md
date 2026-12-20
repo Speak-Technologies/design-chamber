@@ -45,7 +45,7 @@ become item-level operations sent to `POST /whiteboards/:slug/board/patch` (vers
 recorded, hand changes logged) → the next ask, comment send or fix carries the board-changes block to the linked chat.
 
 New routes: **24** (owner `P4W`; W1 needs 3, W2 adds 10, W6 adds 7, W8 adds 4), registered last of the Phase 4 lanes:
-**148 → 172** (contract §V.1). Release: the whiteboard is **Phase 4 release 3** (W1, W4 and playbook PB-4a), after
+**125 → 149**, all 24 stubbed in W-T0, which lands before T0-D (build plan C14; T0-D then takes it 149 → 172). Release: the whiteboard is **Phase 4 release 3** (W1, W4 and playbook PB-4a), after
 Release 1 (foundation) and beside Release 2 (free canvas) in build, shipped after it (contract §V.4). New dependencies: **none**. New
 manifest key: the `/board` slash command when W1 ships (owner accepted the playbook's name) (main agent, contract A.6). `design.json`: untouched.
 
@@ -128,9 +128,13 @@ ordered list of primitives: `rect`, `path` (our path commands), `text` (lines al
 - **Accessibility** (`src/ui/whiteboard/a11y-tree.ts`): reads the board model, not the scene (AD-19).
 
 **Text layout without a browser.** Line breaking uses advance widths from the bundled fonts, read at build time:
-`scripts/board-fonts.mjs` (new, main agent's build lane) parses each font's `cmap` (formats 4 and 12), `hmtx`, `hhea`
-and `OS/2` tables and writes `src/shared/board/fonts/metrics.generated.ts` (`{ unitsPerEm, ascender, descender,
-lineGap, advances: [codepoint ranges → widths] }` per face), checked in, with a drift test that regenerates and compares.
+`scripts/gen-board-metrics.mjs` reads each WOFF2 itself (no font library) and parses its `head`, `hhea`, `maxp`,
+`OS/2`, `cmap` and `hmtx` tables, and writes `src/shared/board/fonts/metrics.generated.ts` (`{ unitsPerEm, ascender,
+descender, lineGap, advances: [codepoint ranges → widths] }` per face), checked in. The drift test
+(`test/shared/board/font-metrics.test.ts`) regenerates it in memory and fails until the committed file matches the
+font files. (`scripts/board-fonts.mjs` only copies the font files and their licences into `dist/panel/fonts/`.)
+Kerning is not read: every renderer must turn kerning and ligatures off (`font-kerning: none`,
+`font-variant-ligatures: none`, Canvas 2D `fontKerning = 'none'`; `src/shared/board/fonts/faces.ts`).
 The same widths are used in the panel, the service, the `dc` CLI and exports, so a sticky that clips in the editor
 clips in the check and the PNG. Codepoints a face does not cover (emoji, CJK, scripts outside its tables) use a fixed
 width per Unicode block (emoji and CJK 1 em, others 0.6 em); shaped scripts (Arabic, Devanagari) may wrap slightly
@@ -142,7 +146,11 @@ character).
 inlines because the reference is static CSS): a sans (default), a serif, a mono and a hand-drawn face, regular, bold
 and italic where the design calls for them. Each must be SIL OFL 1.1, its licence fetched and recorded in
 `THIRD-PARTY.md` (new file at the repo root; none exists today) in WP-W1-A, and each font's `OFL.txt` copied beside it
-into `dist/panel/fonts/` (candidates: Inter, Source Serif 4, JetBrains Mono, Shantell Sans). The service reads the same
+into `dist/panel/fonts/`. As built: Inter, Source Serif 4, JetBrains Mono and Shantell Sans, four styles each, under the
+CSS families `'DC Board Sans'`, `'DC Board Serif'`, `'DC Board Mono'` and `'DC Board Hand'` (our own names, so an
+installed font never stands in). Inter, JetBrains Mono and Shantell Sans are subsets (kern, liga and calt dropped);
+Source Serif 4 ships unmodified, because its licence reserves the font name "Source" and an OFL subset would have to
+be renamed. Sources, versions and the subset command: `THIRD-PARTY.md`. The service reads the same
 files from its own extension folder to embed them in SVG. Fonts are not drawing-engine libraries, so F3 does not apply;
 protocol rule 7 does (no installed font serves offline exports).
 
@@ -221,8 +229,11 @@ Item types by slice (each a discriminated `type` with its own keys; full key lis
 `Topic = { id, text, color?, collapsed?, shape?, x?, y?, children?: Topic[] }` (x, y only in free mode, relative to the
 root). `Text = string | { blocks: Block[] }` where `Block = { type: 'p'|'li'|'oli'|'check', checked?, indent? (0..4),
 runs: { t: string, b?, i?, u?, s?, code?, link?: string, mention?: { page?: BoardId, item?: BoardId } }[] }`. A plain
-string is plain text with `\n` line breaks; markup in it is never interpreted. Colours are palette names, `"#rrggbb"`
-(custom), or `"token:<--name>"` (W5 design system row).
+string is plain text with `\n` line breaks; markup in it is never interpreted. Colours are a colour slug
+(`/^[a-z][a-z0-9-]{0,31}$/`), `"#rrggbb"` (custom), or `"token:<--name>"` (W5 design system row). The schema
+(`BoardColor = string`, the pattern in `parse.ts`) has no closed list of names: the named palette lives in
+`scene/look.ts` (`BOARD_COLOURS`, block and ink), and a slug it does not know, or one from the wrong palette for the
+role, draws in that role's default colour.
 
 **Containers.** Membership is written on the child (`in`), never as a member list on the container. Requirement-spec
 deviation (§23 A1): one direction means membership cannot disagree with itself, and two writers adding to one section
@@ -330,7 +341,9 @@ string }` (ops over `BOARD_PATCH_INLINE_CHARS_MAX` go through a text upload):
 2. Idempotency: `(slug, writer, seq)` seen in the last `BOARD_PATCH_MEMO_MS` (10 min, memory only) → the recorded
    answer.
 3. Inside `versions.userEdit(slug, 'user-edit', …)`: **precheck** reads `board.json` bounded, sha256 must equal `base`
-   (else `409 stale` with `{ sha: current }`), parses (a file that breaks the rules refuses `409 stale` too: the user's
+   (else `409 stale`: the plain `ApiErrorBody` `{ error, message }`, no sha; the guest reads the board again, since it
+   needs the file text to rebase anyway, rebases (AD-8) and sends again with the **same `seq`**; the service never
+   rebases), parses (a file that breaks the rules refuses `409 stale` too: the user's
    view must fetch it and show the broken state), validates the op list shape (`parseOps`, strict keys, caps), applies,
    re-parses the result with `parseBoard` and refuses on any fatal problem ("Design Chamber couldn't save that change.
    Nothing was saved."); **version first** (coalesced, AD-4 of Phase 2); **apply**: canonical bytes,
@@ -1033,7 +1046,7 @@ upload's chunk count; `rel` passes `isSafeRel` and the first-segment rule.
 |---|---|---|---|---|---|
 | 1 | `GET /whiteboards/:slug/board` | `{ fallback?: 'last-good' }` | `BoardReadResponse` | W1 | inline text ≤ 1 MB, else chunk key |
 | 2 | `GET /whiteboards/:slug/board/chunk` | `RenderChunkQuery` | `RenderChunkResponse` | W1 | 409 `stale` when the key was evicted |
-| 3 | `POST /whiteboards/:slug/board/patch` | `BoardPatchBody` | `BoardPatchResponse` | W1 | 409 `stale` `{ sha }`, 409 `unsupported` (newer schema), 422 invalid |
+| 3 | `POST /whiteboards/:slug/board/patch` | `BoardPatchBody` | `BoardPatchResponse` | W1 | 409 `stale` (plain error body, no sha: the guest re-reads, rebases, retries with the same `seq`), 409 `unsupported` (newer schema), 422 invalid |
 | 4 | `POST /whiteboards/:slug/media-uploads` | `MediaUploadStartBody` | `MediaUploadStartResponse` | W2 | refusal with the limit named, before any byte |
 | 5 | `PUT /whiteboards/:slug/media-uploads/:uploadId/:index` | `{ data }` | `{ received: number }` | W2 | positional write |
 | 6 | `POST /whiteboards/:slug/media-uploads/:uploadId/finish` | none | `MediaAddResponse` | W2 | sniff, cap, move no-replace |
@@ -1059,8 +1072,8 @@ upload's chunk count; `rel` passes `isSafeRel` and the first-segment rule.
 Generic routes the whiteboard uses through contract dispatch (no change to their keys): detail, rename, trash,
 versions (list, create, diff, restore), comments (create, update, delete, mark-sent), checks (get, run), thumbnail,
 prompt (`purpose: 'ask' | 'revision' | 'checks' | 'continue'`), hand-edits clear, reveal, memberships, export jobs
-(new kinds, §6). Route count (contract §V.1): 118 today, 125 after the contract's T0, 148 after T0-D, **172 after
-W-T0**; W-T0 bumps the asserted total by 24 from whatever the file holds; `test/shared/api.test.ts` gains a `P4W` block (24 routes,
+(new kinds, §6). Route count (build plan C14, which orders the two T0s): 118 before Phase 4, 125 after the contract's T0, **149 after
+W-T0** (it lands first), 172 after T0-D; W-T0 bumps the asserted total by 24 from whatever the file holds; `test/shared/api.test.ts` gains a `P4W` block (24 routes,
 params `:slug`, `:uploadId`, `:index`, `:templateId`). T0 registers all 24 as stubs answering `ApiError('internal', 'Not
 built yet.')` and slices replace them.
 
@@ -1174,7 +1187,7 @@ Tests assert `MEDIA_UPLOAD_CHUNK_BYTES` encodes under `UPLOAD_CHUNK_MAX_CHARS` a
 
 | File | Purpose | Key exports |
 |---|---|---|
-| `schema.ts` | types of AD-4, palette names, entity keys | `BoardFile`, `BoardItem`, `Topic`, `RichText`, `entityKeyOf` |
+| `schema.ts` | types of AD-4 (colours as open slugs; the named palette is `scene/look.ts` `BOARD_COLOURS`), entity keys | `BoardFile`, `BoardItem`, `Topic`, `RichText`, `entityKeyOf` |
 | `parse.ts` | AD-4 parse and validate, problems with lines | `parseBoard(text)`, `parseFragment(json)`, `parseOps(json)` |
 | `serialize.ts` | AD-4 canonical form | `serializeBoard(board)` |
 | `ops.ts` | AD-7 | `applyOps`, `invertOps`, `freeId` |
@@ -1268,6 +1281,9 @@ bar `--oc-elevated`, `--oc-elevated-foreground`, `--oc-border`, active tool `--o
 colours come from `scene/look.ts` (W-D5: a fixed palette with light and dark renderings), which is content, not chrome.
 Rail at 320 px: Select, Hand, Sticky, Text, Draw, More tools, Ask the agent; at 480 px Shapes and Connector join; below
 360 px Select, Sticky, Draw, More tools, Ask the agent. Minimap off on the rail. No raw hex in chrome.
+Tool keys follow the requirement spec's shortcut table, as `src/ui/whiteboard/chrome/toolbar-model.ts` (`TOOLS`)
+names them: V Select, H Hand, T Text, S Sticky note, F Section, R Shapes (Shift+R rounded, O ellipse, D diamond),
+Shift+L Connector (L line), C Comment, A Ask the agent; P Draw, E Eraser, M Mind map, Shift+T Table in later slices.
 
 ---
 
@@ -1747,7 +1763,7 @@ All service and CLI tests run on a scratch root (`test/helpers/tmp-root.ts`); br
 
 | Test file | Asserts | Mutation |
 |---|---|---|
-| `test/service/whiteboard/patch.test.ts` | version first then CAS; stale base answers 409 with the sha; the `(writer, seq)` memo returns the first answer; a result that breaks the rules is refused and nothing written; own write recorded (no agent notice event); ledger entry merges into the newest `board` entry | skip `versions.userEdit`; skip the re-parse of the result; record the own write after the replace |
+| `test/service/whiteboard/patch.test.ts` | version first then CAS; stale base answers 409 `stale` with the plain error body (no sha), writes nothing and takes no version; the `(writer, seq)` memo returns the first answer; a result that breaks the rules is refused and nothing written; own write recorded (no agent notice event); ledger entry merges into the newest `board` entry | skip `versions.userEdit`; skip the re-parse of the result; record the own write after the replace |
 | `test/service/whiteboard/routes.test.ts` | every `P4W` route refuses a slug of another type (409), a link at `board.json` (LINK_SENTENCE), bad ids and rels; 24 routes registered | drop the type check |
 | `test/shared/api.test.ts` (changed) | route count and the `P4W` block | add a route without an owner |
 | `test/service/whiteboard/media-upload.test.ts` | caps refuse before any byte; free-space check; positional writes reject an index ≥ count; finish sniffs and moves no-replace; TTL sweep; a second finish answers the first result | accept any index; finish without sniff |
@@ -1795,7 +1811,7 @@ contract T0 → PB-0 → T0-D → W-T0 in `limits.ts`, `api.ts`, `types.ts`, `ar
 `render.board`), `src/shared/limits.ts` (section "Phase 4: whiteboard", §7), `src/shared/artifact-types.ts` (whiteboard
 entry, `shipped: false`), `src/shared/board/schema.ts`, `src/service/routes/whiteboards.ts`, `whiteboard-media.ts`,
 `board-templates.ts`, `whiteboard-imports.ts` (stubs "Not built yet."), `src/guest/fake-services.ts`,
-`test/shared/api.test.ts` (a `P4W` block; the asserted total 148 → **172**). **Acceptance:** the stubs answer through the
+`test/shared/api.test.ts` (a `P4W` block; the asserted total 125 → **149**, build plan C14). **Acceptance:** the stubs answer through the
 real router with the bearer check; the type entry exists with `shipped: false`. **Docs:** none (no user-facing change).
 
 ### WP-W1-A Board core (High | L, split by files below)
