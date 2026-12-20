@@ -12,11 +12,10 @@
 // One run is capped (`SYSTEM_FIT_FINDINGS_MAX`, per screen `SYSTEM_FIT_*_PER_SCREEN`), so a huge design cannot
 // flood the report. It reads nothing and writes nothing: the caller hands over the text it already has.
 
-import { cleanDetail } from '../../shared/checks.ts';
+import { cleanDetail, COLOUR_PARAM, EXAMPLE_PARAM, FINDING_TOKENS_MAX, hardcodedColourSentence, offScaleSentence, systemFontSentence, type OffScaleKind } from '../../shared/checks.ts';
 import { CHECK_DETAIL_MAX } from '../../shared/limits.ts';
 import { overridesOf, tokenValues } from '../../shared/system-copy.ts';
 import { classifyToken } from '../../shared/token-edit.ts';
-import { hardcodedColourSentence, offScaleSentence, systemFontSentence } from './report-text.ts';
 import { normaliseValue } from '../systems/drift.ts';
 
 /** Findings one run returns, warnings first. */
@@ -32,7 +31,7 @@ export const SYSTEM_FIT_SCALE_MIN = 2;
 const EXAMPLES_SHOWN = 3;
 
 export type SystemFitCode = 'system-font' | 'system-colour-token' | 'system-off-scale';
-export type OffScaleKind = 'spacing' | 'radius' | 'font-size';
+export type { OffScaleKind };
 
 /** What the check needs of the design's copy; `null` for no linked system (nothing is reported). */
 export type SystemFitSystem = {
@@ -58,7 +57,7 @@ export type SystemFitFinding = {
   message: string;
   /** The first examples (off-scale only), one line, clipped. */
   detail?: string;
-  params: { system: string; font?: string; colour?: string; tokens?: string[]; kind?: OffScaleKind; count?: number; example?: string };
+  params: { system: string; name: string; font?: string; colour?: string; tokens?: string[]; scale?: OffScaleKind; count?: number; example?: string };
 };
 
 // ---- reading CSS ----
@@ -145,7 +144,8 @@ export const systemFamilies = (copyCss: string | null, systemJson: string | null
 
 // ---- colours ----
 
-const COLOUR_LITERAL = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|\b(?:rgba?|hsla?)\([^)]*\)/gi;
+/** Hex and rgb()/hsl() literals with plain characters inside, the shapes a stored finding keeps (`COLOUR_PARAM`). */
+const COLOUR_LITERAL = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|\b(?:rgba?|hsla?)\([0-9a-z.,%\s/+-]{1,60}\)/gi;
 
 /** A colour as the match compares it: `normaliseValue` (trimmed, hex lower-cased) and no space inside a function. */
 const colourKey = (value: string): string => normaliseValue(value).toLowerCase().replace(/\s+/g, '');
@@ -245,7 +245,7 @@ const docFindings = (doc: SystemFitDoc, system: SystemFitSystem, known: { famili
     if (known.scales[kind].length < SYSTEM_FIT_SCALE_MIN) return;
     for (const length of literalLengths(value)) {
       if (kind === 'radius' && length.px >= PILL_PX) continue;
-      if (onScale(known.scales[kind], length.px) || onScale(exempt.lengths, length.px)) continue;
+      if (onScale(known.scales[kind], length.px) || onScale(exempt.lengths, length.px) || !EXAMPLE_PARAM.test(length.text)) continue;
       off[kind].count += 1;
       if (off[kind].examples.length < EXAMPLES_SHOWN && !off[kind].examples.includes(length.text)) off[kind].examples.push(length.text);
     }
@@ -267,14 +267,15 @@ const docFindings = (doc: SystemFitDoc, system: SystemFitSystem, known: { famili
     for (const match of bare.matchAll(COLOUR_LITERAL)) {
       const key = colourKey(match[0]);
       const tokens = known.colours.get(key);
-      if (tokens === undefined || exempt.colours.has(key) || colours.has(key)) continue;
-      colours.set(key, { shown: match[0].trim(), tokens: tokens.slice(0, 2) });
+      const shown = match[0].trim();
+      if (tokens === undefined || exempt.colours.has(key) || colours.has(key) || !COLOUR_PARAM.test(shown)) continue;
+      colours.set(key, { shown, tokens: tokens.slice(0, FINDING_TOKENS_MAX) });
     }
   }
 
   const out: SystemFitFinding[] = [];
   for (const [, shown] of [...fonts].slice(0, SYSTEM_FIT_FONTS_PER_SCREEN)) {
-    out.push({ code: 'system-font', severity: 'warning', ...where, message: systemFontSentence(doc.name, shown, system.name), params: { system: system.name, font: shown } });
+    out.push({ code: 'system-font', severity: 'warning', ...where, message: systemFontSentence(doc.name, shown, system.name), params: { system: system.name, name: doc.name, font: shown } });
   }
   for (const [, colour] of [...colours].slice(0, SYSTEM_FIT_COLOURS_PER_SCREEN)) {
     out.push({
@@ -282,7 +283,7 @@ const docFindings = (doc: SystemFitDoc, system: SystemFitSystem, known: { famili
       severity: 'warning',
       ...where,
       message: hardcodedColourSentence(doc.name, colour.shown, colour.tokens),
-      params: { system: system.name, colour: colour.shown, tokens: colour.tokens },
+      params: { system: system.name, name: doc.name, colour: colour.shown, tokens: colour.tokens },
     });
   }
   for (const kind of ['spacing', 'radius', 'font-size'] as const) {
@@ -295,7 +296,7 @@ const docFindings = (doc: SystemFitDoc, system: SystemFitSystem, known: { famili
       ...where,
       message: offScaleSentence(doc.name, kind, count, example),
       detail: cleanDetail(examples.join(', '), CHECK_DETAIL_MAX),
-      params: { system: system.name, kind, count, example },
+      params: { system: system.name, name: doc.name, scale: kind, count, example },
     });
   }
   return out;
