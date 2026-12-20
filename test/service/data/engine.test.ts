@@ -76,8 +76,11 @@ const longestStretch = async <T>(work: () => Promise<T>): Promise<{ result: T; l
   const started = performance.now();
   setImmediate(ping);
   const result = await work();
+  const ms = performance.now() - started;
+  // One more turn, so the ping waiting behind the last stretch measures it too.
+  await new Promise<void>((resolve) => setImmediate(resolve));
   running = false;
-  return { result, longest, ms: performance.now() - started };
+  return { result, longest, ms };
 };
 
 describe('a million rows', () => {
@@ -303,6 +306,19 @@ describe('the dataset store', () => {
     const loaded = await store.load({ kind: 'file', key: 'big', dataset: datasetOf('a'), name: 'a.csv', size: big.length, open: () => [big] });
     assert.ok(loaded.ok && loaded.table.store.rowCount === 60_000);
     assert.ok(yields >= Math.floor(big.length / STORE_CHUNK_BYTES) - 1, `${yields} yields`);
+  });
+
+  test('the first 256 KiB (the part read to choose the delimiter) is worked through in slices too', async () => {
+    const head = encoder.encode(`date,region,amount,id\n${'2026-01-01,R1,1,1\n'.repeat(14_000)}`);
+    assert.ok(head.length < 256 * 1024 && head.length > 240 * 1024);
+    let yields = 0;
+    const store = createDataStore({ yieldNow: async () => {
+      yields += 1;
+    } });
+    const loaded = await store.load({ kind: 'file', key: 'head', dataset: datasetOf('a'), name: 'a.csv', size: head.length, open: () => [head] });
+    assert.ok(loaded.ok && loaded.table.store.rowCount === 14_000);
+    // Four 64 KiB pieces make three yields; slicing the text for the tokenizer makes a dozen more.
+    assert.ok(yields >= 12, `${yields} yields`);
   });
 
   test('a refused file answers its sentence', async () => {

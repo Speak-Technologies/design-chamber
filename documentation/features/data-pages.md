@@ -71,3 +71,33 @@ showing the same rows another way never needs new numbers.
 the type's registry entry), `src/ui/model/data-*.ts` (the pure rules, tested in `test/ui/data/data-models.test.ts`),
 `src/ui/styles/data-view.css`, and in the harness `test/ui/visual/fake-data.ts` with the scenario
 `test/ui/visual/scenarios/data-view.mjs`.
+
+## How the numbers are worked out
+
+The numbers come from Design Chamber's own service (`src/service/data/engine.ts`, which runs the pure query layer in
+`src/shared/data/query/` and the formula language in `src/shared/data/formula/`). The guest only gets results.
+
+- **Formulas are read, never run.** A formula's text is turned into a tree by a hand-written parser and worked out by
+  walking that tree over the dataset's columns. There is no `eval`, no `Function` and no pattern made from text, and
+  the functions come from a fixed list. A name like `constructor` or `process` is only ever looked up as a column,
+  dataset or formula name, so it gets a plain error such as "There's no column called "process" (character 1)."
+- **Limits.** A formula holds at most 500 characters, 200 parts and 32 levels of brackets; each is checked before the
+  next piece is built. A formula that uses itself says "This formula depends on itself: a → b → a".
+- **n/a, not 0.** Dividing by zero, an empty group, a missing value and two currencies in one sum give "n/a" with a
+  reason the trace shows. Missing values are left out of sums, averages, counts and comparisons; `is blank` finds them,
+  and `not` turns a failed test round, so `not region = "EU"` keeps the rows with no region while `region != "EU"`
+  does not.
+- **Each part on its own.** A part that can't be worked out says why on its own card ("This number can't be worked
+  out: ...", "No rows match these filters.", "Couldn't load Orders: ..."); the rest of the page still draws.
+- **Caps.** A chart draws at most 12 series (the biggest, with a note) and 5,000 points; a donut 12 slices and Other;
+  a table 100 rows a page. A whole answer stays under 2 MB: the biggest parts say they hold too much first.
+- **Time.** Reading files is done a piece at a time with a pause between pieces, and working out a page pauses every
+  12 ms, so the service never stops answering, even for a million rows. Working out a page may take 2 seconds after
+  its files are read; past that, the parts not yet done say "This page has too much to work out. Ask the agent to
+  group the data first."
+- **Remembered.** Files read are kept in memory by their content (up to 256 MB), and each part's result by its
+  definition, the formulas, the filters and the content of the rows, so asking again costs nothing until one of those
+  changes.
+- **Tracing.** Where a number comes from is worked out again with a record of the rows it read: the rows used out of
+  the rows after filters, the first 500 of those rows, the columns, the filters and the formula as written. A running
+  total traces every group up to its point, and a share every group.

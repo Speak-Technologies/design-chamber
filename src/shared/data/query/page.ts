@@ -118,7 +118,7 @@ type Built = {
 };
 
 /** Where a number came from: the measure, the environment it ran in, and the groups that make it. */
-export type TraceTarget = { measured: Measured | null; env: EvalEnv; groups: Uint8Array; raw: number | string | null; reason: string | null; format: ValueFormat | null; rows?: number[]; dataset?: string; columns?: string[] };
+export type TraceTarget = { measured: Measured | null; env: EvalEnv; groups: Uint8Array; raw: number | string | null; reason: string | null; format: ValueFormat | null; rows?: number[]; dataset?: string; columns?: string[]; rowsUsed?: number };
 
 export type TraceAnswer = {
   raw: number | string | null;
@@ -488,8 +488,8 @@ export class PageRun {
     /** A measure with window functions runs over the sparkline's groups and shows the last one. */
     const run = async (one: Measured): Promise<{ values: Values; env: EvalEnv; group: number }> => {
       if (one.bound.windows && sparkEnv !== null) {
-        const frame = sparkEnv.frames.get(sparkEnv.grouped ?? '') as Frame;
-        return { values: await evaluate(one.bound.e, sparkEnv), env: sparkEnv, group: Math.max(0, frame.groups - 1) };
+        const groups = sparkEnv.frames.get(sparkEnv.grouped ?? '')?.groups ?? 0;
+        return { values: await evaluate(one.bound.e, sparkEnv), env: sparkEnv, group: Math.max(0, groups - 1) };
       }
       const env = await this.oneValueEnv(one.bound.datasets);
       return { values: await evaluate(one.bound.e, env), env, group: 0 };
@@ -823,7 +823,7 @@ export class PageRun {
         for (let i = 0; i < frame.sel.length && rows.length < DATA_SHOW_ROWS_MAX; i += 1) if (frame.gid[i] === g) rows.push(frame.sel[i] as number);
         let count = 0;
         for (let i = 0; i < frame.sel.length; i += 1) if (frame.gid[i] === g) count += 1;
-        return { measured: null, env, groups, raw: cellRaw(cell(g, col)), reason: null, format: col.format, rows, dataset: ds, columns: [table.columns[col.col]?.name ?? col.name], rowsUsed: count } as TraceTarget;
+        return { measured: null, env, groups, raw: cellRaw(cell(g, col)), reason: null, format: col.format, rows, dataset: ds, columns: [table.columns[col.col]?.name ?? col.name], rowsUsed: count };
       },
     };
   }
@@ -957,7 +957,7 @@ export class PageRun {
     const loaded = this.tables.get(ds);
     const table = loaded?.ok === true ? loaded.table : null;
     const rows: number[] = target.rows ?? [];
-    let rowsUsed = (target as TraceTarget & { rowsUsed?: number }).rowsUsed ?? rows.length;
+    let rowsUsed = target.rowsUsed ?? rows.length;
     if (used !== null) {
       const frame = target.env.frames.get(ds);
       rowsUsed = 0;
