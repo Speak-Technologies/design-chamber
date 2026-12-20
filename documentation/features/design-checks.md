@@ -710,7 +710,10 @@ nothing can be pictured. Run dc check <board> --static for the file checks." and
   sentence that names the known ones.
 
 The action may come before or after the board's name. Board text is printed as data: on one line, in quotes, with
-control and direction characters removed (in `show` they are written as JSON escapes, so the value stays the same).
+control and direction characters removed (in `show` they are written as JSON escapes, so the value stays the same). In `show`,
+invisible characters (an emoji's U+FE0F, joined emoji, keycaps, Persian ZWNJ, soft hyphens) are also written as `\u` escapes
+while the file holds the character itself, so when any line was escaped the head says so and to find the line by its number
+rather than by pasting the shown text.
 Until whiteboards ship in a build, both commands answer that build's "doesn't know the type" sentence.
 
 **Where it lives:** `src/shared/board/check-rules.ts` (the rules on the placed model), `src/shared/board/picture-plan.ts`

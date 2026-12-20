@@ -104,6 +104,8 @@ export type ThumbnailDeps = {
    * Absent: every slug is read as a design (the store refuses anything else).
    */
   itemOf?: (slug: string) => Promise<ItemOf>;
+  /** Injectable for tests: how the document of a new-type item's picture is written into the work folder. */
+  writeFile?: typeof writeFile;
 };
 
 type ArtifactThumbnail = 'render-html' | 'render-trusted' | 'plate' | 'none';
@@ -531,7 +533,15 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     }
     try {
       const page = path.join(work, 'thumb.html');
-      await writeFile(page, html);
+      try {
+        await (deps.writeFile ?? writeFile)(page, html);
+      } catch (error) {
+        // The disk is full or the work folder is gone: said once with the key, so a refresh does not start it all again.
+        log.warn('thumbnail.save-failed', { slug, error: error instanceof Error ? error.message : String(error) });
+        memory.set(slug, { state: 'failed', key, message: SAVE_FAILED });
+        hub.emit({ slug, kind: 'thumb' });
+        return;
+      }
       const out = path.join(work, 'thumb.png');
       const viewport: Viewport = { id: 'thumb', label: 'Thumbnail', width: size.width, height: size.height };
       const args = captureArgs({ workDir: work, out, viewport, scale: 1, url: pathToFileURL(page).href, platform, isRoot: isRoot() });

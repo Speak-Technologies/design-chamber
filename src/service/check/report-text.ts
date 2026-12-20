@@ -1005,6 +1005,8 @@ export const formatBoardOutline = (input: BoardSource): string => {
 const LINE_UNSAFE = new RegExp(INVISIBLE_PATTERN.source, 'gu');
 const escapeLine = (json: string): string => json.replace(LINE_UNSAFE, (ch) => Array.from({ length: ch.length }, (_, at) => `\\u${ch.charCodeAt(at).toString(16).padStart(4, '0')}`).join(''));
 
+const ESCAPED_NOTE = 'Invisible characters are shown as \\u escapes here, and the file holds the character itself, so find a line by its number.';
+
 export type BoardShowQuery = { page: string; section: string | null; items: readonly string[] };
 
 const KNOWN_SHOWN = 20;
@@ -1047,9 +1049,13 @@ export const formatBoardShow = (input: BoardSource, query: BoardShowQuery): { ok
   const body: string[] = [];
   let bytes = utf8Length(head.join('\n'));
   let left = 0;
+  let escaped = false;
   for (const item of chosen) {
     const line = lineAt(item.id);
-    const text = `${line === undefined ? '?' : line}: ${escapeLine(serializeItem(item))}`;
+    const raw = serializeItem(item);
+    const safe = escapeLine(raw);
+    if (safe !== raw) escaped = true;
+    const text = `${line === undefined ? '?' : line}: ${safe}`;
     const size = utf8Length(text) + 1;
     if (left > 0 || bytes + size > BOARD_SHOW_BYTES_MAX) {
       left += 1;
@@ -1058,7 +1064,9 @@ export const formatBoardShow = (input: BoardSource, query: BoardShowQuery): { ok
     bytes += size;
     body.push(text);
   }
+  // A line shown with \u escapes is not the file's text: the agent must not paste it as a find string.
   const lines = [...head, ...body];
+  if (escaped) lines[1] = `${lines[1] ?? ''} ${ESCAPED_NOTE}`;
   if (left > 0) lines.push(`and ${left} more ${left === 1 ? 'item' : 'items'} past the ${BOARD_SHOW_BYTES_MAX / 1024} KB limit. Name fewer with --item or --section.`);
   return { ok: true, text: `${lines.join('\n')}\n` };
 };

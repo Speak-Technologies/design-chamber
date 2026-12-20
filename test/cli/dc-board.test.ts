@@ -153,6 +153,24 @@ describe('dc board show', () => {
     assert.equal(JSON.parse(line.slice(line.indexOf('{'))).text, text);
   });
 
+  test('a line with an invisible character gets one sentence in the head saying the file holds the character itself; a plain board does not', () => {
+    const show = (text: string) => formatBoardShow(sourceOf({ schema: 'design-chamber/board@1', pages: [{ id: 'pg_1', title: 'P', items: [{ id: 'st_1', type: 'sticky', text }] }] }), { page: 'pg_1', section: null, items: [] });
+    const heart = show('I \u2764\ufe0f this');
+    assert.ok(heart.ok);
+    assert.ok(heart.text.includes('\\ufe0f'));
+    const head = heart.text.split('\n').slice(0, 2).join('\n');
+    assert.match(head, /Invisible characters are shown as \\u escapes here, and the file holds the character itself, so find a line by its number\./);
+    assert.equal(heart.text.split('Invisible characters are shown').length, 2);
+    // Mutation: add the sentence whatever the lines hold: this one goes red.
+    const plain = show('plain words');
+    assert.ok(plain.ok);
+    assert.ok(!plain.text.includes('Invisible characters'), plain.text);
+    assert.ok(!reference().text.includes('\\u'));
+    const ref = formatBoardShow(reference(), { page: 'pg_main', section: null, items: [] });
+    assert.ok(ref.ok);
+    assert.ok(!ref.text.includes('Invisible characters'));
+  });
+
   test('characters nobody can see are written as JSON escapes too, so the agent sees they are there; the value is unchanged', () => {
     const text = 'a\u00adb\u200bc\u200dd\u2063e\u3164f\ufe0fg\u{e0049}\u{e0067}h\u{e0100}i\u{e0fff}j\ufeffk\u180el';
     const shown = formatBoardShow(sourceOf({ schema: 'design-chamber/board@1', pages: [{ id: 'pg_1', title: 'P', items: [{ id: 'st_1', type: 'sticky', text }] }] }), { page: 'pg_1', section: null, items: [] });

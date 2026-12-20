@@ -110,7 +110,9 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
 - **Lists every clash.** Where the user and the agent changed the same text or style, the agent's
   version shows and the item is listed with **Use mine**. Where the agent removed something the
   user was editing, **Put it back** re-adds the user's version. Positions and sizes are the
-  user's: theirs win with no notice.
+  user's: theirs win with no notice. If a change still does not fit the board as it is now,
+  **Use mine** says "That change still doesn't fit the board as it is now, so it stays listed." and
+  the item stays in the list.
 - **Undo and redo** are the user's own steps only. Undo in the agent's notice is separate: it
   takes the agent's changes back item by item and keeps everything the user did since.
 - **Copy, cut, paste and duplicate** of items, with the text of what was copied for other apps.
@@ -154,7 +156,7 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   of unsaved changes is kept in memory only, and only the fact that there were some is stored.
   A view that opens and finds that says "Another view of this board had more unsaved changes
   than could be kept. If it is still open they are saved from there. If it was closed, they were
-  not saved." It leaves the note in place for the first minute, in case that view is still open."
+  not saved." It leaves the note in place for the first minute, in case that view is still open.
 - **A lost answer is asked again before anything is read.** Only the answer says whether the save
   is in the file, so nothing is merged until it has come.
 - **Restoring a version is not the agent.** The board changes to the restored version with no

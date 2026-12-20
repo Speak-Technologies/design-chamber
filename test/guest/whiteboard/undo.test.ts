@@ -286,6 +286,15 @@ describe('unsaved changes across a reload', () => {
     await settle();
     assert.equal(closed.draft.values.size, 0);
     again.dispose();
+
+    // A marker dated in the future (a clock that was set back) is not fresh: it is cleared on one open.
+    // Mutation: drop the `age >= 0` check in doc.ts: it is kept as if it were new, and this goes red.
+    const future = createRig();
+    future.draft.values.set(boardDraftKey(SLUG, 'w_viewAAAAAAAA'), { v: 2, writer: 'w_viewAAAAAAAA', base: sha(serializeBoard(START)), txs: null, at: future.clock.now() + 3_600_000 });
+    const later = await future.open({ writer: 'w_afterreload2' });
+    await settle();
+    assert.equal(future.draft.values.size, 0);
+    later.dispose();
   });
 
   test('storage that never answers does not keep the board from opening', async () => {

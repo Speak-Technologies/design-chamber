@@ -51,7 +51,7 @@ const thumbsFor = async (
   rig: BoardRig,
   browser: () => BrowserResolution,
   itemOf?: (slug: string) => Promise<ItemOf>,
-  timing: { captureTimeoutMs?: number; killGraceMs?: number } = {},
+  timing: { captureTimeoutMs?: number; killGraceMs?: number; writeFile?: typeof writeFile } = {},
 ): Promise<{ thumbs: ThumbnailServiceFull; osTmp: string }> => {
   const osTmp = await useTmpRoot(t, 'dc-thumb-os-');
   const thumbs = createThumbnailService({
@@ -382,6 +382,34 @@ shoot();`,
     assert.deepEqual(await thumbs.refresh(SLUG), { state: 'pending' });
     await waitThumb(rig, thumbEvents(rig));
     assert.equal(browser.runs().length, 2);
+  });
+
+  test('a full disk while the document is written: failed once with the sentence, no second job on every ask, no work folder left', async (t) => {
+    const rig = await setupBoard(t);
+    const browser = await fakeBrowser(t);
+    let full = true;
+    const failing = (async (...args: Parameters<typeof writeFile>) => {
+      if (full) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+      return writeFile(...args);
+    }) as typeof writeFile;
+    const { thumbs } = await thumbsFor(t, rig, () => ({ path: browser.path, source: 'setting' }), undefined, { writeFile: failing });
+    const seen = thumbEvents(rig);
+    // Mutation: drop the catch around the write: the job throws, nothing is recorded and `settle` never sees `failed`.
+    const got = await settle(thumbs, SLUG);
+    assert.equal(got.state, 'failed');
+    assert.equal(got.message, 'Design Chamber could not save the thumbnail.');
+    assert.ok(thumbEvents(rig) > seen, 'the list is told');
+    for (let i = 0; i < 10; i += 1) {
+      assert.equal((await thumbs.get(SLUG)).state, 'failed');
+      await sleep(50);
+    }
+    assert.equal(browser.runs().length, 0, 'the browser never ran');
+    assert.deepEqual((await readdir(path.join(rig.dir, '.chamber'))).filter((name) => name.startsWith('dc-thumb')), [], 'no work folder left');
+    // A refresh tries again, and the disk has room now.
+    full = false;
+    assert.deepEqual(await thumbs.refresh(SLUG), { state: 'pending' });
+    await waitThumb(rig, thumbEvents(rig));
+    assert.equal(browser.runs().length, 1);
   });
 });
 
