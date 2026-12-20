@@ -1,0 +1,435 @@
+/*
+ * Walls (Phase 4 C3, AD-C4): the strip of wall tabs over the canvas on the full-screen page, the Wall select on the rail, the
+ * rail's list of walls in a sheet, the delete and name dialogs, and the card an empty wall shows. Host tokens only: the open
+ * tab is the host's tab look (the surface raised on the muted track), text is --oc-fg and --oc-muted, a refusal is the
+ * error tone the forms already use. Motion is transform and opacity, 120 to 200 ms ease-out, and off under reduced motion.
+ */
+
+/* ---- the row the strip and the select live in ---- */
+.dc-wall-bar {
+  flex: none;
+  min-width: 0;
+}
+.dc-wall-bar:empty,
+.dc-wall-bar:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+/* ---- the strip (full-screen page) ---- */
+.dc-wall-strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  padding: var(--dc-s2) var(--dc-s3) 0;
+  border-bottom: 1px solid var(--dc-hair);
+  background: var(--oc-bg);
+}
+.dc-wall-strip[hidden] {
+  display: none;
+}
+.dc-wall-strip-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--dc-s2);
+  min-width: 0;
+}
+.dc-wall-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  padding-top: 2px;
+}
+.dc-wall-tabs::-webkit-scrollbar {
+  display: none;
+}
+.dc-wall-tab {
+  position: relative;
+  flex: none;
+  display: flex;
+  max-width: 220px;
+  transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
+  transform: translateX(var(--dc-wall-shift, 0px));
+}
+.dc-wall-tabs[data-dragging='true'] .dc-wall-tab {
+  cursor: grabbing;
+}
+/* The tab in the hand follows the pointer exactly (no easing), above the rest, a little raised. */
+.dc-wall-tab[data-lifted='true'] {
+  z-index: 2;
+  transition: none;
+  transform: translateX(var(--dc-wall-drag, 0px));
+  box-shadow: var(--oc-sdk-float);
+  border-radius: var(--dc-r) var(--dc-r) 0 0;
+}
+.dc-wall-tab-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--dc-s3);
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: var(--dc-r) var(--dc-r) 0 0;
+  background: transparent;
+  color: var(--oc-muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease-out,
+    color 120ms ease-out;
+}
+.dc-wall-tab-button:hover {
+  background: var(--oc-muted-surface);
+  color: var(--oc-fg);
+}
+.dc-wall-tab[data-open='true'] .dc-wall-tab-button {
+  border-color: var(--dc-hair);
+  background: var(--oc-muted-surface);
+  color: var(--oc-fg);
+  font-weight: 600;
+  /* Sits on the strip's rule: the open tab reads as joined to the wall below it. */
+  margin-bottom: -1px;
+  height: 33px;
+}
+.dc-wall-tab-button:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-wall-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-wall-count {
+  flex: none;
+  min-width: 18px;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--oc-fg) 8%, transparent);
+  color: var(--oc-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.dc-wall-over {
+  flex: none;
+  display: inline-flex;
+  color: var(--dc-warning-text);
+}
+.dc-wall-tabs[data-busy='true'] {
+  opacity: 0.6;
+}
+.dc-wall-strip-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  padding-bottom: var(--dc-s1);
+}
+
+/* A name typed in place (rename, a new wall). */
+.dc-wall-tab[data-editing='true'] {
+  align-items: flex-end;
+}
+.dc-wall-input {
+  box-sizing: border-box;
+  height: 32px;
+  min-width: 140px;
+  padding: 0 var(--dc-s3);
+  border: 1px solid var(--oc-primary);
+  border-radius: var(--dc-r);
+  background: var(--oc-bg);
+  color: var(--oc-fg);
+  font: inherit;
+  font-size: 0.8125rem;
+}
+.dc-wall-input:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-wall-input[aria-invalid='true'] {
+  border-color: var(--oc-error);
+}
+.dc-wall-input:disabled {
+  opacity: 0.6;
+}
+.dc-wall-problem {
+  margin: 0;
+  padding: var(--dc-s1) 0 var(--dc-s2);
+  color: var(--dc-error-text);
+  font-size: 0.8125rem;
+}
+.dc-wall-problem[hidden],
+.dc-wall-hidden[hidden] {
+  display: none;
+}
+/* A wall past its cap: some screens are not shown. */
+.dc-wall-hidden {
+  margin: 0;
+  padding: var(--dc-s1) 0 var(--dc-s2);
+  color: var(--dc-warning-text);
+  font-size: 0.75rem;
+}
+
+/* ---- the Wall select (rail and phone) ---- */
+.dc-wall-bar-rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  padding: var(--dc-s2) var(--dc-s3);
+  border-bottom: 1px solid var(--dc-hair);
+  background: var(--oc-bg);
+}
+.dc-wall-bar-rail[hidden] {
+  display: none;
+}
+.dc-wall-bar-row {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-width: 0;
+}
+.dc-wall-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.dc-wall-select button {
+  max-width: 100%;
+}
+/* "Wall" and its select on one line: the row stays short, and the select reads as what it is. */
+.dc-wall-select .oc-sdk-select {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--dc-s2);
+}
+.dc-wall-select .oc-sdk-field-label {
+  flex: none;
+  color: var(--oc-muted);
+}
+.dc-wall-select .oc-sdk-select > :not(.oc-sdk-field-label) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.dc-wall-manage {
+  flex: none;
+}
+[data-dc-form='phone'] .dc-wall-bar-row .oc-sdk-btn,
+[data-dc-form='phone'] .dc-wall-select button {
+  min-height: var(--dc-touch);
+}
+
+/* ---- the rail's list of walls (a sheet) ---- */
+.dc-wall-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-wall-row {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  min-height: var(--dc-touch);
+  border-radius: var(--dc-r);
+}
+.dc-wall-row[data-open='true'] {
+  background: var(--oc-muted-surface);
+}
+.dc-wall-row-main {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  gap: var(--dc-s2);
+  min-width: 0;
+  min-height: var(--dc-touch);
+  padding: 0 var(--dc-s2);
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dc-wall-row-main:hover {
+  background: color-mix(in srgb, var(--oc-fg) 6%, transparent);
+}
+.dc-wall-row-main:focus-visible,
+.dc-wall-row-more:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-wall-row-check {
+  flex: none;
+  width: 16px;
+  display: inline-flex;
+  justify-content: center;
+  color: var(--oc-primary);
+}
+.dc-wall-row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.dc-wall-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+}
+.dc-wall-row-sub {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-wall-row-more {
+  flex: none;
+  width: var(--dc-touch);
+  height: var(--dc-touch);
+}
+.dc-wall-sheet-note {
+  margin: var(--dc-s3) 0 0;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+}
+.dc-wall-sheet-note[hidden] {
+  display: none;
+}
+.dc-wall-present-option {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-height: var(--dc-touch);
+  margin-top: var(--dc-s3);
+  padding: 0 var(--dc-s2);
+  border-top: 1px solid var(--dc-hair);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.dc-wall-present-option input {
+  accent-color: var(--oc-primary);
+}
+
+/* ---- the name and delete dialogs ---- */
+.dc-wall-dialog-label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+}
+.dc-wall-dialog-input {
+  width: 100%;
+  min-height: var(--dc-touch);
+}
+.dc-wall-progress {
+  margin: var(--dc-s2) 0 0;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+}
+.dc-wall-progress[hidden] {
+  display: none;
+}
+.dc-wall-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.dc-wall-choices-legend {
+  padding: 0 0 var(--dc-s2);
+  color: var(--oc-fg);
+  font-size: 0.875rem;
+}
+.dc-wall-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dc-s2);
+  min-height: var(--dc-touch);
+  padding: var(--dc-s2) var(--dc-s3);
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+  cursor: pointer;
+}
+.dc-wall-choice:has(:checked) {
+  border-color: color-mix(in srgb, var(--oc-primary) 45%, var(--oc-border));
+  background: color-mix(in srgb, var(--oc-primary) 6%, transparent);
+}
+.dc-wall-choice:has(:focus-visible) {
+  box-shadow: var(--dc-ring);
+}
+.dc-wall-radio {
+  flex: none;
+  margin: 3px 0 0;
+  accent-color: var(--oc-primary);
+}
+.dc-wall-choice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.dc-wall-choice-label {
+  font-size: 0.875rem;
+}
+.dc-wall-choice-hint {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+
+/* ---- an empty wall ---- */
+.dc-wall-empty {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dc-s3);
+  max-width: min(320px, calc(100% - var(--dc-s5)));
+  padding: var(--dc-s4) var(--dc-s5);
+  border: 1px solid var(--oc-sdk-float-edge);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  text-align: center;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+  animation: dc-wall-empty-in 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+.dc-wall-empty[hidden] {
+  display: none;
+}
+.dc-wall-empty-text {
+  margin: 0;
+  font-size: 0.875rem;
+}
+@keyframes dc-wall-empty-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 6px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-wall-tab,
+  .dc-wall-tab-button,
+  .dc-wall-empty {
+    transition: none;
+    animation: none;
+  }
+}

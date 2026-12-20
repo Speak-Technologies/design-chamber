@@ -21,6 +21,8 @@ export type ChecksBadgeOptions = {
   host: HTMLElement;
   /** What the check renders, said in the rendering line: a design's artboards (the default) or a data page's pictures. */
   renders?: RenderNoun;
+  /** Phase 4 AD-C4: the open wall when the canvas has several. The rendering check is run for it and its button says so; null otherwise. */
+  wall?: () => { id: string; name: string } | null;
 };
 
 export type ChecksBadgeHandle = {
@@ -63,7 +65,7 @@ const setPrimary = (button: HTMLElement, primary: boolean): void => {
  * disclosures, the buttons, the retry button) survives a refresh, so a refetch never drops focus
  * out of the dialog, and a group they opened stays open.
  */
-const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => void }): PanelHandle => {
+const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => void; wallName: () => string | null }): PanelHandle => {
   // Groups the person opened stay open, also when a group goes away and comes back.
   const opened = new Set<string>();
   const nodes = new Map<CheckGroup['id'], GroupNode>();
@@ -161,6 +163,8 @@ const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => vo
       ask.set({ disabled: view.ask.disabled, title: view.ask.disabled ? 'Nothing to fix' : undefined });
       run.el.hidden = !view.run.visible;
       run.set({ label: view.run.label, loading: view.run.busy });
+      const wallName = actions.wallName();
+      run.el.title = wallName === null ? '' : `Checks the rendering of ${wallName}`;
       setPrimary(ask.el, view.primary === 'ask');
       setPrimary(run.el, view.primary === 'run');
       // A button that switched itself off (the check is running) must not take the person's place with it.
@@ -307,9 +311,10 @@ export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle
     jobStarted = false;
     wasBusy = true;
     paint();
-    announce('Checking the rendering…');
+    const wallNow = options.wall?.() ?? null;
+    announce(wallNow === null ? 'Checking the rendering…' : `Checking the rendering of ${wallNow.name}…`);
     try {
-      await client.call('POST /designs/:slug/checks/run', { params: { slug }, body: {} });
+      await client.call('POST /designs/:slug/checks/run', { params: { slug }, body: wallNow === null ? {} : { wall: wallNow.id } });
       jobStarted = true;
     } catch (failure) {
       requested = false;
@@ -327,7 +332,7 @@ export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle
   // ---- open and close
   const open = (): void => {
     if (closeSurface) return;
-    const handle = buildPanel({ ask: () => void askToFix(), run: () => void checkRendering(), retry: () => void load() });
+    const handle = buildPanel({ ask: () => void askToFix(), run: () => void checkRendering(), retry: () => void load(), wallName: () => options.wall?.()?.name ?? null });
     let popoverEl: HTMLElement | null = null;
     const release = (): void => {
       closeSurface = null;

@@ -76,3 +76,37 @@ like any other. The rail and a phone show them and change none. Fit takes them i
 
 Everything else (snapping, keys, New chips, what happens when a save fails, the notes in full): [Free canvas](../features/free-canvas.md).
 Screens: `test/ui/visual/scenarios/free-canvas-arrange.mjs`, `free-canvas-first-run.mjs`, `free-canvas-surfaces.mjs`, `free-canvas-notes.mjs`.
+
+## Walls
+A canvas can hold several walls, each with its own screens. On the full-screen page a strip of tabs sits over the wall:
+one tab per wall with its screen count, **Add wall** at the end, and ⋯ for the open wall's actions. A canvas with one
+wall shows the strip too, with a single tab, so the first extra wall is one click away. On the rail the same walls are
+a **Wall** select under the header with a **Manage** button that opens a list (44 px rows, a ⋯ on each) holding the
+same actions. A phone has the select and nothing else: it switches walls, and changes none.
+
+- **Switch** with a click, Left and Right (Home and End), or the rail's select. The wall changes in a blink and each wall
+  keeps the zoom and position you left it at, until you close the design.
+- **Add wall**: type the name in the strip (it starts as "Wall 2", the next free one). Enter adds it and opens it, Escape
+  puts everything back. A name that is taken, empty or too long stays typed with the reason under the strip. A new wall is
+  empty and says so: "Admin has no screens yet." with **Ask for a screen**, which fills the ask bar.
+- **Rename**: double-click the tab, F2, or ⋯, Rename. Enter saves, Escape cancels, and a name the service refuses stays in
+  the field.
+- **Reorder**: drag a tab, or Alt+Left and Alt+Right, or ⋯, Move left and Move right.
+- **Duplicate** (⋯): a dialog names the copy ("Site copy") and shows "Copying 3 screens…" until it is done. It is all
+  or nothing; at 20 walls or past the screen caps it says which limit stops it and nothing is copied.
+- **Delete** (⋯): a small sheet asks what happens to the screens: **Move them to the first other wall**, or **Move to
+  trash**. An empty wall just goes. One Undo on the notice brings it all back (the trash choice keeps Undo for 30
+  seconds).
+- **Move to wall**: select screens (Shift+click) and use **Move to wall** in the selection toolbar, then pick the wall.
+  A wall with no room (40 screens) says so in the menu.
+
+Present, Export and Check use the open wall. Present's ▾ menu has **Include other walls**; on the rail the Manage list
+has "Present every wall, not just this one". The Export sheet offers **This wall** and **All walls**. The Checks panel's
+**Check rendering** runs for the open wall and says which one in its tooltip. A wall past 40 screens shows its first 40
+and a line says how many aren't shown.
+
+Every change is one hand edit with one Undo (the notice, or Ctrl/⌘+Z), like the rest of the wall. An old version on show
+turns the changes off with a reason. Flow: add a wall (3 steps: Add wall, type the name, Enter); move a screen to it
+(3: select, Move to wall, pick the wall).
+
+Screens: `test/ui/visual/scenarios/canvas-walls.mjs`. Rules and sentences: [Canvas walls](../features/canvas-walls.md).

@@ -92,3 +92,24 @@ screens.
 `src/shared/walls.ts` (resolve, `screensOfWall`, `wallMembers`, names and ids), `src/service/edits/ops-walls.ts` (the
 op), `src/shared/layout-json.ts` (the patch paths), `src/service/check/layout-findings.ts` (`wall-full`). Tests:
 `test/service/core/edits-walls.test.ts`, `test/service/check/check-wall.test.ts`, `test/shared/walls.test.ts`.
+
+## The walls on screen (WP-C3 UI)
+Where it lives: `src/ui/model/walls-model.ts` (pure: the walls as the strip shows them, the open wall, what each action
+asks for and why one is off, the per-wall camera storage), `src/ui/wall/walls-state.ts` (which wall is open and the camera
+of each, kept in host storage `walls:<slug>`, view state and never a design file), `src/ui/wall/wall-strip.ts` (the
+strip and the rail's select), `src/ui/wall/feature-walls.ts` (turns what the user does into the one `wall` edit through
+`store.applyEdit`, with the shared undo slot and the notices). Tests: `test/ui/walls-model.test.ts`, the visual scenario
+`canvas-walls.mjs` (harness fake: `test/ui/visual/fake-walls.ts`).
+
+- **One wall at a time on the wall.** The board set is fed only the open wall's screens (`scopeDetail`), the arrangement
+  and the notes are the open wall's (`WallOptions.openWall`), and a switch refits or restores that wall's camera.
+- **Who may change walls.** The page and the rail. A phone only switches (AD-C5). An old version on show, a canvas with no
+  design.json and an unreadable layout.json turn every change off with the reason beside it; the service checks again.
+- **Words.** The caps and refusals use the service's sentences (20 walls, a wall keeps at least one, 40 screens a wall,
+  120 a canvas, a taken name, a stale list). A name that is invalid or taken is caught where it is typed and stays in the field.
+- **Undo.** A change is one edit and one Undo, shown in the notices region. A delete that sent screens to the trash keeps
+  Undo for 30 seconds (`ttlMs` on `createEditNotice().saved`); the others for the usual 10.
+- **Other surfaces.** Present reads the open wall (and Include other walls), the Export sheet sends
+  `what: { scope: 'wall', wall }` for This wall and `scope: 'all'` for All walls, the Checks panel sends `{ wall }`.
+- **Not wall-aware yet.** The Whole wall picture (PNG, `kind: 'wall'`) has no wall field in `ExportJobBody`, so it still
+  draws the arrangement as before; the backend would need to take a wall for it to follow the open wall.

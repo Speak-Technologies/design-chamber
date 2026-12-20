@@ -81,6 +81,8 @@ export type WallHandle = {
   /** Fit again unless the user moved the camera (the covered area changed). */
   refit: () => void;
   getCamera: () => Camera;
+  /** Walls: show a camera kept for this wall, or fit the wall when there is none (null). */
+  setCamera: (camera: Camera | null) => void;
   /** Bring a comment's pin into view and open its thread. */
   focusComment: (id: string) => void;
   focus: () => void;
@@ -280,13 +282,19 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   reportView();
 
   let previewFrame = 0;
+  let placedWall = options.openWall?.() ?? null;
 
   return {
     el: surface,
     overlay: ctx.overlay,
     size: ctx.size,
     setDetail: (next) => {
+      // Another wall was opened (AD-C4): the boards, the arrangement and the notes are the other wall's, whatever its screens are.
+      const wallNow = options.openWall?.() ?? null;
+      const wallChanged = wallNow !== placedWall;
+      placedWall = wallNow;
       const structureChanged =
+        wallChanged ||
         JSON.stringify(next.design.screens) !== JSON.stringify(ctx.detail.design.screens) ||
         JSON.stringify(next.design.viewports) !== JSON.stringify(ctx.detail.design.viewports) ||
         next.design.kind !== ctx.detail.design.kind;
@@ -387,6 +395,11 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       else if (camera.quietFit()) camera.apply();
     },
     getCamera: () => camera.get(),
+    setCamera: (next) => {
+      if (pageMode) return;
+      if (next === null) camera.fit();
+      else camera.set(next, true);
+    },
     focusComment: (id) => {
       const comment = ctx.comments().find((candidate) => candidate.id === id);
       if (!comment) return;

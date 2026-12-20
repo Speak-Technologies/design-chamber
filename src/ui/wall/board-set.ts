@@ -1213,7 +1213,9 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
         // above; the rail keeps its compact layout until something is arranged, then shows the page's geometry like the page does.
         const stored = ctx.detail.layout?.layout ?? null;
         const resolution = resolveWalls(design, stored);
-        const wallId = resolution.walls[0]?.id ?? DEFAULT_WALL.id;
+        // The open wall (AD-C4); the first when none is named or the one named is gone.
+        const asked = options.openWall?.() ?? null;
+        const wallId = resolution.walls.find((one) => one.id === asked)?.id ?? resolution.walls[0]?.id ?? DEFAULT_WALL.id;
         const known = new Set(resolution.walls.map((one) => one.id));
         const notes = (design.notes ?? []).filter((note) => note.wall === undefined || !known.has(note.wall) || note.wall === wallId);
         const place = (geometry: typeof spaced): Placement =>

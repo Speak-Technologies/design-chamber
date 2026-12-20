@@ -13,6 +13,7 @@
 import { ROUTE_KEYS, type RouteKey } from '../../../src/shared/api.ts';
 import type { HostLike } from '../../../src/guest/host.ts';
 import { withFakeLayout, type FakeLayoutHooks } from './fake-layout.ts';
+import { withFakeWalls, type FakeWallsHooks } from './fake-walls.ts';
 import { createFakeTransport, type FakeTransport, type RouteOverride } from './fake-transport.ts';
 
 export type FakeHooks = Pick<FakeTransport['backend'], 'writePending' | 'writeFile' | 'ageDesign' | 'linkDesign' | 'padScreens' | 'unwriteScreen' | 'stallFrames' | 'addDirections' | 'addFlow' | 'addRow' | 'failNextRestore' | 'touchTokens' | 'checks' | 'pageState' | 'exports' | 'handoff' | 'references' | 'folders' | 'systems' | 'reviewUpdates' | 'systemComments' | 'designSystem' | 'setProject' | 'setWarnings' | 'setMissingProjects' | 'requestSystemOpen' | 'views' | 'setInstructions' | 'artifacts' | 'whiteboards' | 'data'> & {
@@ -21,6 +22,7 @@ export type FakeHooks = Pick<FakeTransport['backend'], 'writePending' | 'writeFi
   routeHits: FakeTransport['routes']['hits'];
   /** The free canvas: layout.json, the layout op and agent notes (`fake-layout.ts`). */
   layout: FakeLayoutHooks;
+  walls: FakeWallsHooks;
 };
 
 const isRouteKey = (key: string): key is RouteKey => (ROUTE_KEYS as readonly string[]).includes(key);
@@ -65,7 +67,8 @@ export const installFakeHost = <T extends HostLike>(real: T): T => {
   const fake = createFakeTransport();
   const live = new URLSearchParams(location.search).get('live') === '1';
   for (const [key, override] of routesFromUrl()) fake.routes.set(key, override);
-  const layout = withFakeLayout(fake.serviceRequest);
+  const walls = withFakeWalls(fake.serviceRequest);
+  const layout = withFakeLayout(walls.serviceRequest);
   (window as unknown as { __dcFake?: FakeHooks }).__dcFake = {
     writePending: fake.backend.writePending,
     writeFile: fake.backend.writeFile,
@@ -102,6 +105,7 @@ export const installFakeHost = <T extends HostLike>(real: T): T => {
     clearRoutes: fake.routes.clear,
     routeHits: fake.routes.hits,
     layout: layout.hooks,
+    walls: walls.hooks,
   };
   return new Proxy(real, {
     get: (target, key, receiver) => (key === 'serviceRequest' ? (live ? liveRequest : layout.serviceRequest) : Reflect.get(target, key, receiver)),

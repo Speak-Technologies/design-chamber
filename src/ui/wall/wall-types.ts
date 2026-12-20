@@ -36,6 +36,11 @@ export type WallOptions = {
   /** Screen px of the wall's bottom edge something covers: the rail's Tweaks sheet, which leaves the wall live above it. */
   coveredBottom?: () => number;
   initialCamera: Camera | null;
+  /**
+   * Walls (Phase 4 AD-C4): the id of the wall that is open, read on every layout. The wall is fed only that wall's screens
+   * (`model/walls-model.ts` `scopeDetail`); this names the wall the arrangement and the notes are placed on. Absent: the first.
+   */
+  openWall?: () => string | null;
   onScale: (scale: number) => void;
   onCameraSettled: (camera: Camera) => void;
   createComment: (body: CreateCommentBody) => Promise<void>;
