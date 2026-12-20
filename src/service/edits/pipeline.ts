@@ -28,13 +28,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import type { EditRequest, EditResponse, EditStamps, EditTarget, FileStamp, LayoutEditRequest, LayoutReason, TokensResponse, TweakValue, UndoEditResponse } from '../../shared/api.ts';
 import { DESIGN_JSON_FILE, ENTRY_FILE } from '../../shared/design-json.ts';
-import { applyLayoutPatch, checkPatch, guardsHold, LAYOUT_FILE, LayoutPatchError, patchOf, serializeLayout, type CheckedOp } from '../../shared/layout-json.ts';
+import { applyLayoutPatch, checkPatch, guardsHold, LAYOUT_FILE, LayoutPatchError, patchOf, serializeLayout, utf8Length, type CheckedOp } from '../../shared/layout-json.ts';
 import type { JsonObject } from '../../shared/types.ts';
 import {
   DIRECTION_OPTIONS_MAX,
   EDIT_ID_PATTERN,
   EDIT_PROBE_ID_MAX,
   EDIT_PROBE_SCAN_MAX,
+  LAYOUT_JSON_MAX_BYTES,
   SCREEN_ID_PATTERN,
   SCREENS_MAX,
   SHA256_PATTERN,
@@ -588,8 +589,11 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
       if (error instanceof LayoutPatchError) throw stale(run);
       throw error;
     }
+    // Notes added since can leave too little room to put this back: a file over the cap would read as unreadable.
+    const text = serializeLayout(raw);
+    if (utf8Length(text) > LAYOUT_JSON_MAX_BYTES) throw stale(run);
     const { abs } = await run.resolve(LAYOUT_FILE, false);
-    await exec.casWrite(run, abs, LAYOUT_FILE, current.sha, Buffer.from(serializeLayout(raw), 'utf8'));
+    await exec.casWrite(run, abs, LAYOUT_FILE, current.sha, Buffer.from(text, 'utf8'));
   };
 
   const announce = (run: Run): void => {

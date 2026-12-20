@@ -11,8 +11,8 @@ import { readFile, symlink, writeFile } from 'node:fs/promises';
 import { test, type TestContext } from 'node:test';
 
 import type { EditResponse, LayoutPatchOp } from '../../../src/shared/api.ts';
-import { LAYOUT_SCHEMA } from '../../../src/shared/layout-json.ts';
-import { BOARDS_MAX, USER_EDIT_COALESCE_MS } from '../../../src/shared/limits.ts';
+import { BOARDS_CAP_MESSAGE, LAYOUT_SCHEMA, serializeLayout, utf8Length } from '../../../src/shared/layout-json.ts';
+import { BOARDS_MAX, LAYOUT_JSON_MAX_BYTES, NOTE_TEXT_MAX, USER_EDIT_COALESCE_MS } from '../../../src/shared/limits.ts';
 import type { JsonObject, VersionEntry } from '../../../src/shared/types.ts';
 import { LAYOUT_NOT_CANVAS_MESSAGE, LAYOUT_RESTART_MESSAGE, LAYOUT_STALE_MESSAGE } from '../../../src/service/edits/ops-layout.ts';
 import { createEditService, STALE_MESSAGES, UNDO_STALE_MESSAGE, type EditService } from '../../../src/service/edits/pipeline.ts';
@@ -202,12 +202,45 @@ test('two windows: positions merge, removing a note over a stale base is refused
 });
 
 test('at the board cap, positions of gone screens make room oldest first; live ones refuse', async (t) => {
-  const boards: Record<string, unknown> = {};
-  for (let index = 0; index < BOARDS_MAX; index += 1) boards[`r:gone-${index}`] = { wall: 'main', x: 0, y: 0 };
+  // A live position (home is on the canvas) is the oldest; it is never what makes room.
+  const boards: Record<string, unknown> = { 'r:home': { wall: 'main', x: 0, y: 0 } };
+  for (let index = 0; index < BOARDS_MAX - 1; index += 1) boards[`r:gone-${index}`] = { wall: 'main', x: 0, y: 0 };
   const rig = await setup(t, canvasDesign({ 'layout.json': JSON.stringify({ schema: LAYOUT_SCHEMA, boards }) }));
   await send(rig, [move('a:home@laptop', 1, 1)]);
   const after = (await layoutOf(rig)).boards as JsonObject;
   assert.equal(Object.keys(after).length, BOARDS_MAX);
+  assert.ok(after['r:home'] !== undefined, 'the live position stays');
   assert.equal(after['r:gone-0'], undefined, 'the oldest orphan went');
   assert.ok(after['r:gone-1'] !== undefined);
+
+  // No orphan the patch does not touch is left to drop: only live positions and the patch's own. Refused, nothing written.
+  const full = await layoutBytes(rig);
+  const keep = Object.keys(after).filter((key) => key.startsWith('r:gone-')).map((key) => move(key, 2, 2));
+  const patch = [...keep, move('r:checkout', 3, 3)];
+  assert.ok(patch.length <= BOARDS_MAX);
+  await assert.rejects(send(rig, patch), rejectsWith('too-large', BOARDS_CAP_MESSAGE));
+  assert.ok((await layoutBytes(rig))?.equals(full ?? Buffer.alloc(0)), 'nothing written on a refusal');
+});
+
+test('undo that would put layout.json over its size cap is refused and writes nothing', async (t) => {
+  // QA PR 2 round 1: notes added since a note was deleted fill the file; putting the deleted one back would pass
+  // the cap, and the file would then read as unreadable.
+  const note = (id: string): JsonObject => ({ id, kind: 'note', wall: 'main', x: 0, y: 0, w: 960, h: 200, text: `${id} ${'x'.repeat(NOTE_TEXT_MAX - id.length - 1)}` });
+  // As many long notes as fit, then less than one note's worth of room is left (start a little short of the estimate).
+  const sizeOf = (list: JsonObject[]): number => utf8Length(serializeLayout({ schema: LAYOUT_SCHEMA, notes: list }));
+  const perNote = sizeOf([note('n0'), note('n1')]) - sizeOf([note('n0')]);
+  const notes: JsonObject[] = Array.from({ length: Math.floor(LAYOUT_JSON_MAX_BYTES / perNote) - 20 }, (_, index) => note(`n${index}`));
+  while (utf8Length(serializeLayout({ schema: LAYOUT_SCHEMA, notes: [...notes, note(`n${notes.length}`)] })) <= LAYOUT_JSON_MAX_BYTES) notes.push(note(`n${notes.length}`));
+  const stored = serializeLayout({ schema: LAYOUT_SCHEMA, notes });
+  assert.ok(LAYOUT_JSON_MAX_BYTES - utf8Length(stored) < perNote, 'less than one note of room');
+  const rig = await setup(t, canvasDesign({ 'layout.json': stored }));
+
+  const deleted = await send(rig, [{ remove: ['notes', 'n0'] }], 'note');
+  // Another note fills the room the delete made.
+  await send(rig, [{ set: ['notes', 'z0'], value: note('z0') }], 'note');
+  const before = await layoutBytes(rig);
+  assert.ok(before !== null && before.length <= LAYOUT_JSON_MAX_BYTES);
+
+  await assert.rejects(rig.edits.undo('demo', deleted.edit.id), rejectsWith('stale', UNDO_STALE_MESSAGE));
+  assert.ok((await layoutBytes(rig))?.equals(before), 'nothing written on a refused undo');
 });
