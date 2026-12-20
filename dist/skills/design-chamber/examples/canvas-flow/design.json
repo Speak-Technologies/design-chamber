@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "kind": "canvas",
+  "title": "Fieldbox weekly veg box",
+  "updated": "2026-12-19T09:00:00Z",
+  "viewports": [
+    { "id": "laptop", "label": "Laptop", "width": 1280, "height": 800 },
+    { "id": "phone", "label": "Phone", "width": 390, "height": 844 }
+  ],
+  "screens": [
+    { "id": "box", "title": "Choose a box", "file": "screens/box.html", "flow": "Order a box", "description": "Step 1 of 3: pick the box size." },
+    { "id": "delivery", "title": "Delivery day", "file": "screens/delivery.html", "flow": "Order a box", "description": "Step 2 of 3: pick the day; Saturday is full and says why." },
+    { "id": "confirm", "title": "Confirm", "file": "screens/confirm.html", "flow": "Order a box", "description": "Step 3 of 3: check the order and start the box." },
+    { "id": "home", "title": "This week", "file": "screens/home.html", "description": "The home screen once a box is ordered." },
+    { "id": "home-a", "title": "This week, calm", "file": "screens/home-a.html", "direction": { "of": "home", "letter": "A", "name": "Calm" } },
+    { "id": "home-b", "title": "This week, dense", "file": "screens/home-b.html", "direction": { "of": "home", "letter": "B", "name": "Dense" } }
+  ],
+  "designSystem": { "confirmed": true },
+  "tweaks": [
+    { "var": "--accent-h", "label": "Accent hue", "kind": "number", "min": 0, "max": 360, "step": 1, "unit": "" },
+    { "var": "--radius-m", "label": "Corner radius", "kind": "number", "min": 0, "max": 16, "step": 1, "unit": "px" },
+    {
+      "var": "--row-pad",
+      "label": "Row spacing",
+      "kind": "choice",
+      "options": [
+        { "label": "Compact", "value": "0.5rem" },
+        { "label": "Regular", "value": "0.75rem" },
+        { "label": "Roomy", "value": "1rem" }
+      ]
+    }
+  ],
+  "comments": []
+}

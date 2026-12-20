@@ -1,6 +1,6 @@
 {
   "name": "design-chamber",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Design Chamber: design canvases and pages written by your chat agent, rendered inside OpenChamber.",
   "license": "MIT",
   "private": true,
@@ -25,6 +25,10 @@
       },
       "background": {
         "entry": "dist/background/index.html"
+      },
+      "attach": {
+        "mode": "dialog",
+        "entry": "dist/attach/index.html"
       },
       "commands": [
         {

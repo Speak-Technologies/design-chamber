@@ -561,8 +561,8 @@
         return;
       post({ channel: OPENCHAMBER_SDK_CHANNEL, v: OPENCHAMBER_SDK_API_VERSION, type: "generate-late-listen" });
     };
-    const emit = (listeners, value) => {
-      for (const listener of listeners) {
+    const emit = (listeners3, value) => {
+      for (const listener of listeners3) {
         try {
           listener(value);
         } catch (error) {
@@ -801,11 +801,11 @@
     };
     const request = (message) => send(message).then(() => void 0);
     const envelope = { channel: OPENCHAMBER_SDK_CHANNEL, v: OPENCHAMBER_SDK_API_VERSION };
-    const notify = (message) => {
+    const notify3 = (message) => {
       if (!disposed && target.parent !== target)
         post(message);
     };
-    const requestFileSave = () => notify({ ...envelope, type: "file-save" });
+    const requestFileSave = () => notify3({ ...envelope, type: "file-save" });
     const postMicrophoneClose = () => {
       if (!disposed && target.parent !== target)
         post({ ...envelope, type: "microphone-close", id: nextId(ids) });
@@ -838,8 +838,8 @@
           processor.onaudioprocess = null;
           processor.disconnect();
           queue.clear();
-          for (const track of destination.stream.getTracks())
-            track.stop();
+          for (const track2 of destination.stream.getTracks())
+            track2.stop();
           void context.close().catch(() => void 0);
         }
       };
@@ -892,11 +892,11 @@
       const popover = lastReady?.surface === "popover" ? lastReady.popover : void 0;
       if (!popover)
         return;
-      const active2 = popoverPointerActive || popoverFocusActive;
-      if (popoverActivityReported === active2)
+      const active3 = popoverPointerActive || popoverFocusActive;
+      if (popoverActivityReported === active3)
         return;
-      popoverActivityReported = active2;
-      void setPopoverAnchorActive(popover.id, active2).catch(() => void 0);
+      popoverActivityReported = active3;
+      void setPopoverAnchorActive(popover.id, active3).catch(() => void 0);
     };
     const onPopoverPointerOver = () => {
       if (lastReady?.surface !== "popover" || popoverPointerActive)
@@ -994,7 +994,7 @@
       return result;
     };
     const closePopover = (id, reason) => lastReady?.features?.popovers !== true && !(lastReady?.surface === "popover" && lastReady.popover?.id === id) ? Promise.reject(new HostRequestError("UNSUPPORTED", "This host does not support popovers.")) : request({ ...envelope, type: "popover-close", id: nextId(ids), payload: reason ? { id, reason } : { id } });
-    const setPopoverAnchorActive = (id, active2) => lastReady?.features?.popovers !== true && !(lastReady?.surface === "popover" && lastReady.popover?.id === id) ? Promise.reject(new HostRequestError("UNSUPPORTED", "This host does not support popovers.")) : request({ ...envelope, type: "popover-anchor", id: nextId(ids), payload: { id, active: active2 } });
+    const setPopoverAnchorActive = (id, active3) => lastReady?.features?.popovers !== true && !(lastReady?.surface === "popover" && lastReady.popover?.id === id) ? Promise.reject(new HostRequestError("UNSUPPORTED", "This host does not support popovers.")) : request({ ...envelope, type: "popover-anchor", id: nextId(ids), payload: { id, active: active3 } });
     target.addEventListener("keydown", onPopoverEscape, true);
     target.addEventListener("pointerover", onPopoverPointerOver);
     target.addEventListener("pointermove", onPopoverPointerOver);
@@ -1504,9 +1504,9 @@
           fileSavedListeners.delete(listener);
         };
       },
-      reportFileChange: (change) => notify({ ...envelope, type: "file-change", payload: { dirty: change.dirty, edited: change.edited } }),
+      reportFileChange: (change) => notify3({ ...envelope, type: "file-change", payload: { dirty: change.dirty, edited: change.edited } }),
       requestFileSave,
-      reportFileUnsupported: () => notify({ ...envelope, type: "file-unsupported" }),
+      reportFileUnsupported: () => notify3({ ...envelope, type: "file-unsupported" }),
       dispose: () => {
         for (const subscriptionId of workspaceListeners.keys()) {
           post({ ...envelope, type: "workspace-unsubscribe", id: nextId(ids), payload: { subscriptionId } });
@@ -1587,18 +1587,18 @@
   // src/guest/host.ts
   var createObservable = (initial, equals = Object.is) => {
     let value = initial;
-    const listeners = /* @__PURE__ */ new Set();
+    const listeners3 = /* @__PURE__ */ new Set();
     return {
       get: () => value,
       set: (next) => {
         if (equals(value, next)) return;
         value = next;
-        for (const listener of [...listeners]) listener(next);
+        for (const listener of [...listeners3]) listener(next);
       },
       subscribe: (listener) => {
-        listeners.add(listener);
+        listeners3.add(listener);
         listener(value);
-        return () => listeners.delete(listener);
+        return () => listeners3.delete(listener);
       }
     };
   };
@@ -1772,7 +1772,23 @@
     "POST /systems/:id/comments": "SBD3",
     "PATCH /systems/:id/comments/:commentId": "SBD3",
     "DELETE /systems/:id/comments/:commentId": "SBD3",
-    "POST /systems/:id/comments/mark-sent": "SBD3"
+    "POST /systems/:id/comments/mark-sent": "SBD3",
+    // Phase 3: ways out (phase-3-technical.md §4); T0 stubs until WP-A2, WP-E, WP-H and WP-I build them.
+    "POST /designs/:slug/export-plan": "P3",
+    "POST /export-jobs": "P3",
+    "GET /export-jobs": "P3",
+    "GET /export-jobs/:jobId": "P3",
+    "DELETE /export-jobs/:jobId": "P3",
+    "GET /designs/:slug/handoff": "P3",
+    "POST /designs/:slug/handoff/started": "P3",
+    "GET /designs/:slug/references": "P3",
+    "POST /designs/:slug/references": "P3",
+    "PATCH /designs/:slug/references": "P3",
+    "GET /designs/:slug/references/preview": "P3",
+    "POST /designs/:slug/references/remove": "P3",
+    "POST /designs/:slug/references/undo": "P3",
+    "POST /designs/:slug/references/told": "P3",
+    "POST /capture-check": "P3"
   };
   var ROUTE_KEYS = Object.keys(ROUTE_OWNERS);
   var RAW_TEXT_ROUTES = /* @__PURE__ */ new Set([
@@ -1905,6 +1921,27 @@
   var SESSION_TOOL_TARGET_MAX = 1024;
   var TOOL_REPAINT_MS = 1e3;
   var FILE_PAGE_COPY_MAX_BYTES = 50 * 1024 * 1024;
+  var EXPORT_FILE_BYTES_MAX = 500 * 1024 * 1024;
+  var EXPORT_POLL_MS = 750;
+  var REFERENCES_FILES_MAX = 50;
+  var REFERENCES_BYTES_MAX = 100 * 1024 * 1024;
+  var REFERENCE_PICTURE_BYTES_MAX = 10 * 1024 * 1024;
+  var REFERENCE_DOCUMENT_BYTES_MAX = 20 * 1024 * 1024;
+  var REFERENCE_NOTE_MAX = 500;
+  var REFERENCE_PREVIEW_BYTES_MAX = 2 * 1024 * 1024;
+  var REFERENCE_PDF_COUNT_BYTES_MAX = 4 * 1024 * 1024;
+  var REFERENCE_UNDO_MS = 3e4;
+  var CAPTURE_URL_MAX = 2e3;
+  var CAPTURE_WIDTH = 1280;
+  var CAPTURE_SIZES_MAX = 8;
+  var CAPTURE_BYTES_IN_MAX = 50 * 1024 * 1024;
+  var HANDOFF_PROMPT_MAX = 16e3;
+  var HANDOFF_BUNDLE_BYTES_MAX = 500 * 1024 * 1024;
+  var EXAMPLE_BYTES_MAX = 150 * 1024;
+  var PRESENT_BAR_IDLE_MS = 2e3;
+  var PRESENT_SWIPE_MIN_PX = 48;
+  var PRESENT_SWIPE_MAX_MS = 600;
+  var PRESENT_DIGITS_MS = 1500;
 
   // src/guest/service-client.ts
   var ServiceError = class extends Error {
@@ -3087,10 +3124,10 @@ ${GUEST_UI_LOOK_CSS}`;
       }
     };
     const onPopupKey = (event) => {
-      const step = navigationKey(event);
-      if (step) {
+      const step2 = navigationKey(event);
+      if (step2) {
         event.preventDefault();
-        setActive(moveListSelection(visible(), activeId, step));
+        setActive(moveListSelection(visible(), activeId, step2));
       } else if (event.key === "Enter") {
         event.preventDefault();
         if (activeId)
@@ -3192,18 +3229,18 @@ ${GUEST_UI_LOOK_CSS}`;
   var mountTabs = (root, initial) => {
     ensureStyle(UI_CSS);
     let props = initial;
-    const track = el("div", "oc-sdk oc-sdk-tabs");
-    track.setAttribute("role", "tablist");
-    root.append(track);
+    const track2 = el("div", "oc-sdk oc-sdk-tabs");
+    track2.setAttribute("role", "tablist");
+    root.append(track2);
     const paint = () => {
-      clearNode(track);
-      track.dataset.track = props.trackBackground ? "true" : "false";
+      clearNode(track2);
+      track2.dataset.track = props.trackBackground ? "true" : "false";
       for (const item of props.items) {
         const tab = button("oc-sdk-tab");
         tab.setAttribute("role", "tab");
-        const active2 = item.id === props.activeId;
-        tab.setAttribute("aria-selected", active2 ? "true" : "false");
-        tab.tabIndex = active2 ? 0 : -1;
+        const active3 = item.id === props.activeId;
+        tab.setAttribute("aria-selected", active3 ? "true" : "false");
+        tab.tabIndex = active3 ? 0 : -1;
         tab.dataset.id = item.id;
         const label = el("span");
         label.textContent = item.label;
@@ -3217,24 +3254,24 @@ ${GUEST_UI_LOOK_CSS}`;
           if (item.id !== props.activeId)
             props.onChange(item.id);
         });
-        track.append(tab);
+        track2.append(tab);
       }
     };
     const onKeyDown = (event) => {
-      const step = navigationKey(event, "horizontal");
-      if (!step) {
+      const step2 = navigationKey(event, "horizontal");
+      if (!step2) {
         return;
       }
-      const next = moveListSelection(props.items, props.activeId, step);
+      const next = moveListSelection(props.items, props.activeId, step2);
       if (next && next !== props.activeId) {
         event.preventDefault();
         props.onChange(next);
-        const tab = track.querySelector(`[data-id="${CSS.escape(next)}"]`);
+        const tab = track2.querySelector(`[data-id="${CSS.escape(next)}"]`);
         if (tab instanceof HTMLElement)
           tab.focus();
       }
     };
-    track.addEventListener("keydown", onKeyDown);
+    track2.addEventListener("keydown", onKeyDown);
     paint();
     return {
       update: (next) => {
@@ -3242,8 +3279,8 @@ ${GUEST_UI_LOOK_CSS}`;
         paint();
       },
       dispose: () => {
-        track.removeEventListener("keydown", onKeyDown);
-        track.remove();
+        track2.removeEventListener("keydown", onKeyDown);
+        track2.remove();
       }
     };
   };
@@ -3390,6 +3427,55 @@ ${GUEST_UI_LOOK_CSS}`;
     };
   };
 
+  // node_modules/@openchamber/sdk/dist/ui/progress.js
+  var clampProgress = (value) => Number.isFinite(value) ? Math.min(100, Math.max(0, Math.floor(value))) : 0;
+  var mountProgress = (root, initial) => {
+    ensureStyle(UI_CSS);
+    let props = initial;
+    const node = el("div", "oc-sdk oc-sdk-progress");
+    const caption = el("div", "oc-sdk-progress-label");
+    const label = el("span");
+    const percent = el("span", "oc-sdk-progress-value");
+    const percentText = el("span");
+    const doneMark = icon("check", 14);
+    percent.append(doneMark, percentText);
+    caption.append(label, percent);
+    const track2 = el("div", "oc-sdk-progress-track");
+    track2.setAttribute("role", "progressbar");
+    track2.setAttribute("aria-valuemin", "0");
+    track2.setAttribute("aria-valuemax", "100");
+    const fill = el("div", "oc-sdk-progress-fill");
+    track2.append(fill);
+    node.append(caption, track2);
+    root.append(node);
+    const paint = () => {
+      const value = clampProgress(props.value);
+      applyTone(fill, props.tone);
+      fill.style.transform = `scaleX(${value / 100})`;
+      track2.setAttribute("aria-valuenow", String(value));
+      if (props.label)
+        track2.setAttribute("aria-label", props.label);
+      else
+        track2.removeAttribute("aria-label");
+      setText(label, props.label);
+      setText(percentText, `${value}%`);
+      const done = value === 100 && (!props.tone || props.tone === "neutral");
+      setAttr(node, "data-done", done ? "true" : null);
+      doneMark.style.display = done ? "" : "none";
+      caption.hidden = !props.label;
+    };
+    paint();
+    return {
+      update: (next) => {
+        props = { ...props, ...next };
+        paint();
+      },
+      dispose: () => {
+        node.remove();
+      }
+    };
+  };
+
   // src/guest/changes.ts
   var documentVisibility = () => {
     if (typeof document === "undefined") return null;
@@ -3407,7 +3493,7 @@ ${GUEST_UI_LOOK_CSS}`;
     const wait = Math.min(options.waitMs ?? CHANGES_WAIT_MAX_MS, CHANGES_WAIT_MAX_MS);
     const sleep = options.sleep ?? defaultSleep;
     const visibility = options.visibility === void 0 ? documentVisibility() : options.visibility;
-    const listeners = /* @__PURE__ */ new Set();
+    const listeners3 = /* @__PURE__ */ new Set();
     const statusListeners = /* @__PURE__ */ new Set();
     let since = 0;
     let epoch = "";
@@ -3440,7 +3526,7 @@ ${GUEST_UI_LOOK_CSS}`;
           const batch = { reset: answer.reset, events: answer.events, epoch: answer.epoch, seq: answer.seq };
           since = answer.seq;
           epoch = answer.epoch;
-          if (batch.reset || batch.events.length > 0) for (const listener of [...listeners]) listener(batch);
+          if (batch.reset || batch.events.length > 0) for (const listener of [...listeners3]) listener(batch);
         } catch (error) {
           if (!running || mine !== generation) return;
           setStatus({ state: "retrying", error: toServiceError(error), retryInMs: backoff });
@@ -3476,8 +3562,8 @@ ${GUEST_UI_LOOK_CSS}`;
         setStatus({ state: "stopped", error: null, retryInMs: null });
       },
       subscribe: (listener) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
+        listeners3.add(listener);
+        return () => listeners3.delete(listener);
       },
       onStatus: (listener) => {
         statusListeners.add(listener);
@@ -3799,6 +3885,13 @@ ${GUEST_UI_LOOK_CSS}`;
           console.warn("Design Chamber: the hand-edit ledger could not be cleared after the message was delivered", error);
         }
       }
+      if (prompt.references) {
+        try {
+          await client2.call("POST /designs/:slug/references/told", { params: { slug }, body: { upTo: prompt.references.upTo } });
+        } catch (error) {
+          console.warn("Design Chamber: the references could not be marked as told after the message was delivered", error);
+        }
+      }
       return delivery;
     };
     const flows2 = {
@@ -4083,7 +4176,7 @@ ${GUEST_UI_LOOK_CSS}`;
                 return;
               }
               if (SLUG_PATTERN.test(request.slug)) {
-                open({ kind: "open-design", slug: request.slug, intent: request.intent === "comment" ? "comment" : "view" });
+                open({ kind: "open-design", slug: request.slug, intent: openIntentOf(request.intent) });
               }
             },
             () => {
@@ -4102,6 +4195,7 @@ ${GUEST_UI_LOOK_CSS}`;
     };
     return flows2;
   };
+  var openIntentOf = (intent) => intent === "comment" || intent === "present" ? intent : "view";
   var isFresh = (outbox, at) => {
     const created = Date.parse(outbox.created);
     return Number.isNaN(created) || at - created < OUTBOX_TTL_MS;
@@ -4141,10 +4235,10 @@ ${GUEST_UI_LOOK_CSS}`;
         if (destination === "new-chat") {
           const projectId = await projectIdFor2(directory) ?? await projectIdFor2(host2.directory.get());
           if (!projectId && !host2.directory.get()) return notSent(MAKE_MESSAGES.noProject, prompt.text);
-          const started = await api.startSession({ ...attachOf(prompt.chip), text: prompt.text, navigation: "open", ...projectId ? { projectId } : {} });
-          if (started.sessionId === null) return notSent(MAKE_MESSAGES.notSent, prompt.text);
-          await linkSession2(id, started.sessionId);
-          return { outcome: "new-session", sessionId: started.sessionId, reason: null, text: null };
+          const started2 = await api.startSession({ ...attachOf(prompt.chip), text: prompt.text, navigation: "open", ...projectId ? { projectId } : {} });
+          if (started2.sessionId === null) return notSent(MAKE_MESSAGES.notSent, prompt.text);
+          await linkSession2(id, started2.sessionId);
+          return { outcome: "new-session", sessionId: started2.sessionId, reason: null, text: null };
         }
         const session = host2.session.get();
         if (!session) return notSent(MAKE_MESSAGES.noChat, prompt.text);
@@ -4239,11 +4333,11 @@ ${GUEST_UI_LOOK_CSS}`;
   var createStore = ({ client: client2 }) => {
     let state = initialState();
     let lastQuery = {};
-    const listeners = /* @__PURE__ */ new Set();
+    const listeners3 = /* @__PURE__ */ new Set();
     const set = (patch) => {
       const previous = state;
       state = { ...state, ...patch };
-      for (const listener of [...listeners]) listener(state, previous);
+      for (const listener of [...listeners3]) listener(state, previous);
     };
     const load = async (read, write, request) => {
       const before = read();
@@ -4283,8 +4377,8 @@ ${GUEST_UI_LOOK_CSS}`;
     const store2 = {
       getState: () => state,
       subscribe: (listener) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
+        listeners3.add(listener);
+        return () => listeners3.delete(listener);
       },
       checkHealth: async () => {
         try {
@@ -4653,7 +4747,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var createPageStateController = (deps) => {
     const { client: client2, slug, onNotice, syncFrames, reloadFrames } = deps;
     const now = deps.now ?? Date.now;
-    const schedule = deps.schedule ?? defaultSchedule;
+    const schedule2 = deps.schedule ?? defaultSchedule;
     const visibility = deps.visibility === void 0 ? documentVisibility2() : deps.visibility;
     const loadTimeoutMs = deps.loadTimeoutMs ?? PAGE_STATE_LOAD_TIMEOUT_MS;
     let items = /* @__PURE__ */ new Map();
@@ -4684,7 +4778,7 @@ ${GUEST_UI_LOOK_CSS}`;
     const load = () => new Promise((resolve) => {
       let settled2 = false;
       let cancelTimeout = null;
-      const finish = (answer) => {
+      const finish2 = (answer) => {
         if (settled2 || disposed) return;
         settled2 = true;
         cancelTimeout?.();
@@ -4699,8 +4793,8 @@ ${GUEST_UI_LOOK_CSS}`;
         }
         resolve();
       };
-      cancelTimeout = schedule(() => finish(null), loadTimeoutMs);
-      client2.call("GET /designs/:slug/page-state", { params: { slug } }).then((answer) => finish(answer)).catch(() => finish(null));
+      cancelTimeout = schedule2(() => finish2(null), loadTimeoutMs);
+      client2.call("GET /designs/:slug/page-state", { params: { slug } }).then((answer) => finish2(answer)).catch(() => finish2(null));
     });
     const cancelFlushTimer = () => {
       flushTimer?.();
@@ -4709,7 +4803,7 @@ ${GUEST_UI_LOOK_CSS}`;
     const scheduleFlush = () => {
       if (flushTimer !== null || disposed || !persist) return;
       const wait = lastFlushAt === null ? 0 : Math.max(0, lastFlushAt + PAGE_STATE_FLUSH_MS - now());
-      flushTimer = schedule(() => {
+      flushTimer = schedule2(() => {
         flushTimer = null;
         void runFlush();
       }, wait);
@@ -4844,7 +4938,7 @@ ${GUEST_UI_LOOK_CSS}`;
     };
     const scheduleRefetch = () => {
       refetchTimer?.();
-      refetchTimer = schedule(() => {
+      refetchTimer = schedule2(() => {
         refetchTimer = null;
         void refetch();
       }, PAGE_STATE_REFETCH_DEBOUNCE_MS);
@@ -4906,6 +5000,59 @@ ${GUEST_UI_LOOK_CSS}`;
     };
   };
 
+  // src/ui/model/format.ts
+  var SECOND = 1e3;
+  var MINUTE = 60 * SECOND;
+  var HOUR = 60 * MINUTE;
+  var DAY = 24 * HOUR;
+  var relativeTime = (iso, nowMs, locale) => {
+    const then = Date.parse(iso);
+    if (!Number.isFinite(then)) return "";
+    const diff = nowMs - then;
+    if (diff < 45 * SECOND) return "just now";
+    const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "short" });
+    if (diff < HOUR) return rtf.format(-Math.max(1, Math.round(diff / MINUTE)), "minute");
+    if (diff < DAY) return rtf.format(-Math.round(diff / HOUR), "hour");
+    if (diff < 14 * DAY) return rtf.format(-Math.round(diff / DAY), "day");
+    return new Date(then).toLocaleDateString(locale, { month: "short", day: "numeric", year: diff > 300 * DAY ? "numeric" : void 0 });
+  };
+  var curlyApostrophes = (text) => text.replace(/(?<=[A-Za-z])'(?=[a-z])/g, "\u2019");
+  var viewportSize = (viewport) => `${viewport.width}\xD7${viewport.height}`;
+  var viewportLabel = (viewport) => `${viewport.label} ${viewportSize(viewport)}`;
+  var artboardLabel = (screenTitle, viewport) => {
+    const detail = `${viewport.label} \xB7 ${viewportSize(viewport)}`;
+    return { name: screenTitle, detail, full: `${screenTitle} \xB7 ${detail}` };
+  };
+  var zoomPercent = (scale) => `${Math.round(scale * 100)}%`;
+  var fileSize = (bytes, locale) => {
+    const safe = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
+    const [value, unit] = safe < 1e3 ? [safe, "byte"] : safe < 1e6 ? [safe / 1e3, "kilobyte"] : [safe / 1e6, "megabyte"];
+    return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: unit === "byte" ? "long" : "short", maximumFractionDigits: value < 10 && unit !== "byte" ? 1 : 0 }).format(value);
+  };
+  var plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+  var folderName = (path) => {
+    const parts = path.split(/[\\/]+/).filter((part) => part !== "");
+    return parts[parts.length - 1] ?? path;
+  };
+  var middlePath = (path, max = 48) => {
+    if (path.length <= max) return path;
+    const sep = path.includes("\\") ? "\\" : "/";
+    const parts = path.split(/[\\/]+/);
+    if (parts.length > 1 && parts[parts.length - 1] === "") parts.pop();
+    const head = parts[0] ?? "";
+    const last = parts[parts.length - 1] ?? path;
+    const build = (tail2) => `${head}${sep}\u2026${sep}${tail2.join(sep)}`;
+    const tail = [last];
+    for (let index = parts.length - 2; index > 0; index -= 1) {
+      const next = [parts[index] ?? "", ...tail];
+      if (build(next).length > max) break;
+      tail.unshift(parts[index] ?? "");
+    }
+    const short = build(tail);
+    if (parts.length > 2 && short.length <= max) return short;
+    return last.length + 2 <= max ? `\u2026${sep}${last}` : `${last.slice(0, Math.max(1, max - 1))}\u2026`;
+  };
+
   // src/ui/model/page-state-model.ts
   var PAGE_DATA_CLEAR_LABEL = "Clear saved page data";
   var pageDataEntry = (input) => {
@@ -4914,12 +5061,12 @@ ${GUEST_UI_LOOK_CSS}`;
   };
   var PAGE_DATA_DISABLED_REASON = "Not while viewing a version";
   var clearDialogTitle = (designTitle) => `Clear saved page data for ${designTitle}?`;
-  var CLEAR_DIALOG_BODY = "Ticks, toggles and filters this design saved will be reset. This can't be undone.";
+  var CLEAR_DIALOG_BODY = "Ticks, toggles and filters this design saved will be reset. This can\u2019t be undone.";
   var CLEAR_DIALOG_CONFIRM = "Clear";
   var clearFailureText = (reason) => `Couldn\u2019t clear the saved page data. ${reason}`;
   var BACKGROUND_MS = 1e4;
   var CLEARED_MS = 5e3;
-  var UNSAVED_TITLE = "Page data can't be saved right now.";
+  var UNSAVED_TITLE = "Page data can\u2019t be saved right now.";
   var UNSAVED_BODY = "Changes last until you close this design.";
   var CLEARED_SENTENCE = "Saved page data cleared.";
   var pageDataNotice = (kind) => {
@@ -4927,9 +5074,9 @@ ${GUEST_UI_LOOK_CSS}`;
       case "unsaved":
         return { tone: "warning", title: UNSAVED_TITLE, body: UNSAVED_BODY, ttlMs: BACKGROUND_MS };
       case "cap":
-        return { tone: "warning", title: PAGE_STATE_CAP_SENTENCE, ttlMs: BACKGROUND_MS };
+        return { tone: "warning", title: curlyApostrophes(PAGE_STATE_CAP_SENTENCE), ttlMs: BACKGROUND_MS };
       case "cleared-elsewhere":
-        return { tone: "info", title: PAGE_STATE_CLEARED_ELSEWHERE_SENTENCE, ttlMs: BACKGROUND_MS };
+        return { tone: "info", title: curlyApostrophes(PAGE_STATE_CLEARED_ELSEWHERE_SENTENCE), ttlMs: BACKGROUND_MS };
       case "cleared":
         return { tone: "success", title: CLEARED_SENTENCE, ttlMs: CLEARED_MS };
     }
@@ -4965,12 +5112,12 @@ ${GUEST_UI_LOOK_CSS}`;
         return "This design has no tokens.css.";
     }
   };
-  var stepDecimals = (step) => {
-    const fraction = String(step).split(".")[1];
+  var stepDecimals = (step2) => {
+    const fraction = String(step2).split(".")[1];
     return fraction === void 0 ? 0 : Math.min(fraction.length, 4);
   };
-  var formatTweakNumber = (value, step) => {
-    const decimals = stepDecimals(step);
+  var formatTweakNumber = (value, step2) => {
+    const decimals = stepDecimals(step2);
     const factor = 10 ** decimals;
     let text = (Math.round(value * factor) / factor).toFixed(decimals);
     if (text.includes(".")) text = text.replace(/0+$/, "").replace(/\.$/, "");
@@ -5358,18 +5505,18 @@ ${GUEST_UI_LOOK_CSS}`;
 
   // src/ui/model/edit-text-model.ts
   var REASON_TEXT = {
-    "not-in-source": "This text is made by the page's script. Ask the agent to change it.",
+    "not-in-source": "This text is made by the page\u2019s script. Ask the agent to change it.",
     formatted: "This has formatting inside. Ask the agent to change it.",
-    ambiguous: "This text appears more than once and the exact one can't be found. Ask the agent to change it.",
-    viewing: "You're viewing an old version.",
+    ambiguous: "This text appears more than once and the exact one can\u2019t be found. Ask the agent to change it.",
+    viewing: "You\u2019re viewing an old version.",
     "file-too-large": "This file is too large to edit here.",
-    "too-long": "That's too long to edit here. Ask the agent instead.",
-    "not-utf8": "This file isn't plain UTF-8 text, so it can't be edited here. Ask the agent instead.",
-    unclear: "Design Chamber can't find this text in the file exactly. Ask the agent to change it.",
+    "too-long": "That\u2019s too long to edit here. Ask the agent instead.",
+    "not-utf8": "This file isn\u2019t plain UTF-8 text, so it can\u2019t be edited here. Ask the agent instead.",
+    unclear: "Design Chamber can\u2019t find this text in the file exactly. Ask the agent to change it.",
     "no-file": "Nothing to edit until the agent writes this screen.",
-    link: "This file is a link, so Design Chamber can't edit it here. Ask the agent instead."
+    link: "This file is a link, so Design Chamber can\u2019t edit it here. Ask the agent instead."
   };
-  var reasonSentence = (reason, detail) => reason === "loading-failed" ? `Couldn't read this file. ${detail ?? "Try clicking the element again."}`.trim() : REASON_TEXT[reason];
+  var reasonSentence = (reason, detail) => reason === "loading-failed" ? `Couldn\u2019t read this file. ${detail ?? "Try clicking the element again."}`.trim() : REASON_TEXT[reason];
   var refuse = (reason, detail) => detail === void 0 ? { editable: false, reason } : { editable: false, reason, detail };
   var checkPick = (input) => {
     if (input.viewing) return refuse("viewing");
@@ -5377,7 +5524,7 @@ ${GUEST_UI_LOOK_CSS}`;
     if (!source.ok) return source.kind === "no-file" ? refuse("no-file") : refuse("loading-failed", source.message);
     const file = sourceFileReason({ link: source.source.link, charLength: source.source.text.length, utf8: source.source.utf8 });
     if (file !== null) return refuse(file);
-    if (probe === null) return refuse("loading-failed", "The design didn't answer. Click the element again.");
+    if (probe === null) return refuse("loading-failed", "The design didn\u2019t answer. Click the element again.");
     const target = { tag: probe.tag, id: probe.id, text: probe.text, sameIndex: probe.sameIndex, sameCount: probe.sameCount };
     const located = locateTextTarget(scanHtml(source.source.text), { ...target, leaf: probe.leaf, truncated: probe.truncated });
     if ("reason" in located) return refuse(located.reason);
@@ -5422,7 +5569,7 @@ ${GUEST_UI_LOOK_CSS}`;
       const keeps = error.code === "internal" || error.code === "conflict";
       return { text: keeps ? `${error.message} Your text is still here.` : error.message, stale: false, askAgent: fileRefusal };
     }
-    return { text: `Couldn't save your change. ${error.message} Your text is still here.`, stale: false, askAgent: false };
+    return { text: `Couldn\u2019t save your change. ${error.message} Your text is still here.`, stale: false, askAgent: false };
   };
   var reloadOutcome = (previousBefore, check) => {
     if (!check.editable) return { kind: "gone", sentence: reasonSentence(check.reason, check.detail) };
@@ -5459,23 +5606,23 @@ ${GUEST_UI_LOOK_CSS}`;
   var TWEAKS_TITLE = "Tweaks";
   var TWEAKS_SUBTITLE = "Change a value to preview it. Save writes the values to tokens.css.";
   var UNSAVED_BADGE = "Unsaved";
-  var TWEAKS_VIEWING_TEXT = "You're viewing an old version.";
+  var TWEAKS_VIEWING_TEXT = "You\u2019re viewing an old version.";
   var ASK_FOR_TWEAKS_LABEL = "Ask for tweaks";
   var ASK_FOR_TWEAKS_TEXT = "Add tweaks for this design (accent hue, density, type scale, radius).";
   var TOKENS_LOADING_TEXT = "Reading tokens.css\u2026";
   var NOTHING_TO_SAVE_TEXT = "Nothing to save yet.";
   var NO_TOKENS_TEXT = "This design has no tokens.css.";
-  var TOKENS_READ_ONLY_TEXT = "tokens.css can't be edited here. Ask the agent instead.";
+  var TOKENS_READ_ONLY_TEXT = "tokens.css can\u2019t be edited here. Ask the agent instead.";
   var VALUES_KEPT_TEXT = "Your unsaved values are kept.";
   var DESIGN_GONE_TEXT = "That design is no longer in your Designs folder. Your unsaved values were:";
-  var PREVIEW_NOTE = "The preview shows this value everywhere; saved, it applies only where tokens.css doesn't set it again.";
+  var PREVIEW_NOTE = "The preview shows this value everywhere; saved, it applies only where tokens.css doesn\u2019t set it again.";
   var STALE_TITLE = "tokens.css changed since you started.";
   var STALE_BODY = "Your values are still shown.";
   var STALE_SAVE_TITLE = "Choose Apply to the new file or Discard my tweaks first.";
   var LEAVE_TITLE = "Save your tweaks?";
-  var LEAVE_BODY = "Your tweak values aren't saved to tokens.css yet.";
-  var readFailedText = (message) => `Couldn't read tokens.css. ${message}`;
-  var saveFailedText = (error) => error.code === "stale" || error.code === "not-found" ? error.message : `Couldn't save your tweaks. ${error.message} Your values are still here.`;
+  var LEAVE_BODY = "Your tweak values aren\u2019t saved to tokens.css yet.";
+  var readFailedText = (message) => `Couldn\u2019t read tokens.css. ${message}`;
+  var saveFailedText = (error) => error.code === "stale" || error.code === "not-found" ? error.message : `Couldn\u2019t save your tweaks. ${error.message} Your values are still here.`;
   var tweaksButtonLabel = (dirty) => dirty ? "Tweaks, unsaved changes" : "Tweaks";
   var TWEAKS_SHEET_MIN_HOST_HEIGHT = 560;
   var tweaksSheetVariant = (hostHeight) => hostHeight < TWEAKS_SHEET_MIN_HOST_HEIGHT ? "full" : "bottom";
@@ -5494,7 +5641,7 @@ ${GUEST_UI_LOOK_CSS}`;
     if (state.stale) {
       const labelOf = (name) => tweaks.find((knob) => knob.var === name)?.label ?? name;
       const left = state.staleExcluded.map(labelOf);
-      banners.push({ kind: "stale", title: STALE_TITLE, body: left.length === 0 ? STALE_BODY : `${STALE_BODY} ${left.join(", ")} can't be applied to the new file and will be left out.` });
+      banners.push({ kind: "stale", title: STALE_TITLE, body: left.length === 0 ? STALE_BODY : `${STALE_BODY} ${left.join(", ")} can\u2019t be applied to the new file and will be left out.` });
     }
     return banners;
   };
@@ -5573,11 +5720,11 @@ ${GUEST_UI_LOOK_CSS}`;
 
   // src/ui/model/viewer-menu.ts
   var NARROW_RAIL_QUERY = "(max-width: 359.98px)";
-  var COMPUTER_ONLY = /* @__PURE__ */ new Set(["reveal", "zip", "html", "path", "export"]);
+  var COMPUTER_ONLY = /* @__PURE__ */ new Set(["reveal", "zip", "html", "path", "export", "png", "pdf", "pptx"]);
   var isSeparator = (entry) => entry !== void 0 && "separator" in entry;
-  var withoutComputerOnly = (entries) => {
+  var withoutComputerOnly = (entries2) => {
     const kept = [];
-    for (const entry of entries) {
+    for (const entry of entries2) {
       if ("id" in entry && COMPUTER_ONLY.has(entry.id)) continue;
       if (isSeparator(entry) && (kept.length === 0 || isSeparator(kept.at(-1)))) continue;
       kept.push(entry);
@@ -5594,19 +5741,24 @@ ${GUEST_UI_LOOK_CSS}`;
   var clearPageData = (state) => state === "enabled" || state === "disabled" ? [{ id: "page-data", label: PAGE_DATA_CLEAR_LABEL, ...state === "disabled" ? { disabled: true, reason: PAGE_DATA_DISABLED_REASON } : {} }] : [];
   var baseEntries = (pageData) => [addToFolder, reveal, copyPath, ...clearPageData(pageData), rename, { separator: true }, remove];
   var viewerMenuEntries = (input) => {
-    const entries = allViewerEntries(input);
-    return input.phone ? withoutComputerOnly(entries) : entries;
+    const entries2 = allViewerEntries(input);
+    return input.phone ? withoutComputerOnly(entries2) : entries2;
   };
   var allViewerEntries = (input) => {
     const ask = input.askForTweaks ? [askTweaks] : [];
     if (input.compact) {
       return [
         { id: "chat", label: "Continue in chat" },
+        ...input.present ? [{ id: "present", label: "Present", ...input.present.reason !== null ? { disabled: true, reason: input.present.reason } : {} }] : [],
         ...input.railTweaks ? [{ id: "tweaks", label: input.railTweaks }] : [],
         ...ask,
+        // Phase 3 AD-15: the rail's way to the References drawer (the full-screen page has a toolbar button).
+        { id: "references", label: "References" },
         { separator: true },
         { id: "zip", label: "Export ZIP" },
         { id: "html", label: input.isPage ? "Export single-file HTML" : "Export screen as HTML\u2026" },
+        ...input.pictures ?? [],
+        ...input.handoff ? [input.handoff] : [],
         ...input.isPage ? [{ id: "copy-html", label: "Copy HTML", disabled: input.copyHtmlTooLarge, hint: input.copyHtmlTooLarge ? "too large" : void 0 }] : [],
         copyPath,
         addToFolder,
@@ -5617,14 +5769,14 @@ ${GUEST_UI_LOOK_CSS}`;
         remove
       ];
     }
-    const rest = input.isPage ? baseEntries(input.pageData) : [{ id: "zip", label: "Export ZIP" }, { id: "html", label: "Export screen as HTML\u2026" }, { separator: true }, ...baseEntries(input.pageData)];
+    const rest = baseEntries(input.pageData);
     return input.askForTweaks ? [askTweaks, { separator: true }, ...rest] : rest;
   };
 
   // src/ui/components/device.ts
   var current = DESKTOP_DEVICE;
   var currentDevice = () => current;
-  var menuOnThisDevice = (entries) => current.form === "phone" ? withoutComputerOnly(entries) : [...entries];
+  var menuOnThisDevice = (entries2) => current.form === "phone" ? withoutComputerOnly(entries2) : [...entries2];
   var applyDevice = (device, root) => {
     current = device;
     root.dataset.dcForm = device.form;
@@ -5686,7 +5838,7 @@ ${GUEST_UI_LOOK_CSS}`;
     };
     return scope;
   };
-  var errorText2 = (error) => error instanceof Error && error.message !== "" ? error.message : "Something unexpected happened. Try again.";
+  var errorText2 = (error) => error instanceof Error && error.message !== "" ? curlyApostrophes(error.message) : "Something unexpected happened. Try again.";
   var debounce = (fn, ms) => {
     let timer;
     return (...args) => {
@@ -5700,11 +5852,11 @@ ${GUEST_UI_LOOK_CSS}`;
   // src/ui/components/systems-store.ts
   var createSystemsStore = () => {
     let state = { status: "idle", systems: null, total: 0, max: 50, error: null };
-    const listeners = /* @__PURE__ */ new Set();
+    const listeners3 = /* @__PURE__ */ new Set();
     let ticket = 0;
     const set = (next) => {
       state = next;
-      for (const listener of [...listeners]) listener(state);
+      for (const listener of [...listeners3]) listener(state);
     };
     const apply = (answer) => set({ status: "ready", systems: answer.systems, total: answer.total, max: answer.max, error: null });
     const load = async () => {
@@ -5738,8 +5890,8 @@ ${GUEST_UI_LOOK_CSS}`;
     return {
       get: () => state,
       subscribe: (listener) => {
-        listeners.add(listener);
-        return () => void listeners.delete(listener);
+        listeners3.add(listener);
+        return () => void listeners3.delete(listener);
       },
       load,
       rename: (id, name) => run(async () => {
@@ -5831,58 +5983,6 @@ ${GUEST_UI_LOOK_CSS}`;
     return byDefault();
   };
 
-  // src/ui/model/format.ts
-  var SECOND = 1e3;
-  var MINUTE = 60 * SECOND;
-  var HOUR = 60 * MINUTE;
-  var DAY = 24 * HOUR;
-  var relativeTime = (iso, nowMs, locale) => {
-    const then = Date.parse(iso);
-    if (!Number.isFinite(then)) return "";
-    const diff = nowMs - then;
-    if (diff < 45 * SECOND) return "just now";
-    const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "short" });
-    if (diff < HOUR) return rtf.format(-Math.max(1, Math.round(diff / MINUTE)), "minute");
-    if (diff < DAY) return rtf.format(-Math.round(diff / HOUR), "hour");
-    if (diff < 14 * DAY) return rtf.format(-Math.round(diff / DAY), "day");
-    return new Date(then).toLocaleDateString(locale, { month: "short", day: "numeric", year: diff > 300 * DAY ? "numeric" : void 0 });
-  };
-  var viewportSize = (viewport) => `${viewport.width}\xD7${viewport.height}`;
-  var viewportLabel = (viewport) => `${viewport.label} ${viewportSize(viewport)}`;
-  var artboardLabel = (screenTitle, viewport) => {
-    const detail = `${viewport.label} \xB7 ${viewportSize(viewport)}`;
-    return { name: screenTitle, detail, full: `${screenTitle} \xB7 ${detail}` };
-  };
-  var zoomPercent = (scale) => `${Math.round(scale * 100)}%`;
-  var fileSize = (bytes, locale) => {
-    const safe = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
-    const [value, unit] = safe < 1e3 ? [safe, "byte"] : safe < 1e6 ? [safe / 1e3, "kilobyte"] : [safe / 1e6, "megabyte"];
-    return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: unit === "byte" ? "long" : "short", maximumFractionDigits: value < 10 && unit !== "byte" ? 1 : 0 }).format(value);
-  };
-  var plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
-  var folderName = (path) => {
-    const parts = path.split(/[\\/]+/).filter((part) => part !== "");
-    return parts[parts.length - 1] ?? path;
-  };
-  var middlePath = (path, max = 48) => {
-    if (path.length <= max) return path;
-    const sep = path.includes("\\") ? "\\" : "/";
-    const parts = path.split(/[\\/]+/);
-    if (parts.length > 1 && parts[parts.length - 1] === "") parts.pop();
-    const head = parts[0] ?? "";
-    const last = parts[parts.length - 1] ?? path;
-    const build = (tail2) => `${head}${sep}\u2026${sep}${tail2.join(sep)}`;
-    const tail = [last];
-    for (let index = parts.length - 2; index > 0; index -= 1) {
-      const next = [parts[index] ?? "", ...tail];
-      if (build(next).length > max) break;
-      tail.unshift(parts[index] ?? "");
-    }
-    const short = build(tail);
-    if (parts.length > 2 && short.length <= max) return short;
-    return last.length + 2 <= max ? `\u2026${sep}${last}` : `${last.slice(0, Math.max(1, max - 1))}\u2026`;
-  };
-
   // src/ui/model/new-model.ts
   var DESTINATIONS = [
     { id: "new-chat", label: "New chat", hint: "Starts a chat in this project." },
@@ -5916,7 +6016,7 @@ ${GUEST_UI_LOOK_CSS}`;
     const asProject = decide(PROJECT_CHOICE);
     const fromProject = (choice) => choice.choice === "project" || choice.choice === "system" && choice.why === "project";
     const projectOffered = fromProject(asProject);
-    const projectName = input.projectDirectory === null ? "this project" : folderName(input.projectDirectory);
+    const projectName2 = input.projectDirectory === null ? "this project" : folderName(input.projectDirectory);
     const options = [
       ...projectOffered ? [{ id: PROJECT_CHOICE, label: "Use the project" }] : [],
       ...ready.map((system) => ({ id: system.id, label: system.name, hint: `Revision ${system.revision}` })),
@@ -5928,10 +6028,10 @@ ${GUEST_UI_LOOK_CSS}`;
     if (pickedProject || effective.choice === "project") value = PROJECT_CHOICE;
     else value = effective.choice === "system" ? effective.id : effective.choice === "none" ? SYSTEM_NONE : SYSTEM_ASK;
     let hint = null;
-    if (effective.choice === "system" && effective.why === "project") hint = `From ${projectName}`;
-    else if (effective.choice === "project") hint = `Reads ${projectName}\u2019s design files first`;
+    if (effective.choice === "system" && effective.why === "project") hint = `From ${projectName2}`;
+    else if (effective.choice === "project") hint = `Reads ${projectName2}\u2019s design files first`;
     else if (chosen === null && (effective.choice === "system" || effective.choice === "none")) {
-      if (effective.why === "pinned") hint = `Pinned for ${projectName}`;
+      if (effective.why === "pinned") hint = `Pinned for ${projectName2}`;
       else if (effective.why === "default") hint = "Your default";
     }
     const showPreset = effective.choice !== "system";
@@ -6075,9 +6175,9 @@ ${GUEST_UI_LOOK_CSS}`;
     }
   };
   var scopeCounts = (designs, folders2, designsRoot, manual = []) => {
-    const live = new Set(designs.map((design) => design.slug));
+    const live2 = new Set(designs.map((design) => design.slug));
     const counts = {};
-    for (const folder of folders2) counts[folder.id] = new Set(folder.slugs.filter((slug) => live.has(slug))).size;
+    for (const folder of folders2) counts[folder.id] = new Set(folder.slugs.filter((slug) => live2.has(slug))).size;
     return { all: designs.length, noProject: designs.filter((design) => projectsOf(design, designsRoot, manual).length === 0).length, folders: counts };
   };
   var scopeLabel = (scope, groups, folders2) => {
@@ -6152,7 +6252,7 @@ ${FILED_BY_YOU}` : "";
   var folderNameProblem = (raw, folders2, ignoreId = null) => {
     const name = raw.normalize("NFKC").trim();
     if (name.length === 0) return "Give the folder a name.";
-    if (FOLDER_NAME_CONTROL.test(name)) return "A folder name can't contain line breaks or tabs.";
+    if (FOLDER_NAME_CONTROL.test(name)) return "A folder name can\u2019t contain line breaks or tabs.";
     if (name.length > FOLDER_NAME_MAX) return `Keep the folder name to ${FOLDER_NAME_MAX} characters or fewer.`;
     const taken = folders2.find((folder) => folder.id !== ignoreId && folder.name.toLowerCase() === name.toLowerCase());
     if (taken) return `You already have a folder called ${taken.name}.`;
@@ -6222,10 +6322,10 @@ ${FILED_BY_YOU}` : "";
   var RAIL_FILTER_DEFAULTS = { system: ALL_SYSTEMS, sort: DEFAULT_SORT, view: DEFAULT_RAIL_VIEW };
   var matchesSystem = (design, filter) => {
     const link = design.system ?? null;
-    const live = link !== null && link.state !== "deleted" ? link : null;
+    const live2 = link !== null && link.state !== "deleted" ? link : null;
     if (filter.kind === "all") return true;
-    if (filter.kind === "none") return live === null;
-    return live !== null && live.id === filter.id;
+    if (filter.kind === "none") return live2 === null;
+    return live2 !== null && live2.id === filter.id;
   };
   var systemOptions = (systems2) => [
     { id: "all", label: "All systems" },
@@ -6387,7 +6487,7 @@ ${FILED_BY_YOU}` : "";
   };
   var pickerTargets = (input) => {
     const { folders: folders2, projectMembers, hostProjects, designs, designsRoot, design, derivedProject, exclude } = input;
-    const live = new Set(designs.map((entry) => entry.slug));
+    const live2 = new Set(designs.map((entry) => entry.slug));
     const groups = projectGroups(designs, hostProjects, designsRoot, void 0);
     const derivedOfDesign = design === null ? null : projectOf(design, designsRoot);
     const union = groups.map((group2) => ({ directory: group2.directory, label: group2.label }));
@@ -6412,7 +6512,7 @@ ${FILED_BY_YOU}` : "";
         const directory = projectOf(candidate, designsRoot);
         if (directory !== null && sameDirectory(directory, entry.directory)) members.add(candidate.slug);
       }
-      for (const slug of manual?.slugs ?? []) if (live.has(slug)) members.add(slug);
+      for (const slug of manual?.slugs ?? []) if (live2.has(slug)) members.add(slug);
       const locked = design !== null ? derivedOfDesign !== null && sameDirectory(entry.directory, derivedOfDesign) : derivedProject !== null && projectOf({ projectDirectory: derivedProject }, designsRoot) !== null && sameDirectory(entry.directory, derivedProject);
       const checked = locked || design !== null && (manual?.slugs.includes(design.slug) ?? false);
       return {
@@ -6431,7 +6531,7 @@ ${FILED_BY_YOU}` : "";
       kind: "folder",
       label: folder.name,
       title: folder.name,
-      count: new Set(folder.slugs.filter((slug) => live.has(slug))).size,
+      count: new Set(folder.slugs.filter((slug) => live2.has(slug))).size,
       checked: design !== null && folder.slugs.includes(design.slug),
       locked: false,
       lockedReason: null
@@ -6536,6 +6636,11 @@ ${FILED_BY_YOU}` : "";
     repo: ["M6 3v12", "M18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", "M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", "M18 9a9 9 0 0 1-9 9"],
     // A right chevron: a heading that opens a list.
     "chevron-right": ["m9 6 6 6-6 6"],
+    // Present: back a screen, and a screen on a stand with a play mark (Phase 3 AD-10).
+    "chevron-left": ["m15 6-6 6 6 6"],
+    present: ["M3 4h18v12H3z", "M12 16v4", "M8 20h8", "m10 7.5 4.5 2.5-4.5 2.5z"],
+    // A sheet of paper with lines of text: a file that is a document (a PDF, notes, a deck), not a web page.
+    document: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5", "M9 13h6", "M9 17h6"],
     // Three sliders with their knobs: the Tweaks button.
     tune: ["M4 21v-7", "M4 10V3", "M12 21v-9", "M12 8V3", "M20 21v-5", "M20 12V3", "M2 14h4", "M10 8h4", "M18 16h4"]
   };
@@ -6692,10 +6797,10 @@ ${FILED_BY_YOU}` : "";
     if (describedBy.length > 0) popup.setAttribute("aria-describedby", describedBy.join(" "));
     const navItems = () => actionsOf(items).map((item) => ({ id: item.id, disabled: states.get(item.id)?.navDisabled ?? false }));
     popup.addEventListener("keydown", (event) => {
-      const step = navigationKey(event);
-      if (step) {
+      const step2 = navigationKey(event);
+      if (step2) {
         event.preventDefault();
-        setActive(moveListSelection(navItems(), activeId, step));
+        setActive(moveListSelection(navItems(), activeId, step2));
       } else if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         if (activeId) pick(activeId);
@@ -6779,14 +6884,14 @@ ${FILED_BY_YOU}` : "";
       const first = items[0];
       const last = items[items.length - 1];
       if (!first || !last) return;
-      const active2 = document.activeElement;
-      if (!(active2 instanceof Node) || !top.panel.contains(active2)) {
+      const active3 = document.activeElement;
+      if (!(active3 instanceof Node) || !top.panel.contains(active3)) {
         event.preventDefault();
         first.focus();
-      } else if (event.shiftKey && active2 === first) {
+      } else if (event.shiftKey && active3 === first) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && active2 === last) {
+      } else if (!event.shiftKey && active3 === last) {
         event.preventDefault();
         first.focus();
       }
@@ -6837,7 +6942,7 @@ ${FILED_BY_YOU}` : "";
     }
     host2.append(el2);
     queueMicrotask(() => {
-      const first = body.querySelector("input,textarea,select,button");
+      const first = [...body.querySelectorAll("input,textarea,select,button")].find((node) => !node.hidden && !(node instanceof HTMLInputElement && node.type === "hidden") && !node.disabled);
       (first ?? panel).focus({ preventScroll: true });
     });
     return { el: el2, body, foot, setTitle: (next) => void (title2.textContent = next), close: dismiss };
@@ -6931,14 +7036,14 @@ ${FILED_BY_YOU}` : "";
       const first = items[0];
       const last = items[items.length - 1];
       if (!first || !last) return;
-      const active2 = document.activeElement;
-      if (!(active2 instanceof Node) || !el2.contains(active2)) {
+      const active3 = document.activeElement;
+      if (!(active3 instanceof Node) || !el2.contains(active3)) {
         event.preventDefault();
         first.focus();
-      } else if (event.shiftKey && (active2 === first || active2 === el2)) {
+      } else if (event.shiftKey && (active3 === first || active3 === el2)) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && active2 === last) {
+      } else if (!event.shiftKey && active3 === last) {
         event.preventDefault();
         first.focus();
       }
@@ -6984,11 +7089,11 @@ ${FILED_BY_YOU}` : "";
   };
   var createFoldersStore = () => {
     let state = { status: "idle", folders: [], projects: [], damaged: false, error: null };
-    const listeners = /* @__PURE__ */ new Set();
+    const listeners3 = /* @__PURE__ */ new Set();
     let ticket = 0;
     const set = (next) => {
       state = next;
-      for (const listener of [...listeners]) listener(state);
+      for (const listener of [...listeners3]) listener(state);
     };
     const load = async () => {
       ticket += 1;
@@ -7037,8 +7142,8 @@ ${FILED_BY_YOU}` : "";
     return {
       get: () => state,
       subscribe: (listener) => {
-        listeners.add(listener);
-        return () => void listeners.delete(listener);
+        listeners3.add(listener);
+        return () => void listeners3.delete(listener);
       },
       load,
       create: (name) => run(async () => {
@@ -7471,8 +7576,8 @@ ${FILED_BY_YOU}` : "";
       },
       setSelected: (keys) => {
         const model = modelNow();
-        const live = new Set([...model.projects, ...model.folders].filter((row2) => !row2.locked).map((row2) => row2.key));
-        selection2 = new Set(keys.filter((key) => live.has(key)));
+        const live2 = new Set([...model.projects, ...model.folders].filter((row2) => !row2.locked).map((row2) => row2.key));
+        selection2 = new Set(keys.filter((key) => live2.has(key)));
         paint();
         emitChange();
       },
@@ -7989,7 +8094,8 @@ ${FILED_BY_YOU}` : "";
   // src/ui/model/view-report-model.ts
   var known = (id, ids) => id !== null && ids.includes(id);
   var viewStateOf = (facts) => {
-    const { slug, mode } = facts;
+    const { slug } = facts;
+    const mode = facts.mode === "present" ? "play" : facts.mode;
     const selectionPlace = facts.selection && mode === "edit" ? facts.selection : null;
     const selection2 = selectionPlace && (facts.isPage || known(selectionPlace.screen, facts.screenIds)) ? { selector: selectionPlace.anchor.selector, text: selectionPlace.anchor.text } : null;
     if (facts.isPage) {
@@ -8051,7 +8157,7 @@ ${FILED_BY_YOU}` : "";
     let loaded = false;
     let settled2 = false;
     let unsubscribe = () => void 0;
-    const settle = () => {
+    const settle2 = () => {
       settled2 = true;
       unsubscribe();
     };
@@ -8059,7 +8165,7 @@ ${FILED_BY_YOU}` : "";
       if (settled2 || !loaded) return;
       const decision = decideRestore({ stored, designs: store.getState().designs.data?.designs ?? null, alreadyOpen: isOpen() });
       if (decision.action === "wait") return;
-      settle();
+      settle2();
       if (decision.action === "open") open(decision.slug);
       else if (decision.action === "drop") void host.storage.set(key, null);
     };
@@ -8071,12 +8177,12 @@ ${FILED_BY_YOU}` : "";
     });
     return {
       remember: (slug) => {
-        settle();
+        settle2();
         void host.storage.set(key, storedPlace(slug));
         reportOpen(slug);
       },
       clear: () => {
-        settle();
+        settle2();
         void host.storage.set(key, null);
         reportNothingOpen();
       }
@@ -8326,8 +8432,8 @@ ${FILED_BY_YOU}` : "";
     if (pin !== null && pin.choice !== "system") return null;
     const own = ownSystemOf(context.systems, directory, context.foldsCase);
     if (pin !== null) {
-      const pinned = pin.name ?? pin.id ?? "that system";
-      return own !== null && !own.draft && own.id !== pin.id ? `This project has its own system, ${own.name}. New designs use ${pinned} because you picked it.` : null;
+      const pinned2 = pin.name ?? pin.id ?? "that system";
+      return own !== null && !own.draft && own.id !== pin.id ? `This project has its own system, ${own.name}. New designs use ${pinned2} because you picked it.` : null;
     }
     if (own === null) return `Follows the project\u2019s design files. If it has none, uses your default (${defaultLabel(context.defaultView)}).`;
     if (own.draft) return `${own.name} is a draft. Until it is Ready, designs follow the project\u2019s files.`;
@@ -8364,8 +8470,8 @@ ${FILED_BY_YOU}` : "";
   var mountSettings = (container) => {
     const scope = createScope();
     const body = h("div", { class: "dc-settings" });
-    const live = h("p", { class: "dc-sr-only", role: "status", "aria-live": "polite" });
-    container.append(body, live);
+    const live2 = h("p", { class: "dc-sr-only", role: "status", "aria-live": "polite" });
+    container.append(body, live2);
     let version = "";
     void client.call("GET /health").then(
       (health) => {
@@ -8502,11 +8608,11 @@ ${FILED_BY_YOU}` : "";
       if (skillBusy) return;
       skillBusy = true;
       skillError = null;
-      live.textContent = "";
+      live2.textContent = "";
       paint();
       try {
         await client.call("DELETE /agent/skill");
-        live.textContent = "Old copy removed.";
+        live2.textContent = "Old copy removed.";
         toast("success", "Old copy removed.");
         await store.loadSettings();
         skillFocus = "row";
@@ -8733,7 +8839,7 @@ ${FILED_BY_YOU}` : "";
         for (const timer of timers) clearTimeout(timer);
         timers.clear();
         body.remove();
-        live.remove();
+        live2.remove();
       }
     };
   };
@@ -9039,13 +9145,13 @@ ${FILED_BY_YOU}` : "";
     let remaining = ttlMs;
     let startedAt = 0;
     let timer;
-    let live = false;
+    let live2 = false;
     const run = () => {
       startedAt = Date.now();
       timer = setTimeout(() => {
         timer = void 0;
-        if (live) {
-          live = false;
+        if (live2) {
+          live2 = false;
           onExpire();
         }
       }, remaining);
@@ -9061,19 +9167,19 @@ ${FILED_BY_YOU}` : "";
         clearTimeout(timer);
         timer = void 0;
         remaining = ttlMs;
-        live = true;
+        live2 = true;
         if (causes.size === 0) run();
       },
       setHeld: (cause, held) => {
         const before = causes.size;
         if (held) causes.add(cause);
         else causes.delete(cause);
-        if (!live) return;
+        if (!live2) return;
         if (before === 0 && causes.size > 0) pause();
         else if (before > 0 && causes.size === 0) run();
       },
       cancel: () => {
-        live = false;
+        live2 = false;
         clearTimeout(timer);
         timer = void 0;
       }
@@ -9562,7 +9668,7 @@ ${FILED_BY_YOU}` : "";
   };
 
   // src/ui/components/notices.ts
-  var TRANSIENT_ORDER = ["system-update", "system", "export", "restore", "edit", "tweaks", "page-data"];
+  var TRANSIENT_ORDER = ["system-update", "system", "export", "export-job", "handoff", "references", "restore", "edit", "tweaks", "page-data"];
   var createNotices = () => {
     const el2 = h("div", { class: "dc-notices", "aria-live": "polite" });
     let statics = [];
@@ -9730,8 +9836,8 @@ ${FILED_BY_YOU}` : "";
       notices.setTransient("restore", wrap, ttlMs);
     };
     const keepFocus = () => {
-      const active2 = document.activeElement;
-      if (!active2 || active2 === document.body) options.focusWall();
+      const active3 = document.activeElement;
+      if (!active3 || active3 === document.body) options.focusWall();
     };
     const core = createRestoreCore({
       restore: (id) => store.restoreVersion(slug, id),
@@ -9879,32 +9985,48 @@ ${FILED_BY_YOU}` : "";
       button2.el.dataset.restore = row2.id;
       return button2.el;
     };
+    const exportButton = (row2) => {
+      const onExport = options.onExport;
+      if (!onExport) return null;
+      const more = iconBtn({ icon: "more", label: `More for ${row2.title}`, size: "sm", onClick: () => void 0 });
+      more.classList.add("dc-version-more");
+      attachMenu(
+        more,
+        () => [
+          { id: "png", label: "Export pictures\u2026" },
+          { id: "pdf", label: "Export PDF\u2026" }
+        ],
+        (id) => onExport(id === "pdf" ? "pdf" : "png", { id: row2.id, n: row2.n })
+      );
+      return more;
+    };
     const rowEl = (row2, viewing) => {
-      const active2 = viewing?.id === row2.id;
+      const active3 = viewing?.id === row2.id;
       const restoring = options.restoring();
       const badge = h("span");
       if (row2.current) mountBadge(badge, { label: "Current", tone: "success" });
       const actions = h(
         "div",
         { class: "dc-version-actions" },
-        btn({ label: active2 && !viewing?.compare ? "Viewing" : "View", variant: "outline", size: "xs", pressed: active2 && !viewing?.compare, onClick: () => {
+        btn({ label: active3 && !viewing?.compare ? "Viewing" : "View", variant: "outline", size: "xs", pressed: active3 && !viewing?.compare, onClick: () => {
           options.onView(row2.id);
           void loadDiff(row2.id);
         } }).el,
-        btn({ label: active2 && viewing?.compare ? "Comparing" : "Compare", variant: "outline", size: "xs", icon: "compare", pressed: active2 && viewing?.compare, onClick: () => {
+        btn({ label: active3 && viewing?.compare ? "Comparing" : "Compare", variant: "outline", size: "xs", icon: "compare", pressed: active3 && viewing?.compare, onClick: () => {
           options.onCompare(row2.id);
           void loadDiff(row2.id);
         } }).el,
-        row2.current ? null : restoreButton(row2, restoring)
+        row2.current ? null : restoreButton(row2, restoring),
+        exportButton(row2)
       );
-      const changed = active2 && diff && diff.id === row2.id ? diff.state === "loading" ? loadingRow("Comparing files\u2026") : diff.state === "error" ? h("p", { class: "dc-form-error" }, `Couldn\u2019t compare. ${diff.error ?? ""}`) : h(
+      const changed = active3 && diff && diff.id === row2.id ? diff.state === "loading" ? loadingRow("Comparing files\u2026") : diff.state === "error" ? h("p", { class: "dc-form-error" }, `Couldn\u2019t compare. ${diff.error ?? ""}`) : h(
         "ul",
         { class: "dc-diff", "aria-label": `Files changed since v${row2.n}` },
         ...diff.files.length === 0 ? [h("li", { class: "dc-muted" }, "Identical to the current design.")] : diff.files.map((file) => h("li", null, h("span", { class: "dc-diff-kind", "data-change": file.change }, changeLabel(file.change)), h("code", { class: "dc-path" }, file.path)))
       ) : null;
       return h(
         "li",
-        { class: "dc-version", "data-active": active2 ? "true" : "false" },
+        { class: "dc-version", "data-active": active3 ? "true" : "false" },
         h("div", { class: "dc-version-head" }, h("span", { class: "dc-version-n" }, row2.title), badge, h("span", { class: "dc-muted dc-version-when" }, relativeTime(row2.created, Date.now(), host.snapshot()?.locale ?? "en"))),
         h("p", { class: "dc-version-reason" }, row2.label ?? row2.reason, h("span", { class: "dc-muted" }, ` \xB7 ${row2.fileCount} files`)),
         actions,
@@ -9985,7 +10107,7 @@ ${FILED_BY_YOU}` : "";
     if (input.viewingVersion) return { enabled: false, reason: VIEWING, counter };
     if (length > ASK_TEXT_MAX) {
       const over = length - ASK_TEXT_MAX;
-      return { enabled: false, reason: `That's ${over.toLocaleString()} ${over === 1 ? "character" : "characters"} over the limit. Shorten it to send.`, counter };
+      return { enabled: false, reason: `That\u2019s ${over.toLocaleString()} ${over === 1 ? "character" : "characters"} over the limit. Shorten it to send.`, counter };
     }
     return { enabled: length > 0 && !input.sending, reason: null, counter };
   };
@@ -10019,7 +10141,7 @@ ${FILED_BY_YOU}` : "";
     if (outcome === "new-session") return "Started a new chat with the request.";
     return askResultText(outcome);
   };
-  var askFailureText = (reason) => `Couldn't send. ${reason.trim()} Your message is still here.`;
+  var askFailureText = (reason) => `Couldn\u2019t send. ${reason.trim()} Your message is still here.`;
 
   // src/shared/system-board.ts
   var BOARD_ENTRY_PATTERN = /^(token:--[A-Za-z0-9_-]{1,60}|type:[a-z0-9-]{1,40}|font:\d{1,3}|logo:\d{1,3}|icon:\d{1,3}|component:[a-z0-9-]{1,40}|overview|note:[a-z0-9-]{1,40}|pattern:[a-z0-9-]{1,40}|brand:[a-z0-9-]{1,40}|pair:\d{1,3})$/;
@@ -10080,7 +10202,36 @@ ${FILED_BY_YOU}` : "";
   // src/shared/bridge-protocol.ts
   var BRIDGE_PROTOCOL_VERSION = 1;
   var BRIDGE_PLACEHOLDER = "<!--dc-bridge-->";
-  var BRIDGE_KEYS = ["Escape", " ", "+", "=", "-", "0", "1"];
+  var BRIDGE_KEYS = [
+    "Escape",
+    " ",
+    "+",
+    "=",
+    "-",
+    "0",
+    "1",
+    "p",
+    "P",
+    "ArrowLeft",
+    "ArrowRight",
+    "ArrowUp",
+    "ArrowDown",
+    "PageUp",
+    "PageDown",
+    "Home",
+    "End",
+    "Enter",
+    "h",
+    "H",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9"
+  ];
   var artboardIdOf = (screen, viewport) => `${screen ?? "page"}@${viewport}`;
   var isRec = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
   var isStr = (value, max) => typeof value === "string" && value.length <= max;
@@ -10121,7 +10272,10 @@ ${FILED_BY_YOU}` : "";
     wheel: (m) => isNum(m.deltaX) && isNum(m.deltaY) && isNum(m.x) && isNum(m.y) && isBool(m.ctrl),
     key: (m) => isKey(m.key) && isBool(m.ctrl) && isBool(m.meta) && isBool(m.shift),
     "edit-probe-result": (m) => isNum(m.x) && isNum(m.y) && (m.probe === null || isEditProbe(m.probe)),
-    "storage-batch": (m) => isBool(m.clear) && isStorageChanges(m.changes)
+    "storage-batch": (m) => isBool(m.clear) && isStorageChanges(m.changes),
+    activity: () => true,
+    swipe: (m) => m.direction === "next" || m.direction === "previous",
+    "drag-files": () => true
   };
   var parseWith = (table, data) => {
     if (!isRec(data) || !hasEnvelope(data) || typeof data.type !== "string") return null;
@@ -10343,9 +10497,9 @@ ${FILED_BY_YOU}` : "";
     for (const group2 of flowGroups(screens)) {
       const first = group2.steps[0];
       if (first === void 0) continue;
-      const pausedSteps = group2.steps.filter((step) => directions.rows.has(step.id));
+      const pausedSteps = group2.steps.filter((step2) => directions.rows.has(step2.id));
       if (pausedSteps.length > 0) {
-        for (const step of pausedSteps) flows2.paused.set(step.id, { name: group2.name });
+        for (const step2 of pausedSteps) flows2.paused.set(step2.id, { name: group2.name });
         continue;
       }
       if (group2.steps.length < FLOW_STEPS_MIN) continue;
@@ -10353,7 +10507,7 @@ ${FILED_BY_YOU}` : "";
       const viewport = pickViewport(options, chosen.flow(group2.key));
       if (viewport === null) continue;
       flows2.rows.set(first.id, { key: group2.key, name: group2.name, steps: group2.steps, viewport, options });
-      for (const step of group2.steps) flows2.stepOf.set(step.id, first.id);
+      for (const step2 of group2.steps) flows2.stepOf.set(step2.id, first.id);
     }
     const rowGroups = planRowGroups(screens, viewports, directions, chosen.row);
     return { directions, flows: flows2, rowGroups };
@@ -10381,7 +10535,7 @@ ${FILED_BY_YOU}` : "";
   };
   var rowScreenIdsOf = (plan, rowId) => {
     const flow = plan.flows.rows.get(rowId);
-    if (flow !== void 0) return flow.steps.map((step) => step.id);
+    if (flow !== void 0) return flow.steps.map((step2) => step2.id);
     const group2 = plan.rowGroups.rows.get(rowId);
     if (group2 !== void 0) return group2.members.map((member) => member.id);
     const direction = plan.directions.rows.get(rowId);
@@ -10422,7 +10576,7 @@ ${FILED_BY_YOU}` : "";
   var ROW_CAP_MESSAGE = `A row holds up to ${ROW_SCREENS_MAX} screens.`;
 
   // src/ui/model/screens-model.ts
-  var VIEWING_REASON = "You're viewing an old version.";
+  var VIEWING_REASON = "You\u2019re viewing an old version.";
   var FIRST_SCREEN_REASON = "This is the first screen.";
   var LAST_SCREEN_REASON = "This is the last screen.";
   var NO_FILE_REASON = "Nothing to copy until the agent writes this screen.";
@@ -10432,9 +10586,9 @@ ${FILED_BY_YOU}` : "";
   var LAST_ROW_REASON = "This row is already at the bottom.";
   var screensBlock = (gate) => {
     if (gate.viewing) return VIEWING_REASON;
-    if (gate.designJson === "missing") return NO_DESIGN_JSON_MESSAGE;
-    if (gate.designJson === "invalid") return DESIGN_JSON_UNREADABLE_MESSAGE;
-    if (gate.listInvalid) return SCREEN_LIST_UNREADABLE_MESSAGE;
+    if (gate.designJson === "missing") return curlyApostrophes(NO_DESIGN_JSON_MESSAGE);
+    if (gate.designJson === "invalid") return curlyApostrophes(DESIGN_JSON_UNREADABLE_MESSAGE);
+    if (gate.listInvalid) return curlyApostrophes(SCREEN_LIST_UNREADABLE_MESSAGE);
     return null;
   };
   var DIRECTIONS_MIN_FREE = 2;
@@ -10465,7 +10619,7 @@ ${FILED_BY_YOU}` : "";
       { id: "directions", label: "Try 3 directions\u2026", ...directions }
     ];
     const explainsCap = items.some((item) => "id" in item && item.explainedBy === "foot");
-    return { items, notes: { ...input.agentWorking ? { lead: AGENT_WORKING_LINE } : {}, ...explainsCap ? { foot: SCREENS_CAP_MESSAGE } : {} } };
+    return { items, notes: { ...input.agentWorking ? { lead: AGENT_WORKING_LINE } : {}, ...explainsCap ? { foot: curlyApostrophes(SCREENS_CAP_MESSAGE) } : {} } };
   };
   var ghostVisible = (input) => input.kind === "canvas" && input.mode === "edit" && !input.viewing && input.count < SCREENS_MAX;
   var GHOST_HEIGHT = 240;
@@ -10681,6 +10835,12 @@ ${FILED_BY_YOU}` : "";
       return { board, on, distance };
     }).filter((entry) => entry.on).sort((a, b) => a.distance - b.distance);
     return visible.slice(0, Math.max(1, budget)).map((entry) => entry.board);
+  };
+  var surfaceChange = (before, after) => before !== null && before.w !== 0 && before.h !== 0 && before.w === after.w ? "height" : "size";
+  var cameraAfterResize = (input) => {
+    const { before, after } = input;
+    if (before !== null && surfaceChange(before, after) === "height") return { ...input.camera, y: input.camera.y - (after.top - before.top) };
+    return input.userMoved ? input.camera : input.fit();
   };
   var PAGE_GUTTER = 24;
   var PAGE_GUTTER_COMPACT = 16;
@@ -10994,6 +11154,1855 @@ ${FILED_BY_YOU}` : "";
     };
   };
 
+  // src/ui/model/export-sheet-model.ts
+  var exportStorageKey = (slug) => `export:${slug}`;
+  var EXPORT_DEFAULTS = { what: "all", off: [], length: "full", scale: 2, slideSize: null, includeDirections: false, notes: true };
+  var isRecord2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+  var readRememberedExport = (raw) => {
+    if (!isRecord2(raw)) return { ...EXPORT_DEFAULTS, off: [] };
+    return {
+      what: raw.what === "wall" ? "wall" : "all",
+      off: Array.isArray(raw.off) ? [...new Set(raw.off.filter((id) => typeof id === "string"))].slice(0, 32) : [],
+      length: raw.length === "visible" ? "visible" : "full",
+      scale: raw.scale === 1 ? 1 : 2,
+      slideSize: typeof raw.slideSize === "string" && raw.slideSize !== "" ? raw.slideSize : null,
+      includeDirections: raw.includeDirections === true,
+      notes: raw.notes !== false
+    };
+  };
+  var rememberedOf = (choices, previous) => ({
+    what: choices.what === "screen" ? previous.what : choices.what,
+    off: [...choices.off],
+    length: choices.length,
+    scale: choices.scale,
+    slideSize: choices.slideSize,
+    includeDirections: choices.includeDirections,
+    notes: choices.notes
+  });
+  var initialSlideSize = (viewports, remembered, presentViewport) => {
+    const has = (id) => id !== null && id !== void 0 && viewports.some((viewport) => viewport.id === id);
+    if (has(remembered)) return remembered;
+    if (has(presentViewport)) return presentViewport;
+    return viewports[0]?.id ?? null;
+  };
+  var initialChoices = (context, remembered) => {
+    const ids = new Set(context.viewports.map((viewport) => viewport.id));
+    let off = remembered.off.filter((id) => ids.has(id));
+    if (off.length >= ids.size) off = [];
+    const what = context.isPage ? "all" : context.screen !== null ? "screen" : remembered.what === "wall" && context.kind === "png" ? "wall" : "all";
+    return {
+      what,
+      screen: context.isPage ? null : context.screen,
+      off,
+      length: remembered.length,
+      scale: remembered.scale,
+      includeComments: false,
+      slideSize: initialSlideSize(context.viewports, remembered.slideSize, context.presentViewport),
+      includeDirections: remembered.includeDirections,
+      notes: remembered.notes
+    };
+  };
+  var SLIDES_PICTURES_NOTE = "Slides are pictures of each screen. Text isn\u2019t editable in PowerPoint.";
+  var SCREEN_HINT_NONE = "Select a screen on the wall first, or use a screen\u2019s \u22EF menu.";
+  var sheetLayout = (context, choices) => {
+    const of = context.version === null ? "" : ` of v${context.version}`;
+    if (context.kind === "pptx") {
+      const sizes = context.viewports.map((viewport) => ({ id: viewport.id, label: viewport.label, detail: `${viewport.width} \xD7 ${viewport.height}` }));
+      return { title: "Export slides", what: null, sizes: null, length: false, scale: false, comments: false, slides: { sizes, size: choices.slideSize, note: SLIDES_PICTURES_NOTE }, action: "Export slides" };
+    }
+    const title2 = context.kind === "png" ? `Export pictures${of}` : `Export PDF${of}`;
+    const what = context.isPage ? null : [
+      ...context.kind === "png" ? [{ id: "wall", label: "Whole wall", hint: "One picture, laid out like the wall", disabled: false }] : [],
+      { id: "all", label: "Every screen", hint: context.kind === "png" ? "One picture per screen and size, in a ZIP" : "One page per screen and size", disabled: false },
+      { id: "screen", label: "This screen", hint: context.screenTitle ?? SCREEN_HINT_NONE, disabled: context.screen === null }
+    ];
+    const wall = choices.what === "wall";
+    return {
+      title: title2,
+      what,
+      sizes: wall || context.viewports.length <= 1 ? null : context.viewports.map((viewport) => ({ id: viewport.id, label: viewport.label, detail: `${viewport.width}\xD7${viewport.height}`, checked: !choices.off.includes(viewport.id) })),
+      length: !wall,
+      scale: context.kind === "png" && !wall,
+      comments: context.kind === "pdf",
+      slides: null,
+      action: context.kind === "png" ? "Export pictures" : "Export PDF"
+    };
+  };
+  var choicesProblem = (choices, viewports, kind = "png") => {
+    if (kind === "pptx") return choices.slideSize !== null && viewports.some((viewport) => viewport.id === choices.slideSize) ? null : "Pick the size for the slides.";
+    if (choices.what === "screen" && choices.screen === null) return SCREEN_HINT_NONE;
+    if (choices.what !== "wall" && viewports.every((viewport) => choices.off.includes(viewport.id))) return "Tick at least one size.";
+    return null;
+  };
+  var wallShowAt = (saved) => {
+    const copy = (from) => {
+      const out = {};
+      for (const key of Object.keys(from)) {
+        const value = from[key];
+        if (typeof value === "string") Object.defineProperty(out, key, { value, enumerable: true, writable: true, configurable: true });
+      }
+      return out;
+    };
+    const showAt = { direction: copy(saved.directionViewport), flow: copy(saved.flowViewport), row: copy(saved.rowViewport) };
+    return Object.keys(showAt.direction).length + Object.keys(showAt.flow).length + Object.keys(showAt.row).length === 0 ? null : showAt;
+  };
+  var exportBodyOf = (input, choices) => {
+    if (input.kind === "pptx") return { kind: "pptx", slug: input.slug, options: { viewport: choices.slideSize ?? input.viewports[0]?.id ?? "", includeDirections: choices.includeDirections, notes: choices.notes } };
+    const version = input.version === null ? {} : { version: input.version };
+    if (input.kind === "png" && choices.what === "wall") return { kind: "wall", slug: input.slug, ...version, ...input.showAt ? { showAt: input.showAt } : {} };
+    const what = choices.what === "screen" && choices.screen !== null ? { scope: "screens", screens: [choices.screen] } : { scope: "all" };
+    const viewports = input.viewports.map((viewport) => viewport.id).filter((id) => !choices.off.includes(id));
+    return input.kind === "png" ? { kind: "png", slug: input.slug, ...version, options: { what, viewports, length: choices.length, scale: choices.scale } } : { kind: "pdf", slug: input.slug, ...version, options: { what, viewports, length: choices.length, includeComments: choices.includeComments } };
+  };
+  var oneClickBody = (input) => {
+    const what = input.screen === null ? { scope: "all" } : { scope: "screens", screens: [input.screen] };
+    return input.kind === "png" ? { kind: "png", slug: input.slug, options: { what, viewports: [input.viewport], length: "full", scale: 2 } } : { kind: "pdf", slug: input.slug, options: { what, viewports: [input.viewport], length: "full", includeComments: false } };
+  };
+  var about = (bytes, locale) => `about ${fileSize(bytes, locale)}`;
+  var summaryLine = (kind, choices, plan, locale, viewports = []) => {
+    if (plan.refusal) return plan.refusal.message;
+    if (kind === "pptx") {
+      const size = viewports.find((viewport) => viewport.id === choices.slideSize);
+      const at = size ? ` at ${size.label} (${size.width} \xD7 ${size.height})` : "";
+      const tall = size !== void 0 && size.height > size.width ? ". The slides are tall." : "";
+      return `${plural(plan.pages, "slide")}${at}${tall}`;
+    }
+    if (kind === "png" && choices.what === "wall") {
+      const scale = plan.wallScale !== void 0 && plan.wallScale < 1 ? `, at ${Math.max(1, Math.round(plan.wallScale * 100))}% so it fits` : "";
+      return `1 picture of the whole wall, ${about(plan.estimateBytes, locale)}${scale}`;
+    }
+    if (kind === "pdf") return `1 PDF, ${plural(plan.pages, "page")}, ${about(plan.estimateBytes, locale)}`;
+    return plan.artboards === 1 ? `1 picture, ${about(plan.estimateBytes, locale)}` : `${plural(plan.artboards, "picture")} in one ZIP, ${about(plan.estimateBytes, locale)}`;
+  };
+  var skippedLines = (plan, kind = "png", sizeLabel = null) => {
+    const missing = kind === "pptx" ? plan.skipped.missingSize.map((entry) => sizeLabel !== null && entry.endsWith(`, ${sizeLabel}`) ? entry.slice(0, -(sizeLabel.length + 2)) : entry) : plan.skipped.missingSize;
+    return [
+      ...plan.skipped.unwritten.length > 0 ? [`Not written yet, so left out: ${listOf(plan.skipped.unwritten)}.`] : [],
+      ...missing.length > 0 ? [kind === "pptx" ? `Not made at ${sizeLabel ?? "this size"}, so left out: ${listOf(missing)}.` : `Not made at every size you ticked, so left out there: ${listOf(missing)}.`] : []
+    ];
+  };
+  var LIST_SHOWN = 4;
+  var listOf = (names) => names.length <= LIST_SHOWN ? names.join(", ") : `${names.slice(0, LIST_SHOWN).join(", ")} and ${names.length - LIST_SHOWN} more`;
+  var NO_BROWSER_REASON = "Needs Chrome, Edge or Chromium. Choose one in Settings, Browser for thumbnails.";
+  var NO_SCREENS_REASON = "This canvas has no screens yet.";
+  var CURRENT_DESIGN_HINT = "uses the current design";
+  var pictureOffReason = (input) => input.browser === false ? NO_BROWSER_REASON : !input.isPage && input.screenCount === 0 ? NO_SCREENS_REASON : null;
+  var pictureEntries = (input, where) => {
+    const reason = pictureOffReason(input);
+    const dots = !(input.isPage && input.viewportCount <= 1);
+    const hint = input.viewing ? CURRENT_DESIGN_HINT : void 0;
+    const png = where === "menu" ? input.isPage ? "Picture (PNG)" : "Pictures (PNG)" : input.isPage ? "Export picture" : "Export pictures";
+    const pdf = where === "menu" ? "PDF" : "Export PDF";
+    const entry = (id, label, withDots = dots) => ({ id, label: withDots ? `${label}\u2026` : label, ...hint ? { hint } : {}, ...reason !== null ? { disabled: true, reason } : {} });
+    return [entry("png", png), entry("pdf", pdf), ...input.isPage ? [] : [entry("pptx", where === "menu" ? "Slides (PPTX)" : "Export slides", true)]];
+  };
+  var exportMenuEntries = (input) => [
+    { id: "zip", label: "Export ZIP", hint: "HTML + assets" },
+    { id: "html", label: input.isPage ? "Export single-file HTML" : "Export screen as HTML\u2026", hint: "assets inlined" },
+    { separator: true },
+    ...pictureEntries(input, "menu")
+  ];
+  var boardExportEntries = (input) => {
+    const reason = input.browser === false ? NO_BROWSER_REASON : !input.written ? "Nothing to export until the agent writes this screen." : null;
+    const off = reason === null ? {} : { disabled: true, reason };
+    return [
+      { id: "export-png", label: "Export picture", ...off },
+      { id: "export-pdf", label: "Export PDF", ...off }
+    ];
+  };
+  var KIND_NOUN = { png: "picture", wall: "picture", pdf: "page", pptx: "slide", handoff: "file", capture: "picture" };
+  var RUNNING_TITLE = { png: "Exporting pictures\u2026", wall: "Exporting the wall\u2026", pdf: "Exporting the PDF\u2026", pptx: "Exporting slides\u2026", handoff: "Exporting\u2026", capture: "Exporting\u2026" };
+  var STEP_NOUN = { png: "Picture", wall: "Screen", pdf: "Page", pptx: "Slide" };
+  var JOB_LOST_SENTENCE = "The export stopped because Design Chamber restarted. Export again.";
+  var SERVICE_SILENT_SENTENCE = "Design Chamber\u2019s service isn\u2019t answering, so the progress can\u2019t be shown. The export may still finish.";
+  var NOTHING_RENDERED = "Nothing could be rendered. Run Check to see why.";
+  var noticeOf = (tracked) => {
+    const { job } = tracked;
+    const base = { path: null, progress: null, step: null, lines: [], details: [], fades: false };
+    if (tracked.lost) return { ...base, tone: "warning", title: "Export stopped", lines: [JOB_LOST_SENTENCE], actions: ["again", "dismiss"] };
+    if (tracked.silent && (job.state === "running" || job.state === "queued")) return { ...base, tone: "warning", title: job.progress.label || "Exporting", lines: [SERVICE_SILENT_SENTENCE], actions: ["recheck", "dismiss"] };
+    switch (job.state) {
+      case "queued":
+        return { ...base, tone: "info", title: "Export waiting", progress: 0, lines: ["Another export is running. This one starts when it finishes."], actions: ["cancel"] };
+      case "running": {
+        const { done, total } = job.progress;
+        const noun = STEP_NOUN[job.kind];
+        const step2 = noun !== void 0 && total > 0 ? `${noun} ${Math.min(total, done + 1)} of ${total}` : null;
+        return { ...base, tone: "info", title: tracked.cancelling ? "Cancelling the export" : RUNNING_TITLE[job.kind], step: tracked.cancelling ? null : step2, progress: total > 0 ? Math.min(1, done / total) : 0, actions: ["cancel"] };
+      }
+      case "cancelled":
+        return { ...base, tone: "info", title: "Export cancelled.", actions: ["dismiss"], fades: true };
+      case "failed": {
+        const sentence2 = job.error ?? "The export didn\u2019t finish. Try again.";
+        const nothing = sentence2 === NOTHING_RENDERED;
+        return { ...base, tone: "error", title: nothing ? "Nothing was saved" : "Export didn\u2019t finish", lines: [sentence2], actions: nothing ? ["run-check", "dismiss"] : ["again", "dismiss"] };
+      }
+      case "done": {
+        const result = job.result;
+        const failed = result?.failed ?? [];
+        const notes = result?.notes ?? [];
+        const noun = KIND_NOUN[job.kind];
+        const title2 = failed.length > 0 ? `Saved, ${plural(failed.length, noun)} couldn\u2019t be made` : "Export saved";
+        const clean = failed.length === 0 && notes.length === 0;
+        return {
+          ...base,
+          tone: failed.length > 0 ? "warning" : "success",
+          title: title2,
+          path: result?.path ?? null,
+          lines: notes,
+          details: failed.map((one) => `${one.screen} at ${one.viewport}: ${one.reason}`),
+          actions: result?.path ? ["show", "dismiss"] : ["dismiss"],
+          fades: clean
+        };
+      }
+    }
+  };
+  var progressAnnouncement = (previous, next) => {
+    if (next === null) return true;
+    if (previous === null) return true;
+    return Math.floor(previous * 4) !== Math.floor(next * 4);
+  };
+  var finishedToast = (job) => {
+    if (job.state === "done") {
+      const failed = job.result?.failed.length ?? 0;
+      const path = job.result?.path ?? null;
+      const lead = failed > 0 ? `Saved \u201C${job.title}\u201D, ${plural(failed, KIND_NOUN[job.kind])} couldn\u2019t be made.` : `Saved \u201C${job.title}\u201D.`;
+      return { kind: failed > 0 ? "info" : "success", message: path ? `${lead} ${path}` : lead, copy: path };
+    }
+    if (job.state === "failed") return { kind: "error", message: `Couldn\u2019t export \u201C${job.title}\u201D. ${job.error ?? ""}`.trim(), copy: null };
+    return null;
+  };
+  var BUSY_LINE = "An export of this design is already running.";
+
+  // src/ui/model/capture-model.ts
+  var CAPTURE_COPY = {
+    title: "Capture a web page",
+    lede: "Saves a picture of the page as a reference. Only the picture is kept, never the page itself.",
+    addressLabel: "Web address",
+    placeholder: "example.com or localhost:3000",
+    help: "Public pages, or a page on this computer such as your running app.",
+    sizeLabel: "Size",
+    sizeDefault: `One picture, ${CAPTURE_WIDTH} px wide`,
+    start: "Capture page",
+    checking: "Checking the address\u2026",
+    confirmLocal: "This is a page on this computer, like your running app. Capture it?",
+    confirmYes: "Capture it",
+    cancel: "Cancel",
+    close: "Close",
+    /** The service's own sentence (it names the address and why) goes under this. */
+    failedTitle: "That page wasn\u2019t captured",
+    stop: "Cancel capture",
+    retry: "Try again",
+    changeAddress: "Change address",
+    stopping: "Cancelling\u2026",
+    again: "Capture another",
+    empty: "Type the web address to capture.",
+    tooLong: `That address is too long. Web addresses here can be up to ${CAPTURE_URL_MAX} characters.`,
+    spaces: "A web address has no spaces.",
+    scheme: "Only web addresses (http or https) can be captured.",
+    notAnAddress: "That doesn\u2019t look like a web address.",
+    noService: "Design Chamber couldn\u2019t check the address. Try again.",
+    lost: "The capture stopped because Design Chamber restarted. Capture again.",
+    silent: "Design Chamber\u2019s service isn\u2019t answering, so the progress can\u2019t be shown. The capture may still finish.",
+    cancelled: "Capture cancelled. Nothing was added.",
+    emptyPage: "The page was empty, so nothing was captured.",
+    atLimit: "This design already has the most references it can hold. Remove one to capture a page.",
+    noBrowser: NO_BROWSER_REASON
+  };
+  var LOCAL_START = /^(localhost|127(?:\.\d{1,3}){3}|\[[0-9a-f:]+\])(?::\d{1,5})?(?:[/?#]|$)/i;
+  var HAS_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
+  var ODD_SCHEME = /^[a-z][a-z0-9+.-]*:(?!\d+(?:[/?#]|$))/i;
+  var normalizeAddress = (text) => {
+    const typed = text.trim();
+    if (typed === "") return { ok: false, message: CAPTURE_COPY.empty };
+    if (typed.length > CAPTURE_URL_MAX) return { ok: false, message: CAPTURE_COPY.tooLong };
+    if (/\s/.test(typed)) return { ok: false, message: CAPTURE_COPY.spaces };
+    let candidate = typed;
+    if (!HAS_SCHEME.test(typed)) {
+      if (ODD_SCHEME.test(typed) && !LOCAL_START.test(typed)) return { ok: false, message: CAPTURE_COPY.scheme };
+      candidate = `${LOCAL_START.test(typed) ? "http" : "https"}://${typed}`;
+    }
+    let parsed;
+    try {
+      parsed = new URL(candidate);
+    } catch {
+      return { ok: false, message: CAPTURE_COPY.notAnAddress };
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return { ok: false, message: CAPTURE_COPY.scheme };
+    if (parsed.hostname === "" || !parsed.hostname.includes(".") && !LOCAL_START.test(typed) && !parsed.hostname.startsWith("[")) return { ok: false, message: CAPTURE_COPY.notAnAddress };
+    return { ok: true, url: candidate };
+  };
+  var hostOf = (url) => {
+    try {
+      return clip(stripDisplayControls(oneLine(new URL(url).host)), 80);
+    } catch {
+      return clip(stripDisplayControls(oneLine(url)), 80);
+    }
+  };
+  var sizeOptions = (viewports) => {
+    if (viewports.length < 2) return null;
+    const shown = viewports.slice(0, CAPTURE_SIZES_MAX);
+    const names = shown.map((one) => `${clip(oneLine(one.label), 24)} ${one.width}`).join(", ");
+    const more = viewports.length > shown.length ? ` and ${viewports.length - shown.length} more` : "";
+    return [
+      { value: "default", label: CAPTURE_COPY.sizeDefault, hint: null },
+      { value: "design", label: `One for each size of this design`, hint: `${names}${more}` }
+    ];
+  };
+  var afterCheck = (answer) => {
+    if (answer.verdict === "ok") return { step: "go" };
+    if (answer.verdict === "confirm-local") return { step: "ask" };
+    return { step: "refuse", message: answer.message ?? CAPTURE_COPY.notAnAddress };
+  };
+  var captureOffReason = (input) => input.browser === false ? CAPTURE_COPY.noBrowser : input.atLimit ? CAPTURE_COPY.atLimit : null;
+  var captureLine = (tracked, address) => {
+    const { job } = tracked;
+    const host2 = hostOf(address);
+    if (tracked.lost) return { tone: "warning", title: "Capture stopped", body: CAPTURE_COPY.lost, progress: null, waiting: false, actions: ["retry", "again"] };
+    const running = job.state === "running" || job.state === "queued";
+    if (running && tracked.silent) return { tone: "warning", title: `Capturing ${host2}\u2026`, body: CAPTURE_COPY.silent, progress: null, waiting: false, actions: ["recheck"] };
+    switch (job.state) {
+      case "queued":
+        return { tone: "info", title: `Capturing ${host2}\u2026`, body: null, progress: 0, waiting: !tracked.cancelling, actions: ["cancel"] };
+      case "running": {
+        const { done, total } = job.progress;
+        return {
+          tone: "info",
+          title: tracked.cancelling ? CAPTURE_COPY.stopping : `Capturing ${host2}\u2026`,
+          body: total > 1 ? `Picture ${Math.min(total, done + 1)} of ${total}` : null,
+          progress: total > 0 ? Math.min(1, done / total) : null,
+          waiting: done === 0 && !tracked.cancelling,
+          actions: ["cancel"]
+        };
+      }
+      case "cancelled":
+        return { tone: "info", title: CAPTURE_COPY.cancelled, body: null, progress: null, waiting: false, actions: ["again"] };
+      case "failed":
+        return { tone: "error", title: CAPTURE_COPY.failedTitle, body: curlyApostrophes(job.error ?? "The capture didn\u2019t finish. Try again."), progress: null, waiting: false, actions: ["retry", "again"] };
+      case "done": {
+        const failed = job.result?.failed ?? [];
+        const notes = job.result?.notes ?? [];
+        const total = job.progress.total > 0 ? job.progress.total : 1;
+        const made = Math.max(1, total - failed.length);
+        const title2 = made === 1 ? `Captured ${host2}` : `Captured ${host2} in ${made} sizes`;
+        const lines = [...failed.map((one) => `${one.viewport}: ${one.reason}`), ...notes];
+        return { tone: failed.length > 0 ? "warning" : "success", title: title2, body: lines.length > 0 ? lines.join(" ") : "The picture is in References.", progress: null, waiting: false, actions: ["open", "again"] };
+      }
+    }
+  };
+
+  // src/ui/export/export-jobs.ts
+  var SILENT_AFTER = 3;
+  var SILENT_POLL_MS = 4e3;
+  var entries = /* @__PURE__ */ new Map();
+  var listeners = /* @__PURE__ */ new Map();
+  var active2 = (job) => job.state === "queued" || job.state === "running";
+  var notify = (slug) => {
+    for (const listener of [...listeners.get(slug) ?? []]) listener();
+  };
+  var watched = (slug) => (listeners.get(slug)?.size ?? 0) > 0;
+  var finish = (entry) => {
+    clearTimeout(entry.timer);
+    entry.timer = void 0;
+    if (watched(entry.job.slug)) return;
+    if (entry.seen || entry.job.kind === "handoff" || entry.job.kind === "capture") return;
+    const said = finishedToast(entry.job);
+    if (said === null) return;
+    entry.seen = true;
+    void host.toast(said.copy ? { kind: said.kind, message: said.message, copy: { text: said.copy }, dismiss: true } : { kind: said.kind, message: said.message, dismiss: said.kind === "error" });
+  };
+  var schedule = (entry, ms) => {
+    clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => void poll(entry.job.id), ms);
+  };
+  var poll = async (id) => {
+    const entry = entries.get(id);
+    if (!entry || !active2(entry.job) || entry.lost) return;
+    try {
+      const { job } = await client.call("GET /export-jobs/:jobId", { params: { jobId: id } });
+      entry.job = job;
+      entry.failures = 0;
+      entry.silent = false;
+    } catch (error) {
+      if (isServiceError(error, "not-found")) {
+        entry.lost = true;
+        notify(entry.job.slug);
+        finish(entry);
+        return;
+      }
+      entry.failures += 1;
+      entry.silent = entry.failures >= SILENT_AFTER;
+    }
+    notify(entry.job.slug);
+    if (active2(entry.job)) schedule(entry, entry.silent ? SILENT_POLL_MS : EXPORT_POLL_MS);
+    else finish(entry);
+  };
+  var track = (job, body) => {
+    const known2 = entries.get(job.id);
+    if (known2) {
+      known2.job = job;
+      return known2;
+    }
+    const entry = { job, lost: false, silent: false, cancelling: false, body, timer: void 0, failures: 0, seen: false };
+    entries.set(job.id, entry);
+    if (active2(job)) schedule(entry, EXPORT_POLL_MS);
+    return entry;
+  };
+  var currentJob = (slug) => {
+    const mine = [...entries.values()].filter((entry) => entry.job.slug === slug && entry.job.kind !== "handoff" && entry.job.kind !== "capture");
+    const running = mine.find((entry) => active2(entry.job) && !entry.lost);
+    if (running) return running;
+    const unseen = mine.filter((entry) => !entry.seen).sort((a, b) => b.job.started.localeCompare(a.job.started));
+    return unseen[0] ?? null;
+  };
+  var trackedJob = (id) => entries.get(id) ?? null;
+  var isBusy = (slug) => [...entries.values()].some((entry) => entry.job.slug === slug && entry.job.kind !== "capture" && active2(entry.job) && !entry.lost);
+  var bodyOf = (id) => entries.get(id)?.body ?? null;
+  var startExport = async (body) => {
+    const { job } = await client.call("POST /export-jobs", { body });
+    track(job, body);
+    notify(job.slug);
+    return job;
+  };
+  var cancelExport = async (id) => {
+    const entry = entries.get(id);
+    if (!entry || entry.cancelling || !active2(entry.job)) return;
+    entry.cancelling = true;
+    notify(entry.job.slug);
+    try {
+      await client.call("DELETE /export-jobs/:jobId", { params: { jobId: id } });
+      await poll(id);
+    } catch (error) {
+      entry.cancelling = false;
+      notify(entry.job.slug);
+      throw error;
+    }
+  };
+  var markSeen = (id) => {
+    const entry = entries.get(id);
+    if (!entry || active2(entry.job)) return;
+    entry.seen = true;
+  };
+  var recheck = (id) => {
+    const entry = entries.get(id);
+    if (!entry) return;
+    entry.failures = 0;
+    entry.silent = false;
+    notify(entry.job.slug);
+    void poll(id);
+  };
+  var watchExports = (slug, listener) => {
+    let set = listeners.get(slug);
+    if (!set) {
+      set = /* @__PURE__ */ new Set();
+      listeners.set(slug, set);
+    }
+    set.add(listener);
+    void client.call("GET /export-jobs").then(
+      ({ jobs }) => {
+        let changed = false;
+        for (const job of jobs) {
+          if (job.slug !== slug || entries.has(job.id)) continue;
+          track(job, null);
+          changed = true;
+        }
+        if (changed) notify(slug);
+      },
+      // The list is a convenience: the jobs this guest started are followed anyway.
+      () => void 0
+    );
+    return () => {
+      set?.delete(listener);
+    };
+  };
+
+  // src/ui/capture/capture-sheet.ts
+  var started = /* @__PURE__ */ new Map();
+  var captureStartedFor = (slug) => {
+    const known2 = started.get(slug);
+    const tracked = known2 ? trackedJob(known2.id) : null;
+    return known2 && tracked ? { ...known2, tracked } : null;
+  };
+  var mountCapture = (options) => {
+    const { slug } = options;
+    const scope = createScope();
+    let open = false;
+    let step2 = "form";
+    let address = "";
+    let sizes = "default";
+    let problem = null;
+    let jobId = null;
+    let checkToken = 0;
+    let disposed = false;
+    let reported = false;
+    const input = h("input", {
+      type: "url",
+      class: "oc-sdk oc-sdk-input dc-cap-input",
+      id: `dc-cap-${slug}`,
+      placeholder: CAPTURE_COPY.placeholder,
+      autocomplete: "off",
+      autocapitalize: "off",
+      spellcheck: false,
+      inputmode: "url",
+      "aria-describedby": `dc-cap-help-${slug} dc-cap-problem-${slug}`
+    });
+    const help = h("p", { class: "dc-cap-help", id: `dc-cap-help-${slug}` }, CAPTURE_COPY.help);
+    const problemEl = h("p", { class: "dc-form-error dc-cap-problem", id: `dc-cap-problem-${slug}`, role: "alert", hidden: true });
+    const sizesHost = h("fieldset", { class: "dc-export-field dc-cap-sizes", "data-look": "rows", hidden: true });
+    const state = h("div", { class: "dc-cap-state", "aria-live": "polite" });
+    const form = h("form", { class: "dc-cap-form", novalidate: true }, h("label", { class: "oc-sdk-field-label", for: `dc-cap-${slug}` }, CAPTURE_COPY.addressLabel), input, help, problemEl, sizesHost);
+    const lede = h("p", { class: "dc-cap-lede" }, CAPTURE_COPY.lede);
+    const go = btn({ label: CAPTURE_COPY.start, variant: "default", size: "sm", emphasis: "primary", onClick: () => void check() });
+    const close = btn({ label: CAPTURE_COPY.close, variant: "ghost", size: "sm", onClick: () => api.close() });
+    const actions = h("div", { class: "dc-cap-actions" }, close.el, go.el);
+    const el2 = h("section", { class: "dc-cap", hidden: true, "aria-label": CAPTURE_COPY.title }, h("h3", { class: "dc-cap-title" }, CAPTURE_COPY.title), lede, form, state, actions);
+    const sizeChoices = () => sizeOptions(options.viewports());
+    const paintSizes = () => {
+      const choices = sizeChoices();
+      sizesHost.hidden = choices === null || step2 !== "form";
+      if (choices === null) return;
+      if (!choices.some((choice) => choice.value === sizes)) sizes = "default";
+      const rows = choices.map((choice) => {
+        const id = `dc-cap-size-${slug}-${choice.value}`;
+        const radio = h("input", { type: "radio", class: "dc-export-radio", name: `dc-cap-size-${slug}`, id, value: choice.value, checked: choice.value === sizes });
+        radio.addEventListener("change", () => {
+          if (radio.checked) sizes = choice.value;
+        });
+        return h(
+          "label",
+          { class: "dc-export-option", for: id, "data-on": choice.value === sizes ? "true" : "false" },
+          radio,
+          h("span", { class: "dc-export-option-text" }, h("span", { class: "dc-export-option-label" }, choice.label), choice.hint ? h("span", { class: "dc-export-option-hint" }, choice.hint) : null)
+        );
+      });
+      replace(sizesHost, h("legend", { class: "oc-sdk-field-label" }, CAPTURE_COPY.sizeLabel), h("div", { class: "dc-export-options" }, ...rows));
+    };
+    const say = (text) => {
+      problem = text;
+      problemEl.textContent = text ?? "";
+      problemEl.hidden = text === null;
+      if (text === null) input.removeAttribute("aria-invalid");
+      else input.setAttribute("aria-invalid", "true");
+    };
+    const paintClose = () => {
+      const running = step2 === "job" && jobId !== null && ["queued", "running"].includes(trackedJob(jobId)?.job.state ?? "");
+      close.set({ label: running ? "Hide" : CAPTURE_COPY.close });
+    };
+    let jobDom = null;
+    const paintBar = (dom, line) => {
+      if (dom.bar === null || dom.fill === null) return;
+      dom.bar.dataset.indeterminate = line.waiting ? "true" : "false";
+      if (line.waiting) dom.bar.removeAttribute("aria-valuenow");
+      else dom.bar.setAttribute("aria-valuenow", String(Math.round((line.progress ?? 0) * 100)));
+      dom.fill.style.transform = line.waiting ? "" : `scaleX(${line.progress ?? 0})`;
+    };
+    const paintJob = () => {
+      const tracked = jobId === null ? null : trackedJob(jobId);
+      if (tracked === null) {
+        jobDom = null;
+        replace(state);
+        return;
+      }
+      const line = captureLine(tracked, address);
+      const finished = tracked.job.state === "done" || tracked.job.state === "failed" || tracked.job.state === "cancelled" || tracked.lost;
+      const showBar = line.progress !== null || line.waiting;
+      const key = JSON.stringify([jobId, tracked.job.state, tracked.lost, tracked.silent, line.tone, line.actions, showBar, line.body === null, finished ? [line.title, line.body] : null]);
+      if (jobDom === null || jobDom.key !== key || !state.contains(jobDom.title)) {
+        const hadFocus = state.contains(document.activeElement);
+        let cancel = null;
+        const buttons = line.actions.map((action2) => {
+          switch (action2) {
+            case "cancel":
+              cancel = btn({ label: CAPTURE_COPY.stop, variant: "outline", size: "xs", disabled: tracked.cancelling, onClick: () => void stop() });
+              return cancel.el;
+            case "recheck":
+              return btn({ label: "Check again", variant: "outline", size: "xs", onClick: () => recheck(tracked.job.id) }).el;
+            case "open":
+              return btn({ label: "Show references", variant: "outline", size: "xs", onClick: () => options.onShowList() }).el;
+            case "retry":
+              return btn({ label: CAPTURE_COPY.retry, variant: "outline", size: "xs", onClick: () => void retry() }).el;
+            case "again":
+              return btn({ label: tracked.job.state === "failed" || tracked.lost ? CAPTURE_COPY.changeAddress : CAPTURE_COPY.again, variant: "ghost", size: "xs", onClick: () => again() }).el;
+          }
+        });
+        const wrap = h("div", { class: "dc-banner" }, ...bannerWithActions(line.tone === "info" ? "info" : line.tone, line.title, line.body === null ? [] : [line.body], buttons));
+        const fill = showBar ? h("span") : null;
+        const bar = fill === null ? null : h("div", { class: "dc-refs-bar", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": "Capture progress" }, fill);
+        replace(state, h("div", { class: "dc-refs-job" }, wrap, bar));
+        jobDom = { key, title: wrap.querySelector(".oc-sdk-banner-title"), body: wrap.querySelector(".oc-sdk-banner-body"), bar, fill, cancel };
+        if (hadFocus) buttons.find((node) => !(node instanceof HTMLButtonElement && node.disabled))?.focus({ preventScroll: true });
+      } else {
+        const { title: title2, body, cancel } = jobDom;
+        if (title2 && title2.textContent !== line.title) title2.textContent = line.title;
+        if (body && line.body !== null && body.textContent !== line.body) body.textContent = line.body;
+        cancel?.set({ label: CAPTURE_COPY.stop, disabled: tracked.cancelling });
+      }
+      paintBar(jobDom, line);
+      paintClose();
+      if (finished && tracked.job.state === "done") {
+        markSeen(tracked.job.id);
+      }
+    };
+    const paint = () => {
+      form.hidden = step2 === "job";
+      lede.hidden = step2 === "job";
+      go.el.hidden = step2 === "job";
+      go.set({ label: step2 === "ask" ? CAPTURE_COPY.confirmYes : CAPTURE_COPY.start, loading: step2 === "checking", disabled: false });
+      input.disabled = step2 === "checking" || step2 === "ask";
+      paintSizes();
+      if (step2 === "ask") {
+        const cancel = btn({ label: CAPTURE_COPY.cancel, variant: "ghost", size: "xs", onClick: () => leaveAsk() });
+        replace(state, h("div", { class: "dc-banner" }, ...bannerWithActions("warning", CAPTURE_COPY.confirmLocal, [], [cancel.el])));
+      } else if (step2 === "checking") {
+        replace(state, h("p", { class: "dc-cap-checking", role: "status" }, CAPTURE_COPY.checking));
+      } else if (step2 === "job") paintJob();
+      else replace(state);
+      if (step2 !== "job") jobDom = null;
+      paintClose();
+      options.onChange();
+    };
+    const leaveAsk = () => {
+      step2 = "form";
+      paint();
+      input.focus();
+    };
+    const again = () => {
+      jobId = null;
+      step2 = "form";
+      say(null);
+      paint();
+      input.focus();
+      input.select();
+    };
+    let pending = null;
+    let lastStart = null;
+    const retry = async () => {
+      if (lastStart === null) {
+        again();
+        return;
+      }
+      await begin(lastStart.url, lastStart.allowLoopback);
+    };
+    const begin = async (url, allowLoopback) => {
+      step2 = "checking";
+      paint();
+      try {
+        const job = await startExport({ kind: "capture", slug, options: { url, allowLoopback, sizes } });
+        if (disposed) return;
+        lastStart = { url, allowLoopback };
+        reported = false;
+        jobId = job.id;
+        started.set(slug, { id: job.id, address: url, allowLoopback });
+        step2 = "job";
+        say(null);
+        paint();
+      } catch (error) {
+        if (disposed) return;
+        step2 = "form";
+        say(`Couldn\u2019t start the capture. ${errorText2(toServiceError(error))}`);
+        paint();
+        input.focus();
+      }
+    };
+    const check = async () => {
+      if (step2 === "checking" || step2 === "job") return;
+      if (step2 === "ask" && pending !== null) {
+        await begin(pending, true);
+        return;
+      }
+      address = input.value;
+      const normal = normalizeAddress(address);
+      if (!normal.ok) {
+        say(normal.message);
+        input.focus();
+        return;
+      }
+      say(null);
+      checkToken += 1;
+      const mine = checkToken;
+      step2 = "checking";
+      paint();
+      try {
+        const answer = await client.call("POST /capture-check", { body: { url: normal.url } });
+        if (disposed || mine !== checkToken) return;
+        const next = afterCheck(answer);
+        if (next.step === "refuse") {
+          step2 = "form";
+          say(next.message);
+          paint();
+          input.focus();
+          return;
+        }
+        address = answer.url;
+        pending = answer.url;
+        if (next.step === "ask") {
+          step2 = "ask";
+          paint();
+          go.el.focus();
+          return;
+        }
+        await begin(answer.url, false);
+      } catch (error) {
+        if (disposed || mine !== checkToken) return;
+        step2 = "form";
+        say(`${CAPTURE_COPY.noService} ${errorText2(toServiceError(error))}`);
+        paint();
+        input.focus();
+      }
+    };
+    const stop = async () => {
+      if (jobId === null) return;
+      try {
+        await cancelExport(jobId);
+      } catch (error) {
+        say(`Couldn\u2019t cancel. ${errorText2(toServiceError(error))}`);
+      }
+    };
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void check();
+    });
+    input.addEventListener("input", () => {
+      if (problem !== null) say(null);
+    });
+    scope.add(
+      watchExports(slug, () => {
+        if (disposed || jobId === null) return;
+        const tracked = trackedJob(jobId);
+        if (tracked === null) return;
+        if (step2 === "job") paintJob();
+        if (tracked.job.state === "done" && !reported) {
+          reported = true;
+          options.onAdded(tracked.job.started, tracked.job.result?.path ?? null);
+        }
+        options.onChange();
+      })
+    );
+    scope.add(() => {
+      disposed = true;
+    });
+    const api = {
+      el: el2,
+      open: () => {
+        open = true;
+        el2.hidden = false;
+        const running = captureStartedFor(slug);
+        if (running !== null && jobId === null) {
+          jobId = running.id;
+          address = running.address;
+          input.value = running.address;
+          lastStart = { url: running.address, allowLoopback: running.allowLoopback };
+          step2 = "job";
+          reported = running.tracked.job.state === "done";
+        }
+        paint();
+        if (step2 === "form") input.focus();
+      },
+      close: () => {
+        open = false;
+        el2.hidden = true;
+        options.onChange();
+      },
+      isOpen: () => open,
+      busy: () => {
+        const tracked = jobId === null ? null : trackedJob(jobId);
+        return tracked !== null && (tracked.job.state === "running" || tracked.job.state === "queued") && !tracked.lost;
+      },
+      dispose: scope.dispose
+    };
+    return api;
+  };
+
+  // src/shared/agent/mention.ts
+  var MENTION_LINK_HOST = "design-chamber.invalid";
+  var mentionUrlOf = (slug) => `https://${MENTION_LINK_HOST}/${slug}`;
+
+  // src/ui/model/attach-model.ts
+  var ATTACH_COPY = {
+    title: "Add a design reference",
+    intro: "Pictures, PDFs and notes go in the design\u2019s references folder. The agent reads them before its next change.",
+    designLabel: "Design",
+    filesLabel: "Files",
+    noteLabel: "Note (optional)",
+    noteHelp: "Added to every file here, so the agent knows what you want from them.",
+    notePlaceholder: "For example: match the header on this one",
+    dropTitle: "Drop files here",
+    dropOr: "or",
+    choose: "Choose files\u2026",
+    chooseMore: "Add more files\u2026",
+    dropHelp: "Pictures up to 10 MB. PDF, Markdown and text up to 20 MB. You can also paste a picture.",
+    dropOver: "Drop to add these files",
+    searchPlaceholder: "Search your designs",
+    searchLabel: "Search designs",
+    change: "Change",
+    cancel: "Cancel",
+    stop: "Stop adding",
+    close: "Close",
+    done: "Done",
+    addMore: "Add more files",
+    tryAgain: "Try again",
+    loadingDesigns: "Reading your designs",
+    noDesignsTitle: "No designs to add to yet",
+    noDesignsBody: "References live inside a design. Ask the agent for one with /design or /page, then come back to add files to it.",
+    noMatch: (query) => `No design matches \u201C${clip(oneLine(query), 40)}\u201D.`,
+    clearSearch: "Clear search",
+    limitReached: `This design already has ${REFERENCES_FILES_MAX} references. Remove one in its References drawer to add more.`,
+    thisChat: "This chat",
+    designGone: "That design is no longer in your Designs folder. Pick another one.",
+    openDesign: "Open the design",
+    remove: (name) => `Remove ${name} from the list`,
+    noRailBody: "This window has no side panel to show it in.",
+    couldntOpenTitle: "Design Chamber couldn\u2019t open this",
+    referencesTitle: (title2) => `References for ${clip(oneLine(title2), 60)}`,
+    referencesLede: "These are the files you added from the + menu. The agent reads them before its next change.",
+    noReferencesNow: "This design has no references now. They may have been removed since you added them.",
+    noteHeard: "Notes and sizes can\u2019t be read right now, so these are the names from when you added them.",
+    pasteName: "pasted"
+  };
+  var formatBytes = (bytes, locale) => {
+    if (bytes < 1024) return `${bytes} B`;
+    const number = (value, digits) => new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value);
+    if (bytes < 1024 * 1024) return `${number(bytes / 1024, 0)} KB`;
+    return `${number(bytes / (1024 * 1024), 1)} MB`;
+  };
+  var filesPhrase = (count) => `${count} ${count === 1 ? "file" : "files"}`;
+  var TYPE_OF_EXTENSION = {
+    png: "png",
+    jpg: "jpeg",
+    jpeg: "jpeg",
+    webp: "webp",
+    gif: "gif",
+    svg: "svg",
+    pdf: "pdf",
+    md: "md",
+    txt: "txt"
+  };
+  var PICTURES = /* @__PURE__ */ new Set(["png", "jpeg", "webp", "gif", "svg"]);
+  var DECK_EXTENSIONS = /* @__PURE__ */ new Set(["pptx", "ppt", "key"]);
+  var DECK_SENTENCE = "Save the deck as PDF first, then add it.";
+  var shownName = (name) => {
+    const base = name.split(/[\\/]/).at(-1) ?? "";
+    const flat = stripDisplayControls(oneLine(base));
+    return clip(flat === "" ? "file" : flat, 80);
+  };
+  var extensionOf = (name) => {
+    const base = name.split(/[\\/]/).at(-1) ?? "";
+    const dot = base.lastIndexOf(".");
+    return dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
+  };
+  var checkAttachFile = (name, bytes) => {
+    const extension = extensionOf(name);
+    if (DECK_EXTENSIONS.has(extension)) return { ok: false, reason: DECK_SENTENCE };
+    const type = TYPE_OF_EXTENSION[extension];
+    if (type === void 0) return { ok: false, reason: "Not a picture, PDF or text file, so it wasn\u2019t added." };
+    const picture = PICTURES.has(type);
+    if (bytes > (picture ? REFERENCE_PICTURE_BYTES_MAX : REFERENCE_DOCUMENT_BYTES_MAX)) {
+      return { ok: false, reason: `Too large. ${picture ? "Pictures can be up to 10 MB." : "PDF and text files can be up to 20 MB."}` };
+    }
+    return { ok: true, type };
+  };
+  var TWO = (n) => String(n).padStart(2, "0");
+  var EXTENSION_OF_MIME = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
+  var pastedName = (mime, at) => {
+    const extension = EXTENSION_OF_MIME[mime.toLowerCase()];
+    if (extension === void 0) return null;
+    return `${ATTACH_COPY.pasteName}-${at.getFullYear()}${TWO(at.getMonth() + 1)}${TWO(at.getDate())}-${TWO(at.getHours())}${TWO(at.getMinutes())}${TWO(at.getSeconds())}.${extension}`;
+  };
+  var queuedFile = (id, name, bytes) => {
+    const verdict = checkAttachFile(name, bytes);
+    return { id, name, bytes, state: verdict.ok ? "queued" : "refused", reason: verdict.ok ? null : verdict.reason, added: null };
+  };
+  var overCapacity = (files, held) => {
+    const over = /* @__PURE__ */ new Map();
+    let count = held.count;
+    let bytes = held.bytes;
+    for (const file of files) {
+      if (file.state !== "queued" && file.state !== "failed") continue;
+      if (count >= REFERENCES_FILES_MAX) over.set(file.id, `This design can hold ${REFERENCES_FILES_MAX} references. Remove a file from the list to add this one.`);
+      else if (bytes + file.bytes > REFERENCES_BYTES_MAX) over.set(file.id, "This would take the design\u2019s references over 100 MB.");
+      else {
+        count += 1;
+        bytes += file.bytes;
+      }
+    }
+    return over;
+  };
+  var toAdd = (files, over = /* @__PURE__ */ new Map()) => files.filter((file) => (file.state === "queued" || file.state === "failed") && !over.has(file.id));
+
+  // src/ui/model/references-model.ts
+  var REFS_COPY = {
+    title: "References",
+    lede: "Files the agent reads before its next change. They stay with this design and are never exported.",
+    emptyTitle: "No references yet",
+    emptyBody: "Drop screenshots, logos or a PDF here, and the agent reads them before its next change.",
+    addFiles: "Add files\u2026",
+    capture: "Capture a web page\u2026",
+    tell: "Tell the agent",
+    tellHint: "Written in the message box. Press Send when you are ready. Nothing has been sent yet.",
+    tellNone: "There is nothing to tell the agent about yet. Add a file first.",
+    remove: "Remove",
+    undo: "Undo",
+    loading: "Reading the references",
+    couldntRead: "Couldn\u2019t read the references",
+    tryAgain: "Try again",
+    gone: "This design isn\u2019t there any more.",
+    goneBody: "Its folder was moved or deleted. Pick another design from the list.",
+    cantPreview: "No preview",
+    noteLabel: "Note",
+    notePlaceholder: "What should the agent take from this?",
+    noteSaved: "Saved",
+    noteSaving: "Saving\u2026",
+    noteFailed: "Couldn\u2019t save the note. Your words are still here.",
+    dropTitle: (design) => `Drop to add as references to ${clip(oneLine(design), 60)}`,
+    dropHelp: "Pictures up to 10 MB. PDF, Markdown and text up to 20 MB.",
+    dropWhilePresenting: "Leave Present to add references.",
+    openDrawer: "Open references",
+    more: (n) => `and ${n} more in the folder`
+  };
+  var referencesLabel = (count) => count > 0 ? `${REFS_COPY.title} \xB7 ${count}` : REFS_COPY.title;
+  var referencesIconLabel = (count) => count === 0 ? REFS_COPY.title : `${REFS_COPY.title}, ${filesPhrase(count)}`;
+  var usedLine = (count, more, bytes, locale) => {
+    const total = count + more;
+    if (total === 0) return "";
+    return `${total} of ${REFERENCES_FILES_MAX} files, ${formatBytes(bytes, locale)} of ${formatBytes(REFERENCES_BYTES_MAX, locale)}`;
+  };
+  var TYPE_LABELS = { png: "PNG", jpeg: "JPEG", webp: "WebP", gif: "GIF", svg: "SVG", pdf: "PDF", md: "Markdown", txt: "Text" };
+  var typeLabel = (type) => TYPE_LABELS[type];
+  var PICTURES2 = /* @__PURE__ */ new Set(["png", "jpeg", "webp", "gif", "svg"]);
+  var isPictureType = (type) => PICTURES2.has(type);
+  var sourceLabel = (url) => {
+    try {
+      const parsed = new URL(url);
+      const path = parsed.pathname === "/" ? "" : parsed.pathname;
+      return clip(stripDisplayControls(oneLine(`${parsed.host}${path}`)), 80);
+    } catch {
+      return clip(stripDisplayControls(oneLine(url)), 80);
+    }
+  };
+  var rowMeta = (reference, locale) => {
+    const base = `${typeLabel(reference.type)} \xB7 ${formatBytes(reference.bytes, locale)}`;
+    return reference.source === null ? base : `${base} \xB7 captured from ${sourceLabel(reference.source.url)}, ${reference.source.width} px wide`;
+  };
+  var newestFirst = (references) => [...references].sort((a, b) => {
+    const at = Date.parse(b.added) - Date.parse(a.added);
+    return Number.isNaN(at) || at === 0 ? a.name.localeCompare(b.name) : at;
+  });
+  var rowName = (reference) => shownName(reference.name);
+  var noteToSend = (text) => text.trim().slice(0, REFERENCE_NOTE_MAX);
+  var noteCounter = (text) => {
+    const left = REFERENCE_NOTE_MAX - text.length;
+    return left <= 100 ? { text: `${text.length} of ${REFERENCE_NOTE_MAX}`, near: left <= 50 } : { text: "", near: false };
+  };
+  var noteChanged = (typed, saved) => noteToSend(typed) !== saved.trim();
+  var capturedSince = (references, since) => references.filter((reference) => reference.source !== null && reference.source.capturedAt >= since).map((reference) => reference.name);
+  var TELL_NAMES_MAX = 6;
+  var TELL_NOTE_MAX = 160;
+  var TELL_TOTAL_MAX = 1200;
+  var tellAgentText = (references, recent) => {
+    if (references.length === 0) return null;
+    const fresh = newestFirst(references).filter((reference) => recent.has(reference.name));
+    const picked = (fresh.length > 0 ? fresh : newestFirst(references).slice(0, 3)).slice().reverse();
+    const shown = picked.slice(0, TELL_NAMES_MAX);
+    const rest = picked.length - shown.length;
+    const named = shown.map((reference) => {
+      const note = clip(stripDisplayControls(oneLine(reference.note)), TELL_NOTE_MAX).replace(/\.+$/, "");
+      return note === "" ? rowName(reference) : `${rowName(reference)} (${note})`;
+    });
+    const single = picked.length === 1;
+    const closing = single ? " Read it before your next change." : " Read them before your next change.";
+    const opening = single ? "I added a reference, " : `I added ${picked.length} references: `;
+    const body = `${opening}${named.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}.`;
+    return `${clip(body, TELL_TOTAL_MAX - closing.length)}${closing}`;
+  };
+  var dragHasFiles = (types) => (types ?? []).includes("Files");
+  var EMPTY_DROP = "Nothing was added. Drop files, not folders.";
+  var DROP_LAYER_IDLE_MS = 700;
+  var DROP_LAYER_FIRST_MS = 1e3;
+  var DROP_LAYER_COOLDOWN_MS = 5e3;
+  var ADD_BATCH_MAX = 100;
+  var planAdd = (input, held) => {
+    const batch = input.slice(0, ADD_BATCH_MAX);
+    let files = batch.map((file, index) => queuedFile(`f${index + 1}`, file.name, file.bytes));
+    const over = overCapacity(files, held);
+    files = files.map((file) => over.has(file.id) ? { ...file, state: "refused", reason: over.get(file.id) ?? null } : file);
+    return { files, queue: toAdd(files), refused: files.filter((file) => file.state === "refused"), clipped: Math.max(0, input.length - batch.length) };
+  };
+  var pastedPictures = (files) => files.filter((file) => file.type.toLowerCase().startsWith("image/"));
+  var addNotice = (result) => {
+    const bad = [...result.refused, ...result.failed];
+    const lines = bad.slice(0, 4).map((one) => curlyApostrophes(one.name === "" || one.reason.includes(one.name) ? one.reason : `${one.name}: ${one.reason}`));
+    if (bad.length > 4) lines.push(`and ${bad.length - 4} more didn\u2019t go in.`);
+    if (result.clipped > 0) lines.push(`Only the first ${ADD_BATCH_MAX} files were taken. Add the rest in a second go.`);
+    if (result.added.length === 0) return { tone: "error", title: result.stopped ? "Stopped before anything was added" : "Nothing was added", lines };
+    const noun = result.added.length === 1 ? "reference" : "references";
+    const missed = bad.length === 0 ? "" : `. ${bad.length === 1 ? "1 file wasn\u2019t" : `${bad.length} files weren\u2019t`} added:`;
+    return { tone: lines.length > 0 ? "warning" : "success", title: `Added ${result.added.length} ${noun}${missed}`, lines };
+  };
+  var addingLine = (done, total) => `Adding ${Math.min(total, done + 1)} of ${total}\u2026`;
+  var UNDO_GONE = "That can\u2019t be undone any more.";
+  var addOffReason = (count, more) => count + more >= REFERENCES_FILES_MAX ? `This design already has ${REFERENCES_FILES_MAX} references. Remove one to add another.` : null;
+  var heldOf = (count, more, bytes) => ({ count: count + more, bytes });
+
+  // src/ui/references/references-drawer.ts
+  var ACCEPT = ".png,.jpg,.jpeg,.webp,.gif,.svg,.pdf,.md,.markdown,.txt,image/*,application/pdf,text/plain,text/markdown";
+  var mountReferencesDrawer = (options) => {
+    const { controller, locale } = options;
+    const scope = createScope();
+    const picker = h("input", { type: "file", multiple: true, accept: ACCEPT, hidden: true, tabindex: "-1", "aria-hidden": "true" });
+    const lede = h("p", { class: "dc-refs-lede" }, REFS_COPY.lede);
+    const used = h("p", { class: "dc-refs-used", role: "status" });
+    const addButton = btn({ label: REFS_COPY.addFiles, variant: "default", size: "sm", icon: "plus", emphasis: "primary", onClick: () => picker.click() });
+    const captureButton = btn({
+      label: REFS_COPY.capture,
+      variant: "outline",
+      size: "sm",
+      icon: "link",
+      onClick: () => {
+        if (options.capture?.isOpen()) options.capture.close();
+        else options.capture?.open();
+      }
+    });
+    const reason = h("p", { class: "dc-refs-reason", role: "status" });
+    const actions = h("div", { class: "dc-refs-actions" }, addButton.el, options.capture ? captureButton.el : null);
+    const status = h("div", { class: "dc-refs-status", "aria-live": "polite" });
+    const list = h("div", { class: "dc-refs-list", tabindex: "-1", "data-focus-key": "list" });
+    const el2 = h("div", { class: "dc-refs" }, picker, h("div", { class: "dc-refs-head" }, lede, used, actions, reason), options.capture?.el ?? null, status, list);
+    const tellButton = btn({ label: REFS_COPY.tell, variant: "outline", size: "sm", icon: "chat", onClick: () => tell() });
+    const tellHint = h("span", { class: "dc-refs-tell-hint", role: "status" });
+    const foot = h("div", { class: "dc-refs-foot" }, tellHint, tellButton.el);
+    const drafts3 = /* @__PURE__ */ new Map();
+    const hints = /* @__PURE__ */ new Map();
+    let afterUndo = null;
+    const tell = () => {
+      const load = controller.state().load;
+      const references = load.kind === "ready" ? load.references : load.kind === "error" ? load.previous?.references ?? [] : [];
+      const text = tellAgentText(references, controller.recent());
+      if (text === null) {
+        tellHint.textContent = REFS_COPY.tellNone;
+        tellHint.dataset.tone = "warning";
+        return;
+      }
+      const ok = options.onTell(text);
+      tellHint.textContent = ok ? REFS_COPY.tellHint : "There is no message box to write in. Open the design on its own first.";
+      tellHint.dataset.tone = ok ? "info" : "warning";
+    };
+    const onPicked = () => {
+      const files = [...picker.files ?? []];
+      picker.value = "";
+      if (files.length > 0) void controller.add(files);
+    };
+    picker.addEventListener("change", onPicked);
+    const thumb = (reference) => {
+      const box = h("span", { class: "dc-ref-thumb", "aria-hidden": "true" }, icon2(isPictureType(reference.type) ? "image" : "document", 18));
+      if (isPictureType(reference.type) || reference.type === "pdf") {
+        void controller.preview(reference).then((answer) => {
+          if (answer.dataUrl === null) return;
+          const img = h("img", { src: answer.dataUrl, alt: "", draggable: false, loading: "lazy" });
+          box.replaceChildren(img);
+          box.dataset.loaded = "true";
+        });
+      }
+      return box;
+    };
+    const showHint = (name, text, tone2) => {
+      hints.set(name, { text, tone: tone2 });
+      const live2 = list.querySelector(`.dc-ref[data-name="${CSS.escape(name)}"] .dc-ref-note-hint`);
+      if (live2) {
+        live2.textContent = text;
+        live2.dataset.tone = tone2;
+      }
+    };
+    const saveNote = async (reference, area) => {
+      if (!noteChanged(area.value, reference.note)) {
+        drafts3.delete(reference.name);
+        return;
+      }
+      showHint(reference.name, REFS_COPY.noteSaving, "info");
+      const sent = area.value;
+      const outcome = await controller.saveNote(reference.name, sent);
+      if (outcome.ok) {
+        if (drafts3.get(reference.name) === sent) drafts3.delete(reference.name);
+        showHint(reference.name, REFS_COPY.noteSaved, "success");
+      } else {
+        showHint(reference.name, `${REFS_COPY.noteFailed} ${outcome.message}`, "error");
+      }
+    };
+    const row2 = (reference) => {
+      const nameId = `dc-ref-${Math.abs(hash(reference.name))}`;
+      const noteId = `${nameId}-note`;
+      const hint = h("span", { class: "dc-ref-note-hint", role: "status", "aria-live": "polite" });
+      const counter = h("span", { class: "dc-ref-counter", "aria-hidden": "true" });
+      const area = h("textarea", {
+        class: "oc-sdk oc-sdk-input dc-ref-note",
+        id: noteId,
+        rows: 1,
+        maxlength: REFERENCE_NOTE_MAX,
+        placeholder: REFS_COPY.notePlaceholder,
+        "aria-label": `Note for ${rowName(reference)}`,
+        "data-focus-key": "note",
+        spellcheck: true
+      });
+      area.value = drafts3.get(reference.name) ?? reference.note;
+      const fit = () => {
+        area.style.height = "auto";
+        area.style.height = `${Math.min(area.scrollHeight, 140)}px`;
+      };
+      const paintCounter = () => {
+        const c = noteCounter(area.value);
+        counter.textContent = c.text;
+        counter.dataset.near = c.near ? "true" : "false";
+      };
+      area.addEventListener("input", () => {
+        drafts3.set(reference.name, area.value);
+        hints.delete(reference.name);
+        hint.textContent = "";
+        fit();
+        paintCounter();
+      });
+      area.addEventListener("blur", () => void saveNote(reference, area));
+      area.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && drafts3.has(reference.name)) {
+          event.preventDefault();
+          event.stopPropagation();
+          drafts3.delete(reference.name);
+          area.value = reference.note;
+          fit();
+          paintCounter();
+        }
+      });
+      const said = hints.get(reference.name);
+      if (said !== void 0) {
+        hint.textContent = said.text;
+        hint.dataset.tone = said.tone;
+      }
+      queueMicrotask(() => {
+        fit();
+        paintCounter();
+      });
+      const remove2 = iconBtn({ icon: "trash", label: `Remove ${rowName(reference)}`, size: "sm", onClick: () => void controller.remove(reference.name) });
+      remove2.classList.add("dc-ref-remove");
+      remove2.dataset.focusKey = "remove";
+      const sourceTitle = reference.source?.url;
+      return h(
+        "li",
+        { class: "dc-ref", "data-name": reference.name },
+        thumb(reference),
+        h(
+          "div",
+          { class: "dc-ref-main" },
+          h("div", { class: "dc-ref-line" }, h("span", { class: "dc-ref-name", id: nameId, title: reference.path, tabindex: "-1", "data-focus-key": "name" }, rowName(reference)), remove2),
+          h("span", { class: "dc-ref-meta", title: sourceTitle }, rowMeta(reference, locale)),
+          area,
+          h("div", { class: "dc-ref-foot" }, hint, counter)
+        )
+      );
+    };
+    const skeleton = () => h("div", { class: "dc-refs-skel", role: "status", "aria-label": REFS_COPY.loading }, ...[0, 1, 2].map(() => h("div", { class: "dc-refs-skel-row" }, h("span", { class: "dc-refs-skel-thumb" }), h("span", { class: "dc-refs-skel-lines" }, h("span"), h("span")))));
+    let runGroup = null;
+    const adding = (state) => {
+      const run = state.adding;
+      if (run === null) {
+        runGroup = null;
+        return null;
+      }
+      const done = run.files.filter((file) => file.state === "added").length;
+      if (runGroup === null) {
+        const stop = btn({ label: "Stop", variant: "outline", size: "xs", onClick: () => controller.stop() });
+        stop.el.dataset.focusKey = "stop";
+        const line = h("span", { class: "dc-refs-adding-line" });
+        const fill = h("span");
+        const bar = h("div", { class: "dc-refs-bar", role: "progressbar", "aria-valuemin": 0, "aria-label": "Files added" }, fill);
+        const group3 = h("div", { class: "dc-refs-adding", role: "group", "aria-label": "Adding files", tabindex: "-1", "data-focus-key": "adding" }, h("div", { class: "dc-refs-adding-head" }, line, stop.el), bar);
+        runGroup = { el: group3, line, bar, fill, stop };
+      }
+      const group2 = runGroup;
+      group2.line.textContent = addingLine(done, run.of);
+      group2.bar.setAttribute("aria-valuemax", String(run.of));
+      group2.bar.setAttribute("aria-valuenow", String(done));
+      group2.fill.style.transform = `scaleX(${run.of === 0 ? 0 : Math.min(1, done / run.of)})`;
+      group2.stop.set({ label: run.stopping ? "Stopping\u2026" : "Stop", disabled: run.stopping });
+      return group2.el;
+    };
+    const paintStatus = (state) => {
+      const nodes = [adding(state)];
+      if (state.result !== null && state.adding === null) {
+        const result = state.result;
+        const dismiss = btn({ label: "Dismiss", variant: "ghost", size: "xs", onClick: () => controller.dismissResult() });
+        dismiss.el.dataset.focusKey = "dismiss-result";
+        nodes.push(
+          h(
+            "div",
+            { class: "dc-banner" },
+            ...bannerWithActions(result.notice.tone, result.notice.title, result.notice.lines.length > 0 ? [h("ul", { class: "dc-refs-lines" }, ...result.notice.lines.map((line) => h("li", null, line)))] : [], [dismiss.el])
+          )
+        );
+      }
+      if (state.undo !== null) {
+        const removed = state.undo.name;
+        const undo = btn({
+          label: REFS_COPY.undo,
+          variant: "outline",
+          size: "xs",
+          onClick: () => {
+            afterUndo = removed;
+            void controller.undo();
+          }
+        });
+        undo.el.dataset.focusKey = "undo";
+        nodes.push(h("div", { class: "dc-banner" }, ...bannerWithActions("info", `Removed ${shownName(state.undo.name)}.`, [], [undo.el])));
+      }
+      if (state.problem !== null) {
+        const dismiss = btn({ label: "Dismiss", variant: "ghost", size: "xs", onClick: () => controller.dismissProblem() });
+        dismiss.el.dataset.focusKey = "dismiss-problem";
+        nodes.push(h("div", { class: "dc-banner" }, ...bannerWithActions("error", state.problem, [], [dismiss.el])));
+      }
+      const same = nodes.length === status.children.length && nodes.every((node, index) => node === status.children[index]);
+      if (!same) replace(status, ...nodes);
+    };
+    const paintList = (state) => {
+      const load = state.load;
+      if (load.kind === "loading") {
+        replace(list, skeleton());
+        return;
+      }
+      if (load.kind === "gone") {
+        replace(list, banner({ tone: "warning", title: REFS_COPY.gone, body: REFS_COPY.goneBody }));
+        return;
+      }
+      const ready = load.kind === "ready" ? load : load.previous;
+      const blocks = [];
+      if (load.kind === "error") {
+        const retry = btn({ label: REFS_COPY.tryAgain, variant: "outline", size: "sm", onClick: () => void controller.refresh() });
+        retry.el.dataset.focusKey = "retry";
+        blocks.push(h("div", { class: "dc-banner" }, ...bannerWithActions("error", REFS_COPY.couldntRead, [load.message, ready ? " The list below is what was here a moment ago." : ""], [retry.el])));
+      }
+      if (ready === null) {
+        replace(list, ...blocks);
+        return;
+      }
+      if (ready.references.length === 0) {
+        blocks.push(
+          h(
+            "div",
+            { class: "dc-refs-empty" },
+            h("span", { class: "dc-refs-empty-icon", "aria-hidden": "true" }, icon2("image", 22)),
+            h("p", { class: "dc-refs-empty-title" }, REFS_COPY.emptyTitle),
+            h("p", { class: "dc-refs-empty-body" }, REFS_COPY.emptyBody)
+          )
+        );
+      } else {
+        const items = newestFirst(ready.references).map(row2);
+        blocks.push(h("ul", { class: "dc-refs-ul", "aria-label": referencesLabel(ready.references.length + ready.more) }, ...items));
+        if (ready.more > 0) blocks.push(h("p", { class: "dc-refs-more" }, REFS_COPY.more(ready.more)));
+      }
+      replace(list, ...blocks);
+    };
+    const paintHead = (state) => {
+      const ready = state.load.kind === "ready" ? state.load : state.load.kind === "error" ? state.load.previous : null;
+      used.textContent = ready ? usedLine(ready.references.length, ready.more, ready.bytes, locale) : "";
+      const busy = state.adding !== null;
+      const limit = ready ? addOffReason(ready.references.length, ready.more) : null;
+      const off = state.load.kind === "gone" ? REFS_COPY.gone : options.addOff() ?? limit;
+      addButton.set({ disabled: busy || off !== null });
+      const captureWhy = off ?? options.captureOff();
+      captureButton.set({ disabled: captureWhy !== null, pressed: options.capture?.isOpen() ?? false });
+      const why = off ?? (options.capture ? options.captureOff() : null);
+      reason.textContent = why ?? "";
+      reason.hidden = why === null;
+      const nothing = ready === null || ready.references.length === 0;
+      tellButton.set({ disabled: nothing });
+      if (nothing && tellHint.textContent === "") {
+        tellHint.textContent = REFS_COPY.tellNone;
+        tellHint.dataset.tone = "info";
+      } else if (!nothing && tellHint.textContent === REFS_COPY.tellNone) tellHint.textContent = "";
+    };
+    const spotOf = (node) => {
+      const keyed = node.closest("[data-focus-key]");
+      if (keyed === null || !el2.contains(keyed)) return null;
+      return { row: keyed.closest(".dc-ref")?.dataset.name ?? null, part: keyed.dataset.focusKey ?? "" };
+    };
+    const find = (spot) => spot.row === null ? el2.querySelector(`[data-focus-key="${spot.part}"]`) : list.querySelector(`.dc-ref[data-name="${CSS.escape(spot.row)}"] [data-focus-key="${spot.part}"]`);
+    const usable = (node) => node !== null && !(node instanceof HTMLButtonElement && node.disabled);
+    const restoreFocus = (spot, typing, state) => {
+      if (afterUndo !== null) {
+        const restored = find({ row: afterUndo, part: "name" });
+        if (restored !== null) {
+          afterUndo = null;
+          restored.focus();
+          return;
+        }
+        if (state.problem === null && spot !== null && (spot.part === "undo" || spot.part === "list")) {
+          list.focus({ preventScroll: true });
+          return;
+        }
+        afterUndo = null;
+      }
+      if (spot === null) return;
+      const same = find(spot);
+      if (usable(same)) {
+        same.focus();
+        if (same instanceof HTMLTextAreaElement && typing !== null && typing.start !== null && typing.end !== null) same.setSelectionRange(typing.start, typing.end);
+        return;
+      }
+      const successors = spot.row !== null ? [state.undo !== null ? find({ row: null, part: "undo" }) : null] : spot.part === "stop" || spot.part === "adding" ? [find({ row: null, part: "adding" }), find({ row: null, part: "dismiss-result" })] : spot.part === "undo" ? [find({ row: null, part: "dismiss-problem" })] : [];
+      const next = [...successors, addButton.el].find(usable);
+      next?.focus();
+    };
+    const paint = () => {
+      const active3 = document.activeElement;
+      const inside = active3 instanceof HTMLElement && el2.contains(active3);
+      const spot = inside ? spotOf(active3) : null;
+      const typing = inside && active3 instanceof HTMLTextAreaElement ? { start: active3.selectionStart, end: active3.selectionEnd } : null;
+      const state = controller.state();
+      paintHead(state);
+      paintStatus(state);
+      paintList(state);
+      if (inside) restoreFocus(spot, typing, state);
+    };
+    scope.add(controller.subscribe(paint));
+    paint();
+    void controller.refresh(true);
+    return {
+      el: el2,
+      foot,
+      paint,
+      dispose: () => {
+        picker.removeEventListener("change", onPicked);
+        scope.dispose();
+      }
+    };
+  };
+  var hash = (text) => {
+    let value = 0;
+    for (let i = 0; i < text.length; i += 1) value = value * 31 + text.charCodeAt(i) | 0;
+    return value;
+  };
+
+  // src/ui/references/references-controller.ts
+  var CONNECTION_CODES = /* @__PURE__ */ new Set(["NO_SERVICE", "SERVICE_FAILED", "HOST_TIMEOUT", "REQUEST_FAILED", "DISABLED", "HOST_UNAVAILABLE"]);
+  var PREVIEWS_MAX = 80;
+  var createReferencesController = (options) => {
+    const { slug, client: client2 } = options;
+    const now = options.now ?? Date.now;
+    const undoMs = options.undoMs ?? REFERENCE_UNDO_MS;
+    const concurrency = options.concurrency ?? 2;
+    const listeners3 = createListeners();
+    const recent = /* @__PURE__ */ new Set();
+    const previews = /* @__PURE__ */ new Map();
+    let state = { load: { kind: "loading" }, adding: null, result: null, undo: null, problem: null };
+    let readToken = 0;
+    let disposed = false;
+    let undoTimer;
+    let stopping = false;
+    let busy = false;
+    const current2 = () => state;
+    const set = (patch) => {
+      if (disposed) return;
+      state = { ...state, ...patch };
+      listeners3.emit();
+    };
+    const readyOf = (answer) => ({ kind: "ready", references: answer.references, more: answer.more, bytes: answer.totalBytes, folder: answer.folder });
+    const lastReady = () => state.load.kind === "ready" ? state.load : state.load.kind === "error" ? state.load.previous : null;
+    const refresh = async (quiet = false) => {
+      readToken += 1;
+      const mine = readToken;
+      if (!quiet || lastReady() === null) set({ load: { kind: "loading" } });
+      try {
+        const answer = await client2.call("GET /designs/:slug/references", { params: { slug } });
+        if (mine !== readToken) return;
+        set({ load: readyOf(answer) });
+      } catch (error) {
+        if (mine !== readToken) return;
+        if (isServiceError(error, "not-found")) {
+          set({ load: { kind: "gone" } });
+          return;
+        }
+        set({ load: { kind: "error", message: errorText2(toServiceError(error)), previous: lastReady() } });
+      }
+    };
+    const setFile = (id, patch) => {
+      const adding = state.adding;
+      if (adding === null) return;
+      set({ adding: { ...adding, files: adding.files.map((file) => file.id === id ? { ...file, ...patch } : file) } });
+    };
+    const add = async (files) => {
+      if (busy || files.length === 0) return !busy;
+      busy = true;
+      try {
+        await addFiles(files);
+      } finally {
+        busy = false;
+      }
+      return true;
+    };
+    const addFiles = async (files) => {
+      let held = lastReady();
+      if (held === null) {
+        await refresh();
+        held = lastReady();
+      }
+      if (held === null) {
+        const message = state.load.kind === "gone" ? REFS_COPY.gone : state.load.kind === "error" ? state.load.message : "Couldn\u2019t read this design\u2019s references folder.";
+        set({ result: { notice: { tone: "error", title: "Nothing was added", lines: [message] }, names: [] } });
+        return;
+      }
+      const plan = planAdd(
+        files.map((file) => ({ name: file.name, bytes: file.size })),
+        heldOf(held.references.length, held.more, held.bytes)
+      );
+      const blobs = /* @__PURE__ */ new Map();
+      plan.files.forEach((file, index) => {
+        const blob = files[index];
+        if (blob !== void 0) blobs.set(file.id, blob);
+      });
+      stopping = false;
+      set({ result: null, problem: null, adding: { files: plan.files, at: 0, of: plan.queue.length, stopping: false } });
+      const added = [];
+      const queue = [...plan.queue];
+      let next = 0;
+      let broken = false;
+      const worker = async () => {
+        while (!disposed) {
+          const file = queue[next];
+          next += 1;
+          if (file === void 0) return;
+          if (stopping || broken) {
+            setFile(file.id, { state: "failed", reason: stopping ? "You stopped before this one." : "Not tried, because Design Chamber stopped answering." });
+            continue;
+          }
+          const blob = blobs.get(file.id);
+          if (blob === void 0) {
+            setFile(file.id, { state: "failed", reason: "The file is no longer available. Choose it again." });
+            continue;
+          }
+          setFile(file.id, { state: "adding", reason: null });
+          const adding = state.adding;
+          if (adding !== null) set({ adding: { ...adding, at: Math.min(adding.of, next) } });
+          try {
+            const uploadId = await client2.uploadBinary(blob);
+            const answer = await client2.call("POST /designs/:slug/references", { params: { slug }, body: { uploadId, name: file.name } });
+            if (answer.reference !== null) {
+              added.push(answer.reference);
+              recent.add(answer.reference.name);
+              setFile(file.id, { state: "added", added: answer.reference });
+            } else {
+              setFile(file.id, { state: "refused", reason: answer.refused?.reason ?? "Design Chamber couldn\u2019t add this file." });
+            }
+          } catch (error) {
+            const failure = toServiceError(error);
+            if (failure.code === "too-large") setFile(file.id, { state: "refused", reason: failure.message });
+            else {
+              setFile(file.id, { state: "failed", reason: failure.message });
+              if (CONNECTION_CODES.has(failure.code)) broken = true;
+            }
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, queue.length)) }, () => worker()));
+      const finished = current2().adding?.files ?? plan.files;
+      const result = {
+        added,
+        refused: finished.filter((file) => file.state === "refused").map((file) => ({ name: shownName(file.name), reason: file.reason ?? "" })),
+        failed: finished.filter((file) => file.state === "failed").map((file) => ({ name: shownName(file.name), reason: file.reason ?? "" })),
+        clipped: plan.clipped,
+        stopped: stopping
+      };
+      set({ adding: null, result: { notice: addNotice(result), names: added.map((one) => one.name) } });
+      stopping = false;
+      await refresh(true);
+    };
+    const saveNote = async (name, note) => {
+      try {
+        const answer = await client2.call("PATCH /designs/:slug/references", { params: { slug }, body: { name, note: noteToSend(note) } });
+        recent.add(name);
+        set({ load: readyOf(answer) });
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, message: errorText2(toServiceError(error)) };
+      }
+    };
+    const preview = (reference) => {
+      const key = `${reference.name}
+${reference.bytes}
+${reference.added}`;
+      const known2 = previews.get(key);
+      if (known2 !== void 0) return known2;
+      if (previews.size >= PREVIEWS_MAX) previews.clear();
+      const asked = client2.call("GET /designs/:slug/references/preview", { params: { slug }, query: { name: reference.name } }).catch(() => ({ dataUrl: null, pages: null }));
+      previews.set(key, asked);
+      return asked;
+    };
+    const clearUndo = () => {
+      clearTimeout(undoTimer);
+      undoTimer = void 0;
+    };
+    const remove2 = async (name) => {
+      set({ problem: null, result: null });
+      try {
+        const answer = await client2.call("POST /designs/:slug/references/remove", { params: { slug }, body: { name } });
+        clearUndo();
+        set({ undo: { id: answer.undoId, name, at: now() } });
+        undoTimer = setTimeout(() => set({ undo: null }), undoMs);
+        recent.delete(name);
+        await refresh(true);
+      } catch (error) {
+        if (isServiceError(error, "not-found")) await refresh(true);
+        set({ problem: `Couldn\u2019t remove ${shownName(name)}. ${errorText2(toServiceError(error))} The file is still there.` });
+      }
+    };
+    const undo = async () => {
+      const pending = state.undo;
+      if (pending === null) return;
+      set({ problem: null, result: null });
+      try {
+        await client2.call("POST /designs/:slug/references/undo", { params: { slug }, body: { undoId: pending.id } });
+        clearUndo();
+        set({ undo: null });
+        await refresh(true);
+      } catch (error) {
+        const failure = toServiceError(error);
+        if (failure.code === "not-found") {
+          clearUndo();
+          set({ undo: null, problem: failure.message === "" ? UNDO_GONE : failure.message });
+          return;
+        }
+        set({ problem: `Couldn\u2019t undo that. ${failure.message}` });
+      }
+    };
+    return {
+      state: () => state,
+      subscribe: listeners3.add,
+      refresh,
+      add,
+      stop: () => {
+        if (state.adding === null || stopping) return;
+        stopping = true;
+        set({ adding: { ...state.adding, stopping: true } });
+      },
+      saveNote,
+      remove: remove2,
+      undo,
+      preview,
+      dismissResult: () => set({ result: null }),
+      dismissProblem: () => set({ problem: null }),
+      recent: () => recent,
+      noteAdded: (names) => {
+        for (const name of names) recent.add(name);
+      },
+      noteCaptured: async (since) => {
+        await refresh(true);
+        const ready = lastReady();
+        if (ready !== null) for (const name of capturedSince(ready.references, since)) recent.add(name);
+      },
+      dispose: () => {
+        disposed = true;
+        clearUndo();
+        readToken += 1;
+      }
+    };
+  };
+
+  // src/ui/references/intake.ts
+  var takesText = (node) => node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement || node instanceof HTMLElement && node.isContentEditable;
+  var deepActive = () => {
+    let active3 = document.activeElement;
+    while (active3?.shadowRoot?.activeElement) active3 = active3.shadowRoot.activeElement;
+    return active3;
+  };
+  var createIntake = (options) => {
+    const { host: host2 } = options;
+    const scope = createScope();
+    const heading = h("p", { class: "dc-refdrop-title" });
+    const help = h("p", { class: "dc-refdrop-help" });
+    const layer = h("div", { class: "dc-refdrop", hidden: true, role: "presentation" }, h("div", { class: "dc-refdrop-card" }, h("span", { class: "dc-refdrop-icon", "aria-hidden": "true" }, icon2("image", 24)), heading, help));
+    host2.append(layer);
+    scope.add(() => layer.remove());
+    let timer;
+    let proven = false;
+    let blockedUntil = 0;
+    const hide = () => {
+      if (!layer.hidden && !proven) blockedUntil = Date.now() + DROP_LAYER_COOLDOWN_MS;
+      clearTimeout(timer);
+      layer.hidden = true;
+      layer.dataset.off = "false";
+      proven = false;
+    };
+    const show = (waitMs) => {
+      const reason = options.off();
+      heading.textContent = reason ?? REFS_COPY.dropTitle(options.title());
+      help.textContent = reason === null ? REFS_COPY.dropHelp : "";
+      layer.dataset.off = reason === null ? "false" : "true";
+      layer.hidden = false;
+      clearTimeout(timer);
+      timer = setTimeout(hide, waitMs);
+    };
+    const onEnter = (event) => {
+      if (!dragHasFiles([...event.dataTransfer?.types ?? []])) return;
+      event.preventDefault();
+      proven = true;
+      show(DROP_LAYER_IDLE_MS);
+    };
+    const onOver = (event) => {
+      if (!dragHasFiles([...event.dataTransfer?.types ?? []])) return;
+      event.preventDefault();
+      proven = true;
+      if (event.dataTransfer) event.dataTransfer.dropEffect = options.off() === null ? "copy" : "none";
+      if (layer.hidden) show(DROP_LAYER_IDLE_MS);
+      else {
+        clearTimeout(timer);
+        timer = setTimeout(hide, DROP_LAYER_IDLE_MS);
+      }
+    };
+    const onLeave = (event) => {
+      if (event.relatedTarget === null) hide();
+    };
+    const onDrop = (event) => {
+      if (layer.hidden) return;
+      event.preventDefault();
+      const reason = options.off();
+      hide();
+      if (reason !== null) return;
+      const files = [...event.dataTransfer?.files ?? []];
+      if (files.length === 0) options.onNotice(EMPTY_DROP);
+      else options.onFiles(files);
+    };
+    document.addEventListener("dragenter", onEnter, true);
+    document.addEventListener("dragover", onOver, true);
+    document.addEventListener("dragleave", onLeave, true);
+    document.addEventListener("drop", onDrop, true);
+    window.addEventListener("dragend", hide);
+    const onGone = () => {
+      if (!layer.hidden) hide();
+    };
+    const onKey = (event) => {
+      if (event.key !== "Escape" || layer.hidden) return;
+      event.stopPropagation();
+      hide();
+    };
+    document.addEventListener("pointermove", onGone, true);
+    document.addEventListener("pointerdown", onGone, true);
+    document.addEventListener("keydown", onKey, true);
+    scope.add(() => {
+      document.removeEventListener("pointermove", onGone, true);
+      document.removeEventListener("pointerdown", onGone, true);
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("dragenter", onEnter, true);
+      document.removeEventListener("dragover", onOver, true);
+      document.removeEventListener("dragleave", onLeave, true);
+      document.removeEventListener("drop", onDrop, true);
+      window.removeEventListener("dragend", hide);
+      clearTimeout(timer);
+    });
+    const onPaste = (event) => {
+      if (event.defaultPrevented || options.off() !== null) return;
+      const inField = takesText(event.composedPath()[0] ?? event.target) || takesText(deepActive());
+      if (inField && (event.clipboardData?.getData("text/plain") ?? "") !== "") return;
+      const pictures = pastedPictures([...event.clipboardData?.files ?? []]);
+      if (pictures.length === 0) return;
+      const at = /* @__PURE__ */ new Date();
+      const named = pictures.flatMap((file, index) => {
+        const name = pastedName(file.type, new Date(at.getTime() + index * 1e3));
+        return name === null ? [] : [new File([file], name, { type: file.type })];
+      });
+      if (named.length === 0) return;
+      event.preventDefault();
+      options.onFiles(named);
+    };
+    document.addEventListener("paste", onPaste);
+    scope.add(() => document.removeEventListener("paste", onPaste));
+    return {
+      raise: () => {
+        if (!layer.hidden || Date.now() < blockedUntil) return;
+        proven = false;
+        show(DROP_LAYER_FIRST_MS);
+      },
+      dispose: scope.dispose
+    };
+  };
+
+  // src/ui/wall/feature-references.ts
+  var NOTICE_MS = 14e3;
+  var touchesReferences = (event, slug) => event.kind === "references" && event.slug === slug;
+  var mount2 = (ctx) => {
+    const { slug } = ctx;
+    const locale = host.snapshot()?.locale ?? "en";
+    const controller = createReferencesController({ slug, client });
+    const browser = () => {
+      const settings = store.getState().settings.data;
+      return settings ? settings.chrome.path !== null : null;
+    };
+    const count = () => {
+      const load = controller.state().load;
+      const ready = load.kind === "ready" ? load : load.kind === "error" ? load.previous : null;
+      return ready === null ? 0 : ready.references.length + ready.more;
+    };
+    const button2 = ctx.surface === "page" ? btn({ label: referencesLabel(0), variant: "outline", size: "sm", icon: "image", pressed: false, onClick: () => ctx.drawers.toggle("references") }) : null;
+    if (button2) ctx.slots.referencesSlot.append(button2.el);
+    const paintButton = () => {
+      if (!button2) return;
+      button2.set({ label: referencesLabel(count()), pressed: ctx.drawers.active() === "references" });
+      button2.el.setAttribute("aria-label", referencesIconLabel(count()));
+    };
+    const tell = (text) => {
+      const bar = askBarFor(ctx.wall);
+      if (!bar) return false;
+      bar.setText(text);
+      bar.focus();
+      return true;
+    };
+    const tellFromList = () => {
+      const load = controller.state().load;
+      const references = load.kind === "ready" ? load.references : load.kind === "error" ? load.previous?.references ?? [] : [];
+      const text = tellAgentText(references, controller.recent());
+      return text !== null && tell(text);
+    };
+    const noteCapture = (since, first) => {
+      if (first !== null) controller.noteAdded([first]);
+      void controller.noteCaptured(since);
+    };
+    let drawer = null;
+    const fill = (sheet) => {
+      const capture = mountCapture({
+        slug,
+        viewports: () => ctx.detail().design.viewports,
+        onAdded: (since, first) => noteCapture(since, first),
+        onShowList: () => capture.close(),
+        onChange: () => drawer?.paint()
+      });
+      const content = mountReferencesDrawer({
+        controller,
+        locale,
+        capture,
+        captureOff: () => captureOffReason({ browser: browser(), atLimit: count() >= 50 }),
+        onTell: tell,
+        addOff: () => null
+      });
+      drawer = content;
+      sheet.body.append(content.el);
+      sheet.foot.append(content.foot);
+      return {
+        dispose: () => {
+          drawer = null;
+          content.dispose();
+          capture.dispose();
+        }
+      };
+    };
+    const unregister = ctx.drawers.register("references", fill);
+    let noticedCapture = null;
+    let holdResultUntil = 0;
+    let holdTimer;
+    const openList = () => {
+      if (ctx.drawers.active() !== "references") ctx.drawers.toggle("references");
+    };
+    let live2 = null;
+    const showNotice = (node, ttl) => {
+      live2 = null;
+      ctx.notices.setTransient("references", node, ttl);
+    };
+    const paintNotice = () => {
+      if (ctx.drawers.active() === "references") {
+        showNotice(null);
+        return;
+      }
+      const state = controller.state();
+      if (state.adding !== null) {
+        const stop = btn({ label: state.adding.stopping ? "Stopping\u2026" : "Stop", variant: "outline", size: "xs", disabled: state.adding.stopping, onClick: () => controller.stop() });
+        const done = state.adding.files.filter((file) => file.state === "added").length;
+        showNotice(h("div", { class: "dc-banner" }, ...bannerWithActions("info", `Adding ${Math.min(state.adding.of, done + 1)} of ${state.adding.of}\u2026`, [], [stop.el])));
+        return;
+      }
+      if (state.result !== null) {
+        const { notice } = state.result;
+        const buttons = [];
+        if (state.result.names.length > 0) buttons.push(btn({ label: REFS_COPY.tell, variant: "outline", size: "xs", onClick: () => void (tellFromList() || toast("info", "There is no message box to write in.")) }).el);
+        buttons.push(btn({ label: "Open references", variant: "ghost", size: "xs", onClick: () => openList() }).el);
+        const body = notice.lines.length > 0 ? [h("ul", { class: "dc-refs-lines" }, ...notice.lines.map((line) => h("li", null, line)))] : [];
+        showNotice(h("div", { class: "dc-banner" }, ...bannerWithActions(notice.tone, notice.title, body, buttons)), notice.tone === "error" ? void 0 : NOTICE_MS);
+        holdResultUntil = Date.now() + NOTICE_MS;
+        clearTimeout(holdTimer);
+        holdTimer = setTimeout(paintNotice, NOTICE_MS);
+        controller.dismissResult();
+        return;
+      }
+      if (Date.now() < holdResultUntil) return;
+      const started2 = captureStartedFor(slug);
+      if (started2 !== null) {
+        const line = captureLine(started2.tracked, started2.address);
+        const running = started2.tracked.job.state === "running" || started2.tracked.job.state === "queued";
+        if (!running && noticedCapture === started2.id) return;
+        const buttons = [];
+        const shape = `${line.tone}|${line.body === null}`;
+        if (running && live2 !== null && live2.id === started2.id && live2.shape === shape && live2.root.isConnected) {
+          const { title: title2, body, cancel: cancel2 } = live2;
+          if (title2 && title2.textContent !== line.title) title2.textContent = line.title;
+          if (body && line.body !== null && body.textContent !== line.body) body.textContent = line.body;
+          cancel2.set({ label: "Cancel capture", disabled: started2.tracked.cancelling });
+          return;
+        }
+        let cancel = null;
+        if (running) {
+          cancel = btn({ label: "Cancel capture", variant: "outline", size: "xs", disabled: started2.tracked.cancelling, onClick: () => void cancelExport(started2.id).catch(() => void 0) });
+          buttons.push(cancel.el);
+        } else {
+          if (started2.tracked.job.state === "done") buttons.push(btn({ label: REFS_COPY.tell, variant: "outline", size: "xs", onClick: () => void (tellFromList() || toast("info", "There is no message box to write in.")) }).el);
+          buttons.push(btn({ label: "Open references", variant: "ghost", size: "xs", onClick: () => openList() }).el);
+        }
+        if (!running) {
+          noticedCapture = started2.id;
+          markSeen(started2.id);
+          if (started2.tracked.job.state === "done") noteCapture(started2.tracked.job.started, started2.tracked.job.result?.path ?? null);
+        }
+        const root = h("div", { class: "dc-banner" }, ...bannerWithActions(line.tone === "info" ? "info" : line.tone, line.title, line.body === null ? [] : [line.body], buttons));
+        showNotice(root, running || line.tone === "error" ? void 0 : NOTICE_MS);
+        if (running && cancel !== null) live2 = { id: started2.id, shape, root, title: root.querySelector(".oc-sdk-banner-title"), body: root.querySelector(".oc-sdk-banner-body"), cancel };
+      }
+    };
+    const intake = createIntake({
+      host: ctx.actions.host,
+      title: () => ctx.detail().design.title,
+      off: () => ctx.actions.host.querySelector(".dc-present") !== null ? REFS_COPY.dropWhilePresenting : null,
+      onFiles: (files) => {
+        void controller.add(files).then((took) => {
+          if (!took) toast("info", "Files are still being added. Drop these again when that finishes.");
+        });
+      },
+      onNotice: (message) => toast("info", message)
+    });
+    const offDrag = ctx.onDragFiles(() => intake.raise());
+    const offController = controller.subscribe(() => {
+      paintButton();
+      paintNotice();
+    });
+    let wasOpen = false;
+    const offDrawer = ctx.drawers.onChange(() => {
+      paintButton();
+      paintNotice();
+      const open = ctx.drawers.active() === "references";
+      if (wasOpen && !open && button2 && (document.activeElement === document.body || document.activeElement === null)) button2.el.focus({ preventScroll: true });
+      wasOpen = open;
+    });
+    const offJobs = watchExports(slug, paintNotice);
+    const offFeed = feed.subscribe((batch) => {
+      if (batch.reset || batch.events.some((event) => touchesReferences(event, slug))) void controller.refresh(true);
+    });
+    void controller.refresh(true);
+    paintButton();
+    return () => {
+      offFeed();
+      offJobs();
+      offDrawer();
+      offController();
+      offDrag();
+      clearTimeout(holdTimer);
+      intake.dispose();
+      unregister();
+      showNotice(null);
+      button2?.el.remove();
+      controller.dispose();
+    };
+  };
+
   // src/shared/build-activity.ts
   var RESTORE_QUIET_MS = 3e3;
   var SERVICE_FOLDERS = [".versions/", ".chamber/", ".trash/"];
@@ -11058,103 +13067,103 @@ ${FILED_BY_YOU}` : "";
     }
     return { files: restored ? [] : agentFiles(files), created, restored };
   };
-  var inRestoreQuiet = (track, now) => track.restoredAt !== null && now - track.restoredAt < RESTORE_QUIET_MS;
+  var inRestoreQuiet = (track2, now) => track2.restoredAt !== null && now - track2.restoredAt < RESTORE_QUIET_MS;
   var isWorking = (activity) => activity === "running" || activity === "retrying";
   var isActive = (activity) => isWorking(activity) || activity === "waiting-permission" || activity === "waiting-question";
   var isLinkLost = (activity) => activity === "none" || activity === "gone";
-  var turnOver = (track) => track.turnSeen && track.activity === "idle";
-  var showsWriting = (track) => track.lastFile !== null && !turnOver(track) && track.activity !== "idle";
+  var turnOver = (track2) => track2.turnSeen && track2.activity === "idle";
+  var showsWriting = (track2) => track2.lastFile !== null && !turnOver(track2) && track2.activity !== "idle";
   var sameTool = (a, b) => a === b || a !== null && b !== null && a.name === b.name && a.target === b.target;
   var mergeFiles = (known2, more) => [.../* @__PURE__ */ new Set([...known2, ...more])].slice(0, TURN_FILES_MAX);
-  var reduceBuild = (track, input) => {
+  var reduceBuild = (track2, input) => {
     switch (input.kind) {
       case "files": {
-        if (input.files.length === 0 && !input.created) return track;
-        if (inRestoreQuiet(track, input.at)) return track;
+        if (input.files.length === 0 && !input.created) return track2;
+        if (inRestoreQuiet(track2, input.at)) return track2;
         const path = [...input.files].sort().at(-1) ?? null;
-        return { ...track, lastFile: { path, at: input.at }, turnFiles: mergeFiles(track.turnFiles, input.files), pending: false, dismissedAt: null };
+        return { ...track2, lastFile: { path, at: input.at }, turnFiles: mergeFiles(track2.turnFiles, input.files), pending: false, dismissedAt: null };
       }
       case "session": {
         const tool = input.activity === "running" ? input.tool : null;
         if (input.activity === "unknown") {
-          return track.unknownSince !== null ? track : { ...track, unknownSince: input.at, tool };
+          return track2.unknownSince !== null ? track2 : { ...track2, unknownSince: input.at, tool };
         }
-        const held = track.unknownSince !== null;
-        if (track.activity === input.activity && track.outcome === input.outcome && sameTool(track.tool, tool)) {
-          return held ? { ...track, unknownSince: null } : track;
+        const held = track2.unknownSince !== null;
+        if (track2.activity === input.activity && track2.outcome === input.outcome && sameTool(track2.tool, tool)) {
+          return held ? { ...track2, unknownSince: null } : track2;
         }
-        let next = { ...track, activity: input.activity, outcome: input.outcome, tool, unknownSince: null };
-        const wasActive = isActive(track.activity);
+        let next = { ...track2, activity: input.activity, outcome: input.outcome, tool, unknownSince: null };
+        const wasActive = isActive(track2.activity);
         const nowActive = isActive(input.activity);
         if (!wasActive && nowActive) {
           return { ...next, turnSeen: true, turnStartedAt: input.at, turnFiles: [], lastFile: null, idleAt: null, dismissedAt: null };
         }
         if (isLinkLost(input.activity)) {
           next = { ...next, turnSeen: false, turnStartedAt: null, idleAt: null };
-        } else if (input.activity === "idle" && track.activity !== "idle") {
+        } else if (input.activity === "idle" && track2.activity !== "idle") {
           next = { ...next, idleAt: next.turnSeen ? next.idleAt ?? input.at : null };
         }
         return next;
       }
       case "detail": {
-        if (track.pending === input.pending && track.createdAt === input.created && track.screensWritten === input.screensWritten && track.screensTotal === input.screensTotal && track.isCanvas === input.isCanvas) {
-          return track;
+        if (track2.pending === input.pending && track2.createdAt === input.created && track2.screensWritten === input.screensWritten && track2.screensTotal === input.screensTotal && track2.isCanvas === input.isCanvas) {
+          return track2;
         }
-        return { ...track, pending: input.pending, createdAt: input.created, screensWritten: input.screensWritten, screensTotal: input.screensTotal, isCanvas: input.isCanvas };
+        return { ...track2, pending: input.pending, createdAt: input.created, screensWritten: input.screensWritten, screensTotal: input.screensTotal, isCanvas: input.isCanvas };
       }
       case "feed": {
         if (input.state === "retrying") {
-          if (track.feedDownSince !== null) return track;
-          const visible = phaseOf({ ...track, feedDownSince: null }, input.at) !== "hidden";
-          return { ...track, feedDownSince: input.at, visible };
+          if (track2.feedDownSince !== null) return track2;
+          const visible = phaseOf({ ...track2, feedDownSince: null }, input.at) !== "hidden";
+          return { ...track2, feedDownSince: input.at, visible };
         }
-        return track.feedDownSince === null ? track : { ...track, feedDownSince: null, visible: false };
+        return track2.feedDownSince === null ? track2 : { ...track2, feedDownSince: null, visible: false };
       }
       case "dismiss":
-        return track.dismissedAt === input.at ? track : { ...track, dismissedAt: input.at };
+        return track2.dismissedAt === input.at ? track2 : { ...track2, dismissedAt: input.at };
       case "reset":
-        return track.lastFile === null ? track : { ...track, lastFile: null };
+        return track2.lastFile === null ? track2 : { ...track2, lastFile: null };
       case "restore": {
-        const echoed = track.lastFile !== null && input.at - track.lastFile.at < RESTORE_QUIET_MS;
-        return { ...track, restoredAt: input.at, lastFile: echoed ? null : track.lastFile };
+        const echoed = track2.lastFile !== null && input.at - track2.lastFile.at < RESTORE_QUIET_MS;
+        return { ...track2, restoredAt: input.at, lastFile: echoed ? null : track2.lastFile };
       }
     }
   };
-  var settled = (track, now) => track.unknownSince !== null && now - track.unknownSince >= UNKNOWN_HOLD_MS ? { ...track, activity: "unknown" } : track;
+  var settled = (track2, now) => track2.unknownSince !== null && now - track2.unknownSince >= UNKNOWN_HOLD_MS ? { ...track2, activity: "unknown" } : track2;
   var phaseOf = (held, now) => {
-    const track = settled(held, now);
-    const dismissed = track.dismissedAt !== null;
-    if (track.feedDownSince !== null && track.visible && now - track.feedDownSince >= FEED_DOWN_MS) return "offline";
-    if (track.activity === "waiting-question") return "question";
-    if (track.activity === "waiting-permission") return "permission";
-    if (turnOver(track) && track.outcome === "failed" && !dismissed) return "failed";
-    if (track.lastFile && showsWriting(track) && now - track.lastFile.at < WRITING_WINDOW_MS) return "writing";
-    if (track.activity === "retrying") return "retrying";
-    if (track.activity === "running") return "working";
-    if (turnOver(track) && track.outcome !== "failed" && track.idleAt !== null && now - track.idleAt < DONE_LINGER_MS) return "done";
-    if (track.pending && !isActive(track.activity) && !dismissed && now - track.createdAt >= PENDING_STALL_MS) return "stalled";
+    const track2 = settled(held, now);
+    const dismissed = track2.dismissedAt !== null;
+    if (track2.feedDownSince !== null && track2.visible && now - track2.feedDownSince >= FEED_DOWN_MS) return "offline";
+    if (track2.activity === "waiting-question") return "question";
+    if (track2.activity === "waiting-permission") return "permission";
+    if (turnOver(track2) && track2.outcome === "failed" && !dismissed) return "failed";
+    if (track2.lastFile && showsWriting(track2) && now - track2.lastFile.at < WRITING_WINDOW_MS) return "writing";
+    if (track2.activity === "retrying") return "retrying";
+    if (track2.activity === "running") return "working";
+    if (turnOver(track2) && track2.outcome !== "failed" && track2.idleAt !== null && now - track2.idleAt < DONE_LINGER_MS) return "done";
+    if (track2.pending && !isActive(track2.activity) && !dismissed && now - track2.createdAt >= PENDING_STALL_MS) return "stalled";
     return "hidden";
   };
   var nextDeadline = (held, now) => {
-    const track = settled(held, now);
+    const track2 = settled(held, now);
     const at = [];
     if (held.unknownSince !== null) at.push(held.unknownSince + UNKNOWN_HOLD_MS);
-    if (track.feedDownSince !== null && track.visible) at.push(track.feedDownSince + FEED_DOWN_MS);
-    if (track.lastFile && showsWriting(track)) at.push(track.lastFile.at + WRITING_WINDOW_MS);
-    if (isWorking(track.activity)) {
-      const since = track.lastFile?.at ?? track.turnStartedAt;
+    if (track2.feedDownSince !== null && track2.visible) at.push(track2.feedDownSince + FEED_DOWN_MS);
+    if (track2.lastFile && showsWriting(track2)) at.push(track2.lastFile.at + WRITING_WINDOW_MS);
+    if (isWorking(track2.activity)) {
+      const since = track2.lastFile?.at ?? track2.turnStartedAt;
       if (since !== null) at.push(since + QUIET_MS);
     }
-    if (turnOver(track) && track.outcome !== "failed" && track.idleAt !== null) at.push(track.idleAt + DONE_LINGER_MS);
-    if (track.pending && !isActive(track.activity) && track.dismissedAt === null) at.push(track.createdAt + PENDING_STALL_MS);
+    if (turnOver(track2) && track2.outcome !== "failed" && track2.idleAt !== null) at.push(track2.idleAt + DONE_LINGER_MS);
+    if (track2.pending && !isActive(track2.activity) && track2.dismissedAt === null) at.push(track2.createdAt + PENDING_STALL_MS);
     const upcoming = at.filter((time) => time > now);
     return upcoming.length > 0 ? Math.min(...upcoming) : null;
   };
   var watchBuildActivity = (deps) => {
     const { host: host2, feed: feed2, slug } = deps;
     const now = deps.now ?? Date.now;
-    const listeners = /* @__PURE__ */ new Set();
-    let track = initialTrack(now());
+    const listeners3 = /* @__PURE__ */ new Set();
+    let track2 = initialTrack(now());
     let disposed = false;
     let timer = null;
     let link = { sessionId: null, projectDirectory: null };
@@ -11162,29 +13171,29 @@ ${FILED_BY_YOU}` : "";
     let generation = 0;
     let stopSessions = null;
     let fallback = false;
-    const schedule = () => {
+    const schedule2 = () => {
       if (timer !== null) clearTimeout(timer);
       timer = null;
       if (disposed) return;
       const current2 = now();
-      const deadline = nextDeadline(track, current2);
+      const deadline = nextDeadline(track2, current2);
       if (deadline === null) return;
       timer = setTimeout(() => {
         timer = null;
-        notify();
-        schedule();
+        notify3();
+        schedule2();
       }, Math.max(0, deadline - current2));
     };
-    const notify = () => {
-      for (const listener of [...listeners]) listener(track);
+    const notify3 = () => {
+      for (const listener of [...listeners3]) listener(track2);
     };
     const apply = (input) => {
       if (disposed) return;
-      const next = reduceBuild(track, input);
-      if (next === track) return;
-      track = next;
-      schedule();
-      notify();
+      const next = reduceBuild(track2, input);
+      if (next === track2) return;
+      track2 = next;
+      schedule2();
+      notify3();
     };
     const applySession = (activity, outcome = null, tool = null) => apply({ kind: "session", at: now(), activity, outcome, tool });
     const applyFallback = () => {
@@ -11254,7 +13263,7 @@ ${FILED_BY_YOU}` : "";
         kind: "detail",
         at: now(),
         pending: detail.pending,
-        created: Number.isFinite(created) ? created : track.createdAt,
+        created: Number.isFinite(created) ? created : track2.createdAt,
         screensTotal: design.screens.length,
         screensWritten: design.screens.filter((screen) => detail.files.screens[screen.id]?.exists === true).length,
         isCanvas: design.kind === "canvas"
@@ -11278,10 +13287,10 @@ ${FILED_BY_YOU}` : "";
     apply({ kind: "feed", at: now(), state: feed2.status().state });
     syncDetail();
     return {
-      get: () => track,
+      get: () => track2,
       subscribe: (listener) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
+        listeners3.add(listener);
+        return () => listeners3.delete(listener);
       },
       dismiss: () => apply({ kind: "dismiss", at: now() }),
       dispose: () => {
@@ -11293,7 +13302,7 @@ ${FILED_BY_YOU}` : "";
         for (const unsubscribe of unsubscribers) unsubscribe();
         stopSessions?.();
         stopSessions = null;
-        listeners.clear();
+        listeners3.clear();
       }
     };
   };
@@ -11396,52 +13405,52 @@ ${FILED_BY_YOU}` : "";
     }
   };
   var HIDDEN = { phase: "hidden", text: "", pill: "", detail: null, elapsed: null, title: null, tone: "info", actions: [], announce: null };
-  var view = (phase, track, now, copy) => ({
+  var view = (phase, track2, now, copy) => ({
     phase,
     text: copy.text,
     pill: copy.pill,
     detail: copy.detail ?? null,
-    elapsed: copy.elapsed && track.turnStartedAt !== null ? formatElapsed(now - track.turnStartedAt) : null,
+    elapsed: copy.elapsed && track2.turnStartedAt !== null ? formatElapsed(now - track2.turnStartedAt) : null,
     title: copy.title ?? null,
     tone: copy.tone,
     actions: copy.actions ?? [],
     announce: copy.text
   });
-  var withTool = (shown, track, design) => {
-    const words = track.tool ? describeTool(track.tool, design) : null;
+  var withTool = (shown, track2, design) => {
+    const words = track2.tool ? describeTool(track2.tool, design) : null;
     if (!words) return shown;
     const said = words.kind === "edit" || words.kind === "write" ? words.full : shown.announce;
     return { ...shown, text: words.full, pill: words.short, title: words.path, announce: said };
   };
-  var buildView = (track, now, locale = "en", design = null) => {
-    const phase = phaseOf(track, now);
-    const last = track.lastFile;
+  var buildView = (track2, now, locale = "en", design = null) => {
+    const phase = phaseOf(track2, now);
+    const last = track2.lastFile;
     switch (phase) {
       case "hidden":
         return HIDDEN;
       case "offline":
-        return view(phase, track, now, { text: "Reconnecting to the local service", pill: "Reconnecting", tone: "warning" });
+        return view(phase, track2, now, { text: "Reconnecting to the local service", pill: "Reconnecting", tone: "warning" });
       case "question":
-        return view(phase, track, now, { text: "The agent is asking you something in the chat", pill: "Agent has a question", tone: "warning", actions: ["open-chat"] });
+        return view(phase, track2, now, { text: "The agent is asking you something in the chat", pill: "Agent has a question", tone: "warning", actions: ["open-chat"] });
       case "permission":
-        return view(phase, track, now, { text: "The agent needs your OK in the chat", pill: "Agent needs your OK", tone: "warning", actions: ["open-chat"] });
+        return view(phase, track2, now, { text: "The agent needs your OK in the chat", pill: "Agent needs your OK", tone: "warning", actions: ["open-chat"] });
       case "failed":
-        return view(phase, track, now, { text: "The agent stopped with an error", pill: pillText("failed", null), tone: "error", actions: ["open-chat", "dismiss"] });
+        return view(phase, track2, now, { text: "The agent stopped with an error", pill: pillText("failed", null), tone: "error", actions: ["open-chat", "dismiss"] });
       case "writing": {
         const path = shownPath(last?.path ?? null);
-        return withTool(view(phase, track, now, {
+        return withTool(view(phase, track2, now, {
           text: path ? `Writing ${middlePath(path, FULL_PATH_MAX)}` : "The agent is writing",
           pill: pillText("writing", path),
-          detail: track.isCanvas && track.screensTotal > 1 ? `${track.screensWritten} of ${track.screensTotal} screens written` : null,
+          detail: track2.isCanvas && track2.screensTotal > 1 ? `${track2.screensWritten} of ${track2.screensTotal} screens written` : null,
           title: path,
           tone: "info",
           elapsed: true
-        }), track, design);
+        }), track2, design);
       }
       case "retrying":
-        return view(phase, track, now, { text: "The agent hit a problem and is retrying", pill: "Agent is retrying", tone: "warning", elapsed: true });
+        return view(phase, track2, now, { text: "The agent hit a problem and is retrying", pill: "Agent is retrying", tone: "warning", elapsed: true });
       case "working": {
-        const since = last?.at ?? track.turnStartedAt;
+        const since = last?.at ?? track2.turnStartedAt;
         let detail = null;
         if (since !== null && now - since >= QUIET_MS) detail = "Nothing saved in the last 2 minutes";
         else if (last) {
@@ -11449,11 +13458,11 @@ ${FILED_BY_YOU}` : "";
           const path = shownPath(last.path);
           detail = path ? `Last saved ${middlePath(basename(path), NAME_MAX)} ${when}` : `Last saved ${when}`;
         }
-        return withTool(view(phase, track, now, { text: "The agent is working", pill: pillText("working", null), detail, tone: "info", elapsed: true }), track, design);
+        return withTool(view(phase, track2, now, { text: "The agent is working", pill: pillText("working", null), detail, tone: "info", elapsed: true }), track2, design);
       }
       case "done": {
-        const count = track.turnFiles.length;
-        return view(phase, track, now, {
+        const count = track2.turnFiles.length;
+        return view(phase, track2, now, {
           text: count > 0 ? `Done. Updated ${plural(count, "file")}` : "Done. No files changed",
           pill: pillText("done", null),
           tone: "success",
@@ -11461,17 +13470,17 @@ ${FILED_BY_YOU}` : "";
         });
       }
       case "stalled":
-        return view(phase, track, now, { text: "Nothing written yet. Check the chat for a question.", pill: "Nothing written yet", tone: "warning", actions: ["open-chat", "dismiss"] });
+        return view(phase, track2, now, { text: "Nothing written yet. Check the chat for a question.", pill: "Nothing written yet", tone: "warning", actions: ["open-chat", "dismiss"] });
     }
   };
   var sameTool2 = (a, b) => a?.name === b?.name && a?.target === b?.target;
-  var paintTrack = (held, track, now) => {
-    const phase = phaseOf(track, now);
-    if (held && sameTool2(held.tool, track.tool)) return { track, held: { ...held, phase }, wait: null };
+  var paintTrack = (held, track2, now) => {
+    const phase = phaseOf(track2, now);
+    if (held && sameTool2(held.tool, track2.tool)) return { track: track2, held: { ...held, phase }, wait: null };
     if (held && held.phase === phase && now >= held.since && now - held.since < TOOL_REPAINT_MS) {
-      return { track: { ...track, tool: held.tool }, held, wait: held.since + TOOL_REPAINT_MS - now };
+      return { track: { ...track2, tool: held.tool }, held, wait: held.since + TOOL_REPAINT_MS - now };
     }
-    return { track, held: { phase, tool: track.tool, since: now }, wait: null };
+    return { track: track2, held: { phase, tool: track2.tool, since: now }, wait: null };
   };
 
   // src/ui/components/build-strip.ts
@@ -11481,12 +13490,12 @@ ${FILED_BY_YOU}` : "";
     const text = h("span", { class: "dc-build-text" });
     const elapsed = h("span", { class: "dc-build-elapsed", "aria-hidden": "true", hidden: true });
     const main = h("span", { class: "dc-build-main" }, dot, text, elapsed);
-    const live = h("span", { class: "dc-build-live dc-sr-only", role: "status", "aria-live": "polite", "aria-atomic": "true" });
+    const live2 = h("span", { class: "dc-build-live dc-sr-only", role: "status", "aria-live": "polite", "aria-atomic": "true" });
     const detail = h("span", { class: "dc-build-detail", hidden: true });
     const openChat = options.compact ? iconBtn({ icon: "chat", label: "Open chat", size: "sm", onClick: () => options.onOpenChat() }) : btn({ label: "Open chat", icon: "chat", variant: "ghost", size: "xs", onClick: () => options.onOpenChat() }).el;
     const dismiss = options.compact ? iconBtn({ icon: "close", label: "Dismiss", size: "sm", onClick: () => options.onDismiss() }) : btn({ label: "Dismiss", variant: "ghost", size: "xs", onClick: () => options.onDismiss() }).el;
     const actions = h("span", { class: "dc-build-actions", hidden: true }, openChat, dismiss);
-    const root = h("div", { class: "dc-build", "data-phase": "hidden", "data-compact": String(options.compact) }, main, live, detail, actions);
+    const root = h("div", { class: "dc-build", "data-phase": "hidden", "data-compact": String(options.compact) }, main, live2, detail, actions);
     host2.append(root);
     return {
       update: (view2) => {
@@ -11495,7 +13504,7 @@ ${FILED_BY_YOU}` : "";
         const shown = view2.announce === null ? "" : options.compact ? view2.pill : view2.text;
         if (text.textContent !== shown) text.textContent = shown;
         const spoken = view2.announce === null ? "" : view2.announce === view2.text ? shown : view2.announce;
-        if (live.textContent !== spoken) live.textContent = spoken;
+        if (live2.textContent !== spoken) live2.textContent = spoken;
         if (shown === spoken) text.setAttribute("aria-hidden", "true");
         else text.removeAttribute("aria-hidden");
         text.title = view2.announce === null ? "" : view2.title ?? view2.text;
@@ -11544,7 +13553,7 @@ ${FILED_BY_YOU}` : "";
   var watchers = /* @__PURE__ */ new WeakMap();
   var buildActivityFor = (wall) => watchers.get(wall);
   var sameSet2 = (a, b) => a === b || a !== null && b !== null && a.size === b.size && [...a].every((value) => b.has(value));
-  var mount2 = (ctx) => {
+  var mount3 = (ctx) => {
     const compact = ctx.surface === "panel";
     ctx.slots.overlay.parentElement?.prepend(ctx.slots.overlay);
     const watcher = watchBuildActivity({ host: guestHost, feed, slug: ctx.slug, detail: ctx.detail, onDetail: ctx.onDetail });
@@ -11602,6 +13611,42 @@ ${FILED_BY_YOU}` : "";
       clearRecent();
       strip.dispose();
       watcher.dispose();
+    };
+  };
+
+  // src/ui/model/shift-ease.ts
+  var SHIFT_EASE_MS = 160;
+  var SHIFT_MAX_PX = 400;
+  var shiftStart = (before, after) => {
+    const offset = Math.round(before - after);
+    return offset === 0 || Math.abs(offset) > SHIFT_MAX_PX ? null : offset;
+  };
+
+  // src/ui/wall/shift-ease.ts
+  var currentOffset = (node) => Number.parseFloat(getComputedStyle(node).top) || 0;
+  var easeShift = (above, target, beside = []) => {
+    const heights = () => above.reduce((sum, node) => sum + node.getBoundingClientRect().height, 0);
+    let last = heights();
+    let running = null;
+    let alongside = [];
+    const observer = new ResizeObserver(() => {
+      const now = heights();
+      const start = shiftStart(last, now);
+      last = now;
+      if (start === null || typeof target.animate !== "function") return;
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const carried = running === null ? 0 : currentOffset(target);
+      running?.cancel();
+      for (const animation of alongside) animation.cancel();
+      const timing = { duration: SHIFT_EASE_MS, easing: "ease-out" };
+      running = target.animate([{ top: `${carried + start}px` }, { top: "0px" }], timing);
+      alongside = beside.map((node) => node.animate([{ marginTop: `${carried + start}px` }, { marginTop: "0px" }], timing));
+    });
+    for (const node of above) observer.observe(node);
+    return () => {
+      observer.disconnect();
+      running?.cancel();
+      for (const animation of alongside) animation.cancel();
     };
   };
 
@@ -12702,9 +14747,9 @@ ${view2.error.message}` : "";
     const ring2 = h("span", { class: "oc-sdk-spinner-ring dc-checks-ring", "aria-hidden": "true" });
     const label = h("span", { class: "dc-checks-label" }, "Checking");
     const button2 = h("button", { type: "button", class: "oc-sdk oc-sdk-badge dc-checks-badge", "data-compact": compact ? "true" : "false", "aria-haspopup": "dialog", "aria-expanded": "false" }, glyph, ring2, label);
-    const live = h("span", { class: "dc-sr-only", role: "status", "aria-live": "polite" });
+    const live2 = h("span", { class: "dc-sr-only", role: "status", "aria-live": "polite" });
     let lastAnnounced = "";
-    const el2 = h("div", { class: "dc-checks", "data-surface": options.surface }, button2, live);
+    const el2 = h("div", { class: "dc-checks", "data-surface": options.surface }, button2, live2);
     const busy = () => requested || response?.render.state === "running";
     let panel = null;
     let closeSurface = null;
@@ -12732,9 +14777,9 @@ ${view2.error.message}` : "";
     const announce = (text) => {
       if (text === lastAnnounced) return;
       lastAnnounced = text;
-      live.textContent = text;
+      live2.textContent = text;
     };
-    const poll = () => {
+    const poll2 = () => {
       clearTimeout(pollTimer);
       if (disposed || !busy()) return;
       pollTimer = setTimeout(() => void load(), RUNNING_POLL_MS);
@@ -12763,7 +14808,7 @@ ${view2.error.message}` : "";
       if (wasBusy && !nowBusy && response && error === null) announce(runResultOf(response));
       wasBusy = nowBusy;
       paint();
-      poll();
+      poll2();
     };
     const refetchSoon = debounce(() => {
       if (!disposed) void load();
@@ -12803,7 +14848,7 @@ ${view2.error.message}` : "";
         requested = false;
         wasBusy = false;
         lastAnnounced = "";
-        live.textContent = "";
+        live2.textContent = "";
         toast("error", `Couldn\u2019t check the rendering. ${errorText2(failure)}`);
         paint();
         void load();
@@ -12860,7 +14905,7 @@ ${view2.error.message}` : "";
   };
 
   // src/ui/wall/feature-checks.ts
-  var mount3 = (ctx) => {
+  var mount4 = (ctx) => {
     const badge = mountChecksBadge({ slug: ctx.slug, surface: ctx.surface, host: ctx.actions.host });
     (ctx.surface === "page" ? ctx.slots.statusSlot : ctx.slots.compactActions).append(badge.el);
     const syncViewing = () => badge.setHidden(ctx.viewing() !== null);
@@ -12889,32 +14934,32 @@ ${view2.error.message}` : "";
     const { key, code, shift } = input;
     if (isUndoEditKey({ key, shift, ctrl: input.ctrl ?? false, meta: input.meta ?? false, alt: input.alt ?? false, inField: input.inField ?? false })) return { type: "undo-edit" };
     if (input.pageMode) return shortcutAction(input);
-    const step = nudgeStep(shift);
+    const step2 = nudgeStep(shift);
     if (code === "Digit0" && shift) return { type: "zoom-reset" };
     if (code === "Digit1" && shift) return { type: "fit" };
-    if (key === "ArrowLeft") return { type: "pan", dx: step, dy: 0 };
-    if (key === "ArrowRight") return { type: "pan", dx: -step, dy: 0 };
-    if (key === "ArrowUp") return { type: "pan", dx: 0, dy: step };
-    if (key === "ArrowDown") return { type: "pan", dx: 0, dy: -step };
+    if (key === "ArrowLeft") return { type: "pan", dx: step2, dy: 0 };
+    if (key === "ArrowRight") return { type: "pan", dx: -step2, dy: 0 };
+    if (key === "ArrowUp") return { type: "pan", dx: 0, dy: step2 };
+    if (key === "ArrowDown") return { type: "pan", dx: 0, dy: -step2 };
     if (key.toLowerCase() === "h") return { type: "toggle-pan-tool" };
     if (key === " " || key === "+" || key === "=" || key === "-" || key === "Escape") return shortcutAction(input);
     return null;
   };
   var isUndoEditKey = (input) => !input.inField && (input.ctrl || input.meta) && !input.shift && !input.alt && input.key.toLowerCase() === "z";
   var pageKeyAction = (input) => {
-    const step = nudgeStep(input.shift);
+    const step2 = nudgeStep(input.shift);
     const screenful = Math.max(40, Math.round(input.frameHeight * 0.9));
     switch (input.key) {
       case "Escape":
         return { type: "escape" };
       case "ArrowUp":
-        return { type: "scroll-by", dx: 0, dy: -step };
+        return { type: "scroll-by", dx: 0, dy: -step2 };
       case "ArrowDown":
-        return { type: "scroll-by", dx: 0, dy: step };
+        return { type: "scroll-by", dx: 0, dy: step2 };
       case "ArrowLeft":
-        return { type: "scroll-by", dx: -step, dy: 0 };
+        return { type: "scroll-by", dx: -step2, dy: 0 };
       case "ArrowRight":
-        return { type: "scroll-by", dx: step, dy: 0 };
+        return { type: "scroll-by", dx: step2, dy: 0 };
       case "PageUp":
         return { type: "scroll-by", dx: 0, dy: -screenful };
       case "PageDown":
@@ -12960,8 +15005,8 @@ ${view2.error.message}` : "";
     return { factor, at, dx: at.x - from.x, dy: at.y - from.y };
   };
   var pinchCamera = (camera, prev, next) => {
-    const step = pinchStep(prev, next);
-    return zoomBy(panBy(camera, step.dx, step.dy), step.factor, step.at);
+    const step2 = pinchStep(prev, next);
+    return zoomBy(panBy(camera, step2.dx, step2.dy), step2.factor, step2.at);
   };
   var touchScrollDelta = (from, to, scale) => {
     const by = Number.isFinite(scale) && scale > 0 ? scale : 1;
@@ -12969,7 +15014,7 @@ ${view2.error.message}` : "";
   };
   var hitMatches = (pending, board, x, y) => pending !== null && pending.board === board && pending.frame.x === x && pending.frame.y === y;
   var frameModeOf = (mode, readOnly) => readOnly ? "play" : mode;
-  var UNDO_VIEWING_TEXT = "You're viewing an old version.";
+  var UNDO_VIEWING_TEXT = "You\u2019re viewing an old version.";
   var nextUndoSlot = (slot, event, viewing = false) => {
     if (event.type === "edited") return { slot: event.id, undo: null, refusal: null };
     if (viewing) return { slot, undo: null, refusal: UNDO_VIEWING_TEXT };
@@ -12988,8 +15033,8 @@ ${view2.error.message}` : "";
     let disposed = false;
     let offViewing = null;
     const keepFocus = () => {
-      const active2 = document.activeElement;
-      if (!active2 || active2 === document.body) options.focusWall();
+      const active3 = document.activeElement;
+      if (!active3 || active3 === document.body) options.focusWall();
     };
     const run = async (editId, spinner) => {
       spinner?.set({ loading: true });
@@ -13091,7 +15136,7 @@ ${view2.error.message}` : "";
 
   // src/ui/wall/feature-directions.ts
   var ROW_CHANGED_MESSAGE = "The directions changed while you were looking. Nothing was changed.";
-  var mount4 = (ctx) => {
+  var mount5 = (ctx) => {
     if (ctx.isPage) return () => void 0;
     const { wall, slug } = ctx;
     let disposed = false;
@@ -13119,7 +15164,7 @@ ${view2.error.message}` : "";
       const kept = row2 === void 0 ? void 0 : [row2.root, ...row2.members].find((screen) => screen.id === press.keep);
       const failTitle = kept?.direction ? `Couldn\u2019t keep direction ${kept.direction.letter}` : "Couldn\u2019t keep the current screen";
       if (detail.screensStamp === null) {
-        notice.failed(failTitle, NO_DESIGN_JSON_MESSAGE);
+        notice.failed(failTitle, curlyApostrophes(NO_DESIGN_JSON_MESSAGE));
         return;
       }
       if (row2 === void 0 || kept === void 0) {
@@ -13415,7 +15460,7 @@ ${view2.error.message}` : "";
   };
 
   // src/ui/wall/feature-edit-text.ts
-  var mount5 = (ctx) => {
+  var mount6 = (ctx) => {
     const { wall, slug } = ctx;
     const rail = ctx.surface === "panel";
     let open = { kind: "none" };
@@ -13688,7 +15733,7 @@ ${view2.error.message}` : "";
   };
 
   // src/ui/wall/feature-findability.ts
-  var mount6 = (ctx) => {
+  var mount7 = (ctx) => {
     if (ctx.surface !== "panel") return () => void 0;
     const chip = btn({ label: "", icon: "comment", variant: "outline", size: "xs", pressed: false, onClick: () => ctx.drawers.toggle("comments") });
     chip.el.classList.add("dc-comments-chip");
@@ -13711,6 +15756,43 @@ ${view2.error.message}` : "";
       versions.remove();
     };
   };
+
+  // src/ui/model/present-data-model.ts
+  var createStageData = () => {
+    let gen = 0;
+    const entries2 = /* @__PURE__ */ new WeakMap();
+    const isFresh2 = (entry) => entry !== void 0 && entry.gen === gen && !entry.tainted;
+    return {
+      loading: (board, nonce, onStage) => {
+        const entry = entries2.get(board);
+        entries2.set(board, { gen, shown: onStage, tainted: false, untrusted: onStage ? entry?.untrusted ?? null : nonce });
+      },
+      changed: (writer) => {
+        const entry = writer === null ? void 0 : entries2.get(writer);
+        const follows = isFresh2(entry);
+        gen += 1;
+        if (entry !== void 0 && follows) entry.gen = gen;
+      },
+      accepts: (board, nonce) => {
+        const entry = entries2.get(board);
+        if (entry === void 0) return false;
+        if (entry.shown && nonce !== entry.untrusted) return true;
+        if (!entry.shown) entry.tainted = true;
+        return false;
+      },
+      promote: (board, nonce) => {
+        const entry = entries2.get(board);
+        if (entry !== void 0 && isFresh2(entry)) {
+          entry.shown = true;
+          return "show";
+        }
+        entries2.set(board, { gen: entry?.gen ?? -1, shown: true, tainted: entry?.tainted ?? false, untrusted: nonce });
+        return "reload";
+      },
+      fresh: (board) => isFresh2(entries2.get(board))
+    };
+  };
+  var storageSyncPlan = (walls, source, exceptBoard) => walls.map((wall) => ({ wall, except: source === null || wall === source ? exceptBoard : null }));
 
   // src/ui/model/slot-seed.ts
   var tokenPreviews = /* @__PURE__ */ new Map();
@@ -13735,6 +15817,17 @@ ${view2.error.message}` : "";
     let notices = null;
     const waiting = [];
     let disposed = false;
+    const extraWalls = /* @__PURE__ */ new Set();
+    let source = null;
+    const walls = () => [options.wall(), ...extraWalls];
+    const applyFrom = (wall) => (boardId, batch) => {
+      source = wall;
+      try {
+        controller.apply(boardId, batch);
+      } finally {
+        source = null;
+      }
+    };
     const show = (kind) => {
       if (!notices) {
         waiting.push(kind);
@@ -13747,9 +15840,14 @@ ${view2.error.message}` : "";
       client,
       slug,
       onNotice: (notice) => show(notice.kind),
-      syncFrames: (batch, exceptBoard) => options.wall().syncStorage(batch, exceptBoard),
+      // The writer's board is skipped on its own wall only: the view and the stage hold boards with the same id.
+      syncFrames: (batch, exceptBoard) => {
+        for (const { wall, except } of storageSyncPlan(walls(), source, exceptBoard)) wall.syncStorage(batch, except);
+      },
       // Every live frame comes back through the frame slot, which reads the controller's data again (empty after a Clear).
-      reloadFrames: () => options.wall().reload()
+      reloadFrames: () => {
+        for (const wall of walls()) wall.reload();
+      }
     });
     const forget = setSlotStorage(slug, { ready: controller.load(), init: controller.init });
     const confirmClear = () => {
@@ -13775,10 +15873,18 @@ ${view2.error.message}` : "";
       mount: (ctx) => {
         notices = ctx.notices;
         for (const kind of waiting.splice(0)) show(kind);
-        const stops = [ctx.wall.onStorageBatch((boardId, batch) => controller.apply(boardId, batch)), feed.subscribe((batch) => controller.applyChanges(batch))];
+        const stops = [ctx.wall.onStorageBatch(applyFrom(ctx.wall)), feed.subscribe((batch) => controller.applyChanges(batch))];
         return () => {
           for (const stop of stops) stop();
           notices = null;
+        };
+      },
+      attachWall: (wall) => {
+        extraWalls.add(wall);
+        const stop = wall.onStorageBatch(applyFrom(wall));
+        return () => {
+          stop();
+          extraWalls.delete(wall);
         };
       },
       dispose: () => {
@@ -13868,6 +15974,500 @@ ${view2.error.message}` : "";
     return popover;
   };
 
+  // src/ui/export/export-sheet.ts
+  var PLAN_DEBOUNCE_MS = 180;
+  var radioGroup = (legend, options, value, onChange, look) => {
+    const name = nextId2("dc-export-radio");
+    const set = h("fieldset", { class: "dc-export-field", "data-look": look }, h("legend", { class: "oc-sdk-field-label" }, legend));
+    const list = h("div", { class: "dc-export-options" });
+    for (const option of options) {
+      const id = nextId2("dc-export-opt");
+      const input = h("input", { type: "radio", class: "dc-export-radio", name, id, value: option.value, checked: option.value === value, disabled: option.disabled === true });
+      input.addEventListener("change", () => {
+        if (input.checked) onChange(option.value);
+      });
+      const hintId = option.hint ? `${id}-hint` : null;
+      if (hintId) input.setAttribute("aria-describedby", hintId);
+      list.append(
+        h(
+          "label",
+          { class: "dc-export-option", for: id, "data-on": option.value === value ? "true" : "false", "data-disabled": option.disabled ? "true" : null },
+          input,
+          h("span", { class: "dc-export-option-text" }, h("span", { class: "dc-export-option-label" }, option.label), option.hint && look === "rows" ? h("span", { class: "dc-export-option-hint", id: hintId }, option.hint) : null)
+        )
+      );
+    }
+    set.append(list);
+    return set;
+  };
+  var openExportSheet = (options) => {
+    const scope = createScope();
+    const locale = host.snapshot()?.locale ?? "en";
+    const context = { kind: options.kind, isPage: options.isPage, viewports: options.viewports, screen: options.screen?.id ?? null, presentViewport: options.presentViewport ?? null };
+    let remembered = readRememberedExport(void 0);
+    let choices = initialChoices(context, remembered);
+    let plan = { state: "loading" };
+    let planToken = 0;
+    let starting = false;
+    let startError = null;
+    let touched = false;
+    let lastSummary = null;
+    const layoutOf = () => sheetLayout({ ...context, screenTitle: options.screen?.title ?? null, version: options.version?.n ?? null }, choices);
+    const sheet = openSheet(options.host, { title: layoutOf().title, variant: "dialog", onClose: () => scope.dispose() });
+    sheet.el.classList.add("dc-export-sheet");
+    sheet.el.dataset.compact = options.compact ? "true" : "false";
+    const fields = h("div", { class: "dc-export-fields" });
+    const problem = h("p", { class: "dc-form-error dc-export-problem", role: "alert", hidden: true });
+    const summary = h("p", { class: "dc-export-summary", "aria-live": "polite" });
+    const extra = h("ul", { class: "dc-export-skipped", hidden: true });
+    const failure = h("p", { class: "dc-form-error", role: "alert", hidden: true });
+    const outcome = h("div", { class: "dc-export-outcome" }, summary, extra, problem, failure);
+    sheet.body.append(fields, outcome);
+    const cancel = btn({ label: "Cancel", variant: "ghost", onClick: () => sheet.close() });
+    const go = btn({ label: layoutOf().action, variant: "default", emphasis: "primary", onClick: () => void start() });
+    sheet.foot.append(cancel.el, go.el);
+    const change = (next) => {
+      touched = true;
+      const wallBefore = choices.what === "wall";
+      choices = { ...choices, ...next };
+      startError = null;
+      if (choices.what === "wall" !== wallBefore) paintFields();
+      else syncFields();
+      paintOutcome();
+      replanSoon();
+    };
+    let fieldScope = createScope();
+    scope.add(() => fieldScope.dispose());
+    const paintFields = () => {
+      const layout = layoutOf();
+      const hadFocus = fields.contains(document.activeElement);
+      fieldScope.dispose();
+      fieldScope = createScope();
+      fields.replaceChildren();
+      if (layout.what) {
+        fields.append(radioGroup("What", layout.what.map((option) => ({ value: option.id, label: option.label, hint: option.hint, disabled: option.disabled })), choices.what, (what) => change({ what }), "rows"));
+      }
+      if (layout.sizes) {
+        const set = h("fieldset", { class: "dc-export-field", "data-look": "checks" }, h("legend", { class: "oc-sdk-field-label" }, "Sizes"));
+        const list = h("div", { class: "dc-export-checks" });
+        for (const size of layout.sizes) {
+          const holder = h("div", { class: "dc-export-check", "data-size": size.id });
+          const handle = mountCheckbox(holder, {
+            label: size.label,
+            description: size.detail,
+            checked: size.checked,
+            onChange: (on) => {
+              handle.update({ checked: on });
+              change({ off: on ? choices.off.filter((id) => id !== size.id) : [...choices.off, size.id] });
+            }
+          });
+          fieldScope.own(handle);
+          list.append(holder);
+        }
+        set.append(list);
+        fields.append(set);
+      }
+      if (layout.slides) {
+        const holder = h("div", { class: "dc-export-select" });
+        const select = mountSelect(holder, {
+          label: "Size",
+          value: layout.slides.size,
+          options: layout.slides.sizes.map((size) => ({ id: size.id, label: `${size.label} (${size.detail})` })),
+          onChange: (id) => change({ slideSize: id })
+        });
+        fieldScope.own(select);
+        fields.append(holder);
+        const switches = h("div", { class: "dc-export-switches" });
+        const directionsHost = h("div", { class: "dc-export-check" });
+        const notesHost = h("div", { class: "dc-export-check" });
+        switches.append(directionsHost, notesHost);
+        const directions = mountCheckbox(directionsHost, {
+          label: "Include directions",
+          description: "Adds each screen\u2019s alternate directions after it.",
+          checked: choices.includeDirections,
+          onChange: (on) => {
+            directions.update({ checked: on });
+            change({ includeDirections: on });
+          }
+        });
+        const notes = mountCheckbox(notesHost, {
+          label: "Speaker notes",
+          description: "Each slide\u2019s notes hold the screen\u2019s title and description.",
+          checked: choices.notes,
+          onChange: (on) => {
+            notes.update({ checked: on });
+            change({ notes: on });
+          }
+        });
+        fieldScope.own(directions);
+        fieldScope.own(notes);
+        fields.append(switches);
+        fields.append(h("p", { class: "dc-export-note" }, layout.slides.note));
+      }
+      const twoUp = h("div", { class: "dc-export-pair" });
+      if (layout.length) {
+        twoUp.append(
+          radioGroup(
+            "Length",
+            [
+              { value: "full", label: "Full length" },
+              { value: "visible", label: "Visible area" }
+            ],
+            choices.length,
+            (length) => change({ length }),
+            "segmented"
+          )
+        );
+      }
+      if (layout.scale) {
+        twoUp.append(
+          radioGroup(
+            "Scale",
+            [
+              { value: "1", label: "1x" },
+              { value: "2", label: "2x" }
+            ],
+            String(choices.scale),
+            (scale) => change({ scale: scale === "1" ? 1 : 2 }),
+            "segmented"
+          )
+        );
+      }
+      if (twoUp.childElementCount > 0) fields.append(twoUp);
+      if (layout.comments) {
+        const holder = h("div", { class: "dc-export-check dc-export-comments" });
+        const comments = mountCheckbox(holder, {
+          label: "Include comments",
+          description: "Numbers each pin on its page, then lists the comments after each screen.",
+          checked: choices.includeComments,
+          onChange: (on) => {
+            comments.update({ checked: on });
+            change({ includeComments: on });
+          }
+        });
+        fieldScope.own(comments);
+        fields.append(holder);
+      }
+      syncFields();
+      if (hadFocus) focusFirstField();
+    };
+    const focusFirstField = () => {
+      const target = fields.querySelector("input[type=radio]:checked, input:not([disabled]), button:not([disabled])");
+      target?.focus({ preventScroll: true });
+    };
+    const syncFields = () => {
+      for (const label of fields.querySelectorAll(".dc-export-option")) {
+        const input = label.querySelector("input");
+        label.dataset.on = input?.checked ? "true" : "false";
+      }
+    };
+    const busyNow = () => isBusy(options.slug);
+    const paintOutcome = () => {
+      const issue = choicesProblem(choices, options.viewports, options.kind);
+      problem.textContent = issue ?? "";
+      problem.hidden = issue === null;
+      failure.textContent = startError ?? "";
+      failure.hidden = startError === null;
+      const busy = busyNow();
+      if (busy) {
+        summary.textContent = `${BUSY_LINE} It shows in the notice behind this sheet.`;
+        summary.dataset.tone = "muted";
+        extra.hidden = true;
+      } else if (issue !== null) {
+        summary.textContent = "";
+        extra.hidden = true;
+      } else if (plan.state === "loading") {
+        summary.textContent = lastSummary ?? "Working out the size\u2026";
+        summary.dataset.tone = "muted";
+        if (lastSummary === null) extra.hidden = true;
+      } else if (plan.state === "error") {
+        summary.textContent = `Couldn\u2019t work out the size. ${plan.message}`;
+        summary.dataset.tone = "muted";
+        extra.hidden = true;
+      } else {
+        summary.textContent = summaryLine(options.kind, choices, plan.data, locale, options.viewports);
+        lastSummary = summary.textContent;
+        summary.dataset.tone = plan.data.refusal ? "error" : "default";
+        const lines = plan.data.refusal ? [] : skippedLines(plan.data, options.kind, options.viewports.find((viewport) => viewport.id === choices.slideSize)?.label ?? null);
+        extra.replaceChildren(...lines.map((line) => h("li", null, line)));
+        extra.hidden = lines.length === 0;
+      }
+      const refused = plan.state === "ready" && plan.data.refusal !== null;
+      go.set({ label: starting || busy ? "Exporting\u2026" : layoutOf().action, loading: starting, disabled: issue !== null || refused || busy });
+    };
+    const replan = async () => {
+      planToken += 1;
+      const mine = planToken;
+      if (choicesProblem(choices, options.viewports, options.kind) !== null) return;
+      plan = { state: "loading" };
+      paintOutcome();
+      try {
+        const data = await client.call("POST /designs/:slug/export-plan", { params: { slug: options.slug }, body: exportBodyOf({ kind: options.kind, slug: options.slug, viewports: options.viewports, version: options.version?.id ?? null, showAt: options.showAt }, choices) });
+        if (mine === planToken) plan = { state: "ready", data };
+      } catch (error) {
+        if (mine === planToken) plan = { state: "error", message: errorText2(error) };
+      }
+      if (mine === planToken) paintOutcome();
+    };
+    const replanSoon = debounce(() => void replan(), PLAN_DEBOUNCE_MS);
+    const start = async () => {
+      if (starting || busyNow() || choicesProblem(choices, options.viewports, options.kind) !== null) return;
+      starting = true;
+      startError = null;
+      paintOutcome();
+      try {
+        const job = await startExport(exportBodyOf({ kind: options.kind, slug: options.slug, viewports: options.viewports, version: options.version?.id ?? null, showAt: options.showAt }, choices));
+        remembered = rememberedOf(choices, remembered);
+        void host.storage.set(exportStorageKey(options.slug), remembered);
+        starting = false;
+        sheet.close();
+        options.onStarted(job);
+      } catch (error) {
+        starting = false;
+        startError = errorText2(error);
+        paintOutcome();
+        go.el.focus();
+      }
+    };
+    scope.add(watchExports(options.slug, () => paintOutcome()));
+    paintFields();
+    paintOutcome();
+    void replan();
+    queueMicrotask(() => focusFirstField());
+    void host.storage.get(exportStorageKey(options.slug)).then((raw) => {
+      if (!sheet.el.isConnected) return;
+      remembered = readRememberedExport(raw);
+      if (touched) return;
+      const next = initialChoices(context, remembered);
+      if (JSON.stringify(next) === JSON.stringify(choices)) return;
+      choices = next;
+      paintFields();
+      paintOutcome();
+      void replan();
+    });
+    return sheet;
+  };
+
+  // src/ui/export/export-notices.ts
+  var SAVED_NOTICE_MS = 15e3;
+  var CANCELLED_NOTICE_MS = 6e3;
+  var mountExportNotices = (options) => {
+    let shownId = null;
+    let node = null;
+    let shapeKey = "";
+    let progress = null;
+    let spoken = null;
+    let live2 = null;
+    let cancelButton = null;
+    const clear = () => {
+      const hadFocus = node?.contains(document.activeElement) ?? false;
+      progress?.dispose();
+      progress = null;
+      options.notices.setTransient("export-job", null);
+      node = null;
+      shapeKey = "";
+      spoken = null;
+      cancelButton = null;
+      if (hadFocus) options.focusWall();
+    };
+    const dismiss = () => {
+      if (shownId) markSeen(shownId);
+      shownId = null;
+      clear();
+    };
+    const again = async (id) => {
+      const body = bodyOf(id);
+      if (!body) return;
+      try {
+        const job = await startExport(body);
+        markSeen(id);
+        shownId = job.id;
+        paint();
+      } catch (error) {
+        toast("error", `Couldn\u2019t export. ${errorText2(error)}`);
+      }
+    };
+    const actionButton2 = (action2, tracked, notice) => {
+      const id = tracked.job.id;
+      switch (action2) {
+        case "cancel": {
+          const button2 = btn({
+            label: tracked.cancelling ? "Cancelling\u2026" : "Cancel export",
+            variant: "outline",
+            size: "xs",
+            loading: tracked.cancelling,
+            onClick: () => void cancelExport(id).catch((error) => {
+              toast("error", `Couldn\u2019t cancel the export. ${errorText2(error)}`);
+            })
+          });
+          cancelButton = button2;
+          return button2.el;
+        }
+        case "show":
+          return notice.path ? btn({ label: "Show in folder", variant: "default", size: "xs", icon: "folder", onClick: () => void reveal2(notice.path ?? "") }).el : null;
+        case "run-check":
+          return btn({
+            label: "Run check",
+            variant: "default",
+            size: "xs",
+            onClick: () => {
+              dismiss();
+              options.onRunCheck();
+            }
+          }).el;
+        case "again":
+          return bodyOf(id) ? btn({ label: "Export again", variant: "outline", size: "xs", onClick: () => void again(id) }).el : null;
+        case "recheck":
+          return btn({ label: "Check again", variant: "outline", size: "xs", onClick: () => recheck(id) }).el;
+        case "dismiss":
+          return btn({ label: "Dismiss", variant: "ghost", size: "xs", onClick: () => dismiss() }).el;
+      }
+    };
+    const build = (tracked, notice) => {
+      const body = [];
+      if (notice.path) body.push(h("code", { class: "dc-path dc-export-path", title: notice.path }, notice.path));
+      if (notice.progress !== null) {
+        const bar = h("div", { class: "dc-export-progress" });
+        progress = mountProgress(bar, { value: Math.round(notice.progress * 100), label: notice.step ?? notice.title });
+        body.push(bar);
+      }
+      if (notice.lines.length > 0) body.push(h("ul", { class: "dc-export-lines" }, ...notice.lines.map((line) => h("li", null, line))));
+      if (notice.details.length > 0) {
+        body.push(h("details", { class: "dc-export-details" }, h("summary", null, notice.details.length === 1 ? "Which one" : `Which ones (${notice.details.length})`), h("ul", null, ...notice.details.map((line) => h("li", null, line)))));
+      }
+      const actions = notice.actions.map((action2) => actionButton2(action2, tracked, notice)).filter((el2) => el2 !== null);
+      const wrap = h("div", { class: "dc-banner dc-export-notice", "data-actions": "stack", "data-state": tracked.job.state });
+      wrap.append(...bannerWithActions(notice.tone, notice.title, body, actions));
+      if (notice.progress !== null) {
+        wrap.querySelector(".oc-sdk-banner-title")?.setAttribute("aria-live", "off");
+        live2 = h("span", { class: "dc-sr-only" });
+        wrap.append(live2);
+      } else live2 = null;
+      return wrap;
+    };
+    const paint = () => {
+      let tracked = currentJob(options.slug);
+      if (shownId !== null && (tracked === null || tracked.job.id !== shownId)) {
+        const shown = trackedJob(shownId);
+        const faded = node !== null && !node.isConnected;
+        const running = tracked !== null && !tracked.lost && (tracked.job.state === "queued" || tracked.job.state === "running");
+        if (shown && !faded && !running) tracked = shown;
+        else if (faded) shownId = null;
+      }
+      if (tracked === null) {
+        if (node) clear();
+        shownId = null;
+        return;
+      }
+      shownId = tracked.job.id;
+      const notice = noticeOf(tracked);
+      const key = JSON.stringify([tracked.job.id, tracked.job.state, tracked.lost, tracked.silent, notice.progress === null, notice.tone, notice.path, notice.lines, notice.details, notice.actions, notice.progress === null ? notice.title : ""]);
+      if (key !== shapeKey || node === null || !node.isConnected) {
+        const hadFocus = node?.contains(document.activeElement) ?? false;
+        progress?.dispose();
+        progress = null;
+        shapeKey = key;
+        node = build(tracked, notice);
+        const ttl = notice.fades ? tracked.job.state === "cancelled" ? CANCELLED_NOTICE_MS : SAVED_NOTICE_MS : void 0;
+        options.notices.setTransient("export-job", node, ttl);
+        if (tracked.lost || notice.progress === null && tracked.job.state !== "queued" && tracked.job.state !== "running") markSeen(tracked.job.id);
+        if (hadFocus) {
+          const next = node.querySelector("button:not([disabled])");
+          if (next) next.focus({ preventScroll: true });
+          else options.focusWall();
+        }
+      } else {
+        const title2 = node.querySelector(".oc-sdk-banner-title");
+        if (title2 && title2.textContent !== notice.title) title2.textContent = notice.title;
+        cancelButton?.set({ label: tracked.cancelling ? "Cancelling\u2026" : "Cancel export", loading: tracked.cancelling });
+      }
+      if (notice.progress !== null) {
+        progress?.update({ value: Math.round(notice.progress * 100), label: notice.step ?? notice.title });
+        if (live2 && progressAnnouncement(spoken, notice.progress)) {
+          live2.textContent = notice.step === null ? notice.title : `${notice.title} ${notice.step}`;
+          spoken = notice.progress;
+        }
+      }
+    };
+    const stop = watchExports(options.slug, paint);
+    paint();
+    return {
+      dispose: () => {
+        stop();
+        progress?.dispose();
+        progress = null;
+        options.notices.setTransient("export-job", null);
+      }
+    };
+  };
+
+  // src/ui/export/picture-exports.ts
+  var registry = /* @__PURE__ */ new WeakMap();
+  var pictureExportsFor = (wall) => registry.get(wall);
+  var createPictureExports = (wall, options) => {
+    const { slug } = options;
+    queueMicrotask(() => void store.loadSettings().catch(() => void 0));
+    const browser = () => {
+      const settings = store.getState().settings.data;
+      return settings ? settings.chrome.path !== null : null;
+    };
+    const design = () => options.detail().design;
+    const isPage = () => design().kind === "page";
+    const entriesInput = () => ({ isPage: isPage(), screenCount: design().screens.length, viewportCount: design().viewports.length, browser: browser(), viewing: options.viewing() });
+    const notice = mountExportNotices({ slug, notices: options.notices, onRunCheck: options.onRunCheck, focusWall: options.focusWall });
+    const run = async (body) => {
+      try {
+        await startExport(body);
+      } catch (error) {
+        toast("error", `Couldn\u2019t export. ${errorText2(error)}`);
+      }
+    };
+    const openSheet2 = (kind, version, screenId, onStarted = () => void 0) => {
+      const screen = screenId === null ? null : design().screens.find((one) => one.id === screenId);
+      openExportSheet({
+        host: options.host,
+        compact: options.compact,
+        kind,
+        slug,
+        isPage: isPage(),
+        viewports: design().viewports,
+        screen: screen ? { id: screen.id, title: screen.title } : null,
+        version,
+        showAt: options.showAt(),
+        presentViewport: options.presentViewport?.() ?? null,
+        onStarted
+      });
+    };
+    const pick = (kind) => {
+      const reason = pictureOffReason(entriesInput());
+      if (reason !== null) {
+        toast("info", reason);
+        return;
+      }
+      const viewports = design().viewports;
+      const only = viewports[0];
+      if (kind !== "pptx" && isPage() && viewports.length === 1 && only) {
+        void run(oneClickBody({ kind, slug, screen: null, viewport: only.id }));
+        return;
+      }
+      openSheet2(kind, null, isPage() ? null : options.selectedScreen());
+    };
+    const handle = {
+      menu: () => exportMenuEntries(entriesInput()),
+      railEntries: () => pictureEntries(entriesInput(), "rail"),
+      boardEntries: (screenId) => boardExportEntries({ browser: browser(), written: options.detail().files.screens[screenId]?.exists === true }),
+      pick,
+      boardPick: (kind, screenId, viewportId) => void run(oneClickBody({ kind, slug, screen: screenId, viewport: viewportId })),
+      openForVersion: (kind, version, onStarted) => openSheet2(kind, version, null, onStarted),
+      dispose: () => {
+        registry.delete(wall);
+        notice.dispose();
+      }
+    };
+    registry.set(wall, handle);
+    return handle;
+  };
+
   // src/ui/model/flow-rows-model.ts
   var flowRowTitle = (name, count) => `${name} \xB7 ${count} ${count === 1 ? "step" : "steps"}`;
   var stepLabel = (index, count, screen) => {
@@ -13910,10 +16510,10 @@ ${view2.error.message}` : "";
 
   // src/ui/model/row-marks-model.ts
   var rowGroupTitle = (name, count) => `${name} \xB7 ${count} ${count === 1 ? "screen" : "screens"}`;
-  var rowMemberLabel = (index, count, rowName, screen) => ({
+  var rowMemberLabel = (index, count, rowName2, screen) => ({
     name: screen.title,
     detail: "",
-    full: `${screen.title}, screen ${index + 1} of ${count} in row ${rowName}`
+    full: `${screen.title}, screen ${index + 1} of ${count} in row ${rowName2}`
   });
   var rowMenuLabel = (name) => `Actions for the ${name} row`;
   var memberMenuLabel = (label) => `Actions for ${label.full}`;
@@ -13929,7 +16529,7 @@ ${view2.error.message}` : "";
   var stampOf = (status) => status !== void 0 && status.exists ? { size: status.size, mtime: status.mtime } : null;
   var NEW_SCREEN_TITLE = "What should the new screen show?";
   var DIRECTIONS_TITLE = "What should the directions explore? (optional)";
-  var mount7 = (ctx) => {
+  var mount8 = (ctx) => {
     if (ctx.isPage) return () => void 0;
     const { wall, slug } = ctx;
     let disposed = false;
@@ -13982,7 +16582,7 @@ ${view2.error.message}` : "";
     };
     const stampOrNotice = (failTitle) => {
       const stamp = ctx.detail().screensStamp;
-      if (stamp === null) notice.failed(failTitle, NO_DESIGN_JSON_MESSAGE);
+      if (stamp === null) notice.failed(failTitle, curlyApostrophes(NO_DESIGN_JSON_MESSAGE));
       return stamp;
     };
     const titleOf = (id) => ctx.detail().design.screens.find((screen) => screen.id === id)?.title ?? id;
@@ -14082,7 +16682,7 @@ ${view2.error.message}` : "";
         onClose: () => void (askBox = null)
       });
     };
-    const offMenu = wall.onScreenMenu(({ screenId, anchor, part }) => {
+    const offMenu = wall.onScreenMenu(({ screenId, anchor, part, viewport }) => {
       const detail = ctx.detail();
       const screens = detail.design.screens;
       const index = screens.findIndex((screen) => screen.id === screenId);
@@ -14101,14 +16701,18 @@ ${view2.error.message}` : "";
         part: part ?? "whole",
         groupCap: flowCapReason(screens, screenId) ?? rowCapReason(screens, screenId)
       });
+      const exports = pictureExportsFor(wall);
+      const exportable = exports !== void 0 && viewport !== void 0 && currentDevice().form !== "phone" && ctx.viewing() === null && part !== "flow" && part !== "row";
+      const items = exportable ? [...menu.items, { separator: true }, ...exports.boardEntries(screenId)] : menu.items;
       openMenu(
         anchor,
-        menu.items,
+        items,
         (id) => {
           if (id === "duplicate") duplicate(screenId);
           else if (id === "up" || id === "down") shift(screenId, id);
           else if (id === "trash") trash(screenId);
           else if (id === "directions") askForDirections(screenId, anchor);
+          else if ((id === "export-png" || id === "export-pdf") && exportable && viewport !== void 0) exports.boardPick(id === "export-pdf" ? "pdf" : "png", screenId, viewport);
         },
         menu.notes
       );
@@ -14140,8 +16744,8 @@ ${view2.error.message}` : "";
     return out;
   };
   var revisionOf = (view2) => view2.link?.revision ?? null;
-  var projectFiles = (projectName) => projectName === null ? "its project\u2019s own design files" : `${projectName}\u2019s own design files`;
-  var chipOf = (view2, projectName = null) => {
+  var projectFiles = (projectName2) => projectName2 === null ? "its project\u2019s own design files" : `${projectName2}\u2019s own design files`;
+  var chipOf = (view2, projectName2 = null) => {
     if (view2 === null) return null;
     const { status } = view2;
     switch (status.state) {
@@ -14162,13 +16766,13 @@ ${view2.error.message}` : "";
       case "ask":
         return { label: "Ask me in chat", title: "The agent will ask which design system to use.", tone: "neutral" };
       case "project":
-        return { label: "Follows the project", title: `This design follows ${projectFiles(projectName)}.`, tone: "neutral" };
+        return { label: "Follows the project", title: `This design follows ${projectFiles(projectName2)}.`, tone: "neutral" };
       case "none":
       case "unset":
         return { label: "No design system", title: "This design has no design system.", tone: "neutral" };
     }
   };
-  var popoverOf = (view2, projectName = null) => {
+  var popoverOf = (view2, projectName2 = null) => {
     const { status } = view2;
     const lines = [];
     let openId = null;
@@ -14185,7 +16789,7 @@ ${view2.error.message}` : "";
       }
     } else if (status.state === "invalid") lines.push("This design\u2019s system record can\u2019t be read, so Design Chamber can\u2019t tell which system it uses.");
     else if (status.state === "ask") lines.push("The agent will ask which design system to use when it works on this design.");
-    else if (status.state === "project") lines.push(`This design follows ${projectFiles(projectName)}, so it looks like the rest of the project. Pick a system to use one instead.`);
+    else if (status.state === "project") lines.push(`This design follows ${projectFiles(projectName2)}, so it looks like the rest of the project. Pick a system to use one instead.`);
     else lines.push("This design styles itself. Pick a system to give it shared colors, type and components.");
     return { lines, problems: copyProblems(view2), overrides: view2.overrides, openId, update };
   };
@@ -14287,7 +16891,7 @@ ${view2.error.message}` : "";
       const open = store.getState().open;
       return open?.slug === slug ? open.data?.design.projectDirectory ?? null : null;
     };
-    const projectName = () => {
+    const projectName2 = () => {
       const directory = projectDirectory();
       return directory === null ? null : folderName(directory);
     };
@@ -14297,7 +16901,7 @@ ${view2.error.message}` : "";
       return { directory, foldsCase: foldsCaseFor(store.getState().settings.data?.root ?? directory, typeof navigator === "undefined" ? "" : navigator.platform) };
     };
     const paintChip = () => {
-      const chip = chipOf(view2, projectName());
+      const chip = chipOf(view2, projectName2());
       el2.hidden = hidden || chip === null;
       if (chip === null) return;
       label.textContent = chip.label;
@@ -14360,7 +16964,7 @@ ${view2.error.message}` : "";
       return h("section", { class: "dc-sys-block" }, h("h3", { class: "dc-sys-h" }, overridesHeading(current2.overrides.length)), h("ul", { class: "dc-sys-list" }, ...shown.map(overrideRow)), more);
     };
     const mainPanel = (current2) => {
-      const pop = popoverOf(current2, projectName());
+      const pop = popoverOf(current2, projectName2());
       const body = pop.lines.map((line) => h("p", { class: "dc-sys-line" }, line));
       for (const problem of pop.problems) body.push(h("p", { class: "dc-sys-problem" }, icon2("alert", 14), h("span", {}, problem)));
       const overrides = overridesBlock(current2);
@@ -14478,13 +17082,13 @@ ${view2.error.message}` : "";
       const signature = JSON.stringify([view2, mode, showAllOverrides, busyReset, changeTo, previewState, preview?.stamp ?? null, previewError, applying, applyError, systems().get().systems?.map((system) => [system.id, system.status, system.revision])]);
       if (!force && signature === lastSignature) return;
       lastSignature = signature;
-      const active2 = document.activeElement;
-      const keepFocusIn = active2 !== null && panelBody.contains(active2);
+      const active3 = document.activeElement;
+      const keepFocusIn = active3 !== null && panelBody.contains(active3);
       const parts = mode === "change" ? changePanel(view2) : mainPanel(view2);
       panelBody.replaceChildren(...parts.body);
       panelFoot.replaceChildren(...parts.foot);
       panelFoot.hidden = parts.foot.length === 0;
-      if (keepFocusIn || active2 !== null && panelFoot.contains(active2)) focusFirst();
+      if (keepFocusIn || active3 !== null && panelFoot.contains(active3)) focusFirst();
     };
     const focusFirst = () => {
       const target = panelFoot?.querySelector("button:not(:disabled)") ?? panelBody?.querySelector("button:not(:disabled)");
@@ -14547,7 +17151,7 @@ ${view2.error.message}` : "";
       let busyName = null;
       let primary2 = null;
       const paint = () => {
-        const live = view2;
+        const live2 = view2;
         content.setAttribute("aria-busy", loaded === null && failure === null ? "true" : "false");
         sheet.foot.replaceChildren();
         if (loaded === null) {
@@ -14571,7 +17175,7 @@ ${view2.error.message}` : "";
             )
           );
         }
-        const overrides = live?.overrides ?? [];
+        const overrides = live2?.overrides ?? [];
         if (overrides.length > 0) {
           nodes.push(
             h(
@@ -14607,8 +17211,8 @@ ${view2.error.message}` : "";
         paint();
       };
       const resetInSheet = async (name) => {
-        const live = view2;
-        const base = live ? resetBase(live) : null;
+        const live2 = view2;
+        const base = live2 ? resetBase(live2) : null;
         if (base === null || busyName !== null) return;
         busyName = name;
         paint();
@@ -14772,7 +17376,7 @@ ${view2.error.message}` : "";
   };
 
   // src/ui/wall/feature-system.ts
-  var mount8 = (ctx) => {
+  var mount9 = (ctx) => {
     const chip = mountSystemChip({ slug: ctx.slug, surface: ctx.surface, host: ctx.actions.host, notices: ctx.notices, onOpenSystem: ctx.actions.onOpenSystem });
     (ctx.surface === "page" ? ctx.slots.statusSlot : ctx.slots.railTools).prepend(chip.el);
     const syncViewing = () => chip.setHidden(ctx.viewing() !== null);
@@ -14807,14 +17411,14 @@ ${view2.error.message}` : "";
     }
     return { sha256, values };
   };
-  var clampStep = (value, min, max, step) => {
-    const stepped = Math.round((value - min) / step) * step + min;
+  var clampStep = (value, min, max, step2) => {
+    const stepped = Math.round((value - min) / step2) * step2 + min;
     return Math.min(max, Math.max(min, stepped));
   };
   var createTweaksController = (deps) => {
     const { client: client2, slug, tweaks, storage, onPreview, onNotice } = deps;
     const now = deps.now ?? Date.now;
-    const schedule = deps.schedule ?? defaultSchedule2;
+    const schedule2 = deps.schedule ?? defaultSchedule2;
     const mirrorKey = tweaksMirrorKey(slug);
     let status = "loading";
     let tokens = null;
@@ -14828,7 +17432,7 @@ ${view2.error.message}` : "";
     let disposed = false;
     let mirrorTimer = null;
     let refetchTimer = null;
-    const listeners = /* @__PURE__ */ new Set();
+    const listeners3 = /* @__PURE__ */ new Set();
     const getState = () => ({
       status,
       tokens,
@@ -14840,8 +17444,8 @@ ${view2.error.message}` : "";
       gone,
       saveError
     });
-    const notify = () => {
-      for (const listener of [...listeners]) listener(getState());
+    const notify3 = () => {
+      for (const listener of [...listeners3]) listener(getState());
     };
     const knobOf = (varName) => tweaks().find((knob) => knob.var === varName);
     const stateOf2 = (varName) => tokens?.knobs.find((knob) => knob.var === varName)?.state;
@@ -14872,7 +17476,7 @@ ${view2.error.message}` : "";
     };
     const scheduleMirror = () => {
       mirrorTimer?.();
-      mirrorTimer = schedule(() => {
+      mirrorTimer = schedule2(() => {
         mirrorTimer = null;
         void writeMirror();
       }, TWEAKS_MIRROR_DEBOUNCE_MS);
@@ -14918,25 +17522,25 @@ ${view2.error.message}` : "";
       status = "loading";
       loadError = null;
       saveError = null;
-      notify();
+      notify3();
       await restorePending();
       try {
         const answer = await client2.call("GET /designs/:slug/tokens", { params: { slug } });
         adoptTokens(answer);
         status = "ready";
-        notify();
+        notify3();
         onPreview(preview());
       } catch (error) {
         const serviceError = toServiceError(error);
         if (serviceError.code === "not-found") {
           gone = true;
           status = "ready";
-          notify();
+          notify3();
           return;
         }
         loadError = serviceError;
         status = "error";
-        notify();
+        notify3();
       }
     };
     const refetch = async () => {
@@ -14948,18 +17552,18 @@ ${view2.error.message}` : "";
           status = "ready";
           loadError = null;
         }
-        notify();
+        notify3();
         if (pending.size > 0) onPreview(preview());
       } catch (error) {
         if (isServiceError(error, "not-found")) {
           gone = true;
-          notify();
+          notify3();
         }
       }
     };
     const scheduleRefetch = () => {
       refetchTimer?.();
-      refetchTimer = schedule(() => {
+      refetchTimer = schedule2(() => {
         refetchTimer = null;
         void refetch();
       }, TWEAKS_REFETCH_DEBOUNCE_MS);
@@ -15000,7 +17604,7 @@ ${view2.error.message}` : "";
       if (pending.size === 0) deleteMirror();
       else scheduleMirror();
       onPreview(preview());
-      notify();
+      notify3();
     };
     const clearPending = () => {
       pending = /* @__PURE__ */ new Map();
@@ -15009,12 +17613,12 @@ ${view2.error.message}` : "";
       baseSha = tokens?.sha256 ?? null;
       deleteMirror();
       onPreview([]);
-      notify();
+      notify3();
     };
     const commitTokens = async (base, values) => {
       status = "saving";
       saveError = null;
-      notify();
+      notify3();
       try {
         const answer = await client2.call("POST /designs/:slug/edits", { params: { slug }, body: { op: "tokens", base, values } });
         baseSha = answer.stamps.tokens ?? baseSha;
@@ -15024,7 +17628,7 @@ ${view2.error.message}` : "";
         deleteMirror();
         onPreview([]);
         status = "ready";
-        notify();
+        notify3();
         await refetch();
         onNotice?.({ id: "tweaks", message: TWEAKS_SAVED_SENTENCE });
         return answer;
@@ -15032,7 +17636,7 @@ ${view2.error.message}` : "";
         const serviceError = toServiceError(error);
         saveError = serviceError;
         status = "ready";
-        notify();
+        notify3();
         if (serviceError.code === "stale") await refetch();
         throw serviceError;
       }
@@ -15050,8 +17654,8 @@ ${view2.error.message}` : "";
       retry: load,
       getState,
       subscribe: (listener) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
+        listeners3.add(listener);
+        return () => listeners3.delete(listener);
       },
       setValue,
       preview,
@@ -15066,7 +17670,7 @@ ${view2.error.message}` : "";
         mirrorTimer = null;
         refetchTimer?.();
         refetchTimer = null;
-        listeners.clear();
+        listeners3.clear();
       }
     };
   };
@@ -15192,11 +17796,11 @@ ${view2.error.message}` : "";
       return banner({ tone: entry.kind === "viewing" ? "info" : "warning", title: entry.title });
     };
     const paintBanners = (state, tweaks, viewing) => {
-      const entries = panelBanners(state, tweaks, { viewing });
-      const key = JSON.stringify([entries, state.status === "saving"]);
+      const entries2 = panelBanners(state, tweaks, { viewing });
+      const key = JSON.stringify([entries2, state.status === "saving"]);
       if (key === bannersKey) return;
       bannersKey = key;
-      bannersEl.replaceChildren(...entries.map((entry) => bannerNode(entry, state)));
+      bannersEl.replaceChildren(...entries2.map((entry) => bannerNode(entry, state)));
     };
     const paintFailed = (state) => {
       const failed = state.status === "error" && state.loadError !== null && !state.gone;
@@ -15262,12 +17866,12 @@ ${view2.error.message}` : "";
   };
   var askToSaveTweaks = (options) => new Promise((resolve) => {
     let answered = false;
-    const settle = (leave) => {
+    const settle2 = (leave) => {
       if (answered) return;
       answered = true;
       resolve(leave);
     };
-    const sheet = openSheet(options.host, { title: LEAVE_TITLE, variant: "dialog", onClose: () => settle(false) });
+    const sheet = openSheet(options.host, { title: LEAVE_TITLE, variant: "dialog", onClose: () => settle2(false) });
     const failure = h("p", { class: "dc-form-error", role: "alert", hidden: true });
     sheet.body.append(h("div", { class: "dc-confirm-body" }, h("p", null, LEAVE_BODY)), failure);
     const keep = btn({ label: "Keep editing", variant: "ghost", onClick: () => sheet.close() });
@@ -15276,7 +17880,7 @@ ${view2.error.message}` : "";
       variant: "destructive",
       onClick: () => {
         options.discard();
-        settle(true);
+        settle2(true);
         sheet.close();
       }
     });
@@ -15292,7 +17896,7 @@ ${view2.error.message}` : "";
         discard.set({ disabled: true });
         options.save().then(
           () => {
-            settle(true);
+            settle2(true);
             sheet.close();
           },
           (error) => {
@@ -15314,7 +17918,7 @@ ${view2.error.message}` : "";
     set: (key, value) => guestHost.client.storage.set(key, value),
     delete: (key) => guestHost.client.storage.delete(key)
   };
-  var mount9 = (ctx) => {
+  var mount10 = (ctx) => {
     const { wall, slug } = ctx;
     const rail = ctx.surface === "panel";
     let disposed = false;
@@ -15536,10 +18140,10 @@ ${view2.error.message}` : "";
     let scroll = { x: 0, y: 0 };
     let askedIds = "";
     let ready = false;
-    const listeners = /* @__PURE__ */ new Set();
+    const listeners3 = /* @__PURE__ */ new Set();
     const emit = () => {
       const placements = placePins(comments, results);
-      for (const listener of [...listeners]) listener(placements, scroll);
+      for (const listener of [...listeners3]) listener(placements, scroll);
     };
     const ask = () => {
       if (!ready) return;
@@ -15589,11 +18193,11 @@ ${view2.error.message}` : "";
       placements: () => placePins(comments, results),
       scroll: () => scroll,
       subscribe: (listener) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
+        listeners3.add(listener);
+        return () => listeners3.delete(listener);
       },
       dispose: () => {
-        listeners.clear();
+        listeners3.clear();
         unsubscribe();
       }
     };
@@ -15693,6 +18297,171 @@ ${view2.error.message}` : "";
     };
   };
 
+  // src/shared/present-sequence.ts
+  var madeAt = (screen, viewport) => screen.viewports === void 0 || screen.viewports.includes(viewport.id);
+  var presentSequence = (input) => {
+    const viewport = input.viewports.find((entry) => entry.id === input.viewport) ?? input.viewports[0] ?? null;
+    const skipped = { unwritten: [], missingSize: [] };
+    if (viewport === null) return { steps: [], viewport, skipped };
+    if (input.kind === "page") {
+      const steps2 = input.isWritten(ENTRY_FILE) ? [{ screen: null, file: ENTRY_FILE, title: input.title, letter: null }] : [];
+      return { steps: steps2, viewport, skipped };
+    }
+    const ordered = [];
+    for (const row2 of wallRowPlans(input.screens, planWall(input.screens, input.viewports, NO_CHOICES))) {
+      switch (row2.kind) {
+        case "screen":
+          ordered.push(row2.screen);
+          break;
+        case "flow":
+          ordered.push(...row2.row.steps);
+          break;
+        case "row":
+          ordered.push(...row2.row.members);
+          break;
+        case "directions":
+          ordered.push(row2.row.root);
+          if (input.includeDirections) ordered.push(...row2.row.members);
+          break;
+      }
+    }
+    const steps = [];
+    for (const screen of ordered) {
+      if (!input.isWritten(screen.file)) skipped.unwritten.push(screen.id);
+      else if (!madeAt(screen, viewport)) skipped.missingSize.push(screen.id);
+      else steps.push({ screen: screen.id, file: screen.file, title: screen.title, letter: screen.direction?.letter ?? null });
+    }
+    return { steps, viewport, skipped };
+  };
+  var defaultPresentViewport = (viewports, surface) => {
+    if (surface === "page") return viewports[0] ?? null;
+    let narrowest = null;
+    for (const viewport of viewports) if (narrowest === null || viewport.width < narrowest.width) narrowest = viewport;
+    return narrowest;
+  };
+  var presentSurfaceOf = (surface, formFactor) => surface === "panel" || formFactor === "phone" ? "rail" : "page";
+  var presentStorageKey = (surface, slug) => `present:${surface}:${slug}`;
+  var readPresentChoice = (raw, viewports, surface) => {
+    const fallback = defaultPresentViewport(viewports, surface);
+    if (fallback === null) return null;
+    const record2 = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {};
+    const remembered = typeof record2.viewport === "string" ? viewports.find((viewport) => viewport.id === record2.viewport) : void 0;
+    return {
+      viewport: (remembered ?? fallback).id,
+      pins: typeof record2.pins === "boolean" ? record2.pins : true,
+      includeDirections: record2.includeDirections === true
+    };
+  };
+  var presentStartIndex = (sequence, screens, selected) => {
+    if (selected === null) return 0;
+    const at = sequence.steps.findIndex((step2) => step2.screen === selected);
+    if (at >= 0) return at;
+    const of = screens.find((screen) => screen.id === selected)?.direction?.of;
+    const root = of === void 0 ? -1 : sequence.steps.findIndex((step2) => step2.screen === of);
+    return root >= 0 ? root : 0;
+  };
+  var presentIndexOfFile = (sequence, file) => sequence.steps.findIndex((step2) => step2.file === file);
+
+  // src/ui/model/present-model.ts
+  var presentSequenceFor = (detail, choice) => presentSequence({
+    kind: detail.design.kind,
+    title: detail.design.title,
+    screens: detail.design.screens,
+    viewports: detail.design.viewports,
+    viewport: choice.viewport,
+    includeDirections: choice.includeDirections,
+    isWritten: (file) => detail.design.kind === "page" ? detail.files.entry?.exists === true : detail.design.screens.some((screen) => screen.file === file && detail.files.screens[screen.id]?.exists === true)
+  });
+  var presentOffReason = (detail, choice) => choice === null || presentSequenceFor(detail, choice).steps.length === 0 ? NOTHING_TO_PRESENT : null;
+  var PRESENT_GUTTER = 24;
+  var PRESENT_GUTTER_COMPACT = 8;
+  var PRESENT_MIN_SCALE = 0.05;
+  var presentCamera = (input) => {
+    const stageW = Math.max(1, Math.round(input.stageW));
+    const stageH = Math.max(1, Math.round(input.stageH));
+    const frameW = Math.max(1, input.viewport.width);
+    const frameH = Math.max(1, input.viewport.height);
+    const roomW = Math.max(1, stageW - 2 * input.gutter);
+    const roomH = Math.max(1, stageH - 2 * input.gutter);
+    const scale = Math.max(PRESENT_MIN_SCALE, Math.min(roomW / frameW, roomH / frameH));
+    return { camera: { x: (stageW - frameW * scale) / 2, y: (stageH - frameH * scale) / 2, scale }, frameW, frameH };
+  };
+  var PRESENT_SWAP_FADE_MS = 120;
+  var PRESENT_HOLD_MS = 2e3;
+  var PRESENT_READY_TIMEOUT_MS = 1e4;
+  var PRESENT_TIMEOUT_ERROR = "This screen took too long to show.";
+  var PRESENT_PRELOAD_MAX = 2;
+  var presentPreloadCount = (liveBudget2) => Math.max(0, Math.min(PRESENT_PRELOAD_MAX, liveBudget2 - 1));
+  var presentNeighbours = (screens, index, count) => {
+    const here = screens[index] ?? null;
+    const out = [];
+    for (const at of [index + 1, index - 1]) {
+      const screen = screens[at];
+      if (screen === void 0 || screen === null || screen === here || out.includes(screen)) continue;
+      out.push(screen);
+    }
+    return out.slice(0, Math.max(0, count));
+  };
+  var counterText2 = (index, total) => `${Math.min(total, index + 1)} / ${total}`;
+  var stepTitle = (step2) => step2.letter === null ? step2.title : `${step2.title} (${step2.letter})`;
+  var shownTitle = (step2, linked) => linked !== null ? `${linked} (linked)` : step2 === null ? "" : stepTitle(step2);
+  var plural2 = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+  var missingSizeNote = (count, viewportName) => count <= 0 ? null : count === 1 ? `(1 screen isn\u2019t made at ${viewportName})` : `(${count} screens aren\u2019t made at ${viewportName})`;
+  var moveAnnouncement = (input) => {
+    const comments = input.comments === 0 ? "no comments" : plural2(input.comments, "comment", "comments");
+    return input.page ? `${input.title}, ${comments}` : `Screen ${Math.min(input.total, input.index + 1)} of ${input.total}, ${input.title}, ${comments}`;
+  };
+  var pinsAnnouncement = (shown) => shown ? "Pins shown" : "Pins hidden";
+  var noScreenNotice = (number) => `There is no screen ${number}.`;
+  var shownStepIndex = (screens, target, shown) => {
+    if (shown === void 0 || screens[target] === shown) return target;
+    const at = screens.indexOf(shown);
+    return at >= 0 ? at : target;
+  };
+  var removedNotice = (title2) => `${title2} was removed.`;
+  var NOTHING_TO_PRESENT = "Nothing to present yet.";
+  var COMMENT_ARMED_HINT = "Click what the comment is about. Esc cancels.";
+  var COMMENT_ARMED_HINT_TOUCH = "Tap what the comment is about. Tap outside the screen to cancel.";
+  var commentArmedHint = (touch) => touch ? COMMENT_ARMED_HINT_TOUCH : COMMENT_ARMED_HINT;
+  var otherSizeAction = (text) => `Show ${text}`;
+  var pinned = (comment) => comment.status !== "resolved";
+  var stageComments = (comments, screen, viewport) => comments.filter((comment) => pinned(comment) && comment.screen === screen && (screen === null || comment.viewport === viewport));
+  var pinsLabel = (openOnStage) => openOnStage > 0 ? `Pins \xB7 ${openOnStage}` : "Pins";
+  var otherSizeComments = (comments, screen, viewport, viewports) => {
+    if (screen === null) return null;
+    let best = null;
+    for (const candidate of viewports) {
+      if (candidate.id === viewport) continue;
+      const count = comments.filter((comment) => pinned(comment) && comment.screen === screen && comment.viewport === candidate.id).length;
+      if (count > 0 && (best === null || count > best.count)) best = { viewport: candidate, count };
+    }
+    return best === null ? null : { viewport: best.viewport, text: `${plural2(best.count, "comment", "comments")} at ${best.viewport.label}` };
+  };
+  var PRESENT_FOLD_WIDTH = 320;
+  var foldsPins = (surface, width) => surface === "rail" && width > 0 && width < PRESENT_FOLD_WIDTH;
+  var barHides = (input) => input.surface === "page" && input.idle && !input.focusInside && !input.menuOpen && !input.cardOpen && !input.armed && !input.hovered;
+  var presentMenuEntries = (input) => {
+    const entries2 = [];
+    if (input.pinsFolded) entries2.push({ id: "pins", label: input.pinsShown ? "Hide pins" : "Show pins", hint: "H" });
+    if (input.surface === "rail" && input.viewports.length > 1) {
+      for (const viewport of input.viewports) entries2.push({ id: `size:${viewport.id}`, label: `Present at ${viewport.label}`, hint: viewport.id === input.viewport ? "Shown" : void 0 });
+    }
+    if (input.canvas && input.hasDirections) entries2.push({ id: "directions", label: input.includeDirections ? "Current directions only" : "Include directions" });
+    if (input.surface === "rail" && input.comment) entries2.push({ id: "comment", label: "Comment" });
+    if (input.fullscreen) entries2.push({ id: "fullscreen", label: input.inFullscreen ? "Leave full screen" : "Full screen" });
+    return entries2;
+  };
+  var presentStartEntries = (input) => [
+    ...input.viewports.map((viewport) => ({ id: `size:${viewport.id}`, label: `Present at ${viewport.label}`, hint: viewport.id === input.viewport ? "Last used" : void 0 })),
+    ...input.canvas && input.hasDirections ? [{ separator: true }, { id: "directions", label: input.includeDirections ? "Include directions: on" : "Include directions: off" }] : []
+  ];
+  var reconcileIndex = (previous, next) => {
+    if (next.steps.length === 0) return { index: 0, removed: true, empty: true };
+    const at = next.steps.findIndex((step2) => step2.screen === previous.screen);
+    if (at >= 0) return { index: at, removed: false, empty: false };
+    return { index: Math.min(Math.max(0, previous.index), next.steps.length - 1), removed: true, empty: false };
+  };
+
   // src/guest/frame-channel.ts
   var acceptFrameMessage = (event, expectedSource, identity) => {
     if (expectedSource === null || expectedSource === void 0 || event.source !== expectedSource) return null;
@@ -15703,13 +18472,13 @@ ${view2.error.message}` : "";
   var createFrameChannel = (options) => {
     const identity = { artboardId: options.artboardId, nonce: options.nonce };
     const target = options.window ?? window;
-    const listeners = /* @__PURE__ */ new Set();
+    const listeners3 = /* @__PURE__ */ new Set();
     let disposed = false;
     const onMessage = (event) => {
       const message = acceptFrameMessage(event, options.frame.contentWindow, identity);
       if (!message) return;
       if (message.type === "ready") send({ type: "init-ack" });
-      for (const listener of [...listeners]) listener(message);
+      for (const listener of [...listeners3]) listener(message);
     };
     const send = (body) => {
       if (disposed) return;
@@ -15720,12 +18489,12 @@ ${view2.error.message}` : "";
       identity,
       send,
       subscribe: (listener) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
+        listeners3.add(listener);
+        return () => listeners3.delete(listener);
       },
       dispose: () => {
         disposed = true;
-        listeners.clear();
+        listeners3.clear();
         target.removeEventListener("message", onMessage);
       }
     };
@@ -15733,7 +18502,7 @@ ${view2.error.message}` : "";
 
   // src/guest/frame-doc.ts
   var ARTBOARD_SANDBOX = "allow-scripts";
-  var bundledBridge = () => true ? '"use strict";(()=>{var ne=/^[a-z0-9][a-z0-9-]{0,40}$/;var D=5e3,V=200,F=5e3;var at=30*6e4;var oe=/^[A-Za-z0-9 #%.,()+\\-\'"/]{1,100}$/;var k=1048576;var B=1e4;var H=k;var Et=100*1024*1024,ut=5*1024*1024,pt=10*1024*1024,Tt=20*1024*1024;var At=10*6e4;var St=60*6e4;var re=512,se=/^--[A-Za-z0-9_-]{1,80}$/,ce=120;var dt=7*864e5;var xt=20*1024*1024,Mt=4*1024*1024;var gt=2*1024*1024;var ft=50*1024*1024;var be=/^(token:--[A-Za-z0-9_-]{1,60}|type:[a-z0-9-]{1,40}|font:\\d{1,3}|logo:\\d{1,3}|icon:\\d{1,3}|component:[a-z0-9-]{1,40}|overview|note:[a-z0-9-]{1,40}|pattern:[a-z0-9-]{1,40}|brand:[a-z0-9-]{1,40}|pair:\\d{1,3})$/;var W=e=>e.length<=ce&&be.test(e);var le=e=>{let t=0,r=0;for(let n of e)n==="\'"?t+=1:n===\'"\'&&(r+=1);return t%2===0&&r%2===0};var b=1;var Ee=["Escape"," ","+","=","-","0","1"];var Q=e=>typeof e=="object"&&e!==null&&!Array.isArray(e),N=(e,t)=>typeof e=="string"&&e.length<=t,$=(e,t)=>N(e,t)&&e.length>0,I=e=>typeof e=="number"&&Number.isFinite(e)&&Math.abs(e)<=1e7;var Pe=e=>typeof e=="boolean",De=e=>e==="edit"||e==="play";var ie=(e,t,r)=>Array.isArray(e)&&e.length<=t&&e.every(r),ke=e=>Q(e)&&$(e.id,100)&&N(e.selector,1e3)&&N(e.text,120)&&N(e.html,200);var Be=e=>Q(e)&&typeof e.name=="string"&&se.test(e.name)&&typeof e.value=="string"&&oe.test(e.value)&&le(e.value),He=e=>{if(!Array.isArray(e)||e.length>B)return!1;let t=0;for(let r of e){if(!Array.isArray(r)||r.length!==2)return!1;let n=r[0],s=r[1];if(typeof n!="string"||s!==null&&typeof s!="string"||(t+=n.length+(s===null?0:s.length),t>H))return!1}return!0};var we=e=>e.dc===b&&$(e.artboardId,100)&&$(e.nonce,64),Ye={"init-ack":()=>!0,"set-mode":e=>De(e.mode),"hit-test":e=>I(e.x)&&I(e.y),"resolve-anchors":e=>ie(e.anchors,500,ke),"scroll-by":e=>I(e.dx)&&I(e.dy),"scroll-to":e=>I(e.x)&&I(e.y),highlight:e=>e.selector===null||N(e.selector,1e3),"edit-probe":e=>I(e.x)&&I(e.y),"set-tokens":e=>ie(e.vars,re,Be),"storage-sync":e=>Pe(e.clear)&&He(e.changes)};var Ue=(e,t)=>{if(!Q(t)||!we(t)||typeof t.type!="string"||!Object.hasOwn(e,t.type))return null;let r=e[t.type];return r!==void 0&&r(t)?t:null};var G=e=>Ue(Ye,e);var Ke=["data-testid","data-screen","data-dc-id"],ve=/^(is-|has-|js-|active|hover|focus)/,pe=/^-?[A-Za-z_][A-Za-z0-9_-]*$/,Ve=3,R=e=>e.tagName===e.tagName.toUpperCase()?e.tagName.toLowerCase():e.tagName,Te=e=>e.replace(/\\\\/g,"\\\\\\\\").replace(/"/g,\'\\\\"\').replace(/\\n/g,"\\\\a ").replace(/\\r/g,"\\\\d ").replace(/\\f/g,"\\\\c "),ue=e=>e===""?null:pe.test(e)?`#${e}`:`[id="${Te(e)}"]`,Fe=(e,t)=>{try{return e.querySelectorAll(t)}catch{return null}},X=(e,t,r)=>{let n=Fe(e,t);return n!==null&&n.length===1&&n[0]===r},We=e=>{let t=[];for(let r=0;r<e.classList.length&&t.length<Ve;r+=1){let n=e.classList[r];n!==void 0&&pe.test(n)&&!ve.test(n)&&t.push(n)}return t},$e=e=>{let t=e.parentElement;if(!t)return null;let r=0,n=0;for(let s=0;s<t.children.length;s+=1){let l=t.children[s];!l||l.tagName!==e.tagName||(n+=1,l===e&&(r=n))}return n>1?r:null},ze=e=>{let t=R(e);if(t==="html"||t==="body")return t;let r=We(e).map(s=>`.${s}`).join(""),n=$e(e);return`${t}${r}${n===null?"":`:nth-of-type(${n})`}`},j=e=>{let t=[...e];for(;t.join(" > ").length>1e3&&t.length>1;)t.shift();return t.join(" > ").slice(0,1e3)},Ae=(e,t)=>{let r=R(e);if(r==="html"||r==="body"||r==="head")return r;let n=ue(e.id);if(n&&X(t,n,e))return n;for(let E of Ke){let u=e.getAttribute(E);if(u===null||u==="")continue;let p=`[${E}="${Te(u)}"]`;if(X(t,p,e))return p}let s=[],l=e;for(let E=0;l&&E<6;E+=1){s.unshift(ze(l));let u=s.join(" > ");if(X(t,u,e))return j(s);let p=l.parentElement;if(!p)break;let a=ue(p.id);if(a&&X(t,a,p)){let T=[a,...s];if(X(t,T.join(" > "),e))return j(T)}l=p}return j(s)};var Qe=5e3,je=/^[A-Za-z][A-Za-z0-9-]*$/,y=e=>e.replace(/\\s+/g," ").trim(),xe=e=>y(e.textContent??"").slice(0,120),qe=e=>e.replace(/&/g,"&amp;").replace(/"/g,"&quot;"),Me=e=>{let t=`<${R(e)}`;for(let r=0;r<e.attributes.length;r+=1){let n=e.attributes[r];n&&(t+=n.value===""?` ${n.name}`:` ${n.name}="${qe(n.value)}"`)}return t+=">",t.length<=200?t:`${t.slice(0,198)}\\u2026>`},Je=e=>{let t=/^<([A-Za-z][A-Za-z0-9:-]*)/.exec(e.trim());return t?.[1]?t[1].toLowerCase():null},Se=(e,t)=>t===null||R(e).toLowerCase()===t,de=(e,t)=>{try{return e.querySelectorAll(t)}catch{return[]}},ge=(e,t)=>{let r={found:!1,exact:!1,element:null},n=Je(t.html);if(t.selector!==""){let p=de(e,t.selector);for(let a=0;a<p.length;a+=1){let T=p[a];if(T&&Se(T,n))return{found:!0,exact:!0,element:T}}}let s=y(t.text);if(s.length<12)return r;let l=de(e,n!==null&&je.test(n)?n:"*"),E=null,u=1/0;for(let p=0;p<l.length&&p<Qe;p+=1){let a=l[p];if(!a||!Se(a,n))continue;let T=y(a.textContent??"");T.startsWith(s)&&T.length<=u&&(E=a,u=T.length)}return E?{found:!0,exact:!1,element:E}:r};var et=new Set(["svg","math","template"]),tt=e=>{for(let t=e;t;t=t.parentElement)if(et.has(R(t).toLowerCase()))return!0;return!1},fe=e=>e.getAttribute("data-dc-overlay")!==null,me=(e,t,r=F)=>{if(fe(e))return null;let n=R(e),s=n.toLowerCase();if(s===""||s.length>64)return null;let l=e.getAttribute("id");if(l!==null&&(l===""||l.length>V))return null;let E=y(e.textContent??""),u=E.length>D,p=e.children.length===0,a={tag:s,id:l,leaf:p,text:u?E.slice(0,D+1):E,truncated:u,sameIndex:0,sameCount:0},T=S=>S.children.length===0&&S.getAttribute("id")===l&&!fe(S)&&!tt(S)&&y(S.textContent??"")===E;if(!p||!T(e))return a;let g=t.getElementsByTagName(n);if(g.length>r)return a;let h=-1,m=0;for(let S=0;S<g.length;S+=1){let M=g[S];!M||!T(M)||(M===e&&(h=m),m+=1)}return h===-1?a:{...a,sameIndex:h,sameCount:m}};var O=(e,t)=>e.length+(t===null?0:t.length),he=e=>{if(typeof e!="object"||e===null)return;let t=e;if(typeof t.persist!="boolean"||!Array.isArray(t.items))return;let r=new Set,n=[],s=0;for(let l of t.items){if(!Array.isArray(l)||l.length!==2)return;let E=l[0],u=l[1];if(typeof E!="string"||typeof u!="string"||(s+=O(E,u),s>k))return;r.has(E)||(r.add(E),n.push([E,u]))}return{persist:t.persist,items:n}},nt=(e,t,r={changes:B,chars:H})=>{let n=[],s=[],l=0,E=()=>{n.push({clear:e&&n.length===0,changes:s}),s=[],l=0};for(let u of t){let p=O(u[0],u[1]);s.length>0&&(s.length>=r.changes||l+p>r.chars)&&E(),s.push(u),l+=p}return(s.length>0||e&&n.length===0)&&E(),n},K=e=>`${e}`,v=(e,t,r)=>{if(t.length<r)throw new TypeError(`Failed to execute \'${e}\' on \'Storage\': ${r} argument${r===1?"":"s"} required, but only ${t.length} present.`)},Re=(e,t,r)=>{let n=new Map,s=0;for(let[i,c]of e)n.has(i)||(n.set(i,c),s+=O(i,c));let l=null,E=(i,c)=>{let d=n.get(i);s+=O(i,c)-(d===void 0?0:O(i,d)),d===void 0&&(l=null),n.set(i,c)},u=i=>{let c=n.get(i);c!==void 0&&(s-=O(i,c),n.delete(i),l=null)},p=(...i)=>(v("getItem",i,1),n.get(K(i[0]))??null),a=(...i)=>{v("setItem",i,2);let c=K(i[0]),d=K(i[1]),f=n.get(c);if(f===d)return;if(s+O(c,d)-(f===void 0?0:O(c,f))>k)throw t(c);E(c,d),r?.set(c,d)},T=(...i)=>{v("removeItem",i,1);let c=K(i[0]);n.has(c)&&(u(c),r?.set(c,null))},g=()=>{n.size!==0&&(n.clear(),s=0,l=null,r?.clear())},h=(...i)=>{v("key",i,1);let c=Number(i[0])>>>0;return l??(l=[...n.keys()]),l[c]??null},m=Object.create(Object.prototype,{getItem:{value:p,enumerable:!0,configurable:!0,writable:!0},setItem:{value:a,enumerable:!0,configurable:!0,writable:!0},removeItem:{value:T,enumerable:!0,configurable:!0,writable:!0},clear:{value:g,enumerable:!0,configurable:!0,writable:!0},key:{value:h,enumerable:!0,configurable:!0,writable:!0},length:{get:()=>n.size,enumerable:!0,configurable:!0},[Symbol.toStringTag]:{value:"Storage",configurable:!0}}),S=Object.create(m),M=i=>typeof i=="string"&&n.has(i)&&!(i in S);return{storage:new Proxy(S,{get:(i,c,d)=>M(c)?n.get(c):Reflect.get(i,c,d),set:(i,c,d)=>typeof c!="string"?Reflect.set(i,c,d):(a(c,d),!0),has:(i,c)=>typeof c=="string"&&n.has(c)||Reflect.has(i,c),deleteProperty:(i,c)=>M(c)?(T(c),!0):Reflect.deleteProperty(i,c),ownKeys:i=>[...[...n.keys()].filter(c=>!(c in i)),...Reflect.ownKeys(i)],getOwnPropertyDescriptor:(i,c)=>M(c)?{value:n.get(c),writable:!0,enumerable:!0,configurable:!0}:Reflect.getOwnPropertyDescriptor(i,c),defineProperty:(i,c,d)=>typeof c!="string"?Reflect.defineProperty(i,c,d):"get"in d||"set"in d?!1:(a(c,d.value),!0),preventExtensions:()=>!1}),apply:(i,c)=>{i&&(n.clear(),s=0,l=null);for(let[d,f]of c)f===null?u(d):E(d,f)}}},q=(e,t,r)=>{let n=e.DOMException??globalThis.DOMException,s=e.queueMicrotask?.bind(e)??(a=>void Promise.resolve().then(a)),l=a=>new n(`Failed to execute \'setItem\' on \'Storage\': Setting the value of \'${a}\' exceeded the quota.`,"QuotaExceededError"),E=null;if(t?.persist){let a=new Map,T=!1,g=!1,h=()=>{g=!1;let S=[...a],M=T;a=new Map,T=!1;for(let L of nt(M,S))r(L)},m=()=>{g||(g=!0,s(h))};E={set:(S,M)=>{a.delete(S),a.set(S,M),m()},clear:()=>{a.clear(),T=!0,m()}}}let u=Re(t?.items??[],l,E),p=Re([],l,null);for(let[a,T]of[["localStorage",u],["sessionStorage",p]])try{Object.defineProperty(e,a,{value:T.storage,configurable:!0,enumerable:!0,writable:!1})}catch{}return{sync:(a,T)=>u.apply(a,T)}};var ot=(e,t,r)=>{if(e===void 0)return;let n=G({dc:b,type:"set-tokens",artboardId:t,nonce:r,vars:e});return n?.type==="set-tokens"?n.vars:void 0},Ie=e=>{if(typeof e!="object"||e===null)return null;let t=e,{artboardId:r,nonce:n,file:s,mode:l,scroll:E}=t;if(typeof r!="string"||r.length===0||r.length>100||typeof n!="string"||n.length===0||n.length>64||typeof s!="string"||l!=="edit"&&l!=="play"||typeof E!="object"||E===null)return null;let{x:u,y:p}=E;if(typeof u!="number"||typeof p!="number"||!Number.isFinite(u)||!Number.isFinite(p))return null;let a=ot(t.tokens,r,n),T=he(t.storage);return{artboardId:r,file:s,mode:l,scroll:{x:u,y:p},nonce:n,...a?{tokens:a}:{},...T?{storage:T}:{}}};var Oe="https://design.invalid",J=e=>{try{return decodeURIComponent(e)}catch{return e}},ye=(e,t)=>{let r=e.trim();if(r==="")return{kind:"blocked",reason:"empty link"};if(r.startsWith("#"))return{kind:"fragment",id:J(r.slice(1))};let n;try{n=new URL(r,`${Oe}/${t}`)}catch{return{kind:"blocked",reason:"malformed link"}}if(n.origin===Oe){let s=J(n.pathname.replace(/^\\/+/,""));return s===t||s===""?n.hash?{kind:"fragment",id:J(n.hash.slice(1))}:{kind:"blocked",reason:"same page"}:/\\.html?$/i.test(s)?s.length>2e3||n.hash.length>2e3?{kind:"blocked",reason:"link too long"}:{kind:"navigate",href:s,hash:n.hash}:{kind:"blocked",reason:"not a page of this design"}}return(n.protocol==="https:"||n.protocol==="http:")&&n.href.length<=2e3?{kind:"external",url:n.href}:{kind:"blocked",reason:`${n.protocol} links do not open from a design`}},Ne=e=>ne.test(e)?{kind:"navigate",href:`screens/${e}.html`,hash:""}:{kind:"blocked",reason:"unknown screen id"};var st=16,ct=5,lt=300,it=e=>e instanceof Element?!!e.closest(\'input, textarea, select, [contenteditable=""], [contenteditable="true"]\'):!1,_t=e=>{let t=e.mode,r=!1,n=window.parent,s=n!==window,l=o=>{n.postMessage({...o,dc:b,artboardId:e.artboardId,nonce:e.nonce},"*")},E=q(window,s?e.storage:void 0,o=>l({type:"storage-batch",...o})),u=[],p=o=>{let _=document.documentElement.style,A=new Set(o.map(x=>x.name));for(let x of u)A.has(x)||_.removeProperty(x);for(let x of o)_.setProperty(x.name,x.value);u=[...A]};if(e.tokens&&p(e.tokens),!s)return;let a=()=>{let o=document.documentElement,_=document.body;return{docWidth:Math.max(o.scrollWidth,_?_.scrollWidth:0),docHeight:Math.max(o.scrollHeight,_?_.scrollHeight:0)}},T=o=>{let _=o.getBoundingClientRect();return{x:_.left+window.scrollX,y:_.top+window.scrollY,w:Math.max(0,_.width),h:Math.max(0,_.height)}},g=(o,_)=>{let A=document.elementFromPoint(o,_);return A&&A!==document.documentElement&&A!==document.body&&!A.hasAttribute("data-dc-overlay")?A:null},h=o=>{let _=o.closest("[data-dc-entry]")?.getAttribute("data-dc-entry")??null;return _!==null&&W(_)?_:null},m=o=>({entry:h(o),selector:Ae(o,document),text:xe(o),html:Me(o),rect:T(o),tag:R(o).slice(0,64)||"element"}),S=null,M=o=>{let _=null;if(o)try{_=document.querySelector(o)}catch{_=null}if(!_){S?.remove(),S=null;return}S||(S=document.createElement("div"),S.setAttribute("data-dc-overlay",""),S.setAttribute("aria-hidden","true"));let A=T(_);S.setAttribute("style",`position:absolute;left:${A.x}px;top:${A.y}px;width:${A.w}px;height:${A.h}px;outline:2px solid Highlight;outline-offset:1px;pointer-events:none;z-index:2147483647;margin:0;padding:0;border:0;background:transparent;`),S.isConnected||document.documentElement.append(S)},L=o=>{switch(o.type){case"init-ack":r=!0;return;case"set-mode":t=o.mode;return;case"hit-test":{let _=g(o.x,o.y);l({type:"hit",x:o.x,y:o.y,element:_?m(_):null});return}case"edit-probe":{let _=g(o.x,o.y),A=_?me(_,document):null,x=_&&A?{...A,dir:getComputedStyle(_).direction==="rtl"?"rtl":"ltr",rect:T(_)}:null;l({type:"edit-probe-result",x:o.x,y:o.y,probe:x});return}case"set-tokens":p(o.vars);return;case"storage-sync":E.sync(o.clear,o.changes);return;case"resolve-anchors":{let _=o.anchors.map(A=>{let x=ge(document,A);return{id:A.id,found:x.found,exact:x.exact,rect:x.element?T(x.element):null}});l({type:"anchors",results:_});return}case"scroll-by":window.scrollBy(o.dx,o.dy);return;case"scroll-to":window.scrollTo(o.x,o.y);return;case"highlight":M(o.selector);return}};window.addEventListener("message",o=>{if(o.source!==n)return;let _=G(o.data);!_||_.artboardId!==e.artboardId||_.nonce!==e.nonce||L(_)});let i=()=>l({type:"ready",...a(),title:document.title.slice(0,200)}),c=null,d="",f=()=>{c===null&&(c=setTimeout(()=>{c=null;let o=a(),_=`${o.docWidth}x${o.docHeight}`;_!==d&&(d=_,l({type:"size",...o}))},100))},P=!1;window.addEventListener("scroll",()=>{P||(P=!0,requestAnimationFrame(()=>{P=!1,l({type:"scroll",x:window.scrollX,y:window.scrollY})}))},{passive:!0});let ee=()=>{(e.scroll.x!==0||e.scroll.y!==0)&&window.scrollTo(e.scroll.x,e.scroll.y),i();let o=0,_=setInterval(()=>{o+=1,r||o>ct?clearInterval(_):i()},lt);if(typeof ResizeObserver=="function"){let A=new ResizeObserver(f);A.observe(document.documentElement),document.body&&A.observe(document.body)}typeof MutationObserver=="function"&&new MutationObserver(f).observe(document.documentElement,{childList:!0,subtree:!0,attributes:!0,characterData:!0}),f()};document.readyState==="loading"?document.addEventListener("DOMContentLoaded",ee,{once:!0}):ee(),window.addEventListener("load",()=>{(e.scroll.x!==0||e.scroll.y!==0)&&window.scrollTo(e.scroll.x,e.scroll.y),f()});let te=o=>{switch(o.kind){case"fragment":{if(o.id===""){window.scrollTo(0,0);return}(document.getElementById(o.id)??document.getElementsByName(o.id)[0]??null)?.scrollIntoView();return}case"navigate":l({type:"navigate",href:o.href,hash:o.hash});return;case"external":l({type:"open-external",url:o.url});return;case"blocked":return}};document.addEventListener("click",o=>{let A=(o.target instanceof Element?o.target:null)?.closest("a[href], area[href], [data-dc-goto]")??null;if(!A)return;o.preventDefault();let x=A.getAttribute("data-dc-goto");if(x!==null){te(Ne(x));return}te(ye(A.getAttribute("href")??"",e.file))},!0),document.addEventListener("submit",o=>o.preventDefault(),!0),window.addEventListener("wheel",o=>{let _=o.ctrlKey||o.metaKey;if(!_&&t!=="edit")return;o.preventDefault();let A=o.deltaMode===1?st:o.deltaMode===2?window.innerHeight:1;l({type:"wheel",deltaX:o.deltaX*A,deltaY:o.deltaY*A,x:o.clientX,y:o.clientY,ctrl:_})},{passive:!1,capture:!0}),window.addEventListener("keydown",o=>{it(o.target)||Ee.includes(o.key)&&l({type:"key",key:o.key,ctrl:o.ctrlKey,meta:o.metaKey,shift:o.shiftKey})},!0)},Ce=Ie(window.__DC);Ce?_t(Ce):q(window,void 0,()=>{});})();\n' : "";
+  var bundledBridge = () => true ? '"use strict";(()=>{var _e=/^[a-z0-9][a-z0-9-]{0,40}$/;var B=5e3,V=200,$=5e3;var Ht=30*6e4;var ae=/^[A-Za-z0-9 #%.,()+\\-\'"/]{1,100}$/;var w=1048576;var H=1e4;var Y=w;var Yt=100*1024*1024,Ut=5*1024*1024,Kt=10*1024*1024,vt=20*1024*1024;var Gt=10*6e4;var Ft=60*6e4;var Ee=512,ue=/^--[A-Za-z0-9_-]{1,80}$/,pe=120;var Wt=7*864e5;var Vt=20*1024*1024,$t=4*1024*1024;var zt=2*1024*1024;var Zt=50*1024*1024;var Qt=500*1024*1024;var jt=100*1024*1024,qt=10*1024*1024,Jt=20*1024*1024;var en=2*1024*1024,tn=4*1024*1024;var nn=50*1024*1024;var on=500*1024*1024,rn=150*1024;var Te=48,Ae=600,z=250,Se=1500;var je=/^(token:--[A-Za-z0-9_-]{1,60}|type:[a-z0-9-]{1,40}|font:\\d{1,3}|logo:\\d{1,3}|icon:\\d{1,3}|component:[a-z0-9-]{1,40}|overview|note:[a-z0-9-]{1,40}|pattern:[a-z0-9-]{1,40}|brand:[a-z0-9-]{1,40}|pair:\\d{1,3})$/;var Z=e=>e.length<=pe&&je.test(e);var de=e=>{let t=0,r=0;for(let o of e)o==="\'"?t+=1:o===\'"\'&&(r+=1);return t%2===0&&r%2===0};var N=1;var ge=["Escape"," ","+","=","-","0","1","p","P","ArrowLeft","ArrowRight","ArrowUp","ArrowDown","PageUp","PageDown","Home","End","Enter","h","H","2","3","4","5","6","7","8","9"],me=["Escape"," ","+","=","-","0","1","p","P"],Re=["Escape","h","H"];var J=e=>typeof e=="object"&&e!==null&&!Array.isArray(e),X=(e,t)=>typeof e=="string"&&e.length<=t,Q=(e,t)=>X(e,t)&&e.length>0,y=e=>typeof e=="number"&&Number.isFinite(e)&&Math.abs(e)<=1e7;var et=e=>typeof e=="boolean",tt=e=>e==="edit"||e==="play"||e==="present",nt=e=>e==="sequence"||e==="scroll";var xe=(e,t,r)=>Array.isArray(e)&&e.length<=t&&e.every(r),ot=e=>J(e)&&Q(e.id,100)&&X(e.selector,1e3)&&X(e.text,120)&&X(e.html,200);var rt=e=>J(e)&&typeof e.name=="string"&&ue.test(e.name)&&typeof e.value=="string"&&ae.test(e.value)&&de(e.value),st=e=>{if(!Array.isArray(e)||e.length>H)return!1;let t=0;for(let r of e){if(!Array.isArray(r)||r.length!==2)return!1;let o=r[0],c=r[1];if(typeof o!="string"||c!==null&&typeof c!="string"||(t+=o.length+(c===null?0:c.length),t>Y))return!1}return!0};var ct=e=>e.dc===N&&Q(e.artboardId,100)&&Q(e.nonce,64),lt={"init-ack":()=>!0,"set-mode":e=>tt(e.mode)&&(e.keys===void 0||e.mode==="present"&&nt(e.keys)),"hit-test":e=>y(e.x)&&y(e.y),"resolve-anchors":e=>xe(e.anchors,500,ot),"scroll-by":e=>y(e.dx)&&y(e.dy),"scroll-to":e=>y(e.x)&&y(e.y),highlight:e=>e.selector===null||X(e.selector,1e3),"edit-probe":e=>y(e.x)&&y(e.y),"set-tokens":e=>xe(e.vars,Ee,rt),"storage-sync":e=>et(e.clear)&&st(e.changes)};var it=(e,t)=>{if(!J(t)||!ct(t)||typeof t.type!="string"||!Object.hasOwn(e,t.type))return null;let r=e[t.type];return r!==void 0&&r(t)?t:null};var L=e=>it(lt,e);var at=["data-testid","data-screen","data-dc-id"],Et=/^(is-|has-|js-|active|hover|focus)/,ye=/^-?[A-Za-z_][A-Za-z0-9_-]*$/,ut=3,R=e=>e.tagName===e.tagName.toUpperCase()?e.tagName.toLowerCase():e.tagName,Ie=e=>e.replace(/\\\\/g,"\\\\\\\\").replace(/"/g,\'\\\\"\').replace(/\\n/g,"\\\\a ").replace(/\\r/g,"\\\\d ").replace(/\\f/g,"\\\\c "),he=e=>e===""?null:ye.test(e)?`#${e}`:`[id="${Ie(e)}"]`,pt=(e,t)=>{try{return e.querySelectorAll(t)}catch{return null}},D=(e,t,r)=>{let o=pt(e,t);return o!==null&&o.length===1&&o[0]===r},Tt=e=>{let t=[];for(let r=0;r<e.classList.length&&t.length<ut;r+=1){let o=e.classList[r];o!==void 0&&ye.test(o)&&!Et.test(o)&&t.push(o)}return t},At=e=>{let t=e.parentElement;if(!t)return null;let r=0,o=0;for(let c=0;c<t.children.length;c+=1){let a=t.children[c];!a||a.tagName!==e.tagName||(o+=1,a===e&&(r=o))}return o>1?r:null},St=e=>{let t=R(e);if(t==="html"||t==="body")return t;let r=Tt(e).map(c=>`.${c}`).join(""),o=At(e);return`${t}${r}${o===null?"":`:nth-of-type(${o})`}`},ee=e=>{let t=[...e];for(;t.join(" > ").length>1e3&&t.length>1;)t.shift();return t.join(" > ").slice(0,1e3)},Oe=(e,t)=>{let r=R(e);if(r==="html"||r==="body"||r==="head")return r;let o=he(e.id);if(o&&D(t,o,e))return o;for(let i of at){let p=e.getAttribute(i);if(p===null||p==="")continue;let T=`[${i}="${Ie(p)}"]`;if(D(t,T,e))return T}let c=[],a=e;for(let i=0;a&&i<6;i+=1){c.unshift(St(a));let p=c.join(" > ");if(D(t,p,e))return ee(c);let T=a.parentElement;if(!T)break;let E=he(T.id);if(E&&D(t,E,T)){let A=[E,...c];if(D(t,A.join(" > "),e))return ee(A)}a=T}return ee(c)};var xt=5e3,Mt=/^[A-Za-z][A-Za-z0-9-]*$/,b=e=>e.replace(/\\s+/g," ").trim(),Ce=e=>b(e.textContent??"").slice(0,120),ft=e=>e.replace(/&/g,"&amp;").replace(/"/g,"&quot;"),Xe=e=>{let t=`<${R(e)}`;for(let r=0;r<e.attributes.length;r+=1){let o=e.attributes[r];o&&(t+=o.value===""?` ${o.name}`:` ${o.name}="${ft(o.value)}"`)}return t+=">",t.length<=200?t:`${t.slice(0,198)}\\u2026>`},gt=e=>{let t=/^<([A-Za-z][A-Za-z0-9:-]*)/.exec(e.trim());return t?.[1]?t[1].toLowerCase():null},Ne=(e,t)=>t===null||R(e).toLowerCase()===t,be=(e,t)=>{try{return e.querySelectorAll(t)}catch{return[]}},Pe=(e,t)=>{let r={found:!1,exact:!1,element:null},o=gt(t.html);if(t.selector!==""){let T=be(e,t.selector);for(let E=0;E<T.length;E+=1){let A=T[E];if(A&&Ne(A,o))return{found:!0,exact:!0,element:A}}}let c=b(t.text);if(c.length<12)return r;let a=be(e,o!==null&&Mt.test(o)?o:"*"),i=null,p=1/0;for(let T=0;T<a.length&&T<xt;T+=1){let E=a[T];if(!E||!Ne(E,o))continue;let A=b(E.textContent??"");A.startsWith(c)&&A.length<=p&&(i=E,p=A.length)}return i?{found:!0,exact:!1,element:i}:r};var mt=new Set(["svg","math","template"]),Rt=e=>{for(let t=e;t;t=t.parentElement)if(mt.has(R(t).toLowerCase()))return!0;return!1},Le=e=>e.getAttribute("data-dc-overlay")!==null,De=(e,t,r=$)=>{if(Le(e))return null;let o=R(e),c=o.toLowerCase();if(c===""||c.length>64)return null;let a=e.getAttribute("id");if(a!==null&&(a===""||a.length>V))return null;let i=b(e.textContent??""),p=i.length>B,T=e.children.length===0,E={tag:c,id:a,leaf:T,text:p?i.slice(0,B+1):i,truncated:p,sameIndex:0,sameCount:0},A=M=>M.children.length===0&&M.getAttribute("id")===a&&!Le(M)&&!Rt(M)&&b(M.textContent??"")===i;if(!T||!A(e))return E;let f=t.getElementsByTagName(o);if(f.length>r)return E;let g=-1,m=0;for(let M=0;M<f.length;M+=1){let x=f[M];!x||!A(x)||(x===e&&(g=m),m+=1)}return g===-1?E:{...E,sameIndex:g,sameCount:m}};var I=(e,t)=>e.length+(t===null?0:t.length),Be=e=>{if(typeof e!="object"||e===null)return;let t=e;if(typeof t.persist!="boolean"||!Array.isArray(t.items))return;let r=new Set,o=[],c=0;for(let a of t.items){if(!Array.isArray(a)||a.length!==2)return;let i=a[0],p=a[1];if(typeof i!="string"||typeof p!="string"||(c+=I(i,p),c>w))return;r.has(i)||(r.add(i),o.push([i,p]))}return{persist:t.persist,items:o}},ht=(e,t,r={changes:H,chars:Y})=>{let o=[],c=[],a=0,i=()=>{o.push({clear:e&&o.length===0,changes:c}),c=[],a=0};for(let p of t){let T=I(p[0],p[1]);c.length>0&&(c.length>=r.changes||a+T>r.chars)&&i(),c.push(p),a+=T}return(c.length>0||e&&o.length===0)&&i(),o},G=e=>`${e}`,F=(e,t,r)=>{if(t.length<r)throw new TypeError(`Failed to execute \'${e}\' on \'Storage\': ${r} argument${r===1?"":"s"} required, but only ${t.length} present.`)},ke=(e,t,r)=>{let o=new Map,c=0;for(let[_,l]of e)o.has(_)||(o.set(_,l),c+=I(_,l));let a=null,i=(_,l)=>{let S=o.get(_);c+=I(_,l)-(S===void 0?0:I(_,S)),S===void 0&&(a=null),o.set(_,l)},p=_=>{let l=o.get(_);l!==void 0&&(c-=I(_,l),o.delete(_),a=null)},T=(..._)=>(F("getItem",_,1),o.get(G(_[0]))??null),E=(..._)=>{F("setItem",_,2);let l=G(_[0]),S=G(_[1]),h=o.get(l);if(h===S)return;if(c+I(l,S)-(h===void 0?0:I(l,h))>w)throw t(l);i(l,S),r?.set(l,S)},A=(..._)=>{F("removeItem",_,1);let l=G(_[0]);o.has(l)&&(p(l),r?.set(l,null))},f=()=>{o.size!==0&&(o.clear(),c=0,a=null,r?.clear())},g=(..._)=>{F("key",_,1);let l=Number(_[0])>>>0;return a??(a=[...o.keys()]),a[l]??null},m=Object.create(Object.prototype,{getItem:{value:T,enumerable:!0,configurable:!0,writable:!0},setItem:{value:E,enumerable:!0,configurable:!0,writable:!0},removeItem:{value:A,enumerable:!0,configurable:!0,writable:!0},clear:{value:f,enumerable:!0,configurable:!0,writable:!0},key:{value:g,enumerable:!0,configurable:!0,writable:!0},length:{get:()=>o.size,enumerable:!0,configurable:!0},[Symbol.toStringTag]:{value:"Storage",configurable:!0}}),M=Object.create(m),x=_=>typeof _=="string"&&o.has(_)&&!(_ in M);return{storage:new Proxy(M,{get:(_,l,S)=>x(l)?o.get(l):Reflect.get(_,l,S),set:(_,l,S)=>typeof l!="string"?Reflect.set(_,l,S):(E(l,S),!0),has:(_,l)=>typeof l=="string"&&o.has(l)||Reflect.has(_,l),deleteProperty:(_,l)=>x(l)?(A(l),!0):Reflect.deleteProperty(_,l),ownKeys:_=>[...[...o.keys()].filter(l=>!(l in _)),...Reflect.ownKeys(_)],getOwnPropertyDescriptor:(_,l)=>x(l)?{value:o.get(l),writable:!0,enumerable:!0,configurable:!0}:Reflect.getOwnPropertyDescriptor(_,l),defineProperty:(_,l,S)=>typeof l!="string"?Reflect.defineProperty(_,l,S):"get"in S||"set"in S?!1:(E(l,S.value),!0),preventExtensions:()=>!1}),apply:(_,l)=>{_&&(o.clear(),c=0,a=null);for(let[S,h]of l)h===null?p(S):i(S,h)}}},te=(e,t,r)=>{let o=e.DOMException??globalThis.DOMException,c=e.queueMicrotask?.bind(e)??(E=>void Promise.resolve().then(E)),a=E=>new o(`Failed to execute \'setItem\' on \'Storage\': Setting the value of \'${E}\' exceeded the quota.`,"QuotaExceededError"),i=null;if(t?.persist){let E=new Map,A=!1,f=!1,g=()=>{f=!1;let M=[...E],x=A;E=new Map,A=!1;for(let k of ht(x,M))r(k)},m=()=>{f||(f=!0,c(g))};i={set:(M,x)=>{E.delete(M),E.set(M,x),m()},clear:()=>{E.clear(),A=!0,m()}}}let p=ke(t?.items??[],a,i),T=ke([],a,null);for(let[E,A]of[["localStorage",p],["sessionStorage",T]])try{Object.defineProperty(e,E,{value:A.storage,configurable:!0,enumerable:!0,writable:!1})}catch{}return{sync:(E,A)=>p.apply(E,A)}};var yt=(e,t,r)=>{if(e===void 0)return;let o=L({dc:N,type:"set-tokens",artboardId:t,nonce:r,vars:e});return o?.type==="set-tokens"?o.vars:void 0},we=e=>{if(typeof e!="object"||e===null)return null;let t=e,{artboardId:r,nonce:o,file:c,mode:a,scroll:i}=t;if(typeof r!="string"||r.length===0||r.length>100||typeof o!="string"||o.length===0||o.length>64||typeof c!="string")return null;let p=L({dc:N,type:"set-mode",artboardId:r,nonce:o,mode:a,keys:t.keys});if(p?.type!=="set-mode"||typeof i!="object"||i===null)return null;let{x:T,y:E}=i;if(typeof T!="number"||typeof E!="number"||!Number.isFinite(T)||!Number.isFinite(E))return null;let A=yt(t.tokens,r,o),f=Be(t.storage);return{artboardId:r,file:c,mode:p.mode,...p.keys?{keys:p.keys}:{},scroll:{x:T,y:E},nonce:o,...A?{tokens:A}:{},...f?{storage:f}:{}}};var He="https://design.invalid",ne=e=>{try{return decodeURIComponent(e)}catch{return e}},Ye=(e,t)=>{let r=e.trim();if(r==="")return{kind:"blocked",reason:"empty link"};if(r.startsWith("#"))return{kind:"fragment",id:ne(r.slice(1))};let o;try{o=new URL(r,`${He}/${t}`)}catch{return{kind:"blocked",reason:"malformed link"}}if(o.origin===He){let c=ne(o.pathname.replace(/^\\/+/,""));return c===t||c===""?o.hash?{kind:"fragment",id:ne(o.hash.slice(1))}:{kind:"blocked",reason:"same page"}:/\\.html?$/i.test(c)?c.length>2e3||o.hash.length>2e3?{kind:"blocked",reason:"link too long"}:{kind:"navigate",href:c,hash:o.hash}:{kind:"blocked",reason:"not a page of this design"}}return(o.protocol==="https:"||o.protocol==="http:")&&o.href.length<=2e3?{kind:"external",url:o.href}:{kind:"blocked",reason:`${o.protocol} links do not open from a design`}},Ue=e=>_e.test(e)?{kind:"navigate",href:`screens/${e}.html`,hash:""}:{kind:"blocked",reason:"unknown screen id"};var It=(e,t)=>e!=="present"?me:t==="scroll"?Re:ge,Ot=(e,t)=>t.includes(e),Ke=e=>{if(e.composing)return{action:"none"};if(e.editable)return e.mode==="present"&&e.key==="Escape"?{action:"leave-field"}:{action:"none"};let t=It(e.mode,e.keys);if(!Ot(e.key,t))return{action:"none"};if(e.mode!=="present"&&e.alt)return{action:"none"};let r=e.mode==="present"&&e.keys!=="scroll"&&!e.ctrl&&!e.meta&&!e.alt,o=e.key==="Enter"&&e.activatable&&!e.digitsPending;return{action:"forward",key:e.key,prevent:r&&!o}},ve=e=>{let t=Number.NEGATIVE_INFINITY;return{note:r=>{r.action==="forward"&&(r.key==="Enter"?t=Number.NEGATIVE_INFINITY:r.prevent&&/^[0-9]$/.test(r.key)&&(t=e()))},pending:()=>e()-t<=Se}},oe=(e,t)=>{let r=Number.NEGATIVE_INFINITY;return()=>{let o=t();return o-r<e?!1:(r=o,!0)}},Ge=(e,t,r)=>{if(r)return null;let o=t.x-e.x,c=t.y-e.y,a=t.t-e.t;return!Number.isFinite(o)||!Number.isFinite(c)||!Number.isFinite(a)||a<0||a>Ae||Math.abs(o)<Te||Math.abs(c)>=Math.abs(o)/2?null:o<0?"next":"previous"},Nt=8,Fe=(e,t)=>{if(e.sideways)return{axis:e.axis,prevent:!1};let r=e.axis;if(r===null){let o=Math.abs(t.x-e.x),c=Math.abs(t.y-e.y);if(!Number.isFinite(o)||!Number.isFinite(c))return{axis:null,prevent:!1};Math.max(o,c)>=Nt&&(r=o>c?"x":"y")}return{axis:r,prevent:r==="x"}},We=e=>e.scrollWidth>e.clientWidth&&(e.overflowX==="auto"||e.overflowX==="scroll"||e.root&&e.overflowX==="visible"),Ve=e=>{if(!e)return!1;for(let t=0;t<e.length;t++)if(e[t]==="Files")return!0;return!1};var Ct=16,Xt=5,Pt=300,Lt=\'input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]\',Dt=e=>{let t=e.composedPath()[0]??e.target;return t instanceof Element?t instanceof HTMLElement&&t.isContentEditable?!0:t.closest(Lt)!==null:!1},kt=\'a[href], area[href], button, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"]\',Bt=e=>{let t=e.composedPath()[0]??e.target;return t instanceof Element&&t.closest(kt)!==null},wt=e=>{let t=e.mode,r=e.keys,o=!1,c=window.parent,a=c!==window,i=n=>{c.postMessage({...n,dc:N,artboardId:e.artboardId,nonce:e.nonce},"*")},p=te(window,a?e.storage:void 0,n=>i({type:"storage-batch",...n})),T=[],E=n=>{let s=document.documentElement.style,u=new Set(n.map(d=>d.name));for(let d of T)u.has(d)||s.removeProperty(d);for(let d of n)s.setProperty(d.name,d.value);T=[...u]};if(e.tokens&&E(e.tokens),!a)return;let A=()=>{let n=document.documentElement,s=document.body;return{docWidth:Math.max(n.scrollWidth,s?s.scrollWidth:0),docHeight:Math.max(n.scrollHeight,s?s.scrollHeight:0)}},f=n=>{let s=n.getBoundingClientRect();return{x:s.left+window.scrollX,y:s.top+window.scrollY,w:Math.max(0,s.width),h:Math.max(0,s.height)}},g=(n,s)=>{let u=document.elementFromPoint(n,s);return u&&u!==document.documentElement&&u!==document.body&&!u.hasAttribute("data-dc-overlay")?u:null},m=n=>{let s=n.closest("[data-dc-entry]")?.getAttribute("data-dc-entry")??null;return s!==null&&Z(s)?s:null},M=n=>({entry:m(n),selector:Oe(n,document),text:Ce(n),html:Xe(n),rect:f(n),tag:R(n).slice(0,64)||"element"}),x=null,k=n=>{let s=null;if(n)try{s=document.querySelector(n)}catch{s=null}if(!s){x?.remove(),x=null;return}x||(x=document.createElement("div"),x.setAttribute("data-dc-overlay",""),x.setAttribute("aria-hidden","true"));let u=f(s);x.setAttribute("style",`position:absolute;left:${u.x}px;top:${u.y}px;width:${u.w}px;height:${u.h}px;outline:2px solid Highlight;outline-offset:1px;pointer-events:none;z-index:2147483647;margin:0;padding:0;border:0;background:transparent;`),x.isConnected||document.documentElement.append(x)},_=n=>{switch(n.type){case"init-ack":o=!0;return;case"set-mode":t=n.mode,r=n.mode==="present"?n.keys:void 0;return;case"hit-test":{let s=g(n.x,n.y);i({type:"hit",x:n.x,y:n.y,element:s?M(s):null});return}case"edit-probe":{let s=g(n.x,n.y),u=s?De(s,document):null,d=s&&u?{...u,dir:getComputedStyle(s).direction==="rtl"?"rtl":"ltr",rect:f(s)}:null;i({type:"edit-probe-result",x:n.x,y:n.y,probe:d});return}case"set-tokens":E(n.vars);return;case"storage-sync":p.sync(n.clear,n.changes);return;case"resolve-anchors":{let s=n.anchors.map(u=>{let d=Pe(document,u);return{id:u.id,found:d.found,exact:d.exact,rect:d.element?f(d.element):null}});i({type:"anchors",results:s});return}case"scroll-by":window.scrollBy(n.dx,n.dy);return;case"scroll-to":window.scrollTo(n.x,n.y);return;case"highlight":k(n.selector);return}};window.addEventListener("message",n=>{if(n.source!==c)return;let s=L(n.data);!s||s.artboardId!==e.artboardId||s.nonce!==e.nonce||_(s)});let l=()=>i({type:"ready",...A(),title:document.title.slice(0,200)}),S=null,h="",C=()=>{S===null&&(S=setTimeout(()=>{S=null;let n=A(),s=`${n.docWidth}x${n.docHeight}`;s!==h&&(h=s,i({type:"size",...n}))},100))},W=!1;window.addEventListener("scroll",()=>{W||(W=!0,requestAnimationFrame(()=>{W=!1,i({type:"scroll",x:window.scrollX,y:window.scrollY})}))},{passive:!0});let re=()=>{(e.scroll.x!==0||e.scroll.y!==0)&&window.scrollTo(e.scroll.x,e.scroll.y),l();let n=0,s=setInterval(()=>{n+=1,o||n>Xt?clearInterval(s):l()},Pt);if(typeof ResizeObserver=="function"){let u=new ResizeObserver(C);u.observe(document.documentElement),document.body&&u.observe(document.body)}typeof MutationObserver=="function"&&new MutationObserver(C).observe(document.documentElement,{childList:!0,subtree:!0,attributes:!0,characterData:!0}),C()};document.readyState==="loading"?document.addEventListener("DOMContentLoaded",re,{once:!0}):re(),window.addEventListener("load",()=>{(e.scroll.x!==0||e.scroll.y!==0)&&window.scrollTo(e.scroll.x,e.scroll.y),C()});let se=n=>{switch(n.kind){case"fragment":{if(n.id===""){window.scrollTo(0,0);return}(document.getElementById(n.id)??document.getElementsByName(n.id)[0]??null)?.scrollIntoView();return}case"navigate":i({type:"navigate",href:n.href,hash:n.hash});return;case"external":i({type:"open-external",url:n.url});return;case"blocked":return}};document.addEventListener("click",n=>{let u=(n.target instanceof Element?n.target:null)?.closest("a[href], area[href], [data-dc-goto]")??null;if(!u)return;n.preventDefault();let d=u.getAttribute("data-dc-goto");if(d!==null){se(Ue(d));return}se(Ye(u.getAttribute("href")??"",e.file))},!0),document.addEventListener("submit",n=>n.preventDefault(),!0),window.addEventListener("wheel",n=>{let s=n.ctrlKey||n.metaKey;if(!s&&t!=="edit")return;n.preventDefault();let u=n.deltaMode===1?Ct:n.deltaMode===2?window.innerHeight:1;i({type:"wheel",deltaX:n.deltaX*u,deltaY:n.deltaY*u,x:n.clientX,y:n.clientY,ctrl:s})},{passive:!1,capture:!0});let ce=ve(()=>Date.now()),le=n=>Ke({key:n.key,mode:t,keys:r,editable:Dt(n),activatable:Bt(n),digitsPending:ce.pending(),ctrl:n.ctrlKey,meta:n.metaKey,alt:n.altKey,composing:n.isComposing}),ze=oe(z,()=>Date.now()),ie=()=>{t==="present"&&ze()&&i({type:"activity"})};for(let n of["pointermove","pointerdown","wheel","touchstart"])window.addEventListener(n,ie,{passive:!0,capture:!0});window.addEventListener("keydown",n=>{ie();let s=le(n);ce.note(s),s.action==="forward"&&(s.prevent&&n.preventDefault(),i({type:"key",key:s.key,ctrl:n.ctrlKey,meta:n.metaKey,shift:n.shiftKey}))},!0),window.addEventListener("keydown",n=>{if(n.defaultPrevented||le(n).action!=="leave-field")return;let s=document.activeElement;s instanceof HTMLElement&&s.blur()});let Ze=n=>{for(let s=n instanceof Element?n:null;s;s=s.parentElement){let u=s===document.documentElement;if(We({scrollWidth:s.scrollWidth,clientWidth:s.clientWidth,overflowX:getComputedStyle(s).overflowX,root:u}))return!0}return!1},O=null;window.addEventListener("touchstart",n=>{let s=n.touches[0];if(t!=="present"||n.touches.length!==1||!s){O=null;return}O={x:s.clientX,y:s.clientY,t:n.timeStamp,sideways:Ze(n.target),axis:null}},{passive:!0,capture:!0}),window.addEventListener("touchmove",n=>{let s=O,u=n.touches[0];if(!s||!u||t!=="present")return;if(n.touches.length!==1){O=null;return}let d=Fe(s,{x:u.clientX,y:u.clientY});s.axis=d.axis,d.prevent&&n.cancelable&&n.preventDefault()},{passive:!1,capture:!0}),window.addEventListener("touchend",n=>{let s=O;O=null;let u=n.changedTouches[0];if(!s||!u||n.touches.length!==0||t!=="present"||r==="scroll")return;let d=Ge(s,{x:u.clientX,y:u.clientY,t:n.timeStamp},s.sideways);d&&i({type:"swipe",direction:d})},{passive:!0,capture:!0}),window.addEventListener("touchcancel",()=>O=null,{passive:!0,capture:!0});let Qe=oe(z,()=>Date.now());document.addEventListener("dragenter",n=>{Ve(n.dataTransfer?.types)&&Qe()&&i({type:"drag-files"})},!0)},$e=we(window.__DC);$e?wt($e):te(window,void 0,()=>{});})();\n' : "";
   var newNonce = () => {
     const bytes = new Uint8Array(12);
     globalThis.crypto.getRandomValues(bytes);
@@ -15743,6 +18512,8 @@ ${view2.error.message}` : "";
     artboardId: init.artboardId,
     file: init.file,
     mode: init.mode,
+    // `keys` travels only with present: the bridge refuses an init that pairs it with Edit or Play.
+    ...init.mode === "present" && init.keys ? { keys: init.keys } : {},
     scroll: init.scroll ?? { x: 0, y: 0 },
     nonce: init.nonce ?? newNonce(),
     ...init.tokens ? { tokens: init.tokens } : {},
@@ -15810,12 +18581,18 @@ ${bridge}
     let doc = null;
     let current2 = null;
     let token = 0;
-    const listeners = /* @__PURE__ */ new Set();
+    let readyTimer = null;
+    const listeners3 = /* @__PURE__ */ new Set();
     const setState = (next) => {
       state = next;
       options.onState(next);
     };
+    const stopReadyTimer = () => {
+      if (readyTimer !== null) clearTimeout(readyTimer);
+      readyTimer = null;
+    };
     const drop = () => {
+      stopReadyTimer();
       current2?.dispose();
       current2 = null;
       doc?.revoke();
@@ -15828,10 +18605,10 @@ ${bridge}
       },
       send: (body) => current2?.send(body),
       subscribe: (listener) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
+        listeners3.add(listener);
+        return () => listeners3.delete(listener);
       },
-      dispose: () => listeners.clear()
+      dispose: () => listeners3.clear()
     };
     return {
       iframe,
@@ -15842,6 +18619,7 @@ ${bridge}
       load: async (screenId, version, file) => {
         token += 1;
         const mine = token;
+        stopReadyTimer();
         error = null;
         setState("loading");
         try {
@@ -15853,17 +18631,29 @@ ${bridge}
           drop();
           const tokens = [...slotTokens(options.slug)];
           const storage = saved?.init();
-          doc = createFrameDocument(rendered.html, { artboardId: options.artboardId, file, mode: options.mode(), scroll: options.scroll(), ...tokens.length > 0 ? { tokens } : {}, ...storage ? { storage } : {} });
+          doc = createFrameDocument(rendered.html, { artboardId: options.artboardId, file, mode: options.mode(), ...options.keys ? { keys: options.keys } : {}, scroll: options.scroll(), ...tokens.length > 0 ? { tokens } : {}, ...storage ? { storage } : {} });
           const next = createFrameChannel({ artboardId: options.artboardId, nonce: doc.init.nonce, frame: iframe });
           next.subscribe((message) => {
             if (message.type === "ready") {
               for (const reply of onReadyMessages(options.slug)) next.send(reply);
             }
-            if (message.type === "ready" && state === "loading") setState("ready");
-            for (const listener of [...listeners]) listener(message);
+            if (message.type === "ready" && state === "loading") {
+              stopReadyTimer();
+              setState("ready");
+            }
+            for (const listener of [...listeners3]) listener(message);
           });
           current2 = next;
           iframe.src = doc.url;
+          const timeout = options.readyTimeout;
+          if (timeout) {
+            readyTimer = setTimeout(() => {
+              readyTimer = null;
+              if (mine !== token || state !== "loading") return;
+              error = timeout.message;
+              setState("error");
+            }, timeout.ms);
+          }
         } catch (failure) {
           if (mine !== token) return;
           meta = null;
@@ -15881,7 +18671,7 @@ ${bridge}
       dispose: () => {
         token += 1;
         drop();
-        listeners.clear();
+        listeners3.clear();
         iframe.remove();
       }
     };
@@ -15891,6 +18681,9 @@ ${bridge}
   var LABEL_GAP_MIN = 18;
   var ARROW_SIZE = 12;
   var emptyPlan = () => ({ directions: { rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map() }, flows: { rows: /* @__PURE__ */ new Map(), stepOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() }, rowGroups: emptyRowGroups() });
+  var OFF_STAGE_MESSAGES = /* @__PURE__ */ new Set(["ready", "key", "swipe", "activity", "storage-batch"]);
+  var reducedMotion = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var sameRect = (a, b) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
   var HEAD_GAP = 6;
   var LABEL_LIFT = 26;
   var toRect = (box) => ({ x: box.x, y: box.y, w: box.width, h: box.height });
@@ -15906,6 +18699,12 @@ ${bridge}
     let heads = /* @__PURE__ */ new Map();
     const headEls = /* @__PURE__ */ new Map();
     const arrowEls = /* @__PURE__ */ new Map();
+    const spares = /* @__PURE__ */ new Map();
+    let leaving = null;
+    let holdTimer = null;
+    const fading = /* @__PURE__ */ new Map();
+    const stageData = createStageData();
+    const docOf = (board) => board.main.channel.identity.nonce;
     const values = () => boards.values();
     const directionOf = (board) => {
       const id = board.art.screen?.id;
@@ -15919,7 +18718,7 @@ ${bridge}
       if (id === void 0) return null;
       const row2 = plan.flows.rows.get(plan.flows.stepOf.get(id) ?? "");
       if (row2 === void 0) return null;
-      const index = row2.steps.findIndex((step) => step.id === id);
+      const index = row2.steps.findIndex((step2) => step2.id === id);
       return index < 0 ? null : { row: row2, index };
     };
     const flowRowId = (row2) => row2.steps[0]?.id ?? "";
@@ -16016,7 +18815,7 @@ ${bridge}
       const view2 = camera.get();
       for (const [rowId, arrows] of arrowEls) {
         const row2 = plan.flows.rows.get(rowId);
-        const steps = row2 === void 0 ? [] : row2.steps.map((step) => boards.get(artboardIdOf(step.id, row2.viewport.id)));
+        const steps = row2 === void 0 ? [] : row2.steps.map((step2) => boards.get(artboardIdOf(step2.id, row2.viewport.id)));
         const cells = steps.flatMap(
           (board) => board === void 0 ? [] : [{ left: view2.x + board.art.rect.x * view2.scale, right: view2.x + (board.art.rect.x + board.art.rect.w) * view2.scale, top: view2.y + board.art.rect.y * view2.scale, height: board.art.rect.h * view2.scale }]
         );
@@ -16229,10 +19028,11 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         onClick: () => {
           const screenId = self?.art.screen?.id;
           if (screenId === void 0 || ctx.disposed || ctx.screensBusy !== null) return;
+          const viewport = self?.art.viewport.id;
           if (self && directionOf(self) !== null) openKeepMenu(self);
-          else if (self && flowOf(self) !== null) deps.onScreenMenu({ screenId, anchor: menu, part: "step" });
-          else if (self && rowGroupOf(self) !== null) deps.onScreenMenu({ screenId, anchor: menu, part: "member" });
-          else deps.onScreenMenu({ screenId, anchor: menu });
+          else if (self && flowOf(self) !== null) deps.onScreenMenu({ screenId, anchor: menu, part: "step", viewport });
+          else if (self && rowGroupOf(self) !== null) deps.onScreenMenu({ screenId, anchor: menu, part: "member", viewport });
+          else deps.onScreenMenu({ screenId, anchor: menu, viewport });
         }
       });
       menu.classList.add("dc-label-menu");
@@ -16252,11 +19052,16 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         artboardId: art.id,
         title: art.viewport.id === PAGE_FILL_VIEWPORT_ID && pageMode ? `${ctx.detail.design.title}, full width` : `${art.screen?.title ?? ctx.detail.design.title} at ${viewportLabel(art.viewport)}`,
         mode: () => ctx.frameMode(),
+        ...ctx.present && options.present ? { keys: options.present.keys, readyTimeout: { ms: PRESENT_READY_TIMEOUT_MS, message: PRESENT_TIMEOUT_ERROR } } : {},
         scroll: () => self?.scroll ?? { x: 0, y: 0 },
         onState: () => {
           if (self && !ctx.disposed) {
             paint(self);
             options.onStatus();
+            if (ctx.present && boards.get(self.art.id) === self) {
+              settleSwap();
+              syncSpares();
+            }
           }
         }
       });
@@ -16293,7 +19098,10 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         options.onStatus();
       });
       main.channel.subscribe((message) => {
-        if (!ctx.disposed) deps.onFrameMessage(board, message);
+        if (ctx.disposed) return;
+        if (ctx.present && boards.get(board.art.id) !== board && !OFF_STAGE_MESSAGES.has(message.type)) return;
+        if (ctx.present && message.type === "storage-batch" && !stageData.accepts(board, docOf(board))) return;
+        deps.onFrameMessage(board, message);
       });
       root.append(board.main.iframe, placeholder, overlayLayer);
       ctx.world.append(root);
@@ -16328,13 +19136,126 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       board.root.remove();
       board.label.remove();
     };
-    const pageLayout = () => {
+    const pageArt = (screen) => {
       const geometry = camera.pageGeometry();
       const chosen = ctx.pageViewport();
       const viewport = chosen ?? { id: PAGE_FILL_VIEWPORT_ID, label: "Full width", width: geometry.frameW, height: geometry.frameH };
       const frame = { x: 0, y: 0, width: geometry.frameW, height: geometry.frameH };
-      const cell = { id: artboardIdOf(null, viewport.id), screen: null, screenTitle: ctx.detail.design.title, viewport, row: 0, col: 0, frame, label: { x: 0, y: 0, width: frame.width, height: 0 } };
-      return { boards: [{ id: cell.id, screen: null, viewport, rect: toRect(frame), cell }], ghost: null, bounds: toRect(frame) };
+      const id = artboardIdOf(screen?.id ?? null, viewport.id);
+      const cell = { id, screen: screen?.id ?? null, screenTitle: screen?.title ?? ctx.detail.design.title, viewport, row: 0, col: 0, frame, label: { x: 0, y: 0, width: frame.width, height: 0 } };
+      return { id, screen, viewport, rect: toRect(frame), cell };
+    };
+    const pageLayout = () => {
+      const target = ctx.present ? options.present?.target().screen ?? null : null;
+      const screen = target === null ? null : ctx.screens().find((candidate) => candidate.id === target) ?? null;
+      const art = pageArt(screen);
+      return { boards: [art], ghost: null, bounds: art.rect };
+    };
+    const setRole = (board, role) => {
+      if (role !== "current" && board.root.contains(document.activeElement)) ctx.surface.focus({ preventScroll: true });
+      board.root.dataset.present = role;
+      board.root.inert = role !== "current";
+      if (role === "current") board.root.removeAttribute("aria-hidden");
+      else board.root.setAttribute("aria-hidden", "true");
+    };
+    const wantedSpares = () => {
+      const current2 = layout.boards[0];
+      if (!ctx.present || current2 === void 0 || current2.screen === null) return [];
+      const neighbours = options.present?.neighbours?.() ?? [];
+      return neighbours.slice(0, presentPreloadCount(ctx.liveBudget)).map((screen) => artboardIdOf(screen, current2.viewport.id));
+    };
+    const park = (board) => {
+      const state = board.main.state();
+      if (board.live && state !== "error" && state !== "idle" && !spares.has(board.art.id) && wantedSpares().includes(board.art.id)) {
+        setRole(board, "spare");
+        spares.set(board.art.id, board);
+        return;
+      }
+      if (board.root.contains(document.activeElement)) ctx.surface.focus({ preventScroll: true });
+      disposeBoard(board);
+    };
+    const clearHold = () => {
+      if (holdTimer !== null) clearTimeout(holdTimer);
+      holdTimer = null;
+    };
+    const fadeLeaving = () => {
+      clearHold();
+      const board = leaving;
+      if (board === null) return;
+      leaving = null;
+      setRole(board, "fading");
+      const timer = setTimeout(
+        () => {
+          fading.delete(board);
+          if (!ctx.disposed) park(board);
+        },
+        reducedMotion() ? 0 : PRESENT_SWAP_FADE_MS
+      );
+      fading.set(board, timer);
+      options.onStatus();
+    };
+    const settleSwap = () => {
+      if (leaving === null) return;
+      const current2 = boards.values().next().value;
+      const state = current2?.main.state();
+      if (current2 !== void 0 && (state === "loading" || state === "idle") && sameRect(leaving.art.rect, current2.art.rect)) return;
+      fadeLeaving();
+    };
+    const retire = (board, next) => {
+      if (popovers.current()?.board === board) popovers.close();
+      if (leaving === null && next !== void 0 && board.live && board.main.state() === "ready" && sameRect(board.art.rect, next.rect)) {
+        leaving = board;
+        setRole(board, "leaving");
+        holdTimer = setTimeout(() => {
+          holdTimer = null;
+          if (!ctx.disposed) fadeLeaving();
+        }, PRESENT_HOLD_MS);
+        return;
+      }
+      park(board);
+    };
+    const takeBack = (id) => {
+      if (leaving !== null && leaving.art.id === id) {
+        const board = leaving;
+        leaving = null;
+        clearHold();
+        return board;
+      }
+      for (const [board, timer] of fading) {
+        if (board.art.id !== id) continue;
+        clearTimeout(timer);
+        fading.delete(board);
+        return board;
+      }
+      const spare = spares.get(id);
+      if (spare !== void 0) spares.delete(id);
+      return spare ?? null;
+    };
+    const syncSpares = () => {
+      if (!ctx.present || ctx.disposed) return;
+      const wanted = wantedSpares();
+      for (const [id, spare] of spares) {
+        if (wanted.includes(id)) continue;
+        spares.delete(id);
+        disposeBoard(spare);
+      }
+      for (const spare of spares.values()) {
+        spare.art = pageArt(spare.art.screen);
+        sizeBoard(spare);
+      }
+      const current2 = boards.values().next().value;
+      const state = current2?.main.state();
+      if (current2 === void 0 || state === "loading" || state === "idle" || ctx.surfaceSize.w === 0) return;
+      for (const id of wanted) {
+        if (spares.has(id) || boards.has(id) || leaving?.art.id === id || [...fading.keys()].some((board) => board.art.id === id)) continue;
+        const screen = ctx.screens().find((candidate) => artboardIdOf(candidate.id, current2.art.viewport.id) === id);
+        if (screen === void 0) continue;
+        const spare = makeBoard(pageArt(screen));
+        setRole(spare, "spare");
+        spare.live = true;
+        spares.set(id, spare);
+        void load(spare);
+      }
     };
     const ghostBoard = () => {
       if (ghost) return ghost;
@@ -16500,9 +19421,12 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       const keep = new Set(layout.boards.map((art) => art.id));
       for (const [id, board] of boards) {
         if (!keep.has(id)) {
-          if (popovers.current()?.board === board) popovers.close();
-          disposeBoard(board);
           boards.delete(id);
+          if (ctx.present) retire(board, layout.boards[0]);
+          else {
+            if (popovers.current()?.board === board) popovers.close();
+            disposeBoard(board);
+          }
         }
       }
       for (const art of layout.boards) {
@@ -16512,12 +19436,34 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
           existing.art = art;
           sizeBoard(existing);
           if (resized && !pageMode) void load(existing);
-        } else boards.set(art.id, makeBoard(art));
+        } else {
+          const back = ctx.present ? takeBack(art.id) : null;
+          if (back !== null) {
+            back.art = art;
+            sizeBoard(back);
+            setRole(back, "current");
+            back.tracker.setComments(back.screenId === (art.screen?.id ?? null) ? ctx.commentsOf(art) : []);
+            pins.paint(back);
+            boards.set(art.id, back);
+            if (stageData.promote(back, docOf(back)) === "reload") void load(back);
+          } else {
+            const made = makeBoard(art);
+            if (ctx.present) {
+              setRole(made, "current");
+              if (leaving === null && fading.size === 0) made.root.dataset.enter = "true";
+            }
+            boards.set(art.id, made);
+          }
+        }
       }
       syncHeads();
       syncArrows();
       for (const board of boards.values()) paint(board);
       placeHeads();
+      if (ctx.present) {
+        settleSwap();
+        syncSpares();
+      }
     };
     const showComment = (comment) => {
       if (pageMode || comment.screen === null) return false;
@@ -16536,6 +19482,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       const file = ctx.fileOf(board.screenId);
       board.tracker.setComments(board.screenId === (board.art.screen?.id ?? null) ? ctx.commentsOf(board.art) : []);
       paint(board);
+      if (ctx.present) stageData.loading(board, docOf(board), spares.get(board.art.id) !== board);
       const tasks = [board.main.load(board.screenId, ctx.compare ? null : ctx.version, file)];
       if (ctx.compare && ctx.version !== null) tasks.push(ensureCompare(board).load(board.screenId, ctx.version, file));
       else dropCompare(board);
@@ -16549,9 +19496,9 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       const covered = camera.coveredInsets();
       const shown = { w: Math.max(0, ctx.surfaceSize.w - covered.right), h: Math.max(0, ctx.surfaceSize.h - covered.bottom) };
       const ordered = layout.boards.flatMap((art) => boards.get(art.id) ?? []);
-      const live = new Set(liveBoards(ordered.map((board) => ({ id: board.art.id, rect: board.art.rect })), camera.get(), shown, ctx.liveBudget, FRAME_UNLOAD_MARGIN).map((entry) => entry.id));
+      const live2 = new Set(liveBoards(ordered.map((board) => ({ id: board.art.id, rect: board.art.rect })), camera.get(), shown, ctx.liveBudget, FRAME_UNLOAD_MARGIN).map((entry) => entry.id));
       for (const board of boards.values()) {
-        const shouldLive = live.has(board.art.id);
+        const shouldLive = live2.has(board.art.id);
         if (shouldLive && !board.live) {
           board.live = true;
           paint(board);
@@ -16570,11 +19517,16 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       board.scroll = { x: 0, y: 0 };
       void load(board);
     };
+    const offStage = () => [...leaving === null ? [] : [leaving], ...fading.keys(), ...spares.values()];
     return {
       values,
       at: (point) => boardAt(camera.get(), [...boards.values()].map((entry) => ({ rect: entry.art.rect, board: entry })), point)?.board ?? null,
       get: (id) => boards.get(id),
       first: () => boards.values().next().value,
+      shownScreen: () => {
+        const on = leaving ?? boards.values().next().value;
+        return on === void 0 ? void 0 : on.art.screen?.id ?? null;
+      },
       forComment: (comment) => layout.boards.map((art) => boards.get(art.id)).find((candidate) => candidate && candidate.art.screen?.id === (comment.screen ?? void 0) && candidate.art.viewport.id === comment.viewport) ?? [...boards.values()].find((candidate) => comment.screen === null && candidate.art.viewport.id === comment.viewport),
       showComment,
       bounds: () => layout.bounds,
@@ -16638,9 +19590,26 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         syncQueued = true;
         requestAnimationFrame(syncLive);
       },
+      spares: () => [...spares.values()],
+      offStage,
+      dataChanged: (writerId) => {
+        if (!ctx.present) return;
+        const writer = writerId === null ? void 0 : boards.get(writerId) ?? offStage().find((board) => board.art.id === writerId);
+        stageData.changed(writer ?? null);
+      },
       dispose: () => {
         for (const board of boards.values()) disposeBoard(board);
         boards.clear();
+        clearHold();
+        if (leaving !== null) disposeBoard(leaving);
+        leaving = null;
+        for (const [board, timer] of fading) {
+          clearTimeout(timer);
+          disposeBoard(board);
+        }
+        fading.clear();
+        for (const spare of spares.values()) disposeBoard(spare);
+        spares.clear();
         for (const head of headEls.values()) {
           head.select.dispose();
           head.root.remove();
@@ -16667,6 +19636,8 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
     const coveredInsets = () => ({ right: options.coveredRight?.() ?? 0, bottom: options.coveredBottom?.() ?? 0 });
     const pageGeometry = () => {
       const insets = coveredInsets();
+      const shown = ctx.present ? ctx.pageViewport() : null;
+      if (shown) return presentCamera({ stageW: ctx.surfaceSize.w - insets.right, stageH: ctx.surfaceSize.h - insets.bottom, viewport: shown, gutter: options.compact ? PRESENT_GUTTER_COMPACT : PRESENT_GUTTER });
       return pageCamera({ stageW: ctx.surfaceSize.w - insets.right, stageH: ctx.surfaceSize.h - insets.bottom, frameW: ctx.pageViewport()?.width ?? null, gutter: pageGutter });
     };
     const apply = () => {
@@ -16715,7 +19686,10 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
     const layoutPageSoon = debounce(() => {
       if (!ctx.disposed) layoutPage();
     }, PAGE_RELAYOUT_MS);
-    const observer = new ResizeObserver(() => {
+    let lastBox = null;
+    let lastBottom = 0;
+    let followedY = 0;
+    const follow = () => {
       const rect = ctx.surfaceRect();
       ctx.surfaceSize = { w: Math.round(rect.width), h: Math.round(rect.height) };
       if (ctx.surfaceSize.w === 0 || ctx.surfaceSize.h === 0) return;
@@ -16727,9 +19701,14 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         }
         return;
       }
-      if (!userMoved) camera = fitView();
+      const box = { w: ctx.surfaceSize.w, h: ctx.surfaceSize.h, top: rect.top };
+      if (surfaceChange(lastBox, box) === "height") followedY += box.top - (lastBox?.top ?? box.top);
+      camera = { ...camera, ...cameraAfterResize({ camera, userMoved, before: lastBox, after: box, fit: fitView }) };
+      lastBox = box;
+      lastBottom = rect.bottom;
       apply();
-    });
+    };
+    const observer = new ResizeObserver(follow);
     observer.observe(ctx.surface);
     ctx.scope.add(() => observer.disconnect());
     return {
@@ -16753,6 +19732,12 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       zoomReset: () => set(zoomAt(camera, 1, centre()), true),
       focusBoard: (board) => set(focusArtboard(board.art.cell, ctx.size(), { padding: options.compact ? 12 : 64 }), true),
       coveredInsets,
+      followSurface: () => {
+        if (pageMode || lastBox === null) return;
+        const rect = ctx.surfaceRect();
+        if (rect.top !== lastBox.top && Math.abs(rect.bottom - lastBottom) < 0.5 && Math.round(rect.width) === lastBox.w) follow();
+      },
+      followedY: () => followedY,
       pageGeometry,
       dispose: () => clearTimeout(settleTimer)
     };
@@ -16762,10 +19747,12 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
   var createFrameMessageHandler = (ctx, deps, store2) => {
     const { camera, hit, popovers, picks } = deps;
     const { options } = ctx;
+    const present = ctx.present ? options.present : void 0;
     return (board, message) => {
+      if (present?.onMessage(message)) return;
       switch (message.type) {
         case "ready":
-          board.main.post({ type: "set-mode", mode: ctx.frameMode() });
+          board.main.post(present ? { type: "set-mode", mode: ctx.frameMode(), keys: present.keys } : { type: "set-mode", mode: ctx.frameMode() });
           return;
         case "scroll":
           if (popovers.current()?.board === board) popovers.closeForMove();
@@ -16778,7 +19765,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
           picks.onProbeResult(board, message, (screen) => store2.loadSource(ctx.options.slug, screen));
           return;
         case "navigate": {
-          if (ctx.frameMode() !== "play") return;
+          if (ctx.frameMode() !== "play" && ctx.frameMode() !== "present") return;
           const target = ctx.screens().find((candidate) => candidate.file === message.href);
           if (!target) {
             options.onNotice("That link doesn\u2019t lead to a screen of this design.");
@@ -16796,6 +19783,9 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         case "open-external":
           options.onExternal(message.url);
           return;
+        case "drag-files":
+          options.onDragFiles?.();
+          return;
         case "wheel": {
           const route = frameWheelRoute({ pageMode: ctx.pageMode, ctrl: message.ctrl, mode: ctx.mode, readOnly: ctx.readOnly() });
           if (route === "scroll-frame") board.main.post({ type: "scroll-by", dx: message.deltaX, dy: message.deltaY });
@@ -16804,6 +19794,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
           return;
         }
         case "key":
+          if (message.ctrl || message.meta) return;
           if (message.key !== " ") deps.shortcut(message.key, message.shift);
           return;
         default:
@@ -17109,13 +20100,14 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
     const closeForMove = () => {
       if (popover && popover.card.draft() === null) close();
     };
-    const settle = (card, draftKey) => {
+    const settle2 = (card, draftKey) => {
       if (card && popover?.card === card) {
         popover = { ...popover, card: { ...card, draft: () => null } };
         close();
       }
       drafts.drop(draftKey);
     };
+    const onPage = (board) => ctx.pageMode && board.art.screen === null;
     const pageWhere = (comment) => comment.viewport === PAGE_FILL_VIEWPORT_ID ? "Made at full width" : `Made at ${ctx.detail.design.viewports.find((viewport) => viewport.id === comment.viewport)?.label ?? comment.viewport} size`;
     const open = (board, card, commentId, draftKey, box) => {
       popover = { card, board, commentId, draftKey };
@@ -17136,17 +20128,17 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         draft: drafts.get(draftKey),
         comment,
         number,
-        where: ctx.pageMode ? pageWhere(comment) : `${board.art.screen?.title ?? "Page"} \xB7 ${board.art.viewport.label}`,
+        where: onPage(board) ? pageWhere(comment) : `${board.art.screen?.title ?? "Page"} \xB7 ${board.art.viewport.label}`,
         anchorState,
         readOnly: ctx.readOnly(),
         onSave: async (body) => {
           await options.updateComment(commentId, { body });
-          settle(card, draftKey);
+          settle2(card, draftKey);
         },
         // Seam S6: the card shows "Send this" only when the view passed a sender.
         onSend: sendComment ? async (body) => {
           await sendComment(commentId, body);
-          settle(card, draftKey);
+          settle2(card, draftKey);
         } : void 0,
         onStatus: async (status) => {
           await options.updateComment(commentId, { status });
@@ -17154,7 +20146,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         },
         onDelete: async () => {
           await options.deleteComment(commentId);
-          settle(card, draftKey);
+          settle2(card, draftKey);
         },
         onClose: () => close()
       });
@@ -17168,7 +20160,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
     const selectionFor = (board, element, framePoint) => {
       const anchor = anchorFromHit(element, framePoint, board.scroll);
       const target = { screen: board.art.screen?.id ?? null, viewport: board.art.viewport.id };
-      const where = ctx.pageMode ? viewportOf(ctx.detail.design.viewports, target.viewport) : `${board.art.screen?.title ?? "Page"} \xB7 ${board.art.viewport.label}`;
+      const where = onPage(board) ? viewportOf(ctx.detail.design.viewports, target.viewport) : `${board.art.screen?.title ?? "Page"} \xB7 ${board.art.viewport.label}`;
       return { key: `${board.art.id}:${anchor.selector}`, element: { ...target, anchor }, tag: element.tag, where };
     };
     const openComposer = (board, element, framePoint) => {
@@ -17180,17 +20172,17 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       board.hover.hidden = true;
       const temp = h("span", { class: "dc-pin dc-temp-pin", "aria-hidden": "true" }, "+");
       board.overlay.append(temp);
-      const draftKey = composerDraftKey({ slug: options.slug, screen: target.screen, artboard: board.art.id, selector: anchor.selector, pageMode: ctx.pageMode });
+      const draftKey = composerDraftKey({ slug: options.slug, screen: target.screen, artboard: board.art.id, selector: anchor.selector, pageMode: onPage(board) });
       const card = createComposer({
         tag: element.tag,
         snippet: element.text.length > 80 ? `${element.text.slice(0, 77)}\u2026` : element.text,
         draft: drafts.get(draftKey),
-        onCancel: () => settle(card, draftKey),
+        onCancel: () => settle2(card, draftKey),
         onDismiss: () => close(),
         onSubmit: async (body) => {
           await options.createComment({ ...target, anchor, body });
           deps.emitSelection({ type: "commented", key: selection2.key });
-          settle(card, draftKey);
+          settle2(card, draftKey);
         }
       });
       open(board, card, null, draftKey, () => {
@@ -17298,6 +20290,22 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
     const touches = /* @__PURE__ */ new Map();
     let pinching = false;
     let scrolling = null;
+    let followedY = camera.followedY();
+    const keepRemembered = () => {
+      camera.followSurface();
+      const dy = camera.followedY() - followedY;
+      if (dy === 0) return;
+      followedY += dy;
+      const moved = (point) => ({ x: point.x, y: point.y - dy });
+      if (panning) panning = { ...panning, last: moved(panning.last) };
+      if (downAt) downAt = { ...downAt, point: moved(downAt.point) };
+      if (scrolling) scrolling = { ...scrolling, last: moved(scrolling.last) };
+      for (const [id, point] of touches) touches.set(id, moved(point));
+    };
+    const local = (event) => {
+      keepRemembered();
+      return ctx.local(event);
+    };
     const touchPair = () => {
       const [first, second] = touches.values();
       return first && second ? [first, second] : null;
@@ -17341,7 +20349,13 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
           return true;
       }
     };
+    const presentKey = (key) => {
+      if (key !== "p" && key !== "P" || ctx.present || !ctx.options.onPresentKey) return false;
+      ctx.options.onPresentKey();
+      return true;
+    };
     const shortcut = (key, shift) => {
+      if (presentKey(key)) return true;
       const action2 = shortcutAction({ key, shift, pageMode });
       if (!action2) return false;
       const used = run(action2);
@@ -17370,6 +20384,10 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         if (undo?.type === "undo-edit" && run(undo)) event.preventDefault();
         return;
       }
+      if (presentKey(event.key)) {
+        event.preventDefault();
+        return;
+      }
       if (pageMode) {
         if (pageKey(event)) event.preventDefault();
         return;
@@ -17390,7 +20408,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       surface,
       "wheel",
       (event) => {
-        const at = ctx.local(event);
+        const at = local(event);
         const board = boards.at(at);
         const route = wheelRoute({
           pageMode,
@@ -17420,7 +20438,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         }
         if (ctx.editing || event.target instanceof Element && event.target.closest(".dc-pop, .dc-seltoolbar, .dc-editor")) return;
         if (deps.reorder.active()) return;
-        const at = ctx.local(event);
+        const at = local(event);
         touches.set(event.pointerId, at);
         if (touches.size < 2) {
           if (event.target instanceof Element && event.target.closest(".dc-pin")) downAt = { point: at, board: boards.at(at), pin: true };
@@ -17442,13 +20460,13 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
     scope.listen(surface, "pointerdown", (event) => {
       if (pinching && event.pointerType === "touch") return;
       if (event.target instanceof Element && event.target.closest(".dc-ghost-add")) {
-        if (event.button === 0 && !ctx.readOnly()) downAt = { point: ctx.local(event), board: null };
+        if (event.button === 0 && !ctx.readOnly()) downAt = { point: local(event), board: null };
         return;
       }
       if (event.target instanceof Element && event.target.closest(".dc-pop, .dc-label, .dc-pin, .dc-seltoolbar, .dc-editor")) return;
       if (ctx.editing) return;
       surface.focus({ preventScroll: true });
-      const at = ctx.local(event);
+      const at = local(event);
       const board = boards.at(at);
       const action2 = pointerDownAction({ pageMode, button: event.button, spaceDown, panTool, onBoard: board !== null, mode: ctx.mode, readOnly: ctx.readOnly() });
       if (action2 === "ignore") return;
@@ -17465,7 +20483,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         hit.clearHover();
         return;
       }
-      const at = ctx.local(event);
+      const at = local(event);
       const touch = event.pointerType === "touch";
       if (touch && touches.has(event.pointerId)) {
         const before = touchPair();
@@ -17532,6 +20550,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         delete surface.dataset.panning;
         return;
       }
+      keepRemembered();
       const press = downAt;
       downAt = null;
       if (press && press.board && !press.pin && event.type === "pointerup" && ctx.mode === "edit" && !ctx.readOnly()) {
@@ -17547,7 +20566,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
     scope.listen(surface, "dblclick", (event) => {
       if (ctx.mode !== "edit" || ctx.readOnly() || ctx.editing) return;
       if (event.target instanceof Element && event.target.closest(".dc-pop, .dc-label, .dc-pin, .dc-seltoolbar, .dc-editor")) return;
-      const at = ctx.local(event);
+      const at = local(event);
       const board = boards.at(at);
       if (board) hit.requestHit(board, screenToFrame(camera.get(), board.art.rect, at), "edit");
     });
@@ -17705,7 +20724,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       for (const group2 of clusterPins(spots, scale, ctx.pinSize())) {
         if (group2.ids.length === 1) continue;
         const members = spots.filter((spot) => group2.ids.includes(spot.id));
-        if (scale >= PIN_FAN_SCALE || ctx.pageMode) {
+        if (scale >= PIN_FAN_SCALE || ctx.pageMode && !ctx.present) {
           for (const spot of fanOut(group2, scale, ctx.pinSize())) {
             const pin = board.pins.get(spot.id);
             if (pin) placePin(pin, spot);
@@ -17724,8 +20743,8 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
             type: "button",
             class: "dc-pin dc-pin-cluster",
             "data-status": statuses.has("open") ? "open" : statuses.has("sent") ? "sent" : "resolved",
-            "aria-label": `${group2.ids.length} comments here (${labels}). Zoom in to see them.`,
-            title: `Comments ${labels}. Click to zoom in`
+            "aria-label": ctx.present ? `${group2.ids.length} comments here (${labels}). Open the list.` : `${group2.ids.length} comments here (${labels}). Zoom in to see them.`,
+            title: ctx.present ? `Comments ${labels}` : `Comments ${labels}. Click to zoom in`
           },
           String(group2.ids.length)
         );
@@ -17733,7 +20752,8 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         cluster.addEventListener("pointerdown", (event) => event.stopPropagation());
         cluster.addEventListener("click", (event) => {
           event.stopPropagation();
-          openCluster(board, members, group2);
+          if (ctx.present && ctx.options.present) ctx.options.present.onCluster(group2.ids, cluster);
+          else openCluster(board, members, group2);
         });
         placePin(cluster, group2);
         board.overlay.append(cluster);
@@ -17783,7 +20803,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         }
       }
     };
-    const finish = (current2, drop) => {
+    const finish2 = (current2, drop) => {
       if (press !== current2) return;
       press = null;
       const target = current2.target;
@@ -17827,14 +20847,14 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         place(current2, at);
       };
       const onUp = (up) => {
-        if (up.pointerId === current2.pointerId) finish(current2, dragging);
+        if (up.pointerId === current2.pointerId) finish2(current2, dragging);
       };
-      const onCancel = () => finish(current2, false);
+      const onCancel = () => finish2(current2, false);
       const onKey = (key) => {
         if (key.key !== "Escape" || !dragging) return;
         key.preventDefault();
         key.stopPropagation();
-        finish(current2, false);
+        finish2(current2, false);
       };
       const onWheel = () => {
         if (dragging) place(current2, current2.at);
@@ -17868,15 +20888,16 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       begin,
       active: () => press !== null && press.chip !== null,
       dispose: () => {
-        if (press) finish(press, false);
+        if (press) finish2(press, false);
       }
     };
   };
 
   // src/ui/wall/wall-context.ts
   var createWallContext = (options, initialDetail) => {
-    const pageMode = options.presentation === "page";
-    const mode = "edit";
+    const present = options.presentation === "present";
+    const pageMode = options.presentation !== "wall";
+    const mode = present ? "present" : "edit";
     const world = h("div", { class: "dc-wall-world" });
     const labels = h("div", { class: "dc-wall-labels" });
     const overlay = h("div", { class: "dc-wall-overlay" });
@@ -17886,8 +20907,8 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         class: "dc-wall",
         tabindex: "0",
         role: "application",
-        "aria-roledescription": pageMode ? "page preview" : "canvas wall",
-        "aria-label": inputWords(currentDevice().form)[pageMode ? "page" : "wall"],
+        "aria-roledescription": present ? "presentation" : pageMode ? "page preview" : "canvas wall",
+        "aria-label": present ? "Screen on show" : inputWords(currentDevice().form)[pageMode ? "page" : "wall"],
         "data-mode": mode,
         "data-presentation": options.presentation
       },
@@ -17898,6 +20919,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
     const ctx = {
       options,
       pageMode,
+      present,
       liveBudget: liveBudget(options.compact, currentDevice().form),
       scope: createScope(),
       surface,
@@ -17916,14 +20938,19 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       disposed: false,
       surfaceSize: { w: 0, h: 0 },
       readOnly: () => ctx.version !== null,
-      frameMode: () => frameModeOf(ctx.mode, ctx.readOnly()),
+      // The stage stays in present mode on an old version too: present is Play plus its keys, and a version is read only either way.
+      frameMode: () => present ? "present" : frameModeOf(ctx.mode, ctx.readOnly()),
       comments: () => ctx.detail.design.comments,
       numbers: () => pinNumbers(ctx.comments()),
       // A page shows every comment in every view: the bridge re-finds each element in the current layout.
-      commentsOf: (art) => pageMode ? pageComments(ctx.comments()) : commentsForArtboard(ctx.comments(), art.screen?.id ?? null, art.viewport.id),
+      // The stage shows a canvas screen's own pins at the size on show, like its artboard on the wall.
+      commentsOf: (art) => pageMode && art.screen === null ? pageComments(ctx.comments()) : commentsForArtboard(ctx.comments(), art.screen?.id ?? null, art.viewport.id),
       screens: () => ctx.detail.design.screens,
       fileOf: (screenId) => screenId === null ? ctx.detail.design.entry ?? "index.html" : ctx.screens().find((s) => s.id === screenId)?.file ?? `screens/${screenId}.html`,
-      pageViewport: () => ctx.pageView === PAGE_FILL_VIEWPORT_ID ? null : ctx.detail.design.viewports.find((viewport) => viewport.id === ctx.pageView) ?? null,
+      pageViewport: () => {
+        const id = present ? options.present?.target().viewport ?? "" : ctx.pageView;
+        return id === PAGE_FILL_VIEWPORT_ID ? null : ctx.detail.design.viewports.find((viewport) => viewport.id === id) ?? null;
+      },
       size: () => ({ width: ctx.surfaceSize.w, height: ctx.surfaceSize.h }),
       surfaceRect: () => surface.getBoundingClientRect(),
       local: (event) => {
@@ -18084,7 +21111,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         ctx.compare = nextCompare && next !== null;
         surface.dataset.readonly = ctx.readOnly() ? "true" : "false";
         popovers.close();
-        for (const board of boards.values()) {
+        for (const board of [...boards.values(), ...boards.spares()]) {
           board.screenId = board.art.screen?.id ?? null;
           board.scroll = { x: 0, y: 0 };
           if (board.live) void boards.load(board);
@@ -18114,7 +21141,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         for (const board of boards.values()) pins.paint(board);
       },
       reload: (sources2) => {
-        for (const board of boards.values()) {
+        for (const board of [...boards.values(), ...boards.spares()]) {
           const state = board.main.state();
           const affected = sources2 === void 0 || sources2.has(board.art.screen?.id ?? null) || state === "missing" || state === "error";
           if (affected && board.live) void boards.load(board);
@@ -18196,7 +21223,8 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       onStorageBatch: storageBatches.add,
       syncStorage: (batch, exceptBoardId) => {
         if (ctx.version !== null && !ctx.compare) return;
-        for (const board of boards.values()) {
+        boards.dataChanged(exceptBoardId);
+        for (const board of [...boards.values(), ...boards.offStage()]) {
           if (board.art.id !== exceptBoardId && board.main.state() === "ready") board.main.post({ type: "storage-sync", clear: batch.clear, changes: batch.changes });
         }
       },
@@ -18219,6 +21247,27 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         );
         if (pan.dx !== 0 || pan.dy !== 0) camera.set(panBy(current2, pan.dx, pan.dy), true);
       },
+      selectedScreen: () => focused?.screen ?? selected?.element.screen ?? null,
+      presentShown: () => boards.shownScreen(),
+      setPresentTarget: () => {
+        if (!ctx.present) return;
+        popovers.close();
+        if (ctx.surfaceSize.w > 0) camera.layoutPage();
+        else boards.rebuild();
+        const board = boards.first();
+        if (board && board.screenId !== (board.art.screen?.id ?? null)) boards.reset(board);
+      },
+      commentAt: (client2) => {
+        const at = ctx.local(client2);
+        const board = boards.at(at);
+        if (!board || board.main.state() !== "ready" || ctx.readOnly()) return false;
+        hit.requestHit(board, screenToFrame(camera.get(), board.art.rect, at), "click");
+        return true;
+      },
+      openPin: (id) => {
+        const board = boards.first();
+        if (board) popovers.openThread(board, id);
+      },
       dispose: () => {
         ctx.disposed = true;
         cancelAnimationFrame(previewFrame);
@@ -18235,14 +21284,1621 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
     };
   };
 
+  // src/ui/model/present-keys.ts
+  var presentKeyAction = (input) => {
+    if (input.ctrl || input.meta || input.alt) return null;
+    const { key } = input;
+    if (key === "Escape") return { type: "escape" };
+    if (key === "h" || key === "H") return { type: "pins" };
+    if (input.keys === "scroll") return null;
+    switch (key) {
+      case "ArrowRight":
+      case "ArrowDown":
+      case "PageDown":
+        return { type: "next" };
+      case "ArrowLeft":
+      case "ArrowUp":
+      case "PageUp":
+        return { type: "previous" };
+      case " ":
+        return input.shift ? { type: "previous" } : { type: "next" };
+      case "Home":
+        return { type: "first" };
+      case "End":
+        return { type: "last" };
+      case "Enter":
+        return { type: "enter" };
+      default:
+        return /^[0-9]$/.test(key) ? { type: "digit", digit: key } : null;
+    }
+  };
+  var escapeAction = (state) => state.armed ? "disarm" : state.cardOpen ? "close-card" : "exit";
+  var DIGITS_MAX = 3;
+  var live = (buffer, now) => buffer !== null && now - buffer.at <= PRESENT_DIGITS_MS ? buffer.digits : "";
+  var pushDigit = (buffer, digit, now) => ({ digits: `${live(buffer, now)}${digit}`.slice(-DIGITS_MAX), at: now });
+  var commitDigits = (buffer, now, total) => {
+    const digits = live(buffer, now);
+    if (digits === "") return null;
+    const number = Number.parseInt(digits, 10);
+    return Number.isInteger(number) && number >= 1 && number <= total ? number - 1 : null;
+  };
+  var missedNumber = (buffer, now, total) => {
+    const digits = live(buffer, now);
+    if (digits === "") return null;
+    const number = Number.parseInt(digits, 10);
+    return Number.isInteger(number) && (number < 1 || number > total) ? number : null;
+  };
+  var movedIndex = (index, total, action2) => {
+    if (total <= 0) return null;
+    const target = action2 === "next" ? index + 1 : action2 === "previous" ? index - 1 : action2 === "first" ? 0 : total - 1;
+    const clamped = Math.min(total - 1, Math.max(0, target));
+    return clamped === index ? null : clamped;
+  };
+
+  // src/ui/present/present-bar.ts
+  var createPresentBar = (options) => {
+    const rail = options.surface === "rail";
+    const previous = iconBtn({ icon: "chevron-left", label: "Previous screen", onClick: options.onPrevious });
+    const next = iconBtn({ icon: "chevron-right", label: "Next screen", onClick: options.onNext });
+    const counter = h("span", { class: "dc-present-counter" });
+    const title2 = h("span", { class: "dc-present-name" });
+    const notes = h("span", { class: "dc-present-notes" });
+    const version = h("span", { class: "dc-present-version" });
+    const otherSize = btn({ label: "", variant: "ghost", size: "xs", icon: "comment", onClick: options.onOtherSize });
+    otherSize.el.classList.add("dc-present-other");
+    const info = h("div", { class: "dc-present-info" }, title2, version, notes, otherSize.el);
+    const live2 = h("p", { class: "dc-present-live", hidden: true });
+    const pins = btn({ label: "Pins", variant: "ghost", size: "sm", icon: "pin", pressed: true, title: "Show or hide comment pins (H)", onClick: options.onPins });
+    pins.el.classList.add("dc-present-pins");
+    const comment = btn({ label: "Comment", variant: "ghost", size: "sm", icon: "cursor", pressed: false, title: "Click what the comment is about", onClick: options.onComment });
+    const sizeHost = h("div", { class: "dc-present-size" });
+    const sizes = mountSelect(sizeHost, { label: "Present at", value: null, options: [], onChange: options.onSize });
+    const more = iconBtn({ icon: "more", label: "More present options", onClick: () => void 0 });
+    attachMenu(more, options.moreEntries, options.onMore);
+    const exit = rail ? iconBtn({ icon: "close", label: "Exit Present (Esc)", onClick: options.onExit }) : btn({ label: "Exit", variant: "outline", size: "sm", icon: "close", title: "Exit Present (Esc)", onClick: options.onExit }).el;
+    exit.classList.add("dc-present-exit");
+    const nav = h("div", { class: "dc-present-nav", role: "group", "aria-label": "Screens" }, previous, counter, next);
+    const tools = h("div", { class: "dc-present-tools" }, pins.el, comment.el, sizeHost, more, exit);
+    const bar = h("div", { class: "dc-present-bar", role: "toolbar", "aria-label": "Present" }, nav, info, tools);
+    const el2 = h("div", { class: "dc-present-foot", "data-surface": options.surface }, live2, bar);
+    return {
+      el: el2,
+      bar,
+      paint: (view2) => {
+        nav.hidden = view2.counter === null;
+        counter.textContent = view2.counter ?? "";
+        previous.disabled = !view2.canPrevious;
+        next.disabled = !view2.canNext;
+        title2.textContent = view2.title;
+        title2.title = view2.title;
+        version.hidden = view2.version === null;
+        version.textContent = view2.version ?? "";
+        notes.hidden = view2.notes.length === 0;
+        notes.textContent = view2.notes.join(" ");
+        otherSize.el.hidden = view2.otherSize === null;
+        if (view2.otherSize !== null) otherSize.set({ label: otherSizeAction(view2.otherSize), title: "Show this screen at that size" });
+        live2.hidden = view2.live === null;
+        live2.textContent = view2.live ?? "";
+        pins.el.hidden = view2.pins.folded || !view2.pins.offered;
+        pins.set({ label: view2.pins.label, pressed: view2.pins.shown });
+        comment.el.hidden = !view2.comment.inBar || !view2.comment.offered;
+        comment.set({ pressed: view2.comment.armed });
+        sizeHost.hidden = view2.sizes === null;
+        if (view2.sizes) sizes.update({ value: view2.sizes.value, options: view2.sizes.options });
+        more.hidden = !view2.more;
+      },
+      focusExit: () => exit.focus(),
+      dispose: () => {
+        sizes.dispose();
+        el2.remove();
+      }
+    };
+  };
+
+  // src/ui/present/present-comment.ts
+  var createPresentComment = (options) => {
+    const hint = h("p", { class: "dc-present-hint", role: "status" });
+    const el2 = h("div", { class: "dc-present-capture", hidden: true }, hint);
+    let armed = false;
+    const set = (next) => {
+      if (next === armed) return;
+      armed = next;
+      el2.hidden = !next;
+      hint.textContent = next ? commentArmedHint(currentDevice().coarse) : "";
+      options.onChange(next);
+    };
+    const swallow2 = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    el2.addEventListener("pointerdown", swallow2);
+    el2.addEventListener("pointerup", swallow2);
+    el2.addEventListener("click", (event) => {
+      swallow2(event);
+      if (!armed) return;
+      set(false);
+      options.onPick(event);
+    });
+    return {
+      el: el2,
+      armed: () => armed,
+      arm: () => set(true),
+      disarm: () => set(false),
+      dispose: () => {
+        set(false);
+        el2.remove();
+      }
+    };
+  };
+
+  // src/ui/present/present-stage.ts
+  var TAP_SLOP_PX = 8;
+  var swipeOf = (dx, dy, ms) => Math.abs(dx) >= PRESENT_SWIPE_MIN_PX && Math.abs(dy) < Math.abs(dx) / 2 && ms <= PRESENT_SWIPE_MAX_MS ? dx < 0 ? "next" : "previous" : null;
+  var createPresentStage = (options) => {
+    const wall = createWall(
+      {
+        slug: options.slug,
+        compact: options.compact,
+        presentation: "present",
+        present: { target: options.target, neighbours: options.neighbours, keys: options.keys, onMessage: options.onMessage, onCluster: options.onCluster },
+        initialCamera: null,
+        onScale: () => void 0,
+        onCameraSettled: () => void 0,
+        onStatus: options.onStatus,
+        ...options.comments
+      },
+      options.detail
+    );
+    const comment = createPresentComment({ onPick: (client2) => wall.commentAt(client2), onChange: options.onArmed });
+    const el2 = h("div", { class: "dc-present-stage" }, wall.el, comment.el);
+    let down = null;
+    const onDown = (event) => {
+      down = event.target === wall.el && event.isPrimary ? { id: event.pointerId, x: event.clientX, y: event.clientY, at: event.timeStamp } : null;
+    };
+    const onUp = (event) => {
+      const start = down;
+      down = null;
+      if (!start || start.id !== event.pointerId) return;
+      const dx = event.clientX - start.x;
+      const dy = event.clientY - start.y;
+      const swipe = swipeOf(dx, dy, event.timeStamp - start.at);
+      if (swipe) options.onSwipe(swipe);
+      else if (Math.hypot(dx, dy) < TAP_SLOP_PX) options.onMarginTap();
+    };
+    const onCancel = () => {
+      down = null;
+    };
+    wall.el.addEventListener("pointerdown", onDown);
+    wall.el.addEventListener("pointerup", onUp);
+    wall.el.addEventListener("pointercancel", onCancel);
+    return {
+      el: el2,
+      wall,
+      comment,
+      dispose: () => {
+        wall.el.removeEventListener("pointerdown", onDown);
+        wall.el.removeEventListener("pointerup", onUp);
+        wall.el.removeEventListener("pointercancel", onCancel);
+        comment.dispose();
+        wall.dispose();
+        el2.remove();
+      }
+    };
+  };
+
+  // src/ui/present/present-view.ts
+  var PRESENT_FADE_MS = 120;
+  var prefersReducedMotion = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var REMOVED_NOTICE_MS = 6e3;
+  var NO_SCREEN_NOTICE_MS = 3500;
+  var ACTIVITY_MIN_GAP_MS = 125;
+  var isEditable = (target) => target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || target instanceof HTMLElement && target.isContentEditable;
+  var mountPresent = (options) => {
+    const { slug, surface } = options;
+    const canvas = options.detail().design.kind === "canvas";
+    const readOnly = options.viewing !== null;
+    let choice = { ...options.choice };
+    const sequenceOf = (detail) => presentSequenceFor(detail, choice);
+    let sequence = sequenceOf(options.detail());
+    if (sequence.steps.length === 0 || sequence.viewport === null) {
+      options.onMessage(NOTHING_TO_PRESENT);
+      return null;
+    }
+    let index = presentStartIndex(sequence, options.detail().design.screens, options.startScreen);
+    let linked = null;
+    let removed = null;
+    let removedTimer = null;
+    let armed = false;
+    let digits = null;
+    let disposed = false;
+    const step2 = () => sequence.steps[index] ?? null;
+    const viewportId = () => sequence.viewport?.id ?? choice.viewport;
+    const live2 = h("p", { class: "dc-sr-only", "aria-live": "polite", role: "status" });
+    const announce = (text) => {
+      live2.textContent = "";
+      requestAnimationFrame(() => {
+        if (!disposed) live2.textContent = text;
+      });
+    };
+    const stage = createPresentStage({
+      slug,
+      compact: options.compact,
+      detail: options.detail(),
+      target: () => ({ screen: step2()?.screen ?? null, viewport: viewportId() }),
+      // The next and previous steps wait loaded, so a move swaps at once (the wall caps them by its live budget).
+      neighbours: () => canvas ? presentNeighbours(sequence.steps.map((entry) => entry.screen), index, PRESENT_PRELOAD_MAX) : [],
+      keys: canvas ? "sequence" : "scroll",
+      comments: options.comments,
+      onMessage: (message) => onFrameMessage(message),
+      onCluster: (ids, anchor) => openCluster(ids, anchor),
+      onStatus: () => paint(),
+      onSwipe: (direction) => {
+        if (canvas) move(direction);
+      },
+      onMarginTap: () => {
+        comment.disarm();
+        stage.wall.closeCard();
+        showBar();
+      },
+      onArmed: (next) => {
+        armed = next;
+        paint();
+      }
+    });
+    const { wall, comment } = stage;
+    if (options.viewing) wall.setVersion(options.viewing.id, false);
+    wall.setShowPins(choice.pins);
+    const stopPageData = options.attachPageData(wall);
+    const bar = createPresentBar({
+      surface,
+      onPrevious: () => move("previous"),
+      onNext: () => move("next"),
+      onPins: () => togglePins(),
+      onComment: () => toggleComment(),
+      onSize: (id) => setViewport(id),
+      onOtherSize: () => {
+        const other = otherSizeNow();
+        if (other) setViewport(other.viewport.id);
+      },
+      moreEntries: () => menuEntries(),
+      onMore: (id) => onMenu(id),
+      onExit: () => exit()
+    });
+    const root = h(
+      "section",
+      { class: "dc-present", "data-surface": surface, "data-bar": "shown", "aria-label": `Present: ${options.detail().design.title}`, tabindex: "-1" },
+      stage.el,
+      bar.el,
+      live2
+    );
+    const commentsNow = () => linked === null ? stageComments(options.detail().design.comments, step2()?.screen ?? null, viewportId()) : [];
+    const otherSizeNow = () => linked === null && !readOnly ? otherSizeComments(options.detail().design.comments, step2()?.screen ?? null, viewportId(), options.detail().design.viewports) : null;
+    const width = () => document.documentElement.clientWidth;
+    const fullscreenOffered = () => document.fullscreenEnabled === true && typeof root.requestFullscreen === "function";
+    const menuEntries = () => presentMenuEntries({
+      surface,
+      viewports: options.detail().design.viewports,
+      viewport: viewportId(),
+      canvas,
+      hasDirections: options.detail().design.screens.some((screen) => screen.direction !== void 0),
+      includeDirections: choice.includeDirections,
+      pinsFolded: foldsPins(surface, width()) && !readOnly,
+      pinsShown: choice.pins,
+      comment: !readOnly,
+      fullscreen: fullscreenOffered(),
+      inFullscreen: document.fullscreenElement === root
+    });
+    const paint = () => {
+      if (disposed) return;
+      const shownAt = linked !== null ? index : shownStepIndex(sequence.steps.map((entry) => entry.screen), index, wall.presentShown());
+      const current2 = sequence.steps[shownAt] ?? step2();
+      const total = sequence.steps.length;
+      const viewport = sequence.viewport;
+      const missing = viewport === null ? null : missingSizeNote(sequence.skipped.missingSize.length, viewport.label);
+      const open = commentsNow().filter((entry) => entry.status === "open").length;
+      const versionNumber = options.viewing ? Number(options.viewing.id.slice(1)) : null;
+      const pageSizes = surface === "page" && options.detail().design.viewports.length > 1;
+      bar.paint({
+        counter: canvas ? counterText2(shownAt, total) : null,
+        canPrevious: canvas && index > 0,
+        canNext: canvas && index < total - 1,
+        title: shownTitle(current2, linked),
+        notes: [...missing ? [missing] : [], ...removed ? [removed] : []],
+        version: versionNumber !== null && Number.isFinite(versionNumber) ? `Version ${versionNumber}` : null,
+        otherSize: otherSizeNow()?.text ?? null,
+        live: liveLine(),
+        pins: { label: pinsLabel(open), shown: choice.pins, folded: foldsPins(surface, width()), offered: !readOnly },
+        comment: { inBar: surface === "page", offered: !readOnly, armed },
+        sizes: pageSizes ? { value: viewportId(), options: options.detail().design.viewports.map((entry) => ({ id: entry.id, label: entry.label })) } : null,
+        more: menuEntries().length > 0
+      });
+      root.dataset.armed = armed ? "true" : "false";
+      scheduleHide();
+    };
+    const liveLine = () => {
+      const watcher = options.build;
+      const current2 = step2();
+      if (!watcher || !current2) return null;
+      const track2 = watcher.get();
+      const path = track2.lastFile?.path ?? null;
+      if (phaseOf(track2, Date.now()) !== "writing" || path === null) return null;
+      const normalised = path.replaceAll("\\", "/");
+      return normalised === current2.file || normalised.endsWith(`/${current2.file}`) ? pillText("writing", path) : null;
+    };
+    const stopBuild = options.build?.subscribe(() => paint()) ?? (() => void 0);
+    const announceMove = () => {
+      const current2 = step2();
+      announce(moveAnnouncement({ index, total: sequence.steps.length, title: shownTitle(current2, linked), comments: commentsNow().length, page: !canvas }));
+    };
+    let idle2 = false;
+    let hovered = false;
+    let idleTimer = null;
+    let lastActivity = 0;
+    const setHidden = () => {
+      const hidden = barHides({ surface, idle: idle2, focusInside: bar.el.contains(document.activeElement), menuOpen: bar.el.querySelector('[aria-expanded="true"]') !== null, cardOpen: wall.cardEl() !== null, armed, hovered });
+      root.dataset.bar = hidden ? "hidden" : "shown";
+    };
+    const scheduleHide = () => {
+      if (surface !== "page") return;
+      if (idleTimer !== null) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        idle2 = true;
+        setHidden();
+      }, PRESENT_BAR_IDLE_MS);
+      setHidden();
+    };
+    const showBar = () => {
+      idle2 = false;
+      scheduleHide();
+    };
+    const onActivity = () => {
+      const now = performance.now();
+      if (now - lastActivity < ACTIVITY_MIN_GAP_MS) return;
+      lastActivity = now;
+      showBar();
+    };
+    root.addEventListener("pointermove", onActivity);
+    root.addEventListener("pointerdown", showBar);
+    root.addEventListener("focusin", showBar);
+    bar.el.addEventListener("pointerenter", () => {
+      hovered = true;
+      setHidden();
+    });
+    bar.el.addEventListener("pointerleave", () => {
+      hovered = false;
+      setHidden();
+    });
+    const clearRemoved = () => {
+      if (removedTimer !== null) clearTimeout(removedTimer);
+      removedTimer = null;
+      removed = null;
+    };
+    const goTo = (next) => {
+      comment.disarm();
+      wall.closeCard();
+      const wasLinked = linked !== null;
+      linked = null;
+      if (next === index && !wasLinked) return;
+      index = next;
+      clearRemoved();
+      wall.setPresentTarget();
+      paint();
+      announceMove();
+    };
+    const move = (action2) => {
+      const next = movedIndex(index, sequence.steps.length, action2);
+      if (next === null) {
+        if (linked !== null) goTo(index);
+        return;
+      }
+      goTo(next);
+    };
+    const say = (text) => {
+      clearRemoved();
+      removed = text;
+      removedTimer = setTimeout(() => {
+        removed = null;
+        paint();
+      }, NO_SCREEN_NOTICE_MS);
+      paint();
+      announce(text);
+    };
+    const remember = () => options.onChoice({ ...choice });
+    const togglePins = () => {
+      if (readOnly) return;
+      choice = { ...choice, pins: !choice.pins };
+      wall.setShowPins(choice.pins);
+      remember();
+      paint();
+      announce(pinsAnnouncement(choice.pins));
+    };
+    const toggleComment = () => {
+      if (readOnly) return;
+      if (comment.armed()) comment.disarm();
+      else {
+        wall.closeCard();
+        comment.arm();
+      }
+    };
+    const resequence = () => {
+      const screen = step2()?.screen ?? null;
+      const next = sequenceOf(options.detail());
+      if (next.steps.length === 0) {
+        options.onMessage("Nothing to present at that size.");
+        return;
+      }
+      sequence = next;
+      linked = null;
+      index = presentStartIndex(sequence, options.detail().design.screens, screen);
+      clearRemoved();
+      comment.disarm();
+      wall.setPresentTarget();
+      paint();
+      announceMove();
+    };
+    const setViewport = (id) => {
+      if (id === viewportId()) return;
+      const previous = choice;
+      choice = { ...choice, viewport: id };
+      const next = sequenceOf(options.detail());
+      if (next.steps.length === 0) {
+        choice = previous;
+        options.onMessage("Nothing to present at that size.");
+        paint();
+        return;
+      }
+      remember();
+      resequence();
+    };
+    const onMenu = (id) => {
+      if (id.startsWith("size:")) setViewport(id.slice("size:".length));
+      else if (id === "directions") {
+        choice = { ...choice, includeDirections: !choice.includeDirections };
+        remember();
+        resequence();
+      } else if (id === "pins") togglePins();
+      else if (id === "comment") toggleComment();
+      else if (id === "fullscreen") toggleFullscreen();
+    };
+    const openCluster = (ids, anchor) => {
+      const all = options.detail().design.comments;
+      const numbers = pinNumbers(all);
+      const entries2 = ids.flatMap((id) => {
+        const found = all.find((entry) => entry.id === id);
+        if (!found) return [];
+        const text = found.body.length > 60 ? `${found.body.slice(0, 57)}\u2026` : found.body;
+        return [{ id, label: `${pinGlyph(found, numbers.get(id) ?? 0)}. ${text}` }];
+      });
+      openMenu(anchor, entries2, (id) => wall.openPin(id));
+    };
+    const toggleFullscreen = () => {
+      if (!fullscreenOffered()) return;
+      const request = document.fullscreenElement === root ? document.exitFullscreen() : root.requestFullscreen();
+      void request.catch(() => options.onMessage("Full screen isn\u2019t available here. Present carries on in this view."));
+    };
+    const onFullscreen = () => paint();
+    document.addEventListener("fullscreenchange", onFullscreen);
+    const runKey = (action2) => {
+      showBar();
+      switch (action2.type) {
+        case "next":
+        case "previous":
+        case "first":
+        case "last":
+          move(action2.type);
+          return;
+        case "pins":
+          togglePins();
+          return;
+        case "digit":
+          digits = pushDigit(digits, action2.digit, Date.now());
+          return;
+        case "enter": {
+          const total = sequence.steps.length;
+          const target = commitDigits(digits, Date.now(), total);
+          const missed = missedNumber(digits, Date.now(), total);
+          digits = null;
+          if (target !== null) goTo(target);
+          else if (missed !== null) say(noScreenNotice(missed));
+          return;
+        }
+        case "escape": {
+          const what = escapeAction({ armed: comment.armed(), cardOpen: wall.cardEl() !== null });
+          if (what === "disarm") comment.disarm();
+          else if (what === "close-card") {
+            wall.closeCard();
+            wall.focus();
+          } else exit();
+          return;
+        }
+      }
+    };
+    const onKeyDown = (event) => {
+      if (event.target instanceof Element && event.target.closest(".dc-pop, .dc-editor")) return;
+      if (event.isComposing || isEditable(event.target)) return;
+      if ((event.key === " " || event.key === "Enter") && event.target instanceof Element && event.target.closest('button, [role="button"], [role="combobox"]')) return;
+      const action2 = presentKeyAction({ key: event.key, shift: event.shiftKey, ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey, keys: canvas ? "sequence" : "scroll" });
+      if (!action2) {
+        showBar();
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      runKey(action2);
+    };
+    root.addEventListener("keydown", onKeyDown, true);
+    function onFrameMessage(message) {
+      switch (message.type) {
+        case "activity":
+          onActivity();
+          return true;
+        case "swipe":
+          if (canvas) move(message.direction);
+          return true;
+        case "key": {
+          const action2 = presentKeyAction({ key: message.key, shift: message.shift, ctrl: message.ctrl, meta: message.meta, alt: false, keys: canvas ? "sequence" : "scroll" });
+          if (action2) runKey(action2);
+          return true;
+        }
+        case "navigate": {
+          const at = presentIndexOfFile(sequence, message.href);
+          if (at >= 0) {
+            goTo(at);
+            return true;
+          }
+          const target = options.detail().design.screens.find((screen) => screen.file === message.href);
+          if (target) {
+            comment.disarm();
+            wall.closeCard();
+            linked = target.title;
+            paint();
+            announceMove();
+          }
+          return false;
+        }
+        default:
+          return false;
+      }
+    }
+    const stopDetail = options.onDetail(() => {
+      const detail = options.detail();
+      if (detail.designJson === "invalid") {
+        options.onMessage("design.json can\u2019t be read right now, so Present closed.");
+        exit();
+        return;
+      }
+      wall.setDetail(detail);
+      const screen = step2()?.screen ?? null;
+      const title2 = step2()?.title ?? "";
+      const next = sequenceOf(detail);
+      const place = reconcileIndex({ screen, index }, next);
+      if (place.empty) {
+        options.onMessage(NOTHING_TO_PRESENT);
+        exit();
+        return;
+      }
+      sequence = next;
+      if (place.removed) {
+        index = place.index;
+        linked = null;
+        clearRemoved();
+        removed = removedNotice(title2);
+        removedTimer = setTimeout(() => {
+          removed = null;
+          paint();
+        }, REMOVED_NOTICE_MS);
+        wall.setPresentTarget();
+        announce(`${removed} ${moveAnnouncement({ index, total: sequence.steps.length, title: shownTitle(step2(), null), comments: commentsNow().length, page: !canvas })}`);
+      } else index = place.index;
+      paint();
+    });
+    const resized = new ResizeObserver(() => paint());
+    resized.observe(root);
+    let exited = false;
+    let closeTimer = null;
+    const exit = () => {
+      if (exited) return;
+      exited = true;
+      const screen = step2()?.screen ?? null;
+      if (document.fullscreenElement === root) void document.exitFullscreen().catch(() => void 0);
+      const finish2 = () => {
+        closeTimer = null;
+        if (disposed) return;
+        dispose();
+        options.onExit(screen);
+      };
+      if (prefersReducedMotion()) {
+        finish2();
+        return;
+      }
+      root.dataset.closing = "true";
+      root.inert = true;
+      closeTimer = setTimeout(finish2, PRESENT_FADE_MS);
+    };
+    const dispose = () => {
+      if (disposed) return;
+      disposed = true;
+      if (closeTimer !== null) clearTimeout(closeTimer);
+      if (idleTimer !== null) clearTimeout(idleTimer);
+      clearRemoved();
+      resized.disconnect();
+      document.removeEventListener("fullscreenchange", onFullscreen);
+      root.removeEventListener("keydown", onKeyDown, true);
+      stopDetail();
+      stopBuild();
+      stopPageData();
+      bar.dispose();
+      stage.dispose();
+      root.remove();
+    };
+    paint();
+    queueMicrotask(() => {
+      if (disposed) return;
+      wall.focus();
+      announceMove();
+    });
+    return {
+      el: root,
+      reload: (sources) => {
+        if (disposed) return;
+        wall.reload(sources);
+      },
+      exit,
+      anchorStates: () => wall.anchorStates(),
+      dispose
+    };
+  };
+
+  // src/guest/handoff-chat.ts
+  var HANDOFF_CHIP_PREFIX = "handoff:";
+  var TITLE_MAX2 = 120;
+  var HANDOFF_MESSAGES = {
+    noProject: "Choose a project for the coding chat.",
+    notProject: (directory) => `${directory} isn't an OpenChamber project any more.`,
+    emptyPrompt: "Write a prompt for the coding chat first.",
+    tooLong: (length) => `The prompt is too long to send (${length.toLocaleString("en-US")} of ${HANDOFF_PROMPT_MAX.toLocaleString("en-US")}).`,
+    startFailed: (reason) => `Couldn't start the chat: ${reason}`,
+    recordFailed: "The chat started, but Design Chamber couldn't remember it.",
+    /** `sent` is not `sent`: the host made the chat but left it empty (no model chosen, or the send failed). */
+    promptNotSent: "The chat was created but the prompt wasn't sent. Copy the prompt and paste it into the chat."
+  };
+  var reasonOf2 = (error) => {
+    const message = error instanceof Error ? oneLine(error.message).trim() : "";
+    const clean = clip(stripDisplayControls(message), 200);
+    return clean === "" ? "OpenChamber did not answer." : /[.!?]$/.test(clean) ? clean : `${clean}.`;
+  };
+  var handoffChatTitle = (title2) => `Build: ${clip(stripDisplayControls(oneLine(title2)).trim(), TITLE_MAX2) || "Untitled design"}`;
+  var startHandoffChat = async (deps, input) => {
+    if (!SLUG_PATTERN.test(input.slug)) throw new FlowError("start-failed", HANDOFF_MESSAGES.startFailed("That is not a design name."));
+    const text = input.prompt.trim();
+    if (text === "") throw new FlowError("nothing-to-send", HANDOFF_MESSAGES.emptyPrompt);
+    if (text.length > HANDOFF_PROMPT_MAX) throw new FlowError("nothing-to-send", HANDOFF_MESSAGES.tooLong(text.length));
+    if (input.projectDirectory.trim() === "") throw new FlowError("no-project", HANDOFF_MESSAGES.noProject);
+    let projectId;
+    try {
+      const { projects } = await deps.host.listProjects();
+      projectId = projects.find((project) => sameDirectory(project.directory, input.projectDirectory))?.id;
+    } catch (error) {
+      throw new FlowError("start-failed", HANDOFF_MESSAGES.startFailed(reasonOf2(error)));
+    }
+    if (projectId === void 0) throw new FlowError("no-project", HANDOFF_MESSAGES.notProject(clip(stripDisplayControls(oneLine(input.projectDirectory)), 200)));
+    let sessionId;
+    let sent;
+    try {
+      const result = await deps.host.startSession({
+        providerId: CHIP_PROVIDER_ID,
+        id: `${HANDOFF_CHIP_PREFIX}${input.slug}`,
+        title: handoffChatTitle(input.title),
+        url: mentionUrlOf(input.slug),
+        data: { slug: input.slug, role: "handoff" },
+        text,
+        projectId,
+        navigation: "preserve"
+      });
+      sessionId = result.sessionId;
+      sent = result.sent;
+    } catch (error) {
+      throw new FlowError("start-failed", HANDOFF_MESSAGES.startFailed(reasonOf2(error)));
+    }
+    if (sessionId === null) throw new FlowError("start-failed", HANDOFF_MESSAGES.startFailed("OpenChamber could not create the chat."));
+    try {
+      const view2 = await deps.client.call("POST /designs/:slug/handoff/started", { params: { slug: input.slug }, body: { jobId: input.jobId, sessionId, projectDirectory: input.projectDirectory, promptSent: sent === "sent" } });
+      return { sessionId, sent, view: view2 };
+    } catch {
+      return { sessionId, sent, view: null };
+    }
+  };
+
+  // src/ui/model/handoff-model.ts
+  var HANDOFF_COPY = {
+    title: "Hand off to a coding chat",
+    entry: "Hand off\u2026",
+    button: "Hand off",
+    nothing: "Nothing to hand off yet.",
+    noProjects: "Open a project in OpenChamber to start a coding chat there.",
+    projectsFailed: "Couldn\u2019t read OpenChamber\u2019s projects. Copy the prompt or export the bundle instead.",
+    noBrowser: "Pictures and copy need Chrome, Edge or Chromium. The bundle is made without them.",
+    outside: "The coding chat reads the bundle from your Designs folder. OpenChamber may ask you to allow that.",
+    keepOpen: "The chat starts when the bundle is ready. Keep this window open until then.",
+    previousKept: "The previous handoff folder is unchanged.",
+    lost: "The handoff stopped because Design Chamber restarted. Hand off again.",
+    silent: "Design Chamber\u2019s service isn\u2019t answering, so the progress can\u2019t be shown. The handoff may still finish.",
+    bundleReady: "The bundle is ready, so you can copy the prompt or try starting the chat again.",
+    copied: "Prompt copied.",
+    copyFailed: "Couldn\u2019t copy the prompt. Select the text in the box and copy it by hand.",
+    promptEmptyCopy: "Write a prompt first, then copy it."
+  };
+  var plainLine = (text, max = 200) => {
+    const flat = stripDisplayControls(text.replace(/[\r\n\t\u2028\u2029]+/g, " ")).replace(/\s+/g, " ").trim();
+    return flat.length <= max ? flat : `${flat.slice(0, max - 1).trimEnd()}\u2026`;
+  };
+  var handoffOffReason = (input) => input.written ? null : HANDOFF_COPY.nothing;
+  var handoffEntry = (input) => {
+    const reason = handoffOffReason(input);
+    return { id: "handoff", label: HANDOFF_COPY.entry, ...reason === null ? {} : { disabled: true, reason } };
+  };
+  var knownProject = (projects, directory) => directory ? projects.find((project) => sameDirectory(project.directory, directory)) : void 0;
+  var defaultProject = (input) => {
+    for (const candidate of [input.lastDirectory, input.designDirectory, input.currentDirectory]) {
+      const found = knownProject(input.projects, candidate);
+      if (found) return { directory: found.directory, note: null };
+    }
+    if (input.projects.length === 0) return { directory: null, note: HANDOFF_COPY.noProjects };
+    const gone = input.lastDirectory ?? input.designDirectory;
+    return { directory: null, note: gone ? `${plainLine(gone)} isn\u2019t an OpenChamber project any more.` : null };
+  };
+  var projectOptions = (projects) => projects.map((project) => ({ id: project.directory, label: plainLine(project.name, 80) || folderName(project.directory), hint: plainLine(project.directory) }));
+  var projectTriggerName = (shown) => shown.trim() === "" ? "Project" : `Project: ${shown.trim()}`;
+  var projectName = (directory, projects) => {
+    const found = knownProject(projects, directory);
+    return plainLine(found?.name ?? "", 80) || plainLine(folderName(directory), 80);
+  };
+  var warningRows = (warnings) => warnings.map((warning, index) => {
+    const id = `${warning.kind}-${index}`;
+    switch (warning.kind) {
+      case "directions":
+        return { id, text: `${plainLine(warning.screen, 80)} still has ${plural(warning.count, "direction")}. Only Current goes in the handoff.`, action: { kind: "keep-one", screen: warning.screen } };
+      case "open-comments":
+        return { id, text: `${warning.count === 1 ? "1 comment is" : `${warning.count} comments are`} still open. They go in as notes.`, action: null };
+      case "unwritten":
+        return { id, text: `${warning.screens.length === 1 ? "1 screen isn\u2019t" : `${warning.screens.length} screens aren\u2019t`} written yet. ${warning.screens.length === 1 ? "It is" : "They are"} left out.`, action: null };
+      case "checks":
+        return { id, text: `Checks found ${plural(warning.count, "issue")}.`, action: { kind: "ask-fix" } };
+      case "agent-working":
+        return { id, text: "The agent is still working on this design.", action: null };
+      case "folder-edited":
+        return { id, text: "Files in the handoff folder were changed. Hand off replaces the whole folder.", action: null };
+      case "system-damaged":
+        return { id, text: `The design\u2019s copy of ${plainLine(warning.system, 80)} can\u2019t be read, so the tokens come from tokens.css.`, action: null };
+    }
+  });
+  var ONLY_CHANGED = / Update only these screens: [^\n]*? The rest are unchanged since the last handoff\./;
+  var START_WITH = "Start with HANDOFF.md.";
+  var STRAIGHT = String.fromCharCode(39);
+  var TOKENS_PLAIN = `Map tokens.json onto the project${STRAIGHT}s tokens.`;
+  var TOKENS_MAPPED = `Map tokens.json onto the project${STRAIGHT}s tokens; HANDOFF.md lists which ones already match.`;
+  var changedSentenceOf = (prompt) => ONLY_CHANGED.exec(prompt)?.[0] ?? null;
+  var withOnlyChanged = (text, sentence2, on) => {
+    if (sentence2 === null) return text;
+    const has = text.includes(sentence2);
+    if (!on) return has ? text.replace(sentence2, "") : text;
+    if (has || !text.includes(START_WITH)) return text;
+    return text.replace(START_WITH, `${START_WITH}${sentence2}`);
+  };
+  var withTokenMap = (text, on) => on ? text.replace(TOKENS_PLAIN, TOKENS_MAPPED) : text.replace(TOKENS_MAPPED, TOKENS_PLAIN);
+  var promptCount = (text, locale) => {
+    const length = text.trim().length;
+    const format = new Intl.NumberFormat(locale);
+    return { label: `${format.format(length)} of ${format.format(HANDOFF_PROMPT_MAX)}`, over: length > HANDOFF_PROMPT_MAX };
+  };
+  var onlyChangedOffer = (view2) => {
+    const changes2 = view2.changes;
+    if (changes2 === null || changedSentenceOf(view2.prompt) === null) return { offered: false, summary: null };
+    const fresh = changes2.filter((change) => change.state === "new").length;
+    const changed = changes2.filter((change) => change.state === "changed").length;
+    const parts = [changed > 0 ? `${changed} changed` : "", fresh > 0 ? `${fresh} new` : ""].filter((part) => part !== "");
+    return { offered: parts.length > 0, summary: parts.length > 0 ? `${parts.join(", ")} since the last handoff` : null };
+  };
+  var startBlocker = (input) => {
+    if (input.busy) return BUSY_LINE;
+    if (input.projectDirectory === null) return HANDOFF_MESSAGES.noProject;
+    const length = input.prompt.trim().length;
+    if (length === 0) return HANDOFF_MESSAGES.emptyPrompt;
+    if (length > HANDOFF_PROMPT_MAX) return HANDOFF_MESSAGES.tooLong(length);
+    return null;
+  };
+  var notPhone = (phone, action2) => phone ? [] : [action2];
+  var afterTitle = (title2, said) => {
+    const sentence2 = curlyApostrophes(said);
+    const lead = title2.replace(/[.…]+$/, "").toLowerCase();
+    if (!sentence2.toLowerCase().startsWith(lead)) return sentence2;
+    const rest = sentence2.slice(lead.length).replace(/^[\s:.,]+/, "");
+    return rest === "" ? sentence2 : `${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
+  };
+  var previousLine = (run, sentence2) => run.hadPrevious && !/previous handoff folder/i.test(sentence2) ? [HANDOFF_COPY.previousKept] : [];
+  var runViewOf = (run, phone) => {
+    const base = { lines: [], path: null, progress: null, step: null, active: false };
+    switch (run.phase) {
+      case "preparing": {
+        const tracked = run.tracked;
+        const job = tracked?.job ?? null;
+        const intro = run.mode === "chat" ? [HANDOFF_COPY.keepOpen] : [];
+        if (tracked?.silent) return { ...base, tone: "warning", title: "Preparing the handoff", lines: [HANDOFF_COPY.silent], actions: ["recheck", "cancel"], active: true };
+        if (tracked?.cancelling) return { ...base, tone: "info", title: "Stopping the handoff\u2026", progress: 0, actions: [], active: true };
+        if (job === null || job.state === "queued") return { ...base, tone: "info", title: "Waiting to prepare the handoff\u2026", progress: 0, lines: intro, actions: ["cancel"], active: true };
+        const { done, total } = job.progress;
+        const label = plainLine(job.progress.label, 120).replace(/[.…]+$/, "").replace(/^preparing (the )?handoff:?\s*/i, "");
+        const step2 = label === "" ? null : `${label.charAt(0).toUpperCase()}${label.slice(1)}`;
+        return { ...base, tone: "info", title: "Preparing handoff\u2026", lines: intro, step: step2, progress: total > 0 ? Math.min(1, done / total) : 0, actions: ["cancel"], active: true };
+      }
+      case "starting":
+        return { ...base, tone: "info", title: "Starting the coding chat\u2026", actions: [], active: true };
+      case "started":
+        return {
+          ...base,
+          tone: run.recorded ? "success" : "warning",
+          title: `Started a coding chat in ${run.projectName ?? "the project"}.`,
+          lines: [...run.notes, ...run.recorded ? [] : [curlyApostrophes(HANDOFF_MESSAGES.recordFailed)]],
+          path: run.path,
+          actions: ["open-chat", ...notPhone(phone, "show-folder"), "dismiss"]
+        };
+      case "not-sent":
+        return {
+          ...base,
+          tone: "warning",
+          title: "The prompt wasn\u2019t sent",
+          lines: [curlyApostrophes(HANDOFF_MESSAGES.promptNotSent), ...run.recorded ? [] : ["Design Chamber couldn\u2019t remember the chat, so the design won\u2019t link to it."]],
+          path: run.path,
+          actions: ["copy-prompt", "open-chat", "dismiss"]
+        };
+      case "start-failed":
+        return { ...base, tone: "error", title: "Couldn\u2019t start the coding chat", lines: [afterTitle("Couldn\u2019t start the coding chat", run.error ?? "Couldn\u2019t start the chat."), HANDOFF_COPY.bundleReady], path: run.path, actions: ["retry-start", "copy-prompt", "dismiss"] };
+      case "zipped":
+        return { ...base, tone: "success", title: "Handoff bundle saved", lines: run.notes, path: run.path, actions: [...notPhone(phone, "show-folder"), "dismiss"] };
+      case "failed": {
+        const sentence2 = afterTitle("Couldn\u2019t prepare the handoff", run.error ?? "Couldn\u2019t prepare the handoff. Try again.");
+        return { ...base, tone: "error", title: "Couldn\u2019t prepare the handoff", lines: [sentence2, ...previousLine(run, sentence2)], actions: ["hand-off-again", "dismiss"] };
+      }
+      case "cancelled":
+        return { ...base, tone: "info", title: "Handoff stopped.", lines: run.hadPrevious ? [HANDOFF_COPY.previousKept] : [], actions: ["hand-off-again", "dismiss"] };
+    }
+  };
+  var afterPoll = (run, tracked) => {
+    if (run.phase !== "preparing") return run;
+    if (tracked.lost) return { ...run, tracked: null, phase: "failed", error: HANDOFF_COPY.lost };
+    switch (tracked.job.state) {
+      case "queued":
+      case "running":
+        return { ...run, tracked };
+      case "cancelled":
+        return { ...run, tracked: null, phase: "cancelled" };
+      case "failed":
+        return { ...run, tracked: null, phase: "failed", error: curlyApostrophes(plainLine(tracked.job.error ?? "", 400)) || "Couldn\u2019t prepare the handoff. Try again." };
+      case "done": {
+        const result = tracked.job.result;
+        const path = result?.path ? plainLine(result.path, 1e3) : null;
+        const notes = (result?.notes ?? []).map((note) => plainLine(note, 300)).filter((note) => note !== "");
+        return { ...run, tracked: null, phase: run.mode === "chat" ? "starting" : "zipped", path, notes };
+      }
+    }
+  };
+  var runToast = (run, title2) => {
+    const name = plainLine(title2, 80) || "Untitled design";
+    switch (run.phase) {
+      case "started":
+        return { kind: "success", message: `Started a coding chat for \u201C${name}\u201D in ${run.projectName ?? "the project"}.`, copy: null };
+      case "not-sent":
+        return { kind: "info", message: `\u201C${name}\u201D: ${curlyApostrophes(HANDOFF_MESSAGES.promptNotSent)}`, copy: run.prompt };
+      case "start-failed":
+        return { kind: "error", message: `${curlyApostrophes(run.error ?? "Couldn\u2019t start the chat.")} The prompt for \u201C${name}\u201D can be copied.`, copy: run.prompt };
+      case "zipped":
+        return { kind: "success", message: run.path ? `Saved the handoff bundle for \u201C${name}\u201D. ${run.path}` : `Saved the handoff bundle for \u201C${name}\u201D.`, copy: run.path };
+      case "failed":
+        return { kind: "error", message: `Couldn\u2019t prepare the handoff for \u201C${name}\u201D. ${curlyApostrophes(run.error ?? "")}`.trim(), copy: null };
+      default:
+        return null;
+    }
+  };
+  var phaseAfterStart = (sent) => sent === "sent" ? "started" : "not-sent";
+  var handoffLineOf = (last, projects) => {
+    if (last === null) return null;
+    const detail = last.projectDirectory ? plainLine(last.projectDirectory, 1e3) : null;
+    if (last.changedSince) return { text: "Changed since handoff", detail, action: "hand-off-again" };
+    const project = last.projectDirectory ? projectName(last.projectDirectory, projects) : null;
+    if (last.sessionId !== null && last.promptSent === false) return { text: "Prompt not sent", detail, action: "open-chat-copy" };
+    if (last.sessionId !== null) return { text: project ? `Handed off to ${project}` : "Handed off to a coding chat", detail, action: "open-chat" };
+    return { text: project ? `Handoff bundle saved for ${project}` : "Handoff bundle saved", detail, action: null };
+  };
+
+  // src/ui/handoff/handoff-actions.ts
+  var openCodingChat = async (sessionId) => {
+    try {
+      await guestHost.client.openSession(sessionId);
+    } catch (error) {
+      toast("error", `Couldn\u2019t open the coding chat. ${errorText2(error)}`);
+    }
+  };
+  var copyPrompt = async (text) => {
+    const value = text.trim();
+    if (value === "") return toast("info", HANDOFF_COPY.promptEmptyCopy);
+    if (value.length > HOST_CLIPBOARD_MAX) return toast("error", HANDOFF_COPY.copyFailed);
+    if (await host.writeClipboard(value)) toast("success", HANDOFF_COPY.copied);
+    else toast("error", HANDOFF_COPY.copyFailed);
+  };
+  var showBundle = (path) => void reveal2(path);
+  var askToFixChecks = async (slug) => {
+    try {
+      const said = askRequestToast(await askAgent(slug, "checks"));
+      if (said !== null) toast("success", said);
+    } catch (error) {
+      toast("error", `Couldn\u2019t ask the agent. ${errorText2(error)}`);
+    }
+  };
+
+  // src/ui/handoff/handoff-runner.ts
+  var runs = /* @__PURE__ */ new Map();
+  var listeners2 = /* @__PURE__ */ new Map();
+  var notify2 = (slug) => {
+    for (const listener of [...listeners2.get(slug) ?? []]) listener();
+  };
+  var watched2 = (slug) => (listeners2.get(slug)?.size ?? 0) > 0;
+  var runOf = (slug) => runs.get(slug)?.run ?? null;
+  var onRun = (slug, listener) => {
+    let set = listeners2.get(slug);
+    if (!set) {
+      set = /* @__PURE__ */ new Set();
+      listeners2.set(slug, set);
+    }
+    set.add(listener);
+    return () => {
+      set?.delete(listener);
+    };
+  };
+  var settle = (slug) => {
+    const entry = runs.get(slug);
+    if (!entry) return;
+    entry.stopWatch?.();
+    entry.stopWatch = null;
+    if (watched2(slug)) return;
+    const said = runToast(entry.run, entry.title);
+    runs.delete(slug);
+    if (said) void host.toast(said.copy ? { kind: said.kind, message: said.message, copy: { text: said.copy }, dismiss: true } : { kind: said.kind, message: said.message, dismiss: said.kind === "error" });
+  };
+  var startChat = async (slug) => {
+    const entry = runs.get(slug);
+    if (!entry || entry.run.phase !== "starting" || entry.run.jobId === null || entry.run.projectDirectory === null) return;
+    const run = entry.run;
+    notify2(slug);
+    try {
+      const result = await startHandoffChat(
+        { host: guestHost.client, client },
+        { slug, jobId: run.jobId ?? "", title: entry.title, prompt: run.prompt, projectDirectory: run.projectDirectory ?? "" }
+      );
+      entry.run = { ...entry.run, phase: phaseAfterStart(result.sent), sessionId: result.sessionId, recorded: result.view !== null };
+    } catch (error) {
+      entry.run = { ...entry.run, phase: "start-failed", error: plainLine(errorText2(error), 400) };
+    }
+    if (runs.get(slug) !== entry) return;
+    settle(slug);
+    notify2(slug);
+  };
+  var step = (slug) => {
+    const entry = runs.get(slug);
+    if (!entry || entry.run.phase !== "preparing" || entry.run.jobId === null) return;
+    const tracked = trackedJob(entry.run.jobId);
+    if (!tracked) return;
+    const next = afterPoll(entry.run, tracked);
+    if (next.phase !== "preparing") markSeen(tracked.job.id);
+    entry.run = next;
+    if (next.phase === "starting") void startChat(slug);
+    else if (next.phase !== "preparing") settle(slug);
+    notify2(slug);
+  };
+  var beginHandoff = async (input) => {
+    const body = { kind: "handoff", slug: input.slug, options: { projectDirectory: input.projectDirectory, onlyChanged: input.onlyChanged, zip: input.mode === "zip" } };
+    const job = await startExport(body);
+    runs.get(input.slug)?.stopWatch?.();
+    const entry = {
+      title: input.title,
+      stopWatch: null,
+      run: {
+        mode: input.mode,
+        phase: "preparing",
+        jobId: job.id,
+        tracked: null,
+        projectDirectory: input.projectDirectory,
+        projectName: input.projectName,
+        prompt: input.prompt.trim(),
+        sessionId: null,
+        recorded: false,
+        error: null,
+        path: null,
+        notes: [],
+        hadPrevious: input.hadPrevious
+      }
+    };
+    runs.set(input.slug, entry);
+    entry.stopWatch = watchExports(input.slug, () => step(input.slug));
+    step(input.slug);
+    notify2(input.slug);
+  };
+  var retryStart = (slug) => {
+    const entry = runs.get(slug);
+    if (!entry || entry.run.phase !== "start-failed") return;
+    entry.run = { ...entry.run, phase: "starting", error: null };
+    void startChat(slug);
+  };
+  var cancelHandoff = async (slug) => {
+    const id = runs.get(slug)?.run.jobId;
+    if (!id) return;
+    const pending = cancelExport(id);
+    notify2(slug);
+    await pending;
+  };
+  var recheckHandoff = (slug) => {
+    const id = runs.get(slug)?.run.jobId;
+    if (id) recheck(id);
+  };
+  var dismissRun = (slug) => {
+    const entry = runs.get(slug);
+    if (!entry) return;
+    if (entry.run.phase === "preparing" || entry.run.phase === "starting") return;
+    entry.stopWatch?.();
+    runs.delete(slug);
+    notify2(slug);
+  };
+
+  // src/ui/handoff/handoff-sheet.ts
+  var TOLD_KEY = "handoff:told";
+  var PROJECTS_WAIT_MS = 4e3;
+  var readProjects = async () => {
+    let timer;
+    try {
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("OpenChamber did not answer.")), PROJECTS_WAIT_MS);
+      });
+      const { projects } = await Promise.race([guestHost.client.listProjects(), timeout]);
+      return projects.map((project) => ({ directory: project.directory, name: project.name }));
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  var openHandoffSheet = (options) => {
+    const { slug } = options;
+    const scope = createScope();
+    const locale = host.snapshot()?.locale ?? "en";
+    const sheet = openSheet(options.host, {
+      title: HANDOFF_COPY.title,
+      variant: "dialog",
+      onClose: () => {
+        scope.dispose();
+        options.onClosed?.();
+      }
+    });
+    sheet.el.classList.add("dc-export-sheet", "dc-handoff-sheet");
+    sheet.el.dataset.compact = options.compact ? "true" : "false";
+    let view2 = { state: "loading" };
+    let projects = { state: "loading" };
+    let told = false;
+    let chosen;
+    let onlyChanged = false;
+    let prompt = "";
+    let sentence2 = null;
+    let starting = null;
+    let startError = null;
+    let mode = runOf(slug) ? "run" : "form";
+    const load = async () => {
+      view2 = { state: "loading" };
+      paint();
+      const [answer, list, toldBefore] = await Promise.allSettled([
+        client.call("GET /designs/:slug/handoff", { params: { slug } }),
+        readProjects(),
+        host.storage.get(TOLD_KEY)
+      ]);
+      if (!sheet.el.isConnected) return;
+      told = toldBefore.status === "fulfilled" && toldBefore.value === true;
+      projects = list.status === "fulfilled" ? { state: "ready", list: list.value } : { state: "error" };
+      if (list.status === "rejected") console.warn("Design Chamber: the project list could not be read for the handoff", list.reason);
+      if (answer.status === "rejected") {
+        view2 = { state: "error", message: errorText2(answer.reason) };
+        paint();
+        return;
+      }
+      const data = answer.value;
+      view2 = { state: "ready", data };
+      options.onView(data);
+      const known2 = projects.state === "ready" ? projects.list : [];
+      const fallback = defaultProject({ projects: known2, lastDirectory: data.last?.projectDirectory ?? null, designDirectory: options.designProject(), currentDirectory: host.snapshot()?.directory ?? null });
+      if (chosen === void 0) chosen = fallback.directory;
+      sentence2 = changedSentenceOf(data.prompt);
+      onlyChanged = onlyChangedOffer(data).offered;
+      prompt = withTokenMap(withOnlyChanged(data.prompt, sentence2, onlyChanged), chosen !== null && chosen !== void 0);
+      buildForm();
+      paint();
+      const rest = document.activeElement;
+      if (rest === null || rest === document.body || rest === sheet.el.querySelector(".dc-sheet-panel")) {
+        const first = projectTrigger !== null && !projectTrigger.disabled ? projectTrigger : area;
+        first?.focus({ preventScroll: true });
+      }
+    };
+    const form = h("div", { class: "dc-handoff-form" });
+    const reasonId = nextId2("dc-handoff-reason");
+    const reason = h("p", { class: "dc-handoff-reason", id: reasonId });
+    const failure = h("p", { class: "dc-form-error", role: "alert", hidden: true });
+    const outside = h("p", { class: "dc-handoff-note" }, HANDOFF_COPY.outside);
+    let projectLine = null;
+    let counter = null;
+    let area = null;
+    let projectTrigger = null;
+    let formScope = createScope();
+    scope.add(() => formScope.dispose());
+    const cancel = btn({ label: "Cancel", variant: "ghost", onClick: () => sheet.close() });
+    const copy = btn({ label: "Copy prompt", variant: "outline", icon: "copy", onClick: () => void copyPrompt(prompt) });
+    const zip = btn({ label: "Export ZIP", variant: "outline", icon: "download", title: "Saves the bundle as a ZIP in your export folder", onClick: () => void start("zip") });
+    const go = btn({ label: "Start coding chat", variant: "default", emphasis: "primary", icon: "chat", onClick: () => void start("chat") });
+    go.el.setAttribute("aria-describedby", reasonId);
+    const knownProjects = () => projects.state === "ready" ? projects.list : [];
+    const currentProject = () => chosen ?? null;
+    const paintProjectLine = () => {
+      if (!projectLine || view2.state !== "ready") return;
+      const data = view2.data;
+      let text;
+      let tone2 = "muted";
+      if (projects.state === "error") {
+        text = HANDOFF_COPY.projectsFailed;
+        tone2 = "warning";
+      } else if (currentProject() !== null) text = plainLine(currentProject() ?? "", 1e3);
+      else {
+        const fallback = defaultProject({ projects: knownProjects(), lastDirectory: data.last?.projectDirectory ?? null, designDirectory: options.designProject(), currentDirectory: null });
+        text = fallback.note ?? "Choose the project the coding chat works in.";
+        tone2 = fallback.note ? "warning" : "muted";
+      }
+      projectLine.textContent = text;
+      projectLine.dataset.tone = tone2;
+    };
+    const buildForm = () => {
+      if (view2.state !== "ready") return;
+      const data = view2.data;
+      formScope.dispose();
+      formScope = createScope();
+      form.replaceChildren();
+      const version = options.viewingVersion();
+      if (version !== null) form.append(h("p", { class: "dc-handoff-note", "data-tone": "info" }, `Hand off uses the current design, not v${version}.`));
+      const projectHost = h("div", { class: "dc-handoff-project" });
+      const list = knownProjects();
+      const select = mountSelect(projectHost, {
+        label: "Project",
+        value: currentProject(),
+        options: projectOptions(list).map((option) => ({ id: option.id, label: option.label })),
+        placeholder: list.length === 0 ? "No projects open" : "Choose a project",
+        disabled: list.length === 0,
+        onChange: (id) => {
+          chosen = id;
+          select.update({ value: id });
+          nameTrigger();
+          setPrompt(withTokenMap(prompt, true));
+          paintProjectLine();
+          paintState();
+        }
+      });
+      const trigger = projectHost.querySelector(".oc-sdk-trigger");
+      projectTrigger = trigger;
+      const nameTrigger = () => {
+        const value = projectHost.querySelector(".oc-sdk-trigger-value")?.textContent?.trim() ?? "";
+        trigger?.removeAttribute("aria-labelledby");
+        trigger?.setAttribute("aria-label", projectTriggerName(value));
+      };
+      nameTrigger();
+      formScope.own(select);
+      projectLine = h("p", { class: "dc-handoff-line", "aria-live": "polite" });
+      form.append(h("div", { class: "dc-handoff-field" }, projectHost, projectLine));
+      paintProjectLine();
+      const rows = warningRows(data.warnings);
+      if (rows.length > 0) {
+        const items = rows.map((row2) => {
+          const fix = row2.action?.kind === "keep-one" ? btn({ label: "Keep one first", variant: "outline", size: "xs", onClick: () => {
+            const screen = row2.action?.kind === "keep-one" ? row2.action.screen : "";
+            sheet.close();
+            options.onKeepOne(screen);
+          } }).el : row2.action?.kind === "ask-fix" ? btn({ label: "Ask the agent to fix", variant: "outline", size: "xs", onClick: () => void askToFixChecks(slug) }).el : null;
+          return h("li", { class: "dc-handoff-warning" }, h("span", { class: "dc-handoff-warning-text" }, row2.text), fix);
+        });
+        form.append(h("section", { class: "dc-handoff-before", "aria-labelledby": `${reasonId}-before` }, h("h3", { class: "oc-sdk-field-label", id: `${reasonId}-before` }, "Before you hand off"), h("ul", { class: "dc-handoff-warnings" }, ...items)));
+      }
+      if (data.browser === "missing") form.append(h("p", { class: "dc-handoff-note", "data-tone": "info" }, HANDOFF_COPY.noBrowser));
+      const offer = onlyChangedOffer(data);
+      if (offer.offered) {
+        const holder = h("div", { class: "dc-handoff-only" });
+        const box = mountCheckbox(holder, {
+          label: "Only what changed",
+          description: offer.summary ?? void 0,
+          checked: onlyChanged,
+          onChange: (on) => {
+            onlyChanged = on;
+            box.update({ checked: on });
+            setPrompt(withOnlyChanged(prompt, sentence2, on));
+          }
+        });
+        formScope.own(box);
+        form.append(holder);
+      }
+      const areaId = nextId2("dc-handoff-prompt");
+      const countId = `${areaId}-count`;
+      area = h("textarea", { class: "oc-sdk oc-sdk-input dc-textarea dc-handoff-prompt", id: areaId, rows: options.compact ? 7 : 11, spellcheck: "false", "aria-describedby": countId });
+      area.value = prompt;
+      area.addEventListener("input", () => {
+        prompt = area?.value ?? "";
+        startError = null;
+        paintState();
+      });
+      counter = h("span", { class: "dc-handoff-count", id: countId });
+      form.append(h("div", { class: "dc-handoff-field" }, h("div", { class: "dc-handoff-label-row" }, h("label", { class: "oc-sdk-field-label", for: areaId }, "Prompt"), counter), area));
+      if (data.last) {
+        const project = data.last.projectDirectory ? projectName(data.last.projectDirectory, list) : null;
+        const when = relativeTime(data.last.at, Date.now(), locale);
+        form.append(h("p", { class: "dc-handoff-note", title: data.last.projectDirectory ? plainLine(data.last.projectDirectory, 1e3) : null }, `Last handed off${project ? ` to ${project}` : ""}${when ? `, ${when}` : ""}.`));
+      }
+    };
+    const setPrompt = (next) => {
+      prompt = next;
+      if (area && area.value !== next) area.value = next;
+      paintState();
+    };
+    const paintState = () => {
+      const ready = view2.state === "ready";
+      const busy = isBusy(slug);
+      const count = promptCount(prompt, locale);
+      if (counter) {
+        counter.textContent = count.label;
+        counter.dataset.over = count.over ? "true" : "false";
+      }
+      const blocker = ready ? startBlocker({ projectDirectory: currentProject(), prompt, busy }) : null;
+      reason.textContent = blocker ?? "";
+      reason.hidden = blocker === null;
+      failure.textContent = startError ?? "";
+      failure.hidden = startError === null;
+      outside.hidden = !ready || told || blocker !== null;
+      go.set({ label: starting === "chat" ? "Starting\u2026" : "Start coding chat", loading: starting === "chat", disabled: !ready || blocker !== null || starting !== null });
+      zip.set({ label: starting === "zip" ? "Exporting\u2026" : "Export ZIP", loading: starting === "zip", disabled: !ready || busy || starting !== null });
+      copy.set({ disabled: !ready || prompt.trim() === "" });
+      zip.el.hidden = options.phone;
+    };
+    const start = async (kind) => {
+      if (starting !== null || view2.state !== "ready") return;
+      if (kind === "chat" && startBlocker({ projectDirectory: currentProject(), prompt, busy: isBusy(slug) }) !== null) return;
+      starting = kind;
+      startError = null;
+      paintState();
+      const project = currentProject();
+      try {
+        await beginHandoff({
+          slug,
+          title: options.title(),
+          mode: kind,
+          projectDirectory: project,
+          projectName: project === null ? null : projectName(project, knownProjects()),
+          prompt,
+          onlyChanged,
+          hadPrevious: view2.data.last !== null
+        });
+        if (kind === "chat" && !told) {
+          told = true;
+          void host.storage.set(TOLD_KEY, true);
+        }
+        starting = null;
+        mode = "run";
+        paint();
+      } catch (error) {
+        starting = null;
+        startError = errorText2(error);
+        paintState();
+        (kind === "chat" ? go : zip).el.focus();
+      }
+    };
+    const runEl = h("div", { class: "dc-handoff-run" });
+    const spoken = h("span", { class: "dc-sr-only", role: "status" });
+    let progress = null;
+    let runKey = "";
+    let said = null;
+    scope.add(() => progress?.dispose());
+    const actionButton2 = (action2, primary2) => {
+      const run = runOf(slug);
+      if (!run) return null;
+      const look = { variant: primary2 ? "default" : "outline", ...primary2 ? { emphasis: "primary" } : {} };
+      switch (action2) {
+        case "cancel":
+          return btn({ label: "Cancel handoff", variant: "outline", onClick: () => void cancelHandoff(slug).catch((error) => {
+            startError = `Couldn\u2019t cancel the handoff. ${errorText2(error)}`;
+            paint();
+          }) });
+        case "recheck":
+          return btn({ label: "Check again", variant: "outline", onClick: () => recheckHandoff(slug) });
+        case "open-chat":
+          return run.sessionId ? btn({ label: "Open chat", icon: "chat", ...look, onClick: () => void openCodingChat(run.sessionId ?? "") }) : null;
+        case "copy-prompt":
+          return btn({ label: "Copy prompt", icon: "copy", ...look, onClick: () => void copyPrompt(run.prompt) });
+        case "retry-start":
+          return btn({ label: "Try again", ...look, onClick: () => retryStart(slug) });
+        case "show-folder":
+          return run.path ? btn({ label: "Show in folder", icon: "folder", ...look, onClick: () => showBundle(run.path ?? "") }) : null;
+        case "hand-off-again":
+          return btn({
+            label: "Hand off again",
+            ...look,
+            onClick: () => {
+              mode = "form";
+              dismissRun(slug);
+              void load();
+            }
+          });
+        case "dismiss":
+          return btn({
+            label: "Done",
+            variant: "ghost",
+            onClick: () => {
+              sheet.close();
+              dismissRun(slug);
+            }
+          });
+      }
+    };
+    const PRIMARY = ["open-chat", "retry-start", "hand-off-again", "copy-prompt", "show-folder"];
+    const paintRun = () => {
+      const run = runOf(slug);
+      if (!run) return;
+      const shown = runViewOf(run, options.phone);
+      const key = JSON.stringify([run.phase, shown.title, shown.lines, shown.path, shown.actions, shown.progress === null, startError]);
+      if (shown.progress !== null && progress && key === runKey) {
+        progress.update({ value: Math.round(shown.progress * 100), label: shown.step ?? shown.title });
+      } else if (key !== runKey) {
+        runKey = key;
+        const hadFocus = sheet.el.contains(document.activeElement) && document.activeElement !== sheet.el.querySelector(".dc-sheet-panel");
+        progress?.dispose();
+        progress = null;
+        const bar = shown.progress === null ? null : h("div", { class: "dc-export-progress" });
+        if (bar && shown.progress !== null) progress = mountProgress(bar, { value: Math.round(shown.progress * 100), label: shown.step ?? shown.title });
+        runEl.dataset.tone = shown.tone;
+        runEl.replaceChildren(
+          ...[
+            h("p", { class: "dc-handoff-run-title", "aria-hidden": "true" }, shown.title),
+            bar,
+            shown.lines.length > 0 ? h("ul", { class: "dc-handoff-run-lines" }, ...shown.lines.map((line) => h("li", null, line))) : null,
+            shown.path ? h("code", { class: "dc-path dc-handoff-path", title: shown.path }, shown.path) : null,
+            startError ? h("p", { class: "dc-form-error", role: "alert" }, startError) : null
+          ].filter((node) => node !== null)
+        );
+        const primary2 = shown.actions.find((action2) => PRIMARY.includes(action2)) ?? null;
+        const buttons = shown.actions.map((action2) => actionButton2(action2, action2 === primary2)).filter((one) => one !== null);
+        const close = shown.active ? btn({ label: "Close", variant: "ghost", onClick: () => sheet.close() }) : null;
+        const ordered = [...close ? [close] : [], ...buttons.filter((one) => one.el.dataset.variant === "ghost"), ...buttons.filter((one) => one.el.dataset.variant !== "ghost" && one.el.dataset.emphasis !== "primary"), ...buttons.filter((one) => one.el.dataset.emphasis === "primary")];
+        sheet.foot.replaceChildren(...ordered.map((one) => one.el));
+        if (hadFocus || !sheet.el.contains(document.activeElement)) (ordered.at(-1)?.el ?? runEl).focus({ preventScroll: true });
+      }
+      if (progressAnnouncement(said, shown.progress) || shown.progress === null) {
+        const words = [shown.title, shown.step ?? "", ...shown.lines.slice(0, 1)].filter((part) => part !== "").join(" ");
+        if (spoken.textContent !== words) spoken.textContent = words;
+        said = shown.progress;
+      }
+    };
+    const paint = () => {
+      if (mode === "run" && runOf(slug)) {
+        sheet.setTitle(HANDOFF_COPY.title);
+        if (!sheet.body.contains(runEl)) sheet.body.replaceChildren(runEl, spoken);
+        sheet.el.dataset.mode = "run";
+        paintRun();
+        return;
+      }
+      runKey = "";
+      sheet.el.dataset.mode = "form";
+      progress?.dispose();
+      progress = null;
+      if (view2.state === "loading") {
+        sheet.body.replaceChildren(loadingRow("Reading the design\u2026"));
+      } else if (view2.state === "error") {
+        sheet.body.replaceChildren(banner({ tone: "error", title: "Couldn\u2019t read this design for the handoff", body: view2.message, action: { label: "Try again", onClick: () => void load() } }));
+      } else if (!sheet.body.contains(form)) {
+        sheet.body.replaceChildren(form, reason, failure, outside);
+      }
+      if (!sheet.foot.contains(go.el)) sheet.foot.replaceChildren(cancel.el, copy.el, zip.el, go.el);
+      paintState();
+    };
+    scope.add(
+      onRun(slug, () => {
+        if (!runOf(slug) && mode === "run") {
+          mode = "form";
+          void load();
+          return;
+        }
+        paint();
+      })
+    );
+    scope.add(watchExports(slug, () => paintState()));
+    paint();
+    void load();
+    return sheet;
+  };
+
+  // src/ui/handoff/design-handoff.ts
+  var REFRESH_MS = 1500;
+  var BUTTON_TITLE = "Start a coding chat that builds this design in a project";
+  var writtenPrompts = /* @__PURE__ */ new Map();
+  var createDesignHandoff = (options) => {
+    const { slug } = options;
+    let disposed = false;
+    let last = null;
+    let lastPrompt = "";
+    let projects = [];
+    let node = null;
+    let key = "";
+    let progress = null;
+    let sheet = null;
+    const written = () => {
+      const data = options.detail();
+      return data.design.kind === "page" ? data.files.entry?.exists === true : Object.values(data.files.screens).some((file) => file.exists);
+    };
+    const entryInput = () => ({ isPage: options.detail().design.kind === "page", written: written() });
+    const button2 = btn({ label: HANDOFF_COPY.button, variant: "outline", size: "sm", icon: "send", title: BUTTON_TITLE, onClick: () => open() });
+    const paintButton = () => {
+      const reason = handoffOffReason(entryInput());
+      button2.set({ disabled: reason !== null, title: reason ?? BUTTON_TITLE });
+    };
+    const open = () => {
+      const reason = handoffOffReason(entryInput());
+      if (reason !== null) return toast("info", reason);
+      sheet = openHandoffSheet({
+        onClosed: () => {
+          sheet = null;
+          paint();
+        },
+        host: options.host,
+        compact: options.compact,
+        phone: options.phone,
+        slug,
+        title: () => options.detail().design.title,
+        designProject: () => options.detail().design.projectDirectory,
+        viewingVersion: options.viewingVersion,
+        onKeepOne: options.onKeepOne,
+        onView: (view2) => takeView(view2)
+      });
+      paint();
+    };
+    const takeView = (view2) => {
+      last = view2.last;
+      lastPrompt = view2.prompt;
+      paint();
+    };
+    const fetchView = async () => {
+      try {
+        const view2 = await client.call("GET /designs/:slug/handoff", { params: { slug } });
+        if (!disposed) takeView(view2);
+      } catch (error) {
+        console.warn("Design Chamber: the handoff state could not be read", errorText2(error));
+      }
+    };
+    const refreshSoon = debounce(() => void fetchView(), REFRESH_MS);
+    const runButton = (action2) => {
+      const run = runOf(slug);
+      if (!run) return null;
+      switch (action2) {
+        case "cancel":
+          return btn({ label: "Cancel handoff", variant: "outline", size: "xs", onClick: () => void cancelHandoff(slug).catch((error) => toast("error", `Couldn\u2019t cancel the handoff. ${errorText2(error)}`)) }).el;
+        case "recheck":
+          return btn({ label: "Check again", variant: "outline", size: "xs", onClick: () => recheckHandoff(slug) }).el;
+        case "open-chat":
+          return run.sessionId ? btn({ label: "Open chat", variant: "default", size: "xs", onClick: () => void openCodingChat(run.sessionId ?? "") }).el : null;
+        case "copy-prompt":
+          return btn({ label: "Copy prompt", variant: "default", size: "xs", onClick: () => void copyPrompt(run.prompt) }).el;
+        case "retry-start":
+          return btn({ label: "Try again", variant: "default", size: "xs", onClick: () => retryStart(slug) }).el;
+        case "show-folder":
+          return run.path ? btn({ label: "Show in folder", variant: "outline", size: "xs", icon: "folder", onClick: () => showBundle(run.path ?? "") }).el : null;
+        case "hand-off-again":
+          return btn({
+            label: "Hand off again",
+            variant: "default",
+            size: "xs",
+            onClick: () => {
+              dismissRun(slug);
+              open();
+            }
+          }).el;
+        case "dismiss":
+          return btn({ label: "Dismiss", variant: "ghost", size: "xs", onClick: () => dismissRun(slug) }).el;
+      }
+    };
+    const lineNode = () => {
+      const line = handoffLineOf(last, projects);
+      if (line === null) return null;
+      const openChat = () => last?.sessionId ? btn({ label: "Open chat", variant: "ghost", size: "xs", onClick: () => void openCodingChat(last?.sessionId ?? "") }).el : null;
+      const actions = line.action === "open-chat" ? [openChat()] : line.action === "open-chat-copy" ? [openChat(), btn({ label: "Copy prompt", variant: "ghost", size: "xs", onClick: () => void copyPrompt(writtenPrompts.get(slug) ?? lastPrompt) }).el] : line.action === "hand-off-again" ? [btn({ label: "Hand off again", variant: "ghost", size: "xs", onClick: () => open() }).el] : [];
+      return h("div", { class: "dc-handoff-strip", "data-changed": last?.changedSince ? "true" : "false" }, h("span", { class: "dc-handoff-dot", "aria-hidden": "true" }), h("span", { class: "dc-handoff-strip-text", title: line.detail }, line.text), ...actions.filter((one) => one !== null));
+    };
+    const paint = () => {
+      if (disposed) return;
+      paintButton();
+      const written2 = runOf(slug)?.prompt;
+      if (written2 !== void 0 && written2.trim() !== "") writtenPrompts.set(slug, written2);
+      if (sheet?.el.isConnected) {
+        if (node !== null) {
+          progress?.dispose();
+          progress = null;
+          node = null;
+          key = "";
+          options.notices.setTransient("handoff", null);
+        }
+        return;
+      }
+      const run = runOf(slug);
+      const shown = run ? runViewOf(run, options.phone) : null;
+      const nextKey = JSON.stringify(shown ? [run?.phase, shown.title, shown.lines, shown.path, shown.actions, shown.progress === null] : ["line", last, projects.length, lastPrompt]);
+      if (nextKey === key && node?.isConnected) {
+        if (shown?.progress !== null && shown?.progress !== void 0) progress?.update({ value: Math.round(shown.progress * 100), label: shown.step ?? shown.title });
+        return;
+      }
+      key = nextKey;
+      const hadFocus = node?.contains(document.activeElement) ?? false;
+      progress?.dispose();
+      progress = null;
+      if (shown) {
+        const body = [];
+        if (shown.progress !== null) {
+          const bar = h("div", { class: "dc-export-progress" });
+          progress = mountProgress(bar, { value: Math.round(shown.progress * 100), label: shown.step ?? shown.title });
+          body.push(bar);
+        }
+        if (shown.lines.length > 0) body.push(h("ul", { class: "dc-export-lines" }, ...shown.lines.map((line) => h("li", null, line))));
+        if (shown.path) body.push(h("code", { class: "dc-path dc-export-path", title: shown.path }, shown.path));
+        const actions = shown.actions.map(runButton).filter((one) => one !== null);
+        node = h("div", { class: "dc-banner dc-handoff-notice", "data-actions": "stack", "data-phase": run?.phase ?? "" });
+        node.append(...bannerWithActions(shown.tone, shown.title, body, actions));
+      } else node = lineNode();
+      options.notices.setTransient("handoff", node);
+      if (hadFocus) {
+        const next = node?.querySelector("button:not([disabled])");
+        if (next) next.focus({ preventScroll: true });
+        else options.focusWall();
+      }
+    };
+    const stopRun = onRun(slug, () => {
+      const run = runOf(slug);
+      if (run && (run.phase === "started" || run.phase === "not-sent" || run.phase === "zipped")) void fetchView();
+      paint();
+    });
+    void guestHost.client.listProjects().then(
+      ({ projects: list }) => {
+        projects = list.map((project) => ({ directory: project.directory, name: project.name }));
+        paint();
+      },
+      (error) => console.warn("Design Chamber: the project list could not be read for the handoff line", error)
+    );
+    void fetchView();
+    paint();
+    return {
+      entry: () => handoffEntry(entryInput()),
+      button: button2,
+      open,
+      refresh: () => {
+        paintButton();
+        if (last !== null && !last.changedSince) refreshSoon();
+      },
+      dispose: () => {
+        disposed = true;
+        stopRun();
+        progress?.dispose();
+        progress = null;
+        options.notices.setTransient("handoff", null);
+      }
+    };
+  };
+
   // src/ui/wall/design-view.ts
   var EXPORT_NOTICE_MS = 15e3;
   var hiddenRemote = /* @__PURE__ */ new Map();
-  var isRecord2 = (value) => typeof value === "object" && value !== null;
+  var isRecord3 = (value) => typeof value === "object" && value !== null;
   var readPrefs = (raw) => {
-    if (!isRecord2(raw)) return { hidden: [], camera: null, pageView: null, directionViewport: {}, flowViewport: {}, rowViewport: {} };
+    if (!isRecord3(raw)) return { hidden: [], camera: null, pageView: null, directionViewport: {}, flowViewport: {}, rowViewport: {} };
     const hidden = Array.isArray(raw.hidden) ? raw.hidden.filter((entry) => typeof entry === "string") : [];
-    const camera = isRecord2(raw.camera) && typeof raw.camera.x === "number" && typeof raw.camera.y === "number" && typeof raw.camera.scale === "number" ? { x: raw.camera.x, y: raw.camera.y, scale: raw.camera.scale } : null;
+    const camera = isRecord3(raw.camera) && typeof raw.camera.x === "number" && typeof raw.camera.y === "number" && typeof raw.camera.scale === "number" ? { x: raw.camera.x, y: raw.camera.y, scale: raw.camera.scale } : null;
     return { hidden, camera, pageView: raw.pageView, directionViewport: readDirectionViewports(raw.directionViewport), flowViewport: readDirectionViewports(raw.flowViewport), rowViewport: readDirectionViewports(raw.rowViewport) };
   };
   var savedChoice = (saved, key) => Object.hasOwn(saved, key) ? saved[key] : void 0;
@@ -18255,6 +22911,8 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
     let built = null;
     let building = false;
     let wantComment = options.startIn === "comment";
+    let wantPresent = options.startIn === "present";
+    const presentSurface = presentSurfaceOf(options.surface, currentDevice().form);
     const stateOf2 = () => {
       const open = store.getState().open;
       return open?.slug === slug ? open : null;
@@ -18265,7 +22923,8 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
     };
     const build = async (first) => {
       building = true;
-      const prefs = readPrefs(await host.storage.get(`view:${slug}`));
+      const [rawPrefs, rawPresent] = await Promise.all([host.storage.get(`view:${slug}`), host.storage.get(presentStorageKey(presentSurface, slug))]);
+      const prefs = readPrefs(rawPrefs);
       building = false;
       if (disposed) return;
       const bscope = createScope();
@@ -18290,6 +22949,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         void host.storage.set(`view:${slug}`, { hidden: [...hidden], camera, pageView, directionViewport, flowViewport, rowViewport });
       }, 500);
       const keepListeners = createListeners();
+      const dragFilesListeners = createListeners();
       const zoomLabel = btn({ label: "100%", variant: "ghost", size: "xs", title: "Reset zoom to 100%", onClick: () => wall.zoomReset() });
       zoomLabel.el.classList.add("dc-zoom-label");
       const stage = h("div", { class: "dc-stage" });
@@ -18299,10 +22959,32 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         bottomDock: h("div", { class: "dc-bottom-dock" }),
         compactActions: h("div", { class: "dc-compact-actions" }),
         tweaksSlot: h("span", { class: "dc-tweaks-slot" }),
-        railTools: h("span", { class: "dc-rail-tools" })
+        railTools: h("span", { class: "dc-rail-tools" }),
+        referencesSlot: h("span", { class: "dc-references-slot" })
       };
       let dockEl = null;
       const pageData = createPageData({ slug, wall: () => wall, dialogHost: options.actions.host, title: () => design().title, viewing: () => viewing !== null });
+      let present = null;
+      const commentHandlers = {
+        createComment: async (body) => {
+          await store.addComment(slug, body);
+        },
+        updateComment: async (id, patch) => {
+          await store.updateComment(slug, id, patch);
+        },
+        deleteComment: async (id) => {
+          await store.deleteComment(slug, id);
+        },
+        onExternal: (url) => confirmDialog(options.actions.host, {
+          title: "Open this link in your browser?",
+          body: h("p", null, h("code", { class: "dc-path" }, url)),
+          confirmLabel: "Open in browser",
+          onConfirm: async () => {
+            await host.openUrl(url);
+          }
+        }),
+        onNotice: (message) => toast("info", message)
+      };
       const wall = createWall(
         {
           slug,
@@ -18333,28 +23015,14 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
             savePrefs(wall.getCamera());
           },
           onKeepDirection: keepListeners.emit,
+          onDragFiles: dragFilesListeners.emit,
           onScale: (next) => zoomLabel.set({ label: zoomPercent(next) }),
           onCameraSettled: (camera) => savePrefs(camera),
-          createComment: async (body) => {
-            await store.addComment(slug, body);
-          },
-          updateComment: async (id, patch) => {
-            await store.updateComment(slug, id, patch);
-          },
-          deleteComment: async (id) => {
-            await store.deleteComment(slug, id);
-          },
+          ...commentHandlers,
           // Seam S6: "Send this" on a thread card (checks the comment is still open, saves an edited text, sends it alone).
           onSendComment: (id, body) => sendOneComment(slug, id, body, wall.anchorStates()),
-          onExternal: (url) => confirmDialog(options.actions.host, {
-            title: "Open this link in your browser?",
-            body: h("p", null, h("code", { class: "dc-path" }, url)),
-            confirmLabel: "Open in browser",
-            onConfirm: async () => {
-              await host.openUrl(url);
-            }
-          }),
-          onNotice: (message) => toast("info", message),
+          // P on the wall starts Present (AD-10).
+          onPresentKey: () => startPresent(),
           onStatus: () => {
             paintNotices();
             if (drawer?.kind === "comments") drawer.handle.refresh();
@@ -18396,6 +23064,83 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         modeTabs.update({ activeId: next });
         commentMode.set({ pressed: next === "edit" });
         pinsToggle.el.hidden = next !== "play" || isPage;
+      };
+      let presentRaw = rawPresent;
+      const presentChoice = () => readPresentChoice(presentRaw, design().viewports, presentSurface);
+      const savePresentChoice = (choice) => {
+        presentRaw = choice;
+        void host.storage.set(presentStorageKey(presentSurface, slug), choice);
+      };
+      const presentReason = () => presentOffReason(data, presentChoice());
+      const PRESENT_TITLE = "Present one screen at a time (P)";
+      const presentButton = btn({ label: "Present", variant: "outline", size: "sm", icon: "present", title: PRESENT_TITLE, onClick: () => startPresent() });
+      const presentChevron = iconBtn({ icon: "chevron", label: "Present options", size: "sm", onClick: () => void 0 });
+      attachMenu(
+        presentChevron,
+        () => {
+          const choice = presentChoice();
+          return presentStartEntries({ viewports: design().viewports, viewport: choice?.viewport ?? "", canvas: !isPage, hasDirections: design().screens.some((screen) => screen.direction !== void 0), includeDirections: choice?.includeDirections ?? false });
+        },
+        (id) => {
+          const choice = presentChoice();
+          if (!choice) return toast("info", NOTHING_TO_PRESENT);
+          if (id === "directions") {
+            savePresentChoice({ ...choice, includeDirections: !choice.includeDirections });
+            toast("info", choice.includeDirections ? "Present will show Current only." : "Present will include directions.");
+            return;
+          }
+          if (id.startsWith("size:")) startPresent({ viewport: id.slice("size:".length) });
+        }
+      );
+      const presentGroup = h("div", { class: "dc-present-entry dc-split", role: "group", "aria-label": "Present" }, presentButton.el, presentChevron);
+      const railPresent = iconBtn({ icon: "present", label: "Present", size: "sm", onClick: () => startPresent() });
+      railPresent.classList.add("dc-present-entry");
+      const handoffSlot = h("span", { class: "dc-handoff-slot" });
+      const paintPresentEntry = () => {
+        const reason = presentReason();
+        presentButton.set({ disabled: reason !== null, title: reason ?? PRESENT_TITLE });
+        railPresent.disabled = reason !== null;
+        railPresent.title = reason ?? PRESENT_TITLE;
+        railPresent.setAttribute("aria-label", reason === null ? "Present" : `Present. ${reason}`);
+      };
+      let coveredByPresent = [];
+      const startPresent = (override = {}) => {
+        if (present) return;
+        const base = presentChoice();
+        if (base === null) return toast("info", NOTHING_TO_PRESENT);
+        const choice = { ...base, ...override };
+        if (drawer) closeDrawer();
+        wall.closeCard();
+        const handle = mountPresent({
+          slug,
+          surface: presentSurface,
+          compact,
+          detail: () => data,
+          onDetail: detailListeners.add,
+          viewing: viewing ? { id: viewing.id } : null,
+          choice,
+          startScreen: wall.selectedScreen(),
+          comments: { ...commentHandlers, onSendComment: (id, body) => sendOneComment(slug, id, body, present?.anchorStates() ?? {}) },
+          build: buildActivityFor(wall),
+          attachPageData: pageData.attachWall,
+          onChoice: savePresentChoice,
+          onMessage: (text) => toast("info", text),
+          onExit: () => {
+            present = null;
+            for (const part of coveredByPresent) part.inert = false;
+            coveredByPresent = [];
+            delete el2.dataset.presenting;
+            paintPresentEntry();
+            wall.focus();
+          }
+        });
+        if (!handle) return;
+        present = handle;
+        if (Object.keys(override).length > 0) savePresentChoice(choice);
+        coveredByPresent = [...el2.children].filter((child) => child instanceof HTMLElement && !child.inert);
+        for (const part of coveredByPresent) part.inert = true;
+        el2.dataset.presenting = "true";
+        el2.append(handle.el);
       };
       const chipHost = h("div", { class: "dc-chips", role: "group", "aria-label": "Device sizes shown" });
       const paintChips = () => {
@@ -18480,15 +23225,25 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         askForTweaks: design().tweaks.length === 0 && viewing === null,
         railTweaks: railTweaksLabel(),
         pageData: pageData.entry(),
-        phone: currentDevice().form === "phone"
+        phone: currentDevice().form === "phone",
+        // Present is in the rail's menu at every width (the header adds its icon from 360 px, a phone has only this).
+        present: compact ? { reason: presentReason() } : null,
+        pictures: compact ? pictures.railEntries() : void 0,
+        handoff: compact ? handoff.entry() : void 0
       });
       const onMore = (id) => {
         switch (id) {
           case "chat":
             void continueInChat(slug);
             return;
+          case "present":
+            startPresent();
+            return;
           case "tweaks":
             toggleDrawer("tweaks");
+            return;
+          case "references":
+            toggleDrawer("references");
             return;
           case "ask-tweaks": {
             const bar = askBarFor(wall);
@@ -18502,6 +23257,14 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
           case "html":
             if (isPage) void doExport("html");
             else pickScreenThenExport(moreButton);
+            return;
+          case "png":
+          case "pdf":
+          case "pptx":
+            pictures.pick(id);
+            return;
+          case "handoff":
+            handoff.open();
             return;
           case "copy-html":
             void copyHtml(slug);
@@ -18529,11 +23292,15 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       attachMenu(moreButton, moreEntries, onMore);
       attachMenu(
         exportMenu.el,
-        () => [
-          { id: "zip", label: "Download ZIP", hint: "HTML + assets" },
-          { id: "html", label: "Download single-file HTML", hint: "assets inlined" }
-        ],
-        (id) => void doExport(id === "zip" ? "zip" : "html")
+        () => [...pictures.menu(), { separator: true }, handoff.entry()],
+        (id) => {
+          if (id === "zip") void doExport("zip");
+          else if (id === "html") {
+            if (isPage) void doExport("html");
+            else pickScreenThenExport(exportMenu.el);
+          } else if (id === "png" || id === "pdf" || id === "pptx") pictures.pick(id);
+          else if (id === "handoff") handoff.open();
+        }
       );
       attachMenu(
         copyMenu.el,
@@ -18575,30 +23342,65 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
           { class: "dc-toolbar dc-toolbar-compact" },
           h("div", { class: "dc-toolbar-row" }, iconBtn({ icon: "back", label: "Back to designs", onClick: options.onBack }), titleText, slots2.compactActions, moreButton),
           // A page never pans or zooms, so its second row has no zoom group.
-          isPage ? h("div", { class: "dc-toolbar-row dc-toolbar-tools" }, viewportHost, commentMode.el, slots2.railTools) : h("div", { class: "dc-toolbar-row dc-toolbar-tools" }, modeHost, slots2.railTools, zoomGroup)
+          isPage ? h("div", { class: "dc-toolbar-row dc-toolbar-tools" }, viewportHost, commentMode.el, slots2.railTools, railPresent) : h("div", { class: "dc-toolbar-row dc-toolbar-tools" }, modeHost, slots2.railTools, zoomGroup, railPresent)
         );
       } else if (isPage) {
         toolbar = h(
           "header",
           { class: "dc-toolbar" },
           h("div", { class: "dc-toolbar-group" }, back.el, titleInput),
-          h("div", { class: "dc-toolbar-group" }, viewportHost, commentMode.el),
+          h("div", { class: "dc-toolbar-group" }, viewportHost, commentMode.el, presentGroup, handoffSlot),
           slots2.statusSlot,
-          h("div", { class: "dc-toolbar-group" }, commentsButton.el, slots2.tweaksSlot, versionsButton.el, exportMenu.el, copyMenu.el, chatButton.el, moreButton)
+          h("div", { class: "dc-toolbar-group" }, commentsButton.el, slots2.referencesSlot, slots2.tweaksSlot, versionsButton.el, exportMenu.el, copyMenu.el, chatButton.el, moreButton)
         );
       } else {
         toolbar = h(
           "header",
           { class: "dc-toolbar" },
           h("div", { class: "dc-toolbar-group" }, back.el, titleInput),
-          h("div", { class: "dc-toolbar-group" }, modeHost, pinsToggle.el, chipHost, zoomGroup),
+          h("div", { class: "dc-toolbar-group" }, modeHost, pinsToggle.el, chipHost, zoomGroup, presentGroup, handoffSlot),
           slots2.statusSlot,
-          h("div", { class: "dc-toolbar-group" }, commentsButton.el, slots2.tweaksSlot, versionsButton.el, chatButton.el, moreButton)
+          h("div", { class: "dc-toolbar-group" }, commentsButton.el, slots2.referencesSlot, slots2.tweaksSlot, versionsButton.el, exportMenu.el, chatButton.el, moreButton)
         );
       }
       const notices = createNotices();
       const warningsBand = mountDesignWarnings();
       bscope.add(() => warningsBand.dispose());
+      const pictures = createPictureExports(wall, {
+        slug,
+        compact,
+        host: options.actions.host,
+        notices,
+        detail: () => data,
+        viewing: () => viewing !== null,
+        selectedScreen: () => wall.selectedScreen(),
+        // The whole-wall picture is laid out with the Show at sizes this wall is showing.
+        showAt: () => wallShowAt({ directionViewport, flowViewport, rowViewport }),
+        // Only a size the person chose for Present: the rail's own default (a phone size) is not a choice to follow.
+        presentViewport: () => presentRaw === void 0 || presentRaw === null ? null : presentChoice()?.viewport ?? null,
+        // "Run check" after nothing could be rendered opens the Checks badge, where the check runs.
+        onRunCheck: () => el2.querySelector(".dc-checks-badge")?.click(),
+        focusWall: () => wall.focus()
+      });
+      const handoff = createDesignHandoff({
+        slug,
+        compact,
+        phone: currentDevice().form === "phone",
+        host: options.actions.host,
+        notices,
+        detail: () => data,
+        viewingVersion: () => viewing ? Number(viewing.id.slice(1)) : null,
+        // "Keep one first": the original of that direction row, shown on the current design.
+        onKeepOne: (screenTitle) => {
+          const screens = design().screens;
+          const screen = screens.find((one) => one.title === screenTitle && one.direction === void 0) ?? screens.find((one) => one.title === screenTitle);
+          if (!screen) return;
+          if (viewing) leaveVersion();
+          wall.revealScreen(screen.id);
+        },
+        focusWall: () => wall.focus()
+      });
+      handoffSlot.append(handoff.button.el);
       let asking = false;
       let askButton = null;
       const setAsking = (busy) => {
@@ -18711,7 +23513,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         current2.handle.dispose();
         current2.stop?.();
       };
-      let tweaksFill = null;
+      const fills = {};
       const closeDrawer = () => {
         const current2 = drawer;
         drawer = null;
@@ -18728,14 +23530,14 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
           closeDrawer();
           return;
         }
-        if (kind === "tweaks" && !tweaksFill) return;
+        if ((kind === "tweaks" || kind === "references") && !fills[kind]) return;
         if (drawer) {
           const previous = drawer;
           drawer = null;
           release(previous);
           previous.sheet.close();
         }
-        const title2 = kind === "comments" ? "Comments" : kind === "versions" ? "Versions" : TWEAKS_TITLE;
+        const title2 = kind === "comments" ? "Comments" : kind === "versions" ? "Versions" : kind === "references" ? REFS_COPY.title : TWEAKS_TITLE;
         const variant = !compact ? "dock" : kind === "tweaks" ? tweaksSheetVariant(options.actions.host.clientHeight) : "full";
         const sheet = openSheet(compact ? options.actions.host : dock, {
           title: title2,
@@ -18755,7 +23557,9 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         });
         let handle;
         if (kind === "tweaks") {
-          handle = (tweaksFill ?? (() => ({ dispose: () => void 0 })))(sheet);
+          handle = (fills.tweaks ?? (() => ({ dispose: () => void 0 })))(sheet);
+        } else if (kind === "references") {
+          handle = (fills.references ?? (() => ({ dispose: () => void 0 })))(sheet);
         } else if (kind === "comments") {
           const comments = mountComments({
             slug,
@@ -18785,7 +23589,14 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
             },
             onBackToCurrent: () => leaveVersion(),
             restoring: restoreFlow.busyId,
-            onRestore: restoreVersion
+            onRestore: restoreVersion,
+            // B14-3: a version's pictures and PDF save on the computer, so a phone does not offer them.
+            onExport: currentDevice().form === "phone" ? null : (kind2, version) => (
+              // Once it starts, the rail's Versions sheet goes: it covers the notice that shows the progress.
+              pictures.openForVersion(kind2, version, () => {
+                if (compact && drawer?.kind === "versions") closeDrawer();
+              })
+            )
           });
           sheet.body.append(versions.el);
           handle = versions;
@@ -18820,6 +23631,8 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         paintViewportOptions();
         paintNotices();
         warningsBand.set(next.warnings);
+        paintPresentEntry();
+        handoff.refresh();
         if (isPage && resolvePageView(pageView, next.design.viewports) !== pageView) showPageView(PAGE_FILL_VIEWPORT_ID);
         detailListeners.emit();
       };
@@ -18833,11 +23646,13 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
           const changed = new Set(sources.filter((source) => revs[renderSourceKey(slug, source)] !== previous[renderSourceKey(slug, source)]));
           if (changed.size === 0) return;
           wall.reload(changed);
+          present?.reload(changed);
           refreshHtmlSizeSoon();
         })
       );
       const main = h("div", { class: "dc-design-main" }, h("div", { class: "dc-wall-col" }, stage, slots2.bottomDock), dock);
       replace(el2, toolbar, warningsBand.el, notices.el, main, compact && options.hint ? h("footer", { class: "dc-hint" }, options.hint) : null);
+      bscope.add(easeShift([warningsBand.el, notices.el], wall.el, [dock]));
       apply(first);
       refreshHtmlSize();
       if (isPage) {
@@ -18861,18 +23676,19 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
           toggle: toggleDrawer,
           active: () => drawer?.kind ?? null,
           onChange: drawerListeners.add,
-          register: (_kind, fill) => {
-            tweaksFill = fill;
+          register: (kind, fill) => {
+            fills[kind] = fill;
             return () => {
-              if (tweaksFill !== fill) return;
-              tweaksFill = null;
-              if (drawer?.kind === "tweaks") closeDrawer();
+              if (fills[kind] !== fill) return;
+              delete fills[kind];
+              if (drawer?.kind === kind) closeDrawer();
             };
           },
           close: closeDrawer,
           isBottomSheet: () => drawer?.sheet.el.dataset.variant === "bottom"
         },
         onKeepDirection: keepListeners.add,
+        onDragFiles: dragFilesListeners.add,
         onBeforeLeave: (guard) => {
           leaveGuards.push(guard);
           return () => {
@@ -18884,9 +23700,9 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         actions: options.actions,
         scope: bscope
       };
-      const mountFeature = (name, mount10) => {
+      const mountFeature = (name, mount11) => {
         try {
-          const unmount = mount10(viewContext);
+          const unmount = mount11(viewContext);
           return () => {
             try {
               unmount();
@@ -18900,33 +23716,45 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         }
       };
       const unmounts = [
-        mountFeature("build strip", mount2),
+        mountFeature("build strip", mount3),
         mountFeature("ask bar", mount),
-        mountFeature("findability", mount6),
-        mountFeature("checks badge", mount3),
-        mountFeature("design system", mount8),
+        mountFeature("findability", mount7),
+        mountFeature("checks badge", mount4),
+        mountFeature("design system", mount9),
         // After the build strip and the ask bar: it reads the strip's phase and hands the ask bar an element.
-        mountFeature("edit text", mount5),
+        mountFeature("edit text", mount6),
         // Also after the build strip (it reads the strip's phase for the menu's hint) and after Edit text (they share one undo slot).
-        mountFeature("screens", mount7),
+        mountFeature("screens", mount8),
         // Also after Edit text (one undo slot), and after the screens feature: both write through the same notices.
-        mountFeature("directions", mount4),
+        mountFeature("directions", mount5),
         // After the build strip (its phase is the panel's agent-working hint), the ask bar (Send goes quiet while the panel is open) and Edit text (they share one undo slot).
-        mountFeature("tweaks", mount9),
+        mountFeature("tweaks", mount10),
+        mountFeature("references", mount2),
         // Last: the notices it shows land after the ones the other features raise (their order is fixed by the notices region).
         mountFeature("saved page data", pageData.mount)
       ];
+      if (wantPresent) {
+        wantPresent = false;
+        queueMicrotask(() => {
+          if (!disposed) startPresent();
+        });
+      }
       built = {
         apply,
         startComment: () => setMode("edit"),
+        startPresent: () => startPresent(),
         beforeLeave: async () => {
           for (const guard of [...leaveGuards]) if (!await guard()) return false;
           return true;
         },
         dispose: () => {
+          present?.dispose();
+          present = null;
           for (const unmount of [...unmounts].reverse()) unmount();
           pageData.dispose();
           restoreFlow.dispose();
+          pictures.dispose();
+          handoff.dispose();
           closeDrawer();
           notices.dispose();
           bscope.dispose();
@@ -18971,6 +23799,10 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       startComment: () => {
         if (built) built.startComment();
         else wantComment = true;
+      },
+      startPresent: () => {
+        if (built) built.startPresent();
+        else wantPresent = true;
       },
       beforeLeave: () => built ? built.beforeLeave() : Promise.resolve(true),
       dispose: () => {
@@ -19093,7 +23925,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
   };
   var ROOT_LOCATION = ".";
   var locationValue = (candidatePath) => candidatePath === "" ? ROOT_LOCATION : candidatePath;
-  var locationLabel = (path) => path === "" || path === ROOT_LOCATION ? "the project root" : `${path}/`;
+  var locationLabel2 = (path) => path === "" || path === ROOT_LOCATION ? "the project root" : `${path}/`;
   var MISSED_LINE = "Design Chamber reads CSS and token JSON. Pages, components and themes written in code are left for the agent.";
   var missedLine = (summary) => {
     const { pages, components, codeThemes } = summary.missed;
@@ -19128,7 +23960,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
   };
   var candidatesNote = (total) => `${plural(total, "place")} found`;
   var candidatesMoreLine = (more) => `and ${more} more. Type a folder below to use another.`;
-  var nudgeLine = (candidate) => `This project already has a design system in ${locationLabel(candidate.path)}. Start from it instead?`;
+  var nudgeLine = (candidate) => `This project already has a design system in ${locationLabel2(candidate.path)}. Start from it instead?`;
   var leftForAgentLine = (location) => {
     const parts = [
       ...location.read.page,
@@ -20423,14 +25255,14 @@ ${left}`;
     });
     const scanHost = h("div", { class: "dc-newsys-scan", "aria-live": "polite" });
     const codeBody = h("div", { class: "dc-newsys-stack" }, projectHost, otherHost, scanHost);
-    const projectOptions = () => [
+    const projectOptions2 = () => [
       ...projects.map((project) => ({ id: project.directory, label: project.name, hint: middlePath(project.directory, 28) })),
       { id: OTHER_FOLDER, label: "Other folder\u2026" }
     ];
     const paintProject = () => {
       const value = projectChoice === "" ? null : projectChoice;
-      projectSelect?.update({ options: projectOptions(), value });
-      existingProjectSelect?.update({ options: projectOptions(), value });
+      projectSelect?.update({ options: projectOptions2(), value });
+      existingProjectSelect?.update({ options: projectOptions2(), value });
       otherHost.hidden = projectChoice !== OTHER_FOLDER;
       existingOtherHost.hidden = projectChoice !== OTHER_FOLDER;
       otherInput.value = otherFolder;
@@ -20460,7 +25292,7 @@ ${left}`;
     projectSelect = mountSelect(projectHost, {
       label: "Project",
       value: null,
-      options: projectOptions(),
+      options: projectOptions2(),
       placeholder: "Choose a project",
       onChange: chooseProject
     });
@@ -20480,10 +25312,10 @@ ${left}`;
         });
       }
     };
-    const runScan = async (slot, body, settle) => {
+    const runScan = async (slot, body, settle2) => {
       cancelSlot(slot);
       const mine = slot.ticket;
-      settle.running(0);
+      settle2.running(0);
       try {
         const { scanId } = await client.call("POST /system-scans", { body });
         if (mine !== slot.ticket) {
@@ -20491,28 +25323,28 @@ ${left}`;
           return;
         }
         slot.job = scanId;
-        const poll = async () => {
+        const poll2 = async () => {
           try {
             const answer = await client.call("GET /system-scans/:scanId", { params: { scanId } });
             if (mine !== slot.ticket) return;
             if (answer.state === "running") {
-              settle.running(answer.seen);
-              slot.timer = setTimeout(() => void poll(), SCAN_POLL_MS);
+              settle2.running(answer.seen);
+              slot.timer = setTimeout(() => void poll2(), SCAN_POLL_MS);
               return;
             }
             slot.job = null;
-            if (answer.state === "done") settle.done(scanId, answer.summary);
-            else settle.failed(answer.message);
+            if (answer.state === "done") settle2.done(scanId, answer.summary);
+            else settle2.failed(answer.message);
           } catch (error) {
             if (mine !== slot.ticket) return;
             slot.job = null;
-            settle.failed(errorText2(error));
+            settle2.failed(errorText2(error));
           }
         };
-        await poll();
+        await poll2();
       } catch (error) {
         if (mine !== slot.ticket) return;
-        settle.failed(errorText2(error));
+        settle2.failed(errorText2(error));
       }
     };
     const scanFolder = async (directory) => {
@@ -20590,7 +25422,7 @@ ${left}`;
     existingProjectSelect = mountSelect(existingProjectHost, {
       label: "Project",
       value: null,
-      options: projectOptions(),
+      options: projectOptions2(),
       placeholder: "Choose a project",
       onChange: chooseProject
     });
@@ -20766,7 +25598,7 @@ ${left}`;
         void scanLocation(where);
       });
       candidateInputs.set(where, input);
-      const pathLabel = h("label", { for: id, class: "dc-newsys-cand-path-label", title: candidate.path === "" ? projectLabel() : candidate.path }, locationLabel(candidate.path));
+      const pathLabel = h("label", { for: id, class: "dc-newsys-cand-path-label", title: candidate.path === "" ? projectLabel() : candidate.path }, locationLabel2(candidate.path));
       const pathLine = h("div", { class: "dc-newsys-cand-path" }, pathLabel);
       if (candidate.marks.includes("contract")) {
         const badge = h("span", { class: "dc-newsys-cand-badge" });
@@ -20844,7 +25676,7 @@ ${left}`;
     const locationSummaryBlock = (summary) => {
       const sentence2 = scanSummarySentence(summary);
       const lines = [
-        sentence2 === null ? h("p", { class: "dc-muted" }, NOTHING_IN_LOCATION(locationLabel(location.state === "done" ? location.path : ""))) : h("p", { class: "dc-newsys-found-line" }, h("strong", null, "Found"), sentence2.replace(/^Found/, ""))
+        sentence2 === null ? h("p", { class: "dc-muted" }, NOTHING_IN_LOCATION(locationLabel2(location.state === "done" ? location.path : ""))) : h("p", { class: "dc-newsys-found-line" }, h("strong", null, "Found"), sentence2.replace(/^Found/, ""))
       ];
       if (summary.partial) lines.push(h("p", { class: "dc-muted" }, SCAN_PARTIAL));
       lines.push(h("p", { class: "dc-muted dc-newsys-note" }, missedLine(summary)));
@@ -20908,7 +25740,7 @@ ${left}`;
       if (location.state === "done") {
         const { summary } = location;
         resultHost.append(
-          h("div", { class: "dc-newsys-col-head" }, h("h3", { class: "dc-newsys-h3" }, "What Design Chamber read"), h("p", { class: "dc-muted" }, `In ${locationLabel(location.path)}`)),
+          h("div", { class: "dc-newsys-col-head" }, h("h3", { class: "dc-newsys-h3" }, "What Design Chamber read"), h("p", { class: "dc-muted" }, `In ${locationLabel2(location.path)}`)),
           h("div", { class: "dc-newsys-read-lines" }, ...locationSummaryBlock(summary))
         );
         const choiceEl = choiceBlock(summary);
@@ -20918,7 +25750,7 @@ ${left}`;
       resultHost.append(h("div", { class: "dc-newsys-col-head" }, h("h3", { class: "dc-newsys-h3" }, "What Design Chamber read")));
       if (location.state === "running") {
         const spinnerHost = h("div", { class: "dc-newsys-running" });
-        mountSpinner(spinnerHost, { label: `Reading ${location.path === locationValue("") ? locationLabel(location.path) : folderName(location.path)}\u2026` });
+        mountSpinner(spinnerHost, { label: `Reading ${location.path === locationValue("") ? locationLabel2(location.path) : folderName(location.path)}\u2026` });
         resultHost.append(spinnerHost, btn({ label: "Cancel scan", variant: "ghost", size: "xs", onClick: () => {
           cancelSlot(locationSlot);
           location = { state: "idle" };
@@ -21121,10 +25953,10 @@ ${left}`;
       const target = first.field === "name" ? nameHost.querySelector("input") : first.field === "code" ? otherHost.hidden ? projectHost.querySelector("button") : otherInput : first.field === "existing" ? existingTarget : first.field === "brand" ? chooseFiles.el : descHost.querySelector("textarea");
       target?.focus();
     };
-    const stepText = (step) => {
-      if (step.phase === "creating") return "Making the design system\u2026";
-      if (step.phase === "files") return `Adding brand files: ${step.done + 1} of ${step.total}, ${step.name}`;
-      if (step.phase === "folder") return "Adding brand files from the folder\u2026";
+    const stepText = (step2) => {
+      if (step2.phase === "creating") return "Making the design system\u2026";
+      if (step2.phase === "files") return `Adding brand files: ${step2.done + 1} of ${step2.total}, ${step2.name}`;
+      if (step2.phase === "folder") return "Adding brand files from the folder\u2026";
       return "Asking the agent to write it\u2026";
     };
     const setMaking = (on) => {
@@ -21182,19 +26014,19 @@ ${left}`;
       const spinnerHost = h("div");
       const spinner = mountSpinner(spinnerHost, { label: stepText({ phase: "creating" }) });
       progress.append(spinnerHost);
-      const setStep = (step) => spinner.update({ label: stepText(step) });
+      const setStep = (step2) => spinner.update({ label: stepText(step2) });
       try {
         const result = await makeSystem.make(input, setStep);
         void systems().load();
         options.onMade?.(result);
-        finish(result);
+        finish2(result);
       } catch (error) {
         setMaking(false);
         failure.replaceChildren(h("p", { class: "dc-form-error" }, `Couldn\u2019t make the design system. ${errorText2(error)}`));
         failure.hidden = false;
       }
     };
-    const finish = (result) => {
+    const finish2 = (result) => {
       const refusedCount = result.files.refused.length;
       const sent = result.agent.outcome !== "not-sent";
       if (refusedCount === 0 && sent) {
@@ -22144,21 +26976,21 @@ ${left}`;
         const detail = await client.call("GET /systems/:id", { params: { id: options.id } });
         if (mine !== scanTicket) return;
         stamp = options.stampOf ? options.stampOf(detail) : resyncStampOf(detail.stamps);
-        const started = await client.call("POST /system-scans", { body: { directory: folder, systemId: options.id } });
+        const started2 = await client.call("POST /system-scans", { body: { directory: folder, systemId: options.id } });
         if (mine !== scanTicket) {
-          client.call("DELETE /system-scans/:scanId", { params: { scanId: started.scanId } }).catch(() => void 0);
+          client.call("DELETE /system-scans/:scanId", { params: { scanId: started2.scanId } }).catch(() => void 0);
           return;
         }
-        scanId = started.scanId;
-        scanJob = started.scanId;
-        const poll = async () => {
+        scanId = started2.scanId;
+        scanJob = started2.scanId;
+        const poll2 = async () => {
           try {
-            const answer = await client.call("GET /system-scans/:scanId", { params: { scanId: started.scanId } });
+            const answer = await client.call("GET /system-scans/:scanId", { params: { scanId: started2.scanId } });
             if (mine !== scanTicket) return;
             if (answer.state === "running") {
               seen = answer.seen;
               paintScanning();
-              scanTimer = setTimeout(() => void poll(), SCAN_POLL_MS2);
+              scanTimer = setTimeout(() => void poll2(), SCAN_POLL_MS2);
               return;
             }
             scanJob = null;
@@ -22180,7 +27012,7 @@ ${left}`;
                 message = "";
                 phase = "unsupported";
                 paint();
-                options.repoReview({ review: answer.review, scanId: started.scanId, stamp, body: sheet.body, foot: sheet.foot, close: sheet.close, scanAgain: () => void scan(directory) });
+                options.repoReview({ review: answer.review, scanId: started2.scanId, stamp, body: sheet.body, foot: sheet.foot, close: sheet.close, scanAgain: () => void scan(directory) });
                 return;
               }
               message = `${options.systemName} lives in a project. Ask the agent to update it from the code.`;
@@ -22198,7 +27030,7 @@ ${left}`;
             fail(error);
           }
         };
-        await poll();
+        await poll2();
       } catch (error) {
         if (mine !== scanTicket) return;
         fail(error);
@@ -22545,9 +27377,9 @@ ${left}`;
       if (delivered === null) {
         const projectId = await projectIdFor(guestHost.directory.get()) ?? void 0;
         if (!projectId && !guestHost.directory.get()) throw new Error(NO_PROJECT_SENTENCE);
-        const started = await api.startSession({ ...attachOf2(prompt.chip), text: prompt.text, navigation: "open", ...projectId ? { projectId } : {} });
-        if (started.sessionId === null || started.sent !== "sent") throw new Error(NOT_SENT_SENTENCE);
-        await linkSession(id, started.sessionId);
+        const started2 = await api.startSession({ ...attachOf2(prompt.chip), text: prompt.text, navigation: "open", ...projectId ? { projectId } : {} });
+        if (started2.sessionId === null || started2.sent !== "sent") throw new Error(NOT_SENT_SENTENCE);
+        await linkSession(id, started2.sessionId);
         delivered = "new-session";
       }
       outcome = delivered;
@@ -22563,7 +27395,7 @@ ${left}`;
   };
 
   // src/ui/systems/export-sheet.ts
-  var openExportSheet = (hostEl, options) => {
+  var openExportSheet2 = (hostEl, options) => {
     const scope = createScope();
     let closed = false;
     const sheet = openSheet(hostEl, {
@@ -22894,8 +27726,8 @@ ${left}`;
       setCommentHandler: (handler) => {
         commentHandler = handler;
       },
-      trackEntries: (entries) => {
-        const next = [...new Set(entries)].slice(0, BRIDGE_ANCHORS_MAX);
+      trackEntries: (entries2) => {
+        const next = [...new Set(entries2)].slice(0, BRIDGE_ANCHORS_MAX);
         if (next.length === tracked.length && next.every((entry, index) => entry === tracked[index])) return;
         tracked = next;
         resolveTracked();
@@ -23518,9 +28350,9 @@ ${left}`;
       }
     };
     const trackEntries = () => {
-      const entries = rows().filter((row2) => !row2.gone).map((row2) => row2.comment.entry);
-      if (card?.kind === "new") entries.push(card.entry);
-      board.trackEntries(entries);
+      const entries2 = rows().filter((row2) => !row2.gone).map((row2) => row2.comment.entry);
+      if (card?.kind === "new") entries2.push(card.entry);
+      board.trackEntries(entries2);
     };
     function paintPins(layout = board.layout()) {
       const locked = options.locked() !== null;
@@ -23616,8 +28448,8 @@ ${left}`;
       paintCommentOn();
       damagedHost.replaceChildren();
       if (load === "ready" && damaged) damagedHost.append(banner({ tone: "warning", title: DAMAGED_TITLE, body: comments.length === 0 ? DAMAGED_NONE : DAMAGED_BODY }));
-      const active2 = doc.activeElement;
-      const focusKey = active2 instanceof HTMLElement && body.contains(active2) ? active2.dataset.focusKey ?? null : null;
+      const active3 = doc.activeElement;
+      const focusKey = active3 instanceof HTMLElement && body.contains(active3) ? active3.dataset.focusKey ?? null : null;
       scroller.replaceChildren();
       footHost.replaceChildren();
       if (load === "loading") {
@@ -23674,14 +28506,14 @@ ${left}`;
     function paintCommentOn() {
       const current2 = options.detail();
       const detail = load === "ready" && options.locked() === null ? current2 : null;
-      const entries = detail === null ? [] : entriesOf(detail, options.section());
+      const entries2 = detail === null ? [] : entriesOf(detail, options.section());
       const selected = options.selectedEntry();
-      if (selected !== null && selected !== lastSelected && entries.includes(selected)) chosen = selected;
+      if (selected !== null && selected !== lastSelected && entries2.includes(selected)) chosen = selected;
       lastSelected = selected;
-      if (chosen === null || !entries.includes(chosen)) chosen = selected !== null && entries.includes(selected) ? selected : entries[0] ?? null;
-      chooser.update({ value: chosen, options: detail === null ? [] : entries.map((entry) => ({ id: entry, label: entryLabel(detail, entry).text || entry })) });
-      commentOn.hidden = entries.length === 0 || !chooserOpen;
-      reveal3.el.hidden = entries.length === 0;
+      if (chosen === null || !entries2.includes(chosen)) chosen = selected !== null && entries2.includes(selected) ? selected : entries2[0] ?? null;
+      chooser.update({ value: chosen, options: detail === null ? [] : entries2.map((entry) => ({ id: entry, label: entryLabel(detail, entry).text || entry })) });
+      commentOn.hidden = entries2.length === 0 || !chooserOpen;
+      reveal3.el.hidden = entries2.length === 0;
       reveal3.el.setAttribute("aria-expanded", String(chooserOpen));
       reveal3.set({ label: chooserOpen ? "Hide" : "Comment on\u2026", icon: chooserOpen ? "close" : "plus" });
       commentOnButton.set({ title: "Write a comment on the chosen entry" });
@@ -23806,7 +28638,7 @@ ${left}`;
     let size = { w: 0, h: 0 };
     let version = null;
     let scheme = boardScheme(host.snapshot()?.theme.mode);
-    let active2 = false;
+    let active3 = false;
     let picked = null;
     let syncTimer = null;
     let drag = null;
@@ -23956,12 +28788,12 @@ ${left}`;
     }
     const sync = () => {
       syncTimer = null;
-      if (disposed || !active2 || size.w === 0) return;
+      if (disposed || !active3 || size.w === 0) return;
       const visible = new Set(cellsOf(wall, compact ? picked : null).map((art) => art.id));
       const candidates2 = cells.filter((cell) => visible.has(cell.art.id) && cell.art.problem === null).map((cell) => ({ cell, id: cell.art.id, rect: cell.art.rect }));
-      const live = new Set(liveBoards(candidates2, camera, size, compact ? RAIL_LIVE_FRAMES_MAX : PAGE_LIVE_FRAMES_MAX, FRAME_UNLOAD_MARGIN).map((entry) => entry.id));
+      const live2 = new Set(liveBoards(candidates2, camera, size, compact ? RAIL_LIVE_FRAMES_MAX : PAGE_LIVE_FRAMES_MAX, FRAME_UNLOAD_MARGIN).map((entry) => entry.id));
       for (const cell of cells) {
-        const next = live.has(cell.art.id);
+        const next = live2.has(cell.art.id);
         if (next === cell.live) continue;
         cell.live = next;
         if (next) void loadCell(cell);
@@ -24164,8 +28996,8 @@ ${left}`;
         reloadLive();
       },
       setActive: (next) => {
-        if (next === active2) return;
-        active2 = next;
+        if (next === active3) return;
+        active3 = next;
         el2.hidden = !next;
         if (next) {
           requestAnimationFrame(() => {
@@ -24212,7 +29044,7 @@ ${left}`;
     subscribe: (listener) => feed.subscribe((batch) => listener({ ...batch, events: systemEvents(batch.events, id) }))
   });
   var mountSystemBuild = (options) => {
-    const listeners = /* @__PURE__ */ new Set();
+    const listeners3 = /* @__PURE__ */ new Set();
     const detail = () => ({
       slug: options.id,
       path: "",
@@ -24229,8 +29061,8 @@ ${left}`;
       slug: options.id,
       detail,
       onDetail: (listener) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
+        listeners3.add(listener);
+        return () => listeners3.delete(listener);
       }
     });
     const strip = mountBuildStrip(options.host, {
@@ -24243,7 +29075,7 @@ ${left}`;
       locale: () => host.snapshot()?.locale ?? "en"
     });
     const relink = () => {
-      for (const listener of [...listeners]) listener();
+      for (const listener of [...listeners3]) listener();
     };
     const stopSession = guestHost.session.subscribe(relink);
     return {
@@ -24302,7 +29134,7 @@ ${left}`;
       input.setAttribute("aria-label", options.label);
       input.maxLength = options.max + 200;
       let done = false;
-      const finish = (commit) => {
+      const finish2 = (commit) => {
         if (done) return;
         const text = input.value;
         if (commit) {
@@ -24333,15 +29165,15 @@ ${left}`;
         if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
-          finish(false);
+          finish2(false);
         } else if (event.key === "Enter" && (!options.multiline || event.metaKey || event.ctrlKey)) {
           event.preventDefault();
-          finish(true);
+          finish2(true);
         }
       });
       input.addEventListener("blur", () => {
         if (!done && !problem.hidden) return;
-        finish(true);
+        finish2(true);
       });
       root.replaceChildren(input, problem);
       input.focus();
@@ -24721,30 +29553,30 @@ ${left}`;
       return button2.el;
     };
     const rowEl = (row2, viewing) => {
-      const active2 = viewing?.id === row2.id;
+      const active3 = viewing?.id === row2.id;
       const badge = h("span");
       if (row2.current) mountBadge(badge, { label: "Current", tone: "success" });
       const actions = h(
         "div",
         { class: "dc-version-actions" },
-        btn({ label: active2 && !viewing?.compare ? "Viewing" : "View", variant: "outline", size: "xs", pressed: active2 && !viewing?.compare, onClick: () => {
+        btn({ label: active3 && !viewing?.compare ? "Viewing" : "View", variant: "outline", size: "xs", pressed: active3 && !viewing?.compare, onClick: () => {
           options.onView(row2.id, row2.n);
           void loadDiff(row2.id);
         } }).el,
-        btn({ label: active2 && viewing?.compare ? "Comparing" : "Compare", variant: "outline", size: "xs", icon: "compare", pressed: active2 && viewing?.compare, onClick: () => {
+        btn({ label: active3 && viewing?.compare ? "Comparing" : "Compare", variant: "outline", size: "xs", icon: "compare", pressed: active3 && viewing?.compare, onClick: () => {
           options.onCompare(row2.id, row2.n);
           void loadDiff(row2.id);
         } }).el,
         row2.current || options.repo !== void 0 ? null : restoreButton(row2, options.restoring())
       );
-      const changed = active2 && diff && diff.id === row2.id ? diff.state === "loading" ? loadingRow("Comparing files\u2026") : diff.state === "error" ? h("p", { class: "dc-form-error" }, `Couldn\u2019t compare. ${diff.error ?? ""}`) : h(
+      const changed = active3 && diff && diff.id === row2.id ? diff.state === "loading" ? loadingRow("Comparing files\u2026") : diff.state === "error" ? h("p", { class: "dc-form-error" }, `Couldn\u2019t compare. ${diff.error ?? ""}`) : h(
         "ul",
         { class: "dc-diff", "aria-label": `Files changed since v${row2.n}` },
         ...diff.files.length === 0 ? [h("li", { class: "dc-muted" }, "Identical to the current design system.")] : diff.files.map((file) => h("li", null, h("span", { class: "dc-diff-kind", "data-change": file.change }, changeLabel(file.change)), h("code", { class: "dc-path" }, file.path)))
       ) : null;
       return h(
         "li",
-        { class: "dc-version", "data-active": active2 ? "true" : "false" },
+        { class: "dc-version", "data-active": active3 ? "true" : "false" },
         h("div", { class: "dc-version-head" }, h("span", { class: "dc-version-n" }, row2.title), badge, h("span", { class: "dc-muted dc-version-when" }, relativeTime(row2.created, Date.now(), host.snapshot()?.locale ?? "en"))),
         h("p", { class: "dc-version-reason" }, row2.label ?? row2.reason, h("span", { class: "dc-muted" }, ` \xB7 ${row2.fileCount} files`)),
         actions,
@@ -24806,8 +29638,8 @@ ${left}`;
       notices.setTransient("restore", wrap, ttlMs);
     };
     const keepFocus = () => {
-      const active2 = document.activeElement;
-      if (!active2 || active2 === document.body) options.focusBoard();
+      const active3 = document.activeElement;
+      if (!active3 || active3 === document.body) options.focusBoard();
     };
     const core = createRestoreCore({
       restore: (versionId) => client.call("POST /systems/:id/versions/:vid/restore", { params: { id: options.id, vid: versionId } }),
@@ -25254,7 +30086,7 @@ ${left}`;
     const openExport = () => {
       if (!detail) return;
       exportSheet?.close();
-      exportSheet = openExportSheet(sheetHost, { id, systemName: detail.name, empty: detail.tokens.length === 0, onExported: exported });
+      exportSheet = openExportSheet2(sheetHost, { id, systemName: detail.name, empty: detail.tokens.length === 0, onExported: exported });
     };
     const askAgent2 = async (purpose, extra = {}) => {
       try {
@@ -25464,7 +30296,7 @@ ${left}`;
       input.value = detail.name;
       const problem = h("p", { class: "dc-form-error", role: "alert", hidden: true });
       let finished = false;
-      const finish = async (commit) => {
+      const finish2 = async (commit) => {
         if (finished) return;
         if (!commit || input.value.trim() === detail?.name) {
           finished = true;
@@ -25494,15 +30326,15 @@ ${left}`;
       input.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
           event.preventDefault();
-          void finish(true);
+          void finish2(true);
         } else if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
-          void finish(false);
+          void finish2(false);
         }
       });
       input.addEventListener("blur", () => {
-        if (problem.hidden) void finish(true);
+        if (problem.hidden) void finish2(true);
       });
       header.querySelector(".dc-syspg-titlewrap")?.replaceChildren(input, problem);
       input.focus();
@@ -26133,7 +30965,7 @@ ${left}`;
         paint();
       }
     };
-    const schedule = () => {
+    const schedule2 = () => {
       if (timer !== null) clearTimeout(timer);
       timer = null;
       if (!keepsPolling(model) || document.hidden) return;
@@ -26152,13 +30984,13 @@ ${left}`;
       }
       paint();
       if (model.phase === "made") void probe();
-      schedule();
+      schedule2();
     };
     const onVisible = () => {
       if (document.hidden) {
         if (timer !== null) clearTimeout(timer);
         timer = null;
-      } else void tick().then(schedule);
+      } else void tick().then(schedule2);
     };
     document.addEventListener("visibilitychange", onVisible);
     scope.add(() => document.removeEventListener("visibilitychange", onVisible));
@@ -26281,8 +31113,8 @@ ${left}`;
           el2.replaceChildren();
         };
       };
-      observer = new IntersectionObserver((entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
+      observer = new IntersectionObserver((entries2) => {
+        if (entries2.some((entry) => entry.isIntersecting)) {
           observer?.disconnect();
           observer = null;
           place();
@@ -27115,8 +31947,8 @@ Folder not found` : group2.title, missing: group2.missing, selected: sameScope(s
       setSidebar(!sidebarOpen());
       if (sidebarOpen()) sidebar.focusSelected();
     };
-    const sizeWatcher = new ResizeObserver((entries) => {
-      const width = entries[0]?.contentRect.width ?? 0;
+    const sizeWatcher = new ResizeObserver((entries2) => {
+      const width = entries2[0]?.contentRect.width ?? 0;
       const next = width > 0 && width < SIDEBAR_MIN_PAGE_WIDTH;
       if (next === narrow) return;
       narrow = next;
@@ -27369,9 +32201,9 @@ Folder not found` : group2.title, missing: group2.missing, selected: sameScope(s
         });
         activeList().append(...nodes);
       }
-      const live = new Set(all.map((design) => design.slug));
+      const live2 = new Set(all.map((design) => design.slug));
       for (const [slug, handle] of thumbs) {
-        if (!live.has(slug)) {
+        if (!live2.has(slug)) {
           handle.dispose();
           thumbs.delete(slug);
         }
@@ -27955,10 +32787,10 @@ Folder not found` : group2.title, missing: group2.missing, selected: sameScope(s
       syncNotices();
     };
     const paintShow = (scope2, groups, folderList, counts, foldersState, systemList) => {
-      const entries = scopeOptions(groups, counts, folderList);
+      const entries2 = scopeOptions(groups, counts, folderList);
       const systemEntries = showSystemOptions(systemList);
-      showSelect.update({ value: scopeToId(scope2), options: [...entries, ...systemEntries, { id: NEW_FOLDER_ID, label: "New folder\u2026", hint: "" }].map(({ id, label, hint }) => ({ id, label, ...hint ? { hint } : {} })) });
-      const current2 = entries.find((entry) => entry.id === scopeToId(scope2));
+      showSelect.update({ value: scopeToId(scope2), options: [...entries2, ...systemEntries, { id: NEW_FOLDER_ID, label: "New folder\u2026", hint: "" }].map(({ id, label, hint }) => ({ id, label, ...hint ? { hint } : {} })) });
+      const current2 = entries2.find((entry) => entry.id === scopeToId(scope2));
       nameSelect(showHost, "Show", current2?.label ?? "All designs");
       folderMore.hidden = view2.folder === null;
       showRow.dataset.folders = foldersState.status === "error" ? "error" : "ok";
@@ -28084,9 +32916,9 @@ Folder not found` : group2.title, missing: group2.missing, selected: sameScope(s
       } else {
         list.append(...items.flatMap((item) => item.kind === "design" ? [mountDesignRow(item.design, { variant: railView === "titles" ? "titles" : "rail", view: { ...rowView2, menu: menuFor(item.design) }, actions: options.actions, onOpen: fromList, thumbs, swatchOf: swatches })] : []));
       }
-      const live = new Set(all.map((design) => design.slug));
+      const live2 = new Set(all.map((design) => design.slug));
       for (const [slug, handle] of thumbs) {
-        if (!live.has(slug)) {
+        if (!live2.has(slug)) {
           handle.dispose();
           thumbs.delete(slug);
         }
@@ -28236,6 +33068,7 @@ Folder not found` : group2.title, missing: group2.missing, selected: sameScope(s
     const openViewer = (slug, options = {}) => {
       if (viewer?.slug === slug) {
         if (options.startIn === "comment") viewer.handle.startComment();
+        else if (options.startIn === "present") viewer.handle.startPresent();
         return;
       }
       const current2 = viewer;
@@ -28368,7 +33201,8 @@ Folder not found` : group2.title, missing: group2.missing, selected: sameScope(s
     if (phonePage) return;
     flows.watchOpenRequests(
       (listener) => feed.subscribe(listener),
-      (target) => openViewer(target.slug, { startIn: target.intent }),
+      // `present` (Phase 3 B15-1) opens the design and starts Present on the rail.
+      (target) => openViewer(target.slug, { startIn: target.intent ?? "view" }),
       (target) => openSystem(target.system, target.target)
     );
   };

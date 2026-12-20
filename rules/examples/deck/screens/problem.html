@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calmer design reviews: the problem</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../assets/deck.css">
+<style>
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-7); align-items: center; }
+  h1 { font-size: var(--head-l); }
+  .lead { margin-top: var(--space-5); font-size: var(--text-l); color: var(--text-muted); max-width: 18ch; }
+  .notes { display: grid; gap: var(--space-3); }
+  .notes li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-4); align-items: center; padding: var(--space-4) var(--space-5); background: var(--panel); border-radius: var(--radius-m); font-size: var(--text-m); }
+  .notes li:nth-child(even) { margin-left: var(--space-6); }
+  .notes .tag { font-family: var(--font-mono); font-size: var(--text-s); color: var(--accent); border: var(--line-w) solid var(--line); border-radius: var(--radius-m); padding: 0 var(--space-3); }
+</style>
+</head>
+<body data-screen="problem">
+<div class="slide">
+  <p class="kicker">The problem</p>
+  <main class="stage">
+    <div>
+      <h1>Notes arrive all at once, about everything.</h1>
+      <p class="lead">The designer cannot tell which one matters first.</p>
+    </div>
+    <ul class="notes" aria-label="Four review notes from one afternoon">
+      <li><span>Can the logo be bigger?</span><span class="tag">logo</span></li>
+      <li><span>Is this the right first screen?</span><span class="tag">flow</span></li>
+      <li><span>The padding feels off.</span><span class="tag">spacing</span></li>
+      <li><span>Do we need the second step?</span><span class="tag">flow</span></li>
+    </ul>
+  </main>
+  <footer class="foot"><span>Calmer design reviews</span><span class="num">2 / 5</span></footer>
+</div>
+</body>
+</html>

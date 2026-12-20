@@ -76,7 +76,7 @@ Screens are rows and device sizes are columns. The wall pans and zooms freely. *
 
 A page opens full screen like a browser tab, at full width or at a fixed device width.
 
-![A page open in the viewer in light theme with the Export menu showing Download ZIP (HTML and assets) and Download single-file HTML (assets inlined)](docs/img/page-export-menu.png)
+![A page open in the viewer in light theme with the Export menu showing Export ZIP (HTML and assets) and Export single-file HTML (assets inlined)](docs/img/page-export-menu.png)
 
 From a page, **Export** gives a ZIP (HTML and assets) or a single HTML file with assets inlined. From a canvas, the **⋯** menu offers **Export ZIP** and **Export screen as HTML…**. Files go to your Downloads folder with a **Show in folder** toast, or to `.exports/` in the designs folder if Downloads is missing. **Copy** copies the HTML.
 

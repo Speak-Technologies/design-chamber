@@ -575,6 +575,15 @@ ${GUEST_UI_LOOK_CSS}`;
   var SESSION_TOOL_TARGET_MAX = 1024;
   var TOOL_REPAINT_MS = 1e3;
   var FILE_PAGE_COPY_MAX_BYTES = 50 * 1024 * 1024;
+  var EXPORT_FILE_BYTES_MAX = 500 * 1024 * 1024;
+  var REFERENCES_BYTES_MAX = 100 * 1024 * 1024;
+  var REFERENCE_PICTURE_BYTES_MAX = 10 * 1024 * 1024;
+  var REFERENCE_DOCUMENT_BYTES_MAX = 20 * 1024 * 1024;
+  var REFERENCE_PREVIEW_BYTES_MAX = 2 * 1024 * 1024;
+  var REFERENCE_PDF_COUNT_BYTES_MAX = 4 * 1024 * 1024;
+  var CAPTURE_BYTES_IN_MAX = 50 * 1024 * 1024;
+  var HANDOFF_BUNDLE_BYTES_MAX = 500 * 1024 * 1024;
+  var EXAMPLE_BYTES_MAX = 150 * 1024;
 
   // node_modules/@openchamber/sdk/dist/api-version.js
   var OPENCHAMBER_SDK_CHANNEL = "openchamber.sdk";
@@ -2215,7 +2224,23 @@ ${GUEST_UI_LOOK_CSS}`;
     "POST /systems/:id/comments": "SBD3",
     "PATCH /systems/:id/comments/:commentId": "SBD3",
     "DELETE /systems/:id/comments/:commentId": "SBD3",
-    "POST /systems/:id/comments/mark-sent": "SBD3"
+    "POST /systems/:id/comments/mark-sent": "SBD3",
+    // Phase 3: ways out (phase-3-technical.md §4); T0 stubs until WP-A2, WP-E, WP-H and WP-I build them.
+    "POST /designs/:slug/export-plan": "P3",
+    "POST /export-jobs": "P3",
+    "GET /export-jobs": "P3",
+    "GET /export-jobs/:jobId": "P3",
+    "DELETE /export-jobs/:jobId": "P3",
+    "GET /designs/:slug/handoff": "P3",
+    "POST /designs/:slug/handoff/started": "P3",
+    "GET /designs/:slug/references": "P3",
+    "POST /designs/:slug/references": "P3",
+    "PATCH /designs/:slug/references": "P3",
+    "GET /designs/:slug/references/preview": "P3",
+    "POST /designs/:slug/references/remove": "P3",
+    "POST /designs/:slug/references/undo": "P3",
+    "POST /designs/:slug/references/told": "P3",
+    "POST /capture-check": "P3"
   };
   var ROUTE_KEYS = Object.keys(ROUTE_OWNERS);
   var RAW_TEXT_ROUTES = /* @__PURE__ */ new Set([
@@ -2808,6 +2833,32 @@ ${GUEST_UI_LOOK_CSS}`;
     return shared;
   };
 
+  // src/ui/model/format.ts
+  var SECOND = 1e3;
+  var MINUTE = 60 * SECOND;
+  var HOUR = 60 * MINUTE;
+  var DAY = 24 * HOUR;
+  var curlyApostrophes = (text) => text.replace(/(?<=[A-Za-z])'(?=[a-z])/g, "\u2019");
+  var plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+  var middlePath = (path, max = 48) => {
+    if (path.length <= max) return path;
+    const sep = path.includes("\\") ? "\\" : "/";
+    const parts = path.split(/[\\/]+/);
+    if (parts.length > 1 && parts[parts.length - 1] === "") parts.pop();
+    const head = parts[0] ?? "";
+    const last = parts[parts.length - 1] ?? path;
+    const build = (tail2) => `${head}${sep}\u2026${sep}${tail2.join(sep)}`;
+    const tail = [last];
+    for (let index = parts.length - 2; index > 0; index -= 1) {
+      const next = [parts[index] ?? "", ...tail];
+      if (build(next).length > max) break;
+      tail.unshift(parts[index] ?? "");
+    }
+    const short = build(tail);
+    if (parts.length > 2 && short.length <= max) return short;
+    return last.length + 2 <= max ? `\u2026${sep}${last}` : `${last.slice(0, Math.max(1, max - 1))}\u2026`;
+  };
+
   // src/shared/tokens-css.ts
   var isBalancedQuotes = (value) => {
     let single = 0;
@@ -2887,7 +2938,7 @@ ${GUEST_UI_LOOK_CSS}`;
       node.append(typeof child === "string" ? document.createTextNode(child) : child);
     }
   };
-  var errorText2 = (error) => error instanceof Error && error.message !== "" ? error.message : "Something unexpected happened. Try again.";
+  var errorText2 = (error) => error instanceof Error && error.message !== "" ? curlyApostrophes(error.message) : "Something unexpected happened. Try again.";
   var debounce = (fn, ms) => {
     let timer;
     return (...args) => {
@@ -2946,6 +2997,11 @@ ${GUEST_UI_LOOK_CSS}`;
     repo: ["M6 3v12", "M18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", "M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", "M18 9a9 9 0 0 1-9 9"],
     // A right chevron: a heading that opens a list.
     "chevron-right": ["m9 6 6 6-6 6"],
+    // Present: back a screen, and a screen on a stand with a play mark (Phase 3 AD-10).
+    "chevron-left": ["m15 6-6 6 6 6"],
+    present: ["M3 4h18v12H3z", "M12 16v4", "M8 20h8", "m10 7.5 4.5 2.5-4.5 2.5z"],
+    // A sheet of paper with lines of text: a file that is a document (a PDF, notes, a deck), not a web page.
+    document: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5", "M9 13h6", "M9 17h6"],
     // Three sliders with their knobs: the Tweaks button.
     tune: ["M4 21v-7", "M4 10V3", "M12 21v-9", "M12 8V3", "M20 21v-5", "M20 12V3", "M2 14h4", "M10 8h4", "M18 16h4"]
   };
@@ -3023,31 +3079,6 @@ ${GUEST_UI_LOOK_CSS}`;
     const name = raw.name.trim();
     if (name.length > SESSION_TOOL_NAME_MAX || !NAME_PATTERN.test(name)) return null;
     return { name, target: readTarget("target" in raw ? raw.target : null) };
-  };
-
-  // src/ui/model/format.ts
-  var SECOND = 1e3;
-  var MINUTE = 60 * SECOND;
-  var HOUR = 60 * MINUTE;
-  var DAY = 24 * HOUR;
-  var plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
-  var middlePath = (path, max = 48) => {
-    if (path.length <= max) return path;
-    const sep = path.includes("\\") ? "\\" : "/";
-    const parts = path.split(/[\\/]+/);
-    if (parts.length > 1 && parts[parts.length - 1] === "") parts.pop();
-    const head = parts[0] ?? "";
-    const last = parts[parts.length - 1] ?? path;
-    const build = (tail2) => `${head}${sep}\u2026${sep}${tail2.join(sep)}`;
-    const tail = [last];
-    for (let index = parts.length - 2; index > 0; index -= 1) {
-      const next = [parts[index] ?? "", ...tail];
-      if (build(next).length > max) break;
-      tail.unshift(parts[index] ?? "");
-    }
-    const short = build(tail);
-    if (parts.length > 2 && short.length <= max) return short;
-    return last.length + 2 <= max ? `\u2026${sep}${last}` : `${last.slice(0, Math.max(1, max - 1))}\u2026`;
   };
 
   // src/ui/model/tool-model.ts
@@ -4388,9 +4419,9 @@ ${GUEST_UI_LOOK_CSS}`;
     checking.delete(slug);
     paint();
   };
-  var openDesign = async (slug) => {
+  var openDesign = async (slug, intent = "view") => {
     try {
-      const outcome = await openInRail({ client, host: guestHost.client }, slug, "view");
+      const outcome = await openInRail({ client, host: guestHost.client }, slug, intent);
       if (outcome === "gone") {
         toast("error", STATUS_COPY.gone);
         void load();
@@ -4432,7 +4463,21 @@ ${GUEST_UI_LOOK_CSS}`;
         });
       }
     });
-    const el2 = h("li", { class: "ws-row", "data-slug": slug }, dot, title, meta, h("div", { class: "ws-actions" }, check.el, open.el), reason);
+    const present = btn({
+      label: "Present",
+      variant: "ghost",
+      size: "xs",
+      onClick: () => {
+        if (busyOpen.has(slug)) return;
+        busyOpen.add(slug);
+        present.set({ loading: true });
+        void openDesign(slug, "present").finally(() => {
+          busyOpen.delete(slug);
+          present.set({ loading: false });
+        });
+      }
+    });
+    const el2 = h("li", { class: "ws-row", "data-slug": slug }, dot, title, meta, h("div", { class: "ws-actions" }, check.el, present.el, open.el), reason);
     return {
       el: el2,
       update: (view) => {
@@ -4447,6 +4492,7 @@ ${view.tooltip}` : view.title;
         else el2.removeAttribute("title");
         check.el.setAttribute("aria-label", `Check ${view.title}`);
         open.el.setAttribute("aria-label", `Open ${view.title}`);
+        present.el.setAttribute("aria-label", `Present ${view.title}`);
         check.set({ loading: view.check.state === "busy", disabled: view.check.state === "disabled", title: view.check.reason ?? void 0 });
         reason.textContent = view.check.reason ?? "";
         if (view.check.state === "disabled") check.el.setAttribute("aria-describedby", reasonId);

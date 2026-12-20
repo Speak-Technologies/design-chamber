@@ -2422,6 +2422,15 @@ ${GUEST_UI_LOOK_CSS}`;
   var SYSTEM_ASK_WHY_MAX = 300;
   var SYSTEM_ASK_PROPOSED_MAX = 200;
   var FILE_PAGE_COPY_MAX_BYTES = 50 * 1024 * 1024;
+  var EXPORT_FILE_BYTES_MAX = 500 * 1024 * 1024;
+  var REFERENCES_BYTES_MAX = 100 * 1024 * 1024;
+  var REFERENCE_PICTURE_BYTES_MAX = 10 * 1024 * 1024;
+  var REFERENCE_DOCUMENT_BYTES_MAX = 20 * 1024 * 1024;
+  var REFERENCE_PREVIEW_BYTES_MAX = 2 * 1024 * 1024;
+  var REFERENCE_PDF_COUNT_BYTES_MAX = 4 * 1024 * 1024;
+  var CAPTURE_BYTES_IN_MAX = 50 * 1024 * 1024;
+  var HANDOFF_BUNDLE_BYTES_MAX = 500 * 1024 * 1024;
+  var EXAMPLE_BYTES_MAX = 150 * 1024;
 
   // src/shared/agent/context.ts
   var VIEWPORT_TABLET = Object.freeze({ id: "tablet", label: "Tablet", width: 768, height: 1024 });
@@ -2590,7 +2599,23 @@ ${GUEST_UI_LOOK_CSS}`;
     "POST /systems/:id/comments": "SBD3",
     "PATCH /systems/:id/comments/:commentId": "SBD3",
     "DELETE /systems/:id/comments/:commentId": "SBD3",
-    "POST /systems/:id/comments/mark-sent": "SBD3"
+    "POST /systems/:id/comments/mark-sent": "SBD3",
+    // Phase 3: ways out (phase-3-technical.md §4); T0 stubs until WP-A2, WP-E, WP-H and WP-I build them.
+    "POST /designs/:slug/export-plan": "P3",
+    "POST /export-jobs": "P3",
+    "GET /export-jobs": "P3",
+    "GET /export-jobs/:jobId": "P3",
+    "DELETE /export-jobs/:jobId": "P3",
+    "GET /designs/:slug/handoff": "P3",
+    "POST /designs/:slug/handoff/started": "P3",
+    "GET /designs/:slug/references": "P3",
+    "POST /designs/:slug/references": "P3",
+    "PATCH /designs/:slug/references": "P3",
+    "GET /designs/:slug/references/preview": "P3",
+    "POST /designs/:slug/references/remove": "P3",
+    "POST /designs/:slug/references/undo": "P3",
+    "POST /designs/:slug/references/told": "P3",
+    "POST /capture-check": "P3"
   };
   var ROUTE_KEYS = Object.keys(ROUTE_OWNERS);
   var RAW_TEXT_ROUTES = /* @__PURE__ */ new Set([
@@ -2961,6 +2986,14 @@ ${GUEST_UI_LOOK_CSS}`;
     }
   };
 
+  // src/ui/model/format.ts
+  var SECOND = 1e3;
+  var MINUTE = 60 * SECOND;
+  var HOUR = 60 * MINUTE;
+  var DAY = 24 * HOUR;
+  var curlyApostrophes = (text) => text.replace(/(?<=[A-Za-z])'(?=[a-z])/g, "\u2019");
+  var plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
   // src/shared/tokens-css.ts
   var isBalancedQuotes = (value) => {
     let single = 0;
@@ -3142,7 +3175,7 @@ ${GUEST_UI_LOOK_CSS}`;
       node.append(typeof child === "string" ? document.createTextNode(child) : child);
     }
   };
-  var errorText2 = (error) => error instanceof Error && error.message !== "" ? error.message : "Something unexpected happened. Try again.";
+  var errorText2 = (error) => error instanceof Error && error.message !== "" ? curlyApostrophes(error.message) : "Something unexpected happened. Try again.";
 
   // src/ui/components/icons.ts
   var SVG_NS2 = "http://www.w3.org/2000/svg";
@@ -3194,6 +3227,11 @@ ${GUEST_UI_LOOK_CSS}`;
     repo: ["M6 3v12", "M18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", "M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", "M18 9a9 9 0 0 1-9 9"],
     // A right chevron: a heading that opens a list.
     "chevron-right": ["m9 6 6 6-6 6"],
+    // Present: back a screen, and a screen on a stand with a play mark (Phase 3 AD-10).
+    "chevron-left": ["m15 6-6 6 6 6"],
+    present: ["M3 4h18v12H3z", "M12 16v4", "M8 20h8", "m10 7.5 4.5 2.5-4.5 2.5z"],
+    // A sheet of paper with lines of text: a file that is a document (a PDF, notes, a deck), not a web page.
+    document: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5", "M9 13h6", "M9 17h6"],
     // Three sliders with their knobs: the Tweaks button.
     tune: ["M4 21v-7", "M4 10V3", "M12 21v-9", "M12 8V3", "M20 21v-5", "M20 12V3", "M2 14h4", "M10 8h4", "M18 16h4"]
   };
@@ -4235,13 +4273,6 @@ ${GUEST_UI_LOOK_CSS}`;
   };
   var CHECK_CODES = Object.freeze(Object.keys(RULES));
 
-  // src/ui/model/format.ts
-  var SECOND = 1e3;
-  var MINUTE = 60 * SECOND;
-  var HOUR = 60 * MINUTE;
-  var DAY = 24 * HOUR;
-  var plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
-
   // src/ui/model/checks-model.ts
   var issueCount = (summary) => summary.counts.errors + summary.counts.warnings;
   var verified = (summary) => {
@@ -4498,6 +4529,7 @@ ${GUEST_UI_LOOK_CSS}`;
       }
       const openSlot = h("span", { class: "dcb-action" });
       const commentSlot = commentOffered(ctx2.device(), ctx2.panelOnPhone) ? h("span", { class: "dcb-action" }) : null;
+      const presentSlot = h("span", { class: "dcb-action" });
       const article = h(
         "article",
         { class: "dcb-block dcb-card", "data-state": "ready", "aria-labelledby": titleId },
@@ -4508,19 +4540,19 @@ ${GUEST_UI_LOOK_CSS}`;
           h("div", { class: "dcb-card-head" }, h("h2", { class: "dcb-card-title", id: titleId, title: read.detail.design.title }, view2.title), h("span", { class: "dcb-kind" }, view2.kindLabel)),
           h("p", { class: "dcb-card-line" }, view2.detailLine),
           view2.badge ? badgeSlot : null,
-          h("div", { class: "dcb-actions" }, openSlot, commentSlot)
+          h("div", { class: "dcb-actions" }, openSlot, commentSlot, presentSlot)
         )
       );
       root2.append(article);
       let busy = false;
-      const buttons = { open: null, comment: null };
+      const buttons = { view: null, comment: null, present: null };
       const open = async (intent) => {
         if (busy || disposed) return;
         busy = true;
-        const mine = intent === "view" ? buttons.open : buttons.comment;
-        const other = intent === "view" ? buttons.comment : buttons.open;
+        const mine = buttons[intent];
+        const others = Object.keys(buttons).filter((key) => key !== intent).map((key) => buttons[key]);
         mine?.update({ loading: true });
-        other?.update({ disabled: true });
+        for (const other of others) other?.update({ disabled: true });
         try {
           const outcome = await openInRail({ client: ctx2.client, host: ctx2.host }, slug, intent);
           if (outcome === "gone") {
@@ -4533,14 +4565,16 @@ ${GUEST_UI_LOOK_CSS}`;
         } finally {
           busy = false;
           mine?.update({ loading: false });
-          other?.update({ disabled: false });
+          for (const other of others) other?.update({ disabled: false });
         }
       };
-      buttons.open = mountButton(openSlot, { label: "Open", variant: "default", size: "sm", onClick: () => void open("view") });
+      buttons.view = mountButton(openSlot, { label: "Open", variant: "default", size: "sm", onClick: () => void open("view") });
       if (commentSlot) buttons.comment = mountButton(commentSlot, { label: "Comment", variant: "outline", size: "sm", onClick: () => void open("comment") });
+      buttons.present = mountButton(presentSlot, { label: "Present", variant: "outline", size: "sm", onClick: () => void open("present") });
       openSlot.querySelector("button")?.setAttribute("data-emphasis", "primary");
       openSlot.querySelector("button")?.setAttribute("aria-describedby", titleId);
       commentSlot?.querySelector("button")?.setAttribute("aria-describedby", titleId);
+      presentSlot.querySelector("button")?.setAttribute("aria-describedby", titleId);
     };
     function load() {
       const mine = ++generation;

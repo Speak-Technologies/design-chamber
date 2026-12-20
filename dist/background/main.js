@@ -1684,6 +1684,15 @@
   var LIVING_PAGE_ASSET_MAX_BYTES = 4 * 1024 * 1024;
   var SCAN_JSON_MAX_BYTES = 2 * 1024 * 1024;
   var FILE_PAGE_COPY_MAX_BYTES = 50 * 1024 * 1024;
+  var EXPORT_FILE_BYTES_MAX = 500 * 1024 * 1024;
+  var REFERENCES_BYTES_MAX = 100 * 1024 * 1024;
+  var REFERENCE_PICTURE_BYTES_MAX = 10 * 1024 * 1024;
+  var REFERENCE_DOCUMENT_BYTES_MAX = 20 * 1024 * 1024;
+  var REFERENCE_PREVIEW_BYTES_MAX = 2 * 1024 * 1024;
+  var REFERENCE_PDF_COUNT_BYTES_MAX = 4 * 1024 * 1024;
+  var CAPTURE_BYTES_IN_MAX = 50 * 1024 * 1024;
+  var HANDOFF_BUNDLE_BYTES_MAX = 500 * 1024 * 1024;
+  var EXAMPLE_BYTES_MAX = 150 * 1024;
 
   // src/shared/agent/context.ts
   var VIEWPORT_TABLET = Object.freeze({ id: "tablet", label: "Tablet", width: 768, height: 1024 });
@@ -1909,7 +1918,23 @@
     "POST /systems/:id/comments": "SBD3",
     "PATCH /systems/:id/comments/:commentId": "SBD3",
     "DELETE /systems/:id/comments/:commentId": "SBD3",
-    "POST /systems/:id/comments/mark-sent": "SBD3"
+    "POST /systems/:id/comments/mark-sent": "SBD3",
+    // Phase 3: ways out (phase-3-technical.md §4); T0 stubs until WP-A2, WP-E, WP-H and WP-I build them.
+    "POST /designs/:slug/export-plan": "P3",
+    "POST /export-jobs": "P3",
+    "GET /export-jobs": "P3",
+    "GET /export-jobs/:jobId": "P3",
+    "DELETE /export-jobs/:jobId": "P3",
+    "GET /designs/:slug/handoff": "P3",
+    "POST /designs/:slug/handoff/started": "P3",
+    "GET /designs/:slug/references": "P3",
+    "POST /designs/:slug/references": "P3",
+    "PATCH /designs/:slug/references": "P3",
+    "GET /designs/:slug/references/preview": "P3",
+    "POST /designs/:slug/references/remove": "P3",
+    "POST /designs/:slug/references/undo": "P3",
+    "POST /designs/:slug/references/told": "P3",
+    "POST /capture-check": "P3"
   };
   var ROUTE_KEYS = Object.keys(ROUTE_OWNERS);
   var RAW_TEXT_ROUTES = /* @__PURE__ */ new Set([
@@ -2463,6 +2488,13 @@
           console.warn("Design Chamber: the hand-edit ledger could not be cleared after the message was delivered", error);
         }
       }
+      if (prompt.references) {
+        try {
+          await client.call("POST /designs/:slug/references/told", { params: { slug }, body: { upTo: prompt.references.upTo } });
+        } catch (error) {
+          console.warn("Design Chamber: the references could not be marked as told after the message was delivered", error);
+        }
+      }
       return delivery;
     };
     const flows2 = {
@@ -2747,7 +2779,7 @@
                 return;
               }
               if (SLUG_PATTERN.test(request.slug)) {
-                open({ kind: "open-design", slug: request.slug, intent: request.intent === "comment" ? "comment" : "view" });
+                open({ kind: "open-design", slug: request.slug, intent: openIntentOf(request.intent) });
               }
             },
             () => {
@@ -2766,6 +2798,7 @@
     };
     return flows2;
   };
+  var openIntentOf = (intent) => intent === "comment" || intent === "present" ? intent : "view";
   var isFresh = (outbox, at) => {
     const created = Date.parse(outbox.created);
     return Number.isNaN(created) || at - created < OUTBOX_TTL_MS;

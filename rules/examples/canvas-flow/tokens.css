@@ -1,0 +1,78 @@
+/* Fieldbox app canvas: tokens.css
+   Status: confirmed (the sample's own choices, see DESIGN.md).
+   Neutrals are a cool blue-grey (--neutral-h); the one accent hue is the tweak knob (--accent-h).
+   The first :root block holds the tweak knobs (plain values only) and every token a screen uses.
+   The dark block only swaps the colour tokens. */
+
+:root {
+  color-scheme: light dark;
+
+  /* Tweak knobs: plain values, no calc() and no var() */
+  --accent-h: 148;
+  --radius-m: 8px;
+  --row-pad: 0.75rem;
+
+  --neutral-h: 205;
+
+  /* Type: a condensed-leaning grotesque for headings, a plain humanist sans for text, mono for numbers */
+  --font-display: "Bahnschrift", "DIN Alternate", "Franklin Gothic Medium", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Segoe UI", "SF Pro Text", "Helvetica Neue", "Noto Sans", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+
+  /* Type scale, ratio 1.2 from 1rem */
+  --step--1: 0.875rem;
+  --step-0: 1rem;
+  --step-1: 1.2rem;
+  --step-2: 1.44rem;
+  --step-3: 1.728rem;
+  --step-4: clamp(1.9rem, 1.5rem + 1.6vw, 2.5rem);
+  --leading-tight: 1.15;
+  --leading-body: 1.5;
+
+  /* Spacing, a 4px base on an 8px rhythm */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4rem;
+
+  /* Shape */
+  --radius-s: 4px;
+  --line-w: 1px;
+  --focus-w: 3px;
+  --tap: 2.75rem;
+
+  /* Colour, light */
+  --bg: hsl(var(--neutral-h) 22% 97%);
+  --surface: hsl(var(--neutral-h) 30% 100%);
+  --sunken: hsl(var(--neutral-h) 20% 93%);
+  --line: hsl(var(--neutral-h) 14% 83%);
+  --text: hsl(var(--neutral-h) 32% 12%);
+  --text-muted: hsl(var(--neutral-h) 14% 36%);
+  --accent: hsl(var(--accent-h) 62% 26%);
+  --accent-ink: hsl(var(--accent-h) 40% 97%);
+  --accent-soft: hsl(var(--accent-h) 46% 90%);
+  --warn: hsl(32 90% 28%);
+  --warn-soft: hsl(38 90% 90%);
+  --shadow-1: 0 1px 2px hsl(var(--neutral-h) 40% 12% / 0.12), 0 8px 24px hsl(var(--neutral-h) 40% 12% / 0.1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: hsl(var(--neutral-h) 22% 9%);
+    --surface: hsl(var(--neutral-h) 20% 13%);
+    --sunken: hsl(var(--neutral-h) 24% 6%);
+    --line: hsl(var(--neutral-h) 14% 24%);
+    --text: hsl(var(--neutral-h) 20% 94%);
+    --text-muted: hsl(var(--neutral-h) 12% 70%);
+    --accent: hsl(var(--accent-h) 52% 62%);
+    --accent-ink: hsl(var(--accent-h) 40% 8%);
+    --accent-soft: hsl(var(--accent-h) 34% 17%);
+    --warn: hsl(38 90% 68%);
+    --warn-soft: hsl(36 40% 16%);
+    --shadow-1: 0 1px 2px hsl(0 0% 0% / 0.5), 0 8px 24px hsl(0 0% 0% / 0.4);
+  }
+}
