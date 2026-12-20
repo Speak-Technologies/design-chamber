@@ -90,6 +90,7 @@ What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/w
 | Shape | R (the last shape), Shift+R rounded, O ellipse, D diamond | The shape at its default size | Draws it |
 | Connector | Shift+L | A short arrow to the right | From one item to another |
 | Line | L | A short line | Straight, no arrow heads |
+| Mind map | M | A central topic ready for typing (see [Mind maps](#mind-maps)) | |
 | Comment, Ask the agent | C, A | Handled by the editor around the board | |
 
 - A drag snaps to other items’ edges and centres and to the grid, with guide lines. Shift keeps it square, Alt draws
@@ -102,7 +103,7 @@ What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/w
   line shown while dragging takes the same route the saved connector will.
 - Deleting a section deletes what it holds, except locked items, which stay and move out of it. Connectors to a
   deleted item stay. Duplicating a section copies what it holds inside the copy.
-- Draw (P), Eraser (E), Mind map (M) and Table (Shift+T) come with later slices.
+- Draw (P), Eraser (E) and Table (Shift+T) come with later slices.
 
 ### Typing
 
@@ -120,6 +121,66 @@ What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/w
   the item says so. Anything typed or pasted is kept as plain words: markup never becomes part of the page, and
   hidden direction and control characters are removed.
 - On a phone the board moves so the text sits above the keyboard, and the bar sits on top of the keyboard.
+
+## Mind maps
+
+A mind map is one item on the board: a central topic and its branches, laid out by the board (WP-W4-B). Code:
+`src/ui/whiteboard/mindmap/` (the controller, the drawing hook and the map's controls), the pure rules in
+`src/ui/model/board/mindmap/`, `src/ui/styles/whiteboard-mindmap.css`. Tests: `test/ui/board/mindmap/` and the
+`whiteboard-mindmap` scenario.
+
+### Making and growing a map
+
+- The Mind map tool (M) and a click make a central topic with its words selected, ready for typing.
+- Click a topic to select it (the central topic selects the whole map too, so a drag on it moves the map). Double
+  click a topic, or select it and press F2 or Space, to type in it. Typing a letter starts typing with that letter.
+- With a topic selected: Tab adds a child, Enter adds a sibling below (a child on the central topic), Shift+Enter a
+  sibling above, Shift+Tab moves the topic out a level, Alt+Up and Alt+Down move it among its siblings, Ctrl or
+  Cmd+. collapses or expands its branch, Delete removes it and its branch, and the arrows move along the map as it is
+  drawn (left to the parent and right to the first child on the right side, mirrored on the left side, up and down
+  in an org chart). Escape leaves the map with the whole map selected; Enter goes back in to the central topic.
+- While typing in a topic: Enter saves and adds a sibling, Tab saves and adds a child, Shift+Enter is a new line, and
+  Escape saves. While an input method is composing, none of these keys act.
+- A map holds up to 500 topics and 32 levels. A key that would go past either does nothing and a note under the topic
+  says why.
+- Every change is one undo step: adding, typing, moving, collapsing, deleting a branch, a paste and each menu choice.
+
+### Rearranging
+
+- Drag a topic onto another to make it that topic's last child; the topic it will join is outlined.
+- Drag it over the top or bottom edge of a sibling (left or right in an org chart) to put it before or after; a line
+  shows where.
+- Drag it onto empty board away from the map to make it a new mind map; a hint near the pointer says so.
+- A topic never goes into its own branch, and the central topic stays put (drag it to move the whole map).
+- When the layout changes, the topics slide to their new places in 180 ms. With reduced motion they jump.
+
+### The map's look and its ⋯ menu
+
+- Three layouts: to the right, on both sides, and as an org chart. Free layout keeps each topic where it is dropped
+  until **Tidy up**.
+- Each first-level branch takes a colour from the sticky palette, and its topics and lines follow it. Lines are
+  curved or right-angled; topics are rounded, pill shaped, underlined or plain.
+- A collapsed topic shows a +N badge with the number of topics hidden under it; a click on the badge, or on the
+  small toggle beside a topic, opens or closes its branch.
+- The ⋯ button at the map's top right corner has: Collapse all, Expand all, Expand to level 1, 2 or 3, the layouts,
+  free layout or Tidy up, the line style, the topic shapes, Copy as outline, Convert to stickies (one sticky per
+  topic, grouped by branch) and Ask the agent to expand this map (or the selected branch), which fills the ask bar.
+
+### Outlines
+
+- Paste an indented or bulleted outline with a topic selected to add it under that topic. Problems in the outline
+  (too deep, too many topics) are said in a note.
+- Ctrl or Cmd+C on a selected topic copies its branch as an outline; Copy as outline in the menu copies the map.
+
+### Phone, keyboard and screen readers
+
+- On a phone a tap selects a topic and a bar under it offers Add child, Add sibling, Collapse or Expand, Delete and
+  the ⋯ menu, each a 44 px target. A second tap on the topic types in it.
+- While a topic is selected, the screen reader's mirror shows the map as a tree: each topic is a tree item with its
+  level, place among its siblings and whether it is expanded, named like "Pricing, level 2, 1 of 4, 3 children". The
+  first time a map gets focus in a session, it says "Tab adds a branch, Enter adds a sibling".
+- Topic words are only ever drawn as text on the board or set as plain text: markup in a topic never becomes part of
+  the page.
 
 ## States
 
