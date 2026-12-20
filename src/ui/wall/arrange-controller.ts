@@ -128,6 +128,8 @@ export type ArrangeSeam = {
    * keeps the sections' members. Returns the unsubscribe function.
    */
   addPatchHook: (hook: (finals: ReadonlyMap<string, ModelRect>) => LayoutPatchOp[]) => () => void;
+  /** Send a nudge burst still waiting for its pause now. The feature calls it first when it unmounts, while it still listens. */
+  flush: () => void;
   dispose: () => void;
 };
 
@@ -417,8 +419,13 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
         return count < 2 ? ALIGN_OFF_REASON : null;
       case 'distribute':
         return count < 3 ? DISTRIBUTE_OFF_REASON : null;
-      case 'group':
-        return count < 2 ? GROUP_OFF_REASON : null;
+      case 'group': {
+        if (count < 2) return GROUP_OFF_REASON;
+        // Exactly one whole group selected: grouping again would change nothing, and the toolbar offers Ungroup instead.
+        const picked = new Set(selection);
+        const whole = groupsOn(boards.arrangement()?.wall ?? '').some((group) => group.members.length === picked.size && group.members.every((member) => picked.has(member)));
+        return whole ? 'These boards are already a group.' : null;
+      }
       case 'ungroup': {
         const wall = boards.arrangement()?.wall ?? '';
         return ungroupPatch(groupsOn(wall), selection) === null ? UNGROUP_OFF_REASON : null;
@@ -825,6 +832,11 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
       else boards.preview(pending.moves);
     }
     if (nudge !== null) boards.preview(new Map(nudge.keys.map((key) => [key, { dx: nudge?.dx ?? 0, dy: nudge?.dy ?? 0 }] as const)));
+    // A board held in the hand stays in the hand when the wall is laid out again mid-drag (KI-72).
+    if (drag !== null && (drag.delta.x !== 0 || drag.delta.y !== 0)) {
+      const { delta, moving } = drag;
+      boards.preview(new Map(moving.map((item) => [item.key, { dx: delta.x, dy: delta.y }] as const)));
+    }
     const kept = selection.filter((key) => items.has(key));
     if (kept.length !== selection.length) selection = kept;
     boards.markPicked(new Set(selection));
@@ -929,6 +941,9 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
         const at = patchHooks.indexOf(hook);
         if (at >= 0) patchHooks.splice(at, 1);
       };
+    },
+    flush: () => {
+      if (nudge !== null) flushNudge();
     },
     dispose: () => {
       if (nudge !== null) flushNudge();

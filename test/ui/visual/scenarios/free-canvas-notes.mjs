@@ -9,7 +9,9 @@
 //  6. an arrow from a note to a board, its label, its shape;
 //  7. a section made around the selected boards, dragged: the boards go with it in the same edit;
 //  8. a locked note does not move; a failed save puts the text back in the editor; Undo takes a note away;
-//  9. Reorder on an arranged wall says the arranged boards stayed put.
+//  9. Reorder on an arranged wall says the arranged boards stayed put;
+// 10. a note removed over a layout another window changed refreshes and says so; a locked note says it must be unlocked to delete it;
+// 11. a middle click or a drag of a note's link opens nothing; a note nudge then leaving at once is still saved.
 // And the rail at 320 and 480 px and a phone: the notes show, and nothing on them can be changed.
 // DC_NOTES_ONLY=<tag regex> limits the variants while iterating.
 
@@ -179,6 +181,9 @@ export const run = async (helpers) => {
     check((await p.host(`window.__host?.opened?.length ?? 0`)) === 0, `${tag}: and has not opened anything yet`);
     await p.click('.dc-sheet-panel .oc-sdk-btn', { text: 'Cancel' });
     await p.settle(250);
+    // A middle click and a drag of the link would skip the question: both are refused.
+    const refused = await p.guest(`const l = doc.querySelector('.dc-note-link'); const aux = new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }); l.dispatchEvent(aux); const drag = new Event('dragstart', { bubbles: true, cancelable: true }); l.dispatchEvent(drag); return [aux.defaultPrevented, drag.defaultPrevented]`);
+    check(refused[0] && refused[1], `${tag}: a middle click and a drag of a link are refused (${refused.join(', ')})`);
     const sentAfterLinks = await fake('sent()');
 
     // edit the agent's note: it goes to noteEdits; the agent's own later text no longer shows
@@ -278,6 +283,9 @@ export const run = async (helpers) => {
     await drag(centre(stickyNow), { x: centre(stickyNow).x + 80, y: centre(stickyNow).y }, { steps: 5 });
     check((await fake('sent()')) === sentLocked && straight(await toasts()).includes('locked'), `${tag}: a locked note does not move and says why (${await toasts()})`);
 
+    await p.key('Delete', { focus: '.dc-note[data-kind="sticky"][data-source="user"]' });
+    await checkSoon(async () => straight(await toasts()).includes('This note is locked. Unlock it to delete it.'), `${tag}: deleting a locked note says to unlock it (${await toasts()})`);
+
     await p.guest(`win.__dcFake.layout.failNext('internal', 'The disk is full.'); return true`);
     await p.key('n', { focus: '.dc-wall' });
     await checkSoon(() => visible('.dc-note[data-draft="true"] textarea'), `${tag}: a new note opens for the failed-save check`);
@@ -308,6 +316,39 @@ export const run = async (helpers) => {
     await checkSoon(() => visible('.dc-popup[role="menu"]'), `${tag}: a screen's menu opens`);
     await p.click('.dc-popup[role="menu"] [role="menuitem"]', { text: 'Move down' });
     await checkSoon(async () => straight(await noticeTitle()).includes('Order changed. Your arranged boards stayed put.'), `${tag}: Reorder says the arranged boards stayed put (${await noticeTitle()})`);
+
+    // 10. two windows: a note removed over a layout another window changed refreshes and says so
+    await p.key('n', { focus: '.dc-wall' });
+    await checkSoon(() => visible('.dc-note[data-draft="true"] textarea'), `${tag}: a note for the two-windows check`);
+    await type('Removed from a stale window');
+    await p.key('Enter', { ctrl: true });
+    await checkSoon(async () => (await layoutText())?.notes?.some((note) => note.text === 'Removed from a stale window') === true, `${tag}: it is saved`);
+    await p.settle(400);
+    const withNote = (await layoutText()).notes.length;
+    // The other window moves a board: layout.json has a new hash this window has not seen.
+    await p.guest(`const t = JSON.parse(win.__dcFake.layout.text(${q(SLUG)})); t.boards = { ...(t.boards ?? {}), 'a:checkout@phone': { wall: 'main', x: 3000, y: 3000 } }; win.__dcFake.layout.set(${q(SLUG)}, JSON.stringify(t)); return true`);
+    const stale = await box('.dc-note[data-kind="note"][data-source="user"]:not([data-draft])');
+    await p.clickAt(stale.x + stale.w / 2, stale.y + stale.h / 2);
+    await p.key('Delete', { focus: '.dc-note[data-kind="note"][data-source="user"]:not([data-draft])' });
+    await checkSoon(async () => straight(await p.guest(`return doc.querySelector('.dc-notices')?.textContent ?? ''`)).includes('The arrangement changed in another window. The wall shows it as it is now.'), `${tag}: a stale removal says the arrangement changed in another window`);
+    check((await layoutText()).notes.length === withNote, `${tag}: and the note was not removed`);
+    await p.shot(`${tag}-10-stale`);
+
+    // 11. a note nudged, then the user goes back to the library within 400 ms: the move is still saved
+    await p.key('Escape', { focus: '.dc-wall' });
+    await p.settle(300);
+    const noteNow = await box('.dc-note[data-kind="note"][data-source="user"]:not([data-draft])');
+    await p.clickAt(noteNow.x + noteNow.w / 2, noteNow.y + noteNow.h / 2);
+    const movedFrom = (await layoutText()).notes.find((note) => note.text === 'Removed from a stale window');
+    const sentBeforeLeave = await fake('sent()');
+    for (let i = 0; i < 5; i += 1) {
+      await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, modifiers: 8 });
+      await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, modifiers: 8 });
+    }
+    await p.guest(`[...doc.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Library')?.click(); return true`);
+    await checkSoon(async () => (await fake('sent()')) === sentBeforeLeave + 1, `${tag}: leaving at once still sends the note's nudge`);
+    const movedTo = (await layoutText()).notes.find((note) => note.text === 'Removed from a stale window');
+    check(movedFrom !== undefined && movedTo !== undefined && movedTo.x - movedFrom.x === 50, `${tag}: and the saved note holds the move (x ${movedFrom?.x} to ${movedTo?.x})`);
     await p.close();
   }
 

@@ -190,6 +190,13 @@ test('toolbarSpot: above the selection when it fits, else below, never over it w
   const full = toolbarSpot({ x: 0, y: 4, w: 1000, h: 790 }, bar, surface);
   assert.ok(full.x >= 8 && full.y >= 8, 'kept inside the surface');
   assert.equal(toolbarSpot({ x: 950, y: 300, w: 40, h: 40 }, bar, surface).x, 692, 'kept off the right edge');
+  // A selection as tall as the surface (no room above or below) gets the bar beside it, level with the part in view, never over it.
+  const tall = toolbarSpot({ x: 500, y: -40, w: 250, h: 900 }, bar, surface);
+  assert.equal(tall.side, 'left', 'more room on the left');
+  assert.ok(tall.x + bar.w <= 500 && tall.y >= 8 && tall.y + bar.h <= surface.h - 8, 'left of the selection, inside the surface');
+  const tallLeft = toolbarSpot({ x: 40, y: 0, w: 250, h: 800 }, bar, surface);
+  assert.equal(tallLeft.side, 'right');
+  assert.ok(tallLeft.x >= 290, 'right of the selection');
 });
 
 test('the minimap: the world fits, map and world points round-trip, a click centres the view at the same zoom', () => {

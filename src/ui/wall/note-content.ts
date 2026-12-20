@@ -25,6 +25,9 @@ const runNode = (run: NoteRun, options: NoteContentOptions): Node => {
         event.stopPropagation();
         options.onLink(run.url);
       });
+      // Only the confirmed click opens an address: a middle click and a drag of the link would skip the question.
+      link.addEventListener('auxclick', (event) => event.preventDefault());
+      link.addEventListener('dragstart', (event) => event.preventDefault());
       // A press on a link is a click on the link, not the start of a drag of the note.
       link.addEventListener('pointerdown', (event) => event.stopPropagation());
       return link;

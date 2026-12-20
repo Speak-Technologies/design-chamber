@@ -47,6 +47,8 @@ export const mount: FeatureMount = (ctx) => {
   wall.el.addEventListener('keydown', onKey);
 
   return () => {
+    // A nudge still waiting for its pause goes out now, while the free canvas feature still listens.
+    notes.flush();
     wall.el.removeEventListener('keydown', onKey);
     stopAdd();
     add.el.remove();

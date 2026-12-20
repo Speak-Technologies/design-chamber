@@ -20,7 +20,7 @@ import { toast } from '../components/actions.ts';
 import { h } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import { openMenu, type MenuEntry } from '../components/kit.ts';
-import { lockPatch, lockWants, LOCKED_ONE, moveOffReason, type Rect } from '../model/arrange-model.ts';
+import { lockPatch, lockWants, moveOffReason, type Rect } from '../model/arrange-model.ts';
 import { createListeners } from '../model/listeners.ts';
 import {
   ADD_HINT,
@@ -100,10 +100,10 @@ export type NotesSeam = {
   run: (id: string, at?: Point) => void;
   /** The selected note's or arrow's key, or null. */
   selected: () => string | null;
-  /** Whether the selected boards could be wrapped in a section, and why not. */
-  wrapReason: () => string | null;
   /** The selection toolbar of a note, a sticky, a section or an arrow changed (selection, geometry or the camera): for the rest of the chrome. */
   onChange: (listener: () => void) => () => void;
+  /** Send a nudge burst still waiting for its pause now. The feature calls it first when it unmounts, while the arrange feature still listens. */
+  flush: () => void;
   dispose: () => void;
 };
 
@@ -500,7 +500,7 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     const note = noteOf(key);
     if (note === undefined || note.kind === 'link') return;
     if (isLocked(key)) {
-      toast('info', LOCKED_ONE.replace('board', 'note'));
+      toast('info', 'This note is locked. Unlock it to delete it.');
       return;
     }
     submit(removeNoteOps(stored(), note, arrowsTouching(stored(), key)), 'note', `Removed the ${note.kind}`);
@@ -1276,12 +1276,6 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     }
   };
 
-  const wrapReason = (): string | null => {
-    const off = offNow();
-    if (off !== null) return off === 'Not available here.' ? 'Not available here.' : off;
-    return arrange.selection().length === 0 ? 'Select boards to wrap them in a section.' : null;
-  };
-
   const menu = (): MenuEntry[] => {
     const off = offNow();
     const reason = off === null ? undefined : off === 'Not available here.' ? 'Notes can be added on the full-screen page.' : off;
@@ -1319,6 +1313,11 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
       pending = null;
       lastWrite = null;
     }
+    // A section held in the hand keeps its boards in the hand when the wall is laid out again mid-drag (KI-72).
+    if (drag !== null && drag.boardKeys.length > 0 && (drag.delta.x !== 0 || drag.delta.y !== 0)) {
+      const { boardKeys, delta } = drag;
+      arrange.preview(new Map(boardKeys.map((key) => [key, { dx: delta.x, dy: delta.y }] as const)));
+    }
     for (const [key, entry] of drafts) {
       if (noteOf(key) !== undefined || pending === null) {
         if (editor?.key === key) continue;
@@ -1344,8 +1343,10 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     menu,
     run,
     selected: () => selected,
-    wrapReason,
     onChange: changed.add,
+    flush: () => {
+      if (nudging !== null) flushNudge();
+    },
     dispose: () => {
       if (nudging !== null) flushNudge();
       if (editor !== null) closeEditor(false);

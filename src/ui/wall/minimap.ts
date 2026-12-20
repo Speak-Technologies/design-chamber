@@ -31,7 +31,7 @@ export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface:
   const frame = h('div', { class: 'dc-minimap-view' });
   const map = h(
     'div',
-    { class: 'dc-minimap-map', role: 'slider', tabindex: '0', 'aria-label': 'Minimap. Click or drag to move the view, or use the arrow keys.', 'aria-valuetext': 'View' },
+    { class: 'dc-minimap-map', role: 'slider', tabindex: '0', 'aria-label': 'Minimap. Click or drag to move the view, or use the arrow keys.', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0', 'aria-valuetext': 'View at the left' },
     blocks,
     frame,
   );
@@ -111,6 +111,10 @@ export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface:
     frame.style.transform = `translate(${left}px, ${top}px)`;
     frame.style.width = `${right - left}px`;
     frame.style.height = `${bottom - top}px`;
+    // Where the view sits across the map, for a screen reader (the slider's value).
+    const across = Math.round((((left + right) / 2) / size.w) * 100);
+    map.setAttribute('aria-valuenow', String(across));
+    map.setAttribute('aria-valuetext', `View ${across} percent across`);
   };
 
   let frameId = 0;

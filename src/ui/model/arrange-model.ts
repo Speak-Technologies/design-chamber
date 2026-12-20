@@ -276,16 +276,26 @@ export const newChipKeys = (boards: readonly { key: string; origin: string }[], 
 // ---- the selection toolbar ----
 
 /**
- * Where the selection toolbar goes, surface px: centred over the selection, above it when there is
- * room, else below it, else at the top or bottom edge with more room. Never over the selection when the
- * surface has room on either side; kept inside the surface.
+ * Where the selection toolbar goes, surface px: centred above the selection when there is room, else below it, else beside
+ * it (the side with more room), level with the part of the selection that is in view. Only when the selection fills the
+ * surface in both directions does it sit at the top or bottom edge, over the selection: nowhere else is left. Kept inside
+ * the surface.
  */
-export const toolbarSpot = (selection: Rect, bar: { w: number; h: number }, surface: { w: number; h: number }, gap = 12): { x: number; y: number; side: 'above' | 'below' } => {
+export const toolbarSpot = (selection: Rect, bar: { w: number; h: number }, surface: { w: number; h: number }, gap = 12): { x: number; y: number; side: 'above' | 'below' | 'left' | 'right' } => {
   const x = Math.min(Math.max(8, selection.x + selection.w / 2 - bar.w / 2), Math.max(8, surface.w - bar.w - 8));
   const above = selection.y - gap - bar.h;
   if (above >= 8) return { x, y: above, side: 'above' };
   const below = selection.y + selection.h + gap;
   if (below + bar.h <= surface.h - 8) return { x, y: below, side: 'below' };
+  // Beside: level with the middle of what is in view, so a tall selection that runs off the surface still gets a bar next to it.
+  const seenTop = Math.max(selection.y, 0);
+  const seenBottom = Math.min(selection.y + selection.h, surface.h);
+  const beside = Math.min(Math.max(8, (seenTop + seenBottom) / 2 - bar.h / 2), Math.max(8, surface.h - bar.h - 8));
+  const roomLeft = selection.x - gap - 8;
+  const roomRight = surface.w - (selection.x + selection.w) - gap - 8;
+  if (roomLeft >= bar.w || roomRight >= bar.w) {
+    return roomRight > roomLeft ? { x: selection.x + selection.w + gap, y: beside, side: 'right' } : { x: selection.x - gap - bar.w, y: beside, side: 'left' };
+  }
   const roomAbove = selection.y;
   const roomBelow = surface.h - (selection.y + selection.h);
   return roomAbove >= roomBelow ? { x, y: 8, side: 'above' } : { x, y: Math.max(8, surface.h - bar.h - 8), side: 'below' };

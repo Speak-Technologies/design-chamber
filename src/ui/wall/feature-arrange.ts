@@ -14,7 +14,7 @@ import { toast } from '../components/actions.ts';
 import { errorText, h } from '../components/dom.ts';
 import { createEditNotice } from '../components/edit-notice.ts';
 import { btn, bannerWithActions, openMenu } from '../components/kit.ts';
-import { host, store } from '../guest.ts';
+import { client, host, store } from '../guest.ts';
 import { addSeen, newChipKeys, OTHER_WINDOW, readSeen, RESTART_BODY, RESTART_LABEL, SAVE_FAILED_TITLE, tidySentence, UNREADABLE_TITLE } from '../model/arrange-model.ts';
 import type { ArrangeRequest } from './arrange-controller.ts';
 import { mountArrangeToolbar } from './arrange-toolbar.ts';
@@ -109,19 +109,31 @@ export const mount: FeatureMount = (ctx) => {
     }
   };
 
-  /** Requests go one at a time, each with the hash the wall saw after the one before it was saved. */
+  /**
+   * Requests go one at a time, each with the hash the wall saw after the one before it was saved. A request still waiting when
+   * the user leaves the design is sent all the same (their move was made, so it is kept): it reads the hash from the service,
+   * because the open design is gone from the store, and it touches no screen. Only a failed save is told, with a toast.
+   */
   let chain: Promise<void> = Promise.resolve();
+  const baseFor = async (): Promise<string | null> => {
+    if (!disposed) return ctx.detail().layout?.sha ?? null;
+    const fresh = await client.call('GET /designs/:slug', { params: { slug } });
+    return fresh.layout?.sha ?? null;
+  };
   const run = async (request: ArrangeRequest): Promise<void> => {
-    if (disposed || ctx.viewing() !== null) {
+    if (!disposed && ctx.viewing() !== null) {
       arrange.revert();
       return;
     }
-    const body: LayoutEditRequest = { op: 'layout', base: ctx.detail().layout?.sha ?? null, patch: request.patch, reason: request.reason };
     let response: EditResponse;
     try {
+      const body: LayoutEditRequest = { op: 'layout', base: await baseFor(), patch: request.patch, reason: request.reason };
       response = await store.applyEdit(slug, body);
     } catch (error) {
-      if (disposed) return;
+      if (disposed) {
+        toast('error', `${FAIL_TITLES[request.reason]}. ${errorText(error)}`);
+        return;
+      }
       // The boards go back to where the saved arrangement has them, eased, and the notice says why.
       arrange.revert();
       if (isServiceError(error, 'conflict')) {
@@ -262,6 +274,8 @@ export const mount: FeatureMount = (ctx) => {
   const minimap = mountMinimap(ctx.slots.overlay, arrange, ctx.surface, () => wall.size().width);
 
   return () => {
+    // A nudge still waiting for its pause goes out now, while this feature still listens (run sends it after `disposed`).
+    arrange.flush();
     disposed = true;
     for (const cleanup of cleanups) cleanup();
     toolbar.dispose();

@@ -12,7 +12,10 @@
 //  9. an unreadable layout.json: the banner, "Start a new arrangement", and the banner goes;
 // 10. a new screen whose agent spot is taken lands in the new lane with a New chip; selecting it clears the chip;
 // 11. the minimap: drag its view frame to pan, Hide, Show;
-// 12. a theme switch mid-drag: the selection ring, the guides and the minimap take the new theme's colours at once.
+// 12. a theme switch mid-drag: the selection ring, the guides and the minimap take the new theme's colours at once;
+// 13. a layout change arriving while a board is held does not make it jump;
+// 14. Alt over another board shows the gaps in px; 15. Ctrl+G groups the selection;
+// 16. a grouped row moves by its header; 17. leaving the design within 400 ms of a nudge still saves the move.
 // DC_ARRANGE_ONLY=<tag regex> limits the variants while iterating.
 
 const VARIANTS = [
@@ -21,6 +24,8 @@ const VARIANTS = [
 ];
 
 const SLUG = 'coffee-subscription';
+/** The boards' selection toolbar (the notes' toolbar has the same class). */
+const BAR = '.dc-arrange-bar[aria-label="Selected boards"]';
 
 export const run = async (helpers) => {
   const { openPage, check, checkSoon, listReady, thumbsReady, wallReady, straight } = helpers;
@@ -95,7 +100,7 @@ export const run = async (helpers) => {
     check(saved?.boards?.['a:pricing@laptop']?.wall === 'main', `${tag}: layout.json holds the board on the Main wall`);
     check(await visible('.dc-board[data-board="pricing@laptop"][data-picked="true"]'), `${tag}: the moved board stays selected`);
     check((await text('.dc-arrange-count')) === '1 board', `${tag}: the toolbar says 1 board`);
-    const bar = await box('.dc-arrange-bar');
+    const bar = await box(BAR);
     const sel = await board('pricing@laptop');
     check(bar !== null && (bar.y + bar.h <= sel.y - 20 || bar.y >= sel.y + sel.h), `${tag}: the toolbar is above or below the selection, not over it`);
     await p.shot(`${tag}-2b-dropped`);
@@ -131,6 +136,13 @@ export const run = async (helpers) => {
     }, `${tag}: the two boards share a right edge`);
     await checkSoon(async () => straight(await noticeTitle()).includes('Lined up 2 boards'), `${tag}: a notice says what happened (${await noticeTitle()})`);
     check(await p.guest('return [...doc.querySelectorAll(".dc-notices .oc-sdk-btn")].some((n) => n.textContent.trim() === "Undo")'), `${tag}: with Undo`);
+    {
+      // The toolbar never covers the selection, even when the selection fills the view (above, else below, else beside it).
+      const bar = await box(BAR);
+      const picked = [await board('home@laptop'), await board('pricing@laptop')];
+      const over = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+      check(bar !== null && picked.every((one) => !over(bar, one)), `${tag}: the toolbar is not over either selected board (${await p.guest(`return doc.querySelector(${q(BAR)})?.dataset.side`)})`);
+    }
     await p.shot(`${tag}-4-aligned`);
 
     // 5. arrows nudge: three presses, one edit after the pause
@@ -275,6 +287,78 @@ export const run = async (helpers) => {
     check(after12?.ring === after12?.primary, `${tag}: the selection ring follows (${after12?.ring})`);
     check(after12?.guide === after12?.focus, `${tag}: the guides follow (${after12?.guide})`);
     check(after12?.frame === after12?.primary, `${tag}: the minimap frame follows (${after12?.frame})`);
+
+    // 13. a layout change arriving while a board is held does not make it jump (KI-72)
+    await p.key('Escape', { focus: '.dc-wall' });
+    await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
+    await p.settle(500);
+    const heldNow = await board('checkout@laptop');
+    let heldBefore = null;
+    let heldAfter = null;
+    await drag(centre(heldNow), { x: centre(heldNow).x + 40, y: centre(heldNow).y + 30 }, {
+      steps: 6,
+      drop: false,
+      pause: async () => {
+        heldBefore = await board('checkout@laptop');
+        await p.guest(`const t = JSON.parse(win.__dcFake.layout.text(${q(SLUG)}) ?? '{}'); t.schema = 'design-chamber/layout@1'; t.boards = { ...(t.boards ?? {}), 'a:home@phone': { wall: 'main', x: 40, y: 40 } }; win.__dcFake.layout.set(${q(SLUG)}, JSON.stringify(t)); return true`);
+        await refresh();
+        heldAfter = await board('checkout@laptop');
+      },
+    });
+    await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: centre(heldNow).x + 40, y: centre(heldNow).y + 30, button: 'left', buttons: 0, clickCount: 1 });
+    await p.settle(300);
+    check(heldBefore !== null && heldAfter !== null && Math.abs(heldAfter.x - heldBefore.x) < 3 && Math.abs(heldAfter.y - heldBefore.y) < 3, `${tag}: a board held while the layout changes stays in the hand (${Math.round(heldAfter?.x - heldBefore?.x)}, ${Math.round(heldAfter?.y - heldBefore?.y)})`);
+
+    // 14. Alt over another board with a selection: the gaps between them, in px
+    await p.key('Escape', { focus: '.dc-wall' });
+    await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
+    await p.settle(500);
+    await shiftClick('home@laptop');
+    const altAt = centre(await board('pricing@laptop'));
+    await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: altAt.x, y: altAt.y, modifiers: 1 });
+    await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: altAt.x + 2, y: altAt.y + 2, modifiers: 1 });
+    await p.settle(250);
+    const gaps = await p.guest('return [...doc.querySelectorAll(".dc-distance")].filter((n) => !n.hidden).map((n) => n.textContent.trim())');
+    check(gaps.length > 0 && gaps.every((gap) => /^[0-9]+ px$/.test(gap)), `${tag}: Alt over another board shows its distances (${gaps.join(', ')})`);
+    await p.shot(`${tag}-14-distances`);
+    await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: altAt.x + 4, y: altAt.y + 4 });
+    await p.settle(150);
+
+    // 15. Ctrl+G groups the selection; the toolbar then offers Ungroup
+    await shiftClick('checkout@laptop');
+    const sentBeforeGroup = await fake('sent()');
+    await p.key('g', { focus: '.dc-wall', ctrl: true });
+    await checkSoon(async () => (await fake('sent()')) === sentBeforeGroup + 1 && Object.keys((await layoutText())?.groups?.main ?? (await layoutText())?.groups ?? {}).length > 0, `${tag}: Ctrl+G sends one edit that holds a group (${JSON.stringify((await layoutText())?.groups ?? null)})`);
+    await checkSoon(async () => straight(await text(BAR)).includes('Ungroup'), `${tag}: the toolbar now offers Ungroup`);
+
+    // 16. a grouped row moves by its header
+    await p.key('Escape', { focus: '.dc-wall' });
+    await p.guest(`win.__dcFake.addRow(${q(SLUG)}, 'Plans', [{ id: 'plan-a', title: 'Plans A' }, { id: 'plan-b', title: 'Plans B' }], 2); return true`);
+    await checkSoon(() => visible('.dc-direction-head[data-row-head="plan-a"]'), `${tag}: a row shows its header`);
+    await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
+    await p.settle(500);
+    const rowBefore = await board('plan-a@laptop');
+    const head = await box('.dc-direction-head[data-row-head="plan-a"] .dc-direction-line');
+    const sentBeforeRow = await fake('sent()');
+    await drag({ x: head.x + 12, y: head.y + head.h / 2 }, { x: head.x + 12 + 90, y: head.y + head.h / 2 + 70 }, { steps: 6 });
+    const rowAfter = await board('plan-a@laptop');
+    check(rowAfter !== null && rowBefore !== null && rowAfter.x - rowBefore.x > 40 && rowAfter.y - rowBefore.y > 30, `${tag}: dragging a row's header moves its boards (${Math.round(rowAfter?.x - rowBefore?.x)}, ${Math.round(rowAfter?.y - rowBefore?.y)})`);
+    await checkSoon(async () => (await fake('sent()')) === sentBeforeRow + 1 && Object.keys((await layoutText())?.boards ?? {}).includes('r:plan-a'), `${tag}: it is saved as one edit under the row's key (${Object.keys((await layoutText())?.boards ?? {}).join(',')})`);
+
+    // 17. leave the design within 400 ms of a nudge: the move is still saved
+    await p.key('Escape', { focus: '.dc-wall' });
+    await p.settle(200);
+    await shiftClick('home@laptop');
+    const homeBefore = (await layoutText())?.boards?.['a:home@laptop'] ?? null;
+    const sentBeforeLeave = await fake('sent()');
+    for (let i = 0; i < 5; i += 1) {
+      await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, modifiers: 8 });
+      await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, modifiers: 8 });
+    }
+    await p.guest(`[...doc.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Library')?.click(); return true`);
+    await checkSoon(async () => (await fake('sent()')) === sentBeforeLeave + 1, `${tag}: leaving at once still sends the nudge (${await fake('sent()')} after ${sentBeforeLeave})`);
+    const homeAfter = (await layoutText())?.boards?.['a:home@laptop'] ?? null;
+    check(homeAfter !== null && homeAfter.x - (homeBefore?.x ?? 0) === 50, `${tag}: and the saved layout holds the move (x ${homeBefore?.x ?? 'agent spot'} to ${homeAfter?.x})`);
     await p.close();
   }
 };
