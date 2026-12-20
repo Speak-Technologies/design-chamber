@@ -177,8 +177,18 @@ of a version.
 first board page with the fonts inlined, inside a small page of our own, shown under the same
 strict content policy as every trusted document. Text from the board is escaped on the way in, and
 the finished document is checked once more before it is handed out: any tag, event handler or
-link that our own drawing code never produces fails the picture. Hooking this picture into the
-library's thumbnail queue is the next step; until then a board shows its type plate.
+link that our own drawing code never produces fails the picture.
+
+The library's thumbnail queue uses this picture. The same offline browser takes it at the size the
+drawing names: board page 1, at most 320 px wide, cut at 400 px tall, with a content policy in the
+page that allows no script. The PNG and its key are kept only in the board's `.chamber/` folder
+(`thumb.png`, `thumb.json`), never beside the board's own files. The key is a fingerprint of the
+drawing, so a save that changes nothing visible does not take the picture again. The first time a
+board is asked for in a run, the picture on disk is shown while the board is drawn again to check it
+is still current. A board that can't be drawn (the agent halfway through writing it) keeps its last
+picture, or answers "Design Chamber couldn't draw this item's picture." if it never had one.
+Without a browser it is "unavailable", like a design. A build that does not ship whiteboards
+answers "made with a newer Design Chamber" here too and draws nothing.
 
 **The card.** The library card shows the number of board pages and items. A board over 1 MB is
 not read again for every card: the service keeps the counts in `.chamber/board-facts.json` and

@@ -13,6 +13,12 @@
 // must already reach (it reads the page from there), and `.chamber/` is ignored by the watcher,
 // versions and exports. Linux headless also needs --no-sandbox when the service runs as root
 // (containers); headless=new needs no display.
+//
+// An item of a new type with a trusted renderer (the whiteboard, phase-4-whiteboard-technical AD-21) has no HTML of
+// its own: its adapter draws our own document (`renderTrusted`, checked by the adapter before it is answered), the
+// same browser takes the picture at the size the render names, and the PNG and its key live only in the item's
+// `.chamber/` (`ITEM_THUMB_FILE`). The key is the document's hash, so a board that draws the same is not taken again.
+// Only a shipped type has an adapter (`assertKnownType`), so in a build where the type is not shipped nothing changes.
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -38,6 +44,17 @@ import { readLayoutFile } from './layout-file.ts';
 
 export const THUMB_FILE = '.thumb.png';
 const THUMB_META_FILE = path.join('.chamber', 'thumb.json');
+/** A new-type item's thumbnail: inside its service folder, never beside the agent's files. */
+export const ITEM_THUMB_FILE = path.join('.chamber', 'thumb.png');
+/** A trusted render taller than this is cut at the bottom (a tall board shows its top). */
+export const ITEM_THUMB_HEIGHT_MAX = 400;
+/** A trusted render's window is never narrower or shorter than this. */
+const ITEM_THUMB_SIDE_MIN = 16;
+/**
+ * The CSP the captured trusted document carries (the check engine serves it with `TRUSTED_DOCUMENT_CSP`; a file the
+ * browser opens has no header, so it goes in as a meta tag): no script, styles inline, pictures and fonts as data: only.
+ */
+export const ITEM_THUMB_CSP = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; form-action 'none'";
 
 /**
  * The colour scheme thumbnails are captured in: the wall's sandboxed artboard frames render
@@ -82,14 +99,28 @@ export type ThumbnailDeps = {
    * an item of a new type answers its type's thumbnail kind; an unknown item throws its 409, no folder its 404.
    * Absent: every slug is read as a design (the store refuses anything else).
    */
-  itemOf?: (slug: string) => Promise<{ as: 'design' } | { as: 'artifact'; thumbnail: ArtifactThumbnail }>;
+  itemOf?: (slug: string) => Promise<ItemOf>;
 };
 
 type ArtifactThumbnail = 'render-html' | 'render-trusted' | 'plate' | 'none';
+/** A shipped type's trusted render with no part: the thumbnail document (adapter `renderTrusted`). */
+export type TrustedRender = (dir: string, signal: AbortSignal) => Promise<{ html: string; width: number; height: number }>;
+export type ItemOf = { as: 'design' } | { as: 'artifact'; thumbnail: ArtifactThumbnail; dir: string; render?: TrustedRender };
+
+const NO_BROWSER_MESSAGE = 'No Chrome, Edge or Chromium browser was found; the list shows live previews instead.';
+const ITEM_RENDER_FAILED = "Design Chamber couldn't draw this item's picture.";
+
+/** The trusted document with its CSP as the first thing in its head (a document without a head is refused). */
+export const withThumbCsp = (html: string): string | null => {
+  const at = html.indexOf('<head>');
+  if (at === -1) return null;
+  const end = at + '<head>'.length;
+  return `${html.slice(0, end)}<meta http-equiv="Content-Security-Policy" content="${ITEM_THUMB_CSP}">${html.slice(end)}`;
+};
 
 /**
- * A new-type item's thumbnail answer. `plate` and `none` never render. `render-trusted` waits for the first type
- * that ships a trusted renderer, so for now it shows the type's plate too, and nothing is captured or written.
+ * The answer for a new-type item that is not drawn here: `plate` and `none` never render, and `render-html` or a
+ * `render-trusted` type without a renderer shows its type's plate. Nothing is captured or written for these.
  */
 export const itemThumbnailAnswer = (thumbnail: ArtifactThumbnail): ThumbnailResponse =>
   thumbnail === 'render-trusted' || thumbnail === 'render-html'
@@ -285,10 +316,10 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     return text === null ? null : parseThumbMeta(text);
   };
 
-  const readyResponse = async (slug: string, designDir: string, key: string): Promise<ThumbnailResponse | null> => {
+  const readyResponse = async (slug: string, designDir: string, key: string, pngRel: string = THUMB_FILE): Promise<ThumbnailResponse | null> => {
     const meta = await readMeta(designDir);
     if (meta?.key !== key) return null;
-    const png = await readFile(path.join(designDir, THUMB_FILE)).catch(() => null);
+    const png = await readFile(path.join(designDir, pngRel)).catch(() => null);
     if (png === null) return null;
     const size = pngSize(png);
     if (size === null) return null;
@@ -296,10 +327,33 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     return { state: 'ready', key, png: png.toString('base64'), width: size.width, height: size.height };
   };
 
+  /** One headless run, killed after `THUMB_TIMEOUT_MS`. */
+  const runBrowser = (slug: string, browserPath: string, args: string[]): Promise<{ code: number | null; timedOut: boolean }> =>
+    new Promise<{ code: number | null; timedOut: boolean }>((resolve) => {
+      const child = spawn(browserPath, args, { stdio: 'ignore' });
+      runningChild = child;
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        child.kill();
+      }, THUMB_TIMEOUT_MS);
+      child.on('error', (error) => {
+        clearTimeout(timer);
+        runningChild = null;
+        log.warn('thumbnail.spawn-failed', { slug, error: error.message });
+        resolve({ code: null, timedOut });
+      });
+      child.on('exit', (code) => {
+        clearTimeout(timer);
+        runningChild = null;
+        resolve({ code, timedOut });
+      });
+    });
+
   const capture = async (slug: string, record: DesignRecord, key: string, choice: ThumbChoice | null): Promise<void> => {
     const browserPath = browser().path;
     if (browserPath === null) {
-      memory.set(slug, { state: 'unavailable', key: null, message: 'No Chrome, Edge or Chromium browser was found; the list shows live previews instead.' });
+      memory.set(slug, { state: 'unavailable', key: null, message: NO_BROWSER_MESSAGE });
       return;
     }
     const sourceRel = captureSourceOf(record, choice);
@@ -334,26 +388,7 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       isRoot: isRoot(),
     });
     try {
-      const result = await new Promise<{ code: number | null; timedOut: boolean }>((resolve) => {
-        const child = spawn(browserPath, args, { stdio: 'ignore' });
-        runningChild = child;
-        let timedOut = false;
-        const timer = setTimeout(() => {
-          timedOut = true;
-          child.kill();
-        }, THUMB_TIMEOUT_MS);
-        child.on('error', (error) => {
-          clearTimeout(timer);
-          runningChild = null;
-          log.warn('thumbnail.spawn-failed', { slug, error: error.message });
-          resolve({ code: null, timedOut });
-        });
-        child.on('exit', (code) => {
-          clearTimeout(timer);
-          runningChild = null;
-          resolve({ code, timedOut });
-        });
-      });
+      const result = await runBrowser(slug, browserPath, args);
 
       const png = await readFile(out).catch(() => null);
       const size = png === null ? null : pngSize(png);
@@ -383,14 +418,163 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     }
   };
 
+  /** Publishes a file atomically: a dot-named temp beside it, then rename. */
+  const publish = async (file: string, bytes: string | Buffer): Promise<void> => {
+    const temp = path.join(path.dirname(file), `.thumb.${Date.now()}.${path.basename(file)}.tmp`);
+    try {
+      await writeFile(temp, bytes);
+      await rename(temp, file);
+    } catch (error) {
+      await rm(temp, { force: true }).catch(() => undefined);
+      throw error;
+    }
+  };
+
+  /** The picture of a new-type item: its trusted document, taken at the size the render names, kept in `.chamber/`. */
+  const captureItem = async (slug: string, dir: string, key: string, html: string, size: { width: number; height: number }): Promise<void> => {
+    const browserPath = browser().path;
+    if (browserPath === null) {
+      memory.set(slug, { state: 'unavailable', key: null, message: NO_BROWSER_MESSAGE });
+      return;
+    }
+    const chamber = path.join(dir, '.chamber');
+    const workParent = thumbWorkParent(platform, dir, tmp());
+    let work: string;
+    try {
+      await mkdir(chamber, { recursive: true });
+      if (workParent !== tmp()) await removeStaleWorkDirs(workParent, WORK_PREFIX);
+      work = await mkdtemp(path.join(workParent, WORK_PREFIX));
+    } catch (error) {
+      log.warn('thumbnail.workdir-failed', { slug, error: error instanceof Error ? error.message : String(error) });
+      memory.set(slug, { state: 'failed', key, message: 'Design Chamber could not create a work folder for the thumbnail.' });
+      hub.emit({ slug, kind: 'thumb' });
+      return;
+    }
+    try {
+      const page = path.join(work, 'thumb.html');
+      await writeFile(page, html);
+      const out = path.join(work, 'thumb.png');
+      const viewport: Viewport = { id: 'thumb', label: 'Thumbnail', width: size.width, height: size.height };
+      const args = captureArgs({ workDir: work, out, viewport, scale: 1, url: pathToFileURL(page).href, platform, isRoot: isRoot() });
+      const result = await runBrowser(slug, browserPath, args);
+      const png = await readFile(out).catch(() => null);
+      const shot = png === null ? null : pngSize(png);
+      if (png === null || shot === null) {
+        memory.set(slug, {
+          state: 'failed',
+          key,
+          message: result.timedOut ? 'The browser took too long to render this thumbnail.' : `The browser did not produce a thumbnail (exit ${result.code === null ? 'error' : result.code}).`,
+        });
+        hub.emit({ slug, kind: 'thumb' });
+        return;
+      }
+      await publish(path.join(dir, ITEM_THUMB_FILE), png);
+      const meta: ThumbMeta = { key, createdAt: new Date().toISOString(), viewport: viewport.id, scheme: THUMB_SCHEME };
+      await publish(path.join(dir, THUMB_META_FILE), `${JSON.stringify(meta, null, 2)}\n`);
+      memory.set(slug, { state: 'ready', key, ...shot });
+      hub.emit({ slug, kind: 'thumb' });
+    } finally {
+      await rm(work, { recursive: true, force: true }).catch(() => undefined);
+    }
+  };
+
+  /** The render with a deadline: a render that never answers does not hold the queue. */
+  const renderItem = async (render: TrustedRender, dir: string): Promise<{ html: string; width: number; height: number }> => {
+    const controller = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error('The picture took too long to draw.'));
+      }, THUMB_TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([render(dir, controller.signal), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const runItemJob = async (slug: string, item: Extract<ItemOf, { as: 'artifact' }>): Promise<void> => {
+    if (item.thumbnail !== 'render-trusted' || item.render === undefined) {
+      memory.delete(slug);
+      return;
+    }
+    if (!browser().path) {
+      memory.set(slug, { state: 'unavailable', key: null, message: NO_BROWSER_MESSAGE });
+      return;
+    }
+    let drawn: { html: string; width: number; height: number };
+    try {
+      drawn = await renderItem(item.render, item.dir);
+    } catch (error) {
+      log.warn('thumbnail.item-render-failed', { slug, error: error instanceof Error ? error.message : String(error) });
+      // A board the agent is halfway through writing keeps the last picture it had.
+      const meta = await readMeta(item.dir);
+      const kept = meta === null ? null : await readyResponse(slug, item.dir, meta.key, ITEM_THUMB_FILE);
+      if (kept === null) memory.set(slug, { state: 'failed', key: null, message: ITEM_RENDER_FAILED });
+      hub.emit({ slug, kind: 'thumb' });
+      return;
+    }
+    const html = withThumbCsp(drawn.html);
+    const width = Math.round(drawn.width);
+    const height = Math.round(drawn.height);
+    if (html === null || !Number.isFinite(width) || !Number.isFinite(height) || width < 1 || width > THUMB_WIDTH || height < 1) {
+      memory.set(slug, { state: 'failed', key: null, message: ITEM_RENDER_FAILED });
+      hub.emit({ slug, kind: 'thumb' });
+      return;
+    }
+    const size = { width: Math.max(ITEM_THUMB_SIDE_MIN, width), height: Math.max(ITEM_THUMB_SIDE_MIN, Math.min(ITEM_THUMB_HEIGHT_MAX, height)) };
+    const key = createHash('sha256').update(`${size.width}x${size.height}\n`).update(html).digest('hex').slice(0, 32);
+    const fresh = await readyResponse(slug, item.dir, key, ITEM_THUMB_FILE);
+    if (fresh !== null) {
+      hub.emit({ slug, kind: 'thumb' });
+      return;
+    }
+    await captureItem(slug, item.dir, key, html, size);
+  };
+
+  /** GET for a new-type item: what its type shows, the picture on disk (checked again in the queue), or pending. */
+  const itemGet = async (slug: string, item: Extract<ItemOf, { as: 'artifact' }>): Promise<ThumbnailResponse> => {
+    if (item.thumbnail !== 'render-trusted' || item.render === undefined) return itemThumbnailAnswer(item.thumbnail);
+    if (!browser().path) return { state: 'unavailable', key: null, message: NO_BROWSER_MESSAGE };
+    // "No browser" was remembered before one was found: draw it now.
+    if (memory.get(slug)?.state === 'unavailable') memory.delete(slug);
+    const known = memory.get(slug);
+    if (known !== undefined && known.state !== 'ready') {
+      if (known.state === 'pending' || running === slug || queued.has(slug)) return { state: 'pending', key: known.key };
+      return { state: known.state, key: known.key, ...(known.message !== undefined ? { message: known.message } : {}) };
+    }
+    const meta = await readMeta(item.dir);
+    const ready = meta === null ? null : await readyResponse(slug, item.dir, meta.key, ITEM_THUMB_FILE);
+    if (ready === null) {
+      // Nothing on disk (or the picture was removed): draw it.
+      memory.delete(slug);
+      schedule(slug);
+      return { state: 'pending', key: null };
+    }
+    // The picture on disk is shown; the first ask of a run draws the item again to check it is still current.
+    if (known === undefined) schedule(slug);
+    return ready;
+  };
+
   const runJob = async (slug: string): Promise<void> => {
+    const item = deps.itemOf === undefined ? null : await deps.itemOf(slug).catch(() => undefined);
+    if (item === undefined) {
+      memory.delete(slug);
+      return;
+    }
+    if (item?.as === 'artifact') {
+      await runItemJob(slug, item);
+      return;
+    }
     const record = await store.get(slug).catch(() => null);
     if (record === null) {
       memory.delete(slug);
       return;
     }
     if (!browser().path) {
-      memory.set(slug, { state: 'unavailable', key: null, message: 'No Chrome, Edge or Chromium browser was found; the list shows live previews instead.' });
+      memory.set(slug, { state: 'unavailable', key: null, message: NO_BROWSER_MESSAGE });
       return;
     }
     const choice = await readThumbChoice(record);
@@ -472,7 +656,7 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       try {
         const text = readFileSync(path.join(designDir, THUMB_META_FILE), 'utf8');
         const meta = parseThumbMeta(text);
-        if (meta && existsSync(path.join(designDir, THUMB_FILE))) {
+        if (meta && (existsSync(path.join(designDir, THUMB_FILE)) || existsSync(path.join(designDir, ITEM_THUMB_FILE)))) {
           memory.set(slug, { state: 'ready', key: meta.key });
           return { state: 'ready', key: meta.key };
         }
@@ -487,10 +671,10 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
 
     async get(slug: string): Promise<ThumbnailResponse> {
       const item = await deps.itemOf?.(slug);
-      if (item?.as === 'artifact') return itemThumbnailAnswer(item.thumbnail);
+      if (item?.as === 'artifact') return itemGet(slug, item);
       const record = await store.get(slug);
       if (!browser().path) {
-        return { state: 'unavailable', key: null, message: 'No Chrome, Edge or Chromium browser was found; the list shows live previews instead.' };
+        return { state: 'unavailable', key: null, message: NO_BROWSER_MESSAGE };
       }
       const key = await renderKeyOf(slug, await readThumbChoice(record));
       if (key === null) {
@@ -510,9 +694,15 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
 
     async refresh(slug: string): Promise<ThumbnailRefreshResponse> {
       const item = await deps.itemOf?.(slug);
-      if (item?.as === 'artifact') return { state: itemThumbnailAnswer(item.thumbnail).state };
-      const record = await store.get(slug); // 404/bad-slug before anything else
+      if (item?.as === 'artifact' && (item.thumbnail !== 'render-trusted' || item.render === undefined)) return { state: itemThumbnailAnswer(item.thumbnail).state };
+      const record = item?.as === 'artifact' ? null : await store.get(slug); // 404/bad-slug before anything else
       browserCache = null; // a refresh re-probes: the user may just have installed a browser
+      if (record === null) {
+        if (!browser().path) return { state: 'unavailable' };
+        memory.delete(slug);
+        schedule(slug);
+        return { state: 'pending' };
+      }
       if (!browser().path) {
         return { state: 'unavailable' };
       }
@@ -532,6 +722,19 @@ const instances = new WeakMap<ServiceContext, ThumbnailServiceFull>();
 const isReal = (candidate: ThumbnailService): candidate is ThumbnailServiceFull =>
   (candidate as { __dcThumbnailService?: unknown }).__dcThumbnailService === true;
 
+/**
+ * What a slug is for the thumbnail queue (§A.4 Thumbnails): a design, or an item with its type's thumbnail kind, its
+ * folder and, for a shipped type with one, its trusted render. An unknown or unshipped item throws its 409.
+ */
+export const thumbnailItemOf =
+  (ctx: ServiceContext) =>
+  async (slug: string): Promise<ItemOf> => {
+    const item = await ensureArtifactStore(ctx).assertKnownType(slug);
+    if (item.as === 'design') return { as: 'design' };
+    const render = item.adapter.renderTrusted;
+    return { as: 'artifact', thumbnail: item.spec.capabilities.thumbnail, dir: item.dir, ...(render !== undefined ? { render: (dir: string, signal: AbortSignal) => render(dir, signal) } : {}) };
+  };
+
 export const ensureThumbnailService = (ctx: ServiceContext): ThumbnailServiceFull => {
   if (isReal(ctx.thumbnails)) return ctx.thumbnails;
   const existing = instances.get(ctx);
@@ -543,10 +746,7 @@ export const ensureThumbnailService = (ctx: ServiceContext): ThumbnailServiceFul
     log: ctx.log,
     onDispose: ctx.onDispose,
     renders: ensureRenderService(ctx),
-    itemOf: async (slug) => {
-      const item = await ensureArtifactStore(ctx).assertKnownType(slug);
-      return item.as === 'design' ? { as: 'design' } : { as: 'artifact', thumbnail: item.spec.capabilities.thumbnail };
-    },
+    itemOf: thumbnailItemOf(ctx),
   });
   instances.set(ctx, created);
   return created;
