@@ -19,6 +19,8 @@ import type { FakeLane, FakeRouteHandler } from '../../../src/guest/fakes/lane.t
 import { referencePage } from '../board/fixtures.ts';
 import { launchMap } from '../board/mindmap/fixtures.ts';
 import { ServiceError } from './service-error.ts';
+import { registerBoardComments } from '../../../src/ui/whiteboard/editor/board-comments-port.ts';
+import { createFakeBoardComments, type FakeBoardCommentsHooks } from './fake-board-comments.ts';
 
 type Req = { params: Record<string, string>; query: Record<string, string>; body: unknown };
 type Handler = (req: Req) => unknown;
@@ -41,6 +43,8 @@ export type FakeWhiteboardHooks = WhiteboardFakes & {
   patches: () => number;
   /** The last ask the board's chat got (purpose, text and board target). */
   lastPrompt: () => unknown;
+  /** The boards' comments (the editor's comments client is this fake's; see fake-board-comments.ts). */
+  comments: FakeBoardCommentsHooks;
 };
 
 const UPDATED = '2026-12-18T10:00:00.000Z';
@@ -132,6 +136,28 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
     },
   };
   const fakes = registerBoardRoutes(lane);
+
+  const setLink = (slug: string, sessionId: string): void => {
+    const summary = summaries.get(slug);
+    if (summary === undefined) return;
+    const next = { ...summary, sessionId };
+    summaries.set(slug, next);
+    deps.updateArtifact(next);
+  };
+  const boardComments = createFakeBoardComments({
+    emitEvent: deps.emitEvent,
+    sessionOf: (slug) => summaries.get(slug)?.sessionId ?? null,
+    linkSession: setLink,
+    onCount: (slug, open) => {
+      const summary = summaries.get(slug);
+      if (summary === undefined || summary.openComments === open) return;
+      const next = { ...summary, openComments: open };
+      summaries.set(slug, next);
+      deps.updateArtifact(next);
+    },
+  });
+  // The app registers no comments client yet (the service has no board anchor on its comment routes); the harness does.
+  registerBoardComments(boardComments.client);
   const isBoard = (slug: string | undefined): slug is string => slug !== undefined && summaries.has(slug);
 
   const textOf = (slug: string): string | null => fakes.boards.get(slug) ?? null;
@@ -293,6 +319,7 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
     },
     patches: () => patchCount,
     lastPrompt: () => lastPrompt,
+    comments: boardComments.hooks,
   };
 
   return { handlers: ownHandlers, wrap, hooks };

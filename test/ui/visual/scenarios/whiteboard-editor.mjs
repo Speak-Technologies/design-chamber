@@ -13,6 +13,11 @@
 //   versions Versions drawer, Restore, and the doc showing no agent notice for it
 //   rail     the rail at 320 and 480 is read only, with Open full screen
 //   phone    390 px, coarse pointer: only the phone's controls
+//   comments the Comment tool (C, a click on an item, Enter on a selected one), the drawer's card, the pin that
+//            follows its item through a move and an agent write, a detached pin, Send this and Send all, a failed add
+//            that keeps the words, a list that fails to load and Try again, the a11y note; the rail's read-only
+//            thread at 320 and 480 and a pin tapped on the phone (the comments client is the harness's own:
+//            fake-board-comments.ts)
 //   library  the library tile, list row and rail row show the board's picture
 //   perf     the 3,000-item board at CPU x4: p95 frame time while panning and zooming
 //   leak     leaving and opening the board again leaves no listener, frame loop or timer behind
@@ -451,6 +456,166 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(small.length === 0, `${tag}: every board control is at least 44 px (${small.join(', ')})`);
       check(await p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1'), `${tag}: nothing scrolls sideways`);
       await p.close();
+    }
+
+    // ------------------------------------------------------------ comments
+    if (part('comments')) {
+      const tag = `page-1400-${theme}-wb-editor-comments`;
+      console.log(tag);
+      const slug = 'sprint-retro';
+      const C = `${ITEM}.comments`;
+      const all = async () => JSON.parse(await p.host(`JSON.stringify(${C}.all(${JSON.stringify(slug)}))`));
+      const pinOf = (id) => p.guest(`const n = doc.querySelector('.dc-wb-pin[data-comment="${id}"]'); if (!n) return null; const r = n.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, glyph: n.textContent, status: n.dataset.status, detached: n.dataset.detached, label: n.getAttribute('aria-label') }`);
+      const card = () => p.guest('const c = doc.querySelector(".dc-wb-comments-card .dc-pop"); return c ? { kind: c.classList.contains("dc-composer") ? "new" : "thread", text: c.textContent, focused: c.contains(doc.activeElement), error: c.querySelector(".dc-form-error:not([hidden])")?.textContent ?? null, value: c.querySelector("textarea")?.value ?? null } : null');
+      const p = await open('page', 1400, 900, theme, tag);
+      // The first read of the list fails: the drawer says so and Try again loads it.
+      await p.host(`${C}.failNext('list', 'The local service stopped answering.'); true`);
+      await openBoard(p, slug);
+      check(await p.guest('return [...doc.querySelectorAll(".dc-wb-bar button")].some((b) => b.textContent.trim() === "Comments")'), `${tag}: the bar has Comments`);
+      await p.click('.dc-wb-bar button', { text: 'Comments' });
+      await p.waitFor('return !!doc.querySelector(".dc-wb-comments .dc-banner")', 'the failed comments list');
+      check(/didn’t load/.test(await p.guest('return doc.querySelector(".dc-wb-comments").textContent')), `${tag}: a list that fails says so`);
+      await p.shot(`${tag}-01-list-failed`);
+      await p.click('.dc-wb-comments .dc-banner button', { text: 'Try again' });
+      await p.waitFor('return !!doc.querySelector(".dc-wb-comments .dc-empty")', 'the empty comments list');
+      check(/Press C/.test(await p.guest('return doc.querySelector(".dc-wb-comments .dc-empty").textContent')), `${tag}: the empty list says how to add a comment`);
+      await p.shot(`${tag}-02-empty`);
+
+      // C, then a click on a sticky: the drawer's card opens with the item named, focus in the text.
+      await center(p, 560, 260, 1);
+      await letter(p, 'c');
+      await sleep(120);
+      check((await p.guest(`return ${ED}.view.tool()`)) === 'comment', `${tag}: C picks the Comment tool`);
+      check(await p.guest('return doc.querySelector(".dc-wb-comment-hint")?.hidden === false && /Click an item/.test(doc.querySelector(".dc-wb-comment-hint").textContent)'), `${tag}: the tool says what to do`);
+      check(await p.guest('return doc.querySelector(".dc-wb-toolbar [data-tool=\\"comment\\"]")?.getAttribute("aria-pressed") === "true"'), `${tag}: the toolbar shows Comment`);
+      await clickPt(p, await at(p, 'st_ship', 0.8, 0.2));
+      await sleep(150);
+      const fresh = await card();
+      check(fresh?.kind === 'new' && /Sticky/.test(fresh.text) && /Shipped the pricing page/.test(fresh.text) && fresh.focused, `${tag}: the card names the sticky and takes focus (${JSON.stringify(fresh)})`);
+      await p.shot(`${tag}-03-composer`);
+      await p.key('Enter', { focus: '.dc-wb-comments-card textarea' });
+      await sleep(100);
+      check(/Write what should change/.test((await card())?.error ?? ''), `${tag}: Enter on an empty card says what to write`);
+      await typeText(p, 'Make this the headline');
+      await p.key('Enter', { focus: '.dc-wb-comments-card textarea' });
+      await checkSoon(async () => (await all()).length === 1, `${tag}: Enter adds the comment`);
+      const first = (await all())[0];
+      check(first.anchor.kind === 'item' && first.anchor.page === 'p_ideas' && first.anchor.id === 'st_ship' && /Shipped/.test(first.anchor.text) && first.anchor.point.x > 0.6 && first.anchor.point.y < 0.4, `${tag}: the anchor names the page, the item, its text and where the click was (${JSON.stringify(first.anchor)})`);
+      await checkSoon(async () => (await pinOf(first.id))?.glyph === '1', `${tag}: the pin shows on the sticky`);
+      check(await p.guest('return [...doc.querySelectorAll(".dc-wb-bar button")].some((b) => b.textContent.trim() === "Comments · 1")'), `${tag}: the bar counts the open comment`);
+      check(await p.guest('return [...doc.querySelectorAll(".dc-wb-a11y [aria-label]")].some((n) => /Shipped the pricing page.*1 open comment/.test(n.getAttribute("aria-label")))'), `${tag}: the screen-reader mirror says the sticky has a comment`);
+      check(await p.guest('return doc.activeElement?.classList.contains("dc-wb-surface")'), `${tag}: focus goes back to the board`);
+
+      // Enter on a selected item, the keyboard way in.
+      await p.guest(`${ED}.view.setSelection(['sh_next']); return true`);
+      await p.key('Enter', { focus: '.dc-wb-surface' });
+      await sleep(150);
+      check(/Shape/.test((await card())?.text ?? '') && (await card())?.kind === 'new', `${tag}: Enter on a selected shape opens its card`);
+      check(!(await p.guest(`return ${ED}.tools.editor.isOpen()`)), `${tag}: Enter with the Comment tool does not edit the shape's text`);
+      await typeText(p, 'Move this to Monday');
+      await p.key('Enter', { focus: '.dc-wb-comments-card textarea' });
+      await checkSoon(async () => (await all()).length === 2, `${tag}: the second comment is added`);
+      await p.key('Escape', { focus: '.dc-wb-surface' });
+      await sleep(120);
+      check((await p.guest(`return ${ED}.view.tool()`)) === 'select' && (await p.guest('return doc.querySelector(".dc-wb-comment-hint")?.hidden')) === true, `${tag}: Escape puts the tool back to Select`);
+
+      // A failed add keeps the words.
+      await letter(p, 'c');
+      await p.host(`${C}.failNext('add', 'The local service stopped answering.'); true`);
+      await clickPt(p, await at(p, 'st_docs'));
+      await typeText(p, 'Link the docs here');
+      await p.key('Enter', { focus: '.dc-wb-comments-card textarea' });
+      await sleep(200);
+      const failed = await card();
+      check(/stopped answering/.test(failed?.error ?? '') && failed?.value === 'Link the docs here', `${tag}: a failed add says so and keeps the words (${JSON.stringify(failed)})`);
+      await p.shot(`${tag}-04-add-failed`);
+      await p.key('Enter', { focus: '.dc-wb-comments-card textarea' });
+      await checkSoon(async () => (await all()).length === 3, `${tag}: Enter again adds it`);
+      await p.key('Escape', { focus: '.dc-wb-surface' });
+
+      // The pin follows its item: a move of the user's and an agent write.
+      const beforeMove = await pinOf(first.id);
+      await p.guest(`${ED}.doc.apply([{ op: 'set', id: 'st_ship', props: { x: 80, y: 420 } }], 'Move'); return true`);
+      await sleep(300);
+      const afterMove = await pinOf(first.id);
+      check(afterMove && Math.abs(afterMove.y - beforeMove.y - 290) < 4 && afterMove.detached === 'false', `${tag}: the pin follows the sticky it is on (${JSON.stringify(beforeMove)} to ${JSON.stringify(afterMove)})`);
+      await savedAll(p, `${tag}: the move`);
+      const agentBoard = await p.host(`(() => { const b = ${ITEM}.board('sprint-retro'); const page = b.pages[0]; page.items = page.items.map((i) => i.id === 'st_ship' ? { ...i, x: 900, y: 520, text: 'Shipped early, again' } : i); page.items.unshift({ id: 'st_new', type: 'sticky', x: 1200, y: 80, w: 200, h: 200, text: 'From the agent', color: 'yellow' }); return JSON.stringify(b, null, 2); })()`);
+      await p.host(`${ITEM}.agentWrite('sprint-retro', ${JSON.stringify(agentBoard)}); true`);
+      await checkSoon(async () => JSON.stringify(await p.guest(`return ${ED}.view.item('st_ship')?.text ?? null`)).includes('again'), `${tag}: the agent's write lands`);
+      await sleep(300);
+      const afterAgent = await pinOf(first.id);
+      check(afterAgent && afterAgent.detached === 'false' && Math.abs(afterAgent.x - afterMove.x) > 200, `${tag}: after the agent rewrote the file the pin is still on its sticky (${JSON.stringify(afterAgent)})`);
+
+      // A comment whose item is gone: dashed, with a plain line.
+      await p.host(`${C}.put('sprint-retro', { kind: 'item', page: 'p_ideas', id: 'st_gone', rect: { x: 320, y: 420, w: 200, h: 200 }, point: { x: 1, y: 0 }, text: 'An old idea' }, 'Is this still true?'); true`);
+      await checkSoon(async () => (await pinOf('c_4'))?.detached === 'true', `${tag}: a comment on a gone item draws a dashed pin`);
+      check(/item this was on is gone/.test(await p.guest('return doc.querySelector(".dc-comment[data-comment=\\"c_4\\"]")?.textContent ?? ""')), `${tag}: its row says the item is gone`);
+      await p.guest(`${ED}.view.fit('page'); return true`);
+      await sleep(300);
+      await p.shot(`${tag}-05-pins-and-list`);
+
+      // A pin opens its thread in the drawer; Send this sends that one alone.
+      const pin1 = await pinOf(first.id);
+      await clickPt(p, pin1);
+      await sleep(150);
+      const thread = await card();
+      check(thread?.kind === 'thread' && /Make this the headline/.test(thread.value ?? '') && /Ideas/.test(thread.text), `${tag}: a pin opens its thread in the drawer (${JSON.stringify(thread)})`);
+      await p.shot(`${tag}-06-thread`);
+      await p.click('.dc-wb-comments-card button', { text: 'Send this' });
+      await checkSoon(async () => JSON.stringify(JSON.parse(await p.host(`JSON.stringify(${C}.sends())`)).at(-1)?.ids) === JSON.stringify([first.id]), `${tag}: Send this sends that comment alone`);
+      await checkSoon(async () => (await pinOf(first.id))?.status === 'sent', `${tag}: its pin shows it was sent`);
+      check(await p.host('[...document.querySelectorAll("#toasts .toast")].some((t) => /chat/.test(t.textContent))'), `${tag}: the send says where it went`);
+      // Detached pin's thread says the item is gone.
+      await clickPt(p, await pinOf('c_4'));
+      await sleep(150);
+      check(/item this was on is gone/.test((await card())?.text ?? ''), `${tag}: a detached thread says the item is gone`);
+      // Send all: the open ones go together.
+      const sendAll = await p.guest('return [...doc.querySelectorAll(".dc-comments-foot button")].map((b) => b.textContent.trim())[0] ?? null');
+      check(sendAll === 'Send 3 comments to chat', `${tag}: Send counts the open comments (${sendAll})`);
+      await p.click('.dc-comments-foot button');
+      await checkSoon(async () => (await all()).every((c) => c.status === 'sent'), `${tag}: Send sends every open comment`);
+      check(JSON.parse(await p.host(`JSON.stringify(${C}.sends())`)).at(-1)?.ids.length === 3, `${tag}: one revision carries the three`);
+      await checkSoon(() => p.guest('return [...doc.querySelectorAll(".dc-wb-bar button")].some((b) => b.textContent.trim() === "Comments")'), `${tag}: the count clears`);
+      await p.shot(`${tag}-07-sent`);
+      // Versions and Comments share the dock: one at a time.
+      await p.click('.dc-wb-bar button', { text: 'Versions' });
+      await sleep(150);
+      check(await p.guest('return !doc.querySelector(".dc-wb-comments") && !!doc.querySelector(".dc-version, .dc-versions")'), `${tag}: Versions takes the dock from Comments`);
+      await p.close();
+
+      for (const width of [320, 480]) {
+        const rtag = `rail-${width}-${theme}-wb-editor-comments`;
+        console.log(rtag);
+        const r = await open('panel', width, 780, theme, rtag);
+        await r.host(`${C}.put('blank-board', { kind: 'item', page: 'p_one', id: 'st_x', rect: { x: 40, y: 40, w: 200, h: 200 }, point: { x: 0.5, y: 0.5 }, text: 'A sticky' }, 'Rail comment'); true`);
+        await openBoard(r, 'blank-board');
+        await center(r, 140, 140, 1);
+        await checkSoon(() => r.guest('return !!doc.querySelector(".dc-wb-pin")'), `${rtag}: the pin shows in the rail`);
+        check(await r.guest('return !!doc.querySelector(".dc-wb-bar [aria-label=\\"Comments, 1 open\\"]")'), `${rtag}: the rail's Comments icon says the count`);
+        await r.shot(`${rtag}-01-pin`);
+        await r.click('.dc-wb-pin');
+        await r.waitFor('return !!doc.querySelector(".dc-wb-comments-card .dc-thread")', 'the rail thread');
+        check(await r.guest('const c = doc.querySelector(".dc-wb-comments-card .dc-thread"); return c.querySelector("textarea").disabled && !c.querySelector(".dc-pop-foot")'), `${rtag}: the rail's thread is read only`);
+        check(await r.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1'), `${rtag}: nothing scrolls sideways`);
+        await r.shot(`${rtag}-02-thread`);
+        await r.close();
+      }
+
+      const ptag = `phone-390-${theme}-wb-editor-comments`;
+      console.log(ptag);
+      const ph = await open('panel', PHONE.width, PHONE.height, theme, ptag, { device: PHONE.device });
+      await ph.host(`${C}.put('blank-board', { kind: 'item', page: 'p_one', id: 'st_y', rect: { x: 60, y: 60, w: 200, h: 200 }, point: { x: 1, y: 0 }, text: 'Phone sticky' }, 'Phone comment'); true`);
+      await openBoard(ph, 'blank-board');
+      await center(ph, 160, 160, 1);
+      await checkSoon(() => ph.guest('return !!doc.querySelector(".dc-wb-pin")'), `${ptag}: the pin shows on the phone`);
+      // While editing a pin keeps its own size (a ring would cover the item a finger aims at, as on the wall).
+      check(await ph.guest('return getComputedStyle(doc.querySelector(".dc-wb-pin"), "::after").content === "none"'), `${ptag}: an editable board's pin has no tap ring over the items`);
+      await ph.shot(`${ptag}-01-pin`);
+      await ph.click('.dc-wb-pin');
+      await ph.waitFor('return !!doc.querySelector(".dc-wb-comments-card .dc-thread")', 'the phone thread');
+      await ph.shot(`${ptag}-02-thread`);
+      await ph.close();
     }
 
     // ------------------------------------------------------------ library
