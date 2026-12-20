@@ -146,7 +146,9 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   couldn't be put back. The undo history starts empty after a reload.
 - **Each view keeps its own draft.** The rail and the page store their unsaved changes separately,
   so one saving never clears the other's. A view that opens takes in every draft of the board it
-  finds and clears each one only as it read it.
+  finds and clears each one only as it read it. The line it shows says "Changes that were not
+  saved yet were put back and are being saved", which is true whether the other view was closed
+  or is still open.
 - **Too many unsaved changes to keep.** The host stores at most 64 KB per entry. A bigger batch
   of unsaved changes is kept in memory only; if the board is closed before they are saved, the
   next open says "The board was closed with more unsaved changes than could be kept, so they were
@@ -178,9 +180,14 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   counted, because nothing moved for the user.
 - **A copy with no words** puts "Board items (3)" on the clipboard as text, so another app gets
   something and the board can recognise its own copy where the host clipboard drops custom types.
-- **A save landed, its answer was lost, the board was closed, and the agent then changed that
-  same new item.** On reopen the board cannot tell the item is the user's own, so the user's copy
-  is added beside the agent's under a new id. Nothing is lost; one of the two can be removed.
+- **A save landed, its answer was lost, and the board was closed.** The draft remembers which
+  changes went out in that save. On reopen an item they added that is in the file is taken as the
+  user's own, so what the user did to it afterwards (typed in it, removed it) is done to that
+  item and no second copy appears.
+- **Two views closed with unsaved changes.** Their drafts are merged one after the other, always
+  in the same order. A change both held lands once; text both typed into the same item shows one
+  and lists the other with **Use mine**.
+- **A draft written by another version of Design Chamber** is left where it is, unread.
 - **A connector pasted without the item it was attached to** is left out, unless that item is on
   the page it is pasted to.
 - **Media in a paste from another board** is named for copying, which arrives with media (W2).

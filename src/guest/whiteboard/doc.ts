@@ -43,7 +43,7 @@ import {
 import type { ChangeEvent } from '../../shared/types.ts';
 import { toServiceError, type ServiceClient, type ServiceError } from '../service-client.ts';
 import { BOARD_NEWER_SENTENCE, preparePatch, readBoard, sendPatch, type BoardLastGood, type BoardPatchRequest, type BoardRead } from './board-client.ts';
-import { BOARD_DRAFT_TXS_MAX, decodeDraft, draftWas, encodeDraft, encodeLostDraft, rebuildBase, type BoardDraft } from './draft.ts';
+import { BOARD_DRAFT_TXS_MAX, decodeDraft, draftWas, encodeDraft, encodeLostDraft, isOtherVersionDraft, rebuildBase, withLandedAdds, type BoardDraft } from './draft.ts';
 import { clashEntries, diffEntities, opsAbout, type DocNotice, type DocSaveState } from './notices.ts';
 import { createUndoStack, touchedBy } from './undo.ts';
 import { isWriterId, newWriterId } from './writer-id.ts';
@@ -160,8 +160,9 @@ export const boardDraftKey = (slug: string, writer: string): string => `${boardD
 
 const READ_ONLY_BROKEN = 'The board is read only until its file is fixed. Your unsaved changes are kept.';
 const NOT_OPEN = "This board isn't open yet.";
-const DRAFT_RESTORED = 'Changes you made before the board was closed were put back and are being saved.';
-const DRAFT_PARTLY = "Some changes you made before the board was closed couldn't be put back, because the board changed since.";
+// True whether the view that made them was closed or is still open beside this one.
+const DRAFT_RESTORED = 'Changes that were not saved yet were put back and are being saved.';
+const DRAFT_PARTLY = "Some changes that were not saved yet couldn't be put back, because the board changed since.";
 const DRAFT_TOO_BIG = 'The board was closed with more unsaved changes than could be kept, so they were not saved.';
 
 const defaultTimers: DocTimers = { now: () => Date.now(), set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
@@ -266,6 +267,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   let saveWaitTimer: unknown = null;
   let readTimer: unknown = null;
   let graceTimer: unknown = null;
+  let draftTimer: unknown = null;
 
   const clearTimer = (handle: unknown): null => {
     if (handle !== null) timers.clear(handle);
@@ -339,7 +341,8 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     cached = null;
     const snapshot = state();
     for (const listener of [...listeners]) listener(snapshot, changed);
-    if (pending.length === 0 || save.kind === 'failed') for (const done of waiters.splice(0)) done();
+    // Nothing left to save, the save failed, or the board can't be saved right now (its file broke): whoever waits is told.
+    if (pending.length === 0 || save.kind === 'failed' || !editable()) for (const done of waiters.splice(0)) done();
   };
 
   // ---- notices ----
@@ -379,7 +382,10 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     let whole = true;
     if (pending.length > 0 && base !== null && baseSha !== null) {
       if (baseIndex?.of !== base) baseIndex = { of: base, index: indexBoard(base) };
-      value = encodeDraft(writer, baseSha, pending, draftWas(base, baseIndex.index, pending));
+      // The front of the queue that is in a save nobody answered: it may be in the file already.
+      const out = flight;
+      const sent = out === null ? 0 : pending.filter((tx) => out.txs.has(tx.id)).length;
+      value = encodeDraft(writer, baseSha, pending, draftWas(base, baseIndex.index, pending), sent);
       // Too big for the store: only the fact is kept, so a reload says so instead of bringing back half.
       if (pending.length > BOARD_DRAFT_TXS_MAX || utf8Length(JSON.stringify(value)) > BOARD_DRAFT_VALUE_BYTES_MAX) {
         value = encodeLostDraft(writer, baseSha);
@@ -406,12 +412,14 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     let late = false;
     const read = async (): Promise<void> => {
       const prefix = boardDraftPrefix(slug);
-      const keys = (await draft.keys()).filter((key) => typeof key === 'string' && key.startsWith(prefix)).slice(0, DRAFT_KEYS_MAX);
+      // In a fixed order, so which of two drafts is merged first never depends on the store.
+      const keys = (await draft.keys()).filter((key) => typeof key === 'string' && key.startsWith(prefix)).sort().slice(0, DRAFT_KEYS_MAX);
       for (const key of keys) {
         const value = await draft.get(key);
         // Storage answered after the board gave up on it: what it holds is left for the next open.
         if (late) return;
-        if (value === undefined) continue;
+        // Another build's draft (a newer one, or an older one) is not this build's to read or to clear.
+        if (value === undefined || isOtherVersionDraft(value)) continue;
         if (key === draftKey) draftStored = true;
         else adopted.push({ key, text: JSON.stringify(value) });
         // A draft is a file read back: checked like one, and one that is not a draft is only cleared away.
@@ -419,14 +427,13 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
         if (decoded !== null) found.push(decoded);
       }
     };
-    let giveUp: unknown = null;
     try {
       // Storage that never answers must not keep the board from opening.
-      await Promise.race([read(), new Promise<void>((resolve) => (giveUp = timers.set(() => ((late = true), resolve()), DRAFT_READ_WAIT_MS)))]);
+      await Promise.race([read(), new Promise<void>((resolve) => (draftTimer = timers.set(() => ((late = true), resolve()), DRAFT_READ_WAIT_MS)))]);
     } catch {
       return [];
     } finally {
-      clearTimer(giveUp);
+      draftTimer = clearTimer(draftTimer);
     }
     if (late) {
       adopted = [];
@@ -541,22 +548,28 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
 
   /**
    * Unsaved changes from before a reload, on top of the file as it is now. A draft made on another file is merged
-   * like any unsaved change: its base is the file now with what the draft touched put back to what it was.
+   * like any unsaved change: its base is the file now with what the draft touched put back to what it was. Drafts of
+   * two views are merged in turn, each onto the file plus what the ones before it kept, so the same change held by
+   * both lands once and two changes to the same text are a listed clash, not whichever came last.
    */
   const restoreDrafts = (file: BoardFile, sha: string, drafts: readonly BoardDraft[]): void => {
     const txs: PendingTx[] = [];
     const clashes: BoardClash[] = [];
+    let at = file;
     let mine: BoardFile | null = null;
     let left = 0;
     let whole = true;
     let tooBig = false;
-    for (const one of drafts) {
-      if (one.txs === null) {
+    let fileIndex: BoardIndex | null = null;
+    for (const stored of drafts) {
+      if (stored.txs === null) {
         tooBig = true;
         continue;
       }
+      const one = stored.sent > 0 && stored.base !== sha ? withLandedAdds(stored, (fileIndex ??= indexBoard(file))) : stored;
       const from = one.base === sha ? file : rebuildBase(file, one.was);
-      const merged = rebased(from, file, one.txs);
+      const merged = rebased(from, at, one.txs);
+      at = merged.board;
       txs.push(...merged.txs);
       left += merged.left;
       if (merged.result.dropped.some((drop) => drop.reason !== 'reflected' && drop.reason !== 'system')) whole = false;
@@ -565,11 +578,8 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       // The user's own board as the draft left it, for the names in the list.
       mine ??= applyOps(from, one.txs.flatMap((tx) => tx.ops)).board;
     }
-    // Two views' drafts were each merged alone: together they are checked once more.
-    const fit = keepValid(file, txs);
-    left += fit.left;
-    pending = fit.txs;
-    current = fit.board;
+    pending = txs;
+    current = at;
     if (pending.length > 0) {
       saveDue = true;
       firstUnsavedAt = timers.now();
@@ -789,6 +799,8 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     const unknown = failure.status === null || failure.code === 'bad-response' || failure.code === 'internal';
     if (unknown) {
       flight = sent;
+      // The draft says which changes may be in the file already.
+      writeDraft();
       setSave({ kind: 'failed', reason: failure.message });
       holdSave(netWait);
       netWait = Math.min(NET_WAIT_MAX_MS, netWait * 2);
@@ -1075,6 +1087,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       saveWaitTimer = clearTimer(saveWaitTimer);
       readTimer = clearTimer(readTimer);
       graceTimer = clearTimer(graceTimer);
+      draftTimer = clearTimer(draftTimer);
       unsubscribe?.();
       listeners.clear();
       for (const done of waiters.splice(0)) done();

@@ -30,7 +30,8 @@ type ItemWas = { item: BoardItem; page: string; index: number };
 export type DraftWas = { board: Obj | null; pages: [string, PageWas | null][]; items: [string, ItemWas | null][] };
 
 export type BoardDraft =
-  | { writer: string; base: string; txs: PendingTx[]; was: DraftWas }
+  /** `sent`: how many of the first transactions went out in a save whose answer never came, so may be in the file. */
+  | { writer: string; base: string; txs: PendingTx[]; was: DraftWas; sent: number }
   /** The unsaved changes were too many to keep: there is nothing to put back, only something to say. */
   | { writer: string; base: string; txs: null };
 
@@ -103,13 +104,29 @@ export const rebuildBase = (theirs: BoardFile, was: DraftWas): BoardFile => {
 };
 
 /** The draft as storage holds it. */
-export const encodeDraft = (writer: string, base: string, txs: readonly PendingTx[], was: DraftWas): unknown => ({
+export const encodeDraft = (writer: string, base: string, txs: readonly PendingTx[], was: DraftWas, sent = 0): unknown => ({
   v: BOARD_DRAFT_VERSION,
   writer,
   base,
   txs: txs.map((tx) => (tx.system === true ? { ops: tx.ops, system: true } : { ops: tx.ops })),
   was,
+  ...(sent > 0 ? { sent } : {}),
 });
+
+/**
+ * A draft whose first transactions went out in a save that was never answered: an item they added that is in the file
+ * now, where `was` says there was none, is that save having landed. Its add is taken out and the item is no longer
+ * counted as new, so what the user did to it afterwards (typed in it, removed it) is done to the item in the file
+ * and not to a second copy.
+ */
+export const withLandedAdds = (draft: Extract<BoardDraft, { txs: PendingTx[] }>, inFile: BoardIndex): Extract<BoardDraft, { txs: PendingTx[] }> => {
+  const fresh = new Set(draft.was.items.flatMap(([id, was]) => (was === null ? [id] : [])));
+  const landed = new Set<string>();
+  for (const tx of draft.txs.slice(0, draft.sent)) for (const op of tx.ops) if (op.op === 'add' && typeof op.item.id === 'string' && fresh.has(op.item.id) && inFile.items.has(op.item.id)) landed.add(op.item.id);
+  if (landed.size === 0) return draft;
+  const txs = draft.txs.map((tx, n) => (n < draft.sent ? { ...tx, ops: tx.ops.filter((op) => !(op.op === 'add' && landed.has(op.item.id as string))) } : tx));
+  return { ...draft, txs: txs.filter((tx) => tx.ops.length > 0), sent: 0, was: { ...draft.was, items: draft.was.items.filter(([id]) => !landed.has(id)) } };
+};
 
 /** What is stored when the unsaved changes are too many to keep. */
 export const encodeLostDraft = (writer: string, base: string): unknown => ({ v: BOARD_DRAFT_VERSION, writer, base, txs: null });
@@ -168,6 +185,9 @@ const readWas = (value: unknown): DraftWas | null => {
   return out;
 };
 
+/** True for a draft of another version: one a newer or older build wrote, which this build leaves where it is. */
+export const isOtherVersionDraft = (value: unknown): boolean => isObject(value) && typeof own(value, 'v') === 'number' && own(value, 'v') !== BOARD_DRAFT_VERSION;
+
 /** A stored value as a draft, or null when it is not one. `txId` names each transaction for this view. */
 export const decodeDraft = (value: unknown, txId: () => string): BoardDraft | null => {
   if (!isObject(value) || own(value, 'v') !== BOARD_DRAFT_VERSION) return null;
@@ -186,5 +206,6 @@ export const decodeDraft = (value: unknown, txId: () => string): BoardDraft | nu
     out.push(entry);
   }
   const was = readWas(own(value, 'was'));
-  return was === null ? null : { writer, base, txs: out, was };
+  const sent = own(value, 'sent');
+  return was === null ? null : { writer, base, txs: out, was, sent: isIndex(sent) ? Math.min(sent, out.length) : 0 };
 };
