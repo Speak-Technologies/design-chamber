@@ -13,20 +13,39 @@
 // BUILD.json's own `drift` is the agent's number, shown on its own line and never added to this one.
 //
 // Read-only on the project: the scan only reads; every write lands under `_systems/<id>/.chamber/`.
+//
+// Phase 4 A6 (documentation/specs/phase-4-library-and-canvas-technical.md §L A6, §E row 7): `codeChanged`, the
+// "Code changed since the last sync" hint. No walk and no write: it re-reads only the files the system's
+// provenance names (the files its values came from), inside the recorded code folder, with no link followed,
+// at most `SCAN_CANDIDATES_MAX` files of at most `SCAN_FILE_MAX_BYTES` each within `SCAN_TIME_MS`, and compares
+// each recorded value with the same rule the re-sync review uses (`resyncReview`).
 
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 
-import type { LocationView, SystemCandidate } from '../../shared/api.ts';
-import { CODE_DRIFT_NAMES_MAX, SCAN_JSON_MAX_BYTES, SYSTEM_CANDIDATES_SHOWN_MAX, SYSTEM_TOKENS_MAX } from '../../shared/limits.ts';
+import type { CodeChangedResponse, LocationView, SystemCandidate } from '../../shared/api.ts';
+import {
+  CODE_DRIFT_NAMES_MAX,
+  SCAN_CANDIDATES_MAX,
+  SCAN_FILE_MAX_BYTES,
+  SCAN_JSON_MAX_BYTES,
+  SCAN_TIME_MS,
+  SYSTEM_CANDIDATES_SHOWN_MAX,
+  SYSTEM_TOKENS_MAX,
+} from '../../shared/limits.ts';
 import { tokenValues } from '../../shared/system-copy.ts';
 import { SYSTEMS_DIR } from '../../shared/system-json.ts';
 import type { SystemState } from '../../shared/types.ts';
 import type { ServiceContext } from '../context.ts';
-import { isInsideOrEqual, resolvePlainTarget, writeFileAtomic } from '../paths.ts';
+import { withDeadline } from '../discovery.ts';
+import { ApiError } from '../http.ts';
+import { isInsideOrEqual, resolvePlainTarget, samePath, writeFileAtomic } from '../paths.ts';
 import { findSystemCandidates, locationView } from './candidates.ts';
 import { ensureScanJobs, registeredSystems, ScanStopped, type ScanResult } from './extract.ts';
-import { validateScanFolder } from './scan-folder.ts';
+import { extractFromCss, extractFromTokenJson, isCssFile, isSecretName, isTokenJsonFile, mergeTokens, type ExtractedToken } from './extract-rules.ts';
+import { linkDraftMessage } from './link.ts';
+import { readProjectFile } from './project-file.ts';
+import { SCAN_FOLDER_PATH_MAX, validateScanFolder } from './scan-folder.ts';
 import { ensureSystemStore, guardSystemWrite } from './store.ts';
 
 export const SCAN_JSON_SCHEMA = 'design-chamber/system-scan@1';
@@ -275,4 +294,139 @@ export const runBuildScan = async (ctx: ServiceContext, id: string, directory: s
   }
   await storeDrift(ctx, id, driftFrom(facts.mode, tokensCss, scanned)).catch((error: unknown) => ctx.log.warn('systems.drift-failed', { system: id, error: errorName(error) }));
   ctx.hub.emit({ slug: null, kind: 'system', system: id, systemChange: 'state' });
+};
+
+// ---- Phase 4 A6: code changed since the last sync ----
+
+type Recorded = { name: string; light: string | null; dark: string | null };
+
+/**
+ * Pure (§L A6): one recorded file no longer gives the names recorded from it their values. The rule is
+ * `resyncReview`'s, read per file: a name gone from its file is a change, and so is a mode both sides set to
+ * different text; a mode only one side sets is not (the review compares values). Within the file the first
+ * value of each mode stands, as the scan merges.
+ */
+export const recordedFileChanged = (recorded: readonly Recorded[], tokens: readonly ExtractedToken[]): boolean => {
+  const now = new Map<string, { light: string | null; dark: string | null }>();
+  for (const token of tokens) {
+    const there = now.get(token.name);
+    if (there === undefined) now.set(token.name, { light: token.light, dark: token.dark });
+    else {
+      there.light ??= token.light;
+      there.dark ??= token.dark;
+    }
+  }
+  return recorded.some((was) => {
+    const there = now.get(was.name);
+    if (there === undefined) return true;
+    return (['light', 'dark'] as const).some((mode) => was[mode] !== null && there[mode] !== null && was[mode] !== there[mode]);
+  });
+};
+
+/**
+ * A provenance `file` as the scan could have recorded it, as path steps, or null: project-relative with `/`,
+ * no empty, `.` or `..` step, no backslash, colon or control character, a CSS or token JSON file and never a
+ * secret's name. state.json is on disk, so a name that fails is counted as changed and never opened.
+ */
+export const recordedFileSteps = (rel: string): string[] | null => {
+  if (rel.length === 0 || rel.length > SCAN_FOLDER_PATH_MAX || /[\u0000-\u001f\u007f\\:]/.test(rel)) return null;
+  const steps = rel.split('/');
+  if (steps.some((step) => step === '' || step === '.' || step === '..')) return null;
+  if (!(isTokenJsonFile(rel) || isCssFile(rel)) || isSecretName(rel)) return null;
+  return steps;
+};
+
+export type CodeChangedOptions = {
+  /** Clock for the time bound (tests); `Date.now` by default. */
+  now?: () => number;
+  /** The time bound, `SCAN_TIME_MS` by default (tests shorten it). */
+  timeMs?: number;
+};
+
+/** The project's folder name the hint names ("shop changed since the last sync."), never a full path. */
+const projectNameOf = (code: NonNullable<SystemState['sources']['code']>): string | null => path.basename(code.project ?? code.directory) || null;
+
+/**
+ * `GET /systems/:id/code-changed` (§L A6, §E row 7). 404 for an unknown system and 422 for a draft, as the review
+ * updates routes answer; every other failure answers "not changed" (the hint stays quiet, never an error). Reads
+ * nothing for a repo-backed system or one with no recorded values. Never writes, never re-syncs.
+ */
+export const codeChanged = async (ctx: ServiceContext, id: string, options: CodeChangedOptions = {}): Promise<CodeChangedResponse> => {
+  const systems = ensureSystemStore(ctx);
+  await systems.dir(id);
+  let state: SystemState;
+  try {
+    state = await systems.readState(id);
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    ctx.log.warn('systems.code-changed-failed', { system: id, error: errorName(error) });
+    return { changed: false, project: null, files: 0 };
+  }
+  if (state.status !== 'ready') throw new ApiError('invalid', linkDraftMessage(state.name));
+  const code = state.sources.code;
+  const project = code === null ? null : projectNameOf(code);
+  const quiet: CodeChangedResponse = { changed: false, project, files: 0 };
+  if (code === null || state.home?.kind === 'repo') return quiet;
+
+  const byFile = new Map<string, Recorded[]>();
+  for (const [name, entry] of Object.entries(state.provenance)) {
+    const list = byFile.get(entry.file) ?? [];
+    list.push({ name, light: entry.light, dark: entry.dark });
+    byFile.set(entry.file, list);
+  }
+  if (byFile.size === 0) return quiet;
+
+  try {
+    const changed = await changedFiles(ctx, code, byFile, options);
+    if (changed === null) return quiet;
+    ctx.log.info('systems.code-changed', { system: id, compared: Math.min(byFile.size, SCAN_CANDIDATES_MAX), changed });
+    return { changed: changed > 0, project, files: changed };
+  } catch (error) {
+    ctx.log.warn('systems.code-changed-failed', { system: id, error: errorName(error) });
+    return quiet;
+  }
+};
+
+/**
+ * How many of the recorded files changed, or null when the code folder can't be read as it was recorded. The
+ * folder must still pass the scan rules and be the same real folder (not now a link elsewhere), inside the
+ * recorded project; each file is read without following a link (`readProjectFile`), never inside the Designs
+ * folder, at most `SCAN_CANDIDATES_MAX` of them, each at most `SCAN_FILE_MAX_BYTES`, all within the time bound.
+ * A file missing, unreadable, too large or behind a link counts as changed.
+ */
+const changedFiles = async (
+  ctx: ServiceContext,
+  code: NonNullable<SystemState['sources']['code']>,
+  byFile: ReadonlyMap<string, readonly Recorded[]>,
+  options: CodeChangedOptions,
+): Promise<number | null> => {
+  const root = ctx.settings.root();
+  const real = await validateScanFolder(code.directory, root).catch(() => null);
+  if (real === null || !samePath(real, path.resolve(code.directory))) return null;
+  if (code.project !== undefined && !isInsideOrEqual(code.project, real)) return null;
+  const rootReal = await realpath(root).catch(() => path.resolve(root));
+  const now = options.now ?? Date.now;
+  const timeMs = options.timeMs ?? SCAN_TIME_MS;
+  const started = now();
+  const left = (): number => timeMs - (now() - started);
+
+  let changed = 0;
+  for (const [rel, recorded] of [...byFile].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).slice(0, SCAN_CANDIDATES_MAX)) {
+    if (left() <= 0) break;
+    const steps = recordedFileSteps(rel);
+    if (steps === null || isInsideOrEqual(rootReal, path.join(real, ...steps))) {
+      changed += 1;
+      continue;
+    }
+    const bytes = await withDeadline<Buffer | null | 'timeout'>(readProjectFile(real, rel, SCAN_FILE_MAX_BYTES), left(), 'timeout');
+    if (bytes === 'timeout') break;
+    if (bytes === null) {
+      changed += 1;
+      continue;
+    }
+    const text = bytes.toString('utf8');
+    const extraction = isTokenJsonFile(rel) ? extractFromTokenJson(text, rel) : extractFromCss(text, rel);
+    if (recordedFileChanged(recorded, extraction.tokens)) changed += 1;
+  }
+  return changed;
 };

@@ -26,6 +26,7 @@ import { isSystemSection, SYSTEM_REVIEW_NOTE_MAX } from '../../shared/system-jso
 import type { ReviewState, SystemDetail } from '../../shared/types.ts';
 import type { ServiceContext } from '../context.ts';
 import { ApiError, type Router } from '../http.ts';
+import { codeChanged } from '../systems/drift.ts';
 import { buildSystemSeed } from '../systems/extract.ts';
 import { livingPageState, regenerateLivingPage } from '../systems/living-page.ts';
 import { ensureReviewUpdates, parseReviewUpdatesBody, parseReviewUpdatesUndoBody } from '../systems/review-updates.ts';
@@ -122,7 +123,8 @@ export const validatePatchSystem = (body: unknown): PatchSystemBody => {
  * - 'DELETE /systems/:id'
  * - 'GET /systems/:id/living-page'
  * - 'GET /systems/:id/review-updates', 'POST /systems/:id/review-updates', 'POST /systems/:id/review-updates/undo'
- * - 'GET /systems/:id/files', 'GET /systems/:id/code-changed' (Phase 4 T0 stubs)
+ * - 'GET /systems/:id/files' (Phase 4 T0 stub)
+ * - 'GET /systems/:id/code-changed' (§L A6)
  *
  * The store is reached on the first request, never at registration.
  */
@@ -166,10 +168,12 @@ export function registerSystemsRoutes(router: Router, ctx: ServiceContext): void
     ensureReviewUpdates(ctx).undo(params.id, parseReviewUpdatesUndoBody(body)),
   );
 
-  // Phase 4 T0 stubs (library and canvas §E rows 6 and 7): Files (WP-S-F) and Code changed (WP-S-B) answer
-  // "Not built yet." until their packages build them; nothing is read until then.
+  // Phase 4 T0 stub (library and canvas §E row 6): Files (WP-S-F) answers "Not built yet." until its package
+  // builds it; nothing is read until then.
   router.on('GET /systems/:id/files', async (): Promise<SystemFilesView> => notBuilt());
-  router.on('GET /systems/:id/code-changed', async (): Promise<CodeChangedResponse> => notBuilt());
+
+  // Code changed (§L A6, §E row 7): a read-only compare of the files the system's values came from; never re-syncs.
+  router.on('GET /systems/:id/code-changed', async ({ params }): Promise<CodeChangedResponse> => codeChanged(ctx, params.id));
 }
 
 const notBuilt = (): never => {

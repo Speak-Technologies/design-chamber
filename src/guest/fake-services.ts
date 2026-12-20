@@ -67,6 +67,7 @@ import { register as registerArtifactFakes } from './fakes/artifacts.ts';
 import { register as registerDataFakes } from './fakes/data.ts';
 import type { FakeLane, FakeRouteHandler } from './fakes/lane.ts';
 import { fakeLayoutView, planFakeLayout, register as registerLayoutFakes, rememberLayout } from './fakes/layout.ts';
+import { register as registerSystemsCodeChangedFakes } from './fakes/systems-code-changed.ts';
 import { register as registerSystemsReviewFakes } from './fakes/systems-review.ts';
 import { register as registerWhiteboardFakes } from './fakes/whiteboard.ts';
 import { createGuestHost, type GuestHost, type HostLike } from './host.ts';
@@ -1175,6 +1176,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   const artifactFakes = registerArtifactFakes(lane);
   registerLayoutFakes(lane, fakeHash);
   registerSystemsReviewFakes(lane);
+  registerSystemsCodeChangedFakes(lane);
   registerWhiteboardFakes(lane);
   registerDataFakes(lane);
 
@@ -1798,10 +1800,9 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         throw new FakeHttpError('not-found', 'That scan is no longer available. Scan the folder again.');
       }
       // ---- end Phase 2.6 E1 ----
-      // Phase 4 T0 (library and canvas §E rows 6 and 7): the system routes answer as the service's stubs do
-      // until WP-S-B and WP-S-F build them. Review updates (rows 3 to 5) are `fakes/systems-review.ts`.
+      // Phase 4 T0 (library and canvas §E row 6): Files answers as the service's stub does until WP-S-F builds it.
+      // Review updates (rows 3 to 5) are `fakes/systems-review.ts`, Code changed (row 7) `fakes/systems-code-changed.ts`.
       case 'GET /systems/:id/files':
-      case 'GET /systems/:id/code-changed':
         throw new FakeHttpError('internal', 'Not built yet.');
     }
   };
