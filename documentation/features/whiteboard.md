@@ -150,9 +150,10 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   saved yet were put back and are being saved", which is true whether the other view was closed
   or is still open.
 - **Too many unsaved changes to keep.** The host stores at most 64 KB per entry. A bigger batch
-  of unsaved changes is kept in memory only; if the board is closed before they are saved, the
-  next open says "The board was closed with more unsaved changes than could be kept, so they were
-  not saved."
+  of unsaved changes is kept in memory only, and only the fact that there were some is stored.
+  A view that opens and finds that says "Another view of this board had more unsaved changes
+  than could be kept. If it is still open they are saved from there. If it was closed, they were
+  not saved." It leaves the note in place for the first minute, in case that view is still open."
 - **A lost answer is asked again before anything is read.** Only the answer says whether the save
   is in the file, so nothing is merged until it has come.
 - **Restoring a version is not the agent.** The board changes to the restored version with no
@@ -180,14 +181,19 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   counted, because nothing moved for the user.
 - **A copy with no words** puts "Board items (3)" on the clipboard as text, so another app gets
   something and the board can recognise its own copy where the host clipboard drops custom types.
-- **A save landed, its answer was lost, and the board was closed.** The draft remembers which
-  changes went out in that save. On reopen an item they added that is in the file is taken as the
-  user's own, so what the user did to it afterwards (typed in it, removed it) is done to that
-  item and no second copy appears.
+- **A save landed, its answer was lost, and the board was closed.** If nobody else touched the
+  new item, the reopen finds it in the file exactly as the user left it, takes it as theirs, and
+  what the user did to it afterwards (typed in it, removed it) is done to that item.
+- **The agent changed that same new item, so a copy appears.** If the agent or another view
+  changed the new item before the board was opened again, the board cannot tell it is the user's
+  own, so the user's version is added beside it under a new id. Nothing is lost; one of the two
+  can be removed. The same goes for an item the user added and never saved when someone else
+  added one under the same id: both are kept.
 - **Two views closed with unsaved changes.** Their drafts are merged one after the other, always
   in the same order. A change both held lands once; text both typed into the same item shows one
   and lists the other with **Use mine**.
-- **A draft written by another version of Design Chamber** is left where it is, unread.
+- **A draft written by another version of Design Chamber** is left where it is, unread, and does
+  not count towards the eight drafts one open reads.
 - **A connector pasted without the item it was attached to** is left out, unless that item is on
   the page it is pasted to.
 - **Media in a paste from another board** is named for copying, which arrives with media (W2).

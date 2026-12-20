@@ -43,7 +43,7 @@ import {
 import type { ChangeEvent } from '../../shared/types.ts';
 import { toServiceError, type ServiceClient, type ServiceError } from '../service-client.ts';
 import { BOARD_NEWER_SENTENCE, preparePatch, readBoard, sendPatch, type BoardLastGood, type BoardPatchRequest, type BoardRead } from './board-client.ts';
-import { BOARD_DRAFT_TXS_MAX, decodeDraft, draftWas, encodeDraft, encodeLostDraft, isOtherVersionDraft, rebuildBase, withLandedAdds, type BoardDraft } from './draft.ts';
+import { BOARD_DRAFT_TXS_MAX, decodeDraft, draftWas, encodeDraft, encodeLostDraft, isOtherVersionDraft, rebuildBase, type BoardDraft } from './draft.ts';
 import { clashEntries, diffEntities, opsAbout, type DocNotice, type DocSaveState } from './notices.ts';
 import { createUndoStack, touchedBy } from './undo.ts';
 import { isWriterId, newWriterId } from './writer-id.ts';
@@ -147,6 +147,10 @@ export const BOARD_DRAFT_VALUE_BYTES_MAX = Math.min(BOARD_DRAFT_BYTES_MAX, 60_00
 const DRAFT_READ_WAIT_MS = 3_000;
 /** Drafts of other views of one board read at open: the rail, the page and a few frames that died with work unsaved. */
 const DRAFT_KEYS_MAX = 8;
+/** Keys looked at to find them: drafts another build wrote are passed over and do not count towards the eight. */
+const DRAFT_KEYS_LOOKED_AT = 64;
+/** A "too many to keep" marker younger than this may belong to a view that is still open. */
+const DRAFT_MARKER_FRESH_MS = 60_000;
 const STORAGE_KEY_MAX = 128;
 const QUIET_SHAS_MAX = 32;
 const NOTICES_MAX = 20;
@@ -163,7 +167,8 @@ const NOT_OPEN = "This board isn't open yet.";
 // True whether the view that made them was closed or is still open beside this one.
 const DRAFT_RESTORED = 'Changes that were not saved yet were put back and are being saved.';
 const DRAFT_PARTLY = "Some changes that were not saved yet couldn't be put back, because the board changed since.";
-const DRAFT_TOO_BIG = 'The board was closed with more unsaved changes than could be kept, so they were not saved.';
+// Whether that view is closed is not known here, so the line does not say it is.
+const DRAFT_TOO_BIG = 'Another view of this board had more unsaved changes than could be kept. If it is still open they are saved from there. If it was closed, they were not saved.';
 
 const defaultTimers: DocTimers = { now: () => Date.now(), set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
 
@@ -382,13 +387,10 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     let whole = true;
     if (pending.length > 0 && base !== null && baseSha !== null) {
       if (baseIndex?.of !== base) baseIndex = { of: base, index: indexBoard(base) };
-      // The front of the queue that is in a save nobody answered: it may be in the file already.
-      const out = flight;
-      const sent = out === null ? 0 : pending.filter((tx) => out.txs.has(tx.id)).length;
-      value = encodeDraft(writer, baseSha, pending, draftWas(base, baseIndex.index, pending), sent);
+      value = encodeDraft(writer, baseSha, pending, draftWas(base, baseIndex.index, pending));
       // Too big for the store: only the fact is kept, so a reload says so instead of bringing back half.
       if (pending.length > BOARD_DRAFT_TXS_MAX || utf8Length(JSON.stringify(value)) > BOARD_DRAFT_VALUE_BYTES_MAX) {
-        value = encodeLostDraft(writer, baseSha);
+        value = encodeLostDraft(writer, baseSha, timers.now());
         whole = false;
       }
     }
@@ -413,18 +415,24 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     const read = async (): Promise<void> => {
       const prefix = boardDraftPrefix(slug);
       // In a fixed order, so which of two drafts is merged first never depends on the store.
-      const keys = (await draft.keys()).filter((key) => typeof key === 'string' && key.startsWith(prefix)).sort().slice(0, DRAFT_KEYS_MAX);
+      const keys = (await draft.keys()).filter((key) => typeof key === 'string' && key.startsWith(prefix)).sort().slice(0, DRAFT_KEYS_LOOKED_AT);
+      let taken = 0;
       for (const key of keys) {
+        if (taken >= DRAFT_KEYS_MAX) break;
         const value = await draft.get(key);
         // Storage answered after the board gave up on it: what it holds is left for the next open.
         if (late) return;
         // Another build's draft (a newer one, or an older one) is not this build's to read or to clear.
         if (value === undefined || isOtherVersionDraft(value)) continue;
-        if (key === draftKey) draftStored = true;
-        else adopted.push({ key, text: JSON.stringify(value) });
+        taken += 1;
         // A draft is a file read back: checked like one, and one that is not a draft is only cleared away.
         const decoded = decodeDraft(value, () => `t${(txCount += 1)}`);
         if (decoded !== null) found.push(decoded);
+        // A "too many to keep" marker written a moment ago may be of a view that is still open and about to save it
+        // all: it is that view's to clear.
+        const age = decoded !== null && decoded.txs === null ? timers.now() - decoded.at : Number.POSITIVE_INFINITY;
+        if (key === draftKey) draftStored = true;
+        else if (!(age >= 0 && age < DRAFT_MARKER_FRESH_MS)) adopted.push({ key, text: JSON.stringify(value) });
       }
     };
     try {
@@ -560,13 +568,11 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     let left = 0;
     let whole = true;
     let tooBig = false;
-    let fileIndex: BoardIndex | null = null;
-    for (const stored of drafts) {
-      if (stored.txs === null) {
+    for (const one of drafts) {
+      if (one.txs === null) {
         tooBig = true;
         continue;
       }
-      const one = stored.sent > 0 && stored.base !== sha ? withLandedAdds(stored, (fileIndex ??= indexBoard(file))) : stored;
       const from = one.base === sha ? file : rebuildBase(file, one.was);
       const merged = rebased(from, at, one.txs);
       at = merged.board;
@@ -799,8 +805,6 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     const unknown = failure.status === null || failure.code === 'bad-response' || failure.code === 'internal';
     if (unknown) {
       flight = sent;
-      // The draft says which changes may be in the file already.
-      writeDraft();
       setSave({ kind: 'failed', reason: failure.message });
       holdSave(netWait);
       netWait = Math.min(NET_WAIT_MAX_MS, netWait * 2);
