@@ -1,0 +1,86 @@
+// From a finished gesture to board operations (WB AD-7): a move, resize or turn becomes one `set` per changed item
+// with only the keys that changed, a connector's free ends move with it, and an item dropped into or out of a
+// section changes its `in`. One gesture is one transaction (one undo step). Pure.
+
+import type { BoardConnectorEnd, BoardItem, BoardOp, BoardProps } from '../../../shared/board/schema.ts';
+import type { JsonValue } from '../../../shared/types.ts';
+import { boxContains, centerOf, roundUnit, type Frame } from './geometry.ts';
+import type { SelectCommit } from './select-tool.ts';
+import type { ItemTable } from './view-items.ts';
+
+const same = (a: number, b: number): boolean => Math.abs(a - b) < 0.005;
+
+const shiftEnd = (end: BoardConnectorEnd | undefined, dx: number, dy: number): JsonValue | null => {
+  if (!end || typeof end !== 'object' || !('x' in end) || typeof end.x !== 'number' || typeof end.y !== 'number') return null;
+  // Safe: a free end is JSON read from the file (open keys kept as read); only x and y change.
+  return { ...(end as Record<string, JsonValue>), x: roundUnit(end.x + dx), y: roundUnit(end.y + dy) };
+};
+
+/** The page's sections, the only drop targets (computed once per commit, not per item). */
+export const sectionsOf = (table: ItemTable): string[] => table.order.filter((id) => table.byId.get(id)?.type === 'section');
+
+/** The innermost section (not moving itself) whose box holds `frame`'s centre, or null. */
+export const dropContainer = (table: ItemTable, frame: Frame, moving: ReadonlySet<string>, sections: readonly string[] = sectionsOf(table)): string | null => {
+  const c = centerOf(frame);
+  let best: { id: string; area: number } | null = null;
+  for (const id of sections) {
+    if (moving.has(id)) continue;
+    const item = table.byId.get(id);
+    if (!item) continue;
+    const f = item.frame;
+    if (f.rotation % 360 !== 0) continue;
+    if (c.x < f.x || c.x > f.x + f.w || c.y < f.y || c.y > f.y + f.h) continue;
+    const area = f.w * f.h;
+    if (best === null || area < best.area) best = { id, area };
+  }
+  return best?.id ?? null;
+};
+
+export type CommitInput = {
+  commit: SelectCommit;
+  table: ItemTable;
+  /** The page's items as stored, by id. */
+  raw: ReadonlyMap<string, BoardItem>;
+};
+
+export const opsForCommit = ({ commit, table, raw }: CommitInput): BoardOp[] => {
+  const ops: BoardOp[] = [];
+  const moving = new Set(commit.frames.keys());
+  const sections = sectionsOf(table);
+  for (const [id, frame] of commit.frames) {
+    const item = raw.get(id);
+    const start = commit.starts.get(id);
+    if (!item || !start) continue;
+    const props: BoardProps = {};
+    if (item.type === 'connector') {
+      if (commit.delta === null) continue;
+      const conn = item as BoardItem & { from?: BoardConnectorEnd; to?: BoardConnectorEnd };
+      const from = shiftEnd(conn.from, commit.delta.dx, commit.delta.dy);
+      const to = shiftEnd(conn.to, commit.delta.dx, commit.delta.dy);
+      if (from !== null) props.from = from;
+      if (to !== null) props.to = to;
+    } else {
+      if (!same(frame.x, start.x) || typeof item.x !== 'number') props.x = frame.x;
+      if (!same(frame.y, start.y) || typeof item.y !== 'number') props.y = frame.y;
+      if (commit.kind === 'resize' || !same(frame.w, start.w) || !same(frame.h, start.h)) {
+        props.w = frame.w;
+        props.h = frame.h;
+        if (item.type === 'text' && !same(frame.w, start.w)) props.width = 'fixed';
+      }
+      if (!same(frame.rotation, start.rotation)) props.rotation = frame.rotation === 0 ? null : frame.rotation;
+      // A move drops an item into the section under its centre, or out of the one it left.
+      if (commit.kind === 'move' && item.type !== 'section' && item.type !== 'group') {
+        const current = typeof item.in === 'string' ? item.in : null;
+        const container = current !== null ? table.byId.get(current) : undefined;
+        const inGroup = container?.type === 'group';
+        if (!inGroup && !(current !== null && moving.has(current))) {
+          const next = dropContainer(table, frame, moving, sections);
+          const still = current !== null && container !== undefined && boxContains(container.frame, { x: centerOf(frame).x, y: centerOf(frame).y, w: 0, h: 0 });
+          if (next !== current && !(still && next === null)) props.in = next;
+        }
+      }
+    }
+    if (Object.keys(props).length > 0) ops.push({ op: 'set', id, props });
+  }
+  return ops;
+};
