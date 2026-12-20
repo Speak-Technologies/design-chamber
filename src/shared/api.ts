@@ -1147,7 +1147,12 @@ export type ArtifactDetail = { slug: string; path: string; summary: KnownArtifac
 export type VersionLayoutResponse = { layout: LayoutView };
 
 /** `GET /systems/:id/review-updates` (§L A5): designs on an older revision (≤ `REVIEW_UPDATES_ROWS`, then `more`). A T0 envelope: WP-S-C settles the rows. */
-export type ReviewUpdatesView = { revision: number; rows: { slug: string; title: string; revision: number | null }[]; more: number };
+export type ReviewUpdatesView = {
+  revision: number;
+  /** `changes`: how many of the design's tokens differ from the system now; `kept`: how many of the design's own overrides stay. Both are absent until the service fills them. */
+  rows: { slug: string; title: string; revision: number | null; changes?: number; kept?: number }[];
+  more: number;
+};
 /** `POST /systems/:id/review-updates`: `slugs` ≤ `REVIEW_UPDATES_APPLY_MAX`; each design is all or nothing, version first. */
 export type ReviewUpdatesBody = { revision: number; slugs: string[] };
 export type ReviewUpdateResult = { slug: string; state: 'updated' | 'skipped'; reason?: string };
