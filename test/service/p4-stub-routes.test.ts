@@ -82,7 +82,7 @@ test('every Phase 4 route with a path parameter refuses an encoded separator (tr
 });
 
 // Routes a package has built since T0, each with its own tests.
-const BUILT: ReadonlySet<RouteKey> = new Set<RouteKey>(['POST /artifacts']);
+const BUILT: ReadonlySet<RouteKey> = new Set<RouteKey>(['POST /artifacts', 'GET /systems/:id/review-updates', 'POST /systems/:id/review-updates', 'POST /systems/:id/review-updates/undo']);
 
 test('every Phase 4 route not built yet answers 500 "Not built yet." with the token', async (t) => {
   const { call } = await serve(t);

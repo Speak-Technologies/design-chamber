@@ -28,6 +28,7 @@ import type { ServiceContext } from '../context.ts';
 import { ApiError, type Router } from '../http.ts';
 import { buildSystemSeed } from '../systems/extract.ts';
 import { livingPageState, regenerateLivingPage } from '../systems/living-page.ts';
+import { ensureReviewUpdates, parseReviewUpdatesBody, parseReviewUpdatesUndoBody } from '../systems/review-updates.ts';
 import { ensureSystemStore } from '../systems/store.ts';
 
 /** Characters of a description a new system is made from (§3.1). */
@@ -120,8 +121,8 @@ export const validatePatchSystem = (body: unknown): PatchSystemBody => {
  * - 'PATCH /systems/:id'
  * - 'DELETE /systems/:id'
  * - 'GET /systems/:id/living-page'
- * - 'GET /systems/:id/review-updates', 'POST /systems/:id/review-updates', 'POST /systems/:id/review-updates/undo',
- *   'GET /systems/:id/files', 'GET /systems/:id/code-changed' (Phase 4 T0 stubs)
+ * - 'GET /systems/:id/review-updates', 'POST /systems/:id/review-updates', 'POST /systems/:id/review-updates/undo'
+ * - 'GET /systems/:id/files', 'GET /systems/:id/code-changed' (Phase 4 T0 stubs)
  *
  * The store is reached on the first request, never at registration.
  */
@@ -155,11 +156,18 @@ export function registerSystemsRoutes(router: Router, ctx: ServiceContext): void
 
   router.on('GET /systems/:id/living-page', async ({ params }): Promise<LivingPageResponse> => livingPageState(ctx, params.id));
 
-  // Phase 4 T0 stubs (library and canvas §E rows 3 to 7): Review updates (WP-S-C), Files (WP-S-F) and Code
-  // changed (WP-S-B) answer "Not built yet." until their packages build them; nothing is read until then.
-  router.on('GET /systems/:id/review-updates', async (): Promise<ReviewUpdatesView> => notBuilt());
-  router.on('POST /systems/:id/review-updates', async (): Promise<ReviewUpdatesResponse> => notBuilt());
-  router.on('POST /systems/:id/review-updates/undo', async (): Promise<ReviewUpdatesUndoResponse> => notBuilt());
+  // Review updates (library and canvas §L A5, §E rows 3 to 5): the list, the batch and its Undo. Bodies carry
+  // slugs and a batch id only; every design is reached through the store (`resolveInside`).
+  router.on('GET /systems/:id/review-updates', async ({ params }): Promise<ReviewUpdatesView> => ensureReviewUpdates(ctx).plan(params.id));
+  router.on('POST /systems/:id/review-updates', async ({ params, body }): Promise<ReviewUpdatesResponse> =>
+    ensureReviewUpdates(ctx).apply(params.id, parseReviewUpdatesBody(body)),
+  );
+  router.on('POST /systems/:id/review-updates/undo', async ({ params, body }): Promise<ReviewUpdatesUndoResponse> =>
+    ensureReviewUpdates(ctx).undo(params.id, parseReviewUpdatesUndoBody(body)),
+  );
+
+  // Phase 4 T0 stubs (library and canvas §E rows 6 and 7): Files (WP-S-F) and Code changed (WP-S-B) answer
+  // "Not built yet." until their packages build them; nothing is read until then.
   router.on('GET /systems/:id/files', async (): Promise<SystemFilesView> => notBuilt());
   router.on('GET /systems/:id/code-changed', async (): Promise<CodeChangedResponse> => notBuilt());
 }
