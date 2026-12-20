@@ -7,6 +7,7 @@ import type { CreateUploadResponse, OkResponse, PutUploadChunkResponse } from '.
 import { UPLOAD_CHUNK_MAX_BYTES, UPLOAD_CHUNK_MAX_CHARS, UPLOAD_ID_PATTERN } from '../../shared/limits.ts';
 import type { ServiceContext } from '../context.ts';
 import { ApiError, type Router } from '../http.ts';
+import { ensureStagedUploads, isStagedPurpose } from '../staged-uploads.ts';
 
 const isBodyRecord = (body: unknown): body is Record<string, unknown> =>
   typeof body === 'object' && body !== null && !Array.isArray(body);
@@ -18,16 +19,29 @@ const isBodyRecord = (body: unknown): body is Record<string, unknown> =>
  * - 'DELETE /uploads/:id'
  */
 export function registerUploadsRoutes(router: Router, ctx: ServiceContext): void {
-  router.on('POST /uploads', ({ body }): CreateUploadResponse => {
+  // Made at start, so the `.part` files an earlier run left behind are swept now (AD-D22).
+  const staged = ensureStagedUploads(ctx);
+
+  router.on('POST /uploads', async ({ body }): Promise<CreateUploadResponse> => {
     if (!isBodyRecord(body) || !Number.isInteger(body.total)) {
       throw new ApiError('bad-request', 'Announce the upload with { "total": <character count> }.');
     }
+    for (const key of Object.keys(body)) {
+      if (key !== 'total' && key !== 'encoding' && key !== 'purpose') throw new ApiError('bad-request', `An upload has no "${key}".`);
+    }
     const encoding = body.encoding ?? 'text';
     if (encoding !== 'text' && encoding !== 'base64') throw new ApiError('bad-request', 'An upload is sent as "text" or "base64".');
-    return { uploadId: ctx.uploads.create(body.total as number, encoding) }; // Safe: isInteger checked above.
+    const total = body.total as number; // Safe: isInteger checked above.
+    if (body.purpose !== undefined) {
+      // Phase 4 Data AD-D22: a purpose means a file staged on disk, always sent as base64.
+      if (!isStagedPurpose(body.purpose)) throw new ApiError('bad-request', "That upload purpose isn't one Design Chamber knows.");
+      if (encoding !== 'base64') throw new ApiError('bad-request', 'A file with a purpose is sent as "base64".');
+      return { uploadId: await staged.create(total, body.purpose) };
+    }
+    return { uploadId: ctx.uploads.create(total, encoding) };
   });
 
-  router.on('PUT /uploads/:id/:index', ({ params, body }): PutUploadChunkResponse => {
+  router.on('PUT /uploads/:id/:index', async ({ params, body }): Promise<PutUploadChunkResponse> => {
     if (!UPLOAD_ID_PATTERN.test(params.id)) throw new ApiError('not-found', 'That upload is gone or has expired. Send the text again.');
     const index = Number(params.index);
     if (!Number.isInteger(index) || index < 0) throw new ApiError('bad-request', 'The chunk number must be a whole number starting at 0.');
@@ -39,13 +53,17 @@ export function registerUploadsRoutes(router: Router, ctx: ServiceContext): void
     if (Buffer.byteLength(data, 'utf8') > UPLOAD_CHUNK_MAX_BYTES) {
       throw new ApiError('too-large', 'One upload chunk is too big. Send it in smaller pieces.');
     }
+    if (staged.has(params.id)) return staged.put(params.id, index, data);
     return ctx.uploads.put(params.id, index, data);
   });
 
   // Idempotent: the guest calls it after a failed chunk and ignores the answer, so a gone upload is fine.
-  router.on('DELETE /uploads/:id', ({ params }): OkResponse => {
+  router.on('DELETE /uploads/:id', async ({ params }): Promise<OkResponse> => {
     if (!UPLOAD_ID_PATTERN.test(params.id)) throw new ApiError('bad-request', 'That is not an upload id.');
-    ctx.uploads.discard(params.id);
+    // Cancel of a staged file removes its `.part`; any other id is the in-memory store's.
+    const wasStaged = staged.has(params.id);
+    await staged.discard(params.id); // also sweeps expired staged files
+    if (!wasStaged) ctx.uploads.discard(params.id);
     return { ok: true };
   });
 }

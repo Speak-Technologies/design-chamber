@@ -22,6 +22,7 @@ import type {
   Comment,
   DesignFiles,
   DesignJson,
+  DataChangeReason,
   DesignKind,
   DesignSummary,
   DesignWarning,
@@ -157,7 +158,7 @@ export type DesignStore = {
  * (whiteboard AD-7, AD-9): the surface that wrote board.json and the sha256 it wrote. The hub keeps them only when they
  * match `BOARD_WRITER_ID_PATTERN` and `SHA256_PATTERN`.
  */
-export type ChangeEmit = { slug: string | null; kind: ChangeKind; files?: string[]; origin?: 'user'; writer?: string; sha?: string; system?: string; systemChange?: SystemChangeKind };
+export type ChangeEmit = { slug: string | null; kind: ChangeKind; files?: string[]; origin?: 'user'; writer?: string; sha?: string; system?: string; systemChange?: SystemChangeKind; dataChange?: DataChangeReason };
 
 export type ChangeHub = {
   /** Same as `ServiceContext.epoch`. */

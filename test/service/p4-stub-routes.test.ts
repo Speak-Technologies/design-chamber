@@ -323,7 +323,9 @@ const serveData = async (t: TestContext, options: { shipped: boolean }) => {
   t.after(() => ctx.dispose());
   // A registry that ships Data with a fake adapter, as its release will; without it, this build's own.
   if (options.shipped) configureArtifactRegistry(ctx, fakeRegistry());
-  for (const register of [registerDataRoutes, registerExportJobRoutes]) register(router, ctx);
+  // The data key would sit beside settings.json; here a scratch path no test ever makes (no settings write succeeds).
+  registerDataRoutes(router, ctx, { keyFile: path.join(tmp.root, '.settings', 'data-key') });
+  registerExportJobRoutes(router, ctx);
   const server = createServiceServer(router);
   await listenLoopback(server, 0);
   t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
@@ -354,7 +356,7 @@ test('data: the data route file registers all 23 P4D routes and nothing else', a
   const tmp = await useTmpRoot(t, 'dc-p4d-reg-');
   const ctx = createFakeContext({ root: tmp.root });
   t.after(() => ctx.dispose());
-  registerDataRoutes(router, ctx);
+  registerDataRoutes(router, ctx, { keyFile: path.join(tmp.root, '.settings', 'data-key') });
   assert.equal(P4D.length, 23);
   assert.deepEqual([...router.registered()].sort(), [...P4D].sort());
 });
@@ -403,13 +405,36 @@ test('data: every P4D path parameter refuses an encoded separator or NUL (traver
   assert.deepEqual(await snapshot(tmp.root), before);
 });
 
-test('data: with the token, every P4D stub answers 500 "Not built yet." on a data page and writes nothing', async (t) => {
+/** The routes WP-D1d built (§4 rows 1 to 10 and 19); test/service/data/routes.test.ts covers what each answers. */
+const P4D_BUILT: readonly string[] = [
+  'GET /data/:slug',
+  'POST /data/:slug/query',
+  'POST /data/:slug/trace',
+  'POST /data/:slug/rows',
+  'GET /data/:slug/parts/:part/picture',
+  'POST /data/:slug/sources/preview',
+  'POST /data/:slug/sources',
+  'POST /data/:slug/sources/:dataset/replace',
+  'POST /data/:slug/sources/:dataset/remove',
+  'POST /data/:slug/sources/undo',
+  'PATCH /data/:slug/settings',
+];
+
+test('data: with the token, every P4D stub answers 500 "Not built yet." on a data page, a built route answers its own way, and nothing is written', async (t) => {
   const { tmp, call } = await serveData(t, { shipped: true });
   const before = await snapshot(tmp.root);
+  assert.equal(P4D.filter((key) => P4D_BUILT.includes(key)).length, 11);
   for (const key of P4D) {
     const answer = await call(key, dataSample);
-    assert.equal(answer.status, 500, key);
-    assert.deepEqual(await answer.json(), { error: 'internal', message: 'Not built yet.' }, key);
+    const body = (await answer.json()) as { error?: string; message?: string };
+    if (P4D_BUILT.includes(key)) {
+      // An empty body: a read answers, everything else refuses with its own sentence. Never "Not built yet.".
+      assert.notEqual(body.message, 'Not built yet.', key);
+      assert.ok(answer.status === 200 || (answer.status >= 400 && answer.status < 500), `${key}: ${answer.status}`);
+    } else {
+      assert.equal(answer.status, 500, key);
+      assert.deepEqual(body, { error: 'internal', message: 'Not built yet.' }, key);
+    }
   }
   assert.deepEqual(await snapshot(tmp.root), before);
 });

@@ -27,6 +27,7 @@ import { registerChangesRoutes } from './routes/changes.ts';
 import { registerChecksRoutes } from './routes/checks.ts';
 import { registerChatRoutes } from './routes/chat.ts';
 import { registerCommentsRoutes } from './routes/comments.ts';
+import { dataKeyFilePath } from './data/key.ts';
 import { registerDataRoutes } from './routes/data.ts';
 import { registerDesignSystemRoutes } from './routes/design-system.ts';
 import { registerDesignsRoutes } from './routes/designs.ts';
@@ -353,9 +354,10 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   registerWhiteboardMediaRoutes(router, ctx);
   registerBoardTemplatesRoutes(router, ctx);
   registerWhiteboardImportsRoutes(router, ctx);
-  // Phase 4: Data (documentation/specs/phase-4-data-technical.md §4). T0-D stubs answer "Not built yet." behind the
-  // bearer check and the data guard until the Data work packages build them.
-  registerDataRoutes(router, ctx);
+  // Phase 4: Data (documentation/specs/phase-4-data-technical.md §4). WP-D1d builds routes 1 to 10 and 19; the rest
+  // answer "Not built yet." behind the bearer check and the data guard until their work packages. The data key lives
+  // beside settings.json (AD-D8), so DC_SETTINGS_PATH moves it too.
+  registerDataRoutes(router, ctx, { keyFile: dataKeyFilePath(options.env ?? process.env, process.platform, options.homeDir) });
 
   let disposed = false;
   return {

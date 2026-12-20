@@ -232,9 +232,29 @@ file it came from (`importedFrom`: its old path, a sha256 of its bytes and the t
 ## Design checks
 Two routes: `GET /designs/:slug/checks` and `POST /designs/:slug/checks/run` (and `purpose: "checks"` on the prompt route). See [Design checks](design-checks.md). The service runs the static checks itself on every change and renders only on request, one design at a time. An item of another type with checks of its own goes through the same two routes (see [Item types](library-types.md)).
 
+## Data pages (Phase 4)
+The service reads and changes data pages through `/data/:slug/...` (routes in [Data pages](data-pages.md#the-service-side-wp-d1d)).
+What it keeps to on disk:
+
+- **Staged data files.** A file added to a data page is sent with `POST /uploads` and `purpose: "data-file"`. It goes
+  to `<designs folder>/.chamber/uploads/<id>.part` on disk, never into memory, at most 50 MB, one at a time. The file
+  is made fresh for each upload (never one that is already there), readable by you only, and checked to be the same
+  file on every chunk, so a link, a missing target or a pipe put in its place is never written, read or removed. A
+  chunk sent twice is written once. Cancel, ten minutes after the upload started, or the next start of the service removes the
+  `.part` file; nothing else in that folder is touched, and a `.chamber` or `uploads` folder that is a link is refused.
+- **Judged by content.** Before a file is added the service looks at its bytes, not its name: a workbook (XLSX or old
+  Excel), a zip, a picture, a PDF, a program, markup, or text with NUL or control bytes is refused with a sentence.
+  The saved name gets the extension the content calls for.
+- **The data key.** Settings that only Design Chamber may change (`.chamber/data/live.json`) carry a check value made
+  with a 32-byte key kept in `data-key` beside `settings.json` (so `DC_SETTINGS_PATH` moves it too). The key is made
+  the first time a setting is saved, readable by you only, and never shown, logged or sent. A `live.json` the agent
+  edited, or one from another computer, reads as the defaults.
+- **No network.** Only files, saved rows and sources worked out from them are read in this build; a web or agent source
+  says it is read in a later version.
+
 ## Where it lives
 `src/service/compose.ts` (wiring), `src/service/main.ts` (process entry), `src/service/paths.ts`
 (containment and folder names), `settings.ts` / `root.ts`, `store.ts`, `watch.ts` / `changes.ts`,
 `pace.ts` (quiet mode), `session-marks.ts` (sidebar marks),
-`uploads.ts`, `outbox.ts`, `loose.ts` (loose HTML files), `artifacts/` (items of other types), and the routes in `src/service/routes/`. Tests: `test/service/**`
+`uploads.ts` and `staged-uploads.ts` (data files on disk), `outbox.ts`, `loose.ts` (loose HTML files), `artifacts/` (items of other types), `data/` (data pages), and the routes in `src/service/routes/`. Tests: `test/service/**`
 (`test/service/integration/` runs the built service end to end).

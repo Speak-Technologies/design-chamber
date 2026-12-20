@@ -144,3 +144,42 @@ preview. The page's Sources panel lists, replaces and removes its sources. The s
   look like (Pasted rows.csv, Pasted rows.tsv or Pasted rows.json).
 - **A hostile file**: markup in names and cells shows as written and never runs; 5,000 columns show the first 40 with
   "+4,960 more" in the header row; a 1 MB cell is cut to the cell limit by the reader.
+
+## The service side (WP-D1d)
+
+What it does: the service answers the data page and changes its sources. Read the page (`GET /data/:slug`), work out
+its parts (`query`), say where a number comes from (`trace`), page through rows (`rows`), draw one part as a picture
+(`parts/:part/picture`), preview a file, add, replace and remove a file with Undo, and save the page's settings.
+Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until their packages.
+
+### Rules it keeps
+
+- **A data page only.** Every route checks the token, then that the folder is a data page this build ships; a page,
+  canvas, whiteboard or unknown item is refused before anything is read, and nothing is written.
+- **The agent's file stays the agent's.** Adding or removing a source rewrites data.json only when it is still the
+  one the window read (`baseSha`); otherwise "The agent changed this page. Add the file again." Keys and entries the
+  service doesn't know are kept as written. A newer data.json is shown but never written. A version is taken first.
+- **Safe names in `sources/`.** The file's name is cleaned (no folders, no `..`, no Windows device names, no trailing
+  dot or space, no hidden marks) and never replaces a file already there: a name that matches one by case or by
+  accented form gets `-2`. A `sources/` folder that is a link is refused.
+- **Removed files go to the trash.** Remove and Replace move the old file to `<designs folder>/.trash/`; Undo within
+  30 seconds puts it back, once.
+- **One engine, read once.** One engine serves every page; a file is read again only when its size, time or identity
+  changes, and a page's cached tables are dropped when its files change.
+- **Live updates.** Adding, replacing or removing a source sends a `files` event; saving settings sends a `data` event
+  that says only `settings`.
+- **`dc read` and `@` mentions.** Both give each dataset's id, title, kind, columns and file (and whether the file is
+  there), the number of parts and the page's problems, in quotes as data. Never a row or a value.
+
+### Edge cases
+
+- **A file that is a link, a folder or a pipe** in `sources/` is never read; the dataset says why.
+- **A data.json that can't be read** is shown with its problem; changes are refused until the agent fixes it.
+- **An upload refused before it is added** (a stale page, a workbook) is removed, so the next try can start at once.
+
+### Where it lives
+
+`src/service/routes/data.ts`, `src/service/data/` (`service.ts`, `page.ts`, `sources.ts`, `live.ts`, `key.ts`,
+`files.ts`, `part-picture.ts`, `check.ts`, `adapter.ts`, `data-read.ts`), `src/service/staged-uploads.ts`,
+`src/shared/data/sniff.ts`, `src/shared/data/source-names.ts`, `src/shared/data/part-picture-svg.ts`, and the guest
+fake in `src/guest/fakes/data.ts`. Tests: `test/service/data/` and `test/guest/fake-data.test.ts`.

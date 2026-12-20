@@ -52,6 +52,7 @@ export const createChangeHub = (epoch: string, options: ChangeHubOptions = {}): 
         ...(sha !== undefined ? { sha } : {}),
         ...(input.system !== undefined ? { system: input.system } : {}),
         ...(input.systemChange !== undefined ? { systemChange: input.systemChange } : {}),
+        ...(input.dataChange !== undefined ? { dataChange: input.dataChange } : {}),
       };
       ring.push(event);
       if (ring.length > ringSize) ring.splice(0, ring.length - ringSize);

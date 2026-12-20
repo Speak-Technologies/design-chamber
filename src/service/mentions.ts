@@ -14,6 +14,8 @@ import type { MentionsResolveResponse, MentionsSearchResponse } from '../shared/
 import { buildMentionText, searchDesigns, type CheckCounts } from '../shared/agent/mention.ts';
 import { MENTION_INDEX_WAIT_MS, SLUG_PATTERN } from '../shared/limits.ts';
 import { ensureChecksService, type ChecksService } from './check/service.ts';
+import { dataMentionText } from './data/data-read.ts';
+import { assertDataPage } from './routes/data.ts';
 import { listReferenceViews } from './references/store.ts';
 import type { ServiceContext } from './context.ts';
 import { ApiError } from './http.ts';
@@ -84,6 +86,9 @@ const countsInTime = async (ctx: ServiceContext, slug: string, counts: Promise<C
 export const resolveMention = async (ctx: ServiceContext, id: string, deps: ResolveDeps = {}): Promise<MentionsResolveResponse> => {
   const now = deps.now ?? (() => new Date());
   if (id.length > MENTION_ID_MAX || !SLUG_PATTERN.test(id)) throw new ApiError('bad-request', 'That is not a design folder name.');
+  // A data page answers its outline; any other item (or none) goes on to the design store, as before.
+  const dataPage = await assertDataPage(ctx, id).catch(() => null);
+  if (dataPage !== null) return { text: await dataMentionText({ slug: dataPage.slug, dir: dataPage.dir, folder: dataPage.dir, readAt: now(), maxChars: MENTION_TEXT_MAX }) };
   let record;
   try {
     record = await ctx.store.get(id);
