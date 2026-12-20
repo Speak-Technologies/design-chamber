@@ -7,12 +7,14 @@
 
 <!-- team:start: rewritten by render-team.cjs on every run; edit .agents/team.json instead -->
 ## How we work
-**Already loaded in every session:** this file and the core process, `.agents/rules/claude-agent-protocol.md` (through `CLAUDE.md` in Claude Code, `opencode.json` in OpenCode), plus a subagent's own agent file; do not re-read them. **Read on demand:** `.agents/rules/qa-grading.md` (QA, review and browser-test roles; builders for self-QA) and the `docs/SPEC.md` sections a task names. The short version:
+**Already loaded in every session:** this file and the process, `.agents/rules/claude-agent-protocol.md` (through `CLAUDE.md` in Claude Code, `opencode.json` in OpenCode), plus a subagent's own agent file; do not re-read them. **Read on demand:** `.agents/rules/review-standard.md` (the grading rubric: QA, review and browser-test roles; builders when they grade a self-QA finding) and the `docs/SPEC.md` sections a task names. The short version:
 
 - **The main agent leads.** No project-manager agent: the session talking to the user plans,
-  dispatches the specialists below, tracks their evidence and reports back. Prefer
-  dispatching; a small, quick, single-discipline change with no risk surface may be done
-  directly, after reading that specialist's file and following its rules and self-check.
+  dispatches the specialists below, tracks their evidence and reports back. It dispatches
+  every task, small ones included, and does one itself only when the user says so.
+- **Size first.** Every task is S, M or L, and the size sets the steps (protocol §1): S is
+  build and self-QA; M adds a short spec, qa-tester and browser-tester; L adds
+  requirements, a full spec and a code review. A risk surface moves a task up a size.
 - **Open permissions, user-gated actions.** Agents edit any file, run any command the task
   needs, and commit freely. They `git push`, open or merge PRs, deploy
   (publishing or releasing the extension (`npm publish`, tags, GitHub releases), `gh repo create`, `gh pr create` / `gh pr merge`, uninstalling or deleting any OpenChamber extension the agent did not install itself, deleting anything under `~/Documents/Designs` the agent did not create, `rm -rf` outside this repo, any edit to the OpenChamber source (`~/Documents/GitHub/openchamber`) or `~/Documents/GitHub/openchamber-design-canvas` (both read-only references)) or delete anything **only when the
@@ -21,19 +23,21 @@
   its values never reach a commit, a log or a report.
 - **Stay in your lane.** Each agent focuses on what it owns (table below). A small adjacent
   edit the task needs is fine and is named in the report; anything larger goes to its owner.
-- **Senior ladder, the floor, evidence and the report shape** are protocol sections 2 and 7.
+- **Senior ladder, the floor, evidence and the report shape** are protocol §2 and §7.
 
 ## Agent team
+Standard: requirements, spec, build, QA and review each have their own agent.
+
 | Agent | Focus (owns) | Hands off to |
 |---|---|---|
-| **Main agent** (the session itself: no file) | Plans, dispatch, tracking, small direct changes; `AGENTS.md`, agent files, roadmaps; **shared root files**: `.agents/**` (incl. `team.json`; re-render after editing it), root `package.json` (with the extension manifest under `openchamber`), lockfile, `tsconfig.json`, `.gitignore`, the esbuild config (`scripts/build.mjs`), `scripts/pack.mjs`, `scripts/guest-check.mjs`, `.github/workflows/**`, `opencode.json`, `.claude/settings.json`; edited itself or assigned to one builder at a time | all agents |
-| product-specialist | Requirement specs for features and flows (returned as a report; persisted to `documentation/specs/<feature>.md` on request); no code, no technical decisions | architect |
-| architect | Technical designs and threat models; `documentation/specs/**`; keeps `docs/SPEC.md` current on the main agent's request; no production code | backend-developer, ui-ux-developer |
-| backend-developer | All non-presentation code: `src/shared/**`, `src/service/**`, `src/guest/**` (incl. `bridge/**`), `src/cli/**`, `src/plugin/**`, `test/**` except `test/ui/**`; layout per `docs/SPEC.md` §12; the WP0 interface files only through the main agent | qa-tester |
-| ui-ux-developer | Presentation: `src/ui/**` (the rail, page, wall and other frames, `components/`, `model/`, `styles.css`) and `test/ui/**` (view-model tests and the visual harness scenarios); layout per `docs/SPEC.md` §12; carries the Design and Usability bars | qa-tester |
-| qa-tester | Verification after M/L tasks, risk-surface changes and user-visible features; regression tests (`test/**`); 🟣 entries in `documentation/known-issues.md`; never fixes production code | main agent |
-| browser-tester | Second QA step for changes the user sees: walks the changed flow in the visual harness or a folder-installed OpenChamber, always on a scratch designs root, rail 320 and 480 px and the full-screen page, dark and light, with screenshots | main agent |
-| code-reviewer | Independent review of a diff, on the user's request; logs minor issues to `documentation/known-issues.md` | main agent |
+| **Main agent** (the session itself: no file) | Sizes, plans and dispatches every task, S included, and builds one itself only when the user says so; tracks evidence; owns `AGENTS.md`, agent files, roadmaps and the **shared root files** (`.agents/**` (incl. `team.json`; re-render after editing it), root `package.json` (with the extension manifest under `openchamber`), lockfile, `tsconfig.json`, `.gitignore`, the esbuild config (`scripts/build.mjs`), `scripts/pack.mjs`, `scripts/guest-check.mjs`, `.github/workflows/**`, `opencode.json`, `.claude/settings.json`), edited itself or assigned to one builder at a time | all agents |
+| product-specialist | Requirements for L tasks and any flow the main agent cannot spec alone (returned as a report; persisted to `documentation/specs/<feature>.md` on request); no code, no technical decisions | architect |
+| architect | Technical specs (a short one for M, a full one split into M tasks for L) and threat models; `documentation/specs/**`; keeps `docs/SPEC.md` current on the main agent's request; no production code | backend-developer, ui-ux-developer |
+| backend-developer | All non-presentation code: `src/shared/**`, `src/service/**`, `src/guest/**` (incl. `bridge/**`), `src/cli/**`, `src/plugin/**`, `test/**` except `test/ui/**`; layout per `docs/SPEC.md` §12; the WP0 interface files only through the main agent | main agent (then qa-tester) |
+| ui-ux-developer | Presentation: `src/ui/**` (the rail, page, wall and other frames, `components/`, `model/`, `styles.css`) and `test/ui/**` (view-model tests and the visual harness scenarios); layout per `docs/SPEC.md` §12; carries the Design and Usability bars | main agent (then qa-tester) |
+| qa-tester | Verification of every M and L task (a risk surface makes an S an M); regression tests (`test/**`); 🟣 entries in `documentation/known-issues.md`; never fixes production code | main agent |
+| browser-tester | Second QA step for changes the user sees: walks the changed flow in the visual harness or a folder-installed OpenChamber, always on a scratch designs root, rail 320 and 480 px and the full-screen page, dark and light, with screenshots; checks the screens against the host look and the reference screens | main agent |
+| code-reviewer | Independent review of a diff, once at the end of an L task and whenever the user asks; logs minor issues to `documentation/known-issues.md` | main agent |
 
 Claude Code: agents live in `.claude/agents/*.md`, permissions in `.claude/settings.json`.
 OpenCode: the same team in `.opencode/agents/*.md`, permissions in `opencode.json`; the main
@@ -49,7 +53,7 @@ together: same roster, same rules.
 - `npm run guest-check`: the SDK's own package checker on the built manifest, HTML entries and service (run `npm run build` first). Not part of `npm run check`; CI and the release workflow run it right after.
 - `npm run pack`: release zip `design-chamber-<version>.zip` (run `npm run build` first; publishing it is user-gated).
 - `node test/ui/visual/shoot.mjs <filter> --out <scratch folder>`: the visual harness (run `npm run build` first). The built UI behind a mock host and the in-memory fake service, in headless Chrome, rail at 320 and 480 px and the page at 1400 px, dark and light; every `test/ui/visual/scenarios/*.mjs` runs, `<filter>` is a regex on the name. Not part of `npm test`. **Always pass `--out`**: the default writes into the tracked `documentation/pages/img/`. Chrome not at the usual path → set `DC_TEST_CHROME`.
-- `node .agents/render.js`: re-render the agent team from `.agents/team.json` and `.agents/roles/*.md`, then run `node .agents/verify-team.cjs`. Only the `team:start` to `team:end` block of this file is regenerated; the rest, the protocol and `.agents/rules/qa-grading.md` are edited by hand.
+- `node .agents/render.js`: re-render the agent team (agent-team-generator 2.0) from `.agents/team.json` and `.agents/roles/*.md`: the skill's renderer, then the wording fixes in `team.json` `post_render` and the em-dash pass, then `node .agents/verify-team.cjs`. It rewrites the agent files, the protocol and `.agents/rules/review-standard.md`, and only the `team:start` to `team:end` block of this file; edit the rest of this file by hand, and never the rendered copies.
 - **Quality gates: `npm run typecheck` · `npm run build` · `npm test` · `npm run guest-check`: all four pass before any task is done (`npm run check` runs the first three). No dev or watch command: there is no dev server by design (`docs/SPEC.md` §1); rebuild with `npm run build`.**
 
 ## Critical gotchas
@@ -89,11 +93,13 @@ Product decisions are in `docs/BRIEF.md`; anything not listed there is open: ask
 - **Linked chat:** each design remembers its `sessionId`; "Continue in chat" reopens it; a new chat if none or gone.
 
 ## UI
-- **Direction: native fidelity.** The extension looks like part of OpenChamber in the rail (320 to 480 px) and the full-screen page: host theme tokens (`ready.theme.tokens` as `--oc-*`), the `@openchamber/sdk/ui` kit (`--oc-sdk-*`), spacing `--dc-s1` to `--dc-s6` in `src/ui/styles.css`. No palette or typeface of our own, never a raw hex or a one-off size; colours follow the theme live. Verify at 320 and 480 px and the full-screen page, light and dark.
+- **Direction: native fidelity.** The extension looks like part of OpenChamber in the rail (320 to 480 px) and the full-screen page, with no palette or typeface of its own; colours follow the theme live. Verify at 320 and 480 px and the full-screen page, light and dark.
+- **Design system:** none of our own. Follow the host: its theme tokens (`ready.theme.tokens` as `--oc-*`), the `@openchamber/sdk/ui` kit (`--oc-sdk-*`, `.oc-sdk-*`), our spacing `--dc-s1` to `--dc-s6` in `src/ui/styles.css` and the shared pieces in `src/ui/components/`. Never a raw hex or a one-off size. A new shared piece built from those tokens, to match the kit, goes in `src/ui/components/` in the same piece of work.
+- **The feel of the app:** new screens are compared with the visual harness scenarios `library-views` (the designs list on the page and in the rail), `rail-filters` (the rail at 320 and 480 px) and `screens` (the canvas wall and its viewer chrome).
 - **Core flows** (each has a step budget): browse the designs list → open a page and export ZIP/HTML · open a design canvas wall → pan/zoom · add a comment pin → send it to chat · restore a version · change the designs folder · present a canvas · hand a design off to a coding chat.
 - **Glossary** (one term per concept): **design** = a page or canvas folder; **page** = a single HTML page design shown full screen (formerly "artifact"); **canvas** = a multi-screen design wall; **screen** = one page of a canvas; **viewport** = a device size; **artboard** = a screen at a viewport; **pin** = an element-anchored comment; **version** = a snapshot; **flow** = numbered steps of one journey in a line; **row** = screens the agent set side by side at one size.
 - **Copy:** plain words, no em dash in any text a user or an agent reads (`test/copy-no-em-dash.test.ts` scans every string under `src/`).
-- The Design bar and Usability bar in the ui-ux-developer agent file apply to every screen, whoever builds it.
+- The Design bar and Usability bar in the ui-ux-developer agent file apply to every screen, whoever builds it. Motion is welcome where it helps the user and must be smooth.
 
 ## Documentation
 Plain-English living docs in `documentation/` (protocol section 4): `README.md` index, `pages/`, `features/`, `specs/`, `known-issues.md`. Updated by whoever makes the change, confirmed by the main agent before a feature is Done, verified by qa-tester.

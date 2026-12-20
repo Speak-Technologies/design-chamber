@@ -1,12 +1,5 @@
 {
   "permissions": {
-    "allow": [
-      "Bash",
-      "Edit",
-      "Write",
-      "NotebookEdit",
-      "WebFetch",
-      "WebSearch"
-    ]
+    "allow": ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"]
   }
 }

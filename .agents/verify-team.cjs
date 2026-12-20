@@ -9,9 +9,11 @@
  *   node <skill-dir>/scripts/verify-team.cjs [target-root]
  *
  * Plain Node, no dependencies. Exit 1 on any FAIL. Warnings do not fail the run.
+ * Version 2.0.1 (agent-team-generator).
  */
 'use strict';
 
+const VERSION = '2.0.1';
 const fs = require('fs');
 const path = require('path');
 
@@ -30,12 +32,27 @@ const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 const relOf = (p) => path.relative(root, p).split(path.sep).join('/');
 const mdFiles = (dir) => (exists(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort() : []);
 const stem = (f) => f.replace(/\.md$/, '');
+console.log(`verify-team ${VERSION}\n`);
+
+// Where accepted 🟣 Minors are logged: team.json docs.known_issues_path, else what the last
+// render recorded in .agents/.rendered.json, else documentation/known-issues.md.
+const readJsonQuiet = (p) => { try { return JSON.parse(read(p)); } catch (e) { return null; } };
+const knownIssuesRel = (() => {
+  const team = exists(P('.agents', 'team.json')) ? readJsonQuiet(P('.agents', 'team.json')) : null;
+  const fromTeam = team && team.docs && team.docs.known_issues_path;
+  const rendered = exists(P('.agents', '.rendered.json')) ? readJsonQuiet(P('.agents', '.rendered.json')) : null;
+  const fromRender = rendered && rendered.known_issues_path;
+  const v = [fromTeam, fromRender].find((x) => typeof x === 'string' && x.trim());
+  return v ? v.replace(/\\/g, '/').replace(/^\.\//, '') : 'documentation/known-issues.md';
+})();
 
 // ---------------------------------------------------------------- 1. required files
 const protocolPath = P('.agents', 'rules', 'claude-agent-protocol.md');
 check(exists(P('AGENTS.md')), 'AGENTS.md exists');
 if (exists(P('AGENTS.md'))) check(/^# /.test(read(P('AGENTS.md')).trimStart()), 'AGENTS.md starts with its heading (no template prose or CLAUDE.md snippet above it)');
 check(exists(protocolPath), '.agents/rules/claude-agent-protocol.md exists');
+const reviewPath = P('.agents', 'rules', 'review-standard.md');
+check(exists(reviewPath), '.agents/rules/review-standard.md exists (the grading rubric the reviewing roles read)');
 check(exists(P('documentation', 'README.md')), 'documentation/README.md exists');
 
 const ccDir = P('.claude', 'agents');
@@ -105,7 +122,7 @@ const generated = (Array.isArray(manifest)
   : [
     P('AGENTS.md'), P('CLAUDE.md'), P('GEMINI.md'), protocolPath, P('.claude', 'settings.json'), ocConfigPath,
     ...walk(ccDir), ...walk(ocDir), ...walk(neutralDir),
-    P('documentation', 'README.md'), P('documentation', 'known-issues.md'),
+    P('documentation', 'README.md'), P(...knownIssuesRel.split('/')),
   ]).filter(exists);
 
 // In a file with a team block (AGENTS.md), only the block is the skill's.
@@ -125,7 +142,97 @@ function frontmatter(text) {
 }
 function fmValue(fm, key) {
   const m = fm.match(new RegExp(`^${key}:\\s*(.+)$`, 'm'));
-  return m ? m[1].trim() : null;
+  if (!m) return null;
+  const v = m[1].trim();
+  if (/^"(?:[^"\\]|\\.)*"$/.test(v)) { try { return JSON.parse(v); } catch (e) { return v.slice(1, -1); } }
+  if (/^'(?:[^']|'')*'$/.test(v)) return v.slice(1, -1).replace(/''/g, "'");
+  return v;
+}
+
+// Harnesses parse frontmatter as YAML, and one bad line (an unquoted ": " in a description)
+// stops the agent from loading. No YAML library here, so this is a strict subset check:
+// key: value lines, plain or quoted scalars, nested maps and lists by indentation, block
+// scalars. Anything it cannot read as valid is reported.
+const YAML_DQ = /^"(?:[^"\\]|\\.)*"(?:\s+#.*)?\s*$/;
+const YAML_SQ = /^'(?:[^']|'')*'(?:\s+#.*)?\s*$/;
+// Plain values YAML reads as something other than text (true, no, null, 12, 0x1F, ~).
+const YAML_NOT_TEXT = /^(?:true|false|yes|no|on|off|null|~|[-+]?(?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?|[-+]?0x[0-9a-f_]+|[-+]?0o?[0-7_]+|[-+]?\.inf|\.nan|\d+(?::[0-5]?\d)+(?:\.\d*)?)$/i;
+// Keys the harnesses read as text: a value that is empty, a comment or not text breaks the agent.
+const TEXT_KEYS = new Set(['name', 'description', 'model', 'mode', 'color', 'agent']);
+function yamlProblems(fm) {
+  const problems = [];
+  const lines = fm.split('\n');
+  const topKeys = new Set();
+  let cont = null; // indentation of a key whose plain value may continue on the next lines
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const at = `line ${i + 2}`;
+    if (/^\s*(#.*)?$/.test(line)) continue;
+    const indent = line.match(/^[ \t]*/)[0];
+    if (/\t/.test(indent)) { problems.push(`${at}: tab in the indentation`); cont = null; continue; }
+    if (cont !== null && indent.length > cont) {
+      // More indented than a key with a plain value: YAML reads this line as more of that value.
+      if (/: |:$/.test(line.trim())) problems.push(`${at}: ": " inside a value that runs over several lines; quote the value`);
+      continue;
+    }
+    const m = line.match(/^( *)((?:- +)*)([A-Za-z0-9_$][\w$.\/-]*|"[^"]*"|'[^']*')[ \t]*:(?:[ \t]+(.*?))?[ \t]*$/);
+    const item = !m && line.match(/^( *)- +(.*?)[ \t]*$/);
+    if (!m && !item) {
+      problems.push(`${at}: not a "key: value" line (${line.trim().slice(0, 40)})`);
+      cont = null; continue;
+    }
+    const keyIndent = (m ? m[1] : item[1]).length + (m ? m[2].length : 2);
+    if (m && m[1] === '' && m[2] === '') {
+      if (topKeys.has(m[3])) problems.push(`${at}: duplicate key "${m[3]}"`);
+      topKeys.add(m[3]);
+    }
+    const value = m ? (m[4] || '') : item[2];
+    cont = null;
+    const label = m ? `"${m[3]}"` : 'list item';
+    const textKey = m && m[1] === '' && m[2] === '' && TEXT_KEYS.has(m[3]);
+    if (value === '' || /^#/.test(value)) {
+      if (textKey) problems.push(`${at}: ${label} is empty${value ? ' (a value starting with "#" is a comment)' : ''}`);
+      continue;
+    }
+    if (textKey && YAML_NOT_TEXT.test(value.replace(/\s+#.*$/, ''))) problems.push(`${at}: ${label} is "${value}", which YAML reads as ${/^(?:null|~)$/i.test(value) ? 'empty' : /^\d|^[-+.]/.test(value) ? 'a number' : 'true or false'}; quote the value`);
+    if (value[0] === '"' || value[0] === "'") {
+      const re = value[0] === '"' ? YAML_DQ : YAML_SQ;
+      if (re.test(value)) continue;
+      // A quoted value may run over several lines; it must close before the next key.
+      let joined = value; let j = i;
+      while (!re.test(joined) && j + 1 < lines.length && /^\s/.test(lines[j + 1])) joined += ` ${lines[++j].trim()}`;
+      if (re.test(joined)) { i = j; continue; }
+      problems.push(`${at}: ${label} has a quoted value that is not closed properly (text after the closing quote, or an unescaped quote inside)`);
+      continue;
+    }
+    if (/^[|>]/.test(value)) {
+      if (!/^[|>][1-9+-]{0,2}(?:\s+#.*)?$/.test(value)) problems.push(`${at}: ${label} has a bad block scalar header (${value.slice(0, 20)})`);
+      const start = i;
+      while (i + 1 < lines.length && (/^\s*$/.test(lines[i + 1]) || lines[i + 1].match(/^ */)[0].length > keyIndent - (m ? m[2].length : 2))) i++;
+      if (textKey && !lines.slice(start + 1, i + 1).some((l) => l.trim())) problems.push(`${at}: ${label} is empty (a block scalar with no lines under it)`);
+      continue;
+    }
+    if (/^[[{]/.test(value)) {
+      // A short list such as [read, grep] is fine; anything else in brackets or braces
+      // (an unrendered {{tag}}, a colon, a nested collection) is reported.
+      if (textKey || !/^\[[^[\]{}:#"'`]*\]$|^\{[^[\]{}#"'`]*\}$/.test(value)) problems.push(`${at}: ${label} starts with "${value[0]}", which YAML reads as a collection; quote the value`);
+      continue;
+    }
+    if (/: |:$/.test(value)) problems.push(`${at}: ${label} has an unquoted ": " (YAML reads it as a nested mapping); quote the value`);
+    else if (textKey && / #/.test(value)) problems.push(`${at}: ${label} has an unquoted " #" (YAML cuts the value there as a comment); quote the value`);
+    else if (/^[,\]}#&*!%@`]/.test(value) || /^[-?:](\s|$)/.test(value)) problems.push(`${at}: ${label} starts with "${value[0]}", a YAML special character; quote the value`);
+    else cont = m ? m[1].length + m[2].length : item[1].length;
+  }
+  return problems;
+}
+function checkFrontmatterYaml(file) {
+  const text = read(file);
+  const rel = relOf(file);
+  if (!/^---\n/.test(text)) return;
+  const m = text.match(/^---\n([\s\S]*?)\n---[ \t]*(\n|$)/);
+  if (!m) { fail(`${rel}: frontmatter is closed with a --- line`); return; }
+  const problems = yamlProblems(m[1]);
+  check(problems.length === 0, `${rel}: frontmatter is valid YAML${problems.length ? ` (${problems.slice(0, 3).join('; ')}${problems.length > 3 ? '; …' : ''})` : ''}`);
 }
 
 // ---------------------------------------------------------------- 4. roster vs files
@@ -170,6 +277,9 @@ function checkAgentFile(file, kind) {
   return { text, fm, rel };
 }
 
+for (const f of mdFiles(ccDir)) checkFrontmatterYaml(path.join(ccDir, f));
+for (const f of mdFiles(ocDir)) checkFrontmatterYaml(path.join(ocDir, f));
+for (const f of [P('.opencode', 'commands', 'security-review.md'), P('.cursor', 'rules', 'agent-protocol.mdc')]) if (exists(f)) checkFrontmatterYaml(f);
 for (const f of mdFiles(ccDir)) checkAgentFile(path.join(ccDir, f), 'cc');
 for (const f of mdFiles(neutralDir)) checkAgentFile(path.join(neutralDir, f), 'neutral');
 
@@ -219,6 +329,7 @@ if (exists(protocolPath)) {
   const proto = read(protocolPath);
   check(/^## 6\. Autonomy & user-gated actions/mi.test(proto), 'protocol has §6 Autonomy & user-gated actions');
   check(/senior ladder/i.test(proto), 'protocol embeds the senior ladder');
+  check(/^### Task size decides the steps/m.test(proto) && /\*\*S\*\*[^\n]*\*\*M\*\*[^\n]*\*\*L\*\*/.test(proto), 'protocol §1 has the S / M / L size table');
 }
 check(/^## How we work/m.test(agentsMd) && /user-gated/i.test(agentsMd), 'AGENTS.md has "How we work" with the user-gated rule');
 for (const a of [...mdFiles(ccDir).map((f) => path.join(ccDir, f)), ...mdFiles(ocDir).map((f) => path.join(ocDir, f)), ...mdFiles(neutralDir).map((f) => path.join(neutralDir, f))]) {
@@ -252,12 +363,21 @@ if (makeTargets.length) {
 }
 
 // ---------------------------------------------------------------- 8. docs seeded
-if (rosterNames.has('code-reviewer')) check(exists(P('documentation', 'known-issues.md')), 'documentation/known-issues.md exists (code-reviewer logs minor issues there)');
+if (rosterNames.has('code-reviewer')) check(exists(P(...knownIssuesRel.split('/'))), `${knownIssuesRel} exists (code-reviewer logs minor issues there)`);
 for (const d of ['pages', 'features']) {
   const dir = P('documentation', d);
   check(exists(dir) && fs.readdirSync(dir).length > 0, `documentation/${d}/ exists and is tracked (.gitkeep or a doc)`);
 }
 if (exists(protocolPath)) check(/documentation\//.test(read(protocolPath)), 'protocol references documentation/');
+
+// ---------------------------------------------------------------- 9. word budgets
+// Instructions grow one "just in case" rule at a time. A warning, not a failure: the limits
+// leave room for a project's own rules, and a file listed in team.json `keep` is the project's.
+const words = (p) => read(p).split(/\s+/).filter(Boolean).length;
+const budget = (p, max) => { if (!exists(p)) return; const n = words(p); if (n > max) warn(`${relOf(p)} is ${n} words (budget ${max}): cut a rule that repeats another file before adding more`); else ok(`${relOf(p)} is within its word budget (${n}/${max})`); };
+budget(protocolPath, 2800);
+budget(reviewPath, 1800);
+for (const d of [ccDir, ocDir, neutralDir]) for (const f of mdFiles(d)) budget(path.join(d, f), 2000);
 
 // ---------------------------------------------------------------- summary
 console.log(`\n${failures === 0 ? 'verify-team: all checks passed' : `verify-team: ${failures} check(s) FAILED`}${warnings ? ` (${warnings} warning(s))` : ''}`);
