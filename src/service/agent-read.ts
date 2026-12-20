@@ -36,7 +36,7 @@ import { cliSystemStore } from './check/system-run.ts';
 import { parseEditsFile } from './edits/file.ts';
 import { isPlainTarget, resolveInside, samePath } from './paths.ts';
 import { classifyDir, DESIGN_FILE_READ_MAX_BYTES, isDesignFolder, isRealFolder, readPlainBounded, type PlainRead } from './root.ts';
-import { createArtifactRegistry, PRODUCTION_ADAPTERS, type ArtifactRegistry } from './artifacts/registry.ts';
+import { CONFLICT_ITEM_MESSAGE, createArtifactRegistry, PRODUCTION_ADAPTERS, type ArtifactRegistry } from './artifacts/registry.ts';
 import { readArtifactState } from './artifacts/store.ts';
 import type { ArtifactFacts, UnknownReason } from '../shared/artifact-types.ts';
 import { listReferenceViews } from './references/store.ts';
@@ -405,9 +405,12 @@ export const formatItemText = (item: ItemReadAnswer, typeName: string | null): s
   const lines = [`${item.title ?? item.slug} (${item.slug})`, `Folder: ${item.folder}`];
   if (!item.known) {
     lines.push(
-      item.reason === 'unreadable' || item.type === null
-        ? "Design Chamber can't read this item's artifact.json. Fix the file to open it."
-        : `This Design Chamber doesn't know the type "${item.type}". It was made with a newer Design Chamber.`,
+      // A design.json naming another kind: the fix is its "kind", not a newer build or an artifact.json.
+      item.reason === 'conflict'
+        ? CONFLICT_ITEM_MESSAGE
+        : item.reason === 'unreadable' || item.type === null
+          ? "Design Chamber can't read this item's artifact.json. Fix the file to open it."
+          : `This Design Chamber doesn't know the type "${item.type}". It was made with a newer Design Chamber.`,
     );
     return `${lines.join('\n')}\n`;
   }

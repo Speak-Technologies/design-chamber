@@ -203,12 +203,3 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Happens:** downgrade or mixed versions only · rare · **Effect:** a different wall on the older build only; the marks and the arrangement are kept (normalising happens in memory, and screen actions move the raw entries as they are), so the full rows and the arrangement return after updating
 **Why not fixed now:** an older build can't know limits or fields it never had; every addition is readable by it (library and canvas spec §D.3).
 **Fix prompt:** none. Update again; the canvas reads as before.
-
-### KI-67: `dc read` gives the wrong reason for a design.json that names another kind
-🟣 Minor · found 2026-12-20 · `src/service/agent-read.ts:408` (`formatItemText`) · owner: backend-developer
-**What:** a folder whose design.json says a kind that is not a page or a canvas (and has no state yet) is left alone, and every route and `dc check` say so. `dc read <slug>` and `design_read` answer something else: "This Design Chamber doesn't know the type "whiteboard". It was made with a newer Design Chamber.", or, when the kind is not a well-formed id, "Design Chamber can't read this item's artifact.json. Fix the file to open it." though the folder has no artifact.json. Neither says the fix is the `kind` in design.json.
-**Who:** the chat agent · **Seen:** visible in the tool's answer
-**Happens:** the agent writes `"kind": "whiteboard"` (or any word but page or canvas) into a new design.json, then reads the design · edge case · **Effect:** the agent is told the folder came from a newer build, or to fix a file that isn't there, so it may leave the design inert; `dc check` on the same folder says "Use canvas or page."
-**Why not fixed now:** found in QA of Phase 4 PR 1; small, and `dc check` and the library card give the right sentence
-**Fix prompt:**
-> In `src/service/agent-read.ts` `formatItemText`, answer `CONFLICT_ITEM_MESSAGE` (from `src/service/artifacts/registry.ts`) when `item.reason === 'conflict'`, before the unreadable and newer-type branches. Add a case to the `dc read` item tests (`test/service/agent-read*.test.ts` or `test/cli/dc-read*.test.ts`, wherever `formatItemText` is covered) for a folder with `design.json` `{"kind":"whiteboard"}` and one with `{"kind":"Not A Type"}`, both without state, asserting the sentence. Run `npm run typecheck`, `npm run build`, `npm test`.

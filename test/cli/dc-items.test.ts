@@ -8,6 +8,7 @@ import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import { CONFLICT_ITEM_MESSAGE } from '../../src/service/artifacts/registry.ts';
 import { useTmpRoot, type TmpRoot } from '../helpers/tmp-root.ts';
 
 const CLI = path.resolve(import.meta.dirname, '..', '..', 'src', 'cli', 'dc.ts');
@@ -54,4 +55,16 @@ test('dc read on a later type answers its type, as text and as JSON', async (t) 
   const answer = JSON.parse(json.out) as { slug: string; type: string; known: boolean; reason: string };
   assert.deepEqual([answer.slug, answer.type, answer.known, answer.reason], ['later-map', 'mindmap', false, 'newer']);
   assert.equal(dc(tmp, ['read', 'nothing-here']).code, 2);
+});
+
+test('dc read on a design.json naming another kind says to fix the kind', async (t) => {
+  const tmp = await useTmpRoot(t, 'dc-cli-items-');
+  await tmp.writeDesign('odd-kind', { 'design.json': { version: 1, kind: 'whiteboard', title: 'Odd' }, 'index.html': '<!doctype html><title>x</title>' });
+  await tmp.writeDesign('odd-word', { 'design.json': { version: 1, kind: 'Not A Type', title: 'Odder' } });
+  for (const slug of ['odd-kind', 'odd-word']) {
+    const text = dc(tmp, ['read', slug]);
+    assert.equal(text.code, 0, text.err);
+    assert.ok(text.out.includes(CONFLICT_ITEM_MESSAGE), text.out);
+    assert.doesNotMatch(text.out, /newer Design Chamber|artifact\.json/);
+  }
 });
