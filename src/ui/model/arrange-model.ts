@@ -33,6 +33,8 @@ export const RESTART_BODY = 'Your old arrangement couldn’t be read. It stays i
 export const RESTART_LABEL = 'Start a new arrangement';
 export const OTHER_WINDOW = 'The arrangement changed in another window. The wall shows it as it is now.';
 export const SAVE_FAILED_TITLE = 'Couldn’t save the arrangement';
+/** After Reorder on a wall where some boards are arranged: they did not move (phase 4 library and canvas, "Screen actions"). */
+export const ORDER_KEPT_ARRANGED = 'Order changed. Your arranged boards stayed put.';
 export const TIDY_LOCKED_REASON = 'Only locked boards are arranged here. Unlock them to tidy them up.';
 /** `LAYOUT_UNREADABLE_MESSAGE` (shared) in the UI's apostrophes. */
 export const UNREADABLE_TITLE = curlyApostrophes(LAYOUT_UNREADABLE_MESSAGE);
