@@ -49,6 +49,16 @@ export const BOARD_FONT_GENERIC: Readonly<Record<BoardFont, string>> = Object.fr
   hand: 'cursive',
 });
 
+/**
+ * The CSS `font-family` value every renderer uses for a board font: the face, then the bundled sans (which covers
+ * more characters than the hand and serif faces, and is what `layout.ts` measures a missing character with), then
+ * the generic family. Only our own fixed names: safe to put in an attribute or a canvas `font` string.
+ */
+export const boardFontStack = (font: BoardFont): string =>
+  font === 'sans'
+    ? `"${BOARD_FONT_FAMILIES.sans}", ${BOARD_FONT_GENERIC.sans}`
+    : `"${BOARD_FONT_FAMILIES[font]}", "${BOARD_FONT_FAMILIES.sans}", ${BOARD_FONT_GENERIC[font]}`;
+
 const FILE_STEMS: Readonly<Record<BoardFont, { folder: string; stem: string }>> = {
   sans: { folder: 'inter', stem: 'Inter' },
   serif: { folder: 'source-serif-4', stem: 'SourceSerif4' },
