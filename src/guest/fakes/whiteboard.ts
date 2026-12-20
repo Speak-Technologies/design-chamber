@@ -4,8 +4,8 @@
 //     the text inline or as one chunk, the parser's problems;
 //   - `GET /whiteboards/:slug/board/chunk`: the chunk, or 409 `stale` when the key is not the board's;
 //   - `POST /whiteboards/:slug/board/patch`: the same body rules (400), 409 `stale` when `base` is not the board's
-//     sha, the ops applied with the shared `applyOps`, the result parsed again (422), the `(writer, seq)` memo, and a
-//     `files` event with `origin: 'user'`, the writer and the new sha.
+//     sha, the ops inline or from a text upload, applied with the shared `applyOps`, the result parsed again (422),
+//     the `(writer, seq)` memo, and a `files` event with `origin: 'user'`, the writer and the new sha.
 // The other whiteboard routes (media, templates, imports, embeds) are not built in the service yet and are not here.
 // A test or the harness seeds a board with `boards.set(slug, text)` or plays the agent with `agentWrite`.
 
@@ -73,15 +73,27 @@ export const register = (fake: FakeLane): WhiteboardFakes => {
     if (typeof base !== 'string' || !SHA256_PATTERN.test(base)) return fake.fail('bad-request', 'The save request does not say which board it was made on.');
     if (typeof writer !== 'string' || !BOARD_WRITER_ID_PATTERN.test(writer)) return fake.fail('bad-request', 'The save request does not say which view made it.');
     if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) return fake.fail('bad-request', 'The save request has no valid number.');
-    // The fake takes the changes inline; the real route also reads them from a text upload.
-    if (!Array.isArray(ops) || body.uploadId !== undefined) return fake.fail('bad-request', 'Send the changes or an upload of them, not both.');
+    const { uploadId } = body;
+    if ((ops === undefined) === (uploadId === undefined) || (ops !== undefined && !Array.isArray(ops))) return fake.fail('bad-request', 'Send the changes or an upload of them, not both.');
+    if (uploadId !== undefined && typeof uploadId !== 'string') return fake.fail('bad-request', 'The upload id is not valid.');
 
+    // As the service: the memo is asked first, and an uploaded save is known by its upload id.
     const key = `${slug}\0${writer}\0${seq}`;
-    const digest = JSON.stringify(ops);
+    const digest = uploadId === undefined ? `o:${JSON.stringify(ops)}` : `u:${uploadId}`;
     const known = memo.get(key);
     if (known !== undefined) return known.digest === digest ? known.answer : fake.fail('bad-request', 'That save was already made with other changes. Reload the board and try again.');
 
-    const checked = parseOps(ops);
+    let raw: unknown = ops;
+    if (uploadId !== undefined) {
+      const uploaded = fake.takeUpload(uploadId);
+      if (uploaded === null) return fake.fail('not-found', 'The upload expired. Try again.');
+      try {
+        raw = JSON.parse(uploaded) as unknown;
+      } catch {
+        return fake.fail('bad-request', 'The uploaded changes are not valid.');
+      }
+    }
+    const checked = parseOps(raw);
     if (!checked.ok) return fake.fail('bad-request', checked.message);
     if (text === null || sha256Hex(text) !== base) return fake.fail('stale', STALE);
     const parsed = parseBoard(text);

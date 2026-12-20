@@ -1,0 +1,613 @@
+// The open board's save loop and merge (whiteboard technical AD-7, AD-8, AD-9; §19.3 `sync.test.ts`): what the user
+// did is never lost when the agent writes during a save, when a save fails or its answer is lost, and when the file
+// keeps changing. Mutations that must turn this file red are named on the tests they belong to.
+
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import { BOARD_BUSY_RETRIES, BOARD_STALE_WAIT_MS } from '../../../src/guest/whiteboard/doc.ts';
+import type { DocNotice, DocSaveState } from '../../../src/guest/whiteboard/notices.ts';
+import { parseBoard } from '../../../src/shared/board/parse.ts';
+import type { BoardItem, BoardOp } from '../../../src/shared/board/schema.ts';
+import { serializeBoard } from '../../../src/shared/board/serialize.ts';
+import { BOARD_PATCH_INLINE_CHARS_MAX, BOARD_REBASE_ATTEMPTS, BOARD_SAVE_DEBOUNCE_MS, BOARD_SAVE_MAX_WAIT_MS } from '../../../src/shared/limits.ts';
+import type { ChromeNotice, SaveState } from '../../../src/ui/whiteboard/chrome/port.ts';
+import { createRig, itemOf, moveTo, setText, sha, SLUG, START, viewIsFile, WRITER } from './rig.ts';
+
+const isPatch = (request: { method: string; path: string }): boolean => request.method === 'POST' && request.path.endsWith('/board/patch');
+const kinds = (notices: readonly DocNotice[]): string[] => notices.map((notice) => notice.kind);
+const refusal = (status: number, error: string, message: string) => ({ status, body: JSON.stringify({ error, message }) });
+
+// The doc's notices and save state are the chrome's own shapes (src/ui/whiteboard/chrome/port.ts), both ways.
+const pinNotice = (notice: DocNotice): ChromeNotice => notice;
+const pinBack = (notice: Exclude<ChromeNotice, { kind: 'removed-editing' }>): DocNotice => notice;
+const pinSave = (state: DocSaveState): SaveState => state;
+void [pinNotice, pinBack, pinSave];
+
+describe('saving', () => {
+  test('a change is on the board at once, saved after the debounce with the base, the writer and a number, and its echo raises nothing', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    assert.equal(doc.state().phase, 'ready');
+    assert.deepEqual(doc.state().save, { kind: 'saved' });
+
+    assert.deepEqual(doc.apply([setText('st_1', 'Pricing tiers')], 'Edit text'), { ok: true, changed: true });
+    assert.equal(itemOf(doc.state().board, 'st_1')?.text, 'Pricing tiers');
+    assert.deepEqual(doc.state().save, { kind: 'saving' });
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS - 1);
+    assert.equal(rig.patches().length, 0, 'not before the debounce');
+    await rig.clock.advance(1);
+    assert.deepEqual(rig.patches(), [{ base: sha(serializeBoard(START)), writer: WRITER, seq: 1, ops: [setText('st_1', 'Pricing tiers')] }]);
+    assert.deepEqual(doc.state().save, { kind: 'saved' });
+    assert.ok(viewIsFile(doc.state(), rig));
+
+    // Mutation: treat our own writer as someone else (drop the `event.writer === writer` line): a read and a notice follow.
+    const before = rig.requests.length;
+    const events = await rig.deliver();
+    assert.equal(events.length, 1);
+    assert.equal(events[0]?.writer, WRITER);
+    assert.equal(rig.requests.length, before, 'our own echo is not read');
+    assert.deepEqual(doc.state().notices, []);
+    doc.dispose();
+  });
+
+  test('quick changes go in one save, a change during a save goes in the next, and nobody waits longer than the max', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    doc.apply([setText('st_1', 'a')], 'Edit text');
+    await rig.clock.advance(400);
+    doc.apply([setText('st_2', 'b')], 'Edit text');
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    assert.deepEqual(rig.patches().map((patch) => [patch.seq, patch.ops?.length]), [[1, 2]]);
+
+    // A change made while the save is out stays queued and is saved with the next number.
+    rig.between = (request) => {
+      if (isPatch(request) && rig.patches().length === 2) doc.apply([setText('st_3', 'during')], 'Edit text');
+    };
+    doc.apply([setText('st_1', 'c')], 'Edit text');
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    assert.equal(doc.state().pending, 1);
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    assert.deepEqual(rig.patches().map((patch) => patch.seq), [1, 2, 3]);
+    assert.ok(viewIsFile(doc.state(), rig));
+
+    // Typing on and on: the first unsaved change is saved by the max wait.
+    const sent = rig.patches().length;
+    for (let n = 0; n < 7; n += 1) {
+      doc.apply([setText('st_2', `typing ${n}`)], 'Edit text');
+      await rig.clock.advance(500);
+      if (rig.patches().length > sent) break;
+    }
+    assert.ok(rig.patches().length > sent, `a save within ${BOARD_SAVE_MAX_WAIT_MS} ms`);
+    await rig.drain(doc);
+    assert.ok(viewIsFile(doc.state(), rig));
+    doc.dispose();
+  });
+
+  test('a change the board cannot hold is refused with a sentence and nothing is queued', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    const refused = doc.apply([{ op: 'set', id: 'st_1', props: { w: -5 } }], 'Resize');
+    assert.equal(refused.ok, false);
+    assert.match(refused.ok ? '' : refused.message, /^That change can't be made: /);
+    const unknown = doc.apply([{ op: 'launch' } as unknown as BoardOp], 'Nothing');
+    assert.equal(unknown.ok, false);
+    assert.deepEqual(doc.apply([setText('st_1', 'Pricing')], 'Same'), { ok: true, changed: false });
+    assert.equal(doc.state().pending, 0);
+    assert.equal(doc.state().canUndo, false);
+    assert.equal(itemOf(doc.state().board, 'st_1')?.w, 200);
+    doc.dispose();
+  });
+
+  test('a save too long for one request goes through an upload', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    const ops: BoardOp[] = Array.from({ length: 90 }, (_, n) => ({ op: 'add', page: 'pg_1', item: { id: `big_${n}`, type: 'sticky', x: n, y: n, w: 200, h: 200, text: 'words '.repeat(150) } }));
+    assert.ok(JSON.stringify(ops).length > BOARD_PATCH_INLINE_CHARS_MAX);
+    assert.equal(doc.apply(ops, 'Paste').ok, true);
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    const [patch] = rig.patches();
+    assert.equal(typeof patch?.uploadId, 'string');
+    assert.equal(patch?.ops, undefined);
+    assert.deepEqual(doc.state().save, { kind: 'saved' });
+    assert.ok(viewIsFile(doc.state(), rig));
+    doc.dispose();
+  });
+
+  test('flush saves now and says whether everything is saved', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    assert.equal(await doc.flush(), true);
+    doc.apply([setText('st_1', 'now')], 'Edit text');
+    const done = doc.flush();
+    assert.equal(await done, true);
+    assert.equal(itemOf(rig.file(), 'st_1')?.text, 'now');
+    rig.intercept = (request) => (isPatch(request) ? refusal(422, 'invalid', 'The disk is full.') : undefined);
+    doc.apply([setText('st_1', 'later')], 'Edit text');
+    assert.equal(await doc.flush(), false);
+    doc.dispose();
+  });
+});
+
+describe('the agent writes while the user has unsaved changes', () => {
+  test('a stale save is read, rebased and sent again with the same number; both changes are in the file', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    doc.apply([setText('st_1', 'Mine')], 'Edit text');
+    rig.agent([setText('st_2', 'Agent wrote this')]);
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    // Mutation: bump the number on a stale answer (`seq += 1` in the stale branch): the second save is number 2.
+    assert.deepEqual(rig.patches().map((patch) => patch.seq), [1, 1]);
+    assert.notEqual(rig.patches()[0]?.base, rig.patches()[1]?.base);
+    assert.equal(itemOf(rig.file(), 'st_1')?.text, 'Mine');
+    assert.equal(itemOf(rig.file(), 'st_2')?.text, 'Agent wrote this');
+    assert.ok(viewIsFile(doc.state(), rig));
+    assert.deepEqual(doc.state().save, { kind: 'saved' });
+
+    const [notice] = doc.state().notices;
+    assert.deepEqual(notice, { kind: 'agent-change', id: notice?.id, count: 1, pageId: 'pg_1', pageTitle: 'Ideas', clashes: [], undoable: true, prunedUndo: false });
+    assert.deepEqual(doc.noticeChange(notice?.id ?? ''), { pageId: 'pg_1', ids: ['st_2'] });
+    // The agent's own event arrives after the merge: the file is already this one, so nothing more is said.
+    await rig.deliver();
+    assert.equal(doc.state().notices.length, 1);
+    doc.dispose();
+  });
+
+  test('the agent writes between the save and its answer: the next read merges it and the save is not repeated', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    doc.apply([setText('st_1', 'Mine')], 'Edit text');
+    rig.between = (request) => {
+      if (!isPatch(request)) return;
+      rig.between = null;
+      rig.agent([setText('st_3', 'After your save')]);
+    };
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    await rig.deliver();
+    assert.equal(rig.patches().length, 1);
+    assert.equal(itemOf(doc.state().board, 'st_3')?.text, 'After your save');
+    assert.equal(itemOf(doc.state().board, 'st_1')?.text, 'Mine');
+    assert.ok(viewIsFile(doc.state(), rig));
+    assert.deepEqual(kinds(doc.state().notices), ['agent-change']);
+    doc.dispose();
+  });
+
+  test('text the agent also changed: the agent wins, the clash is listed, and Use mine puts the user’s text back as one undo step', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    doc.apply([setText('st_1', 'Mine'), moveTo('st_1', 40, 50)], 'Edit');
+    rig.agent([setText('st_1', 'Theirs'), moveTo('st_1', 900, 900)]);
+    await rig.deliver();
+    const [notice] = doc.state().notices;
+    assert.ok(notice?.kind === 'agent-change');
+    assert.deepEqual(notice.clashes, [{ id: 'st_1', label: 'Theirs', fields: ['text'] }]);
+    // Positions are the user's: no clash, the user's place stands.
+    assert.deepEqual([itemOf(doc.state().board, 'st_1')?.text, itemOf(doc.state().board, 'st_1')?.x], ['Theirs', 40]);
+
+    // Mutation: make `useMine` a no-op (or apply an empty list): the file keeps "Theirs".
+    assert.deepEqual(doc.useMine(notice.id, 'st_1'), { ok: true, changed: true });
+    assert.equal(itemOf(doc.state().board, 'st_1')?.text, 'Mine');
+    const after = doc.state().notices[0];
+    assert.ok(after?.kind === 'agent-change' && after.clashes.length === 0);
+    await rig.drain(doc);
+    assert.deepEqual([itemOf(rig.file(), 'st_1')?.text, itemOf(rig.file(), 'st_1')?.x], ['Mine', 40]);
+    assert.equal(doc.undo(), true);
+    assert.equal(itemOf(doc.state().board, 'st_1')?.text, 'Theirs');
+    doc.dispose();
+  });
+
+  test('the agent removed what the user was editing: listed as removed, and Put it back re-adds the user’s version', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    doc.apply([setText('st_2', 'Still needed')], 'Edit text');
+    rig.agent([{ op: 'remove', id: 'st_2' }]);
+    await rig.deliver();
+    assert.equal(itemOf(doc.state().board, 'st_2'), null);
+    const [notice] = doc.state().notices;
+    assert.ok(notice?.kind === 'agent-change');
+    assert.deepEqual(notice.clashes, [{ id: 'st_2', label: 'Still needed', fields: ['removed'] }]);
+    assert.deepEqual(doc.putBack(notice.id), { ok: true, changed: true });
+    await rig.drain(doc);
+    assert.equal(itemOf(rig.file(), 'st_2')?.text, 'Still needed');
+    doc.dispose();
+  });
+
+  test('a file that keeps changing: five tries, then the save waits with its sentence, and it is saved once the file settles', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    let writes = 0;
+    rig.intercept = (request) => {
+      if (isPatch(request)) rig.agent([setText('st_3', `agent ${(writes += 1)}`)]);
+      return undefined;
+    };
+    doc.apply([setText('st_1', 'Mine')], 'Edit text');
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    // Mutation: drop the cap (`staleRuns >= BOARD_REBASE_ATTEMPTS`): the saves never stop and this count runs away.
+    assert.equal(rig.patches().length, BOARD_REBASE_ATTEMPTS);
+    assert.deepEqual(doc.state().save, { kind: 'waiting' });
+    assert.ok(rig.patches().every((patch) => patch.seq === 1));
+    await rig.clock.advance(BOARD_STALE_WAIT_MS - 1);
+    assert.equal(rig.patches().length, BOARD_REBASE_ATTEMPTS, 'nothing is sent while it waits');
+    assert.equal(itemOf(doc.state().board, 'st_1')?.text, 'Mine', 'the change stays on the board');
+    assert.equal(doc.state().pending, 1);
+
+    rig.intercept = null;
+    await rig.clock.advance(1);
+    assert.equal(rig.patches().length, BOARD_REBASE_ATTEMPTS + 1);
+    assert.deepEqual(doc.state().save, { kind: 'saved' });
+    assert.equal(itemOf(rig.file(), 'st_1')?.text, 'Mine');
+    assert.ok(viewIsFile(doc.state(), rig));
+    // One notice for the whole burst.
+    assert.deepEqual(kinds(doc.state().notices), ['agent-change']);
+    doc.dispose();
+  });
+
+  test('several agent writes while one notice is up join it, and Show names the page with the most changes', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    rig.agent([setText('st_1', 'one')]);
+    await rig.deliver();
+    rig.agent([setText('st_2', 'two'), setText('st_1', 'one again')]);
+    await rig.deliver();
+    rig.agent([{ op: 'add', page: 'pg_1', item: { id: 'st_9', type: 'sticky', x: 0, y: 400, w: 200, h: 200, text: 'new' } }]);
+    await rig.deliver();
+    const notices = doc.state().notices;
+    assert.equal(notices.length, 1);
+    assert.ok(notices[0]?.kind === 'agent-change');
+    assert.equal(notices[0].count, 3);
+    assert.deepEqual(doc.noticeChange(notices[0].id)?.ids.sort(), ['st_1', 'st_2', 'st_9']);
+    doc.dismissNotice(notices[0].id);
+    assert.deepEqual(doc.state().notices, []);
+    // After it was dismissed the next change is a new notice.
+    rig.agent([setText('st_3', 'three')]);
+    await rig.deliver();
+    assert.equal(doc.state().notices.length, 1);
+    assert.notEqual(doc.state().notices[0]?.id, notices[0].id);
+    doc.dispose();
+  });
+
+  test('Undo in the notice takes the agent’s changes back item by item and keeps what the user did since', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    rig.agent([setText('st_1', 'agent one'), setText('st_2', 'agent two'), { op: 'add', page: 'pg_1', item: { id: 'st_9', type: 'sticky', x: 0, y: 400, w: 200, h: 200, text: 'agent new' } }]);
+    await rig.deliver();
+    doc.apply([setText('st_3', 'mine, later')], 'Edit text');
+    const [notice] = doc.state().notices;
+    assert.ok(notice?.kind === 'agent-change' && notice.undoable);
+
+    // One item first (A4), then the rest.
+    assert.deepEqual(doc.undoAgentChange(notice.id, ['st_2']), { ok: true, changed: true });
+    assert.equal(itemOf(doc.state().board, 'st_2')?.text, 'Launch');
+    assert.equal(itemOf(doc.state().board, 'st_1')?.text, 'agent one');
+    assert.equal(doc.state().notices[0]?.kind, 'agent-change');
+    assert.deepEqual(doc.undoAgentChange(notice.id), { ok: true, changed: true });
+    assert.deepEqual(doc.state().notices, [{ kind: 'agent-undone', id: notice.id, count: 2 }]);
+    await rig.drain(doc);
+    const file = rig.file();
+    assert.deepEqual([itemOf(file, 'st_1')?.text, itemOf(file, 'st_2')?.text, itemOf(file, 'st_9'), itemOf(file, 'st_3')?.text], ['Pricing', 'Launch', null, 'mine, later']);
+    // It was a user step: undo brings the agent's version of those items back.
+    assert.equal(doc.undo(), true);
+    assert.equal(itemOf(doc.state().board, 'st_1')?.text, 'agent one');
+    doc.dispose();
+  });
+
+  test('another view of the same user: merged with no notice, and only a clash says so', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    const other = (seq: number, ops: BoardOp[]) => rig.client.call('POST /whiteboards/:slug/board/patch', { params: { slug: SLUG }, body: { base: sha(rig.text()), writer: 'w_otherview01', seq, ops } });
+    await other(1, [setText('st_2', 'from the rail')]);
+    await rig.deliver();
+    assert.equal(itemOf(doc.state().board, 'st_2')?.text, 'from the rail');
+    assert.deepEqual(doc.state().notices, []);
+
+    doc.apply([setText('st_1', 'page text')], 'Edit text');
+    await other(2, [setText('st_1', 'rail text')]);
+    await rig.deliver();
+    const [notice] = doc.state().notices;
+    assert.deepEqual(notice, { kind: 'other-view', id: notice?.id, clashes: [{ id: 'st_1', label: 'rail text', fields: ['text'] }] });
+    doc.useMine(notice?.id ?? '', null);
+    assert.deepEqual(doc.state().notices, []);
+    await rig.drain(doc);
+    assert.equal(itemOf(rig.file(), 'st_1')?.text, 'page text');
+    doc.dispose();
+  });
+});
+
+describe('a save that fails', () => {
+  test('a refusal keeps the change on the board, says why, and Try again saves it', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    rig.intercept = (request) => (isPatch(request) ? refusal(422, 'invalid', 'The disk is full.') : undefined);
+    doc.apply([setText('st_1', 'Keep me')], 'Edit text');
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    assert.deepEqual(doc.state().save, { kind: 'failed', reason: 'The disk is full.' });
+    assert.deepEqual(doc.state().notices, [{ kind: 'save-failed', id: 'save-failed', reason: 'The disk is full.' }]);
+    assert.equal(itemOf(doc.state().board, 'st_1')?.text, 'Keep me');
+    await rig.clock.advance(60_000);
+    assert.equal(rig.patches().length, 1, 'a refusal is not retried on its own');
+
+    rig.intercept = null;
+    doc.retry();
+    await rig.clock.advance(0);
+    assert.deepEqual(doc.state().save, { kind: 'saved' });
+    assert.deepEqual(doc.state().notices, []);
+    assert.equal(itemOf(rig.file(), 'st_1')?.text, 'Keep me');
+    // The refused save was never made, so its number was used again.
+    assert.deepEqual(rig.patches().map((patch) => patch.seq), [1, 1]);
+    doc.dispose();
+  });
+
+  test('a lost answer: the same save is sent again exactly, the service answers from its memo, nothing is applied twice', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    let lose = true;
+    rig.intercept = (request) => {
+      if (!isPatch(request) || !lose) return undefined;
+      lose = false;
+      return 'lose';
+    };
+    doc.apply([{ op: 'add', page: 'pg_1', item: { id: 'st_new', type: 'sticky', x: 0, y: 300, w: 200, h: 200, text: 'once' } }], 'Add');
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    assert.equal(doc.state().save.kind, 'failed');
+    assert.equal(itemOf(rig.file(), 'st_new')?.text, 'once', 'the save did land');
+    // More work while the answer is unknown: it must not ride on the number of the unknown save.
+    doc.apply([setText('st_1', 'second')], 'Edit text');
+    await rig.clock.advance(2_000);
+    const [first, again, next] = rig.patches();
+    assert.deepEqual(again, first, 'sent again exactly as it was');
+    assert.equal(next?.seq, 2);
+    assert.deepEqual(doc.state().save, { kind: 'saved' });
+    assert.ok(viewIsFile(doc.state(), rig));
+    assert.equal(rig.file().pages[0]?.items.filter((item) => item.id === 'st_new').length, 1);
+    doc.dispose();
+  });
+
+  test('a request that never arrived, then the agent writes: sent again, found stale, rebased, saved with the same number', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    let drop = true;
+    rig.intercept = (request) => {
+      if (!isPatch(request) || !drop) return undefined;
+      drop = false;
+      return 'drop';
+    };
+    doc.apply([setText('st_1', 'Mine')], 'Edit text');
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    assert.equal(doc.state().save.kind, 'failed');
+    rig.agent([setText('st_2', 'Agent')]);
+    await rig.deliver();
+    await rig.clock.advance(2_000);
+    assert.deepEqual(doc.state().save, { kind: 'saved' });
+    assert.ok(rig.patches().every((patch) => patch.seq === 1));
+    assert.deepEqual([itemOf(rig.file(), 'st_1')?.text, itemOf(rig.file(), 'st_2')?.text], ['Mine', 'Agent']);
+    assert.ok(viewIsFile(doc.state(), rig));
+    doc.dispose();
+  });
+
+  test('a busy file is tried again a few times before the save is called failed', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    let busy = 2;
+    rig.intercept = (request) => (isPatch(request) && (busy -= 1) >= 0 ? refusal(409, 'conflict', 'Another program is using this file. Close it and try again.') : undefined);
+    doc.apply([setText('st_1', 'a')], 'Edit text');
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS + 5_000);
+    assert.deepEqual(doc.state().save, { kind: 'saved' });
+    assert.equal(rig.patches().length, 3);
+
+    busy = 100;
+    doc.apply([setText('st_1', 'b')], 'Edit text');
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS + 60_000);
+    assert.deepEqual(doc.state().save, { kind: 'failed', reason: 'Another program is using this file. Close it and try again.' });
+    assert.equal(rig.patches().length, 3 + BOARD_BUSY_RETRIES + 1);
+    assert.equal(itemOf(doc.state().board, 'st_1')?.text, 'b');
+    doc.dispose();
+  });
+});
+
+describe('opening, and a file that cannot be read', () => {
+  test('no file yet: the sentence, then the board when the agent writes it', async () => {
+    const rig = createRig(null);
+    const doc = await rig.open();
+    assert.deepEqual([doc.state().phase, doc.state().message, doc.state().board], ['missing', "The agent hasn't written this board yet.", null]);
+    assert.equal(doc.apply([setText('st_1', 'x')], 'Edit text').ok, false);
+    rig.agent(serializeBoard(START));
+    await rig.deliver();
+    assert.equal(doc.state().phase, 'ready');
+    assert.ok(viewIsFile(doc.state(), rig));
+    assert.deepEqual(doc.state().notices, [], 'the first board is not "a change"');
+    doc.dispose();
+  });
+
+  test('opened on a broken file: the reason with its line, nothing to draw, and it opens when the file is fixed', async () => {
+    const rig = createRig(serializeBoard(START).replace('"type":"sticky","x":0', '"type":"sticky","x":"left"'));
+    const doc = await rig.open();
+    const state = doc.state();
+    assert.equal(state.phase, 'invalid');
+    assert.equal(state.board, null);
+    assert.match(state.message ?? '', /^This board's file can't be read: .+\.$/);
+    const [notice] = state.notices;
+    assert.ok(notice?.kind === 'broken-file');
+    assert.deepEqual([notice.hasLastGood, notice.canRestore, typeof notice.line], [false, false, 'number']);
+    rig.agent(serializeBoard(START));
+    await rig.deliver();
+    assert.deepEqual([doc.state().phase, doc.state().notices.length], ['ready', 0]);
+    doc.dispose();
+  });
+
+  test('the agent breaks the file while it is open: nothing changes during the grace, then the last good board stays, read only, and unsaved work is saved once the file is good', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    doc.apply([setText('st_1', 'Unsaved')], 'Edit text');
+    rig.agent(rig.text().slice(0, 80));
+    await rig.deliver();
+    // Mutation: no grace (show the broken state on the first bad read): this notice list is not empty.
+    assert.deepEqual(doc.state().notices, []);
+    assert.equal(doc.state().readOnlyReason, null);
+
+    await rig.clock.advance(1_500);
+    const [notice] = doc.state().notices;
+    assert.ok(notice?.kind === 'broken-file' && notice.hasLastGood);
+    assert.match(doc.state().readOnlyReason ?? '', /read only/);
+    assert.equal(itemOf(doc.state().board, 'st_1')?.text, 'Unsaved', 'the last good board with the unsaved change is still on show');
+    assert.equal(doc.apply([setText('st_2', 'x')], 'Edit text').ok, false);
+    assert.equal(doc.state().pending, 1);
+    assert.equal(rig.text().length, 80, 'the broken file is never written over');
+
+    rig.agent(serializeBoard({ ...START, pages: START.pages.map((page) => ({ ...page, title: 'Fixed' })) }));
+    await rig.deliver();
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    assert.equal(doc.state().readOnlyReason, null);
+    assert.equal(itemOf(rig.file(), 'st_1')?.text, 'Unsaved');
+    assert.equal(rig.file().pages[0]?.title, 'Fixed');
+    assert.ok(!kinds(doc.state().notices).includes('broken-file'));
+    doc.dispose();
+  });
+
+  test('a half-written file that is whole again within the grace never shows as broken', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    const seen: string[] = [];
+    doc.subscribe((state) => seen.push(...kinds(state.notices)));
+    rig.agent(rig.text().slice(0, 80));
+    await rig.deliver();
+    await rig.clock.advance(700);
+    rig.agent(serializeBoard({ ...START, pages: START.pages.map((page) => ({ ...page, items: page.items.map((item) => (item.id === 'st_1' ? ({ ...item, text: 'whole again' } as BoardItem) : item)) })) }));
+    await rig.deliver();
+    await rig.clock.advance(5_000);
+    assert.ok(!seen.includes('broken-file'));
+    assert.equal(itemOf(doc.state().board, 'st_1')?.text, 'whole again');
+    doc.dispose();
+  });
+
+  test('a newer board opens read only; too big and a link say so', async () => {
+    const newer = createRig(serializeBoard(START).replace('board@1', 'board@2'));
+    const doc = await newer.open();
+    assert.equal(doc.state().phase, 'ready');
+    assert.match(doc.state().readOnlyReason ?? '', /newer Design Chamber/);
+    assert.deepEqual(kinds(doc.state().notices), ['newer-schema']);
+    assert.equal(doc.apply([setText('st_1', 'x')], 'Edit text').ok, false);
+    doc.dispose();
+
+    for (const [state, sentence] of [['too-large', "This board's file is bigger than 5 MB, the most a board can hold."], ['link', "This board's file is a link, so Design Chamber can't open it here."]] as const) {
+      const rig = createRig();
+      rig.intercept = (request) => (request.path.endsWith('/board') ? { status: 200, body: JSON.stringify({ state, sha: null, bytes: 0, text: null, chunk: null, problems: [], lastGood: null, media: { bytes: 0, files: 0 } }) } : undefined);
+      const opened = await rig.open();
+      assert.deepEqual([opened.state().phase, opened.state().message, opened.state().board], [state, sentence, null]);
+      opened.dispose();
+    }
+  });
+
+  test('a board over the inline size is read in chunks', async () => {
+    const big = { ...START, pages: [{ ...START.pages[0], id: 'pg_1', title: 'Ideas', items: Array.from({ length: 1_500 }, (_, n) => ({ id: `st_${n}`, type: 'sticky', x: n, y: n, w: 200, h: 200, text: 'A long thought about pricing. '.repeat(25) })) as BoardItem[] }] };
+    const rig = createRig(big);
+    assert.ok(rig.text().length > 1_000_000);
+    const doc = await rig.open();
+    assert.equal(doc.state().phase, 'ready');
+    assert.ok(rig.requests.some((request) => request.path.endsWith('/board/chunk')));
+    assert.ok(viewIsFile(doc.state(), rig));
+    doc.dispose();
+  });
+
+  test('answers that are not what the service promises are refused with a sentence, and Try again reads again', async () => {
+    const text = serializeBoard(START);
+    const good = { state: 'ok', sha: sha(text), bytes: text.length, text, chunk: null, problems: [], lastGood: null, media: { bytes: 0, files: 0 } };
+    const hostile: [string, string][] = [
+      ['not JSON', '<html>busy</html>'],
+      ['not an object', '[1,2,3]'],
+      ['an unknown state', JSON.stringify({ ...good, state: 'fine' })],
+      ['no sha', JSON.stringify({ ...good, sha: null })],
+      ['a sha that is not the text’s', JSON.stringify({ ...good, sha: 'a'.repeat(64) })],
+      ['text that is not text', JSON.stringify({ ...good, text: { toString: 'x' } })],
+      ['text bigger than a board', JSON.stringify({ ...good, text: 'x'.repeat(5 * 1024 * 1024 + 1) })],
+      ['neither text nor chunks', JSON.stringify({ ...good, text: null })],
+      ['a chunk count that lies', JSON.stringify({ ...good, text: null, chunk: { key: good.sha, count: 1e9 } })],
+      ['a chunk key that is not the sha', JSON.stringify({ ...good, text: null, chunk: { key: 'b'.repeat(64), count: 1 } })],
+      ['a fractional chunk count', JSON.stringify({ ...good, text: null, chunk: { key: good.sha, count: 1.5 } })],
+    ];
+    for (const [name, body] of hostile) {
+      const rig = createRig();
+      rig.intercept = (request) => (request.path.endsWith('/board') ? { status: 200, body } : undefined);
+      const doc = await rig.open();
+      assert.deepEqual([doc.state().phase, doc.state().board], ['failed', null], name);
+      assert.match(doc.state().message ?? '', /couldn't read|could not be read/, name);
+      rig.intercept = null;
+      doc.retry();
+      await rig.clock.advance(0);
+      assert.equal(doc.state().phase, 'ready', name);
+      doc.dispose();
+    }
+
+    // Chunks that add up to more than a board, and chunks that are not the bytes the answer named.
+    for (const chunk of ['y'.repeat(3 * 1024 * 1024), 'not the board']) {
+      const rig = createRig();
+      rig.intercept = (request) => {
+        if (request.path.endsWith('/board')) return { status: 200, body: JSON.stringify({ ...good, text: null, chunk: { key: good.sha, count: 2 } }) };
+        return request.path.endsWith('/board/chunk') ? { status: 200, body: chunk } : undefined;
+      };
+      const doc = await rig.open();
+      assert.equal(doc.state().phase, 'failed');
+      doc.dispose();
+    }
+
+    // A save answered with something that is not a sha: the change stays, and the same save is asked again.
+    const rig = createRig();
+    const doc = await rig.open();
+    let once = true;
+    rig.intercept = (request) => (isPatch(request) && once ? ((once = false), { status: 200, body: '{"sha":"nope"}' }) : undefined);
+    doc.apply([setText('st_1', 'kept')], 'Edit text');
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    assert.equal(doc.state().save.kind, 'failed');
+    await rig.clock.advance(2_000);
+    assert.deepEqual(doc.state().save, { kind: 'saved' });
+    assert.equal(itemOf(rig.file(), 'st_1')?.text, 'kept');
+    assert.ok(parseBoard(rig.text()).ok);
+    doc.dispose();
+  });
+
+  test('the service is down when the board opens: the sentence, and it opens when the service is back', async () => {
+    const rig = createRig();
+    rig.intercept = () => 'drop';
+    const doc = await rig.open();
+    assert.equal(doc.state().phase, 'failed');
+    assert.ok((doc.state().message ?? '').length > 0);
+    rig.intercept = null;
+    await rig.clock.advance(2_000);
+    assert.equal(doc.state().phase, 'ready');
+    doc.dispose();
+  });
+});
+
+describe('closing', () => {
+  test('dispose stops every timer and listener, and an answer that comes later changes nothing', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    let calls = 0;
+    doc.subscribe(() => (calls += 1));
+    doc.apply([setText('st_1', 'a')], 'Edit text');
+    assert.ok(rig.clock.pending() > 0);
+    const seen = calls;
+    doc.dispose();
+    assert.equal(rig.clock.pending(), 0);
+    const requests = rig.requests.length;
+    rig.agent([setText('st_2', 'b')]);
+    await rig.deliver();
+    await rig.clock.advance(60_000);
+    assert.equal(rig.requests.length, requests);
+    assert.equal(calls, seen);
+    assert.equal(await doc.flush(), false);
+    doc.retry();
+    await rig.clock.advance(1_000);
+    assert.equal(rig.requests.length, requests);
+
+    // Closed while a save is out: the answer is ignored and no timer is left behind.
+    const second = createRig();
+    const open = await second.open();
+    open.apply([setText('st_1', 'a')], 'Edit text');
+    second.between = (request) => {
+      if (isPatch(request)) open.dispose();
+    };
+    await second.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    assert.equal(second.clock.pending(), 0);
+    assert.equal(second.patches().length, 1);
+  });
+});

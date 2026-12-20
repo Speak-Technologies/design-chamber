@@ -229,7 +229,8 @@ const renameTopicTree = (renames: ReadonlyMap<string, string>, root: unknown): u
   return top;
 };
 
-const renameOp = (renames: ReadonlyMap<string, string>, op: BoardOp): BoardOp => {
+/** An op with every id in `renames` replaced (the guest renames its undo steps with it after a merge). */
+export const renameOp = (renames: ReadonlyMap<string, string>, op: BoardOp): BoardOp => {
   if (renames.size === 0) return op;
   const id = (value: string): string => renames.get(value) ?? value;
   switch (op.op) {

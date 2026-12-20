@@ -1175,6 +1175,12 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
     designs,
     get,
     emit,
+    takeUpload: (id) => {
+      const upload = uploads.get(id);
+      if (upload === undefined) return null;
+      uploads.delete(id);
+      return upload.parts.join('');
+    },
     fail: (code, message) => {
       throw new FakeHttpError(code, message);
     },

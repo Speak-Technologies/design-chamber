@@ -1,0 +1,959 @@
+// One open board (whiteboard technical AD-7 to AD-10): what the view draws, what the user changed and has not saved
+// yet, the save loop, the merge with someone else's change, undo and redo, and the notices. No DOM: the editor draws
+// `state().board` and calls `apply`, the chrome reads `state()` and calls the notice actions.
+//
+// The rule every path here keeps: nothing the user did is dropped without being listed.
+//   - A change is a transaction of ops, applied to the view at once and queued. A save sends the queue's front with
+//     the sha256 of the file it was made on (`base`), this view's writer id and a number (`seq`).
+//   - `409 stale` (someone wrote the file): read it, rebase the queue onto it with the shared `rebase`, send again
+//     with the SAME number. After `BOARD_REBASE_ATTEMPTS` in a row the save waits and tries again later.
+//   - A save whose answer never came is sent again exactly as it was first: the service answers a save it already
+//     made from its memo, so nothing is applied twice and nothing is assumed.
+//   - A change event from this view's own writer id is its echo and is ignored. Anyone else's is read and merged; the
+//     agent's raises one notice (a later change joins the notice that is still up).
+//   - A merged board is checked with the same parser as the file before the view gets it. One that breaks the rules
+//     is never shown: the changes that break it are left out and named in a notice.
+//
+// One thing runs at a time (`pump`): a read or a save, never both, so a merge never meets a save in flight.
+
+import { sha256Hex } from '../../shared/agent/ownership.ts';
+import { diffBoards, invertDiff, isEmptyDiff, summarizeDiff } from '../../shared/board/diff.ts';
+import { applyOps, applyWithInverse } from '../../shared/board/ops.ts';
+import { isObject, own, parseBoard, parseOps, utf8Length } from '../../shared/board/parse.ts';
+import { rebase, renameOp, useMineOps, type BoardClash, type PendingTx } from '../../shared/board/rebase.ts';
+import type { BoardFile, BoardOp, EntityKey } from '../../shared/board/schema.ts';
+import { serializeBoard } from '../../shared/board/serialize.ts';
+import {
+  BOARD_DRAFT_BYTES_MAX,
+  BOARD_FILE,
+  BOARD_PATCH_OPS_MAX,
+  BOARD_REBASE_ATTEMPTS,
+  BOARD_SAVE_DEBOUNCE_MS,
+  BOARD_SAVE_MAX_WAIT_MS,
+  BOARD_WRITING_GRACE_MS,
+  SHA256_PATTERN,
+} from '../../shared/limits.ts';
+import type { ChangeEvent } from '../../shared/types.ts';
+import { toServiceError, type ServiceClient, type ServiceError } from '../service-client.ts';
+import { BOARD_NEWER_SENTENCE, preparePatch, readBoard, sendPatch, type BoardLastGood, type BoardPatchRequest, type BoardRead } from './board-client.ts';
+import { clashEntries, diffEntities, opsAbout, type DocNotice, type DocSaveState } from './notices.ts';
+import { createUndoStack, touchedBy } from './undo.ts';
+import { isWriterId, newWriterId } from './writer-id.ts';
+
+// ---- ports ----
+
+/** Time, so a test can run the save loop without waiting. */
+export type DocTimers = { now(): number; set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
+
+/** The change feed as the doc needs it (`ChangeFeed.subscribe` fits). */
+export type DocChanges = (listener: (batch: { reset: boolean; events: readonly ChangeEvent[] }) => void) => () => void;
+
+/** Where unsaved changes are mirrored so a reload keeps them (`host.storage` fits). */
+export type DocDraftStore = { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void>; delete(key: string): Promise<void> };
+
+export type BoardDocOptions = {
+  /** This view's writer id; a new one by default. */
+  writer?: string;
+  timers?: DocTimers;
+  changes?: DocChanges;
+  draft?: DocDraftStore | null;
+};
+
+// ---- what the editor and the chrome see ----
+
+/**
+ * `loading`: the first read is still coming. `ready`: there is a board to draw. `missing`, `too-large`, `link`,
+ * `invalid`: there is no board to draw and `message` says why. `failed`: the read itself failed; `retry` reads again.
+ */
+export type BoardDocPhase = 'loading' | 'ready' | 'missing' | 'invalid' | 'too-large' | 'link' | 'failed';
+
+export type BoardDocState = {
+  phase: BoardDocPhase;
+  /** The board to draw: the file plus the user's unsaved changes. The last good one while the file is broken. */
+  board: BoardFile | null;
+  /** The sentence for a phase with no board. */
+  message: string | null;
+  /** Why the board can't be changed right now, or null when it can. */
+  readOnlyReason: string | null;
+  save: DocSaveState;
+  canUndo: boolean;
+  canRedo: boolean;
+  notices: readonly DocNotice[];
+  /** Transactions not saved yet. */
+  pending: number;
+  /** The newest version whose board reads, when the file does not. */
+  lastGood: BoardLastGood | null;
+  /** Goes up with every change of this state. */
+  revision: number;
+};
+
+export type ApplyOutcome =
+  /** `changed` false: the ops were fine and already true of the board. */
+  | { ok: true; changed: boolean }
+  /** Nothing was changed; `message` is a sentence for the user. */
+  | { ok: false; message: string };
+
+export type BoardDocListener = (state: BoardDocState, changed: ReadonlySet<EntityKey> | null) => void;
+
+export type BoardDoc = {
+  readonly slug: string;
+  readonly writer: string;
+  state(): BoardDocState;
+  /** Called after every change. `changed`: the entities that differ, or null when the whole board may. */
+  subscribe(listener: BoardDocListener): () => void;
+  /** One user action: one undo step, saved on the next save. `system`: Design Chamber's own placement (no undo step). */
+  apply(ops: BoardOp[], label: string, options?: { system?: boolean }): ApplyOutcome;
+  undo(): boolean;
+  redo(): boolean;
+  /** Put the user's values back for one clash of a notice, or for all of them (`itemId` null). One undo step. */
+  useMine(noticeId: string, itemId: string | null): ApplyOutcome;
+  /** Re-add what the agent removed under the user's edit (the removed clashes of a notice). One undo step. */
+  putBack(noticeId: string): ApplyOutcome;
+  /** Take back the agent's changes of a notice item by item (A4), all of them or only `itemIds`. One undo step. */
+  undoAgentChange(noticeId: string, itemIds?: readonly string[]): ApplyOutcome;
+  /** For Show: the page with the most changes and the changed ids on it. */
+  noticeChange(noticeId: string): { pageId: string; ids: string[] } | null;
+  dismissNotice(noticeId: string): void;
+  /** Try again now: a failed save, a waiting save, or a failed read. */
+  retry(): void;
+  /** Save now. Resolves true when nothing is left unsaved, false when the save failed or the doc was closed. */
+  flush(): Promise<boolean>;
+  dispose(): void;
+};
+
+// ---- constants ----
+
+/** After `BOARD_REBASE_ATTEMPTS` stale saves in a row the save waits this long (AD-8). */
+export const BOARD_STALE_WAIT_MS = 5_000;
+/** A busy file (`409 conflict`) is tried again this many times, 400 ms then doubling, before the save fails. */
+export const BOARD_BUSY_RETRIES = 3;
+const BUSY_WAIT_MS = 400;
+/** A save or read that got no answer is tried again after 2 s, doubling to 30 s. */
+const NET_WAIT_MIN_MS = 2_000;
+const NET_WAIT_MAX_MS = 30_000;
+/**
+ * One draft value: under the host's 64 KiB a storage value may hold (SDK API.md "Extension storage"), which is less
+ * than the spec's `BOARD_DRAFT_BYTES_MAX`. Bigger drafts stay in memory only.
+ */
+export const BOARD_DRAFT_VALUE_BYTES_MAX = Math.min(BOARD_DRAFT_BYTES_MAX, 60_000);
+const DRAFT_TXS_MAX = 500;
+const DRAFT_READ_WAIT_MS = 3_000;
+const STORAGE_KEY_MAX = 128;
+const QUIET_SHAS_MAX = 32;
+const NOTICES_MAX = 20;
+
+export const boardDraftKey = (slug: string): string => `board-draft:${slug}`;
+
+const READ_ONLY_BROKEN = 'The board is read only until its file is fixed. Your unsaved changes are kept.';
+const NOT_OPEN = "This board isn't open yet.";
+const DRAFT_RESTORED = 'Changes you made before the board was closed were put back and are being saved.';
+const DRAFT_PARTLY = "Some changes you made before the board was closed couldn't be put back, because the board changed since.";
+
+const defaultTimers: DocTimers = { now: () => Date.now(), set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
+
+const stripEnd = (text: string): string => text.replace(/[.\s]+$/, '');
+
+/** The board checked as the file would be: the same parser the service runs before it writes. */
+const checkBoard = (board: BoardFile): { ok: true } | { ok: false; message: string } => {
+  const parsed = parseBoard(serializeBoard(board));
+  return parsed.ok ? { ok: true } : { ok: false, message: parsed.fatal.message };
+};
+
+type AgentRecord = {
+  kind: 'agent';
+  id: string;
+  /** Changed ids per board page, over every change that joined this notice. */
+  pages: Map<string, Set<string>>;
+  pageChanges: number;
+  /** Ops that take the agent's changes back, the newest change's first. */
+  inverse: BoardOp[];
+  clashes: BoardClash[];
+  /** The view before the first merge of this notice and after the last, for the clash labels. */
+  mine: BoardFile;
+  prunedUndo: boolean;
+};
+type OtherRecord = { kind: 'other'; id: string; clashes: BoardClash[]; mine: BoardFile };
+type PlainRecord = { kind: 'plain'; notice: DocNotice };
+type NoticeRecord = AgentRecord | OtherRecord | PlainRecord;
+
+const recordId = (record: NoticeRecord): string => (record.kind === 'plain' ? record.notice.id : record.id);
+
+type Flight = { request: BoardPatchRequest; txs: Set<string> };
+
+/**
+ * Opens a board. Answers at once with a doc in the `loading` phase; the first read follows. `dispose` stops every
+ * timer and listener; a request still on its way is left to finish and its answer is ignored.
+ */
+export const openBoardDoc = (service: ServiceClient, slug: string, options: BoardDocOptions = {}): BoardDoc => {
+  const writer = isWriterId(options.writer) ? options.writer : newWriterId();
+  const timers = options.timers ?? defaultTimers;
+  const draft = options.draft !== undefined && options.draft !== null && boardDraftKey(slug).length <= STORAGE_KEY_MAX ? options.draft : null;
+  const undoStack = createUndoStack();
+  const listeners = new Set<BoardDocListener>();
+  const waiters: (() => void)[] = [];
+
+  let disposed = false;
+  let phase: BoardDocPhase = 'loading';
+  let message: string | null = null;
+  /** The file as the service last gave it, and its sha256. */
+  let base: BoardFile | null = null;
+  let baseSha: string | null = null;
+  let current: BoardFile | null = null;
+  /** `broken`: the file stopped reading and the last good board is on show. `newer`: a newer schema, read only. */
+  let fileState: 'ok' | 'newer' | 'broken' = 'ok';
+  let lastGood: BoardLastGood | null = null;
+  let pending: PendingTx[] = [];
+  let save: DocSaveState = { kind: 'saved' };
+  let records: NoticeRecord[] = [];
+  let revision = 0;
+  let cached: BoardDocState | null = null;
+
+  let txCount = 0;
+  let noticeCount = 0;
+  /** The number of the next save. It moves on only when a save is known to have been made (or refused for good). */
+  let seq = 1;
+  /** A save that was sent and whose answer never came: sent again as it was before anything else. */
+  let flight: Flight | null = null;
+
+  let running = false;
+  let needRead = true;
+  /** A failed read waits for its timer (or `retry`). */
+  let readWait = false;
+  let saveDue = false;
+  /** A failed or waiting save waits for its timer, a change event or `retry`. */
+  let saveWait = false;
+  let staleRuns = 0;
+  let busyRuns = 0;
+  let refusedRuns = 0;
+  let netWait = NET_WAIT_MIN_MS;
+  let lastCommitAt = 0;
+  let firstUnsavedAt: number | null = null;
+  let lastEventAt = Number.NEGATIVE_INFINITY;
+  /** Shas another view of this user wrote, and whether a restore's event came: the next merge of those is quiet. */
+  const quietShas: string[] = [];
+  let quietNext = false;
+  let draftLoaded = false;
+  let draftChain: Promise<void> = Promise.resolve();
+
+  let saveTimer: unknown = null;
+  let saveWaitTimer: unknown = null;
+  let readTimer: unknown = null;
+  let graceTimer: unknown = null;
+
+  const clearTimer = (handle: unknown): null => {
+    if (handle !== null) timers.clear(handle);
+    return null;
+  };
+
+  // ---- state out ----
+
+  const editable = (): boolean => phase === 'ready' && fileState === 'ok' && current !== null;
+
+  const readOnlyReason = (): string | null => {
+    if (phase !== 'ready') return null;
+    if (fileState === 'newer') return BOARD_NEWER_SENTENCE;
+    if (fileState === 'broken') return READ_ONLY_BROKEN;
+    return null;
+  };
+
+  const pageOf = (id: string): { id: string; title: string } | null => {
+    const page = current?.pages.find((entry) => entry.id === id);
+    return page === undefined ? null : { id: page.id, title: typeof page.title === 'string' ? page.title : '' };
+  };
+
+  const agentPlace = (record: AgentRecord): { pageId: string; ids: string[]; count: number } => {
+    const ids = new Set<string>();
+    let best: { pageId: string; ids: string[] } | null = null;
+    for (const [pageId, set] of record.pages) {
+      for (const id of set) ids.add(id);
+      if (pageOf(pageId) !== null && (best === null || set.size > best.ids.length)) best = { pageId, ids: [...set] };
+    }
+    const first = current?.pages[0]?.id ?? '';
+    return { pageId: best?.pageId ?? first, ids: best?.ids ?? [], count: ids.size > 0 ? ids.size : record.pageChanges };
+  };
+
+  const noticeOf = (record: NoticeRecord): DocNotice => {
+    if (record.kind === 'plain') return record.notice;
+    const now = current ?? record.mine;
+    if (record.kind === 'other') return { kind: 'other-view', id: record.id, clashes: clashEntries(record.clashes, record.mine, now) };
+    const place = agentPlace(record);
+    return {
+      kind: 'agent-change',
+      id: record.id,
+      count: place.count,
+      pageId: place.pageId,
+      pageTitle: pageOf(place.pageId)?.title ?? '',
+      clashes: clashEntries(record.clashes, record.mine, now),
+      undoable: record.inverse.length > 0 && editable(),
+      prunedUndo: record.prunedUndo,
+    };
+  };
+
+  const state = (): BoardDocState => {
+    cached ??= {
+      phase,
+      board: current,
+      message,
+      readOnlyReason: readOnlyReason(),
+      save,
+      canUndo: editable() && undoStack.canUndo(),
+      canRedo: editable() && undoStack.canRedo(),
+      notices: records.map(noticeOf),
+      pending: pending.length,
+      lastGood,
+      revision,
+    };
+    return cached;
+  };
+
+  const emit = (changed: ReadonlySet<EntityKey> | null = new Set()): void => {
+    if (disposed) return;
+    revision += 1;
+    cached = null;
+    const snapshot = state();
+    for (const listener of [...listeners]) listener(snapshot, changed);
+    if (pending.length === 0 || save.kind === 'failed') for (const done of waiters.splice(0)) done();
+  };
+
+  // ---- notices ----
+
+  const nextNoticeId = (): string => `n${(noticeCount += 1)}`;
+
+  const dropNotices = (test: (record: NoticeRecord) => boolean): void => {
+    records = records.filter((record) => !test(record));
+  };
+
+  const isKind = (kind: DocNotice['kind']) => (record: NoticeRecord): boolean => record.kind === 'plain' && record.notice.kind === kind;
+
+  const addNotice = (record: NoticeRecord): void => {
+    records.push(record);
+    if (records.length > NOTICES_MAX) records = records.slice(records.length - NOTICES_MAX);
+  };
+
+  /** One notice of a kind: the new one replaces the old (a second broken read, a second failed save). */
+  const setPlain = (notice: DocNotice): void => {
+    dropNotices(isKind(notice.kind));
+    addNotice({ kind: 'plain', notice });
+  };
+
+  const info = (text: string, tone: 'info' | 'warning'): void => addNotice({ kind: 'plain', notice: { kind: 'info', id: nextNoticeId(), text, tone } });
+
+  const setSave = (next: DocSaveState): void => {
+    save = next;
+    if (next.kind === 'failed') setPlain({ kind: 'save-failed', id: 'save-failed', reason: next.reason });
+    else dropNotices(isKind('save-failed'));
+  };
+
+  // ---- the draft ----
+
+  const writeDraft = (): void => {
+    if (draft === null || !draftLoaded) return;
+    const key = boardDraftKey(slug);
+    const value = pending.length > 0 && baseSha !== null ? { v: 1, base: baseSha, txs: pending.map((tx) => (tx.system === true ? { ops: tx.ops, system: true } : { ops: tx.ops })) } : null;
+    const fits = value !== null && utf8Length(JSON.stringify(value)) <= BOARD_DRAFT_VALUE_BYTES_MAX;
+    // Too big for the store: the old draft goes too, so a reload never brings back half of what is unsaved.
+    draftChain = draftChain.then(() => (fits ? draft.set(key, value) : draft.delete(key))).catch(() => undefined);
+  };
+
+  const readDraft = async (): Promise<PendingTx[]> => {
+    if (draft === null) return [];
+    let value: unknown;
+    let giveUp: unknown = null;
+    try {
+      // Storage that never answers must not keep the board from opening.
+      value = await Promise.race([draft.get(boardDraftKey(slug)), new Promise<undefined>((resolve) => (giveUp = timers.set(() => resolve(undefined), DRAFT_READ_WAIT_MS)))]);
+    } catch {
+      return [];
+    } finally {
+      clearTimer(giveUp);
+    }
+    if (!isObject(value) || own(value, 'v') !== 1 || typeof own(value, 'base') !== 'string' || !SHA256_PATTERN.test(value.base as string)) return [];
+    const txs = own(value, 'txs');
+    if (!Array.isArray(txs) || txs.length > DRAFT_TXS_MAX) return [];
+    const out: PendingTx[] = [];
+    for (const tx of txs) {
+      // A draft is a file read back: every op list is checked like a save's.
+      const checked = isObject(tx) ? parseOps(own(tx, 'ops')) : null;
+      if (checked === null || !checked.ok) return [];
+      const entry: PendingTx = { id: `t${(txCount += 1)}`, ops: checked.ops };
+      if (isObject(tx) && own(tx, 'system') === true) entry.system = true;
+      out.push(entry);
+    }
+    return out;
+  };
+
+  // ---- merging ----
+
+  /** The pending transactions on top of `onto`, one by one, leaving out any that would break the board's rules. */
+  const keepValid = (onto: BoardFile, txs: readonly PendingTx[]): { board: BoardFile; txs: PendingTx[]; left: number; reason: string | null } => {
+    let at = onto;
+    const kept: PendingTx[] = [];
+    let left = 0;
+    let reason: string | null = null;
+    for (const tx of txs) {
+      const next = applyOps(at, tx.ops).board;
+      const check = next === at ? { ok: true as const } : checkBoard(next);
+      if (check.ok) {
+        at = next;
+        kept.push(tx);
+      } else {
+        left += 1;
+        reason ??= check.message;
+      }
+    }
+    return { board: at, txs: kept, left, reason };
+  };
+
+  /** Rebases the queue onto `theirs` and answers a board that passes the file's rules, whatever the queue held. */
+  const rebased = (from: BoardFile, theirs: BoardFile, txs: readonly PendingTx[]) => {
+    const result = rebase(from, theirs, txs);
+    const kept = result.txs.filter((tx) => tx.ops.length > 0);
+    if (kept.length === 0 || checkBoard(result.board).ok) return { result, board: result.board, txs: kept, left: 0, reason: null as string | null };
+    return { result, ...keepValid(theirs, kept) };
+  };
+
+  const leftOutNotice = (left: number, reason: string | null): void => {
+    if (left === 0) return;
+    const why = reason === null ? '' : `: ${stripEnd(reason)}`;
+    info(left === 1 ? `One of your changes no longer fits the board after it changed, so it was left out${why}.` : `${left} of your changes no longer fit the board after it changed, so they were left out${why}.`, 'warning');
+  };
+
+  const afterQueueChange = (): void => {
+    if (pending.length === 0) {
+      firstUnsavedAt = null;
+      saveDue = false;
+      saveTimer = clearTimer(saveTimer);
+      if (save.kind !== 'saved') setSave({ kind: 'saved' });
+    }
+    writeDraft();
+  };
+
+  const merge = (theirs: BoardFile, sha: string, quiet: boolean): ReadonlySet<EntityKey> => {
+    // `base` and `current` are set whenever a board is open; this runs only then.
+    const from = base as BoardFile;
+    const before = current as BoardFile;
+    const { result, board, txs, left, reason } = rebased(from, theirs, pending);
+    base = theirs;
+    baseSha = sha;
+    pending = txs;
+    current = board;
+    if (pending.length > 0) saveDue = true;
+
+    if (result.renamed.length > 0) {
+      const renames = new Map(result.renamed.map((entry) => [entry.from, entry.to]));
+      undoStack.rewrite((op) => renameOp(renames, op));
+    }
+    const diff = diffBoards(before, board);
+    const changed = diffEntities(diff);
+    const pruned = undoStack.prune(changed);
+    const clashes = result.clashes;
+    leftOutNotice(left, reason);
+
+    if (quiet) {
+      if (clashes.length > 0) {
+        const open = records.find((record): record is OtherRecord => record.kind === 'other');
+        if (open === undefined) addNotice({ kind: 'other', id: nextNoticeId(), clashes: [...clashes], mine: before });
+        else open.clashes = [...open.clashes.filter((old) => !clashes.some((clash) => clash.entity === old.entity)), ...clashes];
+      }
+    } else if (!isEmptyDiff(diff) || clashes.length > 0) {
+      const summary = summarizeDiff(diff, before, board);
+      const inverse = invertDiff(before, board);
+      let record = records.find((entry): entry is AgentRecord => entry.kind === 'agent');
+      if (record === undefined) {
+        record = { kind: 'agent', id: nextNoticeId(), pages: new Map(), pageChanges: 0, inverse: [], clashes: [], mine: before, prunedUndo: false };
+        addNotice(record);
+      }
+      for (const entry of summary.pages) {
+        const set = record.pages.get(entry.page) ?? new Set<string>();
+        for (const id of entry.ids) set.add(id);
+        record.pages.set(entry.page, set);
+      }
+      record.pageChanges += summary.pageChanges;
+      record.inverse = [...inverse, ...record.inverse];
+      record.clashes = [...record.clashes.filter((old) => !clashes.some((clash) => clash.entity === old.entity)), ...clashes];
+      record.prunedUndo = record.prunedUndo || pruned;
+      // A new change after the agent's was taken back: the "undone" line is about the older one.
+      dropNotices(isKind('agent-undone'));
+    }
+    afterQueueChange();
+    return changed;
+  };
+
+  // ---- reading ----
+
+  const scheduleRead = (ms: number): void => {
+    readTimer = clearTimer(readTimer);
+    readWait = true;
+    readTimer = timers.set(() => {
+      readTimer = null;
+      readWait = false;
+      needRead = true;
+      void pump();
+    }, ms);
+  };
+
+  const showBroken = (reason: string, line: number | null): void => {
+    if (base === null) {
+      phase = 'invalid';
+      message = `This board's file can't be read: ${stripEnd(reason)}.`;
+      current = null;
+    } else {
+      fileState = 'broken';
+    }
+    setPlain({ kind: 'broken-file', id: 'broken-file', reason: stripEnd(reason), line, hasLastGood: base !== null, canRestore: lastGood !== null });
+  };
+
+  const takeRead = async (read: BoardRead): Promise<ReadonlySet<EntityKey> | null> => {
+    if (read.state !== 'ok' && read.state !== 'invalid') {
+      if (base === null) {
+        phase = read.state;
+        message = read.message;
+        current = null;
+        dropNotices(isKind('broken-file'));
+      } else {
+        // The file was a board a moment ago: the last good one stays on show, read only, with the reason.
+        showBroken(read.message, null);
+      }
+      return null;
+    }
+    if (read.state === 'invalid') {
+      const quietFor = lastEventAt + BOARD_WRITING_GRACE_MS - timers.now();
+      if (quietFor > 0) {
+        // The agent may be half way through writing it: nothing changes on screen until the folder has been quiet.
+        graceTimer = clearTimer(graceTimer);
+        graceTimer = timers.set(() => {
+          graceTimer = null;
+          needRead = true;
+          void pump();
+        }, quietFor);
+        return new Set();
+      }
+      lastGood = read.lastGood;
+      showBroken(read.problem.message, read.problem.line);
+      return null;
+    }
+    dropNotices(isKind('broken-file'));
+    lastGood = null;
+    const wasBroken = fileState === 'broken';
+    fileState = read.readOnly ? 'newer' : 'ok';
+    if (read.readOnly) setPlain({ kind: 'newer-schema', id: 'newer-schema' });
+    else dropNotices(isKind('newer-schema'));
+
+    if (base === null) {
+      base = read.board;
+      baseSha = read.sha;
+      current = read.board;
+      phase = 'ready';
+      message = null;
+      if (!draftLoaded) {
+        const txs = await readDraft();
+        draftLoaded = true;
+        if (disposed) return null;
+        if (txs.length > 0 && pending.length === 0) {
+          // The draft was made on a file this view no longer has: its changes go on top of the file as it is now.
+          const { result, board, txs: kept, left } = rebased(read.board, read.board, txs);
+          const lost = left + result.clashes.length;
+          pending = kept;
+          current = board;
+          if (kept.length > 0) {
+            saveDue = true;
+            firstUnsavedAt = timers.now();
+            save = { kind: 'saving' };
+          }
+          if (lost > 0) info(DRAFT_PARTLY, 'warning');
+          else if (kept.length > 0) info(DRAFT_RESTORED, 'info');
+          writeDraft();
+        }
+      }
+      return null;
+    }
+    if (pending.length > 0) saveDue = true;
+    if (read.sha === baseSha) return wasBroken ? null : new Set();
+    const index = quietShas.indexOf(read.sha);
+    const quiet = index >= 0 || quietNext;
+    quietNext = false;
+    return merge(read.board, read.sha, quiet);
+  };
+
+  const doRead = async (): Promise<void> => {
+    needRead = false;
+    let read: BoardRead;
+    try {
+      read = await readBoard(service, slug);
+    } catch (error) {
+      if (disposed) return;
+      const failure = toServiceError(error);
+      if (base === null) {
+        phase = 'failed';
+        message = failure.message;
+      }
+      // No answer: tried again on a timer. A refusal (the board is gone, say) waits for a change or for `retry`.
+      if (failure.status === null || failure.code === 'bad-response' || failure.code === 'internal') {
+        needRead = true;
+        scheduleRead(netWait);
+        netWait = Math.min(NET_WAIT_MAX_MS, netWait * 2);
+      }
+      emit();
+      return;
+    }
+    if (disposed) return;
+    netWait = NET_WAIT_MIN_MS;
+    emit(await takeRead(read));
+  };
+
+  // ---- saving ----
+
+  const armSave = (): void => {
+    if (pending.length === 0) return;
+    const now = timers.now();
+    firstUnsavedAt ??= now;
+    const due = Math.min(lastCommitAt + BOARD_SAVE_DEBOUNCE_MS, firstUnsavedAt + BOARD_SAVE_MAX_WAIT_MS);
+    saveTimer = clearTimer(saveTimer);
+    saveTimer = timers.set(() => {
+      saveTimer = null;
+      saveDue = true;
+      void pump();
+    }, Math.max(0, due - now));
+  };
+
+  const holdSave = (ms: number | null): void => {
+    saveWait = true;
+    saveWaitTimer = clearTimer(saveWaitTimer);
+    if (ms === null) return;
+    saveWaitTimer = timers.set(() => {
+      saveWaitTimer = null;
+      saveWait = false;
+      void pump();
+    }, ms);
+  };
+
+  const releaseSave = (): void => {
+    saveWaitTimer = clearTimer(saveWaitTimer);
+    saveWait = false;
+  };
+
+  const canSave = (): boolean => editable() && pending.length > 0 && saveDue && !saveWait && !needRead && baseSha !== null;
+
+  /** The front of the queue that one save may hold; a transaction bigger than a save is cut in two first. */
+  const takeBatch = (): { ops: BoardOp[]; txs: Set<string> } => {
+    const first = pending[0];
+    if (first !== undefined && first.ops.length > BOARD_PATCH_OPS_MAX) {
+      const head: PendingTx = { ...first, id: `${first.id}a`, ops: first.ops.slice(0, BOARD_PATCH_OPS_MAX) };
+      const tail: PendingTx = { ...first, id: `${first.id}b`, ops: first.ops.slice(BOARD_PATCH_OPS_MAX) };
+      pending = [head, tail, ...pending.slice(1)];
+    }
+    const ops: BoardOp[] = [];
+    const txs = new Set<string>();
+    for (const tx of pending) {
+      if (txs.size > 0 && ops.length + tx.ops.length > BOARD_PATCH_OPS_MAX) break;
+      ops.push(...tx.ops);
+      txs.add(tx.id);
+    }
+    return { ops, txs };
+  };
+
+  const saved = (sent: Flight, sha: string): void => {
+    flight = null;
+    seq += 1;
+    staleRuns = 0;
+    busyRuns = 0;
+    refusedRuns = 0;
+    netWait = NET_WAIT_MIN_MS;
+    if (sent.request.base === baseSha && base !== null) {
+      base = applyOps(base, sent.request.ops).board;
+      baseSha = sha;
+      pending = pending.filter((tx) => !sent.txs.has(tx.id));
+      // The service applied the same ops to the same file, so its bytes are ours. If they are not, read them.
+      if (sha256Hex(serializeBoard(base)) !== sha) needRead = true;
+    } else {
+      // The file moved on while the answer was out: the read sorts out what of the queue is in it already.
+      needRead = true;
+    }
+    saveDue = false;
+    if (pending.length > 0) {
+      firstUnsavedAt = timers.now();
+      setSave({ kind: 'saving' });
+      armSave();
+    }
+    afterQueueChange();
+    emit();
+  };
+
+  const failSave = (failure: ServiceError, sent: Flight, resend: boolean): void => {
+    // No answer, or one that can't be read: the save may have been made. It is sent again as it was.
+    const unknown = failure.status === null || failure.code === 'bad-response' || failure.code === 'internal';
+    if (unknown) {
+      flight = sent;
+      setSave({ kind: 'failed', reason: failure.message });
+      holdSave(netWait);
+      netWait = Math.min(NET_WAIT_MAX_MS, netWait * 2);
+      emit();
+      return;
+    }
+    // The service answered with a refusal: this save was not made, so its number is free for the next try.
+    flight = null;
+    netWait = NET_WAIT_MIN_MS;
+    if (failure.code === 'stale') {
+      staleRuns += 1;
+      needRead = true;
+      if (staleRuns >= BOARD_REBASE_ATTEMPTS) {
+        staleRuns = 0;
+        setSave({ kind: 'waiting' });
+        holdSave(BOARD_STALE_WAIT_MS);
+        emit();
+      }
+      return;
+    }
+    // The save sent again after a lost answer was refused for another reason (its upload is gone, say): build it anew.
+    if (resend) return;
+    if (failure.code === 'conflict') {
+      busyRuns += 1;
+      if (busyRuns <= BOARD_BUSY_RETRIES) {
+        holdSave(BUSY_WAIT_MS * 2 ** (busyRuns - 1));
+        return;
+      }
+      busyRuns = 0;
+      // A board a newer build saved answers this too: the read shows it read only.
+      needRead = true;
+    } else if (failure.code === 'bad-request') {
+      // The number was used for other changes, or the service does not take these ops: move to a fresh number once.
+      seq += 1;
+      refusedRuns += 1;
+      if (refusedRuns < 2) {
+        needRead = true;
+        return;
+      }
+      refusedRuns = 0;
+    }
+    setSave({ kind: 'failed', reason: failure.message });
+    holdSave(null);
+    emit();
+  };
+
+  const doSave = async (): Promise<void> => {
+    const resend = flight !== null;
+    let sent = flight;
+    if (sent === null) {
+      const batch = takeBatch();
+      try {
+        // `canSave` checked `baseSha`.
+        sent = { request: await preparePatch(service, { base: baseSha as string, writer, seq, ops: batch.ops }), txs: batch.txs };
+      } catch (error) {
+        if (disposed) return;
+        // The upload of a long save failed: nothing was sent as a save, so there is nothing to send again.
+        const failure = toServiceError(error);
+        setSave({ kind: 'failed', reason: failure.message });
+        holdSave(failure.status === null ? netWait : null);
+        emit();
+        return;
+      }
+      if (disposed) return;
+    }
+    if (save.kind !== 'saving' && save.kind !== 'waiting') {
+      setSave({ kind: 'saving' });
+      emit();
+    }
+    let sha: string;
+    try {
+      sha = await sendPatch(service, slug, sent.request);
+    } catch (error) {
+      if (disposed) return;
+      failSave(toServiceError(error), sent, resend);
+      return;
+    }
+    if (disposed) return;
+    saved(sent, sha);
+  };
+
+  async function pump(): Promise<void> {
+    if (running || disposed) return;
+    running = true;
+    try {
+      for (;;) {
+        if (disposed) return;
+        if (needRead && !readWait) await doRead();
+        else if (canSave() || (flight !== null && !saveWait && !needRead)) await doSave();
+        else return;
+      }
+    } finally {
+      running = false;
+    }
+  }
+
+  // ---- changes from the user ----
+
+  const commit = (ops: BoardOp[], record: { label: string } | null, system: boolean): (ApplyOutcome & { inverse?: BoardOp[] }) => {
+    if (current === null || phase !== 'ready') return { ok: false, message: message ?? NOT_OPEN };
+    const reason = readOnlyReason();
+    if (reason !== null) return { ok: false, message: reason };
+    const checked = parseOps(ops);
+    if (!checked.ok) return { ok: false, message: checked.message };
+    const result = applyWithInverse(current, checked.ops);
+    if (result.board === current) return { ok: true, changed: false };
+    const check = checkBoard(result.board);
+    if (!check.ok) return { ok: false, message: `That change can't be made: ${stripEnd(check.message)}.` };
+    const tx: PendingTx = { id: `t${(txCount += 1)}`, ops: checked.ops };
+    if (system) tx.system = true;
+    pending.push(tx);
+    current = result.board;
+    if (record !== null) undoStack.push({ label: record.label, forward: checked.ops, inverse: result.inverse, touched: touchedBy(checked.ops, result.inverse) });
+    lastCommitAt = timers.now();
+    if (save.kind === 'saved') setSave({ kind: 'saving' });
+    armSave();
+    writeDraft();
+    emit(new Set(result.effects.map((effect) => effect.entity)));
+    return { ok: true, changed: true, inverse: result.inverse };
+  };
+
+  const step = (take: () => ReturnType<typeof undoStack.takeUndo>, which: 'undo' | 'redo'): boolean => {
+    if (!editable()) return false;
+    for (;;) {
+      const entry = take();
+      if (entry === null) {
+        emit();
+        return false;
+      }
+      const ops = which === 'undo' ? entry.inverse : entry.forward;
+      const done = commit(ops, null, false);
+      // A step that can no longer change anything (its items are gone) is dropped and the one before it is tried.
+      if (!done.ok || !done.changed || done.inverse === undefined) continue;
+      const back = { label: entry.label, forward: which === 'undo' ? done.inverse : ops, inverse: which === 'undo' ? ops : done.inverse, touched: touchedBy(ops, done.inverse) };
+      if (which === 'undo') undoStack.pushRedo(back);
+      else undoStack.pushUndone(back);
+      emit();
+      return true;
+    }
+  };
+
+  const plain = (outcome: ApplyOutcome): ApplyOutcome => (outcome.ok ? { ok: true, changed: outcome.changed } : outcome);
+
+  const clashRecord = (noticeId: string): AgentRecord | OtherRecord | null => {
+    const record = records.find((entry) => recordId(entry) === noticeId);
+    return record === undefined || record.kind === 'plain' ? null : record;
+  };
+
+  const useClashes = (noticeId: string, pick: (clash: BoardClash) => boolean, label: string): ApplyOutcome => {
+    const record = clashRecord(noticeId);
+    if (record === null) return { ok: true, changed: false };
+    const chosen = record.clashes.filter(pick);
+    if (chosen.length === 0) return { ok: true, changed: false };
+    const outcome = commit(useMineOps(chosen), { label }, false);
+    if (!outcome.ok) return outcome;
+    record.clashes = record.clashes.filter((clash) => !chosen.includes(clash));
+    if (record.kind === 'other' && record.clashes.length === 0) dropNotices((entry) => entry === record);
+    emit();
+    return plain(outcome);
+  };
+
+  // ---- the feed ----
+
+  const onChanges = (batch: { reset: boolean; events: readonly ChangeEvent[] }): void => {
+    if (disposed) return;
+    let foreign = batch.reset;
+    for (const event of batch.events) {
+      if (event.slug !== slug || event.kind !== 'files') continue;
+      if (event.files !== undefined && !event.files.includes(BOARD_FILE)) continue;
+      // Our own save coming back: the answer to the save already told us everything.
+      if (event.writer === writer) continue;
+      if (typeof event.sha === 'string' && event.sha === baseSha) continue;
+      if (event.origin === 'user') {
+        // Another view of this user, or a version restored: merged without the agent's notice.
+        if (typeof event.sha === 'string') {
+          quietShas.push(event.sha);
+          if (quietShas.length > QUIET_SHAS_MAX) quietShas.shift();
+        } else quietNext = true;
+      }
+      lastEventAt = timers.now();
+      foreign = true;
+    }
+    if (!foreign) return;
+    needRead = true;
+    // A save that was waiting for the file to settle, or failed, gets its next try now.
+    if (save.kind === 'waiting' || save.kind === 'failed') releaseSave();
+    void pump();
+  };
+
+  const unsubscribe = options.changes?.(onChanges) ?? null;
+  void pump();
+
+  return {
+    slug,
+    writer,
+    state,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    apply: (ops, label, applyOptions) => plain(commit(ops, applyOptions?.system === true ? null : { label }, applyOptions?.system === true)),
+    undo: () => step(() => undoStack.takeUndo(), 'undo'),
+    redo: () => step(() => undoStack.takeRedo(), 'redo'),
+    useMine: (noticeId, itemId) => useClashes(noticeId, (clash) => itemId === null || clash.id === itemId, 'Use mine'),
+    putBack: (noticeId) => useClashes(noticeId, (clash) => clash.kind === 'removed' || clash.kind === 'page-removed', 'Put it back'),
+    undoAgentChange: (noticeId, itemIds) => {
+      const record = records.find((entry): entry is AgentRecord => entry.kind === 'agent' && entry.id === noticeId);
+      if (record === undefined) return { ok: true, changed: false };
+      const scope = itemIds === undefined ? null : new Set(itemIds);
+      const ops = scope === null ? record.inverse : opsAbout(record.inverse, scope);
+      if (ops.length === 0) return { ok: true, changed: false };
+      const count = agentPlace(record).count;
+      const outcome = commit(ops, { label: 'Undo the agent’s change' }, false);
+      if (!outcome.ok) return outcome;
+      const used = new Set(ops);
+      record.inverse = record.inverse.filter((op) => !used.has(op));
+      if (scope !== null) for (const set of record.pages.values()) for (const id of scope) set.delete(id);
+      if (record.inverse.length === 0) {
+        dropNotices((entry) => entry === record);
+        addNotice({ kind: 'plain', notice: { kind: 'agent-undone', id: record.id, count: scope === null ? count : scope.size } });
+      }
+      emit();
+      return plain(outcome);
+    },
+    noticeChange: (noticeId) => {
+      const record = records.find((entry): entry is AgentRecord => entry.kind === 'agent' && entry.id === noticeId);
+      if (record === undefined) return null;
+      const place = agentPlace(record);
+      return place.pageId === '' ? null : { pageId: place.pageId, ids: place.ids };
+    },
+    dismissNotice: (noticeId) => {
+      const before = records.length;
+      dropNotices((record) => recordId(record) === noticeId);
+      if (records.length !== before) emit();
+    },
+    retry: () => {
+      if (disposed) return;
+      readTimer = clearTimer(readTimer);
+      readWait = false;
+      releaseSave();
+      staleRuns = 0;
+      busyRuns = 0;
+      refusedRuns = 0;
+      needRead = true;
+      if (pending.length > 0) {
+        saveDue = true;
+        if (save.kind !== 'saving') setSave({ kind: 'saving' });
+        emit();
+      }
+      void pump();
+    },
+    flush: () => {
+      if (disposed) return Promise.resolve(false);
+      if (pending.length === 0) return Promise.resolve(true);
+      saveDue = true;
+      releaseSave();
+      const done = new Promise<boolean>((resolve) => waiters.push(() => resolve(!disposed && pending.length === 0)));
+      void pump();
+      return done;
+    },
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      saveTimer = clearTimer(saveTimer);
+      saveWaitTimer = clearTimer(saveWaitTimer);
+      readTimer = clearTimer(readTimer);
+      graceTimer = clearTimer(graceTimer);
+      unsubscribe?.();
+      listeners.clear();
+      for (const done of waiters.splice(0)) done();
+    },
+  };
+};
