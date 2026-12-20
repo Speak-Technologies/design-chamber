@@ -13,7 +13,7 @@ import { isServiceError } from '../../guest/service-client.ts';
 import { toast } from '../components/actions.ts';
 import { errorText, h } from '../components/dom.ts';
 import { createEditNotice } from '../components/edit-notice.ts';
-import { btn, bannerWithActions } from '../components/kit.ts';
+import { btn, bannerWithActions, openMenu } from '../components/kit.ts';
 import { host, store } from '../guest.ts';
 import { addSeen, newChipKeys, OTHER_WINDOW, readSeen, RESTART_BODY, RESTART_LABEL, SAVE_FAILED_TITLE, tidySentence, UNREADABLE_TITLE } from '../model/arrange-model.ts';
 import type { ArrangeRequest } from './arrange-controller.ts';
@@ -79,7 +79,7 @@ export const mount: FeatureMount = (ctx) => {
 
   if (!arrange.editable) {
     // The rail and a phone: the arrangement and the minimap, nothing that writes.
-    const minimap = mountMinimap(ctx.slots.overlay, arrange, ctx.surface, wall.el);
+    const minimap = mountMinimap(ctx.slots.overlay, arrange, ctx.surface, () => wall.size().width);
     return () => {
       disposed = true;
       minimap.dispose();
@@ -209,23 +209,51 @@ export const mount: FeatureMount = (ctx) => {
     title: 'Put every board back where the agent placed it',
     onClick: () => {
       // With boards selected the toolbar's Tidy up does only those; this one is the whole wall.
-      if (arrange.selection().length > 0) arrange.act({ type: 'clear' });
-      arrange.act({ type: 'tidy' });
+      arrange.act({ type: 'tidy', whole: true });
     },
   });
   tidy.el.classList.add('dc-arrange-tidy');
   ctx.slots.statusSlot.append(tidy.el);
   const paintTidy = (): void => {
-    const selected = arrange.selection().length > 0;
-    // Asked about the whole wall: a selection would narrow the answer.
-    const off = selected ? null : arrange.offReason({ type: 'tidy' });
+    const off = arrange.offReason({ type: 'tidy', whole: true });
     tidy.set({ disabled: off !== null, title: off ?? 'Put every board back where the agent placed it' });
   };
   cleanups.push(arrange.onChange(paintTidy), ctx.onDetail(paintTidy), ctx.onViewing(paintTidy));
   paintTidy();
 
+  // A right-click on empty wall: the wall's own actions at the pointer (the browser's menu stays everywhere else).
+  const menuAnchor = h('span', { class: 'dc-arrange-menu-anchor', tabindex: '-1', 'aria-label': 'Wall actions' });
+  // The menu gives focus back to its anchor when it closes: the wall takes it, so the keys still work.
+  menuAnchor.addEventListener('focus', () => wall.focus());
+  wall.el.append(menuAnchor);
+  const EMPTY_WALL = ['dc-wall', 'dc-wall-world', 'dc-wall-labels', 'dc-wall-overlay', 'dc-arrange-layer'];
+  const onContextMenu = (event: MouseEvent): void => {
+    const target = event.target;
+    if (!(target instanceof Element) || !EMPTY_WALL.some((name) => target.classList.contains(name))) return;
+    event.preventDefault();
+    const box = wall.el.getBoundingClientRect();
+    menuAnchor.style.transform = `translate(${event.clientX - box.left}px, ${event.clientY - box.top}px)`;
+    const off = arrange.offReason({ type: 'tidy', whole: true });
+    const none = arrange.offReason({ type: 'select-all' });
+    openMenu(
+      menuAnchor,
+      [
+        { id: 'tidy', label: 'Tidy up', disabled: off !== null, reason: off ?? undefined },
+        { id: 'all', label: 'Select all boards', disabled: none !== null, reason: none ?? undefined },
+      ],
+      (id) => {
+        arrange.act(id === 'tidy' ? { type: 'tidy', whole: true } : { type: 'select-all' });
+      },
+    );
+  };
+  wall.el.addEventListener('contextmenu', onContextMenu);
+  cleanups.push(() => {
+    wall.el.removeEventListener('contextmenu', onContextMenu);
+    menuAnchor.remove();
+  });
+
   const toolbar = mountArrangeToolbar(wall.overlay, arrange, () => wall.size());
-  const minimap = mountMinimap(ctx.slots.overlay, arrange, ctx.surface, wall.el);
+  const minimap = mountMinimap(ctx.slots.overlay, arrange, ctx.surface, () => wall.size().width);
 
   return () => {
     disposed = true;

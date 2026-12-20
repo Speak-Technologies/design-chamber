@@ -63,8 +63,10 @@ export type ArrangeAction =
   | { type: 'group' }
   | { type: 'ungroup' }
   | { type: 'lock' }
-  | { type: 'tidy' }
+  /** `whole`: the whole wall, whatever is selected (the wall's own Tidy up and its right-click menu). */
+  | { type: 'tidy'; whole?: boolean }
   | { type: 'fit-selection' }
+  | { type: 'select-all' }
   | { type: 'clear' };
 
 /**
@@ -116,6 +118,10 @@ type Item = { key: string; visual: ModelRect; origin: Point; size: { w: number; 
 
 /** How long a drop or a snap back eases (ms); none under reduced motion (CSS). */
 const SETTLE_MS = 120;
+/** Tidy up eases the boards home over this long (ms, `free-canvas.css`); none under reduced motion. */
+const TIDY_MS = 200;
+/** Tidy up stops waiting for the wall to be laid out again after this long (a refused or failed request). */
+const TIDY_WAIT_MS = 4000;
 
 const toModel = (box: { x: number; y: number; width: number; height: number }): ModelRect => ({ x: box.x, y: box.y, w: box.width, h: box.height });
 
@@ -283,6 +289,23 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
       delete surface.dataset.settling;
     }, SETTLE_MS);
   };
+  /**
+   * Tidy up: the boards ease home once the saved arrangement is laid out. The easing is switched on before the request
+   * leaves, so the layout that follows animates, and switched off `TIDY_MS` after it arrives (or when nothing arrives).
+   */
+  let tidyFrom: string | null = null;
+  const tidyEase = (): void => {
+    tidyFrom = ctx.detail.layout?.sha ?? '';
+    surface.dataset.settling = 'tidy';
+    if (settleTimer !== null) clearTimeout(settleTimer);
+    settleTimer = setTimeout(tidyDone, TIDY_WAIT_MS);
+  };
+  const tidyDone = (): void => {
+    tidyFrom = null;
+    if (settleTimer !== null) clearTimeout(settleTimer);
+    settleTimer = null;
+    delete surface.dataset.settling;
+  };
 
   // ---------------------------------------------------------------- sending
 
@@ -347,7 +370,7 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
         return ungroupPatch(groupsOn(wall), selection) === null ? UNGROUP_OFF_REASON : null;
       }
       case 'tidy': {
-        const plan = tidyPlan(storedLayout(), boards.arrangement()?.wall ?? '', count > 0 ? tidyKeys() : undefined);
+        const plan = tidyPlan(storedLayout(), boards.arrangement()?.wall ?? '', count > 0 && action.whole !== true ? tidyKeys() : undefined);
         return 'off' in plan ? plan.off : null;
       }
       case 'lock':
@@ -355,6 +378,8 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
       case 'fit-selection':
       case 'clear':
         return count === 0 ? 'Nothing is selected.' : null;
+      case 'select-all':
+        return tops.length === 0 ? 'There are no boards on this wall yet.' : null;
     }
   };
 
@@ -414,13 +439,17 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
         return;
       }
       case 'tidy': {
-        const plan = tidyPlan(storedLayout(), wall, selection.length > 0 ? tidyKeys() : undefined);
+        const plan = tidyPlan(storedLayout(), wall, selection.length > 0 && action.whole !== true ? tidyKeys() : undefined);
         if ('off' in plan) return;
+        tidyEase();
         send({ patch: plan.patch, reason: 'tidy', locked: plan.locked, count: plan.patch.length });
         return;
       }
       case 'fit-selection':
         fitSelection();
+        return;
+      case 'select-all':
+        setSelection(tops.map((item) => item.key));
         return;
       case 'clear':
         setSelection([]);
@@ -713,10 +742,8 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
           return;
         }
         case 'select-all':
-          setSelection(tops.map((item) => item.key));
-          return;
         case 'clear':
-          setSelection([]);
+          act({ type: action.type });
           return;
         case 'group':
         case 'ungroup':
@@ -733,6 +760,11 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
 
   const laid = (): void => {
     readItems();
+    if (tidyFrom !== null && (ctx.detail.layout?.sha ?? '') !== tidyFrom) {
+      tidyFrom = null;
+      if (settleTimer !== null) clearTimeout(settleTimer);
+      settleTimer = setTimeout(tidyDone, TIDY_MS);
+    }
     // The saved arrangement has arrived (or another one): what was shown while it was on its way is no longer needed.
     if (pending !== null) {
       if ((ctx.detail.layout?.sha ?? null) !== pending.sha) pending = null;

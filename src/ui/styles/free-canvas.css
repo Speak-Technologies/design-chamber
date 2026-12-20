@@ -39,6 +39,24 @@
   transition: transform 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 
+/* Tidy up eases every board home together. */
+.dc-wall[data-settling='tidy'] .dc-board,
+.dc-wall[data-settling='tidy'] .dc-label,
+.dc-wall[data-settling='tidy'] .dc-direction-head {
+  transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* The point a right-click on empty wall opens its menu from (moved to the pointer, never seen). */
+.dc-arrange-menu-anchor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+  outline: none;
+}
+
 /* ---- the layer of lines, the selection box ---- */
 .dc-arrange-layer {
   position: absolute;
@@ -75,7 +93,7 @@
   position: absolute;
   left: 0;
   top: 0;
-  padding: 0 5px;
+  padding: 0 var(--dc-s1);
   border-radius: 9999px;
   background: var(--oc-warning);
   color: var(--oc-bg);
@@ -94,9 +112,9 @@
   z-index: 6;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: calc(var(--dc-s1) / 2);
   width: max-content;
-  max-width: calc(100% - 16px);
+  max-width: calc(100% - var(--dc-s4));
   padding: var(--dc-s1);
   border: 1px solid var(--oc-sdk-float-edge);
   border-radius: var(--dc-r-lg);
@@ -201,8 +219,8 @@
 }
 .dc-minimap-hide {
   position: absolute;
-  top: 2px;
-  right: 2px;
+  top: calc(var(--dc-s1) / 2);
+  right: calc(var(--dc-s1) / 2);
   opacity: 0;
   transition: opacity 120ms ease-out;
 }
@@ -215,24 +233,26 @@
 }
 
 /* Fingers get 44 px targets. */
-@media (pointer: coarse) {
-  .dc-arrange-bar .oc-sdk-btn {
-    min-height: 44px;
-    min-width: 44px;
-  }
-  .dc-minimap-hide {
-    opacity: 1;
-    min-width: 44px;
-    min-height: 44px;
-  }
-  .dc-minimap-show {
-    min-height: 44px;
-  }
+/* A coarse pointer (the host's device report, as in styles.css): 44 px targets. */
+[data-dc-pointer='coarse'] .dc-arrange-bar .oc-sdk-btn {
+  min-height: var(--dc-touch);
+  min-width: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-minimap-hide {
+  opacity: 1;
+  min-width: var(--dc-touch);
+  min-height: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-minimap-show {
+  min-height: var(--dc-touch);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .dc-wall[data-settling='true'] .dc-board,
   .dc-wall[data-settling='true'] .dc-label,
+  .dc-wall[data-settling='tidy'] .dc-board,
+  .dc-wall[data-settling='tidy'] .dc-label,
+  .dc-wall[data-settling='tidy'] .dc-direction-head,
   .dc-guide,
   .dc-arrange-bar,
   .dc-minimap-hide {

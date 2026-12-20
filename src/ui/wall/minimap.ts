@@ -19,7 +19,12 @@ const KEY_STEP = 12;
 
 export type Minimap = { dispose: () => void };
 
-export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface: 'panel' | 'page', wallEl: HTMLElement): Minimap => {
+/**
+ * `wallWidth`: the wall's width as the wall last measured it (`WallHandle.size`). Read, never measured here: a resize observer
+ * of the minimap's own on the wall would run inside the frame the wall follows a notice in, and the rail would show the boards
+ * a frame early (test/ui/visual/scenarios/wall-shift.mjs).
+ */
+export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface: 'panel' | 'page', wallWidth: () => number): Minimap => {
   const size = SIZE[surface];
   const storageKey = `minimap:${surface}`;
   const blocks = h('div', { class: 'dc-minimap-blocks' });
@@ -41,11 +46,13 @@ export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface:
 
   let hidden = false;
   let roomy = surface === 'page';
+  /** A wall with nothing on it yet has nothing to find: no map, no Map button (the wall says "+ Screen"). */
+  let empty = false;
   let geometry: MapGeometry | null = null;
   let drawnBoards: string | null = null;
 
   const paintShown = (): void => {
-    root.hidden = !roomy;
+    root.hidden = !roomy || empty;
     root.dataset.hidden = hidden ? 'true' : 'false';
     map.hidden = hidden;
     hide.hidden = hidden;
@@ -64,7 +71,21 @@ export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface:
 
   /** The blocks only when the boards changed (their boxes as a string is cheap next to 580 elements); the view frame always. */
   const paint = (): void => {
-    if (hidden || !roomy) return;
+    const nextRoomy = surface === 'page' || wallWidth() >= MINIMAP_RAIL_MIN;
+    if (nextRoomy !== roomy) {
+      roomy = nextRoomy;
+      drawnBoards = null;
+      paintShown();
+    }
+    if (!roomy) return;
+    // Checked from the placement (cheap), so a hidden map costs nothing per camera frame.
+    const placed = arrange.arrangement()?.placement;
+    const nothing = placed === undefined || placed.boards.length + placed.notes.length === 0;
+    if (nothing !== empty) {
+      empty = nothing;
+      paintShown();
+    }
+    if (hidden || empty) return;
     const picture = arrange.map();
     const bounds = unionRect([...picture.boards, ...picture.notes]);
     geometry = mapGeometry(bounds ?? picture.view, bounds ?? picture.view, size);
@@ -151,21 +172,9 @@ export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface:
     centreAt({ x: view.left - mapBox.left + view.width / 2 + move[0], y: view.top - mapBox.top + view.height / 2 + move[1] });
   });
 
-  // The rail shows it only when it is wide enough.
-  let observer: ResizeObserver | null = null;
-  if (surface === 'panel') {
-    const measure = (): void => {
-      const next = wallEl.getBoundingClientRect().width >= MINIMAP_RAIL_MIN;
-      if (next === roomy) return;
-      roomy = next;
-      paintShown();
-      drawnBoards = null;
-      paint();
-    };
-    roomy = wallEl.getBoundingClientRect().width >= MINIMAP_RAIL_MIN;
-    observer = new ResizeObserver(measure);
-    observer.observe(wallEl);
-  }
+  // The rail shows it only when it is wide enough: checked on every paint, and a resize of the rail paints.
+  if (surface === 'panel') window.addEventListener('resize', queue);
+  roomy = surface === 'page' || wallWidth() >= MINIMAP_RAIL_MIN;
 
   paintShown();
   paint();
@@ -180,7 +189,7 @@ export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface:
     dispose: () => {
       disposed = true;
       off();
-      observer?.disconnect();
+      window.removeEventListener('resize', queue);
       if (frameId !== 0) cancelAnimationFrame(frameId);
       root.remove();
     },
