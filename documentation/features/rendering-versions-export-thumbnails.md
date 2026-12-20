@@ -141,3 +141,45 @@ A canvas whose `layout.json` names a board with **Set as thumbnail** (Phase 4) i
 screen at that viewport instead; the choice is part of the thumbnail's key, so changing it redraws the
 card. A choice that names a gone screen or size, or a screen not written yet, falls back to the default
 above. See [Free canvas](free-canvas.md).
+
+## Whiteboards (Phase 4, not shipped yet)
+A whiteboard is a folder with `artifact.json` and `board.json`. It has no HTML of its own, so the
+service treats it differently from a page or canvas. Until whiteboards ship, every route below
+answers "made with a newer Design Chamber" and reads or writes nothing.
+
+**Opening a board.** The editor asks for `board.json` and gets its text with a fingerprint
+(sha256) of the bytes. A board over 1 MB comes in a chunk instead of inline. The file is the
+agent's, so it is read with care: the size is checked before anything is parsed (5 MB at most),
+a `board.json` that is a link or a folder is never opened, and a file that does not parse (the
+agent may be halfway through writing it) is not an error. The answer just says the board is
+broken and lists what is wrong, and on request names the newest version whose board still reads.
+
+**Saving.** The editor never sends a file. It sends the changes (add this sticky, move that one)
+with the fingerprint of the board they were made on. The service then:
+1. checks the board on disk still has that fingerprint, and answers "the board changed" if not, so
+   the editor can fetch it, put the user's changes on top and try again;
+2. applies the changes and reads the result back by the same rules as any board file. A result
+   that breaks a rule is refused and nothing is saved;
+3. takes a "Before your edits" version first (one per minute of editing, like a design);
+4. writes the file only if it still has the fingerprint from step 1. If the agent saved in
+   between, its write is kept and the user's changes go round again;
+5. tells every open view that the board changed, who changed it and the new fingerprint, so the
+   view that saved does not reload its own work.
+
+A half-written or linked `board.json` is never written over. Keys and item types a newer build
+added are kept exactly as they were. A save sent twice (a retry) is saved once.
+
+**Versions.** A board is versioned like any item: `artifact.json` and `board.json` are
+snapshotted, restore brings them back, and the service's own files in `.chamber/` are never part
+of a version.
+
+**Thumbnail and pictures.** A board's picture is drawn by Design Chamber itself: an SVG of the
+first board page with the fonts inlined, inside a small page of our own, shown under the same
+strict content policy as every trusted document. Text from the board is escaped on the way in, and
+the finished document is checked once more before it is handed out: any tag, event handler or
+link that our own drawing code never produces fails the picture. Hooking this picture into the
+library's thumbnail queue is the next step; until then a board shows its type plate.
+
+**The card.** The library card shows the number of board pages and items. A board over 1 MB is
+not read again for every card: the service keeps the counts in `.chamber/board-facts.json` and
+uses them only while the file's size and time still match.

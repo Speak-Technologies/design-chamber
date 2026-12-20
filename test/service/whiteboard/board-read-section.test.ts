@@ -72,6 +72,10 @@ test('dc read of a whiteboard lists its board pages, sections, style, open comme
 });
 
 test('dc read of a whiteboard with no board, a half-written one or a linked one says so and never throws', async (t) => {
+  // No reconcile here: a board the agent has just made has no service state yet and still reads.
+  const fresh = await setupBoard(t, { board: BOARD });
+  assert.equal((await readOf(fresh))?.board?.pages.length, 2);
+
   const none = await setupBoard(t, { board: null });
   await ensureArtifactStore(none.ctx).reconcile(SLUG);
   assert.match(formatItemText((await readOf(none)) ?? assert.fail('no item'), 'whiteboard'), /\nBoard: no board\.json yet\.\n/);

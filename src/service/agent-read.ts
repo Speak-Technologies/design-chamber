@@ -146,9 +146,11 @@ const readItemAt = async (root: RootFolder, slug: string, registry: ArtifactRegi
     projectDirectory: state?.projectDirectory ?? null,
     openComments: state?.comments.filter((comment) => comment.status === 'open').length ?? 0,
   };
-  if (adapter === undefined || state === null) return base;
+  if (adapter === undefined) return base;
+  // A board the agent has just made has no state yet; its outline is still worth reading.
+  const board = folder.type === 'whiteboard' ? { board: await readBoardSection(dir, state?.comments ?? []) } : {};
+  if (state === null) return { ...base, ...board };
   const facts = await adapter.summarize(dir, state, AbortSignal.timeout(READ_STATIC_BUDGET_MS)).catch(() => null);
-  const board = folder.type === 'whiteboard' ? { board: await readBoardSection(dir, state.comments) } : {};
   return { ...base, ...(facts === null ? {} : { facts }), ...board };
 };
 

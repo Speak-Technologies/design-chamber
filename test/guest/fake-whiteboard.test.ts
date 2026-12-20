@@ -31,7 +31,7 @@ test('the fake board: read, save, the event names the writer and the sha, and a 
   const read = await client.call('GET /whiteboards/:slug/board', { params: { slug: 'ideas' } });
   assert.deepEqual({ state: read.state, sha: read.sha, text: read.text, chunk: read.chunk }, { state: 'ok', sha: sha(BOARD), text: BOARD, chunk: null });
 
-  const start = await client.call('GET /changes', { query: { since: '0' } });
+  const start = await client.call('GET /changes', { query: { since: '0', epoch: '' } });
   const body = { base: sha(BOARD), writer: WRITER, seq: 1, ops: [setText('Pricing tiers')] };
   const saved = await client.call('POST /whiteboards/:slug/board/patch', { params: { slug: 'ideas' }, body });
   const text = service.whiteboards.boards.get('ideas') ?? '';
