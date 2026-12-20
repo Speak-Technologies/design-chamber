@@ -308,6 +308,31 @@ describe('rebase: beyond the table', () => {
     assert.deepEqual(applyOps(theirs, result.ops).board, result.board);
   });
 
+  test('a new section the user put inside a chain they made too deep meanwhile is kept, loose, with its "in" listed for Use mine', () => {
+    const base = parsed(board([page('p1', ['a', 'b', 'c'].map((id, n) => ({ id, type: 'section', x: n * 900, y: 0 })))]));
+    const theirs = applyOps(base, [{ op: 'set', id: 'a', props: { in: 'b' } }, { op: 'set', id: 'b', props: { in: 'c' } }]).board;
+    const add: BoardOp = { op: 'add', page: 'p1', item: { id: 'n', type: 'section', x: 5, y: 5, title: 'Mine', in: 'a' } };
+    const pending: PendingTx[] = [{ id: 't1', ops: [add, { op: 'add', page: 'p1', item: { id: 'st', type: 'sticky', text: 'inside mine', in: 'n' } }] }];
+    const result = rebase(base, theirs, pending);
+    assert.ok(parseBoard(serializeBoard(result.board)).ok, 'the merged board is one the service saves');
+    assert.deepEqual(result.ops, [{ op: 'add', page: 'p1', item: { id: 'n', type: 'section', x: 5, y: 5, title: 'Mine' } }, pending[0]?.ops[1]]);
+    assert.deepEqual([item(result.board, 'n')?.title, item(result.board, 'n')?.in, item(result.board, 'st')?.in], ['Mine', undefined, 'n']);
+    assert.deepEqual(kinds(result.clashes), ['failed:item:n']);
+    assert.deepEqual(result.clashes[0]?.useMine, [{ op: 'set', id: 'n', props: { in: 'a' } }]);
+    assert.deepEqual(result.dropped, [], 'the add is kept, less the one key');
+    assert.deepEqual(applyOps(theirs, result.ops).board, result.board);
+    assert.deepEqual(add.op === 'add' && add.item.in, 'a', 'the pending op is not changed in place');
+    // Use mine on a board where the chain is short again nests it; on this one it is skipped and nothing is lost.
+    const short = applyOps(result.board, [{ op: 'set', id: 'a', props: { in: null } }]).board;
+    const retried = applyOps(short, useMineOps(result.clashes.slice(0, 1)));
+    assert.deepEqual(retried.skipped, []);
+    assert.equal(item(retried.board, 'n')?.in, 'a');
+    assert.equal(item(applyOps(result.board, useMineOps(result.clashes.slice(0, 1))).board, 'n')?.title, 'Mine');
+    // With the chain as short as the user saw it, the add lands whole and nothing is listed.
+    const fine = rebase(base, base, [{ id: 't1', ops: [{ op: 'add', page: 'p1', item: { id: 'n', type: 'section', x: 5, y: 5, in: 'a' } }] }]);
+    assert.deepEqual([fine.clashes, item(fine.board, 'n')?.in], [[], 'a']);
+  });
+
   test('many pending cell edits on a large table stay quick (one table index for the whole rebase)', () => {
     // 5,000 single-cell edits on a 200 by 25 table took 31 s when every edit compared the table with every later
     // version of it. The ceiling is 5 s (about 0.3 s on a laptop), far under that and loose enough for a slow CI box.

@@ -217,13 +217,13 @@ test('the resume message, the chip text and the checks pictures line', () => {
 });
 
 test('display controls from the board never reach a message: bidi marks, isolates, zero-width characters and ESC are removed', () => {
-  const dirty = 'Ide\u202eas\u2066 \u200bnow\ufeff\u001b[31m';
+  const dirty = 'Ide\u202eas\u2066 \u200bn\u00ad\u180e\u2063\u3164\ufe0f\u{e0049}\u{e0067}ow\ufeff\u001b[31m';
   const clean = 'Ideas now[31m';
   const asked = buildBoardAskText(ask({ title: dirty, page: { id: 'pg_1', title: dirty }, items: [{ id: 'st_1', type: 'sticky', text: dirty }] })).text;
   const lines = buildBoardCommentLines(comment({ page: { id: 'pg_1', title: dirty }, items: [{ id: 'st_1', type: 'sticky', text: dirty }] }), 1).join('\n');
   const changes = boardChangesLine(entry({ pageTitle: dirty, added: [{ id: 'st_1', type: 'sticky', text: dirty }], pages: { added: [dirty], renamed: [], deleted: [] } }), 80, 1000);
   for (const text of [asked, lines, changes, buildBoardChipText({ title: dirty, folder: '/d', slug: 'q4' }), buildBoardContinueText({ title: dirty, folder: '/d', slug: 'q4', openComments: 0 })]) {
-    assert.ok(!/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/.test(text), JSON.stringify(text));
+    assert.ok(!/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad\u180e\u3164\ufe00-\ufe0f\u{e0000}-\u{e007f}]/u.test(text), JSON.stringify(text));
     assert.ok(text.includes(clean), JSON.stringify(text));
   }
 });

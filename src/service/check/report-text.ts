@@ -9,7 +9,7 @@ import { boardPlain, lineIndexOf, pageLabel, plainText } from '../../shared/boar
 import type { BoardFile, BoardItem, BoardPage } from '../../shared/board/schema.ts';
 import { serializeItem } from '../../shared/board/serialize.ts';
 import { AREA_LABELS, cleanDetail, countFindings, sortFindings, withMessage } from '../../shared/checks.ts';
-import { stripDisplayControls } from '../../shared/display-text.ts';
+import { stripInvisible } from '../../shared/display-text.ts';
 import {
   BOARD_ANCHOR_IDS_MAX,
   BOARD_ID_PATTERN,
@@ -788,11 +788,11 @@ export const boardSentence = (finding: CheckFinding, page: string, slug: string)
   const p = finding.params ?? {};
   switch (finding.code) {
     case 'board-invalid':
-      return finding.detail === undefined ? finding.message : `board.json can't be read: ${cleanDetail(stripDisplayControls(finding.detail), 200)}. Fix it; until then the user sees the last good version.`;
+      return finding.detail === undefined ? finding.message : `board.json can't be read: ${cleanDetail(stripInvisible(finding.detail), 200)}. Fix it; until then the user sees the last good version.`;
     case 'board-cap':
-      return finding.detail === undefined ? finding.message : `${cleanDetail(stripDisplayControls(finding.detail), 200)}. Fix it; until then the user sees the last good version.`;
+      return finding.detail === undefined ? finding.message : `${cleanDetail(stripInvisible(finding.detail), 200)}. Fix it; until then the user sees the last good version.`;
     case 'board-problem':
-      return finding.detail === undefined ? finding.message : `${cleanDetail(stripDisplayControls(finding.detail), 200)}.`;
+      return finding.detail === undefined ? finding.message : `${cleanDetail(stripInvisible(finding.detail), 200)}.`;
     case 'board-overlap':
       return `${a} and ${b} on ${page} overlap. Move one, or leave out x and y so Design Chamber places it.`;
     case 'board-text-clipped':
@@ -985,7 +985,7 @@ export const formatBoardOutline = (input: BoardSource): string => {
     if (sections.length > 0) body.push('  Sections:', ...sections.map((item) => `    ${item.id} ${boardQuote(plainText(item), 60)}, ${plural(members.get(item.id) ?? 0, 'item', 'items')}${at(item.id)}`));
     const maps = items.filter((item) => item.type === 'mindmap');
     if (maps.length > 0) body.push('  Mind maps:', ...maps.map((item) => `    ${item.id} ${boardQuote(plainText(item), 60)}, ${plural(topicCount(item.root), 'topic', 'topics')}${at(item.id)}`));
-    if (items.length > 0) body.push('  Items:', ...items.map((item) => `    ${item.id}  ${cleanDetail(stripDisplayControls(item.type), 24)}  ${boardQuote(plainText(item), OUTLINE_TEXT_MAX)}${at(item.id)}`));
+    if (items.length > 0) body.push('  Items:', ...items.map((item) => `    ${item.id}  ${cleanDetail(stripInvisible(item.type), 24)}  ${boardQuote(plainText(item), OUTLINE_TEXT_MAX)}${at(item.id)}`));
   }
   const shown = body.slice(0, BOARD_OUTLINE_LINES_MAX);
   const lines = [

@@ -68,10 +68,10 @@ describe('board-text-clipped', () => {
   });
 
   test('the excerpt carries no bidi control and no invisible character', () => {
-    const text = `\u202eReversed \u2066isolated\u2069 zero\u200bwidth \ufeffmark and a long tail of words that will not fit`;
+    const text = `\u202eReversed \u2066isolated\u2069 zero\u200bwi\u00ad\u180e\u2063\u3164\ufe0f\u{e0049}\u{e0067}dth \ufeffmark and a long tail of words that will not fit`;
     const hit = only([sticky('st_bidi', 0, 0, { fit: 'fixed', h: 40, text })], 'board-text-clipped');
     assert.equal(hit.length, 1);
-    assert.ok(!/[\u202e\u2066\u2069\u200b\ufeff]/.test(hit[0]?.detail ?? ''), hit[0]?.detail);
+    assert.ok(!/[\u202e\u2066\u2069\u200b\ufeff\u00ad\u180e\u2061-\u2064\u3164\ufe00-\ufe0f\u{e0000}-\u{e007f}]/u.test(hit[0]?.detail ?? ''), hit[0]?.detail);
     assert.match(hit[0]?.detail ?? '', /^Reversed isolated zerowi/);
   });
 

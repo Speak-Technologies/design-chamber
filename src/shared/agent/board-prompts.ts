@@ -10,7 +10,7 @@
 // First person, because the message is sent as the user's. Plain words, no em dashes.
 
 import { BOARD_FILE, BOARD_ID_PATTERN, HAND_EDIT_LINE_MAX, HAND_EDIT_QUOTE_MAX, HOST_TEXT_MAX, REVISION_TEXT_MAX } from '../limits.ts';
-import { stripDisplayControls } from '../display-text.ts';
+import { stripInvisible } from '../display-text.ts';
 import type { HandEdit } from '../types.ts';
 import { clip, oneLine } from './context.ts';
 
@@ -24,13 +24,13 @@ export const BOARD_PROMPT_ITEMS_MAX = 20;
 /** Pictures named in a checks ask before "and N more" (§14.5). */
 export const BOARD_CHECK_PICTURES_MAX = 6;
 
-/** Zero-width characters `stripDisplayControls` leaves in (it keeps joiners for names and emoji in the UI); a message has no use for them. */
-const ZERO_WIDTH = /[\u200b-\u200d\u2060\ufeff]/g;
 /**
  * Text from the board as a message carries it: one line, no display control (bidi marks and overrides, escape
- * sequences) and no zero-width character that could hide or reorder what the agent reads, no double quote, clipped.
+ * sequences) and no character nobody can see (zero-width, tags, variation selectors, fillers: `stripInvisible`) that
+ * could hide or reorder what the agent reads, no double quote, clipped. (The BOM goes first: it counts as white
+ * space, and would be left as a space.)
  */
-const safe = (text: string, max: number): string => clip(oneLine(stripDisplayControls(text.replace(ZERO_WIDTH, '').replace(/\s+/g, ' '))), max).replace(/"/g, "'");
+const safe = (text: string, max: number): string => clip(oneLine(stripInvisible(text.replace(/\ufeff/g, '').replace(/\s+/g, ' '))), max).replace(/"/g, "'");
 const quoted = (text: string, max: number): string => `"${safe(text, max)}"`;
 /** An id as it is printed: a board id, or a fixed word for anything else (never free text). */
 const idOf = (id: string): string => (BOARD_ID_PATTERN.test(id) ? id : 'an item');

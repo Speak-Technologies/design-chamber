@@ -67,7 +67,12 @@ made after the message was built are kept for the next one.
   these). "Fix what the check found" for a board waits for the check badge to cover boards.
 
 Everything quoted from a board is treated as data: one line, clipped, with quotes that cannot be
-closed early, and item ids are printed only when they are well-formed ids.
+closed early, and item ids are printed only when they are well-formed ids. Characters nobody can
+see are taken out of it first, in messages, check findings and `dc` output alike: control and
+direction marks, zero-width characters and joiners, the soft hyphen, filler letters, variation
+selectors and the tag characters a whole hidden sentence can be written in. So the agent is never
+told something the person looking at the board cannot read. (On the board itself, and in its labels
+on screen, joiners and selectors stay: emoji and some scripts need them.)
 
 ## What an agent reads
 `dc read <board>` lists the board pages with their item counts, each page's sections with their

@@ -602,7 +602,22 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
             }
             if (again) op = renameOp(renames, raw);
           }
-          keep(op);
+          const result = current.apply(op);
+          // The user's new item would sit too many sections or groups deep now (they nested the chain it goes into):
+          // it is kept loose, and its `in` is listed for Use mine to retry, as for a set. Dropping the whole add would
+          // lose the item for good: Use mine would only hit the same cap again.
+          if (result.skip === 'cap' && op.op === 'add' && typeof op.item.in === 'string') {
+            const { in: where, ...rest } = op.item;
+            const loose: BoardOp = { op: 'add', page: op.page, ...(op.index !== undefined ? { index: op.index } : {}), item: rest as typeof op.item };
+            const again = current.apply(loose);
+            if (again.skip === undefined) {
+              const added = String(op.item.id);
+              clash({ kind: 'failed', entity: itemKey(added), id: added, keys: [], op: { op: 'set', id: added, props: { in: where } } });
+              settle(loose, again);
+              break;
+            }
+          }
+          settle(op, result);
           break;
         }
         case 'set': {

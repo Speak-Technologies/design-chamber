@@ -100,9 +100,9 @@ test('dc read of a whiteboard with no board, a half-written one or a linked one 
 });
 
 test('dc read strips display controls from titles and comment words', async (t) => {
-  const dirty = BOARD.replace('Went well', 'Went\\u202e well\\u2066\\u200b\\ufeff\\u001b[31m');
+  const dirty = BOARD.replace('Went well', 'Went\\u202e well\\u2066\\u200b\\u00ad\\u180e\\u2063\\u3164\\ufe0f\\udb40\\udc49\\ufeff\\u001b[31m');
   const rig = await setupBoard(t, { board: dirty });
   const text = formatItemText((await readOf(rig)) ?? assert.fail('no item'), 'whiteboard');
   assert.match(text, /section sec_a "Went well\[31m": 2 items/);
-  assert.ok(!/[\u001b\u200b\u202e\u2066\ufeff]/.test(text));
+  assert.ok(!/[\u001b\u200b\u202e\u2066\ufeff\u00ad\u180e\u2061-\u2064\u3164\ufe00-\ufe0f\u{e0000}-\u{e007f}]/u.test(text));
 });

@@ -9,7 +9,7 @@
 import { clip, oneLine } from '../../shared/agent/context.ts';
 import type { TypedComment } from '../../shared/artifact-types.ts';
 import { parseBoard } from '../../shared/board/parse.ts';
-import { stripDisplayControls } from '../../shared/display-text.ts';
+import { stripInvisible } from '../../shared/display-text.ts';
 import { countFindings, parseCheckReportText, withMessage } from '../../shared/checks.ts';
 import { BOARD_FILE, BOARD_FILE_BYTES_MAX, BOARD_ID_PATTERN, CHECK_FILE_MAX_BYTES, HAND_EDIT_QUOTE_MAX } from '../../shared/limits.ts';
 import { readPlainBounded } from '../root.ts';
@@ -92,7 +92,7 @@ export const readBoardSection = async (dir: string, comments: readonly TypedComm
 };
 
 /** Text from the files as it is printed: one line, no display control or zero-width character, clipped, in quotes it cannot close. */
-const q = (text: string): string => `"${clip(oneLine(stripDisplayControls(text.replace(/[\u200b-\u200d\u2060\ufeff]/g, '').replace(/\s+/g, ' '))), HAND_EDIT_QUOTE_MAX).replace(/"/g, "'")}"`;
+const q = (text: string): string => `"${clip(oneLine(stripInvisible(text.replace(/\ufeff/g, '').replace(/\s+/g, ' '))), HAND_EDIT_QUOTE_MAX).replace(/"/g, "'")}"`;
 const n = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
 /** The section as `dc read` prints it. */
