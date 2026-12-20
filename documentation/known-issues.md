@@ -4,7 +4,8 @@ Minor issues found in review and accepted for now. Each has a fix prompt: paste 
 owning agent to fix it. **When an entry is fixed, delete it** in the same commit — this file
 lists what is open, git history holds what was closed. Anything serious does not belong here;
 it blocks the merge instead. Anything nobody can hit does not belong here either: an entry is
-added only if it passes the 🟣 gate (who it reaches, seen or unseen, can it actually happen).
+added only if it passes the bug test in `.agents/rules/review-standard.md` (who it reaches,
+seen or unseen, can it actually happen).
 
 KI-2…KI-5 were fixed in the smoke fix round (2026-10-27); see `documentation/smoke/REPORT.md`.
 KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes in app copy).

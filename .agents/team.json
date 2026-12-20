@@ -1,5 +1,6 @@
 {
   "harness": "both",
+  "profile": "standard",
   "main_branch": "master",
   "mcp_servers": [],
   "security_review": false,
@@ -51,7 +52,7 @@
       }
     ],
     "roles": "the OpenChamber user, the chat agent that writes the files, and an untrusted design running in its sandboxed iframe (including a first run with no designs folder and a changed designs folder)",
-    "core_flows": "browse the designs list → open a page and export ZIP/HTML · open a design canvas wall → pan/zoom · add a comment pin → send it to chat · restore a version · change the designs folder",
+    "core_flows": "browse the designs list → open a page and export ZIP/HTML · open a design canvas wall → pan/zoom · add a comment pin → send it to chat · restore a version · change the designs folder · present a canvas · hand a design off to a coding chat",
     "has_ui": true,
     "takes_payments": false
   },
@@ -87,20 +88,21 @@
       },
       {
         "cmd": "node .agents/render.js",
-        "note": "re-render the agent team from `.agents/team.json` (the skill renderer, then the project fixes for em dashes and generic role and database wording), then run `node .agents/verify-team.cjs`. After a render, only the `team:start` to `team:end` block of this file is regenerated; the rest is edited by hand."
+        "note": "re-render the agent team: the skill's renderer on `.agents/team.json` and `.agents/roles/*.md`, then the project's wording fixes in `team.json` `post_render` and the em-dash pass, then `node .agents/verify-team.cjs`. It rewrites the agent files, the protocol, the review standard and only the `team:start` to `team:end` block of this file; edit the rest of this file by hand."
       }
     ],
     "gates": [
       "npm run typecheck",
       "npm run build",
-      "npm test"
+      "npm test",
+      "npm run guest-check"
     ],
-    "gates_note": "all three pass before any task is done; `npm run check` runs them together. No dev or watch command: there is no dev server by design (`docs/SPEC.md` §1); rebuild with `npm run build`.",
+    "gates_note": "all four pass before any task is done; `npm run check` runs the first three, and `npm run guest-check` needs a build first. No dev or watch command: there is no dev server by design (`docs/SPEC.md` §1); rebuild with `npm run build`.",
     "build": "`npm run build`",
     "test_narrow": "`node --test <file>`, e.g. `node --test test/shared/design-json.test.ts`"
   },
   "stack": {
-    "hygiene_rule": "`strict: true`; zero `any`; no non-null `!` without a comment",
+    "hygiene_rule": "`strict: true`; zero `any`; no non-null `!` without a comment.",
     "hygiene_check": "zero `any`; no non-null `!` without a comment; no `console.log` shipped",
     "env_convention": "the service bearer token is generated per run and never written to a bundle, a log or `design.json`; a `.env`, if ever used, is git-ignored with `.env.example` committed",
     "debug_print": "`console.log` (intentional `console.error`/`console.warn` at boundaries only)",
@@ -110,7 +112,7 @@
     "secret_locations": "the running service's memory: the bearer token is generated per service run, held only by the service and the host-side caller, and never reaches a bundle, a log line, `design.json`, a report or a guest iframe",
     "breakpoints": "the rail-panel width (320 and 480 px) and the full-screen page, in light and dark",
     "boundaries": "loopback service requests, `design.json` and other files read from disk (agent-written, untrusted), the guest-iframe postMessage channel, host SDK messages, persisted settings",
-    "discipline_rule": "OpenChamber SDK `apiVersion: 1` only, with APIs as documented in `~/Documents/GitHub/openchamber/packages/sdk/` (`DOCUMENTATION.md`, `API.md`, `GUEST_SERVICES.md`, `examples/`; read-only reference). The manifest never declares `provides: [\"browser\"]` (it would fight Design Canvas). Guests are IIFE bundles built by esbuild; no dev server and no external-Chrome-window architecture (that is `openchamber-design-canvas`, a reference for reusable pieces only). The architecture and lanes authority is `docs/SPEC.md`.",
+    "discipline_rule": "OpenChamber SDK `apiVersion: 1` only, APIs as documented in `node_modules/@openchamber/sdk/` (`API.md`, `GUEST_SERVICES.md`). Never `provides: [\"browser\"]`; guests are IIFE bundles built by esbuild; no dev server and no external-Chrome-window architecture.",
     "discipline_line": "OpenChamber SDK `apiVersion: 1` APIs only; no `provides: [\"browser\"]`; guests are IIFE bundles; `docs/SPEC.md` consulted for architecture and lanes",
     "stack_checks": "SDK `apiVersion: 1` only; no `provides: [\"browser\"]`; guests are esbuild IIFE bundles; tests use `node:test`; `tsc --strict` clean; `npm run guest-check` clean for a manifest or entry change; layout matches `docs/SPEC.md` §12 (code wins, flag drift); no em dash in any string under `src/` (`test/copy-no-em-dash.test.ts`)",
     "stack_violation": "a dev-server or external-Chrome-window dependency, a hard-coded colour that ignores the host theme",
@@ -145,7 +147,7 @@
   "i18n": null,
   "risk": {
     "surfaces": "the guest-iframe sandbox/CSP boundary, loopback service security (bearer auth and path containment under the designs root), filesystem writes under the user's Documents, rendering untrusted agent-written HTML, theme fidelity with OpenChamber",
-    "paths": "the service's auth and path-containment code (`src/service/http.ts`, `src/service/paths.ts`, `src/shared/path-compare.ts`), the iframe `sandbox`/CSP attributes and the srcdoc/blob feed (`src/guest/frame-doc.ts`, `src/guest/frame-channel.ts`, `src/guest/bridge/**`), and every filesystem write under the designs root (paths per `docs/SPEC.md`)",
+    "paths": "`src/service/http.ts`, `src/service/paths.ts`, `src/shared/path-compare.ts`, the iframe `sandbox`/CSP and srcdoc/blob feed (`src/guest/frame-doc.ts`, `src/guest/frame-channel.ts`, `src/guest/bridge/**`), and every filesystem write under the designs root",
     "critical": "a write outside the designs root, an overwritten or deleted user file, a silently moved design, a non-v1 SDK API or `provides: [\"browser\"]` declared",
     "escalation": "service auth, path containment, the iframe sandbox/CSP, the guest bridge or filesystem writes",
     "rule": "Untrusted HTML is rendered only inside a sandboxed iframe, and path resolution is one pure, tested function (`resolveInside` in `src/service/paths.ts`). Every design that touches either names the sandbox flags, the CSP, the feed, the messages that cross the boundary, and which function resolves paths under the designs root and what its tests must cover.",
@@ -156,6 +158,7 @@
       "**Sandbox & CSP**: every guest iframe has `sandbox` without `allow-same-origin` for agent HTML, a CSP, a srcdoc/blob feed, and `postMessage` source/origin checked both ways; the token and host bridge never reach a guest. Try a design that attempts to read `parent`, call the service, and navigate the top frame.",
       "**Loopback service**: bound to 127.0.0.1; bearer token required on every route, assets, thumbnails and export included; wrong and missing token rejected; path containment attacked with `..`, absolute paths, encoded and backslash variants, drive letters and symlinks.",
       "**Filesystem writes**: only inside the designs root; atomic; snapshot before overwrite; nothing deleted that the service did not create (Delete moves a design to `<root>/.trash`); changing the folder never moves existing designs; behaviour on a missing or unwritable folder.",
+      "**Older builds safe**: a folder with an `artifact.json` or an unshipped type is classified with `classifyFolder` first, shown inert and never changed (mutating routes answer 409).",
       "**Untrusted HTML**: renders only in a sandboxed iframe; single-file export inlines assets without executing anything; comment selectors and snippets are escaped wherever shown or sent to chat; thumbnails fall back to a live mini-iframe when headless Chrome is missing.",
       "**Theme fidelity**: host tokens only (grep UI sources for raw hex), live theme switch, light and dark, contrast at AA."
     ]
@@ -165,8 +168,8 @@
     "live_tools": "GitHub via `gh`, the user's running OpenChamber beyond a folder-install smoke test, a chat turn started from a test (a paid model call)"
   },
   "design": {
-    "direction": "native fidelity. The extension must look like part of OpenChamber in the rail panel (320 to 480 px) and the full-screen page: host theme tokens and the `@openchamber/sdk/ui` kit, no palette or typeface of our own. Colours follow the active OpenChamber theme live.",
-    "token_source": "the OpenChamber host theme tokens (`ready.theme.tokens`, applied as `--oc-*` CSS variables) and the `@openchamber/sdk/ui` kit look (`--oc-sdk-*`), spacing from `--dc-s1` to `--dc-s6` in `src/ui/styles.css`; never a raw hex or a one-off size (a design's own `tokens.css` is design content for the guest, not host chrome)",
+    "direction": "native fidelity: the extension looks like part of OpenChamber in the rail (320 to 480 px) and on the full-screen page, with no palette or typeface of its own.",
+    "token_source": "the host theme tokens (`--oc-*`), the kit (`--oc-sdk-*`) and `--dc-s1` to `--dc-s6` in `src/ui/styles.css` (a design's own `tokens.css` is design content, not host chrome)",
     "palette": "from the host theme",
     "fonts": "from the host theme",
     "conventions": [
@@ -177,7 +180,10 @@
     ],
     "skills": [
       "frontend-design"
-    ]
+    ],
+    "system": "the OpenChamber host's own look, as we have none of our own: its theme tokens (`ready.theme.tokens` as `--oc-*`), the `@openchamber/sdk/ui` kit (`--oc-sdk-*`, `.oc-sdk-*`), our spacing scale `--dc-s1` to `--dc-s6` in `src/ui/styles.css` and the shared pieces in `src/ui/components/`",
+    "components": "the `@openchamber/sdk/ui` kit first, then `src/ui/components/`",
+    "reference_screens": "the visual harness scenarios `library-views` (the designs list on the page and in the rail), `rail-filters` (the rail at 320 and 480 px) and `screens` (the canvas wall and its viewer chrome)"
   },
   "agents_md": {
     "gotchas": [
@@ -244,114 +250,204 @@
   ],
   "roles": {
     "product-specialist": {
-      "focus": "Requirement specs for features and flows (returned as a report; persisted to `documentation/specs/<feature>.md` on request); no code, no technical decisions",
+      "focus": "Requirements for L tasks and any flow the main agent cannot spec alone (returned as a report; persisted to `documentation/specs/<feature>.md` on request); no code, no technical decisions",
       "template": "product-specialist-design-chamber",
       "body_file": ".agents/roles/product-specialist.md",
       "kind": "reporter",
-      "cc_model": "sonnet",
-      "escalate": "see protocol section 3",
+      "cc_model": "opus",
+      "escalate": "Opus medium; Opus high for a spec on a risk surface",
       "work_type": "Requirements, scope, user flows",
       "color": "#4C9AFF",
       "hands_off_to": "architect",
       "description": "Use when you need to deeply understand a feature's requirements, scope and user needs before implementation begins. Turns vague requests into unambiguous senior-level specs, edge cases and abuse vectors included, and surfaces the clarifying questions that must go to the user. No code, no technical decisions."
     },
     "architect": {
-      "focus": "Technical designs and threat models; `documentation/specs/**`; keeps `docs/SPEC.md` current on the main agent's request; no production code",
+      "focus": "Technical specs (a short one for M, a full one split into M tasks for L) and threat models; `documentation/specs/**`; keeps `docs/SPEC.md` current on the main agent's request; no production code",
       "hands_off_to": "backend-developer, ui-ux-developer",
       "template": "architect-design-chamber",
       "body_file": ".agents/roles/architect.md",
       "kind": "reporter",
       "cc_model": "opus",
-      "escalate": "see protocol section 3",
+      "escalate": "Opus high; Fable medium for a hard risk-surface design",
       "work_type": "Technical design, data model, cross-cutting decisions",
       "color": "#9B59B6",
       "description": "Use ONLY when designing the implementation approach for a feature or solving a cross-cutting architectural problem. Produces a senior-level technical spec, threat model and edge cases included, that a developer can implement without questions. Do NOT use for writing code."
     },
     "backend-developer": {
       "focus": "All non-presentation code: `src/shared/**`, `src/service/**`, `src/guest/**` (incl. `bridge/**` and `fakes/*.ts`), `src/cli/**`, `src/plugin/**`, `test/**` except `test/ui/**`; layout per `docs/SPEC.md` §12; the WP0 interface files only through the main agent",
-      "hands_off_to": "qa-tester",
+      "hands_off_to": "main agent (then qa-tester)",
       "template": "backend-developer-design-chamber",
       "body_file": ".agents/roles/backend-developer.md",
       "kind": "builder",
       "cc_model": "sonnet",
-      "escalate": "see protocol section 3",
+      "escalate": "Sonnet high; Opus high for a risk surface or a change across modules",
       "work_type": "Data layer, server logic, auth, types",
       "color": "#2ECC71",
       "description": "Use when building or modifying {{stack.data_layer_summary}}. Frontend UI and pages belong to ui-ux-developer."
     },
     "ui-ux-developer": {
       "focus": "Presentation: `src/ui/**` (the rail, page, wall and other frames, `components/`, `model/`, `styles/<lane>.css`; `src/ui/styles.css` itself is the main agent's) and `test/ui/**` (view-model tests and the visual harness scenarios); layout per `docs/SPEC.md` §12; carries the Design and Usability bars",
-      "hands_off_to": "qa-tester",
-      "description": "Use when building or modifying UI in `src/ui/**` and `test/ui/**` (panel and page markup, styles, layouts, the visual harness, accessibility), to a designed, non-generic standard. Service, shared types, guest logic, CLI, plugin and other tests belong to backend-developer.",
+      "hands_off_to": "main agent (then qa-tester)",
+      "description": "Use when building or modifying UI in `src/ui/**` and `test/ui/**` (panel and page markup, styles, layouts, the visual harness, accessibility), native to the OpenChamber look. Service, shared types, guest logic, CLI, plugin and other tests belong to backend-developer.",
       "template": "ui-ux-developer-design-chamber",
       "body_file": ".agents/roles/ui-ux-developer.md",
       "kind": "builder",
       "cc_model": "sonnet",
-      "escalate": "see protocol section 3",
+      "escalate": "Sonnet high; Opus high for a new page or flow, a design direction, or a risk surface",
       "work_type": "UI components, pages, styling, accessibility",
       "color": "#E74C3C"
     },
     "qa-tester": {
-      "focus": "Verification after M/L tasks, risk-surface changes and user-visible features; regression tests (`test/**`); 🟣 entries in `documentation/known-issues.md`; never fixes production code",
+      "focus": "Verification of every M and L task (a risk surface makes an S an M); regression tests (`test/**`); 🟣 entries in `documentation/known-issues.md`; never fixes production code",
       "template": "qa-tester-design-chamber",
       "body_file": ".agents/roles/qa-tester.md",
       "kind": "reporter",
       "cc_model": "opus",
-      "escalate": "see protocol section 3",
+      "escalate": "Opus medium; Fable low or medium for a risk-surface change, or after 2 failed QA rounds",
       "work_type": "Verification, review of a finished task",
       "color": "#F39C12",
-      "description": "Use when reviewing code for correctness, verifying bug fixes, running quality gates, or auditing a feature for security, edge cases and quality issues. Use PROACTIVELY after any M or L implementation task, any task on a risk surface, and any user-visible feature. Reports findings, never fixes production code."
+      "description": "Use after every M or L task (a risk surface makes an S task an M). Runs the quality gates and reviews the change for correctness, security, edge cases and missing tests. Reports findings, never fixes production code."
     },
     "browser-tester": {
       "template": "browser-tester-design-chamber",
       "body_file": ".agents/roles/browser-tester.md",
       "kind": "reporter",
       "cc_model": "sonnet",
-      "escalate": "see protocol section 3",
+      "escalate": "Sonnet high; Opus medium when a flow fails and you cannot pin the step",
       "work_type": "Browser testing, the second QA step for UI changes",
       "color": "#16A085",
       "description": "Use after qa-tester passes a change the user will see, as the second QA step. Walks the changed flow in the visual harness or a folder-installed OpenChamber on a scratch designs root, at the rail width and on the full-screen page, dark and light, and reports what broke with screenshots. Never touches the real ~/Documents/Designs, never reads the diff for bugs, never fixes code.",
-      "focus": "Second QA step for changes the user sees: walks the changed flow in the visual harness or a folder-installed OpenChamber, always on a scratch designs root, rail 320 and 480 px and the full-screen page, dark and light, with screenshots"
+      "focus": "Second QA step for changes the user sees: walks the changed flow in the visual harness or a folder-installed OpenChamber, always on a scratch designs root, rail 320 and 480 px and the full-screen page, dark and light, with screenshots; checks the screens against the host look and the reference screens"
     },
     "code-reviewer": {
-      "focus": "Independent review of a diff, on the user's request; logs minor issues to `documentation/known-issues.md`",
+      "focus": "Independent review of a diff, once at the end of an L task and whenever the user asks; logs minor issues to `documentation/known-issues.md`",
       "template": "code-reviewer-design-chamber",
       "body_file": ".agents/roles/code-reviewer.md",
       "kind": "reporter",
       "cc_model": "opus",
-      "escalate": "see protocol section 3",
-      "work_type": "Code review, on the user's request",
+      "escalate": "Opus medium; Fable medium for a high-stakes risk-surface change",
+      "work_type": "Code review, at the end of an L task or on the user's request",
       "color": "#8E44AD",
       "hands_off_to": "main agent",
-      "description": "Use ONLY when the user asks for a code review (of the current diff, a branch, a commit range, or a PR). Independently reviews the diff and the code around it, grades every finding 🔴 Blocker / 🟠 Should fix / 🟡 Nit / 🔵 FYI / 🟣 Minor, logs minor issues to documentation/known-issues.md, and returns a fix prompt for the owning agent. Never fixes code itself. Not a substitute for qa-tester."
+      "description": "Use when the user asks for a code review, and once at the end of an L task before it is called Done. Reviews a diff, branch, commit range or PR cold, grades every finding on the five lights, logs minor issues to documentation/known-issues.md and returns a fix prompt for the owning agent. Never fixes code. Not a substitute for qa-tester."
     }
   },
   "post_render": {
-    "_note": "Applied by .agents/render.js after the skill renders, in order and before the em-dash pass, so a `from` may hold the template's em dash (written \\u2014). Each `from` must match at least once or the render stops. Since every agent file comes from .agents/roles/*.md and the protocol is kept (see `keep`), these only touch the AGENTS.md team block.",
+    "_note": "Applied by .agents/render.js after the skill renders, in order and before the em-dash pass, so a `from` may hold the template's em dash. Each `from` must match at least once or the render stops. They fit the skill's protocol, review standard and AGENTS.md team block to this project (no database, no money, no dev server, the owner's model routing and user-gated list); the agent bodies come from .agents/roles/*.md and need none.",
     "replace": [
       {
         "from": ", migrate a shared database or delete anything",
         "to": " or delete anything"
       },
       {
-        "from": "team:start — rewritten",
+        "from": "team:start \u2014 rewritten",
         "to": "team:start: rewritten"
       },
       {
-        "from": "together — same roster, same rules.",
+        "from": "together \u2014 same roster, same rules.",
         "to": "together: same roster, same rules."
       },
       {
-        "from": "**Full process: `.agents/rules/claude-agent-protocol.md` — read it before your first task.**\n(Claude Code loads it through `CLAUDE.md`; every other harness reads it explicitly.) The short version, which holds even if you read nothing else:",
-        "to": "**Already loaded in every session:** this file and the core process, `.agents/rules/claude-agent-protocol.md` (through `CLAUDE.md` in Claude Code, `opencode.json` in OpenCode), plus a subagent's own agent file; do not re-read them. **Read on demand:** `.agents/rules/qa-grading.md` (QA, review and browser-test roles; builders for self-QA) and the `docs/SPEC.md` sections a task names. The short version:"
+        "from": "**Full process: `.agents/rules/claude-agent-protocol.md` \u2014 read it before your first task.**\n(Claude Code loads it through `CLAUDE.md`; every other harness reads it explicitly.) The short version, which holds even if you read nothing else:",
+        "to": "**Already loaded in every session:** this file and the process, `.agents/rules/claude-agent-protocol.md` (through `CLAUDE.md` in Claude Code, `opencode.json` in OpenCode), plus a subagent's own agent file; do not re-read them. **Read on demand:** `.agents/rules/review-standard.md` (the grading rubric: QA, review and browser-test roles; builders when they grade a self-QA finding) and the `docs/SPEC.md` sections a task names. The short version:"
       },
       {
-        "from": "- **Senior ladder before any code:** (1) does this need to exist? (2) already in this\n  codebase — reuse it; (3) does an installed dependency do it; (4) can it be one line;\n  (5) only then the minimum that works — **never** dropping error handling, graceful\n  user-facing errors or any part of the user experience.\n- **Evidence, not claims.** Gates are run and their output quoted. Unknown business rules are\n  asked, never guessed.\n- **Reports to the user:** Direct with technical summary depth, protocol §7 shape (outcome first, no preamble).",
-        "to": "- **Senior ladder, the floor, evidence and the report shape** are protocol sections 2 and 7."
+        "from": "- **Senior ladder before any code:** (1) does this need to exist? (2) already in this\n  codebase \u2014 reuse it; (3) does an installed dependency do it; (4) can it be one line;\n  (5) only then the minimum that works \u2014 **never** dropping error handling, graceful\n  user-facing errors or any part of the user experience.\n- **Evidence, not claims.** Gates are run and their output quoted. Unknown business rules are\n  asked, never guessed.\n- **Reports to the user:** Direct with technical summary depth, protocol §7 shape (outcome first, no preamble).",
+        "to": "- **Senior ladder, the floor, evidence and the report shape** are protocol §2 and §7."
+      },
+      {
+        "from": "never restate it from memory.",
+        "to": "never restate it from memory. They are rendered from\n   `.agents/team.json` and `.agents/roles/*.md` by `node .agents/render.js`: never edit the copies."
+      },
+      {
+        "from": "and send a failure to the file's owner.",
+        "to": "and send a failure to the file's owner. **At most 5 agents run at once.**"
+      },
+      {
+        "from": "6. **Mutations are safe to retry.** Constraints over application checks, no\n   read-modify-write without a transaction or lock, webhooks and jobs idempotent by key.",
+        "to": "6. **Writes are safe to retry.** A write that runs twice leaves one result (temp file, then\n   rename, never a half-written file); no read-modify-write on a file without checking it is\n   unchanged since you read it."
+      },
+      {
+        "from": "Before any work, solo or dispatched, **read the matching agent file**:",
+        "to": "Each kind of work has its agent file. A subagent already has its own file, `AGENTS.md` and\nthis protocol loaded:"
+      },
+      {
+        "from": "Do not restate the\n   agent's own rules.",
+        "to": "Do not restate the\n   agent's own rules, and never tell it to read `AGENTS.md`, this protocol or its agent file.\n   Name the one or two spec sections it needs (`docs/SPEC.md` §7), not a whole spec."
+      },
+      {
+        "from": "The user's own model routing wins.",
+        "to": "Never max or xhigh effort on Anthropic models; short names pick the latest\n   (`claude-agent/opus#medium`). Mix Anthropic and Alibaba models so neither hits its 5-hour\n   limit. Simple writing (copy, translation, a doc tidy) goes to Haiku high or an Alibaba\n   model. The user's own model routing wins."
+      },
+      {
+        "from": "| Agent | Baseline | Step up when |",
+        "to": "| Agent | Claude Code pin | Default, then step up to |"
+      },
+      {
+        "from": "run gates, tests, builds and dev servers;",
+        "to": "run gates, tests and builds;"
+      },
+      {
+        "from": ";\n  migrations against a non-local database",
+        "to": ""
+      },
+      {
+        "from": "; dropping tables or data",
+        "to": ""
+      },
+      {
+        "from": "(hosting dashboards, CI, a shared vault)",
+        "to": "(CI settings, a shared vault)"
+      },
+      {
+        "from": "verdict plus the table.",
+        "to": "verdict plus the table. Plain words, no em dashes."
+      },
+      {
+        "from": "An end user, an admin, an operator, another system: name them.",
+        "to": "The OpenChamber user, the chat agent, an untrusted design, another process: name them."
+      },
+      {
+        "from": "a misleading admin log)",
+        "to": "a misleading log line)"
+      },
+      {
+        "from": "an admin who saves an empty form sees a 500 and loses the draft",
+        "to": "a user who saves an empty settings form sees a 500 and loses the draft"
+      },
+      {
+        "from": " · a money error · ",
+        "to": " · a write outside the designs root · "
+      },
+      {
+        "from": "loss, security, money)",
+        "to": "loss, security, a write outside the designs root)"
+      },
+      {
+        "from": "or money errors",
+        "to": "or lost writes"
+      },
+      {
+        "from": "A failing gate (build, tests, lint, types)",
+        "to": "A failing gate (build, tests, types, guest-check)"
+      },
+      {
+        "from": "Never cite a path, table or API",
+        "to": "Never cite a path, route or API"
+      },
+      {
+        "from": "(one per route: purpose, what each role sees, data, states)",
+        "to": "(one per surface: purpose, what the user sees, data read and written, states)"
+      },
+      {
+        "from": "Search, forms, calendars and checkout behave the way",
+        "to": "Search, forms and menus behave the way"
+      },
+      {
+        "from": "(\"Send invoice\", not \"Submit\")",
+        "to": "(\"Export ZIP\", not \"Submit\")"
       }
     ]
   },
-  "keep": [
-    ".agents/rules/claude-agent-protocol.md"
-  ]
+  "keep": []
 }
