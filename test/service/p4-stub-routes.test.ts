@@ -82,7 +82,14 @@ test('every Phase 4 route with a path parameter refuses an encoded separator (tr
 });
 
 // Routes a package has built since T0, each with its own tests.
-const BUILT: ReadonlySet<RouteKey> = new Set<RouteKey>(['POST /artifacts', 'GET /systems/:id/review-updates', 'POST /systems/:id/review-updates', 'POST /systems/:id/review-updates/undo']);
+const BUILT: ReadonlySet<RouteKey> = new Set<RouteKey>([
+  'POST /artifacts',
+  'GET /systems/:id/review-updates',
+  'POST /systems/:id/review-updates',
+  'POST /systems/:id/review-updates/undo',
+  // WP-C1a (test/service/core/edits-layout.test.ts, test/service/version-layout.test.ts).
+  'GET /designs/:slug/versions/:vid/layout',
+]);
 
 test('every Phase 4 route not built yet answers 500 "Not built yet." with the token', async (t) => {
   const { call } = await serve(t);
@@ -93,11 +100,12 @@ test('every Phase 4 route not built yet answers 500 "Not built yet." with the to
   }
 });
 
-// The nine Phase 4 edit ops (library and canvas §F) on the real service process: refused before any file is
-// read or written, so design.json and the screen stay byte for byte as they were.
-const NEW_OPS = ['layout', 'wall', 'size', 'style', 'css', 'element', 'media', 'goto', 'replace-text'] as const;
+// The Phase 4 edit ops (library and canvas §F) not built yet, on the real service process: refused before any
+// file is read or written, so design.json and the screen stay byte for byte as they were. `layout` is built
+// (WP-C1a, test/service/core/edits-layout.test.ts).
+const NEW_OPS = ['wall', 'size', 'style', 'css', 'element', 'media', 'goto', 'replace-text'] as const;
 
-test('the nine Phase 4 edit ops and a per-wall check answer not built and change nothing', async (t) => {
+test('the Phase 4 edit ops not built yet and a per-wall check answer not built and change nothing', async (t) => {
   const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'dc-p4-ops-')));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   const root = path.join(dir, 'designs');

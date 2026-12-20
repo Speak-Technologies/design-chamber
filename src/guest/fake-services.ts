@@ -66,7 +66,7 @@ import { settingsSystemsView } from '../shared/systems.ts';
 import { register as registerArtifactFakes } from './fakes/artifacts.ts';
 import { register as registerDataFakes } from './fakes/data.ts';
 import type { FakeLane, FakeRouteHandler } from './fakes/lane.ts';
-import { register as registerLayoutFakes } from './fakes/layout.ts';
+import { fakeLayoutView, planFakeLayout, register as registerLayoutFakes, rememberLayout } from './fakes/layout.ts';
 import { register as registerSystemsReviewFakes } from './fakes/systems-review.ts';
 import { register as registerWhiteboardFakes } from './fakes/whiteboard.ts';
 import { createGuestHost, type GuestHost, type HostLike } from './host.ts';
@@ -242,6 +242,8 @@ const pushVersion = (entry: FakeDesign, reason: VersionSummary['reason'], sessio
     fileCount: Object.keys(entry.files).length,
   };
   entry.versions.push(version);
+  // Phase 4 AD-C1: an old version shows its own arrangement (the fake keeps no version trees).
+  rememberLayout(entry, version.id);
   return version;
 };
 
@@ -704,6 +706,13 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
           stamps: { screens: fakeHash(JSON.stringify(newScreens)) },
         };
       }
+      case 'layout':
+        return {
+          ...planFakeLayout(entry, body, fakeHash, (code, message) => {
+            throw new FakeHttpError(code, message);
+          }),
+          reason: 'user-edit',
+        };
       default:
         throw new FakeHttpError('bad-request', BAD_EDIT);
     }
@@ -1164,7 +1173,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
     },
   };
   const artifactFakes = registerArtifactFakes(lane);
-  registerLayoutFakes(lane);
+  registerLayoutFakes(lane, fakeHash);
   registerSystemsReviewFakes(lane);
   registerWhiteboardFakes(lane);
   registerDataFakes(lane);
@@ -1259,6 +1268,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
           warnings: [],
           screensStamp: fakeHash(JSON.stringify(entry.design.screens)),
           designJson: 'ok',
+          layout: entry.design.kind === 'canvas' ? fakeLayoutView(entry.files['layout.json'], fakeHash) : null,
         };
       }
       case 'PATCH /designs/:slug': {
