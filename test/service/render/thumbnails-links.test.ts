@@ -20,7 +20,7 @@ const POSIX_ONLY = process.platform === 'win32' ? { skip: 'needs a script run by
 const WORK_FOLDER_SENTENCE = 'Design Chamber could not create a work folder for the thumbnail.';
 const SAVE_SENTENCE = 'Design Chamber could not save the thumbnail.';
 
-const fakeBrowser = async (t: TestContext): Promise<{ path: string; runs: () => number }> => {
+const fakeBrowser = async (t: TestContext, before = ''): Promise<{ path: string; runs: () => number }> => {
   const tmp = await useTmpRoot(t, 'dc-fake-browser-');
   const log = path.join(tmp.root, 'runs.log');
   const file = path.join(tmp.root, 'browser');
@@ -30,6 +30,7 @@ const fakeBrowser = async (t: TestContext): Promise<{ path: string; runs: () => 
 const fs = require('node:fs');
 const arg = (name) => (process.argv.find((each) => each.startsWith(name)) ?? '').slice(name.length);
 fs.appendFileSync(${JSON.stringify(log)}, process.pid + '\\n');
+${before}
 const [width, height] = arg('--window-size=').split(',').map(Number);
 const png = Buffer.alloc(33);
 Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png);
@@ -211,6 +212,31 @@ for (const { kind, files } of KINDS) {
       const got = await settle(thumbs, 'art');
       assert.equal(got.state, 'ready', got.message);
       assert.deepEqual(await snapshot(outside.root), before);
+    });
+
+    test('.chamber swapped for a link while the browser runs: failed with the save sentence, no key saved through the link', async (t) => {
+      const outside = await useTmpRoot(t, 'dc-outside-');
+      await writeFile(path.join(outside.root, 'keep.txt'), 'ORIGINAL');
+      // The browser does the swap, so it lands between the check before the run and the save after it.
+      const browser = await fakeBrowser(
+        t,
+        `const path = require('node:path');
+const work = path.dirname(arg('--screenshot='));
+const chamber = path.dirname(work);
+fs.renameSync(chamber, chamber + '-away');
+fs.symlinkSync(${JSON.stringify(outside.root)}, chamber);
+fs.mkdirSync(path.join(chamber, path.basename(work)));`,
+      );
+      const { tmp, thumbs } = await setup(t, browser.path);
+      const dir = await tmp.writeDesign('swap', files());
+      const got = await settle(thumbs, 'swap');
+      assert.equal(got.state, 'failed');
+      assert.equal(got.message, SAVE_SENTENCE);
+      assert.equal(browser.runs(), 1);
+      assert.ok(lstatSync(path.join(dir, '.chamber')).isSymbolicLink(), 'the swap happened');
+      const left = Object.keys(await snapshot(outside.root));
+      assert.deepEqual(left.filter((name) => name.includes('thumb.png') || name.includes('thumb.json') || name.includes('.tmp')), [], left.join(', '));
+      assert.equal(existsSync(path.join(dir, '.thumb.png')), false, 'no picture without its key');
     });
 
     test('.thumb.png is a folder: failed once with a sentence, and asking again starts no second browser', async (t) => {

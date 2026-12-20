@@ -334,6 +334,34 @@ describe('whiteboard thumbnail: nothing is written or read through a link', POSI
     }
   });
 
+  test('.chamber swapped for a link while the browser runs: failed with the save sentence, nothing saved through the link', async (t) => {
+    const rig = await setupBoard(t);
+    const outside = await useTmpRoot(t, 'dc-outside-');
+    await writeFile(path.join(outside.root, 'keep.txt'), 'ORIGINAL');
+    // The browser itself does the swap, so it lands between the check before the run and the save after it: the real
+    // `.chamber` is moved away, a link to the outside folder takes its place, and the picture is left where the service
+    // will look for it (the work folder, now reached through the link).
+    const browser = await fakeBrowser(
+      t,
+      `const path = require('node:path');
+const work = path.dirname(arg('--screenshot='));
+const chamber = path.dirname(work);
+fs.renameSync(chamber, chamber + '-away');
+fs.symlinkSync(${JSON.stringify(outside.root)}, chamber);
+fs.mkdirSync(path.join(chamber, path.basename(work)));
+shoot();`,
+    );
+    const { thumbs } = await thumbsFor(t, rig, () => ({ path: browser.path, source: 'setting' }), async () => ({ as: 'artifact', thumbnail: 'render-trusted', dir: rig.dir, render: async () => ({ html: HEAD_DOC, width: 200, height: 100 }) }));
+    const got = await settle(thumbs, SLUG);
+    assert.equal(got.state, 'failed');
+    assert.equal(got.message, 'Design Chamber could not save the thumbnail.');
+    assert.equal(browser.runs().length, 1);
+    assert.ok(lstatSync(path.join(rig.dir, '.chamber')).isSymbolicLink(), 'the swap happened');
+    const left = Object.keys(await snapshot(outside.root));
+    assert.deepEqual(left.filter((name) => name.includes('thumb.png') || name.includes('thumb.json') || name.includes('.tmp')), [], left.join(', '));
+    assert.equal(readFileSync(path.join(outside.root, 'keep.txt'), 'utf8'), 'ORIGINAL');
+  });
+
   test('thumb.png is a folder: failed once with a sentence, and asking again starts no second browser', async (t) => {
     const rig = await setupBoard(t);
     await mkdir(path.join(rig.dir, ITEM_THUMB_FILE), { recursive: true });
@@ -395,6 +423,38 @@ describe('whiteboard thumbnail: the rules a capture keeps', POSIX_ONLY, () => {
     assert.equal(browser.runs().length, 2);
   });
 
+  test('a capture that fails while an ask is reading the disk is said once: no ask after it starts a second browser', { timeout: 60_000 }, async (t) => {
+    // An ask reads the disk before it answers. One that started while the browser ran and came back just after the
+    // failure was noted must not wipe it and draw again. The failure lands at a moment the test cannot choose, so asks
+    // are started back to back, without waiting for the last, all the way through it.
+    const one = async (): Promise<number> => {
+      const hung = await fakeBrowser(t, "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);");
+      const rig = await setupBoard(t);
+      const { thumbs } = await thumbsFor(t, rig, () => ({ path: hung.path, source: 'setting' }), fakeItem(rig, async () => ({ html: HEAD_DOC, width: 200, height: 100 })), { captureTimeoutMs: 400, killGraceMs: 200 });
+      const seen = thumbEvents(rig);
+      assert.equal((await thumbs.get(SLUG)).state, 'pending');
+      await sleep(450);
+      const asks: Promise<unknown>[] = [];
+      const until = Date.now() + 10_000;
+      while (thumbEvents(rig) <= seen && Date.now() < until) {
+        asks.push(thumbs.get(SLUG));
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      // The job is still clearing its work folder when the list is told: asked on through that too.
+      for (let n = 0; n < 200; n += 1) {
+        asks.push(thumbs.get(SLUG));
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      await Promise.all(asks);
+      await sleep(900);
+      const after = await thumbs.get(SLUG);
+      assert.equal(after.state, 'failed');
+      assert.equal(after.message, 'The browser took too long to render this thumbnail.');
+      return hung.runs().length;
+    };
+    for (let round = 0; round < 4; round += 1) assert.deepEqual(await Promise.all([one(), one(), one(), one(), one()]), [1, 1, 1, 1, 1], `round ${round}`);
+  });
+
   test('a browser that ignores the stop signal is killed: the queue moves on, and none is left after the service ends', { timeout: 30_000 }, async (t) => {
     const hung = await fakeBrowser(t, "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);");
     const rig = await setupBoard(t);
@@ -406,15 +466,18 @@ describe('whiteboard thumbnail: the rules a capture keeps', POSIX_ONLY, () => {
     assert.ok(Date.now() - started < 5_000, 'the queue was not held');
     const [pid] = hung.runs();
     assert.ok(pid !== undefined && !alive(pid), 'the browser is gone');
+    await sleep(600);
+    assert.equal(hung.runs().length, 1, 'one failure, one browser');
     assert.deepEqual((await readdir(path.join(rig.dir, '.chamber'))).filter((name) => name.startsWith('dc-thumb-')), []);
 
     // The service ends while a browser that will not stop is running.
     const other = await setupBoard(t);
-    const second = await thumbsFor(t, other, () => ({ path: hung.path, source: 'setting' }), fakeItem(other, async () => ({ html: HEAD_DOC, width: 200, height: 100 })), { captureTimeoutMs: 60_000, killGraceMs: 200 });
+    const stuck = await fakeBrowser(t, "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);");
+    const second = await thumbsFor(t, other, () => ({ path: stuck.path, source: 'setting' }), fakeItem(other, async () => ({ html: HEAD_DOC, width: 200, height: 100 })), { captureTimeoutMs: 60_000, killGraceMs: 200 });
     assert.equal((await second.thumbs.get(SLUG)).state, 'pending');
     const deadline = Date.now() + 10_000;
-    while (hung.runs().length < 2 && Date.now() < deadline) await sleep(50);
-    const orphan = hung.runs()[1];
+    while (stuck.runs().length < 1 && Date.now() < deadline) await sleep(50);
+    const orphan = stuck.runs()[0];
     assert.ok(orphan !== undefined && alive(orphan));
     await sleep(200); // the script has set its signal handler
     await other.ctx.dispose();

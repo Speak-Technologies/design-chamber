@@ -637,6 +637,11 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     const meta = await readItemMeta(item.dir);
     const ready = meta === null ? null : await itemReadyResponse(slug, item.dir, meta.key);
     if (ready === null) {
+      // The disk was read while a capture may have been running, so what is known is read again before anything is
+      // forgotten: a capture still going is pending, and one that failed meanwhile is said, not wiped and run again.
+      if (running === slug || queued.has(slug)) return { state: 'pending', key: null };
+      const now = memory.get(slug);
+      if (now !== undefined && now.state !== 'ready') return { state: now.state, key: now.key, ...(now.message !== undefined ? { message: now.message } : {}) };
       // Nothing on disk (or the picture was removed): draw it.
       memory.delete(slug);
       schedule(slug);
