@@ -3,7 +3,8 @@
 // every change. The pure parts (hygiene, tokens, screen set, keys, the design's system) are exported
 // for tests; `runStaticChecks` reads the design folder through the bundler's contained file source,
 // and its design system copy (`system/`) and the linked system's state and tokens.css in
-// `<root>/_systems/<id>` through readers that refuse links (Phase 2.5 §10.1). It writes nothing.
+// `<root>/_systems/<id>` through readers that refuse links (Phase 2.5 §10.1). A linked design's screens are also
+// held against its copy of the system (Phase 4 A1, `system-fit.ts`). It writes nothing.
 
 import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile } from 'node:fs/promises';
@@ -11,7 +12,7 @@ import path from 'node:path';
 
 import { DESIGN_JSON_FILE, ENTRY_FILE, flowProblemOf, normalizeKind, parseDesignJsonText, rowProblemOf } from '../../shared/design-json.ts';
 import { CHECK_DETAIL_MAX, CHECK_FINDINGS_MAX, CHECK_TOKEN_LITERALS_MIN, SCREEN_ID_PATTERN, SYSTEM_ID_PATTERN, SYSTEM_JSON_MAX_BYTES } from '../../shared/limits.ts';
-import { cleanDetail, normalizeExternalUrl } from '../../shared/checks.ts';
+import { cleanDetail, FINDING_NAME_MAX, normalizeExternalUrl } from '../../shared/checks.ts';
 import { COPY_DIR, COPY_JSON_FILE, copyDrift } from '../../shared/system-copy.ts';
 import { isReservedSystemId, parseSystemState, SYSTEMS_DIR } from '../../shared/system-json.ts';
 import { readTweakValues } from '../../shared/tokens-css.ts';
@@ -22,6 +23,7 @@ import { resolveInside, resolvePlainTarget, samePath } from '../paths.ts';
 import { readCopyRecord } from '../store.ts';
 import { hashCopyFolder } from '../systems/link.ts';
 import { capPerCode } from './analyze.ts';
+import { systemFitFindings, type SystemFitDoc, type SystemFitFinding, type SystemFitSystem } from './system-fit.ts';
 
 /** Raw HTML read for the hygiene checks. */
 const HYGIENE_BYTES = 256 * 1024;
@@ -231,6 +233,23 @@ const readDesignSystemInput = async (designDir: string, root: string, systemChoi
   return { copy, linked, copyHashes, copyCss, originalCss, choice };
 };
 
+// ---- fit against the system (Phase 4 A1) ----
+
+/** One A1 finding as `check.json` stores it: the sentence is rebuilt from these params by `shared/checks.ts`. */
+export const systemFitData = (finding: SystemFitFinding): CheckFindingData => {
+  const { params } = finding;
+  const name = cleanDetail(params.name, FINDING_NAME_MAX);
+  const where = { file: finding.file, screen: finding.screen, viewport: null };
+  if (finding.code === 'system-font') return { code: 'system-font', ...where, params: { system: params.system, name, ...(params.font === undefined ? {} : { font: cleanDetail(params.font, FINDING_NAME_MAX) }) } };
+  if (finding.code === 'system-colour-token') return { code: 'system-colour-token', ...where, params: { system: params.system, name, ...(params.colour === undefined ? {} : { colour: params.colour }), ...(params.tokens === undefined ? {} : { tokens: params.tokens }) } };
+  return {
+    code: 'system-off-scale',
+    ...where,
+    params: { system: params.system, name, ...(params.scale === undefined ? {} : { scale: params.scale }), ...(params.count === undefined ? {} : { count: params.count }), ...(params.example === undefined ? {} : { example: params.example }) },
+    ...(finding.detail === undefined ? {} : { detail: finding.detail }),
+  };
+};
+
 // ---- screen set ----
 
 const VIEWPORT_SUFFIX = /^(.+)-(phone|mobile|tablet|desktop|laptop)$/;
@@ -395,6 +414,15 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
   const systemName = systemInput.copy.kind !== 'ok' ? undefined : systemInput.linked.state === 'unknown' ? systemInput.copy.record.name : systemInput.linked.name;
   const definedCss = systemCss === null ? tokensCss : `${systemCss}\n${tokensCss ?? ''}`;
   const systemParam = systemName === undefined ? {} : { system: systemName };
+  // A1: only a design with a readable copy is held against a system; one that follows the project, or has
+  // no system, has no copy and is left alone. system.json comes from the copy, read through the same source.
+  let fitSystem: SystemFitSystem | null = null;
+  if (systemName !== undefined) {
+    const systemJsonFile = await source.read(`${COPY_DIR}/system.json`).catch(() => null);
+    const systemJson = systemJsonFile === null || systemJsonFile.bytes.length > SYSTEM_JSON_MAX_BYTES ? null : systemJsonFile.bytes.toString('utf8');
+    fitSystem = { name: systemName, copyCss: systemCss, systemJson, designCss: tokensCss };
+  }
+  const fitDocs: SystemFitDoc[] = [];
 
   const keys: StaticRun['keys'] = { design: sha256(designFile?.bytes ?? ''), entries: {} };
   let partial = false;
@@ -420,6 +448,11 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
     if (raw === null) continue;
     const text = raw.bytes.subarray(0, HYGIENE_BYTES).toString('utf8');
     for (const code of docHygiene(text)) findings.push({ code, ...where });
+    if (fitSystem !== null) {
+      // The sentence names a page by its title and a screen by its own title (an unlisted one by its file name).
+      const title = kind === 'page' ? design.title : (design.screens.find((screen) => screen.id === entry.screen)?.title ?? path.posix.basename(entry.rel, '.html'));
+      fitDocs.push({ file: entry.rel, screen: entry.screen, name: title, html: text });
+    }
     if (definedCss !== null) {
       const tokens = tokenFindings({ tokensCss: definedCss, html: text });
       // The system is named only when the finding is about its tokens, not only the design's own.
@@ -434,6 +467,7 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
       }
     }
   }
+  findings.push(...systemFitFindings(fitSystem, fitDocs).map(systemFitData));
   if (partial) findings.push({ code: 'check-partial', file: null, screen: null, viewport: null });
 
   return { findings: limited(findings), keys, design, designFound, kind, entries, partial };

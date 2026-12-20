@@ -344,9 +344,11 @@ that uses it is left alone. Values defined in `tokens.css` itself are not looked
 A design with no linked system, or that follows the project, is not checked this way. One run returns
 at most 30 findings, warnings first; each screen names at most 3 fonts and 5 colours.
 
-*Not in the report yet:* the checks and their sentences are built and tested, but the three finding
-codes (`system-font`, `system-colour-token`, `system-off-scale`) are added to the report's code table
-in a separate step, so nothing shows them until then. Remove this line when it lands.
+The static check runs it on every page and screen of a linked design (`runStaticChecks`), so the
+findings show in `check.json`, `dc check` and the Checks badge as `system-font`,
+`system-colour-token` and `system-off-scale`. A page is named by its title, a screen by its own
+title. `check.json` stores only the names, the colour, the token names, the scale, the count and one
+example length; the sentence is rebuilt from them, so a hand-edited report can't change the words.
 
 ## Checking a design system
 `dc check --system <id> [--area <area>] [--scheme <scheme>] [--json]` and `design_check { "system": "<id>" }` check one system in
