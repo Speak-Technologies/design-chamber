@@ -252,7 +252,7 @@ const walkJson = (root: unknown, problems: Problems): boolean => {
 // ---- the validator ----
 
 const ITEM_TYPES: ReadonlySet<string> = new Set(BOARD_ITEM_TYPES);
-const CONTAINER_TYPES: ReadonlySet<string> = new Set(['section', 'group']);
+export const CONTAINER_TYPES: ReadonlySet<string> = new Set(['section', 'group']);
 const COLOR_PATTERN = /^(?:[a-z][a-z0-9-]{0,31}|#[0-9a-fA-F]{6}|token:--[A-Za-z0-9_-]{1,64})$/;
 const TYPE_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 

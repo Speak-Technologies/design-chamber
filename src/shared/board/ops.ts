@@ -10,9 +10,9 @@
 // Keys from agents or ops are never assigned onto plain objects: objects are rebuilt from entries, so a key named
 // `__proto__` stays an ordinary own key. Ids are looked up in Maps.
 
-import { BOARD_ITEMS_MAX, BOARD_MAP_DEPTH_MAX, BOARD_MAP_TOPICS_MAX, BOARD_PAGE_DEPTH_MAX, BOARD_PAGES_MAX, BOARD_TABLE_CELLS_MAX, BOARD_TABLE_COLS_MAX, BOARD_TABLE_ROWS_MAX } from '../limits.ts';
+import { BOARD_GROUP_DEPTH_MAX, BOARD_ITEMS_MAX, BOARD_MAP_DEPTH_MAX, BOARD_MAP_TOPICS_MAX, BOARD_PAGE_DEPTH_MAX, BOARD_PAGES_MAX, BOARD_SECTION_DEPTH_MAX, BOARD_TABLE_CELLS_MAX, BOARD_TABLE_COLS_MAX, BOARD_TABLE_ROWS_MAX } from '../limits.ts';
 import type { JsonObject, JsonValue } from '../types.ts';
-import { isObject, own, PROTECTED_KEYS } from './parse.ts';
+import { CONTAINER_TYPES, isObject, own, PROTECTED_KEYS } from './parse.ts';
 import type { BoardFile, BoardId, BoardItem, BoardOp, BoardOpName, BoardPage, BoardProps, EntityKey, Topic } from './schema.ts';
 
 type Obj = Record<string, unknown>;
@@ -329,6 +329,29 @@ class Work {
     return depth;
   }
 
+  /**
+   * True when `item`, on page `pageId` with `inside` as its `in`, would be inside itself: `inside` is the item, or the
+   * chain of `in` above it leads back to the item. The chain is read the way the file is (parse.ts): only a section or
+   * group on the same page holds anything. A valid board's chain is never longer than the two nesting caps, so the walk
+   * stops there.
+   */
+  private closesLoop(item: Obj, pageId: string, inside: unknown): boolean {
+    if (typeof inside !== 'string') return false;
+    if (inside === item.id) return true;
+    if (typeof item.type !== 'string' || !CONTAINER_TYPES.has(item.type)) return false;
+    let at: string = inside;
+    for (let hops = 0; hops <= BOARD_SECTION_DEPTH_MAX + BOARD_GROUP_DEPTH_MAX + 1; hops += 1) {
+      if (this.itemPage.get(at) !== pageId) return false;
+      const holder = this.itemAt(at)?.item;
+      if (holder === undefined || typeof holder.type !== 'string' || !CONTAINER_TYPES.has(holder.type)) return false;
+      const next = own(holder, 'in');
+      if (typeof next !== 'string') return false;
+      if (next === item.id) return true;
+      at = next;
+    }
+    return false;
+  }
+
   // -- items --
 
   add(op: Extract<BoardOp, { op: 'add' }>): StepResult {
@@ -344,6 +367,7 @@ class Work {
     const topics = item.type === 'mindmap' ? topicIds(own(item, 'root')) : [];
     if (topics.some((topic) => this.taken(topic) || topic === id) || new Set(topics).size !== topics.length) return skip('exists');
     if (this.count + 1 + topics.length > BOARD_ITEMS_MAX) return skip('cap');
+    if (this.closesLoop(item, op.page, own(item, 'in'))) return skip('invalid');
     const items = this.items(found.page);
     items.splice(clampIndex(op.index, items.length), 0, item);
     this.learnItem(item, op.page);
@@ -355,6 +379,8 @@ class Work {
     const found = this.itemAt(op.id);
     if (found === null) return skip('missing');
     if (propsHeld(found.item, op.props)) return NOTHING;
+    // An item is never inside itself: the file would be refused on the next read.
+    if (Object.hasOwn(op.props, 'in') && this.closesLoop(found.item, found.page.id as string, op.props.in)) return skip('invalid');
     const inverse: BoardOp = { op: 'set', id: op.id, props: priorProps(found.item, Object.keys(op.props)) };
     found.items[found.index] = withProps(found.item, op.props);
     return { changed: true, inverse: [inverse], effects: [{ entity: itemKey(op.id), change: 'changed' }] };
@@ -388,6 +414,8 @@ class Work {
       if (op.index === undefined) return this.z({ op: 'z', id: op.id, index: found.items.length - 1 });
       return this.z({ op: 'z', id: op.id, index: op.index });
     }
+    // Two containers on different pages may name each other (it means nothing across pages); side by side it is a loop.
+    if (this.closesLoop(found.item, op.page, own(found.item, 'in'))) return skip('invalid');
     found.items.splice(found.index, 1);
     const items = this.items(target.page);
     items.splice(clampIndex(op.index, items.length), 0, found.item);

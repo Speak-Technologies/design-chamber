@@ -162,6 +162,40 @@ describe('applyOps: rules', () => {
     assert.equal(applyOps(start, [{ op: 'page-move', id: 'p1', parent: 'p2', index: 0 }]).skipped[0]?.reason, 'invalid');
   });
 
+  test('membership cycles through "in" are refused: two steps, three steps, self, an add, a move between pages', () => {
+    const accepted = (value: BoardFile): boolean => parseBoard(serializeBoard(value)).ok;
+    const sections = (): BoardFile =>
+      parsed(board([page('p1', [{ id: 's1', type: 'section', x: 0, y: 0 }, { id: 's2', type: 'section', x: 900, y: 0 }, { id: 'g', type: 'group' }, { id: 'k', type: 'sticky', in: 's1' }]), page('p2', [])]));
+    // Two steps: s1 goes into s2, then s2 into s1.
+    const two = applyOps(sections(), [{ op: 'set', id: 's1', props: { in: 's2' } }, { op: 'set', id: 's2', props: { in: 's1', title: 'kept out too' } }]);
+    assert.deepEqual(two.skipped, [{ index: 1, op: 'set', id: 's2', reason: 'invalid' }]);
+    assert.ok(accepted(two.board), 'the board still saves');
+    assert.equal(applyOps(two.board, [{ op: 'remove', id: 'k' }]).skipped.length, 0);
+    // Three steps, through a group.
+    const three = applyOps(sections(), [{ op: 'set', id: 's1', props: { in: 's2' } }, { op: 'set', id: 's2', props: { in: 'g' } }, { op: 'set', id: 'g', props: { in: 's1' } }]);
+    assert.deepEqual(three.skipped, [{ index: 2, op: 'set', id: 'g', reason: 'invalid' }]);
+    assert.ok(accepted(three.board));
+    // Itself.
+    for (const id of ['s1', 'g', 'k']) assert.equal(applyOps(sections(), [{ op: 'set', id, props: { in: id } }]).skipped[0]?.reason, 'invalid', id);
+    // Not a cycle: out again, into the other one, and a sticky "in" a sticky (the file allows it, with a warning).
+    const fine = applyOps(sections(), [{ op: 'set', id: 's1', props: { in: 's2' } }, { op: 'set', id: 's1', props: { in: null } }, { op: 'set', id: 's2', props: { in: 's1' } }, { op: 'set', id: 'k', props: { in: 's2' } }]);
+    assert.deepEqual(fine.skipped, []);
+    assert.ok(accepted(fine.board));
+    // An added section that closes a loop with one already waiting for it.
+    const waiting = applyOps(sections(), [{ op: 'set', id: 's1', props: { in: 'late' } }, { op: 'add', page: 'p1', item: { id: 'late', type: 'section', in: 's1' } }]);
+    assert.deepEqual(waiting.skipped, [{ index: 1, op: 'add', id: 'late', reason: 'invalid' }]);
+    // Two sections on different pages name each other (ignored across pages); moving one next to the other would loop.
+    const apart = parsed(board([page('p1', [{ id: 's1', type: 'section', in: 's2' }]), page('p2', [{ id: 's2', type: 'section', in: 's1' }])]));
+    const moved = applyOps(apart, [{ op: 'move-to-page', id: 's1', page: 'p2' }]);
+    assert.deepEqual(moved.skipped, [{ index: 0, op: 'move-to-page', id: 's1', reason: 'invalid' }]);
+    assert.equal(moved.board, apart);
+    // Across pages it is no loop: the section named is not on this page, so the set stays.
+    const far = parsed(board([page('p1', [{ id: 's1', type: 'section' }]), page('p2', [{ id: 's2', type: 'section', in: 's1' }])]));
+    const named = applyOps(far, [{ op: 'set', id: 's1', props: { in: 's2' } }]);
+    assert.deepEqual(named.skipped, []);
+    assert.ok(accepted(named.board));
+  });
+
   test('caps: the item cap, map depth', () => {
     const full = parsed(board([page('p', Array.from({ length: BOARD_ITEMS_MAX }, (_, n) => ({ id: `s${n}`, type: 'sticky' })))]));
     assert.equal(applyOps(full, [{ op: 'add', page: 'p', item: { id: 'one-more', type: 'sticky' } }]).skipped[0]?.reason, 'cap');
