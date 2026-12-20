@@ -4,7 +4,7 @@
 // BUILT below and keeps the refusals.
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,9 +14,17 @@ import { ROUTE_KEYS, ROUTE_OWNERS, splitRouteKey, type ApiErrorBody, type RouteK
 import type { Logger, ServiceContext } from '../../src/service/context.ts';
 import { NOT_BUILT_MESSAGE } from '../../src/service/edits/op-module.ts';
 import { createRouter, createServiceServer, listenLoopback } from '../../src/service/http.ts';
+import { configureArtifactRegistry } from '../../src/service/artifacts/store.ts';
+import { NEWER_TYPE_MESSAGE } from '../../src/service/artifacts/registry.ts';
 import { registerArtifactsRoutes } from '../../src/service/routes/artifacts.ts';
+import { registerBoardTemplatesRoutes } from '../../src/service/routes/board-templates.ts';
+import { registerExportJobRoutes } from '../../src/service/routes/export-jobs.ts';
 import { registerSystemsRoutes } from '../../src/service/routes/systems.ts';
 import { registerVersionsRoutes } from '../../src/service/routes/versions.ts';
+import { registerWhiteboardImportsRoutes } from '../../src/service/routes/whiteboard-imports.ts';
+import { registerWhiteboardMediaRoutes } from '../../src/service/routes/whiteboard-media.ts';
+import { NOT_A_WHITEBOARD_MESSAGE, registerWhiteboardsRoutes } from '../../src/service/routes/whiteboards.ts';
+import { fakeRegistry } from './artifacts/fake-types.ts';
 import { createFakeContext } from '../helpers/fake-context.ts';
 import { useServiceProcess } from '../helpers/service-process.ts';
 import { useTmpRoot } from '../helpers/tmp-root.ts';
@@ -137,4 +145,153 @@ test('the Phase 4 edit ops not built yet and a per-wall check answer not built a
   assert.equal(await readFile(path.join(root, 'demo', 'design.json'), 'utf8'), json);
   assert.equal(await readFile(path.join(root, 'demo', 'screens', 'home.html'), 'utf8'), '<h1>Home</h1>');
   assert.doesNotMatch(service.output(), new RegExp(service.token), 'the token never reaches the log');
+});
+
+// ---- Phase 4 whiteboard (documentation/specs/phase-4-whiteboard-technical.md §5; build plan W-T0, C23, C27) ----
+// The 24 P4W routes are stubs behind the bearer check, the path-parameter gate and the whiteboard guard: a slug route
+// answers "Not built yet." only for a whiteboard of a registry that ships the type; a design, a missing folder, or a
+// whiteboard in this build (not shipped) is refused first. Nothing is read past the classification, nothing written.
+
+const P4W = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4W');
+const P4W_ROOT = P4W.filter((key) => !key.includes(':slug'));
+const P4W_SLUG = P4W.filter((key) => key.includes(':slug'));
+const BOARD_SAMPLE: Readonly<Record<string, string>> = { slug: 'ideas', uploadId: 'mu_abcdefghijklmnop', index: '0', templateId: 'tp_abcdefgh' };
+const boardSample = (name: string): string => BOARD_SAMPLE[name] ?? 'x';
+
+const serveBoard = async (t: TestContext, options: { shipped: boolean }) => {
+  const quiet: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
+  const router = createRouter({ token: TOKEN, log: quiet });
+  const tmp = await useTmpRoot(t, 'dc-p4w-stub-');
+  const ctx = createFakeContext({ root: tmp.root });
+  t.after(() => ctx.dispose());
+  // A registry that ships the whiteboard with a fake adapter, as its release will; without it, this build's own.
+  if (options.shipped) configureArtifactRegistry(ctx, fakeRegistry());
+  for (const register of [registerWhiteboardsRoutes, registerWhiteboardMediaRoutes, registerBoardTemplatesRoutes, registerWhiteboardImportsRoutes, registerExportJobRoutes]) register(router, ctx);
+  const server = createServiceServer(router);
+  await listenLoopback(server, 0);
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const { port } = server.address() as AddressInfo;
+  const fetchAt = (method: string, url: string, body: unknown, token: string | null = TOKEN) =>
+    fetch(`http://127.0.0.1:${port}${url}`, {
+      method,
+      headers: token === null ? {} : { authorization: `Bearer ${token}` },
+      ...(method === 'GET' || method === 'DELETE' ? {} : { body: JSON.stringify(body) }),
+    });
+  const call = (key: RouteKey, param: (name: string) => string, token: string | null = TOKEN) => {
+    const { method, pattern } = splitRouteKey(key);
+    return fetchAt(method, pattern.replace(/:([A-Za-z]+)/g, (_match, name: string) => param(name)), {}, token);
+  };
+  // A whiteboard (artifact.json only), a canvas, and a folder that is no item.
+  await tmp.write('ideas/artifact.json', { schema: 'design-chamber/artifact@1', type: 'whiteboard', title: 'Ideas' });
+  await tmp.write('ideas/board.json', '{"schema":"design-chamber/board@1","pages":[{"id":"pg_1","title":"Page 1","items":[]}]}\n');
+  await tmp.write('shop/design.json', { version: 1, kind: 'canvas', title: 'Shop', screens: [{ id: 'home', title: 'Home' }] });
+  await tmp.write('shop/screens/home.html', '<h1>Home</h1>');
+  return { tmp, call, fetchAt };
+};
+
+/** Every file under a folder with its bytes, so a test can prove nothing was written. */
+const snapshot = async (dir: string): Promise<string[]> => {
+  const out: string[] = [];
+  for (const entry of await readdir(dir, { withFileTypes: true, recursive: true })) {
+    const full = path.join(entry.parentPath, entry.name);
+    out.push(entry.isFile() ? `${full}:${(await readFile(full)).toString('base64')}` : `${full}/`);
+  }
+  return out.sort();
+};
+
+test('whiteboard: the four route files register all 24 P4W routes', async (t) => {
+  const quiet: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
+  const router = createRouter({ token: TOKEN, log: quiet });
+  const tmp = await useTmpRoot(t, 'dc-p4w-reg-');
+  const ctx = createFakeContext({ root: tmp.root });
+  t.after(() => ctx.dispose());
+  for (const register of [registerWhiteboardsRoutes, registerWhiteboardMediaRoutes, registerBoardTemplatesRoutes, registerWhiteboardImportsRoutes]) register(router, ctx);
+  assert.equal(P4W.length, 24);
+  assert.deepEqual([...router.registered()].sort(), [...P4W].sort());
+});
+
+test('whiteboard: every P4W route refuses a missing or wrong token with 401, before any guard', async (t) => {
+  const { call } = await serveBoard(t, { shipped: true });
+  for (const key of P4W) {
+    for (const token of [null, 'wrong-token']) {
+      const answer = await call(key, boardSample, token);
+      assert.equal(answer.status, 401, `${key} ${String(token)}`);
+      assert.deepEqual(await answer.json(), { error: 'unauthorized', message: 'This request did not carry the service token.' });
+    }
+  }
+});
+
+test('whiteboard: every P4W route with a path parameter refuses an encoded separator or NUL (traversal) with 400', async (t) => {
+  const { tmp, call } = await serveBoard(t, { shipped: true });
+  const before = await snapshot(tmp.root);
+  const withParams = P4W.filter((key) => key.includes(':'));
+  assert.equal(withParams.length, 21, 'all but GET and POST /board-templates and POST /whiteboard-imports carry a param');
+  for (const key of withParams) {
+    for (const hostile of ['..%2F..%2Fetc', '..%5C..%5Cwindows', 'a%00b']) {
+      // Each parameter in turn is the hostile one; the rest are well formed.
+      for (const name of splitRouteKey(key).pattern.split('/').filter((part) => part.startsWith(':')).map((part) => part.slice(1))) {
+        const answer = await call(key, (param) => (param === name ? hostile : boardSample(param)));
+        assert.equal(answer.status, 400, `${key} ${name}=${hostile}`);
+        assert.equal(((await answer.json()) as { error: string }).error, 'bad-path', `${key} ${name}=${hostile}`);
+      }
+    }
+  }
+  // A plain `..` slug is refused by the slug pattern, never resolved outside the root.
+  for (const key of P4W_SLUG) {
+    const answer = await call(key, (param) => (param === 'slug' ? '..' : boardSample(param)));
+    assert.ok(answer.status === 400 || answer.status === 404, `${key} ..: ${answer.status}`);
+  }
+  assert.deepEqual(await snapshot(tmp.root), before);
+});
+
+test('whiteboard: with the token, every P4W stub answers 500 "Not built yet." on a whiteboard and writes nothing', async (t) => {
+  const { tmp, call } = await serveBoard(t, { shipped: true });
+  const before = await snapshot(tmp.root);
+  for (const key of P4W) {
+    const answer = await call(key, boardSample);
+    assert.equal(answer.status, 500, key);
+    assert.deepEqual(await answer.json(), { error: 'internal', message: 'Not built yet.' }, key);
+  }
+  assert.equal(P4W_ROOT.length, 7);
+  assert.deepEqual(await snapshot(tmp.root), before);
+});
+
+test('whiteboard: the guard refuses a design, a missing folder, and a whiteboard while this build does not ship the type', async (t) => {
+  const shipped = await serveBoard(t, { shipped: true });
+  for (const key of P4W_SLUG) {
+    const design = await shipped.call(key, (param) => (param === 'slug' ? 'shop' : boardSample(param)));
+    assert.equal(design.status, 409, `${key} on a canvas`);
+    assert.deepEqual(await design.json(), { error: 'conflict', message: NOT_A_WHITEBOARD_MESSAGE }, key);
+    const missing = await shipped.call(key, (param) => (param === 'slug' ? 'nothing-here' : boardSample(param)));
+    assert.equal(missing.status, 404, `${key} on a missing folder`);
+  }
+  // This build: the whiteboard is not shipped, so its folder is the newer-type card and nothing past it is read.
+  const own = await serveBoard(t, { shipped: false });
+  const before = await snapshot(own.tmp.root);
+  for (const key of P4W_SLUG) {
+    const answer = await own.call(key, boardSample);
+    assert.equal(answer.status, 409, key);
+    assert.deepEqual(await answer.json(), { error: 'conflict', message: NEWER_TYPE_MESSAGE }, key);
+  }
+  assert.deepEqual(await snapshot(own.tmp.root), before);
+});
+
+test('whiteboard: the board export kinds (C23) are refused "Not built yet." at the job and plan routes, behind the token', async (t) => {
+  const { fetchAt } = await serveBoard(t, { shipped: true });
+  const options = { what: { scope: 'pages' }, background: 'board', theme: 'light' };
+  const bodies = [
+    { kind: 'board-png', slug: 'ideas', options },
+    { kind: 'board-pdf', slug: 'ideas', options },
+    { kind: 'board-svg', slug: 'ideas', options },
+    { kind: 'board-zip', slug: 'ideas' },
+    { kind: 'board-import', importId: 'mu_abcdefghijklmnop' },
+  ];
+  for (const body of bodies) {
+    for (const url of ['/export-jobs', '/designs/ideas/export-plan']) {
+      const answer = await fetchAt('POST', url, body);
+      assert.equal(answer.status, 500, `${url} ${body.kind}`);
+      assert.deepEqual(await answer.json(), { error: 'internal', message: 'Not built yet.' }, `${url} ${body.kind}`);
+      assert.equal((await fetchAt('POST', url, body, null)).status, 401, `${url} ${body.kind} without a token`);
+    }
+  }
 });
