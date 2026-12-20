@@ -237,3 +237,56 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found in the hotfix browser pass; the hotfix ships the stall message itself
 **Fix prompt:**
 > Give the stalled placeholder the same small-board rules as Loading and Paused (`.dc-ph` size rules in `src/ui/styles.css`): drop the words as the board shrinks, keep the icon centred, and keep Try again reachable (make the whole small board a button with an accessible name "Try again to load this screen"). Add a far-zoom stalled check to `test/ui/visual/scenarios/android-zoom.mjs` at phone 390 (no clipped icon, the board is a labelled button). Run `npm run build` and `node test/ui/visual/shoot.mjs '^android-zoom$' --out <scratch>`.
+### KI-72: After both sides add the same id, Use mine and a replayed draft still use the old id
+🟣 Minor · found 2026-12-20 · `src/shared/board/rebase.ts` (`renameFor` and `sameAs` in the `add` case, `finishClashes`) · owner: backend-developer
+**What:** when the agent and the user both add an item with the same id, the user's item gets a fresh id (`n_2`) and their later ops follow it. Two things do not follow. A clash's `ours` values and Use mine ops are read from the user's own board, where the item is still `n`, so a connector the user attached to their new item is re-attached to the agent's. And when that save landed but the answer was lost, the draft is rebased again: `sameAs` only recognises the renamed item if it still equals the add, so an item the user edited afterwards is not found and is added once more as `n_3`.
+**Who:** a user drawing while an agent writes the same board · **Seen:** visible: a connector on the wrong item, or a second copy of an item
+**Happens:** both sides pick the same new id in one save window, then a clash on something that refers to it, or a lost save answer · rare (ids carry a writer prefix) · **Effect:** a wrong connector end after Use mine, or a duplicate item; both can be fixed by hand
+**Why not fixed now:** found in QA of W1-A1; needs the rename map carried into the clash values and the landed check
+**Fix prompt:**
+> In `src/shared/board/rebase.ts`, (1) in `finishClashes` pass every `ours` value and Use mine op through `renameRefs` / `renameOp` with the final `renames` map, so references to a renamed add use the new id; (2) in the `add` case, let `sameAs` also accept a candidate that equals any version in `addedVersions` for that id after renaming (the user's later edits), so a landed rename is found again instead of minting `n_3`. Tests in `test/shared/board/rebase.test.ts`: both add `n`, the user sets a connector's `to` to `n` and edits `n`; assert Use mine points the connector at `n_2`, and that rebasing the same draft onto the result keeps no ops and renames nothing new. Start from `/tmp/opencode/qa-a1/p4c.mjs` case 5 if it is still there. Gates: `npm run typecheck`, `node --test test/shared/board/rebase.test.ts`.
+
+### KI-73: Stacking order can shuffle when a save with two or more order changes is replayed
+🟣 Minor · found 2026-12-20 · `src/shared/board/rebase.ts` (the `z` and `move-to-page` case) · owner: backend-developer
+**What:** a `z` op (or a `move-to-page` with an index) is kept whenever its item exists. When a save landed and the answer was lost, the draft is rebased onto a file that already holds those moves. One op replays to the same place, but two or more are each applied against the finished order, so items end up stacked differently from what the user saved.
+**Who:** a user who reorders several items, or moves several to another page, on a flaky connection · **Seen:** visible: items overlap in a different order
+**Happens:** two or more order ops pending, the save lands, the answer is lost, the view rebases · rare · **Effect:** the wrong front-to-back order, nothing lost; Bring to front fixes it
+**Why not fixed now:** found in QA of W1-A1; the landed check exists for adds and tables only
+**Fix prompt:**
+> In `src/shared/board/rebase.ts`, record the order of each page in the user's own replay after every `z` and `move-to-page` op (like the table states), and drop the op as `reflected` when the page's order in `current`, limited to the items both hold, already matches the user's order at or after that op. Test in `test/shared/board/rebase.test.ts`: for each op list in `/tmp/opencode/qa-a1/p6b.mjs` (two `z` ops, two `move-to-page` ops, an add followed by `z`), rebase the draft onto `applyOps(base, ops).board` and assert the board is unchanged and no op is kept. Gates: `npm run typecheck`, `node --test test/shared/board/rebase.test.ts`.
+
+### KI-74: An item that could not be added at the item limit loses its typed text
+🟣 Minor · found 2026-12-20 · `src/shared/board/rebase.ts` (`keep`, the `failed` clash; the `set` case) · owner: backend-developer
+**What:** the user adds a sticky and types in it while the agent fills the board to its 3,000 items. The add can no longer apply and is listed as a failed clash, but the later `set` with the text is dropped as `gone` with no clash, and Use mine retries the add as first written: empty.
+**Who:** a user on a board at the item limit · **Seen:** visible once room is made: the note comes back empty
+**Happens:** the board reaches 3,000 items between the user's add and the next save · rare · **Effect:** the typed text of that one item is lost
+**Why not fixed now:** found in QA of W1-A1; only at the cap
+**Fix prompt:**
+> In `src/shared/board/rebase.ts` `keep`, when a failed op is an `add`, `topic-add` or `page-add`, put its id in `lostAdds` so later ops on it drop as part of that clash, and in `finishClashes` build a failed add's Use mine from the user's final state (`putItemBack`, `putTopicBack`, `putPageBack`) instead of the first op. Test in `test/shared/board/rebase.test.ts`: base with 2,999 items, theirs with 3,000, pending add `n` with empty text then `set n {text}`; assert one clash, the set dropped as `clash`, and Use mine holding an add whose item has the typed text. Gates: `npm run typecheck`, `node --test test/shared/board/rebase.test.ts`.
+
+### KI-75: Use mine on a table clash can write into the wrong cell
+🟣 Minor · found 2026-12-20 · `src/shared/board/rebase.ts` (the `cells` clash) · owner: backend-developer
+**What:** when the agent adds or removes a row or column, the user's pending cell edit is dropped and listed, which is right. Its Use mine holds the edit with the row and column numbers it had before, so after the agent added a row above, Use mine overwrites the cell that is at that place now, not the one the user typed in.
+**Who:** a user editing a table an agent is reshaping · **Seen:** visible: the wrong cell changes
+**Happens:** a cell edit pending while the other side changes the row or column count, then Use mine · rare · **Effect:** one cell overwritten; Undo puts it back
+**Why not fixed now:** found in QA of W1-A1; tables arrive in W2, where rows get a way to be told apart
+**Fix prompt:**
+> In `src/shared/board/rebase.ts`, for a `cells` clash on a table whose shape changed, map each cell to its place in the current table before offering Use mine: match the row by the base row's content (the same cells as in `base`, found once in `current`), and leave out a cell whose row can't be found, saying so in the clash. Keep the op as it is when the shape is unchanged. Test in `test/shared/board/rebase.test.ts`: base `[[a,b],[c,d]]`, theirs with a new first row, pending cell `{r:1,c:1}`; assert Use mine writes `{r:2,c:1}`. Gates: `npm run typecheck`, `node --test test/shared/board/rebase.test.ts`.
+
+### KI-76: A section that grows to fit its items can cover the section below it
+🟣 Minor · found 2026-12-20 · `src/shared/board/placement.ts` (`placeMissing`, the growth of a section without `w`/`h`) · owner: backend-developer
+**What:** a section with a position and no size grows to hold the items placed in it. The growth does not look at other positioned sections, so a section with many unplaced items grows down over a section the agent put below it.
+**Who:** a user opening a board an agent wrote with positions on the sections and none on the items · **Seen:** visible: two sections overlap
+**Happens:** two positioned sections without sizes, close together, the upper one holding more items than fit in the gap · uncommon · **Effect:** an overlap on first open; dragging a section fixes it, nothing is lost
+**Why not fixed now:** found in QA of W1-A1; the fix is a layout decision (wrap wider, or push the lower section)
+**Fix prompt:**
+> In `src/shared/board/placement.ts` `placeMissing`, when a positioned section has no `w`, pick the width its grid wraps at so the grown box stays clear of the nearest positioned box below it (widen before growing down, up to `PAGE_FLOW_ROW_WIDTH`); when it still can't fit, keep the growth and let the check report the overlap. Never move a positioned item. Test in `test/shared/board/placement.test.ts` from `/tmp/opencode/qa-a1/p2b.mjs`: sections at (0,0) and (0,700) without sizes, 12 stickies in the upper one; assert the two placed boxes don't overlap, in both file orders. Gates: `npm run typecheck`, `node --test test/shared/board/placement.test.ts`.
+
+### KI-77: Undo is not exact for a board key set to null and for a column op on an uneven table
+🟣 Minor · found 2026-12-20 · `src/shared/board/ops.ts` (`priorProps`, `lines`) · owner: backend-developer
+**What:** two cases where applying ops and then their inverse does not give back an equal board. A `board-set` (or any `set`) on a key whose stored value is JSON `null` records null as the value to restore, and setting null deletes, so undo removes the key instead of putting the null back. And a `cols` op on a table whose rows have different lengths pads the short rows on the way back.
+**Who:** a user pressing Undo on a board with a null-valued unknown key, or on a table with uneven rows · **Seen:** silent: the file differs by a key or by empty cells
+**Happens:** only with files an agent wrote by hand in those shapes (the app never writes a null value or an uneven table) · rare · **Effect:** a null-valued key is dropped, or a short row gains empty cells; nothing the user typed is lost
+**Why not fixed now:** found in QA of W1-A1; in ops, null means "delete" by contract, so an exact undo needs a decision on stored nulls
+**Fix prompt:**
+> Decide with the architect whether a stored `null` value is kept or dropped on read (`src/shared/board/parse.ts`); dropping it on read with a warning makes `priorProps` exact with no change to the ops contract. For `cols` in `src/shared/board/ops.ts` `lines`, record the removed cells per row only for rows long enough to have them, and on insert leave a row shorter than `at` untouched, so the inverse restores uneven rows. Tests in `test/shared/board/ops.test.ts`: `invertOps` round trip for `board-set` on a null-valued key and for `cols` insert and remove on rows of lengths 2 and 3. Gates: `npm run typecheck`, `node --test test/shared/board/ops.test.ts`.
