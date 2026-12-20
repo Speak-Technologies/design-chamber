@@ -313,10 +313,35 @@ export type ExportNotice = {
   fades: boolean;
 };
 
-const KIND_NOUN: Record<ExportJobView['kind'], string> = { png: 'picture', wall: 'picture', pdf: 'page', pptx: 'slide', handoff: 'file', capture: 'picture' };
+// The board kinds (Phase 4 whiteboard C23) are in the contract before W6 builds them; their words are W6's to settle.
+const KIND_NOUN: Record<ExportJobView['kind'], string> = {
+  png: 'picture',
+  wall: 'picture',
+  pdf: 'page',
+  pptx: 'slide',
+  handoff: 'file',
+  capture: 'picture',
+  'board-png': 'picture',
+  'board-pdf': 'page',
+  'board-svg': 'picture',
+  'board-zip': 'file',
+  'board-import': 'file',
+};
 
 /** The running title, by what is being made: the count lives in the bar's own line, so the two never say the same thing. */
-const RUNNING_TITLE: Record<ExportJobView['kind'], string> = { png: 'Exporting pictures…', wall: 'Exporting the wall…', pdf: 'Exporting the PDF…', pptx: 'Exporting slides…', handoff: 'Exporting…', capture: 'Exporting…' };
+const RUNNING_TITLE: Record<ExportJobView['kind'], string> = {
+  png: 'Exporting pictures…',
+  wall: 'Exporting the wall…',
+  pdf: 'Exporting the PDF…',
+  pptx: 'Exporting slides…',
+  handoff: 'Exporting…',
+  capture: 'Exporting…',
+  'board-png': 'Exporting pictures…',
+  'board-pdf': 'Exporting the PDF…',
+  'board-svg': 'Exporting pictures…',
+  'board-zip': 'Exporting…',
+  'board-import': 'Importing the board…',
+};
 /** What one step of a running job is called ("Screen 2 of 6" for the wall, whose count is screens). */
 const STEP_NOUN: Partial<Record<ExportJobView['kind'], string>> = { png: 'Picture', wall: 'Screen', pdf: 'Page', pptx: 'Slide' };
 

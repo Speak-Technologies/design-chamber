@@ -5,7 +5,7 @@
 // ids through `EXPORT_JOB_ID_PATTERN`; every file the engine writes is staged under the export folder
 // (`export/deliver.ts`) and moved into it with a name that never replaces a file.
 
-import type { ExportJobBody, ExportJobResponse, ExportJobsResponse, ExportLength, ExportPlanBody, ExportPlanResponse, ExportWhat, OkResponse, WallShowAt } from '../../shared/api.ts';
+import { BOARD_EXPORT_KINDS, type ExportJobBody, type ExportJobResponse, type ExportJobsResponse, type ExportLength, type ExportPlanBody, type ExportPlanResponse, type ExportWhat, type OkResponse, type WallShowAt } from '../../shared/api.ts';
 import { FLOW_NAME_MAX, SCREEN_ID_PATTERN, SCREENS_MAX, VERSION_ID_PATTERN, VIEWPORT_ID_PATTERN, VIEWPORTS_MAX } from '../../shared/limits.ts';
 import type { ServiceContext } from '../context.ts';
 import { ensureExportJobs } from '../export/engine.ts';
@@ -94,6 +94,8 @@ const parseShowAt = (value: unknown): { showAt?: WallShowAt } => {
  */
 export const parseExportJobBody = (body: unknown, slugFromPath?: string): ExportJobBody => {
   if (!isObject(body)) throw refuse();
+  // Phase 4 whiteboard (C23): the board kinds are in the contract; W6 builds them. Refused before anything is read.
+  if (BOARD_EXPORT_KINDS.some((kind) => kind === body.kind)) throw new ApiError('internal', 'Not built yet.');
   const slug = assertSlug(body.slug);
   if (slugFromPath !== undefined && slug !== slugFromPath) throw refuse('The design in the address and in the body must be the same.');
   switch (body.kind) {

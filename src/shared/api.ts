@@ -9,6 +9,7 @@
 import type { GuestSessionEventRequest, GuestSessionEventResult, MentionsResolveRequest, MentionsResolveResult, MentionsSearchRequest, MentionsSearchResult } from '@openchamber/sdk';
 
 import type { ArtifactFacts, ArtifactJson, ArtifactTypeId, TypedComment } from './artifact-types.ts';
+import type { BoardOp } from './board/schema.ts';
 import type { LayoutJson } from './layout-json.ts';
 import type {
   AgentGuideStatus,
@@ -40,6 +41,7 @@ import type {
   Outbox,
   Preset,
   ProposalView,
+  Rect,
   RepoResyncReview,
   ReviewState,
   SystemChoiceProblem,
@@ -385,6 +387,8 @@ export type PromptBody = {
   anchorStates?: Record<string, AnchorState>;
   /** Restyle / system-update only: the version id taken before the link or update. */
   before?: string;
+  /** Phase 4 whiteboard AD-20, ask only: the board page and items (≤ `BOARD_ASK_IDS_MAX`) or area the question is about. */
+  board?: BoardAskTarget;
 };
 export type PromptResponse = {
   /** Revision: ≤ `REVISION_TEXT_MAX`. Continue: a short resume message. */
@@ -972,7 +976,8 @@ export type LivingPageResponse = LivingPageView;
 // Every body is validated in its route (strict keys, lengths from limits.ts), never trusted from these types.
 
 /** What an export job makes (AD-1). `capture` is a URL capture into `references/` (AD-17). */
-export type ExportKind = 'png' | 'wall' | 'pdf' | 'pptx' | 'handoff' | 'capture';
+/** Phase 4 whiteboard (C23): the board kinds are in the contract, refused until W6 builds them. */
+export type ExportKind = 'png' | 'wall' | 'pdf' | 'pptx' | 'handoff' | 'capture' | BoardExportKind;
 /** `full`: the whole document, cut at the picture cap (AD-3); `visible`: the viewport height. */
 export type ExportLength = 'full' | 'visible';
 /** Which screens: all of them, or these screen ids. */
@@ -1000,10 +1005,16 @@ export type ExportJobBody =
   | { kind: 'pdf'; slug: string; version?: string; options: PdfOptions }
   | { kind: 'pptx'; slug: string; options: PptxOptions }
   | { kind: 'handoff'; slug: string; options: HandoffOptions }
-  | { kind: 'capture'; slug: string; options: CaptureOptions };
+  | { kind: 'capture'; slug: string; options: CaptureOptions }
+  // Phase 4 whiteboard (C23, WB §6): refused with "Not built yet." until W6. A `board-import` job is started by
+  // `POST /whiteboard-imports/:uploadId/finish`, never posted here, so its kind is in `ExportKind` but has no body.
+  | { kind: 'board-png'; slug: string; version?: string; options: BoardExportOptions }
+  | { kind: 'board-pdf'; slug: string; version?: string; options: BoardExportOptions }
+  | { kind: 'board-svg'; slug: string; version?: string; options: BoardExportOptions }
+  | { kind: 'board-zip'; slug: string };
 
-/** `POST /designs/:slug/export-plan`: the same body as the job it plans, minus handoff and capture. No rendering. */
-export type ExportPlanBody = Exclude<ExportJobBody, { kind: 'handoff' | 'capture' }>;
+/** `POST /designs/:slug/export-plan`: the same body as the job it plans, minus handoff, capture and the board kinds. No rendering. */
+export type ExportPlanBody = Exclude<ExportJobBody, { kind: 'handoff' | 'capture' | BoardExportKind }>;
 export type ExportPlanResponse = {
   browser: 'ready' | 'missing';
   artboards: number;
@@ -1179,6 +1190,110 @@ export type CodeChangedResponse = { changed: boolean; project: string | null; fi
 
 // ---- end Phase 4: library and canvas ----
 
+// ---- Phase 4: whiteboard (documentation/specs/phase-4-whiteboard-technical.md §5, §6) ----
+// W-T0 stubs answer "Not built yet." behind the bearer check and the whiteboard type guard; each slice builds its
+// routes. Every body is validated in its route with strict keys and lengths from limits.ts, never trusted from
+// these types. Board file types live in src/shared/board/schema.ts.
+
+/** One problem `parseBoard` found. ≤ 50 per answer, errors first. */
+export type BoardProblem = { level: 'error' | 'warning'; code: string; message: string; id: string | null; line: number | null };
+/** `GET /whiteboards/:slug/board`: `fallback: 'last-good'` also looks for the newest version whose board.json parses. */
+export type BoardReadQuery = { fallback?: 'last-good' };
+export type BoardReadResponse = {
+  state: 'ok' | 'missing' | 'invalid' | 'newer' | 'too-large' | 'link';
+  /** sha256 of the bytes read; the `base` of the next patch. */
+  sha: string | null;
+  bytes: number;
+  /** The text, when `bytes` ≤ `BOARD_READ_INLINE_BYTES_MAX`. */
+  text: string | null;
+  /** Else a render-chunk key and count (`GET /whiteboards/:slug/board/chunk`). */
+  chunk: { key: string; count: number } | null;
+  problems: BoardProblem[];
+  /** Asked for and the state is not ok: the newest version whose board.json parses. */
+  lastGood: { versionId: string; n: number; created: IsoDate } | null;
+  media: { bytes: number; files: number };
+};
+/**
+ * `POST /whiteboards/:slug/board/patch` (AD-7). `writer` matches `BOARD_WRITER_ID_PATTERN`; `(writer, seq)` makes a retry
+ * answer the same. Ops inline, or over `BOARD_PATCH_INLINE_CHARS_MAX` through a text upload named by `uploadId`.
+ */
+export type BoardPatchBody = { base: string; writer: string; seq: number; ops?: BoardOp[]; uploadId?: string };
+export type BoardPatchResponse = { sha: string; version: VersionSummary | null };
+
+/** A media or Board ZIP upload start: refused with the limit named before any byte is kept. */
+export type MediaUploadStartBody = { name: string; bytes: number };
+/** `uploadId` matches `MEDIA_UPLOAD_ID_PATTERN`; `chunkBytes` is `MEDIA_UPLOAD_CHUNK_BYTES`. */
+export type MediaUploadStartResponse = { uploadId: string; chunkBytes: number; chunks: number };
+/** One chunk, base64, written at its own offset (chunks may arrive in any order). */
+export type MediaUploadChunkBody = { data: string };
+export type MediaUploadChunkResponse = { received: number };
+export type MediaAsset = {
+  /** `assets/<name>`. */
+  rel: string;
+  sha: string;
+  bytes: number;
+  kind: 'picture' | 'video';
+  type: 'png' | 'jpeg' | 'webp' | 'gif' | 'avif' | 'svg' | 'mp4' | 'webm';
+  width: number | null;
+  height: number | null;
+  seconds: number | null;
+  codec: string | null;
+  /** The same bytes were already in `assets/`, so that file is used. */
+  reused: boolean;
+};
+export type MediaAddResponse = { asset: MediaAsset | null; refused: { name: string; reason: string } | null };
+/** `GET /whiteboards/:slug/media`: `offset` and `length` as whole numbers; `length` ≤ `MEDIA_READ_CHUNK_BYTES`. */
+export type MediaReadQuery = { rel: string; offset: string; length: string };
+export type MediaChunkResponse = { data: string; total: number; sha: string };
+export type MediaListResponse = { files: (MediaAsset & { used: boolean })[]; bytes: number; limitBytes: number; limitFiles: number };
+/** `size` is one of `BOARD_PREVIEW_SIZES`. */
+export type MediaPreviewQuery = { rel: string; size: string };
+export type MediaPreviewResponse = { state: 'ready' | 'queued' | 'unavailable'; dataUrl: string | null; width: number | null; height: number | null };
+/** A video poster: WebP, ≤ `BOARD_POSTER_BYTES_MAX`, for the asset with this sha. */
+export type MediaPosterBody = { rel: string; sha: string; data: string };
+/** Unused files only, moved to `.trash`; `undoId` works for 30 s. */
+export type MediaCleanBody = { rels: string[] };
+export type MediaCleanResponse = { undoId: string; moved: number };
+export type MediaCleanUndoBody = { undoId: string };
+/** Paste from another board under the root. */
+export type MediaCopyBody = { fromSlug: string; rels: string[] };
+export type MediaCopyResponse = MediaAddResponse[];
+
+export type BoardTemplateView = { id: string; title: string; items: number; created: IsoDate };
+export type BoardTemplatesResponse = { templates: BoardTemplateView[] };
+/** A saved template: the fragment arrives through a text upload and is validated with `parseFragment`. */
+export type CreateBoardTemplateBody = { title: string; uploadId: string };
+
+/** `POST /whiteboard-imports`: a Board ZIP upload start (≤ `BOARD_ZIP_IMPORT_BYTES_MAX`). */
+export type BoardImportStartBody = MediaUploadStartBody;
+
+/** `GET /whiteboards/:slug/embed`: an agent embed's id (W8). */
+export type BoardEmbedQuery = { id: string };
+/** A PNG of a running embed for exports, through a media upload. */
+export type BoardEmbedSnapshotBody = { id: string; uploadId: string };
+
+/** What a board export covers (W6). */
+export type BoardExportWhat =
+  | { scope: 'page'; page: string }
+  | { scope: 'pages' }
+  | { scope: 'section'; page: string; section: string }
+  | { scope: 'selection'; page: string; ids: string[] };
+export type BoardExportOptions = {
+  what: BoardExportWhat;
+  background: 'board' | 'white' | 'none';
+  theme: 'light' | 'dark';
+  scale?: 1 | 2 | 4;
+  includeComments?: boolean;
+};
+/** The board export kinds (C23): in the contract since W-T0, refused with "Not built yet." until W6 builds them. */
+export type BoardExportKind = 'board-png' | 'board-pdf' | 'board-svg' | 'board-zip' | 'board-import';
+export const BOARD_EXPORT_KINDS: readonly BoardExportKind[] = Object.freeze(['board-png', 'board-pdf', 'board-svg', 'board-zip', 'board-import']);
+
+/** `PromptBody.board` (AD-20): what an ask is about. The service reads the ids' text from board.json, never from here. */
+export type BoardAskTarget = { page: string; ids: string[]; area?: Rect };
+
+// ---- end Phase 4: whiteboard ----
+
 type Route<Query, Body, Response> = { query: Query; body: Body; response: Response };
 type NoQuery = Record<never, string>;
 
@@ -1335,6 +1450,33 @@ export interface ApiRoutes {
   'GET /systems/:id/files': Route<NoQuery, undefined, SystemFilesView>;
   'GET /systems/:id/code-changed': Route<NoQuery, undefined, CodeChangedResponse>;
   // ---- end Phase 4: library and canvas ----
+
+  // ---- Phase 4: whiteboard (WB §5; rows 1 to 24 in table order) ----
+  'GET /whiteboards/:slug/board': Route<BoardReadQuery, undefined, BoardReadResponse>;
+  'GET /whiteboards/:slug/board/chunk': Route<RenderChunkQuery, undefined, RenderChunkResponse>;
+  'POST /whiteboards/:slug/board/patch': Route<NoQuery, BoardPatchBody, BoardPatchResponse>;
+  'POST /whiteboards/:slug/media-uploads': Route<NoQuery, MediaUploadStartBody, MediaUploadStartResponse>;
+  'PUT /whiteboards/:slug/media-uploads/:uploadId/:index': Route<NoQuery, MediaUploadChunkBody, MediaUploadChunkResponse>;
+  'POST /whiteboards/:slug/media-uploads/:uploadId/finish': Route<NoQuery, undefined, MediaAddResponse>;
+  'DELETE /whiteboards/:slug/media-uploads/:uploadId': Route<NoQuery, undefined, OkResponse>;
+  'GET /whiteboards/:slug/media': Route<MediaReadQuery, undefined, MediaChunkResponse>;
+  'GET /whiteboards/:slug/media/list': Route<NoQuery, undefined, MediaListResponse>;
+  'GET /whiteboards/:slug/media/preview': Route<MediaPreviewQuery, undefined, MediaPreviewResponse>;
+  'PUT /whiteboards/:slug/media/poster': Route<NoQuery, MediaPosterBody, OkResponse>;
+  'POST /whiteboards/:slug/media/clean': Route<NoQuery, MediaCleanBody, MediaCleanResponse>;
+  'POST /whiteboards/:slug/media/clean/undo': Route<NoQuery, MediaCleanUndoBody, OkResponse>;
+  'POST /whiteboards/:slug/media/copy': Route<NoQuery, MediaCopyBody, MediaCopyResponse>;
+  'GET /board-templates': Route<NoQuery, undefined, BoardTemplatesResponse>;
+  'POST /board-templates': Route<NoQuery, CreateBoardTemplateBody, BoardTemplateView>;
+  'DELETE /board-templates/:templateId': Route<NoQuery, undefined, OkResponse>;
+  'POST /whiteboard-imports': Route<NoQuery, BoardImportStartBody, MediaUploadStartResponse>;
+  'PUT /whiteboard-imports/:uploadId/:index': Route<NoQuery, MediaUploadChunkBody, MediaUploadChunkResponse>;
+  'POST /whiteboard-imports/:uploadId/finish': Route<NoQuery, undefined, ExportJobResponse>;
+  'DELETE /whiteboard-imports/:uploadId': Route<NoQuery, undefined, OkResponse>;
+  'GET /whiteboards/:slug/embed': Route<BoardEmbedQuery, undefined, RenderMeta>;
+  'GET /whiteboards/:slug/embed/chunk': Route<RenderChunkQuery, undefined, RenderChunkResponse>;
+  'POST /whiteboards/:slug/embed/snapshot': Route<NoQuery, BoardEmbedSnapshotBody, OkResponse>;
+  // ---- end Phase 4: whiteboard ----
 }
 
 export type RouteKey = keyof ApiRoutes;
@@ -1363,6 +1505,7 @@ export type RouteResponse<K extends RouteKey> = ApiRoutes[K]['response'];
  * `SBD3`: the system-builder-depth Phase 3 task that fills the route (T19 export, T20 comments; same spec §13).
  * `P3`: the Phase 3 ways-out package that fills the route (documentation/specs/phase-3-technical.md §18).
  * `P4L`: the Phase 4 library and canvas package that fills the route (documentation/specs/phase-4-library-and-canvas-technical.md §E).
+ * `P4W`: the Phase 4 whiteboard slice that fills the route (documentation/specs/phase-4-whiteboard-technical.md §5).
  */
 export const ROUTE_OWNERS = {
   'GET /health': 'WP0',
@@ -1493,7 +1636,32 @@ export const ROUTE_OWNERS = {
   'POST /systems/:id/review-updates/undo': 'P4L',
   'GET /systems/:id/files': 'P4L',
   'GET /systems/:id/code-changed': 'P4L',
-} as const satisfies Record<RouteKey, 'WP0' | 'WP1' | 'WP2' | 'WP3' | 'U2' | 'U4' | 'U5' | 'U6' | 'P2' | 'P25' | 'P26' | 'UP' | 'SBD' | 'SBD3' | 'P3' | 'P4L'>;
+  // Phase 4 whiteboard (WB §5); W-T0 stubs until W1 (rows 1 to 3), W2 (4 to 14), W6 (15 to 21) and W8 (22 to 24).
+  'GET /whiteboards/:slug/board': 'P4W',
+  'GET /whiteboards/:slug/board/chunk': 'P4W',
+  'POST /whiteboards/:slug/board/patch': 'P4W',
+  'POST /whiteboards/:slug/media-uploads': 'P4W',
+  'PUT /whiteboards/:slug/media-uploads/:uploadId/:index': 'P4W',
+  'POST /whiteboards/:slug/media-uploads/:uploadId/finish': 'P4W',
+  'DELETE /whiteboards/:slug/media-uploads/:uploadId': 'P4W',
+  'GET /whiteboards/:slug/media': 'P4W',
+  'GET /whiteboards/:slug/media/list': 'P4W',
+  'GET /whiteboards/:slug/media/preview': 'P4W',
+  'PUT /whiteboards/:slug/media/poster': 'P4W',
+  'POST /whiteboards/:slug/media/clean': 'P4W',
+  'POST /whiteboards/:slug/media/clean/undo': 'P4W',
+  'POST /whiteboards/:slug/media/copy': 'P4W',
+  'GET /board-templates': 'P4W',
+  'POST /board-templates': 'P4W',
+  'DELETE /board-templates/:templateId': 'P4W',
+  'POST /whiteboard-imports': 'P4W',
+  'PUT /whiteboard-imports/:uploadId/:index': 'P4W',
+  'POST /whiteboard-imports/:uploadId/finish': 'P4W',
+  'DELETE /whiteboard-imports/:uploadId': 'P4W',
+  'GET /whiteboards/:slug/embed': 'P4W',
+  'GET /whiteboards/:slug/embed/chunk': 'P4W',
+  'POST /whiteboards/:slug/embed/snapshot': 'P4W',
+} as const satisfies Record<RouteKey, 'WP0' | 'WP1' | 'WP2' | 'WP3' | 'U2' | 'U4' | 'U5' | 'U6' | 'P2' | 'P25' | 'P26' | 'UP' | 'SBD' | 'SBD3' | 'P3' | 'P4L' | 'P4W'>;
 
 export const ROUTE_KEYS = Object.keys(ROUTE_OWNERS) as RouteKey[];
 
@@ -1504,6 +1672,9 @@ export const RAW_TEXT_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>([
   'GET /systems/:id/living-page/render/chunk',
   // system-builder-depth Phase 2 (§13 T12a)
   'GET /systems/:id/screens/render/chunk',
+  // Phase 4 whiteboard (WB §5 rows 2 and 23): render-chunk answers, as the design render chunk.
+  'GET /whiteboards/:slug/board/chunk',
+  'GET /whiteboards/:slug/embed/chunk',
 ]);
 
 export const splitRouteKey = <K extends RouteKey>(key: K): { method: RouteMethod<K>; pattern: RoutePattern<K> } => {
