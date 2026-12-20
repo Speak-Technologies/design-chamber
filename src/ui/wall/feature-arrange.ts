@@ -15,8 +15,9 @@ import { errorText, h } from '../components/dom.ts';
 import { createEditNotice } from '../components/edit-notice.ts';
 import { btn, bannerWithActions, openMenu } from '../components/kit.ts';
 import { client, host, store } from '../guest.ts';
-import { addSeen, newChipKeys, OTHER_WINDOW, readSeen, RESTART_BODY, RESTART_LABEL, SAVE_FAILED_TITLE, tidySentence, UNREADABLE_TITLE } from '../model/arrange-model.ts';
+import { addSeen, newChipKeys, OTHER_WINDOW, readSeen, RESTART_BODY, RESTART_LABEL, SAVE_FAILED_TITLE, seenWhenArranging, tidySentence, UNREADABLE_TITLE } from '../model/arrange-model.ts';
 import type { ArrangeRequest } from './arrange-controller.ts';
+import { mountArrangeHint } from './arrange-hint.ts';
 import { mountArrangeToolbar } from './arrange-toolbar.ts';
 import { undoSlotFor } from './feature-undo.ts';
 import { mountMinimap } from './minimap.ts';
@@ -151,6 +152,8 @@ export const mount: FeatureMount = (ctx) => {
       return;
     }
     if (disposed) return;
+    // The save that failed before is old news now.
+    notice.clearFailed();
     if (response.edit.undoable) undoSlot.edited(response.edit.id);
     // A drag or a nudge speaks for itself (the board is where it was put); the other actions get a notice with Undo.
     if (request.reason === 'tidy') notice.saved({ ...response.edit, label: tidySentence(request.locked ?? 0) });
@@ -159,6 +162,16 @@ export const mount: FeatureMount = (ctx) => {
   };
   cleanups.push(
     arrange.onRequest((request) => {
+      // Everything on the wall now is known to the user: a board this move pushes into the new lane (another was dropped on
+      // its spot) is not something the agent added, so it never gets a New chip.
+      const placed = arrange.arrangement()?.placement.boards;
+      if (seenLoaded && placed !== undefined) {
+        const known = seenWhenArranging(seen, placed, fresh);
+        if (known !== null) {
+          seen = known;
+          void host.storage.set(seenKey, seen);
+        }
+      }
       // Moving a board, or putting it back, means the user has seen it: its New chip goes.
       const keys = request.patch.flatMap((op) => {
         const path = 'set' in op ? op.set : op.remove;
@@ -272,8 +285,10 @@ export const mount: FeatureMount = (ctx) => {
 
   const toolbar = mountArrangeToolbar(wall.overlay, arrange, () => wall.size());
   const minimap = mountMinimap(ctx.slots.overlay, arrange, ctx.surface, () => wall.size().width);
+  const hint = mountArrangeHint(ctx.slots.overlay, arrange, wall.el);
 
   return () => {
+    hint.dispose();
     // A nudge still waiting for its pause goes out now, while this feature still listens (run sends it after `disposed`).
     arrange.flush();
     disposed = true;

@@ -35,7 +35,8 @@ export const run = async (helpers) => {
     const tag = `${kind}-${width}-${theme}-arrange`;
     if (only && !only.test(tag)) continue;
     console.log(tag);
-    const p = await openPage({ width, height: 900, surface: 'page', theme, label: tag });
+    // The first-run hint has its own scenario (free-canvas-first-run): here it has been seen already.
+    const p = await openPage({ width, height: 900, surface: 'page', theme, label: tag, storage: { 'arrange-hint': true } });
     await listReady(p);
     await thumbsReady(p);
     await p.click(`.dc-card[data-slug="${SLUG}"] .dc-card-main`);
@@ -205,6 +206,7 @@ export const run = async (helpers) => {
     await checkSoon(async () => JSON.stringify(await layoutText()) === JSON.stringify(arrangedBefore), `${tag}: Undo restores the arrangement exactly`);
 
     // 8. a failed save snaps back
+    const sentBeforeFail = await fake('sent()');
     await p.guest(`win.__dcFake.layout.failNext('internal', 'The disk is full.'); return true`);
     await refresh();
     const free = await board('home@laptop');
@@ -215,6 +217,13 @@ export const run = async (helpers) => {
       return Math.abs(back.x - free.x) < 1 && Math.abs(back.y - free.y) < 1;
     }, `${tag}: and the board goes back`);
     await p.shot(`${tag}-8-failed`);
+    // 8b. the next save that goes through takes the failure notice away
+    {
+      const again = await board('home@laptop');
+      await drag(centre(again), { x: centre(again).x - 150, y: centre(again).y - 40 }, { steps: 6 });
+      await checkSoon(async () => (await fake('sent()')) > sentBeforeFail && !straight(await noticeTitle()).includes("Couldn't save the arrangement"), `${tag}: a later save that works clears the failed notice (${await noticeTitle() || 'no notice'})`);
+      await p.shot(`${tag}-8b-saved-again`);
+    }
 
     // 9. an unreadable layout.json
     await p.guest(`win.__dcFake.layout.set(${q(SLUG)}, '{ not json'); return true`);
@@ -225,17 +234,14 @@ export const run = async (helpers) => {
     await checkSoon(async () => !(await visible('.dc-arrange-unreadable')), `${tag}: Start a new arrangement replaces it and the banner goes`);
     check((await fake('last()'))?.restart === true, `${tag}: the request carried restart with the unreadable file's hash`);
 
-    // 10. a board in the new lane carries New until it is selected
+    // 10. boards pushed into the new lane by a layout change are not New when they were on the wall while the user arranged
+    // (only a screen the agent adds afterwards is: free-canvas-first-run)
     await p.guest(`win.__dcFake.layout.set(${q(SLUG)}, JSON.stringify({ schema: 'design-chamber/layout@1', boards: { 'a:home@laptop': { wall: 'main', x: 0, y: 1000 } } })); return true`);
     await refresh();
     await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
     await p.settle(400);
-    const chips = await p.guest('return doc.querySelectorAll(".dc-arrange-new").length');
-    check(chips > 0, `${tag}: boards pushed into the new lane show New (${chips})`);
-    await p.shot(`${tag}-10-new`);
-    const chipLabel = await p.guest('const chip = doc.querySelector(".dc-arrange-new"); const label = chip.closest(".dc-label"); const r = label.querySelector(".dc-label-text").getBoundingClientRect(); return { x: r.left + 8, y: r.top + r.height / 2 }');
-    await p.clickAt(chipLabel.x, chipLabel.y);
-    await checkSoon(async () => (await p.guest('return doc.querySelectorAll(".dc-arrange-new").length')) < chips, `${tag}: selecting a board clears its New chip`);
+    check((await p.guest('return doc.querySelectorAll(".dc-arrange-new").length')) === 0, `${tag}: boards the user already had on the wall show no New chip`);
+    await p.shot(`${tag}-10-no-new`);
 
     // 11. the minimap: drag the view frame, Hide, Show
     await p.key('Escape', { focus: '.dc-wall' });

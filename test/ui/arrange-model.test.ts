@@ -24,6 +24,7 @@ import {
   pickBoard,
   PLAY_REASON,
   readSeen,
+  seenWhenArranging,
   TIDY_LOCKED_REASON,
   TIDY_OFF_REASON,
   tidyPlan,
@@ -178,6 +179,28 @@ test('New chips: boards in the new lane that were not seen; the seen list is che
   assert.equal(next.length, NEW_SEEN_MAX);
   assert.equal(next[next.length - 1], 'new');
   assert.equal(next[next.length - 2], 'k0', 'a seen key moves to the newest end');
+});
+
+test('New chips: a board displaced by the user\'s own move is known, a board the agent adds later is New', () => {
+  // The wall before the move: three boards, none seen yet (a first arrange).
+  const before = [{ key: 'a:x@l' }, { key: 'a:y@l' }, { key: 'a:z@l' }];
+  const seen = seenWhenArranging([], before, new Set());
+  assert.deepEqual(seen, ['a:x@l', 'a:y@l', 'a:z@l']);
+  // The user dropped x on y's spot: y is now in the new lane, and the agent has added w.
+  const after = [
+    { key: 'a:x@l', origin: 'arranged' },
+    { key: 'a:y@l', origin: 'new-lane' },
+    { key: 'a:z@l', origin: 'agent' },
+    { key: 'a:w@l', origin: 'new-lane' },
+  ];
+  assert.deepEqual([...newChipKeys(after, seen)], ['a:w@l'], 'only the board the agent added carries New');
+  // Arranging again keeps a board that still carries its chip unseen, and adds the rest.
+  const fresh = new Set(['a:w@l']);
+  assert.deepEqual(seenWhenArranging(seen, after, fresh), null, 'nothing new to remember when everything else is known');
+  assert.deepEqual(seenWhenArranging(seen, [...after, { key: 'a:v@l' }], fresh), [...seen, 'a:v@l']);
+  assert.ok(!seenWhenArranging(seen, after, fresh)?.includes('a:w@l'));
+  // Without a baseline (a wall arranged before this build) every unseen new-lane board still shows New.
+  assert.deepEqual([...newChipKeys(after, [])].sort(), ['a:w@l', 'a:y@l']);
 });
 
 test('toolbarSpot: above the selection when it fits, else below, never over it while either side has room', () => {

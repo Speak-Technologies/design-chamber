@@ -26,6 +26,30 @@
 .dc-wall[data-arranging='true'] * {
   cursor: grabbing;
 }
+/*
+ * A press on a board's body and a drag moves it; a press that does not drag is still the comment click, so an idle board
+ * keeps the comment cursor. A board that is selected is the one the user is about to move: it shows the open hand, and the
+ * closed hand while it travels (the base rule in styles.css would otherwise keep the crosshair over it).
+ */
+.dc-wall[data-arrange='edit'][data-mode='edit']:not([data-tool='pan']):not([data-readonly='true']) .dc-board[data-picked='true'] {
+  cursor: grab;
+}
+.dc-wall[data-arranging='true'][data-arrange='edit'][data-mode='edit']:not([data-tool='pan']):not([data-readonly='true']) .dc-board[data-board] {
+  cursor: grabbing;
+}
+/* The boards in the hand are drawn above the rest while they travel. */
+.dc-board[data-lifted='true'] {
+  z-index: 2;
+}
+/* Its label too: on the wall's own surface colour, so the labels it passes over do not show through. */
+.dc-label[data-lifted='true'] {
+  z-index: 2;
+  background: var(--oc-muted-surface);
+}
+/* Keyboard focus on the wall is a thin line inside its edge, not a heavy frame round every board. */
+.dc-wall[data-arrange='edit']:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--oc-primary);
+}
 /* A board can be grabbed where moving is on: the full-screen page in Edit mode (the controller sets tab stops then). */
 .dc-wall[data-mode='edit']:not([data-readonly='true']) .dc-label[tabindex='0']:focus-visible {
   outline: none;
@@ -169,6 +193,43 @@
   flex: none;
 }
 
+/* ---- the first-run hint: one line over the bottom of the wall, no layout of its own ---- */
+.dc-arrange-hint {
+  position: absolute;
+  bottom: var(--dc-s3);
+  left: 50%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  max-width: calc(100% - var(--dc-s5));
+  padding: var(--dc-s1) var(--dc-s1) var(--dc-s1) var(--dc-s3);
+  border: 1px solid var(--oc-sdk-float-edge);
+  border-radius: 9999px;
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg, var(--oc-fg));
+  box-shadow: var(--oc-sdk-float);
+  font-size: 0.75rem;
+  /* The pill takes no presses, so the wall under it still pans and moves; only Dismiss does. */
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 4px);
+  transition: opacity 160ms ease-out, transform 160ms ease-out, visibility 0s linear 160ms;
+}
+.dc-arrange-hint[data-shown='true'] {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition-delay: 0s;
+}
+.dc-arrange-hint .dc-iconbtn {
+  pointer-events: auto;
+}
+.dc-arrange-hint-text {
+  min-width: 0;
+}
+
 /* ---- the minimap ---- */
 .dc-minimap {
   position: absolute;
@@ -255,6 +316,7 @@
   .dc-wall[data-settling='tidy'] .dc-direction-head,
   .dc-guide,
   .dc-arrange-bar,
+  .dc-arrange-hint,
   .dc-minimap-hide {
     transition: none;
   }

@@ -141,6 +141,8 @@ export type BoardSet = BoardLookup & {
   preview: (moves: ReadonlyMap<string, { dx: number; dy: number }> | null) => void;
   /** Mark these boards (by key) as selected for arranging; an `r:` key marks its header and the members that move with it. */
   markPicked: (keys: ReadonlySet<string>) => void;
+  /** Draw these boards (by key, as for `markPicked`) above the others while they are held in a drag; an empty set puts them back. */
+  markLifted: (keys: ReadonlySet<string>) => void;
   /** Called after every layout (a rebuild), so the arrange controller can refresh what it knows. Returns the unsubscribe function. */
   onLayout: (listener: () => void) => () => void;
   /** A grouped row's header element by row id (the handle a whole row moves by). */
@@ -1361,19 +1363,27 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     if (headsMoved) placeHeads();
   };
 
-  const markPicked = (keys: ReadonlySet<string>): void => {
+  /** Set (or clear) a `data-` flag on the boards and headers behind these keys; an `r:` key reaches its header and the members that move with it. */
+  const markKeys = (flag: 'picked' | 'lifted', keys: ReadonlySet<string>): void => {
     for (const board of boards.values()) {
       const key = arrangement?.keyOf.get(board.art.id);
       const unit = arrangement?.placed.get(board.art.id)?.unit ?? null;
-      const picked = key !== undefined && (keys.has(key) || (unit !== null && !(arrangement?.pulled.has(key) ?? false) && keys.has(unitKeyOf(unit))));
-      if (picked) board.root.dataset.picked = 'true';
-      else delete board.root.dataset.picked;
+      const marked = key !== undefined && (keys.has(key) || (unit !== null && !(arrangement?.pulled.has(key) ?? false) && keys.has(unitKeyOf(unit))));
+      if (marked) board.root.dataset[flag] = 'true';
+      else delete board.root.dataset[flag];
+      // A lifted board's label rides above the labels it passes over (and hides them), not only its frame.
+      if (flag === 'lifted') {
+        if (marked) board.label.dataset.lifted = 'true';
+        else delete board.label.dataset.lifted;
+      }
     }
     for (const [rowId, head] of headEls) {
-      if (keys.has(unitKeyOf(rowId))) head.root.dataset.picked = 'true';
-      else delete head.root.dataset.picked;
+      if (keys.has(unitKeyOf(rowId))) head.root.dataset[flag] = 'true';
+      else delete head.root.dataset[flag];
     }
   };
+  const markPicked = (keys: ReadonlySet<string>): void => markKeys('picked', keys);
+  const markLifted = (keys: ReadonlySet<string>): void => markKeys('lifted', keys);
 
   /** A direction or flow row that could show the comment's size but shows another: switch it (see `BoardSet.showComment`). */
   const showComment = (comment: Comment): boolean => {
@@ -1524,6 +1534,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     arrangement: () => arrangement,
     preview,
     markPicked,
+    markLifted,
     onLayout: laidOut.add,
     headEl: (rowId) => headEls.get(rowId)?.root,
     setFresh: (keys) => {

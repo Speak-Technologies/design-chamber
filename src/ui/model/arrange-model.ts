@@ -29,13 +29,20 @@ export const DISTRIBUTE_OFF_REASON = 'Select three or more boards to spread them
 export const GROUP_OFF_REASON = 'Select two or more boards to group them.';
 export const UNGROUP_OFF_REASON = 'None of these boards is in a group.';
 export const RESTART_TITLE = 'Start a new arrangement?';
-export const RESTART_BODY = 'Your old arrangement couldn’t be read. It stays in Versions, and this one starts from the agent’s layout.';
+/** Under the unreadable title ("Your arrangement couldn't be read. The agent's layout is showing."): what starting again does. */
+export const RESTART_BODY = 'Start a new one to move boards again. The old one stays in Versions.';
 export const RESTART_LABEL = 'Start a new arrangement';
 export const OTHER_WINDOW = 'The arrangement changed in another window. The wall shows it as it is now.';
 export const SAVE_FAILED_TITLE = 'Couldn’t save the arrangement';
 /** After Reorder on a wall where some boards are arranged: they did not move (phase 4 library and canvas, "Screen actions"). */
 export const ORDER_KEPT_ARRANGED = 'Order changed. Your arranged boards stayed put.';
 export const TIDY_LOCKED_REASON = 'Only locked boards are arranged here. Unlock them to tidy them up.';
+/** The first-run hint on a wall the user can arrange: said once, then remembered in `host.storage`. */
+export const ARRANGE_HINT = 'Drag a board to move it. Tidy up puts them back.';
+export const ARRANGE_HINT_KEY = 'arrange-hint';
+/** It waits this long (ms) for the wall to be calm before it shows, and goes by itself after `STAY`. */
+export const ARRANGE_HINT_SHOW_MS = 1200;
+export const ARRANGE_HINT_STAY_MS = 14000;
 /** `LAYOUT_UNREADABLE_MESSAGE` (shared) in the UI's apostrophes. */
 export const UNREADABLE_TITLE = curlyApostrophes(LAYOUT_UNREADABLE_MESSAGE);
 
@@ -267,6 +274,17 @@ export const readSeen = (raw: unknown): string[] => (Array.isArray(raw) ? raw.fi
 export const addSeen = (seen: readonly string[], keys: readonly string[]): string[] => {
   const kept = seen.filter((key) => !keys.includes(key));
   return [...kept, ...keys].slice(-NEW_SEEN_MAX);
+};
+
+/**
+ * The seen list when the user arranges: every board on the wall now, except the ones still carrying a New chip, joins it.
+ * A board that was already there and gets pushed into the new lane by this very move (the user dropped another board on its
+ * spot) is then known, so it does not read as something the agent added. Boards the agent adds later are not in the list.
+ * Null when there is nothing to add.
+ */
+export const seenWhenArranging = (seen: readonly string[], boards: readonly { key: string }[], fresh: ReadonlySet<string>): string[] | null => {
+  const missing = boards.map((board) => board.key).filter((key) => !fresh.has(key) && !seen.includes(key));
+  return missing.length === 0 ? null : addSeen(seen, missing);
 };
 
 /** The boards that show a New chip: placed in the new lane and not yet seen (moved, selected or tidied). */

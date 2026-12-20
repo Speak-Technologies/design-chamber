@@ -542,6 +542,8 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
       // The pointer is already up: its pointerup ends the drag.
     }
     surface.dataset.arranging = 'true';
+    // The boards in the hand are drawn above the rest while they travel (a whole selection, a whole row).
+    boards.markLifted(movingKeys);
     popovers.closeForMove();
     hit.clearHover();
     return true;
@@ -567,6 +569,7 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
     const { moving, delta } = drag;
     drag = null;
     delete surface.dataset.arranging;
+    boards.markLifted(new Set());
     clearLines();
     settle();
     if (cancel || (delta.x === 0 && delta.y === 0)) {
@@ -592,7 +595,7 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
       press = null;
       if (offNow() !== null || deps.reorder.active() || !event.isPrimary) return;
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('.dc-pop, .dc-label, .dc-pin, .dc-seltoolbar, .dc-editor, .dc-ghost-add, .dc-arrange-bar, .dc-minimap, .dc-note, .dc-arrow, .dc-arrow-pick, .dc-notes-hint')) return;
+      if (target?.closest('.dc-pop, .dc-label, .dc-pin, .dc-seltoolbar, .dc-editor, .dc-ghost-add, .dc-arrange-bar, .dc-arrange-hint, .dc-minimap, .dc-note, .dc-arrow, .dc-arrow-pick, .dc-notes-hint')) return;
       const at = local(event);
       const board = boards.at(at);
       const key = board === null ? null : keyOfBoard(board);
@@ -840,6 +843,7 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
     const kept = selection.filter((key) => items.has(key));
     if (kept.length !== selection.length) selection = kept;
     boards.markPicked(new Set(selection));
+    if (drag !== null) boards.markLifted(new Set(drag.moving.map((item) => item.key)));
     // Labels take focus with Tab only where boards move.
     for (const board of boards.values()) {
       if (editable && offNow() === null) board.label.tabIndex = 0;
