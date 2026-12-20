@@ -333,7 +333,10 @@ const run = async (deps: HandoffKindDeps, prep: Prep, job: JobRun): Promise<JobO
       }
       if (repoSystem !== null) {
         const projectReal = await realpath(options.projectDirectory).catch(() => null);
-        const folder = projectReal === null ? null : folderInProject(repoSystem, projectReal);
+        // Both sides are compared as real paths: a system home or temp folder reached through a symlink or a
+        // Windows short name (RUNNER~1) would otherwise never read as inside the project.
+        const systemReal = await realpath(repoSystem.directory).catch(() => repoSystem.directory);
+        const folder = projectReal === null ? null : folderInProject({ directory: systemReal, folder: repoSystem.folder }, projectReal);
         if (folder !== null) projectTokens = [...projectTokens, ...systemTokensOf(repoSystem, folder)];
       }
       tokenMap = matchTokens(tokens.tokens, projectTokens);

@@ -166,7 +166,8 @@ test('words: counts, sizes and the folder line', () => {
   assert.equal(formatBytes(38, 'en-US'), '38 B');
   assert.equal(formatBytes(2048, 'en-US'), '2 KB');
   assert.equal(formatBytes(1.5 * 1024 * 1024, 'en-US'), '1.5 MB');
-  assert.equal(formatBytes(1.5 * 1024 * 1024, 'de-DE'), '1,5 MB');
+  // A Node built without full ICU data (the Fedora CI container) falls back to English for de-DE.
+  if (new Intl.NumberFormat('de-DE').format(1.5) === '1,5') assert.equal(formatBytes(1.5 * 1024 * 1024, 'de-DE'), '1,5 MB');
   assert.equal(referencesStateLine(0, 0), 'No references yet');
   assert.equal(referencesStateLine(12, 0), '12 of 50 references used');
   assert.equal(referencesStateLine(50, 3), '53 of 50 references used');
