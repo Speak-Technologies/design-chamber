@@ -366,3 +366,63 @@ test('Add from a folder is contained: never the Designs folder or inside it, eve
   }
   await refusedWith(outside.at('designs-link'), 'Pick a folder outside your Designs folder.');
 });
+
+// ---- Logo or Reference (Phase 4 A4) ----
+
+/** A PNG header that says its size. */
+const pngOf = (width: number, height: number): Buffer => {
+  const out = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(out);
+  out.writeUInt32BE(13, 8);
+  out.write('IHDR', 12, 'latin1');
+  out.writeUInt32BE(width, 16);
+  out.writeUInt32BE(height, 20);
+  return out;
+};
+
+test('a picture sent as a source is a reference: filed under sources/references, recorded with its role, and never part of the logos', async (t) => {
+  const { ctx, call, add, at, state } = await serve(t);
+  const shot = pngOf(1440, 900);
+  const answer = await add(shot, 'Home screen.png', 'source');
+  assert.equal(answer.status, 200, JSON.stringify(answer.json));
+  assert.deepEqual(answer.json as AddSystemAssetResponse, { asset: { file: 'sources/references/Home screen.png', kind: 'source', bytes: shot.length }, refused: null });
+  assert.ok((await readFile(at('sources/references/Home screen.png'))).equals(shot));
+  const json = JSON.parse(await readFile(at('system.json'), 'utf8')) as { logos: unknown[]; sources?: unknown[] };
+  assert.deepEqual(json.logos, [{ file: 'sources/references/Home screen.png', role: 'reference' }]);
+  assert.equal(json.sources, undefined, 'it is not a source document either');
+  assert.deepEqual((await state()).sources.brand, { files: ['sources/references/Home screen.png'] });
+  assert.deepEqual(ctx.events.find((one) => one.kind === 'system' && one.systemChange === 'files')?.files, ['sources/references/Home screen.png', 'system.json']);
+  const detail = (await call('GET', '/systems/acme')).json as SystemDetail;
+  assert.deepEqual(detail.logos, [], 'the board, the copy and the living page read detail.logos');
+  assert.deepEqual(detail.sourceFiles, []);
+  assert.deepEqual(detail.problems, []);
+});
+
+test('the same picture sent as a logo is a logo; a document sent as a source stays in sources/', async (t) => {
+  const { call, add, at } = await serve(t);
+  assert.equal((await add(pngOf(1440, 900), 'wordmark.png', 'logo')).status, 200, 'the person chose Logo, so the size does not matter');
+  assert.equal((await add(PDF, 'guide.pdf', 'source')).status, 200);
+  assert.ok((await readFile(at('assets/logos/wordmark.png'))).length > 0);
+  assert.ok((await readFile(at('sources/guide.pdf'))).length > 0);
+  const detail = (await call('GET', '/systems/acme')).json as SystemDetail;
+  assert.deepEqual(detail.logos.map((logo) => logo.file), ['assets/logos/wordmark.png']);
+  assert.deepEqual(detail.sourceFiles.map((file) => file.file), ['sources/guide.pdf']);
+});
+
+test('Add from a folder files a picture by its look: a small squarish one is a logo, a screenshot is a reference', async (t) => {
+  const { call, at } = await serve(t);
+  const brand = await useTmpRoot(t, 'dc-brand-');
+  await brand.write('acme-mark.png', pngOf(256, 256));
+  await brand.write('home-screen.png', pngOf(1440, 900));
+  await brand.write('wide-banner.png', pngOf(500, 100));
+  await brand.write('acme.svg', SVG);
+  const answer = await call('POST', '/systems/acme/assets/from-folder', { directory: brand.root });
+  assert.equal(answer.status, 200, JSON.stringify(answer.json));
+  const { added } = answer.json as AssetsFromFolderResponse;
+  assert.deepEqual(added.map((one) => one.file), ['assets/logos/acme-mark.png', 'assets/logos/acme.svg', 'sources/references/home-screen.png', 'sources/references/wide-banner.png']);
+  assert.deepEqual(added.map((one) => one.kind), ['logo', 'logo', 'source', 'source'], 'the wire knows font, logo and source');
+  const detail = (await call('GET', '/systems/acme')).json as SystemDetail;
+  assert.deepEqual(detail.logos.map((logo) => logo.file), ['assets/logos/acme-mark.png', 'assets/logos/acme.svg']);
+  assert.deepEqual(detail.problems, []);
+  assert.ok((await readFile(at('sources/references/home-screen.png'))).length > 0);
+});

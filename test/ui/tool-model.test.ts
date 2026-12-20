@@ -25,6 +25,7 @@ test('every table row, with a target', () => {
   for (const name of ['todowrite', 'todoread']) assert.deepEqual(words(name), ['plan', 'Planning the next steps', 'Planning'], name);
   assert.deepEqual(words('task'), ['helper', 'A helper agent is working', 'Helper agent working']);
   assert.deepEqual(words('design_check', 'coffee'), ['check', 'Checking the design', 'Checking']);
+  assert.deepEqual(words('design_look', 'coffee'), ['look', 'Looking closely at the design', 'Looking closely'], 'the look tool says what it does and never shows its target');
   for (const name of ['design_list', 'design_read']) assert.deepEqual(words(name), ['designs', 'Reading your designs', 'Reading designs'], name);
 });
 
@@ -47,6 +48,7 @@ test('names are case-folded and lose an mcp server and a namespace', () => {
   assert.equal(of('Read', 'a.css')?.kind, 'read');
   assert.equal(of('mcp__opencode__edit', 'a.css')?.kind, 'edit');
   assert.equal(of('mcp__design_chamber__design_check')?.kind, 'check');
+  assert.equal(of('mcp__design_chamber__design_look')?.kind, 'look');
   assert.equal(of('tools.read', 'a.css')?.kind, 'read');
   assert.equal(of('mcp__x__ns.sub.Write', 'a.css')?.kind, 'write');
 });

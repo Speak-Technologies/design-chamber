@@ -1,0 +1,32 @@
+/* Brand files in the New design system sheet (Phase 4 A4): a picture is a Logo or a Reference, chosen on its own row. */
+.dc-newsys-role {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: calc(var(--dc-r) + 2px);
+  background: color-mix(in srgb, var(--oc-fg) 8%, transparent);
+}
+.dc-newsys-role-btn {
+  min-height: 24px;
+  padding: 0 var(--dc-s2);
+  border: 0;
+  border-radius: var(--dc-r);
+  background: none;
+  color: var(--oc-muted);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.dc-newsys-role-btn:hover {
+  color: var(--oc-fg);
+}
+.dc-newsys-role-btn[aria-pressed='true'] {
+  background: var(--oc-elevated);
+  color: var(--oc-fg);
+  font-weight: 600;
+}
+.dc-newsys-role-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--oc-primary) 60%, transparent);
+  outline-offset: 1px;
+}

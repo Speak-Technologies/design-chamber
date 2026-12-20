@@ -22,6 +22,8 @@ export type NewDialogOptions = {
   /** The type the dialog opens on: a tile or a New ▾ entry. `any` is Something else. */
   kind: NewKind;
   onCreated: (slug: string) => void;
+  /** A design system the dialog opens with already picked (a system's own "New design", Phase 4 A3); one that is gone or not Ready falls back to the usual choice. */
+  system?: string;
   /** Opens the design systems list ("No design systems yet. Make one"); absent where there is none. */
   onSystems?: () => void;
 };
@@ -88,7 +90,7 @@ export const openNewDialog = (hostEl: HTMLElement, options: NewDialogOptions): v
   let brief = '';
   let preset = '';
   /** The design system the person picked; null until they do (then the pin, the default or ask decides). */
-  let systemChoice: string | null = null;
+  let systemChoice: string | null = options.system ?? null;
   let systemSend: string | undefined;
   let destination: Destination = 'new-chat';
 

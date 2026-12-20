@@ -15,6 +15,9 @@ import {
   isCovered,
   livingPagePill,
   railHint,
+  NEW_DESIGN_DRAFT_REASON,
+  NEW_DESIGN_LABEL,
+  newDesignControl,
   readyControl,
   readyNotice,
   reviewFoot,
@@ -258,4 +261,11 @@ test('the board previews pending values that look like values, dark ones under t
 
 test('the stale sentence names the system and says nothing was saved', () => {
   assert.equal(staleSentence('Tidepool'), 'Tidepool changed while you were editing. Nothing was saved.');
+});
+
+test('New design with this system is on for a Ready system and off for a Draft, with the reason the list gives for Make default (A3)', () => {
+  assert.equal(NEW_DESIGN_LABEL, 'New design with this system');
+  assert.deepEqual(newDesignControl({ status: 'ready' }), { label: NEW_DESIGN_LABEL, short: 'New design', disabled: false, reason: null });
+  assert.deepEqual(newDesignControl({ status: 'draft' }), { label: NEW_DESIGN_LABEL, short: 'New design', disabled: true, reason: 'Mark it ready first.' });
+  assert.equal(NEW_DESIGN_DRAFT_REASON, 'Mark it ready first.');
 });

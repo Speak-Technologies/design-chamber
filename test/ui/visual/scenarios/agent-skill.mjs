@@ -68,7 +68,7 @@ export const run = async ({ openPage, check, sleep }) => {
 
     // ---- no old copy (the fake backend's own answer): the Built in row says it all, there is no Older copy row
     await openSettings();
-    check((await builtInText()) === 'Design rules, the design-chamber skill, and the design_check, design_list and design_read tools.', `${tag}: the Built in row names the skill and the tools`);
+    check((await builtInText()) === 'Design rules, the design-chamber skill, and the design_check, design_look, design_list and design_read tools.', `${tag}: the Built in row names the skill and the tools`);
     check(await p.guest(`return !doc.querySelector('${ROW}')`), `${tag}: no old copy means no Older copy row`);
     check(await p.guest(`return !/Agent skill/.test(doc.querySelector('.dc-settings')?.textContent ?? '')`), `${tag}: the old Agent skill row is gone`);
     check(await noOverflow(), `${tag}: no horizontal overflow`);

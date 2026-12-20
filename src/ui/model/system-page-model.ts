@@ -146,6 +146,22 @@ export type ReadyControl = { label: string; emphasis: 'primary' | 'none'; state:
 export const readyControl = (detail: Pick<SystemDetail, 'status'>): ReadyControl =>
   detail.status === 'draft' ? { label: 'Mark ready', emphasis: 'primary', state: 'draft' } : { label: 'Back to draft', emphasis: 'none', state: 'ready' };
 
+// ---- New design with this system (Phase 4 A3) ----
+
+export const NEW_DESIGN_LABEL = 'New design with this system';
+
+/** Why a Draft can't start a design yet: only a Ready system is offered in the New dialog. */
+export const NEW_DESIGN_DRAFT_REASON = 'Mark it ready first.';
+
+/**
+ * The page's action that opens the New dialog with this system picked. A Draft is off with its reason (the menu shows it
+ * under the label, as Make default does in the list); a Ready one is on, and is the page's one filled button.
+ */
+export const newDesignControl = (detail: Pick<SystemDetail, 'status'>): { label: string; short: string; disabled: boolean; reason: string | null } =>
+  detail.status === 'ready'
+    ? { label: NEW_DESIGN_LABEL, short: 'New design', disabled: false, reason: null }
+    : { label: NEW_DESIGN_LABEL, short: 'New design', disabled: true, reason: NEW_DESIGN_DRAFT_REASON };
+
 export const readyNotice = (name: string, unreviewed: number): { title: string; body: string; action: string | null } =>
   unreviewed > 0
     ? { title: `${name} is ready.`, body: `${plural(unreviewed, 'section')} ${unreviewed === 1 ? 'wasn’t' : 'weren’t'} reviewed.`, action: unreviewed === 1 ? 'Review it' : `Review the ${unreviewed}` }

@@ -28,7 +28,7 @@ import {
   SYSTEM_FONT_MAX_BYTES,
   SYSTEM_IMAGE_MAX_BYTES,
 } from '../../shared/limits.ts';
-import { parseSystemJson, safeAssetName } from '../../shared/system-json.ts';
+import { guessPictureRole, parseSystemJson, REFERENCES_FOLDER, safeAssetName } from '../../shared/system-json.ts';
 import type { JsonObject, JsonValue } from '../../shared/types.ts';
 import type { ServiceContext } from '../context.ts';
 import { ApiError } from '../http.ts';
@@ -37,8 +37,11 @@ import { systemSelfWritesKey } from '../watch.ts';
 import { validateScanFolder } from './scan-folder.ts';
 import { ensureSystemStore, refuseReadOnly } from './store.ts';
 
-/** `icon` is a file the agent writes and lists in `icons`; it is never uploaded. */
-export type AssetKind = 'font' | 'logo' | 'source' | 'icon';
+/**
+ * `icon` is a file the agent writes and lists in `icons`; it is never uploaded. `reference` (Phase 4 A4) is a picture
+ * kept for the agent: on the wire it is a picture sent as a `source`, and it lands in `sources/references/`.
+ */
+export type AssetKind = 'font' | 'logo' | 'source' | 'icon' | 'reference';
 /** What a user can add as a brand file. */
 export type UploadKind = Exclude<AssetKind, 'icon'>;
 type AssetGroup = 'font' | 'image' | 'document';
@@ -48,6 +51,7 @@ export const FOLDER_OF_KIND: Readonly<Record<AssetKind, readonly string[]>> = {
   logo: ['assets', 'logos'],
   icon: ['assets', 'icons'],
   source: ['sources'],
+  reference: REFERENCES_FOLDER.split('/'),
 };
 
 const KIND_OF_GROUP: Readonly<Record<AssetGroup, UploadKind>> = { font: 'font', image: 'logo', document: 'source' };
@@ -241,12 +245,62 @@ export const guessLogoVariant = (file: string): string => {
   return words.find((word) => ['mark', 'icon', 'dark', 'light', 'white', 'mono'].includes(word)) ?? 'primary';
 };
 
-/** The system.json list and entry for one added file (§2.3 shapes). */
+const u16be = (bytes: Uint8Array, at: number): number => ((bytes[at] ?? 0) << 8) | (bytes[at + 1] ?? 0);
+const u16le = (bytes: Uint8Array, at: number): number => (bytes[at] ?? 0) | ((bytes[at + 1] ?? 0) << 8);
+const u24le = (bytes: Uint8Array, at: number): number => (bytes[at] ?? 0) | ((bytes[at + 1] ?? 0) << 8) | ((bytes[at + 2] ?? 0) << 16);
+const u32be = (bytes: Uint8Array, at: number): number => ((bytes[at] ?? 0) * 0x1000000) + (((bytes[at + 1] ?? 0) << 16) | ((bytes[at + 2] ?? 0) << 8) | (bytes[at + 3] ?? 0));
+
+/** JPEG start-of-frame markers: the ones that carry the picture's size. */
+const isJpegFrame = (marker: number): boolean => marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+
+/**
+ * Pure (Phase 4 A4): a PNG, JPEG or WebP's pixel size read from its header, or null when it can't be read (an SVG, a
+ * short or damaged file). Nothing is decoded: only the few header bytes that hold the size are looked at.
+ */
+export const imageSize = (bytes: Uint8Array): { width: number; height: number } | null => {
+  if (startsWith(bytes, PNG) && bytes.length >= 24 && startsWith(bytes, ascii('IHDR'), 12)) return { width: u32be(bytes, 16), height: u32be(bytes, 20) };
+  if (startsWith(bytes, JPEG)) {
+    let at = 2;
+    while (at + 4 <= bytes.length) {
+      if (bytes[at] !== 0xff) return null;
+      const marker = bytes[at + 1] ?? 0;
+      if (marker === 0xff) {
+        at += 1; // fill byte
+        continue;
+      }
+      if (isJpegFrame(marker)) return at + 9 <= bytes.length ? { width: u16be(bytes, at + 7), height: u16be(bytes, at + 5) } : null;
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) at += 2; // no length
+      else at += 2 + u16be(bytes, at + 2);
+    }
+    return null;
+  }
+  if (startsWith(bytes, ascii('RIFF')) && startsWith(bytes, ascii('WEBP'), 8)) {
+    if (startsWith(bytes, ascii('VP8 '), 12) && bytes.length >= 30 && startsWith(bytes, [0x9d, 0x01, 0x2a], 23)) return { width: u16le(bytes, 26) & 0x3fff, height: u16le(bytes, 28) & 0x3fff };
+    if (startsWith(bytes, ascii('VP8L'), 12) && bytes.length >= 25 && bytes[20] === 0x2f) {
+      const [b0 = 0, b1 = 0, b2 = 0, b3 = 0] = bytes.subarray(21, 25);
+      return { width: 1 + (b0 | ((b1 & 0x3f) << 8)), height: 1 + ((b1 >> 6) | (b2 << 2) | ((b3 & 0x0f) << 10)) };
+    }
+    if (startsWith(bytes, ascii('VP8X'), 12) && bytes.length >= 30) return { width: 1 + u24le(bytes, 24), height: 1 + u24le(bytes, 27) };
+  }
+  return null;
+};
+
+/** Pure (Phase 4 A4): the role a picture added without a choice (a brand folder) gets. */
+export const pictureRoleOf = (name: string, bytes: Uint8Array): 'logo' | 'reference' => {
+  const size = imageSize(bytes);
+  return guessPictureRole({ svg: extensionOf(name) === 'svg', width: size?.width ?? null, height: size?.height ?? null });
+};
+
+/** The system.json list and entry for one added file (§2.3 shapes). A reference is a `logos` entry with its role. */
 const entryOf = (rel: string, kind: UploadKind): { key: 'fonts' | 'logos' | 'sources'; entry: JsonObject } => {
   if (kind === 'font') return { key: 'fonts', entry: { file: rel, ...guessFontFace(rel) } };
   if (kind === 'logo') return { key: 'logos', entry: { file: rel, variant: guessLogoVariant(rel) } };
+  if (kind === 'reference') return { key: 'logos', entry: { file: rel, role: 'reference' } };
   return { key: 'sources', entry: { file: rel } };
 };
+
+/** What the routes answer for a kind: the wire knows font, logo and source; a reference is a source picture. */
+const wireKind = (kind: UploadKind): 'font' | 'logo' | 'source' => (kind === 'reference' ? 'source' : kind);
 
 const isObject = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -353,7 +407,9 @@ const writeOne = async (env: AddEnv, name: string, kind: UploadKind | null, byte
   if (env.totals.bytes >= SYSTEM_BYTES_MAX) return { reason: 'This design system already holds 100 MB of files.' };
   if (env.totals.bytes + bytes.length > SYSTEM_BYTES_MAX) return { reason: `${displayName(name)} would take this design system over 100 MB of files.` };
 
-  const segments = FOLDER_OF_KIND[check.kind];
+  // A picture sent as a source is a reference; a picture with no kind (a brand folder) is a logo or a reference by its look.
+  const placed: UploadKind = check.group !== 'image' ? check.kind : kind === 'source' ? 'reference' : kind === null ? pictureRoleOf(name, bytes) : check.kind;
+  const segments = FOLDER_OF_KIND[placed];
   const folder = await ensureFolder(env.systemDir, segments);
   const taken = (await readdir(folder)).filter((entry) => !isAtomicTempName(entry));
   for (let attempt = 0; attempt < NAME_ATTEMPTS; attempt += 1) {
@@ -374,7 +430,7 @@ const writeOne = async (env: AddEnv, name: string, kind: UploadKind | null, byte
       if (outcome === 'moved') {
         env.totals.files += 1;
         env.totals.bytes += bytes.length;
-        return { rel, kind: check.kind };
+        return { rel, kind: placed };
       }
       env.ctx.selfWrites.forget(systemSelfWritesKey(env.id), rel);
       if (outcome === 'busy') throw new ApiError('conflict', `Another program is using ${segments.join('/')} in this design system. Close it and try again.`);
@@ -490,7 +546,7 @@ export const addSystemAsset = async (ctx: ServiceContext, id: string, input: { u
   const added = result.added[0];
   if (added === undefined) throw new Error('assets: one file in, nothing added and nothing refused.');
   if (!result.recorded) throw new ApiError('conflict', notRecorded([added.rel.split('/').at(-1) ?? added.rel]));
-  return { asset: { file: added.rel, kind: added.kind, bytes: added.bytes }, refused: null };
+  return { asset: { file: added.rel, kind: wireKind(added.kind), bytes: added.bytes }, refused: null };
 };
 
 /** A listed file that is something else once opened (swapped for a folder, a device or a pipe meanwhile). */
@@ -557,7 +613,8 @@ export async function* folderFiles(
         filled += bytesRead;
       }
       // `byName` and `bySize` were checked with no kind, so this is the type's own, never `icon`.
-      yield { name: entry.name, kind: bySize.kind as UploadKind, bytes: bytes.subarray(0, filled) };
+      // A picture goes with no kind: whether it is a logo or a reference is decided from what it looks like (Phase 4 A4).
+      yield { name: entry.name, kind: bySize.group === 'image' ? null : (bySize.kind as UploadKind), bytes: bytes.subarray(0, filled) };
     } finally {
       await handle.close();
     }
@@ -572,5 +629,5 @@ export const addAssetsFromFolder = async (ctx: ServiceContext, id: string, direc
   const folder = await validateScanFolder(directory, ctx.settings.root(), { insideRootSentence: 'Pick a folder outside your Designs folder.' });
   const result = await addUnderLock(ctx, id, folderFiles(folder));
   if (!result.recorded) throw new ApiError('conflict', notRecorded(result.added.map((one) => one.rel.split('/').at(-1) ?? one.rel)));
-  return { added: result.added.map(({ rel, kind }) => ({ file: rel, kind })), refused: result.refused };
+  return { added: result.added.map(({ rel, kind }) => ({ file: rel, kind: wireKind(kind) })), refused: result.refused };
 };

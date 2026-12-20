@@ -56,6 +56,21 @@ The answer names the final file.
 - `.chamber/state.json` lists the file under the brand source.
 - The change counts as the user's own: the system gets a new revision at once and the panel refreshes.
 
+## Logo or Reference (Phase 4)
+A picture (svg, png, jpg, webp) is either a **logo** or a **reference**. A logo is part of the system:
+the board, the living page, the copy a design gets and the export all carry it. A reference is a
+picture the agent looks at (a screenshot of the product, a mood image) and nothing else: it is kept in
+`sources/references/`, recorded in `system.json` as a `logos` entry with `"role": "reference"`, and
+the reader leaves it out of the logos, so it is never copied into a design, exported or drawn on the
+living page. An entry with no `role` (every system made before this) is a logo, exactly as before.
+- **In the sheet** each picture row has a Logo / Reference choice, started on the service's own guess.
+  A reference sends as a `source` upload; the answer's kind stays `source` on the wire.
+- **The guess.** An SVG, or a picture whose size can't be read, is a logo. A raster picture is a logo
+  when its long side is at most 512 px and its shape is no wider or taller than 3 to 1; anything else
+  is a reference. Pictures added from a folder are filed by this guess; a picture added by hand goes
+  where the person chose.
+- A reference with a missing file or in the wrong folder shows up as a problem on the system, like a logo.
+
 ## Not yet
 A design system kept in a project repo will refuse brand files (the agent adds them in the repo);
 until that part is built such a system answers "not built yet" and nothing is written.

@@ -82,6 +82,22 @@ describe('extractFromCss: light and dark contexts (§2.4 extraction forms)', () 
     assert.deepEqual([pick(tokens, '--fg')?.light, pick(tokens, '--fg')?.dark], ['#000000', '#ffffff']);
   });
 
+  test('themes other than light and dark are named once, in file order, and their values are not tokens (A8)', () => {
+    const css = [
+      ':root { --bg: #ffffff; }',
+      '[data-theme="ocean"] { --bg: #001122; --fg: #ffffff; }',
+      '.theme-contrast { --bg: #000000; }',
+      '[data-theme=ocean] { --accent: #00aaff; }',
+      '[data-theme=dark] { --bg: #111111; }',
+      '.card { --pad: 3px; }',
+    ].join('\n');
+    const { tokens, themes } = extractFromCss(css, 'theme.css');
+    assert.deepEqual(themes, ['ocean', 'contrast']);
+    assert.deepEqual(tokens.map((token) => token.name), ['--bg'], 'only the light and dark blocks are read');
+    assert.deepEqual(pick(tokens, '--bg')?.dark, '#111111');
+    assert.deepEqual(extractFromCss(':root { --a: 1px; }', 'a.css').themes, []);
+  });
+
   test('component styling and other media are not tokens; the last value in a context wins; lines are 1-based', () => {
     const css = ':root {\n  --brand: #111111;\n}\n.button { --brand: #222222; --pad: 3px; }\n@media (min-width: 600px) { :root { --brand: #333333; } }\n:root {\n  --brand: #444444;\n}\n';
     const { tokens, refused } = extractFromCss(css, 'a.css');

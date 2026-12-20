@@ -130,7 +130,7 @@ export const skillRow = (skill: AgentSkillStatus): SkillRow | null => {
 export const AGENT_SECTION_TITLE = 'Your agent';
 export const AGENT_SECTION_TEXT = 'Agents in OpenChamber know Design Chamber while it is on. Nothing to set up.';
 /** Static on purpose: a guest can't see whether OpenCode loaded the plugin, so this names the tools without promising they did. */
-export const BUILT_IN_TEXT = 'Design rules, the design-chamber skill, and the design_check, design_list and design_read tools.';
+export const BUILT_IN_TEXT = 'Design rules, the design-chamber skill, and the design_check, design_look, design_list and design_read tools.';
 export const OUTSIDE_TITLE = 'Using an agent outside OpenChamber?';
 export const OUTSIDE_TEXT = 'Agents outside OpenChamber don’t get the note above. They can find your designs through the guide and the lines below.';
 
