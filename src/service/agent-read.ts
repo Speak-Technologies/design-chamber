@@ -41,6 +41,7 @@ import { classifyDir, DESIGN_FILE_READ_MAX_BYTES, isDesignFolder, isRealFolder, 
 import { CONFLICT_ITEM_MESSAGE, createArtifactRegistry, PRODUCTION_ADAPTERS, type ArtifactRegistry } from './artifacts/registry.ts';
 import { readArtifactState } from './artifacts/store.ts';
 import type { ArtifactFacts, UnknownReason } from '../shared/artifact-types.ts';
+import { formatBoardSection, readBoardSection, type BoardReadSection } from './whiteboard/board-read.ts';
 import { listReferenceViews } from './references/store.ts';
 import { readCopyRecord } from './store.ts';
 
@@ -115,6 +116,8 @@ export type ItemReadAnswer = {
   projectDirectory?: string | null;
   openComments?: number;
   facts?: ArtifactFacts;
+  /** A whiteboard only (whiteboard AD-21): its board pages, sections, pinned style, open comments and last check. */
+  board?: BoardReadSection;
 };
 
 /** The item at `slug` when it is a new-type folder (known or not), else null. Read only, bounded, no link followed. */
@@ -145,7 +148,8 @@ const readItemAt = async (root: RootFolder, slug: string, registry: ArtifactRegi
   };
   if (adapter === undefined || state === null) return base;
   const facts = await adapter.summarize(dir, state, AbortSignal.timeout(READ_STATIC_BUDGET_MS)).catch(() => null);
-  return facts === null ? base : { ...base, facts };
+  const board = folder.type === 'whiteboard' ? { board: await readBoardSection(dir, state.comments) } : {};
+  return { ...base, ...(facts === null ? {} : { facts }), ...board };
 };
 
 type DesignRead = { design: DesignJson; state: ServiceState; readable: boolean };
@@ -455,6 +459,7 @@ export const formatItemText = (item: ItemReadAnswer, typeName: string | null): s
   if (item.openComments !== undefined) lines.push(`Open pins: ${item.openComments}`);
   for (const count of item.facts?.counts ?? []) lines.push(`${count.label}: ${count.n}`);
   for (const warning of item.facts?.warnings ?? []) lines.push(`Warning: ${warning.message}`);
+  if (item.board !== undefined) lines.push(...formatBoardSection(item.board, item.slug));
   return `${lines.join('\n')}\n`;
 };
 

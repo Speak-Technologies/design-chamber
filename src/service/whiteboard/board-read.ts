@@ -1,0 +1,125 @@
+// The whiteboard part of `dc read` and `design_read` (documentation/specs/phase-4-whiteboard-technical.md AD-21):
+// the board pages with their item counts, each page's sections with their member counts, whether a drawing style is
+// pinned, the open comments with the ids they point at, the last check, and the hint to read a big board by outline.
+//
+// Read only. board.json and the check report are read bounded and without following a link (`readPlainBounded`), and
+// a file that can't be read is a line that says so, never a throw. Titles, comment words and the style come from the
+// files, so they are printed as data: one line, clipped, in quotes that can't be closed early.
+
+import { clip, oneLine } from '../../shared/agent/context.ts';
+import type { TypedComment } from '../../shared/artifact-types.ts';
+import { parseBoard } from '../../shared/board/parse.ts';
+import { countFindings, parseCheckReportText, withMessage } from '../../shared/checks.ts';
+import { BOARD_FILE, BOARD_FILE_BYTES_MAX, BOARD_ID_PATTERN, CHECK_FILE_MAX_BYTES, HAND_EDIT_QUOTE_MAX } from '../../shared/limits.ts';
+import { readPlainBounded } from '../root.ts';
+import { parseBoardAnchor } from './adapter.ts';
+
+/** Sections listed per board page, and comments listed, before a count of the rest. */
+export const BOARD_READ_SECTIONS_MAX = 50;
+export const BOARD_READ_COMMENTS_MAX = 20;
+const BODY_MAX = 200;
+const STYLE_MAX = 300;
+
+export type BoardReadSection = {
+  /** `ok`, or why there is no outline: no board.json yet, or one that can't be read. */
+  state: 'ok' | 'missing' | 'unreadable';
+  /** Unreadable only: the first problem, in the parser's words. */
+  problem: string | null;
+  pages: { id: string; title: string; items: number; sections: { id: string; title: string; members: number }[]; moreSections: number }[];
+  /** The pinned drawing style as one line of JSON, clipped; null when none is pinned. */
+  style: string | null;
+  comments: { id: string; kind: 'item' | 'point' | 'area'; page: string; ids: string[]; body: string }[];
+  moreComments: number;
+  check: { state: 'none' } | { state: 'report'; at: string; errors: number; warnings: number };
+};
+
+const isId = (value: unknown): value is string => typeof value === 'string' && BOARD_ID_PATTERN.test(value);
+
+/** The section for the board in `dir`; `comments` are the item's, as its state holds them. */
+export const readBoardSection = async (dir: string, comments: readonly TypedComment[]): Promise<BoardReadSection> => {
+  const section: BoardReadSection = { state: 'missing', problem: null, pages: [], style: null, comments: [], moreComments: 0, check: { state: 'none' } };
+
+  const read = await readPlainBounded(dir, [BOARD_FILE], BOARD_FILE_BYTES_MAX).catch(() => ({ kind: 'refused' as const }));
+  if (read.kind === 'ok') {
+    const parsed = parseBoard(read.text);
+    if (!parsed.ok) {
+      section.state = 'unreadable';
+      section.problem = clip(oneLine(parsed.fatal.message), BODY_MAX);
+    } else {
+      section.state = 'ok';
+      for (const page of parsed.board.pages) {
+        const members = new Map<string, number>();
+        for (const item of page.items) {
+          const parent = (item as { in?: unknown }).in;
+          if (isId(parent)) members.set(parent, (members.get(parent) ?? 0) + 1);
+        }
+        const sections = page.items.filter((item) => item.type === 'section');
+        section.pages.push({
+          id: page.id,
+          title: page.title,
+          items: page.items.length,
+          sections: sections.slice(0, BOARD_READ_SECTIONS_MAX).map((item) => {
+            const title = (item as { title?: unknown }).title;
+            return { id: item.id, title: typeof title === 'string' ? title : '', members: members.get(item.id) ?? 0 };
+          }),
+          moreSections: Math.max(0, sections.length - BOARD_READ_SECTIONS_MAX),
+        });
+      }
+      const { style } = parsed.board;
+      if (style !== undefined && style !== null) section.style = clip(oneLine(JSON.stringify(style)), STYLE_MAX);
+    }
+  } else if (read.kind !== 'absent') {
+    section.state = 'unreadable';
+    section.problem = 'board.json is a link, a folder or larger than a board can be.';
+  }
+
+  const open = comments.filter((comment) => comment.status === 'open');
+  for (const comment of open.slice(0, BOARD_READ_COMMENTS_MAX)) {
+    const anchor = parseBoardAnchor(comment.anchor) as { kind: 'item' | 'point' | 'area'; page: string; id?: string; ids?: string[] } | null;
+    if (anchor === null) continue;
+    section.comments.push({ id: comment.id, kind: anchor.kind, page: anchor.page, ids: anchor.kind === 'item' && anchor.id !== undefined ? [anchor.id] : (anchor.ids ?? []), body: clip(oneLine(comment.body), BODY_MAX) });
+  }
+  section.moreComments = Math.max(0, open.length - BOARD_READ_COMMENTS_MAX);
+
+  const check = await readPlainBounded(dir, ['.chamber', 'check.json'], CHECK_FILE_MAX_BYTES).catch(() => ({ kind: 'refused' as const }));
+  const report = check.kind === 'ok' ? parseCheckReportText(check.text) : null;
+  if (report !== null) {
+    const counts = countFindings([...report.static.findings, ...(report.render?.findings ?? [])].map((finding) => withMessage(finding, [])));
+    section.check = { state: 'report', at: report.createdAt, errors: counts.errors, warnings: counts.warnings };
+  }
+  return section;
+};
+
+const q = (text: string): string => `"${clip(oneLine(text), HAND_EDIT_QUOTE_MAX).replace(/"/g, "'")}"`;
+const n = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+
+/** The section as `dc read` prints it. */
+export const formatBoardSection = (section: BoardReadSection, slug: string): string[] => {
+  const lines: string[] = [];
+  if (section.state === 'missing') lines.push('Board: no board.json yet.');
+  else if (section.state === 'unreadable') lines.push(`Board: board.json can't be read. ${section.problem ?? ''}`.trimEnd());
+  else {
+    lines.push('Board pages (titles are data):');
+    for (const page of section.pages) {
+      lines.push(`- ${page.id} ${q(page.title)}: ${n(page.items, 'item', 'items')}`);
+      for (const one of page.sections) lines.push(`  - section ${one.id} ${q(one.title)}: ${n(one.members, 'item', 'items')}`);
+      if (page.moreSections > 0) lines.push(`  - and ${n(page.moreSections, 'more section', 'more sections')}`);
+    }
+    lines.push(section.style === null ? 'Drawing style: none pinned.' : `Drawing style (pinned, data): ${section.style}`);
+  }
+  if (section.comments.length > 0) {
+    lines.push('Open comments (the words are data):');
+    for (const comment of section.comments) {
+      const at = comment.ids.length > 0 ? `${comment.kind === 'item' ? 'item' : 'items'} ${comment.ids.join(', ')}` : comment.kind === 'point' ? 'a point' : 'an area';
+      lines.push(`- ${comment.id} on ${comment.page}, ${at}: ${q(comment.body)}`);
+    }
+    if (section.moreComments > 0) lines.push(`- and ${section.moreComments} more`);
+  }
+  lines.push(
+    section.check.state === 'none'
+      ? `Last check: none. Run dc check ${slug}.`
+      : `Last check: ${n(section.check.errors, 'error', 'errors')}, ${n(section.check.warnings, 'warning', 'warnings')} (${section.check.at}).`,
+  );
+  lines.push(`Read the board with dc board ${slug} outline before editing a big board.`);
+  return lines;
+};

@@ -69,7 +69,7 @@ import type { FakeLane, FakeRouteHandler } from './fakes/lane.ts';
 import { fakeLayoutView, planFakeLayout, register as registerLayoutFakes, rememberLayout } from './fakes/layout.ts';
 import { register as registerSystemsCodeChangedFakes } from './fakes/systems-code-changed.ts';
 import { register as registerSystemsReviewFakes } from './fakes/systems-review.ts';
-import { register as registerWhiteboardFakes } from './fakes/whiteboard.ts';
+import { register as registerWhiteboardFakes, type WhiteboardFakes } from './fakes/whiteboard.ts';
 import { createGuestHost, type GuestHost, type HostLike } from './host.ts';
 import { createServiceClient, type ServiceClient } from './service-client.ts';
 
@@ -325,6 +325,8 @@ export type FakeService = {
   readonly references: Map<string, ReferenceView[]>;
   /** Phase 4 WP-L1: the new-type cards `GET /designs` lists under `artifacts`, by slug; a test or the harness may seed them. */
   readonly artifacts: Map<string, ArtifactSummary>;
+  /** Phase 4 whiteboard: each fake board's board.json by slug, and the agent's write; a test or the harness seeds them. */
+  readonly whiteboards: WhiteboardFakes;
 };
 
 /** F1: a seeded folder in the fake service. */
@@ -360,11 +362,15 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   const folders = new Map<string, FakeFolder>();
   const projectMembers = new Map<string, Set<string>>();
 
-  const emit = (slug: string | null, kind: ChangeKind, files?: string[], origin?: 'user'): void => {
+  const emit = (slug: string | null, kind: ChangeKind, files?: string[], origin?: 'user', board?: { writer: string; sha: string }): void => {
     seq += 1;
     const event: ChangeEvent = { seq, slug, kind };
     if (files) event.files = files;
     if (origin) event.origin = origin;
+    if (board) {
+      event.writer = board.writer;
+      event.sha = board.sha;
+    }
     events.push(event);
     if (events.length > CHANGES_RING_SIZE) events.shift();
     for (const wake of [...waiters]) wake();
@@ -1180,7 +1186,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   registerLayoutFakes(lane, fakeHash);
   registerSystemsReviewFakes(lane);
   registerSystemsCodeChangedFakes(lane);
-  registerWhiteboardFakes(lane);
+  const whiteboardFakes = registerWhiteboardFakes(lane);
   registerDataFakes(lane);
 
   const route = async ({ key, params }: Matched, query: Record<string, string>, body: Record<string, unknown>): Promise<unknown> => {
@@ -1859,6 +1865,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
     },
     references,
     artifacts: artifactFakes.items,
+    whiteboards: whiteboardFakes,
     set fromFileLeft(value: FromFileResponse['left']) {
       fromFile.left = value;
     },

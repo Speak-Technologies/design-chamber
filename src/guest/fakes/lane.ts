@@ -17,7 +17,8 @@ export type FakeLane = {
   /** The design, or the service's 404 sentence. */
   get(slug: string): FakeDesign;
   /** Record a change event, as the service's change hub does. */
-  emit(slug: string | null, kind: ChangeKind, files?: string[], origin?: 'user'): void;
+  /** `board`: a board patch's event also names the view that wrote and the sha256 it wrote (whiteboard AD-7). */
+  emit(slug: string | null, kind: ChangeKind, files?: string[], origin?: 'user', board?: { writer: string; sha: string }): void;
   /** Answer with an error the way the service does: `ApiErrorBody` with the code's status. */
   fail(code: ApiErrorCode, message: string): never;
   /** The T0 stub answer, as the real service's stubs give it. */
