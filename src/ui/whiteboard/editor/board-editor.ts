@@ -34,6 +34,9 @@ import { createBoardView } from '../render/board-surface.ts';
 import type { BoardOpLabel, BoardView } from '../render/board-view-types.ts';
 import { createBoardTools, type BoardTools } from '../tools/board-tools.ts';
 import type { ItemContext } from '../../types/registry.ts';
+import { mountBoardCommentsUi, type BoardComments } from './board-comments.ts';
+import { commentNotes, commentsButtonLabel, commentsIconLabel, openCount } from './board-comments-model.ts';
+import { boardCommentsClient } from './board-comments-port.ts';
 import {
   addPageOps,
   boardAskChip,
@@ -128,6 +131,9 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   let focused = false;
   let said: ChromeNotice[] = [];
   let saidSerial = 0;
+  /** Comments on the board's items; null while this build has no way to keep them (`board-comments-port.ts`). */
+  const commentsClient = boardCommentsClient();
+  let comments: BoardComments | null = null;
 
   const readOnlyIn = (state: BoardDocState): boolean => mode === 'view' || state.phase !== 'ready' || state.readOnlyReason !== null;
 
@@ -187,9 +193,17 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     taken,
     gridOn: () => gridOf(doc.state().board) !== 'none',
     readOnly: () => readOnlyIn(doc.state()),
-    onToolChange: (tool, option) => live() && chrome.update({ tool, ...(tool === 'shape' && option !== 'connector' && option !== 'line' ? { shape: option } : {}), ...(tool === 'connector' && (option === 'connector' || option === 'line') ? { connector: option } : {}) }),
+    onToolChange: (tool, option) => {
+      if (!live()) return;
+      if (tool !== 'comment') comments?.stopTool();
+      chrome.update({ tool, ...(tool === 'shape' && option !== 'connector' && option !== 'line' ? { shape: option } : {}), ...(tool === 'connector' && (option === 'connector' || option === 'line') ? { connector: option } : {}) });
+    },
     onOtherTool: (tool) => {
       if (tool !== 'comment' || !live()) return;
+      if (comments !== null) {
+        comments.startTool();
+        return;
+      }
       say(COMMENTS_LATER_SENTENCE, 'info');
       tools.setTool('select');
     },
@@ -264,7 +278,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       else commit(ops, label);
     },
     askAgent: () => askBar.focus(),
-    openComment: () => undefined,
+    openComment: (id) => comments?.open(id),
     retrySave: () => doc.retry(),
     showChange: (id) => {
       const change = doc.noticeChange(id);
@@ -301,7 +315,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     coarse: ctx.device.coarse,
   });
   stage.append(chrome.el, notices.el, screen);
-  const a11y = mountA11yTree(view, { mindmap: tools.mindmap });
+  const a11y = mountA11yTree(view, { mindmap: tools.mindmap, notes: () => commentNotes(comments?.comments() ?? [], pageId) });
 
   // ---------------------------------------------------------------- doc to view and chrome
   const chromeOf = (state: BoardDocState): Partial<ChromeState> => {
@@ -367,6 +381,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     if (page !== null && (shown === null || shown.page !== page || shown.readOnly !== readOnly || shown.grid !== grid)) {
       view.setPage(page, { grid, readOnly });
       shown = { page, readOnly, grid };
+      // An item came or went: the drawer says again which comments lost theirs.
+      comments?.boardChanged();
     }
     paintScreen(state);
     chrome.update(chromeOf(state));
@@ -458,6 +474,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
 
   const openVersions = (): void => {
     if (drawer !== null) return;
+    comments?.closeDrawer();
     const sheet = openSheet(compact ? ctx.actions.host : dock, {
       title: 'Versions',
       variant: compact ? 'full' : 'dock',
@@ -481,6 +498,62 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     if (drawer !== null) drawer.sheet.close();
     else openVersions();
   };
+
+  // ---------------------------------------------------------------- comments
+  const commentsButton = btn({ label: commentsButtonLabel(0), variant: 'ghost', size: 'sm', icon: 'comment', pressed: false, onClick: () => comments?.toggleDrawer() });
+  const commentsIcon = iconBtn({ icon: 'comment', label: commentsIconLabel(0), pressed: false, onClick: () => comments?.toggleDrawer() });
+  let openShown = -1;
+  const paintCommentCount = (list: Parameters<typeof openCount>[0]): void => {
+    const open = openCount(list);
+    if (open === openShown) return;
+    openShown = open;
+    commentsButton.set({ label: commentsButtonLabel(open) });
+    commentsIcon.setAttribute('aria-label', commentsIconLabel(open));
+    commentsIcon.title = commentsIconLabel(open);
+  };
+
+  const openCommentsPanel = (onClose: () => void): SheetHandle => {
+    drawer?.sheet.close();
+    const sheet = openSheet(compact ? ctx.actions.host : dock, {
+      title: 'Comments',
+      variant: compact ? 'full' : 'dock',
+      onClose: () => {
+        dock.hidden = true;
+        onClose();
+      },
+    });
+    dock.hidden = compact;
+    return sheet;
+  };
+
+  if (commentsClient !== null) {
+    comments = mountBoardCommentsUi({
+      slug,
+      client: commentsClient,
+      view,
+      mode,
+      coarse: ctx.device.coarse,
+      board: () => doc.state().board,
+      pageId: () => pageId,
+      selectPage,
+      openPanel: openCommentsPanel,
+      link,
+      say,
+      changes: (listener) => feed.subscribe(listener),
+      onChange: (list) => {
+        if (!live()) return;
+        chrome.update({ comments: list });
+        a11y.update();
+        paintCommentCount(list);
+      },
+      onDrawer: (open) => {
+        commentsButton.set({ pressed: open });
+        commentsIcon.setAttribute('aria-pressed', String(open));
+      },
+      onToolEnd: () => tools.setTool('select'),
+    });
+    stage.append(comments.hint);
+  }
 
   // ---------------------------------------------------------------- the bar above
   const title = h('h1', { class: 'dc-title-text dc-wb-title' });
@@ -508,6 +581,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
           iconBtn({ icon: 'back', label: 'Back to the list', onClick: () => ctx.onBack() }),
           title,
           versionsIcon,
+          comments === null ? null : commentsIcon,
           iconBtn({ icon: 'chat', label: 'Continue in chat', onClick: () => void continueChat() }),
         ),
       )
@@ -515,7 +589,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
         'header',
         { class: 'dc-toolbar dc-wb-bar' },
         h('div', { class: 'dc-toolbar-group' }, btn({ label: 'Library', variant: 'ghost', size: 'sm', icon: 'back', onClick: () => ctx.onBack() }).el, title),
-        h('div', { class: 'dc-toolbar-group' }, versionsButton.el, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el),
+        h('div', { class: 'dc-toolbar-group' }, comments === null ? null : commentsButton.el, versionsButton.el, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el),
       );
 
   const shell = h('div', { class: 'dc-wb-frame', 'data-layout': layout, 'data-mode': mode }, header, main, askBar.el);
@@ -638,6 +712,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       timers.clear();
       clearTimeout(cameraRest);
       drawer?.sheet.close();
+      comments?.dispose();
       restoreFlow.dispose();
       scope.dispose();
       askBar.dispose();

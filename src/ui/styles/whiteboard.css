@@ -766,11 +766,49 @@
   pointer-events: auto;
 }
 
+/* ---------------------------------------------------------------- comments: the tool's hint and the drawer's card */
+
+.dc-wb-comment-hint {
+  position: absolute;
+  top: var(--dc-s3);
+  left: 50%;
+  z-index: 3;
+  max-width: calc(100% - 2 * var(--dc-s3));
+  transform: translateX(-50%);
+  pointer-events: none;
+  text-align: center;
+}
+/* The card of a new or picked comment sits at the top of the Comments drawer, at the drawer's width. */
+.dc-wb-comments-card:empty {
+  display: none;
+}
+.dc-wb-comments-card {
+  flex: none;
+  padding: var(--dc-s2) var(--dc-s2) 0;
+}
+.dc-wb-comments-card .dc-pop[data-docked='true'] {
+  position: static;
+  width: auto;
+  max-width: none;
+  box-shadow: none;
+}
+.dc-wb-comments-card .dc-pop[data-docked='true'] .dc-pop-foot {
+  flex-wrap: wrap;
+}
+
 /* ---------------------------------------------------------------- touch and phone */
 
 [data-dc-pointer='coarse'] .dc-wb-tool {
   width: var(--dc-touch);
   height: var(--dc-touch);
+}
+/* A pin keeps its size on a touch screen; on a board that only looks, a ring around it takes the tap. While editing
+   there is no ring (as on the wall outside Present): at low zoom it would cover the item a finger is aiming at. */
+[data-dc-pointer='coarse'] .dc-wb-frame[data-mode='view'] .dc-wb-pins .dc-pin::after {
+  content: '';
+  position: absolute;
+  inset: calc((var(--dc-touch) - var(--dc-pin, 24px)) / -2);
+  border-radius: 50%;
 }
 [data-dc-pointer='coarse'] .dc-wb-ask {
   height: var(--dc-touch);

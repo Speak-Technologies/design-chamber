@@ -40,7 +40,8 @@ export type A11yTree = {
 
 let serial = 0;
 
-export const mountA11yTree = (view: A11yHost, options: { mindmap?: MapFocusSource } = {}): A11yTree => {
+/** `notes`: words added to an item's name, by item id (its comments: "2 comments, 1 open"). */
+export const mountA11yTree = (view: A11yHost, options: { mindmap?: MapFocusSource; notes?: () => ReadonlyMap<string, string> } = {}): A11yTree => {
   serial += 1;
   const uid = `dc-wb-a11y-${serial}`;
   const element = view.element;
@@ -156,6 +157,7 @@ export const mountA11yTree = (view: A11yHost, options: { mindmap?: MapFocusSourc
     const focused = selection[0] ?? null;
     const ids = mirrorIds(focused, selection, nearView(page, boxMap));
     const byId = ctx.byId;
+    const notes = options.notes?.();
     const wanted: HTMLElement[] = [];
     const keep = new Set<string>();
     for (const id of ids) {
@@ -167,7 +169,8 @@ export const mountA11yTree = (view: A11yHost, options: { mindmap?: MapFocusSourc
         node = h('div', { role: 'group', id: `${uid}-${id}` });
         nodes.set(id, node);
       }
-      const label = itemLabel(item, ctx);
+      const note = notes?.get(id);
+      const label = note === undefined ? itemLabel(item, ctx) : `${itemLabel(item, ctx)}, ${note}`;
       if (node.getAttribute('aria-label') !== label) node.setAttribute('aria-label', label);
       node.setAttribute('aria-selected', String(selection.includes(id)));
       wanted.push(node);

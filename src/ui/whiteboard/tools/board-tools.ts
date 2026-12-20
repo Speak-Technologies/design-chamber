@@ -255,7 +255,8 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
       else setTool(action.tool, action.option);
       return;
     }
-    if (e.key !== 'Enter' || e.altKey || e.repeat) return;
+    // With the Comment tool on, Enter comments on the selected item (the editor's comment tool takes it).
+    if (e.key !== 'Enter' || e.altKey || e.repeat || current === 'comment') return;
     const selected = view.selection();
     if (selected.length !== 1) return;
     const id = selected[0];
