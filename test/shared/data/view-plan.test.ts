@@ -9,6 +9,7 @@ import { describe, test } from 'node:test';
 import type { PartResult } from '../../../src/shared/api.ts';
 import {
   DATA_VIEW_MEDIUM_MIN,
+  DATA_VIEW_METRICS,
   DATA_VIEW_PAIR_MIN,
   DATA_VIEW_WIDE_MIN,
   DATA_VIEW_WIDTH_MAX,
@@ -196,12 +197,18 @@ describe('the grid at each surface', () => {
     assert.equal(plan.omitted.hidden, 1);
   });
 
-  test('a number with a sparkline and a longer text are taller; a table grows with its rows', () => {
+  test('a number with a sparkline and a longer text are taller; a table keeps one height however many rows it got', () => {
     const plan = planDataView(input({ width: 320 }));
     assert.ok(part(plan, 'orders-count').box.height > part(plan, 'revenue').box.height);
     const few = part(plan, 'top').box.height;
     const many = part(planDataView(input({ width: 320, results: RESULTS.map((r) => (r.part === 'top' ? ok('top', { data: tableRows(40) }) : r)) })), 'top').box.height;
-    assert.ok(many > few);
+    const none = part(planDataView(input({ width: 320, results: RESULTS.map((r) => (r.part === 'top' ? ok('top', { data: tableRows(0) }) : r)) })), 'top').box.height;
+    const { card, table } = DATA_VIEW_METRICS;
+    // The card holds `table.rows` rows (12) and scrolls inside past them, so its box never moves when rows arrive.
+    assert.equal(table.rows, 12);
+    assert.equal(few, card.padding * 2 + card.title + table.head + table.rows * table.row);
+    assert.equal(many, few);
+    assert.equal(none, few);
     const longText = { ...DEFINITION, parts: DEFINITION.parts.map((entry) => (entry.id === 'intro' ? { ...entry, text: 'word '.repeat(300) } : entry)) };
     assert.ok(part(planDataView(input({ width: 320, definition: longText })), 'intro').box.height > part(plan, 'intro').box.height);
   });
@@ -220,6 +227,15 @@ describe('the header', () => {
     assert.equal(plan.header.staleChip, 'Stale');
     assert.equal(part(plan, 'by-week').stale, true);
     assert.equal(part(plan, 'revenue').stale, false);
+  });
+
+  test('the page’s as-of is the newest of its parts’ times; a part from another time keeps its own', () => {
+    const mixed = RESULTS.map((r) => (r.part === 'by-week' ? { ...r, asOf: '2026-12-18T08:00:00.000Z' } : r.part === 'revenue' ? { ...r, asOf: '2026-12-20T11:15:00.000Z' } : r));
+    const plan = planDataView(input({ results: mixed }));
+    assert.equal(plan.header.asOf, 'As of 20 Dec 2026, 11:15');
+    assert.equal(part(plan, 'by-week').asOf, 'As of 18 Dec 2026, 08:00');
+    // Order does not matter: the newest wins wherever it is in the list.
+    assert.equal(planDataView(input({ results: [...mixed].reverse() })).header.asOf, 'As of 20 Dec 2026, 11:15');
   });
 
   test('no stale part, no chip; no as-of when nothing has loaded', () => {
@@ -260,10 +276,9 @@ describe('part states', () => {
     const loading = planDataView(input({ width: 320, results: null }));
     for (const entry of loading.parts) {
       assert.equal(entry.state, 'loading', entry.id);
-      // A table cannot know its rows before they load: its skeleton is the shortest table.
-      if (entry.kind !== 'table') assert.equal(entry.box.height, part(loaded, entry.id).box.height, `${entry.id} same shape`);
+      // A table too: its box is a fixed number of rows, so the skeleton is the box the rows arrive in.
+      assert.equal(entry.box.height, part(loaded, entry.id).box.height, `${entry.id} same shape`);
     }
-    assert.ok(part(loading, 'top').box.height <= part(loaded, 'top').box.height);
     assert.equal(part(loading, 'revenue').label, 'Revenue, loading.');
   });
 

@@ -21,7 +21,6 @@ import {
   DATA_PARTS_MAX,
   DATA_STORY_STEPS_MAX,
   DATA_SUMMARY_MAX,
-  DATA_TABLE_PAGE_ROWS,
   DATA_TEXT_MAX,
 } from '../limits.ts';
 
@@ -48,7 +47,8 @@ export const DATA_VIEW_METRICS = Object.freeze({
   number: Object.freeze({ height: 120, sparkline: 40 }),
   chart: Object.freeze({ wide: 320, narrow: 260 }),
   donut: Object.freeze({ wide: 320, narrow: 280 }),
-  table: Object.freeze({ head: 32, row: 32, minRows: 3 }),
+  /** A table's card holds `rows` rows and scrolls inside past them, so its box is the same before and after rows arrive. */
+  table: Object.freeze({ head: 32, row: 32, rows: 12 }),
   text: Object.freeze({
     /** The estimator's average advance of one character, in em, for wrapping text before it is drawn. */
     advance: 0.52,
@@ -147,6 +147,7 @@ export type ViewPlan = {
     title: string;
     viewName: string;
     filters: { id: string; label: string; value: string }[];
+    /** The newest of the parts' times: the page is as fresh as its freshest data; an older part says its own. */
     asOf: string | null;
     staleChip: string | null;
     story: { step: number; of: number; title: string | null; text: string } | null;
@@ -270,7 +271,7 @@ const readPart = (raw: unknown): DefPart | null => {
 };
 
 /** A checked result. */
-type ReadResult = { state: PartResult['state']; message: string | null; asOf: number | null; stale: boolean; rows: number | null };
+type ReadResult = { state: PartResult['state']; message: string | null; asOf: number | null; stale: boolean };
 
 const readResults = (results: unknown): Map<string, ReadResult> | null => {
   if (!Array.isArray(results)) return null;
@@ -282,19 +283,9 @@ const readResults = (results: unknown): Map<string, ReadResult> | null => {
     const state = typeof raw.state === 'string' && RESULT_STATES.has(raw.state) ? (raw.state as PartResult['state']) : 'error';
     const asOf = typeof raw.asOf === 'string' ? Date.parse(raw.asOf) : Number.NaN;
     const message = oneLine(raw.message, DATA_SUMMARY_MAX);
-    out.set(raw.part, { state, message: message || null, asOf: Number.isFinite(asOf) ? asOf : null, stale: raw.stale === true, rows: tableRowCount(raw.data) });
+    out.set(raw.part, { state, message: message || null, asOf: Number.isFinite(asOf) ? asOf : null, stale: raw.stale === true });
   }
   return out;
-};
-
-/**
- * How many rows a table result holds. `TableResult` is still an open record in types.ts (WP-D1b settles it); until
- * then the count is its `rows` list's length, or a whole-number `total`.
- */
-const tableRowCount = (data: unknown): number | null => {
-  if (!isObject(data) || data.kind !== 'table') return null;
-  if (Array.isArray(data.rows)) return data.rows.length;
-  return typeof data.total === 'number' && Number.isInteger(data.total) && data.total >= 0 ? data.total : null;
 };
 
 // ---- dates ----
@@ -363,17 +354,15 @@ const textLines = (text: readonly string[], width: number, size: number): number
 };
 
 /** A part's own card height at a box width, before the row stretches it. Loading and error keep the same shape. */
-const naturalHeight = (part: DefPart, kind: PlanPartKind, width: number, narrow: boolean, rows: number | null): number => {
+const naturalHeight = (part: DefPart, kind: PlanPartKind, width: number, narrow: boolean): number => {
   const { card } = DATA_VIEW_METRICS;
   switch (kind) {
     case 'number':
       return DATA_VIEW_METRICS.number.height + (part.sparkline ? DATA_VIEW_METRICS.number.sparkline : 0);
     case 'donut':
       return narrow ? DATA_VIEW_METRICS.donut.narrow : DATA_VIEW_METRICS.donut.wide;
-    case 'table': {
-      const shown = Math.min(DATA_TABLE_PAGE_ROWS, Math.max(DATA_VIEW_METRICS.table.minRows, rows ?? 0));
-      return card.padding * 2 + card.title + DATA_VIEW_METRICS.table.head + shown * DATA_VIEW_METRICS.table.row;
-    }
+    case 'table':
+      return card.padding * 2 + card.title + DATA_VIEW_METRICS.table.head + DATA_VIEW_METRICS.table.rows * DATA_VIEW_METRICS.table.row;
     case 'text': {
       const style = DATA_VIEW_METRICS.text[part.textStyle ?? 'body'];
       return card.padding * 2 + textLines(part.text, Math.max(1, width - card.padding * 2), style.size) * style.line;
@@ -521,8 +510,7 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
     }
     lastSource = slot.source;
     const boxWidth = floor2(trackWidth * span + gap * (span - 1));
-    const rows = results?.get(slot.part.id)?.rows ?? null;
-    placed.push({ slot, kind, col, span, row: rowSources.length - 1, width: boxWidth, natural: naturalHeight(slot.part, kind, boxWidth, narrow, rows) });
+    placed.push({ slot, kind, col, span, row: rowSources.length - 1, width: boxWidth, natural: naturalHeight(slot.part, kind, boxWidth, narrow) });
     col += span;
   }
 
@@ -538,7 +526,7 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
 
   // Cards.
   const { card } = DATA_VIEW_METRICS;
-  let oldest: number | null = null;
+  let newest: number | null = null;
   let anyStale = false;
   const planned: PlannedPart[] = placed.map((entry) => {
     const { part } = entry.slot;
@@ -561,7 +549,7 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
     }
     const stale = result?.stale === true;
     const at = result?.asOf ?? null;
-    if (at !== null && (oldest === null || at < oldest)) oldest = at;
+    if (at !== null && (newest === null || at > newest)) newest = at;
     if (stale) anyStale = true;
     const boxHeight = row?.height ?? entry.natural;
     const titled = entry.kind !== 'text';
@@ -619,7 +607,7 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
       title: oneLine(input.title, DATA_LABEL_MAX) || 'Untitled data page',
       viewName,
       filters: readChips(definition.filters, chipValues),
-      asOf: oldest === null ? null : asOfText(format, oldest),
+      asOf: newest === null ? null : asOfText(format, newest),
       staleChip: anyStale ? 'Stale' : null,
       story,
     },
