@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
-import { pathToFileURL } from 'node:url';
 
 import { rulesPathOf } from '../../src/shared/agent/context.ts';
 import { buildHandEditsBlock } from '../../src/shared/agent/hand-edits.ts';
@@ -85,7 +84,8 @@ describe('POST /chip', () => {
     assert.equal(chip.providerId, 'design-chamber');
     assert.equal(chip.id, `design:${slug}`);
     assert.deepEqual(chip.data, { slug, kind: 'canvas' });
-    assert.ok(chip.url.startsWith(`${pathToFileURL(folder).href}#dc-created=`), chip.url);
+    // Issue #54: an https link OpenChamber 2.10 and newer take, never the folder's file: URL.
+    assert.ok(chip.url.startsWith(`https://design-chamber.invalid/design/${slug}#dc-created=`), chip.url);
     assert.equal(chip.title, 'A pricing page for a coffee subscription');
     assert.ok(chip.text.length <= CHIP_TEXT_HARD_MAX);
     assert.ok(chip.text.includes(`Write ONLY inside this folder: ${folder}`));

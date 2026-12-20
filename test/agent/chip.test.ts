@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
-import { buildChip, buildChipText, chipMarkerInUrl, chipMarkerOf, markChipUrl, titleFromBrief } from '../../src/shared/agent/chip.ts';
+import { buildChip, buildChipText, chipMarkerInUrl, chipMarkerOf, chipUrlOf, markChipUrl, titleFromBrief } from '../../src/shared/agent/chip.ts';
 import { noPatterns, rulesPathOf, type ProjectRules, type ProjectSource } from '../../src/shared/agent/context.ts';
 import { BRIEF_MAX, CHIP_PROJECT_PATHS_MAX, CHIP_TEXT_HARD_MAX, CHIP_TEXT_TARGET, HOST_ATTACH_ID_MAX, HOST_ATTACH_TITLE_MAX, HOST_ATTACH_URL_MAX, HOST_TEXT_MAX } from '../../src/shared/limits.ts';
 import { baseContext } from './helpers.ts';
@@ -214,33 +214,50 @@ describe('chip core text', () => {
 describe('buildChip', () => {
   const CREATED = '2026-11-10T11:58:12.741Z';
 
-  test('identity, data and file URL follow the contract; the URL carries the design marker', () => {
+  test('identity, data and link follow the contract; the link carries the design marker', () => {
     const context = baseContext({ folder: 'C:\\Designs\\pricing-page' });
-    const url = pathToFileURL(context.folder).href;
-    const chip = buildChip(context, { slug: 'pricing-page', mode: 'new', folderUrl: url, created: CREATED });
+    const chip = buildChip(context, { slug: 'pricing-page', mode: 'new', created: CREATED });
     assert.equal(chip.providerId, 'design-chamber');
     assert.equal(chip.id, 'design:pricing-page');
     assert.deepEqual(chip.data, { slug: 'pricing-page', kind: 'canvas' });
-    assert.equal(chip.url, `${url}#dc-created=${Date.parse(CREATED).toString(36)}`);
+    assert.equal(chip.url, `https://design-chamber.invalid/design/pricing-page#dc-created=${Date.parse(CREATED).toString(36)}`);
     assert.equal(chipMarkerInUrl(chip.url), chipMarkerOf(CREATED));
-    assert.equal(new URL(chip.url).pathname, new URL(url).pathname, 'the marker never changes the folder the URL names');
     assert.equal(chip.text, buildChipText(context, 'new'));
     assert.ok(chip.id.length <= HOST_ATTACH_ID_MAX);
   });
 
-  test('over the host cap: unmarked when only the marker is too much, dropped when the folder URL is; the title is capped', () => {
-    const nearCap = `file:///${'x'.repeat(HOST_ATTACH_URL_MAX - 'file:///'.length - 3)}`;
-    assert.equal(buildChip(baseContext(), { slug: 's', mode: 'new', folderUrl: nearCap, created: CREATED }).url, nearCap);
-    const chip = buildChip(baseContext({ title: 'T'.repeat(400) }), { slug: 's', mode: 'new', folderUrl: `file:///${'x'.repeat(HOST_ATTACH_URL_MAX)}`, created: CREATED });
-    assert.equal(chip.url, '');
+  // Issue #54: OpenChamber 2.10 and newer refuse a chip whose url is not http(s) or an app link ("URL must be http, https
+  // or an app link"), so a file: URL made every /design, ask bar and Continue in chat fail to send.
+  test('the link is an https address every OpenChamber takes, never a file: URL, and never empty', () => {
+    for (const created of [CREATED, 'not a time']) {
+      const url = buildChip(baseContext(), { slug: 'pricing-page', mode: 'continue', created }).url;
+      assert.equal(new URL(url).protocol, 'https:', url);
+      assert.equal(new URL(url).hostname, 'design-chamber.invalid', 'a reserved name: the link reaches no server');
+    }
+    assert.equal(buildChip(baseContext(), { slug: 'pricing-page', mode: 'new', created: 'not a time' }).url, 'https://design-chamber.invalid/design/pricing-page');
+  });
+
+  test('the longest slug stays under the host cap; the title is capped', () => {
+    const chip = buildChip(baseContext({ title: 'T'.repeat(400) }), { slug: `a${'b'.repeat(62)}`, mode: 'new', created: CREATED });
+    assert.ok(chip.url.length <= HOST_ATTACH_URL_MAX);
+    assert.equal(chipMarkerInUrl(chip.url), chipMarkerOf(CREATED));
     assert.ok(chip.title.length <= HOST_ATTACH_TITLE_MAX);
   });
 
   test('markers: one per created time, none for a time that does not parse or a URL without one', () => {
     assert.notEqual(chipMarkerOf(CREATED), chipMarkerOf('2026-11-10T11:58:12.742Z'));
     assert.equal(chipMarkerOf('not a time'), null);
-    assert.equal(markChipUrl('file:///d', 'not a time'), 'file:///d');
+    assert.equal(markChipUrl('https://design-chamber.invalid/design/d', 'not a time'), 'https://design-chamber.invalid/design/d');
     for (const url of ['', 'file:///d', 'file:///d#dc-created=', 'file:///d#dc-created=AB', 'file:///d#dc-created=1#x', 'file:///d#other=1']) assert.equal(chipMarkerInUrl(url), null, url);
+  });
+
+  test('a chip sent by an older build (a file: URL) still names its marker, so its chat still links', () => {
+    assert.equal(chipMarkerInUrl(`${pathToFileURL('/d/pricing-page').href}#dc-created=mhs1x2y3`), 'mhs1x2y3');
+  });
+
+  test('chipUrlOf: one link per kind and id', () => {
+    assert.equal(chipUrlOf('system', 'acme', CREATED), `https://design-chamber.invalid/system/acme#dc-created=${chipMarkerOf(CREATED)}`);
+    assert.equal(chipUrlOf('system-build', 'sb_abcdefghijkl', CREATED), `https://design-chamber.invalid/system-build/sb_abcdefghijkl#dc-created=${chipMarkerOf(CREATED)}`);
   });
 });
 

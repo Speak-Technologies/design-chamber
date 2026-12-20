@@ -9,13 +9,15 @@
 import { COMMENT_BODY_MAX, HOST_TEXT_MAX, MENTION_QUERY_MAX } from '../limits.ts';
 import { sameDirectory } from '../path-compare.ts';
 import type { Comment, DesignFiles, DesignJson, DesignSummary } from '../types.ts';
+import { CHIP_LINK_HOST } from './chip.ts';
 import { clip, codeSpan, formatViewport, indentContinuation, oneLine, rulesPathOf } from './context.ts';
 import { referenceListLines } from './references-block.ts';
 import { locationLabel } from './revision-prompt.ts';
 
 // ---- Search ----
 
-const MENTION_LINK_HOST = 'design-chamber.invalid';
+/** The same reserved host a chip's link uses (`CHIP_LINK_HOST`). */
+const MENTION_LINK_HOST = CHIP_LINK_HOST;
 
 export type MentionRow = { id: string; title: string; subtitle: string; url: string };
 

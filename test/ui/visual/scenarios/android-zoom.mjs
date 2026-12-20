@@ -1,0 +1,102 @@
+// Visual scenario for issue #54 (the wall at a far zoom on a phone): a canvas with many screens at Phone and Laptop,
+// zoomed out to the floor, on a 390 x 844 phone page and on the 1400 px desktop page, dark and light. Every board's
+// placeholder (Paused, Loading) stays inside its board and never wraps a word one letter per line. On the phone, the ask
+// bar of a design with no chat starts one with a chip url OpenChamber 2.10 and newer take.
+
+const SLUG = 'coffee-subscription';
+const q = JSON.stringify;
+
+/** Boards whose placeholder text overflows the board or breaks a word across lines (one letter per line). */
+const brokenPlaceholders = (p) =>
+  p.guest(`return [...doc.querySelectorAll('.dc-board')].filter((b) => b.getClientRects().length).flatMap((b) => {
+    const box = b.getBoundingClientRect();
+    return [...b.querySelectorAll('.dc-placeholder-inner > *')].filter((n) => n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden' && getComputedStyle(n).display !== 'none').flatMap((n) => {
+      const r = n.getBoundingClientRect();
+      const out = r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1;
+      // A word broken per letter: a text line far taller than wide.
+      const narrow = n.matches('p') && r.width > 0 && r.height > r.width * 2.5 && (n.textContent ?? '').length > 3;
+      return out || narrow ? [b.dataset.board + ' ' + (n.className || n.tagName) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' in ' + Math.round(box.width) + 'x' + Math.round(box.height)] : [];
+    });
+  })`);
+
+export const run = async ({ PHONE, openPage, check, checkSoon, listReady, wallReady, scaleLabel }) => {
+  for (const theme of ['dark', 'light']) {
+    for (const { name, size, surface } of [
+      { name: 'phone-390', size: PHONE, surface: 'page' },
+      { name: 'page-1400', size: { width: 1400, height: 860 }, surface: 'page' },
+    ]) {
+      const tag = `android-zoom-${name}-${theme}`;
+      const p = await openPage({ ...size, surface, theme, label: tag });
+      console.log(tag);
+      await listReady(p);
+      await p.guest(`win.__dcFake.padScreens(${q(SLUG)}, 10)`);
+      const open = name === 'phone-390' ? `.dc-row[data-slug="${SLUG}"] .dc-row-main` : `.dc-card[data-slug="${SLUG}"]`;
+      await p.click(open);
+      await wallReady(p, 1);
+      await p.settle(1200);
+      const fit = await scaleLabel(p);
+      const atFit = await brokenPlaceholders(p);
+      check(atFit.length === 0, `${tag}: every placeholder fits its board at ${fit} (${atFit.slice(0, 4).join('; ')})`);
+      await p.shot(`${tag}-fit`);
+      for (let n = 0; n < 16; n += 1) {
+        await p.click('button[aria-label="Zoom out"]');
+        await p.settle(60);
+      }
+      await p.settle(900);
+      const zoom = await scaleLabel(p);
+      check(zoom === '5%', `${tag}: zoomed out to the floor (${zoom})`);
+      const broken = await brokenPlaceholders(p);
+      check(broken.length === 0, `${tag}: every placeholder fits its board at ${zoom} (${broken.slice(0, 4).join('; ')})`);
+      await p.shot(`${tag}-far`);
+      // Closer, as in the report (19%): a phone board is about 75 px wide there.
+      for (let n = 0; n < 7; n += 1) {
+        await p.click('button[aria-label="Zoom in"]');
+        await p.settle(60);
+      }
+      await p.settle(900);
+      const near = await scaleLabel(p);
+      const atNear = await brokenPlaceholders(p);
+      check(atNear.length === 0, `${tag}: every placeholder fits its board at ${near} (${atNear.slice(0, 4).join('; ')})`);
+      await p.shot(`${tag}-near`);
+
+      // The ask bar with no linked chat starts one carrying the design chip. The mock host refuses a chip url that is not
+      // http(s) or an app link, as OpenChamber 2.10 and newer do ("URL must be http, https or an app link").
+      if (name === 'phone-390') {
+        await p.guest(`win.__dcFake.linkDesign(${q(SLUG)}, null)`);
+        await p.waitFor('return doc.querySelector(".dc-ask-input")?.placeholder === "Ask the agent. This starts a new chat."', 'the ask bar to start a new chat', 6000);
+        await p.type('.dc-ask-input', 'Not working');
+        await p.click('.dc-ask .oc-sdk-btn');
+        const started = async () => JSON.parse(await p.host('JSON.stringify(window.__host.sessionsStarted)'));
+        await checkSoon(async () => (await started()).length > 0, `${tag}: the ask bar started a chat`);
+        const last = (await started()).at(-1);
+        check(last !== undefined && /^https:\/\/design-chamber\.invalid\/design\//.test(last.url), `${tag}: the chip url is one OpenChamber takes (${last?.url})`);
+        check(!(await p.guest('return (doc.querySelector(".dc-ask")?.textContent ?? "").includes("URL must be")')), `${tag}: no "URL must be" error`);
+        await p.shot(`${tag}-ask-sent`);
+      }
+      await p.close();
+    }
+  }
+
+  // A frame that opens but never starts (on the Android app every frame stayed "Loading" for good): after the wall's
+  // timeout it says how far it got, with Try again, and Try again shows the screen once the design can start.
+  {
+    const tag = 'android-zoom-page-1400-dark-stall';
+    const p = await openPage({ width: 1400, height: 860, surface: 'page', theme: 'dark', label: tag });
+    console.log(tag);
+    await listReady(p);
+    await p.guest(`win.__dcFake.stallFrames(${q(SLUG)}, true)`);
+    await p.click(`.dc-card[data-slug="${SLUG}"]`);
+    await p.waitFor('return !!doc.querySelector(".dc-board[data-state=\\"loading\\"]")', 'a board to start loading', 10000);
+    await p.settle(1500);
+    check(await p.guest('return !doc.querySelector(".dc-board[data-state=\\"error\\"]")'), `${tag}: still loading before the timeout`);
+    await p.waitFor('return !!doc.querySelector(".dc-board[data-state=\\"error\\"]")', 'a stalled board to give up', 26000);
+    const said = await p.guest('return doc.querySelector(".dc-board[data-state=\\"error\\"] .dc-placeholder")?.textContent ?? ""');
+    check(said.includes('didn’t load') && said.includes('never finished starting') && said.includes('Try again'), `${tag}: the stalled board says how far it got, with Try again (${said})`);
+    await p.shot(`${tag}-1-stalled`);
+    await p.guest(`win.__dcFake.stallFrames(${q(SLUG)}, false)`);
+    await p.click('.dc-board[data-state="error"] .dc-placeholder .oc-sdk-btn');
+    await checkSoon(() => p.guest('return doc.querySelectorAll(".dc-board[data-state=\\"ready\\"]").length > 0'), `${tag}: Try again shows the screen`, 15000);
+    await p.shot(`${tag}-2-retried`);
+    await p.close();
+  }
+};

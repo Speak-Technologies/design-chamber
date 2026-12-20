@@ -32,8 +32,12 @@ export type SlotOptions = {
   keys?: PresentKeys;
   scroll: () => { x: number; y: number };
   onState: (state: SlotState) => void;
-  /** The Present stage: a document that has not said `ready` this long after it was handed to the frame turns `error` with this text. */
-  readyTimeout?: { ms: number; message: string };
+  /**
+   * A document that has not said `ready` this long after it was handed to the frame turns `error`: with `message` (the
+   * Present stage), else with what `stalled` says from whether the frame's document opened (the wall). With `recover`, a
+   * `ready` that comes later still turns it `ready`; without, it stays an error until Try again.
+   */
+  readyTimeout?: { ms: number; message?: string; stalled?: (opened: boolean) => string; recover?: boolean };
 };
 
 export type FrameSlot = {
@@ -65,6 +69,10 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
   let current: FrameChannel | null = null;
   let token = 0;
   let readyTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The current document's `load` event came (it arrived and parsed); read when it stalls. */
+  let opened = false;
+  /** The current document turned `error` because it stalled, not because it failed to load. */
+  let stalled = false;
   const listeners = new Set<(message: FrameToPageMessage) => void>();
 
   const setState = (next: SlotState): void => {
@@ -109,6 +117,7 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
       const mine = token;
       stopReadyTimer();
       error = null;
+      stalled = false;
       setState('loading');
       try {
         // Only a frame that shows the live design gets the design's saved page data, and it waits for it (the controller
@@ -130,21 +139,34 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
             // The preview may have moved while this document loaded: say where it stands now, also when it is empty (KI-20).
             for (const reply of onReadyMessages(options.slug)) next.send(reply);
           }
-          if (message.type === 'ready' && state === 'loading') {
+          if (message.type === 'ready' && (state === 'loading' || (stalled && options.readyTimeout?.recover === true && state === 'error'))) {
             stopReadyTimer();
+            stalled = false;
+            error = null;
             setState('ready');
           }
           for (const listener of [...listeners]) listener(message);
         });
         current = next;
+        opened = false;
+        iframe.addEventListener(
+          'load',
+          () => {
+            if (mine === token) opened = true;
+          },
+          { once: true },
+        );
         iframe.src = doc.url;
         const timeout = options.readyTimeout;
         if (timeout) {
           readyTimer = setTimeout(() => {
             readyTimer = null;
             if (mine !== token || state !== 'loading') return;
-            // The document stays in the frame (it may still finish); a late `ready` no longer flips the state, Try again reloads.
-            error = timeout.message;
+            // The document stays in the frame (it may still finish): with `recover` a late `ready` shows it; Try again reloads.
+            error = timeout.message ?? timeout.stalled?.(opened) ?? 'This could not be loaded.';
+            stalled = true;
+            // One quiet line where a stall can be diagnosed (chrome://inspect on a phone): which step never came.
+            console.warn('Design Chamber: a design frame did not start', { artboard: options.artboardId, opened, waitedMs: timeout.ms });
             setState('error');
           }, timeout.ms);
         }

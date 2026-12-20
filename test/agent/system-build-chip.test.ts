@@ -44,13 +44,14 @@ test('the chip text: rules file first, the words, the project, round one, the ti
 
 test('the build chip: id, title, data and the ticket marker on the rules URL', () => {
   const created = '2026-11-20T10:00:00.000Z';
-  const chip = buildSystemBuildChip({ ticket: TICKET, brief: '', projectDirectory: null, rulesFile: '/d/x.md', rulesUrl: 'file:///d/x.md', created });
+  const chip = buildSystemBuildChip({ ticket: TICKET, brief: '', projectDirectory: null, rulesFile: '/d/x.md', created });
   assert.equal(chip.id, `system-build:${TICKET}`);
   assert.equal(chip.title, 'New design system');
   assert.deepEqual(chip.data, { build: TICKET });
   assert.equal(chipMarkerInUrl(chip.url), chipMarkerOf(created));
-  const tooLong = buildSystemBuildChip({ ticket: TICKET, brief: '', projectDirectory: null, rulesFile: '/d/x.md', rulesUrl: `file:///${'x'.repeat(5000)}`, created });
-  assert.equal(tooLong.url, '', 'a URL over the host cap is left out rather than cut');
+  // Issue #54: OpenChamber 2.10 and newer refuse a file: URL on a chip; the rules file is named in the text instead.
+  assert.equal(chip.url, `https://design-chamber.invalid/system-build/${TICKET}#dc-created=${chipMarkerOf(created)}`);
+  assert.ok(chip.text.includes('/d/x.md'));
 });
 
 test('the ticket header fits SYSTEM_BUILD_HEADER_MAX even with the longest paths', () => {
