@@ -197,3 +197,49 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
 - **A connector pasted without the item it was attached to** is left out, unless that item is on
   the page it is pasted to.
 - **Media in a paste from another board** is named for copying, which arrives with media (W2).
+
+# Whiteboard: the editor (the UI side)
+
+The screen around an open board: it connects the open board (above) to the board view, the tools, the mind map, the
+text editor, the chrome, the screen-reader mirror, the message box and Versions. What the user sees is in
+[the whiteboard page](../pages/whiteboard.md). Code: `src/ui/whiteboard/editor/` (`board-editor.ts`, and
+`editor-model.ts` for the rules that need no page), started by `src/ui/whiteboard/type-view.ts`.
+
+## What it does
+- **Opens a board where it fits.** The full-screen page edits. The rail shows the board to look at, with Open full
+  screen, even when the type could edit there: editing wants the room of the page. A phone gets what the type allows
+  on a phone, with the phone's tool set.
+- **Every change goes through the open board.** The tools, the formatting row, the page strip, paste and the mind
+  map all hand their changes to the open board, which shows them at once and saves them. A colour, size, font or
+  alignment picked for the selection is also remembered for the next item made.
+- **Undo and redo keys** (Ctrl or Cmd+Z, Ctrl or Cmd+Shift+Z, Ctrl+Y off a Mac) act on the board unless the user is
+  typing or composing text. A key on another keyboard layout counts by where it sits.
+- **Copy, cut and paste** go through the clipboard events, with the board's own format and plain text; HTML on the
+  clipboard is never read.
+- **Ask the agent** sends the message with `purpose: 'ask'` and a `board` target: the page, the selected ids (at
+  most the cap in `src/shared/limits.ts`) and, with nothing selected, the part of the page on screen. Never the
+  items' text.
+- **Versions** reuse the design drawer and its restore flow, with Restore only. A restore reaches the open board as a
+  change with no file list, so it shows no agent notice.
+- **A board that can't be shown** gets one screen with a plain sentence and the way forward for each state (not
+  written yet, can't be read, too large, a link, the read failed); see the page's States table.
+- **Leaving** waits up to 4 seconds for the last save and never blocks the user; unsaved changes stay in the
+  extension's storage and are saved when the board opens again.
+
+## Rules it enforces
+- **Agent text is only ever text.** Titles, page names and item text are set with `textContent` or drawn on the
+  canvas; `test/ui/no-html-sinks.test.ts` scans the folder.
+- **The rail never writes.** In the rail every editing tool, Delete, paste and the page menu are off; a drag only
+  moves the view.
+- **One draft per view, only while editing.** A view that only looks keeps no draft.
+- **Nothing runs after leaving.** Leaving the board removes its listeners, observers, timers and frame loop
+  (checked by the `whiteboard-editor` scenario: the same listener count after every open and leave).
+- **The screen-reader mirror follows the view once it rests** (160 ms after the last pan or zoom), so a 3,000-item
+  board still pans and zooms at about 60 frames a second on a slow machine (frame p95 16.8 ms at CPU x4).
+- **The library shows the board's picture** (`.chamber/thumb.png` through the thumbnail route) on the tile, the list
+  row and the rail row once the type is shipped; a board with no picture yet keeps its mark.
+
+## Not yet
+- **Comments on a board.** The Comment tool says they aren't ready yet and goes back to Select.
+- **A new chat from a board's message box** can't record its link yet: the service answers a board's
+  `PATCH /designs/:slug` with 409. The message still goes to the new chat.

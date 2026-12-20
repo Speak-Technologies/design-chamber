@@ -1,18 +1,47 @@
-# Whiteboard (the board's chrome)
+# Whiteboard (the open board and its chrome)
 
-What sits around a whiteboard on the rail, on the phone and on the full-screen page: the tool bar, the formatting
-row, the page strip, undo, redo and zoom, the notices band, the comment pins and the first-use hint. The canvas
-itself (drawing, selecting, moving) is the board view. Specs: `documentation/specs/phase-4-whiteboard.md` (what the
+What a whiteboard looks like once it is open on the rail, on the phone and on the full-screen page: the bar above it,
+the tool bar, the formatting row, the page strip, undo, redo and zoom, the notices band, the comment pins, the
+first-use hint, the message box under it and the screens for a board that can't be shown. The canvas itself
+(drawing, selecting, moving) is the board view. Specs: `documentation/specs/phase-4-whiteboard.md` (what the
 user sees) and `documentation/specs/phase-4-whiteboard-technical.md` (AD-9, AD-18 to AD-20).
 
-**Status:** the chrome is built and checked in the visual harness. It is hidden while whiteboards are not shipped
-(`shipped: false` in `src/shared/artifact-types.ts`), and the editor that connects it to the board file and the other
-tools is a later slice. Until then a whiteboard that is opened says "Whiteboards can’t be opened in this build yet."
-with a way back to the list.
+**Status:** built end to end and checked in the visual harness (the `whiteboard-editor` scenario). Whiteboards are
+still hidden in this build (`shipped: false` in `src/shared/artifact-types.ts`): the library lists no whiteboard and
+nothing here can be reached until the flag is turned on. The harness turns it on for one run with `?ship=whiteboard`.
 
-Code: `src/ui/whiteboard/chrome/` (one file per part, plus `*-model.ts` for the rules that need no page),
-`src/ui/whiteboard/a11y-tree.ts`, `src/ui/whiteboard/type-view.ts`, `src/ui/styles/whiteboard.css`. Tests:
-`test/ui/board/chrome-models.test.ts` and the `whiteboard-chrome` scenario.
+Code: `src/ui/whiteboard/editor/` (`board-editor.ts` connects the board file, the view, the tools, the mind map, the
+chrome, the screen-reader mirror, the message box and Versions; `editor-model.ts` holds its rules that need no page),
+`src/ui/whiteboard/chrome/` (one file per part, plus `*-model.ts`), `src/ui/whiteboard/a11y-tree.ts`,
+`src/ui/whiteboard/type-view.ts`, `src/ui/styles/whiteboard.css` and `whiteboard-editor.css`. Tests:
+`test/ui/board/editor/editor-model.test.ts`, `test/ui/board/chrome-models.test.ts`, and the `whiteboard-editor` and
+`whiteboard-chrome` scenarios.
+
+## Opening a board
+
+A whiteboard opens from its card in the library like a design. Above the board is one bar: **Library** (back), the
+board's title, **Versions** and **Continue in chat**. Under the board is the message box (**Ask the agent**). Every
+change is saved as it is made; the save status sits by Undo and Redo.
+
+| Where | What it can do |
+|---|---|
+| Full-screen page | Everything: every tool, the page strip, the formatting row, copy and paste, Versions. |
+| Rail (320 to 480 px) | Look only: Select and Hand, zoom, pages, the message box. **Open full screen** says how to get to the page ("To edit this board, open Design Chamber full screen: sidebar, Extension pages, Design Chamber."). A drag, a tool key or Delete changes nothing. |
+| Phone | What the whiteboard type allows on a phone, with the phone's tool set (no Connector or Comment) and 44 px controls. |
+
+- **Keys:** Ctrl+Z (Cmd+Z on a Mac) undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and
+  paste the selection; a copy carries the board's own format and plain text, so it pastes into another board or as
+  text anywhere else, and plain text from another app pastes as a sticky note. Ctrl+D duplicates, Ctrl+A selects
+  everything on the page, Delete removes the selection. Nothing happens while you type in a sticky or the message box.
+- **Ask the agent:** the chip in the message box names what is selected and the page ("2 sticky notes and 1 shape on
+  Ideas"); with nothing selected it says "What I’m looking at on Ideas" and sends the part of the page on screen. The
+  message carries the page and the item ids, never their text. Removing the chip sends the message without them.
+  The tool bar's **Ask the agent** moves to the message box.
+- **Versions:** the same drawer as a design, with **Restore** on each version (a board has no View or Compare yet).
+  A restore says "Restored vN" with **Undo**, and never shows as an agent change.
+- **Comment tool:** comments on a whiteboard aren't ready yet; the tool says so and goes back to Select.
+- **Leaving:** Library waits up to 4 seconds for the last save. If it has not landed, a toast says the changes are
+  kept on this computer and saved when the board opens again.
 
 ## What the user sees
 
@@ -24,7 +53,7 @@ The chrome is a layer over the board. It never changes the board's size, so noth
 | Undo, Redo, save status | Top right | Undo and redo are the board's own history. "Saved" is quiet; "Not saved" is a button that tries again. |
 | Notices | Under the page strip on the page; above the tool bar on the rail and the phone | What the agent or the other view changed and what went wrong. See below. |
 | Formatting row | Above the tool bar | Appears when something is selected: colour, size, font (text only) and alignment (text only). Only the controls every selected item takes are shown. |
-| Tool bar | Bottom centre | Select, Hand, Text, Sticky note, Section, Shape, Connector, Comment and **Ask the agent**. Each tool has a tooltip with its key. |
+| Tool bar | Bottom centre | Select, Hand, Text, Sticky note, Section, Shape, Connector, Mind map, Comment and **Ask the agent**. Each tool has a tooltip with its key. |
 | Zoom | Bottom right | The percent opens a menu (50%, 100%, 200%, fit page, fit everything, fit selection). The page also has plus and minus. |
 | Pins | On the board | Comment pins follow their item. A pin whose item is gone stays where it was, dashed. Pins closer than a pin fold into a count at low zoom. |
 | Empty hint | Centre | One line: "Press S for a sticky note, or ask the agent to fill the board." (a phone says "Tap Sticky note, then tap the board. Or ask the agent to fill it."). No templates are offered. |
@@ -34,8 +63,8 @@ The chrome is a layer over the board. It never changes the board's size, so noth
 
 | Place | Tools in the bar | The rest |
 |---|---|---|
-| Page | All eight | |
-| Rail 440 px and wider | Select, Hand, Sticky, Text, Shape, Connector | **More tools**: Section, Comment |
+| Page | All nine | |
+| Rail 440 px and wider | Select, Hand, Sticky, Text, Shape, Connector | **More tools**: Section, Mind map, Comment |
 | Rail 360 to 439 px | Select, Hand, Sticky, Text | More tools |
 | Rail under 360 px | Select, Sticky | More tools |
 | View (phone read only, or a board that can’t be edited) | Select and Hand only | |
@@ -188,8 +217,14 @@ A mind map is one item on the board: a central topic and its branches, laid out 
 |---|---|
 | Loading | The thumbnail (or the board colour) with "Loading board…" after a second. |
 | Empty | The one-line hint. |
-| Error | A notice that says what happened and offers the way out; a broken file is read only. |
+| Not written yet | "The agent hasn’t written this board yet." It opens by itself as soon as the agent writes it. **Back to the library**. |
+| File can't be read, never read | The reason, **Ask the agent to fix it** (a message naming the problem and the line) and **Back to the library**. With a version that reads: **Restore vN** as well. |
+| File can't be read, read before | The last good board, read only, with the notice above. |
+| Too large, or a link | The reason, **Ask the agent to fix it** and **Back to the library**. |
+| Made by a newer Design Chamber | The board, read only, with a notice that says so. |
+| The read failed | "Design Chamber couldn’t read this board." It tries again by itself; **Try again** and **Back to the library**. |
+| Save failed | The edit stays on the board; "Not saved" and a notice with **Try again**. |
 | Success | The board, the chrome and "Saved". |
 
 ---
-*Last updated: 2026-12-20: the chrome slice (WP-W1-E3); tools and typing (WP-W1-E2).*
+*Last updated: 2026-12-20: the open board (WP-W1-E glue); the chrome slice (WP-W1-E3); tools and typing (WP-W1-E2).*
