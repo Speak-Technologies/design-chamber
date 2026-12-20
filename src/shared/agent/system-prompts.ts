@@ -10,7 +10,7 @@
 
 import { CHECK_PROMPT_FINDINGS_MAX, CHIP_TEXT_HARD_MAX, CODE_DRIFT_NAMES_MAX, HOST_ATTACH_TITLE_MAX, HOST_TEXT_MAX, SYSTEM_BUILD_HEADER_MAX, SYSTEM_SKILL_TEXT_MAX } from '../limits.ts';
 import { CHIP_PROVIDER_ID, type BuildChipData, type Chip, type DesignKind, type SystemChipData, type SystemSection } from '../types.ts';
-import { chipUrlOf, markChipUrl } from './chip.ts';
+import { chipUrlOf } from './chip.ts';
 import { clip, codeSpan, indentContinuation, joinFolder, oneLine, rulesPathOf } from './context.ts';
 import { CHECK_TOOL_NAME } from './guide.ts';
 import { SYSTEM_INJECTION_REPO_TAIL, SYSTEM_INJECTION_SENTENCE, systemReferenceSentence } from './system-rules.ts';
@@ -96,18 +96,15 @@ export const buildSystemChipText = (system: SystemPromptSystem): string =>
     injection(system),
   ].join('\n');
 
-/** The attach chip for a system: `id = system:<id>`, the folder URL with the system's marker (its created time). */
-export const buildSystemChip = (system: SystemPromptSystem, input: { folderUrl: string; created: string }): Chip<SystemChipData> => {
-  const marked = markChipUrl(input.folderUrl, input.created);
-  return {
-    providerId: CHIP_PROVIDER_ID,
-    id: `system:${system.id}`,
-    title: clip(`${oneLine(system.name)} (design system)`, HOST_ATTACH_TITLE_MAX),
-    url: chipUrlOf(marked, input.folderUrl),
-    text: buildSystemChipText(system),
-    data: { system: system.id },
-  };
-};
+/** The attach chip for a system: `id = system:<id>`, its link with the system's marker (its created time, `chipUrlOf`). */
+export const buildSystemChip = (system: SystemPromptSystem, input: { created: string }): Chip<SystemChipData> => ({
+  providerId: CHIP_PROVIDER_ID,
+  id: `system:${system.id}`,
+  title: clip(`${oneLine(system.name)} (design system)`, HOST_ATTACH_TITLE_MAX),
+  url: chipUrlOf('system', system.id, input.created),
+  text: buildSystemChipText(system),
+  data: { system: system.id },
+});
 
 /** `continue`: the chip says everything. */
 export const buildSystemContinuePrompt = (system: SystemPromptSystem): string => buildSystemChipText(system);
@@ -572,20 +569,18 @@ export const buildSystemBuildChipText = (input: SystemBuildChipInput): string =>
 };
 
 /**
- * The attach chip for a build: `id = system-build:<ticket>`, title "New design system", the rules file's
- * URL with the ticket's marker (its created time, so a chip never links a later ticket), data `{ build }`.
+ * The attach chip for a build: `id = system-build:<ticket>`, title "New design system", its link with the ticket's
+ * marker (its created time, so a chip never links a later ticket; `chipUrlOf`), data `{ build }`. The rules file is
+ * named in the text.
  */
-export const buildSystemBuildChip = (input: SystemBuildChipInput & { rulesUrl: string; created: string }): Chip<BuildChipData> => {
-  const marked = markChipUrl(input.rulesUrl, input.created);
-  return {
-    providerId: CHIP_PROVIDER_ID,
-    id: `system-build:${input.ticket}`,
-    title: 'New design system',
-    url: chipUrlOf(marked, input.rulesUrl),
-    text: buildSystemBuildChipText(input),
-    data: { build: input.ticket },
-  };
-};
+export const buildSystemBuildChip = (input: SystemBuildChipInput & { created: string }): Chip<BuildChipData> => ({
+  providerId: CHIP_PROVIDER_ID,
+  id: `system-build:${input.ticket}`,
+  title: 'New design system',
+  url: chipUrlOf('system-build', input.ticket, input.created),
+  text: buildSystemBuildChipText(input),
+  data: { build: input.ticket },
+});
 
 /** Paths in the ticket header are clipped so the header always fits SYSTEM_BUILD_HEADER_MAX. */
 const HEADER_PATH_MAX = 240;

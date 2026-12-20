@@ -3,7 +3,7 @@
 // rules are far longer, so the core makes `<design>/.chamber/RULES.md` mandatory reading and
 // carries only what the agent needs before it opens that file.
 
-import { BRIEF_MAX, CHIP_PROJECT_PATHS_MAX, HOST_ATTACH_TITLE_MAX, HOST_ATTACH_URL_MAX, TITLE_MAX } from '../limits.ts';
+import { BRIEF_MAX, CHIP_PROJECT_PATHS_MAX, HOST_ATTACH_TITLE_MAX, TITLE_MAX } from '../limits.ts';
 import { ARTIFACT_TYPES, type ArtifactTypeSpec } from '../artifact-types.ts';
 import { VIEWPORT_LAPTOP, VIEWPORT_PHONE } from '../design-json.ts';
 import { CHIP_PROVIDER_ID, type DesignChip, type DesignKind } from '../types.ts';
@@ -234,23 +234,23 @@ export const buildAnyTypeChipText = (input: {
   return lines.join('\n');
 };
 
-/**
- * Every chip's URL when its own is empty or over the host cap. The host refuses a chip with an empty URL (the SDK's
- * attach and start-session schemas need at least one character), so a chip never carries `''`. It names no folder
- * and carries no marker, so it links nothing.
- */
-export const CHIP_URL_FALLBACK = 'file:///';
-
-/** The first candidate URL that fits the host cap, else `CHIP_URL_FALLBACK`; never empty. */
-export const chipUrlOf = (...candidates: readonly string[]): string =>
-  candidates.find((url) => url.trim().length > 0 && url.length <= HOST_ATTACH_URL_MAX) ?? CHIP_URL_FALLBACK;
-
 // The chip marker: which design a chip was made for, not just which slug. A slug is free again once
 // its design is deleted, while a chip stays on its chat for good, so the service links a design only
 // to a chat whose chip carries that design's own created time (src/service/session-links.ts). It
 // rides in the URL fragment because the URL is the only field of ours OpenChamber passes to the
-// service with a chat's linked items; a fragment is not part of the folder path the URL names.
+// service with a chat's linked items.
 const CHIP_MARKER_KEY = 'dc-created';
+
+/**
+ * The host of every link a chip or an `@` mention carries. OpenChamber 2.10 and newer take only an http(s) address or an
+ * app link on a chip (issue #54: a `file:` URL is refused, "URL must be http, https or an app link"), and the chip opens
+ * Design Chamber, not its link, so the link only has to name the item. `.invalid` is reserved (RFC 2606): it never
+ * resolves, so the link reaches no server if anyone opens it. The folder the agent works in is in the chip's text.
+ */
+export const CHIP_LINK_HOST = 'design-chamber.invalid';
+
+/** What a chip names: a design, a design system, a build ticket, or a Something else chip (no item yet). */
+export type ChipLinkKind = 'design' | 'system' | 'system-build' | 'any';
 const CHIP_MARKER_PATTERN = /#dc-created=([0-9a-z]{1,12})$/;
 
 /** A design's marker: its created time in milliseconds, base 36. `null` for a time that does not parse. */
@@ -259,41 +259,43 @@ export const chipMarkerOf = (created: string): string | null => {
   return Number.isFinite(at) && at >= 0 ? at.toString(36) : null;
 };
 
-/** The folder URL with the design's marker; unmarked when `created` does not parse. */
-export const markChipUrl = (folderUrl: string, created: string): string => {
+/** The link with the item's marker; unmarked when `created` does not parse. */
+export const markChipUrl = (url: string, created: string): string => {
   const marker = chipMarkerOf(created);
-  return marker === null ? folderUrl : `${folderUrl}#${CHIP_MARKER_KEY}=${marker}`;
+  return marker === null ? url : `${url}#${CHIP_MARKER_KEY}=${marker}`;
 };
 
-/** The marker in a chip URL, or `null` (a chip from a build before markers, or no URL). */
+/** The marker in a chip URL, or `null` (a chip from a build before markers, or no URL). Reads old `file:` chips too. */
 export const chipMarkerInUrl = (url: string): string | null => CHIP_MARKER_PATTERN.exec(url)?.[1] ?? null;
 
 /**
- * The attach chip for a design: `id = design:<slug>`; `url` = the folder's file URL with the design's
- * marker, unmarked when the marked one is over the host cap, `file:///` when even the folder URL is.
+ * A chip's link: `https://design-chamber.invalid/<kind>/<id>` with the item's marker (unmarked when `created` does not
+ * parse). Every id is a checked slug, system id, ticket or nonce, so the link is far under the host's 2 000-character
+ * cap, and it is never empty or `file:` (the host refuses both). The one helper every chip's link comes from.
  */
-export const buildChip = (context: AgentContext, input: { slug: string; mode: ChipMode; folderUrl: string; created: string }): DesignChip => {
-  const marked = markChipUrl(input.folderUrl, input.created);
-  return {
-    providerId: CHIP_PROVIDER_ID,
-    id: `design:${input.slug}`,
-    title: clip(oneLine(context.title), HOST_ATTACH_TITLE_MAX),
-    url: chipUrlOf(marked, input.folderUrl),
-    text: buildChipText(context, input.mode),
-    data: { slug: input.slug, kind: context.kind },
-  };
-};
+export const chipUrlOf = (kind: ChipLinkKind, id: string, created: string): string =>
+  markChipUrl(`https://${CHIP_LINK_HOST}/${kind}/${encodeURIComponent(id)}`, created);
+
+/** The attach chip for a design: `id = design:<slug>`; `url` = its link with the design's marker (`chipUrlOf`). */
+export const buildChip = (context: AgentContext, input: { slug: string; mode: ChipMode; created: string }): DesignChip => ({
+  providerId: CHIP_PROVIDER_ID,
+  id: `design:${input.slug}`,
+  title: clip(oneLine(context.title), HOST_ATTACH_TITLE_MAX),
+  url: chipUrlOf('design', input.slug, input.created),
+  text: buildChipText(context, input.mode),
+  data: { slug: input.slug, kind: context.kind },
+});
 
 /**
  * The Something else chip (AD-L4). Its id is `any:<nonce>`, never `design:<slug>`, so neither session events nor
- * the guest reconciliation can link it to a design; its slug is empty, so a click on it opens the add flow. Its URL
- * is the designs folder's (`rootUrl`): no item folder exists yet, and the host refuses an empty URL.
+ * the guest reconciliation can link it to a design; its slug is empty, so a click on it opens the add flow. Its link
+ * names the nonce and carries no marker (no item exists yet), so it links nothing.
  */
-export const buildAnyTypeChip = (input: Parameters<typeof buildAnyTypeChipText>[0] & { nonce: string; rootUrl: string }): DesignChip => ({
+export const buildAnyTypeChip = (input: Parameters<typeof buildAnyTypeChipText>[0] & { nonce: string }): DesignChip => ({
   providerId: CHIP_PROVIDER_ID,
   id: `any:${input.nonce}`,
   title: clip(oneLine(anyTypeChipTitle(input.brief)), HOST_ATTACH_TITLE_MAX),
-  url: chipUrlOf(input.rootUrl),
+  url: chipUrlOf('any', input.nonce, ''),
   text: buildAnyTypeChipText(input),
   data: { slug: '', kind: 'canvas' },
 });

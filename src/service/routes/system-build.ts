@@ -8,8 +8,6 @@
 // The project folder in the chip body is read-only input: validated as a scan folder and recorded in
 // the ticket, never written.
 
-import { pathToFileURL } from 'node:url';
-
 import { buildSystemBuildChip, buildSystemTicketHeader, buildSystemTicketRules } from '../../shared/agent/system-prompts.ts';
 import { builderSkillContract, buildSystemSkillBody } from '../../shared/agent/system-skill-doc.ts';
 import type { ProposalResponse, RenderChunkResponse, RenderMeta, StopBuildResponse, SystemBuildTicketResponse, SystemChipResponse, UndoStopResponse } from '../../shared/api.ts';
@@ -88,7 +86,6 @@ export function registerSystemBuildRoutes(router: Router, ctx: ServiceContext): 
       brief: input.brief,
       projectDirectory: ticket.projectDirectory,
       rulesFile,
-      rulesUrl: pathToFileURL(rulesFile).href,
       created: ticket.created,
     });
     return { ticket: ticket.ticket, chip };

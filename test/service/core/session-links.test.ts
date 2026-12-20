@@ -39,6 +39,16 @@ const ticking = (): (() => Date) => {
   return () => new Date((at += 1000));
 };
 
+test('chipsOf: an https design-chamber.invalid chip with a marker links; the same without a marker does not', () => {
+  const created = '2026-11-10T11:58:12.741Z';
+  const marker = chipMarkerOf(created);
+  assert.ok(marker !== null);
+  const https = (url: string): GuestSessionLinkedItem => ({ id: 'guest:design-chamber:design:tea', kind: 'guest', url, identifier: 'design:tea' });
+  const link = 'https://design-chamber.invalid/design/tea';
+  assert.deepEqual(chipsOf([https(markChipUrl(link, created))]), [{ slug: 'tea', marker }]);
+  assert.deepEqual(chipsOf([https(link)]), []);
+});
+
 test('chipsOf: only our own design chips carrying a marker, valid slugs, once each; junk never throws', () => {
   const created = '2026-11-10T11:58:12.741Z';
   const marker = chipMarkerOf(created);

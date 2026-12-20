@@ -42,6 +42,7 @@ import type {
   VersionListResponse,
   OkResponse as Ok,
 } from '../../../src/shared/api.ts';
+import { chipUrlOf } from '../../../src/shared/agent/chip.ts';
 import { CHIP_PROVIDER_ID, type ChangeEvent, type RepoResyncReview, type SystemChangeKind, type SystemDetail, type SystemScreen, type SystemSection, type SystemSummary, type SystemToken, type TokenExportFormat, type VersionSummary } from '../../../src/shared/types.ts';
 import { SYSTEM_NAME_MAX, SYSTEMS_MAX } from '../../../src/shared/limits.ts';
 import { sameDirectory } from '../../../src/shared/path-compare.ts';
@@ -810,7 +811,7 @@ export const createFakeSystems = (deps: {
         const ticket = `sb_${String(buildSeq).padStart(12, '0')}`;
         return {
           ticket,
-          chip: { providerId: CHIP_PROVIDER_ID, id: `system-build:${ticket}`, title: 'New design system', url: '', text: `[Design Chamber] Build a design system with the user.${body.brief ? ` The user's words: "${body.brief}"` : ''}`, data: { build: ticket } },
+          chip: { providerId: CHIP_PROVIDER_ID, id: `system-build:${ticket}`, title: 'New design system', url: chipUrlOf('system-build', ticket, ''), text: `[Design Chamber] Build a design system with the user.${body.brief ? ` The user's words: "${body.brief}"` : ''}`, data: { build: ticket } },
         };
       },
       'GET /system-builds/:ticket': () => {
@@ -1192,7 +1193,7 @@ export const createFakeSystems = (deps: {
         if (promptFailure !== null) throw new ServiceError('internal', promptFailure);
         return {
           text: `[Design Chamber] Write the design system "${row.name}". Its folder is _systems/${row.id}. Write only there.`,
-          chip: { providerId: CHIP_PROVIDER_ID, id: `system:${row.id}`, title: row.name, url: '', text: 'Write this design system.', data: { system: row.id } },
+          chip: { providerId: CHIP_PROVIDER_ID, id: `system:${row.id}`, title: row.name, url: chipUrlOf('system', row.id, ''), text: 'Write this design system.', data: { system: row.id } },
           handEdits: null,
         };
       },
