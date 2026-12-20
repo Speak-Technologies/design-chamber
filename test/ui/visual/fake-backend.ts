@@ -33,6 +33,7 @@ import { createFakeReferences, type FakeReferences } from './fake-references.ts'
 import { createFakeTokens, type FakeTokens } from './fake-tokens.ts';
 import { createFakeExports, type FakeExports } from './fake-exports.ts';
 import { createFakeHandoff, type FakeHandoff } from './fake-handoff.ts';
+import { createFakeWhiteboards, type FakeWhiteboardHooks } from './fake-whiteboards.ts';
 import { COFFEE, SAGE, SLATE, coffeeCheckout, coffeeDirection, coffeeHome, coffeePricing, invoicePage, onboardingScreen, pricingPage, withPageDataDemo, type Palette } from './fake-docs.ts';
 import { CHIP_PROVIDER_ID, type DesignChip } from '../../../src/shared/types.ts';
 import { ServiceError } from './service-error.ts';
@@ -373,6 +374,8 @@ export type FakeBackend = {
    * folder, a later type's item), and the Something else chips the New dialog sent (`anyType`, no kind).
    */
   artifacts: { add: (summary: ArtifactSummary) => void; clear: () => void; anyTypeChips: () => ChipBody[] };
+  /** Test hooks (Phase 4 whiteboard editor): the sample boards, listed only after `seed()` (fake-whiteboards.ts). */
+  whiteboards: FakeWhiteboardHooks;
 };
 
 export const createFakeBackend = (): FakeBackend => {
@@ -994,6 +997,30 @@ export const createFakeBackend = (): FakeBackend => {
   });
   Object.assign(handlers, checks.handlers);
 
+  // Whiteboards: their own routes, and their answers on the shared routes for a board's slug (fake-whiteboards.ts).
+  const whiteboards = createFakeWhiteboards({
+    emitEvent: (event) => {
+      seq += 1;
+      const full: ChangeEvent = { ...event, seq };
+      for (const listener of listeners) listener(full);
+    },
+    addArtifact: (summary) => {
+      artifactList.push(summary);
+      emit(summary.slug, 'added');
+    },
+    updateArtifact: (summary) => {
+      const at = artifactList.findIndex((item) => item.slug === summary.slug);
+      if (at >= 0) artifactList[at] = summary;
+      emit(summary.slug, 'design');
+    },
+  });
+  // Safe: the board handlers answer the shapes `ApiRoutes` declares for their keys; the map loses the per-key link.
+  const anyHandlers = handlers as Record<string, unknown>;
+  Object.assign(anyHandlers, whiteboards.handlers);
+  for (const key of ['GET /designs/:slug/versions', 'POST /designs/:slug/versions', 'GET /designs/:slug/versions/:vid/diff', 'POST /designs/:slug/versions/:vid/restore', 'GET /designs/:slug/thumbnail', 'POST /designs/:slug/prompt', 'PATCH /designs/:slug'] as const) {
+    anyHandlers[key] = whiteboards.wrap(key, handlers[key] as Parameters<typeof whiteboards.wrap>[1]);
+  }
+
   const call: FakeBackend['call'] = async (key, args) => {
     await new Promise((resolve) => setTimeout(resolve, 60 + Math.random() * 120));
     const handler = handlers[key];
@@ -1131,6 +1158,7 @@ export const createFakeBackend = (): FakeBackend => {
       return () => void listeners.delete(listener);
     },
     writePending,
+    whiteboards: whiteboards.hooks,
     checks: checks.hooks,
     writeFile,
     ageDesign,

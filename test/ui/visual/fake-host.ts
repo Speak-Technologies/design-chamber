@@ -15,7 +15,7 @@ import type { HostLike } from '../../../src/guest/host.ts';
 import { withFakeLayout, type FakeLayoutHooks } from './fake-layout.ts';
 import { createFakeTransport, type FakeTransport, type RouteOverride } from './fake-transport.ts';
 
-export type FakeHooks = Pick<FakeTransport['backend'], 'writePending' | 'writeFile' | 'ageDesign' | 'linkDesign' | 'padScreens' | 'unwriteScreen' | 'stallFrames' | 'addDirections' | 'addFlow' | 'addRow' | 'failNextRestore' | 'touchTokens' | 'checks' | 'pageState' | 'exports' | 'handoff' | 'references' | 'folders' | 'systems' | 'reviewUpdates' | 'systemComments' | 'designSystem' | 'setProject' | 'setWarnings' | 'setMissingProjects' | 'requestSystemOpen' | 'views' | 'setInstructions' | 'artifacts'> & {
+export type FakeHooks = Pick<FakeTransport['backend'], 'writePending' | 'writeFile' | 'ageDesign' | 'linkDesign' | 'padScreens' | 'unwriteScreen' | 'stallFrames' | 'addDirections' | 'addFlow' | 'addRow' | 'failNextRestore' | 'touchTokens' | 'checks' | 'pageState' | 'exports' | 'handoff' | 'references' | 'folders' | 'systems' | 'reviewUpdates' | 'systemComments' | 'designSystem' | 'setProject' | 'setWarnings' | 'setMissingProjects' | 'requestSystemOpen' | 'views' | 'setInstructions' | 'artifacts' | 'whiteboards'> & {
   route: FakeTransport['routes']['set'];
   clearRoutes: FakeTransport['routes']['clear'];
   routeHits: FakeTransport['routes']['hits'];
@@ -96,6 +96,7 @@ export const installFakeHost = <T extends HostLike>(real: T): T => {
     views: fake.backend.views,
     setInstructions: fake.backend.setInstructions,
     artifacts: fake.backend.artifacts,
+    whiteboards: fake.backend.whiteboards,
     route: fake.routes.set,
     clearRoutes: fake.routes.clear,
     routeHits: fake.routes.hits,

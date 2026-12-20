@@ -1,0 +1,596 @@
+// Visual scenario for WP-W1-E (the board editor glue): the real panel and page apps with whiteboards turned on for
+// this run (`?ship=whiteboard`, fake-main.ts) and sample boards in the fake backend (fake-whiteboards.ts, listed by
+// `whiteboards.seed()`). Everything on the board is real: the doc and its save loop over the fake board routes, the
+// board view, the tools, the mind map controller, the text editor, the chrome, the a11y tree, the ask bar and the
+// Versions drawer. Walks:
+//   states   each board state from the library: ok, missing, invalid (with Restore v1), newer, too large, link,
+//            a read that fails and Try again, and the loading picture
+//   edit     a sticky and typing, a shape and a connector, a mind map, a drag, undo and redo, copy and paste,
+//            a page switch and a colour change, every one saved to the fake file
+//   agent    the agent writes the file: the notice slides in and the board does not move; Use mine; per-item undo
+//   save     a save that fails shows and keeps the edit; Try again saves it
+//   ask      Ask the agent with the board chip: the prompt carries the page and the ids
+//   versions Versions drawer, Restore, and the doc showing no agent notice for it
+//   rail     the rail at 320 and 480 is read only, with Open full screen
+//   phone    390 px, coarse pointer: only the phone's controls
+//   library  the library tile, list row and rail row show the board's picture
+//   perf     the 3,000-item board at CPU x4: p95 frame time while panning and zooming
+//   leak     leaving and opening the board again leaves no listener, frame loop or timer behind
+// Light and dark. WB_EDITOR=<part> runs one part (development only).
+
+const ITEM = 'window.frames[0].__dcFake.whiteboards';
+
+export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
+  const only = process.env.WB_EDITOR ?? '';
+  const part = (name) => only === '' || only === name;
+
+  const open = async (surface, width, height, theme, label, extra = {}) => {
+    const p = await openPage({ width, height, surface, theme, label, query: '&ship=whiteboard', storage: { 'library-view:page': 'tiles' }, ...extra });
+    await p.host(`${ITEM}.seed(); true`);
+    await p.waitFor('return !!doc.querySelector("[data-slug=\\"sprint-retro\\"]")', 'the boards in the library');
+    return p;
+  };
+  const openBoard = async (p, slug, { ready = true } = {}) => {
+    await p.click(`[data-slug="${slug}"] button`);
+    await p.waitFor('return !!doc.querySelector(".dc-wb-frame")', `the board editor for ${slug}`);
+    if (ready) await p.waitFor('return !!doc.querySelector(".dc-wb-chrome") && doc.querySelector(".dc-wb-chrome").getAttribute("aria-busy") === "false" && !doc.querySelector(".dc-wb-chrome").hidden', `${slug} to load`);
+    await sleep(250);
+  };
+  const back = async (p) => {
+    await p.guest('doc.querySelector(".dc-wb-bar button").click(); return true');
+    await p.waitFor('return !doc.querySelector(".dc-wb-frame")', 'the library again');
+    await sleep(200);
+  };
+  const screenText = (p) => p.guest('const s = doc.querySelector(".dc-wb-screen"); return s && !s.hidden ? s.textContent : null');
+  const screenButtons = (p) => p.guest('return [...doc.querySelectorAll(".dc-wb-screen button")].map((b) => b.textContent.trim())');
+  const fileBoard = (p, slug) => p.host(`${ITEM}.board(${JSON.stringify(slug)})`);
+  const saveState = (p) => p.guest('return doc.querySelector(".dc-wb-save")?.dataset.state ?? null');
+
+  const ED = 'win.__dcBoardEditor';
+  const at = (p, id, fx = 0.5, fy = 0.5) =>
+    p.guest(`const v = ${ED}.view; const f = v.itemFrame(${JSON.stringify(id)}); if (!f) return null; const s = v.toScreen({ x: f.x + f.w * ${fx}, y: f.y + f.h * ${fy} }); const r = v.element.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }`);
+  const worldToPage = (p, x, y) => p.guest(`const v = ${ED}.view; const s = v.toScreen({ x: ${x}, y: ${y} }); const r = v.element.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }`);
+  const press = (p, x, y, mods = 0) => p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1, modifiers: mods });
+  const release = (p, x, y, mods = 0) => p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1, modifiers: mods });
+  const moveTo = (p, x, y, mods = 0, buttons = 1) => p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: buttons ? 'left' : 'none', buttons, modifiers: mods });
+  const drag = async (p, from, to, steps = 8) => {
+    await moveTo(p, from.x, from.y, 0, 0);
+    await press(p, from.x, from.y);
+    for (let i = 1; i <= steps; i += 1) await moveTo(p, from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps);
+    await release(p, to.x, to.y);
+    await sleep(120);
+  };
+  const clickPt = async (p, pt) => {
+    await moveTo(p, pt.x, pt.y, 0, 0);
+    await press(p, pt.x, pt.y);
+    await release(p, pt.x, pt.y);
+    await sleep(120);
+  };
+  const letter = (p, key, shift = false) => p.key(shift ? key.toUpperCase() : key, { code: `Key${key.toUpperCase()}`, shift, focus: '.dc-wb-surface' });
+  const typeText = async (p, text) => {
+    await p.send('Input.insertText', { text });
+    await sleep(80);
+  };
+  const plain = (value) => (typeof value === 'string' ? value : (value?.blocks ?? []).map((b) => (b.runs ?? []).map((r) => r.t).join('')).join('\n'));
+  const fileItems = async (p, slug, pageId) => ((await fileBoard(p, slug))?.pages ?? []).find((pg) => pg.id === pageId)?.items ?? [];
+  const fileItem = async (p, slug, pageId, id) => (await fileItems(p, slug, pageId)).find((i) => i.id === id) ?? null;
+  const viewItems = (p) => p.guest(`return JSON.parse(JSON.stringify(${ED}.view.page()?.items ?? []))`);
+  const docPending = (p) => p.guest(`return ${ED}.doc.state().pending`);
+  const savedAll = async (p, what) => {
+    await checkSoon(async () => (await docPending(p)) === 0 && (await saveState(p)) === 'saved', `${what}: saved to the file`);
+  };
+  const closeEditor = async (p) => {
+    await p.guest(`${ED}.tools.editor.close(); ${ED}.view.setSelection([]); return true`);
+    await sleep(150);
+  };
+  const center = async (p, x, y, scale) => {
+    await p.guest(`const v = ${ED}.view; const r = v.element.getBoundingClientRect(); v.setCamera({ x: r.width / 2 - ${x} * ${scale}, y: r.height / 2 - ${y} * ${scale}, scale: ${scale} }); return true`);
+    await sleep(250);
+  };
+  /** A clipboard event on the board, with a fresh DataTransfer (headless Chrome has no system clipboard). */
+  const clip = (p, type, holder = 'win.__clip') =>
+    p.guest(`${holder} = ${holder} ?? new DataTransfer(); const e = new ClipboardEvent(${JSON.stringify(type)}, { clipboardData: ${holder}, bubbles: true, cancelable: true }); doc.querySelector('.dc-wb-surface').focus(); doc.querySelector('.dc-wb-surface').dispatchEvent(e); return e.defaultPrevented`);
+  const boxOf = (p) => p.guest('const r = doc.querySelector(".dc-wb-surface").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }');
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const p95 = (list) => {
+    if (list.length === 0) return 0;
+    const sorted = [...list].sort((a, b) => a - b);
+    return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
+  };
+  const round = (n) => Math.round(n * 10) / 10;
+
+  for (const theme of ['dark', 'light']) {
+    // ------------------------------------------------------------ states
+    if (part('states')) {
+      const tag = `page-1400-${theme}-wb-editor-states`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'sprint-retro');
+      await p.shot(`${tag}-01-ok`);
+      check((await screenText(p)) === null, `${tag}: a board that reads shows no state screen`);
+      check(await p.guest('return doc.querySelector(".dc-wb-title")?.textContent === "Sprint 14 retro"'), `${tag}: the bar names the board`);
+      check(await p.guest('return [...doc.querySelectorAll(".dc-wb-tab")].map((t) => t.textContent.trim()).join("|").includes("Ideas")'), `${tag}: the page strip lists the board's pages`);
+      await back(p);
+
+      await openBoard(p, 'unwritten-board', { ready: false });
+      await p.waitFor('return !!doc.querySelector(".dc-wb-screen:not([hidden])")', 'the missing screen');
+      check((await screenText(p))?.includes('hasn’t written this board yet'), `${tag}: a board not written yet says so (${await screenText(p)})`);
+      await p.shot(`${tag}-02-missing`);
+      await back(p);
+
+      await openBoard(p, 'broken-board', { ready: false });
+      await p.waitFor('return !!doc.querySelector(".dc-wb-screen:not([hidden])")', 'the broken screen');
+      check((await screenButtons(p)).includes('Ask the agent to fix it') && (await screenButtons(p)).includes('Restore v1'), `${tag}: a broken file offers Ask the agent to fix it and Restore v1 (${(await screenButtons(p)).join(', ')})`);
+      await p.shot(`${tag}-03-invalid`);
+      await p.click('.dc-wb-screen button', { text: 'Restore v1' });
+      await p.waitFor('return doc.querySelector(".dc-wb-screen")?.hidden === true && doc.querySelector(".dc-wb-chrome")?.getAttribute("aria-busy") === "false"', 'the restored board');
+      await sleep(300);
+      check(await p.guest('return !!doc.querySelector(".dc-restore-notice, .dc-wb-frame-notices .dc-banner")'), `${tag}: the restore says so, with Undo`);
+      check(await p.guest('return ![...doc.querySelectorAll(".dc-wb-notice")].some((n) => /agent/i.test(n.textContent))'), `${tag}: a restore raises no agent notice`);
+      await p.shot(`${tag}-04-restored`);
+      await back(p);
+
+      await openBoard(p, 'newer-board');
+      check(await p.guest('return /newer Design Chamber/.test(doc.querySelector(".dc-wb-chrome").textContent)'), `${tag}: a newer board says it is read only`);
+      await p.shot(`${tag}-05-newer`);
+      await back(p);
+
+      await openBoard(p, 'huge-board', { ready: false });
+      await p.waitFor('return !!doc.querySelector(".dc-wb-screen:not([hidden])")', 'the too-large screen');
+      check(/bigger than 5 MB/.test((await screenText(p)) ?? ''), `${tag}: a board over 5 MB says so`);
+      await p.shot(`${tag}-06-too-large`);
+      await back(p);
+
+      await p.route('GET /whiteboards/:slug/board', { status: 200, body: { state: 'link', sha: null, bytes: 0, text: null, chunk: null, problems: [], lastGood: null, media: { bytes: 0, files: 0 } } });
+      await openBoard(p, 'blank-board', { ready: false });
+      await p.waitFor('return !!doc.querySelector(".dc-wb-screen:not([hidden])")', 'the link screen');
+      check(/is a link/.test((await screenText(p)) ?? ''), `${tag}: a board file that is a link says so`);
+      await p.shot(`${tag}-07-link`);
+      await back(p);
+
+      await p.route('GET /whiteboards/:slug/board', { status: 500, body: { error: 'internal', message: 'The local service stopped answering.' } });
+      await openBoard(p, 'blank-board', { ready: false });
+      await p.waitFor('return !!doc.querySelector(".dc-wb-screen:not([hidden])")', 'the failed read screen');
+      check((await screenButtons(p)).includes('Try again'), `${tag}: a failed read offers Try again`);
+      await p.shot(`${tag}-08-failed`);
+      await p.route('GET /whiteboards/:slug/board', null);
+      await p.click('.dc-wb-screen button', { text: 'Try again' });
+      await p.waitFor('return doc.querySelector(".dc-wb-screen")?.hidden === true', 'the board after Try again');
+      check(await p.guest('return doc.querySelector(".dc-wb-chrome")?.getAttribute("aria-busy") === "false"'), `${tag}: Try again opens the board`);
+      check(await p.guest('return !!doc.querySelector(".dc-wb-empty:not([hidden])")'), `${tag}: the blank board shows its empty hint`);
+      await p.shot(`${tag}-09-blank`);
+      await back(p);
+
+      await p.route('GET /whiteboards/:slug/board', { delayMs: 2500 });
+      await openBoard(p, 'sprint-retro', { ready: false });
+      await sleep(600);
+      check(await p.guest('return doc.querySelector(".dc-wb-chrome")?.getAttribute("aria-busy") === "true"'), `${tag}: the board says it is loading`);
+      check(await p.guest('return !!doc.querySelector(".dc-wb-loading-thumb img, img.dc-wb-loading-thumb")'), `${tag}: the board's picture holds the place while it loads`);
+      await p.shot(`${tag}-10-loading`);
+      await p.route('GET /whiteboards/:slug/board', null);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ edit
+    if (part('edit')) {
+      const tag = `page-1400-${theme}-wb-editor-edit`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'sprint-retro');
+      const slug = 'sprint-retro';
+
+      // A sticky made with a click, typed.
+      await center(p, 700, 800, 1);
+      await letter(p, 's');
+      await clickPt(p, await worldToPage(p, 300, 760));
+      await checkSoon(() => p.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: a new sticky opens for typing`);
+      await typeText(p, 'Book the venue');
+      await sleep(150);
+      await p.shot(`${tag}-01-sticky-typing`);
+      await closeEditor(p);
+      await savedAll(p, `${tag}: the sticky`);
+      const sticky = (await fileItems(p, slug, 'p_ideas')).find((i) => i.type === 'sticky' && plain(i.text) === 'Book the venue');
+      check(sticky !== undefined, `${tag}: the new sticky and its text are in board.json`);
+
+      // A shape, then a connector from the sticky to it.
+      await letter(p, 'r');
+      await clickPt(p, await worldToPage(p, 700, 760));
+      await sleep(200);
+      await closeEditor(p);
+      const shape = (await viewItems(p)).filter((i) => i.type === 'shape').at(-1);
+      check(shape !== undefined && !['sh_next', 'sh_demo'].includes(shape.id), `${tag}: a click with the Rectangle tool makes a shape`);
+      await letter(p, 'l', true);
+      await drag(p, await at(p, sticky?.id ?? ''), await at(p, shape?.id ?? ''));
+      await sleep(200);
+      const conn = (await viewItems(p)).filter((i) => i.type === 'connector').at(-1);
+      check(conn?.from?.item === sticky?.id && conn?.to?.item === shape?.id, `${tag}: a connector drag joins the sticky to the shape (${JSON.stringify(conn?.from)} to ${JSON.stringify(conn?.to)})`);
+      await closeEditor(p);
+
+      // A mind map.
+      await letter(p, 'm');
+      await clickPt(p, await worldToPage(p, 1100, 760));
+      await sleep(300);
+      await p.key('Escape', { focus: '.dc-wb-surface' });
+      await closeEditor(p);
+      check((await viewItems(p)).some((i) => i.type === 'mindmap'), `${tag}: the Mind map tool makes a map`);
+      await savedAll(p, `${tag}: the shape, connector and map`);
+      check((await fileItems(p, slug, 'p_ideas')).some((i) => i.type === 'mindmap') && (await fileItems(p, slug, 'p_ideas')).some((i) => i.id === conn?.id), `${tag}: the map and the connector are in board.json`);
+      await p.guest(`${ED}.view.fit('page'); return true`);
+      await sleep(300);
+      await p.shot(`${tag}-02-made`);
+
+      // A drag, then undo and redo with the keys.
+      await center(p, 400, 300, 1);
+      await p.key('Escape', { focus: '.dc-wb-surface' });
+      await letter(p, 'v');
+      const before = await fileItem(p, slug, 'p_ideas', 'st_pair');
+      const from = await at(p, 'st_pair');
+      await drag(p, from, { x: from.x + 60, y: from.y + 140 });
+      await savedAll(p, `${tag}: the drag`);
+      const moved = await fileItem(p, slug, 'p_ideas', 'st_pair');
+      check(moved !== null && before !== null && moved.y !== before.y, `${tag}: a drag moves the sticky in board.json (${before?.y} to ${moved?.y})`);
+      await p.key('z', { code: 'KeyZ', ctrl: true, focus: '.dc-wb-surface' });
+      await savedAll(p, `${tag}: undo`);
+      check((await fileItem(p, slug, 'p_ideas', 'st_pair'))?.y === before?.y, `${tag}: Ctrl+Z puts it back`);
+      await p.key('Z', { code: 'KeyZ', ctrl: true, shift: true, focus: '.dc-wb-surface' });
+      await savedAll(p, `${tag}: redo`);
+      check((await fileItem(p, slug, 'p_ideas', 'st_pair'))?.y === moved?.y, `${tag}: Ctrl+Shift+Z moves it again`);
+      check(await p.guest('return doc.querySelector(".dc-wb-ctl[aria-label=\\"Undo\\"]")?.disabled === false'), `${tag}: the Undo button is on`);
+
+      // Copy and paste through the clipboard events (our own type and plain text).
+      await p.guest(`${ED}.view.setSelection(['st_docs']); return true`);
+      const count = (await viewItems(p)).length;
+      check(await clip(p, 'copy'), `${tag}: Ctrl+C on a selection copies it`);
+      check(await p.guest('return win.__clip.types.includes("application/x-design-chamber-board+json") && win.__clip.getData("text/plain").includes("Docs written")'), `${tag}: the copy carries the board's own type and plain text`);
+      check(await clip(p, 'paste'), `${tag}: Ctrl+V pastes`);
+      await sleep(200);
+      const after = await viewItems(p);
+      const pasted = after.find((i) => i.type === 'sticky' && plain(i.text) === 'Docs written before the code' && i.id !== 'st_docs');
+      check(after.length === count + 1 && pasted !== undefined, `${tag}: the paste adds a copy with a new id`);
+      check(same(await p.guest(`return [...${ED}.view.selection()]`), [pasted?.id]), `${tag}: the pasted copy is selected`);
+      await p.guest('win.__clip = new DataTransfer(); win.__clip.setData("text/plain", "First line"); return true');
+      await clip(p, 'paste');
+      await sleep(200);
+      check((await viewItems(p)).some((i) => plain(i.text) === 'First line'), `${tag}: plain text from another app pastes as a sticky`);
+      await p.guest('win.__clip = undefined; return true');
+      await savedAll(p, `${tag}: the pastes`);
+
+      // A colour change from the formatting row.
+      await p.guest(`${ED}.view.setSelection(['st_ship']); return true`);
+      await checkSoon(() => p.guest('return doc.querySelector(".dc-wb-format")?.hidden === false'), `${tag}: selecting a sticky shows the formatting row`);
+      await p.click('.dc-wb-format button[aria-label^="Colour"]');
+      await p.waitFor('return !!doc.querySelector(".dc-wb-swatches")', 'the colour popover');
+      await p.click('.dc-wb-swatch-btn[aria-label="Pink"]');
+      await savedAll(p, `${tag}: the colour`);
+      check((await fileItem(p, slug, 'p_ideas', 'st_ship'))?.color === 'pink', `${tag}: the colour change is in board.json`);
+      await p.shot(`${tag}-03-colour`);
+
+      // A page switch and a new page.
+      await p.click('.dc-wb-tab', { text: 'Risks' });
+      await checkSoon(() => p.guest(`return ${ED}.view.page()?.id === 'p_risks'`), `${tag}: the Risks tab shows the Risks page`);
+      check(await p.guest('return !!doc.querySelector(".dc-ask-chip")?.textContent.includes("Risks")'), `${tag}: the ask chip follows the page`);
+      await p.shot(`${tag}-04-risks`);
+      await p.click('.dc-wb-tab-add');
+      await savedAll(p, `${tag}: the new page`);
+      check(((await fileBoard(p, slug))?.pages ?? []).some((pg) => pg.title === 'Page 3'), `${tag}: Add page writes "Page 3"`);
+      check(await p.guest(`return ${ED}.view.page()?.title === 'Page 3'`), `${tag}: the new page is shown`);
+      await p.key('z', { code: 'KeyZ', ctrl: true, focus: '.dc-wb-surface' });
+      await savedAll(p, `${tag}: undo the new page`);
+      check(!((await fileBoard(p, slug))?.pages ?? []).some((pg) => pg.title === 'Page 3'), `${tag}: Undo takes the new page away again`);
+      check(await p.guest(`return ['p_ideas', 'p_risks'].includes(${ED}.view.page()?.id)`), `${tag}: the board shows a page that is still there`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ agent
+    if (part('agent')) {
+      const tag = `page-1400-${theme}-wb-editor-agent`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'sprint-retro');
+      const slug = 'sprint-retro';
+      const boxBefore = await boxOf(p);
+      const camBefore = await p.guest(`return ${ED}.view.camera()`);
+      // The user changes a sticky's text; the agent changes the same sticky and adds two more before it is saved.
+      await p.guest(`${ED}.doc.apply([{ op: 'set', id: 'st_pair', props: { text: 'Pairing on every hard bug' } }], 'Edit text'); return true`);
+      const file = await fileBoard(p, slug);
+      const ideas = file.pages.find((pg) => pg.id === 'p_ideas');
+      ideas.items.find((i) => i.id === 'st_pair').text = 'Pairing, twice a week';
+      ideas.items.push({ id: 'st_agent1', type: 'sticky', x: 80, y: 420, w: 200, h: 200, text: 'Agent: retro actions', color: 'purple' });
+      ideas.items.push({ id: 'st_agent2', type: 'sticky', x: 320, y: 420, w: 200, h: 200, text: 'Agent: owners', color: 'purple' });
+      await p.host(`${ITEM}.agentWrite(${JSON.stringify(slug)}, ${JSON.stringify(JSON.stringify(file, null, 2))}); true`);
+      await p.waitFor('return [...doc.querySelectorAll(".dc-wb-notice")].some((n) => /agent/i.test(n.textContent))', 'the agent notice', 15000);
+      await sleep(400);
+      check(same(await boxOf(p), boxBefore), `${tag}: the notice slides in without moving the board`);
+      check(same(await p.guest(`return ${ED}.view.camera()`), camBefore), `${tag}: the board's camera stays where it was`);
+      check(await p.guest(`return ${ED}.view.page().items.some((i) => i.id === 'st_agent1')`), `${tag}: the agent's new stickies are on the board`);
+      await p.shot(`${tag}-01-notice`);
+      const clashes = await p.guest('return [...doc.querySelectorAll(".dc-wb-clash")].length');
+      if (clashes === 0) await p.guest('doc.querySelector(".dc-wb-clash-toggle")?.click(); return true');
+      await sleep(200);
+      // Use mine on the clash puts the user's text back.
+      const useMine = await p.guest('const b = [...doc.querySelectorAll(".dc-wb-notice button")].find((n) => /use mine/i.test(n.textContent)); if (b) b.click(); return !!b');
+      check(useMine, `${tag}: the clash offers Use mine`);
+      await sleep(300);
+      check(await p.guest(`const t = ${ED}.view.item('st_pair')?.text; return JSON.stringify(t).includes('every hard bug')`), `${tag}: Use mine puts the user's text back`);
+      await savedAll(p, `${tag}: Use mine`);
+      check(JSON.stringify((await fileItem(p, slug, 'p_ideas', 'st_pair'))?.text).includes('every hard bug'), `${tag}: Use mine is saved`);
+      // Undo the agent's change, one item of it.
+      const noticeId = await p.guest(`return ${ED}.doc.state().notices.find((n) => n.kind === 'agent-change')?.id ?? null`);
+      check(noticeId !== null, `${tag}: the agent's notice is still up after Use mine`);
+      if (noticeId !== null) {
+        const outcome = await p.guest(`return ${ED}.doc.undoAgentChange(${JSON.stringify(noticeId)}, ['st_agent2'])`);
+        check(outcome.ok === true, `${tag}: undo of one item of the agent's change is taken`);
+        await sleep(200);
+        check(await p.guest(`return !${ED}.view.page().items.some((i) => i.id === 'st_agent2') && ${ED}.view.page().items.some((i) => i.id === 'st_agent1')`), `${tag}: only that item's change is taken back`);
+      }
+      // The notice's own Undo takes back the rest.
+      const undoBtn = await p.guest('const b = [...doc.querySelectorAll(".dc-wb-notice button")].find((n) => n.textContent.trim() === "Undo"); if (b) b.click(); return !!b');
+      check(undoBtn, `${tag}: the notice offers Undo`);
+      await sleep(300);
+      check(await p.guest(`return !${ED}.view.page().items.some((i) => i.id === 'st_agent1')`), `${tag}: Undo takes the agent's change back item by item`);
+      await savedAll(p, `${tag}: undo agent change`);
+      await p.shot(`${tag}-02-undone`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ save
+    if (part('save')) {
+      const tag = `page-1400-${theme}-wb-editor-save`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'sprint-retro');
+      await p.route('POST /whiteboards/:slug/board/patch', { status: 500, body: { error: 'internal', message: 'The disk is full.' } });
+      await p.guest(`${ED}.doc.apply([{ op: 'set', id: 'st_docs', props: { color: 'orange' } }], 'Change colour'); return true`);
+      await p.waitFor('return doc.querySelector(".dc-wb-save")?.dataset.state === "failed"', 'the failed save', 15000);
+      check(await p.guest('return [...doc.querySelectorAll(".dc-wb-notice")].some((n) => /save|saved/i.test(n.textContent))'), `${tag}: a failed save says so`);
+      check(await p.guest(`return ${ED}.view.item('st_docs')?.color === 'orange'`), `${tag}: the edit stays on the board`);
+      check((await fileItem(p, 'sprint-retro', 'p_ideas', 'st_docs'))?.color === 'blue', `${tag}: and is not in the file yet`);
+      await p.shot(`${tag}-01-failed`);
+      await p.route('POST /whiteboards/:slug/board/patch', null);
+      const retry = await p.guest('const b = [...doc.querySelectorAll(".dc-wb-notice button, .dc-wb-save")].find((n) => /try again/i.test(n.textContent) || /try again/i.test(n.getAttribute("aria-label") ?? "")); if (b) b.click(); return !!b');
+      check(retry, `${tag}: Try again is offered`);
+      await savedAll(p, `${tag}: Try again`);
+      check((await fileItem(p, 'sprint-retro', 'p_ideas', 'st_docs'))?.color === 'orange', `${tag}: Try again saves the edit`);
+      await p.shot(`${tag}-02-saved`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ ask
+    if (part('ask')) {
+      const tag = `page-1400-${theme}-wb-editor-ask`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'sprint-retro');
+      await p.guest(`${ED}.view.setSelection(['st_ship', 'st_pair', 'sh_next']); return true`);
+      await sleep(150);
+      const chip = await p.guest('return doc.querySelector(".dc-ask-chip:not([hidden])")?.textContent ?? null');
+      check(chip?.includes('2 sticky notes') && chip.includes('1 shape') && chip.includes('Ideas'), `${tag}: the chip names the selection and the page (${chip})`);
+      await p.click('.dc-wb-ask');
+      check(await p.guest('return doc.activeElement?.classList.contains("dc-ask-input")'), `${tag}: Ask the agent in the toolbar moves to the message box`);
+      await typeText(p, 'Group these into themes');
+      await p.shot(`${tag}-01-typed`);
+      await p.click('.dc-ask button', { text: 'Send' });
+      await checkSoon(async () => (await p.host(`JSON.stringify(${ITEM}.lastPrompt())`)) !== 'null', `${tag}: the ask reaches the service`);
+      const prompt = JSON.parse(await p.host(`JSON.stringify(${ITEM}.lastPrompt())`));
+      check(prompt.purpose === 'ask' && prompt.text === 'Group these into themes' && prompt.board?.page === 'p_ideas' && same([...prompt.board.ids].sort(), ['sh_next', 'st_pair', 'st_ship']), `${tag}: the prompt carries the page and the ids (${JSON.stringify(prompt.board)})`);
+      await checkSoon(() => p.guest('return /chat/i.test(doc.querySelector(".dc-ask-status")?.textContent ?? "")'), `${tag}: the bar says where the message went`);
+      // Nothing selected: the part of the page on show goes with it.
+      await p.guest(`${ED}.view.setSelection([]); return true`);
+      await typeText(p, '');
+      await p.type('.dc-ask-input', 'What is missing here?');
+      await p.click('.dc-ask button', { text: 'Send' });
+      await checkSoon(async () => JSON.parse(await p.host(`JSON.stringify(${ITEM}.lastPrompt())`)).text === 'What is missing here?', `${tag}: the second ask reaches the service`);
+      const second = JSON.parse(await p.host(`JSON.stringify(${ITEM}.lastPrompt())`));
+      check(second.board?.ids.length === 0 && second.board?.area?.w > 0, `${tag}: with nothing selected the area on show goes with the ask (${JSON.stringify(second.board?.area)})`);
+      await p.shot(`${tag}-02-sent`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ versions
+    if (part('versions')) {
+      const tag = `page-1400-${theme}-wb-editor-versions`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'sprint-retro');
+      await p.guest(`${ED}.doc.apply([{ op: 'set', id: 'st_ship', props: { text: 'Changed after v1' } }], 'Edit text'); return true`);
+      await savedAll(p, `${tag}: the edit`);
+      await p.click('.dc-wb-bar button', { text: 'Versions' });
+      await p.waitFor('return !!doc.querySelector(".dc-version [data-restore]")', 'the versions list');
+      check(await p.guest('return ![...doc.querySelectorAll(".dc-version button")].some((b) => /^(View|Compare)$/.test(b.textContent.trim()))'), `${tag}: a board's versions offer Restore, not View or Compare`);
+      await p.shot(`${tag}-01-drawer`);
+      await p.click('.dc-version [data-restore]');
+      await checkSoon(() => p.guest(`return JSON.stringify(${ED}.view.item('st_ship')?.text ?? '').includes('Shipped the pricing page')`), `${tag}: Restore brings v1 back on the board`);
+      await sleep(400);
+      check(await p.guest(`return !${ED}.doc.state().notices.some((n) => n.kind === 'agent-change')`), `${tag}: a restore raises no agent notice`);
+      check(await p.guest('return !!doc.querySelector(".dc-restore-notice")'), `${tag}: the restore notice offers Undo`);
+      await p.shot(`${tag}-02-restored`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ rail
+    if (part('rail')) {
+      for (const width of [320, 480]) {
+        const tag = `rail-${width}-${theme}-wb-editor`;
+        console.log(tag);
+        const p = await open('panel', width, 780, theme, tag);
+        await openBoard(p, 'sprint-retro');
+        await p.guest(`${ED}.view.fit('page'); return true`);
+        await sleep(300);
+        await p.shot(`${tag}-01-board`);
+        check(same(await p.guest('return [...doc.querySelectorAll(".dc-wb-toolbar [data-tool]")].map((b) => b.dataset.tool)'), ['select', 'hand']), `${tag}: the rail's board keeps Select and Hand only`);
+        check(await p.guest('return !doc.querySelector(".dc-wb-tab-add")'), `${tag}: no Add page in the rail`);
+        check(await p.guest('return doc.querySelector(".dc-wb-open")?.hidden === false'), `${tag}: Open full screen is there`);
+        check(await p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1'), `${tag}: nothing scrolls sideways`);
+        const before = await p.host(`JSON.stringify(${ITEM}.board('sprint-retro'))`);
+        const from = await at(p, 'st_pair');
+        await drag(p, from, { x: from.x + 40, y: from.y + 40 });
+        await letter(p, 's');
+        await p.key('Delete', { focus: '.dc-wb-surface' });
+        await sleep(600);
+        check((await p.host(`JSON.stringify(${ITEM}.board('sprint-retro'))`)) === before && (await p.host(`${ITEM}.patches()`)) === 0, `${tag}: a drag, a tool letter and Delete change nothing`);
+        await p.click('.dc-wb-open');
+        await sleep(200);
+        check(await p.host('[...document.querySelectorAll("#toasts .toast")].some((t) => /full screen/.test(t.textContent))'), `${tag}: Open full screen says how to get there`);
+        await p.shot(`${tag}-02-open-full-screen`);
+        await p.close();
+      }
+    }
+
+    // ------------------------------------------------------------ phone
+    if (part('phone')) {
+      const tag = `phone-390-${theme}-wb-editor`;
+      console.log(tag);
+      const p = await open('panel', PHONE.width, PHONE.height, theme, tag, { device: PHONE.device });
+      await openBoard(p, 'sprint-retro');
+      await p.guest(`${ED}.view.fit('page'); return true`);
+      await sleep(300);
+      await p.shot(`${tag}-01-board`);
+      const tools = await p.guest('return [...doc.querySelectorAll(".dc-wb-toolbar [data-tool]")].map((b) => b.dataset.tool)');
+      check(!tools.includes('comment') && !tools.includes('connector') && tools.includes('sticky'), `${tag}: the phone's touch subset (${tools.join(', ')})`);
+      const small = await p.guest(`const out = []; for (const b of doc.querySelectorAll('.dc-wb-chrome button')) { const r = b.getBoundingClientRect(); if (r.width === 0 || r.height === 0) continue; if (Math.min(r.width, r.height) < 44) out.push((b.getAttribute('aria-label') || b.textContent.trim()) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height)); } return out`);
+      check(small.length === 0, `${tag}: every board control is at least 44 px (${small.join(', ')})`);
+      check(await p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1'), `${tag}: nothing scrolls sideways`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ library
+    if (part('library')) {
+      const tag = `page-1400-${theme}-wb-editor-library`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await checkSoon(() => p.guest('return doc.querySelector(".dc-card[data-slug=\\"sprint-retro\\"] [data-picture]")?.dataset.picture === "ready"'), `${tag}: the board's tile shows its picture`);
+      check(await p.guest('return doc.querySelector(".dc-card[data-slug=\\"unwritten-board\\"] [data-picture]") === null'), `${tag}: a board not written yet keeps its mark`);
+      await p.shot(`${tag}-01-tiles`);
+      await p.click('.dc-view-toggle button, [role=radio]', { text: 'List' }).catch(() => undefined);
+      await checkSoon(() => p.guest('return doc.querySelector(".dc-list-row[data-slug=\\"sprint-retro\\"] [data-picture]")?.dataset.picture === "ready"'), `${tag}: the board's list row shows its picture`);
+      await p.shot(`${tag}-02-list`);
+      await p.close();
+      for (const width of [320, 480]) {
+        const rtag = `rail-${width}-${theme}-wb-editor-library`;
+        const r = await open('panel', width, 780, theme, rtag);
+        await checkSoon(() => r.guest('return doc.querySelector(".dc-row[data-slug=\\"sprint-retro\\"] [data-picture]")?.dataset.picture === "ready"'), `${rtag}: the rail row shows the board's picture`);
+        await r.shot(`${rtag}-01-rows`);
+        await r.close();
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ perf
+  if (part('perf')) {
+    const tag = 'page-1400-dark-wb-editor-perf';
+    console.log(tag);
+    const p = await open('page', 1400, 900, 'dark', tag);
+    await openBoard(p, 'reference-board');
+    await p.guest(`${ED}.view.setCamera({ x: 40, y: 20, scale: 0.155 }); return true`);
+    await p.waitFor(`const s = ${ED}.view.stats(); const a = s.tiles.drawn; return new Promise((r) => setTimeout(() => r(${ED}.view.stats().tiles.drawn === a ? true : null), 250))`, 'tiles to settle', 30000);
+    const visible = await p.guest(`return ${ED}.view.stats().visible`);
+    console.log(`  items in view: ${visible}`);
+    await p.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    const gesture = (kind, ms) =>
+      p.guest(`
+        const v = ${ED}.view;
+        const el = v.element;
+        const r = el.getBoundingClientRect();
+        const statsFrom = v.stats().frameTotal;
+        const gaps = [];
+        let last = 0;
+        const start = performance.now();
+        let i = 0;
+        return new Promise((resolve) => {
+          const step = (t) => {
+            if (last) gaps.push(t - last);
+            last = t;
+            i += 1;
+            const phase = Math.sin(i / 20);
+            const ev = ${JSON.stringify(kind)} === 'pan'
+              ? new WheelEvent('wheel', { deltaX: 14 * phase, deltaY: 9 * Math.cos(i / 30), clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true })
+              : new WheelEvent('wheel', { deltaY: 6 * phase, ctrlKey: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true });
+            el.dispatchEvent(ev);
+            if (performance.now() - start < ${ms}) requestAnimationFrame(step);
+            else setTimeout(() => {
+              const s = v.stats();
+              resolve({ gaps, work: s.frames.slice(-Math.max(1, Math.min(s.frames.length, s.frameTotal - statsFrom))), visible: s.visible });
+            }, 400);
+          };
+          requestAnimationFrame(step);
+        });`);
+    for (const [name, kind] of [['pan', 'pan'], ['zoom', 'zoom']]) {
+      const r = await gesture(kind, 4000);
+      const gapP95 = p95(r.gaps);
+      const workP95 = p95(r.work);
+      console.log(`  ${name} at CPU x4 (whole editor: chrome, a11y tree, pins): ${r.gaps.length} frames, frame interval p95 ${round(gapP95)} ms, draw work p95 ${round(workP95)} ms (max ${round(Math.max(...r.work, 0))}), in view ${r.visible}`);
+      check(gapP95 <= 20, `${tag}: ${name} frame p95 ${round(gapP95)} ms <= 20 at CPU x4`);
+    }
+    await p.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    await p.shot(`${tag}-01`);
+    await p.close();
+  }
+
+  // ------------------------------------------------------------ leak
+  if (part('leak')) {
+    const tag = 'page-1400-dark-wb-editor-leak';
+    console.log(tag);
+    const p = await open('page', 1400, 900, 'dark', tag);
+    // Count what stays: listeners on the window, the document and nodes still in it; frame requests; live timers and observers.
+    await p.guest(`
+      const listeners = new Map();
+      const ids = new WeakMap();
+      let nextId = 0;
+      const idOf = (fn) => { if (!ids.has(fn)) ids.set(fn, ++nextId); return ids.get(fn); };
+      const keyOf = (type, fn, opts) => type + ':' + idOf(fn) + ':' + (typeof opts === 'boolean' ? opts : !!opts?.capture);
+      // guest() runs in the host page: patch the frame's own prototypes, not the host's.
+      const proto = win.EventTarget.prototype;
+      const add = proto.addEventListener;
+      const remove = proto.removeEventListener;
+      proto.addEventListener = function (type, fn, opts) { if (fn) { if (!listeners.has(this)) listeners.set(this, new Set()); listeners.get(this).add(keyOf(type, fn, opts)); } return add.call(this, type, fn, opts); };
+      proto.removeEventListener = function (type, fn, opts) { if (fn) listeners.get(this)?.delete(keyOf(type, fn, opts)); return remove.call(this, type, fn, opts); };
+      let frames = 0;
+      const raf = win.requestAnimationFrame.bind(win);
+      win.requestAnimationFrame = (cb) => { frames += 1; return raf(cb); };
+      const timers = new Set();
+      const st = win.setTimeout.bind(win); const ct = win.clearTimeout.bind(win);
+      const si = win.setInterval.bind(win); const ci = win.clearInterval.bind(win);
+      win.setTimeout = (fn, ms, ...a) => { const id = st((...b) => { timers.delete(id); fn(...b); }, ms, ...a); timers.add(id); return id; };
+      win.clearTimeout = (id) => { timers.delete(id); ct(id); };
+      const intervals = new Set();
+      win.setInterval = (fn, ms, ...a) => { const id = si(fn, ms, ...a); intervals.add(id); return id; };
+      win.clearInterval = (id) => { intervals.delete(id); ci(id); };
+      let observers = 0;
+      for (const name of ['ResizeObserver', 'IntersectionObserver', 'MutationObserver']) {
+        const Base = win[name];
+        win[name] = class extends Base { constructor(cb) { super(cb); this.__on = false; } observe(...a) { if (!this.__on) { this.__on = true; observers += 1; } return super.observe(...a); } disconnect() { if (this.__on) { this.__on = false; observers -= 1; } return super.disconnect(); } };
+      }
+      win.__leak = () => {
+        let live = 0;
+        for (const [target, set] of listeners) if (target === win || target === doc || (target instanceof win.Node && target.isConnected)) live += set.size;
+        return { listeners: live, timers: timers.size, intervals: intervals.size, observers, frames };
+      };
+      return true`);
+    let openCount = 0;
+    const cycle = async () => {
+      await openBoard(p, 'sprint-retro');
+      openCount = Math.max(openCount, (await p.guest('return win.__leak()')).listeners);
+      await p.guest(`${ED}.view.setSelection(['st_ship']); ${ED}.view.zoomBy(1.2); return true`);
+      await letter(p, 's');
+      await clickPt(p, await worldToPage(p, 300, 760));
+      await typeText(p, 'Leak check');
+      await closeEditor(p);
+      await savedAll(p, `${tag}: the cycle's edit`);
+      await back(p);
+      await sleep(1500);
+      return p.guest('return win.__leak()');
+    };
+    const first = await cycle();
+    const second = await cycle();
+    const third = await cycle();
+    const quiet = await p.guest('const a = win.__leak().frames; return new Promise((r) => setTimeout(() => r(win.__leak().frames - a), 1000))');
+    console.log(`  after leaving: ${JSON.stringify(first)} then ${JSON.stringify(second)} then ${JSON.stringify(third)}; frame requests in the next second: ${quiet}`);
+    console.log(`  listeners while the board is open: ${openCount}`);
+    check(openCount > 20, `${tag}: the counter sees the open editor's listeners (${openCount})`);
+    check(third.listeners === second.listeners, `${tag}: opening and leaving again leaves no listener behind (${second.listeners} then ${third.listeners})`);
+    check(third.observers === second.observers, `${tag}: no observer stays on (${second.observers} then ${third.observers})`);
+    check(third.intervals === second.intervals && third.timers <= second.timers + 1, `${tag}: no timer keeps running (${second.timers}/${second.intervals} then ${third.timers}/${third.intervals})`);
+    check(quiet === 0, `${tag}: no frame loop runs after leaving (${quiet} requests in a second)`);
+    await p.close();
+  }
+};

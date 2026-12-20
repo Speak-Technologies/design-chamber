@@ -51,7 +51,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, root }) =>
   const EXPECT = {
     'rail-320': ['select', 'sticky', 'more'],
     'rail-480': ['select', 'hand', 'sticky', 'text', 'shape', 'connector', 'more'],
-    'page-1400': ['select', 'hand', 'text', 'sticky', 'section', 'shape', 'connector', 'comment'],
+    'page-1400': ['select', 'hand', 'text', 'sticky', 'section', 'shape', 'connector', 'mindmap', 'comment'],
   };
 
   for (const size of sizes) {
