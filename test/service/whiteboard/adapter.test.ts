@@ -166,6 +166,7 @@ describe('whiteboard render: the trusted document', () => {
 
   test('the gate refuses a document with a tag, handler or link our writer never makes', async () => {
     const svg = (inner: string): string => `<!doctype html><html><head><meta charset="utf-8"><style>svg{display:block}</style></head><body><svg>${inner}</svg></body></html>`;
+    assert.doesNotThrow(() => assertTrustedBoardDocument(svg("<image href='data:image/png;base64,AAAA'/><text>once = upon, href = here</text>")));
     assert.doesNotThrow(() => assertTrustedBoardDocument(svg('<g><rect x="0" y="0" width="1" height="1"/><text>a &lt;script&gt; b</text><image href="data:image/png;base64,AAAA"/></g>')));
     for (const inner of [
       '<script>alert(1)</script>',
@@ -179,6 +180,13 @@ describe('whiteboard render: the trusted document', () => {
       '<image xlink:href="file:///etc/passwd"/>',
       '<image href="//evil.example/x.png"/>',
       '<use href="#x"/>',
+      "<rect onload='alert(1)'/>",
+      '<rect onload=alert(1) />',
+      '<rect\nonclick = alert(1)/>',
+      "<image href='https://evil.example/x.png'/>",
+      '<image href=https://evil.example/x.png />',
+      '<image xlink:href = //evil.example/x.png>',
+      "<image href='javascript:alert(1)'/>",
       '<animate attributeName="href"/>',
     ]) {
       assert.throws(() => assertTrustedBoardDocument(svg(inner)), { message: UNTRUSTED_DOCUMENT_MESSAGE }, inner);

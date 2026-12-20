@@ -7,7 +7,7 @@
 // after the replace; drop the base-hash check; write through a link; drop `writer` from the event.
 
 import assert from 'node:assert/strict';
-import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 
@@ -18,6 +18,8 @@ import { replaceFileIfHashUnchanged } from '../../../src/service/paths.ts';
 import { ensureArtifactVersions } from '../../../src/service/versions.ts';
 import {
   BOARD_BUSY_MESSAGE,
+  BOARD_DISK_FULL_MESSAGE,
+  BOARD_NOT_WRITABLE_MESSAGE,
   BOARD_LINK_MESSAGE,
   BOARD_NEWER_MESSAGE,
   BOARD_SAVE_REFUSED_MESSAGE,
@@ -304,6 +306,37 @@ describe('board patch: files it must never write over', () => {
     assert.equal(after.pages[0]?.futurePage, 'kept');
     assert.deepEqual(after.pages[0]?.items[0], { ...board.pages[0]?.items[0], text: 'Changed' });
     assert.deepEqual(after.pages[0]?.items[1], board.pages[0]?.items[1]);
+  });
+});
+
+describe('board patch: the disk says no', () => {
+  test('a full disk while the version is taken answers 422 "The disk is full.", writes nothing and raises no event', async (t) => {
+    const rig = await setup(t);
+    const real = ensureArtifactVersions(rig.ctx);
+    for (const [code, message] of [['ENOSPC', BOARD_DISK_FULL_MESSAGE], ['EDQUOT', BOARD_DISK_FULL_MESSAGE], ['EROFS', BOARD_NOT_WRITABLE_MESSAGE]] as const) {
+      const versions = { ...real, userEdit: () => Promise.reject(Object.assign(new Error(`${code}: the snapshot failed`), { code })) } as typeof real;
+      const error = await refusal(storeOf(rig, { versions }).patch(target(rig), { base: BASE, writer: WRITER, seq: 1, ops: [setText('st_1', 'New')] }));
+      assert.equal(error.status, 422, code);
+      assert.equal(error.code, 'invalid', code);
+      assert.equal(error.message, message, code);
+    }
+    assert.equal((await rig.bytes()).toString('utf8'), BOARD_TEXT);
+    assert.deepEqual(rig.events.filter((event) => event.origin === 'user'), []);
+    // A refusal of the service's own (an ApiError) passes through as it is.
+    const versions = { ...real, userEdit: () => Promise.reject(new ApiError('conflict', 'Busy.')) } as typeof real;
+    assert.equal((await refusal(storeOf(rig, { versions }).patch(target(rig), { base: BASE, writer: WRITER, seq: 2, ops: [setText('st_1', 'New')] }))).message, 'Busy.');
+  });
+
+  test('a board folder that can\'t be written answers 422 with its sentence and the file is unchanged', async (t) => {
+    if (process.platform === 'win32' || process.getuid?.() === 0) return t.skip('folder modes do not refuse writes here');
+    const rig = await setup(t);
+    await chmod(rig.dir, 0o555);
+    // Put back before the test ends: the scratch root is removed by an earlier-registered hook.
+    const error = await refusal(storeOf(rig).patch(target(rig), { base: BASE, writer: WRITER, seq: 1, ops: [setText('st_1', 'New')] })).finally(() => chmod(rig.dir, 0o755));
+    assert.equal(error.status, 422);
+    assert.equal(error.message, BOARD_NOT_WRITABLE_MESSAGE);
+    assert.equal((await rig.bytes()).toString('utf8'), BOARD_TEXT);
+    assert.deepEqual(rig.events.filter((event) => event.origin === 'user'), []);
   });
 });
 

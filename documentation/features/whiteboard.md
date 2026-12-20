@@ -22,7 +22,7 @@ screen itself is in [pages/whiteboard.md](../pages/whiteboard.md).
 | Agent embeds | Not built yet (W8) |
 
 Every route checks the access token, then that the folder is a whiteboard. A page, a canvas or an
-item of another type answers "That is not a whiteboard." even if it has a `board.json` inside.
+item of another type answers "That item isn't a whiteboard." even if it has a `board.json` inside.
 
 ## Rules it enforces
 - **5 MB** is the most a `board.json` can be. The size is checked before the file is parsed, on

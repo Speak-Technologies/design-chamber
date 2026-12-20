@@ -14,24 +14,33 @@ import type { WhiteboardCheck } from './check.ts';
 
 /** Elements our writer and page document use; any other tag in the document is refused. */
 const ALLOWED_TAGS: ReadonlySet<string> = new Set(['!doctype', 'html', 'head', 'meta', 'title', 'link', 'style', 'body', 'svg', 'g', 'rect', 'ellipse', 'path', 'text', 'image', 'tspan']);
-const TAG = /<\s*\/?\s*([!A-Za-z][A-Za-z0-9:-]*)/g;
-/** A link, source or handler attribute. Text and attribute values never hold a raw double quote (they are escaped), so this only meets real attributes. */
-const URL_ATTRIBUTE = /\s(?:xlink:href|href|src|action|formaction|data|poster)\s*=\s*"([^"]*)"/gi;
-const HANDLER_ATTRIBUTE = /\son[a-z]+\s*=\s*"/i;
+/**
+ * One tag, up to its first `>`. Our writer escapes `>` and both quotes inside attribute values, so in a document of
+ * ours that is the whole tag; a tag whose quotes do not pair up (a `>` inside a value) is refused outright, so nothing
+ * can hide an attribute behind one.
+ */
+const TAG = /<\s*\/?\s*([!A-Za-z][A-Za-z0-9:-]*)([^>]*)>?/g;
+/** An `on...` handler, however it is quoted or spaced. Only ever tested inside a tag, never on text. */
+const HANDLER_ATTRIBUTE = /(?:^|[\s"'/])on[a-z]+\s*=/i;
+/** A link or source attribute with its value: double-quoted, single-quoted or bare. */
+const URL_ATTRIBUTE = /(?:^|[\s"'/])(?:xlink:href|href|src|action|formaction|data|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*))/gi;
 
 export const UNTRUSTED_DOCUMENT_MESSAGE = "The board picture held something Design Chamber doesn't draw, so it was not made.";
 
 /**
  * Refuses a board document that is not what our writer makes: a tag outside the fixed set (so no `script`, `iframe`,
- * `foreignObject`, `object`, `a`), an `on...` handler, or a link or source that is not a `data:` URL.
+ * `foreignObject`, `object`, `a`), an `on...` handler, or a link or source that is not a `data:` URL, whatever
+ * quoting the attribute uses (double, single or none).
  */
 export const assertTrustedBoardDocument = (html: string): void => {
   for (const match of html.matchAll(TAG)) {
     if (!ALLOWED_TAGS.has((match[1] ?? '').toLowerCase())) throw new Error(UNTRUSTED_DOCUMENT_MESSAGE);
-  }
-  if (HANDLER_ATTRIBUTE.test(html)) throw new Error(UNTRUSTED_DOCUMENT_MESSAGE);
-  for (const match of html.matchAll(URL_ATTRIBUTE)) {
-    if (!/^data:/i.test(match[1] ?? '')) throw new Error(UNTRUSTED_DOCUMENT_MESSAGE);
+    const attributes = match[2] ?? '';
+    if ((attributes.match(/"/g)?.length ?? 0) % 2 !== 0 || (attributes.replace(/"[^"]*"/g, '').match(/'/g)?.length ?? 0) % 2 !== 0) throw new Error(UNTRUSTED_DOCUMENT_MESSAGE);
+    if (HANDLER_ATTRIBUTE.test(attributes)) throw new Error(UNTRUSTED_DOCUMENT_MESSAGE);
+    for (const url of attributes.matchAll(URL_ATTRIBUTE)) {
+      if (!/^data:/i.test(url[1] ?? url[2] ?? url[3] ?? '')) throw new Error(UNTRUSTED_DOCUMENT_MESSAGE);
+    }
   }
 };
 

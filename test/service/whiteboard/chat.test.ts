@@ -5,7 +5,7 @@
 // clear the whole ledger whatever `upTo` says.
 
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
@@ -214,4 +214,18 @@ test('a design\'s prompt and chip are as they were', async (t) => {
   assert.equal(reply.status, 200, JSON.stringify(reply.json));
   assert.match((reply.json as unknown as PromptResponse).text, /^\[Design Chamber\] Resuming the page/);
   assert.ok(tmp.root.length > 0);
+});
+
+test('an ask with a selection while board.json is missing or broken says the file can\'t be read, not that the items are gone', async (t) => {
+  const { prompt, dir } = await setup(t);
+  for (const content of [BOARD.slice(0, 70), null]) {
+    if (content === null) await rm(path.join(dir, 'board.json'));
+    else await writeFile(path.join(dir, 'board.json'), content);
+    const reply = await prompt({ purpose: 'ask', text: 'Group these', board: { page: 'pg_1', ids: ['st_1', 'sec_1'] } });
+    assert.equal(reply.status, 200, JSON.stringify(reply.json));
+    const { text } = reply.json as unknown as PromptResponse;
+    assert.match(text, /The board file can't be read right now/);
+    assert.ok(!text.includes('any more'), text);
+    assert.ok(text.includes('Group these'));
+  }
 });

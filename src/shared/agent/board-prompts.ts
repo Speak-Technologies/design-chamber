@@ -10,6 +10,7 @@
 // First person, because the message is sent as the user's. Plain words, no em dashes.
 
 import { BOARD_FILE, BOARD_ID_PATTERN, HAND_EDIT_LINE_MAX, HAND_EDIT_QUOTE_MAX, HOST_TEXT_MAX, REVISION_TEXT_MAX } from '../limits.ts';
+import { stripDisplayControls } from '../display-text.ts';
 import type { HandEdit } from '../types.ts';
 import { clip, oneLine } from './context.ts';
 
@@ -23,7 +24,13 @@ export const BOARD_PROMPT_ITEMS_MAX = 20;
 /** Pictures named in a checks ask before "and N more" (§14.5). */
 export const BOARD_CHECK_PICTURES_MAX = 6;
 
-const safe = (text: string, max: number): string => clip(oneLine(text), max).replace(/"/g, "'");
+/** Zero-width characters `stripDisplayControls` leaves in (it keeps joiners for names and emoji in the UI); a message has no use for them. */
+const ZERO_WIDTH = /[\u200b-\u200d\u2060\ufeff]/g;
+/**
+ * Text from the board as a message carries it: one line, no display control (bidi marks and overrides, escape
+ * sequences) and no zero-width character that could hide or reorder what the agent reads, no double quote, clipped.
+ */
+const safe = (text: string, max: number): string => clip(oneLine(stripDisplayControls(text.replace(ZERO_WIDTH, '').replace(/\s+/g, ' '))), max).replace(/"/g, "'");
 const quoted = (text: string, max: number): string => `"${safe(text, max)}"`;
 /** An id as it is printed: a board id, or a fixed word for anything else (never free text). */
 const idOf = (id: string): string => (BOARD_ID_PATTERN.test(id) ? id : 'an item');
@@ -172,6 +179,10 @@ export type BoardAskInput = BoardRef & {
   /** Ids the ask named that are not on that board page any more. */
   missing: number;
   area: BoardPromptRect | null;
+  /** board.json is missing or can't be read right now: nothing can be quoted, and nothing is said to be gone. */
+  unreadable?: boolean;
+  /** With `unreadable`: what the user had picked. Default `items`. */
+  selection?: 'items' | 'area' | 'none';
   /** Default `HOST_TEXT_MAX`. */
   maxChars?: number;
 };
@@ -187,6 +198,17 @@ export class BoardAskTooLongError extends Error {
 }
 
 const askAt = (input: BoardAskInput, quoteMax: number | null): string => {
+  if (input.unreadable === true) {
+    const picked = input.selection ?? 'items';
+    const cant = "The board file can't be read right now";
+    return [
+      `[Design Chamber] Request about the whiteboard "${titleOf(input.title)}". Folder: ${input.folder}. Board file: ${fileOf(input.folder)}`,
+      `About ${picked === 'items' ? 'the items I picked on the board' : picked === 'area' ? 'an area of the board' : 'the board'}. ${cant}${picked === 'items' ? ", so I can't quote them" : ''}. Read ${BOARD_FILE} and fix it first if it is broken.`,
+      ...(input.area === null ? [] : [`   area, in board units: ${rectWords(input.area)}`]),
+      input.text,
+      FOOTER(input),
+    ].join('\n');
+  }
   const where = input.page === null ? 'a board page that is not in the file any more' : `the board page ${quoted(input.page.title, HAND_EDIT_QUOTE_MAX)} (${idOf(input.page.id)})`;
   const about =
     input.items.length > 0

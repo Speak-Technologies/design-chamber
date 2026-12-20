@@ -185,6 +185,9 @@ export const boardPrompt = async (ctx: ServiceContext, item: KnownItem, body: un
       items: picked.items,
       missing: picked.missing,
       area: input.target?.area ?? null,
+      // A missing or broken board.json: say so, never that the user's items are gone.
+      unreadable: board === null,
+      selection: input.target === null ? ('none' as const) : input.target.ids.length > 0 ? ('items' as const) : input.target.area !== null ? ('area' as const) : ('none' as const),
     };
     // The user's words are never cut: the block shrinks, then goes, before the message is refused.
     for (const block of [hand.full, hand.compact, null]) {

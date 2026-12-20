@@ -482,6 +482,10 @@ export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
         }
         return { response: { plan }, written: [[BOARD_FILE, plan.bytes]] };
       },
+    }).catch((error: unknown) => {
+      // The "Before your edits" version is a write too: a full disk or a folder that can't be written says so in
+      // its own sentence (422), never as an unexpected problem. A refusal of the service's own passes as it is.
+      throw error instanceof ApiError ? error : writeFailure(error);
     });
     const { plan } = result.response;
     const version: VersionEntry | null = result.version;

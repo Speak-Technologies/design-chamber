@@ -215,3 +215,22 @@ test('the resume message, the chip text and the checks pictures line', () => {
   // No em dash in anything a message says.
   for (const text of [buildBoardContinueText({ ...ref, openComments: 1 }), buildBoardChipText(ref), BOARD_CHANGES_HEADER]) assert.ok(!text.includes('—'));
 });
+
+test('display controls from the board never reach a message: bidi marks, isolates, zero-width characters and ESC are removed', () => {
+  const dirty = 'Ide\u202eas\u2066 \u200bnow\ufeff\u001b[31m';
+  const clean = 'Ideas now[31m';
+  const asked = buildBoardAskText(ask({ title: dirty, page: { id: 'pg_1', title: dirty }, items: [{ id: 'st_1', type: 'sticky', text: dirty }] })).text;
+  const lines = buildBoardCommentLines(comment({ page: { id: 'pg_1', title: dirty }, items: [{ id: 'st_1', type: 'sticky', text: dirty }] }), 1).join('\n');
+  const changes = boardChangesLine(entry({ pageTitle: dirty, added: [{ id: 'st_1', type: 'sticky', text: dirty }], pages: { added: [dirty], renamed: [], deleted: [] } }), 80, 1000);
+  for (const text of [asked, lines, changes, buildBoardChipText({ title: dirty, folder: '/d', slug: 'q4' }), buildBoardContinueText({ title: dirty, folder: '/d', slug: 'q4', openComments: 0 })]) {
+    assert.ok(!/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/.test(text), JSON.stringify(text));
+    assert.ok(text.includes(clean), JSON.stringify(text));
+  }
+});
+
+test('an ask while the board file can\'t be read says so, and never that the items are gone', () => {
+  const text = buildBoardAskText(ask({ page: null, items: [], missing: 0, unreadable: true })).text;
+  assert.equal(text.split('\n')[1], "About the items I picked on the board. The board file can't be read right now, so I can't quote them. Read board.json and fix it first if it is broken.");
+  assert.ok(!text.includes('any more'));
+  assert.match(buildBoardAskText(ask({ page: null, items: [], unreadable: true, selection: 'none' })).text, /\nAbout the board\. The board file can't be read right now\./);
+});

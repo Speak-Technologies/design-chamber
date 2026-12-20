@@ -98,3 +98,11 @@ test('dc read of a whiteboard with no board, a half-written one or a linked one 
   assert.equal(answer?.board?.state, 'unreadable');
   assert.ok(!JSON.stringify(answer).includes('Went well'), 'the linked file was never read');
 });
+
+test('dc read strips display controls from titles and comment words', async (t) => {
+  const dirty = BOARD.replace('Went well', 'Went\\u202e well\\u2066\\u200b\\ufeff\\u001b[31m');
+  const rig = await setupBoard(t, { board: dirty });
+  const text = formatItemText((await readOf(rig)) ?? assert.fail('no item'), 'whiteboard');
+  assert.match(text, /section sec_a "Went well\[31m": 2 items/);
+  assert.ok(!/[\u001b\u200b\u202e\u2066\ufeff]/.test(text));
+});
