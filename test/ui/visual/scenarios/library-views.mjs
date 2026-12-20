@@ -58,7 +58,7 @@ const pageViews = async (h, theme) => {
   h.check(await p.guest('return doc.querySelector(".dc-view-toggle-btn[aria-label=\\"View as list\\"]")?.getAttribute("aria-pressed") === "true" && !doc.querySelector(".dc-grid").offsetParent'), `${tag}: the stored view opens as List`);
   h.check(await p.guest('return !!doc.querySelector(".dc-list-head") && /Name/.test(doc.querySelector(".dc-list-head").textContent) && /Updated/.test(doc.querySelector(".dc-list-head").textContent)'), `${tag}: the list has its column head`);
   h.check((await firstTitle(p, 'page')) === 'Coffee subscription', `${tag}: Title sort orders A–Z (${await firstTitle(p, 'page')})`);
-  h.check(await p.guest('return doc.querySelector(".dc-page-count")?.textContent?.trim() === "6 designs and 5 systems"'), `${tag}: the header counts designs and systems (${await p.guest('return doc.querySelector(".dc-page-count")?.textContent?.trim()')})`);
+  h.check(await p.guest('return doc.querySelector(".dc-page-count")?.textContent?.trim() === "11 items: 6 designs, 5 systems"'), `${tag}: the header counts designs and systems (${await p.guest('return doc.querySelector(".dc-page-count")?.textContent?.trim()')})`);
   h.check(await noOverflow(p), `${tag}: no horizontal overflow in List view`);
   await p.shot(`${tag}-1-list`);
 
@@ -106,26 +106,26 @@ const pageViews = async (h, theme) => {
   await h.checkSoon(async () => (await rowCount(p)) === 6, `${tag}: Clear filters brings every design back`);
   h.check(await p.guest('return doc.querySelector(".dc-system-select button")?.getAttribute("aria-label") === "System: All systems"'), `${tag}: the select reads All systems again`);
 
-  // Search is session-only; the kind tab and the System filter are remembered per surface like the sort
-  // and the view (`list-tab:page`, `list-system:page`).
+  // Search is session-only; the Type and the System filter are remembered per surface like the sort
+  // and the view (`list-type:page`, `list-system:page`).
   await p.type('.dc-search input', 'zzz');
-  await p.click('.dc-tabs [role=tab]', { text: 'Pages' });
+  await pickOption(p, '.dc-type-select', 'Pages');
   await pickOption(p, '.dc-system-select', 'Tidepool');
-  h.check((await storageGet(p, 'list-tab:page')) === '"page"' && (await storageGet(p, 'list-system:page')) === '"system:tidepool"', `${tag}: the tab and the System filter are written to their own page keys`);
+  h.check((await storageGet(p, 'list-type:page')) === '"page"' && (await storageGet(p, 'list-system:page')) === '"system:tidepool"', `${tag}: the type and the System filter are written to their own page keys`);
   h.check((await storageGet(p, 'library-view:page')) === '"tiles"' && (await storageGet(p, 'list-sort:page')) === '"created"', `${tag}: the view and the sort are untouched`);
   await reload(p);
   await p.waitFor('return doc.querySelectorAll(".dc-card[data-slug], .dc-list-row[data-slug]").length >= 1', 'the library to list again');
   await p.settle(400);
-  h.check(await p.guest('return doc.querySelector(".dc-search input").value === "" && doc.querySelector(".dc-tabs [role=tab][aria-selected=true]")?.dataset.id === "page" && doc.querySelector(".dc-system-select button")?.getAttribute("aria-label") === "System: Tidepool"'), `${tag}: the tab and the System filter survive the reload; search does not`);
+  h.check(await p.guest('return doc.querySelector(".dc-search input").value === "" && doc.querySelector(".dc-type-select button")?.getAttribute("aria-label") === "Type: Pages" && doc.querySelector(".dc-system-select button")?.getAttribute("aria-label") === "System: Tidepool"'), `${tag}: the type and the System filter survive the reload; search does not`);
   h.check(await p.guest('return doc.querySelector(".dc-side-row[data-scope=\\"system:tidepool\\"]")?.getAttribute("data-selected") === "true"'), `${tag}: the sidebar's Design systems row for Tidepool is selected again`);
   h.check(await p.guest('return doc.querySelector(".dc-view-toggle-btn[aria-label=\\"View as tiles\\"]")?.getAttribute("aria-pressed") === "true"'), `${tag}: the view still survives the reload`);
-  await p.click('.dc-tabs [role=tab]', { text: 'All' });
+  await pickOption(p, '.dc-type-select', 'All types');
   await pickOption(p, '.dc-system-select', 'All systems');
   await h.listReady(p);
-  h.check((await storageGet(p, 'list-tab:page')) === '"all"' && (await storageGet(p, 'list-system:page')) === '"all"', `${tag}: choosing All and All systems writes them back`);
+  h.check((await storageGet(p, 'list-type:page')) === '"all"' && (await storageGet(p, 'list-system:page')) === '"all"', `${tag}: choosing All types and All systems writes them back`);
   h.check((await firstTitle(p, 'page')) === 'Onboarding flow', `${tag}: the sort still survives the reload`);
 
-  // Every active filter at once: folder scope, search, kind tab, system. The sentence names them
+  // Every active filter at once: folder scope, search, type, system. The sentence names them
   // all, the chips name them again, and Clear filters keeps the folder.
   await seedFolder(p);
   await linkWorld(p);
@@ -133,7 +133,7 @@ const pageViews = async (h, theme) => {
   await h.checkSoon(async () => (await rowCount(p)) === 1, `${tag}: the folder scope shows its one design`);
   h.check(await p.guest('return doc.querySelector(".dc-page-count")?.textContent?.trim() === "Q4 launch · 1 design"'), `${tag}: the scoped count line names the folder (the sidebar may be closed)`);
   await p.type('.dc-search input', 'hero');
-  await p.click('.dc-tabs [role=tab]', { text: 'Pages' });
+  await pickOption(p, '.dc-type-select', 'Pages');
   await pickOption(p, '.dc-system-select', 'Harbor');
   await h.checkSoon(async () => (await emptyTitle(p)) === 'No designs in Q4 launch match “hero” with the Harbor system.', `${tag}: the sentence names scope, search and system (${await emptyTitle(p)})`);
   h.check((await chipLabels(p)) === JSON.stringify(['Folder: Q4 launch', 'Search: hero', 'Pages', 'System: Harbor']), `${tag}: the chips name all four filters`);
@@ -145,7 +145,7 @@ const pageViews = async (h, theme) => {
   await h.checkSoon(async () => (await emptyTitle(p)) === 'No designs in Q4 launch with the Harbor system.', `${tag}: clearing the search chip keeps the other filters (${await emptyTitle(p)})`);
   await p.click('.oc-sdk-empty-action .oc-sdk-btn', { text: 'Clear filters' });
   await h.checkSoon(async () => (await rowCount(p)) === 1, `${tag}: Clear filters keeps the folder and shows its design`);
-  h.check(await p.guest('return doc.querySelector(".dc-side-row[data-selected=\\"true\\"] .dc-side-main")?.textContent?.includes("Q4 launch") === true && doc.querySelector(".dc-search input").value === "" && doc.querySelector(".dc-tabs [role=tab][aria-selected=true]")?.dataset.id === "all"'), `${tag}: the folder stays selected; search and tab are cleared`);
+  h.check(await p.guest('return doc.querySelector(".dc-side-row[data-selected=\\"true\\"] .dc-side-main")?.textContent?.includes("Q4 launch") === true && doc.querySelector(".dc-search input").value === "" && doc.querySelector(".dc-type-select button")?.getAttribute("aria-label") === "Type: All types"'), `${tag}: the folder stays selected; search and type are cleared`);
   await p.shot(`${tag}-6-cleared`);
   await p.close();
 };
@@ -201,7 +201,7 @@ const railViews = async (h, width, theme) => {
   await pickOption(p, '.dc-rail-show-select', 'Folder · Q4 launch');
   await h.checkSoon(async () => (await rowCount(p)) === 1, `${tag}: the Show select scopes to the folder`);
   await p.type('.dc-search input', 'hero');
-  await p.click('.dc-tabs [role=tab]', { text: 'Pages' });
+  await pickRail(p, '.dc-type-select', 'Pages');
   await pickRail(p, '.dc-system-select', 'Harbor');
   await h.checkSoon(async () => (await emptyTitle(p)) === 'No designs in Q4 launch match “hero” with the Harbor system.', `${tag}: the sentence names scope, search and system (${await emptyTitle(p)})`);
   h.check((await chipLabels(p)) === JSON.stringify(['Folder: Q4 launch', 'Search: hero', 'Pages', 'System: Harbor']), `${tag}: the chips name all four filters`);
@@ -210,13 +210,13 @@ const railViews = async (h, width, theme) => {
   await p.click('.oc-sdk-empty-action .oc-sdk-btn', { text: 'Clear filters' });
   await h.checkSoon(async () => (await rowCount(p)) === 1, `${tag}: Clear filters keeps the folder`);
   h.check(await p.guest('return doc.querySelector(".dc-rail-show-select button")?.getAttribute("aria-label") === "Show: Folder · Q4 launch"'), `${tag}: the Show select still reads the folder`);
-  // On the rail the System filter and the kind tab are remembered with the sort and the view; search is session-only.
+  // On the rail the System filter and the Type are remembered with the sort and the view; search is session-only.
   await p.type('.dc-search input', 'zzz');
-  await p.click('.dc-tabs [role=tab]', { text: 'Pages' });
+  await pickRail(p, '.dc-type-select', 'Pages');
   await pickRail(p, '.dc-system-select', 'Harbor');
   await reload(p);
   await p.settle(600);
-  h.check(await p.guest('return doc.querySelector(".dc-search input").value === "" && doc.querySelector(".dc-tabs [role=tab][aria-selected=true]")?.dataset.id === "page" && doc.querySelector(".dc-filters-btn")?.dataset.filtered === "true"'), `${tag}: search resets on reload; the Pages tab and the System filter stay, and the Filters dot says so`);
+  h.check(await p.guest('return doc.querySelector(".dc-search input").value === "" && doc.querySelector(".dc-type-select button")?.getAttribute("aria-label") === "Type: Pages" && doc.querySelector(".dc-filters-btn")?.dataset.filtered === "true"'), `${tag}: search resets on reload; the Pages type and the System filter stay, and the Filters dot says so`);
   // The seeded folder lives in the frame's fake and goes with the reload; the sort key is the host's and stays.
   h.check((await storageGet(p, 'list-sort:panel')) === '"updated"', `${tag}: the rail sort stays remembered across the reload`);
   await p.close();
@@ -235,7 +235,7 @@ const pageStates = async (h) => {
   h.check(await loading.guest('return doc.querySelector(".dc-library-scroll")?.getAttribute("aria-busy") === "true" && !!doc.querySelector(".dc-library-controls")'), `${loadingTag}: skeletons with aria-busy; the toolbar stays`);
   h.check(await loading.guest('return doc.querySelectorAll(".dc-side .dc-side-skeleton").length >= 2'), `${loadingTag}: the sidebar shows skeleton rows too, not a blank column`);
   await loading.shot(`${loadingTag}-1-skeletons`);
-  await h.checkSoon(() => loading.guest('return doc.querySelectorAll(".dc-card-skeleton").length === 0 && doc.querySelector(".oc-sdk-empty-title")?.textContent?.trim() === "No designs yet"'), `${loadingTag}: the skeletons resolve when the answer lands`, 10000);
+  await h.checkSoon(() => loading.guest('return doc.querySelectorAll(".dc-card-skeleton").length === 0 && doc.querySelector(".oc-sdk-empty-title")?.textContent?.trim() === "Nothing here yet"'), `${loadingTag}: the skeletons resolve when the answer lands`, 10000);
   await loading.close();
 
   // Couldn't load: the plain sentence, the way forward, Try again.
@@ -251,13 +251,13 @@ const pageStates = async (h) => {
   await h.checkSoon(() => error.guest('return doc.querySelectorAll(".dc-card[data-slug]").length >= 5 && !doc.querySelector(".dc-side .dc-side-note .dc-form-error") && doc.querySelectorAll(".dc-side .dc-side-row").length >= 2'), `${errorTag}: the sidebar's Try again loads the designs and the sidebar fills in`);
   await error.close();
 
-  // First run: no designs yet, with the way to make one.
+  // First run: nothing at all yet, with the "Make something new" tiles as the way to make one (Phase 4 V1).
   const firstTag = 'library-views-page-first-run-dark';
   const first = await h.openPage({ width: 1400, height: 900, surface: 'page', theme: 'dark', label: firstTag, routes: { 'GET /systems': { status: 200, body: { systems: [], total: 0, max: 50 } }, 'GET /designs': { status: 200, body: { root: ROOT, designs: [], loose: { files: [], total: 0 }, projectFolders: [] } } } });
   console.log(firstTag);
   await first.waitFor('return !!doc.querySelector(".oc-sdk-empty")', 'the first-run empty state');
-  h.check(await first.guest('return doc.querySelector(".oc-sdk-empty-title")?.textContent?.trim() === "No designs yet" && /\\/design or \\/page/.test(doc.querySelector(".oc-sdk-empty-body")?.textContent ?? "") && [...doc.querySelectorAll(".oc-sdk-empty-action .oc-sdk-btn")].some((n) => n.textContent.trim() === "New canvas")'), `${firstTag}: No designs yet, how to make one, New canvas`);
-  h.check(await first.guest('const a = [...doc.querySelectorAll(".oc-sdk-empty-action .oc-sdk-btn")].map((n) => n.textContent.trim()); return a[0] === "New canvas" && a.includes("Start a design system") && /Already have a design system in a project\\? Start one from it with From an existing system…/.test(doc.querySelector(".dc-empty-note")?.textContent ?? "")'), `${firstTag}: New canvas leads, Start a design system follows, and the note offers From an existing system…`);
+  h.check(await first.guest('return doc.querySelector(".oc-sdk-empty-title")?.textContent?.trim() === "Nothing here yet" && /^Start something new, or type \\/design in any chat/.test(doc.querySelector(".oc-sdk-empty-body")?.textContent ?? "")'), `${firstTag}: Nothing here yet, and how to make something`);
+  h.check(await first.guest('const a = [...doc.querySelectorAll(".dc-empty-first-run .dc-make-tile .dc-make-name")].map((n) => n.textContent.trim()); return JSON.stringify(a) === JSON.stringify(["Canvas", "Page", "Design system", "Something else"]) && /Already have a design system in a project\\? Start one from it with From an existing system…/.test(doc.querySelector(".dc-empty-note")?.textContent ?? "")'), `${firstTag}: the four tiles, and the note offers From an existing system…`);
   await first.shot(`${firstTag}-1-first-run`);
   // From an existing system…: one press opens the sheet with Existing design system ticked and its column showing.
   await first.click('.dc-empty-note .dc-link', { text: 'From an existing system' });
@@ -266,9 +266,9 @@ const pageStates = async (h) => {
   await first.shot(`${firstTag}-2-existing-start`);
   await first.key('Escape');
   await h.checkSoon(() => first.guest('return !doc.querySelector(".dc-newsys")'), `${firstTag}: Escape closes the sheet`);
-  await first.click('.oc-sdk-empty-action .oc-sdk-btn', { text: 'Start a design system' });
-  await first.waitFor('return !!doc.querySelector(".dc-newsys")', 'the sheet from Start a design system');
-  h.check(await first.guest('const c = [...doc.querySelectorAll(".dc-newsys-head .oc-sdk-check")].find((n) => n.textContent.includes("Existing design system")); return c?.getAttribute("aria-checked") !== "true"'), `${firstTag}: Start a design system opens the plain sheet (Existing not ticked)`);
+  await first.click('.dc-empty-first-run .dc-make-tile', { text: 'Design system' });
+  await first.waitFor('return !!doc.querySelector(".dc-newsys")', 'the sheet from the Design system tile');
+  h.check(await first.guest('const c = [...doc.querySelectorAll(".dc-newsys-head .oc-sdk-check")].find((n) => n.textContent.includes("Existing design system")); return c?.getAttribute("aria-checked") !== "true"'), `${firstTag}: the Design system tile opens the plain sheet (Existing not ticked)`);
   await first.close();
 
   // The same first run on the rail (320): the actions and the note fit and the title keeps its room.

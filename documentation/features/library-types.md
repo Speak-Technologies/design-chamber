@@ -2,7 +2,9 @@
 
 Phase 4 lets the designs folder hold more than pages and canvases. Each kind of thing is an *item type*: canvas,
 page and design system as before, and Data and Whiteboard to come. This page is what the local service does with
-items of the new types. The library screens that show them are described in [Library](../pages/library.md).
+items of the new types. The library screens that show them (the Type filter, Make something new, type marks, Sort
+Opened and the card for an item this build can't open) are described in
+[Library: types and making something new](../pages/library.md#types-and-making-something-new).
 
 In this build no new type ships yet: Data and Whiteboard are listed in the type registry but turned off, so the
 service can recognise their folders, show them as cards and keep them safe, but not make or open them.

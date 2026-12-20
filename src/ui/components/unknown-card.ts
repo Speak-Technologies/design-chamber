@@ -1,0 +1,146 @@
+// Library items that are not canvases, pages or systems (Phase 4 §A.5). The unknown-type card is for a folder this
+// build can't open: a type from a newer Design Chamber, a type file it can't read, or a design.json naming a kind
+// that is not a design. It is calm, not an error: a neutral mark, the title when it can be read, one sentence with
+// the way out, and a ⋯ with Reveal in folder and Copy path only. Nothing here writes, moves, imports or trashes it.
+// A known type that ships later gets a plain card that opens through the registry. Titles are text, never markup.
+
+import type { KnownArtifactSummary, UnknownArtifactSummary } from '../../shared/api.ts';
+import { artifactTypeOf } from '../../shared/artifact-types.ts';
+import { host, store } from '../guest.ts';
+import { relativeTime } from '../model/format.ts';
+import { itemFolderPath, unknownAriaLabel, unknownSentence, unknownTypeName } from '../model/list-model.ts';
+import { toast } from './actions.ts';
+import { currentDevice } from './device.ts';
+import { errorText, h } from './dom.ts';
+import { markIcon } from './icons.ts';
+import { attachMenu, iconBtn } from './kit.ts';
+
+export type ItemVariant = 'card' | 'list' | 'rail' | 'titles';
+
+const revealFolder = async (path: string): Promise<void> => {
+  try {
+    await store.reveal(path);
+  } catch (error) {
+    toast('error', `Couldn’t open the folder. ${errorText(error)}`);
+  }
+};
+
+const copyFolderPath = async (path: string): Promise<void> => {
+  if (await host.writeClipboard(path)) toast('success', 'Folder path copied.');
+  else toast('error', 'Couldn’t reach the clipboard. The path is in this notification, so copy it from there.', path);
+};
+
+/** The ⋯ menu: Reveal in folder and Copy path, both acting on the computer, so a phone shows no menu at all. */
+const folderMenu = (slug: string, title: string): HTMLElement | null => {
+  if (currentDevice().form === 'phone') return null;
+  const more = iconBtn({ icon: 'more', label: `Actions for ${title}`, size: 'sm', onClick: () => undefined });
+  const path = (): string => itemFolderPath(store.getState().designs.data?.root ?? '', slug);
+  attachMenu(
+    more,
+    () => [
+      { id: 'reveal', label: 'Reveal in folder' },
+      { id: 'path', label: 'Copy path' },
+    ],
+    (id) => void (id === 'reveal' ? revealFolder(path()) : copyFolderPath(path())),
+  );
+  return more;
+};
+
+/** The mark on its tone plate, named for sighted users by the tooltip and for everyone by the item's accessible name. */
+/** The rail row's thumbnail slot for an item with no picture: the type's mark, so the rows keep one column. */
+const railThumb = (mark: string): HTMLElement => h('span', { class: 'dc-thumb dc-rail-mark-thumb', 'aria-hidden': 'true' }, markIcon(mark, 18));
+
+export const typePlate = (mark: string, typeName: string, size = 16): HTMLElement => h('span', { class: 'dc-type-plate', title: typeName, 'data-mark': mark }, markIcon(mark, size));
+
+const timeOf = (iso: string): string => relativeTime(iso, Date.now(), host.snapshot()?.locale ?? 'en');
+
+export const mountUnknownItem = (artifact: UnknownArtifactSummary, variant: ItemVariant): HTMLElement => {
+  const title = artifact.title ?? artifact.slug;
+  const typeName = unknownTypeName(artifact);
+  const sentence = unknownSentence(artifact.reason);
+  const aria = unknownAriaLabel(artifact);
+  const more = folderMenu(artifact.slug, title);
+  const plate = typePlate('unknown', typeName);
+  const updated = timeOf(artifact.updated);
+  if (variant === 'card') {
+    more?.classList.add('dc-card-more');
+    const main = h(
+      'div',
+      { class: 'dc-card-main', 'data-static': 'true', role: 'group', 'aria-label': aria },
+      h('span', { class: 'dc-card-thumb dc-unknown-thumb' }, h('span', { class: 'dc-unknown-mark' }, markIcon('unknown', 28)), plate),
+      h(
+        'span',
+        { class: 'dc-card-body' },
+        h('span', { class: 'dc-card-title', title }, title),
+        h('span', { class: 'dc-unknown-line' }, sentence),
+        h('span', { class: 'dc-card-meta' }, h('span', { class: 'dc-muted' }, updated === '' ? typeName : `${typeName} · Updated ${updated}`)),
+      ),
+    );
+    return h('li', { class: 'dc-card dc-unknown-card', 'data-slug': artifact.slug, 'data-kind': 'unknown' }, main, more);
+  }
+  if (variant === 'list') {
+    return h(
+      'li',
+      { class: 'dc-row dc-list-row dc-unknown-row', 'data-slug': artifact.slug, 'data-kind': 'unknown', role: 'group', 'aria-label': aria },
+      h('span', { class: 'dc-row-thumb' }, h('span', { class: 'dc-unknown-thumb dc-unknown-thumb-row' }, markIcon('unknown', 20))),
+      h('span', { class: 'dc-row-name' }, h('span', { class: 'dc-row-title', title }, title), h('span', { class: 'dc-row-sub' }, sentence)),
+      h('span', { class: 'dc-row-type' }, plate, h('span', { class: 'dc-row-type-name' }, typeName)),
+      h('span', { class: 'dc-row-system' }),
+      h('span', { class: 'dc-row-in' }),
+      h('span', { class: 'dc-row-when' }, updated),
+      more ?? h('span'),
+    );
+  }
+  // The rail: the mark before the title, the sentence as the second line (none in Titles, where it is the tooltip).
+  const text = h('span', { class: 'dc-row-text' }, h('span', { class: 'dc-row-title' }, plate, h('span', { class: 'dc-row-title-text' }, title)), variant === 'titles' ? null : h('span', { class: 'dc-row-meta dc-unknown-line' }, sentence));
+  const main = h('div', { class: variant === 'titles' ? 'dc-row-main dc-row-main-title' : 'dc-row-main', 'data-static': 'true', role: 'group', 'aria-label': aria, title: `${title}\n${sentence}` }, variant === 'titles' ? null : railThumb('unknown'), text);
+  return h('li', { class: `dc-row dc-unknown-row${variant === 'titles' ? ' dc-row-titles' : ''}`, 'data-slug': artifact.slug, 'data-kind': 'unknown' }, main, more);
+};
+
+/**
+ * A known type's item (Data, Whiteboard once they ship): its mark, title, type and time, and a press that opens it
+ * through the registry. A type this build does not ship reads as an unknown card.
+ */
+export const mountArtifactItem = (artifact: KnownArtifactSummary, variant: ItemVariant, onOpen: (slug: string) => void): HTMLElement => {
+  const spec = artifactTypeOf(artifact.type);
+  if (spec === undefined || !spec.shipped) return mountUnknownItem({ slug: artifact.slug, type: 'unknown', declared: artifact.type, title: artifact.title, reason: 'newer', updated: artifact.updated }, variant);
+  const updated = timeOf(artifact.updated);
+  const aria = `${artifact.title}, ${spec.name.one.toLowerCase()}${updated === '' ? '' : `, updated ${updated}`}`;
+  const plate = typePlate(spec.mark, spec.name.one);
+  const more = folderMenu(artifact.slug, artifact.title);
+  if (variant === 'card') {
+    more?.classList.add('dc-card-more');
+    const main = h(
+      'button',
+      { type: 'button', class: 'dc-card-main', 'aria-label': aria },
+      h('span', { class: 'dc-card-thumb dc-unknown-thumb' }, h('span', { class: 'dc-unknown-mark' }, markIcon(spec.mark, 28)), plate),
+      h('span', { class: 'dc-card-body' }, h('span', { class: 'dc-card-title' }, artifact.title), h('span', { class: 'dc-card-meta' }, h('span', { class: 'dc-muted' }, updated === '' ? spec.name.one : `${spec.name.one} · Updated ${updated}`))),
+    );
+    main.addEventListener('click', () => onOpen(artifact.slug));
+    return h('li', { class: 'dc-card', 'data-slug': artifact.slug, 'data-kind': artifact.type }, main, more);
+  }
+  if (variant === 'list') {
+    const hit = h('button', { type: 'button', class: 'dc-row-hit', 'aria-label': aria });
+    hit.addEventListener('click', () => onOpen(artifact.slug));
+    return h(
+      'li',
+      { class: 'dc-row dc-list-row', 'data-slug': artifact.slug, 'data-kind': artifact.type },
+      hit,
+      h('span', { class: 'dc-row-thumb' }, h('span', { class: 'dc-unknown-thumb dc-unknown-thumb-row' }, markIcon(spec.mark, 20))),
+      h('span', { class: 'dc-row-name' }, h('span', { class: 'dc-row-title' }, artifact.title)),
+      h('span', { class: 'dc-row-type' }, plate, h('span', { class: 'dc-row-type-name' }, spec.name.one)),
+      h('span', { class: 'dc-row-system' }),
+      h('span', { class: 'dc-row-in' }),
+      h('span', { class: 'dc-row-when' }, updated),
+      more ?? h('span'),
+    );
+  }
+  const main = h(
+    'button',
+    { type: 'button', class: variant === 'titles' ? 'dc-row-main dc-row-main-title' : 'dc-row-main', 'aria-label': aria, title: `${artifact.title}\n${spec.name.one}` },
+    variant === 'titles' ? null : railThumb(spec.mark),
+    h('span', { class: 'dc-row-text' }, h('span', { class: 'dc-row-title' }, plate, h('span', { class: 'dc-row-title-text' }, artifact.title)), variant === 'titles' ? null : h('span', { class: 'dc-row-meta' }, updated === '' ? spec.name.one : `${spec.name.one} · ${updated}`)),
+  );
+  main.addEventListener('click', () => onOpen(artifact.slug));
+  return h('li', { class: `dc-row${variant === 'titles' ? ' dc-row-titles' : ''}`, 'data-slug': artifact.slug, 'data-kind': artifact.type }, main, more);
+};

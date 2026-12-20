@@ -58,9 +58,21 @@ const ICONS = {
   document: ['M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z', 'M14 3v5h5', 'M9 13h6', 'M9 17h6'],
   // Three sliders with their knobs: the Tweaks button.
   tune: ['M4 21v-7', 'M4 10V3', 'M12 21v-9', 'M12 8V3', 'M20 21v-5', 'M20 12V3', 'M2 14h4', 'M10 8h4', 'M18 16h4'],
+  // Type marks (Phase 4 library types): drawn to read at 16 px by shape alone, never by colour.
+  // Data: three bars on a baseline.
+  chart: ['M4 20h16', 'M7 16v-5', 'M12 16V6', 'M17 16v-8'],
+  // Whiteboard: a board on two legs with a loose line drawn on it.
+  whiteboard: ['M3 4h18v12H3z', 'M7 12c1.5-3 3-3 4.5 0s3 3 4.5 0', 'm8 21 2-5', 'm16 21-2-5'],
+  // A type this build does not know: a plain square with a question mark.
+  unknown: ['M4 4h16v16H4z', 'M9.75 9.5a2.25 2.25 0 1 1 3.2 2c-.6.3-.95.8-.95 1.4v.35', 'M12 16.5h.01'],
+  // Something else: open corners around a plus, a type still to be picked.
+  something: ['M4 8V5a1 1 0 0 1 1-1h3', 'M16 4h3a1 1 0 0 1 1 1v3', 'M20 16v3a1 1 0 0 1-1 1h-3', 'M8 20H5a1 1 0 0 1-1-1v-3', 'M12 9v6', 'M9 12h6'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type IconName = keyof typeof ICONS;
+
+/** A type's mark by the registry's name (`ArtifactTypeSpec.mark`); a name this build has no drawing for gets the neutral one. */
+export const markIcon = (mark: string, size = 16): SVGSVGElement => icon(Object.hasOwn(ICONS, mark) ? (mark as IconName) : 'unknown', size);
 
 export const icon = (name: IconName, size = 16): SVGSVGElement => {
   const svg = document.createElementNS(SVG_NS, 'svg');

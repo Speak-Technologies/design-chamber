@@ -1,14 +1,14 @@
-// New dialog: kind, brief, style preset, where the design is filed, and which chat the agent works
+// New dialog: type, brief, style preset, where the design is filed, and which chat the agent works
 // in. One primary action. Filing is optional and never blocks the design: a target that refuses
-// gets a notice with Try again after Start (Phase 2.6 F2).
+// gets a notice with Try again after Start (Phase 2.6 F2). Something else (Phase 4 AD-L4) is the same
+// dialog with no type: a brief and a chat only, and the agent picks the type and says which.
 
 import { mountSelect, mountTabs, mountTextField } from '@openchamber/sdk/ui';
 
 import type { MembershipResult, MembershipTarget } from '../../shared/api.ts';
-import type { DesignKind } from '../../shared/types.ts';
 import { flows, host, store } from '../guest.ts';
 import { systems as systemsStore } from './systems-store.ts';
-import { DESTINATIONS, FOLDER_FIELD_HELPER, FOLDER_FIELD_LABEL, NO_SYSTEMS_LINE, briefPlaceholder, foldsCaseFor, kindHint, presetOptions, startLabel, systemFieldOf, validateBrief, type Destination } from '../model/new-model.ts';
+import { DESTINATIONS, FOLDER_FIELD_HELPER, FOLDER_FIELD_LABEL, NEW_KINDS, NO_SYSTEMS_LINE, briefHelper, briefLabel, briefPlaceholder, foldsCaseFor, kindHint, presetOptions, startLabel, systemFieldOf, validateBriefFor, type Destination, type NewKind } from '../model/new-model.ts';
 import { filingOf, filingProblem, goesLine, keyOfTarget, type TargetKey } from '../model/folder-picker-model.ts';
 import { folderName } from '../model/format.ts';
 import { errorText, h } from './dom.ts';
@@ -19,7 +19,8 @@ import { icon } from './icons.ts';
 import { toast } from './actions.ts';
 
 export type NewDialogOptions = {
-  kind: DesignKind;
+  /** The type the dialog opens on: a tile or a New ▾ entry. `any` is Something else. */
+  kind: NewKind;
   onCreated: (slug: string) => void;
   /** Opens the design systems list ("No design systems yet. Make one"); absent where there is none. */
   onSystems?: () => void;
@@ -74,7 +75,7 @@ export const openNewDialog = (hostEl: HTMLElement, options: NewDialogOptions): v
   let unsubscribe = (): void => {};
   let unsubscribeSystems = (): void => {};
   const sheet = openSheet(hostEl, {
-    title: 'New design',
+    title: options.kind === 'any' ? 'Something new' : 'New design',
     variant: 'dialog',
     subtitle: 'Your chat agent writes the files; they appear here as it works.',
     onClose: () => {
@@ -93,18 +94,17 @@ export const openNewDialog = (hostEl: HTMLElement, options: NewDialogOptions): v
 
   const kindHost = h('div', { class: 'dc-field' }, h('span', { class: 'oc-sdk-field-label' }, 'Type'));
   const kindTabs = mountTabs(kindHost, {
-    items: [
-      { id: 'canvas', label: 'Canvas' },
-      { id: 'page', label: 'Page' },
-    ],
+    items: NEW_KINDS.map(({ id, label }) => ({ id, label })),
     activeId: kind,
     trackBackground: true,
     onChange: (id) => {
-      kind = id === 'page' ? 'page' : 'canvas';
+      kind = NEW_KINDS.find((entry) => entry.id === id)?.id ?? 'canvas';
       kindTabs.update({ activeId: kind });
       kindNote.textContent = kindHint(kind);
-      briefField.update({ placeholder: briefPlaceholder(kind) });
+      // The brief is kept across a switch; only its words around it change.
+      briefField.update({ label: briefLabel(kind), placeholder: briefPlaceholder(kind), helper: briefHelper(kind), error: undefined });
       submit.set({ label: startLabel(kind) });
+      paintMode();
     },
   });
   const kindNote = h('p', { class: 'oc-sdk-field-note' }, kindHint(kind));
@@ -112,15 +112,17 @@ export const openNewDialog = (hostEl: HTMLElement, options: NewDialogOptions): v
 
   const briefHost = h('div');
   const briefField = mountTextField(briefHost, {
-    label: 'What should it be?',
+    label: briefLabel(kind),
     value: brief,
     multiline: true,
     rows: 4,
     placeholder: briefPlaceholder(kind),
-    helper: 'Optional. Leave it empty and the agent will ask.',
+    helper: briefHelper(kind),
     onChange: (next) => {
       brief = next;
-      briefField.update({ error: validateBrief(next) ?? undefined });
+      // Only a real problem shows while typing: an empty Something else brief is said when Ask the agent is pressed.
+      const problem = validateBriefFor(kind, next);
+      briefField.update({ error: problem !== null && next.trim() !== '' ? problem : undefined });
     },
   });
 
@@ -258,11 +260,17 @@ export const openNewDialog = (hostEl: HTMLElement, options: NewDialogOptions): v
     variant: 'default',
     emphasis: 'primary',
     onClick: () => {
-      const problem = validateBrief(brief);
+      const problem = validateBriefFor(kind, brief);
       if (problem !== null) {
         briefField.update({ error: problem });
+        briefHost.querySelector<HTMLElement>('textarea')?.focus();
         return;
       }
+      if (kind === 'any') {
+        sendAnyType();
+        return;
+      }
+      const designKind = kind;
       const filingIssue = filingProblem(filingKeys);
       if (filingIssue !== null) {
         failure.textContent = filingIssue;
@@ -273,7 +281,7 @@ export const openNewDialog = (hostEl: HTMLElement, options: NewDialogOptions): v
       failure.hidden = true;
       submit.set({ loading: true });
       cancel.set({ disabled: true });
-      flows.newDesign({ kind, brief, preset: preset === '' || presetHost.hidden ? null : preset, destination, ...(systemSend === undefined ? {} : { system: systemSend }), ...(filing === undefined ? {} : { filing }) }).then(
+      flows.newDesign({ kind: designKind, brief, preset: preset === '' || presetHost.hidden ? null : preset, destination, ...(systemSend === undefined ? {} : { system: systemSend }), ...(filing === undefined ? {} : { filing }) }).then(
         ({ slug, filing: filed }) => {
           toast('success', 'Design started. It shows up in your list while the agent works.');
           sheet.close();
@@ -290,6 +298,32 @@ export const openNewDialog = (hostEl: HTMLElement, options: NewDialogOptions): v
       );
     },
   });
+
+  /** Something else asks for a brief and a chat only: the system, style and folder belong to the type the agent picks. */
+  const typeOnly = [systemHost, systemEmpty, presetHost, folderHost];
+  const paintMode = (): void => {
+    const any = kind === 'any';
+    for (const node of typeOnly) node.classList.toggle('dc-new-off', any);
+  };
+  const sendAnyType = (): void => {
+    failure.hidden = true;
+    submit.set({ loading: true });
+    cancel.set({ disabled: true });
+    flows.newAnyType({ brief, destination }).then(
+      () => {
+        toast('success', 'Sent to your agent. It picks the type and the new item shows up here while it works.');
+        sheet.close();
+      },
+      (error: unknown) => {
+        // The brief stays in the field, so Ask the agent can be pressed again.
+        failure.textContent = errorText(error);
+        failure.hidden = false;
+        submit.set({ loading: false });
+        cancel.set({ disabled: false });
+      },
+    );
+  };
+  paintMode();
 
   sheet.body.append(kindHost, briefHost, systemHost, systemEmpty, presetHost, folderHost, destHost, failure);
   sheet.foot.append(cancel.el, submit.el);

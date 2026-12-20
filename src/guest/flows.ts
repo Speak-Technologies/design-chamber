@@ -167,6 +167,9 @@ export type NewDesignInput = {
 /** `filing` is present only when filing was asked: one result per target; a failure never stops the design. */
 export type NewDesignResult = { slug: string; sessionId: string | null; filing?: { results: MembershipResult[] } };
 
+/** Something else (Phase 4 AD-L4): a brief and no type. The service makes no folder; the agent picks the type and writes it. */
+export type NewAnyTypeInput = { brief: string; destination: 'new-chat' | 'current-chat' };
+
 export type ContinueResult = { outcome: 'opened' | 'new-session'; sessionId: string };
 
 /** Build with the agent… (§8.7): the user's words and where the agent works. */
@@ -316,6 +319,8 @@ export type Flows = {
   /** Background frame: `/design <brief>` and `/page <brief>` → our chip. */
   resolveSlashCommand(request: ResolveRequest): Promise<AttachIssueRequest>;
   newDesign(input: NewDesignInput): Promise<NewDesignResult>;
+  /** Something else: `POST /chip` with `anyType`, then the same chat delivery as `newDesign`. Nothing to link until the agent's folder appears. */
+  newAnyType(input: NewAnyTypeInput): Promise<{ sessionId: string | null }>;
   /** Build with the agent… on the systems list: a build ticket, then the chip to the current or a new chat. */
   buildSystem(input: BuildSystemInput): Promise<BuildSystemResult>;
   continueInChat(slug: string): Promise<ContinueResult>;
@@ -658,6 +663,25 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
       if (ready?.surface === 'page') await api.close();
       // The link is made by reconciliation once the chip is on a session (§10.5).
       return { slug, sessionId: session?.id ?? null, ...filed(answer) };
+    },
+
+    newAnyType: async ({ brief, destination }) => {
+      const ready = host.ready.get();
+      const directory = host.directory.get();
+      const text = brief.trim();
+      if (destination === 'new-chat') {
+        if (!directory) throw new FlowError('no-project', MESSAGES.noProject);
+        const { chip } = await client.call('POST /chip', { body: { anyType: true, brief: text, projectDirectory: directory, sessionId: null } });
+        const result = await api.startSession({ ...toAttachRequest(chip), text, navigation: 'open' });
+        if (result.sessionId === null) throw new FlowError('start-failed', MESSAGES.startFailed);
+        return { sessionId: result.sessionId };
+      }
+      const session = host.session.get();
+      const { chip } = await client.call('POST /chip', { body: { anyType: true, brief: text, projectDirectory: directory, sessionId: session?.id ?? null } });
+      await api.attach(toAttachRequest(chip));
+      if (text) await api.compose({ text, mode: 'append' });
+      if (ready?.surface === 'page') await api.close();
+      return { sessionId: session?.id ?? null };
     },
 
     buildSystem: async ({ brief, destination }) => {

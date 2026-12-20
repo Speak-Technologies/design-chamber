@@ -22,8 +22,10 @@ const staleBadgeFlow = async ({ openPage, check, checkSoon, listReady }, theme) 
   const p = await openPage({ width: 1400, height: 900, surface: 'page', theme, label: tag, storage: { 'library-view:page': 'tiles' } });
   await listReady(p);
   const tileFlag = (id) => p.guest(`return (doc.querySelector('.dc-sys-tile[data-system-id="${id}"] .dc-flag')?.textContent ?? '').trim()`);
-  await p.click('.dc-tabs [role=tab]', { text: 'Systems' });
-  await checkSoon(async () => (await p.guest(`return doc.querySelectorAll('.dc-sys-tile').length`)) === 5, `${tag}: the Systems tab lists the five systems`);
+  await p.click('.dc-type-select button');
+  await p.waitFor('return !!doc.querySelector(".oc-sdk-popup [role=option]")', 'the type options');
+  await p.click('.oc-sdk-popup [role=option]', { text: 'Design systems' });
+  await checkSoon(async () => (await p.guest(`return doc.querySelectorAll('.dc-sys-tile').length`)) === 5, `${tag}: the Design systems type lists the five systems`);
   check((await tileFlag('field-notes')) === '', `${tag}: Field notes starts with no badge (${await tileFlag('field-notes')})`);
 
   await p.click('.dc-library-bar .dc-iconbtn[aria-label="Settings"]');

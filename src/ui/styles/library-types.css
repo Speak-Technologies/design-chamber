@@ -1,0 +1,365 @@
+/*
+ * Library types (Phase 4 V1): type marks on their plates, the Type column, the "Make something new" tile row, the
+ * unknown-type card and the New dialog's Something else mode. Host tokens only: the plate is the surface mixed a
+ * little toward the foreground, the mark is the muted text colour, the current tile wears the selection colour and
+ * the fades are the page background going clear. A mark is a shape with a name in its tooltip and in the item's
+ * accessible name, never a colour alone.
+ */
+
+/* ---- the mark on its plate ---- */
+.dc-type-plate {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: calc(var(--dc-r) - 1px);
+  background: color-mix(in oklab, var(--oc-bg) 85%, var(--oc-fg));
+  color: var(--oc-muted);
+}
+.dc-type-plate > .dc-icon {
+  width: 16px;
+  height: 16px;
+}
+/* On a card: the top left of the thumbnail, over the picture, with a hairline so it reads on a light or dark shot. */
+.dc-card-thumb > .dc-type-plate {
+  position: absolute;
+  top: var(--dc-s2);
+  left: var(--dc-s2);
+  z-index: 1;
+  width: 26px;
+  height: 26px;
+  box-shadow: 0 0 0 1px var(--dc-hair);
+  background: color-mix(in oklab, var(--oc-bg) 88%, var(--oc-fg));
+  pointer-events: none;
+}
+.dc-card-time {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* Rows: the mark before the title. The title text truncates; the mark never does. */
+.dc-row-title:has(> .dc-type-plate) {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+}
+.dc-row-title > .dc-type-plate {
+  width: 20px;
+  height: 20px;
+}
+.dc-row-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* ---- the page List view's Type column ---- */
+.dc-row-type {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-width: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  pointer-events: none;
+}
+.dc-row-type-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-list-head,
+.dc-library-list .dc-list-row {
+  grid-template-columns: 76px minmax(200px, 1.5fr) 120px minmax(170px, 1.1fr) 96px 28px;
+}
+.dc-list-wrap[data-chip='true'] .dc-list-head,
+.dc-list-wrap[data-chip='true'] .dc-list-row {
+  grid-template-columns: 76px minmax(200px, 1.5fr) 120px minmax(120px, 0.8fr) minmax(170px, 1.1fr) 96px 28px;
+}
+@media (max-width: 700px) {
+  .dc-list-head,
+  .dc-library-list .dc-list-row {
+    grid-template-columns: 64px minmax(140px, 1.5fr) 28px 84px 28px;
+  }
+  .dc-list-wrap[data-chip='true'] .dc-list-head,
+  .dc-list-wrap[data-chip='true'] .dc-list-row {
+    grid-template-columns: 64px minmax(120px, 1.5fr) 28px minmax(90px, 0.8fr) 84px 28px;
+  }
+  /* The column keeps the mark; its name stays in the tooltip and the row's accessible name. */
+  .dc-row-type-name,
+  .dc-list-head-type {
+    font-size: 0;
+  }
+}
+
+/* A menu whose rows carry hints (New ▾) takes its natural width: opened by a trigger near the right edge, a fixed popup
+   would otherwise shrink to the space left of it and the hint would squeeze the label away. The kit's own overflow
+   step then moves it back on screen. */
+.oc-sdk-popup:has(.oc-sdk-option-hint) {
+  width: max-content;
+  max-width: min(400px, calc(100vw - var(--dc-s4)));
+}
+
+/* ---- the Type select (page toolbar) ---- */
+.dc-library-controls .dc-type-select .oc-sdk-select {
+  min-width: 150px;
+}
+
+/* ---- "Make something new" ---- */
+.dc-make {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  padding: 0 var(--dc-s5) var(--dc-s3);
+}
+.dc-make[hidden] {
+  display: none;
+}
+.dc-make-head {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-height: 24px;
+}
+.dc-make-title {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.dc-make-toggle {
+  margin-left: auto;
+  padding: 2px var(--dc-s2);
+  border: 0;
+  border-radius: var(--dc-r);
+  background: none;
+  color: var(--oc-muted);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms ease-out, color 120ms ease-out;
+}
+.dc-make-toggle:hover {
+  background: var(--oc-hover);
+  color: var(--oc-fg);
+}
+.dc-make-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+/* Hide and Show ease the height through a one-row grid, so the toolbar under it slides rather than jumps. */
+.dc-make-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.dc-make[data-animate='true'] .dc-make-fold {
+  transition: grid-template-rows 180ms ease-out, opacity 160ms ease-out;
+}
+.dc-make[data-folded='true'] .dc-make-fold {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.dc-make[data-folded='true'] {
+  gap: 0;
+}
+.dc-make-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+/* The fades sit over the ends of the strip; each shows only while there is more on its side. */
+.dc-make-rail {
+  position: relative;
+}
+.dc-make-rail::before,
+.dc-make-rail::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  width: var(--dc-s6);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease-out;
+}
+.dc-make-rail::before {
+  left: 0;
+  background: linear-gradient(to right, var(--oc-bg), transparent);
+}
+.dc-make-rail::after {
+  right: 0;
+  background: linear-gradient(to left, var(--oc-bg), transparent);
+}
+.dc-make-rail[data-fade-start='true']::before,
+.dc-make-rail[data-fade-end='true']::after {
+  opacity: 1;
+}
+.dc-make-tiles {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--dc-s2);
+  /* Room for the focus ring and the hover lift inside the clip. */
+  padding: 3px;
+  margin: -3px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: var(--dc-s6);
+  scrollbar-width: none;
+}
+.dc-make-tiles::-webkit-scrollbar {
+  display: none;
+}
+.dc-make-tile {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dc-s2);
+  width: 120px;
+  min-height: 44px;
+  padding: var(--dc-s3);
+  border: 1px solid var(--oc-sdk-edge, var(--oc-border));
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-sdk-raised-bg, var(--oc-bg));
+  box-shadow: var(--oc-sdk-raised-lift, none);
+  color: var(--oc-fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease-out, background 120ms ease-out, transform 120ms ease-out;
+}
+.dc-make-tile:hover {
+  border-color: color-mix(in srgb, var(--oc-fg) 26%, transparent);
+  background: color-mix(in oklab, var(--oc-sdk-raised-bg, var(--oc-bg)) 94%, var(--oc-fg));
+}
+.dc-make-tile:active {
+  transform: translateY(1px);
+}
+.dc-make-tile:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+/* The tile of the type the library is filtered to. Marked by the selection colour and a heavier name. */
+.dc-make-tile[aria-current='true'] {
+  border-color: color-mix(in srgb, var(--oc-primary) 55%, transparent);
+  background: var(--oc-selection);
+  color: var(--oc-selection-fg, var(--oc-fg));
+}
+.dc-make-tile[aria-current='true'] .dc-make-name {
+  font-weight: 650;
+}
+.dc-make-tile[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+.dc-make-tile > .dc-type-plate {
+  width: 28px;
+  height: 28px;
+  color: var(--oc-fg);
+}
+.dc-make-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  width: 100%;
+}
+.dc-make-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.dc-make-hint {
+  color: var(--oc-muted);
+  font-size: 0.6875rem;
+  line-height: 1.35;
+}
+.dc-make-tile[aria-current='true'] .dc-make-hint {
+  color: inherit;
+  opacity: 0.8;
+}
+
+/* First run: the tile row is the empty state's action, centred under its words. */
+.dc-empty-first-run {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.dc-empty-first-run > .dc-make {
+  max-width: 100%;
+  padding: var(--dc-s3) 0 0;
+}
+.dc-empty-first-run > .dc-make .dc-make-head {
+  display: none;
+}
+
+/* ---- items this build can't open: calm, not an error ---- */
+.dc-unknown-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 10;
+  background: color-mix(in oklab, var(--oc-bg) 94%, var(--oc-fg));
+  color: var(--oc-muted);
+}
+.dc-unknown-thumb-row {
+  width: 100%;
+  border: 1px dashed var(--dc-hair);
+  border-radius: 6px;
+}
+.dc-unknown-mark {
+  display: grid;
+  place-items: center;
+  opacity: 0.7;
+}
+.dc-unknown-line {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.dc-card-body > .dc-unknown-line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.dc-unknown-card .dc-card-main[data-static='true'],
+.dc-unknown-row [data-static='true'] {
+  cursor: default;
+}
+.dc-unknown-row .dc-row-main[data-static='true'] {
+  cursor: default;
+}
+
+.dc-rail-mark-thumb {
+  display: grid;
+  place-items: center;
+  border-style: dashed;
+  background: transparent;
+  color: var(--oc-muted);
+}
+
+/* ---- the New dialog's Something else: the fields that belong to a type step aside ---- */
+.dc-new-off {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-make[data-animate='true'] .dc-make-fold,
+  .dc-make-rail::before,
+  .dc-make-rail::after,
+  .dc-make-tile {
+    transition: none;
+  }
+  .dc-make-tile:active {
+    transform: none;
+  }
+}

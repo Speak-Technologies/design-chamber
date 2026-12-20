@@ -174,31 +174,37 @@ const failedSystems = async (h) => {
   await p.close();
 };
 
-// The kind tab is remembered like the rest (`list-tab:panel`), the rail has no Systems tab, and a failed systems
-// refresh keeps a remembered System filter (KI-31).
+// The Type is remembered like the rest (`list-type:panel`, read once from the old `list-tab:panel` the seed uses),
+// the rail lists no Design systems type, and a failed systems refresh keeps a remembered System filter (KI-31).
+const railType = (p) => p.guest('return doc.querySelector(".dc-type-select button")?.getAttribute("aria-label") ?? null');
 const tabAndRefresh = async (h) => {
   const tag = 'rail-filters-320-dark-tab';
   const p = await h.openPage({ width: 320, height: 780, surface: 'panel', theme: 'dark', label: tag, storage: { 'list-tab:panel': 'page', 'list-system:panel': 'system:tidepool' } });
   console.log(tag);
   await p.waitFor('return doc.querySelectorAll(".dc-row[data-slug]").length >= 1', 'the list rows');
   await p.settle(600);
-  h.check(await p.guest('return doc.querySelector(".dc-tabs [role=tab][aria-selected=true]")?.dataset.id === "page"') && (await rowCount(p)) === 1, `${tag}: the remembered Pages tab comes back (${await rowCount(p)} row)`);
-  await p.click('.dc-tabs [role=tab]', { text: 'Canvases' });
-  h.check((await storageGet(p, 'list-tab:panel')) === '"canvas"', `${tag}: picking a tab writes list-tab:panel`);
+  await open(p);
+  h.check((await railType(p)) === 'Type: Pages' && (await rowCount(p)) === 1, `${tag}: the remembered Pages tab comes back as the Pages type (${await rowCount(p)} row)`);
+  await pickOption(p, '.dc-type-select', 'Canvases');
+  h.check((await storageGet(p, 'list-type:panel')) === '"canvas"', `${tag}: picking a type writes list-type:panel`);
+  h.check((await storageGet(p, 'list-tab:panel')) === '"page"', `${tag}: the old key is only read, never written`);
   // A failed refresh of the systems list keeps the filter, the dot and the chip.
   await p.host('window.frames[0].__dcFake.systems.failLoads(true)');
   await p.host('window.frames[0].__dcFake.systems.addUnreadable()'); // a systems change event: the store re-reads, and the read fails
   await h.checkSoon(() => p.guest('return !!doc.querySelector(".dc-rail-chiprow")'), `${tag}: the list is still there`);
   await p.settle(900);
-  h.check((await dot(p)) && (await p.guest('return doc.querySelector(".dc-rail-chiprow").textContent.trim() === "Tidepool"')), `${tag}: a failed systems refresh keeps the System filter, the dot and the chip with the name`);
-  await p.click('.dc-tabs [role=tab]', { text: 'All' });
-  h.check((await storageGet(p, 'list-tab:panel')) === '"all"', `${tag}: All is written back`);
+  h.check((await dot(p)) && (await p.guest('return doc.querySelector(".dc-rail-chiprow").textContent.trim() === "Canvases · Tidepool"')), `${tag}: a failed systems refresh keeps the System filter, the dot and the chip with the name`);
+  await open(p);
+  await pickOption(p, '.dc-type-select', 'All types');
+  h.check((await storageGet(p, 'list-type:panel')) === '"all"', `${tag}: All types is written back`);
   await reload(p);
   await p.settle(300);
   await p.close();
   const stale = await h.openPage({ width: 320, height: 780, surface: 'panel', theme: 'dark', label: `${tag}-stale`, storage: { 'list-tab:panel': 'system' } });
   await stale.waitFor('return doc.querySelectorAll(".dc-row[data-slug]").length >= 5', 'the list rows');
-  h.check(await stale.guest('return doc.querySelector(".dc-tabs [role=tab][aria-selected=true]")?.dataset.id === "all"'), `${tag}: a stored Systems tab reads as All on the rail`);
+  await open(stale);
+  h.check((await railType(stale)) === 'Type: All types', `${tag}: a stored Systems tab reads as All types on the rail`);
+  h.check(await stale.guest('return !!doc.querySelector(".dc-type-select")') && !(await stale.guest('return doc.querySelector(".dc-type-select button")?.getAttribute("aria-label")?.includes("Design systems")')), `${tag}: the rail offers no Design systems type`);
   await stale.close();
 };
 
