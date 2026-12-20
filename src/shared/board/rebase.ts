@@ -435,9 +435,20 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
       const tableOp = raw.op === 'cells' || raw.op === 'rows' || raw.op === 'cols';
       const oursBefore = tableOp ? ours.item(raw.id) : null;
       let removedWith: string[] = [];
+      /** The siblings before a topic the user adds or moves, nearest first, in the user's own state: where it goes in theirs. */
+      let anchors: string[] = [];
+      /** The user put it last (`end`) or first (`start`) among its siblings: it stays last or first in theirs. */
+      let edge: 'start' | 'end' | null = null;
       if (raw.op === 'topic-remove') {
         const map = ours.item(raw.map);
         removedWith = topicIds(findTopic(map === null ? undefined : own(map, 'root'), raw.id)?.topic);
+      } else if (raw.op === 'topic-add' || raw.op === 'topic-move') {
+        const map = ours.item(raw.map);
+        const parent = findTopic(map === null ? undefined : own(map, 'root'), raw.parent);
+        const siblings = (Array.isArray(parent?.topic.children) ? parent.topic.children : []).map((child) => String(own(child as Obj, 'id'))).filter((id) => raw.op !== 'topic-move' || id !== raw.id);
+        const slot = Math.max(0, Math.min(siblings.length, Math.trunc(Number.isFinite(raw.index) ? raw.index : siblings.length)));
+        anchors = siblings.slice(0, slot).reverse();
+        edge = slot >= siblings.length ? 'end' : slot === 0 ? 'start' : null;
       } else if (raw.op === 'page-remove') removedWith = (ours.page(raw.id)?.items ?? []).map((item) => item.id);
       ours.apply(raw);
       const oursAfter = tableOp ? ours.item(raw.id) : null;
@@ -452,6 +463,28 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
         }
         if (!result.changed) return drop(tx.id, raw, 'reflected');
         kept.push(next);
+      };
+      /**
+       * Where the user's topic goes among `parent`'s children in theirs: last when the user put it last, first when first
+       * (so two writers appending to one topic keep both, the user's last, in the same order every time); otherwise right
+       * after the nearest sibling it followed in the user's own state that is still there, and for an add after the topics
+       * they put in that gap too (else where the op said).
+       */
+      const placeAmong = (rootNow: unknown, parent: string, moving: string | null, said: number, passTheirs: boolean): number => {
+        const place = findTopic(rootNow, parent);
+        const kids = (place !== null && Array.isArray(place.topic.children) ? place.topic.children : []).map((child) => String(own(child as Obj, 'id'))).filter((id) => id !== moving);
+        if (edge === 'end') return kids.length;
+        if (edge === 'start') return 0;
+        let at = -1;
+        for (const anchor of anchors) {
+          at = kids.indexOf(renames.get(anchor) ?? anchor);
+          if (at !== -1) break;
+        }
+        if (at === -1 && anchors.length > 0) return Math.max(0, Math.min(kids.length, Number.isFinite(said) ? Math.trunc(said) : kids.length));
+        let place0 = at + 1;
+        const theyAdded = (id: string): boolean => !b.topics.has(id) && !m.topics.has(id) && ![...renames.values()].includes(id);
+        if (passTheirs) while (place0 < kids.length && theyAdded(kids[place0] as string)) place0 += 1;
+        return place0;
       };
 
       // System placement never clashes: it yields to anything they wrote and vanishes otherwise.
@@ -653,7 +686,8 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
               renames.set(inner, fresh.id);
               renamed.push({ from: inner, to: fresh.id });
             }
-            keep(renameOp(renames, raw));
+            const added = renameOp(renames, raw);
+            keep(added.op === 'topic-add' ? { ...added, index: placeAmong(root, op.parent, null, added.index, true) } : added);
             break;
           }
           if (!here(op.id)) {
@@ -701,7 +735,7 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
             drop(tx.id, raw, removed(op.parent) ? 'clash' : 'gone');
             break;
           }
-          keep(op);
+          keep({ ...op, index: placeAmong(root, op.parent, op.id, op.index, false) });
           break;
         }
         case 'page-add': {
@@ -807,7 +841,7 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
   }
 
   const board = current.board();
-  const clashes = finishClashes(drafts, board, mineBoard, renames);
+  const clashes = finishClashes(drafts, board, mineBoard, renames, base);
   return { txs, ops: txs.flatMap((tx) => tx.ops), board, clashes, dropped, renamed };
 };
 
@@ -867,8 +901,12 @@ const putItemBack = (id: string, mine: ReturnType<typeof indexBoard>, now: Retur
   return putPageBack(entry.page, mine, now).filter((op) => op.op !== 'add' || op.item.id === id);
 };
 
-/** Ops that put a user's topic back: the highest missing ancestor on its path in `mine`, under the nearest one present. */
-const putTopicBack = (map: string, id: string, mine: ReturnType<typeof indexBoard>, now: ReturnType<typeof indexBoard>): BoardOp[] => {
+/**
+ * Ops that put a user's topic back: the highest missing ancestor on its path in `mine`, under the nearest one present.
+ * Branches of it that are on the board elsewhere stay there, unless the user is the one who moved them in (their parent in
+ * `mine` is not the one they had in `base`): those are moved in again, so Use mine gives the user's version whole.
+ */
+const putTopicBack = (map: string, id: string, mine: ReturnType<typeof indexBoard>, now: ReturnType<typeof indexBoard>, base: ReturnType<typeof indexBoard>): BoardOp[] => {
   if (!now.items.has(map)) return putItemBack(map, mine, now);
   let at: string | null = id;
   let missing: string | null = null;
@@ -879,11 +917,25 @@ const putTopicBack = (map: string, id: string, mine: ReturnType<typeof indexBoar
   if (missing === null || at === null) return [];
   const entry = mine.topics.get(missing);
   if (entry === undefined) return [];
-  return [{ op: 'topic-add', map, parent: at, index: entry.index, topic: pruneTaken(entry.topic, now) as JsonObject }];
+  const ops: BoardOp[] = [{ op: 'topic-add', map, parent: at, index: entry.index, topic: pruneTaken(entry.topic, now) as JsonObject }];
+  const stack: Obj[] = [entry.topic as Obj];
+  while (stack.length > 0) {
+    const topic = stack.pop();
+    const parentId = topic === undefined ? undefined : own(topic, 'id');
+    const children = topic === undefined ? undefined : own(topic, 'children');
+    if (typeof parentId !== 'string' || !Array.isArray(children)) continue;
+    children.forEach((child, index) => {
+      if (!isObject(child) || typeof child.id !== 'string') return;
+      if (!now.topics.has(child.id)) stack.push(child);
+      else if (base.topics.get(child.id)?.parent !== parentId) ops.push({ op: 'topic-move', map, id: child.id, parent: parentId, index });
+    });
+  }
+  return ops;
 };
 
-const finishClashes = (drafts: readonly Draft[], board: BoardFile, mineBoard: BoardFile, renames: ReadonlyMap<string, string>): BoardClash[] => {
+const finishClashes = (drafts: readonly Draft[], board: BoardFile, mineBoard: BoardFile, renames: ReadonlyMap<string, string>, baseBoard: BoardFile): BoardClash[] => {
   const now = indexBoard(board);
+  const base0 = indexBoard(baseBoard);
   const mine = indexBoard(mineBoard);
   const back = new Map<string, string>();
   for (const [from, to] of renames) back.set(to, from);
@@ -944,7 +996,7 @@ const finishClashes = (drafts: readonly Draft[], board: BoardFile, mineBoard: Bo
         // The user removed it later anyway: nothing of theirs was lost.
         if (ours === null || theirs !== null) continue;
         if (isPage) base.useMine = putPageBack(mineId(id), mine, now);
-        else if (isTopic) base.useMine = putTopicBack(map ?? '', mineId(id), mine, now);
+        else if (isTopic) base.useMine = putTopicBack(map ?? '', mineId(id), mine, now, base0);
         else base.useMine = putItemBack(mineId(id), mine, now);
         base.keys = [...new Set(list.flatMap((draft) => draft.keys))];
         base.ours = Object.fromEntries(base.keys.map((key) => [key, valueOf(ours, key)]));
