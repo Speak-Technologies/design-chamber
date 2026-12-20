@@ -96,7 +96,6 @@ var BRIDGE_TAG_MAX = 64;
 var BRIDGE_COORD_MAX = 1e7;
 var HOST_TEXT_MAX = 16e3;
 var HOST_ATTACH_TITLE_MAX = 200;
-var HOST_ATTACH_URL_MAX = 2e3;
 var CHIP_TEXT_HARD_MAX = 15e3;
 var REVISION_TEXT_MAX = HOST_TEXT_MAX;
 var ASK_TEXT_MAX = 12e3;
@@ -12398,27 +12397,26 @@ ${brief}`,
   return lines.join("\n");
 };
 var CHIP_MARKER_KEY = "dc-created";
+var CHIP_LINK_HOST = "design-chamber.invalid";
 var CHIP_MARKER_PATTERN = /#dc-created=([0-9a-z]{1,12})$/;
 var chipMarkerOf = (created) => {
   const at2 = Date.parse(created);
   return Number.isFinite(at2) && at2 >= 0 ? at2.toString(36) : null;
 };
-var markChipUrl = (folderUrl, created) => {
+var markChipUrl = (url, created) => {
   const marker = chipMarkerOf(created);
-  return marker === null ? folderUrl : `${folderUrl}#${CHIP_MARKER_KEY}=${marker}`;
+  return marker === null ? url : `${url}#${CHIP_MARKER_KEY}=${marker}`;
 };
 var chipMarkerInUrl = (url) => CHIP_MARKER_PATTERN.exec(url)?.[1] ?? null;
-var buildChip = (context, input) => {
-  const marked = markChipUrl(input.folderUrl, input.created);
-  return {
-    providerId: CHIP_PROVIDER_ID,
-    id: `design:${input.slug}`,
-    title: clip(oneLine(context.title), HOST_ATTACH_TITLE_MAX),
-    url: marked.length <= HOST_ATTACH_URL_MAX ? marked : input.folderUrl.length <= HOST_ATTACH_URL_MAX ? input.folderUrl : "",
-    text: buildChipText(context, input.mode),
-    data: { slug: input.slug, kind: context.kind }
-  };
-};
+var chipUrlOf = (kind, id, created) => markChipUrl(`https://${CHIP_LINK_HOST}/${kind}/${encodeURIComponent(id)}`, created);
+var buildChip = (context, input) => ({
+  providerId: CHIP_PROVIDER_ID,
+  id: `design:${input.slug}`,
+  title: clip(oneLine(context.title), HOST_ATTACH_TITLE_MAX),
+  url: chipUrlOf("design", input.slug, input.created),
+  text: buildChipText(context, input.mode),
+  data: { slug: input.slug, kind: context.kind }
+});
 
 // src/shared/screen-ops.ts
 var SCREEN_LIST_STALE_MESSAGE = "The screen list changed while you were working. Nothing was changed.";
@@ -31074,7 +31072,6 @@ function registerChecksRoutes(router, ctx) {
 // src/service/routes/chat.ts
 import { lstat as lstat29, mkdir as mkdir25, readFile as readFile29, rename as rename7, rm as rm21, stat as stat30, writeFile as writeFile12 } from "node:fs/promises";
 import path55 from "node:path";
-import { pathToFileURL as pathToFileURL3 } from "node:url";
 
 // src/shared/agent/revision-prompt.ts
 var SHORT_TEXT_MAX = 40;
@@ -31468,17 +31465,14 @@ var buildSystemChipText = (system) => [
   ...system.repo === null ? [`Write only inside ${system.folder}. Never edit .chamber/ or .versions/, and never mark the system ready.`] : [`${nameOf2(system)} lives in ${repoFolderOf(system.repo)}. Change it only after the user approves a reviewed diff in this chat.`],
   injection(system)
 ].join("\n");
-var buildSystemChip = (system, input) => {
-  const marked = markChipUrl(input.folderUrl, input.created);
-  return {
-    providerId: CHIP_PROVIDER_ID,
-    id: `system:${system.id}`,
-    title: clip(`${oneLine(system.name)} (design system)`, HOST_ATTACH_TITLE_MAX),
-    url: marked.length <= HOST_ATTACH_URL_MAX ? marked : input.folderUrl.length <= HOST_ATTACH_URL_MAX ? input.folderUrl : "",
-    text: buildSystemChipText(system),
-    data: { system: system.id }
-  };
-};
+var buildSystemChip = (system, input) => ({
+  providerId: CHIP_PROVIDER_ID,
+  id: `system:${system.id}`,
+  title: clip(`${oneLine(system.name)} (design system)`, HOST_ATTACH_TITLE_MAX),
+  url: chipUrlOf("system", system.id, input.created),
+  text: buildSystemChipText(system),
+  data: { system: system.id }
+});
 var buildSystemContinuePrompt = (system) => buildSystemChipText(system);
 var SYSTEM_PROMPT_EXISTING_MAX = 20;
 var existingLines = (projectDirectory, existing, listed) => {
@@ -31736,17 +31730,14 @@ var buildSystemBuildChipText = (input) => {
     CHIP_TEXT_HARD_MAX
   );
 };
-var buildSystemBuildChip = (input) => {
-  const marked = markChipUrl(input.rulesUrl, input.created);
-  return {
-    providerId: CHIP_PROVIDER_ID,
-    id: `system-build:${input.ticket}`,
-    title: "New design system",
-    url: marked.length <= HOST_ATTACH_URL_MAX ? marked : input.rulesUrl.length <= HOST_ATTACH_URL_MAX ? input.rulesUrl : "",
-    text: buildSystemBuildChipText(input),
-    data: { build: input.ticket }
-  };
-};
+var buildSystemBuildChip = (input) => ({
+  providerId: CHIP_PROVIDER_ID,
+  id: `system-build:${input.ticket}`,
+  title: "New design system",
+  url: chipUrlOf("system-build", input.ticket, input.created),
+  text: buildSystemBuildChipText(input),
+  data: { build: input.ticket }
+});
 var HEADER_PATH_MAX = 240;
 var buildSystemTicketHeader = (input) => {
   const header4 = [
@@ -33136,7 +33127,7 @@ function registerChatRoutes(router, ctx) {
     const record = choice.choice === "none-silent" ? created : await ctx.store.get(created.slug);
     const { context, text: text3 } = await instructions.prepare(record);
     await writeRulesFile(record.path, text3);
-    const chip = buildChip(context, { slug: record.slug, mode: "new", folderUrl: pathToFileURL3(record.path).href, created: record.state.created });
+    const chip = buildChip(context, { slug: record.slug, mode: "new", created: record.state.created });
     return filing === void 0 ? { slug: record.slug, chip } : { slug: record.slug, chip, filing };
   });
   router.on("POST /designs/:slug/prompt", async ({ params, body }) => {
@@ -33148,7 +33139,7 @@ function registerChatRoutes(router, ctx) {
     } catch (error) {
       ctx.log.warn("agent.rules-refresh-failed", { slug: record.slug, error: error instanceof Error ? error.message : String(error) });
     }
-    const chip = buildChip(context, { slug: record.slug, mode: "continue", folderUrl: pathToFileURL3(record.path).href, created: record.state.created });
+    const chip = buildChip(context, { slug: record.slug, mode: "continue", created: record.state.created });
     const { design } = record;
     if (input.purpose === "continue") {
       const openComments2 = design.comments.filter((comment) => comment.status === "open").length;
@@ -35163,7 +35154,7 @@ import { lstat as lstat35 } from "node:fs/promises";
 import path61 from "node:path";
 
 // src/shared/agent/mention.ts
-var MENTION_LINK_HOST = "design-chamber.invalid";
+var MENTION_LINK_HOST = CHIP_LINK_HOST;
 var mentionUrlOf = (slug) => `https://${MENTION_LINK_HOST}/${slug}`;
 var plural2 = (count2, one, many) => `${count2} ${count2 === 1 ? one : many}`;
 var fold = (text3) => text3.normalize("NFKC").toLowerCase();
@@ -37063,7 +37054,6 @@ function registerSystemCommentRoutes(router, ctx) {
 }
 
 // src/service/routes/system-build.ts
-import { pathToFileURL as pathToFileURL4 } from "node:url";
 var isRec10 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var parseSystemChipBody = (body) => {
   if (!isRec10(body)) throw new ApiError("bad-request", "Send the design system request as a JSON object.");
@@ -37108,7 +37098,6 @@ function registerSystemBuildRoutes(router, ctx) {
       brief: input.brief,
       projectDirectory: ticket.projectDirectory,
       rulesFile,
-      rulesUrl: pathToFileURL4(rulesFile).href,
       created: ticket.created
     });
     return { ticket: ticket.ticket, chip };
@@ -37141,9 +37130,6 @@ function registerSystemBuildRoutes(router, ctx) {
     return livingPageChunk(ctx, params.id, key, Number(rawN));
   });
 }
-
-// src/service/routes/system-chat.ts
-import { pathToFileURL as pathToFileURL5 } from "node:url";
 
 // src/service/check/system-run.ts
 import { mkdir as mkdir29 } from "node:fs/promises";
@@ -38680,7 +38666,7 @@ function registerSystemChatRoutes(router, ctx) {
     const edits = await ensureSystemEditService(ctx).editsFile.read(id, source.dir);
     const block2 = buildHandEditsBlock(edits.ledger, edits.dropped);
     const compactBlock = () => buildHandEditsBlock(edits.ledger, edits.dropped, { compact: true });
-    const chip = buildSystemChip(system, { folderUrl: pathToFileURL5(source.dir).href, created: state.created });
+    const chip = buildSystemChip(system, { created: state.created });
     const deliver = (build, tooLong) => {
       const attempts = block2 === null ? [null] : [block2, compactBlock(), null];
       let over = 0;

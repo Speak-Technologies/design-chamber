@@ -3168,6 +3168,58 @@ ${GUEST_UI_LOOK_CSS}`;
     return [...holder.childNodes].filter((node) => node instanceof HTMLElement);
   };
 
+  // src/shared/design-json.ts
+  var VIEWPORT_LAPTOP = Object.freeze({ id: "laptop", label: "Laptop", width: 1280, height: 800 });
+  var VIEWPORT_PHONE = Object.freeze({ id: "phone", label: "Phone", width: 390, height: 844 });
+  var CANONICAL_ORDER = [
+    "version",
+    "kind",
+    "title",
+    "created",
+    "updated",
+    "brief",
+    "sessionId",
+    "projectDirectory",
+    "preset",
+    "entry",
+    "viewports",
+    "screens",
+    "designSystem",
+    "tweaks",
+    "systemChoice",
+    "folderRequest",
+    "comments"
+  ];
+  var KNOWN_FIELDS = new Set(CANONICAL_ORDER);
+  var FLOW_WARNING_CODES = Object.freeze({
+    invalid: "invalid-flow",
+    "single-step": "flow-single-step",
+    "too-long": "flow-too-long",
+    "on-direction": "flow-on-direction",
+    split: "flow-split",
+    "no-shared-size": "flow-no-shared-size",
+    paused: "flow-paused"
+  });
+  var FLOW_PROBLEM_BY_CODE = new Map(
+    // Safe: the keys of FLOW_WARNING_CODES are exactly the FlowProblem union (its Record type).
+    Object.entries(FLOW_WARNING_CODES).map(([problem, code]) => [code, problem])
+  );
+  var ROW_WARNING_CODES = Object.freeze({
+    invalid: "invalid-row",
+    "single-screen": "row-single-screen",
+    "too-long": "row-too-long",
+    "on-direction": "row-on-direction",
+    "on-flow": "row-on-flow",
+    split: "row-split",
+    "no-shared-size": "row-no-shared-size",
+    paused: "row-paused",
+    columns: "row-columns"
+  });
+  var ROW_PROBLEM_BY_CODE = new Map(
+    // Safe: the keys of ROW_WARNING_CODES are exactly the RowProblem union (its Record type).
+    Object.entries(ROW_WARNING_CODES).map(([problem, code]) => [code, problem])
+  );
+
   // src/shared/agent/references-block.ts
   var NAME_MAX = 120;
   var safe = (text, max) => clip(oneLine(text), max).replace(/"/g, "'");
@@ -3191,8 +3243,12 @@ ${GUEST_UI_LOOK_CSS}`;
     ];
   };
 
+  // src/shared/agent/chip.ts
+  var DEFAULT_VIEWPORTS = `${formatViewport(VIEWPORT_LAPTOP)} + ${formatViewport(VIEWPORT_PHONE)}`;
+  var CHIP_LINK_HOST = "design-chamber.invalid";
+
   // src/shared/agent/mention.ts
-  var MENTION_LINK_HOST = "design-chamber.invalid";
+  var MENTION_LINK_HOST = CHIP_LINK_HOST;
   var mentionUrlOf = (slug) => `https://${MENTION_LINK_HOST}/${slug}`;
   var plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
   var fold = (text) => text.normalize("NFKC").toLowerCase();

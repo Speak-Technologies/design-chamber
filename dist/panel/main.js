@@ -10817,6 +10817,10 @@ ${FILED_BY_YOU}` : "";
     x: rect.x + rect.w * point.x - scroll.x,
     y: rect.y + rect.h * point.y - scroll.y
   });
+  var WALL_READY_TIMEOUT_MS = 2e4;
+  var frameStallMessage = (opened) => opened ? "The screen opened but never finished starting." : "The screen arrived but its frame never opened on this device.";
+  var acceptsReady = (state, stalled, recover) => state === "loading" || state === "error" && stalled && recover;
+  var shouldStall = (mine, token, state) => mine === token && state === "loading";
   var PHONE_LIVE_FRAMES_MAX = 2;
   var liveBudget = (compact, form) => form === "phone" ? PHONE_LIVE_FRAMES_MAX : compact ? RAIL_LIVE_FRAMES_MAX : PAGE_LIVE_FRAMES_MAX;
   var liveBoards = (boards, camera, surface, budget, margin) => {
@@ -11913,8 +11917,12 @@ ${FILED_BY_YOU}` : "";
     return api;
   };
 
+  // src/shared/agent/chip.ts
+  var DEFAULT_VIEWPORTS = `${formatViewport(VIEWPORT_LAPTOP)} + ${formatViewport(VIEWPORT_PHONE)}`;
+  var CHIP_LINK_HOST = "design-chamber.invalid";
+
   // src/shared/agent/mention.ts
-  var MENTION_LINK_HOST = "design-chamber.invalid";
+  var MENTION_LINK_HOST = CHIP_LINK_HOST;
   var mentionUrlOf = (slug) => `https://${MENTION_LINK_HOST}/${slug}`;
 
   // src/ui/model/attach-model.ts
@@ -18582,6 +18590,8 @@ ${bridge}
     let current2 = null;
     let token = 0;
     let readyTimer = null;
+    let opened = false;
+    let stalled = false;
     const listeners3 = /* @__PURE__ */ new Set();
     const setState = (next) => {
       state = next;
@@ -18621,6 +18631,7 @@ ${bridge}
         const mine = token;
         stopReadyTimer();
         error = null;
+        stalled = false;
         setState("loading");
         try {
           const saved = version === null && !options.loadDoc ? slotStorage(options.slug) : void 0;
@@ -18637,20 +18648,32 @@ ${bridge}
             if (message.type === "ready") {
               for (const reply of onReadyMessages(options.slug)) next.send(reply);
             }
-            if (message.type === "ready" && state === "loading") {
+            if (message.type === "ready" && acceptsReady(state, stalled, options.readyTimeout?.recover === true)) {
               stopReadyTimer();
+              stalled = false;
+              error = null;
               setState("ready");
             }
             for (const listener of [...listeners3]) listener(message);
           });
           current2 = next;
+          opened = false;
+          iframe.addEventListener(
+            "load",
+            () => {
+              if (mine === token) opened = true;
+            },
+            { once: true }
+          );
           iframe.src = doc.url;
           const timeout = options.readyTimeout;
           if (timeout) {
             readyTimer = setTimeout(() => {
               readyTimer = null;
-              if (mine !== token || state !== "loading") return;
-              error = timeout.message;
+              if (!shouldStall(mine, token, state)) return;
+              error = timeout.message ?? timeout.stalled?.(opened) ?? "This could not be loaded.";
+              stalled = true;
+              console.warn("Design Chamber: a design frame did not start", { artboard: options.artboardId, opened, waitedMs: timeout.ms });
               setState("error");
             }, timeout.ms);
           }
@@ -18678,6 +18701,7 @@ ${bridge}
   };
 
   // src/ui/wall/board-set.ts
+  var WALL_READY_TIMEOUT = { ms: WALL_READY_TIMEOUT_MS, stalled: frameStallMessage, recover: true };
   var LABEL_GAP_MIN = 18;
   var ARROW_SIZE = 12;
   var emptyPlan = () => ({ directions: { rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map() }, flows: { rows: /* @__PURE__ */ new Map(), stepOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() }, rowGroups: emptyRowGroups() });
@@ -19052,7 +19076,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         artboardId: art.id,
         title: art.viewport.id === PAGE_FILL_VIEWPORT_ID && pageMode ? `${ctx.detail.design.title}, full width` : `${art.screen?.title ?? ctx.detail.design.title} at ${viewportLabel(art.viewport)}`,
         mode: () => ctx.frameMode(),
-        ...ctx.present && options.present ? { keys: options.present.keys, readyTimeout: { ms: PRESENT_READY_TIMEOUT_MS, message: PRESENT_TIMEOUT_ERROR } } : {},
+        ...ctx.present && options.present ? { keys: options.present.keys, readyTimeout: { ms: PRESENT_READY_TIMEOUT_MS, message: PRESENT_TIMEOUT_ERROR } } : { readyTimeout: WALL_READY_TIMEOUT },
         scroll: () => self?.scroll ?? { x: 0, y: 0 },
         onState: () => {
           if (self && !ctx.disposed) {
@@ -19116,6 +19140,7 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
         artboardId: board.art.id,
         title: `${board.art.screen?.title ?? ctx.detail.design.title} (saved version)`,
         mode: () => "play",
+        readyTimeout: WALL_READY_TIMEOUT,
         scroll: () => board.scroll,
         onState: () => paint(board)
       });
@@ -24245,9 +24270,6 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
     return null;
   };
   var sheetSubtitle = (system) => `Read the project again and update ${system} from it.`;
-
-  // src/shared/agent/chip.ts
-  var DEFAULT_VIEWPORTS = `${formatViewport(VIEWPORT_LAPTOP)} + ${formatViewport(VIEWPORT_PHONE)}`;
 
   // src/shared/agent/system-rules.ts
   var SYSTEM_REFERENCE_DOCS = Object.freeze([
