@@ -152,6 +152,19 @@ describe('dc board show', () => {
     const line = shown.text.split('\n').find((one) => one.includes('"st_1"')) ?? '';
     assert.equal(JSON.parse(line.slice(line.indexOf('{'))).text, text);
   });
+
+  test('characters nobody can see are written as JSON escapes too, so the agent sees they are there; the value is unchanged', () => {
+    const text = 'a\u00adb\u200bc\u200dd\u2063e\u3164f\ufe0fg\u{e0049}\u{e0067}h\u{e0100}i\u{e0fff}j\ufeffk\u180el';
+    const shown = formatBoardShow(sourceOf({ schema: 'design-chamber/board@1', pages: [{ id: 'pg_1', title: 'P', items: [{ id: 'st_1', type: 'sticky', text }] }] }), { page: 'pg_1', section: null, items: [] });
+    assert.ok(shown.ok);
+    assert.ok(!/[\p{Default_Ignorable_Code_Point}\p{Bidi_Control}]/u.test(shown.text), JSON.stringify(shown.text));
+    const line = shown.text.split('\n').find((one) => one.includes('"st_1"')) ?? '';
+    assert.ok(line.includes('a\\u00adb\\u200bc\\u200dd\\u2063e\\u3164f\\ufe0fg\\udb40\\udc49\\udb40\\udc67h'), line);
+    assert.equal(JSON.parse(line.slice(line.indexOf('{'))).text, text);
+    // Text with none of them is printed as it is.
+    const plain = formatBoardShow(sourceOf({ schema: 'design-chamber/board@1', pages: [{ id: 'pg_1', title: 'P', items: [{ id: 'st_1', type: 'sticky', text: 'Plan 日本 👍 é' }] }] }), { page: 'pg_1', section: null, items: [] });
+    assert.ok(plain.ok && plain.text.includes('"Plan 日本 👍 é"'));
+  });
 });
 
 describe('dc board, the command', () => {

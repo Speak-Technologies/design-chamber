@@ -762,6 +762,43 @@ describe('drafts: the small print', () => {
     assert.deepEqual(clashEntry(failed as unknown as BoardClash, index, index), { id: 'st_1', label: 'Pricing', fields: ['not-applied'] });
   });
 
+  test('Use mine on a change that still does not fit says so and keeps it listed; once it fits, it is applied and the entry goes', async () => {
+    const sections: BoardFile = { ...START, pages: [{ id: 'pg_1', title: 'Ideas', items: ['a', 'b', 'c'].map((id, n) => ({ id: `sec_${id}`, type: 'section', x: n * 900, y: 0, w: 800, h: 600, title: id })) }] };
+    const rig = createRig(sections);
+    const doc = await rig.open();
+    // The user nests a new section in sec_a and retitles sec_c; meanwhile the agent makes that chain three deep and
+    // retitles sec_c too.
+    assert.equal(doc.apply([{ op: 'add', page: 'pg_1', item: { id: 'sec_n', type: 'section', x: 5, y: 5, w: 100, h: 100, title: 'Mine', in: 'sec_a' } }, { op: 'set', id: 'sec_c', props: { title: 'My c' } }], 'Add section').ok, true);
+    rig.agent([{ op: 'set', id: 'sec_a', props: { in: 'sec_b' } }, { op: 'set', id: 'sec_b', props: { in: 'sec_c' } }, { op: 'set', id: 'sec_c', props: { title: 'Their c' } }]);
+    await rig.deliver();
+    const listed = (): { id: string; fields: string[] }[] => doc.state().notices.flatMap((notice) => (notice.kind === 'agent-change' ? notice.clashes.map((clash) => ({ id: clash.id, fields: [...clash.fields] })) : []));
+    const [notice] = doc.state().notices;
+    assert.ok(notice?.kind === 'agent-change');
+    assert.deepEqual(listed(), [{ id: 'sec_n', fields: ['not-applied'] }, { id: 'sec_c', fields: ['text'] }]);
+    assert.deepEqual([itemOf(doc.state().board, 'sec_n')?.title, itemOf(doc.state().board, 'sec_n')?.in], ['Mine', undefined], 'the section is kept, loose');
+
+    // Still four deep: nothing changes, the user is told, and the entry stays for later.
+    const refused = doc.useMine(notice.id, 'sec_n');
+    assert.deepEqual(refused, { ok: false, message: "That change still doesn't fit the board as it is now, so it stays listed." });
+    assert.ok(!(refused.ok === false && refused.message.includes('\u2014')));
+    assert.deepEqual(listed(), [{ id: 'sec_n', fields: ['not-applied'] }, { id: 'sec_c', fields: ['text'] }]);
+    assert.equal(itemOf(doc.state().board, 'sec_n')?.in, undefined);
+
+    // Use mine for everything: what fits is applied and leaves the list, what does not stays.
+    assert.deepEqual(doc.useMine(notice.id, null), { ok: true, changed: true });
+    assert.equal(itemOf(doc.state().board, 'sec_c')?.title, 'My c');
+    assert.deepEqual(listed(), [{ id: 'sec_n', fields: ['not-applied'] }]);
+
+    // The chain gets shorter: now it fits, as one undo step, and the entry goes.
+    assert.equal(doc.apply([{ op: 'set', id: 'sec_a', props: { in: null } }], 'Move out').ok, true);
+    assert.deepEqual(doc.useMine(notice.id, 'sec_n'), { ok: true, changed: true });
+    assert.equal(itemOf(doc.state().board, 'sec_n')?.in, 'sec_a');
+    assert.deepEqual(listed(), []);
+    await rig.drain(doc);
+    assert.equal(itemOf(rig.file(), 'sec_n')?.in, 'sec_a');
+    doc.dispose();
+  });
+
   test('flush answers when the file breaks while it waits; closing while the drafts are still being read leaves no timer', async () => {
     const rig = createRig();
     const doc = await rig.open();

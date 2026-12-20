@@ -289,11 +289,22 @@ const SHAPE_TEXT_SEARCH_STEPS = 18;
 export const SHAPE_TEXT_LAYOUTS_MAX = 1 + SHAPE_TEXT_LINES_MAX * (3 + SHAPE_TEXT_SEARCH_STEPS);
 /** How many fitted shapes a text cache remembers before it starts again. */
 const SHAPE_FIT_MEMO_MAX = 2_000;
+/**
+ * And how much text they may hold between them (the characters of their keys, which carry the text; a fit's layout is
+ * about as large again many times over): a shape with the longest text, resized through every size of a drag, would
+ * otherwise keep 2,000 layouts of 10,000 characters.
+ */
+export const SHAPE_FIT_MEMO_CHARS_MAX = 200_000;
 
 /** A fitted shape text, relative to its box's top left (so a moved shape is not fitted again); null: nothing fits. */
 type ShapeFit = { layout: TextLayout; x: number; y: number; clip: Box } | null;
 /** Fitted shape texts by text cache: only what was chosen is kept, never a try that failed. */
-const shapeFits = new WeakMap<Map<string, TextLayout>, Map<string, ShapeFit>>();
+const shapeFits = new WeakMap<Map<string, TextLayout>, { fits: Map<string, ShapeFit>; chars: number }>();
+/** What a text cache remembers of fitted shapes: how many, and the characters of their keys. For tests. */
+export const shapeFitMemoSize = (cache: Map<string, TextLayout>): { entries: number; chars: number } => {
+  const memo = shapeFits.get(cache);
+  return { entries: memo?.fits.size ?? 0, chars: memo?.chars ?? 0 };
+};
 
 /**
  * Middle-aligned text in a convex shape (AD-2): the fewest lines it fits in, each try as wide as the shape is across the
@@ -318,15 +329,19 @@ const textInConvexShape = (ctx: ItemContext, kind: string, box: Box, pad: number
   if (ctx.textCache === undefined) return placeShapeFit(fitInConvexShape(kind, origin, pad, text, style), box);
   let memo = shapeFits.get(ctx.textCache);
   if (memo === undefined) {
-    memo = new Map();
+    memo = { fits: new Map(), chars: 0 };
     shapeFits.set(ctx.textCache, memo);
   }
   const key = JSON.stringify([kind, box.w, box.h, pad, text ?? null, style.font, style.size, style.bold === true, style.italic === true, style.align ?? null]);
-  let fit = memo.get(key);
+  let fit = memo.fits.get(key);
   if (fit === undefined) {
     fit = fitInConvexShape(kind, origin, pad, text, style);
-    if (memo.size >= SHAPE_FIT_MEMO_MAX) memo.clear();
-    memo.set(key, fit);
+    if (memo.fits.size >= SHAPE_FIT_MEMO_MAX || memo.chars + key.length > SHAPE_FIT_MEMO_CHARS_MAX) {
+      memo.fits.clear();
+      memo.chars = 0;
+    }
+    memo.fits.set(key, fit);
+    memo.chars += key.length;
   }
   return placeShapeFit(fit, box);
 };

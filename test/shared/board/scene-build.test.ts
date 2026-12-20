@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { SHAPE_TEXT_LAYOUTS_MAX, buildItem, buildScene, frameOf, itemTextBox, rotatedBounds, spanDecorations, type ItemContext, type SceneItem, type ScenePrim } from '../../../src/shared/board/scene/build.ts';
+import { SHAPE_FIT_MEMO_CHARS_MAX, SHAPE_TEXT_LAYOUTS_MAX, shapeFitMemoSize, buildItem, buildScene, frameOf, itemTextBox, rotatedBounds, spanDecorations, type ItemContext, type SceneItem, type ScenePrim } from '../../../src/shared/board/scene/build.ts';
 import { SHAPE_KINDS, commandsBounds, headPath, pointAlong, shapePath, shapeTextBox } from '../../../src/shared/board/scene/shapes.ts';
 import { defaultSize } from '../../../src/shared/board/placement.ts';
 import { lookFor } from '../../../src/shared/board/scene/look.ts';
@@ -300,6 +300,48 @@ describe('the work to fit text is bounded (10,000 characters, a side of 200,000)
     // The nearest such band: half a line higher the word no longer fits.
     const line = got.laid.layout.lineHeight;
     assert.ok(half(y - line / 2) * 2 - look.padding.shape * 2 < got.laid.layout.width, 'no nearer band holds the word');
+  });
+
+  test('one cache tells shapes apart: the same text in a taller, wider or other kind of shape is fitted on its own', () => {
+    const textCache = new Map<string, TextLayout>();
+    const text = 'Send the welcome email to new people';
+    const boxes = [
+      { shape: 'ellipse', w: 160, h: 60 },
+      { shape: 'ellipse', w: 160, h: 400 },
+      { shape: 'ellipse', w: 300, h: 60 },
+      { shape: 'diamond', w: 160, h: 400 },
+      { shape: 'triangle', w: 160, h: 400 },
+    ];
+    for (const round of [0, 1]) {
+      for (const { shape, w, h } of boxes) {
+        const box = { x: 7, y: 9, w, h };
+        const fields = item({ id: 'h', type: 'shape', shape, text });
+        const alone = itemTextBox(fields, box, { look, frameOf: () => undefined });
+        const shared = itemTextBox(fields, box, { look, frameOf: () => undefined, textCache });
+        assert.deepEqual(shared, alone, `${shape} ${w}x${h}, round ${round}`);
+      }
+    }
+    // The second round cost nothing, and a moved shape is the same fit somewhere else.
+    const before = layoutStats.calls;
+    const moved = itemTextBox(item({ id: 'h', type: 'shape', shape: 'ellipse', text }), { x: 500, y: 9, w: 160, h: 400 }, { look, frameOf: () => undefined, textCache });
+    assert.equal(layoutStats.calls, before);
+    assert.deepEqual(moved, itemTextBox(item({ id: 'h', type: 'shape', shape: 'ellipse', text }), { x: 500, y: 9, w: 160, h: 400 }, { look, frameOf: () => undefined }));
+  });
+
+  test('the fits a cache remembers are bounded by their text, not only their number: long texts push the old ones out', () => {
+    const textCache = new Map<string, TextLayout>();
+    // The longest text, in a shape wide enough to hold it, resized again and again (a drag).
+    for (let n = 0; n < 60; n += 1) {
+      itemTextBox(item({ id: 'h', type: 'shape', shape: 'ellipse', text: long }), { x: 0, y: 0, w: 60_000 + n, h: 4_000 }, { look, frameOf: () => undefined, textCache });
+      const held = shapeFitMemoSize(textCache);
+      assert.ok(held.chars <= SHAPE_FIT_MEMO_CHARS_MAX + BOARD_TEXT_MAX + 200, `${held.chars} characters held after ${n + 1} sizes`);
+    }
+    assert.ok(shapeFitMemoSize(textCache).entries < 60);
+    // Short texts are still all remembered.
+    const small = new Map<string, TextLayout>();
+    for (let n = 0; n < 300; n += 1) itemTextBox(item({ id: 'h', type: 'shape', shape: 'ellipse', text: `Step ${n}` }), { x: 0, y: 0, w: 200, h: 100 }, { look, frameOf: () => undefined, textCache: small });
+    assert.equal(shapeFitMemoSize(small).entries, 300);
+    assert.deepEqual(shapeFitMemoSize(new Map()), { entries: 0, chars: 0 });
   });
 
   test('stickies, texts and rectangles: a fixed number of layouts, and time that follows the text, not the box', () => {

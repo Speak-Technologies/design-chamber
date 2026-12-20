@@ -78,9 +78,33 @@ test('the deprecated format characters and the interlinear annotation marks are 
   for (const code of [...range(0x206a, 0x206f), ...range(0xfff9, 0xfffb)]) assert.ok(hidden(code), hex(code));
 });
 
+test('every default-ignorable code point is removed: the ones Unicode says draw as nothing, assigned or not', () => {
+  const kept: string[] = [];
+  let swept = 0;
+  for (let code = 0; code <= 0x10ffff; code += 1) {
+    if (code >= 0xd800 && code <= 0xdfff) continue;
+    const char = String.fromCodePoint(code);
+    if (!/\p{Default_Ignorable_Code_Point}/u.test(char)) continue;
+    swept += 1;
+    if (stripInvisible(`a${char}b`) !== 'ab') kept.push(hex(code));
+  }
+  assert.ok(swept > 4_000, `${swept} code points`);
+  assert.deepEqual(kept, []);
+  // The ones the first list missed: the rest of plane 14, the Mongolian selectors, the Khmer inherent vowels, the
+  // musical format marks and the reserved specials.
+  for (const code of [0xe0080, 0xe00ff, 0xe01f0, 0xe0fff, 0x180b, 0x180f, 0x17b4, 0x17b5, 0x1d173, 0x1d17a, 0xfff0, 0xfff8, 0x2065]) assert.ok(hidden(code), hex(code));
+});
+
+test('stripDisplayControls still keeps them all: labels on screen are not changed by the stricter cleaner', () => {
+  for (const code of [0x00ad, 0x200c, 0x200d, 0xfe0f, 0xe0067, 0xe0080, 0x180b, 0x3164]) {
+    const text = `a${String.fromCodePoint(code)}b`;
+    assert.equal(stripDisplayControls(text), text, hex(code));
+  }
+});
+
 test('stripInvisible: exactly those and nothing else, over every code point', () => {
   const wrong: string[] = [];
-  const gone = /[\p{Cc}\p{Bidi_Control}\u2028\u2029\u00ad\u034f\u115f\u1160\u180e\u200b-\u200d\u2060-\u2064\u206a-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/u;
+  const gone = /[\p{Cc}\p{Bidi_Control}\u2028\u2029\u00ad\u034f\u115f\u1160\u180e\u200b-\u200d\u2060-\u2064\u206a-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}\p{Default_Ignorable_Code_Point}]/u;
   for (let code = 0; code <= 0x10ffff; code += 1) {
     if (code >= 0xd800 && code <= 0xdfff) continue;
     const char = String.fromCodePoint(code);

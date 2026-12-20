@@ -9,7 +9,7 @@ import { boardPlain, lineIndexOf, pageLabel, plainText } from '../../shared/boar
 import type { BoardFile, BoardItem, BoardPage } from '../../shared/board/schema.ts';
 import { serializeItem } from '../../shared/board/serialize.ts';
 import { AREA_LABELS, cleanDetail, countFindings, sortFindings, withMessage } from '../../shared/checks.ts';
-import { stripInvisible } from '../../shared/display-text.ts';
+import { INVISIBLE_PATTERN, stripInvisible } from '../../shared/display-text.ts';
 import {
   BOARD_ANCHOR_IDS_MAX,
   BOARD_ID_PATTERN,
@@ -997,9 +997,13 @@ export const formatBoardOutline = (input: BoardSource): string => {
   return `${lines.join('\n')}\n`;
 };
 
-/** Characters that would break or reorder a printed line, written as JSON escapes (the value is unchanged). */
-const LINE_UNSAFE = /[\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
-const escapeLine = (json: string): string => json.replace(LINE_UNSAFE, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
+/**
+ * Characters that would break or reorder a printed line, and characters nobody can see (`INVISIBLE_PATTERN`: the agent
+ * edits these lines, so it must see that they are there), written as JSON escapes; the value is unchanged. A character
+ * outside the basic plane is written as its two halves, as JSON does.
+ */
+const LINE_UNSAFE = new RegExp(INVISIBLE_PATTERN.source, 'gu');
+const escapeLine = (json: string): string => json.replace(LINE_UNSAFE, (ch) => Array.from({ length: ch.length }, (_, at) => `\\u${ch.charCodeAt(at).toString(16).padStart(4, '0')}`).join(''));
 
 export type BoardShowQuery = { page: string; section: string | null; items: readonly string[] };
 

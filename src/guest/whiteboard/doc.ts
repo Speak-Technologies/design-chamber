@@ -59,6 +59,9 @@ export type DocChanges = (listener: (batch: { reset: boolean; events: readonly C
 /** Where unsaved changes are mirrored so a reload keeps them (`host.storage` fits). */
 export type DocDraftStore = { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void>; delete(key: string): Promise<void>; keys(): Promise<string[]> };
 
+/** Use mine on a change that still cannot be applied (the nesting limit, a loop): nothing changes and it stays listed. */
+export const USE_MINE_STILL_BLOCKED = "That change still doesn't fit the board as it is now, so it stays listed.";
+
 export type BoardDocOptions = {
   /** This view's writer id; a new one by default. */
   writer?: string;
@@ -968,9 +971,21 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     if (record === null) return { ok: true, changed: false };
     const chosen = record.clashes.filter(pick);
     if (chosen.length === 0) return { ok: true, changed: false };
-    const outcome = commit(useMineOps(chosen), { label }, false);
+    // A change listed as not applied (a nesting limit, a loop) may still not fit. Tried here on the board as the ones
+    // before it leave it: one that changes nothing stays listed, for when the board has room for it.
+    const stuck: BoardClash[] = [];
+    let trial = current;
+    for (const clash of chosen) {
+      if (trial === null) break;
+      const tried = applyWithInverse(trial, clash.useMine);
+      if (clash.kind === 'failed' && clash.useMine.length > 0 && tried.board === trial) stuck.push(clash);
+      else trial = tried.board;
+    }
+    const taken = chosen.filter((clash) => !stuck.includes(clash));
+    if (taken.length === 0) return { ok: false, message: USE_MINE_STILL_BLOCKED };
+    const outcome = commit(useMineOps(taken), { label }, false);
     if (!outcome.ok) return outcome;
-    record.clashes = record.clashes.filter((clash) => !chosen.includes(clash));
+    record.clashes = record.clashes.filter((clash) => !taken.includes(clash));
     if (record.kind === 'other' && record.clashes.length === 0) dropNotices((entry) => entry === record);
     emit();
     return plain(outcome);

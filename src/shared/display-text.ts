@@ -20,9 +20,11 @@ export const stripDisplayControls = (text: string): string => text.replace(DISPL
  * joiner, the Hangul fillers, the Mongolian vowel separator, the zero-width space and joiners, the word joiner and
  * invisible operators (U+2060 to U+2064), the deprecated format characters (U+206A to U+206F), both blocks of
  * variation selectors, the BOM, the interlinear annotation marks and the whole tag block (U+E0000 to U+E007F).
- * Written as escapes on purpose.
+ * Written as escapes on purpose. And every other code point Unicode marks as default-ignorable (drawn as nothing by
+ * design, assigned or not: the rest of plane 14, the Mongolian selectors, the musical format marks), by property, so
+ * the list above cannot fall behind it.
  */
-const INVISIBLE_SOURCE = '[\\u00ad\\u034f\\u115f\\u1160\\u180e\\u200b-\\u200d\\u2060-\\u2064\\u206a-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff9-\\ufffb\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}]';
+const INVISIBLE_SOURCE = '[\\u00ad\\u034f\\u115f\\u1160\\u180e\\u200b-\\u200d\\u2060-\\u2064\\u206a-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff9-\\ufffb\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}\\p{Default_Ignorable_Code_Point}]';
 const INVISIBLE = new RegExp(INVISIBLE_SOURCE, 'gu');
 /** One character `stripInvisible` removes (a display control included). Not global: safe to `test` again and again. */
 export const INVISIBLE_PATTERN = new RegExp(`${INVISIBLE_SOURCE}|${DISPLAY_CONTROLS.source}`, 'u');
