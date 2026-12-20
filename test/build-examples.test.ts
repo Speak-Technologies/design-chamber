@@ -87,3 +87,29 @@ test('a link inside an example is refused, never followed', { skip: process.plat
   await symlink('/etc/hostname', input.at('rules/examples/page-landing/assets/host.svg'));
   await refuses(input, /is a link/);
 });
+
+const BOARD: Record<string, FileContent> = {
+  'artifact.json': { schema: 'design-chamber/artifact@1', type: 'whiteboard', title: 'Map' },
+  'board.json': { schema: 'design-chamber/board@1', pages: [{ id: 'pg_main', title: 'Page 1', items: [{ id: 'st_1', type: 'sticky', text: 'Hi' }] }] },
+  'README.md': 'A board.\n',
+};
+const withShipped = (shipped: boolean) => [{ id: 'whiteboard', shipped }];
+
+test('an example of a type that does not ship is checked but not copied; once it ships it is copied', async (t) => {
+  const input = await fixture(t, { 'page-landing': PAGE, 'whiteboard-mindmap': BOARD });
+  assert.deepEqual(await buildExamples({ ...input, types: withShipped(false) }), ['page-landing']);
+  await assert.rejects(access(path.join(input.distDir, 'skills', 'design-chamber', 'examples', 'whiteboard-mindmap')), 'the board example is not there');
+  assert.deepEqual(await buildExamples({ ...input, types: withShipped(true) }), ['page-landing', 'whiteboard-mindmap']);
+  assert.equal(await readFile(path.join(input.distDir, 'skills', 'design-chamber', 'examples', 'whiteboard-mindmap', 'board.json'), 'utf8'), await readFile(input.at('rules/examples/whiteboard-mindmap/board.json'), 'utf8'));
+});
+
+test('a whiteboard example with a board that does not parse, a connector that points nowhere or no board is refused even while the type is off', async (t) => {
+  const bad = await fixture(t, { 'whiteboard-mindmap': { ...BOARD, 'board.json': '{ "schema": ' } });
+  await assert.rejects(buildExamples({ ...bad, types: withShipped(false) }), (error: unknown) => error instanceof ExampleError && /board\.json doesn't parse/.test(error.message));
+  const loose = await fixture(t, {
+    'whiteboard-mindmap': { ...BOARD, 'board.json': { schema: 'design-chamber/board@1', pages: [{ id: 'pg_main', title: 'P', items: [{ id: 'c_1', type: 'connector', from: { item: 'gone' }, to: { x: 1, y: 1 } }] }] } },
+  });
+  await assert.rejects(buildExamples({ ...loose, types: withShipped(false) }), (error: unknown) => error instanceof ExampleError && /board\.json has a problem/.test(error.message));
+  const none = await fixture(t, { 'whiteboard-mindmap': { 'artifact.json': BOARD['artifact.json'] ?? {}, 'README.md': 'x' } });
+  await assert.rejects(buildExamples({ ...none, types: withShipped(false) }), (error: unknown) => error instanceof ExampleError && /has no board\.json/.test(error.message));
+});

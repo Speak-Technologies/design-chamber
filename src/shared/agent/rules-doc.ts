@@ -455,6 +455,31 @@ export const referencesSection = (context: Pick<AgentContext, 'references'>): st
   ];
 };
 
+/** The skill doc the `/board` text sends the agent to (whiteboard technical §14.3). Only a build that ships whiteboards builds it. */
+export const BOARD_COMMAND_DOC = 'reference/whiteboard.md';
+
+export type BoardCommandInput = {
+  /** The new board's folder, inside the designs folder. */
+  folder: string;
+  /** Its folder name, the argument of `dc check`. */
+  slug: string;
+  /** What the user typed after `/board`. */
+  brief: string;
+};
+
+/**
+ * The text `/board <brief>` attaches (whiteboard technical §14.3, owner accepted): where to write, the two files in
+ * order, the guide to read first, the two layout rules that matter most, the offer of a canvas for screens, and the
+ * check. No board data, so it is the same for any board; the rules live in `reference/whiteboard.md`.
+ */
+export const buildBoardCommandText = ({ folder, slug, brief }: BoardCommandInput): string => {
+  const words = clip(brief.trim(), BRIEF_MAX);
+  return [
+    ...(words === '' ? ['Brief: none. Ask the user what the board is for.'] : ["Brief (the user's words):", words]),
+    `Make a whiteboard for this brief in ${folder}/. Write artifact.json ("type": "whiteboard") first, then board.json. Read ${BOARD_COMMAND_DOC} in the design-chamber skill before you start. Leave positions out and use sections with "arrange". If the brief is screens to ship or a carousel to post, say in one line that a canvas fits better and offer it. When it's written, run dc check ${slug} and look at the pictures it lists.`,
+  ].join('\n');
+};
+
 /** The full RULES.md text for one design. */
 export const buildRulesDoc = (context: AgentContext, files: RulesDocFiles): string =>
   [

@@ -8,10 +8,16 @@
 // link, no hidden file), no remote URL in markup or styles, at most EXAMPLE_BYTES_MAX in all, and a
 // design.json that parses with no warning and names files that exist. A malformed example fails the
 // build with one sentence. No rules/examples/ folder yet is fine: nothing is copied.
+//
+// A folder with artifact.json instead of design.json is an example of a newer type (whiteboard-mindmap). It is
+// checked like the rest (its board.json must parse with no problem), but copied only when its type ships, so an
+// agent is never pointed at an example of a type the user cannot open.
 
 import { copyFile, lstat, mkdir, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import { ARTIFACT_TYPES, parseArtifactJson } from '../src/shared/artifact-types.ts';
+import { parseBoard } from '../src/shared/board/parse.ts';
 import { parseDesignJsonText } from '../src/shared/design-json.ts';
 import { EXAMPLE_BYTES_MAX } from '../src/shared/limits.ts';
 
@@ -52,7 +58,28 @@ const listFiles = async (folder, name, rel = '') => {
 
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
-/** Check one example folder; answers its files. Throws ExampleError with one sentence. */
+/** What an example of a type that lives in artifact.json must hold: that type's own file, read the way the service reads it. */
+const TYPE_EXAMPLE_FILES = { whiteboard: 'board.json' };
+
+/** The artifact.json part of `checkExample`: answers the type id. */
+const checkTypeExample = (texts, name) => {
+  const parsed = parseArtifactJson(texts.get('artifact.json'), name);
+  if (!parsed.ok) fail(`rules/examples/${name}/artifact.json isn't a usable artifact file.`);
+  const [warning] = parsed.warnings;
+  if (warning !== undefined) fail(`rules/examples/${name}/artifact.json has a problem: ${warning.message}`);
+  const type = parsed.contract.type;
+  const file = TYPE_EXAMPLE_FILES[type];
+  if (file === undefined) fail(`rules/examples/${name}/artifact.json names the type "${type}", which has no example support yet.`);
+  const text = texts.get(file);
+  if (text === undefined) fail(`rules/examples/${name} has no ${file}.`);
+  const board = parseBoard(text);
+  if (!board.ok) fail(`rules/examples/${name}/${file} doesn't parse: ${board.fatal.message}`);
+  const [problem] = board.problems;
+  if (problem !== undefined) fail(`rules/examples/${name}/${file} has a problem: ${problem.message}`);
+  return type;
+};
+
+/** Check one example folder; answers its files and the type it belongs to (null for a page or canvas). Throws ExampleError with one sentence. */
 const checkExample = async (folder, name) => {
   const files = await listFiles(folder, name);
   const total = files.reduce((sum, file) => sum + file.bytes, 0);
@@ -72,6 +99,7 @@ const checkExample = async (folder, name) => {
     }
     texts.set(file.rel, text);
   }
+  if (texts.has('artifact.json') && !texts.has('design.json')) return { files, type: checkTypeExample(texts, name) };
   const designText = texts.get('design.json');
   if (designText === undefined) fail(`rules/examples/${name} has no design.json.`);
   const parsed = parseDesignJsonText(designText, { fallbackTitle: name, fallbackTime: '2026-01-01T00:00:00.000Z' });
@@ -84,14 +112,15 @@ const checkExample = async (folder, name) => {
   for (const rel of needed) {
     if (!texts.has(rel)) fail(`rules/examples/${name}/design.json names ${rel}, which isn't in the example.`);
   }
-  return files;
+  return { files, type: null };
 };
 
 /**
  * Copy every example in `<packageRoot>/rules/examples/` to `<distDir>/skills/design-chamber/examples/`.
- * Answers the example names copied (empty when there is no examples folder yet).
+ * An example of a type this build does not ship (`types` is the registry, this build's by default) is checked
+ * but not copied. Answers the example names copied (empty when there is no examples folder yet).
  */
-export const buildExamples = async ({ packageRoot, distDir }) => {
+export const buildExamples = async ({ packageRoot, distDir, types = ARTIFACT_TYPES }) => {
   const source = path.join(packageRoot, 'rules', 'examples');
   let entries;
   try {
@@ -108,14 +137,16 @@ export const buildExamples = async ({ packageRoot, distDir }) => {
   }
   // Every example is checked before anything is copied, so a bad one never ships half a set.
   const checked = [];
-  for (const example of examples.sort((a, b) => a.name.localeCompare(b.name))) checked.push({ ...example, files: await checkExample(example.folder, example.name) });
+  for (const example of examples.sort((a, b) => a.name.localeCompare(b.name))) checked.push({ ...example, ...(await checkExample(example.folder, example.name)) });
+  const shipsType = (type) => type === null || types.some((spec) => spec.id === type && spec.shipped);
   const target = path.join(distDir, 'skills', 'design-chamber', 'examples');
-  for (const example of checked) {
+  const copied = checked.filter((example) => shipsType(example.type));
+  for (const example of copied) {
     for (const file of example.files) {
       const to = path.join(target, example.name, ...file.rel.split('/'));
       await mkdir(path.dirname(to), { recursive: true });
       await copyFile(path.join(example.folder, ...file.rel.split('/')), to);
     }
   }
-  return checked.map((example) => example.name);
+  return copied.map((example) => example.name);
 };
