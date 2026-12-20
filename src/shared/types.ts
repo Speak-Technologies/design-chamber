@@ -347,7 +347,32 @@ export type HandEdit = HandEditBase & (
   | { kind: 'element'; screen: string | null; element: string; action: 'move' | 'resize' | 'group' | 'ungroup' | 'delete' | 'lock' | 'unlock' }
   | { kind: 'media'; screen: string | null; element: string; file: string }
   | { kind: 'goto'; screen: string | null; element: string; target: string | null }
-  | { kind: 'replace-text'; find: string; replace: string; count: number; screens: number });
+  | { kind: 'replace-text'; find: string; replace: string; count: number; screens: number }
+  // Phase 4 whiteboard AD-20: the user's board changes on one board page, counted by `diffBoards` over the user's
+  // own ops (never Design Chamber's placement). Consecutive patches merge into the newest entry for that page.
+  | BoardHandEdit);
+
+/** The `board` hand edit (whiteboard AD-20). Lists are capped and fold into their `...More` counts; moves and resizes are counted, never listed. */
+export type BoardHandEdit = {
+  kind: 'board';
+  page: string;
+  pageTitle: string;
+  /** ≤ 20. */
+  added: { id: string; type: string; text: string }[];
+  addedMore: number;
+  moved: number;
+  resized: number;
+  restyled: number;
+  /** ≤ 5. */
+  text: { id: string; before: string; after: string }[];
+  textMore: number;
+  /** ≤ 10. */
+  deleted: { id: string; text: string }[];
+  deletedMore: number;
+  pages: { added: string[]; renamed: [string, string][]; deleted: string[] };
+  /** The imported file's name when the change was an import (W9), else null. */
+  imported: string | null;
+};
 
 // ---- Settings [§6.5] ----
 
@@ -414,6 +439,13 @@ export type ChangeEvent = {
   files?: string[];
   /** Set only on events the edit pipeline emits for the user's own writes (Phase 2 §2.6); absent on watcher events. */
   origin?: 'user';
+  /**
+   * Phase 4 whiteboard AD-7, AD-9: on a board patch's `files` event, the surface that wrote it
+   * (`BOARD_WRITER_ID_PATTERN`), so that surface ignores its own echo and another surface merges quietly.
+   */
+  writer?: string;
+  /** Phase 4 whiteboard AD-7: on a board patch's `files` event, the sha256 of the `board.json` it wrote. */
+  sha?: string;
   /** `system` events only: the system id (`SYSTEM_ID_PATTERN`). */
   system?: string;
   /** `system` events only: what changed. */
@@ -608,7 +640,28 @@ export type CheckCode =
   | 'layout-file-edited'
   | 'wall-overruled'
   | 'note-edited'
-  | 'placed-screen-gone';
+  | 'placed-screen-gone'
+  // Phase 4 whiteboard AD-26: findings on a board (the rules are `boardFindings` in src/shared/board/check-rules.ts)
+  | 'board-invalid'
+  | 'board-problem'
+  | 'board-design-files'
+  | 'board-cap'
+  | 'board-overlap'
+  | 'board-text-clipped'
+  | 'board-text-tiny'
+  | 'board-contrast'
+  | 'board-connector-loose'
+  | 'board-connector-crosses'
+  | 'board-far'
+  | 'board-outside-section'
+  | 'board-section-small'
+  | 'board-section-empty'
+  | 'board-media-missing'
+  | 'board-media-case'
+  | 'board-media-type'
+  | 'board-media-cap'
+  | 'board-fonts-missing'
+  | 'board-pictures-partial';
 
 export type CheckSeverity = 'error' | 'warning' | 'info';
 
@@ -727,6 +780,27 @@ export type CheckFindingData = {
   detail?: string;
   /** ≤ `CHECK_SELECTOR_MAX`, one line, untrusted. */
   selector?: string;
+  /**
+   * Phase 4 whiteboard AD-26: where on the board a finding is. `page` and every id match `BOARD_ID_PATTERN`
+   * (checked when read back), at most 20 ids; `line` is the 1-based line in board.json. On a board finding
+   * `screen` holds the board page id and `viewport` is null.
+   */
+  board?: { page: string; ids: string[]; section?: string; line?: number };
+};
+
+/** One picture of a board check (whiteboard AD-26), as `--json` and `check.json` record it. */
+export type BoardPictureRecord = {
+  /** `.chamber/check/r-<runId>/<name>.png`, design-relative. */
+  path: string;
+  page: string;
+  section: string | null;
+  /** The pictured region in board units. */
+  region: Rect;
+  scale: number;
+  /** The scale is at least the readable floor (`LOOK_SCALE_MIN`). */
+  readable: boolean;
+  /** 1 to `BOARD_CHECK_TILES_MAX` when the region was tiled, else null. */
+  tile: number | null;
 };
 
 /** What the service answers: the stored finding plus the severity and sentence it derives from `code`. */
@@ -772,6 +846,8 @@ export type CheckReport = {
     findings: CheckFindingData[];
     /** `.chamber/check/<runId>/wall.png`, design-relative, when the wall picture was made. */
     wall?: string;
+    /** Phase 4 whiteboard AD-26: a board's pictures (`artboards` stays empty on a board). */
+    board?: { pictures: BoardPictureRecord[] };
   } | null;
 };
 

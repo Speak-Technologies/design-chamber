@@ -866,6 +866,9 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         return `- Linked ${e.element} on ${e.screen ?? 'the page'} to ${e.target ?? 'nothing'}`;
       case 'replace-text':
         return `- Replaced "${e.find}" with "${e.replace}" in ${e.count} places`;
+      // Phase 4 whiteboard: the fake records none until src/guest/fakes/whiteboard.ts builds boards.
+      case 'board':
+        return `- Changed the board page "${e.pageTitle}" in board.json`;
     }
   };
 

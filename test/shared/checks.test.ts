@@ -785,3 +785,37 @@ test('Phase 4: a forged severity or message in check.json cannot change what the
   assert.equal(shown.severity, 'info');
   assert.equal(shown.message, 'Home has 3 spacing values off the system\'s scale, for example 13px.');
 });
+
+// ---- Phase 4 whiteboard (documentation/specs/phase-4-whiteboard-technical.md AD-26), W-T0 ----
+test('whiteboard: the 20 board codes exist with the severities of the AD-26 table, and each reads without params', () => {
+  const expected: Record<string, 'error' | 'warning' | 'info'> = {
+    'board-invalid': 'error',
+    'board-problem': 'warning',
+    'board-design-files': 'error',
+    'board-cap': 'error',
+    'board-overlap': 'warning',
+    'board-text-clipped': 'warning',
+    'board-text-tiny': 'warning',
+    'board-contrast': 'warning',
+    'board-connector-loose': 'warning',
+    'board-connector-crosses': 'info',
+    'board-far': 'warning',
+    'board-outside-section': 'warning',
+    'board-section-small': 'warning',
+    'board-section-empty': 'info',
+    'board-media-missing': 'error',
+    'board-media-case': 'error',
+    'board-media-type': 'error',
+    'board-media-cap': 'warning',
+    'board-fonts-missing': 'warning',
+    'board-pictures-partial': 'info',
+  };
+  for (const [code, severity] of Object.entries(expected)) {
+    assert.ok(isCheckCode(code), code);
+    assert.equal(severityOf(code as CheckFindingData['code']), severity, code);
+    const message = findingMessage({ code: code as CheckFindingData['code'], file: null, screen: null, viewport: null });
+    assert.ok(message.length > 8 && !message.includes('?') && !/[–—]/.test(message), `${code}: ${message}`);
+  }
+  assert.equal(CHECK_CODES.filter((code) => code.startsWith('board-')).length, Object.keys(expected).length);
+  assert.equal(findingMessage({ code: 'board-cap', file: 'board.json', screen: null, viewport: null, params: { count: 3001, max: 3000 } }), 'board.json has 3001, over the limit of 3000.');
+});

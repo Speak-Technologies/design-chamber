@@ -626,6 +626,57 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
       }
     },
   },
+  // ---- Phase 4 whiteboard (AD-26), W-T0 ----
+  // Severities are the spec's. These sentences are the fallback from code and params alone; WP-W1-C adds the
+  // board page, item ids and line from `CheckFindingData.board` in report-text.ts.
+  'board-invalid': { severity: 'error', sentence: () => "board.json can't be read. Fix it; until then the user sees the last good version." },
+  'board-problem': { severity: 'warning', sentence: () => "Part of board.json was skipped: an unknown item type, or a link to an id that isn't there." },
+  'board-design-files': { severity: 'error', sentence: (f) => `A whiteboard folder can't hold ${f.file ?? 'design.json, index.html or screens/'}. Remove it.` },
+  'board-cap': {
+    severity: 'error',
+    sentence: (f) =>
+      f.params?.count === undefined || f.params.max === undefined
+        ? 'board.json is over one of its limits.'
+        : `board.json has ${num(f.params.count)}, over the limit of ${num(f.params.max)}.`,
+  },
+  'board-overlap': { severity: 'warning', sentence: () => 'Two items on the board overlap. Move one, or leave out x and y so Design Chamber places it.' },
+  'board-text-clipped': { severity: 'warning', sentence: () => 'The text of an item is cut off. Shorten it, or let the item grow.' },
+  'board-text-tiny': {
+    severity: 'warning',
+    sentence: (f) =>
+      f.params?.px === undefined
+        ? 'Some text is too small to read at 100%. Shorten it or make the item bigger.'
+        : `Some text is ${num(f.params.px)} units tall, too small to read at 100%. Shorten it or make the item bigger.`,
+  },
+  'board-contrast': {
+    severity: 'warning',
+    sentence: (f) =>
+      f.params?.ratio === undefined || f.params.min === undefined
+        ? 'Some text is hard to read against what is behind it. Use palette colours, which always pass.'
+        : `Some text has contrast ${num(f.params.ratio, 1)}${f.params.scheme === undefined ? '' : ` in ${f.params.scheme}`} (needs ${num(f.params.min, 1)}). Use palette colours, which always pass.`,
+  },
+  'board-connector-loose': { severity: 'warning', sentence: () => 'A connector doesn\'t connect to anything at one end. Attach it with "to": {"item": "<id>"}.' },
+  'board-connector-crosses': { severity: 'info', sentence: () => "A connector runs through an item it doesn't join." },
+  'board-far': { severity: 'warning', sentence: () => 'An item is far away from everything else on its page. Move it near the rest or leave out x and y.' },
+  'board-outside-section': { severity: 'warning', sentence: () => 'An item sits outside the section that holds it. Leave out x and y so it is placed inside.' },
+  'board-section-small': {
+    severity: 'warning',
+    sentence: (f) => `A section is too small for its ${f.params?.count === undefined ? '' : `${num(f.params.count)} `}items. Remove its w and h so it grows.`,
+  },
+  'board-section-empty': { severity: 'info', sentence: () => 'A section is empty.' },
+  'board-media-missing': { severity: 'error', sentence: (f) => `${f.file ?? 'A picture or video board.json names'} is missing.` },
+  'board-media-case': { severity: 'error', sentence: (f) => `${f.file ?? 'A picture or video board.json names'} matches a file only in another letter case. Use the exact name.` },
+  'board-media-type': { severity: 'error', sentence: (f) => `${f.file ?? 'A picture or video board.json names'} is not the kind of file its name says.` },
+  'board-media-cap': { severity: 'warning', sentence: () => "The board's pictures and videos are over a limit, so new uploads are refused." },
+  'board-fonts-missing': { severity: 'warning', sentence: () => "The board fonts couldn't be read, so text in the pictures may wrap differently from the board." },
+  'board-pictures-partial': {
+    severity: 'info',
+    sentence: (f) =>
+      f.params?.count === undefined
+        ? "Some parts of the board weren't pictured. Look at one with dc look."
+        : `${num(f.params.count)} ${f.params.count === 1 ? "part of the board wasn't" : "parts of the board weren't"} pictured. Look at one with dc look.`,
+  },
+  // ---- end Phase 4 whiteboard ----
 };
 
 export const CHECK_CODES: readonly CheckCode[] = Object.freeze(Object.keys(RULES) as CheckCode[]);

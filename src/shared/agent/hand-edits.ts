@@ -97,7 +97,24 @@ const lineOf = (entry: HandEdit, quoteMax: number): string => {
         : `- Linked ${q(entry.element)} on ${onScreen(entry.screen, bare)} to ${bare(entry.target)}`;
     case 'replace-text':
       return `- Replaced ${q(entry.find)} with ${q(entry.replace)} in ${plural(entry.count, 'place')} on ${plural(entry.screens, 'screen')}`;
+    // Phase 4 whiteboard AD-20 (W-T0): counts only. WP-W1-B renders the full sentence from board-prompts.ts.
+    case 'board':
+      return `- Changed the board page ${q(entry.pageTitle)} in board.json: ${boardCounts(entry)}`;
   }
+};
+
+/** "added 5 items, moved 12 items, ..." from a `board` entry's counts; never coordinates. */
+const boardCounts = (entry: Extract<HandEdit, { kind: 'board' }>): string => {
+  const parts = [
+    ['added', entry.added.length + entry.addedMore],
+    ['moved', entry.moved],
+    ['resized', entry.resized],
+    ['restyled', entry.restyled],
+    ['changed the text of', entry.text.length + entry.textMore],
+    ['deleted', entry.deleted.length + entry.deletedMore],
+  ] as const;
+  const words = parts.filter(([, n]) => n > 0).map(([verb, n]) => `${verb} ${plural(n, 'item')}`);
+  return words.length === 0 ? 'changed its board pages' : words.join(', ');
 };
 
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
@@ -198,7 +215,9 @@ const filesOf = (entries: readonly HandEdit[]): string[] => {
                         ? ['design.json']
                         : entry.kind === 'style' || entry.kind === 'element' || entry.kind === 'media' || entry.kind === 'goto'
                           ? [entry.screen === null ? 'index.html' : `screens/${safe(entry.screen, HAND_EDIT_QUOTE_MAX)}.html`]
-                          : [];
+                          : entry.kind === 'board'
+                            ? ['board.json']
+                            : [];
     for (const file of named) if (!files.includes(file)) files.push(file);
   }
   return files;
