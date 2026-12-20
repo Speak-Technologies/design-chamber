@@ -203,3 +203,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Happens:** downgrade or mixed versions only · rare · **Effect:** a different wall on the older build only; the marks are kept (normalising happens in memory, and screen actions move the raw entries as they are), so the full rows and flows return after updating
 **Why not fixed now:** an older build can't know limits or fields it never had; every addition is readable by it (library and canvas spec §D.3).
 **Fix prompt:** none. Update again; the canvas reads as before.
+
+### KI-69: The scan drops the "themes in code" count whenever it names other CSS themes
+🟣 Minor · found 2026-12-20 · `src/ui/model/new-system-model.ts:261` · owner: ui-ux-developer
+**What:** `missedLine` leaves out "N themes in code" whenever `otherThemes` is not empty. The two are different things: `codeThemes` counts files the scan never reads (`theme.ts`, `tailwind.config.*`, `*.styles.ts`, `styled*.ts`, from `CODE_THEME` in `src/service/systems/candidates.ts:44`), while `otherThemes` names selector themes found inside the CSS it did read (`[data-theme=ocean]`). Hiding one because of the other drops real information, and `documentation/features/design-systems.md` says they are "the same themes".
+**Who:** a user scanning an existing design system folder · **Seen:** visible: the missed line says less than the scan saw
+**Happens:** a project with both a theme config in code (a Tailwind config, a `theme.ts`) and a CSS file with a non light/dark theme selector · edge case · **Effect:** the sheet no longer says those code theme files were left for the agent; the general sentence ("themes written in code are left for the agent") still stands
+**Why not fixed now:** small effect; found in re-QA of Phase 4 PR 1
+**Fix prompt:**
+> In `src/ui/model/new-system-model.ts` `missedLine`, count `codeThemes` again whatever `otherThemesOf(summary)` holds, and word it so the two lines don't read as a repeat (for example "1 theme file in code"). Update the test in `test/ui/new-system-model.test.ts` and the `system-brand-files.mjs` harness check that asserts "themes in code" is absent, and fix the "Other themes" paragraph in `documentation/features/design-systems.md`. Gates: `npm run check`, `npm run guest-check`.
