@@ -341,6 +341,27 @@ describe('rebase: beyond the table', () => {
     assert.deepEqual(result.clashes, []);
   });
 
+  test('a table that differs from the user\'s only in "cols" is not taken for the user\'s edit landing', () => {
+    const base = parsed(board([page('p1', [{ id: 'tb', type: 'table', rows: [['h1', 'h2'], [1, 2]], cols: [{ w: 80 }, { w: 90 }] }])]));
+    const mine: BoardOp[] = [{ op: 'cols', id: 'tb', at: 0, insert: 0, remove: 1 }];
+    assert.deepEqual((findItem(applyOps(base, mine).board, 'tb')?.item as Record<string, unknown>).cols, [{ w: 90 }]);
+    // Their file has the rows the user's edit gives, but the first column's width: they removed the other column.
+    const theirs = parsed(board([page('p1', [{ id: 'tb', type: 'table', rows: [['h2'], [2]], cols: [{ w: 80 }] }])]));
+    const result = rebase(base, theirs, [{ id: 't', ops: mine }]);
+    assert.deepEqual(result.dropped.map((entry) => entry.reason), ['clash']);
+    assert.deepEqual(kinds(result.clashes), ['cells:item:tb']);
+  });
+
+  test('a cell the user set to 5 is not taken as landed when the file says "5"', () => {
+    const base = parsed(board([page('p1', [{ id: 'tb', type: 'table', rows: [['h1', 'h2'], [1, 2]] }])]));
+    const mine: BoardOp[] = [{ op: 'cells', id: 'tb', cells: [{ r: 1, c: 0, value: 5 }] }];
+    const theirs = parsed(board([page('p1', [{ id: 'tb', type: 'table', rows: [['h1', 'h2'], ['5', 2]] }])]));
+    const result = rebase(base, theirs, [{ id: 't', ops: mine }]);
+    assert.deepEqual(result.dropped.map((entry) => entry.reason), ['clash']);
+    assert.deepEqual(kinds(result.clashes), ['cells:item:tb']);
+    assert.deepEqual(result.clashes[0]?.useMine, mine, 'Use mine writes the number');
+  });
+
   test('what they moved out of a page or a branch before the user removed it stays, listed', () => {
     const page = run({ theirs: [{ op: 'move-to-page', id: 'b', page: 'p2' }], mine: [{ op: 'page-remove', id: 'p1' }] });
     assert.ok(findItem(page.result.board, 'b') !== null);
