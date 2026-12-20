@@ -12,14 +12,6 @@ import type { ChangesResponse } from '../shared/api.ts';
 import type { ChangeEvent } from '../shared/types.ts';
 import type { ChangeEmit, ChangeHub } from './context.ts';
 
-/**
- * A board patch's `files` event (whiteboard AD-7, AD-9): the surface that wrote board.json and the sha256 it wrote,
- * so that surface ignores its own echo and another surface merges quietly. `ChangeEmit` (context.ts) does not name
- * the two fields yet, so the board store passes this wider shape; anything that is not a writer id or a sha256 is
- * left off the event.
- */
-export type BoardChangeEmit = ChangeEmit & { writer: string; sha: string };
-
 export type ChangeHubOptions = {
   /** Ring capacity; default `CHANGES_RING_SIZE` (500). */
   ringSize?: number;
@@ -44,8 +36,10 @@ export const createChangeHub = (epoch: string, options: ChangeHubOptions = {}): 
   return {
     epoch,
     seq: () => seq,
-    emit(input: ChangeEmit & Partial<Pick<BoardChangeEmit, 'writer' | 'sha'>>): ChangeEvent {
+    emit(input: ChangeEmit): ChangeEvent {
       seq += 1;
+      // A board patch's writer and sha (whiteboard AD-7, AD-9), so the surface that wrote ignores its own echo; anything
+      // that is not a writer id or a sha256 is left off the event.
       const writer = typeof input.writer === 'string' && BOARD_WRITER_ID_PATTERN.test(input.writer) ? input.writer : undefined;
       const sha = typeof input.sha === 'string' && SHA256_PATTERN.test(input.sha) ? input.sha : undefined;
       const event: ChangeEvent = {

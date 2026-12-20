@@ -1,6 +1,6 @@
-// A scratch whiteboard for the service tests: a tmp designs root, a fake context with the REAL change hub (the
-// test helper's hub copies a fixed set of fields, and these tests read `writer` and `sha` off the event), and a
-// registry that ships the whiteboard with its real adapter, as its release will.
+// A scratch whiteboard for the service tests: a tmp designs root, a fake context with the REAL change hub (these
+// tests read `writer` and `sha` off the event exactly as the service's hub makes it), and a registry that ships the
+// whiteboard with its real adapter, as its release will.
 
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';

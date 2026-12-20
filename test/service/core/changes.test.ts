@@ -2,9 +2,11 @@
 // seq monotonic, 500-event ring, epoch reset, wake-on-event, timeout, abort.
 
 import assert from 'node:assert/strict';
-import { after, describe, test } from 'node:test';
+import { after, describe, test, type TestContext } from 'node:test';
 
 import { createChangeHub } from '../../../src/service/changes.ts';
+import { createFakeContext } from '../../helpers/fake-context.ts';
+import { useTmpRoot } from '../../helpers/tmp-root.ts';
 import { CHANGES_RING_SIZE } from '../../../src/shared/limits.ts';
 import type { ChangeEvent } from '../../../src/shared/types.ts';
 
@@ -174,5 +176,38 @@ describe('origin (Phase 2 §2.6): the user\'s own writes are marked', () => {
     const emitted = hub.emit({ slug: 'a', kind: 'design', origin: 'user' });
     assert.equal(emitted.origin, 'user');
     assert.equal(emitted.kind, 'design');
+  });
+});
+
+describe('writer and sha (whiteboard AD-7, AD-9): a board patch names who wrote and what', () => {
+  const WRITER = 'w_abcdefgh12';
+  const SHA = 'a'.repeat(64);
+  const hubs = async (t: TestContext): Promise<[string, ReturnType<typeof createChangeHub>, () => void][]> => {
+    const ctx = createFakeContext({ root: (await useTmpRoot(t, 'dc-changes-')).root });
+    return [
+      ['the service hub', createChangeHub('e1'), () => undefined],
+      ['the test helper hub', ctx.hub, () => void ctx.dispose()],
+    ];
+  };
+
+  test('both fields travel on the event when they are a writer id and a sha256', async (t) => {
+    for (const [name, hub, done] of await hubs(t)) {
+      const event = hub.emit({ slug: 'ideas', kind: 'files', files: ['board.json'], origin: 'user', writer: WRITER, sha: SHA });
+      assert.equal(event.writer, WRITER, name);
+      assert.equal(event.sha, SHA, name);
+      done();
+    }
+  });
+
+  test('anything else is left off the event, and an event without them has no such keys', async (t) => {
+    for (const [name, hub, done] of await hubs(t)) {
+      for (const [writer, sha] of [['nope', 'b'.repeat(63)], ['w_abc', 'z'.repeat(64)], [`${WRITER}-x`, `${SHA}0`], [`w_${'a'.repeat(25)}`, SHA.toUpperCase()]]) {
+        const event = hub.emit({ slug: 'ideas', kind: 'files', files: ['board.json'], writer, sha });
+        assert.ok(!Object.hasOwn(event, 'writer') && !Object.hasOwn(event, 'sha'), `${name}: ${writer} ${sha}`);
+      }
+      const plain = hub.emit({ slug: 'ideas', kind: 'design' });
+      assert.ok(!Object.hasOwn(plain, 'writer') && !Object.hasOwn(plain, 'sha'), name);
+      done();
+    }
   });
 });

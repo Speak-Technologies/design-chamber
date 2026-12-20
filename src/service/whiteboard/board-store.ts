@@ -39,7 +39,6 @@ import {
   UPLOAD_ID_PATTERN,
 } from '../../shared/limits.ts';
 import type { IsoDate, VersionEntry } from '../../shared/types.ts';
-import type { BoardChangeEmit } from '../changes.ts';
 import type { ChangeHub, Logger, SelfWrites, ServiceContext, UploadStore } from '../context.ts';
 import { ApiError } from '../http.ts';
 import { replaceFileIfHashUnchanged, resolvePlainTarget, writeFileAtomic } from '../paths.ts';
@@ -504,8 +503,7 @@ export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
       const info = await lstat(plan.file).catch(() => null);
       if (info !== null) await keepFacts(board, { sha: plan.sha, size: plan.bytes.byteLength, mtimeMs: info.mtimeMs, pages: counts.counts.pages, items: counts.counts.items + counts.counts.topics });
     }
-    const event: BoardChangeEmit = { slug: board.slug, kind: 'files', files: [BOARD_FILE], origin: 'user', writer: input.writer, sha: plan.sha };
-    hub.emit(event);
+    hub.emit({ slug: board.slug, kind: 'files', files: [BOARD_FILE], origin: 'user', writer: input.writer, sha: plan.sha });
     return { sha: plan.sha, version: version === null ? null : toSummary(version) };
   };
 
