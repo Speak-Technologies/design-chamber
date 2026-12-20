@@ -73,10 +73,11 @@ export const parseElementRequest = (body: Obj): RequestOf<'element'> => {
 
 // ---- the element tree, for the re-scan check ----
 
-type Node = { tag: string; end: boolean; attrs: string; kids: Node[] };
+export type ElementNode = { tag: string; end: boolean; attrs: string; kids: ElementNode[] };
+type Node = ElementNode;
 
 /** Every element as a tree of tag, explicit end tag or not, raw start tag and children; `nodes[i]` is scan element i. */
-const treeOf = (tree: ScanTree): { roots: Node[]; nodes: Node[] } => {
+export const elementTreeOf = (tree: ScanTree): { roots: Node[]; nodes: Node[] } => {
   const nodes: Node[] = tree.elements.map((element) => ({
     tag: element.tag,
     end: element.endTag !== null,
@@ -104,8 +105,8 @@ const nodeAt = (tree: ScanTree, shape: { roots: Node[]; nodes: Node[] }, index: 
   return { node, siblings };
 };
 
-/** The re-scanned text's tree equals the original tree changed by `expect` (T9). */
-const sameTree = (after: string, expected: Node[]): boolean => outline(treeOf(scanHtml(after)).roots) === outline(expected);
+/** The re-scanned text's tree equals the original tree changed by `expect` (T9). Exported for its tests. */
+export const sameElementTree = (after: string, expected: readonly Node[]): boolean => outline(elementTreeOf(scanHtml(after)).roots) === outline(expected);
 
 // ---- planning ----
 
@@ -164,7 +165,7 @@ export const elementOp: OpModule<RequestOf<'element'>> = {
     const first = targets[0];
     const firstTarget = request.targets[0];
     if (first === undefined || firstTarget === undefined) throw new ApiError('bad-request', TEXT_BAD_EDIT_MESSAGE);
-    const shape = treeOf(tree);
+    const shape = elementTreeOf(tree);
     const steps: PlannedStep[] = [];
     let current = text;
     const push = (from: number, to: number, insert: string): void => {
@@ -249,7 +250,7 @@ export const elementOp: OpModule<RequestOf<'element'>> = {
         break;
       }
     }
-    if (!sameTree(current, shape.roots)) throw notExact();
+    if (!sameElementTree(current, shape.roots)) throw notExact();
     return {
       label: `${label} in ${quoted(artboard.where)}`,
       steps,

@@ -83,8 +83,12 @@ export type AgentNote = {
  * children from `<body>` (≤ `ELEMENT_DEPTH_MAX` steps), the id (≤ `EDIT_PROBE_ID_MAX`), the raw class
  * attribute (≤ `ELEMENT_CLASS_MAX`) and the first `ELEMENT_TEXT_HEAD_MAX` normalised characters of its
  * text. Advisory: the service re-finds it in the file's source scan and refuses any mismatch.
+ * Each step also carries its parent's counts as the frame saw them (QA C5a #1): `of`, the parent's
+ * children with this tag, and `children`, all its element children. Where a browser re-parents the
+ * markup (a block in `<p>`, a nested `<a>`, foster parenting, `</br>`) the counts differ from the
+ * source's, so the service refuses instead of landing on an identical twin.
  */
-export type ElementTarget = { steps: { tag: string; nth: number }[]; id: string | null; className: string; textHead: string };
+export type ElementTarget = { steps: { tag: string; nth: number; of: number; children: number }[]; id: string | null; className: string; textHead: string };
 
 /** A step's flow: `key` groups steps (`flowKeyOf`), `name` is the flow's title (its first step's spelling). */
 export type FlowMark = { key: string; name: string };

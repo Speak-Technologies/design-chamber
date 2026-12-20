@@ -6,8 +6,11 @@
 // that tag), its id, its raw class attribute and the first 80 characters of its text. The source
 // decides: the path is walked over `scanHtml`'s explicit elements, every element on it must have an
 // explicit matching end tag (a void element may end the path), and the leaf must carry exactly the
-// same id, class and text head. Any difference means a script made or moved the element (or the
-// browser rebuilt the markup), so the edit is refused rather than steered onto another element.
+// same id, class and text head. Each step also carries the frame's counts for its parent (same-tag
+// children and all element children), compared with the source's at every level: where a browser
+// re-parents markup (a block in `<p>`, a nested `<a>`, foster parenting, `</br>`, `<!-->`, content in
+// `<head>`) a count differs. Any difference means a script made or moved the element (or the browser
+// rebuilt the markup), so the edit is refused rather than steered onto an identical twin.
 
 import { ELEMENT_DEPTH_MAX, ELEMENT_TEXT_HEAD_MAX } from './limits.ts';
 import { decodeAttrValue, decodeTextHead, isVoidTag, normalizeText, startTagAttributes, type ScanElement, type ScanTree } from './source-edit.ts';
@@ -35,12 +38,59 @@ export const bodyOf = (tree: ScanTree): number | null => {
   return index;
 };
 
-/** The element's first `class` attribute, decoded ('' when absent or bare); null when it can't be decoded. */
+/** A browser reads CRLF and a lone CR as LF before it parses (HTML input stream preprocessing). */
+const foldNewlines = (text: string): string => text.replace(/\r\n?/g, '\n');
+
+/** The element's first `class` attribute, decoded and with line breaks as a browser reads them ('' when absent or bare); null when it can't be decoded. */
 export const classAttributeOf = (tree: ScanTree, element: ScanElement): string | null => {
   const attrs = startTagAttributes(tree.text, element.startTag[0]);
   const attr = attrs?.find((one) => one.name === 'class');
   if (attr === undefined || attr.value === null) return '';
-  return decodeAttrValue(tree.text.slice(attr.value[0], attr.value[1]));
+  const decoded = decodeAttrValue(tree.text.slice(attr.value[0], attr.value[1]));
+  return decoded === null ? null : foldNewlines(decoded);
+};
+
+/** Raw-text elements whose content `textContent` reads byte for byte; `textarea` and `title` decode references. */
+const VERBATIM_TEXT: ReadonlySet<string> = new Set(['script', 'style', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'plaintext']);
+const RCDATA_TEXT: ReadonlySet<string> = new Set(['textarea', 'title']);
+
+/** The raw-text and template elements inside `index`, outermost only, in document order. */
+const textIslandsOf = (tree: ScanTree, index: number, out: number[] = []): number[] => {
+  for (const child of tree.elements[index]?.childElements ?? []) {
+    const element = tree.elements[child];
+    if (element === undefined) continue;
+    if (VERBATIM_TEXT.has(element.tag) || RCDATA_TEXT.has(element.tag) || element.tag === 'template') out.push(child);
+    else textIslandsOf(tree, child, out);
+  }
+  return out;
+};
+
+/**
+ * The element's text as `textContent` reads it (QA C5a #5): markup skipped and references decoded,
+ * but a script, style or other raw-text element's content as written, a textarea's or title's with
+ * references decoded and `<` kept, and a template's not at all. `cut` when an undecodable reference
+ * ended the text early.
+ */
+const sourceTextOf = (tree: ScanTree, element: ScanElement, index: number): { text: string; cut: boolean } => {
+  const raw = tree.text;
+  let text = '';
+  let at = element.inner[0];
+  for (const island of textIslandsOf(tree, index)) {
+    const inner = tree.elements[island];
+    if (inner === undefined) continue;
+    const before = decodeTextHead(raw, at, inner.startTag[0]);
+    text += before.text;
+    if (before.cut) return { text, cut: true };
+    if (VERBATIM_TEXT.has(inner.tag)) text += raw.slice(inner.inner[0], inner.inner[1]);
+    else if (RCDATA_TEXT.has(inner.tag)) {
+      const content = decodeTextHead(raw, inner.inner[0], inner.inner[1], false);
+      text += content.text;
+      if (content.cut) return { text, cut: true };
+    }
+    at = inner.endTag?.[1] ?? inner.inner[1];
+  }
+  const rest = decodeTextHead(raw, at, element.inner[1]);
+  return { text: text + rest.text, cut: rest.cut };
 };
 
 /**
@@ -48,18 +98,44 @@ export const classAttributeOf = (tree: ScanTree, element: ScanElement): string |
  * characters), is `head`. An undecodable reference ends the source text early; then the part
  * before it must begin the frame's head.
  */
-const textHeadMatches = (tree: ScanTree, element: ScanElement, head: string): boolean => {
-  const decoded = decodeTextHead(tree.text, element.inner[0], element.inner[1]);
+const textHeadMatches = (tree: ScanTree, element: ScanElement, index: number, head: string): boolean => {
+  const decoded = sourceTextOf(tree, element, index);
   const text = normalizeText(decoded.text).slice(0, ELEMENT_TEXT_HEAD_MAX);
   return decoded.cut ? head.startsWith(text) : text === head;
 };
 
 const sameId = (element: ScanElement, id: string | null): boolean =>
-  id === null ? element.id === null : element.id !== null && element.id.decoded !== null && element.id.decoded === id;
+  id === null ? element.id === null : element.id !== null && element.id.decoded !== null && foldNewlines(element.id.decoded) === id;
+
+/** One child of a parent as the browser counts it: a source element, or a `tbody` the browser adds around a run of rows. */
+type Slot = { tag: string; index: number } | { tag: 'tbody'; rows: number[] };
 
 /**
- * The one source element `target` names, or null (refuse with `SCRIPT_MADE_MESSAGE`). A `tbody`
- * step the browser inserted (the source table has no `tbody` of its own) is skipped.
+ * The parent's element children as a browser builds them. A table's rows written straight in it
+ * (no `tbody` of their own) are wrapped by the browser: each run of consecutive `tr` children
+ * becomes one `tbody`. Anything else the browser moves (a `col` without `colgroup`, a script between
+ * rows) is not modelled, so its counts differ and the edit is refused.
+ */
+const slotsOf = (tree: ScanTree, parent: number): Slot[] => {
+  const element = tree.elements[parent];
+  if (element === undefined) return [];
+  const slots: Slot[] = [];
+  for (const child of element.childElements) {
+    const tag = tree.elements[child]?.tag ?? '';
+    const last = slots.at(-1);
+    if (element.tag === 'table' && tag === 'tr') {
+      if (last !== undefined && 'rows' in last) last.rows.push(child);
+      else slots.push({ tag: 'tbody', rows: [child] });
+    } else slots.push({ tag, index: child });
+  }
+  return slots;
+};
+
+/**
+ * The one source element `target` names, or null (refuse with `SCRIPT_MADE_MESSAGE`). At every step
+ * the parent's same-tag and element-child counts must equal the frame's, counted as the browser
+ * builds the parent (`slotsOf`: a `tbody` the browser added around a table's rows is a step of the
+ * path, with the source rows as its children; it is never the element itself).
  */
 export const locateElement = (tree: ScanTree, target: ElementTarget): LocatedElement | null => {
   const { steps } = target;
@@ -67,24 +143,31 @@ export const locateElement = (tree: ScanTree, target: ElementTarget): LocatedEle
   const body = bodyOf(tree);
   if (body === null) return null;
   let current = body;
+  let family = slotsOf(tree, body);
   for (let k = 0; k < steps.length; k += 1) {
     const step = steps[k];
-    const at = tree.elements[current];
-    if (step === undefined || at === undefined || !ELEMENT_TAG_PATTERN.test(step.tag)) return null;
-    const children = at.childElements.filter((child) => tree.elements[child]?.tag === step.tag);
-    if (step.tag === 'tbody' && step.nth === 0 && at.tag === 'table' && children.length === 0 && k < steps.length - 1) continue;
-    const next = children[step.nth];
-    const element = next === undefined ? undefined : tree.elements[next];
-    if (next === undefined || element === undefined) return null;
+    if (step === undefined || !ELEMENT_TAG_PATTERN.test(step.tag)) return null;
+    const same = family.filter((slot) => slot.tag === step.tag);
+    if (same.length !== step.of || family.length !== step.children) return null;
+    const slot = same[step.nth];
+    if (slot === undefined) return null;
     const leaf = k === steps.length - 1;
+    if ('rows' in slot) {
+      if (leaf) return null;
+      family = slot.rows.map((row) => ({ tag: 'tr', index: row }));
+      continue;
+    }
+    const element = tree.elements[slot.index];
+    if (element === undefined) return null;
     if (element.endTag === null && !(leaf && isVoidTag(element.tag))) return null;
-    current = next;
+    current = slot.index;
+    family = slotsOf(tree, current);
   }
   const element = tree.elements[current];
   if (element === undefined || current === body) return null;
   if (!sameId(element, target.id)) return null;
   if (classAttributeOf(tree, element) !== target.className) return null;
-  if (!textHeadMatches(tree, element, target.textHead)) return null;
+  if (!textHeadMatches(tree, element, current, target.textHead)) return null;
   return { index: current, element };
 };
 

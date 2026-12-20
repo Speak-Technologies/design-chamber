@@ -270,7 +270,7 @@ const start = (init: BridgeInit): void => {
       // Phase 4 (library and canvas AD-H3, AD-H4): the selected element's report, and its live preview.
       case 'inspect': {
         const element = usableAt(message.x, message.y);
-        preview.select(element && hasInlineStyle(element) ? element.style : null);
+        preview.select(element && hasInlineStyle(element) ? element : null);
         const report = element ? inspectReportOf(element, inspectEnv, element.getAttribute('style') ?? '') : null;
         post({ type: 'inspect-result', x: message.x, y: message.y, report });
         return;

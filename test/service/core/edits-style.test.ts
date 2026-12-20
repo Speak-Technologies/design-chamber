@@ -16,7 +16,8 @@ import { SCRIPT_MADE_MESSAGE } from '../../../src/shared/element-target.ts';
 import type { ElementTarget, HandEdit, VersionEntry } from '../../../src/shared/types.ts';
 import { ROLLED_BACK_MESSAGE } from '../../../src/service/edits/execute.ts';
 import type { OpModules, RequestOf } from '../../../src/service/edits/op-module.ts';
-import { ELEMENT_NOT_EXACT_MESSAGE, elementOp, NOT_A_GROUP_MESSAGE, CANT_GROUP_HERE_MESSAGE, NOT_SIBLINGS_MESSAGE } from '../../../src/service/edits/ops-element.ts';
+import { ELEMENT_NOT_EXACT_MESSAGE, elementOp, elementTreeOf, NOT_A_GROUP_MESSAGE, CANT_GROUP_HERE_MESSAGE, NOT_SIBLINGS_MESSAGE, sameElementTree } from '../../../src/service/edits/ops-element.ts';
+import { scanHtml } from '../../../src/shared/source-edit.ts';
 import { NOT_STYLABLE_MESSAGE, SHARED_RULE_MESSAGE, STYLE_NO_CHANGE_MESSAGE, STYLE_STALE_MESSAGE, STYLE_UNREADABLE_MESSAGE, SYSTEM_FILE_MESSAGE } from '../../../src/service/edits/ops-style.ts';
 import { BAD_EDIT_MESSAGE, createEditService, DEFAULT_OPS, parseEditRequest, STALE_MESSAGES, type EditService } from '../../../src/service/edits/pipeline.ts';
 import { ApiError } from '../../../src/service/http.ts';
@@ -220,7 +221,7 @@ describe('op style: own style through the pipeline', () => {
 });
 
 describe('request shapes (400 before anything is read)', () => {
-  const target: ElementTarget = { steps: [{ tag: 'p', nth: 0 }], id: null, className: '', textHead: '' };
+  const target: ElementTarget = { steps: [{ tag: 'p', nth: 0, of: 1, children: 1 }], id: null, className: '', textHead: '' };
   const good = { op: 'style', screen: 'home', base: 'a'.repeat(64), target, where: 'own', set: [{ prop: 'color', value: 'red' }], remove: [] };
   test('a good style request parses to a fresh object', () => {
     assert.deepEqual(parseEditRequest({ ...good, extra: 1 }), good);
@@ -234,8 +235,12 @@ describe('request shapes (400 before anything is read)', () => {
       { ...good, set: [{ prop: 'color', value: 'red' }], remove: ['color'] },
       { ...good, set: [{ prop: 'color', value: 1 }] },
       { ...good, target: { ...target, steps: [] } },
-      { ...good, target: { ...target, steps: [{ tag: '../p', nth: 0 }] } },
-      { ...good, target: { ...target, steps: [{ tag: 'p', nth: -1 }] } },
+      { ...good, target: { ...target, steps: [{ tag: '../p', nth: 0, of: 1, children: 1 }] } },
+      { ...good, target: { ...target, steps: [{ tag: 'p', nth: -1, of: 1, children: 1 }] } },
+      { ...good, target: { ...target, steps: [{ tag: 'p', nth: 0 }] } },
+      { ...good, target: { ...target, steps: [{ tag: 'p', nth: 1, of: 1, children: 1 }] } },
+      { ...good, target: { ...target, steps: [{ tag: 'p', nth: 0, of: 2, children: 1 }] } },
+      { ...good, target: { ...target, steps: [{ tag: 'p', nth: 0, of: 1, children: 5001 }] } },
       { ...good, target: { ...target, id: '' } },
       { ...good, target: { ...target, className: 'c'.repeat(201) } },
       { ...good, target: { ...target, textHead: 't'.repeat(81) } },
@@ -394,7 +399,49 @@ describe('rollback and the writable set', () => {
     await assertNothingWritten(rig, original);
   });
 
-  test('the element op re-scans its result: a forged tree is refused', () => {
+  // T9: each splice is checked by scanning the result again. A `<` left just before the cut joins the
+  // `!--` text after it into a comment that swallows a sibling: the tree changed, so nothing is written.
+  const COMMENT_TRAP = '<html><body><div class="row">a < <b class="m">B</b>!-- <p class="z">Z</p> --></div></body></html>';
+  const trapDom = (): { b: FakeElement; p: FakeElement } => {
+    const b = h('b', { class: 'm' }, 'B');
+    const p = h('p', { class: 'z' }, 'Z');
+    fakeDocument(h('body', {}, h('div', { class: 'row' }, 'a < ', b, '!-- ', p, ' -->')));
+    return { b, p };
+  };
+
+  test('the element op re-scans its result: a delete or move that would hide a sibling in a comment is refused, nothing written', async (t) => {
+    const rig = await setup(t);
+    const original = await canvasWith(rig, COMMENT_TRAP);
+    const { b, p } = trapDom();
+    await assert.rejects(element(rig, { action: 'delete', targets: [targetOf(b)] }), rejectsWith('invalid', ELEMENT_NOT_EXACT_MESSAGE));
+    await assert.rejects(element(rig, { action: 'after', targets: [targetOf(b)], neighbour: targetOf(p) }), rejectsWith('invalid', ELEMENT_NOT_EXACT_MESSAGE));
+    assert.ok((await readFile(rig.tmp.at('wall/screens/home.html'))).equals(original));
+    assert.deepEqual(await versionsOf(rig.tmp, 'wall'), []);
+    assert.deepEqual(await ledgerOf(rig.tmp, 'wall'), []);
+  });
+
+  test('the element op re-scans its result: an ungroup that would hide a sibling in a comment is refused, nothing written', async (t) => {
+    const rig = await setup(t);
+    const original = await canvasWith(rig, '<html><body><div class="row">a <<div data-dc-group="">!-- <p class="z">Z</p> --></div></div></body></html>');
+    const group = h('div', { 'data-dc-group': '' }, '!-- ', h('p', { class: 'z' }, 'Z'), ' -->');
+    fakeDocument(h('body', {}, h('div', { class: 'row' }, 'a <', group)));
+    await assert.rejects(element(rig, { action: 'ungroup', targets: [targetOf(group)] }), rejectsWith('invalid', ELEMENT_NOT_EXACT_MESSAGE));
+    assert.ok((await readFile(rig.tmp.at('wall/screens/home.html'))).equals(original));
+    assert.deepEqual(await versionsOf(rig.tmp, 'wall'), []);
+  });
+
+  test('the tree check a group passes through: the planned wrap passes, a misplaced close does not', () => {
+    // Group's inserted tags never join the text around them, so no file can make the op's own splice fail;
+    // the check itself is tested here, as the op calls it.
+    const html = '<div class="row"><a>One</a><a>Two</a><a>Three</a></div>';
+    const shape = elementTreeOf(scanHtml(html));
+    const row = shape.roots[0];
+    assert.ok(row);
+    const wrapped = row.kids.splice(0, 2);
+    row.kids.unshift({ tag: 'div', end: true, attrs: '<div data-dc-group="">', kids: wrapped });
+    assert.equal(sameElementTree('<div class="row"><div data-dc-group=""><a>One</a><a>Two</a></div><a>Three</a></div>', shape.roots), true);
+    assert.equal(sameElementTree('<div class="row"><div data-dc-group=""><a>One</a></div><a>Two</a><a>Three</a></div>', shape.roots), false);
+    assert.equal(sameElementTree('<div class="row"><div data-dc-group=""><a>One</a><a>Two</a><a>Three</a></div></div>', shape.roots), false);
     assert.equal(ELEMENT_NOT_EXACT_MESSAGE, "Design Chamber couldn't make this change exactly. Nothing was saved.");
   });
 

@@ -142,7 +142,7 @@ describe('the page side: preview and report', () => {
 
   test('cleanInspectReport: unknown properties dropped, controls stripped from shown text, odd sources nulled, the target kept as named', () => {
     const report: InspectReport = {
-      target: { steps: [{ tag: 'p', nth: 0 }], id: 'a‮b', className: 'x', textHead: 'Hi​' },
+      target: { steps: [{ tag: 'p', nth: 0, of: 1, children: 1 }], id: 'a‮b', className: 'x', textHead: 'Hi​' },
       computed: [['color', 'red‮'], ['color', 'blue'], ['--secret', 'x'], ['cursor', 'pointer']],
       rules: [
         { selectorText: 'p‮', declarations: 'color: red', src: 'css/site.css', matches: 3 },

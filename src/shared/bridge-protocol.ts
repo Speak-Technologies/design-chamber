@@ -328,9 +328,21 @@ const isEditProbe = (value: unknown): value is EditProbe =>
   (value.dir === 'ltr' || value.dir === 'rtl') &&
   isRect(value.rect);
 
+/** One step of an element path: nth of `of` same-tag children, of `children` element children in all (QA C5a #1). */
+const isElementStep = (step: unknown): step is ElementTarget['steps'][number] =>
+  isRec(step) &&
+  isId(step.tag, BRIDGE_TAG_MAX) &&
+  isInt(step.nth) &&
+  isInt(step.of) &&
+  isInt(step.children) &&
+  step.nth >= 0 &&
+  step.nth < step.of &&
+  step.of <= step.children &&
+  step.children <= EDIT_PROBE_SCAN_MAX;
+
 const isElementTarget = (value: unknown): value is ElementTarget =>
   isRec(value) &&
-  isList(value.steps, ELEMENT_DEPTH_MAX, (step: unknown): step is ElementTarget['steps'][number] => isRec(step) && isId(step.tag, BRIDGE_TAG_MAX) && isInt(step.nth) && step.nth >= 0 && step.nth <= EDIT_PROBE_SCAN_MAX) &&
+  isList(value.steps, ELEMENT_DEPTH_MAX, isElementStep) &&
   (value.id === null || isId(value.id, EDIT_PROBE_ID_MAX)) &&
   isStr(value.className, ELEMENT_CLASS_MAX) &&
   isStr(value.textHead, ELEMENT_TEXT_HEAD_MAX);

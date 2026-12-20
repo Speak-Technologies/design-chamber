@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { createStylePreview, inspectReportOf, type InspectEnv, type PreviewStyle, type SheetRule } from '../../src/guest/bridge/inspect.ts';
+import { createStylePreview, inspectReportOf, type InspectEnv, type PreviewElement, type SheetRule } from '../../src/guest/bridge/inspect.ts';
 import { parseFrameMessage, parsePageMessage, type InspectReport } from '../../src/shared/bridge-protocol.ts';
 import { INSPECT_COMPUTED_MAX, INSPECT_MATCHES_MAX, INSPECT_MESSAGE_MAX_BYTES, INSPECT_RULES_MAX } from '../../src/shared/limits.ts';
 import { cleanInspectReport, INSPECT_PROPS } from '../../src/shared/style-edit.ts';
@@ -48,7 +48,7 @@ describe('inspectReportOf', () => {
       'margin: 0',
     );
     assert.ok(report);
-    assert.deepEqual(report.target, { steps: [{ tag: 'main', nth: 0 }, { tag: 'p', nth: 0 }], id: null, className: 'lead', textHead: 'Every Friday' });
+    assert.deepEqual(report.target, { steps: [{ tag: 'main', nth: 0, of: 1, children: 1 }, { tag: 'p', nth: 0, of: 1, children: 2 }], id: null, className: 'lead', textHead: 'Every Friday' });
     assert.equal(report.computed.length, Math.min(INSPECT_PROPS.length, INSPECT_COMPUTED_MAX));
     assert.deepEqual(report.computed.find(([prop]) => prop === 'color'), ['color', 'rgb(0, 0, 0)']);
     assert.deepEqual(report.rules.map((rule) => [rule.selectorText, rule.src, rule.matches]), [['p', 'css/site.css', 3], ['.lead', null, 3]]);
@@ -104,7 +104,7 @@ describe('the page side of inspect-result: forged and oversized reports', () => 
 
   test('a forged report has no field the service writes from: its target is only a request, checked against the file', () => {
     const forged = {
-      target: { steps: [{ tag: 'p', nth: 0 }], id: null, className: '', textHead: '' },
+      target: { steps: [{ tag: 'p', nth: 0, of: 1, children: 1 }], id: null, className: '', textHead: '' },
       computed: [['color', 'red']],
       rules: [{ selectorText: 'p', declarations: 'color: red', src: '../../outside.css', matches: 1 }],
       ownStyle: 'color: red',
@@ -118,7 +118,10 @@ describe('the page side of inspect-result: forged and oversized reports', () => 
     const clean = cleanInspectReport(parsed.report);
     assert.equal(clean.rules[0]?.src, null, 'a source that climbs out is never offered as a file to edit');
     for (const bad of [
-      { ...forged, target: { ...forged.target, steps: [{ tag: 'p', nth: -1 }] } },
+      { ...forged, target: { ...forged.target, steps: [{ tag: 'p', nth: -1, of: 1, children: 1 }] } },
+      { ...forged, target: { ...forged.target, steps: [{ tag: 'p', nth: 0 }] } },
+      { ...forged, target: { ...forged.target, steps: [{ tag: 'p', nth: 1, of: 1, children: 1 }] } },
+      { ...forged, target: { ...forged.target, steps: [{ tag: 'p', nth: 0, of: 2, children: 1 }] } },
       { ...forged, computed: [['Color;', 'red']] },
       { ...forged, rules: [{ ...forged.rules[0], matches: -1 }] },
       { ...forged, media: { tag: 'script', source: 'file', width: 1, height: 1 } },
@@ -137,60 +140,116 @@ describe('the page side of inspect-result: forged and oversized reports', () => 
   });
 });
 
-/** An inline style that records every call, like `element.style`. */
-const fakeStyle = (initial: Record<string, [string, string]> = {}): PreviewStyle & { values: Map<string, [string, string]> } => {
-  const values = new Map(Object.entries(initial));
+/**
+ * An element's inline style the way a browser keeps it: longhands only, a shorthand set through
+ * `setProperty` expands into its longhands (replacing theirs, `!important` dropped), and the `style`
+ * attribute is the serialisation. Enough to show a per-property restore losing the design's longhands.
+ */
+const SHORTHANDS: Record<string, string[]> = {
+  margin: ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'],
+  background: ['background-color', 'background-image'],
+  font: ['font-size', 'font-family', 'font-weight'],
+  border: ['border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width'],
+};
+const fakeElement = (attribute: string | null): PreviewElement & { attribute: () => string | null } => {
+  let decls = new Map<string, string>();
+  let present = attribute !== null;
+  const read = (text: string): void => {
+    decls = new Map();
+    for (const part of text.split(';')) {
+      const at = part.indexOf(':');
+      if (at > 0) decls.set(part.slice(0, at).trim(), part.slice(at + 1).trim());
+    }
+  };
+  if (attribute !== null) read(attribute);
+  const serialise = (): string => [...decls].map(([prop, value]) => `${prop}: ${value};`).join(' ');
   return {
-    values,
-    getPropertyValue: (prop) => values.get(prop)?.[0] ?? '',
-    getPropertyPriority: (prop) => values.get(prop)?.[1] ?? '',
-    setProperty: (prop, value, priority = '') => {
-      values.set(prop, [value, priority]);
+    attribute: () => (present ? serialise() : null),
+    getAttribute: () => (present ? serialise() : null),
+    setAttribute: (_name, value) => {
+      present = true;
+      read(value);
     },
-    removeProperty: (prop) => {
-      const old = values.get(prop)?.[0] ?? '';
-      values.delete(prop);
-      return old;
+    removeAttribute: () => {
+      present = false;
+      decls = new Map();
+    },
+    style: {
+      setProperty: (prop, value) => {
+        present = true;
+        for (const longhand of SHORTHANDS[prop] ?? [prop]) decls.set(longhand, value);
+      },
     },
   };
 };
 
 describe('createStylePreview: transient, undone on cancel', () => {
-  test('show sets values, a second show starts from the original, clear puts every value and priority back', () => {
-    const style = fakeStyle({ color: ['blue', 'important'], margin: ['0', ''] });
-    const before = [...style.values];
+  test('show sets values, a second show starts from the original, clear puts the attribute back exactly', () => {
+    const element = fakeElement('color: blue !important; margin-top: 0;');
+    const before = element.attribute();
     const preview = createStylePreview();
-    preview.select(style);
+    preview.select(element);
     assert.equal(preview.show([{ prop: 'color', value: 'red' }, { prop: 'padding', value: '4px' }]), true);
-    assert.deepEqual(style.values.get('color'), ['red', '']);
+    assert.match(element.attribute() ?? '', /color: red;/);
     assert.equal(preview.active, true);
     preview.show([{ prop: 'margin', value: '8px' }]);
-    assert.deepEqual(style.values.get('color'), ['blue', 'important'], 'the earlier preview was put back first');
-    assert.equal(style.values.has('padding'), false);
+    assert.match(element.attribute() ?? '', /color: blue !important;/, 'the earlier preview was put back first');
+    assert.doesNotMatch(element.attribute() ?? '', /padding/);
     preview.clear();
-    assert.deepEqual([...style.values], before);
+    assert.equal(element.attribute(), before);
     assert.equal(preview.active, false);
   });
 
+  test('a shorthand previewed over the design\'s own longhands: Esc keeps every longhand (QA C5a #2)', () => {
+    for (const [own, decl] of [
+      ['margin-top: 12px;', { prop: 'margin', value: '4px' }],
+      ['background-color: navy;', { prop: 'background', value: 'red' }],
+      ['font-size: 18px;', { prop: 'font', value: '12px serif' }],
+      ['border-top-width: 3px !important;', { prop: 'border', value: '1px' }],
+    ] as const) {
+      const element = fakeElement(own);
+      const before = element.attribute();
+      const preview = createStylePreview();
+      preview.select(element);
+      assert.equal(preview.show([decl]), true);
+      preview.clear();
+      assert.equal(element.attribute(), before, own);
+      // A new selection puts it back too.
+      preview.show([decl]);
+      preview.select(null);
+      assert.equal(element.attribute(), before, `${own} after a new selection`);
+    }
+  });
+
+  test('an element with no style attribute has none again after the preview', () => {
+    const element = fakeElement(null);
+    const preview = createStylePreview();
+    preview.select(element);
+    preview.show([{ prop: 'color', value: 'red' }]);
+    assert.notEqual(element.attribute(), null);
+    preview.clear();
+    assert.equal(element.attribute(), null);
+  });
+
   test('selecting another element puts the last one back', () => {
-    const first = fakeStyle();
-    const second = fakeStyle();
+    const first = fakeElement(null);
+    const second = fakeElement(null);
     const preview = createStylePreview();
     preview.select(first);
     preview.show([{ prop: 'color', value: 'red' }]);
     preview.select(second);
-    assert.equal(first.values.size, 0);
+    assert.equal(first.attribute(), null);
     preview.show([{ prop: 'color', value: 'green' }]);
-    assert.deepEqual(second.values.get('color'), ['green', '']);
+    assert.match(second.attribute() ?? '', /color: green/);
   });
 
   test('a value the service would refuse shows nothing (the frame checks again)', () => {
-    const style = fakeStyle();
+    const element = fakeElement(null);
     const preview = createStylePreview();
-    preview.select(style);
+    preview.select(element);
     for (const value of ['url(https://evil.example/t.png)', 'expression(alert(1))', 'red; } body {', '\\7d']) {
       assert.equal(preview.show([{ prop: 'color', value: 'red' }, { prop: 'background', value }]), false, value);
-      assert.equal(style.values.size, 0, value);
+      assert.equal(element.attribute(), null, value);
     }
     assert.equal(preview.show([{ prop: '-moz-binding', value: 'none' }]), false);
     assert.equal(preview.show([{ prop: 'color', value: 'red' }]), true);

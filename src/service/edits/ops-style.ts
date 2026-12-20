@@ -85,7 +85,11 @@ export const parseElementTarget = (value: unknown): ElementTarget => {
   if (!isObj(value) || !Array.isArray(value.steps) || value.steps.length === 0 || value.steps.length > ELEMENT_DEPTH_MAX) return bad();
   const steps = value.steps.map((step: unknown) => {
     if (!isObj(step) || typeof step.tag !== 'string' || !ELEMENT_TAG_PATTERN.test(step.tag)) return bad();
-    return { tag: step.tag, nth: count(step.nth, EDIT_PROBE_SCAN_MAX) };
+    // The parent's counts as the frame saw them (QA C5a #1): nth < of <= children <= EDIT_PROBE_SCAN_MAX.
+    const children = count(step.children, EDIT_PROBE_SCAN_MAX);
+    const of = count(step.of, children);
+    const nth = count(step.nth, of - 1);
+    return { tag: step.tag, nth, of, children };
   });
   const { id } = value;
   if (!(id === null || (typeof id === 'string' && id.length >= 1 && id.length <= EDIT_PROBE_ID_MAX))) return bad();

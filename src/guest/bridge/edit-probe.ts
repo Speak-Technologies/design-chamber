@@ -96,7 +96,8 @@ export const editProbeOf = <E extends ProbeElement>(element: E, root: ProbeRoot<
  * class attribute and the first 80 characters of its text. Null when it can't be named faithfully:
  * the overlay, `<body>` or `<html>` itself, an element outside `<body>` (a shadow root, `<head>`), a
  * path deeper than `ELEMENT_DEPTH_MAX`, a tag outside `ELEMENT_TAG_PATTERN`, an empty or long id, a
- * class attribute over `ELEMENT_CLASS_MAX`, or a sibling count past `EDIT_PROBE_SCAN_MAX`. Advisory:
+ * class attribute over `ELEMENT_CLASS_MAX`, or a parent with more than `EDIT_PROBE_SCAN_MAX` children.
+ * Each step carries the parent's counts too (`of` same-tag children, `children` in all). Advisory:
  * a design's own script can post anything, and the service refuses what the source does not hold.
  */
 export const elementTargetOf = (element: ProbeElement): ElementTarget | null => {
@@ -114,15 +115,20 @@ export const elementTargetOf = (element: ProbeElement): ElementTarget | null => 
       if (tagNameOf(parent).toLowerCase() !== 'html' || parent.parentElement !== null) return null;
       break;
     }
-    if (!ELEMENT_TAG_PATTERN.test(tag) || steps.length >= ELEMENT_DEPTH_MAX) return null;
-    let nth = 0;
+    if (!ELEMENT_TAG_PATTERN.test(tag) || steps.length >= ELEMENT_DEPTH_MAX || parent.children.length > EDIT_PROBE_SCAN_MAX) return null;
+    // The position among same-tag siblings and the parent's counts (QA C5a #1), overlays not counted.
+    let nth = -1;
+    let of = 0;
+    let children = 0;
     for (let at = 0; at < parent.children.length; at += 1) {
       const sibling = parent.children[at];
-      if (sibling === undefined || sibling === current) break;
-      if (!isOverlay(sibling) && tagNameOf(sibling).toLowerCase() === tag) nth += 1;
+      if (sibling === undefined || isOverlay(sibling)) continue;
+      children += 1;
+      if (sibling === current) nth = of;
+      if (tagNameOf(sibling).toLowerCase() === tag) of += 1;
     }
-    if (nth > EDIT_PROBE_SCAN_MAX) return null;
-    steps.unshift({ tag, nth });
+    if (nth < 0) return null;
+    steps.unshift({ tag, nth, of, children });
     current = parent;
   }
   if (steps.length === 0) return null;

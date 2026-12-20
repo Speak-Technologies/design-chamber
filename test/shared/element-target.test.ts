@@ -36,7 +36,12 @@ describe('locateElement: the frame and the source agree', () => {
     const title = h('h1', { id: 't' }, 'Fresh fish');
     const three = h('p', {}, 'Three');
     fakeDocument(h('body', {}, h('main', {}, h('section', { class: 'hero' }, title, h('p', {}, 'One'), lead), h('section', {}, three))));
-    assert.deepEqual(targetOf(lead), { steps: [{ tag: 'main', nth: 0 }, { tag: 'section', nth: 0 }, { tag: 'p', nth: 1 }], id: null, className: 'lead', textHead: 'Two & more' });
+    assert.deepEqual(targetOf(lead), {
+      steps: [{ tag: 'main', nth: 0, of: 1, children: 1 }, { tag: 'section', nth: 0, of: 2, children: 2 }, { tag: 'p', nth: 1, of: 2, children: 3 }],
+      id: null,
+      className: 'lead',
+      textHead: 'Two & more',
+    });
     assert.equal(found(html, targetOf(lead)), '<p class="lead">');
     assert.equal(found(html, targetOf(title)), '<h1 id="t">');
     assert.equal(found(html, targetOf(three)), '<p>');
@@ -61,7 +66,7 @@ describe('locateElement: the frame and the source agree', () => {
     const explicit = page('<table><tbody><tr><td>A</td><td class="b">B</td></tr></tbody></table>');
     assert.equal(found(explicit, target), '<td class="b">');
     // A tbody that is the leaf itself has no source of its own.
-    assert.equal(found(implicit, { steps: [{ tag: 'table', nth: 0 }, { tag: 'tbody', nth: 0 }], id: null, className: '', textHead: 'AB' }), null);
+    assert.equal(found(implicit, { steps: [{ tag: 'table', nth: 0, of: 1, children: 1 }, { tag: 'tbody', nth: 0, of: 1, children: 1 }], id: null, className: '', textHead: 'AB' }), null);
   });
 
   test('a text head cut at an entity the scan does not decode still matches what came before it', () => {
@@ -125,7 +130,7 @@ describe('locateElement: a DOM a script made or changed is refused (T6)', () => 
   });
 
   test('no explicit <body> with its end tag: nothing is located', () => {
-    const target: ElementTarget = { steps: [{ tag: 'p', nth: 0 }], id: null, className: '', textHead: 'Hi' };
+    const target: ElementTarget = { steps: [{ tag: 'p', nth: 0, of: 1, children: 1 }], id: null, className: '', textHead: 'Hi' };
     assert.equal(found('<p>Hi</p>', target), null);
     assert.equal(found('<html><body><p>Hi</p></html>', target), null);
     assert.equal(found('<html><body><p>Hi</p></body></html>', target), '<p>');
@@ -135,8 +140,136 @@ describe('locateElement: a DOM a script made or changed is refused (T6)', () => 
   test('a target with no steps, a bad tag or too deep a path is refused', () => {
     const html2 = page('<p>Hi</p>');
     assert.equal(found(html2, { steps: [], id: null, className: '', textHead: '' }), null);
-    assert.equal(found(html2, { steps: [{ tag: 'P', nth: 0 }], id: null, className: '', textHead: 'Hi' }), null);
-    assert.equal(found(html2, { steps: Array.from({ length: 65 }, () => ({ tag: 'p', nth: 0 })), id: null, className: '', textHead: 'Hi' }), null);
+    assert.equal(found(html2, { steps: [{ tag: 'P', nth: 0, of: 1, children: 1 }], id: null, className: '', textHead: 'Hi' }), null);
+    assert.equal(found(html2, { steps: Array.from({ length: 65 }, () => ({ tag: 'p', nth: 0, of: 1, children: 1 })), id: null, className: '', textHead: 'Hi' }), null);
+    assert.equal(found(html2, { steps: [{ tag: 'p', nth: 0, of: 1, children: 1 }], id: null, className: '', textHead: 'Hi' }), '<p>', 'the counts as the source has them');
+  });
+});
+
+describe('locateElement: markup the browser re-parents is refused, never steered onto a twin (QA C5a #1)', () => {
+  // Each frame DOM below is what Chrome builds from the source (checked against Chrome's own parse in
+  // the QA corpus). Before step counts, every one of these located an identical twin.
+  const refused = (html: string, element: FakeElement): void => {
+    const target = targetOf(element);
+    assert.equal(found(html, target), null, JSON.stringify(target));
+  };
+
+  test('a block inside <p>: the paragraph closes, the chip moves out, a twin follows', () => {
+    const html = page('<p class="lead"><div class="chip" data-n="first">New</div></p><div class="chip" data-n="second">New</div>');
+    const first = h('div', { class: 'chip', 'data-n': 'first' }, 'New');
+    const second = h('div', { class: 'chip', 'data-n': 'second' }, 'New');
+    fakeDocument(h('body', {}, h('p', { class: 'lead' }), first, h('p', {}), second));
+    refused(html, first);
+    refused(html, second);
+  });
+
+  test('a nested <a>: the browser closes the outer link', () => {
+    const html = page('<a href="#"><a href="#">x</a></a><a href="#">x</a>');
+    const inner = h('a', { href: '#' }, 'x');
+    fakeDocument(h('body', {}, h('a', { href: '#' }), inner, h('a', { href: '#' }, 'x')));
+    refused(html, inner);
+  });
+
+  test('</br> makes a <br> the source has no element for', () => {
+    const html = page('<div></br><br class="c"><br class="c"></div>');
+    const first = h('br', { class: 'c' });
+    fakeDocument(h('body', {}, h('div', {}, h('br'), first, h('br', { class: 'c' }))));
+    refused(html, first);
+  });
+
+  test('<!--> is an empty comment in a browser; the scan reads on to the next -->', () => {
+    const html = page('<!--><div class="a"></div><!-- x --><div class="a"></div>');
+    const first = h('div', { class: 'a' });
+    fakeDocument(h('body', {}, first, h('div', { class: 'a' })));
+    refused(html, first);
+  });
+
+  test('content written in <head> is moved into <body>', () => {
+    const html = '<html><head><title>t</title><div class="c"></div></head><body><div class="c"></div><div class="c"></div></body></html>';
+    const first = h('div', { class: 'c' });
+    const doc = fakeDocument(h('body', {}, first, h('div', { class: 'c' }), h('div', { class: 'c' })));
+    void doc;
+    refused(html, first);
+  });
+
+  test('a table with a loose row and an explicit tbody: two tbody elements in the browser, each cell its own', () => {
+    // Before the counts, the loose row's cell located the explicit tbody's identical cell.
+    const html = page('<table><tr><td class="c">1</td></tr><tbody><tr><td class="c">1</td></tr></tbody></table>');
+    const loose = h('td', { class: 'c' }, '1');
+    const kept = h('td', { class: 'c' }, '1');
+    fakeDocument(h('body', {}, h('table', {}, h('tbody', {}, h('tr', {}, loose)), h('tbody', {}, h('tr', {}, kept)))));
+    const tree = scanHtml(html);
+    const cells = tree.elements.map((element, at) => [element.tag, at] as const).filter(([tag]) => tag === 'td').map(([, at]) => at);
+    assert.equal(locateElement(tree, targetOf(loose))?.index, cells[0]);
+    assert.equal(locateElement(tree, targetOf(kept))?.index, cells[1]);
+  });
+
+  test('a caption beside rows written straight in the table: the browser wraps the rows, the caption is found', () => {
+    const html = page('<table><caption class="t">Prices</caption><tr><td>1</td></tr><tr><td>2</td></tr></table>');
+    const caption = h('caption', { class: 't' }, 'Prices');
+    const two = h('td', {}, '2');
+    fakeDocument(h('body', {}, h('table', {}, caption, h('tbody', {}, h('tr', {}, h('td', {}, '1')), h('tr', {}, two)))));
+    assert.equal(found(html, targetOf(caption)), '<caption class="t">');
+    assert.equal(found(html, targetOf(two)), '<td>');
+    // A tbody the browser added is a step, never the element itself.
+    const tbody = caption.parentElement?.children[1];
+    assert.ok(tbody);
+    assert.equal(found(html, targetOf(tbody)), null);
+  });
+
+  test('foster parenting: a div written inside a table lands before it', () => {
+    const html = page('<table><div class="a">x</div><tr><td>1</td></tr></table><div class="a">x</div>');
+    const fostered = h('div', { class: 'a' }, 'x');
+    fakeDocument(h('body', {}, fostered, h('table', {}, h('tbody', {}, h('tr', {}, h('td', {}, '1')))), h('div', { class: 'a' }, 'x')));
+    refused(html, fostered);
+  });
+
+  test('a script that appends to a parent on the path refuses edits below it (the counts differ)', () => {
+    const html = page('<main><p class="a">x</p></main>');
+    const para = h('p', { class: 'a' }, 'x');
+    fakeDocument(h('body', {}, h('main', {}, para, h('div', { class: 'toast' }))));
+    refused(html, para);
+  });
+
+  test('a forged count is refused, and the counts as the source has them locate', () => {
+    const html = page('<ul><li>a</li><li>b</li></ul>');
+    const b = h('li', {}, 'b');
+    fakeDocument(h('body', {}, h('ul', {}, h('li', {}, 'a'), b)));
+    const target = targetOf(b);
+    assert.equal(found(html, target), '<li>');
+    const leaf = target.steps[1];
+    assert.ok(leaf);
+    assert.equal(found(html, { ...target, steps: [target.steps[0] ?? leaf, { ...leaf, of: 3 }] }), null);
+    assert.equal(found(html, { ...target, steps: [target.steps[0] ?? leaf, { ...leaf, children: 3 }] }), null);
+  });
+
+  test('an element on the path without its own end tag is refused even when every count agrees', () => {
+    // The scan nests <b> in the unclosed <span>, as the browser does; only the end-tag rule refuses it.
+    const html = page('<div><span class="w"><b class="c">x</b></div>');
+    const b = h('b', { class: 'c' }, 'x');
+    fakeDocument(h('body', {}, h('div', {}, h('span', { class: 'w' }, b))));
+    refused(html, b);
+    // QA's list case: two unclosed-and-closed items; refused (the scan nests the second in the first).
+    const list = page('<ul><li class="c"><li class="c"></li></ul>');
+    const first = h('li', { class: 'c' });
+    fakeDocument(h('body', {}, h('ul', {}, first, h('li', { class: 'c' }))));
+    refused(list, first);
+  });
+});
+
+describe('locateElement: what the browser reads the same way is not refused (QA C5a #5)', () => {
+  test('a class attribute with CRLF or CR: the browser reads LF', () => {
+    const html = page('<p class="a\r\nb\rc">x</p>');
+    const para = h('p', { class: 'a\nb\nc' }, 'x');
+    fakeDocument(h('body', {}, para));
+    assert.equal(found(html, targetOf(para)), '<p class="a\r\nb\rc">');
+  });
+
+  test('raw text inside the element counts as the browser reads it: script and style verbatim, textarea decoded, template not at all', () => {
+    const html = page('<div class="w"><script>if (a < b) x = "&amp;";</script><style>p > a { color: red }</style><textarea>1 &lt; 2</textarea><template>hidden</template>Done</div>');
+    const div = h('div', { class: 'w' }, h('script', {}, 'if (a < b) x = "&amp;";'), h('style', {}, 'p > a { color: red }'), h('textarea', {}, '1 < 2'), h('template', {}), 'Done');
+    fakeDocument(h('body', {}, div));
+    assert.equal(found(html, targetOf(div)), '<div class="w">');
   });
 });
 
@@ -157,9 +290,9 @@ describe('what may be edited, and how a target is shown', () => {
   });
 
   test('targetSelector and elementLabelOf', () => {
-    const target: ElementTarget = { steps: [{ tag: 'main', nth: 0 }, { tag: 'p', nth: 2 }], id: null, className: '', textHead: 'Ship faster' };
+    const target: ElementTarget = { steps: [{ tag: 'main', nth: 0, of: 1, children: 1 }, { tag: 'p', nth: 2, of: 3, children: 3 }], id: null, className: '', textHead: 'Ship faster' };
     assert.equal(targetSelector(target), 'body > main:nth-of-type(1) > p:nth-of-type(3)');
-    assert.equal(targetSelector({ ...target, steps: [{ tag: 'p]{', nth: 0 }] }), null);
+    assert.equal(targetSelector({ ...target, steps: [{ tag: 'p]{', nth: 0, of: 1, children: 1 }] }), null);
     assert.equal(elementLabelOf(target), 'p "Ship faster"');
     assert.equal(elementLabelOf({ ...target, textHead: '', id: 'hero' }), 'p#hero');
     assert.equal(elementLabelOf({ ...target, textHead: '' }), 'p');
@@ -185,6 +318,6 @@ describe('elementTargetOf: what the bridge can name', () => {
   test('an overlay sibling does not count toward a position', () => {
     const second = h('div', {}, 'b');
     fakeDocument(h('body', {}, h('div', { 'data-dc-overlay': '' }), h('div', {}, 'a'), second));
-    assert.deepEqual(elementTargetOf(second)?.steps, [{ tag: 'div', nth: 1 }]);
+    assert.deepEqual(elementTargetOf(second)?.steps, [{ tag: 'div', nth: 1, of: 2, children: 2 }]);
   });
 });

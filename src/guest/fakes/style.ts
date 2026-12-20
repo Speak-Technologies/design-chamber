@@ -41,8 +41,8 @@ const targetOf = (value: unknown): ElementTarget | null => {
   if (!isRecord(value) || !Array.isArray(value.steps)) return null;
   const steps: ElementTarget['steps'] = [];
   for (const step of value.steps) {
-    if (!isRecord(step) || typeof step.tag !== 'string' || typeof step.nth !== 'number') return null;
-    steps.push({ tag: step.tag, nth: step.nth });
+    if (!isRecord(step) || typeof step.tag !== 'string' || typeof step.nth !== 'number' || typeof step.of !== 'number' || typeof step.children !== 'number') return null;
+    steps.push({ tag: step.tag, nth: step.nth, of: step.of, children: step.children });
   }
   const id = value.id === null || typeof value.id === 'string' ? value.id : undefined;
   if (id === undefined || typeof value.className !== 'string' || typeof value.textHead !== 'string') return null;

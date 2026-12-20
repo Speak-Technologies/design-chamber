@@ -275,7 +275,7 @@ export const cleanInspectReport = (report: InspectReport): InspectReport => {
   return {
     // The target goes back to the service exactly as the frame named it (the service matches it against the
     // source and refuses what differs); the panel strips it like any other string when it shows it.
-    target: { steps: report.target.steps.map((step) => ({ tag: step.tag, nth: step.nth })), id: report.target.id, className: report.target.className, textHead: report.target.textHead },
+    target: { steps: report.target.steps.map((step) => ({ tag: step.tag, nth: step.nth, of: step.of, children: step.children })), id: report.target.id, className: report.target.className, textHead: report.target.textHead },
     computed,
     rules,
     ownStyle: stripDisplayControls(report.ownStyle),

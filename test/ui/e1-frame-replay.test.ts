@@ -227,7 +227,7 @@ const VALID: { [T in FrameToPageType]: Array<Extract<FrameToPageMessage, { type:
     { ...env('edit-probe-result'), x: 50, y: 30, probe: PROBE },
     { ...env('edit-probe-result'), x: 50, y: 30, probe: null },
     // Phase 4 AD-H1: the element target beside a probe.
-    { ...env('edit-probe-result'), x: 50, y: 30, probe: PROBE, target: { steps: [{ tag: 'main', nth: 0 }, { tag: 'h1', nth: 0 }], id: null, className: 'hero', textHead: 'Simple pricing' } },
+    { ...env('edit-probe-result'), x: 50, y: 30, probe: PROBE, target: { steps: [{ tag: 'main', nth: 0, of: 1, children: 1 }, { tag: 'h1', nth: 0, of: 1, children: 2 }], id: null, className: 'hero', textHead: 'Simple pricing' } },
   ],
   // Phase 4 AD-H3: what applies to an element; it only fills the panels.
   'inspect-result': [
@@ -236,7 +236,7 @@ const VALID: { [T in FrameToPageType]: Array<Extract<FrameToPageMessage, { type:
       x: 50,
       y: 30,
       report: {
-        target: { steps: [{ tag: 'h1', nth: 0 }], id: null, className: '', textHead: 'Simple pricing' },
+        target: { steps: [{ tag: 'h1', nth: 0, of: 1, children: 1 }], id: null, className: '', textHead: 'Simple pricing' },
         computed: [['color', 'rgb(0, 0, 0)']],
         rules: [{ selectorText: 'h1', declarations: 'color: black;', src: null, matches: 1 }],
         ownStyle: '',

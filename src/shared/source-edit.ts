@@ -235,8 +235,9 @@ export const decodeAttrValue = (raw: string): string | null => {
  * failing it (`cut: true`): the part before it is still the element's text, which is all the
  * element-target's text head needs (Phase 4 AD-H1).
  */
-export const decodeTextHead = (raw: string, from: number, to: number): { text: string; cut: boolean } => {
-  const decoded = decodeReferences(raw, from, to, true, true);
+export const decodeTextHead = (raw: string, from: number, to: number, markup = true): { text: string; cut: boolean } => {
+  // `markup: false` reads RCDATA (textarea, title): references decoded, `<` kept as text.
+  const decoded = decodeReferences(raw, from, to, markup, true);
   return decoded === null ? { text: '', cut: true } : { text: decoded.text, cut: decoded.cut === true };
 };
 

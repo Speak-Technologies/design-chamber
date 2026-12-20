@@ -83,58 +83,58 @@ export const inspectReportOf = <E extends ProbeElement>(element: E, env: Inspect
   return messageBytes(report) + ENVELOPE_ALLOWANCE > INSPECT_MESSAGE_MAX_BYTES ? null : report;
 };
 
-/** The inline style a preview writes to (a DOM `CSSStyleDeclaration` satisfies it). */
-export interface PreviewStyle {
-  getPropertyValue(prop: string): string;
-  getPropertyPriority(prop: string): string;
-  setProperty(prop: string, value: string, priority?: string): void;
-  removeProperty(prop: string): string;
+/** The element a preview writes to (a DOM element satisfies it): its `style` attribute and inline style. */
+export interface PreviewElement {
+  getAttribute(name: 'style'): string | null;
+  setAttribute(name: 'style', value: string): void;
+  removeAttribute(name: 'style'): void;
+  readonly style: { setProperty(prop: string, value: string): void };
 }
 
 /**
  * The live preview on the selected element's inline style (AD-H4): `show` puts back what the last
- * preview changed, then sets these values; `clear` puts back what was there before the first one, so
- * Esc (or a new selection) leaves the element exactly as the design made it. It never writes a file
+ * preview changed, then sets these values; `clear` puts back the element's whole `style` attribute
+ * text as it was before the first one (or removes the attribute it did not have), so Esc or a new
+ * selection leaves the element exactly as the design made it. Restoring per property would not: a
+ * shorthand (`margin`, `background`, `font`, `border`) replaces the design's own longhands, and
+ * putting back the shorthand's old value ('') would drop them (QA C5a #2). It never writes a file
  * and never parses CSS text: each value goes through `setProperty`, which takes one value or nothing.
  * The page checks every value before it sends (`previewDeclsOf`); the frame checks again, so a preview
  * with a value the service would refuse (a remote address, `expression`) shows nothing at all.
  * `url()` is checked as from `screens/`: the frame does not know its file, and a screen is the deeper one.
  */
 export const createStylePreview = (): {
-  select(style: PreviewStyle | null): void;
+  select(element: PreviewElement | null): void;
   show(decls: readonly StyleDecl[]): boolean;
   clear(): void;
   readonly active: boolean;
 } => {
-  let style: PreviewStyle | null = null;
-  const saved = new Map<string, { value: string; priority: string }>();
+  let element: PreviewElement | null = null;
+  /** The `style` attribute before the first preview (null: it had none); undefined while nothing is previewed. */
+  let saved: string | null | undefined;
   const clear = (): void => {
-    if (style !== null) {
-      for (const [prop, old] of saved) {
-        if (old.value === '') style.removeProperty(prop);
-        else style.setProperty(prop, old.value, old.priority);
-      }
+    if (element !== null && saved !== undefined) {
+      if (saved === null) element.removeAttribute('style');
+      else element.setAttribute('style', saved);
     }
-    saved.clear();
+    saved = undefined;
   };
   return {
     select(next) {
       clear();
-      style = next;
+      element = next;
     },
     show(decls) {
       clear();
-      if (style === null) return false;
+      if (element === null) return false;
       if (!decls.every((decl) => isSafeProperty(decl.prop) && checkValue(decl.value, 'screens').ok)) return false;
-      for (const decl of decls) {
-        if (!saved.has(decl.prop)) saved.set(decl.prop, { value: style.getPropertyValue(decl.prop), priority: style.getPropertyPriority(decl.prop) });
-        style.setProperty(decl.prop, decl.value);
-      }
+      saved = element.getAttribute('style');
+      for (const decl of decls) element.style.setProperty(decl.prop, decl.value);
       return true;
     },
     clear,
     get active() {
-      return saved.size > 0;
+      return saved !== undefined;
     },
   };
 };

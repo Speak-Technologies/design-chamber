@@ -32,6 +32,9 @@ const DENIED_WORDS: readonly string[] = ['expression', 'javascript', 'vbscript',
  * and shapes. `url` is read separately. Everything else (`attr()`, `image-set()`, `element()`,
  * `env()`, `paint()`, `expression()`, `-webkit-` forms) is refused.
  */
+/** How much of a refused function's name the sentence repeats. */
+const FUNCTION_NAME_SHOWN_MAX = 40;
+
 const ALLOWED_FUNCTIONS: ReadonlySet<string> = new Set([
   'rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix', 'light-dark',
   'var', 'calc', 'min', 'max', 'clamp', 'round', 'mod', 'rem', 'abs', 'sign',
@@ -171,7 +174,8 @@ export const checkValue = (value: string, baseDir = ''): ValueCheck => {
           i = read.end;
           continue;
         }
-        if (!ALLOWED_FUNCTIONS.has(name)) return refuse(`can't use "${name}()"`);
+        // The name is echoed in the sentence, so a long one is cut (QA C5a #6).
+        if (!ALLOWED_FUNCTIONS.has(name)) return refuse(`can't use "${name.length > FUNCTION_NAME_SHOWN_MAX ? `${name.slice(0, FUNCTION_NAME_SHOWN_MAX)}…` : name}()"`);
         open.push('(');
         if (open.length > CSS_FUNCTION_DEPTH_MAX) return refuse('has too many functions inside each other');
         i = j + 1;

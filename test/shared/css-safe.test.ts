@@ -88,6 +88,7 @@ const HOSTILE: [value: string, problem: string][] = [
   ['element(#x)', 'can\'t use "element()"'],
   ['env(safe-area-inset-top)', 'can\'t use "env()"'],
   ['ｕｒｌ(https://x.example/a.png)', 'can\'t use "ｕｒｌ()"'],
+  [`${'f'.repeat(500)}(1)`, `can't use "${'f'.repeat(40)}…()"`],
   // Other characters no value needs.
   ['red !important', 'can\'t contain "!"'],
   ['a=b', 'can\'t contain "="'],
