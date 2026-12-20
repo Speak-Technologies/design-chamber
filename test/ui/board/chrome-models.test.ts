@@ -226,11 +226,16 @@ test('a pin follows its item, and sits at its old rect, dashed, once the item is
   const live = planPins([comment('c1', itemAnchor())], 'p1', host);
   assert.equal(live.length, 1);
   assert.equal(live[0]?.detached, false);
-  // The item's frame is 200 x 100 at (100, 100): the pin hangs at its right half, upper half, then screen = world * 2 + offset.
-  assert.deepEqual([live[0]?.x, live[0]?.y], [(100 + 200 * 0.5) * 2 + 10, (100 + 100 * 0.5) * 2 + 20]);
+  // The item's frame is 200 x 100 at (100, 100): the pin hangs on its top edge in the right half (never over the
+  // middle of the words, where the click at 0.5, 0.5 was), then screen = world * 2 + offset.
+  assert.deepEqual([live[0]?.x, live[0]?.y], [(100 + 200 * 0.5) * 2 + 10, 100 * 2 + 20]);
   const gone = planPins([comment('c2', itemAnchor({ id: 'zz' }))], 'p1', host);
   assert.equal(gone[0]?.detached, true);
-  assert.deepEqual([gone[0]?.x, gone[0]?.y], [(0 + 50 * 0.5) * 2 + 10, (0 + 50 * 0.5) * 2 + 20]);
+  assert.deepEqual([gone[0]?.x, gone[0]?.y], [(0 + 50 * 0.5) * 2 + 10, 0 * 2 + 20]);
+  // An area's pin sits at its point (the top right corner), never dashed: it has no item to lose.
+  const area = planPins([comment('c3', itemAnchor({ kind: 'area', id: undefined, ids: ['a'], rect: { x: 10, y: 10, w: 100, h: 40 }, point: { x: 1, y: 0 } }))], 'p1', host);
+  assert.deepEqual([area[0]?.x, area[0]?.y, area[0]?.detached], [110 * 2 + 10, 10 * 2 + 20, false]);
+  assert.match(area[0]?.label ?? '', /^Comment \d+ on an area with 1 item: /);
 });
 
 test('pins of another page are not drawn, numbers follow creation order, a resolved pin shows a check', () => {

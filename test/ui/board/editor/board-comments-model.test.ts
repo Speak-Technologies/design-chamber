@@ -7,11 +7,14 @@ import { test } from 'node:test';
 
 import type { TypedComment } from '../../../../src/shared/artifact-types.ts';
 import type { BoardAnchor, BoardFile, BoardItem } from '../../../../src/shared/board/schema.ts';
-import { ANCHOR_TEXT_MAX } from '../../../../src/shared/limits.ts';
+import { ANCHOR_TEXT_MAX, BOARD_ANCHOR_IDS_MAX, BOARD_ITEM_SIDE_MAX } from '../../../../src/shared/limits.ts';
 import type { JsonObject } from '../../../../src/shared/types.ts';
 import {
   anchorChip,
+  anchorForArea,
   anchorForItem,
+  areaChip,
+  commentChip,
   anchorKind,
   commentNotes,
   commentsButtonLabel,
@@ -110,7 +113,7 @@ test('the drawer groups one status by board page, in page order, numbered as the
   const c = comment(anchor('p_ideas', 'st_gone', 'An old idea'));
   const d = comment(anchor('p_ideas', 'sh_b', ''), 'resolved');
   const e = comment(anchor('p_gone', 'st_z', 'Lost'));
-  const kinds = new Map([['st_a', 'Sticky note'], ['st_c', 'Sticky note'], ['sh_b', 'Shape']]);
+  const kinds = new Map([['st_a', { kind: 'Sticky note', text: 'Pricing tiers' }], ['st_c', { kind: 'Sticky note', text: 'Billing has no owner' }], ['sh_b', { kind: 'Shape', text: '' }]]);
   const groups = groupBoardComments([a, b, c, d, e], 'open', board, (id) => kinds.get(id));
   assert.deepEqual(groups.map((group) => group.title), ['Ideas', 'Risks', 'A page that was removed']);
   assert.deepEqual(groups[0]?.rows.map((row) => [row.number, row.chip, row.detached]), [
@@ -122,6 +125,46 @@ test('the drawer groups one status by board page, in page order, numbered as the
   assert.deepEqual(groupBoardComments([a, b, c, d, e], 'resolved', board, (id) => kinds.get(id))[0]?.rows.map((row) => row.chip), ['Shape']);
 });
 
+test('a row names the item by its words now, not the words it had when the comment was made', () => {
+  const made = comment(anchor('p_ideas', 'st_a', 'Pricing'));
+  const now = (id: string) => (id === 'st_a' ? { kind: 'Sticky note', text: 'Pricing tiers, final' } : undefined);
+  assert.equal(groupBoardComments([made], 'open', board, now)[0]?.rows[0]?.chip, 'Sticky note “Pricing tiers, final”');
+  // Gone: the words it was made on.
+  assert.equal(commentChip(anchor('p_ideas', 'st_gone', 'An old idea'), undefined), 'Item “An old idea”');
+});
+
+test('an area takes the items whose middle is inside it, top to bottom, with their words, and hangs on its top right', () => {
+  const items = [
+    { id: 'b', frame: { x: 100, y: 100, w: 100, h: 100 }, text: 'Second' },
+    { id: 'a', frame: { x: 0, y: 0, w: 100, h: 100 }, text: 'First' },
+    // Its middle (350, 50) is outside: half in is not in.
+    { id: 'c', frame: { x: 250, y: 0, w: 200, h: 100 }, text: 'Half in' },
+    { id: 'd', frame: { x: 20, y: 20, w: 10, h: 10 }, text: '' },
+  ];
+  // The corners in any order.
+  const made = anchorForArea('p_ideas', { x: 300, y: 250 }, { x: -10, y: -10 }, items);
+  assert.deepEqual(made, { kind: 'area', page: 'p_ideas', ids: ['a', 'd', 'b'], rect: { x: -10, y: -10, w: 310, h: 260 }, point: { x: 1, y: 0 }, text: 'First; Second' });
+  assert.equal(areaChip(made.ids?.length ?? 0), 'Area with 3 items');
+  assert.equal(commentChip(made, undefined), 'Area with 3 items');
+});
+
+test('an area keeps the service caps: at most BOARD_ANCHOR_IDS_MAX ids, a side of at least 1 and at most the item cap', () => {
+  const many = Array.from({ length: BOARD_ANCHOR_IDS_MAX + 5 }, (_, i) => ({ id: `i${i}`, frame: { x: i, y: i, w: 1, h: 1 }, text: 'x'.repeat(40) }));
+  const made = anchorForArea('p', { x: 0, y: 0 }, { x: 500, y: 500 }, many);
+  assert.equal(made.ids?.length, BOARD_ANCHOR_IDS_MAX);
+  assert.ok(made.text.length <= ANCHOR_TEXT_MAX);
+  const dot = anchorForArea('p', { x: 5, y: 5 }, { x: 5, y: 5 }, []);
+  assert.deepEqual([dot.rect.w, dot.rect.h, dot.ids, areaChip(0)], [1, 1, [], 'Empty area']);
+  assert.equal(anchorForArea('p', { x: 0, y: 0 }, { x: 900_000, y: 1 }, []).rect.w, BOARD_ITEM_SIDE_MAX);
+  assert.equal(areaChip(1), 'Area with 1 item');
+});
+
+test('an area comment is detached only when its page is gone', () => {
+  const area: BoardAnchor = { kind: 'area', page: 'p_ideas', ids: ['st_gone'], rect: { x: 0, y: 0, w: 10, h: 10 }, point: { x: 1, y: 0 }, text: '' };
+  assert.equal(isDetached(area, board, itemIdsOf(board)), false);
+  assert.equal(isDetached({ ...area, page: 'p_gone' }, board, itemIdsOf(board)), true);
+});
+
 test('a card names the item by its kind and words, cut short and stripped', () => {
   assert.equal(anchorKind(sticky('a', '')), 'Sticky note');
   assert.equal(anchorKind(undefined), 'Item');
@@ -129,10 +172,14 @@ test('a card names the item by its kind and words, cut short and stripped', () =
   assert.equal(anchorChip('Sticky note', 'A\u0007 very long sticky note that goes on for longer than a chip can show'), 'Sticky note “A very long sticky note that goes on fo…”');
 });
 
-test('the tool and the empty list say how to add a comment; the rail says where to go instead', () => {
-  assert.match(commentToolHint(false), /Click an item/);
-  assert.match(commentToolHint(false), /Enter/);
+test('the tool and the empty list say how to add a comment, on an item or an area, step by step', () => {
+  assert.equal(commentToolHint(false), 'Click an item, or two corners of an area. Esc stops.');
   assert.match(commentToolHint(true), /^Tap an item/);
+  assert.doesNotMatch(commentToolHint(true), /Enter|Esc/);
+  assert.match(commentToolHint(false, 'area'), /^Click one corner/);
+  assert.match(commentToolHint(false, 'corner'), /opposite corner\. Esc cancels/);
+  assert.equal(commentToolHint(true, 'corner'), 'Now tap the opposite corner.');
   assert.match(emptyBody(true), /Press C/);
-  assert.match(emptyBody(false), /full screen/);
+  assert.match(emptyBody(true), /area/);
+  assert.match(emptyBody(false), /only be looked at/);
 });

@@ -8,15 +8,18 @@
 //   edit     a sticky and typing, a shape and a connector, a mind map, a drag, undo and redo, copy and paste,
 //            a page switch and a colour change, every one saved to the fake file
 //   agent    the agent writes the file: the notice slides in and the board does not move; Use mine; per-item undo
+//   removed  the agent removes the sticky being typed in: the notice names it, Put it back returns it with the words
 //   save     a save that fails shows and keeps the edit; Try again saves it
 //   ask      Ask the agent with the board chip: the prompt carries the page and the ids
 //   versions Versions drawer, Restore, and the doc showing no agent notice for it
-//   rail     the rail at 320 and 480 is read only, with Open full screen
+//   rail     the rail at 320 and 480 edits: the compact toolbar rows, a sticky in 2 taps, undo, its own draft key
 //   phone    390 px, coarse pointer: only the phone's controls
-//   comments the Comment tool (C, a click on an item, Enter on a selected one), the drawer's card, the pin that
+//   comments the Comment tool (C, a click on an item, Enter on a selected one), Comment on an area (right click, two
+//            corners; a drag; Enter on several selected), Enter and Space on a focused pin, Escape in the ask box and
+//            the docks, the drawer's card, the pin that
 //            follows its item through a move and an agent write, a detached pin, Send this and Send all, a failed add
-//            that keeps the words, a list that fails to load and Try again, the a11y note; the rail's read-only
-//            thread at 320 and 480 and a pin tapped on the phone (the comments client is the harness's own:
+//            that keeps the words, a list that fails to load and Try again, the a11y note; the rail's thread at
+//            320 and 480 and a pin tapped and an area marked on the phone (the comments client is the harness's own:
 //            fake-board-comments.ts)
 //   library  the library tile, list row and rail row show the board's picture
 //   perf     the 3,000-item board at CPU x4: p95 frame time while panning and zooming
@@ -338,6 +341,41 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.close();
     }
 
+    // ------------------------------------------------------------ removed while typing
+    if (part('removed')) {
+      const tag = `page-1400-${theme}-wb-editor-removed`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      const slug = 'sprint-retro';
+      await openBoard(p, slug);
+      await center(p, 660, 230, 1);
+      // The user types in a sticky; the agent removes it before the words are saved.
+      await p.guest(`${ED}.view.setSelection(['st_docs']); return true`);
+      await p.key('Enter', { focus: '.dc-wb-surface' });
+      await checkSoon(() => p.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: Enter opens the sticky for typing`);
+      await p.guest(`const i = ${ED}.tools.editor.input(); i.select(); return true`);
+      await typeText(p, 'Typed while the agent worked');
+      const file = await fileBoard(p, slug);
+      const ideas = file.pages.find((pg) => pg.id === 'p_ideas');
+      ideas.items = ideas.items.filter((i) => i.id !== 'st_docs');
+      await p.host(`${ITEM}.agentWrite(${JSON.stringify(slug)}, ${JSON.stringify(JSON.stringify(file, null, 2))}); true`);
+      await checkSoon(() => p.guest('return [...doc.querySelectorAll(".dc-wb-notice")].some((n) => n.textContent.includes("The agent removed the sticky note you were editing."))'), `${tag}: the notice names the sticky note in a sentence`);
+      check(!(await p.guest(`return ${ED}.tools.editor.isOpen()`)), `${tag}: the field closed with its item`);
+      await p.shot(`${tag}-01-notice`);
+      const put = await p.guest('const b = [...doc.querySelectorAll(".dc-wb-notice button")].find((n) => n.textContent.trim() === "Put it back"); if (b) b.click(); return !!b');
+      check(put, `${tag}: the notice offers Put it back`);
+      await checkSoon(() => p.guest(`return JSON.stringify(${ED}.view.item('st_docs')?.text ?? null).includes('Typed while the agent worked')`), `${tag}: Put it back returns the sticky with the typed words`);
+      check(await p.guest('return ![...doc.querySelectorAll(".dc-wb-notice")].some((n) => n.textContent.includes("you were editing"))'), `${tag}: the notice goes once it is back`);
+      check(same(await p.guest(`return [...${ED}.view.selection()]`), ['st_docs']), `${tag}: the sticky is selected`);
+      await savedAll(p, `${tag}: put back`);
+      check(JSON.stringify((await fileItem(p, slug, 'p_ideas', 'st_docs'))?.text ?? null).includes('Typed while the agent worked'), `${tag}: it is saved with the words`);
+      await p.shot(`${tag}-02-put-back`);
+      await p.key('z', { code: 'KeyZ', ctrl: true, focus: '.dc-wb-surface' });
+      await savedAll(p, `${tag}: undo`);
+      check((await fileItem(p, slug, 'p_ideas', 'st_docs')) === null, `${tag}: one Ctrl+Z takes the put-back sticky and its words away together`);
+      await p.close();
+    }
+
     // ------------------------------------------------------------ save
     if (part('save')) {
       const tag = `page-1400-${theme}-wb-editor-save`;
@@ -422,21 +460,38 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await p.guest(`${ED}.view.fit('page'); return true`);
         await sleep(300);
         await p.shot(`${tag}-01-board`);
-        check(same(await p.guest('return [...doc.querySelectorAll(".dc-wb-toolbar [data-tool]")].map((b) => b.dataset.tool)'), ['select', 'hand']), `${tag}: the rail's board keeps Select and Hand only`);
-        check(await p.guest('return !doc.querySelector(".dc-wb-tab-add")'), `${tag}: no Add page in the rail`);
-        check(await p.guest('return doc.querySelector(".dc-wb-open")?.hidden === false'), `${tag}: Open full screen is there`);
+        // The rail edits (WB "Rail"): the compact rows, the rest under More tools.
+        const row = await p.guest('return [...doc.querySelectorAll(".dc-wb-toolbar [data-tool]")].filter((b) => b.offsetParent !== null && b.dataset.tool !== "more").map((b) => b.dataset.tool)');
+        const want = width < 360 ? ['select', 'sticky'] : width < 440 ? ['select', 'hand', 'sticky', 'text'] : ['select', 'hand', 'sticky', 'text', 'shape', 'connector'];
+        check(same(row, want), `${tag}: the rail's toolbar row (${row.join(', ')})`);
+        check(await p.guest('return !!doc.querySelector(".dc-wb-toolbar [data-tool=\\"more\\"]")'), `${tag}: More tools holds the rest`);
+        check(await p.guest('return !!doc.querySelector(".dc-wb-ask") && doc.querySelector(".dc-wb-ask").offsetParent !== null'), `${tag}: Ask the agent is in the toolbar`);
+        check(await p.guest('return !doc.querySelector(".dc-wb-open") || doc.querySelector(".dc-wb-open").hidden'), `${tag}: no Open full screen: the rail edits`);
+        check(await p.guest('const t = doc.querySelector(".dc-wb-toolbar"); return !!t && t.scrollWidth <= t.clientWidth + 1 && t.getBoundingClientRect().right <= doc.documentElement.clientWidth + 1'), `${tag}: the toolbar fits the rail`);
         check(await p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1'), `${tag}: nothing scrolls sideways`);
-        const before = await p.host(`JSON.stringify(${ITEM}.board('sprint-retro'))`);
-        const from = await at(p, 'st_pair');
-        await drag(p, from, { x: from.x + 40, y: from.y + 40 });
-        await letter(p, 's');
-        await p.key('Delete', { focus: '.dc-wb-surface' });
-        await sleep(600);
-        check((await p.host(`JSON.stringify(${ITEM}.board('sprint-retro'))`)) === before && (await p.host(`${ITEM}.patches()`)) === 0, `${tag}: a drag, a tool letter and Delete change nothing`);
-        await p.click('.dc-wb-open');
-        await sleep(200);
-        check(await p.host('[...document.querySelectorAll("#toasts .toast")].some((t) => /full screen/.test(t.textContent))'), `${tag}: Open full screen says how to get there`);
-        await p.shot(`${tag}-02-open-full-screen`);
+        // A sticky in 2 taps: Sticky, then the board.
+        const before = (await fileItems(p, 'sprint-retro', 'p_ideas')).length;
+        await p.click('.dc-wb-toolbar [data-tool="sticky"]');
+        const box = await boxOf(p);
+        await clickPt(p, { x: box.x + box.w * 0.5, y: box.y + box.h * 0.85 });
+        await checkSoon(() => p.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: the new sticky opens for typing`);
+        await typeText(p, 'From the rail');
+        await p.shot(`${tag}-02-sticky`);
+        await closeEditor(p);
+        await savedAll(p, `${tag}: the sticky`);
+        check((await fileItems(p, 'sprint-retro', 'p_ideas')).some((i) => i.type === 'sticky' && plain(i.text) === 'From the rail'), `${tag}: Sticky and a tap add a sticky, saved to board.json`);
+        // Two steps, as on the page: the words, then the sticky.
+        await p.key('z', { code: 'KeyZ', ctrl: true, focus: '.dc-wb-surface' });
+        await p.key('z', { code: 'KeyZ', ctrl: true, focus: '.dc-wb-surface' });
+        await savedAll(p, `${tag}: undo`);
+        check((await fileItems(p, 'sprint-retro', 'p_ideas')).length === before, `${tag}: Ctrl+Z twice takes the words and the sticky away again`);
+        // Unsaved changes go to this view's own draft key, so the page open beside it keeps its own.
+        await p.route('POST /whiteboards/:slug/board/patch', { status: 500, body: { error: 'internal', message: 'The disk is full.' } });
+        await p.guest(`${ED}.doc.apply([{ op: 'set', id: 'st_docs', props: { color: 'orange' } }], 'Change colour'); return true`);
+        await p.waitFor('return doc.querySelector(".dc-wb-save")?.dataset.state === "failed"', 'the failed save', 15000);
+        const writer = await p.guest(`return ${ED}.doc.writer`);
+        await checkSoon(async () => (await p.host(`JSON.stringify(window.__host.storageGet(${JSON.stringify(`board-draft:sprint-retro:${writer}`)}) ?? null)`)) !== 'null', `${tag}: the unsaved change is kept under this view's own draft key`);
+        await p.route('POST /whiteboards/:slug/board/patch', null);
         await p.close();
       }
     }
@@ -578,7 +633,103 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(JSON.parse(await p.host(`JSON.stringify(${C}.sends())`)).at(-1)?.ids.length === 3, `${tag}: one revision carries the three`);
       await checkSoon(() => p.guest('return [...doc.querySelectorAll(".dc-wb-bar button")].some((b) => b.textContent.trim() === "Comments")'), `${tag}: the count clears`);
       await p.shot(`${tag}-07-sent`);
+
+      // Enter and Space on a focused pin press the pin, whatever the tool and the selection.
+      const pinSel = `.dc-wb-pin[data-comment="${first.id}"]`;
+      await p.guest(`${ED}.view.setSelection(['sh_next']); return true`);
+      // Enter as a keyboard sends it (with its "\r"), so the focused button's own activation runs.
+      await p.guest(`doc.querySelector(${JSON.stringify(pinSel)}).focus(); return true`);
+      await p.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 });
+      await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await sleep(150);
+      check((await card())?.kind === 'thread' && /Make this the headline/.test((await card())?.value ?? '') && !(await p.guest(`return ${ED}.tools.editor.isOpen()`)), `${tag}: Enter on a focused pin opens its thread, not the selected shape's text`);
+      await p.key('Escape', { focus: '.dc-wb-comments-card textarea' });
+      await sleep(100);
+      await letter(p, 'c');
+      await p.guest(`${ED}.view.setSelection(['sh_next']); return true`);
+      await p.key(' ', { code: 'Space', focus: pinSel });
+      await sleep(150);
+      check((await card())?.kind === 'thread' && /Make this the headline/.test((await card())?.value ?? ''), `${tag}: Space on a focused pin opens its thread with the Comment tool on`);
+      check((await p.guest(`return ${ED}.view.tool()`)) === 'comment', `${tag}: and the tool stays Comment`);
+      await p.key('Escape', { focus: '.dc-wb-comments-card textarea' });
+      await p.key('Escape', { focus: '.dc-wb-surface' });
+
+      // Comment on an area: right click on the empty board, then two corners.
+      await center(p, 1000, 400, 0.6);
+      await p.guest(`${ED}.view.setSelection([]); return true`);
+      const empty = await worldToPage(p, 1150, 600);
+      await moveTo(p, empty.x, empty.y, 0, 0);
+      await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: empty.x, y: empty.y, button: 'right', buttons: 2, clickCount: 1 });
+      await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: empty.x, y: empty.y, button: 'right', buttons: 0, clickCount: 1 });
+      await p.waitFor('return [...doc.querySelectorAll(".dc-popup [role=menuitem]")].some((b) => b.textContent.includes("Comment on an area"))', 'the board menu');
+      await p.shot(`${tag}-08-area-menu`);
+      await p.click('.dc-popup [role=menuitem]', { text: 'Comment on an area…' });
+      await sleep(120);
+      check((await p.guest(`return ${ED}.view.tool()`)) === 'comment' && /one corner of the area/.test(await p.guest('return doc.querySelector(".dc-wb-comment-hint")?.textContent ?? ""')), `${tag}: Comment on an area asks for the first corner`);
+      await clickPt(p, await worldToPage(p, 850, 120));
+      check(/opposite corner/.test(await p.guest('return doc.querySelector(".dc-wb-comment-hint")?.textContent ?? ""')), `${tag}: then for the opposite one`);
+      const cornerB = await worldToPage(p, 1180, 470);
+      await moveTo(p, cornerB.x - 30, cornerB.y - 30, 0, 0);
+      await sleep(120);
+      await p.shot(`${tag}-09-area-marking`);
+      await clickPt(p, cornerB);
+      await sleep(150);
+      const areaCard = await card();
+      check(areaCard?.kind === 'new' && /Area with \d items/.test(areaCard.text) && areaCard.focused, `${tag}: the second corner opens the area's card (${JSON.stringify(areaCard)})`);
+      await p.shot(`${tag}-10-area-card`);
+      await typeText(p, 'Tidy this corner');
+      await p.key('Enter', { focus: '.dc-wb-comments-card textarea' });
+      await checkSoon(async () => (await all()).some((c) => c.body === 'Tidy this corner'), `${tag}: Enter adds the area comment`);
+      const areaComment = (await all()).find((c) => c.body === 'Tidy this corner');
+      const areaAnchor = areaComment?.anchor ?? {};
+      check(areaAnchor.kind === 'area' && areaAnchor.page === 'p_ideas' && areaAnchor.id === undefined && areaAnchor.ids?.includes('sh_next') && areaAnchor.ids?.includes('sh_demo') && !areaAnchor.ids?.includes('st_ship') && Math.abs(areaAnchor.rect.x - 850) < 2 && Math.abs(areaAnchor.rect.w - 330) < 2, `${tag}: the anchor is the area with the ids inside it (${JSON.stringify(areaAnchor)})`);
+      await checkSoon(async () => (await pinOf(areaComment?.id ?? ''))?.detached === 'false', `${tag}: the area's pin shows`);
+      const areaPin = await pinOf(areaComment?.id ?? '');
+      const corner = await worldToPage(p, 1180, 120);
+      check(areaPin && Math.abs(areaPin.x - corner.x) < 20 && Math.abs(areaPin.y - corner.y) < 20 && /on an area with \d items/.test(areaPin.label ?? ''), `${tag}: it hangs on the area's top right corner and says what it is on (${JSON.stringify(areaPin)})`);
+      check(/Area with \d items/.test(await p.guest(`return doc.querySelector('.dc-comment[data-comment="${areaComment?.id}"]')?.textContent ?? ''`)), `${tag}: its row names the area`);
+      // With the Comment tool, a press on the empty board is a corner too; a drag marks the area in one go, and Esc drops a corner.
+      await p.key('Escape', { focus: '.dc-wb-surface' });
+      await letter(p, 'c');
+      await clickPt(p, await worldToPage(p, 1150, 320));
+      await p.key('Escape', { focus: '.dc-wb-surface' });
+      check((await p.guest(`return ${ED}.view.tool()`)) === 'comment' && /^Click an item, or two corners/.test(await p.guest('return doc.querySelector(".dc-wb-comment-hint")?.textContent ?? ""')), `${tag}: Esc drops the first corner and keeps the tool`);
+      await drag(p, await worldToPage(p, 1150, 320), await worldToPage(p, 1450, 460));
+      await sleep(150);
+      check(/Empty area/.test((await card())?.text ?? ''), `${tag}: a drag on the empty board marks an area`);
+      await p.key('Escape', { focus: '.dc-wb-comments-card textarea' });
+      await p.key('Escape', { focus: '.dc-wb-surface' });
+      // Several selected items and Enter: the keyboard way to an area.
+      await letter(p, 'c');
+      await p.guest(`${ED}.view.setSelection(['sh_next', 'sh_demo']); return true`);
+      await p.key('Enter', { focus: '.dc-wb-surface' });
+      await sleep(150);
+      check(/Area with 2 items/.test((await card())?.text ?? ''), `${tag}: Enter on two selected items opens an area card for them (${(await card())?.text})`);
+      await p.key('Escape', { focus: '.dc-wb-comments-card textarea' });
+      await p.key('Escape', { focus: '.dc-wb-surface' });
+
+      // Escape in the ask box leaves it and keeps the "What I'm looking at" chip; only its × removes it.
+      await p.guest(`${ED}.view.setSelection([]); return true`);
+      await sleep(100);
+      check(await p.guest('return !!doc.querySelector(".dc-ask-chip:not([hidden])")'), `${tag}: the ask chip shows`);
+      await p.key('Escape', { focus: '.dc-ask-input' });
+      check(await p.guest('return !!doc.querySelector(".dc-ask-chip:not([hidden])") && doc.activeElement?.classList.contains("dc-wb-surface")'), `${tag}: Escape in the ask box goes back to the board and keeps the chip`);
+
+      // Escape in a dock gives the keyboard back to the board.
+      if (!(await p.guest('return !!doc.querySelector(".dc-wb-comments")'))) await p.click('.dc-wb-bar button', { text: 'Comments' });
+      await p.guest('doc.querySelector(".dc-wb-comments button, .dc-dock .dc-sheet-panel button").focus(); return true');
+      await p.key('Escape');
+      await sleep(100);
+      check(await p.guest('return !doc.querySelector(".dc-wb-comments") && doc.activeElement?.classList.contains("dc-wb-surface")'), `${tag}: Escape in the Comments dock closes it and focus goes to the board`);
+      await p.click('.dc-wb-bar button', { text: 'Versions' });
+      await p.waitFor('return !!doc.querySelector(".dc-dock .dc-sheet-panel")', 'the versions dock');
+      await p.guest('doc.querySelector(".dc-dock .dc-sheet-panel button").focus(); return true');
+      await p.key('Escape');
+      await sleep(100);
+      check(await p.guest('return !doc.querySelector(".dc-dock .dc-sheet-panel") && doc.activeElement?.classList.contains("dc-wb-surface")'), `${tag}: Escape in the Versions dock closes it and focus goes to the board`);
       // Versions and Comments share the dock: one at a time.
+      await p.click('.dc-wb-bar button', { text: 'Comments' });
+      await sleep(150);
       await p.click('.dc-wb-bar button', { text: 'Versions' });
       await sleep(150);
       check(await p.guest('return !doc.querySelector(".dc-wb-comments") && !!doc.querySelector(".dc-version, .dc-versions")'), `${tag}: Versions takes the dock from Comments`);
@@ -596,7 +747,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await r.shot(`${rtag}-01-pin`);
         await r.click('.dc-wb-pin');
         await r.waitFor('return !!doc.querySelector(".dc-wb-comments-card .dc-thread")', 'the rail thread');
-        check(await r.guest('const c = doc.querySelector(".dc-wb-comments-card .dc-thread"); return c.querySelector("textarea").disabled && !c.querySelector(".dc-pop-foot")'), `${rtag}: the rail's thread is read only`);
+        check(await r.guest('const c = doc.querySelector(".dc-wb-comments-card .dc-thread"); return !c.querySelector("textarea").disabled && !!c.querySelector(".dc-pop-foot")'), `${rtag}: the rail's thread can be changed, resolved and sent (the rail edits)`);
         check(await r.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1'), `${rtag}: nothing scrolls sideways`);
         await r.shot(`${rtag}-02-thread`);
         await r.close();
@@ -615,6 +766,19 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await ph.click('.dc-wb-pin');
       await ph.waitFor('return !!doc.querySelector(".dc-wb-comments-card .dc-thread")', 'the phone thread');
       await ph.shot(`${ptag}-02-thread`);
+      // The message box takes a finger.
+      check((await ph.guest('return Math.round(doc.querySelector(".dc-ask-input")?.getBoundingClientRect().height ?? 0)')) >= 44, `${ptag}: the ask box is at least 44 px tall on a touch screen`);
+      // An area on the phone: the Comment tool (More tools) and two taps on the empty board.
+      await ph.guest('doc.querySelector(".dc-sheet-head button[aria-label^=\\"Close\\"]")?.click(); return true');
+      await sleep(150);
+      await ph.guest(`${ED}.tools.setTool('comment'); return true`);
+      check(/two corners of an area/.test(await ph.guest('return doc.querySelector(".dc-wb-comment-hint")?.textContent ?? ""')), `${ptag}: the tool says to tap an item or two corners`);
+      const pbox = await boxOf(ph);
+      await clickPt(ph, { x: pbox.x + pbox.w * 0.3, y: pbox.y + pbox.h * 0.55 });
+      await clickPt(ph, { x: pbox.x + pbox.w * 0.7, y: pbox.y + pbox.h * 0.7 });
+      await ph.waitFor('return !!doc.querySelector(".dc-wb-comments-card .dc-composer")', 'the phone area card');
+      check(/Empty area/.test(await ph.guest('return doc.querySelector(".dc-wb-comments-card .dc-composer").textContent')), `${ptag}: two taps open an area's card`);
+      await ph.shot(`${ptag}-03-area-card`);
       await ph.close();
     }
 

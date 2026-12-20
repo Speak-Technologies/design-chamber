@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { BoardFile, BoardItem, BoardOp, BoardPage } from '../../../../src/shared/board/schema.ts';
+import { applyOps } from '../../../../src/shared/board/ops.ts';
 import { BOARD_ASK_IDS_MAX, BOARD_PAGES_MAX } from '../../../../src/shared/limits.ts';
 import { noticeView } from '../../../../src/ui/whiteboard/chrome/notice-model.ts';
 import {
@@ -23,6 +24,8 @@ import {
   pageAfterDelete,
   pageEntries,
   pickPage,
+  putBackOps,
+  removedItemLabel,
   renamePageOps,
   stateScreenOf,
   stylePatchOf,
@@ -43,7 +46,9 @@ test('the phone wins over the surface; otherwise the page is the page and the pa
 });
 
 test('the rail only shows a board; the page edits; the phone gets what its capability allows', () => {
-  assert.equal(chromeModeOf('rail', 'edit'), 'view', 'the rail never edits, even when the type could');
+  assert.equal(chromeModeOf('rail', 'edit'), 'edit', 'the rail edits (WB "Rail": full editing, not a view only)');
+  assert.equal(chromeModeOf('rail', 'view'), 'view');
+  assert.equal(chromeModeOf('rail', 'none'), 'view');
   assert.equal(chromeModeOf('page', 'edit'), 'edit');
   assert.equal(chromeModeOf('page', 'view'), 'view');
   assert.equal(chromeModeOf('phone', 'edit'), 'edit');
@@ -238,4 +243,41 @@ test('a kept or left-out change says only that, about the whole item', () => {
     ],
   );
   for (const row of view.clashes) assert.equal(row.action.label, 'Use mine');
+});
+
+// ---------------------------------------------------------------- the item removed while it was typed in
+
+test('the removed item is named by its kind in the middle of a sentence', () => {
+  assert.equal(removedItemLabel('sticky'), 'sticky note');
+  assert.equal(removedItemLabel('mindmap'), 'mind map');
+  assert.equal(removedItemLabel('shape'), 'shape');
+  assert.equal(removedItemLabel('nonsense'), 'item');
+  assert.equal(removedItemLabel(undefined), 'item');
+});
+
+test('Put it back adds the item as it was, at its old place, then writes what was typed, as one change', () => {
+  const was = item('st_a', 'sticky', { text: 'Before' });
+  const typed: BoardOp[] = [{ op: 'set', id: 'st_a', props: { text: 'Typed words', by: 'user' } }];
+  const ops = putBackOps('p1', was, 2, typed);
+  assert.deepEqual(ops, [{ op: 'add', page: 'p1', item: { id: 'st_a', type: 'sticky', x: 0, y: 0, w: 10, h: 10, text: 'Before' }, index: 2 }, ...typed]);
+  // A copy: the board's own object is never handed on.
+  assert.notEqual((ops[0] as { item: unknown }).item, was);
+  assert.equal((putBackOps('p1', was, -1, [])[0] as { index: number }).index, 0);
+  // The ops apply in order: the item comes back with the words.
+  const result = applyOps(boardOf(page('p1', 'One', {}, [item('x', 'sticky'), item('y', 'sticky')])), ops);
+  assert.deepEqual(result.skipped, []);
+  const items = result.board.pages[0]?.items ?? [];
+  assert.deepEqual(items.map((entry) => entry.id), ['x', 'y', 'st_a']);
+  assert.equal(items[2]?.text, 'Typed words');
+});
+
+test('the notice reads as a sentence for every kind of item that can be typed in', () => {
+  const said = (type: string): string => noticeView({ kind: 'removed-editing', id: 'n', label: removedItemLabel(type) }).text;
+  assert.equal(said('sticky'), 'The agent removed the sticky note you were editing.');
+  assert.equal(said('text'), 'The agent removed the text you were editing.');
+  assert.equal(said('shape'), 'The agent removed the shape you were editing.');
+  assert.equal(said('section'), 'The agent removed the section you were editing.');
+  assert.equal(said('connector'), 'The agent removed the connector you were editing.');
+  assert.equal(said('mindmap'), 'The agent removed the mind map you were editing.');
+  assert.deepEqual(noticeView({ kind: 'removed-editing', id: 'n', label: 'sticky note' }).actions.map((a) => a.label), ['Put it back']);
 });
