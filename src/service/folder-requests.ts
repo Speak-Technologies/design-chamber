@@ -28,6 +28,7 @@ import { createHash } from 'node:crypto';
 import type { FolderRequest, ServiceState } from '../shared/types.ts';
 import type { ServiceContext } from './context.ts';
 import { ensureFoldersService, FoldersDamagedError, type FoldersService } from './folders.ts';
+import { isGoneOrNotADesign } from './artifacts/registry.ts';
 import { ApiError } from './http.ts';
 
 /** sha256 hex of the request's canonical JSON (fixed key order, absent lists as `[]`). */
@@ -145,8 +146,8 @@ export const createFolderRequestReconciler = (deps: FolderRequestDeps): FolderRe
     const run = prior
       .then(() => reconcile(slug))
       .catch((error: unknown) => {
-        // A design removed meanwhile is normal; anything else is worth a line (never a folder name).
-        if (error instanceof ApiError && error.code === 'not-found') {
+        // A design removed meanwhile, or a folder of another type, is normal; anything else is worth a line (never a folder name).
+        if (isGoneOrNotADesign(error)) {
           waiting.delete(slug);
           return;
         }

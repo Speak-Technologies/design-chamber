@@ -115,11 +115,21 @@ export const notShippedMessage = (spec: Readonly<ArtifactTypeSpec>): string => `
 export const unknownItemMessage = (reason: UnknownReason): string =>
   reason === 'newer' ? NEWER_TYPE_MESSAGE : reason === 'unreadable' ? UNREADABLE_ITEM_MESSAGE : CONFLICT_ITEM_MESSAGE;
 
+/**
+ * The 409 for a folder that is an item but not a design. Its own class so background work (folder requests, system
+ * choices) can pass over such a folder quietly, as it does a removed one, while any other 409 still logs.
+ */
+export class NotADesignError extends ApiError {}
+
 /** What a design is not: 404 for a folder that is no item, 409 for an item of another type (§A.4 Unknown type). */
 export const notADesignError = (folder: Exclude<FolderClass, { as: 'design' }>, types: readonly Readonly<ArtifactTypeSpec>[]): ApiError => {
   if (folder.as === 'none') return new ApiError('not-found', 'That design does not exist.');
-  if (folder.as === 'unknown') return new ApiError('conflict', unknownItemMessage(folder.reason));
+  if (folder.as === 'unknown') return new NotADesignError('conflict', unknownItemMessage(folder.reason));
   const spec = artifactTypeOf(folder.type, types);
   // A classified artifact always names a spec of `types`; the fallback sentence is the newer-type one.
-  return new ApiError('conflict', spec === undefined ? NEWER_TYPE_MESSAGE : unsupportedMessage(spec));
+  return new NotADesignError('conflict', spec === undefined ? NEWER_TYPE_MESSAGE : unsupportedMessage(spec));
 };
+
+/** A design removed meanwhile, or a folder that is no longer (or never was) a design: normal for background work. */
+export const isGoneOrNotADesign = (error: unknown): boolean =>
+  error instanceof NotADesignError || (error instanceof ApiError && error.code === 'not-found');
