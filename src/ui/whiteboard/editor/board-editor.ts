@@ -461,7 +461,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   let organise: Organise | null = null;
   const actions: ChromeActions = {
     ...parts,
-    extraControls: (items) => organise?.controls(items) ?? [],
+    extraControls: (items) => [...(organise?.controls(items) ?? []), ...tools.connect.controls(items)],
     say: (text) => say(text, 'info', 'editor-organise'),
     setTool: (tool, option) => tools.setTool(tool, option),
     setDraw: (patch) => {
@@ -618,7 +618,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       } else doc.dismissNotice(id);
     },
     ...(mode === 'view' ? { openInPage: () => toast('info', OPEN_IN_PAGE_SENTENCE) } : {}),
-    ...(mode === 'edit' ? { insertMedia: () => insert.pick(), replaceMedia: (id: string) => insert.pickReplacement(id), cropMedia: (id: string) => crop.open(id) } : {}),
+    ...(mode === 'edit' ? { placeEmoji: (char: string) => void tools.placeEmoji(char), insertMedia: () => insert.pick(), replaceMedia: (id: string) => insert.pickReplacement(id), cropMedia: (id: string) => crop.open(id) } : {}),
   };
 
   const chrome = mountBoardChrome({
@@ -639,7 +639,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     tableMenu: () => tools.table.openMenu(),
     crop: () => (readOnlyIn(doc.state()) ? null : (id: string) => crop.open(id)),
     announce: (text) => a11y.announce(text),
-    live,
+    // While Connect to… waits for a pick, Enter and F6 belong to it.
+    live: () => live() && !tools.connect.active(),
   });
 
   // Organising: arrange, minimap, find and replace, item links, nested pages (WP-W5). One port, see organise-host.ts.
@@ -780,6 +781,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     a11y.update();
     paintSelection();
     organise?.update();
+    tools.connect.refresh();
     askBar.el.hidden = state.board === null;
     if (!focused && state.phase === 'ready' && layout === 'page') {
       focused = true;
@@ -817,6 +819,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     chrome.update({ selection: { items } });
     a11y.update();
     organise?.update();
+    tools.connect.refresh();
     const page = pageById(doc.state().board, pageId);
     askBar.setChipLabel(attachChip && page !== null ? { tag: '', text: boardAskChip(items, page.title), where: '' } : null);
   };

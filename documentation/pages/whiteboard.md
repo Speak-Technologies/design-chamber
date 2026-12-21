@@ -270,6 +270,24 @@ erase 2 (Eraser, drag) · drop a shape from the menu 3 (Shapes, tile, click or d
 click or drag) · change a connector's style 2 (select it, pick the style). On the rail, Eraser, Shapes and Stickers are
 under More tools, so each of those is one step more (erase 3, shape 4, sticker 4).
 
+### Emoji and Connect to…
+
+- **Emoji:** Insert, then **Emoji…** opens a picker with a search box, Recently used, nine groups and a skin tone button.
+  Click or tap an emoji and it lands in the middle of the view, selected; it then moves, resizes, locks and groups like any
+  item. Type to search ("heart", "flag"); Enter places the first match; nothing found says **No emoji match "x".** and
+  suggests a shorter word. Down goes from the search box into the grid, the arrow keys, Home, End and Page Up and Down
+  move in it, Enter places and Escape closes and gives the focus back to Insert. On a phone the cells are 44 px and the
+  picker opens above the button when there is no room below. Recently used and the skin tone are remembered on this
+  computer, not in the board. If the computer has no colour emoji font the picker says so, and emoji show as boxes.
+- **Connect to…** is in the row above the toolbar when one item is selected. Press it, then click or tap the item to connect
+  to (a banner says so; Esc or **Cancel** ends it). The new line goes from the selected item to the one you picked, in the
+  style of the last connector, and is one undo step. Items that cannot be picked say why ("An item can’t connect to itself",
+  "These two items are already connected that way") and the mode stays on. By keyboard press Tab or the arrow keys to move
+  the outline from item to item, Enter to connect; there is nothing to type.
+
+Steps on the full-screen page: place an emoji 3 (Insert, Emoji…, the emoji) · connect two items 3 (select, Connect to…,
+click). On the rail Insert is in the toolbar row, so the counts are the same.
+
 ### Typing
 
 - Double click an item, or select it and press Enter, to type in it. Ctrl or Cmd+Enter on a sticky makes the next
@@ -649,4 +667,4 @@ in its own file (`arrange.ts`, `minimap.ts`, `find-bar.ts`, `link-editor.ts`, `p
 | Success | The board, the chrome and "Saved". |
 
 ---
-*Last updated: 2026-12-21: pictures, video, uploads and tables (WP-W2 UI); the open board (WP-W1-E glue); the chrome slice (WP-W1-E3); tools and typing (WP-W1-E2).*
+*Last updated: 2026-12-21: the emoji picker and Connect to… (PR 6b); pictures, video, uploads and tables (WP-W2 UI); the open board (WP-W1-E glue); the chrome slice (WP-W1-E3); tools and typing (WP-W1-E2).*

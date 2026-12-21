@@ -14,6 +14,7 @@ import type { BoardConnectorRoute, BoardItem, BoardOp } from '../../../shared/bo
 import { DEFAULT_DRAW, withDraw, type DrawState } from '../../model/board/draw-model.ts';
 import { isMenuShape, swapOps } from '../../model/board/shapes-menu-model.ts';
 import { stickerTiles } from '../../model/board/sticker-model.ts';
+import { newEmojiOps } from '../../model/board/emoji-model.ts';
 import { centerOf, roundUnit, type Point } from '../../model/board/geometry.ts';
 import { pageTopicIds, remintMapCopies } from '../../model/board/mindmap/edits.ts';
 import { newItemOps, pageTaken, type ToolItem } from '../../model/board/tools/create.ts';
@@ -22,7 +23,7 @@ import { applyStyleOps, DEFAULT_TOOL_STYLE, rememberStyle, type StylePatch, type
 import { toolKeyAction } from '../../model/board/tools/tool-keys.ts';
 import type { SceneLook } from '../../../shared/board/scene/build.ts';
 import { darkLook, lightLook } from '../../../shared/board/scene/look.ts';
-import type { ConnectorChoice, ShapeChoice, ToolId } from '../chrome/port.ts';
+import type { ConnectorChoice, ExtraControl, ShapeChoice, ToolId } from '../chrome/port.ts';
 import type { BoardTool, BoardView } from '../render/board-view-types.ts';
 import { readChromeTheme, type ChromeTheme } from '../render/chrome-theme.ts';
 import { forcedLook, systemColours } from '../render/forced-look.ts';
@@ -32,6 +33,7 @@ import { createTextEditor, type CloseReason, type KeptWords, type TextEditor, ty
 import { createMindMap, type MindMapController, type MindMapDeps } from '../mindmap/controller.ts';
 import { createBoxTool } from './box-tool.ts';
 import { createConnectorTool } from './connector-tool.ts';
+import { createConnectPick } from './connect-pick.ts';
 import { createDrawTool } from './draw.ts';
 import { createEraserTool } from './eraser.ts';
 import { createStickerTool } from './stickers.ts';
@@ -108,6 +110,19 @@ export type BoardTools = {
   setRoute: (route: BoardConnectorRoute) => void;
   /** Swap the selected shapes for another shape of the menu (one undo step; text, colours and connectors stay). */
   swapShape: (choice: ShapeChoice) => void;
+  /** Put an emoji on the board, its middle at the middle of the view, selected (one undo step). False when it can't be placed. */
+  placeEmoji: (char: string) => boolean;
+  /** Connect to…: click (or tap, or Tab and Enter) the item a new connector goes to. */
+  connect: {
+    /** Start from an item: the board shows the banner and waits for a pick. */
+    start: (fromId: string) => void;
+    stop: () => void;
+    active: () => boolean;
+    /** The board, page or selection changed: the mode ends when what it needs is gone. */
+    refresh: () => void;
+    /** The Connect to… button for the selected item's toolbar. */
+    controls: (items: readonly BoardItem[]) => ExtraControl[];
+  };
   editor: TextEditor;
   /** The topics inside mind maps: the selected topic, its keys, its text (the screen reader's tree reads it). */
   mindmap: MindMapController;
@@ -191,6 +206,8 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
   const setTool = (tool: ToolId, option?: ShapeChoice | ConnectorChoice): void => {
     if (disposed) return;
     if (readOnly() && tool !== 'select' && tool !== 'hand') return;
+    // Any other tool ends Connect to…, which is a tool of the view of its own.
+    connect.stop('quiet');
     if (tool === 'shape' && isMenuShape(option)) shape = option;
     if (tool === 'connector' && (option === 'connector' || option === 'line')) connector = option;
     current = tool;
@@ -242,6 +259,18 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     say: (text, tone) => deps.say?.(text, tone),
     announce: (text) => deps.announce?.(text),
     done,
+  };
+
+  const connect = createConnectPick({ host, style: () => ({ ...style.connector, route }), coarse: deps.coarse === true });
+
+  const connectFrom = (fromId: string): void => {
+    if (disposed) return;
+    // Select first (it ends any other tool and shows the chrome as Select), then the pick takes the view.
+    setTool('select');
+    if (!connect.start(fromId)) return;
+    view.setTool(connect.tool);
+    // The keys of the mode (Tab, arrows, Enter, Escape) are the board's: the button that started it gives the focus back.
+    view.element.focus({ preventScroll: true });
   };
 
   const deleteItems = (ids: readonly string[]): void => {
@@ -348,6 +377,8 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
       else setTool(action.tool, action.option);
       return;
     }
+    // Connect to… is waiting for a pick: Enter and Space are its to choose with, not to edit the selected item.
+    if (connect.active()) return;
     // Enter or Space with a tool that makes an item (S, then Enter): the item in the middle of the view, as a click there.
     if ((e.key === 'Enter' || e.key === ' ') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat && placeAtMiddle()) {
       e.preventDefault();
@@ -471,11 +502,29 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
       const ops = swapOps(selected, choice);
       if (ops.length > 0) deps.commit(ops, 'Change shape');
     },
+    placeEmoji: (char) => {
+      const page = view.page();
+      if (page === null || readOnly() || disposed) return false;
+      const rect = view.element.getBoundingClientRect();
+      const placed = newEmojiOps(page, char, view.toWorld({ x: rect.width / 2, y: rect.height / 2 }), items(), taken);
+      if (placed === null) return false;
+      deps.commit(placed.ops, 'Add emoji');
+      made(placed.id, 'select');
+      return true;
+    },
+    connect: {
+      start: connectFrom,
+      stop: () => connect.stop('cancel'),
+      active: connect.active,
+      refresh: connect.refresh,
+      controls: (selected) => connect.controls(selected, connectFrom),
+    },
     editor,
     mindmap,
     table,
     dispose: () => {
       if (disposed) return;
+      connect.dispose();
       table.dispose();
       mindmap.dispose();
       editor.dispose();

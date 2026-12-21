@@ -504,11 +504,14 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
     el.style.left = `${Math.round(left)}px`;
     el.style.top = `${top}px`;
     el.style.bottom = '';
+    // Measured at the height it wants (not already cut to the room below), so a box that does not fit there is seen to.
+    el.style.maxHeight = `${Math.round(window.innerHeight * 0.6)}px`;
+    const wanted = el.offsetHeight;
     el.style.maxHeight = `${Math.max(160, Math.min(window.innerHeight * 0.6, below))}px`;
     // An anchor near the bottom of the window (the "+ Screen" board): open upwards when that is where the room is,
     // hung from its bottom edge so a line that appears later (an error) grows upwards, not over the anchor.
     const above = rect.top - 4 - POPOVER_MARGIN;
-    if (el.offsetHeight > below && above > below) {
+    if (wanted > below && above > below) {
       el.style.maxHeight = `${Math.max(160, Math.min(window.innerHeight * 0.6, above))}px`;
       el.style.top = 'auto';
       el.style.bottom = `${Math.round(window.innerHeight - rect.top + 4)}px`;

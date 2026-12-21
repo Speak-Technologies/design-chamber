@@ -111,7 +111,7 @@ user moved or wrote, and to add things without placing every pixel by hand.
 | W-D5 | The board follows the OpenChamber theme for its chrome and background; content colours come from a fixed palette with a light and a dark rendering, so the same board reads right in both. Exports use the light rendering unless the user picks dark. | Native fidelity rule; repeatable exports. | 2026-12-19 |
 | W-D6 | Undo covers the user's own actions. The agent's changes are undone with the existing version restore plus Undo, offered right in the notice that announces them. | The undo stack must not mix two authors; Versions already restores. | 2026-12-19 |
 | W-D7 | Share, live cursors, follow, roles, the shared timer and `/` chat bubbles are Phase 5.5 (F5). The top bar's Share slot becomes **Export**. | Local only. | 2026-12-19 |
-| W-D8 | The "Me" sticker (a sticker of your own face, used for voting) waits for Phase 5.5; v1 has a sticker set plus initials dots. | Voting with yourself alone is of little use locally; a face photo is personal data. | 2026-12-19 |
+| W-D8 | v1 has the sticker set only. The "Me" sticker (a sticker of your own face) waits for Phase 5.5. Voting dots are removed, not postponed (owner, 2026-12-21). | A face photo is personal data, and voting with yourself alone is of little use locally. | 2026-12-21 |
 | W-D9 | Board export and present are computer-only for files (hidden on a phone, Phase 3 rule D3); Present works on the phone. | Same rule as Phase 3. | 2026-12-19 |
 
 ---
@@ -226,9 +226,10 @@ colours or connectors.
 - Ends: none, arrowhead, filled arrowhead, circle, diamond, bar, at either end (notes: arrowheads or circles).
 - Style: line colour (ink palette), weight, solid, dashed or dotted.
 - Label: double-click the line to add text; the label sits on the line and can be dragged along it.
-- **Connect to…** in an item's menu (notes): then click the target, or type to search a list of items by text (so it
-  works by keyboard). The new connector uses the last connector style.
-- Quick create (beyond): dragging from an edge handle into empty space and letting go offers "Add the same shape",
+- **Connect to…** in an item's toolbar (one selected item): then click or tap the target. There is no text box and no
+  list to search (owner, 2026-12-21). The keyboard walks the items in reading order (Tab or the arrows, Enter chooses) and a
+  screen reader hears each name. The new connector uses the last connector style. Built in PR 6b.
+- Quick create (Phase 5): dragging from an edge handle into empty space and letting go offers "Add the same shape",
   "Add a sticky", "Add a mind-map branch"; the new item is created and connected.
 - Connectors count toward the element cap (the help page counts arrows).
 
@@ -284,8 +285,7 @@ colours or connectors.
   arrows and labels like "Yes", "No", "Later"), offline. **(Licence of the set: the architect picks an MIT or CC0 set,
   or the set is drawn for the project.)**
 - **Emoji**: a picker with search, drawn with the system's emoji font; an emoji is placed as an item and can be resized.
-- **Dots** (beyond): coloured voting dots with initials the user types once per board (W-D8). A section shows its dot
-  count when dots are in it.
+- **Dots**: removed (owner, 2026-12-21, W-D8). The board has no voting dots; stickers and emoji cover reactions.
 
 ### Link cards
 - Insert → Link card, or paste a link to another design: a card with the design's thumbnail, title and type (page,
@@ -547,7 +547,7 @@ their work. Requirements:
 
 ## Templates
 - An empty board shows a template strip: **Blank**, **Brainstorm** (a question, three idea sections, a "parked" area),
-  **Retro** (went well, didn't go well, actions, with dot voting), **Flowchart** (start, steps, a decision, end, joined),
+  **Retro** (went well, didn't go well, actions), **Flowchart** (start, steps, a decision, end, joined),
   **Roadmap** (Now, Next, Later columns by quarter), **Timeline** (a dated line with milestones), and beyond:
   **Mind map**, **Kanban** (to do, doing, done), **2 × 2 matrix**, **User journey**, **SWOT**.
 - Insert → Template adds one onto the current board page at the centre of the view, as a section, any time.
@@ -800,7 +800,7 @@ Anything else about Claude is marked **unverified**.
 | Arrows | Follow shapes, labels, dashed, heads or circles, right-angle, Connect to [N] | Same | Curved, more heads, searchable Connect to, quick create from handles |
 | Tables | Paste from spreadsheet, cell colours, heat map on row or column [N] | Same | CSV drop, whole-table heat map with legend, sort, safe copy |
 | Draw | Crayon, markers, brush, eraser [N] | Same, plus pen | Highlighter, pressure, shape recognition, partial erase |
-| Stickers | Stickers incl. "Me" sticker [N]; emoji button [S] | Stickers, emoji | Voting dots with initials; "Me" sticker waits for Phase 5.5 (W-D8) |
+| Stickers | Stickers incl. "Me" sticker [N]; emoji button [S] | Stickers, emoji (picker built in PR 6b) | "Me" sticker waits for Phase 5.5 (W-D8); voting dots are removed |
 | Media | Drop, paste, upload; crop, alt text [N]; add pictures and video [H] | Same, video plays in place (F2) | Trim, poster frame, smooth at 50 photos |
 | Embeds | Small working apps that read the board [N] | Built-in widgets, then sandboxed agent embeds (question 2) | Run-on-click, read-only, stopped when unresponsive |
 | Claude's drawings | Illustrations with layers, pinned style [N] | Same | Recolour a layer, style editable in words |
@@ -867,7 +867,7 @@ Anything else about Claude is marked **unverified**.
 - [ ] The eraser erases whole strokes only, and with Alt part of a stroke; it never erases other items.
 - [ ] Every shape in the shape menu draws, takes fill, outline or hollow, line style and text alignment, and can be swapped keeping text, colours and connectors.
 - [ ] Connect to… finds a target by typing; curved routes and all end types work; quick create adds a connected item.
-- [ ] Stickers, emoji and voting dots place, resize and count inside a section.
+- [ ] Stickers and emoji place, resize and count inside a section.
 ### Mind maps (W4)
 - [ ] M then a click makes a central topic; Tab, Enter, Shift+Enter, arrows, Alt+arrows, Delete, F2, Esc and Ctrl/Cmd+. behave as listed, without the mouse.
 - [ ] Every change re-lays out the map with no overlaps, in the chosen layout (right, both sides, down).
@@ -918,7 +918,9 @@ Each slice is releasable on its own after Phase 3.
 |---|---|---|---|
 | W1 | **Infinite board and core objects.** The new kind and board file contract, the editor on the page, rail and phone (pan, zoom, fit), board pages (add, rename, delete, switch), select and hand, stickies, text (five sizes, basic marks), rectangle, rounded, ellipse, diamond, sections, straight and right-angle connectors that follow items with heads, dashes and labels, the palette in light and dark, selection model, move, resize, duplicate, delete, copy and paste inside the board, undo and redo, autosave with the clash rules (question 1), the agent's file rules, auto placement, the board-changes block, check with PNGs, thumbnails, versions, comments on items and areas, Ask the agent with the selection, empty board with Blank only | Phase 3 shipped; library type tile (library spec V1); architect's engine choice (F3) | L |
 | W2 | **Media and tables.** Pictures and video in place with caps, paste and drop, crop and alt text, tables with paste, CSV drop, cell colours, heat maps, safe copy | W1; versions of media (question 3) | M |
-| W3 | **Full toolbar.** Draw (all brushes, eraser, pressure, shape recognition), the full shape menu and styles, curved connectors, Connect to…, quick create, stickers, emoji, dots, full text formatting, `@` a board page | W1 | M |
+| W3 | **Full toolbar.** Draw (all brushes, eraser, pressure), the full shape menu and styles, curved connectors, Connect to… (click only), stickers, emoji, full text formatting, `@` a board page | W1 | M |
+
+Not in W3, moved to Phase 5 by the owner (2026-12-21): quick create from an edge handle, shape recognition, a pen width slider and strokes that join into one drawing. Voting dots are removed. The emoji picker and Connect to… are built (PR 6b).
 | W4 | **Mind maps.** Everything under Mind maps, including the agent writing trees | W1 (W3 not needed) | M |
 | W5 | **Structure.** Group, lock, Tidy up, align, distribute, snapping, match size, copy properties, find and replace, copy link to an item, nested and linked board pages, link cards, minimap, design system row | W1 | M |
 | W6 | **Ways out.** Templates, export PNG, PDF, SVG and Board ZIP with re-import, copy to clipboard, Present a section at a time | W1; Phase 3 export rules and Present | M |

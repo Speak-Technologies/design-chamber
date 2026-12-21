@@ -8,6 +8,7 @@ import { icon, type IconName } from '../../components/icons.ts';
 import { openMenu, type MenuEntry, type PopoverHandle } from '../../components/kit.ts';
 import { stickerTiles } from '../../model/board/sticker-model.ts';
 import { openShapesMenu } from '../tools/shapes-menu.ts';
+import { openEmojiPicker } from '../tools/emoji-picker.ts';
 import { openStickerPicker } from '../tools/stickers.ts';
 import { selectionActions } from './format-model.ts';
 import type { ChromeActions, ChromeState, ConnectorChoice, ShapeChoice, ToolId } from './port.ts';
@@ -95,6 +96,25 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
               handOver('stickers');
             },
           });
+  };
+
+  /** The emoji picker, hung from the Insert button. One at a time; a pick puts the emoji in the middle of the board and gives the board the keyboard. */
+  const openEmoji = (anchor: HTMLElement): void => {
+    closeMenu?.();
+    closeMenu = null;
+    picker?.close(false);
+    picker = openEmojiPicker({
+      host: host(),
+      anchor,
+      coarse: coarse || state.layout === 'phone',
+      onClose: () => {
+        picker = null;
+      },
+      onPick: (char) => {
+        actions.placeEmoji?.(char);
+        actions.focusBoard();
+      },
+    });
   };
 
   /** The small menu behind Connector (a connector with an arrow, or a plain line). */
@@ -190,7 +210,7 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
     return button;
   };
 
-  /** Insert: Picture or video (the file picker, opened inside the click) and Table. Only where the board can change. */
+  /** Insert: Picture or video (the file picker, opened inside the click), Table and Emoji (its picker). Only where the board can change. */
   const insertButton = (): HTMLButtonElement => {
     const button = h(
       'button',
@@ -205,8 +225,10 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
       }
       closeMenu?.();
       const entries: MenuEntry[] = [{ id: 'picture', label: INSERT.picture }, { id: 'table', label: toolDef('table').label, hint: toolDef('table').key }];
+      if (actions.placeEmoji !== undefined) entries.push({ id: 'emoji', label: INSERT.emoji });
       closeMenu = openMenu(button, entries, (choice) => {
         if (choice === 'picture') actions.insertMedia?.();
+        else if (choice === 'emoji') openEmoji(button);
         else {
           pick('table');
           handOver('table');

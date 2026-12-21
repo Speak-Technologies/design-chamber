@@ -1141,7 +1141,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await tap(await at(p, 'st_ship'));
       const bar = await p.guest('return [...doc.querySelectorAll(".dc-wb-format button[data-action]")].map((b) => { const r = b.getBoundingClientRect(); return { label: b.getAttribute("aria-label"), w: Math.round(r.width), h: Math.round(r.height) }; })');
       // The organising buttons (Move to page, Link) sit in the same bar, so all four are 44 px targets.
-      check(same(bar.map((b) => b.label), ['Move this item to another page', 'Add link', 'Duplicate the sticky note', 'Delete the sticky note']) && bar.every((b) => b.w >= 44 && b.h >= 44), `${tag}: the selection bar has Move to page, Link, Duplicate and Delete at 44 px (${JSON.stringify(bar)})`);
+      check(same(bar.map((b) => b.label), ['Move this item to another page', 'Add link', 'Connect to another item', 'Duplicate the sticky note', 'Delete the sticky note']) && bar.every((b) => b.w >= 44 && b.h >= 44), `${tag}: the selection bar has Move to page, Link, Connect to, Duplicate and Delete at 44 px (${JSON.stringify(bar)})`);
       await p.shot(`${tag}-02-selection-bar`);
       const count0 = (await viewItems(p)).length;
       await p.click('.dc-wb-format button[data-action="duplicate"]');

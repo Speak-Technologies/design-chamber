@@ -128,6 +128,43 @@ never by writing a file itself.
 - **Colours and sizes** all come from the board palette and host tokens; strokes keep their own colour in forced colours,
   the cursor and handles use system colours.
 
+## Emoji and Connect to… (PR 6b)
+- **An emoji is an `emoji` item**, the kind the board has had since W-T0: `{ "type": "emoji", "char": "😃", x, y, w: 64, h: 64, "by": "user" }`,
+  optionally `in` a section. No new kind and no schema change, so an older build reads it as the same thing. It moves,
+  resizes, locks, groups and lands in a section like any item. `char` is one emoji (a tone and a joiner sequence included)
+  of at most 16 characters; the picker only ever offers its own list, and the placing code refuses anything else.
+- **The picker** (Insert, Emoji…) has search, nine groups, Recent and a skin tone. **Recent (24) and the tone are kept in
+  the host's own storage** (`wb-emoji:recent`, `wb-emoji:tone`), never in the board, so they never reach the file, a
+  version or the agent. Enter in the search box places the best match; pick one, Insert, Emoji…, the emoji: 3 clicks, and
+  the emoji lands in the middle of the view, selected, as one undo step. A second one at the same spot steps aside by 24.
+- **The data** is bundled: 1,923 emoji from the Unicode emoji data (names, groups) and CLDR (search words), about 87 KB in
+  `src/ui/whiteboard/emoji/emoji-data.generated.ts`, made by `scripts/gen-emoji-data.mjs` from the `emojibase-data` package
+  (MIT; the data is under the Unicode licence, https://www.unicode.org/license.txt). The package is not a dependency of
+  the extension: install it in a scratch folder, point the script at it and commit the generated file. A newer emoji
+  (Unicode release 13 on) is hidden when this computer's font can't draw it.
+- **Search is literal.** No regular expression: `.*` finds nothing. The query is cut to 60 characters first (a 100,000
+  character paste costs the same as a short word), accents, case, curly quotes and invisible direction marks are ignored,
+  the order of words does not matter, and at most 400 results are kept. The text typed never goes into the page as markup.
+  The grid is virtual: at most 200 emoji are built at once.
+- **The font rule.** Emoji are drawn with the computer's own emoji font; nothing is bundled. On the board that is the
+  canvas, in an SVG export it is a `<text>` item whose font list ends in `sans-serif`, so whoever opens the file uses their
+  own emoji font. **A computer with no colour emoji font (a headless Chrome, a bare Linux install) shows empty boxes**
+  on the board, in thumbnails and in PNG and SVG exports made on it. The picker says so ("This computer has no emoji font, so emoji may show as empty boxes here and in exports. Install one, or use the stickers instead.") when it can tell. Checks and thumbnails made on such a machine show the same boxes; this
+  is not a bug in the board, install an emoji font (Noto Color Emoji on Linux).
+- **Connect to…** is a button in the toolbar over one selected item (not a connector or a group). It starts a pick mode: a
+  banner ("Click the item to connect to. Esc to cancel.", "Tap the item to connect to." on touch), the item under the
+  pointer outlined. A click on the target makes one `connector` from the selected item to it, with the **last connector
+  style**, both ends sliding on their items; the connector is selected and one Undo takes it away. Escape, a click on empty
+  board, Cancel, another tool, a page change, a board that turns read-only or the item going away all end the mode with nothing added.
+- **Refusals keep the mode on** and say why in plain words: the item itself, a connector, a group, an item inside a hidden
+  section, a pair already connected the same way (the other direction is a new connector). **A locked item is a fine
+  source or target**, as it is for the Connector tool: a lock keeps an item from being changed, and a new connector changes neither end.
+- **Keyboard and screen readers.** Tab, Shift+Tab and the arrows move the outline through the items in reading order (the
+  order Find walks), Enter or Space chooses, and the name of the outlined item is said. There is no text box and no list
+  to search: the owner's decision. Touch is one tap, and Cancel is 44 px.
+- **Steps:** place an emoji 3 (Insert, Emoji…, the emoji; one more to search); connect two items 3 (select the first,
+  Connect to…, click the second).
+
 ## Board changes in the next message
 Each save is summed up per board page in the board's ledger (`.chamber/edits.json`): what was
 added, how many items were moved, resized or restyled, which text changed, what was deleted, and

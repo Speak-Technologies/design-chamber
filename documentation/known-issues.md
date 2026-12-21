@@ -641,3 +641,21 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/board/route.ts` cache the route per connector, keyed by both ends' boxes and the connector's style, and drop an entry when either end moves. Test that a second build of 1,000 connectors makes no route calls and that moving one end routes only that connector. Measure with the page of 1,000 connectors in `test/shared/board/`.
 
+### KI-137: The emoji picker's group tabs scroll sideways at 320 px and nothing shows there are more
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/tools/emoji-picker.ts`, `src/ui/styles/whiteboard-emoji.css` · owner: ui-ux-developer
+**What:** at 320 px (and the 390 px phone) six of the ten group tabs fit across; the rest scroll sideways with no fade or arrow.
+**Who:** someone on the narrow rail · **Seen:** Search still finds everything, so no emoji is out of reach
+**Happens:** every time the picker opens at 320 or 390 px · **Effect:** the Objects, Symbols and Flags tabs are easy to miss
+**Why not fixed now:** the picker is complete and usable; a fade needs the same scroll-edge treatment other strips use, which is a small polish pass of its own
+**Fix prompt:**
+> In `.dc-wb-emoji-tabs` add the edge fade other scroll strips use (see the pages strip in `whiteboard-organise-pages.css`), toggled from a scroll listener in `emoji-picker.ts`. Add a check to `whiteboard-emoji.mjs` rail part that a fade shows at 320 px and is gone at 480 px.
+
+### KI-138: The Recently used tab with only a few emoji leaves a tall empty grid
+🟣 Minor · found 2026-12-21 · `src/ui/styles/whiteboard-emoji.css` · owner: ui-ux-developer
+**What:** the grid box is six rows tall whatever it holds, so Recently used with two emoji shows a large blank area under them.
+**Who:** anyone with few recent emoji · **Seen:** the picker looks half empty
+**Happens:** Recently used with fewer than a row or two of emoji · **Effect:** looks unfinished, nothing breaks
+**Why not fixed now:** a fixed height keeps the picker from jumping while the user switches tabs; the better answer (a hint line in the blank) is a design choice
+**Fix prompt:**
+> When Recently used holds fewer than 2 rows, show a muted line under them ("Emoji you place show up here.") in `emoji-picker.ts`, using the empty-state classes already in `whiteboard-emoji.css`. Cover it in the `emoji` part of `whiteboard-emoji.mjs`.
+
