@@ -219,6 +219,26 @@ describe('the data page menu', () => {
     assert.deepEqual(ids(dataViewerMenuEntries({ compact: false, phone: true, sourcesInMenu: false })), []);
   });
 
+  test('Present and Read aloud (WP-D6): the rail and the phone list them, the page lists Read aloud only to say it is missing', () => {
+    const present = { reason: null };
+    const yes = { support: 'yes', reading: false } as const;
+    const no = { support: 'no', reading: false } as const;
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: true, phone: false, sourcesInMenu: false, present, readAloud: yes })), ['chat', 'present', 'read-aloud', '-', 'reveal', 'path']);
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: true, phone: true, sourcesInMenu: true, present, readAloud: yes })), ['chat', 'sources', 'present', 'read-aloud']);
+    // Still finding out whether the device speaks: no entry yet. Once it is known to be missing: the entry, off, with its sentence.
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: true, phone: false, sourcesInMenu: false, present, readAloud: { support: 'checking', reading: false } })), ['chat', 'present', '-', 'reveal', 'path']);
+    const off = dataViewerMenuEntries({ compact: true, phone: false, sourcesInMenu: false, readAloud: no }).find((entry) => 'id' in entry && entry.id === 'read-aloud');
+    assert.ok(off && 'disabled' in off && off.disabled === true && off.reason === 'Read aloud isn’t available on this device.');
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: false, phone: false, sourcesInMenu: false, readAloud: yes })), ['reveal', 'path']);
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: false, phone: false, sourcesInMenu: false, readAloud: no })), ['read-aloud', '-', 'reveal', 'path']);
+    // Reading now: the entry says Stop.
+    const stop = dataViewerMenuEntries({ compact: true, phone: false, sourcesInMenu: false, readAloud: { support: 'yes', reading: true } }).find((entry) => 'id' in entry && entry.id === 'read-aloud');
+    assert.ok(stop && 'label' in stop && stop.label === 'Stop reading');
+    // Present with nothing to present: offered off, saying why.
+    const nothing = dataViewerMenuEntries({ compact: true, phone: false, sourcesInMenu: false, present: { reason: 'Nothing to present yet.' } }).find((entry) => 'id' in entry && entry.id === 'present');
+    assert.ok(nothing && 'disabled' in nothing && nothing.disabled === true && nothing.reason === 'Nothing to present yet.');
+  });
+
   test('Show in folder and Download data are computer only', () => {
     const entries: MenuEntry[] = [{ id: 'show-in-folder', label: 'Show in folder' }, { id: 'download-data', label: 'Download data' }, { id: 'sources', label: 'Sources' }];
     assert.deepEqual(ids(withoutComputerOnly(entries)), ['sources']);

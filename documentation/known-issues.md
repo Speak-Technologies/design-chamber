@@ -559,3 +559,21 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found by the PR 4 code review; the fix needs the number's source text, which `JSON.parse` doesn't give
 **Fix prompt:**
 > The JSON prescan in `src/shared/data/read/json-prescan.ts` already walks every token of the text. Have it record each number token that is an integer (no fraction, no exponent) outside `Number.MIN_SAFE_INTEGER`..`Number.MAX_SAFE_INTEGER`, by its position, and have `src/shared/data/read/json-table.ts` parse with a reviver (or a second pass over the recorded positions) that hands such a value to the table builder as its source text, a string, so inference keeps the column as text the way `unsignedNumber` in `src/shared/data/read/values.ts` does for a CSV cell. Tests in `test/shared/data/json-prescan.test.ts` and `test/shared/data/column-types.test.ts`: `[{"a":9007199254740993},{"a":9007199254740994}]` reads column `a` as text with the exact digits; `[{"a":9007199254740991},{"a":1.5e300}]` stays a number column. Mutation: drop the record and the first goes red. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/**/*.test.ts" "test/service/data/**/*.test.ts"`.
+
+### KI-400: A data page can't use its design system's chart colours yet
+🟣 Minor · found 2026-12-21 · `src/ui/data/data-view.ts` (`chartPalette({ system: null })`), `src/shared/data/scene/palette.ts` (`systemTokensOfCss`) · owner: backend-developer
+**What:** the chart palette is worked out in light and dark from a design system's tokens (`systemTokensOfCss` over the system's `tokens.css`), but no service route hands a data page its design system's copy and the service doesn't link a data page to a system, so the page passes `system: null` and uses the host theme's colours.
+**Who:** someone who made a data page with a design system in mind · **Seen:** charts in the host's colours, not the system's
+**Happens:** every data page · **Effect:** the colours follow the theme (light and dark) but not the system's brand
+**Why not fixed now:** WP-D6 is the UI lane; the route is `src/shared/api.ts` and `src/service/**`
+**Fix prompt:**
+> Add a `system` field to the data page's `GET /data/:slug` answer (the linked system's `tokens.css` text, capped at `SYSTEM_CSS_READ_MAX`, or null), filled from the data page's linked system the way a design's copy is read. In `src/ui/data/data-view.ts` pass `system: page?.system ? systemTokensOfCss(page.system) : null` to `chartPalette` and redraw the palette when the page is read again. Tests: a page with a system answers its tokens; the view's palette uses them in light and dark (`test/ui/data/` plus the `data-story` visual scenario, dark and light). Gates: `npm run check`, `npm run guest-check`.
+
+### KI-401: A data page's `appearance` and a Light, Dark or Follow control are not built
+🟣 Minor · found 2026-12-21 · `src/ui/data/data-view.ts`, `src/shared/data/types.ts` (`DataJson.appearance`) · owner: ui-ux-developer
+**What:** `data.json` may say `appearance: "light" | "dark" | "follow"`, and the spec has a control for the user's own choice. The window follows the host theme only, so a page that asks for dark still shows light in a light theme, and there is no control, so no hand edit (`set-appearance`) either.
+**Who:** someone whose agent wrote `appearance` · **Seen:** the page in the host theme
+**Happens:** only when `appearance` is `light` or `dark` · **Effect:** none beyond the colours; nothing is lost
+**Why not fixed now:** it needs a theme island (the view's colours set from one place for the whole window) and a hand-edit route, which are Phase 5 with the other hand edits
+**Fix prompt:**
+> Give `.dc-data-view` a `data-scheme` that is the page's `appearance` (or the host's scheme for `follow`), set the `--oc-*` tokens it reads from the matching scheme's host tokens, and add a Light, Dark, Follow control in the ⋯ menu that writes the choice with `set-appearance`. Tests: the visual scenario in both host themes with `appearance: "dark"`; `chartPalette` called with the forced scheme. Gates: `npm run check`.

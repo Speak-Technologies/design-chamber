@@ -7,6 +7,7 @@
 
 import type { MenuEntry } from '../components/kit.ts';
 import { PAGE_DATA_CLEAR_LABEL, PAGE_DATA_DISABLED_REASON, type PageDataEntry } from './page-state-model.ts';
+import { READ_ALOUD_OFF } from './read-aloud-model.ts';
 import { ASK_FOR_TWEAKS_LABEL } from './tweaks-model.ts';
 
 /**
@@ -129,6 +130,13 @@ export type DataMenuInput = {
   phone: boolean;
   /** The rail is narrower than `NARROW_RAIL_QUERY`: the Sources button leaves the bar and is here instead (spec "Rail"). */
   sourcesInMenu: boolean;
+  /** Present (AD-D15) lives here on the rail and the phone; `reason` set: offered off, saying why. Absent: not offered. */
+  present?: { reason: string | null } | null;
+  /**
+   * Read aloud (AD-D15). On the rail it is a menu entry (on the page the bar has its button, and the menu only says why it
+   * is missing). `checking`: no entry yet. `no`: the entry is there, off, with the sentence for a device with no voice.
+   */
+  readAloud?: { support: 'checking' | 'yes' | 'no'; reading: boolean } | null;
 };
 
 /**
@@ -138,8 +146,12 @@ export type DataMenuInput = {
  */
 export const dataViewerMenuEntries = (input: DataMenuInput): MenuEntry[] => {
   const page: MenuEntry[] = [reveal, copyPath];
+  const read = input.readAloud ?? null;
+  const readOff: MenuEntry = { id: 'read-aloud', label: 'Read aloud', disabled: true, reason: READ_ALOUD_OFF };
+  const readEntry: MenuEntry | null = read === null || read.support === 'checking' ? null : read.support === 'no' ? readOff : input.compact ? { id: 'read-aloud', label: read.reading ? 'Stop reading' : 'Read aloud' } : null;
+  const presentEntry: MenuEntry | null = input.compact && input.present ? { id: 'present', label: 'Present', ...(input.present.reason === null ? {} : { disabled: true, reason: input.present.reason }) } : null;
   const entries: MenuEntry[] = input.compact
-    ? [{ id: 'chat', label: 'Continue in chat' }, ...(input.sourcesInMenu ? [{ id: 'sources', label: 'Sources' } satisfies MenuEntry] : []), { separator: true }, ...page]
-    : page;
+    ? [{ id: 'chat', label: 'Continue in chat' }, ...(input.sourcesInMenu ? [{ id: 'sources', label: 'Sources' } satisfies MenuEntry] : []), ...(presentEntry ? [presentEntry] : []), ...(readEntry ? [readEntry] : []), { separator: true }, ...page]
+    : [...(readEntry ? [readEntry, { separator: true } satisfies MenuEntry] : []), ...page];
   return input.phone ? withoutComputerOnly(entries) : entries;
 };
