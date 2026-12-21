@@ -566,3 +566,22 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** tolerating extra elements safely needs the scanner to prove where they sit
 **Fix prompt:**
 > In `locateElement` (`src/shared/element-target.ts`), allow the frame's parent to have extra children only after the last source child (`children > source` and the same-tag count raised only by those extras), and only when the frame reports them as trailing: add to each step the number of element children after the path's own child (`after`), computed in `elementTargetOf`. Accept a difference only when every extra child sits after the source's last child and the step's own position (`nth` and the children before it) matches exactly. Test with a toast appended to `<body>` (found) and a script that inserts before the target (refused). Interface change: through the main agent. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-102: The wall tabs don't name the panel they show
+🟣 Minor · found 2026-12-21 · `src/ui/wall/wall-strip.ts` (the `tablist` and its `tab` buttons) · owner: ui-ux-developer
+**What:** the wall strip is a `tablist` whose buttons are `role="tab"`, but no tab has `aria-controls` and the wall area has no `role="tabpanel"` with `aria-labelledby`. A screen reader announces "Main, tab, 1 of 3" and then nothing tells it where the wall's content is.
+**Who:** the OpenChamber user with a screen reader on a canvas with walls · **Seen:** unseen by sighted users; heard as a tab with no panel · **Happens:** every canvas with more than one wall · **Effect:** harder to find the wall after picking a tab; nothing breaks
+**Why not fixed now:** found by QA of the walls and sizes wave; the walls UI lane owns the strip
+**Fix prompt:**
+> In `src/ui/wall/wall-strip.ts`, give each tab an id (`dc-wall-tab-<wall id>`, the id escaped as the strip already does) and `aria-controls` pointing at the wall area's id. Give the wall area (the element the strip sits above, in `src/ui/wall/wall.ts`) `role="tabpanel"`, a stable id and `aria-labelledby` set to the open tab's id, updated whenever the open wall changes. Keep the roving `tabIndex`. Add a check to the walls visual scenario that the open tab's `aria-controls` names the panel and the panel's `aria-labelledby` names the open tab. Run `npm run build` and `node test/ui/visual/shoot.mjs '<walls scenario>' --out <scratch>`.
+
+### KI-103: Move to wall counts only the selected screens, not the group that moves with them
+🟣 Minor · found 2026-12-21 · `src/ui/model/walls-model.ts` (`moveTargets`), `src/ui/wall/feature-walls.ts` (Move to wall) · owner: ui-ux-developer
+**What:** the service moves a flow, a row or a direction group whole (`planMove` in `src/service/edits/ops-walls.ts`), and checks the 40-screen cap against the whole group. The menu counts only the selected boards (`moveTargets(current, screens.length)`), so a wall with 38 screens is offered for a 3-step flow when one step is selected, and the move is then refused with the service's sentence.
+**Who:** the OpenChamber user moving a flow step or a row to a nearly full wall · **Seen:** visible (the menu offers the wall, then the refusal notice) · **Happens:** only within a few screens of the 40 cap · **Effect:** one refused move with a plain sentence; nothing changes
+**Why not fixed now:** the count needs the wall plan in the UI's Move to wall, which is the walls UI lane's file
+**Fix prompt:**
+> In `src/ui/wall/feature-walls.ts`, before calling `moveTargets`, expand the selected screen ids to their groups the way the service does: `planWall(design.screens, design.viewports, NO_CHOICES)`, then `rowScreenIdsOf(plan, unitsOf(plan).get(id) ?? id)` for each id (all from `src/shared/wall-rows.ts`), dropping screens already on the target wall. Make `moveTargets` take the moving ids per target (or a function from target to count) so each wall is checked against the screens that would actually land on it. Test in `test/ui/walls-model.test.ts`: one flow step selected, a 3-step flow, a wall with 38 screens is off; 37 is on. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-104: Whole wall PNG draws the first wall, not the open one
+🔵 FYI · found 2026-12-21 · `src/service/export/` (the Whole wall picture) · owner: backend-developer · planned for Phase 4 PR 7
