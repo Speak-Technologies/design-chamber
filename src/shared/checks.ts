@@ -15,6 +15,8 @@ import {
   CHECK_RUN_BUDGET_MS,
   CHECK_SELECTOR_MAX,
   DATA_ID_PATTERN,
+  CHECK_SLICES_MAX,
+  PRINT_WALL_PAGES_MAX,
   SCREEN_ID_PATTERN,
   SHA256_PATTERN,
   SLUG_PATTERN,
@@ -24,6 +26,7 @@ import {
   WALL_NAME_MAX,
 } from './limits.ts';
 import { flowProblemSentence, parseFlowName, rowProblemSentence } from './design-json.ts';
+import { morePagesText } from './sizes.ts';
 import { BOARD_LAYOUTS } from './system-json.ts';
 import type {
   ArtboardCheck,
@@ -246,6 +249,16 @@ const boardMediaFile = (f: CheckFindingData): string => (f.file === null || f.fi
 const RULES: Readonly<Record<CheckCode, CodeRule>> = {
   'overflow-x': { severity: 'error', sentence: (f, where) => `${where}: the content is ${num(f.params?.px)}px wide, wider than the ${num(f.params?.width)}px viewport.` },
   'text-clipped': { severity: 'warning', sentence: (_f, where) => `${where}: some text is cut off.` },
+  // Phase 4 sizes (WP-C4): a print artboard is pictured and exported one page at a time, cut at each page edge.
+  'print-page-cut': { severity: 'warning', sentence: (_f, where) => `${where}: a line of text runs across a page break, so it prints cut in half. Move it onto one page.` },
+  'print-pages-over': {
+    severity: 'info',
+    sentence: (f, where) => {
+      const shown = Math.round(f.params?.max ?? 0);
+      const more = Math.max(0, Math.round(f.params?.count ?? 0) - shown);
+      return `${where}: the first ${num(shown)} pages are pictured, ${morePagesText(more) || 'and no more'}. Export a PDF to see the rest.`;
+    },
+  },
   'text-overlap': { severity: 'warning', sentence: (_f, where) => `${where}: two pieces of text overlap.` },
   contrast: {
     severity: 'error',
@@ -828,6 +841,8 @@ export const severityOf = (code: CheckCode, params?: CheckParams): CheckSeverity
 const ARTBOARD_CODES: ReadonlySet<CheckCode> = new Set<CheckCode>([
   'overflow-x',
   'text-clipped',
+  'print-page-cut',
+  'print-pages-over',
   'text-overlap',
   'contrast',
   'img-alt',
@@ -928,7 +943,8 @@ export const isDesignRelativeFile = (value: unknown): value is string =>
   typeof value === 'string' && FILE_PATTERN.test(value) && !value.split('/').some((part) => part === '..' || part === '');
 
 const ARTBOARDS_MAX = 400;
-const PNGS_MAX = 4;
+/** A screen's slices, or a print size's pages (WP-C4: one PNG per page, up to PRINT_WALL_PAGES_MAX). */
+const PNGS_MAX = Math.max(CHECK_SLICES_MAX, PRINT_WALL_PAGES_MAX);
 const ENTRIES_MAX = 200;
 const PX_MAX = 1_000_000;
 /** Ids a board finding names (`CheckFindingData.board.ids`). */

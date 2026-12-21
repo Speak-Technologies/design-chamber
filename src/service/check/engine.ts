@@ -36,6 +36,8 @@ import { CHECK_RUN_DEADLINE_MS, renderArtboards, type LoadedDocument, type Plann
 import { entryKeyOf, runStaticChecks, type StaticRun } from './static.ts';
 import { composeWallPicture, planArrangedWallPicture, planWallPicture, WALL_PICTURE_BUDGET_MS, WALL_PICTURE_FILE, WALL_PICTURE_SOURCE_BYTES_MAX, wallPictureFileOf, type BoardSource } from './wall-picture.ts';
 import { resolveWalls, screensOfWall, type ResolvedWall } from '../../shared/walls.ts';
+import type { LayoutJson } from '../../shared/layout-json.ts';
+import { arrangedWidthOf } from '../../shared/sizes.ts';
 import { placeWall } from '../wall-geometry.ts';
 import { normalizeExternalUrl } from '../../shared/checks.ts';
 
@@ -71,19 +73,27 @@ export const browserClassOf = (browserPath: string): CheckBrowser => {
 /**
  * Artboards in wall order: a canvas lists each screen that has a file, at the viewports it
  * shows; a page lists `index.html` at every viewport. `only` keeps the named screens.
+ * Phase 4 sizes (WP-C4, playbook C.2): a print size renders with print styles (one picture per
+ * page), and a responsive board the user dragged to another width (`layout`) is pictured again at
+ * that width, right after its own artboard, inside the same artboard limit.
  */
-export const planArtboards = (input: { design: DesignJson; entries: StaticRun['entries']; only?: readonly string[] }): PlannedArtboard[] => {
+export const planArtboards = (input: { design: DesignJson; entries: StaticRun['entries']; only?: readonly string[]; layout?: LayoutJson | null }): PlannedArtboard[] => {
   const { design, entries } = input;
+  const at = (file: string, screen: string | null, viewport: Viewport): PlannedArtboard => ({ file, screen, viewport, ...(viewport.kind === 'print' ? { media: 'print' as const } : {}) });
   if (design.kind === 'page') {
     const entry = entries[0];
-    return entry === undefined ? [] : design.viewports.map((viewport) => ({ file: entry.rel, screen: null, viewport }));
+    return entry === undefined ? [] : design.viewports.map((viewport) => at(entry.rel, null, viewport));
   }
   const plan: PlannedArtboard[] = [];
   for (const screen of design.screens) {
     if (input.only !== undefined && !input.only.includes(screen.id)) continue;
     if (!entries.some((entry) => entry.rel === screen.file)) continue;
     const shown: Viewport[] = screen.viewports === undefined ? design.viewports : design.viewports.filter((viewport) => screen.viewports?.includes(viewport.id));
-    for (const viewport of shown) plan.push({ file: screen.file, screen: screen.id, viewport });
+    for (const viewport of shown) {
+      plan.push(at(screen.file, screen.id, viewport));
+      const arranged = arrangedWidthOf(input.layout ?? null, screen.id, viewport);
+      if (arranged !== null) plan.push({ file: screen.file, screen: screen.id, viewport: { ...viewport, width: arranged }, arranged });
+    }
   }
   return plan;
 };
@@ -139,7 +149,9 @@ export const openCheckRun = async (
     runId,
     workDir,
     savePng: async (art, slice, slices, bytes, label) => {
-      stems.push(pngStem({ screen: art.screen, viewport: art.viewport.id, slice, slices, ...(label !== undefined ? { label } : {}) }));
+      // An arranged responsive width is its own picture: `home@web-1104.png` beside `home@web.png`.
+      const viewport = art.arranged === undefined ? art.viewport.id : `${art.viewport.id}-${art.arranged}`;
+      stems.push(pngStem({ screen: art.screen, viewport, slice, slices, ...(label !== undefined ? { label } : {}) }));
       const name = pngNames(stems).at(-1) ?? 'artboard.png';
       written.push(await writePng(dir, runId, name, bytes));
       return pngRelOf(runId, name);
@@ -260,7 +272,7 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
   if (input.staticOnly === true) return done({ ...base, render: null }, null, [], null);
 
   const only = asked === null ? input.screens : (input.screens ?? wallScreens.map((screen) => screen.id));
-  const planned = planArtboards({ design, entries: staticRun.entries, ...(only ? { only } : {}) });
+  const planned = planArtboards({ design, entries: staticRun.entries, layout: staticRun.layout, ...(only ? { only } : {}) });
   const plan = batchOf(planned, input.fromScreen ?? null);
   if (input.fromScreen !== undefined && plan.length === 0) throw new CheckUsageError(`The screen "${input.fromScreen}" has no file to draw yet, so there is nothing to check from there.`);
   const start = plan[0] === undefined ? 0 : planned.indexOf(plan[0]);

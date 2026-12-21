@@ -22,6 +22,7 @@ import {
   EXPORT_JOB_BUDGET_MS,
   EXPORT_PICTURE_SIDE_MAX,
   PDF_LINKS_PER_PAGE_MAX,
+  PDF_PAGES_MAX,
   PPTX_SLIDES_MAX,
   VIEWPORT_ID_PATTERN,
   VIEWPORTS_MAX,
@@ -41,7 +42,7 @@ import { resolveInside, resolvePlainTarget } from '../paths.ts';
 import { removeStaleWorkDirs, thumbWorkParent } from '../thumbnails.ts';
 import type { VersionsService } from '../versions.ts';
 import { writeZipFile, type ZipSource } from '../zip.ts';
-import { captureArtboard, type CaptureSpec, type PictureSize } from './capture.ts';
+import { captureArtboard, capturePrintPages, type CaptureSpec, type PictureSize } from './capture.ts';
 import { commentsForArtboard, commentsPageHtml } from './comments-page.ts';
 import type { PdfLink, PdfMarker, WallBoardFill } from './contracts.ts';
 import { DeliveryError, saveFailedSentence, type Delivery } from './deliver.ts';
@@ -54,6 +55,7 @@ import { buildPptxEntries, slideSize, type PptxDeck, type PptxSlide } from './pp
 import { composeWallHtml, planWallExport, wallPictureSrc, wallScaleNote } from './wall-compose.ts';
 import { arrangedWallOf, placeWall, readLayoutFrom } from '../wall-geometry.ts';
 import { resolveWalls, type WallsResolution } from '../../shared/walls.ts';
+import { morePagesText } from '../../shared/sizes.ts';
 
 const WORK_PREFIX = 'dc-export-';
 const BROWSER_START_MS = 20_000;
@@ -169,7 +171,11 @@ export type RenderItem = {
   output: { kind: 'file'; stagedName: string; spec: CaptureSpec } | { kind: 'board' };
 };
 
-export type ItemDone = { staged: string | null; png: Buffer | null; size: PictureSize | null; probe: unknown };
+/**
+ * `pages` (a print artboard, Phase 4 AD-C7): each print page's staged PNG in order, `size` being one page;
+ * `total` the document's own page count, so a PDF capped short of it says so.
+ */
+export type ItemDone = { staged: string | null; png: Buffer | null; size: PictureSize | null; probe: unknown; pages?: { staged: string; size: PictureSize }[]; total?: number };
 
 export type RenderRun = {
   done: Map<number, ItemDone>;
@@ -298,6 +304,48 @@ export const renderItems = async (
     }
   };
 
+  /**
+   * A print artboard (Phase 4 AD-C7): one staged PNG per print page (`p3-1.png`, `p3-2.png`…), each
+   * finished and closed before the next opens. A failure removes every page this artboard staged.
+   */
+  const inspectPrint = async (page: InspectPage, art: PlannedArtboard, index: number, stagedName: string, spec: CaptureSpec): Promise<InspectResult | null> => {
+    const stem = stagedName.replace(/\.png$/, '');
+    const staged: { staged: string; size: PictureSize }[] = [];
+    const current: { file: string | null; handle: Awaited<ReturnType<typeof open>> | null; writer: PngWriter | null } = { file: null, handle: null, writer: null };
+    try {
+      const result = await capturePrintPages(page, spec, async (at, size) => {
+        const file = await delivery.staged(`${stem}-${at + 1}.png`);
+        current.file = file;
+        const handle = await open(file, 'wx');
+        current.handle = handle;
+        const writer = await createPngWriter(handle, size.width, size.height);
+        current.writer = writer;
+        return {
+          writeRows: (rows, channels) => writer.writeRows(rows, channels),
+          done: async () => {
+            await writer.finish();
+            await handle.close();
+            current.file = null;
+            current.handle = null;
+            current.writer = null;
+            staged.push({ staged: file, size });
+            if (input.bytesMax !== undefined) {
+              written += (await stat(file)).size;
+              if (written > input.bytesMax) throw new PictureTooLarge('bytes');
+            }
+          },
+        };
+      });
+      done.set(index, { staged: staged[0]?.staged ?? null, png: null, size: result.size, probe: result.probe, pages: staged, total: result.total });
+      return { findings: [], docHeight: result.docHeight ?? art.viewport.height, pngs: [] };
+    } catch (error) {
+      if (current.file !== null) await discard(current.writer, current.handle, current.file);
+      for (const one of staged) await rm(one.staged, { force: true }).catch(() => undefined);
+      if (error instanceof PngStitchError || error instanceof PngStreamError) return null;
+      throw asSaveFailure(error, delivery);
+    }
+  };
+
   const inspect = async (page: InspectPage, art: PlannedArtboard): Promise<InspectResult | null> => {
     const index = indexOf.get(art);
     const item = index === undefined ? undefined : items[index];
@@ -308,6 +356,7 @@ export const renderItems = async (
       input.onBoard?.(index, png);
       return { findings: [], docHeight: art.viewport.height, pngs: [] };
     }
+    if (item.output.spec.mode === 'print') return inspectPrint(page, art, index, item.output.stagedName, item.output.spec);
     const file = await delivery.staged(item.output.stagedName);
     let handle: Awaited<ReturnType<typeof open>> | null = null;
     let writer: PngWriter | null = null;
@@ -546,7 +595,54 @@ export const pinMarkers = (
   });
 
 
+/** A PDF whose print sizes run to more pages than one file holds (WP-C4). */
+export const PDF_PAGES_SENTENCE = `This PDF would have more than ${PDF_PAGES_MAX.toLocaleString('en-US')} pages. Export fewer screens or one wall at a time.`;
+
 type PdfPagePlan = { kind: 'board'; artboard: number; item: number } | { kind: 'comments'; artboard: number; item: number };
+
+/**
+ * A print artboard's PDF pages (AD-C7): each print page the job made, in order, at the paper size; the
+ * bookmark on the first. A link or pin marker goes on the page its top is on, moved up by that page's
+ * edge. When the export stopped short of the document's pages, the notice says how many were left out.
+ */
+const writePrintPages = async (
+  writer: ReturnType<typeof createPdfWriter>,
+  artboard: ExportArtboard,
+  made: readonly { staged: string; size: PictureSize }[],
+  total: number,
+  rawProbe: unknown,
+  entries: ReturnType<typeof commentsForArtboard>,
+  files: ReadonlySet<string>,
+  pageOfBoard: ReadonlyMap<string, number>,
+  notes: string[],
+): Promise<void> => {
+  const first = made[0];
+  if (first === undefined) return;
+  const pageHeight = first.size.cssHeight;
+  const width = first.size.cssWidth;
+  const height = pageHeight * made.length;
+  const probe = sanitizeExportProbe(rawProbe, { files, width, height, anchorIds: new Set(entries.map(({ comment }) => comment.id)) });
+  const links = probe.links
+    .flatMap((link): PdfLink[] => {
+      if (link.kind === 'web') return [{ rect: link.rect, target: { kind: 'uri', uri: link.target } }];
+      const target = pageOfBoard.get(`${link.target}@${artboard.viewport.id}`);
+      return target === undefined ? [] : [{ rect: link.rect, target: { kind: 'page', page: target } }];
+    });
+  const markers = pinMarkers(entries, probe.anchors, width, height);
+  const onPage = (y: number): number => Math.min(made.length - 1, Math.max(0, Math.floor(y / pageHeight)));
+  if (made.length < total) notes.push(`${nameOf(artboard)} runs to ${total.toLocaleString('en-US')} pages; the PDF has the first ${made.length}, ${morePagesText(total - made.length)} left out.`);
+  for (const [index, page] of made.entries()) {
+    const top = index * pageHeight;
+    const pageLinks = links
+      .filter((link) => onPage(link.rect.y) === index)
+      .map((link) => ({ ...link, rect: { ...link.rect, y: link.rect.y - top } }))
+      .slice(0, PDF_LINKS_PER_PAGE_MAX);
+    const pageMarkers = markers.filter((marker) => onPage(marker.y) === index).map((marker) => ({ ...marker, y: marker.y - top }));
+    const image = await readEncodedRows(page.staged);
+    await writer.addImagePage({ cssWidth: page.size.cssWidth, cssHeight: page.size.cssHeight, bookmark: index === 0 ? artboard.label : null, links: pageLinks, markers: pageMarkers }, image);
+    await rm(page.staged, { force: true });
+  }
+};
 
 const runPdf = async (deps: PictureKindsDeps, prep: PicturePrep, job: JobRun): Promise<JobOutcome> => {
   const { src, plan, length, includeComments } = prep;
@@ -562,12 +658,14 @@ const runPdf = async (deps: PictureKindsDeps, prep: PicturePrep, job: JobRun): P
     artboards.forEach((artboard, index) => {
       const anchors = (numbered[index] ?? []).map(({ comment }) => ({ id: comment.id, selector: comment.anchor.selector, text: comment.anchor.text, html: comment.anchor.html }));
       pages.push({ kind: 'board', artboard: index, item: items.length });
+      // A print size (AD-C7) renders with its print styles, for this artboard only, as one PDF page per print page.
+      const print = artboard.viewport.kind === 'print';
       items.push({
-        art: { file: artboard.file, screen: artboard.screen, viewport: artboard.viewport, scale: 1 },
+        art: { file: artboard.file, screen: artboard.screen, viewport: artboard.viewport, scale: 1, ...(print ? { media: 'print' as const } : {}) },
         output: {
           kind: 'file',
           stagedName: `p${items.length}.png`,
-          spec: { viewport: artboard.viewport, length, deviceScale: 1, mode: 'pdf', probe: probeSource === null ? null : { source: probeSource, options: { file: artboard.file, links: true, copy: false, anchors } } },
+          spec: { viewport: artboard.viewport, length, deviceScale: 1, mode: print ? 'print' : 'pdf', probe: probeSource === null ? null : { source: probeSource, options: { file: artboard.file, links: true, copy: false, anchors } } },
         },
       });
       const listed = (numbered[index] ?? []).map(({ item }) => item);
@@ -596,12 +694,21 @@ const runPdf = async (deps: PictureKindsDeps, prep: PicturePrep, job: JobRun): P
     const boardsMade = pages.filter((page) => page.kind === 'board' && run.done.get(page.item)?.staged != null).length;
     if (boardsMade === 0) throw new JobFailed('nothing-rendered', NOTHING_RENDERED_SENTENCE);
 
-    // B14-1: a link to another screen in this PDF at the same size goes to that screen's page.
+    // Where each planned page starts in the PDF: a print artboard (AD-C7) takes one PDF page per print page it made.
+    const firstPdfPage: number[] = [];
+    let pdfPages = 0;
+    for (const page of pages) {
+      firstPdfPage.push(pdfPages);
+      const made = run.done.get(page.item)?.pages;
+      pdfPages += page.kind === 'board' && made !== undefined && made.length > 0 ? made.length : 1;
+    }
+    if (pdfPages > PDF_PAGES_MAX) throw new JobFailed('too-large', PDF_PAGES_SENTENCE);
+    // B14-1: a link to another screen in this PDF at the same size goes to that screen's (first) page.
     const pageOfBoard = new Map<string, number>();
     pages.forEach((page, at) => {
       if (page.kind !== 'board') return;
       const artboard = artboards[page.artboard];
-      if (artboard !== undefined && !pageOfBoard.has(`${artboard.file}@${artboard.viewport.id}`)) pageOfBoard.set(`${artboard.file}@${artboard.viewport.id}`, at);
+      if (artboard !== undefined && !pageOfBoard.has(`${artboard.file}@${artboard.viewport.id}`)) pageOfBoard.set(`${artboard.file}@${artboard.viewport.id}`, firstPdfPage[at] ?? at);
     });
     const files = new Set(artboards.map((artboard) => artboard.file));
 
@@ -629,6 +736,11 @@ const runPdf = async (deps: PictureKindsDeps, prep: PicturePrep, job: JobRun): P
           continue;
         }
         const size = done.size;
+        if (page.kind === 'board' && done.pages !== undefined) {
+          await writePrintPages(writer, artboard, done.pages, done.total ?? done.pages.length, done.probe, numbered[page.artboard] ?? [], files, pageOfBoard, notes);
+          if (writer.bytes() > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge('bytes');
+          continue;
+        }
         let links: PdfLink[] = [];
         let markers: PdfMarker[] = [];
         if (page.kind === 'board') {

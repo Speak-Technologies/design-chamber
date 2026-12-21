@@ -10,7 +10,7 @@ import type { DesignJson, Screen, Viewport } from '../../shared/types.ts';
 import { NO_CHOICES, planWall, wallRowPlans } from '../../shared/wall-rows.ts';
 import { ENTRY_FILE, screenFileOf } from '../../shared/design-json.ts';
 import { resolveWalls, screensOfWall, wallMembers, type WallsResolution } from '../../shared/walls.ts';
-import { pdfPictureSize, pictureSize } from './capture.ts';
+import { pdfPictureSize, pictureSize, printExportPages } from './capture.ts';
 
 /**
  * Bytes per output pixel at 1x (AD-3): an upper bound for screens, which are mostly flat colour.
@@ -168,14 +168,23 @@ export const planExport = (input: PlanInput): ExportPlan => {
   }
 
   let estimate = 0;
+  let pdfPages = 0;
   for (const artboard of artboards) {
     const measured = input.docHeights?.get(docHeightKey(artboard.screen, artboard.viewport.id));
     const docHeight = measured ?? artboard.viewport.height * UNMEASURED_LENGTH_FACTOR;
+    if (input.kind === 'pdf' && artboard.viewport.kind === 'print') {
+      // A print size (WP-C4) is one PDF page per printed page, each the paper size.
+      const print = printExportPages({ viewport: artboard.viewport, length: input.length, docHeight });
+      estimate += pictureBytes(print.size) * print.pages;
+      pdfPages += print.pages;
+      continue;
+    }
     const size =
       input.kind === 'pdf'
         ? pdfPictureSize({ viewport: artboard.viewport, length: input.length, docHeight })
         : pictureSize({ viewport: artboard.viewport, length: input.length, docHeight, scale: input.scale });
     estimate += pictureBytes(size);
+    pdfPages += 1;
   }
 
   const nothing = artboards.length === 0;
@@ -196,7 +205,7 @@ export const planExport = (input: PlanInput): ExportPlan => {
       browser: input.browser,
       artboards: artboards.length,
       files: nothing ? 0 : 1,
-      pages: input.kind === 'pdf' ? artboards.length : 0,
+      pages: input.kind === 'pdf' ? pdfPages : 0,
       estimateBytes: estimate,
       refusal: refused,
       skipped: { unwritten, missingSize },

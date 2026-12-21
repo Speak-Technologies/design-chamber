@@ -660,6 +660,9 @@ export type CheckCode =
   | 'placed-screen-gone'
   // Phase 4 walls (AD-C4): a wall shows up to SCREENS_PER_WALL_MAX screens; the rest are on no wall's view
   | 'wall-full'
+  // Phase 4 sizes (AD-C7, WP-C4): a print artboard's text cut by a page break, and pages past PRINT_WALL_PAGES_MAX
+  | 'print-page-cut'
+  | 'print-pages-over'
   // Phase 4 whiteboard AD-26: findings on a board (the rules are `boardFindings` in src/shared/board/check-rules.ts)
   | 'board-invalid'
   | 'board-problem'

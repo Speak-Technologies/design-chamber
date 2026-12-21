@@ -744,6 +744,8 @@ export const WALL_EXPORT_PIXELS_MAX = 64_000_000;
 /** A PDF page side in points (PDF 1.x viewers), and the CSS px length a PDF page is cut at (AD-3). */
 export const PDF_PAGE_PT_MAX = 14_400;
 export const PDF_PAGE_CSS_PX_MAX = 16_384;
+/** Pages in one PDF (WP-C4): a print size makes one page per printed page, so the total is bounded before a page is added. */
+export const PDF_PAGES_MAX = 4_000;
 /** `/Link` annotations per PDF page (B14-1). */
 export const PDF_LINKS_PER_PAGE_MAX = 500;
 /** Slides per deck (40 screens × Current + up to 3 directions). */
@@ -852,8 +854,10 @@ export const NUDGE_COMMIT_MS = 400;
 export const RESPONSIVE_WIDTH_MIN = 320;
 export const RESPONSIVE_WIDTH_MAX = 1_920;
 export const RESPONSIVE_SNAP_PX = 12;
-/** Pages of a print size drawn on the wall. */
+/** Pages of a print size drawn on the wall (and pictured by the check). */
 export const PRINT_WALL_PAGES_MAX = 20;
+/** Pages of one print artboard a PDF export makes (WP-C4): each is one strip capture, inside the artboard's 20 s. */
+export const PRINT_EXPORT_PAGES_MAX = 40;
 /** Steps of an `ElementTarget` path from `<body>`, its class attribute and its text head (AD-H1). */
 export const ELEMENT_DEPTH_MAX = 64;
 export const ELEMENT_CLASS_MAX = 200;
