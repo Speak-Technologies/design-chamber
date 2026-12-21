@@ -156,13 +156,20 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
     canvas.style.transformOrigin = '0 0';
     canvas.style.transform = `translate(${Math.round((plan.ox - from.ox * k) * 100) / 100}px, ${Math.round((plan.oy - from.oy * k) * 100) / 100}px) scale(${Math.round(k * 10000) / 10000})`;
     if (settleTimer !== null) clearTimeout(settleTimer);
-    settleTimer = setTimeout(() => {
+    const redraw = (): void => {
       settleTimer = null;
       if (!on) return;
+      // A press held on the map keeps its plan: re-arm until it is let go, or a redraw at a new scale would slip
+      // the view frame off the pointer.
+      if (drag !== null) {
+        settleTimer = setTimeout(redraw, SETTLE_MS);
+        return;
+      }
       drawnBase = null;
       drawItems();
       moveFrame(lastPlan ?? planNow());
-    }, SETTLE_MS);
+    };
+    settleTimer = setTimeout(redraw, SETTLE_MS);
   };
 
   /** The map: the items layer when it is out of date, then the selected ones on their own layer. */
