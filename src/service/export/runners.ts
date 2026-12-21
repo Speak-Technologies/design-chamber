@@ -86,6 +86,13 @@ export type PictureKindsDeps = {
 
 // ---- the design's files: the live folder or a saved version ----
 
+/**
+ * What `renderItems` reads of the thing it renders: the folder the browser profile may live in, the kind, the files
+ * (for documents not given as `html`) and whether they are live. A design passes its `DesignSource`; a data page its
+ * folder and only documents Design Chamber wrote (WP-D8).
+ */
+export type RenderSource = { record: Pick<DesignRecord, 'path'>; design: Pick<DesignJson, 'kind'>; source: FileSource; live: boolean } & Partial<Pick<DesignSource, 'exists' | 'versionNumber'>>;
+
 export type DesignSource = {
   record: DesignRecord;
   design: DesignJson;
@@ -239,7 +246,7 @@ const discard = async (writer: PngWriter | null, handle: { close: () => Promise<
 export const renderItems = async (
   deps: PictureKindsDeps,
   input: {
-    src: DesignSource;
+    src: RenderSource;
     items: readonly RenderItem[];
     job: JobRun;
     delivery: Delivery;

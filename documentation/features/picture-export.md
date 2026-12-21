@@ -90,3 +90,28 @@ Reads `POST /designs/:slug/export-plan` (summary and refusals, again on every ch
 `GET /export-jobs` to show a running job again. Show in folder calls `POST /reveal`. The whole-wall body carries the
 wall's Show at choices (`showAt`). The rules (names, limits, what a picture holds) are the service's; see
 [Rendering, versions, export, thumbnails](rendering-versions-export-thumbnails.md).
+
+## Data pages (WP-D8)
+A data page goes out through the same job engine and the same delivery (staged in the export folder, moved into place
+under a name that never replaces a file, nothing left behind on cancel or failure, one export per item at a time).
+The service side is built; the data page's Export menu is a UI task still to come. The kinds, all with
+`POST /export-jobs`:
+
+- **`data-png`** `{ view: "dashboard" | "story", width: 1280 | 390, scale: 1 | 2 }`: the dashboard as one picture, or
+  the story as a ZIP of one picture per step (`step-1@2x.png`, ...).
+- **`data-pdf`** `{ view }`: one PDF, 1,280 px wide. The dashboard is cut into pages between rows, each page with the
+  title and the "as of" line; a story is one page per step.
+- **`data-html`**: the single-file snapshot (below). Needs no browser.
+- **`data-csv`** `{ dataset }` or `{ part }`: one dataset's whole table as CSV. Needs no browser.
+
+PNG and PDF draw the page's own script-free HTML (the same writer and layout plan as `dc check`) in the offline
+browser, with the page's design system colours for the charts when it holds a copy (`system/tokens.css`), else the
+theme the window last showed. No browser: PNG and PDF are refused with the same sentence as a design's pictures. There
+is no plan for a data kind (`export-plan` answers "This kind of export has no plan.").
+
+Every data export says **"This file contains your data."** in its notes. Filters chosen in the window are not part of
+any export in this version: a body that names one is refused with "Exports with filters come in a later version of
+Design Chamber. Export without them." A filter's default and a story step's own filters apply, as they do on the page,
+and the header shows them as it does there. The CSV is the exception: it holds every row, before any filter.
+Details: [Data pages](data-pages.md), "Ways out".
+

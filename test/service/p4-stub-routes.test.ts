@@ -461,7 +461,7 @@ test('data: the guard refuses a design, another type, a missing folder, and a da
   assert.deepEqual(await snapshot(own.tmp.root), before);
 });
 
-test('data: the data export kinds (C23) are refused "Not built yet." at the job and plan routes, behind the token', async (t) => {
+test('data: the data export kinds (C23, built by WP-D8) have no plan, and both routes sit behind the token', async (t) => {
   const { tmp, fetchAt } = await serveData(t, { shipped: true });
   const before = await snapshot(tmp.root);
   const bodies = [
@@ -470,11 +470,12 @@ test('data: the data export kinds (C23) are refused "Not built yet." at the job 
     { kind: 'data-html', slug: 'sales' },
     { kind: 'data-csv', slug: 'sales', options: { dataset: 'orders' } },
   ];
+  // The jobs themselves are test/service/export/data-export.test.ts's (a fake browser); none is started here.
   for (const body of bodies) {
+    const plan = await fetchAt('POST', '/designs/sales/export-plan', body);
+    assert.equal(plan.status, 400, `plan ${body.kind}`);
+    assert.deepEqual(await plan.json(), { error: 'bad-request', message: 'This kind of export has no plan.' }, `plan ${body.kind}`);
     for (const url of ['/export-jobs', '/designs/sales/export-plan']) {
-      const answer = await fetchAt('POST', url, body);
-      assert.equal(answer.status, 500, `${url} ${body.kind}`);
-      assert.deepEqual(await answer.json(), { error: 'internal', message: 'Not built yet.' }, `${url} ${body.kind}`);
       assert.equal((await fetchAt('POST', url, body, null)).status, 401, `${url} ${body.kind} without a token`);
     }
   }

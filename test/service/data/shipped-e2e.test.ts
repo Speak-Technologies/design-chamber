@@ -130,16 +130,20 @@ test('this build ships data pages: create, list, add a file, the agent\'s parts,
   assert.ok(undone.datasets.some((one) => one.id === dataset.id));
   assert.deepEqual(await readdir(path.join(folder, 'sources')), ['sales.csv']);
 
-  // Ways out: a data page's exports are not built in this release. Each is refused with a sentence and writes nothing.
+  // Ways out (WP-D8): a body that is not one of the data kinds' shapes is refused with a sentence and writes nothing;
+  // the ZIP of the page is its tracked files, never the service's .chamber folder.
   for (const kind of ['data-csv', 'data-png', 'data-pdf', 'data-html']) {
     const refused = await call('/export-jobs', 'POST', { kind, slug, options: {} });
     assert.ok(refused.status >= 400, `${kind}: ${refused.status}`);
     assert.equal(typeof ((await refused.json()) as { message?: unknown }).message, 'string', kind);
   }
-  const zip = await call(`/designs/${slug}/export`, 'POST', { format: 'zip' });
-  assert.ok(zip.status >= 400, `zip: ${zip.status}`);
-  assert.equal(typeof ((await zip.json()) as { message?: unknown }).message, 'string');
   assert.equal(existsSync(downloads) ? (await readdir(downloads)).length : 0, 0);
+  const zip = await call(`/designs/${slug}/export`, 'POST', { format: 'zip' });
+  assert.equal(zip.status, 200, `zip: ${zip.status}`);
+  const zipped = (await zip.json()) as { path: string; format: string };
+  assert.equal(zipped.format, 'zip');
+  assert.deepEqual(await readdir(downloads), [`${slug}.zip`]);
+  assert.doesNotMatch((await readFile(zipped.path)).toString('latin1'), /\.chamber\//, 'no service state in the ZIP');
 
   // dc read and dc check, on the same folder, through the built command and its own (production) registry.
   const described = dc(root, settings, ['read', slug]);

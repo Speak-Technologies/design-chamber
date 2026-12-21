@@ -578,3 +578,21 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** WP-D7 is the service side; the harness has no scenario with embeds yet
 **Fix prompt:**
 > In `src/guest/fake-services.ts`, where a fake render returns a document, replace each `<img data-dc-part="slug#part">` whose ref matches `DATA_PART_REF_PATTERN` and whose slug is a fake data page with `<picture data-dc-part="…"><source media="(prefers-color-scheme: dark)" srcset="data:image/svg+xml;base64,…"><img src="data:image/svg+xml;base64,…" width height alt></picture>`, drawing with `drawPartPicture(part, result, size, { drawnOnly: true })` from `src/shared/data/part-picture-svg.ts` as `src/guest/fakes/data.ts` does for the picture route, and `drawPartMessage` for a missing part. Add a scenario under `test/ui/visual/scenarios/` with one embed and one missing part. Test in `test/guest/fake-data.test.ts`. Gates: `npm run check`, then the harness with `--out` a scratch folder.
+
+### KI-420: The single-file snapshot of a data page is a picture, not a page you can filter
+🟣 Minor · found 2026-12-21 · `src/service/data/export-kinds.ts` (`runSnapshot`), `src/ui/data/snapshot/main.ts` · owner: backend-developer, ui-ux-developer
+**What:** AD-D19 allows a snapshot that carries its rows and a small script so its filters still work. WP-D8 built the static variant: the dashboard and every story step drawn once as script-free HTML, with no rows in the file. `src/ui/data/snapshot/main.ts` is still a placeholder.
+**Who:** someone who sends the snapshot to a colleague who wants to change a filter · **Seen:** the numbers as the page showed them, nothing to click
+**Happens:** every snapshot · **Effect:** the reader sees the page's default view and story only
+**Why not fixed now:** filters ship with Phase 5, so there is nothing yet for an interactive snapshot to change; the build plan's acceptance asks for no script
+**Fix prompt:**
+> When Phase 5 ships filters: build `src/ui/data/snapshot/main.ts` as an IIFE (esbuild entry in `scripts/build.mjs`, main agent) that reads one `<script type="application/json" id="dc-snapshot">` block and redraws with `planDataView` and the shared query layer. In `src/service/data/export-kinds.ts`, write the rows as JSON with `<`, `>`, `&`, U+2028 and U+2029 escaped as `\u` sequences, inline the bundle, and set a CSP of `default-src 'none'; script-src 'sha256-<hash of the bundle>'; style-src 'unsafe-inline'`. Keep the 30 MB cap (`DATA_SNAPSHOT_BYTES_MAX`) by leaving rows out with a sentence. Tests in `test/service/export/data-export.test.ts`: a cell of `</script><script>alert(1)</script>` stays inside the JSON block; no `src`, `href` or `url(` anywhere. Mutation: drop the `<` escape and the test goes red. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-421: A differently cased .Chamber or .Versions folder counts as a design's own files
+🟣 Minor · found 2026-12-21 · `src/shared/design-files.ts` (`designFileClass`, `SERVICE_TOP`) · owner: backend-developer
+**What:** `designFileClass` compares the first folder with `.versions` and `.chamber` exactly, before it folds case. On Windows and macOS a folder the agent made as `.Chamber` is the same folder the service writes `live.json` into, and the walk then sees it as the design's content (versions, the design ZIP). The data ZIP folds the path itself (`isPageContent` in `src/service/data/export-zip.ts`), so it is safe.
+**Who:** someone on Windows or macOS whose agent made such a folder first · **Seen:** service files in a version or a ZIP
+**Happens:** only with that folder name, made before the service made its own · very rare · **Effect:** the service's state is copied into a version or a ZIP
+**Why not fixed now:** found by WP-D8 self-QA; `src/shared/design-files.ts` is shared by versions, thumbnails and checks, so the change needs its own review
+**Fix prompt:**
+> In `src/shared/design-files.ts` `designFileClass`, compare `foldsCase ? first.toLowerCase() : first` with `SERVICE_TOP`. Tests in `test/shared/design-files.test.ts`: `.Chamber/data/live.json` and `.VERSIONS/x` are `service` with `foldsCase` true and `design` with it false. Mutation: compare `first` and the first goes red. Then drop the fold in `isPageContent` in `src/service/data/export-zip.ts`. Gates: `npm run check`.
