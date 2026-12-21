@@ -18,7 +18,7 @@ import { h, nextId } from '../components/dom.ts';
 import { fallbackTable, resultNotes, sceneInputOf, textNodesOf } from '../model/data-result-model.ts';
 import { formatValue } from '../../shared/data/scene/format.ts';
 import type { TextNode } from '../../shared/data/types.ts';
-import { drawnDataKey, fallbackCaption, markIndexAfterRedraw, markRefKey, nextMarkIndex } from '../model/data-marks-model.ts';
+import { drawnDataKey, fallbackCaption, markIndexAfterRedraw, markLabel, markRefKey, nextMarkIndex } from '../model/data-marks-model.ts';
 import { PART_ACTION_LABEL, partAsOf, textPartLabel, partMenuEntries, partStateAction, type DataLayout, type PartAction } from '../model/data-view-model.ts';
 import { bindMark, drawScene, markOf } from './render/scene-dom.ts';
 import { whenIdle } from './idle.ts';
@@ -31,8 +31,17 @@ export type PartCardDeps = {
   coarse: boolean;
   locale: string;
   timeZone: string;
-  /** A number was pressed (click, tap, Enter or Space): open its trace. */
-  onMark: (button: HTMLButtonElement, mark: SceneMark, part: PlannedPart) => void;
+  /**
+   * A number was pressed (click, tap, Enter or Space; `press`), or asked for its menu (right click, the menu key,
+   * Shift+F10, Shift+click or Shift+Enter; `menu`). The view decides what a press means: a bar filters, a number traces.
+   */
+  onMark: (button: HTMLButtonElement, mark: SceneMark, part: PlannedPart, how: 'press' | 'menu') => void;
+  /** Whether the part draws from a named formula (its menu then has Formula). */
+  hasFormula?: (partId: string) => boolean;
+  /** Why a headline number says "n/a", in one sentence, once known. */
+  whyMissing?: (partId: string) => string | null;
+  /** What a press on this number does when it doesn't open the trace ("Filter to EU"). */
+  markHint?: (mark: SceneMark) => string | null;
   /** The state's one action. */
   onAction: (part: PlannedPart, action: PartAction) => void;
   onMenu: PartMenuHandler;
@@ -61,6 +70,10 @@ export type PartCard = {
 
 /** A body shorter than this has room for one line of a state's sentence and its button, not more (a number's card). */
 const MESSAGE_ROOM = 100;
+
+/** The room two lines of "why" take under an "n/a", and the least its value keeps. */
+const WHY_ROOM = 40;
+const WHY_VALUE_MIN = 32;
 
 const SKELETON_BARS = [40, 65, 50, 80, 60, 90, 70, 55, 75, 45];
 
@@ -132,6 +145,7 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
   let menuKey = '';
   let near = false;
   let cancelTable: () => void = () => undefined;
+  let cancelNames: () => void = () => undefined;
   /** The data of a drawing that waits for the card to come near the view (undefined: none waits). */
   let pending: unknown = undefined;
 
@@ -183,7 +197,17 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
     if (!button || !mark) return;
     setActive(marks().indexOf(button), false);
     deps.onHint(null);
-    deps.onMark(button, mark, part);
+    deps.onMark(button, mark, part, event.shiftKey ? 'menu' : 'press');
+  });
+  // The menu without a click: right click, the menu key, Shift+F10.
+  body.addEventListener('contextmenu', (event) => {
+    const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('.dc-data-mark') : null;
+    const mark = button ? markOf(button) : undefined;
+    if (!button || !mark) return;
+    event.preventDefault();
+    setActive(marks().indexOf(button), false);
+    deps.onHint(null);
+    deps.onMark(button, mark, part, 'menu');
   });
   body.addEventListener('focusin', (event) => {
     const button = event.target instanceof HTMLButtonElement ? event.target : null;
@@ -294,7 +318,8 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
       message(SHAPE_UNREADABLE, 'retry');
       return;
     }
-    const key = `scene:${part.scene.width}x${part.scene.height}:${deps.locale}:${part.title}:${part.summary}`;
+    const why = input.kind === 'number' && input.value === null ? (deps.whyMissing?.(part.id) ?? null) : null;
+    const key = `scene:${part.scene.width}x${part.scene.height}:${deps.locale}:${part.title}:${part.summary}:${why ?? ''}`;
     if (drawn !== null && drawn.key === key && drawn.data === data) return;
     // The page was read again (the agent wrote it, a feed event) and the numbers are the same: nothing to draw (KI-125).
     const same = drawnDataKey(data);
@@ -304,15 +329,18 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
     }
     const memo = rememberFocus();
     const fade = shape.startsWith('loading');
-    const scene = layoutPart(input, { width: part.scene.width, height: part.scene.height, locale: deps.locale, timeZone: deps.timeZone });
+    // A number that can't be worked out: "n/a" and why under it, in the room its comparison and trend would have had.
+    const drawnInput = why !== null && input.kind === 'number' ? { ...input, compare: null, target: null, sparkline: null } : input;
+    const scene = layoutPart(drawnInput, { width: part.scene.width, height: why === null ? part.scene.height : Math.max(WHY_VALUE_MIN, part.scene.height - WHY_ROOM), locale: deps.locale, timeZone: deps.timeZone });
     const picture = drawScene(scene, { partTitle: part.title, coarse: deps.coarse });
     if (fade) picture.el.classList.add('dc-data-fade');
+    const reason = why === null ? null : h('p', { class: 'dc-data-na-why', title: why }, why);
     const notes = scene.notes.length > 0 ? h('p', { class: 'dc-sr-only' }, scene.notes.join(' ')) : null;
     const cutNotes = resultNotes(data);
     const said = cutNotes.length > 0 ? h('p', { class: 'dc-sr-only' }, cutNotes.join(' ')) : null;
     cut.hidden = cutNotes.length === 0;
     cut.title = cutNotes.join(' ');
-    body.replaceChildren(...(part.kind === 'table' ? pinFirstColumn(picture.el, scene) : []), picture.el, ...(notes ? [notes] : []), ...(said ? [said] : []));
+    body.replaceChildren(...(part.kind === 'table' ? pinFirstColumn(picture.el, scene) : []), picture.el, ...(reason ? [reason] : []), ...(notes ? [notes] : []), ...(said ? [said] : []));
     if (part.kind === 'table') requestAnimationFrame(tableEdges);
     // The screen reader's table (up to 50 rows) follows in an idle moment, so it never holds up the drawing.
     cancelTable();
@@ -326,8 +354,31 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
     giveFocusBack(memo);
   };
 
+  /**
+   * Each number's name ends with what a press does, when that isn't its trace; the filters change it without a new
+   * drawing. In an idle moment, so it never holds up the drawing.
+   */
+  const hinted = new WeakMap<HTMLButtonElement, string | null>();
+  const nameMarks = (): void => {
+    cancelNames();
+    cancelNames = whenIdle(paintNames);
+  };
+  const paintNames = (): void => {
+    cancelNames = () => undefined;
+    if (deps.markHint === undefined || drawn === null || drawn.scene === null) return;
+    for (const button of drawn.marks) {
+      const mark = markOf(button);
+      if (mark === undefined) continue;
+      // The drawing named it already; only a hint that changed is written.
+      const does = deps.markHint(mark);
+      if (does === (hinted.get(button) ?? null)) continue;
+      hinted.set(button, does);
+      button.setAttribute('aria-label', `${markLabel(mark, part.title)}${does === null ? '' : `. ${does}`}`);
+    }
+  };
+
   const paintMenu = (): void => {
-    const entries = partMenuEntries(part, { hasValueMark: drawn?.scene?.marks.some((m) => m.ref.slot === 'value') ?? false });
+    const entries = partMenuEntries(part, { hasValueMark: drawn?.scene?.marks.some((m) => m.ref.slot === 'value') ?? false, hasFormula: deps.hasFormula?.(part.id) ?? false });
     const key = `${part.id}:${part.title}:${entries.map((e) => e.id).join(',')}`;
     if (key === menuKey) return;
     menuKey = key;
@@ -368,6 +419,7 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
       }
     } else message(part.message ?? 'Couldn’t draw this part.', partStateAction(part));
     el.setAttribute('aria-busy', part.state === 'loading' || pending !== undefined ? 'true' : 'false');
+    nameMarks();
     paintMenu();
   };
 
@@ -377,6 +429,7 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
     pending = undefined;
     if (part.state === 'ok') drawOk(data);
     el.setAttribute('aria-busy', 'false');
+    nameMarks();
     paintMenu();
     return true;
   };
@@ -394,6 +447,7 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
     waiting: () => pending !== undefined,
     dispose: () => {
       cancelTable();
+      cancelNames();
       el.remove();
     },
   };

@@ -47,6 +47,12 @@ export type FakeDataHooks = {
   link: (slug: string, sessionId: string) => void;
   /** List the sample pages and the one with a story (`launch-story`). */
   seedStory: () => void;
+  /** List the regional-sales page, whose query answers from its own 240 orders under the filters it is sent (WP-D2). */
+  seedFilters: () => void;
+  /** The last query's filters and clicks (the body the view sent), or null. */
+  lastQuery: () => { filters: Record<string, unknown>; clicks: { column: string; value: string }[] } | null;
+  /** The next `n` queries fail (the service is down). */
+  failQueries: (n: number) => void;
   /** Hold every query answer this long (ms) from now on: the parts' skeletons stay up. 0 lets them through. */
   holdQueries: (ms: number) => void;
   /** How many query, trace and rows requests were answered. */
@@ -170,8 +176,8 @@ const storeDefinition = (): DataJson =>
       { id: 'signups', title: 'Signups', columns: [{ name: 'week', type: 'date' }, { name: 'n', type: 'number' }], source: { kind: 'file', path: 'sources/signups.csv' } },
     ],
     filters: [
-      { id: 'region', label: 'Region', kind: 'select', target: [{ dataset: 'orders', column: 'region' }], rule: { values: 'column' }, default: 'All regions' },
-      { id: 'period', label: 'Period', kind: 'date-range', target: [{ dataset: 'orders', column: 'day' }], rule: { presets: ['90d'] }, default: { from: '21 Sep 2026', to: '19 Dec 2026' } },
+      { id: 'region', label: 'Region', kind: 'select', target: [{ dataset: 'orders', column: 'region' }], rule: { values: 'column' } },
+      { id: 'period', label: 'Period', kind: 'date-range', target: [{ dataset: 'orders', column: 'day' }], rule: { presets: ['90d'] } },
     ],
     parts: [
       { id: 'revenue', kind: 'number', title: 'Revenue', value: { formula: 'revenue' }, sparkline: { dataset: 'orders', x: { column: 'day', bucket: 'week' }, y: { expr: 'sum(amount)' } } },
@@ -368,6 +374,149 @@ const supportResults = (firstReplyFails: boolean): PartResult[] => [
   { part: 'old-chart', state: 'gone', message: null, asOf: null, stale: false, data: null },
 ];
 
+// ---------------------------------------------------------------- regional sales (the filters page, WP-D2)
+
+const SALES_REGIONS = ['EU', 'UK', 'US', 'APAC', 'LATAM'];
+const SALES_PLANS = ['Free', 'Pro', 'Team', 'Enterprise'];
+const SALES_CUSTOMERS = ['Northwind', 'Contoso', 'Fabrikam', 'Tailspin', 'Litware', 'Adatum'];
+type Sale = { customer: string; region: string; plan: string; day: number; amount: number };
+/** 240 orders over the 90 days, the same every run. */
+const SALES: Sale[] = (() => {
+  const r = seeded(7);
+  return Array.from({ length: 240 }, () => ({
+    customer: SALES_CUSTOMERS[Math.floor(r() * SALES_CUSTOMERS.length)] ?? 'Northwind',
+    region: SALES_REGIONS[Math.floor(r() * SALES_REGIONS.length)] ?? 'EU',
+    plan: SALES_PLANS[Math.floor(r() * SALES_PLANS.length)] ?? 'Pro',
+    day: DAY0 + Math.floor(r() * 90),
+    amount: Math.round((20 + r() * 380) * 100) / 100,
+  }));
+})();
+const REFUSED = "That value isn't allowed here.";
+const isoOfDay = (day: number): string => new Date(day * 86_400_000).toISOString().slice(0, 10);
+const CAP_SENTENCE = 'These formulas use each other too many times: written out, this one holds more than 2,000 parts';
+
+const salesDefinition = (): DataJson =>
+  ({
+    schema: 'design-chamber/data@1',
+    datasets: [{ id: 'sales', title: 'Sales', columns: [{ name: 'customer', type: 'text' }, { name: 'region', type: 'text' }, { name: 'plan', type: 'text' }, { name: 'day', type: 'date' }, { name: 'amount', type: 'money' }], source: { kind: 'file', path: 'sources/sales.csv' } }],
+    formulas: [
+      { id: 'revenue', label: 'Revenue', explain: 'The amount of every order added up.', expr: 'SUM(sales.amount)' },
+      { id: 'average-order', label: 'Average order', explain: 'Revenue divided by the number of orders.', expr: 'revenue / COUNT(sales)' },
+      { id: 'cap', label: 'Share of everything', explain: 'A formula built from formulas that use each other.', expr: 'cap_a + cap_b' },
+    ],
+    filters: [
+      { id: 'region', label: 'Region', kind: 'select', target: [{ dataset: 'sales', column: 'region' }], rule: { values: 'column' } },
+      { id: 'plan', label: 'Plan', kind: 'multi', target: [{ dataset: 'sales', column: 'plan' }], rule: { values: SALES_PLANS } },
+      { id: 'period', label: 'Period', kind: 'date-range', target: [{ dataset: 'sales', column: 'day' }], rule: { from: '2026-09-21', to: '2026-12-19', presets: ['7d', '30d', '90d', 'month'] } },
+      { id: 'customer', label: 'Customer', kind: 'search', target: [{ dataset: 'sales', column: 'customer' }], rule: { maxLength: 30 } },
+    ],
+    parts: [
+      { id: 'revenue', kind: 'number', title: 'Revenue', value: { formula: 'revenue' } },
+      { id: 'orders-count', kind: 'number', title: 'Orders', value: { expr: 'COUNT(sales)' } },
+      { id: 'average-order', kind: 'number', title: 'Average order', value: { formula: 'average-order' } },
+      { id: 'share', kind: 'number', title: 'Share of everything', value: { formula: 'cap' } },
+      { id: 'revenue-by-region', kind: 'bar', title: 'Revenue by region and plan', dataset: 'sales', x: { column: 'region' }, y: [{ measure: { formula: 'revenue' } }], series: { column: 'plan' }, stacked: true, summary: 'Click a bar to filter the page by that region.' },
+      { id: 'plan-mix', kind: 'donut', title: 'Orders by plan', dataset: 'sales', slice: { column: 'plan' }, value: { expr: 'COUNT()' }, summary: 'Click a slice to filter by that plan.' },
+      { id: 'orders-table', kind: 'table', title: 'Orders', dataset: 'sales', columns: [{ column: 'customer', label: 'Customer' }, { column: 'region', label: 'Region' }, { column: 'plan', label: 'Plan' }, { column: 'amount', label: 'Amount' }] },
+    ],
+    layout: {
+      rows: [
+        { parts: [{ part: 'revenue', span: 1 }, { part: 'orders-count', span: 1 }, { part: 'average-order', span: 1 }, { part: 'share', span: 1 }] },
+        { parts: [{ part: 'revenue-by-region', span: 2 }, { part: 'plan-mix', span: 2 }] },
+        { parts: [{ part: 'orders-table', span: 4 }] },
+      ],
+    },
+    story: [
+      { id: 'total', title: 'What came in', text: 'Revenue and orders for the regions on show.', parts: ['revenue', 'orders-count'] },
+      { id: 'regions', title: 'Where it came from', text: 'Each region, split by plan.', parts: ['revenue-by-region'] },
+    ],
+  }) as unknown as DataJson;
+
+/** The sales page's answer under the filters and clicks it was sent, worked out from its 240 orders like the engine does. */
+const salesAnswer = (body: QueryBody): DataResultsResponse => {
+  const given = body.filters ?? {};
+  const rejected: DataResultsResponse['rejected'] = [];
+  let rows = SALES;
+  const keep = (test: (sale: Sale) => boolean): void => {
+    rows = rows.filter(test);
+  };
+  if (Object.hasOwn(given, 'region')) {
+    const v = given.region;
+    if (v === '' || v === undefined) rows = rows;
+    else if (typeof v === 'string' && SALES_REGIONS.includes(v)) keep((sale) => sale.region === v);
+    else rejected.push({ filter: 'region', message: REFUSED });
+  }
+  if (Object.hasOwn(given, 'plan')) {
+    const v = given.plan;
+    if (Array.isArray(v) && v.length === 0) rows = rows;
+    else if (Array.isArray(v) && v.every((one) => typeof one === 'string' && SALES_PLANS.includes(one))) keep((sale) => v.includes(sale.plan));
+    else rejected.push({ filter: 'plan', message: REFUSED });
+  }
+  if (Object.hasOwn(given, 'period')) {
+    const v = given.period as { from?: string; to?: string } | null;
+    const valid = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= '2026-09-21' && d <= '2026-12-19';
+    const from = v?.from;
+    const to = v?.to;
+    if (v === null || typeof v !== 'object' || (from === undefined && to === undefined)) rows = rows;
+    else if ((from === undefined || valid(from)) && (to === undefined || valid(to)) && !(from !== undefined && to !== undefined && from > to)) keep((sale) => (from === undefined || isoOfDay(sale.day) >= from) && (to === undefined || isoOfDay(sale.day) <= to));
+    else rejected.push({ filter: 'period', message: REFUSED });
+  }
+  if (Object.hasOwn(given, 'customer')) {
+    const v = given.customer;
+    if (v === '' || v === undefined) rows = rows;
+    else if (typeof v === 'string' && /^[\p{L}\p{N} .,\-_@'&]{0,30}$/u.test(v)) keep((sale) => sale.customer.toLowerCase().includes(v.toLowerCase()));
+    else rejected.push({ filter: 'customer', message: REFUSED });
+  }
+  for (const click of body.clicks ?? []) {
+    if (click.column === 'region' || click.column === 'plan' || click.column === 'customer') keep((sale) => sale[click.column as 'region' | 'plan' | 'customer'] === click.value);
+  }
+  const none = rows.length === 0;
+  const total = rows.reduce((sum, sale) => sum + sale.amount, 0);
+  const noRows = (part: string): PartResult => ({ part, state: 'no-rows', message: null, asOf: AS_OF, stale: false, data: null });
+  const results: PartResult[] = none
+    ? ['revenue', 'orders-count', 'average-order', 'share', 'revenue-by-region', 'plan-mix', 'orders-table'].map(noRows)
+    : [
+        ok('revenue', { kind: 'number', value: Math.round(total * 100) / 100, format: money }),
+        ok('orders-count', { kind: 'number', value: rows.length, format: { type: 'number' } }),
+        ok('average-order', { kind: 'number', value: Math.round((total / rows.length) * 100) / 100, format: money }),
+        ok('share', { kind: 'number', value: null, format: { type: 'percent' } }),
+        ok('revenue-by-region', {
+          kind: 'chart',
+          chart: 'bar',
+          stacked: true,
+          x: { label: 'Region', format: { type: 'text' }, values: SALES_REGIONS },
+          series: SALES_PLANS.map((plan) => ({ name: plan, values: SALES_REGIONS.map((region) => Math.round(rows.filter((s) => s.region === region && s.plan === plan).reduce((sum, s) => sum + s.amount, 0))) })),
+          y: { label: 'Revenue', format: money },
+        } as never),
+        ok('plan-mix', { kind: 'donut', slices: SALES_PLANS.map((plan) => ({ label: plan, value: rows.filter((s) => s.plan === plan).length })).filter((slice) => slice.value > 0), format: { type: 'number' } }),
+        ok('orders-table', {
+          kind: 'table',
+          dataset: 'sales',
+          editable: false,
+          columns: [
+            { name: 'Customer', label: 'Customer', format: { type: 'text' } },
+            { name: 'Region', label: 'Region', format: { type: 'text' } },
+            { name: 'Plan', label: 'Plan', format: { type: 'text' } },
+            { name: 'Amount', label: 'Amount', format: money },
+          ],
+          rows: rows.slice(0, 8).map((sale, i) => ({ id: `s${i}`, cells: [sale.customer, sale.region, sale.plan, sale.amount] })),
+          total: rows.length,
+        }),
+      ];
+  const wanted = body.parts;
+  return {
+    results: Array.isArray(wanted) ? results.filter((r) => wanted.includes(r.part)) : results,
+    formulas: [
+      { id: 'revenue', value: none ? null : total, reason: none ? 'there are no rows' : null },
+      { id: 'average-order', value: none ? null : total / rows.length, reason: none ? 'there are no rows' : null },
+      { id: 'cap', value: null, reason: CAP_SENTENCE },
+    ],
+    filterOptions: { region: { values: SALES_REGIONS, more: 0 } },
+    readAloud: [],
+    rejected,
+  };
+};
+
 // ---------------------------------------------------------------- the small pages
 
 const emptyDefinition = (): DataJson => ({ schema: 'design-chamber/data@1', datasets: [], parts: [] }) as unknown as DataJson;
@@ -381,7 +530,8 @@ const spendDefinition = (): DataJson =>
 
 // ---------------------------------------------------------------- the fake
 
-type Page = { systemTokensCss?: string; title: string; definition: () => DataJson; results: () => PartResult[]; failLoads: number; change?: AgentChange; datasets: DatasetView[]; removed: Set<string>; /** Parts the agent took off the page (`dropPart`). */ droppedParts?: Set<string>; broken?: boolean; warnings?: { code: string; message: string }[] };
+type QueryBody = { filters?: Record<string, unknown>; clicks?: { column: string; value: string }[]; parts?: string[]; view?: string; step?: string };
+type Page = { systemTokensCss?: string; title: string; definition: () => DataJson; results: () => PartResult[]; compute?: (body: QueryBody) => DataResultsResponse; failLoads: number; change?: AgentChange; datasets: DatasetView[]; removed: Set<string>; /** Parts the agent took off the page (`dropPart`). */ droppedParts?: Set<string>; broken?: boolean; warnings?: { code: string; message: string }[] };
 
 /** A source as the Sources panel lists it. */
 const datasetView = (id: string, title: string, fields: Partial<DatasetView> = {}): DatasetView => ({
@@ -437,6 +587,8 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
   const counts = { query: 0, trace: 0, rows: 0 };
   let lastTrace: TraceRef | null = null;
   let firstReplyTries = 0;
+  let queryFailures = 0;
+  let lastQueryBody: { filters: Record<string, unknown>; clicks: { column: string; value: string }[] } | null = null;
 
   const pageOf = (slug: string | undefined): Page => {
     const page = slug === undefined ? undefined : pages.get(slug);
@@ -567,7 +719,13 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const page = pageOf(slug);
       counts.query += 1;
       await wait();
-      const body = (req.body ?? {}) as { parts?: string[]; view?: string; step?: string };
+      if (queryFailures > 0) {
+        queryFailures -= 1;
+        throw new ServiceError('internal', 'Design Chamber’s service isn’t answering.');
+      }
+      const body = (req.body ?? {}) as QueryBody;
+      lastQueryBody = { filters: body.filters ?? {}, clicks: body.clicks ?? [] };
+      if (page.compute !== undefined) return page.compute(body);
       let all = page.results();
       if (slug === 'support-desk') {
         firstReplyTries += body.parts === undefined || body.parts.includes('first-reply') ? 1 : 0;
@@ -587,7 +745,18 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
         traceFailures -= 1;
         throw new ServiceError('internal', 'The numbers couldn’t be read just now.');
       }
-      return trace(slug, ref);
+      const traced = trace(slug, ref);
+      if (pageOf(slug).compute !== undefined) {
+        // The filters it was sent, in the engine's words ("Region is EU").
+        const sent = ((req.body as { filters?: Record<string, unknown> }).filters ?? {});
+        const labels: Record<string, string> = { region: 'Region', plan: 'Plan', period: 'Period', customer: 'Customer' };
+        traced.filters = Object.entries(sent).filter(([, v]) => v !== '' && !(Array.isArray(v) && v.length === 0)).map(([k, v]) => `${labels[k] ?? k} is ${Array.isArray(v) ? v.join(' or ') : typeof v === 'object' && v !== null ? `${(v as { from?: string }).from ?? ''} to ${(v as { to?: string }).to ?? ''}` : String(v)}`);
+        traced.dataset = { id: 'sales', title: 'Sales' };
+        traced.rowsTotal = SALES.length;
+        traced.rowsUsed = salesAnswer({ filters: sent }).results.find((r) => r.part === 'orders-count' && r.state === 'ok')?.data !== null ? (salesAnswer({ filters: sent }).results.find((r) => r.part === 'orders-count')?.data as { value?: number } | null)?.value ?? 0 : 0;
+        if (ref.part === 'revenue' || ref.part === 'average-order') traced.formula = { text: ref.part === 'revenue' ? 'SUM(sales.amount)' : 'revenue / COUNT(sales)', explain: ref.part === 'revenue' ? 'The amount of every order added up.' : 'Revenue divided by the number of orders.' };
+      }
+      return traced;
     },
     'GET /data/:slug/parts/:part/picture': (req) => {
       const slug = req.params.slug ?? '';
@@ -858,6 +1027,14 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     seedStory: () => {
       hooks.seed();
       if (!pages.has('launch-story')) add('launch-story', 'Launch review', { definition: storyDefinition, results: storeResults });
+    },
+    seedFilters: () => {
+      if (pages.has('regional-sales')) return;
+      add('regional-sales', 'Regional sales', { definition: salesDefinition, results: () => salesAnswer({}).results, compute: salesAnswer });
+    },
+    lastQuery: () => lastQueryBody,
+    failQueries: (n) => {
+      queryFailures = Math.max(0, n);
     },
     holdQueries: (ms) => {
       hold = Math.max(0, ms);

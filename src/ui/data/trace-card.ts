@@ -21,6 +21,8 @@ export type TraceCardOptions = {
   /** The mark's own label ("March, EU"): which group the card is about until the service names it. */
   markLabel: string;
   load: () => Promise<DataTraceResponse>;
+  /** A line under the working: what it does not take into account (clicks on bars). */
+  note?: string;
   onShowRows: (view: TraceView) => void;
   onClosed?: () => void;
 };
@@ -40,7 +42,7 @@ export type TraceCard = {
 
 const line = (label: string, ...value: (Node | string | null)[]): HTMLElement => h('div', { class: 'dc-data-trace-line' }, h('dt', null, label), h('dd', null, ...value));
 
-const viewOf = (view: TraceView, what: string | null, onShowRows: () => void): { body: HTMLElement[]; foot: HTMLElement[] } => {
+const viewOf = (view: TraceView, what: string | null, onShowRows: () => void, note: string | null): { body: HTMLElement[]; foot: HTMLElement[] } => {
   // First, which group this is (a slice, a bar, or Other and its members): plain words that wrap.
   const group = what === null ? null : h('p', { class: 'dc-data-trace-what' }, what);
   const value = h('p', { class: 'dc-data-trace-value' }, view.shown);
@@ -64,7 +66,7 @@ const viewOf = (view: TraceView, what: string | null, onShowRows: () => void): {
   if (view.source.mark !== null) source.push(h('span', { class: 'dc-data-chip', 'data-tone': 'info' }, view.source.mark));
   list.append(line('Source', ...source));
   const rows = btn({ label: 'Show rows', variant: 'outline', size: 'sm', icon: 'list', onClick: onShowRows });
-  return { body: [...(group ? [group] : []), value, ...(exact ? [exact] : []), list], foot: [rows.el] };
+  return { body: [...(group ? [group] : []), value, ...(exact ? [exact] : []), list, ...(note === null ? [] : [h('p', { class: 'dc-data-trace-muted dc-data-trace-note' }, note)])], foot: [rows.el] };
 };
 
 export const openTraceCard = (options: TraceCardOptions): TraceCard => {
@@ -124,7 +126,7 @@ export const openTraceCard = (options: TraceCardOptions): TraceCard => {
     const view = traceView(answer, options.locale);
     const what = traceWhat(answer, options.markLabel);
     name(what);
-    const shown = viewOf(view, what, () => options.onShowRows(view));
+    const shown = viewOf(view, what, () => options.onShowRows(view), options.note ?? null);
     body.replaceChildren(...shown.body);
     foot.replaceChildren(...shown.foot);
     if (had !== null) ([...foot.querySelectorAll<HTMLElement>('button'), ...body.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent === had) ?? dialog ?? body).focus({ preventScroll: true });
