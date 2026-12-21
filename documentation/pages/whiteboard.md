@@ -379,11 +379,12 @@ file name is shown without hidden direction marks, so it can't appear spelled ba
 ### Video
 
 - A video shows its poster (the first frame) with a play button. Nothing plays by itself.
-- A click on the play button, or Enter or Space on a selected video, plays it in place. **Only one video plays at a
-  time**: starting another stops the first.
-- A video starts **muted**. The player has Play or Pause, Turn sound on (Mute once the sound is on) and a position
-  slider (44 px on a touch screen). It sits over the video, clipped
-  to the board, under the tool bar and the bars.
+- A click on the play button, or Enter or Space on a selected video, plays it in place. **Up to 4 videos play at
+  once** (2 on a phone); starting a fifth stops the one started first.
+- A video starts **muted**. The player has Play or Pause, Turn sound on (Mute once the sound is on), **Loop** (a
+  toggle kept in the board file, one undo step; on a board you can only look at, it holds for that play only), a
+  position slider and Stop the video (44 px on a touch screen). It sits over the video, clipped to the board, under
+  the tool bar and the bars.
 - A video pauses when it leaves the view, when the board is hidden and when you leave the board. Escape stops it.
 - A video this device can't play says so in the player: "This device can't play this kind of video. Ask the agent
   for an MP4 (H.264) copy."
@@ -426,8 +427,16 @@ What tables do (WP-W2). Code: `src/ui/whiteboard/tools/table.ts`, the pure rules
 ### Rows, columns and the look
 
 - **Table options** (the ⋯ at the table's top right, or Shift+F10): Add row above or below, Add column left or
-  right, the header row on or off, a column's alignment, heat colours on a column or a row, Copy cells, Delete row,
-  Delete column. On a phone the menu scrolls.
+  right, Move row up or down, Move column left or right, the header row and the header column on or off, a column's
+  alignment, heat colours on a column or a row, Copy cells, Delete row, Delete column. On a phone the menu scrolls.
+- **Move a row or column**: drag the handle beside the picked cell's row (at the table's left) or above its column; a
+  line shows where it lands. The cells, the column's width and alignment, and heat colours go with it, in one undo
+  step. From the keyboard: Alt+Shift+Up and Down move the row, and the menu moves either. Steps: pick a cell, drag
+  its handle: 2.
+- **Heat colours**: once on, the menu names the cells that aren't numbers ("2 cells aren’t numbers", with "B1 and B5
+  are left without a colour." under it) and offers the scale: green to red, red to green, or light to dark blue. A
+  legend under the selected table shows the line with its lowest and highest number, and is read as "Heat colours on
+  column B: lowest 90, highest 200". In forced colours the cells and the legend show no colours.
 - Keys: Alt+Up and Alt+Down add a row, Alt+Left and Alt+Right add a column, Alt+Backspace deletes the row and
   Alt+Shift+Backspace the column. A table keeps at least one row and one column.
 - **Column width**: drag a column's right edge in the header row, or Alt+Shift+Left and Right in 20-unit steps. The

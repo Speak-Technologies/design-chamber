@@ -358,7 +358,8 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   and Remove: the queue forgets finished uploads only once no tile needs them and no batch is being handed to it.
 - **A forgotten picture's pixels are never counted (W2).** A picture replaced or removed while it decodes closes the
   decoded level at once, so the 384 MB budget can't shrink for good. Leaving the board cancels uploads still going and says how many.
-- **Only one video plays at a time (W2),** muted until the user turns the sound on, never by itself, and it pauses off screen, when the board is hidden and
+- **Up to 4 videos play at once (W2),** 2 on a phone, the oldest stopped for a new one; each muted until the user
+  turns the sound on, never by itself, and it pauses off screen, when the board is hidden and
   on leaving. The player is a DOM layer placed from the camera, clipped to the board and under the chrome.
 - **A table's cell edit is one undo step (W2),** and works on top of the agent's edits: if the agent removes the
   table while a cell is typed in, the words go to the "removed while you were editing" notice with Put it back.
