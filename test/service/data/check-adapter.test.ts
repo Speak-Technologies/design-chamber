@@ -65,6 +65,36 @@ const ORDINARY = [
   'onload=go; @IMPORT; URL ( z )',
 ];
 
+/** 200 strings of ordinary page text that read like markup, CSS or a meta (QA WP-D1g round 2: every one is drawn). */
+const ORDINARY_200 = (() => {
+  const words = ['Revenue', 'North', 'Q3 plan', 'Café sales', 'Net & gross', 'Region 7', "Sam's list", 'Top 10', 'Churn %', 'ARR'];
+  const shapes = [
+    (w: string, n: number) => `${w} url(${n})`,
+    (w: string, n: number) => `Q${n} @import ${w}`,
+    (w: string, n: number) => `${w} onerror= ${n}`,
+    (w: string) => `href="${w}"`,
+    (w: string, n: number) => `image-set(${w} ${n}x)`,
+    (w: string, n: number) => `${w}: expression(${n} x 2)`,
+    (w: string) => `<${w}>`,
+    (w: string) => `http-equiv=${w}`,
+    (w: string) => `content="0;url=${w}"`,
+    (w: string, n: number) => `${w} &#117;rl(${n}) \\ backslash`,
+    (w: string) => `style=${w}`,
+    (w: string) => `</style><style>${w}`,
+    (w: string, n: number) => `<meta name="dc-plan" content="${n}"> ${w}`,
+    (w: string) => `javascript:${w}`,
+    (w: string) => `${w} {color:red} @media`,
+    (w: string) => `data:${w}`,
+    (w: string, n: number) => `${w} -- ${n}`,
+    (w: string) => `x="${w}" y='${w}'`,
+    (w: string) => `&amp; ${w} &lt;b&gt;`,
+    (w: string) => `<!-- ${w} -->`,
+  ];
+  const all = [...ORDINARY];
+  for (let i = 0; all.length < 200; i += 1) all.push(shapes[i % shapes.length]?.(words[Math.floor(i / shapes.length) % words.length] ?? 'x', i) ?? 'x');
+  return all;
+})();
+
 const withStory = (steps: number) => ({
   ...definitionWith(),
   story: Array.from({ length: steps }, (_, i) => ({ id: `s${i + 1}`, text: `Step ${i + 1}`, parts: ['revenue'] })),
@@ -145,6 +175,23 @@ describe('the document gate', () => {
       drawn.html.replace('</body>', '<embed></body>'),
       drawn.html.replace('</body>', '<form></form></body>'),
       drawn.html.replace('<div', '<div title="x"onclick="y()"'),
+      // QA WP-D1g round 2: six hand-made shapes the deny-list let through, each refused by the allow-list.
+      drawn.html.replace('<meta name="dc-plan"', '<meta name="dc-plan" http-equiv="refresh"').replace(/(<meta name="dc-plan"[^>]*content=")[^"]*/, '$10;url=https://example.com/x'),
+      drawn.html.replace('<meta name="dc-plan"', '<meta name="dc-plan" http-equiv=refresh'),
+      drawn.html.replace('<div', '<div style=background:url(https://example.com/x)'),
+      drawn.html.replace('style="', 'style="background:&#117;rl(https://example.com/x); '),
+      drawn.html.replace('</style>', 'p{background-image:image-set("https://example.com/x.png" 1x)}</style>'),
+      drawn.html.replace('</style>', 'p{}<img src=x>{}</style>'),
+      drawn.html.replace(/(<meta http-equiv="Content-Security-Policy" content="[^"]*)"/, '$1 https://example.com"'),
+      drawn.html.replace(/(<meta http-equiv="Content-Security-Policy" content="[^"]*)"/, '$1; img-src *"'),
+      // An attribute name the tag never takes, though another tag may (title on a div, xmlns on a span).
+      drawn.html.replace('<div', '<div title="x"'),
+      drawn.html.replace('<span', '<span xmlns="http://www.w3.org/2000/svg"'),
+      drawn.html.replace('<div', "<div data-x='y'"),
+      drawn.html.replace('<div', '<DIV'),
+      drawn.html.replace('</head>', '<style>p{background:url(https://example.com/x)}</style></head>'),
+      drawn.html.replace('</div>', '</div class="x">'),
+      drawn.html.replace('</body>', '<div/></body>'),
     ];
     for (const html of bad) assert.notEqual(html, drawn.html, 'each case changes the document');
     for (const html of bad) assert.throws(() => assertTrustedDataDocument(html), new Error(UNTRUSTED_DATA_DOCUMENT));
@@ -163,6 +210,19 @@ describe('the document gate', () => {
     const drawn = await adapter().renderTrusted(dir, SIGNAL);
     assert.doesNotThrow(() => assertTrustedDataDocument(drawn.html));
     for (const words of ORDINARY) assert.ok(drawn.html.includes(`>${xmlText(words)}<`), `shown as text: ${words}`);
+  });
+
+  test('200 strings of ordinary text, as part titles and text, all drawn and none refused', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    assert.equal(new Set(ORDINARY_200).size, 200);
+    for (let from = 0; from < ORDINARY_200.length; from += 50) {
+      const chunk = ORDINARY_200.slice(from, from + 50);
+      const definition = JSON.parse(JSON.stringify(definitionWith())) as { parts: Record<string, unknown>[] };
+      chunk.forEach((words, i) => definition.parts.push({ id: `note-${i}`, kind: 'text', title: words, text: words }));
+      const drawn = await adapter().renderTrusted(await writePage(tmp, definition, SALES_CSV, `sales-${from}`), SIGNAL);
+      assert.doesNotThrow(() => assertTrustedDataDocument(drawn.html));
+      for (const words of chunk) assert.ok(drawn.html.includes(`>${xmlText(words)}<`), `shown as text: ${words}`);
+    }
   });
 
   test('the document names no address and runs no script: the check needs no network', async (t) => {

@@ -29,7 +29,9 @@ import type { LookPart } from '../../shared/artifact-types.ts';
 import type { PartResult } from '../../shared/api.ts';
 import { cleanDetail } from '../../shared/checks.ts';
 import { resolveChromeTokens, type ChromeTokens } from '../../shared/data/chrome-tokens.ts';
-import { dataViewEstimates, viewPlanHtml } from '../../shared/data/view-html.ts';
+import { DATA_SVG_ATTRIBUTES, DATA_SVG_ELEMENTS } from '../../shared/data/scene/scene-svg.ts';
+import { DATA_VIEW_DOCUMENT_CSP, dataViewEstimates, viewPlanHtml } from '../../shared/data/view-html.ts';
+import { xmlAttr } from '../../shared/board/scene/svg-backend.ts';
 import { planDataView, planFingerprint, type ViewPlan, type ViewPlanView } from '../../shared/data/view-plan.ts';
 import {
   CHECK_DETAIL_MAX,
@@ -219,101 +221,90 @@ export const dataLookPart = (input: { view: 'dashboard' | 'step' | 'part'; step?
 
 export const UNTRUSTED_DATA_DOCUMENT = "The picture of the data page held something Design Chamber doesn't draw, so it was not made.";
 
-/** Tags `viewPlanHtml` and the scene's SVG writer make; any other is refused. */
-const DOCUMENT_TAGS: ReadonlySet<string> = new Set([
-  '!doctype',
-  'html',
-  'head',
-  'meta',
-  'title',
-  'style',
-  'body',
-  'div',
-  'header',
-  'main',
-  'section',
-  'h1',
-  'h2',
-  'h3',
-  'p',
-  'span',
-  'ul',
-  'li',
-  'strong',
-  'em',
-  'br',
-  'svg',
-  'desc',
-  'g',
-  'rect',
-  'path',
-  'line',
-  'circle',
-  'text',
+/** Attributes `viewPlanHtml` writes on its page tags (`ATTRS` in view-html.ts, less the head's own). */
+const PAGE_ATTRIBUTES: ReadonlySet<string> = new Set(['class', 'role', 'aria-label', 'data-scheme', 'data-view', 'data-dc-part', 'data-dc-row', 'data-dc-k', 'data-kind', 'data-state', 'data-tone', 'data-style', 'data-tight', 'style']);
+const SVG_ATTRIBUTES: ReadonlySet<string> = new Set(DATA_SVG_ATTRIBUTES);
+const NONE: ReadonlySet<string> = new Set();
+/** Each tag the two writers make (`viewPlanHtml`, `sceneToSvg`) with the attribute names it may carry; any other tag is refused. */
+const DOCUMENT_TAGS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['html', new Set(['lang', 'data-scheme'])],
+  ['head', NONE],
+  ['meta', new Set(['name', 'content'])],
+  ['title', NONE],
+  ['style', NONE],
+  ['body', NONE],
+  ...['div', 'header', 'main', 'section', 'h1', 'h2', 'h3', 'p', 'span', 'ul', 'li', 'strong', 'em', 'br'].map((tag) => [tag, PAGE_ATTRIBUTES] as const),
+  ...DATA_SVG_ELEMENTS.filter((tag) => tag !== 'title').map((tag) => [tag, SVG_ATTRIBUTES] as const),
 ]);
-const TAG = /<\s*\/?\s*([!A-Za-z][A-Za-z0-9:-]*)([^>]*)>?/g;
-const HANDLER_ATTRIBUTE = /(?:^|[\s"'/])on[a-z]+\s*=/i;
-const URL_ATTRIBUTE = /(?:^|[\s"'/])(?:xlink:href|href|src|action|formaction|data|poster|srcset|background)\s*=/i;
-const CSP_META = /<meta http-equiv="Content-Security-Policy" content="default-src &(?:#39|apos);none&(?:#39|apos);; script-src &(?:#39|apos);none&(?:#39|apos);/;
-/** CSS that could reach out: a `url(`, an `@import`, or an old `expression(` (escaped forms included). */
-const CSS_REACH = /url\s*\(|@import|expression\s*\(|\\/i;
-const QUOTED = /"[^"]*"/g;
-const NAMED_VALUE = /([^\s="]+)\s*=\s*"([^"]*)"/g;
-/** The `<meta name>` values the writer uses; with the charset and the one CSP meta, nothing else is a meta. */
+/** SVG elements may close themselves (`<rect .../>`); the page's tags never do. */
+const SELF_CLOSING: ReadonlySet<string> = new Set(DATA_SVG_ELEMENTS);
+/**
+ * The document's first bytes, exactly as the writer makes them: the doctype, the root, the charset and the blocking
+ * CSP, compared whole (an extra source, a second policy or another order is refused).
+ */
+const DOCUMENT_HEAD = new RegExp(`^<!doctype html><html lang="en" data-scheme="(?:light|dark)"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${xmlAttr(DATA_VIEW_DOCUMENT_CSP).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}">`);
+/** One token: a tag (no `<` or `>` inside) or a run of text (no `<` or `>`: the writer escapes both). */
+const TOKEN = /<[^<>]*>|[^<>]+/y;
+/** A tag as the writer writes it: lower-case name, then ` name="value"` pairs with no quote, `<` or `>` in a value. */
+const TAG_SHAPE = /^<(\/?)([a-z][a-z0-9]*)((?: [a-zA-Z][a-zA-Z0-9-]*="[^"<>]*")*)(\/?)>$/;
+const ATTRIBUTE = / ([a-zA-Z][a-zA-Z0-9-]*)="([^"]*)"/g;
+/** CSS that could reach out or hide what it does: an address, an import, a script, an escape or an entity. */
+const CSS_REACH = /url\s*\(|image-set\s*\(|@import|expression\s*\(|\\|&/i;
+/** The `<meta name>` values the writer uses after the charset and the CSP; no other meta is written. */
 const META_NAMES: ReadonlySet<string> = new Set(['color-scheme', 'dc-plan']);
 
-/** The attribute names and values of one tag (values still escaped as written); null when a name comes twice. */
-const namedValues = (attributes: string): Map<string, string> | null => {
-  const out = new Map<string, string>();
-  for (const pair of attributes.matchAll(NAMED_VALUE)) {
-    const name = (pair[1] ?? '').toLowerCase();
-    if (out.has(name)) return null;
-    out.set(name, pair[2] ?? '');
-  }
-  return out;
+const refuse = (): never => {
+  throw new Error(UNTRUSTED_DATA_DOCUMENT);
 };
 
 /**
- * Refuses a data document that is not what our writers make: a tag outside the fixed set, an `on...` handler, any link
- * or source attribute, a meta that is not the charset, the CSP or one of ours, a `url(` or `@import` in the CSS (the
- * `<style>` element or a `style` attribute), or a document without the blocking CSP meta first in its head. Text and
- * quoted attribute values are page text and are never judged as markup (QA WP-D1g round 1: a title such as
- * "JavaScript: The Good Parts" or "a href= b" is drawn), so only the document's own structure can be refused.
+ * Refuses a data document that is not exactly what our writers make (QA WP-D1g rounds 1 and 2): it must start with the
+ * writer's head and its whole CSP; its one style element holds CSS with no `<`, no address (`url(`, `image-set(`), no
+ * `@import`, `expression(`, backslash or `&`; everything else is tags and escaped text; each tag is one the writers make,
+ * written `<name name="value" ...>` with only the attribute names that tag takes, none twice; a `style` value reaches
+ * nothing either; and the only metas are the charset, the CSP and ours. Text and attribute values are page text and are
+ * never judged as markup, so a title such as "JavaScript: The Good Parts" or "a href= b" is drawn.
  */
 export const assertTrustedDataDocument = (html: string): void => {
-  if (!html.startsWith('<!doctype html><html') || !CSP_META.test(html.slice(0, 1_000))) throw new Error(UNTRUSTED_DATA_DOCUMENT);
-  let csp = 0;
-  let style = false;
+  const head = DOCUMENT_HEAD.exec(html);
+  if (head === null) refuse();
+  // The style element: exactly one, no attributes, its CSS judged on its own and taken out of the token walk.
+  const open = html.indexOf('<style>');
+  const close = html.indexOf('</style>', open);
+  if (open < 0 || close < 0 || html.indexOf('<style', open + 1) >= 0) refuse();
+  const css = html.slice(open + '<style>'.length, close);
+  if (css.includes('<') || CSS_REACH.test(css)) refuse();
+  const rest = html.slice(head?.[0].length ?? 0, open + '<style>'.length) + html.slice(close);
   let at = 0;
-  for (const match of html.matchAll(TAG)) {
-    const name = (match[1] ?? '').toLowerCase();
-    const closing = /^<\s*\//.test(match[0]);
-    // The text between two tags is the style element's CSS when inside one; any other text is page text.
-    if (style && CSS_REACH.test(html.slice(at, match.index))) throw new Error(UNTRUSTED_DATA_DOCUMENT);
-    at = match.index + match[0].length;
-    if (name === 'style') style = !closing;
-    if (!DOCUMENT_TAGS.has(name)) throw new Error(UNTRUSTED_DATA_DOCUMENT);
-    const attributes = match[2] ?? '';
-    if ((attributes.match(/"/g)?.length ?? 0) % 2 !== 0 || /'/.test(attributes.replace(QUOTED, ''))) throw new Error(UNTRUSTED_DATA_DOCUMENT);
-    // Quoted values are judged by their name below, never as attributes of their own.
-    const bare = attributes.replace(QUOTED, '""');
-    if (HANDLER_ATTRIBUTE.test(bare) || URL_ATTRIBUTE.test(bare)) throw new Error(UNTRUSTED_DATA_DOCUMENT);
-    const values = namedValues(attributes);
-    // The writer never repeats a name; a browser keeps the first, so a repeat could hide a value from the rules.
-    if (values === null) throw new Error(UNTRUSTED_DATA_DOCUMENT);
-    const inline = values.get('style');
-    if (inline !== undefined && CSS_REACH.test(inline)) throw new Error(UNTRUSTED_DATA_DOCUMENT);
+  while (at < rest.length) {
+    TOKEN.lastIndex = at;
+    const token = TOKEN.exec(rest);
+    if (token === null) refuse();
+    const text = token?.[0] ?? '';
+    at += text.length;
+    if (!text.startsWith('<')) continue;
+    const shape = TAG_SHAPE.exec(text);
+    if (shape === null) refuse();
+    const [, closing = '', name = '', attributes = '', selfClosing = ''] = shape ?? [];
+    const allowed = DOCUMENT_TAGS.get(name);
+    if (allowed === undefined) refuse();
+    if (closing !== '' && (attributes !== '' || selfClosing !== '')) refuse();
+    if (selfClosing !== '' && !SELF_CLOSING.has(name)) refuse();
+    const seen = new Map<string, string>();
+    for (const pair of attributes.matchAll(ATTRIBUTE)) {
+      const key = pair[1] ?? '';
+      // A name the tag never takes, or one written twice (a browser keeps the first, so a repeat could hide a value).
+      if (!(allowed?.has(key) ?? false) || seen.has(key)) refuse();
+      seen.set(key, pair[2] ?? '');
+    }
+    const inline = seen.get('style');
+    if (inline !== undefined && CSS_REACH.test(inline)) refuse();
     if (name === 'meta') {
-      const equiv = values.get('http-equiv');
-      const metaName = values.get('name');
-      const fine =
-        (equiv === 'Content-Security-Policy' && metaName === undefined && (csp += 1) === 1) ||
-        (equiv === undefined && metaName !== undefined && META_NAMES.has(metaName)) ||
-        (equiv === undefined && metaName === undefined && values.get('charset') === 'utf-8' && values.size === 1);
-      if (!fine) throw new Error(UNTRUSTED_DATA_DOCUMENT);
+      const metaName = seen.get('name');
+      // The charset and the CSP are in the head checked above; after them, only our named metas.
+      if (metaName === undefined || !META_NAMES.has(metaName) || !seen.has('content')) refuse();
     }
   }
-  if (style) throw new Error(UNTRUSTED_DATA_DOCUMENT);
 };
 
 // ---- sections ----

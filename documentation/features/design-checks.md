@@ -765,8 +765,10 @@ tokens. The rules for the cards, chips, states and text are the window's own, co
 and direction characters removed), the chart SVG from the scene's own writer, a `style` attribute only ever holding
 numbers we computed, and a content policy in the document that blocks scripts, links, fonts and every request. A page
 full of markup, quotes, `url(...)`, `@import` or 1 MB of text draws as plain words. Same input, same bytes. Before a
-view is pictured the check holds the document to that list (`assertTrustedDataDocument`): any other tag, an `on...`
-handler, a link or source attribute, a meta other than ours, or a `url(` or `@import` in the CSS stops that view.
+view is pictured the check holds the document to exactly what the writers make (`assertTrustedDataDocument`): the
+head and its content policy as written, whole; each tag one of ours, written `name="value"` with only the attribute
+names that tag takes, none twice; no meta but ours; and no `url(`, `image-set(`, `@import`, `expression(`, backslash,
+`&` or `<` in the CSS or a `style` value. Anything else stops that view.
 Words are never judged as markup, so a title such as "JavaScript: The Good Parts" or "a href= b" is drawn.
 
 **Without a browser.** `dataViewEstimates(plan, results)` gives, per card, what the plan expects: whether the title is
