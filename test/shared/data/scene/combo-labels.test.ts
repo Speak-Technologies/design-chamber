@@ -152,7 +152,7 @@ const checkCombo = (surface: string, width: number, names: readonly string[]): n
     const c = centres[i] ?? 0;
     const b = boxOf(t);
     // Cut to its room, it keeps CATEGORY_MIN_CHARS, and it sits inside its N-slot span, inside the plot.
-    assert.ok(!t.cut || Array.from(t.text.replace(/…$/u, '')).length >= CATEGORY_MIN_CHARS, `${surface}: "${t.full}" cut to "${t.text}"`);
+    assert.ok(!t.cut || Array.from(t.text.replace('…', '')).length >= CATEGORY_MIN_CHARS, `${surface}: "${t.full}" cut to "${t.text}"`);
     assert.ok(b.l >= Math.max(x0, c - (every * step) / 2) - 0.01 && b.r <= Math.min(right, c + (every * step) / 2) + 0.01, `${surface}: "${t.text}" ${b.l.toFixed(1)}..${b.r.toFixed(1)} outside its span around ${c.toFixed(1)}`);
   }
   assert.deepEqual(overlapping(axisTexts(scene)), [], surface);

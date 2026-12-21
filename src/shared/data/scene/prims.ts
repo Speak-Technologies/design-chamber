@@ -1,7 +1,7 @@
 // Small builders every data part layout shares (documentation/specs/phase-4-data-technical.md AD-D2): text lines cut
 // to fit, the legend, the empty message, sizes. Pure.
 
-import { fitText, keptChars, textWidth } from './text-width.ts';
+import { fitText, keptChars, textWidth, type FittedText } from './text-width.ts';
 import type { SceneGroup, SceneMeasures, ScenePaint, SceneSlot, SceneText, TextAnchor } from './types.ts';
 
 /** Text sizes in CSS px. Nothing in a scene is drawn under `FONT_MIN` (the check flags under 10 px). */
@@ -20,11 +20,18 @@ export const paint = (slot: SceneSlot, opacity?: number): ScenePaint => (opacity
 
 /**
  * One text line at `x`, baseline `y`, cut to `maxWidth` with an ellipsis. The anchor decides which side of `x` the
- * text grows from, and the caller keeps `maxWidth` inside the frame on that side.
+ * text grows from, and the caller keeps `maxWidth` inside the frame on that side. `fitted` is a cut already made for
+ * this text and width (`fitDistinct`), drawn as it is.
  */
-export const textLine = (text: string, x: number, y: number, maxWidth: number, opts: { size: number; weight?: 400 | 700; anchor?: TextAnchor; slot?: SceneSlot }): SceneText & { kept: number } => {
+export const textLine = (
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  opts: { size: number; weight?: 400 | 700; anchor?: TextAnchor; slot?: SceneSlot; fitted?: FittedText },
+): SceneText & { kept: number } => {
   const weight = opts.weight ?? 400;
-  const fitted = fitText(text, maxWidth, opts.size, weight);
+  const fitted = opts.fitted ?? fitText(text, maxWidth, opts.size, weight);
   return {
     t: 'text',
     x,

@@ -113,6 +113,108 @@ export const fitText = (text: string, maxWidth: number, size: number, weight: nu
   return { text: out, full, cut: true, w: textWidth(out, size, weight) };
 };
 
+/** A middle cut and the two parts it keeps. */
+type MiddleCut = { fitted: FittedText; head: string; tail: string };
+
+const middleCut = (text: string, maxWidth: number, size: number, keepStart: number, weight: number): MiddleCut => {
+  const whole = fitText(text, maxWidth, size, weight);
+  if (!whole.cut || whole.text === '') return { fitted: whole, head: whole.text, tail: '' };
+  const room = Number.isFinite(maxWidth) ? Math.max(0, maxWidth) : 0;
+  const { clusters, ems } = clusterEms(text, weight);
+  const n = clusters.length;
+  let used = clusterEm(ELLIPSIS, faceFor(weight)) * size;
+  let start = 0;
+  const startMax = Math.max(0, Math.min(n, Math.floor(Number.isFinite(keepStart) ? keepStart : 0)));
+  while (start < startMax && used + (ems[start] ?? 0) * size <= room + 0.01) used += (ems[start++] ?? 0) * size;
+  let end = 0;
+  while (start + end < n && used + (ems[n - 1 - end] ?? 0) * size <= room + 0.01) used += (ems[n - 1 - end++] ?? 0) * size;
+  const head = clusters.slice(0, start).join('').trimEnd();
+  const tail = clusters.slice(n - end).join('').trimStart();
+  const out = `${head}${ELLIPSIS}${tail}`;
+  return { fitted: { text: out, full: text, cut: true, w: textWidth(out, size, weight) }, head, tail };
+};
+
+/**
+ * `text` cut from the middle to fit `maxWidth`: up to `keepStart` clusters of its start, the ellipsis, then as much of
+ * its end as fits ("Cus…r 12"). Whole when it fits; '' when not even the ellipsis does. `keepStart` 0 keeps the end
+ * alone ("…r 12"). The start loses a trailing space and the end a leading one, as an end cut does.
+ */
+export const fitTextMiddle = (text: string, maxWidth: number, size: number, keepStart: number, weight: number = 400): FittedText => middleCut(text, maxWidth, size, keepStart, weight).fitted;
+
+/** One label to cut: its text and the room it is cut to. */
+export type DistinctLabel = { text: string; room: number };
+
+/** Rounds of re-cutting `fitDistinct` does at most (each moves every label that can't be told apart one way further). */
+const DISTINCT_ROUNDS = 64;
+/** Past this many labels only cuts that read exactly the same are told apart (the full check is one name against all). */
+const DISTINCT_FULL_CHECK_MAX = 200;
+
+/**
+ * The labels of one chart, each cut to its room so they can be told apart: no drawn cut could stand for another
+ * label's name (a cut "S…E" stands for every name that starts with S and ends with E, so "Custom…" stands for every
+ * "Customer N"), and no two read the same. Each is cut at the end as `fitText` does; a label that can't be told apart
+ * is cut from the middle instead: start and end kept with "…" between, the start getting half of what the end cut
+ * kept, then less and less of it so more of the end (where names that share a start differ) shows. A way of cutting
+ * that keeps `minChars` (the ellipsis not counted) is tried before one that doesn't. Only a cut label moves, and the
+ * same name twice (the data repeats it) is left as it is. Pure; bounded.
+ */
+export const fitDistinct = (labels: readonly DistinctLabel[], size: number, minChars: number, weight: number = 400): FittedText[] => {
+  const ends: MiddleCut[] = labels.map((l) => {
+    const fitted = fitText(l.text, l.room, size, weight);
+    return { fitted, head: fitted.cut ? fitted.text.slice(0, -ELLIPSIS.length) : fitted.text, tail: '' };
+  });
+  // The ways each label can be cut, worked out only for a label that moves: the end cut first, then middle cuts from
+  // half the start down to none, those keeping `minChars` first.
+  const ways = new Map<number, MiddleCut[]>();
+  const waysOf = (i: number): MiddleCut[] => {
+    let list = ways.get(i);
+    if (list === undefined) {
+      const first = ends[i];
+      const label = labels[i];
+      list = first === undefined ? [] : [first];
+      if (first !== undefined && label !== undefined) {
+        const middles: MiddleCut[] = [];
+        const seen = new Set([first.fitted.text]);
+        for (let keep = Math.floor(keptChars(first.fitted) / 2); keep >= 0; keep -= 1) {
+          const cut = middleCut(label.text, label.room, size, keep, weight);
+          if (cut.fitted.text === '' || seen.has(cut.fitted.text)) continue;
+          seen.add(cut.fitted.text);
+          middles.push(cut);
+        }
+        list.push(...middles.filter((m) => keptChars(m.fitted) >= minChars), ...middles.filter((m) => keptChars(m.fitted) < minChars));
+      }
+      ways.set(i, list);
+    }
+    return list;
+  };
+  const pick = labels.map(() => 0);
+  const chosen = (i: number): MiddleCut | undefined => (pick[i] === 0 ? ends[i] : waysOf(i)[pick[i] ?? 0]);
+  const full = labels.length <= DISTINCT_FULL_CHECK_MAX;
+  /** Whether label `i`'s cut could be another label's name, or reads the same as another label of another name. */
+  const unclear = (i: number, byText: ReadonlyMap<string, number[]>): boolean => {
+    const mine = chosen(i);
+    if (mine === undefined || !mine.fitted.cut || mine.fitted.text === '') return false;
+    const name = mine.fitted.full;
+    if ((byText.get(mine.fitted.text) ?? []).some((j) => chosen(j)?.fitted.full !== name)) return true;
+    if (!full) return false;
+    return labels.some((l, j) => j !== i && l.text !== name && (chosen(j)?.fitted.text ?? '') !== '' && l.text.startsWith(mine.head) && l.text.endsWith(mine.tail));
+  };
+  for (let round = 0; round < DISTINCT_ROUNDS; round += 1) {
+    const byText = new Map<string, number[]>();
+    labels.forEach((_, i) => {
+      const text = chosen(i)?.fitted.text ?? '';
+      if (text === '') return;
+      const same = byText.get(text);
+      if (same === undefined) byText.set(text, [i]);
+      else same.push(i);
+    });
+    const moving = labels.map((_, i) => i).filter((i) => unclear(i, byText) && (pick[i] ?? 0) < waysOf(i).length - 1);
+    if (moving.length === 0) break;
+    for (const i of moving) pick[i] = (pick[i] ?? 0) + 1;
+  }
+  return labels.map((_, i) => chosen(i)?.fitted ?? { text: '', full: labels[i]?.text ?? '', cut: false, w: 0 });
+};
+
 /** How many characters (clusters) of `full` survived a cut: the check's "cut to under 4 characters" rule. */
 export const keptChars = (fitted: FittedText): number => {
   if (!fitted.cut) return clustersOf(fitted.full).length;

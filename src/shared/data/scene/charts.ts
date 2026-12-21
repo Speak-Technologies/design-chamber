@@ -16,6 +16,9 @@
 //   Nth, N the smallest step at which each kept label, cut to N slots less the gap, keeps `CATEGORY_MIN_CHARS`
 //   (`thinBandLabels`: the real slot width and the labels as cut, never the longest full name), with the same line
 //   under the chart saying the true step. Every full name stays in the bar's mark (tooltip, focus, screen reader);
+// - cut category labels (a combo's, rows', bars' cut to their slot) are told apart (`fitDistinct`): one that could
+//   stand for another drawn name ("Custom…") is cut from the middle instead ("Cus…r 12"), keeping more of the end
+//   when that still can't tell them apart; the step N is not changed by it;
 // - other x labels are thinned (every k-th) so none overlap; the end ones move inward at the edge instead of being
 //   cut, a middle one that would touch them is dropped; the first never reaches left of the plot, so it clears the
 //   lowest y label in the corner; labels cut under 4 characters mark the axis unreadable;
@@ -31,7 +34,7 @@ import { seriesSlot } from './palette.ts';
 import { asText, ASCENT, CHART_LEGEND_LINES_MAX, FONT, layoutLegend, LEGEND_LINE_H, LINE, messageGroup, paint, READABLE_CHARS, textLine, type LegendEntry } from './prims.ts';
 import { bandScale, linearScale, type LinearScale } from './scale.ts';
 import { calendarTicks, clampValue, niceTicks, TICKS_MAX } from './ticks.ts';
-import { cleanText, fitText, keptChars, textWidth } from './text-width.ts';
+import { cleanText, fitDistinct, fitText, keptChars, textWidth, type DistinctLabel, type FittedText } from './text-width.ts';
 import type { ChartInput, ChartKind, PathCommand, SceneGroup, SceneMark, SceneMeasures, ScenePrim, SceneSlot, SceneText, ValueFormat } from './types.ts';
 
 export type Box = { x: number; y: number; w: number; h: number };
@@ -226,12 +229,14 @@ const xLabels = (ticks: readonly Tick[], spacing: number, left: number, right: n
   const natural = Math.max(0, ...ticks.map((t) => Math.min(160, textWidth(t.label, size))));
   const every = all ? 1 : spacing > 0 ? Math.max(1, Math.ceil((natural + LABEL_GAP) / spacing)) : 1;
   const room = Math.max(0, Math.min(right - left, every * spacing - LABEL_GAP));
-  const place = (t: Tick, maxW: number) => {
-    const line = textLine(t.label, t.at, baseline, maxW, { size, anchor: 'middle', slot: 'muted' });
+  const place = (t: Tick, maxW: number, fitted?: FittedText) => {
+    const line = textLine(t.label, t.at, baseline, maxW, { size, anchor: 'middle', slot: 'muted', fitted });
     return { ...line, x: clampTo(t.at, left + line.w / 2, right - line.w / 2) };
   };
   const picked = ticks.filter((_, i) => i % every === 0);
-  const lines = picked.map((t) => place(t, room));
+  // Category labels cut to their slots are told apart (each fits its slot, so none moves and none is cut again below).
+  const cuts = all ? distinctCuts(picked.map((t) => ({ text: t.label, room }))) : [];
+  const lines = picked.map((t, k) => place(t, room, cuts[k]));
   const firstLine = lines[0];
   let lastLine = lines.length > 1 ? lines[lines.length - 1] : undefined;
   const lastTick = picked[picked.length - 1];
@@ -342,14 +347,18 @@ const thinBandLabels = (labels: readonly string[], x0: number, step: number, rig
   return { every: Math.max(1, count), spans: bandSpans(count, Math.max(1, count), 0, x0, step, right) };
 };
 
+/** Category labels cut to their rooms so they can be told apart (`fitDistinct`), keeping `CATEGORY_MIN_CHARS`. */
+const distinctCuts = (labels: readonly DistinctLabel[]): FittedText[] => fitDistinct(labels, FONT.tick, CATEGORY_MIN_CHARS);
+
 /** The kept band labels drawn: each centred on its bar, moved inside its span when it would leave it. */
 const bandLabelGroup = (ticks: readonly Tick[], spans: readonly BandSpan[], baseline: number): { group: SceneGroup; unreadable: boolean } => {
   const children: ScenePrim[] = [];
   let unreadable = false;
-  for (const s of spans) {
+  const cuts = distinctCuts(spans.map((s) => ({ text: ticks[s.index]?.label ?? '', room: s.room })));
+  for (const [k, s] of spans.entries()) {
     const tick = ticks[s.index];
     if (tick === undefined) continue;
-    const line = textLine(tick.label, tick.at, baseline, s.room, { size: FONT.tick, anchor: 'middle', slot: 'muted' });
+    const line = textLine(tick.label, tick.at, baseline, s.room, { size: FONT.tick, anchor: 'middle', slot: 'muted', fitted: cuts[k] });
     if (line.cut && line.kept < READABLE_CHARS) unreadable = true;
     if (line.text !== '') children.push(asText({ ...line, x: clampTo(tick.at, s.lo + line.w / 2, s.hi - line.w / 2) }));
   }
@@ -777,10 +786,14 @@ const horizontalBars = (
   // Category labels: every one on rows of BAR_ROW_MIN or more, else every Nth and a line under the chart says so.
   const every = rowsEvery(bands.step);
   const cats: ScenePrim[] = [];
+  // The kept labels, cut to the label column so no two read the same.
+  const keptRows = catLabels.flatMap((label, i) => (i % every === 0 ? [{ i, label }] : []));
+  const rowCuts = distinctCuts(keptRows.map((r) => ({ text: r.label, room: labelW - 6 })));
+  const cuts = new Map(keptRows.map((row, k) => [row.i, rowCuts[k]]));
   catLabels.forEach((label, i) => {
     if (i % every !== 0) return;
     const y = clampTo(bands.center(i) + FONT.tick * 0.35, top + FONT.tick * ASCENT, bottom);
-    const line = textLine(label, x0 - 6, y, labelW - 6, { size: FONT.tick, anchor: 'end', slot: 'muted' });
+    const line = textLine(label, x0 - 6, y, labelW - 6, { size: FONT.tick, anchor: 'end', slot: 'muted', fitted: cuts.get(i) });
     if (line.cut && line.kept < READABLE_CHARS) measures.axisUnreadable = true;
     if (line.text !== '') cats.push(asText(line));
   });
