@@ -29,13 +29,14 @@
 // - every bar, point and dot has a trace ref and a mark; every coordinate stays inside the chart's box.
 
 import { DATA_CHART_POINTS_MAX, DATA_LABEL_MAX, DATA_SERIES_MAX } from '../../limits.ts';
+import { clustersOf } from '../../board/fonts/layout.ts';
 import type { TraceRef } from '../types.ts';
 import { formatValue, formatX, safeLocale, safeTimeZone, tickLabels, type FormatOptions } from './format.ts';
 import { seriesSlot } from './palette.ts';
 import { asText, ASCENT, CHART_LEGEND_LINES_MAX, FONT, layoutLegend, LEGEND_LINE_H, LINE, messageGroup, paint, READABLE_CHARS, textLine, type LegendEntry } from './prims.ts';
 import { bandScale, linearScale, type LinearScale } from './scale.ts';
 import { calendarTicks, clampValue, niceTicks, TICKS_MAX } from './ticks.ts';
-import { cleanText, fitLabelSet, fitText, keptChars, textWidth, type FittedText, type LabelSetFit, type SetLabel } from './text-width.ts';
+import { cleanText, ELLIPSIS, FIT_SLACK, fitLabelSet, fitText, keptChars, textWidth, type FittedText, type LabelSetFit, type SetLabel } from './text-width.ts';
 import type { ChartInput, ChartKind, PathCommand, SceneGroup, SceneMark, SceneMeasures, ScenePrim, SceneSlot, SceneText, ValueFormat } from './types.ts';
 
 export type Box = { x: number; y: number; w: number; h: number };
@@ -280,20 +281,27 @@ const labelReadable = (label: string, room: number): boolean => {
 const slotsReadable = (labels: readonly string[], step: number): boolean => labels.every((label) => labelReadable(label, step - LABEL_GAP));
 
 /**
- * The least room a label needs to stay readable (whole, or cut keeping `CATEGORY_MIN_CHARS`). `labelReadable` only
- * gains as the room grows, so this is found by halving, to well under a hundredth of a pixel.
+ * The least room a label needs to stay readable (whole, or cut keeping `CATEGORY_MIN_CHARS`). A cut keeps k clusters
+ * from the room the first k take with "…" after them, so the answer is one of those rooms (the first readable), or
+ * the room of the whole label: each is tried in turn, from the first that could keep enough, by `labelReadable`
+ * itself, so it is the same answer as halving, without halving (a chart of thousands asks it of every label).
  */
 const readableRoom = (label: string): number => {
-  let hi = textWidth(label, FONT.tick) + 1;
-  if (!labelReadable(label, hi)) return Infinity;
-  let lo = 0;
-  if (labelReadable(label, lo)) return 0;
-  while (hi - lo > 1e-4) {
-    const mid = (lo + hi) / 2;
-    if (labelReadable(label, mid)) hi = mid;
-    else lo = mid;
+  if (labelReadable(label, 0)) return 0;
+  const size = FONT.tick;
+  const whole = textWidth(label, size);
+  // Added the way `fitText` adds them, and a hair over its 0.01 tolerance, so the room really takes k clusters.
+  let used = textWidth(ELLIPSIS, size);
+  const clusters = clustersOf(label);
+  for (let k = 1; k < clusters.length; k += 1) {
+    used += textWidth(clusters[k - 1] ?? '', size);
+    if (used >= whole) break;
+    // A cut keeps at most k clusters, one more counted when the name holds "…" itself: none before this can do.
+    if (k + 1 < CATEGORY_MIN_CHARS) continue;
+    const room = used - 0.01 + 1e-9;
+    if (labelReadable(label, room)) return room;
   }
-  return hi;
+  return Math.max(0, whole - 0.01 + 1e-9);
 };
 
 /** A kept band label: its category, the span it may be drawn in, and the width it is cut to. */
@@ -329,20 +337,31 @@ const bandSpans = (count: number, every: number, offset: number, x0: number, ste
  */
 /** How many starts of one step `thinBandLabels` cuts as a set. */
 const STARTS_JUDGED = 4;
+/**
+ * Past this many categories `thinBandLabels` finds its step by width alone: every kept label fits its span whole
+ * (with the room a set keeps free), so the kept names read apart by construction and no cut is searched for at each
+ * step. A chart of thousands of near-alike names would otherwise compare each cut with all of them, step after step.
+ */
+export const THIN_SEARCH_MAX = 500;
 const thinBandLabels = (labels: readonly string[], x0: number, step: number, right: number, from: number): { every: number; spans: BandSpan[]; fitted: FittedText[] } => {
   const count = labels.length;
+  const byWidth = count > THIN_SEARCH_MAX;
   // Each label's need is worked out once, when first asked: a step too small fails on its first label or two.
   const needs = new Map<number, number>();
   const need = (i: number): number => {
     let n = needs.get(i);
     if (n === undefined) {
-      n = readableRoom(labels[i] ?? '');
+      n = byWidth ? textWidth(labels[i] ?? '', FONT.tick) / (1 - FIT_SLACK) + 0.01 : readableRoom(labels[i] ?? '');
       needs.set(i, n);
     }
     return n;
   };
   const cutAt = (spans: readonly BandSpan[], judge = false): LabelSetFit => categoryCuts(spans.map((s) => ({ text: labels[s.index] ?? '', room: s.room })), labels, judge);
-  for (let every = Math.max(1, from); every <= count; every += 1) {
+  // By width, no step whose widest span (N slots less the gap) is narrower than the shortest name can keep a label: the
+  // search starts at the first that can.
+  let first = Math.max(1, from);
+  if (byWidth && step > 0) first = Math.max(first, Math.ceil((Math.min(...labels.map((_, i) => need(i))) + LABEL_GAP) / step) - 1);
+  for (let every = first; every <= count; every += 1) {
     // The starts at which every kept label, cut at the end, keeps CATEGORY_MIN_CHARS: the most labels kept first.
     const starts: { offset: number; kept: number }[] = [];
     for (let offset = 0; offset < every && offset < count; offset += 1) {
