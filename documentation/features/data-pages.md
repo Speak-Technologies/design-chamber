@@ -216,7 +216,8 @@ preview. The page's Sources panel lists, replaces and removes its sources. The s
   failure deletes it too. Nothing is added until the source route takes the upload.
 - **Start never makes two pages.** New data page sends the file first, then makes the page, then adds the file, then
   asks the agent in a new linked chat. A later step that fails keeps the earlier ones: Try again goes on from there,
-  and a refused add sends the file again (a refused upload can't be reused).
+  and a refused add sends the file again (a refused upload can't be reused). Another file chosen after a refused add
+  goes to the page already made.
 - **Remove is undone, not confirmed.** The file goes to the trash and Undo brings it back for 30 seconds
   (`DATA_UNDO_MS`).
 - **Closing a sheet stops it.** New data page, Add file and the Sources panel check after every step that they are
