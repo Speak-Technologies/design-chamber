@@ -237,7 +237,14 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   closes and a notice names the item ("The agent removed the sticky note you were editing."). **Put it back** adds the
   item back as it was, in its old place, with the typed words, as one undo step. It never writes over the agent: a
   deleted page puts it on the page on show, an id the agent has used again gives it a new one (a copy; a mind map's
-  topics get new ids too), and an add that changes nothing keeps the notice and the words.
+  topics get new ids too), and an add that changes nothing keeps the notice and the words. The same holds for a mind
+  map topic the agent removes while it is typed in (the map stays): on close its words wait in the same notice, and
+  Put it back adds the topic under its old parent, or on the main topic when the parent is gone.
+- **A notice that holds typed words leaves only two ways:** the item goes back, or the user presses Discard what I
+  typed. It has no ×, no timer, and passing sentences never push it out. A Put it back that fails says why once (a
+  full board is named) and can be pressed again. At most 20 wait; past that the oldest is put back for the user.
+  Leaving the board puts the waiting ones back first; what can't go back holds the leave once with a sentence. The
+  waiting words are kept in the open view only, not in the draft.
 - **Every change goes through the open board.** The tools, the formatting row, the page strip, paste and the mind
   map all hand their changes to the open board, which shows them at once and saves them. A colour, size, font or
   alignment picked for the selection is also remembered for the next item made.

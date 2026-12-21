@@ -112,14 +112,28 @@ row in full when the window has room for it, above or below the button; with les
   agent to fix and Restore the last good version. It has no Dismiss and stays until the file is fixed. The board is
   read only meanwhile.
 - **Not saved: <reason>.** Your changes stay on the board; **Try again**.
-- **The agent removed the sticky note you were editing.** (or the text, shape, section, connector or mind map) "What
-  you typed is kept." **Put it back** returns the item as it was, in its old place, with the words you typed, as one
-  undo step. It never writes over what the agent did since: if the agent deleted the item's page, the item goes on the
-  page on show ("Its page is gone, so the sticky note is back on Risks."); if the agent added an item with the same id
-  again, yours comes back as a copy and the agent's is left alone ("The agent has added its own sticky note in its
-  place, so yours is back as a copy."). If it still can't land, the notice stays with the words ("The sticky note
-  couldn’t be put back. The notice stays so you can try again."). Also: the agent’s change was undone (**Undo**), and a
-  clash with your other Design Chamber view.
+- **The agent removed the sticky note you were editing.** (or the text, shape, section, connector, mind map or
+  topic) "What you typed is kept." with **Put it back** and **Discard what I typed**. Put it back returns the item as
+  it was, in its old place, with the words you typed, as one undo step. It never writes over what the agent did since:
+  if the agent deleted the item's page, the item goes on the page on show ("Its page is gone, so the sticky note is
+  back on Risks."); if the agent added an item with the same id again, yours comes back as a copy and the agent's is
+  left alone ("The agent has added its own sticky note in its place, so yours is back as a copy."). A topic goes back
+  under its old parent at its old place, or on the map's main topic when the parent is gone too.
+  - **The notice holds your words, so it never leaves on its own.** It has no ×, it is not timed, and no other
+    sentence pushes it out (only the newest two passing sentences show; these notices are counted apart). It goes when
+    the item is back or when you press Discard what I typed, which lets the words go.
+  - **When it can't land**, the notice and the button stay and one sentence says why; pressing again replaces that
+    sentence, it never stacks. On a full board: "This board is full (it holds up to 3,000 items and topics), so the
+    sticky note can’t be put back yet. Delete something, then try again. The notice stays." Otherwise: "The sticky note
+    couldn’t be put back. The notice stays so you can try again."
+  - **Up to 20 wait at once.** One more and the oldest is put back for you ("Lots of removed items were waiting, so
+    the oldest was put back with what you typed."); only if that fails is it let go, with a sentence that says so.
+  - **Leaving the board** (Library, or opening another item) puts every waiting item back first, so the words are
+    saved with the board, and a toast says so. If one can't go back, the board stays open that once and says "What you
+    typed can’t be put back yet, and leaving the board loses it. Make room and put it back, or leave again to go
+    without it." The waiting words live only in the open view: they are not in the draft, so closing the app or a
+    reload of the view loses them.
+- Also: the agent’s change was undone (**Undo**), and a clash with your other Design Chamber view.
 
 At most three notices show; the rest are counted. A notice slides in with a short fade and move (off with reduced
 motion). Agent-written names are cut to 40 characters, flattened to one line and shown as text only.
