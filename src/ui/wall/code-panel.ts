@@ -71,12 +71,14 @@ export const mountCodePanel = (handlers: CodeHandlers): CodePanelHandle => {
   const hint = h('p', { class: 'dc-code-hint', id: hintId });
   const noteEl = h('p', { class: 'dc-code-note', role: 'status', hidden: true });
   const stateHost = h('div', { class: 'dc-code-state' });
-  const body = h('div', { class: 'dc-code-body' }, titleEl, whereEl, h('div', { class: 'dc-code-pick' }, pieceLabel, pieceSelect), metaEl, editor, hint, noteEl);
+  const body = h('div', { class: 'dc-code-body' }, titleEl, whereEl, h('div', { class: 'dc-code-pick' }, pieceLabel, pieceSelect), metaEl, editor);
+  // The hint and the answer stay in view under the text, whatever its height: only the part above them scrolls.
+  const notes = h('div', { class: 'dc-code-notes' }, hint, noteEl);
   const revert: BtnHandle = btn({ label: CODE_COPY.revert, variant: 'outline', size: 'sm', onClick: () => handlers.onRevert() });
   const reload: BtnHandle = btn({ label: 'Reload and try again', variant: 'outline', size: 'sm', onClick: () => handlers.onReload() });
   const save: BtnHandle = btn({ label: CODE_COPY.save, variant: 'default', size: 'sm', onClick: () => handlers.onSave() });
   const foot = h('div', { class: 'dc-code-foot' }, revert.el, reload.el, save.el);
-  const el = h('div', { class: 'dc-code', 'data-kind': 'empty' }, stateHost, body, foot);
+  const el = h('div', { class: 'dc-code', 'data-kind': 'empty' }, stateHost, body, notes, foot);
 
   let tab: TabState = { leaveNext: false };
   let resetKey = '';
@@ -129,6 +131,7 @@ export const mountCodePanel = (handlers: CodeHandlers): CodePanelHandle => {
     el.dataset.kind = view.kind;
     body.hidden = view.kind !== 'ready';
     foot.hidden = view.kind !== 'ready';
+    notes.hidden = view.kind !== 'ready';
     if (view.kind === 'empty') {
       stateHost.replaceChildren(h('p', { class: 'dc-code-empty' }, CODE_COPY.pick));
       return;

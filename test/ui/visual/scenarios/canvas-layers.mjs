@@ -76,6 +76,11 @@ export const run = async (helpers) => {
     check((await text('.dc-sheet-title')) === 'Layers', `${tag}: the drawer is titled Layers`);
     await p.shot(`${tag}-1-open`);
 
+    // On a phone the sheet shows five rows: the filter brings the text part into them.
+    if (phone) {
+      await p.type('.dc-layers-filter', 'Small-batch');
+      await checkSoon(async () => (await count(ROWS)) > 0 && (await count(ROWS)) < total, `${tag}: the filter narrows the phone's list`);
+    }
     // 2. hovering a row outlines the part on the board
     const target = await p.guest(`const rows = [...doc.querySelectorAll('${ROWS}')]; const at = rows.find((r) => /^(h1|h2|h3|p)\\b/.test(r.querySelector('.dc-layer-name')?.textContent ?? '')); return at ? Number(at.dataset.at) : null`);
     check(target !== null, `${tag}: a text part has a row (${target})`);
@@ -124,6 +129,8 @@ export const run = async (helpers) => {
       check((await p.guest(`return [...doc.querySelectorAll('${ROWS} .dc-layer-name')].map((n) => n.textContent).join('|')`)) === names && !(await p.guest(`return !!doc.querySelector('.dc-layers input:not(.dc-layers-filter)')`)), `${tag}: F2 renames nothing`);
     }
 
+    if (phone) await p.type('.dc-layers-filter', '');
+    await p.settle(200);
     // 6. the filter keeps the way to its matches, says when nothing matches, and clears
     const word = await p.guest(`const t = doc.querySelector('${ROWS} .dc-layer-text'); return t ? t.textContent.split(' ')[0] : null`);
     if (word) {
@@ -138,7 +145,11 @@ export const run = async (helpers) => {
 
     // 7. lock writes one layout edit; the row shows the badge and the part refuses a hand edit
     const lockBtn = `${ROW(target)} .dc-layer-toggle[data-kind="lock"]`;
-    if (await visible(lockBtn).catch(() => false) || (await p.guest(`return !!doc.querySelector(${JSON.stringify(lockBtn)})`))) {
+    if (phone) {
+      check(await p.guest(`return doc.querySelector(${JSON.stringify(lockBtn)})?.disabled === true`), `${tag}: Lock is off on a phone`);
+      check(straight((await text('.dc-layers-note')) ?? '').startsWith('On a phone the layers are for looking'), `${tag}: and the note says why`);
+      await p.shot(`${tag}-5-read-only`);
+    } else if (await visible(lockBtn).catch(() => false) || (await p.guest(`return !!doc.querySelector(${JSON.stringify(lockBtn)})`))) {
       await p.click(`${ROW(target)} .dc-layer-label`);
       await p.settle(300);
       await p.click(lockBtn);

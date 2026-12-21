@@ -32,6 +32,7 @@ export const LAYERS_COPY = {
   updated: 'The agent changed this screen. The list is up to date.',
   lockedBadge: 'Locked',
   lockedSentence: 'This part is locked. Unlock it to change it.',
+  phone: 'On a phone the layers are for looking. Lock, group and delete are on a computer.',
   lockPage: 'Locking works on a canvas screen. A page can’t lock parts.',
 } as const;
 

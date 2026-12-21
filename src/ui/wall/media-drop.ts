@@ -72,6 +72,8 @@ export const createMediaFlow = (deps: MediaFlowDeps): MediaFlow => {
     again.el.hidden = true;
     another.el.hidden = true;
     const el = h('div', { class: 'dc-mediatile', role: 'group', 'aria-label': 'Replace picture' }, title, bar, note, h('div', { class: 'dc-mediatile-buttons' }, cancel.el, another.el, dismiss.el, again.el));
+    // The wall below takes a press, a double press and the wheel as its own (pick, pan, zoom): not the ones on the tile.
+    for (const type of ['pointerdown', 'dblclick', 'wheel'] as const) el.addEventListener(type, (event) => event.stopPropagation());
     wall.overlay.append(el);
     const place = (): void => {
       const box = wall.pickBox(pick);
@@ -179,7 +181,8 @@ export const createMediaFlow = (deps: MediaFlowDeps): MediaFlow => {
         const refusal = mediaRefusalOf(describeError(error));
         fail(current, refusal.text, refusal.keepFile ? { pick, file } : null);
         // The upload is spent unless the refusal came before it was taken; the service frees what it keeps after 10 minutes.
-        if (!refusal.resend) await client.call('DELETE /uploads/:id', { params: { id: uploadId } }).catch(() => undefined);
+        // Not awaited: Try again must work the moment the sentence is on the tile.
+        if (!refusal.resend) void client.call('DELETE /uploads/:id', { params: { id: uploadId } }).catch(() => undefined);
       }
     } finally {
       running = false;

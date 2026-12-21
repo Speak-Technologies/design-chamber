@@ -182,7 +182,7 @@ export const mount: FeatureMount = (ctx) => {
       locked: lockedSet(),
       canEdit: off() === null,
       canLock: canvas,
-      note: layersNote ?? (agentWorking() ? { text: PROPERTIES_COPY.agentWorking, tone: 'warning' } : null),
+      note: layersNote ?? (off() !== null ? { text: phone ? LAYERS_COPY.phone : (off() ?? ''), tone: 'muted' } : null) ?? (agentWorking() ? { text: PROPERTIES_COPY.agentWorking, tone: 'warning' } : null),
       busy,
       actions: actionsOf(),
       touch,
@@ -254,8 +254,8 @@ export const mount: FeatureMount = (ctx) => {
       paintLayers();
       return null;
     }
-    // A page scrolls in its frame: bring the part into view before pointing at it.
-    if (ctx.isPage && (rect.y < board.scroll.y || rect.y + Math.min(rect.h, 40) > board.scroll.y + board.art.rect.h)) {
+    // A page, and a screen taller than its artboard, scroll in their frame: bring the part into view before pointing at it.
+    if ((rect.y < board.scroll.y || rect.y + Math.min(rect.h, 40) > board.scroll.y + board.art.rect.h)) {
       board.main.post({ type: 'scroll-to', x: 0, y: Math.max(0, rect.y - 80) });
       await scrolled(board);
       rect = (await rectOf(board, row.selector, row.tag)) ?? rect;
@@ -793,6 +793,11 @@ export const mount: FeatureMount = (ctx) => {
     window.setTimeout(() => (next === 'layers' ? panel?.layers.focus() : panel?.code.focus()), 0);
   };
 
+  /** On the rail the list is a sheet over the lower half of the board, where the upload tile and the crop bar would be hidden: it closes first. */
+  const clearSheet = (): void => {
+    if (ctx.drawers.isBottomSheet() && isOpen()) ctx.drawers.toggle('layers');
+  };
+
   const replaceLabel = (pick: WallPick): string | null => {
     if (phone) return null;
     const target = mediaTargetOf(pick.element.tag, null);
@@ -807,8 +812,14 @@ export const mount: FeatureMount = (ctx) => {
   seams.set(wall, {
     open,
     replaceLabel,
-    replace: (pick) => media.choose(pick),
-    crop: (pick) => void openCrop(pick),
+    replace: (pick) => {
+      clearSheet();
+      media.choose(pick);
+    },
+    crop: (pick) => {
+      clearSheet();
+      void openCrop(pick);
+    },
     off,
   });
 

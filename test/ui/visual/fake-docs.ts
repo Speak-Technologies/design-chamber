@@ -48,6 +48,9 @@ const nav = (name: string, here: string): string => `<nav><b>${name}</b><ul>
 <li><a href="pricing.html"${here === 'pricing' ? ' style="font-weight:700"' : ''}>Plans</a></li>
 <li><a href="#">Journal</a></li></ul><a class="btn" href="checkout.html" data-dc-goto="checkout">Subscribe</a></nav>`;
 
+// A picture low on Home (below the fold of a laptop screen, so no scenario that clicks the top of the page meets it): the one Replace and Crop are walked on.
+const BEANS = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6b2d12"/><stop offset="1" stop-color="#c9733a"/></linearGradient></defs><rect width="640" height="400" fill="url(#g)"/><circle cx="470" cy="150" r="90" fill="#f6efe6" opacity=".85"/><circle cx="200" cy="260" r="60" fill="#2b1d14" opacity=".7"/></svg>')}`;
+
 export const coffeeHome = (): string =>
   base(
     COFFEE,
@@ -64,7 +67,8 @@ export const coffeeHome = (): string =>
  <div class="card"><h3>Single origin</h3><p>One farm, one harvest, one story on the bag.</p></div>
  <div class="card"><h3>Roast to order</h3><p>Nothing sits on a shelf. Your bag is roasted after you pay.</p></div>
  <div class="card"><h3>Skip any month</h3><p>Pause, swap or cancel from one page — no emails.</p></div>
-</div></section>`,
+</div></section>
+<section><img src="${BEANS}" alt="Roasted beans in a paper bag" width="320" height="200" style="width:320px;height:200px;object-fit:cover;border-radius:12px"></section>`,
     `@media (max-width:640px){section:nth-of-type(1){grid-template-columns:1fr!important;padding-top:16px!important}}`,
   );
 
