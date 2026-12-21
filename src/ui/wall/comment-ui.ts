@@ -30,7 +30,11 @@ export type CardHandle = {
 
 export type ComposerOptions = {
   tag: string;
+  /** Words shown in place of `<tag>` (a board item: "Sticky"). */
+  chip?: string;
   snippet: string;
+  /** Enter adds the comment and Shift+Enter starts a new line (a board's cards); else Ctrl or Cmd+Enter adds it. */
+  enterSubmits?: boolean;
   /** Unsaved text from the last time this element's card was open. */
   draft: string | null;
   onSubmit: (body: string) => Promise<void>;
@@ -80,8 +84,14 @@ export const createComposer = (options: ComposerOptions): CardHandle => {
     }
   };
 
+  const enterSends = (event: KeyboardEvent): boolean => {
+    if (event.key !== 'Enter' || event.isComposing) return false;
+    if (event.metaKey || event.ctrlKey) return true;
+    return options.enterSubmits === true && !event.shiftKey && !event.altKey;
+  };
+
   area.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+    if (enterSends(event)) {
       event.preventDefault();
       void send();
     } else if (event.key === 'Escape') {
@@ -94,19 +104,27 @@ export const createComposer = (options: ComposerOptions): CardHandle => {
   const el = h(
     'div',
     { class: 'dc-pop dc-composer', role: 'dialog', 'aria-label': 'New comment' },
-    h('div', { class: 'dc-pop-head' }, h('span', { class: 'dc-pop-title' }, 'Comment on'), h('code', { class: 'dc-chip-code' }, `<${options.tag}>`)),
+    // A tag reads as code; the words of a board item or area (`chip`) read as words, as in the thread.
+    h('div', { class: 'dc-pop-head' }, h('span', { class: 'dc-pop-title' }, 'Comment on'), options.chip !== undefined ? h('span', { class: 'dc-pop-where' }, options.chip) : h('code', { class: 'dc-chip-code' }, `<${options.tag}>`)),
     options.snippet ? h('p', { class: 'dc-pop-snippet' }, `“${options.snippet}”`) : null,
     area,
     failure,
-    h('div', { class: 'dc-pop-foot' }, h('span', { class: 'dc-pop-hint' }, `${submitKey()} to add`), h('span', { class: 'dc-pop-actions' }, cancel.el, submit.el)),
+    h('div', { class: 'dc-pop-foot' }, h('span', { class: 'dc-pop-hint' }, options.enterSubmits ? 'Enter to add' : `${submitKey()} to add`), h('span', { class: 'dc-pop-actions' }, cancel.el, submit.el)),
   );
   return { el, focus: () => area.focus(), draft: () => unsavedText(area.value) };
 };
 
 export type ThreadOptions = {
-  comment: Comment;
+  /** A wall comment, or another type's (a board's): only the words, the status and, when there is one, the selector are read. */
+  comment: Pick<Comment, 'body' | 'status'> & { anchor?: { selector: string } };
   number: number;
   where: string;
+  /** Words shown in place of the selector (a board item: "Sticky “Pricing”"). */
+  chip?: string;
+  /** A line in place of the anchor state's own (a board: the item is gone). */
+  note?: string | null;
+  /** Enter saves an edit and Shift+Enter starts a new line (a board's cards). */
+  enterSubmits?: boolean;
   /** `exact` = matched by selector, `moved` = matched by text, `detached` = not found. */
   anchorState: 'exact' | 'moved' | 'detached' | 'unknown';
   readOnly: boolean;
@@ -171,7 +189,10 @@ export const createThread = (options: ThreadOptions): CardHandle => {
   });
   area.addEventListener('input', () => save.set({ disabled: area.value.trim() === comment.body.trim() }));
   area.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
+    if (options.enterSubmits && event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.isComposing) {
+      event.preventDefault();
+      if (area.value.trim() !== comment.body.trim()) save.el.click();
+    } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       options.onClose();
@@ -236,12 +257,15 @@ export const createThread = (options: ThreadOptions): CardHandle => {
 
   const close = iconBtn({ icon: 'close', label: 'Close comment', size: 'sm', onClick: () => options.onClose() });
 
-  const note = ANCHOR_NOTE[options.anchorState];
+  const note = options.note !== undefined ? options.note : ANCHOR_NOTE[options.anchorState];
+  const selector = comment.anchor?.selector;
+  // A selector reads as code; the words of a board item (`chip`) read as words.
+  const where = options.chip !== undefined ? options.chip : selector === undefined ? null : h('code', { class: 'dc-chip-code' }, selector.split(' > ').slice(-1)[0] ?? selector);
   const el = h(
     'div',
     { class: 'dc-pop dc-thread', role: 'dialog', 'aria-label': `Comment ${options.number}` },
     h('div', { class: 'dc-pop-head' }, h('span', { class: 'dc-pin-badge', 'aria-hidden': 'true' }, String(options.number)), badgeHost, h('span', { class: 'dc-pop-where' }, options.where), close),
-    h('p', { class: 'dc-pop-snippet' }, h('code', { class: 'dc-chip-code' }, comment.anchor.selector.split(' > ').slice(-1)[0] ?? comment.anchor.selector)),
+    where === null ? null : h('p', { class: 'dc-pop-snippet' }, where),
     note ? h('p', { class: 'dc-pop-note' }, note) : null,
     area,
     failure,

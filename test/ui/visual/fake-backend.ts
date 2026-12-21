@@ -33,6 +33,7 @@ import { createFakeReferences, type FakeReferences } from './fake-references.ts'
 import { createFakeTokens, type FakeTokens } from './fake-tokens.ts';
 import { createFakeExports, type FakeExports } from './fake-exports.ts';
 import { createFakeHandoff, type FakeHandoff } from './fake-handoff.ts';
+import { createFakeWhiteboards, type FakeWhiteboardHooks } from './fake-whiteboards.ts';
 import { COFFEE, SAGE, SLATE, coffeeCheckout, coffeeDirection, coffeeHome, coffeePricing, invoicePage, onboardingScreen, pricingPage, withPageDataDemo, type Palette } from './fake-docs.ts';
 import { CHIP_PROVIDER_ID, type DesignChip } from '../../../src/shared/types.ts';
 import { ServiceError } from './service-error.ts';
@@ -370,9 +371,12 @@ export type FakeBackend = {
   requestSystemOpen: (system: string, target: 'page' | 'board' | 'preview') => void;
   /**
    * Test hooks (Phase 4 library types): items of the other types in `GET /designs` `artifacts` (an unknown-type
-   * folder, a later type's item), and the Something else chips the New dialog sent (`anyType`, no kind).
+   * folder, a later type's item), the Something else chips the New dialog sent (`anyType`, no kind) and the chips of
+   * a type that is not a design (`kind: 'whiteboard'`).
    */
-  artifacts: { add: (summary: ArtifactSummary) => void; clear: () => void; anyTypeChips: () => ChipBody[] };
+  artifacts: { add: (summary: ArtifactSummary) => void; clear: () => void; anyTypeChips: () => ChipBody[]; typeChips: () => ChipBody[] };
+  /** Test hooks (Phase 4 whiteboard editor): the sample boards, listed only after `seed()` (fake-whiteboards.ts). */
+  whiteboards: FakeWhiteboardHooks;
 };
 
 export const createFakeBackend = (): FakeBackend => {
@@ -380,6 +384,7 @@ export const createFakeBackend = (): FakeBackend => {
   /** Phase 4: folders of other types, listed beside the designs (none until a scenario adds one). */
   const artifactList: ArtifactSummary[] = [];
   const anyTypeChips: ChipBody[] = [];
+  const typeChips: ChipBody[] = [];
   let seq = 0;
   let nextId = 100;
   let root = DEFAULT_ROOT;
@@ -745,7 +750,12 @@ export const createFakeBackend = (): FakeBackend => {
         const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `any:${(nextId += 1)}`, title: 'Something new', url: chipUrlOf('any', String(nextId), ''), text: 'Waiting for the agent to pick a type.', data: { slug: '', kind: 'canvas' } };
         return { slug: '', chip };
       }
-      // As the real route until Phase 4 WP-L1 widens it: a page or a canvas only.
+      // A whiteboard: the real route makes the board, then the chip. The fake keeps the request for the scenario and
+      // refuses it, so the dialog's error path (the brief kept, Start again) shows.
+      if (body.kind === 'whiteboard') {
+        typeChips.push(body);
+        throw new ServiceError('internal', 'The test service doesn’t make whiteboards.');
+      }
       const kind = body.kind;
       if (kind !== 'page' && kind !== 'canvas') throw new ServiceError('bad-request', 'Say whether the design is a "canvas" or a "page".');
       const title = body.brief.trim() === '' ? 'Untitled design' : body.brief.trim().slice(0, 60);
@@ -776,6 +786,8 @@ export const createFakeBackend = (): FakeBackend => {
     },
     'POST /designs/:slug/comments': ({ params, body }) => {
       const rec = get(params.slug);
+      // A page or canvas takes an element comment; a board's typed comments are the board fake's.
+      if (!('viewport' in body)) throw new ServiceError('bad-request', 'The comment needs the viewport id it was made on.');
       nextId += 1;
       const created: Comment = { id: `c_n${nextId}`, screen: body.screen, viewport: body.viewport, anchor: body.anchor, body: body.body, status: 'open', created: new Date().toISOString(), sentAt: null, sentVersion: null };
       rec.design.comments.push(created);
@@ -994,6 +1006,30 @@ export const createFakeBackend = (): FakeBackend => {
   });
   Object.assign(handlers, checks.handlers);
 
+  // Whiteboards: their own routes, and their answers on the shared routes for a board's slug (fake-whiteboards.ts).
+  const whiteboards = createFakeWhiteboards({
+    emitEvent: (event) => {
+      seq += 1;
+      const full: ChangeEvent = { ...event, seq };
+      for (const listener of listeners) listener(full);
+    },
+    addArtifact: (summary) => {
+      artifactList.push(summary);
+      emit(summary.slug, 'added');
+    },
+    updateArtifact: (summary) => {
+      const at = artifactList.findIndex((item) => item.slug === summary.slug);
+      if (at >= 0) artifactList[at] = summary;
+      emit(summary.slug, 'design');
+    },
+  });
+  // Safe: the board handlers answer the shapes `ApiRoutes` declares for their keys; the map loses the per-key link.
+  const anyHandlers = handlers as Record<string, unknown>;
+  Object.assign(anyHandlers, whiteboards.handlers);
+  for (const key of ['GET /designs/:slug/versions', 'POST /designs/:slug/versions', 'GET /designs/:slug/versions/:vid/diff', 'POST /designs/:slug/versions/:vid/restore', 'GET /designs/:slug/thumbnail', 'POST /designs/:slug/prompt', 'PATCH /designs/:slug'] as const) {
+    anyHandlers[key] = whiteboards.wrap(key, handlers[key] as Parameters<typeof whiteboards.wrap>[1]);
+  }
+
   const call: FakeBackend['call'] = async (key, args) => {
     await new Promise((resolve) => setTimeout(resolve, 60 + Math.random() * 120));
     const handler = handlers[key];
@@ -1131,6 +1167,7 @@ export const createFakeBackend = (): FakeBackend => {
       return () => void listeners.delete(listener);
     },
     writePending,
+    whiteboards: whiteboards.hooks,
     checks: checks.hooks,
     writeFile,
     ageDesign,
@@ -1180,6 +1217,7 @@ export const createFakeBackend = (): FakeBackend => {
         emit(null, 'added');
       },
       anyTypeChips: () => [...anyTypeChips],
+      typeChips: () => [...typeChips],
     },
     requestSystemOpen: (system, target) => {
       openRequest = { system, target, created: new Date().toISOString() };

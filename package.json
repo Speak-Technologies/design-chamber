@@ -40,6 +40,10 @@
           "description": "New page: one HTML page shown full screen"
         },
         {
+          "name": "board",
+          "description": "New whiteboard: ideas, maps and flows on one board"
+        },
+        {
           "name": "design-system",
           "description": "Build a design system: interview, then extract and document"
         }

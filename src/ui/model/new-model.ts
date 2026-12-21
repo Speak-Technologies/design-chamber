@@ -8,8 +8,8 @@ import { folderName } from './format.ts';
 
 export type Destination = 'new-chat' | 'current-chat';
 
-/** What the New dialog makes: a design kind, or `any` (Something else: the agent picks the type). */
-export type NewKind = DesignKind | 'any';
+/** What the New dialog makes: a design kind, a whiteboard, or `any` (Something else: the agent picks the type). */
+export type NewKind = DesignKind | 'whiteboard' | 'any';
 
 export type NewForm = { kind: DesignKind; brief: string; preset: string | null; destination: Destination };
 
@@ -18,20 +18,32 @@ export const DESTINATIONS: ReadonlyArray<{ id: Destination; label: string; hint:
   { id: 'current-chat', label: 'Current chat', hint: 'Attaches the design to the chat you have open.' },
 ];
 
-/** The New dialog's type choices, in library order. */
+/** The New dialog's type choices, in library order (Whiteboard only in a build that ships it: see `newKinds`). */
 export const NEW_KINDS: ReadonlyArray<{ id: NewKind; label: string }> = [
   { id: 'canvas', label: 'Canvas' },
   { id: 'page', label: 'Page' },
+  { id: 'whiteboard', label: 'Whiteboard' },
   { id: 'any', label: 'Something else' },
 ];
+
+/** The type choices this build can make: Whiteboard only once whiteboards ship. */
+export const newKinds = (types: readonly Readonly<ArtifactTypeSpec>[] = ARTIFACT_TYPES): ReadonlyArray<{ id: NewKind; label: string }> =>
+  NEW_KINDS.filter((entry) => entry.id !== 'whiteboard' || types.some((spec) => spec.id === 'whiteboard' && spec.shipped));
+
+/** The dialog's title. */
+export const newDialogTitle = (kind: NewKind): string => (kind === 'any' ? 'Something new' : kind === 'whiteboard' ? 'New whiteboard' : 'New design');
+
+/** Whether the style preset, the design system and the folder apply: only a design takes them. */
+export const sendsDesignFields = (kind: NewKind): kind is DesignKind => kind === 'canvas' || kind === 'page';
 
 /** The sentence under the type tabs. */
 export const kindHint = (kind: NewKind): string => {
   if (kind === 'any') return 'Describe it and your agent picks the type that fits, then tells you which one it chose.';
+  if (kind === 'whiteboard') return 'A board for thinking: sticky notes, shapes, mind maps and flows. Your agent fills it in and you can edit it too.';
   return kind === 'canvas' ? 'A wall of screens at several device sizes, with comments and versions.' : 'One HTML page shown full screen, with comments and versions. Export it as a ZIP or a single file.';
 };
 
-export const startLabel = (kind: NewKind): string => (kind === 'any' ? 'Ask the agent' : kind === 'canvas' ? 'Start canvas' : 'Start page');
+export const startLabel = (kind: NewKind): string => (kind === 'any' ? 'Ask the agent' : kind === 'whiteboard' ? 'Start whiteboard' : kind === 'canvas' ? 'Start canvas' : 'Start page');
 
 /** Brief is optional (the agent asks when it is empty), so only the length can be wrong. */
 export const validateBrief = (brief: string): string | null => (brief.length > BRIEF_MAX ? `Keep the brief under ${BRIEF_MAX} characters.` : null);
@@ -44,6 +56,7 @@ export const validateBriefFor = (kind: NewKind, brief: string): string | null =>
 
 export const briefPlaceholder = (kind: NewKind): string => {
   if (kind === 'any') return 'e.g. A settings page for a budgeting app, or a design system for my site';
+  if (kind === 'whiteboard') return 'e.g. A retro board for our last sprint, or a mind map of the launch';
   return kind === 'canvas' ? 'e.g. A pricing page for a coffee subscription, laptop and phone' : 'e.g. A single-page invoice template I can print';
 };
 

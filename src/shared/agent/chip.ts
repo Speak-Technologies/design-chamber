@@ -94,7 +94,8 @@ const kindLine = (context: AgentContext): string => {
   }
   const meaning = 'A page is one index.html shown full screen, like a browser tab.';
   if (!context.pending) return `${meaning} If the user now wants several screens, suggest a new canvas with /design; this design stays a page.`;
-  return `${meaning} If the user wants several screens, a canvas fits better: ask, and if they agree set "kind": "canvas" in design.json before you write any screen. A brainstorm, retro, journey or architecture board is a plan, not screens: keep it on a page.`;
+  const workshop = ARTIFACT_TYPES.some((spec) => spec.id === 'whiteboard' && spec.shipped) ? 'it is a whiteboard, so offer one' : 'keep it on a page';
+  return `${meaning} If the user wants several screens, a canvas fits better: ask, and if they agree set "kind": "canvas" in design.json before you write any screen. A brainstorm, retro, journey or architecture board is a plan, not screens: ${workshop}.`;
 };
 
 /** Playbook B.7: a brief that fits another type is offered that type in one line, before any file is written. */

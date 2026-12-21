@@ -21,6 +21,7 @@ import { ensureRenderService } from './render-cache.ts';
 import { ensureLauncherService } from './check/launcher.ts';
 import { ensureChecksService } from './check/service.ts';
 import { registerArtifactsRoutes } from './routes/artifacts.ts';
+import { registerBoardTemplatesRoutes } from './routes/board-templates.ts';
 import { registerCaptureRoutes } from './routes/capture.ts';
 import { registerChangesRoutes } from './routes/changes.ts';
 import { registerChecksRoutes } from './routes/checks.ts';
@@ -60,6 +61,9 @@ import { registerThumbnailsRoutes } from './routes/thumbnails.ts';
 import { registerUploadsRoutes } from './routes/uploads.ts';
 import { registerVersionsRoutes } from './routes/versions.ts';
 import { registerViewRoutes, viewFilePath } from './routes/view.ts';
+import { registerWhiteboardImportsRoutes } from './routes/whiteboard-imports.ts';
+import { registerWhiteboardMediaRoutes } from './routes/whiteboard-media.ts';
+import { registerWhiteboardsRoutes } from './routes/whiteboards.ts';
 import { writeRuntimeRecord } from './runtime-record.ts';
 import { createSelfWrites } from './self-writes.ts';
 import { createSessionMarks } from './session-marks.ts';
@@ -342,6 +346,12 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   // Phase 4: library and canvas (documentation/specs/phase-4-library-and-canvas-technical.md §E). `POST /artifacts`
   // is a T0 stub until WP-L1; the layout and system stubs register with their lanes (versions, systems).
   registerArtifactsRoutes(router, ctx);
+  // Phase 4: whiteboard (documentation/specs/phase-4-whiteboard-technical.md §5). W-T0 stubs answer "Not built yet."
+  // behind the bearer check and the whiteboard guard until W1, W2, W6 and W8 build them.
+  registerWhiteboardsRoutes(router, ctx);
+  registerWhiteboardMediaRoutes(router, ctx);
+  registerBoardTemplatesRoutes(router, ctx);
+  registerWhiteboardImportsRoutes(router, ctx);
 
   let disposed = false;
   return {

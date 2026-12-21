@@ -10,6 +10,7 @@ import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 
+import { ARTIFACT_TYPES } from '../src/shared/artifact-types.ts';
 import { parseSystemQuestions } from '../src/shared/agent/system-questions.ts';
 import { SYSTEM_REFERENCE_DOCS, SYSTEM_REFERENCE_FOLDER, SYSTEM_SKILL_NAME } from '../src/shared/agent/system-skill-doc.ts';
 import { SYSTEM_REFERENCE_DOC_MAX, SYSTEM_REFERENCE_TOTAL_MAX, SYSTEM_SKILL_TEXT_MAX } from '../src/shared/limits.ts';
@@ -149,7 +150,10 @@ test('the real build ships both skills, disjoint from the commands, and bakes th
     assert.ok(!commands.includes(name), `the skill ${name} would hide a command`);
   }
   // Step (10d): the examples sit beside the skill, never inside its text, and the reference doc is built.
-  assert.deepEqual((await readdir(path.join(REPO, 'dist', 'skills', 'design-chamber', 'examples'))).sort(), (await readdir(path.join(REPO, 'rules', 'examples'))).sort());
+  // An example of a type this build does not ship (the whiteboard's) is checked but not copied.
+  const unshipped = ARTIFACT_TYPES.filter((spec) => !spec.shipped).map((spec) => spec.id);
+  const expected = (await readdir(path.join(REPO, 'rules', 'examples'))).filter((name) => !unshipped.some((id) => name.startsWith(`${id}-`))).sort();
+  assert.deepEqual((await readdir(path.join(REPO, 'dist', 'skills', 'design-chamber', 'examples'))).sort(), expected);
   assert.ok((await readdir(path.join(REPO, 'dist', 'skills', 'design-chamber', SKILL_REFERENCE_FOLDER))).includes('ways-out.md'));
   const builder = await readFile(path.join(REPO, 'dist', 'skills', SYSTEM_SKILL_NAME, 'SKILL.md'), 'utf8');
   assert.ok(builder.length <= SYSTEM_SKILL_TEXT_MAX, `${builder.length}`);

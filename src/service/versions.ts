@@ -18,7 +18,7 @@
 // designs and system ids for systems; index safety, caps, GC and restore are shared, not copied.
 
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -55,9 +55,9 @@ import type { ChangeHub, DesignStore, Logger, ServiceContext } from './context.t
 import { RefBlocked, type FileSource } from './bundle.ts';
 import { designFileClass, type DesignFileClass } from '../shared/design-files.ts';
 import { ensureArtifactStore, type ArtifactStore, type KnownItem } from './artifacts/store.ts';
-import { atomicTempPath, foldsCase, resolveInside } from './paths.ts';
+import { atomicTempPath, foldsCase, readChamberText, resolveInside } from './paths.ts';
+import { DESIGN_FILE_READ_MAX_BYTES } from './root.ts';
 import {
-  CHAMBER_DIR,
   DAMAGED_KEEP_MAX,
   DAMAGED_KEEP_MS,
   damagedFileName,
@@ -78,8 +78,6 @@ import {
 } from './versions-index.ts';
 
 export { isTracked, VERSIONS_DIR };
-
-const STATE_FILE = path.join(CHAMBER_DIR, 'state.json');
 
 const sha256 = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex');
 
@@ -252,20 +250,86 @@ const userEditRefusal = (error: SnapshotRefusedError, staleMessage: string, copy
 const errorCode = (error: unknown): string | undefined => (error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined);
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** The contained `.versions` folder: a `.versions` link that leaves the design is refused (`bad-path`). */
-const versionsDirOf = (designDir: string): Promise<string> => resolveInside(designDir, [VERSIONS_DIR]);
+/**
+ * The contained `.versions` folder: a `.versions` link that leaves the design is refused (`bad-path`), and so is one
+ * that stays inside it (to the design's own `assets/`, say) or a `.versions` that is not a folder, so no index or
+ * object is ever written over a file the agent made.
+ */
+const versionsDirOf = async (designDir: string): Promise<string> => {
+  // lstat first: a `.versions` link that loops would make the realpath below fail with ELOOP instead of the sentence.
+  await assertRealFolder(path.join(designDir, VERSIONS_DIR));
+  return resolveInside(designDir, [VERSIONS_DIR]);
+};
 
-const objectPath = (versionsDir: string, hash: string): string => path.join(versionsDir, 'objects', hash.slice(0, 2), hash);
+/** Every refusal under `.versions` (the folder, `objects`, a bucket, an object, index.json): one plain sentence. */
+export const VERSIONS_NOT_A_FOLDER_MESSAGE = "This folder's .versions is not a normal folder, so Design Chamber can't keep versions there. Ask the agent to remove it.";
+const versionsRefused = (): ApiError => new ApiError('bad-path', VERSIONS_NOT_A_FOLDER_MESSAGE);
+
+/** lstat, null when the entry is missing; a step that is a file or a looping link (ENOTDIR, ELOOP) is the `.versions` refusal. */
+const lstatOrNull = async (target: string): Promise<Awaited<ReturnType<typeof lstat>> | null> => {
+  try {
+    return await lstat(target);
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === 'ENOENT') return null;
+    if (code === 'ENOTDIR' || code === 'ELOOP') throw versionsRefused();
+    throw error;
+  }
+};
+
+/** True when `folder` is there as a real folder, false when it is missing; a link (a junction) or a file there is refused. */
+const assertRealFolder = async (folder: string): Promise<boolean> => {
+  const info = await lstatOrNull(folder);
+  if (info === null) return false;
+  if (info.isSymbolicLink() || !info.isDirectory()) throw versionsRefused();
+  return true;
+};
+
+/** `folder` made when missing (never recursively: a removed design is never made again), then checked as a real folder. */
+const ensureRealFolder = async (folder: string): Promise<void> => {
+  if (await assertRealFolder(folder)) return;
+  await mkdir(folder).catch((error: unknown) => {
+    if (errorCode(error) !== 'EEXIST') throw error;
+  });
+  if (!(await assertRealFolder(folder))) throw versionsRefused();
+};
+
+/**
+ * A stored object's path when `objects/`, its bucket and the object are all real (folders and a plain file): never
+ * read through a link the agent planted below `.versions` (outside the root, another item's objects, the item's own
+ * assets). Null when it is missing; the refusal when any step is a link or not what it should be.
+ */
+const objectFile = async (versionsDir: string, hash: string): Promise<string | null> => {
+  const objects = path.join(versionsDir, 'objects');
+  const bucket = path.join(objects, hash.slice(0, 2));
+  if (!(await assertRealFolder(objects)) || !(await assertRealFolder(bucket))) return null;
+  const file = path.join(bucket, hash);
+  const info = await lstatOrNull(file);
+  if (info === null) return null;
+  if (!info.isFile()) throw versionsRefused();
+  return file;
+};
+
+const DAMAGED_VERSION_MESSAGE = 'This version is damaged (a stored file is gone) and cannot be restored.';
+
+/** A stored object's bytes for a restore: a missing one is the damaged sentence, a linked one the `.versions` sentence. */
+const readObject = async (versionsDir: string, hash: string): Promise<Buffer> => {
+  const file = await objectFile(versionsDir, hash);
+  if (file === null) throw new ApiError('invalid', DAMAGED_VERSION_MESSAGE);
+  return readFile(file);
+};
 
 type CappedRead = { kind: 'missing' } | { kind: 'oversize' } | { kind: 'bytes'; bytes: Buffer };
 
 /** Reads a small regular file. ENOENT is `missing`; every other failure (EBUSY, EISDIR, EIO…) throws. */
 const readCapped = async (file: string): Promise<CappedRead> => {
-  const info = await stat(file).catch((error: unknown) => {
+  const info = await lstat(file).catch((error: unknown) => {
     if (errorCode(error) === 'ENOENT') return null;
     throw error;
   });
   if (info === null) return { kind: 'missing' };
+  // A link (to another item's index.json, say) is never read: the `.versions` sentence, never a guess at its bytes.
+  if (info.isSymbolicLink()) throw versionsRefused();
   if (!info.isFile()) throw new Error(`${path.basename(file)} is not a regular file`);
   if (info.size > INDEX_READ_MAX_BYTES) return { kind: 'oversize' };
   try {
@@ -290,15 +354,24 @@ const emptyIndex = (next = 1): VersionIndex => ({ version: 1, next, versions: []
 
 const listObjectHashes = async (versionsDir: string): Promise<string[]> => {
   const hashes: string[] = [];
-  const buckets = await readdir(path.join(versionsDir, 'objects'), { withFileTypes: true }).catch((error: unknown) => {
+  const objects = path.join(versionsDir, 'objects');
+  // Only real folders are walked: `objects` or a bucket that is a link (or a file) lists nothing.
+  if (!(await isRealFolder(objects))) return hashes;
+  const buckets = await readdir(objects, { withFileTypes: true }).catch((error: unknown) => {
     if (errorCode(error) === 'ENOENT') return [];
     throw error;
   });
   for (const bucket of buckets) {
-    if (!bucket.isDirectory()) continue;
-    for (const name of await readdir(path.join(versionsDir, 'objects', bucket.name))) if (SHA256_PATTERN.test(name)) hashes.push(name);
+    if (!bucket.isDirectory() || !(await isRealFolder(path.join(objects, bucket.name)))) continue;
+    for (const name of await readdir(path.join(objects, bucket.name))) if (SHA256_PATTERN.test(name)) hashes.push(name);
   }
   return hashes;
+};
+
+/** A real folder (no link, no junction, no file), checked with lstat; never throws. */
+const isRealFolder = async (folder: string): Promise<boolean> => {
+  const info = await lstat(folder).catch(() => null);
+  return info !== null && info.isDirectory() && !info.isSymbolicLink();
 };
 
 const listDamaged = async (versionsDir: string): Promise<LoadedIndex['damaged']> => {
@@ -323,6 +396,8 @@ const loadIndex = async (designDir: string, env: Env): Promise<LoadedIndex> => {
   const { log } = env;
   const versionsDir = await versionsDirOf(designDir);
   const fail = (error: unknown): never => {
+    // A link below `.versions` answers its own sentence; anything else is a read failure.
+    if (error instanceof ApiError) throw error;
     log.warn('versions.read-failed', { design: designDir, error: messageOf(error) });
     throw new ApiError('internal', env.copy.readFailed);
   };
@@ -415,7 +490,7 @@ const setAsideDamaged = async (versionsDir: string, loaded: LoadedIndex, env: En
 const commitIndex = async (designDir: string, loaded: LoadedIndex, index: VersionIndex, env: Env): Promise<void> => {
   if (loaded.health === 'unsupported') throw new ApiError('invalid', env.copy.unsupported);
   const versionsDir = await versionsDirOf(designDir);
-  await mkdir(versionsDir, { recursive: true });
+  await ensureRealFolder(versionsDir);
   await setAsideDamaged(versionsDir, loaded, env);
   const bytes = serializeJson(index as unknown as JsonObject); // Safe: VersionIndex is plain JSON.
   await writeAtomic(path.join(versionsDir, INDEX_NAME), bytes);
@@ -423,10 +498,14 @@ const commitIndex = async (designDir: string, loaded: LoadedIndex, index: Versio
 };
 
 const putObject = async (versionsDir: string, hash: string, bytes: Buffer): Promise<void> => {
-  const target = objectPath(versionsDir, hash);
-  const existing = await stat(target).catch(() => null);
-  if (existing?.isFile()) return; // content-addressed and immutable
-  await mkdir(path.dirname(target), { recursive: true });
+  // Every folder on the way is made here when missing and must be real: a link at `.versions`, `objects` or the
+  // bucket (outside the root, another item's objects, the item's own assets) is refused before anything is written.
+  const bucket = path.join(versionsDir, 'objects', hash.slice(0, 2));
+  for (const folder of [versionsDir, path.dirname(bucket), bucket]) await ensureRealFolder(folder);
+  const target = path.join(bucket, hash);
+  const existing = await lstatOrNull(target);
+  if (existing?.isFile() === true) return; // content-addressed and immutable
+  if (existing !== null) throw versionsRefused(); // a link or a folder in the object's place
   await writeAtomic(target, bytes);
 };
 
@@ -472,18 +551,27 @@ const collectGarbage = async (designDir: string, versionsDir: string, index: Ver
   }
 
   const objectsDir = path.join(versionsDir, 'objects');
+  // Only real folders are emptied: `objects` or a bucket that is a link (to another item's objects, outside the root)
+  // is skipped, so nothing there is ever deleted. Checked again right before each bucket is walked.
+  if (!(await isRealFolder(objectsDir))) {
+    log.warn('versions.gc-skipped', { design: designDir, file: '.versions/objects', error: 'not a real folder' });
+    return;
+  }
   const buckets = await readdir(objectsDir, { withFileTypes: true }).catch(() => []);
   for (const bucket of buckets) {
     if (!bucket.isDirectory() || !/^[0-9a-f]{2}$/.test(bucket.name)) continue;
     const bucketDir = path.join(objectsDir, bucket.name);
+    if (!(await isRealFolder(objectsDir)) || !(await isRealFolder(bucketDir))) continue;
     const names = await readdir(bucketDir).catch(() => []);
     for (const name of names) {
       if (!SHA256_PATTERN.test(name)) continue; // never delete a file we cannot identify
       if (protectedHashes.has(name)) continue;
+      // unlink removes a link itself, never what it points at.
       await unlink(path.join(bucketDir, name)).catch((error: unknown) => log.warn('versions.gc-failed', { object: name, error: messageOf(error) }));
     }
+    // rmdir removes only an empty real folder (a link there fails and is left).
     const left = await readdir(bucketDir).catch(() => []);
-    if (left.length === 0) await rm(bucketDir, { recursive: true, force: true });
+    if (left.length === 0) await rmdir(bucketDir).catch(() => undefined);
   }
 };
 
@@ -506,7 +594,8 @@ export const createVersionFileSource = (designDir: string, files: Record<string,
     validateRel(rel);
     const hash = files[rel];
     if (hash === undefined || !SHA256_PATTERN.test(hash)) return null;
-    const bytes = await readFile(objectPath(await versionsDirOf(designDir), hash)).catch(() => null);
+    const file = await objectFile(await versionsDirOf(designDir), hash).catch(() => null);
+    const bytes = file === null ? null : await readFile(file).catch(() => null);
     if (bytes === null) return null;
     return { bytes, size: bytes.length, mtimeMs: 0 };
   },
@@ -514,7 +603,8 @@ export const createVersionFileSource = (designDir: string, files: Record<string,
     validateRel(rel);
     const hash = files[rel];
     if (hash === undefined || !SHA256_PATTERN.test(hash)) return null;
-    const info = await stat(objectPath(await versionsDirOf(designDir), hash)).catch(() => null);
+    const file = await objectFile(await versionsDirOf(designDir), hash).catch(() => null);
+    const info = file === null ? null : await stat(file).catch(() => null);
     return info === null ? null : { size: info.size, mtimeMs: info.mtimeMs };
   },
 });
@@ -779,7 +869,8 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
   };
 
   const readState = async (designDir: string): Promise<ReturnType<typeof normalizeServiceState>> => {
-    const text = await readFile(path.join(designDir, STATE_FILE), 'utf8').catch(() => null);
+    // Only a plain state.json in a real `.chamber`: a link there (outside the root, another design) reads as none.
+    const text = await readChamberText(designDir, 'state.json', DESIGN_FILE_READ_MAX_BYTES);
     if (text === null) return null;
     const parsed: unknown = parseJsonObject(text);
     return parsed === null ? null : normalizeServiceState(parsed);
@@ -886,9 +977,9 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     const restoring = Object.entries(wanted.files).filter(([rel]) => isRestorable(rel, caseFolds));
 
     // Every object must exist before anything is written.
+    // Never through a link below `.versions`: a linked object or bucket is the `.versions` sentence.
     for (const [, hash] of restoring) {
-      const info = await stat(objectPath(versionsDir, hash)).catch(() => null);
-      if (!info?.isFile()) throw new ApiError('invalid', 'This version is damaged (a stored file is gone) and cannot be restored.');
+      if ((await objectFile(versionsDir, hash)) === null) throw new ApiError('invalid', DAMAGED_VERSION_MESSAGE);
     }
 
     // Prepare design.json in memory, before the restore point and every write, so a refusal
@@ -901,7 +992,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
       const stateOnDisk = (await readState(designDir)) !== null;
       const designHash = wanted.files[DESIGN_JSON_FILE];
       if (designHash !== undefined) {
-        const stored = await readFile(objectPath(versionsDir, designHash));
+        const stored = await readObject(versionsDir, designHash);
         const parsed = parseJsonObject(stored.toString('utf8'));
         if (parsed !== null) {
           // Keep the CURRENT service-owned fields and comments (§6.4: restore never touches
@@ -930,7 +1021,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     }
 
     for (const [rel, hash] of restoring) {
-      const bytes = rel === DESIGN_JSON_FILE && designBytes !== null ? designBytes : await readFile(objectPath(versionsDir, hash));
+      const bytes = rel === DESIGN_JSON_FILE && designBytes !== null ? designBytes : await readObject(versionsDir, hash);
       const destination = await resolveInside(designDir, rel.split('/'));
       await mkdir(path.dirname(destination), { recursive: true });
       await writeAtomic(destination, bytes);

@@ -56,6 +56,11 @@ Pure rules (what's editable and why not, what Enter sends, the sentences, placem
 ## What the agent is told
 Each hand edit adds one short structured entry to the design's hand-edit record (`.chamber/edits.json`). The next message the user sends about the design starts with a summary of those entries, so the agent re-reads the files before changing them; after it is sent, the entries are cleared. An undone edit that was not sent yet is simply removed; one that was already sent adds "Undid: …". The record holds only short quotes (80 characters at most) and fixed fields, never free text, so nothing written into the design folder can slip extra instructions into the user's message.
 
+## Comments on a whiteboard
+Pins on a page or canvas hang on an element; on a whiteboard they hang on an item (its page and id). Both go through
+the same comment routes and the same Send. A board's comments are kept in `.chamber/artifact-state.json`; the rules are
+in "Asking and commenting" in `documentation/features/whiteboard.md`.
+
 ## Failures the user can see
 Every refusal is one plain sentence: the design left the Designs folder, the file changed, the file is too large, not plain UTF-8, a link, another program is holding it ("Close it and try again"), the disk refused (the usual folder error sentences), or the version could not be saved first. Nothing is half-written: every file is replaced in one step.
 

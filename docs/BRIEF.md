@@ -206,10 +206,10 @@ claude code's artifacts as possible, so let's go above and beyond".
   one first), open comments included as notes, references left out.
 - Present mode works on the full-screen page, the rail and the phone, and comment pins stay visible while presenting.
 
-## Owner decisions (2026-12-19, Phase 4 and Phase 5)
+## Owner decisions (2026-12-19, Phase 4, Phase 5 and Phase 5.5)
 Specs: `documentation/specs/phase-4-library-and-canvas.md`, `phase-4-data.md`, `phase-4-whiteboard.md`, the
 design systems audit `phase-4-design-systems-audit.md`, the owner's research
-`phase-4-claude-native-notes.md`, and for Phase 5 `phase-5-sharing-research.md`. Phase 3 is built first; Phase 4 is
+`phase-4-claude-native-notes.md`, and for Phase 5.5 `phase-5-5-sharing-research.md`. Phase 3 is built first; Phase 4 is
 built in slices after it. The bar is the same: as close to Claude's native artifacts as possible, then above and beyond.
 - Phase 4 adds artifact types: Design (a free-moving infinite canvas), Design systems (gaps closed), Data and
   Whiteboard. Docs, Slides and Sheets are not in scope.
@@ -242,8 +242,10 @@ built in slices after it. The bar is the same: as close to Claude's native artif
   checked, not assumed).
 - Shapes, tables and pencil on the design canvas are not in Phase 4 (link cards are). They are in Phase 5, reusing the
   Whiteboard's drawing tools (owner, 2026-12-20).
-- Phase 5: all live sharing and collaboration, plus shapes, tables and pencil on the design canvas. Research on a shared Google Drive folder is in
-  `phase-5-sharing-research.md`; its owner questions are asked when Phase 5 starts.
+- Phase 5: shapes, tables and pencil on the design canvas only.
+- Phase 5.5 (owner, 2026-12-20): all live sharing and collaboration, split out of Phase 5 into its own phase. Research
+  only so far, nothing is built. Research on a shared Google Drive folder is in `phase-5-5-sharing-research.md`; its
+  owner questions are asked when Phase 5.5 starts.
 
 ## Process
 - Public GitHub repo, MIT, default branch `master` with branch protection (PR + 1 approval + CI; owner-only bypass). (Updated 2026-10-27; was local-only.)

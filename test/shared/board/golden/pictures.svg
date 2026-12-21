@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="684" height="154" viewBox="-2 -2 684 154">
+<style>text{white-space:pre;font-kerning:none;font-variant-ligatures:none;font-feature-settings:&quot;kern&quot; 0,&quot;liga&quot; 0,&quot;calt&quot; 0;font-synthesis:none}</style>
+<g data-id="p1">
+<g transform="matrix(-1 0 0 1 200 0)">
+<svg x="0" y="0" width="200" height="150" viewBox="0.25 0 0.5 1" preserveAspectRatio="none" overflow="hidden">
+<image x="0" y="0" width="1" height="1" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="/>
+</svg>
+</g>
+</g>
+<g data-id="p2">
+<rect x="220" y="0" width="200" height="150" fill="#d9d9d9" stroke="#8c8c8c" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 4"/>
+<path d="M220 0L420 150M420 0L220 150" fill="none" stroke="#8c8c8c" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g data-id="v1">
+<svg x="440" y="0" width="240" height="135" viewBox="0 0 1 1" preserveAspectRatio="none" overflow="hidden">
+<image x="0" y="0" width="1" height="1" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="/>
+</svg>
+<path d="M550.28 55.35L574.58 67.5L550.28 79.65Z" fill="#8c8c8c"/>
+</g>
+</svg>

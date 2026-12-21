@@ -38,9 +38,10 @@ import { cliSystemStore } from './check/system-run.ts';
 import { parseEditsFile } from './edits/file.ts';
 import { isPlainTarget, resolveInside, samePath } from './paths.ts';
 import { classifyDir, DESIGN_FILE_READ_MAX_BYTES, isDesignFolder, isRealFolder, readPlainBounded, type PlainRead } from './root.ts';
-import { CONFLICT_ITEM_MESSAGE, createArtifactRegistry, PRODUCTION_ADAPTERS, type ArtifactRegistry } from './artifacts/registry.ts';
+import { CONFLICT_ITEM_MESSAGE, createArtifactRegistry, productionAdapters, type ArtifactRegistry } from './artifacts/registry.ts';
 import { readArtifactState } from './artifacts/store.ts';
 import type { ArtifactFacts, UnknownReason } from '../shared/artifact-types.ts';
+import { formatBoardSection, readBoardSection, type BoardReadSection } from './whiteboard/board-read.ts';
 import { listReferenceViews } from './references/store.ts';
 import { readCopyRecord } from './store.ts';
 
@@ -115,6 +116,8 @@ export type ItemReadAnswer = {
   projectDirectory?: string | null;
   openComments?: number;
   facts?: ArtifactFacts;
+  /** A whiteboard only (whiteboard AD-21): its board pages, sections, pinned style, open comments and last check. */
+  board?: BoardReadSection;
 };
 
 /** The item at `slug` when it is a new-type folder (known or not), else null. Read only, bounded, no link followed. */
@@ -143,9 +146,12 @@ const readItemAt = async (root: RootFolder, slug: string, registry: ArtifactRegi
     projectDirectory: state?.projectDirectory ?? null,
     openComments: state?.comments.filter((comment) => comment.status === 'open').length ?? 0,
   };
-  if (adapter === undefined || state === null) return base;
+  if (adapter === undefined) return base;
+  // A board the agent has just made has no state yet; its outline is still worth reading.
+  const board = folder.type === 'whiteboard' ? { board: await readBoardSection(dir, state?.comments ?? []) } : {};
+  if (state === null) return { ...base, ...board };
   const facts = await adapter.summarize(dir, state, AbortSignal.timeout(READ_STATIC_BUDGET_MS)).catch(() => null);
-  return facts === null ? base : { ...base, facts };
+  return { ...base, ...(facts === null ? {} : { facts }), ...board };
 };
 
 type DesignRead = { design: DesignJson; state: ServiceState; readable: boolean };
@@ -433,7 +439,7 @@ const lastCheckOf = async (folder: DesignFolder, design: DesignJson): Promise<Re
 export const readOneItem = async (input: ReadInput): Promise<ItemReadAnswer | null> => {
   const root = await openRoot(input.root);
   if (!SLUG_PATTERN.test(input.slug)) return null;
-  return readItemAt(root, input.slug, input.registry ?? createArtifactRegistry(undefined, PRODUCTION_ADAPTERS));
+  return readItemAt(root, input.slug, input.registry ?? createArtifactRegistry(undefined, productionAdapters()));
 };
 
 /** `dc read` text for an item that is not a page or canvas. */
@@ -455,6 +461,7 @@ export const formatItemText = (item: ItemReadAnswer, typeName: string | null): s
   if (item.openComments !== undefined) lines.push(`Open pins: ${item.openComments}`);
   for (const count of item.facts?.counts ?? []) lines.push(`${count.label}: ${count.n}`);
   for (const warning of item.facts?.warnings ?? []) lines.push(`Warning: ${warning.message}`);
+  if (item.board !== undefined) lines.push(...formatBoardSection(item.board, item.slug));
   return `${lines.join('\n')}\n`;
 };
 

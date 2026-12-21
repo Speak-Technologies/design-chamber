@@ -48,7 +48,7 @@ export const LOOK_TOOL_INPUT = {
       type: 'array',
       items: { type: 'string' },
       description:
-        'Up to 4 targets. A page: page or open. A canvas: a screen id, row:<name>, flow:<name>, wall (the default) or open. A design system: foundations, components, patterns, brand, <area>/<entry id> or screen:<id>',
+        'Up to 4 targets. A page: page or open. A canvas: a screen id, row:<name>, flow:<name>, wall (the default) or open. A design system: foundations, components, patterns, brand, <area>/<entry id> or screen:<id>. A whiteboard: page:<id>, section:<id>, item:<id>, items:<id>,<id>, region:<page id>:<x>,<y>,<w>,<h> (the first board page by default)',
     },
     size: { type: 'string', description: 'One viewport id from design.json, such as phone' },
     width: { type: ['number', 'string'], description: 'A page or screen: a width from 320 to 1920 that replaces the viewport width. A design system: wide or narrow' },

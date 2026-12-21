@@ -102,7 +102,9 @@ describe('chip core text', () => {
     const page = buildChipText(baseContext({ kind: 'page' }), 'new');
     assert.ok(page.includes('A page is one index.html shown full screen, like a browser tab.'));
     assert.ok(page.includes('If the user wants several screens, a canvas fits better'));
-    assert.ok(page.includes('A brainstorm, retro, journey or architecture board is a plan, not screens: keep it on a page.'));
+    // Whiteboards ship in this build: a workshop board is offered as one, never kept on a page.
+    assert.ok(page.includes('A brainstorm, retro, journey or architecture board is a plan, not screens: it is a whiteboard, so offer one.'));
+    assert.ok(!page.includes('keep it on a page'));
     assert.ok(!page.includes('board-like'));
     assert.ok(page.includes(hint));
 

@@ -152,8 +152,12 @@ export type DesignStore = {
 
 // ---- WP1: change hub (§9.4) ----
 
-/** What a module hands the hub; the hub adds `seq`. */
-export type ChangeEmit = { slug: string | null; kind: ChangeKind; files?: string[]; origin?: 'user'; system?: string; systemChange?: SystemChangeKind };
+/**
+ * What a module hands the hub; the hub adds `seq`. `writer` and `sha` travel on a board patch's `files` event
+ * (whiteboard AD-7, AD-9): the surface that wrote board.json and the sha256 it wrote. The hub keeps them only when they
+ * match `BOARD_WRITER_ID_PATTERN` and `SHA256_PATTERN`.
+ */
+export type ChangeEmit = { slug: string | null; kind: ChangeKind; files?: string[]; origin?: 'user'; writer?: string; sha?: string; system?: string; systemChange?: SystemChangeKind };
 
 export type ChangeHub = {
   /** Same as `ServiceContext.epoch`. */

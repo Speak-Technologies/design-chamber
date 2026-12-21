@@ -1,0 +1,88 @@
+# Third-party material
+
+Design Chamber is MIT licensed (see `LICENSE`). This file lists what it ships that other people made, under which
+licence, and where it came from. Each entry was checked against its upstream source on the date given.
+
+## Whiteboard fonts
+
+The whiteboard draws text with four bundled font families, so a board looks the same in the editor, in the
+pictures `dc check` takes and in exports, offline. All four are under the **SIL Open Font License 1.1**. Each
+family's licence text sits next to its font files in `src/shared/board/fonts/files/<folder>/OFL.txt`, and the
+build copies both into `dist/panel/fonts/<folder>/`.
+
+| Board font | Family | Version | Licence | Copyright | Upstream | Checked |
+|---|---|---|---|---|---|---|
+| sans | Inter | 4.1 (fonts say 4.001) | SIL OFL 1.1 | Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter) | https://github.com/rsms/inter | 2026-12-20 |
+| serif | Source Serif 4 | 4.005R (fonts say 4.005) | SIL OFL 1.1, Reserved Font Name "Source" | Copyright 2014 - 2023 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. All Rights Reserved. Source is a trademark of Adobe in the United States and/or other countries. | https://github.com/adobe-fonts/source-serif | 2026-12-20 |
+| mono | JetBrains Mono | 2.304 | SIL OFL 1.1 | Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) | https://github.com/JetBrains/JetBrainsMono | 2026-12-20 |
+| hand | Shantell Sans | 1.011 | SIL OFL 1.1 | Copyright 2022 The Shantell Sans Project Authors (https://github.com/arrowtype/shantell-sans) | https://github.com/arrowtype/shantell-sans | 2026-12-20 |
+
+Each face ships in four styles: regular, bold, italic and bold italic (16 files, 748,100 bytes in all).
+
+### Where each file came from
+
+**Inter** (folder `inter/`)
+- Licence: `LICENSE.txt` from https://raw.githubusercontent.com/rsms/inter/master/LICENSE.txt, identical to the
+  `LICENSE.txt` inside the release archive.
+- Fonts: `web/Inter-Regular.woff2`, `Inter-Bold.woff2`, `Inter-Italic.woff2`, `Inter-BoldItalic.woff2` from the
+  release archive `Inter-4.1.zip` (https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip, SHA-256
+  `9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e`).
+- Changed: subset (see "How the subsets were made").
+
+**Source Serif 4** (folder `source-serif-4/`)
+- Licence: `LICENSE.md` from https://raw.githubusercontent.com/adobe-fonts/source-serif/release/LICENSE.md, saved as
+  `OFL.txt`. Its text matches the `LICENSE.md` in the release's desktop archive apart from one trailing space.
+- Fonts: `TTF/SourceSerif4-Regular.ttf.woff2`, `-Bold`, `-It` and `-BoldIt` from the release archive
+  `source-serif-4.005_WOFF2.zip` (https://github.com/adobe-fonts/source-serif/releases/download/4.005R/source-serif-4.005_WOFF2.zip,
+  SHA-256 `af10e80dcd2296748b04cb9917db9f7ba0ae65101165fd2f0c16b9812d9abd28`), saved as `SourceSerif4-Regular.woff2`,
+  `-Bold`, `-Italic` and `-BoldItalic`.
+- **Not changed.** The font data is byte for byte Adobe's. The licence reserves the name "Source", and a subset is a
+  Modified Version that could not keep it, so the files ship whole rather than renamed. Only the file names differ.
+
+**JetBrains Mono** (folder `jetbrains-mono/`)
+- Licence: `OFL.txt` from https://raw.githubusercontent.com/JetBrains/JetBrainsMono/master/OFL.txt. It differs from
+  the `OFL.txt` in the release archive only in the address of the licence FAQ.
+- Fonts: `fonts/webfonts/JetBrainsMono-Regular.woff2`, `-Bold`, `-Italic` and `-BoldItalic` from the release archive
+  `JetBrainsMono-2.304.zip` (https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip,
+  SHA-256 `6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf`).
+- Changed: subset.
+
+**Shantell Sans** (folder `shantell-sans/`)
+- Licence: `OFL.txt` from https://raw.githubusercontent.com/arrowtype/shantell-sans/main/OFL.txt, identical to
+  `2 - License.txt` inside the release archive.
+- Fonts: the "Normal" static styles `Web/Static/Shantell_Sans-Normal-Regular.woff2`, `-Normal-Bold`,
+  `-Normal-Regular_Italic` and `-Normal-Bold_Italic` from the release archive `Shantell_Sans_1.011.zip`
+  (https://github.com/arrowtype/shantell-sans/releases/download/1.011/Shantell_Sans_1.011.zip, SHA-256
+  `7562b90399eae6339f89079c917235823fca1cabda3bab624bbacaefa7abe558`), saved as `ShantellSans-Regular.woff2`,
+  `-Bold`, `-Italic` and `-BoldItalic`.
+- Changed: subset.
+
+### How the subsets were made
+
+Inter, JetBrains Mono and Shantell Sans reserve no font name, so they are cut down to what a whiteboard needs with
+fontTools 4.69.1 (`fonttools subset`, WOFF2 written with Brotli 1.2.1):
+
+- Characters kept, where the font has them: Basic Latin, Latin-1, Latin Extended-A and -B, IPA extensions and
+  spacing modifiers, combining diacritics, Greek, Latin Extended Additional, general punctuation, currency signs,
+  letterlike symbols, number forms, arrows, mathematical operators, miscellaneous technical, enclosed
+  alphanumerics, box drawing, block elements, geometric shapes, miscellaneous symbols, dingbats, miscellaneous
+  symbols and arrows, the Latin ligatures at U+FB00 to U+FB06, U+FEFF and U+FFFD.
+- Layout features kept: `ccmp`, `locl`, `mark`, `mkmk`. Kerning (`kern`), ligatures (`liga`) and contextual
+  alternates (`calt`) are dropped, so every renderer draws each character at the advance width the board's own
+  text layout uses.
+- Hinting removed. Every name table entry is kept, including the copyright notice and the licence fields.
+
+The command, per file:
+
+```
+fonttools subset <font>.woff2 --unicodes="U+0000-024F,U+0250-02FF,U+0300-036F,U+0370-03FF,U+1E00-1EFF,U+2000-206F,U+20A0-20CF,U+2100-214F,U+2150-218F,U+2190-21FF,U+2200-22FF,U+2300-23FF,U+2460-24FF,U+2500-257F,U+2580-259F,U+25A0-25FF,U+2600-26FF,U+2700-27BF,U+2B00-2BFF,U+FB00-FB06,U+FEFF,U+FFFD" \
+  --layout-features='ccmp,locl,mark,mkmk' --name-IDs='*' --name-languages='*' --name-legacy \
+  --no-hinting --notdef-outline --flavor=woff2 --output-file=<out>.woff2
+```
+
+The modified fonts stay under the SIL Open Font License 1.1, as the licence requires.
+
+### Metrics
+
+`src/shared/board/fonts/metrics.generated.ts` holds numbers read from these fonts (advance widths and vertical
+metrics) by `scripts/gen-board-metrics.mjs`. Run it again after changing any font file; a test fails until you do.

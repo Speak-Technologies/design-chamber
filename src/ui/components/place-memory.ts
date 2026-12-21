@@ -6,6 +6,7 @@
 
 import { host, store } from '../guest.ts';
 import { decideRestore, placeKey, storedPlace, type PlaceSurface } from '../model/place-model.ts';
+import { typeViewOf } from '../types/registry.ts';
 import { reportNothingOpen, reportOpen } from './view-report.ts';
 
 export type PlaceMemory = {
@@ -37,7 +38,10 @@ export const keepPlace = ({ surface, isOpen, open }: PlaceMemoryOptions): PlaceM
 
   const evaluate = (): void => {
     if (settled || !loaded) return;
-    const decision = decideRestore({ stored, designs: store.getState().designs.data?.designs ?? null, alreadyOpen: isOpen() });
+    const data = store.getState().designs.data;
+    // An item of another type counts once this build can open it (a whiteboard once it ships); the rest are dropped.
+    const items = data ? [...data.designs, ...(data.artifacts ?? []).filter((item) => item.type !== 'unknown' && typeViewOf(item.type) !== undefined)] : null;
+    const decision = decideRestore({ stored, designs: items, alreadyOpen: isOpen() });
     if (decision.action === 'wait') return;
     settle();
     if (decision.action === 'open') open(decision.slug);

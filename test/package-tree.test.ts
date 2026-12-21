@@ -2,10 +2,12 @@
 // (npm run guest-check) verifies the manifest, the pages and the service entry, but it does not
 // look at `skills` or `opencodePlugin`, so this file does. Runs after the build in `npm run check`.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+
+import { BOARD_FACES } from '../src/shared/board/fonts/faces.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const at = (relative: string): string => path.join(root, ...relative.split('/'));
@@ -78,6 +80,29 @@ test('the status and block frames load scripts and styles that were built', () =
       assert.ok(existsSync(at(`dist/${frame}/${source}`)), `dist/${frame}/index.html loads ${source}, which was not built`);
     }
   }
+});
+
+test('dist/panel/fonts holds the 16 board faces and the 4 OFL licences, and the panel CSS carries every face as a data: URL', () => {
+  const files = readdirSync(at('dist/panel/fonts'), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(at('dist/panel/fonts'), path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+    .sort();
+  const faces = files.filter((file) => file.endsWith('.woff2'));
+  const licences = files.filter((file) => file.endsWith('/OFL.txt'));
+  assert.equal(faces.length, 16, faces.join(', '));
+  assert.equal(licences.length, 4, licences.join(', '));
+  assert.deepEqual(files, [...faces, ...licences].sort(), 'nothing but faces and licences');
+  assert.deepEqual(faces, BOARD_FACES.map((face) => face.file).sort(), 'the faces are the ones faces.ts names');
+  // Each family's licence sits beside its fonts.
+  assert.deepEqual(licences, [...new Set(faces.map((face) => face.split('/')[0]))].map((family) => `${family}/OFL.txt`).sort());
+  for (const face of faces) assert.equal(readFileSync(at(`dist/panel/fonts/${face}`)).subarray(0, 4).toString('latin1'), 'wOF2', face);
+  // OpenChamber serves no font file out of a package, and its relay (the phone) refuses a frame whose CSS names a
+  // file it cannot fetch. So the panel CSS carries each face itself, as a data: URL of the very bytes copied here
+  // (for the service and the CLI), and names no font by path (test/host-files.test.ts checks every frame).
+  const css = read('dist/panel/styles.css');
+  assert.deepEqual([...css.matchAll(/url\(["']?fonts\//g)], [], 'no font is named by path');
+  const carried = [...css.matchAll(/url\("data:font\/woff2;base64,([A-Za-z0-9+/=]+)"\)/g)].map(([, bytes]) => bytes ?? '').sort();
+  assert.deepEqual(carried, faces.map((face) => readFileSync(at(`dist/panel/fonts/${face}`)).toString('base64')).sort());
 });
 
 // ---- release workflow (read, not run: the first real run is the owner's tag) ----

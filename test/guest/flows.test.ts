@@ -53,6 +53,26 @@ test('/design and /page resolve to our chip via POST /chip with the frame direct
   await assert.rejects(s.flows.resolveSlashCommand({ command: 'deploy', args: '' }), FlowError);
 });
 
+test('/board asks POST /chip for a whiteboard with the brief, the frame directory and the session, and attaches its chip', async () => {
+  const fakes = createFakeServices({ surface: 'background', directory: '/home/you/shop', session: { id: 'ses_here', title: 'Here', busy: false } });
+  fakes.host.emitReady();
+  const sent: Array<{ path: string; body: unknown }> = [];
+  const chip = { providerId: 'design-chamber', id: 'design:q4-retro', title: 'Q4 retro', url: 'https://design-chamber.invalid/design/q4-retro/1', text: 'Board text', data: { slug: 'q4-retro', kind: 'whiteboard' } };
+  const client = createServiceClient({
+    serviceRequest: async (request) => {
+      sent.push({ path: request.path, body: request.body === undefined ? undefined : JSON.parse(request.body) });
+      return { status: 200, body: JSON.stringify({ slug: 'q4-retro', chip }) };
+    },
+  });
+  const flows = createFlows({ host: fakes.guestHost, client });
+  const attached = await flows.resolveSlashCommand({ command: 'board', args: '  A retro for Q4  ' });
+  assert.deepEqual(sent, [{ path: '/chip', body: { kind: 'whiteboard', brief: 'A retro for Q4', projectDirectory: '/home/you/shop', sessionId: 'ses_here' } }]);
+  assert.deepEqual(attached, { providerId: 'design-chamber', id: 'design:q4-retro', title: 'Q4 retro', url: chip.url, text: 'Board text', data: { slug: 'q4-retro', kind: 'whiteboard' } });
+  // A service refusal reaches the host as its sentence, as /design's does.
+  const refusing = createFlows({ host: fakes.guestHost, client: createServiceClient({ serviceRequest: async () => ({ status: 409, body: JSON.stringify({ error: 'conflict', message: 'The designs folder is missing.' }) }) }) });
+  await assert.rejects(refusing.resolveSlashCommand({ command: 'board', args: '' }), (error: unknown) => error instanceof Error && !(error instanceof FlowError) && error.message === 'The designs folder is missing.');
+});
+
 test('slash command: a service error is rethrown as a plain Error with the service sentence', async () => {
   const fakes = createFakeServices();
   const client = createServiceClient({
@@ -258,6 +278,28 @@ test('send comments passes the pins\' anchor states to the prompt route (only wh
   await t.flows.sendComments(COFFEE, undefined, {});
   const plain = t.service.requests.slice(start).find((request) => request.path.endsWith('/prompt'));
   assert.deepEqual(JSON.parse(plain?.body ?? '{}'), { purpose: 'revision' });
+});
+
+test('send comments with a link (an item with no GET /designs/:slug, a whiteboard) delivers by that link and never reads the detail', async () => {
+  const s = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
+  const before = s.service.requests.length;
+  const result = await s.flows.sendComments(COFFEE, undefined, undefined, { sessionId: LINKED, projectDirectory: null });
+  assert.equal(result.outcome, 'sent');
+  assert.deepEqual(result.commentIds, ['c_hero01']);
+  assert.ok(!routes(s, before).includes(`GET /designs/${COFFEE}`), routes(s, before).join(', '));
+  assert.ok(routes(s, before).includes(`POST /designs/${COFFEE}/comments/mark-sent`));
+  assert.equal(comments(s)[0]?.status, 'sent');
+
+  // The link is the item's, not the detail's: a link naming no chat starts a new one even though the design has one.
+  const t = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
+  const fresh = await t.flows.sendComments(COFFEE, undefined, undefined, { sessionId: null, projectDirectory: null });
+  assert.equal(fresh.outcome, 'new-session');
+
+  // Without a link the detail is read, as before.
+  const u = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
+  const start = u.service.requests.length;
+  await u.flows.sendComments(COFFEE);
+  assert.ok(routes(u, start).includes(`GET /designs/${COFFEE}`));
 });
 
 test('send comments, branch 1 busy: composed + toast, still marked sent; SESSION_BUSY race also composes', async () => {
@@ -933,6 +975,7 @@ test('items: our chip opens its design; foreign chips and bad slugs are ignored;
   const s = setup({ surface: 'panel' });
   const chip = { providerId: 'design-chamber', id: `design:${COFFEE}`, title: 'Coffee', url: '', data: { slug: COFFEE, kind: 'canvas' } };
   assert.deepEqual(await s.flows.handleItem(chip), { kind: 'open-design', slug: COFFEE });
+  for (const kind of ['whiteboard', 'hologram']) assert.deepEqual(await s.flows.handleItem({ ...chip, data: { slug: COFFEE, kind } }), { kind: 'open-design', slug: COFFEE }, `kind ${kind}`);
   assert.equal(await s.flows.handleItem({ ...chip, providerId: 'linear' }), null);
   assert.equal(await s.flows.handleItem({ ...chip, data: { slug: '../etc' } }), null);
   assert.equal(await s.flows.handleItem(null), null);

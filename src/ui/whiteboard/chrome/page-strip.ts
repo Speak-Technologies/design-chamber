@@ -1,0 +1,212 @@
+// The page strip (requirement spec "Board pages"): one tab per board page along the top of the board. Pick a page,
+// add one, rename (double-click, F2 or the menu), move earlier or later (menu entries, the click alternative to
+// dragging a tab) and delete (undoable, never the last one). A `view` mount shows the tabs alone: switching a page
+// changes nothing in the file. Page titles are agent-written: they reach the DOM through `textContent` only.
+
+import { BOARD_TITLE_MAX } from '../../../shared/limits.ts';
+import { h } from '../../components/dom.ts';
+import { icon } from '../../components/icons.ts';
+import { openMenu, type MenuEntry } from '../../components/kit.ts';
+import { PAGES_FULL_SENTENCE, canAddPage, checkPageName, pageMenuState, tabLabel } from './page-model.ts';
+import type { ChromeActions, ChromeState, PageEntry } from './port.ts';
+import { effectiveMode } from './toolbar.ts';
+import { watchScrollEdges } from './scroll-edges.ts';
+
+export type PageStripHandle = { el: HTMLElement; update: (state: ChromeState) => void; dispose: () => void };
+
+/** How wide the fade at a cut edge is: `--dc-s5`, as `.dc-wb-tabs[data-more-*]` draws it. */
+const EDGE_FADE_PX = 24;
+
+export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): PageStripHandle => {
+  let state = initial;
+  let renaming: string | null = null;
+  let closeMenu: (() => void) | null = null;
+  const tablist = h('div', { class: 'dc-wb-tabs', role: 'tablist', 'aria-label': 'Board pages' });
+  const el = h('div', { class: 'dc-wb-pages' }, tablist);
+  const status = h('span', { class: 'dc-sr-only', role: 'status', 'aria-live': 'polite' });
+  el.append(status);
+
+  const editing = (): boolean => effectiveMode(state) === 'edit';
+
+  const openPageMenu = (anchor: HTMLElement, page: PageEntry): void => {
+    closeMenu?.();
+    const menu = pageMenuState(state.pages, page.id);
+    const entries: MenuEntry[] = [
+      { id: 'rename', label: 'Rename', hint: 'F2' },
+      { id: 'earlier', label: 'Move earlier', disabled: !menu.canMoveEarlier },
+      { id: 'later', label: 'Move later', disabled: !menu.canMoveLater },
+      { separator: true },
+      menu.canDelete ? { id: 'delete', label: 'Delete page', destructive: true } : { id: 'delete', label: 'Delete page', destructive: true, disabled: true, reason: menu.deleteReason ?? undefined },
+    ];
+    closeMenu = openMenu(anchor, entries, (id) => {
+      if (id === 'rename') startRename(page.id);
+      else if (id === 'earlier') actions.movePage(page.id, 'earlier');
+      else if (id === 'later') actions.movePage(page.id, 'later');
+      else if (id === 'delete') actions.deletePage(page.id);
+    });
+  };
+
+  const startRename = (id: string): void => {
+    renaming = id;
+    render();
+    const input = tablist.querySelector<HTMLInputElement>('input.dc-wb-tab-input');
+    input?.focus();
+    input?.select();
+  };
+
+  const renameField = (page: PageEntry): HTMLElement => {
+    const input = h('input', { type: 'text', class: 'oc-sdk dc-wb-tab-input', 'aria-label': 'Page name', maxlength: BOARD_TITLE_MAX, value: page.title, autocomplete: 'off', spellcheck: 'false' });
+    input.value = page.title;
+    const error = h('span', { class: 'dc-wb-tab-error', role: 'alert', hidden: true });
+    let done = false;
+    const finish = (commit: boolean): void => {
+      if (done) return;
+      if (commit) {
+        const checked = checkPageName(input.value);
+        if (!checked.ok) {
+          // Keep editing: the fix is stated next to the field.
+          error.textContent = checked.problem;
+          error.hidden = false;
+          input.setAttribute('aria-invalid', 'true');
+          input.focus();
+          return;
+        }
+        done = true;
+        renaming = null;
+        if (checked.title !== page.title) actions.renamePage(page.id, checked.title);
+      } else {
+        done = true;
+        renaming = null;
+      }
+      render();
+      tablist.querySelector<HTMLElement>(`[data-page="${CSS.escape(page.id)}"] .dc-wb-tab`)?.focus();
+    };
+    input.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        finish(true);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener('input', () => {
+      error.hidden = true;
+      input.removeAttribute('aria-invalid');
+    });
+    input.addEventListener('blur', () => {
+      // A name that is not allowed goes back to the old one on blur; the typing is only kept while the field is on screen.
+      if (!done) finish(checkPageName(input.value).ok);
+    });
+    return h('span', { class: 'dc-wb-tab-edit' }, input, error);
+  };
+
+  const tabFor = (page: PageEntry, index: number): HTMLElement => {
+    const selected = page.id === state.pageId;
+    const wrap = h('span', { class: 'dc-wb-tab-wrap', 'data-page': page.id, 'data-depth': String(Math.min(page.depth, 3)), 'data-selected': String(selected) });
+    if (renaming === page.id) {
+      wrap.append(renameField(page));
+      return wrap;
+    }
+    const label = tabLabel(page);
+    const tab = h('button', { type: 'button', class: 'oc-sdk dc-wb-tab', role: 'tab', 'aria-selected': String(selected), tabindex: selected ? '0' : '-1', 'data-index': String(index), title: label });
+    tab.append(h('span', { class: 'dc-wb-tab-text' }, label));
+    tab.addEventListener('click', () => {
+      if (!selected) actions.selectPage(page.id);
+    });
+    tab.addEventListener('dblclick', () => {
+      if (editing()) startRename(page.id);
+    });
+    tab.addEventListener('keydown', (event) => {
+      if (event.key === 'F2' && editing()) {
+        event.preventDefault();
+        startRename(page.id);
+      } else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+        if (!editing()) return;
+        event.preventDefault();
+        openPageMenu(tab, page);
+      }
+    });
+    tab.addEventListener('contextmenu', (event) => {
+      if (!editing()) return;
+      event.preventDefault();
+      openPageMenu(tab, page);
+    });
+    wrap.append(tab);
+    if (selected && editing()) {
+      const more = h('button', { type: 'button', class: 'oc-sdk dc-wb-tab-more', 'aria-label': `Page options: ${label}`, title: 'Page options', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, icon('more', 14));
+      more.addEventListener('click', () => openPageMenu(more, page));
+      wrap.append(more);
+    }
+    return wrap;
+  };
+
+  const render = (): void => {
+    const nodes = state.pages.map(tabFor);
+    if (editing()) {
+      const full = !canAddPage(state.pages);
+      const add = h('button', { type: 'button', class: 'oc-sdk dc-wb-tab-add', 'aria-label': 'Add page', title: full ? PAGES_FULL_SENTENCE : 'Add page', 'aria-disabled': full ? 'true' : null }, icon('plus', 14));
+      add.addEventListener('click', () => {
+        if (full) status.textContent = PAGES_FULL_SENTENCE;
+        else actions.addPage();
+      });
+      nodes.push(add);
+    }
+    tablist.replaceChildren(...nodes);
+    el.dataset.single = String(state.pages.length <= 1 && !editing());
+    // Keep the selected tab in sight without scrolling anything but the strip.
+    const current = tablist.querySelector<HTMLElement>('[data-selected="true"]');
+    if (current && tablist.clientWidth > 0) {
+      const left = current.offsetLeft;
+      const right = left + current.offsetWidth;
+      // Clear of the edge fades too (unless it is the first or the last thing in the strip, where no fade is drawn).
+      if (left - EDGE_FADE_PX < tablist.scrollLeft) tablist.scrollLeft = Math.max(0, left - EDGE_FADE_PX);
+      else if (right + EDGE_FADE_PX > tablist.scrollLeft + tablist.clientWidth) tablist.scrollLeft = right + EDGE_FADE_PX - tablist.clientWidth;
+    }
+    markEdges();
+  };
+
+  /** A tab cut by an edge fades out there, so the strip reads as one that scrolls (not as a clipped label). */
+  const markEdges = watchScrollEdges(tablist, 'x');
+
+  tablist.addEventListener('keydown', (event) => {
+    if (event.target instanceof HTMLInputElement) return;
+    const tabs = [...tablist.querySelectorAll<HTMLButtonElement>('button.dc-wb-tab')];
+    const at = tabs.indexOf(document.activeElement as HTMLButtonElement);
+    if (at < 0) return;
+    let next = -1;
+    if (event.key === 'ArrowRight') next = Math.min(tabs.length - 1, at + 1);
+    else if (event.key === 'ArrowLeft') next = Math.max(0, at - 1);
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = tabs.length - 1;
+    else if (event.key === 'Enter' || event.key === ' ') {
+      const id = state.pages[at]?.id;
+      if (id && id !== state.pageId) {
+        event.preventDefault();
+        actions.selectPage(id);
+      }
+      return;
+    }
+    if (next < 0) return;
+    event.preventDefault();
+    tabs.forEach((tab, i) => (tab.tabIndex = i === next ? 0 : -1));
+    tabs[next]?.focus();
+  });
+
+  render();
+
+  return {
+    el,
+    update: (next) => {
+      const before = signature(state);
+      state = next;
+      if (signature(next) !== before) render();
+      // The width may have changed with the rail: the fades follow.
+      else markEdges();
+    },
+    dispose: () => closeMenu?.(),
+  };
+};
+
+const signature = (state: ChromeState): string => JSON.stringify([state.pages, state.pageId, effectiveMode(state)]);

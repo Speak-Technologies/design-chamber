@@ -2,7 +2,7 @@
 
 Status: requirement spec (product-specialist, 2026-12-19), on branch `feat/phase-3`, written while Phase 3 is being
 built. It is built in slices after Phase 3 ships (owner decision, 2026-12-19). Inputs: the owner's research notes
-(`documentation/specs/phase-4-claude-native-notes.md`, section 2, "Whiteboards"; collaboration there is Phase 5), the
+(`documentation/specs/phase-4-claude-native-notes.md`, section 2, "Whiteboards"; collaboration there is Phase 5.5), the
 roadmap block V5 in the review page (`/home/sam/Documents/Designs/design-chamber-review/index.html`, Phase 4), the
 owner's screenshot of Claude's whiteboard described in the dispatch, and Claude's help page "Get started with Claude
 Whiteboards" (fetched 19 Dec 2026, see "Parity and beyond"). The library, the New menu and the type tiles are
@@ -29,7 +29,7 @@ comments, checks, thumbnails, the linked chat and the ask bar.
 | F2 | Pictures and video play in place on the board, with size limits. |
 | F3 | The architect may recommend an MIT-licensed library for the drawing engine if it saves months. |
 | F4 | Phase 3 ships first; the whiteboard is built in slices after it. |
-| F5 | Local only. Live sharing, live cursors, follow, roles and a shared timer are Phase 5. |
+| F5 | Local only. Live sharing, live cursors, follow, roles and a shared timer are Phase 5.5. |
 | F6 | Standing bar: as close to Claude's native artifacts as possible, then above and beyond. |
 
 ## What exists today (verified in code and docs)
@@ -110,8 +110,8 @@ user moved or wrote, and to add things without placing every pixel by hand.
 | W-D4 | **Section** is the one container concept. Claude's "frame #" in the shape menu makes a section with a fixed size preset (16:9, 4:3, A4, Letter, Phone). Present and export step through sections. | One term per concept; a frame and a section do the same job. | 2026-12-19 |
 | W-D5 | The board follows the OpenChamber theme for its chrome and background; content colours come from a fixed palette with a light and a dark rendering, so the same board reads right in both. Exports use the light rendering unless the user picks dark. | Native fidelity rule; repeatable exports. | 2026-12-19 |
 | W-D6 | Undo covers the user's own actions. The agent's changes are undone with the existing version restore plus Undo, offered right in the notice that announces them. | The undo stack must not mix two authors; Versions already restores. | 2026-12-19 |
-| W-D7 | Share, live cursors, follow, roles, the shared timer and `/` chat bubbles are Phase 5 (F5). The top bar's Share slot becomes **Export**. | Local only. | 2026-12-19 |
-| W-D8 | The "Me" sticker (a sticker of your own face, used for voting) waits for Phase 5; v1 has a sticker set plus initials dots. | Voting with yourself alone is of little use locally; a face photo is personal data. | 2026-12-19 |
+| W-D7 | Share, live cursors, follow, roles, the shared timer and `/` chat bubbles are Phase 5.5 (F5). The top bar's Share slot becomes **Export**. | Local only. | 2026-12-19 |
+| W-D8 | The "Me" sticker (a sticker of your own face, used for voting) waits for Phase 5.5; v1 has a sticker set plus initials dots. | Voting with yourself alone is of little use locally; a face photo is personal data. | 2026-12-19 |
 | W-D9 | Board export and present are computer-only for files (hidden on a phone, Phase 3 rule D3); Present works on the phone. | Same rule as Phase 3. | 2026-12-19 |
 
 ---
@@ -344,7 +344,7 @@ Claude's boards can hold small working apps (calculators, polls, live vote count
 Recommended scope, in two parts:
 1. **Built-in widgets** (host code, no agent HTML): **Counter** (counts stickies, dots or stickers in a chosen section
    or of a chosen colour, live as they move), **Poll** (a question with options; local votes by click), **Checklist**
-   (ticks saved in the board), **Timer** (counts down on this computer only; the shared timer is Phase 5).
+   (ticks saved in the board), **Timer** (counts down on this computer only; the shared timer is Phase 5.5).
 2. **Agent embeds** (later slice): a small HTML app the agent writes into the board folder, shown on the board in the
    **same sandboxed frame as designs** (no same-origin, offline, the page-data stand-in, no network), started only
    when the user clicks **Run** on it, stopped when off screen, at most 3 running at once. It can **read** a summary of
@@ -800,7 +800,7 @@ Anything else about Claude is marked **unverified**.
 | Arrows | Follow shapes, labels, dashed, heads or circles, right-angle, Connect to [N] | Same | Curved, more heads, searchable Connect to, quick create from handles |
 | Tables | Paste from spreadsheet, cell colours, heat map on row or column [N] | Same | CSV drop, whole-table heat map with legend, sort, safe copy |
 | Draw | Crayon, markers, brush, eraser [N] | Same, plus pen | Highlighter, pressure, shape recognition, partial erase |
-| Stickers | Stickers incl. "Me" sticker [N]; emoji button [S] | Stickers, emoji | Voting dots with initials; "Me" sticker waits for Phase 5 (W-D8) |
+| Stickers | Stickers incl. "Me" sticker [N]; emoji button [S] | Stickers, emoji | Voting dots with initials; "Me" sticker waits for Phase 5.5 (W-D8) |
 | Media | Drop, paste, upload; crop, alt text [N]; add pictures and video [H] | Same, video plays in place (F2) | Trim, poster frame, smooth at 50 photos |
 | Embeds | Small working apps that read the board [N] | Built-in widgets, then sandboxed agent embeds (question 2) | Run-on-click, read-only, stopped when unresponsive |
 | Claude's drawings | Illustrations with layers, pinned style [N] | Same | Recolour a layer, style editable in words |
@@ -815,13 +815,13 @@ Anything else about Claude is marked **unverified**.
 | History | History clock [S] (details unverified) | Versions with restore and Undo | Compare versions |
 | Export | PNG only, the whole open page [N][H] | PNG, PDF, SVG, Board ZIP | Sections, selection, scale, theme, copy to clipboard |
 | Import a board | Not possible [H] | Board ZIP | Mermaid and Markdown outline |
-| Present | Follow me, the nearest thing [N] (Phase 5) | Present a section at a time on page, rail and phone | Laser pointer, smooth moves |
+| Present | Follow me, the nearest thing [N] (Phase 5.5) | Present a section at a time on page, rail and phone | Laser pointer, smooth moves |
 | Turn into other things | Doc, deck; Send to Lucid, Miro, Zoho Vani [H] | Ask the agent ("Make a design from this section") | Connectors to other apps stay out (local) |
-| Collaboration | Live cursors, follow, `/` bubble, timer, share [N] | Phase 5 (F5) | Local timer widget |
+| Collaboration | Live cursors, follow, `/` bubble, timer, share [N] | Phase 5.5 (F5) | Local timer widget |
 | Dictation | Microphone in the chat beside the board [H] | Out of scope (the chat's own input) | none |
 
 ## Out of Scope
-- Live cursors, follow, roles, sharing, the shared timer, `/` chat bubbles, the "Me" sticker (Phase 5).
+- Live cursors, follow, roles, sharing, the shared timer, `/` chat bubbles, the "Me" sticker (Phase 5.5).
 - Send to Miro, Lucid or any other app (local only).
 - Dictation inside Design Chamber.
 - Formulas in tables; importing `.xlsx` files (paste covers it).

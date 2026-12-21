@@ -40,13 +40,37 @@ const filesIn = async (dir: string, rel = ''): Promise<string[]> => {
   return out.sort();
 };
 
-test('the three examples the skill points at are there', async () => {
-  assert.deepEqual(await exampleNames(), ['canvas-flow', 'deck', 'page-landing']);
+test('the examples the skill points at are there', async () => {
+  assert.deepEqual(await exampleNames(), ['canvas-flow', 'deck', 'page-landing', 'whiteboard-mindmap']);
 });
 
-const names = await exampleNames();
+// A design example holds design.json; an example of a newer type holds artifact.json and is read by its own test
+// (whiteboard-mindmap: test/agent/whiteboard-guide.test.ts). The text rules below apply to all of them.
+const allNames = await exampleNames();
+const names = allNames.filter((name) => !name.startsWith('whiteboard-'));
 
-describe('the folder contract of every example', () => {
+describe('the text rules of every example, a design or not', () => {
+  for (const name of allNames) {
+    const folder = path.join(EXAMPLES, name);
+    test(`${name}: plain text files, no dashes, no hidden files, within the size cap`, async () => {
+      let total = 0;
+      for (const rel of await filesIn(folder)) {
+        const full = path.join(folder, ...rel.split('/'));
+        const info = await lstat(full);
+        assert.ok(info.isFile() && !info.isSymbolicLink(), `${rel} is a plain file`);
+        assert.ok(TEXT_EXTENSIONS.has(path.extname(rel).toLowerCase()), `${rel} is a text file (no binary)`);
+        assert.ok(!rel.split('/').some((part) => part.startsWith('.')), `${rel} is not hidden`);
+        total += info.size;
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(await readFile(full));
+        assert.ok(!text.includes('\0'), `${rel} has no NUL`);
+        assert.ok(!text.includes('—') && !text.includes('–'), `${rel} has no em or en dash`);
+      }
+      assert.ok(total <= EXAMPLE_BYTES_MAX, `${name} is ${total} bytes; the cap is ${EXAMPLE_BYTES_MAX}`);
+    });
+  }
+});
+
+describe('the folder contract of every design example', () => {
   for (const name of names) {
     const folder = path.join(EXAMPLES, name);
 

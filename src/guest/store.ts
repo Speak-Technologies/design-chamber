@@ -28,9 +28,10 @@ import type {
   VersionDiffResponse,
   VersionListResponse,
 } from '../shared/api.ts';
+import type { TypedComment } from '../shared/artifact-types.ts';
 import type { Comment, DesignJson, VersionSummary } from '../shared/types.ts';
 import type { ChangeBatch, ChangeFeed } from './changes.ts';
-import { toServiceError, type RenderDoc, type ServiceClient, type ServiceError } from './service-client.ts';
+import { ServiceError, toServiceError, type RenderDoc, type ServiceClient } from './service-client.ts';
 
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -196,6 +197,12 @@ export const createStore = ({ client }: StoreDeps): Store => {
   const sourcesOf = (design: DesignJson): (string | null)[] =>
     design.kind === 'page' ? [null] : design.screens.map((screen) => screen.id);
 
+  /** A design's comment answers its screen and viewport; a typed one (a whiteboard's) is never a design's. */
+  const designComment = (comment: Comment | TypedComment): Comment => {
+    if ('viewport' in comment) return comment;
+    throw new ServiceError('bad-response', 'The Design Chamber service sent an answer that could not be read. Try again.');
+  };
+
   const replaceComment = (slug: string, comment: Comment): void => {
     const open = state.open;
     if (!open || open.slug !== slug || !open.data) return;
@@ -280,6 +287,8 @@ export const createStore = ({ client }: StoreDeps): Store => {
     patchDesign: (slug, body) =>
       mutate(async () => {
         const { design } = await client.call('PATCH /designs/:slug', { params: { slug }, body });
+        // A new type's item answers `design: null` and its library entry; this store only patches pages and canvases.
+        if (design === null) throw new Error('That item is not a page or a canvas.');
         const open = state.open;
         if (open?.slug === slug && open.data) set({ open: { ...open, data: { ...open.data, design } } });
         const list = state.designs.data;
@@ -303,14 +312,14 @@ export const createStore = ({ client }: StoreDeps): Store => {
 
     addComment: (slug, body) =>
       mutate(async () => {
-        const { comment } = await client.call('POST /designs/:slug/comments', { params: { slug }, body });
+        const comment = designComment((await client.call('POST /designs/:slug/comments', { params: { slug }, body })).comment);
         replaceComment(slug, comment);
         return comment;
       }),
 
     updateComment: (slug, id, patch) =>
       mutate(async () => {
-        const { comment } = await client.call('PATCH /designs/:slug/comments/:id', { params: { slug, id }, body: patch });
+        const comment = designComment((await client.call('PATCH /designs/:slug/comments/:id', { params: { slug, id }, body: patch })).comment);
         replaceComment(slug, comment);
         return comment;
       }),

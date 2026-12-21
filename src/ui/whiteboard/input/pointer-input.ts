@@ -1,0 +1,355 @@
+// The board's input controller (WB AD-18, the W1 subset): Pointer Events on the board surface with
+// `touch-action: none`, unified for mouse, pen and touch. It decides the gesture (gesture.ts) and hands the board
+// high-level calls: pan, pinch, wheel, a tool gesture with pointer capture, hover, double-click, long press and the
+// context menu. Two touches pinch and pan; while a pen is down or was seen in the last 500 ms a touch only pans
+// (palm rejection). Every listener and timer it adds is removed by `dispose`.
+
+import type { Point } from '../../model/board/geometry.ts';
+import { downRoute, LONG_PRESS_MS, LONG_PRESS_SLOP_PX, PEN_PALM_MS, pointerKindOf, wheelPixels, wheelZooms, type PointerKind } from '../../model/board/gesture.ts';
+import type { TouchPair } from '../../model/wall-input.ts';
+
+export type InputPointer = {
+  id: number;
+  kind: PointerKind;
+  button: number;
+  buttons: number;
+  /** Surface px (relative to the board's top left). */
+  screen: Point;
+  shift: boolean;
+  alt: boolean;
+  ctrl: boolean;
+  meta: boolean;
+  pressure: number;
+  time: number;
+  /** Positions since the last event, oldest first, surface px (pen and touch send several per frame). */
+  coalesced: Point[];
+};
+
+/** What the board does with input. The controller owns no board state. */
+export type InputSink = {
+  /** Whether the Hand tool is active (one pointer pans). */
+  handTool: () => boolean;
+  panBy: (dx: number, dy: number) => void;
+  wheelZoom: (deltaY: number, at: Point) => void;
+  wheelPan: (dx: number, dy: number, shift: boolean) => void;
+  pinch: (prev: TouchPair, next: TouchPair) => void;
+  /** A pan or pinch started or ended (the view holds sharp redraws until it rests). */
+  gesture: (active: boolean) => void;
+  toolDown: (p: InputPointer) => void;
+  toolMove: (p: InputPointer) => void;
+  toolUp: (p: InputPointer) => void;
+  toolCancel: () => void;
+  hover: (p: InputPointer | null) => void;
+  doubleClick: (p: InputPointer) => void;
+  contextMenu: (p: InputPointer) => void;
+  /** Space pans with any tool: the cursor shows it. */
+  spaceChanged: (held: boolean) => void;
+};
+
+type Active = { id: number; kind: PointerKind; route: 'pan' | 'pinch' | 'tool'; last: Point; start: Point };
+
+const isTyping = (target: EventTarget | null): boolean => {
+  if (!(target instanceof Element)) return false;
+  const el = target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]');
+  return el !== null;
+};
+
+/**
+ * Whether an event happened on the board surface itself. A key, press, double click or context menu on something
+ * inside it (a comment pin, a mind map button, the text field, its formatting bar, the link field) is that control's
+ * own: Enter and Space on a pin press the pin, a press in the field places the caret, a double click selects a word.
+ * The canvases take no pointer events, so a press on the board itself always has the surface as its target.
+ */
+const onBoard = (e: Event, element: HTMLElement): boolean => e.target === element;
+
+/**
+ * What a control in the board's DOM layer does with this wheel (a long field, the link field), from the event's target
+ * up to the surface: `scrolls` when an element that scrolls on that axis can still go that way; `end` when it scrolls
+ * on that axis but is at that end already (the wheel stops there and never carries on into a board pan); null when
+ * nothing there scrolls that way.
+ */
+const wheelInside = (target: EventTarget | null, element: HTMLElement, dx: number, dy: number): 'scrolls' | 'end' | null => {
+  const win = element.ownerDocument.defaultView;
+  let end = false;
+  for (let at = target instanceof Element ? target : null; at !== null && at !== element; at = at.parentElement) {
+    if (win === null || !(at instanceof win.HTMLElement)) continue;
+    const style = win.getComputedStyle(at);
+    const can = (overflow: string): boolean => overflow === 'auto' || overflow === 'scroll';
+    if (dy !== 0 && can(style.overflowY) && at.scrollHeight > at.clientHeight) {
+      if (dy < 0 ? at.scrollTop > 0 : at.scrollTop + at.clientHeight < at.scrollHeight - 1) return 'scrolls';
+      end = true;
+    }
+    if (dx !== 0 && can(style.overflowX) && at.scrollWidth > at.clientWidth) {
+      if (dx < 0 ? at.scrollLeft > 0 : at.scrollLeft + at.clientWidth < at.scrollWidth - 1) return 'scrolls';
+      end = true;
+    }
+  }
+  return end ? 'end' : null;
+};
+
+export type BoardInput = {
+  /** Whether Space is held (pans with any tool). */
+  spaceHeld: () => boolean;
+  /** Drop every gesture in progress (a page switch, Escape from outside). */
+  cancelAll: () => void;
+  dispose: () => void;
+};
+
+export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardInput => {
+  const win = element.ownerDocument.defaultView ?? window;
+  const active = new Map<number, Active>();
+  let space = false;
+  let penDown = false;
+  let lastPen = -Infinity;
+  let longPress: ReturnType<typeof setTimeout> | null = null;
+  let gesturing = false;
+  const disposers: Array<() => void> = [];
+
+  const listen = <K extends keyof HTMLElementEventMap>(target: HTMLElement | Window, type: K, fn: (event: HTMLElementEventMap[K]) => void, options?: AddEventListenerOptions): void => {
+    // Safe: the event map key picks the matching event type; addEventListener's overloads cannot say that for a union target.
+    const listener = fn as EventListener;
+    target.addEventListener(type, listener, options);
+    disposers.push(() => target.removeEventListener(type, listener, options));
+  };
+
+  const local = (clientX: number, clientY: number): Point => {
+    const r = element.getBoundingClientRect();
+    return { x: clientX - r.left, y: clientY - r.top };
+  };
+
+  const toPointer = (e: PointerEvent | MouseEvent, kind: PointerKind, id: number): InputPointer => {
+    const coalesced: Point[] = [];
+    if ('getCoalescedEvents' in e && typeof e.getCoalescedEvents === 'function') {
+      for (const c of e.getCoalescedEvents()) coalesced.push(local(c.clientX, c.clientY));
+    }
+    return {
+      id,
+      kind,
+      button: e.button,
+      buttons: e.buttons,
+      screen: local(e.clientX, e.clientY),
+      shift: e.shiftKey,
+      alt: e.altKey,
+      ctrl: e.ctrlKey,
+      meta: e.metaKey,
+      pressure: 'pressure' in e && typeof e.pressure === 'number' ? e.pressure : 0.5,
+      time: e.timeStamp,
+      coalesced,
+    };
+  };
+
+  const clearLongPress = (): void => {
+    if (longPress !== null) clearTimeout(longPress);
+    longPress = null;
+  };
+
+  const setGesture = (on: boolean): void => {
+    if (gesturing === on) return;
+    gesturing = on;
+    sink.gesture(on);
+  };
+
+  const touchPair = (): TouchPair | null => {
+    const touches = [...active.values()].filter((a) => a.route === 'pinch');
+    const a = touches[0];
+    const b = touches[1];
+    return a && b ? [a.last, b.last] : null;
+  };
+
+  const release = (id: number): void => {
+    active.delete(id);
+    try {
+      if (element.hasPointerCapture(id)) element.releasePointerCapture(id);
+    } catch {
+      // The pointer is already gone.
+    }
+  };
+
+  listen(element, 'pointerdown', (e) => {
+    // A press on a control in the DOM layer is the control's: no capture, no preventDefault, no tool press under it.
+    if (!onBoard(e, element)) return;
+    const kind = pointerKindOf(e.pointerType);
+    if (kind === 'pen') {
+      penDown = true;
+      lastPen = e.timeStamp;
+    }
+    const touches = [...active.values()].filter((a) => a.kind === 'touch').length;
+    const route = downRoute({ kind, button: e.button, space, hand: sink.handTool(), touches, penRecent: penDown || e.timeStamp - lastPen < PEN_PALM_MS });
+    if (route === 'ignore') return;
+    if (element.ownerDocument.activeElement !== element && !element.contains(element.ownerDocument.activeElement)) element.focus({ preventScroll: true });
+    e.preventDefault();
+    const at = local(e.clientX, e.clientY);
+    try {
+      element.setPointerCapture(e.pointerId);
+    } catch {
+      // A synthetic or already ended pointer cannot be captured; the gesture still works while it stays over the board.
+    }
+    if (route === 'pinch') {
+      // The first finger's tool gesture becomes a pinch.
+      clearLongPress();
+      for (const a of active.values()) {
+        if (a.kind !== 'touch') continue;
+        if (a.route === 'tool') sink.toolCancel();
+        a.route = 'pinch';
+      }
+      active.set(e.pointerId, { id: e.pointerId, kind, route: 'pinch', last: at, start: at });
+      setGesture(true);
+      return;
+    }
+    active.set(e.pointerId, { id: e.pointerId, kind, route, last: at, start: at });
+    if (route === 'pan') {
+      setGesture(true);
+      return;
+    }
+    const p = toPointer(e, kind, e.pointerId);
+    sink.toolDown(p);
+    if (kind === 'touch') {
+      clearLongPress();
+      longPress = setTimeout(() => {
+        longPress = null;
+        const a = active.get(e.pointerId);
+        if (!a || a.route !== 'tool') return;
+        if (Math.hypot(a.last.x - a.start.x, a.last.y - a.start.y) > LONG_PRESS_SLOP_PX) return;
+        sink.toolCancel();
+        active.delete(e.pointerId);
+        sink.contextMenu({ ...p, screen: a.last });
+      }, LONG_PRESS_MS);
+    }
+  });
+
+  listen(element, 'pointermove', (e) => {
+    const kind = pointerKindOf(e.pointerType);
+    if (kind === 'pen') lastPen = e.timeStamp;
+    const a = active.get(e.pointerId);
+    const at = local(e.clientX, e.clientY);
+    if (!a) {
+      // Over a control the board shows no hover for the item under it.
+      if (kind !== 'touch' && e.buttons === 0) sink.hover(onBoard(e, element) ? toPointer(e, kind, e.pointerId) : null);
+      return;
+    }
+    const prev = a.last;
+    if (a.route === 'pinch') {
+      const before = touchPair();
+      a.last = at;
+      const after = touchPair();
+      if (before && after) sink.pinch(before, after);
+      else sink.panBy(at.x - prev.x, at.y - prev.y);
+      return;
+    }
+    a.last = at;
+    if (a.route === 'pan') {
+      sink.panBy(at.x - prev.x, at.y - prev.y);
+      return;
+    }
+    if (longPress !== null && Math.hypot(at.x - a.start.x, at.y - a.start.y) > LONG_PRESS_SLOP_PX) clearLongPress();
+    sink.toolMove(toPointer(e, kind, e.pointerId));
+  });
+
+  const end = (e: PointerEvent, cancelled: boolean): void => {
+    const kind = pointerKindOf(e.pointerType);
+    if (kind === 'pen') {
+      penDown = false;
+      lastPen = e.timeStamp;
+    }
+    const a = active.get(e.pointerId);
+    if (!a) return;
+    clearLongPress();
+    release(e.pointerId);
+    if (a.route === 'tool') {
+      if (cancelled) sink.toolCancel();
+      else sink.toolUp(toPointer(e, kind, e.pointerId));
+    }
+    if (![...active.values()].some((x) => x.route !== 'tool')) setGesture(false);
+  };
+  listen(element, 'pointerup', (e) => end(e, false));
+  listen(element, 'pointercancel', (e) => end(e, true));
+  listen(element, 'lostpointercapture', (e) => {
+    if (active.has(e.pointerId)) end(e, true);
+  });
+  listen(element, 'pointerleave', (e) => {
+    if (!active.has(e.pointerId) && pointerKindOf(e.pointerType) !== 'touch') sink.hover(null);
+  });
+
+  listen(
+    element,
+    'wheel',
+    (e) => {
+      const zooms = wheelZooms({ ctrl: e.ctrlKey, meta: e.metaKey, deltaMode: e.deltaMode });
+      // A field that scrolls this way keeps the wheel (a long text, the link field): it scrolls, and at its end the
+      // wheel stops there, so the board never pans under the words. Ctrl+wheel and a trackpad pinch zoom the board
+      // wherever they start, never the page; over a control that can't scroll (a pin, the formatting bar) the wheel
+      // pans the board as it would next to it.
+      const inside = zooms || onBoard(e, element) ? null : wheelInside(e.target, element, e.deltaX, e.deltaY);
+      if (inside === 'scrolls') return;
+      e.preventDefault();
+      if (inside === 'end') return;
+      const at = local(e.clientX, e.clientY);
+      const dx = wheelPixels(e.deltaX, e.deltaMode, element.clientWidth);
+      const dy = wheelPixels(e.deltaY, e.deltaMode, element.clientHeight);
+      if (zooms) sink.wheelZoom(dy, at);
+      else sink.wheelPan(dx, dy, e.shiftKey);
+    },
+    { passive: false },
+  );
+
+  listen(element, 'dblclick', (e) => {
+    // A double click in the field selects a word; on a pin or a button it is that control's.
+    if (e.button !== 0 || !onBoard(e, element)) return;
+    sink.doubleClick(toPointer(e, 'mouse', 1));
+  });
+
+  listen(element, 'contextmenu', (e) => {
+    if (!onBoard(e, element)) {
+      // In a field the browser's own menu opens (spelling, paste); on another control neither menu does.
+      if (!isTyping(e.target)) e.preventDefault();
+      return;
+    }
+    e.preventDefault();
+    // A touch long press already opened it.
+    if (active.size > 0) return;
+    sink.contextMenu(toPointer(e, 'mouse', 1));
+  });
+
+  listen(element, 'keydown', (e) => {
+    if (e.key !== ' ' || e.repeat || !onBoard(e, element) || e.isComposing) return;
+    e.preventDefault();
+    if (!space) {
+      space = true;
+      sink.spaceChanged(true);
+    }
+  });
+  const spaceUp = (): void => {
+    if (!space) return;
+    space = false;
+    sink.spaceChanged(false);
+  };
+  listen(element, 'keyup', (e) => {
+    if (e.key === ' ') spaceUp();
+  });
+  listen(element, 'blur', spaceUp);
+  listen(win, 'blur', () => {
+    spaceUp();
+    cancelAll();
+  });
+
+  const cancelAll = (): void => {
+    clearLongPress();
+    for (const a of [...active.values()]) {
+      if (a.route === 'tool') sink.toolCancel();
+      release(a.id);
+    }
+    active.clear();
+    setGesture(false);
+  };
+
+  return {
+    spaceHeld: () => space,
+    cancelAll,
+    dispose: () => {
+      cancelAll();
+      for (const d of disposers.splice(0)) d();
+    },
+  };
+};
+
+export { isTyping, onBoard };

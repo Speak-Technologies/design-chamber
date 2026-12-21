@@ -22,12 +22,14 @@ const facts = (over: Partial<FolderFacts>): FolderFacts => ({ designMarker: fals
 const artifact = (value: unknown): { text: string } => ({ text: JSON.stringify(value) });
 /** The registry with Data flipped to shipped, as its release will do (one flip, by the main agent). */
 const WITH_DATA: readonly ArtifactTypeSpec[] = ARTIFACT_TYPES.map((spec) => (spec.id === 'data' ? { ...spec, shipped: true } : spec));
+/** The registry as a build before the whiteboard's release had it: the whiteboard named but not shipped. */
+const BEFORE_BOARD: readonly ArtifactTypeSpec[] = ARTIFACT_TYPES.map((spec) => (spec.id === 'whiteboard' ? { ...spec, shipped: false } : spec));
 
 describe('the registry (§A.3)', () => {
-  test('five types in library order; canvas, page and system shipped, data and whiteboard not yet', () => {
+  test('five types in library order; canvas, page, system and whiteboard shipped, data not yet', () => {
     assert.deepEqual(ARTIFACT_TYPES.map((spec) => spec.id), ['canvas', 'page', 'system', 'data', 'whiteboard']);
     assert.deepEqual(ARTIFACT_TYPES.map((spec) => spec.order), [1, 2, 3, 4, 5]);
-    assert.deepEqual(ARTIFACT_TYPES.filter((spec) => spec.shipped).map((spec) => spec.id), ['canvas', 'page', 'system']);
+    assert.deepEqual(ARTIFACT_TYPES.filter((spec) => spec.shipped).map((spec) => spec.id), ['canvas', 'page', 'system', 'whiteboard']);
     assert.deepEqual(ARTIFACT_TYPES.map((spec) => spec.contract), ['design-json', 'design-json', 'system-json', 'artifact-json', 'artifact-json']);
   });
 
@@ -43,6 +45,38 @@ describe('the registry (§A.3)', () => {
     assert.ok(artifactTypeOf('canvas')?.capabilities.exports.includes('wall'));
     assert.ok(!artifactTypeOf('page')?.capabilities.exports.includes('wall'));
     assert.equal(artifactTypeOf('sketch'), undefined);
+  });
+
+  test('the whiteboard entry carries the WB §3.1 column and ships in this build', () => {
+    const spec = artifactTypeOf('whiteboard');
+    assert.ok(spec);
+    assert.deepEqual({ ...spec, capabilities: { ...spec.capabilities } }, {
+      id: 'whiteboard',
+      contract: 'artifact-json',
+      name: { one: 'Whiteboard', many: 'Whiteboards' },
+      hint: 'Ideas, maps and flows on one board',
+      mark: 'whiteboard',
+      order: 5,
+      shipped: true,
+      capabilities: {
+        create: { page: true, rail: true, phone: false },
+        surfaces: { page: 'edit', rail: 'edit', phone: 'edit' },
+        versions: 'turn+manual',
+        comments: 'type-anchor',
+        checks: 'type',
+        exports: [],
+        present: false,
+        handoff: false,
+        systems: 'none',
+        thumbnail: 'render-trusted',
+        projectsAndFolders: 'both',
+        linkedChat: true,
+        references: false,
+        mentions: true,
+        trash: true,
+        rename: true,
+      },
+    });
   });
 
   test('the registry is frozen', () => {
@@ -74,9 +108,15 @@ describe('classifyFolder: the §A.1 precedence table', () => {
   });
 
   test('a type this build names but has not shipped yet is a newer one: nothing is read past the card', () => {
-    for (const type of ['data', 'whiteboard']) {
-      assert.deepEqual(classifyFolder(facts({ artifactJson: artifact({ type, title: 'Board' }) }), 'board'), { as: 'unknown', reason: 'newer', declared: type, title: 'Board' }, type);
-    }
+    assert.deepEqual(classifyFolder(facts({ artifactJson: artifact({ type: 'data', title: 'Board' }) }), 'board'), { as: 'unknown', reason: 'newer', declared: 'data', title: 'Board' });
+    assert.deepEqual(classifyFolder(facts({ artifactJson: artifact({ type: 'whiteboard', title: 'Board' }) }), 'board', BEFORE_BOARD), { as: 'unknown', reason: 'newer', declared: 'whiteboard', title: 'Board' });
+  });
+
+  test('a whiteboard folder is the whiteboard type in this build, and the inert newer card in a build before its release', () => {
+    const board = facts({ artifactJson: artifact({ schema: ARTIFACT_SCHEMA, type: 'whiteboard', title: 'Ideas' }) });
+    assert.deepEqual(classifyFolder(board, 'ideas', BEFORE_BOARD), { as: 'unknown', reason: 'newer', declared: 'whiteboard', title: 'Ideas' });
+    const shipped = classifyFolder(board, 'ideas');
+    assert.ok(shipped.as === 'artifact' && shipped.type === 'whiteboard');
   });
 
   test('an unknown well-formed type id is the newer-build card', () => {

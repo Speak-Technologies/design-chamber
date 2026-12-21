@@ -1,0 +1,155 @@
+/* The board editor's frame (WP-W1-E glue): the bar above, the board stage with its chrome overlay, the Versions dock,
+   the ask bar below, the screen shown when there is no board to draw, and the picture a library item shows once the
+   service has one. The chrome itself is whiteboard.css, the canvas whiteboard-render.css. Host tokens only (--oc-*,
+   --oc-sdk-*) and the spacing scale (--dc-s1 to --dc-s6); no raw colour. */
+
+.dc-wb-frame {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+.dc-wb-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-wb-bar .dc-toolbar-group:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.dc-wb-frame-main {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+.dc-wb-stage {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.dc-wb-chrome[hidden],
+.dc-wb-screen[hidden],
+.dc-wb-frame .dc-ask[hidden] {
+  display: none;
+}
+/* Typing in the board on a phone with the keyboard up: the ask bar steps aside until the field closes, so the board
+   has the room above the keyboard for the field and the formatting bar on its foot (KI-114). */
+[data-dc-form='phone'][data-dc-keyboard='up'] .dc-wb-frame:has(.dc-wb-editor) > .dc-ask {
+  display: none;
+}
+/* The point the board's own menu (right click, long press) hangs from: no size, never in the way. */
+.dc-wb-menu-anchor {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+/* The message box takes a finger on a touch screen. */
+[data-dc-pointer='coarse'] .dc-wb-frame .dc-ask .dc-ask-input.oc-sdk-input {
+  min-height: var(--dc-touch);
+}
+/* A thread that can only be read (no actions under it): its words, not a field to type in. A field disabled while it
+   saves keeps its look. */
+.dc-wb-comments-card .dc-thread:not(:has(.dc-pop-foot)) .dc-textarea:disabled {
+  resize: none;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  padding-inline: 0;
+  color: inherit;
+  cursor: default;
+  opacity: 1;
+}
+
+/* ---------------------------------------------------------------- no board to draw */
+
+.dc-wb-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  padding: var(--dc-s5) var(--dc-s4);
+  background: var(--oc-bg);
+}
+.dc-wb-screen-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dc-s3);
+  max-width: 26rem;
+  text-align: center;
+}
+.dc-wb-screen-text {
+  margin: 0;
+  color: var(--oc-fg);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.dc-wb-screen-detail {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.dc-wb-screen-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--dc-s2);
+  margin-top: var(--dc-s1);
+}
+
+/* ---------------------------------------------------------------- restore notices: over the board, never moving it */
+
+.dc-wb-frame-notices {
+  position: absolute;
+  top: calc(var(--dc-s6) + var(--dc-s5));
+  left: 50%;
+  z-index: 3;
+  width: min(26rem, calc(100% - var(--dc-s4)));
+  transform: translateX(-50%);
+}
+.dc-wb-frame-notices:empty {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- a library item's picture */
+
+.dc-item-picture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+[data-picture='ready'] > .dc-item-picture {
+  opacity: 1;
+}
+[data-picture='ready'] {
+  border-style: solid;
+  overflow: hidden;
+}
+[data-picture='ready'] > .dc-unknown-mark,
+[data-picture='ready'] > svg {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-item-picture {
+    transition: none;
+  }
+}

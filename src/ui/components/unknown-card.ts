@@ -6,7 +6,7 @@
 
 import type { KnownArtifactSummary, UnknownArtifactSummary } from '../../shared/api.ts';
 import { artifactTypeOf } from '../../shared/artifact-types.ts';
-import { host, store } from '../guest.ts';
+import { client, host, store } from '../guest.ts';
 import { relativeTime } from '../model/format.ts';
 import { itemFolderPath, unknownAriaLabel, unknownSentence, unknownTypeName } from '../model/list-model.ts';
 import { toast } from './actions.ts';
@@ -98,6 +98,32 @@ export const mountUnknownItem = (artifact: UnknownArtifactSummary, variant: Item
 };
 
 /**
+ * A known type's picture (a whiteboard's `.chamber/thumb.png`, through the thumbnail route) over its mark, once the
+ * service has one. Until then, and when it fails, the mark stays: a library row never waits on a picture.
+ */
+const withPicture = (holder: HTMLElement, artifact: KnownArtifactSummary): HTMLElement => {
+  if (artifact.pending || artifact.thumb.state !== 'ready' || artifact.thumb.key === null) return holder;
+  holder.dataset.picture = 'loading';
+  client.thumbnail(artifact.slug, artifact.thumb.key).then(
+    (answer) => {
+      if (answer.state !== 'ready' || !answer.png) {
+        delete holder.dataset.picture;
+        return;
+      }
+      const img = h('img', { class: 'dc-item-picture', alt: '', draggable: 'false', src: `data:image/png;base64,${answer.png}` });
+      img.addEventListener('load', () => void (holder.dataset.picture = 'ready'), { once: true });
+      img.addEventListener('error', () => {
+        img.remove();
+        delete holder.dataset.picture;
+      }, { once: true });
+      holder.append(img);
+    },
+    () => void delete holder.dataset.picture,
+  );
+  return holder;
+};
+
+/**
  * A known type's item (Data, Whiteboard once they ship): its mark, title, type and time, and a press that opens it
  * through the registry. A type this build does not ship reads as an unknown card.
  */
@@ -113,7 +139,7 @@ export const mountArtifactItem = (artifact: KnownArtifactSummary, variant: ItemV
     const main = h(
       'button',
       { type: 'button', class: 'dc-card-main', 'aria-label': aria },
-      h('span', { class: 'dc-card-thumb dc-unknown-thumb' }, h('span', { class: 'dc-unknown-mark' }, markIcon(spec.mark, 28)), plate),
+      withPicture(h('span', { class: 'dc-card-thumb dc-unknown-thumb' }, h('span', { class: 'dc-unknown-mark' }, markIcon(spec.mark, 28)), plate), artifact),
       h('span', { class: 'dc-card-body' }, h('span', { class: 'dc-card-title' }, artifact.title), h('span', { class: 'dc-card-meta' }, h('span', { class: 'dc-muted' }, updated === '' ? spec.name.one : `${spec.name.one} · Updated ${updated}`))),
     );
     main.addEventListener('click', () => onOpen(artifact.slug));
@@ -126,7 +152,7 @@ export const mountArtifactItem = (artifact: KnownArtifactSummary, variant: ItemV
       'li',
       { class: 'dc-row dc-list-row', 'data-slug': artifact.slug, 'data-kind': artifact.type },
       hit,
-      h('span', { class: 'dc-row-thumb' }, h('span', { class: 'dc-unknown-thumb dc-unknown-thumb-row' }, markIcon(spec.mark, 20))),
+      h('span', { class: 'dc-row-thumb' }, withPicture(h('span', { class: 'dc-unknown-thumb dc-unknown-thumb-row' }, markIcon(spec.mark, 20)), artifact)),
       h('span', { class: 'dc-row-name' }, h('span', { class: 'dc-row-title' }, artifact.title)),
       h('span', { class: 'dc-row-type' }, plate, h('span', { class: 'dc-row-type-name' }, spec.name.one)),
       h('span', { class: 'dc-row-system' }),
@@ -138,7 +164,7 @@ export const mountArtifactItem = (artifact: KnownArtifactSummary, variant: ItemV
   const main = h(
     'button',
     { type: 'button', class: variant === 'titles' ? 'dc-row-main dc-row-main-title' : 'dc-row-main', 'aria-label': aria, title: `${artifact.title}\n${spec.name.one}` },
-    variant === 'titles' ? null : railThumb(spec.mark),
+    variant === 'titles' ? null : withPicture(railThumb(spec.mark), artifact),
     h('span', { class: 'dc-row-text' }, h('span', { class: 'dc-row-title' }, plate, h('span', { class: 'dc-row-title-text' }, artifact.title)), variant === 'titles' ? null : h('span', { class: 'dc-row-meta' }, updated === '' ? spec.name.one : `${spec.name.one} · ${updated}`)),
   );
   main.addEventListener('click', () => onOpen(artifact.slug));

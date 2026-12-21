@@ -41,6 +41,11 @@ export type AskBarHandle = {
   /** Show or remove the chip. Does not call `onChipRemoved`: the caller is reacting to the wall. */
   setSelection: (selection: WallSelection | null) => void;
   selection: () => WallSelection | null;
+  /**
+   * A chip that names something other than a wall element (a whiteboard's selection, or what is on show): its words
+   * only. Removing it calls `onChipRemoved`; the caller keeps what the chip stands for. An element chip outranks it.
+   */
+  setChipLabel: (label: { tag: string; text: string; where: string } | null) => void;
   /** Put words in the box (the text editor hands over what the user typed) and keep them; `focus` moves the caret to the end. */
   setText: (text: string) => void;
   /** Move the keyboard into the box. */
@@ -65,6 +70,7 @@ const keyOf = (event: KeyboardEvent): AskKey => ({
 export const createAskBar = (options: AskBarOptions): AskBarHandle => {
   const ids = { target: nextId('dc-ask-target'), hint: nextId('dc-ask-hint') };
   let selection: WallSelection | null = null;
+  let custom: { tag: string; text: string; where: string } | null = null;
   let link: AskLink = { sessionId: null, selectedId: null, selectedTitle: null };
   let viewing = false;
   let sending = false;
@@ -129,14 +135,21 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
     // Over the limit the reason already says by how many.
     counter.textContent = state.counter ?? '';
     counter.hidden = state.counter === null || state.reason !== null;
-    if (selection) {
-      const label = chipLabel(selection);
+    const label = selection ? chipLabel(selection) : custom;
+    if (label) {
       chipTag.textContent = label.tag;
+      chipTag.hidden = label.tag === '';
       chipText.textContent = label.text;
       chipText.hidden = label.text === '';
       chipWhere.textContent = label.where;
     }
-    chip.hidden = selection === null;
+    chip.hidden = label === null;
+    // A chip of the caller's own ("What I’m looking at on Ideas") names what the × removes.
+    const own = label !== null && label === custom && label.text !== '' ? label.text : null;
+    const removeName = own === null ? 'Remove the attached element' : `Remove ${own.charAt(0).toLowerCase()}${own.slice(1)}`;
+    removeChip.setAttribute('aria-label', removeName);
+    removeChip.title = removeName;
+    chip.setAttribute('aria-label', own ?? 'Attached element');
     removeChip.disabled = sending;
   };
 
@@ -153,8 +166,9 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
   };
 
   const clearChip = (): void => {
-    if (selection === null) return;
-    selection = null;
+    if (selection === null && custom === null) return;
+    if (selection !== null) selection = null;
+    else custom = null;
     paint();
     options.onChipRemoved();
   };
@@ -195,6 +209,8 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
     paint();
   });
   area.addEventListener('keydown', (event) => {
+    // Only a wall element's chip goes on Escape. A chip of the caller's own (a whiteboard's "What I'm looking at")
+    // follows the board and goes only by its ×: Escape leaves the box.
     const action = askKeyAction(keyOf(event), { hasChip: selection !== null });
     if (action === 'send') {
       event.preventDefault();
@@ -219,6 +235,10 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
       paint();
     },
     selection: () => selection,
+    setChipLabel: (label) => {
+      custom = label;
+      paint();
+    },
     setText: (text) => {
       area.value = text;
       showFailure(null);

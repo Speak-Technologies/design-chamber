@@ -59,7 +59,7 @@ export const groupComments = (comments: readonly Comment[], screens: readonly Sc
   return groups;
 };
 
-export const countByStatus = (comments: readonly Comment[]): Record<CommentStatus, number> => ({
+export const countByStatus = (comments: readonly Pick<Comment, 'status'>[]): Record<CommentStatus, number> => ({
   open: comments.filter((comment) => comment.status === 'open').length,
   sent: comments.filter((comment) => comment.status === 'sent').length,
   resolved: comments.filter((comment) => comment.status === 'resolved').length,
@@ -75,7 +75,7 @@ export const viewportOf = (viewports: readonly Viewport[], id: string): string =
 export type SendState = { enabled: boolean; label: string; reason: string | null };
 
 /** The drawer footer button: what it says, and why when it is disabled. */
-export const sendState = (comments: readonly Comment[], linked: boolean): SendState => {
+export const sendState = (comments: readonly Pick<Comment, 'status'>[], linked: boolean): SendState => {
   const open = comments.filter((comment) => comment.status === 'open').length;
   if (open === 0) return { enabled: false, label: 'Send comments to chat', reason: 'Add a comment first, or reopen a resolved one.' };
   const noun = open === 1 ? 'comment' : 'comments';

@@ -2,7 +2,7 @@
 
 Status: technical design (architect, 2026-12-19), branch `feat/phase-3`. Requirement spec:
 `documentation/specs/phase-4-data.md` (slices D1 to D10, decisions D1 to D9, beyond items BD-1 to BD-6). Owner
-answers: `docs/BRIEF.md`, "Owner decisions (2026-12-19, Phase 4 and Phase 5)", Data bullet: the spec's five
+answers: `docs/BRIEF.md`, "Owner decisions (2026-12-19, Phase 4, Phase 5 and Phase 5.5)", Data bullet: the spec's five
 recommendations are the answers (two live kinds, user clicks only with web open-refresh opt-in, a separate
 "Refresh: <title>" chat per page, exact approval with held-back rows, XLSX values only with a sheet picker).
 

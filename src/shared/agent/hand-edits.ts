@@ -11,6 +11,7 @@
 
 import { HAND_EDITS_BLOCK_MAX, HAND_EDIT_LINE_MAX, HAND_EDIT_QUOTE_MAX } from '../limits.ts';
 import type { HandEdit } from '../types.ts';
+import { BOARD_CHANGES_HEADER, boardChangesLine } from './board-prompts.ts';
 import { clip, oneLine } from './context.ts';
 
 export type HandEditsBlock = {
@@ -97,6 +98,9 @@ const lineOf = (entry: HandEdit, quoteMax: number): string => {
         : `- Linked ${q(entry.element)} on ${onScreen(entry.screen, bare)} to ${bare(entry.target)}`;
     case 'replace-text':
       return `- Replaced ${q(entry.find)} with ${q(entry.replace)} in ${plural(entry.count, 'place')} on ${plural(entry.screens, 'screen')}`;
+    // Phase 4 whiteboard AD-20: the board's own sentence (board-prompts.ts), which folds its lists to fit the line.
+    case 'board':
+      return boardChangesLine(entry, quoteMax);
   }
 };
 
@@ -198,7 +202,9 @@ const filesOf = (entries: readonly HandEdit[]): string[] => {
                         ? ['design.json']
                         : entry.kind === 'style' || entry.kind === 'element' || entry.kind === 'media' || entry.kind === 'goto'
                           ? [entry.screen === null ? 'index.html' : `screens/${safe(entry.screen, HAND_EDIT_QUOTE_MAX)}.html`]
-                          : [];
+                          : entry.kind === 'board'
+                            ? ['board.json']
+                            : [];
     for (const file of named) if (!files.includes(file)) files.push(file);
   }
   return files;
@@ -228,9 +234,11 @@ export const buildHandEditsBlock = (entries: readonly HandEdit[], dropped: numbe
   if (options.compact === true) return answer(compactText(count, filesOf(entries)), true);
 
   const lines = entries.map(fitLine);
+  // A whiteboard's ledger holds board entries only; its block names the one file to re-read.
+  const header = entries.every((entry) => entry.kind === 'board') ? BOARD_CHANGES_HEADER : HEADER;
   const assemble = (folded: number): string => {
     const rest = folded + Math.max(0, dropped);
-    return [HEADER, ...lines.slice(folded), ...(rest > 0 ? [foldLine(rest)] : [])].join('\n');
+    return [header, ...lines.slice(folded), ...(rest > 0 ? [foldLine(rest)] : [])].join('\n');
   };
   const full = assemble(0);
   if (full.length <= max) return { text: full, upTo, count, compact: false };

@@ -6,6 +6,9 @@
 // shown as data. No Node imports: the guests can import this file.
 
 import {
+  BOARD_CHECK_PNGS_MAX,
+  BOARD_CHECK_TILES_MAX,
+  BOARD_ID_PATTERN,
   CHECK_DETAIL_MAX,
   CHECK_FILE_MAX_BYTES,
   CHECK_FINDINGS_MAX,
@@ -23,6 +26,7 @@ import { flowProblemSentence, parseFlowName, rowProblemSentence } from './design
 import { BOARD_LAYOUTS } from './system-json.ts';
 import type {
   ArtboardCheck,
+  BoardPictureRecord,
   BuildProblemReason,
   CheckBrowser,
   CheckCode,
@@ -209,6 +213,11 @@ export const offScaleSentence = (design: string, kind: OffScaleKind, count: numb
 
 /** The design or screen an A1 sentence names: the finding's `name`, else its file. */
 const fitNameOf = (f: CheckFindingData): string => f.params?.name ?? fileOf(f);
+/** A board media finding whose `src` is under assets/ but is not a name a check can report (`params.field: 'name'`). */
+const BOARD_MEDIA_NAME = "A picture or video in board.json names a file in assets/ whose name a check can't report. Rename it with letters, digits, dots, dashes and underscores.";
+const BOARD_MEDIA_SOME = 'A picture or video board.json names';
+/** The file a board media sentence names: never board.json itself, which only stands in for a `src` that can't be shown. */
+const boardMediaFile = (f: CheckFindingData): string => (f.file === null || f.file === 'board.json' ? BOARD_MEDIA_SOME : f.file);
 
 /** `<file> @ <Label> <w>×<h>` is built by `whereOf`; the table only places it in a sentence. */
 const RULES: Readonly<Record<CheckCode, CodeRule>> = {
@@ -626,6 +635,73 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
       }
     },
   },
+  // ---- Phase 4 whiteboard (AD-26), W-T0 ----
+  // Severities are the spec's. These sentences are the fallback from code and params alone; WP-W1-C adds the
+  // board page, item ids and line from `CheckFindingData.board` in report-text.ts.
+  'board-invalid': { severity: 'error', sentence: () => "board.json can't be read. Fix it; until then the user sees the last good version." },
+  'board-problem': { severity: 'warning', sentence: () => "Part of board.json was skipped: an unknown item type, or a link to an id that isn't there." },
+  'board-design-files': { severity: 'error', sentence: (f) => `A whiteboard folder can't hold ${f.file ?? 'design.json, index.html or screens/'}. Remove it.` },
+  'board-cap': {
+    severity: 'error',
+    sentence: (f) =>
+      f.params?.count === undefined || f.params.max === undefined
+        ? 'board.json is over one of its limits.'
+        : `board.json has ${num(f.params.count)}, over the limit of ${num(f.params.max)}.`,
+  },
+  'board-overlap': { severity: 'warning', sentence: () => 'Two items on the board overlap. Move one, or leave out x and y so Design Chamber places it.' },
+  'board-text-clipped': { severity: 'warning', sentence: () => 'The text of an item is cut off. Shorten it, or let the item grow.' },
+  'board-text-tiny': {
+    severity: 'warning',
+    sentence: (f) =>
+      f.params?.px === undefined
+        ? 'Some text is too small to read at 100%. Shorten it or make the item bigger.'
+        : `Some text is ${num(f.params.px)} units tall, too small to read at 100%. Shorten it or make the item bigger.`,
+  },
+  'board-contrast': {
+    severity: 'warning',
+    sentence: (f) =>
+      f.params?.ratio === undefined || f.params.min === undefined
+        ? 'Some text is hard to read against what is behind it. Use palette colours, which always pass.'
+        : `Some text has contrast ${num(f.params.ratio, 1)}${f.params.scheme === undefined ? '' : ` in ${f.params.scheme}`} (needs ${num(f.params.min, 1)}). Use palette colours, which always pass.`,
+  },
+  'board-connector-loose': { severity: 'warning', sentence: () => 'A connector doesn\'t connect to anything at one end. Attach it with "to": {"item": "<id>"}.' },
+  'board-connector-crosses': { severity: 'info', sentence: () => "A connector runs through an item it doesn't join." },
+  'board-far': { severity: 'warning', sentence: () => 'An item is far away from everything else on its page. Move it near the rest or leave out x and y.' },
+  'board-outside-section': { severity: 'warning', sentence: () => 'An item sits outside the section that holds it. Leave out x and y so it is placed inside.' },
+  'board-section-small': {
+    severity: 'warning',
+    sentence: (f) => `A section is too small for its ${f.params?.count === undefined ? '' : `${num(f.params.count)} `}items. Remove its w and h so it grows.`,
+  },
+  'board-section-empty': { severity: 'info', sentence: () => 'A section is empty.' },
+  'board-media-missing': {
+    severity: 'error',
+    // `file` is board.json when the `src` itself can't be reported: not under assets/ (or a path that leaves the
+    // folder), or under assets/ with a name check.json doesn't keep (`field: 'name'`).
+    sentence: (f) =>
+      f.params?.field === 'name'
+        ? BOARD_MEDIA_NAME
+        : f.file === 'board.json'
+          ? 'A picture or video in board.json names a file outside assets/. Put the file in assets/ and name it "assets/<name>".'
+          : `${f.file ?? BOARD_MEDIA_SOME} is missing.`,
+  },
+  'board-media-case': {
+    severity: 'error',
+    sentence: (f) => (f.params?.field === 'name' ? BOARD_MEDIA_NAME : `${boardMediaFile(f)} matches a file only in another letter case. Use the exact name.`),
+  },
+  'board-media-type': {
+    severity: 'error',
+    sentence: (f) => (f.params?.field === 'name' ? BOARD_MEDIA_NAME : `${boardMediaFile(f)} is not the kind of file its name says.`),
+  },
+  'board-media-cap': { severity: 'warning', sentence: () => "The board's pictures and videos are over a limit, so new uploads are refused." },
+  'board-fonts-missing': { severity: 'warning', sentence: () => "The board fonts couldn't be read, so text in the pictures may wrap differently from the board." },
+  'board-pictures-partial': {
+    severity: 'info',
+    sentence: (f) =>
+      f.params?.count === undefined
+        ? "Some parts of the board weren't pictured. Look at one with dc look."
+        : `${num(f.params.count)} ${f.params.count === 1 ? "part of the board wasn't" : "parts of the board weren't"} pictured. Look at one with dc look.`,
+  },
+  // ---- end Phase 4 whiteboard ----
 };
 
 export const CHECK_CODES: readonly CheckCode[] = Object.freeze(Object.keys(RULES) as CheckCode[]);
@@ -757,6 +833,8 @@ const ARTBOARDS_MAX = 400;
 const PNGS_MAX = 4;
 const ENTRIES_MAX = 200;
 const PX_MAX = 1_000_000;
+/** Ids a board finding names (`CheckFindingData.board.ids`). */
+const BOARD_FINDING_IDS_MAX = 20;
 
 const PARAM_NUMBERS = ['px', 'width', 'ratio', 'min', 'count', 'max', 'revision', 'from', 'unread', 'misplaced'] as const;
 
@@ -879,12 +957,26 @@ const parseParams = (value: unknown): CheckParams | undefined => {
   return Object.keys(out).length > 0 ? out : undefined;
 };
 
+/** Whiteboard AD-26: where on the board a finding is, or undefined when it is not that shape (ids ≤ 20, each `BOARD_ID_PATTERN`). */
+const parseBoardWhere = (value: unknown): CheckFindingData['board'] => {
+  if (!isRec(value) || typeof value.page !== 'string' || !BOARD_ID_PATTERN.test(value.page) || !Array.isArray(value.ids)) return undefined;
+  if (value.ids.length > BOARD_FINDING_IDS_MAX || !value.ids.every((id) => typeof id === 'string' && BOARD_ID_PATTERN.test(id))) return undefined;
+  const where: NonNullable<CheckFindingData['board']> = { page: value.page, ids: [...(value.ids as string[])] };
+  if (typeof value.section === 'string' && BOARD_ID_PATTERN.test(value.section)) where.section = value.section;
+  if (typeof value.line === 'number' && Number.isInteger(value.line) && value.line >= 1 && value.line <= PX_MAX) where.line = value.line;
+  return where;
+};
+
+const isBoardCode = (code: CheckCode): boolean => code.startsWith('board-');
+
 /** One stored finding, or `null` when its code, file, screen or viewport is not valid. */
 export const parseFindingData = (value: unknown): CheckFindingData | null => {
   if (!isRec(value) || !isCheckCode(value.code)) return null;
   const file = value.file === null || value.file === undefined ? null : isDesignRelativeFile(value.file) ? value.file : undefined;
   if (file === undefined) return null;
-  const screen = value.screen === null || value.screen === undefined ? null : typeof value.screen === 'string' && SCREEN_ID_PATTERN.test(value.screen) ? value.screen : undefined;
+  // On a board finding `screen` is the board page id (whiteboard AD-26), which may hold `_` and capitals.
+  const screenPattern = isBoardCode(value.code) ? BOARD_ID_PATTERN : SCREEN_ID_PATTERN;
+  const screen = value.screen === null || value.screen === undefined ? null : typeof value.screen === 'string' && screenPattern.test(value.screen) ? value.screen : undefined;
   if (screen === undefined) return null;
   const viewport = value.viewport === null || value.viewport === undefined ? null : typeof value.viewport === 'string' && VIEWPORT_ID_PATTERN.test(value.viewport) ? value.viewport : undefined;
   if (viewport === undefined) return null;
@@ -899,7 +991,28 @@ export const parseFindingData = (value: unknown): CheckFindingData | null => {
     const selector = cleanDetail(value.selector, CHECK_SELECTOR_MAX);
     if (selector !== '') finding.selector = selector;
   }
+  if (isBoardCode(finding.code)) {
+    const where = parseBoardWhere(value.board);
+    if (where !== undefined) finding.board = where;
+  }
   return finding;
+};
+
+const BOARD_REGION_MAX = 1e7;
+
+/** One recorded board picture, or null when any part of it can't be trusted (a forged path, id or number). */
+const parseBoardPicture = (value: unknown): BoardPictureRecord | null => {
+  if (!isRec(value) || typeof value.path !== 'string' || !PNG_PATTERN.test(value.path)) return null;
+  if (typeof value.page !== 'string' || !BOARD_ID_PATTERN.test(value.page)) return null;
+  const section = value.section === null ? null : typeof value.section === 'string' && BOARD_ID_PATTERN.test(value.section) ? value.section : undefined;
+  if (section === undefined || !isRec(value.region)) return null;
+  const { x, y, w, h } = value.region;
+  const coord = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= BOARD_REGION_MAX;
+  if (!coord(x) || !coord(y) || !coord(w) || !coord(h) || w <= 0 || h <= 0) return null;
+  if (typeof value.scale !== 'number' || !Number.isFinite(value.scale) || value.scale <= 0 || value.scale > 1 || typeof value.readable !== 'boolean') return null;
+  const tile = value.tile === null ? null : typeof value.tile === 'number' && Number.isInteger(value.tile) && value.tile >= 1 && value.tile <= BOARD_CHECK_TILES_MAX ? value.tile : undefined;
+  if (tile === undefined) return null;
+  return { path: value.path, page: value.page, section, region: { x, y, w, h }, scale: value.scale, readable: value.readable, tile };
 };
 
 const parseFindingList = (value: unknown): CheckFindingData[] => {
@@ -977,6 +1090,14 @@ export const parseCheckReport = (value: unknown): CheckReport | null => {
     // Flow rows (§1.5): the wall picture's path is kept only in the shape a check writes, so a
     // forged report can't name a path outside the run folder. Older readers drop the key.
     const wall = typeof value.render.wall === 'string' && PNG_PATTERN.test(value.render.wall) ? value.render.wall : undefined;
+    // Whiteboard AD-26: a board's pictures, each checked; kept only on a whiteboard report.
+    const boardPictures =
+      kind === 'whiteboard' && isRec(value.render.board) && Array.isArray(value.render.board.pictures)
+        ? value.render.board.pictures.slice(0, BOARD_CHECK_PNGS_MAX).flatMap((entry) => {
+            const picture = parseBoardPicture(entry);
+            return picture === null ? [] : [picture];
+          })
+        : undefined;
     render = {
       // Safe: membership in RENDER_STATES was checked above.
       state: value.render.state as RenderCheckState,
@@ -986,6 +1107,7 @@ export const parseCheckReport = (value: unknown): CheckReport | null => {
       skipped: boundedInt(value.render.skipped) ?? 0,
       findings: parseFindingList(value.render.findings),
       ...(wall === undefined ? {} : { wall }),
+      ...(boardPictures === undefined ? {} : { board: { pictures: boardPictures } }),
     };
   }
   return { version: 1, slug: value.slug, kind, createdAt: value.createdAt, tool: value.tool, static: { findings: staticPart }, render };

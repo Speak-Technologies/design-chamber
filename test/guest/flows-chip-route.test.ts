@@ -41,6 +41,14 @@ test('routeChipInDialog: a design chip is handed to the rail with the view inten
   assert.deepEqual(s.host.callsOf('openSurface'), [['plugin:design-chamber']]);
 });
 
+test('routeChipInDialog: a whiteboard chip, and a chip with a kind this build does not know, route by the slug and never throw', async () => {
+  for (const kind of ['whiteboard', 'hologram', 7, null]) {
+    const s = setup();
+    assert.deepEqual(await routeChipInDialog({ client: s.client, host: s.host }, chip({ slug: COFFEE, kind })), { kind: 'opened' }, String(kind));
+    assert.deepEqual(JSON.parse(s.service.requests.find((request) => request.method === 'POST')?.body ?? '{}'), { slug: COFFEE, intent: 'view' });
+  }
+});
+
 test('routeChipInDialog: a design that is gone, and a window with no rail, are outcomes, not errors', async () => {
   const gone = setup();
   assert.deepEqual(await routeChipInDialog({ client: gone.client, host: gone.host }, chip({ slug: 'no-such-design' })), { kind: 'gone', what: 'design' });

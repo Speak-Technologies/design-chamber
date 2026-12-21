@@ -18,9 +18,12 @@ import {
   type UnknownReason,
 } from '../../shared/artifact-types.ts';
 import type { DesignFileClass } from '../../shared/design-files.ts';
-import type { CheckFindingData, IsoDate, JsonObject } from '../../shared/types.ts';
+import type { ArtboardCheck, CheckFindingData, CheckReport, IsoDate, JsonObject } from '../../shared/types.ts';
 import type { InspectPage, InspectResult } from '../check/render.ts';
+import type { BoardLookIndex } from '../look/board-plan.ts';
+import { darkLook, lightLook } from '../../shared/board/scene/look.ts';
 import { ApiError } from '../http.ts';
+import { createWhiteboardAdapter } from '../whiteboard/adapter.ts';
 
 /** A type's check (§A.4, Whiteboard AD-26, Data AD-D24), run by the generic engine shell in the CLI and the service. */
 export type CheckAdapter = {
@@ -33,6 +36,13 @@ export type CheckAdapter = {
   plan: (dir: string, signal: AbortSignal, only: readonly string[] | null) => Promise<{ parts: LookPart[]; skipped: number; notes: CheckFindingData[] } | { refused: string }>;
   /** Optional measure step per part on the loaded trusted document. Absent = one capture of the part. */
   inspect?: (part: LookPart, page: InspectPage, signal: AbortSignal) => Promise<InspectResult>;
+  /** Optional: how many parts one run draws (default `CHECK_ARTBOARDS_MAX`; a whiteboard's `BOARD_CHECK_PNGS_MAX`). */
+  partsMax?: number;
+  /**
+   * Optional: what the report records of the drawn parts, in plan order, instead of one artboard each (a whiteboard
+   * keeps `artboards` empty and lists `board.pictures`, AD-26). Absent: the artboards as drawn.
+   */
+  record?: (drawn: readonly { part: LookPart; artboard: ArtboardCheck }[]) => Pick<NonNullable<CheckReport['render']>, 'artboards' | 'board'>;
 };
 
 /** One `artifact-json` type's service side (§A.4). Every read is bounded; nothing here may follow a link out. */
@@ -47,12 +57,19 @@ export type ArtifactAdapter = {
   /** Validates one stored comment anchor; null drops the comment. */
   parseAnchor?: (raw: unknown) => JsonObject | null;
   /**
+   * A new comment's anchor as a request sends it (`POST /designs/:slug/comments`): strict, known keys only, every
+   * length capped; null refuses it. Answers the anchor as it is stored. Absent: the type takes no new comments.
+   */
+  parseAnchorInput?: (raw: unknown) => JsonObject | null;
+  /**
    * Trusted render for thumbnails, check pictures and `dc look`: no agent markup and no script; pictures, media
    * and fonts only as `data:` URLs. Served with `TRUSTED_DOCUMENT_CSP`, unchanged. Width and height in CSS px.
    */
   renderTrusted?: (dir: string, signal: AbortSignal, part?: LookPart) => Promise<{ html: string; width: number; height: number }>;
   /** What `dc look` can name for this type (playbook PB-0). */
   lookParts?: (dir: string, signal: AbortSignal) => Promise<LookPart[]>;
+  /** A whiteboard's boxes by id, for the targets of `dc look` (whiteboard technical AD-26, playbook PB-4a). */
+  lookIndex?: (dir: string, signal: AbortSignal) => Promise<BoardLookIndex | null>;
   /** Present when `checks: 'type'`. */
   check?: CheckAdapter;
   /** Opt into media sharing in versions (Whiteboard AD-11, honoured by its W2). */
@@ -93,8 +110,17 @@ export const createArtifactRegistry = (types: readonly Readonly<ArtifactTypeSpec
   };
 };
 
-/** This build's adapters. A type's slice adds its adapter here in the commit that flips it to shipped. */
-export const PRODUCTION_ADAPTERS: readonly ArtifactAdapter[] = Object.freeze([]);
+/**
+ * This build's adapters. A type's slice adds its adapter here in the commit that flips it to shipped. Made on first
+ * use, never as this module loads: the whiteboard adapter's imports reach back to this module, so building it at load
+ * time would depend on which module an entry happened to load first.
+ */
+let production: readonly ArtifactAdapter[] | null = null;
+export const productionAdapters = (): readonly ArtifactAdapter[] => {
+  // The light and dark renderings the board check draws with; the fonts are found beside the bundle (`dist/panel/fonts`).
+  production ??= Object.freeze([createWhiteboardAdapter({ looks: { light: lightLook, dark: darkLook } })]);
+  return production;
+};
 
 // ---- the sentences every route and the CLI share ----
 

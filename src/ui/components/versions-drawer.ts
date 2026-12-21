@@ -17,8 +17,9 @@ export type VersionsOptions = {
   slug: string;
   /** The version the wall shows, if any, and whether it is split against the current design. */
   viewing: () => { id: string; compare: boolean } | null;
-  onView: (id: string) => void;
-  onCompare: (id: string) => void;
+  /** Absent: the item can't show an old version (a whiteboard), so View and Compare are not offered. */
+  onView?: (id: string) => void;
+  onCompare?: (id: string) => void;
   onBackToCurrent: () => void;
   /** The version being restored right now, or null: its Restore shows progress, the others are disabled. */
   restoring: () => string | null;
@@ -96,8 +97,8 @@ export const mountVersions = (options: VersionsOptions): VersionsHandle => {
     const actions = h(
       'div',
       { class: 'dc-version-actions' },
-      btn({ label: active && !viewing?.compare ? 'Viewing' : 'View', variant: 'outline', size: 'xs', pressed: active && !viewing?.compare, onClick: () => { options.onView(row.id); void loadDiff(row.id); } }).el,
-      btn({ label: active && viewing?.compare ? 'Comparing' : 'Compare', variant: 'outline', size: 'xs', icon: 'compare', pressed: active && viewing?.compare, onClick: () => { options.onCompare(row.id); void loadDiff(row.id); } }).el,
+      options.onView ? btn({ label: active && !viewing?.compare ? 'Viewing' : 'View', variant: 'outline', size: 'xs', pressed: active && !viewing?.compare, onClick: () => { options.onView?.(row.id); void loadDiff(row.id); } }).el : null,
+      options.onCompare ? btn({ label: active && viewing?.compare ? 'Comparing' : 'Compare', variant: 'outline', size: 'xs', icon: 'compare', pressed: active && viewing?.compare, onClick: () => { options.onCompare?.(row.id); void loadDiff(row.id); } }).el : null,
       row.current ? null : restoreButton(row, restoring),
       exportButton(row),
     );

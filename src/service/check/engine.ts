@@ -17,7 +17,21 @@ import { BundleMissingEntry, BundleTooLarge, bundleDocument, createLiveFileSourc
 import { resolvePlainTarget } from '../paths.ts';
 import { removeStaleWorkDirs, thumbWorkParent } from '../thumbnails.ts';
 import { checkBrowserArgs, launchOpenOptions, openCdp } from './cdp.ts';
-import { cleanupRuns, createRunDir, ensureChamberDir, newRunId, pngNames, pngRelOf, pngStem, reportPathOf, writeCheckReport, writePng, type CheckOwner } from './output.ts';
+import {
+  cleanupRuns,
+  createRunDir,
+  ensureChamberDir,
+  newRunId,
+  pngNames,
+  pngRelOf,
+  pngStem,
+  removeRunDir,
+  removeRunFile,
+  reportPathOf,
+  writeCheckReport,
+  writePng,
+  type CheckOwner,
+} from './output.ts';
 import { CHECK_RUN_DEADLINE_MS, renderArtboards, type LoadedDocument, type PlannedArtboard } from './render.ts';
 import { entryKeyOf, runStaticChecks, type StaticRun } from './static.ts';
 import { composeWallPicture, planArrangedWallPicture, planWallPicture, WALL_PICTURE_BUDGET_MS, WALL_PICTURE_FILE, WALL_PICTURE_SOURCE_BYTES_MAX, type BoardSource } from './wall-picture.ts';
@@ -134,15 +148,17 @@ export const openCheckRun = async (
       written.push(file);
       return file;
     },
+    // Removals go through output.ts, which follows no link: the agent may swap `.chamber` for one while the run is going.
     checkAborted: async (aborted) => {
       if (!aborted) return;
-      await rm(path.join(dir, '.chamber', 'check', runId), { recursive: true, force: true }).catch(() => undefined);
+      await removeRunDir(dir, runId);
       throw new CheckInterrupted();
     },
     finish: async (keptRels, nowMs) => {
       const pngs = keptRels.map((rel) => path.join(dir, ...rel.split('/')));
-      for (const orphan of written.filter((file) => !pngs.includes(file))) await rm(orphan, { force: true }).catch(() => undefined);
-      if (pngs.length === 0) await rm(path.join(dir, '.chamber', 'check', runId), { recursive: true, force: true }).catch(() => undefined);
+      // Every file written sits directly in the run folder, so its name is all the removal needs.
+      for (const orphan of written.filter((file) => !pngs.includes(file))) await removeRunFile(dir, runId, path.basename(orphan));
+      if (pngs.length === 0) await removeRunDir(dir, runId);
       await cleanupRuns(dir, pngs.length > 0 ? new Set([runId]) : new Set(), nowMs);
     },
     close: () => rm(workDir, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined),
@@ -411,7 +427,8 @@ export const runTypeCheck = async (input: RunTypeCheckInput): Promise<RunTypeChe
   if ('refused' in planned) throw new CheckUsageError(planned.refused);
   if (input.staticOnly === true) return { report: { ...base, render: null }, reportPath: null, pngs: [] };
 
-  const parts = planned.parts.slice(0, CHECK_ARTBOARDS_MAX);
+  const partsMax = adapter.check.partsMax ?? CHECK_ARTBOARDS_MAX;
+  const parts = planned.parts.slice(0, partsMax);
   const overLimit = planned.parts.length - parts.length;
   const renderTrusted = adapter.renderTrusted;
   if (input.browserPath === null || renderTrusted === undefined) {
@@ -485,13 +502,19 @@ export const runTypeCheck = async (input: RunTypeCheckInput): Promise<RunTypeChe
     findings.push(...outcome.findings);
     if (outcome.unavailable) findings.push({ code: 'render-failed', file: null, screen: null, viewport: null, detail: "This browser build can't be driven. Set another browser in Settings." });
     const skipped = overLimit + planned.skipped + outcome.notRendered;
-    if (!outcome.unavailable && overLimit > 0) findings.push({ code: 'render-skipped', file: null, screen: null, viewport: null, params: { count: overLimit, max: CHECK_ARTBOARDS_MAX, reason: 'limit' } });
+    if (!outcome.unavailable && overLimit > 0) findings.push({ code: 'render-skipped', file: null, screen: null, viewport: null, params: { count: overLimit, max: partsMax, reason: 'limit' } });
     if (!outcome.unavailable && outcome.notRendered > 0 && (outcome.stoppedBy === 'budget' || outcome.stoppedBy === 'failures')) {
-      findings.push({ code: 'render-skipped', file: null, screen: null, viewport: null, params: { count: outcome.notRendered, max: CHECK_ARTBOARDS_MAX, reason: outcome.stoppedBy } });
+      findings.push({ code: 'render-skipped', file: null, screen: null, viewport: null, params: { count: outcome.notRendered, max: partsMax, reason: outcome.stoppedBy } });
     }
     const okCount = outcome.artboards.filter((artboard) => artboard.ok).length;
     const state: RenderCheckState = outcome.unavailable ? 'failed' : parts.length === 0 ? 'done' : okCount === 0 ? 'failed' : okCount < parts.length ? 'partial' : 'done';
-    const render: NonNullable<CheckReport['render']> = { state, browser: browserClassOf(browserPath), keys, artboards: outcome.artboards, skipped, findings };
+    // A type that records its parts its own way (a whiteboard's pictures) gets each drawn artboard with its part.
+    const drawn = outcome.artboards.flatMap((artboard) => {
+      const part = artboard.screen === null ? undefined : partOf.get(artboard.screen);
+      return part === undefined ? [] : [{ part, artboard }];
+    });
+    const recorded = adapter.check.record === undefined ? { artboards: outcome.artboards } : adapter.check.record(drawn);
+    const render: NonNullable<CheckReport['render']> = { state, browser: browserClassOf(browserPath), keys, skipped, findings, ...recorded };
     const report: CheckReport = { ...base, render };
     const reportPath = await writeCheckReport(dir, report);
     const pngRels = outcome.artboards.flatMap((artboard) => artboard.pngs);

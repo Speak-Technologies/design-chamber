@@ -89,5 +89,11 @@ synthesized two-finger gesture, so Play after a pinch still needs a try on a rea
 Present is in the viewer's **More actions**, after Continue in chat. It uses the rail's layout: the bar under the
 stage, never hiding, every control 44 px, swipe in the margin to move. See [Present](present-and-slides.md).
 
+## Whiteboards on the phone
+The whiteboard’s chrome keeps every control at 44 px on a touch screen. The
+formatting row sits above the tool bar and takes its place while the keyboard is up. A board that is only shown
+(view mode) offers Select, Hand and **Open full screen**, and none of the editing controls. See
+[Whiteboard](../pages/whiteboard.md).
+
 ---
-*Last updated: 2026-12-21: four live frames (was two). Earlier: 2026-12-20, arranged canvases; 2026-12-19, Present; 2026-11-27, the phone shell (page and drawer tab, hidden computer actions, keyboard, two live frames).*
+*Last updated: 2026-12-21: four live frames (was two). Earlier: 2026-12-20, arranged canvases, and whiteboard chrome on the phone; 2026-12-19, Present; 2026-11-27, the phone shell (page and drawer tab, hidden computer actions, keyboard, two live frames).*

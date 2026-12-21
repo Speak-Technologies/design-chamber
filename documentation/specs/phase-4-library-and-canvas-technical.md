@@ -3,7 +3,7 @@
 Status: technical design (architect, 2026-12-19), branch `feat/phase-3`. Requirement specs:
 `documentation/specs/phase-4-library-and-canvas.md` (V1 library types, V2 free canvas, V3 design systems; slices
 L-1, S-A to S-F, C-1 to C-7) and `documentation/specs/phase-4-design-systems-audit.md` (items A1 to A8). Owner
-answers: `docs/BRIEF.md`, "Owner decisions (2026-12-19, Phase 4 and Phase 5)": full hand styling (C-5a and C-5b)
+answers: `docs/BRIEF.md`, "Owner decisions (2026-12-19, Phase 4, Phase 5 and Phase 5.5)": full hand styling (C-5a and C-5b)
 ships; Claude's pages are **walls**; 40 screens per wall and 120 per canvas; no extra theme modes (notice only);
 system limits 1,000 files, 256 MB per system, 32 MB per file for video and PDF.
 
@@ -233,6 +233,15 @@ type CheckAdapter = {
    * boundaries). Absent = the engine takes one capture of the part at its width and height.
    */
   inspect?: (part: LookPart, page: InspectPage, signal: AbortSignal) => Promise<InspectResult>;
+  /** Optional (added by the whiteboard check): how many parts one run draws. Absent = CHECK_ARTBOARDS_MAX. */
+  partsMax?: number;
+  /**
+   * Optional (added by the whiteboard check): what the report records of the drawn parts, in plan order, instead of
+   * one artboard each (a whiteboard keeps `artboards` empty and lists `render.board.pictures`). Absent = the
+   * artboards as drawn.
+   */
+  record?: (drawn: readonly { part: LookPart; artboard: ArtboardCheck }[]) =>
+    Pick<NonNullable<CheckReport['render']>, 'artboards' | 'board'>;
 };
 /** The envelope is the playbook PB-0's; every type's part carries at least these. */
 type LookPart = { type: ArtifactTypeId; label: string } & JsonObject;
@@ -420,6 +429,12 @@ Both designs were read against this contract (Data `phase-4-data-technical.md` a
    `only` (Data's `--screen dashboard|story|step:<n>`; the whiteboard answers `refused`) and an optional `inspect`
    on today's `InspectPage` (Data's measured layout findings and section cuts). The engine dispatch is generic and
    built once by WP-L1; Data's WP-D1g and Whiteboard's W1-C add adapters and their report text only.
+   As built, the whiteboard check (W1-C) added two optional hooks (`src/service/artifacts/registry.ts`, read in
+   `src/service/check/engine.ts`): **`partsMax`**, how many parts one run draws (the engine slices the plan to it and
+   names it as `max` in `render-skipped`; a whiteboard passes `BOARD_CHECK_PNGS_MAX`), and **`record`**, which turns
+   the drawn parts into the report's `artboards` and `board` fields (a whiteboard keeps `artboards` empty and lists
+   `render.board.pictures`). Both are generic, not whiteboard-specific; unset, the engine uses `CHECK_ARTBOARDS_MAX`
+   and records one artboard per drawn part, exactly as before.
 4. **One report field.** Whiteboard widens `CheckReport.kind`; Data adds `CheckReport.type?: 'data'`. Settled on
    **`kind`** (`types.ts:673` already discriminates by it; one field, no state where the two disagree). Data's
    `type` becomes `kind: 'data'`; `ArtboardCheck.scheme`, `CheckParams.part` (Data) and `render.board`,

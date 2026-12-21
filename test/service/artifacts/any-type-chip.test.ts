@@ -48,12 +48,13 @@ test('Something else answers a chip that asks the agent to pick a type, and make
   const text = chip.text;
   assert.match(text, /^\[Design Chamber\] Something new/);
   assert.ok(text.includes('A board to plan our team offsite.'), text);
-  // One line per shipped type, and none for a type this build doesn't ship.
+  // One line per shipped type, and none for a type this build doesn't ship (Data).
   assert.match(text, /^- Page: /m);
   assert.match(text, /^- Canvas: /m);
   assert.match(text, /^- Design system: /m);
-  assert.doesNotMatch(text, /^- Whiteboard: /m);
-  assert.doesNotMatch(text, /artifact\.json/);
+  assert.match(text, /^- Whiteboard: /m);
+  assert.doesNotMatch(text, /^- Data/m);
+  assert.match(text, /For any other type, write artifact\.json first\./);
   assert.match(text, /say which in one line/i);
   assert.ok(text.includes(root), 'names the designs folder');
   assert.ok(text.includes(path.join(root, 'AGENTS.md')), 'points at the guide');
@@ -83,8 +84,13 @@ test('Something else needs a brief and refuses a kind beside it', async (t) => {
   assert.deepEqual(await readdir(root).then((names) => names.filter((name) => !name.startsWith('.') && name !== 'AGENTS.md')), []);
 });
 
-test('once a new type ships, the text names its line and artifact.json, and stays under the host cap', () => {
-  const types = ARTIFACT_TYPES.map((spec) => (spec.id === 'whiteboard' ? { ...spec, shipped: true } : spec));
+test('a build that ships only the design types names no artifact.json; with a new type, its line and artifact.json, under the host cap', () => {
+  const before = ARTIFACT_TYPES.map((spec) => (spec.id === 'whiteboard' ? { ...spec, shipped: false } : spec));
+  const designsOnly = buildAnyTypeChipText({ brief: 'x', designsRoot: '/d', sessionId: null, checkCommand: null, types: before });
+  assert.doesNotMatch(designsOnly, /^- Whiteboard: /m);
+  assert.doesNotMatch(designsOnly, /artifact\.json/);
+  assert.match(designsOnly, /Leave "sessionId" out of design\.json\. /);
+  const types = ARTIFACT_TYPES;
   const text = buildAnyTypeChipText({ brief: 'x'.repeat(BRIEF_MAX + 50), designsRoot: `C:\\${'d'.repeat(400)}`, sessionId: 'ses_"quoted"\nline', checkCommand: null, types });
   assert.match(text, /^- Whiteboard: /m);
   assert.match(text, /For any other type, write artifact\.json first\./);
@@ -102,7 +108,7 @@ test('Something else from a new chat (no chat id yet) leaves the chat id out of 
   const { chip } = (await answer.json()) as ChipResponse;
   assert.doesNotMatch(chip.text, /"sessionId": /);
   // Nothing links an `any:` chip, so the text promises no link; the agent names its folder instead.
-  assert.match(chip.text, /Leave "sessionId" out of design\.json\. Design Chamber can't link this chat to what you make, so tell the user the folder's name when you finish\./);
+  assert.match(chip.text, /Leave "sessionId" out of design\.json or artifact\.json\. Design Chamber can't link this chat to what you make, so tell the user the folder's name when you finish\./);
   assert.doesNotMatch(chip.text, /links the chat later/);
   assertHostAcceptsChip(chip, 'Something else from a new chat');
 });

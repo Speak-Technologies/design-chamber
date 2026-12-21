@@ -239,6 +239,8 @@ export const createFakeExports = (deps: { design: (slug: string) => DesignJson; 
           nextEnd = 'done';
           return { job: structuredClone(view) };
         }
+        // Phase 4 whiteboard (C23): the board kinds are refused as the service does until W6.
+        if (body.kind === 'board-png' || body.kind === 'board-pdf' || body.kind === 'board-svg' || body.kind === 'board-zip') throw new ServiceError('internal', 'Not built yet.');
         const planned = plan(body.slug, body);
         if (planned.refusal) throw new ServiceError('invalid', planned.refusal.message);
         started.push(structuredClone(body));

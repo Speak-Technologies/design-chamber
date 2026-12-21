@@ -12,7 +12,7 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, renameSync } from 'node:fs';
-import { link as fsLink, lstat as fsLstat, realpath as fsRealpath, unlink as fsUnlink, mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { link as fsLink, lstat as fsLstat, realpath as fsRealpath, unlink as fsUnlink, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -188,6 +188,49 @@ export const isPlainTarget = async (base: string, segments: readonly string[], d
   } catch {
     return false;
   }
+};
+
+// ---- An item's `.chamber/` ----
+
+/** What `ensureChamberFolder` throws when `.chamber` is a link or not a folder (callers turn it into their own sentence). */
+export const CHAMBER_REFUSED = '.chamber is a link or not a folder';
+
+/**
+ * A design's or item's `.chamber/`, as the service may use it: 'folder', 'absent', or 'refused' when it is a link
+ * (a junction on Windows) or not a folder. The agent can put a link there, to a folder outside the designs root or
+ * to another item, and nothing is read or written through it.
+ */
+export const chamberFolderOf = async (dir: string): Promise<'folder' | 'absent' | 'refused'> => {
+  const info = await fsLstat(path.join(dir, '.chamber')).catch(() => null);
+  if (info === null) return 'absent';
+  return info.isDirectory() && !info.isSymbolicLink() ? 'folder' : 'refused';
+};
+
+/**
+ * `.chamber/` of a design or item, made when it is not there (never recursively, so a folder deleted meanwhile stays
+ * deleted: that mkdir's ENOENT is thrown as it is); throws `Error(CHAMBER_REFUSED)` when it is a link or not a folder.
+ */
+export const ensureChamberFolder = async (dir: string): Promise<void> => {
+  if ((await chamberFolderOf(dir)) === 'absent') {
+    await mkdir(path.join(dir, '.chamber')).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    });
+  }
+  if ((await chamberFolderOf(dir)) !== 'folder') throw new Error(CHAMBER_REFUSED);
+};
+
+/**
+ * A file in `.chamber/` (`name`, one segment), only when both are what the service made: a real folder and a plain
+ * file (at most `maxBytes` when given). Null when absent, a link, too large or unreadable; nothing is read through a link.
+ */
+export const readChamberText = async (dir: string, name: string, maxBytes = Number.POSITIVE_INFINITY): Promise<string | null> => {
+  // One plain name only: never `..`, a separator (either kind) or an empty name, so nothing outside `.chamber` is read.
+  if (name === '' || name === '.' || name === '..' || /[\\/]/.test(name)) return null;
+  if ((await chamberFolderOf(dir)) !== 'folder') return null;
+  const file = path.join(dir, '.chamber', name);
+  const info = await fsLstat(file).catch(() => null);
+  if (info === null || !info.isFile() || info.size > maxBytes) return null;
+  return readFile(file, 'utf8').catch(() => null);
 };
 
 // ---- Slugs (§6.1, §9.1) ----

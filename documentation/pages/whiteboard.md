@@ -1,0 +1,336 @@
+# Whiteboard (the open board and its chrome)
+
+What a whiteboard looks like once it is open on the rail, on the phone and on the full-screen page: the bar above it,
+the tool bar, the formatting row, the page strip, undo, redo and zoom, the notices band, the comment pins, the
+first-use hint, the message box under it and the screens for a board that can't be shown. The canvas itself
+(drawing, selecting, moving) is the board view. Specs: `documentation/specs/phase-4-whiteboard.md` (what the
+user sees) and `documentation/specs/phase-4-whiteboard-technical.md` (AD-9, AD-18 to AD-20).
+
+**Status:** built end to end, shipped (Phase 4 PR 3), and checked in the visual harness (the `whiteboard-editor`
+scenario). Not yet seen on a real host: a folder install, the bundled fonts there, a real phone, a real IME and a
+screen reader.
+
+Code: `src/ui/whiteboard/editor/` (`board-editor.ts` connects the board file, the view, the tools, the mind map, the
+chrome, the screen-reader mirror, the message box and Versions; `editor-model.ts` holds its rules that need no page),
+`src/ui/whiteboard/chrome/` (one file per part, plus `*-model.ts`), `src/ui/whiteboard/a11y-tree.ts`,
+`src/ui/whiteboard/type-view.ts`, `src/ui/styles/whiteboard.css` and `whiteboard-editor.css`. Tests:
+`test/ui/board/editor/editor-model.test.ts`, `test/ui/board/chrome-models.test.ts`, and the `whiteboard-editor` and
+`whiteboard-chrome` scenarios.
+
+## Opening a board
+
+A whiteboard opens from its card in the library like a design. Above the board is one bar: **Library** (back), the
+board's title, **Comments**, **Versions** and **Continue in chat** (icons on the rail and the phone). Under the board
+is the message box (**Ask the agent**). Every change is saved as it is made; the save status sits by Undo and Redo.
+
+| Where | What it can do |
+|---|---|
+| Full-screen page | Everything: every tool, the page strip, the formatting row, copy and paste, comments, Versions. |
+| Rail (320 to 480 px) | Full editing, as on the page, with a compact tool bar (see "The tool bar by width"): a sticky takes 2 taps (Sticky, then the board), undo, comments and Ask the agent all work. Each open view keeps its own unsaved changes, so the rail beside the page never writes over the page's. |
+| Phone | The same as the rail, with 44 px controls. Connector, Line and Comment are under **More tools**. |
+| View only (a board the type lets you look at but not change) | Select and Hand, zoom, pages, the message box, and **Open full screen**, which says how to get to the page. A drag, a tool key or Delete changes nothing. |
+
+- **Keys:** Ctrl+Z (Cmd+Z on a Mac) undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and
+  paste the selection; a copy carries the board's own format and plain text, so it pastes into another board or as
+  text anywhere else, and plain text from another app pastes as a sticky note. Ctrl+D duplicates, Ctrl+A selects
+  everything on the page, Delete removes the selection. Nothing happens while you type in a sticky or the message box.
+- **Ask the agent:** the chip in the message box names what is selected and the page ("2 sticky notes and 1 shape on
+  Ideas"); with nothing selected it says "What I’m looking at on Ideas" and sends the part of the page on screen. The
+  message carries the page and the item ids, never their text. Removing the chip (its ×) sends the message without
+  them; Esc in the message box goes back to the board and keeps the chip.
+  The tool bar's **Ask the agent** moves to the message box.
+- **Versions:** the same drawer as a design, with **Restore** on each version (a board has no View or Compare yet).
+  A restore says "Restored vN" with **Undo**, and never shows as an agent change.
+- **Comments:** **C** (or Comment in the tool bar) turns the Comment tool on; a hint at the top says "Click an item, or
+  two corners of an area. Esc stops." A click on an item, or Enter on the selected one, opens the card at the top of
+  the **Comments** drawer, naming the item by its words now ("Sticky note “Pricing tiers”"). **Enter** adds the
+  comment, **Shift+Enter** starts a new line, **Esc** closes the card and keeps the words for next time. A failed add
+  says why and keeps the words. The tool stays on until Esc or another tool. The comment is pinned to the item by its
+  id and page, so the pin follows the item when the user moves it or the agent rewrites the file. The pin hangs on the
+  item's top edge, so it never covers the item's words. When the item is
+  gone the pin stays where it was, dashed, and its card and row say "The item this was on is gone. The pin stays where
+  it was." A pin opens its thread in the drawer: edit (Enter saves), **Resolve**, **Delete**, **Send this**. The
+  drawer lists Open, Sent and Resolved by board page, with **Send N comments to chat** at the foot; a row goes to its
+  page and item. The bar's **Comments · N** counts the open ones (the rail's icon says "Comments, N open"). The
+  screen-reader mirror adds "2 comments, 1 open" to an item's name. A focused pin opens its thread with Enter or Space,
+  whatever tool is on. On a phone a pin opens its thread with a tap. Comments and Versions share the drawer: one at a
+  time, and Esc in either gives the keyboard back to the board. Comments are kept by the service with the board (its
+  `.chamber/artifact-state.json`), so they are there in every view and after a restart.
+- **Comment on an area:** right click (a long press on a phone) on the empty board, then **Comment on an area…**, then
+  click two opposite corners (the hint says "Click one corner of the area, then the opposite one", then "Now click the
+  opposite corner. Esc cancels."). A dashed box follows the pointer between the clicks. With the Comment tool on, a
+  click on the empty board starts an area the same way, and a drag marks one in a single move; with several items
+  selected, Enter comments on the area around them. The card says "Area with 3 items" and the words of those items;
+  the comment carries the ids inside the area, so sending it tells the agent which items it is about. Its pin hangs on
+  the area's top right corner and is never dashed (only a page that is gone detaches it). An area with a corner past
+  the board's edge is refused ("That area is off the edge of the board. Mark one nearer the items."), as is one too
+  big ("That area is too big to comment on. Mark a smaller one."); an area is never moved to fit.
+- **Comments on the rail and the phone:** the drawer covers the board there. When a new comment's card opened it
+  (the Comment tool, or Comment on an area), adding, **Cancel** or Esc closes it too, so the board and the new pin are
+  back in one step; opened with **Comments**, it stays open. On a touch screen the empty list says "Pick Comment in
+  the toolbar or under More tools, then tap an item, or tap two corners for an area."
+- **Leaving:** Library waits up to 4 seconds for the last save. If it has not landed, a toast says the changes are
+  kept on this computer and saved when the board opens again.
+
+## What the user sees
+
+The chrome is a layer over the board. It never changes the board's size, so nothing under it jumps.
+
+| Part | Where | What it does |
+|---|---|---|
+| Page strip | Top left | One tab per page; a click switches. The ⋯ on the open tab: Rename, Move earlier, Move later, Delete page. The + adds a page. Double click renames. A single page hides the strip until a second one exists. When the tabs do not fit, the strip scrolls sideways: the open tab stays in view, and an edge with more tabs past it fades. |
+| Undo, Redo, save status | Top right | Undo and redo are the board's own history. "Saved" is quiet; "Not saved" is a button that tries again. |
+| Notices | Under the page strip on the page; above the tool bar on the rail and the phone | What the agent or the other view changed and what went wrong. See below. |
+| Formatting row | Above the tool bar | Appears when something is selected: colour, size, font (text only) and alignment (text only). Only the controls every selected item takes are shown. Colour and Size show and say their value ("Size: Medium", a size not set being the one the item is drawn at), or "mixed" when the selected items differ. On a touch screen and the phone it also has **Duplicate** and **Delete** (there is no Delete key or Ctrl+D there), each one undo step and named for what is selected ("Delete 2 sticky notes"); **More tools** lists them too, first, above a line and the tools. Steps to delete on touch: tap the item, tap Delete, 2. |
+| Tool bar | Bottom centre | Select, Hand, Text, Sticky note, Section, Shape, Connector, Mind map, Comment and **Ask the agent**. Each tool has a tooltip with its key. |
+| Zoom | Bottom right | The percent opens a menu (50%, 100%, 200%, fit page, fit everything, fit selection). The page also has plus and minus. |
+| Pins | On the board | Comment pins follow their item. A pin whose item is gone stays where it was, dashed. Pins closer than a pin fold into a count at low zoom. |
+| Empty hint | Centre | One line: "Press S, then Enter or click, for a sticky note. Or ask the agent to fill the board." (a phone says "Tap Sticky note, then tap the board. Or ask the agent to fill it."). No templates are offered. |
+| Loading | Over the board | Holds the board's thumbnail edge to edge (in a dark theme turned dark and faint, its empty board the page's own colour, as the thumbnail is drawn light), says "Loading board…" only after a second, then fades away when the board is drawn. |
+
+### The tool bar by width
+
+| Place | Tools in the bar | The rest |
+|---|---|---|
+| Page | All nine | |
+| Rail 440 px and wider | Select, Hand, Sticky, Text, Shape, Connector | **More tools**: Section, Mind map, Comment |
+| Rail 360 to 439 px | Select, Hand, Sticky, Text | More tools |
+| Rail under 360 px | Select, Sticky | More tools |
+| Phone (390 px) | Select, Hand, Sticky, Text | More tools: Section, Shape, Connector (and Line), Mind map, Comment |
+| View only (a board that can’t be edited) | Select and Hand only | |
+
+Switching tools is instant: the button is pressed before anything else happens. With the keyboard, a tool that makes
+an item (Sticky note, Text, Shape, Section, Mind map) and then Enter or Space makes it in the middle of the view, as a
+click there would: S, Enter is a sticky ready for typing. A tool picked from the bar with Enter or Space, or from a
+menu, hands the keyboard to the board, so the next Enter makes the item (Tab to the bar, Enter on Sticky note,
+Enter: 3 steps). Enter on a selected item, or a double click, opens its words with the caret after them, a
+section's title as a sticky's text; only a section just made has its title selected, so typing replaces it. On a touch
+screen the tools are 44
+px, so the rail's **Ask the agent** button shows just "Ask" to keep the row inside its box. **More tools** shows every
+row in full when the window has room for it, above or below the button; with less room it scrolls.
+
+### Notices
+
+- **The agent removed the page <page>.** When the page the change was on is gone, the notice names it and has Undo
+  and Dismiss only (there is nothing left there to show); the board shows a page that is left.
+- **The agent changed N items on <page>.** Show (selects them), Undo, Dismiss. If some were items you were editing:
+  "The agent changed 2 items you were editing. Showing the agent’s version.", a list with **Use mine** per item and
+  **Use mine for all**. If earlier undo steps had to be dropped it says so.
+- **The agent’s last change to the board can’t be read: <reason>, line N. Showing the last good version.** with Ask the
+  agent to fix and Restore the last good version. It has no Dismiss and stays until the file is fixed. The board is
+  read only meanwhile. When the file is damaged (it does not parse at all), it says so in plain words: "The agent’s
+  last change left the board file damaged (line 20), so it can’t be read. Showing the last good version." and "Ask the
+  agent to fix it." With no good version to show, the board's screen says "The board file is damaged (line 20), so it
+  can’t be opened." Ask the agent to fix still sends the exact problem to the agent.
+- **Not saved: <reason>.** Your changes stay on the board; **Try again**.
+- **The agent removed the sticky note you were editing.** (or the text, shape, section, connector, mind map or
+  topic) "What you typed is kept: “the first words you typed”" with **Put back** and **Discard**, the same two words as
+  in a row of the folded notice (a screen reader hears which item each button is for: "Discard what you typed in
+  sticky note “Pair on billing”"). Put back returns the item as
+  it was, in its old place, with the words you typed, as one undo step. It never writes over what the agent did since:
+  if the agent deleted the item's page, the item goes on the page on show ("Its page is gone, so the sticky note is
+  back on Risks."); if the agent added an item with the same id again, yours comes back as a copy and the agent's is
+  left alone ("The agent has added its own sticky note in its place, so yours is back as a copy."). A topic goes back
+  under its old parent at its old place, or on the map's main topic when the parent is gone too. A topic that had
+  topics under it comes back alone: the ones under it stay as the agent left them. If the agent removed the topic and
+  then the whole map, Put back returns the map with the topic and your words in it.
+  - **Two or more waiting fold into one notice**: "The agent removed 3 items you were editing. What you typed in each
+    is kept." with **Put all back**, **Discard all** and a list (open on the page, behind Show 3 items on the rail and
+    the phone) with a row per item, named with the first words typed ("Sticky note “Pair on billing”"), each with its
+    own Put back and Discard. Open on the rail and the phone, the button reads Hide and the list shows about three
+    rows (two on a touch screen, where each row is 44 px tall), then scrolls on its own; an edge with more rows past
+    it fades. On a touch screen in the rail and on the phone the button is a 44 px arrow (down to show, up to hide,
+    named "Show 3 items" or "Hide 3 items"), so the notice's buttons keep to one row. Put all back says "Put 3 items back with what you typed." and, if some can't land, why.
+  - After any of these buttons the keyboard is back on the board, so Ctrl+Z and the arrows work at once.
+  - **The notice holds your words, so it never leaves on its own.** It has no ×, it is not timed, and no other
+    sentence pushes it out (only the newest two passing sentences show; these notices are counted apart). It goes when
+    the item is back or when you press Discard, which lets the words go.
+  - **When it can't land**, the notice and the button stay and one sentence says why; pressing again replaces that
+    sentence, it never stacks. On a full board: "This board is full (it holds up to 3,000 items and topics), so the
+    sticky note can’t be put back yet. Delete something, then try again. The notice stays." Otherwise: "The sticky note
+    couldn’t be put back. The notice stays so you can try again."
+  - **Up to 20 wait at once.** One more and the oldest is put back for you ("Lots of removed items were waiting, so
+    the oldest was put back with what you typed."); only if that fails is it let go, with a sentence that says so.
+  - **Leaving the board** (Library, or opening another item) puts every waiting item back first, so the words are
+    saved with the board, and a toast says so. If one can't go back, the board stays open that once and says "What you
+    typed can’t be put back yet, and leaving the board loses it. Make room and put it back, or leave again to go
+    without it." Words removed after that hold the next leave once more. The waiting words live only in the open
+    view: they are not in the draft, so closing the app or a reload of the view loses them.
+- Also: after Undo on an agent's change, "The agent’s changes to N items are undone." with **Redo**, which brings
+  the agent's version back. If your own Undo (the tool bar's, or Ctrl or Cmd+Z) takes that step back, the agent's
+  change is there again and the notice goes with the step. And a clash with your other Design Chamber view.
+
+At most three notices show on the page, two on the rail and the phone, and one on the rail with a touch screen
+(where each notice's 44 px buttons make it tall), so the band keeps to about a third of the board, a fifth on a
+touch rail; the rest are counted ("1 earlier notice") and show as the ones in view go. Waiting words, a failed save and a file that can't be read always stay in view, and the
+newest of the rest fill the other places, so a new agent notice is never hidden behind waiting words. A notice slides in with a short fade and move (off with reduced
+motion). Agent-written names are cut to 40 characters, flattened to one line and shown as text only.
+
+### Phone and view mode
+
+On the phone the chrome follows the rules in [Phone](../features/phone.md): every control is at least 44 px (the
+message box too), the formatting row sits above the tool bar and takes its place while the on-screen keyboard is up.
+A board in view mode has no undo, redo, page add, page menu, formatting row or editing tool, and **Open full screen**
+is shown instead; its comment threads can be read and sent but not changed.
+
+### Keyboard and screen readers
+
+- The tool bar is one tab stop; arrows, Home and End move inside it.
+- The board is an application named "whiteboard". Tab walks the items in reading order (left to right, top to bottom,
+  a section followed by its members) through a hidden mirror of at most 200 nodes: each item has a name such as
+  "Sticky, yellow: Pricing tiers" or "Connector from Pricing tiers to Plans".
+- Every button has a name; the selected tool, colour and align are shown by shape as well as colour.
+- High contrast (forced colours) draws the board in the system's colours whatever the theme: items in the board's
+  colour with an outline (a mind map's central topic too, not filled), words, lines and connectors in the text
+  colour, the selection and focus in the highlight colour. A field being typed in keeps those colours, and a theme switch while typing repaints it at once.
+
+## Tools and typing
+
+What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/whiteboard/tools/` (the tools and
+`createBoardTools`, which the editor wires to the board view), `src/ui/whiteboard/text-editor/`, the pure rules in
+`src/ui/model/board/tools/` and `src/ui/model/board/text/`, `src/ui/styles/whiteboard-tools.css`. Tests:
+`test/ui/board/tools/` and the `whiteboard-tools` scenario.
+
+### Making things
+
+| Tool | Key | A click | A drag |
+|---|---|---|---|
+| Select | V | Selects | Moves, or draws a selection box |
+| Hand | H | | Pans |
+| Text | T | Opens a text where you clicked; it is made once it has words | Sets the text’s width |
+| Sticky note | S | A 200 by 200 sticky, ready for typing | Draws it (always square) |
+| Section | F | A default section with its title selected | Draws it; items wholly inside go into it |
+| Shape | R (the last shape), Shift+R rounded, O ellipse, D diamond | The shape at its default size | Draws it |
+| Connector | Shift+L | A short arrow to the right | From one item to another |
+| Line | L | A short line | Straight, no arrow heads |
+| Mind map | M | A central topic ready for typing (see [Mind maps](#mind-maps)) | |
+| Comment, Ask the agent | C, A | Handled by the editor around the board | |
+
+- A drag snaps to other items’ edges and centres and to the grid, with guide lines. Shift keeps it square, Alt draws
+  from the centre, Ctrl or Cmd turns snapping off. Escape stops a drag, or goes back to Select.
+- After making something the tool goes back to Select and the new item is selected. A new item takes the colour,
+  size and line style last used for its kind.
+- Every new item, delete, duplicate and style change is one undo step.
+- A connector end near an item shows the item’s outline and its four side points; the one it will use is filled.
+  An end on an item stays attached when either item moves; an end on empty board stays where it was dropped. The
+  line shown while dragging takes the same route the saved connector will.
+- Deleting a section deletes what it holds, except locked items, which stay and move out of it. Connectors to a
+  deleted item stay. Duplicating a section copies what it holds inside the copy.
+- Draw (P), Eraser (E) and Table (Shift+T) come with later slices.
+
+### Typing
+
+- Double click an item, or select it and press Enter, to type in it. Ctrl or Cmd+Enter on a sticky makes the next
+  sticky to its right.
+- The text stays where the board draws it, in the same size, font and colour, and moves and zooms with the board.
+  A sticky’s text gets smaller to fit as you type; past the smallest size the sticky grows taller.
+- Clicking anywhere else on the board, leaving the field, or Escape saves (one undo step): what you typed is never lost
+  to a key pressed to get out. A sticky you have just made and leave with nothing typed goes again, as if it was never
+  made (Redo brings it back).
+  Ctrl or Cmd+Z inside the field undoes typing.
+- The field is its own: a press, a drag, a double click and a right click in it place the caret, select words and open
+  the browser's menu, and never move or select the item under it. A press, a double click or a long press on its bar
+  or on a comment pin is that control's too, and a right click there opens neither menu. Text past a box that does
+  not grow (a shape, a fixed sticky) scrolls in the field with the wheel or a finger; at the end of the text the
+  wheel stops there and never pans the board. Ctrl+wheel or a pinch zooms the board wherever it starts, and the wheel
+  over the bar or a pin pans the board as it would next to it.
+- Library (Back) with the field open puts its words on the board and saves them before the board closes. If the board
+  closes another way, its words go out in the board's last save; if the frame itself goes away first (the app quits),
+  they are kept and saved the next time the board opens.
+- A bar above the item has Bold, Italic, Underline, Strikethrough, Code, Link, and bulleted, numbered and check
+  lists, each with its key (Ctrl or Cmd+B, I, U, Shift+X, E, K). Typing "- ", "1. " or "[] " at the start of a line
+  starts a list too. Section titles and connector labels are one plain line. Link takes a web address; anything else
+  says "Use a web address that starts with https:// or http://."
+- While an input method is composing (Japanese, Chinese, Korean), Enter, Escape and Tab belong to it.
+- Text is limited to 10,000 characters and titles and labels to 200. A paste past the limit is cut, and a note under
+  the item says so. Anything typed or pasted is kept as plain words: markup never becomes part of the page, and
+  hidden direction and control characters are removed.
+- On a phone the board moves so the whole field sits above the keyboard and the bar on top of it. While a field is
+  open with the keyboard up, the message box below the board steps aside, so the board has that room too; it comes
+  back when the field closes. A bar wider than the screen starts at its first button and scrolls sideways.
+- When typing starts, the board moves so the whole field shows clear of the bars floating over it (the page strip,
+  the notices, the tool bar), with room for the formatting bar above it, and it keeps the field in the clear as it
+  grows: a new mind map topic past the edge, or a long line, comes into view. On the rail and the phone typing starts
+  at 50% zoom or closer, eased (at once under reduced motion), and the selection's formatting row and the zoom step
+  back while the field is open, since the field's own bar has the formatting.
+
+## Mind maps
+
+A mind map is one item on the board: a central topic and its branches, laid out by the board (WP-W4-B). Code:
+`src/ui/whiteboard/mindmap/` (the controller, the drawing hook and the map's controls), the pure rules in
+`src/ui/model/board/mindmap/`, `src/ui/styles/whiteboard-mindmap.css`. Tests: `test/ui/board/mindmap/` and the
+`whiteboard-mindmap` scenario.
+
+### Making and growing a map
+
+- The Mind map tool (M) and a click make a central topic with its words selected, ready for typing.
+- Click a topic to select it (the central topic selects the whole map too, so a drag on it moves the map). Double
+  click a topic, or select it and press F2 or Space, to type in it. Typing a letter starts typing with that letter.
+- With a topic selected: Tab adds a child, Enter adds a sibling below (a child on the central topic), Shift+Enter a
+  sibling above, Shift+Tab moves the topic out a level, Alt+Up and Alt+Down move it among its siblings, Ctrl or
+  Cmd+. collapses or expands its branch, Delete removes it and its branch, and the arrows move along the map as it is
+  drawn (left to the parent and right to the first child on the right side, mirrored on the left side, up and down
+  in an org chart). Escape leaves the map with the whole map selected; Enter goes back in to the central topic.
+- While typing in a topic: Enter saves and adds a sibling, Tab saves and adds a child, Shift+Enter is a new line, and
+  Escape saves. While an input method is composing, none of these keys act. A topic just made with Tab or Enter and
+  left with nothing typed (Escape or a click away) goes again, as an empty new sticky does, and the topic it came from
+  is selected: one undo step, so Redo brings it back. An empty one that Enter or Tab went on from stays, and so does
+  the central topic.
+- A map holds up to 500 topics and 32 levels. A key that would go past either does nothing and a note under the topic
+  says why.
+- Every change is one undo step: adding, typing, moving, collapsing, deleting a branch, a paste and each menu choice.
+
+### Rearranging
+
+- Drag a topic onto another to make it that topic's last child; the topic it will join is outlined.
+- Drag it over the top or bottom edge of a sibling (left or right in an org chart) to put it before or after; a line
+  shows where.
+- Drag it onto empty board away from the map to make it a new mind map; a hint near the pointer says so.
+- A topic never goes into its own branch, and the central topic stays put (drag it to move the whole map).
+- When the layout changes, the topics slide to their new places in 180 ms. With reduced motion they jump.
+
+### The map's look and its ⋯ menu
+
+- Three layouts: to the right, on both sides, and as an org chart. Free layout keeps each topic where it is dropped
+  until **Tidy up**.
+- Each first-level branch takes a colour from the sticky palette, and its topics and lines follow it. Lines are
+  curved or right-angled; topics are rounded, pill shaped, underlined or plain.
+- A collapsed topic shows a +N badge with the number of topics hidden under it; a click on the badge, or on the
+  small toggle beside a topic, opens or closes its branch.
+- The ⋯ button at the map's top right corner has: Collapse all, Expand all, Expand to level 1, 2 or 3, the layouts,
+  free layout or Tidy up, the line style, the topic shapes, Copy as outline, Convert to stickies (one sticky per
+  topic, grouped by branch) and Ask the agent to expand this map (or the selected branch), which fills the ask bar.
+
+### Outlines
+
+- Paste an indented or bulleted outline with a topic selected to add it under that topic. Problems in the outline
+  (too deep, too many topics) are said in a note.
+- Ctrl or Cmd+C on a selected topic copies its branch as an outline; Copy as outline in the menu copies the map.
+
+### Phone, keyboard and screen readers
+
+- On a phone a tap selects a topic and a bar under it offers Add child, Add sibling, Collapse or Expand, Delete and
+  the ⋯ menu, each a 44 px target. A second tap on the topic types in it.
+- While a topic is selected, the screen reader's mirror shows the map as a tree: each topic is a tree item with its
+  level, place among its siblings and whether it is expanded, named like "Pricing, level 2, 1 of 4, 3 children". The
+  first time a map gets focus in a session, it says "Tab adds a branch, Enter adds a sibling".
+- Topic words are only ever drawn as text on the board or set as plain text: markup in a topic never becomes part of
+  the page.
+
+## States
+
+| State | What shows |
+|---|---|
+| Loading | The thumbnail (or the board colour) with "Loading board…" after a second. |
+| Empty | The one-line hint. |
+| Not written yet | "The agent hasn’t written this board yet." It opens by itself as soon as the agent writes it. **Back to the library**. |
+| File can't be read, never read | The reason, **Ask the agent to fix it** (a message naming the problem and the line) and **Back to the library**. With a version that reads: **Restore vN** as well. |
+| File can't be read, read before | The last good board, read only, with the notice above. |
+| Too large, or a link | The reason, **Ask the agent to fix it** and **Back to the library**. |
+| Made by a newer Design Chamber | The board, read only, with a notice that says so. |
+| The read failed | "Design Chamber couldn’t read this board." It tries again by itself; **Try again** and **Back to the library**. |
+| Save failed | The edit stays on the board; "Not saved" and a notice with **Try again**. |
+| Success | The board, the chrome and "Saved". |
+
+---
+*Last updated: 2026-12-20: the open board (WP-W1-E glue); the chrome slice (WP-W1-E3); tools and typing (WP-W1-E2).*

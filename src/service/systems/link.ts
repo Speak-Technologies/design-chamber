@@ -50,7 +50,7 @@ import type { CopyRecord, ServiceState, SystemDetail, SystemSummary } from '../.
 import type { ChangeHub, DesignStore, Logger, SelfWrites, ServiceContext } from '../context.ts';
 import { readTokensFile } from '../edits/ops-tokens.ts';
 import { ApiError } from '../http.ts';
-import { renameWithRetry, resolveInside, resolvePlainTarget, writeFileAtomic } from '../paths.ts';
+import { chamberFolderOf, renameWithRetry, resolveInside, resolvePlainTarget, writeFileAtomic } from '../paths.ts';
 import { readCopyRecord, readCopyRecordIn } from '../store.ts';
 import { ensureVersionsService, listTracked, toSummary, treeHashOf, type VersionsService } from '../versions.ts';
 import { ensureSystemStore, type SystemStore } from './store.ts';
@@ -253,6 +253,8 @@ const isComplete = async (stagingDir: string): Promise<boolean> => {
  */
 export const recoverCopy = async (designDir: string): Promise<void> => {
   const chamber = path.join(designDir, '.chamber');
+  // A `.chamber` that is a link is never walked: what it points at is not this design's to move or remove.
+  if ((await chamberFolderOf(designDir)) !== 'folder') return;
   const entries = await readdir(chamber, { withFileTypes: true }).catch(() => []);
   const withPrefix = (prefix: string): string[] =>
     entries.filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix)).map((entry) => path.join(chamber, entry.name));

@@ -13,6 +13,7 @@ import { store } from '../guest.ts';
 import type { Device } from '../model/device-model.ts';
 import { openNewSystemSheet } from '../systems/new-system-sheet.ts';
 import { mountDesignView } from '../wall/design-view.ts';
+import { whiteboardTypeView } from '../whiteboard/type-view.ts';
 
 /** What a New flow needs from the surface that started it. */
 export type NewContext = {
@@ -69,9 +70,11 @@ const views = new Map<ArtifactTypeId, TypeView>([
   ['canvas', designView('canvas')],
   ['page', designView('page')],
   ['system', { id: 'system', newFlow: (ctx) => openNewSystemSheet(ctx.host, { onMade: (result) => ctx.onOpenSystem(result.id) }), mount: null }],
+  // Inert while the type is `shipped: false`: `typeViewOf` skips an unshipped type.
+  ['whiteboard', whiteboardTypeView],
 ]);
 
-/** A later type's slice adds its view here (Whiteboard W1-E, Data WP-D1e). */
+/** A later type's slice adds its view here (Data WP-D1e). */
 export const registerTypeView = (view: TypeView): void => {
   views.set(view.id, view);
 };

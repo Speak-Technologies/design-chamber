@@ -1,0 +1,468 @@
+// Items without a position are placed by Design Chamber (documentation/specs/phase-4-whiteboard-technical.md AD-6).
+// Pure and deterministic: the same page always gives the same placement (file order only, no randomness).
+//
+// - Sizes: a missing `w`/`h` takes the type's default (`defaultSize`), or what the caller measures (`measure`: text
+//   from the fonts, a picture's pixel size, a map's layout).
+// - An item whose `in` is a section on the page is placed by that section's `arrange` (default `grid`), under the
+//   section title, avoiding everything already on the board there. `arrange` applies to direct children only, so a
+//   `row` of `grid` sections nests. A section with no `w`/`h` grows to hold what it arranges (+ 40 padding); a stored
+//   size that is too small stays (the check reports it), its items laid out as if it were large enough.
+// - Everything else goes in rows under the page's content: from (content left, content bottom + 80), rows at most
+//   1,600 units wide.
+// - Connectors and groups have no box of their own; mind-map topics are never placed here (the map lays them out).
+//
+// `placementOps` turns a placement into the `set` ops the view saves as one **system** transaction (AD-8: never in
+// undo, never in the hand-changes ledger, and it loses to any position the agent writes meanwhile).
+
+import { BOARD_COORD_MAX, BOARD_ITEM_SIDE_MAX, BOARD_ITEM_SIDE_MIN, BOARD_SECTION_DEPTH_MAX } from '../limits.ts';
+import { layoutLayered } from './layered.ts';
+import { isObject, own } from './parse.ts';
+import { runsToPlain } from './rich-text.ts';
+import type { BoardItem, BoardOp, BoardPage, BoardProps } from './schema.ts';
+import { createGridIndex, type GridIndex, type SpatialBox } from './spatial.ts';
+
+export type PlacedBox = { x: number; y: number; w: number; h: number };
+export type Placement = Map<string, PlacedBox>;
+
+export type PlacementOptions = {
+  /** The size of an item without `w`/`h` when the caller can measure it; null falls back to `defaultSize`. */
+  measure?: (item: BoardItem) => { w: number; h: number } | null;
+};
+
+/** Padding inside a section, and the band its title takes at the top. */
+export const SECTION_PADDING = 40;
+export const SECTION_TITLE_BAND = 56;
+/** Gaps of each `arrange` rule. */
+export const GRID_GAP = 24;
+export const ROW_GAP = 80;
+export const COLUMN_GAP = 24;
+/** The page flow for loose items: below the content, rows this wide at most, this far apart. */
+export const PAGE_FLOW_TOP_GAP = 80;
+export const PAGE_FLOW_ROW_WIDTH = 1_600;
+export const PAGE_FLOW_GAP = 80;
+/** A text box without a width wraps at this. */
+export const TEXT_AUTO_WIDTH_MAX = 480;
+export const IMAGE_WIDTH_MAX = 480;
+
+const SECTION_PRESET_SIZES: Readonly<Record<string, { w: number; h: number }>> = Object.freeze({
+  free: { w: 800, h: 600 },
+  '16:9': { w: 1280, h: 720 },
+  '4:3': { w: 1024, h: 768 },
+  '1:1': { w: 800, h: 800 },
+  '4:5': { w: 800, h: 1000 },
+  '9:16': { w: 720, h: 1280 },
+  a4: { w: 794, h: 1123 },
+  letter: { w: 816, h: 1056 },
+  phone: { w: 390, h: 844 },
+});
+
+const TYPE_SIZES: Readonly<Record<string, { w: number; h: number }>> = Object.freeze({
+  sticky: { w: 200, h: 200 },
+  shape: { w: 160, h: 100 },
+  section: { w: 800, h: 600 },
+  image: { w: 320, h: 240 },
+  video: { w: 480, h: 270 },
+  mindmap: { w: 480, h: 320 },
+  emoji: { w: 64, h: 64 },
+  sticker: { w: 120, h: 120 },
+  dot: { w: 24, h: 24 },
+  linkcard: { w: 320, h: 120 },
+  embed: { w: 480, h: 320 },
+  other: { w: 240, h: 160 },
+});
+
+/** Rough text metrics when the caller does not measure: an average advance and a line height at the default size. */
+const TEXT_ADVANCE = 13;
+const TEXT_LINE = 32;
+const TABLE_COL_WIDTH = 120;
+const TABLE_ROW_HEIGHT = 40;
+
+const num = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+const side = (n: number): number => Math.min(BOARD_ITEM_SIDE_MAX, Math.max(BOARD_ITEM_SIDE_MIN, Math.round(n)));
+const coord = (n: number): number => Math.min(BOARD_COORD_MAX, Math.max(-BOARD_COORD_MAX, Math.round(n)));
+const hasPosition = (item: BoardItem): boolean => num(item.x) !== undefined && num(item.y) !== undefined;
+const positive = (value: unknown): number | undefined => {
+  const n = num(value);
+  return n !== undefined && n > 0 ? n : undefined;
+};
+
+/** Item types without a box of their own. */
+const UNBOXED = new Set(['connector', 'group']);
+
+/** The size an item takes when its `w`/`h` are missing (spec defaults; text and tables from their content). */
+export const defaultSize = (item: BoardItem): { w: number; h: number } => {
+  switch (item.type) {
+    case 'section': {
+      const preset = own(item, 'preset');
+      return SECTION_PRESET_SIZES[typeof preset === 'string' && Object.hasOwn(SECTION_PRESET_SIZES, preset) ? preset : 'free'] ?? { w: 800, h: 600 };
+    }
+    case 'text': {
+      const paragraphs = runsToPlain(own(item, 'text')).split('\n');
+      const widest = Math.max(1, ...paragraphs.map((line) => Array.from(line).length)) * TEXT_ADVANCE;
+      const w = Math.min(TEXT_AUTO_WIDTH_MAX, Math.max(TEXT_ADVANCE * 4, widest));
+      const lines = paragraphs.reduce((sum, line) => sum + Math.max(1, Math.ceil((Array.from(line).length * TEXT_ADVANCE) / w)), 0);
+      return { w, h: lines * TEXT_LINE };
+    }
+    case 'table': {
+      const rows = own(item, 'rows');
+      const cols = own(item, 'cols');
+      const count = Array.isArray(rows) ? Math.max(0, ...rows.map((row) => (Array.isArray(row) ? row.length : 0))) : 0;
+      let w = 0;
+      for (let c = 0; c < count; c += 1) w += positive(Array.isArray(cols) && isObject(cols[c]) ? own(cols[c] as Record<string, unknown>, 'w') : undefined) ?? TABLE_COL_WIDTH;
+      return { w: Math.max(TABLE_COL_WIDTH, w), h: Math.max(TABLE_ROW_HEIGHT, (Array.isArray(rows) ? rows.length : 0) * TABLE_ROW_HEIGHT) };
+    }
+    case 'stroke': {
+      const points = own(item, 'points');
+      let w = 1;
+      let h = 1;
+      if (Array.isArray(points)) {
+        for (let i = 0; i + 1 < points.length; i += 3) {
+          w = Math.max(w, num(points[i]) ?? 0);
+          h = Math.max(h, num(points[i + 1]) ?? 0);
+        }
+      }
+      return { w, h };
+    }
+    default:
+      // Own keys only: a type named `constructor` or `toString` must not read a function off Object.prototype.
+      return (Object.hasOwn(TYPE_SIZES, item.type) ? TYPE_SIZES[item.type] : TYPE_SIZES.other) ?? { w: 240, h: 160 };
+  }
+};
+
+const sizeOf = (item: BoardItem, options: PlacementOptions): { w: number; h: number } => {
+  const w = positive(item.w);
+  const h = positive(item.h);
+  if (w !== undefined && h !== undefined) return { w: side(w), h: side(h) };
+  const measured = options.measure?.(item) ?? null;
+  const fallback = measured !== null && positive(measured.w) !== undefined && positive(measured.h) !== undefined ? measured : defaultSize(item);
+  let size = { w: w ?? fallback.w, h: h ?? fallback.h };
+  if (item.type === 'image' && w === undefined && size.w > IMAGE_WIDTH_MAX) size = { w: IMAGE_WIDTH_MAX, h: h ?? (size.h * IMAGE_WIDTH_MAX) / size.w };
+  return { w: side(size.w), h: side(size.h) };
+};
+
+type Box = SpatialBox;
+
+/** Boxes placed so far plus the ones already on the board: where a candidate may not go. */
+class Space {
+  readonly index: GridIndex = createGridIndex();
+  private next = 0;
+  add(box: Box, id?: string): void {
+    this.index.set(id ?? `#${(this.next += 1)}`, box);
+  }
+  /** The first box in the way of `box` grown by `gap` on its right and bottom edges, ignoring `except`. */
+  hit(box: Box, gap: number, except: ReadonlySet<string>): Box | null {
+    const probe = { x: box.x, y: box.y, w: box.w + gap, h: box.h + gap };
+    let worst: Box | null = null;
+    for (const id of this.index.query(probe)) {
+      if (except.has(id)) continue;
+      const other = this.index.box(id);
+      if (other === undefined) continue;
+      // Touching is fine: only a real overlap (with the gap) is in the way.
+      if (other.x >= probe.x + probe.w || probe.x >= other.x + other.w + gap || other.y >= probe.y + probe.h || probe.y >= other.y + other.h + gap) continue;
+      if (worst === null || other.x + other.w > worst.x + worst.w) worst = other;
+    }
+    return worst;
+  }
+}
+
+/** Out of moves: a box at the area's left, below everything known, so it is never on top of something. */
+const belowAll = (space: Space, area: Area, w: number, h: number, gap: number): Box => {
+  let bottom = area.top - gap;
+  for (const id of space.index.query(EVERYWHERE)) {
+    const box = space.index.box(id);
+    if (box !== undefined) bottom = Math.max(bottom, box.y + box.h);
+  }
+  return { x: area.left, y: bottom + gap, w, h };
+};
+
+const EVERYWHERE: Box = Object.freeze({ x: -BOARD_COORD_MAX * 2, y: -BOARD_COORD_MAX * 2, w: BOARD_COORD_MAX * 4, h: BOARD_COORD_MAX * 4 });
+
+/** Upper bound on candidate moves for one arrangement, so a pathological board cannot spin. */
+const MOVES_MAX = 200_000;
+
+type Sized = { item: BoardItem; w: number; h: number };
+type Area = { left: number; top: number; width: number };
+
+/**
+ * `grid`: the next free cell, left to right then down. A candidate in the way of something moves right past it; a row
+ * that runs out moves down past the lowest thing that blocked it, so every move makes progress.
+ */
+const arrangeGrid = (list: readonly Sized[], area: Area, space: Space, except: ReadonlySet<string>, gap: number, budget: { moves: number }): Map<string, Box> => {
+  const out = new Map<string, Box>();
+  let x = area.left;
+  let y = area.top;
+  let rowHeight = 0;
+  let blockedTo = y;
+  for (const { item, w, h } of list) {
+    for (;;) {
+      if (budget.moves <= 0) {
+        const box = belowAll(space, area, w, h, gap);
+        out.set(item.id, box);
+        space.add(box, item.id);
+        break;
+      }
+      budget.moves -= 1;
+      if (x > area.left && x + w > area.left + area.width) {
+        y = Math.max(y + rowHeight + gap, blockedTo + gap);
+        x = area.left;
+        rowHeight = 0;
+        blockedTo = y;
+      }
+      const box = { x, y, w, h };
+      const hit = space.hit(box, gap, except);
+      if (hit !== null) {
+        blockedTo = Math.max(blockedTo, hit.y + hit.h);
+        // Past the thing in the way; when that runs off the row, the wrap above moves below it.
+        x = Math.max(x + 1, hit.x + hit.w + gap);
+        continue;
+      }
+      out.set(item.id, box);
+      space.add(box, item.id);
+      x += w + gap;
+      rowHeight = Math.max(rowHeight, h);
+      break;
+    }
+  }
+  return out;
+};
+
+/** `row` (one line left to right) and `column` (top to bottom), in file order, skipping past whatever is in the way. */
+const arrangeLine = (list: readonly Sized[], area: Area, space: Space, except: ReadonlySet<string>, axis: 'x' | 'y', gap: number, budget: { moves: number }): Map<string, Box> => {
+  const out = new Map<string, Box>();
+  let cursor = axis === 'x' ? area.left : area.top;
+  for (const { item, w, h } of list) {
+    for (;;) {
+      budget.moves -= 1;
+      const box = axis === 'x' ? { x: cursor, y: area.top, w, h } : { x: area.left, y: cursor, w, h };
+      if (budget.moves <= 0) {
+        const below = belowAll(space, area, w, h, gap);
+        out.set(item.id, below);
+        space.add(below, item.id);
+        break;
+      }
+      const hit = space.hit(box, gap, except);
+      if (hit !== null) {
+        cursor = Math.max(cursor + 1, axis === 'x' ? hit.x + hit.w + gap : hit.y + hit.h + gap);
+        continue;
+      }
+      out.set(item.id, box);
+      space.add(box, item.id);
+      cursor += (axis === 'x' ? w : h) + gap;
+      break;
+    }
+  }
+  return out;
+};
+
+/** `flow-down` / `flow-right`: the layered layout over the shapes and the connectors between them, then the rest in a grid below. */
+const arrangeFlow = (list: readonly Sized[], area: Area, space: Space, except: ReadonlySet<string>, connectors: readonly BoardItem[], dir: 'down' | 'right', budget: { moves: number }): Map<string, Box> => {
+  const shapes = list.filter((entry) => entry.item.type === 'shape');
+  const rest = list.filter((entry) => entry.item.type !== 'shape');
+  const ids = new Set(shapes.map((entry) => entry.item.id));
+  const edges = connectors.flatMap((connector) => {
+    const from = own(connector, 'from');
+    const to = own(connector, 'to');
+    const a = isObject(from) ? own(from, 'item') : undefined;
+    const b = isObject(to) ? own(to, 'item') : undefined;
+    return typeof a === 'string' && typeof b === 'string' && ids.has(a) && ids.has(b) ? [{ from: a, to: b }] : [];
+  });
+  const out = new Map<string, Box>();
+  let below = area.top;
+  if (shapes.length > 0) {
+    const laid = layoutLayered(
+      shapes.map((entry) => ({ id: entry.item.id, w: entry.w, h: entry.h })),
+      edges,
+      dir,
+    );
+    // The whole block moves down past anything in its way.
+    let top = area.top;
+    for (;;) {
+      budget.moves -= 1;
+      if (budget.moves <= 0) {
+        top = belowAll(space, area, laid.width, laid.height, GRID_GAP).y;
+        break;
+      }
+      const hit = space.hit({ x: area.left, y: top, w: laid.width, h: laid.height }, GRID_GAP, except);
+      if (hit === null) break;
+      top = Math.max(top + 1, hit.y + hit.h + GRID_GAP);
+    }
+    for (const entry of shapes) {
+      const at = laid.positions.get(entry.item.id) ?? { x: 0, y: 0 };
+      const box = { x: area.left + at.x, y: top + at.y, w: entry.w, h: entry.h };
+      out.set(entry.item.id, box);
+      space.add(box, entry.item.id);
+    }
+    below = top + laid.height + GRID_GAP;
+  }
+  for (const [id, box] of arrangeGrid(rest, { ...area, top: below }, space, except, GRID_GAP, budget)) out.set(id, box);
+  return out;
+};
+
+/**
+ * Where every item without a position goes, and the sizes of sections that grow. Only those items are in the answer;
+ * nothing already placed moves.
+ */
+export const placeMissing = (page: BoardPage, options: PlacementOptions = {}): Placement => {
+  const items = page.items.filter((item) => isObject(item) && typeof item.id === 'string');
+  const byId = new Map<string, BoardItem>();
+  for (const item of items) if (!byId.has(item.id)) byId.set(item.id, item);
+  const sectionOf = (item: BoardItem): BoardItem | null => {
+    const parent = typeof item.in === 'string' ? byId.get(item.in) : undefined;
+    return parent !== undefined && parent.type === 'section' && parent !== item ? parent : null;
+  };
+  /** The chain of sections above an item, nearest first, and whether it loops back or runs past the depth cap. */
+  const lineage = (item: BoardItem): { chain: BoardItem[]; broken: boolean } => {
+    const chain: BoardItem[] = [];
+    const seen = new Set<string>([item.id]);
+    for (let at = sectionOf(item); at !== null; at = sectionOf(at)) {
+      if (seen.has(at.id) || chain.length > BOARD_SECTION_DEPTH_MAX) return { chain, broken: true };
+      seen.add(at.id);
+      chain.push(at);
+    }
+    return { chain, broken: false };
+  };
+  const ancestors = (item: BoardItem): BoardItem[] => lineage(item).chain;
+  const sizes = new Map<string, { w: number; h: number }>();
+  for (const item of items) if (!UNBOXED.has(item.type)) sizes.set(item.id, sizeOf(item, options));
+  const placeable = (item: BoardItem): boolean => !UNBOXED.has(item.type);
+  const missing = (item: BoardItem): boolean => placeable(item) && !hasPosition(item);
+  const growsW = (item: BoardItem): boolean => item.type === 'section' && positive(item.w) === undefined;
+  const growsH = (item: BoardItem): boolean => item.type === 'section' && positive(item.h) === undefined;
+
+  // Direct children of each section, in file order; an item in a cycle of `in` is loose.
+  const children = new Map<string, BoardItem[]>();
+  const loose: BoardItem[] = [];
+  for (const item of items) {
+    if (!placeable(item)) continue;
+    const parent = sectionOf(item);
+    // An item in a loop of `in` (or under one) is loose: it has no section to be placed in.
+    if (parent === null || lineage(item).broken) {
+      if (missing(item)) loose.push(item);
+      continue;
+    }
+    const list = children.get(parent.id);
+    if (list === undefined) children.set(parent.id, [item]);
+    else list.push(item);
+  }
+
+  // Everything already on the board is in the way, at its stored or default size.
+  const space = new Space();
+  for (const item of items) {
+    if (!placeable(item) || !hasPosition(item)) continue;
+    const size = sizes.get(item.id) ?? { w: 1, h: 1 };
+    space.add({ x: num(item.x) ?? 0, y: num(item.y) ?? 0, w: size.w, h: size.h }, item.id);
+  }
+
+  const budget = { moves: MOVES_MAX };
+  /** The room an arranged section takes: its size, or more when its items spill past a stored size. */
+  const footprints = new Map<string, { w: number; h: number }>();
+  const footprint = (item: BoardItem): { w: number; h: number } => footprints.get(item.id) ?? sizes.get(item.id) ?? defaultSize(item);
+  const connectors = items.filter((item) => item.type === 'connector');
+  /** Boxes of arranged items, relative to their section's corner while the section itself has no position. */
+  const relative = new Map<string, Box>();
+  const absolute = new Map<string, Box>();
+
+  // Sections deepest first: a section's size is known before its parent arranges it.
+  const sections = items.filter((item) => item.type === 'section' && children.has(item.id));
+  const depth = new Map(sections.map((section) => [section.id, ancestors(section).length]));
+  const order = [...sections].sort((a, b) => (depth.get(b.id) ?? 0) - (depth.get(a.id) ?? 0) || items.indexOf(a) - items.indexOf(b));
+  for (const section of order) {
+    const kids = (children.get(section.id) ?? []).filter(missing);
+    if (kids.length === 0) continue;
+    const size = sizes.get(section.id) ?? defaultSize(section);
+    const positioned = hasPosition(section);
+    const origin = positioned ? { x: num(section.x) ?? 0, y: num(section.y) ?? 0 } : { x: 0, y: 0 };
+    const area = { left: origin.x + SECTION_PADDING, top: origin.y + SECTION_TITLE_BAND, width: Math.max(1, size.w - SECTION_PADDING * 2) };
+    // A section not yet placed arranges in a space of its own; it is placed later as a whole.
+    const local = positioned ? space : new Space();
+    const except = new Set([section.id, ...ancestors(section).map((entry) => entry.id)]);
+    const list: Sized[] = kids.map((item) => ({ item, ...footprint(item) }));
+    const rule = own(section, 'arrange');
+    const placed =
+      rule === 'row'
+        ? arrangeLine(list, area, local, except, 'x', ROW_GAP, budget)
+        : rule === 'column'
+          ? arrangeLine(list, area, local, except, 'y', COLUMN_GAP, budget)
+          : rule === 'flow-down' || rule === 'flow-right'
+            ? arrangeFlow(list, area, local, except, connectors, rule === 'flow-down' ? 'down' : 'right', budget)
+            : arrangeGrid(list, area, local, except, GRID_GAP, budget);
+    let right = 0;
+    let bottom = 0;
+    for (const [id, box] of placed) {
+      right = Math.max(right, box.x + box.w - origin.x);
+      bottom = Math.max(bottom, box.y + box.h - origin.y);
+      if (positioned) absolute.set(id, box);
+      else relative.set(id, { x: box.x - origin.x, y: box.y - origin.y, w: box.w, h: box.h });
+    }
+    const extent = { w: side(Math.max(size.w, right + SECTION_PADDING)), h: side(Math.max(size.h, bottom + SECTION_PADDING)) };
+    const grown = { w: growsW(section) ? extent.w : size.w, h: growsH(section) ? extent.h : size.h };
+    sizes.set(section.id, { w: side(grown.w), h: side(grown.h) });
+    // A section too small for what it holds still takes the room its items need, so nothing lands on them.
+    footprints.set(section.id, extent);
+    if (positioned) space.add({ x: origin.x, y: origin.y, w: extent.w, h: extent.h }, section.id);
+  }
+
+  // Loose items: rows under everything on the page.
+  const all = space.index.query(EVERYWHERE);
+  let left = 0;
+  let bottom = -PAGE_FLOW_TOP_GAP;
+  if (all.length > 0) {
+    left = Infinity;
+    bottom = -Infinity;
+    for (const id of all) {
+      const box = space.index.box(id);
+      if (box === undefined) continue;
+      left = Math.min(left, box.x);
+      bottom = Math.max(bottom, box.y + box.h);
+    }
+  }
+  const flow = arrangeGrid(
+    loose.map((item) => ({ item, ...footprint(item) })),
+    { left, top: bottom + PAGE_FLOW_TOP_GAP, width: PAGE_FLOW_ROW_WIDTH },
+    space,
+    new Set(),
+    PAGE_FLOW_GAP,
+    budget,
+  );
+  for (const [id, box] of flow) absolute.set(id, box);
+
+  // Children of sections that had no position follow their section, outermost first.
+  const resolve = [...order].reverse();
+  for (const section of resolve) {
+    const at = absolute.get(section.id) ?? (hasPosition(section) ? { x: num(section.x) ?? 0, y: num(section.y) ?? 0, w: 0, h: 0 } : undefined);
+    if (at === undefined) continue;
+    for (const child of children.get(section.id) ?? []) {
+      const rel = relative.get(child.id);
+      if (rel !== undefined && !absolute.has(child.id)) absolute.set(child.id, { x: at.x + rel.x, y: at.y + rel.y, w: rel.w, h: rel.h });
+    }
+  }
+
+  const out: Placement = new Map();
+  for (const item of items) {
+    const box = absolute.get(item.id);
+    if (box !== undefined && missing(item)) {
+      // The stored or grown size, not the footprint: a section keeps the size the file gave it.
+      const size = sizes.get(item.id) ?? { w: box.w, h: box.h };
+      out.set(item.id, { x: coord(box.x), y: coord(box.y), w: size.w, h: size.h });
+    } else if (item.type === 'section' && hasPosition(item) && (growsW(item) || growsH(item)) && children.has(item.id)) {
+      const size = sizes.get(item.id);
+      if (size !== undefined) out.set(item.id, { x: num(item.x) ?? 0, y: num(item.y) ?? 0, w: size.w, h: size.h });
+    }
+  }
+  return out;
+};
+
+/** The `set` ops that write a placement: position for items that had none, sizes only where they were missing. */
+export const placementOps = (page: BoardPage, placement: Placement): BoardOp[] => {
+  const ops: BoardOp[] = [];
+  for (const item of page.items) {
+    const box = placement.get(item.id);
+    if (box === undefined) continue;
+    const props: BoardProps = {};
+    if (!hasPosition(item)) Object.assign(props, { x: box.x, y: box.y });
+    if (positive(item.w) === undefined) props.w = box.w;
+    if (positive(item.h) === undefined) props.h = box.h;
+    if (Object.keys(props).length > 0) ops.push({ op: 'set', id: item.id, props });
+  }
+  return ops;
+};

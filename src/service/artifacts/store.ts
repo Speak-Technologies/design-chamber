@@ -20,7 +20,7 @@
 import { lstat, mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
-import type { ArtifactDetail, ArtifactSummary, KnownArtifactSummary, PatchDesignBody, UnknownArtifactSummary } from '../../shared/api.ts';
+import type { ArtifactDetail, ArtifactSummary, CreateTypedCommentBody, KnownArtifactSummary, PatchCommentBody, PatchDesignBody, UnknownArtifactSummary } from '../../shared/api.ts';
 import {
   ARTIFACT_JSON_FILE,
   ARTIFACT_STATE_FILE,
@@ -28,6 +28,7 @@ import {
   classifyFolder,
   parseArtifactJson,
   parseArtifactState,
+  parseTypedComment,
   type ArtifactFacts,
   type ArtifactState,
   type ArtifactTypeId,
@@ -38,14 +39,14 @@ import {
 } from '../../shared/artifact-types.ts';
 import { serializeJson } from '../../shared/design-json.ts';
 import { stripDisplayControls } from '../../shared/display-text.ts';
-import { ARTIFACT_JSON_MAX_BYTES, ARTIFACT_STATE_MAX_BYTES } from '../../shared/limits.ts';
-import type { DesignWarning, IsoDate, JsonValue, ThumbState } from '../../shared/types.ts';
+import { ARTIFACT_JSON_MAX_BYTES, ARTIFACT_STATE_MAX_BYTES, COMMENTS_MAX } from '../../shared/limits.ts';
+import type { DesignWarning, IsoDate, JsonObject, JsonValue, ThumbState } from '../../shared/types.ts';
 import type { ChangeHub, Logger, ServiceContext, SettingsStore, ThumbnailService } from '../context.ts';
 import { ApiError } from '../http.ts';
 import { assertSlug, isSlug, replaceFileIfUnchanged, resolveInside, resolvePlainTarget, writeFileAtomic } from '../paths.ts';
 import { createFolderClassifier, folderFactsOf, folderErrorSentence, isDirectory, plainJsonOf, readPlainBounded } from '../root.ts';
-import { DESIGN_JSON_BUSY_MESSAGE, moveToTrash } from '../store.ts';
-import { createArtifactRegistry, PRODUCTION_ADAPTERS, unknownItemMessage, unsupportedMessage, UNREADABLE_ITEM_MESSAGE, type ArtifactAdapter, type ArtifactRegistry } from './registry.ts';
+import { DESIGN_JSON_BUSY_MESSAGE, mintCommentId, moveToTrash } from '../store.ts';
+import { createArtifactRegistry, productionAdapters, unknownItemMessage, unsupportedMessage, UNREADABLE_ITEM_MESSAGE, type ArtifactAdapter, type ArtifactRegistry } from './registry.ts';
 
 /** A type's summary read may take this long before the card shows what it has (never a hung list). */
 export const SUMMARY_BUDGET_MS = 5000;
@@ -67,6 +68,10 @@ export type ItemRead = {
   artifactText: string;
   /** `.chamber/artifact-state.json` as read; null when missing or unusable. */
   diskState: ArtifactState | null;
+  /** The file's own JSON object behind `diskState` (every key and comment, the ones this build can't read included); null with it. */
+  stateRaw: JsonObject | null;
+  /** The state file is there but this build can't read it (too large, a link, not JSON, another version): never written over. */
+  stateUnusable: boolean;
   /** What the files call for (seeded, adopted, or `diskState` itself). */
   state: ArtifactState;
   facts: ArtifactFacts;
@@ -98,6 +103,19 @@ export type ArtifactStore = {
   patch(slug: string, patch: PatchDesignBody): Promise<KnownArtifactSummary>;
   /** Move a known item to `<root>/.trash/`; answers the new path. Unknown items: 409. */
   trash(slug: string): Promise<string>;
+  /**
+   * Typed comments (§A.4 `comments: 'type-anchor'`, whiteboard AD-20), kept in `.chamber/artifact-state.json` and
+   * followed by a `comments` event. A type that takes none answers 409 with its sentence; an unknown item 409 before
+   * any read. `anchor` is re-judged by the type's stored-anchor reader. Every write changes only the comment it is
+   * for: the file's other entries (the ones this build can't read included) and its unknown keys are written back as
+   * they were read. A state file this build can't read at all is never written over (409), and a write that would
+   * take the file past `ARTIFACT_STATE_MAX_BYTES` is refused (409) with nothing written.
+   */
+  addComment(slug: string, input: CreateTypedCommentBody): Promise<TypedComment>;
+  updateComment(slug: string, id: string, patch: PatchCommentBody): Promise<TypedComment>;
+  deleteComment(slug: string, id: string): Promise<void>;
+  /** Marks these comments sent (ids it doesn't hold are skipped); nothing is written when none matched. */
+  markSent(slug: string, ids: readonly string[], version: number | null): Promise<TypedComment[]>;
   /** Folders of every new-type item, known or unknown, for "Reveal in folder". */
   itemDirs(): Promise<string[]>;
   /** The per-slug lock (create uses `\0create`). */
@@ -141,9 +159,23 @@ const finalOf = (state: ArtifactState): ArtifactState => {
  * deleted meanwhile stays deleted) and must be a real folder, the state a plain file (never a link).
  */
 export const writeArtifactState = async (dir: string, state: ArtifactState): Promise<void> => {
+  // Safe: ArtifactState is plain JSON by construction.
+  await writeStateText(dir, serializeJson(state as unknown as JsonValue));
+};
+
+/** `.chamber` is a real folder or not there yet; a link or a file is refused before anything is read or written through it. */
+const assertChamberFolder = async (dir: string): Promise<'absent' | 'folder'> => {
+  const info = await lstat(path.join(dir, '.chamber')).catch(() => null);
+  if (info === null) return 'absent';
+  if (!info.isDirectory() || info.isSymbolicLink()) {
+    throw new ApiError('invalid', "This item's .chamber is not a folder, so Design Chamber can't save its state. Ask the agent to remove it.");
+  }
+  return 'folder';
+};
+
+const writeStateText = async (dir: string, text: string): Promise<void> => {
   const chamber = path.join(dir, '.chamber');
-  const info = await lstat(chamber).catch(() => null);
-  if (info === null) {
+  if ((await assertChamberFolder(dir)) === 'absent') {
     try {
       await mkdir(chamber);
     } catch (error) {
@@ -151,25 +183,107 @@ export const writeArtifactState = async (dir: string, state: ArtifactState): Pro
       if (code === 'ENOENT') throw new ApiError('not-found', NOT_AN_ITEM);
       if (code !== 'EEXIST') throw error;
     }
-  } else if (!info.isDirectory() || info.isSymbolicLink()) {
-    throw new ApiError('invalid', "This item's .chamber is not a folder, so Design Chamber can't save its state. Ask the agent to remove it.");
   }
   const target = await resolvePlainTarget(dir, ARTIFACT_STATE_FILE.split('/'), { allowAbsent: true });
-  // Safe: ArtifactState is plain JSON by construction.
-  await writeFileAtomic(target, serializeJson(state as unknown as JsonValue), { createDirs: false });
+  await writeFileAtomic(target, text, { createDirs: false });
+};
+
+/** The state file as it is on disk: not there, readable (with its own JSON object), or there and not readable by this build. */
+type StateFile = { kind: 'absent' } | { kind: 'ok'; raw: JsonObject; state: ArtifactState } | { kind: 'unusable' };
+
+/** `.chamber/artifact-state.json` read bounded, never through a link. Too large, a link, not JSON or another version: `unusable`. */
+const readStateFile = async (dir: string): Promise<StateFile> => {
+  const read = await readPlainBounded(dir, ARTIFACT_STATE_FILE.split('/'), ARTIFACT_STATE_MAX_BYTES);
+  if (read.kind === 'absent') return { kind: 'absent' };
+  const raw = plainJsonOf(read);
+  const state = raw === undefined ? null : parseArtifactState(raw);
+  // Safe: parseArtifactState only accepts a JSON object, and JSON.parse output holds only JSON values.
+  return state === null ? { kind: 'unusable' } : { kind: 'ok', raw: raw as JsonObject, state };
 };
 
 /** `.chamber/artifact-state.json` read bounded, never through a link; null when missing or unusable. */
 export const readArtifactState = async (dir: string): Promise<ArtifactState | null> => {
-  const raw = plainJsonOf(await readPlainBounded(dir, ARTIFACT_STATE_FILE.split('/'), ARTIFACT_STATE_MAX_BYTES));
-  return raw === undefined ? null : parseArtifactState(raw);
+  const file = await readStateFile(dir);
+  return file.kind === 'ok' ? file.state : null;
 };
+
+/**
+ * The object a state write saves: the file's own JSON with only the keys this change touched replaced, so a key or
+ * a comment this build doesn't know is written back as it was read. `comments` is the next raw comment list, or
+ * null to leave the file's as they are. With no state file yet, it is `next` itself.
+ */
+const stateObjectOf = (read: Pick<ItemRead, 'diskState' | 'stateRaw'>, next: ArtifactState, comments: JsonValue[] | null): JsonObject => {
+  // Safe: ArtifactState is plain JSON by construction.
+  const now = next as unknown as JsonObject;
+  if (read.stateRaw === null || read.diskState === null) return comments === null ? now : { ...now, comments };
+  const was = read.diskState as unknown as JsonObject;
+  const out: JsonObject = { ...read.stateRaw };
+  for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) {
+    if (key === 'comments') continue;
+    const value = now[key];
+    if (value === undefined) delete out[key];
+    else if (JSON.stringify(value) !== JSON.stringify(was[key])) out[key] = value;
+  }
+  if (comments !== null) out.comments = comments;
+  return out;
+};
+
+/**
+ * The file's comment entries after a change to the comments this build reads. An entry `before` doesn't hold (one
+ * this build can't read, a repeated id, one past the count it reads) stays where it is, untouched; a changed
+ * comment keeps its entry's other keys; new comments go last.
+ */
+const rawCommentsOf = (raw: JsonObject | null, before: readonly TypedComment[], after: readonly TypedComment[]): JsonValue[] => {
+  const managed = new Map(before.map((comment) => [comment.id, comment]));
+  const next = new Map(after.map((comment) => [comment.id, comment]));
+  const out: JsonValue[] = [];
+  const handled = new Set<string>();
+  for (const entry of raw !== null && Array.isArray(raw.comments) ? raw.comments : []) {
+    const id = parseTypedComment(entry)?.id;
+    if (id === undefined || !managed.has(id) || handled.has(id)) {
+      out.push(entry);
+      continue;
+    }
+    handled.add(id);
+    const comment = next.get(id);
+    if (comment === undefined) continue;
+    // Safe: parseTypedComment answered, so the entry is a JSON object; a TypedComment is plain JSON.
+    out.push(comment === managed.get(id) ? entry : { ...(entry as JsonObject), ...(comment as unknown as JsonObject) });
+  }
+  // Safe: a TypedComment is plain JSON.
+  for (const comment of after) if (!managed.has(comment.id)) out.push(comment as unknown as JsonObject);
+  return out;
+};
+
+/**
+ * The new-comment anchor reader of a known item, or 409 with the type's sentence when it takes no comments here
+ * (§A.4: `comments: 'type-anchor'`, and an adapter that reads both a stored anchor and a request's).
+ */
+export const commentAnchorInput = (item: Pick<KnownItem, 'spec' | 'adapter'>): ((raw: unknown) => JsonObject | null) => {
+  const { parseAnchor, parseAnchorInput } = item.adapter;
+  if (item.spec.capabilities.comments !== 'type-anchor' || parseAnchor === undefined || parseAnchorInput === undefined) throw new ApiError('conflict', unsupportedMessage(item.spec));
+  return parseAnchorInput;
+};
+
+/** The comments a type's stored-anchor reader accepts, each with the reader's copy of its anchor (all of them when the type has no reader). */
+export const typedCommentsOf = (adapter: Pick<ArtifactAdapter, 'parseAnchor'>, comments: readonly TypedComment[]): TypedComment[] => {
+  const parse = adapter.parseAnchor;
+  if (parse === undefined) return [...comments];
+  const kept: TypedComment[] = [];
+  for (const comment of comments) {
+    const anchor = parse(comment.anchor);
+    if (anchor !== null) kept.push({ ...comment, anchor });
+  }
+  return kept;
+};
+
+const NO_COMMENT = 'That comment does not exist.';
 
 const isoOf = (ms: number): IsoDate => new Date(ms).toISOString();
 
 export const createArtifactStore = (options: ArtifactStoreOptions): ArtifactStore => {
   const { settings, log, hub } = options;
-  const registry = options.registry ?? createArtifactRegistry(undefined, PRODUCTION_ADAPTERS);
+  const registry = options.registry ?? createArtifactRegistry(undefined, productionAdapters());
   const types = registry.types;
   const now = options.now ?? ((): Date => new Date());
   const classify = createFolderClassifier(types);
@@ -251,7 +365,10 @@ export const createArtifactStore = (options: ArtifactStoreOptions): ArtifactStor
     if (folder.as !== 'artifact' || facts.artifactJson === null || !('text' in facts.artifactJson)) throw new ApiError('not-found', NOT_AN_ITEM);
     const artifactText = facts.artifactJson.text;
     const artifactTime = isoOf((await lstat(path.join(dir, ARTIFACT_JSON_FILE)).catch(() => null))?.mtimeMs ?? now().getTime());
-    const diskState = await readArtifactState(dir);
+    const stateFile = await readStateFile(dir);
+    const diskState = stateFile.kind === 'ok' ? stateFile.state : null;
+    const stateRaw = stateFile.kind === 'ok' ? stateFile.raw : null;
+    const stateUnusable = stateFile.kind === 'unusable';
     const warnings: DesignWarning[] = [...folder.parsed.warnings];
 
     let type: ArtifactTypeId = folder.type;
@@ -284,7 +401,7 @@ export const createArtifactStore = (options: ArtifactStoreOptions): ArtifactStor
     const spec = specOf(type);
     const adapter = adapterOf(type);
     const typeFacts = await summarize(adapter, dir, state, slug);
-    return { as: 'known', read: { slug, dir, type, spec, adapter, parsed: folder.parsed, artifactText, diskState, state, facts: typeFacts, warnings: [...warnings, ...typeFacts.warnings], artifactTime } };
+    return { as: 'known', read: { slug, dir, type, spec, adapter, parsed: folder.parsed, artifactText, diskState, stateRaw, stateUnusable, state, facts: typeFacts, warnings: [...warnings, ...typeFacts.warnings], artifactTime } };
   };
 
   const thumbOf = (slug: string): { state: ThumbState; key: string | null } => {
@@ -320,16 +437,54 @@ export const createArtifactStore = (options: ArtifactStoreOptions): ArtifactStor
     return item.read;
   };
 
+  /**
+   * Save an item's state, the one way every state write goes. A state file this build can't read is never written
+   * over (the comments and chat link in it would be lost): 409. The bytes stay within the read cap, or the next
+   * read would find nothing: spread out as usual when that fits, packed when only that fits, else 409, nothing written.
+   */
+  const assertStateUsable = async (read: ItemRead): Promise<void> => {
+    if (!read.stateUnusable) return;
+    await assertChamberFolder(read.dir);
+    throw new ApiError('conflict', `Design Chamber can’t read this ${read.spec.name.one.toLowerCase()}’s saved comments and chat link, so it left them as they are. A newer Design Chamber may have saved them.`);
+  };
+
+  const saveState = async (read: ItemRead, next: ArtifactState, comments: JsonValue[] | null = null): Promise<void> => {
+    await assertStateUsable(read);
+    const name = read.spec.name.one.toLowerCase();
+    const value = stateObjectOf(read, next, comments);
+    let text = serializeJson(value);
+    if (Buffer.byteLength(text) > ARTIFACT_STATE_MAX_BYTES) text = `${JSON.stringify(value)}\n`;
+    if (Buffer.byteLength(text) > ARTIFACT_STATE_MAX_BYTES) throw new ApiError('conflict', `This ${name}’s comments are too long to save. Shorten or delete some.`);
+    await writeStateText(read.dir, text);
+  };
+
   /** The comments a type's own anchor reader accepts (all of them when the type has none). */
-  const commentsOf = (read: ItemRead): TypedComment[] => {
-    const parse = read.adapter.parseAnchor;
-    if (parse === undefined) return read.state.comments;
-    const kept: TypedComment[] = [];
-    for (const comment of read.state.comments) {
-      const anchor = parse(comment.anchor);
-      if (anchor !== null) kept.push({ ...comment, anchor });
-    }
-    return kept;
+  const commentsOf = (read: ItemRead): TypedComment[] => typedCommentsOf(read.adapter, read.state.comments);
+
+  /**
+   * One typed-comment change under the item's lock: a fresh read (an unknown item is 409 here, before anything is
+   * written), the type's comments check, then the state written atomically when `change` answers new comments:
+   * only the entries `change` touched, the rest of the file as it was read (`rawCommentsOf`, `saveState`).
+   * The `comments` event follows the write.
+   */
+  const changeComments = async <T>(slug: string, change: (comments: readonly TypedComment[], read: ItemRead) => { comments: TypedComment[] | null; answer: T }): Promise<T> => {
+    const outcome = await withLock(slug, async () => {
+      const read = await readKnown(slug);
+      commentAnchorInput(read);
+      // Before the change looks for its comment: with an unreadable state the answer is the reason, never "no such comment".
+      await assertStateUsable(read);
+      const next = change(read.state.comments, read);
+      if (next.comments !== null) await saveState(read, read.state, rawCommentsOf(read.stateRaw, read.state.comments, next.comments));
+      return next;
+    });
+    if (outcome.comments !== null) hub?.emit({ slug, kind: 'comments' });
+    return outcome.answer;
+  };
+
+  const indexOrThrow = (comments: readonly TypedComment[], id: string): number => {
+    const index = comments.findIndex((comment) => comment.id === id);
+    if (index === -1) throw new ApiError('not-found', NO_COMMENT);
+    return index;
   };
 
   /**
@@ -371,11 +526,11 @@ export const createArtifactStore = (options: ArtifactStoreOptions): ArtifactStor
         if (error instanceof ApiError && error.code === 'not-found') return;
         throw error;
       }
-      if (read.diskState !== null && read.state === read.diskState) return;
+      if (read.stateUnusable || (read.diskState !== null && read.state === read.diskState)) return; // an unreadable state is left alone
       if (read.diskState === null) log.info('artifacts.state-seeded', { slug, message: 'An item the agent made was picked up.' });
       else log.info('artifacts.type-switched', { slug, message: `The agent changed this item to a ${read.spec.name.one} before writing its content.` });
       try {
-        await writeArtifactState(read.dir, read.state);
+        await saveState(read, read.state);
       } catch (error) {
         if (error instanceof ApiError && error.code === 'not-found') return;
         throw error;
@@ -458,11 +613,12 @@ export const createArtifactStore = (options: ArtifactStoreOptions): ArtifactStor
       const read = await withLock(slug, async () => {
         const current = await readKnown(slug);
         if (body.title !== undefined && !current.spec.capabilities.rename) throw new ApiError('conflict', unsupportedMessage(current.spec));
+        if (body.sessionId !== undefined && !current.spec.capabilities.linkedChat) throw new ApiError('conflict', unsupportedMessage(current.spec));
         let state = finalOf(current.state);
         if (body.sessionId !== undefined) state = { ...state, sessionId: body.sessionId };
         if (body.projectDirectory !== undefined) state = { ...state, projectDirectory: body.projectDirectory };
         // State first (the service's truth), then the agent's file, as for designs.
-        if (current.diskState === null || JSON.stringify(state) !== JSON.stringify(current.diskState)) await writeArtifactState(current.dir, state);
+        if (current.diskState === null || JSON.stringify(state) !== JSON.stringify(current.diskState)) await saveState(current, state);
         if (body.title !== undefined) await renameFile(current, body.title, nowIso);
         return readKnown(slug);
       });
@@ -479,6 +635,55 @@ export const createArtifactStore = (options: ArtifactStoreOptions): ArtifactStor
       });
       hub?.emit({ slug, kind: 'removed' });
       return trashedTo;
+    },
+
+    async addComment(slug, input) {
+      const created = now().toISOString();
+      return changeComments(slug, (comments, read) => {
+        // The anchor was judged by the request reader; the stored reader's copy is what the file keeps.
+        const anchor = read.adapter.parseAnchor?.(input.anchor) ?? null;
+        if (anchor === null) throw new ApiError('bad-request', `That is not a place on this ${read.spec.name.one.toLowerCase()} a comment can go.`);
+        if (comments.length >= COMMENTS_MAX) {
+          throw new ApiError('conflict', `This ${read.spec.name.one.toLowerCase()} already carries ${COMMENTS_MAX} comments. Resolve or delete some before adding more.`);
+        }
+        const comment: TypedComment = { id: mintCommentId(new Set(comments.map((entry) => entry.id))), anchor, body: input.body, status: 'open', created, sentAt: null, sentVersion: null };
+        return { comments: [...comments, comment], answer: comment };
+      });
+    },
+
+    async updateComment(slug, id, patch) {
+      return changeComments(slug, (comments) => {
+        const index = indexOrThrow(comments, id);
+        const current = comments[index] as TypedComment; // Safe: indexOrThrow answered a valid index.
+        const updated: TypedComment = {
+          ...current,
+          ...(patch.body !== undefined ? { body: patch.body } : {}),
+          ...(patch.status !== undefined ? { status: patch.status } : {}),
+        };
+        return { comments: comments.map((comment, position) => (position === index ? updated : comment)), answer: updated };
+      });
+    },
+
+    async deleteComment(slug, id) {
+      await changeComments(slug, (comments) => {
+        indexOrThrow(comments, id);
+        return { comments: comments.filter((comment) => comment.id !== id), answer: undefined };
+      });
+    },
+
+    async markSent(slug, ids, version) {
+      const sentAt = now().toISOString();
+      return changeComments(slug, (comments) => {
+        const wanted = new Set(ids);
+        const found: TypedComment[] = [];
+        const next = comments.map((comment) => {
+          if (!wanted.has(comment.id)) return comment;
+          const sent: TypedComment = { ...comment, status: 'sent', sentAt, sentVersion: version };
+          found.push(sent);
+          return sent;
+        });
+        return { comments: found.length > 0 ? next : null, answer: found };
+      });
     },
 
     async itemDirs() {

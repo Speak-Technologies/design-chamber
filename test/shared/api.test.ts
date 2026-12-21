@@ -3,8 +3,18 @@ import { test } from 'node:test';
 
 import { GUEST_ATTACH_TEXT_MAX } from '@openchamber/sdk';
 
-import { API_ERROR_STATUS, isApiErrorCode, RAW_TEXT_ROUTES, ROUTE_KEYS, ROUTE_OWNERS, routePath, splitRouteKey } from '../../src/shared/api.ts';
-import { EXPORT_JOB_ID_PATTERN, HANDOFF_PROMPT_MAX } from '../../src/shared/limits.ts';
+import { API_ERROR_STATUS, BOARD_EXPORT_KINDS, isApiErrorCode, RAW_TEXT_ROUTES, ROUTE_KEYS, ROUTE_OWNERS, routePath, splitRouteKey } from '../../src/shared/api.ts';
+import {
+  BOARD_ID_PATTERN,
+  BOARD_WRITER_ID_PATTERN,
+  EXPORT_JOB_ID_PATTERN,
+  HANDOFF_PROMPT_MAX,
+  MEDIA_READ_CHUNK_BYTES,
+  MEDIA_UPLOAD_CHUNK_BYTES,
+  MEDIA_UPLOAD_ID_PATTERN,
+  SERVICE_RESPONSE_MAX_BYTES,
+  UPLOAD_CHUNK_MAX_CHARS,
+} from '../../src/shared/limits.ts';
 
 test('the route table lists every §7 route once, each with an owner lane', () => {
   // 39 routes of Phase 1, minus POST /agent/skill, plus the six of Phase 1.5 and the seven of
@@ -18,7 +28,8 @@ test('the route table lists every §7 route once, each with an owner lane', () =
   // Native extras adds POST /pages/from-file to WP3 (documentation/specs/native-extras.md §3.3): 103.
   // Phase 3 ways out adds 15 (documentation/specs/phase-3-technical.md §4): 118.
   // Phase 4 library and canvas adds 7 (documentation/specs/phase-4-library-and-canvas-technical.md §E): 125.
-  assert.equal(ROUTE_KEYS.length, 125);
+  // Phase 4 whiteboard adds 24 (documentation/specs/phase-4-whiteboard-technical.md §5; build plan C14): 149.
+  assert.equal(ROUTE_KEYS.length, 149);
   assert.equal(new Set(ROUTE_KEYS).size, ROUTE_KEYS.length);
   for (const key of ROUTE_KEYS) {
     const { method, pattern } = splitRouteKey(key);
@@ -38,7 +49,8 @@ test('Phase 2.5 routes: 38, all owned by P25, each new param named as the spec n
   const sbd3 = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'SBD3');
   const p3 = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P3');
   const p4l = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4L');
-  assert.equal(ROUTE_KEYS.length - p25.length - p26.length - up.length - sbd.length - sbd3.length - p3.length - p4l.length, 53, 'no earlier route changed owner (51, plus WP1 DELETE /uploads/:id, plus WP3 POST /pages/from-file)');
+  const p4w = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4W');
+  assert.equal(ROUTE_KEYS.length - p25.length - p26.length - up.length - sbd.length - sbd3.length - p3.length - p4l.length - p4w.length, 53, 'no earlier route changed owner (51, plus WP1 DELETE /uploads/:id, plus WP3 POST /pages/from-file)');
   const params = new Set(p25.flatMap((key) => splitRouteKey(key).pattern.split('/').filter((part) => part.startsWith(':'))));
   assert.deepEqual([...params].sort(), [':eid', ':folderId', ':id', ':proposalId', ':scanId', ':slug', ':ticket', ':undoId', ':vid']);
   for (const key of ['GET /systems/:id/board/chunk', 'GET /systems/:id/living-page/render/chunk'] as const) {
@@ -171,4 +183,58 @@ test('Phase 4 library and canvas routes: 7, owned by P4L, all JSON, params :slug
   const params = new Set(p4l.flatMap((key) => splitRouteKey(key).pattern.split('/').filter((part) => part.startsWith(':'))));
   assert.deepEqual([...params].sort(), [':id', ':slug', ':vid']);
   assert.equal(routePath('GET /designs/:slug/versions/:vid/layout', { slug: 'checkout', vid: 'v3' }), '/designs/checkout/versions/v3/layout');
+});
+
+// ---- Phase 4: whiteboard (documentation/specs/phase-4-whiteboard-technical.md §5, §7; build plan W-T0) ----
+test('Phase 4 whiteboard routes: 24, owned by P4W, the two chunks raw text, params :slug, :uploadId, :index and :templateId only', () => {
+  const p4w = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4W');
+  assert.deepEqual(p4w, [
+    'GET /whiteboards/:slug/board',
+    'GET /whiteboards/:slug/board/chunk',
+    'POST /whiteboards/:slug/board/patch',
+    'POST /whiteboards/:slug/media-uploads',
+    'PUT /whiteboards/:slug/media-uploads/:uploadId/:index',
+    'POST /whiteboards/:slug/media-uploads/:uploadId/finish',
+    'DELETE /whiteboards/:slug/media-uploads/:uploadId',
+    'GET /whiteboards/:slug/media',
+    'GET /whiteboards/:slug/media/list',
+    'GET /whiteboards/:slug/media/preview',
+    'PUT /whiteboards/:slug/media/poster',
+    'POST /whiteboards/:slug/media/clean',
+    'POST /whiteboards/:slug/media/clean/undo',
+    'POST /whiteboards/:slug/media/copy',
+    'GET /board-templates',
+    'POST /board-templates',
+    'DELETE /board-templates/:templateId',
+    'POST /whiteboard-imports',
+    'PUT /whiteboard-imports/:uploadId/:index',
+    'POST /whiteboard-imports/:uploadId/finish',
+    'DELETE /whiteboard-imports/:uploadId',
+    'GET /whiteboards/:slug/embed',
+    'GET /whiteboards/:slug/embed/chunk',
+    'POST /whiteboards/:slug/embed/snapshot',
+  ], 'the WB §5 table, in its order');
+  assert.deepEqual(p4w.filter((key) => RAW_TEXT_ROUTES.has(key)), ['GET /whiteboards/:slug/board/chunk', 'GET /whiteboards/:slug/embed/chunk']);
+  const params = new Set(p4w.flatMap((key) => splitRouteKey(key).pattern.split('/').filter((part) => part.startsWith(':'))));
+  assert.deepEqual([...params].sort(), [':index', ':slug', ':templateId', ':uploadId']);
+  assert.equal(
+    routePath('PUT /whiteboards/:slug/media-uploads/:uploadId/:index', { slug: 'ideas', uploadId: 'mu_abcdefghijklmnop', index: '3' }),
+    '/whiteboards/ideas/media-uploads/mu_abcdefghijklmnop/3',
+  );
+  assert.deepEqual([...BOARD_EXPORT_KINDS], ['board-png', 'board-pdf', 'board-svg', 'board-zip', 'board-import']);
+});
+
+test('Phase 4 whiteboard limits: a media chunk fits one upload chunk as JSON, a media read fits one answer, ids follow their patterns', () => {
+  // WB §7: the chunk must encode under UPLOAD_CHUNK_MAX_CHARS after JSON.stringify (45,000 would give 60,002).
+  assert.equal(MEDIA_UPLOAD_CHUNK_BYTES % 3, 0, 'whole base64 with no padding inside a chunk');
+  assert.ok(JSON.stringify(Buffer.alloc(MEDIA_UPLOAD_CHUNK_BYTES, 0xff).toString('base64')).length <= UPLOAD_CHUNK_MAX_CHARS);
+  assert.ok(JSON.stringify(Buffer.alloc(MEDIA_UPLOAD_CHUNK_BYTES + 3, 0xff).toString('base64')).length > UPLOAD_CHUNK_MAX_CHARS, 'the largest that fits');
+  const read = JSON.stringify({ data: Buffer.alloc(MEDIA_READ_CHUNK_BYTES, 0xff).toString('base64'), total: Number.MAX_SAFE_INTEGER, sha: 'f'.repeat(64) });
+  assert.ok(Buffer.byteLength(read) <= SERVICE_RESPONSE_MAX_BYTES);
+  for (const good of ['mu_abcdefghijklmnop', `mu_${'A-_9'.repeat(10)}`]) assert.match(good, MEDIA_UPLOAD_ID_PATTERN, good);
+  for (const bad of ['mu_short', 'xx_abcdefghijklmnop', 'mu_abcdefgh/jklmnop', `mu_${'a'.repeat(41)}`, '../mu_abcdefghijklmnop']) assert.doesNotMatch(bad, MEDIA_UPLOAD_ID_PATTERN, bad);
+  for (const good of ['st_8f2k', '__proto__', 'A', 'a'.repeat(64)]) assert.match(good, BOARD_ID_PATTERN, good);
+  for (const bad of ['', 'a b', 'a/b', 'a.b', 'a'.repeat(65)]) assert.doesNotMatch(bad, BOARD_ID_PATTERN, bad);
+  assert.match('w_abcd1234', BOARD_WRITER_ID_PATTERN);
+  for (const bad of ['w_abc', 'w_abcd-1234', 'x_abcd1234', `w_${'a'.repeat(25)}`]) assert.doesNotMatch(bad, BOARD_WRITER_ID_PATTERN, bad);
 });

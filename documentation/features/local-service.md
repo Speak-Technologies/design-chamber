@@ -165,6 +165,19 @@ defaults over the agent's `design.json` when it arrived. Now:
   back if the agent changes it.
 - An agent that never writes `design.json` leaves a design that still works: it is listed, opens,
   and keeps its comments in `state.json`.
+- **A `.chamber` that is a link or not a folder.** The agent can replace a design's `.chamber` (or its
+  `state.json`) with a link, to a folder outside the designs folder or to another design's `.chamber`.
+  Nothing is read or written through it: the design reads as having no `state.json` (its values come
+  from `design.json`), and a comment, a rename or a chat link answers "This design's .chamber is not a
+  normal folder, so Design Chamber can't save its changes. Ask the agent to remove it." The watcher's
+  merge writes nothing for it. A missing `.chamber` is still made on the first write. Check and look
+  runs, handoff and system-copy recovery also never remove or move anything through such a link. A link
+  that loops or points nowhere answers the same sentence, never a server error. A design system's
+  `.chamber` works the same way ("This design system's .chamber is not a normal folder, ..."), and its
+  example pictures fail instead of starting a browser profile in it.
+- **What is still possible.** The service checks each folder with lstat and then uses it. An agent
+  that swaps a real folder for a link in the moment between the two can still get one write or removal
+  through. Closing that needs no-follow file calls Node does not offer on every platform.
 
 ## Items of other types (Phase 4)
 The service looks at what a folder is before it reads anything else in it. A folder with `design.json`,

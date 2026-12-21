@@ -21,7 +21,7 @@ import { stripDisplayControls } from '../../shared/display-text.ts';
 import type { IsoDate } from '../../shared/types.ts';
 import type { DesignStore } from '../context.ts';
 import { ApiError } from '../http.ts';
-import { resolveInside, resolvePlainTarget, writeFileAtomic } from '../paths.ts';
+import { chamberFolderOf, resolveInside, resolvePlainTarget, writeFileAtomic } from '../paths.ts';
 import { isSafeRel } from '../versions-index.ts';
 
 export const HANDOFF_SCHEMA = 'design-chamber/handoff@1';
@@ -99,8 +99,9 @@ export const chamberDir = async (designDir: string): Promise<string> => {
     if (codeOf(error) === 'ENOENT') throw new ApiError('not-found', DESIGN_GONE_SENTENCE);
     if (codeOf(error) !== 'EEXIST') throw error;
   }
-  const info = await lstat(chamber);
-  if (!info.isDirectory() || info.isSymbolicLink()) throw new ApiError('invalid', "This design's .chamber folder is a link, so Design Chamber can't write there.");
+  // The name itself, not the resolved path: a `.chamber` linked to a folder inside the design (its `assets/`) resolves
+  // inside and would look like a plain folder, so the record and staging folders would land among the agent's files.
+  if ((await chamberFolderOf(designDir)) !== 'folder') throw new ApiError('invalid', "This design's .chamber folder is a link, so Design Chamber can't write there.");
   return chamber;
 };
 

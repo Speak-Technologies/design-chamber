@@ -83,7 +83,9 @@ import { ApiError, type Router } from '../http.ts';
 import { foldsCase } from '../paths.ts';
 import { readCopyRecord } from '../store.ts';
 import { ensureVersionsService } from '../versions.ts';
+import { boardPrompt, createBoardChip } from '../whiteboard/board-chat.ts';
 import { parseElement } from './comments.ts';
+import { whiteboardOrNull } from './whiteboards.ts';
 import { ensureReferences, listReferenceViews } from '../references/store.ts';
 import { readPreset, readRulesDocs } from './presets.ts';
 
@@ -183,7 +185,7 @@ type AnyTypeChipInput = { as: 'any-type'; brief: string; sessionId: string | nul
 
 const parseChipBody = (
   body: unknown,
-): { kind: DesignKind; brief: string; preset: string | null; projectDirectory: string | null; system: string | null; filing: MembershipTarget[] | null } | { as: 'type'; type: string } | AnyTypeChipInput => {
+): { kind: DesignKind; brief: string; preset: string | null; projectDirectory: string | null; system: string | null; filing: MembershipTarget[] | null } | { as: 'type'; type: string; brief: string; projectDirectory: string | null } | AnyTypeChipInput => {
   const record = bodyOf(body, 'the new design');
   const request = chipRequestOf(record);
   if (request.as === 'any') {
@@ -192,7 +194,8 @@ const parseChipBody = (
     const sessionId = optionalText(record, 'sessionId', SESSION_ID_MAX, 'chat id');
     return { as: 'any-type', brief, sessionId, projectDirectory: projectDirectoryOf(record.projectDirectory) };
   }
-  if (request.as !== 'design') return request;
+  // A new type's chip carries the brief and the project too; whether the type can be made is the route's to say.
+  if (request.as !== 'design') return { ...request, brief: chipBriefOf(record), projectDirectory: projectDirectoryOf(record.projectDirectory) };
   const { kind } = request;
   const brief = chipBriefOf(record);
   const preset = optionalText(record, 'preset', 60, 'style preset');
@@ -617,9 +620,10 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
         });
         return { slug: '', chip };
       }
-      // A new type: refused here unless this build ships it (409, nothing made). A shipped type's chip needs
-      // that type's own attached text, which comes with the first type that ships; none does yet.
-      assertCreatable(ensureArtifactStore(ctx).registry, input.type, 'chip');
+      // A new type: refused here unless this build ships it (409, nothing made). Each shipped type attaches its
+      // own text; the whiteboard's is the `/board` text (whiteboard technical §14.3).
+      const adapter = assertCreatable(ensureArtifactStore(ctx).registry, input.type, 'chip');
+      if (adapter.spec.id === 'whiteboard') return createBoardChip(ctx, { brief: input.brief, projectDirectory: input.projectDirectory });
       throw new ApiError('internal', 'Not built yet.');
     }
     if (input.preset !== null && (await readPreset(ctx.packageRoot, input.preset)) === null) {
@@ -665,6 +669,9 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
   });
 
   router.on('POST /designs/:slug/prompt', async ({ params, body }): Promise<PromptResponse> => {
+    // A whiteboard has its own messages (AD-20): the board page, item ids and their text, read from board.json.
+    const board = await whiteboardOrNull(ctx, params.slug);
+    if (board !== null) return boardPrompt(ctx, board, body);
     const input = parsePromptBody(body);
     const record = await ctx.store.get(params.slug);
     const { context, text: rulesText } = await instructions.prepare(record);

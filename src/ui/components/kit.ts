@@ -226,8 +226,13 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
   popup.style.minWidth = `${Math.max(176, Math.round(rect.width))}px`;
   popup.style.left = `${Math.round(rect.left)}px`;
   popup.style.top = `${Math.round(rect.bottom + 4)}px`;
-  const height = popup.offsetHeight;
   const below = window.innerHeight - rect.bottom - 8;
+  // A list longer than the kit's height cap shows in full when the window has room for it on either side, so its last
+  // row is never cut off; with less room it takes all there is and scrolls.
+  const room = Math.max(below, rect.top - 8) - 4;
+  const whole = popup.scrollHeight + (popup.offsetHeight - popup.clientHeight);
+  if (whole > popup.offsetHeight) popup.style.maxHeight = `${Math.max(popup.offsetHeight, Math.round(Math.min(whole, room)))}px`;
+  const height = popup.offsetHeight;
   if (height > below && rect.top - 8 > below) popup.style.top = `${Math.max(8, Math.round(rect.top - 4 - height))}px`;
   const overflow = rect.left + popup.offsetWidth - window.innerWidth + 8;
   if (overflow > 0) popup.style.left = `${Math.max(8, Math.round(rect.left - overflow))}px`;

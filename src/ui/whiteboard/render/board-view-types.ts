@@ -1,0 +1,133 @@
+// The port the rest of the whiteboard editor uses (WP-W1-E1 for E2 tools and E3 chrome): a `BoardView` draws one
+// board page on the canvas and turns input into selection changes and board operations. It never writes anything:
+// changes leave through the callbacks, and the doc's next page comes back through `setPage`.
+
+import type { BoardGrid, BoardItem, BoardOp, BoardPage } from '../../../shared/board/schema.ts';
+import type { Camera } from '../../model/board/camera.ts';
+import type { Frame, Point } from '../../model/board/geometry.ts';
+import type { PointerKind } from '../../model/board/gesture.ts';
+import type { HitResult } from '../../model/board/hit.ts';
+import type { ScenePort } from './scene-port.ts';
+
+/** A pointer as a tool sees it: surface px and board units. */
+export type BoardPointer = {
+  id: number;
+  kind: PointerKind;
+  button: number;
+  buttons: number;
+  screen: Point;
+  world: Point;
+  shift: boolean;
+  alt: boolean;
+  /** Ctrl on Windows and Linux, Cmd on macOS. */
+  mod: boolean;
+  pressure: number;
+  time: number;
+  /** Board-unit points since the last event, oldest first (smooth strokes). */
+  coalesced: Point[];
+};
+
+/**
+ * A tool's hook into the board (WP-W1-E2). `down` returns true to take the gesture; `move`, `up` and `cancel` then
+ * come to it until the pointer is released. Panning (Space, the middle button, two fingers, a touch near a pen)
+ * never reaches a tool.
+ */
+export type BoardTool = {
+  id: string;
+  /** CSS cursor while idle over the board. */
+  cursor?: string;
+  down: (p: BoardPointer, view: BoardView) => boolean;
+  move?: (p: BoardPointer, view: BoardView) => void;
+  up?: (p: BoardPointer, view: BoardView) => void;
+  cancel?: (view: BoardView) => void;
+  hover?: (p: BoardPointer | null, view: BoardView) => void;
+  /** Draw on the active layer. `ctx` is in surface px; map board points with `view.toScreen`. */
+  drawOverlay?: (ctx: CanvasRenderingContext2D, view: BoardView) => void;
+  /** Keys before the board's own; true when used. */
+  key?: (event: KeyboardEvent, view: BoardView) => boolean;
+};
+
+export type BoardOpLabel = 'move' | 'resize' | 'rotate' | 'nudge';
+
+export type BoardViewCallbacks = {
+  /** One transaction (one undo step): a drag, a resize, a turn, a nudge. */
+  onOps?: (ops: BoardOp[], label: BoardOpLabel) => void;
+  onSelectionChange?: (ids: readonly string[]) => void;
+  onCameraChange?: (camera: Camera) => void;
+  /** Delete or Backspace with a selection: the unlocked ids. */
+  onDelete?: (ids: readonly string[]) => void;
+  /** Ctrl/Cmd+D (offset 24, 24) or an Alt-drag (offset where it was dropped). */
+  onDuplicate?: (ids: readonly string[], offset: { dx: number; dy: number }) => void;
+  /** A double-click on an item, or a tap on the one selected item (touch): edit it. */
+  onActivate?: (id: string, world: Point) => void;
+  /** Right click, or a touch long press. */
+  onContextMenu?: (at: { screen: Point; world: Point; id: string | null }) => void;
+  /** The host's theme went light or dark: the board redrew in the other rendering of its palette (the colour picker follows). */
+  onSchemeChange?: (scheme: 'light' | 'dark') => void;
+};
+
+export type BoardViewOptions = BoardViewCallbacks & {
+  /** The scene behind the canvas (default: the shared scene, `board-scene.ts`); a test may give another. */
+  scene?: ScenePort;
+};
+
+export type BoardViewStats = {
+  /** The time each of the last frames took to draw, ms, oldest first (at most 600). */
+  frames: number[];
+  /** Frames drawn since the view was made. */
+  frameTotal: number;
+  /** Gaps between the last animation frames, ms. */
+  intervals: number[];
+  tiles: { tiles: number; drawn: number; lastTileMs: number; maxTileMs: number };
+  items: number;
+  /** Items whose box is in view now. */
+  visible: number;
+  level: number;
+  dpr: number;
+};
+
+export type BoardView = {
+  /** The focusable board surface (E3 sets its role and label). */
+  element: HTMLElement;
+  /** A layer over the canvas for DOM the board needs (text editor, pins); `pointer-events: none` unless a child opts in. */
+  domLayer: HTMLElement;
+  setPage: (page: BoardPage, options?: { grid?: BoardGrid; readOnly?: boolean }) => void;
+  page: () => BoardPage | null;
+  camera: () => Camera;
+  setCamera: (camera: Camera, options?: { animate?: boolean }) => void;
+  zoomBy: (factor: number, at?: Point) => void;
+  fit: (what: 'page' | 'all' | 'selection') => void;
+  selection: () => readonly string[];
+  setSelection: (ids: readonly string[]) => void;
+  setTool: (tool: BoardTool | 'select' | 'hand') => void;
+  tool: () => string;
+  /** The item whose text editor is open: the canvas leaves its text out. */
+  setEditing: (id: string | null) => void;
+  setReadOnly: (readOnly: boolean) => void;
+  /** Which rendering of the palette the board is drawn in now (follows the host theme). */
+  scheme: () => 'light' | 'dark';
+  item: (id: string) => BoardItem | undefined;
+  itemFrame: (id: string) => Frame | undefined;
+  hitTest: (screen: Point) => HitResult | null;
+  toWorld: (screen: Point) => Point;
+  toScreen: (world: Point) => Point;
+  /** Redraw the active layer (a tool's overlay changed). */
+  requestOverlay: () => void;
+  /** Redraw everything (fonts loaded, the scene's palette changed). */
+  redraw: () => void;
+  /**
+   * Draw on the active layer after the selection and the tool's overlay, whatever the tool (a mind map's focused topic,
+   * its slide while it tidies up). `ctx` is in surface px, as for `BoardTool.drawOverlay`. Returns the way to stop.
+   */
+  addOverlay?: (draw: (ctx: CanvasRenderingContext2D) => void) => () => void;
+  /** Build these items' scenes again although the items did not change (what the scene draws for them did). */
+  refresh?: (ids: readonly string[]) => void;
+  /**
+   * Run `fn` after each frame the view draws. The view draws only when something changed (the camera, the page, its
+   * size, the theme, the fonts), so what sits over the board (the text field) follows it with no frame loop of its
+   * own. Returns the way to stop.
+   */
+  onFrame: (fn: () => void) => () => void;
+  stats: () => BoardViewStats;
+  dispose: () => void;
+};

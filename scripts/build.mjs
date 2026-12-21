@@ -84,7 +84,7 @@ if (!exportProbeFile) throw new Error('build: the export probe bundle produced n
 const exportProbe = exportProbeFile.text;
 
 // (2) Panel + page guest.
-await build({ ...browser, entryPoints: [at('src', 'ui', 'main.ts')], outfile: at('dist', 'panel', 'main.js'), define: { ...uiDefines, __DC_BRIDGE__: JSON.stringify(bridge) } });
+await build({ ...browser, entryPoints: [at('src', 'ui', 'main.ts')], outfile: at('dist', 'panel', 'main.js'), minify: true, define: { ...uiDefines, __DC_BRIDGE__: JSON.stringify(bridge) } });
 if ((await readFile(at('dist', 'panel', 'main.js'), 'utf8')).includes('__DC_BRIDGE__')) {
   throw new Error('build: __DC_BRIDGE__ was not replaced in the panel bundle.');
 }
@@ -129,12 +129,36 @@ await copyFile(at('src', 'ui', 'index.html'), at('dist', 'panel', 'index.html'))
     const text = await readFile(path.join(laneDir, name), 'utf8');
     if (text.trim() !== '') css += `/* ---- styles/${name} ---- */\n${endLine(text)}`;
   }
+  // The board fonts go into the stylesheet as data: URLs (scripts/board-fonts.mjs): OpenChamber serves no font file
+  // out of a package, and one file it will not serve makes a relay frame (the phone) refuse the whole panel.
+  const { inlineBoardFonts, BoardFontsError } = await import('./board-fonts.mjs');
+  try {
+    css = await inlineBoardFonts({ css, packageRoot: root });
+  } catch (error) {
+    if (!(error instanceof BoardFontsError)) throw error;
+    console.error(error.message);
+    process.exit(1);
+  }
   await writeFile(at('dist', 'panel', 'styles.css'), css);
 }
 await writeFile(
   at('dist', 'background', 'index.html'),
   '<!doctype html>\n<html lang="en">\n  <head><meta charset="utf-8" /><title>Design Chamber background</title></head>\n  <body><script src="main.js"></script></body>\n</html>\n',
 );
+
+// (5b) Board fonts (Phase 4 whiteboard AD-2, scripts/board-fonts.mjs): every *.woff2 and OFL.txt under
+// src/shared/board/fonts/files/ into dist/panel/fonts/, layout kept. No fonts yet is fine; a bad file fails here.
+// These copies are for the service and the CLI; the panel has the fonts in its stylesheet (step 5).
+{
+  const { copyBoardFonts, BoardFontsError } = await import('./board-fonts.mjs');
+  try {
+    await copyBoardFonts({ packageRoot: root, distDir: dist });
+  } catch (error) {
+    if (!(error instanceof BoardFontsError)) throw error;
+    console.error(error.message);
+    process.exit(1);
+  }
+}
 
 // (7) OpenCode plugin: one ESM file that imports nothing. OpenCode loads it with a bare
 // import() where no node_modules exist, so any import, dynamic import or require fails there.
@@ -208,6 +232,17 @@ await copyFile(at('src', 'ui', 'blocks', 'blocks.css'), at('dist', 'blocks', 'bl
 for (const file of ['panel/main.js', 'background/main.js', 'status/main.js', 'blocks/main.js', 'attach/main.js']) {
   if ((await readFile(at('dist', file), 'utf8')).replace(/^\s*\/\/ <define:__DC_PANEL_MOBILE__>\s*$/gm, '').includes('__DC_PANEL_MOBILE__')) {
     throw new Error(`build: __DC_PANEL_MOBILE__ was not replaced in dist/${file}.`);
+  }
+}
+
+// (9) Every file a frame names is one OpenChamber serves (scripts/host-files.mjs). Anything else is a 404 there,
+// and a relay frame (the phone) then does not load at all.
+{
+  const { checkFrameFiles } = await import('./host-files.mjs');
+  const problems = await checkFrameFiles({ distDir: dist });
+  if (problems.length > 0) {
+    console.error(`build: a frame would not load in OpenChamber.\n  ${problems.join('\n  ')}`);
+    process.exit(1);
   }
 }
 
