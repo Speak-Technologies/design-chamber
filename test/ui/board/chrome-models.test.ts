@@ -130,6 +130,14 @@ test('the row shows a value only when the items agree', () => {
   assert.equal(formatValues([text('a', { font: 'comic' })]).font, null, 'an unknown font is not shown as chosen');
 });
 
+test('a size not set is the one the item is drawn at, so the Size button can say it', () => {
+  // Mutation: read only the set value: an unset sticky shows no size and its button is just "Size".
+  assert.equal(formatValues([sticky('a')]).size, 'm');
+  assert.equal(formatValues([sticky('a'), sticky('b', { size: 'm' }), { id: 's', type: 'shape' } as BoardItem]).size, 'm', 'unset and Medium agree');
+  assert.equal(formatValues([sticky('a'), sticky('b', { size: 'l' })]).size, null, 'they differ');
+  assert.equal(formatValues([text('a', { size: 40 })]).size, '40', 'a size in board units, as itself');
+});
+
 test('the selection is named for a screen reader', () => {
   assert.equal(selectionLabel([]), 'Nothing selected');
   assert.equal(selectionLabel([sticky('a')]), 'Sticky note selected');

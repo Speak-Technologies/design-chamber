@@ -91,7 +91,8 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     if (controls.size !== null) {
       const sizes = controls.size;
       const shown = values.size === null ? 'Size' : ((Object.hasOwn(SIZE_MARKS, values.size) ? SIZE_MARKS[values.size] : undefined) ?? values.size);
-      const spoken = values.size === null ? null : (sizes.find((option) => option.value === values.size)?.label ?? shown);
+      // Said like Colour: the size, or mixed when the selected items differ.
+      const spoken = values.size === null ? 'mixed' : (sizes.find((option) => option.value === values.size)?.label ?? shown);
       nodes.push(menuButton('Size', shown, spoken, sizes.map((option) => ({ id: option.value, label: option.label, hint: SIZE_MARKS[option.value] ?? '' })), (id) => change({ control: 'size', value: id }), 'dc-wb-fmt-size'));
     }
     if (controls.font) {

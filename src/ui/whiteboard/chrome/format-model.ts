@@ -6,6 +6,7 @@
 // ink palette (text, connector lines), never a mix.
 
 import { BOARD_FONTS, type BoardFont, type BoardItem, type BoardOp, type BoardProps } from '../../../shared/board/schema.ts';
+import { DEFAULT_SIZE } from '../../../shared/board/scene/look.ts';
 import type { FormatChange } from './port.ts';
 
 export type SizeOption = { value: string; label: string };
@@ -86,9 +87,12 @@ const colorOf = (item: BoardItem): string | null => {
   return typeof color === 'string' ? color : null;
 };
 
+/** The size an item is drawn at: its own, else the default for its type; a size in board units as itself. */
 const sizeOf = (item: BoardItem): string | null => {
   const value = item.type === 'shape' ? item.textSize : item.size;
-  return typeof value === 'string' ? value : null;
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number') return String(value);
+  return item.type === 'sticky' || item.type === 'text' || item.type === 'shape' ? DEFAULT_SIZE[item.type] : null;
 };
 
 /** The one value every changeable item shares, or null when they differ or have none set. */

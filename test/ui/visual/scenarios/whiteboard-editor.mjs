@@ -703,7 +703,19 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(chip?.includes('2 sticky notes') && chip.includes('1 shape') && chip.includes('Ideas'), `${tag}: the chip names the selection and the page (${chip})`);
       const names = await p.guest('return { remove: doc.querySelector(".dc-ask-chip:not([hidden]) button")?.getAttribute("aria-label") ?? "", size: doc.querySelector(".dc-wb-fmt-size")?.getAttribute("aria-label") ?? null }');
       check(names.remove.startsWith('Remove 2 sticky notes') && names.remove.includes('Ideas'), `${tag}: the chip's × says what it removes (${names.remove})`);
-      check(names.size !== null && names.size !== 'Size: Size', `${tag}: the size button does not say Size twice (${names.size})`);
+      check(names.size === 'Size: Medium', `${tag}: the size button says the size, as Colour says the colour (${names.size})`);
+      // Sizes that differ: "mixed", as Colour says.
+      await p.guest(`${ED}.view.setSelection(['st_pair']); return true`);
+      await sleep(100);
+      await p.click('.dc-wb-fmt-size');
+      await p.click('[role=menu] [role=menuitem]', { text: 'Large' });
+      await checkSoon(() => p.guest('return doc.querySelector(".dc-wb-fmt-size")?.getAttribute("aria-label") === "Size: Large"'), `${tag}: Large is said once picked`);
+      await p.guest(`${ED}.view.setSelection(['st_ship', 'st_pair']); return true`);
+      await sleep(100);
+      const mixed = await p.guest('return doc.querySelector(".dc-wb-fmt-size")?.getAttribute("aria-label") ?? null');
+      check(mixed === 'Size: mixed', `${tag}: two sizes are said as mixed (${mixed})`);
+      await p.guest(`${ED}.doc.undo(); ${ED}.view.setSelection(['st_ship', 'st_pair', 'sh_next']); return true`);
+      await sleep(100);
       await p.click('.dc-wb-ask');
       check(await p.guest('return doc.activeElement?.classList.contains("dc-ask-input")'), `${tag}: Ask the agent in the toolbar moves to the message box`);
       await typeText(p, 'Group these into themes');

@@ -119,8 +119,8 @@ const TEXT_SIZES: Readonly<Record<string, number>> = { s: 14, m: 20, l: 32, xl: 
 const STICKY_SIZES: Readonly<Record<string, number>> = { s: 16, m: 20, l: 28, xl: 36, xxl: 48 };
 const SHAPE_SIZES: Readonly<Record<string, number>> = { s: 14, m: 18, l: 26, xl: 36, xxl: 52 };
 const FIXED_SIZES: Readonly<Record<'section' | 'connector' | 'label', number>> = { section: 18, connector: 14, label: 14 };
-/** What a size means when the file names none. */
-const DEFAULT_SIZE: Readonly<Record<'sticky' | 'text' | 'shape', string>> = { sticky: 'm', text: 'm', shape: 'm' };
+/** What a size means when the file names none (the format row shows it as the item's size). */
+export const DEFAULT_SIZE: Readonly<Record<'sticky' | 'text' | 'shape', string>> = { sticky: 'm', text: 'm', shape: 'm' };
 
 const NAMED = (table: Readonly<Record<string, number>>, size: string): number => (Object.hasOwn(table, size) ? table[size] : undefined) ?? table.m ?? 20;
 
