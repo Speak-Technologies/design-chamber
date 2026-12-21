@@ -7,6 +7,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { INCLUDE } from '../scripts/install-tree.mjs';
+
 const root = fileURLToPath(new URL('../', import.meta.url));
 const at = (relative: string): string => path.join(root, ...relative.split('/'));
 const read = (relative: string): string => {
@@ -92,12 +94,11 @@ test('release.yml refuses a tag that does not match package.json, before it buil
   for (const line of lines) assert.match(line.trim(), /^(?:TAG:|name:)/, `ref_name outside an env value: ${line.trim()}`);
 });
 
-test('release.yml installs the same files scripts/pack.mjs zips', () => {
-  const pack = /const INCLUDE = \[([^\]]+)\]/.exec(read('scripts/pack.mjs'))?.[1];
-  assert.ok(pack, 'INCLUDE not found in scripts/pack.mjs');
-  const packed = [...pack.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+test('release.yml installs the same files scripts/pack.mjs zips, and pack.mjs reads the list from install-tree.mjs', () => {
   const copied = /for item in ([^;]+);/.exec(releaseYml())?.[1]?.trim().split(/\s+/);
-  assert.deepEqual(copied, packed);
+  assert.deepEqual(copied, [...INCLUDE]);
+  assert.match(read('scripts/pack.mjs'), /import \{ INCLUDE \} from '\.\/install-tree\.mjs';/);
+  assert.doesNotMatch(read('scripts/pack.mjs'), /const INCLUDE\b/, 'pack.mjs must not keep a list of its own');
 });
 
 test('release.yml publishes the release branch and a release-v tag, and never pushes master', () => {
