@@ -47,6 +47,7 @@ import {
   BOARD_VIDEO_SECONDS_MAX,
 } from '../limits.ts';
 import { BOARD_LINK_MAX, hasTextControls, localLinkTarget, RICH_INDENT_MAX, safeLink } from './rich-text.ts';
+import { BLOCK_COLOURS } from './scene/look.ts';
 import {
   BOARD_ARRANGE_RULES,
   BOARD_CONNECTOR_HEADS,
@@ -255,6 +256,9 @@ const ITEM_TYPES: ReadonlySet<string> = new Set(BOARD_ITEM_TYPES);
 export const CONTAINER_TYPES: ReadonlySet<string> = new Set(['section', 'group']);
 const COLOR_PATTERN = /^(?:[a-z][a-z0-9-]{0,31}|#[0-9a-fA-F]{6}|token:--[A-Za-z0-9_-]{1,64})$/;
 const TYPE_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+
+/** A table cell's colours, as a sentence lists them: "yellow, orange, ... or white". */
+const CELL_FILL_WORDS = `${BLOCK_COLOURS.slice(0, -1).join(', ')} or ${BLOCK_COLOURS[BLOCK_COLOURS.length - 1] ?? ''}`;
 
 /** True for a colour the board can draw: a palette name, `#rrggbb` or `token:--name`. */
 export const isBoardColor = (value: unknown): value is string => typeof value === 'string' && COLOR_PATTERN.test(value);
@@ -478,12 +482,12 @@ class Validator {
     if (!Array.isArray(rows)) return this.fatal('board-shape', `${at.label} needs "rows", a list of rows.`, at.id);
     if (rows.length > BOARD_TABLE_ROWS_MAX) return this.fatal('board-cap', `${at.label} has ${fmt(rows.length)} rows; a table holds up to ${fmt(BOARD_TABLE_ROWS_MAX)}.`, at.id);
     let cells = 0;
-    for (const row of rows) {
+    for (const [r, row] of rows.entries()) {
       if (!Array.isArray(row)) return this.fatal('board-shape', `${at.label}: every row must be a list of cells.`, at.id);
       if (row.length > BOARD_TABLE_COLS_MAX) return this.fatal('board-cap', `${at.label} has a row of ${fmt(row.length)} cells; a table holds up to ${fmt(BOARD_TABLE_COLS_MAX)} columns.`, at.id);
       cells += row.length;
       if (cells > BOARD_TABLE_CELLS_MAX) return this.fatal('board-cap', `${at.label} has more than ${fmt(BOARD_TABLE_CELLS_MAX)} cells.`, at.id);
-      for (const cell of row) {
+      for (const [c, cell] of row.entries()) {
         if (cell === null || typeof cell === 'number') continue;
         if (typeof cell === 'string') {
           if (cell.length > BOARD_TABLE_CELL_CHARS_MAX) return this.fatal('board-cap', `${at.label} has a cell of ${fmt(cell.length)} characters; the most is ${fmt(BOARD_TABLE_CELL_CHARS_MAX)}.`, at.id);
@@ -491,6 +495,8 @@ class Validator {
         }
         if (!isObject(cell) || !Object.hasOwn(cell, 'text')) return this.fatal('board-shape', `${at.label}: a cell must be text, a number, null or { "text": ... }.`, at.id);
         this.text(cell.text, at, 'rows', page, BOARD_TABLE_CELL_CHARS_MAX);
+        // A cell's colour (table/fill.ts): a block colour name; anything else is kept and drawn without one.
+        if (Object.hasOwn(cell, 'fill')) this.cellFill(cell.fill, at, r, c);
       }
     }
     if (Object.hasOwn(item, 'cols')) {
@@ -516,6 +522,14 @@ class Validator {
       this.number(heat, 'index', at, 0, BOARD_TABLE_ROWS_MAX, true);
       this.string(heat, 'scale', at, SHORT_MAX);
     }
+  }
+
+  cellFill(value: unknown, at: Where, r: number, c: number): void {
+    const cell = `the cell in row ${fmt(r + 1)}, column ${fmt(c + 1)}`;
+    if (typeof value !== 'string') return this.fatal('board-shape', `${at.label}: ${cell} has a "fill" that isn't text; use a block colour such as "yellow".`, at.id);
+    if (value.length > SHORT_MAX) return this.fatal('board-cap', `${at.label}: ${cell} has a "fill" of ${fmt(value.length)} characters; use a block colour such as "yellow".`, at.id);
+    if (!(BLOCK_COLOURS as readonly string[]).includes(value))
+      this.warn('board-color', `${at.label}: ${cell} has the fill "${quote(value)}"; use ${CELL_FILL_WORDS}. It is drawn without a colour.`, at.id);
   }
 
   illustration(item: Record<string, unknown>, at: Where): void {
