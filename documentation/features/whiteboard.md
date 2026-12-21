@@ -18,7 +18,7 @@ screen itself is in [pages/whiteboard.md](../pages/whiteboard.md).
 | Route | State |
 |---|---|
 | Read the board, read a chunk of a large board, save changes | Built |
-| Media (upload, list, preview, copy, clean up) | Not built yet (W2) |
+| Media (upload, read, list, preview, poster, copy, clean up with Undo) | Built (W2) |
 | Templates and Board ZIP import | Not built yet (W6) |
 | Agent embeds | Not built yet (W8) |
 
@@ -40,6 +40,45 @@ item of another type answers "That item isn't a whiteboard." even if it has a `b
 - **A board from a newer Design Chamber opens read only** and cannot be saved here.
 - **One save per request.** The same save sent twice is applied once and answers the same.
 - **The linked chat** is saved with the page and canvas route (`PATCH /designs/:slug`, body `{ "sessionId": "…" }`, `null` to unlink) in `.chamber/artifact-state.json`, never in `artifact.json` and never a `design.json`. Only that one key is accepted; a rename answers "Whiteboards can't do that in this version of Design Chamber."
+
+## Pictures and videos (W2)
+Pictures and videos live in the board's `assets/` folder. The editor adds them through the service,
+never by writing a file itself.
+- **The bytes decide what a file is**, never its name or the type the browser gave. PNG, JPEG, WebP,
+  GIF, AVIF and SVG pictures; MP4 (H.264, AV1) and WebM (VP8, VP9, AV1) videos. A PNG called
+  `photo.jpg` is saved as `photo.png`; a web page called `photo.png` is refused. HEIC and HEVC are
+  refused with a sentence that says how to convert them. An SVG is only ever shown as a picture, so
+  its scripts never run.
+- **Limits:** a picture up to 20 MB and 50 megapixels (8 for an animated one), an SVG up to 5 MB, a
+  video up to 100 MB and 10 minutes. A video whose length can't be read is refused, since its limit
+  can't be checked. A board holds at most 800 files and 250 MB. The name's limit is checked before
+  any byte is sent; the content is checked again when the upload finishes.
+- **Uploads** come in chunks of about 45 KB, up to 4 at a time, and at most 4 files at once per
+  service. The file is put together in `.chamber/media-staging/` and only then moved into `assets/`.
+  Cancel deletes it straight away; one left behind by a stopped service is swept on the next start.
+- **Names never replace a file.** The user's name is kept, cleaned, with `-2`, `-3` and so on when the
+  name is taken (`Photo.png` and `photo.png` count as the same name). The same bytes already in
+  `assets/` are used again instead of being stored twice.
+- **Reads** come in pieces of at most 4 MB with the file's fingerprint, and the first piece checks
+  again what the file is. A file that changes while it is read is read again from the start.
+- **Previews and posters.** With no offline browser to make previews, the editor makes them in memory.
+  A video's poster (its first frame, WebP, at most 512 KB) is made by the editor and kept in
+  `.chamber/media-previews/`, named by the video's fingerprint, so a changed video never shows an
+  old poster. A poster for a video that changed since is refused.
+- **Clean up** moves files no item shows to the designs folder's `.trash`, with Undo for 30 seconds. It
+  never moves a file an item shows, and refuses while `board.json` can't be read.
+- **Paste from another board** copies the files into this board's `assets/` by the same rules.
+
+## Tables (W2)
+- **Paste** from Excel, Numbers, LibreOffice Calc or Google Sheets (tab-separated text), or drop a
+  CSV or TSV file. A table holds at most 200 rows, 30 columns, 5,000 cells and 1,000 characters a
+  cell; whatever is past that is left out and the editor says so. Nothing is calculated: a cell that
+  starts with `=` is text.
+- **Numbers** are read as a spreadsheet shows them: `1,234.5`, `1.234,5`, `12%`, `(40)`, `$1,000`.
+- **Heat map** on a row or a column: green to red, red to green, or one colour light to dark. Cells that
+  are not numbers are left white and counted ("3 cells aren't numbers").
+- **Copy** gives tab-separated text a spreadsheet pastes cell for cell. A cell that starts with `=`,
+  `+`, `-`, `@`, a tab or a line break gets a `'` in front, so a spreadsheet never runs it as a formula.
 
 ## Board changes in the next message
 Each save is summed up per board page in the board's ledger (`.chamber/edits.json`): what was
@@ -100,8 +139,10 @@ on screen, joiners and selectors stay: emoji and some scripts need them.)
 
 ## What an agent reads
 `dc read <board>` lists the board pages with their item counts, each page's sections with their
-member counts, whether a drawing style is pinned, the open comments with the ids they point at,
-the last check, and a reminder to use `dc board <board> outline` on a big board. It only reads.
+member counts, the pictures and videos items show (by file name and kind, and whether the file is
+still there, never the bytes), whether a drawing style is pinned, the open comments with the ids
+they point at, the last check, and a reminder to use `dc board <board> outline` on a big board. It
+only reads. The outline names each picture's or video's file and each table's size.
 
 To see a board, an agent runs `dc look <board> <target>` or `design_look` with `page:<id>`, `section:<id>`,
 `item:<id>`, `items:<id>,<id>` or `region:<page id>:<x>,<y>,<w>,<h>`. How the pictures are cut, the caps and the
