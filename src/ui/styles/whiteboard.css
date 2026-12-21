@@ -533,6 +533,21 @@
   width: 24px;
   height: 24px;
 }
+/* "No colour" in words, across the grid's first row (swatch-grid.ts). */
+.dc-wb-swatch-none {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-start;
+  gap: var(--dc-s2);
+  padding: 0 var(--dc-s2);
+  color: var(--oc-fg);
+  font: inherit;
+  font-size: 0.8125rem;
+}
+.dc-wb-swatch-btn.dc-wb-swatch-none .dc-icon {
+  position: static;
+  margin-inline-start: auto;
+}
 /* The check on the chosen colour: shape, not colour alone. */
 .dc-wb-swatch-btn .dc-icon {
   position: absolute;

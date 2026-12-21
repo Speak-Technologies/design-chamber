@@ -7,6 +7,7 @@ import { h } from '../../components/dom.ts';
 import { icon } from '../../components/icons.ts';
 import { openMenu, openPopover, type MenuEntry, type PopoverHandle } from '../../components/kit.ts';
 import { ALIGN_LABELS, FONT_CHOICES, FONT_LABELS, SIZE_MARKS, altOps, formatControls, mediaTarget, formatLabel, formatOps, formatValues, hasFormatControls, selectionActions, selectionLabel, type Align, type FormatControls } from './format-model.ts';
+import { focusSwatchGrid, mountSwatchGrid, SWATCH_MIXED } from './swatch-grid.ts';
 import { effectiveMode } from './toolbar.ts';
 import type { BoardFont, BoardItem } from '../../../shared/board/schema.ts';
 import { BOARD_TITLE_MAX } from '../../../shared/limits.ts';
@@ -43,22 +44,19 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
         return;
       }
       popover = openPopover(popupHost(), button, { title: 'Colour', onClose: () => (popover = null) });
-      const grid = h('div', { class: 'dc-wb-swatches', role: 'group', 'aria-label': 'Colours' });
-      for (const swatch of swatches) {
-        const chip = h('button', { type: 'button', class: 'oc-sdk dc-wb-swatch-btn', 'aria-label': swatch.label, title: swatch.label, 'aria-pressed': String(swatch.name === current) });
-        const mark = h('span', { class: 'dc-wb-swatch' });
-        mark.style.setProperty('--dc-swatch', swatch.css);
-        chip.append(mark);
-        if (swatch.name === current) chip.append(icon('check', 12));
-        chip.addEventListener('click', () => {
-          change({ control: 'color', value: swatch.name });
+      // A mixed selection (null here) presses no colour.
+      const grid = mountSwatchGrid({
+        swatches,
+        current: current ?? SWATCH_MIXED,
+        label: 'Colours',
+        onPick: (name) => {
+          if (name !== null) change({ control: 'color', value: name });
           popover?.close();
-        });
-        grid.append(chip);
-      }
+        },
+      });
       popover.body.append(grid);
       popover.reposition();
-      (grid.querySelector<HTMLElement>('button[aria-pressed="true"]') ?? grid.querySelector<HTMLElement>('button'))?.focus();
+      focusSwatchGrid(grid);
     });
     return button;
   };
