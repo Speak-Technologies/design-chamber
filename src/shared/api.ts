@@ -1433,6 +1433,8 @@ export type DataTraceResponse = {
   filters: string[];
   formula: { text: string; explain: string } | null;
   source: { kind: SourceKind; text: string; lines: number; age: string | null; mark: string | null };
+  /** A grouped slice (a donut's Other): "Other: 5 groups: North, East, South, West and Central" (first 8 named). */
+  group?: string;
 };
 /** Route 4: ≤ `DATA_TABLE_PAGE_ROWS` per page, ≤ `DATA_SHOW_ROWS_MAX` in all for a trace. */
 export type DataRowsBody = { dataset?: DataId; ref?: TraceRef; filters: Record<DataId, FilterValue>; offset: number; limit: number };

@@ -226,7 +226,19 @@ export type DataLive = {
 export type TraceRef = {
   part: DataId;
   slot: 'value' | 'compare' | 'target' | 'point' | 'cell';
-  key: { series?: string; x?: string | number; row?: string; column?: string };
+  key: {
+    series?: string;
+    x?: string | number;
+    row?: string;
+    column?: string;
+    /**
+     * A grouped slice (a donut's Other): the names of the groups it stands for, at most `DATA_DONUT_SLICES_MAX`, each
+     * ≤ 120, no repeats. The number traced is the sum of exactly these groups (and of the engine's own tail, `rest`).
+     */
+    members?: string[];
+    /** The slice also holds the groups past the ones the engine names (its `other`). */
+    rest?: true;
+  };
 };
 
 /** A data comment's `type-anchor` (AD-D17), ≤ 4 KiB; `label` (≤ 120) is shown on the pin. */

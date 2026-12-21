@@ -24,6 +24,7 @@ import type {
   RemoveDataSourceResponse,
   SavedRowsResponse,
 } from '../../shared/api.ts';
+import { parseTraceRef } from '../../shared/data/trace-ref.ts';
 import type { CacheAge, DataId, FilterValue, TraceRef } from '../../shared/data/types.ts';
 import {
   DATA_DATASETS_MAX,
@@ -127,32 +128,11 @@ const clicksOf = (value: unknown): { column: string; value: string }[] | undefin
   });
 };
 
-/** A trace reference: a part, a slot, and the key of the point or cell (each part of it short text or a number). */
+/** A trace reference: a part, a slot, and the key of the point, cell or grouped slice (`parseTraceRef`, shared with the fake). */
 const traceRefOf = (value: unknown): TraceRef => {
-  if (!isRec(value) || Object.keys(value).some((k) => k !== 'part' && k !== 'slot' && k !== 'key')) throw new ApiError('bad-request', 'A number is named with { "part", "slot", "key" }.');
-  const part = idOf(value.part, 'part');
-  const slot = value.slot;
-  if (slot !== 'value' && slot !== 'compare' && slot !== 'target' && slot !== 'point' && slot !== 'cell') throw new ApiError('bad-request', "That isn't a place a number can be.");
-  const key = value.key === undefined ? {} : value.key;
-  if (!isRec(key) || Object.keys(key).some((k) => k !== 'series' && k !== 'x' && k !== 'row' && k !== 'column')) throw new ApiError('bad-request', "That number's key isn't one Design Chamber reads.");
-  const out: TraceRef['key'] = {};
-  if (key.series !== undefined) {
-    if (!label(key.series)) throw new ApiError('bad-request', "That number's series is too long.");
-    out.series = key.series;
-  }
-  if (key.x !== undefined) {
-    if (!label(key.x) && !(typeof key.x === 'number' && Number.isFinite(key.x))) throw new ApiError('bad-request', "That number's place isn't one Design Chamber reads.");
-    out.x = key.x as string | number;
-  }
-  if (key.row !== undefined) {
-    if (!label(key.row)) throw new ApiError('bad-request', "That number's row is too long.");
-    out.row = key.row;
-  }
-  if (key.column !== undefined) {
-    if (!label(key.column)) throw new ApiError('bad-request', "That number's column is too long.");
-    out.column = key.column;
-  }
-  return { part, slot, key: out };
+  const parsed = parseTraceRef(value);
+  if ('refused' in parsed) throw new ApiError('bad-request', parsed.refused);
+  return parsed.ref;
 };
 
 /** A query for an older version's numbers is WP-D3's (AD-D17). */
@@ -263,6 +243,7 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
       filters: trace.filters,
       formula: trace.formula,
       source: { kind: source?.kind ?? 'file', text, lines: text.split('\n').length, age: null, mark: null },
+      ...(trace.group === undefined ? {} : { group: trace.group }),
     };
   });
 

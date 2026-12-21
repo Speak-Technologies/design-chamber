@@ -26,6 +26,7 @@ import { isoOfDay } from '../read/values.ts';
 import type { NumberResult, SeriesResult, DonutResult, TableResult, TextNode, TextResult } from '../result.ts';
 import { formatValue, NA } from '../scene/format.ts';
 import type { ChartSeries, TableColumnInput, ValueFormat } from '../scene/types.ts';
+import { groupDigits } from '../read/bytes.ts';
 import type { Bucket, Dataset, DataId, DataJson, Filter, FilterValue, Formula, Measure, Part, RowValue, TraceRef, XSpec } from '../types.ts';
 import { type Budget, BudgetSpent, TICK_MASK } from './budget.ts';
 import { buildCalc } from './build.ts';
@@ -139,7 +140,7 @@ type Built = {
 };
 
 /** Where a number came from: the measure, the environment it ran in, and the groups that make it. */
-export type TraceTarget = { measured: Measured | null; env: EvalEnv; groups: Uint8Array; raw: number | string | null; reason: string | null; format: ValueFormat | null; rows?: number[]; dataset?: string; columns?: string[]; rowsUsed?: number };
+export type TraceTarget = { measured: Measured | null; env: EvalEnv; groups: Uint8Array; raw: number | string | null; reason: string | null; format: ValueFormat | null; rows?: number[]; dataset?: string; columns?: string[]; rowsUsed?: number; group?: string };
 
 export type TraceAnswer = {
   raw: number | string | null;
@@ -153,6 +154,19 @@ export type TraceAnswer = {
   rows: number[];
   filters: string[];
   formula: { text: string; explain: string } | null;
+  /** A grouped slice (a donut's Other): "Other: 5 groups: North, East, South, West and Central" (the first 8 named). */
+  group?: string;
+};
+
+/** How many of a grouped slice's groups its trace names before "and N more". */
+export const TRACE_GROUP_NAMES_MAX = 8;
+
+/** "Other: 12 groups: A, B, C, D, E, F, G, H and 4 more", or with every name when they all fit. */
+export const otherGroupSentence = (names: readonly string[], count: number): string => {
+  const shown = names.slice(0, TRACE_GROUP_NAMES_MAX).map((name) => name || 'n/a');
+  const more = count - shown.length;
+  const list = more > 0 ? `${shown.join(', ')} and ${groupDigits(more)} more` : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1) ?? ''}` : (shown[0] ?? '');
+  return `Other: ${groupDigits(count)} ${count === 1 ? 'group' : 'groups'}: ${list}`;
 };
 
 export class PageRun {
@@ -738,13 +752,41 @@ export class PageRun {
         if (ref.slot === 'value') {
           groups.fill(1);
           for (let g = 0; g < frame.groups; g += 1) raw = (raw ?? 0) + (valueAt(values, g).value ?? 0);
+        } else if (ref.slot === 'point' && (ref.key.members !== undefined || ref.key.rest === true)) {
+          // A grouped slice (the scene's Other): exactly the groups it names, and the engine's tail when it says so. A
+          // name that is no longer one of the page's groups means the slice is gone, never a guess.
+          const names: string[] = [];
+          let count = 0;
+          for (const name of ref.key.members ?? []) {
+            const at = labels.indexOf(name);
+            if (at < 0) return null;
+            const g = keptGroups[at] as number;
+            if (groups[g] === 1) continue;
+            groups[g] = 1;
+            count += 1;
+            names.push(labels[at] ?? '');
+            const v = valueAt(values, g).value;
+            if (v !== null) raw = (raw ?? 0) + v;
+          }
+          if (ref.key.rest === true) {
+            if (rest.length === 0) return null;
+            for (const g of rest) {
+              groups[g] = 1;
+              if (names.length < TRACE_GROUP_NAMES_MAX) names.push(cleanText(keyLabel(grouping.keys[g]?.[0] ?? null, slice.type), 120));
+            }
+            count += rest.length;
+            if (other !== null) raw = (raw ?? 0) + other;
+          }
+          if (count === 0) return null;
+          return { measured, env, groups, raw, reason: raw === null ? 'There are no values to work with here.' : null, format, group: otherGroupSentence(names, count) };
         } else if (ref.slot === 'point') {
           const at = labels.indexOf(String(ref.key.x ?? ''));
           if (at >= 0) {
             const g = keptGroups[at] as number;
             groups[g] = 1;
             raw = valueAt(values, g).value;
-          } else if (rest.length > 0) {
+          } else if (ref.key.x === 'Other' && rest.length > 0) {
+            // A ref from before grouped slices named their members (a saved comment): the engine's own tail.
             for (const g of rest) groups[g] = 1;
             raw = other;
           } else return null;
@@ -1014,6 +1056,7 @@ export class PageRun {
       rows,
       filters: this.activeFor(ds).filter((one) => one.filter.asksSource === undefined).map(describeFilter),
       formula,
+      ...(target.group === undefined ? {} : { group: target.group }),
     };
   }
 

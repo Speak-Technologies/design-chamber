@@ -142,7 +142,10 @@ The numbers come from Design Chamber's own service (`src/service/data/engine.ts`
   changes.
 - **Tracing.** Where a number comes from is worked out again with a record of the rows it read: the rows used out of
   the rows after filters, the first 500 of those rows, the columns, the filters and the formula as written. A running
-  total traces every group up to its point, and a share every group. Show rows on a number counts every row behind it
+  total traces every group up to its point, and a share every group. A donut's Other slice names the groups it stands
+  for, so its trace adds up exactly those, says "Other: 5 groups: North, East, South, West and Central" (the first 8
+  named, then "and N more"), and Show rows lists all their rows; if one of those groups has gone from the page, the
+  trace says the number isn't on the page any more. Show rows on a number counts every row behind it
   (`total`) and pages through the first 500, so a bar worth 857 rows says "Showing the first 500 of 857 rows."; asking
   past row 500 is refused with "A number shows its first 500 rows."
 - **Exact sums.** Sums and averages add with a compensated sum, so 100,000 amounts in cents come out at the true total,

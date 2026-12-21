@@ -23,6 +23,7 @@ import { parseSaved } from '../../shared/data/rows.ts';
 import { formatValue, NA } from '../../shared/data/scene/format.ts';
 import { sniffDataFile, type SniffedFormat } from '../../shared/data/sniff.ts';
 import { datasetIdFor, datasetTitleFor } from '../../shared/data/source-names.ts';
+import { parseTraceRef } from '../../shared/data/trace-ref.ts';
 import { DATA_SAVED_SCHEMA, DATA_SOURCE_KINDS_SHIPPED, type DataId, type DataJson, type Dataset, type FilterValue, type ReadOptions, type SavedRowsFile, type SourceKind, type TraceRef } from '../../shared/data/types.ts';
 import { DATA_DATASETS_MAX, DATA_ID_PATTERN, DATA_PREVIEW_ROWS, DATA_SHOW_ROWS_MAX, DATA_TABLE_PAGE_ROWS, DATA_UNDO_MS } from '../../shared/limits.ts';
 import { ROUTE_KEYS, ROUTE_OWNERS } from '../../shared/api.ts';
@@ -255,7 +256,11 @@ export const register = (fake: FakeLane): DataFakes => {
   const idParam = (value: string | undefined): DataId => (value !== undefined && DATA_ID_PATTERN.test(value) ? value : fake.fail('bad-request', "That isn't a dataset or part name."));
   const readOf = (value: unknown): ReadOptions => (value === undefined ? {} : isRec(value) ? (value as ReadOptions) : fake.fail('bad-request', 'The read options are not an object.'));
   const filtersOf = (value: unknown): Record<DataId, FilterValue> => (isRec(value) ? (value as Record<DataId, FilterValue>) : fake.fail('bad-request', 'The filters are an object of filter names.'));
-  const refOf = (value: unknown): TraceRef => (isRec(value) && typeof value.part === 'string' && typeof value.slot === 'string' ? (value as TraceRef) : fake.fail('bad-request', "That isn't a number on this page."));
+  const refOf = (value: unknown): TraceRef => {
+    // The service's own check (src/service/routes/data.ts), so the harness refuses what the service refuses.
+    const parsed = parseTraceRef(value);
+    return 'refused' in parsed ? fake.fail('bad-request', parsed.refused) : parsed.ref;
+  };
 
   fake.on('GET /data/:slug', ({ params }) => pageResponse(params.slug ?? ''));
 
@@ -312,6 +317,7 @@ export const register = (fake: FakeLane): DataFakes => {
       filters: trace.filters,
       formula: trace.formula,
       source: { kind: source?.kind ?? 'file', text, lines: 1, age: null, mark: null },
+      ...(trace.group === undefined ? {} : { group: trace.group }),
     };
   });
 

@@ -4,7 +4,7 @@
 // to tell slices apart) and the total in the middle, which shrinks and then goes compact but never ends in an
 // ellipsis. Missing, zero and negative values are not drawn and are counted in a note. Pure.
 
-import { DATA_LABEL_MAX } from '../../limits.ts';
+import { DATA_DONUT_SLICES_MAX, DATA_LABEL_MAX } from '../../limits.ts';
 import type { TraceRef } from '../types.ts';
 import { cleanFormat, shiftGroup, type Box, type PartLayout } from './charts.ts';
 import { formatValue, type FormatOptions } from './format.ts';
@@ -134,8 +134,9 @@ export function layoutDonut(input: DonutInput, box: Box, o: FormatOptions): Part
   const format = cleanFormat(input.format);
   const notes: string[] = [];
   const raw = Array.isArray(input.slices) ? input.slices.filter((s) => typeof s === 'object' && s !== null) : [];
-  type Slice = { label: string; markLabel: string; value: number; slot: SceneSlot; other: boolean };
-  type Entry = { label: string; value: number; index: number };
+  /** `key` is the group's name as the engine wrote it (what a trace ref names); `label` what the slice shows. */
+  type Slice = { label: string; key: string; markLabel: string; value: number; slot: SceneSlot; other: boolean; members: string[] };
+  type Entry = { label: string; key: string; value: number; index: number };
   const positives: Entry[] = [];
   let skipped = 0;
   const given = typeof input.other === 'number' && Number.isFinite(input.other) && input.other > 0 ? clampValue(input.other) : 0;
@@ -146,7 +147,8 @@ export function layoutDonut(input: DonutInput, box: Box, o: FormatOptions): Part
       skipped += 1;
       return;
     }
-    positives.push({ label: cleanText(s.label, DATA_LABEL_MAX) || `Slice ${i + 1}`, value: clampValue(v), index: positives.length });
+    const key = cleanText(s.label, DATA_LABEL_MAX);
+    positives.push({ label: key || `Slice ${i + 1}`, key, value: clampValue(v), index: positives.length });
   });
   // At most eight slices in all. Another group is needed (the engine's, or too many here) → seven are named and the
   // smallest are grouped with it; ties keep the earlier one named. The named ones keep the order they came in.
@@ -154,7 +156,7 @@ export function layoutDonut(input: DonutInput, box: Box, o: FormatOptions): Part
   const keep = new Set(positives.length <= keepN ? positives.map((e) => e.index) : [...positives].sort((a, b) => b.value - a.value || a.index - b.index).slice(0, keepN).map((e) => e.index));
   const kept = positives.filter((e) => keep.has(e.index));
   const folded = positives.filter((e) => !keep.has(e.index)).sort((a, b) => b.value - a.value || a.index - b.index);
-  const slices: Slice[] = kept.map((e, i) => ({ label: e.label, markLabel: e.label, value: e.value, slot: seriesSlot(i), other: false }));
+  const slices: Slice[] = kept.map((e, i) => ({ label: e.label, key: e.key, markLabel: e.label, value: e.value, slot: seriesSlot(i), other: false, members: [] }));
   const other = folded.reduce((sum, e) => clampValue(sum + e.value), given);
   if (folded.length > 0) notes.push(`Showing the ${kept.length} largest slices; the other ${grouped(folded.length, o.locale)} are grouped as Other.`);
   if (skipped > 0) notes.push(`${grouped(skipped, o.locale)} ${skipped === 1 ? 'slice has' : 'slices have'} no value above zero and ${skipped === 1 ? "isn't" : "aren't"} drawn.`);
@@ -170,7 +172,8 @@ export function layoutDonut(input: DonutInput, box: Box, o: FormatOptions): Part
     const rest = count - listed.length;
     const last = listed[listed.length - 1] ?? '';
     const members = listed.length === 0 ? '' : rest > 0 ? `: ${listed.join(', ')} and ${grouped(rest, o.locale)}${exact ? '' : '+'} more` : listed.length > 1 ? `: ${listed.slice(0, -1).join(', ')} and ${last}` : `: ${last}`;
-    slices.push({ label: name, markLabel: `${name}${members}`, value: other, slot: 'muted', other: true });
+    // The groups it stands for, by the names the engine gave them, so its trace adds up exactly those (largest first).
+    slices.push({ label: name, key: 'Other', markLabel: `${name}${members}`, value: other, slot: 'muted', other: true, members: folded.map((e) => e.key) });
   }
   const description = `Donut chart, ${slices.length} ${slices.length === 1 ? 'slice' : 'slices'}.`;
   // Shares are worked out on a scaled copy, so a sum of huge values never overflows.
@@ -203,7 +206,9 @@ export function layoutDonut(input: DonutInput, box: Box, o: FormatOptions): Part
   for (const s of slices) {
     const sweep = (s.value / (biggest || 1) / scaledTotal) * TAU;
     const a1 = angle + sweep;
-    const ref: TraceRef = { part: input.part, slot: 'point', key: { x: s.other ? 'Other' : s.label.slice(0, 120) } };
+    const ref: TraceRef = s.other
+      ? { part: input.part, slot: 'point', key: { x: 'Other', members: [...new Set(s.members)].slice(0, DATA_DONUT_SLICES_MAX), ...(given > 0 ? { rest: true as const } : {}) } }
+      : { part: input.part, slot: 'point', key: { x: s.key } };
     plot.push({ t: 'path', d: slicePath(cx, cy, outer, inner, angle, a1), fill: paint(s.slot), ref });
     const [mx, my] = point(cx, cy, (outer + inner) / 2, angle + sweep / 2);
     const m = Math.min(10, outer - inner);
