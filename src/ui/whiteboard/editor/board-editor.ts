@@ -36,6 +36,9 @@ import { isTyping } from '../input/pointer-input.ts';
 import { createBoardView } from '../render/board-surface.ts';
 import type { BoardOpLabel, BoardView } from '../render/board-view-types.ts';
 import { createBoardTools, type BoardTools } from '../tools/board-tools.ts';
+import { createInsertTool, type InsertTool } from '../tools/insert.ts';
+import { createMediaLayer, type MediaLayer } from '../media-layer.ts';
+import { leftUploadsSentence } from '../../model/board/media/insert-plan.ts';
 import type { KeptWords } from '../text-editor/text-editor.ts';
 import type { ItemContext } from '../../types/registry.ts';
 import { mountBoardCommentsUi, type BoardComments } from './board-comments.ts';
@@ -83,7 +86,7 @@ import {
 } from './editor-model.ts';
 
 /** `parts`: what the editor is made of, for the visual harness's scenario (never read by the app). */
-export type BoardEditorHandle = { dispose: () => void; beforeLeave: () => Promise<boolean>; parts: { view: BoardView; tools: BoardTools; doc: BoardDoc } };
+export type BoardEditorHandle = { dispose: () => void; beforeLeave: () => Promise<boolean>; parts: { view: BoardView; tools: BoardTools; doc: BoardDoc; media: MediaLayer; insert: InsertTool } };
 
 /** How long leaving waits for the last save before it goes anyway (the unsaved changes stay in the draft). */
 const LEAVE_WAIT_MS = 4000;
@@ -290,7 +293,11 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     return takenCache.taken(id);
   };
 
+  // Pictures, video and uploads (W2): made before the view, which draws pictures from it.
+  const media = createMediaLayer({ slug, client, doc: root.ownerDocument, coarse: ctx.device.coarse, phone: layout === 'phone' });
+
   const view = createBoardView(stage, {
+    media: media.pictures,
     onOps: (ops, label) => commit(ops, OP_WORDS[label]),
     onDelete: (ids) => tools.deleteItems(ids),
     onDuplicate: (ids, offset) => tools.duplicateItems(ids, offset),
@@ -301,6 +308,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     onSelectionChange: () => {
       if (!live()) return;
       attachChip = true;
+      tools.table.sync();
       paintSelection();
     },
     onSchemeChange: (scheme) => {
@@ -310,6 +318,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       if (!live()) return;
       chrome.update({ zoom: camera.scale });
       chrome.refreshPins();
+      media.follow();
+      tools.table.place2();
       // The screen-reader mirror re-sorts every item by distance from the middle: once the view rests, not every frame.
       clearTimeout(cameraRest);
       cameraRest = setTimeout(() => live() && a11y.update(), CAMERA_REST_MS);
@@ -364,7 +374,16 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       doc.undo();
       return true;
     },
+    say,
+    coarse: ctx.device.coarse,
+    // The agent removed a table while a cell was typed in: the words wait in the same notice as an item's.
+    onTableGone: (was, kept, words) => {
+      if (live()) waitFor({ kind: 'item', ...was, kept, words });
+    },
   });
+
+  media.bind({ view, commit, taken, readOnly: () => readOnlyIn(doc.state()), say });
+  const insert = createInsertTool({ view, media, table: tools.table, readOnly: () => readOnlyIn(doc.state()), say });
 
   // ---------------------------------------------------------------- the board's own menu (right click, long press)
   /** Where the menu opens: a point on the board the menu hangs from; focus that lands on it goes back to the board. */
@@ -560,6 +579,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       } else doc.dismissNotice(id);
     },
     ...(mode === 'view' ? { openInPage: () => toast('info', OPEN_IN_PAGE_SENTENCE) } : {}),
+    ...(mode === 'edit' ? { insertMedia: () => insert.pick(), replaceMedia: (id: string) => insert.pickReplacement(id) } : {}),
   };
 
   const chrome = mountBoardChrome({
@@ -656,6 +676,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     if (page !== null && (shown === null || shown.page !== page || shown.readOnly !== readOnly || shown.grid !== grid)) {
       view.setPage(page, { grid, readOnly });
       shown = { page, readOnly, grid };
+      media.sync();
+      tools.table.sync();
       // An item came or went: the drawer says again which comments lost theirs.
       comments?.boardChanged();
     }
@@ -909,6 +931,14 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     const board = doc.state().board;
     const ids = view.selection();
     if (port === null || board === null || ids.length === 0) return;
+    // In a table's cells: the cells as text a spreadsheet takes (no formula runs), not the table item.
+    const cells = tools.table.copy();
+    if (cells !== null) {
+      event.preventDefault();
+      port.setData('text/plain', cells);
+      if (cut && !readOnlyIn(doc.state())) tools.table.clearRange();
+      return;
+    }
     const copied = copyItems(board, ids, slug);
     if (!copied.ok) {
       say(copied.message, 'info');
@@ -924,9 +954,18 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     const port = clipboardOf(event);
     const board = doc.state().board;
     if (port === null || board === null || pageId === null || readOnlyIn(doc.state())) return;
+    // Files (a screenshot, pictures copied in a file manager, a CSV): uploaded or made into a table.
+    const files = [...(event.clipboardData?.files ?? [])];
+    if (files.length > 0) {
+      event.preventDefault();
+      insert.pasteFiles(files);
+      return;
+    }
     const data = readPaste(port, memory);
     if (data === null) return;
     event.preventDefault();
+    // Spreadsheet cells: into the table being edited, else a new table.
+    if (data.kind === 'text' && insert.pasteCells(data.text)) return;
     const box = view.element.getBoundingClientRect();
     const middle = view.toWorld({ x: box.width / 2, y: box.height / 2 });
     let result;
@@ -969,6 +1008,13 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   }
 
   scope.add(doc.subscribe((state) => sync(state)));
+  // A picture or video changed on disk (the agent wrote it, a restore brought it back): read it again.
+  scope.add(
+    feed.subscribe((batch) => {
+      if (!live()) return;
+      for (const event of batch.events) if (event.slug === slug && event.kind === 'files') media.filesChanged(event.files ?? null);
+    }),
+  );
   scope.add(
     store.subscribe(() => {
       paintTitle();
@@ -982,7 +1028,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   sync(doc.state());
 
   return {
-    parts: { view, tools, doc },
+    parts: { view, tools, doc, media, insert },
     beforeLeave: async () => {
       // The open field's words go on the board first, so the wait for the last save below includes them (Back does not
       // take the focus from the field, so it never closed by itself).
@@ -1022,6 +1068,10 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       drawer?.sheet.close();
       comments?.dispose();
       restoreFlow.dispose();
+      insert.dispose();
+      // Uploads still going stop with the board, and the user is told which way to finish them.
+      const stopped = media.dispose();
+      if (stopped > 0) toast('info', leftUploadsSentence(stopped));
       scope.dispose();
       askBar.dispose();
       a11y.dispose();

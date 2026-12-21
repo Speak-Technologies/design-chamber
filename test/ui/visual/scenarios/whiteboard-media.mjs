@@ -1,0 +1,448 @@
+// Visual scenario for WP-W2 pictures, video and uploads on a whiteboard: the real board editor over the fake media
+// routes (src/guest/fakes/whiteboard-media.ts, behind fake-whiteboards.ts). Walks:
+//   pictures  a board with pictures drawn from their files, a missing one that says which file, a table, alt text
+//             edited from the format row and read back as the screen-reader name, Replace file
+//   insert    Insert, Picture or video (the picker), a drop under the pointer, a paste in the middle of the view,
+//             three files at once as one undo step, a big file's progress, Cancel, a failure with the service's
+//             sentence and Retry, a refused file with Remove, the upload going on while the board pans
+//   video     two videos: poster first, play on click, only one plays at a time, Enter on a selected video, pause off
+//             screen, the player's controls, a video that can't play here says so
+//   versions  a restore that could not bring a picture back says which, in the notice
+//   leave     leaving with an upload going stops it and says so
+//   phone     390 px, coarse pointer: Insert, a tile's buttons and the player's controls are 44 px
+//   forced    forced colours: a failed tile keeps its border, a table's cells show
+//   perf      200 pictures at CPU x4: p95 frame time while panning and zooming
+// Light and dark. WB_MEDIA=<part> runs one part (development only).
+
+const ITEM = 'window.frames[0].__dcFake.whiteboards';
+const ED = 'win.__dcBoardEditor';
+
+export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
+  const only = process.env.WB_MEDIA ?? '';
+  const part = (name) => only === '' || only === name;
+
+  const open = async (surface, width, height, theme, label, extra = {}) => {
+    const p = await openPage({ width, height, surface, theme, label, query: '&ship=whiteboard', storage: { 'library-view:page': 'tiles' }, ...extra });
+    await p.host(`${ITEM}.seed(); ${ITEM}.seedMedia(); true`);
+    await p.waitFor('return !!doc.querySelector("[data-slug=\\"media-board\\"]")', 'the media boards in the library');
+    return p;
+  };
+  const openBoard = async (p, slug) => {
+    await p.click(`[data-slug="${slug}"] button`);
+    await p.waitFor('return !!doc.querySelector(".dc-wb-frame")', `the board editor for ${slug}`);
+    await p.waitFor('return !!doc.querySelector(".dc-wb-chrome") && doc.querySelector(".dc-wb-chrome").getAttribute("aria-busy") === "false" && !doc.querySelector(".dc-wb-chrome").hidden', `${slug} to load`);
+    await sleep(300);
+  };
+  const back = async (p) => {
+    await p.guest('doc.querySelector(".dc-wb-bar button").click(); return true');
+    await p.waitFor('return !doc.querySelector(".dc-wb-frame")', 'the library again');
+    await sleep(200);
+  };
+  const fileBoard = (p, slug) => p.host(`${ITEM}.board(${JSON.stringify(slug)})`);
+  const fileItems = async (p, slug) => (await fileBoard(p, slug))?.pages?.[0]?.items ?? [];
+  const viewItems = (p) => p.guest(`return JSON.parse(JSON.stringify(${ED}.view.page()?.items ?? []))`);
+  const saved = (p, what) => checkSoon(async () => (await p.guest(`return ${ED}.doc.state().pending`)) === 0, `${what}: saved`);
+  const said = (p) => p.guest('return [...doc.querySelectorAll(".dc-wb-notice, .dc-wb-frame-notices *")].map((n) => n.textContent).join(" | ")');
+  const center = async (p, x, y, scale) => {
+    await p.guest(`const v = ${ED}.view; const r = v.element.getBoundingClientRect(); v.setCamera({ x: r.width / 2 - ${x} * ${scale}, y: r.height / 2 - ${y} * ${scale}, scale: ${scale} }); return true`);
+    await sleep(300);
+  };
+  const worldToPage = (p, x, y) => p.guest(`const v = ${ED}.view; const s = v.toScreen({ x: ${x}, y: ${y} }); const r = v.element.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }`);
+  const pageToWorld = (p, x, y) => p.guest(`const v = ${ED}.view; const r = v.element.getBoundingClientRect(); return v.toWorld({ x: ${x} - r.left, y: ${y} - r.top })`);
+  /** Files made in the frame: PNGs drawn on a canvas (`noise` makes one that does not compress: a big upload). */
+  const makeFiles = (p, specs) =>
+    p.guest(`return (async () => {
+      win.__files = await Promise.all(${JSON.stringify(specs)}.map(async (spec) => {
+        if (spec.text !== undefined) return new File([spec.text], spec.name, { type: spec.type ?? 'image/png' });
+        const c = doc.createElement('canvas'); c.width = spec.w; c.height = spec.h; const x = c.getContext('2d');
+        if (spec.noise) { const img = x.createImageData(spec.w, spec.h); for (let i = 0; i < img.data.length; i += 1) img.data[i] = (Math.random() * 256) | 0; x.putImageData(img, 0, 0); }
+        else { const g = x.createLinearGradient(0, 0, spec.w, spec.h); g.addColorStop(0, 'hsl(' + spec.hue + ' 70% 55%)'); g.addColorStop(1, 'hsl(' + ((spec.hue + 60) % 360) + ' 70% 75%)'); x.fillStyle = g; x.fillRect(0, 0, spec.w, spec.h); }
+        const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+        return new File([blob], spec.name, { type: 'image/png' });
+      }));
+      return win.__files.length; })()`);
+  const dropAt = (p, pt) =>
+    p.guest(`const dt = new DataTransfer(); for (const f of win.__files) dt.items.add(f); const el = doc.querySelector('.dc-wb-surface');
+      el.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true, cancelable: true, clientX: ${pt.x}, clientY: ${pt.y} }));
+      const over = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true, clientX: ${pt.x}, clientY: ${pt.y} }); el.dispatchEvent(over);
+      win.__dropHint = el.dataset.drop;
+      el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true, clientX: ${pt.x}, clientY: ${pt.y} }));
+      return over.defaultPrevented`);
+  const pasteFiles = (p) =>
+    p.guest(`const dt = new DataTransfer(); for (const f of win.__files) dt.items.add(f); const el = doc.querySelector('.dc-wb-surface'); el.focus();
+      const e = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }); el.dispatchEvent(e); return e.defaultPrevented`);
+  /** The file picker: Insert's click is caught, then the files are given to the input as the browser would. */
+  const pick = (p) =>
+    p.guest(`const input = doc.querySelector('.dc-wb-file-input'); const dt = new DataTransfer(); for (const f of win.__files) dt.items.add(f); input.files = dt.files; input.dispatchEvent(new Event('change')); return true`);
+  const catchPicker = (p) => p.guest(`win.__picked = 0; const was = win.HTMLInputElement.prototype.click; win.HTMLInputElement.prototype.click = function () { if (this.type === 'file') { win.__picked += 1; return; } return was.call(this); }; return true`);
+  const tiles = (p) => p.guest('return [...doc.querySelectorAll(".dc-wb-tile")].map((t) => ({ state: t.dataset.state, text: t.textContent, bar: t.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow") ?? null, label: t.querySelector("[role=progressbar]")?.getAttribute("aria-label") ?? null, buttons: [...t.querySelectorAll("button")].map((b) => b.getAttribute("aria-label")) }))');
+  const mediaCount = async (p) => (await viewItems(p)).filter((i) => i.type === 'image' || i.type === 'video').length;
+  const undo = (p) => p.guest(`${ED}.doc.undo(); return true`);
+  const picState = (p, rel) => p.guest(`return ${ED}.media.pictures.picture(${JSON.stringify(rel)}, 300).kind`);
+
+  for (const theme of ['dark', 'light']) {
+    // ------------------------------------------------------------ pictures
+    if (part('pictures')) {
+      const tag = `page-1400-${theme}-wb-media-pictures`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'media-board');
+      await checkSoon(async () => (await picState(p, 'assets/sunset.png')) === 'image', `${tag}: the picture is drawn from its file`);
+      await checkSoon(async () => (await picState(p, 'assets/gone.png')) === 'missing', `${tag}: a picture whose file is gone is drawn as missing`);
+      await sleep(400);
+      await p.shot(`${tag}-01-board`);
+      // Crisp when zoomed in: the level asked for at 4x is the 2048 one, or the file itself.
+      await center(p, 280, 240, 4);
+      await sleep(800);
+      await p.shot(`${tag}-02-zoomed`);
+      await center(p, 560, 300, 1);
+      // Alt text from the format row: one step, read back as the screen-reader name.
+      await p.guest(`${ED}.view.setSelection(['pic_tall']); return true`);
+      await sleep(200);
+      check(await p.guest('return !!doc.querySelector(".dc-wb-format:not([hidden]) [data-action=alt]")'), `${tag}: a selected picture offers Alt text`);
+      check(await p.guest('return !!doc.querySelector(".dc-wb-format:not([hidden]) [data-action=replace]")'), `${tag}: and Replace file`);
+      await p.click('.dc-wb-format [data-action=alt]');
+      await p.waitFor('return !!doc.querySelector(".dc-wb-alt-input")', 'the alt text box');
+      await p.shot(`${tag}-03-alt`);
+      await p.type('.dc-wb-alt-input', 'A tall lighthouse');
+      await p.click('.dc-pop-foot button', { text: 'Save' });
+      await saved(p, `${tag}: alt text`);
+      check((await fileItems(p, 'media-board')).find((i) => i.id === 'pic_tall')?.alt === 'A tall lighthouse', `${tag}: the alt text is in the file`);
+      await checkSoon(async () => p.guest('return [...doc.querySelectorAll("[aria-label]")].some((n) => n.getAttribute("aria-label").startsWith("Picture: tall.png, alt text A tall lighthouse"))'), `${tag}: the screen-reader name is "Picture: tall.png, alt text A tall lighthouse"`);
+      // Replace file: the new file takes its place, its width and middle kept.
+      await makeFiles(p, [{ name: 'harbour.png', w: 600, h: 400, hue: 190 }]);
+      await catchPicker(p);
+      await p.click('.dc-wb-format [data-action=replace]');
+      check((await p.guest('return win.__picked')) === 1, `${tag}: Replace file opens the picker`);
+      await pick(p);
+      await checkSoon(async () => (await fileItems(p, 'media-board')).find((i) => i.id === 'pic_tall')?.src === 'assets/harbour.png', `${tag}: Replace file puts the new file in the picture`, 20000);
+      await p.shot(`${tag}-04-replaced`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ insert
+    if (part('insert')) {
+      const tag = `page-1400-${theme}-wb-media-insert`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'blank-board');
+      // Insert, Picture or video.
+      await catchPicker(p);
+      await makeFiles(p, [{ name: 'beach.png', w: 1600, h: 900, hue: 30 }]);
+      await p.click('.dc-wb-tool[data-tool=insert]');
+      await p.waitFor('return !!doc.querySelector(".dc-popup [role=menuitem]")', 'the Insert menu');
+      check(await p.guest('return [...doc.querySelectorAll(".dc-popup [role=menuitem]")].map((n) => n.textContent).join("|").includes("Picture or video")'), `${tag}: Insert offers Picture or video`);
+      check(await p.guest('return [...doc.querySelectorAll(".dc-popup [role=menuitem]")].map((n) => n.textContent).join("|").includes("Table")'), `${tag}: and Table`);
+      await p.shot(`${tag}-01-menu`);
+      await p.click('.dc-popup [role=menuitem]', { text: 'Picture or video…' });
+      check((await p.guest('return win.__picked')) === 1, `${tag}: Picture or video opens the picker`);
+      const mid = await p.guest(`const r = ${ED}.view.element.getBoundingClientRect(); return ${ED}.view.toWorld({ x: r.width / 2, y: r.height / 2 })`);
+      await pick(p);
+      await checkSoon(async () => (await mediaCount(p)) === 1, `${tag}: the picked picture is on the board`);
+      const first = (await viewItems(p)).find((i) => i.type === 'image');
+      check(first && Math.abs(first.x + first.w / 2 - mid.x) < 2 && Math.abs(first.y + first.h / 2 - mid.y) < 2, `${tag}: a picked file lands in the middle of the view`);
+      check(first && first.w === 480 && first.h === 270, `${tag}: a 1600 by 900 picture keeps its shape in 480 (${first?.w} x ${first?.h})`);
+      check(await p.guest(`return ${ED}.view.selection().length === 1`), `${tag}: the new picture is selected`);
+      // A drop of three files lands under the pointer, one undo step.
+      await makeFiles(p, [{ name: 'a.png', w: 400, h: 300, hue: 0 }, { name: 'b.png', w: 300, h: 400, hue: 120 }, { name: 'c.png', w: 200, h: 200, hue: 240 }]);
+      const box = await p.guest('const r = doc.querySelector(".dc-wb-surface").getBoundingClientRect(); return { x: r.left + r.width * 0.3, y: r.top + r.height * 0.35 }');
+      const dropWorld = await pageToWorld(p, box.x, box.y);
+      check(await dropAt(p, box), `${tag}: the board takes a drag of files`);
+      check((await p.guest('return win.__dropHint')) === 'true', `${tag}: the board shows where files will land while they are over it`);
+      await checkSoon(async () => (await tiles(p)).length === 3 || (await mediaCount(p)) === 4, `${tag}: three tiles show while they upload`);
+      await checkSoon(async () => (await mediaCount(p)) === 4, `${tag}: the three dropped files are on the board`);
+      const three = (await viewItems(p)).filter((i) => i.type === 'image').slice(1);
+      const minX = Math.min(...three.map((i) => i.x));
+      const maxX = Math.max(...three.map((i) => i.x + i.w));
+      const minY = Math.min(...three.map((i) => i.y));
+      const maxY = Math.max(...three.map((i) => i.y + i.h));
+      check(Math.abs((minX + maxX) / 2 - dropWorld.x) < 3 && Math.abs((minY + maxY) / 2 - dropWorld.y) < 3, `${tag}: the dropped files land around the pointer`);
+      await sleep(400);
+      await p.shot(`${tag}-02-dropped`);
+      await undo(p);
+      await checkSoon(async () => (await mediaCount(p)) === 1, `${tag}: one Undo takes the three dropped files away together`);
+      await p.guest(`${ED}.doc.redo(); return true`);
+      await checkSoon(async () => (await mediaCount(p)) === 4, `${tag}: Redo brings them back`);
+      // A paste of a file lands in the middle of the view (the pointer is not over the board).
+      await p.guest('doc.querySelector(".dc-wb-surface").dispatchEvent(new PointerEvent("pointerleave")); return true');
+      await center(p, 2000, 2000, 1);
+      await makeFiles(p, [{ name: 'pasted.png', w: 300, h: 200, hue: 300 }]);
+      check(await pasteFiles(p), `${tag}: a pasted file is taken`);
+      await checkSoon(async () => (await viewItems(p)).some((i) => i.src === 'assets/pasted.png'), `${tag}: the pasted picture is on the board`);
+      const pasted = (await viewItems(p)).find((i) => i.src === 'assets/pasted.png');
+      check(pasted && Math.abs(pasted.x + pasted.w / 2 - 2000) < 2 && Math.abs(pasted.y + pasted.h / 2 - 2000) < 2, `${tag}: a pasted file lands in the middle of the view`);
+      // A big file: progress, and it goes on while the board pans.
+      await makeFiles(p, [{ name: 'big-noise.png', w: 1300, h: 1300, noise: true }]);
+      await pasteFiles(p);
+      await p.waitFor('return [...doc.querySelectorAll(".dc-wb-tile")].some((t) => t.dataset.state === "sending" && Number(t.querySelector("[role=progressbar]").getAttribute("aria-valuenow")) > 0)', 'the upload to be under way', 20000);
+      const during = (await tiles(p))[0];
+      check(/^Uploading, \d+%$/.test(during?.text.replace('big-noise.png', '').replace(/Cancel$/, '').trim() ?? ''), `${tag}: the tile says how far the upload is (${during?.text})`);
+      check(/^Upload progress \d+ percent$/.test(during?.label ?? ''), `${tag}: the progress bar's name is "Upload progress N percent" (${during?.label})`);
+      check(during?.buttons.includes('Cancel upload of big-noise.png'), `${tag}: the tile has Cancel`);
+      await p.shot(`${tag}-03-progress`);
+      await p.guest(`const v = ${ED}.view; const c = v.camera(); v.setCamera({ ...c, x: c.x - 200 }); return true`);
+      await sleep(200);
+      const moved = await p.guest('const t = doc.querySelector(".dc-wb-tile"); return t ? parseFloat(t.style.left) : null');
+      check(moved !== null, `${tag}: the tile stays while the board pans`);
+      await checkSoon(async () => (await viewItems(p)).some((i) => i.src === 'assets/big-noise.png'), `${tag}: the upload finished while the board moved`, 40000);
+      // Cancel: no item, the tile goes.
+      const countBefore = await mediaCount(p);
+      await makeFiles(p, [{ name: 'cancel-me.png', w: 1300, h: 1300, noise: true }]);
+      await pasteFiles(p);
+      await p.waitFor('return !!doc.querySelector(".dc-wb-tile button")', 'the tile with Cancel');
+      await p.click('.dc-wb-tile button');
+      await sleep(600);
+      check((await tiles(p)).length === 0 && (await mediaCount(p)) === countBefore, `${tag}: Cancel stops the upload, adds nothing and the tile goes`);
+      // A failure says the service's sentence and offers Retry, which finishes it.
+      await p.host(`${ITEM}.failUploads("The disk is full. Free some space and try again."); true`);
+      await makeFiles(p, [{ name: 'retry.png', w: 300, h: 300, hue: 90 }]);
+      await pasteFiles(p);
+      await checkSoon(async () => (await tiles(p))[0]?.state === 'failed', `${tag}: an upload part that fails makes the tile a failure`);
+      const failed = (await tiles(p))[0];
+      check(failed?.text.includes('The disk is full. Free some space and try again.'), `${tag}: the tile says the service's sentence (${failed?.text})`);
+      check(failed?.buttons.includes('Retry upload of retry.png') && failed?.buttons.includes('Remove retry.png'), `${tag}: a failure offers Retry and Remove`);
+      await p.shot(`${tag}-04-failed`);
+      await p.host(`${ITEM}.failUploads(null); true`);
+      await p.click('.dc-wb-tile button', { text: 'Retry' });
+      await checkSoon(async () => (await viewItems(p)).some((i) => i.src === 'assets/retry.png'), `${tag}: Retry finishes the upload`);
+      // A refused file: the service's sentence, Remove only.
+      await makeFiles(p, [{ name: 'notes.png', text: 'just some words', type: 'image/png' }]);
+      await pasteFiles(p);
+      await checkSoon(async () => (await tiles(p))[0]?.state === 'refused', `${tag}: a file that is not a picture is refused`);
+      const refused = (await tiles(p))[0];
+      check(/notes\.png/.test(refused?.text ?? '') && refused?.buttons.length === 1, `${tag}: the refusal names the file and offers Remove (${refused?.text})`);
+      await p.shot(`${tag}-05-refused`);
+      await p.click('.dc-wb-tile button');
+      check((await tiles(p)).length === 0, `${tag}: Remove takes the tile away`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ video
+    if (part('video')) {
+      const tag = `page-1400-${theme}-wb-media-video`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      // Two short WebM videos recorded from a canvas, put in by the agent with two video items.
+      const made = await p.guest(`return (async () => {
+        const record = async (hue) => {
+          const c = doc.createElement('canvas'); c.width = 320; c.height = 180; const x = c.getContext('2d');
+          const stream = c.captureStream(30); const rec = new MediaRecorder(stream, { mimeType: 'video/webm' }); const parts = [];
+          rec.ondataavailable = (e) => parts.push(e.data); rec.start();
+          const t0 = performance.now();
+          await new Promise((done) => { const draw = () => { const t = performance.now() - t0; x.fillStyle = 'hsl(' + ((hue + t / 10) % 360) + ' 70% 50%)'; x.fillRect(0, 0, 320, 180); x.fillStyle = '#fff'; x.fillRect((t / 5) % 320, 70, 40, 40); if (t < 1500) requestAnimationFrame(draw); else done(); }; draw(); });
+          rec.stop(); await new Promise((r) => (rec.onstop = r));
+          return new Uint8Array(await new Blob(parts).arrayBuffer());
+        };
+        win.__videos = [await record(200), await record(20)];
+        return win.__videos.map((v) => v.length); })()`);
+      check(made.every((n) => n > 1000), `${tag}: two videos were recorded (${made.join(', ')} bytes)`);
+      await p.host(`const f = window.frames[0]; ${ITEM}.media.agentAdd('media-board', 'assets/clip-a.webm', f.__videos[0]); ${ITEM}.media.agentAdd('media-board', 'assets/clip-b.webm', f.__videos[1]); true`);
+      // A WebM that stops after its header: the browser can't play it.
+      await p.host(`${ITEM}.media.agentAdd('media-board', 'assets/damaged.webm', window.frames[0].__videos[0].slice(0, 64)); true`);
+      await openBoard(p, 'media-board');
+      const board = await fileBoard(p, 'media-board');
+      board.pages[0].items.push({ id: 'vid_a', type: 'video', x: 560, y: 460, w: 320, h: 180, src: 'assets/clip-a.webm', alt: 'Intro clip' }, { id: 'vid_b', type: 'video', x: 920, y: 460, w: 320, h: 180, src: 'assets/clip-b.webm' }, { id: 'vid_c', type: 'video', x: 560, y: 680, w: 320, h: 180, src: 'assets/lost.webm' }, { id: 'vid_d', type: 'video', x: 920, y: 680, w: 320, h: 180, src: 'assets/damaged.webm' });
+      await p.host(`${ITEM}.agentWrite('media-board', ${JSON.stringify(JSON.stringify(board))}); true`);
+      await p.waitFor(`return !!${ED}.view.item('vid_b')`, 'the videos on the board');
+      await center(p, 640, 400, 1);
+      await checkSoon(async () => (await p.guest(`return ${ED}.media.pictures.poster('assets/clip-a.webm').kind`)) === 'image', `${tag}: the poster is drawn first, from the video's frame`);
+      await checkSoon(async () => (await p.guest('return doc.querySelectorAll(".dc-wb-play").length')) === 3, `${tag}: each video in view has a play button`);
+      check(await p.guest('return [...doc.querySelectorAll(".dc-wb-play")].some((b) => b.getAttribute("aria-label") === "Play Video: clip-a.webm, alt text Intro clip")'), `${tag}: the play button names the video`);
+      check(await p.guest('return doc.querySelectorAll("video").length === 0'), `${tag}: nothing plays by itself`);
+      await sleep(300);
+      await p.shot(`${tag}-01-posters`);
+      await p.click('.dc-wb-play[data-item=vid_a]');
+      await checkSoon(async () => (await p.guest(`return ${ED}.media.parts.playing()`)) === 'vid_a', `${tag}: a click plays the video`);
+      check(await p.guest('const b = doc.querySelector(".dc-wb-player-bar"); return !!b && [...b.querySelectorAll("button, input")].map((n) => n.getAttribute("aria-label")).join("|").includes("Pause")'), `${tag}: the player has Pause, mute and a position`);
+      await sleep(400);
+      await p.shot(`${tag}-02-playing`);
+      await p.click('.dc-wb-play[data-item=vid_b]');
+      await checkSoon(async () => (await p.guest(`return ${ED}.media.parts.playing()`)) === 'vid_b', `${tag}: the second video plays`);
+      check(await p.guest('return doc.querySelectorAll(".dc-wb-player").length === 1'), `${tag}: only one video plays at a time`);
+      // Off screen: it pauses.
+      await center(p, 4000, 4000, 1);
+      await sleep(300);
+      check((await p.guest(`return ${ED}.media.parts.playing()`)) === null, `${tag}: a video that leaves the view pauses`);
+      await center(p, 640, 400, 1);
+      // Escape stops it; Enter on a selected video plays it.
+      await p.guest('doc.querySelector(".dc-wb-player-btn").focus(); return true');
+      await p.key('Escape');
+      check(await p.guest('return !doc.querySelector(".dc-wb-player")'), `${tag}: Escape stops the video`);
+      await p.guest(`${ED}.view.setSelection(['vid_a']); return true`);
+      await p.key('Enter', { focus: '.dc-wb-surface' });
+      await checkSoon(async () => (await p.guest(`return ${ED}.media.parts.playing()`)) === 'vid_a', `${tag}: Enter on a selected video plays it`);
+      await p.guest('doc.querySelector(".dc-wb-player-btn[aria-label=\\"Stop the video\\"]")?.click(); return true');
+      check(await p.guest('return !doc.querySelector(".dc-wb-player")'), `${tag}: Stop the video closes the player`);
+      // A video whose file is gone: no play button, and Enter on it says why it can't play.
+      await center(p, 900, 680, 1);
+      await checkSoon(async () => (await p.guest(`return ${ED}.media.pictures.poster('assets/lost.webm').kind`)) === 'missing', `${tag}: a video whose file is gone is drawn as missing`);
+      await sleep(200);
+      check(await p.guest('return !doc.querySelector(".dc-wb-play[data-item=vid_c]")'), `${tag}: a missing video has no play button`);
+      await p.guest(`${ED}.view.setSelection(['vid_c']); return true`);
+      await p.key('Enter', { focus: '.dc-wb-surface' });
+      await checkSoon(async () => (await said(p)).includes('lost.webm is missing from the board’s files, so it can’t play'), `${tag}: Enter on it says the file is missing`);
+      check(await p.guest('return !doc.querySelector(".dc-wb-player")'), `${tag}: and opens no player`);
+      // A video this device can't play: the player says why, with the way out.
+      await p.guest(`${ED}.view.setSelection([]); ${ED}.media.play('vid_d'); return true`);
+      await checkSoon(async () => p.guest('const m = doc.querySelector(".dc-wb-player-message"); return !!m && !m.hidden && m.textContent.includes("damaged.webm") && !m.textContent.startsWith("Loading")'), `${tag}: a video that can't be played says why, naming the file`, 12000);
+      await sleep(300);
+      await p.shot(`${tag}-03-cant-play`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ versions
+    if (part('versions')) {
+      const tag = `page-1400-${theme}-wb-media-versions`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'media-board');
+      await p.host(`${ITEM}.restoreMissing({ count: 1, message: "1 picture wasn't brought back because its file is gone: gone.png" }); true`);
+      await p.click('.dc-wb-bar button', { text: 'Versions' });
+      await p.waitFor('return !!doc.querySelector(".dc-versions button, .dc-ver-row button")', 'the versions list');
+      await p.click('button', { text: 'Restore' });
+      await checkSoon(async () => p.guest('return [...doc.querySelectorAll(".dc-banner, .dc-restore-notice, [role=status]")].some((n) => n.textContent.includes("gone.png"))'), `${tag}: the restore notice says which picture did not come back`);
+      await p.shot(`${tag}-01-missing`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ leave
+    if (part('leave')) {
+      const tag = `page-1400-${theme}-wb-media-leave`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'blank-board');
+      await makeFiles(p, [{ name: 'slow-a.png', w: 1400, h: 1400, noise: true }, { name: 'slow-b.png', w: 1400, h: 1400, noise: true }]);
+      await pasteFiles(p);
+      await p.waitFor('return doc.querySelectorAll(".dc-wb-tile").length === 2', 'the two tiles');
+      await p.host('window.__host.toasts.length = 0; true');
+      await back(p);
+      await checkSoon(async () => (await p.host('JSON.stringify(window.__host.toasts.map((t) => t.message))')).includes('2 uploads were stopped because you left the board'), `${tag}: leaving stops the uploads and says so`);
+      await sleep(400);
+      check((await p.guest('return 0')) === 0 && (await fileItems(p, 'blank-board')).length === 0, `${tag}: nothing was added after leaving`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ phone
+    if (part('phone')) {
+      const tag = `phone-390-${theme}-wb-media`;
+      console.log(tag);
+      const p = await open('panel', PHONE.width, PHONE.height, theme, tag, { device: PHONE.device });
+      await openBoard(p, 'media-board');
+      await checkSoon(async () => (await picState(p, 'assets/sunset.png')) === 'image', `${tag}: pictures draw on the phone`);
+      const insert = await p.guest('const b = doc.querySelector(".dc-wb-tool[data-tool=insert]"); if (!b) return null; const r = b.getBoundingClientRect(); return [r.width, r.height]');
+      check(insert !== null && insert[0] >= 44 && insert[1] >= 44, `${tag}: Insert is a 44 px target (${insert})`);
+      await p.shot(`${tag}-01-board`);
+      await makeFiles(p, [{ name: 'phone-big.png', w: 1300, h: 1300, noise: true }]);
+      await pasteFiles(p);
+      await p.waitFor('return !!doc.querySelector(".dc-wb-tile button")', 'the tile');
+      const btn = await p.guest('const r = doc.querySelector(".dc-wb-tile button").getBoundingClientRect(); return [r.width, r.height]');
+      check(btn[0] >= 44 && btn[1] >= 44, `${tag}: the tile's Cancel is a 44 px target (${btn})`);
+      await p.shot(`${tag}-02-uploading`);
+      await checkSoon(async () => (await viewItems(p)).some((i) => i.src === 'assets/phone-big.png'), `${tag}: the upload finishes on the phone`, 40000);
+      await p.guest(`${ED}.view.setSelection(['pic_sunset']); return true`);
+      await sleep(250);
+      check(await p.guest('return !!doc.querySelector(".dc-wb-format:not([hidden]) [data-action=alt]")'), `${tag}: Alt text is offered on the phone`);
+      await p.shot(`${tag}-03-selected`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ rail
+    if (part('rail')) {
+      for (const width of [320, 480]) {
+        const tag = `rail-${width}-${theme}-wb-media`;
+        console.log(tag);
+        const p = await open('panel', width, 800, theme, tag);
+        await openBoard(p, 'media-board');
+        await checkSoon(async () => (await picState(p, 'assets/sunset.png')) === 'image', `${tag}: pictures draw in the rail`);
+        check(await p.guest('return !!doc.querySelector(".dc-wb-tool[data-tool=insert]")'), `${tag}: Insert is in the rail's toolbar`);
+        const fits = await p.guest('const bar = doc.querySelector(".dc-wb-toolbar"); return bar.scrollWidth <= bar.clientWidth + 1');
+        check(fits, `${tag}: the toolbar still fits`);
+        await sleep(300);
+        await p.shot(`${tag}-01-board`);
+        await p.close();
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ forced colours
+  if (part('forced')) {
+    const tag = 'page-1400-dark-wb-media-forced';
+    console.log(tag);
+    const p = await open('page', 1400, 900, 'dark', tag);
+    await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+    await openBoard(p, 'media-board');
+    await checkSoon(async () => (await picState(p, 'assets/sunset.png')) === 'image', `${tag}: pictures draw`);
+    // A failed upload tile, and the table's cells, in the system colours.
+    await p.host(`${ITEM}.failUploads("The disk is full. Free some space and try again."); true`);
+    await makeFiles(p, [{ name: 'forced.png', w: 300, h: 200, hue: 10 }]);
+    await center(p, 600, 400, 1);
+    await pasteFiles(p);
+    await checkSoon(async () => (await tiles(p))[0]?.state === 'failed', `${tag}: the failed tile shows`);
+    const border = await p.guest('const t = doc.querySelector(".dc-wb-tile"); const cs = getComputedStyle(t); return cs.borderTopStyle + " " + cs.borderTopWidth');
+    check(border.startsWith('solid') && border !== 'solid 0px', `${tag}: the tile keeps a border in forced colours (${border})`);
+    await p.guest(`${ED}.tools.table.enter('tb_plan', { r: 1, c: 1 }); return true`);
+    await sleep(300);
+    await p.shot(`${tag}-01-tile-and-table`);
+    await p.send('Emulation.setEmulatedMedia', { features: [] });
+    await p.close();
+  }
+
+  // ------------------------------------------------------------ perf
+  if (part('perf')) {
+    const tag = 'page-1400-dark-wb-media-perf';
+    console.log(tag);
+    const p = await open('page', 1400, 900, 'dark', tag);
+    await openBoard(p, 'pictures-board');
+    await p.guest(`${ED}.view.setCamera({ x: 40, y: 20, scale: 0.2 }); return true`);
+    // Every picture in view decoded before the measure (the decode is lazy; the frames under test are pan and zoom).
+    await p.waitFor(`const s = ${ED}.media.parts.store.bytes(); return new Promise((r) => setTimeout(() => r(${ED}.media.parts.store.bytes() === s && s > 0 ? true : null), 600))`, 'the pictures to decode', 60000);
+    const visible = await p.guest(`return ${ED}.view.stats().visible`);
+    console.log(`  pictures in view: ${visible}`);
+    check(visible >= 150, `${tag}: most of the 200 pictures are in view (${visible})`);
+    await p.shot(`${tag}-01-all`);
+    await p.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    const gesture = (kind, ms) =>
+      p.guest(`
+        const v = ${ED}.view;
+        const el = v.element;
+        const r = el.getBoundingClientRect();
+        const statsFrom = v.stats().frameTotal;
+        const gaps = [];
+        let last = 0;
+        const start = performance.now();
+        let i = 0;
+        return new Promise((resolve) => {
+          const step = (t) => {
+            if (last) gaps.push(t - last);
+            last = t;
+            i += 1;
+            const phase = Math.sin(i / 20);
+            const ev = ${JSON.stringify(kind)} === 'pan'
+              ? new WheelEvent('wheel', { deltaX: 14 * phase, deltaY: 9 * Math.cos(i / 30), clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true })
+              : new WheelEvent('wheel', { deltaY: 6 * phase, ctrlKey: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true });
+            el.dispatchEvent(ev);
+            if (performance.now() - start < ${ms}) requestAnimationFrame(step);
+            else setTimeout(() => {
+              const s = v.stats();
+              resolve({ gaps, work: s.frames.slice(-Math.max(1, Math.min(s.frames.length, s.frameTotal - statsFrom))), visible: s.visible });
+            }, 400);
+          };
+          requestAnimationFrame(step);
+        });`);
+    const p95 = (list) => {
+      if (list.length === 0) return 0;
+      const sorted = [...list].sort((a, b) => a - b);
+      return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
+    };
+    const round = (n) => Math.round(n * 10) / 10;
+    for (const kind of ['pan', 'zoom']) {
+      const r = await gesture(kind, 4000);
+      const gapP95 = p95(r.gaps);
+      const workP95 = p95(r.work);
+      console.log(`  ${kind} at CPU x4, 200 pictures: ${r.gaps.length} frames, frame interval p95 ${round(gapP95)} ms, draw work p95 ${round(workP95)} ms (max ${round(Math.max(...r.work, 0))}), in view ${r.visible}`);
+      check(gapP95 <= 20, `${tag}: ${kind} frame p95 ${round(gapP95)} ms <= 20 at CPU x4`);
+    }
+    await p.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    await p.close();
+  }
+};

@@ -1,0 +1,279 @@
+// Visual scenario for WP-W2 tables on a whiteboard: the real board editor and its table controller over the fake
+// board routes (fake-whiteboards.ts, `seedMedia()` lists the table board). Walks:
+//   paste     spreadsheet cells pasted on the board make a table in the middle of the view, with a header row
+//   tool      the Table tool from the toolbar and Shift+T: a click makes a table there, its first cell open
+//   edit      Enter goes into a table; typing, Enter goes down, Tab goes right, Escape drops what was typed;
+//             numbers are kept as numbers and sit right; one Undo per cell
+//   rows      Alt+Down adds a row, Alt+Backspace deletes it, the options menu adds a column and deletes it, Shift+F10
+//   width     Alt+Shift+Right widens a column, and a drag of its edge
+//   copy      Ctrl+C in the cells: tab-separated text, a formula kept as words
+//   caps      a paste past 200 rows keeps what fits and says so
+//   removed   the agent removes the table while a cell is typed in: the notice, Put it back with the words
+//   phone     390 px, coarse pointer: the options button is a 44 px target, a tap opens a cell
+//   rail      320 and 480 px
+// Light and dark. WB_TABLES=<part> runs one part (development only).
+
+const ITEM = 'window.frames[0].__dcFake.whiteboards';
+const ED = 'win.__dcBoardEditor';
+
+export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
+  const only = process.env.WB_TABLES ?? '';
+  const part = (name) => only === '' || only === name;
+
+  const open = async (surface, width, height, theme, label, extra = {}) => {
+    const p = await openPage({ width, height, surface, theme, label, query: '&ship=whiteboard', storage: { 'library-view:page': 'tiles' }, ...extra });
+    await p.host(`${ITEM}.seed(); ${ITEM}.seedMedia(); true`);
+    await p.waitFor('return !!doc.querySelector("[data-slug=\\"table-board\\"]")', 'the table board in the library');
+    return p;
+  };
+  const openBoard = async (p, slug) => {
+    await p.click(`[data-slug="${slug}"] button`);
+    await p.waitFor('return !!doc.querySelector(".dc-wb-frame")', `the board editor for ${slug}`);
+    await p.waitFor('return !!doc.querySelector(".dc-wb-chrome") && doc.querySelector(".dc-wb-chrome").getAttribute("aria-busy") === "false" && !doc.querySelector(".dc-wb-chrome").hidden', `${slug} to load`);
+    await sleep(300);
+  };
+  const fileBoard = (p, slug) => p.host(`${ITEM}.board(${JSON.stringify(slug)})`);
+  const fileItem = async (p, slug, id) => ((await fileBoard(p, slug))?.pages?.[0]?.items ?? []).find((i) => i.id === id) ?? null;
+  const viewItem = (p, id) => p.guest(`return JSON.parse(JSON.stringify(${ED}.view.item(${JSON.stringify(id)}) ?? null))`);
+  const viewTables = (p) => p.guest(`return JSON.parse(JSON.stringify((${ED}.view.page()?.items ?? []).filter((i) => i.type === 'table')))`);
+  const saved = (p, what) => checkSoon(async () => (await p.guest(`return ${ED}.doc.state().pending`)) === 0, `${what}: saved`);
+  const center = async (p, x, y, scale) => {
+    await p.guest(`const v = ${ED}.view; const r = v.element.getBoundingClientRect(); v.setCamera({ x: r.width / 2 - ${x} * ${scale}, y: r.height / 2 - ${y} * ${scale}, scale: ${scale} }); return true`);
+    await sleep(250);
+  };
+  const active = (p) => p.guest(`return ${ED}.tools.table.active()`);
+  const fieldOpen = (p) => p.guest('const i = doc.querySelector(".dc-wb-cell-input"); return !!i && !i.hidden && doc.activeElement === i');
+  const typeText = async (p, text) => {
+    await p.send('Input.insertText', { text });
+    await sleep(80);
+  };
+  /** A key on whatever has focus now (the board or the cell field). */
+  const press = async (p, key, mods = {}) => {
+    const modifiers = (mods.alt ? 1 : 0) | (mods.ctrl ? 2 : 0) | (mods.shift ? 8 : 0);
+    const codes = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, F10: 121, F2: 113, c: 67 };
+    const code = key.length === 1 ? `Key${key.toUpperCase()}` : key;
+    const base = { key, code, windowsVirtualKeyCode: codes[key] ?? 0, modifiers };
+    await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
+    if (key === 'Enter') await p.send('Input.dispatchKeyEvent', { type: 'char', ...base, text: '\r' });
+    await p.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    await sleep(120);
+  };
+  const clip = (p, type, text = null) =>
+    p.guest(`win.__clip = new DataTransfer(); ${text === null ? '' : `win.__clip.setData('text/plain', ${JSON.stringify(text)});`} const e = new ClipboardEvent(${JSON.stringify(type)}, { clipboardData: win.__clip, bubbles: true, cancelable: true }); doc.querySelector('.dc-wb-surface').focus(); doc.querySelector('.dc-wb-surface').dispatchEvent(e); return e.defaultPrevented`);
+  const said = (p) => p.guest('return [...doc.querySelectorAll(".dc-wb-notice, .dc-wb-frame-notices *")].map((n) => n.textContent).join(" | ")');
+  const menuItems = (p) => p.guest('return [...doc.querySelectorAll(".dc-popup [role=menuitem]")].map((n) => n.textContent)');
+  const cellOf = (item, r, c) => item?.rows?.[r]?.[c];
+
+  for (const theme of ['dark', 'light']) {
+    // ------------------------------------------------------------ paste
+    if (part('paste')) {
+      const tag = `page-1400-${theme}-wb-tables-paste`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'blank-board');
+      await center(p, 600, 400, 1);
+      check(await clip(p, 'paste', 'Name\tVisits\tShare\nHome\t1200\t0.42\nPricing\t860\t0.31\nDocs\t410\t0.14\n'), `${tag}: pasted spreadsheet cells are taken`);
+      await checkSoon(async () => (await viewTables(p)).length === 1, `${tag}: the paste makes a table`);
+      const t = (await viewTables(p))[0];
+      check(t && Math.abs(t.x + t.w / 2 - 600) < 3 && Math.abs(t.y + t.h / 2 - 400) < 3, `${tag}: the table lands in the middle of the view`);
+      check(t?.header?.row === true, `${tag}: a first row of words over numbers becomes a header row`);
+      check(cellOf(t, 1, 1) === 1200 && cellOf(t, 2, 2) === 0.31, `${tag}: numbers are kept as numbers`);
+      check(t?.rows?.length === 4 && t.rows[0].length === 3, `${tag}: 4 rows and 3 columns`);
+      await saved(p, tag);
+      await sleep(300);
+      await p.shot(`${tag}-01-pasted`);
+      await p.guest(`${ED}.doc.undo(); return true`);
+      await checkSoon(async () => (await viewTables(p)).length === 0, `${tag}: one Undo takes the pasted table away`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ tool
+    if (part('tool')) {
+      const tag = `page-1400-${theme}-wb-tables-tool`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'blank-board');
+      check(await p.guest('return !!doc.querySelector(".dc-wb-tool[data-tool=table]")'), `${tag}: the toolbar has Table`);
+      await p.click('.dc-wb-tool[data-tool=table]');
+      check((await p.guest(`return ${ED}.tools.tool()`)) === 'table', `${tag}: the button picks the Table tool`);
+      const box = await p.guest('const r = doc.querySelector(".dc-wb-surface").getBoundingClientRect(); return { x: r.left + r.width * 0.4, y: r.top + r.height * 0.4 }');
+      await p.clickAt(box.x, box.y);
+      await checkSoon(async () => (await viewTables(p)).length === 1, `${tag}: a click with the Table tool makes a table`);
+      await checkSoon(() => fieldOpen(p), `${tag}: its first cell is open for typing`);
+      await typeText(p, 'Plan');
+      await press(p, 'Tab');
+      check(!(await fieldOpen(p)) && JSON.stringify((await active(p))?.cell) === JSON.stringify({ r: 0, c: 1 }), `${tag}: Tab saves and picks the next cell`);
+      await press(p, 'O', { shift: true });
+      await typeText(p, 'wner');
+      await press(p, 'Enter');
+      await saved(p, tag);
+      const t = (await viewTables(p))[0];
+      check(cellOf(t, 0, 0) === 'Plan' && cellOf(t, 0, 1) === 'Owner', `${tag}: Tab moves to the next cell (${JSON.stringify(t?.rows?.[0])})`);
+      await sleep(200);
+      await p.shot(`${tag}-01-new`);
+      await press(p, 'Escape');
+      await press(p, 'Escape');
+      // Shift+T picks it from the keyboard.
+      await p.guest(`${ED}.tools.setTool('select'); return true`);
+      await p.key('T', { code: 'KeyT', shift: true, focus: '.dc-wb-surface' });
+      check((await p.guest(`return ${ED}.tools.tool()`)) === 'table', `${tag}: Shift+T picks the Table tool`);
+      // And the Insert menu has Table too.
+      await p.guest(`${ED}.tools.setTool('select'); return true`);
+      await p.click('.dc-wb-tool[data-tool=insert]');
+      await p.waitFor('return !!doc.querySelector(".dc-popup [role=menuitem]")', 'the Insert menu');
+      await p.click('.dc-popup [role=menuitem]', { text: 'Table' });
+      check((await p.guest(`return ${ED}.tools.tool()`)) === 'table', `${tag}: Insert, Table picks the Table tool`);
+      check(await p.guest('return doc.activeElement === doc.querySelector(".dc-wb-surface")'), `${tag}: and hands the keys to the board`);
+      const mid = await p.guest(`const r = ${ED}.view.element.getBoundingClientRect(); return ${ED}.view.toWorld({ x: r.width / 2, y: r.height / 2 })`);
+      await p.key('Enter', { focus: '.dc-wb-surface' });
+      await checkSoon(async () => (await viewTables(p)).length === 2, `${tag}: Enter then makes a table`);
+      const second = (await viewTables(p))[1];
+      check(second && Math.abs(second.x + second.w / 2 - mid.x) < 3 && Math.abs(second.y + second.h / 2 - mid.y) < 3, `${tag}: in the middle of the view`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ edit, rows, width, copy, caps
+    if (part('edit')) {
+      const tag = `page-1400-${theme}-wb-tables-edit`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'table-board');
+      await center(p, 280, 140, 1.5);
+      await p.guest(`${ED}.view.setSelection(['tb_q3']); return true`);
+      await p.key('Enter', { focus: '.dc-wb-surface' });
+      check(JSON.stringify(await active(p)) === JSON.stringify({ id: 'tb_q3', cell: { r: 0, c: 0 } }), `${tag}: Enter on a selected table goes into its first cell`);
+      check(!(await fieldOpen(p)), `${tag}: the cell is picked, not yet typed in`);
+      await sleep(200);
+      await p.shot(`${tag}-01-cells`);
+      // Arrows move; typing replaces; Enter saves and goes down.
+      await press(p, 'ArrowDown');
+      await press(p, 'ArrowRight');
+      check(JSON.stringify((await active(p))?.cell) === JSON.stringify({ r: 1, c: 1 }), `${tag}: the arrows move the cell`);
+      await press(p, '9');
+      check(await fieldOpen(p), `${tag}: a character starts typing in the cell`);
+      await typeText(p, '99');
+      await p.shot(`${tag}-02-typing`);
+      await press(p, 'Enter');
+      check(JSON.stringify((await active(p))?.cell) === JSON.stringify({ r: 2, c: 1 }), `${tag}: Enter saves and goes down`);
+      await saved(p, `${tag}: a cell`);
+      check(cellOf(await fileItem(p, 'table-board', 'tb_q3'), 1, 1) === 999, `${tag}: a number typed is kept as a number (999)`);
+      // Escape drops what was typed.
+      await press(p, 'F2');
+      await typeText(p, 'oops');
+      await press(p, 'Escape');
+      check(!(await fieldOpen(p)) && cellOf(await viewItem(p, 'tb_q3'), 2, 1) === 90, `${tag}: Escape drops what was typed`);
+      // One Undo per cell.
+      await p.guest(`${ED}.doc.undo(); return true`);
+      await checkSoon(async () => cellOf(await viewItem(p, 'tb_q3'), 1, 1) === 120, `${tag}: one Undo puts the cell back`);
+      await p.guest(`${ED}.doc.redo(); return true`);
+      // Rows from the keyboard.
+      await press(p, 'ArrowDown', { alt: true });
+      await checkSoon(async () => (await viewItem(p, 'tb_q3'))?.rows?.length === 6, `${tag}: Alt+Down adds a row below`);
+      check(JSON.stringify((await active(p))?.cell) === JSON.stringify({ r: 3, c: 1 }), `${tag}: and moves into it`);
+      await press(p, 'Backspace', { alt: true });
+      await checkSoon(async () => (await viewItem(p, 'tb_q3'))?.rows?.length === 5, `${tag}: Alt+Backspace deletes the row`);
+      // The options menu (Shift+F10): add a column, delete it.
+      await press(p, 'F10', { shift: true });
+      await p.waitFor('return !!doc.querySelector(".dc-popup [role=menuitem]")', 'the table options menu');
+      const items = await menuItems(p);
+      check(['Add row above', 'Add row below', 'Add column left', 'Add column right', 'Delete row', 'Delete column', 'Copy cells'].every((n) => items.some((t) => t.includes(n))), `${tag}: the options menu has the row and column edits`);
+      await p.shot(`${tag}-03-options`);
+      await p.click('.dc-popup [role=menuitem]', { text: 'Add column right' });
+      await checkSoon(async () => (await viewItem(p, 'tb_q3'))?.rows?.[0]?.length === 5, `${tag}: Add column right adds a column`);
+      await p.guest('doc.querySelector(".dc-wb-table-options").click(); return true');
+      await p.waitFor('return !!doc.querySelector(".dc-popup [role=menuitem]")', 'the options menu from its button');
+      await p.click('.dc-popup [role=menuitem]', { text: 'Delete column' });
+      await checkSoon(async () => (await viewItem(p, 'tb_q3'))?.rows?.[0]?.length === 4, `${tag}: Delete column takes it away`);
+      // Width: the keyboard, then a drag of the edge.
+      const before = await p.guest(`const i = ${ED}.view.item('tb_q3'); return i.cols?.[2]?.w ?? null`);
+      await press(p, 'ArrowRight', { alt: true, shift: true });
+      await checkSoon(async () => (await p.guest(`return ${ED}.view.item('tb_q3').cols?.[2]?.w ?? null`)) !== before, `${tag}: Alt+Shift+Right widens the column`);
+      const grip = await p.guest('const gs = [...doc.querySelectorAll(".dc-wb-table-grip")]; const r = gs[0]?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2, n: gs.length } : null');
+      check(grip !== null && grip.n === 4, `${tag}: each column has an edge to drag (${grip?.n})`);
+      if (grip !== null) {
+        const w0 = await p.guest(`return ${ED}.view.item('tb_q3').w`);
+        await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: grip.x, y: grip.y });
+        await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: grip.x, y: grip.y, button: 'left', buttons: 1, clickCount: 1 });
+        for (let n = 1; n <= 6; n += 1) await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: grip.x + n * 10, y: grip.y, button: 'left', buttons: 1 });
+        await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: grip.x + 60, y: grip.y, button: 'left', buttons: 1, clickCount: 1 });
+        await checkSoon(async () => (await p.guest(`return ${ED}.view.item('tb_q3').w`)) > w0 + 20, `${tag}: a drag of the column edge widens the table`);
+      }
+      // Copy: a range as tab-separated text, the formula kept as words.
+      await p.guest(`${ED}.tools.table.enter('tb_q3', { r: 3, c: 0 }); return true`);
+      await press(p, 'ArrowDown', { shift: true });
+      await press(p, 'ArrowRight', { shift: true });
+      check(await clip(p, 'copy'), `${tag}: Ctrl+C in the cells is taken`);
+      const copied = await p.guest('return win.__clip.getData("text/plain")');
+      check(copied === "East\t200\nWest\t'=SUM(B2)\n", `${tag}: the copy is tab-separated and a formula stays words (${JSON.stringify(copied)})`);
+      // Caps: a paste past 200 rows keeps what fits and says so.
+      await p.guest(`${ED}.tools.table.enter('tb_q3', { r: 0, c: 0 }); return true`);
+      const big = Array.from({ length: 240 }, (_, n) => `Row ${n + 1}\t${n}`).join('\n');
+      check(await clip(p, 'paste', big), `${tag}: a big paste into the cells is taken`);
+      await checkSoon(async () => (await viewItem(p, 'tb_q3'))?.rows?.length === 200, `${tag}: the table stops at 200 rows`);
+      await checkSoon(async () => (await said(p)).includes('a table holds up to 200 rows'), `${tag}: and says the rest was left out`);
+      await sleep(300);
+      await p.shot(`${tag}-04-cap`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ removed while typing
+    if (part('removed')) {
+      const tag = `page-1400-${theme}-wb-tables-removed`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'table-board');
+      await center(p, 280, 140, 1.5);
+      await p.guest(`${ED}.tools.table.enter('tb_q3', { r: 2, c: 0 }, true); return true`);
+      check(await fieldOpen(p), `${tag}: the cell is open`);
+      await p.guest('const i = doc.querySelector(".dc-wb-cell-input"); i.select(); return true');
+      await typeText(p, 'Typed while the agent worked');
+      const file = await fileBoard(p, 'table-board');
+      file.pages[0].items = file.pages[0].items.filter((i) => i.id !== 'tb_q3');
+      await p.host(`${ITEM}.agentWrite('table-board', ${JSON.stringify(JSON.stringify(file, null, 2))}); true`);
+      await checkSoon(async () => (await said(p)).includes('table you were editing'), `${tag}: the notice names the table in a sentence`);
+      check(!(await fieldOpen(p)) && (await active(p)) === null, `${tag}: the cell field closed with its table`);
+      await p.shot(`${tag}-01-notice`);
+      const put = await p.guest('const b = [...doc.querySelectorAll(".dc-wb-notice button")].find((n) => n.textContent.trim() === "Put it back"); if (b) b.click(); return !!b');
+      check(put, `${tag}: the notice offers Put it back`);
+      await checkSoon(async () => cellOf(await viewItem(p, 'tb_q3'), 2, 0) === 'Typed while the agent worked', `${tag}: Put it back returns the table with the typed words`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ phone
+    if (part('phone')) {
+      const tag = `phone-390-${theme}-wb-tables`;
+      console.log(tag);
+      const p = await open('panel', PHONE.width, PHONE.height, theme, tag, { device: PHONE.device });
+      await openBoard(p, 'table-board');
+      await center(p, 280, 140, 0.7);
+      await p.guest(`${ED}.view.setSelection(['tb_q3']); ${ED}.tools.table.enter('tb_q3'); return true`);
+      await sleep(250);
+      const opt = await p.guest('const b = doc.querySelector(".dc-wb-table-options"); if (!b || b.hidden) return null; const r = b.getBoundingClientRect(); return [r.width, r.height]');
+      check(opt !== null && opt[0] >= 44 && opt[1] >= 44, `${tag}: the options button is a 44 px target (${opt})`);
+      await p.shot(`${tag}-01-cells`);
+      await p.guest('doc.querySelector(".dc-wb-table-options").click(); return true');
+      await p.waitFor('return !!doc.querySelector(".dc-popup [role=menuitem]")', 'the options menu');
+      const menu = await p.guest('const m = doc.querySelector(".dc-popup"); const r = m.getBoundingClientRect(); const cs = getComputedStyle(m); return { top: r.top, bottom: r.bottom, h: win.innerHeight, sh: m.scrollHeight, ch: m.clientHeight, oy: cs.overflowY, mh: cs.maxHeight }');
+      console.log('  menu', JSON.stringify(menu));
+      check(menu.bottom <= menu.h + 1 && (menu.sh <= menu.ch + 1 || menu.oy === 'auto' || menu.oy === 'scroll'), `${tag}: the options menu fits the screen or scrolls`);
+      await p.shot(`${tag}-02-options`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ rail
+    if (part('rail')) {
+      for (const width of [320, 480]) {
+        const tag = `rail-${width}-${theme}-wb-tables`;
+        console.log(tag);
+        const p = await open('panel', width, 800, theme, tag);
+        await openBoard(p, 'table-board');
+        await center(p, 280, 140, width / 640);
+        await p.guest(`${ED}.view.setSelection(['tb_q3']); ${ED}.tools.table.enter('tb_q3', { r: 1, c: 1 }); return true`);
+        await sleep(250);
+        check(await p.guest('return !!doc.querySelector(".dc-wb-table-options:not([hidden])")'), `${tag}: the options button shows`);
+        await p.shot(`${tag}-01-cells`);
+        await p.close();
+      }
+    }
+  }
+};

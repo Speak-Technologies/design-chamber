@@ -1023,7 +1023,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         check((await p.guest('return Math.round(doc.querySelector(".dc-wb-toolbar [data-tool=\\"select\\"]").getBoundingClientRect().height)')) >= 44, `${tag}: the tools are 44 px`);
         await p.click('.dc-wb-toolbar [data-tool="more"]');
         await p.waitFor('return !!doc.querySelector("[role=menu]")', 'the More tools menu');
-        const cut = await p.guest('const m = doc.querySelector("[role=menu]"); const rows = [...m.querySelectorAll("[role=menuitem], [role=menuitemradio]")]; const last = rows[rows.length - 1]; return Math.round(last.getBoundingClientRect().bottom) <= Math.round(m.getBoundingClientRect().bottom)');
+        // A long menu scrolls (Table made it longer in W2): its last row comes into view in full.
+        const cut = await p.guest('const m = doc.querySelector("[role=menu]"); m.scrollTop = m.scrollHeight; const rows = [...m.querySelectorAll("[role=menuitem], [role=menuitemradio]")]; const last = rows[rows.length - 1]; const full = Math.round(last.getBoundingClientRect().bottom) <= Math.round(m.getBoundingClientRect().bottom); m.scrollTop = 0; return full');
         check(cut, `${tag}: More tools shows its last row in full`);
         await p.shot(`${tag}-01-more`);
         await p.close();
@@ -1038,7 +1039,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await p.shot(`${tag}-01-board`);
         // The rail edits (WB "Rail"): the compact rows, the rest under More tools.
         const row = await p.guest('return [...doc.querySelectorAll(".dc-wb-toolbar [data-tool]")].filter((b) => b.offsetParent !== null && b.dataset.tool !== "more").map((b) => b.dataset.tool)');
-        const want = width < 360 ? ['select', 'sticky'] : width < 440 ? ['select', 'hand', 'sticky', 'text'] : ['select', 'hand', 'sticky', 'text', 'shape', 'connector'];
+        // Insert (W2: pictures, video, a table) stays in the row at every width.
+        const want = width < 360 ? ['select', 'sticky', 'insert'] : width < 440 ? ['select', 'hand', 'sticky', 'text', 'insert'] : ['select', 'hand', 'sticky', 'text', 'shape', 'connector', 'insert'];
         check(same(row, want), `${tag}: the rail's toolbar row (${row.join(', ')})`);
         check(await p.guest('return !!doc.querySelector(".dc-wb-toolbar [data-tool=\\"more\\"]")'), `${tag}: More tools holds the rest`);
         check(await p.guest('return !!doc.querySelector(".dc-wb-ask") && doc.querySelector(".dc-wb-ask").offsetParent !== null'), `${tag}: Ask the agent is in the toolbar`);
