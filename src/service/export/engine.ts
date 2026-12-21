@@ -13,7 +13,7 @@ import { ensureThumbnailService } from '../thumbnails.ts';
 import { ensureVersionsService } from '../versions.ts';
 import { createHandoffKind, type HandoffKindDeps } from '../handoff/build.ts';
 import { openDelivery, sweepStaging } from './deliver.ts';
-import { createExportJobs, type ExportJobs } from './jobs.ts';
+import { createExportJobs, notBuiltKinds, type ExportJobs } from './jobs.ts';
 import { createPictureKinds, type PictureKindsDeps } from './runners.ts';
 
 /** The embedded export probe; absent in a test run straight from source (pictures still work, without links or markers). */
@@ -49,7 +49,8 @@ export const ensureExportJobs = (ctx: ServiceContext, overrides: ExportEngineOve
     ...(overrides.artboardTimeoutMs !== undefined ? { artboardTimeoutMs: overrides.artboardTimeoutMs } : {}),
   };
   // The handoff bundle (WP-I) renders with the same deps, and reads the project through the context's scan jobs.
-  const kinds = { ...createPictureKinds(pictureDeps), handoff: createHandoffKind({ ...pictureDeps, ctx, ...(overrides.projectTokens !== undefined ? { projectTokens: overrides.projectTokens } : {}), ...(overrides.repoSystem !== undefined ? { repoSystem: overrides.repoSystem } : {}) }) };
+  // The board and data kinds sit in the table as "Not built yet." until W6 and D8 register theirs (C23).
+  const kinds = { ...notBuiltKinds(), ...createPictureKinds(pictureDeps), handoff: createHandoffKind({ ...pictureDeps, ctx, ...(overrides.projectTokens !== undefined ? { projectTokens: overrides.projectTokens } : {}), ...(overrides.repoSystem !== undefined ? { repoSystem: overrides.repoSystem } : {}) }) };
   const jobs = createExportJobs({
     hub: ctx.hub,
     log: ctx.log,

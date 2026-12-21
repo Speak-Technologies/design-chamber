@@ -15,6 +15,7 @@ import { parseBlockArgs } from '../model/block-args.ts';
 import { DESKTOP_DEVICE, deviceOf } from '../model/device-model.ts';
 import { notice, type BlockContext, type BlockView } from './block-view.ts';
 import { mountDesignCard } from './design-card.ts';
+import { mountDataCard } from './data-card.ts';
 import { mountDirectionPick } from './direction-pick.ts';
 import { mountSystemAsk } from './system-ask.ts';
 
@@ -63,6 +64,8 @@ let view: BlockView | null = null;
 let drawn: string | null = null;
 
 const draw = (call: GuestBlockCall): BlockView | null => {
+  // The DataCard's arguments are read by WP-D7 together with its card; until then it only says what it is.
+  if (call.name === 'DataCard') return mountDataCard(blockRoot);
   const parsed = parseBlockArgs(call.name, call.args);
   if (!parsed.ok) {
     if (parsed.reason === 'unknown-block') {

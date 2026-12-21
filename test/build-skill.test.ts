@@ -160,6 +160,13 @@ test('the real build ships both skills, disjoint from the commands, and bakes th
   const blocks = await readFile(path.join(REPO, 'dist', 'blocks', 'main.js'), 'utf8');
   // esbuild leaves a "// <define:NAME>" comment above a replaced value; only a use left in code counts.
   assert.ok(!blocks.replace(/^\s*\/\/ <define:__DC_SYSTEM_QUESTIONS__>\s*$/gm, '').includes('__DC_SYSTEM_QUESTIONS__'), 'the define was replaced');
+  // Phase 4 PR 7 (T0-7): the DataCard block is drawn by the same block frame (its manifest entry is dist/blocks/index.html),
+  // and the single-file data snapshot (`data-html`) has its own browser bundle, a plain script the host serves and the
+  // service inlines.
+  assert.ok(blocks.includes('DataCard'), 'the blocks bundle draws the DataCard block');
+  const snapshot = await readFile(path.join(REPO, 'dist', 'data-snapshot', 'snapshot.js'), 'utf8');
+  assert.ok(snapshot.length > 0, 'dist/data-snapshot/snapshot.js is built');
+  assert.ok(!/<\/script/i.test(snapshot), 'the snapshot bundle can sit inside a <script> element');
   t.diagnostic(`builder skill ${builder.length} characters; blocks bundle ${blocks.length} bytes`);
 });
 
