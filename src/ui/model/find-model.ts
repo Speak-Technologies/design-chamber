@@ -1,0 +1,371 @@
+// The Find and Replace bar's view-model (Phase 4 WP-C6 UI; documentation/specs/phase-4-c6-ui-contract.md). Pure: which files a search
+// covers, the search itself over the sources the page read (the shared `findInSource` and `findInText`, the same rules the service
+// counts with), the list the bar draws (a group per screen, then the notes), the match in context, the two requests (Replace one place,
+// Replace all) and the sentences. The feature reads the files and sends the requests; nothing here touches the DOM or the network.
+
+import type { EditRequest } from '../../shared/api.ts';
+import { stripDisplayControls } from '../../shared/display-text.ts';
+import { noteTextsOf, type NoteText } from '../../shared/find-notes.ts';
+import { findInSource, findInText, findTextProblem, FIND_MATCHES_MAX, type FindMatch, type FindOptions, type FindResult } from '../../shared/find-text.ts';
+import { LAYOUT_FILE, type LayoutJson } from '../../shared/layout-json.ts';
+import { decodeText } from '../../shared/source-edit.ts';
+import type { AgentWall, Screen, Viewport } from '../../shared/types.ts';
+import { resolveWalls, screensOfWall } from '../../shared/walls.ts';
+
+export type ReplaceTextRequest = Extract<EditRequest, { op: 'replace-text' }>;
+
+export type FindScope = 'screen' | 'wall' | 'all';
+
+/** Files one Replace may touch: every screen of a wall and layout.json (the service's cap). */
+export const FIND_FILES_MAX = 121;
+/** Characters of the match's surroundings the list shows on each side, and of the match itself. */
+export const CONTEXT_SIDE = 26;
+export const CONTEXT_MATCH = 60;
+/** Raw source characters looked at on each side before the text is decoded and shortened. */
+const CONTEXT_RAW = 160;
+/** Row height of the results list, px: fixed, so a long list is a window of rows. */
+export const ROW_PX = 36;
+export const ROW_PX_TOUCH = 44;
+/** How long typing waits before the search runs, ms. */
+export const FIND_TYPING_MS = 220;
+
+export const FIND_COPY = {
+  title: 'Find and replace',
+  open: 'Find',
+  findLabel: 'Find',
+  replaceLabel: 'Replace with',
+  matchCase: 'Match case',
+  wholeWord: 'Whole word',
+  scopeLabel: 'Look in',
+  scope: { screen: 'This screen', wall: 'This wall', all: 'All walls', page: 'This page' } as Record<FindScope | 'page', string>,
+  close: 'Close find',
+  next: 'Next match',
+  previous: 'Previous match',
+  replaceOne: 'Replace',
+  replaceAll: 'Replace all',
+  searchAgain: 'Search again',
+  idle: 'Type what to find. Only the words people read are searched, never the code.',
+  searching: 'Searching…',
+  noScreens: 'This canvas has no screens yet. When the agent adds some, you can search them here.',
+  none: (find: string): string => `Nothing matches “${clip(find, 40)}”.`,
+  capped: 'More than 10,000 places. Narrow the search.',
+  tooLong: 'That’s too long to find or replace here. Ask the agent instead.',
+  characters: 'That text has characters that can’t be saved.',
+  failedRead: 'Design Chamber couldn’t search these screens:',
+  serviceDown: 'Design Chamber couldn’t read the screens. Check that the local service is running, then search again.',
+  viewing: 'You’re viewing an old version. Go back to the current design to replace text.',
+  phone: 'Replacing text is on a computer. You can still look through the matches here.',
+  agentWorking: 'The agent is working on this design. It may write over your change.',
+  lockedNote: 'Parts you locked in Layers stay as they are.',
+  noteHint: 'Notes: change the note itself to replace one place.',
+  stale: 'A file changed since you searched. Search again; nothing was replaced.',
+  results: 'Matches',
+  group: (title: string, count: number): string => `${title}, ${count} ${count === 1 ? 'place' : 'places'}`,
+} as const;
+
+const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+export const plural = (count: number, one: string, many = `${one}s`): string => `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
+
+// ---------------------------------------------------------------- what is searched
+
+/** One file a search covers: a screen (`screens/<id>.html`), or a page's entry. */
+export type FindFile = { file: string; screen: string | null; title: string };
+
+export type ScopeInput = {
+  page: boolean;
+  scope: FindScope;
+  /** The design's screens, sizes and the agent's walls (design.json): the walls are read the way the wall reads them. */
+  design: { screens: readonly Screen[]; viewports: readonly Viewport[]; walls?: readonly AgentWall[] };
+  /** layout.json as read (the user's walls and which wall each screen is on). */
+  layout: LayoutJson | null;
+  /** The open wall. */
+  wall: string | null;
+  /** The screen "This screen" means: the one the user last picked or centred. */
+  screen: string | null;
+  entry: string;
+  title: string;
+};
+
+const fileOf = (screen: Screen): string => screen.file ?? `screens/${screen.id}.html`;
+const asFile = (screen: Screen): FindFile => ({ file: fileOf(screen), screen: screen.id, title: cleanTitle(screen.title) });
+
+/** A screen's name as the list shows it: control and bidi characters removed, one line, capped. */
+export const cleanTitle = (title: string): string => clip(stripDisplayControls(title).replace(/\s+/g, ' ').trim(), 60);
+
+/** The files a search covers. A page has one; "This screen" falls back to the first screen of the wall when none is picked. */
+export const scopeFiles = (input: ScopeInput): FindFile[] => {
+  if (input.page) return [{ file: input.entry, screen: null, title: cleanTitle(input.title) }];
+  const { screens } = input.design;
+  const resolution = resolveWalls(input.design, input.layout);
+  const open = input.wall !== null && resolution.walls.some((one) => one.id === input.wall) ? input.wall : resolution.home;
+  if (input.scope === 'all') return screens.map(asFile);
+  const onWall = screensOfWall(screens, resolution, open);
+  if (input.scope === 'wall') return onWall.map(asFile);
+  const one = onWall.find((screen) => screen.id === input.screen) ?? screens.find((screen) => screen.id === input.screen) ?? onWall[0];
+  return one === undefined ? [] : [asFile(one)];
+};
+
+/** The scopes to offer: a page has none to pick; one wall has no "All walls". */
+export const scopeOptions = (input: { page: boolean; wallCount: number }): FindScope[] => (input.page ? [] : input.wallCount > 1 ? ['screen', 'wall', 'all'] : ['screen', 'wall']);
+
+/** The words after the scope picker's name: what is covered, said in the bar's own terms. */
+export const scopeLabel = (page: boolean, scope: FindScope): string => FIND_COPY.scope[page ? 'page' : scope];
+
+// ---------------------------------------------------------------- the query
+
+export type FindQuery = { find: string; replace: string; matchCase: boolean; wholeWord: boolean };
+
+export const optionsOf = (query: FindQuery): FindOptions => ({ matchCase: query.matchCase, wholeWord: query.wholeWord });
+
+/** What is wrong with what was typed. `idle`: nothing to look for yet (no sentence); the others say what to change. */
+export type QueryProblem = { kind: 'idle' } | { kind: 'find' | 'replace'; sentence: string };
+
+export const queryProblem = (query: FindQuery): QueryProblem | null => {
+  const find = findTextProblem(query.find, 'find');
+  if (find === 'empty') return { kind: 'idle' };
+  if (find !== null) return { kind: 'find', sentence: find === 'long' ? FIND_COPY.tooLong : FIND_COPY.characters };
+  const replace = findTextProblem(query.replace, 'replace');
+  if (replace !== null) return { kind: 'replace', sentence: replace === 'long' ? FIND_COPY.tooLong : FIND_COPY.characters };
+  return null;
+};
+
+// ---------------------------------------------------------------- the search
+
+/** What the page read of one file: its text and the `sha256` it will send as that file's `base`, or why it could not. */
+export type FileRead = { file: FindFile; sha: string; text: string } | { file: FindFile; error: string };
+
+export type FileHits = { file: FindFile; sha: string; text: string; result: FindResult; unlocked: number };
+export type NoteHit = { note: NoteText; count: number };
+
+export type FindSearch = {
+  files: FileHits[];
+  /** Files that answered an error: listed, never silently skipped. */
+  failed: { file: FindFile; error: string }[];
+  notes: NoteHit[];
+  /** layout.json's hash, kept when any note matched; null when there is none yet. */
+  layoutSha: string | null;
+};
+
+/** The selectors of the locked parts of a screen (layout.json `locks.elements`). */
+export const locksOfScreen = (layout: LayoutJson | null, screen: string | null): string[] =>
+  screen === null ? [] : (layout?.locks?.elements ?? []).filter((lock) => lock.screen === screen).map((lock) => lock.anchor.selector);
+
+export const searchFiles = (reads: readonly FileRead[], query: FindQuery, layout: LayoutJson | null): { files: FileHits[]; failed: FindSearch['failed'] } => {
+  const options = optionsOf(query);
+  const files: FileHits[] = [];
+  const failed: FindSearch['failed'] = [];
+  for (const read of reads) {
+    if ('error' in read) {
+      failed.push({ file: read.file, error: read.error });
+      continue;
+    }
+    const result = findInSource(read.text, query.find, options, locksOfScreen(layout, read.file.screen));
+    if (result.matches.length === 0 && !result.capped && result.unreadable === 0) continue;
+    files.push({ file: read.file, sha: read.sha, text: read.text, result, unlocked: result.matches.filter((match) => !match.locked).length });
+  }
+  return { files, failed };
+};
+
+/** Notes and stickies that hold the text. "This wall" keeps a note on that wall, one with no wall, or one on a wall the design lacks. */
+export const searchNotes = (input: { layout: LayoutJson | null; agentNotes: readonly { id: string; kind: string; wall?: string; text: string }[]; query: FindQuery; scope: FindScope; wall: string | null; wallIds: readonly string[] }): NoteHit[] => {
+  if (input.scope === 'screen') return [];
+  const options = optionsOf(input.query);
+  const out: NoteHit[] = [];
+  for (const note of noteTextsOf(input.layout, input.agentNotes)) {
+    if (input.scope === 'wall' && note.wall !== null && input.wall !== null && note.wall !== input.wall && input.wallIds.includes(note.wall)) continue;
+    const count = findInText(note.text, input.query.find, options).matches.length;
+    if (count > 0) out.push({ note, count });
+  }
+  return out;
+};
+
+// ---------------------------------------------------------------- the list
+
+export type Context = { before: string; match: string; after: string };
+
+export type FindItem =
+  | { kind: 'match'; key: string; file: FindFile; index: number; match: FindMatch; text: string }
+  | { kind: 'note'; key: string; note: NoteText; count: number };
+
+export type ListRow = { kind: 'group'; key: string; title: string; count: number; locked: number; failed?: false } | { kind: 'item'; key: string; item: FindItem };
+
+/** The flat rows the bar draws: a header per screen with matches, then its matches; the notes under one header. */
+export const listRows = (search: FindSearch): ListRow[] => {
+  const rows: ListRow[] = [];
+  for (const hit of search.files) {
+    rows.push({ kind: 'group', key: `g:${hit.file.file}`, title: hit.file.title, count: hit.result.matches.length, locked: hit.result.matches.length - hit.unlocked });
+    hit.result.matches.forEach((match, index) => rows.push({ kind: 'item', key: `m:${hit.file.file}:${index}`, item: { kind: 'match', key: `m:${hit.file.file}:${index}`, file: hit.file, index, match, text: hit.text } }));
+  }
+  if (search.notes.length > 0) {
+    rows.push({ kind: 'group', key: 'g:notes', title: 'Notes', count: search.notes.reduce((sum, hit) => sum + hit.count, 0), locked: 0 });
+    for (const hit of search.notes) rows.push({ kind: 'item', key: `n:${hit.note.id}`, item: { kind: 'note', key: `n:${hit.note.id}`, note: hit.note, count: hit.count } });
+  }
+  return rows;
+};
+
+/** The steppable items, in list order (what Next and Previous walk). */
+export const itemsOf = (rows: readonly ListRow[]): FindItem[] => rows.flatMap((row) => (row.kind === 'item' ? [row.item] : []));
+
+/** The next or previous index, wrapping at the ends; -1 when there is nothing to step to. */
+export const stepIndex = (current: number, delta: 1 | -1, total: number): number => {
+  if (total <= 0) return -1;
+  if (current < 0 || current >= total) return delta === 1 ? 0 : total - 1;
+  return (current + delta + total) % total;
+};
+
+const lastPoint = (text: string, at: number): boolean => {
+  const code = text.charCodeAt(at);
+  return code >= 0xdc00 && code <= 0xdfff;
+};
+
+/** The first `max` characters, never half of a surrogate pair. */
+const headOf = (text: string, max: number): string => {
+  if (text.length <= max) return text;
+  const cut = lastPoint(text, max) ? max - 1 : max;
+  return `${text.slice(0, cut)}…`;
+};
+
+/** The last `max` characters, never half of a surrogate pair. */
+const tailOf = (text: string, max: number): string => {
+  if (text.length <= max) return text;
+  const from = text.length - max;
+  return `…${text.slice(lastPoint(text, from) ? from + 1 : from)}`;
+};
+
+const plainOf = (raw: string): string => stripDisplayControls(decodeText(raw, 0, raw.length)?.text ?? raw).replace(/\s+/g, ' ');
+
+/** A match with the words around it, as one line of plain text: the nearest tags end the context, references are decoded, controls removed. */
+export const contextOf = (source: string, match: FindMatch): Context => {
+  let left = source.slice(Math.max(0, match.from - CONTEXT_RAW), match.from);
+  const open = left.lastIndexOf('>');
+  if (open >= 0) left = left.slice(open + 1);
+  let right = source.slice(match.to, Math.min(source.length, match.to + CONTEXT_RAW));
+  const close = right.indexOf('<');
+  if (close >= 0) right = right.slice(0, close);
+  return { before: tailOf(plainOf(left).replace(/^\s+/, ' '), CONTEXT_SIDE), match: headOf(stripDisplayControls(match.text).replace(/\s+/g, ' '), CONTEXT_MATCH), after: headOf(plainOf(right).replace(/\s+$/, ' '), CONTEXT_SIDE) };
+};
+
+/** A note's text around its first match, the same shape. */
+export const noteContextOf = (note: NoteText, query: FindQuery): Context => {
+  const first = findInText(note.text, query.find, optionsOf(query)).matches[0];
+  if (first === undefined) return { before: '', match: '', after: headOf(plainOf(note.text), CONTEXT_SIDE * 2) };
+  return {
+    before: tailOf(plainOf(note.text.slice(0, first.from)).replace(/^\s+/, ' '), CONTEXT_SIDE),
+    match: headOf(plainOf(note.text.slice(first.from, first.to)), CONTEXT_MATCH),
+    after: headOf(plainOf(note.text.slice(first.to)).replace(/\s+$/, ' '), CONTEXT_SIDE),
+  };
+};
+
+/** What a row reads aloud: the screen, the words around the match, whether it is locked. */
+export const itemName = (item: FindItem, context: Context): string => {
+  const where = item.kind === 'match' ? item.file.title : 'Notes';
+  const line = `${context.before}${context.match}${context.after}`.trim();
+  const locked = item.kind === 'match' && item.match.locked ? '. Locked' : '';
+  const more = item.kind === 'note' && item.count > 1 ? `. ${plural(item.count, 'place')} in this note` : '';
+  return `${where}: ${line}${locked}${more}`;
+};
+
+// ---------------------------------------------------------------- totals and sentences
+
+export type Totals = {
+  /** Every place found, locked ones included. */
+  places: number;
+  /** The places Replace all would change: not locked, in screens and notes. */
+  replaceable: number;
+  locked: number;
+  /** Screens (files) with at least one place, locked or not. */
+  screens: number;
+  notePlaces: number;
+  capped: boolean;
+  unreadable: number;
+  failed: number;
+};
+
+export const totalsOf = (search: FindSearch): Totals => {
+  let places = 0;
+  let replaceable = 0;
+  let screens = 0;
+  let capped = false;
+  let unreadable = 0;
+  for (const hit of search.files) {
+    places += hit.result.matches.length;
+    replaceable += hit.unlocked;
+    if (hit.result.matches.length > 0) screens += 1;
+    capped = capped || hit.result.capped;
+    unreadable += hit.result.unreadable;
+  }
+  const notePlaces = search.notes.reduce((sum, hit) => sum + hit.count, 0);
+  return { places: places + notePlaces, replaceable: replaceable + notePlaces, locked: places - replaceable, screens, notePlaces, capped, unreadable, failed: search.failed.length };
+};
+
+/** "6 places on 3 screens" (and in notes). The count line under the fields. */
+export const countLine = (totals: Totals): string => {
+  if (totals.places === 0) return '';
+  const screenPlaces = totals.places - totals.notePlaces;
+  const parts: string[] = [];
+  if (screenPlaces > 0) parts.push(`${plural(screenPlaces, 'place')} on ${plural(Math.max(1, totals.screens), 'screen')}`);
+  if (totals.notePlaces > 0) parts.push(`${plural(totals.notePlaces, 'place')} in notes`);
+  return parts.join(', ');
+};
+
+/** The sentences under the count: locked parts that stay, places that couldn't be read, screens that couldn't be searched. */
+export const noticeLines = (totals: Totals, failedTitles: readonly string[]): string[] => {
+  const lines: string[] = [];
+  if (totals.capped) lines.push(FIND_COPY.capped);
+  if (totals.locked > 0) lines.push(`${plural(totals.locked, 'place')} in locked parts will stay as ${totals.locked === 1 ? 'it is' : 'they are'}.`);
+  if (totals.unreadable > 0) lines.push(`${plural(totals.unreadable, 'place')} couldn’t be read.`);
+  if (failedTitles.length > 0) lines.push(`${FIND_COPY.failedRead} ${failedTitles.slice(0, 4).join(', ')}${failedTitles.length > 4 ? ` and ${failedTitles.length - 4} more` : ''}.`);
+  return lines;
+};
+
+/** Replace all's label carries what it will do; it is off (with a reason) when it cannot. */
+export type ReplaceAllView = { label: string; off: string | null };
+
+export const replaceAllView = (totals: Totals, off: string | null): ReplaceAllView => ({
+  label: totals.replaceable > 0 ? `${FIND_COPY.replaceAll} (${totals.replaceable.toLocaleString('en-US')})` : FIND_COPY.replaceAll,
+  off: off ?? (totals.capped ? FIND_COPY.capped : totals.places === 0 ? 'Nothing to replace yet.' : totals.replaceable === 0 ? 'Every match is in a locked part. Unlock it in Layers to change it.' : null),
+});
+
+// ---------------------------------------------------------------- the requests
+
+/** The files and notes Replace all would write, with the count it expects. Null when nothing can be replaced. */
+export const replaceAllRequest = (search: FindSearch, query: FindQuery): ReplaceTextRequest | null => {
+  const totals = totalsOf(search);
+  if (totals.replaceable < 1 || totals.capped) return null;
+  const files = search.files.filter((hit) => hit.unlocked > 0).map((hit) => ({ file: hit.file.file, base: hit.sha }));
+  const notes = search.notes.map((hit) => hit.note.id);
+  if (notes.length > 0 && search.layoutSha !== null) files.push({ file: LAYOUT_FILE, base: search.layoutSha });
+  if (files.length > FIND_FILES_MAX || (files.length === 0 && notes.length === 0)) return null;
+  return { op: 'replace-text', files, find: query.find, replace: query.replace, matchCase: query.matchCase, wholeWord: query.wholeWord, expectCount: totals.replaceable, notes };
+};
+
+/** Replace one place: that file and its `base`, `at` the match's index in the list the page holds (locked ones counted). */
+export const replaceOneRequest = (search: FindSearch, query: FindQuery, item: FindItem): ReplaceTextRequest | null => {
+  if (item.kind !== 'match' || item.match.locked) return null;
+  const hit = search.files.find((one) => one.file.file === item.file.file);
+  if (hit === undefined || hit.result.matches[item.index] !== item.match) return null;
+  return { op: 'replace-text', files: [{ file: hit.file.file, base: hit.sha }], find: query.find, replace: query.replace, matchCase: query.matchCase, wholeWord: query.wholeWord, expectCount: 1, notes: [], at: { file: hit.file.file, index: item.index } };
+};
+
+/** Why Replace is off right now, or null: an old version, a phone, a query the service would refuse. */
+export const replaceOff = (input: { viewing: boolean; phone: boolean; problem: QueryProblem | null }): string | null => {
+  if (input.viewing) return FIND_COPY.viewing;
+  if (input.phone) return FIND_COPY.phone;
+  if (input.problem !== null && input.problem.kind !== 'idle') return input.problem.sentence;
+  return null;
+};
+
+// ---------------------------------------------------------------- refusals
+
+export type Refusal = { text: string; stale: boolean };
+
+/** The service's sentence as it is; a 409 also offers "Search again". An error with no sentence says the service did not answer. */
+export const refusalOf = (error: { code: string; message: string; status: number | null }): Refusal => {
+  if (error.status === null || error.code === 'REQUEST_FAILED') return { text: FIND_COPY.serviceDown, stale: false };
+  const text = error.message.length > 0 ? error.message : FIND_COPY.stale;
+  return { text, stale: error.status === 409 || /Search again/i.test(text) };
+};
+
+/** Past this many places the search list is a bounded window; the number is the service's own cap. */
+export const LIST_CAP = FIND_MATCHES_MAX;
