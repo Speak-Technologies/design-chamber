@@ -927,8 +927,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await checkSoon(() => p.guest('return doc.querySelectorAll(".dc-wb-tab-wrap").length === 3'), `${tag}: a third page`);
       await p.guest('const i = doc.querySelector(".dc-wb-tab-edit input"); if (i) i.blur(); return true');
       await sleep(300);
-      const strip = await p.guest('const t = doc.querySelector(".dc-wb-tabs"); const sel = t.querySelector("[data-selected=\\"true\\"]").getBoundingClientRect(); const box = t.getBoundingClientRect(); return { scrolls: t.scrollWidth > t.clientWidth, start: t.dataset.moreStart, end: t.dataset.moreEnd, mask: getComputedStyle(t).maskImage, inView: sel.left >= box.left - 1 && sel.right <= box.right + 1, clear: (t.dataset.moreStart !== "true" || sel.left >= box.left + 23) && (t.dataset.moreEnd !== "true" || sel.right <= box.right - 23) }');
-      check(strip.inView && strip.clear, `${tag}: the page on show is in view, clear of the edge fades`);
+      const strip = await p.guest('const t = doc.querySelector(".dc-wb-tabs"); const sel = t.querySelector("[data-selected=\\"true\\"]").getBoundingClientRect(); const box = t.getBoundingClientRect(); return { scrolls: t.scrollWidth > t.clientWidth, start: t.dataset.moreStart, end: t.dataset.moreEnd, mask: getComputedStyle(t).maskImage, inView: sel.left >= box.left - 1 && sel.right <= box.right + 1, clear: sel.width + 46 > box.width || ((t.dataset.moreStart !== "true" || sel.left >= box.left + 23) && (t.dataset.moreEnd !== "true" || sel.right <= box.right - 23)) }');
+      check(strip.inView && strip.clear, `${tag}: the page on show is in view, clear of the edge fades (or whole in view when the strip is too narrow for both fades, as at 320 px beside the Pages button)`);
       check(!strip.scrolls || ((strip.start === 'true' || strip.end === 'true') && strip.mask.includes('gradient')), `${tag}: a tab cut by an edge fades there (${JSON.stringify(strip)})`);
       await p.shot(`${tag}-01-three-pages`);
       await p.guest('const t = doc.querySelector(".dc-wb-tabs"); t.scrollLeft = 0; return true');

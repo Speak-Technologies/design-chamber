@@ -164,8 +164,14 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
     if (current && tablist.clientWidth > 0) {
       const left = current.offsetLeft;
       const right = left + current.offsetWidth;
+      if (current.offsetWidth + EDGE_FADE_PX * 2 > tablist.clientWidth) {
+        // Too narrow to clear both fades (a rail with the Pages button and the history group beside the strip): the open tab
+        // is kept whole in view, and a fade may lie over its edge.
+        if (left < tablist.scrollLeft) tablist.scrollLeft = left;
+        else if (right > tablist.scrollLeft + tablist.clientWidth) tablist.scrollLeft = right - tablist.clientWidth;
+      }
       // Clear of the edge fades too (unless it is the first or the last thing in the strip, where no fade is drawn).
-      if (left - EDGE_FADE_PX < tablist.scrollLeft) tablist.scrollLeft = Math.max(0, left - EDGE_FADE_PX);
+      else if (left - EDGE_FADE_PX < tablist.scrollLeft) tablist.scrollLeft = Math.max(0, left - EDGE_FADE_PX);
       else if (right + EDGE_FADE_PX > tablist.scrollLeft + tablist.clientWidth) tablist.scrollLeft = right + EDGE_FADE_PX - tablist.clientWidth;
     }
     markEdges();

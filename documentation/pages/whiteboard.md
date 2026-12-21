@@ -571,6 +571,59 @@ in its own file (`arrange.ts`, `minimap.ts`, `find-bar.ts`, `link-editor.ts`, `p
   3,000-item board stays inside the frame budget (p95 16.8 ms at CPU x4).
 - In forced colours the map keeps its border and the frame its outline.
 
+### Find and replace
+
+- **Ctrl/Cmd+F** opens a bar over the top of the board with the cursor in it (a selected word is filled in); **Ctrl/Cmd+H**
+  opens it with Replace. It sits under the page strip and undo, so it covers neither. The first match, in reading
+  order, is selected and shown at once; **Enter** and **Shift+Enter** (or the arrow buttons) step, wrapping at both ends,
+  and the camera moves smoothly to each one (it jumps under reduced motion). The count reads "3 of 12" and a screen
+  reader hears "Match 3 of 12 on page Launch plan".
+- **Match case** and **Whole word** are toggles; "this page" or "all pages" is a pair of buttons. A match on another
+  page switches to that page. The count stops at "500+" and says "More matches than shown. Narrow the search."
+  With nothing on this page it says "No matches on this page." and offers **Search all pages**; with nothing at all,
+  "No matches."
+- **Replace** changes the current match and moves on; **Replace all** changes every match on the page(s) in one Undo step.
+  Locked items, `@` page chips and text that would grow too long are skipped and counted in plain words.
+- **Esc** closes the bar, gives the keys back to the board and leaves the match selected. The search runs a moment after
+  the last key, and the highlight is drawn on the board's own canvas, so a 3,000-item board keeps its frame rate (frame
+  interval p95 16.8 ms stepping and panning at CPU x4, the same as with the bar closed).
+- Steps: find an item and jump to it: Ctrl+F, type the word: **2** (the first match is already selected and in view);
+  the next match: **1** more (Enter); close: Esc.
+
+### Links
+
+- Select an item and press **Link** in its toolbar. The box has a field and a list of the board's pages and items; type to
+  filter, or paste a web address (http or https only). Picking a row (a click, or Enter) saves the link at once, as one
+  Undo step; **Remove link** takes it off. A locked item says "Unlock it to add a link."
+- A linked item shows a small **chip** at its top right corner, named for where it goes ("Pricing note", "Roadmap",
+  "example.com"). A click on the chip goes there: an item on this page is selected and shown, an item or page on another
+  page switches to it (a hidden section is shown first), a web address asks first ("Open this link in your browser?") and then
+  opens in the browser. **Alt+Enter** follows the selected item's link and **Alt+Ctrl/Cmd+L** copies a link to it.
+- A link whose target was deleted shows "Link target was removed" with **Remove link** and **Copy link**.
+- Chips show from 35% zoom up, at most 60 at a time, only for items in view, and they move with the board as one layer
+  (60 chips on a 3,000-item board: frame interval p95 16.8 ms panning and zooming at CPU x4).
+- Steps: link two items: select the item, Link, click the target: **3**. Open a link: click the chip: **1**.
+
+### Nested board pages
+
+- A **Pages** button sits beside the page strip (the icon alone under 440 px, the word at 480 px and wider, the page's name
+  on the phone, where it replaces the strip). It opens a tree of the board's pages, up to three levels, each row with its
+  item count. A click opens the page; the breadcrumb ("Plan / Q1 / January") shows where you are and every part but
+  the last jumps. Under 440 px it hangs under the top row.
+- In the tree: arrows move, Left and Right fold and unfold, **Alt+Up/Down** reorder, **Alt+Left** takes a page out one
+  level, **Alt+Right** puts it inside the page above, **F2** renames, **Shift+F10** or the row's ⋯ opens its menu (Move
+  into, Make top level, Add page inside, Delete page). Dragging does the same with a line showing where the page lands
+  and the target lit when it goes inside; **Escape** cancels the drag. A move past three levels, or into a page's own
+  page, is refused in a sentence and changes nothing. On a touch screen only the grip drags.
+- **Move to page** is a button in the toolbar of any selection: it lists the other pages (indented) and moves the
+  selected items, a section with what it holds and the connectors between moved things. Locked items stay and are
+  counted ("2 items moved. 1 locked item stayed."). One Undo step.
+- **Delete page** asks first, naming the page, its item count and the pages inside it ("Delete "Plan" and its 4 items? The
+  2 pages inside it move to the top level. You can undo this."), and is one Undo step; the last page can't be deleted.
+- Not available: copied-link text for an item on another board, and duplicating a page. There is no screen for either.
+- Steps: move an item to another page: select it, Move to page, pick the page: **3**. Delete a page: Pages, the row's
+  ⋯, Delete page, Delete: **4**.
+
 ## States
 
 
