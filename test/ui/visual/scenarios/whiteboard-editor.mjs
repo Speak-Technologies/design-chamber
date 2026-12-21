@@ -1217,6 +1217,31 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await checkSoon(() => p.guest('const e = [...doc.querySelectorAll("[role=dialog] .dc-form-error")].pop(); return !!e && !e.hidden && e.textContent.trim() !== "" && [...doc.querySelectorAll("[role=dialog] textarea")].pop()?.value === "A retro board"'), `${tag}: a refusal shows in the dialog and keeps the brief`);
       await p.shot(`${tag}-04-refused`);
       await p.close();
+      // The New dialog's Type at narrow widths: every type is there by its full name, nothing cut. Tabs where they fit,
+      // else a select (the dialog's other choices are selects too).
+      for (const width of [320, 360, 390]) {
+        const ntag = `rail-${width}-${theme}-wb-editor-new-type`;
+        const r = await open('panel', width, 780, theme, ntag);
+        await r.guest('[...doc.querySelectorAll("button")].find((n) => n.textContent.trim() === "New").click(); return true');
+        await r.waitFor('return [...doc.querySelectorAll("[role=menuitem]")].some((n) => /whiteboard/i.test(n.textContent))', 'the New menu');
+        await r.guest('[...doc.querySelectorAll("[role=menuitem]")].find((n) => /whiteboard/i.test(n.textContent)).click(); return true');
+        await r.waitFor('return !!doc.querySelector("[role=dialog]")', 'the New dialog');
+        await sleep(400);
+        const type = await r.guest(`const d = [...doc.querySelectorAll("[role=dialog]")].pop(); const shown = (el) => !!el && el.getClientRects().length > 0; const list = d.querySelector("[role=tablist]"); const select = d.querySelector(".dc-new-type-select"); return { tabs: shown(list), fits: shown(list) ? list.scrollWidth <= list.clientWidth + 1 : null, cut: shown(list) ? [...list.querySelectorAll("[role=tab]")].filter((t) => t.scrollWidth > t.clientWidth + 1 || t.getBoundingClientRect().right > list.getBoundingClientRect().right + 1).map((t) => t.textContent.trim()) : [], select: shown(select), value: select?.querySelector(".oc-sdk-trigger-value")?.textContent?.trim() ?? null }`);
+        check(type.tabs ? type.fits && type.cut.length === 0 : type.select && type.value === 'Whiteboard', `${ntag}: Type shows every type whole (${JSON.stringify(type)})`);
+        if (type.select) {
+          await r.guest('const d = [...doc.querySelectorAll("[role=dialog]")].pop(); d.querySelector(".dc-new-type-select button").click(); return true');
+          await sleep(300);
+          const names = await r.guest('return [...doc.querySelectorAll("[role=listbox] [role=option]")].map((o) => o.textContent.trim())');
+          check(['Canvas', 'Page', 'Whiteboard', 'Something else'].every((name) => names.some((n) => n.startsWith(name))), `${ntag}: the select offers each type by its full name (${names.join(', ')})`);
+          await r.guest('[...doc.querySelectorAll("[role=listbox] [role=option]")].find((o) => o.textContent.trim().startsWith("Canvas")).click(); return true');
+          await sleep(300);
+          const after = await r.guest('const d = [...doc.querySelectorAll("[role=dialog]")].pop(); return { title: d.querySelector(".dc-sheet-title, h2")?.textContent?.trim() ?? "", start: [...d.querySelectorAll("button")].some((b) => b.textContent.trim() === "Start canvas") }');
+          check(after.title === 'New design' && after.start, `${ntag}: picking Canvas there makes it a canvas (${JSON.stringify(after)})`);
+        }
+        await r.shot(`${ntag}-01-dialog`);
+        await r.close();
+      }
       for (const width of [320, 480]) {
         const rtag = `rail-${width}-${theme}-wb-editor-library`;
         const r = await open('panel', width, 780, theme, rtag);

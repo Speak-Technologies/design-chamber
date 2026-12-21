@@ -374,3 +374,10 @@
     transform: none;
   }
 }
+
+/* ---- the New dialog's Type: tabs where they fit, else a select (new-dialog.ts `fitKind`) ---- */
+.dc-field > [role='tablist'][hidden],
+.dc-field > .oc-sdk-field-label[hidden],
+.dc-new-type-select[hidden] {
+  display: none;
+}

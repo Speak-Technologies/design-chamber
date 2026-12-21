@@ -81,6 +81,7 @@ export const openNewDialog = (hostEl: HTMLElement, options: NewDialogOptions): v
     variant: 'dialog',
     subtitle: 'Your chat agent writes the files; they appear here as it works.',
     onClose: () => {
+      typeFit.disconnect();
       unsubscribe();
       unsubscribeSystems();
       picker.dispose();
@@ -96,25 +97,45 @@ export const openNewDialog = (hostEl: HTMLElement, options: NewDialogOptions): v
   let systemSend: string | undefined;
   let destination: Destination = 'new-chat';
 
-  const kindHost = h('div', { class: 'dc-field' }, h('span', { class: 'oc-sdk-field-label' }, 'Type'));
-  const kindTabs = mountTabs(kindHost, {
-    items: kinds.map(({ id, label }) => ({ id, label })),
-    activeId: kind,
-    trackBackground: true,
-    onChange: (id) => {
-      kind = kinds.find((entry) => entry.id === id)?.id ?? 'canvas';
-      sheet.setTitle(newDialogTitle(kind));
-      kindTabs.update({ activeId: kind });
-      kindNote.textContent = kindHint(kind);
-      // The brief is kept across a switch; only its words around it change.
-      // The kit's update writes `value` back into the field, so the brief always goes with it.
-      briefField.update({ value: brief, label: briefLabel(kind), placeholder: briefPlaceholder(kind), helper: briefHelper(kind), error: undefined });
-      submit.set({ label: startLabel(kind) });
-      paintMode();
-    },
-  });
+  const kindLabel = h('span', { class: 'oc-sdk-field-label' }, 'Type');
+  const kindHost = h('div', { class: 'dc-field' }, kindLabel);
+  const pickKind = (id: string): void => {
+    kind = kinds.find((entry) => entry.id === id)?.id ?? 'canvas';
+    sheet.setTitle(newDialogTitle(kind));
+    kindTabs.update({ activeId: kind });
+    kindSelect.update({ value: kind });
+    kindNote.textContent = kindHint(kind);
+    // The brief is kept across a switch; only its words around it change.
+    // The kit's update writes `value` back into the field, so the brief always goes with it.
+    briefField.update({ value: brief, label: briefLabel(kind), placeholder: briefPlaceholder(kind), helper: briefHelper(kind), error: undefined });
+    submit.set({ label: startLabel(kind) });
+    paintMode();
+  };
+  const kindTabs = mountTabs(kindHost, { items: kinds.map(({ id, label }) => ({ id, label })), activeId: kind, trackBackground: true, onChange: pickKind });
+  // Where the tabs don't fit (the rail at 320 to 360 px), the same choice as a select, every type by its full name.
+  const kindSelectHost = h('div', { class: 'dc-new-type-select', hidden: true });
+  const kindSelect = mountSelect(kindSelectHost, { label: 'Type', value: kind, options: kinds.map(({ id, label }) => ({ id, label })), onChange: pickKind });
   const kindNote = h('p', { class: 'oc-sdk-field-note' }, kindHint(kind));
-  kindHost.append(kindNote);
+  kindHost.append(kindSelectHost, kindNote);
+  const kindTrack = kindHost.querySelector<HTMLElement>('[role="tablist"]');
+  /** Tabs while every one shows whole, else the select; measured again whenever the field's width changes. */
+  const fitKind = (): void => {
+    if (kindTrack === null || kindHost.clientWidth === 0) return;
+    kindTrack.hidden = false;
+    kindLabel.hidden = false;
+    kindSelectHost.hidden = true;
+    const narrow = kindTrack.scrollWidth > kindTrack.clientWidth + 1;
+    kindTrack.hidden = narrow;
+    kindLabel.hidden = narrow;
+    kindSelectHost.hidden = !narrow;
+  };
+  let fitWidth = -1;
+  const typeFit = new ResizeObserver(() => {
+    if (kindHost.clientWidth === fitWidth) return;
+    fitWidth = kindHost.clientWidth;
+    fitKind();
+  });
+  typeFit.observe(kindHost);
 
   const briefHost = h('div');
   const briefField = mountTextField(briefHost, {
