@@ -11,7 +11,7 @@ and the service answers its routes (`src/service/routes/data.ts`, `src/service/d
 hidden (`shipped: false`): the library shows a data folder as a card from a newer Design Chamber, the service answers
 a data page's routes with 409 and `POST /artifacts` won't make one, until the main agent switches the type on in the
 last commit of the data slice. The visual harness turns it on with `?ship=data` and answers the same routes from its
-fake (`test/ui/visual/fake-data.ts`). See "Wired and fake" below.
+fake (`test/ui/visual/fake-data.ts`). Live sources (web and agent) are Phase 5, not Phase 4 (owner, 2026-12-21). See "Wired and fake" below.
 
 ## What the user sees
 

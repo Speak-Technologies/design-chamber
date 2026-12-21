@@ -30,7 +30,7 @@ export const NOT_LAID_OUT = "The agent hasn't laid out this page yet.";
 export const DATA_JSON_LINK = "data.json is a link, so Design Chamber won't open it here. Ask the agent to make it a plain file.";
 export const DATA_JSON_UNREADABLE = "data.json can't be read right now. Try again in a moment.";
 
-/** A source kind this build does not ship yet (AD-D1: web joins with WP-D4, agent with WP-D5). */
+/** A source kind this build does not ship yet (AD-D1: web joins with WP-D4, agent with WP-D5, both Phase 5). */
 export const kindLaterSentence = (kind: SourceKind): string =>
   kind === 'web' ? 'Sources from a web address come in a later version of Design Chamber.' : 'Sources through the agent come in a later version of Design Chamber.';
 
@@ -258,7 +258,7 @@ export const datasetViews = async (page: PageFiles, datasets: readonly PageDatas
             ? { name: fileName, encoding: source.read?.encoding !== undefined ? ENCODING_LABEL[source.read.encoding] : 'Found when read', delimiter: source.read?.delimiter ?? null, sheet: source.sheet ?? null }
             : null,
       },
-      // No source needs an approval in this build (web and agent sources are PR 8's).
+      // No source needs an approval in this build (web and agent sources are Phase 5's).
       approval: 'none',
       certifiedIn: null,
       verified: null,

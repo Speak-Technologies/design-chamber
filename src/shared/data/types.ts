@@ -68,7 +68,7 @@ export type Source =
 export type SourceKind = Source['kind'];
 
 /**
- * The source kinds this build ships. `web` joins with WP-D4 and `agent` with WP-D5; until then the guide's
+ * The source kinds this build ships. `web` joins with WP-D4 and `agent` with WP-D5 (both Phase 5, moved from Phase 4 on 2026-12-21); until then the guide's
  * `[data-web]` and `[data-agent]` lines of `rules/reference/data.md` are filtered out (§12.1).
  */
 export const DATA_SOURCE_KINDS_SHIPPED: readonly SourceKind[] = Object.freeze(['file', 'saved', 'calc']);

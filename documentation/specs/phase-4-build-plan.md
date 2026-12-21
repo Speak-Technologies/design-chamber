@@ -8,7 +8,7 @@ technical, agent playbook, Claude-native notes, the three requirement specs and 
 Short names used below: **LIB** = `phase-4-library-and-canvas-technical.md`, **DATA** = `phase-4-data-technical.md`,
 **WB** = `phase-4-whiteboard-technical.md`, **PB** = `phase-4-agent-playbook.md`.
 
-Contents: Part 1 review (what was confirmed, 27 contradictions resolved) · Part 2 build plan (8 PRs) · Part 3 top 10
+Contents: Part 1 review (what was confirmed, 27 contradictions resolved) · Part 2 build plan (7 PRs; live data moved to Phase 5 on 2026-12-21) · Part 3 top 10
 risks and open questions.
 
 ---
@@ -37,7 +37,7 @@ risks and open questions.
 | Skill build | `src/shared/agent/skill-doc.ts` (`BUNDLED_SKILL_TEXT_MAX` 20,000, `SKILL_REFERENCE_DOC_MAX` 12,000, `SKILL_REFERENCE_TOTAL_MAX` 40,000, three docs), `scripts/build-skill.mjs`, `scripts/build-examples.mjs`; built SKILL.md is **19,563** characters | matches PB B.3 (16 over PB's 19,547 measure; the plan still fits) |
 | Manifest | `package.json` `openchamber`: capabilities `prompt`, `sessions`; commands `design`, `page`, `design-system`; 3 blocks; no `sessionControl`; no runtime `dependencies` | matches DATA §1 |
 | `sessionControl` in the pinned SDK | `node_modules/@openchamber/sdk/GUEST_SERVICES.md:194-199`, `DOCUMENTATION.md:63`, `:106` (re-approval when a version asks for more) | matches DATA AD-D10; `contributes.sessionControl: {}` is a valid shape |
-| Host calls wrapper | `src/service/host-calls.ts` (`createHostCalls`, `setInstructions`, `setMark`) | matches; `sessions.*` are added in PR 8 |
+| Host calls wrapper | `src/service/host-calls.ts` (`createHostCalls`, `setInstructions`, `setMark`) | matches; `sessions.*` are added in Phase 5 (live data) |
 | Rules-doc line for A2 | `src/shared/agent/rules-doc.ts:235` | matches LIB §K |
 | Known issues A7 names | `documentation/known-issues.md` KI-35 `:105`, KI-36 `:114`, KI-42 `:149`, KI-43 `:158`, KI-44 `:167` | present |
 | Device model | `src/ui/model/device-model.ts:6` (`form: 'phone' \| 'tablet' \| 'desktop'`) | matches LIB A.6 |
@@ -148,12 +148,17 @@ canvas first, whiteboard release before data, PB-4b on WP-D1g's functions.
 | 5 | Canvas depth | C-3 walls, C-4 sizes, C-5a hand styling; S-E, S-F | 172 | `SCREENS_MAX` 120 |
 | 6 | Second wave | C-5b, C-6; W2, W3, W5; D2, D3, D10 | 172 | none |
 | 7 | Ways out | C-7; W6, W7, W9, W8 widgets; D6, D7, D8 | 172 | `DataCard` block |
-| 8 | Live data | D4, D5, D9 | 172 | `sessionControl`, live source kinds |
+| ~~8~~ | ~~Live data~~ | ~~D4, D5, D9~~ | n/a | Moved to Phase 5 (owner, 2026-12-21). Not part of Phase 4 |
 
-This is LIB §V.4's order with **one change**: its release 7 is split into PR 7 and PR 8. Reason: D4 and D5 are the
-only Phase 4 work with outbound network (SSRF surface) and a new host capability that makes every user approve again.
-Alone in PR 8 they get their own Fable QA and folder-install check, and everything else ships without the approval
-dialog. PR 6 has three lanes with no shared source file (canvas, whiteboard, data); if the owner wants smaller
+Phase 4 is **7 PRs** and ends at PR 7. Live data (D4, D5, D9) is no longer Phase 4: the owner moved it to Phase 5 on
+2026-12-21 ("Move the live data to phase 5 please.").
+
+This is LIB §V.4's order with **one change**: its release 7 held live data (D4, D5, D9), and the owner has since moved
+live data to Phase 5. Reason: D4 and D5 are the only work with outbound network (SSRF surface) and a new host
+capability that makes every user approve again, so Phase 4 now ships with no new outbound network beyond page capture
+and without the one-time approval dialog.
+
+PR 6 has three lanes with no shared source file (canvas, whiteboard, data); if the owner wants smaller
 reviews it splits cleanly into 6a, 6b, 6c along those lanes.
 
 ---
@@ -749,7 +754,12 @@ light and dark.
 
 ---
 
-## PR 8. Live data
+## PR 8. Live data (moved to Phase 5)
+
+> **Moved to Phase 5 on 2026-12-21; not part of Phase 4.** Owner: "Move the live data to phase 5 please." Nothing below
+> is built or scheduled in Phase 4. It is kept as the starting point for Phase 5, where live data for data pages sits
+> beside shapes, tables and pencil on the design canvas. In Phase 4 the PR 4 code treats web and agent source kinds as
+> not shipped (`DATA_SOURCE_KINDS_SHIPPED` is `['file','saved','calc']`) and routes 11 to 19 stay stubs.
 
 **Goal.** Data pages refresh from live sources: a public web address, and through the user's agent, each approved
 word for word, with Design Chamber never holding a credential.
@@ -760,7 +770,7 @@ for web addresses only; agent refreshes run in a separate "Refresh: <title>" cha
 from a changed query are held back for review; history; "Certified in <project>". **Every user approves the extension
 once more** because it gains `sessionControl`.
 
-### Interface files (T0-8, main agent, S)
+### Interface files (T0-8, main agent, S; first task of the Phase 5 live data work)
 
 | File | Edits |
 |---|---|
@@ -818,15 +828,15 @@ cancelled, held) has copy and an action · keyboard through the whole sheet; 44 
 | # | Risk or question | Severity | Recommended answer (taken unless the owner says otherwise) |
 |---|---|---|---|
 | 1 | **Hand styling writes into agent HTML and CSS** (PR 5 C-5a, PR 6 C-5b). A wrong write corrupts a design or opens injection into a frame | High | Source-decides locator, `css-safe` refusals, re-scan equality, version first, rollback; Opus high to build, Fable medium QA from round 1; C-5a ships before C-5b so the write path is proven on inline styles first |
-| 2 | **SSRF and approvals for live data** (PR 8). First outbound network from the service beyond capture | High | Reuse `judgeConnection` per hop and connect to the judged address (C3); MAC approvals with the key outside the root; alone in PR 8 with Fable QA. Needs the owner for the folder-install check that starts a chat turn |
-| 3 | **`sessionControl` re-approval** (PR 8). Users may decline the update | Med | Owner already said yes (BRIEF). Ship it last, alone, with a release note saying why. Declare `{}` only: no transcript, no answering permissions |
+| 2 | **SSRF and approvals for live data** (Phase 5, moved from PR 8 on 2026-12-21; not a Phase 4 risk). First outbound network from the service beyond capture | High | Reuse `judgeConnection` per hop and connect to the judged address (C3); MAC approvals with the key outside the root; alone in its own PR with Fable QA. Needs the owner for the folder-install check that starts a chat turn |
+| 3 | **`sessionControl` re-approval** (Phase 5, moved from PR 8 on 2026-12-21; Phase 4 ships without it). Users may decline the update | Med | Owner already said yes (BRIEF). Ship it last, alone, with a release note saying why. Declare `{}` only: no transcript, no answering permissions |
 | 4 | **Whiteboard merge loses work** (PR 3 rebase) | High | Pure `rebase` with a test per table row, version before every patch, every clash listed with Use mine, Fable QA on W1-A1, W1-B, W1-D |
 | 5 | **Old builds and new folders.** A build before Phase 4 must never touch an `artifact.json` folder; a new build must never turn `"kind": "whiteboard"` in `design.json` into a canvas | High | LIB A.1 sibling contract; byte-compare fixtures in PR 1 (`old-build.test.ts`); QA on Fable for WP-L1 |
 | 6 | **Bundle size.** `dist/panel/main.js` is 1.56 MB today and Phase 4 roughly doubles it; WB's 2 MB cap cannot hold (C11) | Med | A measured, stepped `PANEL_BUNDLE_MAX_BYTES` raised only by the main agent. If load time on the phone suffers, the follow-up is minifying the panel bundle in `scripts/build.mjs` (one line; it is unminified today), measured before and after. **Owner question:** is an unminified bundle a deliberate choice (readable stack traces)? Recommended: minify from PR 3 on, keep a source map out of the package |
 | 7 | **Performance at the caps** (40 screens per wall with 500 notes in PR 2; 3,000 board items in PR 3) | Med | Live-frame budget unchanged, culling above 400 boards, harness scenarios with numbers in each PR text (C12). If a gate fails the cap stays and culling is tuned before the PR is offered; the numbers go to the owner either way |
 | 8 | **Shared files under five parallel agents** (`styles.css`, `fake-services.ts`, `design-view.ts`, `check/engine.ts`, `routes/chat.ts`) | Med | C18, C19, C20 remove the three biggest; the rest are sequenced in each PR's table; WP0 files only through each PR's T0 |
 | 9 | **Guidance drifts from the product** (docs describe walls or live sources before they ship; SKILL.md at 19,563 of 20,000) | Med | Guidance ships with its feature (C8), type and source-kind markers, `SKILL_SELF_BUDGET` 19,000 test, drift tests per type doc. Rules author runs one at a time |
-| 10 | **Things only a folder install can prove**: `speechSynthesis` in guest frames (D6), frame clipboard for Copy as PNG (W1), pen pressure (W3), clone and hard-link behaviour per disk (W2), video codecs, a drag across an iframe edge (C-1), DataCard refresh (D7) | Med | Each has a feature-detected fallback already designed. Browser-tester runs a folder-install round on a scratch root at the end of PRs 2, 3, 6 and 7 (allowed by BRIEF); only PR 8's check costs a chat turn and waits for the owner |
+| 10 | **Things only a folder install can prove**: `speechSynthesis` in guest frames (D6), frame clipboard for Copy as PNG (W1), pen pressure (W3), clone and hard-link behaviour per disk (W2), video codecs, a drag across an iframe edge (C-1), DataCard refresh (D7) | Med | Each has a feature-detected fallback already designed. Browser-tester runs a folder-install round on a scratch root at the end of PRs 2, 3, 6 and 7 (allowed by BRIEF); no Phase 4 check costs a chat turn now that live data is in Phase 5; the live-data check (a chat turn) waits for the owner |
 
 ## Open questions for the owner (none blocks PR 1 to PR 4)
 
@@ -837,11 +847,11 @@ cancelled, held) has copy and an action · keyboard through the whole sheet; 44 
 | Q3 | Playbook Q3: a Motion type | Phase 6 candidate, not Phase 4 |
 | Q4 | Whiteboard fonts (bundled, SIL OFL): Inter, Source Serif 4, JetBrains Mono, Shantell Sans, about 1.2 MB | Take these four; licences are fetched and recorded in `THIRD-PARTY.md` in WP-W1-A before any font file is committed |
 | Q5 | Shapes, tables and pencil on the **design canvas** (LIB §0 says "later") | Not in Phase 4. The owner put them in Phase 5 (2026-12-20); the whiteboard has them, and a link card puts a board on a wall (C22) |
-| Q6 | Certified queries folder and format (DATA A10) | `<project>/.design-chamber/certified-queries/*.json` as proposed; only matters in PR 8 |
+| Q6 | Certified queries folder and format (DATA A10) | `<project>/.design-chamber/certified-queries/*.json` as proposed; only matters in Phase 5 (live data) |
 | Q7 | Minify the panel bundle (risk 6) | Yes, from PR 3 |
 | Q8 | PR 6 as one PR or three (6a canvas, 6b whiteboard, 6c data) | One PR built in three lanes; split only if the owner prefers smaller reviews |
 | Q9 | `docs/BRIEF.md` and `AGENTS.md` still say "OpenChamber >= 2.7.0" while `package.json` says `>= 2.8.0` (C25) | Fix the two lines to 2.8.0 on the owner's word (BRIEF changes only on instruction) |
-| Q10 | Go-ahead to push branches, open PRs and run the PR 8 folder-install chat turn | Gated (protocol §6); everything else proceeds without it |
+| Q10 | Go-ahead to push branches and open PRs. The one paid folder-install chat turn the owner approved earlier bundled the Something else chip, Android send and live data; live data is now Phase 5, so where that check runs is **an open question for the owner** | Gated (protocol §6); everything else proceeds without it |
 
 ## What changes in the specs after this review (for the main agent to request, not done here)
 

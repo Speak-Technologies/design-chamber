@@ -1,5 +1,10 @@
 # Feature Specification: Phase 4, Data (dashboards with live sources)
 
+> **Scope change, 2026-12-21 (owner: "Move the live data to phase 5 please.").** Live data (web and agent sources, the
+> `sessionControl` permission, certified queries, the approval sheet, Refresh and held rows) is no longer Phase 4: it
+> moves to Phase 5. Phase 4 ships Data with files, saved rows and calculated columns only, with no new outbound network
+> and no extension re-approval. The live-source design below is unchanged and is Phase 5's input.
+
 Status: requirement spec (product-specialist, 2026-12-19), on branch `feat/phase-3`, written while Phase 3 is being
 built. Roadmap item **V4 Data** (review page `/home/sam/Documents/Designs/design-chamber-review/index.html`, Phase 4
 block). Input: the owner's research notes `documentation/specs/phase-4-claude-native-notes.md` §1, and three Claude
@@ -792,6 +797,8 @@ Each slice is releasable on its own. Data waits for Phase 3 to ship.
 | D8 | Ways out: PNG, PDF, single-file snapshot, Download data | D1; Phase 3 P3-2 | S |
 | D9 | Certified in <project> | D5; Open Question answer | S |
 | D10 | XLSX import | D1; owner answer 5 | S |
+
+(D4, D5 and D9 moved to Phase 5 on 2026-12-21; Phase 4 builds D1 to D3, D6 to D8 and D10.)
 
 Order: D1, then D2 and D3 and D6 and D8 in parallel, then D4, then D5 and D7, then D9 and D10. D4 and D5 are the
 risk-surface slices: they get the strongest-model review (protocol §3) and a threat model in the technical design.

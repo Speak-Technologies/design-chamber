@@ -1487,7 +1487,7 @@ lands second adds its value), `ChangeEvent` (W-T0), `ChangeKind` (T0-D), `HandEd
 | `src/service/routes/chat.ts`, `src/shared/agent/rules-doc.ts` | WP-K → W1-B / W1-G (`/board`) and WP-D1f (`/data`), never at once → WP-D3 → WP-D5 |
 | `src/ui/main.ts`, `src/ui/types/registry.ts` | WP-L2 (registry, library) → W1-E and WP-D1e (register their `TypeView`) |
 | `src/ui/styles.css`, `src/ui/components/icons.ts` | WP-L2 → WP-C1b → W1-E and WP-D1e → later UI WPs in turn |
-| `package.json`, `scripts/build.mjs` | main agent: `/board` with the whiteboard release, `/data` with Data D1, fonts copy (W1-A), snapshot entry (D8), `blocks` (D7), `sessionControl` (D5, after Q-D1) |
+| `package.json`, `scripts/build.mjs` | main agent: `/board` with the whiteboard release, `/data` with Data D1, fonts copy (W1-A), snapshot entry (D8), `blocks` (D7), `sessionControl` (D5, Phase 5, after Q-D1) |
 | `rules/**` | the rules author only: PB-1 → W1-G and WP-D1f texts → PB-5 |
 
 ### V.3 One dependency graph
@@ -1532,7 +1532,7 @@ WP-C7; **WP-C3** before PB-3's `--wall`.
 | 4. Data | D1a to D1g, PB-4b (`shipped: true`, `/data`) | its first release has no Phase 3 dependency either; after the whiteboard because it brings the disk-staged uploads Release 5 reuses, and its own QA is longer (parsers, evaluator) |
 | 5. Canvas depth | C-3 walls, C-4 sizes, C-5a hand styling, S-E, S-F | C-3 and C-4 wait for Phase 3 WP-A2, WP-B, WP-C2; C-5a is the highest-risk hand edit and ships alone with Fable QA |
 | 6. Second wave | C-5b, C-6; Whiteboard W2, W3, W5; Data D2, D3, D10 | each builds on a shipped first release; C-5b's media needs Release 4's uploads |
-| 7. Ways out and live data | C-7 (after W3), Whiteboard W6, W7, W9, W8 (after its gate); Data D4 to D9 (Phase 3 WP-H, Q-D1), D6, D7, D8 | the parts that wait on Phase 3 exports and Present, owner answers or the embed gate |
+| 7. Ways out (live data moved to Phase 5, 2026-12-21) | C-7 (after W3), Whiteboard W6, W7, W9, W8 (after its gate); Data D6, D7, D8 (D4, D5 and D9 are Phase 5) | the parts that wait on Phase 3 exports and Present, owner answers or the embed gate |
 
 Releases 3 and 4 may swap if the Data lane finishes first; nothing else in the table depends on their order except
 C-5b, which needs D1d's uploads whichever comes first. Releases 2, 3 and 4 can be built in parallel after Release 1;

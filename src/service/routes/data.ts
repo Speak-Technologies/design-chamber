@@ -8,7 +8,7 @@
 //
 // WP-D1d builds routes 1 to 10 and 19 (read, query, trace, rows, picture, preview, add, replace, remove, undo,
 // settings). The rest answer "Not built yet." until their work package: approvals, held rows and refresh runs are
-// PR 8's (live sources), hand edits, saved rows and duplicate are WP-D3's.
+// Phase 5's (live sources), hand edits, saved rows and duplicate are WP-D3's.
 
 import type {
   DataApprovalsResponse,

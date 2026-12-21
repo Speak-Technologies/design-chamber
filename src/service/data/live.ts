@@ -1,7 +1,7 @@
 // A data page's service-owned live state, `.chamber/data/live.json` (`design-chamber/data-live@1`,
 // documentation/specs/phase-4-data-technical.md AD-D3, AD-D8). This slice uses it for the page's settings (cache age,
 // refresh on open, the one-time notice) and its history; the live sources that fill its approvals, accepted rows and
-// held rows (web addresses, sources through the agent) are PR 8's and are not built here: `DATA_SOURCE_KINDS_SHIPPED`
+// held rows (web addresses, sources through the agent) are Phase 5's and are not built here: `DATA_SOURCE_KINDS_SHIPPED`
 // holds neither, so nothing in this build writes an approval or a row.
 //
 // Every write carries `mac = HMAC-SHA256(key, "data-live@1\n" + slug + "\n" + canonical JSON of the record without
@@ -21,7 +21,7 @@ import { CHAMBER_REFUSED, ensureChamberFolder, resolvePlainTarget, writeFileAtom
 import { ensurePlainFolder, FolderRefusedError, readPlainBytes } from './files.ts';
 
 export const LIVE_SEGMENTS: readonly string[] = Object.freeze(['.chamber', 'data', 'live.json']);
-/** live.json holds settings, ≤ 50 history lines and (PR 8) one approval and one rows record per dataset: 1 MiB is ample. */
+/** live.json holds settings, ≤ 50 history lines and (Phase 5) one approval and one rows record per dataset: 1 MiB is ample. */
 export const LIVE_FILE_BYTES_MAX = 1024 * 1024;
 export const LIVE_SCHEMA_PATTERN = /^design-chamber\/data-live@([1-9][0-9]{0,5})$/;
 const MAC_PATTERN = /^[0-9a-f]{64}$/;
@@ -158,7 +158,7 @@ export const readLive = async (dir: string, slug: string, key: Uint8Array | null
   live.settings = settingsOf(own(raw, 'settings'));
   live.history = historyOf(own(raw, 'history'));
   live.noticeShown = own(raw, 'noticeShown') === true;
-  // Approvals, rows, held rows and the refresh chat are PR 8's to read; this build carries them, verified, untouched.
+  // Approvals, rows, held rows and the refresh chat are Phase 5's to read; this build carries them, verified, untouched.
   // Safe (the three casts): kept as the verified file holds them, never read by this build.
   const approvals = own(raw, 'approvals');
   if (isRec(approvals)) live.approvals = approvals as LiveRecord['approvals'];

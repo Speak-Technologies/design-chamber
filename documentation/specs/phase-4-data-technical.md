@@ -1,5 +1,10 @@
 # Phase 4 technical design: Data (data pages with live sources)
 
+> **Scope change, 2026-12-21 (owner: "Move the live data to phase 5 please.").** Live data (web and agent sources, the
+> `sessionControl` permission, certified queries, the approval sheet, Refresh and held rows) is no longer Phase 4: it
+> moves to Phase 5. Phase 4 ships Data with files, saved rows and calculated columns only, with no new outbound network
+> and no extension re-approval. Where this file says release 7, D4, D5 or D9 for live data, read Phase 5. The live-source design is unchanged and is Phase 5's input.
+
 Status: technical design (architect, 2026-12-19), branch `feat/phase-3`. Requirement spec:
 `documentation/specs/phase-4-data.md` (slices D1 to D10, decisions D1 to D9, beyond items BD-1 to BD-6). Owner
 answers: `docs/BRIEF.md`, "Owner decisions (2026-12-19, Phase 4, Phase 5 and Phase 5.5)", Data bullet: the spec's five
@@ -29,7 +34,7 @@ show marked "Not approved for refresh".
 `CheckReport.kind: 'data'` (not a `type` field); the check is a Data adapter on the generic `CheckAdapter` dispatch
 built by WP-L1 (AD-D24); large files use the shared disk-staged `POST /uploads` (AD-D22); `ChipBody.kind` is widened by
 the library T0; T0-D's route count and WP0 write order follow §V.1 and §V.2; Data's slices follow §V.3 and §V.4 (Data is
-release 4, live data release 7; §18 "Releases").
+release 4; live data was release 7 and is now Phase 5; §18 "Releases").
 
 ---
 
@@ -529,7 +534,7 @@ route).
 
 ### AD-D10 Through-the-agent sources: the refresh chat, the request and what is checked
 **Decision (Q-D1, owner: yes).** The service starts and reuses the refresh chat with `contributes.sessionControl:
-{}` (no `content`, no `answers`): least privilege for the owner's decision 3. Added with the live-source slice (WP-D5, release 7).
+{}` (no `content`, no `answers`): least privilege for the owner's decision 3. Added with the live-source slice (WP-D5, now Phase 5).
 
 **Run.**
 1. The user clicks Refresh (one source), Refresh all, or Approve with Refresh now. The guest calls
@@ -1808,7 +1813,7 @@ Parallel from the start: WP-D1a and WP-D1c. After WP-D1d: D1e, D1f, D1g, D4, D7,
 |---|---|---|---|
 | 4. Data | D1a to D1g, PB-4b (`dc look` data targets) | `shipped: true` and `/data` (main agent) | Release 1 (Phase 4 T0, L-1, PB-0 to PB-3); WP-L1, WP-L2, PB-2, PB-3. No Phase 3 dependency |
 | 6. Second wave | D2, D3, D10 | none (inside the shipped type) | Release 4 |
-| 7. Ways out and live data | D4 (`[data-web]` lines un-filtered), D5 (`sessionControl` added, `[data-agent]` lines), D6, D7 (`blocks` DataCard), D8 (snapshot entry), D9 | manifest changes per slice (main agent) | Phase 3 WP-H (D4), WP-C2 (D6), WP-A2 (D8); D5 after D4; D9 after D5 |
+| 7. Ways out (live data moved to Phase 5, 2026-12-21: D4, D5 and D9 are Phase 5 and are not in Phase 4) | D4 (`[data-web]` lines un-filtered), D5 (`sessionControl` added, `[data-agent]` lines), D6, D7 (`blocks` DataCard), D8 (snapshot entry), D9 | manifest changes per slice (main agent) | Phase 3 WP-H (D4), WP-C2 (D6), WP-A2 (D8); D5 after D4; D9 after D5 |
 
 Releases 3 (whiteboard) and 4 may swap if Data finishes first (§V.4). WP-D1d's disk-staged uploads land before the
 library's WP-C5b media, whichever release comes first. Each release has its own QA and browser round.
@@ -1841,7 +1846,7 @@ library's WP-C5b media, whichever release comes first. Each release has its own 
 
 | Risk | Severity | Mitigation |
 |---|---|---|
-| Users decline the re-approval that `sessionControl` brings | Med | added only with D5 (release 7), so earlier releases update without a dialog; the release note says why it is asked |
+| Users decline the re-approval that `sessionControl` brings | Med | added only with D5 (now Phase 5), so every Phase 4 release updates without a dialog; the release note says why it is asked |
 | SSRF bypass through a web source | High | Phase 3 policy reused per hop, checked lookup, strongest-model judge, shared test fixtures |
 | Approval forged by a file write | High | MAC with a key outside the root; honest limit documented |
 | Prompt injection through column names or titles | Med | no values in requests; flattened names in JSON; framing sentence; fresh chat |
@@ -1860,7 +1865,7 @@ library's WP-C5b media, whichever release comes first. Each release has its own 
 ## 20. Owner decisions on this design (recorded in `docs/BRIEF.md`, "Data (technical answers)")
 
 1. **Q-D1 Let the service run refresh chats: yes.** Design Chamber starts and reuses the "Refresh: <title>" chats
-   itself; `contributes.sessionControl: {}` is added with the live-source slice (WP-D5, release 7), and every
+   itself; `contributes.sessionControl: {}` is added with the live-source slice (WP-D5, now Phase 5), and every
    installed user approves the update once. AD-D10 is the design; the window-only path in AD-D23 is not built.
 2. **Q-D2 Rows written while building, before any approval: shown,** marked "Not approved for refresh" (AD-D10 ingest
    step 4). Rows that differ from an approved query are still held back (BD-1).

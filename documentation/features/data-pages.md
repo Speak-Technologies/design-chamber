@@ -259,7 +259,7 @@ its parts (`query`), say where a number comes from (`trace`), page through rows 
 A dataset's rows from a CSV, TSV or text file also carry `text`: each cell as the file wrote it ("10.00", "20/12/2026"),
 cut at 200 characters, for the file's first 20 rows, so the page's first rows show the file as written. A JSON file's
 rows and the rows behind a traced number don't carry it.
-Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until their packages.
+Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until their packages. Approvals and refresh runs (web and agent sources) are Phase 5, not Phase 4 (owner, 2026-12-21).
 
 ### Rules it keeps
 
