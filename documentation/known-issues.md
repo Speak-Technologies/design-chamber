@@ -237,7 +237,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found in the hotfix browser pass; the hotfix ships the stall message itself
 **Fix prompt:**
 > Give the stalled placeholder the same small-board rules as Loading and Paused (`.dc-ph` size rules in `src/ui/styles.css`): drop the words as the board shrinks, keep the icon centred, and keep Try again reachable (make the whole small board a button with an accessible name "Try again to load this screen"). Add a far-zoom stalled check to `test/ui/visual/scenarios/android-zoom.mjs` at phone 390 (no clipped icon, the board is a labelled button). Run `npm run build` and `node test/ui/visual/shoot.mjs '^android-zoom$' --out <scratch>`.
-### KI-72: After both sides add the same id, Use mine and a replayed draft still use the old id
+### KI-75: After both sides add the same id, Use mine and a replayed draft still use the old id
 🟣 Minor · found 2026-12-20 · `src/shared/board/rebase.ts` (`renameFor` and `sameAs` in the `add` case, `finishClashes`) · owner: backend-developer
 **What:** when the agent and the user both add an item with the same id, the user's item gets a fresh id (`n_2`) and their later ops follow it. Two things do not follow. A clash's `ours` values and Use mine ops are read from the user's own board, where the item is still `n`, so a connector the user attached to their new item is re-attached to the agent's. And when that save landed but the answer was lost, the draft is rebased again: `sameAs` only recognises the renamed item if it still equals the add, so an item the user edited afterwards is not found and is added once more as `n_3`.
 **Who:** a user drawing while an agent writes the same board · **Seen:** visible: a connector on the wrong item, or a second copy of an item
@@ -246,7 +246,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/board/rebase.ts`, (1) in `finishClashes` pass every `ours` value and Use mine op through `renameRefs` / `renameOp` with the final `renames` map, so references to a renamed add use the new id; (2) in the `add` case, let `sameAs` also accept a candidate that equals any version in `addedVersions` for that id after renaming (the user's later edits), so a landed rename is found again instead of minting `n_3`. Tests in `test/shared/board/rebase.test.ts`: both add `n`, the user sets a connector's `to` to `n` and edits `n`; assert Use mine points the connector at `n_2`, and that rebasing the same draft onto the result keeps no ops and renames nothing new. Start from `/tmp/opencode/qa-a1/p4c.mjs` case 5 if it is still there. Gates: `npm run typecheck`, `node --test test/shared/board/rebase.test.ts`.
 
-### KI-73: Stacking order can shuffle when a save with two or more order changes is replayed
+### KI-76: Stacking order can shuffle when a save with two or more order changes is replayed
 🟣 Minor · found 2026-12-20 · `src/shared/board/rebase.ts` (the `z` and `move-to-page` case) · owner: backend-developer
 **What:** a `z` op (or a `move-to-page` with an index) is kept whenever its item exists. When a save landed and the answer was lost, the draft is rebased onto a file that already holds those moves. One op replays to the same place, but two or more are each applied against the finished order, so items end up stacked differently from what the user saved.
 **Who:** a user who reorders several items, or moves several to another page, on a flaky connection · **Seen:** visible: items overlap in a different order
@@ -255,7 +255,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/board/rebase.ts`, record the order of each page in the user's own replay after every `z` and `move-to-page` op (like the table states), and drop the op as `reflected` when the page's order in `current`, limited to the items both hold, already matches the user's order at or after that op. Test in `test/shared/board/rebase.test.ts`: for each op list in `/tmp/opencode/qa-a1/p6b.mjs` (two `z` ops, two `move-to-page` ops, an add followed by `z`), rebase the draft onto `applyOps(base, ops).board` and assert the board is unchanged and no op is kept. Gates: `npm run typecheck`, `node --test test/shared/board/rebase.test.ts`.
 
-### KI-74: An item that could not be added at the item limit loses its typed text
+### KI-77: An item that could not be added at the item limit loses its typed text
 🟣 Minor · found 2026-12-20 · `src/shared/board/rebase.ts` (`keep`, the `failed` clash; the `set` case) · owner: backend-developer
 **What:** the user adds a sticky and types in it while the agent fills the board to its 3,000 items. The add can no longer apply and is listed as a failed clash, but the later `set` with the text is dropped as `gone` with no clash, and Use mine retries the add as first written: empty.
 **Who:** a user on a board at the item limit · **Seen:** visible once room is made: the note comes back empty
@@ -264,7 +264,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/board/rebase.ts` `keep`, when a failed op is an `add`, `topic-add` or `page-add`, put its id in `lostAdds` so later ops on it drop as part of that clash, and in `finishClashes` build a failed add's Use mine from the user's final state (`putItemBack`, `putTopicBack`, `putPageBack`) instead of the first op. Test in `test/shared/board/rebase.test.ts`: base with 2,999 items, theirs with 3,000, pending add `n` with empty text then `set n {text}`; assert one clash, the set dropped as `clash`, and Use mine holding an add whose item has the typed text. Gates: `npm run typecheck`, `node --test test/shared/board/rebase.test.ts`.
 
-### KI-75: Use mine on a table clash can write into the wrong cell
+### KI-78: Use mine on a table clash can write into the wrong cell
 🟣 Minor · found 2026-12-20 · `src/shared/board/rebase.ts` (the `cells` clash) · owner: backend-developer
 **What:** when the agent adds or removes a row or column, the user's pending cell edit is dropped and listed, which is right. Its Use mine holds the edit with the row and column numbers it had before, so after the agent added a row above, Use mine overwrites the cell that is at that place now, not the one the user typed in.
 **Who:** a user editing a table an agent is reshaping · **Seen:** visible: the wrong cell changes
@@ -273,7 +273,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/board/rebase.ts`, for a `cells` clash on a table whose shape changed, map each cell to its place in the current table before offering Use mine: match the row by the base row's content (the same cells as in `base`, found once in `current`), and leave out a cell whose row can't be found, saying so in the clash. Keep the op as it is when the shape is unchanged. Test in `test/shared/board/rebase.test.ts`: base `[[a,b],[c,d]]`, theirs with a new first row, pending cell `{r:1,c:1}`; assert Use mine writes `{r:2,c:1}`. Gates: `npm run typecheck`, `node --test test/shared/board/rebase.test.ts`.
 
-### KI-76: A section that grows to fit its items can cover the section below it
+### KI-79: A section that grows to fit its items can cover the section below it
 🟣 Minor · found 2026-12-20 · `src/shared/board/placement.ts` (`placeMissing`, the growth of a section without `w`/`h`) · owner: backend-developer
 **What:** a section with a position and no size grows to hold the items placed in it. The growth does not look at other positioned sections, so a section with many unplaced items grows down over a section the agent put below it.
 **Who:** a user opening a board an agent wrote with positions on the sections and none on the items · **Seen:** visible: two sections overlap
@@ -282,7 +282,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/board/placement.ts` `placeMissing`, when a positioned section has no `w`, pick the width its grid wraps at so the grown box stays clear of the nearest positioned box below it (widen before growing down, up to `PAGE_FLOW_ROW_WIDTH`); when it still can't fit, keep the growth and let the check report the overlap. Never move a positioned item. Test in `test/shared/board/placement.test.ts` from `/tmp/opencode/qa-a1/p2b.mjs`: sections at (0,0) and (0,700) without sizes, 12 stickies in the upper one; assert the two placed boxes don't overlap, in both file orders. Gates: `npm run typecheck`, `node --test test/shared/board/placement.test.ts`.
 
-### KI-77: Undo is not exact for a board key set to null
+### KI-80: Undo is not exact for a board key set to null
 🟣 Minor · found 2026-12-20 · `src/shared/board/ops.ts` (`priorProps`) · owner: backend-developer
 **What:** applying a `board-set` (or any `set`) on a key whose stored value is JSON `null`, and then its inverse, does not give back an equal board. The inverse records null as the value to restore, and setting null deletes, so undo removes the key instead of putting the null back. (The other half of this entry, a column op on an uneven table, is fixed.)
 **Who:** a user pressing Undo on a board with a null-valued unknown key · **Seen:** silent: the file differs by a key
@@ -291,7 +291,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Decide with the architect whether a stored `null` value is kept or dropped on read (`src/shared/board/parse.ts`); dropping it on read with a warning makes `priorProps` exact with no change to the ops contract. Test in `test/shared/board/ops.test.ts`: an `invertOps` round trip for `board-set` on a null-valued key. Gates: `npm run typecheck`, `node --test test/shared/board/ops.test.ts`.
 
-### KI-78: The board check's "and N more like this in the full report" promises findings that are only counted
+### KI-81: The board check's "and N more like this in the full report" promises findings that are only counted
 🟣 Minor · found 2026-12-20 · `src/shared/board/check-rules.ts` (`Findings`), `src/service/check/report-text.ts` (`boardFindingLine`, `formatBoardCheckText`) · owner: backend-developer
 **What:** past 5 findings of a code the board check keeps one entry with the count of the rest, and the text says "and N more like this in the full report". The full report holds only that count, not the findings. The header's tally also counts that entry as one warning or error, so "3 warnings" can stand for 5 shown plus 40 more.
 **Who:** the agent reading `dc check` on a busy board · **Seen:** visible: the wording and the count in the header
@@ -300,7 +300,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/check/report-text.ts` `boardFindingLine`, say "and N more like this (counted, not listed). Fix these and check again." In `formatBoardCheckText`, count a "more" entry (no `board`, `params.count`) as `params.count` findings of its severity in the header tally, and do the same in `boardJsonOutput` `counts`. Keep `countFindings` for designs unchanged. Tests in `test/cli/dc-board-check.test.ts`: a report with 5 overlaps and a more entry of 3 reads "8 warnings" and the new sentence. Gates: `npm run typecheck`, `node --test test/cli/dc-board-check.test.ts`.
 
-### KI-79: A board check cut short by the time limit says "artboards were not rendered", with no dc look hint
+### KI-82: A board check cut short by the time limit says "artboards were not rendered", with no dc look hint
 🟣 Minor · found 2026-12-20 · `src/service/check/engine.ts` (`runTypeCheck`, the `render-skipped` for `budget`/`failures`, ~484) · owner: backend-developer
 **What:** when the run's deadline or repeated failures stop the pictures, a whiteboard gets the generic "N artboards were not rendered" note. AD-26 says what a cap or the deadline leaves out is a `board-pictures-partial` note with the `dc look` command for the rest.
 **Who:** the agent checking a large board on a slow machine · **Seen:** visible: the wrong words and no next step
@@ -309,7 +309,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Give `CheckAdapter` an optional `partialNote(notDrawn: LookPart[]): CheckFindingData[]` in `src/service/artifacts/registry.ts`; in `src/service/check/engine.ts` `runTypeCheck`, when it is present, use it instead of `render-skipped` for `budget` and `failures` (keep `render-skipped` otherwise). In `src/service/whiteboard/check.ts`, answer one `board-pictures-partial` per page with the parts not drawn (field `tiles` or `sections`, ids of the sections). Test in `test/service/whiteboard/check.test.ts` with a fake budget (an inspect that aborts after the first part). Gates: `npm run typecheck`, `node --test test/service/whiteboard/check.test.ts test/service/check/type-dispatch.test.ts`.
 
-### KI-80: A picture in assets/ that is a link is reported as missing
+### KI-83: A picture in assets/ that is a link is reported as missing
 🟣 Minor · found 2026-12-20 · `src/service/whiteboard/check.ts` (`headOf`, `mediaFindings`) · owner: backend-developer
 **What:** a board picture whose `assets/` file is a symbolic link is refused (correctly: links are never followed), but the finding says "assets/x.png is missing." The file is there; the problem is that it is a link.
 **Who:** an agent that linked a picture into `assets/` instead of copying it · **Seen:** visible: a misleading sentence
@@ -318,7 +318,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/whiteboard/check.ts` `headOf`, return `'link'` when `lstat` of the target (each segment) is a symbolic link, and in `mediaFindings` report `board-media-type` with `detail: 'a link'` (or add a `field: 'link'` param to `board-media-missing` with its own RULES sentence in `src/shared/checks.ts`: "assets/x.png is a link. Copy the file into assets/ instead."). Test in `test/service/whiteboard/check.test.ts` with a symlinked `assets/x.png`. Gates: `npm run typecheck`, `node --test test/service/whiteboard/check.test.ts test/shared/checks.test.ts`.
 
-### KI-81: Media count past the limit reports the limit plus one
+### KI-84: Media count past the limit reports the limit plus one
 🟣 Minor · found 2026-12-20 · `src/service/whiteboard/check.ts` (`mediaFindings`, `seen.size >= BOARD_MEDIA_FILES_MAX + 1`) · owner: backend-developer
 **What:** the media scan stops reading new files once it has seen one more than the limit, so the `board-media-cap` finding for the number of files always says "limit + 1", whatever the real count is.
 **Who:** the agent on a board with far too many pictures · **Seen:** visible: a wrong number
@@ -327,7 +327,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/whiteboard/check.ts` `mediaFindings`, keep counting distinct `src` values past the limit without reading them (a `Set` of names, bounded by the item cap), and report that count in the `files` finding. Test in `test/service/whiteboard/check.test.ts`: `BOARD_MEDIA_FILES_MAX + 5` distinct missing images give `params.count` of `BOARD_MEDIA_FILES_MAX + 5`. Gates: `npm run typecheck`, `node --test test/service/whiteboard/check.test.ts`.
 
-### KI-82: Board check pictures are named page-<id>@part.png, not page-<id>.png as AD-26 says
+### KI-85: Board check pictures are named page-<id>@part.png, not page-<id>.png as AD-26 says
 🟣 Minor · found 2026-12-20 · `src/service/check/engine.ts` (`savePng` names `<label>@<viewport>`), `src/service/whiteboard/check.ts` (`inspect`) · owner: backend-developer
 **What:** the generic engine adds `@part` to every saved picture, so a board's pictures are `page-pg_main@part.png` and `section-pg_main-sec_a@part.png`. The spec's names have no suffix. The docs follow the code.
 **Who:** the agent and anyone reading the spec · **Seen:** visible: file names differ from the spec
@@ -336,7 +336,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/check/engine.ts`, let a type's `inspect` save a picture under its plain name (an option on `page.save`, or a `CheckAdapter.pngName(part)` hook) still matched by `PNG_PATTERN`; use it in `src/service/whiteboard/check.ts` `inspect`. Update `documentation/features/design-checks.md` and the tests in `test/service/whiteboard/check.test.ts` and `test/cli/dc-board-check.test.ts` that match `@part`. Gates: `npm run typecheck`, `node --test test/service/whiteboard/check.test.ts test/cli/dc-board-check.test.ts test/service/check/type-dispatch.test.ts`.
 
-### KI-83: `facts` in the whiteboard check is never called
+### KI-86: `facts` in the whiteboard check is never called
 🟣 Minor · found 2026-12-20 · `src/service/whiteboard/check.ts` (`facts`) · owner: backend-developer
 **What:** `createWhiteboardCheck` returns a `facts` function (board pages and item count) that nothing uses; the check text reads `board.json` again through `readBoardSource`.
 **Who:** maintainers · **Seen:** silent
@@ -345,7 +345,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Once W1-B's `src/service/whiteboard/adapter.ts` has landed, grep for `.facts(`; if nothing calls it, delete `facts` from `WhiteboardCheck` and `createWhiteboardCheck` in `src/service/whiteboard/check.ts`. Gates: `npm run typecheck`, `node --test test/service/whiteboard/check.test.ts`.
 
-### KI-84: A link swapped in between the size check and the read could put an outside file into a check picture
+### KI-87: A link swapped in between the size check and the read could put an outside file into a check picture
 🟣 Minor · found 2026-12-20 · `src/service/whiteboard/check.ts` (`readSmallFile`) · owner: backend-developer
 **What:** `readSmallFile` asks `lstat` whether the path is a plain file and then opens it by name. If the file is replaced by a symbolic link between those two steps, the open follows the link, and a file outside the board's folder could be embedded in a check picture.
 **Who:** someone with write access to the board's folder while a check runs · **Seen:** silent
@@ -354,7 +354,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/whiteboard/check.ts` `readSmallFile` (and `headOf`, which opens the same way), open with `constants.O_RDONLY | constants.O_NOFOLLOW` from `node:fs` (on Windows `O_NOFOLLOW` is undefined: use `constants.O_NOFOLLOW ?? 0`), then take the size and `isFile()` from `handle.stat()` on the open handle instead of `lstat` on the name, and read from that handle. Test in `test/service/whiteboard/check.test.ts`: a symlinked `assets/x.png` pointing outside the folder is never inlined (skip on Windows). Gates: `npm run typecheck`, `node --test test/service/whiteboard/check.test.ts`.
 
-### KI-85: A disk read or write error while a board is saved reaches the editor as a raw error, not a sentence
+### KI-88: A disk read or write error while a board is saved reaches the editor as a raw error, not a sentence
 🟣 Minor · found 2026-12-20 · `src/service/whiteboard/board-store.ts` (`writeFailure`) · owner: backend-developer
 **What:** when the write of `board.json` fails with an I/O error (`EIO`), the error is rethrown as it is. The save answers 500 with the system's own text instead of a plain sentence, where a full disk or a read-only folder already gets one.
 **Who:** anyone saving a board on a failing disk or a network folder that drops · **Seen:** a save that fails with a message nobody wrote for a person
@@ -363,7 +363,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/whiteboard/board-store.ts` `writeFailure`, map `EIO` (and any other errno it does not name: check `codeOf(error)` is a string) to an `ApiError('invalid', ...)` with a plain sentence such as "Design Chamber couldn't save the board because the disk reported an error. Check the folder and try again.", next to the existing full-disk and read-only cases. Keep non-errno errors rethrown. Test in `test/service/whiteboard/patch.test.ts` beside the existing write-failure cases: a write that fails with `EIO` answers that sentence with status 422 and leaves `board.json` byte for byte the same. Gates: `npm run typecheck`, `node --test test/service/whiteboard/patch.test.ts`, `node --test test/copy-no-em-dash.test.ts`.
 
-### KI-86: A thumbnail temp file left by a crash is never removed
+### KI-89: A thumbnail temp file left by a crash is never removed
 🟣 Minor · found 2026-12-20 · `src/service/thumbnails.ts` (`publish`, `capture`) · owner: backend-developer
 **What:** a thumbnail is saved as a temp file (`.thumb.<time>.<random>.<name>.tmp` in an item's `.chamber/`, `.thumb.<time>.png` in a design folder) and then renamed. If the service is killed between the two steps the temp file stays, and nothing sweeps it later (old work folders are swept, these files are not).
 **Who:** anyone whose OpenChamber is killed mid-capture · **Seen:** silent
@@ -372,7 +372,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/thumbnails.ts`, add a sweep beside `removeStaleWorkDirs`: before a capture, remove plain files (never a link or a folder: `lstat`) older than `STALE_WORK_MS` whose names match `/^\.thumb\.\d+\.([0-9a-f]+\.)?[\w.]+\.tmp$/` in an item's `.chamber/`, and `/^\.thumb\.\d+\.png$/` in a design folder. Call it from `captureItem` (after the `.chamber` check) and `capture`. Tests in `test/service/whiteboard/thumbnail.test.ts` (fake browser) and `test/service/render/thumbnails.test.ts`: an old temp file is gone after a capture, a fresh one and a link with a matching name are left alone. Gates: `npm run typecheck`, `node --test test/service/whiteboard/thumbnail.test.ts test/service/render/thumbnails.test.ts`.
 
-### KI-87: A change taken in from a view that is still open sits in two queues
+### KI-90: A change taken in from a view that is still open sits in two queues
 🟣 Minor · found 2026-12-20 · `src/guest/whiteboard/doc.ts` (`readDrafts`, `restoreDrafts`) · owner: backend-developer
 **What:** a view that opens takes in every draft of the board, also the draft of a view that is still open (the rail beside the page). The change is then in both views' queues. If the first view is cut off from the service, the user edits again there (removes the item, say) and that view dies, its stale draft can bring a deleted item back or add it twice on the next open.
 **Who:** someone with the rail and the page open on one board whose connection drops in one of them · **Seen:** silent
@@ -381,7 +381,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/guest/whiteboard/draft.ts` add a freshness stamp to the stored draft (`at`: `timers.now()` when written) and have an open view rewrite its own draft on a lease (every 5 seconds while it has unsaved changes, from the doc's injected `DocTimers`). In `readDrafts` (`src/guest/whiteboard/doc.ts`) take in only drafts whose stamp is older than two leases; leave fresher ones in place and read them again after one lease if this view is still open. Keep `decodeDraft` strict: a stamp that is not a finite number is no draft. Tests in `test/guest/whiteboard/undo.test.ts`: a view opening beside a live one with unsaved work takes nothing in and the change lands once; a draft older than the lease is taken in as today; dispose clears the lease timer (count timers). Gates: `npm run typecheck`, `node --test "test/guest/whiteboard/*.test.ts"`, `node --test test/copy-no-em-dash.test.ts`.
 
-### KI-88: Restoring a version of a board can show "The agent changed" for the user's own restore
+### KI-91: Restoring a version of a board can show "The agent changed" for the user's own restore
 🟣 Minor · found 2026-12-20 · `src/service/versions.ts` (`restore`, around the `target.emit(slug, 'files')` call) · owner: backend-developer
 **What:** a restore writes `board.json`, then `design.json` and removals, and only then emits its `files` event with no file list, which is how the open board knows a restore from the agent writing. The file watcher can report `board.json` in that gap, and the open board then reads the restored file as the agent's change.
 **Who:** someone who restores a version while the board is open · **Seen:** a notice "The agent changed N items" with Undo, for their own restore
@@ -390,7 +390,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/versions.ts` `restore`, emit the no-list files event (`target.emit(slug, 'files')`) once before the first write as well as after the last, so an open board has heard of the restore before the watcher can report a file. Check the other listeners first: `src/service/status-designs.ts` records `restoredAt` on that event (a second one only moves the time) and `src/guest/whiteboard/doc.ts` sets `quietNext`, which the next read clears. Tests: in `test/service/whiteboard/restore-event.test.ts` assert two `{ slug, kind: 'files' }` events around a restore and that the first comes before `board.json` changes on disk; in `test/guest/whiteboard/sync.test.ts` feed the first event, then a watcher event naming `board.json`, then the second, and assert no agent notice. Gates: `npm run typecheck`, `node --test test/service/whiteboard/restore-event.test.ts test/service/core/status-designs.test.ts "test/guest/whiteboard/*.test.ts"`.
 
-### KI-89: A new item whose save was not answered can come back as a second copy after a reload
+### KI-92: A new item whose save was not answered can come back as a second copy after a reload
 🟣 Minor · found 2026-12-20 · `src/guest/whiteboard/doc.ts` (`writeDraft`, `restoreDrafts`), `src/guest/whiteboard/draft.ts` · owner: backend-developer
 **What:** the user adds an item, the save lands but its answer is lost (or the frame dies while the save is on its way), the board is closed, and the agent or another view changes that new item before the board is opened again. The reopen cannot tell the item in the file is the user's own (ids are only the next free one, so someone else may have picked the same), so it adds the user's version beside it under a new id. If the user had removed the item before closing, the item stays.
 **Who:** someone whose frame reloads around a lost save, with the agent editing the same new item · **Seen:** two copies of one item, or a removed item still there
@@ -399,7 +399,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Keep the unanswered save in the draft and ask the service again on reopen, so its `(writer, seq)` memo answers instead of a guess. In `src/guest/whiteboard/doc.ts`, when `failSave` keeps a `flight` (no answer), and in `doSave` before `sendPatch`, store the exact request in the draft (`out: { writer, seq, base, ops }`, inline saves only; an uploaded save is left as today) through `encodeDraft` in `src/guest/whiteboard/draft.ts`; validate it in `decodeDraft` (`isWriterId`, positive integer seq, `SHA256_PATTERN`, `parseOps`). In `restoreDrafts`, before merging a draft that has `out`, send that request once exactly as stored, under the old writer id: on 200 treat those transactions as saved (drop them from the draft's queue and read the file again before merging the rest); on 409 or any refusal merge the draft as today. Never decide from ids in the file. Tests in `test/guest/whiteboard/undo.test.ts` beside "a save landed, its answer was lost": lost answer, closed, the agent moves the new item, reopen gives one item and no copy; a save that never arrived and an agent item under the same id still gives two items (the existing test must stay green); the stored request is sent at most once. Mutation: skip the resend and the first test goes red. Gates: `npm run typecheck`, `node --test "test/guest/whiteboard/*.test.ts"`, `node --test test/copy-no-em-dash.test.ts`.
 
-### KI-90: The shape text fit memo is cleared whole on a full rebuild once convex-shape texts pass about 200,000 key characters
+### KI-93: The shape text fit memo is cleared whole on a full rebuild once convex-shape texts pass about 200,000 key characters
 🟣 Minor · found 2026-12-20 · `src/shared/board/scene/build.ts` (`SHAPE_FIT_MEMO_CHARS_MAX`, the memo reset near line 339) · owner: backend-developer
 **What:** when the fits held for convex shapes would go over `SHAPE_FIT_MEMO_CHARS_MAX` (200,000 key characters) or `SHAPE_FIT_MEMO_MAX` (2,000 entries), the whole memo is cleared. A board with many shapes holding long text then fits every shape again on each full rebuild: 25 shapes of 10,000 characters took 0.2 ms to rebuild with the memo and 28 ms without it.
 **Who:** someone with a board of many shapes with very long text · **Seen:** a short stall on each full rebuild (zoom end, page switch, agent change)
@@ -408,7 +408,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/board/scene/build.ts`, where the memo for a text cache is cleared when it is full, evict the oldest entries (a `Map` keeps insertion order: delete from `memo.fits.keys()` and subtract each key's length from `memo.chars`) until the new fit fits, instead of clearing everything. An entry bigger than the whole cap is simply not remembered. Test beside the `shapeFitMemoSize` tests: 25 shapes of 10,000 characters built twice: the second build adds no fit work (count calls to the fitting function, or assert `shapeFitMemoSize(cache).entries` stays above 0 after the build that crossed the cap) and `chars` never goes above `SHAPE_FIT_MEMO_CHARS_MAX`. Mutation: go back to clearing and the test goes red. Gates: `npm run typecheck`, `node --test "test/shared/board/**/*.test.ts"`.
 
-### KI-91: Use mine runs a trial apply for every chosen clash, not only the ones that could be stuck
+### KI-94: Use mine runs a trial apply for every chosen clash, not only the ones that could be stuck
 🟣 Minor · found 2026-12-20 · `src/guest/whiteboard/doc.ts` (`useClashes`, about line 976) · owner: backend-developer
 **What:** `useClashes` applies each chosen clash to a trial board to find the ones that still do not fit (kind `failed`), but it also does that for clashes of other kinds, whose result is then only used to carry the trial board forward. With 3,000 clashes chosen at once this took 25 ms before the change and 220 ms with it.
 **Who:** someone who presses Use mine on a very long list of clashes · **Seen:** a short pause on the click
@@ -417,7 +417,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/guest/whiteboard/doc.ts` `useClashes`, run the trial apply only when the list holds a `failed` clash, and for each clash that is not `failed` skip its own trial. A later `failed` clash is judged on the board the earlier ones leave, so the trial board must still be carried forward: apply the ops of the earlier clashes in one batch (`applyWithInverse(trial, [...ops])`) only when a `failed` clash is next, not once per clash. Keep `USE_MINE_STILL_BLOCKED` and the stuck list as they are. Tests in `test/guest/whiteboard/` beside the Use mine tests: the existing stuck tests stay green; 3,000 non-failed clashes call `applyWithInverse` at most once (spy through a count of trial applies, or time it under 100 ms). Mutation: trial every clash again and the count test goes red. Gates: `npm run typecheck`, `node --test "test/guest/whiteboard/*.test.ts"`.
 
-### KI-92: The thumbnail work folder cleanup, in a swap case, removes `dc-thumb-<random>` in the link target
+### KI-95: The thumbnail work folder cleanup, in a swap case, removes `dc-thumb-<random>` in the link target
 🟣 Minor · found 2026-12-20 · `src/service/thumbnails.ts` (`captureItem` and the design capture, the `finally` that removes the work folder) · owner: backend-developer
 **What:** if `.chamber` is swapped for a link while the browser runs (only someone with write access to the design folder can do that), the final `rm` of the work folder follows the link and removes the folder named `dc-thumb-<random>` in the link target. Only a swapper could have made that folder (the name is random and the capture is the only thing that makes it), so no existing file is lost, and the tests show nothing else in the target is touched.
 **Who:** someone who deliberately swaps `.chamber` mid-capture · **Seen:** nothing a normal user would see
@@ -426,7 +426,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Before the final `rm(work, ...)` in the `finally` of `captureItem` (and the design capture), check with `lstat` that the parent of `work` is still the real `.chamber` folder (`itemChamber(dir) === 'folder'`, the check used before publishing) and skip the `rm` when it is a link, leaving the folder for `removeStaleWorkDirs` to clear on the next capture. Extend the swap test in `test/service/whiteboard/thumbnail.test.ts` ("nothing is written or read through a link"): the `dc-thumb-` folder the browser made in the link target stays, and nothing else changes. Mutation: remove the check and that assertion goes red. Gates: `npm run typecheck`, `node --test test/service/whiteboard/thumbnail.test.ts test/service/render/thumbnails-links.test.ts`.
 
-### KI-93: The agent changes the text of the item being typed in, and on close the user's text replaces it with no clash notice
+### KI-96: The agent changes the text of the item being typed in, and on close the user's text replaces it with no clash notice
 🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/text-editor/text-editor.ts` (the save on close) and `src/guest/whiteboard/doc.ts` (where clashes are found) · owner: ui-ux-developer, with a product decision first
 **What:** while the user types in a sticky, text, shape or topic, the agent rewrites that same item's text in `board.json`. The field stays open with the user's words. When it closes, the user's text is saved over the agent's, and no "The agent changed 1 item you were editing" notice with Use mine appears, because the user's edit is committed after the agent's write, not before it.
 **Who:** someone typing in an item while the agent edits the same item · **Seen:** the agent's new words for that item are gone after the field closes, without a word
@@ -435,7 +435,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Ask the owner first: when the agent changed the text of the item open in the text editor, should closing the field (a) keep the user's text and show a notice "The agent also changed this sticky note. Showing yours." with **Use the agent’s**, or (b) stay as it is. For (a): in `src/ui/whiteboard/text-editor/text-editor.ts`, record the item's text when the session opens; in `finish('commit')`, compare it with `view.item(id)`'s text now, and when they differ pass the agent's text to `deps.onClose` beside the reason. In `src/ui/whiteboard/editor/board-editor.ts` `onEditorClose`, show a notice (a new `ChromeNotice` kind in `src/ui/whiteboard/chrome/port.ts`, its sentence in `notice-model.ts`) whose action applies one `set` of the agent's text as one undo step. Tests: a view-model test of the sentence and action in `test/ui/board/chrome-models.test.ts`, and a step in the `agent` part of `test/ui/visual/scenarios/whiteboard-editor.mjs` (type in `st_pair`, the agent rewrites its text, close: the notice shows, the action puts the agent's text back, one Ctrl+Z undoes it). Mutation: skip the compare and the scenario step goes red. Gates: `npm run typecheck`, `npm run build`, `node --test --test-concurrency=1 "test/ui/**/*.test.ts" test/copy-no-em-dash.test.ts`, the scenario alone with `--out`.
 
-### KI-107: The merge's two-writer property test still fails on a few seeds past 5,000 (a page removal against a colliding add)
+### KI-110: The merge's two-writer property test still fails on a few seeds past 5,000 (a page removal against a colliding add)
 🟣 Minor · found 2026-12-21 · `src/shared/board/rebase.ts` (the page-remove and add handling in `rebaseOnto`) · owner: backend-developer
 **What:** run on more seeds than the default, the merge's seeded test still finds cases. Seeds 5,001 to 25,000: 12 cases, all one pattern, where the user removes a page (or an item) after adding something whose id the agent also picked, and the merge brings the removed thing back or loses the user's add with no clash naming it. First failing seeds: 7412 (the user's add `n_1` is gone with no clash), 12784 (the user's removed item is still there), 18987 (the user's removed page is still there). (The open board's test is green on 25,000 seeds: Undo there is compared with keys sorted, since a key Undo puts back may come back last among its object's keys with every value the same, and `commit` keeps only the ops that applied, so a skipped op is never replayed from a draft.)
 **Who:** someone adding items while the agent adds items with the same new ids, then removing a page · **Seen:** an item or page the user removed is back, or an item they added is missing, with no notice
@@ -444,7 +444,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Reproduce with `DC_TWO_WRITER_SEEDS=25000 node --test test/shared/board/two-writer.property.test.ts` (stops at the first seed, 7412; to see the next ones, skip the seeds already fixed by starting the loop from them). Trace seeds 7412, 12784 and 18987 in `src/shared/board/rebase.ts`: the user's add under an id the agent also used is probably renamed (not traced), and the later `page-remove` or `remove` is then judged against the old id (or the renamed item is on a page the agent removed), so it is dropped as "reflected" or kept without a clash. If so, carry the rename into the later ops of the same pending list before they are judged. Add the shrunk case of each seed to `test/shared/board/rebase.test.ts`. Mutation: undo the fix and the new test goes red. Gates: `npm run typecheck`, `npm run build`, `node --test --test-concurrency=1 "test/shared/board/**/*.test.ts" "test/guest/whiteboard/**/*.test.ts"`, then the merge property test at `DC_TWO_WRITER_SEEDS=25000`.
 
-### KI-108: A board's card counts can stay stale when the agent writes a file of exactly the same size right after a save
+### KI-111: A board's card counts can stay stale when the agent writes a file of exactly the same size right after a save
 🟣 Minor · found 2026-12-21 · `src/service/whiteboard/board-store.ts` (`keepFacts`, called from `patch` after `lstat`) · owner: backend-developer
 **What:** for a board too large for a summary read, a save keeps the board's facts (hash, size, modified time, counts) in `.chamber/board-facts.json`. The save writes the file, then reads its modified time with `lstat`. If the agent writes `board.json` between those two steps and the new file has exactly the same size, the facts hold the hash of our save with the modified time of the agent's file. The library card then trusts them (size and time match) and shows the counts of our save until the next read of the board.
 **Who:** someone with a very large board (over the summary read size) whose agent writes at the instant of a save · **Seen:** a library card with the wrong page and item counts
@@ -453,7 +453,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/whiteboard/board-store.ts` `patch`, take the modified time from the file handle that `replaceFileIfHashUnchanged` wrote (or read the file's hash again after the `lstat` and skip `keepFacts` when it differs from `plan.sha`) instead of an `lstat` of the name afterwards. Test in `test/service/whiteboard/patch.test.ts`: a `replaceFile` seam that writes a same-size different file after the save leaves no facts, or facts whose hash is the new file's. Mutation: put back the plain `lstat` and the test goes red. Gates: `npm run typecheck`, `node --test test/service/whiteboard/patch.test.ts`.
 
-### KI-109: Undo the agent's change on a subset of items can report no change, or put a reordered item in the wrong place
+### KI-112: Undo the agent's change on a subset of items can report no change, or put a reordered item in the wrong place
 🟣 Minor · found 2026-12-21 · `src/guest/whiteboard/doc.ts` (`undoAgentChange`), `src/guest/whiteboard/notices.ts` (`opsAbout`) · owner: backend-developer
 **What:** `undoAgentChange(noticeId, itemIds)` keeps only the inverse ops about the chosen items and applies them in order. An item the agent only reordered has its order op dropped once the earlier inverse ops have put its index back, so choosing just that item answers "nothing changed". Choosing an item whose order op is not first applies it out of context: with `[st_3, st_2, ag_1]` after the agent's change, undoing only `st_2` puts it at index 1 and gives `[st_3, st_2, ag_1]`.
 **Who:** nobody today: the notice's buttons call `undoAgentChange(noticeId)` with no subset (`notice-model.ts`, `board-editor.ts`) · **Seen:** not reachable from the screen
@@ -462,7 +462,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Decide with the owner what undoing one item of a reorder means (put it back next to its old neighbour, or not offered). Then in `src/guest/whiteboard/notices.ts` `opsAbout`, build the subset's ops from the diff of just those items (`invertDiff` with a scope, as `diffIds` does) against the board now, instead of filtering the full inverse list, and have a `z` op judged against the current order. Tests in `test/guest/whiteboard/undo.test.ts`: the two cases above (the probe boards are `[st_1, st_2, st_3, ag_1]` with the agent moving `st_3` first) give the decided result. Mutation: go back to filtering and they go red. Gates: `npm run typecheck`, `node --test "test/guest/whiteboard/*.test.ts"`.
 
-### KI-110: A view that opens before the closed view's last draft write lands can add a second copy of a new item
+### KI-113: A view that opens before the closed view's last draft write lands can add a second copy of a new item
 🟣 Minor · found 2026-12-21 · `src/guest/whiteboard/doc.ts` (`writeDraft`, `readDrafts`, `closingSave`) · owner: backend-developer
 **What:** each change queues a write of the draft to the extension's storage. When a board closes, its closing save sends every unsaved change, while draft writes may still be queued. A view that opens the board in that moment reads the older draft (some of the changes, not all). If the closing save lands, the file holds all of them, the older draft matches no leading part of it, and its changes are merged as new: an item the user added and then edited or moved comes back as a second copy under a new id (with the older words), and an item they added and then deleted comes back. The notice that follows names the agent.
 **Who:** someone who closes a board and has it open again before storage has taken the last draft write · **Seen:** a second copy of a new item, or a deleted new item back, with "the agent changed" beside it

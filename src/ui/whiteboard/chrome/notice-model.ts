@@ -246,7 +246,7 @@ const pinned = (notice: BandNotice): boolean =>
 /**
  * The notices in view, oldest first; the rest wait and `waiting` counts them. Two or more waiting "removed while you
  * were editing" notices fold into one (at the place of the newest), so they take one slot. The pinned ones stay in
- * view; the slots left go to the newest of the rest, so a new agent notice is always drawn (KI-96).
+ * view; the slots left go to the newest of the rest, so a new agent notice is always drawn (KI-99).
  */
 export const visibleNotices = (notices: readonly ChromeNotice[], max = NOTICES_VISIBLE_MAX): { shown: readonly BandNotice[]; waiting: number } => {
   const removed = notices.filter((notice): notice is Extract<ChromeNotice, { kind: 'removed-editing' }> => notice.kind === 'removed-editing');

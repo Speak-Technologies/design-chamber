@@ -635,7 +635,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await sleep(150);
       };
       const press = async (label) => {
-        // Focused first, as a keyboard press would leave it: the board gets the keyboard back after (KI-97).
+        // Focused first, as a keyboard press would leave it: the board gets the keyboard back after (KI-100).
         const ok = await q.guest(`const b = [...doc.querySelectorAll(".dc-wb-notice[data-kind^=\\"removed-editing\\"] button")].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); if (b) { b.focus(); b.click(); } return !!b`);
         await sleep(200);
         return ok;
@@ -689,7 +689,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(await focusOnBoard(), `${tag}: kept: the keyboard is back on the board after a row's Put back`);
       check(await press('Put all back'), `${tag}: kept: Put all back`);
       await checkSoon(async () => (await boardHas('WORDS_B')) && (await boardHas('WORDS_C')) && (await removedCount()) === 0, `${tag}: kept: the rest come back with their words`);
-      check(await focusOnBoard(), `${tag}: kept: the keyboard is back on the board after Put all back (KI-97)`);
+      check(await focusOnBoard(), `${tag}: kept: the keyboard is back on the board after Put all back (KI-100)`);
       check((await sentences()).some((text) => text === 'Put 2 items back with what you typed.'), `${tag}: kept: it says how many went back`);
       await closeOthers();
 
@@ -704,7 +704,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(await q.guest('return doc.querySelector(".dc-wb-notice[data-kind=\\"removed-editing\\"] .dc-wb-notice-detail")?.textContent ?? ""') === 'What you typed is kept: “WORDS_GONE1”', `${tag}: discard: the notice shows the words typed`);
       check(await press('Discard'), `${tag}: discard: Discard`);
       check((await removedCount()) === 0 && !(await boardHas('WORDS_GONE1')), `${tag}: discard: the words go`);
-      check(await focusOnBoard(), `${tag}: discard: the keyboard is back on the board (KI-97)`);
+      check(await focusOnBoard(), `${tag}: discard: the keyboard is back on the board (KI-100)`);
       for (const [id, words] of [['sh_next', 'WORDS_GONE2'], ['tx_title', 'WORDS_GONE3']]) {
         await typeIn(id, words);
         await agentWrite((f) => {
@@ -782,7 +782,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(!(await boardHas('WORDS_CAP')), `${tag}: full: nothing landed yet`);
       await q.shot(`${tag}-07-full`);
       // Leaving with words that can't go back: the board stays open once, with a sentence. Words removed after that
-      // hold the next leave too (KI-95).
+      // hold the next leave too (KI-98).
       const leave = async () => {
         await q.guest('doc.querySelector(".dc-wb-bar button").click(); return true');
         await sleep(400);
@@ -1161,7 +1161,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     // The keyboard up (the host's device.keyboard; the harness has no visualViewport of its own): while a field is open
     // the ask bar steps aside, so the board reaches the keyboard and the formatting bar docks on it. With the ask bar
     // kept (`askKept`, as before it stepped aside), the board ends above the keyboard and the bar docks on the board's
-    // foot. Either way the whole field shows above the bar, and the bar above the keyboard (KI-111).
+    // foot. Either way the whole field shows above the bar, and the bar above the keyboard (KI-114).
     // Mutations: the ask bar kept on 320 x 700: the field does not fit (the board is 144 px). The bar's height left out
     // when the board ends above the keyboard: the field's foot is under the bar (askKept).
     if (part('phone')) {

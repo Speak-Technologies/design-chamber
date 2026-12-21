@@ -4,7 +4,7 @@
 // writes at any moment, and the board closed and opened again by a new view at any moment (its closing save meets
 // the same trouble: answered, answer lost, or never arrived). For each seed:
 //   - Undo right after a change gives the board back exactly, Redo gives the change back exactly, twice over (the
-//     same values; a key Undo puts back may come back last among its item's keys, KI-107);
+//     same values; a key Undo puts back may come back last among its item's keys, KI-110);
 //   - every board the view is given parses, no notice action throws, and no save is answered other than 200 or 409;
 //   - at the end everything is saved and the view is the file;
 //   - then, with the agent quiet, what the view shows before the saves is exactly the file after them (nothing

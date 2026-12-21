@@ -205,7 +205,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   };
 
   /**
-   * The button pressed in a notice went with it: the keyboard goes back to the board, not to the page body (KI-97).
+   * The button pressed in a notice went with it: the keyboard goes back to the board, not to the page body (KI-100).
    * Never taken from somewhere else (the ask bar, an open field).
    */
   const settleFocus = (): void => {

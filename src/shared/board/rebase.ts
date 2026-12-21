@@ -278,7 +278,7 @@ const valueOf = (value: Obj | null | undefined, key: string): JsonValue | null =
 /**
  * How many leading pending transactions `theirs` already holds, exactly: `theirs` is `base` with just those applied.
  * That is the user's own save that landed while its answer was lost and the service no longer remembers it, or a
- * draft whose save landed as its view closed (KI-95). Judged from `base`, what that save changed would read as
+ * draft whose save landed as its view closed (KI-98). Judged from `base`, what that save changed would read as
  * someone else's, and the user's later change to the same thing would clash with the user's own earlier words.
  * 0 when no prefix matches, and when `theirs` is `base` (then nothing landed). The things each transaction touched are
  * compared first, which is cheap; the whole board only when they match.

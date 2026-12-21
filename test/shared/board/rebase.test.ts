@@ -492,7 +492,7 @@ describe('rebase: a fresh id for an add they took is never one already in use', 
   });
 });
 
-describe('rebase: the user\'s own save that landed unconfirmed (KI-95)', () => {
+describe('rebase: the user\'s own save that landed unconfirmed (KI-98)', () => {
   const text = (id: string, value: string): BoardOp => ({ op: 'set', id, props: { text: value } });
 
   test('a later change to the same text wins with no clash', () => {

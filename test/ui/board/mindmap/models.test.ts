@@ -388,7 +388,7 @@ describe('a map moved with the select tool', () => {
   });
 });
 
-describe('the words typed in a topic go back with its map (KI-94)', () => {
+describe('the words typed in a topic go back with its map (KI-97)', () => {
   const mapWithout = (drop: string[]): BoardItem => {
     const strip = (topic: Topic): Topic => ({ ...topic, ...(topic.children ? { children: topic.children.filter((c) => !drop.includes(c.id)).map(strip) } : {}) });
     return launchMap({ root: strip(launchRoot()) });

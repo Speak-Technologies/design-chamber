@@ -599,7 +599,7 @@ describe('a version restored, and a save whose answer was lost', () => {
     doc.dispose();
   });
 
-  test('the service forgot the lost save and the user typed on: the later text is kept, and the agent is not blamed (KI-95)', async () => {
+  test('the service forgot the lost save and the user typed on: the later text is kept, and the agent is not blamed (KI-98)', async () => {
     const rig = createRig();
     const doc = await rig.open();
     doc.apply([setText('st_1', 'Pricing v2')], 'Edit text');
@@ -1146,7 +1146,7 @@ describe('closing the board with unsaved changes', () => {
     again.dispose();
   });
 
-  test('a save whose answer was lost is sent again as it was when the board closes; the next open keeps the later words and blames nobody (KI-95)', async () => {
+  test('a save whose answer was lost is sent again as it was when the board closes; the next open keeps the later words and blames nobody (KI-98)', async () => {
     const rig = createRig();
     const doc = await rig.open();
     doc.apply([{ op: 'add', page: 'pg_1', item: { id: 'st_9', type: 'sticky', text: 'Closing words', x: 0, y: 600 } }, setText('st_1', 'Pricing v2')], 'Edit');

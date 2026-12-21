@@ -3,7 +3,7 @@
 // For each seed:
 //   - the merge never throws, is deterministic, parses, and is exactly `theirs` plus the ops it keeps;
 //   - the user's save landed and its answer was lost (any prefix of what the merge kept): merging again from the old
-//     base gives the same board and lists no clash with the user's own save (KI-95);
+//     base gives the same board and lists no clash with the user's own save (KI-98);
 //   - Use mine never throws;
 //   - nothing the user changed (each key of each item, topic and page, an add, a remove) is missing from the merge
 //     unless a clash names it, its page, its map or a topic above it.

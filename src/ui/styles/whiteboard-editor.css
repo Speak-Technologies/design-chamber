@@ -41,7 +41,7 @@
   display: none;
 }
 /* Typing in the board on a phone with the keyboard up: the ask bar steps aside until the field closes, so the board
-   has the room above the keyboard for the field and the formatting bar on its foot (KI-111). */
+   has the room above the keyboard for the field and the formatting bar on its foot (KI-114). */
 [data-dc-form='phone'][data-dc-keyboard='up'] .dc-wb-frame:has(.dc-wb-editor) > .dc-ask {
   display: none;
 }

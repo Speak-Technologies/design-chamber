@@ -295,7 +295,7 @@ test('two or more waiting notices fold into one, with Put all back, Discard all 
   assert.equal(visibleNotices(removed(1)).shown[0]?.kind, 'removed-editing');
 });
 
-test('waiting words never hide the agent notice, and a file that cannot be read is always in view (KI-96)', () => {
+test('waiting words never hide the agent notice, and a file that cannot be read is always in view (KI-99)', () => {
   const agent: ChromeNotice = { kind: 'agent-change', id: 'a', count: 2, pageId: 'p', pageTitle: 'Ideas', clashes: [], undoable: true, prunedUndo: false };
   // Mutation: keep the last three of the list as they are: the agent notice is not in view.
   const { shown, waiting } = visibleNotices([agent, ...removed(5)]);
