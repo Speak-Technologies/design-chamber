@@ -133,6 +133,9 @@ describe('the document gate', () => {
       drawn.html.replace('</style>', '@IMPORT url(x);</style>'),
       drawn.html.replace('</style>', 'p{background:\\75rl(x)}</style>'),
       drawn.html.replace('<div', '<div style="background: url(https://example.com/x)"'),
+      // The writer's own style value with an address put in: the style rule, not the repeated-name rule.
+      drawn.html.replace('style="', 'style="background: url(https://example.com/x); '),
+      drawn.html.replace('style="', 'style="@import x; '),
       drawn.html.replace('</head>', '<meta http-equiv="refresh" content="0;url=https://example.com/x"></head>'),
       drawn.html.replace('</head>', '<meta http-equiv="Content-Security-Policy" content="default-src *"></head>'),
       drawn.html.replace('</head>', '<meta name="referrer" content="unsafe-url"></head>'),

@@ -764,7 +764,10 @@ tokens. The rules for the cards, chips, states and text are the window's own, co
 **Safe to show.** The document is ours: a closed list of tags and attributes, every word from the page escaped (control
 and direction characters removed), the chart SVG from the scene's own writer, a `style` attribute only ever holding
 numbers we computed, and a content policy in the document that blocks scripts, links, fonts and every request. A page
-full of markup, quotes, `url(...)`, `@import` or 1 MB of text draws as plain words. Same input, same bytes.
+full of markup, quotes, `url(...)`, `@import` or 1 MB of text draws as plain words. Same input, same bytes. Before a
+view is pictured the check holds the document to that list (`assertTrustedDataDocument`): any other tag, an `on...`
+handler, a link or source attribute, a meta other than ours, or a `url(` or `@import` in the CSS stops that view.
+Words are never judged as markup, so a title such as "JavaScript: The Good Parts" or "a href= b" is drawn.
 
 **Without a browser.** `dataViewEstimates(plan, results)` gives, per card, what the plan expects: whether the title is
 cut, what the chart measured (cut labels, legend lines, hidden columns, a number too wide), whether a text part's words
@@ -773,16 +776,20 @@ check turns these into findings when there is no browser to measure them.
 
 **How we know the two match.** The visual scenario `data-check-parity` (`node test/ui/visual/shoot.mjs
 data-check-parity --out <folder>`) draws two sample pages in the real window and as the check's document, at 1,400
-and 400 px, light and dark. It checks the plans are the same (a fingerprint the window puts on its view and the
-document in its head), every card is at the same box, and each card's pixels match: compared by brightness, a part
-fails when any solid patch of more than 64 px differs. The window smooths text a little differently (some layers grey,
-some coloured, half-pixel cards snapped either way), which leaves scattered specks of up to about 32 px; a missing
-Stale chip is a 113 px patch. It saves both drawings and a picture of the difference for each view.
+and 400 px, light and dark, and the dark views again with the host in de-DE (the check side uses the locale the window
+reported). It checks the plans are the same (a fingerprint the window puts on its view and the document in its head),
+every card is at the same box, and each card's pixels match: compared colour by colour (red, green and blue each), a
+part fails when any solid patch of more than 64 px differs. The harness runs Chrome with coloured (LCD) text smoothing
+off, so text is smoothed the same way in both; half-pixel cards snapped either way leave specks of up to about 25 px.
+A missing Stale chip, charts 3 px shorter, another hairline colour or two series colours swapped all fail. It saves
+both drawings and a picture of the difference for each view.
 
 **What `dc check <data page>` does.** It needs no Design Chamber window and no service. It reads data.json (bounded)
 and the page's own source files through the same no-link readers the data routes use, works every view out with the
 data engine, lays it out with `planDataView` exactly as the window calls it (no filters, the window's locale, the
-machine's time zone) and draws it with `viewPlanHtml`. It never fetches, never starts a refresh, and never writes
+machine's time zone) and draws it with `viewPlanHtml`. The window's locale is the one it last reported (below); when
+it never did, or when this computer's Node has no data for it, the check writes numbers and dates in en-US and says so
+with the note `data-locale-stand-in`. It never fetches, never starts a refresh, and never writes
 data.json, live.json or a source: everything it writes is under `<page>/.chamber/` (check.json and the run folder of
 PNGs), and a `.chamber` or `.chamber/check` that is a link, a dangling link or a pipe stops the check with "This
 design's .chamber entry is not a normal folder, so Design Chamber cannot save the check there. Remove it and run the
@@ -799,9 +806,11 @@ The pictures, in this order:
 
 A view taller than one picture (1,600 device px) is cut into sections between card rows, never through a card; a row
 taller than a picture shows its top and says so (`data-part-tall`); a fifth section and steps past 12 are counted in
-`data-check-partial`. At most 21 pictures a run. `dc check <page> --screen dashboard`, `story` or `step:2` checks just
-those views; any other name exits 2 with "Those aren't views of this data page. Use dashboard, story or step:1 to
-step:6." (with the page's own step count).
+`data-check-partial`. At most 21 pictures a run. `dc check <page> --screen dashboard`, `story` or `step:2` (or
+`step-2`) checks just those views, and so does `design_check` with `screens: ["step:2"]`; a step that is not a number
+from 1 (`step:0`, `step:01`) exits 2 with "step: needs a story step number from 1 to 30, such as step:2.", a step the
+page lacks or any other name with "Those aren't views of this data page. Use dashboard, story or step:1 to step:6."
+(with the page's own step count). A canvas, a page or a whiteboard refuses `step:<n>` as it always did.
 
 **Plan equality.** Each view is planned once; its plan fingerprint goes on the part the engine draws and, with the
 scheme, on its artboard in check.json. After loading, the check reads the fingerprint the document carries (`dc-plan`
@@ -814,7 +823,8 @@ and the layout the plan estimates at 1,400 and 400 px: `data-label-cut`, `data-a
 (with how many columns are shown), `data-number-clipped`, `data-legend-crowded`, `data-text-clipped`. When the views
 are drawn, the measured layout replaces the estimate for the same view and width (titles cut in the browser, axis
 labels on top of each other or under 10 px, a table or number wider than its card). Notes: `data-theme-stand-in` for
-a scheme drawn with the stand-in theme, `data-check-partial`. A finding names its view (`screen`: `dashboard`,
+a scheme drawn with the stand-in theme, `data-locale-stand-in` for numbers and dates written in en-US instead of the
+window's locale, `data-check-partial`. A finding names its view (`screen`: `dashboard`,
 `step-<n>`), its width (`viewport`: `full`, `beside-chat`), its part (`params.part`, a part id only) and carries the
 part's title as `detail`; at most 5 of a code at one view and width, then "and N more". A title reaches a finding with
 no markup: direction controls removed and `<` `>` written as `‹` `›`. Same files, same report and same pictures.
@@ -836,7 +846,9 @@ Full report: /…/sales/.chamber/check.json
 show: its scheme and the chrome token names `VIEW_THEME_TOKEN_NAMES` lists, as text of up to 64 characters each and
 2 KiB in all (anything else is a 400). The service keeps them in view.json's `themes`, per scheme, as colours and px
 sizes only (`chromeTokensFromHost`), and every later report keeps both schemes, so the check draws in the theme the
-user last had in each.
+user last had in each. Each report also carries the window's locale (the host's, else en-US: the one the data window
+plans with), checked with `Intl.getCanonicalLocales`, up to 35 characters (anything else is a 400); view.json keeps the
+last one as `locale`, and a report without one keeps it.
 
 **Looking closer.** `dc look <data page>` takes `dashboard` (the default), `story` (each step), `step:<n>` and
 `part:<id>`, at `--width` 1400 (default), 400 or 390 (a phone, only here) and `--scheme light|dark`; other options and

@@ -196,7 +196,8 @@ Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until
   there), the number of parts and the page's problems, in quotes as data, then the last check's counts and its first
   errors and warnings (code, part id and sentence). Never a row or a value.
 - **`dc check` and `dc look` (WP-D1g, PB-4b).** The check pictures the dashboard at 1,400 and 400 px and each story
-  step, in the user's theme, with no window open, and lists what is wrong with data.json and the layout; `dc look`
+  step, in the user's theme and the window's locale (the one the window last reported; en-US with a note when there
+  is none), with no window open, and lists what is wrong with data.json and the layout; `dc look`
   shows the dashboard, the story, one step or one part at 1,400, 400 or 390 px. Both write only under `.chamber/`.
   The whole story: `features/design-checks.md`, "A data page".
 

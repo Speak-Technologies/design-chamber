@@ -25,7 +25,8 @@ const copyExample = async (tmp: TmpRoot): Promise<string> => {
   return dir;
 };
 
-const adapter = () => createDataCheckAdapter({ viewFile: null, timeZone: 'UTC' });
+// The window's locale as if it had reported en-US (a scratch run has no view.json; without it the check notes en-US).
+const adapter = () => createDataCheckAdapter({ viewFile: null, timeZone: 'UTC', locale: 'en-US' });
 
 const engineInput = (dir: string): Omit<RunTypeCheckInput, 'browserPath' | 'probeSource' | 'adapter'> => ({
   dir,
