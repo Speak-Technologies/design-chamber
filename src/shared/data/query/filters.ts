@@ -203,7 +203,8 @@ export const filterRows = async (table: DataTable, active: readonly ActiveFilter
       const col = findColumn({ id: table.id, title: table.title, columns: table.columns }, target.column);
       const column = col < 0 ? null : table.store.column(col);
       if (column === null) continue;
-      const test = testFor(one, column, timeZone);
+      // Wall times (a column with no time zone) are kept as UTC: their days are the days they say.
+      const test = testFor(one, column, table.columns[col]?.noTimeZone === true ? 'UTC' : timeZone);
       if (test !== null) any.push(test);
     }
     if (any.length > 0) tests.push(any);

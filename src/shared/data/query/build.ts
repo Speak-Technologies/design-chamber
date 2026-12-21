@@ -7,7 +7,7 @@ import { ColumnStore, type StoreValue } from '../columns.ts';
 import { bindCondition, bindMeasure, findColumn, type Cond, type Scope, type ScopeColumn, type Unit } from '../formula/bind.ts';
 import { conditionMask, evaluate, valueAt, type Frame } from '../formula/evaluate.ts';
 import { shownName } from '../formula/parse.ts';
-import { typeCell } from '../read/table-builder.ts';
+import { typeCell, type CellNote } from '../read/table-builder.ts';
 import { DEFAULT_VALUE_CONTEXT } from '../read/values.ts';
 import type { ReadTable } from '../read/types.ts';
 import type { ColumnType, Dataset, SavedRowsFile } from '../types.ts';
@@ -23,7 +23,7 @@ export const tableFromRead = (dataset: Dataset, read: ReadTable, hash: string): 
   columns: read.columns.map((column): ScopeColumn => {
     const declared = dataset.columns.find((one) => one.name.toLowerCase() === column.name.toLowerCase());
     const currency = column.currency ?? declared?.currency;
-    return { name: column.name, type: column.type, ...(column.type === 'money' && currency !== undefined ? { currency } : {}) };
+    return { name: column.name, type: column.type, ...(column.type === 'money' && currency !== undefined ? { currency } : {}), ...(column.type === 'datetime' && column.noTimeZone === true ? { noTimeZone: true } : {}) };
   }),
   store: read.store,
   rowIds: null,
@@ -34,19 +34,24 @@ export const tableFromRead = (dataset: Dataset, read: ReadTable, hash: string): 
 export const savedTable = (dataset: Dataset, file: SavedRowsFile, hash: string): DataTable => {
   const columns: ScopeColumn[] = dataset.columns.map((column) => ({ name: column.name, type: column.type, ...(column.type === 'money' && column.currency !== undefined ? { currency: column.currency } : {}) }));
   const store = new ColumnStore(columns);
+  const notes: CellNote[] = columns.map(() => ({}));
   const ids: string[] = [];
   for (const row of file.rows) {
     if (store.rowCount >= store.maxRows) break;
-    const values: StoreValue[] = columns.map((column) => {
+    const values: StoreValue[] = columns.map((column, col) => {
       const raw = Object.hasOwn(row.values, column.name) ? row.values[column.name] : undefined;
       if (raw === undefined || raw === null) return null;
-      const typed = typeCell(raw, column.type, DEFAULT_VALUE_CONTEXT, column.currency);
+      const typed = typeCell(raw, column.type, DEFAULT_VALUE_CONTEXT, column.currency, notes[col]);
       // A value that doesn't fit its type comes back as the builder's marker symbol: blank.
       return typeof typed === 'symbol' ? null : typed;
     });
     store.appendRow(values);
     ids.push(row.id);
   }
+  // A saved date and time with no offset is a wall time, like one read from a file.
+  columns.forEach((column, col) => {
+    if (column.type === 'datetime' && notes[col]?.wall === true) column.noTimeZone = true;
+  });
   return { id: dataset.id, title: dataset.title, columns, store, rowIds: ids, hash };
 };
 
@@ -89,7 +94,7 @@ export const buildCalc = async (
     specs.push(bucketed ? { col, bucket: by.bucket } : { col });
     if (seen.has(column.name.toLowerCase())) return { ok: false, message: `${name} groups by "${shownName(column.name)}" twice.` };
     seen.add(column.name.toLowerCase());
-    outColumns.push({ name: column.name, type: bucketed ? 'date' : column.type, ...(column.currency === undefined ? {} : { currency: column.currency }) });
+    outColumns.push({ name: column.name, type: bucketed ? 'date' : column.type, ...(column.currency === undefined ? {} : { currency: column.currency }), ...(!bucketed && column.noTimeZone === true ? { noTimeZone: true } : {}) });
   }
   const grouping = await groupRows(from, sel, specs, timeZone, budget);
   const frame: Frame = { table: from, sel, gid: grouping.gid, groups: grouping.count, partition: null };
@@ -101,7 +106,7 @@ export const buildCalc = async (
     if (!bound.ok) return { ok: false, message: `${name} can't be worked out: ${bound.error.message}` };
     const values = await evaluate(bound.bound.e, { frames: new Map([[from.id, frame]]), grouped: from.id, budget });
     const unit = bound.bound.unit;
-    outColumns.push({ name: measure.name, type: unitType(unit), ...(unit.currency === undefined ? {} : { currency: unit.currency }) });
+    outColumns.push({ name: measure.name, type: unitType(unit), ...(unit.currency === undefined ? {} : { currency: unit.currency }), ...(unit.kind === 'datetime' && unit.noTimeZone === true ? { noTimeZone: true } : {}) });
     measures.push({ values: Array.from({ length: grouping.count }, (_, g) => valueAt(values, g).value) });
   }
   // A group with no rows (only possible with no group by and no rows) gives no row.

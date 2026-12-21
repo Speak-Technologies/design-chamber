@@ -24,7 +24,8 @@ import { shownName, tryParseFormula, type ArithOp, type Ast, type CmpOp, type Fn
 import { zoneOffsetMs } from './zone.ts';
 
 export type UnitKind = 'number' | 'money' | 'percent' | 'date' | 'datetime';
-export type Unit = { kind: UnitKind; currency?: string };
+/** `noTimeZone`: a date and time read from a column of wall times (written as they are, in no zone). */
+export type Unit = { kind: UnitKind; currency?: string; noTimeZone?: boolean };
 
 // ---- bound trees ----
 
@@ -77,7 +78,8 @@ export type Bound = {
 
 // ---- scope ----
 
-export type ScopeColumn = { name: string; type: ColumnType; currency?: string };
+/** `noTimeZone`: a date and time column whose values came with no offset (wall times kept as UTC, AD-D4 step 6). */
+export type ScopeColumn = { name: string; type: ColumnType; currency?: string; noTimeZone?: boolean };
 export type ScopeDataset = { id: string; title: string; columns: readonly ScopeColumn[] };
 export type ScopeFormula = { id: string; expr: string };
 
@@ -108,7 +110,7 @@ const columnUnit = (column: ScopeColumn): Unit => {
     case 'date':
       return { kind: 'date' };
     case 'datetime':
-      return { kind: 'datetime' };
+      return column.noTimeZone === true ? { kind: 'datetime', noTimeZone: true } : { kind: 'datetime' };
     default:
       return NUMBER;
   }
@@ -143,7 +145,7 @@ const isoDay = (text: string): number | null => {
 
 type Bucket = { datasets: Set<string>; columns: Map<string, { ds: string; name: string }> };
 
-type RowAny = { kind: 'num'; e: RowNum; type: ColumnType | 'lit' | 'calc' } | { kind: 'text'; e: RowText } | { kind: 'str'; v: string; at: number };
+type RowAny = { kind: 'num'; e: RowNum; type: ColumnType | 'lit' | 'calc'; wall?: boolean } | { kind: 'text'; e: RowText } | { kind: 'str'; v: string; at: number };
 
 class Binder {
   private readonly scope: Scope;
@@ -232,7 +234,7 @@ class Binder {
         used.add(ds.id);
         this.note(ds.id, column.name);
         if (column.type === 'text') return { kind: 'text', e: { t: 'tcol', ds: ds.id, col, name: column.name } };
-        return { kind: 'num', e: { t: 'col', ds: ds.id, col, type: column.type, name: column.name }, type: column.type };
+        return { kind: 'num', e: { t: 'col', ds: ds.id, col, type: column.type, name: column.name }, type: column.type, ...(column.noTimeZone === true ? { wall: true } : {}) };
       }
       case 'neg': {
         const inner = this.rowNumber(ast.e, prefer, used, 'A minus sign');
@@ -324,14 +326,17 @@ class Binder {
       return day;
     }
     if (type === 'datetime') {
+      // A column of wall times (no time zone) holds them as UTC, so a date or a time in quotes is read the same way,
+      // on every computer; against instants, it is that day or time in the computer's zone.
+      const wall = value.wall === true;
       const day = isoDay(other.v);
       if (day !== null) {
         const utc = day * 86_400_000;
-        return utc - zoneOffsetMs(utc, this.scope.timeZone);
+        return wall ? utc : utc - zoneOffsetMs(utc, this.scope.timeZone);
       }
       const parsed = other.v.length <= 40 ? parseDateTime(other.v) : null;
       if (parsed === null) throw new FormulaError('Write a date and time as "2026-12-07T09:30:00Z"', other.at);
-      return parsed.offset ? parsed.ms : parsed.ms - zoneOffsetMs(parsed.ms, this.scope.timeZone);
+      return parsed.offset || wall ? parsed.ms : parsed.ms - zoneOffsetMs(parsed.ms, this.scope.timeZone);
     }
     if (type === 'yesno') {
       const flag = parseYesNo(other.v);

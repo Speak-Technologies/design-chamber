@@ -81,7 +81,7 @@ const NUMBER_FORMAT: ValueFormat = Object.freeze({ type: 'number' });
 
 export const formatOf = (unit: Unit, as?: ValueAs | null): ValueFormat => {
   const type = unit.kind === 'money' ? 'money' : unit.kind === 'percent' ? 'percent' : unit.kind === 'date' ? 'date' : unit.kind === 'datetime' ? 'datetime' : 'number';
-  return { type, ...(unit.currency === undefined ? {} : { currency: unit.currency }), ...(as == null ? {} : { as }) };
+  return { type, ...(unit.currency === undefined ? {} : { currency: unit.currency }), ...(as == null ? {} : { as }), ...(unit.kind === 'datetime' && unit.noTimeZone === true ? { noTimeZone: true } : {}) };
 };
 
 /** A group key as a chart's x value, a slice's label or a series' name. */
@@ -365,7 +365,7 @@ export class PageRun {
     const column = table.columns[col];
     const type = column?.type ?? 'text';
     const bucketed = x.bucket !== undefined && (type === 'date' || type === 'datetime');
-    const format: ValueFormat = bucketed ? { type: 'date', bucket: x.bucket } : type === 'yesno' ? { type: 'text' } : { type, ...(column?.currency === undefined ? {} : { currency: column.currency }) };
+    const format: ValueFormat = bucketed ? { type: 'date', bucket: x.bucket } : type === 'yesno' ? { type: 'text' } : { type, ...(column?.currency === undefined ? {} : { currency: column.currency }), ...(type === 'datetime' && column?.noTimeZone === true ? { noTimeZone: true } : {}) };
     return { spec: bucketed ? { col, bucket: x.bucket } : { col }, type: bucketed ? 'date' : type, format };
   }
 
@@ -749,7 +749,7 @@ export class PageRun {
       if (col < 0) throw new PartProblem({ state: 'error', message: PART_ERROR(`${shownName(table.title)} has no column called "${shownName(String(entry.column ?? ''))}"`) });
       const column = table.columns[col];
       const type = column?.type ?? 'text';
-      const format: ValueFormat = { type, ...(column?.currency === undefined ? {} : { currency: column.currency }), ...(as === null ? {} : { as }) };
+      const format: ValueFormat = { type, ...(column?.currency === undefined ? {} : { currency: column.currency }), ...(as === null ? {} : { as }), ...(type === 'datetime' && column?.noTimeZone === true ? { noTimeZone: true } : {}) };
       return { kind: 'column', col, name: unique(column?.name ?? `Column ${n + 1}`), ...(label === undefined ? {} : { label }), format, ...(scale === undefined ? {} : { scale }) };
     });
     await this.needRows([ds]);

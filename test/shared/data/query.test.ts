@@ -480,3 +480,52 @@ describe('tracing: the rows behind a number are exactly the rows', () => {
     assert.deepEqual({ raw: trace?.raw, reason: trace?.reason }, { raw: null, reason: NA_DIVIDE });
   });
 });
+
+describe('instants in a zone with daylight saving (Europe/London, clocks forward 29 March 2026)', () => {
+  const at = (iso: string): number => Date.parse(iso);
+  const stamps: [string, number][] = [
+    ['2026-03-22T23:59:00Z', 1], // Sunday 22 March, 23:59 GMT: the week of 16 March
+    ['2026-03-29T00:30:00Z', 2], // Sunday 29 March, 00:30 GMT, before the change
+    ['2026-03-29T22:30:00Z', 4], // Sunday 29 March, 23:30 BST: the same day, the week of 23 March
+    ['2026-03-29T23:30:00Z', 8], // Monday 30 March, 00:30 BST: the next day and the next week
+    ['2026-10-25T00:30:00Z', 16], // Sunday 25 October, 01:30 BST (the hour that comes twice)
+    ['2026-10-25T23:30:00Z', 32], // Sunday 25 October, 23:30 GMT: one day, 25 hours long
+  ];
+  const table = makeTable('e', [{ name: 'at', type: 'datetime' }, { name: 'n', type: 'number' }], stamps.map(([iso, n]) => [at(iso), n]), { title: 'Events' });
+  const page = (bucket: string): DataJson =>
+    def({
+      datasets: [{ id: 'e', title: 'Events', source: { kind: 'file', path: 'sources/e.csv' }, columns: [{ name: 'at', type: 'datetime' }, { name: 'n', type: 'number' }] }],
+      filters: [{ id: 'when', label: 'When', kind: 'date-range', target: [{ dataset: 'e', column: 'at' }], rule: {} }],
+      parts: [
+        { id: 'c', kind: 'bar', title: 'C', dataset: 'e', x: { column: 'at', bucket }, y: [{ measure: { expr: 'sum(n)' } }], summary: 'S.' },
+        { id: 'n', kind: 'number', title: 'N', value: { expr: 'sum(n)' } },
+      ],
+    });
+  const chart = async (bucket: string, timeZone: string): Promise<[string, number | null][]> => {
+    const data = (await runAll(runOf(page(bucket), { e: loaded(table) }, { timeZone }))).get('c')?.data as SeriesResult;
+    return data.x.values.map((x, i) => [isoOfDay(x as number), data.series[0]?.values[i] ?? null]);
+  };
+
+  test('weeks start on Monday in the zone, and the day the clocks change is one bucket', async () => {
+    assert.deepEqual(await chart('week', 'Europe/London'), [['2026-03-16', 1], ['2026-03-23', 6], ['2026-03-30', 8], ['2026-10-19', 48]]);
+    assert.deepEqual(await chart('day', 'Europe/London'), [['2026-03-22', 1], ['2026-03-29', 6], ['2026-03-30', 8], ['2026-10-25', 48]]);
+    // The same instants seen from UTC: 23:30Z on the 29th is still Sunday there.
+    assert.deepEqual(await chart('week', 'UTC'), [['2026-03-16', 1], ['2026-03-23', 14], ['2026-10-19', 48]]);
+  });
+
+  test('a date range keeps the instants that fall on those days in the zone', async () => {
+    const sum = async (timeZone: string): Promise<number | null> => {
+      const run = runOf(page('day'), { e: loaded(table) }, { timeZone, filters: { when: { from: '2026-03-30', to: '2026-03-30' } } });
+      const result = await run.runPart((run.input.definition.parts ?? [])[1] as NonNullable<DataJson['parts']>[number]);
+      return result.data?.kind === 'number' ? result.data.value : null;
+    };
+    assert.equal(await sum('Europe/London'), 8);
+    assert.equal(await sum('UTC'), null, 'no instant falls on 30 March in UTC');
+  });
+
+  test('a column of wall times ignores the zone: its days are the days it says', async () => {
+    const wall: DataTable = { ...table, columns: [{ name: 'at', type: 'datetime', noTimeZone: true }, { name: 'n', type: 'number' }] };
+    const data = (await runAll(runOf(page('week'), { e: loaded(wall) }, { timeZone: 'Pacific/Kiritimati' }))).get('c')?.data as SeriesResult;
+    assert.deepEqual(data.x.values.map((x) => isoOfDay(x as number)), ['2026-03-16', '2026-03-23', '2026-10-19']);
+  });
+});

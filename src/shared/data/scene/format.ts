@@ -9,7 +9,8 @@
 //   after it when it is a safe code, else just the number);
 // - percent values are fractions (0.12 writes 12%);
 // - dates are civil day numbers written in UTC, so a date never shifts across time zones; datetimes are epoch
-//   milliseconds written in the asked zone; a bucket writes its period ("Mar 2026", "Q1 2026", "2026");
+//   milliseconds written in the asked zone, except those of a column with no time zone (`noTimeZone`), which are
+//   wall times written as they are; a bucket writes its period ("Mar 2026", "Q1 2026", "2026");
 // - `compact` (axis ticks, tight cards) writes 1.2K, 3.4M.
 
 import type { RowValue } from '../types.ts';
@@ -136,9 +137,10 @@ export const writeDay = (day: number, opts: FormatOptions, bucket?: ValueFormat[
   return dateFormat(opts.locale, { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' }).format(date);
 };
 
-const writeInstant = (ms: number, opts: FormatOptions): string => {
+/** `wall`: a time written with no zone is kept as UTC and written as it is, on every computer (AD-D4 step 6). */
+const writeInstant = (ms: number, opts: FormatOptions, wall: boolean): string => {
   if (!Number.isFinite(ms) || Math.abs(ms) > DAY_LIMIT * DAY_MS) return NA;
-  return dateFormat(opts.locale, { timeZone: safeTimeZone(opts.timeZone), year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
+  return dateFormat(opts.locale, { timeZone: wall ? 'UTC' : safeTimeZone(opts.timeZone), year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
 };
 
 /**
@@ -162,7 +164,7 @@ export const formatValue = (value: RowValue | undefined, format: ValueFormat, op
     case 'datetime': {
       const n = toNumber(value);
       if (n === null) return NA;
-      return format.bucket !== undefined ? writeDay(Math.floor(n / DAY_MS), opts, format.bucket) : writeInstant(n, opts);
+      return format.bucket !== undefined ? writeDay(Math.floor(n / DAY_MS), opts, format.bucket) : writeInstant(n, opts, format.noTimeZone === true);
     }
     default: {
       const n = toNumber(value);

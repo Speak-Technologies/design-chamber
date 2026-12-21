@@ -107,7 +107,15 @@ export type Scene = {
  * a formula's `format` (`compact` writes 1.2K). Percent values are fractions (0.12 is 12%). Dates are civil day
  * numbers (days since 1970-01-01), datetimes epoch milliseconds, yes/no 1 or 0 (or a boolean).
  */
-export type ValueFormat = { type: ColumnType; currency?: string; unit?: string; as?: 'number' | 'money' | 'percent' | 'compact'; bucket?: Bucket };
+export type ValueFormat = {
+  type: ColumnType;
+  currency?: string;
+  unit?: string;
+  as?: 'number' | 'money' | 'percent' | 'compact';
+  bucket?: Bucket;
+  /** A date and time from a column of wall times (no offset in the file): written as it is, never moved to a zone. */
+  noTimeZone?: boolean;
+};
 
 type InputBase = { part: DataId; title: string; summary?: string | null };
 

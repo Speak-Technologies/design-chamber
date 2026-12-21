@@ -47,13 +47,21 @@ type Plan = {
   header: boolean;
   headerSure: boolean;
   columns: ReadColumn[];
+  /** One per column. */
+  notes: CellNote[];
   duplicateNames: string[];
 };
 
 const isBlank = (cell: Cell): boolean => cell === null || (typeof cell === 'string' && cell.trim() === '');
 
+/**
+ * What typing a column's cells needs to know and what it finds out: `inferred` says the type was read off the file's
+ * own text (not given by the agent or the user), `wall` is set once a date and time came with no offset.
+ */
+export type CellNote = { inferred?: boolean; wall?: boolean };
+
 /** One cell as its column's type: a store value, BAD for a value that doesn't fit, null for a blank. */
-export const typeCell = (cell: Cell, type: ColumnType, context: ValueContext, currency?: string): StoreValue | typeof BAD => {
+export const typeCell = (cell: Cell, type: ColumnType, context: ValueContext, currency?: string, note?: CellNote): StoreValue | typeof BAD => {
   if (cell === OVERLONG) return BAD;
   if (isBlank(cell)) return null;
   if (type === 'text') {
@@ -77,6 +85,9 @@ export const typeCell = (cell: Cell, type: ColumnType, context: ValueContext, cu
       // A plain number in a percent column is already the fraction (0.12 shows as 12%); `12%` is read as 0.12.
       if (typeof cell === 'number') return Number.isFinite(cell) ? cell : BAD;
       if (typeof cell !== 'string') return BAD;
+      // A column that is a percent only because most of its text says `%`: a bare `5` among `12%` can't be told
+      // from 5% or 500%, so it is a bad value (blank, counted), never a silent 500%.
+      if (note?.inferred === true) return parsePercent(cell, context.decimal) ?? BAD;
       return parsePercent(cell, context.decimal) ?? parseNumber(cell, context.decimal) ?? BAD;
     }
     case 'date':
@@ -84,7 +95,9 @@ export const typeCell = (cell: Cell, type: ColumnType, context: ValueContext, cu
     case 'datetime': {
       if (typeof cell !== 'string') return BAD;
       const instant = parseDateOrDateTime(cell, context.dateOrder);
-      return instant === null ? BAD : instant.ms;
+      if (instant === null) return BAD;
+      if (!instant.offset && note !== undefined) note.wall = true;
+      return instant.ms;
     }
     case 'yesno':
       if (typeof cell === 'boolean') return cell;
@@ -166,7 +179,10 @@ export class TableBuilder {
       const column = plan.columns[col];
       if (column === undefined) continue;
       const cell = row[col] ?? null;
-      const value = cell === MISSING_FIELD ? BAD : typeCell(cell, column.type, plan.context, column.currency);
+      const note = plan.notes[col];
+      const value = cell === MISSING_FIELD ? BAD : typeCell(cell, column.type, plan.context, column.currency, note);
+      // A date and time with no offset anywhere in the column makes it a wall-time column, whoever chose its type.
+      if (note?.wall === true && column.type === 'datetime') column.noTimeZone = true;
       if (value === BAD) {
         column.bad += 1;
         if (column.badRows.length < BAD_POSITIONS_MAX) column.badRows.push(index);
@@ -196,15 +212,17 @@ export class TableBuilder {
     const dataSample = header ? rawSample.slice(1) : rawSample;
     const hints = new Map<string, ColumnHint>();
     for (const hint of options.hints ?? []) if (!hints.has(nameKey(hint.name))) hints.set(nameKey(hint.name), hint);
+    const notes: CellNote[] = [];
     const columns: ReadColumn[] = names.map((name, col) => {
       const hint = hints.get(nameKey(name));
+      notes.push({ inferred: hint === undefined });
       const inferred: InferredColumn = hint !== undefined ? { type: hint.type, ...(hint.currency === undefined ? {} : { currency: hint.currency }) } : inferColumn(dataSample.map((row) => row[col] ?? null), context);
       const column: ReadColumn = { name, type: inferred.type, bad: 0, badRows: [] };
       if (inferred.currency !== undefined) column.currency = inferred.currency;
       if (inferred.noTimeZone === true) column.noTimeZone = true;
       return column;
     });
-    this.plan = { context, dateOrderShown: detectedOrder === null && options.dateOrder === undefined ? null : dateOrder, header, headerSure, columns, duplicateNames: renamed };
+    this.plan = { context, dateOrderShown: detectedOrder === null && options.dateOrder === undefined ? null : dateOrder, header, headerSure, columns, notes, duplicateNames: renamed };
     const store = new ColumnStore(columns.map((column) => ({ name: column.name, type: column.type })));
     this.store = store;
     const rows = header ? this.held : [first, ...this.held];

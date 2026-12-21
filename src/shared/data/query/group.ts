@@ -89,6 +89,8 @@ const keyCodes = async (table: DataTable, sel: Int32Array, spec: KeySpec, timeZo
     }
     return { codes, distinct };
   }
+  // Wall times (a column with no time zone) are kept as UTC and fall on the day they say, on every computer.
+  const zone = table.columns[spec.col]?.noTimeZone === true ? 'UTC' : timeZone;
   const seen = new Map<number, number>();
   for (let i = 0; i < n; i += 1) {
     if ((i & TICK_MASK) === 0) await budget.tick();
@@ -114,7 +116,7 @@ const keyCodes = async (table: DataTable, sel: Int32Array, spec: KeySpec, timeZo
         codes[i] = nullOf();
         continue;
       }
-      key = column.type === 'datetime' && spec.bucket !== undefined ? bucketStart(dayOfInstant(value, timeZone), spec.bucket) : value;
+      key = column.type === 'datetime' && spec.bucket !== undefined ? bucketStart(dayOfInstant(value, zone), spec.bucket) : value;
     }
     let code = seen.get(key);
     if (code === undefined) {
