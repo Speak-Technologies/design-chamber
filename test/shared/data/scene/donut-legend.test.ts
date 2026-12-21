@@ -83,7 +83,8 @@ describe('the donut legend never overlaps', () => {
   });
 
   test('when entries are left over, "+N more" is the last row and the rest are cut to fit above it', () => {
-    const scene = layoutPart(SIX, { width: 1400, height: 85, locale: 'en-US' });
+    // A picture at a fixed size: 1400 by 85 now names all six in one row under the ring, so a narrow one is used.
+    const scene = layoutPart(SIX, { width: 300, height: 85, locale: 'en-US' });
     const list = legendTexts(scene);
     const more = list.find((t) => /^\+\d+ more$/.test(t.text));
     assert.ok(more !== undefined, 'something is cut');

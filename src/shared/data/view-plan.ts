@@ -24,8 +24,9 @@ import {
   DATA_TEXT_MAX,
 } from '../limits.ts';
 import { chartShape } from './scene/charts.ts';
+import { donutShape } from './scene/donut.ts';
 import { TABLE } from './scene/table.ts';
-import type { ChartInput } from './scene/types.ts';
+import type { ChartInput, DonutInput } from './scene/types.ts';
 
 /** Four columns from this width up. */
 export const DATA_VIEW_WIDE_MIN = 1100;
@@ -53,6 +54,7 @@ export const DATA_VIEW_METRICS = Object.freeze({
    * grows to `chartShape`'s height (a row per category, up to 40), a legend of up to four lines too.
    */
   chart: Object.freeze({ wide: 320, narrow: 260 }),
+  /** A donut's card before its result is known, and its least height after: grown so the legend names every slice. */
   donut: Object.freeze({ wide: 320, narrow: 280 }),
   /**
    * A table's card: the head and the scene's rows (table.ts `TABLE`). While loading it holds `rows` rows; once the
@@ -391,8 +393,14 @@ const naturalHeight = (part: DefPart, kind: PlanPartKind, width: number, narrow:
   switch (kind) {
     case 'number':
       return DATA_VIEW_METRICS.number.height + (part.sparkline ? DATA_VIEW_METRICS.number.sparkline : 0);
-    case 'donut':
-      return narrow ? DATA_VIEW_METRICS.donut.narrow : DATA_VIEW_METRICS.donut.wide;
+    case 'donut': {
+      const base = narrow ? DATA_VIEW_METRICS.donut.narrow : DATA_VIEW_METRICS.donut.wide;
+      const data = result?.state === 'ok' ? result.data : null;
+      if (!isObject(data) || data.kind !== 'donut') return base;
+      // Checked field by field inside donutShape, as layoutPart does: the legend names every slice, so the card grows.
+      const need = donutShape(data as unknown as DonutInput, sceneWidthOf(width), format).minHeight;
+      return Math.max(base, card.padding * 2 + card.title + Math.ceil(need));
+    }
     case 'table': {
       const { table } = DATA_VIEW_METRICS;
       if (result === undefined) return card.padding * 2 + card.title + table.head + table.rows * table.row;

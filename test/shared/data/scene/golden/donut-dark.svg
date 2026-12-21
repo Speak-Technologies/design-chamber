@@ -3,19 +3,19 @@
 <desc>Donut chart, 3 slices. 2 slices have no value above zero and aren&#39;t drawn.</desc>
 <rect x="0" y="0" width="480" height="240" fill="#1b1918"/>
 <g data-dc-k="plot">
-<path d="M240 2A105 105 0 0 1 301.72 191.95L277.03 157.97A63 63 0 0 0 240 44Z" fill="#e69f00"/>
-<path d="M301.72 191.95A105 105 0 0 1 135 107L177 107A63 63 0 0 0 277.03 157.97Z" fill="#56b4e9"/>
-<path d="M135 107A105 105 0 0 1 240 2L240 44A63 63 0 0 0 177 107Z" fill="#009e73"/>
+<path d="M185.73 2A118 118 0 0 1 255.09 215.46L227.35 177.28A70.8 70.8 0 0 0 185.73 49.2Z" fill="#e69f00"/>
+<path d="M255.09 215.46A118 118 0 0 1 67.73 120L114.93 120A70.8 70.8 0 0 0 227.35 177.28Z" fill="#56b4e9"/>
+<path d="M67.73 120A118 118 0 0 1 185.73 2L185.73 49.2A70.8 70.8 0 0 0 114.93 120Z" fill="#009e73"/>
 </g>
 <g data-dc-k="value">
-<text x="240" y="114" font-size="20" font-weight="700" text-anchor="middle" fill="#dbd7cc">100</text>
+<text x="185.73" y="127" font-size="20" font-weight="700" text-anchor="middle" fill="#dbd7cc">100</text>
 </g>
 <g data-dc-k="legend">
-<rect x="0" y="226" width="10" height="10" rx="2" fill="#e69f00"/>
-<text x="16" y="235.36" font-size="12" font-weight="400" text-anchor="start" fill="#dbd7cc">Team 40%</text>
-<rect x="92.47" y="226" width="10" height="10" rx="2" fill="#56b4e9"/>
-<text x="108.47" y="235.36" font-size="12" font-weight="400" text-anchor="start" fill="#dbd7cc">Pro 35%</text>
-<rect x="171.54" y="226" width="10" height="10" rx="2" fill="#009e73"/>
-<text x="187.54" y="235.36" font-size="12" font-weight="400" text-anchor="start" fill="#dbd7cc">Business 25%</text>
+<rect x="317.73" y="97" width="10" height="10" rx="2" fill="#e69f00"/>
+<text x="333.73" y="106.36" font-size="12" font-weight="400" text-anchor="start" fill="#dbd7cc">Team 40%</text>
+<rect x="317.73" y="115" width="10" height="10" rx="2" fill="#56b4e9"/>
+<text x="333.73" y="124.36" font-size="12" font-weight="400" text-anchor="start" fill="#dbd7cc">Pro 35%</text>
+<rect x="317.73" y="133" width="10" height="10" rx="2" fill="#009e73"/>
+<text x="333.73" y="142.36" font-size="12" font-weight="400" text-anchor="start" fill="#dbd7cc">Business 25%</text>
 </g>
 </svg>
