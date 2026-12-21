@@ -39,6 +39,18 @@ export const SHAPE_KINDS = Object.freeze([
   'chevron',
   'speech',
   'cylinder',
+  // W3 (the rest of the menu)
+  'pill',
+  'cloud',
+  'document',
+  'multi-document',
+  'queue',
+  'manual-input',
+  'delay',
+  'off-page',
+  'callout',
+  'person',
+  'book',
 ] as const);
 export type ShapeKind = (typeof SHAPE_KINDS)[number];
 
@@ -313,28 +325,160 @@ export function shapePath(kind: string, b: Box, radius?: number): PathCommand[] 
         ['Z'],
       ];
     }
-    case 'cylinder': {
-      const ry = Math.min(h * 0.12, w / 4);
-      const rx = w / 2;
-      const cx = x + rx;
-      const ox = rx * KAPPA;
-      const oy = ry * KAPPA;
-      const top = y + ry;
-      const bottom = y + h - ry;
+    case 'cylinder':
+      return cylinderPath(b);
+    case 'pill':
+      return roundedRectPath(b, Math.min(w, h) / 2);
+    case 'cloud':
+      return cloudPath(b);
+    case 'document':
+      return documentPath(b);
+    case 'multi-document': {
+      const front = documentPath({ x, y: y + h * 0.12, w: w * 0.88, h: h * 0.88 });
+      const back = polygon([
+        { x: x + w * 0.12, y: y + h * 0.12 },
+        { x: x + w * 0.12, y },
+        { x: x + w, y },
+        { x: x + w, y: y + h * 0.78 },
+        { x: x + w * 0.88, y: y + h * 0.78 },
+        { x: x + w * 0.88, y: y + h * 0.12 },
+      ]);
+      return [...front, ...back];
+    }
+    case 'queue':
+      return transposeCommands(cylinderPath({ x: 0, y: 0, w: h, h: w }), x, y);
+    case 'manual-input':
+      return polygon([{ x, y: y + h * 0.2 }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }]);
+    case 'delay': {
+      const r = Math.min(h / 2, w / 2);
+      const k = r * KAPPA;
+      const neck = x + w - r;
       return [
-        ['M', x, top],
-        ['C', x, top - oy, cx - ox, y, cx, y],
-        ['C', cx + ox, y, x + w, top - oy, x + w, top],
-        ['L', x + w, bottom],
-        ['C', x + w, bottom + oy, cx + ox, y + h, cx, y + h],
-        ['C', cx - ox, y + h, x, bottom + oy, x, bottom],
+        ['M', x, y],
+        ['L', neck, y],
+        ['C', neck + k, y, x + w, y + r - k, x + w, y + r],
+        ['C', x + w, y + r + k, neck + k, y + h, neck, y + h],
+        ['L', x, y + h],
         ['Z'],
-        ['M', x, top],
-        ['C', x, top + oy, cx - ox, top + ry, cx, top + ry],
-        ['C', cx + ox, top + ry, x + w, top + oy, x + w, top],
+      ];
+    }
+    case 'off-page':
+      return polygon([{ x, y }, { x: x + w, y }, { x: x + w, y: y + h * 0.65 }, { x: x + w / 2, y: y + h }, { x, y: y + h * 0.65 }]);
+    case 'callout':
+      return polygon([
+        { x, y },
+        { x: x + w, y },
+        { x: x + w, y: y + h * 0.75 },
+        { x: x + w * 0.4, y: y + h * 0.75 },
+        { x: x + w * 0.15, y: y + h },
+        { x: x + w * 0.2, y: y + h * 0.75 },
+        { x, y: y + h * 0.75 },
+      ]);
+    case 'person': {
+      const body: PathCommand[] = [
+        ['M', x + w * 0.05, y + h],
+        ['L', x + w * 0.05, y + h * 0.78],
+        ['C', x + w * 0.05, y + h * 0.58, x + w * 0.3, y + h * 0.5, x + w * 0.5, y + h * 0.5],
+        ['C', x + w * 0.7, y + h * 0.5, x + w * 0.95, y + h * 0.58, x + w * 0.95, y + h * 0.78],
+        ['L', x + w * 0.95, y + h],
+        ['Z'],
+      ];
+      return [...body, ...ellipsePath({ x: x + w * 0.32, y, w: w * 0.36, h: h * 0.42 })];
+    }
+    case 'book': {
+      // A rounded spine on the left and one line down it; the right side is square.
+      const r = Math.min(w / 4, h / 4, ROUNDED_RADIUS_MAX);
+      const k = r * (1 - KAPPA);
+      const spine = x + Math.min(w * 0.14, 28);
+      return [
+        ['M', x + r, y],
+        ['L', x + w, y],
+        ['L', x + w, y + h],
+        ['L', x + r, y + h],
+        ['C', x + k, y + h, x, y + h - k, x, y + h - r],
+        ['L', x, y + r],
+        ['C', x, y + k, x + k, y, x + r, y],
+        ['Z'],
+        ['M', spine, y],
+        ['L', spine, y + h],
       ];
     }
   }
+}
+
+/** A can: the outline, then the front edge of the lid as a second open stroke. */
+function cylinderPath(b: Box): PathCommand[] {
+  const { x, y, w, h } = b;
+  const ry = Math.min(h * 0.12, w / 4);
+  const rx = w / 2;
+  const cx = x + rx;
+  const ox = rx * KAPPA;
+  const oy = ry * KAPPA;
+  const top = y + ry;
+  const bottom = y + h - ry;
+  return [
+    ['M', x, top],
+    ['C', x, top - oy, cx - ox, y, cx, y],
+    ['C', cx + ox, y, x + w, top - oy, x + w, top],
+    ['L', x + w, bottom],
+    ['C', x + w, bottom + oy, cx + ox, y + h, cx, y + h],
+    ['C', cx - ox, y + h, x, bottom + oy, x, bottom],
+    ['Z'],
+    ['M', x, top],
+    ['C', x, top + oy, cx - ox, top + ry, cx, top + ry],
+    ['C', cx + ox, top + ry, x + w, top + oy, x + w, top],
+  ];
+}
+
+/** A sheet with a wavy bottom edge. */
+function documentPath(b: Box): PathCommand[] {
+  const { x, y, w, h } = b;
+  const base = y + h * 0.85;
+  return [
+    ['M', x, y],
+    ['L', x + w, y],
+    ['L', x + w, base],
+    ['C', x + w * 0.8, y + h, x + w * 0.62, y + h, x + w * 0.5, base],
+    ['C', x + w * 0.38, y + h * 0.7, x + w * 0.2, y + h * 0.7, x, base],
+    ['Z'],
+  ];
+}
+
+/** A cloud: a scalloped ring, eight bumps, kept inside its box (control points included). */
+function cloudPath(b: Box): PathCommand[] {
+  const bumps = 8;
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h / 2;
+  const rx = b.w * 0.4;
+  const ry = b.h * 0.38;
+  const bulgeX = b.w * 0.1;
+  const bulgeY = b.h * 0.12;
+  const rim = (i: number): Point => ({ x: cx + Math.cos(-Math.PI / 2 + (i * 2 * Math.PI) / bumps) * rx, y: cy + Math.sin(-Math.PI / 2 + (i * 2 * Math.PI) / bumps) * ry });
+  const out: PathCommand[] = [];
+  for (let i = 0; i < bumps; i += 1) {
+    const a = rim(i);
+    const c = rim(i + 1);
+    const mid = -Math.PI / 2 + ((i + 0.5) * 2 * Math.PI) / bumps;
+    // Two controls pushed outward from the middle of the arc between a and c: a bump.
+    const bx = Math.cos(mid);
+    const by = Math.sin(mid);
+    const c1 = { x: a.x + (c.x - a.x) * 0.1 + bx * bulgeX, y: a.y + (c.y - a.y) * 0.1 + by * bulgeY };
+    const c2 = { x: a.x + (c.x - a.x) * 0.9 + bx * bulgeX, y: a.y + (c.y - a.y) * 0.9 + by * bulgeY };
+    if (i === 0) out.push(['M', a.x, a.y]);
+    out.push(['C', c1.x, c1.y, c2.x, c2.y, c.x, c.y]);
+  }
+  out.push(['Z']);
+  return out;
+}
+
+/** Swaps the axes of every point (x to y) and moves the result by (`dx`, `dy`): a vertical shape made horizontal. */
+function transposeCommands(commands: readonly PathCommand[], dx: number, dy: number): PathCommand[] {
+  return commands.map((c): PathCommand => {
+    if (c[0] === 'Z') return c;
+    const out: (string | number)[] = [c[0]];
+    for (let i = 1; i + 1 < c.length; i += 2) out.push(dx + (c[i + 1] as number), dy + (c[i] as number));
+    return out as unknown as PathCommand;
+  });
 }
 
 /** The box text sits in inside a shape (before padding): smaller for shapes whose corners are cut away. */
@@ -375,6 +519,30 @@ export function shapeTextBox(kind: string, b: Box): Box {
       const ry = Math.min(b.h * 0.12, b.w / 4);
       return { x: b.x, y: b.y + ry * 2, w: b.w, h: Math.max(0, b.h - ry * 3) };
     }
+    case 'pill':
+      return inset(b.w > 0 ? Math.min(0.3, ((Math.min(b.w, b.h) / 2) / b.w) * 0.6) : 0, 0.05);
+    case 'cloud':
+      return inset(0.18, 0.22);
+    case 'document':
+      return inset(0.05, 0.05, 0.2);
+    case 'multi-document':
+      return { x: b.x + b.w * 0.05, y: b.y + b.h * 0.17, w: b.w * 0.78, h: b.h * 0.65 };
+    case 'queue': {
+      const rx = Math.min(b.w * 0.12, b.h / 4);
+      return { x: b.x + rx * 2, y: b.y, w: Math.max(0, b.w - rx * 3), h: b.h };
+    }
+    case 'manual-input':
+      return inset(0.05, 0.25, 0.05);
+    case 'delay':
+      return { x: b.x + b.w * 0.05, y: b.y + b.h * 0.1, w: b.w * 0.75, h: b.h * 0.8 };
+    case 'off-page':
+      return inset(0.05, 0.05, 0.3);
+    case 'callout':
+      return inset(0.05, 0.05, 0.3);
+    case 'person':
+      return { x: b.x + b.w * 0.12, y: b.y + b.h * 0.55, w: b.w * 0.76, h: b.h * 0.4 };
+    case 'book':
+      return { x: b.x + Math.min(b.w * 0.14, 28) + b.w * 0.04, y: b.y + b.h * 0.06, w: Math.max(0, b.w - Math.min(b.w * 0.14, 28) - b.w * 0.08), h: b.h * 0.88 };
     default:
       return { ...b };
   }
@@ -518,4 +686,160 @@ export function commandsBounds(commands: readonly PathCommand[]): Box | null {
     }
   }
   return Number.isFinite(minX) ? { x: minX, y: minY, w: maxX - minX, h: maxY - minY } : null;
+}
+
+// ---- the shape menu (spec "Shape menu") ----
+
+export type ShapeMenuGroup = 'basic' | 'flowchart' | 'ideas' | 'more';
+/** One tile of the shape menu. `square` tiles draw with their sides equal (a circle is an ellipse made square). */
+export type ShapeMenuEntry = { id: string; kind: ShapeKind; label: string; group: ShapeMenuGroup; square?: true };
+
+export const SHAPE_MENU: readonly ShapeMenuEntry[] = Object.freeze([
+  { id: 'rectangle', kind: 'rect', label: 'Rectangle', group: 'basic' },
+  { id: 'rounded', kind: 'rounded', label: 'Rounded rectangle', group: 'basic' },
+  { id: 'circle', kind: 'ellipse', label: 'Circle', group: 'basic', square: true },
+  { id: 'ellipse', kind: 'ellipse', label: 'Ellipse', group: 'basic' },
+  { id: 'pill', kind: 'pill', label: 'Pill', group: 'basic' },
+  { id: 'diamond', kind: 'diamond', label: 'Diamond', group: 'basic' },
+  { id: 'triangle', kind: 'triangle', label: 'Triangle', group: 'basic' },
+  { id: 'hexagon', kind: 'hexagon', label: 'Hexagon', group: 'basic' },
+  { id: 'parallelogram', kind: 'parallelogram', label: 'Parallelogram', group: 'basic' },
+  { id: 'star', kind: 'star', label: 'Star', group: 'basic' },
+  { id: 'terminator', kind: 'pill', label: 'Terminator', group: 'flowchart' },
+  { id: 'process', kind: 'rect', label: 'Process', group: 'flowchart' },
+  { id: 'decision', kind: 'diamond', label: 'Decision', group: 'flowchart' },
+  { id: 'data', kind: 'parallelogram', label: 'Data', group: 'flowchart' },
+  { id: 'document', kind: 'document', label: 'Document', group: 'flowchart' },
+  { id: 'multi-document', kind: 'multi-document', label: 'Multiple documents', group: 'flowchart' },
+  { id: 'database', kind: 'cylinder', label: 'Database', group: 'flowchart' },
+  { id: 'queue', kind: 'queue', label: 'Queue', group: 'flowchart' },
+  { id: 'manual-input', kind: 'manual-input', label: 'Manual input', group: 'flowchart' },
+  { id: 'delay', kind: 'delay', label: 'Delay', group: 'flowchart' },
+  { id: 'off-page', kind: 'off-page', label: 'Off-page link', group: 'flowchart' },
+  { id: 'cloud', kind: 'cloud', label: 'Cloud', group: 'ideas' },
+  { id: 'speech', kind: 'speech', label: 'Speech bubble', group: 'ideas' },
+  { id: 'callout', kind: 'callout', label: 'Callout', group: 'ideas' },
+  { id: 'arrow-right', kind: 'arrow-right', label: 'Arrow right', group: 'ideas' },
+  { id: 'arrow-left', kind: 'arrow-left', label: 'Arrow left', group: 'ideas' },
+  { id: 'arrow-both', kind: 'arrow-both', label: 'Double arrow', group: 'ideas' },
+  { id: 'person', kind: 'person', label: 'Person', group: 'ideas' },
+  { id: 'book', kind: 'book', label: 'Book', group: 'ideas' },
+  { id: 'pentagon', kind: 'pentagon', label: 'Pentagon', group: 'more' },
+  { id: 'octagon', kind: 'octagon', label: 'Octagon', group: 'more' },
+  { id: 'trapezoid', kind: 'trapezoid', label: 'Trapezoid', group: 'more' },
+  { id: 'triangle-down', kind: 'triangle-down', label: 'Triangle pointing down', group: 'more' },
+  { id: 'cross', kind: 'cross', label: 'Cross', group: 'more' },
+  { id: 'chevron', kind: 'chevron', label: 'Chevron', group: 'more' },
+  { id: 'arrow-up', kind: 'arrow-up', label: 'Arrow up', group: 'more' },
+  { id: 'arrow-down', kind: 'arrow-down', label: 'Arrow down', group: 'more' },
+] as const);
+
+// ---- geometry the editor and the connectors need ----
+
+export type ShapeSide = 'top' | 'right' | 'bottom' | 'left';
+export type ShapeGeometry = {
+  kind: ShapeKind;
+  /** The outline (and any inner lines), in board coordinates. */
+  path: PathCommand[];
+  /** The box text sits in, before padding. */
+  textBox: Box;
+  /** Where a connector meets each side: the point of the outline the side's middle line meets. */
+  connections: Readonly<Record<ShapeSide, Point>>;
+};
+
+/** A path as polylines, one per subpath, curves cut into `steps` pieces. Used for hit tests and connection points. */
+export function flattenCommands(commands: readonly PathCommand[], steps = 12): Point[][] {
+  const out: Point[][] = [];
+  let current: Point[] = [];
+  let at: Point = { x: 0, y: 0 };
+  const n = Math.min(64, Math.max(1, Math.floor(steps)));
+  for (const c of commands) {
+    switch (c[0]) {
+      case 'M':
+        if (current.length > 0) out.push(current);
+        at = { x: c[1], y: c[2] };
+        current = [at];
+        break;
+      case 'L':
+        at = { x: c[1], y: c[2] };
+        current.push(at);
+        break;
+      case 'Q': {
+        const from = at;
+        for (let i = 1; i <= n; i += 1) {
+          const t = i / n;
+          const u = 1 - t;
+          current.push({ x: u * u * from.x + 2 * u * t * c[1] + t * t * c[3], y: u * u * from.y + 2 * u * t * c[2] + t * t * c[4] });
+        }
+        at = { x: c[3], y: c[4] };
+        break;
+      }
+      case 'C': {
+        const from = at;
+        for (let i = 1; i <= n; i += 1) {
+          const t = i / n;
+          const u = 1 - t;
+          current.push({
+            x: u * u * u * from.x + 3 * u * u * t * c[1] + 3 * u * t * t * c[3] + t * t * t * c[5],
+            y: u * u * u * from.y + 3 * u * u * t * c[2] + 3 * u * t * t * c[4] + t * t * t * c[6],
+          });
+        }
+        at = { x: c[5], y: c[6] };
+        break;
+      }
+      case 'Z': {
+        const first = current[0];
+        if (first !== undefined) {
+          current.push(first);
+          at = first;
+        }
+        break;
+      }
+    }
+  }
+  if (current.length > 0) out.push(current);
+  return out;
+}
+
+/** Where a ray from `from` towards `toward` last leaves the polylines (the outer edge), or null when it never meets them. */
+const rayHit = (rings: readonly (readonly Point[])[], from: Point, toward: Point): Point | null => {
+  const dx = toward.x - from.x;
+  const dy = toward.y - from.y;
+  let best = -Infinity;
+  for (const ring of rings) for (let i = 1; i < ring.length; i += 1) {
+    const a = ring[i - 1] as Point;
+    const b = ring[i] as Point;
+    const ex = b.x - a.x;
+    const ey = b.y - a.y;
+    const den = dx * ey - dy * ex;
+    if (Math.abs(den) < 1e-12) continue;
+    const t = ((a.x - from.x) * ey - (a.y - from.y) * ex) / den;
+    const u = ((a.x - from.x) * dy - (a.y - from.y) * dx) / den;
+    if (t >= 0 && u >= -1e-9 && u <= 1 + 1e-9 && t > best) best = t;
+  }
+  return best > -Infinity ? { x: from.x + dx * best, y: from.y + dy * best } : null;
+};
+
+const finiteBox = (b: Box): boolean => [b.x, b.y, b.w, b.h].every(Number.isFinite) && b.w >= 0 && b.h >= 0;
+
+/**
+ * Everything the editor and the connectors need to know about a shape in its box: the outline, the text box, and
+ * where a connector meets the middle of each side. Total: an unknown kind is a rectangle, a box with NaN or a
+ * negative size is an empty one at the origin, never an error.
+ */
+export function shapeGeometry(kind: string, box: Box): ShapeGeometry {
+  const b = finiteBox(box) ? box : { x: 0, y: 0, w: 0, h: 0 };
+  const k: ShapeKind = isShapeKind(kind) ? kind : 'rect';
+  const path = shapePath(k, b);
+  const centre = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+  // The outer edge along each side's middle line: the farthest crossing of any subpath (a can's lid curve and a
+  // person's head are inside or beyond the body, and only the outermost crossing is where a line should meet).
+  const rings = flattenCommands(path);
+  const at = (target: Point): Point => rayHit(rings, centre, target) ?? target;
+  return {
+    kind: k,
+    path,
+    textBox: shapeTextBox(k, b),
+    connections: { top: at({ x: centre.x, y: b.y }), right: at({ x: b.x + b.w, y: centre.y }), bottom: at({ x: centre.x, y: b.y + b.h }), left: at({ x: b.x, y: centre.y }) },
+  };
 }

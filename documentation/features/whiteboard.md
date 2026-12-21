@@ -397,3 +397,53 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   adding or removing rows or columns under a pending cell edit drops it with the same notice.
 - **A restore that left pictures or videos behind says so (W2):** the restore answer's `missingMedia` is put in front
   of the restore notice in plain words.
+
+---
+
+# Whiteboard: drawing, shapes and stickers (the model, W3)
+
+The rules behind the pens, the eraser, the shape menu, curved connectors and stickers. They are plain functions with
+no screen: the tools in `src/ui/whiteboard/tools/` call them. Code: `src/shared/board/ink/` (pens, eraser, ops),
+`src/shared/board/scene/shapes.ts` (the shape menu and geometry) and `src/shared/board/stickers.ts`.
+
+## What it does
+- **Five brushes.** Pen (fine and even), marker (broad and flat), crayon (a little grain), brush (the line follows
+  pressure) and highlighter (see-through, drawn under other ink). Each has thin, medium and thick widths.
+- **Pressure only where the pen reports it.** A mouse or a finger draws at the brush's normal width. A pen that
+  reports pressure makes the line thinner when it presses lightly (never thinner than the brush's floor, a share of
+  its width) and thicker when it presses hard. The marker and the highlighter ignore pressure.
+- **Smoothing on release.** When the pen lifts, the stroke is thinned and its corners are rounded off. The line never
+  moves further than a small bound (about half a screen pixel at the zoom it was drawn at, up to a third of the line's
+  width), and the first and last point stay exactly where the pen started and stopped. A tap becomes a dot.
+- **A stroke never outgrows the board's limit.** However long the drag, a saved stroke keeps at most 5,000 points. A
+  stroke more than 200,000 units across is not saved (the file would refuse it).
+- **The eraser takes whole strokes.** Every stroke the eraser's path touched is removed in one step, so one Undo
+  brings them all back. It only ever names strokes: stickies, shapes, connectors, pictures and everything else are
+  left alone, and so is a locked stroke. Erasing part of a stroke (Alt) cuts it where the eraser passed.
+- **The highlighter** multiplies with what is under it on a light board and draws plainly, a little stronger, on a
+  dark one. It is always drawn beneath the other brushes' strokes.
+- **The shape menu.** The shapes of the spec: basic (rectangle, rounded, circle, ellipse, pill, diamond, triangle,
+  hexagon, parallelogram, star), flowchart (terminator, process, decision, data, document, multiple documents, database,
+  queue, manual input, delay, off-page link), ideas (cloud, speech bubble, callout, arrows, person, book) and a few
+  more. Every shape knows its outline, the box its text sits in, and where a connector meets the middle of each side.
+  Swapping one shape for another changes only `shape`, so text, colours and connectors stay.
+- **Curved connectors** are one smooth curve from side to side. They keep their shape when both ends move together
+  and follow the end that moves. A click on a connector counts when it is within a few pixels of the line, curved
+  or not.
+- **Stickers** are drawn from plain paths inside Design Chamber: thumbs up, heart, star, check, cross, question mark,
+  fire, four hand-drawn arrows and the labels Yes, No and Later. They need no file, no network and no emoji font, so
+  they look the same on every computer. A sticker name this build doesn't know shows as a placeholder.
+
+## Rules it enforces
+- **The board file is untrusted.** Every function here returns a plain answer (nothing, a no-op or an empty list) for
+  numbers that are not numbers, huge numbers, missing fields or a stroke that is not a stroke. None of them throws.
+- **Drawing goes through the normal ops.** A new stroke is one `add`, an erase is one `remove` per stroke, a restyle is
+  one `set` per stroke, so validation, the item cap, merge with the agent and Undo are the board's own.
+- **The eraser, the highlighter order and the style are checked in one place.** A colour that is not a palette name
+  or `#rrggbb`, an unknown brush or a width out of range never reaches the file.
+
+## Edge cases
+- A stroke drawn over a section belongs to that section.
+- A pen that reports 0 or 0.5 for every point is treated as having no pressure.
+- A very long drag is sampled before it is thinned, so a runaway pen cannot stall the page: simplifying and smoothing a
+  5,000-point stroke takes about 5 ms.
