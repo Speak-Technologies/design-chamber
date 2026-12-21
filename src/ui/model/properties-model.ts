@@ -13,7 +13,7 @@ import type { InspectReport, StyleDecl } from '../../shared/bridge-protocol.ts';
 import { checkValue, isSafeProperty, propertyKey, readStyleAttribute, serializeDeclarations, type CssDeclaration, type ExistingDeclaration } from '../../shared/css-safe.ts';
 import { stripDisplayControls } from '../../shared/display-text.ts';
 import { GROUP_ATTRIBUTE, NOT_A_GROUP_MESSAGE } from '../../shared/element-edit.ts';
-import { classAttributeOf, elementLabelOf, isEditableElement, locateElement, SCRIPT_MADE_MESSAGE } from '../../shared/element-target.ts';
+import { classAttributeOf, isEditableElement, locateElement, SCRIPT_MADE_MESSAGE } from '../../shared/element-target.ts';
 import { ELEMENT_TEXT_HEAD_MAX } from '../../shared/limits.ts';
 import { decodeAttrValue, decodeTextHead, normalizeText, scanHtml, sourceFileReason, startTagAttributes, type ScanTree } from '../../shared/source-edit.ts';
 import { INSPECT_PROPS, isSystemStylesheet, NOT_STYLABLE_MESSAGE, previewDeclsOf, SHARED_RULE_MESSAGE, STYLE_TOO_LONG_MESSAGE, STYLE_UNREADABLE_MESSAGE, SYSTEM_FILE_MESSAGE } from '../../shared/style-edit.ts';
@@ -88,6 +88,8 @@ export type FieldSpec = {
   step?: number;
   /** Takes the panel's whole width. */
   wide?: boolean;
+  /** The unit a bare 0 takes when an arrow steps it (`px` for a length unless set; `''` keeps it unitless). */
+  zeroUnit?: string;
   /** Shown only when the element is a flex or grid container, placed, or a picture. */
   when?: 'flex' | 'grid' | 'flex-or-grid' | 'placed' | 'picture';
 };
@@ -100,7 +102,7 @@ const ALL_FIELDS: readonly FieldSpec[] = [
   f('font-family', 'Font', 'text', 'text', { wide: true }),
   f('font-size', 'Size', 'text', 'length', { min: 0 }),
   f('font-weight', 'Weight', 'text', 'choice', { options: ['100', '200', '300', '400', '500', '600', '700', '800', '900'] }),
-  f('line-height', 'Line height', 'text', 'length', { min: 0 }),
+  f('line-height', 'Line height', 'text', 'length', { min: 0, zeroUnit: '' }),
   f('letter-spacing', 'Letter spacing', 'text', 'length'),
   f('text-align', 'Align', 'text', 'choice', { options: ['start', 'left', 'center', 'right', 'justify', 'end'] }),
   f('font-style', 'Style', 'text', 'choice', { options: ['normal', 'italic', 'oblique'] }),
@@ -140,7 +142,7 @@ const ALL_FIELDS: readonly FieldSpec[] = [
   f('bottom', 'Bottom', 'size', 'length', { when: 'placed' }),
   f('left', 'Left', 'size', 'length', { when: 'placed' }),
   f('opacity', 'Opacity', 'effects', 'number', { min: 0, max: 1, step: 0.1 }),
-  f('rotate', 'Rotation', 'effects', 'length'),
+  f('rotate', 'Rotation', 'effects', 'length', { zeroUnit: 'deg' }),
   f('scale', 'Scale', 'effects', 'text'),
   f('box-shadow', 'Shadow', 'effects', 'text', { wide: true }),
   f('filter', 'Filter', 'effects', 'text', { wide: true }),
@@ -257,9 +259,27 @@ export const checkSource = (source: SourceInput, target: ElementTarget): SourceC
 
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 
-/** The panel's heading for the element: its tag and a few words, as the agent's list names it, cleaned and short. */
-export const titleOf = (target: ElementTarget): string =>
-  clip(stripDisplayControls(elementLabelOf({ ...target, textHead: normalizeText(stripDisplayControls(target.textHead)) })), 60);
+/** A tag as a browser would name one; anything else the frame reports is not trusted to name the part. */
+const PLAIN_TAG = /^[a-z][a-z0-9-]{0,31}$/;
+/** Words from the frame, safe inside double quotes on one line: no controls, no quote marks, no line breaks. */
+const quotable = (text: string): string => normalizeText(stripDisplayControls(text).replace(/["\r\n\u2028\u2029]/g, ' ')).trim();
+
+/**
+ * The part named in words, as the agent's list names it (`p "Hello"`, `div with id "hero"`): the frame's report is
+ * advice, and on the script-made path nothing vouches for it, so a tag that is not a plain tag name reads "element" and
+ * the words and the id are quoted with their own quotes and line breaks taken out.
+ */
+const labelOf = (target: ElementTarget, words: number): string => {
+  const raw = target.steps.at(-1)?.tag ?? '';
+  const tag = PLAIN_TAG.test(raw) ? raw : 'element';
+  const head = clip(quotable(target.textHead), words);
+  if (head !== '') return `${tag} "${head}"`;
+  const id = target.id === null ? '' : clip(quotable(target.id), words);
+  return id !== '' ? `${tag} with id "${id}"` : tag;
+};
+
+/** The panel's heading for the element: its tag and a few words, cleaned and at most 60 characters. */
+export const titleOf = (target: ElementTarget): string => clip(labelOf(target, 56), 60);
 
 /** The first computed value the frame gave for each property the panel knows, control characters stripped. */
 const computedOf = (report: InspectReport): Map<string, string> => {
@@ -274,10 +294,20 @@ export const initialValues = (report: InspectReport, own: readonly ExistingDecla
   const out: Record<string, string> = {};
   for (const spec of FIELDS) {
     const written = own.filter((decl) => decl.key === propertyKey(spec.write)).at(-1) ?? (spec.read === spec.write ? undefined : own.filter((decl) => decl.key === spec.read).at(-1));
-    out[spec.write] = written?.value ?? computed.get(spec.read) ?? '';
+    out[spec.write] = showInvisibles(written?.value ?? computed.get(spec.read) ?? '');
   }
   return out;
 };
+
+/** What stands in for an invisible character in a field, so the user can see it and delete it. */
+export const INVISIBLE_MARK = '⬚';
+export const INVISIBLE_TEXT = `This value has invisible characters, shown as ${INVISIBLE_MARK}. Delete them to change it.`;
+const INVISIBLE_CHARS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|\p{Cs}/gu;
+const showInvisibles = (text: string): string => text.replace(INVISIBLE_CHARS, INVISIBLE_MARK);
+
+/** Whether the browser keeps a declaration (`CSS.supports` in the panel; anything goes where there is no browser). */
+export type Supports = (prop: string, value: string) => boolean;
+const anyValue: Supports = () => true;
 
 /** Typed values that differ from what the element has: setting one back to its value drops it. */
 export type Pending = Record<string, string>;
@@ -291,11 +321,14 @@ export const setPending = (pending: Pending, initial: Readonly<Record<string, st
 };
 
 /** Why a typed value can't be used, as the line next to its field, or null. Empty means "remove" where the element sets it. */
-export const fieldError = (spec: FieldSpec, value: string, ownHas: boolean, baseDir: string): string | null => {
+export const fieldError = (spec: FieldSpec, value: string, ownHas: boolean, baseDir: string, supports: Supports = anyValue): string | null => {
   if (value === '') return ownHas ? null : EMPTY_VALUE_TEXT;
+  if (value.includes(INVISIBLE_MARK)) return INVISIBLE_TEXT;
   const check = checkValue(value, baseDir);
   if (!check.ok) return curlyApostrophes(`This value ${check.problem}.`);
-  return isSafeProperty(spec.write) ? null : 'This value can’t be written here.';
+  if (!isSafeProperty(spec.write)) return 'This value can’t be written here.';
+  // The service would write it, but the browser would drop it and the part would not change.
+  return supports(spec.write, value) ? null : `This value doesn’t work for ${spec.label.toLowerCase()}.`;
 };
 
 export type FieldView = {
@@ -307,15 +340,26 @@ export type FieldView = {
   error: string | null;
   /** A removal: the field is empty and the element's own style had it. */
   removing: boolean;
+  /** A line under the field that is not an error: invisible characters in the value, a colour whose transparency the picker keeps. */
+  hint: string | null;
   shown: boolean;
   options: string[];
+};
+
+export const TRANSPARENCY_KEPT_TEXT = 'Transparency is kept when you pick a colour.';
+
+const hintOf = (spec: FieldSpec, value: string): string | null => {
+  if (value.includes(INVISIBLE_MARK)) return INVISIBLE_TEXT;
+  if (spec.kind !== 'colour') return null;
+  const rgba = rgbaOf(value);
+  return rgba !== null && rgba.a > 0 && rgba.a < 1 ? TRANSPARENCY_KEPT_TEXT : null;
 };
 
 const FLEX = new Set(['flex', 'inline-flex']);
 const GRID = new Set(['grid', 'inline-grid']);
 
 /** The fields as the panel shows them: values (typed or as they are), what changed, errors, and which apply right now. */
-export const fieldViews = (report: InspectReport, initial: Readonly<Record<string, string>>, pending: Pending, ownKeys: ReadonlySet<string>, baseDir: string): FieldView[] => {
+export const fieldViews = (report: InspectReport, initial: Readonly<Record<string, string>>, pending: Pending, ownKeys: ReadonlySet<string>, baseDir: string, supports: Supports = anyValue): FieldView[] => {
   const now = (write: string): string => pending[write] ?? initial[write] ?? '';
   const display = now('display');
   const placed = now('position') !== '' && now('position') !== 'static';
@@ -337,8 +381,9 @@ export const fieldViews = (report: InspectReport, initial: Readonly<Record<strin
       initial: initial[spec.write] ?? '',
       changed,
       origin: ownHas ? 'own' : 'page',
-      error: changed ? fieldError(spec, value, ownHas, baseDir) : null,
+      error: changed ? fieldError(spec, value, ownHas, baseDir, supports) : null,
       removing: changed && value === '' && ownHas,
+      hint: hintOf(spec, value),
       // A field the user changed stays in view even if another change made it not apply.
       shown: applies || changed,
       options,
@@ -357,8 +402,13 @@ export const changeOf = (pending: Pending, ownKeys: ReadonlySet<string>): StyleC
   for (const spec of FIELDS) {
     if (!Object.hasOwn(pending, spec.write)) continue;
     const value = pending[spec.write] ?? '';
-    if (value !== '') set.push({ prop: spec.write, value });
-    else if (ownKeys.has(propertyKey(spec.write))) remove.push(spec.write);
+    if (value !== '') {
+      set.push({ prop: spec.write, value });
+      continue;
+    }
+    // Emptied: remove what the part wrote itself, the shorthand the field writes and the longhand it reads (an own
+    // `border-top-width` emptied from Border width goes too, as the field said it would).
+    for (const key of new Set([propertyKey(spec.write), spec.read])) if (ownKeys.has(key)) remove.push(key);
   }
   return { set, remove };
 };
@@ -368,8 +418,8 @@ export const changeOf = (pending: Pending, ownKeys: ReadonlySet<string>): StyleC
  * `previewDeclsOf` (the page's gate before a message leaves). A refused value is left out, never sent; a removal can't
  * be shown by a preview (it only sets properties).
  */
-export const previewOf = (change: StyleChangeAsk, baseDir: string): StyleDecl[] => {
-  const usable = change.set.filter((decl) => isSafeProperty(decl.prop) && checkValue(decl.value, baseDir).ok);
+export const previewOf = (change: StyleChangeAsk, baseDir: string, supports: Supports = anyValue): StyleDecl[] => {
+  const usable = change.set.filter((decl) => isSafeProperty(decl.prop) && !decl.value.includes(INVISIBLE_MARK) && checkValue(decl.value, baseDir).ok && supports(decl.prop, decl.value));
   const checked = previewDeclsOf(usable, baseDir);
   return checked.ok ? checked.decls : [];
 };
@@ -402,15 +452,23 @@ const BLOCKING: ReadonlySet<string> = new Set([SCRIPT_MADE_MESSAGE, NOT_STYLABLE
 
 export type StyleRefusal = { text: string; stale: boolean; blocked: boolean; ask: boolean };
 
+/** A message as a sentence: trimmed, with its full stop. */
+const sentence = (text: string): string => {
+  const trimmed = text.trim();
+  return trimmed === '' ? 'Something went wrong.' : /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+};
+
 /** A refused Apply: stale keeps the values and offers a reload; the AD-H1 family blocks with Ask the agent; the rest say what happened. */
 export const styleRefusalOf = (error: { code: string; message: string; status?: number | null }): StyleRefusal => {
   if (error.code === 'stale') return { text: STALE_TEXT, stale: true, blocked: false, ask: false };
   if (BLOCKING.has(error.message)) return { text: shown(error.message), stale: false, blocked: true, ask: true };
   if (SERVICE_SENTENCE_CODES.has(error.code)) {
     const keeps = error.code === 'internal' || error.code === 'conflict';
-    return { text: shown(keeps ? `${error.message} Your values are still here.` : error.message), stale: false, blocked: false, ask: error.message === SHARED_RULE_MESSAGE };
+    const message = sentence(error.message);
+    return { text: shown(keeps ? `${message} Your values are still here.` : message), stale: false, blocked: false, ask: error.message === SHARED_RULE_MESSAGE };
   }
-  return { text: shown(`Couldn’t save your change. ${error.message} Your values are still here.`), stale: false, blocked: false, ask: false };
+  // No answer from the service (a dropped connection, a stopped service): its raw words ("Failed to fetch") mean nothing here.
+  return { text: 'Couldn’t save your change. Check that Design Chamber is running and try again. Your values are still here.', stale: false, blocked: false, ask: false };
 };
 
 // ---------------------------------------------------------------- keyboard and steppers
@@ -440,12 +498,14 @@ const tidy = (value: number): string => String(Math.round(value * 1000) / 1000);
  * `rem` and a bare number step by tenths; a bare zero on a length becomes px; the field's min and max hold.
  */
 export const stepValue = (value: string, by: number, spec: FieldSpec): string | null => {
-  const match = NUMBER_WITH_UNIT.exec(value.trim());
+  // A rotation of `none` is a rotation of 0.
+  const text = value.trim() === 'none' && spec.zeroUnit === 'deg' ? '0' : value.trim();
+  const match = NUMBER_WITH_UNIT.exec(text);
   if (match === null) return null;
   const number = Number(match[1]);
   let unit = (match[2] ?? '').toLowerCase();
   if (!Number.isFinite(number)) return null;
-  if (unit === '' && spec.kind === 'length' && number === 0) unit = 'px';
+  if (unit === '' && spec.kind === 'length' && number === 0) unit = spec.zeroUnit ?? 'px';
   const base = spec.step ?? (FINE_UNITS.has(unit) || unit === '' ? 0.1 : 1);
   let next = number + by * base;
   if (spec.min !== undefined) next = Math.max(spec.min, next);
@@ -471,6 +531,45 @@ export const flipScale = (current: string, axis: 'x' | 'y'): string | null => {
   const out = [axis === 'x' ? -x : x, axis === 'y' ? -y : y];
   if (numbers.length === 3) out.push(numbers[2] ?? 1);
   return out.map(tidy).join(' ');
+};
+
+export type Rgba = { r: number; g: number; b: number; a: number };
+
+/**
+ * A colour in the forms a browser normalises to (`#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, comma or space syntax), as
+ * numbers the swatch is drawn from; null for anything else. The panel normalises names and `hsl()` first (display only).
+ */
+export const rgbaOf = (value: string): Rgba | null => {
+  const text = value.trim().toLowerCase();
+  const hex = /^#([0-9a-f]{3,8})$/.exec(text)?.[1];
+  if (hex !== undefined) {
+    const full = hex.length === 3 || hex.length === 4 ? [...hex].map((char) => char + char).join('') : hex;
+    if (full.length !== 6 && full.length !== 8) return null;
+    const at = (i: number): number => Number.parseInt(full.slice(i, i + 2), 16);
+    return { r: at(0), g: at(2), b: at(4), a: full.length === 8 ? Math.round((at(6) / 255) * 1000) / 1000 : 1 };
+  }
+  const inner = /^rgba?\(\s*([^)]*)\)$/.exec(text)?.[1];
+  if (inner === undefined) return null;
+  const [colour = '', slash] = inner.split('/');
+  const parts = colour.split(/\s*,\s*|\s+/).filter((part) => part !== '');
+  const alphaText = slash?.trim() ?? (parts.length === 4 ? parts[3] : undefined);
+  if (parts.length < 3 || parts.length > (slash === undefined ? 4 : 3)) return null;
+  const bytes = parts.slice(0, 3).map((part) => byte(part.replace(/%$/, ''), part.endsWith('%')));
+  if (bytes.some((one) => one === null)) return null;
+  let a = 1;
+  if (alphaText !== undefined) {
+    a = alphaText.endsWith('%') ? Number(alphaText.slice(0, -1)) / 100 : Number(alphaText);
+    if (!Number.isFinite(a) || a < 0 || a > 1) return null;
+  }
+  const [r = 0, g = 0, b = 0] = bytes.map((one) => one ?? 0);
+  return { r, g, b, a };
+};
+
+/** What the colour picker writes: its `#rrggbb`, keeping the old value's part transparency (a fully clear one becomes the colour picked). */
+export const pickedColour = (hex: string, previous: Rgba | null): string => {
+  const rgb = rgbaOf(hex);
+  if (rgb === null || previous === null || previous.a <= 0 || previous.a >= 1) return hex;
+  return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${tidy(previous.a)})`;
 };
 
 const byte = (text: string, percent: boolean): number | null => {
@@ -552,7 +651,7 @@ export const elementRequestOf = (id: ElementActionId, check: Extract<SourceCheck
 
 /** The ask bar's words for an element Design Chamber can't style: the element by its label, and what the user typed. Never markup. */
 export const askPromptOf = (target: ElementTarget, change: StyleChangeAsk | null): string => {
-  const label = titleOf(target);
+  const label = labelOf(target, 60);
   const parts: string[] = [];
   if (change !== null && change.set.length > 0) parts.push(serializeDeclarations(change.set));
   if (change !== null && change.remove.length > 0) parts.push(`no ${change.remove.join(', ')}`);

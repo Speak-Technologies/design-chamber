@@ -29,7 +29,22 @@ export type InspectLayer = {
 
 type Pending = { board: Board; point: Point; finish: (answer: InspectAnswer) => void };
 
-export const createInspectLayer = (): InspectLayer => {
+/** The clock the layer runs on: the browser's by default, a fake one in tests. */
+export type InspectScheduler = {
+  frame: (run: () => void) => number;
+  cancelFrame: (id: number) => void;
+  timer: (run: () => void, ms: number) => number;
+  cancelTimer: (id: number) => void;
+};
+
+const browserClock = (): InspectScheduler => ({
+  frame: (run) => requestAnimationFrame(run),
+  cancelFrame: (id) => cancelAnimationFrame(id),
+  timer: (run, ms) => window.setTimeout(run, ms),
+  cancelTimer: (id) => window.clearTimeout(id),
+});
+
+export const createInspectLayer = (clock: InspectScheduler = browserClock()): InspectLayer => {
   const pending = new Set<Pending>();
   const ready = createListeners<[Board]>();
   // The latest preview per board, sent on the next animation frame so a held arrow key posts once per frame.
@@ -52,12 +67,12 @@ export const createInspectLayer = (): InspectLayer => {
           finish: (answer) => {
             if (done) return;
             done = true;
-            clearTimeout(timer);
+            clock.cancelTimer(timer);
             pending.delete(entry);
             resolve(answer);
           },
         };
-        const timer = setTimeout(() => entry.finish({ kind: 'no-answer' }), INSPECT_TIMEOUT_MS);
+        const timer = clock.timer(() => entry.finish({ kind: 'no-answer' }), INSPECT_TIMEOUT_MS);
         pending.add(entry);
         // A preview still waiting for its frame would land after the new selection; drop it, the inspect resets the frame's.
         queued.delete(board);
@@ -70,12 +85,12 @@ export const createInspectLayer = (): InspectLayer => {
     },
     preview: (board, decls) => {
       queued.set(board, decls);
-      if (frame === 0) frame = requestAnimationFrame(flush);
+      if (frame === 0) frame = clock.frame(flush);
     },
     onReady: ready.add,
     notifyReady: (board) => ready.emit(board),
     dispose: () => {
-      cancelAnimationFrame(frame);
+      clock.cancelFrame(frame);
       frame = 0;
       queued.clear();
       for (const entry of [...pending]) entry.finish({ kind: 'no-answer' });

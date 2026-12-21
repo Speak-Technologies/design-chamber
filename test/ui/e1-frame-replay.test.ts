@@ -22,6 +22,7 @@ import { shortcutAction } from '../../src/ui/model/wall-input.ts';
 import { createFrameMessageHandler, type FrameMessageStore } from '../../src/ui/wall/frame-messages.ts';
 import { createHitController, type HitController } from '../../src/ui/wall/hit-controller.ts';
 import { createPickLayer, type PickLayer } from '../../src/ui/wall/pick-layer.ts';
+import { createInspectLayer, type InspectLayer } from '../../src/ui/wall/inspect-layer.ts';
 import type { CameraController } from '../../src/ui/wall/camera-controller.ts';
 import type { PopoverLayer } from '../../src/ui/wall/popover-layer.ts';
 import type { WallContext } from '../../src/ui/wall/wall-context.ts';
@@ -86,6 +87,8 @@ type Rig = {
   picks: PickLayer;
   hit: HitController;
   pickEvents: WallPick[];
+  /** The Properties panel's read side (AD-H3), on a clock that never fires: answers settle it, time never does. */
+  inspect: InspectLayer;
   calls: Call[];
   /** The `storage-batch` messages the handler forwarded to the saved-page-data controller (feature 19). */
   storage: Array<{ board: Board; batch: { clear: boolean; changes: Array<[string, string | null]> } }>;
@@ -152,6 +155,7 @@ const makeRig = (over: { readOnly?: boolean; pageMode?: boolean; frameMode?: Bri
   const offPick = picks.onPick((pick) => pickEvents.push(pick));
   const hit = createHitController(ctx, { camera, popovers, picks, boards: () => ({ values: () => [board].values(), at: () => board }), isPanning: () => false });
 
+  const inspect = createInspectLayer({ frame: () => 1, cancelFrame: () => undefined, timer: () => 1, cancelTimer: () => undefined });
   const handler = createFrameMessageHandler(
     ctx,
     {
@@ -167,6 +171,7 @@ const makeRig = (over: { readOnly?: boolean; pageMode?: boolean; frameMode?: Bri
         return shortcutAction({ key, shift, pageMode: ctx.pageMode }) !== null;
       },
       storage: (storageBoard, batch) => storage.push({ board: storageBoard, batch }),
+      inspect,
     },
     store,
   );
@@ -184,6 +189,7 @@ const makeRig = (over: { readOnly?: boolean; pageMode?: boolean; frameMode?: Bri
     picks,
     hit,
     pickEvents,
+    inspect,
     calls,
     storage,
     dispose: () => {
@@ -303,6 +309,17 @@ describe('E1: a frame message never writes', () => {
     // The typecheck already forces a key per type; this pins that each key carries at least one sample.
     for (const [type, samples] of Object.entries(VALID)) assert.ok(samples.length > 0, `no sample for ${type}`);
     for (const message of allValid()) assert.notEqual(parseFrameMessage(message), null, `sample ${message.type} should be valid`);
+  });
+
+  test('an inspect-result settles the Properties panel\'s question for that point and starts no write (AD-H3)', async () => {
+    const rig = makeRig();
+    let answer: string | null = null;
+    void rig.inspect.inspect(rig.board, { x: 50, y: 30 }).then((settled) => (answer = settled.kind));
+    for (const message of VALID['inspect-result']) rig.handle(message);
+    await flush();
+    assert.equal(answer, 'report', 'the frame\'s report reaches the panel');
+    await flush();
+    assert.deepEqual(rig.calls, [], 'a report is advice: no store call');
   });
 
   test('every valid message, replayed with no gesture pending, makes no store call at all', async () => {

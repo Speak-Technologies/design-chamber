@@ -147,6 +147,22 @@ export const run = async (helpers) => {
     check(!(await visible(`${BODY} .dc-prop[data-prop="color"] .dc-prop-error`)), `${tag}: and the refusal goes`);
     check(await visible(BODY), `${tag}: the panel stays open after putting back`);
 
+    // 4b. a value the browser would drop for that property is refused by its field
+    await p.type(FIELD('font-size'), 'banana');
+    await checkSoon(async () => straight((await text(`${BODY} .dc-prop[data-prop="font-size"] .dc-prop-error`)) ?? '') === "This value doesn't work for size.", `${tag}: banana is not a size`);
+    check(await p.guest(`return doc.querySelector(${JSON.stringify(APPLY)}).disabled`), `${tag}: and Apply stays off`);
+    await p.key('Escape', { focus: FIELD('font-size') });
+
+    // 4c. the swatch is drawn from the value: a clear fill shows clear (the checkerboard), a named colour gets the picker
+    const fillOf = (prop) => p.guest(`return doc.querySelector('${BODY} .dc-prop[data-prop="${prop}"] .dc-prop-swatch-fill')?.style.backgroundColor ?? null`);
+    const pickerOff = (prop) => p.guest(`return doc.querySelector('${BODY} .dc-prop[data-prop="${prop}"] .dc-prop-picker')?.disabled ?? null`);
+    check(/^rgba\(0, 0, 0, 0\)$/.test((await fillOf('background-color')) ?? ''), `${tag}: a clear fill is drawn clear, not black (${await fillOf('background-color')})`);
+    await p.type(FIELD('color'), 'red');
+    await checkSoon(async () => ((await fillOf('color')) ?? '').includes('255, 0, 0') && (await pickerOff('color')) === false, `${tag}: a named colour is drawn and the picker works with it`);
+    await p.type(FIELD('color'), 'var(--nope)');
+    await checkSoon(async () => (await pickerOff('color')) === true, `${tag}: a var() turns the picker off`);
+    await p.key('Escape', { focus: FIELD('color') });
+
     // 5. Enter applies one style edit: notice with Undo, the keyboard back on the wall
     await p.route('POST /designs/:slug/edits', { body: SAVED });
     await p.route('POST /designs/:slug/edits/:id/undo', { body: { files: ['screens/home.html'], stamps: {}, version: null } });
@@ -171,11 +187,38 @@ export const run = async (helpers) => {
     check((await value(FIELD('font-size'))) === '30px', `${tag}: the typed value is kept after a refusal`);
     check(await visible('.dc-props-foot .oc-sdk-btn[data-variant=outline]'), `${tag}: Reload and try again is offered`);
     await p.shot(`${tag}-4-stale`);
-    await p.clearRoutes();
+    // Reload and try again reads the file afresh and applies the kept values once more: one more write.
+    await p.route('POST /designs/:slug/edits', { body: SAVED });
+    const beforeRetry = await p.routeHits('POST /designs/:slug/edits');
     await p.click('.dc-props-foot .oc-sdk-btn', { text: 'Reload and try again' });
-    await checkSoon(async () => straight((await text('.dc-props-note')) ?? '') !== 'This file changed while you were editing. Nothing was saved.', `${tag}: the reload clears the refusal`);
-    check((await value(FIELD('font-size'))) === '30px', `${tag}: and keeps the typed value`);
+    await checkSoon(async () => (await p.routeHits('POST /designs/:slug/edits')) === beforeRetry + 1, `${tag}: Reload and try again applies the values again, once`);
+    await checkSoon(async () => straight((await text('.dc-props-note')) ?? '') !== 'This file changed while you were editing. Nothing was saved.', `${tag}: and the refusal goes`);
+
+    // 6b. the frame loads again while a write is on its way: once it settles, the panel selects the part in the new
+    // document, so a later preview still lands on it
+    await p.route('POST /designs/:slug/edits', { delayMs: 2500, body: SAVED });
+    await checkSoon(async () => !(await p.guest(`return doc.querySelector(${JSON.stringify(FIELD('font-size'))}).disabled`)), `${tag}: ready for the slow write`, 15000);
+    await p.type(FIELD('font-size'), '24px');
+    await p.key('Enter', { focus: FIELD('font-size') });
+    await p.guest('win.__dcFake.writeFile("coffee-subscription", "screens/home.html")');
+    await checkSoon(async () => !(await p.guest(`return doc.querySelector(${JSON.stringify(FIELD('font-size'))})?.disabled ?? true`)), `${tag}: the panel is ready after the slow write`, 15000);
+    await p.settle(800);
+    check(!(await visible('.dc-props-state .dc-banner')), `${tag}: the part is found again in the new document`);
+    await p.type(FIELD('font-size'), '44px');
+    await p.settle(500);
+    await p.shot(`${tag}-4b-preview-after-reload`);
     await p.key('Escape', { focus: FIELD('font-size') });
+    await p.clearRoutes();
+
+    // 6c. clicking another part with a valid typed value writes it once, then the panel shows the new part
+    await p.route('POST /designs/:slug/edits', { body: SAVED });
+    await p.type(FIELD('letter-spacing'), '2px');
+    const beforeMove = await p.routeHits('POST /designs/:slug/edits');
+    const h1 = await pickWhere(/^Actions for h1 /);
+    check(h1 !== null, `${tag}: the headline is clicked (${h1})`);
+    await checkSoon(async () => ((await text('.dc-props-title')) ?? '').startsWith('h1'), `${tag}: the panel moves to the headline (${await text('.dc-props-title')})`);
+    check((await p.routeHits('POST /designs/:slug/edits')) === beforeMove + 1, `${tag}: the typed letter spacing was written once for the first part`);
+    await p.clearRoutes();
 
     // 7. a part the file does not hold (a script made it): blocked, Ask the agent fills the ask bar
     await p.route('GET /designs/:slug/source', { body: { text: '<!doctype html><html><head><title>x</title></head><body><p>Something else</p></body></html>', bytes: 80, sha256: 'f'.repeat(64), utf8: true, link: false } });

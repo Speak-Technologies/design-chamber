@@ -54,7 +54,7 @@ A notice or banner appearing above the wall (or going, or changing its words) ne
 ## Properties (hand styling)
 Click a part of a design and choose **Properties** in the selection toolbar (or Ctrl/⌘+\\ for the last part clicked) to change how it looks by hand: text, fill and border, spacing, layout, size and position, effects, and a picture's fit. On the page it opens in the side dock beside the wall; on the rail it is a sheet, a bottom sheet with the wall above it when there is room. A phone views only and has no Properties.
 
-Values preview on the part as you type and nothing is saved until **Apply**, Enter, or leaving the panel: then one edit, one version, one Undo. Esc puts every value back. A value that would be refused says why under its field and Apply stays off. **Arrange** moves the part up or down, groups, ungroups or deletes it. A part a script made, or one that can't be styled, says so with **Ask the agent**. A file that changed meanwhile keeps your values with **Reload and try again**.
+Values preview on the part as you type and nothing is saved until **Apply**, Enter, leaving the panel, or clicking another part: then one edit, one version, one Undo. Esc puts every value back. A value that would be refused says why under its field and Apply stays off. **Arrange** moves the part up or down, groups, ungroups or deletes it. A part a script made, or one that can't be styled, says so with **Ask the agent**. A file that changed meanwhile keeps your values with **Reload and try again**.
 
 Flow: change a colour (3 steps: click the part, Properties, type and Enter). Rules and sentences: [Hand styling](../features/hand-styling.md). Screens: `test/ui/visual/scenarios/hand-styling.mjs`.
 

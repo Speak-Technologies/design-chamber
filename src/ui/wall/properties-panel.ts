@@ -17,6 +17,8 @@ import { banner, bannerWithActions, btn, loadingRow, type BtnHandle, type SheetH
 import {
   fieldKeyAction,
   hexOfColour,
+  pickedColour,
+  rgbaOf,
   PROPERTIES_COPY,
   PROPERTY_GROUPS,
   type ElementActionId,
@@ -77,11 +79,36 @@ export type PropertiesPanelHandle = {
   dispose: () => void;
 };
 
+/**
+ * A colour as the browser normalises it (`red`, `hsl()` and the rest become `#rrggbb` or `rgba()`), for drawing the
+ * swatch and filling the picker only: the value written is always what the field holds. Null when it is not a colour the
+ * browser can draw on its own (`var()`, a typo).
+ */
+const canvas2d = ((): CanvasRenderingContext2D | null => {
+  try {
+    return document.createElement('canvas').getContext('2d');
+  } catch {
+    return null;
+  }
+})();
+const normalisedColour = (value: string): string | null => {
+  const text = value.trim();
+  if (text === '' || canvas2d === null) return null;
+  // Two different starting colours: a value the canvas refuses leaves each as it was, so it is caught either way.
+  canvas2d.fillStyle = '#010203';
+  canvas2d.fillStyle = text;
+  const first = String(canvas2d.fillStyle);
+  canvas2d.fillStyle = '#040506';
+  canvas2d.fillStyle = text;
+  return first === String(canvas2d.fillStyle) ? first : null;
+};
+
 type Row = {
   view: FieldView;
   el: HTMLElement;
   input: HTMLInputElement | null;
   swatch: HTMLInputElement | null;
+  swatchFill: HTMLElement | null;
   select: SelectHandle | null;
   selectHost: HTMLElement | null;
   error: HTMLElement;
@@ -136,6 +163,7 @@ export const mountPropertiesPanel = (options: PropertiesPanelOptions): Propertie
     const own = h('span', { class: 'dc-prop-own', title: PROPERTIES_COPY.ownMark }, h('span', { class: 'dc-sr-only' }, `, ${PROPERTIES_COPY.ownMark.toLowerCase()}`));
     let input: HTMLInputElement | null = null;
     let swatch: HTMLInputElement | null = null;
+    let swatchFill: HTMLElement | null = null;
     let select: SelectHandle | null = null;
     let selectHost: HTMLElement | null = null;
     let control: HTMLElement;
@@ -171,18 +199,23 @@ export const mountPropertiesPanel = (options: PropertiesPanelOptions): Propertie
         event.stopPropagation();
       });
       if (spec.kind === 'colour') {
-        // The browser's own colour picker, beside the text: it writes #rrggbb into the field.
-        const picker = h('input', { type: 'color', class: 'dc-prop-swatch', 'aria-label': `${spec.label} picker`, tabindex: '-1' });
+        // The swatch is drawn from the value (a checkerboard shows through a clear or see-through colour); the browser's
+        // own colour picker sits on it and writes #rrggbb into the field, keeping a part-transparent colour's alpha.
+        const picker = h('input', { type: 'color', class: 'dc-prop-picker', 'aria-label': `${spec.label} picker`, tabindex: '-1' });
+        const fill = h('span', { class: 'dc-prop-swatch-fill', 'aria-hidden': 'true' });
         swatch = picker;
+        swatchFill = fill;
         picker.addEventListener('input', () => {
-          field.value = picker.value;
-          options.onField(spec.write, picker.value);
+          const shown = normalisedColour(rows.find((one) => one.input === field)?.view.value ?? field.value);
+          const next = pickedColour(picker.value, shown === null ? null : rgbaOf(shown));
+          field.value = next;
+          options.onField(spec.write, next);
         });
-        control = h('div', { class: 'dc-prop-colour' }, picker, field);
+        control = h('div', { class: 'dc-prop-colour' }, h('span', { class: 'dc-prop-swatch' }, fill, picker), field);
       } else control = field;
     }
     const el = h('div', { class: 'dc-prop', 'data-prop': spec.write, 'data-kind': spec.kind, 'data-wide': String(spec.wide === true || spec.kind === 'text' || spec.kind === 'colour') }, label, control, error, note);
-    return { view, el, input, swatch, select, selectHost, error, note, key: '' };
+    return { view, el, input, swatch, swatchFill, select, selectHost, error, note, key: '' };
   };
 
   const paintRow = (row: Row, view: FieldView, disabled: boolean): void => {
@@ -202,12 +235,16 @@ export const mountPropertiesPanel = (options: PropertiesPanelOptions): Propertie
       row.input.setAttribute('aria-invalid', String(view.error !== null));
       row.input.placeholder = view.removing ? view.initial : '';
     }
-    if (row.swatch) {
-      const hex = hexOfColour(view.value);
+    if (row.swatch && row.swatchFill) {
+      const normal = normalisedColour(view.value);
+      const rgba = normal === null ? null : rgbaOf(normal);
+      const hex = normal === null ? null : hexOfColour(normal);
       row.swatch.disabled = disabled || hex === null;
       if (hex !== null) row.swatch.value = hex;
-      // A preview of the colour behind the picker, from the value the user sees; only a plain colour is drawn.
-      row.swatch.dataset.plain = String(hex !== null);
+      row.swatch.title = hex === null ? 'The picker works with a plain colour' : `${row.view.spec.label} picker`;
+      // Drawn from numbers the panel parsed, never from the text itself.
+      row.swatchFill.style.backgroundColor = rgba === null ? '' : `rgba(${rgba.r}, ${rgba.g}, ${rgba.b}, ${rgba.a})`;
+      row.swatchFill.dataset.unknown = String(rgba === null);
     }
     if (row.select) {
       row.select.update({ value: view.value || null, options: view.options.map((option) => ({ id: option, label: option })), disabled });
@@ -216,8 +253,9 @@ export const mountPropertiesPanel = (options: PropertiesPanelOptions): Propertie
     }
     row.error.textContent = view.error ?? '';
     row.error.hidden = view.error === null;
-    row.note.textContent = view.removing ? PROPERTIES_COPY.removeNote : '';
-    row.note.hidden = !view.removing;
+    const noteText = view.removing ? PROPERTIES_COPY.removeNote : view.error === null ? view.hint : null;
+    row.note.textContent = noteText ?? '';
+    row.note.hidden = noteText === null;
   };
 
   // ---------------------------------------------------------------- groups

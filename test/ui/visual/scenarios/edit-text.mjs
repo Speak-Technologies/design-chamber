@@ -209,8 +209,8 @@ export const run = async (helpers) => {
     // keyboard: arrows move along the toolbar, Esc closes it and returns to the wall
     await p.guest(`doc.querySelector('${TOOLBAR} [data-action=edit]').focus()`);
     await p.key('ArrowRight', { focus: `${TOOLBAR} [data-action=edit]` });
-    check(await p.guest(`return doc.activeElement === doc.querySelector('${TOOLBAR} [data-action=comment]')`), `${tag}: the right arrow moves to the next action`);
-    await p.key('Escape', { focus: `${TOOLBAR} [data-action=comment]` });
+    check(await p.guest(`return doc.activeElement === doc.querySelector('${TOOLBAR} [data-action=properties]')`), `${tag}: the right arrow moves to the next action (Properties)`);
+    await p.key('Escape', { focus: `${TOOLBAR} [data-action=properties]` });
     await checkSoon(async () => !(await visible(TOOLBAR)), `${tag}: Esc closes the toolbar`);
     await checkSoon(() => p.guest('return doc.activeElement === doc.querySelector(".dc-wall")'), `${tag}: and returns the keyboard to the wall`);
 

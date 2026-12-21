@@ -71,7 +71,12 @@ type Session = {
   refusal: StyleRefusal | null;
   actionError: string | null;
   readFailed: string | null;
+  /** The frame loaded again while a write was on its way: read it again once the write settles. */
+  reloadAfter: boolean;
 };
+
+/** The browser's own word on a declaration: a value it would drop is refused by its field (a value the service allows can still mean nothing). */
+const supports = (prop: string, value: string): boolean => typeof CSS === 'undefined' || CSS.supports(prop, value);
 
 const sameTarget = (a: ElementTarget | null, b: ElementTarget | null): boolean => a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b);
 
@@ -110,7 +115,7 @@ export const mount: FeatureMount = (ctx) => {
   // ---------------------------------------------------------------- derived state
 
   const ownKeys = (current: Session): ReadonlySet<string> => new Set(current.check?.ok ? current.check.own.map((decl) => decl.key) : []);
-  const views = (current: Session) => (current.report === null ? [] : fieldViews(current.report, current.initial, current.pending, ownKeys(current), baseDir));
+  const views = (current: Session) => (current.report === null ? [] : fieldViews(current.report, current.initial, current.pending, ownKeys(current), baseDir, supports));
   /** Why nothing can be styled: the file, the part, or a refusal that will not change on a retry. */
   const styleBlock = (current: Session): { text: string; ask: boolean } | null => {
     if (current.check === null) return null;
@@ -168,11 +173,15 @@ export const mount: FeatureMount = (ctx) => {
 
   const paint = (): void => panel?.paint(viewOf(session));
 
-  /** What the frame wears: the valid typed values on the selected part, or nothing. */
+  /**
+   * What the frame wears: the valid typed values on the selected part, or nothing. The selection ring is drawn from the
+   * box the part had when it was clicked, so it is hidden while a preview may have changed that box, and back after.
+   */
   const syncPreview = (current: Session | null): void => {
     if (current === null) return;
-    const decls = viewing() || current.check?.ok !== true ? [] : previewOf(changeOf(current.pending, ownKeys(current)), baseDir);
+    const decls = viewing() || current.check?.ok !== true ? [] : previewOf(changeOf(current.pending, ownKeys(current)), baseDir, supports);
     wall.previewStyle(current.pick, decls.length === 0 ? null : decls);
+    if (session === current) wall.ringPick(decls.length === 0 ? current.pick : null);
   };
 
   // ---------------------------------------------------------------- reading the part
@@ -230,7 +239,7 @@ export const mount: FeatureMount = (ctx) => {
   const begin = (pick: WallPick): void => {
     const previous = session;
     if (previous) wall.previewStyle(previous.pick, null);
-    const current: Session = { pick, phase: 'loading', report: null, target: null, check: null, initial: {}, pending: {}, busy: null, reloading: false, refusal: null, actionError: null, readFailed: null };
+    const current: Session = { pick, phase: 'loading', report: null, target: null, check: null, initial: {}, pending: {}, busy: null, reloading: false, refusal: null, actionError: null, readFailed: null, reloadAfter: false };
     session = current;
     lastPick = pick;
     wall.ringPick(pick);
@@ -240,12 +249,20 @@ export const mount: FeatureMount = (ctx) => {
 
   // ---------------------------------------------------------------- writes
 
+  /** The session holds typed values that one Apply would write now (the same test Apply's own state uses). */
+  const canCommit = (current: Session | null): current is Session & { target: ElementTarget; check: Extract<SourceCheck, { ok: true }> } => {
+    if (!current || current.phase !== 'ready' || current.busy !== null || viewing() || current.target === null || current.check?.ok !== true) return false;
+    const fields = views(current);
+    return styleBlock(current) === null && fields.some((field) => field.changed) && !fields.some((field) => field.error !== null);
+  };
+
   /** One Apply: one `style` op. `focusWall`: Enter or the Apply button hands the keyboard back to the artboard. */
   const commit = async (focusWall: boolean): Promise<void> => {
     const current = session;
-    if (!current || current.phase !== 'ready' || current.busy !== null || viewing() || current.target === null || current.check?.ok !== true) return;
-    const fields = views(current);
-    if (styleBlock(current) !== null || !fields.some((field) => field.changed) || fields.some((field) => field.error !== null)) return;
+    if (!canCommit(current)) {
+      takeQueued();
+      return;
+    }
     const change = changeOf(current.pending, ownKeys(current));
     current.busy = 'style';
     current.refusal = null;
@@ -259,9 +276,16 @@ export const mount: FeatureMount = (ctx) => {
         current.initial = { ...current.initial, ...current.pending };
         current.pending = {};
         current.busy = null;
+        syncPreview(current);
         paint();
-        // The file changed: read it again for the next Apply's base (the frame reloads on its own and is read again then).
-        await readSource(current).catch(() => undefined);
+        if (current.reloadAfter && queued === null) {
+          // The frame loaded again during the write: select the part in the new document (its previews go there) and read the file.
+          current.reloadAfter = false;
+          await read(current, true).catch(() => undefined);
+        } else {
+          // The file changed: read it again for the next Apply's base (the frame reloads on its own and is read again then).
+          await readSource(current).catch(() => undefined);
+        }
         paint();
       }
       if (focusWall) wall.focus();
@@ -270,6 +294,10 @@ export const mount: FeatureMount = (ctx) => {
       current.busy = null;
       current.refusal = styleRefusalOf(describe(error));
       paint();
+      if (current.reloadAfter && queued === null) {
+        current.reloadAfter = false;
+        void read(current, true).catch(() => undefined);
+      }
     } finally {
       takeQueued();
     }
@@ -317,21 +345,26 @@ export const mount: FeatureMount = (ctx) => {
     paint();
   };
 
+  /** Reload and try again: read the file afresh (the new base), then apply the typed values once more. */
   const reload = async (): Promise<void> => {
     const current = session;
     if (!current || current.busy !== null) return;
     current.reloading = true;
     paint();
+    let again = false;
     try {
       await readSource(current);
       if (session !== current) return;
       current.refusal = null;
+      again = current.check?.ok === true;
     } catch {
       // read-failed is on show with Try again.
     } finally {
       current.reloading = false;
       paint();
     }
+    // The values still pass (the part is still there, nothing refused): one more try, as the button says.
+    if (again && session === current) await commit(false);
   };
 
   const askAgent = (): void => {
@@ -348,6 +381,25 @@ export const mount: FeatureMount = (ctx) => {
     bar.setSelection(current.pick.selection);
     bar.setText(text);
     bar.focus();
+  };
+
+  /**
+   * The panel moves to another part. Typed values that one Apply would write now are written first, as when focus leaves
+   * the panel (the click on the new part usually takes focus from it too; whichever comes first writes, once), and the
+   * panel follows the pick when the write settles. Values the checks refuse can't be written: they are put back.
+   */
+  const moveTo = (pick: WallPick): void => {
+    const current = session;
+    if (current && current.busy !== null) {
+      queued = pick;
+      return;
+    }
+    if (canCommit(current)) {
+      queued = pick;
+      void commit(false);
+      return;
+    }
+    begin(pick);
   };
 
   /** A pick that waited for a write: the panel follows it now. */
@@ -469,12 +521,7 @@ export const mount: FeatureMount = (ctx) => {
       wall.ringPick(pick);
       return;
     }
-    if (current && current.busy !== null) {
-      queued = pick;
-      return;
-    }
-    // Typed values that pass the checks were already written when focus left the panel; any left over can't be used: put back.
-    begin(pick);
+    moveTo(pick);
   };
 
   seams.set(wall, { open });
@@ -487,19 +534,19 @@ export const mount: FeatureMount = (ctx) => {
     if (!isOpen()) return;
     const current = session;
     if (current && current.pick.selection.key === pick.selection.key) return;
-    if (current && current.busy !== null) {
-      queued = pick;
-      return;
-    }
-    begin(pick);
+    moveTo(pick);
   });
 
   // The part's frame loaded again (after an Apply, an Undo, the agent's write, or the rail's live budget): read it again,
   // keeping what was typed, and show the preview on the new document.
   const offReady = wall.onFrameReady((board) => {
     const current = session;
-    if (!current || current.pick.board !== board || current.busy !== null || current.phase === 'loading') return;
-    if (current.phase !== 'ready') return;
+    if (!current || current.pick.board !== board || current.phase !== 'ready') return;
+    // Mid-write: the new document has no selection for the previews to land on. Read it again once the write settles.
+    if (current.busy !== null) {
+      current.reloadAfter = true;
+      return;
+    }
     void read(current, true).catch(() => undefined);
   });
 
