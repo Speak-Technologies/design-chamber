@@ -4,8 +4,8 @@
 // markup. Page titles, item text and links are agent-written data: they reach the DOM through `textContent` only.
 
 import type { GoTo } from '../../shared/board/links.ts';
-import type { BoardFile, BoardId, BoardOp } from '../../shared/board/schema.ts';
-import type { BoardLayout } from './chrome/port.ts';
+import type { BoardFile, BoardId, BoardItem, BoardOp } from '../../shared/board/schema.ts';
+import type { BoardLayout, ExtraControl } from './chrome/port.ts';
 import type { BoardView } from './render/board-view-types.ts';
 
 export type OrganiseHost = {
@@ -43,9 +43,16 @@ export type OrganiseHost = {
   selection: () => readonly BoardId[];
 };
 
-/** What a mounted part gives back. `update` is called when the board, the page or the selection changed; `follow` when the camera moved. */
+/**
+ * What a mounted part gives back. `update` is called when the board, the page or the selection changed; `follow` when
+ * the camera moved (once per camera change: keep it cheap, no layout reads). `controls`: buttons for the selected
+ * item's toolbar (Link, Arrange). `key`: a key the part owns (Ctrl/Cmd+F); answer true when it was used, and the editor
+ * stops the browser's own action.
+ */
 export type OrganisePart = {
   update: () => void;
   follow?: () => void;
+  controls?: (items: readonly BoardItem[]) => ExtraControl[];
+  key?: (event: KeyboardEvent) => boolean;
   dispose: () => void;
 };

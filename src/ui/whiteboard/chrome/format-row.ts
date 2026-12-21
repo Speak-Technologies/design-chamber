@@ -11,7 +11,7 @@ import { focusSwatchGrid, mountSwatchGrid, SWATCH_MIXED } from './swatch-grid.ts
 import { effectiveMode } from './toolbar.ts';
 import type { BoardFont, BoardItem } from '../../../shared/board/schema.ts';
 import { BOARD_TITLE_MAX } from '../../../shared/limits.ts';
-import type { ChromeActions, ChromeState, FormatChange, Swatch } from './port.ts';
+import type { ChromeActions, ChromeState, ExtraControl, FormatChange, Swatch } from './port.ts';
 
 export type FormatRowHandle = {
   el: HTMLElement;
@@ -127,12 +127,32 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     return button;
   };
 
+  /** A button an organising part adds (Link, Arrange): reachable by keys even when it can't act, and says why. */
+  const extraButton = (control: ExtraControl): HTMLButtonElement => {
+    const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt', 'data-action': control.key, 'data-key': control.key, 'aria-label': control.aria, title: control.disabled ?? control.title ?? control.aria }, control.icon ? icon(control.icon, 16) : null, control.text === '' ? null : h('span', { class: 'dc-wb-fmt-text' }, control.text));
+    if (control.popup !== undefined) {
+      button.setAttribute('aria-haspopup', control.popup);
+      button.setAttribute('aria-expanded', 'false');
+    }
+    if (control.pressed !== undefined) button.setAttribute('aria-pressed', String(control.pressed));
+    if (control.disabled) button.setAttribute('aria-disabled', 'true');
+    button.addEventListener('click', () => {
+      if (control.disabled) {
+        actions.say?.(control.disabled);
+        return;
+      }
+      control.run(button);
+    });
+    return button;
+  };
+
   const render = (): void => {
     const items = state.selection.items;
     const controls = formatControls(items);
     const touch = selectionActions(items, coarse || state.layout === 'phone');
     const media = mediaTarget(items);
-    const show = effectiveMode(state) === 'edit' && items.length > 0 && (hasFormatControls(controls) || touch.length > 0 || media !== null);
+    const extra = effectiveMode(state) === 'edit' && items.length > 0 ? (actions.extraControls?.(items) ?? []) : [];
+    const show = effectiveMode(state) === 'edit' && items.length > 0 && (hasFormatControls(controls) || touch.length > 0 || media !== null || extra.length > 0);
     // Focus on a control stays on it (or the one in its place) when the row draws again.
     const had = keyOf(el.ownerDocument.activeElement);
     el.hidden = !show;
@@ -180,6 +200,8 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
         nodes.push(crop);
       }
     }
+    // Organising controls (Link, Arrange): a part of the board's own, drawn like the rest of the row.
+    for (const control of extra) nodes.push(extraButton(control));
     if (touch.length > 0) {
       const group = h('span', { class: 'dc-wb-fmt-group', role: 'group', 'aria-label': 'Selection' });
       for (const action of touch) {
@@ -198,6 +220,9 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     }
   };
 
+  /** What the organising controls say now, so the row draws again when a link or a lock changes what they offer. */
+  const extraKey = (at: ChromeState): string => (effectiveMode(at) === 'edit' && at.selection.items.length > 0 ? JSON.stringify((actions.extraControls?.(at.selection.items) ?? []).map((c) => [c.key, c.text, c.aria, c.disabled ?? null, c.pressed ?? null])) : '');
+
   const onKeydown = (event: KeyboardEvent): void => {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
     const focusable = [...el.querySelectorAll<HTMLButtonElement>('button')];
@@ -214,7 +239,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     controls: () => (el.hidden ? [] : [...el.querySelectorAll<HTMLButtonElement>('button')].filter((button) => !button.disabled)),
     update: (next) => {
       // Rebuild only when something the row shows changed: a camera or zoom update must not close an open menu.
-      const before = signature(state);
+      const before = signature(state) + extraKey(state);
       const paletteBefore = paletteKey(state);
       state = next;
       // An open colour list would keep the other rendering's swatches.
@@ -222,7 +247,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
         popover?.close(false);
         popover = null;
       }
-      if (signature(next) !== before) render();
+      if (signature(next) + extraKey(next) !== before) render();
     },
     dispose: () => {
       popover?.close(false);

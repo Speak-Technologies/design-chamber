@@ -19,11 +19,12 @@ import type { ItemLink } from '../../../guest/flows.ts';
 import { toast } from '../../components/actions.ts';
 import { createAskBar } from '../../components/ask-bar.ts';
 import { createScope, errorText, h } from '../../components/dom.ts';
-import { btn, iconBtn, openMenu, openSheet, type SheetHandle } from '../../components/kit.ts';
+import { btn, confirmDialog, iconBtn, openMenu, openSheet, type SheetHandle } from '../../components/kit.ts';
 import { createNotices } from '../../components/notices.ts';
 import { createRestoreFlow } from '../../components/restore-flow.ts';
 import { mountVersions, type VersionsHandle } from '../../components/versions-drawer.ts';
-import { client, feed, flows, guestHost, store } from '../../guest.ts';
+import { client, feed, flows, guestHost, host as hostCalls, store } from '../../guest.ts';
+import { mountOrganise, type Organise } from '../organise.ts';
 import { askResultText } from '../../model/ask-bar-model.ts';
 import { isMacPlatform } from '../../model/board/keys.ts';
 import { mountA11yTree } from '../a11y-tree.ts';
@@ -278,15 +279,16 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   };
 
   /** Every edit of the user's goes here: an add past the board's cap is refused with the limit named, nothing changed. */
-  const commit = (ops: BoardOp[], label: string): void => {
-    if (ops.length === 0) return;
+  const commit = (ops: BoardOp[], label: string): boolean => {
+    if (ops.length === 0) return true;
     const full = capRefusal(doc.state().board, ops);
     if (full !== null) {
       say(full, 'warning', 'editor-board-full');
-      return;
+      return false;
     }
     const outcome = doc.apply(ops, label);
     if (!outcome.ok) say(outcome.message, 'warning');
+    return outcome.ok;
   };
 
   let takenCache: { board: BoardFile | null; taken: (id: string) => boolean } | null = null;
@@ -324,6 +326,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       media.follow();
       tools.table.followCamera();
       crop.follow();
+      organise?.follow();
       // The screen-reader mirror re-sorts every item by distance from the middle: once the view rests, not every frame.
       clearTimeout(cameraRest);
       cameraRest = setTimeout(() => live() && a11y.update(), CAMERA_REST_MS);
@@ -452,8 +455,12 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   };
 
   const parts = viewActions(view, (tool, option) => tools.setTool(tool, option === 'rect' || option === 'rounded' || option === 'ellipse' || option === 'diamond' || option === 'connector' || option === 'line' ? option : undefined));
+  /** The organising parts (arrange, minimap, find, links, nested pages): made once the view and the chrome exist. */
+  let organise: Organise | null = null;
   const actions: ChromeActions = {
     ...parts,
+    extraControls: (items) => organise?.controls(items) ?? [],
+    say: (text) => say(text, 'info', 'editor-organise'),
     setTool: (tool, option) => tools.setTool(tool, option),
     undo: undoOnce,
     redo: () => void doc.redo(),
@@ -616,6 +623,46 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     live,
   });
 
+  // Organising: arrange, minimap, find and replace, item links, nested pages (WP-W5). One port, see organise-host.ts.
+  organise = mountOrganise({
+    view,
+    stage,
+    layout,
+    coarse: ctx.device.coarse,
+    board: () => doc.state().board,
+    pageId: () => pageId,
+    selectPage,
+    readOnly: () => readOnlyIn(doc.state()),
+    commit,
+    say,
+    announce: (text) => a11y.announce(text),
+    popupHost: () => ctx.actions.host,
+    focusBoard: () => view.element.focus({ preventScroll: true }),
+    openExternal: (url) =>
+      confirmDialog(ctx.actions.host, {
+        title: 'Open this link in your browser?',
+        body: h('p', null, h('code', { class: 'dc-path' }, url)),
+        confirmLabel: 'Open in browser',
+        onConfirm: async () => {
+          await hostCalls.openUrl(url);
+        },
+      }),
+    goTo: (target) => {
+      if (target.page !== pageId) selectPage(target.page);
+      // A target inside a hidden section: the section is shown first (one undo step), so the jump has something to land on.
+      if (target.reveal !== null) {
+        if (readOnlyIn(doc.state())) say('That item is inside a hidden section. Show the section to see it.', 'info', 'editor-link-hidden');
+        else if (commit([{ op: 'set', id: target.reveal, props: { hidden: false } }], 'Show section')) say('Showed the hidden section that holds it.', 'info', 'editor-link-hidden');
+      }
+      if (target.item === null) view.fit('page');
+      else {
+        view.setSelection([target.item]);
+        view.fit('selection');
+      }
+    },
+    selection: () => view.selection(),
+  });
+
   // ---------------------------------------------------------------- doc to view and chrome
   const chromeOf = (state: BoardDocState): Partial<ChromeState> => {
     const page = pageById(state.board, pageId);
@@ -710,6 +757,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     chrome.update(chromeOf(state));
     a11y.update();
     paintSelection();
+    organise?.update();
     askBar.el.hidden = state.board === null;
     if (!focused && state.phase === 'ready' && layout === 'page') {
       focused = true;
@@ -746,6 +794,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     const items = selectedItems();
     chrome.update({ selection: { items } });
     a11y.update();
+    organise?.update();
     const page = pageById(doc.state().board, pageId);
     askBar.setChipLabel(attachChip && page !== null ? { tag: '', text: boardAskChip(items, page.title), where: '' } : null);
   };
@@ -932,6 +981,10 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   let perLine = false;
   scope.listen(stage, 'compositionstart', () => void (composing = true));
   scope.listen(stage, 'compositionend', () => void (composing = false));
+  // Keys the organising parts own (find, minimap): anywhere in the editor, so Ctrl/Cmd+F is never the browser's find.
+  scope.listen(shell, 'keydown', (event: KeyboardEvent) => {
+    if (!event.defaultPrevented && organise?.key(event) === true) event.preventDefault();
+  });
   scope.listen(stage, 'keydown', (event: KeyboardEvent) => {
     perLine = event.shiftKey && (event.key === 'V' || event.key === 'v' || event.code === 'KeyV');
     if (event.defaultPrevented || mode !== 'edit') return;
@@ -1142,6 +1195,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       scope.dispose();
       askBar.dispose();
       itemControls.dispose();
+      organise?.dispose();
       a11y.dispose();
       chrome.dispose();
       tools.dispose();

@@ -86,6 +86,15 @@ const ICONS = {
   // A right-angle connector with an arrow head, and a plain line.
   connector: ['M4 17h6a2 2 0 0 0 2-2V9a2 2 0 0 1 2-2h6', 'm17 4 3 3-3 3'],
   line: ['M5 19 19 5'],
+  // How a connector runs (W3): straight with a head, and one smooth curve with a head (the right-angle one is `connector`).
+  'route-straight': ['M5 19 19 5', 'M13 5h6v6'],
+  'route-curved': ['M4 18c8 0 8-12 15-12', 'm16 3 3 3-3 3'],
+  // Draw (a pen nib), Eraser (a block at an angle) and Stickers (a face), the W3 tools.
+  draw: ['M12 19l7-7 3 3-7 7-3-3z', 'M18 13l-1.5-7.5L2 2l3.5 14.5L13 18z', 'M2 2l7.6 7.6', 'M11 11a2 2 0 1 0 0 4 2 2 0 0 0 0-4z'],
+  eraser: ['m7 21-4.3-4.3a2 2 0 0 1 0-2.8l9.6-9.6a2 2 0 0 1 2.8 0l5.6 5.6a2 2 0 0 1 0 2.8L13 21', 'M22 21H7', 'm5 11 9 9'],
+  stickers: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M8 14s1.5 2 4 2 4-2 4-2', 'M9 9h.01', 'M15 9h.01'],
+  // A shape that is not one of the first four: a hexagon.
+  'shape-more': ['M8 4h8l5 8-5 8H8l-5-8z'],
   // Mind map (WP-W4-B): a central box with three branches curving out to the right.
   mindmap: ['M3 10h6v4H3z', 'M9 12c3 0 3-6 6-6h1', 'M9 12h7', 'M9 12c3 0 3 6 6 6h1', 'M18 5h3v2h-3z', 'M18 11h3v2h-3z', 'M18 17h3v2h-3z'],
   // A topic with a new one beside it (a child) or under it (a sibling).
@@ -101,6 +110,13 @@ const ICONS = {
   'align-left': ['M4 6h16', 'M4 10h10', 'M4 14h16', 'M4 18h10'],
   'align-center': ['M4 6h16', 'M7 10h10', 'M4 14h16', 'M7 18h10'],
   'align-right': ['M4 6h16', 'M10 10h10', 'M4 14h16', 'M10 18h10'],
+  // Organising a board (WP-W5): find (a magnifier), the minimap (a small map with its view frame), nested pages (a
+  // tree), arrange (three boxes on a shared line) and a broken link (the link with a slash).
+  search: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'm21 21-5-5'],
+  minimap: ['M3 5h18v14H3z', 'M13 9h5v6h-5z'],
+  tree: ['M5 4h6v4H5z', 'M13 10h6v4h-6z', 'M13 17h6v3h-6z', 'M8 8v10', 'M8 12h5', 'M8 18h5'],
+  arrange: ['M4 4v16', 'M8 6h10v4H8z', 'M8 14h6v4H8z'],
+  unlink: ['M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1', 'M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1', 'M4 4l16 16'],
   // A type this build does not know: a plain square with a question mark.
   unknown: ['M4 4h16v16H4z', 'M9.75 9.5a2.25 2.25 0 1 1 3.2 2c-.6.3-.95.8-.95 1.4v.35', 'M12 16.5h.01'],
   // Something else: open corners around a plus, a type still to be picked.
