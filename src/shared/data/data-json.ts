@@ -60,13 +60,13 @@ export const DATA_SCHEMA_PATTERN = /^design-chamber\/data@([1-9][0-9]{0,5})$/;
 export const DATA_PARAM_NAME_PATTERN = /^[a-z_][a-z0-9_]{0,31}$/;
 export const DATA_SOURCE_FILE_EXTENSIONS: readonly string[] = Object.freeze(['csv', 'tsv', 'json', 'txt', 'xlsx']);
 
-const COLUMN_TYPES: ReadonlySet<string> = new Set(['number', 'money', 'percent', 'date', 'datetime', 'text', 'yesno']);
+export const COLUMN_TYPES: ReadonlySet<string> = new Set(['number', 'money', 'percent', 'date', 'datetime', 'text', 'yesno']);
 const CACHE_AGES: ReadonlySet<string> = new Set(['15m', '1h', '6h', '1d', '1w', 'never']);
-const BUCKETS: ReadonlySet<string> = new Set(['day', 'week', 'month', 'quarter', 'year']);
-const SOURCE_KINDS: ReadonlySet<string> = new Set(['file', 'web', 'agent', 'saved', 'calc']);
-const PART_KINDS: ReadonlySet<string> = new Set(['number', 'line', 'area', 'bar', 'scatter', 'combo', 'donut', 'table', 'filter', 'text']);
+export const BUCKETS: ReadonlySet<string> = new Set(['day', 'week', 'month', 'quarter', 'year']);
+export const SOURCE_KINDS: ReadonlySet<string> = new Set(['file', 'web', 'agent', 'saved', 'calc']);
+export const PART_KINDS: ReadonlySet<string> = new Set(['number', 'line', 'area', 'bar', 'scatter', 'combo', 'donut', 'table', 'filter', 'text']);
 const CHART_KINDS: ReadonlySet<string> = new Set(['line', 'area', 'bar', 'scatter', 'combo']);
-const FILTER_KINDS: ReadonlySet<string> = new Set(['select', 'multi', 'date-range', 'search']);
+export const FILTER_KINDS: ReadonlySet<string> = new Set(['select', 'multi', 'date-range', 'search']);
 const DATE_PRESETS: ReadonlySet<string> = new Set(['7d', '30d', '90d', 'month', 'quarter', 'year']);
 const SOURCE_KIND_NAME: Readonly<Record<SourceKind, string>> = { file: 'file', web: 'web address', agent: 'through the agent', saved: 'saved rows', calc: 'calculated' };
 

@@ -56,8 +56,36 @@ export const mentionSubtitle = (design: Pick<DesignSummary, 'kind' | 'screenCoun
   return parts.join(' · ');
 };
 
+/** What the menu ranks: a design's row or a data page's. */
+export type MentionCandidate = { slug: string; title: string; updated: string; projectDirectory: string | null; subtitle: string };
+
+/** The facts of a data page the menu shows: the summary's counts and its open comments (`KnownArtifactSummary`'s fields, nothing more). */
+export type DataPageRow = {
+  slug: string;
+  title: string;
+  updated: string;
+  projectDirectory: string | null;
+  openComments: number;
+  facts: { pending: boolean; counts: readonly { label: string; n: number }[] };
+};
+
+/** "Data page · 1 source · 7 parts · 2 open comments", or "Data page · nothing built yet" before the agent has laid it out. */
+export const dataMentionSubtitle = (page: Pick<DataPageRow, 'openComments' | 'facts'>): string => {
+  const parts = ['Data page'];
+  if (page.facts.pending && page.facts.counts.every((count) => count.n === 0)) parts.push('nothing built yet');
+  else parts.push(...page.facts.counts.map((count) => `${count.n} ${count.label}`));
+  if (page.openComments > 0) parts.push(plural(page.openComments, 'open comment', 'open comments'));
+  return parts.join(' · ');
+};
+
+export const designCandidates = (designs: readonly DesignSummary[]): MentionCandidate[] =>
+  designs.map((design) => ({ slug: design.slug, title: design.title, updated: design.updated, projectDirectory: design.projectDirectory, subtitle: mentionSubtitle(design) }));
+
+export const dataPageCandidates = (pages: readonly DataPageRow[]): MentionCandidate[] =>
+  pages.map((page) => ({ slug: page.slug, title: page.title, updated: page.updated, projectDirectory: page.projectDirectory, subtitle: dataMentionSubtitle(page) }));
+
 /** 0 title starts with the query, 1 the slug does, 2 either contains it; `null` when neither does. An empty query is rank 0 for all. */
-const rankOf = (design: DesignSummary, query: string): 0 | 1 | 2 | null => {
+const rankOf = (design: Pick<MentionCandidate, 'slug' | 'title'>, query: string): 0 | 1 | 2 | null => {
   if (query === '') return 0;
   const title = fold(design.title);
   if (title.startsWith(query)) return 0;
@@ -71,32 +99,30 @@ const timeOf = (iso: string): number => {
 };
 
 /**
- * The rows for `query`: title prefix, then slug prefix, then contains; inside a rank the designs
- * made for the composer's project (`directory`) come first, then the newest. Never more than
+ * The rows for `query`: title prefix, then slug prefix, then contains; inside a rank the items made
+ * for the composer's project (`directory`) come first, then the newest. Never more than
  * `limits.maxItems`. The query is clipped and folded here, so a caller passes it as typed.
  */
-export const searchDesigns = (designs: readonly DesignSummary[], query: string, directory: string | null, limits: SearchLimits): MentionRow[] => {
+export const searchCandidates = (candidates: readonly MentionCandidate[], query: string, directory: string | null, limits: SearchLimits): MentionRow[] => {
   const needle = fold(query.slice(0, MENTION_QUERY_MAX)).trim();
-  const here = (design: DesignSummary): boolean => directory !== null && design.projectDirectory !== null && sameDirectory(directory, design.projectDirectory);
-  const ranked: { design: DesignSummary; rank: number; here: boolean }[] = [];
-  for (const design of designs) {
-    const rank = rankOf(design, needle);
-    if (rank !== null) ranked.push({ design, rank, here: here(design) });
+  const here = (item: MentionCandidate): boolean => directory !== null && item.projectDirectory !== null && sameDirectory(directory, item.projectDirectory);
+  const ranked: { item: MentionCandidate; rank: number; here: boolean }[] = [];
+  for (const item of candidates) {
+    const rank = rankOf(item, needle);
+    if (rank !== null) ranked.push({ item, rank, here: here(item) });
   }
-  ranked.sort(
-    (a, b) =>
-      a.rank - b.rank ||
-      Number(b.here) - Number(a.here) ||
-      timeOf(b.design.updated) - timeOf(a.design.updated) ||
-      a.design.slug.localeCompare(b.design.slug),
-  );
-  return ranked.slice(0, limits.maxItems).map(({ design }) => ({
-    id: design.slug,
-    title: clip(oneLine(design.title) === '' ? design.slug : oneLine(design.title), limits.maxTitle),
-    subtitle: clip(mentionSubtitle(design), limits.maxTitle),
-    url: mentionUrlOf(design.slug),
+  ranked.sort((a, b) => a.rank - b.rank || Number(b.here) - Number(a.here) || timeOf(b.item.updated) - timeOf(a.item.updated) || a.item.slug.localeCompare(b.item.slug));
+  return ranked.slice(0, limits.maxItems).map(({ item }) => ({
+    id: item.slug,
+    title: clip(oneLine(item.title) === '' ? item.slug : oneLine(item.title), limits.maxTitle),
+    subtitle: clip(item.subtitle, limits.maxTitle),
+    url: mentionUrlOf(item.slug),
   }));
 };
+
+/** The designs matching what the user typed (see `searchCandidates`). */
+export const searchDesigns = (designs: readonly DesignSummary[], query: string, directory: string | null, limits: SearchLimits): MentionRow[] =>
+  searchCandidates(designCandidates(designs), query, directory, limits);
 
 // ---- The text the agent reads ----
 

@@ -83,6 +83,7 @@ import { ApiError, type Router } from '../http.ts';
 import { foldsCase } from '../paths.ts';
 import { readCopyRecord } from '../store.ts';
 import { ensureVersionsService } from '../versions.ts';
+import { createDataChip } from '../data/data-chat.ts';
 import { boardPrompt, createBoardChip } from '../whiteboard/board-chat.ts';
 import { parseElement } from './comments.ts';
 import { whiteboardOrNull } from './whiteboards.ts';
@@ -624,6 +625,7 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
       // own text; the whiteboard's is the `/board` text (whiteboard technical §14.3).
       const adapter = assertCreatable(ensureArtifactStore(ctx).registry, input.type, 'chip');
       if (adapter.spec.id === 'whiteboard') return createBoardChip(ctx, { brief: input.brief, projectDirectory: input.projectDirectory });
+      if (adapter.spec.id === 'data') return createDataChip(ctx, { brief: input.brief, projectDirectory: input.projectDirectory });
       throw new ApiError('internal', 'Not built yet.');
     }
     if (input.preset !== null && (await readPreset(ctx.packageRoot, input.preset)) === null) {

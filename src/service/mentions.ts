@@ -1,6 +1,7 @@
 // The service half of the composer's `@` menu (documentation/specs/phase-1-5-sdk-2-7.md §U6).
 //
-// Search answers from the in-memory design index and never touches the disk, so it fits the host's
+// Search answers from the in-memory design index, plus (when data pages ship) a list of them the artifact store
+// reads at most every `MENTION_DATA_LIST_TTL_MS` and never waits on past `MENTION_DATA_WAIT_MS`, so it fits the host's
 // 2 second budget. Resolve runs once, when the user picks a row: it reads that one design through
 // the store (which validates the slug and contains the folder under the designs root), looks at
 // three fixed file names inside it, and builds the text the agent reads. Nothing here writes.
@@ -11,8 +12,9 @@ import path from 'node:path';
 import { MENTIONS_ITEMS_MAX, MENTION_ID_MAX, MENTION_TEXT_MAX, MENTION_TITLE_MAX } from '@openchamber/sdk';
 
 import type { MentionsResolveResponse, MentionsSearchResponse } from '../shared/api.ts';
-import { buildMentionText, searchDesigns, type CheckCounts } from '../shared/agent/mention.ts';
+import { buildMentionText, dataPageCandidates, designCandidates, searchCandidates, type CheckCounts, type MentionCandidate } from '../shared/agent/mention.ts';
 import { MENTION_INDEX_WAIT_MS, SLUG_PATTERN } from '../shared/limits.ts';
+import { ensureArtifactStore } from './artifacts/store.ts';
 import { ensureChecksService, type ChecksService } from './check/service.ts';
 import { dataMentionText } from './data/data-read.ts';
 import { assertDataPage } from './routes/data.ts';
@@ -32,10 +34,64 @@ const hasFile = async (folder: string, ...parts: string[]): Promise<boolean> => 
   }
 };
 
-/** Designs matching what the user typed after `@`, from memory. A cold index answers nothing; the next keystroke asks again. */
-export const searchMentions = async (ctx: ServiceContext, input: { query: string; directory: string | null }): Promise<MentionsSearchResponse> => {
+/** How long the data pages' list is trusted. A new page shows in the menu within this; a removed one answers "no longer in your folder" when picked. */
+export const MENTION_DATA_LIST_TTL_MS = 2000;
+
+type DataList = { at: number; rows: MentionCandidate[]; loading: Promise<void> | null };
+/** The data pages' list per service: read from the artifact store at most once per `MENTION_DATA_LIST_TTL_MS`, never inside a keystroke's wait. */
+const dataLists = new WeakMap<ServiceContext, DataList>();
+
+/** The most a keystroke waits on the data pages' list: the design index has its own wait before it, and the host gives the whole search about 2 seconds. */
+export const MENTION_DATA_WAIT_MS = 500;
+
+export type SearchDeps = { now?: () => number };
+
+/**
+ * The data pages for the menu: none while this build does not ship the type (the registry has no adapter for it), else
+ * the last list the store gave. A stale list is refreshed in the background and the search waits for it only up to
+ * `MENTION_DATA_WAIT_MS`; a slow or failing store answers the last list (or none), so designs still show.
+ */
+const dataPageRows = async (ctx: ServiceContext, now: () => number): Promise<MentionCandidate[]> => {
+  const store = ensureArtifactStore(ctx);
+  const spec = store.registry.types.find((one) => one.id === 'data');
+  if (spec === undefined || !spec.capabilities.mentions || store.registry.adapterOf('data') === undefined) return [];
+  const list = dataLists.get(ctx) ?? { at: Number.NEGATIVE_INFINITY, rows: [], loading: null };
+  dataLists.set(ctx, list);
+  if (list.loading === null && now() - list.at >= MENTION_DATA_LIST_TTL_MS) {
+    list.loading = store
+      .list()
+      .then((all) => {
+        list.rows = dataPageCandidates(all.flatMap((item) => (item.type === 'data' ? [item] : [])));
+        list.at = now();
+      })
+      .catch((error: unknown) => {
+        // A broken list keeps the last good one; the next keystroke asks again after the wait below.
+        list.at = now();
+        ctx.log.warn('mentions.data-pages-unreadable', { error: error instanceof ApiError ? error.code : ((error as NodeJS.ErrnoException | null)?.code ?? 'unknown') });
+      })
+      .finally(() => {
+        list.loading = null;
+      });
+  }
+  if (list.loading !== null) {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, MENTION_DATA_WAIT_MS);
+    });
+    try {
+      await Promise.race([list.loading, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return list.rows;
+};
+
+/** Designs, and data pages when this build ships them, matching what the user typed after `@`, from memory. A cold index answers nothing; the next keystroke asks again. */
+export const searchMentions = async (ctx: ServiceContext, input: { query: string; directory: string | null }, deps: SearchDeps = {}): Promise<MentionsSearchResponse> => {
   if (!(await ctx.designIndex.ready(MENTION_INDEX_WAIT_MS))) return { items: [] };
-  return { items: searchDesigns(ctx.designIndex.all(), input.query, input.directory, { maxItems: MENTIONS_ITEMS_MAX, maxTitle: MENTION_TITLE_MAX }) };
+  const pages = await dataPageRows(ctx, deps.now ?? Date.now);
+  return { items: searchCandidates([...designCandidates(ctx.designIndex.all()), ...pages], input.query, input.directory, { maxItems: MENTIONS_ITEMS_MAX, maxTitle: MENTION_TITLE_MAX }) };
 };
 
 /**
