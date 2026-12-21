@@ -76,6 +76,16 @@
 .dc-wb-tabs::-webkit-scrollbar {
   display: none;
 }
+/* More tabs past an edge: that edge fades (an alpha mask, no colour of its own). */
+.dc-wb-tabs[data-more-start='true'] {
+  mask-image: linear-gradient(to right, transparent, black var(--dc-s5));
+}
+.dc-wb-tabs[data-more-end='true'] {
+  mask-image: linear-gradient(to left, transparent, black var(--dc-s5));
+}
+.dc-wb-tabs[data-more-start='true'][data-more-end='true'] {
+  mask-image: linear-gradient(to right, transparent, black var(--dc-s5), black calc(100% - var(--dc-s5)), transparent);
+}
 .dc-wb-tab-wrap {
   display: flex;
   flex: none;

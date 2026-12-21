@@ -13,6 +13,9 @@ import { effectiveMode } from './toolbar.ts';
 
 export type PageStripHandle = { el: HTMLElement; update: (state: ChromeState) => void; dispose: () => void };
 
+/** How wide the fade at a cut edge is: `--dc-s5`, as `.dc-wb-tabs[data-more-*]` draws it. */
+const EDGE_FADE_PX = 24;
+
 export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): PageStripHandle => {
   let state = initial;
   let renaming: string | null = null;
@@ -156,10 +159,20 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
     if (current && tablist.clientWidth > 0) {
       const left = current.offsetLeft;
       const right = left + current.offsetWidth;
-      if (left < tablist.scrollLeft) tablist.scrollLeft = left;
-      else if (right > tablist.scrollLeft + tablist.clientWidth) tablist.scrollLeft = right - tablist.clientWidth;
+      // Clear of the edge fades too (unless it is the first or the last thing in the strip, where no fade is drawn).
+      if (left - EDGE_FADE_PX < tablist.scrollLeft) tablist.scrollLeft = Math.max(0, left - EDGE_FADE_PX);
+      else if (right + EDGE_FADE_PX > tablist.scrollLeft + tablist.clientWidth) tablist.scrollLeft = right + EDGE_FADE_PX - tablist.clientWidth;
     }
+    markEdges();
   };
+
+  /** A tab cut by an edge fades out there, so the strip reads as one that scrolls (not as a clipped label). */
+  const markEdges = (): void => {
+    const more = tablist.scrollWidth - tablist.clientWidth;
+    tablist.dataset.moreStart = String(more > 1 && tablist.scrollLeft > 1);
+    tablist.dataset.moreEnd = String(more > 1 && tablist.scrollLeft < more - 1);
+  };
+  tablist.addEventListener('scroll', markEdges, { passive: true });
 
   tablist.addEventListener('keydown', (event) => {
     if (event.target instanceof HTMLInputElement) return;
@@ -193,6 +206,8 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
       const before = signature(state);
       state = next;
       if (signature(next) !== before) render();
+      // The width may have changed with the rail: the fades follow.
+      else markEdges();
     },
     dispose: () => closeMenu?.(),
   };
