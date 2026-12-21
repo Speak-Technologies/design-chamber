@@ -7,7 +7,8 @@
 // shows it. Nothing in it is ever written; a write is planned by the service from the file. The
 // frame keeps its honest answers under the page's size cap by dropping the last rules first.
 
-import type { InspectReport, InspectRule, StyleDecl } from '../../shared/bridge-protocol.ts';
+import { INSPECT_BACKDROP_MAX, isInspectRect, type InspectReport, type InspectRule, type StyleDecl } from '../../shared/bridge-protocol.ts';
+import type { Rect } from '../../shared/types.ts';
 import {
   INSPECT_COMPUTED_MAX,
   INSPECT_MATCHES_MAX,
@@ -40,6 +41,56 @@ export type InspectEnv<E extends ProbeElement> = {
   count(selector: string): number;
   /** A picture or video element's source kind and natural size, else null. */
   media(element: E): InspectReport['media'];
+  /** The parent element (null at the top). */
+  parent(element: E): E | null;
+  /** The element's box in document px, as `hit` reports it. */
+  rect(element: E): Rect;
+};
+
+/**
+ * A computed colour's alpha, 0 to 1: `transparent`, hex, `rgb()`/`rgba()` and any colour function with a
+ * fourth or `/ alpha` argument (a percentage is divided by 100). Null when it can't be read (the chain
+ * then goes on, as for a colour that is not opaque).
+ */
+export const alphaOf = (colour: string): number | null => {
+  const text = colour.trim().toLowerCase();
+  if (text === 'transparent') return 0;
+  const hex = /^#([0-9a-f]{3,8})$/.exec(text)?.[1];
+  if (hex !== undefined) {
+    if (hex.length === 3 || hex.length === 6) return 1;
+    if (hex.length === 4) return parseInt(`${hex.charAt(3)}${hex.charAt(3)}`, 16) / 255;
+    if (hex.length === 8) return parseInt(hex.slice(6), 16) / 255;
+    return null;
+  }
+  if (/^[a-z]+$/.test(text)) return text === 'currentcolor' ? null : 1;
+  const call = /^([a-z-]+)\(([^()]*)\)$/.exec(text);
+  if (call === null) return null;
+  const args = (call[2] ?? '').trim().split(/[\s,/]+/).filter((part) => part !== '');
+  if (call[1] === 'color') args.shift();
+  if (args.length === 3) return 1;
+  const alpha = args[3];
+  if (args.length !== 4 || alpha === undefined) return null;
+  if (alpha === 'none') return 0;
+  const value = alpha.endsWith('%') ? Number(alpha.slice(0, -1)) / 100 : Number(alpha);
+  return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : null;
+};
+
+/**
+ * The colours behind the element's text (WP-C5a): its own computed `background-color` first, then each
+ * ancestor's that is not fully transparent (those change nothing, and a deep stack of wrappers would use up
+ * the list), ending at the first opaque one. At most `INSPECT_BACKDROP_MAX`; a value that can't be read ends it.
+ */
+const backdropOf = <E extends ProbeElement>(element: E, env: InspectEnv<E>): string[] => {
+  const out: string[] = [];
+  for (let at: E | null = element; at !== null && out.length < INSPECT_BACKDROP_MAX; at = env.parent(at)) {
+    const colour = env.computed(at, 'background-color').trim();
+    if (colour === '' || colour.length > INSPECT_VALUE_MAX) break;
+    const alpha = alphaOf(colour);
+    if (at !== element && alpha === 0) continue;
+    out.push(colour);
+    if (alpha !== null && alpha >= 1) break;
+  }
+  return out;
 };
 
 /** Rules read from the frame's sheets for one report, matched or not (bounds the work on huge sheets). */
@@ -78,7 +129,10 @@ export const inspectReportOf = <E extends ProbeElement>(element: E, env: Inspect
     ownStyle: clipped(ownStyle, INSPECT_OWN_STYLE_MAX),
     layout: { parentDisplay: clipped(env.parentDisplay(element), 40), position: clipped(env.computed(element, 'position'), 40) },
     media: env.media(element),
+    backdrop: backdropOf(element, env),
   };
+  const box = env.rect(element);
+  if (isInspectRect(box)) report.rect = { x: box.x, y: box.y, w: box.w, h: box.h };
   while (report.rules.length > 0 && messageBytes(report) + ENVELOPE_ALLOWANCE > INSPECT_MESSAGE_MAX_BYTES) report.rules.pop();
   return messageBytes(report) + ENVELOPE_ALLOWANCE > INSPECT_MESSAGE_MAX_BYTES ? null : report;
 };

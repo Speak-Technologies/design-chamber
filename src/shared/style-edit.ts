@@ -15,6 +15,7 @@ import type { InspectReport, InspectRule, StyleDecl } from './bridge-protocol.ts
 import { checkValue, isSafeProperty, propertyKey, readStyleAttribute, serializeDeclarations, type CssDeclaration } from './css-safe.ts';
 import { stripDisplayControls } from './display-text.ts';
 import { CSS_EDIT_TEXT_MAX, PREVIEW_STYLE_DECLS_MAX } from './limits.ts';
+import { isColour } from './token-edit.ts';
 import { decodeAttrValue, scanHtml, startTagAttributes, type Range, type ScanTree, type StartTagAttr } from './source-edit.ts';
 
 /**
@@ -255,7 +256,8 @@ const INSPECT_PROP_SET: ReadonlySet<string> = new Set(INSPECT_PROPS);
 /**
  * A validated report (`parseFrameMessage` already checked its shape and size) made safe to show:
  * every shown string through `stripDisplayControls`, computed values only for `INSPECT_PROPS` (the first of
- * each), rules with a `src` that is a plain design-relative `.css` path or null. The panel shows it
+ * each), rules with a `src` that is a plain design-relative `.css` path or null, backdrop entries that read
+ * as a colour (`isColour`), the box as given (`parseFrameMessage` checked its bounds). The panel shows it
  * as text; nothing in it is ever a write (§J.1).
  */
 export const cleanInspectReport = (report: InspectReport): InspectReport => {
@@ -281,5 +283,8 @@ export const cleanInspectReport = (report: InspectReport): InspectReport => {
     ownStyle: stripDisplayControls(report.ownStyle),
     layout: { parentDisplay: stripDisplayControls(report.layout.parentDisplay), position: stripDisplayControls(report.layout.position) },
     media: report.media === null ? null : { ...report.media },
+    // A backdrop entry that is not plain colour syntax is dropped whole, never cut or shown (WP-C5a).
+    ...(report.backdrop === undefined ? {} : { backdrop: report.backdrop.filter(isColour) }),
+    ...(report.rect === undefined ? {} : { rect: { x: report.rect.x, y: report.rect.y, w: report.rect.w, h: report.rect.h } }),
   };
 };

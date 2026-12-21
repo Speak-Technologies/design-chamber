@@ -8,8 +8,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { createStylePreview, inspectReportOf, type InspectEnv, type PreviewElement, type SheetRule } from '../../src/guest/bridge/inspect.ts';
-import { parseFrameMessage, parsePageMessage, type InspectReport } from '../../src/shared/bridge-protocol.ts';
+import { alphaOf, createStylePreview, inspectReportOf, type InspectEnv, type PreviewElement, type SheetRule } from '../../src/guest/bridge/inspect.ts';
+import { INSPECT_BACKDROP_MAX, INSPECT_RECT_MAX, parseFrameMessage, parsePageMessage, type InspectReport } from '../../src/shared/bridge-protocol.ts';
 import { INSPECT_COMPUTED_MAX, INSPECT_MATCHES_MAX, INSPECT_MESSAGE_MAX_BYTES, INSPECT_RULES_MAX } from '../../src/shared/limits.ts';
 import { cleanInspectReport, INSPECT_PROPS } from '../../src/shared/style-edit.ts';
 import { fakeDocument, h, type FakeElement } from './fake-dom.ts';
@@ -23,6 +23,8 @@ const envOf = (rules: SheetRule[], overrides: Partial<InspectEnv<FakeElement>> =
   matches: (element, selector) => selector === '*' || selector === element.tagName.toLowerCase() || selector === `.${element.getAttribute('class') ?? ''}`,
   count: () => 3,
   media: () => null,
+  parent: (element) => element.parentElement,
+  rect: () => ({ x: 10, y: 20, w: 300, h: 40 }),
   ...overrides,
 });
 
@@ -89,6 +91,65 @@ describe('inspectReportOf', () => {
   });
 });
 
+describe('inspectReportOf: the colours behind the element and its box (WP-C5a)', () => {
+  /** p (own transparent) in div (transparent) in section (half red) in main (opaque blue) in body (white). */
+  const nest = (colours: Record<string, string>) => {
+    const p = h('p', { class: 'lead' }, 'On top');
+    fakeDocument(h('body', {}, h('main', {}, h('section', {}, h('div', {}, p)))));
+    const computed = (element: FakeElement, prop: string): string => (prop === 'background-color' ? (colours[element.tagName.toLowerCase()] ?? '') : '');
+    return { p, computed };
+  };
+
+  test('own colour first, transparent ancestors skipped, ending at the first opaque one', () => {
+    const { p, computed } = nest({ p: 'rgba(0, 0, 0, 0)', div: 'rgba(0, 0, 0, 0)', section: 'rgba(255, 0, 0, 0.5)', main: 'rgb(0, 0, 255)', body: 'rgb(255, 255, 255)' });
+    const report = inspectReportOf(p, envOf([], { computed }), '');
+    assert.deepEqual(report?.backdrop, ['rgba(0, 0, 0, 0)', 'rgba(255, 0, 0, 0.5)', 'rgb(0, 0, 255)']);
+    assert.deepEqual(report?.rect, { x: 10, y: 20, w: 300, h: 40 });
+    assert.notEqual(parseFrameMessage(asMessage(report ?? null)), null);
+  });
+
+  test('an opaque element is its own backdrop; no opaque ancestor ends at the top; an unreadable value ends it', () => {
+    const own = nest({ p: '#123456', main: 'rgb(0, 0, 255)' });
+    assert.deepEqual(inspectReportOf(own.p, envOf([], { computed: own.computed }), '')?.backdrop, ['#123456']);
+    const none = nest({ p: 'transparent', div: 'rgba(0, 0, 0, 0)', main: 'transparent', section: 'hsl(0 0% 50% / 0.2)', body: 'color(srgb 1 1 1 / 50%)', html: 'rgba(0, 0, 0, 0)' });
+    assert.deepEqual(inspectReportOf(none.p, envOf([], { computed: none.computed }), '')?.backdrop, ['transparent', 'hsl(0 0% 50% / 0.2)', 'color(srgb 1 1 1 / 50%)']);
+    const gap = nest({ p: 'rgba(0, 0, 0, 0.1)', div: '', main: 'rgb(0, 0, 255)' });
+    assert.deepEqual(inspectReportOf(gap.p, envOf([], { computed: gap.computed }), '')?.backdrop, ['rgba(0, 0, 0, 0.1)']);
+  });
+
+  test(`at most ${INSPECT_BACKDROP_MAX} colours however deep the stack`, () => {
+    let inner = h('p', {}, 'deep');
+    const p = inner;
+    for (let at = 0; at < 40; at += 1) inner = h('div', {}, inner);
+    fakeDocument(h('body', {}, inner));
+    const report = inspectReportOf(p, envOf([], { computed: (_element, prop) => (prop === 'background-color' ? 'rgba(0, 0, 0, 0.01)' : '') }), '');
+    assert.equal(report?.backdrop?.length, INSPECT_BACKDROP_MAX);
+  });
+
+  test('alphaOf reads the forms a browser computes', () => {
+    const rows: [string, number | null][] = [
+      ['transparent', 0], ['rgb(1, 2, 3)', 1], ['rgba(1, 2, 3, 0.25)', 0.25], ['rgb(1 2 3 / 40%)', 0.4], ['rgba(1, 2, 3, 1)', 1],
+      ['#abc', 1], ['#abcd', 0xdd / 255], ['#aabbcc80', 0x80 / 255], ['white', 1], ['currentcolor', null],
+      ['oklch(0.5 0.1 20)', 1], ['oklch(0.5 0.1 20 / 0.5)', 0.5], ['color(srgb 1 0 0)', 1], ['color(display-p3 1 0 0 / none)', 0],
+      ['rgb(1, 2)', null], ['url(x)', null], ['', null], ['rgba(1, 2, 3, x)', null],
+    ];
+    for (const [colour, alpha] of rows) {
+      const got = alphaOf(colour);
+      if (alpha === null) assert.equal(got, null, colour);
+      else assert.ok(got !== null && Math.abs(got - alpha) < 1e-9, `${colour}: ${got}`);
+    }
+  });
+
+  test('a box the page would refuse is left out, never sent broken', () => {
+    for (const rect of [{ x: Number.NaN, y: 0, w: 1, h: 1 }, { x: 0, y: Number.POSITIVE_INFINITY, w: 1, h: 1 }, { x: 0, y: 0, w: -1, h: 1 }, { x: INSPECT_RECT_MAX + 1, y: 0, w: 1, h: 1 }]) {
+      const report = inspectReportOf(lead(), envOf([], { rect: () => rect }), '');
+      assert.ok(report);
+      assert.equal(report.rect, undefined, JSON.stringify(rect));
+      assert.notEqual(parseFrameMessage(asMessage(report)), null);
+    }
+  });
+});
+
 describe('the page side of inspect-result: forged and oversized reports', () => {
   test('a report over 64 KiB is dropped by the page, even when every field is within its own cap', () => {
     const element = lead();
@@ -126,9 +187,43 @@ describe('the page side of inspect-result: forged and oversized reports', () => 
       { ...forged, rules: [{ ...forged.rules[0], matches: -1 }] },
       { ...forged, media: { tag: 'script', source: 'file', width: 1, height: 1 } },
       { ...forged, extra: 'x'.repeat(70_000) },
+      // WP-C5a: the backdrop's shape and the box's bounds.
+      { ...forged, backdrop: 'red' },
+      { ...forged, backdrop: Array.from({ length: INSPECT_BACKDROP_MAX + 1 }, () => 'red') },
+      { ...forged, backdrop: ['x'.repeat(201)] },
+      { ...forged, backdrop: [1] },
+      { ...forged, rect: { x: Number.NaN, y: 0, w: 1, h: 1 } },
+      { ...forged, rect: { x: 0, y: 0, w: Number.POSITIVE_INFINITY, h: 1 } },
+      { ...forged, rect: { x: 0, y: 0, w: -1, h: 1 } },
+      { ...forged, rect: { x: 0, y: 0, w: 1, h: -0.5 } },
+      { ...forged, rect: { x: -(INSPECT_RECT_MAX + 1), y: 0, w: 1, h: 1 } },
+      { ...forged, rect: { x: 0, y: 0, w: 1, h: 2e6 } },
+      { ...forged, rect: { x: 0, y: 0, w: 1 } },
+      { ...forged, rect: null },
     ]) {
       assert.equal(parseFrameMessage(asMessage(bad as InspectReport)), null, JSON.stringify(bad).slice(0, 100));
     }
+  });
+
+  test('a forged backdrop keeps only colour syntax: anything else is dropped whole; a box within bounds is kept as numbers', () => {
+    const hostile = ['url(https://evil.example/x.png)', 'red; } body { background: url(x)', 'expression(alert(1))', 'var(--x)', '<img src=x>', 'rgb(1, 2, 3) url(x)', 'rgb(1, 2, calc(3))', 'linear-gradient(red, blue)', '\u202ered', 'rgb(1,2,3);'];
+    const forged = {
+      target: { steps: [{ tag: 'p', nth: 0, of: 1, children: 1 }], id: null, className: '', textHead: '' },
+      computed: [],
+      rules: [],
+      ownStyle: '',
+      layout: { parentDisplay: '', position: '' },
+      media: null,
+      backdrop: ['rgba(0, 0, 0, 0)', ...hostile, 'oklch(0.7 0.1 200 / 0.5)', 'rgb(255, 255, 255)'],
+      rect: { x: -40.5, y: 1e6, w: 0, h: 12.25 },
+    };
+    const parsed = parseFrameMessage(asMessage(forged as InspectReport));
+    assert.ok(parsed && parsed.type === 'inspect-result' && parsed.report);
+    const clean = cleanInspectReport(parsed.report);
+    assert.deepEqual(clean.backdrop, ['rgba(0, 0, 0, 0)', 'oklch(0.7 0.1 200 / 0.5)', 'rgb(255, 255, 255)']);
+    assert.deepEqual(clean.rect, { x: -40.5, y: 1e6, w: 0, h: 12.25 });
+    const old = cleanInspectReport({ ...parsed.report, backdrop: undefined, rect: undefined } as InspectReport);
+    assert.equal('backdrop' in old || 'rect' in old, false, 'a report from an older frame stays without them');
   });
 
   test('preview-style from the page: values checked for shape and count', () => {

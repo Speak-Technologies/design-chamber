@@ -218,6 +218,8 @@ const start = (init: BridgeInit): void => {
       if (element instanceof HTMLVideoElement) return { tag: 'video', source: sourceKind(element.currentSrc), width: element.videoWidth, height: element.videoHeight };
       return null;
     },
+    parent: (element) => element.parentElement,
+    rect: docRect,
   };
 
   // ---- Page → frame ----

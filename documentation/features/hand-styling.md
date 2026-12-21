@@ -73,10 +73,15 @@ Click a part of a design, then **Properties** in the selection toolbar (after **
 
 Flow: change a colour (3 steps: click the part, Properties, type the value and Enter). Use a token (4: click the part, Properties, the token button, the token). Copy a look to another part (4: click the first, Ctrl+Alt+C, click the second, Ctrl+Alt+V). Undo it (1: Undo on the notice or Ctrl/⌘+Z).
 
+## What the frame and the service give the panel
+- **Backdrop.** The inspect report's `backdrop` lists the computed background colours behind the part's text: the part's own first, then each ancestor's that is not fully transparent, ending at the first opaque one (at most 16). If none is opaque, the page's own canvas is behind the last one. The page keeps only plain colour text (hex, a named colour, `transparent`, or one colour function such as `rgb()`, `hsl()` or `oklch()` with number arguments); anything else a design's script might post is dropped whole.
+- **Box.** The inspect report's `rect` is the part's box in the artboard's document pixels, the same as a click reports it: for a rotated or scaled part it is the upright box around it. Each number is finite and within a million, width and height never negative. The frame leaves it out rather than send one outside those bounds.
+- **The design's own tokens.** The design's system view (`GET /designs/:slug/system`, the call the panel already makes) carries `tokens`: the custom properties of the design's own `tokens.css`, linked or not. Only those set in a plain `:root` or `html` rule count; one inside `@media`, `@supports`, `@layer`, a theme class or any other selector does not. The browser's value wins for each name (the last one, unless an earlier one is `!important`). A name must be two dashes then up to 64 letters, digits, `-` or `_`; a value must pass the same check as a typed style value (no `url()` outside the design, no `;`, braces, `<`, escapes, comments or script words) and be at most 200 characters, else that token is left out, never cut. At most 200 tokens. The file is read without following a link; a link, a file over 256 KB or one that is not UTF-8 gives no tokens.
+
 ## Not yet
-- Contrast against a fill behind the part (a parent's background): the frame's report gives only the part's own fill. Needs a `backdrop` list in the inspect report (backend).
-- The design's own `tokens.css` variables when no system is linked: no route lists them yet (backend). Today only a linked system's tokens are offered.
-- Handles that follow a part whose box changed after a style write: the inspect report has no box, so the handles wait for a click. Needs a `rect` in the inspect report (backend).
+- Contrast against a fill behind the part (a parent's background): the inspect report now carries `backdrop` (see "What the frame and the service give the panel"); the panel does not use it yet, so it measures only the part's own fill.
+- The design's own `tokens.css` variables when no system is linked: the design's system view now carries them as `tokens`; the panel does not offer them yet. Today only a linked system's tokens are offered.
+- Handles that follow a part whose box changed after a style write: the inspect report now carries the part's `rect`; the panel does not use it yet, so the handles wait for a click.
 - Moves by 10 px from the keyboard: Shift with Alt+arrows resizes, so keyboard moves are 1 px a press.
 - After an Alt+arrow swap the panel waits for the next click on the part (its place in the file changed).
 - Drag on the page with a drop line to reorder (Alt+arrows and Move up or Move down do it today).
@@ -88,6 +93,7 @@ Flow: change a colour (3 steps: click the part, Properties, type the value and E
 - `src/shared/style-edit.ts`: the own-style plan and its re-check, the sentences, the preview and report helpers.
 - `src/service/edits/ops-style.ts`, `ops-element.ts`: the two edits.
 - `src/guest/bridge/inspect.ts`, `edit-probe.ts` (`elementTargetOf`): the frame's report and preview.
+- `src/shared/system-copy.ts` (`designTokensOf`), `src/service/systems/link.ts` (`view`): the design's own tokens in the system view.
 - `src/service/bundle.ts`: `data-dc-src` on rendered stylesheets.
 - `src/ui/model/properties-model.ts`: the panel's rules (fields, checks before a preview, the request, steps, sentences), tested in `test/ui/properties-model.test.ts`.
 - `src/ui/model/properties-look-model.ts`: contrast in words, tokens, copy and paste the look, the part keys, moves and resizes, tested in `test/ui/properties-look-model.test.ts`.

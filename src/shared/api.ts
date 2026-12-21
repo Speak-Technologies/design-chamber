@@ -906,7 +906,16 @@ export type DesignSystemView = {
   choiceProblem: SystemChoiceProblem | null;
   /** sha256(COPY.json bytes or "") + ":" + sha256(design tokens.css bytes or ""). */
   stamp: string;
+  /**
+   * Phase 4 WP-C5a (additive; absent from older services): the custom properties of the design's own
+   * `tokens.css` for the Properties panel's token pickers, linked or not (the panel uses it when no
+   * system is linked). Only `:root` and `html` scope, last value wins, checked by `designTokensOf`.
+   */
+  tokens?: DesignToken[];
 };
+
+/** One custom property of a design's own tokens.css (`designTokensOf`). */
+export type DesignToken = { name: string; value: string };
 
 /** `to`: a system id or `none`. */
 export type SystemPreviewQuery = { to: string };

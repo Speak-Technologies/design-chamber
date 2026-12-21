@@ -178,7 +178,25 @@ export type InspectReport = {
   layout: { parentDisplay: string; position: string };
   /** A picture or video element's source kind and natural size; null for anything else. */
   media: { tag: 'img' | 'video'; source: 'file' | 'data' | 'remote' | 'none'; width: number; height: number } | null;
+  /**
+   * Phase 4 WP-C5a (additive; the frame always sends it, a report without it is still valid): the computed
+   * `background-color` of the element, then of each ancestor outward, ending at the first opaque one (alpha 1).
+   * At most `INSPECT_BACKDROP_MAX` entries of at most `INSPECT_VALUE_MAX` characters. No opaque entry at the end:
+   * the page's own canvas (white unless the browser says otherwise) is behind. The page keeps colour syntax only.
+   */
+  backdrop?: string[];
+  /**
+   * Phase 4 WP-C5a (additive): the element's box in document px like `hit` (`getBoundingClientRect` plus the
+   * scroll; for a transformed element, the axis-aligned box around it). Each number finite and within
+   * ±`INSPECT_RECT_MAX`, `w` and `h` ≥ 0. The frame leaves it out when the box is outside those bounds.
+   */
+  rect?: Rect;
 };
+
+/** Phase 4 WP-C5a: background colours one report carries, the element's own first. */
+export const INSPECT_BACKDROP_MAX = 16;
+/** Phase 4 WP-C5a: the largest magnitude of a reported box's numbers, in px. */
+export const INSPECT_RECT_MAX = 1_000_000;
 
 export type FrameToPageMessage =
   | (Envelope<'ready'> & { docWidth: number; docHeight: number; title: string })
@@ -371,6 +389,15 @@ const isInspectMedia = (value: unknown): value is NonNullable<InspectReport['med
   isSize(value.width) &&
   isSize(value.height);
 
+const isRectNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= INSPECT_RECT_MAX;
+
+/** A reported box: finite numbers within ±`INSPECT_RECT_MAX`, width and height not negative. The frame checks its own box with it too. */
+export const isInspectRect = (value: unknown): value is Rect =>
+  isRec(value) && isRectNumber(value.x) && isRectNumber(value.y) && isRectNumber(value.w) && isRectNumber(value.h) && value.w >= 0 && value.h >= 0;
+
+/** Shape only (≤ 16 strings of ≤ 200 characters); `cleanInspectReport` keeps the ones that read as a colour. */
+const isBackdrop = (value: unknown): value is string[] => isList(value, INSPECT_BACKDROP_MAX, (entry: unknown): entry is string => isStr(entry, INSPECT_VALUE_MAX));
+
 const isInspectReport = (value: unknown): value is InspectReport =>
   isRec(value) &&
   isElementTarget(value.target) &&
@@ -380,7 +407,9 @@ const isInspectReport = (value: unknown): value is InspectReport =>
   isRec(value.layout) &&
   isStr(value.layout.parentDisplay, 40) &&
   isStr(value.layout.position, 40) &&
-  (value.media === null || isInspectMedia(value.media));
+  (value.media === null || isInspectMedia(value.media)) &&
+  (value.backdrop === undefined || isBackdrop(value.backdrop)) &&
+  (value.rect === undefined || isInspectRect(value.rect));
 
 /** The whole message's size, so a frame can't post a large report that passes every field cap. */
 const withinBytes = (value: Rec, max: number): boolean => {
