@@ -170,7 +170,12 @@ with **Ask about this**, and Alt+Enter does the same from a focused row. It puts
 ("<token> --brand"), the same chip a click on the board makes. Ask about more rows and each adds its own chip, up to 10
 (an eleventh says so and waits for the first message to go). Each chip has its own **×**; Escape in the box clears them
 all. Nothing is sent until you press Send; the agent gets the first entry's key with the message and the others' keys on
-a last line ("Also about these entries: ..."). A file row, a tile, an asset group, a component group and the head of
+a last line ("Also about these entries: ..."). With chips already attached, a plain click on another row or on a board item adds a
+chip instead of replacing the others; at 10 chips the click adds nothing and a toast says "One message can carry up to 10
+entries. Send this one first, then ask about the rest." When the agent removes an entry that has a chip while you are
+looking, its chip goes and a toast says "An entry you attached is no longer in this design system, so it was taken off
+your message." (for several, "2 entries you attached are no longer in this design system, so they were taken off your
+message."), and your typed text and the focus in the ask box stay. A file row, a tile, an asset group, a component group and the head of
 every section have **Ask about this** too, and those put one line in the box instead ("About mark.svg in Tidepool: "),
 because they have no entry on the board; what you had typed stays above it. With no chat linked yet the bar says
 "Starts a new chat". On a phone the page switches to the board so the bar is on screen. While an old version is on show it

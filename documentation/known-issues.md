@@ -804,3 +804,30 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the cost is in drawing tiles that already hold a decoded picture, which needs a windowed list or smaller thumbnails (S-E scope)
 **Fix prompt:**
 > In `src/ui/systems/asset-groups-view.ts` unload the picture of a tile that has been far off screen for a while (the observer already loads near ones), or draw only the tiles near the scroll position. Check with a scenario pass that scrolls to the end and back up.
+
+### KI-174: Files coming back after the empty state drops focus to the page
+🟣 Minor · found 2026-12-21 · `src/ui/systems/files-view.ts` (`paint`, ~701-709) · owner: ui-ux-developer
+**What:** when every file leaves, `paint()` puts focus on the empty-state message. If the agent adds a file while you are looking, the list comes back, the message is hidden and focus drops to the page; only Undo hands it back.
+**Who:** keyboard users · **Seen:** visible (the next Tab starts at the top)
+**Happens:** the Files list is empty with the keyboard on its message and the agent adds a file · rare · **Effect:** focus is lost to the page
+**Why not fixed now:** found in QA round 3 of PR 5's design system UI; the common refresh paths keep focus
+**Fix prompt:**
+> In `src/ui/systems/files-view.ts` `paint()`, when the message had focus and the list is now shown, focus the search input. Add a check that seeds a file after the empty state has the keyboard and expects focus in the Files list. Run `npm run check` and `npm run guest-check`.
+
+### KI-175: Removing a chip the agent dropped does not move focus off its ×
+🟣 Minor · found 2026-12-21 · `src/ui/components/ask-bar.ts` (`removeSelections`, ~283-288) · owner: ui-ux-developer
+**What:** `removeSelections` drops chips without moving focus, unlike `removeExtra`. A keyboard user on a chip's × when the agent removes that entry lands on the page.
+**Who:** keyboard users · **Seen:** visible (focus ring gone)
+**Happens:** the agent removes an entry while focus is on that chip's × · rare · **Effect:** the next Tab starts at the top of the page
+**Why not fixed now:** found in QA round 3 of PR 5's design system UI
+**Fix prompt:**
+> In `src/ui/components/ask-bar.ts` `removeSelections`, when the focused element left the DOM, focus the ask box, as `removeExtra` does. Add a check with the keyboard on the × of the chip the agent removes. Run `npm run check` and `npm run guest-check`.
+
+### KI-176: An index-keyed chip follows its index after the agent deletes an entry above it
+🟣 Minor · found 2026-12-21 · `src/shared/system-board.ts` (~60-65, ~76-78), `src/ui/systems/system-page.ts` (~400) · owner: ui-ux-developer
+**What:** a chip for a logo, font, icon or pair is keyed by its index (`logo:N`, `font:N`, `icon:N`, `pair:N`) and the gone check only tests that the index is in range. With chip `logo:2` attached, deleting logo 1 leaves the chip with its old name pointing at a different logo. Pre-existing for one chip, wider with several.
+**Who:** the user attaching chips to logos, fonts, icons or pairs while the agent edits the system · **Seen:** visible when the entry at that index has a different name
+**Happens:** the agent deletes an entry above an attached one · rare · **Effect:** the message carries a different entry's key
+**Why not fixed now:** pre-existing for one chip and wider with several; the fix needs a label check or stable keys
+**Fix prompt:**
+> On reload in `src/ui/systems/system-page.ts` (~400), compare each chip's label with `entryLabel(next, key)` and drop the chip when the name changed, or key logos, fonts, icons and pairs by file in `src/shared/system-board.ts`. Add a check that attaches `logo:2`, deletes logo 1 and expects the chip gone or still naming the same logo. Run `npm run check` and `npm run guest-check`.

@@ -325,6 +325,11 @@ the screen is in [the page doc](../pages/design-systems.md#files-phase-4)).
 ## Ask about this (Phase 4)
 Every row of the panel that is an entry on the board (colour, type, component, note, pattern, brand, font, logo, icon)
 puts a chip for itself in the page's ask bar from its ⋯ or Alt+Enter: up to 10 chips, one per entry, each with its own ×.
+With chips already attached, a plain click on another row or board item adds a chip instead of replacing the others; at 10
+chips the click adds nothing and a toast says "One message can carry up to 10 entries. Send this one first, then ask about
+the rest." When the agent removes an entry that has a chip while the user is looking, the chip goes and a toast names the
+entries no longer in the system ("An entry you attached is no longer in this design system, so it was taken off your
+message.", with the count for several); typed text and ask box focus stay.
 Sending uses the same send-to-chat route as any ask (no new route): the first chip is the route's `entry`, and the keys of
 the others go as a last line of the message, "Also about these entries: token:--a, type:body" (KI-169). A file row, tile,
 asset group, component group or section head has no board entry, so it puts one line, "About mark.svg in Acme: ", in the
