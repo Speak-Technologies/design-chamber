@@ -514,3 +514,32 @@ with no screen: the find bar, the page menu and the link picker call them. Code:
 - A section that is hidden still matches on its own title.
 - A match always includes the accent marks that follow it, so a highlight never cuts an accent off its letter.
 - Searching 3,000 items takes about 5 ms.
+
+# Whiteboard: arranging and the minimap (the UI side, W5)
+
+What Arrange and the minimap do and the rules they keep. Screen walk-through: `documentation/pages/whiteboard.md`
+("Organising a board"). Code: `src/ui/model/board/align.ts`, `tidy.ts` and `minimap-model.ts` (pure),
+`src/ui/whiteboard/arrange.ts` and `minimap.ts` (the screens), mounted by `src/ui/whiteboard/organise.ts`.
+
+## What it does
+- **Arrange** (align left, centre, right, top, middle, bottom; distribute across and down; Tidy up) works on the
+  selection and writes one list of `set` operations, so one choice is one Undo step.
+- The **minimap** shows the page's items as small boxes and a frame for the view; a click or drag moves the camera.
+
+## Rules it enforces
+- A locked item, or a locked item inside a moved section, refuses every Arrange entry with one sentence; nothing moves.
+- Connectors and pen strokes are never moved by Arrange. Attached connectors follow their items.
+- A section moves with everything in it; a member selected with its section is not moved twice.
+- An item moved out of its section leaves it, and one moved into a section joins it, the same as dragging.
+- Distribute needs three items, Align two. Tidy up needs two items, or one section that holds two or more.
+- Not offered when the board is read only. The slide to the new places is only a picture: the board already has
+  the final places, and anything else that changes the page (the agent, an Undo) ends the slide where it is.
+- The minimap never draws while the camera moves (only its frame moves); the items are drawn again when the page or
+  the selection changes. Its colours come from the host theme, and it follows a theme switch.
+
+## Edge cases
+- Items already in line: nothing is written and the sentence says "Already lined up. Nothing moved."
+- A rotated item lines up by the box around it.
+- A mind map alone is told to use its own Tidy up.
+- A page of more than 600 items, or more than 160 moving items, skips the slide.
+- Not available: copying a link to an item on another board, and duplicating a board page. No screen exists for either.
