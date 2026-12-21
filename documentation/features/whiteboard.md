@@ -19,8 +19,8 @@ screen itself is in [pages/whiteboard.md](../pages/whiteboard.md).
 |---|---|
 | Read the board, read a chunk of a large board, save changes | Built |
 | Media (upload, read, list, preview, poster, copy, clean up with Undo) | Built (W2) |
-| Templates (list, read one, save, delete) | Built (W6). The templates strip and Save as template are a UI task still to come |
-| Exports (PNG, PDF, SVG, Board ZIP) | Built (W6), as export jobs: [Picture export](picture-export.md), "Whiteboards". The export window is a UI task still to come |
+| Templates (list, read one, save, delete) | Built (W6). The editor offers the bundled templates only: nothing in the UI calls these routes yet (no Save as template) |
+| Exports (PNG, PDF, SVG, Board ZIP) | Built (W6), as export jobs: [Picture export](picture-export.md), "Whiteboards". The export window: the same page |
 | Board ZIP import | Not built. Unzip a Board ZIP into the designs folder to restore it |
 | Agent embeds | Not built yet (W8) |
 
@@ -615,6 +615,17 @@ What Arrange and the minimap do and the rules they keep. Screen walk-through: `d
 - A mind map alone is told to use its own Tidy up.
 - A page of more than 600 items, or more than 160 moving items, skips the slide.
 - Not available: copying a link to an item on another board, and duplicating a board page. No screen exists for either.
+
+## Templates, export and Present (the UI side, W6)
+- **An empty board** shows a strip of templates under its hint: two rows on a wide screen, one line that scrolls (a
+  mouse wheel moves along it) on the rail and the phone. **Blank** closes the strip for this view.
+- **Insert → Template…** opens the same cards in a small window, on a board that has things on it too.
+- **A pick** puts the template at the middle of the view as one section, selects it, brings the whole of it into view if
+  it did not fit, and is one undo step. A board without room for it says so and adds nothing.
+- **Export** is in [Picture export](picture-export.md) and **Present** in [Present](present-and-slides.md).
+- **Code:** `src/ui/whiteboard/templates-strip.ts`, `export-sheet.ts`, `present.ts`,
+  `src/ui/model/board/export-model.ts`. Scenario: `whiteboard-export-present`.
+- **Not built:** Save as template, and a list of the user's own templates.
 
 ## Templates (service side, W6)
 - **Bundled:** Blank, Brainstorm, Retro, Flowchart, Roadmap, Timeline, Mind map, Kanban, 2 × 2 matrix, User journey and

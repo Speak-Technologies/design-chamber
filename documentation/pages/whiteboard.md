@@ -82,10 +82,11 @@ The chrome is a layer over the board. It never changes the board's size, so noth
 | Undo, Redo, save status | Top right | Undo and redo are the board's own history. "Saved" is quiet; "Not saved" is a button that tries again. |
 | Notices | Under the page strip on the page; above the tool bar on the rail and the phone | What the agent or the other view changed and what went wrong. See below. |
 | Formatting row | Above the tool bar | Appears when something is selected: colour, size, font (text only) and alignment (text only). Only the controls every selected item takes are shown. One selected picture or video also gets **Alt text** and **Replace file**, and a picture **Crop**. Colour and Size show and say their value ("Size: Medium", a size not set being the one the item is drawn at), or "mixed" when the selected items differ. On a touch screen and the phone it also has **Duplicate** and **Delete** (there is no Delete key or Ctrl+D there), each one undo step and named for what is selected ("Delete 2 sticky notes"); **More tools** lists them too, first, above a line and the tools. Steps to delete on touch: tap the item, tap Delete, 2. |
-| Tool bar | Bottom centre | Select, Hand, Text, Sticky note, Section, Draw, Eraser, Shape, Connector, Mind map, Table, Stickers, Comment, **Insert** and **Ask the agent**. Each tool has a tooltip with its key. Insert is a menu (Picture or video…, Table, Emoji…) and shows only on a board that can be edited. |
+| Tool bar | Bottom centre | Select, Hand, Text, Sticky note, Section, Draw, Eraser, Shape, Connector, Mind map, Table, Stickers, Comment, **Insert** and **Ask the agent**. Each tool has a tooltip with its key. Insert is a menu (Picture or video…, Table, Emoji…, Template…) and shows only on a board that can be edited. |
 | Zoom | Bottom right | The percent opens a menu (50%, 100%, 200%, fit page, fit everything, fit selection). The page also has plus and minus. |
 | Pins | On the board | Comment pins follow their item. A pin whose item is gone stays where it was, dashed. Pins closer than a pin fold into a count at low zoom. |
-| Empty hint | Centre | One line: "Press S, then Enter or click, for a sticky note. Or ask the agent to fill the board." (a phone says "Tap Sticky note, then tap the board. Or ask the agent to fill it."). No templates are offered. |
+| Empty hint | Centre | One line, "Pick a template, add a sticky with S, or ask the agent." (a phone says "Pick a template, add a sticky note, or ask the agent."), then the template strip and **Ask the agent**. After **Blank** the line names the sticky note instead. |
+| Export and Present | The bar above the board | Buttons on the full-screen page; under **More board actions** (⋯) on the rail and the phone. The phone has Present only. |
 | Loading | Over the board | Holds the board's thumbnail edge to edge (in a dark theme turned dark and faint, its empty board the page's own colour, as the thumbnail is drawn light), says "Loading board…" only after a second, then fades away when the board is drawn. |
 
 ### The tool bar by width
@@ -691,4 +692,4 @@ in its own file (`arrange.ts`, `minimap.ts`, `find-bar.ts`, `link-editor.ts`, `p
 | Success | The board, the chrome and "Saved". |
 
 ---
-*Last updated: 2026-12-21: the emoji picker and Connect to… (PR 6b); pictures, video, uploads and tables (WP-W2 UI); the open board (WP-W1-E glue); the chrome slice (WP-W1-E3); tools and typing (WP-W1-E2).*
+*Last updated: 2026-12-22: templates, export and Present (WP-W6 UI); the emoji picker and Connect to… (PR 6b); pictures, video, uploads and tables (WP-W2 UI); the open board (WP-W1-E glue); the chrome slice (WP-W1-E3); tools and typing (WP-W1-E2).*

@@ -104,8 +104,21 @@ where the other exports go and never over an existing file. Options: the size, I
   (`test/service/export/pptx-libreoffice.test.ts`); PowerPoint and Keynote are checked by hand in the browser round.
 
 ## Whiteboards (WP-W6)
-The order a board is presented in is built (`boardPresentSequence`, `src/shared/board/present.ts`); the Present view for
-boards is a UI task still to come. The steps are the page's own `present` list, then the top-level sections it does not
+A board page is presented one section at a time (`src/ui/whiteboard/present.ts`). The camera moves to each section and
+everything outside it is covered.
+
+- **Starting it:** **Present** in the bar on the full-screen page, **More board actions** (⋯) → **Present** on the rail
+  and the phone, or Ctrl or Cmd+Enter on the board with nothing selected. It starts at the selected section when there is
+  one. It works on a board that can only be looked at.
+- **Moving:** the arrow keys, Page Up and Page Down, Space, Home, End, a number then Enter, the bar's two arrows, or a
+  swipe left or right. A move glides, and cuts under reduced motion.
+- **The bar** is the one designs use: the counter, the section's name, **Pins** when there are open comments (also H),
+  ⋯ with Full screen, and Exit. On the full-screen page it hides when idle.
+- **Leaving:** Esc or Exit. The view and the selection are as they were. Nothing on the board changes while presenting.
+- **If the board changes** (the agent writes), the steps follow. A removed section says so on the bar.
+- **Not built:** a laser pointer, and a link to another board page moving Present there.
+
+The steps are the page's own `present` list, then the top-level sections it does not
 name, in reading order. A page with no sections is one step, the whole page. A section inside another is a step only when
 the list names it. Ids that are gone or aren't sections are skipped. The board PDF uses the same steps.
 
@@ -114,4 +127,4 @@ the list names it. Ids that are gone or aren't sections are skipped. The board P
 `documentation/specs/phase-3-technical.md` AD-6, AD-10, AD-11 · `documentation/specs/phase-3-ways-out.md` §15
 
 ---
-*Last updated: 2026-12-19: Slides (PPTX) section (Phase 3 WP-D); first version (Phase 3 WP-C2).*
+*Last updated: 2026-12-22: Present on a whiteboard (WP-W6); Slides (PPTX) section (Phase 3 WP-D); first version (Phase 3 WP-C2).*

@@ -117,8 +117,22 @@ and the header shows them as it does there. The CSV is the exception: it holds e
 Details: [Data pages](data-pages.md), "Ways out".
 
 ## Whiteboards (WP-W6)
-A whiteboard goes out through the same job engine and delivery. The service side is built; the board's export window is
-a UI task still to come. All with `POST /export-jobs`:
+A whiteboard goes out through the same job engine and delivery, from its own export window.
+
+**Where to start it.** The full-screen page: **Export** in the bar above the board. The rail: **More board actions** (⋯)
+→ **Export…**. The phone has no file export.
+
+**The window.** Format (PNG, PDF, SVG, Board ZIP), What (this board page, every board page, the selected section or the
+selection), Background (PNG and SVG), Theme, Scale (PNG) and Include comments (PDF), then one sentence saying what comes
+out and one button. One selected section is picked for you. The choices are remembered for each board, except What.
+Progress, Cancel and Show in folder are the same notice a design's export uses. A refused start keeps the window and the
+choices and says why. What is being typed is put on the board and saved before the export starts.
+
+**Exact post sizes.** A section is cut at its own box, so a 1080 × 1350 section comes out 1080 × 1350 at 1x and
+2160 × 2700 at 2x, and the window says the size. A board page or a selection is measured from what is drawn, so the
+window says "about". For an Instagram post, make the section the size of the post, select it and choose 1x.
+
+All with `POST /export-jobs`:
 
 - **`board-png`**, **`board-pdf`**, **`board-svg`** `{ what, background, theme, scale?, includeComments? }`. `what` is one
   board page, every page, one section, or chosen items (with what they hold and the lines between them).
