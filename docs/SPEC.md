@@ -1132,6 +1132,42 @@ bearer check, body cap, error shape and handler budget.
 `follow-default` and refuses `default`; `POST /chip` `system` takes `"@project"`; `GET /designs/:slug/system`
 `status` gains `{ state: "project" }`.
 
+**Phase 4 whiteboard routes** (WB §5, `documentation/specs/phase-4-whiteboard-technical.md`; typed in
+`src/shared/api.ts`, owner `'P4W'` in `ROUTE_OWNERS`; 24 routes, **125 → 149**, the total `ROUTE_KEYS` holds,
+asserted in `test/shared/api.test.ts`; the Phase 3 and Phase 4 library routes between 93 and 125 are listed in
+their own specs). Same bearer check, body cap, error shape and handler budget. Every route first checks that
+the folder is a whiteboard (any other type, or a whiteboard in a build that does not ship it, is refused with a
+sentence), and no body carries a path: a media file is named by a checked `rel` inside the board's folder. Three
+routes are built in this PR; the other 21 are stubs that answer 500 `internal` "Not built yet." behind the
+same checks, until the slice named in the last column fills them.
+
+| Method & path | Request | Response | Slice | State |
+|---|---|---|---|---|
+| `GET /whiteboards/:slug/board` | `?fallback=last-good` | `BoardReadResponse { state, sha, … }`; text inline up to 1 MB, else a chunk key | W1 | built |
+| `GET /whiteboards/:slug/board/chunk` | `RenderChunkQuery` | `RenderChunkResponse`; 409 `stale` when the key was evicted | W1 | built |
+| `POST /whiteboards/:slug/board/patch` | `BoardPatchBody` | `BoardPatchResponse`; 409 `stale` (the guest re-reads, rebases, retries with the same `seq`), 409 `unsupported` (newer schema), 422 `invalid` | W1 | built |
+| `POST /whiteboards/:slug/media-uploads` | `MediaUploadStartBody` | `MediaUploadStartResponse`; a refusal names the limit before any byte | W2 | stub |
+| `PUT /whiteboards/:slug/media-uploads/:uploadId/:index` | `{ data }` | `{ received }`; positional write | W2 | stub |
+| `POST /whiteboards/:slug/media-uploads/:uploadId/finish` | none | `MediaAddResponse`; sniff, cap, move without replacing | W2 | stub |
+| `DELETE /whiteboards/:slug/media-uploads/:uploadId` | none | `{ ok:true }`; idempotent | W2 | stub |
+| `GET /whiteboards/:slug/media` | `{ rel, offset, length }` | `MediaChunkResponse` (≤ 4 MiB) | W2 | stub |
+| `GET /whiteboards/:slug/media/list` | none | `MediaListResponse`: files, sizes, used or not, totals | W2 | stub |
+| `GET /whiteboards/:slug/media/preview` | `{ rel, size }` | `MediaPreviewResponse`: `ready` with a data URL, `queued` or `unavailable` | W2 | stub |
+| `PUT /whiteboards/:slug/media/poster` | `{ rel, sha, data }` | `{ ok:true }`; WebP ≤ 512 KB | W2 | stub |
+| `POST /whiteboards/:slug/media/clean` | `{ rels }` | `{ undoId, moved }`; unused files only, moved to `.trash` | W2 | stub |
+| `POST /whiteboards/:slug/media/clean/undo` | `{ undoId }` | `{ ok:true }`; within 30 s | W2 | stub |
+| `POST /whiteboards/:slug/media/copy` | `{ fromSlug, rels }` | `MediaAddResponse[]`; paste from another board | W2 | stub |
+| `GET /board-templates` | none | `BoardTemplatesResponse` | W6 | stub |
+| `POST /board-templates` | `{ title, uploadId }` | `BoardTemplateView`; the fragment is validated | W6 | stub |
+| `DELETE /board-templates/:templateId` | none | `{ ok:true }` | W6 | stub |
+| `POST /whiteboard-imports` | `{ name, bytes }` | `MediaUploadStartResponse`; starts a ZIP upload | W6 | stub |
+| `PUT /whiteboard-imports/:uploadId/:index` | `{ data }` | `{ received }` | W6 | stub |
+| `POST /whiteboard-imports/:uploadId/finish` | none | `ExportJobResponse`; starts the `board-import` job | W6 | stub |
+| `DELETE /whiteboard-imports/:uploadId` | none | `{ ok:true }` | W6 | stub |
+| `GET /whiteboards/:slug/embed` | `{ id }` | `RenderMeta`; the existing render bundler | W8 | stub |
+| `GET /whiteboards/:slug/embed/chunk` | `RenderChunkQuery` | `RenderChunkResponse` | W8 | stub |
+| `POST /whiteboards/:slug/embed/snapshot` | `{ id, uploadId }` | `{ ok:true }`; a PNG of a running embed, for exports | W8 | stub |
+
 `DesignSummary.pending` = no entry/screen file exists yet. Thumbnail `key` = sha256 of the render
 inputs; the guest caches thumbnails by key in memory.
 
