@@ -33,6 +33,8 @@ export type BoardChrome = {
   refreshPins: () => void;
   /** The format row's buttons while it shows (the selected item's toolbar, reached by F6). */
   formatControls: () => HTMLElement[];
+  /** Put an organising part's element (the Pages button) right after the page strip, or take it out with null. */
+  setPagesEl: (el: HTMLElement | null) => void;
   dispose: () => void;
 };
 
@@ -71,11 +73,12 @@ export const mountBoardChrome = (options: BoardChromeOptions): BoardChrome => {
   const hint = mountEmptyHint(options.actions, options.coarse, state);
   const veil = mountLoadingVeil(state);
   const format = mountFormatRow(options.actions, popupHost, state, options.coarse);
-  const toolbar = mountToolbar(options.actions, state, options.coarse);
+  const toolbar = mountToolbar(options.actions, state, options.coarse, popupHost);
   const pins = options.pinLayer ? mountPinsLayer(options.actions, options.pinHost, state) : null;
   if (pins && options.pinLayer) options.pinLayer.append(pins.el);
 
   const top = h('div', { class: 'dc-wb-top' }, pages.el, controls.history);
+  let pagesExtra: HTMLElement | null = null;
   const middle = h('div', { class: 'dc-wb-middle' }, hint.el);
   const bottom = h('div', { class: 'dc-wb-bottom' }, controls.zoom, format.el, toolbar.el);
   const el = h('div', { class: 'dc-wb-chrome' }, top, middle, bottom, veil.el);
@@ -125,6 +128,11 @@ export const mountBoardChrome = (options: BoardChromeOptions): BoardChrome => {
     state: () => state,
     refreshPins: () => pins?.refresh(),
     formatControls: () => format.controls(),
+    setPagesEl: (extra) => {
+      pagesExtra?.remove();
+      pagesExtra = extra;
+      if (extra !== null) pages.el.after(extra);
+    },
     dispose: () => {
       observer?.disconnect();
       for (const part of parts) if ('dispose' in part) part.dispose();
