@@ -162,7 +162,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
         check(moved.length === 0, `${tag}: no part moves when its numbers arrive${moved.length ? ` (moved: ${moved.join(', ')})` : ''}`);
         const all = await states(p);
         check(Object.keys(all).length === 12 && Object.values(all).every((v) => v === 'ok'), `${tag}: all 12 parts drew`);
-        check(straight(await p.guest('return doc.querySelector(".dc-data-view [role=status]").textContent')) === '12 parts ready.', `${tag}: the live region says the parts are ready`);
+        check(straight(await p.guest('return doc.querySelector(".dc-data-view > [role=status]").textContent')) === '12 parts ready.', `${tag}: the live region says the parts are ready`);
         await checkSoon(() => p.guest('return !!doc.querySelector(".dc-data-part[data-part=orders-by-day] .dc-data-sr-table table caption")'), `${tag}: a chart has a table a screen reader can read`);
         check(await p.guest('return doc.querySelectorAll(".dc-data-part[data-part=orders-by-day] .dc-data-mark[tabindex=\\"0\\"]").length === 1'), `${tag}: a chart is one Tab stop`);
         if (s.device) check(await p.guest('const b = doc.querySelector(".dc-data-part[data-part=revenue-by-region] .dc-data-mark").getBoundingClientRect(); return b.width >= 44 && b.height >= 44'), `${tag}: a finger gets 44 px on a number`);
@@ -243,6 +243,9 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
       await p.waitFor('return !!doc.querySelector(".dc-data-trace .dc-data-trace-value")', 'the point trace');
       const ref = await p.host(`${DATA}.lastTrace()`);
       check(ref?.part === 'revenue-by-region' && ref.slot === 'point', `${tag}: the trace asks for that point (${JSON.stringify(ref)})`);
+      // Its first line says which bar it is, and so does the dialog's name (round 4 P2).
+      const what = await p.guest('const w = doc.querySelector(".dc-data-trace .dc-data-trace-what"); const d = doc.querySelector(".dc-data-trace [aria-label^=\\"Where this number comes from: \\"]") ?? (doc.querySelector(".dc-data-trace").matches("[aria-label]") ? doc.querySelector(".dc-data-trace") : null); return { text: w?.textContent ?? "", first: w === w?.parentElement?.firstElementChild, name: d?.getAttribute("aria-label") ?? "" }');
+      check(what.text !== '' && what.first && (second ?? '').startsWith(`${what.text}:`) && what.name === `Where this number comes from: ${what.text}`, `${tag}: the trace's first line names the bar ("${what.text}"), and its name says it ("${what.name}")`);
       await p.click('.dc-data-trace button', { text: 'Show rows' });
       await p.waitFor('return doc.querySelectorAll(".dc-data-rows-row:not([data-state=loading])").length > 5', 'the rows behind the number');
       check(straight(await p.guest('return doc.querySelector(".dc-data-rows-caption").textContent')).includes('500'), `${tag}: a trace's rows say they are capped at 500`);
@@ -276,6 +279,52 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
   }
 
   // ------------------------------------------------------------ rows: 50,000 rows from the table's menu
+  // ------------------------------------------------------------ Other's trace names its groups (round 4 P2)
+  if (part('other-trace')) {
+    for (const [surface, width, theme, device] of [['page', 1400, 'dark', null], ['panel', 320, 'light', null], ['panel', PHONE.width, 'dark', PHONE.device]]) {
+      const tag = `${surface === 'page' ? 'page' : device ? 'phone' : 'rail'}-${width}-${theme}-data-other-trace`;
+      console.log(tag);
+      const p = await open({ surface, width, height: device ? PHONE.height : 900, theme, label: tag, device });
+      await openData(p, 'category-counts');
+      const marks = '.dc-data-part[data-part="donut-12"] .dc-data-mark';
+      await p.guest(`doc.querySelector('.dc-data-part[data-part="donut-12"]').scrollIntoView(); return true`);
+      await checkSoon(() => p.guest(`return [...doc.querySelectorAll(${JSON.stringify(marks)})].some((b) => /^Other/.test(b.getAttribute('aria-label') ?? ''))`), `${tag}: the donut has an Other slice`);
+      await p.guest(`const b = [...doc.querySelectorAll(${JSON.stringify(marks)})].find((m) => /^Other/.test(m.getAttribute('aria-label') ?? '')); b.focus(); return true`);
+      await enter(p, `${marks}:focus`);
+      await p.waitFor('return !!doc.querySelector(".dc-data-trace .dc-data-trace-value")', 'the Other trace');
+      const seen = await p.guest('const w = doc.querySelector(".dc-data-trace .dc-data-trace-what"); const named = doc.querySelector(".dc-data-trace [aria-label^=\\"Where this number comes from: \\"]") ?? doc.querySelector(".dc-data-trace[aria-label]"); const r = w?.getBoundingClientRect(); const box = doc.querySelector(".dc-data-trace").getBoundingClientRect(); return { text: w?.textContent ?? "", name: named?.getAttribute("aria-label") ?? "", inside: !!r && r.right <= box.right + 1 && r.left >= box.left - 1 }');
+      check(/^Other: \d+ groups: /.test(seen.text) && seen.name.endsWith(seen.text) && seen.inside, `${tag}: Other's trace names its groups first ("${seen.text}"), in the dialog's name, wrapped inside the card`);
+      await p.shot(`${tag}-01-open`);
+      await p.close();
+    }
+  }
+
+  // ------------------------------------------------------------ the Checks badge on a data page (round 4 P3)
+  if (part('checks')) {
+    for (const [surface, width, theme, device] of [['page', 1400, 'dark', null], ['page', 1400, 'light', null], ['panel', 320, 'light', null], ['panel', 480, 'dark', null], ['panel', PHONE.width, 'dark', PHONE.device]]) {
+      const tag = `${surface === 'page' ? 'page' : device ? 'phone' : 'rail'}-${width}-${theme}-data-checks`;
+      console.log(tag);
+      const p = await open({ surface, width, height: device ? PHONE.height : 900, theme, label: tag, device });
+      await openData(p, 'store-performance');
+      await checkSoon(() => p.guest('const b = doc.querySelector(".dc-data-bar .dc-checks-badge"); return !!b && /^Checks: 1 issue$/.test(b.getAttribute("aria-label") ?? "") && /1/.test(b.textContent)'), `${tag}: the bar has the Checks badge with the last check's count`);
+      check(await p.guest('const b = doc.querySelector(".dc-data-bar .dc-checks-badge"); const r = b.getBoundingClientRect(); const bar = doc.querySelector(".dc-data-bar").getBoundingClientRect(); return /^Checks: /.test(b.getAttribute("aria-label") ?? "") && r.right <= bar.right + 1 && r.width > 0'), `${tag}: it has a name and fits the bar`);
+      await p.shot(`${tag}-01-badge`);
+      await p.click('.dc-data-bar .dc-checks-badge');
+      await checkSoon(() => p.guest('return !!doc.querySelector(".dc-checks-panel") && /headline value doesn.t fit/.test(doc.querySelector(".dc-checks-panel").textContent)'), `${tag}: it opens the findings in the check's words`);
+      check(await p.guest('return [...doc.querySelectorAll(".dc-checks-actions button")].some((b) => /Ask the agent to fix/.test(b.textContent))'), `${tag}: the findings offer Ask the agent to fix it`);
+      await sleep(250);
+      await p.shot(`${tag}-02-findings`);
+      await p.key('Escape');
+      await checkSoon(() => p.guest('return !doc.querySelector(".dc-checks-panel")'), `${tag}: Escape closes the findings`);
+      await p.close();
+    }
+    // A page whose check found nothing says so.
+    const p = await open({ surface: 'page', width: 1400, height: 900, theme: 'dark', label: 'page-1400-dark-data-checks-none', device: null });
+    await openData(p, 'support-desk');
+    await checkSoon(() => p.guest('const b = doc.querySelector(".dc-data-bar .dc-checks-badge"); return !!b && /No issues/.test(b.textContent)'), 'page-1400-dark-data-checks-none: a page with nothing found says No issues');
+    await p.close();
+  }
+
   if (part('rows')) {
     const tag = 'page-1400-dark-data-rows';
     console.log(tag);
@@ -383,15 +432,28 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
     }
   }
 
-  /** Whether drawn words name a category: whole, or cut with "…" at the end or in the middle (round 3). */
+  /**
+   * Whether drawn words name a category: whole, or an abbreviation of it: its pieces between "…" markers appear in the
+   * name in order, the first at the start unless the label starts with "…", the last at the end unless it ends with one
+   * (round 3 and 4: a cut at the end, in the middle, or around the distinguishing core).
+   */
   const namesCategory = (text, name) => {
     if (text === name) return true;
-    const at = text.indexOf('…');
-    if (at < 0 || text.length < 2) return false;
-    const head = text.slice(0, at);
-    const tail = text.slice(at + 1);
-    return name.startsWith(head) && name.endsWith(tail) && head.length + tail.length < name.length;
+    if (!text.includes('…') || text.replaceAll('…', '') === '') return false;
+    const pieces = text.split('…');
+    let at = 0;
+    for (let i = 0; i < pieces.length; i += 1) {
+      const piece = pieces[i];
+      if (piece === '') continue;
+      const found = i === 0 ? (name.startsWith(piece) ? 0 : -1) : i === pieces.length - 1 ? (name.endsWith(piece) && name.length - piece.length >= at ? name.length - piece.length : -1) : name.indexOf(piece, at);
+      if (found < 0) return false;
+      at = found + piece.length;
+    }
+    return text.replaceAll('…', '').length < name.length;
   };
+  const LONG_NAMES = Array.from({ length: 25 }, (_, i) => `Customer ${i + 1} with a longer name`);
+  const SUFFIX_NAMES = ['Acme', 'Zeta', 'Orbit', 'Nimbus', 'Quartz', 'Harbor', 'Juniper', 'Kestrel', 'Lumen', 'Meridian', 'Nova', 'Pioneer', 'Summit', 'Tandem', 'Vertex', 'Willow'].map((n) => `${n} Inc.`);
+  const LTD_NAMES = ['Northwind', 'Contoso', 'Fabrikam', 'Tailspin', 'Wide World', 'Litware', 'Adatum', 'Proseware'].map((n) => `${n} Trading Ltd`);
 
   if (part('categories')) {
     const CHARTS = { 'bars-7': 7, 'bars-12': 12, 'bars-25': 25, 'bars-41': 41 };
@@ -435,21 +497,34 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
       }
       // Combos (round 3 P1): thinned by the room a cut label needs, so the step is small and the sentence says it.
       const ownText = `[...t.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join('')`;
-      for (const [id, n] of [['combo-7', 7], ['combo-25', 25]]) {
+      for (const [id, names] of [['combo-7', null], ['combo-25', null], ['combo-long', LONG_NAMES], ['combo-inc', SUFFIX_NAMES]]) {
+        const n = names?.length ?? (id === 'combo-7' ? 7 : 25);
         await p.guest(`doc.querySelector('.dc-data-part[data-part="${id}"]').scrollIntoView(); return true`);
         await sleep(150);
         const seen = await p.guest(`
           const card = doc.querySelector('.dc-data-part[data-part="${id}"]');
           return [...card.querySelectorAll('svg text')].map((t) => { const r = t.getBoundingClientRect(); return { text: ${ownText}, l: r.left, r: r.right, t: r.top, b: r.bottom }; });
         `);
-        const cats = Array.from({ length: n }, (_, i) => `Customer ${i + 1}`);
+        const cats = names ?? Array.from({ length: n }, (_, i) => `Customer ${i + 1}`);
         const labels = seen.filter((t) => cats.some((c) => namesCategory(t.text, c)));
+        // Each kept label abbreviates exactly one name (round 4): it can't stand for another.
+        const ambiguous = labels.filter((t) => cats.filter((c) => namesCategory(t.text, c)).length !== 1).map((t) => t.text);
+        check(ambiguous.length === 0, `${tag}: ${id}: every kept label stands for one name only${ambiguous.length ? ` (not: ${ambiguous.slice(0, 4).join(' | ')})` : ''}`);
         const sentence = seen.find((t) => /^Every \d+(st|nd|rd|th) label shown$/.test(t.text));
         const step = sentence ? Number(/\d+/.exec(sentence.text)[0]) : 1;
         const overlaps = labels.some((a, i) => labels.some((b, j) => j > i && a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5));
         if (n === 7 && s.width >= 1000) check(!sentence && labels.length === 7, `${tag}: ${id}: every customer named, no sentence (${labels.length})`);
         check(labels.length >= Math.floor(n / step) && labels.length <= Math.ceil(n / step) && !overlaps, `${tag}: ${id}: every ${step === 1 ? '' : `${step}th `}label kept (${labels.length} of ${n}), none overlapping${sentence ? `, "${sentence.text}"` : ''}`);
         check(new Set(labels.map((t) => t.text)).size === labels.length, `${tag}: ${id}: no two kept labels read the same (${labels.map((t) => t.text).join(' | ')})`);
+      }
+      // Rows whose names share their ending (round 4): every row named, each label standing for its own name only.
+      {
+        await p.guest(`doc.querySelector('.dc-data-part[data-part="bars-ltd"]').scrollIntoView(); return true`);
+        await sleep(150);
+        const texts = await p.guest(`return [...doc.querySelectorAll('.dc-data-part[data-part="bars-ltd"] svg text')].map((t) => ${ownText})`);
+        const labels = texts.filter((t) => LTD_NAMES.some((c) => namesCategory(t, c)));
+        const own = LTD_NAMES.every((c) => labels.some((t) => namesCategory(t, c) && LTD_NAMES.filter((o) => namesCategory(t, o)).length === 1));
+        check(labels.length === LTD_NAMES.length && own, `${tag}: bars-ltd: every row named, each by its own words (${labels.join(' | ')})`);
       }
       // Donuts (round 3 P2): the legend names every entry (up to 8 and Other), Other last, never "+N more".
       for (const [id, n, other] of [['donut-3', 3, false], ['donut-8', 8, false], ['donut-12', 8, true]]) {
@@ -466,6 +541,10 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
         check(entries.length === n && !more, `${tag}: ${id}: the legend names all ${n} entries (${entries.map((t) => t.text).join(' | ')})`);
         if (other) check(/^Other/.test(entries.at(-1)?.text ?? ''), `${tag}: ${id}: Other is named, last`);
         check(seen.texts.every((t) => t.b <= seen.bottom + 1 && t.r <= seen.right + 1), `${tag}: ${id}: the legend fits its card`);
+        // The share is never cut (round 4 P1): the name gives way, the value stays whole.
+        // A whole share ends the entry ("… 15.2%"); a cut one would end in "…" or break its decimals ("12.…").
+        const shares = seen.texts.filter((t) => /(^|\s)\d+([.,]\d+)?%$/.test(t.text)).length;
+        check(shares === n && !seen.texts.some((t) => /\d[.,]…|%…/.test(t.text)), `${tag}: ${id}: every entry's share is whole (${shares} of ${n})`);
       }
       await scrollTo(p, 0);
       await sleep(200);

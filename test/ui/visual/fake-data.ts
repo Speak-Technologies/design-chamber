@@ -18,11 +18,12 @@
 // the page's definition, so the page's empty state moves on the way the real one does. Other uploads (a system's
 // brand files) fall through to the fake they belong to.
 
-import type { AddDataSourceBody, ArtifactSummary, CreateArtifactBody, CreateUploadBody, DatasetView, DataPageResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, KnownArtifactSummary, PartResult, RouteKey } from '../../../src/shared/api.ts';
+import type { AddDataSourceBody, ArtifactSummary, ChecksResponse, ChecksRunResponse, CreateArtifactBody, CreateUploadBody, DatasetView, DataPageResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, KnownArtifactSummary, PartResult, RouteKey } from '../../../src/shared/api.ts';
 import type { ColumnType, DataJson, PartResultData, RowValue, TextNode, TraceRef } from '../../../src/shared/data/types.ts';
 import { formatValue } from '../../../src/shared/data/scene/format.ts';
 import type { ValueFormat } from '../../../src/shared/data/scene/types.ts';
-import { CHIP_PROVIDER_ID, type ChangeEvent, type DesignChip } from '../../../src/shared/types.ts';
+import { CHIP_PROVIDER_ID, type ChangeEvent, type CheckFinding, type CheckFindingData, type DesignChip } from '../../../src/shared/types.ts';
+import { countFindings, sortFindings, withMessage } from '../../../src/shared/checks.ts';
 import { chipUrlOf } from '../../../src/shared/agent/chip.ts';
 import { ServiceError } from './service-error.ts';
 
@@ -185,15 +186,22 @@ export const CATEGORY_CHARTS: readonly { id: string; title: string; names: strin
   { id: 'bars-41', title: 'Forty-one products', names: Array.from({ length: 41 }, (_, i) => `Product ${i + 1}`) },
 ];
 
+/** Names that share only their ending (round 4): told apart by the start. */
+const SHARED_SUFFIX: string[] = ['Acme', 'Zeta', 'Orbit', 'Nimbus', 'Quartz', 'Harbor', 'Juniper', 'Kestrel', 'Lumen', 'Meridian', 'Nova', 'Pioneer', 'Summit', 'Tandem', 'Vertex', 'Willow'].map((n) => `${n} Inc.`);
 /** Combos (round 3 P1): labels thinned by the room a cut label needs, not the longest name. */
 export const COMBO_CHARTS: readonly { id: string; title: string; names: string[] }[] = [
   { id: 'combo-7', title: 'Combo with 7 customers', names: Array.from({ length: 7 }, (_, i) => `Customer ${i + 1}`) },
   { id: 'combo-25', title: 'Combo with 25 customers', names: Array.from({ length: 25 }, (_, i) => `Customer ${i + 1}`) },
+  // Round 4: every name long and sharing its ending, and a set that shares only a suffix.
+  { id: 'combo-long', title: 'Combo with 25 long names', names: Array.from({ length: 25 }, (_, i) => `Customer ${i + 1} with a longer name`) },
+  { id: 'combo-inc', title: 'Combo with a shared suffix', names: SHARED_SUFFIX },
 ];
+/** Bar rows whose names share their ending (round 4). */
+export const SUFFIX_BARS: readonly string[] = ['Northwind Trading Ltd', 'Contoso Trading Ltd', 'Fabrikam Trading Ltd', 'Tailspin Trading Ltd', 'Wide World Trading Ltd', 'Litware Trading Ltd', 'Adatum Trading Ltd', 'Proseware Trading Ltd'];
 /** Donuts (round 3 P2): every legend entry named, Other last. The engine sends 12 at most and the rest as `other`. */
 export const DONUTS: readonly { id: string; title: string; names: string[]; other?: number }[] = [
   { id: 'donut-3', title: 'Three slices', names: ['Pro', 'Team', 'Free'] },
-  { id: 'donut-8', title: 'Eight slices', names: Array.from({ length: 8 }, (_, i) => `Channel ${i + 1}`) },
+  { id: 'donut-8', title: 'Eight slices', names: Array.from({ length: 8 }, (_, i) => `Channel ${i + 1} with a longer name`) },
   { id: 'donut-12', title: 'Twelve slices', names: Array.from({ length: 12 }, (_, i) => (i === 8 ? 'Plan 9 with a longer name' : `Plan ${i + 1}`)), other: 410_000 },
 ];
 
@@ -204,6 +212,7 @@ const categoryDefinition = (): DataJson =>
     parts: [
       ...CATEGORY_CHARTS.map((c) => ({ id: c.id, kind: 'bar', title: c.title, dataset: 'sales', x: { column: 'name' }, y: [{ measure: { expr: 'sum(amount)' }, label: 'Amount' }], summary: `${c.names.length} bars.` })),
       ...COMBO_CHARTS.map((c) => ({ id: c.id, kind: 'combo', title: c.title, dataset: 'sales', x: { column: 'name' }, y: [{ measure: { expr: 'sum(amount)' }, as: 'bar' }, { measure: { expr: 'sum(units)' }, as: 'line', axis: 'right' }], summary: `${c.names.length} customers.` })),
+      { id: 'bars-ltd', kind: 'bar', title: 'Shared suffix rows', dataset: 'sales', x: { column: 'name' }, y: [{ measure: { expr: 'sum(amount)' }, label: 'Amount' }], summary: 'Eight companies.' },
       ...DONUTS.map((d) => ({ id: d.id, kind: 'donut', title: d.title, dataset: 'sales', slice: { column: 'name' }, value: { expr: 'sum(amount)' }, summary: `${d.names.length} slices.` })),
     ],
     layout: {
@@ -211,6 +220,8 @@ const categoryDefinition = (): DataJson =>
         { parts: [{ part: 'bars-7', span: 2 }, { part: 'bars-12', span: 2 }] },
         { parts: [{ part: 'bars-25', span: 2 }, { part: 'bars-41', span: 2 }] },
         { parts: [{ part: 'combo-7', span: 2 }, { part: 'combo-25', span: 2 }] },
+        { parts: [{ part: 'combo-long', span: 2 }, { part: 'combo-inc', span: 2 }] },
+        { parts: [{ part: 'bars-ltd', span: 1 }] },
         { parts: DONUTS.map((d) => ({ part: d.id, span: 1 })) },
       ],
     },
@@ -225,6 +236,7 @@ const categoryResults = (): PartResult[] =>
       const r = seeded(61 + n);
       return ok(c.id, { kind: 'chart', chart: 'combo', x: { format: { type: 'text' }, values: c.names }, series: [{ name: 'Amount', values: c.names.map(() => Math.round(20_000 + r() * 20_000)), as: 'bar' }, { name: 'Units', values: c.names.map(() => Math.round(200 + r() * 200)), as: 'line', axis: 'right' }], y: { label: 'Amount', format: money }, y2: { label: 'Units', format: { type: 'number' } } });
     }),
+    [ok('bars-ltd', { kind: 'chart', chart: 'bar', x: { format: { type: 'text' }, values: [...SUFFIX_BARS] }, series: [{ name: 'Amount', values: SUFFIX_BARS.map((_, i) => 30_000 + i * 7_000) }], y: { label: 'Amount', format: money } })],
     DONUTS.map((d, n) => {
       const r = seeded(91 + n);
       return ok(d.id, { kind: 'donut', slices: d.names.map((label, i) => ({ label, value: Math.round((60_000 - i * 3_000) * (0.9 + r() * 0.2)) })), ...(d.other !== undefined ? { other: d.other } : {}), format: money });
@@ -427,6 +439,8 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       filters: ['Region is All regions', 'Date from 21 Sep 2026 to 19 Dec 2026'],
       formula,
       source: { kind: 'file', text: 'sources/orders.csv\nRead as UTF-8, comma separated\nHeader row: yes\nDecimal point: .', lines: 4, age: 'Read 20 min ago', mark: null },
+      // A grouped slice names its groups, as the service does (round 4 P2).
+      ...(ref.key.x === 'Other' || ref.key.members !== undefined ? { group: `Other: ${(ref.key.members?.length ?? 0) + (ref.key.rest === true ? 1 : 0)} groups: ${(ref.key.members ?? []).slice(0, 8).join(', ')}${ref.key.rest === true ? ' and more' : ''}` } : {}),
     };
   };
 
@@ -631,12 +645,46 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     'GET /designs/:slug': (req) => ({ path: `/home/you/Documents/Designs/${req.params.slug ?? ''}`, design: { sessionId: null, projectDirectory: null } }),
   };
 
+  const checksRunning = new Set<string>();
+  const checksAt = new Map<string, string>();
+  const checksOf = (slug: string): ChecksResponse => {
+    const message = (f: CheckFindingData): CheckFinding => withMessage(f, []);
+    const render: CheckFindingData[] =
+      slug === 'store-performance'
+        ? [
+            { code: 'data-number-clipped', file: 'data.json', screen: 'dashboard', viewport: 'beside-chat', detail: 'Revenue' },
+            { code: 'data-label-cut', file: 'data.json', screen: 'dashboard', viewport: 'full', detail: 'Orders by day' },
+          ]
+        : [];
+    const findings = sortFindings(render.map(message));
+    const running = checksRunning.has(slug);
+    return {
+      static: { findings: [], partial: false, at: new Date(NOW - 60_000).toISOString() },
+      render: { state: running ? 'running' : 'fresh', at: checksAt.get(slug) ?? new Date(NOW - 20 * 60_000).toISOString(), artboards: 4, skipped: 0, findings },
+      counts: countFindings(findings),
+      canRun: checksRunning.size === 0,
+      browser: true,
+    };
+  };
   const shared: Partial<Record<RouteKey, Handler>> = {
     'POST /designs/:slug/prompt': (req) => {
       const slug = req.params.slug ?? '';
       const title = summaries.get(slug)?.title ?? slug;
       const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${slug}`, title, url: chipUrlOf('design', slug, ''), text: 'Continue this data page.', data: { slug, kind: 'data' } };
       return { text: `[Design Chamber] Continue the data page "${title}".`, commentIds: [], omitted: [], chip, handEdits: null };
+    },
+    // A data page's checks (round 4 P3): Store performance has a warning and a note from its last check, the rest pass.
+    'GET /designs/:slug/checks': (req): ChecksResponse => checksOf(req.params.slug ?? ''),
+    'POST /designs/:slug/checks/run': (req): ChecksRunResponse => {
+      const slug = req.params.slug ?? '';
+      checksRunning.add(slug);
+      deps.emitEvent({ slug, kind: 'checks' });
+      setTimeout(() => {
+        checksRunning.delete(slug);
+        checksAt.set(slug, new Date().toISOString());
+        deps.emitEvent({ slug, kind: 'checks' });
+      }, 600);
+      return { state: 'running' };
     },
   };
 

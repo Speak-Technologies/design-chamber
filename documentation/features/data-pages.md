@@ -10,8 +10,11 @@ with the page's numbers and the rules it keeps. The screen itself, state by stat
 
 - **Shows a data page** the agent wrote: headline numbers, line, area, bar, scatter and combo charts, donuts, tables
   and text, at the boxes the shared layout plan gives them, on the full-screen page, the rail and the phone.
-- **Lets the user check a number**: every drawn number opens "Where this number comes from" (the dataset, the rows
-  and filters, the formula, the source) and the rows behind it.
+- **Lets the user check a number**: every drawn number opens "Where this number comes from" (first which bar or slice
+  it is, or the groups in Other, then the dataset, the rows and filters, the formula, the source) and the rows behind
+  it.
+- **Says what the last check found**: the Checks badge in the bar, the same one a design's viewer has, from the
+  service's checks routes for the data page (`dc check` writes them).
 - **Stays honest about what it shows**: the time the numbers are from, Stale when older numbers are on show, Not all
   shown when the engine left something out, and a plain sentence with one way forward for every state that is not a
   drawing.
@@ -84,9 +87,13 @@ showing the same rows another way never needs new numbers.
   label shown" sits under the chart. A combo chart keeps its upright bars (its line reads left to right), so when its
   names don't fit it keeps every Nth label with the same sentence, N being the smallest step at which each kept label,
   cut to the room of N bars, still keeps 6 characters (25 customers: every 8th at the 320 px rail, every 3rd on the
-  page). Cut labels that would read the same ("Custom…" for every "Customer N") are cut in the middle instead
-  ("Cus…er 12"), so no kept label could stand for another. A bar's full name is always in its tooltip, its focus text
-  and its screen-reader name. The window and the check document draw from the same decision
+  page). A label that has to be cut is cut by the part that tells it apart: the words every name shares at the start
+  or end go first, with "…" in their place ("Cust… 3…" for "Customer 3 with a longer name", "Zeta…" for "Zeta
+  Inc."), and only then is it cut at the end. Every kept label stands for one name only (never "Cust… 2…" when
+  "Customer 20" is there too); when that can't be done at a width, fewer labels are kept, and the sentence says so.
+  The same cut (`fitLabelSet`, `src/shared/data/scene/text-width.ts`) serves combo and bar labels, bar rows and the
+  chart and donut legends, in the window and in the check document. A bar's full name is always in its tooltip, its
+  focus text and its screen-reader name. The window and the check document draw from the same decision
   (`chartShape`, `src/shared/data/scene/charts.ts`).
 - **Corners and exponents**: the first x label starts at the plot's edge, clear of the lowest y label, and a y label
   with a power of ten sits further from the plot so its superscript is clear of the grid line.
@@ -102,7 +109,8 @@ showing the same rows another way never needs new numbers.
   still too close are darkened a step. The OpenChamber light theme uses the built-in colour set, as dark does, so its
   first series is no longer the theme's primary colour.
 - **Donuts** show at most 8 slices: past 8, the 7 largest and one muted "Other (5 groups)" whose name lists its
-  members; no colour repeats. The legend names every entry (up to 9), Other always last: beside the ring where there
+  members; no colour repeats. The legend names every entry (up to 9), Other always last, and only the name is ever
+  cut: the share stays whole ("Channel 2… 15.2%"): beside the ring where there
   is room, else in columns under it, and the card grows for it (to 328 px at the rail) while the ring stays at least
   120 px across (`donutShape`, shared by the plan and the drawing). Only a fixed-size picture too small for them all
   says "+N more", and Other stays named there too. The centre total shrinks to fit, then goes compact ("€570K"), never "…"; the full figure is in its

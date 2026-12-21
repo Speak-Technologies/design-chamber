@@ -1055,7 +1055,7 @@ export const createFakeBackend = (): FakeBackend => {
     },
   });
   Object.assign(anyHandlers, data.handlers);
-  for (const key of ['POST /designs/:slug/prompt', 'GET /designs/:slug', 'POST /uploads', 'PUT /uploads/:id/:index', 'DELETE /uploads/:id', 'POST /artifacts'] as const) {
+  for (const key of ['POST /designs/:slug/prompt', 'GET /designs/:slug', 'GET /designs/:slug/checks', 'POST /designs/:slug/checks/run', 'POST /uploads', 'PUT /uploads/:id/:index', 'DELETE /uploads/:id', 'POST /artifacts'] as const) {
     anyHandlers[key] = data.wrap(key, anyHandlers[key] as Parameters<typeof data.wrap>[1]);
   }
 
