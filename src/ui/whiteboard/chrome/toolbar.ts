@@ -105,13 +105,15 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
       }
       closeMenu?.();
       const entries: MenuEntry[] = [];
+      // The selection's own actions first, so a long tool list never pushes them past the screen's edge (a phone, the
+      // rail on a touch screen), then a line and the tools.
+      if (effectiveMode(state) === 'edit') for (const action of selectionActions(state.selection.items, coarse || state.layout === 'phone')) entries.push({ id: `selection:${action.id}`, label: action.aria, ...(action.id === 'delete' ? { destructive: true } : {}) });
+      if (entries.length > 0) entries.push({ separator: true });
       for (const id of more) {
         if (id === 'shape') for (const shape of SHAPES) entries.push({ id: `shape:${shape.id}`, label: shape.label, hint: shape.key });
         else if (id === 'connector') for (const entry of CONNECTORS) entries.push({ id: `connector:${entry.id}`, label: entry.label, hint: entry.key });
         else entries.push({ id, label: toolDef(id).label, hint: toolDef(id).key });
       }
-      // The selection's own actions last, Delete at the very end (apart, as the destructive one).
-      if (effectiveMode(state) === 'edit') for (const action of selectionActions(state.selection.items, coarse || state.layout === 'phone')) entries.push({ id: `selection:${action.id}`, label: action.aria, ...(action.id === 'delete' ? { destructive: true } : {}) });
       closeMenu = openMenu(button, entries, (choice) => {
         if (choice === 'selection:duplicate') return actions.duplicateSelection();
         if (choice === 'selection:delete') return actions.deleteSelection();

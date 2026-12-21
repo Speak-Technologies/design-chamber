@@ -909,6 +909,10 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.click('.dc-wb-toolbar button[data-tool="more"]');
       const more = await p.guest('return [...doc.querySelectorAll("[role=menu] [role=menuitem]")].map((b) => b.textContent.trim())');
       check(more.some((t) => t.startsWith('Duplicate the sticky note')) && more.some((t) => t.startsWith('Delete the sticky note')), `${tag}: More tools lists Duplicate and Delete too (${more.join(', ')})`);
+      // They come first, so a long tool list never pushes them below the screen's edge.
+      const firstTwo = await p.guest('return [...doc.querySelectorAll("[role=menu] [role=menuitem]")].slice(0, 2).map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent.trim(), seen: r.top >= 0 && r.bottom <= innerHeight }; })');
+      check(firstTwo.length === 2 && firstTwo[0].t.startsWith('Duplicate') && firstTwo[1].t.startsWith('Delete') && firstTwo.every((f) => f.seen), `${tag}: Duplicate and Delete lead More tools, in view (${JSON.stringify(firstTwo)})`);
+      await p.shot(`${tag}-03-more-selected`);
       await p.key('Escape');
       await p.click('.dc-wb-format button[data-action="delete"]');
       await checkSoon(async () => !(await viewItems(p)).some((i) => i.id === 'st_ship'), `${tag}: Delete takes the sticky away`);
