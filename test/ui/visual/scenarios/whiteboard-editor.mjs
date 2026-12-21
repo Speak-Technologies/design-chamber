@@ -1377,6 +1377,63 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await p.close();
   }
 
+  // ------------------------------------------------------------ an empty new topic
+  // A topic made with Tab and left with nothing typed goes again, as an empty new sticky does: one undo step, Redo brings
+  // it back. One with words stays, so does the empty one Enter or Tab went on from, and the central topic always.
+  if (part('mapkeys')) {
+    const tag = 'page-1400-dark-wb-editor-mapkeys';
+    console.log(tag);
+    const p = await open('page', 1400, 900, 'dark', tag);
+    await openBoard(p, 'sprint-retro');
+    await p.click('.dc-wb-tab', { text: 'Risks' });
+    await checkSoon(() => p.guest(`return ${ED}.view.page()?.id === "p_risks"`), `${tag}: the Risks page`);
+    const count = () => p.guest(`const walk = (t) => 1 + (t.children ?? []).reduce((n, c) => n + walk(c), 0); return walk(${ED}.view.item("map_launch").root)`);
+    const focusOn = () => p.guest(`return ${ED}.tools.mindmap.focus()?.topic ?? null`);
+    const typing = () => p.guest(`return ${ED}.tools.editor.isOpen()`);
+    const onTopic = async (id) => {
+      await p.guest(`${ED}.view.setSelection(["map_launch"]); ${ED}.tools.mindmap.setFocus({ map: "map_launch", topic: ${JSON.stringify(id)} }); doc.querySelector(".dc-wb-surface").focus(); return true`);
+      await sleep(150);
+    };
+    const n0 = await count();
+    await onTopic('t_price');
+    await p.key('Tab', { code: 'Tab', focus: '.dc-wb-surface' });
+    await checkSoon(typing, `${tag}: Tab adds a topic ready for typing`);
+    check((await count()) === n0 + 1, `${tag}: one topic more`);
+    await p.key('Escape', { code: 'Escape', focus: '.dc-wb-editor-input' });
+    await checkSoon(async () => (await count()) === n0, `${tag}: Escape with nothing typed takes the new topic away`);
+    await checkSoon(async () => (await focusOn()) === 't_price', `${tag}: and selects the topic it was made from`);
+    check(await p.guest(`return ${ED}.doc.redo()`), `${tag}: Redo brings it back`);
+    await checkSoon(async () => (await count()) === n0 + 1, `${tag}: as one more topic`);
+    await p.guest(`${ED}.doc.undo(); return true`);
+    await checkSoon(async () => (await count()) === n0, `${tag}: and Undo takes it again`);
+    // Words typed: it stays.
+    await onTopic('t_price');
+    await p.key('Tab', { code: 'Tab', focus: '.dc-wb-surface' });
+    await checkSoon(typing, `${tag}: Tab again`);
+    await typeText(p, 'Seats');
+    await p.key('Escape', { code: 'Escape', focus: '.dc-wb-editor-input' });
+    await checkSoon(async () => !(await typing()), `${tag}: Escape closes the field`);
+    check((await count()) === n0 + 1, `${tag}: a new topic with words stays`);
+    // Enter from an empty new topic goes on to the next one: the empty one stays; the next, left empty, goes.
+    await onTopic('t_price');
+    await p.key('Tab', { code: 'Tab', focus: '.dc-wb-surface' });
+    await checkSoon(typing, `${tag}: Tab once more`);
+    await p.key('Enter', { code: 'Enter', focus: '.dc-wb-editor-input' });
+    await checkSoon(async () => (await count()) === n0 + 3, `${tag}: Enter adds a sibling and keeps the empty one before it`);
+    await checkSoon(typing, `${tag}: the sibling is ready for typing`);
+    await p.key('Escape', { code: 'Escape', focus: '.dc-wb-editor-input' });
+    await checkSoon(async () => (await count()) === n0 + 2, `${tag}: Escape takes only the last empty one away`);
+    // The central topic is never taken away, emptied or not.
+    await onTopic('t_root');
+    await p.key('F2', { code: 'F2', focus: '.dc-wb-surface' });
+    await checkSoon(typing, `${tag}: F2 opens the central topic`);
+    await p.key('Escape', { code: 'Escape', focus: '.dc-wb-editor-input' });
+    await sleep(300);
+    check((await count()) === n0 + 2 && !!(await p.guest(`return ${ED}.view.item("map_launch")?.root?.id`)), `${tag}: the central topic stays`);
+    await p.shot(`${tag}-01-after`);
+    await p.close();
+  }
+
   // ------------------------------------------------------------ forced colours
   // High contrast: the board's content is drawn in the system's colours (a sticky in the board's colour with an edge
   // and words in the text colour), whatever the theme was, and the selection ring is the system's highlight.

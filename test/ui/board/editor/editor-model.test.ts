@@ -28,6 +28,7 @@ import {
   PUT_BACK_OVERFLOW_SENTENCE,
   putBackAllSentence,
   madeOnly,
+  madeTopicOnly,
   putBackDroppedSentence,
   putBackFailedSentence,
   putBackFullSentence,
@@ -507,6 +508,20 @@ test('a sticky closed with nothing typed is taken back only when the newest step
   assert.equal(madeOnly([add('st_other')], 'st_new'), false);
   assert.equal(madeOnly([add('st_new'), add('st_other')], 'st_new'), false, 'it made more than the sticky');
   assert.equal(madeOnly([], 'st_new'), false);
+});
+
+test('a topic closed with nothing typed is taken back only when the newest step made just it', () => {
+  const add = (id: string, map = 'map_a'): BoardOp => ({ op: 'topic-add', map, parent: 't_root', index: 0, topic: { id, text: '' } });
+  const opened: BoardOp = { op: 'topic-set', map: 'map_a', id: 't_root', props: { collapsed: null } };
+  assert.equal(madeTopicOnly([add('t_new')], 'map_a', 't_new'), true);
+  assert.equal(madeTopicOnly([opened, add('t_new')], 'map_a', 't_new'), true, 'adding under a folded topic opens it in the same step');
+  // Mutation: return true always: the words typed in the topic before (their own step) would be undone instead.
+  assert.equal(madeTopicOnly([{ op: 'topic-set', map: 'map_a', id: 't_new', props: { text: 'Plan' } }], 'map_a', 't_new'), false, 'the newest step is something else');
+  assert.equal(madeTopicOnly([add('t_other')], 'map_a', 't_new'), false);
+  assert.equal(madeTopicOnly([add('t_new', 'map_b')], 'map_a', 't_new'), false, 'another map');
+  assert.equal(madeTopicOnly([add('t_new'), add('t_other')], 'map_a', 't_new'), false, 'it made more than the topic');
+  assert.equal(madeTopicOnly([{ op: 'topic-set', map: 'map_a', id: 't_root', props: { text: 'x' } }, add('t_new')], 'map_a', 't_new'), false, 'it changed more than opening the parent');
+  assert.equal(madeTopicOnly([], 'map_a', 't_new'), false);
 });
 
 test('the screen for a damaged board file says it in plain words', () => {

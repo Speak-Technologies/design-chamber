@@ -255,7 +255,10 @@ A mind map is one item on the board: a central topic and its branches, laid out 
   drawn (left to the parent and right to the first child on the right side, mirrored on the left side, up and down
   in an org chart). Escape leaves the map with the whole map selected; Enter goes back in to the central topic.
 - While typing in a topic: Enter saves and adds a sibling, Tab saves and adds a child, Shift+Enter is a new line, and
-  Escape saves. While an input method is composing, none of these keys act.
+  Escape saves. While an input method is composing, none of these keys act. A topic just made with Tab or Enter and
+  left with nothing typed (Escape or a click away) goes again, as an empty new sticky does, and the topic it came from
+  is selected: one undo step, so Redo brings it back. An empty one that Enter or Tab went on from stays, and so does
+  the central topic.
 - A map holds up to 500 topics and 32 levels. A key that would go past either does nothing and a note under the topic
   says why.
 - Every change is one undo step: adding, typing, moving, collapsing, deleting a branch, a paste and each menu choice.

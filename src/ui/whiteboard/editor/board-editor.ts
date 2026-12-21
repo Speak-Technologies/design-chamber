@@ -63,6 +63,7 @@ import {
   capRefusal,
   putBackAllSentence,
   madeOnly,
+  madeTopicOnly,
   putBackDroppedSentence,
   putBackFailedSentence,
   putBackOnLeaveSentence,
@@ -355,6 +356,13 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     },
     onTopicGone: (was) => {
       if (live()) waitFor({ kind: 'topic', was });
+    },
+    // The same for a mind map topic just made with Tab or Enter (one undo step; Redo brings it back).
+    onBlankTopic: (map, topic) => {
+      const last = doc.lastStep();
+      if (last === null || !madeTopicOnly(last.ops, map, topic)) return false;
+      doc.undo();
+      return true;
     },
   });
 

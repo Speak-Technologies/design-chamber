@@ -66,6 +66,11 @@ export type MindMapDeps = {
    * editor's Put it back. Without it the words are dropped with a sentence.
    */
   onTopicGone?: (was: { map: string; id: string; parent: string; index: number; text: RichText }) => void;
+  /**
+   * A topic just made with Tab or Enter closed with nothing typed (Escape or a click away): the editor takes it back if
+   * making it was the last step, and says whether it did. Never asked for the central topic or one with topics under it.
+   */
+  onBlankTopic?: (map: string, topic: string) => boolean;
 };
 
 export type MindMapController = {
@@ -201,7 +206,7 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
   };
 
   /** Wait until the view shows `topic` in `map`, then select it (and maybe open its text). */
-  const whenShown = (map: string, topic: string, then: 'select' | 'edit' | 'edit-all'): void => {
+  const whenShown = (map: string, topic: string, then: 'select' | 'edit' | 'edit-all', made = false): void => {
     const until = win.performance.now() + MADE_WAIT_MS;
     const step = (): void => {
       if (disposed) return;
@@ -209,7 +214,7 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
       if (geo !== null && geo.byId.has(topic)) {
         if (view.selection().length !== 1 || view.selection()[0] !== map) view.setSelection([map]);
         setFocus({ map, topic });
-        if (then !== 'select') editTopic(map, topic, then === 'edit-all' ? 'all' : 'end');
+        if (then !== 'select') editTopic(map, topic, then === 'edit-all' ? 'all' : 'end', made);
         return;
       }
       if (win.performance.now() < until) {
@@ -230,7 +235,8 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
       return false;
     }
     if (edit.ops.length > 0) deps.commit(edit.ops, label);
-    if (edit.select !== null) whenShown(map, edit.select, then);
+    // Only the adds open the new topic for typing (`then` 'edit'): it is one just made.
+    if (edit.select !== null) whenShown(map, edit.select, then, then === 'edit');
     return true;
   };
 
@@ -333,9 +339,17 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
     if (action === null) return false;
     e.preventDefault();
     e.stopPropagation();
-    deps.editor.close('commit');
+    // Enter and Tab go on to the next topic: an empty one just made stays (it is where the next goes from).
+    chaining = action.kind === 'finish-and-add';
+    blankTakenBack = false;
+    try {
+      deps.editor.close('commit');
+    } finally {
+      chaining = false;
+    }
     if (action.kind === 'finish') {
-      whenShown(map, id, 'select');
+      // An empty topic just made went again: its parent is selected instead (whenBlank did that).
+      if (!blankTakenBack) whenShown(map, id, 'select');
       return true;
     }
     setFocus({ map, topic: id });
@@ -345,7 +359,13 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
     return true;
   };
 
-  const editTopic = (map: string, id: string, caret: 'end' | 'all' = 'end'): void => {
+  /** Enter or Tab is closing the field to add the next topic. */
+  let chaining = false;
+  /** The last close took back an empty topic just made. */
+  let blankTakenBack = false;
+
+  /** `made`: the topic was just made with Tab or Enter, so closing it with nothing typed takes it back. */
+  const editTopic = (map: string, id: string, caret: 'end' | 'all' = 'end', made = false): void => {
     if (readOnly() || disposed) return;
     const item = mapItem(map);
     const geo = geometryOf(map);
@@ -355,6 +375,17 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
     view.refresh?.([map]);
     // Where the topic is now, in case the agent removes it while it is typed in.
     const place = findTopic(item.root, id);
+    const parent = place?.parent?.id ?? null;
+    // Never the central topic, nor one that has topics under it by the time it closes.
+    const whenBlank =
+      made && parent !== null && deps.onBlankTopic !== undefined
+        ? (): void => {
+            if (chaining || (geometryOf(map)?.byId.get(id)?.children ?? 1) > 0) return;
+            if (deps.onBlankTopic?.(map, id) !== true) return;
+            blankTakenBack = true;
+            whenShown(map, parent, 'select');
+          }
+        : undefined;
     deps.editor.open(
       {
         kind: 'topic',
@@ -385,7 +416,7 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
           scheduleChrome();
         },
       },
-      { caret },
+      { caret, ...(whenBlank ? { whenBlank } : {}) },
     );
     scheduleChrome();
   };

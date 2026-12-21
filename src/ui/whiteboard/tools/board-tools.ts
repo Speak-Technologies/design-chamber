@@ -55,6 +55,8 @@ export type BoardToolsDeps = {
   onBlankMade?: (id: string) => void;
   /** The agent removed the mind map topic being typed in (the map stays): its words and where it was. */
   onTopicGone?: MindMapDeps['onTopicGone'];
+  /** A mind map topic just made closed with nothing typed: the editor takes it back if making it was the last step. */
+  onBlankTopic?: MindMapDeps['onBlankTopic'];
   /** The text editor's `reveal` and `onTyping`: where a field that starts typing must show, and typing on or off. */
   reveal?: TextEditorDeps['reveal'];
   onTyping?: TextEditorDeps['onTyping'];
@@ -225,6 +227,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     deleteItems,
     done,
     ...(deps.onTopicGone ? { onTopicGone: deps.onTopicGone } : {}),
+    ...(deps.onBlankTopic ? { onBlankTopic: deps.onBlankTopic } : {}),
   });
 
   const tools: Record<'sticky' | 'text' | 'shape' | 'section' | 'connector' | 'mindmap', BoardTool> = {
