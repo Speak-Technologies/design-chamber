@@ -1614,6 +1614,24 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.shot(`${tag}-01-after-redo`);
       await p.click('.dc-wb-chrome button[aria-label^="Undo"]');
       await checkSoon(async () => !(await has()), `${tag}: the tool bar's Undo takes the agent's sticky away again`);
+
+      // The notice's Undo, then the tool bar's Undo takes that step back: the "undone" notice goes with it (its Redo
+      // would bring back what is already there). The tool bar's Redo undoes the agent's change again, with no notice.
+      const has2 = () => p.guest(`return ${ED}.view.page().items.some((i) => i.id === "st_agent2")`);
+      const file2 = await fileBoard(p, 'sprint-retro');
+      file2.pages.find((pg) => pg.id === 'p_ideas').items.push({ id: 'st_agent2', type: 'sticky', x: 320, y: 420, w: 200, h: 200, text: 'Agent: dates', color: 'purple' });
+      await p.host(`${ITEM}.agentWrite("sprint-retro", ${JSON.stringify(JSON.stringify(file2))}); true`);
+      await checkSoon(() => noticeWith('The agent changed'), `${tag}: a second agent change`);
+      await p.click('.dc-wb-notice-btn', { text: 'Undo' });
+      await checkSoon(() => noticeWith('are undone'), `${tag}: its Undo says the changes are undone`);
+      // Mutation: leave the notice when Undo takes its step back: it stays, offering a Redo of what is there.
+      await p.click('.dc-wb-chrome button[aria-label^="Undo"]');
+      await checkSoon(has2, `${tag}: the tool bar's Undo brings the agent's sticky back`);
+      await checkSoon(async () => !(await noticeWith('are undone')), `${tag}: and the "undone" notice goes with that step`);
+      await p.shot(`${tag}-02-toolbar-undo`);
+      await p.click('.dc-wb-chrome button[aria-label^="Redo"]');
+      await checkSoon(async () => !(await has2()), `${tag}: the tool bar's Redo undoes the agent's change again`);
+      check(!(await noticeWith('are undone')) && !(await noticeWith('The agent changed')), `${tag}: with no stale notice`);
       await p.close();
     }
   }

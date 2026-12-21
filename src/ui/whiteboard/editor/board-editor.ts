@@ -394,6 +394,27 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
 
   const noticeOf = (id: string): ChromeNotice | undefined => doc.state().notices.find((notice) => notice.id === id);
 
+  /**
+   * "The agent's changes are undone" is about the step its Undo made (the newest step when the notice came). When the
+   * user's own Undo takes that step back, the agent's change is there again and the notice's Redo would mean nothing:
+   * the notice goes with the step.
+   */
+  const undoneSteps = new Map<string, readonly BoardOp[]>();
+  const noteUndone = (state: BoardDocState): void => {
+    for (const id of [...undoneSteps.keys()]) if (!state.notices.some((notice) => notice.id === id)) undoneSteps.delete(id);
+    const last = doc.lastStep();
+    for (const notice of state.notices) if (notice.kind === 'agent-undone' && !undoneSteps.has(notice.id) && last !== null) undoneSteps.set(notice.id, last.ops);
+  };
+  const undoOnce = (): void => {
+    const top = doc.lastStep();
+    if (!doc.undo() || top === null) return;
+    for (const [id, ops] of [...undoneSteps]) {
+      if (ops !== top.ops) continue;
+      undoneSteps.delete(id);
+      doc.dismissNotice(id);
+    }
+  };
+
   const report = (outcome: { ok: true } | { ok: false; message: string }): void => {
     if (!outcome.ok) say(outcome.message, 'warning');
   };
@@ -402,7 +423,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   const actions: ChromeActions = {
     ...parts,
     setTool: (tool, option) => tools.setTool(tool, option),
-    undo: () => void doc.undo(),
+    undo: undoOnce,
     redo: () => void doc.redo(),
     selectPage,
     addPage: () => {
@@ -631,6 +652,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     const readOnly = readOnlyIn(state);
     const grid = gridOf(state.board);
     rememberEditing(page);
+    noteUndone(state);
     if (page !== null && (shown === null || shown.page !== page || shown.readOnly !== readOnly || shown.grid !== grid)) {
       view.setPage(page, { grid, readOnly });
       shown = { page, readOnly, grid };
@@ -869,7 +891,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     const action = editorKeyAction({ key: event.key, code: event.code, shift: event.shiftKey, ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey, mac, typing: isTyping(event.target) || tools.editor.isOpen(), composing: composing || event.isComposing });
     if (action === null) return;
     event.preventDefault();
-    if (action === 'undo') doc.undo();
+    if (action === 'undo') undoOnce();
     else doc.redo();
   });
 
