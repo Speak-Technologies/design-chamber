@@ -268,7 +268,7 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
       const summary = summaries.get(slug);
       const body = (req.body ?? {}) as { purpose?: string; text?: string; board?: unknown };
       lastPrompt = { purpose: body.purpose, text: body.text, board: body.board ?? null };
-      const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${slug}`, title: summary?.title ?? slug, url: chipUrlOf('design', slug, ''), text: 'Continue this whiteboard.', data: { slug, kind: 'canvas' } };
+      const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${slug}`, title: summary?.title ?? slug, url: chipUrlOf('design', slug, ''), text: 'Continue this whiteboard.', data: { slug, kind: 'whiteboard' } };
       const text = body.purpose === 'ask' ? `[Design Chamber] About the whiteboard "${summary?.title ?? slug}": ${body.text ?? ''}` : `[Design Chamber] Continue the whiteboard "${summary?.title ?? slug}".`;
       return { text, commentIds: [], omitted: [], chip, handEdits: null };
     },

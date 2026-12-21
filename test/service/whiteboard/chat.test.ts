@@ -68,6 +68,7 @@ test('POST /chip for a whiteboard makes the board (one empty board page) and ans
   assert.match(chip.text, /^Brief \(the user's words\):\nA retro for Q4\. What went well and what did not\.\nMake a whiteboard for this brief in /);
   assert.ok(chip.text.includes(tmp.at(slug)) && chip.text.includes(`dc check ${slug}`) && chip.text.includes('reference/whiteboard.md'));
   assert.equal(chip.data.slug, slug);
+  assert.equal(chip.data.kind, 'whiteboard', 'never the stand-in `canvas`: a reader would build a canvas from it');
 
   // No brief: the board is still made, under a plain name.
   const empty = (await call('/chip', { body: { kind: 'whiteboard' } })).json as unknown as ChipResponse;
@@ -110,6 +111,7 @@ test('an ask quotes the items\' text from board.json, never from the request, an
   assert.deepEqual(commentIds, []);
   assert.match(chip.url, /^https:\/\/design-chamber\.invalid\/design\/ideas/);
   assert.ok(chip.text.includes(`${dir}/board.json`));
+  assert.deepEqual(chip.data, { slug: 'ideas', kind: 'whiteboard' });
 
   // An area and no items; and no selection at all names the first board page.
   const area = (await prompt({ purpose: 'ask', text: 'What goes here?', board: { page: 'pg_2', ids: [], area: { x: 10.4, y: -20, w: 800, h: 600 } } })).json as unknown as PromptResponse;
@@ -167,6 +169,7 @@ test('the board-changes block rides on the next message and is cleared up to wha
   const resume = (await prompt({ purpose: 'continue' })).json as unknown as PromptResponse;
   assert.match(resume.text, /^\[Design Chamber\] Resuming the whiteboard "Ideas"\./);
   assert.equal(resume.handEdits, null);
+  assert.deepEqual(resume.chip.data, { slug: 'ideas', kind: 'whiteboard' });
 });
 
 test('sending comments names the board page, the anchor\'s ids and their current text from the file', async (t) => {
@@ -186,7 +189,8 @@ test('sending comments names the board page, the anchor\'s ids and their current
   await writeFile(stateFile, JSON.stringify(state));
   const reply = await prompt({ purpose: 'revision' });
   assert.equal(reply.status, 200, JSON.stringify(reply.json));
-  const { text, commentIds, omitted } = reply.json as unknown as PromptResponse;
+  const { text, commentIds, omitted, chip } = reply.json as unknown as PromptResponse;
+  assert.deepEqual(chip.data, { slug: 'ideas', kind: 'whiteboard' });
   assert.deepEqual(commentIds, ['c_aaaa1111', 'c_bbbb2222']);
   assert.deepEqual(omitted, []);
   const lines = text.split('\n');

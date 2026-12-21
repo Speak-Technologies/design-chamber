@@ -84,7 +84,8 @@ made after the message was built are kept for the next one.
   comments and chat link, so it left them as they are."
 - **Continue in chat** sends a short resume message and changes nothing.
 - The **chip** on a new board carries the `/board` instructions; its link is a plain https link,
-  never a path on disk.
+  never a path on disk. Its data says `kind: "whiteboard"`, not `canvas`, so nothing takes the board for a canvas
+  to build; chips open a board by its slug alone, so an older build still opens it (and shows its newer-version card).
 - Not available for a board: "work offline", restyle and system update (a board has none of
   these). "Fix what the check found" for a board waits for the check badge to cover boards.
 

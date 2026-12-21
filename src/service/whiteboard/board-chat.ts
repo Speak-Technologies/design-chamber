@@ -51,8 +51,9 @@ const isObj = (value: unknown): value is Record<string, unknown> => typeof value
 const SEPARATOR = '\n\n';
 
 /**
- * The chip of a board. `data.kind` is `canvas`: the chip's data names a design kind and has no word for another
- * type, the same stand-in the Something else chip uses; the slug is what links the chip to the board.
+ * The chip of a board. `data.kind` is `whiteboard`, so an agent or a reader never takes the board for a canvas to
+ * build from; the slug is what links the chip to the board. Readers use the slug only (`routeChipInDialog`,
+ * `handleItem`), so an older build that does not know the word still opens the chip by its slug.
  */
 const chipOf = (slug: string, title: string, created: string, text: string): DesignChip => ({
   providerId: CHIP_PROVIDER_ID,
@@ -60,7 +61,7 @@ const chipOf = (slug: string, title: string, created: string, text: string): Des
   title: clip(oneLine(title), HOST_ATTACH_TITLE_MAX),
   url: chipUrlOf('design', slug, created),
   text,
-  data: { slug, kind: 'canvas' },
+  data: { slug, kind: 'whiteboard' },
 });
 
 /** A new board for the New dialog or `/board`: the folder is made (one empty board page), then the chip. */

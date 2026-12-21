@@ -955,6 +955,7 @@ test('items: our chip opens its design; foreign chips and bad slugs are ignored;
   const s = setup({ surface: 'panel' });
   const chip = { providerId: 'design-chamber', id: `design:${COFFEE}`, title: 'Coffee', url: '', data: { slug: COFFEE, kind: 'canvas' } };
   assert.deepEqual(await s.flows.handleItem(chip), { kind: 'open-design', slug: COFFEE });
+  for (const kind of ['whiteboard', 'hologram']) assert.deepEqual(await s.flows.handleItem({ ...chip, data: { slug: COFFEE, kind } }), { kind: 'open-design', slug: COFFEE }, `kind ${kind}`);
   assert.equal(await s.flows.handleItem({ ...chip, providerId: 'linear' }), null);
   assert.equal(await s.flows.handleItem({ ...chip, data: { slug: '../etc' } }), null);
   assert.equal(await s.flows.handleItem(null), null);

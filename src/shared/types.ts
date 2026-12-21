@@ -861,7 +861,7 @@ export const CHIP_PROVIDER_ID = 'design-chamber';
  * `{ system: id }` (id `system:<id>`), a build chip `{ build: ticket }` (id `system-build:<ticket>`).
  */
 export type ChipData = DesignChipData | SystemChipData | BuildChipData;
-export type DesignChipData = { slug: string; kind: DesignKind };
+export type DesignChipData = { slug: string; kind: DesignKind | 'whiteboard' };
 export type SystemChipData = { system: string };
 export type BuildChipData = { build: string };
 
