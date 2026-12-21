@@ -35,6 +35,7 @@ import type {
   ElementTarget,
   ExportFormat,
   IsoDate,
+  JsonObject,
   JsonValue,
   LivingPageView,
   LooseHtmlFile,
