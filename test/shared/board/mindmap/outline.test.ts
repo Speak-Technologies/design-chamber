@@ -145,6 +145,24 @@ describe('fromOutline', () => {
     assert.doesNotThrow(() => fromOutline(Array.from({ length: 20_000 }, (_, n) => `${' '.repeat(n % 300)}- x`).join('\n')));
   });
 
+  test('a 100 kB run of blanks inside a line is read at once, in a bullet and in a heading', () => {
+    const gap = ' '.repeat(100_000);
+    const started = performance.now();
+    assert.equal((fromOutline(`- a${gap}b`).root?.text as string).length, 10_000);
+    assert.equal(fromOutline(`#${gap}x`).root?.text, 'x');
+    assert.equal((fromOutline(`# a${gap}b ##${gap}`).root?.text as string).length, 10_000);
+    assert.equal(fromOutline(`- a${'\t'.repeat(100_000)}`).root?.text, 'a');
+    // Milliseconds when linear; each of the first three alone took seconds before.
+    assert.ok(performance.now() - started < 1_500, `${Math.round(performance.now() - started)} ms`);
+  });
+
+  test('a heading keeps hashes that are part of its words', () => {
+    for (const [line, title] of [['# C#', 'C#'], ['# #', '#'], ['## a # b ##', 'a # b'], ['#  a  ##  ##', 'a  ##']] as const) {
+      assert.equal(fromOutline(`${line}\n- x`).root?.text, title, line);
+    }
+    assert.equal(fromOutline('####### seven').root?.text, '####### seven');
+  });
+
   test('a read outline is a map the board file accepts', () => {
     const result = fromOutline('# Plan\n- One\n  - Two\n- Three');
     const parsed = parseBoard(JSON.stringify(board([page('p1', [{ id: 'm', type: 'mindmap', root: result.root as never }])])));
