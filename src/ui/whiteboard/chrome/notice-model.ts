@@ -87,8 +87,14 @@ const clashRow = (clash: ClashEntry, tone: 'agent' | 'other'): ClashRow => {
   };
 };
 
-/** The line about clashes inside an agent notice ("The agent changed 2 items you were editing. Showing the agent’s version."). */
-export const agentClashSentence = (count: number): string => `The agent changed ${plural(count, 'item')} you were editing. Showing the agent’s version.`;
+/**
+ * The line about clashes under an agent notice's heading ("The agent changed 5 items on Ideas"), which already says what
+ * changed: "You were editing 2 of them. Showing the agent’s version.", or "it" and "them" when it was every one.
+ */
+export const agentClashSentence = (clashes: number, changed: number): string => {
+  const which = clashes >= changed ? (changed === 1 ? 'it' : 'them') : `${clashes} of them`;
+  return `You were editing ${which}. Showing the agent’s version.`;
+};
 
 export const otherViewSentence = (count: number): string => `${plural(count, 'item')} also changed in your other Design Chamber view. Showing that version.`;
 
@@ -131,7 +137,7 @@ export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[]): No
       const actions: NoticeAction[] = [{ id: 'show', label: 'Show', describe: 'Show the items the agent changed' }];
       if (notice.undoable) actions.push({ id: 'undo', label: 'Undo', describe: 'Undo the agent’s changes' });
       const lines: string[] = [];
-      if (notice.clashes.length > 0) lines.push(agentClashSentence(notice.clashes.length));
+      if (notice.clashes.length > 0) lines.push(agentClashSentence(notice.clashes.length, notice.count));
       if (notice.prunedUndo) lines.push(PRUNED_SENTENCE);
       if (notice.clashes.length > 1) actions.push({ id: 'use-mine', label: 'Use mine for all', describe: 'Use your values for every item in the list' });
       return { id: notice.id, tone: notice.clashes.length > 0 ? 'warning' : 'info', text, detail: lines.length > 0 ? lines.join(' ') : null, actions, clashes: notice.clashes.map((c) => clashRow(c, 'agent')), announce: [text, ...lines].join('. ') };

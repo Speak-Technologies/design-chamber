@@ -397,8 +397,8 @@ changes are never dropped.
 sha already equals our base). With `origin: 'user'` and another writer it is the user's other surface: merged quietly,
 and only a clash shows "1 item also changed in your other Design Chamber view. Showing that version. · Use mine". With
 no origin it is the agent (or a program): the notice "The agent changed 14 items on Ideas · Show · Undo", plus the
-clash line when there are clashes ("The agent changed 2 items you were editing. Showing the agent's version. · Use
-mine"). Counts come from `diffBoards(base, theirs)` (pure). **Show** switches to the board page with the most changes
+clash line when there are clashes ("You were editing 2 of them. Showing the agent's version. · Use mine"; "it" or
+"them" when it was every changed item, so "The agent changed" is said once). Counts come from `diffBoards(base, theirs)` (pure). **Show** switches to the board page with the most changes
 and outlines the changed items for 3 s (a soft fade, none under reduced motion). On the rail and phone the notice is
 one line at the bottom, above the toolbar.
 

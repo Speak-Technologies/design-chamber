@@ -197,11 +197,22 @@ test('when the agent removed the page its change was on, the notice names the re
   assert.equal(noticeView({ ...notice, pageTitle: '' }, pages).text, 'The agent removed a page');
 });
 
+test('one item changed and it was the one being edited: the notice says "The agent changed" once (browser round 1)', () => {
+  const view = noticeView({ kind: 'agent-change', id: 'n1', count: 1, pageId: 'p1', pageTitle: 'Page one', clashes: [clash('a', ['text'])], undoable: true, prunedUndo: true });
+  assert.equal(view.text, 'The agent changed 1 item on Page one');
+  assert.equal(view.detail, `You were editing it. Showing the agent’s version. ${PRUNED_SENTENCE}`);
+  assert.equal([view.text, view.detail].join(' ').split('The agent changed').length - 1, 1);
+  assert.equal(view.announce.split('The agent changed').length - 1, 1);
+  assert.equal(agentClashSentence(3, 3), 'You were editing them. Showing the agent’s version.');
+  assert.equal(agentClashSentence(1, 4), 'You were editing 1 of them. Showing the agent’s version.');
+});
+
 test('clashes are listed one by one, each with Use mine, plus one for all', () => {
   const view = noticeView({ kind: 'agent-change', id: 'n1', count: 5, pageId: 'p1', pageTitle: 'Ideas', clashes: [clash('a', ['position', 'text']), clash('b', ['removed'], 'Old note')], undoable: true, prunedUndo: true });
   assert.equal(view.tone, 'warning');
-  assert.equal(view.detail, `${agentClashSentence(2)} ${PRUNED_SENTENCE}`);
-  assert.equal(agentClashSentence(2), 'The agent changed 2 items you were editing. Showing the agent’s version.');
+  assert.equal(view.detail, `${agentClashSentence(2, 5)} ${PRUNED_SENTENCE}`);
+  // The heading already says what the agent changed, so the line says only which of them you were editing.
+  assert.equal(agentClashSentence(2, 5), 'You were editing 2 of them. Showing the agent’s version.');
   assert.equal(PRUNED_SENTENCE, 'Some earlier steps can’t be undone because the agent changed those items.');
   assert.deepEqual(view.clashes.map((c) => [c.id, c.what, c.action.label]), [['a', 'position and text', 'Use mine'], ['b', 'removed', 'Use mine']]);
   assert.ok(view.actions.some((a) => a.id === 'use-mine' && a.label === 'Use mine for all'));
