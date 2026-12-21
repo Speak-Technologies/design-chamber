@@ -578,3 +578,21 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** WP-D7 is the service side; the harness has no scenario with embeds yet
 **Fix prompt:**
 > In `src/guest/fake-services.ts`, where a fake render returns a document, replace each `<img data-dc-part="slug#part">` whose ref matches `DATA_PART_REF_PATTERN` and whose slug is a fake data page with `<picture data-dc-part="…"><source media="(prefers-color-scheme: dark)" srcset="data:image/svg+xml;base64,…"><img src="data:image/svg+xml;base64,…" width height alt></picture>`, drawing with `drawPartPicture(part, result, size, { drawnOnly: true })` from `src/shared/data/part-picture-svg.ts` as `src/guest/fakes/data.ts` does for the picture route, and `drawPartMessage` for a missing part. Add a scenario under `test/ui/visual/scenarios/` with one embed and one missing part. Test in `test/guest/fake-data.test.ts`. Gates: `npm run check`, then the harness with `--out` a scratch folder.
+
+### KI-410: A data page can't use its design system's chart colours yet
+🟣 Minor · found 2026-12-21 · `src/ui/data/data-view.ts` (`chartPalette({ system: null })`), `src/shared/data/scene/palette.ts` (`systemTokensOfCss`) · owner: backend-developer
+**What:** the chart palette is worked out in light and dark from a design system's tokens (`systemTokensOfCss` over the system's `tokens.css`), but no service route hands a data page its design system's copy and the service doesn't link a data page to a system, so the page passes `system: null` and uses the host theme's colours.
+**Who:** someone who made a data page with a design system in mind · **Seen:** charts in the host's colours, not the system's
+**Happens:** every data page · **Effect:** the colours follow the theme (light and dark) but not the system's brand
+**Why not fixed now:** WP-D6 is the UI lane; the route is `src/shared/api.ts` and `src/service/**`
+**Fix prompt:**
+> Add a `system` field to the data page's `GET /data/:slug` answer (the linked system's `tokens.css` text, capped at `SYSTEM_CSS_READ_MAX`, or null), filled from the data page's linked system the way a design's copy is read. In `src/ui/data/data-view.ts` pass `system: page?.system ? systemTokensOfCss(page.system) : null` to `chartPalette` and redraw the palette when the page is read again. Tests: a page with a system answers its tokens; the view's palette uses them in light and dark (`test/ui/data/` plus the `data-story` visual scenario, dark and light). Gates: `npm run check`, `npm run guest-check`.
+
+### KI-411: A data page's `appearance` and a Light, Dark or Follow control are not built
+🟣 Minor · found 2026-12-21 · `src/ui/data/data-view.ts`, `src/shared/data/types.ts` (`DataJson.appearance`) · owner: ui-ux-developer
+**What:** `data.json` may say `appearance: "light" | "dark" | "follow"`, and the spec has a control for the user's own choice. The window follows the host theme only, so a page that asks for dark still shows light in a light theme, and there is no control, so no hand edit (`set-appearance`) either.
+**Who:** someone whose agent wrote `appearance` · **Seen:** the page in the host theme
+**Happens:** only when `appearance` is `light` or `dark` · **Effect:** none beyond the colours; nothing is lost
+**Why not fixed now:** it needs a theme island (the view's colours set from one place for the whole window) and a hand-edit route, which are Phase 5 with the other hand edits
+**Fix prompt:**
+> Give `.dc-data-view` a `data-scheme` that is the page's `appearance` (or the host's scheme for `follow`), set the `--oc-*` tokens it reads from the matching scheme's host tokens, and add a Light, Dark, Follow control in the ⋯ menu that writes the choice with `set-appearance`. Tests: the visual scenario in both host themes with `appearance: "dark"`; `chartPalette` called with the forced scheme. Gates: `npm run check`.

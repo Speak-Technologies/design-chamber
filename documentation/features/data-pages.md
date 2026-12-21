@@ -5,8 +5,9 @@ Data pages ship from Phase 4 PR 4 (`documentation/specs/phase-4-build-plan.md`):
 Sources are files the user adds, rows the agent saves, and calculated tables; web addresses and queries run through
 the agent (live data) are Phase 5, so their routes answer "Not built yet." and nothing in the UI calls them. Filters,
 saved-row editing and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21). Exports
-(PNG, PDF, a single file, CSV, ZIP), Present, comments sent to the chat, hand edits, saved-row editing and Duplicate
-are not built yet either. A build from before that release shows a data folder as a card from a newer Design Chamber,
+(PNG, PDF, a single file, CSV, ZIP), comments sent to the chat, hand edits, saved-row editing and Duplicate
+are not built yet either. Story, Present and Read aloud are built: see
+[data-story-and-read-aloud.md](data-story-and-read-aloud.md). A build from before that release shows a data folder as a card from a newer Design Chamber,
 and every route there refuses it without reading or writing anything. This page covers the window, described first (what it does with the page's numbers and the rules it keeps), then adding data,
 the engine ("How the numbers are worked out") and the service's routes ("The service side"). The screen itself,
 state by state, is in [pages/data-page.md](../pages/data-page.md).

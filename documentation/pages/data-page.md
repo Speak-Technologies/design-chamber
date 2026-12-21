@@ -53,6 +53,16 @@ a real phone's file picker and a screen reader. Live sources (web and agent) are
   heading sits one grid gap (and those 8 px) above the text under it. A text part's name for a screen reader is its
   text with the numbers worked out, never the agent's `{{formula}}`.
 
+## Story, Present and Read aloud
+
+A Dashboard | Story switch is in the bar (row two on the rail and the phone, the toolbar on the page). Story shows the
+agent's story one step per screen with a counter ("3 of 6") and Previous and Next under it; a page with no story says
+"No story yet. Ask the agent to write one." with Ask the agent. Present (the page's button, the ⋯ menu on the rail and
+the phone) shows the steps one at a time on the design Present's stage. Read aloud (the page's button, the ⋯ menu on
+the rail and the phone) reads the page or the step on show with a bar for Pause and Stop; it is hidden where the device
+has no voice, and ⋯ says "Read aloud isn’t available on this device." The rules and edge cases are in
+[features/data-story-and-read-aloud.md](../features/data-story-and-read-aloud.md).
+
 ## Numbers you can trace
 
 Every drawn number is a button: a headline number, a bar, a point, a slice, a table cell, a number inside text.

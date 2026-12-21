@@ -11,6 +11,8 @@
 //                      gone, and a part kind from a newer build
 //   quarterly-review   no sources yet           churn-analysis  sources but no parts
 //   marketing-spend    the first read fails (Try again reads it)
+//   launch-story       (`seedStory()`) the store-performance parts with a 4-step story, one step with a {{revenue}} number
+//                      in its words (the story and read-aloud scripts come from the query's `view` and `step`)
 // The scenario also opens the page with `?ship=data` (fake-main.ts), since the real registry keeps the type hidden.
 //
 // Adding data (WP-D1e E2): the staged upload (`POST /uploads` with `purpose: 'data-file'`, its chunks and its delete),
@@ -40,6 +42,8 @@ export type FakeDataDeps = {
 export type FakeDataHooks = {
   /** List the sample data pages. */
   seed: () => void;
+  /** List the sample pages and the one with a story (`launch-story`). */
+  seedStory: () => void;
   /** Hold every query answer this long (ms) from now on: the parts' skeletons stay up. 0 lets them through. */
   holdQueries: (ms: number) => void;
   /** How many query, trace and rows requests were answered. */
@@ -180,6 +184,37 @@ const storeDefinition = (): DataJson =>
       ],
     },
   }) as unknown as DataJson;
+
+/** The store page with a short story: four steps, one of them with a number worked out by the service in its words. */
+const storyDefinition = (): DataJson => ({
+  ...(storeDefinition() as unknown as Record<string, unknown>),
+  story: [
+    { id: 'where-we-are', title: 'Where we are', text: 'The quarter closed strong. Revenue is up on the 90 days before.', parts: ['revenue', 'orders-count'] },
+    { id: 'what-drove-it', title: 'What drove it', text: 'Revenue reached {{revenue:money}} on {{orders-count}} orders, led by the web.', parts: ['orders-by-day'] },
+    { id: 'who-buys', title: 'Who buys', text: 'Most customers are on the Pro plan, and the EU brings in the most.', parts: ['plan-mix', 'revenue-by-region'] },
+    { id: 'what-next', title: 'What next', text: 'Signups doubled after the October launch. Keep the launch going.', parts: ['signups-weekly'] },
+  ],
+}) as unknown as DataJson;
+
+/** What Read aloud would say for the page or a story step (the service's `readAloud` lines, in the shape it sends). */
+const readAloudFor = (definition: DataJson, results: PartResult[], view: string | undefined, step: string | undefined): { part: string | null; text: string }[] => {
+  const def = definition as unknown as { title?: string; parts: { id: string; title?: string; summary?: string }[]; story?: { id: string; title?: string; text: string; parts: string[] }[] };
+  const sayPart = (id: string): { part: string; text: string } | null => {
+    const part = def.parts.find((entry) => entry.id === id);
+    const result = results.find((entry) => entry.part === id);
+    if (part === undefined || result === undefined || result.state !== 'ok') return null;
+    const data = result.data as { kind?: string; value?: number; format?: ValueFormat } | null;
+    const said = data?.kind === 'number' && typeof data.value === 'number' ? `${part.title ?? id}: ${formatValue(data.value, data.format ?? { type: 'number' }, { locale: 'en-US' })}.` : `${part.title ?? id}. ${part.summary ?? ''}`.trim();
+    return { part: id, text: said };
+  };
+  if (view === 'story') {
+    const found = def.story?.find((entry) => entry.id === step);
+    if (found === undefined) return [];
+    const words = found.text.replace('{{revenue:money}}', '$1,284,312').replace('{{orders-count}}', '50,000');
+    return [{ part: null, text: `${found.title ?? 'This step'}. ${words}` }, ...found.parts.map(sayPart).filter((line): line is { part: string; text: string } => line !== null)];
+  }
+  return [{ part: null, text: 'Launch review. 12 parts.' }, ...def.parts.map((entry) => sayPart(entry.id)).filter((line): line is { part: string; text: string } => line !== null)];
+};
 
 const storeResults = (): PartResult[] => {
   const r = seeded(42);
@@ -512,7 +547,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const page = pageOf(slug);
       counts.query += 1;
       await wait();
-      const body = (req.body ?? {}) as { parts?: string[] };
+      const body = (req.body ?? {}) as { parts?: string[]; view?: string; step?: string };
       let all = page.results();
       if (slug === 'support-desk') {
         firstReplyTries += body.parts === undefined || body.parts.includes('first-reply') ? 1 : 0;
@@ -520,7 +555,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       }
       all = all.map((r) => afterChange(r, page.change));
       const results = Array.isArray(body.parts) ? all.filter((r) => body.parts?.includes(r.part)) : all;
-      return { results, formulas: [], filterOptions: {}, readAloud: [], rejected: [] };
+      return { results, formulas: [], filterOptions: {}, readAloud: slug === 'launch-story' ? readAloudFor(definitionOf(page), all, body.view, body.step) : [], rejected: [] };
     },
     'POST /data/:slug/trace': (req) => {
       const slug = req.params.slug ?? '';
@@ -756,6 +791,10 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       add('quarterly-review', 'Quarterly review', { definition: emptyDefinition, results: () => [] });
       add('churn-analysis', 'Churn analysis', { definition: unlaidDefinition, results: () => [] });
       add('marketing-spend', 'Marketing spend', { definition: spendDefinition, results: () => [ok('total-spend', { kind: 'number', value: 48_210, format: money })] }, 1);
+    },
+    seedStory: () => {
+      hooks.seed();
+      if (!pages.has('launch-story')) add('launch-story', 'Launch review', { definition: storyDefinition, results: storeResults });
     },
     holdQueries: (ms) => {
       hold = Math.max(0, ms);
