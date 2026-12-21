@@ -78,7 +78,11 @@ const unsignedNumber = (body: string, decimal: DecimalMark): number | null => {
   if (normal === null) return null;
   if (normal.startsWith('.')) normal = `0${normal}`;
   const value = Number(normal);
-  return Number.isFinite(value) ? value : null;
+  if (!Number.isFinite(value)) return null;
+  // Digits alone past 2^53 are an ID (an order or account number), not an amount: `Number` would round it, and two
+  // IDs could become one value. Kept as text, like a code with a leading zero.
+  if (/^\d+$/.test(body) && !Number.isSafeInteger(value)) return null;
+  return value;
 };
 
 /** A sign in front (`-`, `+`, the minus sign U+2212) or accounting brackets around: the sign and what is left. */
@@ -96,7 +100,8 @@ const splitSign = (text: string): { negative: boolean; body: string } | null => 
 /**
  * A plain number: an optional sign or accounting brackets, digits grouped by threes with the other mark (`1,234.5`;
  * `1.234,5` or `1 234,5` with a decimal comma), a fraction, and with a decimal point an exponent. A leading zero
- * (`0123`, a code or a postal code) keeps the value text.
+ * (`0123`, a code or a postal code) keeps the value text, and so do digits alone past 2^53 (`1234567890123456789`,
+ * an ID that a number would round).
  */
 export const parseNumber = (text: string, decimal: DecimalMark): number | null => {
   const trimmed = text.trim();

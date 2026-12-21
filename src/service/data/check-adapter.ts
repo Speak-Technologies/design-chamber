@@ -28,7 +28,9 @@ import path from 'node:path';
 import type { LookPart } from '../../shared/artifact-types.ts';
 import type { PartResult } from '../../shared/api.ts';
 import { cleanDetail } from '../../shared/checks.ts';
+import { stripInvisible } from '../../shared/display-text.ts';
 import { resolveChromeTokens, type ChromeTokens } from '../../shared/data/chrome-tokens.ts';
+import { localeDateOrderOf } from '../../shared/data/read/locale-order.ts';
 import { DATA_SVG_ATTRIBUTES, DATA_SVG_ELEMENTS } from '../../shared/data/scene/scene-svg.ts';
 import { DATA_VIEW_DOCUMENT_CSP, dataViewEstimates, viewPlanHtml } from '../../shared/data/view-html.ts';
 import { xmlAttr } from '../../shared/board/scene/svg-backend.ts';
@@ -53,6 +55,7 @@ import type { InspectPage, InspectResult } from '../check/render.ts';
 import { readPlainBounded } from '../root.ts';
 import { settingsFilePath } from '../settings.ts';
 import { dataStaticIssues, type DataIssue } from './check.ts';
+import { windowDateOrder } from './date-order.ts';
 import { createDataEngine, type DataEngine } from './engine.ts';
 import { pageDatasets, readPage, type PageDataset, type PageFiles } from './page.ts';
 import { setImmediateYield } from './store.ts';
@@ -488,15 +491,14 @@ type Stashed = { plan: ViewPlan; screen: string; viewport: DataViewport; width: 
 
 const LAYOUT_CODES: ReadonlySet<CheckCode> = new Set<CheckCode>(['data-label-cut', 'data-axis-unreadable', 'data-table-clipped', 'data-number-clipped']);
 
-/** Bidi and other invisible format controls: dropped from a detail so a title can't reorder the line it sits in. */
-const FORMAT_CONTROLS = /[؜​-‏‪-‮⁠-⁩﻿]/g;
-
 /**
- * A finding's detail from the page's own text (a part's title, a dataset's): one line, no format controls, and no
- * markup: `<` and `>` become `‹` and `›`, so a title like `</style><script>` reaches a report, a CLI line or the
- * Checks list as plain words, never as a tag.
+ * A finding's detail from the page's own text (a part's title, a dataset's): one line, nothing invisible
+ * (`stripInvisible`: bidi and other controls, zero-width marks, tag characters, variation selectors and every other
+ * character that draws as nothing, so the agent reads only what the user can see), and no markup: `<` and `>` become
+ * `‹` and `›`, so a title like `</style><script>` reaches a report, a CLI line or the Checks list as plain words, never
+ * as a tag.
  */
-export const dataDetail = (text: string): string => cleanDetail(text.replace(FORMAT_CONTROLS, '').replace(/</g, '‹').replace(/>/g, '›'), CHECK_DETAIL_MAX);
+export const dataDetail = (text: string): string => cleanDetail(stripInvisible(text.replace(/\uFEFF/g, '').replace(/\s+/g, ' ')).replace(/</g, '‹').replace(/>/g, '›'), CHECK_DETAIL_MAX);
 
 const detailOf = (text: string): string | undefined => {
   const clean = dataDetail(text);
@@ -595,7 +597,8 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
   const load = async (dir: string): Promise<Loaded> => {
     const slug = path.basename(dir);
     const page = await readPage(slug, dir);
-    const datasets = await pageDatasets(page);
+    // Slash dates no value decides are read in the window's order, as the window reads them.
+    const datasets = await pageDatasets(page, deps.locale !== undefined ? (localeDateOrderOf(deps.locale) ?? undefined) : await windowDateOrder(viewFile));
     const key = JSON.stringify([page.sha, datasets.map((one) => (one.source === null ? `x:${one.failed ?? ''}` : one.source.key))]);
     return { key, slug, page, datasets };
   };

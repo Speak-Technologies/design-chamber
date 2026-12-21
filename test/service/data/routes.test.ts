@@ -15,6 +15,7 @@ import { test } from 'node:test';
 import type { DataPageResponse, DataPictureResponse, DataPreviewResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, RemoveDataSourceResponse } from '../../../src/shared/api.ts';
 import { SNIFF_WORKBOOK } from '../../../src/shared/data/sniff.ts';
 import { NOT_A_DATA_PAGE_MESSAGE } from '../../../src/service/routes/data.ts';
+import { DATA_NEWER_WRITE } from '../../../src/service/data/live.ts';
 import { PAGE_CHANGED_ADD, SOURCES_LINKED, UNDO_GONE } from '../../../src/service/data/sources.ts';
 import { definitionWith, SALES_CSV, serveData, sha256, SLUG, snapshot } from './data-fixtures.ts';
 
@@ -311,4 +312,135 @@ test('data routes: a newer data.json is shown but never written', async (t) => {
   const removed = await rig.call('POST', `/data/${SLUG}/sources/orders/remove`, { baseSha: read.definitionSha });
   assert.equal(removed.status, 409, removed.text);
   assert.deepEqual(await snapshot(rig.dir), before);
+});
+
+test('data routes: a newer data.json refuses Add, Replace, Remove and Undo, and a newer live.json refuses settings; nothing is written (mutations: drop each newer guard)', async (t) => {
+  const rig = await serveData(t);
+  const refused = (answer: { status: number; json: unknown; text: string }, label: string): void => {
+    assert.equal(answer.status, 409, `${label}: ${answer.text}`);
+    assert.equal((answer.json as { message: string }).message, DATA_NEWER_WRITE, label);
+  };
+  // Undo needs a remove made while the page was still @1; then the agent rewrites data.json as @2.
+  const base = sha256(await readFile(path.join(rig.dir, 'data.json')));
+  const removed = await rig.call('POST', `/data/${SLUG}/sources/orders/remove`, { baseSha: base });
+  assert.equal(removed.status, 200, removed.text);
+  const { undoId } = removed.json as RemoveDataSourceResponse;
+  await rig.tmp.write(`${SLUG}/data.json`, { ...definitionWith(), schema: 'design-chamber/data@2' });
+  await rig.tmp.write(`${SLUG}/sources/sales.csv`, SALES_CSV);
+  const newer = sha256(await readFile(path.join(rig.dir, 'data.json')));
+  // The item's own state (`.chamber/artifact-state.json`) is seeded by the change watcher after the remove, on its
+  // own time: not a data file, so left out.
+  const pageFiles = async (): Promise<string[]> => (await snapshot(rig.dir)).filter((entry) => !entry.includes(`${path.sep}.chamber${path.sep}artifact-state.json:`) && !entry.endsWith(`${path.sep}.chamber/`));
+  const before = await pageFiles();
+  const trash = await snapshot(path.join(rig.tmp.root, '.trash'));
+  const unchanged = async (label: string): Promise<void> => {
+    assert.deepEqual(await pageFiles(), before, label);
+    assert.deepEqual(await snapshot(path.join(rig.tmp.root, '.trash')), trash, label);
+  };
+
+  refused(await rig.call('POST', `/data/${SLUG}/sources/undo`, { undoId }), 'undo');
+  await unchanged('undo');
+  const forReplace = await rig.upload(Buffer.from('region,month,revenue\nEU,2024-03-01,999\n'));
+  refused(await rig.call('POST', `/data/${SLUG}/sources/orders/replace`, { uploadId: forReplace }), 'replace');
+  await unchanged('replace');
+  const forAdd = await rig.upload(Buffer.from('city,people\nParis,2100000\n'));
+  refused(await rig.call('POST', `/data/${SLUG}/sources`, { uploadId: forAdd, name: 'cities.csv', read: {}, columns: [], baseSha: newer }), 'add');
+  await unchanged('add');
+  refused(await rig.call('POST', `/data/${SLUG}/sources/orders/remove`, { baseSha: newer }), 'remove');
+  await unchanged('remove');
+  // The refused uploads are dropped, so the one data upload slot is free.
+  assert.deepEqual(await readdir(path.join(rig.tmp.root, '.chamber', 'uploads')), []);
+
+  // live.json written by a newer build: the settings write is refused and the file is untouched.
+  await rig.tmp.write(`${SLUG}/.chamber/data/live.json`, { schema: 'design-chamber/data-live@2', settings: { cacheAge: '1h' }, future: true });
+  const live = await snapshot(path.join(rig.dir, '.chamber', 'data'));
+  refused(await rig.call('PATCH', `/data/${SLUG}/settings`, { refreshOnOpen: true }), 'settings');
+  assert.deepEqual(await snapshot(path.join(rig.dir, '.chamber', 'data')), live);
+});
+
+test('data routes: a refused add body frees the upload slot, so the next data file is taken (mutation: check the body before the try)', async (t) => {
+  const rig = await serveData(t);
+  const base = sha256(await readFile(path.join(rig.dir, 'data.json')));
+  const bodies: Record<string, unknown>[] = [
+    { name: 'x'.repeat(256), read: {}, columns: [], baseSha: base },
+    { name: 'a.csv', read: { nope: 1 }, columns: [], baseSha: base },
+    { name: 'a.csv', read: {}, columns: [{ name: 'a', type: 'colour' }], baseSha: base },
+    { name: 'a.csv', read: {}, columns: [], baseSha: 'nope' },
+    { name: 'a.csv', read: {}, columns: [], baseSha: base, sheet: 'Sheet1' },
+  ];
+  for (const body of bodies) {
+    const uploadId = await rig.upload(Buffer.from('city,people\nParis,2100000\n'));
+    const answer = await rig.call('POST', `/data/${SLUG}/sources`, { uploadId, ...body });
+    assert.ok(answer.status === 400 || answer.status === 422, `${JSON.stringify(body).slice(0, 60)}: ${answer.text}`);
+    assert.deepEqual(await readdir(path.join(rig.tmp.root, '.chamber', 'uploads')), [], 'the staged file is removed');
+  }
+  // The slot is free: a new upload is accepted and added.
+  const uploadId = await rig.upload(Buffer.from('city,people\nParis,2100000\n'));
+  const added = await rig.call('POST', `/data/${SLUG}/sources`, { uploadId, name: 'cities.csv', read: {}, columns: [], baseSha: base });
+  assert.equal(added.status, 200, added.text);
+});
+
+test('data routes: slash dates no value decides follow the window\'s locale; a date over 12 or the source\'s own order wins (mutation: drop the order from pageDatasets)', async (t) => {
+  const definition = definitionWith();
+  const ambiguous = { ...definition, datasets: [...definition.datasets, { id: 'when', title: 'When', columns: [{ name: 'day', type: 'date' }, { name: 'n', type: 'number' }], source: { kind: 'file', path: 'sources/when.csv' } }] };
+  const rig = await serveData(t, { definition: ambiguous, files: { 'sources/sales.csv': SALES_CSV, 'sources/when.csv': 'day,n\n01/02/2024,1\n03/04/2024,2\n' } });
+  const viewFile = path.join(path.dirname(rig.keyFile), 'view.json');
+  const days = async (dataset: string): Promise<unknown[]> => {
+    const rows = await rig.call('POST', `/data/${SLUG}/rows`, { dataset, filters: {}, offset: 0, limit: 10 });
+    assert.equal(rows.status, 200, rows.text);
+    return (rows.json as DataRowsResponse).rows.map((row) => row[0]);
+  };
+  const previewOrder = async (): Promise<string | null> => ((await rig.call('POST', `/data/${SLUG}/sources/preview`, { dataset: 'when' })).json as DataPreviewResponse).dateOrder;
+  // No view.json: month first, as before.
+  const monthFirst = await days('when');
+  assert.equal(await previewOrder(), 'mdy');
+  // A day-first window: the same file, read again (the cache key holds the order), says 2 January.
+  await writeFile(viewFile, JSON.stringify({ v: 1, locale: 'en-GB' }));
+  const dayFirst = await days('when');
+  assert.notDeepEqual(dayFirst, monthFirst);
+  assert.equal(await previewOrder(), 'dmy');
+  await writeFile(viewFile, JSON.stringify({ v: 1, locale: 'en-US' }));
+  assert.deepEqual(await days('when'), monthFirst);
+  assert.equal(await previewOrder(), 'mdy');
+  // What each reads as (day numbers): 2 January and 4 March month first, 1 February and 3 April day first.
+  const iso = (value: unknown): string => (typeof value === 'number' ? new Date(value * 86_400_000).toISOString().slice(0, 10) : String(value));
+  assert.deepEqual(monthFirst.map(iso), ['2024-01-02', '2024-03-04']);
+  assert.deepEqual(dayFirst.map(iso), ['2024-02-01', '2024-04-03']);
+
+  // A file with one date over 12 decides for itself, whatever the window says.
+  await rig.tmp.write(`${SLUG}/sources/when.csv`, 'day,n\n13/02/2024,1\n03/04/2024,2\n');
+  await writeFile(viewFile, JSON.stringify({ v: 1, locale: 'en-US' }));
+  assert.deepEqual((await days('when')).map(iso), ['2024-02-13', '2024-04-03']);
+  assert.equal(await previewOrder(), 'dmy');
+
+  // The source's own read.dateOrder in data.json wins over the window.
+  await rig.tmp.write(`${SLUG}/sources/when.csv`, 'day,n\n01/02/2024,1\n03/04/2024,2\n');
+  await rig.tmp.write(`${SLUG}/data.json`, { ...ambiguous, datasets: ambiguous.datasets.map((one) => (one.id === 'when' ? { ...one, source: { ...one.source, read: { dateOrder: 'mdy' } } } : one)) });
+  await writeFile(viewFile, JSON.stringify({ v: 1, locale: 'en-GB' }));
+  assert.deepEqual((await days('when')).map(iso), ['2024-01-02', '2024-03-04']);
+  assert.equal(await previewOrder(), 'mdy');
+
+  // A locale the runtime doesn't know, or a view.json that isn't JSON, is no order: month first.
+  await rig.tmp.write(`${SLUG}/data.json`, ambiguous);
+  await writeFile(viewFile, JSON.stringify({ v: 1, locale: 'xx-YY' }));
+  assert.equal(await previewOrder(), 'mdy');
+  await writeFile(viewFile, 'not json');
+  assert.equal(await previewOrder(), 'mdy');
+});
+
+test('data routes: digits past 2^53 are an ID kept as text, exactly as in the file, in the preview, the add and the rows (mutation: drop the safe-integer test)', async (t) => {
+  const rig = await serveData(t);
+  const base = sha256(await readFile(path.join(rig.dir, 'data.json')));
+  const ids = ['1234567890123456789', '1234567890123456790', '9007199254740993'];
+  const uploadId = await rig.upload(Buffer.from(`id,amount\n${ids.map((id, n) => `${id},${n + 1}`).join('\n')}\n`));
+  const preview = (await rig.call('POST', `/data/${SLUG}/sources/preview`, { uploadId, name: 'ids.csv' })).json as DataPreviewResponse;
+  assert.deepEqual(preview.columns.map((one) => [one.name, one.type, one.bad]), [['id', 'text', 0], ['amount', 'number', 0]]);
+  assert.deepEqual(preview.rows.map((row) => row[0]), ids);
+  const added = await rig.call('POST', `/data/${SLUG}/sources`, { uploadId, name: 'ids.csv', read: {}, columns: [], baseSha: base });
+  assert.equal(added.status, 200, added.text);
+  const written = JSON.parse(await readFile(path.join(rig.dir, 'data.json'), 'utf8')) as { datasets: { id: string; columns: { name: string; type: string }[] }[] };
+  assert.equal(written.datasets.find((one) => one.id === 'ids')?.columns[0]?.type, 'text');
+  const rows = await rig.call('POST', `/data/${SLUG}/rows`, { dataset: 'ids', filters: {}, offset: 0, limit: 10 });
+  assert.equal(rows.status, 200, rows.text);
+  assert.deepEqual((rows.json as DataRowsResponse).rows.map((row) => row[0]), ids);
 });

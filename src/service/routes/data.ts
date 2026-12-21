@@ -145,7 +145,7 @@ const refuseVersion = (value: unknown): void => {
 const optionsOf = (page: PageFiles, datasets: EngineQuery['datasets']): Omit<EngineQuery, 'body'> => ({ definition: page.definition, datasets });
 
 /** The page's datasets as the engine reads them. */
-const engineInput = async (page: PageFiles): Promise<Omit<EngineQuery, 'body'>> => optionsOf(page, await pageDatasets(page));
+const engineInput = async (page: PageFiles, localeDateOrder: 'dmy' | 'mdy' | undefined): Promise<Omit<EngineQuery, 'body'>> => optionsOf(page, await pageDatasets(page, localeDateOrder));
 
 /**
  * Registers:
@@ -180,11 +180,13 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
     const data = service();
     return { ctx, staged: data.staged, versions: data.versions, forget: (slug) => data.engine.store.drop(pageKeyPrefix(slug)), now: data.now };
   };
+  /** The page's datasets as the engine reads them, slash dates no value decides read in the window's order. */
+  const inputOf = async (page: PageFiles): Promise<Omit<EngineQuery, 'body'>> => engineInput(page, await service().dateOrder());
   /** The key, when there is one (a read never makes it). */
   const keyNow = async (): Promise<Buffer | null> => readDataKey(service().keyFile).catch(() => null);
   const pageNow = async (item: KnownItem): Promise<DataPageResponse> => {
     const page = await readPage(item.slug, item.dir);
-    return pageResponse(page, await readLive(item.dir, item.slug, await keyNow()), service().engine.store);
+    return pageResponse(page, await readLive(item.dir, item.slug, await keyNow()), service().engine.store, await service().dateOrder());
   };
 
   router.on('GET /data/:slug', async ({ params }): Promise<DataPageResponse> => pageNow(await assertDataPage(ctx, params.slug)));
@@ -205,7 +207,7 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
     const step = input.step === undefined ? undefined : idOf(input.step, 'story step');
     const page = await readPage(item.slug, item.dir);
     return service().engine.query({
-      ...(await engineInput(page)),
+      ...(await inputOf(page)),
       body: { filters, view, ...(clicks !== undefined ? { clicks } : {}), ...(parts !== undefined ? { parts } : {}), ...(step !== undefined ? { step } : {}) },
     });
   });
@@ -217,7 +219,7 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
     const filters = filtersOf(input.filters);
     refuseVersion(input.version);
     const page = await readPage(item.slug, item.dir);
-    const traced = await service().engine.trace({ ...(await engineInput(page)), body: { filters, view: 'dashboard' } }, ref);
+    const traced = await service().engine.trace({ ...(await inputOf(page)), body: { filters, view: 'dashboard' } }, ref);
     if (!traced.ok) throw new ApiError('not-found', traced.message);
     const trace = traced.trace;
     const dataset = page.definition.datasets.find((one) => one.id === trace.dataset.id);
@@ -261,7 +263,7 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
     if (ref !== undefined && offset >= DATA_SHOW_ROWS_MAX) throw new ApiError('bad-request', `A number shows its first ${DATA_SHOW_ROWS_MAX} rows.`);
     const page = await readPage(item.slug, item.dir);
     if (dataset !== undefined && !page.definition.datasets.some((one) => one.id === dataset)) throw new ApiError('not-found', "That dataset isn't on this page.");
-    const rows = await service().engine.rows({ ...(await engineInput(page)), body: { filters, view: 'dashboard' } }, { ...(dataset !== undefined ? { dataset } : {}), ...(ref !== undefined ? { ref } : {}), offset, limit });
+    const rows = await service().engine.rows({ ...(await inputOf(page)), body: { filters, view: 'dashboard' } }, { ...(dataset !== undefined ? { dataset } : {}), ...(ref !== undefined ? { ref } : {}), offset, limit });
     if (!rows.ok) throw new ApiError('invalid', rows.message);
     return { columns: rows.columns, rows: rows.rows, total: rows.total, ...(rows.text === undefined ? {} : { text: rows.text }) };
   });
@@ -276,7 +278,7 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
     }
     const size = pictureSizeOf(asked);
     const page = await readPage(item.slug, item.dir);
-    return partPicture(service().engine, await engineInput(page), params.part, size);
+    return partPicture(service().engine, await inputOf(page), params.part, size);
   });
 
   router.on('POST /data/:slug/sources/preview', async ({ params, body }): Promise<DataPreviewResponse> => {
@@ -289,9 +291,10 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
     if (uploadId !== undefined && (typeof uploadId !== 'string' || !UPLOAD_ID_PATTERN.test(uploadId))) throw new ApiError('not-found', 'That upload is gone or has expired. Add the file again.');
     const dataset = input.dataset === undefined ? undefined : idOf(input.dataset, 'dataset');
     const name = typeof input.name === 'string' && input.name.length <= 255 ? input.name : 'data.csv';
-    if (typeof uploadId === 'string') return previewUpload(service().staged, uploadId, read, name);
+    const order = await service().dateOrder();
+    if (typeof uploadId === 'string') return previewUpload(service().staged, uploadId, read, name, order);
     // Safe: exactly one of the two is set (checked above), and it is not the upload.
-    return previewDataset(await readPage(item.slug, item.dir), dataset as DataId, read);
+    return previewDataset(await readPage(item.slug, item.dir), dataset as DataId, read, order);
   });
 
   router.on('POST /data/:slug/sources', async ({ params, body }): Promise<DataPageResponse> => {

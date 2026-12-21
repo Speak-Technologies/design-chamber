@@ -11,6 +11,7 @@ import { buildDataChipText } from '../../shared/agent/data-chip.ts';
 import { buildDataAskText, buildDataChecksText, buildDataContinueText, buildDataPageChipText, DataAskTooLongError } from '../../shared/agent/data-prompts.ts';
 import { chipUrlOf, titleFromBrief } from '../../shared/agent/chip.ts';
 import { clip, oneLine } from '../../shared/agent/context.ts';
+import { stripInvisible } from '../../shared/display-text.ts';
 import type { ChipResponse, PromptResponse } from '../../shared/api.ts';
 import { DATA_SOURCE_KINDS_SHIPPED } from '../../shared/data/types.ts';
 import { ASK_TEXT_MAX, HOST_ATTACH_TITLE_MAX } from '../../shared/limits.ts';
@@ -29,7 +30,8 @@ import { formatDataSection, readDataSection } from './data-read.ts';
 const chipOf = (slug: string, title: string, created: string, text: string): DesignChip => ({
   providerId: CHIP_PROVIDER_ID,
   id: `design:${slug}`,
-  title: clip(oneLine(title), HOST_ATTACH_TITLE_MAX),
+  // The host shows it and the agent may read it: one line with nothing invisible (`stripInvisible`).
+  title: clip(stripInvisible(oneLine(title)), HOST_ATTACH_TITLE_MAX),
   url: chipUrlOf('design', slug, created),
   text,
   data: { slug, kind: 'data' },

@@ -104,7 +104,7 @@ const iso = (ms: number): IsoDate => new Date(ms).toISOString();
  * (so the store re-reads it the moment its bytes may have changed); saved rows as a table keyed by their hash; a
  * source kind this build does not ship as a dataset with no rows and the sentence why. Calc datasets are the engine's.
  */
-export const pageDatasets = async (page: PageFiles): Promise<PageDataset[]> => {
+export const pageDatasets = async (page: PageFiles, localeDateOrder?: 'dmy' | 'mdy'): Promise<PageDataset[]> => {
   const out: PageDataset[] = [];
   for (const dataset of page.definition.datasets) {
     const source = dataset.source;
@@ -139,6 +139,8 @@ export const pageDatasets = async (page: PageFiles): Promise<PageDataset[]> => {
           open: () => plainFileBytes(checked, DATA_FILE_BYTES_MAX),
           ...(source.read !== undefined ? { read: source.read } : {}),
           ...(source.jsonPath !== undefined ? { jsonPath: source.jsonPath } : {}),
+          // The window's order, only for slash dates no value decides (the source's own read.dateOrder wins).
+          ...(localeDateOrder !== undefined ? { localeDateOrder } : {}),
         },
         asOf: iso(found.mtimeMs),
         stale: false,
@@ -264,8 +266,8 @@ export const datasetViews = async (page: PageFiles, datasets: readonly PageDatas
 };
 
 /** Route 1's answer, and every route's that changes the page. */
-export const pageResponse = async (page: PageFiles, live: LiveRead, store: DataStore): Promise<DataPageResponse> => {
-  const datasets = await pageDatasets(page);
+export const pageResponse = async (page: PageFiles, live: LiveRead, store: DataStore, localeDateOrder?: 'dmy' | 'mdy'): Promise<DataPageResponse> => {
+  const datasets = await pageDatasets(page, localeDateOrder);
   const warnings: DesignWarning[] = [...page.parsed.warnings];
   if (live.approvalsDropped) warnings.push({ code: 'data-approvals-unverified', message: "Approvals from another computer or an older setup don't count here. Review them again." });
   return {

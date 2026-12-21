@@ -174,6 +174,15 @@ The numbers come from Design Chamber's own service (`src/service/data/engine.ts`
 - **Dates and times with no time zone.** A date and time written without an offset (`2026-03-01 23:30:00`) is a wall
   time: it falls on the day it says and is written as it is, on every computer. One written with an offset or a `Z`
   is an instant, and falls on the day it is in the computer's time zone.
+- **Long IDs stay text.** A value of digits alone past 9,007,199,254,740,991 (an order or account number) is never
+  read as a number, which would round it: like a code with a leading zero, it keeps the column as text, exactly as
+  the file wrote it. Numbers with a fraction, grouping or an exponent are read as before. A JSON number that long is
+  still rounded (known issue KI-101).
+- **Dates that could go either way.** When no slash date in a file has a day over 12 (`01/02/2024` everywhere), the
+  order follows the locale the window last reported: day first for en-GB, de-DE or fr-FR, month first for en-US (and
+  for ja, zh, ko and sv, which write the year first but the month before the day). One date over 12 decides for the
+  whole file, and a source's own `read.dateOrder` in data.json wins over both. The import preview sends the order it
+  used when the file is added, so a source added from the window keeps it.
 - **A bare number among percents.** When a column is read as a percent because its values say `%`, a value with no
   `%` (a `5` among `12%`) is a bad value: blank and counted, never 500%. A percent column the agent named, and a
   number in a JSON file, is taken as the fraction (0.05 is 5%).

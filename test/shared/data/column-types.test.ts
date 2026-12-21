@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { decideDateOrder, decideDecimal, inferColumn } from '../../../src/shared/data/read/infer.ts';
+import { localeDateOrderOf } from '../../../src/shared/data/read/locale-order.ts';
 import { civilFromDays, daysFromCivil, isoOfDay, parseDate, parseDateTime, parseMoney, parseNumber, parsePercent } from '../../../src/shared/data/read/values.ts';
 import { readOk, rowsOf } from './read-helpers.ts';
 
@@ -64,6 +65,25 @@ test('a column takes the type 90% of its values fit; blanks and N/A do not vote'
   assert.deepEqual(inferColumn(['N/A', '', null], context), { type: 'text' });
 });
 
+test('an ID of digits past 2^53 is never a rounded number: the column stays text, the text exactly as written (mutation: drop the safe-integer test)', async () => {
+  const context = { decimal: '.', dateOrder: 'mdy' } as const;
+  assert.deepEqual(inferColumn(['1234567890123456789', '1234567890123456790', '9007199254740993'], context), { type: 'text' });
+  assert.deepEqual(inferColumn(['9007199254740991', '12'], context), { type: 'number' }, 'the largest safe integer is still a number');
+  assert.deepEqual(inferColumn(['-9007199254740992', '12'], context), { type: 'text' }, 'a sign does not make it safe');
+  assert.deepEqual(inferColumn(['1', '2', '1234567890123456789'], context), { type: 'text' }, 'one huge ID among small numbers keeps the column text');
+  assert.equal(parseNumber('9007199254740991', '.'), 9007199254740991);
+  for (const text of ['9007199254740992', '-9007199254740993', '+12345678901234567890', '(12345678901234567890)']) assert.equal(parseNumber(text, '.'), null, text);
+  assert.equal(parseNumber('12345678901234567890', ','), null, 'a decimal-comma file too');
+  // Decimals, grouping and exponents are read as they were.
+  assert.equal(parseNumber('12345678901234567890.5', '.'), 12345678901234567890.5);
+  assert.equal(parseNumber('1,234,567,890,123,456,789', '.'), 1234567890123456789);
+  assert.equal(parseNumber('1e20', '.'), 1e20);
+  const table = await readOk('ids.csv', 'id,n\n1234567890123456789,1\n1234567890123456790,2\n');
+  assert.equal(table.columns[0]?.type, 'text');
+  assert.equal(table.columns[0]?.bad, 0);
+  assert.deepEqual(rowsOf(table).map((row) => row[0]), ['1234567890123456789', '1234567890123456790']);
+});
+
 test('"N/A" in a number column is blank and counted, never 0', async () => {
   const table = await readOk('a.csv', 'n\n1\n2\nN/A\n4\n');
   assert.equal(table.columns[0]?.type, 'number');
@@ -82,6 +102,12 @@ test('slash dates: day first when a first field is over 12, month first when a s
   assert.equal(decideDateOrder([['01/02/2024']], 'dmy'), 'dmy');
   assert.equal(decideDateOrder([['01/02/2024']], 'mdy'), 'mdy');
   assert.equal(decideDateOrder([['2024-01-02']], 'mdy'), null, 'no slash dates: nothing to decide');
+});
+
+test("the computer's date order from its locale: day first unless the month comes before the day; a year-first locale by its month and day", () => {
+  for (const locale of ['en-GB', 'de-DE', 'fr-FR', 'es-ES', 'en-AU']) assert.equal(localeDateOrderOf(locale), 'dmy', locale);
+  for (const locale of ['en-US', 'ja-JP', 'zh-CN', 'ko-KR', 'sv-SE']) assert.equal(localeDateOrderOf(locale), 'mdy', locale);
+  for (const locale of ['xx-YY', '', 'not a tag']) assert.equal(localeDateOrderOf(locale), null, locale);
 });
 
 test('dates read as the order says, and impossible dates are not dates', () => {

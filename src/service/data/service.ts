@@ -6,6 +6,7 @@
 import type { ServiceContext } from '../context.ts';
 import { ensureArtifactVersions, type VersionsService } from '../versions.ts';
 import { ensureStagedUploads, type StagedUploads } from '../staged-uploads.ts';
+import { viewFileBeside, windowDateOrder } from './date-order.ts';
 import { createDataEngine, type DataEngine } from './engine.ts';
 import { pageKeyPrefix } from './page.ts';
 import type { SourceUndos } from './sources.ts';
@@ -17,6 +18,8 @@ export type DataService = {
   versions: VersionsService;
   undos: SourceUndos;
   keyFile: string;
+  /** The window's date order (from view.json), the tie-break for a file whose slash dates are all ambiguous. */
+  dateOrder: () => Promise<'dmy' | 'mdy' | undefined>;
   now: () => number;
   /** Runs `fn` alone among this page's service writes. */
   locked<T>(slug: string, fn: () => Promise<T>): Promise<T>;
@@ -24,8 +27,11 @@ export type DataService = {
 
 const byContext = new WeakMap<ServiceContext, DataService>();
 
-/** The context's data service, made on first use with `keyFile` (beside settings.json; tests pass a scratch path). */
-export const ensureDataService = (ctx: ServiceContext, options: { keyFile: string; now?: () => number; engine?: DataEngine }): DataService => {
+/**
+ * The context's data service, made on first use with `keyFile` (beside settings.json; tests pass a scratch path). The
+ * window's view.json is read beside it unless `viewFile` says where (null: none).
+ */
+export const ensureDataService = (ctx: ServiceContext, options: { keyFile: string; viewFile?: string | null; now?: () => number; engine?: DataEngine }): DataService => {
   const existing = byContext.get(ctx);
   if (existing !== undefined) return existing;
   const engine = options.engine ?? createDataEngine({ yieldNow: setImmediateYield });
@@ -36,6 +42,7 @@ export const ensureDataService = (ctx: ServiceContext, options: { keyFile: strin
     versions: ensureArtifactVersions(ctx),
     undos: new Map(),
     keyFile: options.keyFile,
+    dateOrder: () => windowDateOrder(options.viewFile === undefined ? viewFileBeside(options.keyFile) : options.viewFile),
     now: options.now ?? Date.now,
     locked<T>(slug: string, fn: () => Promise<T>): Promise<T> {
       const previous = chains.get(slug) ?? Promise.resolve();

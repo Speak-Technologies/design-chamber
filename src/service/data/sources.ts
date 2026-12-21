@@ -166,11 +166,18 @@ const previewSource = (checked: { file: string; ino: number }, format: SniffedFo
 };
 
 /** Route 6: what a staged upload or one of the page's files reads as, its first rows as text. */
-export const previewFile = async (checked: { file: string; ino: number }, name: string, size: number, read: ReadOptions): Promise<DataPreviewResponse> => {
+export const previewFile = async (checked: { file: string; ino: number }, name: string, size: number, read: ReadOptions, localeDateOrder?: 'dmy' | 'mdy'): Promise<DataPreviewResponse> => {
   const sniffed = await sniffFile(checked, size);
   if (!sniffed.ok) return refusedPreview(sniffed.message);
   const named = sourceNameFor(name, sniffed.format);
-  const result = await readSourceFile(previewSource(checked, sniffed.format, size), { name: named, declaredBytes: sniffed.format === 'json' || size <= DATA_PREVIEW_BYTES ? size : DATA_PREVIEW_BYTES, read, yieldBetweenChunks: yieldNow });
+  const result = await readSourceFile(previewSource(checked, sniffed.format, size), {
+    name: named,
+    declaredBytes: sniffed.format === 'json' || size <= DATA_PREVIEW_BYTES ? size : DATA_PREVIEW_BYTES,
+    read,
+    yieldBetweenChunks: yieldNow,
+    // The order it answers (`dateOrder`) is this one when no date in the file decides it.
+    ...(localeDateOrder === undefined ? {} : { localeDateOrder }),
+  });
   if (!result.ok) return refusedPreview(result.refusal.message);
   const table = result.table;
   return {
@@ -366,17 +373,17 @@ const newDatasetEntry = (id: DataId, title: string, name: string, table: ReadTab
  * dataset cap, the content, every reader cap, the page cap), then a version, then the move and the write.
  */
 export const addSource = async (deps: SourceDeps, slug: string, dir: string, body: { uploadId: unknown; name: unknown; read: unknown; columns: unknown; baseSha: unknown; sheet?: unknown }): Promise<void> => {
-  if (typeof body.baseSha !== 'string' || !/^([0-9a-f]{64})?$/.test(body.baseSha)) throw new ApiError('bad-request', 'Say which data.json you saw with "baseSha".');
-  if (typeof body.name !== 'string' || body.name.length === 0 || body.name.length > 255) throw new ApiError('bad-request', "Give the file's name (at most 255 characters).");
-  if (body.sheet !== undefined) throw new ApiError('invalid', SHEETS_LATER);
-  const read = readOptionsOf(body.read);
-  const hints = columnHintsOf(body.columns);
-  const name = body.name;
-  const baseSha = body.baseSha;
-
-  // Whatever happens (a refusal, a version that can't be taken, a failed move), the staged file never outlives the call.
+  // Whatever happens (a refused body, a version that can't be taken, a failed move), the staged file never outlives
+  // the call, so the one data upload slot is free for the next try.
   let release: (() => Promise<void>) | null = null;
   try {
+    if (typeof body.baseSha !== 'string' || !/^([0-9a-f]{64})?$/.test(body.baseSha)) throw new ApiError('bad-request', 'Say which data.json you saw with "baseSha".');
+    if (typeof body.name !== 'string' || body.name.length === 0 || body.name.length > 255) throw new ApiError('bad-request', "Give the file's name (at most 255 characters).");
+    if (body.sheet !== undefined) throw new ApiError('invalid', SHEETS_LATER);
+    const read = readOptionsOf(body.read);
+    const hints = columnHintsOf(body.columns);
+    const name = body.name;
+    const baseSha = body.baseSha;
     await deps.versions.userEdit(slug, 'user-edit', {
       staleMessage: PAGE_CHANGED_ADD,
       precheck: async () => {
@@ -639,13 +646,13 @@ const undoSteps = async (deps: SourceDeps, undos: SourceUndos, undoId: string, u
 };
 
 /** Route 6 for a staged upload. */
-export const previewUpload = async (staged: StagedUploads, uploadId: string, read: ReadOptions, name: string): Promise<DataPreviewResponse> => {
+export const previewUpload = async (staged: StagedUploads, uploadId: string, read: ReadOptions, name: string, localeDateOrder?: 'dmy' | 'mdy'): Promise<DataPreviewResponse> => {
   const file: StagedFile = await staged.peek(uploadId, 'data-file');
-  return previewFile(file, name, file.size, read);
+  return previewFile(file, name, file.size, read, localeDateOrder);
 };
 
 /** Route 6 for a file already in the page. */
-export const previewDataset = async (page: PageFiles, datasetId: DataId, read: ReadOptions): Promise<DataPreviewResponse> => {
+export const previewDataset = async (page: PageFiles, datasetId: DataId, read: ReadOptions, localeDateOrder?: 'dmy' | 'mdy'): Promise<DataPreviewResponse> => {
   const dataset = page.definition.datasets.find((one) => one.id === datasetId);
   if (dataset === undefined) throw new ApiError('not-found', DATASET_GONE);
   if (dataset.source.kind !== 'file') throw new ApiError('invalid', 'Only a file source has a file to preview.');
@@ -653,5 +660,5 @@ export const previewDataset = async (page: PageFiles, datasetId: DataId, read: R
   const found = await statPlain(page.dir, dataset.source.path.split('/'));
   if (found.kind === 'missing') return refusedPreview(`${shownName(name)} isn't in this page's sources folder.`);
   if (found.kind !== 'ok') return refusedPreview(`${shownName(name)} is a link or not a plain file, so Design Chamber won't read it.`);
-  return previewFile(found, name, found.size, { ...(dataset.source.read ?? {}), ...read });
+  return previewFile(found, name, found.size, { ...(dataset.source.read ?? {}), ...read }, localeDateOrder);
 };
