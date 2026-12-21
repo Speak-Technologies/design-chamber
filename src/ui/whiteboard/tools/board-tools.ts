@@ -258,7 +258,9 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
       editor.open({ kind: 'label', id, at: centerOf(frame) }, { caret });
       return;
     }
-    editor.open({ kind: 'item', id }, { caret: item.type === 'section' ? 'all' : caret, ...(whenBlank ? { whenBlank } : {}) });
+    // The caret after the words for every item, a section's title too; only a section just made opens with its title
+    // selected (`made(..., 'edit-all')`), so typing replaces the placeholder.
+    editor.open({ kind: 'item', id }, { caret, ...(whenBlank ? { whenBlank } : {}) });
   };
 
   /** Ctrl/Cmd+Enter on one sticky: a new one to its right, the same colour, ready for typing (requirement spec). */

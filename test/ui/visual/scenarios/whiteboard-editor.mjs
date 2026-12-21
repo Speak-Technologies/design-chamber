@@ -1349,6 +1349,31 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await p.key('Escape', { focus: '.dc-wb-editor-input' });
     await checkSoon(async () => (await viewItems(p)).some((i) => JSON.stringify(i.text ?? null).includes('Kept by Escape')), `${tag}: Escape keeps what was typed`);
     check(!(await p.guest(`return ${ED}.tools.editor.isOpen()`)), `${tag}: and closes the field`);
+    // Enter on an item puts the caret after its words, a section's title as a sticky's text; only a section just made
+    // has its title selected, so typing replaces the placeholder.
+    const caret = () => p.guest(`const i = ${ED}.tools.editor.input(); return { start: i.selectionStart, end: i.selectionEnd, length: i.value.length }`);
+    await p.guest(`${ED}.view.setSelection([${ED}.view.page().items.find((i) => i.type === "sticky").id]); return true`);
+    await p.key('Enter', { code: 'Enter', focus: '.dc-wb-surface' });
+    await checkSoon(() => p.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: Enter opens the sticky again`);
+    const onSticky = await caret();
+    check(onSticky.start === onSticky.length && onSticky.end === onSticky.length, `${tag}: a sticky opens with the caret after its words (${JSON.stringify(onSticky)})`);
+    await p.key('Escape', { focus: '.dc-wb-editor-input' });
+    await checkSoon(async () => !(await p.guest(`return ${ED}.tools.editor.isOpen()`)), `${tag}: Escape closes it`);
+    await p.guest(`${ED}.view.setSelection([]); ${ED}.view.setCamera({ ...${ED}.view.camera(), y: ${ED}.view.camera().y + 500 }); doc.querySelector(".dc-wb-surface").focus(); return true`);
+    await letter(p, 'f');
+    await p.key('Enter', { code: 'Enter', focus: '.dc-wb-surface' });
+    await checkSoon(async () => (await viewItems(p)).some((i) => i.type === 'section'), `${tag}: F then Enter makes a section`);
+    await checkSoon(() => p.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: its title is ready for typing`);
+    const fresh = await caret();
+    check(fresh.start === 0 && fresh.end === fresh.length && fresh.length > 0, `${tag}: a new section's title is selected (${JSON.stringify(fresh)})`);
+    await p.key('Escape', { focus: '.dc-wb-editor-input' });
+    await checkSoon(async () => !(await p.guest(`return ${ED}.tools.editor.isOpen()`)), `${tag}: Escape keeps the title`);
+    await p.guest(`${ED}.view.setSelection([${ED}.view.page().items.find((i) => i.type === "section").id]); return true`);
+    await p.key('Enter', { code: 'Enter', focus: '.dc-wb-surface' });
+    await checkSoon(() => p.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: Enter opens the section's title`);
+    const onSection = await caret();
+    check(onSection.length > 0 && onSection.start === onSection.length && onSection.end === onSection.length, `${tag}: a section's title opens with the caret after it, as a sticky does (${JSON.stringify(onSection)})`);
+    await p.key('Escape', { focus: '.dc-wb-editor-input' });
     await p.close();
   }
 

@@ -103,7 +103,9 @@ Switching tools is instant: the button is pressed before anything else happens. 
 an item (Sticky note, Text, Shape, Section, Mind map) and then Enter or Space makes it in the middle of the view, as a
 click there would: S, Enter is a sticky ready for typing. A tool picked from the bar with Enter or Space, or from a
 menu, hands the keyboard to the board, so the next Enter makes the item (Tab to the bar, Enter on Sticky note,
-Enter: 3 steps). On a touch screen the tools are 44
+Enter: 3 steps). Enter on a selected item, or a double click, opens its words with the caret after them, a
+section's title as a sticky's text; only a section just made has its title selected, so typing replaces it. On a touch
+screen the tools are 44
 px, so the rail's **Ask the agent** button shows just "Ask" to keep the row inside its box. **More tools** shows every
 row in full when the window has room for it, above or below the button; with less room it scrolls.
 
