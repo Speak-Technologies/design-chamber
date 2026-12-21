@@ -299,7 +299,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
     }
   }
 
-  // ------------------------------------------------------------ the agent writes the page: focus and an open trace stay (KI-113)
+  // ------------------------------------------------------------ the agent writes the page: focus and an open trace stay (KI-125)
   if (part('reread')) {
     for (const [surface, width, theme, device] of [['page', 1400, 'dark', null], ['panel', 320, 'light', null], ['panel', PHONE.width, 'dark', PHONE.device]]) {
       const tag = `${surface === 'page' ? 'page' : device ? 'phone' : 'rail'}-${width}-${theme}-data-reread`;

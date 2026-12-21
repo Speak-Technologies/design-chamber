@@ -244,7 +244,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     });
   };
 
-  /** Which number the open trace is about, so a redraw can find its new button (KI-113). */
+  /** Which number the open trace is about, so a redraw can find its new button (KI-125). */
   let traceOn: { partId: string; ref: string } | null = null;
   const openTrace = (button: HTMLButtonElement, mark: SceneMark, part: PlannedPart): void => {
     trace?.close();

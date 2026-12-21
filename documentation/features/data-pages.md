@@ -179,7 +179,7 @@ The numbers come from Design Chamber's own service (`src/service/data/engine.ts`
 - **Long IDs stay text.** A value of digits alone past 9,007,199,254,740,991 (an order or account number) is never
   read as a number, which would round it: like a code with a leading zero, it keeps the column as text, exactly as
   the file wrote it. Numbers with a fraction, grouping or an exponent are read as before. A JSON number that long is
-  still rounded (known issue KI-101).
+  still rounded (known issue KI-123).
 - **Dates that could go either way.** When no slash date in a file has a day over 12 (`01/02/2024` everywhere), the
   order follows the locale the window last reported: day first for en-GB, de-DE or fr-FR, month first for en-US (and
   for ja, zh, ko and sv, which write the year first but the month before the day). One date over 12 decides for the
@@ -272,7 +272,7 @@ Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until
   standard layout: two-space indents, no byte order mark, and each value as JSON reads it. So a whole number past
   9,007,199,254,740,991 loses its last digits, a number too big to hold (such as `1e400`) becomes `null`, and a key
   written twice keeps only its last value. The version taken first still holds the agent's file as it was
-  (known issue KI-100).
+  (known issue KI-122).
 - **Safe names in `sources/`.** The file's name is cleaned (no folders, no `..`, no Windows device names, no trailing
   dot or space, no hidden marks) and never replaces a file already there: a name that matches one by case or by
   accented form gets `-2`. A `sources/` folder that is a link is refused.

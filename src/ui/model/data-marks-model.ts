@@ -75,7 +75,7 @@ export const placeTooltip = (
   return { x: Math.max(bounds.left, x), y: Math.max(bounds.top, y), flipX, flipY };
 };
 
-// ---- the same mark after a redraw (KI-113)
+// ---- the same mark after a redraw (KI-125)
 
 /** A value as JSON with every object's keys in order, so two equal answers give the same text. */
 const sortedJson = (value: unknown): string =>

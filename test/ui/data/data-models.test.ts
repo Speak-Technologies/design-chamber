@@ -343,7 +343,7 @@ test('on a coarse pointer every mark target is at least 44 px, centred on the ma
   assert.deepEqual([markHitBox({ x: 0, y: 0, w: 6, h: 6 }, false).w, markHitBox({ x: 0, y: 0, w: 6, h: 6 }, false).h], [16, 16]);
 });
 
-test('after a redraw, focus and the Tab stop go back to the same mark, found by its ref (KI-113)', () => {
+test('after a redraw, focus and the Tab stop go back to the same mark, found by its ref (KI-125)', () => {
   const a: TraceRef = { part: 'p', slot: 'point', key: { x: 'Mar', series: 'EU' } };
   const b: TraceRef = { part: 'p', slot: 'point', key: { x: 'Apr', series: 'EU' } };
   const c: TraceRef = { part: 'p', slot: 'point', key: { x: 'May', series: 'EU' } };
@@ -357,7 +357,7 @@ test('after a redraw, focus and the Tab stop go back to the same mark, found by 
   assert.equal(markIndexAfterRedraw([], markRefKey(a), 3), 0);
 });
 
-test('a part redraws only when its numbers changed, not when the same answer comes again (KI-113)', () => {
+test('a part redraws only when its numbers changed, not when the same answer comes again (KI-125)', () => {
   const one = { kind: 'chart', series: [{ name: 'A', values: [1, 2, null] }] };
   assert.equal(drawnDataKey(one), drawnDataKey(structuredClone(one)));
   assert.notEqual(drawnDataKey(one), drawnDataKey({ kind: 'chart', series: [{ name: 'A', values: [1, 3, null] }] }));

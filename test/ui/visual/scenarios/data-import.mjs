@@ -243,7 +243,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
     await q.close();
   }
 
-  // ------------------------------------------------------------ closing a sheet stops what it started (review item 1, KI-112)
+  // ------------------------------------------------------------ closing a sheet stops what it started (review item 1, KI-124)
   if (part('close')) {
     for (const s of [{ name: 'page-1400', surface: 'page', width: 1400, theme: 'dark' }, { name: 'rail-320', surface: 'panel', width: 320, theme: 'light' }]) {
       const tag = `${s.name}-${s.theme}-data-close`;
@@ -345,7 +345,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
       check(!l.adds.some((a) => a.name === 'echo.csv') && l.uploads.at(-1)?.deleted === true && l.prompts.length === 0, `${tag}: Add file closed during the upload: no source, the staged file freed`);
       await back(p);
 
-      // One replace at a time (KI-112): while a file goes up for one source, no card can Replace or Remove, nor Add file.
+      // One replace at a time (KI-124): while a file goes up for one source, no card can Replace or Remove, nor Add file.
       await openData(p, 'store-performance');
       if (s.width < 360) {
         await p.click('.dc-data-bar [aria-label="More actions"]');

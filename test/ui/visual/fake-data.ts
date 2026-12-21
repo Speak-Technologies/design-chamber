@@ -73,7 +73,7 @@ export type FakeDataHooks = {
 
 export type AgentChange = { nudge?: number; dropFirst?: boolean };
 
-/** A chart's answer after the agent's change (KI-113 scenario): other answers as they were. */
+/** A chart's answer after the agent's change (KI-125 scenario): other answers as they were. */
 const afterChange = (result: PartResult, change: AgentChange | undefined): PartResult => {
   const data = result.data as { kind?: string; x?: { values?: unknown[] }; series?: { values: unknown[] }[] } | null;
   if (change === undefined || data === null || data.kind !== 'chart' || !Array.isArray(data.series)) return result;

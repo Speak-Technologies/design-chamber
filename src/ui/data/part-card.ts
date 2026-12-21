@@ -150,7 +150,7 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
   };
 
   // A redraw replaces every mark: the one with the focus or the Tab stop is remembered by its ref and given them back
-  // in the new drawing (else the one in its place), so a re-read of the page never drops the keyboard (KI-113).
+  // in the new drawing (else the one in its place), so a re-read of the page never drops the keyboard (KI-125).
   type FocusMemo = { focused: boolean; ref: string | null; previous: number };
   const rememberFocus = (): FocusMemo => {
     const before = marks();
@@ -296,7 +296,7 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
     }
     const key = `scene:${part.scene.width}x${part.scene.height}:${deps.locale}:${part.title}:${part.summary}`;
     if (drawn !== null && drawn.key === key && drawn.data === data) return;
-    // The page was read again (the agent wrote it, a feed event) and the numbers are the same: nothing to draw (KI-113).
+    // The page was read again (the agent wrote it, a feed event) and the numbers are the same: nothing to draw (KI-125).
     const same = drawnDataKey(data);
     if (drawn !== null && drawn.key === key && drawn.same === same) {
       drawn.data = data;

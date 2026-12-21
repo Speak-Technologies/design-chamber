@@ -69,7 +69,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
   let closed = false;
   /**
    * A file is going up to replace a source. The panel has one upload line, so while it runs no other card can Replace,
-   * Remove or Add: each would share its progress and its Stop (KI-112).
+   * Remove or Add: each would share its progress and its Stop (KI-124).
    */
   const replaceRunning = (): boolean => [...rows.values()].some((row) => row.busy === 'replace');
 
@@ -235,7 +235,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
         label: action.label,
         variant: action.id === 'replace' ? 'outline' : 'ghost',
         size: touch,
-        // While a replace runs, only Show in folder stays on (KI-112).
+        // While a replace runs, only Show in folder stays on (KI-124).
         disabled: action.disabled || state.busy !== null || (action.id !== 'reveal' && replaceRunning()),
         loading: state.busy === action.id && action.id !== 'replace',
         onClick: () => {

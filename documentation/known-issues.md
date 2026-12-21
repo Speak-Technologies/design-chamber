@@ -470,7 +470,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found by QA round 2 of the PR 3 fixes; the closing save made it possible, and the fix needs the opening view to look at the taken draft again before it merges
 **Fix prompt:**
 > In `src/guest/whiteboard/doc.ts`, let a view notice that a draft it took in at open was written again afterwards. `adopted` already keeps each taken draft's key and text. Before `merge` rebases the queue (and in `restoreDrafts`' callers when a read brings a new sha), read the adopted keys again; when one differs from the text taken, drop the transactions that came from it and restore from the newer value with `restoreDrafts`' own steps (base rebuilt from its `was`, `rebase` onto the file now, so the landed prefix is found). Also send the closing save only after `draftChain` has settled, so the newer draft is in storage before that save can land. Keep the rule that the draft is cleared only when the save landed holding every change. Test in `test/guest/whiteboard/sync.test.ts` beside "closing the board with unsaved changes": a draft store whose `set` is held, a change, `dispose`, a second view opened before the write is let go, then the write let go: the file is what the first view showed (one copy of an added and edited item, a deleted new item stays gone) and no agent notice, whether the closing save lands, lands unanswered or never arrives. Mutation: skip the second read of the adopted keys and the test goes red. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/guest/whiteboard/**/*.test.ts"`, then the open-board property test at `DC_TWO_WRITER_SEEDS=2000`.
-### KI-93: A big JSON data file is read in one stretch
+### KI-115: A big JSON data file is read in one stretch
 🟣 Minor · found 2026-12-21 · `src/shared/data/read/json.ts` (`JSON.parse`, `jsonValueToRows`) · owner: backend-developer
 **What:** a JSON data file is parsed and turned into rows without a pause, so a 19 MB file holds the service for about 300 ms. CSV files are read a piece at a time.
 **Who:** someone whose data page reads a very large JSON file · **Seen:** other panels wait a moment while it loads
@@ -479,7 +479,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/data/read/json.ts`, call `yieldBetweenChunks` every 8,192 rows inside `jsonValueToRows` (it is already passed to the CSV reader the same way), and for files over 4 MB parse off the loop: either a streaming tokenizer built on the existing pre-scan, or a worker thread in `src/service/data/store.ts` that returns the rows. Test in `test/service/data/engine.test.ts` beside the 1,000,000 row test: a 20 MB JSON file never holds the loop for 50 ms. Mutation: remove the yield and it goes red. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/*.test.ts" "test/service/data/*.test.ts"`.
 
-### KI-94: `first` and `last` step over missing periods
+### KI-116: `first` and `last` step over missing periods
 🟣 Minor · found 2026-12-21 · `src/shared/data/formula/evaluate.ts` (the window functions) · owner: backend-developer
 **What:** the window functions walk the groups that exist. When a month has no rows there is no group for it, so "vs last month" compares with the month before the gap.
 **Who:** someone reading a change chip on data with empty periods · **Seen:** a change worked out against an older month than the label says
@@ -488,7 +488,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/data/query/group.ts`, when a part groups by a date bucket, add an empty group for each missing period between the first and the last (capped by `DATA_CHART_POINTS_MAX`), so the window functions in `src/shared/data/formula/evaluate.ts` see a blank where the period is. A blank previous period gives n/a with the reason "There's nothing in the period before." Test in `test/shared/data/query.test.ts`: January and March with rows, February without: March's `pctChange` is n/a, not March against January. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/*.test.ts"`.
 
-### KI-95: The change chip and `pctChange` disagree when the base is negative
+### KI-117: The change chip and `pctChange` disagree when the base is negative
 🟣 Minor · found 2026-12-21 · `src/shared/data/scene/format.ts` (`formatChange`) and `src/shared/data/formula/evaluate.ts` (`pctChange`) · owner: backend-developer
 **What:** the chip divides by the size of the base, the formula by the base itself, so from -100 to -50 the chip says +50% and `pctChange` says -50%.
 **Who:** someone comparing a headline number's chip with a formula on the same page · **Seen:** two different signs for one change
@@ -497,7 +497,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Make `pctChange` in `src/shared/data/formula/evaluate.ts` divide by `Math.abs(base)` like `formatChange` in `src/shared/data/scene/format.ts` (an improvement from -100 to -50 reads +50%), and say so in `documentation/features/data-pages.md`. Update the naive reference in `test/shared/data/formula-fuzz.test.ts` and add a case to `test/shared/data/formula.test.ts`: base -100, value -50 gives 0.5 from both. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/*.test.ts"`.
 
-### KI-96: Chart series 9 to 12 reuse the colours of series 1 to 4
+### KI-118: Chart series 9 to 12 reuse the colours of series 1 to 4
 🟣 Minor · found 2026-12-21 · `src/shared/data/scene/palette.ts` · owner: ui-ux-developer
 **What:** a chart draws up to 12 series but the palette holds 8 colours, so the last four repeat the first four.
 **Who:** someone reading a chart with more than 8 series · **Seen:** two lines of the same colour
@@ -506,7 +506,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/data/scene/palette.ts`, give series 9 to 12 a dash pattern (lines) or a lighter tint of their colour (bars), set as its own paint so the legend swatch shows it too. Extend `test/shared/data/scene/palette.test.ts`: 12 series give 12 different paint and dash pairs. Update the golden pictures on purpose and say so. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/scene/*.test.ts"`.
 
-### KI-97: Axis labels repeat when the values differ by a hair
+### KI-119: Axis labels repeat when the values differ by a hair
 🟣 Minor · found 2026-12-21 · `src/shared/data/scene/ticks.ts` (`niceTicks`) · owner: backend-developer
 **What:** when a chart's highest and lowest values differ by about a trillionth of their size, the ticks are so close that their labels are all the same.
 **Who:** someone charting values that are all but equal · **Seen:** the same number written on every tick
@@ -515,7 +515,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/data/scene/ticks.ts` `niceTicks`, when the range is under 1e-9 of the largest value, widen it to that before choosing the step, so the labels differ. Test in `test/shared/data/scene/scene.test.ts`: values 1 and 1 + 1e-12 give ticks whose labels are all different. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/scene/*.test.ts"`.
 
-### KI-98: Years 1 to 99 are read as 1900 and later in time zone maths
+### KI-120: Years 1 to 99 are read as 1900 and later in time zone maths
 🟣 Minor · found 2026-12-21 · `src/shared/data/formula/zone.ts` · owner: backend-developer
 **What:** the time zone helper builds a date with `Date.UTC(year, ...)`, which reads the years 0 to 99 as 1900 to 1999.
 **Who:** someone with dates and times in the first century · **Seen:** a day that is off
@@ -524,7 +524,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/data/formula/zone.ts`, after `Date.UTC(...)` for a year under 100, set the year with `setUTCFullYear` on a `Date` (as `daysFromCivil` in `src/shared/data/read/values.ts` avoids the problem). Test in `test/shared/data/formula.test.ts`: `dayOfInstant` of 0050-06-01T12:00Z in UTC is that day. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/*.test.ts"`.
 
-### KI-99: The shared Windows device name checks miss COM and LPT with a superscript digit
+### KI-121: The shared Windows device name checks miss COM and LPT with a superscript digit
 🟣 Minor · found 2026-12-21 · `src/service/paths.ts` (`isWindowsReservedName`), `src/shared/system-json.ts`, `src/shared/export-names.ts`, `src/service/references/types.ts` (`DEVICE_STEM`) · owner: backend-developer
 **What:** Windows also treats `COM¹`, `COM²`, `COM³` and the same for `LPT` as devices. A data source path now refuses them (`isSourcePath` in `src/shared/data/data-json.ts`); the four older checks still know only the digits 0 to 9.
 **Who:** someone on Windows whose agent names a file that way · **Seen:** a file that can't be written or opened
@@ -533,7 +533,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Put one `WINDOWS_DEVICE_STEM = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i` in `src/shared/path-compare.ts` and use it in `src/service/paths.ts`, `src/shared/system-json.ts`, `src/shared/export-names.ts`, `src/service/references/types.ts` and `src/shared/data/data-json.ts`. Add `COM¹` and `lpt³.txt` to each one's rejecting test. Mutation: drop the superscripts and each goes red. Gates: `npm run check`.
 
-### KI-100: A source write tidies data.json and can change a value JSON can't hold
+### KI-122: A source write tidies data.json and can change a value JSON can't hold
 🟣 Minor · found 2026-12-21 · `src/service/data/sources.ts` (`definitionBytes`, `rawDefinitionOf`) · owner: backend-developer
 **What:** Add, Replace, Remove and Undo parse the agent's data.json and write it back with `JSON.stringify`. Its layout and byte order mark are lost (expected), and so is any value JSON parsing can't keep: a whole number past 2^53 is rounded, `1e400` becomes `null`, and a key written twice keeps only its last value.
 **Who:** someone whose agent wrote such a value in data.json · **Seen:** a changed number or a missing key after adding a source
@@ -542,9 +542,9 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/data/sources.ts`, before a source write uses `rawDefinitionOf(page)`, scan data.json's raw text for a value the write would change: a number token whose `Number()` is not finite or is an integer past `Number.MAX_SAFE_INTEGER` written without a fraction, and an object with the same key twice (a small tokenizer over the text, or `JSON.parse` with a reviver that cannot see duplicates, so a tokenizer). When one is found, answer `invalid` with "data.json has a value Design Chamber can't write back without changing it. Ask the agent to add this source." and move nothing. Tests in `test/service/data/write-order.test.ts`: `1e400`, `9007199254740993` and `{"a":1,"a":2}` in an unknown key each refuse an add and leave the page folder byte-identical; `1.5e3` and `9007199254740991` still add. Mutation: drop the scan and the three go red. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/service/data/**/*.test.ts"`. Then remove the sentence "A write tidies the agent's data.json" from `documentation/features/data-pages.md`.
 
-### KI-101: A whole number past 2^53 in a JSON data file is rounded
+### KI-123: A whole number past 2^53 in a JSON data file is rounded
 🟣 Minor · found 2026-12-21 · `src/shared/data/read/json-table.ts` (`JSON.parse`), `src/shared/data/read/json-prescan.ts` · owner: backend-developer
-**What:** a JSON data file is parsed with `JSON.parse`, which rounds a whole number past 2^53 before any check sees it: `[{"a":9007199254740993}]` reads as 9007199254740992, and two long IDs can become one value. A CSV, TSV or text file keeps such digits as text (an ID), so only JSON is affected. Same family as KI-100.
+**What:** a JSON data file is parsed with `JSON.parse`, which rounds a whole number past 2^53 before any check sees it: `[{"a":9007199254740993}]` reads as 9007199254740992, and two long IDs can become one value. A CSV, TSV or text file keeps such digits as text (an ID), so only JSON is affected. Same family as KI-122.
 **Who:** someone whose JSON file holds long numeric IDs (order, account or tweet numbers) as numbers, not strings · **Seen:** an ID that is off in its last digits, or two rows that group as one
 **Happens:** only with whole numbers past 9,007,199,254,740,991 written as JSON numbers · uncommon · **Effect:** the column reads as numbers with wrong values, and nothing says so
 **Why not fixed now:** found by the PR 4 code review; the fix needs the number's source text, which `JSON.parse` doesn't give
