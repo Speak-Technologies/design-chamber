@@ -100,7 +100,7 @@ const words = (t: string): TextNode => ({ t: 'text', text: t, bold: false, itali
 
 const REGIONS = ['EU', 'UK', 'US', 'APAC', 'LATAM'];
 const STATUS = ['Paid', 'Paid', 'Paid', 'Refunded', 'Pending'];
-const CUSTOMERS = ['Northwind', 'Contoso', 'Fabrikam', 'Tailspin', 'Wide World', 'Litware', 'Adatum', 'Proseware', 'Lucerne', 'Fourth Coffee'];
+const CUSTOMERS = ['Northwind', 'Contoso', 'Fabrikam', 'Tailspin', 'Wide World', 'Litware', 'Adatum', 'Proseware', 'Lucerne', 'Fourth Coffee Roasters and Bakery of the North Quarter, Ltd.'];
 const ORDER_COLUMNS: { name: string; label: string; type: ColumnType }[] = [
   { name: 'order', label: 'Order', type: 'text' },
   { name: 'day', label: 'Date', type: 'date' },
@@ -185,19 +185,51 @@ export const CATEGORY_CHARTS: readonly { id: string; title: string; names: strin
   { id: 'bars-41', title: 'Forty-one products', names: Array.from({ length: 41 }, (_, i) => `Product ${i + 1}`) },
 ];
 
+/** Combos (round 3 P1): labels thinned by the room a cut label needs, not the longest name. */
+export const COMBO_CHARTS: readonly { id: string; title: string; names: string[] }[] = [
+  { id: 'combo-7', title: 'Combo with 7 customers', names: Array.from({ length: 7 }, (_, i) => `Customer ${i + 1}`) },
+  { id: 'combo-25', title: 'Combo with 25 customers', names: Array.from({ length: 25 }, (_, i) => `Customer ${i + 1}`) },
+];
+/** Donuts (round 3 P2): every legend entry named, Other last. The engine sends 12 at most and the rest as `other`. */
+export const DONUTS: readonly { id: string; title: string; names: string[]; other?: number }[] = [
+  { id: 'donut-3', title: 'Three slices', names: ['Pro', 'Team', 'Free'] },
+  { id: 'donut-8', title: 'Eight slices', names: Array.from({ length: 8 }, (_, i) => `Channel ${i + 1}`) },
+  { id: 'donut-12', title: 'Twelve slices', names: Array.from({ length: 12 }, (_, i) => (i === 8 ? 'Plan 9 with a longer name' : `Plan ${i + 1}`)), other: 410_000 },
+];
+
 const categoryDefinition = (): DataJson =>
   ({
     schema: 'design-chamber/data@1',
     datasets: [{ id: 'sales', title: 'Sales', columns: [{ name: 'name', type: 'text' }, { name: 'amount', type: 'money' }], source: { kind: 'file', path: 'sources/sales.csv' } }],
-    parts: CATEGORY_CHARTS.map((c) => ({ id: c.id, kind: 'bar', title: c.title, dataset: 'sales', x: { column: 'name' }, y: [{ measure: { expr: 'sum(amount)' }, label: 'Amount' }], summary: `${c.names.length} bars.` })),
-    layout: { rows: [{ parts: [{ part: 'bars-7', span: 2 }, { part: 'bars-12', span: 2 }] }, { parts: [{ part: 'bars-25', span: 2 }, { part: 'bars-41', span: 2 }] }] },
+    parts: [
+      ...CATEGORY_CHARTS.map((c) => ({ id: c.id, kind: 'bar', title: c.title, dataset: 'sales', x: { column: 'name' }, y: [{ measure: { expr: 'sum(amount)' }, label: 'Amount' }], summary: `${c.names.length} bars.` })),
+      ...COMBO_CHARTS.map((c) => ({ id: c.id, kind: 'combo', title: c.title, dataset: 'sales', x: { column: 'name' }, y: [{ measure: { expr: 'sum(amount)' }, as: 'bar' }, { measure: { expr: 'sum(units)' }, as: 'line', axis: 'right' }], summary: `${c.names.length} customers.` })),
+      ...DONUTS.map((d) => ({ id: d.id, kind: 'donut', title: d.title, dataset: 'sales', slice: { column: 'name' }, value: { expr: 'sum(amount)' }, summary: `${d.names.length} slices.` })),
+    ],
+    layout: {
+      rows: [
+        { parts: [{ part: 'bars-7', span: 2 }, { part: 'bars-12', span: 2 }] },
+        { parts: [{ part: 'bars-25', span: 2 }, { part: 'bars-41', span: 2 }] },
+        { parts: [{ part: 'combo-7', span: 2 }, { part: 'combo-25', span: 2 }] },
+        { parts: DONUTS.map((d) => ({ part: d.id, span: 1 })) },
+      ],
+    },
   }) as unknown as DataJson;
 
 const categoryResults = (): PartResult[] =>
   CATEGORY_CHARTS.map((c, n) => {
     const r = seeded(31 + n);
     return ok(c.id, { kind: 'chart', chart: 'bar', x: { format: { type: 'text' }, values: c.names }, series: [{ name: 'Amount', values: c.names.map(() => Math.round(40_000 + r() * 60_000)) }], y: { label: 'Amount', format: money } });
-  });
+  }).concat(
+    COMBO_CHARTS.map((c, n) => {
+      const r = seeded(61 + n);
+      return ok(c.id, { kind: 'chart', chart: 'combo', x: { format: { type: 'text' }, values: c.names }, series: [{ name: 'Amount', values: c.names.map(() => Math.round(20_000 + r() * 20_000)), as: 'bar' }, { name: 'Units', values: c.names.map(() => Math.round(200 + r() * 200)), as: 'line', axis: 'right' }], y: { label: 'Amount', format: money }, y2: { label: 'Units', format: { type: 'number' } } });
+    }),
+    DONUTS.map((d, n) => {
+      const r = seeded(91 + n);
+      return ok(d.id, { kind: 'donut', slices: d.names.map((label, i) => ({ label, value: Math.round((60_000 - i * 3_000) * (0.9 + r() * 0.2)) })), ...(d.other !== undefined ? { other: d.other } : {}), format: money });
+    }),
+  );
 
 // ---------------------------------------------------------------- support desk (every state)
 
@@ -404,7 +436,12 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     const limit = Math.max(0, Math.min(100, Math.floor(body.limit ?? 100)));
     const list: RowValue[][] = [];
     for (let i = offset; i < Math.min(total, offset + limit); i += 1) list.push(orderRow(body.ref !== undefined ? i * 37 : i));
-    return { columns: ORDER_COLUMNS.map((c) => ({ name: c.name, type: c.type })), rows: list, total };
+    const answer: DataRowsResponse & { text?: string[][] } = { columns: ORDER_COLUMNS.map((c) => ({ name: c.name, type: c.type })), rows: list, total };
+    // A dataset's own first rows come with the file's text too (round 3 P5): dates and amounts as the CSV wrote them.
+    if (body.dataset !== undefined && body.ref === undefined) {
+      answer.text = list.map((row) => row.map((v, i) => (v === null ? '' : ORDER_COLUMNS[i]?.type === 'date' && typeof v === 'number' ? new Date(v * 86_400_000).toISOString().slice(0, 10) : typeof v === 'number' ? v.toFixed(2) : String(v))));
+    }
+    return answer;
   };
 
   const wait = (): Promise<void> => (hold > 0 ? new Promise((resolve) => setTimeout(resolve, hold)) : Promise.resolve());

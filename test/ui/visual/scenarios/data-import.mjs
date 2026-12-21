@@ -147,6 +147,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
         check(await p.guest('return !/didn.t open|can.t do that/.test(doc.body.textContent)'), `${tag}: the new page opens as a data page, never as a canvas`);
         await checkSoon(() => p.guest('const c = doc.querySelector(".dc-data-first"); return !!c && c.querySelectorAll("tbody tr").length > 0 && [...c.querySelectorAll("button")].some((b) => /Ask the agent to build the page/.test(b.textContent))'), `${tag}: the new page shows the file's first rows with Ask the agent to build the page`);
         check(await p.guest('return doc.querySelectorAll(".dc-data-screen button").length === 1'), `${tag}: one way forward on the new page`);
+        // The cells read as the file wrote them (round 3 P5): ISO dates and amounts with two decimals, no currency added.
+        check(await p.guest('const cells = [...doc.querySelectorAll(".dc-data-first tbody tr:first-child td")].map((c) => c.textContent); return /^\\d{4}-\\d{2}-\\d{2}$/.test(cells[1]) && /^\\d+\\.\\d{2}$/.test(cells[4])'), `${tag}: the first rows show the file's own text`);
         await p.dismissToasts();
         await p.shot(`${tag}-05-made`);
         await p.close();
@@ -278,7 +280,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
           await p.click('.dc-popup [role="menuitem"]', { text: 'Sources' });
         } else await p.click('.dc-data-sources-btn');
         await p.waitFor('return !!doc.querySelector(".dc-data-sources-empty:not([hidden])")', 'the empty panel');
-        check(await p.guest('return doc.querySelectorAll(".dc-data-sources-sheet .dc-sheet-body button").length === 1'), `${tag}: the empty panel has one action`);
+        check(await p.guest('return [...doc.querySelectorAll(".dc-data-sources-sheet .dc-sheet-body button")].filter((b) => !b.hidden && b.offsetParent !== null).length === 1'), `${tag}: the empty panel has one action`);
         await p.shot(`${tag}-03-empty`);
       }
       await p.close();

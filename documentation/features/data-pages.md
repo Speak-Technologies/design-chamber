@@ -82,8 +82,11 @@ showing the same rows another way never needs new numbers.
   plain bar chart turns into horizontal bars, one row of at least 18 px per category with its label on the left (cut
   with "…" to fit), and the card grows to hold up to 40 rows. Past 40 rows, every Nth label is kept and "Every 2nd
   label shown" sits under the chart. A combo chart keeps its upright bars (its line reads left to right), so when its
-  names don't fit it keeps every Nth label with the same sentence. A bar's full name is always in its tooltip, its
-  focus text and its screen-reader name. The window and the check document draw from the same decision
+  names don't fit it keeps every Nth label with the same sentence, N being the smallest step at which each kept label,
+  cut to the room of N bars, still keeps 6 characters (25 customers: every 8th at the 320 px rail, every 3rd on the
+  page). Cut labels that would read the same ("Custom…" for every "Customer N") are cut in the middle instead
+  ("Cus…er 12"), so no kept label could stand for another. A bar's full name is always in its tooltip, its focus text
+  and its screen-reader name. The window and the check document draw from the same decision
   (`chartShape`, `src/shared/data/scene/charts.ts`).
 - **Corners and exponents**: the first x label starts at the plot's edge, clear of the lowest y label, and a y label
   with a power of ten sits further from the plot so its superscript is clear of the grid line.
@@ -99,8 +102,10 @@ showing the same rows another way never needs new numbers.
   still too close are darkened a step. The OpenChamber light theme uses the built-in colour set, as dark does, so its
   first series is no longer the theme's primary colour.
 - **Donuts** show at most 8 slices: past 8, the 7 largest and one muted "Other (5 groups)" whose name lists its
-  members; no colour repeats. Legends fit the rows they have: past them, the last row says "+N more" and never sits
-  over an entry. The centre total shrinks to fit, then goes compact ("€570K"), never "…"; the full figure is in its
+  members; no colour repeats. The legend names every entry (up to 9), Other always last: beside the ring where there
+  is room, else in columns under it, and the card grows for it (to 328 px at the rail) while the ring stays at least
+  120 px across (`donutShape`, shared by the plan and the drawing). Only a fixed-size picture too small for them all
+  says "+N more", and Other stays named there too. The centre total shrinks to fit, then goes compact ("€570K"), never "…"; the full figure is in its
   name and tooltip.
 - **Number cards** shrink a long figure, then write it compact ("₹284.5M"), never cut with "…"; the whole figure is in
   the card's name. A compare that can't be worked out says why ("last month was 0", "no value last month").

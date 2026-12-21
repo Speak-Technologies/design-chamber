@@ -163,7 +163,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
         const all = await states(p);
         check(Object.keys(all).length === 12 && Object.values(all).every((v) => v === 'ok'), `${tag}: all 12 parts drew`);
         check(straight(await p.guest('return doc.querySelector(".dc-data-view [role=status]").textContent')) === '12 parts ready.', `${tag}: the live region says the parts are ready`);
-        await checkSoon(() => p.guest('return !!doc.querySelector(".dc-data-part[data-part=orders-by-day] table.dc-sr-only caption")'), `${tag}: a chart has a table a screen reader can read`);
+        await checkSoon(() => p.guest('return !!doc.querySelector(".dc-data-part[data-part=orders-by-day] .dc-data-sr-table table caption")'), `${tag}: a chart has a table a screen reader can read`);
         check(await p.guest('return doc.querySelectorAll(".dc-data-part[data-part=orders-by-day] .dc-data-mark[tabindex=\\"0\\"]").length === 1'), `${tag}: a chart is one Tab stop`);
         if (s.device) check(await p.guest('const b = doc.querySelector(".dc-data-part[data-part=revenue-by-region] .dc-data-mark").getBoundingClientRect(); return b.width >= 44 && b.height >= 44'), `${tag}: a finger gets 44 px on a number`);
         await noSideways(p, tag);
@@ -327,24 +327,71 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
 
   // ------------------------------------------------------------ every bar named (browser pass round 2 ruling)
   // ------------------------------------------------------------ a wide table at the rail (browser pass round 2 P13)
-  if (part('wide-table')) {
-    for (const theme of ['dark', 'light']) {
-      const tag = `rail-320-${theme}-data-wide-table`;
+  // ------------------------------------------------------------ forced colours (browser pass round 3 P3)
+  if (part('forced')) {
+    for (const s of [{ name: 'page-1400', surface: 'page', width: 1400 }, { name: 'rail-320', surface: 'panel', width: 320 }]) {
+      // A dark theme on the system's light canvas: the theme's pale text was the worst case.
+      const tag = `${s.name}-dark-data-forced`;
       console.log(tag);
-      const p = await open({ surface: 'panel', width: 320, height: 900, theme, label: tag, device: null });
+      const p = await open({ surface: s.surface, width: s.width, height: 900, theme: 'dark', label: tag, device: null });
+      await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }, { name: 'prefers-color-scheme', value: 'light' }] });
+      await openData(p, 'store-performance');
+      await checkSoon(() => p.guest('return doc.querySelectorAll(".dc-data-svg text").length > 20'), `${tag}: the drawings are there`);
+      const seen = await p.guest(`
+        const ink = getComputedStyle(doc.body).color;
+        const texts = [...doc.querySelectorAll('.dc-data-svg text')];
+        const off = texts.filter((t) => getComputedStyle(t).fill !== ink).map((t) => t.textContent);
+        return { ink, n: texts.length, off: off.slice(0, 4), forced: matchMedia('(forced-colors: active)').matches };
+      `);
+      check(seen.forced && seen.off.length === 0, `${tag}: every word in the drawings takes the system's text colour ${seen.ink} (${seen.n} words${seen.off.length ? `, not: ${seen.off.join(', ')}` : ''})`);
+      await sleep(200);
+      await p.shot(`${tag}-01-top`);
+      await p.guest('doc.querySelector(".dc-data-part[data-part=plan-mix]")?.scrollIntoView(); return true');
+      await sleep(200);
+      await p.shot(`${tag}-02-legends`);
+      await p.close();
+    }
+  }
+
+  if (part('wide-table')) {
+    for (const s of [
+      { name: 'rail-320', width: 320, theme: 'dark' },
+      { name: 'rail-320', width: 320, theme: 'light' },
+      { name: 'phone-390', width: PHONE.width, height: PHONE.height, device: PHONE.device, theme: 'dark' },
+    ]) {
+      const tag = `${s.name}-${s.theme}-data-wide-table`;
+      console.log(tag);
+      const p = await open({ surface: 'panel', width: s.width, height: s.height ?? 900, theme: s.theme, label: tag, device: s.device ?? null });
       await openData(p, 'store-performance');
       const BODY = '.dc-data-part[data-part="orders-table"] .dc-data-part-body';
       await p.guest(`doc.querySelector('${BODY}').scrollIntoView(); return true`);
       await checkSoon(() => p.guest(`const b = doc.querySelector('${BODY}'); return b.dataset.moreRight === 'true' && b.dataset.moreLeft === 'false'`), `${tag}: more columns to the right, the right edge fades`);
+      // The screen reader's table comes in idle time: measure once it is there (round 3: it stretched the scroll area).
+      await checkSoon(() => p.guest(`return !!doc.querySelector('.dc-data-part[data-part="orders-table"] table')`), `${tag}: the screen reader's table is there`);
+      await sleep(100);
+      const m = await p.guest(`const b = doc.querySelector('${BODY}'); const svg = b.querySelector('.dc-data-scene svg'); return { more: b.scrollWidth - b.clientWidth, drawn: svg.getBoundingClientRect().width, visible: b.clientWidth }`);
+      check(Math.abs(m.more - (m.drawn - m.visible)) <= 1, `${tag}: the table scrolls exactly as far as it is drawn (${m.more} px of scroll for ${m.drawn} px drawn in ${m.visible} px)`);
       check(await p.guest(`return getComputedStyle(doc.querySelector('${BODY} .dc-data-table-pin-clip')).opacity === '0'`), `${tag}: the pinned first column waits until the table is scrolled`);
       await p.guest(`const b = doc.querySelector('${BODY}'); b.scrollLeft = b.scrollWidth; b.dispatchEvent(new Event('scroll')); return true`);
       await checkSoon(() => p.guest(`const b = doc.querySelector('${BODY}'); return b.dataset.moreRight === 'false' && b.dataset.moreLeft === 'true'`), `${tag}: scrolled to the end, the right edge no longer fades`);
       await sleep(200);
+      const end = await p.guest(`const b = doc.querySelector('${BODY}'); const r = b.getBoundingClientRect(); const svg = b.querySelector('.dc-data-scene svg').getBoundingClientRect(); const right = Math.max(...[...b.querySelectorAll('.dc-data-scene svg text')].map((t) => t.getBoundingClientRect().right)); return { svgRight: svg.right, bodyRight: r.left + b.clientWidth, lastText: right }`);
+      check(Math.abs(end.svgRight - end.bodyRight) <= 1 && end.lastText <= end.bodyRight + 0.5 && end.lastText > end.bodyRight - 120, `${tag}: at the end the last column meets the card's edge (table ${end.svgRight.toFixed(0)}, card ${end.bodyRight.toFixed(0)}, last words ${end.lastText.toFixed(0)})`);
       check(await p.guest(`const b = doc.querySelector('${BODY}'); const pin = b.querySelector('.dc-data-table-pin-clip'); const r = pin.getBoundingClientRect(); return getComputedStyle(pin).opacity === '1' && Math.abs(r.left - b.getBoundingClientRect().left) < 1 && pin.querySelector('svg').getAttribute('aria-hidden') === 'true'`), `${tag}: the first column stays at the left edge, hidden from screen readers`);
       await p.shot(`${tag}-01-scrolled`);
       await p.close();
     }
   }
+
+  /** Whether drawn words name a category: whole, or cut with "…" at the end or in the middle (round 3). */
+  const namesCategory = (text, name) => {
+    if (text === name) return true;
+    const at = text.indexOf('…');
+    if (at < 0 || text.length < 2) return false;
+    const head = text.slice(0, at);
+    const tail = text.slice(at + 1);
+    return name.startsWith(head) && name.endsWith(tail) && head.length + tail.length < name.length;
+  };
 
   if (part('categories')) {
     const CHARTS = { 'bars-7': 7, 'bars-12': 12, 'bars-25': 25, 'bars-41': 41 };
@@ -371,12 +418,12 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
           return { names, texts: texts.map((t) => ({ text: t.text, l: t.r.left, r: t.r.right, t: t.r.top, b: t.r.bottom })), svgBottom: svg.bottom, bodyBottom: body.bottom, svgRight: svg.right, bodyRight: body.right };
         `);
         const cats = Array.from({ length: n }, (_, i) => (id === 'bars-7' ? (i === 2 ? 'Team 3 with a long name' : `Team ${i + 1}`) : id === 'bars-12' ? `Store ${i + 1}` : id === 'bars-25' ? `Region ${i + 1}` : `Product ${i + 1}`));
-        const labelled = cats.filter((c) => seen.texts.some((t) => t.text === c || (t.text.endsWith('…') && t.text.length > 1 && c.startsWith(t.text.slice(0, -1)))));
+        const labelled = cats.filter((c) => seen.texts.some((t) => namesCategory(t.text, c)));
         const sentence = seen.texts.find((t) => /^Every (2nd|3rd|\d+th) label shown/.test(t.text));
         if (n <= 40) check(labelled.length === n, `${tag}: ${id}: every one of the ${n} bars has a label (${labelled.length})`);
         else check(!!sentence && labelled.length >= Math.floor(n / 3), `${tag}: ${id}: ${labelled.length} of ${n} labels and the sentence "${sentence?.text ?? 'none'}"`);
         check(seen.names.length === n && cats.every((c) => seen.names.some((name) => name.startsWith(`${c}:`) || name.startsWith(`${c},`))), `${tag}: ${id}: every bar's own name says its full category`);
-        const catTexts = seen.texts.filter((t) => cats.some((c) => t.text === c || (t.text.endsWith('…') && c.startsWith(t.text.slice(0, -1)))));
+        const catTexts = seen.texts.filter((t) => cats.some((c) => namesCategory(t.text, c)));
         const overlaps = [];
         for (let i = 0; i < catTexts.length; i += 1) for (let j = i + 1; j < catTexts.length; j += 1) {
           const a = catTexts[i];
@@ -385,6 +432,40 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
         }
         check(overlaps.length === 0, `${tag}: ${id}: no two labels overlap${overlaps.length ? ` (${overlaps.slice(0, 3).join(', ')})` : ''}`);
         check(seen.svgBottom <= seen.bodyBottom + 1 && seen.svgRight <= seen.bodyRight + 1, `${tag}: ${id}: the drawing fits its card`);
+      }
+      // Combos (round 3 P1): thinned by the room a cut label needs, so the step is small and the sentence says it.
+      const ownText = `[...t.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join('')`;
+      for (const [id, n] of [['combo-7', 7], ['combo-25', 25]]) {
+        await p.guest(`doc.querySelector('.dc-data-part[data-part="${id}"]').scrollIntoView(); return true`);
+        await sleep(150);
+        const seen = await p.guest(`
+          const card = doc.querySelector('.dc-data-part[data-part="${id}"]');
+          return [...card.querySelectorAll('svg text')].map((t) => { const r = t.getBoundingClientRect(); return { text: ${ownText}, l: r.left, r: r.right, t: r.top, b: r.bottom }; });
+        `);
+        const cats = Array.from({ length: n }, (_, i) => `Customer ${i + 1}`);
+        const labels = seen.filter((t) => cats.some((c) => namesCategory(t.text, c)));
+        const sentence = seen.find((t) => /^Every \d+(st|nd|rd|th) label shown$/.test(t.text));
+        const step = sentence ? Number(/\d+/.exec(sentence.text)[0]) : 1;
+        const overlaps = labels.some((a, i) => labels.some((b, j) => j > i && a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5));
+        if (n === 7 && s.width >= 1000) check(!sentence && labels.length === 7, `${tag}: ${id}: every customer named, no sentence (${labels.length})`);
+        check(labels.length >= Math.floor(n / step) && labels.length <= Math.ceil(n / step) && !overlaps, `${tag}: ${id}: every ${step === 1 ? '' : `${step}th `}label kept (${labels.length} of ${n}), none overlapping${sentence ? `, "${sentence.text}"` : ''}`);
+        check(new Set(labels.map((t) => t.text)).size === labels.length, `${tag}: ${id}: no two kept labels read the same (${labels.map((t) => t.text).join(' | ')})`);
+      }
+      // Donuts (round 3 P2): the legend names every entry (up to 8 and Other), Other last, never "+N more".
+      for (const [id, n, other] of [['donut-3', 3, false], ['donut-8', 8, false], ['donut-12', 8, true]]) {
+        await p.guest(`doc.querySelector('.dc-data-part[data-part="${id}"]').scrollIntoView(); return true`);
+        await sleep(150);
+        const seen = await p.guest(`
+          const card = doc.querySelector('.dc-data-part[data-part="${id}"]');
+          const body = card.querySelector('.dc-data-part-body').getBoundingClientRect();
+          const texts = [...card.querySelectorAll('g[data-dc-k="legend"] text')].map((t) => { const r = t.getBoundingClientRect(); return { text: ${ownText}, b: r.bottom, r: r.right }; });
+          return { texts, bottom: body.bottom, right: body.right };
+        `);
+        const entries = seen.texts.filter((t) => /^\p{L}/u.test(t.text));
+        const more = seen.texts.some((t) => /^\+\d+ more$/.test(t.text));
+        check(entries.length === n && !more, `${tag}: ${id}: the legend names all ${n} entries (${entries.map((t) => t.text).join(' | ')})`);
+        if (other) check(/^Other/.test(entries.at(-1)?.text ?? ''), `${tag}: ${id}: Other is named, last`);
+        check(seen.texts.every((t) => t.b <= seen.bottom + 1 && t.r <= seen.right + 1), `${tag}: ${id}: the legend fits its card`);
       }
       await scrollTo(p, 0);
       await sleep(200);
@@ -395,6 +476,12 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
       await p.guest('doc.querySelector(\'.dc-data-part[data-part="bars-41"]\').scrollIntoView(); return true');
       await sleep(200);
       await p.shot(`${tag}-03-41`);
+      await p.guest('doc.querySelector(\'.dc-data-part[data-part="combo-25"]\').scrollIntoView(); return true');
+      await sleep(200);
+      await p.shot(`${tag}-04-combos`);
+      await p.guest('doc.querySelector(\'.dc-data-part[data-part="donut-12"]\').scrollIntoView(); return true');
+      await sleep(200);
+      await p.shot(`${tag}-05-donuts`);
       await p.close();
     }
   }
@@ -416,6 +503,15 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
       check(await p.guest('return [...doc.querySelectorAll(".dc-data-problems button")].some((b) => /Ask the agent to fix it/.test(b.textContent))'), `${tag}: it offers Ask the agent to fix it`);
       await sleep(250);
       await p.shot(`${tag}-01-broken-over-last-good`);
+      // Sources on a broken page: nothing that writes, the chat instead (round 3 P4; the service refuses with 409 too).
+      if (s.surface === 'page') {
+        await p.guest('doc.querySelector(".dc-data-sources-btn").click(); return true');
+        await checkSoon(() => p.guest('return !!doc.querySelector(".dc-data-sources-sheet")'), `${tag}: the Sources panel opens on a broken page`);
+        check(await p.guest('const s = doc.querySelector(".dc-data-sources-sheet"); const shown = [...s.querySelectorAll("button")].filter((b) => !b.hidden && b.offsetParent !== null).map((b) => b.textContent.trim()); return !shown.some((t) => /Add file|Replace file|Remove source/.test(t)) && shown.includes("Continue in chat") && /can.t be read right now/.test(s.textContent)'), `${tag}: a broken page's Sources offers no Add, Replace or Remove, says why and offers the chat`);
+        await p.shot(`${tag}-01b-broken-sources`);
+        await p.key('Escape', { focus: '.dc-data-sources-sheet button' });
+        await checkSoon(() => p.guest('return !doc.querySelector(".dc-data-sources-sheet")'), `${tag}: the panel closes`);
+      }
       await p.host(`${DATA}.breakJson('store-performance', false); true`);
       await checkSoon(() => p.guest('return doc.querySelector(".dc-data-problems").hidden && doc.querySelector(".dc-data-view").dataset.broken === "false" && !doc.querySelector(".dc-data-grid").inert'), `${tag}: fixed again, the page is whole`);
       // Warnings the service read past: a quiet notice, a newer build's file first and read only.
@@ -429,7 +525,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
       if (s.surface === 'page') {
       await p.guest('doc.querySelector(".dc-data-sources-btn").click(); return true');
       await checkSoon(() => p.guest('return !!doc.querySelector(".dc-data-sources-sheet")'), `${tag}: the Sources panel opens`);
-      check(await p.guest('const s = doc.querySelector(".dc-data-sources-sheet"); return ![...s.querySelectorAll("button")].some((b) => !b.hidden && b.offsetParent !== null && /Add file|Replace file|Remove source/.test(b.textContent))'), `${tag}: a read-only page's Sources panel offers no Add, Replace or Remove`);
+      check(await p.guest('const s = doc.querySelector(".dc-data-sources-sheet"); return ![...s.querySelectorAll("button")].some((b) => !b.hidden && b.offsetParent !== null && /Add file|Replace file|Remove source/.test(b.textContent)) && [...s.querySelectorAll("button")].some((b) => !b.hidden && b.offsetParent !== null && b.textContent.trim() === "Continue in chat")'), `${tag}: a read-only page's Sources panel offers no Add, Replace or Remove, and the chat instead`);
       await p.shot(`${tag}-02b-read-only-sources`);
       await p.key('Escape', { focus: '.dc-data-sources-sheet button' });
       await checkSoon(() => p.guest('return !doc.querySelector(".dc-data-sources-sheet")'), `${tag}: the panel closes`);
