@@ -61,6 +61,9 @@ export const mountDataCard = (root: HTMLElement, ctx: BlockContext, slug: string
   let busy = false;
   let again = false;
   let synced = false;
+  /** The latest read did not get an answer from the service: nothing is on screen from it. */
+  let failed = false;
+  let firstRead = true;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let shown: Shown | null = null;
   let drawn: { size: PictureSize; scheme: 'light' | 'dark' } | null = null;
@@ -174,11 +177,14 @@ export const mountDataCard = (root: HTMLElement, ctx: BlockContext, slug: string
 
   const run = async (): Promise<void> => {
     busy = true;
+    const first = firstRead;
+    firstRead = false;
     const size = sizeNow();
     const scheme = ctx.scheme();
     const read = await readPart(ctx.client, { slug, part, size, scheme });
     busy = false;
     if (disposed) return;
+    failed = read.state === 'error';
     if (read.state === 'error' && shown !== null) {
       // Keep the last picture and say it did not update: a short outage is not the end of the card.
       shown.note.textContent = REFRESH_FAILED_TEXT;
@@ -187,6 +193,9 @@ export const mountDataCard = (root: HTMLElement, ctx: BlockContext, slug: string
       drawn = { size, scheme };
       apply(read);
     }
+    // The feed answered while the first read was still out and the read got nothing: ask once more, since no other
+    // answer is coming for it.
+    if (first && failed && synced) again = true;
     if (again) {
       again = false;
       void run();
@@ -235,8 +244,11 @@ export const mountDataCard = (root: HTMLElement, ctx: BlockContext, slug: string
   const feed = createChangeFeed(ctx.client);
   const unfollow = feed.subscribe((batch: ChangeBatch) => {
     // The first answer only says where the feed is (it always resets); what came before it is what the first read saw.
+    // Unless that read got no answer (the service was still starting): then this reset is the service coming up, and
+    // it asks for the one read the card is missing. Later resets (a restart) always ask.
     if (!synced) {
       synced = true;
+      if (failed && batch.reset) request(false);
       return;
     }
     if (dataChangeTouches(batch, slug)) request(false);

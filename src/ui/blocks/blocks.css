@@ -881,7 +881,8 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--dc-s3);
-  max-width: 548px;
+  /* The widest picture (PICTURE_WIDTH_MAX) plus the card's padding and 1px border on each side. */
+  max-width: calc(520px + 2 * (var(--dc-s3) + 1px));
 }
 
 .dcb-data-pic {
@@ -921,7 +922,7 @@ body {
   display: flex;
   flex: 1 1 10rem;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--dc-s1);
   min-width: 0;
 }
 

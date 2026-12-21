@@ -136,6 +136,36 @@ test('pictureSrc: only a plain SVG within the cap becomes an image URL', () => {
   assert.ok(pictureSrc(`<svg>${'a'.repeat(PICTURE_SVG_MAX - 20)}</svg>`)?.length, 'big but within the cap');
 });
 
+test('pictureSrc: a part titled like an attribute is a picture, a real event handler is not', () => {
+  for (const title of ['Users online = 42', 'Where one = 1 store', 'once = 1', 'Revenue', 'Sales\nonline = yes']) {
+    assert.ok(pictureSrc(svg(title, 'x'))?.startsWith('data:image/svg+xml;base64,'), `text "${title}" is only text`);
+  }
+  assert.ok(pictureSrc(svg('Users online = 42', 'Where one = 1 store')), 'the same words inside a quoted attribute value are text too');
+  const handlers = [
+    '<svg><rect onload=x /></svg>',
+    '<svg/onload=x>',
+    '<svg><g onclick = "y"></g></svg>',
+    '<svg><g ONCLICK="y"></g></svg>',
+    '<svg><g\tonclick\t=\t"y"></g></svg>',
+    '<svg><g\nonclick\n=\n"y"></g></svg>',
+    '<svg><g id="a"onclick="y"></g></svg>',
+    "<svg><g id='a'onclick='y'></g></svg>",
+    '<svg><g/onclick=y></g></svg>',
+    '<svg><script>x()</script></svg>',
+    '<svg><SCRIPT>x()</SCRIPT></svg>',
+    '<svg><foreignObject></foreignObject></svg>',
+    '<svg><iframe></iframe></svg>',
+    '<svg><object></object></svg>',
+    '<svg><embed></embed></svg>',
+    '<svg>< script>x()</script></svg>',
+    '<svg><g aria-label="a b" onclick="y"></g></svg>',
+    '<svg><g data=a onclick=y></g></svg>',
+    '<svg><g a="x onclick=y></g></svg>',
+    '<svg><g a=\'it"s\' onclick="y"></g></svg>',
+  ];
+  for (const bad of handlers) assert.equal(pictureSrc(bad), null, JSON.stringify(bad));
+});
+
 test('pictureAlt: the title, then what the picture says; markup stays text', () => {
   assert.equal(pictureAlt(svg('Orders by day', 'A line chart with 2 series and 90 points. Orders rose.'), 'x'), 'Orders by day. A line chart with 2 series and 90 points. Orders rose.');
   assert.equal(pictureAlt(svg('Revenue', 'Revenue: 5'), 'x'), 'Revenue: 5', 'a description that starts with the title is not said twice');

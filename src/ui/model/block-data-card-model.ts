@@ -56,14 +56,33 @@ const sentenceOf = (text: string, fallback: string): string => {
 export const PICTURE_SVG_MAX = 512 * 1024;
 
 const SVG_START = /^\s*<svg[\s>]/;
-const ACTIVE_CONTENT = /<\s*(script|foreignObject|iframe|object|embed)\b|\son[a-z]+\s*=/i;
+const ACTIVE_ELEMENT = /<\s*(script|foreignObject|iframe|object|embed)\b/i;
+/** One tag, with its quoted values kept whole so a `>` or an `=` inside a value does not end or start anything. */
+const TAG = /<[^<>"']*(?:(?:"[^"]*"|'[^']*')[^<>"']*)*>/g;
+/** An event-handler attribute: `on...=` right after whitespace, a slash or the quote that closed the last value. */
+const HANDLER = /[\s/"']on[a-z]+\s*=/i;
+
+/**
+ * Whether the picture holds anything active: a script-bearing element, or an event-handler attribute inside a tag.
+ * Only tags are looked at for handlers, so a part titled "Users online = 42" is text, not a handler. A raw `<` that
+ * is not part of a complete tag is not valid SVG text either (it would be `&lt;`), so it is refused as well.
+ */
+const hasActiveContent = (svg: string): boolean => {
+  if (ACTIVE_ELEMENT.test(svg)) return true;
+  let handler = false;
+  const rest = svg.replace(TAG, (tag) => {
+    if (HANDLER.test(tag.replace(/"[^"]*"|'[^']*'/g, '""'))) handler = true;
+    return '';
+  });
+  return handler || rest.includes('<');
+};
 
 /**
  * The `data:` URL of a part's picture, or null. Only a plain SVG document within `PICTURE_SVG_MAX` reaches an
  * `<img src>`; an image never runs script, and a document that carries any is refused as well.
  */
 export const pictureSrc = (svg: unknown): string | null => {
-  if (typeof svg !== 'string' || svg.length === 0 || svg.length > PICTURE_SVG_MAX || !SVG_START.test(svg) || ACTIVE_CONTENT.test(svg)) return null;
+  if (typeof svg !== 'string' || svg.length === 0 || svg.length > PICTURE_SVG_MAX || !SVG_START.test(svg) || hasActiveContent(svg)) return null;
   const bytes = new TextEncoder().encode(svg);
   let binary = '';
   for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));

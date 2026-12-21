@@ -688,7 +688,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 
 ### KI-431: A DataCard reads twice per refresh because the picture answer has no `stale`
 🟣 Minor · found 2026-12-21 · `src/ui/blocks/data-card-data.ts` (`readPart`), `src/shared/api.ts` (`DataPictureResponse`) · owner: backend-developer
-**What:** `DataPictureResponse` carries the svg, the title, the age and the state, but not whether the numbers are stale or the failure's sentence. The card asks `POST /data/:slug/query` for the one part, in parallel with the picture, only to read `stale` and `message`. The engine memoises the result, so the second read is cheap, but it is a second request per change.
+**What:** `DataPictureResponse` carries the svg, the title, the age and the state, but not whether the numbers are stale or the failure's sentence. The card asks `POST /data/:slug/query` for the one part, in parallel with the picture, only to read `stale` and `message`. The engine memoises the result, so the second read is cheap, but it is a second request per change. The query route also returns the page's formulas, filter options and read-aloud lines, which the card never shows; this is not a leak, because the block frame is our own trusted code and the host proxies the answer anyway.
 **Who:** anyone with a DataCard on screen · **Seen:** silent (two requests, not one)
 **Happens:** each read of a card · **Effect:** one extra loopback request; the card is right
 **Why not fixed now:** the response type is a WP0 interface file and the route count and shape are pinned; the task forbade a change there
@@ -715,7 +715,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 
 ### KI-434: The first change feed answer is taken as "synced", so a change in the first few milliseconds can be missed
 🟣 Minor · found 2026-12-21 · `src/ui/blocks/data-card.ts` (`synced`) · owner: ui-ux-developer
-**What:** the feed's first answer always says "reset" and only tells where the feed is. The card ignores it, because it has just read. A change that lands between that read and the first answer is not seen until the next change.
+**What:** the feed's first answer always says "reset" and only tells where the feed is. The card ignores it, because it has just read. A change that lands between that read and the first answer is not seen until the next change. A card that mounted while the service was still starting is not affected: it asks again when the feed's first answer comes, and once more if the first read failed after the feed had answered (scenario `data-card-recover`).
 **Who:** a card that mounts at the moment the agent writes the page · **Seen:** a picture one change behind
 **Happens:** a window of a few milliseconds at mount · **Effect:** the card shows the numbers from just before the write until the next change or a reload
 **Why not fixed now:** closing it means a second read at mount on every card, which costs more than the window is worth

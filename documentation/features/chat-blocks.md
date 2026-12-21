@@ -63,8 +63,9 @@ does, and only when pressed.
   light and dark, or a change of width, draws a new picture the same way. Nothing asks on a timer, and other pages'
   changes ask for nothing.
 - **Open** opens the data page in the rail (the same open request as a design, intent `view`). It opens the page, not
-  the part (see KI-430). Where the rail cannot open, the same toast as DesignCard says where to go. If the page or part
-  went in the meantime, the card turns into the matching sentence.
+  the part (see KI-430). Where the rail cannot open, the same toast as DesignCard says where to go. If the page went
+  in the meantime, the card turns into the "data page isn't here" sentence. If only the part went, Open still opens the
+  page and the card turns into the "part isn't there" sentence the next time it reads.
 - **Reads.** Per read, `GET /data/:slug/parts/:part/picture` and `POST /data/:slug/query` for the one part, side by
   side (the second tells whether the numbers are stale and carries a failure's sentence; see KI-431). When the picture
   says not found, `GET /data/:slug` tells the page from the part. No route was added.
