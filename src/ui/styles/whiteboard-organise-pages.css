@@ -1,0 +1,496 @@
+/* Nested board pages (WP-W5): the Pages button and breadcrumb beside the page strip, the Pages panel (a tree in a popover
+   on the page and the rail, a bottom sheet on the phone) and the indented page lists in "Move to page" and "Move into".
+   Host tokens only (--oc-*, --oc-sdk-*) and the spacing scale (--dc-s1 to --dc-s6); no raw colour. A row is indented by
+   `--dc-pg-depth` (0 for a top-level page), set per row, so no pixel value is repeated. */
+
+/* ---------------------------------------------------------------- the button and the breadcrumb */
+
+.dc-pg {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--dc-s1);
+  min-width: 0;
+  padding: 2px;
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r-lg);
+  background: var(--dc-wb-surface);
+  box-shadow: var(--oc-sdk-float);
+  color: var(--dc-wb-ink);
+  pointer-events: auto;
+}
+.dc-pg[hidden] {
+  display: none;
+}
+.dc-pg-trigger {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--dc-s2);
+  max-width: 12rem;
+  height: 28px;
+  padding: 0 var(--dc-s3);
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 120ms ease-out, color 120ms ease-out;
+}
+.dc-pg-trigger:hover,
+.dc-pg-trigger[aria-expanded='true'] {
+  background: var(--oc-hover);
+  color: var(--oc-fg);
+}
+.dc-pg-trigger:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-pg-trigger svg {
+  flex: none;
+}
+.dc-pg-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Under 440 px the button is the icon alone (the name is its aria-label); on the phone it carries the page's name. */
+.dc-wb-chrome:not([data-layout='phone'])[data-width='narrow'] .dc-pg-label,
+.dc-wb-chrome:not([data-layout='phone'])[data-width='regular'] .dc-pg-label {
+  display: none;
+}
+.dc-wb-chrome:not([data-layout='phone'])[data-width='narrow'] .dc-pg-trigger,
+.dc-wb-chrome:not([data-layout='phone'])[data-width='regular'] .dc-pg-trigger {
+  padding: 0 var(--dc-s2);
+}
+/* On the phone the strip gives way to the button: its sheet switches pages, adds and organises them. */
+.dc-wb-chrome[data-layout='phone'] .dc-wb-top:has(.dc-pg) .dc-wb-pages {
+  display: none;
+}
+
+.dc-pg-crumb {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--dc-s1);
+  min-width: 0;
+  padding-inline-end: var(--dc-s2);
+  font-size: 0.75rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+.dc-pg-crumb[hidden] {
+  display: none;
+}
+.dc-pg-sep {
+  flex: none;
+  color: var(--oc-muted);
+}
+.dc-pg-crumb-part,
+.dc-pg-crumb-here {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-pg-crumb-part {
+  flex: 0 1 auto;
+  max-width: 7rem;
+  padding: var(--dc-s1) 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.dc-pg-crumb-part:hover {
+  color: var(--oc-fg);
+  text-decoration: underline;
+}
+.dc-pg-crumb-part:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-pg-crumb-here {
+  flex: 0 1 auto;
+  font-weight: 600;
+}
+/* Narrower than 440 px there is no room beside the button: the path hangs under it as a small label. */
+.dc-wb-chrome:not([data-width='wide']) .dc-pg-crumb:not([hidden]) {
+  position: absolute;
+  top: calc(100% + var(--dc-s1));
+  inset-inline-start: 0;
+  max-width: calc(100vw - var(--dc-s6));
+  padding: var(--dc-s1) var(--dc-s2);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  background: var(--dc-wb-surface);
+  box-shadow: var(--oc-sdk-float);
+}
+
+/* ---------------------------------------------------------------- the panel */
+
+.dc-pg-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  min-width: 0;
+}
+.dc-pg-note {
+  margin: 0;
+  padding: var(--dc-s2) var(--dc-s3);
+  border-radius: var(--dc-r);
+  background: var(--oc-hover);
+  color: var(--oc-fg);
+  font-size: 0.8125rem;
+}
+.dc-pg-note[hidden],
+.dc-pg-empty[hidden],
+.dc-pg-tree[hidden],
+.dc-pg-foot[hidden] {
+  display: none;
+}
+.dc-pg-note[data-tone='warning'] {
+  color: var(--dc-warning-text);
+}
+.dc-pg-empty {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+}
+.dc-pg-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--dc-s2);
+  min-width: 0;
+  width: 100%;
+}
+.dc-pg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-width: 0;
+}
+.dc-pg-foot .oc-sdk-btn {
+  max-width: 100%;
+}
+.dc-pg-foot .dc-btn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A button that can't act now stays reachable and says why when pressed (the note above): the kit's own aria-disabled
+   rule turns the pointer off, so it is turned back on here. */
+.dc-pg-foot .oc-sdk-btn[aria-disabled='true'] {
+  pointer-events: auto;
+  cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------- the tree */
+
+.dc-pg-tree {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.dc-pg-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-width: 0;
+  border-radius: var(--dc-r);
+}
+.dc-pg-item {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  min-width: 0;
+  min-height: 32px;
+  padding-block: var(--dc-s1);
+  padding-inline: calc(var(--dc-s2) + var(--dc-pg-depth, 0) * var(--dc-s4)) var(--dc-s1);
+  border-radius: var(--dc-r);
+  color: var(--oc-fg);
+  font-size: 0.8125rem;
+  cursor: pointer;
+  user-select: none;
+}
+.dc-pg-row:hover {
+  background: var(--oc-hover);
+}
+.dc-pg-row[data-current='true'] {
+  background: var(--oc-selection);
+  color: var(--oc-selection-fg);
+}
+.dc-pg-row[data-current='true'] .dc-pg-item {
+  color: inherit;
+  font-weight: 600;
+}
+.dc-pg-item:focus-visible {
+  outline: none;
+  box-shadow: inset var(--dc-ring);
+}
+.dc-pg-twist {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--oc-muted);
+}
+.dc-pg-twist svg {
+  transition: transform 120ms ease-out;
+}
+.dc-pg-twist[data-open='true'] svg {
+  transform: rotate(90deg);
+}
+.dc-pg-name {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: var(--dc-s2);
+  min-width: 0;
+}
+.dc-pg-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-pg-count {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+.dc-pg-row[data-current='true'] .dc-pg-count {
+  color: inherit;
+  opacity: 0.8;
+}
+.dc-pg-grip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-inline-start: auto;
+  color: var(--oc-muted);
+  opacity: 0;
+  cursor: grab;
+  touch-action: none;
+  transition: opacity 120ms ease-out;
+}
+.dc-pg-name + .dc-pg-grip,
+.dc-pg-edit + .dc-pg-grip {
+  margin-inline-start: 0;
+}
+.dc-pg-row:hover .dc-pg-grip,
+.dc-pg-item:focus-visible .dc-pg-grip {
+  opacity: 0.8;
+}
+.dc-pg-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-inline-end: var(--dc-s1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-muted);
+  cursor: pointer;
+}
+.dc-pg-more:hover,
+.dc-pg-more[aria-expanded='true'] {
+  background: var(--oc-hover);
+  color: var(--oc-fg);
+}
+.dc-pg-more:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+
+/* A rename in the row: the field fills it. */
+.dc-pg-edit {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  min-width: 0;
+}
+.dc-pg-rename {
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 0 var(--dc-s2);
+  border: 1px solid var(--oc-primary);
+  border-radius: var(--dc-r);
+  background: var(--oc-bg);
+  color: var(--oc-fg);
+  font: inherit;
+}
+.dc-pg-rename:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-pg-rename[aria-invalid='true'] {
+  border-color: var(--dc-warning-text);
+}
+.dc-pg-rename-error {
+  color: var(--dc-warning-text);
+  font-size: 0.75rem;
+}
+.dc-pg-rename-error[hidden] {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- dragging a page */
+
+.dc-pg-tree[data-dragging='true'] {
+  cursor: grabbing;
+}
+.dc-pg-tree[data-dragging='true'] .dc-pg-item {
+  cursor: grabbing;
+}
+.dc-pg-row[data-drop='source'] {
+  opacity: 0.5;
+}
+.dc-pg-row[data-drop='inside'] {
+  box-shadow: inset 0 0 0 2px var(--oc-primary);
+}
+.dc-pg-tree[data-invalid='true'] .dc-pg-row[data-drop='inside'] {
+  box-shadow: inset 0 0 0 2px var(--dc-warning-text);
+}
+.dc-pg-dropline {
+  position: absolute;
+  inset-inline: calc(var(--dc-s2) + var(--dc-pg-depth, 0) * var(--dc-s4)) var(--dc-s2);
+  z-index: 1;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--oc-primary);
+  pointer-events: none;
+  transform: translateY(-1px);
+}
+.dc-pg-dropline[hidden] {
+  display: none;
+}
+.dc-pg-dropline::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(var(--dc-s1) * -1);
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: inherit;
+}
+.dc-pg-tree[data-invalid='true'] .dc-pg-dropline {
+  background: var(--dc-warning-text);
+}
+
+/* ---------------------------------------------------------------- the page lists in menus (Move to page, Move into) */
+
+.dc-popup .oc-sdk-option[data-pg-depth] .oc-sdk-option-label {
+  min-width: 0;
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-popup .oc-sdk-option[data-pg-depth='2'] .oc-sdk-option-label {
+  padding-inline-start: var(--dc-s4);
+}
+.dc-popup .oc-sdk-option[data-pg-depth='3'] .oc-sdk-option-label {
+  padding-inline-start: calc(var(--dc-s4) * 2);
+}
+
+/* ---------------------------------------------------------------- touch, motion, contrast */
+
+[data-dc-pointer='coarse'] .dc-pg-trigger {
+  min-height: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-pg-crumb-part {
+  min-height: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-pg-item {
+  min-height: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-pg-more {
+  width: var(--dc-touch);
+  height: var(--dc-touch);
+  margin-inline-end: 0;
+}
+[data-dc-pointer='coarse'] .dc-pg-grip {
+  min-width: var(--dc-touch);
+  min-height: var(--dc-touch);
+  justify-content: center;
+  opacity: 0.8;
+}
+[data-dc-pointer='coarse'] .dc-pg-rename {
+  height: 36px;
+}
+[data-dc-pointer='coarse'] .dc-pg-foot .oc-sdk-btn {
+  min-height: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-popup .oc-sdk-option[data-pg-depth] {
+  min-height: var(--dc-touch);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-pg-trigger,
+  .dc-pg-twist svg,
+  .dc-pg-grip {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .dc-pg {
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+  .dc-pg-row[data-current='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .dc-pg-trigger:focus-visible,
+  .dc-pg-crumb-part:focus-visible,
+  .dc-pg-more:focus-visible,
+  .dc-pg-rename:focus-visible {
+    outline: 2px solid Highlight;
+    box-shadow: none;
+  }
+  .dc-pg-item:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+    box-shadow: none;
+  }
+  .dc-pg-row[data-drop='inside'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+    box-shadow: none;
+  }
+  .dc-pg-dropline {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+  .dc-pg-tree[data-invalid='true'] .dc-pg-dropline {
+    background: Mark;
+  }
+  .dc-pg-tree[data-invalid='true'] .dc-pg-row[data-drop='inside'] {
+    outline-color: Mark;
+  }
+}
