@@ -114,7 +114,8 @@ row in full when the window has room for it, above or below the button; with les
 - **The agent removed the page <page>.** When the page the change was on is gone, the notice names it and has Undo
   and Dismiss only (there is nothing left there to show); the board shows a page that is left.
 - **The agent changed N items on <page>.** Show (selects them), Undo, Dismiss. If some were items you were editing:
-  "The agent changed 2 items you were editing. Showing the agent’s version.", a list with **Use mine** per item and
+  "You were editing 2 of them. Showing the agent’s version." ("You were editing it." when it was the only one), a
+  list with **Use mine** per item and
   **Use mine for all**. If earlier undo steps had to be dropped it says so.
 - **The agent’s last change to the board can’t be read: <reason>, line N. Showing the last good version.** with Ask the
   agent to fix and Restore the last good version. It has no Dismiss and stays until the file is fixed. The board is
@@ -179,6 +180,16 @@ is shown instead; its comment threads can be read and sent but not changed.
 - The board is an application named "whiteboard". Tab walks the items in reading order (left to right, top to bottom,
   a section followed by its members) through a hidden mirror of at most 200 nodes: each item has a name such as
   "Sticky, yellow: Pricing tiers" or "Connector from Pricing tiers to Plans".
+- **A selected item's toolbar** (the formatting row, after a table's Cell colour and Table options) is reached by keys,
+  for every kind of item: **F6** or **Alt+F10** moves focus to its first button, and a screen reader hears "Picture
+  toolbar, 3 buttons. Escape goes back to the board." In it, the arrows, Home and End move along it, and so do Tab and
+  Shift+Tab; Tab past the last button or Shift+Tab before the first, and **Escape**, give focus back to the board with
+  the item still selected (so the keyboard is never trapped there). After a colour, a size or a font is picked, focus
+  stays on that button. **Shift+F10** or the Menu key opens a table's menu, and the toolbar of anything else. **F2**
+  opens a picture's or video's Alt text; **Enter** on a picture opens Crop (on a video it plays, on a text or sticky it
+  edits, on a table it goes into the cells). Tab on the board still moves the selection from item to item. Steps from a
+  selected item: Alt text, F2, the words, Enter: 3. Crop: Enter, arrows, Enter: 3. Replace file: F6, Right, Enter: 3. A
+  text's colour: F6, Enter, arrows to the colour, Enter: 4. A table's colour: F6, Enter, arrows, Enter: 4.
 - Every button has a name; the selected tool, colour and align are shown by shape as well as colour.
 - High contrast (forced colours) draws the board in the system's colours whatever the theme: items in the board's
   colour with an outline (a mind map's central topic too, not filled), words, lines and connectors in the text
