@@ -577,3 +577,30 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 
 ### KI-104: Whole wall PNG draws the first wall, not the open one
 🔵 FYI · found 2026-12-21 · `src/service/export/` (the Whole wall picture) · owner: backend-developer · planned for Phase 4 PR 7
+
+### KI-105: Properties panel: a hero layer at z-index -1 under a filled body reads "Poor contrast (1 to 1)"
+🟣 Minor · found 2026-12-21 · `src/guest/bridge/inspect.ts` (`stackedOf`, the `break` at the first opaque chain element) · owner: backend-developer
+**What:** a hero with a `z-index: -1` layer, no `isolation` or `z-index` of its own, on a page whose `body` has a background and `html` has none: the body fill paints on the canvas, so the layer shows above it. `stackedOf` stops at the first opaque element (the body) and measures the text against that fill instead of the layer. Seen in real Chrome (pixel (17,17,17) in `negz.png`).
+**Who:** the OpenChamber user styling text in Edit mode · **Seen:** visible in the Properties panel
+**Happens:** click white text on a dark `z-index: -1` layer on such a page · edge case · **Effect:** the panel says "Poor contrast (1 to 1)" for text that reads fine
+**Why not fixed now:** found in the final QA of the Properties panel; the panel only misreports a number and nothing is written
+**Fix prompt:**
+> In `src/guest/bridge/inspect.ts` `stackedOf`, when the opaque element is `body` or `html` and the root has no fill of its own, keep reading the stack below it instead of stopping at that element. Add a row to the e2e contrast cases for a `z-index: -1` layer under a filled `body` with an unfilled `html`, expecting the layer's fill (or a decline), never the body's. Run `npm run check` and `npm run guest-check`.
+
+### KI-106: Properties panel: text outside its coloured parent's box, or on an unpainted parent, says "Good contrast" against the wrong fill
+🟣 Minor · found 2026-12-21 · `src/guest/bridge/inspect.ts` (`stackedOf`) · owner: backend-developer
+**What:** when text sits outside the box of its coloured parent (an absolute label above a dark card, a negative-margin heading), or the parent's fill is never painted (a `visibility: hidden` or `display: contents` parent, a block inside a filled inline), the chain still counts the parent's fill. White text on a black parent reads "Good contrast" while the text is really on white. Six shapes reproduced, each with the flag false and a black backdrop.
+**Who:** the OpenChamber user styling text in Edit mode · **Seen:** visible in the Properties panel
+**Happens:** click such text on a page that uses one of those layouts · edge case · **Effect:** a wrong "Good contrast" number, so a real contrast problem goes unflagged
+**Why not fixed now:** found in the final QA of the Properties panel; the panel only misreports a number and nothing is written
+**Fix prompt:**
+> In `src/guest/bridge/inspect.ts` `stackedOf`, decline (the "can't be measured here" reason) when the first opaque chain element is missing from the stack at a sampled point. Add one e2e row for each of the six shapes (absolute label above a dark card, negative-margin heading, `visibility: hidden` parent, `display: contents` parent, block inside a filled inline, and a seventh of your choice if you find one) expecting a decline. Run `npm run check` and `npm run guest-check`.
+
+### KI-107: Properties panel: a small decoration on a parent makes every text part inside it decline contrast
+🟣 Minor · found 2026-12-21 · `src/guest/bridge/inspect.ts` (`pseudoLayer`) · owner: backend-developer
+**What:** a pseudo layer on a parent counts as "an effect in the way" however small it is. A 12 px dot on a list item or a 40 by 24 chip on a card makes every text part inside that parent say "Contrast can't be measured here: a picture, an effect or another layer changes how this text looks." 11 of 230 text parts on `rules/examples`; 15 to 37 percent on heavily decorated real pages.
+**Who:** the OpenChamber user styling text in Edit mode · **Seen:** visible in the Properties panel
+**Happens:** click text inside a parent with a small `::before` or `::after` decoration · common on decorated pages · **Effect:** no contrast number where one could be given
+**Why not fixed now:** found in the final QA of the Properties panel; the panel declines safely and nothing is written
+**Fix prompt:**
+> In `src/guest/bridge/inspect.ts`, in the chain check count a pseudo layer only when it is about as large as the part, or leave it to the five-point stack check. Add e2e rows for a 12 px dot on a list item and a 40 by 24 chip on a card, expecting a number, and keep the row for a pseudo layer that covers the text, expecting a decline. Run `npm run check` and `npm run guest-check`.
