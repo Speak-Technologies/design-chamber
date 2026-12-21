@@ -280,7 +280,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.host(`${ITEM}.media.agentAdd('media-board', 'assets/damaged.webm', window.frames[0].__videos[0].slice(0, 64)); true`);
       await openBoard(p, 'media-board');
       const board = await fileBoard(p, 'media-board');
-      board.pages[0].items.push({ id: 'vid_a', type: 'video', x: 560, y: 460, w: 320, h: 180, src: 'assets/clip-a.webm', alt: 'Intro clip' }, { id: 'vid_b', type: 'video', x: 920, y: 460, w: 320, h: 180, src: 'assets/clip-b.webm' }, { id: 'vid_c', type: 'video', x: 560, y: 680, w: 320, h: 180, src: 'assets/lost.webm' }, { id: 'vid_d', type: 'video', x: 920, y: 680, w: 320, h: 180, src: 'assets/damaged.webm' });
+      board.pages[0].items.push({ id: 'vid_a', type: 'video', x: 560, y: 460, w: 320, h: 180, src: 'assets/clip-a.webm', alt: 'Intro clip' }, { id: 'vid_b', type: 'video', x: 920, y: 460, w: 320, h: 180, src: 'assets/clip-b.webm' }, { id: 'vid_c', type: 'video', x: 560, y: 680, w: 320, h: 180, src: 'assets/lost.webm' }, { id: 'vid_d', type: 'video', x: 920, y: 680, w: 320, h: 180, src: 'assets/damaged.webm' }, ...['e', 'f', 'g'].map((k, n) => ({ id: `vid_${k}`, type: 'video', x: n * 360, y: 3000, w: 320, h: 180, src: n % 2 === 0 ? 'assets/clip-a.webm' : 'assets/clip-b.webm' })));
       await p.host(`${ITEM}.agentWrite('media-board', ${JSON.stringify(JSON.stringify(board))}); true`);
       await p.waitFor(`return !!${ED}.view.item('vid_b')`, 'the videos on the board');
       await center(p, 640, 400, 1);
@@ -301,7 +301,12 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.shot(`${tag}-02-playing`);
       await p.click('.dc-wb-play[data-item=vid_b]');
       await checkSoon(async () => (await p.guest(`return ${ED}.media.parts.playing()`)) === 'vid_b', `${tag}: the second video plays`);
-      check(await p.guest('return doc.querySelectorAll(".dc-wb-player").length === 1'), `${tag}: only one video plays at a time`);
+      check(JSON.stringify(await p.guest(`return ${ED}.media.parts.playingAll()`)) === '["vid_a","vid_b"]' && (await p.guest('return doc.querySelectorAll(".dc-wb-player").length')) === 2, `${tag}: two videos play at once`);
+      await sleep(300);
+      await p.shot(`${tag}-02b-two-playing`);
+      // Stop the first: the rest of this walk has one player.
+      await p.guest('doc.querySelector(".dc-wb-player .dc-wb-player-btn[aria-label=\\"Stop the video\\"]").click(); return true');
+      check((await p.guest('return doc.querySelectorAll(".dc-wb-player").length')) === 1, `${tag}: Stop the video closes that player only`);
       // Off screen: it pauses.
       await center(p, 4000, 4000, 1);
       await sleep(300);
@@ -330,6 +335,27 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await checkSoon(async () => p.guest('const m = doc.querySelector(".dc-wb-player-message"); return !!m && !m.hidden && m.textContent.includes("damaged.webm") && !m.textContent.startsWith("Loading")'), `${tag}: a video that can't be played says why, naming the file`, 12000);
       await sleep(300);
       await p.shot(`${tag}-03-cant-play`);
+      // Up to 4 at once: a fifth stops the oldest.
+      await p.guest('doc.querySelectorAll(".dc-wb-player .dc-wb-player-btn[aria-label=\\"Stop the video\\"]").forEach((b) => b.click()); return true');
+      await center(p, 520, 3090, 1);
+      for (const id of ['vid_a', 'vid_b', 'vid_e', 'vid_f']) await p.guest(`${ED}.media.play('${id}'); return true`);
+      await checkSoon(async () => (await p.guest('return doc.querySelectorAll(".dc-wb-player").length')) === 4, `${tag}: four videos can be open at once`);
+      await p.guest(`${ED}.media.play('vid_g'); return true`);
+      await sleep(300);
+      const players = await p.guest('return [...doc.querySelectorAll(".dc-wb-player video")].length');
+      check(players === 4, `${tag}: a fifth keeps four open (${players})`);
+      check(!(await p.guest(`return ${ED}.media.parts.playingAll()`)).includes('vid_a'), `${tag}: the oldest (vid_a) stopped for the fifth`);
+      // Loop: a toggle kept in the board file, one undo step.
+      const loop = '.dc-wb-player .dc-wb-player-btn[aria-label="Loop"]';
+      check((await p.guest(`return doc.querySelector('${loop}')?.getAttribute('aria-pressed')`)) === 'false', `${tag}: the player has Loop, off`);
+      await p.guest(`doc.querySelector('${loop}').click(); return true`);
+      await saved(p, `${tag}: loop`);
+      const looped = (await fileItems(p, 'media-board')).find((i) => i.loop === true);
+      check(looped !== undefined && (await p.guest(`return doc.querySelector('${loop}').getAttribute('aria-pressed')`)) === 'true', `${tag}: Loop turns on and is kept in the file (${looped?.id})`);
+      await sleep(200);
+      await p.shot(`${tag}-04-loop`);
+      await undo(p);
+      await checkSoon(async () => (await p.guest(`return doc.querySelector('${loop}')?.getAttribute('aria-pressed')`)) === 'false', `${tag}: one Undo turns Loop off again, in the player too`);
       await p.close();
     }
 

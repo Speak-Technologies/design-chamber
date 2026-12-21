@@ -7,8 +7,9 @@
 //   a file retried later is its own step. The tiles follow the camera, and uploads go on while the board is panned or
 //   zoomed. Leaving the board cancels what is still going and says so.
 // - Video: a poster on the canvas; a play button over each video in view (Enter or Space on a selected video too).
-//   One video plays at a time, in a player placed over the item from the camera and clipped to the board, with play
-//   and pause, mute and a position slider (44 px targets on touch). It pauses when it leaves the view or the frame is
+//   Up to 4 videos play at once (2 on a phone; starting another stops the oldest), each in a player placed over its
+//   item from the camera and clipped to the board, muted first, with play and pause, sound, loop and a position slider
+//   (44 px targets on touch). It pauses when it leaves the view or the frame is
 //   hidden, never starts by itself, and says why when this device can’t play it.
 //
 // Agent data reaches the DOM as text only (`h` children); a picture or video gets its bytes from the media cache as a
@@ -18,7 +19,7 @@ import type { MediaAsset } from '../../shared/api.ts';
 import type { BoardItem, BoardOp } from '../../shared/board/schema.ts';
 import { createMediaCache, createUploadQueue, type MediaHandle, type UploadFile, type UploadQueue, type UploadTaskView } from '../../guest/whiteboard/media-cache.ts';
 import type { ServiceClient } from '../../guest/service-client.ts';
-import { BOARD_GUEST_MEDIA_BYTES_MAX, BOARD_GUEST_MEDIA_PHONE_BYTES_MAX } from '../../shared/limits.ts';
+import { BOARD_GUEST_MEDIA_BYTES_MAX, BOARD_GUEST_MEDIA_PHONE_BYTES_MAX, BOARD_VIDEOS_PLAYING_MAX, BOARD_VIDEOS_PLAYING_PHONE_MAX } from '../../shared/limits.ts';
 import { mediaDisplayName } from '../../shared/board/media-sniff.ts';
 import { h } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
@@ -94,7 +95,7 @@ export type MediaLayer = {
   /** Upload tiles on the board now (any state). */
   tileCount: () => number;
   /** For the harness and tests: the queue, the pictures and the player. */
-  parts: { queue: UploadQueue; store: PictureStore; playing: () => string | null };
+  parts: { queue: UploadQueue; store: PictureStore; playing: () => string | null; playingAll: () => string[] };
   /** Leaving the board: stops uploads and the player; answers how many uploads were stopped. */
   dispose: () => number;
 };
@@ -432,45 +433,54 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     message: HTMLElement;
     playButton: HTMLButtonElement;
     muteButton: HTMLButtonElement;
+    loopButton: HTMLButtonElement;
     scrub: HTMLInputElement;
     time: HTMLElement;
     seeking: boolean;
   };
-  let player: Player | null = null;
+  /** Open players, oldest first. */
+  const players = new Map<string, Player>();
+  const playersMax = deps.phone ? BOARD_VIDEOS_PLAYING_PHONE_MAX : BOARD_VIDEOS_PLAYING_MAX;
+  const isOpen = (open: Player): boolean => players.get(open.id) === open;
 
   const videoItem = (id: string): BoardItem | null => {
     const item = bound?.view.item(id);
     return item !== undefined && item.type === 'video' && isMediaRel(item.src) ? item : null;
   };
 
-  const stop = (refocus = true): void => {
-    const open = player;
-    if (open === null) return;
-    player = null;
-    open.video.pause();
-    open.video.removeAttribute('src');
-    open.video.load();
-    open.handle?.release();
-    open.el.remove();
+  /** Closes a player (`id`), or every one (null); the video goes back to its poster. */
+  const stop = (id: string | null, refocus = true): void => {
+    const gone = id === null ? [...players.values()] : [players.get(id)].filter((open): open is Player => open !== undefined);
+    if (gone.length === 0) return;
+    for (const open of gone) {
+      players.delete(open.id);
+      open.video.pause();
+      open.video.removeAttribute('src');
+      open.video.load();
+      open.handle?.release();
+      open.el.remove();
+    }
     if (refocus) bound?.view.element.focus({ preventScroll: true });
     paintPlays();
   };
 
-  const placePlayer = (): void => {
-    if (player === null || bound === null) return;
-    const frame = bound.view.itemFrame(player.id);
-    const box = frame === undefined ? null : screenBox(frame);
-    if (box === null || videoItem(player.id) === null) {
-      stop(false);
-      return;
+  const placePlayers = (): void => {
+    if (bound === null) return;
+    for (const open of [...players.values()]) {
+      const frame = bound.view.itemFrame(open.id);
+      const box = frame === undefined ? null : screenBox(frame);
+      if (box === null || videoItem(open.id) === null) {
+        stop(open.id, false);
+        continue;
+      }
+      open.el.style.left = `${Math.round(box.x)}px`;
+      open.el.style.top = `${Math.round(box.y)}px`;
+      open.el.style.width = `${Math.max(1, Math.round(box.w))}px`;
+      open.el.style.height = `${Math.max(1, Math.round(box.h))}px`;
+      open.el.dataset.small = String(box.w < 240);
+      // Out of view: it pauses (it never plays where it can’t be seen).
+      if (!inView(box) && !open.video.paused) open.video.pause();
     }
-    player.el.style.left = `${Math.round(box.x)}px`;
-    player.el.style.top = `${Math.round(box.y)}px`;
-    player.el.style.width = `${Math.max(1, Math.round(box.w))}px`;
-    player.el.style.height = `${Math.max(1, Math.round(box.h))}px`;
-    player.el.dataset.small = String(box.w < 240);
-    // Out of view: it pauses (it never plays where it can’t be seen).
-    if (!inView(box) && !player.video.paused) player.video.pause();
   };
 
   const paintControls = (open: Player): void => {
@@ -481,6 +491,8 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     open.muteButton.replaceChildren(icon(open.video.muted ? 'mute' : 'sound', 16));
     open.muteButton.setAttribute('aria-label', open.video.muted ? 'Turn sound on' : 'Mute');
     open.muteButton.title = open.video.muted ? 'Turn sound on' : 'Mute';
+    open.loopButton.setAttribute('aria-pressed', String(open.video.loop));
+    open.loopButton.title = open.video.loop ? 'Loop is on' : 'Loop';
     const total = Number.isFinite(open.video.duration) ? open.video.duration : 0;
     if (!open.seeking) {
       open.scrub.max = String(Math.max(0, total));
@@ -505,12 +517,17 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
       bound.say(videoMissingSentence(rel), 'info');
       return;
     }
-    if (player !== null && player.id === id) {
-      void player.video.play().catch(() => undefined);
+    const already = players.get(id);
+    if (already !== undefined) {
+      void already.video.play().catch(() => undefined);
       return;
     }
-    // One video at a time: the one playing stops.
-    stop(false);
+    // At most 4 at once (2 on a phone): the oldest stops to make room.
+    while (players.size >= playersMax) {
+      const oldest = players.keys().next().value;
+      if (oldest === undefined) break;
+      stop(oldest, false);
+    }
     const name = rel.slice(rel.lastIndexOf('/') + 1);
     const video = h('video', { class: 'dc-wb-player-video', playsinline: '', preload: 'auto', 'aria-label': mediaLabel('video', item.src, item.alt) }) as HTMLVideoElement;
     video.controls = false;
@@ -518,8 +535,10 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     // Muted first (AD-12): a board never makes a sound by itself; the sound button turns it on.
     video.defaultMuted = true;
     video.muted = true;
+    // Loop as the video item says (`loop` in the board file); the Loop button turns it on or off for the board.
+    video.loop = item.loop === true;
     const message = h('p', { class: 'dc-wb-player-message', role: 'status' }, 'Loading the video…');
-    const button = (label: string, glyph: 'play' | 'sound' | 'close', onClick: () => void): HTMLButtonElement => {
+    const button = (label: string, glyph: 'play' | 'sound' | 'close' | 'repeat', onClick: () => void): HTMLButtonElement => {
       const el = h('button', { type: 'button', class: 'oc-sdk dc-wb-player-btn', 'aria-label': label, title: label }, icon(glyph, 16));
       el.addEventListener('click', onClick);
       return el;
@@ -531,13 +550,22 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     const muteButton = button('Mute', 'sound', () => {
       video.muted = !video.muted;
     });
+    // A toggle: its name stays "Loop" and its state is pressed or not (read as "Loop, on").
+    const loopButton = button('Loop', 'repeat', () => {
+      const next = !video.loop;
+      video.loop = next;
+      paintControls(open);
+      const now = videoItem(id);
+      // Kept in the board file when it can change, as one undo step; on a read-only board it holds for this play only.
+      if (now !== null && bound !== null && !bound.readOnly() && now.lock !== true && (now.loop === true) !== next) bound.commit([{ op: 'set', id, props: { loop: next ? true : null } }], next ? 'Loop video' : 'Stop looping video');
+    });
     const scrub = h('input', { type: 'range', class: 'dc-wb-player-scrub', min: '0', max: '0', step: 'any', value: '0', 'aria-label': `Position in ${name}` }) as HTMLInputElement;
     const time = h('span', { class: 'dc-wb-player-time', 'aria-hidden': 'true' }, '0:00 / 0:00');
-    const close = button('Stop the video', 'close', () => stop());
-    const bar = h('div', { class: 'dc-wb-player-bar', role: 'group', 'aria-label': `Video controls, ${name}` }, playButton, muteButton, scrub, time, close);
+    const close = button('Stop the video', 'close', () => stop(id));
+    const bar = h('div', { class: 'dc-wb-player-bar', role: 'group', 'aria-label': `Video controls, ${name}` }, playButton, muteButton, loopButton, scrub, time, close);
     const el = h('div', { class: 'dc-wb-player', 'data-state': 'loading' }, video, message, bar);
-    const open: Player = { id, el, video, handle: null, message, playButton, muteButton, scrub, time, seeking: false };
-    player = open;
+    const open: Player = { id, el, video, handle: null, message, playButton, muteButton, loopButton, scrub, time, seeking: false };
+    players.set(id, open);
     el.addEventListener('pointerdown', (event) => event.stopPropagation());
     el.addEventListener('dblclick', (event) => event.stopPropagation());
     video.addEventListener('click', () => playButton.click());
@@ -545,7 +573,7 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        stop();
+        stop(id);
       }
     });
     scrub.addEventListener('input', () => {
@@ -555,23 +583,23 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     scrub.addEventListener('change', () => {
       open.seeking = false;
     });
-    for (const type of ['play', 'pause', 'ended', 'timeupdate', 'durationchange', 'volumechange', 'loadedmetadata']) video.addEventListener(type, () => player === open && paintControls(open));
+    for (const type of ['play', 'pause', 'ended', 'timeupdate', 'durationchange', 'volumechange', 'loadedmetadata']) video.addEventListener(type, () => isOpen(open) && paintControls(open));
     video.addEventListener('playing', () => {
-      if (player !== open) return;
+      if (!isOpen(open)) return;
       el.dataset.state = 'playing';
       message.hidden = true;
     });
     video.addEventListener('error', () => {
-      if (player === open) cantPlay(open, VIDEO_CANT_PLAY);
+      if (isOpen(open)) cantPlay(open, VIDEO_CANT_PLAY);
     });
     layer.append(el);
-    placePlayer();
+    placePlayers();
     paintPlays();
     paintControls(open);
     playButton.focus({ preventScroll: true });
     void cache.load(slug, rel).then(
       (handle) => {
-        if (player !== open) {
+        if (!isOpen(open)) {
           handle.release();
           return;
         }
@@ -585,11 +613,11 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
         message.hidden = true;
         // Pressing play is what asked for it: start now, once (never by itself after that).
         void video.play().catch(() => {
-          if (player === open && video.error !== null) cantPlay(open, VIDEO_CANT_PLAY);
+          if (isOpen(open) && video.error !== null) cantPlay(open, VIDEO_CANT_PLAY);
         });
       },
       (error: unknown) => {
-        if (player !== open) return;
+        if (!isOpen(open)) return;
         const gone = typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'not-found';
         const words = gone ? videoMissingSentence(rel) : error instanceof Error && error.message !== '' ? error.message : "The video couldn’t be read. Try again.";
         cantPlay(open, words);
@@ -609,7 +637,7 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     const middle = { x: size.w / 2, y: size.h / 2 };
     const found: { id: string; box: Box; label: string; d: number }[] = [];
     for (const item of page.items) {
-      if (item.type !== 'video' || !isMediaRel(item.src) || item.id === player?.id) continue;
+      if (item.type !== 'video' || !isMediaRel(item.src) || players.has(item.id)) continue;
       // Its file is gone: the box says so, and there is nothing to play.
       if (store.source.poster(item.src).kind === 'missing') continue;
       const frame = view.itemFrame(item.id);
@@ -658,7 +686,7 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
   };
 
   const onVisibility = (): void => {
-    if (doc.hidden && player !== null) player.video.pause();
+    if (doc.hidden) for (const open of players.values()) open.video.pause();
   };
   doc.addEventListener('visibilitychange', onVisibility);
 
@@ -679,13 +707,21 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     replace,
     follow: () => {
       for (const tile of tiles.values()) placeTile(tile);
-      placePlayer();
+      placePlayers();
       paintPlays();
     },
     sync: () => {
       for (const tile of tiles.values()) placeTile(tile);
-      if (player !== null && videoItem(player.id) === null) stop(false);
-      placePlayer();
+      for (const open of [...players.values()]) {
+        const item = videoItem(open.id);
+        if (item === null) stop(open.id, false);
+        // The agent or an undo turned looping on or off: the player follows the file.
+        else if (open.video.loop !== (item.loop === true)) {
+          open.video.loop = item.loop === true;
+          paintControls(open);
+        }
+      }
+      placePlayers();
       paintPlays();
     },
     filesChanged: (rels) => {
@@ -718,13 +754,19 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     play,
     busy: () => queue.tasks().filter((task) => tileBusy(task.state)).length,
     tileCount: () => tiles.size,
-    parts: { queue, store, playing: () => (player !== null && !player.video.paused ? player.id : null) },
+    parts: {
+      queue,
+      store,
+      // The video started last that is playing now, and every one playing (oldest first).
+      playing: () => [...players.values()].filter((open) => !open.video.paused).map((open) => open.id).pop() ?? null,
+      playingAll: () => [...players.values()].filter((open) => !open.video.paused).map((open) => open.id),
+    },
     dispose: () => {
       if (disposed) return 0;
       const stopped = queue.tasks().filter((task) => tileBusy(task.state));
       for (const task of stopped) queue.cancel(task.id);
       disposed = true;
-      stop(false);
+      stop(null, false);
       unsubscribe();
       doc.removeEventListener('visibilitychange', onVisibility);
       bound?.view.element.removeEventListener('keydown', onKey, true);
