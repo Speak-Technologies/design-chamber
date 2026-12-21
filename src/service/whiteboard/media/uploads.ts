@@ -42,6 +42,9 @@ export const STAGING_SEGMENTS: readonly string[] = ['.chamber', 'media-staging']
 export const MEDIA_FREE_SPACE_MARGIN = 64 * 1024 * 1024;
 /** Finished uploads whose answer is remembered for a repeated finish. */
 const DONE_MAX = 200;
+/** Root entries the start-up sweep looks at, and staged files one board's sweep looks at. */
+const ROOT_SWEEP_ENTRIES_MAX = 5_000;
+const STAGING_SWEEP_MAX = 1_000;
 /** The longest name an upload may give (the saved name is cleaned and cut further). */
 const UPLOAD_NAME_MAX = 1_024;
 
@@ -69,7 +72,8 @@ type Upload = {
   name: string;
   bytes: number;
   chunks: number;
-  file: string;
+  /** The staged file, once made (null while the start is still checking). */
+  file: string | null;
   touched: number;
   received: Set<number>;
   /** Chunk writes in flight (a finish waits for none). */
@@ -86,6 +90,10 @@ export type MediaUploads = {
   stagePath(board: BoardTarget): Promise<string>;
   /** Live uploads (tests and the restart sweep). */
   readonly open: number;
+  /** Drops uploads idle past `MEDIA_UPLOAD_TTL_MS` (every media route asks; the map holds at most 4). */
+  expire(): Promise<void>;
+  /** The start-up sweep of every board's staging folder; never throws. */
+  sweepAtStart(root: string, boardOf: (slug: string) => Promise<string | null>): Promise<void>;
 };
 
 export type MediaUploadsDeps = {
@@ -133,7 +141,7 @@ export const createMediaUploads = (deps: MediaUploadsDeps): MediaUploads => {
 
   const drop = async (upload: Upload): Promise<void> => {
     uploads.delete(upload.id);
-    await rm(upload.file, { force: true }).catch(() => undefined);
+    if (upload.file !== null) await rm(upload.file, { force: true }).catch(() => undefined);
   };
 
   const expire = async (): Promise<void> => {
@@ -169,23 +177,44 @@ export const createMediaUploads = (deps: MediaUploadsDeps): MediaUploads => {
     if (swept.has(dir)) return;
     swept.add(dir);
     const folder = path.join(dir, ...STAGING_SEGMENTS);
-    const info = await lstat(folder).catch(() => null);
-    if (info === null || !info.isDirectory() || info.isSymbolicLink()) return;
+    // Each step a real folder (`.chamber`, then `media-staging`): a link anywhere on the way is never entered.
+    for (let step = 1; step <= STAGING_SEGMENTS.length; step += 1) {
+      const info = await lstat(path.join(dir, ...STAGING_SEGMENTS.slice(0, step))).catch(() => null);
+      if (info === null || !info.isDirectory() || info.isSymbolicLink()) return;
+    }
     const live = new Set([...uploads.values()].map((upload) => `${upload.id}.part`));
-    for (const name of await readdir(folder).catch(() => [] as string[])) {
+    for (const name of (await readdir(folder).catch(() => [] as string[])).slice(0, STAGING_SWEEP_MAX)) {
       const id = name.endsWith('.part') ? name.slice(0, -'.part'.length) : '';
       if (!MEDIA_UPLOAD_ID_PATTERN.test(id) || live.has(name)) continue;
       const file = await resolvePlainTarget(dir, [...STAGING_SEGMENTS, name]).catch(() => null);
-      if (file !== null) await rm(file, { force: true }).catch(() => undefined);
+      // Asked again just before: an upload started while this sweep ran owns its file.
+      if (file !== null && !uploads.has(id)) await rm(file, { force: true }).catch(() => undefined);
     }
   };
 
-  const uploadOf = (board: BoardTarget, uploadId: string): Upload => {
+  /**
+   * At service start: every board under the root that has a staging folder is swept once (what a stopped service
+   * left). Bounded: at most `ROOT_SWEEP_ENTRIES_MAX` root entries, only real folders (a link is never entered), and only
+   * those `boardOf` confirms are whiteboards this build knows (a newer build's folder is never touched).
+   */
+  const sweepRoot = async (root: string, boardOf: (slug: string) => Promise<string | null>): Promise<void> => {
+    const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries.slice(0, ROOT_SWEEP_ENTRIES_MAX)) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      // Only a board that has a staging folder is looked up (a cheap stat; `sweepBoard` checks every step again).
+      const staging = await lstat(path.join(root, entry.name, ...STAGING_SEGMENTS)).catch(() => null);
+      if (staging === null || !staging.isDirectory()) continue;
+      const dir = await boardOf(entry.name).catch(() => null);
+      if (dir !== null) await sweepBoard(dir).catch(() => undefined);
+    }
+  };
+
+  const uploadOf = (board: BoardTarget, uploadId: string): Upload & { file: string } => {
     if (!MEDIA_UPLOAD_ID_PATTERN.test(uploadId)) throw new ApiError('bad-request', 'That is not an upload id.');
     const upload = uploads.get(uploadId);
-    // Another board's upload is never reachable through this board's route.
-    if (upload === undefined || upload.slug !== board.slug || upload.dir !== board.dir) throw new ApiError('not-found', UPLOAD_GONE_MESSAGE);
-    return upload;
+    // Another board's upload is never reachable through this board's route, nor one whose start hasn't answered.
+    if (upload === undefined || upload.slug !== board.slug || upload.dir !== board.dir || upload.file === null) throw new ApiError('not-found', UPLOAD_GONE_MESSAGE);
+    return upload as Upload & { file: string };
   };
 
   const sizeOf = (upload: Upload, index: number): number => (index === upload.chunks - 1 ? upload.bytes - index * chunkBytes : chunkBytes);
@@ -195,6 +224,10 @@ export const createMediaUploads = (deps: MediaUploadsDeps): MediaUploads => {
       return uploads.size;
     },
 
+    expire,
+
+    sweepAtStart: (root, boardOf) => sweepRoot(root, boardOf).catch((error: unknown) => log.warn('board.media-sweep-failed', { code: codeOf(error) ?? 'error' })),
+
     async start(board, body) {
       if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new ApiError('bad-request', 'The upload request is not valid.');
       const record = body as Record<string, unknown>;
@@ -202,27 +235,28 @@ export const createMediaUploads = (deps: MediaUploadsDeps): MediaUploads => {
       const { name, bytes } = record;
       if (typeof name !== 'string' || name.trim() === '' || name.length > UPLOAD_NAME_MAX || name.includes('\0')) throw new ApiError('bad-request', 'The file has no name Design Chamber can use.');
       if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 1) throw new ApiError('bad-request', `${mediaDisplayName(name)} is empty.`);
-      await expire();
-      await sweepBoard(board.dir);
       const capped = declaredCapRefusal(name, bytes);
       if (capped !== null) throw new ApiError('invalid', capped);
-      const totals = await mediaTotals(board.dir);
-      if (totals.files + 1 > BOARD_MEDIA_FILES_MAX) throw new ApiError('invalid', mediaTooManyFilesMessage());
-      if (totals.bytes + bytes > BOARD_MEDIA_BYTES_MAX) throw new ApiError('invalid', mediaOverBoardCapMessage(name));
+      await expire();
+      // The slot is taken in the same turn as the check (no await between them), so starts sent at once never open
+      // more than the cap; every refusal below gives it back.
       if (uploads.size >= MEDIA_UPLOADS_OPEN_MAX) throw new ApiError('conflict', UPLOADS_BUSY_MESSAGE);
-      const free = await freeBytes(board.dir).catch(() => Number.POSITIVE_INFINITY);
-      if (free < bytes + MEDIA_FREE_SPACE_MARGIN) throw new ApiError('invalid', noSpaceMessage(name));
-
-      await stagingOf(board.dir);
       const id = newId();
-      const file = await mediaUploadPath(board.dir, id);
       const chunks = Math.ceil(bytes / chunkBytes);
-      // Reserved before the first await that could interleave with another start: the open count holds.
-      const upload: Upload = { id, slug: board.slug, dir: board.dir, name, bytes, chunks, file, touched: now(), received: new Set(), writing: 0, finish: null };
+      const upload: Upload = { id, slug: board.slug, dir: board.dir, name, bytes, chunks, file: null, touched: now(), received: new Set(), writing: 0, finish: null };
       uploads.set(id, upload);
       try {
+        await sweepBoard(board.dir);
+        const totals = await mediaTotals(board.dir);
+        if (totals.files + 1 > BOARD_MEDIA_FILES_MAX) throw new ApiError('invalid', mediaTooManyFilesMessage());
+        if (totals.bytes + bytes > BOARD_MEDIA_BYTES_MAX) throw new ApiError('invalid', mediaOverBoardCapMessage(name));
+        const free = await freeBytes(board.dir).catch(() => Number.POSITIVE_INFINITY);
+        if (free < bytes + MEDIA_FREE_SPACE_MARGIN) throw new ApiError('invalid', noSpaceMessage(name));
+        await stagingOf(board.dir);
+        const file = await mediaUploadPath(board.dir, id);
         // A new file only: `wx` refuses one that is there (and a link there), O_NOFOLLOW refuses a link on the way in.
         const handle = await open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
+        upload.file = file;
         try {
           await handle.truncate(bytes);
         } finally {
