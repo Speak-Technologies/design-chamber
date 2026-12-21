@@ -132,7 +132,7 @@ The numbers come from Design Chamber's own service (`src/service/data/engine.ts`
   past row 500 is refused with "A number shows its first 500 rows."
 - **Exact sums.** Sums and averages add with a compensated sum, so 100,000 amounts in cents come out at the true total,
   and the value beside "Exactly" in a trace has at most 15 significant digits: 0.1 + 0.2 reads 0.3, never
-  0.30000000000000004.
+  0.30000000000000004. A whole number up to 9,007,199,254,740,991 is shown with all its digits.
 - **Formulas that use each other.** A formula may use another by name, and a formula used many times is worked out
   once. Written out in full, one measure may hold 2,000 parts; past that it says "These formulas use each other too
   many times: written out, this one holds more than 2,000 parts", before anything is worked out.

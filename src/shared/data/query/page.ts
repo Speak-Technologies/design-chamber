@@ -75,8 +75,11 @@ export const NO_DATA = 'No data yet.';
 export const TOO_MANY_POINTS = 'This chart has too many points to draw. Ask the agent to group it.';
 export const PART_GONE = "This part isn't on the page any more.";
 export const PART_FAILED = "This part can't be worked out.";
-/** A traced value as "Exactly" shows it: float noise from adding many decimals is gone (15 significant digits at most). */
-export const exactNumber = (value: number): number => (Number.isFinite(value) ? Number(value.toPrecision(15)) : value);
+/**
+ * A traced value as "Exactly" shows it: float noise from adding many decimals is gone (15 significant digits at most).
+ * A whole number Number holds exactly (a safe integer) is kept as it is, so a 16-digit id or total is never rounded.
+ */
+export const exactNumber = (value: number): number => (Number.isSafeInteger(value) || !Number.isFinite(value) ? value : Number(value.toPrecision(15)));
 
 export const couldNotLoad = (title: string, reason: string): string => `Couldn't load ${shownName(title)}: ${reason.endsWith('.') ? reason.slice(0, -1) : reason}.`;
 export const seriesNote = (shown: number, total: number): string => `Showing ${shown} of ${total.toLocaleString('en-US')} series. Ask the agent to group the rest.`;

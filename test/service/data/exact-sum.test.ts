@@ -66,6 +66,10 @@ test('exact sum: a traced value never has more than 15 significant digits', () =
   assert.equal(exactNumber(0.1 + 0.2), 0.3);
   assert.equal(exactNumber(-1234.560000000001), -1234.56);
   assert.equal(exactNumber(42), 42);
+  // A whole number Number holds exactly is shown as it is, even past 15 digits (QA WP-D1g round 2).
+  assert.equal(exactNumber(1234567890123456), 1234567890123456);
+  assert.equal(exactNumber(Number.MAX_SAFE_INTEGER), 9007199254740991);
+  assert.equal(exactNumber(-1234567890123456), -1234567890123456);
   assert.equal(exactNumber(1 / 3), 0.333333333333333);
   assert.equal(exactNumber(Number.POSITIVE_INFINITY), Number.POSITIVE_INFINITY);
   for (const value of [3777922.0100000035, 1 / 7, 123456789.123456789, 9.87654321e-7]) {
