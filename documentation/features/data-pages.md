@@ -342,8 +342,10 @@ The service writes a data page out five ways, each through the export job engine
   `<slug>/`: `artifact.json`, `data.json`, `sources/`, `saved/`, `assets/`, and from `system/` only the copy's
   stylesheets, fonts, logos and icons. Never `.chamber/` (the service's state: `live.json`, held rows, the check's
   pictures), `incoming/`, `.versions/`, `references/`, `handoff/`, a link or a Mac metadata file; on a disk that folds
-  case, a differently cased `.Chamber` is still left out. AD-D19's `rows/` (live rows) has nothing to copy until live
-  sources ship (Phase 5); the ZIP adds it then. The answer has no notes field, so the menu shows "This file contains your data."
+  case, a differently cased `.Chamber` is still left out. A file that goes while the ZIP is made is left out too. A file
+  or folder that is there but can't be read (permissions, another program's lock) fails the export with a sentence that
+  names it ("sources/orders.csv can't be read, so the ZIP wasn't saved. ..."), and nothing is saved. AD-D19's `rows/`
+  (live rows) has nothing to copy until live sources ship (Phase 5); the ZIP adds it then. The answer has no notes field, so the menu shows "This file contains your data."
   itself.
 - **The palette.** `GET /data/:slug` carries `systemTokensCss`, the text of the page's `system/tokens.css` (a plain
   file of at most 256 KB of UTF-8 with no NUL, never through a link, never a path), for the window's chart palette;
@@ -363,6 +365,12 @@ The service writes a data page out five ways, each through the export job engine
 - **A page that can't be drawn.** While `data.json` can't be read (half written, too big, a link), every row but
   Export ZIP is off and the menu's top line says so. The service refuses those exports too, so an empty file is never
   saved. A page with no `data.json` yet is the same, and the top line reads "The agent hasn't laid out this page yet."
+  When the file itself can't be opened, the ZIP is refused as well, with the file's name.
+- **A page with nothing laid out.** A new page, or one with sources and no visible part (a filter doesn't count), has
+  nothing to draw: the snapshot, picture and PDF rows are off, the story's too, and the top line reads "Nothing is laid
+  out on this page yet, so there is no snapshot, picture or PDF to save." The service refuses them with the same
+  sentence, when the export is asked for and again when it runs. Download CSV stays on for each source, and so does
+  Export ZIP.
 - **The sentence.** The menu's last line is "This file contains your data.", kept in view while the rows scroll.
 - **What happens next.** Every kind but the ZIP is a job with the same notice a design's pictures have: progress and
   Cancel, then the saved file with Show in folder, or what went wrong with Export again. A cancelled export leaves no

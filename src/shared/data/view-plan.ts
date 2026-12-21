@@ -476,6 +476,12 @@ const layoutSlots = (layout: unknown, parts: ReadonlyMap<string, DefPart>): Slot
 /** The locale the data window plans with: the host's when it names one, else en-US. The check uses the same rule. */
 export const dataWindowLocale = (hostLocale: unknown): string => (typeof hostLocale === 'string' && hostLocale !== '' ? hostLocale : 'en-US');
 
+/** Why a page can't be saved as a snapshot, picture or PDF while its dashboard is empty (the service's refusal and the Export menu's top line). */
+export const NOTHING_LAID_OUT_SENTENCE = 'Nothing is laid out on this page yet, so there is no snapshot, picture or PDF to save.';
+
+/** Whether the page's dashboard has nothing on it: `planDataView`'s own `empty`, so no visible part other than a filter. */
+export const dashboardIsEmpty = (definition: unknown): boolean => planDataView({ slug: '', title: '', definition, results: null, width: DATA_CHECK_FULL_WIDTH, view: { kind: 'dashboard' } }).empty !== null;
+
 export const planDataView = (input: PlanDataViewInput): ViewPlan => {
   const width = clampWidth(input.width);
   const columns: 1 | 2 | 4 = width >= DATA_VIEW_WIDE_MIN ? 4 : width >= DATA_VIEW_MEDIUM_MIN ? 2 : 1;

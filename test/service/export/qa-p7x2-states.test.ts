@@ -8,17 +8,21 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
-import type { ExportJobResponse, ExportJobView } from '../../../src/shared/api.ts';
+import type { ExportJobBody, ExportJobResponse, ExportJobView } from '../../../src/shared/api.ts';
 import type { CheckFindingData } from '../../../src/shared/types.ts';
 import { createArtifactRegistry } from '../../../src/service/artifacts/registry.ts';
 import { configureArtifactRegistry } from '../../../src/service/artifacts/store.ts';
 import type { InspectPage, renderArtboards } from '../../../src/service/check/render.ts';
 import { createDataAdapter } from '../../../src/service/data/adapter.ts';
+import { createDataExportKinds, setDataExportSource } from '../../../src/service/data/export-kinds.ts';
+import type { DataExportSource } from '../../../src/service/data/export-view.ts';
+import { readPage } from '../../../src/service/data/page.ts';
 import { ensureExportJobs, type ExportEngineOverrides } from '../../../src/service/export/engine.ts';
 import { createRouter, createServiceServer, listenLoopback } from '../../../src/service/http.ts';
 import { registerDataRoutes } from '../../../src/service/routes/data.ts';
 import { registerExportJobRoutes } from '../../../src/service/routes/export-jobs.ts';
 import { registerExportRoutes } from '../../../src/service/routes/export.ts';
+import { NOTHING_LAID_OUT_SENTENCE } from '../../../src/shared/data/view-plan.ts';
 import { DATA_JSON_MAX_BYTES } from '../../../src/shared/limits.ts';
 import { pageProblemsOf } from '../../../src/ui/model/data-view-model.ts';
 import { createFakeContext } from '../../helpers/fake-context.ts';
@@ -222,7 +226,12 @@ for (const [name, act] of BREAKS) {
     }
     assert.deepEqual(await outFiles(r.out), []);
     const zip = await r.call('POST', `/designs/${SLUG}/export`, { format: 'zip' });
-    assert.equal(zip.status, 200, zip.text);
+    // The ZIP copies the files whatever data.json says, but never without one that is there and can't be read.
+    if (name === 'not readable') {
+      assert.equal(zip.status, 409, zip.text);
+      assert.match(zip.text, /data\.json can't be read, so the ZIP wasn't saved/);
+      assert.deepEqual(await outFiles(r.out), []);
+    } else assert.equal(zip.status, 200, zip.text);
     await chmod(file(r), 0o644).catch(() => undefined);
     // Fixed: the same page exports again, in every kind.
     await rm(file(r), { recursive: true, force: true });
@@ -297,30 +306,36 @@ test('QA r2: data.json rewritten in place all the time: every saved CSV and snap
   }
 });
 
-for (const name of ['data.json', 'sources/orders.csv']) {
+for (const name of ['data.json', 'sources/orders.csv', 'sources']) {
   test(`QA r2: a ZIP of a page whose ${name} can't be read is never saved as if it held the whole page`, { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async (t) => {
     const r = await rig(t);
     const target = path.join(r.dir, ...name.split('/'));
     await chmod(target, 0o000);
-    t.after(() => chmod(target, 0o644));
-    const zip = await r.call('POST', `/designs/${SLUG}/export`, { format: 'zip' });
+    // Readable again before the test ends: the rig's own cleanup (which runs first) removes the folder.
+    const zip = await r.call('POST', `/designs/${SLUG}/export`, { format: 'zip' }).finally(() => chmod(target, name === 'sources' ? 0o755 : 0o644));
     const saved = await outFiles(r.out);
     if (zip.status === 200) {
       const bytes = await readFile(path.join(r.out, saved[0] ?? ''));
       assert.ok(bytes.includes(name) || zip.text.includes(name), `the ZIP was saved without ${name} and the answer does not say so: ${zip.text}`);
-    } else assert.deepEqual(saved, [], 'a refused ZIP leaves nothing');
+    } else {
+      assert.equal(zip.status, 409, zip.text);
+      assert.ok(zip.text.includes(`${name} can't be read`), `the refusal names what can't be read: ${zip.text}`);
+      assert.deepEqual(saved, [], 'a refused ZIP leaves nothing');
+    }
   });
 }
 
 for (const [name, parts, datasets] of [
   ['a new page (no sources, no parts, as the service creates it)', [], []],
   ['a page with a source and no parts yet', [], undefined],
+  ['a page whose only part is hidden', [{ id: 'intro', kind: 'text', text: 'Notes', hidden: true }], undefined],
 ] as const) {
   test(`QA r2: ${name} is never saved as a snapshot, picture or PDF of nothing`, async (t) => {
     const r = await rig(t, { definition: definition({ parts, ...(datasets === undefined ? {} : { datasets, formulas: [] }) }) });
     const saved: string[] = [];
     for (const body of EVERY_KIND.slice(0, 3)) {
       const started = await r.call('POST', '/export-jobs', body);
+      assert.ok(started.text.includes(NOTHING_LAID_OUT_SENTENCE), started.text);
       if (started.status === 200 && (await r.finished((started.json as ExportJobResponse).job.id)).state === 'done') saved.push(body.kind);
     }
     assert.deepEqual(saved, [], `saved as done with nothing on them: ${(await outFiles(r.out)).join(', ')}`);
@@ -328,3 +343,30 @@ for (const [name, parts, datasets] of [
     if (datasets === undefined) assert.equal((await r.run(EVERY_KIND[3])).state, 'done');
   });
 }
+
+test('a page emptied while its export waits is refused when the job runs, before the export folder is opened', async (t) => {
+  const tmp = await useTmpRoot(t, 'dc-data-export-');
+  const ctx = createFakeContext({ root: tmp.root });
+  t.after(() => ctx.dispose());
+  const dir = await tmp.writeDesign(SLUG, { 'artifact.json': ARTIFACT, 'data.json': definition() });
+  const never = (what: string) => (): never => {
+    throw new Error(`${what} must not be reached`);
+  };
+  const source: DataExportSource = { locate: async (slug) => ({ slug, dir }), read: readPage, input: never('the rows'), engine: never('the engine'), viewFile: () => null };
+  setDataExportSource(ctx, source);
+  // Safe: only what `prepare` and the start of `run` read is given; anything else throws.
+  const deps = { ctx, browserPath: () => '/usr/bin/fake-chrome', openDelivery: never('the export folder') } as unknown as Parameters<typeof createDataExportKinds>[0];
+  const kinds = createDataExportKinds(deps);
+  const bodies: ExportJobBody[] = [
+    { kind: 'data-html', slug: SLUG },
+    { kind: 'data-png', slug: SLUG, options: { view: 'dashboard', width: 1280, scale: 2, filters: {} } },
+    { kind: 'data-pdf', slug: SLUG, options: { view: 'dashboard', filters: {} } },
+  ];
+  for (const body of bodies) {
+    await writeFile(path.join(dir, 'data.json'), good);
+    // Safe: the three kinds above are data export kinds.
+    const job = await kinds[body.kind as keyof typeof kinds].prepare(body);
+    await writeFile(path.join(dir, 'data.json'), JSON.stringify(definition({ parts: [] })));
+    await assert.rejects(job.run({ id: 'job', slug: SLUG, signal: new AbortController().signal, deadlineAt: Infinity, progress: () => undefined }), { message: NOTHING_LAID_OUT_SENTENCE }, body.kind);
+  }
+});

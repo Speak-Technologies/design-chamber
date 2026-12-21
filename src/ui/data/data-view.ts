@@ -33,7 +33,7 @@ import { paletteCssVars } from '../../shared/data/scene/palette.ts';
 import type { SceneMark } from '../../shared/data/scene/types.ts';
 import type { TraceRef } from '../../shared/data/types.ts';
 import { dataViewCssVars } from '../../shared/data/view-css.ts';
-import { dataWindowLocale, planDataView, planFingerprint, type PlannedPart, type ViewPlan } from '../../shared/data/view-plan.ts';
+import { dashboardIsEmpty, dataWindowLocale, planDataView, planFingerprint, type PlannedPart, type ViewPlan } from '../../shared/data/view-plan.ts';
 import { DATA_ID_PATTERN, DATA_SHOW_ROWS_MAX } from '../../shared/limits.ts';
 import { createScope, errorText, h } from '../components/dom.ts';
 import { mountUndoNotice } from '../components/folder-actions.ts';
@@ -1095,6 +1095,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     busy: isBusy(slug) || zipping,
     broken: broken !== null,
     missing: page?.warnings.find((warning) => warning.code === 'data-missing')?.message ?? null,
+    empty: page !== null && dashboardIsEmpty(page.definition),
     story: page !== null && storyStepsOf(page.definition).length > 0,
     datasets: (page?.datasets ?? []).map((dataset) => ({ id: dataset.id, title: dataset.title })),
   });

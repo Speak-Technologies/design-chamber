@@ -10,6 +10,7 @@
 //   keys      the keyboard path: Enter opens the menu, arrows and Enter pick, focus returns to the button
 //   broken    data.json half written, page and rail: every row off but the ZIP, with the reason, and on again once fixed
 //   missing   no data.json yet: every row off but the ZIP, with the service's sentence
+//   empty     a new page (no sources) and one with a source and no parts, page and rail: no snapshot, picture or PDF, CSV and ZIP stay on
 //   long      320 and 480: a long dataset name wraps in its CSV row and the menu stays inside the window
 //   bar       1239, 1240 and 1280 with Read aloud showing: the bar is one line, and Export has its word from 1240
 // DATA_EXPORT=<part> runs one part (development only).
@@ -21,6 +22,7 @@ const PHONE_REASON = 'Exports save a file on the computer that runs OpenChamber.
 const NO_BROWSER = 'Needs Chrome, Edge or Chromium. Choose one in Settings, Browser for thumbnails.';
 const BROKEN_LINE = 'This page can’t be drawn right now, so only the ZIP can be saved.';
 const NOT_LAID_OUT = "The agent hasn't laid out this page yet.";
+const NOTHING_LAID_OUT = 'Nothing is laid out on this page yet, so there is no snapshot, picture or PDF to save.';
 const LONG_TITLE = 'Orders from every shop, warehouse and marketplace since trading began orders_export_2026_final_copy_for_the_board_meeting';
 // Headless Chrome has no voice, and the Read aloud button makes the bar at its widest.
 const FAKE_VOICE = `const w = doc.defaultView; const synth = { getVoices: () => [{ name: 'Fake voice' }], addEventListener() {}, removeEventListener() {}, speak() {}, cancel() {}, pause() {}, resume() {} };
@@ -322,6 +324,34 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await p.shot(`${tag}-01-menu`);
     await closeMenu(p);
     await p.close();
+  }
+
+  // ------------------------------------------------------------ nothing on the page: the fixtures as they are, no injected warning
+  if (part('empty')) {
+    for (const [surface, width, theme] of [['page', 1400, 'dark'], ['page', 1400, 'light'], ['panel', 320, 'dark'], ['panel', 480, 'light']]) {
+      const rail = surface === 'panel';
+      for (const [slug, wanted] of [['quarterly-review', 'Export ZIP'], ['churn-analysis', 'Download CSV|Export ZIP']]) {
+        const tag = `${rail ? 'rail' : 'page'}-${width}-${theme}-data-export-empty-${slug}`;
+        console.log(tag);
+        const p = await open({ surface, width, theme, label: tag });
+        await openData(p, slug);
+        await openMenu(p, rail);
+        const list = (await rows(p)).filter((r) => /CSV|Snapshot|PNG|PDF|ZIP/.test(r.label));
+        console.log(`  rows: ${list.map((r) => `${r.label}${r.off ? ' (off)' : ''}`).join(' | ')}`);
+        check(list.filter((r) => !r.off).map((r) => r.label).join('|') === wanted, `${tag}: only ${wanted.replace('|', ' and ')} can be started`);
+        check(list.filter((r) => r.off).map((r) => r.label).join('|') === 'Snapshot (one HTML file)|Picture (PNG)|PDF', `${tag}: the snapshot, picture and PDF are off`);
+        check((await lead(p)) === NOTHING_LAID_OUT, `${tag}: and the menu says why (${await lead(p)})`);
+        const box = await p.guest('const m = doc.querySelector(".dc-popup"); const r = m.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, wide: win.innerWidth, inner: win.innerHeight, sideways: m.scrollWidth - m.clientWidth }');
+        check(box.left >= 0 && box.right <= box.wide && box.top >= 0 && box.bottom <= box.inner && box.sideways <= 1, `${tag}: the menu stays inside the window`);
+        await p.shot(`${tag}-01-menu`);
+        if (slug === 'churn-analysis') {
+          await p.click('.dc-popup [role=menuitem]', { text: 'Download CSV' });
+          await p.waitFor('return /Export saved/.test(doc.querySelector(".dc-data-export-notices")?.textContent ?? "")', 'the CSV of a page with no parts', 10000);
+          check((await kinds(p)).join() === 'data-csv', `${tag}: the CSV of its source is saved`);
+        } else await closeMenu(p);
+        await p.close();
+      }
+    }
   }
 
   // ------------------------------------------------------------ a long dataset name on the rail

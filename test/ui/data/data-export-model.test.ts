@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { DATA_EXPORT_KINDS } from '../../../src/shared/api.ts';
+import { NOTHING_LAID_OUT_SENTENCE } from '../../../src/shared/data/view-plan.ts';
 import { NO_BROWSER_REASON } from '../../../src/ui/model/export-sheet-model.ts';
 import {
   DATA_EXPORT_BROKEN_LINE,
@@ -21,7 +22,7 @@ import {
 } from '../../../src/ui/model/data-export-model.ts';
 import { dataViewerMenuEntries, withoutComputerOnly } from '../../../src/ui/model/viewer-menu.ts';
 
-const input = (more: Partial<DataExportInput> = {}): DataExportInput => ({ phone: false, browser: true, busy: false, broken: false, missing: null, story: false, datasets: [{ id: 'orders', title: 'Orders' }], ...more });
+const input = (more: Partial<DataExportInput> = {}): DataExportInput => ({ phone: false, browser: true, busy: false, broken: false, missing: null, empty: false, story: false, datasets: [{ id: 'orders', title: 'Orders' }], ...more });
 const rows = (more: Partial<DataExportInput> = {}) => dataExportEntries(input(more)).filter((entry): entry is Extract<ReturnType<typeof dataExportEntries>[number], { id: string }> => 'id' in entry);
 const ids = (more: Partial<DataExportInput> = {}): string[] => rows(more).map((entry) => entry.id);
 
@@ -93,6 +94,26 @@ describe('what is off, and why', () => {
     assert.deepEqual(on.map((entry) => entry.id), ['data-zip']);
     assert.equal(dataExportNotes(input({ missing })).lead, missing);
     assert.equal(dataExportNotes(input({ missing, busy: true })).lead, DATA_EXPORT_BUSY_LINE);
+  });
+
+  test('a page with nothing on it turns off the snapshot, the pictures and the PDFs, and keeps the CSV and the ZIP', () => {
+    const on = (more: Partial<DataExportInput>): string[] => rows({ empty: true, ...more }).filter((entry) => !('disabled' in entry && entry.disabled === true)).map((entry) => entry.id);
+    // A source and no parts (a story on such a page has nothing to draw either); with and without a browser.
+    for (const browser of [true, false, null]) assert.deepEqual(on({ story: true, browser }), ['data-csv:orders', 'data-zip'], `browser ${browser}`);
+    // A new page has no source: only its folder can be saved.
+    assert.deepEqual(on({ datasets: [] }), ['data-zip']);
+    assert.deepEqual(on({ busy: true }), []);
+    assert.deepEqual(on({ broken: true }), ['data-zip']);
+    // One reason, at the top: no off row says a browser is what is missing.
+    assert.equal(rows({ empty: true, browser: false }).some((entry) => 'reason' in entry && entry.reason !== undefined), false);
+  });
+
+  test('the top line of a page with nothing on it is the service’s own sentence, after a running export, a broken and a missing data.json', () => {
+    assert.equal(dataExportNotes(input({ empty: true })).lead, NOTHING_LAID_OUT_SENTENCE);
+    assert.equal(dataExportNotes(input({ empty: true })).foot, DATA_EXPORT_SENTENCE);
+    assert.equal(dataExportNotes(input({ empty: true, missing: 'Not yet.' })).lead, 'Not yet.');
+    assert.equal(dataExportNotes(input({ empty: true, broken: true })).lead, DATA_EXPORT_BROKEN_LINE);
+    assert.equal(dataExportNotes(input({ empty: true, busy: true })).lead, DATA_EXPORT_BUSY_LINE);
   });
 
   test('a phone gets one off row with the computer sentence, never a way to start one', () => {

@@ -89,13 +89,18 @@ export const EMPTY_TREE_HASH = sha256('');
 /**
  * Every tracked file under the design folder, `/`-separated and sorted.
  * Symlinks are skipped: their target may live outside the design and a snapshot must not
- * capture (or restore) escapes.
+ * capture (or restore) escapes. A folder that can't be listed gives no files; `unreadable` hears of it (its rel, '' for
+ * the design folder) unless it is simply gone.
  */
-export const listTracked = async (designDir: string, tracked: (rel: string) => boolean = (rel) => isTracked(rel)): Promise<string[]> => {
+export const listTracked = async (designDir: string, tracked: (rel: string) => boolean = (rel) => isTracked(rel), unreadable?: (relDir: string) => void): Promise<string[]> => {
   const out: string[] = [];
   const walk = async (relDir: string): Promise<void> => {
     const fsDir = relDir === '' ? designDir : path.join(designDir, ...relDir.split('/'));
-    const entries = await readdir(fsDir, { withFileTypes: true }).catch(() => []);
+    const entries = await readdir(fsDir, { withFileTypes: true }).catch((error: unknown) => {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') unreadable?.(relDir);
+      return [];
+    });
     for (const entry of entries) {
       const rel = relDir === '' ? entry.name : `${relDir}/${entry.name}`;
       if (!tracked(rel)) continue;

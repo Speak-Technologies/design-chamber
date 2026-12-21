@@ -6,6 +6,7 @@
 // Pure: no DOM.
 
 import type { ExportJobBody } from '../../shared/api.ts';
+import { NOTHING_LAID_OUT_SENTENCE } from '../../shared/data/view-plan.ts';
 import type { MenuEntry, MenuNotes } from '../components/kit.ts';
 import { NO_BROWSER_REASON } from './export-sheet-model.ts';
 
@@ -35,6 +36,8 @@ export type DataExportInput = {
   broken: boolean;
   /** There is no data.json yet: the sentence the service refuses an export with, else null. The folder can still be zipped. */
   missing: string | null;
+  /** Nothing shows on the page (`dashboardIsEmpty`): there is no snapshot, picture or PDF to make, but a source's rows and the folder are real. */
+  empty: boolean;
   /** The page has a story with at least one step. */
   story: boolean;
   datasets: readonly { id: string; title: string }[];
@@ -84,11 +87,12 @@ export const dataExportBody = (choice: DataExportChoice, slug: string): ExportJo
   }
 };
 
-/** The rows. A phone gets one off row. A running export turns every row off; a page that can't be drawn, or has no data.json yet, every row but the ZIP (the menu's top line says why). */
+/** The rows. A phone gets one off row. A running export turns every row off; a page that can't be drawn, or has no data.json yet, every row but the ZIP; a page with nothing on it, the snapshot, the pictures and the PDFs (the menu's top line says why). */
 export const dataExportEntries = (input: DataExportInput): MenuEntry[] => {
   if (input.phone) return [{ id: DATA_EXPORT_OFF_ID, label: 'Export', disabled: true, reason: DATA_EXPORT_PHONE_REASON }];
   const off = (choice: DataExportChoice, needsBrowser: boolean): { disabled?: true; reason?: string } => {
     if (input.busy || ((input.broken || input.missing !== null) && choice.kind !== 'zip')) return { disabled: true };
+    if (input.empty && choice.kind !== 'csv' && choice.kind !== 'zip') return { disabled: true };
     return needsBrowser && input.browser === false ? { disabled: true, reason: NO_BROWSER_REASON } : {};
   };
   const row = (choice: DataExportChoice, label: string, needsBrowser: boolean, hint?: string): MenuEntry => ({ id: dataExportId(choice), label, ...(hint ? { hint } : {}), ...off(choice, needsBrowser) });
@@ -108,6 +112,6 @@ export const dataExportEntries = (input: DataExportInput): MenuEntry[] => {
 /** The menu's own lines: the data sentence at the foot (wherever something can be exported), and at the top why rows are off. */
 export const dataExportNotes = (input: DataExportInput): MenuNotes => {
   if (input.phone) return {};
-  const lead = input.busy ? DATA_EXPORT_BUSY_LINE : input.broken ? DATA_EXPORT_BROKEN_LINE : input.missing;
+  const lead = input.busy ? DATA_EXPORT_BUSY_LINE : input.broken ? DATA_EXPORT_BROKEN_LINE : (input.missing ?? (input.empty ? NOTHING_LAID_OUT_SENTENCE : null));
   return { foot: DATA_EXPORT_SENTENCE, ...(lead !== null ? { lead } : {}) };
 };
