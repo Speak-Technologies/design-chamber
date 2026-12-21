@@ -562,9 +562,9 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await checkSoon(async () => (await said(p)).includes('table you were editing'), `${tag}: the notice names the table in a sentence`);
       check(!(await fieldOpen(p)) && (await active(p)) === null, `${tag}: the cell field closed with its table`);
       await p.shot(`${tag}-01-notice`);
-      const put = await p.guest('const b = [...doc.querySelectorAll(".dc-wb-notice button")].find((n) => n.textContent.trim() === "Put it back"); if (b) b.click(); return !!b');
-      check(put, `${tag}: the notice offers Put it back`);
-      await checkSoon(async () => cellOf(await viewItem(p, 'tb_q3'), 2, 0) === 'Typed while the agent worked', `${tag}: Put it back returns the table with the typed words`);
+      const put = await p.guest('const b = [...doc.querySelectorAll(".dc-wb-notice button")].find((n) => n.textContent.trim() === "Put back"); if (b) b.click(); return !!b');
+      check(put, `${tag}: the notice offers Put back`);
+      await checkSoon(async () => cellOf(await viewItem(p, 'tb_q3'), 2, 0) === 'Typed while the agent worked', `${tag}: Put back returns the table with the typed words`);
       await p.close();
     }
 
