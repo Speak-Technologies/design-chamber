@@ -7,10 +7,10 @@ import type { TraceRef } from '../types.ts';
 import { cleanFormat, shiftGroup, type Box, type PartLayout } from './charts.ts';
 import { formatValue, type FormatOptions } from './format.ts';
 import { seriesSlot } from './palette.ts';
-import { asText, FONT, LEGEND_LINE_H, layoutLegend, messageGroup, paint, textLine } from './prims.ts';
+import { asText, ASCENT, FONT, LEGEND, LEGEND_LINE_H, messageGroup, paint, textLine, type LegendEntry } from './prims.ts';
 import { clampValue } from './ticks.ts';
-import { cleanText } from './text-width.ts';
-import type { DonutInput, PathCommand, SceneMark, ScenePrim, SceneSlot } from './types.ts';
+import { cleanText, textWidth } from './text-width.ts';
+import type { DonutInput, PathCommand, SceneGroup, SceneMark, ScenePrim, SceneSlot } from './types.ts';
 
 const TAU = Math.PI * 2;
 
@@ -36,6 +36,90 @@ const grouped = (n: number, locale: string): string => {
   } catch {
     return String(n);
   }
+};
+
+/**
+ * The donut's legend in `maxRows` rows of `LEGEND_LINE_H` (never more than fit). With `column` each entry has its own
+ * row (the legend beside the ring); otherwise entries flow left to right and wrap at `width`. When entries are left
+ * over, the list is clipped to the rows that fit minus one and "+N more" takes the last row on its own, so it never
+ * sits on an entry. `lines` is the rows every entry would have needed, for the check's crowded-legend estimate.
+ */
+const donutLegend = (entries: readonly LegendEntry[], x: number, y: number, width: number, maxRows: number, column: boolean): { group: SceneGroup; height: number; lines: number } => {
+  const size = FONT.legend;
+  const lineH = LEGEND_LINE_H;
+  const room = Math.max(0, width);
+  const rowsMax = Math.max(0, Math.floor(Number.isFinite(maxRows) ? maxRows : 0));
+  const natural = entries.map((e) => LEGEND.swatch + LEGEND.gap + Math.min(LEGEND.labelMax, textWidth(e.label, size)));
+  const rows: number[][] = [];
+  let used = 0;
+  natural.forEach((w, i) => {
+    if (rows.length === 0 || column || (used > 0 && used + w > room)) {
+      rows.push([]);
+      used = 0;
+    }
+    rows[rows.length - 1]?.push(i);
+    used += w + LEGEND.between;
+  });
+  const children: SceneGroup['children'] = [];
+  const empty = { group: { t: 'group', k: 'legend', children } satisfies SceneGroup, height: 0, lines: rows.length };
+  if (rowsMax === 0 || room < LEGEND.swatch + LEGEND.gap + 8) return empty;
+
+  const baseline = (top: number): number => top + (lineH - size) / 2 + size * ASCENT + 1;
+  const draw = (row: number[], top: number, endAt: number): number => {
+    let cx = 0;
+    let count = 0;
+    for (const i of row) {
+      const entry = entries[i];
+      if (entry === undefined) continue;
+      const labelRoom = Math.max(0, Math.min(LEGEND.labelMax, endAt - cx - LEGEND.swatch - LEGEND.gap));
+      if (labelRoom <= 0 && count > 0) break;
+      const sx = x + cx;
+      if (entry.line === true) children.push({ t: 'line', x1: sx, y1: top + lineH / 2, x2: sx + LEGEND.swatch, y2: top + lineH / 2, stroke: paint(entry.slot), width: 2 });
+      else children.push({ t: 'rect', x: sx, y: top + (lineH - LEGEND.swatch) / 2, w: LEGEND.swatch, h: LEGEND.swatch, rx: 2, fill: paint(entry.slot) });
+      const label = textLine(entry.label, sx + LEGEND.swatch + LEGEND.gap, baseline(top), labelRoom, { size, slot: 'text' });
+      children.push(asText(label));
+      // The next entry starts after what was really drawn (a cut label is shorter than its natural width).
+      cx += LEGEND.swatch + LEGEND.gap + label.w + LEGEND.between;
+      count += 1;
+    }
+    return count;
+  };
+  const more = (left: number, top: number, at: number): void => {
+    const text = `+${left} more`;
+    const start = Math.min(at, Math.max(0, room - textWidth(text, size)));
+    children.push(asText(textLine(text, x + start, baseline(top), Math.max(0, room - start), { size, slot: 'muted' })));
+  };
+
+  let height = 0;
+  if (rows.length <= rowsMax) {
+    rows.forEach((row, r) => draw(row, y + r * lineH, room));
+    height = rows.length * lineH;
+  } else if (rowsMax >= 2) {
+    // The last row is "+N more" on its own.
+    let drawn = 0;
+    rows.slice(0, rowsMax - 1).forEach((row, r) => {
+      drawn += draw(row, y + r * lineH, room);
+    });
+    more(entries.length - drawn, y + (rowsMax - 1) * lineH, 0);
+    height = rowsMax * lineH;
+  } else {
+    // One row: the entries that fit, then "+N more" after them on the same row.
+    const first = rows[0] ?? [];
+    const fits: number[] = [];
+    let cx = 0;
+    for (const i of first) {
+      const w = natural[i] ?? 0;
+      const after = entries.length - fits.length - 1;
+      const reserve = after > 0 ? textWidth(`+${after} more`, size) + LEGEND.between : 0;
+      if (cx + w + reserve > room) break;
+      fits.push(i);
+      cx += w + LEGEND.between;
+    }
+    const drawn = draw(fits, y, room);
+    more(entries.length - drawn, y, cx);
+    height = lineH;
+  }
+  return { group: { t: 'group', k: 'legend', children }, height, lines: rows.length };
 };
 
 export function layoutDonut(input: DonutInput, box: Box, o: FormatOptions): PartLayout {
@@ -74,9 +158,9 @@ export function layoutDonut(input: DonutInput, box: Box, o: FormatOptions): Part
   const entries = slices.map((s) => ({ label: `${s.label} ${shareText(s.value)}`, slot: s.slot }));
   const side = box.w >= box.h * 1.6 + 120;
   const legendW = side ? Math.min(220, box.w - box.h - 12) : box.w;
-  // A side legend fits the box's height; one below leaves the ring at least 28 px.
-  const legendLines = side ? Math.floor(box.h / LEGEND_LINE_H) : Math.floor((box.h - 8 - 28) / LEGEND_LINE_H);
-  const legendProbe = layoutLegend(entries, 0, 0, legendW, legendLines);
+  // A side legend fits the box's height (a column, one entry a row); one below flows in up to three rows and leaves the ring at least 28 px.
+  const legendLines = side ? Math.floor(box.h / LEGEND_LINE_H) : Math.min(LEGEND.linesMax, Math.floor((box.h - 8 - 28) / LEGEND_LINE_H));
+  const legendProbe = donutLegend(entries, 0, 0, legendW, legendLines, side);
   const ringRoom = side ? { w: box.w - legendW - 12, h: box.h } : { w: box.w, h: box.h - (legendProbe.height > 0 ? legendProbe.height + 8 : 0) };
   const outer = Math.max(0, Math.min(ringRoom.w, ringRoom.h) / 2 - 2);
   if (outer < 12) {
@@ -113,7 +197,7 @@ export function layoutDonut(input: DonutInput, box: Box, o: FormatOptions): Part
     }
   }
 
-  const legend = side ? layoutLegend(entries, box.x + ringRoom.w + 12, box.y + Math.max(0, (box.h - legendProbe.height) / 2), legendW, legendLines) : layoutLegend(entries, box.x, box.y + ringRoom.h + 8, box.w, legendLines);
+  const legend = side ? donutLegend(entries, box.x + ringRoom.w + 12, box.y + Math.max(0, (box.h - legendProbe.height) / 2), legendW, legendLines, true) : donutLegend(entries, box.x, box.y + ringRoom.h + 8, box.w, legendLines, false);
   items.push(legend.group);
   return { items, marks, notes, description, state: 'ok', measures: { series: slices.length, legendLines: legend.lines } };
 }

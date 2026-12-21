@@ -55,6 +55,20 @@ export function layoutTable(input: TableInput, box: Box, o: FormatOptions): Part
     for (const row of texts) w = Math.max(w, textWidth(row[ci] ?? '', FONT.table));
     return Math.min(TABLE.colMax, Math.max(TABLE.colMin, Math.ceil(w) + TABLE.pad * 2));
   });
+  // Columns narrower than the card share the spare width, text columns twice as much as number columns (per px of their
+  // own width), so the table fills the card. Whole pixels, and the last column takes the rounding so the table ends exactly at the card's edge. A wider table is left alone.
+  const natural = widths.reduce((sum, w) => sum + w, 0);
+  const spare = box.w - natural;
+  if (spare >= 1) {
+    const weights = widths.map((w, ci) => w * (columns[ci]?.numeric === true ? 1 : 2));
+    const weightSum = weights.reduce((sum, w) => sum + w, 0);
+    let given = 0;
+    widths.forEach((w, ci) => {
+      const extra = ci === widths.length - 1 ? spare - given : Math.floor((spare * (weights[ci] ?? 0)) / weightSum);
+      widths[ci] = w + extra;
+      given += extra;
+    });
+  }
   const lefts: number[] = [];
   let x = 0;
   for (const w of widths) {

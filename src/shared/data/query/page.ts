@@ -56,12 +56,20 @@ export type PageInput = {
 
 // ---- sentences ----
 
-/** "This number can't be worked out: <reason>." (AD-D6), the reason's first letter lowered unless it starts a name. */
-export const PART_ERROR = (reason: string): string => {
+/**
+ * "This number can't be worked out: <reason>." (AD-D6), the reason's first letter lowered unless it starts a name. The
+ * first words follow the part's kind: a table "can't be drawn", a chart or donut "can't be drawn", a number "can't be
+ * worked out" and any other part "can't be worked out" too.
+ */
+export const PART_ERROR = (reason: string, kind: string = 'number'): string => {
   const trimmed = reason.endsWith('.') ? reason.slice(0, -1) : reason;
   const lowered = /^[A-Z][a-z']/.test(trimmed) && !trimmed.startsWith('Design Chamber') ? `${trimmed.charAt(0).toLowerCase()}${trimmed.slice(1)}` : trimmed;
-  return `This number can't be worked out: ${lowered}.`;
+  const lead = kind === 'number' ? "This number can't be worked out" : kind === 'table' ? "This table can't be drawn" : kind === 'chart' ? "This chart can't be drawn" : "This part can't be worked out";
+  return `${lead}: ${lowered}.`;
 };
+
+/** The word `PART_ERROR` takes for a part kind: charts and donuts are "chart". */
+const sentenceKind = (kind: string): string => (kind === 'number' || kind === 'table' ? kind : kind === 'line' || kind === 'area' || kind === 'bar' || kind === 'scatter' || kind === 'combo' || kind === 'donut' ? 'chart' : 'part');
 export const NO_ROWS = 'No rows match these filters.';
 export const NO_DATA = 'No data yet.';
 export const TOO_MANY_POINTS = 'This chart has too many points to draw. Ask the agent to group it.';
@@ -97,7 +105,14 @@ const keyLabel = (key: GroupKey, type: string): string => {
   return String(key).slice(0, 120);
 };
 
-type Problem = { state: PartResult['state']; message: string };
+/** A number's compare: when its value can't be worked out the engine's reason goes with it, so the card can say why. */
+const compareOf = (at: { value: number | null; reason: string | null }, label: string, goodWhen: 'up' | 'down'): NonNullable<NumberResult['compare']> =>
+  at.value === null && at.reason !== null && at.reason !== '' ? { value: null, label, goodWhen, reason: cleanText(at.reason, DATA_SUMMARY_MAX) } : { value: at.value, label, goodWhen };
+
+type Problem = { state: PartResult['state']; message: string; /** Set when the message is a `PART_ERROR`: the run words it again by the part's kind. */ reason?: string };
+/** A part's own error: the reason is kept so the run can word it by the part's kind (`PART_ERROR`). */
+const failure = (reason: string): PartProblem => new PartProblem({ state: 'error', message: PART_ERROR(reason), reason });
+
 class PartProblem extends Error {
   readonly problem: Problem;
   constructor(problem: Problem) {
@@ -287,7 +302,7 @@ export class PageRun {
   /** A loaded dataset or the part's problem. */
   private loaded(ds: string): DataTable {
     const loaded = this.tables.get(ds);
-    if (loaded === undefined) throw new PartProblem({ state: 'error', message: PART_ERROR(`there's no dataset called "${shownName(ds)}"`) });
+    if (loaded === undefined) throw failure(`there's no dataset called "${shownName(ds)}"`);
     if (!loaded.ok) throw new PartProblem({ state: 'empty', message: couldNotLoad(this.defs.get(ds)?.title ?? ds, loaded.message) });
     return loaded.table;
   }
@@ -305,14 +320,14 @@ export class PageRun {
   }
 
   private measure(m: Measure | undefined, dataset: string | null, fallbackLabel: string): Measured {
-    if (m === undefined || m === null || typeof m !== 'object') throw new PartProblem({ state: 'error', message: PART_ERROR('the part has no measure') });
+    if (m === undefined || m === null || typeof m !== 'object') throw failure('the part has no measure');
     let source: string | Ast;
     let formula: Formula | null = null;
     let expr: string;
     let label: string;
     if ('formula' in m && typeof m.formula === 'string') {
       formula = this.formulaDefs.get(m.formula) ?? null;
-      if (formula === null) throw new PartProblem({ state: 'error', message: PART_ERROR(`there's no formula called "${shownName(m.formula)}"`) });
+      if (formula === null) throw failure(`there's no formula called "${shownName(m.formula)}"`);
       source = { t: 'ref', name: m.formula, qual: null, at: 0 };
       expr = formula.expr;
       label = cleanText(formula.label, DATA_LABEL_MAX) || fallbackLabel;
@@ -320,9 +335,9 @@ export class PageRun {
       source = m.expr;
       expr = m.expr;
       label = fallbackLabel;
-    } else throw new PartProblem({ state: 'error', message: PART_ERROR('the part has no measure') });
+    } else throw failure('the part has no measure');
     const bound = bindMeasure(source, this.scope(dataset));
-    if (!bound.ok) throw new PartProblem({ state: 'error', message: PART_ERROR(bound.error.message) });
+    if (!bound.ok) throw failure(bound.error.message);
     return { bound: bound.bound, label, formula, expr };
   }
 
@@ -361,7 +376,7 @@ export class PageRun {
   private keySpec(ds: string, x: XSpec | { column: string; bucket?: Bucket }): { spec: KeySpec; type: string; format: ValueFormat } {
     const table = this.loaded(ds);
     const col = findColumn({ id: ds, title: table.title, columns: table.columns }, x.column);
-    if (col < 0) throw new PartProblem({ state: 'error', message: PART_ERROR(`${shownName(table.title)} has no column called "${shownName(x.column)}"`) });
+    if (col < 0) throw failure(`${shownName(table.title)} has no column called "${shownName(x.column)}"`);
     const column = table.columns[col];
     const type = column?.type ?? 'text';
     const bucketed = x.bucket !== undefined && (type === 'date' || type === 'datetime');
@@ -429,7 +444,7 @@ export class PageRun {
       return { ...base, state: 'ok', message: null, asOf, stale, data: built.data, datasets: built.datasets };
     } catch (error) {
       if (error instanceof BudgetSpent) throw error;
-      if (error instanceof PartProblem) return { ...base, state: error.problem.state, message: error.problem.message, data: null, datasets: [] };
+      if (error instanceof PartProblem) return { ...base, state: error.problem.state, message: error.problem.reason === undefined ? error.problem.message : PART_ERROR(error.problem.reason, sentenceKind(part.kind)), data: null, datasets: [] };
       return { ...base, state: 'error', message: PART_FAILED, data: null, datasets: [] };
     }
   }
@@ -506,7 +521,7 @@ export class PageRun {
       summary: (await this.filled(part.summary, DATA_SUMMARY_MAX)) || null,
       value: mainValue.value,
       format: formatFor(value),
-      compare: part.compare === undefined || compared === null ? null : { value: valueAt(compared.values, compared.group).value, label: cleanText(part.compare.label, DATA_LABEL_MAX), goodWhen: part.compare.goodWhen === 'down' ? 'down' : 'up' },
+      compare: part.compare === undefined || compared === null ? null : compareOf(valueAt(compared.values, compared.group), cleanText(part.compare.label, DATA_LABEL_MAX), part.compare.goodWhen === 'down' ? 'down' : 'up'),
       target: targeted === null ? null : { value: valueAt(targeted.values, targeted.group).value },
       sparkline: sparkValues === null ? null : { values: sparkValues },
     };
@@ -535,7 +550,7 @@ export class PageRun {
     const ds = part.dataset;
     this.loaded(ds);
     const ys = Array.isArray(part.y) ? part.y : [];
-    if (ys.length === 0) throw new PartProblem({ state: 'error', message: PART_ERROR('the chart has no measure') });
+    if (ys.length === 0) throw failure('the chart has no measure');
     const measures = ys.map((y, n) => ({ y, measured: this.measure(y.measure, ds, cleanText(y.label, DATA_LABEL_MAX) || `Value ${n + 1}`) }));
     for (const one of measures) {
       if (typeof one.y.label === 'string' && one.y.label !== '') one.measured.label = cleanText(one.y.label, DATA_LABEL_MAX);
@@ -737,7 +752,7 @@ export class PageRun {
     const ds = part.dataset;
     const table = this.loaded(ds);
     const entries = Array.isArray(part.columns) ? part.columns : [];
-    if (entries.length === 0) throw new PartProblem({ state: 'error', message: PART_ERROR('the table has no columns') });
+    if (entries.length === 0) throw failure('the table has no columns');
     const scopeDs = { id: ds, title: table.title, columns: table.columns };
     type Col = { kind: 'column'; col: number; name: string; label?: string; format: ValueFormat; scale?: TableColumnInput['scale'] } | { kind: 'measure'; measured: Measured; name: string; label?: string; format: ValueFormat; scale?: TableColumnInput['scale'] };
     const used = new Set<string>();
@@ -758,7 +773,7 @@ export class PageRun {
         return { kind: 'measure', measured, name: unique(measured.label), ...(label === undefined ? {} : { label }), format: formatOf(measured.bound.unit, as ?? measured.formula?.format ?? null), ...(scale === undefined ? {} : { scale }) };
       }
       const col = findColumn(scopeDs, typeof entry.column === 'string' ? entry.column : '');
-      if (col < 0) throw new PartProblem({ state: 'error', message: PART_ERROR(`${shownName(table.title)} has no column called "${shownName(String(entry.column ?? ''))}"`) });
+      if (col < 0) throw failure(`${shownName(table.title)} has no column called "${shownName(String(entry.column ?? ''))}"`);
       const column = table.columns[col];
       const type = column?.type ?? 'text';
       const format: ValueFormat = { type, ...(column?.currency === undefined ? {} : { currency: column.currency }), ...(as === null ? {} : { as }), ...(type === 'datetime' && column?.noTimeZone === true ? { noTimeZone: true } : {}) };
@@ -767,7 +782,7 @@ export class PageRun {
     await this.needRows([ds]);
     const sel = await this.selectionOf(table);
     const sortBy = part.sort === undefined ? -1 : cols.findIndex((col) => col.name.toLowerCase() === part.sort?.by.toLowerCase() || (col.label ?? '').toLowerCase() === part.sort?.by.toLowerCase() || (col.kind === 'column' && table.columns[col.col]?.name.toLowerCase() === part.sort?.by.toLowerCase()));
-    if (part.sort !== undefined && sortBy < 0) throw new PartProblem({ state: 'error', message: PART_ERROR(`the table sorts by "${shownName(part.sort.by)}", which isn't one of its columns`) });
+    if (part.sort !== undefined && sortBy < 0) throw failure(`the table sorts by "${shownName(part.sort.by)}", which isn't one of its columns`);
     const dir = part.sort?.dir === 'desc' ? -1 : 1;
     const columnsOut: TableColumnInput[] = cols.map((col) => ({ name: col.name, ...(col.label === undefined ? {} : { label: col.label }), format: col.format, ...(col.scale === undefined ? {} : { scale: col.scale }) }));
     const editable = part.editable === true && this.defs.get(ds)?.source.kind === 'saved';

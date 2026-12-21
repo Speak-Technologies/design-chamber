@@ -123,8 +123,12 @@ export type NumberInput = InputBase & {
   kind: 'number';
   value: number | null;
   format: ValueFormat;
-  /** `value` is the value compared with (last week's revenue); the scene writes the change. */
-  compare?: { value: number | null; label: string; goodWhen: 'up' | 'down' } | null;
+  /**
+   * `value` is the value compared with (last week's revenue); the scene writes the change. `reason` says in words why
+   * `value` can't be worked out (the engine's own sentence); the scene draws it under a missing compare, because a
+   * hover or focus text does not reach a touch screen.
+   */
+  compare?: { value: number | null; label: string; goodWhen: 'up' | 'down'; reason?: string | null } | null;
   target?: { value: number | null; label?: string } | null;
   sparkline?: { values: (number | null)[] } | null;
 };
