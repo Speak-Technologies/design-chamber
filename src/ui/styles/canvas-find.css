@@ -34,6 +34,13 @@
   width: auto;
   max-height: calc(100% - var(--dc-s2) * 2);
 }
+/* Three wrappers that matter only on a short window (below). Everywhere else they draw nothing: their children lay out as if
+   they were the card's own. */
+.dc-find-side,
+.dc-find-top,
+.dc-find-found {
+  display: contents;
+}
 .dc-find-head {
   display: flex;
   align-items: center;
@@ -253,5 +260,141 @@
   from {
     opacity: 0;
     transform: translateY(-4px);
+  }
+}
+
+/* ---- Under a finger: the fields are as tall as the buttons beside them ---- */
+[data-dc-pointer='coarse'] .dc-find-input.oc-sdk-input,
+[data-dc-pointer='coarse'] .dc-find-scope.oc-sdk-input {
+  height: var(--dc-touch);
+}
+
+/* ---- What a Replace did: a strip over the foot of the wall ----
+   It lives in the stage's overlay, out of the layout, so a notice never moves the card (the view's own notices region above the
+   stage takes room, and it pushed Replace out from under the pointer after the first press). It has a surface of its own: the
+   wall and the results run behind it. */
+.dc-notices.dc-find-toast {
+  position: absolute;
+  right: var(--dc-s3);
+  bottom: var(--dc-s3);
+  z-index: 8;
+  box-sizing: border-box;
+  width: min(420px, calc(100% - var(--dc-s3) * 2));
+  padding: 0;
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  box-shadow: var(--oc-sdk-float);
+  pointer-events: auto;
+}
+.dc-notices.dc-find-toast:empty {
+  display: none;
+}
+.dc-notices.dc-find-toast:not(:empty) {
+  padding: 0;
+}
+[data-dc-form='phone'] .dc-notices.dc-find-toast,
+.dc-design[data-compact='true'] .dc-notices.dc-find-toast {
+  right: var(--dc-s2);
+  bottom: var(--dc-s2);
+  width: calc(100% - var(--dc-s2) * 2);
+}
+
+/* ---- A short window: a phone on its side (667 x 375 up to 932 x 430) or any window under 480 px high and wider than tall ----
+   The wall has about a hundred pixels there, so the card cannot live inside it. It is a sheet over the view instead, in two columns:
+   the title, Close and the Find field stay at the top of the controls on the left, the results scroll on the right, and every
+   control is its own scroll box's content, so nothing spills out. The message box below gives way while the card is open (the
+   card would cover its Send button) and comes back when it is closed. Narrower than 560 px the two columns become one that scrolls. */
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  .dc-design:has(.dc-find:not([hidden])) .dc-bottom-dock {
+    display: none;
+  }
+  .dc-app .dc-design .dc-find {
+    position: fixed;
+    top: var(--dc-s2);
+    right: calc(var(--dc-s2) + var(--dc-inset-right, 0px));
+    bottom: calc(var(--dc-s2) + var(--dc-bottom-gap, 0px));
+    left: auto;
+    z-index: 8;
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: var(--dc-s3);
+    width: min(600px, 74%);
+    max-height: none;
+    padding: var(--dc-s2) var(--dc-s3);
+    overflow: hidden;
+  }
+  .dc-find-side,
+  .dc-find-found {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-s2);
+    min-width: 0;
+    min-height: 0;
+  }
+  .dc-find-side {
+    /* Room for the focus ring of the fields, which a scroll box would cut off. */
+    margin: -2px;
+    padding: 2px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .dc-find-side > * {
+    flex: none;
+  }
+  .dc-find-top {
+    position: sticky;
+    top: -2px;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-s2);
+    margin: -2px -2px 0;
+    padding: 2px 2px var(--dc-s1);
+    background: var(--oc-elevated);
+  }
+  .dc-find-found > * {
+    flex: none;
+  }
+  .dc-find-found .dc-find-list {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+  }
+  @media (max-width: 559.98px) {
+    .dc-app .dc-design .dc-find {
+      left: calc(var(--dc-s2) + var(--dc-inset-left, 0px));
+      display: flex;
+      flex-direction: column;
+      width: auto;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .dc-find-side,
+    .dc-find-found {
+      display: contents;
+    }
+    .dc-find-side {
+      margin: 0;
+      padding: 0;
+    }
+    .dc-find-top {
+      top: calc(var(--dc-s2) * -1);
+      margin: calc(var(--dc-s2) * -1) 0 0;
+      padding: var(--dc-s2) 0 var(--dc-s1);
+    }
+    .dc-find-found .dc-find-list {
+      flex: none;
+      height: calc(var(--dc-touch) * 4);
+      min-height: calc(var(--dc-touch) * 4);
+    }
+  }
+  /* The strip that says what a Replace did sits at the left, where the card is not. */
+  .dc-app .dc-design .dc-notices.dc-find-toast {
+    position: fixed;
+    right: auto;
+    bottom: calc(var(--dc-s2) + var(--dc-bottom-gap, 0px));
+    left: calc(var(--dc-s2) + var(--dc-inset-left, 0px));
+    width: min(360px, calc(100% - min(600px, 74%) - var(--dc-s2) * 3));
   }
 }

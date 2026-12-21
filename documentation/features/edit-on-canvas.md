@@ -112,9 +112,16 @@ the button says how many, and Undo puts every file back. Every refusal shows the
 offers Search again and keeps what was typed. A phone looks through the places and cannot replace. Searching reads each
 screen's source once, until its file changes (a wall of 120 screens is read six at a time), and a list of thousands of
 places draws only the rows in view. Screens the agent has not written yet are skipped in a search. After Replace one
-the step moves on past the text it just wrote. Replace is off and says “Searching…” while the list is read again, and
-pressing Enter in the Replace field follows the same rules as the button: it does nothing while Replace is off (a search
-running, an old version on show, a phone, a locked part). Steps: find and replace everywhere is 4 (open, type, type, Replace all).
+the step moves on past the text it just wrote. Replace is off, with no line of its own, while the list is read again (a
+line that came and went would move the results), and pressing Enter in the Replace field follows the same rules as the
+button: it does nothing while Replace is off (a search running, an old version on show, a phone, a locked part). What a
+Replace did ("Replaced "bag" with "bags" in 1 place", Undo, ten seconds) shows in a strip over the foot of the wall, not in
+the notices region above it: that region takes room, and the first notice used to push the card down and the Replace
+button out from under the pointer. The strip is out of the layout and is a polite live region, so the card never moves
+or changes size and a second and third press at the same spot each replace one place. On a window under 480 px high and
+wider than tall (a phone on its side) the card is a sheet in two columns: the title, Close and the Find field stay at the
+top of the controls, the results scroll beside them, every field and button is a 44 px target, and the message box gives
+way until Find is closed (one tap), then opens with the next tap. Steps: find and replace everywhere is 4 (open, type, type, Replace all).
 Known gap: Ctrl+F is not caught while a design frame has the keyboard (KI-233); the button always works.
 
 **Link to...** Pick a part (1), press Link to... on its toolbar (2), choose a screen (3). The list is this canvas's

@@ -885,15 +885,6 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/edits/ops-replace.ts` `fileStep`, or in `replaceTextOp.plan` when `request.at` is set, refuse a run past `UNDO_REMOVED_MAX` with a sentence fitted to one place, for example "This place is too long to undo in one step. Ask the agent to change it." and add it to the `at` table in `documentation/specs/phase-4-c6-ui-contract.md`; keep the Replace all sentence as it is. Test in `test/service/core/edits-replace.test.ts`: a 5,000-character `find` on 5,000 `&#0000097;` entities (50,000 characters of raw source) through Replace one place is refused with the new sentence and the file is untouched. Run `npm run check` and `npm run guest-check`.
 
-### KI-242: After the first Replace the edit notice pushes the find card down and the Replace button moves
-🟣 Minor (polish) · found 2026-12-21 (QA C6 round 2) · `src/ui/wall/feature-find.ts`, `src/ui/wall/find-bar.ts` · owner: ui-ux-developer
-**What:** after the first Replace, the edit notice above the find card pushes the card down, so the Replace button jumps 50 px on the page and 78 px in the rail. A second press in the same spot misses.
-**Who:** the OpenChamber user pressing Replace several times with the mouse · **Seen:** visible: the button is somewhere else after one press (screenshot `/tmp/opencode/shots/qac6ui2-r2/rail-320-light-qa2-mouse-after-three.png`)
-**Happens:** every first Replace of a session · **Effect:** a press at the old spot lands on the card instead of the button; nothing is written
-**Why not fixed now:** polish; nothing is lost and the button is one move away
-**Fix prompt:**
-> Reserve the notice's space above the find card, or show the notice below the card, so the Replace button stays where it was after the first press. Extend `qa-c6r2-attacks` part B to press at the first position three times and expect the step to move each time. Run `npm run check` and `npm run guest-check`.
-
 ### KI-243: After a Replace press focus ends on the wall
 🟣 Minor · found 2026-12-21 (QA C6 round 2) · `src/ui/wall/feature-find.ts` (`send`, `paint`) · owner: ui-ux-developer
 **What:** after a Replace press the focus ends on the wall (`dc-wall`), so a keyboard user must Tab back to the Replace button or field for each press.
@@ -911,3 +902,93 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the guard works; only the test is missing
 **Fix prompt:**
 > Add a unit test with a fake `store.loadSource`: a read that began before `clear` returns its text but does not cache it, and a newer read is never dropped. Run `npm run check`.
+
+### KI-245: Layers and Code on a phone turned on its side are a full-screen sheet that covers the board
+🟣 Minor · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/wall/feature-layers.ts`, `src/ui/wall/code-panel.ts`, `src/ui/styles/canvas-layers.css` · owner: ui-ux-developer
+**What:** at 844 x 390 the Layers and Code sheet covers the whole board and only two or three rows show; picking a row cannot be seen on the board behind it.
+**Who:** a phone user turning the phone on its side to pick a part or read the code · **Seen:** the board is hidden while the sheet is open
+**Happens:** every Layers or Code open on a phone at a width above its height (667 x 375, 844 x 390, 932 x 430) · **Effect:** a pick cannot be checked on the board, and about two rows fit
+**Why not fixed now:** the files were frozen after their QA rounds were used up; the Find card got its own landscape layout in the same wave and is the pattern to copy (two columns, a docked sheet, the message box giving way)
+**Fix prompt:**
+> Give the Layers and Code sheet a landscape layout like the Find card (`canvas-find.css`, the block under "A short window"): a docked panel on one side, two columns when 560 px wide or more, the rows in their own scroll box, the message box out of the way while it is open. Add a scenario `canvas-layers-landscape` with the real rectangles of the three sizes in `canvas-find-landscape.mjs`. Run `npm run check` and `npm run guest-check`.
+
+### KI-246: The Look in select of the find card has no dropdown arrow
+🟣 Minor (polish) · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/styles/canvas-find.css` (`.dc-find-scope`) · owner: ui-ux-developer
+**What:** the "This wall" box looks like a text field: the kit input style takes the arrow off a native select and the card does not put one back. (Its height was 24 px on touch against 44 px for the buttons beside it; that is fixed.)
+**Who:** anyone who has not tried tapping it · **Seen:** nothing says the box opens a list
+**Happens:** every time the find card is open · **Effect:** people may not find This screen and All walls
+**Why not fixed now:** adding an arrow to a native select is more than a line and the layers and code selects have the same look; best done once for all of them
+**Fix prompt:**
+> Add one shared select style in `src/ui/styles.css` (a chevron from `--oc-muted` on the right, room for it in the padding) for `.dc-find-scope`, `.dc-layers-screen`, `.dc-code-piece` and `.dc-crop-shape`. Check it in the visual scenarios `canvas-find` and `canvas-layers`, light and dark. Run `npm run check`.
+
+### KI-247: Layers Hide shows only one part at a time and Lock clears the hide and its note
+🟣 Minor · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/wall/feature-layers.ts`, `src/ui/model/layers-model.ts` · owner: ui-ux-developer
+**What:** hiding a second part quietly shows the first one again, and Lock on a hidden part clears the hide and the note that said why.
+**Who:** the OpenChamber user hiding several parts to look at one · **Seen:** a part comes back with no word
+**Happens:** Hide on part B while part A is hidden; Lock on a hidden part · **Effect:** the user thinks A is still hidden, and loses the hide note after Lock
+**Why not fixed now:** the Layers files were frozen after their QA rounds
+**Fix prompt:**
+> In `feature-layers.ts` keep a set of hidden parts, not one, and let Lock leave the hide as it is (a locked part can stay hidden). Add a check to `canvas-layers`: hide A, hide B, expect both hidden; lock A, expect A still hidden with its note. Run `npm run check`.
+
+### KI-248: Replace all above 10,000 places stays on and the service refuses it
+🟣 Minor (polish) · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/model/find-model.ts` (`replaceAllView`, `totalsOf`), `src/service/edits/ops-replace.ts:233` · owner: ui-ux-developer
+**What:** the 10,000 places cap is checked per screen in the list (`capped`) and over the whole request in the service. With 5,000 places on each of three screens the button reads "Replace all (15,000)" and is on; pressing it sends the request and the service refuses it with "That's more than 10,000 places. Replace on fewer screens, or ask the agent." Nothing is written, so it is a late refusal, not a bug.
+**Who:** the OpenChamber user with a very large text · **Seen:** the sentence shows after the press, not before
+**Happens:** a search with more than 10,000 places over several screens · **Effect:** one wasted press, with a clear sentence
+**Why not fixed now:** the refusal is correct and safe; turning the button off needs a total check against `FIND_MATCHES_MAX` in `replaceAllView` and the matching model test
+**Fix prompt:**
+> In `replaceAllView` (`find-model.ts`) turn Replace all off with the service's own sentence when `totals.places` is over `FIND_MATCHES_MAX`, and add the case to `test/ui/find-model.test.ts`. Run `npm run check`.
+
+### KI-249: The rail 320 link picker opens over the comment card the pick came from
+🟣 Minor · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/wall/feature-links.ts`, `src/ui/styles/canvas-links.css` · owner: ui-ux-developer
+**What:** in the rail at 320 px the Link to... picker opens over the comment card that the pick opened and hides it.
+**Who:** the OpenChamber user linking a part that has a comment · **Seen:** the card is gone behind the picker until the picker closes
+**Happens:** rail 320, pick a part with a comment, then Link to... · **Effect:** the user loses sight of the comment while choosing the screen
+**Why not fixed now:** found late in the browser test; the picker still works and closes back to the card
+**Fix prompt:**
+> In `feature-links.ts` place the picker so it does not cover the open comment card on a rail under 360 px (below the card, or close the card while the picker is open and bring it back after). Add a check to `canvas-links` at rail 320. Run `npm run check`.
+
+### KI-250: The rail 320 Layers sheet covers 60% of the rail with a loose title gap and a small collapse arrow
+🟣 Minor (polish) · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/wall/layers-panel.ts`, `src/ui/styles/canvas-layers.css` · owner: ui-ux-developer
+**What:** in the rail at 320 px the Layers sheet covers about 60% of the rail and leaves about 200 px of wall; there is a 30 px gap between the title and the tabs; the collapse arrow is 28 px on touch.
+**Who:** the OpenChamber user on a narrow rail · **Seen:** little wall is left to check a pick
+**Happens:** rail 320, open Layers · **Effect:** a cramped wall and a small target
+**Why not fixed now:** the Layers files were frozen after their QA rounds
+**Fix prompt:**
+> In `canvas-layers.css` tighten the title to tabs gap to the scale (`--dc-s2`), make the collapse arrow `var(--dc-touch)` on coarse pointers, and lower the sheet's share of the rail so the wall keeps about 280 px. Check `canvas-layers` at rail 320 and 480. Run `npm run check`.
+
+### KI-251: The rail 320 Code panel in its stale state puts Save on a row of its own under Revert and Reload
+🟣 Minor (polish) · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/wall/code-panel.ts`, `src/ui/styles/canvas-layers.css` · owner: ui-ux-developer
+**What:** when the file changed under the panel, the three buttons do not fit one row at 320 px, and Save drops to a row of its own under Revert and Reload.
+**Who:** the OpenChamber user who has the Code panel open while the agent writes · **Seen:** Save is away from the other two buttons
+**Happens:** rail 320, Code panel, the file changes · **Effect:** the main button is easy to miss
+**Why not fixed now:** the Code files were frozen after their QA rounds
+**Fix prompt:**
+> In `code-panel.ts` keep Save first on its own full-width row on a rail under 360 px, with Revert and Reload side by side under it, and say so in the `canvas-code` scenario at rail 320. Run `npm run check`.
+
+### KI-252: The find card at 1024 x 768 shows one result row
+🟣 Minor (polish) · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/styles/canvas-find.css` (`.dc-find-list`) · owner: ui-ux-developer
+**What:** on a tablet 1024 x 768 the list is capped at `min(252px, 34vh)`, but the card above it is tall with the touch sizes, so only one result row shows before the list scrolls.
+**Who:** a tablet user · **Seen:** one result at a time
+**Happens:** a tablet in landscape or portrait with Find open · **Effect:** scrolling for every result
+**Why not fixed now:** the card sits inside the wall there; a layout like the phone on its side would fit better and needs a look at the whole tablet range
+**Fix prompt:**
+> In `canvas-find.css` let the list take the card's remaining height on a coarse pointer (`flex: 1 1 0`, `max-height: none`, a minimum of three rows) and cap the card to the stage. Check at 1024 x 768 and 768 x 1024 in `canvas-find`. Run `npm run check`.
+
+### KI-253: The rail 320 find card covers the whole wall so Replace is done blind
+🟣 Minor · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/styles/canvas-find.css`, `src/ui/wall/feature-find.ts` · owner: ui-ux-developer
+**What:** in the rail at 320 px the card fills the stage, so the wall behind it cannot be seen while the user steps through places or presses Replace.
+**Who:** the OpenChamber user replacing text from the rail · **Seen:** the changed text on the board is out of sight
+**Happens:** rail 320, Find open, Replace · **Effect:** the user sees only the card's own notice
+**Why not fixed now:** a rail has no room for a card and the wall side by side; the full-screen page has both
+**Fix prompt:**
+> Let the card fold to its head and fields (results hidden) on a rail under 360 px after a Replace, or add a "Show wall" toggle that lowers the card for a moment. Check it in `canvas-find` at rail 320. Run `npm run check`.
+
+### KI-254: A keyboard Undo does not clear the Undo on the find card's Replace notice
+🟣 Minor · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/wall/feature-find.ts` (`toasts`) · owner: ui-ux-developer
+**What:** the Replace notice now lives in a strip of the find card's own, so Ctrl or Cmd+Z, which shows "Undone" in the view's notices region, leaves the strip's Undo on screen for the rest of its ten seconds. Pressing it asks the service for an edit that is already undone and shows its sentence in an error notice.
+**Who:** a user who undoes with the keyboard right after a Replace · **Seen:** a second Undo that cannot work
+**Happens:** Replace, then Ctrl or Cmd+Z, then the strip's Undo within ten seconds · **Effect:** one error notice that says the edit cannot be undone
+**Why not fixed now:** nothing is lost: the service refuses the stale Undo and says so
+**Fix prompt:**
+> In `feature-find.ts` clear the strip (`toasts.setTransient('edit', null)`) when the view's undo slot is used (`undoSlot.key`), or watch the edit notice region for "Undone". Add a check to `canvas-replace-stable`: Replace, Ctrl+Z, expect the strip empty. Run `npm run check`.

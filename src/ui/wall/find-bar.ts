@@ -121,14 +121,17 @@ export const mountFindBar = (handlers: FindHandlers): FindBarHandle => {
   const spacer = h('div', { class: 'dc-find-rows' });
   const list = h('div', { class: 'dc-find-list', id: listId, role: 'listbox', 'aria-label': FIND_COPY.results, tabindex: '0', 'aria-describedby': titleId }, spacer);
 
-  const fields = h('div', { class: 'dc-find-fields' },
-    h('div', { class: 'dc-find-row' }, find, h('div', { class: 'dc-find-steps', role: 'group', 'aria-label': 'Step through matches' }, stepPrev, position, stepNext)),
-    h('div', { class: 'dc-find-row' }, replace),
-  );
+  const findRow = h('div', { class: 'dc-find-row' }, find, h('div', { class: 'dc-find-steps', role: 'group', 'aria-label': 'Step through matches' }, stepPrev, position, stepNext));
+  const fields = h('div', { class: 'dc-find-fields' }, h('div', { class: 'dc-find-row' }, replace));
   const options = h('div', { class: 'dc-find-options', role: 'group', 'aria-label': 'Search options' }, matchCase.el, wholeWord.el, scopeSelect);
   const actions = h('div', { class: 'dc-find-actions' }, replaceOne.el, replaceAll.el);
   const head = h('div', { class: 'dc-find-head' }, h('h2', { class: 'dc-find-title', id: titleId }, FIND_COPY.title), close);
-  const el = h('section', { class: 'dc-find', role: 'search', 'aria-labelledby': titleId }, head, fields, options, actions, live, lines, note, refusal, statusHost, list);
+  // Three boxes that only matter on a short window (a phone on its side): the title, Close and the Find field stay at the top of the
+  // controls, which sit beside the results. Everywhere else the two wrappers draw nothing of their own (`display: contents`).
+  const topBox = h('div', { class: 'dc-find-top' }, head, findRow);
+  const side = h('div', { class: 'dc-find-side' }, topBox, fields, options, actions, live, lines, note, refusal);
+  const found = h('div', { class: 'dc-find-found' }, statusHost, list);
+  const el = h('section', { class: 'dc-find', role: 'search', 'aria-labelledby': titleId }, side, found);
 
   let view: FindView | null = null;
   let lastWindow = '';
@@ -295,8 +298,9 @@ export const mountFindBar = (handlers: FindHandlers): FindBarHandle => {
     replaceAll.set({ label: v.replaceAll.label, disabled: v.replaceAll.off !== null || v.replaceAll.busy, loading: v.replaceAll.busy, title: v.replaceAll.off ?? 'Replace every match that isn’t in a locked part' });
     // The reason a button is off is also text on the card, for a finger and a screen reader (a title is neither).
     const wanted = !results ? null : (v.replaceAll.off ?? v.replaceOne.off);
-    // The same sentence is already the card's note (a phone, an old version): not said twice.
-    const offText = wanted !== null && wanted === v.note?.text ? null : wanted;
+    // The same sentence is already the card's note (a phone, an old version): not said twice. "Searching" is not a line either: it is over in
+    // a moment, and a line that comes and goes would push the results down and back each time Replace refreshes the list.
+    const offText = wanted !== null && (wanted === v.note?.text || wanted === FIND_COPY.searching) ? null : wanted;
     actions.dataset.off = wanted === null ? 'false' : 'true';
 
     live.textContent = [results ? v.count : '', v.result ?? ''].filter((text) => text !== '').join('. ');

@@ -7,6 +7,7 @@
 import { phaseOf } from '../../guest/build-activity.ts';
 import type { DesignDetailResponse } from '../../shared/api.ts';
 import { createEditNotice } from '../components/edit-notice.ts';
+import { createNotices } from '../components/notices.ts';
 import { currentDevice } from '../components/device.ts';
 import { btn } from '../components/kit.ts';
 import { store } from '../guest.ts';
@@ -89,8 +90,14 @@ export const mount: FeatureMount = (ctx) => {
   let outlined: { screen: string | null } | null = null;
   
   const undoSlot = undoSlotFor(wall);
+  // What a Replace did ("Replaced ... in 1 place", Undo) shows in a strip of its own over the foot of the wall, not in the view's notices
+  // region above it: that region takes room, so the first notice pushed the whole card down and Replace moved out from under the pointer.
+  // This strip is out of the layout, so the card never moves, and it is a polite live region like the other one.
+  const toasts = createNotices();
+  toasts.el.classList.add('dc-find-toast');
+  ctx.slots.overlay.append(toasts.el);
   const notice = createEditNotice({
-    notices: ctx.notices,
+    notices: toasts,
     undo: async (editId) => {
       await store.undoEdit(slug, editId);
     },
@@ -509,5 +516,7 @@ export const mount: FeatureMount = (ctx) => {
     bar?.dispose();
     bar = null;
     notice.dispose();
+    toasts.dispose();
+    toasts.el.remove();
   };
 };
