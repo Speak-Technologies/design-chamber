@@ -137,7 +137,8 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   the item stays in the list.
 - **Undo and redo** are the user's own steps only. Undo in the agent's notice is separate: it
   takes the agent's changes back item by item and keeps everything the user did since. The notice then says "The
-  agent’s changes to N items are undone." with **Redo**, which brings the agent's version back.
+  agent’s changes to N items are undone." with **Redo**, which brings the agent's version back. When the user's own
+  Undo takes that step back, the notice goes with it, as its Redo would bring back what is already there.
 - **Copy, cut, paste and duplicate** of items, with the text of what was copied for other apps.
 
 ## Rules it enforces
@@ -267,10 +268,12 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   change with no file list, so it shows no agent notice.
 - **A board that can't be shown** gets one screen with a plain sentence and the way forward for each state (not
   written yet, can't be read, too large, a link, the read failed); see the page's States table.
-- **Leaving** waits up to 4 seconds for the last save and never blocks the user. Whatever is still unsaved when
+- **Leaving** puts the words of an open field on the board first, so they are in the save it waits for. It waits up
+  to 4 seconds for the last save and never blocks the user. Whatever is still unsaved when
   the board closes goes out in one last save, so the agent sees it at once (no retry, and not while another save is
   on its way). It also stays in the extension's storage until that save is answered, and anything that did not land
-  is saved when the board opens again, once.
+  is saved when the board opens again, once. A board closed another way (the host takes it down) puts the open
+  field's words in that last save too; when the frame itself goes away, they are kept in storage the same way.
 
 ## Rules it enforces
 - **Agent text is only ever text.** Titles, page names and item text are set with `textContent` or drawn on the
@@ -279,6 +282,13 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   the page menu are off; a drag only moves the view.
 - **Keys on a pin are the pin's.** The board's keys (tool letters, Enter to edit, Space to pan, a mind map's keys)
   act only when the board itself has focus, so Enter or Space on a focused comment pin opens its thread.
+- **Presses on the board's own controls are theirs.** A press, a double click, a right click or a long press on the
+  text field, its bar or a comment pin never reaches the board: the board acts only when the press lands on the board
+  itself (one check, `onBoard` in `src/ui/whiteboard/input/pointer-input.ts`, used by the mind map too). The wheel
+  over a field that scrolls stays in it, at its end too; Ctrl+wheel and a pinch zoom the board wherever they start;
+  over a control that can't scroll the wheel pans the board.
+- **Each notice is read once.** Every notice is its own polite status (an alert when urgent); the band around them is
+  not a live region as well.
 - **One draft per view, only while editing.** A view that only looks keeps no draft.
 - **Nothing runs after leaving.** Leaving the board removes its listeners, observers, timers and frame loop
   (checked by the `whiteboard-editor` scenario: the same listener count after every open and leave).

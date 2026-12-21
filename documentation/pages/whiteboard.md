@@ -139,7 +139,8 @@ row in full when the window has room for it, above or below the button; with les
     the phone) with a row per item, named with the first words typed ("Sticky note “Pair on billing”"), each with its
     own Put back and Discard. Open on the rail and the phone, the button reads Hide and the list shows about three
     rows (two on a touch screen, where each row is 44 px tall), then scrolls on its own; an edge with more rows past
-    it fades. Put all back says "Put 3 items back with what you typed." and, if some can't land, why.
+    it fades. On a touch screen in the rail and on the phone the button is a 44 px arrow (down to show, up to hide,
+    named "Show 3 items" or "Hide 3 items"), so the notice's buttons keep to one row. Put all back says "Put 3 items back with what you typed." and, if some can't land, why.
   - After any of these buttons the keyboard is back on the board, so Ctrl+Z and the arrows work at once.
   - **The notice holds your words, so it never leaves on its own.** It has no ×, it is not timed, and no other
     sentence pushes it out (only the newest two passing sentences show; these notices are counted apart). It goes when
@@ -156,10 +157,12 @@ row in full when the window has room for it, above or below the button; with les
     without it." Words removed after that hold the next leave once more. The waiting words live only in the open
     view: they are not in the draft, so closing the app or a reload of the view loses them.
 - Also: after Undo on an agent's change, "The agent’s changes to N items are undone." with **Redo**, which brings
-  the agent's version back; and a clash with your other Design Chamber view.
+  the agent's version back. If your own Undo (the tool bar's, or Ctrl or Cmd+Z) takes that step back, the agent's
+  change is there again and the notice goes with the step. And a clash with your other Design Chamber view.
 
-At most three notices show on the page and two on the rail and the phone, so the band keeps to about a third of the
-board; the rest are counted. Waiting words, a failed save and a file that can't be read always stay in view, and the
+At most three notices show on the page, two on the rail and the phone, and one on the rail with a touch screen
+(where each notice's 44 px buttons make it tall), so the band keeps to about a third of the board, a fifth on a
+touch rail; the rest are counted ("1 earlier notice") and show as the ones in view go. Waiting words, a failed save and a file that can't be read always stay in view, and the
 newest of the rest fill the other places, so a new agent notice is never hidden behind waiting words. A notice slides in with a short fade and move (off with reduced
 motion). Agent-written names are cut to 40 characters, flattened to one line and shown as text only.
 
@@ -226,10 +229,14 @@ What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/w
   made (Redo brings it back).
   Ctrl or Cmd+Z inside the field undoes typing.
 - The field is its own: a press, a drag, a double click and a right click in it place the caret, select words and open
-  the browser's menu, and never move or select the item under it. The same goes for its bar and a comment pin. Text
-  past a box that does not grow (a shape, a fixed sticky) scrolls in the field with the wheel or a finger; Ctrl+wheel
-  or a pinch zooms the board. Leaving the board with the field open saves its words; if the frame closes first, they
-  are kept and saved the next time the board opens.
+  the browser's menu, and never move or select the item under it. A press, a double click or a long press on its bar
+  or on a comment pin is that control's too, and a right click there opens neither menu. Text past a box that does
+  not grow (a shape, a fixed sticky) scrolls in the field with the wheel or a finger; at the end of the text the
+  wheel stops there and never pans the board. Ctrl+wheel or a pinch zooms the board wherever it starts, and the wheel
+  over the bar or a pin pans the board as it would next to it.
+- Library (Back) with the field open puts its words on the board and saves them before the board closes. If the board
+  closes another way, its words go out in the board's last save; if the frame itself goes away first (the app quits),
+  they are kept and saved the next time the board opens.
 - A bar above the item has Bold, Italic, Underline, Strikethrough, Code, Link, and bulleted, numbered and check
   lists, each with its key (Ctrl or Cmd+B, I, U, Shift+X, E, K). Typing "- ", "1. " or "[] " at the start of a line
   starts a list too. Section titles and connector labels are one plain line. Link takes a web address; anything else
@@ -238,7 +245,9 @@ What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/w
 - Text is limited to 10,000 characters and titles and labels to 200. A paste past the limit is cut, and a note under
   the item says so. Anything typed or pasted is kept as plain words: markup never becomes part of the page, and
   hidden direction and control characters are removed.
-- On a phone the board moves so the text sits above the keyboard, and the bar sits on top of the keyboard.
+- On a phone the board moves so the whole field sits above the keyboard and the bar on top of it. While a field is
+  open with the keyboard up, the message box below the board steps aside, so the board has that room too; it comes
+  back when the field closes. A bar wider than the screen starts at its first button and scrolls sideways.
 - When typing starts, the board moves so the whole field shows clear of the bars floating over it (the page strip,
   the notices, the tool bar), with room for the formatting bar above it, and it keeps the field in the clear as it
   grows: a new mind map topic past the edge, or a long line, comes into view. On the rail and the phone typing starts
