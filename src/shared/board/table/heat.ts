@@ -52,6 +52,17 @@ const along = (stops: readonly Rgb[], t: number): Rgb => {
   return mix(stops[span] ?? WHITE, stops[span + 1] ?? WHITE, local);
 };
 
+/**
+ * Where `value` sits from `min` (0) to `max` (1). Halved first when the span itself is past the largest number (±1e308
+ * in one line), so it never comes out as Infinity or NaN; all equal is the middle.
+ */
+const positionOf = (value: number, min: number, max: number): number => {
+  if (max === min) return 0.5;
+  const span = max - min;
+  const t = Number.isFinite(span) ? (value - min) / span : (value / 2 - min / 2) / (max / 2 - min / 2);
+  return Number.isFinite(t) ? Math.min(1, Math.max(0, t)) : 0.5;
+};
+
 /** The number in a stored cell, or null (blank, text, rich text that is not a number). */
 export const numberOfCell = (cell: BoardCell | undefined): number | null => {
   if (cell === null || cell === undefined) return null;
@@ -71,7 +82,7 @@ export const heatColors = (cells: readonly (BoardCell | undefined)[], scale: str
   const min = Math.min(...numbers);
   const max = Math.max(...numbers);
   const stops = stopsOf(scale, options.colorOf ?? (() => null));
-  const colors = values.map((value) => (value === null ? null : hexOf(along(stops, max === min ? 0.5 : (value - min) / (max - min)))));
+  const colors = values.map((value) => (value === null ? null : hexOf(along(stops, positionOf(value, min, max)))));
   return { colors, min, max, notNumbers };
 };
 

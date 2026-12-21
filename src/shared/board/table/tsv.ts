@@ -101,11 +101,14 @@ const parseDelimited = (text: string, delimiter: string): TableGrid => {
   return { rows: rows.map((one) => (one.length === width ? one : [...one, ...Array.from({ length: width - one.length }, () => '')])), cut };
 };
 
+/** A byte order mark at the start (a file saved by Excel, or some clipboards) is not part of the first cell. */
+const withoutBom = (text: string): string => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+
 /** Tab-separated text (a spreadsheet's clipboard) to rows of cell texts, bounded by the table caps. */
-export const parseTsv = (text: string): TableGrid => parseDelimited(text, '\t');
+export const parseTsv = (text: string): TableGrid => parseDelimited(withoutBom(text), '\t');
 
 /** CSV text to rows of cell texts, bounded by the table caps. `delimiter` is `,` (default) or `;`. */
-export const parseCsv = (text: string, delimiter: ',' | ';' = ','): TableGrid => parseDelimited(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text, delimiter);
+export const parseCsv = (text: string, delimiter: ',' | ';' = ','): TableGrid => parseDelimited(withoutBom(text), delimiter);
 
 /** True when the text looks like a range of cells: at least one tab, and every line holding the same number of tabs. */
 export const looksLikeTsv = (text: string): boolean => {

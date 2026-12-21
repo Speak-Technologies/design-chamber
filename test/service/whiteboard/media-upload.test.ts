@@ -13,6 +13,7 @@ import type { MediaAddResponse } from '../../../src/shared/api.ts';
 import { BOARD_MEDIA_BYTES_MAX, MEDIA_UPLOAD_TTL_MS } from '../../../src/shared/limits.ts';
 import { ApiError } from '../../../src/service/http.ts';
 import { mediaSentences } from '../../../src/service/whiteboard/media/sniff.ts';
+import { isMediaName } from '../../../src/shared/board/media-rel.ts';
 import { createMediaStore, mediaFileName, mediaOverBoardCapMessage, MEDIA_GONE_MESSAGE } from '../../../src/service/whiteboard/media/store.ts';
 import { createMediaUploads, noSpaceMessage, STAGING_LINK_MESSAGE, UPLOAD_INCOMPLETE_MESSAGE, UPLOADS_BUSY_MESSAGE, type MediaUploadsDeps } from '../../../src/service/whiteboard/media/uploads.ts';
 import { gif, jpeg, mp4, png, svg } from '../../shared/board/media-fixtures.ts';
@@ -156,8 +157,28 @@ test('reserved and unsafe names are cleaned, never used as they are', async (t) 
   assert.equal(mediaFileName('trailing. . ', 'gif'), 'trailing.gif');
   assert.equal(mediaFileName('.hidden.png', 'png'), 'hidden.png');
   assert.equal(mediaFileName('clip.mov', 'mp4'), 'clip.mp4');
+  // Windows reads the part before the first dot: each of these is a device name there.
+  assert.equal(mediaFileName('con.tar.png', 'png'), 'con-file.tar.png');
+  assert.equal(mediaFileName('LPT1.png.png', 'png'), 'LPT1-file.png.png');
+  assert.equal(mediaFileName('nul', 'gif'), 'nul-file.gif');
+  // At most 255 UTF-8 bytes with room for a -999, cut at a whole character.
+  for (const [name, type] of [['界'.repeat(100), 'png'], ['😀'.repeat(80), 'webp'], ['é'.repeat(119), 'jpeg']] as const) {
+    const saved = mediaFileName(`${name}.${type}`, type);
+    assert.ok(Buffer.byteLength(saved) <= 251, `${saved.length} characters, ${Buffer.byteLength(saved)} bytes`);
+    assert.ok(isMediaName(saved.replace(/\.(\w+)$/, '-999.$1')), 'a numbered name is still one the routes take');
+    assert.ok(!saved.includes('\ufffd'), 'no character is cut in half');
+    assert.ok(saved.endsWith(`.${type}`));
+  }
   const { send } = await rigUp(t);
   assert.equal((await send(png(1, 1), 'NUL.png')).asset?.rel, 'assets/NUL-file.png');
+});
+
+test('names the cleaner fixes are saved, not refused: a device name before a later dot, and names over 255 bytes', async (t) => {
+  const { send } = await rigUp(t);
+  const answers = [await send(png(5, 5), 'con.tar.png'), await send(png(6, 6), 'LPT1.png.png'), await send(png(7, 7), `${'界'.repeat(86)}.png`), await send(png(8, 8), `${'😀'.repeat(70)}.png`)];
+  for (const answer of answers) assert.equal(answer.refused, null, answer.refused?.reason);
+  assert.deepEqual(answers.slice(0, 2).map((answer) => answer.asset?.rel), ['assets/con-file.tar.png', 'assets/LPT1-file.png.png']);
+  for (const answer of answers.slice(2)) assert.ok(Buffer.byteLength(answer.asset?.rel ?? '') <= 'assets/'.length + 255);
 });
 
 test('the same bytes added twice are stored once', async (t) => {

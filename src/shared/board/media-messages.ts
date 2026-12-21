@@ -6,6 +6,7 @@ import { BOARD_MEDIA_BYTES_MAX, BOARD_MEDIA_FILES_MAX, BOARD_PICTURE_BYTES_MAX, 
 import { mediaDisplayName, mediaKindByName, mediaSentences } from './media-sniff.ts';
 
 export const MEDIA_GONE_MESSAGE = (rel: string): string => `${mediaDisplayName(rel)} isn't in this board any more.`;
+export const MEDIA_FOLDER_MESSAGE = (rel: string): string => `${mediaDisplayName(rel)} is a folder, not a picture or video.`;
 export const MEDIA_UNDO_GONE_MESSAGE = "That can't be undone any more.";
 export const MEDIA_ASSETS_LINK_MESSAGE = "This board's assets folder is a link, so Design Chamber can't add files to it.";
 export const MEDIA_BOARD_UNREADABLE_MESSAGE = "This board can't be read right now, so no files were cleaned up. Try again in a moment.";

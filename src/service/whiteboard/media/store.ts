@@ -38,7 +38,7 @@ import { handleSource, mediaDisplayName, openNoFollow, sha256OfFile, sniffMedia,
 
 // ---- sentences ----
 
-import { MEDIA_GONE_MESSAGE, MEDIA_UNDO_GONE_MESSAGE, MEDIA_ASSETS_LINK_MESSAGE, MEDIA_BOARD_UNREADABLE_MESSAGE, MEDIA_BUSY_MESSAGE, MEDIA_KEEPS_APPEARING_MESSAGE, mediaTooManyFilesMessage, mediaOverBoardCapMessage } from '../../../shared/board/media-messages.ts';
+import { MEDIA_FOLDER_MESSAGE, MEDIA_GONE_MESSAGE, MEDIA_UNDO_GONE_MESSAGE, MEDIA_ASSETS_LINK_MESSAGE, MEDIA_BOARD_UNREADABLE_MESSAGE, MEDIA_BUSY_MESSAGE, MEDIA_KEEPS_APPEARING_MESSAGE, mediaTooManyFilesMessage, mediaOverBoardCapMessage } from '../../../shared/board/media-messages.ts';
 
 export { MEDIA_GONE_MESSAGE, MEDIA_UNDO_GONE_MESSAGE, MEDIA_ASSETS_LINK_MESSAGE, MEDIA_BOARD_UNREADABLE_MESSAGE, MEDIA_BUSY_MESSAGE, MEDIA_KEEPS_APPEARING_MESSAGE, mediaTooManyFilesMessage, mediaOverBoardCapMessage };
 
@@ -139,6 +139,11 @@ export const createMediaStore = (deps: MediaStoreDeps): MediaStore => {
       file = await resolvePlainTarget(board.dir, rel.split('/'));
     } catch (error) {
       if (isGone(error)) throw new ApiError('not-found', MEDIA_GONE_MESSAGE(rel));
+      // Refused as not a plain file: a folder there is said to be one (a link keeps the link sentence).
+      if (error instanceof ApiError && error.code === 'invalid') {
+        const there = await lstat(path.join(board.dir, ...rel.split('/'))).catch(() => null);
+        if (there?.isDirectory() === true) throw new ApiError('invalid', MEDIA_FOLDER_MESSAGE(rel));
+      }
       throw error;
     }
     const info = await lstat(file).catch((error: unknown) => {
@@ -306,6 +311,9 @@ export const createMediaStore = (deps: MediaStoreDeps): MediaStore => {
 
   /** Writable for a move (a read-only file is one versions share by a hard link); answers whether it was read-only. */
   const unlockForMove = async (file: string): Promise<boolean> => {
+    // POSIX moves a read-only file as it is (its mode goes with it), so nothing is changed there. Windows refuses to
+    // remove one, so it is made writable for the move and marked again after.
+    if (process.platform !== 'win32') return false;
     const readOnly = await isReadOnly(file);
     // Through a handle that refuses a link: a file swapped for one meanwhile is never changed, and the move refuses it.
     if (readOnly) await setReadOnly(file, false);
@@ -504,9 +512,15 @@ export const createMediaStore = (deps: MediaStoreDeps): MediaStore => {
           const sha = await sha256OfFile(into);
           answers.push(await withLock(board.slug, () => addUnderLock(board, { staged: into, name: path.posix.basename(rel), facts: copied.facts, sha })));
         } catch (error) {
+          // One file that can't be copied (gone, a link, a folder, a full disk) is that file's answer; the rest go on,
+          // so the files that already landed are reported, not lost behind an error.
           if (error instanceof ApiError && error.code === 'not-found') answers.push(refusedOf(rel, MEDIA_GONE_MESSAGE(rel)));
           else if (codeOf(error) === 'ENOSPC' || codeOf(error) === 'EDQUOT') answers.push(refusedOf(rel, 'The disk is full.'));
-          else throw error;
+          else if (error instanceof ApiError) answers.push(refusedOf(rel, error.message));
+          else {
+            log.warn('board.media-copy-failed', { slug: board.slug, code: codeOf(error) ?? 'error' });
+            answers.push(refusedOf(rel, `${mediaDisplayName(rel)} couldn't be copied. Try again.`));
+          }
         } finally {
           if (staged !== null) await rm(staged, { force: true }).catch(() => undefined);
         }

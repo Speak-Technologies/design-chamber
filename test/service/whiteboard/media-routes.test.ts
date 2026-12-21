@@ -5,7 +5,7 @@
 // Mutation that must turn it red: drop `assertWhiteboard` on the copy's source.
 
 import assert from 'node:assert/strict';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -13,9 +13,11 @@ import { test, type TestContext } from 'node:test';
 import type { MediaAddResponse, MediaChunkResponse, MediaCleanResponse, MediaCopyResponse, MediaListResponse, MediaPreviewResponse, MediaUploadStartResponse } from '../../../src/shared/api.ts';
 import { MEDIA_UPLOAD_CHUNK_BYTES } from '../../../src/shared/limits.ts';
 import { createRouter, createServiceServer, listenLoopback } from '../../../src/service/http.ts';
-import { registerWhiteboardMediaRoutes } from '../../../src/service/routes/whiteboard-media.ts';
+import { registerWhiteboardMediaRoutes, startupSweepOf } from '../../../src/service/routes/whiteboard-media.ts';
 import { NOT_A_WHITEBOARD_MESSAGE } from '../../../src/service/routes/whiteboards.ts';
 import { POSTER_REFUSED_MESSAGE, POSTER_STALE_MESSAGE } from '../../../src/service/whiteboard/media/previews.ts';
+import { LINK_SENTENCE } from '../../../src/service/paths.ts';
+import { MEDIA_FOLDER_MESSAGE } from '../../../src/shared/board/media-messages.ts';
 import { mp4, png } from '../../shared/board/media-fixtures.ts';
 import { ARTIFACT, BOARD_TEXT, setupBoard, sha256, SLUG } from './board-fixtures.ts';
 
@@ -155,6 +157,37 @@ test('media routes: copy from another board; a canvas as the source is refused',
   assert.deepEqual(await readdir(path.join(rig.dir, '.chamber', 'media-staging')), []);
 });
 
+test('media routes: a copy answers every file, a link or a folder among them refused on its own, the rest copied', async (t) => {
+  const { rig, call, upload } = await serve(t);
+  const first = png(13, 13);
+  const last = png(14, 14);
+  await upload(first, 'first.png', 'moodboard');
+  await upload(last, 'last.png', 'moodboard');
+  const source = path.join(rig.tmp.root, 'moodboard', 'assets');
+  await symlink(path.join(source, 'first.png'), path.join(source, 'linked.png'));
+  await mkdir(path.join(source, 'folder.png'));
+  const copied = await call<MediaCopyResponse>('POST', `/whiteboards/${SLUG}/media/copy`, { fromSlug: 'moodboard', rels: ['assets/first.png', 'assets/linked.png', 'assets/folder.png', 'assets/last.png'] });
+  assert.equal(copied.status, 200, copied.text);
+  assert.deepEqual(copied.json.map((answer) => answer.asset?.rel ?? null), ['assets/first.png', null, null, 'assets/last.png']);
+  assert.equal(copied.json[1]?.refused?.reason, LINK_SENTENCE);
+  assert.equal(copied.json[2]?.refused?.reason, MEDIA_FOLDER_MESSAGE('assets/folder.png'));
+  assert.deepEqual((await readdir(path.join(rig.dir, 'assets'))).sort(), ['first.png', 'last.png']);
+  // A read of a folder says it is one.
+  const read = await call<{ message: string }>('GET', `/whiteboards/moodboard/media?${new URLSearchParams({ rel: 'assets/folder.png', offset: '0', length: '10' })}`);
+  assert.equal(read.status, 422, read.text);
+  assert.equal(read.json.message, 'folder.png is a folder, not a picture or video.');
+});
+
+test('media routes: a preview size is whole decimal digits only', async (t) => {
+  const { call, upload } = await serve(t);
+  await upload(png(20, 20), 'small.png');
+  for (const size of ['512.0', '0x200', '5e2', ' 512', '+512']) {
+    const answer = await call('GET', `/whiteboards/${SLUG}/media/preview?${new URLSearchParams({ rel: 'assets/small.png', size })}`);
+    assert.equal(answer.status, 400, `${size}: ${answer.text}`);
+  }
+  assert.equal((await call('GET', `/whiteboards/${SLUG}/media/preview?${new URLSearchParams({ rel: 'assets/small.png', size: '512' })}`)).status, 200);
+});
+
 test('media routes: previews answer unavailable without a maker; a poster is checked by its header, size and sha', async (t) => {
   const { rig, call, upload } = await serve(t);
   await upload(png(3000, 2000), 'wide.png');
@@ -181,4 +214,33 @@ test('media routes: previews answer unavailable without a maker; a poster is che
   const poster = await call<MediaPreviewResponse>('GET', `/whiteboards/${SLUG}/media/preview?rel=assets%2Fclip.mp4&size=512`);
   assert.equal(poster.json.state, 'ready');
   assert.equal(poster.json.dataUrl, `data:image/webp;base64,${webp.toString('base64')}`);
+});
+
+test('service start: staged files a stopped service left are swept before any request; other folders, ours or a link, are left alone', async (t) => {
+  const rig = await setupBoard(t);
+  const leftover = 'mu_leftoverfromlastrun01.part';
+  const staging = path.join(rig.dir, '.chamber', 'media-staging');
+  await mkdir(staging, { recursive: true });
+  await writeFile(path.join(staging, leftover), 'half a file');
+  await writeFile(path.join(staging, 'notes.txt'), 'not ours');
+  // A design (not a whiteboard) with the same layout is never touched.
+  const designDir = await rig.tmp.writeDesign('poster', { 'design.json': { kind: 'page', title: 'Poster' }, 'index.html': '<p>hi</p>' });
+  await mkdir(path.join(designDir, '.chamber', 'media-staging'), { recursive: true });
+  await writeFile(path.join(designDir, '.chamber', 'media-staging', leftover), 'kept');
+  // A second board whose .chamber is a link to a folder outside the root: never entered.
+  const linked = await rig.tmp.writeDesign('moodboard', { 'artifact.json': { ...ARTIFACT, title: 'Mood' } });
+  await rig.tmp.write('moodboard/board.json', BOARD_TEXT);
+  const outside = path.join(rig.tmp.root, '..', `outside-sweep-${process.pid}-${Date.now()}`);
+  await mkdir(path.join(outside, 'media-staging'), { recursive: true });
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await writeFile(path.join(outside, 'media-staging', leftover), 'outside');
+  await symlink(outside, path.join(linked, '.chamber'));
+
+  const router = createRouter({ token: TOKEN, log: { info: () => undefined, warn: () => undefined, error: () => undefined } });
+  registerWhiteboardMediaRoutes(router, rig.ctx);
+  await startupSweepOf(rig.ctx);
+
+  assert.deepEqual(await readdir(staging), ['notes.txt']);
+  assert.deepEqual(await readdir(path.join(designDir, '.chamber', 'media-staging')), [leftover]);
+  assert.deepEqual(await readdir(path.join(outside, 'media-staging')), [leftover]);
 });

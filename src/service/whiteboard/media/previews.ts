@@ -80,7 +80,9 @@ export const createMediaPreviews = (deps: { store: MediaStore; log: Logger; uplo
     async preview(board, query) {
       const rel = query.get('rel');
       if (!isBoardMediaRel(rel, { allowEmbeds: true })) throw new ApiError('bad-request', 'That is not a picture or video in this board.');
-      const size = Number(query.get('size') ?? '');
+      const raw = query.get('size') ?? '';
+      // Whole decimal digits only (`512`, never `512.0` or `0x200`).
+      const size = /^[0-9]{1,5}$/.test(raw) ? Number(raw) : Number.NaN;
       if (!BOARD_PREVIEW_SIZES.includes(size)) throw new ApiError('bad-request', `A preview is ${BOARD_PREVIEW_SIZES.join(' or ')} pixels wide.`);
       const asset = await store.describe(board, rel);
       if (asset.facts.kind === 'video') {

@@ -35,6 +35,19 @@ test('CSV: commas, semicolons, a BOM, quotes; formulas are text', () => {
   assert.deepEqual(parseCsv('a;b\n1,5;2\n', ';').rows, [['a', 'b'], ['1,5', '2']]);
 });
 
+test('a BOM is not part of the first cell, in TSV as in CSV', () => {
+  assert.deepEqual(parseTsv('\ufeffa\tb\n1\t2').rows, [['a', 'b'], ['1', '2']]);
+  assert.deepEqual(parseCsv('\ufeffa,b').rows, [['a', 'b']]);
+});
+
+test('heat colours at the ends of the number range are colours, never NaN', () => {
+  const { colors } = heatColors([-1e308, 0, 1e308], 'green-red');
+  for (const color of colors) assert.match(color ?? '', /^#[0-9a-f]{6}$/);
+  assert.equal(colors[0], heatColors([0, 1, 2], 'green-red').colors[0], 'the lowest is the low end');
+  assert.equal(colors[2], heatColors([0, 1, 2], 'green-red').colors[2], 'the highest is the high end');
+  assert.equal(colors[1], heatColors([0, 1, 2], 'green-red').colors[1], 'zero is the middle');
+});
+
 test('the caps: 200 rows, 30 columns, 5,000 cells, 1,000 characters a cell, and cut says so', () => {
   const tall = parseTsv(Array.from({ length: 250 }, (_, n) => `r${n}`).join('\n'));
   assert.equal(tall.rows.length, BOARD_TABLE_ROWS_MAX);

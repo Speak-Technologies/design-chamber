@@ -70,10 +70,23 @@ const EXTENSIONS_OF: Readonly<Record<BoardMediaType, readonly string[]>> = {
 export const mediaFileName = (name: string, type: BoardMediaType): string => {
   const clean = cleanReferenceName(name);
   const dot = clean.lastIndexOf('.');
-  const stem = dot > 0 ? clean.slice(0, dot) : clean;
+  let stem = dot > 0 ? clean.slice(0, dot) : clean;
   const extension = dot > 0 ? clean.slice(dot + 1).toLowerCase() : '';
-  return EXTENSIONS_OF[type].includes(extension) ? clean : `${stem}.${BOARD_MEDIA_EXTENSION[type]}`;
+  const suffix = `.${EXTENSIONS_OF[type].includes(extension) ? extension : BOARD_MEDIA_EXTENSION[type]}`;
+  // At most 255 UTF-8 bytes on disk with room for a `-999` that keeps it unique: the stem is cut by bytes, at a whole
+  // character (86 CJK characters or 64 emoji are already too many for the 120-character rule alone).
+  const room = BOARD_MEDIA_NAME_BYTES_MAX - NAME_SUFFIX_ROOM - utf8Bytes(suffix);
+  if (utf8Bytes(stem) > room) {
+    const points = Array.from(stem);
+    while (points.length > 0 && utf8Bytes(points.join('')) > room) points.pop();
+    stem = points.join('').replace(/[. ]+$/, '');
+    if (stem === '') stem = 'file';
+  }
+  return `${stem}${suffix}`;
 };
+
+/** Bytes kept free in a saved name for the `-2` to `-999` that makes it unique. */
+const NAME_SUFFIX_ROOM = 4;
 
 /** Every `assets/` or `embeds/` file an item names (pictures, videos, embed snapshots): what clean-up keeps. */
 export const usedMediaRels = (board: BoardFile): Set<string> => {

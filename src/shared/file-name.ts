@@ -36,7 +36,9 @@ export const cleanReferenceName = (name: string): string => {
   }
   stem = stem.replace(/[. ]+$/, '');
   if (stem === '') stem = 'file';
-  if (DEVICE_STEM.test(stem.split('.')[0] ?? stem)) stem = `${stem}-file`;
+  // Windows reads the part before the first dot (`con.tar.png` is the console too), so that part gets `-file`.
+  const [first = stem, ...rest] = stem.split('.');
+  if (DEVICE_STEM.test(first)) stem = [`${first}-file`, ...rest].join('.');
   const suffix = extension === '' ? '' : `.${extension}`;
   const room = REFERENCE_NAME_MAX - suffix.length;
   const cut = cutPoints(stem, room).replace(/[. ]+$/, '');
