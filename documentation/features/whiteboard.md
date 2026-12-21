@@ -162,6 +162,12 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   the board does not use yet, links that are not web addresses or board links are dropped, and a
   paste that would go over 3,000 items is refused with that number. HTML on the clipboard is never
   read.
+- **A full board says so.** A board holds 3,000 items and mind map topics together. Any add past
+  that (a tool, Ctrl+D or Alt-drag, a paste, a new topic, Ctrl+Enter's next sticky) changes
+  nothing and says "This board has 3,000 items and topics, the most a board can hold. Delete
+  some, or move them to a new board." When some still fit but not all, it says how many: "Only 2
+  more items fit on this board (it holds up to 3,000 items and topics), so nothing was pasted.
+  Delete some, or paste fewer."
 - **Unsaved changes survive a reload.** They are mirrored to the extension's storage, together
   with what each thing they touch was in the file, and merged into the file when the board opens
   again, by the same rules as on an open board. If nothing else changed, a line says they were put

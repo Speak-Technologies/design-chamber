@@ -12,6 +12,7 @@ import { applyOps, findItem, findTopic, freeId } from '../../../shared/board/ops
 import type { BoardFile, BoardId, BoardItem, BoardOp, BoardPage, RichText } from '../../../shared/board/schema.ts';
 import { stripDisplayControls } from '../../../shared/display-text.ts';
 import type { JsonObject } from '../../../shared/types.ts';
+import { BOARD_FULL_SENTENCE, boardRoomSentence } from '../../../guest/whiteboard/clipboard.ts';
 import { BOARD_ASK_IDS_MAX, BOARD_ITEMS_MAX, BOARD_PAGE_DEPTH_MAX, BOARD_PAGES_MAX } from '../../../shared/limits.ts';
 import type { Device } from '../../model/device-model.ts';
 import { remintMapCopies } from '../../model/board/mindmap/edits.ts';
@@ -204,6 +205,29 @@ const boardCount = (board: BoardFile): number => {
     }
   }
   return count;
+};
+
+export { BOARD_FULL_SENTENCE };
+
+/**
+ * Why `ops` can't go on `board`: an add (an item, a mind map with its topics, a topic) that takes the board past
+ * `BOARD_ITEMS_MAX`, counted in order as the ops apply (a delete before an add makes room). The ops would be skipped
+ * without a word, so the editor says this instead and changes nothing. `null` when they fit or add nothing.
+ */
+export const capRefusal = (board: BoardFile | null, ops: readonly BoardOp[]): string | null => {
+  if (board === null) return null;
+  const start = boardCount(board);
+  let count = start;
+  for (const op of ops) {
+    if (op.op === 'add') count += 1 + (op.item.type === 'mindmap' ? topicCount(op.item.root) : 0);
+    else if (op.op === 'topic-add') count += topicCount(op.topic);
+    else if (op.op === 'remove') {
+      const found = findItem(board, op.id);
+      if (found !== null) count -= 1 + (found.item.type === 'mindmap' ? topicCount(found.item.root) : 0);
+    } else continue;
+    if (count > BOARD_ITEMS_MAX) return boardRoomSentence(BOARD_ITEMS_MAX - start, 'added');
+  }
+  return null;
 };
 
 const topicCount = (root: unknown): number => {

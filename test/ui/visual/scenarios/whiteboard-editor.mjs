@@ -1025,6 +1025,41 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
   }
 
   // ------------------------------------------------------------ perf
+  // ------------------------------------------------------------ cap
+  // A board at its 3,000 items: every add says the limit and changes nothing (a tool, Ctrl+D, a paste, a topic).
+  if (part('cap')) {
+    const tag = 'page-1400-dark-wb-editor-cap';
+    console.log(tag);
+    const p = await open('page', 1400, 900, 'dark', tag);
+    await openBoard(p, 'reference-board');
+    const full = /This board has 3,000 items and topics, the most a board can hold\. Delete some, or move them to a new board\./;
+    const said = () => p.guest('return [...doc.querySelectorAll(".dc-wb-notice")].map((n) => n.textContent).join(" | ")');
+    const before = (await viewItems(p)).length;
+    const far = await p.guest(`let x = -1e9; for (const i of ${ED}.view.page().items) if (typeof i.x === "number") x = Math.max(x, i.x + (i.w || 0)); return x`);
+    await center(p, far + 600, 0, 0.5);
+    await letter(p, 's');
+    const box = await boxOf(p);
+    await clickPt(p, { x: box.x + box.w / 2, y: box.y + box.h / 2 });
+    await checkSoon(async () => full.test(await said()), `${tag}: a sticky placed at the cap names the limit`);
+    check((await viewItems(p)).length === before, `${tag}: and nothing is added`);
+    await p.shot(`${tag}-01-sticky`);
+    await p.guest(`${ED}.view.setSelection([${ED}.view.page().items.find((i) => i.type === "sticky").id]); return true`);
+    const clearSaid = async () => {
+      await p.guest('for (const n of doc.querySelectorAll(".dc-wb-notice")) n.querySelector("button[aria-label^=Dismiss], button[aria-label^=Close]")?.click(); return true');
+      await checkSoon(async () => !full.test(await said()), `${tag}: the sentence closes`);
+    };
+    await clearSaid();
+    await p.key('d', { code: 'KeyD', ctrl: true, focus: '.dc-wb-surface' });
+    await sleep(300);
+    check((await viewItems(p)).length === before && full.test(await said()), `${tag}: Ctrl+D at the cap names the limit and adds nothing`);
+    await clearSaid();
+    await p.guest('win.__clip = new DataTransfer(); win.__clip.setData("text/plain", "one more"); return true');
+    await clip(p, 'paste');
+    await sleep(300);
+    check((await viewItems(p)).length === before && full.test(await said()), `${tag}: a paste at the cap names the limit and adds nothing`);
+    await p.close();
+  }
+
   if (part('perf')) {
     const tag = 'page-1400-dark-wb-editor-perf';
     console.log(tag);

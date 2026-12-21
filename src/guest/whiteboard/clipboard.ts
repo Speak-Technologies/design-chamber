@@ -47,7 +47,16 @@ export type PastePlace = { at: { x: number; y: number } } | { offset: { dx: numb
 
 const NOTHING_TO_COPY = 'There is nothing to copy.';
 const TOO_MANY_TO_COPY = `One copy holds up to ${BOARD_CLIPBOARD_ITEMS_MAX.toLocaleString('en-US')} items. Select fewer and copy again.`;
-const OVER_ITEM_CAP = `A board holds up to ${BOARD_ITEMS_MAX.toLocaleString('en-US')} items. Pasting this would go over that.`;
+const CAP_WORDS = BOARD_ITEMS_MAX.toLocaleString('en-US');
+
+/** Said when an add is refused because the board holds as many items and topics as it can (requirement spec, Limits). */
+export const BOARD_FULL_SENTENCE = `This board has ${CAP_WORDS} items and topics, the most a board can hold. Delete some, or move them to a new board.`;
+
+/** Said when an add would go over the cap: full, or how many still fit. Nothing is added either way. */
+export const boardRoomSentence = (room: number, verb: 'pasted' | 'added'): string =>
+  room <= 0
+    ? BOARD_FULL_SENTENCE
+    : `Only ${room} more ${room === 1 ? 'item fits' : 'items fit'} on this board (it holds up to ${CAP_WORDS} items and topics), so nothing was ${verb}. ${verb === 'pasted' ? 'Delete some, or paste fewer.' : 'Delete some first.'}`;
 const NO_PAGE = 'That board page is gone, so there is nowhere to paste.';
 const NO_TEXT = 'There is no text to paste.';
 const NOTHING_TO_PASTE = 'There is nothing in that copy to paste.';
@@ -245,7 +254,7 @@ export const pasteItems = (board: BoardFile, pageId: string, json: string, place
   const source: Obj[] = [...(fragment.items as unknown as Obj[]), ...loose];
   if (source.length === 0) return { ok: false, message: NOTHING_TO_PASTE };
   const incoming = source.reduce((sum, item) => sum + 1 + (item.type === 'mindmap' ? topicIds(own(item, 'root')).length : 0), 0);
-  if (countOf(board) + incoming > BOARD_ITEMS_MAX) return { ok: false, message: OVER_ITEM_CAP };
+  if (countOf(board) + incoming > BOARD_ITEMS_MAX) return { ok: false, message: boardRoomSentence(BOARD_ITEMS_MAX - countOf(board), 'pasted') };
 
   // Every id is new to this board and to this paste: nothing pasted can take the place of something that is there.
   const taken = boardIds(board);
@@ -335,7 +344,7 @@ export const pasteTopics = (board: BoardFile, mapId: string, parentId: string, j
     }
   }
   if (parent === null) return { ok: false, message: 'That topic is gone, so there is nowhere to paste.' };
-  if (countOf(board) + topics.reduce((sum, topic) => sum + topicIds(topic).length, 0) > BOARD_ITEMS_MAX) return { ok: false, message: OVER_ITEM_CAP };
+  if (countOf(board) + topics.reduce((sum, topic) => sum + topicIds(topic).length, 0) > BOARD_ITEMS_MAX) return { ok: false, message: boardRoomSentence(BOARD_ITEMS_MAX - countOf(board), 'pasted') };
   const taken = boardIds(board);
   const mint = (id: string): string => {
     const made = freeId(id, (candidate) => taken.has(candidate));
@@ -365,7 +374,7 @@ export const pasteText = (board: BoardFile, pageId: string, text: string, at: { 
   const clean = cleanText(typeof text === 'string' ? text.replace(/\r\n?/g, '\n') : '');
   const parts = (options.perLine === true ? clean.split('\n') : [clean]).map((part) => part.trim().slice(0, BOARD_TEXT_MAX)).filter((part) => part !== '').slice(0, BOARD_PASTE_LINES_MAX);
   if (parts.length === 0) return { ok: false, message: NO_TEXT };
-  if (countOf(board) + parts.length > BOARD_ITEMS_MAX) return { ok: false, message: OVER_ITEM_CAP };
+  if (countOf(board) + parts.length > BOARD_ITEMS_MAX) return { ok: false, message: boardRoomSentence(BOARD_ITEMS_MAX - countOf(board), 'pasted') };
   const taken = boardIds(board);
   const size = defaultSize({ id: 'st', type: 'sticky' } as BoardItem);
   const columns = Math.min(parts.length, LINE_COLUMNS);

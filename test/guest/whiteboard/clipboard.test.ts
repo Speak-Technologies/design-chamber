@@ -192,7 +192,10 @@ describe('paste', () => {
     const full: BoardFile = { ...BOARD, pages: [BOARD.pages[0] as BoardFile['pages'][number], { id: 'pg_2', title: 'Later', items: many as unknown as BoardItem[] }] };
     // 12 on page one (8 items and 4 topics) and 2,988 here: one more fits nowhere.
     const result = pasteItems(full, 'pg_2', jsonOf(['st_3']), { at: { x: 0, y: 0 } });
-    assert.deepEqual(result, { ok: false, message: 'A board holds up to 3,000 items. Pasting this would go over that.' });
+    assert.deepEqual(result, { ok: false, message: 'This board has 3,000 items and topics, the most a board can hold. Delete some, or move them to a new board.' });
+    // Room for some, not all: nothing is pasted, and it says how many fit.
+    const roomy: BoardFile = { ...full, pages: [full.pages[0] as BoardFile['pages'][number], { id: 'pg_2', title: 'Later', items: many.slice(2) as unknown as BoardItem[] }] };
+    assert.deepEqual(pasteText(roomy, 'pg_2', 'a\nb\nc', { x: 0, y: 0 }, { perLine: true }), { ok: false, message: 'Only 2 more items fit on this board (it holds up to 3,000 items and topics), so nothing was pasted. Delete some, or paste fewer.' });
     assert.equal(pasteText(full, 'pg_2', 'one more', { x: 0, y: 0 }).ok, false);
     assert.equal(duplicateItems(full, ['mm_1']).ok, false);
   });

@@ -58,6 +58,7 @@ import {
   pickPage,
   LEAVE_WORDS_SENTENCE,
   PUT_BACK_OVERFLOW_SENTENCE,
+  capRefusal,
   putBackDroppedSentence,
   putBackFailedSentence,
   putBackOnLeaveSentence,
@@ -230,8 +231,14 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     paintChrome();
   };
 
+  /** Every edit of the user's goes here: an add past the board's cap is refused with the limit named, nothing changed. */
   const commit = (ops: BoardOp[], label: string): void => {
     if (ops.length === 0) return;
+    const full = capRefusal(doc.state().board, ops);
+    if (full !== null) {
+      say(full, 'warning', 'editor-board-full');
+      return;
+    }
     const outcome = doc.apply(ops, label);
     if (!outcome.ok) say(outcome.message, 'warning');
   };

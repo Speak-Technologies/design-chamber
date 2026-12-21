@@ -32,6 +32,8 @@ import {
   putBackTopicPlan,
   REMOVED_NOTICES_MAX,
   SAID_MAX,
+  BOARD_FULL_SENTENCE,
+  capRefusal,
   withRemoved,
   withSentence,
   withoutNotice,
@@ -362,6 +364,27 @@ test('Put it back on a full board says the board is full, and lands once there i
   const plan = putBackPlan(room, 'p1', { page: 'p1', item: was, index: 0 }, typedInto('My words'));
   assert.ok(plan.ok);
   assert.equal(textOn(landed(room, plan.ops), 'st_a'), 'My words');
+});
+
+test('an add past the board’s cap is refused before anything changes, with the limit named', () => {
+  const filler = (count: number): BoardItem[] => Array.from({ length: count }, (_, n) => item(`f_${n}`, 'sticky'));
+  const full = boardOf(page('p1', 'One', {}, filler(BOARD_ITEMS_MAX)));
+  const add: BoardOp = { op: 'add', page: 'p1', item: { id: 'st_new', type: 'sticky', x: 0, y: 0, w: 10, h: 10 } };
+  assert.equal(capRefusal(full, [add]), BOARD_FULL_SENTENCE);
+  assert.equal(BOARD_FULL_SENTENCE, 'This board has 3,000 items and topics, the most a board can hold. Delete some, or move them to a new board.');
+  // One short of the cap: one add fits, two do not (a duplicate of two adds nothing).
+  const nearly = boardOf(page('p1', 'One', {}, filler(BOARD_ITEMS_MAX - 1)));
+  assert.equal(capRefusal(nearly, [add]), null);
+  assert.equal(capRefusal(nearly, [add, { ...add, item: { ...add.item, id: 'st_2' } }]), 'Only 1 more item fits on this board (it holds up to 3,000 items and topics), so nothing was added. Delete some first.');
+  // A mind map counts its topics; a topic added to a map counts too.
+  const map: BoardOp = { op: 'add', page: 'p1', item: { id: 'mm', type: 'mindmap', x: 0, y: 0, root: { id: 't_1', text: 'A', children: [] } } };
+  assert.match(capRefusal(nearly, [map]) ?? '', /^Only 1 more item fits/, 'a map and its topic are 2');
+  const topic: BoardOp = { op: 'topic-add', map: 'mm', parent: 't_1', index: 0, topic: { id: 't_9', text: 'B' } };
+  assert.equal(capRefusal(full, [topic]), BOARD_FULL_SENTENCE);
+  // What adds nothing (a move, a style, a delete with an add) is never refused for the cap.
+  assert.equal(capRefusal(full, [{ op: 'set', id: 'f_1', props: { color: 'blue' } }]), null);
+  assert.equal(capRefusal(full, [{ op: 'remove', id: 'f_1' }, add]), null, 'one out, one in');
+  assert.equal(capRefusal(null, [add]), null);
 });
 
 // ---------------------------------------------------------------- the editor's own notices
