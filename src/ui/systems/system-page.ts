@@ -8,7 +8,7 @@
 
 import { mountBadge } from '@openchamber/sdk/ui';
 
-import type { CodeChangedResponse, SystemEditResponse, SystemExportResponse } from '../../shared/api.ts';
+import type { AssetGroupInput, CodeChangedResponse, SystemEditResponse, SystemExportResponse } from '../../shared/api.ts';
 import { sectionLabel } from '../../shared/agent/system-prompts.ts';
 import { toServiceError } from '../../guest/service-client.ts';
 import type { AskOutcome } from '../../guest/flows.ts';
@@ -26,7 +26,7 @@ import { client, feed, guestHost, host } from '../guest.ts';
 import { askResultText } from '../model/ask-bar-model.ts';
 import { CHECK_AGAIN_LABEL, codeChangedEligible, codeChangedLine } from '../model/code-changed-model.ts';
 import { RESTORE_NOTICE_MS, SHORT_NOTICE_MS } from '../model/findability-model.ts';
-import { folderName, plural, relativeTime } from '../model/format.ts';
+import { curlyApostrophes, folderName, plural, relativeTime } from '../model/format.ts';
 import { systemNameProblem } from '../model/new-system-model.ts';
 import type { Version } from '../model/restore-core.ts';
 import {
@@ -84,6 +84,11 @@ import { mountBoard, type BoardHandle } from './system-board.ts';
 import { mountBoardComments, type BoardCommentsHandle } from './board-pins.ts';
 import { boardCommentsChanged, systemDetailChanged } from '../model/system-events-model.ts';
 import { createIconStore } from './system-icons.ts';
+import { createPictureStore } from './system-pictures.ts';
+import { mountAssetGroups } from './asset-groups-view.ts';
+import { renderCover } from './system-cover.ts';
+import { NO_SYSTEM_FILES, groupsOf } from '../model/asset-groups-model.ts';
+import { coverView } from '../model/cover-model.ts';
 import { mountSystemScreens, type ScreensHandle } from './system-screens.ts';
 import { mountSystemBuild, type SystemBuildHandle } from './system-build.ts';
 import { renderSection, type SectionContext } from './section-panel.ts';
@@ -219,6 +224,10 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   });
   const icons = createIconStore(id, () => {
     if (!disposed && section === 'assets') paintPanel();
+  });
+  /** The group and cover pictures come out of the board once the cover or the Assets section asks (`system-pictures.ts`). */
+  const pictures = createPictureStore(id, () => {
+    if (!disposed && load === 'ready') paintPanel();
   });
   /** The board and the loaded screens both draw the system's files: a save, an undo, a restore or an agent turn redraws both. */
   const reloadStage = (): void => {
@@ -357,6 +366,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       if (disposed || mine !== loadTicket) return;
       detail = next;
       icons.invalidate();
+      pictures.invalidate();
       living = nextLiving;
       load = 'ready';
       if (next.unreadable === null) lastReadable = next;
@@ -791,6 +801,47 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     }
   };
 
+  // ------------------------------------------------------------ asset groups (Phase 4 S1)
+  /** Why asset groups can't be changed right now, or null. A group edit is its own save, so it waits for unsaved values to be saved or reset (they carry the same stamp). */
+  const groupsLock = (): string | null => {
+    if (!detail) return 'Loading';
+    if (viewing) return OLD_VERSION_SENTENCE;
+    const repo = repoHome();
+    if (repo !== null) return `${detail.name} lives in ${repo.label}. Change the groups there, or ask the agent here.`;
+    if (!detail.editable) return 'This system can’t be edited here right now.';
+    if (dirty()) return 'Save or discard your changes first.';
+    if (detail.stamps.systemJson == null) return NO_SYSTEM_FILES;
+    return null;
+  };
+
+  /** The one save for every group change: the whole list, the file's stamp, one version and an Undo in the notice. */
+  const saveGroups = async (groups: AssetGroupInput[], saved: string): Promise<{ sentence: string; stale: boolean } | null> => {
+    const stamp = detail?.stamps.systemJson;
+    if (stamp == null) return { sentence: NO_SYSTEM_FILES, stale: false };
+    try {
+      const answer = await client.call('POST /systems/:id/edits', { params: { id }, body: { op: 'save', stamps: { systemJson: stamp }, assetGroups: groups } });
+      savedNotice(answer, saved);
+      await reload();
+      reloadStage();
+      return null;
+    } catch (error) {
+      const failure = toServiceError(error);
+      return { sentence: curlyApostrophes(failure.message), stale: failure.code === 'stale' };
+    }
+  };
+
+  const assetsView = mountAssetGroups({
+    id,
+    save: saveGroups,
+    added: async () => {
+      await reload();
+      reloadStage();
+    },
+    reload: () => void reload().then(() => reloadStage()),
+    pictures: () => pictures.view(),
+    retryPictures: () => pictures.retry(),
+  });
+
   const reset = (): void => {
     pending = new Map();
     editBase = null;
@@ -1201,6 +1252,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     selectEntry: (entry) => select(section, entry),
     icons: () => icons.view((current.icons ?? []).map((icon) => icon.file)),
     retryIcons: () => icons.retry(),
+    groups: assetsView.el,
   });
 
   /** The Board and Screens switch, and which of the two is on the stage. */
@@ -1277,6 +1329,9 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       );
       const codeEl = codeChangedNote();
       if (codeEl !== null) panelScroll.prepend(codeEl);
+      // The cover leads the panel (S5): the system's own words and colours, from data the service already checked.
+      if (detail.cover !== undefined) panelScroll.prepend(renderCover(coverView(detail.cover, pictures.view().pictures, Date.now(), localeOf()), compact));
+      if (!compact && section === 'assets') assetsView.update({ groups: groupsOf(detail.assetGroups), cover: detail.cover?.logo ?? null, locked: groupsLock(), locale: localeOf() });
       const readOnlyEl = readOnly === null ? null : h('p', { class: 'dc-syspg-readonly', 'data-testid': 'read-only' }, h('strong', null, readOnly.lead), ` ${readOnly.rest}`);
       const railEl = compact ? railLiving() : null;
       const areas = panelScroll.lastElementChild;
@@ -1505,6 +1560,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     boardComments.dispose();
     board.dispose();
     icons.dispose();
+    pictures.dispose();
+    assetsView.dispose();
     screens.dispose();
     notices.dispose();
     el.remove();

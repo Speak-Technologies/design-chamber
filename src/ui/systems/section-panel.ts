@@ -44,6 +44,8 @@ export type SectionContext = {
   /** The icon pictures for the Assets section (loads them when first asked). */
   icons: () => IconView;
   retryIcons: () => void;
+  /** The asset groups (Phase 4 S1), kept alive by the page so an upload or an open name box survives a repaint. */
+  groups: HTMLElement | null;
 };
 
 const GROUP_ORDER: readonly ColourGroup[] = ['brand', 'surface', 'text', 'border', 'status', 'data', 'other'];
@@ -520,6 +522,7 @@ export const renderSection = (ctx: SectionContext, section: SystemSection): HTML
       break;
     }
     case 'assets': {
+      if (ctx.groups !== null) root.append(h('section', { class: 'dc-sp-group dc-sp-groups', 'aria-label': 'Asset groups' }, h('h3', { class: 'dc-sp-group-title' }, 'Asset groups'), ctx.groups));
       root.append(...assetGroups(ctx));
       break;
     }

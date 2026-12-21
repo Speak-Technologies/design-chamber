@@ -614,3 +614,49 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** every system the app makes has system.json; found while writing the UI contract
 **Fix prompt:**
 > In `src/service/systems/edits.ts`, give the `assetGroups` path its own sentence ("system.json can't be read, so the groups can't be changed here. Ask the agent to fix it.") and, when the file is absent and the stamp is null, create it as `{ "version": 1, "assetGroups": [...] }` like `withAssetEntries` does. Add both cases to `test/service/systems/asset-groups-routes.test.ts`. Run `npm run check` and `npm run guest-check`.
+
+### KI-136: The rail and a phone can't manage asset groups
+🟣 Minor · found 2026-12-21 · `src/ui/systems/system-page.ts` (`paintPanel`) · owner: ui-ux-developer
+**What:** the rail (320 to 480 px) and a phone (which shows the rail's layout) draw no section detail, as for every other section, so groups, uploads and the cover choice are only on the full-screen page. The rail shows the compact cover and the Assets count, and its hint says where values are changed.
+**Who:** the OpenChamber user working from the rail or a phone · **Seen:** visible
+**Happens:** every time on the rail · common · **Effect:** one extra trip to the full-screen page
+**Why not fixed now:** the whole system page decides this for every section; changing it is a design call, not part of S5
+**Fix prompt:**
+> In `src/ui/systems/system-page.ts`, decide with the user whether the rail gets an Assets section detail (read only first: the cover and the groups' tiles, no menus). If yes, draw `assetsView.el` in compact mode with `locked` set to "Change groups in full screen." Add a scenario step in `test/ui/visual/scenarios/system-assets.mjs`. Run the four gates.
+
+### KI-137: No way to pick a different cover, or clear it
+🟣 Minor · found 2026-12-21 · `src/ui/systems/asset-groups-view.ts` · owner: backend-developer, then ui-ux-developer
+**What:** the service derives the cover (the first picture of the group with the id `logos`, else the first logo) and stores no cover choice. "Use as cover" therefore moves the picture to the front of Logos, and the cover can't be cleared. The library card also can't show the cover logo, because `SystemSummary` carries none.
+**Who:** the OpenChamber user · **Seen:** visible
+**Happens:** whenever someone wants the cover to differ from the first logo, or none · occasional · **Effect:** the Logos group order doubles as the cover choice
+**Why not fixed now:** it needs a `cover` key in `system.json` and a summary field; found while building the UI against the contract
+**Fix prompt:**
+> Add `cover: { logo: string | null }` to `system.json` (`src/shared/system-json.ts`), read it in the service's `coverOf` (null means none, absent means the first Logos picture), and add `coverLogo` to `SystemSummary`. In the UI replace `useAsCover` in `src/ui/model/asset-groups-model.ts` with a `cover` field on the save, add "Clear cover" to the tile menu, and draw the logo on the library card (`system-plate.ts`). Run the four gates and `system-assets.mjs`.
+
+### KI-138: Tiles can't be dragged to a group or into a new order
+🟣 Minor · found 2026-12-21 · `src/ui/systems/asset-groups-view.ts` · owner: ui-ux-developer
+**What:** moving a file, reordering files and reordering groups all go through menus (Move to, Move earlier or later, Move up or down), which satisfy the keyboard and touch rule. Dragging a tile onto a group would be quicker with a mouse.
+**Who:** the OpenChamber user with many files · **Seen:** visible
+**Happens:** every move · common · **Effect:** two steps where a drag would be one
+**Why not fixed now:** the menu route is complete and accessible; a drag adds drop targets that fight the file-drop zones
+**Fix prompt:**
+> In `src/ui/systems/asset-groups-view.ts` add pointer drag from a tile to a group section (reuse `moveItem`), keeping the menu as the alternative, with a drop highlight that differs from the file-drop one. Add a scenario step and keep the 1,000-asset p95 check green.
+
+### KI-139: Picture tiles come from a second read of the board
+🟣 Minor · found 2026-12-21 · `src/ui/systems/system-pictures.ts` · owner: backend-developer
+**What:** the service has no route that returns one asset file, so the panel reads the specimen board once more and takes the pictures out of it (as it does for icons). A picture the board didn't draw (over the board's limits) shows its kind mark instead of a picture, and a very large system makes that read slow.
+**Who:** the OpenChamber user with many or large pictures · **Seen:** visible
+**Happens:** a picture the board skips, or hundreds of pictures · occasional · **Effect:** a plain mark instead of a thumbnail
+**Why not fixed now:** a thumbnail route is a service change outside this task
+**Fix prompt:**
+> Add `GET /systems/:id/asset-thumb?file=` to `src/service/routes/` (path through `resolveInside`, picture types only, a cached 240 px PNG or the SVG itself), type it in `src/shared/api.ts`, and make `system-pictures.ts` ask it for the tiles in view instead of reading the board. Run the four gates and `system-assets.mjs`.
+
+### KI-140: Video and PDF uploads call the staged upload routes from the panel
+🟣 Minor · found 2026-12-21 · `src/ui/systems/media-upload.ts` · owner: backend-developer
+**What:** `uploadBinary` in `src/guest/service-client.ts` has no `purpose` argument, so the panel opens the staged upload itself (`POST /uploads` with `purpose: 'media'`, pieces, then the file). It works, but the piece size and base64 handling now live in two places.
+**Who:** maintainers · **Seen:** invisible
+**Happens:** never for users · rare · **Effect:** duplicated upload logic
+**Why not fixed now:** `src/guest/**` is outside the UI lane
+**Fix prompt:**
+> Add `uploadStaged(file, purpose, onProgress, shouldStop)` to `src/guest/service-client.ts` (pieces of `BASE64_CHUNK_BYTES`, deleting the upload on a stop or failure) and use it from `src/ui/systems/media-upload.ts`. Add a test in `test/guest/`. Run the four gates.
+

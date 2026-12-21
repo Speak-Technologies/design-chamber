@@ -25,10 +25,12 @@ export const motionCountText = (tokens: readonly SystemToken[]): string => {
 };
 
 /** "12 icons, 3 files": icons are named apart from the fonts and source files beside them. Empty text for none. */
-export const assetsCountText = (detail: Pick<SystemDetail, 'fonts' | 'sourceFiles'> & Partial<Pick<SystemDetail, 'icons'>>): string => {
+export const assetsCountText = (detail: Pick<SystemDetail, 'fonts' | 'sourceFiles'> & Partial<Pick<SystemDetail, 'icons' | 'assetGroups'>>): string => {
   const icons = detail.icons?.length ?? 0;
   const files = detail.fonts.length + detail.sourceFiles.length;
-  return [icons > 0 ? plural(icons, 'icon') : null, files > 0 ? plural(files, 'file') : null].filter((part) => part !== null).join(', ');
+  // Phase 4 S1: the asset groups that hold something lead ("2 groups, 12 icons").
+  const groups = (detail.assetGroups ?? []).filter((group) => group.items.length > 0).length;
+  return [groups > 0 ? plural(groups, 'group') : null, icons > 0 ? plural(icons, 'icon') : null, files > 0 ? plural(files, 'file') : null].filter((part) => part !== null).join(', ');
 };
 
 export type IconPicture = { src: string };

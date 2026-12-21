@@ -77,7 +77,7 @@ export const sectionCount = (detail: SystemDetail, section: SystemSection): numb
     case 'brand':
       return detail.brand.length + detail.logos.length;
     case 'assets':
-      return (detail.icons?.length ?? 0) + detail.fonts.length + detail.sourceFiles.length;
+      return (detail.icons?.length ?? 0) + detail.fonts.length + detail.sourceFiles.length + (detail.assetGroups ?? []).reduce((sum, group) => sum + group.items.length, 0);
     default:
       return tokensOf(detail, section).length;
   }

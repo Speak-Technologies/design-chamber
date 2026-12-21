@@ -238,8 +238,9 @@ A `/design-system` chat asks its questions in place, as one chat block with thre
 Code: `src/ui/blocks/system-ask*.ts`, `src/ui/model/system-ask-model.ts` (pure) and `parseSystemAskArgs` in `src/ui/model/block-args.ts`. Visual check: `test/ui/visual/scenarios/system-ask.mjs`.
 
 ## Asset groups and the cover (Phase 4)
-A system's logos, pictures, videos and PDFs show in **asset groups** under Brand & marketing. Backend only for now: the
-panel that renames, reorders and fills groups is the UI lane's next step ([UI contract](../specs/phase-4-s-e-ui-contract.md)).
+A system's logos, pictures, videos and PDFs show in **asset groups** under Brand & marketing. The Assets section of the
+design system page on the full-screen page renames, reorders and fills them ([page](../pages/design-systems.md#asset-groups-and-the-cover-phase-4),
+[UI contract](../specs/phase-4-s-e-ui-contract.md)).
 - **Where they come from.** `system.json` `assetGroups`: up to 24 groups, each with an id, a name (1 to 40 characters,
   unique ignoring case), a tile size (`s`, `m` or `l`) and its files in order. A file is a picture in `assets/logos/`,
   or a picture, MP4, WebM or PDF in `assets/media/`, in one group only.
@@ -266,6 +267,14 @@ panel that renames, reorders and fills groups is the UI lane's next step ([UI co
   picture of the Logos group, and when the system last changed.
 - **Review.** Written groups and media files are part of the Brand fingerprint, so changing them asks for review of
   Brand; a system with neither keeps the fingerprint it had before.
+- **In the panel.** Every change (new group, rename, delete, tile size, move a group, move a file, set the cover) sends
+  the whole list of groups in one save with the file's stamp, so it is one version with one Undo; the Logos group is sent
+  with its id and Other never is. "Use as cover" moves a picture to the front of Logos (and makes Logos when there is none),
+  because the cover is the first picture of Logos; there is no separate cover choice and no way to clear it. A refused
+  change shows the service's own sentence beside what the user typed. Files go up one at a time: a picture in memory, a
+  video or PDF staged on disk (`purpose: 'media'`), then filed with `POST /systems/:id/assets` (`kind: 'media'`, the group).
+  The panel checks type, size and the system limits first, in the service's words, so a refusal doesn't wait for the
+  upload. The tiles' pictures are read out of the specimen board, the way icons are.
 
 ## Files (Phase 4)
 Every file in a system's `assets/` and `sources/`, so old fonts, replaced logos and sources can be cleared without the
@@ -316,4 +325,4 @@ Components can sit in named groups ("Actions", "Inputs", "Feedback") on the boar
 **Pin to project…** in the row menu (the pin is set in Settings, per project) and building a repo-backed system from the list. **Continue in chat** is in the row menu.
 
 ## Where it lives in the code
-`src/ui/systems/` (the list, `system-row.ts` and `system-plate.ts` shared with the library, `system-tile.ts`, the sheet, the one seam for opening a system), `src/ui/model/systems-model.ts` and `new-system-model.ts` (pure), `src/ui/components/systems-store.ts` (the list, kept fresh by the change feed), `src/guest/make-system.ts` (create, upload, ask, register), `src/guest/service-client.ts` (`uploadBinary`). Files and component groups (Phase 4): `src/service/systems/files.ts` (the listing), the `files-trash` op in `src/service/systems/edits.ts`, `src/shared/system-files.ts` and `src/shared/component-groups.ts` (rules and sentences), `src/guest/fakes/systems-files.ts`; tests `test/service/systems/{files-routes,component-groups-routes,component-groups-board}.test.ts`, `test/shared/{system-files,component-groups}.test.ts`. Existing systems: `src/service/systems/candidates.ts` (discovery, pure), `scan-folder.ts` (`validateLocation`), `extract.ts` (location scans, the contract verdict), `register.ts` and `routes/system-register.ts`; tests `test/service/systems/{candidates,scan-folder,location-scan,register}.test.ts` and the read-only proof in `repo-readonly.test.ts`. Tests: `test/ui/systems-list-model.test.ts`, `test/ui/systems-library-model.test.ts`, `test/ui/new-system-model.test.ts`, `test/guest/make-system.test.ts`, `test/guest/binary-upload.test.ts`; the screens: `test/ui/visual/scenarios/design-systems-list.mjs` and `existing-system.mjs` (the existing start, discovery, locations, register).
+`src/ui/systems/` (the list, `system-row.ts` and `system-plate.ts` shared with the library, `system-tile.ts`, the sheet, the one seam for opening a system), `src/ui/model/systems-model.ts` and `new-system-model.ts` (pure), `src/ui/components/systems-store.ts` (the list, kept fresh by the change feed), `src/guest/make-system.ts` (create, upload, ask, register), `src/guest/service-client.ts` (`uploadBinary`). Asset groups and the cover in the panel (Phase 4): `src/ui/model/{asset-groups-model,asset-pictures-model,cover-model}.ts` (pure), `src/ui/systems/{asset-groups-view,media-upload,system-cover,system-pictures}.ts`, `src/ui/styles/system-assets.css`; tests `test/ui/asset-groups-model.test.ts` and the scenario `test/ui/visual/scenarios/system-assets.mjs`. Files and component groups (Phase 4): `src/service/systems/files.ts` (the listing), the `files-trash` op in `src/service/systems/edits.ts`, `src/shared/system-files.ts` and `src/shared/component-groups.ts` (rules and sentences), `src/guest/fakes/systems-files.ts`; tests `test/service/systems/{files-routes,component-groups-routes,component-groups-board}.test.ts`, `test/shared/{system-files,component-groups}.test.ts`. Existing systems: `src/service/systems/candidates.ts` (discovery, pure), `scan-folder.ts` (`validateLocation`), `extract.ts` (location scans, the contract verdict), `register.ts` and `routes/system-register.ts`; tests `test/service/systems/{candidates,scan-folder,location-scan,register}.test.ts` and the read-only proof in `repo-readonly.test.ts`. Tests: `test/ui/systems-list-model.test.ts`, `test/ui/systems-library-model.test.ts`, `test/ui/new-system-model.test.ts`, `test/guest/make-system.test.ts`, `test/guest/binary-upload.test.ts`; the screens: `test/ui/visual/scenarios/design-systems-list.mjs` and `existing-system.mjs` (the existing start, discovery, locations, register).

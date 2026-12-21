@@ -521,6 +521,21 @@ const addMotionAndIcons = (detail: SystemDetail): void => {
 const ICON_SHAPES = ['<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', '<path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2"/>', '<circle cx="12" cy="5" r="2"/><path d="M12 7v13M5 13a7 7 0 0 0 14 0"/>', '<path d="M6 6l6 6-6 6M13 6l6 6-6 6"/>'];
 
 /** The icon grid the way the service's board bundles it: each icon only as an `<img>` of a data URL. The last one is left out, as a file too large to draw is. */
+/** Phase 4 S1: a picture of an asset file the way the board draws it, a small svg whose colour comes from the name. */
+const fakePicture = (file: string): string => {
+  const base = file.slice(file.lastIndexOf('/') + 1);
+  let hash = 0;
+  for (const ch of base) hash = (hash * 31 + ch.charCodeAt(0)) % 360;
+  const letter = (base.replace(/[^a-z0-9]/gi, '')[0] ?? '?').toUpperCase();
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 90"><rect width="120" height="90" rx="10" fill="hsl(${hash} 55% 55%)"/><circle cx="60" cy="45" r="26" fill="hsl(${hash} 55% 90%)"/><text x="60" y="55" font-size="30" font-family="sans-serif" text-anchor="middle" fill="hsl(${hash} 55% 30%)">${letter}</text></svg>`;
+  return `<div class="dc-card"><img class="dc-logo dc-asset-picture" style="width:120px;height:90px" src="data:image/svg+xml;base64,${btoa(svg)}" alt=""><div class="dc-value">${base}</div></div>`;
+};
+
+const fakeAssetPictures = (detail: SystemDetail): string => {
+  const cards = (detail.assetGroups ?? []).flatMap((group) => group.items.filter((item) => item.kind === 'picture').map((item) => fakePicture(item.file)));
+  return cards.length === 0 ? '' : `<h2>Logos and pictures</h2><div class="dc-grid">${cards.join('')}</div>`;
+};
+
 const fakeIconGrid = (detail: SystemDetail): string => {
   if (detail.icons.length === 0) return '';
   const cards = detail.icons.map((icon, index) => {
@@ -744,6 +759,15 @@ export const createFakeSystems = (deps: {
     return detail;
   };
   const detailOfId = (id: string): SystemDetail | undefined => details.get(id);
+  /** Phase 4 S5: the cover the service derives (first picture of Logos, else the first logo). */
+  const withCover = (detail: SystemDetail): SystemDetail => {
+    const logos = detail.assetGroups?.find((group) => group.id === 'logos');
+    const firstPicture = logos?.items.find((item) => item.kind === 'picture')?.file ?? null;
+    const plates = detail.tokens.filter((token) => token.section === 'colours' && token.light && !token.light.text.startsWith('var(')).slice(0, 6).map((token) => ({ name: token.name, value: token.light?.text ?? '' }));
+    const first = detail.overview?.text.split('\n')[0]?.trim() ?? '';
+    detail.cover = { name: detail.name, description: first === '' ? null : first, plates, logo: firstPicture ?? (detail.logos[0] ? `assets/logos/${detail.logos[0].file}` : null), updated: detail.updated };
+    return detail;
+  };
   const livingView = (row: SystemSummary): LivingPageResponse => {
     const detail = detailFor(row);
     if (detail.home.kind !== 'repo') return { home: 'internal' };
@@ -781,7 +805,7 @@ export const createFakeSystems = (deps: {
     const screenCards = detail.screens.length === 0 ? '' : `<h2>Screens</h2><div class="row">${detail.screens.map((screen) => `<div data-dc-entry="screen:${screen.id}" class="cmp"><strong>${screen.title}</strong><br>${screen.kind}<br><small>Open in Screens</small></div>`).join('')}</div>`;
     const bg = dark ? '#17191b' : '#fbfaf7';
     const fg = dark ? '#eef2f1' : '#1d2423';
-    return `<!doctype html><html><head><meta charset="utf-8"><title>${detail.name}</title><style>body{margin:0;padding:28px;background:${bg};color:${fg};font:15px system-ui,sans-serif}h1{margin:0 0 16px;font-size:26px}h2{font-size:13px;margin:26px 0 10px;opacity:.7}.row{display:flex;flex-wrap:wrap;gap:12px}.sw{margin:0;width:110px}.sw span{display:block;height:64px;border-radius:10px;border:1px solid #8884}.sw figcaption{font-size:12px;margin-top:4px}.cmp{padding:12px 18px;border:1px solid #8886;border-radius:10px}[data-dc-entry]{cursor:pointer}</style></head><body><h1>${detail.name}</h1><h2>Colours</h2><div class="row">${colours}</div><h2>Typography</h2>${types}<h2>Components</h2><div class="row">${parts}</div>${screenCards}${fakeIconGrid(detail)}</body></html>`;
+    return `<!doctype html><html><head><meta charset="utf-8"><title>${detail.name}</title><style>body{margin:0;padding:28px;background:${bg};color:${fg};font:15px system-ui,sans-serif}h1{margin:0 0 16px;font-size:26px}h2{font-size:13px;margin:26px 0 10px;opacity:.7}.row{display:flex;flex-wrap:wrap;gap:12px}.sw{margin:0;width:110px}.sw span{display:block;height:64px;border-radius:10px;border:1px solid #8884}.sw figcaption{font-size:12px;margin-top:4px}.cmp{padding:12px 18px;border:1px solid #8886;border-radius:10px}[data-dc-entry]{cursor:pointer}</style></head><body><h1>${detail.name}</h1><h2>Colours</h2><div class="row">${colours}</div><h2>Typography</h2>${types}<h2>Components</h2><div class="row">${parts}</div>${screenCards}${fakeAssetPictures(detail)}${fakeIconGrid(detail)}</body></html>`;
   };
   const stampBump = (detail: SystemDetail): void => {
     detail.revision += 1;
@@ -1009,7 +1033,7 @@ export const createFakeSystems = (deps: {
         if (!inThisRoot()) throw new ServiceError('not-found', 'That design system is no longer in your Designs folder.');
         const row = find(params.id);
         if (detailFailing) throw new ServiceError('internal', 'The design system could not be read.');
-        return structuredClone(detailFor(row));
+        return structuredClone(withCover(detailFor(row)));
       },
       'POST /systems/:id/edits': ({ params, body }) => {
         const row = find(params.id);
