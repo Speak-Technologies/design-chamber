@@ -10,7 +10,7 @@
 //   - SVG: UTF-8 text whose first element is `<svg`, at most 5 MB, and only ever shown as a picture;
 //   - MP4: a box walk over headers (at most `BOX_WALK_MAX` boxes, `moov` found by seeking past `mdat`), the
 //     length from `mvhd`, every track's `mdhd` and the video track's `stts` sum (the longest wins, so a file whose
-//     header claims less than its samples is measured by its samples), the codec from `stsd`;
+//     header claims less than its samples is measured by its samples), the codec from `stsd` (H.264, AV1, VP9);
 //   - WebM: the EBML header with DocType `webm`, Segment Info's length, every Cluster's timestamp (the latest wins),
 //     and the tracks' CodecID.
 // Caps come from limits.ts: 50 MP a picture, 8 MP a frame of an animated one, 600 s a video. HEIC is refused (Chromium
@@ -390,8 +390,9 @@ const timing = async (source: MediaByteSource, box: Box): Promise<[number, numbe
  */
 const lengthOf = (floor: number, whole: boolean): number | null => (floor > BOARD_VIDEO_SECONDS_MAX || (whole && floor > 0) ? floor : null);
 
-const VIDEO_CODECS: Readonly<Record<string, string>> = { avc1: 'avc1', avc3: 'avc1', av01: 'av01' };
-const CODEC_NAMES: Readonly<Record<string, string>> = { hvc1: 'HEVC', hev1: 'HEVC', vp09: 'VP9 in MP4', mp4v: 'MPEG-4 Part 2', apcn: 'ProRes', apch: 'ProRes' };
+/** The MP4 codecs a board plays: the WebM list's H.264, AV1 and VP9 (Chrome's MediaRecorder writes VP9 for `video/mp4`). */
+const VIDEO_CODECS: Readonly<Record<string, string>> = { avc1: 'avc1', avc3: 'avc1', av01: 'av01', vp09: 'vp09' };
+const CODEC_NAMES: Readonly<Record<string, string>> = { hvc1: 'HEVC', hev1: 'HEVC', mp4v: 'MPEG-4 Part 2', apcn: 'ProRes', apch: 'ProRes' };
 
 const sniffMp4 = async (source: MediaByteSource, name: string, top: readonly Box[], budget: { left: number }): Promise<MediaSniff> => {
   const moov = findBox(top, 'moov');
