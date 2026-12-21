@@ -119,8 +119,8 @@ const NAMED_REFS: Readonly<Record<string, string>> = {
   yen: '\u00a5', cent: '\u00a2', sect: '\u00a7', para: '\u00b6', shy: '\u00ad',
 };
 
-/** End of a comment-like region starting at `at` (comment, CDATA, PI or bogus comment), bounded by `to`. */
-const commentLikeEnd = (raw: string, at: number, to: number): number => {
+/** End of a comment-like region starting at `at` (comment, CDATA, PI or bogus comment), bounded by `to`. Find and replace (find-text.ts) splits text at the same places. */
+export const commentLikeEnd = (raw: string, at: number, to: number): number => {
   if (raw.startsWith('<!--', at)) {
     const end = raw.indexOf('-->', at + 4);
     return end === -1 || end + 3 > to ? to : end + 3;
@@ -134,7 +134,7 @@ const commentLikeEnd = (raw: string, at: number, to: number): number => {
 };
 
 /** End of a tag-like region (`<name …>` or `</name …>`), honouring quoted attribute values, bounded by `to`. */
-const tagLikeEnd = (raw: string, at: number, to: number): number => {
+export const tagLikeEnd = (raw: string, at: number, to: number): number => {
   let i = at + 1;
   let quote = '';
   while (i < to) {
