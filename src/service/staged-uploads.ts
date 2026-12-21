@@ -112,6 +112,8 @@ const PART_PATTERN = /^u_[A-Za-z0-9_-]{8,40}\.part$/;
 const codeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | null)?.code;
 const mintId = (): string => `u_${randomBytes(16).toString('base64url')}`;
 const NO_FOLLOW = constants.O_NOFOLLOW ?? 0;
+/** What `open` with O_EXCL throws when the name is taken, for a name refused before or after it. */
+const nameTaken = (file: string): NodeJS.ErrnoException => Object.assign(new Error(`EEXIST: file already exists, open '${file}'`), { code: 'EEXIST', path: file });
 
 /** A real folder (not a link, not a junction, not a file), or null when it is not there. Throws when it is something else. */
 const plainFolder = async (folder: string): Promise<boolean> => {
@@ -290,6 +292,9 @@ export const createStagedUploads = (options: StagedUploadsOptions): StagedUpload
         const id = newId();
         if (!UPLOAD_ID_PATTERN.test(id)) throw new ApiError('internal', 'Design Chamber made a bad upload id.');
         const file = path.join(folder, `${id}.part`);
+        // Windows has no O_NOFOLLOW, and its O_EXCL (CREATE_NEW) goes through a dangling link to make the file it
+        // points at, so anything already at the name is refused here first, on every system.
+        if ((await lstat(file).catch((error: unknown) => (codeOf(error) === 'ENOENT' ? null : Promise.reject(error)))) !== null) throw nameTaken(file);
         // O_EXCL: never over anything already at the name (a file, a link, a dangling link, a FIFO).
         const handle = await open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NO_FOLLOW, 0o600);
         let info;
@@ -298,6 +303,9 @@ export const createStagedUploads = (options: StagedUploadsOptions): StagedUpload
         } finally {
           await handle.close();
         }
+        // A link put at the name between that look and the open (Windows) leaves the name not this file: refused.
+        const named = await lstat(file).catch(() => null);
+        if (named === null || !named.isFile() || named.dev !== info.dev || named.ino !== info.ino) throw nameTaken(file);
         entries.set(id, { id, purpose, total, received: 0, count: 0, bytes: 0, created: now(), file, dev: info.dev, ino: info.ino, queue: Promise.resolve(), gone: false, heard: now(), inFlight: 0 });
         return id;
       } finally {
