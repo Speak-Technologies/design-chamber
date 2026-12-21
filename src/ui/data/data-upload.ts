@@ -22,6 +22,11 @@ export type DataUpload = {
   cancel: () => void;
 };
 
+/** Frees a finished upload nobody will use (its sheet closed before the file was added). A failed delete expires. */
+export const freeUpload = async (uploadId: string): Promise<void> => {
+  await client.call('DELETE /uploads/:id', { params: { id: uploadId } }).catch(() => undefined);
+};
+
 /** Characters of the whole file as base64: what `total` counts for a base64 upload. */
 const base64Length = (bytes: number): number => 4 * Math.ceil(bytes / 3);
 

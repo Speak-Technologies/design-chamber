@@ -213,8 +213,11 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   scope.listen(scroll, 'scroll', hideTip, { passive: true });
 
   // ---------------------------------------------------------------- trace and rows
+  /** The sheets this view opened: closed with it, so nothing they started acts after the page has gone. */
+  let rowsSheet: { close: () => void } | null = null;
+  let addSheet: { close: () => void } | null = null;
   const rowsFor = (ref: TraceRef | null, dataset: string | null, heading: string, subtitle: string, partId: string): void => {
-    openRowsSheet(root, {
+    rowsSheet = openRowsSheet(root, {
       title: heading,
       subtitle,
       // The columns the part reads come first, so the one behind the number is in view.
@@ -689,7 +692,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       void host.toast({ kind: 'error', message: accepted.message, dismiss: true });
       return;
     }
-    openAddFileSheet({
+    addSheet = openAddFileSheet({
       host: root,
       layout,
       slug,
@@ -697,6 +700,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       format: accepted.format,
       baseSha: () => page?.definitionSha ?? '',
       onAdded: (next, name) => {
+        if (disposed) return;
         pageChanged(next);
         notice.show({
           title: addedLine(name),
@@ -778,6 +782,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       disposed = true;
       trace?.close();
       sources?.close();
+      addSheet?.close();
+      rowsSheet?.close();
       notice.dispose();
       checks.dispose();
       scope.dispose();

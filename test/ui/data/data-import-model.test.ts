@@ -8,6 +8,7 @@ import { describe, test } from 'node:test';
 import { readSourceFile } from '../../../src/shared/data/read/source.ts';
 import type { ReadTable } from '../../../src/shared/data/read/types.ts';
 import {
+  madeClosedLine,
   acceptDataFile,
   FILE_TYPES_LINE,
   addFailedLine,
@@ -289,4 +290,12 @@ describe('the preview’s status line counts in plain words (browser pass item 1
     assert.equal(previewStatusLine('3 rows read.', 4, 2), '3 rows read. 4 columns. 2 things to check.');
     assert.equal(previewStatusLine('3 rows read.', 1200, 0), '3 rows read. 1,200 columns.');
   });
+});
+
+test('closing New data page after the page is made says where it went (review item 1)', () => {
+  assert.equal(madeClosedLine('Sales 2026'), 'Made Sales 2026. Open it from the list to ask the agent.');
+  // A title is shown as words: no controls, bounded.
+  assert.equal(madeClosedLine('A‮b'), 'Made Ab. Open it from the list to ask the agent.');
+  assert.ok(madeClosedLine('x'.repeat(500)).length < 200);
+  assert.ok(!madeClosedLine('a').includes('—'));
 });

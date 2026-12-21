@@ -227,6 +227,123 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
     await p.close();
   }
 
+  // ------------------------------------------------------------ closing a sheet stops what it started (review item 1, KI-112)
+  if (part('close')) {
+    for (const s of [{ name: 'page-1400', surface: 'page', width: 1400, theme: 'dark' }, { name: 'rail-320', surface: 'panel', width: 320, theme: 'light' }]) {
+      const tag = `${s.name}-${s.theme}-data-close`;
+      console.log(tag);
+      const p = await open({ surface: s.surface, width: s.width, theme: s.theme, label: tag });
+      const log = () => p.host(`${DATA}.log()`);
+      const toasts = async () => JSON.parse(await p.host('JSON.stringify(window.__host.toasts.map((t) => t.message))'));
+      const noPage = () => p.guest('return !doc.querySelector(".dc-data-view")');
+      const startWith = async (name) => {
+        await openNew(p, s.surface);
+        await choose(p, '.dc-data-new-sheet', name, salesCsv(400));
+        await previewReady(p);
+        await p.click('.dc-data-new-sheet .dc-sheet-foot button', { text: 'Start' });
+      };
+      const sheetGone = (what) => checkSoon(() => p.guest('return !doc.querySelector(".dc-data-new-sheet")'), `${tag}: ${what} closes the sheet`);
+
+      // Escape (twice) while the file goes up: nothing is made, and the staged file is freed.
+      await p.host(`${DATA}.slowUploads(400); true`);
+      await startWith('alpha.csv');
+      await p.waitFor('const u = doc.querySelector(".dc-data-upload"); return !!u && !u.hidden', 'the progress line');
+      await p.key('Escape');
+      await p.key('Escape');
+      await sheetGone('Escape during the upload');
+      await p.host(`${DATA}.slowUploads(0); true`);
+      await sleep(1000);
+      let l = await log();
+      check(l.creates.length === 0 && l.adds.length === 0 && l.prompts.length === 0 && l.uploads.at(-1)?.deleted === true && (await noPage()), `${tag}: Escape twice during the upload: no page, no source, no ask, the staged file freed (${JSON.stringify({ creates: l.creates.length, adds: l.adds.length, prompts: l.prompts.length, deleted: l.uploads.at(-1)?.deleted })})`);
+
+      // Cancel once the file is in and the page is being made, then New again at once: the page is finished with its
+      // file, but nothing opens, no chat starts, and the sheet opened again is left alone.
+      await p.host(`${DATA}.slowCreates(900); true`);
+      await startWith('bravo.csv');
+      await checkSoon(async () => (await log()).creates.length === 1, `${tag}: the page is being made`);
+      check(await p.guest('const b = [...doc.querySelectorAll(".dc-data-new-sheet .dc-data-upload button")].find((n) => n.textContent.trim() === "Stop"); return !b || b.hidden || b.getClientRects().length === 0'), `${tag}: once the file is in, Stop goes (it could stop nothing)`);
+      await p.shot(`${tag}-01-making`);
+      await p.click('.dc-data-new-sheet .dc-sheet-foot button', { text: 'Cancel' });
+      await sheetGone('Cancel while the page is made');
+      await openNew(p, s.surface);
+      await sleep(1600);
+      l = await log();
+      check(l.adds.some((a) => a.name === 'bravo.csv') && l.prompts.length === 0 && (await noPage()), `${tag}: Cancel while the page was made: its file is still added, no page opens, no ask (${l.prompts.length} asks)`);
+      check((await toasts()).includes('Made Bravo. Open it from the list to ask the agent.'), `${tag}: a quiet line says where the page went (${(await toasts()).slice(-1)})`);
+      check(await p.guest('return !!doc.querySelector(".dc-data-new-sheet .dc-data-drop") && !doc.querySelector(".dc-data-new-sheet .dc-data-upload:not([hidden])")'), `${tag}: the sheet opened again stays open and untouched`);
+      await p.dismissToasts();
+      await p.shot(`${tag}-02-reopened`);
+      await p.key('Escape');
+      await sheetGone('Escape on the new sheet');
+      await p.host(`${DATA}.slowCreates(0); true`);
+
+      // The close button while the service reads the new page and adds its file: the same.
+      await p.host(`${DATA}.holdQueries(1200); true`);
+      await startWith('charlie.csv');
+      await checkSoon(async () => (await log()).adds.some((a) => a.name === 'charlie.csv'), `${tag}: the file is being added`);
+      await p.click('.dc-data-new-sheet [aria-label="Close new data page"]');
+      await sheetGone('the close button during the add');
+      await sleep(1800);
+      await p.host(`${DATA}.holdQueries(0); true`);
+      l = await log();
+      check(l.prompts.length === 0 && (await noPage()) && (await toasts()).includes('Made Charlie. Open it from the list to ask the agent.'), `${tag}: closed during the add: no page opens, no ask, the line says where it went`);
+      await p.dismissToasts();
+
+      // A failed make, then the sheet closed with Try again showing: the file sent for it is freed.
+      await p.host(`${DATA}.failCreates(1); true`);
+      await startWith('delta.csv');
+      await checkSoon(() => p.guest('return [...doc.querySelectorAll(".dc-data-new-sheet .dc-sheet-foot button")].some((b) => b.textContent.trim() === "Try again")'), `${tag}: a failed make offers Try again`);
+      const deltaUpload = (await log()).uploads.at(-1)?.id;
+      await p.key('Escape');
+      await sheetGone('Escape with Try again showing');
+      await sleep(400);
+      l = await log();
+      check(l.uploads.find((u) => u.id === deltaUpload)?.deleted === true && !l.adds.some((a) => a.name === 'delta.csv') && l.prompts.length === 0, `${tag}: closed after a failed make: the staged file is freed, nothing added`);
+      await p.dismissToasts();
+
+      // Add file on an open page, closed while the file goes up: no source is added.
+      await openData(p, 'churn-analysis');
+      await drag(p, '.dc-data-view', 'echo.csv', salesCsv(400));
+      await p.waitFor('return !!doc.querySelector(".dc-data-import-sheet .dc-data-import")', 'the import preview');
+      await previewReady(p);
+      await p.host(`${DATA}.slowUploads(500); true`);
+      await p.click('.dc-data-import-sheet .dc-sheet-foot button', { text: 'Add' });
+      await p.waitFor('const u = doc.querySelector(".dc-data-import-sheet .dc-data-upload"); return !!u && !u.hidden', 'the progress line');
+      await p.key('Escape');
+      await checkSoon(() => p.guest('return !doc.querySelector(".dc-data-import-sheet")'), `${tag}: Escape closes Add file`);
+      await p.host(`${DATA}.slowUploads(0); true`);
+      await sleep(1000);
+      l = await log();
+      check(!l.adds.some((a) => a.name === 'echo.csv') && l.uploads.at(-1)?.deleted === true && l.prompts.length === 0, `${tag}: Add file closed during the upload: no source, the staged file freed`);
+      await back(p);
+
+      // One replace at a time (KI-112): while a file goes up for one source, no card can Replace or Remove, nor Add file.
+      await openData(p, 'store-performance');
+      if (s.width < 360) {
+        await p.click('.dc-data-bar [aria-label="More actions"]');
+        await p.click('.dc-popup [role="menuitem"]', { text: 'Sources' });
+      } else await p.click('.dc-data-sources-btn');
+      await p.waitFor('return doc.querySelectorAll(".dc-data-source").length === 3', 'the three sources');
+      await p.host(`${DATA}.slowUploads(700); true`);
+      await p.guest('[...doc.querySelectorAll(".dc-data-source[data-source=orders] button")].find((b) => b.textContent.trim() === "Replace file…").click(); return true');
+      await choose(p, '.dc-data-sources-sheet', 'orders-new.csv', salesCsv(400));
+      await p.waitFor('const u = doc.querySelector(".dc-data-sources-sheet .dc-data-upload"); return !!u && !u.hidden', 'the replace progress');
+      const during = await p.guest(`
+        const buttons = (id) => [...doc.querySelectorAll('.dc-data-source[data-source="' + id + '"] button')];
+        const off = (b) => b.disabled || b.getAttribute('aria-disabled') === 'true';
+        const others = ['targets', 'by-region'].flatMap(buttons).filter((b) => /Replace file|Remove source/.test(b.textContent));
+        const add = [...doc.querySelectorAll('.dc-data-sources-sheet .dc-data-sources-top button')].find((b) => /Add file/.test(b.textContent));
+        const reveal = buttons('targets').find((b) => /Show in folder/.test(b.textContent));
+        return { others: others.length, allOff: others.every(off), why: others.every((b) => /Wait for the file/.test(b.title)), add: !add || off(add), reveal: !reveal || !off(reveal), lines: doc.querySelectorAll('.dc-data-sources-sheet .dc-data-upload').length };`);
+      check(during.others >= 3 && during.allOff && during.why && during.add && during.reveal && during.lines === 1, `${tag}: while one replace runs, the other cards' Replace and Remove and Add file are off and say why, Show in folder stays (${JSON.stringify(during)})`);
+      await p.shot(`${tag}-03-replacing`);
+      await p.host(`${DATA}.slowUploads(0); true`);
+      await checkSoon(async () => (await log()).replaces.length === 1, `${tag}: the replace finishes`);
+      await checkSoon(() => p.guest('return [...doc.querySelectorAll(".dc-data-source button")].filter((b) => /Replace file|Remove source/.test(b.textContent)).every((b) => !b.disabled)'), `${tag}: then every card's actions are back`);
+      await p.close();
+    }
+  }
+
   // ------------------------------------------------------------ the Sources panel
   if (part('sources')) {
     for (const s of [

@@ -294,6 +294,9 @@ export const progressLine = (name: string, fraction: number): string => `Adding 
 /** The line a failed add leaves in the dialog: what happened, and that the file is still there to try again. */
 export const addFailedLine = (name: string, reason: string): string => `Couldn’t add ${shownName(name)}. ${curlyApostrophes(reason)} The file is still here, so you can try again.`;
 
+/** New data page was closed once the page was made: it was finished, but no chat was started. */
+export const madeClosedLine = (title: string): string => `Made ${shownName(title)}. Open it from the list to ask the agent.`;
+
 /** Start made the data page but the file wasn't added: Try again goes on from there. */
 export const notAddedLine = (name: string, reason: string): string => `The data page was made, but ${shownName(name)} wasn’t added yet. ${curlyApostrophes(reason)} Try again adds it.`;
 

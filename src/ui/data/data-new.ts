@@ -18,6 +18,7 @@ import { client, flows, host } from '../guest.ts';
 import {
   acceptDataFile,
   addFailedLine,
+  madeClosedLine,
   notAddedLine,
   DATA_FILE_ACCEPT,
   FILE_TYPES_LINE,
@@ -30,6 +31,7 @@ import { dataLayoutOf } from '../model/data-view-model.ts';
 import { currentDevice } from '../components/device.ts';
 import { fileSize } from '../model/format.ts';
 import { noteMadeType, type NewContext, type NewPrefill } from '../types/registry.ts';
+import { freeUpload } from './data-upload.ts';
 import { mountImportPreview, mountUploadLine, type ImportPreviewHandle } from './import-preview.ts';
 
 export const DATA_QUESTION_LABEL = 'What do you want to know?';
@@ -66,16 +68,27 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
   let preview: ImportPreviewHandle | null = null;
   let question = prefill.brief ?? '';
   /** What Start already did, so Try again goes on from there. */
-  let made: { uploadId: string | null; slug: string | null; added: boolean } = { uploadId: null, slug: null, added: false };
+  let made: { uploadId: string | null; slug: string | null; title: string | null; added: boolean } = { uploadId: null, slug: null, title: null, added: false };
   let starting = false;
+  /**
+   * Closed (Cancel, Escape, the close button): Start stops where it is. Before the page is made nothing is made and the
+   * staged file is freed; after, the file is still added so the page is whole, but no page opens and no chat starts.
+   */
+  let closed = false;
 
   const sheet = openSheet(ctx.host, {
     title: 'New data page',
     variant: 'dialog',
     subtitle: 'Add a file, say what you want to know, and the agent builds the page from it.',
     onClose: () => {
+      closed = true;
       line.cancel();
       preview?.dispose();
+      // A file sent by an earlier Start that never became a source (Try again was showing): free it now.
+      if (!starting && !made.added && made.uploadId !== null) {
+        void freeUpload(made.uploadId);
+        made.uploadId = null;
+      }
     },
   });
   sheet.el.classList.add('dc-data-import-sheet', 'dc-data-new-sheet');
@@ -143,7 +156,9 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
     preview?.dispose();
     file = next;
     format = accepted.format;
-    made = { uploadId: null, slug: null, added: false };
+    // The old file's staged copy, if an earlier Start sent it and it never became a source, isn't needed now.
+    if (!made.added && made.uploadId !== null) void freeUpload(made.uploadId);
+    made = { uploadId: null, slug: null, title: null, added: false };
     start.set({ label: 'Start' });
     fileName.textContent = shownName(next.name);
     fileName.title = shownName(next.name);
@@ -226,19 +241,31 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
         made.uploadId = await line.send(chosen);
         if (made.uploadId === null) return;
       }
+      if (closed && made.slug === null) {
+        void freeUpload(made.uploadId);
+        made.uploadId = null;
+        return;
+      }
       if (made.slug === null) {
         const created = await client.call('POST /artifacts', { body: { type: 'data', title: pageTitleOf(chosen.name), brief: question.trim(), projectDirectory: directory } });
         made.slug = created.slug;
+        made.title = created.summary.title ?? pageTitleOf(chosen.name);
       }
       const slug = made.slug;
+      // From here the page exists: closing the sheet still adds the file, so the page isn't left without it.
       if (!made.added) {
         const page = await client.call('GET /data/:slug', { params: { slug } });
         await client.call('POST /data/:slug/sources', { params: { slug }, body: { uploadId: made.uploadId, name: chosen.name, read: ready.read, columns: ready.columns, baseSha: page.definitionSha } });
         made.added = true;
       }
+      noteMadeType(slug, 'data');
+      if (closed) {
+        // The person closed the sheet: no page opens and no chat starts (a chat is a paid turn they didn't wait for).
+        toast('success', madeClosedLine(made.title ?? pageTitleOf(chosen.name)));
+        return;
+      }
       line.clear();
       sheet.close();
-      noteMadeType(slug, 'data');
       ctx.onCreated(slug);
       try {
         await flows.ask(slug, { text: firstAskText(question, chosen.name), link: { sessionId: null, projectDirectory: directory } });
@@ -247,6 +274,15 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
         toast('error', `The data page was made, but the chat didn’t start. ${errorText(error)} Use Continue in chat on the page.`);
       }
     } catch (error) {
+      if (closed) {
+        // Nobody is looking at the sheet: a page that was made says so; a file that never became a source is freed.
+        if (made.slug !== null) toast('error', notAddedLine(chosen.name, errorText(error)));
+        if (!made.added && made.uploadId !== null) {
+          void freeUpload(made.uploadId);
+          made.uploadId = null;
+        }
+        return;
+      }
       line.fail(made.slug === null ? addFailedLine(chosen.name, errorText(error)) : notAddedLine(chosen.name, errorText(error)));
       // A refused add may have used the staged file up: the next try sends it again. A failed make keeps it.
       if (made.slug !== null && !made.added) made.uploadId = null;

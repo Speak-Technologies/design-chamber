@@ -54,6 +54,8 @@ export type FakeDataHooks = {
   slowUploads: (ms: number) => void;
   /** The next `n` source adds (and replaces) are refused with `message`. */
   failAdds: (n: number, message?: string) => void;
+  /** Every `POST /artifacts` for a data page takes this long (ms) before it answers: the page is made at the end. */
+  slowCreates: (ms: number) => void;
   /** The next `n` `POST /artifacts` calls for a data page fail. */
   failCreates: (n: number) => void;
   /** What the upload and source routes saw. */
@@ -71,6 +73,8 @@ export type FakeDataLog = {
   removes: { slug: string; dataset: string }[];
   undos: string[];
   creates: { title: string; brief: string }[];
+  /** Every chat message asked for a data page (`POST /designs/:slug/prompt`): the slug, in order. */
+  prompts: string[];
 };
 
 const NOW = Date.parse('2026-12-19T10:00:00.000Z');
@@ -572,7 +576,8 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
   let addFailures = 0;
   let addFailMessage = 'The service couldn’t read the file.';
   let createFailures = 0;
-  const log: FakeDataLog = { uploads: [], adds: [], replaces: [], removes: [], undos: [], creates: [] };
+  const log: FakeDataLog = { uploads: [], adds: [], replaces: [], removes: [], undos: [], creates: [], prompts: [] };
+  let slowCreate = 0;
   const logUpload = (id: string): void => {
     const upload = uploads.get(id);
     if (upload === undefined) return;
@@ -629,9 +634,10 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       logUpload(id);
       return { ok: true };
     },
-    'POST /artifacts': (req) => {
+    'POST /artifacts': async (req) => {
       const body = req.body as CreateArtifactBody;
       log.creates.push({ title: body.title, brief: body.brief });
+      if (slowCreate > 0) await new Promise((resolve) => setTimeout(resolve, slowCreate));
       if (createFailures > 0) {
         createFailures -= 1;
         throw new ServiceError('internal', 'Design Chamber’s service couldn’t make the folder.');
@@ -669,6 +675,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
   const shared: Partial<Record<RouteKey, Handler>> = {
     'POST /designs/:slug/prompt': (req) => {
       const slug = req.params.slug ?? '';
+      log.prompts.push(slug);
       const title = summaries.get(slug)?.title ?? slug;
       const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${slug}`, title, url: chipUrlOf('design', slug, ''), text: 'Continue this data page.', data: { slug, kind: 'data' } };
       return { text: `[Design Chamber] Continue the data page "${title}".`, commentIds: [], omitted: [], chip, handEdits: null };
@@ -745,6 +752,9 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     failAdds: (n, message) => {
       addFailures = Math.max(0, n);
       if (message !== undefined) addFailMessage = message;
+    },
+    slowCreates: (ms) => {
+      slowCreate = Math.max(0, ms);
     },
     failCreates: (n) => {
       createFailures = Math.max(0, n);

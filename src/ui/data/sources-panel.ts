@@ -18,7 +18,11 @@ import { client, store } from '../guest.ts';
 import { acceptDataFile, DATA_FILE_ACCEPT, FILE_TYPES_LINE, replaceFailedLine } from '../model/data-import-model.ts';
 import { orderSources, removedLine, sourceTitleOf, sourceRow, sourcesHeadLine, SOURCES_EMPTY, SOURCES_EMPTY_ACTION, sourcesLockLine, SOURCES_TITLE, type SourceRowView, type SourcesLock } from '../model/data-sources-model.ts';
 import type { DataLayout } from '../model/data-view-model.ts';
+import { freeUpload } from './data-upload.ts';
 import { mountUploadLine } from './import-preview.ts';
+
+/** Why a card's Replace and Remove, and Add file…, are off for now. */
+const REPLACE_RUNNING = 'Wait for the file going up to finish';
 
 export type SourcesPanelOptions = {
   host: HTMLElement;
@@ -61,11 +65,19 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
   let sheet: SheetHandle | null = null;
   /** Set by Undo: focus goes to this source's row once it is drawn again. */
   let focusAfter: string | null = null;
+  /** Closed: an action still in flight finishes on the service but sends, opens and moves focus no more. */
+  let closed = false;
+  /**
+   * A file is going up to replace a source. The panel has one upload line, so while it runs no other card can Replace,
+   * Remove or Add: each would share its progress and its Stop (KI-112).
+   */
+  const replaceRunning = (): boolean => [...rows.values()].some((row) => row.busy === 'replace');
 
   sheet = openSheet(options.host, {
     title: SOURCES_TITLE,
     variant: options.layout === 'page' ? 'side' : 'full',
     onClose: () => {
+      closed = true;
       replaceLine.cancel();
       notice.dispose();
       options.onClosed();
@@ -76,7 +88,9 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
 
   const headLine = h('p', { class: 'dc-data-sources-head', role: 'status' });
   const typesLine = h('p', { class: 'dc-data-sources-types' }, FILE_TYPES_LINE);
-  const addButton = btn({ label: SOURCES_EMPTY_ACTION, variant: 'default', emphasis: 'primary', size: phone ? 'default' : 'sm', icon: 'plus', onClick: () => options.onAddFile() });
+  const addButton = btn({ label: SOURCES_EMPTY_ACTION, variant: 'default', emphasis: 'primary', size: phone ? 'default' : 'sm', icon: 'plus', onClick: () => {
+    if (!replaceRunning()) options.onAddFile();
+  } });
   const chatButton = btn({ label: 'Continue in chat', variant: 'outline', size: phone ? 'default' : 'sm', icon: 'chat', onClick: () => options.onContinue() });
   chatButton.el.hidden = true;
   const head = h('div', { class: 'dc-data-sources-top' }, h('div', { class: 'dc-data-sources-top-text' }, headLine, typesLine), addButton.el, chatButton.el);
@@ -104,7 +118,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
   const remove = async (dataset: DatasetView): Promise<void> => {
     const state = rowOf(dataset.id);
     const page = options.page();
-    if (page === null || state.busy !== null) return;
+    if (page === null || state.busy !== null || replaceRunning()) return;
     state.busy = 'remove';
     state.error = null;
     paint();
@@ -132,6 +146,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
       const after = rows.get(dataset.id);
       if (after) after.busy = null;
       paint();
+      if (closed) return;
       // The removed row and its button are gone: focus goes to the row that took its place, else Add file….
       const stillThere = list.querySelector<HTMLElement>(`[data-source="${CSS.escape(dataset.id)}"]`);
       const now = list.ownerDocument.activeElement;
@@ -148,6 +163,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     try {
       // The data page's own folder: its files are in sources/ inside it.
       const { path } = await client.call('GET /designs/:slug', { params: { slug: options.slug } });
+      if (closed) return;
       await store.reveal(path);
     } catch (error) {
       state.error = `Couldn’t open the folder. ${errorText(error)}`;
@@ -156,6 +172,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
   };
 
   const startReplace = (dataset: DatasetView): void => {
+    if (replaceRunning()) return;
     replacing = dataset;
     picker.value = '';
     picker.click();
@@ -171,6 +188,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
 
   const replace = async (dataset: DatasetView, file: File): Promise<void> => {
     const state = rowOf(dataset.id);
+    if (closed || replaceRunning()) return;
     const accepted = acceptDataFile(file.name, file.size);
     if (!accepted.ok) {
       state.error = accepted.message;
@@ -183,6 +201,11 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     try {
       const uploadId = await replaceLine.send(file);
       if (uploadId === null) return;
+      // Closed while the file was going up: the source isn't replaced, and the staged copy is freed.
+      if (closed) {
+        void freeUpload(uploadId);
+        return;
+      }
       const page = await client.call('POST /data/:slug/sources/:dataset/replace', { params: { slug: options.slug, dataset: dataset.id }, body: { uploadId } });
       replaceLine.clear();
       options.onChanged(page);
@@ -212,7 +235,8 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
         label: action.label,
         variant: action.id === 'replace' ? 'outline' : 'ghost',
         size: touch,
-        disabled: action.disabled || state.busy !== null,
+        // While a replace runs, only Show in folder stays on (KI-112).
+        disabled: action.disabled || state.busy !== null || (action.id !== 'reveal' && replaceRunning()),
         loading: state.busy === action.id && action.id !== 'replace',
         onClick: () => {
           if (action.id === 'replace') startReplace(dataset);
@@ -223,6 +247,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
       control.el.setAttribute('aria-describedby', title.id);
       if (action.destructive) control.el.dataset.tone = 'destructive';
       if (action.reason !== null) control.el.title = action.reason;
+      else if (action.id !== 'reveal' && state.busy === null && replaceRunning()) control.el.title = REPLACE_RUNNING;
       return control.el;
     });
     const error = state.error === null ? null : h('p', { class: 'dc-form-error dc-data-source-error', role: 'alert' }, state.error);
@@ -261,6 +286,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
       empty.hidden = false;
       empty.replaceChildren(h('p', { class: 'dc-data-sources-empty-text' }, lock !== null ? 'No sources yet.' : SOURCES_EMPTY));
       showAction(lock);
+      addButton.set({ disabled: false, title: '' });
       return;
     }
     empty.hidden = true;
@@ -272,6 +298,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     const held = active instanceof HTMLElement && list.contains(active) ? (active.closest<HTMLElement>('[data-source]')?.dataset.source ?? null) : null;
     const heldLabel = active instanceof HTMLButtonElement ? (active.textContent ?? '') : null;
     showAction(lock);
+    addButton.set({ disabled: replaceRunning(), title: replaceRunning() ? REPLACE_RUNNING : '' });
     list.replaceChildren(...ordered.map((dataset) => rowNode(dataset, sourceRow(dataset, { nowMs: now, phone, readOnly: lock !== null }))));
     const target = focusAfter ?? held;
     focusAfter = null;

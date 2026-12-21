@@ -45,7 +45,7 @@ import {
 } from '../model/data-import-model.ts';
 import { fileSize } from '../model/format.ts';
 import type { DataLayout } from '../model/data-view-model.ts';
-import { uploadDataFile, UploadCancelled, type DataUpload } from './data-upload.ts';
+import { freeUpload, uploadDataFile, UploadCancelled, type DataUpload } from './data-upload.ts';
 
 /** What the preview holds now: still reading, a table ready to add, or the reader's refusal. */
 export type PreviewState = { kind: 'reading' } | { kind: 'ready'; table: ReadTable } | { kind: 'refused'; message: string };
@@ -293,6 +293,7 @@ export const mountUploadLine = (options: { compact: boolean }): UploadLine => {
     send: async (file) => {
       failure.hidden = true;
       progress.hidden = false;
+      stop.el.hidden = false;
       text.textContent = progressLine(file.name, 0);
       bar ??= mountProgress(barHost, { value: 0 });
       bar.update({ value: 0 });
@@ -304,7 +305,10 @@ export const mountUploadLine = (options: { compact: boolean }): UploadLine => {
       });
       current = upload;
       try {
-        return await upload.done;
+        const id = await upload.done;
+        // The file is in: there is nothing left to stop, so Stop goes rather than doing nothing.
+        stop.el.hidden = true;
+        return id;
       } catch (error) {
         if (error instanceof UploadCancelled) {
           progress.hidden = true;
@@ -333,17 +337,20 @@ export type AddFileSheetOptions = {
   onAdded: (page: DataPageResponse, name: string) => void;
 };
 
-export const openAddFileSheet = (options: AddFileSheetOptions): void => {
+export const openAddFileSheet = (options: AddFileSheetOptions): { close: () => void } => {
   const compact = options.layout !== 'page';
   const { file } = options;
   const line = mountUploadLine({ compact: options.layout === 'phone' });
   let preview: ImportPreviewHandle | null = null;
   let addButton: BtnHandle | null = null;
+  /** Closed (Cancel, Escape, the close button, the page going): nothing more is sent. */
+  let closed = false;
   const sheet = openSheet(options.host, {
     title: `Add ${shownName(file.name)}`,
     variant: 'dialog',
     subtitle: `${fileSize(file.size, locale())}. Check how it reads, then add it as a source.`,
     onClose: () => {
+      closed = true;
       line.cancel();
       preview?.dispose();
     },
@@ -379,10 +386,16 @@ export const openAddFileSheet = (options: AddFileSheetOptions): void => {
     try {
       const uploadId = await line.send(file);
       if (uploadId === null) return;
+      // Closed while the file was going up: it isn't added, and the staged copy is freed.
+      if (closed) {
+        void freeUpload(uploadId);
+        return;
+      }
       const page = await client.call('POST /data/:slug/sources', { params: { slug: options.slug }, body: { uploadId, name: file.name, read: ready.read, columns: ready.columns, baseSha: options.baseSha() } });
       sheet.close();
       options.onAdded(page, file.name);
     } catch (error) {
+      if (closed) return;
       // The file and the choices stay: Add again tries again.
       line.fail(addFailedLine(file.name, errorText(error)));
       addButton.set({ label: 'Try again' });
@@ -394,4 +407,5 @@ export const openAddFileSheet = (options: AddFileSheetOptions): void => {
 
   sheet.body.append(preview.el, line.el);
   sheet.foot.append(cancel.el, addButton.el);
+  return { close: () => sheet.close() };
 };
