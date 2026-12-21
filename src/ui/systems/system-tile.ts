@@ -2,7 +2,7 @@
 // plate where a design shows its thumbnail, then the name, where it lives (Repo or In Design Chamber), the
 // kind and status badges and when it changed. The foot says who uses it, as a link into the library filtered to
 // this system, and a repo-backed system with a living page gets a button for it. The menu is the short one
-// (Open, Preview living page, Reveal in folder). Names, paths and reasons are text, never markup.
+// (Open, Preview living page, Show in folder). Names, paths and reasons are text, never markup.
 
 import { mountBadge } from '@openchamber/sdk/ui';
 

@@ -19,6 +19,7 @@ import { errorText, h } from '../components/dom.ts';
 import { btn, openSheet, type BtnHandle } from '../components/kit.ts';
 import { client, host } from '../guest.ts';
 import {
+  previewStatusLine,
   addFailedLine,
   addReadOptions,
   ADD_STOPPED,
@@ -162,7 +163,7 @@ export const mountImportPreview = (options: ImportPreviewOptions): ImportPreview
     decimal.update({ value: read.decimal });
     dateOrder.update({ value: read.dateOrder ?? choices.dateOrder ?? dateOrderOfLocale });
     header.update({ checked: read.header });
-    status.textContent = `${view.caption} ${view.columns.length + view.moreColumns} columns.${view.warnings.length > 0 ? ` ${view.warnings.length} things to check.` : ''}`;
+    status.textContent = previewStatusLine(view.caption, view.columns.length + view.moreColumns, view.warnings.length);
   };
 
   // ---------------------------------------------------------------- reading

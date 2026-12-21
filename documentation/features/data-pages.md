@@ -63,7 +63,34 @@ showing the same rows another way never needs new numbers.
 - **A part kind from a newer build**: its card says it needs a newer Design Chamber; the rest of the page draws.
 - **More parts than the plan shows**: a line under the grid says how many are not shown and why.
 - **50,000 rows**: Show rows asks for 100 at a time as they come into view and keeps only the rows in view in the page.
-- **A number with no value**: drawn and read out as "n/a"; in text, its reason is on hover.
+- **A number with no value**: drawn and read out as "n/a"; in text, its reason is on hover. A headline number whose
+  compare is missing says why under it in small muted words, when the engine gave a reason and the card has room.
+- **data.json can't be drawn** (not valid JSON yet, too big, too deep, a link, can't be read): the window shows the
+  service's sentence with Ask the agent to fix it and Show in folder (computer only), over the last good page dimmed
+  and inert when there was one. It never offers Add file… for it: adding a file wouldn't mend a broken data.json.
+  The rules are pure (`pageProblemsOf` in `src/ui/model/data-view-model.ts`).
+- **data.json read with warnings** (a newer schema, an id used twice, a layout row it couldn't place): a quiet notice
+  under the bar, at most three sentences, a newer build's first and titled "Read only here", then "And N more.".
+  "There's no data.json yet" is not repeated there: the empty screen already says it.
+- **A new page the library's list doesn't hold yet**: it opens as the type it was made as; an open request for a slug
+  nobody knows waits for the list (up to 4 seconds) before it falls back to a design, so a data page is never opened as
+  a canvas (`typeOfSlugIn`, `src/ui/model/item-type-model.ts`).
+
+## How charts fit a small card
+
+- **Every bar keeps its category label**, cut to its own slot while each keeps 6 characters; past that a plain bar
+  chart turns into horizontal bars with one label per line on the left. Combos and very dense charts thin their
+  labels instead.
+- **Axis ends**: the first and last tick labels move inward instead of being cut to "…"; a middle label that would
+  touch them is dropped. Ticks never repeat ("1K, 1K"): the axis takes more decimals (1.02K) or plain numbers (1,020),
+  whichever is narrower.
+- **Very large and very small numbers** (from 10¹⁵, under 10⁻⁶) are written as powers of ten (5.98×10¹⁸), never as
+  "5.98E18".
+- **Series colours** are at least 0.1 apart in OKLab; on a light background the Okabe-Ito yellow goes last and series
+  still too close are darkened a step. The OpenChamber light theme uses the built-in colour set, as dark does, so its
+  first series is no longer the theme's primary colour.
+- **Donut legends** fit the rows they have: past them, the last row says "+N more" and never sits over an entry.
+- **Tables** spread spare width over their columns (text columns get twice the share) and end at the card's edge.
 
 ## Where it lives
 

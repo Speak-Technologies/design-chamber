@@ -107,3 +107,12 @@ test('the Undo notice says what went and what it leaves behind; the added line o
   assert.equal(removedLine({ id: 'orders', title: 'Totals', kind: 'calc', usedBy: ['a'] }), 'Removed Totals. 1 part used it and now says its data is gone.');
   assert.equal(addedLine('sales.csv'), 'Added sales.csv. Ask the agent to use it.');
 });
+
+test('a calculated source never says 0 columns: its rows when known, else that it is worked out (browser pass item 12)', () => {
+  const calc = (rows: number | null, columns: number): string => sourceRow(dataset({ kind: 'calc', rows, columns, bytes: null, source: { summary: 'From orders', full: null, tool: null, link: null, file: null } }), { nowMs: NOW, phone: false }).meta;
+  assert.doesNotMatch(calc(null, 0), /0 columns/);
+  assert.match(calc(null, 0), /^Worked out from another source/);
+  assert.match(calc(12, 0), /^12 rows/);
+  assert.doesNotMatch(calc(12, 0), /columns/);
+  assert.match(calc(12, 3), /^12 rows × 3 columns/);
+});

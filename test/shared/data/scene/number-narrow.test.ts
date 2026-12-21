@@ -52,10 +52,12 @@ describe('compare line in a narrow card', () => {
     assert.deepEqual(slotTexts(scene, 'compare').map((t) => t.text), ['▲ +12% vs last week']);
   });
 
-  test('with room for one line only, the compare is one cut line and never touches the value', () => {
+  test('in a short card the compare is one cut line, or two whole ones once the value can step down; it never touches the value', () => {
     for (const h of [60, 64, 70, 76]) {
       const scene = layoutPart(numberInput({ value: 112, compare: { value: 100, label: LABEL, goodWhen: 'up' }, ...plain }), at(170, h));
-      assert.ok(slotTexts(scene, 'compare').length <= 1, `height ${h}`);
+      const lines = slotTexts(scene, 'compare');
+      assert.ok(lines.length <= 2, `height ${h}`);
+      if (lines.length === 2) for (const line of lines) assert.doesNotMatch(line.text, /…/, `height ${h}`);
       assert.deepEqual(overlaps(scene), [], `height ${h}`);
     }
   });
@@ -117,4 +119,19 @@ describe('a missing compare says why', () => {
     assert.ok(!texts(scene).some((t) => t.full.includes('no orders')));
     assert.deepEqual(overlaps(scene), []);
   });
+});
+
+describe('a short narrow card (a phone row of two numbers, no sparkline: about 146 x 68 inside)', () => {
+  for (const [w, h] of [[146, 68], [150, 68], [146, 72]] as const) {
+    test(`${w} x ${h}: the value steps down so the compare takes two whole lines, never "…"`, () => {
+      const scene = layoutPart(numberInput({ value: 25.69, compare: { value: 24.7, label: LABEL, goodWhen: 'up' }, ...plain }), at(w, h));
+      const lines = slotTexts(scene, 'compare');
+      assert.equal(lines.length, 2, lines.map((t) => t.text).join(' | '));
+      for (const line of lines) assert.doesNotMatch(line.text, /…/, line.text);
+      assert.deepEqual(overlaps(scene), []);
+      const value = texts(scene).find((t) => t.ref?.slot === 'value');
+      assert.ok(value !== undefined && value.size >= 24, `the value stays at least 24 px (${value?.size})`);
+      for (const t of texts(scene)) assert.ok(t.y + t.size * 0.22 <= h + 0.5, `"${t.text}" ends inside the box`);
+    });
+  }
 });

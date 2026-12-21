@@ -18,7 +18,7 @@ import { fallbackTable, resultNotes, sceneInputOf, textNodesOf } from '../model/
 import { formatValue } from '../../shared/data/scene/format.ts';
 import type { TextNode } from '../../shared/data/types.ts';
 import { nextMarkIndex } from '../model/data-marks-model.ts';
-import { PART_ACTION_LABEL, partAsOf, partMenuEntries, partStateAction, type DataLayout, type PartAction } from '../model/data-view-model.ts';
+import { PART_ACTION_LABEL, partAsOf, textPartLabel, partMenuEntries, partStateAction, type DataLayout, type PartAction } from '../model/data-view-model.ts';
 import { bindMark, drawScene, markOf } from './render/scene-dom.ts';
 import { whenIdle } from './idle.ts';
 import { partMenuButton, type PartMenuHandler } from './part-menu.ts';
@@ -105,7 +105,9 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
   const titleId = nextId('dc-data-part-title');
   const title = h('h2', { class: 'dc-data-part-title', id: titleId });
   const asOf = h('span', { class: 'dc-data-part-asof', hidden: true });
-  const stale = h('span', { class: 'dc-data-chip', 'data-tone': 'warning', hidden: true }, 'Stale');
+  // In a narrow card (a phone's two numbers a row) the chip is a "!" and the title keeps its room; the word stays for
+  // a screen reader and on hover.
+  const stale = h('span', { class: 'dc-data-chip', 'data-tone': 'warning', title: 'Stale: the numbers may be out of date', hidden: true }, 'Stale');
   // The engine left something out before drawing (more series than fit): said in words, the sentences on hover.
   const cut = h('span', { class: 'dc-data-chip', 'data-tone': 'info', hidden: true }, 'Not all shown');
   const menuSlot = h('span', { class: 'dc-data-part-menu' });
@@ -286,7 +288,7 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
     el.style.top = `${part.box.y}px`;
     el.style.width = `${part.box.width}px`;
     el.style.height = `${part.box.height}px`;
-    el.setAttribute('aria-label', part.label);
+    el.setAttribute('aria-label', textPartLabel(part, part.kind === 'text' && part.state === 'ok' ? textNodesOf(data) : null, { locale: deps.locale, timeZone: deps.timeZone }));
     const titled = part.kind !== 'text';
     head.hidden = !titled;
     if (title.textContent !== part.title) {

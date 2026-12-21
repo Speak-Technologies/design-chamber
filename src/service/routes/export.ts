@@ -37,7 +37,7 @@ const laneOf = (ctx: ServiceContext): ExportLane => {
     exports: createExportService({ store: ctx.store, settings: ctx.settings, log: ctx.log, issue: registry.issue }),
     reveal: (() => {
       const launch = launchers.get(ctx);
-      // Phase 4 §A.5: an item of a new type, known or not, keeps Reveal in folder (the unknown card's ⋯ holds it).
+      // Phase 4 §A.5: an item of a new type, known or not, keeps Show in folder (the unknown card's ⋯ holds it).
       const items = (): Promise<string[]> => ensureArtifactStore(ctx).itemDirs();
       return createRevealService({ store: ctx.store, log: ctx.log, registry, systems: ensureSystemStore(ctx), items, ...(launch !== undefined ? { launch } : {}) });
     })(),

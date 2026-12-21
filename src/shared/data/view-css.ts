@@ -30,6 +30,7 @@ export const dataViewCssVars = (): [string, string][] => {
   const m = DATA_VIEW_METRICS;
   return [
     ['--dc-data-card-pad', px(m.card.padding)],
+    ['--dc-data-text-pad-y', px(m.text.padY)],
     ['--dc-data-title-h', px(m.card.title)],
     ['--dc-data-heading-size', px(m.text.heading.size)],
     ['--dc-data-heading-line', px(m.text.heading.line)],
@@ -207,14 +208,15 @@ export const DATA_VIEW_SHARED_CSS = `
 }
 .dc-data-filter {
   max-width: 100%;
-  padding: 2px var(--dc-s2);
   overflow: hidden;
-  border: 1px solid var(--dc-hair);
-  border-radius: 9999px;
-  background: var(--oc-muted-surface);
+  color: var(--oc-muted);
   font-size: 0.75rem;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.dc-data-filter + .dc-data-filter::before {
+  content: '·';
+  margin-inline-end: var(--dc-s2);
 }
 .dc-data-grid {
   position: relative;
@@ -233,6 +235,7 @@ export const DATA_VIEW_SHARED_CSS = `
   container-type: inline-size;
 }
 .dc-data-part[data-kind='text'] {
+  padding-block: var(--dc-data-text-pad-y);
   background: transparent;
   box-shadow: none;
 }
@@ -272,6 +275,23 @@ export const DATA_VIEW_SHARED_CSS = `
 @container (max-width: 340px) {
   .dc-data-part-asof {
     display: none;
+  }
+}
+@container (max-width: 200px) {
+  .dc-data-part-head .dc-data-chip[data-tone='warning'] {
+    gap: 0;
+    padding: 0;
+    font-size: 0;
+  }
+  .dc-data-part-head .dc-data-chip[data-tone='warning']::before {
+    width: 14px;
+    height: 14px;
+    color: var(--oc-elevated);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 14px;
+    text-align: center;
+    content: '!';
   }
 }
 .dc-data-part-body {

@@ -8,7 +8,7 @@
 
 const CANVAS = 'coffee-subscription';
 const PAGE = 'northwind-pricing';
-const COMPUTER_ONLY = ['Reveal in folder', 'Export ZIP', 'Export single-file HTML', 'Export screen as HTML…', 'Copy path'];
+const COMPUTER_ONLY = ['Show in folder', 'Export ZIP', 'Export single-file HTML', 'Export screen as HTML…', 'Copy path'];
 
 const menuLabels = (p) => p.guest('return [...doc.querySelectorAll(".dc-popup [role=\\"menuitem\\"]")].map((n) => n.querySelector(".oc-sdk-option-label")?.textContent ?? "")');
 const closeMenu = async (p) => {
@@ -177,7 +177,7 @@ export const run = async (helpers) => {
       await p.click(`.dc-row[data-slug="${CANVAS}"] .dc-iconbtn`);
       await p.waitFor('return !!doc.querySelector(".dc-popup")', 'the row menu');
       const rowMenu = await menuLabels(p);
-      check(!rowMenu.includes('Reveal in folder') && rowMenu.includes('Rename') && rowMenu.includes('Add to folder…'), `${tag}: the row menu has no Reveal (${rowMenu.join(', ')})`);
+      check(!rowMenu.includes('Show in folder') && rowMenu.includes('Rename') && rowMenu.includes('Add to folder…'), `${tag}: the row menu has no Reveal (${rowMenu.join(', ')})`);
       await p.shot(`${tag}-2-row-menu`);
       await closeMenu(p);
 
@@ -264,7 +264,7 @@ export const run = async (helpers) => {
       await p.click('.dc-toolbar-compact .dc-iconbtn[aria-label="More actions"]');
       await p.waitFor('return !!doc.querySelector(".dc-popup")', 'the viewer menu');
       const menu = await menuLabels(p);
-      check(['Reveal in folder', 'Export ZIP', 'Copy path'].every((label) => menu.includes(label)), `${tag}: the desktop menu keeps Reveal, Export and Copy path`);
+      check(['Show in folder', 'Export ZIP', 'Copy path'].every((label) => menu.includes(label)), `${tag}: the desktop menu keeps Reveal, Export and Copy path`);
       check(await p.guest('const b = doc.querySelector(".dc-toolbar-compact .dc-iconbtn").getBoundingClientRect(); return b.width === 32'), `${tag}: desktop icon buttons stay 32 px`);
       await closeMenu(p);
       await p.close();

@@ -16,15 +16,29 @@ of the data slice. The service's data routes are being built at the same time, s
 - **The bar.** Back to the list, the page's title, and Continue in chat. Beside them: **As of** (the time of the
   oldest numbers on the page) and **Stale** when some numbers could not be read again and older ones are on show. On
   the rail and the phone the bar is compact: back and chat are icons, and As of and Stale sit under the title.
-- **The filters as they are set**, as chips under the bar ("Region: All regions"), so a screenshot says what it
-  shows. Changing them comes later.
+- **The filters as they are set**, as one quiet line of plain text under the bar ("Region: All regions · Period: …"),
+  so a screenshot says what it shows. They are words, not pills: nothing there can be pressed until changing filters
+  comes (WP-D2).
+- **What the service says about data.json**, in a banner under the bar:
+  - data.json can't be drawn (not valid JSON yet, too big, too deep, a link, can't be read): the service's own sentence,
+    with **Ask the agent to fix it** and **Show in folder** (not on a phone). When the page was drawn before, that page
+    stays under the banner, dimmed and inert, and the banner says so; opened like that, the page shows only the sentence
+    and those two buttons. It never shows the no-data screen or Add file… for a broken file.
+  - data.json was read but some of it was left out (a newer Design Chamber wrote it, a part or dataset with an id
+    that is already taken, a layout row it couldn't place): a notice with up to three plain sentences, a newer build's
+    first under "Read only here", then "And N more.".
 - **The parts.** Four columns on the full-screen page, two from 700 px, one on the rail and the phone, with headline
   numbers paired on a phone when two fit. Every box comes from the shared layout plan (`planDataView`), the same
   one the check and the pictures use; the window never works out a size of its own. Each card has its title, its own
   As of when its numbers are from another time than the page's (hidden on a narrow card), Stale, "Not all shown"
-  when the engine left something out before drawing (the reason on hover and for a screen reader), and a ⋯ menu.
+  when the engine left something out before drawing (the reason on hover and for a screen reader), and a ⋯ menu. On a
+  card 200 px wide or less (a phone's row of two numbers) Stale is a "!" so the title keeps its room; the word is still
+  there for a screen reader and on hover. A headline number too short for its compare line on one line steps its value
+  down (to 24 px at least) so the compare takes two whole lines instead of ending in "…".
 - **Text parts** are the agent's own words, with any number in them shown as a number you can trace and any link
-  opened in the browser after a confirm.
+  opened in the browser after a confirm. They have no card, so they pad 4 px above and below, not a card's 12: a
+  heading sits one grid gap (and those 8 px) above the text under it. A text part's name for a screen reader is its
+  text with the numbers worked out, never the agent's `{{formula}}`.
 
 ## Numbers you can trace
 
@@ -40,7 +54,9 @@ Every drawn number is a button: a headline number, a bar, a point, a slice, a ta
   source (its first lines, Show all for the rest) and its age; and **Show rows**. Escape closes it and puts focus back
   on the number.
 - **Show rows** opens the rows behind a number (the first 500, and it says so) or behind a whole part (all of them) in
-  a sheet beside the page, full height on the rail and the phone. The header row stays at the top; only the rows in
+  a sheet beside the page, full height on the rail and the phone. The columns the part reads come first (the traced
+  column, then its axis, series, slice or table columns, then the columns its measures and formulas name), so the
+  one behind the number is in view without scrolling sideways. The header row stays at the top; only the rows in
   view are in the page, so 50,000 rows scroll as smoothly as 50.
 
 ## The ⋯ menu
@@ -63,8 +79,10 @@ has rows (a chart, a donut, a table, or a part that has too many rows to draw). 
 | From a newer build | "This part needs a newer Design Chamber." | none |
 
 The whole page has its own states: loading (the parts' skeletons once the page is read), **could not open** (what
-happened, Try again and Back to the list), **no sources yet** and **no parts yet** (the plan's sentence and Ask the
-agent), and **gone** when its folder is removed (Back to the list). When a later read of the numbers fails, the old
+happened, Try again and Back to the list), **data.json can't be drawn** (above: the service's sentence, Ask the agent to
+fix it, the last good page dimmed when there was one), **no sources yet** (the plan's sentence and Add file…), **no
+parts yet** (the plan's sentence, then the first source's first 8 rows in a small card with **Ask the agent to build
+the page**; no charts are made for the user), and **gone** when its folder is removed (Back to the list). When a later read of the numbers fails, the old
 ones stay on show and a toast says so.
 
 ## Live
@@ -111,7 +129,7 @@ Try again), `POST /data/:slug/trace` (where a number comes from) and `POST /data
 `test/ui/data/data-models.test.ts` (the pure rules: result reading, states, menu, trace text, the rows window, mark
 hit boxes and tooltips) and the visual scenario `test/ui/visual/scenarios/data-view.mjs` (every state at page 1400,
 rail 320 and 480 and phone 390, light and dark; the keyboard and trace flow; tooltips; 50,000 rows; a theme switch
-while open; reduced motion; the agent's write and a removed folder; the open's speed).
+while open; reduced motion; the agent’s write and a removed folder; a broken data.json over the last good page and opened broken, the service’s warnings as a notice, quiet filters and the rows sheet’s used columns first; the open’s speed).
 
 ## Adding data and the Sources panel
 
@@ -134,7 +152,11 @@ use it. A file source offers **Replace file…** (a new file through the same up
 card) and **Show in folder** (not on a phone); every source offers **Remove source**, apart at the end in the
 destructive tone. Remove never asks first: the source goes, the file goes to the trash, and a notice says "Removed
 Targets. Its file went to the trash." with **Undo** for 30 seconds (the clock stops while it is hovered or focused);
-Undo puts it back and moves focus to its card. A failed action says so on its own card and leaves the others alone.
+Undo (by click or keyboard) puts it back and moves focus to its card, and focus stays there when the page reads itself
+again a moment later; after Remove, focus goes to the card that took its place (or Add file… when none is left), never
+to a button that is gone. A calculated source has no columns of its own until the page works it out, so its card says
+its rows ("5 rows") or "Worked out from another source", never "0 columns". The preview's status line counts in plain
+words ("1 column.", "1 thing to check."). A failed action says so on its own card and leaves the others alone.
 Escape closes the panel and focus goes back to Sources. No sources: "No sources yet. Add a CSV, TSV or JSON file and
 the agent can build charts from it." with Add file… as the one action.
 
@@ -187,7 +209,13 @@ is refused rather than overwritten.
 | Uploads with `purpose: 'data-file'`, the source routes, `POST /artifacts` for `type: 'data'` | Typed in `src/shared/api.ts`; answered by the harness fake (`test/ui/visual/fake-data.ts`) until WP-D1d lands them in the service |
 | The type in the library | Registered in `src/ui/types/registry.ts`, still hidden (`shipped: false`); the harness turns it on with `?ship=data` |
 
-Checked by `test/ui/data/data-import-model.test.ts`, `test/ui/data/data-sources-model.test.ts`,
+**Right after Start** the new page opens as a data page, even when the library's list hasn't caught up yet: the New
+flow remembers the type it made, and a page the list doesn't hold yet waits for the list (up to 4 seconds) instead of
+being opened as a canvas. With no parts yet, it shows its file's first 8 rows and **Ask the agent to build the page**.
+
+Checked by `test/ui/data/data-import-model.test.ts`, `test/ui/data/data-sources-model.test.ts`, `test/ui/item-type-model.test.ts`
+(a stale list never opens a new data page as a canvas), `test/ui/data/data-page-problems.test.ts`, `test/ui/data/data-text-label.test.ts`,
+`test/ui/data/data-rows-columns.test.ts`,
 `test/ui/data/data-import-hostile.test.ts` (hostile names, bidi marks, a 1 MB cell, formula-looking cells, 5,000
 columns, no markup written), the data menu tests in `test/ui/viewer-menu-model.test.ts`, and the visual scenario
 `test/ui/visual/scenarios/data-import.mjs` (the New flow at page 1400 and rail 320 and 480 in both themes, refusals

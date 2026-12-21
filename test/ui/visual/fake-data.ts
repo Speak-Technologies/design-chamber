@@ -57,6 +57,10 @@ export type FakeDataHooks = {
   failCreates: (n: number) => void;
   /** What the upload and source routes saw. */
   log: () => FakeDataLog;
+  /** The agent writes data.json that isn't JSON (true) or fixes it again (false); a `files` event follows. */
+  breakJson: (slug: string, broken: boolean) => void;
+  /** The service's warnings for a page from now on (a newer schema, a part left out); a `files` event follows. */
+  setWarnings: (slug: string, warnings: { code: string; message: string }[]) => void;
 };
 
 export type FakeDataLog = {
@@ -234,7 +238,7 @@ const spendDefinition = (): DataJson =>
 
 // ---------------------------------------------------------------- the fake
 
-type Page = { title: string; definition: () => DataJson; results: () => PartResult[]; failLoads: number; datasets: DatasetView[]; removed: Set<string> };
+type Page = { title: string; definition: () => DataJson; results: () => PartResult[]; failLoads: number; datasets: DatasetView[]; removed: Set<string>; broken?: boolean; warnings?: { code: string; message: string }[] };
 
 /** A source as the Sources panel lists it. */
 const datasetView = (id: string, title: string, fields: Partial<DatasetView> = {}): DatasetView => ({
@@ -325,13 +329,14 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
   const response = (slug: string, page: Page): DataPageResponse => ({
     slug,
     title: page.title,
-    definition: definitionOf(page),
+    // A data.json that isn't JSON answers an empty definition and the parser's sentence, as the service does.
+    definition: page.broken === true ? ({ schema: 'design-chamber/data@1', datasets: [], parts: [] } as unknown as DataJson) : definitionOf(page),
     definitionSha: `sha-${slug}-${shaTick}`,
     datasets: page.datasets.map((d) => ({ ...d })),
     settings: { cacheAge: null, cacheAgeBySource: {}, refreshOnOpen: false },
     history: [],
     runs: [],
-    warnings: [],
+    warnings: page.broken === true ? [{ code: 'data-not-json', message: "data.json isn't valid JSON yet, so this page can't be shown." }] : [...(page.warnings ?? [])],
     notice: null,
     secretFiles: [],
   });
@@ -375,7 +380,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     const limit = Math.max(0, Math.min(100, Math.floor(body.limit ?? 100)));
     const list: RowValue[][] = [];
     for (let i = offset; i < Math.min(total, offset + limit); i += 1) list.push(orderRow(body.ref !== undefined ? i * 37 : i));
-    return { columns: ORDER_COLUMNS.map((c) => ({ name: c.label, type: c.type })), rows: list, total };
+    return { columns: ORDER_COLUMNS.map((c) => ({ name: c.name, type: c.type })), rows: list, total };
   };
 
   const wait = (): Promise<void> => (hold > 0 ? new Promise((resolve) => setTimeout(resolve, hold)) : Promise.resolve());
@@ -610,6 +615,18 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const next = { ...summary, title, updated: new Date().toISOString() };
       summaries.set(slug, next);
       deps.updateArtifact(next);
+      deps.emitEvent({ slug, kind: 'files', files: ['data.json'] });
+    },
+    breakJson: (slug, broken) => {
+      const page = pages.get(slug);
+      if (page === undefined) return;
+      page.broken = broken;
+      deps.emitEvent({ slug, kind: 'files', files: ['data.json'] });
+    },
+    setWarnings: (slug, warnings) => {
+      const page = pages.get(slug);
+      if (page === undefined) return;
+      page.warnings = warnings;
       deps.emitEvent({ slug, kind: 'files', files: ['data.json'] });
     },
     slowUploads: (ms) => {

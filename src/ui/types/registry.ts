@@ -11,6 +11,7 @@ import { openNewDialog } from '../components/new-dialog.ts';
 import { noteOpened } from '../components/opened-store.ts';
 import { store } from '../guest.ts';
 import type { Device } from '../model/device-model.ts';
+import { typeOfSlugIn } from '../model/item-type-model.ts';
 import { openNewSystemSheet } from '../systems/new-system-sheet.ts';
 import { mountDesignView } from '../wall/design-view.ts';
 import { whiteboardTypeView } from '../whiteboard/type-view.ts';
@@ -98,18 +99,49 @@ export const startNew = (id: ArtifactTypeId | 'any', ctx: NewContext, prefill?: 
   typeViewOf(id)?.newFlow(ctx, prefill);
 };
 
+/** Items this frame made, by type, until the list holds them (a New flow opens its item before the list is read again). */
+const madeTypes = new Map<string, ArtifactTypeId>();
+
+/** A New flow made `slug` as `type`: open it as that, even while the list is stale. */
+export const noteMadeType = (slug: string, type: ArtifactTypeId): void => {
+  madeTypes.set(slug, type);
+};
+
 /**
- * The type of the item a slug names, from the list the library holds. Null for an item of a type this build
- * can't open (the unknown-type card). A slug the list doesn't hold yet (an agent still writing it, an open
- * request that came first) opens as a design: the design view loads it and says when it is gone.
+ * The type of the item a slug names, from the list the library holds, else from what this frame just made. Null for
+ * an item of a type this build can't open (the unknown-type card); undefined when nothing knows yet, never a guess:
+ * `resolveItemType` waits for the list.
  */
-export const itemTypeOfSlug = (slug: string): ArtifactTypeId | null => {
-  const data = store.getState().designs.data;
-  const design = data?.designs.find((entry) => entry.slug === slug);
-  if (design) return design.kind;
-  const artifact = data?.artifacts?.find((entry) => entry.slug === slug);
-  if (artifact) return artifact.type === 'unknown' ? null : artifact.type;
-  return 'canvas';
+export const itemTypeOfSlug = (slug: string): ArtifactTypeId | null | undefined => typeOfSlugIn(store.getState().designs.data, madeTypes, slug);
+
+/** How long an open waits for the list to hold a slug it doesn't know yet. */
+const ITEM_TYPE_WAIT_MS = 4000;
+
+/**
+ * The type of `slug`, reading the list again when it doesn't hold it yet and waiting for it a little. A slug still
+ * unknown after that (an agent still writing a design, an open request that came first) opens as a design: designs
+ * are the one kind the agent writes without the service, and the design view says when the folder isn't there.
+ */
+export const resolveItemType = async (slug: string): Promise<ArtifactTypeId | null> => {
+  const now = itemTypeOfSlug(slug);
+  if (now !== undefined) return now;
+  await store.refreshDesigns().catch(() => undefined);
+  const read = itemTypeOfSlug(slug);
+  if (read !== undefined) return read;
+  return new Promise((resolve) => {
+    let stop = (): void => undefined;
+    const timer = setTimeout(() => {
+      stop();
+      resolve(itemTypeOfSlug(slug) ?? 'canvas');
+    }, ITEM_TYPE_WAIT_MS);
+    stop = store.subscribe(() => {
+      const known = itemTypeOfSlug(slug);
+      if (known === undefined) return;
+      clearTimeout(timer);
+      stop();
+      resolve(known);
+    });
+  });
 };
 
 /** The surface mode a type opens in on this device (phone, rail or page). */

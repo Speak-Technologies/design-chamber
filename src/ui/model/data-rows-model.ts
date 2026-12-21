@@ -44,3 +44,75 @@ export const rowsCaption = (total: number, cap: number | null, locale: string): 
   if (cap !== null && total > cap) return `Showing the first ${count(cap, locale)} of ${count(total, locale)} rows.`;
   return `${count(total, locale)} ${total === 1 ? 'row' : 'rows'}`;
 };
+
+// ---------------------------------------------------------------- the columns a part reads, first
+
+const isObj = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const columnOfSpec = (value: unknown): string | null => (isObj(value) && typeof value.column === 'string' ? value.column : null);
+const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Where `name` first appears in `expr` as a column: bare when it is a plain name, or quoted ("", ``, []); -1 if not. */
+const placeIn = (expr: string, name: string): number => {
+  let best = -1;
+  const take = (at: number): void => {
+    if (at >= 0 && (best < 0 || at < best)) best = at;
+  };
+  for (const quoted of [`"${name}"`, `\`${name}\``, `[${name}]`]) take(expr.indexOf(quoted));
+  if (/^[A-Za-z_][\w]*$/.test(name)) take(expr.search(new RegExp(`(?<![\\w."\`\\[])${escapeRe(name)}(?![\\w"\`\\]])`)));
+  return best;
+};
+
+/**
+ * The columns of `columns` that part `partId` of `definition` (data.json, untrusted) reads, most telling first: a traced
+ * cell's own column, the part's axis, series, slice or table columns, then the columns its measures name (through its
+ * formulas, a few levels deep). The rows sheet shows these first.
+ */
+export const usedColumnsOf = (definition: unknown, partId: string, columns: readonly string[], traced: string | null = null): string[] => {
+  const defs = isObj(definition) ? definition : {};
+  const part = listOf(defs.parts).find((p) => isObj(p) && p.id === partId);
+  if (!isObj(part)) return [];
+  const formulas = new Map<string, string>();
+  for (const f of listOf(defs.formulas)) if (isObj(f) && typeof f.id === 'string' && typeof f.expr === 'string') formulas.set(f.id, f.expr);
+  const named: (string | null)[] = [traced, columnOfSpec(part.x), columnOfSpec(part.series), columnOfSpec(part.slice), ...listOf(part.columns).map(columnOfSpec)];
+  // The measures' expressions, with the formulas they name read in too.
+  const measures: unknown[] = [part.value, isObj(part.compare) ? part.compare.value : null, part.target, isObj(part.sparkline) ? part.sparkline.y : null, ...listOf(part.y).map((y) => (isObj(y) ? y.measure : null)), ...listOf(part.columns).map((c) => (isObj(c) ? c.measure : null))];
+  const exprs: string[] = [];
+  const seenFormulas = new Set<string>();
+  const readExpr = (expr: string, depth: number): void => {
+    exprs.push(expr);
+    if (depth >= 4) return;
+    for (const [id, inner] of formulas) if (!seenFormulas.has(id) && placeIn(expr, id) >= 0) {
+      seenFormulas.add(id);
+      readExpr(inner, depth + 1);
+    }
+  };
+  for (const m of measures) {
+    if (!isObj(m)) continue;
+    if (typeof m.expr === 'string') readExpr(m.expr, 0);
+    else if (typeof m.formula === 'string' && formulas.has(m.formula) && !seenFormulas.has(m.formula)) {
+      seenFormulas.add(m.formula);
+      readExpr(formulas.get(m.formula) ?? '', 1);
+    }
+  }
+  const out: string[] = [];
+  const add = (name: string | null): void => {
+    if (name !== null && columns.includes(name) && !out.includes(name)) out.push(name);
+  };
+  for (const name of named) add(name);
+  for (const expr of exprs) {
+    const found = columns.map((name) => ({ name, at: placeIn(expr, name) })).filter((c) => c.at >= 0).sort((a, b) => a.at - b.at);
+    for (const c of found) add(c.name);
+  }
+  return out;
+};
+
+/** The order to show `columns` in, as indexes: the `used` ones first (in that order), the rest as they came. */
+export const columnOrder = (columns: readonly string[], used: readonly string[]): number[] => {
+  const first: number[] = [];
+  for (const name of used) {
+    const at = columns.findIndex((c, i) => c === name && !first.includes(i));
+    if (at >= 0) first.push(at);
+  }
+  return [...first, ...columns.map((_, i) => i).filter((i) => !first.includes(i))];
+};

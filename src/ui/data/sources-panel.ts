@@ -120,6 +120,13 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
       const after = rows.get(dataset.id);
       if (after) after.busy = null;
       paint();
+      // The removed row and its button are gone: focus goes to the row that took its place, else Add file….
+      const stillThere = list.querySelector<HTMLElement>(`[data-source="${CSS.escape(dataset.id)}"]`);
+      const now = list.ownerDocument.activeElement;
+      if (stillThere === null && (now === null || now === list || now === list.ownerDocument.body)) {
+        const next = list.querySelector<HTMLElement>('[data-source]');
+        (next ?? (addButton.el.hidden ? list : addButton.el)).focus();
+      }
     }
   };
 
@@ -245,11 +252,20 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     empty.hidden = true;
     list.hidden = false;
     const now = Date.now();
+    // Drawing the rows again replaces them: whatever had focus in the list gets it back in the new row (the page reads
+    // itself again after every change, so a row that just got focus is often drawn twice).
+    const active = list.ownerDocument.activeElement;
+    const held = active instanceof HTMLElement && list.contains(active) ? (active.closest<HTMLElement>('[data-source]')?.dataset.source ?? null) : null;
+    const heldLabel = active instanceof HTMLButtonElement ? (active.textContent ?? '') : null;
     list.replaceChildren(...ordered.map((dataset) => rowNode(dataset, sourceRow(dataset, { nowMs: now, phone }))));
-    if (focusAfter !== null) {
-      const back = list.querySelector<HTMLElement>(`[data-source="${CSS.escape(focusAfter)}"]`);
-      focusAfter = null;
-      back?.focus();
+    const target = focusAfter ?? held;
+    focusAfter = null;
+    if (target !== null) {
+      const row = list.querySelector<HTMLElement>(`[data-source="${CSS.escape(target)}"]`);
+      const button = held === target && heldLabel !== null ? [...(row?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((b) => b.textContent === heldLabel && !b.disabled) : undefined;
+      (button ?? row)?.focus();
+      // The row went (removed by someone else): the list itself, so focus never falls out of the panel.
+      if (row === null && held !== null) list.focus();
     }
   };
 

@@ -52,6 +52,8 @@ export const DATA_VIEW_METRICS = Object.freeze({
   text: Object.freeze({
     /** The estimator's average advance of one character, in em, for wrapping text before it is drawn. */
     advance: 0.52,
+    /** A text part's padding above and below (it has no card to fill): one --dc-s1, so a heading sits close to what follows. */
+    padY: 4,
     heading: Object.freeze({ size: 22, line: 30 }),
     body: Object.freeze({ size: 14, line: 22 }),
     note: Object.freeze({ size: 13, line: 20 }),
@@ -370,7 +372,7 @@ const naturalHeight = (part: DefPart, kind: PlanPartKind, width: number, narrow:
       return card.padding * 2 + card.title + DATA_VIEW_METRICS.table.head + DATA_VIEW_METRICS.table.rows * DATA_VIEW_METRICS.table.row;
     case 'text': {
       const style = DATA_VIEW_METRICS.text[part.textStyle ?? 'body'];
-      return card.padding * 2 + textLines(part.text, Math.max(1, width - card.padding * 2), style.size) * style.line;
+      return DATA_VIEW_METRICS.text.padY * 2 + textLines(part.text, Math.max(1, width - card.padding * 2), style.size) * style.line;
     }
     case 'unknown':
       return DATA_VIEW_METRICS.unknown.height;
@@ -586,7 +588,7 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
       box: { x: round2(padding + entry.col * (trackWidth + gap)), y: row?.y ?? 0, width: entry.width, height: boxHeight },
       scene: {
         width: Math.max(0, floor2(entry.width - card.padding * 2)),
-        height: Math.max(0, floor2(boxHeight - card.padding * 2 - (titled ? card.title : 0))),
+        height: Math.max(0, floor2(boxHeight - (entry.kind === 'text' ? DATA_VIEW_METRICS.text.padY : card.padding) * 2 - (titled ? card.title : 0))),
       },
       title,
       summary: part.summary,

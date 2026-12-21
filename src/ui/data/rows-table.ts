@@ -11,7 +11,7 @@ import { DATA_TABLE_PAGE_ROWS } from '../../shared/limits.ts';
 import { stripDisplayControls } from '../../shared/display-text.ts';
 import { createScope, errorText, h } from '../components/dom.ts';
 import { btn, loadingRow, openSheet } from '../components/kit.ts';
-import { pagesNeeded, rowsCaption, rowsWindow, ROW_HEIGHT } from '../model/data-rows-model.ts';
+import { columnOrder, pagesNeeded, rowsCaption, rowsWindow, ROW_HEIGHT } from '../model/data-rows-model.ts';
 import type { DataLayout } from '../model/data-view-model.ts';
 
 export type RowsSource = {
@@ -28,6 +28,8 @@ export type RowsSheetOptions = {
   locale: string;
   timeZone: string;
   source: RowsSource;
+  /** The columns the part reads, of the ones the rows have: shown first, so they are in view without scrolling. */
+  usedColumns?: (names: readonly string[]) => readonly string[];
   onClose?: () => void;
 };
 
@@ -57,6 +59,8 @@ export const openRowsSheet = (host: HTMLElement, options: RowsSheetOptions): { c
   sheet.body.append(caption, stage);
 
   let columns: { name: string; type: ColumnType }[] = [];
+  /** Where each shown column is in a row's values: the used columns first. */
+  let order: number[] = [];
   let total = 0;
   const pages = new Map<number, RowValue[][]>();
   const asked = new Set<number>();
@@ -82,7 +86,7 @@ export const openRowsSheet = (host: HTMLElement, options: RowsSheetOptions): { c
       row.setAttribute('aria-busy', 'true');
       row.append(...columns.map(() => h('span', { class: 'dc-data-rows-cell', role: 'cell' }, h('span', { class: 'dc-skel dc-data-rows-skel' }))));
     } else {
-      row.append(...columns.map((c, i) => h('span', { class: 'dc-data-rows-cell', role: 'cell', 'data-type': c.type }, cellText(values[i], c.type, options.locale, options.timeZone))));
+      row.append(...columns.map((c, i) => h('span', { class: 'dc-data-rows-cell', role: 'cell', 'data-type': c.type }, cellText(values[order[i] ?? i], c.type, options.locale, options.timeZone))));
     }
     return row;
   };
@@ -157,7 +161,9 @@ export const openRowsSheet = (host: HTMLElement, options: RowsSheetOptions): { c
     options.source.load(0, DATA_TABLE_PAGE_ROWS).then(
       (answer) => {
         if (closed) return;
-        columns = (Array.isArray(answer.columns) ? answer.columns : []).slice(0, COLUMNS_MAX).map((c) => ({ name: stripDisplayControls(String(c.name ?? '')).slice(0, 120), type: c.type in COLUMN_WIDTH ? c.type : 'text' }));
+        const raw = (Array.isArray(answer.columns) ? answer.columns : []).slice(0, COLUMNS_MAX);
+        order = columnOrder(raw.map((c) => String(c.name ?? '')), options.usedColumns?.(raw.map((c) => String(c.name ?? ''))) ?? []);
+        columns = order.map((i) => raw[i]).map((c) => ({ name: stripDisplayControls(String(c?.name ?? '')).slice(0, 120), type: c !== undefined && c.type in COLUMN_WIDTH ? c.type : 'text' }));
         const all = typeof answer.total === 'number' && Number.isFinite(answer.total) ? Math.max(0, Math.floor(answer.total)) : 0;
         total = options.source.cap === null ? all : Math.min(all, options.source.cap);
         caption.textContent = rowsCaption(all, options.source.cap, options.locale);

@@ -85,7 +85,7 @@ export type LibrarySystemActions = {
   onPreview: (id: string) => void;
 };
 
-/** One handler for the short menu the library gives a system: Open, Preview living page, Reveal in folder. */
+/** One handler for the short menu the library gives a system: Open, Preview living page, Show in folder. */
 export const runLibrarySystemAction = async (id: LibrarySystemMenuId, summary: Pick<SystemSummary, 'id' | 'name'>, actions: LibrarySystemActions): Promise<void> => {
   if (id === 'open') return actions.onOpen(summary.id);
   if (id === 'preview') return actions.onPreview(summary.id);

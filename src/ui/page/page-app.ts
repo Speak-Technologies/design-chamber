@@ -2,6 +2,7 @@
 // viewer P6, or a later type's own view) as views of one stack. Settings (P5) opens as a side sheet over either.
 // Every item opens through one dispatcher (`openDesign`), which asks the type registry for the view (Phase 4 §A.6).
 
+import type { ArtifactTypeId } from '../../shared/artifact-types.ts';
 import type { SystemOpenTarget } from '../../shared/api.ts';
 import { toast, type ActionContext } from '../components/actions.ts';
 import { errorText, h } from '../components/dom.ts';
@@ -10,7 +11,7 @@ import { keepPlace } from '../components/place-memory.ts';
 import { reportNothingOpen, reportReturn, startViewReport } from '../components/view-report.ts';
 import { mountSettings, type SettingsHandle } from '../components/settings-view.ts';
 import { flows } from '../guest.ts';
-import { itemTypeOfSlug, mountItem, noteSystemOpened, startNew, type ItemView, type NewContext } from '../types/registry.ts';
+import { itemTypeOfSlug, mountItem, resolveItemType, noteSystemOpened, startNew, type ItemView, type NewContext } from '../types/registry.ts';
 import { mountSystemsList, type SystemsListHandle } from '../systems/systems-list.ts';
 import { mountBuildChipView, type BuildChipViewHandle } from '../systems/build-chip-view.ts';
 import { mountSystemPage, type SystemPageHandle } from '../systems/system-page.ts';
@@ -37,6 +38,7 @@ export const mountPage = (root: HTMLElement): void => {
   };
 
   const closeDesign = (): void => {
+    openSeq += 1;
     const slug = open?.slug;
     open?.handle.dispose();
     open = null;
@@ -47,6 +49,7 @@ export const mountPage = (root: HTMLElement): void => {
 
   const showDesign = (slug: string): void => {
     open?.handle.dispose();
+    open = null;
     // A chip click or an open request lands here while the systems list is up: it gives way to the design.
     systemPage?.handle.dispose();
     systemPage = null;
@@ -54,7 +57,23 @@ export const mountPage = (root: HTMLElement): void => {
     systemsView = null;
     buildView?.handle.dispose();
     buildView = null;
-    const type = itemTypeOfSlug(slug);
+    openSeq += 1;
+    const known = itemTypeOfSlug(slug);
+    if (known === undefined) {
+      // The list doesn't hold it yet: read it again and open the item as what it is, unless another open came first.
+      const mine = openSeq;
+      void resolveItemType(slug).then((type) => {
+        if (mine === openSeq) mountDesign(slug, type);
+      });
+      return;
+    }
+    mountDesign(slug, known);
+  };
+
+  /** Each open bumps this, so an open still waiting for the list gives way to a later one. */
+  let openSeq = 0;
+
+  const mountDesign = (slug: string, type: ArtifactTypeId | null): void => {
     const handle = type === null ? undefined : mountItem(type, { slug, surface: 'page', actions, onBack: leaveDesign });
     if (handle === undefined) {
       // An item of a type this build can't open (its card says so too); the library stays as it was.

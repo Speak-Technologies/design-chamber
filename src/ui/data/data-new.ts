@@ -29,7 +29,7 @@ import {
 import { dataLayoutOf } from '../model/data-view-model.ts';
 import { currentDevice } from '../components/device.ts';
 import { fileSize } from '../model/format.ts';
-import type { NewContext, NewPrefill } from '../types/registry.ts';
+import { noteMadeType, type NewContext, type NewPrefill } from '../types/registry.ts';
 import { mountImportPreview, mountUploadLine, type ImportPreviewHandle } from './import-preview.ts';
 
 export const DATA_QUESTION_LABEL = 'What do you want to know?';
@@ -238,6 +238,7 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
       }
       line.clear();
       sheet.close();
+      noteMadeType(slug, 'data');
       ctx.onCreated(slug);
       try {
         await flows.ask(slug, { text: firstAskText(question, chosen.name), link: { sessionId: null, projectDirectory: directory } });

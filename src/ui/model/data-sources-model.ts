@@ -124,7 +124,14 @@ export type SourceRowView = {
 export const sourceRow = (dataset: DatasetView, input: { nowMs: number; phone: boolean }): SourceRowView => {
   const file = dataset.kind === 'file' ? dataset.source.file : null;
   const age = ageText(dataset.acceptedAt, input.nowMs);
-  const meta = [shapeText(dataset.rows, dataset.columns), sizeText(dataset.bytes), age === '' ? null : `Read ${age}`].filter((part): part is string => part !== null && part !== '').join(' · ');
+  // A calculated source has no columns of its own until the page works it out: never "0 columns".
+  const shape =
+    dataset.kind === 'calc' && dataset.columns === 0
+      ? dataset.rows === null
+        ? 'Worked out from another source'
+        : `${grouped(dataset.rows)} ${dataset.rows === 1 ? 'row' : 'rows'}`
+      : shapeText(dataset.rows, dataset.columns);
+  const meta = [shape, sizeText(dataset.bytes), age === '' ? null : `Read ${age}`].filter((part): part is string => part !== null && part !== '').join(' · ');
   const chip = dataset.status === 'fresh' ? null : (STATUS_CHIP[dataset.status] ?? null);
   const actions: SourceAction[] = [];
   if (dataset.kind === 'file') {

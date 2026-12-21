@@ -69,7 +69,7 @@ export const withoutComputerOnly = <T extends { id: string } | { separator: true
   return kept;
 };
 
-const reveal: MenuEntry = { id: 'reveal', label: 'Reveal in folder' };
+const reveal: MenuEntry = { id: 'reveal', label: 'Show in folder' };
 const addToFolder: MenuEntry = { id: 'add-to-folder', label: 'Add to folder…' };
 const copyPath: MenuEntry = { id: 'path', label: 'Copy path' };
 const rename: MenuEntry = { id: 'rename', label: 'Rename' };

@@ -2,7 +2,7 @@
 // Unknown type, A.5, A.10). Against the real service process on a scratch root: every mutation route under
 // /designs/:slug, sent a body it accepts, answers 409 with the item's sentence for a later type, an unreadable
 // artifact.json and a design.json naming another kind, and the folders stay byte-identical (the watcher's
-// reconcile included). The reads answer 409 too, the list shows the cards, and "Reveal in folder" still works.
+// reconcile included). The reads answer 409 too, the list shows the cards, and "Show in folder" still works.
 
 import assert from 'node:assert/strict';
 import { mkdir, readdir, readFile, realpath, rm, symlink, writeFile, mkdtemp } from 'node:fs/promises';
@@ -128,7 +128,7 @@ test('every mutation route answers 409 for an item this build cannot open, and t
   for (const item of ITEMS) assert.deepEqual(await snapshot(path.join(root, item.slug)), before.get(item.slug), item.slug);
 });
 
-test('"Reveal in folder" still opens an item this build cannot open', async (t) => {
+test('"Show in folder" still opens an item this build cannot open', async (t) => {
   const tmp = await useTmpRoot(t, 'dc-unknown-reveal-');
   for (const item of ITEMS) await tmp.writeDesign(item.slug, item.files);
   const fake = createFakeContext({ root: tmp.root });

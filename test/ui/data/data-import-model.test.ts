@@ -281,3 +281,12 @@ test('the file types line says plainly that XLSX is not read yet', () => {
   assert.match(FILE_TYPES_LINE, /CSV, TSV or JSON/);
   assert.match(FILE_TYPES_LINE, /XLSX can’t be added yet/);
 });
+
+describe('the preview’s status line counts in plain words (browser pass item 13)', () => {
+  test('one column and one thing to check are singular; more are plural', async () => {
+    const { previewStatusLine } = await import('../../../src/ui/model/data-import-model.ts');
+    assert.equal(previewStatusLine('3 rows read.', 1, 1), '3 rows read. 1 column. 1 thing to check.');
+    assert.equal(previewStatusLine('3 rows read.', 4, 2), '3 rows read. 4 columns. 2 things to check.');
+    assert.equal(previewStatusLine('3 rows read.', 1200, 0), '3 rows read. 1,200 columns.');
+  });
+});

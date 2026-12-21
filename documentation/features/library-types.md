@@ -32,7 +32,7 @@ An item this build can't open is shown, never changed. Every route that would ch
 - "This folder's design.json says it is not a canvas or a page, so Design Chamber leaves it alone. Ask the agent to fix the "kind"."
 
 That covers rename, trash, comments, versions, checks, thumbnails, edits, the page state, the system link and
-references. The folder stays byte for byte as it was, also when the watcher sees it change. "Reveal in folder"
+references. The folder stays byte for byte as it was, also when the watcher sees it change. "Show in folder"
 still works, so the user can look at the files.
 
 ## What a known item keeps

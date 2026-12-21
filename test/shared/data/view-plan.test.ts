@@ -518,3 +518,18 @@ describe('determinism and equality', () => {
     }
   });
 });
+
+describe('text parts sit close to what follows (browser pass polish 11)', () => {
+  test('a heading over a body is one gap and two small text paddings apart, not two card paddings and a gap', () => {
+    const definition = { schema: 'design-chamber/data@1', datasets: [], parts: [{ id: 'h', kind: 'text', style: 'heading', text: 'Kitchen sink' }, { id: 'b', kind: 'text', style: 'body', text: 'Revenue so far.' }], layout: { rows: [{ parts: [{ part: 'h', span: 4 }] }, { parts: [{ part: 'b', span: 4 }] }] } };
+    const plan = planDataView(input({ definition, results: [] }));
+    const [heading, body] = plan.parts;
+    assert.ok(heading && body);
+    const { text, wide, card } = DATA_VIEW_METRICS;
+    assert.ok(text.padY < card.padding, 'a text part pads less than a card');
+    assert.equal(heading.box.height, text.padY * 2 + text.heading.line);
+    const between = body.box.y + text.padY - (heading.box.y + heading.box.height - text.padY);
+    assert.equal(between, wide.gap + text.padY * 2);
+    assert.ok(between <= 24, `${between} px between the heading's text and the body's`);
+  });
+});

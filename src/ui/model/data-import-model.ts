@@ -301,3 +301,10 @@ export const notAddedLine = (name: string, reason: string): string => `The data 
 export const replaceFailedLine = (name: string, reason: string): string => `Couldn’t replace it with ${shownName(name)}. ${curlyApostrophes(reason)} The old file is still in use; choose the new one again to try again.`;
 
 export const ADD_STOPPED = 'Stopped. Nothing was added.';
+
+/** A whole number with thousands commas, the same on every computer. */
+const counted = (n: number, one: string, many: string): string => `${Math.trunc(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')} ${n === 1 ? one : many}`;
+
+/** The preview's status line: its caption, the columns and the things to check, each counted in plain words. */
+export const previewStatusLine = (caption: string, columns: number, warnings: number): string =>
+  `${caption} ${counted(columns, 'column', 'columns')}.${warnings > 0 ? ` ${counted(warnings, 'thing', 'things')} to check.` : ''}`;

@@ -325,6 +325,57 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
     await p.close();
   }
 
+  // ------------------------------------------------------------ what the service says about data.json (browser pass 5, 7, polish 1, 4)
+  if (part('problems')) {
+    for (const s of [{ name: 'page-1400', surface: 'page', width: 1400, theme: 'dark' }, { name: 'rail-320', surface: 'panel', width: 320, theme: 'light' }]) {
+      const tag = `${s.name}-${s.theme}-data-problems`;
+      console.log(tag);
+      const p = await open({ surface: s.surface, width: s.width, theme: s.theme, label: tag });
+      await openData(p, 'store-performance');
+      // The filters are said, not offered: quiet text, no pill, nothing to press.
+      check(await p.guest('const f = doc.querySelector(".dc-data-filter"); return !!f && !f.querySelector("button") && getComputedStyle(f).borderTopWidth === "0px" && getComputedStyle(f).backgroundColor === "rgba(0, 0, 0, 0)"'), `${tag}: the filters are quiet text, not pills`);
+      // The agent breaks data.json: the service's sentence, the last good page dimmed under it, nothing to add a file with.
+      await p.host(`${DATA}.breakJson('store-performance', true); true`);
+      await checkSoon(() => p.guest('const b = doc.querySelector(".dc-data-problems"); return !!b && !b.hidden && /isn.t valid JSON yet/.test(b.textContent)'), `${tag}: a broken data.json says so in the service's words`);
+      check(await p.guest('return doc.querySelector(".dc-data-view").dataset.broken === "true" && doc.querySelector(".dc-data-grid").inert === true && doc.querySelectorAll(".dc-data-part").length === 12'), `${tag}: the last good page stays, dimmed and inert`);
+      check(await p.guest('return ![...doc.querySelectorAll(".dc-data-view button")].some((b) => /Add file/.test(b.textContent)) && !/No data yet/.test(doc.querySelector(".dc-data-view").textContent)'), `${tag}: no Add file… and no "No data yet"`);
+      check(await p.guest('return [...doc.querySelectorAll(".dc-data-problems button")].some((b) => /Ask the agent to fix it/.test(b.textContent))'), `${tag}: it offers Ask the agent to fix it`);
+      await sleep(250);
+      await p.shot(`${tag}-01-broken-over-last-good`);
+      await p.host(`${DATA}.breakJson('store-performance', false); true`);
+      await checkSoon(() => p.guest('return doc.querySelector(".dc-data-problems").hidden && doc.querySelector(".dc-data-view").dataset.broken === "false" && !doc.querySelector(".dc-data-grid").inert'), `${tag}: fixed again, the page is whole`);
+      // Warnings the service read past: a quiet notice, a newer build's file first and read only.
+      await p.host(`${DATA}.setWarnings('store-performance', [{ code: 'data-duplicate-id', message: 'Part "by-region" was left out: another part already has that id.' }, { code: 'data-newer', message: "This page was written by a newer Design Chamber, so it's read only here." }]); true`);
+      await checkSoon(() => p.guest('const b = doc.querySelector(".dc-data-problems"); return !!b && !b.hidden && b.querySelectorAll("li").length === 2 && /newer Design Chamber/.test(b.querySelector("li").textContent)'), `${tag}: the warnings show as a notice, the newer build's first`);
+      await sleep(200);
+      await p.shot(`${tag}-02-notices`);
+      await p.host(`${DATA}.setWarnings('store-performance', []); true`);
+      await checkSoon(() => p.guest('return doc.querySelector(".dc-data-problems").hidden'), `${tag}: no warnings, no notice`);
+      await back(p);
+      // Opened while broken: the sentence and the way out, never the empty-page screen.
+      await p.host(`${DATA}.breakJson('quarterly-review', true); true`);
+      await openData(p, 'quarterly-review');
+      check(await p.guest('const s = doc.querySelector(".dc-data-screen"); return !!s && !s.hidden && /isn.t valid JSON yet/.test(s.textContent) && ![...s.querySelectorAll("button")].some((b) => /Add file/.test(b.textContent))'), `${tag}: a page opened broken says why, with no Add file…`);
+      await p.shot(`${tag}-03-opened-broken`);
+      await p.host(`${DATA}.breakJson('quarterly-review', false); true`);
+      await back(p);
+      if (s.surface === 'page') {
+        // The rows behind a bar: the columns it reads come first, in view.
+        await openData(p, 'store-performance');
+        await p.guest('doc.querySelector(".dc-data-part[data-part=\\"revenue-by-region\\"]").scrollIntoView(); return true');
+        await sleep(200);
+        await p.click('.dc-data-part[data-part="revenue-by-region"] .dc-data-mark');
+        await p.waitFor('return !!doc.querySelector(".dc-data-trace .dc-data-trace-value")', 'the point trace');
+        await p.click('.dc-data-trace button', { text: 'Show rows' });
+        await p.waitFor('return doc.querySelectorAll(".dc-data-rows-head [role=columnheader]").length > 2', 'the rows sheet');
+        const heads = await p.guest('return [...doc.querySelectorAll(".dc-data-rows-head [role=columnheader]")].map((n) => n.textContent)');
+        check(heads[0] === 'region' && heads.slice(0, 3).includes('amount'), `${tag}: the rows show the columns the bar reads first (${heads.join(', ')})`);
+        await p.shot(`${tag}-04-rows-used-first`);
+      }
+      await p.close();
+    }
+  }
+
   // ------------------------------------------------------------ theme switch while open, and reduced motion
   if (part('theme')) {
     const tag = 'page-1400-data-theme';

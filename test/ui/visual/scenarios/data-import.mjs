@@ -143,6 +143,10 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
         check(last?.name === 'sales.csv' && last.columns.length === 5 && last.read?.delimiter === ',', `${tag}: the file is added with its columns and read options`);
         check(log.uploads.at(-1)?.used === true && log.uploads.at(-1)?.deleted === false, `${tag}: the staged upload went into the page`);
         check(await p.guest('const v = doc.querySelector(".dc-data-view"); return v.dataset.phase === "ready"'), `${tag}: the new page opens`);
+        // It opens as a data page even before the list has it (browser pass item 2), and shows its file's first rows.
+        check(await p.guest('return !/didn.t open|can.t do that/.test(doc.body.textContent)'), `${tag}: the new page opens as a data page, never as a canvas`);
+        await checkSoon(() => p.guest('const c = doc.querySelector(".dc-data-first"); return !!c && c.querySelectorAll("tbody tr").length > 0 && [...c.querySelectorAll("button")].some((b) => /Ask the agent to build the page/.test(b.textContent))'), `${tag}: the new page shows the file's first rows with Ask the agent to build the page`);
+        check(await p.guest('return doc.querySelectorAll(".dc-data-screen button").length === 1'), `${tag}: one way forward on the new page`);
         await p.dismissToasts();
         await p.shot(`${tag}-05-made`);
         await p.close();

@@ -42,6 +42,9 @@ const compareWords = (compare: NonNullable<NumberInput['compare']>, value: numbe
   return { text: `${head} vs ${label}`, parts: [head, `vs ${label}`], slot: good === null ? 'muted' : good ? 'up' : 'down', reason: '' };
 };
 
+/** The least a value steps down to so its compare line can take two lines. */
+const VALUE_FLOOR = 24;
+
 export function layoutNumber(input: NumberInput, box: Box, o: FormatOptions): PartLayout {
   const format = cleanFormat(input.format);
   const value = num(input.value);
@@ -62,11 +65,17 @@ export function layoutNumber(input: NumberInput, box: Box, o: FormatOptions): Pa
     notes.push(`The sparkline shows the first ${DATA_CHART_POINTS_MAX} points.`);
   }
 
-  const valueMax = Math.min(FONT.valueMax, Math.max(FONT.valueMin, box.h * 0.5));
-  let room = box.h - Math.ceil(valueMax * 1.15) - 2;
   // The compare line: one line when it fits the width whole; two (the change, then "vs <label>") when it does not and
   // the box has room for both; a missing compare also draws its reason in words when there is one and room for it.
   const cmp = compare === null ? null : compareWords(compare, value, o);
+  let valueMax = Math.min(FONT.valueMax, Math.max(FONT.valueMin, box.h * 0.5));
+  // A short card (a phone's row of two numbers): the value steps down, to no less than VALUE_FLOOR, so a compare too wide
+  // for one line gets its second line instead of being cut to "…".
+  if (cmp !== null && cmp.parts.length === 2 && textWidth(cmp.text, FONT.compare) > width) {
+    const fits = Math.floor((box.h - 2 - compareH * 2) / 1.15);
+    if (fits < valueMax && fits >= VALUE_FLOOR) valueMax = fits;
+  }
+  let room = box.h - Math.ceil(valueMax * 1.15) - 2;
   const reasonH = Math.ceil(FONT.value * LINE);
   let compareLines = 0;
   let showReason = false;

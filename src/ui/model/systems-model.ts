@@ -159,7 +159,7 @@ export const systemMenu = (summary: Pick<SystemSummary, 'status' | 'isDefault' |
         ? [{ id: 'remove-default' as const, label: 'Remove as default' }]
         : [{ id: 'make-default' as const, label: 'Make default', ...(summary.status === 'draft' ? { disabled: true, reason: 'Mark it ready first.' } : {}) }]
       : []),
-    { id: 'reveal' as const, label: 'Reveal in folder' },
+    { id: 'reveal' as const, label: 'Show in folder' },
     ...(readable ? [{ id: 'rename' as const, label: 'Rename' }] : []),
     { separator: true as const },
     { id: 'delete' as const, label: 'Delete…', destructive: true },
@@ -192,7 +192,7 @@ export type LibrarySystemMenuId = 'open' | 'preview' | 'reveal';
 export const librarySystemMenu = (summary: Pick<SystemSummary, 'livingPage' | 'unreadable'>): Array<{ id: LibrarySystemMenuId; label: string }> => [
   ...(summary.unreadable === null ? [{ id: 'open' as const, label: 'Open' }] : []),
   ...(summary.unreadable === null && canPreviewLivingPage(summary) ? [{ id: 'preview' as const, label: 'Preview living page' }] : []),
-  { id: 'reveal' as const, label: 'Reveal in folder' },
+  { id: 'reveal' as const, label: 'Show in folder' },
 ];
 
 /** The tile's accessible name: name, what it is, its state, where it lives, who uses it, when it changed. */

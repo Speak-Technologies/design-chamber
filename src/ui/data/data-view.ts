@@ -14,6 +14,11 @@
 // a rail too narrow for it), and adding a file: Add file… in the empty page and the panel, or a file dropped anywhere
 // on the page, opens the import preview (`import-preview.ts`); once it is added the page says so and offers the agent.
 //
+// What the service says about data.json (browser pass items 5 and 7): a data.json that can't be drawn (not JSON yet,
+// too big, a link) says so in the service's words with Ask the agent to fix it, the last good page dimmed under it
+// when there was one, never the no-data screen and its Add file…; other warnings (a newer build's file, a part left
+// out) are a quiet notice under the bar. A page with sources but no layout yet shows its first file's first rows.
+//
 // Built for the data type before it ships: the registry entry (`src/ui/types/registry.ts`) and the `shipped` flag are
 // the main agent's last commit; the visual harness mounts it with `?ship=data`.
 
@@ -26,7 +31,7 @@ import { dataWindowLocale, planDataView, planFingerprint, type PlannedPart, type
 import { DATA_ID_PATTERN, DATA_SHOW_ROWS_MAX } from '../../shared/limits.ts';
 import { createScope, errorText, h } from '../components/dom.ts';
 import { mountUndoNotice } from '../components/folder-actions.ts';
-import { attachMenu, btn, confirmDialog, iconBtn, loadingRow } from '../components/kit.ts';
+import { attachMenu, bannerWithActions, btn, confirmDialog, iconBtn, loadingRow } from '../components/kit.ts';
 import { copyPath, revealDesign } from '../components/actions.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
 import { acceptDataFile, DATA_FILE_ACCEPT, pickOneFile } from '../model/data-import-model.ts';
@@ -37,9 +42,12 @@ import { openAddFileSheet } from './import-preview.ts';
 import { openSourcesPanel, type SourcesPanel } from './sources-panel.ts';
 import { client, feed, flows, host, isServiceError, store } from '../guest.ts';
 import { placeTooltip } from '../model/data-marks-model.ts';
-import { changeAction, dataLayoutOf, headerChips, hostPaletteTokens, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
+import { changeAction, dataLayoutOf, headerChips, hostPaletteTokens, pageProblemsOf, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
+import { formatValue } from '../../shared/data/scene/format.ts';
+import type { ColumnType, RowValue } from '../../shared/data/types.ts';
 import type { ItemContext, ItemView } from '../types/registry.ts';
 import { createPartCard, type PartCard } from './part-card.ts';
+import { usedColumnsOf } from '../model/data-rows-model.ts';
 import { openRowsSheet } from './rows-table.ts';
 import { openTraceCard, type TraceCard } from './trace-card.ts';
 import { whenIdle } from './idle.ts';
@@ -131,7 +139,9 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   notice.el.classList.add('dc-data-notice');
   const picker = h('input', { type: 'file', accept: DATA_FILE_ACCEPT, hidden: true, tabindex: '-1', 'aria-hidden': 'true' });
   const dropCover = h('div', { class: 'dc-data-dropcover', 'aria-hidden': 'true', hidden: true }, h('p', { class: 'dc-data-dropcover-text' }, 'Drop to add this file as a source'));
-  const root = h('div', { class: 'dc-data-view', 'data-layout': layout, 'data-slug': slug, 'data-phase': 'loading', 'data-coarse': String(coarse) }, header, notice.el, chips, status, scroll, tip, picker, dropCover);
+  // What the service says about data.json: the broken-file banner, or the notices about parts it left out.
+  const problems = h('div', { class: 'dc-banner dc-data-problems', hidden: true });
+  const root = h('div', { class: 'dc-data-view', 'data-layout': layout, 'data-slug': slug, 'data-phase': 'loading', 'data-coarse': String(coarse) }, header, notice.el, problems, chips, status, scroll, tip, picker, dropCover);
   // The plan's card and text metrics, so the stylesheet draws the boxes the plan measured (never a size of its own). The
   // check's document sets the same list (`view-css.ts`), so a check picture's cards are these cards.
   for (const [name, value] of dataViewCssVars()) root.style.setProperty(name, value);
@@ -156,6 +166,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const cards = new Map<string, PartCard>();
   let trace: TraceCard | null = null;
   let said = '';
+  /** data.json can't be drawn now: the service's sentence. `page` keeps the last good page, drawn dimmed. */
+  let broken: string | null = null;
 
   const say = (text: string): void => {
     if (text === said) return;
@@ -188,10 +200,12 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   scope.listen(scroll, 'scroll', hideTip, { passive: true });
 
   // ---------------------------------------------------------------- trace and rows
-  const rowsFor = (ref: TraceRef | null, dataset: string | null, heading: string, subtitle: string): void => {
+  const rowsFor = (ref: TraceRef | null, dataset: string | null, heading: string, subtitle: string, partId: string): void => {
     openRowsSheet(root, {
       title: heading,
       subtitle,
+      // The columns the part reads come first, so the one behind the number is in view.
+      usedColumns: (names) => usedColumnsOf(page?.definition, partId, names, ref?.key.column ?? null),
       layout,
       locale: locale(),
       timeZone,
@@ -216,7 +230,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       load: () => client.call('POST /data/:slug/trace', { params: { slug }, body: { ref, filters: {} } }),
       onShowRows: (view) => {
         trace?.close();
-        rowsFor(ref, null, `Rows behind ${view.shown}`, `${part.title} · ${view.dataset}`);
+        rowsFor(ref, null, `Rows behind ${view.shown}`, `${part.title} · ${view.dataset}`, part.id);
       },
       onClosed: () => {
         button.setAttribute('aria-expanded', 'false');
@@ -228,7 +242,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const showPartRows = (part: PlannedPart): void => {
     const dataset = datasetOfPart(page?.definition, part.id);
     const ref: TraceRef | null = dataset === null ? { part: part.id, slot: 'value', key: {} } : null;
-    rowsFor(ref, dataset, `Rows of ${part.title}`, part.title);
+    rowsFor(ref, dataset, `Rows of ${part.title}`, part.title, part.id);
   };
 
   const onLink = (href: string): void => {
@@ -335,6 +349,19 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     chips.hidden = chipList.length === 0;
     chips.replaceChildren(...chipList.map((chip) => h('li', { class: 'dc-data-filter', 'data-filter': chip.id, title: chip.text }, chip.text)));
 
+    // data.json can't be drawn and there is no good page to show under it: the sentence, and the agent to fix it.
+    root.dataset.broken = String(broken !== null);
+    // The last good page under a broken data.json is a picture of before: dimmed, and nothing in it acts.
+    grid.toggleAttribute('inert', broken !== null);
+    if (broken !== null && pageProblemsOf(page.warnings).blocked !== null) {
+      clearCards();
+      grid.style.height = '0px';
+      chips.hidden = true;
+      paintScreen(broken, fixActions(), 'error');
+      say(broken);
+      return;
+    }
+
     // The page with nothing to lay out says why, with one way forward.
     if (plan.empty !== null) {
       clearCards();
@@ -345,6 +372,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
           ? btn({ label: 'Add file…', variant: 'default', emphasis: 'primary', size: layout === 'phone' ? 'default' : 'sm', icon: 'plus', onClick: () => pickFile() }).el
           : btn({ label: 'Ask the agent', variant: 'outline', size: layout === 'phone' ? 'default' : 'sm', icon: 'chat', onClick: () => void continueChat() }).el;
       paintScreen(plan.empty.message, [action]);
+      if (plan.empty.kind === 'no-parts') void paintFirstRows();
       say(plan.empty.message);
       return;
     }
@@ -375,6 +403,74 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     note.hidden = left === 0;
     note.textContent = left === 0 ? '' : `${left} ${left === 1 ? 'part of this page is' : 'parts of this page are'} not shown: this build can’t read ${left === 1 ? 'it' : 'them'}, or the page has more than it can show.`;
     say(viewStatus(plan));
+  };
+
+  // ---------------------------------------------------------------- what the service says about data.json
+  const ask = async (text: string): Promise<void> => {
+    try {
+      const link = listed();
+      await flows.ask(slug, { text, link: link ? { sessionId: link.sessionId, projectDirectory: link.projectDirectory } : { sessionId: null, projectDirectory: null } });
+    } catch (error) {
+      void host.toast({ kind: 'error', message: `Couldn’t open the chat. ${errorText(error)}` });
+    }
+  };
+  const size = layout === 'phone' ? 'default' : 'sm';
+  /** A data.json that can't be drawn: the agent fixes it; Show in folder on a computer, to look at it. */
+  const fixActions = (): HTMLElement[] => [
+    btn({ label: 'Ask the agent to fix it', variant: 'outline', size, icon: 'chat', onClick: () => void ask(`data.json on this data page can’t be drawn: ${broken ?? 'it can’t be read.'} Please fix it.`) }).el,
+    ...(layout === 'phone' ? [] : [btn({ label: 'Show in folder', variant: 'ghost', size, onClick: () => void revealDesign(slug) }).el]),
+  ];
+  const paintProblems = (): void => {
+    const read = pageProblemsOf(page?.warnings);
+    const dimmed = broken !== null && page !== null && read.blocked === null;
+    if (dimmed && broken !== null) {
+      problems.hidden = false;
+      problems.dataset.tone = 'error';
+      problems.replaceChildren(...bannerWithActions('error', 'This page can’t be drawn right now', [h('p', null, broken), h('p', null, 'What it showed last is dimmed below.')], fixActions()));
+      return;
+    }
+    if (broken !== null || read.notices.length === 0) {
+      problems.hidden = true;
+      problems.replaceChildren();
+      return;
+    }
+    problems.hidden = false;
+    problems.dataset.tone = read.newer ? 'info' : 'warning';
+    const list = h('ul', { class: 'dc-data-problem-list' }, ...read.notices.map((line) => h('li', null, line)), ...(read.more > 0 ? [h('li', null, `And ${read.more} more.`)] : []));
+    problems.replaceChildren(...bannerWithActions(read.newer ? 'info' : 'warning', read.newer ? 'Read only here' : 'Some of data.json was left out', [list], []));
+  };
+
+  /** A page with sources but no layout yet: its first file's first rows, so there is something to look at. */
+  let firstRowsSeq = 0;
+  const paintFirstRows = async (): Promise<void> => {
+    const dataset = page?.datasets[0];
+    if (dataset === undefined) return;
+    firstRowsSeq += 1;
+    const mine = firstRowsSeq;
+    try {
+      const rows = await client.call('POST /data/:slug/rows', { params: { slug }, body: { dataset: dataset.id, filters: {}, offset: 0, limit: 8 } });
+      if (disposed || mine !== firstRowsSeq || screen.hidden || plan?.empty?.kind !== 'no-parts') return;
+      const columns = rows.columns.slice(0, 8);
+      const cell = (value: RowValue | undefined, type: ColumnType): string => (value === undefined || value === null ? '' : formatValue(value, { type }, { locale: locale(), timeZone }));
+      const table = h(
+        'table',
+        { class: 'dc-data-first-table' },
+        h('thead', null, h('tr', null, ...columns.map((c) => h('th', { scope: 'col', 'data-type': c.type }, c.name)))),
+        h('tbody', null, ...rows.rows.slice(0, 8).map((row) => h('tr', null, ...columns.map((c, i) => h('td', { 'data-type': c.type }, cell(row[i], c.type)))))),
+      );
+      const card = h(
+        'section',
+        { class: 'dc-data-first' },
+        h('p', { class: 'dc-data-first-title' }, `${dataset.title}: the first ${Math.min(8, rows.rows.length)} of ${rows.total.toLocaleString(locale())} rows`),
+        h('div', { class: 'dc-data-first-scroll', role: 'region', 'aria-label': `The first rows of ${dataset.title}`, tabindex: '0' }, table),
+        h('div', { class: 'dc-row-actions' }, btn({ label: 'Ask the agent to build the page', variant: 'default', emphasis: 'primary', size, icon: 'chat', onClick: () => void ask('Build this data page from its sources: the headline numbers, a chart or two and a table.') }).el),
+      );
+      // The card's own action replaces the screen's.
+      screen.querySelector('.dc-row-actions')?.remove();
+      screen.append(card);
+    } catch {
+      // The screen's own Ask the agent stays: the rows are a nice-to-have.
+    }
   };
 
   // ---------------------------------------------------------------- reading the page and its results
@@ -418,10 +514,18 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     try {
       const answer = await client.call('GET /data/:slug', { params: { slug } });
       if (disposed || seq !== loadSeq) return;
-      page = answer;
+      const read = pageProblemsOf(answer.warnings);
+      broken = read.blocked;
+      // A data.json that can't be drawn keeps the last good page on show (dimmed); there are no numbers to ask for.
+      if (broken === null || page === null || pageProblemsOf(page.warnings).blocked !== null) page = answer;
       phase = { kind: 'ready' };
+      paintProblems();
       paintSourcesButton();
       sources?.paint();
+      if (broken !== null) {
+        draw();
+        return;
+      }
     } catch (error) {
       if (disposed || seq !== loadSeq) return;
       phase = isServiceError(error, 'not-found') ? { kind: 'gone' } : page === null ? { kind: 'error', message: `${LOAD_FAILED} ${errorText(error)}` } : phase;
@@ -487,11 +591,13 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const pageChanged = (next: DataPageResponse): void => {
     if (disposed) return;
     page = next;
+    broken = pageProblemsOf(next.warnings).blocked;
     phase = { kind: 'ready' };
+    paintProblems();
     paintSourcesButton();
     sources?.paint();
     draw();
-    void query(null);
+    if (broken === null) void query(null);
   };
   const openSources = (): void => {
     if (sources !== null) return;
@@ -551,7 +657,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
 
   // A file dragged over the page: the page says it will take it; dropped, it opens the import preview.
   let dragDepth = 0;
-  const canDrop = (event: DragEvent): boolean => dragCarriesData(event) && phase.kind === 'ready' && ctx.mode === 'edit';
+  const canDrop = (event: DragEvent): boolean => dragCarriesData(event) && phase.kind === 'ready' && broken === null && ctx.mode === 'edit';
   scope.listen(root, 'dragenter', (event) => {
     if (!(event instanceof DragEvent) || !canDrop(event)) return;
     event.preventDefault();

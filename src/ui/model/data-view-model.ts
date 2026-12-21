@@ -3,8 +3,12 @@
 // chips, a part's own As of, the one action a part offers in each state and its menu. Pure: no DOM.
 
 import type { PaletteHostTokens } from '../../shared/data/scene/palette.ts';
+import { formatValue } from '../../shared/data/scene/format.ts';
+import type { TextNode } from '../../shared/data/types.ts';
 import type { PlannedPart, ViewPlan } from '../../shared/data/view-plan.ts';
+import { stripInvisible } from '../../shared/display-text.ts';
 import type { Device } from './device-model.ts';
+import { curlyApostrophes } from './format.ts';
 
 export type DataLayout = 'page' | 'rail' | 'phone';
 
@@ -127,4 +131,67 @@ export const changeAction = (batch: { reset: boolean; events: readonly { slug: s
     if ((event.slug === slug && RELOAD_KINDS.has(event.kind)) || (event.slug === null && event.kind === 'root')) action = 'reload';
   }
   return action;
+};
+
+// ---------------------------------------------------------------- what the service says about data.json
+
+/** The warnings that mean data.json can't be drawn at all: the page says so instead of drawing an empty page. */
+const BLOCKING: ReadonlySet<string> = new Set(['data-not-json', 'data-too-big', 'data-too-deep', 'data-schema', 'data-unreadable', 'data-link']);
+/** Said by the page's own empty screen already. */
+const SILENT: ReadonlySet<string> = new Set(['data-missing']);
+const NOTICES_SHOWN = 3;
+
+export type PageProblems = {
+  /** data.json can't be drawn: the service's sentence. */
+  blocked: string | null;
+  /** The other warnings, plain sentences, a newer build's first; at most three. */
+  notices: string[];
+  /** How many more there are. */
+  more: number;
+  /** Written by a newer Design Chamber: what shows is read only. */
+  newer: boolean;
+};
+
+const words = (text: string): string => curlyApostrophes(stripInvisible(String(text)).replace(/\s+/g, ' ').trim());
+
+/** The page's warnings (`DataPageResponse.warnings`, untrusted) as the page shows them. */
+export const pageProblemsOf = (warnings: readonly { code: string; message: string }[] | undefined): PageProblems => {
+  const list = Array.isArray(warnings) ? warnings.filter((w) => typeof w?.code === 'string' && typeof w.message === 'string') : [];
+  const block = list.find((w) => BLOCKING.has(w.code));
+  if (block !== undefined) return { blocked: words(block.message) || 'data.json can’t be read, so this page can’t be shown.', notices: [], more: 0, newer: false };
+  const newer = list.some((w) => w.code === 'data-newer');
+  const ordered = [...list.filter((w) => w.code === 'data-newer'), ...list.filter((w) => w.code !== 'data-newer' && !SILENT.has(w.code))];
+  const seen = new Set<string>();
+  const all: string[] = [];
+  for (const w of ordered) {
+    const text = words(w.message);
+    if (text === '' || seen.has(text)) continue;
+    seen.add(text);
+    all.push(text);
+  }
+  return { blocked: null, notices: all.slice(0, NOTICES_SHOWN), more: Math.max(0, all.length - NOTICES_SHOWN), newer };
+};
+
+// ---------------------------------------------------------------- a text part's name
+
+/** How long a text part's name may run, as the plan cuts it. */
+const TEXT_NAME_MAX = 60;
+
+/**
+ * A text part's accessible name with its values worked out (the plan only has the agent's text, `{{orders}}` and all):
+ * the plan's label with its name swapped for the text as the card shows it. Other kinds, or no nodes yet: the plan's.
+ */
+export const textPartLabel = (part: Pick<PlannedPart, 'kind' | 'label' | 'text'>, nodes: readonly TextNode[] | null, opts: { locale: string; timeZone: string }): string => {
+  if (part.kind !== 'text' || nodes === null || nodes.length === 0) return part.label;
+  const shown = nodes
+    .map((node) => (node.t === 'break' ? ' ' : node.t === 'value' ? formatValue(node.value, node.format, opts) : node.text))
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const name = Array.from(stripInvisible(shown)).slice(0, TEXT_NAME_MAX).join('').trim();
+  if (name === '') return part.label;
+  const planned = part.text[0]?.replace(/\s+/g, ' ').trim() ?? '';
+  const cut = Array.from(planned).slice(0, TEXT_NAME_MAX).join('').trim();
+  // The plan's label starts with its name (`<name>, text.`, `<name>, loading.`, `<name>. <why>`): keep the rest.
+  return cut !== '' && part.label.startsWith(cut) ? name + part.label.slice(cut.length) : `${name}, text.`;
 };

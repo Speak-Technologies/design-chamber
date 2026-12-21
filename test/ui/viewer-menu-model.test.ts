@@ -115,7 +115,7 @@ describe('Clear saved page data', () => {
   });
 });
 
-test('Add to folder… sits before Reveal in folder on every surface (Phase 2.6 F2)', () => {
+test('Add to folder… sits before Show in folder on every surface (Phase 2.6 F2)', () => {
   for (const compact of [false, true]) {
     for (const isPage of [false, true]) {
       const entries = entriesOf({ compact, isPage });
