@@ -42,7 +42,7 @@ rounded and clamped to 0 to 400 px before it reaches a style. A tablet keeps the
   **Reveal living page** on a phone.
 - **Settings** stays, with one line under the folder field: "This folder is on the computer that runs
   OpenChamber." ([Settings](../pages/img/phone-390-dark-page-8-settings.png))
-- **Two live frames.** A canvas keeps at most two artboards loaded (the rail keeps 4, the desktop page 12);
+- **Four live frames.** A canvas keeps at most four artboards loaded, as the rail does (the desktop page keeps 12; a phone kept two until 2026-12-21);
   the rest say "Paused" until you pan to them.
 - **Arranged canvases.** A canvas the user arranged on the computer shows as arranged, but boards can't be
   moved on a phone: a drag moves the wall, and there's no selection toolbar or Tidy up. The minimap follows the
@@ -96,4 +96,4 @@ formatting row sits above the tool bar and takes its place while the keyboard is
 [Whiteboard](../pages/whiteboard.md).
 
 ---
-*Last updated: 2026-12-20: arranged canvases, and whiteboard chrome on the phone. Earlier: 2026-12-19, Present; 2026-11-27, the phone shell (page and drawer tab, hidden computer actions, keyboard, two live frames).*
+*Last updated: 2026-12-21: four live frames (was two). Earlier: 2026-12-20, arranged canvases, and whiteboard chrome on the phone; 2026-12-19, Present; 2026-11-27, the phone shell (page and drawer tab, hidden computer actions, keyboard, two live frames).*
