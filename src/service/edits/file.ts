@@ -15,6 +15,7 @@
 // clear route takes only the queue. The queue itself is `queue-file.ts` (shared with a design
 // system's ledger, Phase 2.5 §5.3).
 
+import { isDesignStylesheetRel } from '../../shared/css-edit.ts';
 import { checkPatch, LAYOUT_FILE, patchOf, type PatchOp } from '../../shared/layout-json.ts';
 import {
   BOARDS_MAX,
@@ -277,13 +278,16 @@ const storedPatch = (value: unknown): PatchOp[] | null => {
 const isPlace = (value: unknown, slug: string, trash: boolean): value is string =>
   typeof value === 'string' && (isEditableRel(value) || (trash && isOwnTrashPlace(value, slug)));
 
+/** A splice's file: an editable file, or a design stylesheet a shared rule edit wrote (WP-C5b, T7). */
+const isSplicePlace = (value: unknown, slug: string): value is string => isPlace(value, slug, false) || (typeof value === 'string' && isDesignStylesheetRel(value));
+
 /** One undo step, or null. Paths are checked again with `resolvePlainTarget` when the undo runs. */
 export const parseUndoStep = (value: unknown, slug: string): UndoStep | null => {
   if (!isObj(value)) return null;
   switch (value.kind) {
     case 'splice': {
       const { file, start, inserted, removed, afterSha, beforeSha } = value;
-      if (!isPlace(file, slug, false) || !isCount(start, SOURCE_TEXT_MAX) || !isCount(inserted, SOURCE_TEXT_MAX)) return null;
+      if (!isSplicePlace(file, slug) || !isCount(start, SOURCE_TEXT_MAX) || !isCount(inserted, SOURCE_TEXT_MAX)) return null;
       if (typeof removed !== 'string' || removed.length > UNDO_REMOVED_MAX || !isSha(afterSha) || !isSha(beforeSha)) return null;
       return { kind: 'splice', file, start, inserted, removed, afterSha, beforeSha };
     }

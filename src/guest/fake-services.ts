@@ -54,6 +54,7 @@ import {
 } from '../shared/api.ts';
 import { CHIP_PROVIDER_ID, type AgentSkillStatus, type ChangeEvent, type ChangeKind, type Comment, type DataChangeReason, type DesignJson, type DesignKind, type DesignSummary, type HandEdit, type HandEditBase, type LooseHtmlFile, type Outbox, type Preset, type Screen, type SystemDefaultSetting, type SystemPinSetting, type VersionSummary, type Viewport } from '../shared/types.ts';
 import { CAPTURE_URL_MAX, CHANGES_RING_SIZE, EDIT_ID_PATTERN, REFERENCE_NOTE_MAX, REFERENCES_FILES_MAX, FLOW_STEPS_MAX, FOLDER_DESIGNS_MAX, HAND_EDITS_LEDGER_MAX, HAND_EDIT_QUOTE_MAX, LOOSE_LIST_MAX, ROW_SCREENS_MAX, SCREENS_MAX, SLUG_PATTERN, SYSTEM_ID_PATTERN, STATUS_ROWS_MAX, TEXT_EDIT_MAX, USER_EDIT_COALESCE_MS, USER_UNDO_KEEP } from '../shared/limits.ts';
+import { isDesignStylesheetRel } from '../shared/css-edit.ts';
 import { sameDirectory } from '../shared/path-compare.ts';
 import { ENTRY_FILE, screenFileOf } from '../shared/design-json.ts';
 import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, ROW_CAP_MESSAGE, rowGroupRows, rowMarkGroups, SCREEN_LIST_STALE_MESSAGE, SCREENS_CAP_MESSAGE } from '../shared/screen-ops.ts';
@@ -67,6 +68,7 @@ import { register as registerArtifactFakes } from './fakes/artifacts.ts';
 import { register as registerDataFakes, type DataFakes } from './fakes/data.ts';
 import type { FakeLane, FakeRouteHandler } from './fakes/lane.ts';
 import { fakeLayoutView, planFakeLayout, register as registerLayoutFakes, rememberLayout } from './fakes/layout.ts';
+import { planFakeCss } from './fakes/css.ts';
 import { planFakeElement } from './fakes/element.ts';
 import { planFakeStyle } from './fakes/style.ts';
 import { planFakeSize } from './fakes/sizes.ts';
@@ -456,8 +458,15 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   };
 
   /** The fake keeps no file history: a version renders the current files. */
-  const sourceOf = (slug: string, screen: string | undefined): string => {
+  const sourceOf = (slug: string, screen: string | undefined, stylesheet?: string): string => {
     const entry = get(slug);
+    // WP-C5b: one of the design's own stylesheets, as the service allows (`isDesignStylesheetRel`).
+    if (stylesheet !== undefined) {
+      if (screen !== undefined || !isDesignStylesheetRel(stylesheet)) throw new FakeHttpError('bad-request', "That isn't one of this design's own stylesheets.");
+      const css = entry.files[stylesheet];
+      if (css === undefined) throw new FakeHttpError('not-found', `${stylesheet} isn't in this design any more.`);
+      return css;
+    }
     const file = entry.design.kind === 'page' ? 'index.html' : entry.design.screens.find((item) => item.id === screen)?.file;
     if (!file) throw new FakeHttpError('not-found', 'That screen is not part of this design.');
     const text = entry.files[file];
@@ -762,6 +771,14 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       case 'style':
         return {
           ...planFakeStyle(entry, body, fakeHash, (code, message) => {
+            throw new FakeHttpError(code, message);
+          }),
+          reason: 'user-edit',
+        };
+      // WP-C5b: the Code panel's Save, with the service's shared rules (src/guest/fakes/css.ts).
+      case 'css':
+        return {
+          ...planFakeCss(entry, body, fakeHash, (code, message) => {
             throw new FakeHttpError(code, message);
           }),
           reason: 'user-edit',
@@ -1541,7 +1558,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         return html.slice(n * size, (n + 1) * size);
       }
       case 'GET /designs/:slug/source': {
-        const text = sourceOf(slug, query.screen);
+        const text = sourceOf(slug, query.screen, query.file);
         return { text, bytes: text.length, sha256: fakeHash(text), utf8: true, link: false };
       }
       case 'GET /designs/:slug/thumbnail':

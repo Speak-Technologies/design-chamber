@@ -1,7 +1,10 @@
 // WP2 — GET /designs/:slug/render, GET /designs/:slug/render/chunk, GET /designs/:slug/source (docs/SPEC.md §7, §9.5).
+// `source?file=` (Phase 4 WP-C5b): one of the design's own stylesheets (`isDesignStylesheetRel`), contained.
 
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
+
+import { isDesignStylesheetRel } from '../../shared/css-edit.ts';
 
 import { SHA256_PATTERN, SCREEN_ID_PATTERN, SOURCE_TEXT_MAX } from '../../shared/limits.ts';
 import type { RenderChunkResponse, SourceResponse } from '../../shared/api.ts';
@@ -10,7 +13,6 @@ import type { ServiceContext } from '../context.ts';
 import { isPlainTarget, resolveInside } from '../paths.ts';
 import { ensureRenderService } from '../render-cache.ts';
 import { resolveEntryFile } from '../render-cache.ts';
-import { NOT_BUILT_MESSAGE } from '../edits/op-module.ts';
 
 /**
  * Registers:
@@ -45,14 +47,22 @@ export function registerRenderRoutes(router: Router, ctx: ServiceContext): void 
   router.on('GET /designs/:slug/source', async ({ params, query }): Promise<SourceResponse> => {
     const screen = query.get('screen') ?? undefined;
     if (screen !== undefined && !SCREEN_ID_PATTERN.test(screen)) throw new ApiError('bad-request', 'That is not a screen id.');
-    // Phase 4 T0-6a: a design stylesheet (`file`) is read by WP-C5b; until then it is refused before anything is read.
-    if (query.get('file') !== null) throw new ApiError('internal', NOT_BUILT_MESSAGE);
+    // Phase 4 WP-C5b (AD-H3, T7): one of the design's own stylesheets, for the Code panel and shared rule edits.
+    const file = query.get('file') ?? undefined;
+    if (file !== undefined && (screen !== undefined || !isDesignStylesheetRel(file))) throw new ApiError('bad-request', "That isn't one of this design's own stylesheets.");
     const record = await ctx.store.get(params.slug);
-    const { entryRel } = resolveEntryFile(record.design, record.files, screen);
+    const entryRel = file ?? resolveEntryFile(record.design, record.files, screen).entryRel;
     // Contained like render (bundle.ts): a junction inside the design never leads out of it.
-    const file = await resolveInside(record.path, entryRel.split('/')).catch(() => null);
-    const bytes = file === null ? null : await readFile(file).catch(() => null);
-    if (bytes === null) throw new ApiError('no-html', `The document for this view (${entryRel}) has not been written yet.`);
+    const abs = await resolveInside(record.path, entryRel.split('/')).catch(() => null);
+    // A stylesheet past the edit cap is refused by its size before it is read.
+    if (file !== undefined && abs !== null && ((await lstat(abs).catch(() => null))?.size ?? 0) > SOURCE_TEXT_MAX * 4) {
+      throw new ApiError('too-large', 'This document is too large to copy out of Design Chamber.');
+    }
+    const bytes = abs === null ? null : await readFile(abs).catch(() => null);
+    if (bytes === null) {
+      if (file !== undefined) throw new ApiError('not-found', `${file} isn't in this design any more.`);
+      throw new ApiError('no-html', `The document for this view (${entryRel}) has not been written yet.`);
+    }
     const text = bytes.toString('utf8');
     if (text.length > SOURCE_TEXT_MAX) {
       throw new ApiError('too-large', 'This document is too large to copy out of Design Chamber.');

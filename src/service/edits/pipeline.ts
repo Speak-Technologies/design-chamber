@@ -27,6 +27,7 @@ import { stat } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import type { EditRequest, EditResponse, EditStamps, EditTarget, FileStamp, LayoutEditRequest, LayoutReason, TokensResponse, TweakValue, UndoEditResponse } from '../../shared/api.ts';
+import { isDesignStylesheetRel } from '../../shared/css-edit.ts';
 import { DESIGN_JSON_FILE, ENTRY_FILE } from '../../shared/design-json.ts';
 import { applyLayoutPatch, checkPatch, guardsHold, LAYOUT_FILE, LayoutPatchError, patchOf, serializeLayout, utf8Length, type CheckedOp } from '../../shared/layout-json.ts';
 import type { JsonObject, JsonValue } from '../../shared/types.ts';
@@ -55,7 +56,7 @@ import { BUSY_MESSAGE, codeOf, createStepExecutor, executeSteps, ROLLED_BACK_MES
 import { applyUndone, appendEdit, clearLedger, createEditsFile, findUndo, isEditableRel, isLayoutRel, screenIdOfFile, type EditsFileStore, type UndoRecord, type UndoStep } from './file.ts';
 import { readLayoutFile } from '../layout-file.ts';
 import { NOT_BUILT_MESSAGE, type OpInput, type OpModules, type OpPlan, type PlannedStep } from './op-module.ts';
-import { cssOp } from './ops-css.ts';
+import { cssOp, parseCssRequest } from './ops-css.ts';
 import { elementOp, parseElementRequest } from './ops-element.ts';
 import { gotoOp } from './ops-goto.ts';
 import { LAYOUT_STALE_MESSAGE, layoutOp } from './ops-layout.ts';
@@ -63,7 +64,7 @@ import { mediaOp } from './ops-media.ts';
 import { replaceTextOp } from './ops-replace.ts';
 import { screensOp } from './ops-screens.ts';
 import { parseSizeRequest, sizeOp } from './ops-sizes.ts';
-import { parseStyleRequest, styleOp } from './ops-style.ts';
+import { parseStyleRequest, parseWhere, styleOp } from './ops-style.ts';
 import { textOp } from './ops-text.ts';
 import { readTokens, tokensOp } from './ops-tokens.ts';
 import { tokensResetOp } from './ops-tokens-reset.ts';
@@ -271,7 +272,9 @@ export const parseEditRequest = (body: unknown): EditRequest => {
     // WP-C4 sizes (AD-C7).
     case 'size':
       return parseSizeRequest(body);
+    // WP-C5b: the Code panel's Save (AD-H4).
     case 'css':
+      return parseCssRequest(body, parseWhere);
     case 'media':
     case 'goto':
     case 'replace-text':
@@ -298,8 +301,10 @@ export const stepAllowed = (op: EditRequest['op'], record: DesignRecord, slug: s
   switch (step.kind) {
     case 'write':
       if (op === 'layout' || op === 'wall') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
+      // A shared rule (WP-C5b, T7): one of the design's own stylesheets, never system/ or tokens.css.
+      if ((op === 'style' || op === 'css') && isDesignStylesheetRel(step.rel)) return true;
       // Text, style and element edits only ever write the artboard's own file (AD-H2, T7).
-      if (op === 'text' || op === 'style' || op === 'element') return record.design.kind === 'page' ? step.rel === ENTRY_FILE : record.design.kind === 'canvas' && listedScreen(record, step.rel);
+      if (op === 'text' || op === 'style' || op === 'css' || op === 'element') return record.design.kind === 'page' ? step.rel === ENTRY_FILE : record.design.kind === 'canvas' && listedScreen(record, step.rel);
       return (op === 'tokens' || op === 'token-reset') && step.rel === 'tokens.css';
     case 'create':
       if (op === 'layout') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
@@ -430,7 +435,7 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
       if (!isOwnTrashPlace(place, slug)) throw new ApiError('internal', ROLLED_BACK_MESSAGE);
       return { abs: await resolvePlainTarget(await trashDir(), [place.slice(TRASH_PREFIX.length)], { allowAbsent }), rel: null };
     }
-    if (!isEditableRel(place) && !isLayoutRel(place)) throw new ApiError('internal', ROLLED_BACK_MESSAGE);
+    if (!isEditableRel(place) && !isLayoutRel(place) && !isDesignStylesheetRel(place)) throw new ApiError('internal', ROLLED_BACK_MESSAGE);
     return { abs: await resolvePlainTarget(dir, place.split('/'), { allowAbsent }), rel: place };
   };
 

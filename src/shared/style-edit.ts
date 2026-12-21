@@ -65,8 +65,11 @@ export const isSystemStylesheet = (file: string): boolean => {
   return (segments[0] ?? '').toLowerCase() === 'system';
 };
 
-/** What a style edit changes: properties to set (each value checked) and properties to remove. */
-export type StyleChange = { set: readonly CssDeclaration[]; remove: readonly string[] };
+/**
+ * What a style edit changes: properties to set (each value checked) and properties to remove. `replace`
+ * (the Code panel, op `css`): `set` becomes the whole list, in its order, and nothing else is kept.
+ */
+export type StyleChange = { set: readonly CssDeclaration[]; remove: readonly string[]; replace?: boolean };
 
 export type StylePlanRefusal =
   /** The existing `style` attribute can't be read with certainty (a comment, an escape, an undecodable entity). */
@@ -147,12 +150,15 @@ export const planStyleAttr = (tree: ScanTree, index: number, change: StyleChange
   if (existing === null) return 'unreadable';
 
   const touched = new Set([...change.set.map((decl) => propertyKey(decl.prop)), ...change.remove.map(propertyKey)]);
-  const before = [...change.set.map((decl) => decl.prop), ...change.remove].map((prop) => {
-    const last = existing.filter((decl) => decl.key === propertyKey(prop)).at(-1);
-    return { prop, value: last?.value ?? '' };
-  });
+  // A replace's `before` is the whole old list (op `css` words its ledger line from the two lists).
+  const before = change.replace === true
+    ? existing.map((decl) => ({ prop: decl.prop, value: decl.value }))
+    : [...change.set.map((decl) => decl.prop), ...change.remove].map((prop) => {
+        const last = existing.filter((decl) => decl.key === propertyKey(prop)).at(-1);
+        return { prop, value: last?.value ?? '' };
+      });
   const after: CssDeclaration[] = [
-    ...existing.filter((decl) => !touched.has(decl.key)).map((decl) => ({ prop: decl.prop, value: decl.value })),
+    ...(change.replace === true ? [] : existing.filter((decl) => !touched.has(decl.key)).map((decl) => ({ prop: decl.prop, value: decl.value }))),
     ...change.set.map((decl) => ({ prop: decl.prop, value: decl.value })),
   ];
   const unchanged = after.length === existing.length && after.every((decl, at) => decl.prop === existing[at]?.prop && decl.value === existing[at]?.value);

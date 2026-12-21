@@ -116,7 +116,8 @@ test('every Phase 4 route not built yet answers 500 "Not built yet." with the to
 // file is read or written, so design.json and the screen stay byte for byte as they were. `layout` is built
 // (WP-C1a, test/service/core/edits-layout.test.ts), so are `wall` (WP-C3, edits-walls.test.ts) and `size`
 // (WP-C4, edits-sizes.test.ts; below it is only refused for a wrong token and a bad body).
-const NEW_OPS = ['css', 'media', 'goto', 'replace-text'] as const;
+// `css` is built (WP-C5b, edits-css.test.ts; below it is only refused for a wrong token and a bad body).
+const NEW_OPS = ['media', 'goto', 'replace-text'] as const;
 
 test('the Phase 4 edit ops not built yet answer not built, a per-wall check of a wall that is not there is refused, and nothing changes', async (t) => {
   const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'dc-p4-ops-')));
@@ -137,6 +138,9 @@ test('the Phase 4 edit ops not built yet answer not built, a per-wall check of a
     const wrong = await service.request('/designs/demo/edits', { method: 'POST', body: { op, screen: 'home' }, token: 'wrong' });
     assert.equal(wrong.status, 401, `${op} wrong token`);
   }
+  // Op `css` (WP-C5b) is built: a wrong token is 401 and a body it can't read is 400, before anything is read.
+  assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { op: 'css', screen: 'home' }, token: 'wrong' })).status, 401, 'css wrong token');
+  assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { op: 'css', screen: 'home' } })).status, 400, 'css bad body');
   // Op `size` (WP-C4) is built: a wrong token is 401 and a body it can't read is 400, before anything is read.
   const sizeBody = { op: 'size', screens: 'a'.repeat(64), screen: 'home', action: { kind: 'add', viewport: { label: 'Tablet', width: 834, height: 1194 } } };
   assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: sizeBody, token: 'wrong' })).status, 401, 'size wrong token');
@@ -154,11 +158,21 @@ test('the Phase 4 edit ops not built yet answer not built, a per-wall check of a
     const refused = await service.request('/designs/demo/checks/run', { method: 'POST', body });
     assert.equal(refused.status, 400, JSON.stringify(body));
   }
-  // SourceQuery.file (T0-6a, WP-C5b's Code panel): refused as not built before anything is read, behind the token.
+  // SourceQuery.file (WP-C5b, the Code panel): one of the design's own stylesheets, behind the token; nothing else.
+  await mkdir(path.join(root, 'demo', 'css'), { recursive: true });
+  await writeFile(path.join(root, 'demo', 'css', 'site.css'), '.a { color: red }');
   const cssSource = await service.request('/designs/demo/source?file=css%2Fsite.css');
-  assert.equal(cssSource.status, 500);
-  assert.deepEqual((await cssSource.json()) as ApiErrorBody, { error: 'internal', message: NOT_BUILT_MESSAGE });
+  assert.equal(cssSource.status, 200);
+  const read = (await cssSource.json()) as { text: string; sha256: string; link: boolean };
+  assert.equal(read.text, '.a { color: red }');
+  assert.equal(read.link, false);
   assert.equal((await service.request('/designs/demo/source?file=css%2Fsite.css', { token: 'wrong' })).status, 401);
+  assert.equal((await service.request('/designs/demo/source?file=css%2Fgone.css')).status, 404);
+  for (const file of ['..%2Fother%2Fx.css', 'system%2Fbase.css', 'tokens.css', 'design.json', '%2Fetc%2Fx.css', 'css%5Csite.css']) {
+    assert.equal((await service.request(`/designs/demo/source?file=${file}`)).status, 400, file);
+  }
+  assert.equal((await service.request('/designs/demo/source?file=css%2Fsite.css&screen=home')).status, 400);
+  await rm(path.join(root, 'demo', 'css'), { recursive: true });
   assert.equal(await readFile(path.join(root, 'demo', 'design.json'), 'utf8'), json);
   assert.equal(await readFile(path.join(root, 'demo', 'screens', 'home.html'), 'utf8'), '<h1>Home</h1>');
   assert.doesNotMatch(service.output(), new RegExp(service.token), 'the token never reaches the log');
