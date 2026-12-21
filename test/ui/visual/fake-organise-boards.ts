@@ -105,3 +105,16 @@ export const manyBoard = (): string =>
       items: Array.from({ length: 600 }, (_, n) => ({ id: `mn_${n + 1}`, type: 'sticky', x: (n % 30) * 230, y: Math.floor(n / 30) * 230, w: 200, h: 200, text: `A note ${n + 1}`, color: 'yellow' })) as BoardItem[],
     },
   ]);
+
+/** A mind map with a word on a branch, on a board of its own (a Find match or a link that names a topic). */
+export const topicBoard = (): string =>
+  board([
+    {
+      id: 'p_topic',
+      title: 'Topics',
+      items: [
+        { id: 'mm_plan', type: 'mindmap', layout: 'right', x: 80, y: 80, root: { id: 'tp_root', text: 'Plan', children: [{ id: 'tp_a', text: 'Budget', children: [{ id: 'tp_a1', text: 'Zebra costs' }] }, { id: 'tp_b', text: 'People' }] } },
+        { id: 'st_far', type: 'sticky', x: 900, y: 80, w: 200, h: 200, text: 'Zebra note', color: 'yellow' },
+      ] as BoardItem[],
+    },
+  ]);

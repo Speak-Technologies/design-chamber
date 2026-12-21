@@ -257,6 +257,7 @@ export const mountFind = (host: OrganiseHost): FindPart => {
     if (frame === undefined) return;
     pending = null;
     view.setSelection([match.item]);
+    if (match.field.kind === 'topic') host.focusTopic(match.item, match.field.topic);
     const rect = view.element.getBoundingClientRect();
     const box = frameAabb(frame);
     const to = matchCamera({ x: box.x, y: box.y, w: box.w, h: box.h }, view.camera(), { width: rect.width, height: rect.height }, { top: insetTop(), right: 0, bottom: TOOLBAR_ROOM, left: 0 });

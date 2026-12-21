@@ -604,3 +604,22 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the notice position is shared by every board notice
 **Fix prompt:**
 > Move the board notice below the top row when the selection's top edge is within 60 px of it, in the notice host in `src/ui/whiteboard/chrome/chrome.ts`, or let the notice be dismissed by a click on the board. Check at 320, 480 and 1400 px in the `arrange` part of `test/ui/visual/scenarios/whiteboard-organise.mjs`.
+
+### KI-132: Moving a section that holds a locked item leaves that item pointing at the moved section, and the notice does not say it stayed
+🟣 Minor · found 2026-12-21 · `src/shared/board/pages.ts` (`moveItemsToPageOps`, about lines 285 to 311) · owner: backend-developer
+**What:** when a section moves to another page and one of the items inside it is locked, the locked item stays on the old page but its `in` still names the moved section. `skippedLocked` stays 0, so the notice ("N items moved.") does not say a locked item stayed, and `parseBoard` reports a non-fatal `board-missing-ref`.
+**Who:** anyone moving a section that holds a locked item · **Seen:** a quiet notice and a board warning
+**Happens:** every time a moved section has a locked member · **Effect:** the locked item is left loose on the old page; nothing is lost
+**Why not fixed now:** `src/shared` is not the UI lane
+**Fix prompt:**
+> In `moveItemsToPageOps` count a locked member of a moved section in `skippedLocked` and clear its `in` (a `set` op with `in` removed). Add a case to `test/shared/board/pages.test.ts`: the board parses with no `board-missing-ref` and `skippedLocked` is 1. Gates: `npm run typecheck`, `node --test test/shared/board/pages.test.ts`.
+
+### KI-133: A search that runs out of its text budget with no match says "No matches."
+🟣 Minor · found 2026-12-21 · `src/ui/model/board/find-model.ts` (`countView`, about lines 61 to 64) · owner: ui-ux-developer
+**What:** the search reads at most 4,000,000 characters. If that runs out with no match, `findText` returns `more: true` but the bar says "No matches.", as if the whole board had been read.
+**Who:** someone searching a board near the 5 MB size cap · **Seen:** "No matches." for a word that is further down
+**Happens:** only on a board near the cap · **Effect:** a missed match
+**Why not fixed now:** only a board near the cap is affected
+**Fix prompt:**
+> In `countView`, when `more` is true and there are zero matches, say the search stopped early (for example "Stopped searching early. Narrow the search or search one page."). Add a test in `test/ui/board/find-model.test.ts`. Gates: `npm run typecheck`, `node --test test/ui/board/find-model.test.ts`.
+

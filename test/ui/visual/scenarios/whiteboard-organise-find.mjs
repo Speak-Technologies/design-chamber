@@ -326,6 +326,23 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     }
   }
 
+  // ------------------------------------------------------------ a match inside a mind map topic
+  if (part('topic')) {
+    const tag = 'page-1400-dark-wb-find-topic';
+    console.log(tag);
+    const p = await open('page', 1400, 900, 'dark', tag);
+    await openBoard(p, 'topic-board');
+    await findKey(p);
+    await typeFind(p, 'zebra');
+    await countIs(p, '1 of 2', tag);
+    const focus = () => p.guest(`return ${ED}.tools.mindmap.focus()`);
+    await checkSoon(async () => JSON.stringify(await focus()) === '{"map":"mm_plan","topic":"tp_a1"}', `${tag}: a match in a topic selects that topic of its map (${JSON.stringify(await focus())})`);
+    await stepTo(p, 'Enter', false, '2 of 2', tag);
+    await checkSoon(async () => (await focus()) === null && (await selectionOf(p))[0] === 'st_far', `${tag}: the next match, a sticky, leaves no topic selected (${JSON.stringify(await focus())})`);
+    await p.shot(`${tag}-01`);
+    await p.close();
+  }
+
   // ------------------------------------------------------------ reduced motion
   if (part('motion')) {
     const tag = 'page-1400-dark-wb-find-motion';

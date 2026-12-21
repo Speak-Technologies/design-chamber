@@ -8,10 +8,11 @@
 .dc-pg {
   position: relative;
   display: flex;
-  flex: 0 1 auto;
+  /* Never shrinks: a box that shrank under its own button let the button slide over Undo when the page strip was long.
+     The strip beside it is the one that gives way (it scrolls inside its own box). */
+  flex: none;
   align-items: center;
   gap: var(--dc-s1);
-  min-width: 0;
   padding: 2px;
   border: 1px solid var(--oc-border);
   border-radius: var(--dc-r-lg);

@@ -581,6 +581,7 @@ in its own file (`arrange.ts`, `minimap.ts`, `find-bar.ts`, `link-editor.ts`, `p
   order, is selected and shown at once; **Enter** and **Shift+Enter** (or the arrow buttons) step, wrapping at both ends,
   and the camera moves smoothly to each one (it jumps under reduced motion). The count reads "3 of 12" and a screen
   reader hears "Match 3 of 12 on page Launch plan".
+- A match inside a mind-map topic selects the map and that topic, as does a link that names a topic.
 - **Match case** and **Whole word** are toggles; "this page" or "all pages" is a pair of buttons. A match on another
   page switches to that page. The count stops at "500+" and says "More matches than shown. Narrow the search."
   With nothing on this page it says "No matches on this page." and offers **Search all pages**; with nothing at all,
@@ -609,6 +610,8 @@ in its own file (`arrange.ts`, `minimap.ts`, `find-bar.ts`, `link-editor.ts`, `p
 
 ### Nested board pages
 
+- The Pages button never shrinks: when the page strip is long (50 pages), the strip is the one that gives way, and it scrolls
+  inside its own box, so Pages and Undo stay clear of each other at every width (rail 320 and 480, phone, full-screen page).
 - A **Pages** button sits beside the page strip (the icon alone under 440 px, the word at 480 px and wider, the page's name
   on the phone, where it replaces the strip). It opens a tree of the board's pages, up to three levels, each row with its
   item count. A click opens the page; the breadcrumb ("Plan / Q1 / January") shows where you are and every part but
@@ -620,7 +623,7 @@ in its own file (`arrange.ts`, `minimap.ts`, `find-bar.ts`, `link-editor.ts`, `p
   page, is refused in a sentence and changes nothing. On a touch screen only the grip drags.
 - **Move to page** is a button in the toolbar of any selection: it lists the other pages (indented) and moves the
   selected items, a section with what it holds and the connectors between moved things. Locked items stay and are
-  counted ("2 items moved. 1 locked item stayed."). One Undo step.
+  counted ("2 items moved. 1 locked item stayed."). One case is not counted yet: a section moved with a locked item inside it (KI-132). One Undo step.
 - **Delete page** asks first, naming the page, its item count and the pages inside it ("Delete "Plan" and its 4 items? The
   2 pages inside it move to the top level. You can undo this."), and is one Undo step; the last page can't be deleted.
 - Not available: copied-link text for an item on another board, and duplicating a page. There is no screen for either.

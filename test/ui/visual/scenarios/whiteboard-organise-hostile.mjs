@@ -38,12 +38,12 @@ const hostileBoard = () => {
   return JSON.stringify({ schema: 'design-chamber/board@1', pages });
 };
 
-export const run = async ({ openPage, check, checkSoon, sleep }) => {
+export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
   const only = process.env.WB_HOSTILE ?? '';
   const part = (name) => only === '' || only === name;
 
-  const open = async (surface, width, height, theme, label) => {
-    const p = await openPage({ width, height, surface, theme, label, query: '&ship=whiteboard', storage: { 'library-view:page': 'tiles' } });
+  const open = async (surface, width, height, theme, label, extra = {}) => {
+    const p = await openPage({ width, height, surface, theme, label, query: '&ship=whiteboard', storage: { 'library-view:page': 'tiles' }, ...extra });
     await p.host(`${ITEM}.seed(); ${ITEM}.seedOrganise(); true`);
     await p.waitFor(`return !!doc.querySelector("[data-slug=\\"${SLUG}\\"]")`, 'the organising boards in the library');
     await p.click(`[data-slug="${SLUG}"] button`);
@@ -276,9 +276,11 @@ export const run = async ({ openPage, check, checkSoon, sleep }) => {
   if (part('squeeze')) {
     const plain = (count) => JSON.stringify({ schema: 'design-chamber/board@1', pages: Array.from({ length: count }, (_, n) => ({ id: `q_${n}`, title: `Page ${n + 1}`, items: [{ id: `qi_${n}`, type: 'sticky', x: 80, y: 80, w: 200, h: 200, text: `Note ${n}` }] })) });
     for (const width of (process.env.WB_SQUEEZE_WIDTHS ?? '320,480,1400').split(',').map(Number)) {
-      const tag = `${width > 600 ? 'page' : 'rail'}-${width}-dark-wb-squeeze`;
+      const theme = process.env.WB_SQUEEZE_THEME ?? 'dark';
+      const phone = width === PHONE.width;
+      const tag = `${width > 600 ? 'page' : phone ? 'phone' : 'rail'}-${width}-${theme}-wb-squeeze`;
       console.log(tag);
-      const p = await open(width > 600 ? 'page' : 'panel', width, 900, 'dark', tag);
+      const p = await open(width > 600 ? 'page' : 'panel', width, phone ? PHONE.height : 900, theme, tag, phone ? { device: PHONE.device } : {});
       for (const count of [3, 6, 12, 50]) {
         await agentWrite(p, plain(count));
         // One change of the user's own, so Undo is on.

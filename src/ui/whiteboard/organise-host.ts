@@ -39,6 +39,8 @@ export type OrganiseHost = {
   openExternal: (url: string) => void;
   /** Show a link target: switch page, show a hidden section, select the item and move the camera there (smooth, instant under reduced motion). */
   goTo: (target: GoTo) => void;
+  /** Select one topic of the selected mind map (a Find match or a link that names a topic). */
+  focusTopic: (map: BoardId, topic: BoardId) => void;
   /** The items selected now. */
   selection: () => readonly BoardId[];
 };

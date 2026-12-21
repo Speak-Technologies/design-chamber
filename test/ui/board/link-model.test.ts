@@ -337,3 +337,33 @@ describe('which chips are drawn', () => {
     assert.equal(chipCompact(200), false);
   });
 });
+
+describe('direction and other display controls in titles', () => {
+  const RLO = '\u202e';
+  const hostile = (): BoardFile =>
+    board([
+      page('p1', [
+        { id: 'a', type: 'sticky', text: 'Go', link: '#page:p2' },
+        { id: 'b', type: 'sticky', text: 'Go', link: '#item:r1' },
+        { id: 'c', type: 'sticky', text: 'Plain' },
+      ]),
+      page('p2', [{ id: 'r1', type: 'sticky', text: `Q1${RLO}: ship` }], { title: `Road${RLO}map` }),
+    ]);
+
+  test('a chip for a page, and for an item on another page, carries none of them', () => {
+    const index = indexBoard(hostile());
+    for (const [id, href] of [['a', '#page:p2'], ['b', '#item:r1']] as const) {
+      const plan = chipPlan(index, id, href, 'p1');
+      assert.ok(plan !== null);
+      for (const text of [plan.label, plan.aria, plan.where]) assert.equal(text.includes(RLO), false, `${id}: ${text}`);
+    }
+    assert.equal(chipPlan(index, 'a', '#page:p2', 'p1')?.label, 'Roadmap');
+  });
+
+  test('the Link box rows carry none of them', () => {
+    const list = editorList(hostile(), 'c', '');
+    assert.ok(list.rows.length >= 2);
+    for (const row of list.rows) for (const text of [row.label, row.where, row.name]) assert.equal(text.includes(RLO), false, text);
+  });
+});
+

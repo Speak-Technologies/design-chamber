@@ -17,6 +17,7 @@ import {
   type GoTo,
   type LinkCandidate,
 } from '../../../shared/board/links.ts';
+import { stripDisplayControls } from '../../../shared/display-text.ts';
 import { BOARD_LINK_MAX } from '../../../shared/board/rich-text.ts';
 import type { BoardFile, BoardId, BoardOp } from '../../../shared/board/schema.ts';
 import { rotatePoint } from './geometry.ts';
@@ -50,12 +51,18 @@ export const CHIP_CAP = 60;
 export const CHIP_COMPACT_BELOW = 110;
 
 const clip = (text: string, max = CHIP_LABEL_MAX): string => {
-  const flat = text.replace(/\s+/g, ' ').trim();
+  const flat = plain(text);
   const chars = Array.from(flat);
   return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : flat;
 };
 
-const pageName = (title: string): string => (title.trim() === '' ? 'Untitled page' : title.trim());
+const pageName = (title: string): string => {
+  const flat = stripDisplayControls(title.replace(/\s+/g, ' ')).trim();
+  return flat === '' ? 'Untitled page' : flat;
+};
+
+/** An item's own words for a chip or a row: no direction-override or other display-control characters. */
+const plain = (text: string): string => stripDisplayControls(text.replace(/\s+/g, ' ')).trim();
 
 // ---- what a link says ----
 
@@ -105,9 +112,10 @@ export const chipPlan = (index: BoardIndex, itemId: BoardId, href: unknown, curr
     case 'item': {
       const title = index.pages.get(resolved.page)?.title ?? '';
       const here = currentPage === null || resolved.page === currentPage;
-      const where = here ? resolved.label : `${resolved.label} on ${pageName(title)}`;
+      const itemName = plain(resolved.label);
+      const where = here ? itemName : `${itemName} on ${pageName(title)}`;
       // A link to another page names that page on the chip; one on this page names the item.
-      return { ...base, state: 'ok', label: clip(here ? resolved.label : pageName(title)), aria: `Go to ${where}`, where, goTo: resolved.goTo, copy: copyLinkHref('item', resolved.item) };
+      return { ...base, state: 'ok', label: clip(here ? itemName : pageName(title)), aria: `Go to ${where}`, where, goTo: resolved.goTo, copy: copyLinkHref('item', resolved.item) };
     }
     case 'broken':
       return { ...base, state: 'broken', label: 'Removed', aria: BROKEN_CHIP, where: BROKEN_CHIP, sentence: resolved.sentence, copy: copyLinkHref(resolved.kind, resolved.id) };
@@ -198,7 +206,8 @@ const rowOf = (candidate: LinkCandidate): LinkRow => {
     return { key: `page:${candidate.id}`, kind: 'page', label, where: parent === undefined ? 'Page' : `Page in ${pageName(parent)}`, name: `${label} page`, href: `#page:${candidate.id}` };
   }
   const page = pageName(candidate.pageTitle);
-  return { key: `item:${candidate.id}`, kind: 'item', label: candidate.label, where: `on ${page}`, name: `${candidate.label} on ${page}`, href: `#item:${candidate.id}` };
+  const label = plain(candidate.label);
+  return { key: `item:${candidate.id}`, kind: 'item', label, where: `on ${page}`, name: `${label} on ${page}`, href: `#item:${candidate.id}` };
 };
 
 /**

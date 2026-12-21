@@ -676,9 +676,11 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       if (target.item === null) view.fit('page');
       else {
         view.setSelection([target.item]);
+        if (target.topic !== null) tools.mindmap.setFocus({ map: target.item, topic: target.topic });
         view.fit('selection');
       }
     },
+    focusTopic: (map, topic) => tools.mindmap.setFocus({ map, topic }),
     selection: () => view.selection(),
   });
   chrome.setPagesEl(organise.pagesEl);

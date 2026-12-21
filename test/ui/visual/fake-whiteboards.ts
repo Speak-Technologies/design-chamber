@@ -21,7 +21,7 @@ import { launchMap } from '../board/mindmap/fixtures.ts';
 import { ServiceError } from './service-error.ts';
 import { registerBoardComments } from '../../../src/ui/whiteboard/editor/board-comments-port.ts';
 import { createFakeBoardComments, type FakeBoardCommentsHooks } from './fake-board-comments.ts';
-import { alignBoard, findBoard, linksBoard, manyBoard, pagesBoard } from './fake-organise-boards.ts';
+import { alignBoard, findBoard, linksBoard, manyBoard, pagesBoard, topicBoard } from './fake-organise-boards.ts';
 
 type Req = { params: Record<string, string>; query: Record<string, string>; body: unknown };
 type Handler = (req: Req) => unknown;
@@ -414,6 +414,7 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
       add('links-board', 'Linked board', linksBoard());
       add('pages-board', 'Nested pages', pagesBoard());
       add('many-board', 'Many notes', manyBoard());
+      add('topic-board', 'Topics', topicBoard());
     },
     failUploads: (message) => {
       uploadFailure = message;
