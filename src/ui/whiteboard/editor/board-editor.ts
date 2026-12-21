@@ -26,7 +26,9 @@ import { mountVersions, type VersionsHandle } from '../../components/versions-dr
 import { client, feed, flows, guestHost, host as hostCalls, store } from '../../guest.ts';
 import { mountOrganise, type Organise } from '../organise.ts';
 import { askResultText } from '../../model/ask-bar-model.ts';
+import { drawSummary } from '../../model/board/draw-model.ts';
 import { isMacPlatform } from '../../model/board/keys.ts';
+import { isMenuShape } from '../../model/board/shapes-menu-model.ts';
 import { mountA11yTree } from '../a11y-tree.ts';
 import { initialChromeState, mountBoardChrome } from '../chrome/chrome.ts';
 import { mountItemControls } from './item-controls.ts';
@@ -350,7 +352,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     onToolChange: (tool, option) => {
       if (!live()) return;
       if (tool !== 'comment') comments?.stopTool();
-      chrome.update({ tool, ...(tool === 'shape' && option !== 'connector' && option !== 'line' ? { shape: option } : {}), ...(tool === 'connector' && (option === 'connector' || option === 'line') ? { connector: option } : {}) });
+      chrome.update({ tool, draw: tools.draw(), route: tools.route(), sticker: tools.sticker(), ...(tool === 'shape' && option !== 'connector' && option !== 'line' ? { shape: option } : {}), ...(tool === 'connector' && (option === 'connector' || option === 'line') ? { connector: option } : {}) });
     },
     onOtherTool: (tool) => {
       if (tool === 'comment' && live()) comments?.startTool();
@@ -454,7 +456,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     if (!outcome.ok) say(outcome.message, 'warning');
   };
 
-  const parts = viewActions(view, (tool, option) => tools.setTool(tool, option === 'rect' || option === 'rounded' || option === 'ellipse' || option === 'diamond' || option === 'connector' || option === 'line' ? option : undefined));
+  const parts = viewActions(view, (tool, option) => tools.setTool(tool, option === 'connector' || option === 'line' || isMenuShape(option) ? option : undefined));
   /** The organising parts (arrange, minimap, find, links, nested pages): made once the view and the chrome exist. */
   let organise: Organise | null = null;
   const actions: ChromeActions = {
@@ -462,6 +464,23 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     extraControls: (items) => organise?.controls(items) ?? [],
     say: (text) => say(text, 'info', 'editor-organise'),
     setTool: (tool, option) => tools.setTool(tool, option),
+    setDraw: (patch) => {
+      tools.setDraw(patch);
+      chrome.update({ draw: tools.draw() });
+      a11y.announce(drawSummary(tools.draw()));
+    },
+    setRoute: (route) => {
+      tools.setRoute(route);
+      chrome.update({ route: tools.route() });
+    },
+    pickSticker: (name) => {
+      tools.pickSticker(name);
+      chrome.update({ sticker: tools.sticker() });
+    },
+    swapShape: (choice) => {
+      tools.swapShape(choice);
+      chrome.update({ shape: tools.shape() });
+    },
     undo: undoOnce,
     redo: () => void doc.redo(),
     selectPage,
@@ -662,6 +681,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     },
     selection: () => view.selection(),
   });
+  chrome.setPagesEl(organise.pagesEl);
 
   // ---------------------------------------------------------------- doc to view and chrome
   const chromeOf = (state: BoardDocState): Partial<ChromeState> => {

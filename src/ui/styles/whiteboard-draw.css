@@ -1,0 +1,150 @@
+/* Whiteboard W3: the picture pickers (shapes and stickers) and the draw width dots. Tokens only: host colours from
+   --oc-*, spacing from --dc-s*, radius from --dc-r. The tile pictures draw with currentColor, so they follow the theme. */
+
+/* ---------------------------------------------------------------- picture tiles (shape menu, sticker picker) */
+
+.dc-wb-pick-pop {
+  --dc-tile: 40px;
+}
+.dc-wb-pick-group + .dc-wb-pick-group {
+  margin-top: var(--dc-s2);
+  padding-top: var(--dc-s2);
+  border-top: 1px solid var(--oc-border);
+}
+.dc-wb-pick-title {
+  margin: 0 0 var(--dc-s1);
+  padding: 0 var(--dc-s1);
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.dc-wb-picks,
+.dc-wb-pick-group {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+.dc-wb-picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--dc-tile), 1fr));
+  gap: var(--dc-s1);
+}
+.dc-wb-picks .dc-wb-pick {
+  box-sizing: border-box;
+  width: 100%;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: var(--dc-tile);
+  padding: var(--dc-s1);
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-fg);
+  cursor: pointer;
+}
+.dc-wb-pick:hover {
+  background: var(--oc-hover);
+}
+.dc-wb-pick:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-wb-pick[aria-pressed='true'] {
+  background: var(--oc-selection);
+  /* The tile in use: a ring as well as the fill, so colour is never the only sign. */
+  box-shadow: inset 0 0 0 1.5px var(--oc-fg);
+}
+.dc-wb-pick[aria-pressed='true']:focus-visible {
+  box-shadow: inset 0 0 0 1.5px var(--oc-fg), var(--dc-ring);
+}
+.dc-wb-pick-art {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+.dc-wb-pick-caption {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--oc-muted);
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+/* Sticker tiles are wider than shape tiles: room for the name under the picture. */
+.dc-wb-pick-pop:has(.dc-wb-pick-caption) {
+  --dc-tile: 64px;
+}
+[data-dc-pointer='coarse'] .dc-wb-pick-pop {
+  --dc-tile: 44px;
+}
+[data-dc-pointer='coarse'] .dc-wb-pick-pop:has(.dc-wb-pick-caption) {
+  --dc-tile: 68px;
+}
+
+/* ---------------------------------------------------------------- draw options in the formatting row */
+
+/* The width choice: a dot as wide as the line will be (thin, medium, thick), in the text colour. */
+.dc-wb-width-dot {
+  display: block;
+  border-radius: 50%;
+  background: currentColor;
+}
+.dc-wb-width-dot[data-width='thin'] {
+  width: 4px;
+  height: 4px;
+}
+.dc-wb-width-dot[data-width='medium'] {
+  width: 8px;
+  height: 8px;
+}
+.dc-wb-width-dot[data-width='thick'] {
+  width: 13px;
+  height: 13px;
+}
+
+/* ---------------------------------------------------------------- forced colours */
+
+@media (forced-colors: active) {
+  .dc-wb-pick {
+    color: ButtonText;
+    forced-color-adjust: auto;
+  }
+  .dc-wb-pick[aria-pressed='true'] {
+    background: Highlight;
+    color: HighlightText;
+    box-shadow: none;
+    outline: 2px solid ButtonText;
+    outline-offset: -2px;
+  }
+  .dc-wb-pick:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  .dc-wb-width-dot {
+    background: CanvasText;
+  }
+  .dc-wb-fmt[aria-pressed='true'] .dc-wb-width-dot {
+    background: HighlightText;
+  }
+}
+
+/* Draw joined the rail's row, so on a touch screen at the narrowest rail the Ask button is its icon alone (it keeps its name
+   for a screen reader and its tooltip) and the 44 px tools fit with their padding. */
+[data-dc-pointer='coarse'] .dc-wb-chrome[data-width='narrow']:not([data-layout='page']) .dc-wb-ask-short {
+  display: none;
+}
+[data-dc-pointer='coarse'] .dc-wb-chrome[data-width='narrow']:not([data-layout='page']) .dc-wb-ask {
+  width: var(--dc-touch);
+  height: var(--dc-touch);
+  padding: 0;
+  justify-content: center;
+}

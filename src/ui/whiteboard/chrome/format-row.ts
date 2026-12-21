@@ -8,6 +8,8 @@ import { icon } from '../../components/icons.ts';
 import { openMenu, openPopover, type MenuEntry, type PopoverHandle } from '../../components/kit.ts';
 import { ALIGN_LABELS, FONT_CHOICES, FONT_LABELS, SIZE_MARKS, altOps, formatControls, mediaTarget, formatLabel, formatOps, formatValues, hasFormatControls, selectionActions, selectionLabel, type Align, type FormatControls } from './format-model.ts';
 import { focusSwatchGrid, mountSwatchGrid, SWATCH_MIXED } from './swatch-grid.ts';
+import { openShapesMenu } from '../tools/shapes-menu.ts';
+import { optionButtons, optionKinds, optionsSignature, type OptionHooks } from './tool-options.ts';
 import { effectiveMode } from './toolbar.ts';
 import type { BoardFont, BoardItem } from '../../../shared/board/schema.ts';
 import { BOARD_TITLE_MAX } from '../../../shared/limits.ts';
@@ -146,13 +148,58 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     return button;
   };
 
+  /** What the tool-option buttons (brush, route, shape) need: one box at a time, focus back to the button after a pick. */
+  const optionHooks = (): OptionHooks => ({
+    state,
+    actions,
+    popup: (anchor, title, build) => {
+      if (popover) {
+        popover.close();
+        popover = null;
+        return;
+      }
+      const key = anchor.dataset.key ?? '';
+      popover = openPopover(popupHost(), anchor, { title, onClose: () => (popover = null) });
+      const focus = build(popover.body, () => {
+        popover?.close();
+        backTo(key);
+      });
+      popover.reposition();
+      if (focus !== null) focusSwatchGrid(focus);
+    },
+    menu: (anchor, entries, onSelect) => {
+      closeMenu?.();
+      closeMenu = openMenu(anchor, entries, onSelect);
+    },
+    shapes: (anchor, current, onPick) => {
+      if (popover) {
+        popover.close();
+        popover = null;
+        return;
+      }
+      const key = anchor.dataset.key ?? '';
+      popover = openShapesMenu({
+        host: popupHost(),
+        anchor,
+        current,
+        coarse: coarse || state.layout === 'phone',
+        onPick: (choice) => {
+          onPick(choice);
+          backTo(key);
+        },
+        onClose: () => (popover = null),
+      });
+    },
+  });
+
   const render = (): void => {
     const items = state.selection.items;
     const controls = formatControls(items);
+    const kinds = effectiveMode(state) === 'edit' ? optionKinds(state.tool, items, state.connector) : [];
     const touch = selectionActions(items, coarse || state.layout === 'phone');
     const media = mediaTarget(items);
     const extra = effectiveMode(state) === 'edit' && items.length > 0 ? (actions.extraControls?.(items) ?? []) : [];
-    const show = effectiveMode(state) === 'edit' && items.length > 0 && (hasFormatControls(controls) || touch.length > 0 || media !== null || extra.length > 0);
+    const show = effectiveMode(state) === 'edit' && (kinds.length > 0 || (items.length > 0 && (hasFormatControls(controls) || touch.length > 0 || media !== null || extra.length > 0)));
     // Focus on a control stays on it (or the one in its place) when the row draws again.
     const had = keyOf(el.ownerDocument.activeElement);
     el.hidden = !show;
@@ -163,9 +210,11 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
       el.replaceChildren();
       return;
     }
-    el.setAttribute('aria-label', `Format: ${selectionLabel(items).toLowerCase()}`);
+    el.setAttribute('aria-label', items.length === 0 ? (state.tool === 'draw' ? 'Draw options' : 'Connector options') : `Format: ${selectionLabel(items).toLowerCase()}`);
     const values = formatValues(items);
     const nodes: HTMLElement[] = [];
+    // A tool's own options (brush, width and colour of the next line; how a connector runs; the shape) come first.
+    nodes.push(...optionButtons(kinds, optionHooks()));
     if (controls.color !== null) nodes.push(colorButton(controls, values.color));
     if (controls.size !== null) {
       const sizes = controls.size;
@@ -259,7 +308,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
 
 /** What the row draws from: the selected items' formatting, the palettes and whether editing is on. */
 const signature = (state: ChromeState): string =>
-  JSON.stringify([effectiveMode(state), state.layout, state.selection.items.map((item) => [item.id, item.type, item.lock, item.color, item.size, item.textSize, item.font, item.align, item.type === 'connector' ? item.line : null, item.alt, item.src]), paletteKey(state)]);
+  JSON.stringify([effectiveMode(state), state.layout, state.selection.items.map((item) => [item.id, item.type, item.lock, item.color, item.size, item.textSize, item.font, item.align, item.type === 'connector' ? item.line : null, item.alt, item.src, item.shape, item.route]), paletteKey(state), optionsSignature(state)]);
 
 /** The swatches' names and colours: a light or dark switch changes the colours, so the row draws again. */
 const paletteKey = (state: ChromeState): string => [...state.palettes.block, ...state.palettes.ink].map((swatch) => `${swatch.name}:${swatch.css}`).join(',');

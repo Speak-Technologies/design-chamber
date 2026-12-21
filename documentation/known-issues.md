@@ -550,3 +550,22 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found by the PR 4 code review; the fix needs the number's source text, which `JSON.parse` doesn't give
 **Fix prompt:**
 > The JSON prescan in `src/shared/data/read/json-prescan.ts` already walks every token of the text. Have it record each number token that is an integer (no fraction, no exponent) outside `Number.MIN_SAFE_INTEGER`..`Number.MAX_SAFE_INTEGER`, by its position, and have `src/shared/data/read/json-table.ts` parse with a reviver (or a second pass over the recorded positions) that hands such a value to the table builder as its source text, a string, so inference keeps the column as text the way `unsignedNumber` in `src/shared/data/read/values.ts` does for a CSV cell. Tests in `test/shared/data/json-prescan.test.ts` and `test/shared/data/column-types.test.ts`: `[{"a":9007199254740993},{"a":9007199254740994}]` reads column `a` as text with the exact digits; `[{"a":9007199254740991},{"a":1.5e300}]` stays a number column. Mutation: drop the record and the first goes red. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/**/*.test.ts" "test/service/data/**/*.test.ts"`.
+
+### KI-126: The four arrow stickers are dark ink and hard to see on a dark board and in the dark picker
+🟣 Minor · found 2026-12-21 · `src/shared/board/stickers.ts` (`arrowRight`, its outline colour) · owner: backend-developer
+**What:** the arrow stickers are drawn in the fixed ink colour with no light outline, so on a dark board (and in the dark sticker picker) they nearly disappear. The other stickers have their own bright fills.
+**Who:** anyone using an arrow sticker on a dark board · **Seen:** an almost invisible arrow
+**Happens:** every time on a dark board · **Effect:** the sticker is there but hard to see; selecting it shows its box
+**Why not fixed now:** `src/shared` is not the UI lane
+**Fix prompt:**
+> In `src/shared/board/stickers.ts` give `arrowRight()` a light fill with the ink outline (or a white outline layer under the ink one) so it reads on both boards. Check each sticker against `lightLook` and `darkLook` backgrounds for 3:1. Add a test in the stickers test that every layer set has at least one fill or stroke of 3:1 against both board colours. Gates: `npm run typecheck`, `node --test test/shared/board/stickers.test.ts`.
+
+### KI-127: Finger drawing is on only when no pen has been seen, and there is no switch for a pen user who also wants to draw with a finger
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/input/pointer-input.ts` (`downRoute` input) · owner: ui-ux-developer, with a product decision first
+**What:** after a pen touches the board, a finger only pans for half a second, then draws again. There is no setting to make a finger always pan or always draw.
+**Who:** a tablet user with a pen · **Seen:** a finger draws when they meant to scroll once the pen has been idle
+**Happens:** a finger touch more than 500 ms after the last pen event · rare · **Effect:** a stray line (one undo step)
+**Why not fixed now:** the spec only asks for the 500 ms rule; a setting is a product question
+**Fix prompt:**
+> Ask the owner whether the Draw options row should have a "Pen only" switch. If yes: add a `penOnly` flag to `DrawState`, a toggle button in `chrome/tool-options.ts`, and pass it to the input layer so a touch becomes a pan whenever it is on and a pen has been seen this session. Test in `test/ui/model/board/draw-model.test.ts` and extend the `draw` part of `test/ui/visual/scenarios/whiteboard-draw.mjs`.
+

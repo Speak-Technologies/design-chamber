@@ -3,6 +3,8 @@
 // Also the small drawing helpers the tools' previews share: outlines and anchors in the host's chrome colours.
 
 import type { BoardOp } from '../../../shared/board/schema.ts';
+import type { PathCommand } from '../../../shared/board/scene/shapes.ts';
+import type { SceneLook } from '../../../shared/board/scene/build.ts';
 import { frameAabb, type Box, type Point } from '../../model/board/geometry.ts';
 import type { SnapGuide } from '../../model/board/snap.ts';
 import type { ToolItem } from '../../model/board/tools/create.ts';
@@ -28,6 +30,12 @@ export type ToolHost = {
   made: (id: string, then: AfterMake) => void;
   editor: TextEditor;
   theme: () => ChromeTheme;
+  /** The board's look as the view draws it now (the colours a stroke is painted with, light or dark). */
+  look: () => SceneLook;
+  /** A sentence the user sees (a locked section, a line too long to save). */
+  say?: (text: string, tone: 'info' | 'warning') => void;
+  /** A sentence for screen readers only. */
+  announce?: (text: string) => void;
   /** The tool's job is done: back to Select. */
   done: () => void;
 };
@@ -45,6 +53,30 @@ export const strokePolygon = (ctx: CanvasRenderingContext2D, view: BoardView, po
   });
   if (close) ctx.closePath();
   ctx.stroke();
+};
+
+/** Trace a shape outline given in board units on the active layer (in surface px); the caller fills or strokes it. */
+export const tracePath = (ctx: CanvasRenderingContext2D, view: BoardView, commands: readonly PathCommand[]): void => {
+  const at = (x: number, y: number): Point => view.toScreen({ x, y });
+  ctx.beginPath();
+  for (const c of commands) {
+    if (c[0] === 'M') {
+      const a = at(c[1], c[2]);
+      ctx.moveTo(a.x, a.y);
+    } else if (c[0] === 'L') {
+      const a = at(c[1], c[2]);
+      ctx.lineTo(a.x, a.y);
+    } else if (c[0] === 'Q') {
+      const a = at(c[1], c[2]);
+      const b = at(c[3], c[4]);
+      ctx.quadraticCurveTo(a.x, a.y, b.x, b.y);
+    } else if (c[0] === 'C') {
+      const a = at(c[1], c[2]);
+      const b = at(c[3], c[4]);
+      const d = at(c[5], c[6]);
+      ctx.bezierCurveTo(a.x, a.y, b.x, b.y, d.x, d.y);
+    } else ctx.closePath();
+  }
 };
 
 /** Snap guides, drawn like the select tool's: thin lines in the guide colour with a dot at each end. */

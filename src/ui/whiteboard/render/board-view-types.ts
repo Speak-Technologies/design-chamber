@@ -25,6 +25,8 @@ export type BoardPointer = {
   time: number;
   /** Board-unit points since the last event, oldest first (smooth strokes). */
   coalesced: Point[];
+  /** The pressure of each point of `coalesced` (same length), where the device reports one. Absent: use `pressure`. */
+  pressures?: number[];
 };
 
 /**

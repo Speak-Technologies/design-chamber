@@ -26,12 +26,12 @@ test('the page toolbar holds every tool and no More; the rail trades tools for M
   assert.deepEqual(page.row, TOOLS.map((tool) => tool.id));
   assert.deepEqual(page.more, []);
   const wide = toolbarPlan('rail', RAIL_WIDE, 'edit');
-  assert.deepEqual(wide.row, ['select', 'hand', 'sticky', 'text', 'shape', 'connector']);
-  assert.deepEqual(wide.more, ['section', 'mindmap', 'table', 'comment']);
+  assert.deepEqual(wide.row, ['select', 'hand', 'sticky', 'text', 'draw', 'shape']);
+  assert.deepEqual(wide.more, ['section', 'eraser', 'connector', 'mindmap', 'table', 'stickers', 'comment']);
   const regular = toolbarPlan('rail', RAIL_NARROW, 'edit');
-  assert.deepEqual(regular.row, ['select', 'hand', 'sticky', 'text']);
+  assert.deepEqual(regular.row, ['select', 'sticky', 'text', 'draw']);
   const narrow = toolbarPlan('rail', 320, 'edit');
-  assert.deepEqual(narrow.row, ['select', 'sticky']);
+  assert.deepEqual(narrow.row, ['select', 'sticky', 'draw']);
   // Every tool is reachable at every width: row plus More is the whole set.
   for (const width of [320, 359, 360, 439, 440, 480, 700]) {
     const plan = toolbarPlan('rail', width, 'edit');
@@ -51,7 +51,13 @@ test('a view mount keeps Select and Hand and nothing that changes the board, on 
 test('each tool has a name, a key and a tooltip that names the key; keys do not repeat', () => {
   const keys = new Set<string>();
   for (const entry of [...TOOLS.filter((tool) => tool.id !== 'shape' && tool.id !== 'connector'), ...SHAPES, ...CONNECTORS]) {
-    assert.ok(entry.label.length > 0 && entry.key.length > 0, entry.label);
+    // Stickers has no key of its own: it opens its picker, and its tooltip is its name.
+    if (entry.key === '') {
+      assert.equal(entry.label, 'Stickers');
+      assert.equal(hintOf(entry.label, entry.key), 'Stickers');
+      continue;
+    }
+    assert.ok(entry.label.length > 0, entry.label);
     assert.equal(hintOf(entry.label, entry.key), `${entry.label} (${entry.key})`);
     assert.ok(!keys.has(entry.key), `key ${entry.key} used twice`);
     keys.add(entry.key);

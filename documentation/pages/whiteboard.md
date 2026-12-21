@@ -211,8 +211,11 @@ What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/w
 | Text | T | Opens a text where you clicked; it is made once it has words | Sets the text’s width |
 | Sticky note | S | A 200 by 200 sticky, ready for typing | Draws it (always square) |
 | Section | F | A default section with its title selected | Draws it; items wholly inside go into it |
-| Shape | R (the last shape), Shift+R rounded, O ellipse, D diamond | The shape at its default size | Draws it |
-| Connector | Shift+L | A short arrow to the right | From one item to another |
+| Draw | P | A dot | Draws a line (pen, marker, crayon, brush or highlighter; see [Drawing](#drawing)) |
+| Eraser | E | Erases the line under it | Erases every line it passes over; Alt erases only the part it passes over |
+| Shape | R (the last shape), Shift+R rounded, O ellipse, D diamond; the Shapes menu has all of them | The shape at its default size | Draws it; a circle stays round |
+| Stickers | | The picked sticker, 120 by 120 | Sizes it (see [Stickers](#stickers)) |
+| Connector | Shift+L | A short arrow to the right | From one item to another (straight, right angles or curved: pick under the board) |
 | Line | L | A short line | Straight, no arrow heads |
 | Mind map | M | A central topic ready for typing (see [Mind maps](#mind-maps)) | |
 | Table | Shift+T | A 3 by 3 table, its first cell ready for typing (see [Tables](#tables)) | |
@@ -228,7 +231,43 @@ What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/w
   line shown while dragging takes the same route the saved connector will.
 - Deleting a section deletes what it holds, except locked items, which stay and move out of it. Connectors to a
   deleted item stay. Duplicating a section copies what it holds inside the copy.
-- Draw (P) and Eraser (E) come with a later slice.
+
+### Drawing
+
+- **Draw** (P): drag to draw with a pen, marker, crayon, brush or highlighter. The options row above the toolbar has the
+  brush, three line widths (thin, medium, thick) and the colour. The pen, marker, crayon and brush use the ink colours;
+  the highlighter starts yellow, is see-through, has flat ends and can use the sticky colours too.
+- The line shows as you draw and settles into its smooth shape when you let go (instantly if your system asks for less
+  motion). One line is one undo step. A tap makes a dot. Escape in the middle of a line drops it; Escape again goes back to Select.
+- A pen with pressure draws wider when you press harder. A mouse and a finger draw at one width. With no pen about, one
+  finger draws. While a pen is down, or was used in the last half second, a finger only moves the board, so a
+  resting palm never draws.
+- A line belongs to the section it starts in. A locked section says so and does not take it. A line too big to save
+  says so and is not added.
+- **Eraser** (E): a ring shows how far it reaches (wider for a finger) and the lines it would take are outlined.
+  Drag over several lines and let go: they all go, as one undo step. Hold Alt to cut a line where the eraser passes and
+  keep the rest. It only erases drawn lines, never a sticky, shape, connector or picture, and leaves locked lines alone.
+  The back end (or side button) of a pen erases while you hold it, whatever tool is on.
+- With the keyboard: lines can't be drawn with keys. Shapes and stickers can: pick one with the arrow keys and Enter,
+  press Enter on the board to drop it in the middle of the view, then nudge it with the arrow keys.
+- A screen reader hears a line as "Pen drawing, 38 points".
+
+### Shapes and stickers
+
+- **Shapes** opens a menu of every shape in four groups (basic, flowchart, ideas, more). Each tile has a name; arrow keys
+  move between them, Page Up and Page Down jump a group, Enter or Space picks, Escape closes. Click the board to drop the
+  shape or drag to size it. With a shape selected, the **Shape** button in the row above the toolbar swaps it for another
+  and keeps its words, colour and connectors (one undo step).
+- <a id="stickers"></a>**Stickers** opens a picker of 14 ready-made stickers (thumbs up, heart, star, check, cross, question
+  mark, fire, four arrows, Yes, No and Later). Pick one, then click the board for the default size or drag to size it.
+  A sticker is one item: it resizes with the usual handles and lands in the section under it.
+- **Connectors** have a style: straight, right angles (the default) or curved. Pick it under the board while the Connector
+  tool is on, or select a connector and pick it there (one undo step). Connectors meet the outline of a shape, not
+  just its box, and stay attached when the shape moves.
+
+Steps, as walked: draw a line 2 (Draw, drag; 3 with a new colour) · erase 2 (Eraser, drag) · drop a shape from the menu 3
+(Shapes, tile, click or drag) · place a sticker 3 (Stickers, tile, click or drag) · change a connector's style 2 (select it,
+pick the style).
 
 ### Typing
 

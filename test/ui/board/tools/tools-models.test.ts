@@ -40,12 +40,15 @@ describe('tool letters (AD-18, from the toolbar table)', () => {
     assert.deepEqual(pick('c'), { kind: 'tool', tool: 'comment' });
     assert.deepEqual(pick('a'), { kind: 'ask' });
     assert.deepEqual(pick('m'), { kind: 'tool', tool: 'mindmap' });
-    // N is not a tool letter; later slices' letters (P draw, E eraser) are not taken yet.
-    for (const letter of ['n', 'p', 'e']) assert.equal(pick(letter), null, letter);
+    assert.deepEqual(pick('p'), { kind: 'tool', tool: 'draw' });
+    assert.deepEqual(pick('e'), { kind: 'tool', tool: 'eraser' });
+    // N is not a tool letter, and Stickers has none (it opens its picker).
+    for (const letter of ['n', 'g', 'k']) assert.equal(pick(letter), null, letter);
   });
 
   test('every key the toolbar names in a tooltip works, so the two never disagree', () => {
     for (const def of [...TOOLS, ...SHAPES, ...CONNECTORS]) {
+      if (def.key === '') continue;
       const parsed = parseKeyHint(def.key);
       assert.ok(parsed, def.key);
       assert.ok(toolKeyTable().has(`${parsed.shift ? 'shift+' : ''}${parsed.letter}`), `${def.label} (${def.key})`);

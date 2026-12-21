@@ -7,10 +7,13 @@
 //
 // Every change leaves through `commit` as one transaction (one undo step) with words for it. The Mind map tool and the
 // topics inside a map are the mind map controller's (mindmap/controller.ts, W4); the Table tool and the cells inside a
-// table are the table controller's (table.ts, W2). Draw and Eraser come with their slice (W3); Comment and Ask the
-// agent belong to the editor (`onOtherTool`, `onAsk`).
+// table are the table controller's (table.ts, W2). Draw, Eraser and Stickers are here too (W3: draw.ts, eraser.ts,
+// stickers.ts); Comment and Ask the agent belong to the editor (`onOtherTool`, `onAsk`).
 
-import type { BoardItem, BoardOp } from '../../../shared/board/schema.ts';
+import type { BoardConnectorRoute, BoardItem, BoardOp } from '../../../shared/board/schema.ts';
+import { DEFAULT_DRAW, withDraw, type DrawState } from '../../model/board/draw-model.ts';
+import { isMenuShape, swapOps } from '../../model/board/shapes-menu-model.ts';
+import { stickerTiles } from '../../model/board/sticker-model.ts';
 import { centerOf, roundUnit, type Point } from '../../model/board/geometry.ts';
 import { pageTopicIds, remintMapCopies } from '../../model/board/mindmap/edits.ts';
 import { newItemOps, pageTaken, type ToolItem } from '../../model/board/tools/create.ts';
@@ -29,6 +32,9 @@ import { createTextEditor, type CloseReason, type KeptWords, type TextEditor, ty
 import { createMindMap, type MindMapController, type MindMapDeps } from '../mindmap/controller.ts';
 import { createBoxTool } from './box-tool.ts';
 import { createConnectorTool } from './connector-tool.ts';
+import { createDrawTool } from './draw.ts';
+import { createEraserTool } from './eraser.ts';
+import { createStickerTool } from './stickers.ts';
 import { createTableController, type TableController, type TableWas } from './table.ts';
 import type { AfterMake, ToolHost } from './tool-host.ts';
 
@@ -90,6 +96,18 @@ export type BoardTools = {
   /** A style change on the selection (one undo step); the tools remember it for the next item. */
   applyStyle: (patch: StylePatch) => void;
   style: () => ToolStyle;
+  /** The brush, width and colour of the next stroke; change one with `setDraw` (names the board offers, anything else is ignored). */
+  draw: () => DrawState;
+  setDraw: (patch: Partial<{ brush: string; width: string; color: string }>) => void;
+  /** The sticker the Stickers tool places next. */
+  sticker: () => string;
+  pickSticker: (name: string) => void;
+  /** How new connectors run (Connector tool; Line keeps straight). */
+  route: () => BoardConnectorRoute;
+  /** Set how new connectors run and re-route the selected connectors (one undo step). */
+  setRoute: (route: BoardConnectorRoute) => void;
+  /** Swap the selected shapes for another shape of the menu (one undo step; text, colours and connectors stay). */
+  swapShape: (choice: ShapeChoice) => void;
   editor: TextEditor;
   /** The topics inside mind maps: the selected topic, its keys, its text (the screen reader's tree reads it). */
   mindmap: MindMapController;
@@ -113,6 +131,9 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
   let shape: ShapeChoice = 'rect';
   let connector: ConnectorChoice = 'connector';
   let style: ToolStyle = DEFAULT_TOOL_STYLE;
+  let draw: DrawState = DEFAULT_DRAW;
+  let sticker = stickerTiles()[0]?.name ?? 'heart';
+  let route: BoardConnectorRoute = DEFAULT_TOOL_STYLE.connector.route;
   let theme: { at: number; value: ChromeTheme } | null = null;
   let disposed = false;
   const waits = new Set<number>();
@@ -131,7 +152,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     page.items.forEach((item, z) => {
       const frame = view.itemFrame(item.id);
       if (frame === undefined) return;
-      out.push({ id: item.id, type: item.type, frame, z, locked: item.lock === true, parent: typeof item.in === 'string' && ids.has(item.in) ? item.in : null });
+      out.push({ id: item.id, type: item.type, frame, z, locked: item.lock === true, parent: typeof item.in === 'string' && ids.has(item.in) ? item.in : null, ...(item.type === 'shape' && typeof item.shape === 'string' ? { shape: item.shape } : {}) });
     });
     return out;
   };
@@ -170,7 +191,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
   const setTool = (tool: ToolId, option?: ShapeChoice | ConnectorChoice): void => {
     if (disposed) return;
     if (readOnly() && tool !== 'select' && tool !== 'hand') return;
-    if (tool === 'shape' && option !== undefined && option !== 'connector' && option !== 'line') shape = option;
+    if (tool === 'shape' && isMenuShape(option)) shape = option;
     if (tool === 'connector' && (option === 'connector' || option === 'line')) connector = option;
     current = tool;
     if (tool === 'select' || tool === 'hand') view.setTool(tool);
@@ -217,6 +238,9 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     made,
     editor,
     theme: themeNow,
+    look: sceneLook,
+    say: (text, tone) => deps.say?.(text, tone),
+    announce: (text) => deps.announce?.(text),
     done,
   };
 
@@ -259,19 +283,23 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     coarse: deps.coarse === true,
   });
 
-  const tools: Record<'sticky' | 'text' | 'shape' | 'section' | 'connector' | 'mindmap' | 'table', BoardTool> = {
+  const eraser = createEraserTool(host);
+  const tools: Record<'sticky' | 'text' | 'shape' | 'section' | 'connector' | 'mindmap' | 'table' | 'draw' | 'eraser' | 'stickers', BoardTool> = {
     sticky: createBoxTool('sticky', host, () => shape),
     text: createBoxTool('text', host, () => shape),
     shape: createBoxTool('shape', host, () => shape),
     section: createBoxTool('section', host, () => shape),
-    connector: createConnectorTool(host, () => connector),
+    connector: createConnectorTool(host, () => connector, () => route),
+    draw: createDrawTool(host, { state: () => draw, eraser }),
+    eraser,
+    stickers: createStickerTool(host, { sticker: () => sticker }),
     mindmap: mindmap.tool,
     table: table.tool,
   };
 
   /** The keyboard's click: the armed tool makes its item in the middle of the view. False when no such tool is on. */
   const placeAtMiddle = (): boolean => {
-    if (readOnly() || (current !== 'sticky' && current !== 'text' && current !== 'shape' && current !== 'section' && current !== 'mindmap' && current !== 'table')) return false;
+    if (readOnly() || (current !== 'sticky' && current !== 'text' && current !== 'shape' && current !== 'section' && current !== 'mindmap' && current !== 'table' && current !== 'stickers')) return false;
     const tool = tools[current];
     const rect = view.element.getBoundingClientRect();
     const screen = { x: rect.width / 2, y: rect.height / 2 };
@@ -412,6 +440,37 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
       if (ops.length > 0) deps.commit(ops, 'Change style');
     },
     style: () => style,
+    draw: () => draw,
+    setDraw: (patch) => {
+      draw = withDraw(draw, patch);
+      view.requestOverlay();
+    },
+    sticker: () => sticker,
+    pickSticker: (name) => {
+      if (stickerTiles().some((tile) => tile.name === name)) sticker = name;
+    },
+    route: () => route,
+    setRoute: (next) => {
+      if (disposed || readOnly()) return;
+      route = next;
+      const selected = view
+        .selection()
+        .map((id) => view.item(id))
+        .filter((item): item is BoardItem => item !== undefined && item.type === 'connector');
+      const ops = applyStyleOps(selected, { route: next });
+      if (ops.length > 0) deps.commit(ops, 'Change connector route');
+      view.requestOverlay();
+    },
+    swapShape: (choice) => {
+      if (readOnly()) return;
+      shape = choice;
+      const selected = view
+        .selection()
+        .map((id) => view.item(id))
+        .filter((item): item is BoardItem => item !== undefined);
+      const ops = swapOps(selected, choice);
+      if (ops.length > 0) deps.commit(ops, 'Change shape');
+    },
     editor,
     mindmap,
     table,

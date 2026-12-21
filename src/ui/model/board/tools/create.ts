@@ -9,6 +9,7 @@ import { defaultSize } from '../../../../shared/board/placement.ts';
 import type { BoardItem, BoardOp, BoardPage, RichText } from '../../../../shared/board/schema.ts';
 import type { JsonObject, JsonValue } from '../../../../shared/types.ts';
 import type { ShapeChoice } from '../../../whiteboard/chrome/port.ts';
+import { kindOf, keepsSquare } from '../shapes-menu-model.ts';
 import { dropContainer } from '../commit-ops.ts';
 import { boxContains, boxesTouch, roundUnit, type Box, type Point } from '../geometry.ts';
 import { snapResize, type SnapGuide } from '../snap.ts';
@@ -29,7 +30,7 @@ export const CREATE_MIN: Readonly<Record<CreateKind, { w: number; h: number }>> 
 });
 
 /** An item as the tools see it: what the view drew, by id, in z-order. */
-export type ToolItem = { id: string; type: string; frame: ViewItem['frame']; z: number; locked: boolean; parent: string | null };
+export type ToolItem = { id: string; type: string; frame: ViewItem['frame']; z: number; locked: boolean; parent: string | null; /** A shape's kind (`rect`, `pill`, `cloud`...): connector ends meet its outline. */ shape?: string };
 
 /** A table the view models understand, from the tools' list (box hits; enough for containers and snapping). */
 export const toolTable = (items: readonly ToolItem[]): ItemTable =>
@@ -40,8 +41,10 @@ const clampSide = (n: number, min: number): number => Math.max(min, Math.min(BOA
 
 /** The size a click makes. Shapes and stickies take the file's defaults; text starts one line tall and grows as typed. */
 export const clickSize = (kind: CreateKind, shape?: ShapeChoice): { w: number; h: number } => {
-  const probe = { id: 'probe', type: kind, ...(shape !== undefined ? { shape } : {}) } as BoardItem;
-  return defaultSize(probe);
+  const probe = { id: 'probe', type: kind, ...(shape !== undefined ? { shape: kindOf(shape) } : {}) } as BoardItem;
+  const size = defaultSize(probe);
+  // A circle is a round ellipse: square, as wide as the ellipse is tall.
+  return shape !== undefined && keepsSquare(shape) ? { w: size.h, h: size.h } : size;
 };
 
 /** The box a click at `at` makes: the default size, centred on the point. */
@@ -173,7 +176,7 @@ export const newItemOps = (input: NewItemInput): NewItem => {
       if (input.dragged) item.width = 'fixed';
       break;
     case 'shape':
-      item.shape = input.shape ?? style.shape.kind;
+      item.shape = kindOf(input.shape ?? style.shape.kind);
       if (style.shape.color !== null) item.color = style.shape.color;
       if (style.shape.fill !== null) item.fill = style.shape.fill;
       break;

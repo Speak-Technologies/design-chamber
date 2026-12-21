@@ -68,7 +68,8 @@ const applyStroke = (ctx: CanvasRenderingContext2D, stroke: Stroke): void => {
   ctx.strokeStyle = stroke.paint;
   ctx.lineWidth = stroke.width;
   ctx.setLineDash(stroke.dash ? [...stroke.dash] : []);
-  ctx.lineCap = 'round';
+  // A marker and a highlighter have flat ends; everything else is round.
+  ctx.lineCap = stroke.cap === 'butt' ? 'butt' : 'round';
   ctx.lineJoin = 'round';
 };
 
@@ -295,6 +296,11 @@ export const drawPrimitive = (ctx: CanvasRenderingContext2D, prim: ScenePrim, op
     }
     case 'path': {
       const p = pathOf(prim.commands);
+      // A highlighter multiplies with what is under it, so ink shows through (the scene sets it only on a light board).
+      if (prim.blend === 'multiply') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+      }
       if (prim.fill) {
         const fill = prim.fill;
         withShadow(ctx, options.shadows && prim.shadow === true, options.scale, () => {
@@ -306,6 +312,7 @@ export const drawPrimitive = (ctx: CanvasRenderingContext2D, prim: ScenePrim, op
         applyStroke(ctx, prim.stroke);
         ctx.stroke(p);
       }
+      if (prim.blend === 'multiply') ctx.restore();
       return;
     }
     case 'text':

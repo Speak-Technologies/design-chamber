@@ -4,6 +4,8 @@
 // agent-written text; it is cut to a length and stripped of control characters here, and the tree sets it as an
 // attribute and `textContent`, never as markup.
 
+import { readStroke } from '../../shared/board/ink/stroke.ts';
+import { stickerOf } from '../../shared/board/stickers.ts';
 import { mediaLabel } from '../model/board/media/insert-plan.ts';
 import { tableLabel } from '../model/board/table/table-edit.ts';
 import type { BoardItem, BoardPage, RichText } from '../../shared/board/schema.ts';
@@ -109,6 +111,17 @@ export const itemLabel = (item: BoardItem, ctx: LabelContext): string => {
       return `${tableLabel(item)}${locked}`;
     case 'group':
       return `Group${locked}`;
+    case 'stroke': {
+      // "Pen drawing, 38 points": a drawing has no words, so the brush and the length say what it is.
+      const stroke = readStroke(item);
+      if (stroke === null) return `Drawing${locked}`;
+      const n = stroke.points.length;
+      return `${stroke.brush.label} drawing, ${n} ${n === 1 ? 'point' : 'points'}${locked}`;
+    }
+    case 'sticker': {
+      const def = stickerOf(item.name);
+      return `Sticker: ${def === null ? 'unknown' : def.label.toLowerCase()}${locked}`;
+    }
     default:
       return Object.hasOwn(KNOWN, item.type) ? `${typeName(item.type)}${text ? `: ${text}` : ''}${locked}` : `Unknown item: ${clean(item.type, 30) || 'no type'}${locked}`;
   }

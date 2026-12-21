@@ -785,6 +785,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     pressure: p.pressure,
     time: p.time,
     coalesced: p.coalesced.map((c) => toWorld(camera, c)),
+    ...(p.pressures !== undefined ? { pressures: p.pressures } : {}),
   });
 
   const setCursor = (cursor: string): void => {

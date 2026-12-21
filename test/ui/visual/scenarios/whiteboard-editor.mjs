@@ -1040,7 +1040,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         // The rail edits (WB "Rail"): the compact rows, the rest under More tools.
         const row = await p.guest('return [...doc.querySelectorAll(".dc-wb-toolbar [data-tool]")].filter((b) => b.offsetParent !== null && b.dataset.tool !== "more").map((b) => b.dataset.tool)');
         // Insert (W2: pictures, video, a table) stays in the row at every width.
-        const want = width < 360 ? ['select', 'sticky', 'insert'] : width < 440 ? ['select', 'hand', 'sticky', 'text', 'insert'] : ['select', 'hand', 'sticky', 'text', 'shape', 'connector', 'insert'];
+        // W3 put Draw in the row: below 360 px select, sticky, draw; to 440 px sticky, text, draw; wider adds Hand and Shapes (Connector is under More tools).
+        const want = width < 360 ? ['select', 'sticky', 'draw', 'insert'] : width < 440 ? ['select', 'sticky', 'text', 'draw', 'insert'] : ['select', 'hand', 'sticky', 'text', 'draw', 'shape', 'insert'];
         check(same(row, want), `${tag}: the rail's toolbar row (${row.join(', ')})`);
         check(await p.guest('return !!doc.querySelector(".dc-wb-toolbar [data-tool=\\"more\\"]")'), `${tag}: More tools holds the rest`);
         check(await p.guest('return !!doc.querySelector(".dc-wb-ask") && doc.querySelector(".dc-wb-ask").offsetParent !== null'), `${tag}: Ask the agent is in the toolbar`);

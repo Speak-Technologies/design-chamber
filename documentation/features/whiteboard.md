@@ -105,6 +105,29 @@ never by writing a file itself.
   coloured cell in a heat line keeps its colour and still counts for the lowest and highest; the
   legend names it ("C2 and C4 keep their own colour.").
 
+## Drawing, shapes and stickers (W3)
+- **One stroke, one undo step.** A drawn line is one `add` of one `stroke` item, made by the shared ink code
+  (`src/shared/board/ink/`): points are thinned and smoothed on release (the ends never move), at most 5,000 are kept, and
+  a line wider or taller than the board's item limit is refused with a sentence. The live line is painted on the
+  overlay layer from every coalesced pointer sample and held there until the board shows the saved stroke, so nothing blinks.
+- **Pressure** is used only where a pen reports a real value (not 0 and not a constant 0.5); a mouse and a finger always
+  draw at the brush width. Widths are the brush's three names, never a number.
+- **Palm rejection** is in the input layer: a finger pans while a pen is down or was seen in the last 500 ms. Finger
+  drawing is on when no pen is about (the phone's way to draw). A second finger turns a line in progress into a pinch and drops it.
+- **Section and locks:** a stroke belongs to the innermost section it starts in; a locked section (or one inside a locked
+  one) refuses it. The eraser never touches a locked stroke.
+- **Eraser** drags build one batch of `remove` ops (plus `add` ops for the pieces left after an Alt part-erase), so one Undo
+  restores everything. A pen's eraser end (`button` 5 or `buttons & 32`) hands that touch to the eraser.
+- **Highlighter** is drawn multiplied on a light board (canvas `globalCompositeOperation`), see-through on dark, with flat ends.
+- **Shapes menu** draws each tile from the same outline the board draws (`shapeGeometry`); a circle is an ellipse kept
+  square. Swapping changes only `shape` (`swapShapeOp`).
+- **Connectors** take a `route` of `straight`, `elbow` or `curved`; ends meet the shape's outline points
+  (`shapeGeometry(...).connections`, `shapeOutlineExit` for an automatic end).
+- **Toolbar:** Draw is in the row on the rail; Eraser, Shapes and Stickers come under More tools at 320 and 440 px.
+  Keys: P Draw, E Eraser; Stickers has no key (it opens its picker). 44 px targets on touch.
+- **Colours and sizes** all come from the board palette and host tokens; strokes keep their own colour in forced colours,
+  the cursor and handles use system colours.
+
 ## Board changes in the next message
 Each save is summed up per board page in the board's ledger (`.chamber/edits.json`): what was
 added, how many items were moved, resized or restyled, which text changed, what was deleted, and

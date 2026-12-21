@@ -1,8 +1,8 @@
 // The tool letters (requirement spec "Keyboard shortcuts", WB AD-18): V Select, H Hand, T Text, S Sticky note,
 // F Section, R the last shape (Shift+R rounded, O ellipse, D diamond), L line, Shift+L connector, M Mind map,
 // Shift+T Table, C Comment and A Ask the agent. The letters are read from the toolbar's own table (`TOOLS`, `SHAPES`, `CONNECTORS` in
-// chrome/toolbar-model.ts), so a tooltip and the key that works never disagree. Draw (P) and Eraser (E) join with
-// their slice (W3). Pure.
+// chrome/toolbar-model.ts), so a tooltip and the key that works never disagree. Draw (P) and Eraser (E) are in
+// `TOOLS`, so they are here too. Pure.
 
 import { ASK, CONNECTORS, SHAPES, TOOLS } from '../../../whiteboard/chrome/toolbar-model.ts';
 import type { ConnectorChoice, ShapeChoice, ToolId } from '../../../whiteboard/chrome/port.ts';
