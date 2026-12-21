@@ -122,7 +122,7 @@ export const run = async (helpers) => {
       await p.close();
       continue;
     }
-    check(buttons === 'edit|properties|comment|ask', `${tag}: Properties is in the toolbar (${buttons})`);
+    check(buttons === 'edit|properties|code|comment|ask', `${tag}: Properties and Code are in the toolbar (${buttons})`);
 
     // A press on Properties opens the panel.
     const props = await p.rect(`${TOOLBAR} [data-action=properties]`);
