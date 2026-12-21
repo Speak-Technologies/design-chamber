@@ -253,8 +253,10 @@ export const parseHandEdit = (value: unknown): HandEdit | null => {
       const screen = quote(value.screen);
       const label = quote(value.label);
       const { action } = value;
-      if (screen === null || label === null || !(action === 'add' || action === 'change' || action === 'save-width')) return null;
-      return { ...base, kind: 'size', screen, action, label };
+      if (screen === null || label === null || !(action === 'add' || action === 'change' || action === 'save-width' || action === 'rename' || action === 'remove')) return null;
+      if (action !== 'rename') return { ...base, kind: 'size', screen, action, label };
+      const from = quote(value.from);
+      return from === null ? null : { ...base, kind: 'size', screen, action, label, from };
     }
     default:
       return null;

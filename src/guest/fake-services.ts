@@ -918,7 +918,11 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       case 'note':
         return `- Changed a ${e.noteKind} on ${e.wall}`;
       case 'size':
-        return e.action === 'add' ? `- Added the size ${e.label} to ${e.screen}` : e.action === 'save-width' ? `- Saved ${e.screen} at ${e.label} wide as a size` : `- Resized ${e.screen} to ${e.label}`;
+        if (e.action === 'add') return `- Added the size ${e.label} to ${e.screen}`;
+        if (e.action === 'save-width') return `- Saved ${e.screen} at ${e.label} wide as a size`;
+        if (e.action === 'rename') return `- Renamed the size ${e.from ?? ''} to ${e.label}`;
+        if (e.action === 'remove') return `- Removed the size ${e.label}`;
+        return `- Resized ${e.screen} to ${e.label}`;
       case 'style':
         return `- Changed the ${e.property} of ${e.element} on ${e.screen ?? 'the page'}`;
       case 'element':

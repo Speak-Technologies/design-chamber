@@ -35,6 +35,9 @@ import {
   NO_RESPONSIVE_MESSAGE,
   NO_SIZE_ID_MESSAGE,
   SIZES_NOT_CANVAS_MESSAGE,
+  SIZE_NAME_TAKEN_MESSAGE,
+  SIZE_NAME_SAME_MESSAGE,
+  SIZE_LAST_MESSAGE,
   isResponsiveWidth,
   isViewportHeight,
   isViewportWidth,
@@ -71,6 +74,9 @@ export {
   NO_RESPONSIVE_MESSAGE,
   NO_SIZE_ID_MESSAGE,
   SIZES_NOT_CANVAS_MESSAGE,
+  SIZE_NAME_TAKEN_MESSAGE,
+  SIZE_NAME_SAME_MESSAGE,
+  SIZE_LAST_MESSAGE,
 } from '../../shared/sizes.ts';
 
 const stale = (): ApiError => new ApiError('stale', SIZE_STALE_MESSAGE);
@@ -143,6 +149,14 @@ const sizeAction = (value: unknown): SizeAction => {
       if (!exactKeys(value, ['kind', 'width', 'label'])) return bad();
       if (!isResponsiveWidth(value.width)) throw new ApiError('bad-request', RESPONSIVE_BOUNDS_MESSAGE);
       return { kind: 'save-width', width: value.width, label: labelOf(value.label) };
+    case 'rename':
+      if (!exactKeys(value, ['kind', 'viewport', 'label'])) return bad();
+      if (typeof value.viewport !== 'string' || !VIEWPORT_ID_PATTERN.test(value.viewport)) return bad();
+      return { kind: 'rename', viewport: value.viewport, label: labelOf(value.label) };
+    case 'remove':
+      if (!exactKeys(value, ['kind', 'viewport'])) return bad();
+      if (typeof value.viewport !== 'string' || !VIEWPORT_ID_PATTERN.test(value.viewport)) return bad();
+      return { kind: 'remove', viewport: value.viewport };
     default:
       return bad();
   }
@@ -238,7 +252,7 @@ const pinOthers = (design: DesignJson, changes: Map<string, readonly string[]>):
   }
 };
 
-type Planned = { label: string; ledger: OpPlan['ledger']; subsets: Map<string, readonly string[]>; nextViewports: JsonValue[] | null };
+type Planned = { label: string; detail?: string; ledger: OpPlan['ledger']; subsets: Map<string, readonly string[]>; nextViewports: JsonValue[] | null };
 
 /** The one design.json step: the subsets and the sizes in one stamp-checked write, undone as one. */
 const sizesStep = (request: SizeRequest, read: SizesRead, planned: Planned): PlannedStep => {
@@ -389,6 +403,79 @@ const planChange = (read: SizesRead, screen: Screen, action: Extract<SizeAction,
   return { label, ledger, subsets, nextViewports: isNew ? [...baseRawViewports(read), viewportJson(target)] : null };
 };
 
+/** The size the user acted on: it must still be on the design and on this screen (the board's menu named it). */
+const sizeOnScreen = (read: SizesRead, screen: Screen, id: string): Viewport => {
+  const viewport = read.design.viewports.find((one) => one.id === id);
+  if (viewport === undefined || !shownIds(screen, read.design).includes(id)) throw stale();
+  return viewport;
+};
+
+const planRename = (read: SizesRead, screen: Screen, action: Extract<SizeAction, { kind: 'rename' }>): Planned => {
+  const from = sizeOnScreen(read, screen, action.viewport);
+  if (action.label === from.label) throw new ApiError('invalid', SIZE_NAME_SAME_MESSAGE);
+  const wanted = action.label.toLocaleLowerCase('en-US');
+  if (read.design.viewports.some((one) => one.id !== from.id && one.label.toLocaleLowerCase('en-US') === wanted)) throw new ApiError('invalid', SIZE_NAME_TAKEN_MESSAGE);
+  // Only the first raw entry with this id is the one the wall shows (a repeat is skipped), so only it is renamed.
+  const nextViewports = [...baseRawViewports(read)];
+  const at = nextViewports.findIndex((entry) => isRecord(entry) && entry.id === from.id);
+  const entry = nextViewports[at];
+  if (!isRecord(entry)) throw stale();
+  nextViewports[at] = { ...entry, label: action.label };
+  const name = quoted(action.label);
+  return {
+    label: `Renamed the size ${quoted(from.label)} to ${name}`,
+    ledger: { kind: 'size', screen: quoted(screen.title), action: 'rename', label: name, from: quoted(from.label) },
+    subsets: new Map(),
+    nextViewports,
+  };
+};
+
+/**
+ * Remove a size from the design. Screens that showed it with others keep the others; a screen that showed
+ * only it keeps its file and falls back to a size its flow, row or direction group still shows (so the group
+ * stays one), else the design's first size. Screens that showed every size show the rest. The last size stays.
+ */
+const planRemove = (read: SizesRead, screen: Screen, action: Extract<SizeAction, { kind: 'remove' }>): Planned => {
+  const { design } = read;
+  const gone = sizeOnScreen(read, screen, action.viewport);
+  const rest = design.viewports.filter((one) => one.id !== gone.id);
+  const first = rest[0];
+  if (first === undefined) throw new ApiError('invalid', SIZE_LAST_MESSAGE);
+  const after = new Map(design.screens.map((one) => [one.id, shownIds(one, design).filter((id) => id !== gone.id)]));
+  const plan = planWall(design.screens, design.viewports, NO_CHOICES);
+  const units = unitsOf(plan);
+  const subsets = new Map<string, readonly string[]>();
+  const fellBack: { title: string; to: Viewport }[] = [];
+  for (const one of design.screens) {
+    if (one.viewports === undefined || !one.viewports.includes(gone.id)) continue;
+    const left = after.get(one.id) ?? [];
+    if (left.length > 0) {
+      subsets.set(one.id, left);
+      continue;
+    }
+    const group = rowScreenIdsOf(plan, units.get(one.id) ?? one.id);
+    const shared = rest.find((size) => group.some((id) => id !== one.id && (after.get(id) ?? []).includes(size.id))) ?? first;
+    subsets.set(one.id, [shared.id]);
+    fellBack.push({ title: quoted(one.title), to: shared });
+  }
+  const nextViewports = baseRawViewports(read).filter((entry) => !(isRecord(entry) && entry.id === gone.id));
+  const name = quoted(gone.label);
+  const targets = new Set(fellBack.map((one) => one.to.id));
+  const detail =
+    fellBack.length === 0
+      ? undefined
+      : targets.size > 1
+        ? `${fellBack.length} screens now show another size.`
+        : `${fellBack.length === 1 ? (fellBack[0]?.title ?? '') : `${fellBack.length} screens`} now ${fellBack.length === 1 ? 'shows' : 'show'} ${quoted(fellBack[0]?.to.label ?? '')}.`;
+  return {
+    label: `Removed the size ${name}`,
+    ...(detail !== undefined ? { detail } : {}),
+    ledger: { kind: 'size', screen: quoted(screen.title), action: 'remove', label: name },
+    subsets,
+    nextViewports,
+  };
+};
+
 /** "Laptop 1200×800", cut to the label limit from the name's end, never mid-size. */
 const newLabelOf = (label: string, width: number, height: number): string => {
   const size = ` ${sizeText(width, height)}`;
@@ -401,7 +488,16 @@ export const sizeOp: OpModule<SizeRequest> = {
     const read = await readSizes(input);
     const screen = screenOf(read, request.screen);
     const { action } = request;
-    const planned = action.kind === 'add' ? planAdd(read, screen, action) : action.kind === 'save-width' ? planSaveWidth(read, screen, action) : planChange(read, screen, action);
-    return { label: planned.label, steps: [sizesStep(request, read, planned)], ledger: planned.ledger };
+    const planned =
+      action.kind === 'add'
+        ? planAdd(read, screen, action)
+        : action.kind === 'save-width'
+          ? planSaveWidth(read, screen, action)
+          : action.kind === 'rename'
+            ? planRename(read, screen, action)
+            : action.kind === 'remove'
+              ? planRemove(read, screen, action)
+              : planChange(read, screen, action);
+    return { label: planned.label, ...(planned.detail !== undefined ? { detail: planned.detail } : {}), steps: [sizesStep(request, read, planned)], ledger: planned.ledger };
   },
 };

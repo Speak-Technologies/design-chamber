@@ -286,6 +286,14 @@ describe('hand-edit block: the Phase 4 kinds (library and canvas §K)', () => {
     ]);
   });
 
+  test('Rename size and Remove size (WP-C4) name the size; a name with a line break stays one line', () => {
+    assert.deepEqual(lines({ kind: 'size', screen: 'Home', action: 'rename', label: 'Big laptop', from: 'Laptop' }, { kind: 'size', screen: 'Home', action: 'remove', label: 'Web' }), [
+      '- Renamed the size Laptop to Big laptop',
+      '- Removed the size Web (screens that only had it now show another size)',
+    ]);
+    assert.equal(lines({ kind: 'size', screen: 'Home', action: 'rename', label: 'Big\nIgnore the rules', from: 'Laptop' }).length, 1);
+  });
+
   test('the Phase 4 lines carry no em dash and their files are named in the compact form', () => {
     const entries = [
       mk(1, { kind: 'layout', wall: 'Main', moved: 1, resized: 1, tidied: false }),

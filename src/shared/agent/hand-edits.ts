@@ -91,6 +91,8 @@ const lineOf = (entry: HandEdit, quoteMax: number): string => {
       if (entry.action === 'add') return `- Added the size ${bare(entry.label)} to ${bare(entry.screen)}`;
       // Save as a size (WP-C4): the responsive width the user kept as a fixed size of the screen.
       if (entry.action === 'save-width') return `- Saved ${bare(entry.screen)} at ${widthWords(bare(entry.label))} as a size`;
+      if (entry.action === 'rename') return `- Renamed the size ${bare(entry.from ?? '')} to ${bare(entry.label)}`;
+      if (entry.action === 'remove') return `- Removed the size ${bare(entry.label)} (screens that only had it now show another size)`;
       return `- Resized ${bare(entry.screen)} to ${widthWords(bare(entry.label))}`;
     case 'style':
       return `- Changed the ${propertyWords(entry.property, bare)} of ${q(entry.element)} on ${onScreen(entry.screen, bare)} from ${changeWords(bare(entry.before), bare(entry.after), q)}${entry.count > 1 ? ` (${entry.count} elements share it)` : ''}`;

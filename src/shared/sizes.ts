@@ -203,3 +203,6 @@ export const SIZE_SAME_MESSAGE = 'The screen is already that size, so nothing wa
 export const NO_RESPONSIVE_MESSAGE = 'Only a responsive board can save its width as a size.';
 export const NO_SIZE_ID_MESSAGE = "There's no free name for another size. Ask the agent to tidy the sizes in design.json.";
 export const SIZES_NOT_CANVAS_MESSAGE = 'Only a canvas has sizes to change here.';
+export const SIZE_NAME_TAKEN_MESSAGE = 'Another size already has that name. Choose another name.';
+export const SIZE_NAME_SAME_MESSAGE = 'The size already has that name, so nothing was changed.';
+export const SIZE_LAST_MESSAGE = "A design keeps at least one size, so this one can't be removed.";

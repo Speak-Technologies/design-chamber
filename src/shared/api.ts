@@ -616,7 +616,10 @@ export type WallAction =
 export type SizeAction =
   | { kind: 'add'; viewport: { label: string; width: number; height: number; kind?: 'fixed' | 'responsive' | 'print'; paper?: 'letter' | 'a4'; orientation?: 'portrait' | 'landscape' } }
   | { kind: 'change'; viewport: string; width: number; height: number }
-  | { kind: 'save-width'; width: number; label: string };
+  | { kind: 'save-width'; width: number; label: string }
+  // Rename and remove a size (WP-C4, appended): `viewport` is the size's id; remove refuses the design's last size.
+  | { kind: 'rename'; viewport: string; label: string }
+  | { kind: 'remove'; viewport: string };
 
 /** layout.json as a surface reads it (AD-C1, D.2): `sha` is the hash a layout patch sends as `base`. */
 export type LayoutView = { sha: string | null; state: 'ok' | 'unreadable'; layout: LayoutJson | null; warnings: DesignWarning[] };

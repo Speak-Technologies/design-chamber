@@ -346,7 +346,7 @@ export type HandEdit = HandEditBase & (
   | { kind: 'layout'; wall: string; moved: number; resized: number; tidied: boolean }
   | { kind: 'wall'; action: 'add' | 'rename' | 'duplicate' | 'delete' | 'move'; name: string; count: number }
   | { kind: 'note'; action: 'add' | 'edit' | 'delete'; noteKind: 'note' | 'sticky' | 'section' | 'arrow' | 'link'; text: string; wall: string }
-  | { kind: 'size'; screen: string; action: 'add' | 'change' | 'save-width'; label: string }
+  | { kind: 'size'; screen: string; action: 'add' | 'change' | 'save-width' | 'rename' | 'remove'; label: string; /** `rename` only: the old name. */ from?: string }
   | { kind: 'style'; screen: string | null; element: string; property: string; before: string; after: string; count: number }
   | { kind: 'element'; screen: string | null; element: string; action: 'move' | 'resize' | 'group' | 'ungroup' | 'delete' | 'lock' | 'unlock' }
   | { kind: 'media'; screen: string | null; element: string; file: string }

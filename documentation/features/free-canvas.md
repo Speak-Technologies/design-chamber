@@ -219,7 +219,15 @@ changed since the wall drew them ("The design's sizes changed while you were wor
 - **Responsive** widths are 320 to 1,920 px and snap to the design's widths within 12 px. **Print** sizes are Letter
   or A4, portrait or landscape, and show up to 20 pages on the board with "and N more pages".
 - **Undo** puts the sizes back exactly, and is refused once the agent changed them since.
-- Set as thumbnail is the layout edit above. Renaming and removing a size are not built yet.
+- **Rename size**: only the name changes (1 to 40 characters on one line). A name another size has, in any case, is
+  refused: "Another size already has that name. Choose another name."
+- **Remove size**: the size leaves the design. A screen that showed it with others keeps the others. A screen that
+  showed only it keeps its file and falls back to a size its flow, row or directions still show, else the design's
+  first size, and the notice says so ("Home now shows Laptop."). A screen that showed every size shows the rest. The
+  last size can't be removed: "A design keeps at least one size, so this one can't be removed." Undo puts the size
+  and every screen's sizes back. Comments and arranged positions on the removed size stay in the files and come back
+  with Undo.
+- Set as thumbnail is the layout edit above; a thumbnail on a removed size falls back to the default.
 
 ## What the agent is told
 - `design_read` (and `dc read`) lists the walls with their screen counts, how many boards the user placed, the

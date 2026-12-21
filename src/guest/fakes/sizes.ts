@@ -1,5 +1,5 @@
 // Phase 4 WP-C4 sizes in the visual harness and the guest tests: op `size` (Add size, Change size, Save as
-// a size) on the in-memory fake, with the service's shared rules and sentences (src/shared/sizes.ts). It
+// a size, Rename size, Remove size) on the in-memory fake, with the service's shared rules and sentences (src/shared/sizes.ts). It
 // mirrors what the UI sees from `src/service/edits/ops-sizes.ts`: the labels, the ledger line, the
 // refusals a user can reach, which screens gain or move to a size. It does not re-implement the raw
 // design.json merge or the undo steps (the fake keeps whole snapshots, sizes included).
@@ -26,6 +26,9 @@ import {
   SIZE_STALE_MESSAGE,
   SIZES_CAP_MESSAGE,
   SIZES_NOT_CANVAS_MESSAGE,
+  SIZE_LAST_MESSAGE,
+  SIZE_NAME_SAME_MESSAGE,
+  SIZE_NAME_TAKEN_MESSAGE,
 } from '../../shared/sizes.ts';
 import type { DesignJson, HandEdit, HandEditBase, Screen, Viewport } from '../../shared/types.ts';
 import { unitsOf } from '../../shared/wall-place.ts';
@@ -35,7 +38,7 @@ import type { FakeLane } from './lane.ts';
 
 type Body = HandEdit extends infer T ? (T extends HandEdit ? Omit<T, keyof HandEditBase> : never) : never;
 
-export type FakeSizePlan = { label: string; ledger: Body; files: Record<string, string | null>; screens: Screen[]; viewports: Viewport[]; touched: string[]; stamps: { screens?: string } };
+export type FakeSizePlan = { label: string; detail?: string; ledger: Body; files: Record<string, string | null>; screens: Screen[]; viewports: Viewport[]; touched: string[]; stamps: { screens?: string } };
 
 type Obj = Record<string, unknown>;
 type Shape = Omit<Viewport, 'id'>;
@@ -93,7 +96,52 @@ export const planFakeSize = (entry: FakeDesign, body: Obj, fail: FakeLane['fail'
 
   let label: string;
   let ledger: Body;
-  if (action.kind === 'add') {
+  let detail: string | undefined;
+  /** The size the board's menu named: still on the design and on this screen. */
+  const onScreen = (id: unknown): Viewport => {
+    const viewport = design.viewports.find((one) => one.id === id);
+    return viewport !== undefined && shownIds(screen, design).includes(viewport.id) ? viewport : fail('stale', SIZE_STALE_MESSAGE);
+  };
+  if (action.kind === 'rename') {
+    const name = parseSizeLabel(action.label) ?? fail('bad-request', SIZE_LABEL_MESSAGE);
+    const from = onScreen(action.viewport);
+    if (name === from.label) return fail('invalid', SIZE_NAME_SAME_MESSAGE);
+    if (design.viewports.some((one) => one.id !== from.id && one.label.toLocaleLowerCase('en-US') === name.toLocaleLowerCase('en-US'))) return fail('invalid', SIZE_NAME_TAKEN_MESSAGE);
+    const at = viewports.findIndex((one) => one.id === from.id);
+    viewports[at] = { ...from, label: name };
+    label = `Renamed the size ${from.label} to ${name}`;
+    ledger = { kind: 'size', screen: title, action: 'rename', label: name, from: from.label };
+  } else if (action.kind === 'remove') {
+    const gone = onScreen(action.viewport);
+    const rest = viewports.filter((one) => one.id !== gone.id);
+    const first = rest[0] ?? fail('invalid', SIZE_LAST_MESSAGE);
+    const after = new Map(design.screens.map((one) => [one.id, shownIds(one, design).filter((id) => id !== gone.id)]));
+    const plan = planWall(design.screens, design.viewports, NO_CHOICES);
+    const units = unitsOf(plan);
+    const fellBack: { title: string; to: Viewport }[] = [];
+    for (const one of design.screens) {
+      if (one.viewports === undefined || !one.viewports.includes(gone.id)) continue;
+      const left = after.get(one.id) ?? [];
+      if (left.length > 0) {
+        subsets.set(one.id, left);
+        continue;
+      }
+      const group = rowScreenIdsOf(plan, units.get(one.id) ?? one.id);
+      const shared = rest.find((size) => group.some((id) => id !== one.id && (after.get(id) ?? []).includes(size.id))) ?? first;
+      subsets.set(one.id, [shared.id]);
+      fellBack.push({ title: one.title, to: shared });
+    }
+    viewports.splice(0, viewports.length, ...rest);
+    label = `Removed the size ${gone.label}`;
+    ledger = { kind: 'size', screen: title, action: 'remove', label: gone.label };
+    const targets = new Set(fellBack.map((one) => one.to.id));
+    if (fellBack.length > 0) {
+      detail =
+        targets.size > 1
+          ? `${fellBack.length} screens now show another size.`
+          : `${fellBack.length === 1 ? (fellBack[0]?.title ?? '') : `${fellBack.length} screens`} now ${fellBack.length === 1 ? 'shows' : 'show'} ${fellBack[0]?.to.label ?? ''}.`;
+    }
+  } else if (action.kind === 'add') {
     const raw = isObj(action.viewport) ? action.viewport : fail('bad-request', BAD_SIZE_REQUEST_MESSAGE);
     const name = parseSizeLabel(raw.label) ?? fail('bad-request', SIZE_LABEL_MESSAGE);
     const { width, height } = dims(raw.width, raw.height);
@@ -153,5 +201,5 @@ export const planFakeSize = (entry: FakeDesign, body: Obj, fail: FakeLane['fail'
     const subset = subsets.get(one.id);
     return subset === undefined ? one : { ...one, viewports: subset };
   });
-  return { label, ledger, files: {}, screens, viewports, touched: ['design.json'], stamps: { screens: stampOf(screens) } };
+  return { label, ...(detail !== undefined ? { detail } : {}), ledger, files: {}, screens, viewports, touched: ['design.json'], stamps: { screens: stampOf(screens) } };
 };

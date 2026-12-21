@@ -30,6 +30,9 @@ import {
   SIZES_CAP_MESSAGE,
   SIZES_NOT_CANVAS_MESSAGE,
   SIZES_UNREADABLE_MESSAGE,
+  SIZE_LAST_MESSAGE,
+  SIZE_NAME_SAME_MESSAGE,
+  SIZE_NAME_TAKEN_MESSAGE,
 } from '../../../src/service/edits/ops-sizes.ts';
 import { createEditService, STALE_MESSAGES, UNDO_STALE_MESSAGE, type EditService } from '../../../src/service/edits/pipeline.ts';
 import { ApiError } from '../../../src/service/http.ts';
@@ -276,6 +279,112 @@ test('Save as a size keeps a responsive width as a fixed size of this screen, at
   assert.equal(await snapshot(rig), before);
 });
 
+// ---- Rename size ----
+
+test('Rename size: only the name changes, the id and every other key stay; one version, one undo, one ledger line', async (t) => {
+  const rig = await setup(t);
+  await writeCanvas(rig, WITH_SIZES);
+  const answer = await size(rig, 'home', { kind: 'rename', viewport: 'laptop', label: '  Big   laptop ' });
+  assert.equal(answer.edit.label, 'Renamed the size Laptop to Big laptop');
+  const raw = await rawOf(rig);
+  assert.deepEqual((raw.viewports as JsonObject[])[0], { id: 'laptop', label: 'Big laptop', width: 1280, height: 800, extra: 'kept' });
+  assert.deepEqual(await shownNow(rig), { home: ['laptop', 'web'], pay: ['laptop'], done: ['laptop'], flyer: ['letter'] }, 'no screen changes');
+  assert.equal((await versionsOf(rig)).length, 1);
+  const ledger = await ledgerOf(rig);
+  assert.equal(ledger.length, 1);
+  assert.deepEqual(ledger[0]?.kind === 'size' ? [ledger[0].action, ledger[0].label, ledger[0].from] : null, ['rename', 'Big laptop', 'Laptop']);
+  await rig.edits.undo('shop', answer.edit.id);
+  assert.equal(((await rawOf(rig)).viewports as JsonObject[])[0]?.label, 'Laptop');
+});
+
+test('Rename size refusals: a name another size has (any case), the same name, a size gone or not on this screen', async (t) => {
+  const rig = await setup(t);
+  await writeCanvas(rig, WITH_SIZES);
+  const before = await snapshot(rig);
+  await assert.rejects(size(rig, 'home', { kind: 'rename', viewport: 'laptop', label: 'WEB' }), rejectsWith('invalid', SIZE_NAME_TAKEN_MESSAGE));
+  await assert.rejects(size(rig, 'home', { kind: 'rename', viewport: 'laptop', label: 'Laptop' }), rejectsWith('invalid', SIZE_NAME_SAME_MESSAGE));
+  await assert.rejects(size(rig, 'home', { kind: 'rename', viewport: 'gone', label: 'X' }), rejectsWith('stale', SIZE_STALE_MESSAGE));
+  await assert.rejects(size(rig, 'home', { kind: 'rename', viewport: 'letter', label: 'X' }), rejectsWith('stale', SIZE_STALE_MESSAGE));
+  assert.equal(await snapshot(rig), before);
+  // A new case of its own name is a rename.
+  assert.equal((await size(rig, 'home', { kind: 'rename', viewport: 'laptop', label: 'LAPTOP' })).edit.label, 'Renamed the size Laptop to LAPTOP');
+});
+
+// ---- Remove size ----
+
+test('Remove size: screens that only had it keep their file and fall back to a size their group shows; Undo puts it all back', async (t) => {
+  const rig = await setup(t);
+  await writeCanvas(rig, {
+    ...WITH_SIZES,
+    screens: [
+      { id: 'home', title: 'Home', viewports: ['laptop', 'web'] },
+      { id: 'pay', title: 'Pay', flow: 'Checkout', viewports: ['web', 'laptop'] },
+      { id: 'done', title: 'Done', flow: 'Checkout', viewports: ['web'] },
+      { id: 'flyer', title: 'Flyer', viewports: ['letter'] },
+    ],
+  });
+  const before = await rig.read('shop/design.json');
+  const answer = await size(rig, 'done', { kind: 'remove', viewport: 'web' });
+  assert.equal(answer.edit.label, 'Removed the size Web');
+  assert.equal(answer.edit.detail, 'Done now shows Laptop.');
+  const raw = await rawOf(rig);
+  assert.deepEqual((raw.viewports as JsonObject[]).map((entry) => entry.id), ['laptop', 'letter']);
+  assert.deepEqual(await shownNow(rig), { home: ['laptop'], pay: ['laptop'], done: ['laptop'], flyer: ['letter'] }, 'the flow keeps a shared size');
+  assert.equal(await rig.read('shop/screens/done.html'), html('done'), 'the file stays');
+  assert.ok((raw.screens as JsonObject[]).every((entry) => !JSON.stringify(entry.viewports ?? []).includes('"web"')), 'no screen still names the removed size');
+  const ledger = (await ledgerOf(rig)).at(-1);
+  assert.deepEqual(ledger?.kind === 'size' ? [ledger.action, ledger.label] : null, ['remove', 'Web']);
+  await rig.edits.undo('shop', answer.edit.id);
+  const undone = await rawOf(rig);
+  const original = JSON.parse(before) as JsonObject;
+  assert.deepEqual([undone.viewports, undone.screens], [original.viewports, original.screens], 'the size and every screen assignment are back');
+});
+
+test('Remove size: a screen that showed every size keeps showing the rest; several fall-backs are counted', async (t) => {
+  const rig = await setup(t);
+  await writeCanvas(rig, {
+    ...WITH_SIZES,
+    screens: [
+      { id: 'home', title: 'Home' },
+      { id: 'pay', title: 'Pay', viewports: ['web'] },
+      { id: 'done', title: 'Done', viewports: ['web'] },
+      { id: 'flyer', title: 'Flyer', viewports: ['letter'] },
+    ],
+  });
+  const answer = await size(rig, 'pay', { kind: 'remove', viewport: 'web' });
+  assert.equal(answer.edit.detail, '2 screens now show Laptop.');
+  assert.deepEqual(await shownNow(rig), { home: ['laptop', 'letter'], pay: ['laptop'], done: ['laptop'], flyer: ['letter'] });
+});
+
+test("Remove size: a step falls back to the size its flow still shows, not the design's first size", async (t) => {
+  const rig = await setup(t);
+  await writeCanvas(rig, {
+    ...WITH_SIZES,
+    screens: [
+      { id: 'home', title: 'Home', viewports: ['laptop'] },
+      { id: 'pay', title: 'Pay', flow: 'Checkout', viewports: ['web', 'letter'] },
+      { id: 'done', title: 'Done', flow: 'Checkout', viewports: ['web'] },
+      { id: 'flyer', title: 'Flyer', viewports: ['letter'] },
+    ],
+  });
+  const answer = await size(rig, 'done', { kind: 'remove', viewport: 'web' });
+  assert.equal(answer.edit.detail, 'Done now shows Letter.');
+  assert.deepEqual((await shownNow(rig)).done, ['letter']);
+});
+
+test('the last size of a design cannot be removed; a design with no sizes listed writes the defaults out first', async (t) => {
+  const rig = await setup(t);
+  await writeCanvas(rig, { ...CANVAS, viewports: [{ id: 'laptop', label: 'Laptop', width: 1280, height: 800 }] });
+  const before = await snapshot(rig);
+  await assert.rejects(size(rig, 'home', { kind: 'remove', viewport: 'laptop' }), rejectsWith('invalid', SIZE_LAST_MESSAGE));
+  assert.equal(await snapshot(rig), before);
+
+  const defaults = await setup(t);
+  await writeCanvas(defaults);
+  await size(defaults, 'home', { kind: 'remove', viewport: 'phone' });
+  assert.deepEqual((await rawOf(defaults)).viewports, [{ id: 'laptop', label: 'Laptop', width: 1280, height: 800 }]);
+});
+
 // ---- stale and the agent's later write ----
 
 test('a stale screen list writes nothing', async (t) => {
@@ -339,7 +448,7 @@ const HOSTILE: [string, Record<string, unknown>, string][] = [
   ['an extra top key', { ...ok, action: { kind: 'save-width', width: 1000, label: 'X' }, extra: 1 }, BAD_SIZE_REQUEST_MESSAGE],
   ['a stamp that is not a hash', { ...ok, screens: 'abc', action: { kind: 'save-width', width: 1000, label: 'X' } }, BAD_SIZE_REQUEST_MESSAGE],
   ['a screen id with a path', { ...ok, screen: '../home', action: { kind: 'save-width', width: 1000, label: 'X' } }, BAD_SIZE_REQUEST_MESSAGE],
-  ['an unknown action', { ...ok, action: { kind: 'remove', viewport: 'laptop' } }, BAD_SIZE_REQUEST_MESSAGE],
+  ['an unknown action', { ...ok, action: { kind: 'delete', viewport: 'laptop' } }, BAD_SIZE_REQUEST_MESSAGE],
   ['an action that is a list', { ...ok, action: ['add'] }, BAD_SIZE_REQUEST_MESSAGE],
   ['add with an extra key', { ...ok, action: { kind: 'add', viewport: { label: 'T', width: 834, height: 1194 }, x: 1 } }, BAD_SIZE_REQUEST_MESSAGE],
   ['add with an unknown viewport key', { ...ok, action: { kind: 'add', viewport: { label: 'T', width: 834, height: 1194, id: 'mine' } } }, BAD_SIZE_REQUEST_MESSAGE],
@@ -368,6 +477,12 @@ const HOSTILE: [string, Record<string, unknown>, string][] = [
   ['save-width over 1,920', { ...ok, action: { kind: 'save-width', width: 1921, label: 'X' } }, RESPONSIVE_BOUNDS_MESSAGE],
   ['save-width under 320', { ...ok, action: { kind: 'save-width', width: 319, label: 'X' } }, RESPONSIVE_BOUNDS_MESSAGE],
   ['save-width with a height', { ...ok, action: { kind: 'save-width', width: 1000, height: 800, label: 'X' } }, BAD_SIZE_REQUEST_MESSAGE],
+  ['rename with no label', { ...ok, action: { kind: 'rename', viewport: 'laptop' } }, BAD_SIZE_REQUEST_MESSAGE],
+  ['rename with an extra key', { ...ok, action: { kind: 'rename', viewport: 'laptop', label: 'X', width: 5 } }, BAD_SIZE_REQUEST_MESSAGE],
+  ['rename with a bad viewport id', { ...ok, action: { kind: 'rename', viewport: '../laptop', label: 'X' } }, BAD_SIZE_REQUEST_MESSAGE],
+  ['remove with a bad viewport id', { ...ok, action: { kind: 'remove', viewport: 'a b' } }, BAD_SIZE_REQUEST_MESSAGE],
+  ['remove with an extra key', { ...ok, action: { kind: 'remove', viewport: 'laptop', label: 'X' } }, BAD_SIZE_REQUEST_MESSAGE],
+  ['remove with a viewport list', { ...ok, action: { kind: 'remove', viewport: ['laptop'] } }, BAD_SIZE_REQUEST_MESSAGE],
   ['a __proto__ key', JSON.parse(`{"op":"size","screens":"${STAMP}","screen":"home","action":{"kind":"add","viewport":{"label":"T","width":834,"height":1194,"__proto__":{"x":1}}}}`) as Record<string, unknown>, BAD_SIZE_REQUEST_MESSAGE],
 ];
 
@@ -383,6 +498,28 @@ test('the request is checked with strict keys and bounds: every hostile body is 
   });
 });
 
+/** The same hostile names as Add size, sent as a rename: each refused with the name sentence. */
+const HOSTILE_NAMES: [string, unknown][] = [
+  ['an empty name', '   '],
+  ['a 41-character name', 'x'.repeat(41)],
+  ['a bidi override', 'Tab\u202elet'],
+  ['a zero-width space', 'Tab\u200blet'],
+  ['a new line', 'Tab\nlet'],
+  ['a NUL', 'Tab\u0000let'],
+  ['a number', 5],
+  ['null', null],
+  ['a list', ['Tablet']],
+];
+
+test('Rename size checks the new name like Add size: every hostile name is a 400 with the name sentence', () => {
+  for (const [name, label] of HOSTILE_NAMES) {
+    assert.throws(() => parseSizeRequest({ ...ok, action: { kind: 'rename', viewport: 'laptop', label } }), rejectsWith('bad-request', SIZE_LABEL_MESSAGE), name);
+    assert.throws(() => parseSizeRequest({ ...ok, action: { kind: 'add', viewport: { label, width: 834, height: 1194 } } }), rejectsWith('bad-request', SIZE_LABEL_MESSAGE), `add: ${name}`);
+  }
+  assert.deepEqual(parseSizeRequest({ ...ok, action: { kind: 'rename', viewport: 'laptop', label: ' Big  laptop ' } }).action, { kind: 'rename', viewport: 'laptop', label: 'Big laptop' });
+  assert.deepEqual(parseSizeRequest({ ...ok, action: { kind: 'remove', viewport: 'laptop' } }).action, { kind: 'remove', viewport: 'laptop' });
+});
+
 test('a hostile body through the pipeline is refused before anything is read or written', async (t) => {
   const rig = await setup(t);
   await writeCanvas(rig, WITH_SIZES);
@@ -396,7 +533,12 @@ test('a hostile body through the pipeline is refused before anything is read or 
 test('the ledger entry and the undo step survive a reload; a broken stored step is dropped', () => {
   const entry = parseHandEdit({ seq: 1, at: '2026-12-01T12:00:00.000Z', editId: 'e_abcdefgh', kind: 'size', screen: 'Home', action: 'change', label: '1440×900' });
   assert.deepEqual(entry && entry.kind === 'size' ? [entry.action, entry.label] : null, ['change', '1440×900']);
-  assert.equal(parseHandEdit({ seq: 1, at: '2026-12-01T12:00:00.000Z', editId: 'e_abcdefgh', kind: 'size', screen: 'Home', action: 'remove', label: 'x' }), null);
+  const renamed = parseHandEdit({ seq: 1, at: '2026-12-01T12:00:00.000Z', editId: 'e_abcdefgh', kind: 'size', screen: 'Home', action: 'rename', label: 'Big', from: 'Laptop' });
+  assert.deepEqual(renamed && renamed.kind === 'size' ? [renamed.action, renamed.label, renamed.from] : null, ['rename', 'Big', 'Laptop']);
+  const removed = parseHandEdit({ seq: 1, at: '2026-12-01T12:00:00.000Z', editId: 'e_abcdefgh', kind: 'size', screen: 'Home', action: 'remove', label: 'Web' });
+  assert.deepEqual(removed && removed.kind === 'size' ? [removed.action, removed.label, 'from' in removed] : null, ['remove', 'Web', false]);
+  assert.equal(parseHandEdit({ seq: 1, at: '2026-12-01T12:00:00.000Z', editId: 'e_abcdefgh', kind: 'size', screen: 'Home', action: 'delete', label: 'x' }), null);
+  assert.equal(parseHandEdit({ seq: 1, at: '2026-12-01T12:00:00.000Z', editId: 'e_abcdefgh', kind: 'size', screen: 'Home', action: 'rename', label: 'x', from: 7 }), null);
   const sha = sha256('x');
   assert.deepEqual(parseUndoStep({ kind: 'screens', before: [], afterStamp: sha, viewports: { before: null, afterSha: sha } }, 'shop'), { kind: 'screens', before: [], afterStamp: sha, viewports: { before: null, afterSha: sha } });
   assert.equal(parseUndoStep({ kind: 'screens', before: [], afterStamp: sha, viewports: { before: 'x', afterSha: sha } }, 'shop'), null);
