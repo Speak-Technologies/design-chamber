@@ -15,6 +15,7 @@ import type { PartResult } from '../../../../src/shared/api.ts';
 import { BAR_ROW_MIN, BAR_ROWS_MAX, CATEGORY_MIN_CHARS, chartShape } from '../../../../src/shared/data/scene/charts.ts';
 import { layoutPart } from '../../../../src/shared/data/scene/layout.ts';
 import { TABLE } from '../../../../src/shared/data/scene/table.ts';
+import { keptChars } from '../../../../src/shared/data/scene/text-width.ts';
 import type { ChartInput, Scene, SceneRect, SceneText } from '../../../../src/shared/data/scene/types.ts';
 import { DATA_VIEW_METRICS, planDataView, type PlannedPart } from '../../../../src/shared/data/view-plan.ts';
 import { lineInput } from './fixtures.ts';
@@ -141,7 +142,7 @@ describe('bar charts keep every category name', () => {
             assert.ok(b.r <= bar.x + 0.01, `"${t.text}" runs into the bars`);
           } else {
             // Upright bars only when every name keeps CATEGORY_MIN_CHARS in its slot (or is whole).
-            assert.ok(!t.cut || Array.from(t.text.replace('…', '')).length >= CATEGORY_MIN_CHARS, `"${t.full}" cut to "${t.text}" on upright bars`);
+            assert.ok(!t.cut || keptChars(t) >= CATEGORY_MIN_CHARS, `"${t.full}" cut to "${t.text}" on upright bars`);
             const step = rects.length > 1 ? (rects[1]?.x ?? 0) - (rects[0]?.x ?? 0) : bar.w;
             const mid = bar.x + bar.w / 2;
             assert.ok(b.l >= mid - step / 2 - 0.01 && b.r <= mid + step / 2 + 0.01, `"${t.text}" ${b.l}..${b.r} outside its slot ${mid - step / 2}..${mid + step / 2}`);
@@ -174,7 +175,7 @@ describe('bar charts keep every category name', () => {
           assert.equal(turned, shape.horizontal, `${n} at ${width}x${height}`);
           if (!turned) {
             for (const t of groups(scene, 'axis-x').filter((q) => names(n).includes(q.full))) {
-              assert.ok(!t.cut || Array.from(t.text.replace('…', '')).length >= CATEGORY_MIN_CHARS, `${n} at ${width}x${height}: "${t.full}" cut to "${t.text}"`);
+              assert.ok(!t.cut || keptChars(t) >= CATEGORY_MIN_CHARS, `${n} at ${width}x${height}: "${t.full}" cut to "${t.text}"`);
             }
           }
         }

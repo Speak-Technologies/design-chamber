@@ -113,111 +113,251 @@ export const fitText = (text: string, maxWidth: number, size: number, weight: nu
   return { text: out, full, cut: true, w: textWidth(out, size, weight) };
 };
 
-/** A middle cut and the two parts it keeps. */
-type MiddleCut = { fitted: FittedText; head: string; tail: string };
+/** One label of a set: its name, the room it is cut to, and a value drawn whole after it (a donut's share). */
+export type SetLabel = { text: string; room: number; value?: string };
+/** A set of labels cut to their rooms; `distinct` false when some had to be left out ('') to keep the rest apart. */
+export type LabelSetFit = { fitted: FittedText[]; distinct: boolean };
 
-const middleCut = (text: string, maxWidth: number, size: number, keepStart: number, weight: number): MiddleCut => {
-  const whole = fitText(text, maxWidth, size, weight);
-  if (!whole.cut || whole.text === '') return { fitted: whole, head: whole.text, tail: '' };
-  const room = Number.isFinite(maxWidth) ? Math.max(0, maxWidth) : 0;
+/** A name as clusters, with the running width (em) of its first k clusters and where its words start and end. */
+type Glyphs = { clusters: string[]; pre: number[]; starts: number[]; ends: number[] };
+const glyphsOf = (text: string, weight: number): Glyphs => {
   const { clusters, ems } = clusterEms(text, weight);
-  const n = clusters.length;
-  let used = clusterEm(ELLIPSIS, faceFor(weight)) * size;
-  let start = 0;
-  const startMax = Math.max(0, Math.min(n, Math.floor(Number.isFinite(keepStart) ? keepStart : 0)));
-  while (start < startMax && used + (ems[start] ?? 0) * size <= room + 0.01) used += (ems[start++] ?? 0) * size;
-  let end = 0;
-  while (start + end < n && used + (ems[n - 1 - end] ?? 0) * size <= room + 0.01) used += (ems[n - 1 - end++] ?? 0) * size;
-  const head = clusters.slice(0, start).join('').trimEnd();
-  const tail = clusters.slice(n - end).join('').trimStart();
-  const out = `${head}${ELLIPSIS}${tail}`;
-  return { fitted: { text: out, full: text, cut: true, w: textWidth(out, size, weight) }, head, tail };
-};
-
-/**
- * `text` cut from the middle to fit `maxWidth`: up to `keepStart` clusters of its start, the ellipsis, then as much of
- * its end as fits ("Cus…r 12"). Whole when it fits; '' when not even the ellipsis does. `keepStart` 0 keeps the end
- * alone ("…r 12"). The start loses a trailing space and the end a leading one, as an end cut does.
- */
-export const fitTextMiddle = (text: string, maxWidth: number, size: number, keepStart: number, weight: number = 400): FittedText => middleCut(text, maxWidth, size, keepStart, weight).fitted;
-
-/** One label to cut: its text and the room it is cut to. */
-export type DistinctLabel = { text: string; room: number };
-
-/** Rounds of re-cutting `fitDistinct` does at most (each moves every label that can't be told apart one way further). */
-const DISTINCT_ROUNDS = 64;
-/** Past this many labels only cuts that read exactly the same are told apart (the full check is one name against all). */
-const DISTINCT_FULL_CHECK_MAX = 200;
-
-/**
- * The labels of one chart, each cut to its room so they can be told apart: no drawn cut could stand for another
- * label's name (a cut "S…E" stands for every name that starts with S and ends with E, so "Custom…" stands for every
- * "Customer N"), and no two read the same. Each is cut at the end as `fitText` does; a label that can't be told apart
- * is cut from the middle instead: start and end kept with "…" between, the start getting half of what the end cut
- * kept, then less and less of it so more of the end (where names that share a start differ) shows. A way of cutting
- * that keeps `minChars` (the ellipsis not counted) is tried before one that doesn't. Only a cut label moves, and the
- * same name twice (the data repeats it) is left as it is. Pure; bounded.
- */
-export const fitDistinct = (labels: readonly DistinctLabel[], size: number, minChars: number, weight: number = 400): FittedText[] => {
-  const ends: MiddleCut[] = labels.map((l) => {
-    const fitted = fitText(l.text, l.room, size, weight);
-    return { fitted, head: fitted.cut ? fitted.text.slice(0, -ELLIPSIS.length) : fitted.text, tail: '' };
+  const pre = [0];
+  for (const e of ems) pre.push((pre[pre.length - 1] ?? 0) + e);
+  const starts = [0];
+  const ends: number[] = [];
+  clusters.forEach((c, i) => {
+    if (c !== ' ') return;
+    ends.push(i);
+    starts.push(i + 1);
   });
-  // The ways each label can be cut, worked out only for a label that moves: the end cut first, then middle cuts from
-  // half the start down to none, those keeping `minChars` first.
-  const ways = new Map<number, MiddleCut[]>();
-  const waysOf = (i: number): MiddleCut[] => {
-    let list = ways.get(i);
-    if (list === undefined) {
-      const first = ends[i];
-      const label = labels[i];
-      list = first === undefined ? [] : [first];
-      if (first !== undefined && label !== undefined) {
-        const middles: MiddleCut[] = [];
-        const seen = new Set([first.fitted.text]);
-        for (let keep = Math.floor(keptChars(first.fitted) / 2); keep >= 0; keep -= 1) {
-          const cut = middleCut(label.text, label.room, size, keep, weight);
-          if (cut.fitted.text === '' || seen.has(cut.fitted.text)) continue;
-          seen.add(cut.fitted.text);
-          middles.push(cut);
-        }
-        list.push(...middles.filter((m) => keptChars(m.fitted) >= minChars), ...middles.filter((m) => keptChars(m.fitted) < minChars));
-      }
-      ways.set(i, list);
-    }
-    return list;
-  };
-  const pick = labels.map(() => 0);
-  const chosen = (i: number): MiddleCut | undefined => (pick[i] === 0 ? ends[i] : waysOf(i)[pick[i] ?? 0]);
-  const full = labels.length <= DISTINCT_FULL_CHECK_MAX;
-  /** Whether label `i`'s cut could be another label's name, or reads the same as another label of another name. */
-  const unclear = (i: number, byText: ReadonlyMap<string, number[]>): boolean => {
-    const mine = chosen(i);
-    if (mine === undefined || !mine.fitted.cut || mine.fitted.text === '') return false;
-    const name = mine.fitted.full;
-    if ((byText.get(mine.fitted.text) ?? []).some((j) => chosen(j)?.fitted.full !== name)) return true;
-    if (!full) return false;
-    return labels.some((l, j) => j !== i && l.text !== name && (chosen(j)?.fitted.text ?? '') !== '' && l.text.startsWith(mine.head) && l.text.endsWith(mine.tail));
-  };
-  for (let round = 0; round < DISTINCT_ROUNDS; round += 1) {
-    const byText = new Map<string, number[]>();
-    labels.forEach((_, i) => {
-      const text = chosen(i)?.fitted.text ?? '';
-      if (text === '') return;
-      const same = byText.get(text);
-      if (same === undefined) byText.set(text, [i]);
-      else same.push(i);
-    });
-    const moving = labels.map((_, i) => i).filter((i) => unclear(i, byText) && (pick[i] ?? 0) < waysOf(i).length - 1);
-    if (moving.length === 0) break;
-    for (const i of moving) pick[i] = (pick[i] ?? 0) + 1;
-  }
-  return labels.map((_, i) => chosen(i)?.fitted ?? { text: '', full: labels[i]?.text ?? '', cut: false, w: 0 });
+  ends.push(clusters.length);
+  return { clusters, pre, starts, ends };
 };
 
-/** How many characters (clusters) of `full` survived a cut: the check's "cut to under 4 characters" rule. */
+/** One way of drawing a name: the text and the characters of the name it keeps. */
+type Form = { text: string; kept: number };
+
+/**
+ * The words every name of `names` (two or more, told apart) starts and ends with, as counts: each name keeps at least
+ * one word of its own between them.
+ */
+const sharedWords = (names: readonly Glyphs[]): { p: number; s: number } => {
+  if (names.length < 2) return { p: 0, s: 0 };
+  const wordsOf = (g: Glyphs): string[] => g.starts.map((a, k) => g.clusters.slice(a, g.ends[k]).join(''));
+  const lists = names.map(wordsOf);
+  const fewest = Math.min(...lists.map((w) => w.length));
+  const first = lists[0] ?? [];
+  let p = 0;
+  while (p < fewest - 1 && lists.every((w) => w[p] === first[p])) p += 1;
+  let s = 0;
+  while (p + s < fewest - 1 && lists.every((w) => w[w.length - 1 - s] === first[first.length - 1 - s])) s += 1;
+  return { p, s };
+};
+
+/**
+ * The ways to draw `g` in `room` (px) when it must be cut, given the `p` words it shares at its start and the `s` at
+ * its end with the labels it is drawn beside, best first: the shared end dropped whole for "…" ("Customer 3…",
+ * "Zeta…"); the start of the shared words, "…", its own words and "…" for the shared end ("Cust… 3…"); its own words
+ * and on ("…3 with…", cut at the end when they don't fit). With nothing shared, the end cut alone.
+ */
+const sharedForms = (g: Glyphs, room: number, size: number, mW: number, p: number, s: number): Form[] => {
+  const n = g.clusters.length;
+  const fit = (em: number, markers: number): boolean => em * size + markers * mW <= room + 0.01;
+  const span = (a: number, b: number): number => (g.pre[b] ?? 0) - (g.pre[a] ?? 0);
+  const join = (a: number, b: number): string => g.clusters.slice(a, b).join('');
+  /** The most clusters from `a` that fit with `markers` ellipses. */
+  const most = (a: number, markers: number): number => {
+    let b = a;
+    while (b < n && fit(span(a, b + 1), markers)) b += 1;
+    return b;
+  };
+  const forms: Form[] = [];
+  const add = (text: string): void => {
+    const kept = clustersOf(text.split(ELLIPSIS).join('')).length;
+    if (kept > 0 && textWidth(text, size) <= room + 0.01 && !forms.some((f) => f.text === text)) forms.push({ text, kept });
+  };
+  const ownEnd = s > 0 ? (g.ends[g.ends.length - 1 - s] ?? n) : n;
+  // The shared end dropped whole, while everything before it fits.
+  if (s > 0 && fit(span(0, ownEnd), 1)) add(`${join(0, ownEnd)}${ELLIPSIS}`);
+  if (p === 0) {
+    const k = most(0, 1);
+    if (k > 0) add(`${join(0, k).trimEnd()}${ELLIPSIS}`);
+    return forms;
+  }
+  const pEnd = g.ends[p - 1] ?? 0;
+  const own = pEnd + 1;
+  // As much of the shared start as fits, "…", its own words, "…" for the shared end.
+  const tail = s > 0 ? 1 : 0;
+  if (fit(span(own, ownEnd), 1 + tail)) {
+    let h = 0;
+    while (h + 1 < pEnd && fit(span(0, h + 1) + span(pEnd, ownEnd), 1 + tail)) h += 1;
+    const head = join(0, h).trimEnd();
+    add(`${head}${ELLIPSIS}${head === '' ? join(own, ownEnd) : join(pEnd, ownEnd)}${tail > 0 ? ELLIPSIS : ''}`);
+  }
+  // "…" and its own words on, cut at the end when they don't fit.
+  if (fit(span(own, n), 1)) add(`${ELLIPSIS}${join(own, n)}`);
+  else {
+    const k = most(own, 2);
+    if (k > own) add(`${ELLIPSIS}${join(own, k).trim()}${ELLIPSIS}`);
+  }
+  return forms;
+};
+
+/** The longest common start of two cluster lists. */
+const commonStart = (a: readonly string[], b: readonly string[]): number => {
+  let k = 0;
+  while (k < a.length && k < b.length && a[k] === b[k]) k += 1;
+  return k;
+};
+
+/**
+ * More ways to draw `g` in `room` when its best way reads like another label's: a run of its clusters as long as fits,
+ * with "…" for what is left out at either side, starting at the word where it first differs from `others` (then
+ * nearer its start, then further on).
+ */
+const windowForms = (g: Glyphs, others: readonly Glyphs[], room: number, size: number, mW: number): Form[] => {
+  const n = g.clusters.length;
+  const span = (a: number, b: number): number => (g.pre[b] ?? 0) - (g.pre[a] ?? 0);
+  const differs = Math.min(Math.max(0, n - 1), Math.max(0, ...others.map((o) => commonStart(g.clusters, o.clusters))));
+  const wordStart = [...g.starts].reverse().find((a) => a <= differs) ?? 0;
+  const order = [wordStart, differs];
+  for (let a = differs - 1; a >= 0; a -= 1) order.push(a);
+  for (let a = differs + 1; a < n; a += 1) order.push(a);
+  const forms: Form[] = [];
+  const seen = new Set<string>();
+  for (const a of order) {
+    if (seen.has(String(a))) continue;
+    seen.add(String(a));
+    const lead = a > 0 ? 1 : 0;
+    // The furthest end that fits: the whole rest with no closing "…", else the most with one (halving: widths only grow).
+    let b: number;
+    if (span(a, n) * size + lead * mW <= room + 0.01) b = n;
+    else {
+      let lo = a;
+      let hi = n - 1;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (span(a, mid) * size + (lead + 1) * mW <= room + 0.01) lo = mid;
+        else hi = mid - 1;
+      }
+      b = lo;
+    }
+    let from = a;
+    let to = b;
+    if (lead > 0) while (from < to && g.clusters[from] === ' ') from += 1;
+    if (to < n) while (to > from && g.clusters[to - 1] === ' ') to -= 1;
+    if (to <= from || (from === 0 && to === n)) continue;
+    const text = `${lead > 0 ? ELLIPSIS : ''}${g.clusters.slice(from, to).join('')}${to < n ? ELLIPSIS : ''}`;
+    if (textWidth(text, size) > room + 0.01 || forms.some((f) => f.text === text)) continue;
+    forms.push({ text, kept: to - from });
+  }
+  return forms;
+};
+
+/**
+ * The labels of one chart (an axis's kept categories, a legend's entries), each cut to its room so no two drawn ones
+ * read the same unless their names are the same. The one cut every category and legend label goes through, in the
+ * window and the check alike:
+ * - a label that fits is whole;
+ * - one that must be cut drops what every label of the set shares first, the words they all start and end with, with
+ *   "…" in their place ("Cust… 3…" for "Customer 3 with a longer name"), and only then is cut at the end ("…3 wi…");
+ *   a way that keeps `minChars` (the ellipses not counted) is taken over one that doesn't, else the one keeping most;
+ * - a label whose cut still reads like another's (they share more than whole words) is drawn another way: what its
+ *   group of look-alikes shares dropped, then a run of its own characters with "…" around it, the first free one;
+ * - a label left with no way that reads differently is '' and `distinct` is false: an axis that thins keeps fewer.
+ * Clusters are never split. `value` (a donut's share) follows its label after a space and is always whole: only the
+ * name is cut. Pure; bounded (a label's ways are worked out only when it collides).
+ */
+export const fitLabelSet = (labels: readonly SetLabel[], size: number, minChars: number, weight: number = 400): LabelSetFit => {
+  const mW = clusterEm(ELLIPSIS, faceFor(weight)) * size;
+  const glyphs = new Map<string, Glyphs>();
+  const glyphOf = (text: string): Glyphs => {
+    let g = glyphs.get(text);
+    if (g === undefined) {
+      g = glyphsOf(text, weight);
+      glyphs.set(text, g);
+    }
+    return g;
+  };
+  const rooms = labels.map((l) => {
+    const value = l.value === undefined || l.value === '' ? '' : ` ${l.value}`;
+    const room = Number.isFinite(l.room) ? Math.max(0, l.room) : 0;
+    return Math.max(0, room - textWidth(value, size, weight));
+  });
+  const names = [...new Set(labels.map((l) => l.text).filter((t) => t !== ''))];
+  const shared = sharedWords(names.map(glyphOf));
+  const best = (forms: readonly Form[]): Form | undefined => forms.find((f) => f.kept >= minChars) ?? [...forms].sort((a, b) => b.kept - a.kept)[0];
+  /** Each label's first choice: whole when it fits, else the best of its shared-words ways. */
+  const first: (Form | null)[] = labels.map((l, i) => {
+    const g = glyphOf(l.text);
+    const room = rooms[i] ?? 0;
+    if (g.clusters.length === 0) return null;
+    if ((g.pre[g.clusters.length] ?? 0) * size <= room + 0.01) return { text: l.text, kept: g.clusters.length };
+    return best(sharedForms(g, room, size, mW, shared.p, shared.s)) ?? null;
+  });
+  const owners = new Map<string, Set<string>>();
+  first.forEach((f, i) => {
+    if (f === null) return;
+    const set = owners.get(f.text) ?? new Set<string>();
+    set.add(labels[i]?.text ?? '');
+    owners.set(f.text, set);
+  });
+  const chosen: (Form | null)[] = labels.map(() => null);
+  const taken = new Map<string, string>();
+  const colliding: number[] = [];
+  first.forEach((f, i) => {
+    if (f === null) return;
+    if ((owners.get(f.text)?.size ?? 0) > 1) colliding.push(i);
+    else {
+      chosen[i] = f;
+      taken.set(f.text, labels[i]?.text ?? '');
+    }
+  });
+  let distinct = true;
+  for (const i of colliding) {
+    const name = labels[i]?.text ?? '';
+    const f = first[i];
+    if (f === null || f === undefined) continue;
+    const g = glyphOf(name);
+    const room = rooms[i] ?? 0;
+    const look = [...(owners.get(f.text) ?? [])].filter((t) => t !== name).map(glyphOf);
+    const group = sharedWords([g, ...look]);
+    const more = [...sharedForms(g, room, size, mW, group.p, group.s), ...windowForms(g, look, room, size, mW)];
+    // Ways keeping `minChars` in their order, then the shorter ones, those keeping most first.
+    const ways = [f, ...more.filter((m) => m.kept >= minChars), ...more.filter((m) => m.kept < minChars).sort((a, b) => b.kept - a.kept)];
+    const free = ways.find((w) => {
+      const owner = taken.get(w.text);
+      return owner === undefined || owner === name;
+    });
+    if (free === undefined) {
+      distinct = false;
+      continue;
+    }
+    chosen[i] = free;
+    taken.set(free.text, name);
+  }
+  const fitted = labels.map((l, i): FittedText => {
+    const value = l.value === undefined || l.value === '' ? '' : l.value;
+    const full = value === '' ? l.text : l.text === '' ? value : `${l.text} ${value}`;
+    const form = chosen[i];
+    const name = form?.text ?? '';
+    const text = value === '' ? name : name === '' ? value : `${name} ${value}`;
+    const w = textWidth(text, size, weight);
+    const room = Number.isFinite(l.room) ? Math.max(0, l.room) : 0;
+    if (w > room + 0.01) return { text: '', full, cut: true, w: 0 };
+    return { text, full, cut: text !== full, w };
+  });
+  return { fitted, distinct };
+};
+
+/**
+ * How many characters (clusters) of `full` survived a cut, the ellipses the cut added not counted (a cut from both
+ * sides has two): the check's "cut to under 4 characters" rule.
+ */
 export const keptChars = (fitted: FittedText): number => {
   if (!fitted.cut) return clustersOf(fitted.full).length;
   if (fitted.text === '') return 0;
-  return Math.max(0, clustersOf(fitted.text).length - 1);
+  const added = Math.max(0, fitted.text.split(ELLIPSIS).length - fitted.full.split(ELLIPSIS).length);
+  return Math.max(0, clustersOf(fitted.text).length - added);
 };

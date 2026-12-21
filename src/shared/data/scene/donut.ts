@@ -9,9 +9,9 @@ import type { TraceRef } from '../types.ts';
 import { cleanFormat, shiftGroup, type Box, type PartLayout } from './charts.ts';
 import { formatValue, safeLocale, safeTimeZone, type FormatOptions } from './format.ts';
 import { seriesSlot } from './palette.ts';
-import { asText, ASCENT, FONT, LEGEND, LEGEND_LINE_H, messageGroup, paint, textLine, type LegendEntry } from './prims.ts';
+import { asText, ASCENT, FONT, LEGEND, LEGEND_LINE_H, LEGEND_MIN_CHARS, messageGroup, paint, textLine, type LegendEntry } from './prims.ts';
 import { clampValue } from './ticks.ts';
-import { cleanText, textWidth } from './text-width.ts';
+import { cleanText, fitLabelSet, textWidth } from './text-width.ts';
 import { SERIES_SLOTS, type DonutInput, type PathCommand, type SceneGroup, type SceneMark, type ScenePrim, type SceneSlot } from './types.ts';
 
 const TAU = Math.PI * 2;
@@ -64,8 +64,11 @@ const SIDE_GAP = 12;
 const SIDE_LEGEND_MAX = 220;
 const LABEL_MAX = SIDE_LEGEND_MAX - LEGEND.swatch - LEGEND.gap;
 
-/** A legend entry; `other` marks the Other slice, which is always named and always last. */
-type DonutEntry = LegendEntry & { other: boolean };
+/**
+ * A legend entry: `label` is its name and share together (its natural width), `name` and `share` the two parts (only
+ * the name is ever cut); `other` marks the Other slice, which is always named and always last.
+ */
+type DonutEntry = LegendEntry & { name: string; share: string; other: boolean };
 
 /** An entry's natural width: swatch, gap and its label (up to `LABEL_MAX`). */
 const entryWidth = (e: LegendEntry): number => LEGEND.swatch + LEGEND.gap + Math.min(LABEL_MAX, textWidth(e.label, FONT.legend));
@@ -138,19 +141,23 @@ const planLegend = (entries: readonly DonutEntry[], width: number, columns: numb
   return { cells: [], more: null, rows: 0, shown: 0 };
 };
 
-/** The legend drawn from its plan, its top left at `x`, `y`. */
+/**
+ * The legend drawn from its plan, its top left at `x`, `y`. The names are cut as one set (`fitLabelSet`), so no two
+ * read the same, and each share is drawn whole after its name.
+ */
 const drawLegend = (entries: readonly DonutEntry[], plan: LegendPlan, x: number, y: number): SceneGroup => {
   const size = FONT.legend;
   const lineH = LEGEND_LINE_H;
   const baseline = (top: number): number => top + (lineH - size) / 2 + size * ASCENT + 1;
   const children: SceneGroup['children'] = [];
-  for (const cell of plan.cells) {
+  const cuts = fitLabelSet(plan.cells.map((cell) => ({ text: entries[cell.entry]?.name ?? '', value: entries[cell.entry]?.share ?? '', room: cell.room })), size, LEGEND_MIN_CHARS).fitted;
+  for (const [k, cell] of plan.cells.entries()) {
     const entry = entries[cell.entry];
     if (entry === undefined) continue;
     const top = y + cell.row * lineH;
     const sx = x + cell.x;
     children.push({ t: 'rect', x: sx, y: top + (lineH - LEGEND.swatch) / 2, w: LEGEND.swatch, h: LEGEND.swatch, rx: 2, fill: paint(entry.slot) });
-    children.push(asText(textLine(entry.label, sx + LEGEND.swatch + LEGEND.gap, baseline(top), cell.room, { size, slot: 'text' })));
+    children.push(asText(textLine(entry.label, sx + LEGEND.swatch + LEGEND.gap, baseline(top), cell.room, { size, slot: 'text', fitted: cuts[k] })));
   }
   if (plan.more !== null) children.push(asText(textLine(`+${plan.more.left} more`, x + plan.more.x, baseline(y + plan.more.row * lineH), plan.more.room, { size, slot: 'muted' })));
   return { t: 'group', k: 'legend', children };
@@ -310,7 +317,7 @@ function donutLayout(input: DonutInput, box: Box, o: FormatOptions, onEntries: (
   }
 
   const shareText = (v: number): string => formatValue(v / (biggest || 1) / scaledTotal, { type: 'percent' }, o);
-  const entries: DonutEntry[] = slices.map((s) => ({ label: `${s.label} ${shareText(s.value)}`, slot: s.slot, other: s.other }));
+  const entries: DonutEntry[] = slices.map((s) => ({ label: `${s.label} ${shareText(s.value)}`, name: s.label, share: shareText(s.value), slot: s.slot, other: s.other }));
   if (onEntries !== null) {
     onEntries(entries);
     return { items: [], marks: [], notes, description, state: 'ok', measures: {} };

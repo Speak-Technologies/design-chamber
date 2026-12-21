@@ -1,7 +1,7 @@
 // Small builders every data part layout shares (documentation/specs/phase-4-data-technical.md AD-D2): text lines cut
 // to fit, the legend, the empty message, sizes. Pure.
 
-import { fitText, keptChars, textWidth, type FittedText } from './text-width.ts';
+import { fitLabelSet, fitText, keptChars, textWidth, type FittedText } from './text-width.ts';
 import type { SceneGroup, SceneMeasures, ScenePaint, SceneSlot, SceneText, TextAnchor } from './types.ts';
 
 /** Text sizes in CSS px. Nothing in a scene is drawn under `FONT_MIN` (the check flags under 10 px). */
@@ -21,7 +21,7 @@ export const paint = (slot: SceneSlot, opacity?: number): ScenePaint => (opacity
 /**
  * One text line at `x`, baseline `y`, cut to `maxWidth` with an ellipsis. The anchor decides which side of `x` the
  * text grows from, and the caller keeps `maxWidth` inside the frame on that side. `fitted` is a cut already made for
- * this text and width (`fitDistinct`), drawn as it is.
+ * this text and width (`fitLabelSet`), drawn as it is.
  */
 export const textLine = (
   text: string,
@@ -60,13 +60,16 @@ export type LegendEntry = { label: string; slot: SceneSlot; line?: boolean };
 
 /** The height of one legend line. */
 export const LEGEND_LINE_H = Math.ceil(FONT.legend * LINE) + 2;
+/** A legend's cut name keeps this many characters where it can (as a category label does). */
+export const LEGEND_MIN_CHARS = 6;
 /** A chart's legend wraps to at most this many lines, so every series is named; past them it ends "+N more". */
 export const CHART_LEGEND_LINES_MAX = 4;
 
 /**
  * A chart's legend: entries flow left to right and wrap at `width`; at most `maxLines` lines (never more than
  * `CHART_LEGEND_LINES_MAX`) are drawn, the last ending with "+N more" only when entries are left. `lines` is how many
- * lines every entry would have needed, for the check's crowded-legend estimate and the plan's card height.
+ * lines every entry would have needed, for the check's crowded-legend estimate and the plan's card height. The names
+ * drawn are cut as one set (`fitLabelSet`), each in the room its end cut took, so no two read the same.
  */
 export const layoutLegend = (entries: readonly LegendEntry[], x: number, y: number, width: number, maxLines: number = CHART_LEGEND_LINES_MAX): { group: SceneGroup; height: number; lines: number } => {
   const size = FONT.legend;
@@ -88,7 +91,11 @@ export const layoutLegend = (entries: readonly LegendEntry[], x: number, y: numb
   let line = 0;
   let cx = 0;
   let drawn = 0;
+  /** Where the entries drawn on the last line allowed end, so "+N more" follows them. */
+  let lastLineEnd = 0;
   const baseline = (top: number): number => top + (lineH - size) / 2 + size * ASCENT + 1;
+  // Each name's place in `children` (after its swatch), filled once the names are cut as a set.
+  const placed: { at: number; label: string; x: number; y: number; room: number }[] = [];
   for (let i = 0; i < entries.length; i += 1) {
     const entry = entries[i];
     const w = widths[i] ?? 0;
@@ -113,18 +120,25 @@ export const layoutLegend = (entries: readonly LegendEntry[], x: number, y: numb
     } else {
       children.push({ t: 'rect', x: sx, y: top + (lineH - LEGEND.swatch) / 2, w: LEGEND.swatch, h: LEGEND.swatch, rx: 2, fill: paint(entry.slot) });
     }
-    const label = textLine(entry.label, sx + LEGEND.swatch + LEGEND.gap, baseline(top), labelRoom, { size, slot: 'text' });
-    children.push(asText(label));
-    // The next entry starts after what was really drawn (a cut label is shorter than its natural width).
-    cx += LEGEND.swatch + LEGEND.gap + label.w + LEGEND.between;
+    const fitted = fitText(entry.label, labelRoom, size);
+    placed.push({ at: children.length, label: entry.label, x: sx + LEGEND.swatch + LEGEND.gap, y: baseline(top), room: fitted.cut ? fitted.w : labelRoom });
+    children.push({ t: 'group', k: 'legend', children: [] });
+    // The next entry starts after what is really drawn (a cut label is shorter than its natural width).
+    cx += LEGEND.swatch + LEGEND.gap + fitted.w + LEGEND.between;
+    if (isLastLine) lastLineEnd = cx;
     drawn += 1;
   }
+  // The names cut as a set, each in the room its own cut took, so nothing moves.
+  const cuts = fitLabelSet(placed.map((p) => ({ text: p.label, room: p.room })), size, LEGEND_MIN_CHARS).fitted;
+  placed.forEach((p, k) => {
+    children[p.at] = asText(textLine(p.label, p.x, p.y, p.room, { size, slot: 'text', fitted: cuts[k] }));
+  });
   const rest = entries.length - drawn;
   if (rest > 0) {
     const lastLine = Math.min(line, linesMax - 1);
     const label = `+${rest} more`;
-    const onLine = line > lastLine ? 0 : cx;
-    const at = Math.min(onLine, Math.max(0, room - textWidth(label, size)));
+    // After the last line's entries (its room was kept for it), even when the next entry broke to a line past it.
+    const at = Math.min(lastLineEnd, Math.max(0, room - textWidth(label, size)));
     children.push(asText(textLine(label, x + at, baseline(y + lastLine * lineH), Math.max(0, room - at), { size, slot: 'muted' })));
   }
   const usedLines = entries.length === 0 ? 0 : Math.min(linesMax, line + 1);

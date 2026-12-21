@@ -12,7 +12,7 @@ import type { PartResult } from '../../../../src/shared/api.ts';
 import { CATEGORY_MIN_CHARS, chartShape, LABEL_GAP } from '../../../../src/shared/data/scene/charts.ts';
 import { layoutPart } from '../../../../src/shared/data/scene/layout.ts';
 import { FONT } from '../../../../src/shared/data/scene/prims.ts';
-import { fitText, keptChars } from '../../../../src/shared/data/scene/text-width.ts';
+import { fitLabelSet, fitText, keptChars } from '../../../../src/shared/data/scene/text-width.ts';
 import type { ChartInput, Scene, SceneRect, SceneText } from '../../../../src/shared/data/scene/types.ts';
 import { DATA_VIEW_METRICS, planDataView, type PlannedPart } from '../../../../src/shared/data/view-plan.ts';
 import { flat, geometryProblems } from './geometry.ts';
@@ -90,17 +90,22 @@ const readable = (label: string, room: number): boolean => {
 
 /**
  * Whether every Nth label (starting at `offset`) can be shown: each cut to N slots less the gap, the first never
- * left of the plot and the last never right of it (a label at an end has the plot's edge as its span's end).
+ * left of the plot and the last never right of it (a label at an end has the plot's edge as its span's end), keeps
+ * `CATEGORY_MIN_CHARS` cut at the end, and the kept labels cut as one set (`fitLabelSet`, as drawn) all read apart
+ * and each keeps `CATEGORY_MIN_CHARS` too.
  */
 const stepWorks = (names: readonly string[], n: number, offset: number, x0: number, step: number, right: number): boolean => {
   const kept: number[] = [];
   for (let i = offset; i < names.length; i += n) kept.push(i);
-  return kept.every((i, k) => {
+  const rooms = kept.map((i, k) => {
     const c = x0 + (i + 0.5) * step;
     const lo = k === 0 ? x0 : c - (n * step) / 2 + LABEL_GAP / 2;
     const hi = k === kept.length - 1 ? right : c + (n * step) / 2 - LABEL_GAP / 2;
-    return readable(names[i] ?? '', Math.min(n * step - LABEL_GAP, hi - lo));
+    return Math.min(n * step - LABEL_GAP, hi - lo);
   });
+  if (!kept.every((i, k) => readable(names[i] ?? '', rooms[k] ?? 0))) return false;
+  const set = fitLabelSet(kept.map((i, k) => ({ text: names[i] ?? '', room: rooms[k] ?? 0 })), FONT.tick, CATEGORY_MIN_CHARS);
+  return set.distinct && set.fitted.every((f) => f.text !== '' && (!f.cut || keptChars(f) >= CATEGORY_MIN_CHARS));
 };
 
 /** Every rule of P1 on one card; returns the step drawn. */
@@ -152,7 +157,8 @@ const checkCombo = (surface: string, width: number, names: readonly string[]): n
     const c = centres[i] ?? 0;
     const b = boxOf(t);
     // Cut to its room, it keeps CATEGORY_MIN_CHARS, and it sits inside its N-slot span, inside the plot.
-    assert.ok(!t.cut || Array.from(t.text.replace('…', '')).length >= CATEGORY_MIN_CHARS, `${surface}: "${t.full}" cut to "${t.text}"`);
+    assert.ok(!t.cut || keptChars(t) >= CATEGORY_MIN_CHARS, `${surface}: "${t.full}" cut to "${t.text}"`);
+    assert.ok(labels.every((o) => o === t || o.full === t.full || o.text !== t.text), `${surface}: "${t.text}" twice`);
     assert.ok(b.l >= Math.max(x0, c - (every * step) / 2) - 0.01 && b.r <= Math.min(right, c + (every * step) / 2) + 0.01, `${surface}: "${t.text}" ${b.l.toFixed(1)}..${b.r.toFixed(1)} outside its span around ${c.toFixed(1)}`);
   }
   assert.deepEqual(overlapping(axisTexts(scene)), [], surface);
