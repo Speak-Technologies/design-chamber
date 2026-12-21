@@ -10,8 +10,9 @@
 //      then merges each --merge ref into it;
 //   2. builds there (`npm run build`), with node_modules linked from this checkout (default) or
 //      installed fresh (--ci);
-//   3. assembles the install tree, sets its version to <base version>-dev.<N> (the source branch is
-//      never touched) and adds DEV-BUILD.md;
+//   3. assembles the install tree, sets its version to <next minor of master's version>-dev.<N> (the
+//      source branch is never touched), counts the commands, blocks and actions against the host's
+//      limits and adds DEV-BUILD.md;
 //   4. runs the SDK's package checker on the tree and refuses to publish when it fails;
 //   5. adds ONE new commit on top of origin/dev-install and pushes it WITHOUT force (the branch has a
 //      ruleset that refuses force pushes and deletes; this script never tries to get around it);
@@ -64,12 +65,36 @@ export const parseArgs = (argv) => {
   return options;
 };
 
-/** `0.10.0` and build 3 give `0.10.0-dev.3`. A base that already has a suffix loses it first. */
-export const devVersion = (base, number) => {
-  const core = /^(\d+\.\d+\.\d+)/.exec(base)?.[1];
-  if (!core) throw new DevInstallError(`package.json version "${base}" is not a version like 1.2.3, so a dev version cannot be made from it.`);
+/**
+ * The version of a dev build: the NEXT MINOR of master's version, then `-dev.<N>`.
+ * Master at `0.10.1` and build 3 give `0.11.0-dev.3`. A semver prerelease sorts below its own release, so a
+ * `0.10.1-dev.N` would sort below the installed 0.10.1 and the app would never offer it as an update; the next
+ * minor sorts above 0.10.1 and below the final 0.11.0. An old suffix on the base is dropped first.
+ */
+export const devVersion = (masterVersion, number) => {
+  const parts = /^(\d+)\.(\d+)\.\d+/.exec(masterVersion);
+  if (!parts) throw new DevInstallError(`package.json version "${masterVersion}" is not a version like 1.2.3, so a dev version cannot be made from it.`);
   if (!Number.isInteger(number) || number < 1) throw new DevInstallError(`The build number must be 1 or more, not ${number}.`);
-  return `${core}-dev.${number}`;
+  return `${parts[1]}.${Number(parts[2]) + 1}.0-dev.${number}`;
+};
+
+/** The link the chat draws as an install button; the desktop app asks before it fetches anything. */
+export const installLink = (repoUrl = REPO_URL, branch = BRANCH) => `openchamber://extensions/install?url=${encodeURIComponent(`${repoUrl}#${branch}`)}`;
+
+/** The most the host accepts of each list in the manifest (the SDK's GUEST_COMMANDS_MAX, GUEST_BLOCKS_MAX, GUEST_ACTIONS_MAX; a test keeps them equal). */
+export const MANIFEST_LIMITS = { commands: 8, blocks: 4, actions: 8 };
+
+/** How many commands, blocks and actions a manifest declares, and a plain sentence for each list over its limit. */
+export const manifestCounts = (manifest) => {
+  const contributes = manifest?.openchamber?.contributes ?? {};
+  const counts = {};
+  const problems = [];
+  for (const [key, max] of Object.entries(MANIFEST_LIMITS)) {
+    const count = Array.isArray(contributes[key]) ? contributes[key].length : 0;
+    counts[key] = count;
+    if (count > max) problems.push(`the manifest declares ${count} ${key} but OpenChamber accepts at most ${max}, so it would refuse to install it`);
+  }
+  return { counts, problems };
 };
 
 export const conflictMessage = (ref, files) =>
@@ -136,6 +161,7 @@ export const buildNotes = ({ number, version, source, sourceSha, merged, builtAt
     '## Go back to the release',
     '',
     `In OpenChamber, Settings, Extensions: remove Design Chamber, then Add from Git with ${REPO_URL}#release.`,
+    'The release is a lower version number than this build (a dev build counts as the next release), so going back is a fresh install of #release, not an Update.',
     '',
     '## What is in this build',
     '',
@@ -243,8 +269,8 @@ export const main = async (argv) => {
   const tree = makeTmp('dc-dev-tree-');
   copyTree(buildDir, tree);
   const manifestFile = path.join(tree, 'package.json');
-  const base = JSON.parse(readFileSync(manifestFile, 'utf8')).version;
-  const version = devVersion(String(base), number);
+  const masterVersion = JSON.parse(git(root, ['show', 'origin/master:package.json']).stdout).version;
+  const version = devVersion(String(masterVersion), number);
   writeJsonVersion(manifestFile, version);
   writeJsonVersion(path.join(tree, 'dist', 'plugin', 'package.json'), version); // test/package-tree.test.ts keeps the two equal
   writeFileSync(
@@ -264,6 +290,9 @@ export const main = async (argv) => {
 
   // 4. Check the tree. Refuse to publish when it is wrong.
   const problems = checkTree(tree);
+  const { counts, problems: limitProblems } = manifestCounts(JSON.parse(readFileSync(manifestFile, 'utf8')));
+  say(`Manifest: ${counts.commands} commands (max ${MANIFEST_LIMITS.commands}), ${counts.blocks} blocks (max ${MANIFEST_LIMITS.blocks}), ${counts.actions} actions (max ${MANIFEST_LIMITS.actions}).`);
+  problems.push(...limitProblems);
   if (problems.length > 0) throw new DevInstallError(`The install tree is wrong: ${problems.join('; ')}. Nothing was published.`);
   say(`Checking the install tree (version ${version}) with the SDK's package checker...`);
   runChecker(tree);
@@ -321,10 +350,11 @@ export const main = async (argv) => {
   say(`Verified: dev build ${number}, version ${version}.`);
 
   say('');
-  say('To install it in OpenChamber:');
-  say(`  Settings, Extensions, Add from Git, then paste ${REPO_URL}#${BRANCH}`);
-  say(`  (If Design Chamber is already installed, remove it first or choose replace; the Update button follows the branch it was installed from, so it will not switch to ${BRANCH}.)`);
-  say(`  To go back to the release, add ${REPO_URL}#release the same way.`);
+  say('To install it in OpenChamber, click or paste this link (the desktop app asks before it fetches anything):');
+  say(`  ${installLink()}`);
+  say(`Or: Settings, Extensions, Add from Git, then paste ${REPO_URL}#${BRANCH}`);
+  say(`If Design Chamber is already installed, remove it first or choose replace. Version ${version} sorts above the current release, so the Update button on a ${BRANCH} install offers each newer dev build.`);
+  say(`To go back to the release, install ${REPO_URL}#release the same way.`);
 };
 
 const isMain = process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;

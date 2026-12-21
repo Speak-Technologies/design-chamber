@@ -4,23 +4,27 @@ A dev build is a test copy of Design Chamber made from branches that are not mer
 
 ## How to install one
 
-In OpenChamber: Settings, Extensions, Add from Git, then paste:
+Click or paste this link (the desktop app asks before it fetches anything):
+
+`openchamber://extensions/install?url=https%3A%2F%2Fgithub.com%2FSpeak-Technologies%2Fdesign-chamber%23dev-install`
+
+Or in OpenChamber: Settings, Extensions, Add from Git, then paste:
 
 `https://github.com/Speak-Technologies/design-chamber#dev-install`
 
 OpenChamber loads committed files and never builds anything, so the `dev-install` branch holds the finished install tree (`package.json`, `dist`, `rules`, `LICENSE`, `README.md`) plus a `DEV-BUILD.md` that says what the build is made of.
 
-If Design Chamber is already installed (for example the release build), OpenChamber will not add a second copy: remove the old one first, or pick the replace choice if it offers one. The Update button does not switch between branches, because an installed extension only follows the branch it was installed from. A release install follows `release`, so it will never offer a dev build, and a dev install follows `dev-install`.
+If Design Chamber is already installed (for example the release build), OpenChamber will not add a second copy: remove the old one first, or pick the replace choice if it offers one. An installed extension follows the branch it was installed from: a release install follows `release` and never offers a dev build, and a dev install follows `dev-install` and offers each newer dev build through Settings, Extensions, Update.
 
 ## What the version looks like
 
-The version in a dev build is the source branch's version plus `-dev.<N>`, for example `0.10.0-dev.3`. N counts the builds on the branch, so each one is higher than the last and a dev install's Update button offers the next dev build. OpenChamber accepts this form (a semver with a prerelease part). It sorts below the release it is based on, so `0.10.0-dev.3` reads as older than a `0.10.1` release. That only matters for the Update button, never for installing by hand.
+A dev build's version is the next minor of master's version plus `-dev.<N>`: with master at `0.10.1`, the builds are `0.11.0-dev.1`, `0.11.0-dev.2` and so on. N counts the builds on the branch, so each one is higher than the last. OpenChamber accepts a version with a prerelease part. A prerelease sorts below its own release, so `0.10.1-dev.N` would sort below the installed `0.10.1` and the app would never offer it; the next minor sorts above `0.10.1` and below the final `0.11.0`.
 
-Open `DEV-BUILD.md` in the installed folder to see the source branch and commit, any branches merged on top, when it was built and the last 30 commits.
+Open `DEV-BUILD.md` in the installed folder to see the source branch and commit, any branches merged on top, the state of CI when it was built, when it was built and the last 30 commits.
 
 ## Going back to the release
 
-Remove Design Chamber in Settings, Extensions, then Add from Git with:
+A dev build has a higher version than the release, so going back is a fresh install, not an Update: remove Design Chamber in Settings, Extensions, then Add from Git with:
 
 `https://github.com/Speak-Technologies/design-chamber#release`
 
@@ -38,6 +42,6 @@ node scripts/dev-install.mjs --source <git ref> [--merge <ref>]... [--no-push] [
 - `--ci`: run `npm ci` for the build instead of linking this checkout's `node_modules` (the default, which the script says it did).
 - `--note`: a line for `DEV-BUILD.md`, such as what state CI was in.
 
-What it does: fetches origin; builds in a clean temporary worktree, never in a working tree anyone is using; assembles the install tree from the same list the release uses (`scripts/install-tree.mjs`); sets the version in the tree only, never in a source branch; runs the SDK's package checker and refuses to publish if it fails; adds one new commit on top of `origin/dev-install` and pushes it; clones the branch fresh and checks it again; removes the temporary worktrees it made.
+What it does: fetches origin; builds in a clean temporary worktree, never in a working tree anyone is using; assembles the install tree from the same list the release uses (`scripts/install-tree.mjs`); sets the version in the tree only, never in a source branch; counts the commands, blocks and actions in the manifest against the host's limits (8, 4 and 8) and refuses a tree over one; runs the SDK's package checker and refuses to publish if it fails; adds one new commit on top of `origin/dev-install` and pushes it; clones the branch fresh and checks it again; removes the temporary worktrees it made. It ends by printing the install link above.
 
 The `dev-install` branch has a GitHub rule that blocks force pushes and deleting it, so the script only ever adds commits and never forces anything. If GitHub refuses the push, the script says so and stops. The first build creates the branch with no history, the same way the first release did.

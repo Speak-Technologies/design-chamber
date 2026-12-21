@@ -12,7 +12,10 @@ export interface DevInstallOptions {
   note: string;
 }
 export function parseArgs(argv: readonly string[]): DevInstallOptions;
-export function devVersion(base: string, number: number): string;
+export function devVersion(masterVersion: string, number: number): string;
+export function installLink(repoUrl?: string, branch?: string): string;
+export const MANIFEST_LIMITS: { readonly commands: number; readonly blocks: number; readonly actions: number };
+export function manifestCounts(manifest: unknown): { counts: Record<string, number>; problems: string[] };
 export function conflictMessage(ref: string, files: readonly string[]): string;
 export function git(cwd: string, args: readonly string[], options?: { fail?: boolean }): { ok: boolean; stdout: string; stderr: string };
 export function tmpBase(): string;

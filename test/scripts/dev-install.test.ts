@@ -6,6 +6,9 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { GUEST_ACTIONS_MAX, GUEST_BLOCKS_MAX, GUEST_COMMANDS_MAX } from '@openchamber/sdk';
+import { PACKAGE_VERSION_PATTERN } from '@openchamber/sdk/schemas';
+
 import { INCLUDE } from '../../scripts/install-tree.mjs';
 import {
   buildNotes,
@@ -14,6 +17,9 @@ import {
   DevInstallError,
   devVersion,
   git,
+  installLink,
+  MANIFEST_LIMITS,
+  manifestCounts,
   mergeRefs,
   NOTES_FILE,
   nextBuildNumber,
@@ -68,20 +74,42 @@ test('parseArgs refuses a missing source, a missing value and an unknown option,
   assert.throws(() => parseArgs(['--source', 'a', '--force']), /Unknown option --force/);
 });
 
-test('devVersion is the base version plus -dev.N, and drops an old suffix', () => {
-  assert.equal(devVersion('0.10.0', 1), '0.10.0-dev.1');
-  assert.equal(devVersion('0.10.1', 12), '0.10.1-dev.12');
-  assert.equal(devVersion('0.11.0-dev.4', 5), '0.11.0-dev.5');
+test('devVersion is the next minor of master plus -dev.N, and drops an old suffix', () => {
+  assert.equal(devVersion('0.10.1', 1), '0.11.0-dev.1');
+  assert.equal(devVersion('0.10.0', 12), '0.11.0-dev.12');
+  assert.equal(devVersion('1.9.4-dev.2', 5), '1.10.0-dev.5');
   assert.throws(() => devVersion('latest', 1), DevInstallError);
-  assert.throws(() => devVersion('0.10.0', 0), DevInstallError);
+  assert.throws(() => devVersion('0.10.1', 0), DevInstallError);
 });
 
-test('a dev version is valid semver that sorts below its release and above the dev build before it', () => {
-  // The same pattern OpenChamber's update check uses (guests/updates.js): prerelease allowed.
-  const semver = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
-  assert.match(devVersion('0.10.0', 3), semver);
-  const identifiers = (version: string): number => Number(/-dev\.(\d+)$/.exec(version)?.[1]);
-  assert.ok(identifiers(devVersion('0.10.0', 10)) > identifiers(devVersion('0.10.0', 9)), 'numeric prerelease identifiers compare as numbers');
+test('a dev version is accepted by the SDK, sorts above the installed release and below the next one', () => {
+  assert.match(devVersion('0.10.1', 3), PACKAGE_VERSION_PATTERN);
+  // The comparison OpenChamber's update check makes (guests/updates.js compareSemver): core first, then a prerelease sorts below its release.
+  const core = (version: string): number[] => version.split('-')[0]?.split('.').map(Number) ?? [];
+  const above = (a: string, b: string): boolean => {
+    const [x, y] = [core(a), core(b)];
+    for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return (x[i] ?? 0) > (y[i] ?? 0);
+    return !a.includes('-') && b.includes('-');
+  };
+  assert.ok(above(devVersion('0.10.1', 1), '0.10.1'), 'the installed 0.10.1 sees a dev build as newer');
+  assert.ok(above('0.11.0', devVersion('0.10.1', 9)), 'the 0.11.0 release sorts above every dev build of it');
+  assert.ok(!above(devVersion('0.10.1', 1), '0.11.0'));
+});
+
+test('the install link is the openchamber:// install URL with the branch encoded', () => {
+  assert.equal(installLink(), 'openchamber://extensions/install?url=https%3A%2F%2Fgithub.com%2FSpeak-Technologies%2Fdesign-chamber%23dev-install');
+});
+
+test('the manifest limits equal the SDK\'s, and a list over its limit is refused with a plain reason', () => {
+  assert.deepEqual(MANIFEST_LIMITS, { commands: GUEST_COMMANDS_MAX, blocks: GUEST_BLOCKS_MAX, actions: GUEST_ACTIONS_MAX });
+  const list = (count: number): object[] => Array.from({ length: count }, () => ({}));
+  const ok = manifestCounts({ openchamber: { contributes: { commands: list(5), blocks: list(3), actions: list(2) } } });
+  assert.deepEqual(ok, { counts: { commands: 5, blocks: 3, actions: 2 }, problems: [] });
+  assert.deepEqual(manifestCounts({}).counts, { commands: 0, blocks: 0, actions: 0 });
+  const over = manifestCounts({ openchamber: { contributes: { commands: list(9), blocks: list(5), actions: list(8) } } });
+  assert.equal(over.problems.length, 2);
+  assert.match(over.problems.join(';'), /9 commands but OpenChamber accepts at most 8/);
+  assert.match(over.problems.join(';'), /5 blocks but OpenChamber accepts at most 4/);
 });
 
 test('the install tree list is one list: release.yml copies it, pack.mjs and dev-install.mjs import it', () => {
