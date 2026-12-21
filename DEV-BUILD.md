@@ -1,12 +1,12 @@
-# Dev build 2 (version 0.11.0-dev.2)
+# Dev build 3 (version 0.11.0-dev.3)
 
 This is a test build of Design Chamber, made from branches that are not merged yet. It is for testing only and is not a release.
 
-- Source: origin/feat/p4-4-data at 404d839dc9c76742448365e20f152570eb414bf2
+- Source: dev-merge-p4-4-mobile at f14b35e6c1455e30d6171090d82472e3ff8da661
 - Merged on top: nothing
-- Built: 2026-12-21T09:55:21.569Z
+- Built: 2026-12-21T10:06:08.815Z
 - Node: v26.13.0
-- CI when it was built: PR 63 CI had failed on Ubuntu, Windows and Fedora (run 50766575938) when this was built; this is a test build and the failure was not investigated here
+- CI when it was built: PR 63 (feat/p4-4-data) CI was running again at build time; PR 64 (fix/mobile-designs-load) CI was green on Ubuntu, Windows and Fedora. Source is a local merge of the two: its docs conflicts took PR 63's side and board-set.ts kept both imports (documentation is not in the install tree). A test build only
 
 ## Go back to the release
 
@@ -18,6 +18,7 @@ The release is a lower version number than this build (a dev build counts as the
 The newest 30 commits (`git log --oneline -30`):
 
 ```
+f14b35e6 Merge origin/fix/mobile-designs-load into feat/p4-4-data (dev build only: docs conflicts take p4-4's side, board-set.ts imports keep both)
 404d839d ci: Fedora installs nodejs-full-i18n (its nodejs has English locale data only); the label layout test allows twice its 50 ms budget on a CI runner, still failing the old quadratic cut, and names every layout over budget
 35cac786 fix(p4d): a staged upload refuses a taken name before the open and checks the name is its own file after it: Windows has no O_NOFOLLOW, and its O_EXCL follows a dangling link to make the file it points at
 9defb81e fix(p4d): view.json is read when the settings folder is reached through a link (Fedora Silverblue's /home, Windows' 8.3 TEMP); the file itself being a link is still refused. Before, the window's locale was dropped there and slash dates ignored it
@@ -47,5 +48,4 @@ b2224c44 fix(p4d): browser round 5 scene: a kept category or legend label stands
 e7d367bb test(p4d-ui): browser pass round 3: a wide table scrolls exactly as far as it is drawn at rail 320 and phone 390 (a long customer name in the harness, which reproduced it); forced colours paint every word in a drawing with the system's text colour; a broken page's Sources offers no writes and the chat; the first rows show the file's text; combos (7 and 25 customers) keep distinct labels at a true step and donuts (3, 8, 12 slices) name every legend entry with Other last, in the scenario and the parity run. Docs: combo thinning, distinct cuts, the donut legend
 a91cdeeb fix(p4d): cut category labels are told apart: a combo's labels, a bar chart's rows and bars cut to their slot never draw a cut that could stand for another drawn name ('Custom…' for every 'Customer N'); those are cut from the middle ('Cus…r 12'), in the same room and keeping 6 characters, keeping more of the end when that still can't tell them apart; one pure helper (fitDistinct) for the window and the check; the step N is unchanged; full names stay in the marks
 364b51ec fix(p4d): browser pass round 3 scene: a combo keeps every Nth label by the room a cut label needs (the smallest step at which each kept name, cut to N slots less the gap, keeps 6 characters; one long name no longer sets it; the sentence says the true step; none dropped at the ends); a donut legend names every entry (up to 8 and Other, Other last), beside the ring or in columns under it, and the card grows for it through donutShape, which the plan and the drawing share; the ring never goes under 120 px for it
-1370f6a6 feat(p4d): a CSV dataset's rows carry the file's own text beside the values (DataRowsResponse.text, cell for cell, the first 20 rows, cleaned, at most 200 characters; null past them), so the first rows show 10.00 and 20/12/2026 as written; JSON files and a trace's rows carry none; counted in the table cache
 ```
