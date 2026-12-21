@@ -124,15 +124,16 @@ row in full when the window has room for it, above or below the button; with les
   can’t be opened." Ask the agent to fix still sends the exact problem to the agent.
 - **Not saved: <reason>.** Your changes stay on the board; **Try again**.
 - **The agent removed the sticky note you were editing.** (or the text, shape, section, connector, mind map or
-  topic) "What you typed is kept: “the first words you typed”" with **Put it back** and **Discard what I typed**
-  (a screen reader hears which item each button is for). Put it back returns the item as
+  topic) "What you typed is kept: “the first words you typed”" with **Put back** and **Discard**, the same two words as
+  in a row of the folded notice (a screen reader hears which item each button is for: "Discard what you typed in
+  sticky note “Pair on billing”"). Put back returns the item as
   it was, in its old place, with the words you typed, as one undo step. It never writes over what the agent did since:
   if the agent deleted the item's page, the item goes on the page on show ("Its page is gone, so the sticky note is
   back on Risks."); if the agent added an item with the same id again, yours comes back as a copy and the agent's is
   left alone ("The agent has added its own sticky note in its place, so yours is back as a copy."). A topic goes back
   under its old parent at its old place, or on the map's main topic when the parent is gone too. A topic that had
   topics under it comes back alone: the ones under it stay as the agent left them. If the agent removed the topic and
-  then the whole map, Put it back returns the map with the topic and your words in it.
+  then the whole map, Put back returns the map with the topic and your words in it.
   - **Two or more waiting fold into one notice**: "The agent removed 3 items you were editing. What you typed in each
     is kept." with **Put all back**, **Discard all** and a list (open on the page, behind Show 3 items on the rail and
     the phone) with a row per item, named with the first words typed ("Sticky note “Pair on billing”"), each with its
@@ -141,7 +142,7 @@ row in full when the window has room for it, above or below the button; with les
   - After any of these buttons the keyboard is back on the board, so Ctrl+Z and the arrows work at once.
   - **The notice holds your words, so it never leaves on its own.** It has no ×, it is not timed, and no other
     sentence pushes it out (only the newest two passing sentences show; these notices are counted apart). It goes when
-    the item is back or when you press Discard what I typed, which lets the words go.
+    the item is back or when you press Discard, which lets the words go.
   - **When it can't land**, the notice and the button stay and one sentence says why; pressing again replaces that
     sentence, it never stacks. On a full board: "This board is full (it holds up to 3,000 items and topics), so the
     sticky note can’t be put back yet. Delete something, then try again. The notice stays." Otherwise: "The sticky note
@@ -153,7 +154,8 @@ row in full when the window has room for it, above or below the button; with les
     typed can’t be put back yet, and leaving the board loses it. Make room and put it back, or leave again to go
     without it." Words removed after that hold the next leave once more. The waiting words live only in the open
     view: they are not in the draft, so closing the app or a reload of the view loses them.
-- Also: the agent’s change was undone (**Undo**), and a clash with your other Design Chamber view.
+- Also: after Undo on an agent's change, "The agent’s changes to N items are undone." with **Redo**, which brings
+  the agent's version back; and a clash with your other Design Chamber view.
 
 At most three notices show on the page and two on the rail and the phone, so the band keeps to about a third of the
 board; the rest are counted. Waiting words, a failed save and a file that can't be read always stay in view, and the

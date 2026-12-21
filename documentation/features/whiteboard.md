@@ -130,12 +130,13 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   The user's own saves never raise a notice.
 - **Lists every clash.** Where the user and the agent changed the same text or style, the agent's
   version shows and the item is listed with **Use mine**. Where the agent removed something the
-  user was editing, **Put it back** re-adds the user's version. Positions and sizes are the
+  user was editing, **Put back** re-adds the user's version. Positions and sizes are the
   user's: theirs win with no notice. If a change still does not fit the board as it is now,
   **Use mine** says "That change still doesn't fit the board as it is now, so it stays listed." and
   the item stays in the list.
 - **Undo and redo** are the user's own steps only. Undo in the agent's notice is separate: it
-  takes the agent's changes back item by item and keeps everything the user did since.
+  takes the agent's changes back item by item and keeps everything the user did since. The notice then says "The
+  agent’s changes to N items are undone." with **Redo**, which brings the agent's version back.
 - **Copy, cut, paste and duplicate** of items, with the text of what was copied for other apps.
 
 ## Rules it enforces
@@ -172,7 +173,7 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   with what each thing they touch was in the file, and merged into the file when the board opens
   again, by the same rules as on an open board. If nothing else changed, a line says they were put
   back and are being saved. If the agent changed or removed the same things while the board was
-  closed, they are listed with **Use mine** and **Put it back**, and the line says some changes
+  closed, they are listed with **Use mine** and **Put back**, and the line says some changes
   couldn't be put back. The undo history starts empty after a reload.
 - **Each view keeps its own draft.** The rail and the page store their unsaved changes separately,
   so one saving never clears the other's. A view that opens takes in every draft of the board it
@@ -240,14 +241,14 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   (WB "Rail": full editing, not a view only). The rail and the phone get the compact tool bar for their width, with
   the rest under More tools. A board the type only lets you look at shows Select and Hand and Open full screen.
 - **The item being typed in is never lost.** If the agent removes an item while the user types in it, the field
-  closes and a notice names the item ("The agent removed the sticky note you were editing."). **Put it back** adds the
+  closes and a notice names the item ("The agent removed the sticky note you were editing."). **Put back** adds the
   item back as it was, in its old place, with the typed words, as one undo step. It never writes over the agent: a
   deleted page puts it on the page on show, an id the agent has used again gives it a new one (a copy; a mind map's
   topics get new ids too), and an add that changes nothing keeps the notice and the words. The same holds for a mind
   map topic the agent removes while it is typed in (the map stays): on close its words wait in the same notice, and
-  Put it back adds the topic under its old parent, or on the main topic when the parent is gone.
-- **A notice that holds typed words leaves only two ways:** the item goes back, or the user presses Discard what I
-  typed. It has no ×, no timer, and passing sentences never push it out. A Put it back that fails says why once (a
+  Put back adds the topic under its old parent, or on the main topic when the parent is gone.
+- **A notice that holds typed words leaves only two ways:** the item goes back, or the user presses Discard. It
+  has no ×, no timer, and passing sentences never push it out. A Put back that fails says why once (a
   full board is named) and can be pressed again. At most 20 wait; past that the oldest is put back for the user.
   Leaving the board puts the waiting ones back first; what can't go back holds the leave once with a sentence. The
   waiting words are kept in the open view only, not in the draft.

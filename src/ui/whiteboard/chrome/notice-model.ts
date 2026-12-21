@@ -110,6 +110,11 @@ const waitingName = (label: string, words: string | undefined): string => [label
 
 const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
+// One wording for a waiting item, in a notice of its own and in a row of the folded one: Put back and Discard, each
+// spoken with the item it is for (the visible word first, so voice control finds it).
+const putBackName = (name: string): string => `Put back ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
+const discardName = (name: string): string => `Discard what you typed in ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
+
 /** `pages`: the board's pages now; an agent change on a page that is gone says the page was removed. */
 export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[]): NoticeView => {
   switch (notice.kind) {
@@ -132,8 +137,10 @@ export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[]): No
       return { id: notice.id, tone: notice.clashes.length > 0 ? 'warning' : 'info', text, detail: lines.length > 0 ? lines.join(' ') : null, actions, clashes: notice.clashes.map((c) => clashRow(c, 'agent')), announce: [text, ...lines].join('. ') };
     }
     case 'agent-undone': {
-      const text = `Undid the agent’s changes to ${plural(notice.count, 'item')}`;
-      return { id: notice.id, tone: 'info', text, detail: null, actions: [{ id: 'restore-before-agent', label: 'Undo', describe: 'Bring the agent’s version back' }], clashes: [], announce: text };
+      // A sentence of what is now, and Redo, the opposite of the Undo that led here (never Undo on an undo).
+      const what = plural(notice.count, 'item');
+      const text = `The agent’s changes to ${what} are undone.`;
+      return { id: notice.id, tone: 'info', text, detail: null, actions: [{ id: 'restore-before-agent', label: 'Redo', describe: `Redo the agent’s changes to ${what}` }], clashes: [], announce: text };
     }
     case 'other-view': {
       const text = otherViewSentence(notice.clashes.length);
@@ -168,8 +175,8 @@ export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[]): No
       const words = quoted(notice.words);
       const name = waitingName(label, notice.words);
       const actions: NoticeAction[] = [
-        { id: 'put-back', label: 'Put it back', describe: `Put it back: ${name}` },
-        { id: 'discard-typed', label: 'Discard what I typed', describe: `Discard what I typed: ${name}` },
+        { id: 'put-back', label: 'Put back', describe: putBackName(name) },
+        { id: 'discard-typed', label: 'Discard', describe: discardName(name) },
       ];
       return { id: notice.id, tone: 'warning', text, detail: words === '' ? 'What you typed is kept.' : `What you typed is kept: ${words}`, actions, clashes: [], announce: text };
     }
@@ -181,7 +188,7 @@ export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[]): No
       ];
       const rows: ClashRow[] = notice.entries.map((entry) => {
         const name = capitalised(waitingName(shortText(entry.label, NAME_MAX) || 'item', entry.words));
-        return { id: entry.id, label: name, what: '', action: { id: 'put-back', label: 'Put back', describe: `Put back: ${name}` }, extra: { id: 'discard-typed', label: 'Discard', describe: `Discard what I typed: ${name}` } };
+        return { id: entry.id, label: name, what: '', action: { id: 'put-back', label: 'Put back', describe: putBackName(name) }, extra: { id: 'discard-typed', label: 'Discard', describe: discardName(name) } };
       });
       return { id: notice.id, tone: 'warning', text, detail: 'What you typed in each is kept.', actions, clashes: rows, announce: text };
     }

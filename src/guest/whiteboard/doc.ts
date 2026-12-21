@@ -1057,7 +1057,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       return entry === null ? null : { label: entry.label, ops: entry.forward };
     },
     useMine: (noticeId, itemId) => useClashes(noticeId, (clash) => itemId === null || clash.id === itemId, 'Use mine'),
-    putBack: (noticeId) => useClashes(noticeId, (clash) => clash.kind === 'removed' || clash.kind === 'page-removed', 'Put it back'),
+    putBack: (noticeId) => useClashes(noticeId, (clash) => clash.kind === 'removed' || clash.kind === 'page-removed', 'Put back'),
     undoAgentChange: (noticeId, itemIds) => {
       const record = records.find((entry): entry is AgentRecord => entry.kind === 'agent' && entry.id === noticeId);
       if (record === undefined) return { ok: true, changed: false };

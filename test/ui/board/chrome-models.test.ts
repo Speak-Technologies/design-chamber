@@ -242,8 +242,11 @@ test('a failed save keeps the edit and says so; the other notices have their sen
   assert.match(failed.detail ?? '', /still on the board/);
   assert.deepEqual(failed.actions.map((a) => a.label), ['Try again']);
   assert.equal(noticeView({ kind: 'removed-editing', id: 'r', label: 'sticky' }).text, 'The agent removed the sticky you were editing.');
-  assert.deepEqual(noticeView({ kind: 'removed-editing', id: 'r', label: 'sticky' }).actions.map((a) => a.label), ['Put it back', 'Discard what I typed']);
-  assert.deepEqual(noticeView({ kind: 'agent-undone', id: 'u', count: 3 }).actions.map((a) => a.label), ['Undo']);
+  assert.deepEqual(noticeView({ kind: 'removed-editing', id: 'r', label: 'sticky' }).actions.map((a) => a.label), ['Put back', 'Discard']);
+  // After Undo: what is now, and Redo (never an Undo button on an undo).
+  const undone = noticeView({ kind: 'agent-undone', id: 'u', count: 3 });
+  assert.equal(undone.text, 'The agent’s changes to 3 items are undone.');
+  assert.deepEqual(undone.actions.map((a) => [a.label, a.describe]), [['Redo', 'Redo the agent’s changes to 3 items']]);
   assert.equal(saveText({ kind: 'saving' }), 'Saving…');
   assert.equal(saveText({ kind: 'waiting' }), 'Saving… waiting for the agent to finish');
   assert.equal(saveText({ kind: 'failed', reason: 'x' }), 'Not saved');
@@ -261,11 +264,11 @@ test('a waiting notice names what was typed, and its buttons say which item they
   const view = noticeView({ kind: 'removed-editing', id: 'r', label: 'sticky note', words: 'Pricing tiers for the\nlaunch' });
   assert.equal(view.text, 'The agent removed the sticky note you were editing.');
   assert.equal(view.detail, 'What you typed is kept: “Pricing tiers for the launch”');
-  assert.deepEqual(view.actions.map((a) => a.describe), ['Put it back: sticky note “Pricing tiers for the launch”', 'Discard what I typed: sticky note “Pricing tiers for the launch”']);
+  assert.deepEqual(view.actions.map((a) => a.describe), ['Put back sticky note “Pricing tiers for the launch”', 'Discard what you typed in sticky note “Pricing tiers for the launch”']);
   // Each spoken name holds the words on the button (label in name).
   for (const action of view.actions) assert.ok(action.describe?.startsWith(action.label));
   assert.equal(noticeView({ kind: 'removed-editing', id: 'r', label: 'sticky note' }).detail, 'What you typed is kept.');
-  assert.equal(noticeView({ kind: 'removed-editing', id: 'r', label: 'sticky note', words: '  ' }).actions[0]?.describe, 'Put it back: sticky note');
+  assert.equal(noticeView({ kind: 'removed-editing', id: 'r', label: 'sticky note', words: '  ' }).actions[0]?.describe, 'Put back sticky note');
 });
 
 const removed = (n: number): ChromeNotice[] => Array.from({ length: n }, (_, i) => ({ kind: 'removed-editing', id: `r${i}`, label: 'sticky note', words: `W${i}` }));
@@ -283,8 +286,11 @@ test('two or more waiting notices fold into one, with Put all back, Discard all 
   for (const action of view.actions) assert.ok(action.describe?.startsWith(action.label));
   assert.deepEqual(view.clashes.map((row) => [row.id, row.label]), [['r0', 'Sticky note “W0”'], ['r1', 'Sticky note “W1”']]);
   assert.deepEqual(view.clashes.map((row) => [row.action.label, row.extra?.label]), [['Put back', 'Discard'], ['Put back', 'Discard']]);
-  assert.equal(view.clashes[0]?.action.describe, 'Put back: Sticky note “W0”');
-  assert.equal(view.clashes[0]?.extra?.describe, 'Discard what I typed: Sticky note “W0”');
+  assert.equal(view.clashes[0]?.action.describe, 'Put back sticky note “W0”');
+  assert.equal(view.clashes[0]?.extra?.describe, 'Discard what you typed in sticky note “W0”');
+  // The same words alone and folded: a lone notice's buttons are a row's.
+  const alone = noticeView(removed(1)[0] as ChromeNotice);
+  assert.deepEqual(alone.actions.map((a) => [a.label, a.describe]), [['Put back', 'Put back sticky note “W0”'], ['Discard', 'Discard what you typed in sticky note “W0”']]);
   // One alone is not folded.
   assert.equal(visibleNotices(removed(1)).shown[0]?.kind, 'removed-editing');
 });

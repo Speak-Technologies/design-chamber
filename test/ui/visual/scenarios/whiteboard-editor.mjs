@@ -403,7 +403,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await checkSoon(() => p.guest('return [...doc.querySelectorAll(".dc-wb-notice")].some((n) => n.textContent.includes("The agent removed the sticky note you were editing."))'), `${tag}: the notice names the sticky note in a sentence`);
       check(!(await p.guest(`return ${ED}.tools.editor.isOpen()`)), `${tag}: the field closed with its item`);
       await p.shot(`${tag}-01-notice`);
-      const put = await p.guest('const b = [...doc.querySelectorAll(".dc-wb-notice button")].find((n) => n.textContent.trim() === "Put it back"); if (b) b.click(); return !!b');
+      const put = await p.guest('const b = [...doc.querySelectorAll(".dc-wb-notice button")].find((n) => n.textContent.trim() === "Put back"); if (b) b.click(); return !!b');
       check(put, `${tag}: the notice offers Put it back`);
       await checkSoon(() => p.guest(`return JSON.stringify(${ED}.view.item('st_docs')?.text ?? null).includes('Typed while the agent worked')`), `${tag}: Put it back returns the sticky with the typed words`);
       check(await p.guest('return ![...doc.querySelectorAll(".dc-wb-notice")].some((n) => n.textContent.includes("you were editing"))'), `${tag}: the notice goes once it is back`);
@@ -427,7 +427,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await p.host(`${ITEM}.agentWrite(${JSON.stringify(slug)}, ${JSON.stringify(JSON.stringify(next, null, 2))}); true`);
         await checkSoon(() => p.guest('return [...doc.querySelectorAll(".dc-wb-notice")].some((n) => n.textContent.includes("you were editing"))'), `${tag}: ${what}: the notice says the sticky was removed`);
       };
-      const putBackButton = 'const n = [...doc.querySelectorAll(".dc-wb-notice")].find((x) => x.textContent.includes("you were editing")); const b = n ? [...n.querySelectorAll("button")].find((x) => x.textContent.trim() === "Put it back") : null; if (b) b.click(); return !!b';
+      const putBackButton = 'const n = [...doc.querySelectorAll(".dc-wb-notice")].find((x) => x.textContent.includes("you were editing")); const b = n ? [...n.querySelectorAll("button")].find((x) => x.textContent.trim() === "Put back") : null; if (b) b.click(); return !!b';
       const noticeSays = (text) => p.guest(`return [...doc.querySelectorAll(".dc-wb-notice")].some((n) => n.textContent.includes(${JSON.stringify(text)}))`);
       const itemWith = (words) => p.guest(`return (${ED}.view.page()?.items ?? []).filter((i) => JSON.stringify(i.text ?? null).includes(${JSON.stringify(words)})).map((i) => i.id)`);
 
@@ -523,7 +523,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(groupButtons.includes('Put all back') && groupButtons.includes('Discard all'), `${tag}: kept: Put all back and Discard all (${groupButtons.join(', ')})`);
       const rows = await q.guest('return [...doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing-all\\"] .dc-wb-clash")].map((r) => [r.querySelector(".dc-wb-clash-label").textContent, [...r.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))])');
       check(rows.length === 3 && rows.every(([label]) => /^Sticky note “WORDS_[ABC]”$/.test(label)), `${tag}: kept: each row names the item and the words typed (${rows.map(([l]) => l).join(' | ')})`);
-      check(rows.every(([label, names]) => names.length === 2 && names.every((name) => name.endsWith(label))), `${tag}: kept: each row's buttons say which item they act on`);
+      check(rows.every(([label, names]) => names.length === 2 && names.every((name) => name.toLowerCase().endsWith(label.toLowerCase()))), `${tag}: kept: each row's buttons say which item they act on`);
       await q.shot(`${tag}-05-three-notices`);
       // One row's own Put back.
       check(await q.guest('const r = [...doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing-all\\"] .dc-wb-clash")].find((x) => x.textContent.includes("WORDS_A")); const b = r?.querySelector("button"); if (b) { b.focus(); b.click(); } return !!b'), `${tag}: kept: a row has its own Put back`);
@@ -542,9 +542,9 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         pg.items = pg.items.filter((i) => i.id !== 'sh_demo');
       });
       await checkSoon(async () => (await removedCount()) === 1 && (await removedNotices()) === 1, `${tag}: discard: one notice`);
-      check(await q.guest('const b = [...doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing\\"] button")].find((x) => x.textContent.trim() === "Put it back"); return b?.getAttribute("aria-label") ?? ""') === 'Put it back: shape “WORDS_GONE1”', `${tag}: discard: the button says which item`);
+      check(await q.guest('const b = [...doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing\\"] button")].find((x) => x.textContent.trim() === "Put back"); return b?.getAttribute("aria-label") ?? ""') === 'Put back shape “WORDS_GONE1”', `${tag}: discard: the button says which item`);
       check(await q.guest('return doc.querySelector(".dc-wb-notice[data-kind=\\"removed-editing\\"] .dc-wb-notice-detail")?.textContent ?? ""') === 'What you typed is kept: “WORDS_GONE1”', `${tag}: discard: the notice shows the words typed`);
-      check(await press('Discard what I typed'), `${tag}: discard: Discard what I typed`);
+      check(await press('Discard'), `${tag}: discard: Discard`);
       check((await removedCount()) === 0 && !(await boardHas('WORDS_GONE1')), `${tag}: discard: the words go`);
       check(await focusOnBoard(), `${tag}: discard: the keyboard is back on the board (KI-97)`);
       for (const [id, words] of [['sh_next', 'WORDS_GONE2'], ['tx_title', 'WORDS_GONE3']]) {
@@ -577,7 +577,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await closeOthers();
       await checkSoon(() => q.guest('return [...doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing\\"]")].some((n) => n.textContent.includes("The agent removed the topic you were editing."))'), `${tag}: topic: the notice names the topic and keeps the words`);
       await q.shot(`${tag}-06-topic-notice`);
-      check(await press('Put it back'), `${tag}: topic: Put it back is offered`);
+      check(await press('Put back'), `${tag}: topic: Put it back is offered`);
       await checkSoon(() => q.guest(`const m = ${ED}.view.item('map_launch'); return (m?.root?.children ?? []).some((c) => JSON.stringify(c.text ?? null).includes('TOPIC_WORDS'))`), `${tag}: topic: the topic is back on the map with the typed words`);
       check((await removedCount()) === 0, `${tag}: topic: the notice goes once it is back`);
       await q.key('z', { code: 'KeyZ', ctrl: true, focus: '.dc-wb-surface' });
@@ -598,7 +598,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       });
       await checkSoon(async () => (await removedCount()) === 1 && !(await q.guest(`return ${ED}.tools.editor.isOpen()`)), `${tag}: map: then the map, and its notice waits`);
       await closeOthers();
-      check(await press('Put it back'), `${tag}: map: Put it back is offered`);
+      check(await press('Put back'), `${tag}: map: Put it back is offered`);
       await checkSoon(() => q.guest(`const m = ${ED}.view.item('map_launch'); return !!m && JSON.stringify(m.root).includes('MAP_WORDS')`), `${tag}: map: the map is back with the words typed in its removed topic`);
       await q.click('.dc-wb-tab', { text: 'Ideas' });
       await checkSoon(() => q.guest(`return ${ED}.view.page()?.id === 'p_ideas'`), `${tag}: back on Ideas`);
@@ -617,7 +617,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await checkSoon(async () => (await removedCount()) === 1, `${tag}: full: the notice is up`, 20000);
       await closeOthers();
       for (let n = 1; n <= 3; n += 1) {
-        check(await press('Put it back'), `${tag}: full: press ${n} finds the button`);
+        check(await press('Put back'), `${tag}: full: press ${n} finds the button`);
         const said = await sentences();
         check((await removedCount()) === 1 && said.length === 1 && /^This board is full \(it holds up to 3,000 items and topics\), so the sticky note can’t be put back yet\./.test(said[0]), `${tag}: full: press ${n} keeps the notice and says once that the board is full (${said.length} sentence${said.length === 1 ? '' : 's'})`);
       }

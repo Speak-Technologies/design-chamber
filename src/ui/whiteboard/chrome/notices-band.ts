@@ -19,7 +19,7 @@ export type NoticesBandHandle = {
 const TONE_ICON: Record<NoticeView['tone'], IconName> = { info: 'info', warning: 'alert', error: 'alert' };
 
 /** A notice the user can wave away. The ones that describe a state of the board stay until it is fixed. */
-// A removed-editing notice holds words the user typed: it has no ×, only Put it back and Discard what I typed.
+// A removed-editing notice holds words the user typed: it has no ×, only Put back and Discard.
 const dismissible = (notice: BandNotice): boolean =>
   notice.kind !== 'broken-file' && notice.kind !== 'newer-schema' && notice.kind !== 'save-failed' && notice.kind !== 'removed-editing' && notice.kind !== 'removed-editing-all';
 

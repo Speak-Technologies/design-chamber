@@ -144,7 +144,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, root }) =>
         await p.click('.dc-wb-notice-btn[data-action="show"]');
         await checkSoon(async () => same(await p.guest('return win.__wbc.view.selection()'), ['st_2', 'st_3']), `${t}: Show selects what the agent changed`);
         await p.click('.dc-wb-notice-btn[data-action="undo"]');
-        await checkSoon(() => p.guest('return doc.querySelector(".dc-wb-notice .dc-wb-notice-text")?.textContent.startsWith("Undid the agent")'), `${t}: Undo reverts and offers Undo again`);
+        await checkSoon(() => p.guest('const n = doc.querySelector(".dc-wb-notice"); return n?.querySelector(".dc-wb-notice-text")?.textContent.match(/^The agent\u2019s changes to \\d+ items? are undone\\.$/) && [...n.querySelectorAll(".dc-wb-notice-btn")].map((b) => b.textContent.trim()).join() === "Redo"'), `${t}: Undo reverts and offers Redo, not Undo again`);
         check(same(await boardBox(p), before), `${t}: the board stayed where it was through every notice`);
 
         // A broken file, then a failed save, together.

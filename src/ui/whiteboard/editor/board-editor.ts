@@ -225,7 +225,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     const board = doc.state().board;
     const plan = entry.kind === 'topic' ? putBackTopicPlan(board, entry.was) : putBackPlan(board, pageId, entry, entry.kept);
     if (!plan.ok) return { ok: false, message: plan.message };
-    const outcome = doc.apply(plan.ops, 'Put it back');
+    const outcome = doc.apply(plan.ops, 'Put back');
     if (!outcome.ok) return { ok: false, message: outcome.message };
     // An op that cannot land is skipped, and the change is ok with nothing changed: that is a failure too.
     if (!outcome.changed) return { ok: false, message: putBackFailedSentence(label) };

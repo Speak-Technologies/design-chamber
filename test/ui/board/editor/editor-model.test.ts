@@ -439,8 +439,8 @@ test('the removed notices have a hard cap: one more names the oldest, which stay
   assert.equal(putBackDroppedSentence('sticky note'), 'Too many removed items were waiting and the oldest sticky note couldn’t be put back, so what you typed in it is gone.');
 });
 
-test('the removed notice offers Put it back and Discard what I typed, by name', () => {
-  assert.deepEqual(noticeView(removedNotice('n')).actions.map((a) => [a.id, a.label]), [['put-back', 'Put it back'], ['discard-typed', 'Discard what I typed']]);
+test('the removed notice offers Put back and Discard, by name', () => {
+  assert.deepEqual(noticeView(removedNotice('n')).actions.map((a) => [a.id, a.label]), [['put-back', 'Put back'], ['discard-typed', 'Discard']]);
 });
 
 // ---------------------------------------------------------------- a topic removed while it was typed in
