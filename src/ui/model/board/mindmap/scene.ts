@@ -36,6 +36,10 @@ export const topicPaint = (topic: TopicGeo, look: SceneLook): TopicPaint => {
   const line = look.paint(colour, 'line');
   const box = topic.box;
   if (topic.depth <= 1) {
+    const radius = topic.shape === 'pill' ? box.h / 2 : 10;
+    // Forced colours (the look has an edge): the board's colour inside, the text colour for the edge and words, as a
+    // sticky is drawn. The ink fill would take the text colour and so would its words.
+    if (look.edge !== undefined) return { fill: look.background, stroke: { paint: look.edge, width: 2 }, ink: look.paint(undefined, 'text'), line, underline: false, radius };
     const fill = look.paint(undefined, 'text');
     return { fill, stroke: null, ink: look.inkOn(fill), line, underline: false, radius: topic.shape === 'pill' ? box.h / 2 : 10 };
   }

@@ -1282,14 +1282,15 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
       await sleep(600);
       // Pixels of the drawn board around the sticky, against the system colours as the browser resolves them.
-      const sample = () =>
-        p.guest(`
+      // `frame`: a world box (default: the sticky st_ship), as code that reads it in the page.
+      const sampleOf = (pg, frame = `${ED}.view.itemFrame("st_ship")`) =>
+        pg.guest(`
           const probe = doc.createElement("span"); probe.style.forcedColorAdjust = "none"; doc.body.append(probe);
           const rgb = (k) => { probe.style.color = k; return getComputedStyle(probe).color.match(/\\d+/g).slice(0, 3).map(Number); };
           const sys = { canvas: rgb("Canvas"), text: rgb("CanvasText") };
           probe.remove();
           const c = doc.querySelector(".dc-wb-canvas-base"); const cr = c.getBoundingClientRect(); const k = c.width / cr.width;
-          const v = ${ED}.view; const f = v.itemFrame("st_ship"); const er = v.element.getBoundingClientRect();
+          const v = ${ED}.view; const f = ${frame}; const er = v.element.getBoundingClientRect();
           const a = v.toScreen({ x: f.x, y: f.y }); const b = v.toScreen({ x: f.x + f.w, y: f.y + f.h });
           const x0 = Math.round((er.left + a.x - cr.left) * k), y0 = Math.round((er.top + a.y - cr.top) * k), x1 = Math.round((er.left + b.x - cr.left) * k), y1 = Math.round((er.top + b.y - cr.top) * k);
           const data = c.getContext("2d").getImageData(x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4).data;
@@ -1298,10 +1299,10 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
           for (let i = 0; i < data.length; i += 4) { const px = [data[i], data[i + 1], data[i + 2]]; if (near(px, sys.canvas)) canvas += 1; else if (near(px, sys.text)) text += 1; else other += 1; }
           return { sys, canvas, text, other, total: data.length / 4 };`);
       await checkSoon(async () => {
-        const s = await sample();
+        const s = await sampleOf(p);
         return s.canvas / s.total > 0.5 && s.text > 50 && s.other / s.total < 0.2;
       }, `${tag}: the sticky is drawn in the board's colour with its edge and words in the text colour`);
-      const s = await sample();
+      const s = await sampleOf(p);
       console.log(`  forced pixels: ${JSON.stringify(s)}`);
       await p.guest(`${ED}.view.setSelection(["st_ship"]); return true`);
       await sleep(300);
@@ -1312,6 +1313,31 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       const ink = await p.guest('const probe = doc.createElement("span"); probe.style.forcedColorAdjust = "none"; probe.style.color = "CanvasText"; doc.body.append(probe); const t = getComputedStyle(probe).color; probe.remove(); return { field: getComputedStyle(doc.querySelector(".dc-wb-editor")).color, text: t }');
       check(ink.field === ink.text, `${tag}: the field's words are the text colour (${JSON.stringify(ink)})`);
       await p.shot(`${tag}-02-typing`);
+      await p.guest(`${ED}.tools.editor.close(); return true`);
+      // A mind map's central topic: the board's colour with its words in the text colour, not a solid block.
+      const rootBox = `(() => { const m = ${ED}.view.item("map_launch"); return { x: m.x + 4, y: m.y + 4, w: 135, h: 34 }; })()`;
+      for (const [surface, width, height, name] of [['page', 1400, 900, 'page-1400'], ['panel', 320, 800, 'rail-320']]) {
+        const q = surface === 'page' ? p : await open(surface, width, height, theme, `${name}-${theme}-wb-editor-forced-map`);
+        if (q !== p) {
+          await openBoard(q, 'sprint-retro');
+          await q.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+        }
+        await q.click('.dc-wb-tab', { text: 'Risks' });
+        await checkSoon(() => q.guest(`return ${ED}.view.page()?.id === 'p_risks'`), `${name}-${theme}: forced: the Risks page`);
+        await q.guest(`${ED}.view.setSelection(["map_launch"]); ${ED}.view.fit("selection"); ${ED}.view.setSelection([]); return true`);
+        await sleep(600);
+        const root = () => sampleOf(q, rootBox);
+        await checkSoon(async () => {
+          const r = await root();
+          // Not a block of the text colour: mostly the board's colour, with the words (small at rail zoom) on it.
+          return r.canvas / r.total > 0.5 && r.text / r.total < 0.4 && r.text + r.other > 50;
+        }, `${name}-${theme}: forced: the central topic is the board's colour with words in the text colour`);
+        console.log(`  root pixels (${name}): ${JSON.stringify(await root())}`);
+        await q.guest(`${ED}.view.setSelection(["map_launch"]); ${ED}.tools.mindmap.setFocus({ map: "map_launch", topic: ${ED}.view.item("map_launch").root.id }); return true`);
+        await sleep(300);
+        await q.shot(`${name}-${theme}-wb-editor-forced-03-map`);
+        if (q !== p) await q.close();
+      }
       await p.close();
     }
     // A theme switch while typing: the field takes the new colours at once, as the board does.

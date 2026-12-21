@@ -10,6 +10,9 @@ import { createBoardScene } from '../../../src/ui/whiteboard/render/board-scene.
 import { forcedLook, type SystemColours } from '../../../src/ui/whiteboard/render/forced-look.ts';
 import type { ItemScene, SceneContext } from '../../../src/ui/whiteboard/render/scene-port.ts';
 import { demoPage } from './fixtures.ts';
+import { launchMap } from './mindmap/fixtures.ts';
+import { mapGeometry } from '../../../src/ui/model/board/mindmap/geometry.ts';
+import { mapScene } from '../../../src/ui/model/board/mindmap/scene.ts';
 
 const SYSTEM: SystemColours = { canvas: 'rgb(255, 255, 255)', text: 'rgb(0, 0, 0)', link: 'rgb(0, 0, 159)', gray: 'rgb(96, 96, 96)' };
 
@@ -56,6 +59,33 @@ describe('forced colours', () => {
       const every = [...built.values()].flatMap(paints);
       assert.deepEqual(every.filter((p) => !Object.values(SYSTEM).some((c) => p.endsWith(c))), []);
     });
+
+  for (const theme of ['light', 'dark'] as const)
+    test(`a mind map's central topic is the board's colour with an edge and words in the text colour (${theme})`, () => {
+      const geo = mapGeometry(launchMap());
+      const root = geo.topics.find((topic) => topic.parent === null);
+      assert.ok(root);
+      const scene = mapScene(geo, forcedLook(lookFor(theme), SYSTEM));
+      const part = scene.parts[geo.topics.indexOf(root)];
+      const rect = part?.prims.find((prim) => prim.kind === 'rect');
+      const text = part?.prims.flatMap((prim) => (prim.kind === 'group-clip' ? prim.prims : [prim])).find((prim) => prim.kind === 'text');
+      // Mutation: the old paint (the text colour as the fill, its ink on it): the words are the fill's colour.
+      assert.ok(rect?.kind === 'rect' && rect.fill === SYSTEM.canvas && rect.stroke?.paint === SYSTEM.text, JSON.stringify(rect));
+      assert.ok(text?.kind === 'text' && text.paint === SYSTEM.text);
+      // Every topic's words differ from what is under them.
+      for (const each of scene.parts) {
+        const fill = each.prims.find((prim) => prim.kind === 'rect' && prim.fill !== undefined);
+        const words = each.prims.flatMap((prim) => (prim.kind === 'group-clip' ? prim.prims : [prim])).find((prim) => prim.kind === 'text');
+        if (fill?.kind === 'rect' && words?.kind === 'text') assert.notEqual(words.paint, fill.fill);
+      }
+    });
+
+  test('without forced colours the central topic keeps its ink fill', () => {
+    const geo = mapGeometry(launchMap());
+    const root = geo.topics.find((topic) => topic.parent === null);
+    const rect = mapScene(geo, lookFor('light')).parts[root === undefined ? 0 : geo.topics.indexOf(root)]?.prims.find((prim) => prim.kind === 'rect');
+    assert.ok(rect?.kind === 'rect' && rect.stroke === undefined);
+  });
 
   test('without forced colours nothing has an edge it did not have', () => {
     const built = build(demoPage(), lookFor('light'));
