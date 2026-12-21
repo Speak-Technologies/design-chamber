@@ -307,8 +307,9 @@ export const mount: FeatureMount = (ctx) => {
     const pick = await pickRow(row);
     if (pick === null || disposed) return;
     lastPick = pick;
-    // On the rail the sheet and a comment card together would hide the wall: the card closes, as with Properties.
+    // The user is working in the list: an empty comment box over the board would only be in the way (the toolbar stays). On the rail the sheet and a card together would hide the wall.
     if (ctx.drawers.isBottomSheet()) wall.closeCard();
+    else wall.closeEmptyCard();
     if (hiddenPick !== null) clearHidden();
     if (tab === 'code') beginCode(pick);
   };
@@ -372,6 +373,8 @@ export const mount: FeatureMount = (ctx) => {
       const response = await store.applyEdit(slug, body);
       if (disposed) return;
       saved(response);
+      // The lock list lives in layout.json: read the design again so the rows (and the next edit's base) have it now.
+      await store.refreshOpenDesign().catch(() => undefined);
     } catch (error) {
       if (disposed) return;
       layersNote = { text: describeError(error).message, tone: 'error' };

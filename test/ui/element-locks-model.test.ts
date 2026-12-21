@@ -23,7 +23,7 @@ describe('locks', () => {
     assert.equal(plan.ok, true);
     if (!plan.ok) return;
     assert.equal(plan.patch.length, 1);
-    const op = plan.patch[0] as { set: string[]; value: { screen: string }[] };
+    const op = plan.patch[0] as unknown as { set: string[]; value: { screen: string }[] };
     assert.deepEqual(op.set, ['locks', 'elements']);
     assert.deepEqual(op.value.map((entry) => entry.screen), ['menu', 'home']);
   });
