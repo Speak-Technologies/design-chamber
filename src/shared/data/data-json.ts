@@ -38,10 +38,11 @@ import {
   DATA_URL_MAX,
 } from '../limits.ts';
 import type { DesignWarning } from '../types.ts';
+import { groupDigits } from './read/bytes.ts';
 import { isJsonPath } from './read/json-table.ts';
 import { jsonShapeWithin, JSON_OBJECT_KEYS_MAX } from './read/json-prescan.ts';
 import { isCivilDate } from './read/values.ts';
-import { DATA_JSON_SCHEMA, DATA_SOURCE_KINDS_SHIPPED, type DataJson, type SourceKind } from './types.ts';
+import { DATA_SOURCE_KINDS_SHIPPED, type DataJson, type SourceKind } from './types.ts';
 
 /** Warnings kept per read; the rest are counted in the last one. */
 export const DATA_WARNINGS_MAX = 50;
@@ -98,27 +99,256 @@ const quoted = (value: unknown): string => {
   return points.length > 40 ? `${points.slice(0, 40).join('')}...` : points.join('');
 };
 
-/** Thrown inside one entry's check: the field and what is wrong with it. Caught per entry. */
+// ---- plain words (QA of the data page: a sentence the user reads never names a JSON path) ----
+//
+// A problem is found at a path inside data.json (`parts[3].compare.label`). The path stays in the warning's `field`
+// for the agent; the sentence the user reads names the thing as the page does: "Part "kpi" was left out: its compare
+// line has no label", "Dataset "orders" was left out: its second column has no name". Every key a check names has a
+// plain noun in these tables, and an unknown one reads "one of its settings", never the key.
+
+/** What is wrong, in plain words. `has` speaks of a named field on its owner ("has no label"); `is` of the thing itself ("can't be read"). */
+export type DataProblem = { readonly is: string; readonly has?: (noun: string) => string };
+
+/** Nouns in the tables below that are plural: no "a" before them, and the verb after them agrees ("its slices have"). */
+const PLURAL_NOUNS: ReadonlySet<string> = new Set(['allowed values', 'reading options', 'parameters', 'choices', 'groupings', 'measures', 'columns', 'targets', 'options', 'date presets', 'slices', 'parts']);
+
+/** Nouns said without "a" though the verb stays singular ("it has text longer than..."). */
+const MASS_NOUNS: ReadonlySet<string> = new Set(['text']);
+
+/** "a" or "an" before a noun, by how it is said (an id, an x axis; a unit); a plural or mass noun stands alone. */
+const an = (noun: string): string => (PLURAL_NOUNS.has(noun) || MASS_NOUNS.has(noun) ? noun : /^(?:[aio]|e(?!u)|u(?!ni|se)|x\b)/i.test(noun) ? `an ${noun}` : `a ${noun}`);
+
+const PLURAL_VERBS: Readonly<Record<string, string>> = { has: 'have', "isn't": "aren't", is: 'are', needs: 'need', sets: 'set' };
+/** The words after a plural subject: its first verb made plural ("has" to "have"). */
+const agree = (words: string, plural: boolean): string => {
+  if (!plural) return words;
+  const space = words.indexOf(' ');
+  const verb = space < 0 ? words : words.slice(0, space);
+  return `${PLURAL_VERBS[verb] ?? verb}${space < 0 ? '' : words.slice(space)}`;
+};
+
+/** A list of allowed values as words: plain words as they are, signs in quotes, a tab as "tab". */
+const either = (values: readonly string[]): string => {
+  const shown = values.map((value) => (value === '\t' ? 'tab' : /^[a-z0-9-]+$/i.test(value) ? value : `"${value}"`));
+  return shown.length < 2 ? (shown[0] ?? '') : `${shown.slice(0, -1).join(', ')} or ${shown.at(-1) ?? ''}`;
+};
+
+/** Every kind of problem a check reports, as words (table-driven, so a test walks each with every noun). Numbers are grouped (500,000). */
+export const DATA_PROBLEMS = {
+  unreadable: { is: "can't be read", has: (noun: string) => `has ${an(noun)} that can't be read` },
+  missing: { is: 'is empty', has: (noun: string) => `has no ${noun}` },
+  tooLong: (max: number): DataProblem => ({ is: `is longer than ${groupDigits(max)} characters`, has: (noun) => `has ${an(noun)} longer than ${groupDigits(max)} characters` }),
+  notText: { is: "isn't text", has: (noun: string) => `has ${an(noun)} that isn't text` },
+  badId: { is: "isn't lower-case letters, digits and dashes starting with a letter", has: (noun: string) => `has ${an(noun)} that isn't lower-case letters, digits and dashes starting with a letter` },
+  notOneOf: (allowed: readonly string[]): DataProblem => ({ is: `isn't ${either(allowed)}`, has: (noun) => `has ${an(noun)} that isn't ${either(allowed)}` }),
+  notYesNo: { is: "isn't true or false", has: (noun: string) => `has ${an(noun)} that isn't true or false` },
+  notList: { is: "isn't written as a list", has: (noun: string) => `has ${noun} that aren't written as a list` },
+  emptyList: { is: 'is empty', has: (noun: string) => `has no ${noun}` },
+  tooFew: (min: number): DataProblem => ({ is: `needs at least ${groupDigits(min)}`, has: (noun) => `needs at least ${groupDigits(min)} ${noun}` }),
+  tooMany: (max: number): DataProblem => ({ is: `has more than ${groupDigits(max)}`, has: (noun) => `has more than ${groupDigits(max)} ${noun}` }),
+  notAddress: (max: number): DataProblem => ({ is: `isn't an http or https address of at most ${groupDigits(max)} characters`, has: (noun) => `has ${an(noun)} that isn't an http or https address of at most ${groupDigits(max)} characters` }),
+  notSourceFile: { is: "isn't a file in sources/ ending in .csv, .tsv, .json, .txt or .xlsx", has: (noun: string) => `has ${an(noun)} that isn't a file in sources/ ending in .csv, .tsv, .json, .txt or .xlsx` },
+  notJsonPlace: { is: "isn't up to 8 names joined by dots", has: (noun: string) => `has ${an(noun)} that isn't up to 8 names joined by dots` },
+  unknownSource: { is: "isn't one this Design Chamber reads", has: (noun: string) => `has ${an(noun)} this Design Chamber doesn't read` },
+  oneFormula: { is: 'needs either a formula or a formula id, not both' },
+  oneColumnOrMeasure: { is: 'needs either a column or a measure, not both' },
+  paramValue: (max: number): DataProblem => ({ is: `isn't a number or text of at most ${groupDigits(max)} characters` }),
+  badParamName: { is: "isn't lower-case letters, digits and underscores starting with a letter" },
+  usedTwice: { is: 'is used twice' },
+  sameColumnName: { is: 'is used by another column' },
+  textUpTo: (max: number): DataProblem => ({ is: `isn't text of at most ${groupDigits(max)} characters` }),
+  wholeFrom: (min: number, max: number): DataProblem => ({ is: `isn't a whole number from ${groupDigits(min)} to ${groupDigits(max)}` }),
+  notCurrency: { is: "isn't a three-letter currency code such as EUR" },
+  valuesUpTo: (max: number): DataProblem => ({ is: `isn't a list of at most ${groupDigits(max)} values` }),
+  notDay: { is: "isn't a date written as year-month-day, such as 2024-03-31" },
+  badPreset: { is: "isn't a date preset, or is listed twice" },
+  notPartId: { is: "isn't the id of a part" },
+  tooManyFilters: (max: number): DataProblem => ({ is: `sets more than ${groupDigits(max)} filters` }),
+  badFilterId: { is: "sets a filter whose id isn't valid" },
+  badFilterValue: (filter: string): DataProblem => ({ is: `has a value for filter "${filter}" that can't be used` }),
+} as const;
+
+/** The plain noun for a key, by itself or under its parent (`source/from` is a dataset, a date range's `from` a date). */
+export const DATA_FIELD_NOUNS: Readonly<Record<string, string>> = Object.freeze({
+  id: 'id',
+  title: 'title',
+  description: 'description',
+  name: 'name',
+  type: 'type',
+  kind: 'type',
+  unit: 'unit',
+  currency: 'currency',
+  allowed: 'allowed values',
+  source: 'source',
+  path: 'file name',
+  sheet: 'sheet name',
+  jsonPath: 'place in the JSON file',
+  read: 'reading options',
+  header: 'header row setting',
+  delimiter: 'separator',
+  decimal: 'decimal mark',
+  dateOrder: 'date order',
+  encoding: 'text encoding',
+  url: 'web address',
+  format: 'format',
+  params: 'parameters',
+  param: 'parameter',
+  choices: 'choices',
+  min: 'lowest value',
+  max: 'highest value',
+  default: 'default',
+  tool: 'tool name',
+  language: 'query language',
+  query: 'query',
+  connector: 'connector name',
+  link: 'link',
+  'source/from': 'dataset id',
+  from: 'start date',
+  to: 'end date',
+  where: 'row condition',
+  groupBy: 'groupings',
+  measures: 'measures',
+  measure: 'measure',
+  expr: 'formula',
+  formula: 'formula id',
+  sort: 'sort',
+  by: 'sort column',
+  dir: 'sort direction',
+  limit: 'row limit',
+  bucket: 'time grouping',
+  column: 'column',
+  columns: 'columns',
+  label: 'label',
+  explain: 'explanation',
+  target: 'targets',
+  'parts/target': 'target',
+  dataset: 'dataset id',
+  rule: 'rule',
+  values: 'options',
+  presets: 'date presets',
+  maxLength: 'longest search',
+  asksSource: 'source parameter link',
+  filter: 'filter id',
+  style: 'style',
+  text: 'text',
+  value: 'value',
+  compare: 'compare line',
+  goodWhen: 'good direction',
+  sparkline: 'sparkline',
+  x: 'x axis',
+  y: 'series',
+  as: 'chart type',
+  axis: 'axis side',
+  series: 'series setting',
+  'sparkline/y': 'value',
+  'columns/column': 'column name',
+  stacked: 'stacked setting',
+  horizontal: 'horizontal setting',
+  slice: 'slices',
+  summary: 'summary',
+  scale: 'colour scale',
+  editable: 'editable setting',
+  parts: 'parts',
+  filters: 'set of filters',
+});
+
+/** The noun for one numbered entry of a list (`columns[1]` is "second column"). */
+export const DATA_ITEM_NOUNS: Readonly<Record<string, string>> = Object.freeze({
+  columns: 'column',
+  allowed: 'allowed value',
+  params: 'parameter',
+  choices: 'choice',
+  groupBy: 'grouping',
+  measures: 'measure',
+  target: 'target',
+  values: 'option',
+  presets: 'date preset',
+  y: 'series',
+  parts: 'part',
+});
+
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth'];
+/** 1 is "first", 13 is "13th", 22 is "22nd". */
+const ordinal = (n: number): string => {
+  const word = ORDINALS[n - 1];
+  if (word !== undefined) return word;
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? 'th' : n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th';
+  return `${n}${suffix}`;
+};
+
+type Step = { key: string; index: number | null; under: string };
+const STEP = /([A-Za-z_][A-Za-z0-9_]*)((?:\[\d+\])?)/g;
+
+/** `columns[1].name` as steps; `under` is the entry list (`parts`) or the key before, for nouns that depend on it. */
+const stepsOf = (path: string, list: string): Step[] => {
+  const steps: Step[] = [];
+  let under = list;
+  for (const match of path.matchAll(STEP)) {
+    const key = match[1] ?? '';
+    const index = match[2] ? Number(match[2].slice(1, -1)) : null;
+    steps.push({ key, index, under });
+    under = key;
+  }
+  return steps;
+};
+
+const FALLBACK_NOUN = 'one of its settings';
+const nounOf = (step: Step): string => DATA_FIELD_NOUNS[`${step.under}/${step.key}`] ?? DATA_FIELD_NOUNS[step.key] ?? FALLBACK_NOUN;
+const stepWords = (step: Step): string => (step.index === null ? nounOf(step) : `${ordinal(step.index + 1)} ${DATA_ITEM_NOUNS[step.key] ?? 'entry'}`);
+
+/** The things on the way to the problem, from the entry: none is "it", one "its compare line", more "the value of its compare line". */
+const ownerWords = (steps: readonly Step[]): string => {
+  if (steps.length === 0) return 'it';
+  const words = steps.map(stepWords).reverse();
+  return words.length === 1 ? `its ${words[0] ?? ''}` : `the ${words.slice(0, -1).join(' of the ')} of its ${words.at(-1) ?? ''}`;
+};
+
+/**
+ * What is wrong at `path` (relative to one entry of `list`, such as `compare.label` in `parts`), in words: "its compare
+ * line has no label", "its second column can't be read", "it has no type". Never a key, a bracket or a dotted path.
+ */
+export const dataProblemWords = (path: string, problem: DataProblem, list: string): string => {
+  const steps = stepsOf(path, list);
+  const leaf = steps.at(-1);
+  /** The subject is plural when the thing it names first is ("the separator of its reading options" is not). */
+  const plural = (owner: readonly Step[]): boolean => {
+    const head = owner.at(-1);
+    return head !== undefined && head.index === null && PLURAL_NOUNS.has(nounOf(head));
+  };
+  if (leaf !== undefined && leaf.index === null && problem.has !== undefined) {
+    const owner = steps.slice(0, -1);
+    return `${ownerWords(owner)} ${agree(problem.has(nounOf(leaf)), plural(owner))}`;
+  }
+  return `${ownerWords(steps)} ${agree(problem.is, plural(steps))}`;
+};
+
+/** Thrown inside one entry's check: the machine path (`field`, kept for the agent) and what is wrong with it. Caught per entry. */
 class Invalid extends Error {
   readonly field: string;
-  constructor(field: string, why: string) {
-    super(why);
+  readonly problem: DataProblem;
+  /** The path the words describe, when it is shorter than `field` (a story step's filter, named by its id). */
+  readonly about: string;
+  constructor(field: string, problem: DataProblem, about = field) {
+    super(problem.is);
     this.field = field;
+    this.problem = problem;
+    this.about = about;
   }
 }
 
-const fail = (field: string, why: string): never => {
-  throw new Invalid(field, why);
+const fail = (field: string, problem: DataProblem, about?: string): never => {
+  throw new Invalid(field, problem, about);
 };
 
-const record = (value: unknown, field: string): Rec => (isRec(value) ? value : fail(field, 'is not an object'));
+const record = (value: unknown, field: string): Rec => (isRec(value) ? value : fail(field, DATA_PROBLEMS.unreadable));
 
 /** A required (or, with `optional`, an absent-or-valid) string of 1 to `max` characters. */
 const text = (rec: Rec, key: string, max: number, field: string, optional = false): string | undefined => {
   const value = own(rec, key);
   if (value === undefined && optional) return undefined;
-  if (typeof value !== 'string' || value.trim() === '') return fail(`${field}.${key}`, 'is missing or empty');
-  if (value.length > max) return fail(`${field}.${key}`, `is longer than ${max} characters`);
+  if (typeof value !== 'string' || value.trim() === '') return fail(`${field}.${key}`, DATA_PROBLEMS.missing);
+  if (value.length > max) return fail(`${field}.${key}`, DATA_PROBLEMS.tooLong(max));
   return value;
 };
 
@@ -126,32 +356,32 @@ const text = (rec: Rec, key: string, max: number, field: string, optional = fals
 const optionalAnyText = (rec: Rec, key: string, max: number, field: string): void => {
   const value = own(rec, key);
   if (value === undefined) return;
-  if (typeof value !== 'string') fail(`${field}.${key}`, 'is not text');
-  else if (value.length > max) fail(`${field}.${key}`, `is longer than ${max} characters`);
+  if (typeof value !== 'string') fail(`${field}.${key}`, DATA_PROBLEMS.notText);
+  else if (value.length > max) fail(`${field}.${key}`, DATA_PROBLEMS.tooLong(max));
 };
 
 const id = (rec: Rec, key: string, field: string): string => {
   const value = own(rec, key);
-  return typeof value === 'string' && DATA_ID_PATTERN.test(value) ? value : fail(`${field}.${key}`, 'is not a valid id (lower-case letters, digits and dashes, starting with a letter)');
+  return typeof value === 'string' && DATA_ID_PATTERN.test(value) ? value : fail(`${field}.${key}`, DATA_PROBLEMS.badId);
 };
 
 const oneOf = (rec: Rec, key: string, allowed: ReadonlySet<string>, field: string, optional = false): string | undefined => {
   const value = own(rec, key);
   if (value === undefined && optional) return undefined;
-  return typeof value === 'string' && allowed.has(value) ? value : fail(`${field}.${key}`, `is not one of ${[...allowed].join(', ')}`);
+  return typeof value === 'string' && allowed.has(value) ? value : fail(`${field}.${key}`, DATA_PROBLEMS.notOneOf([...allowed]));
 };
 
 const flag = (rec: Rec, key: string, field: string): void => {
   const value = own(rec, key);
-  if (value !== undefined && typeof value !== 'boolean') fail(`${field}.${key}`, 'is not true or false');
+  if (value !== undefined && typeof value !== 'boolean') fail(`${field}.${key}`, DATA_PROBLEMS.notYesNo);
 };
 
 const list = (rec: Rec, key: string, min: number, max: number, field: string, optional = false): unknown[] | undefined => {
   const value = own(rec, key);
   if (value === undefined && optional) return undefined;
-  if (!Array.isArray(value)) return fail(`${field}.${key}`, 'is not a list');
-  if (value.length < min) return fail(`${field}.${key}`, min === 1 ? 'is empty' : `has fewer than ${min} entries`);
-  if (value.length > max) return fail(`${field}.${key}`, `has more than ${max} entries`);
+  if (!Array.isArray(value)) return fail(`${field}.${key}`, DATA_PROBLEMS.notList);
+  if (value.length < min) return fail(`${field}.${key}`, min === 1 ? DATA_PROBLEMS.emptyList : DATA_PROBLEMS.tooFew(min));
+  if (value.length > max) return fail(`${field}.${key}`, DATA_PROBLEMS.tooMany(max));
   return value;
 };
 
@@ -161,7 +391,7 @@ const isIsoDay = (value: unknown): value is string => {
 };
 
 const httpAddress = (value: unknown, field: string): void => {
-  if (typeof value !== 'string' || value.length > DATA_URL_MAX || !/^https?:\/\/[^\s]+$/i.test(value)) fail(field, `is not an http or https address of at most ${DATA_URL_MAX} characters`);
+  if (typeof value !== 'string' || value.length > DATA_URL_MAX || !/^https?:\/\/[^\s]+$/i.test(value)) fail(field, DATA_PROBLEMS.notAddress(DATA_URL_MAX));
 };
 
 /** Windows device names, with or without an extension (`con.csv` is the console); COM and LPT also take a superscript 1, 2 or 3. */
@@ -190,7 +420,7 @@ const checkMeasure = (value: unknown, field: string): void => {
   const rec = record(value, field);
   const hasFormula = Object.hasOwn(rec, 'formula');
   const hasExpr = Object.hasOwn(rec, 'expr');
-  if (hasFormula === hasExpr) fail(field, 'needs exactly one of formula and expr');
+  if (hasFormula === hasExpr) fail(field, DATA_PROBLEMS.oneFormula);
   if (hasFormula) id(rec, 'formula', field);
   else text(rec, 'expr', DATA_FORMULA_MAX, field);
 };
@@ -204,7 +434,7 @@ const checkX = (value: unknown, field: string): void => {
 const checkParamValue = (value: unknown, field: string, optional: boolean): void => {
   if (value === undefined && optional) return;
   if (typeof value === 'number' ? !Number.isFinite(value) : typeof value !== 'string' || value.length > DATA_PARAM_TEXT_MAX) {
-    fail(field, `is not a number or text of at most ${DATA_PARAM_TEXT_MAX} characters`);
+    fail(field, DATA_PROBLEMS.paramValue(DATA_PARAM_TEXT_MAX));
   }
 };
 
@@ -216,13 +446,13 @@ const checkParams = (rec: Rec, field: string): void => {
     const at = `${field}.params[${n}]`;
     const param = record(value, at);
     const name = own(param, 'name');
-    if (typeof name !== 'string' || !DATA_PARAM_NAME_PATTERN.test(name)) fail(`${at}.name`, 'is not a valid parameter name');
-    if (names.has(name as string)) fail(`${at}.name`, 'is used twice');
+    if (typeof name !== 'string' || !DATA_PARAM_NAME_PATTERN.test(name)) fail(`${at}.name`, DATA_PROBLEMS.badParamName);
+    if (names.has(name as string)) fail(`${at}.name`, DATA_PROBLEMS.usedTwice);
     names.add(name as string);
     const type = oneOf(param, 'type', new Set(['date', 'number', 'text', 'choice']), at);
     const choices = list(param, 'choices', type === 'choice' ? 1 : 0, DATA_FILTER_OPTIONS_MAX, at, type !== 'choice');
     choices?.forEach((choice, c) => {
-      if (typeof choice !== 'string' || choice.length > DATA_PARAM_TEXT_MAX) fail(`${at}.choices[${c}]`, `is not text of at most ${DATA_PARAM_TEXT_MAX} characters`);
+      if (typeof choice !== 'string' || choice.length > DATA_PARAM_TEXT_MAX) fail(`${at}.choices[${c}]`, DATA_PROBLEMS.textUpTo(DATA_PARAM_TEXT_MAX));
     });
     checkParamValue(own(param, 'min'), `${at}.min`, true);
     checkParamValue(own(param, 'max'), `${at}.max`, true);
@@ -243,18 +473,18 @@ const checkReadOptions = (value: unknown, field: string): void => {
 const checkSource = (value: unknown, field: string): SourceKind => {
   const rec = record(value, field);
   const kind = own(rec, 'kind');
-  if (typeof kind !== 'string' || !SOURCE_KINDS.has(kind)) return fail(`${field}.kind`, 'is not a kind of source this Design Chamber reads');
+  if (typeof kind !== 'string' || !SOURCE_KINDS.has(kind)) return fail(`${field}.kind`, DATA_PROBLEMS.unknownSource);
   switch (kind) {
     case 'file':
-      if (!isSourcePath(own(rec, 'path'))) fail(`${field}.path`, 'is not sources/ followed by a plain file name ending in .csv, .tsv, .json, .txt or .xlsx');
+      if (!isSourcePath(own(rec, 'path'))) fail(`${field}.path`, DATA_PROBLEMS.notSourceFile);
       text(rec, 'sheet', DATA_LABEL_MAX, field, true);
-      if (own(rec, 'jsonPath') !== undefined && !isJsonPath(own(rec, 'jsonPath'))) fail(`${field}.jsonPath`, 'is not a dotted path of at most 8 keys');
+      if (own(rec, 'jsonPath') !== undefined && !isJsonPath(own(rec, 'jsonPath'))) fail(`${field}.jsonPath`, DATA_PROBLEMS.notJsonPlace);
       checkReadOptions(own(rec, 'read'), `${field}.read`);
       return 'file';
     case 'web':
       httpAddress(own(rec, 'url'), `${field}.url`);
       oneOf(rec, 'format', new Set(['csv', 'tsv', 'json']), field);
-      if (own(rec, 'jsonPath') !== undefined && !isJsonPath(own(rec, 'jsonPath'))) fail(`${field}.jsonPath`, 'is not a dotted path of at most 8 keys');
+      if (own(rec, 'jsonPath') !== undefined && !isJsonPath(own(rec, 'jsonPath'))) fail(`${field}.jsonPath`, DATA_PROBLEMS.notJsonPlace);
       checkParams(rec, field);
       return 'web';
     case 'agent':
@@ -287,7 +517,7 @@ const checkSource = (value: unknown, field: string): SourceKind => {
       }
       const limit = own(rec, 'limit');
       if (limit !== undefined && (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > DATA_ROWS_MAX)) {
-        fail(`${field}.limit`, `is not a whole number from 1 to ${DATA_ROWS_MAX}`);
+        fail(`${field}.limit`, DATA_PROBLEMS.wholeFrom(1, DATA_ROWS_MAX));
       }
       return 'calc';
     }
@@ -304,15 +534,15 @@ const checkDataset = (rec: Rec, field: string): SourceKind => {
     const column = record(entry, at);
     const name = text(column, 'name', DATA_LABEL_MAX, at) ?? '';
     const key = name.normalize('NFC').toLowerCase();
-    if (names.has(key)) fail(`${at}.name`, 'is used by another column');
+    if (names.has(key)) fail(`${at}.name`, DATA_PROBLEMS.sameColumnName);
     names.add(key);
     oneOf(column, 'type', COLUMN_TYPES, at);
     text(column, 'unit', UNIT_MAX, at, true);
     const currency = own(column, 'currency');
-    if (currency !== undefined && (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency))) fail(`${at}.currency`, 'is not a three-letter currency code');
+    if (currency !== undefined && (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency))) fail(`${at}.currency`, DATA_PROBLEMS.notCurrency);
     optionalAnyText(column, 'description', DATA_TEXT_MAX, at);
     list(column, 'allowed', 0, DATA_FILTER_OPTIONS_MAX, at, true)?.forEach((allowed, a) => {
-      if (typeof allowed !== 'string' || allowed.length > DATA_LABEL_MAX) fail(`${at}.allowed[${a}]`, `is not text of at most ${DATA_LABEL_MAX} characters`);
+      if (typeof allowed !== 'string' || allowed.length > DATA_LABEL_MAX) fail(`${at}.allowed[${a}]`, DATA_PROBLEMS.textUpTo(DATA_LABEL_MAX));
     });
   });
   return checkSource(own(rec, 'source'), `${field}.source`);
@@ -328,15 +558,15 @@ const checkFormula = (rec: Rec, field: string): void => {
 const checkFilterValue = (value: unknown, kind: string, maxLength: number, field: string): void => {
   if (kind === 'multi') {
     if (!Array.isArray(value) || value.length > DATA_FILTER_OPTIONS_MAX || !value.every((one) => typeof one === 'string' && one.length <= DATA_LABEL_MAX)) {
-      fail(field, `is not a list of at most ${DATA_FILTER_OPTIONS_MAX} values`);
+      fail(field, DATA_PROBLEMS.valuesUpTo(DATA_FILTER_OPTIONS_MAX));
     }
   } else if (kind === 'date-range') {
     const rec = record(value, field);
     for (const key of ['from', 'to']) {
       const day = own(rec, key);
-      if (day !== undefined && !isIsoDay(day)) fail(`${field}.${key}`, 'is not a date written YYYY-MM-DD');
+      if (day !== undefined && !isIsoDay(day)) fail(`${field}.${key}`, DATA_PROBLEMS.notDay);
     }
-  } else if (typeof value !== 'string' || value.length > maxLength) fail(field, `is not text of at most ${maxLength} characters`);
+  } else if (typeof value !== 'string' || value.length > maxLength) fail(field, DATA_PROBLEMS.textUpTo(maxLength));
 };
 
 const checkFilter = (rec: Rec, field: string): void => {
@@ -355,21 +585,21 @@ const checkFilter = (rec: Rec, field: string): void => {
     if (values !== 'column') {
       const options = list(rule, 'values', 1, DATA_FILTER_OPTIONS_MAX, `${field}.rule`);
       options?.forEach((option, n) => {
-        if (typeof option !== 'string' || option.length > DATA_LABEL_MAX) fail(`${field}.rule.values[${n}]`, `is not text of at most ${DATA_LABEL_MAX} characters`);
+        if (typeof option !== 'string' || option.length > DATA_LABEL_MAX) fail(`${field}.rule.values[${n}]`, DATA_PROBLEMS.textUpTo(DATA_LABEL_MAX));
       });
     }
   } else if (kind === 'date-range') {
     for (const key of ['from', 'to']) {
       const day = own(rule, key);
-      if (day !== undefined && !isIsoDay(day)) fail(`${field}.rule.${key}`, 'is not a date written YYYY-MM-DD');
+      if (day !== undefined && !isIsoDay(day)) fail(`${field}.rule.${key}`, DATA_PROBLEMS.notDay);
     }
     const presets = list(rule, 'presets', 0, DATE_PRESETS.size, `${field}.rule`, true);
     presets?.forEach((preset, n) => {
-      if (typeof preset !== 'string' || !DATE_PRESETS.has(preset) || presets.indexOf(preset) !== n) fail(`${field}.rule.presets[${n}]`, 'is not a preset or is listed twice');
+      if (typeof preset !== 'string' || !DATE_PRESETS.has(preset) || presets.indexOf(preset) !== n) fail(`${field}.rule.presets[${n}]`, DATA_PROBLEMS.badPreset);
     });
   } else {
     const max = own(rule, 'maxLength');
-    if (typeof max !== 'number' || !Number.isInteger(max) || max < 1 || max > 100) fail(`${field}.rule.maxLength`, 'is not a whole number from 1 to 100');
+    if (typeof max !== 'number' || !Number.isInteger(max) || max < 1 || max > 100) fail(`${field}.rule.maxLength`, DATA_PROBLEMS.wholeFrom(1, 100));
     maxLength = max as number;
   }
   const fallback = own(rec, 'default');
@@ -380,7 +610,7 @@ const checkFilter = (rec: Rec, field: string): void => {
     const asksRec = record(asks, at);
     id(asksRec, 'dataset', at);
     const param = own(asksRec, 'param');
-    if (typeof param !== 'string' || !DATA_PARAM_NAME_PATTERN.test(param)) fail(`${at}.param`, 'is not a valid parameter name');
+    if (typeof param !== 'string' || !DATA_PARAM_NAME_PATTERN.test(param)) fail(`${at}.param`, DATA_PROBLEMS.badParamName);
   }
 };
 
@@ -447,7 +677,7 @@ const checkPart = (rec: Rec, field: string): void => {
     const column = record(entry, at);
     const hasColumn = own(column, 'column') !== undefined;
     const hasMeasure = own(column, 'measure') !== undefined;
-    if (hasColumn === hasMeasure) fail(at, 'needs exactly one of column and measure');
+    if (hasColumn === hasMeasure) fail(at, DATA_PROBLEMS.oneColumnOrMeasure);
     if (hasColumn) text(column, 'column', DATA_LABEL_MAX, at);
     else checkMeasure(own(column, 'measure'), `${at}.measure`);
     text(column, 'label', DATA_LABEL_MAX, at, true);
@@ -467,18 +697,18 @@ const checkStoryStep = (rec: Rec, field: string): void => {
   text(rec, 'title', DATA_LABEL_MAX, field, true);
   text(rec, 'text', DATA_TEXT_MAX, field);
   list(rec, 'parts', 1, 2, field)?.forEach((part, n) => {
-    if (typeof part !== 'string' || !DATA_ID_PATTERN.test(part)) fail(`${field}.parts[${n}]`, 'is not a valid part id');
+    if (typeof part !== 'string' || !DATA_ID_PATTERN.test(part)) fail(`${field}.parts[${n}]`, DATA_PROBLEMS.notPartId);
   });
   const filters = own(rec, 'filters');
   if (filters === undefined) return;
   const filtersRec = record(filters, `${field}.filters`);
   const keys = Object.keys(filtersRec);
-  if (keys.length > DATA_FILTERS_MAX) fail(`${field}.filters`, `has more than ${DATA_FILTERS_MAX} entries`);
+  if (keys.length > DATA_FILTERS_MAX) fail(`${field}.filters`, DATA_PROBLEMS.tooManyFilters(DATA_FILTERS_MAX), field);
   for (const key of keys) {
-    if (!DATA_ID_PATTERN.test(key)) fail(`${field}.filters`, 'has a key that is not a filter id');
+    if (!DATA_ID_PATTERN.test(key)) fail(`${field}.filters`, DATA_PROBLEMS.badFilterId, field);
     const value = filtersRec[key];
     if (typeof value === 'string' ? value.length > DATA_LABEL_MAX : Array.isArray(value) ? value.length > DATA_FILTER_OPTIONS_MAX || !value.every((one) => typeof one === 'string' && one.length <= DATA_LABEL_MAX) : !isRec(value) || !['from', 'to'].every((k) => own(value, k) === undefined || isIsoDay(own(value, k)))) {
-      fail(`${field}.filters.${key}`, 'is not a filter value');
+      fail(`${field}.filters.${key}`, DATA_PROBLEMS.badFilterValue(quoted(key)), field);
     }
   }
 };
@@ -509,10 +739,13 @@ class Warnings {
 }
 
 const KIND_LABEL = { datasets: 'Dataset', formulas: 'Formula', filters: 'Filter', parts: 'Part', story: 'Story step' } as const;
+/** The page's lists and settings by the names the page uses. */
+const LIST_NOUN = { datasets: 'datasets', formulas: 'formulas', filters: 'filters', parts: 'parts', story: 'story steps' } as const;
+const PAGE_FIELD_NOUNS: Readonly<Record<string, string>> = { description: 'description', appearance: 'appearance', cacheAge: 'cache age' };
 type EntryList = keyof typeof KIND_LABEL;
 
-const cannotRead = (warnings: Warnings, code: string, message: string): ParseDataJsonResult => {
-  warnings.add(code, message);
+const cannotRead = (warnings: Warnings, code: string, message: string, field?: string): ParseDataJsonResult => {
+  warnings.add(code, message, field);
   return { definition: null, warnings: warnings.done(), schemaVersion: null, readOnly: false };
 };
 
@@ -530,10 +763,10 @@ export const parseDataJson = (text: string): ParseDataJsonResult => {
   } catch {
     return cannotRead(warnings, 'data-not-json', "data.json isn't valid JSON yet, so this page can't be shown.");
   }
-  if (!isRec(root)) return cannotRead(warnings, 'data-not-json', "data.json isn't an object, so this page can't be shown.");
+  if (!isRec(root)) return cannotRead(warnings, 'data-not-json', "data.json holds a list or a single value instead of a page, so this page can't be shown.");
   const schema = own(root, 'schema');
   const match = typeof schema === 'string' ? DATA_SCHEMA_PATTERN.exec(schema) : null;
-  if (match === null) return cannotRead(warnings, 'data-schema', `data.json needs "schema": "${DATA_JSON_SCHEMA}".`);
+  if (match === null) return cannotRead(warnings, 'data-schema', "data.json is missing the line that marks it as a data page, so this page can't be shown.", 'schema');
   const schemaVersion = Number(match[1]);
   const readOnly = schemaVersion > 1;
   if (readOnly) warnings.add('data-newer', DATA_NEWER_SENTENCE, 'schema');
@@ -543,7 +776,7 @@ export const parseDataJson = (text: string): ParseDataJsonResult => {
   const topText = (key: string, max: number): void => {
     const value = own(root, key);
     if (value !== undefined && (typeof value !== 'string' || value.length > max)) {
-      warnings.add('data-field', `data.json's "${key}" was ignored: it is not text of at most ${max} characters.`, key);
+      warnings.add('data-field', `The page's ${PAGE_FIELD_NOUNS[key] ?? key} was ignored: it isn't text of at most ${max} characters.`, key);
       Reflect.deleteProperty(out, key);
     }
   };
@@ -551,7 +784,7 @@ export const parseDataJson = (text: string): ParseDataJsonResult => {
   for (const [key, allowed] of [['appearance', new Set(['light', 'dark', 'follow'])], ['cacheAge', CACHE_AGES]] as const) {
     const value = own(root, key);
     if (value !== undefined && (typeof value !== 'string' || !allowed.has(value))) {
-      warnings.add('data-field', `data.json's "${key}" was ignored: it is not one of ${[...allowed].join(', ')}.`, key);
+      warnings.add('data-field', `The page's ${PAGE_FIELD_NOUNS[key] ?? key} was ignored: it isn't ${either([...allowed])}.`, key);
       Reflect.deleteProperty(out, key);
     }
   }
@@ -559,14 +792,14 @@ export const parseDataJson = (text: string): ParseDataJsonResult => {
   const entries = <T>(key: EntryList, max: number, required: boolean, check: (rec: Rec, field: string) => T, after?: (rec: Rec, result: T, field: string) => void): Rec[] => {
     const value = own(root, key);
     if (value === undefined) {
-      if (required) warnings.add('data-field', `data.json has no "${key}" list yet.`, key);
+      if (required) warnings.add('data-field', `data.json has no ${LIST_NOUN[key]} yet.`, key);
       return [];
     }
     if (!Array.isArray(value)) {
-      warnings.add('data-field', `data.json's "${key}" was ignored: it is not a list.`, key);
+      warnings.add('data-field', `The page's ${LIST_NOUN[key]} were ignored: they aren't written as a list.`, key);
       return [];
     }
-    if (value.length > max) warnings.add('data-cap', `data.json has more than ${max} ${key}; only the first ${max} are read.`, key);
+    if (value.length > max) warnings.add('data-cap', `data.json has more than ${max} ${LIST_NOUN[key]}; only the first ${max} are read.`, key);
     const kept: Rec[] = [];
     const ids = new Set<string>();
     const label = KIND_LABEL[key];
@@ -588,7 +821,7 @@ export const parseDataJson = (text: string): ParseDataJsonResult => {
         after?.(rec, result, field);
       } catch (error) {
         if (!(error instanceof Invalid)) throw error;
-        warnings.add(`data-${key === 'story' ? 'story' : key.slice(0, -1)}`, `${name} was left out: ${error.field.slice(field.length + 1) || 'it'} ${error.message}.`, error.field);
+        warnings.add(`data-${key === 'story' ? 'story' : key.slice(0, -1)}`, `${name} was left out: ${dataProblemWords(error.about.slice(field.length + 1), error.problem, key)}.`, error.field);
       }
     }
     return kept;
@@ -618,7 +851,7 @@ export const parseDataJson = (text: string): ParseDataJsonResult => {
 const cleanLayout = (layout: unknown, partIds: ReadonlySet<string>, warnings: Warnings): Rec | null => {
   const rows = isRec(layout) ? own(layout, 'rows') : undefined;
   if (!isRec(layout) || !Array.isArray(rows) || rows.length > DATA_PARTS_MAX) {
-    warnings.add('data-layout', "data.json's layout was ignored: it needs a \"rows\" list, so the parts show in order.", 'layout');
+    warnings.add('data-layout', 'The layout was ignored: it has no list of rows, so the parts show in order.', 'layout');
     return null;
   }
   const placed = new Set<string>();
@@ -627,7 +860,7 @@ const cleanLayout = (layout: unknown, partIds: ReadonlySet<string>, warnings: Wa
     const row = rows[r];
     const entries = isRec(row) ? own(row, 'parts') : undefined;
     if (!isRec(row) || !Array.isArray(entries) || entries.length > LAYOUT_ROW_PARTS_MAX) {
-      warnings.add('data-layout', `Layout row ${r + 1} was left out: it needs a "parts" list of at most ${LAYOUT_ROW_PARTS_MAX}.`, `layout.rows[${r}]`);
+      warnings.add('data-layout', `Layout row ${r + 1} was left out: it needs a list of at most ${LAYOUT_ROW_PARTS_MAX} parts.`, `layout.rows[${r}]`);
       continue;
     }
     const kept: Rec[] = [];

@@ -754,7 +754,7 @@ browser exists, the visual check of AD-D24 (pictures of every view and the layou
 
 | Code | Finding |
 |---|---|
-| `data-missing-dataset`, `data-missing-column` | "<part> uses <dataset>.<column>, which isn't there." |
+| `data-missing-dataset`, `data-missing-column` | detail: "Part "<part>" uses the column "<column>", which dataset "<dataset>" doesn't list." followed by where it is, such as "(at parts[3].x.column)", for the agent; the sentence never names a path (browser pass of PR 4) |
 | `data-formula-error` | "<formula> can't be worked out: <reason>." |
 | `data-no-explain` | a named formula without plain words |
 | `data-number-no-source` | a literal number in text, a title or a summary (years 1900 to 2100 standing alone and ordinals under 10 excepted): "The summary says 4,213 but no dataset gives it. Use {{formula}}." |

@@ -10,22 +10,28 @@ import { readPage } from './page.ts';
 
 export type DataIssueRule = 'missing-dataset' | 'missing-column' | 'no-explain' | 'definition';
 
-/** One static problem, with ids only (the finding's sentence is D1g's). */
-export type DataIssue = { rule: DataIssueRule; part: string | null; dataset: string | null; column: string | null; message: string };
+/**
+ * One static problem, with ids only (the finding's sentence is D1g's). `message` is plain words the user may read;
+ * `field` is where in data.json it is (`parts[3].x.column`), for the agent only, or null.
+ */
+export type DataIssue = { rule: DataIssueRule; part: string | null; dataset: string | null; column: string | null; message: string; field: string | null };
 
-/** The columns a part reads directly (`x`, `slice`, `series`, a table's columns). */
-const columnsOf = (part: Part): string[] => {
+/** An id or a name from data.json inside a sentence: one line, in quotes it can't close. */
+const said = (text: string): string => `"${text.replace(/\s+/g, ' ').replace(/"/g, "'")}"`;
+
+/** The columns a part reads directly (`x`, `slice`, `series`, a table's columns), each with where it is in the part. */
+const columnsOf = (part: Part): { column: string; at: string }[] => {
   switch (part.kind) {
     case 'line':
     case 'area':
     case 'bar':
     case 'scatter':
     case 'combo':
-      return [part.x.column, ...(part.series !== undefined ? [part.series.column] : [])];
+      return [{ column: part.x.column, at: 'x.column' }, ...(part.series !== undefined ? [{ column: part.series.column, at: 'series.column' }] : [])];
     case 'donut':
-      return [part.slice.column];
+      return [{ column: part.slice.column, at: 'slice.column' }];
     case 'table':
-      return part.columns.flatMap((column) => (column.column !== undefined ? [column.column] : []));
+      return part.columns.flatMap((column, n) => (column.column !== undefined ? [{ column: column.column, at: `columns[${n}].column` }] : []));
     default:
       return [];
   }
@@ -33,33 +39,41 @@ const columnsOf = (part: Part): string[] => {
 
 /** Pure: the static issues of a parsed definition and its parse warnings. */
 export const dataStaticIssues = (definition: DataJson, warnings: readonly DesignWarning[]): DataIssue[] => {
-  const issues: DataIssue[] = warnings.map((warning) => ({ rule: 'definition', part: null, dataset: null, column: null, message: warning.message }));
+  const issues: DataIssue[] = warnings.map((warning) => ({ rule: 'definition', part: null, dataset: null, column: null, message: warning.message, field: warning.field ?? null }));
   const byId = new Map(definition.datasets.map((dataset) => [dataset.id, dataset]));
-  for (const dataset of definition.datasets) {
+  definition.datasets.forEach((dataset, d) => {
     if (dataset.source.kind === 'calc' && !byId.has(dataset.source.from)) {
-      issues.push({ rule: 'missing-dataset', part: null, dataset: dataset.source.from, column: null, message: `${dataset.title} is worked out from ${dataset.source.from}, which isn't there.` });
+      const message = `Dataset ${said(dataset.title)} is worked out from dataset ${said(dataset.source.from)}, which data.json doesn't have.`;
+      issues.push({ rule: 'missing-dataset', part: null, dataset: dataset.source.from, column: null, message, field: `datasets[${d}].source.from` });
     }
-  }
-  for (const part of definition.parts) {
-    const ids = [...('dataset' in part && typeof part.dataset === 'string' ? [part.dataset] : []), ...(part.kind === 'number' && part.sparkline !== undefined ? [part.sparkline.dataset] : [])];
-    for (const id of ids) {
-      const dataset = byId.get(id);
+  });
+  definition.parts.forEach((part, p) => {
+    const uses = [
+      ...('dataset' in part && typeof part.dataset === 'string' ? [{ id: part.dataset, at: 'dataset' }] : []),
+      ...(part.kind === 'number' && part.sparkline !== undefined ? [{ id: part.sparkline.dataset, at: 'sparkline.dataset' }] : []),
+    ];
+    for (const use of uses) {
+      const dataset = byId.get(use.id);
       if (dataset === undefined) {
-        issues.push({ rule: 'missing-dataset', part: part.id, dataset: id, column: null, message: `${part.id} uses ${id}, which isn't there.` });
+        const message = `Part ${said(part.id)} uses dataset ${said(use.id)}, which data.json doesn't have.`;
+        issues.push({ rule: 'missing-dataset', part: part.id, dataset: use.id, column: null, message, field: `parts[${p}].${use.at}` });
         continue;
       }
       // A calc dataset's columns are its groups and measures; only declared columns are checked here.
       if (dataset.source.kind === 'calc' || dataset.columns.length === 0) continue;
-      for (const column of columnsOf(part)) {
+      for (const { column, at } of columnsOf(part)) {
         if (!dataset.columns.some((one) => one.name.toLowerCase() === column.toLowerCase())) {
-          issues.push({ rule: 'missing-column', part: part.id, dataset: id, column, message: `${part.id} uses ${id}.${column}, which isn't there.` });
+          const message = `Part ${said(part.id)} uses the column ${said(column)}, which dataset ${said(use.id)} doesn't list.`;
+          issues.push({ rule: 'missing-column', part: part.id, dataset: use.id, column, message, field: `parts[${p}].${at}` });
         }
       }
     }
-  }
-  for (const formula of definition.formulas ?? []) {
-    if (formula.explain.trim() === '') issues.push({ rule: 'no-explain', part: null, dataset: null, column: null, message: `${formula.id} has no plain words saying what it works out.` });
-  }
+  });
+  (definition.formulas ?? []).forEach((formula, f) => {
+    if (formula.explain.trim() === '') {
+      issues.push({ rule: 'no-explain', part: null, dataset: null, column: null, message: `Formula ${said(formula.id)} has no plain words saying what it works out.`, field: `formulas[${f}].explain` });
+    }
+  });
   return issues;
 };
 

@@ -71,12 +71,12 @@ test('an invalid entry is left out with a warning naming it; the rest stay', () 
   const result = parse(value);
   assert.deepEqual(result.definition?.parts.map((part) => part.id), ['kpi', 'trend', 'share', 'rows', 'pick', 'intro']);
   assert.deepEqual(result.warnings.map((warning) => warning.message), [
-    'Part 7 was left out: id is not a valid id (lower-case letters, digits and dashes, starting with a letter).',
-    'Part "no-title" was left out: title is missing or empty.',
-    'Part "long" was left out: text is longer than 4000 characters.',
-    'Part "both" was left out: value needs exactly one of formula and expr.',
+    "Part 7 was left out: it has an id that isn't lower-case letters, digits and dashes starting with a letter.",
+    'Part "no-title" was left out: it has no title.',
+    'Part "long" was left out: it has text longer than 4,000 characters.',
+    'Part "both" was left out: its value needs either a formula or a formula id, not both.',
     'Part "kpi" was left out: another one already has that id.',
-    'Part 12 was left out: it is not an object.',
+    "Part 12 was left out: it can't be read.",
   ]);
   assert.deepEqual(result.warnings.map((warning) => warning.field), ['parts[6].id', 'parts[7].title', 'parts[8].text', 'parts[9].value', 'parts[10].id', 'parts[11]']);
 });
@@ -86,7 +86,7 @@ test('a title over the label cap leaves the entry out', () => {
   (value.datasets as Record<string, unknown>[])[1] = { id: 'targets', title: 'T'.repeat(DATA_LABEL_MAX + 1), columns: [], source: { kind: 'saved' } };
   const result = parse(value);
   assert.deepEqual(result.definition?.datasets.map((dataset) => dataset.id), ['sales', 'by-region']);
-  assert.match(result.warnings[0]?.message ?? '', /^Dataset "targets" was left out: title is longer than 120 characters\.$/);
+  assert.match(result.warnings[0]?.message ?? '', /^Dataset "targets" was left out: it has a title longer than 120 characters\.$/);
 });
 
 test('over 2 MiB is refused before parsing, broken JSON and a wrong schema too, never a throw', () => {

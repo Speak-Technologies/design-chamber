@@ -36,7 +36,7 @@ import { jsonShapeWithin, JSON_OBJECT_KEYS_MAX } from './read/json-prescan.ts';
 import { cleanName, uniqueNames } from './read/text-clean.ts';
 import { OVERLONG, TableBuilder, type Cell } from './read/table-builder.ts';
 import type { ColumnHint, ReadResult } from './read/types.ts';
-import { DATA_ROWS_SCHEMA, DATA_SAVED_SCHEMA, type ColumnType, type RowsEnvelope, type RowValue, type SavedRowsFile } from './types.ts';
+import { DATA_ROWS_SCHEMA, type ColumnType, type RowsEnvelope, type RowValue, type SavedRowsFile } from './types.ts';
 
 export const DATA_ROWS_SCHEMA_PATTERN = /^design-chamber\/rows@([1-9][0-9]{0,5})$/;
 export const DATA_SAVED_SCHEMA_PATTERN = /^design-chamber\/saved@([1-9][0-9]{0,5})$/;
@@ -254,15 +254,15 @@ export const parseSaved = (text: string): ParseSavedResult => {
   const parsed = parseCapped(text, DATA_SAVED_BYTES_MAX, 'The saved rows file');
   if (!parsed.ok) return { ok: false, reason: parsed.reason };
   const root = parsed.value;
-  if (!isRec(root)) return { ok: false, reason: "The saved rows file isn't an object." };
+  if (!isRec(root)) return { ok: false, reason: 'The saved rows file holds a list or a single value instead of saved rows.' };
   const schema = own(root, 'schema');
   const match = typeof schema === 'string' ? DATA_SAVED_SCHEMA_PATTERN.exec(schema) : null;
-  if (match === null) return { ok: false, reason: `The saved rows file needs "schema": "${DATA_SAVED_SCHEMA}".` };
+  if (match === null) return { ok: false, reason: 'The saved rows file is missing the line that marks it as saved rows.' };
   const schemaVersion = Number(match[1]);
   const dataset = own(root, 'dataset');
-  if (typeof dataset !== 'string' || !DATA_ID_PATTERN.test(dataset)) return { ok: false, reason: 'The saved rows file needs the id of its dataset in "dataset".' };
+  if (typeof dataset !== 'string' || !DATA_ID_PATTERN.test(dataset)) return { ok: false, reason: "The saved rows file doesn't say which dataset it belongs to." };
   const rows = own(root, 'rows');
-  if (!Array.isArray(rows)) return { ok: false, reason: 'The saved rows file needs a "rows" list.' };
+  if (!Array.isArray(rows)) return { ok: false, reason: 'The saved rows file has no list of rows.' };
   const warnings: DesignWarning[] = [];
   const warn = (message: string, field: string): void => {
     if (warnings.length < 50) warnings.push({ code: 'data-saved-row', field, message });
@@ -281,11 +281,11 @@ export const parseSaved = (text: string): ParseSavedResult => {
       continue;
     }
     if (!isIsoDate(updated)) {
-      warn(`Saved row ${n + 1} was left out: "updated" isn't a date and time.`, `${field}.updated`);
+      warn(`Saved row ${n + 1} was left out: the time it was last changed is missing or isn't a date and time.`, `${field}.updated`);
       continue;
     }
     if (!isRec(values) || Object.keys(values).length > DATA_COLUMNS_MAX) {
-      warn(`Saved row ${n + 1} was left out: "values" isn't an object of at most ${DATA_COLUMNS_MAX} columns.`, `${field}.values`);
+      warn(`Saved row ${n + 1} was left out: its values are missing or cover more than ${DATA_COLUMNS_MAX} columns.`, `${field}.values`);
       continue;
     }
     const out = bareRecord<RowValue>();

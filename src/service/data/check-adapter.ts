@@ -535,15 +535,22 @@ const ISSUE_CODE: Readonly<Record<DataIssue['rule'], CheckCode>> = {
   'no-explain': 'data-no-explain',
 };
 
-/** One static issue as a finding: its code, the part's id when there is one, its sentence as the detail (data). */
-export const issueFinding = (issue: DataIssue): CheckFindingData => ({
-  code: ISSUE_CODE[issue.rule],
-  file: 'data.json',
-  screen: null,
-  viewport: null,
-  ...(issue.part !== null && DATA_ID_PATTERN.test(issue.part) ? { params: { part: issue.part } } : {}),
-  ...(detailOf(issue.message) !== undefined ? { detail: detailOf(issue.message) } : {}),
-});
+/**
+ * One static issue as a finding: its code, the part's id when there is one, and as the detail (data, for the agent) its
+ * sentence followed by where it is in data.json, such as `(at parts[3].compare.label)`. The finding's own sentence
+ * comes from the code and never names a path.
+ */
+export const issueFinding = (issue: DataIssue): CheckFindingData => {
+  const detail = detailOf(issue.field === null ? issue.message : `${issue.message} (at ${issue.field})`);
+  return {
+    code: ISSUE_CODE[issue.rule],
+    file: 'data.json',
+    screen: null,
+    viewport: null,
+    ...(issue.part !== null && DATA_ID_PATTERN.test(issue.part) ? { params: { part: issue.part } } : {}),
+    ...(detail !== undefined ? { detail } : {}),
+  };
+};
 
 /** The layout findings a plan's estimates give for one view and width (AD-D24 "Findings"), in the plan's order. */
 export const estimateFindings = (estimates: ReturnType<typeof dataViewEstimates>, where: { screen: string; viewport: DataViewport }): CheckFindingData[] => {
