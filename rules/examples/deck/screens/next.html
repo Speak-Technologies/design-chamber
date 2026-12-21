@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calmer design reviews: next steps</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../assets/deck.css">
+<style>
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-7); align-items: center; }
+  h1 { font-size: var(--head-xl); }
+  .ask { margin-top: var(--space-5); font-size: var(--text-l); color: var(--text-muted); }
+  .todo { counter-reset: todo; display: grid; gap: var(--space-4); }
+  .todo li { counter-increment: todo; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-4); align-items: baseline; padding-bottom: var(--space-4); border-bottom: var(--line-w) solid var(--line); font-size: var(--text-l); }
+  .todo li::before { content: counter(todo); display: inline-grid; place-items: center; width: 4.5rem; height: 4.5rem; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-family: var(--font-mono); font-size: var(--text-l); font-weight: 700; }
+</style>
+</head>
+<body data-screen="next">
+<div class="slide">
+  <p class="kicker">Next</p>
+  <main class="stage">
+    <div>
+      <h1>Start with one screen.</h1>
+      <p class="ask">Questions before we try it?</p>
+    </div>
+    <ol class="todo">
+      <li>Pick one screen from this week.</li>
+      <li>Name the round it is in.</li>
+      <li>Give notes for that round only.</li>
+    </ol>
+  </main>
+  <footer class="foot"><span>Calmer design reviews</span><span class="num">5 / 5</span></footer>
+</div>
+</body>
+</html>

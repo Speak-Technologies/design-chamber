@@ -1,0 +1,53 @@
+/* Review deck: tokens.css
+   Status: confirmed (the sample's own choices, see DESIGN.md).
+   A deck is read on a shared screen, so every size here is for a 1920 x 1080 slide: the smallest text is 1.5rem (24px).
+   The shared look of every slide lives here; a slide only arranges it. One scheme (dark) on purpose. */
+
+:root {
+  color-scheme: dark;
+
+  /* Tweak knobs: plain values, no calc() and no var() */
+  --accent-h: 46;
+  --slide-pad: 96px;
+  --heading-weight: 700;
+
+  --neutral-h: 190;
+
+  /* Type: one humanist sans family for everything, a mono for numbers */
+  --font-text: "Gill Sans", "Gill Sans MT", "Trebuchet MS", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+
+  /* Type scale for a 1920px slide, ratio 1.333 from 2.25rem */
+  --text-s: 1.5rem;
+  --text-m: 2.25rem;
+  --text-l: 3rem;
+  --head-s: 4rem;
+  --head-m: 5.33rem;
+  --head-l: 7.1rem;
+  --head-xl: 9.5rem;
+  --leading-tight: 1.05;
+  --leading-body: 1.35;
+
+  /* Spacing */
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 32px;
+  --space-5: 48px;
+  --space-6: 64px;
+  --space-7: 96px;
+
+  /* Shape */
+  --radius-m: 20px;
+  --line-w: 2px;
+
+  /* Colour */
+  --bg: hsl(var(--neutral-h) 34% 9%);
+  --panel: hsl(var(--neutral-h) 30% 14%);
+  --line: hsl(var(--neutral-h) 20% 28%);
+  --text: hsl(var(--neutral-h) 24% 95%);
+  --text-muted: hsl(var(--neutral-h) 14% 72%);
+  --accent: hsl(var(--accent-h) 92% 62%);
+  --accent-ink: hsl(var(--neutral-h) 40% 8%);
+  --skip: hsl(12 72% 72%);
+}

@@ -1,0 +1,16 @@
+/* The slide frame every screen shares. Linked after tokens.css. Each slide is exactly one slide tall. */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font-family: var(--font-text); font-size: var(--text-m); line-height: var(--leading-body); }
+h1, h2, h3 { margin: 0; font-weight: var(--heading-weight); line-height: var(--leading-tight); text-wrap: balance; letter-spacing: -0.01em; }
+p { margin: 0; text-wrap: pretty; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--text-muted); }
+.accent { color: var(--accent); }
+
+.slide { position: relative; display: grid; grid-template-rows: auto 1fr auto; width: 100%; height: 100vh; padding: var(--slide-pad); overflow: hidden; }
+.kicker { font-family: var(--font-mono); font-size: var(--text-s); letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.foot { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--text-s); color: var(--text-muted); }
+.foot .num { color: var(--text-muted); }
+.slide > main { align-self: center; min-height: 0; }

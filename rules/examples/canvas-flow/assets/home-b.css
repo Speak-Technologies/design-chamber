@@ -1,0 +1,27 @@
+/* home-b, "Dense": the next six weeks as one table, the facts in a strip above it. */
+.dense { max-width: 72rem; margin-inline: auto; padding: var(--space-5) var(--space-6) var(--space-7); }
+.dense .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: var(--space-4) var(--space-6); }
+.dense h1 { margin-top: var(--space-1); font-size: var(--step-3); }
+.facts { display: flex; gap: var(--space-6); }
+.facts div { display: grid; gap: 0; }
+.facts dt { color: var(--text-muted); font-size: var(--step--1); }
+.facts dd { font-weight: 600; }
+.plan { width: 100%; margin-top: var(--space-5); border-collapse: collapse; }
+.plan thead th { text-align: left; padding: var(--space-2) var(--space-3) var(--space-2) 0; font-family: var(--font-mono); font-size: var(--step--1); font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); border-bottom: var(--line-w) solid var(--text); }
+.plan td, .plan tbody th { text-align: left; padding: var(--space-1) var(--space-3) var(--space-1) 0; height: 3rem; border-bottom: var(--line-w) solid var(--line); font-weight: 400; }
+.plan tbody th { font-weight: 600; }
+.plan .act { text-align: right; white-space: nowrap; padding-right: 0; }
+.plan tbody tr:hover { background: var(--sunken); }
+
+@media (max-width: 40rem) {
+  .dense { padding: var(--space-4) var(--space-4) 5.5rem; }
+  .facts { width: 100%; justify-content: space-between; gap: var(--space-3); }
+  .plan thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .plan, .plan tbody, .plan tr, .plan td, .plan th { display: block; }
+  .plan tr { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1) var(--space-3); padding: var(--space-3) 0; border-bottom: var(--line-w) solid var(--line); }
+  .plan td, .plan tbody th { height: auto; padding: 0; border: 0; }
+  .plan tbody th { grid-column: 1 / -1; }
+  .plan td::before { content: attr(data-label); display: block; font-family: var(--font-mono); font-size: var(--step--1); letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
+  .plan .act { grid-column: 1 / -1; text-align: left; display: flex; gap: var(--space-3); }
+  .plan .act .btn { padding-left: 0; padding-right: 0; }
+}

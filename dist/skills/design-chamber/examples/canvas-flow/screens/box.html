@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choose a box · Fieldbox</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../assets/app.css">
+</head>
+<body data-screen="box">
+<div class="flowbar">
+  <a class="back" href="home.html"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg> Cancel</a>
+  <ol class="steps" aria-label="Order steps">
+    <li aria-current="step"><span>Choose a box</span></li>
+    <li><span>Delivery day</span></li>
+    <li><span>Confirm</span></li>
+  </ol>
+  <p class="where">Step 1 of 3</p>
+</div>
+
+<main class="flow">
+  <div>
+    <header>
+      <h1>Choose your box</h1>
+      <p>Every box is packed on the morning it is delivered. Change the size or skip a week whenever you like.</p>
+    </header>
+
+    <form class="group">
+      <fieldset class="choices" id="box-size">
+        <legend>Box size</legend>
+        <label class="choice">
+          <input type="radio" name="size" value="small">
+          <span><span class="name">Small</span><span class="detail">Feeds two for the week, about 4 kg</span></span>
+          <span class="price">$18</span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="size" value="medium" checked>
+          <span><span class="name">Medium</span><span class="detail">Feeds a family of three or four, about 7 kg</span></span>
+          <span class="price">$26</span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="size" value="large">
+          <span><span class="name">Large</span><span class="detail">Feeds a shared house, about 11 kg</span></span>
+          <span class="price">$34</span>
+        </label>
+      </fieldset>
+      <p class="fineprint">Prices are sample prices, per week. <span class="tag">sample</span></p>
+
+      <div class="actions">
+        <p class="summary"><strong>Medium box</strong> <span class="num">$26</span> a week</p>
+        <a class="btn" href="delivery.html" id="to-delivery">Choose a delivery day</a>
+      </div>
+    </form>
+  </div>
+
+  <aside class="aside" aria-labelledby="peek">
+    <h2 id="peek">What a medium box holds</h2>
+    <ul class="contents">
+      <li><span>Leeks</span><span>3</span></li>
+      <li><span>Carrots</span><span>1 kg</span></li>
+      <li><span>Kale</span><span>1 bunch</span></li>
+      <li><span>Potatoes</span><span>1.5 kg</span></li>
+      <li><span>Apples</span><span>6</span></li>
+      <li><span>Thyme</span><span>1 bunch</span></li>
+    </ul>
+    <p class="note">The mix changes with the season. You see next week's box on Sunday.</p>
+  </aside>
+</main>
+</body>
+</html>
