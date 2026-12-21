@@ -343,3 +343,16 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   board still pans and zooms at about 60 frames a second on a slow machine (frame p95 16.8 ms at CPU x4).
 - **The library shows the board's picture** (`.chamber/thumb.png` through the thumbnail route) on the tile, the list
   row and the rail row once the type is shipped; a board with no picture yet keeps its mark.
+- **Pictures are read lazily and let go under pressure (W2).** A picture's file is read only when it comes into view,
+  decoded at one of three sizes (512 px, 2048 px or the file itself) by how big it shows, at most 4 reads and 2 decodes
+  at once, the nearest asked first. Decoded pictures are kept within 384 MB (128 MB on a phone), the least recently
+  drawn let go first; the bytes stay in the media cache while a picture holds them. A 200-picture board pans and zooms
+  at frame p95 16.7 ms at CPU x4 (`whiteboard-media` scenario).
+- **Uploads added together are one undo step (W2),** written once none of the batch is still going; a cancelled or
+  refused file is left out. Leaving the board cancels uploads still going and says how many.
+- **Only one video plays at a time (W2),** never by itself, and it pauses off screen, when the board is hidden and
+  on leaving. The player is a DOM layer placed from the camera, clipped to the board and under the chrome.
+- **A table's cell edit is one undo step (W2),** and works on top of the agent's edits: if the agent removes the
+  table while a cell is typed in, the words go to the "removed while you were editing" notice with Put it back.
+- **A restore that left pictures or videos behind says so (W2):** the restore answer's `missingMedia` is put in front
+  of the restore notice in plain words.

@@ -81,8 +81,8 @@ The chrome is a layer over the board. It never changes the board's size, so noth
 | Page strip | Top left | One tab per page; a click switches. The ⋯ on the open tab: Rename, Move earlier, Move later, Delete page. The + adds a page. Double click renames. A single page hides the strip until a second one exists. When the tabs do not fit, the strip scrolls sideways: the open tab stays in view, and an edge with more tabs past it fades. |
 | Undo, Redo, save status | Top right | Undo and redo are the board's own history. "Saved" is quiet; "Not saved" is a button that tries again. |
 | Notices | Under the page strip on the page; above the tool bar on the rail and the phone | What the agent or the other view changed and what went wrong. See below. |
-| Formatting row | Above the tool bar | Appears when something is selected: colour, size, font (text only) and alignment (text only). Only the controls every selected item takes are shown. Colour and Size show and say their value ("Size: Medium", a size not set being the one the item is drawn at), or "mixed" when the selected items differ. On a touch screen and the phone it also has **Duplicate** and **Delete** (there is no Delete key or Ctrl+D there), each one undo step and named for what is selected ("Delete 2 sticky notes"); **More tools** lists them too, first, above a line and the tools. Steps to delete on touch: tap the item, tap Delete, 2. |
-| Tool bar | Bottom centre | Select, Hand, Text, Sticky note, Section, Shape, Connector, Mind map, Comment and **Ask the agent**. Each tool has a tooltip with its key. |
+| Formatting row | Above the tool bar | Appears when something is selected: colour, size, font (text only) and alignment (text only). Only the controls every selected item takes are shown. One selected picture or video also gets **Alt text** and **Replace file**. Colour and Size show and say their value ("Size: Medium", a size not set being the one the item is drawn at), or "mixed" when the selected items differ. On a touch screen and the phone it also has **Duplicate** and **Delete** (there is no Delete key or Ctrl+D there), each one undo step and named for what is selected ("Delete 2 sticky notes"); **More tools** lists them too, first, above a line and the tools. Steps to delete on touch: tap the item, tap Delete, 2. |
+| Tool bar | Bottom centre | Select, Hand, Text, Sticky note, Section, Shape, Connector, Mind map, Table, Comment, **Insert** and **Ask the agent**. Each tool has a tooltip with its key. Insert is a menu (Picture or video…, Table) and shows only on a board that can be edited. |
 | Zoom | Bottom right | The percent opens a menu (50%, 100%, 200%, fit page, fit everything, fit selection). The page also has plus and minus. |
 | Pins | On the board | Comment pins follow their item. A pin whose item is gone stays where it was, dashed. Pins closer than a pin fold into a count at low zoom. |
 | Empty hint | Centre | One line: "Press S, then Enter or click, for a sticky note. Or ask the agent to fill the board." (a phone says "Tap Sticky note, then tap the board. Or ask the agent to fill it."). No templates are offered. |
@@ -92,11 +92,11 @@ The chrome is a layer over the board. It never changes the board's size, so noth
 
 | Place | Tools in the bar | The rest |
 |---|---|---|
-| Page | All nine | |
-| Rail 440 px and wider | Select, Hand, Sticky, Text, Shape, Connector | **More tools**: Section, Mind map, Comment |
-| Rail 360 to 439 px | Select, Hand, Sticky, Text | More tools |
-| Rail under 360 px | Select, Sticky | More tools |
-| Phone (390 px) | Select, Hand, Sticky, Text | More tools: Section, Shape, Connector (and Line), Mind map, Comment |
+| Page | All ten, then Insert | |
+| Rail 440 px and wider | Select, Hand, Sticky, Text, Shape, Connector, Insert | **More tools**: Section, Mind map, Table, Comment |
+| Rail 360 to 439 px | Select, Hand, Sticky, Text, Insert | More tools |
+| Rail under 360 px | Select, Sticky, Insert | More tools |
+| Phone (390 px) | Select, Hand, Sticky, Text, Insert | More tools: Section, Shape, Connector (and Line), Mind map, Table, Comment |
 | View only (a board that can’t be edited) | Select and Hand only | |
 
 Switching tools is instant: the button is pressed before anything else happens. With the keyboard, a tool that makes
@@ -204,6 +204,7 @@ What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/w
 | Connector | Shift+L | A short arrow to the right | From one item to another |
 | Line | L | A short line | Straight, no arrow heads |
 | Mind map | M | A central topic ready for typing (see [Mind maps](#mind-maps)) | |
+| Table | Shift+T | A 3 by 3 table, its first cell ready for typing (see [Tables](#tables)) | |
 | Comment, Ask the agent | C, A | Handled by the editor around the board | |
 
 - A drag snaps to other items’ edges and centres and to the grid, with guide lines. Shift keeps it square, Alt draws
@@ -216,7 +217,7 @@ What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/w
   line shown while dragging takes the same route the saved connector will.
 - Deleting a section deletes what it holds, except locked items, which stay and move out of it. Connectors to a
   deleted item stay. Duplicating a section copies what it holds inside the copy.
-- Draw (P), Eraser (E) and Table (Shift+T) come with later slices.
+- Draw (P) and Eraser (E) come with a later slice.
 
 ### Typing
 
@@ -317,6 +318,111 @@ A mind map is one item on the board: a central topic and its branches, laid out 
 - Topic words are only ever drawn as text on the board or set as plain text: markup in a topic never becomes part of
   the page.
 
+## Pictures, video and uploads
+
+What the board does with pictures and videos (WP-W2). Code: `src/ui/whiteboard/media-layer.ts` (upload tiles, the
+player, play buttons), `src/ui/whiteboard/media/pictures.ts` (the pictures the board draws),
+`src/ui/whiteboard/tools/insert.ts` (the picker, drops and pastes), the pure rules in
+`src/ui/model/board/media/insert-plan.ts`, `src/ui/styles/whiteboard-media.css`. Tests: `test/ui/board/media-insert.test.ts`
+and the `whiteboard-media` scenario.
+
+### Adding pictures and videos
+
+- **Insert, Picture or video…** opens the file picker (several files at once). The files land in the middle of the
+  view. Steps: Insert, Picture or video, pick the file: 3.
+- **Drag files onto the board**: the board shows a ring while they are over it, and they land under the pointer.
+  Steps: drop: 1.
+- **Paste** a screenshot or copied files: they land under the pointer when it is over the board, else in the middle
+  of the view.
+- Each file keeps its shape inside 480 by 480 and never grows past its own size. Several files land in rows of up to
+  four around the point. A CSV or TSV file becomes a table instead (see [Tables](#tables)).
+- Files added together are **one undo step**, once all of them have finished.
+- On a board that can't be edited, nothing is added and a notice says so.
+
+### Upload tiles
+
+While a file uploads, a tile sits where it will land and moves with the board, so panning and zooming carry on.
+
+| Tile | What it says | Buttons |
+|---|---|---|
+| Waiting | "Waiting for the other uploads" (at most 4 go at once) | Cancel |
+| Uploading | "Uploading, 40%" and a bar (a screen reader hears "Upload progress 40 percent") | Cancel |
+| Checking | "Checking the file" | Cancel |
+| Refused | The service's sentence: what is wrong with the file and how to fix it | Remove |
+| Failed | The service's sentence, such as "The disk is full. Free some space and try again." | Retry, Remove |
+
+Cancel adds nothing and the tile goes. A tile small on screen shows only its bar and an icon button, with the words
+kept for screen readers. Leaving the board stops uploads still going and a toast says so: "2 uploads were stopped
+because you left the board. Add the files again to finish them." On a touch screen the buttons are 44 px.
+
+### Pictures on the board
+
+- A picture is drawn from its file, read only when it comes into view and sharp at every zoom (a small copy far out,
+  a bigger one up close, the file itself past that). Pictures out of view are let go when memory runs short.
+- A picture whose file is gone shows a calm dashed box with "Missing: assets/name.png". A file the browser can't draw
+  says so in its box.
+- **Alt text** (the formatting row) edits the words a screen reader hears, up to 200 characters, one undo step. A
+  screen reader names a picture "Picture: sunset.png, alt text Sunset over the bay", and says when it has none or its
+  file is missing.
+- **Replace file** swaps the file and keeps the item's width and middle. A picture takes a picture, a video a video.
+- A 200-picture board pans and zooms at about 60 frames a second on a slow machine (frame p95 16.7 ms at CPU x4).
+
+### Video
+
+- A video shows its poster (the first frame) with a play button. Nothing plays by itself.
+- A click on the play button, or Enter or Space on a selected video, plays it in place. **Only one video plays at a
+  time**: starting another stops the first.
+- The player has Play or Pause, Mute and a position slider (44 px on a touch screen). It sits over the video, clipped
+  to the board, under the tool bar and the bars.
+- A video pauses when it leaves the view, when the board is hidden and when you leave the board. Escape stops it.
+- A video this device can't play says so in the player: "This device can't play this kind of video. Ask the agent
+  for an MP4 (H.264) copy."
+  A file the service can't read as a video shows the service's sentence there instead.
+- A video whose file is gone shows the missing box with no play button; Enter on it says "lost.webm is missing from
+  the board's files, so it can't play. Ask the agent to add it again."
+
+## Tables
+
+What tables do (WP-W2). Code: `src/ui/whiteboard/tools/table.ts`, the pure rules in
+`src/ui/model/board/table/table-edit.ts`, drawing in `src/shared/board/scene/table.ts`. Tests:
+`test/ui/board/table-edit.test.ts`, `test/shared/board/scene-table.test.ts` and the `whiteboard-tables` scenario.
+
+### Making a table
+
+- The **Table** tool (Shift+T, the tool bar, More tools on the rail, or Insert, Table): a click makes a 3 by 3 table
+  with its first cell open; Enter makes one in the middle of the view.
+- **Paste cells from a spreadsheet** (tab-separated text) on the board: a table in the middle of the view. Steps:
+  copy in the spreadsheet, paste on the board: 1 on the board. A first row of words over numbers becomes a header row.
+- A CSV or TSV file dropped, pasted or picked becomes a table the same way.
+- A table holds up to 200 rows, 30 columns and 5,000 cells, and a cell up to 1,000 characters. A paste past that keeps
+  what fits and a notice says what was left out.
+
+### Editing cells
+
+- Double click a cell, or select the table and press Enter, to go into its cells. The picked cell has a ring.
+- Arrows move, Shift and the arrows pick a range, Tab and Shift+Tab move along the row (wrapping), Enter and Shift+Enter
+  move down and up. Typing a character replaces the cell; F2 or Space edits what is there. Escape drops what was
+  typed, then leaves the cells.
+- A cell that holds just a number is kept as a number and sits right; everything else is words and sits left. Header
+  cells stay words.
+- Each cell typed is **one undo step**.
+- Paste in the cells fills from the picked cell and grows the table when it needs room. Ctrl+C copies the range as
+  tab-separated text a spreadsheet takes; a cell starting with =, +, - or @ is copied with a ' in front so no formula
+  runs. Delete or Backspace empties the range.
+
+### Rows, columns and the look
+
+- **Table options** (the ⋯ at the table's top right, or Shift+F10): Add row above or below, Add column left or
+  right, the header row on or off, a column's alignment, heat colours on a column or a row, Copy cells, Delete row,
+  Delete column. On a phone the menu scrolls.
+- Keys: Alt+Up and Alt+Down add a row, Alt+Left and Alt+Right add a column, Alt+Backspace deletes the row and
+  Alt+Shift+Backspace the column. A table keeps at least one row and one column.
+- **Column width**: drag a column's right edge in the header row, or Alt+Shift+Left and Right in 20-unit steps. The
+  table grows or shrinks with it.
+- On a touch screen a tap opens a cell, and the options button and the column edges are bigger.
+- If the agent removes a table while you type in a cell, the notice says "The agent removed the table you were
+  editing." with what you typed, and **Put it back** returns the table with your words.
+
 ## States
 
 | State | What shows |
@@ -330,7 +436,8 @@ A mind map is one item on the board: a central topic and its branches, laid out 
 | Made by a newer Design Chamber | The board, read only, with a notice that says so. |
 | The read failed | "Design Chamber couldn’t read this board." It tries again by itself; **Try again** and **Back to the library**. |
 | Save failed | The edit stays on the board; "Not saved" and a notice with **Try again**. |
+| A restored version is missing pictures | The restore notice starts with what did not come back, in the service's words (else "1 picture or video in this version is gone from the board's files, so it shows as missing."); those items show the missing box. |
 | Success | The board, the chrome and "Saved". |
 
 ---
-*Last updated: 2026-12-20: the open board (WP-W1-E glue); the chrome slice (WP-W1-E3); tools and typing (WP-W1-E2).*
+*Last updated: 2026-12-21: pictures, video, uploads and tables (WP-W2 UI); the open board (WP-W1-E glue); the chrome slice (WP-W1-E3); tools and typing (WP-W1-E2).*
