@@ -581,7 +581,22 @@ export type EditRequest =
   | { op: 'element'; screen: string | null; base: string; targets: ElementTarget[]; action: 'before' | 'after' | 'group' | 'ungroup' | 'delete'; neighbour?: ElementTarget }
   | { op: 'media'; screen: string | null; base: string; target: ElementTarget; upload: { uploadId: string; name: string } | null; crop?: { x: number; y: number; aspect: number | null } }
   | { op: 'goto'; screen: string; base: string; target: ElementTarget; to: string | null }
-  | { op: 'replace-text'; files: { file: string; base: string }[]; find: string; replace: string; matchCase: boolean; wholeWord: boolean; expectCount: number; notes: string[] };
+  | {
+      op: 'replace-text';
+      files: { file: string; base: string }[];
+      find: string;
+      replace: string;
+      matchCase: boolean;
+      wholeWord: boolean;
+      expectCount: number;
+      notes: string[];
+      /**
+       * Replace one place only (WP-C6): the match at `index` in `findInSource(...).matches` of `file` (document order,
+       * locked matches counted). With it, `files` is that one file, `notes` is empty and `expectCount` is 1. Without
+       * it, Replace all.
+       */
+      at?: { file: string; index: number };
+    };
 
 /** Every `EditRequest` op name. */
 export type EditOp = EditRequest['op'];

@@ -88,7 +88,13 @@ notes and stickies on it, and shows every place. The rules, the same on the page
    40,000 characters of a file that changes): past any of them it is refused with a sentence, never cut short.
 
 One version, one Undo that puts every file back byte for byte, one line for the agent ("Replaced "Sign in" with "Log
-in" in 6 places on 3 screens"). Replacing one place at a time is not built yet (KI-224).
+in" in 6 places on 3 screens").
+
+**Replace one place.** The same request with `at`, naming one place in one screen by its position in the page's list.
+The same rules hold: the file must be the bytes the page searched, only that place changes, and it is written as text
+and read again. A place in a locked part is refused with "This part is locked. Unlock it to change it.", and a place
+that isn't there any more with "That place isn't there any more. Search again; nothing was replaced." One version and
+one Undo each.
 
 ## What the agent is told
 Each hand edit adds one short structured entry to the design's hand-edit record (`.chamber/edits.json`). The next message the user sends about the design starts with a summary of those entries, so the agent re-reads the files before changing them; after it is sent, the entries are cleared. An undone edit that was not sent yet is simply removed; one that was already sent adds "Undid: …". The record holds only short quotes (80 characters at most) and fixed fields, never free text, so nothing written into the design folder can slip extra instructions into the user's message.

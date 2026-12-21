@@ -744,14 +744,6 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 > Make `test/ui/visual/fake-backend.ts` build on `src/guest/fake-services.ts` for `POST /designs/:slug/edits` (it already calls `planFakeCss` and `planFakeMedia`), or give it the same `FakeDesign` shape, then drop the routes in `canvas-media.mjs`
 
 
-### KI-224: Replace (one place) can't be asked for
-🔵 FYI · found 2026-12-21 · `src/shared/api.ts` (the `replace-text` request), `src/service/edits/ops-replace.ts` · owner: main agent (WP0), then backend-developer
-**What:** op `replace-text` replaces every unlocked place it finds; the request has no field naming one match, so the find bar's single Replace has nothing to call. Replace all works
-**Who:** the OpenChamber user · **Seen:** visible once the find bar ships · **Happens:** whenever they want to change one place only · **Effect:** they use Replace all or Edit text on that one place
-**Why not fixed now:** the request shape is a WP0 interface file and WP-C6 did not list a change to it
-**Fix prompt:**
-> Add an optional `at?: { file: string; index: number }` to the `replace-text` request in `src/shared/api.ts` (the place's position among that file's unlocked matches, as `findInSource` lists them). In `parseReplaceRequest` accept it only with one file and `expectCount` 1; in `replaceTextOp.plan` pass `planReplace` only that match (add an `only?: number` option to `planReplace` that keeps one splice and still re-scans). Tests in `test/shared/find-text.test.ts` and `test/service/core/edits-replace.test.ts`: the right place changes, every other stays, a moved index is the stale sentence
-
 ### KI-225: After a Replace all the agent isn't told which files to re-read
 🟣 Minor · found 2026-12-21 · `src/shared/agent/hand-edits.ts` (`filesOf`), `src/shared/types.ts` (the `replace-text` hand edit) · owner: main agent (WP0), then backend-developer
 **What:** the hand-edit line says "Replaced "Sign in" with "Log in" in 6 places on 3 screens" but the "re-read these files" list names none of them, because the ledger entry holds counts only

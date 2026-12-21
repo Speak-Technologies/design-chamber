@@ -365,16 +365,31 @@ export type ReplacePlan = {
   splices: ReplaceSplice[];
 };
 
-/** 'too-many': more than `FIND_MATCHES_MAX` matches (or the budget ran out); 'too-large': the file would pass `SOURCE_TEXT_MAX`; 'not-exact': the re-scan disagreed. */
-export type ReplaceRefusal = 'too-many' | 'too-large' | 'not-exact';
+/**
+ * 'too-many': more than `FIND_MATCHES_MAX` matches (or the budget ran out); 'too-large': the file would pass
+ * `SOURCE_TEXT_MAX`; 'not-exact': the re-scan disagreed. With `only`: 'missing' when there is no match at that
+ * position, 'locked' when the match there is in a locked part.
+ */
+export type ReplaceRefusal = 'too-many' | 'too-large' | 'not-exact' | 'missing' | 'locked';
 
-/** Plan Replace all in one screen's source (every unlocked match), re-scanned before it is answered. */
-export const planReplace = (source: string, find: string, replace: string, options: FindOptions, locks: readonly string[] = []): ReplacePlan | ReplaceRefusal => {
+/**
+ * Plan a Replace in one screen's source, re-scanned before it is answered: every unlocked match (Replace all), or
+ * with `only` the one match at that position in `findInSource`'s list (locked matches counted, so the page's own
+ * list index is the position).
+ */
+export const planReplace = (source: string, find: string, replace: string, options: FindOptions, locks: readonly string[] = [], only?: number): ReplacePlan | ReplaceRefusal => {
   const tree = scanHtml(source);
   const found = findIn(tree, find, options, locks);
   if (found.capped) return 'too-many';
-  const open = found.matches.filter((match) => !match.locked);
-  const locked = found.matches.length - open.length;
+  let open = found.matches.filter((match) => !match.locked);
+  let locked = found.matches.length - open.length;
+  if (only !== undefined) {
+    const chosen = Number.isSafeInteger(only) && only >= 0 ? found.matches[only] : undefined;
+    if (chosen === undefined) return 'missing';
+    if (chosen.locked) return 'locked';
+    open = [chosen];
+    locked = 0;
+  }
   if (open.length === 0) return { text: source, count: 0, locked, splices: [] };
   const replacement = escapeText(replace);
   const splices = open.map((match) => ({ from: match.from, to: match.to, replacement }));

@@ -7,7 +7,7 @@
 import { ENTRY_FILE, screenFileOf } from '../../shared/design-json.ts';
 import { elementLabelOf, locateElement, SCRIPT_MADE_MESSAGE } from '../../shared/element-target.ts';
 import { planNotesReplace } from '../../shared/find-notes.ts';
-import { findTextProblem, lockedBy, planReplace, selectorsOf, type FindOptions } from '../../shared/find-text.ts';
+import { FIND_MATCHES_MAX, findTextProblem, lockedBy, planReplace, selectorsOf, type FindOptions } from '../../shared/find-text.ts';
 import {
   GOTO_AGENT_LINK_MESSAGE,
   GOTO_CANVAS_ONLY_MESSAGE,
@@ -38,6 +38,7 @@ export const FAKE_LOCKED_MESSAGE = 'This part is locked. Unlock it to change it.
 export const FAKE_REPLACE_STALE = 'A file changed since you searched. Search again; nothing was replaced.';
 const REPLACE_TOO_LONG = "That's too long to find or replace here. Ask the agent instead.";
 const REPLACE_TOO_MANY = "That's more than 10,000 places. Replace on fewer screens, or ask the agent.";
+const REPLACE_PLACE_GONE = "That place isn't there any more. Search again; nothing was replaced.";
 const REPLACE_NOT_EXACT = "Design Chamber couldn't replace this text exactly. Nothing was replaced.";
 const REPLACE_FILE_TOO_LARGE = 'Replacing would make a screen too large to edit here. Nothing was replaced.';
 const REPLACE_NOTE_TOO_LONG = 'Replacing would make a note longer than it can be. Nothing was replaced.';
@@ -117,6 +118,16 @@ export const planFakeReplace = (entry: FakeDesign, body: Record<string, unknown>
   const files = Array.isArray(body.files) ? body.files : null;
   const ids = Array.isArray(body.notes) && body.notes.every((id): id is string => typeof id === 'string') ? body.notes : null;
   if (files === null || ids === null || (files.length === 0 && ids.length === 0)) return fail('bad-request', BAD_EDIT);
+  // Replace one place: the same rules as the service's `parseAt` (ops-replace.ts).
+  let only: number | undefined;
+  if (Object.hasOwn(body, 'at')) {
+    const at = body.at;
+    if (!isRecord(at) || Object.keys(at).length !== 2 || typeof at.file !== 'string' || typeof at.index !== 'number') return fail('bad-request', BAD_EDIT);
+    if (!Number.isSafeInteger(at.index) || at.index < 0 || at.index >= FIND_MATCHES_MAX || at.file === LAYOUT_FILE || ids.length !== 0 || expectCount !== 1) return fail('bad-request', BAD_EDIT);
+    const only1 = files.length === 1 ? files[0] : undefined;
+    if (!isRecord(only1) || only1.file !== at.file) return fail('bad-request', BAD_EDIT);
+    only = at.index;
+  }
   const options: FindOptions = { matchCase, wholeWord };
   const parsed = layoutOf(entry);
   const out: Record<string, string> = {};
@@ -134,7 +145,9 @@ export const planFakeReplace = (entry: FakeDesign, body: Record<string, unknown>
     const text = entry.files[item.file];
     if (text === undefined || hash(text) !== item.base) return fail('stale', FAKE_REPLACE_STALE);
     const screenId = item.file.startsWith('screens/') ? item.file.slice('screens/'.length, -'.html'.length) : null;
-    const plan = planReplace(text, find, replace, options, screenId === null ? [] : locksOf(entry, screenId));
+    const plan = planReplace(text, find, replace, options, screenId === null ? [] : locksOf(entry, screenId), only);
+    if (plan === 'missing') return fail('invalid', REPLACE_PLACE_GONE);
+    if (plan === 'locked') return fail('invalid', FAKE_LOCKED_MESSAGE);
     if (plan === 'too-many') return fail('too-large', REPLACE_TOO_MANY);
     if (plan === 'too-large') return fail('too-large', REPLACE_FILE_TOO_LARGE);
     if (plan === 'not-exact') return fail('invalid', REPLACE_NOT_EXACT);

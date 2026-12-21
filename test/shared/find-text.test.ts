@@ -263,6 +263,33 @@ describe('planReplace: written as text, re-scanned', () => {
   });
 });
 
+describe('planReplace with one place (`only`, the Replace button)', () => {
+  const source = page('<div><p>Sign in</p></div><p>Sign in</p><p>Sign in now</p>');
+  const lock = ['body > div:nth-of-type(1)'];
+
+  test('replaces only the match at that position in findInSource order (locked ones counted), nothing else', () => {
+    assert.equal(findInSource(source, 'Sign in', LOOSE, lock).matches.length, 3);
+    const plan = planned(planReplace(source, 'Sign in', 'Log in', LOOSE, lock, 2));
+    assert.equal(plan.count, 1);
+    assert.equal(plan.locked, 0);
+    assert.equal(plan.text, page('<div><p>Sign in</p></div><p>Sign in</p><p>Log in now</p>'));
+    assert.equal(planned(planReplace(source, 'Sign in', 'Log in', LOOSE, lock, 1)).text, page('<div><p>Sign in</p></div><p>Log in</p><p>Sign in now</p>'));
+  });
+
+  test('a locked place is refused, a position past the end is missing', () => {
+    assert.equal(planReplace(source, 'Sign in', 'Log in', LOOSE, lock, 0), 'locked');
+    assert.equal(planReplace(source, 'Sign in', 'Log in', LOOSE, lock, 3), 'missing');
+    assert.equal(planReplace(source, 'Nope', 'Log in', LOOSE, lock, 0), 'missing');
+    for (const only of [-1, 1.5, Number.NaN, Number.MAX_VALUE]) assert.equal(planReplace(source, 'Sign in', 'Log in', LOOSE, lock, only), 'missing', String(only));
+  });
+
+  test('the one place is written as text and re-scanned too', () => {
+    const plan = planned(planReplace(source, 'Sign in', '</p><script>x</script>', LOOSE, [], 0));
+    assert.equal(plan.text, page('<div><p>&lt;/p&gt;&lt;script&gt;x&lt;/script&gt;</p></div><p>Sign in</p><p>Sign in now</p>'));
+    assert.equal(planReplace(page('<p>Q& A</p><p>Q& A</p>'), ' A', 'amp;', LOOSE, [], 1), 'not-exact');
+  });
+});
+
 describe('notes: plain text, line by line', () => {
   test('a match never spans a line break; the same rules', () => {
     assert.deepEqual(findInText('Sign\nin', 'Sign in', LOOSE).matches, []);

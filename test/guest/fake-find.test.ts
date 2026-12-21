@@ -10,7 +10,7 @@ import { createFakeService, fakeHash } from '../../src/guest/fake-services.ts';
 import { FAKE_LOCKED_MESSAGE, FAKE_REPLACE_STALE } from '../../src/guest/fakes/find.ts';
 import { createServiceClient, ServiceError } from '../../src/guest/service-client.ts';
 import { LOCKED_PART_MESSAGE } from '../../src/service/edits/ops-goto.ts';
-import { REPLACE_NOTE_EMPTY_MESSAGE, REPLACE_STALE_MESSAGE, REPLACE_TOO_MANY_MESSAGE } from '../../src/service/edits/ops-replace.ts';
+import { REPLACE_LOCKED_MESSAGE, REPLACE_NOTE_EMPTY_MESSAGE, REPLACE_PLACE_GONE_MESSAGE, REPLACE_STALE_MESSAGE, REPLACE_TOO_MANY_MESSAGE } from '../../src/service/edits/ops-replace.ts';
 import { BAD_CHARACTERS_MESSAGE } from '../../src/service/edits/ops-text.ts';
 import type { EditRequest } from '../../src/shared/api.ts';
 import { screenFileOf } from '../../src/shared/design-json.ts';
@@ -53,6 +53,20 @@ const rejectsWith = (message: string) => (error: unknown): boolean => error inst
 test("the fake's sentences are the service's", () => {
   assert.equal(FAKE_LOCKED_MESSAGE, LOCKED_PART_MESSAGE);
   assert.equal(FAKE_REPLACE_STALE, REPLACE_STALE_MESSAGE);
+  assert.equal(REPLACE_LOCKED_MESSAGE, LOCKED_PART_MESSAGE);
+});
+
+test('fake Replace one place: only that place, a gone or locked one refused, a bad position unreadable', async () => {
+  const { entry, first, rel, text, edit, undo, replaceBody } = rig();
+  const answer = await edit(replaceBody({ expectCount: 1, at: { file: rel, index: 1 } }));
+  assert.equal(text(), HTML.replace('>Sign in to save', '>Log in to save'));
+  await undo(answer.edit.id);
+  await assert.rejects(edit(replaceBody({ expectCount: 1, at: { file: rel, index: 2 } })), rejectsWith(REPLACE_PLACE_GONE_MESSAGE));
+  for (const index of [-1, 1.5, 10_000, Number.NaN]) await assert.rejects(edit(replaceBody({ expectCount: 1, at: { file: rel, index } })), (error: unknown) => error instanceof ServiceError && error.status === 400);
+  await assert.rejects(edit(replaceBody({ at: { file: rel, index: 0 } })), (error: unknown) => error instanceof ServiceError && error.status === 400);
+  entry.files['layout.json'] = JSON.stringify({ schema: 'design-chamber/layout@1', locks: { elements: [{ screen: first.id, anchor: { selector: 'body > button:nth-of-type(1)', text: '', html: '<button>', rect: { x: 0, y: 0, w: 1, h: 1 }, point: { x: 0.5, y: 0.5 } } }] } });
+  await assert.rejects(edit(replaceBody({ expectCount: 1, at: { file: rel, index: 0 } })), rejectsWith(REPLACE_LOCKED_MESSAGE));
+  assert.equal(text(), HTML);
 });
 
 test('fake Replace all: text nodes only, one ledger line, Undo puts it back', async () => {

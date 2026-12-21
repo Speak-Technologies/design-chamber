@@ -68,7 +68,8 @@ An empty replacement is allowed: it deletes the matched text.
   files: { file: string; base: string }[],   // design-relative: 'screens/<id>.html', 'index.html' (page), 'layout.json'
   find: string, replace: string, matchCase: boolean, wholeWord: boolean,
   expectCount: number,                        // the unlocked places the page showed, screens and notes together, at least 1
-  notes: string[] }                           // ids of the notes that matched (canvas only)
+  notes: string[],                            // ids of the notes that matched (canvas only)
+  at?: { file: string; index: number } }      // Replace one place; leave it out for Replace all
 ```
 
 - Send only files with at least one unlocked match, each with the `sha256` it was searched at. Send `layout.json` with
@@ -99,8 +100,22 @@ An empty replacement is allowed: it deletes the matched text.
 | 413 / 422 | the text editor's file sentences | a screen past the size cap, not UTF-8, or a link |
 | 400 | Design Chamber couldn't read that edit. Nothing was saved. | a body the page should never send |
 
-**Replace (one place) is not built.** The request has no field naming one match, and `src/shared/api.ts` (WP0) was
-not changed. Until it is, the page offers Replace all only, or a single place through Edit text. See KI-224.
+## Replace one place: the same op with `at`
+
+- `at.file` is the screen file (or `index.html` on a page) and `at.index` the place's position in that file's
+  `findInSource(...).matches`: document order, **locked matches counted**, so it is the index into the list the page
+  already holds. Send `files` with that one file and its `base`, `notes: []` and `expectCount: 1`.
+- The service checks the base (409 stale if the file moved), finds again, and replaces only the match at `index`,
+  written as text and re-scanned. One version, one Undo, one ledger line (`... in 1 place on 1 screen`).
+- Notes have no single-place Replace: the user edits the note itself, or uses Replace all.
+- After it, search again: every later place in that file has moved.
+
+| Status | Sentence | When |
+|---|---|---|
+| 409 | A file changed since you searched. Search again; nothing was replaced. | the file's sha256 is not `base` |
+| 422 | That place isn't there any more. Search again; nothing was replaced. | no match at `index` in the same bytes (another query or options than the search) |
+| 422 | This part is locked. Unlock it to change it. | the match is in a locked part |
+| 400 | Design Chamber couldn't read that edit. Nothing was saved. | `index` not a whole number from 0 to 9,999, other keys in `at`, `at.file` not the one file sent, `layout.json`, notes sent, or `expectCount` not 1 |
 
 ## Link to... and Remove link: op `goto`
 

@@ -45,6 +45,9 @@ export const REPLACE_NOT_EXACT_MESSAGE = "Design Chamber couldn't replace this t
 export const REPLACE_FILE_TOO_LARGE_MESSAGE = 'Replacing would make a screen too large to edit here. Nothing was replaced.';
 export const REPLACE_NOTE_TOO_LONG_MESSAGE = 'Replacing would make a note longer than it can be. Nothing was replaced.';
 export const REPLACE_NOTE_EMPTY_MESSAGE = "Replacing would leave a note empty. Notes can't be empty, so nothing was replaced.";
+/** Replace one place: the place is in a locked part (the page's own lock sentence, `LOCKED_PART_MESSAGE` in ops-goto.ts). */
+export const REPLACE_LOCKED_MESSAGE = 'This part is locked. Unlock it to change it.';
+export const REPLACE_PLACE_GONE_MESSAGE = "That place isn't there any more. Search again; nothing was replaced.";
 export const REPLACE_NOTES_UNREADABLE_MESSAGE = "Your arrangement couldn't be read, so notes can't be changed here. Nothing was replaced.";
 
 /** Bytes all the writes of one Replace all may hold (a file's runs each write the whole file once). */
@@ -82,7 +85,8 @@ const textOf = (value: unknown, kind: 'find' | 'replace'): string => {
 /** Op `replace-text`'s request as a fresh, typed object, or 400 (413 for a query or replacement past `FIND_TEXT_MAX`). */
 export const parseReplaceRequest = (body: Obj): RequestOf<'replace-text'> => {
   const keys = ['op', 'files', 'find', 'replace', 'matchCase', 'wholeWord', 'expectCount', 'notes'];
-  if (Object.keys(body).length !== keys.length || !keys.every((key) => Object.hasOwn(body, key))) return bad();
+  const hasAt = Object.hasOwn(body, 'at');
+  if (Object.keys(body).length !== keys.length + (hasAt ? 1 : 0) || !keys.every((key) => Object.hasOwn(body, key))) return bad();
   if (!Array.isArray(body.files) || body.files.length > SCREENS_MAX + 1) return bad();
   const files = body.files.map((entry: unknown) => {
     if (!isObj(entry) || Object.keys(entry).length !== 2 || typeof entry.file !== 'string' || entry.file.length > 64) return bad();
@@ -98,7 +102,21 @@ export const parseReplaceRequest = (body: Obj): RequestOf<'replace-text'> => {
   const { expectCount } = body;
   if (typeof expectCount !== 'number' || !Number.isSafeInteger(expectCount) || expectCount < 1) return bad();
   if (files.every((entry) => entry.file === LAYOUT_FILE) && notes.length === 0) return bad();
-  return { op: 'replace-text', files, find: textOf(body.find, 'find'), replace: textOf(body.replace, 'replace'), matchCase: body.matchCase, wholeWord: body.wholeWord, expectCount, notes };
+  const at = hasAt ? parseAt(body.at, files, notes, expectCount) : undefined;
+  const request: RequestOf<'replace-text'> = { op: 'replace-text', files, find: textOf(body.find, 'find'), replace: textOf(body.replace, 'replace'), matchCase: body.matchCase, wholeWord: body.wholeWord, expectCount, notes };
+  return at === undefined ? request : { ...request, at };
+};
+
+/**
+ * Replace one place: `at` names a screen file the request sends (the only one), and a whole-number position below
+ * `FIND_MATCHES_MAX`; no notes, and `expectCount` 1. Anything else is the unreadable edit.
+ */
+const parseAt = (value: unknown, files: readonly { file: string }[], notes: readonly string[], expectCount: number): { file: string; index: number } => {
+  if (!isObj(value) || Object.keys(value).length !== 2 || typeof value.file !== 'string') return bad();
+  const { index } = value;
+  if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0 || index >= FIND_MATCHES_MAX) return bad();
+  if (files.length !== 1 || files[0]?.file !== value.file || value.file === LAYOUT_FILE || notes.length !== 0 || expectCount !== 1) return bad();
+  return { file: value.file, index };
 };
 
 // ---- reading ----
@@ -202,8 +220,12 @@ export const replaceTextOp: OpModule<RequestOf<'replace-text'>> = {
     const tooMany = (): ApiError => new ApiError('too-large', REPLACE_TOO_MANY_MESSAGE);
     for (const entry of screenFiles) {
       const source = await readScreen(dir, entry.file, entry.base);
-      const plan = planReplace(source, request.find, request.replace, options, locksOf(entry.file));
+      const plan = planReplace(source, request.find, request.replace, options, locksOf(entry.file), request.at?.index);
       switch (plan) {
+        case 'missing':
+          throw new ApiError('invalid', REPLACE_PLACE_GONE_MESSAGE);
+        case 'locked':
+          throw new ApiError('invalid', REPLACE_LOCKED_MESSAGE);
         case 'too-many':
           throw tooMany();
         case 'too-large':

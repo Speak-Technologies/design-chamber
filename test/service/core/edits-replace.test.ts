@@ -18,6 +18,8 @@ import { ROLLED_BACK_MESSAGE } from '../../../src/service/edits/execute.ts';
 import type { OpModules } from '../../../src/service/edits/op-module.ts';
 import {
   REPLACE_FILE_TOO_LARGE_MESSAGE,
+  REPLACE_LOCKED_MESSAGE,
+  REPLACE_PLACE_GONE_MESSAGE,
   REPLACE_NOTE_EMPTY_MESSAGE,
   REPLACE_SPREAD_MESSAGE,
   REPLACE_STALE_MESSAGE,
@@ -369,5 +371,80 @@ describe('op replace-text: Replace all', () => {
     await replaceAll(rig, { files: [], notes: ['n1', 's1'], expectCount: 2 });
     const layout = JSON.parse(await rig.tmp.read('shop/layout.json')) as { noteEdits: Record<string, { text: string }> };
     assert.deepEqual(layout.noteEdits, { n1: { text: 'Log in comes first' }, s1: { text: 'Remember: Log in' } });
+  });
+});
+
+describe('op replace-text with `at`: Replace one place', () => {
+  const one = async (rig: Rig, at: unknown, extra: Record<string, unknown> = {}) =>
+    rig.edits.apply('shop', { op: 'replace-text', files: await filesOf(rig, ['screens/home.html']), find: 'sign in', replace: 'Log in', matchCase: false, wholeWord: false, expectCount: 1, notes: [], at, ...extra });
+
+  test('replaces only the place at that position, one version, one ledger line, Undo byte for byte', async (t) => {
+    const rig = await setup(t);
+    await make(rig);
+    // home's places in order: the link (0), the heading (1), the wrapped sentence (2).
+    const answer = await one(rig, { file: 'screens/home.html', index: 1 });
+    assert.equal(answer.edit.label, 'Replaced "sign in" with "Log in" in 1 place');
+    assert.deepEqual(answer.edit.files, ['screens/home.html']);
+    assert.equal(await rig.tmp.read('shop/screens/home.html'), HOME.replace('<h1>Sign in to order', '<h1>Log in to order'));
+    assert.equal((await versionsOf(rig.tmp)).length, 1);
+    const [line] = await ledgerOf(rig.tmp);
+    assert.ok(line?.kind === 'replace-text');
+    assert.deepEqual({ count: line.count, screens: line.screens }, { count: 1, screens: 1 });
+    await rig.edits.undo('shop', answer.edit.id);
+    assert.ok((await readFile(rig.tmp.at('shop/screens/home.html'))).equals(Buffer.from(HOME)));
+  });
+
+  test('a place in a locked part is refused with the lock sentence, nothing written', async (t) => {
+    const rig = await setup(t);
+    const locked = JSON.stringify({ schema: 'design-chamber/layout@1', locks: { elements: [{ screen: 'about', anchor: { selector: 'body > div:nth-of-type(1)', text: 'Sign in', html: '<div>', rect: { x: 0, y: 0, w: 1, h: 1 }, point: { x: 0.5, y: 0.5 } } }] } });
+    await make(rig, { 'layout.json': locked });
+    const ask = { files: await filesOf(rig, ['screens/about.html']) };
+    await assert.rejects(one(rig, { file: 'screens/about.html', index: 0 }, ask), rejectsWith('invalid', REPLACE_LOCKED_MESSAGE));
+    assert.equal(await rig.tmp.read('shop/screens/about.html'), ABOUT);
+    assert.equal((await versionsOf(rig.tmp)).length, 0);
+    // The unlocked place beside it goes through.
+    await one(rig, { file: 'screens/about.html', index: 1 }, ask);
+    assert.equal(await rig.tmp.read('shop/screens/about.html'), page('<div class="card"><p>Sign in</p></div><p>Log in</p>'));
+  });
+
+  test('the file moved since the search: stale; the place is gone in the same file: refused; nothing written', async (t) => {
+    const rig = await setup(t);
+    await make(rig);
+    const files = await filesOf(rig, ['screens/home.html']);
+    await writeFile(rig.tmp.at('shop/screens/home.html'), HOME.replace('<h1>Sign in to order', '<h1>Order'));
+    await assert.rejects(one(rig, { file: 'screens/home.html', index: 2 }, { files }), rejectsWith('stale', REPLACE_STALE_MESSAGE));
+    await writeFile(rig.tmp.at('shop/screens/home.html'), HOME);
+    await assert.rejects(one(rig, { file: 'screens/home.html', index: 3 }), rejectsWith('invalid', REPLACE_PLACE_GONE_MESSAGE));
+    await assert.rejects(one(rig, { file: 'screens/home.html', index: 0 }, { find: 'not here' }), rejectsWith('invalid', REPLACE_PLACE_GONE_MESSAGE));
+    await untouched(rig);
+  });
+
+  test('a bad position or a request that names more than one place is refused as unreadable, nothing written', async (t) => {
+    const rig = await setup(t);
+    await make(rig);
+    const home = 'screens/home.html';
+    const bad: [unknown, Record<string, unknown>][] = [
+      [{ file: home, index: -1 }, {}],
+      [{ file: home, index: Number.NaN }, {}],
+      [{ file: home, index: 1.5 }, {}],
+      [{ file: home, index: 1e21 }, {}],
+      [{ file: home, index: Number.POSITIVE_INFINITY }, {}],
+      [{ file: home, index: FIND_MATCHES_MAX }, {}],
+      [{ file: home, index: '1' }, {}],
+      [{ file: home }, {}],
+      [{ file: home, index: 0, extra: 1 }, {}],
+      [{ file: 'screens/about.html', index: 0 }, {}],
+      [{ file: '../x/screens/home.html', index: 0 }, {}],
+      [{ file: 'layout.json', index: 0 }, {}],
+      [null, {}],
+      [[home, 0], {}],
+      [{ file: home, index: 0 }, { expectCount: 2 }],
+      [{ file: home, index: 0 }, { notes: ['u1'] }],
+      [{ file: home, index: 0 }, { files: await filesOf(rig, [home, 'screens/about.html']) }],
+    ];
+    for (const [at, extra] of bad) {
+      await assert.rejects(one(rig, at, extra), rejectsWith('bad-request', TEXT_BAD_EDIT_MESSAGE), JSON.stringify({ at, extra }).slice(0, 90));
+    }
+    await untouched(rig);
   });
 });
