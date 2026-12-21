@@ -742,3 +742,13 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** it works and says each name; the owner asked for click only plus a keyboard route, not a short one
 **Fix prompt:**
 > In `connect-pick-model.ts` start the Tab order at the item nearest the selected one (by distance between their centres) and walk outward in reading order from there, Shift+Tab the other way. Add the check to the `connect` part of `whiteboard-emoji.mjs`: from a selected sticky the first Tab outlines a neighbour within 400 px.
+
+
+### KI-321: Five more file name cleaners lack the Windows device name rule
+🟣 Minor · found 2026-12-21 · `src/shared/data/data-json.ts:414`, `src/shared/system-json.ts:1717`, `src/shared/export-names.ts:12`, `src/service/references/types.ts:126` · owner: backend-developer
+**What:** on Windows a name whose first part (before the first dot, minus spaces before that dot) is a device name (`CON`, `PRN`, `AUX`, `NUL`, `COM0` to `COM9`, `LPT0` to `LPT9`, and the superscript forms `COM¹`, `COM²`, `COM³`, `LPT¹`, `LPT²`, `LPT³`) is opened as the device, so a file saved as `CON .png` or `nul . x.csv` does not land on disk as a file. Commit `d4908153` added one helper, `isWindowsDeviceName` in `src/shared/file-name.ts`, and uses it for design reference names (`cleanReferenceName`) and whiteboard media names (`media-rel.ts`). These name cleaners do not use it yet: `src/shared/data/data-json.ts` line 414 (no trim of spaces before the dot), `src/shared/system-json.ts` lines 1717 and 1742 (no superscripts, no trim), `src/shared/export-names.ts` lines 12 and 28 (the whole stem is checked, so `CON .x` and the superscript forms pass), and `src/service/references/types.ts` line 126 `isReferenceName` (no device check).
+**Who:** a Windows user, or an agent writing on Windows, who names a data source, a design system file, an export or a reference that way · **Seen:** visible: the write fails or the file does not land on disk
+**Happens:** one of those names is written on Windows · **Effect:** a failed or lost write, not a wrong file elsewhere
+**Why not fixed now:** a small real bug in the name cleaners; the shared helper exists and can be adopted one cleaner at a time
+**Fix prompt:**
+> In each place call `isWindowsDeviceName` from `src/shared/file-name.ts` and give a refused name the same `-file` rename `cleanReferenceName` uses; add a hostile-name case (`CON .png`, `nul . x.csv`, `COM¹.txt`) to each cleaner's tests; one cleaner at a time, tests first.
