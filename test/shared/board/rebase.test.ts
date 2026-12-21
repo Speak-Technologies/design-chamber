@@ -492,6 +492,47 @@ describe('rebase: a fresh id for an add they took is never one already in use', 
   });
 });
 
+describe('rebase: the user\'s own save that landed unconfirmed (KI-95)', () => {
+  const text = (id: string, value: string): BoardOp => ({ op: 'set', id, props: { text: value } });
+
+  test('a later change to the same text wins with no clash', () => {
+    const base = BASE();
+    const pending: PendingTx[] = [{ id: 't1', ops: [text('a', 'v2')] }, { id: 't2', ops: [text('a', 'v3')] }];
+    const result = rebase(base, applyOps(base, pending[0]?.ops ?? []).board, pending);
+    assert.equal(item(result.board, 'a')?.text, 'v3');
+    assert.deepEqual(result.clashes, []);
+    assert.deepEqual(result.ops, [text('a', 'v3')]);
+    assert.deepEqual(result.dropped.map((entry) => [entry.tx, entry.reason]), [['t1', 'reflected']]);
+    assert.deepEqual(result.txs.map((tx) => [tx.id, tx.ops.length]), [['t1', 0], ['t2', 1]]);
+  });
+
+  test('removing the page after an edit on it, the edit landed: the page goes with no clash', () => {
+    const base = BASE();
+    const pending: PendingTx[] = [{ id: 't1', ops: [{ op: 'set', id: 'c', props: { color: 'pink' } }] }, { id: 't2', ops: [{ op: 'page-remove', id: 'p2' }] }];
+    const result = rebase(base, applyOps(base, pending[0]?.ops ?? []).board, pending);
+    assert.equal(result.board.pages.some((entry) => entry.id === 'p2'), false);
+    assert.deepEqual(result.clashes, []);
+  });
+
+  test('the agent really changing the text after the landed save still clashes', () => {
+    const base = BASE();
+    const pending: PendingTx[] = [{ id: 't1', ops: [text('a', 'v2')] }, { id: 't2', ops: [text('a', 'v3')] }];
+    const theirs = applyOps(base, [text('a', 'agent')]).board;
+    const result = rebase(base, theirs, pending);
+    assert.equal(item(result.board, 'a')?.text, 'agent');
+    assert.deepEqual(kinds(result.clashes), ['changed:item:a']);
+  });
+
+  test('an order change then a remove, both landed: the board is the file, nothing replayed', () => {
+    const base = BASE();
+    const pending: PendingTx[] = [{ id: 't1', ops: [{ op: 'z', id: 'a', index: 3 }] }, { id: 't2', ops: [{ op: 'remove', id: 'b' }] }];
+    const landed = applyOps(base, pending.flatMap((tx) => tx.ops)).board;
+    const result = rebase(base, landed, pending);
+    assert.deepEqual(result.ops, []);
+    assert.deepEqual(result.board, landed);
+  });
+});
+
 // ---- properties ----
 
 /** The user's work that did not survive: each entry names an entity that changed in `mine` but not in the result, with no clash for it. */

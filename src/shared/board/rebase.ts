@@ -276,10 +276,67 @@ const pickProps = (props: BoardProps, keys: readonly string[]): BoardProps => Ob
 const valueOf = (value: Obj | null | undefined, key: string): JsonValue | null => (value === null || value === undefined || !Object.hasOwn(value, key) ? null : (value[key] as JsonValue));
 
 /**
+ * How many leading pending transactions `theirs` already holds, exactly: `theirs` is `base` with just those applied.
+ * That is the user's own save that landed while its answer was lost and the service no longer remembers it, or a
+ * draft whose save landed as its view closed (KI-95). Judged from `base`, what that save changed would read as
+ * someone else's, and the user's later change to the same thing would clash with the user's own earlier words.
+ * 0 when no prefix matches, and when `theirs` is `base` (then nothing landed). The things each transaction touched are
+ * compared first, which is cheap; the whole board only when they match.
+ */
+const landedPrefix = (base: BoardFile, theirs: BoardFile, pending: readonly PendingTx[]): number => {
+  const t = indexBoard(theirs);
+  const at = createApplier(base);
+  const tableKey = createTableKeys();
+  const sameItem = (id: string): boolean => {
+    const mine = at.item(id);
+    const their = t.items.get(id)?.item ?? null;
+    if (mine === null || their === null) return mine === their;
+    // A table's rows are compared row by row through the keys, not cell by cell for every transaction.
+    if (mine.type === 'table' && their.type === 'table') return tableKey(mine) === tableKey(their) && changedKeys(mine, their, ['rows', 'cols']).length === 0;
+    return jsonEqual(mine, their);
+  };
+  const same = (key: EntityKey): boolean => {
+    if (key === 'board') return changedKeys(at.board() as unknown as Obj, theirs as unknown as Obj, ['pages']).length === 0;
+    if (key.startsWith('page:')) {
+      const mine = at.page(key.slice('page:'.length));
+      const their = t.pages.get(key.slice('page:'.length))?.page ?? null;
+      return mine === null || their === null ? mine === their : changedKeys(mine, their, ['items']).length === 0;
+    }
+    if (key.startsWith('topic:')) return sameItem(key.slice('topic:'.length, key.indexOf('/')));
+    return sameItem(key.slice('item:'.length));
+  };
+  let landed = 0;
+  let moved: boolean | null = null;
+  pending.forEach((tx, n) => {
+    const ops = tx.ops.filter((op) => isObject(op));
+    for (const op of ops) at.apply(op);
+    if (!ops.flatMap(opEntities).every(same) || !jsonEqual(at.board(), theirs)) return;
+    moved ??= !jsonEqual(base, theirs);
+    if (moved) landed = n + 1;
+  });
+  return landed;
+};
+
+/**
  * Rebases the user's pending transactions (made on `base`) onto `theirs`. See the table at the top of this file.
  * Answers the ops to save next, the merged board, the clashes to list, and what was dropped and why.
+ *
+ * A leading run of transactions `theirs` already holds exactly is the user's own save (`landedPrefix`): those are
+ * dropped as already there, and the rest are rebased from `theirs`, so nothing in that save reads as someone else's.
  */
 export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly PendingTx[]): RebaseResult => {
+  const landed = landedPrefix(base, theirs, pending);
+  if (landed === 0) return rebaseOnto(base, theirs, pending);
+  const head = pending.slice(0, landed);
+  const rest = rebaseOnto(theirs, theirs, pending.slice(landed));
+  return {
+    ...rest,
+    txs: [...head.map((tx) => ({ ...tx, ops: [] })), ...rest.txs],
+    dropped: [...head.flatMap((tx) => tx.ops.filter((op) => isObject(op)).map((op) => ({ tx: tx.id, op, reason: 'reflected' as const }))), ...rest.dropped],
+  };
+};
+
+const rebaseOnto = (base: BoardFile, theirs: BoardFile, pending: readonly PendingTx[]): RebaseResult => {
   const b = indexBoard(base);
   const t = indexBoard(theirs);
   /** The user's own final state: what Use mine restores, and how an add that already landed is recognised. */

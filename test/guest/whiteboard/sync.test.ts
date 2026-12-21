@@ -599,6 +599,28 @@ describe('a version restored, and a save whose answer was lost', () => {
     doc.dispose();
   });
 
+  test('the service forgot the lost save and the user typed on: the later text is kept, and the agent is not blamed (KI-95)', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    doc.apply([setText('st_1', 'Pricing v2')], 'Edit text');
+    let patches = 0;
+    rig.intercept = (request) => {
+      if (!isPatch(request)) return undefined;
+      patches += 1;
+      if (patches === 1) return 'lose';
+      return patches === 2 ? refusal(409, 'stale', 'The board changed since your last save. Your changes are kept and saved on top of it.') : undefined;
+    };
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    doc.apply([setText('st_1', 'Pricing v3, typed while the save was out')], 'Edit text');
+    await rig.drain(doc);
+    await settle();
+    // Mutation: skip the landed prefix in `rebase`: the view and the file say "Pricing v2" behind a clash notice.
+    assert.equal(itemOf(rig.file(), 'st_1')?.text, 'Pricing v3, typed while the save was out');
+    assert.ok(viewIsFile(doc.state(), rig));
+    assert.deepEqual(doc.state().notices, []);
+    doc.dispose();
+  });
+
   test('the file cannot be read while changes wait: the save shows as failed with the reason, flush answers, and it saves once reads work', async () => {
     const rig = createRig();
     const doc = await rig.open();
