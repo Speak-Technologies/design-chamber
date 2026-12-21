@@ -944,6 +944,8 @@ export const BOARD_TEXT_MAX = 10_000;
 export const BOARD_RUNS_MAX = 2_000;
 /** Every coordinate stays within this many board units of the origin, each way. */
 export const BOARD_COORD_MAX = 1_000_000;
+/** A connector's `lane`: how many steps further out than usual its elbow passes the shapes it goes round. */
+export const BOARD_LANE_MAX = 7;
 /** An item's width and height. */
 export const BOARD_ITEM_SIDE_MAX = 200_000;
 export const BOARD_ITEM_SIDE_MIN = 1;

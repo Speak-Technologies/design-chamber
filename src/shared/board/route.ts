@@ -8,12 +8,14 @@
 //   made of the obstacle edges, with a bend penalty. Obstacles are the items inside the ends' box grown by 200 units,
 //   the 40 nearest at most, each grown by 16; the end items and the sections either end sits in are not obstacles. An
 //   end item is left by a short stub along its side, so the line never doubles back through it. Past 2,000 expansions
-//   (or with no way through) the route is the plain 3-segment elbow.
+//   (or with no way through) the route is the plain 3-segment elbow. A connector's `lane` (1 to `BOARD_LANE_MAX`) grows
+//   the obstacles by that many more steps, so links that go round the same shapes run beside each other instead of on
+//   one line. Without it nothing changes.
 //
 // Rotated items are obstacles by their rotated bounds; their ends attach to the unrotated box, as the scene draws them.
 // `createRouter(page)` gives the scene builder its `route` hook (`ItemContext.route` in scene/build.ts).
 
-import { BOARD_COORD_MAX, BOARD_SECTION_DEPTH_MAX } from '../limits.ts';
+import { BOARD_COORD_MAX, BOARD_LANE_MAX, BOARD_SECTION_DEPTH_MAX } from '../limits.ts';
 import { isObject, own } from './parse.ts';
 import { frameOf, rotatedBounds, type ConnectorRoute } from './scene/build.ts';
 import { hasCustomOutline, ROUNDED_RADIUS_MAX, ROUNDED_RADIUS_SHARE, shapeOutlineExit, shapeSidePoint, type Box, type Point } from './scene/shapes.ts';
@@ -41,6 +43,8 @@ export type RouteHint = { from?: Point; to?: Point };
 export const ROUTE_AREA_MARGIN = 200;
 export const ROUTE_OBSTACLES_MAX = 40;
 export const ROUTE_OBSTACLE_GROWTH = 16;
+/** How much further out each `lane` of a connector runs. */
+export const ROUTE_LANE_STEP = 24;
 export const ROUTE_EXPANSIONS_MAX = 2_000;
 /** What a bend costs, in board units of length. */
 export const ROUTE_BEND_PENALTY = 60;
@@ -267,9 +271,9 @@ const containers = (item: RouteItem | null, items: ReadonlyMap<string, RouteItem
 /**
  * The obstacles an elbow between `a` and `b` goes around: items whose bounds meet the ends' box grown by 200, the 40
  * nearest to the line between the ends (ties in the order given), each grown by 16. End items, their sections and
- * anything covering an end point are left out.
+ * anything covering an end point are left out. `lane` grows each further, but never over an end point.
  */
-export const routeObstacles = (a: EndSpec, b: EndSpec, items: ReadonlyMap<string, RouteItem>, obstacles: Iterable<RouteItem>): Box[] => {
+export const routeObstacles = (a: EndSpec, b: EndSpec, items: ReadonlyMap<string, RouteItem>, obstacles: Iterable<RouteItem>, lane = 0): Box[] => {
   const pa = roughPoint(a) ?? { x: 0, y: 0 };
   const pb = roughPoint(b) ?? { x: 0, y: 0 };
   const boxes = [a.item ?? { x: pa.x, y: pa.y, w: 0, h: 0 }, b.item ?? { x: pb.x, y: pb.y, w: 0, h: 0 }];
@@ -288,7 +292,8 @@ export const routeObstacles = (a: EndSpec, b: EndSpec, items: ReadonlyMap<string
     if (!item.obstacle || skip.has(item.id)) continue;
     const box = item.bounds;
     if (box.x > right || box.x + box.w < left || box.y > bottom || box.y + box.h < top) continue;
-    const grown = grow(box, ROUTE_OBSTACLE_GROWTH);
+    let grown = grow(box, ROUTE_OBSTACLE_GROWTH + lane * ROUTE_LANE_STEP);
+    if (lane > 0 && points.some((p) => strictlyInside(p, grown))) grown = grow(box, ROUTE_OBSTACLE_GROWTH);
     if (points.some((p) => strictlyInside(p, grown))) continue;
     near.push({ box: grown, distance: segmentDistance(centre(box), pa, pb), order });
   }
@@ -362,10 +367,10 @@ const DIRS: readonly Point[] = Object.freeze([
 const dirOf = (side: Side | null): number => (side === null ? 4 : side === 'right' ? 0 : side === 'left' ? 1 : side === 'bottom' ? 2 : 3);
 const opposite = (dir: number): number => (dir === 4 ? 4 : dir ^ 1);
 
-const elbow = (a: EndSpec, b: EndSpec, items: ReadonlyMap<string, RouteItem>, obstacles: Iterable<RouteItem>, limits: RouteLimits): ConnectorRoute => {
+const elbow = (a: EndSpec, b: EndSpec, items: ReadonlyMap<string, RouteItem>, obstacles: Iterable<RouteItem>, limits: RouteLimits, lane: number): ConnectorRoute => {
   const starts = candidates(a);
   const goals = candidates(b);
-  const blocks = routeObstacles(a, b, items, obstacles);
+  const blocks = routeObstacles(a, b, items, obstacles, lane);
   // The end items are kept clear by the stub's length, so the line never runs back through them.
   for (const end of [a, b]) if (end.item !== null) blocks.push(grow(end.item, ROUTE_STUB));
   const stubs = [...starts, ...goals].map(stubOf);
@@ -481,6 +486,9 @@ const elbow = (a: EndSpec, b: EndSpec, items: ReadonlyMap<string, RouteItem>, ob
   return { points: simplify([start.point, ...nodes, found.finish.end.point]), curved: false };
 };
 
+/** A connector's lane as a whole number the search can use; 0 for anything else a file holds. */
+const laneOf = (connector: BoardItem): number => Math.min(BOARD_LANE_MAX, Math.max(0, Math.trunc(num(own(connector, 'lane')) ?? 0)));
+
 // ---- the entry points ----
 
 /**
@@ -491,7 +499,7 @@ const elbow = (a: EndSpec, b: EndSpec, items: ReadonlyMap<string, RouteItem>, ob
 export const routeConnector = (connector: BoardItem, items: ReadonlyMap<string, RouteItem>, obstacles: Iterable<RouteItem> = items.values(), hint: RouteHint = {}, limits: RouteLimits = {}): ConnectorRoute => {
   const [a, b] = settle(readEnd(own(connector, 'from'), items, hint.from), readEnd(own(connector, 'to'), items, hint.to));
   const kind = own(connector, 'route');
-  const route = kind === 'elbow' ? elbow(a, b, items, obstacles, limits) : kind === 'curved' ? curved(a, b) : straight(a, b);
+  const route = kind === 'elbow' ? elbow(a, b, items, obstacles, limits, laneOf(connector)) : kind === 'curved' ? curved(a, b) : straight(a, b);
   const points = route.points.map((p) => ({ x: clampCoord(p.x), y: clampCoord(p.y) }));
   // Both ends at one point (a shape joined to itself, an end dragged onto the other): still a line of two points.
   if (points.length === 1) points.push({ ...(points[0] as Point) });

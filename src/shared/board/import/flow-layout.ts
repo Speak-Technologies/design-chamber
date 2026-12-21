@@ -8,9 +8,10 @@
 //   that go back (a retry loop) run around one side.
 // - Link labels are wrapped, then each is moved along its own route (the board's router) to a spot that covers no shape
 //   and no other label. When a spot can't be found the gaps grow and it is laid out again.
-// - A link the router would draw through a shape (a long one, past the router's search limit) is given other sides.
+// - A link the router would draw through a shape, or along a link it shares no end with, is given other sides, a lane
+//   further out (route.ts `lane`) or another place along its sides. So is one whose label has no clear place.
 
-import { BOARD_COORD_MAX, BOARD_ITEM_SIDE_MAX } from '../../limits.ts';
+import { BOARD_COORD_MAX, BOARD_ITEM_SIDE_MAX, BOARD_LANE_MAX } from '../../limits.ts';
 import type { JsonObject } from '../../types.ts';
 import { layoutText } from '../fonts/layout.ts';
 import { layoutLayered } from '../layered.ts';
@@ -34,8 +35,8 @@ const SECTION_MIN_W = 240;
 const LABEL_LINE = 22;
 /** Above this many links none is re-routed and labels stay in the middle of their lines: the search would take too long. */
 export const IMPORT_ROUTE_CHECK_MAX = 250;
-/** Routes tried with other sides over one whole import, so a tangle that can't be cleared doesn't take seconds. */
-const REROUTES_MAX = 600;
+/** Routes tried over one whole import, so a tangle that can't be cleared doesn't take seconds. 84 links need about 700. */
+const REROUTES_MAX = 900;
 /** Gap sizes tried in turn until every label has room. */
 const SPREAD = [1, 1.5, 2.25];
 /** Places along a link to try for its label, the middle first. */
@@ -281,31 +282,108 @@ class Chart {
 const connectorItem = (link: Link, ids: ReadonlyMap<string, string>, sides: Sides, labelAt: number | undefined): JsonObject => ({
   id: link.id,
   type: 'connector',
-  from: { item: ids.get(link.from) ?? '', ...(sides === undefined ? {} : { side: sides.from }) },
-  to: { item: ids.get(link.to) ?? '', ...(sides === undefined ? {} : { side: sides.to }) },
+  from: { item: ids.get(link.from) ?? '', ...(sides === undefined ? {} : { side: sides.from, ...(sides.fromAt === undefined || sides.fromAt === 0.5 ? {} : { at: sides.fromAt }) }) },
+  to: { item: ids.get(link.to) ?? '', ...(sides === undefined ? {} : { side: sides.to, ...(sides.toAt === undefined || sides.toAt === 0.5 ? {} : { at: sides.toAt }) }) },
   route: 'elbow',
+  ...(sides?.lane === undefined ? {} : { lane: sides.lane }),
   ...(link.edge.arrow ? {} : { heads: { end: 'none' } }),
   ...(link.edge.style === 'dashed' ? { line: { style: 'dashed' } } : link.edge.style === 'thick' ? { line: { weight: 4 } } : {}),
   ...(link.label === '' ? {} : { label: link.label }),
   ...(labelAt === undefined || labelAt === 0.5 ? {} : { labelAt }),
 });
 
-type Sides = { from: Side; to: Side } | undefined;
+/** The sides a link leaves and arrives by, how far along each (0.5, the middle, when it isn't said), and its lane. */
+type Sides = { from: Side; to: Side; fromAt?: number; toAt?: number; lane?: number } | undefined;
 
-/** Side pairs tried for a link that runs through a shape: round one side first, then corners, then the rest. */
+/** Side pairs tried for a link that needs another way: round one side first, then corners, then the rest. */
 const OTHER_SIDES: readonly Sides[] = [
   ...(['right', 'left', 'bottom', 'top'] as const).map((side) => ({ from: side, to: side })),
   undefined,
   ...(['right', 'left', 'bottom', 'top'] as const).flatMap((from) => (['top', 'left', 'bottom', 'right'] as const).filter((to) => to !== from).map((to) => ({ from, to }))),
 ];
+/** Then, for the best side pairs, places off the middle of each side, which move the line into a lane of its own. */
+const OTHER_PLACES: readonly (readonly [number, number])[] = [[0.3, 0.5], [0.7, 0.5], [0.5, 0.3], [0.5, 0.7], [0.3, 0.3], [0.7, 0.7], [0.3, 0.7], [0.7, 0.3]];
+const PLACED_PAIRS = 6;
 
 type Route = (sides: Sides, link: Link) => Point[];
 
-/** Each link's sides and route, with other sides for any link that runs through a shape that isn't one of its ends. */
-const clearLines = (route: Route, links: readonly Link[], first: readonly Sides[], shapes: ReadonlyMap<string, Box>, budget: { left: number }): { sides: Sides[]; routes: Map<string, Point[]>; crossing: number } => {
+/** Lines closer than this read as one line, and lines closer than `APART` are hard to tell apart from further out. */
+const LANE = 8;
+const APART = 20;
+/** Two links that run together this far or less make a joint (counted once), not a shared line (counted by length). */
+const SHARED_OK = 24;
+const NEAR_OK = 100;
+/** Rounds over the links: each is routed again against where the others ended up. The first only changes sides. */
+const ROUNDS = 5;
+
+/** What makes a route worse, by unit of length or by count. `unclear`: no place for its label, or a joint with a line it has nothing to do with. `askew`: it slides along the side it should meet. */
+const costs = { through: 1e6, shared: 20, near: 10, unclear: 1_000, askew: 10_000, cross: 40, length: 0.2, bend: 20 };
+
+/** How far two routes run along each other within a lane, and how often they cross. */
+const meeting = (a: readonly Point[], b: readonly Point[]): { along: number; near: number; crossings: number } => {
+  let along = 0;
+  let near = 0;
+  let crossings = 0;
+  for (let n = 1; n < a.length; n += 1) {
+    const p = a[n - 1] as Point;
+    const q = a[n] as Point;
+    const flat = Math.abs(p.y - q.y) < 0.5;
+    for (let m = 1; m < b.length; m += 1) {
+      const r = b[m - 1] as Point;
+      const s = b[m] as Point;
+      if (flat === Math.abs(r.y - s.y) < 0.5) {
+        const [apart, from, to, from2, to2] = flat ? [p.y - r.y, p.x, q.x, r.x, s.x] : [p.x - r.x, p.y, q.y, r.y, s.y];
+        if (Math.abs(apart) >= APART) continue;
+        const run = Math.max(0, Math.min(Math.max(from, to), Math.max(from2, to2)) - Math.max(Math.min(from, to), Math.min(from2, to2)));
+        if (Math.abs(apart) < LANE) along += run;
+        else near += run;
+      } else {
+        const [h1, h2, v1, v2] = flat ? [p, q, r, s] : [r, s, p, q];
+        if (Math.min(h1.x, h2.x) < v1.x && Math.max(h1.x, h2.x) > v1.x && Math.min(v1.y, v2.y) < h1.y && Math.max(v1.y, v2.y) > h1.y) crossings += 1;
+      }
+    }
+  }
+  return { along, near, crossings };
+};
+
+const boundsOf = (points: readonly Point[]): Box => {
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+};
+const overlapsNear = (a: Box, b: Box): boolean => a.x < b.x + b.w + APART && b.x < a.x + a.w + APART && a.y < b.y + b.h + APART && b.y < a.y + a.h + APART;
+
+const samePlace = (a: Point | undefined, b: Point | undefined): boolean => a !== undefined && b !== undefined && Math.abs(a.x - b.x) + Math.abs(a.y - b.y) < LANE;
+/** The box a label takes when its middle is `spot` of the way along a route. */
+const labelBox = (points: readonly Point[], spot: number, extent: { w: number; h: number }): Box => {
+  const { point } = pointAlong(points, spot);
+  return { x: point.x - extent.w / 2, y: point.y - extent.h / 2, w: extent.w, h: extent.h };
+};
+
+/** Whether the step from `at` to `next` leaves by `side`. */
+const leavesBy = (side: Side, at: Point, next: Point): boolean =>
+  side === 'top' ? next.y < at.y && next.x === at.x : side === 'bottom' ? next.y > at.y && next.x === at.x : side === 'left' ? next.x < at.x && next.y === at.y : next.x > at.x && next.y === at.y;
+/** The router's last resort can reach a side along its edge instead of head on. */
+const isAskew = (sides: Sides, points: readonly Point[]): boolean => {
+  const [start, second] = points;
+  const [before, end] = points.slice(-2);
+  if (sides === undefined || start === undefined || second === undefined || before === undefined || end === undefined) return false;
+  return !leavesBy(sides.from, start, second) || !leavesBy(sides.to, end, before);
+};
+
+const lengthOf = (points: readonly Point[]): number => points.reduce((sum, p, n) => (n === 0 ? 0 : sum + Math.abs(p.x - (points[n - 1] as Point).x) + Math.abs(p.y - (points[n - 1] as Point).y)), 0);
+
+/**
+ * Each link's sides and route. A link that runs through a shape that isn't one of its ends, or along another link it
+ * shares no end with, or that leaves its label no clear place, tries other sides, lanes and places along its sides; a
+ * few rounds settle the links against each other.
+ */
+const clearLines = (route: Route, links: readonly Link[], first: readonly Sides[], shapes: ReadonlyMap<string, Box>, budget: { left: number }): { sides: Sides[]; routes: Map<string, Point[]>; unclear: number } => {
   const index = createGridIndex();
   for (const [key, box] of shapes) index.set(key, { x: box.x + 1, y: box.y + 1, w: box.w - 2, h: box.h - 2 });
-  const hits = (points: readonly Point[], link: Link): number => {
+  const through = (points: readonly Point[], link: Link): number => {
     const found = new Set<string>();
     for (let n = 1; n < points.length; n += 1) {
       const p = points[n - 1] as Point;
@@ -316,28 +394,86 @@ const clearLines = (route: Route, links: readonly Link[], first: readonly Sides[
     }
     return found.size;
   };
-  const sides: Sides[] = [];
-  const routes = new Map<string, Point[]>();
-  let crossing = 0;
-  links.forEach((link, n) => {
-    let chosen = first[n];
-    let points = route(chosen, link);
-    let worst = hits(points, link);
-    if (worst > 0) {
-      for (const other of OTHER_SIDES) {
-        if (budget.left <= 0) break;
-        budget.left -= 1;
-        const tried = route(other, link);
-        const count = hits(tried, link);
-        if (count < worst) [chosen, points, worst] = [other, tried, count];
-        if (worst === 0) break;
+  type Way = { sides: Sides; points: Point[]; box: Box; through: number; askew: boolean; own: number };
+  const wayOf = (sides: Sides, points: Point[], link: Link): Way => ({ sides, points, box: boundsOf(points), through: through(points, link), askew: isAskew(sides, points), own: lengthOf(points) * costs.length + points.length * costs.bend });
+  const memo = new Map<string, Way>();
+  const way = (n: number, sides: Sides): Way | null => {
+    const key = `${n} ${sides === undefined ? '' : `${sides.from} ${sides.to} ${sides.fromAt ?? 0.5} ${sides.toAt ?? 0.5} ${sides.lane ?? 0}`}`;
+    const seen = memo.get(key);
+    if (seen !== undefined) return seen;
+    if (budget.left <= 0) return null;
+    budget.left -= 1;
+    const link = links[n] as Link;
+    const points = route(sides, link);
+    const made = wayOf(sides, points, link);
+    memo.set(key, made);
+    return made;
+  };
+  const chosen: Way[] = links.map((link, n) => wayOf(first[n], route(first[n], link), link));
+  budget.left -= links.length;
+  /** Whether the link's label fits somewhere along it over no shape and no other line. */
+  const hasLabelRoom = (one: Way, link: Link, beside: readonly Way[]): boolean =>
+    (link.branch ? BRANCH_SPOTS : LABEL_SPOTS).some((spot) => {
+      const box = labelBox(one.points, spot, link.extent ?? { w: 0, h: 0 });
+      return index.query(box).length === 0 && !beside.some((other) => other.points.some((q, m) => m > 0 && crosses(other.points[m - 1] as Point, q, box)));
+    });
+  /** What a way costs beside the ones the other links have now; `bad` is what makes it a fault. */
+  const judge = (n: number, one: Way): { bad: number; soft: number; unclear: boolean; cost: number } => {
+    const link = links[n] as Link;
+    const beside: Way[] = [];
+    let unclear = 0;
+    let shared = 0;
+    let near = 0;
+    let crossings = 0;
+    chosen.forEach((other, m) => {
+      if (m === n || !overlapsNear(one.box, other.box)) return;
+      const rival = links[m] as Link;
+      beside.push(other);
+      // A line that leaves where another arrives reads as one line with an arrow head in its middle.
+      if ((rival.to === link.from && samePlace(other.points[other.points.length - 1], one.points[0])) || (rival.from === link.to && samePlace(other.points[0], one.points[one.points.length - 1]))) unclear += 1;
+      const met = meeting(one.points, other.points);
+      crossings += met.crossings;
+      if (rival.from === link.from || rival.to === link.to) return;
+      if (met.along > SHARED_OK) shared += met.along;
+      else if (met.along > 0) unclear += 1;
+      if (met.near > NEAR_OK) near += met.near;
+    });
+    const bad = one.through * costs.through + shared * costs.shared;
+    if (link.extent !== null && !hasLabelRoom(one, link, beside)) unclear += 1;
+    const soft = near * costs.near + unclear * costs.unclear + (one.askew ? costs.askew : 0);
+    return { bad, soft, unclear: bad > 0 || unclear > 0 || one.askew, cost: bad + soft + crossings * costs.cross + one.own };
+  };
+  for (let round = 0; round < ROUNDS; round += 1) {
+    let changed = false;
+    links.forEach((_, n) => {
+      let best = chosen[n] as Way;
+      let score = judge(n, best);
+      if (score.bad === 0 && score.soft === 0) return;
+      const start = best;
+      const tried: { sides: Sides; cost: number }[] = [];
+      const attempt = (sides: Sides): void => {
+        const one = way(n, sides);
+        if (one === null) return;
+        const next = judge(n, one);
+        tried.push({ sides, cost: next.cost });
+        if (next.cost < score.cost) [best, score] = [one, next];
+      };
+      for (const sides of OTHER_SIDES) attempt(sides);
+      const clear = (): boolean => score.bad === 0 && score.soft === 0;
+      if (round > 0 && !clear()) {
+        const pairs = tried.flatMap((one) => (one.sides === undefined ? [] : [{ sides: one.sides, cost: one.cost }])).sort((a, b) => a.cost - b.cost).slice(0, PLACED_PAIRS);
+        for (const { sides } of pairs) for (let lane = 1; lane <= BOARD_LANE_MAX && !clear(); lane += 1) attempt({ ...sides, lane });
+        for (const { sides } of pairs) for (const [fromAt, toAt] of OTHER_PLACES) if (!clear()) attempt({ ...sides, fromAt, toAt });
       }
-    }
-    if (worst > 0) crossing += 1;
-    sides.push(chosen);
-    routes.set(link.id, points);
-  });
-  return { sides, routes, crossing };
+      if (best !== start) {
+        chosen[n] = best;
+        changed = true;
+      }
+    });
+    if (!changed && round > 0) break;
+  }
+  const routes = new Map(links.map((link, n) => [link.id, (chosen[n] as Way).points]));
+  return { sides: chosen.map((one) => one.sides), routes, unclear: links.filter((_, n) => judge(n, chosen[n] as Way).unclear).length };
 };
 
 /** Where each label goes along its route, and how many labels still cover a shape or another label. */
@@ -357,8 +493,7 @@ const placeLabels = (routes: ReadonlyMap<string, Point[]>, links: readonly Link[
     const { w, h } = link.extent;
     let best: { spot: number; hard: number; soft: number; box: Box } | null = null;
     for (const spot of link.branch ? BRANCH_SPOTS : LABEL_SPOTS) {
-      const { point } = pointAlong(points, spot);
-      const box = { x: point.x - w / 2, y: point.y - h / 2, w, h };
+      const box = labelBox(points, spot, link.extent);
       // A hair of air round it.
       const probe = { x: box.x - 2, y: box.y - 2, w: w + 4, h: h + 4 };
       const hard = covering(solid, probe);
@@ -439,11 +574,11 @@ export const flowOps = (chart: FlowChart, place: FlowPlace): FlowOpsResult => {
       const titles = chart.groups.map((group) => ({ ...(laid.boxes.get(group.key) as Box), h: SECTION_TITLE_BAND }));
       const placed = placeLabels(cleared.routes, links, [...boxes.values()], titles);
       labels = placed.at;
-      faults = cleared.crossing + placed.covered;
+      faults = cleared.unclear + placed.covered;
     }
     const connectors = links.map((link, n) => connectorItem(link, ids, sides[n], labels.get(link.id)));
     if (best === null || faults < best.faults) best = { items: [...sections, ...shapes, ...connectors], faults };
-    if (faults === 0) break;
+    if (faults === 0 || budget.left <= 0) break;
   }
   if (best === null) return { ok: false, message: "That diagram doesn't fit on this board page. Import onto a new page, or split it." };
   return { ok: true, ops: best.items.map((item) => ({ op: 'add', page: place.page, item })), ids: best.items.map((item) => item.id as string) };

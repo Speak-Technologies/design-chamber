@@ -26,6 +26,7 @@ import type { CheckCode, CheckFindingData, CheckParams, Rect } from '../types.ts
 import { stripInvisible } from '../display-text.ts';
 import { placeMissing } from './placement.ts';
 import { runsToPlain } from './rich-text.ts';
+import { createRouter } from './route.ts';
 import { boxesMeet, buildScene, rotatedBounds, type PathCommand, type Point, type Scene, type SceneItem, type SceneLook } from './scene/build.ts';
 import type { BoardProblem, ParseBoardResult } from './parse.ts';
 import type { BoardFile, BoardItem, BoardPage } from './schema.ts';
@@ -102,7 +103,7 @@ export const boardModel = (board: BoardFile, look: SceneLook, place: PlaceFn = p
     count += items.length;
     const page: BoardPage = { ...raw, items };
     const single: BoardFile = { ...board, pages: [page] };
-    const scene = buildScene(single, page.id, null, look, { textCache });
+    const scene = buildScene(single, page.id, null, look, { textCache, route: createRouter(page) });
     pages.push({
       index,
       page,

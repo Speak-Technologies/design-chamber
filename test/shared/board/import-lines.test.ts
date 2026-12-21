@@ -1,7 +1,8 @@
 // QA of the Mermaid import (owner's case: an integration flow with decisions, retry loops and error paths). The links
 // must stay apart: two links that share neither their start nor their end may not be drawn along one line, or an error
 // path reads as the loop next to it. And `dc check` must judge and picture the lines the editor draws.
-// Mutations that must turn it red: no route given to buildScene in check-rules; no shared-line fault in flow-layout.
+// Mutations that must turn it red: no route given to buildScene in check-rules; no shared-line fault in flow-layout
+// (or no lanes: the five step flow).
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
@@ -49,14 +50,23 @@ const STEP = (id: string, name: string): string => `  subgraph s_${id} [${name}]
   ${id}c -->|no| fail[(Failure log)]
   ${id}q -->|permanent error| fail
 `;
-const NIGHTLY = `flowchart TD
-  start([Nightly sync]) --> fetch
-${STEP('fetch', 'Fetch')}${STEP('load', 'Load')}  fetchok --> load
-  loadok --> more{More batches?}
-  more -->|yes| fetch
+const nightly = (names: readonly string[]): string => {
+  const ids = names.map((name) => name.toLowerCase());
+  return `flowchart TD
+  start([Nightly sync]) --> ${ids[0]}
+${names.map((name, n) => STEP(ids[n] as string, name)).join('')}${ids.slice(1).map((id, n) => `  ${ids[n]}ok --> ${id}\n`).join('')}  ${ids[ids.length - 1]}ok --> more{More batches?}
+  more -->|yes| ${ids[0]}
   more -->|no| done([Finished])
   fail --> done
 `;
+};
+const FLOWS = [
+  ['order sync', ORDER_SYNC],
+  ['nightly sync', nightly(['Fetch', 'Load'])],
+  ['nightly sync, four steps', nightly(['Fetch', 'Clean', 'Match', 'Load'])],
+  ['nightly sync, five steps', nightly(['Fetch', 'Clean', 'Match', 'Load', 'Report'])],
+] as const;
+const DIRECTIONS = ['TD', 'LR'] as const;
 
 const imported = (text: string): BoardFile => {
   const start = board([page('pg_1', [])]);
@@ -65,14 +75,14 @@ const imported = (text: string): BoardFile => {
   return applyOps(start, result.ops).board;
 };
 
-/** Units two axis-aligned lines run along each other (within 3 units). */
-const along = (a: readonly { x: number; y: number }[], b: readonly { x: number; y: number }[]): number => {
+/** Units two axis-aligned lines run along each other (within `apart` units). */
+const along = (a: readonly { x: number; y: number }[], b: readonly { x: number; y: number }[], apart: number): number => {
   let sum = 0;
   for (let n = 1; n < a.length; n += 1) {
     for (let m = 1; m < b.length; m += 1) {
       const [p, q, r, s] = [a[n - 1], a[n], b[m - 1], b[m]] as { x: number; y: number }[] as [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }, { x: number; y: number }];
       for (const [u, v] of [['x', 'y'], ['y', 'x']] as const) {
-        if (Math.abs(p[u] - q[u]) > 0.5 || Math.abs(r[u] - s[u]) > 0.5 || Math.abs(p[u] - r[u]) > 3) continue;
+        if (Math.abs(p[u] - q[u]) > 0.5 || Math.abs(r[u] - s[u]) > 0.5 || Math.abs(p[u] - r[u]) > apart) continue;
         sum += Math.max(0, Math.min(Math.max(p[v], q[v]), Math.max(r[v], s[v])) - Math.max(Math.min(p[v], q[v]), Math.min(r[v], s[v])));
       }
     }
@@ -80,7 +90,7 @@ const along = (a: readonly { x: number; y: number }[], b: readonly { x: number; 
   return sum;
 };
 
-const sharedLines = (file: BoardFile): string[] => {
+const sharedLines = (file: BoardFile, apart = 3, most = 0): string[] => {
   const only = file.pages[0] as BoardPage;
   const route = createRouter(only);
   const zero = { x: 0, y: 0 };
@@ -90,15 +100,20 @@ const sharedLines = (file: BoardFile): string[] => {
   });
   return links.flatMap((a, n) => links.slice(n + 1).flatMap((b) => {
     if (a.from === b.from || a.to === b.to) return [];
-    const shared = Math.round(along(a.points, b.points));
-    return shared > 60 ? [`${a.name} and ${b.name}: ${shared}`] : [];
+    const shared = Math.round(along(a.points, b.points, apart));
+    return shared > most ? [`${a.name} and ${b.name}: ${shared}`] : [];
   }));
 };
 
 describe('an imported integration flow can be followed', () => {
-  for (const [name, text] of [['order sync', ORDER_SYNC], ['nightly sync', NIGHTLY]] as const) {
+  for (const direction of DIRECTIONS) for (const [title, source] of FLOWS) {
+    const name = `${direction} ${title}`;
+    const text = source.replace('flowchart TD', `flowchart ${direction}`);
     test(`${name}: links with different starts and ends are not drawn on one line`, () => {
-      assert.equal(sharedLines(imported(text)).join('\n'), '');
+      const file = imported(text);
+      assert.equal(sharedLines(file).join('\n'), '');
+      // And a long run beside another link keeps a gap that shows from further out.
+      assert.equal(sharedLines(file, 15, 100).join('\n'), '');
     });
 
     test(`${name}: dc check judges the lines the editor draws, so it reports none through a shape`, () => {

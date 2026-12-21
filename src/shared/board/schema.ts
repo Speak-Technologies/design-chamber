@@ -197,6 +197,8 @@ export type ConnectorItem = BoardItemBase & {
   label?: string;
   /** 0 to 1 along the path. */
   labelAt?: number;
+  /** Elbow only: 1 to `BOARD_LANE_MAX`, how many steps further out than usual it passes the shapes it goes round. */
+  lane?: number;
 };
 
 /** A mind-map topic (AD-16): an entity of its own for merge and undo. `x`, `y` only in free mode, relative to the root. */
