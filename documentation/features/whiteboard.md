@@ -84,6 +84,17 @@ never by writing a file itself.
   are not numbers are left white and counted ("3 cells aren't numbers").
 - **Copy** gives tab-separated text a spreadsheet pastes cell for cell. A cell that starts with `=`,
   `+`, `-`, `@`, a tab or a line break gets a `'` in front, so a spreadsheet never runs it as a formula.
+- **Cell colours** come from the sticky palette (yellow, orange, pink, green, blue, purple, gray, white).
+  A coloured cell is stored as `{"text": "Done", "fill": "green"}`; clearing the colour gives the plain
+  cell back, and a number that gets a colour keeps its digits as text (it still counts as a number for
+  heat colours). The words are drawn in the ink the palette picks for that colour, as on a sticky (every
+  pair passes 4.5:1 in light and dark). A cell's own colour wins over the heat colour and the header
+  tint; in forced colours (high contrast) no cell colours are drawn. Any other `fill` is kept in the
+  file, drawn without a colour and listed as a warning naming the row and column; a `fill` that isn't
+  text is refused. Typing, Delete and a spreadsheet paste change the words and keep the colour; copied
+  text carries no colour; a table copied as a whole, moved rows and columns, Undo and the agent's-changes
+  Undo all keep it. The editor's colour menu for cells is not built yet: today a colour comes from the
+  agent or from a pasted table.
 
 ## Board changes in the next message
 Each save is summed up per board page in the board's ledger (`.chamber/edits.json`): what was
@@ -373,5 +384,8 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   on leaving. The player is a DOM layer placed from the camera, clipped to the board and under the chrome.
 - **A table's cell edit is one undo step (W2),** and works on top of the agent's edits: if the agent removes the
   table while a cell is typed in, the words go to the "removed while you were editing" notice with Put it back.
+  A cell's words and its colour merge as two fields: the user colouring a cell while the agent rewrites its words
+  keeps both; both changing the colour (or both the words) shows theirs with a clash notice and Use mine; the agent
+  adding or removing rows or columns under a pending cell edit drops it with the same notice.
 - **A restore that left pictures or videos behind says so (W2):** the restore answer's `missingMedia` is put in front
   of the restore notice in plain words.
