@@ -604,3 +604,21 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** it needs a theme island (the view's colours set from one place for the whole window) and a hand-edit route, which are Phase 5 with the other hand edits
 **Fix prompt:**
 > Give `.dc-data-view` a `data-scheme` that is the page's `appearance` (or the host's scheme for `follow`), set the `--oc-*` tokens it reads from the matching scheme's host tokens, and add a Light, Dark, Follow control in the ⋯ menu that writes the choice with `set-appearance`. Tests: the visual scenario in both host themes with `appearance: "dark"`; `chartPalette` called with the forced scheme. Gates: `npm run check`.
+
+### KI-405: No test checks that the bundle uses the `partsTimeMs` value it is passed
+🟣 Minor · found 2026-12-21 · `src/service/bundle.ts:828`, `test/service/render/bundle-parts.test.ts:143` · owner: backend-developer
+**What:** `bundleDocument` takes an optional `partsTimeMs` cap and the time-cap test passes 1500 ms, but the test only checks which pictures are quiet, never how long the bundle took. A change that ignores the passed value and always applies the 15 second default leaves the test green, after about 15 seconds.
+**Who:** whoever runs the bundle time-cap test · **Seen:** silent, the test still passes but takes about 15 seconds
+**Happens:** any change that stops reading the passed cap · edge case of the test · **Effect:** the time-cap test guards nothing and slows down by ten times
+**Why not fixed now:** found by the WP-D7 QA round 2; a missing assertion, not a product bug
+**Fix prompt:**
+> In `test/service/render/bundle-parts.test.ts`, in the time-cap test that calls `bundle(tmp.root, 1500)`, record the time before the call and assert the elapsed time is under about 10 seconds. Mutation: replace `options.partsTimeMs ?? PART_PICTURES_TIME_MS` in `src/service/bundle.ts` with `PART_PICTURES_TIME_MS`, and the test must go red in about 15 seconds. Gates: `npm run typecheck`, `node --test --test-concurrency=1 test/service/render/bundle-parts.test.ts`.
+
+### KI-406: An embedded picture can't be reached by keyboard
+🟣 Minor · found 2026-12-21 · `src/service/bundle.ts:209` · owner: ui-ux-developer
+**What:** `pictureMarkup` draws an `<img>` inside a `<picture>`, and nothing opens the part on keyboard focus or Enter: an `<img>` takes no focus. A mouse click or a tap opens its data page from Play and Present, but Tab skips the picture.
+**Who:** keyboard and screen-reader users of a design with an embedded part · **Seen:** the part opens only with a pointer; Tab skips it
+**Happens:** every embed, in Play and Present · **Effect:** a keyboard user can't open a part's data page from the design (they can still open the data page from the library)
+**Why not fixed now:** the WP-D7 spec asks only for a click on the part; found by QA round 2
+**Fix prompt:**
+> In `src/service/bundle.ts` `pictureMarkup`, wrap the `<picture>` in a focusable element with the accessible name `Open <part title>` only where it is not already inside a link, and have the bridge open the part's data page on Enter and Space as it does on click. Tests in `test/service/render/bundle-parts.test.ts` and the bridge tests: a part alone is focusable with that name and Enter opens its data page; a part inside a link keeps the link. Gates: `npm run check`, `npm run guest-check`.
