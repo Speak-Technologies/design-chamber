@@ -2,7 +2,7 @@
 // which layout a surface gets, the host tokens the chart palette reads, what the live region says, the header's
 // chips, a part's own As of, the one action a part offers in each state and its menu. Pure: no DOM.
 
-import type { PaletteHostTokens } from '../../shared/data/scene/palette.ts';
+import { chartPalette, systemTokensOfCss, type ChartPalette, type PaletteHostTokens } from '../../shared/data/scene/palette.ts';
 import { formatValue } from '../../shared/data/scene/format.ts';
 import type { TextNode } from '../../shared/data/types.ts';
 import type { PlannedPart, ViewPlan } from '../../shared/data/view-plan.ts';
@@ -36,6 +36,22 @@ const PALETTE_KEYS = [
   'syntaxVariable',
   'syntaxOperator',
 ] as const;
+
+export type DataPaletteInput = {
+  /** `ready.theme.tokens` from the host, as the SDK sends it. */
+  hostTokens: unknown;
+  dark: boolean;
+  /** `GET /data/:slug` `systemTokensCss`: the text of the page's `system/tokens.css`, when the folder holds a plain copy. */
+  systemTokensCss?: unknown;
+};
+
+/**
+ * The chart colours for one scheme (AD-D16): the page's design system copy first, else the host theme, else the
+ * built-in colour-blind-safe set. A field that is not text counts as no copy. Pure and cheap, so a page change or a
+ * theme switch just asks again.
+ */
+export const dataPaletteOf = (input: DataPaletteInput): ChartPalette =>
+  chartPalette({ system: typeof input.systemTokensCss === 'string' ? systemTokensOfCss(input.systemTokensCss) : null, host: hostPaletteTokens(input.hostTokens), scheme: input.dark ? 'dark' : 'light' });
 
 /**
  * The host theme's tokens (`ready.theme.tokens`, as the SDK sends them) the chart palette reads (AD-D16). Strings only;

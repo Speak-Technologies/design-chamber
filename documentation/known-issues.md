@@ -587,14 +587,14 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Add `parts?: boolean` to `BundleOptions` in `src/service/bundle.ts` (default true); when false, `embedPart` leaves the tag as authored and reads nothing. Pass `parts: false` from `inputsOf` in `src/service/handoff/plan.ts` and from the inputs-only bundle in `src/service/check/static.ts`. Test in `test/service/render/bundle-parts.test.ts`: with `parts: false` the provider is never asked and the HTML is byte for byte. Gates: `npm run check`, `npm run guest-check`.
 
-### KI-410: A data page can't use its design system's chart colours yet
-🟣 Minor · found 2026-12-21 · `src/ui/data/data-view.ts` (`chartPalette({ system: null })`), `src/shared/data/scene/palette.ts` (`systemTokensOfCss`) · owner: backend-developer
-**What:** the chart palette is worked out in light and dark from a design system's tokens (`systemTokensOfCss` over the system's `tokens.css`), but no service route hands a data page its design system's copy and the service doesn't link a data page to a system, so the page passes `system: null` and uses the host theme's colours.
-**Who:** someone who made a data page with a design system in mind · **Seen:** charts in the host's colours, not the system's
-**Happens:** every data page · **Effect:** the colours follow the theme (light and dark) but not the system's brand
-**Why not fixed now:** WP-D6 is the UI lane; the route is `src/shared/api.ts` and `src/service/**`
+### KI-410: A data page takes a design system's chart colours only from a copy, and only some colour formats
+🟣 Minor · found 2026-12-21 · `src/shared/color.ts` (`parseCssColor`), `src/shared/data/scene/palette.ts` (`readColour`, `systemTokensOfCss`) · owner: backend-developer
+**What:** the window now takes the chart colours from the page's copy of a design system's tokens (`GET /data/:slug` `systemTokensCss`), but the copy exists only when the agent has put the system's tokens file in the page folder as `system/tokens.css` (nothing links a data page to a design system yet, KI-423). Even then `parseCssColor` reads only hex, `rgb()` and `color(srgb)`, so a token value written as `oklch()`, `hsl()`, `var()` or `color-mix()` is silently skipped, although `rules/system-reference/foundations.md:8-9` allows all four.
+**Who:** someone whose data page should use a design system's colours · **Seen:** charts in the host theme's colours, or a system with some of its colours missing
+**Happens:** a data page with no copy, or a copy whose colours use those functions · **Effect:** the palette falls back to the host theme (or a shorter system set); nothing says which values were skipped
+**Why not fixed now:** `parseCssColor` is shared code that the contrast figures use too, outside the UI lane
 **Fix prompt:**
-> Add a `system` field to the data page's `GET /data/:slug` answer (the linked system's `tokens.css` text, capped at `SYSTEM_CSS_READ_MAX`, or null), filled from the data page's linked system the way a design's copy is read. In `src/ui/data/data-view.ts` pass `system: page?.system ? systemTokensOfCss(page.system) : null` to `chartPalette` and redraw the palette when the page is read again. Tests: a page with a system answers its tokens; the view's palette uses them in light and dark (`test/ui/data/` plus the `data-story` visual scenario, dark and light). Gates: `npm run check`, `npm run guest-check`.
+> In `src/shared/color.ts` teach `parseCssColor` (or a palette-only reader in `src/shared/data/scene/palette.ts`) `hsl()`, `oklch()` and `oklab()`, and resolve `var()` and `color-mix()` against the other tokens of the same file before the palette reads them (`systemTokensOfCss`; mind the 64-character limit in `readColour`). `rules/system-reference/foundations.md:8-9` allows `oklch()`, `hsl()`, `var()` and `color-mix()` in token values, and today they are silently skipped. Tests in `test/shared/data/scene/palette.test.ts` and `test/shared/color.test.ts`: each form gives the right colour, a cycle of `var()` gives none without hanging. Gates: `npm run check`, `npm run guest-check`.
 
 ### KI-411: A data page's `appearance` and a Light, Dark or Follow control are not built
 🟣 Minor · found 2026-12-21 · `src/ui/data/data-view.ts`, `src/shared/data/types.ts` (`DataJson.appearance`) · owner: ui-ux-developer

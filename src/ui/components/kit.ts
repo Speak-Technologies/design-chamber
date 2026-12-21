@@ -120,6 +120,9 @@ export type MenuNotes = {
 type ActionEntry = Extract<MenuEntry, { id: string }>;
 const actionsOf = (items: readonly MenuEntry[]): ActionEntry[] => items.filter((item): item is ActionEntry => 'id' in item);
 
+/** The least a menu is squeezed to in a very short window: about two rows, so there is always something to read and scroll. */
+const MENU_MIN_HEIGHT = 96;
+
 let openMenuClose: (() => void) | null = null;
 
 /** Opens a menu under `anchor`. Returns its closer. One menu at a time. */
@@ -232,6 +235,8 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
   const room = Math.max(below, rect.top - 8) - 4;
   const whole = popup.scrollHeight + (popup.offsetHeight - popup.clientHeight);
   if (whole > popup.offsetHeight) popup.style.maxHeight = `${Math.max(popup.offsetHeight, Math.round(Math.min(whole, room)))}px`;
+  // A window shorter than the whole menu (a phone held sideways): the menu takes the room there is and scrolls inside its own box.
+  else if (whole > room) popup.style.maxHeight = `${Math.max(MENU_MIN_HEIGHT, Math.round(room))}px`;
   const height = popup.offsetHeight;
   if (height > below && rect.top - 8 > below) popup.style.top = `${Math.max(8, Math.round(rect.top - 4 - height))}px`;
   const overflow = rect.left + popup.offsetWidth - window.innerWidth + 8;

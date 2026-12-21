@@ -71,6 +71,10 @@ export type FakeDataHooks = {
   log: () => FakeDataLog;
   /** The agent writes data.json that isn't JSON (true) or fixes it again (false); a `files` event follows. */
   breakJson: (slug: string, broken: boolean) => void;
+  /** The text of the page's `system/tokens.css` (a design system copy) the page answers from now on, or null for none; a `files` event follows. */
+  setSystemTokens: (slug: string, css: string | null) => void;
+  /** The page's title, or null when this fake has no such data page (the export fake names its jobs by it). */
+  titleOf: (slug: string) => string | null;
   /** The service's warnings for a page from now on (a newer schema, a part left out); a `files` event follows. */
   setWarnings: (slug: string, warnings: { code: string; message: string }[]) => void;
 };
@@ -368,7 +372,7 @@ const spendDefinition = (): DataJson =>
 
 // ---------------------------------------------------------------- the fake
 
-type Page = { title: string; definition: () => DataJson; results: () => PartResult[]; failLoads: number; change?: AgentChange; datasets: DatasetView[]; removed: Set<string>; broken?: boolean; warnings?: { code: string; message: string }[] };
+type Page = { systemTokensCss?: string; title: string; definition: () => DataJson; results: () => PartResult[]; failLoads: number; change?: AgentChange; datasets: DatasetView[]; removed: Set<string>; broken?: boolean; warnings?: { code: string; message: string }[] };
 
 /** A source as the Sources panel lists it. */
 const datasetView = (id: string, title: string, fields: Partial<DatasetView> = {}): DatasetView => ({
@@ -398,6 +402,8 @@ const SEED_SOURCES: Readonly<Record<string, () => DatasetView[]>> = {
     datasetView('targets', 'Targets', { rows: 12, columns: 3, bytes: 640, acceptedAt: OLD, status: 'changed-outside', reason: 'targets.csv changed on disk since it was read. Open the page again to read it.', source: { summary: 'sources/targets.csv', full: null, tool: null, link: null, file: { name: 'targets.csv', encoding: 'utf-8', delimiter: ',', sheet: null } } }),
     datasetView('by-region', 'Revenue by region', { kind: 'calc', rows: 5, columns: 2, bytes: null, source: { summary: 'From Orders, grouped by region', full: null, tool: null, link: null, file: null } }),
   ],
+  // The story page reads the same orders (its parts are the store's), so its export menu has one CSV row.
+  'launch-story': () => [datasetView('orders', 'Orders', { rows: 50_000, columns: 6, bytes: 3_412_000, source: { summary: 'sources/orders.csv', full: null, tool: null, link: null, file: { name: 'orders.csv', encoding: 'utf-8', delimiter: ',', sheet: null } } })],
   'support-desk': () => [
     datasetView('tickets', 'Tickets', { rows: 8_311, columns: 2, bytes: 402_000, badValues: 14, source: { summary: 'sources/tickets.csv', full: null, tool: null, link: null, file: { name: 'tickets.csv', encoding: 'utf-8', delimiter: ',', sheet: null } } }),
     datasetView('csat', 'Satisfaction survey', { rows: null, columns: 0, bytes: 12_000, status: 'unreadable', reason: 'csat.json isn’t valid JSON: a comma is missing on line 42.', source: { summary: 'sources/csat.json', full: null, tool: null, link: null, file: { name: 'csat.json', encoding: 'utf-8', delimiter: null, sheet: null } } }),
@@ -470,6 +476,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     warnings: page.broken === true ? [{ code: 'data-not-json', message: "data.json isn't valid JSON yet, so this page can't be shown." }] : [...(page.warnings ?? [])],
     notice: null,
     secretFiles: [],
+    ...(page.systemTokensCss !== undefined ? { systemTokensCss: page.systemTokensCss } : {}),
   });
 
   const resultOf = (slug: string, part: string): PartResult | undefined => pageOf(slug).results().find((r) => r.part === part);
@@ -753,6 +760,12 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${slug}`, title, url: chipUrlOf('design', slug, ''), text: 'Continue this data page.', data: { slug, kind: 'data' } };
       return { text: `[Design Chamber] Continue the data page "${title}".`, commentIds: [], omitted: [], chip, handEdits: null };
     },
+    // A data page's ZIP: the service answers at once with the saved file (WP-D8); the answer has no notes field.
+    'POST /designs/:slug/export': (req) => {
+      const slug = req.params.slug ?? '';
+      pageOf(slug);
+      return { path: `C:\\Users\\you\\Downloads\\${slug}.zip`, bytes: 48_210, format: (req.body as { format?: string } | undefined)?.format ?? 'zip' };
+    },
     // A data page's checks (round 4 P3): Store performance has a warning and a note from its last check, the rest pass.
     'GET /designs/:slug/checks': (req): ChecksResponse => checksOf(req.params.slug ?? ''),
     'POST /designs/:slug/checks/run': (req): ChecksRunResponse => {
@@ -821,6 +834,14 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       page.broken = broken;
       deps.emitEvent({ slug, kind: 'files', files: ['data.json'] });
     },
+    setSystemTokens: (slug, css) => {
+      const page = pages.get(slug);
+      if (page === undefined) return;
+      if (css === null) delete page.systemTokensCss;
+      else page.systemTokensCss = css;
+      deps.emitEvent({ slug, kind: 'files', files: ['system/tokens.css'] });
+    },
+    titleOf: (slug) => pages.get(slug)?.title ?? null,
     setWarnings: (slug, warnings) => {
       const page = pages.get(slug);
       if (page === undefined) return;

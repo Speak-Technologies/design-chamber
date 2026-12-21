@@ -508,6 +508,8 @@ export const createFakeBackend = (): FakeBackend => {
   const exportJobs: FakeExports = createFakeExports({
     design: (slug) => get(slug).design,
     written: (slug, screen) => get(slug).written.has(screen),
+    // Phase 4 Data: a data page has no design record; its jobs are named by its title (the data fake is made below).
+    dataTitle: (slug) => data.hooks.titleOf(slug),
     captured: (slug, name, url, width, bytes) => references.hooks.addCaptured(slug, name, url, width, bytes),
     setChrome: (path) => {
       chromePath = path;
@@ -1055,7 +1057,7 @@ export const createFakeBackend = (): FakeBackend => {
     },
   });
   Object.assign(anyHandlers, data.handlers);
-  for (const key of ['POST /designs/:slug/prompt', 'GET /designs/:slug', 'GET /designs/:slug/checks', 'POST /designs/:slug/checks/run', 'POST /uploads', 'PUT /uploads/:id/:index', 'DELETE /uploads/:id', 'POST /artifacts'] as const) {
+  for (const key of ['POST /designs/:slug/prompt', 'GET /designs/:slug', 'GET /designs/:slug/checks', 'POST /designs/:slug/checks/run', 'POST /designs/:slug/export', 'POST /uploads', 'PUT /uploads/:id/:index', 'DELETE /uploads/:id', 'POST /artifacts'] as const) {
     anyHandlers[key] = data.wrap(key, anyHandlers[key] as Parameters<typeof data.wrap>[1]);
   }
 

@@ -1,0 +1,35 @@
+/*
+ * The data page's ways out (WP-D8 UI; documentation/features/data-pages.md "Ways out"): the Export button's menu and the
+ * export notice under the bar. Host tokens (--oc-*), the kit and --dc-s1 to --dc-s6 only; the notice itself is the one
+ * a design shows (`.dc-export-notice`, styles.css), so this sheet only places it.
+ */
+
+/* The notice sits under the bar and never takes the page: a long path or a list of notes scrolls inside its own box. */
+.dc-data-export-notices {
+  flex: none;
+  max-height: 40%;
+  overflow-y: auto;
+}
+.dc-data-export-notices:not(:empty) {
+  padding-bottom: var(--dc-s1);
+}
+
+/*
+ * A menu with a foot note ("This file contains your data.") keeps the note in view while its rows scroll, so the
+ * sentence is read at the choice even in a short window. The note takes the popup's own ground.
+ */
+.dc-popup .dc-menu-note[data-kind='foot'] {
+  position: sticky;
+  bottom: 0;
+  background: inherit;
+}
+
+/*
+ * On a page narrower than this the bar's buttons wrap, so Export keeps its icon and chevron and drops the word (its name
+ * stays on the button for screen readers and the tooltip).
+ */
+@media (max-width: 1320px) {
+  .dc-data-view[data-layout='page'] .dc-data-export-btn .dc-btn-label {
+    display: none;
+  }
+}

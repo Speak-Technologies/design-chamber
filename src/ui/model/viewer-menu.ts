@@ -56,13 +56,17 @@ export type ViewerMenuInput = {
  */
 const COMPUTER_ONLY: ReadonlySet<string> = new Set(['reveal', 'zip', 'html', 'path', 'export', 'png', 'pdf', 'pptx', 'show-in-folder', 'download-data']);
 
+/** The data page's export rows (`model/data-export-model.ts`): files written on the computer, so a phone never starts one. */
+const DATA_EXPORT_ROW = /^data-(csv|html|png|pdf|zip)\b/;
+const isComputerOnly = (id: string): boolean => COMPUTER_ONLY.has(id) || DATA_EXPORT_ROW.test(id);
+
 const isSeparator = (entry: { id: string } | { separator: true } | undefined): boolean => entry !== undefined && 'separator' in entry;
 
 /** A menu without the computer-only entries, and without the separators their removal leaves doubled or at an end. */
 export const withoutComputerOnly = <T extends { id: string } | { separator: true }>(entries: readonly T[]): T[] => {
   const kept: T[] = [];
   for (const entry of entries) {
-    if ('id' in entry && COMPUTER_ONLY.has(entry.id)) continue;
+    if ('id' in entry && isComputerOnly(entry.id)) continue;
     if (isSeparator(entry) && (kept.length === 0 || isSeparator(kept.at(-1)))) continue;
     kept.push(entry);
   }
@@ -137,6 +141,11 @@ export type DataMenuInput = {
    * is missing). `checking`: no entry yet. `no`: the entry is there, off, with the sentence for a device with no voice.
    */
   readAloud?: { support: 'checking' | 'yes' | 'no'; reading: boolean } | null;
+  /**
+   * The export rows (`dataExportEntries`), the last group of the rail's and the phone's menu; the full-screen page has its
+   * Export button instead and ignores them. A phone's list is one off row (the rest would be dropped as computer only).
+   */
+  exports?: readonly MenuEntry[] | null;
 };
 
 /**
@@ -151,7 +160,7 @@ export const dataViewerMenuEntries = (input: DataMenuInput): MenuEntry[] => {
   const readEntry: MenuEntry | null = read === null || read.support === 'checking' ? null : read.support === 'no' ? readOff : input.compact ? { id: 'read-aloud', label: read.reading ? 'Stop reading' : 'Read aloud' } : null;
   const presentEntry: MenuEntry | null = input.compact && input.present ? { id: 'present', label: 'Present', ...(input.present.reason === null ? {} : { disabled: true, reason: input.present.reason }) } : null;
   const entries: MenuEntry[] = input.compact
-    ? [{ id: 'chat', label: 'Continue in chat' }, ...(input.sourcesInMenu ? [{ id: 'sources', label: 'Sources' } satisfies MenuEntry] : []), ...(presentEntry ? [presentEntry] : []), ...(readEntry ? [readEntry] : []), { separator: true }, ...page]
+    ? [{ id: 'chat', label: 'Continue in chat' }, ...(input.sourcesInMenu ? [{ id: 'sources', label: 'Sources' } satisfies MenuEntry] : []), ...(presentEntry ? [presentEntry] : []), ...(readEntry ? [readEntry] : []), { separator: true }, ...page, ...(input.exports && input.exports.length > 0 ? [{ separator: true } satisfies MenuEntry, ...input.exports] : [])]
     : [...(readEntry ? [readEntry, { separator: true } satisfies MenuEntry] : []), ...page];
   return input.phone ? withoutComputerOnly(entries) : entries;
 };
