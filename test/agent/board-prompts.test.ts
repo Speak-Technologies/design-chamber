@@ -211,6 +211,8 @@ test('the resume message, the chip text and the checks pictures line', () => {
   assert.match(buildBoardChipText(ref), /^Whiteboard "Q4 'retro' now"\. Folder: \/d\/q4\. Board file: \/d\/q4\/board\.json\nRead reference\/whiteboard\.md in the design-chamber skill/);
   assert.equal(boardCheckPicturesLine([]), null);
   assert.equal(boardCheckPicturesLine(['/d/q4/.chamber/check/a.png', '/d/q4/.chamber/check/b.png']), 'Look at these pictures from the last check: /d/q4/.chamber/check/a.png, /d/q4/.chamber/check/b.png.');
+  // A file name from the check can hold characters nobody can see: they are not passed on.
+  assert.equal(boardCheckPicturesLine(['/d/q4/\u202ea\u{e0041}\u200b\ufeffb.png']), 'Look at these pictures from the last check: /d/q4/ab.png.');
   assert.match(boardCheckPicturesLine(Array.from({ length: 9 }, (_unused, index) => `/p/${index}.png`)) ?? '', /\/p\/5\.png and 3 more\.$/);
   // No em dash in anything a message says.
   for (const text of [buildBoardContinueText({ ...ref, openComments: 1 }), buildBoardChipText(ref), BOARD_CHANGES_HEADER]) assert.ok(!text.includes('—'));

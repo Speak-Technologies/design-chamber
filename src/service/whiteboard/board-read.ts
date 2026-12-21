@@ -4,7 +4,8 @@
 //
 // Read only. board.json and the check report are read bounded and without following a link (`readPlainBounded`), and
 // a file that can't be read is a line that says so, never a throw. Titles, comment words and the style come from the
-// files, so they are printed as data: one line, clipped, in quotes that can't be closed early.
+// files, so they are printed as data: one line, clipped, no invisible or direction character (`stripInvisible`, here
+// and again at print time), in quotes that can't be closed early. The parser's own sentence can quote a bad id.
 
 import { clip, oneLine } from '../../shared/agent/context.ts';
 import type { TypedComment } from '../../shared/artifact-types.ts';
@@ -34,6 +35,8 @@ export type BoardReadSection = {
   check: { state: 'none' } | { state: 'report'; at: string; errors: number; warnings: number };
 };
 
+/** Text from the files, one line and nothing invisible (the BOM first: it counts as white space and would be left as a space). */
+const plain = (text: string): string => oneLine(stripInvisible(text.replace(/\ufeff/g, '').replace(/\s+/g, ' ')));
 const isId = (value: unknown): value is string => typeof value === 'string' && BOARD_ID_PATTERN.test(value);
 
 /** The section for the board in `dir`; `comments` are the item's, as its state holds them. */
@@ -45,7 +48,7 @@ export const readBoardSection = async (dir: string, comments: readonly TypedComm
     const parsed = parseBoard(read.text);
     if (!parsed.ok) {
       section.state = 'unreadable';
-      section.problem = clip(oneLine(parsed.fatal.message), BODY_MAX);
+      section.problem = clip(plain(parsed.fatal.message), BODY_MAX);
     } else {
       section.state = 'ok';
       for (const page of parsed.board.pages) {
@@ -57,17 +60,17 @@ export const readBoardSection = async (dir: string, comments: readonly TypedComm
         const sections = page.items.filter((item) => item.type === 'section');
         section.pages.push({
           id: page.id,
-          title: page.title,
+          title: plain(page.title),
           items: page.items.length,
           sections: sections.slice(0, BOARD_READ_SECTIONS_MAX).map((item) => {
             const title = (item as { title?: unknown }).title;
-            return { id: item.id, title: typeof title === 'string' ? title : '', members: members.get(item.id) ?? 0 };
+            return { id: item.id, title: typeof title === 'string' ? plain(title) : '', members: members.get(item.id) ?? 0 };
           }),
           moreSections: Math.max(0, sections.length - BOARD_READ_SECTIONS_MAX),
         });
       }
       const { style } = parsed.board;
-      if (style !== undefined && style !== null) section.style = clip(oneLine(JSON.stringify(style)), STYLE_MAX);
+      if (style !== undefined && style !== null) section.style = clip(plain(JSON.stringify(style)), STYLE_MAX);
     }
   } else if (read.kind !== 'absent') {
     section.state = 'unreadable';
@@ -78,7 +81,7 @@ export const readBoardSection = async (dir: string, comments: readonly TypedComm
   for (const comment of open.slice(0, BOARD_READ_COMMENTS_MAX)) {
     const anchor = parseBoardAnchor(comment.anchor) as { kind: 'item' | 'point' | 'area'; page: string; id?: string; ids?: string[] } | null;
     if (anchor === null) continue;
-    section.comments.push({ id: comment.id, kind: anchor.kind, page: anchor.page, ids: anchor.kind === 'item' && anchor.id !== undefined ? [anchor.id] : (anchor.ids ?? []), body: clip(oneLine(comment.body), BODY_MAX) });
+    section.comments.push({ id: comment.id, kind: anchor.kind, page: anchor.page, ids: anchor.kind === 'item' && anchor.id !== undefined ? [anchor.id] : (anchor.ids ?? []), body: clip(plain(comment.body), BODY_MAX) });
   }
   section.moreComments = Math.max(0, open.length - BOARD_READ_COMMENTS_MAX);
 
@@ -92,7 +95,7 @@ export const readBoardSection = async (dir: string, comments: readonly TypedComm
 };
 
 /** Text from the files as it is printed: one line, no display control or zero-width character, clipped, in quotes it cannot close. */
-const q = (text: string): string => `"${clip(oneLine(stripInvisible(text.replace(/\ufeff/g, '').replace(/\s+/g, ' '))), HAND_EDIT_QUOTE_MAX).replace(/"/g, "'")}"`;
+const q = (text: string): string => `"${clip(plain(text), HAND_EDIT_QUOTE_MAX).replace(/"/g, "'")}"`;
 const n = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
 /** The section as `dc read` prints it. */

@@ -26,7 +26,7 @@ import {
   BOARD_ITEM_SIDE_MAX,
   BOARD_SCHEMA,
 } from '../../shared/limits.ts';
-import { stripDisplayControls } from '../../shared/display-text.ts';
+import { stripDisplayControls, stripInvisible } from '../../shared/display-text.ts';
 import type { JsonObject } from '../../shared/types.ts';
 import type { ArtifactAdapter } from '../artifacts/registry.ts';
 import { boardTextOf, readBoardFacts, readBoardFile } from './board-store.ts';
@@ -135,7 +135,7 @@ export const summarizeBoard = async (dir: string): Promise<ArtifactFacts> => {
     // An empty file is the agent about to write; anything else that does not parse is a broken board.
     if (read.bytes.byteLength === 0 || (text !== null && text.trim() === '')) return { pending: true, counts: [], warnings: [] };
     const first = parsed === null ? 'board.json is not UTF-8 text.' : parsed.fatal.message;
-    return { pending: false, counts: [], warnings: [{ code: 'board-invalid', message: `The board can't be read: ${first}` }] };
+    return { pending: false, counts: [], warnings: [{ code: 'board-invalid', message: `The board can't be read: ${stripInvisible(first)}` }] };
   }
   const items = parsed.counts.items + parsed.counts.topics;
   return { pending: items === 0, counts: countsOf(parsed.counts.pages, items), warnings: [] };

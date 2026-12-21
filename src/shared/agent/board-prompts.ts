@@ -312,7 +312,7 @@ export const buildBoardContinueText = (input: BoardRef & { openComments: number 
 
 /** The pictures line of a "fix what the check found" ask for a board (§14.5); null when the check saved none. */
 export const boardCheckPicturesLine = (paths: readonly string[]): string | null => {
-  const shown = paths.slice(0, BOARD_CHECK_PICTURES_MAX).map((one) => oneLine(one));
+  const shown = paths.slice(0, BOARD_CHECK_PICTURES_MAX).map((one) => stripInvisible(oneLine(one.replace(/\ufeff/g, ''))));
   if (shown.length === 0) return null;
   const more = paths.length - shown.length;
   return `Look at these pictures from the last check: ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}.`;

@@ -4,7 +4,7 @@
 // Mutation that must turn it red: print a title or a comment without its one-line quoting.
 
 import assert from 'node:assert/strict';
-import { readdir, symlink, writeFile } from 'node:fs/promises';
+import { readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 
@@ -105,4 +105,61 @@ test('dc read strips display controls from titles and comment words', async (t) 
   const text = formatItemText((await readOf(rig)) ?? assert.fail('no item'), 'whiteboard');
   assert.match(text, /section sec_a "Went well\[31m": 2 items/);
   assert.ok(!/[\u001b\u200b\u202e\u2066\ufeff\u00ad\u180e\u2061-\u2064\u3164\ufe00-\ufe0f\u{e0000}-\u{e007f}]/u.test(text));
+});
+
+// What a person cannot see but a model reads: direction overrides, tag characters, zero-width and filler characters.
+const HIDDEN = '‮\u{e0041}\u{e0042}​⁦ㅤ️­';
+const HIDDEN_PATTERN = /[\u001b­᠎​-‏‪-‮⁠-⁯ㅤ︀-️﻿\u{e0000}-\u{e007f}]/u;
+
+test('dc read prints the pinned drawing style without invisible or direction characters', async (t) => {
+  const board = JSON.stringify({ schema: 'design-chamber/board@1', style: { line: 'rough', note: `a‮b\u{e0041}` }, pages: [{ id: 'pg_1', title: 'Ideas', items: [] }] });
+  assert.ok(board.includes('‮') && board.includes('\u{e0041}'), 'the file really holds them');
+  const rig = await setupBoard(t, { board });
+  const item = (await readOf(rig)) ?? assert.fail('no item');
+  const text = formatItemText(item, 'whiteboard');
+  assert.match(text, /\nDrawing style \(pinned, data\): \{"line":"rough","note":"ab"\}\n/);
+  assert.ok(!HIDDEN_PATTERN.test(text));
+  assert.ok(!HIDDEN_PATTERN.test(item.board?.style ?? ''));
+});
+
+test('dc read: no string from a hostile board file or its comments reaches the printed text or the data with a hidden character', async (t) => {
+  const board = JSON.stringify({
+    schema: 'design-chamber/board@1',
+    style: { note: `style${HIDDEN}`, nested: { deep: [`list${HIDDEN}`] } },
+    pages: [
+      {
+        id: 'pg_1',
+        title: `Page${HIDDEN}`,
+        items: [
+          { id: 'sec_a', type: 'section', x: 0, y: 0, w: 800, h: 600, title: `Section${HIDDEN}` },
+          { id: 'st_1', type: 'sticky', x: 20, y: 60, w: 200, h: 200, text: `Sticky${HIDDEN}`, in: 'sec_a' },
+          { id: 'cn_1', type: 'connector', from: { item: 'st_1' }, to: { x: 5, y: 5 }, label: `Label${HIDDEN}` },
+          { id: 'mm_1', type: 'mindmap', x: 0, y: 0, root: { id: 'tp_1', text: `Topic${HIDDEN}`, children: [] } },
+        ],
+      },
+    ],
+  });
+  const rig = await setupBoard(t, { board });
+  await ensureArtifactStore(rig.ctx).reconcile(SLUG);
+  const stateFile = path.join(rig.dir, '.chamber', 'artifact-state.json');
+  const state = JSON.parse(await readFile(stateFile, 'utf8')) as { comments: unknown[] };
+  const base = { status: 'open', created: '2026-12-20T10:00:00.000Z', sentAt: null, sentVersion: null };
+  state.comments = [{ ...base, id: 'c_aaaa1111', body: `Shorter${HIDDEN}`, anchor: { kind: 'item', page: 'pg_1', id: 'st_1', rect: { x: 0, y: 0, w: 1, h: 1 }, point: { x: 0, y: 0 }, text: '' } }];
+  await writeFile(stateFile, JSON.stringify(state));
+
+  const item = (await readOf(rig)) ?? assert.fail('no item');
+  assert.equal(item.board?.state, 'ok');
+  const text = formatItemText(item, 'whiteboard');
+  for (const word of ['Page', 'Section', 'style', 'Shorter']) assert.match(text, new RegExp(word), `${word} is still printed`);
+  assert.ok(!HIDDEN_PATTERN.test(text), 'the printed text');
+  assert.ok(!HIDDEN_PATTERN.test(JSON.stringify(item.board)), 'the data a JSON reader gets');
+
+  // The parser's own sentence quotes a bad id, which can hold anything: it is cleaned too.
+  const broken = JSON.stringify({ schema: 'design-chamber/board@1', pages: [{ id: `pg${HIDDEN}`, title: 'X', items: [] }] });
+  const bad = await setupBoard(t, { board: broken });
+  await ensureArtifactStore(bad.ctx).reconcile(SLUG);
+  const unreadable = (await readOf(bad)) ?? assert.fail('no item');
+  assert.equal(unreadable.board?.state, 'unreadable');
+  assert.match(unreadable.board?.problem ?? '', /id/);
+  assert.ok(!HIDDEN_PATTERN.test(formatItemText(unreadable, 'whiteboard')), 'the unreadable line');
 });
