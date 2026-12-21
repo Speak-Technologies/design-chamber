@@ -5,7 +5,8 @@
 // Every other system edit is still refused when no version can be kept.
 
 import assert from 'node:assert/strict';
-import { mkdir, readFile, stat, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, truncate, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -19,6 +20,7 @@ import { registerSystemsRoutes } from '../../../src/service/routes/systems.ts';
 import { computeTree } from '../../../src/service/versions.ts';
 import { createUploadStore } from '../../../src/service/uploads.ts';
 import { createFakeContext } from '../../helpers/fake-context.ts';
+import { BUILT_MAIN, startServiceProcess } from '../../helpers/service-process.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 
 const TOKEN = 'files-too-large-token-0123456789abcdef';
@@ -218,4 +220,79 @@ test('a second move right after a move with no version is never folded into it: 
   assert.equal(edit.edit.detail, SYSTEM_FILES_NO_VERSION_JSON_KEPT_NOTICE);
   assert.equal(await readFile(at('system.json'), 'utf8'), before);
   assert.equal(await gone('assets/logos/word.svg'), true);
+});
+
+// ---- QA round 2 finding 1: the system is still over the limit after the move, so Undo has no version either ----
+
+test('110 MB, still over after the move: Undo brings back the file and its system.json entries with no version', { timeout: 120_000 }, async (t) => {
+  const { at, put, fillBytesTo, trash, undo, gone } = await serve(t);
+  await put('assets/fonts/inter.woff2', 'wOF2font');
+  const json = JSON.parse(await readFile(at('system.json'), 'utf8')) as Record<string, unknown>;
+  await writeFile(at('system.json'), `${JSON.stringify({ ...json, fonts: [{ file: 'assets/fonts/inter.woff2', family: 'Inter', weight: 600, style: 'italic', note: 'headings' }] }, null, 2)}\n`);
+  await fillBytesTo(110 * 1024 * 1024);
+  const before = await readFile(at('system.json'), 'utf8');
+  const answer = await trash('assets/fonts/inter.woff2', true);
+  assert.equal(answer.status, 200, JSON.stringify(answer.json));
+  assert.equal((answer.json as SystemEditResponse).edit.detail, SYSTEM_FILES_NO_VERSION_NOTICE);
+  assert.equal(await gone('assets/fonts/inter.woff2'), true);
+  const back = await undo(answer);
+  assert.equal(back.status, 200, JSON.stringify(back.json));
+  assert.equal((back.json as { version: unknown }).version, null);
+  assert.equal(await readFile(at('system.json'), 'utf8'), before);
+  assert.equal(await readFile(at('assets/fonts/inter.woff2'), 'utf8'), 'wOF2font');
+});
+
+test('1,010 files, still over after the move: Undo works, and a move after the Undo still has its own Undo', async (t) => {
+  const { at, put, fillCountTo, trash, undo } = await serve(t);
+  await put('assets/media/old.png', 'old');
+  await fillCountTo(SNAPSHOT_FILES_MAX + 10);
+  const first = await trash('assets/media/old.png');
+  assert.equal(first.status, 200, JSON.stringify(first.json));
+  assert.equal((await undo(first)).status, 200);
+  assert.equal(await readFile(at('assets/media/old.png'), 'utf8'), 'old');
+  const again = await trash('assets/media/old.png');
+  assert.equal(again.status, 200, JSON.stringify(again.json));
+  assert.equal((await undo(again)).status, 200);
+  assert.equal(await readFile(at('assets/media/old.png'), 'utf8'), 'old');
+});
+
+test('only the Undo of a move runs without a version: the Undo of a group save in a system now over the limit is still refused', async (t) => {
+  const { call, at, fillCountTo, undo } = await serve(t);
+  const detail = (await call('GET', '/systems/acme')).json as { stamps: { systemJson: string | null } };
+  const saved = await call('POST', '/systems/acme/edits', { op: 'save', stamps: { systemJson: detail.stamps.systemJson }, componentGroups: [] });
+  assert.equal(saved.status, 200, JSON.stringify(saved.json));
+  assert.equal((saved.json as SystemEditResponse).edit.undoable, true);
+  await fillCountTo(SNAPSHOT_FILES_MAX + 10);
+  const after = await readFile(at('system.json'), 'utf8');
+  const back = await undo(saved);
+  assert.deepEqual([back.status, messageOf(back)], [422, "Couldn't save a version first, so nothing was changed. This design system is too large to keep a version (more than 1,000 files or 100 MB)."]);
+  assert.equal(await readFile(at('system.json'), 'utf8'), after);
+});
+
+test('the built service: 1,010 files, a move with no version and its Undo', { timeout: 60_000 }, async (t) => {
+  if (!(await stat(BUILT_MAIN).then(() => true, () => false))) return t.skip('run npm run build first');
+  const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'dc-sf-too-large-')));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
+  const root = path.join(dir, 'designs');
+  await mkdir(root, { recursive: true });
+  await writeFile(path.join(dir, 'settings.json'), JSON.stringify({ version: 1, root, downloadsDir: path.join(dir, 'downloads') }));
+  const service = await startServiceProcess({ DC_SETTINGS_PATH: path.join(dir, 'settings.json') }, BUILT_MAIN);
+  t.after(() => service.stop());
+  assert.equal((await service.request('/systems', { method: 'POST', body: { name: 'Acme', brand: true } })).status, 200);
+  const systemDir = path.join(root, '_systems', 'acme');
+  await mkdir(path.join(systemDir, 'assets', 'media'), { recursive: true });
+  await writeFile(path.join(systemDir, 'assets', 'media', 'old.png'), 'old');
+  await mkdir(path.join(systemDir, 'sources', 'many'), { recursive: true });
+  const missing = SNAPSHOT_FILES_MAX + 10 - Object.keys((await computeTree(systemDir)).files).length;
+  await Promise.all(Array.from({ length: missing }, (_, index) => writeFile(path.join(systemDir, 'sources', 'many', `f${String(index).padStart(4, '0')}.txt`), '')));
+  const info = await stat(path.join(systemDir, 'assets', 'media', 'old.png'));
+  const body = { op: 'files-trash', files: [{ path: 'assets/media/old.png', stamp: { size: info.size, mtime: info.mtime.toISOString() } }], confirmUsed: false };
+  const moved = await service.request('/systems/acme/edits', { method: 'POST', body });
+  assert.equal(moved.status, 200);
+  const edit = (await moved.json()) as SystemEditResponse;
+  assert.equal(edit.version, null);
+  assert.equal(edit.edit.detail, SYSTEM_FILES_NO_VERSION_NOTICE);
+  const back = await service.request(`/systems/acme/edits/${edit.edit.id}/undo`, { method: 'POST', body: {} });
+  assert.equal(back.status, 200);
+  assert.equal(await readFile(path.join(systemDir, 'assets', 'media', 'old.png'), 'utf8'), 'old');
 });

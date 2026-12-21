@@ -126,9 +126,9 @@ test('ten files over the limit: the move has no version, and so do the next ones
   for (const name of ['a', 'b', 'c', 'd']) assert.equal(await gone(`assets/media/${name}.png`), true);
 });
 
-// ---- open finding of QA round 2 (fails today) ----
+// ---- QA round 2 finding 1, fixed: Undo of a move runs without a version too (files-too-large.test.ts has 110 MB and the built service) ----
 
-test('ten files over the limit: Undo, the way back the notice names, brings the file and system.json back', { todo: 'QA S-F round 2 finding 1: Undo answers 422 "Couldn\'t save a version first"' }, async (t) => {
+test('ten files over the limit: Undo, the way back the notice names, brings the file and system.json back', async (t) => {
   const { at, put, fillCountTo, trash, undo } = await serve(t);
   await put('assets/logos/mark.svg', SVG);
   const json = JSON.parse(await readFile(at('system.json'), 'utf8')) as Record<string, unknown>;

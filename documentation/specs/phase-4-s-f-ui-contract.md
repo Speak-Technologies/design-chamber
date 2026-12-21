@@ -84,6 +84,12 @@ Other answers (show `message` as it is):
 
 The sentences are exported from `src/shared/system-files.ts`; prefer showing `edit.detail` over matching them.
 
+Undo of such a move (`POST /systems/:id/edits/:eid/undo`) works even while the system is still over the limit; its
+answer then has `version: null`. Only the Undo of a move runs without a version: the Undo of any other change in a
+system over the limit answers 422 "Couldn't save a version first, so nothing was changed. This design system is too
+large to keep a version (more than 1,000 files or 100 MB)." A system keeps Undo for its 10 most recent changes within
+30 minutes (KI-168).
+
 What the service does on 200: a version of the system first (none when the system is too large to keep one, see above); the files go to `<root>/.trash` under safe names; each
 file's own font, logo and icon entries and asset group places leave `system.json` (other keys untouched); one ledger
 line per file for the agent. Undo brings back the files under their own names and `system.json` as it was; it answers

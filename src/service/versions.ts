@@ -635,11 +635,13 @@ export type UserEditSteps<P, R> = {
    */
   apply: (plan: P, preTree: VersionTree, version: VersionEntry | null, how?: { unversioned: boolean }) => Promise<{ response: R; written: readonly WrittenFile[] }>;
   /**
-   * Phase 4 S2, a system's Move to trash only: a version refused because the folder is over the snapshot caps does not
-   * stop the edit; `apply` runs with no version and `how.unversioned`, and must keep its own way back (Undo). Absent:
-   * the refusal answers its "Couldn't save a version first" sentence, as for every other hand edit.
+   * Phase 4 S2, a system's Move to trash and the Undo of one only: a version refused because the folder is over the
+   * snapshot caps does not stop the edit; `apply` runs with no version and `how.unversioned`, and must keep its own way
+   * back (Undo, or the trash). `'proceed'` always; a function decides from the precheck's plan (the Undo of a move).
+   * Absent, or the function says no: the refusal answers its "Couldn't save a version first" sentence, as for every
+   * other hand edit.
    */
-  tooLarge?: 'proceed';
+  tooLarge?: 'proceed' | ((plan: P) => boolean);
 };
 
 export type UserEditResult<R> = {
@@ -1073,7 +1075,8 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
       try {
         version = (await snapshotNow(slug, reason, { required: true })) ?? (await loadIndex(designDir, env)).index.versions.at(-1) ?? null;
       } catch (error) {
-        if (error instanceof SnapshotRefusedError && error.refusal === 'too-large' && steps.tooLarge === 'proceed') unversioned = true;
+        const proceed = steps.tooLarge === 'proceed' || (typeof steps.tooLarge === 'function' && steps.tooLarge(plan));
+        if (error instanceof SnapshotRefusedError && error.refusal === 'too-large' && proceed) unversioned = true;
         else if (error instanceof SnapshotRefusedError) throw userEditRefusal(error, steps.staleMessage, copy);
         else throw error;
       }

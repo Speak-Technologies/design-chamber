@@ -1190,6 +1190,10 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
       let stateChanged = false;
       const result = await versions.userEdit(id, 'user-edit', {
         staleMessage: UNDO_STALE_MESSAGE,
+        // QA S-F round 2: the Undo of a Move to trash is the way back the no-version notice names, so it runs without a
+        // version too when the system is still too large to keep one. Only a record that moved files: every other Undo
+        // still refuses without a version.
+        tooLarge: ({ record }) => record.steps.some((step) => step.kind === 'trashed'),
         precheck: async () => {
           const dir = await systems.dir(id);
           refuseReadOnly(await systems.readState(id));
