@@ -3,7 +3,7 @@
 // It writes one design, `live-coffee` (a canvas with a Home screen, css/site.css and assets/hero.png), starts dist/service/main.js
 // on a free port with a throwaway token and settings file, runs shoot.mjs with DC_LIVE_PORT and DC_LIVE_TOKEN set (DC_LIVE_ROOT
 // names the scratch root for scenarios that read the files), prints what the files look like afterwards, and cleans up.
-// The scenarios that use it (canvas-live, qa-6a-ui-live, c6-ui-live) skip themselves when those variables are not set.
+// The scenarios that use it (canvas-live, qa-6a-ui-live, c6-ui-live, qa-c6r4-undos) skip themselves when those variables are not set.
 // c6-ui-live gets its own seed (a design with Home, Pricing and Checkout, and the word "month" in six places on the three screens), so
 // `node test/ui/visual/live-run.mjs c6-ui-live --out <scratch folder>` runs from the repo with nothing else to set up.
 import { spawn } from 'node:child_process';
@@ -23,7 +23,7 @@ const { png } = await import(`${repo}/test/helpers/media-bytes.ts`);
 
 const tmp = await createTmpRoot('dc-live-');
 const HOME = '<!doctype html><html><head><title>Home</title><link rel="stylesheet" href="../css/site.css"></head><body><h1>Roasted this week</h1><p class="lead">Every Friday we roast.</p><img class="hero" src="../assets/hero.png" alt="Beans" width="320" height="200"></body></html>';
-const c6 = /c6-ui-live/.test(filter);
+const c6 = /c6-ui-live|qa-c6r4-undos/.test(filter);
 const page = (title, body) => `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`;
 const C6_SCREENS = [['home', 'Home', page('Home', '<h1>Roasted this week</h1><p>One bag every month, or two bags every month.</p><p>We roast on Mondays.</p>')], ['pricing', 'Pricing', page('Pricing', '<h1>Pick a rhythm</h1><p>Pay each month.</p><p>Skip a month any time.</p><p>Cancel next month.</p>')], ['checkout', 'Checkout', page('Checkout', '<h1>Almost there</h1><p>Your first charge lands next month.</p><p>Thanks for ordering.</p>')]];
 await tmp.writeDesign('live-coffee', c6
