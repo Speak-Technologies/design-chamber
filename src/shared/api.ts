@@ -1438,7 +1438,16 @@ export type DataTraceResponse = {
 };
 /** Route 4: ≤ `DATA_TABLE_PAGE_ROWS` per page, ≤ `DATA_SHOW_ROWS_MAX` in all for a trace. */
 export type DataRowsBody = { dataset?: DataId; ref?: TraceRef; filters: Record<DataId, FilterValue>; offset: number; limit: number };
-export type DataRowsResponse = { columns: { name: string; type: ColumnType }[]; rows: RowValue[][]; total: number };
+export type DataRowsResponse = {
+  columns: { name: string; type: ColumnType }[];
+  rows: RowValue[][];
+  total: number;
+  /**
+   * A dataset's rows from a CSV, TSV or text file (not a trace's): beside `rows`, cell for cell, the text as the file
+   * wrote it ("10.00", "20/12/2026"), cleaned and at most 200 characters, for the file's first 20 rows; null past them.
+   */
+  text?: (string | null)[][];
+};
 /** Route 5: query values are strings (F7); `scheme` is `light` or `dark`, the sizes whole numbers ≤ `DATA_EMBED_SIDE_MAX`. */
 export type DataPictureQuery = { scheme: string; width: string; height: string };
 export type DataPictureResponse = { svg: string; asOf: IsoDate | null; title: string; state: PartResult['state'] };

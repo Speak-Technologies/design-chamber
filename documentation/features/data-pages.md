@@ -215,6 +215,9 @@ preview. The page's Sources panel lists, replaces and removes its sources. The s
 What it does: the service answers the data page and changes its sources. Read the page (`GET /data/:slug`), work out
 its parts (`query`), say where a number comes from (`trace`), page through rows (`rows`), draw one part as a picture
 (`parts/:part/picture`), preview a file, add, replace and remove a file with Undo, and save the page's settings.
+A dataset's rows from a CSV, TSV or text file also carry `text`: each cell as the file wrote it ("10.00", "20/12/2026"),
+cut at 200 characters, for the file's first 20 rows, so the page's first rows show the file as written. A JSON file's
+rows and the rows behind a traced number don't carry it.
 Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until their packages.
 
 ### Rules it keeps

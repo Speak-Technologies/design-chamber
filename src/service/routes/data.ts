@@ -263,7 +263,7 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
     if (dataset !== undefined && !page.definition.datasets.some((one) => one.id === dataset)) throw new ApiError('not-found', "That dataset isn't on this page.");
     const rows = await service().engine.rows({ ...(await engineInput(page)), body: { filters, view: 'dashboard' } }, { ...(dataset !== undefined ? { dataset } : {}), ...(ref !== undefined ? { ref } : {}), offset, limit });
     if (!rows.ok) throw new ApiError('invalid', rows.message);
-    return { columns: rows.columns, rows: rows.rows, total: rows.total };
+    return { columns: rows.columns, rows: rows.rows, total: rows.total, ...(rows.text === undefined ? {} : { text: rows.text }) };
   });
 
   router.on('GET /data/:slug/parts/:part/picture', async ({ params, query }): Promise<DataPictureResponse> => {

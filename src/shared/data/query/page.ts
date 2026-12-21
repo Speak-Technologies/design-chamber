@@ -1061,12 +1061,25 @@ export class PageRun {
   }
 
   /** One page of a dataset's rows after filters (Show rows). */
-  async rows(ds: string, offset: number, limit: number): Promise<{ columns: { name: string; type: DataTable['columns'][number]['type'] }[]; rows: RowValue[][]; total: number } | null> {
+  /**
+   * A page of a dataset's rows. A delimited file's rows also carry `text`, beside `rows`: each cell as the file wrote it
+   * for the file's first `DATA_PREVIEW_ROWS` rows, null past them, so a first-rows view can show "10.00" as written.
+   */
+  async rows(ds: string, offset: number, limit: number): Promise<{ columns: { name: string; type: DataTable['columns'][number]['type'] }[]; rows: RowValue[][]; total: number; text?: (string | null)[][] } | null> {
     await this.prepare();
     const loaded = this.tables.get(ds);
     if (loaded?.ok !== true) return null;
-    const sel = await this.selectionOf(loaded.table);
-    return this.rowsOf(loaded.table, Array.from(sel), offset, limit);
+    const table = loaded.table;
+    const indexes = Array.from(await this.selectionOf(table));
+    const page = this.rowsOf(table, indexes, offset, limit);
+    const fileText = table.fileText;
+    if (fileText === undefined) return page;
+    const start = Math.max(0, Math.floor(offset));
+    const text = page.rows.map((_, r) => {
+      const line = fileText[indexes[start + r] ?? -1];
+      return table.columns.map((_, c) => line?.[c] ?? null);
+    });
+    return { ...page, text };
   }
 
   rowsOf(table: DataTable, indexes: readonly number[], offset: number, limit: number): { columns: { name: string; type: DataTable['columns'][number]['type'] }[]; rows: RowValue[][]; total: number } {

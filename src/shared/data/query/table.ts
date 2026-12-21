@@ -15,6 +15,11 @@ export type DataTable = {
   rowIds: readonly string[] | null;
   /** Identifies the rows: the source file's SHA-256, or a hash of what the table was built from. */
   hash: string;
+  /**
+   * A delimited text file's first `DATA_PREVIEW_ROWS` rows as the file wrote them ("10.00", "20/12/2026"), in store row
+   * and column order, each cell cleaned and cut at 200 characters (the reader's preview). Absent for any other source.
+   */
+  fileText?: readonly (readonly string[])[];
 };
 
 export const scopeOf = (table: DataTable): ScopeDataset => ({ id: table.id, title: table.title, columns: table.columns });

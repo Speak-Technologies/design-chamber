@@ -28,6 +28,8 @@ export const tableFromRead = (dataset: Dataset, read: ReadTable, hash: string): 
   store: read.store,
   rowIds: null,
   hash,
+  // A JSON value's preview is the value as text, not the file's: only a delimited file has words of its own.
+  ...(read.delimiter === null ? {} : { fileText: read.preview }),
 });
 
 /** Saved rows as a table typed by the dataset's columns; a value that doesn't fit its type is blank. */

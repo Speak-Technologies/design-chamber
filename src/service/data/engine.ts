@@ -47,7 +47,7 @@ export type EngineQuery = {
 };
 
 export type EngineTrace = { ok: true; trace: TraceAnswer & { shown: string } } | { ok: false; message: string };
-export type EngineRows = { ok: true; columns: { name: string; type: ColumnType }[]; rows: RowValue[][]; total: number } | { ok: false; message: string };
+export type EngineRows = { ok: true; columns: { name: string; type: ColumnType }[]; rows: RowValue[][]; total: number; text?: (string | null)[][] } | { ok: false; message: string };
 
 export type DataEngine = {
   query: (query: EngineQuery) => Promise<DataResultsResponse>;

@@ -61,6 +61,7 @@ export const tableBytes = (table: DataTable): number => {
     if (column.type === 'text') for (const entry of column.dictionary) bytes += 48 + entry.length * 2;
   }
   if (table.rowIds !== null) bytes += table.rowIds.length * 64;
+  for (const line of table.fileText ?? []) for (const cell of line) bytes += 16 + cell.length * 2;
   return bytes;
 };
 
