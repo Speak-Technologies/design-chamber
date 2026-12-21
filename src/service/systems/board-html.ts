@@ -48,6 +48,11 @@ export type BoardHtmlOptions = {
    * blank. The page leaves it off (a long board stays fast to open); the layout once drawn is the same.
    */
   eager?: boolean;
+  /**
+   * `false`: play no video, so every video card says `VIDEO_OVER_BUDGET_SENTENCE` (KI-134). The board draws this way once more
+   * when its videos take the whole document past `RENDER_DOC_MAX_BYTES` next to its fonts and logos.
+   */
+  playVideos?: boolean;
 };
 
 // ---- the board's own chrome ----
@@ -358,7 +363,7 @@ export const buildBoardHtml = (detail: SystemDetail, options: BoardHtmlOptions):
     tinted: options.tinted ?? new Set<string>(),
     example: boardExample(examples, hasDark(detail)),
     screens: (area: 'patterns' | 'brand') => screenCards(detail, area),
-    video: boardVideo(boardVideosOf(detail)),
+    video: boardVideo(options.playVideos === false ? new Set<string>() : boardVideosOf(detail)),
   };
   const areas = AREA_SECTIONS.map(({ area, sections }) => areaBlock(area, sections.map((section) => renderSpecimenSection(detail, section, specimen)).join('')));
   const body = [heading, sub, ...areas].join('');

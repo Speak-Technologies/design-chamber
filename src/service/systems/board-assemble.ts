@@ -10,7 +10,7 @@ import path from 'node:path';
 import { SYSTEM_JSON_MAX_BYTES, SYSTEM_NOTE_MAX, SYSTEM_OVERVIEW_MAX, SYSTEM_SCREEN_MAX, TOKENS_CSS_MAX_BYTES } from '../../shared/limits.ts';
 import { buildSystemDetail, type SystemDetailSource } from '../../shared/system-json.ts';
 import type { SystemComponent, SystemDetail, SystemEntryText, SystemState } from '../../shared/types.ts';
-import { BundleMissingEntry, BundleTooLarge, bundleDocument, createLiveFileSource, type FileSource, type SourceFile } from '../bundle.ts';
+import { BundleMissingEntry, BundleTooLarge, bundleDocument, createLiveFileSource, type BundleResult, type FileSource, type SourceFile } from '../bundle.ts';
 import { pdfPagesOf } from './asset-groups.ts';
 import { checkAsset } from './assets.ts';
 import { BOARD_ENTRY_FILE, buildBoardHtml } from './board-html.ts';
@@ -121,9 +121,9 @@ export const bundleExamples = async (
   return { components, patterns, brand, examples };
 };
 
-/** The media files the board draws: pictures, and the videos within its video budget. */
-const mediaToCheck = (detail: SystemDetail): { file: string; kind: 'media' }[] => {
-  const videos = boardVideosOf(detail);
+/** The media files the board draws: pictures, and the videos within its video budget (none when it plays none). */
+const mediaToCheck = (detail: SystemDetail, playVideos: boolean): { file: string; kind: 'media' }[] => {
+  const videos = playVideos ? boardVideosOf(detail) : new Set<string>();
   return (detail.assetGroups ?? [])
     .flatMap((group) => group.items)
     .filter((item) => item.file.startsWith('assets/media/') && (item.kind === 'picture' || videos.has(item.file)))
@@ -141,8 +141,9 @@ export const assembleBoardHtml = async (
   detail: SystemDetail,
   source: FileSource,
   scheme: 'light' | 'dark',
-  options: { eager?: boolean } = {},
-): Promise<{ html: string; components: SystemComponent[]; patterns: SystemEntryText[]; brand: SystemEntryText[]; assetKeys: string[] }> => {
+  options: { eager?: boolean; playVideos?: boolean } = {},
+): Promise<AssembledBoard> => {
+  const playVideos = options.playVideos !== false;
   const assetKeys: string[] = [];
   const { components, patterns, brand, examples } = await bundleExamples(detail, source);
 
@@ -153,7 +154,7 @@ export const assembleBoardHtml = async (
     ...detail.logos.map((logo) => ({ file: logo.file, kind: 'logo' as const })),
     ...detail.icons.map((icon) => ({ file: icon.file, kind: 'icon' as const })),
     // Phase 4 S1: pictures in assets/media/ and the videos the board plays are checked by content too (PDFs are never drawn).
-    ...(showsAssetGroups(detail) ? mediaToCheck(detail) : []),
+    ...(showsAssetGroups(detail) ? mediaToCheck(detail, playVideos) : []),
   ];
   for (const { file, kind } of assets) {
     const bytes = await source.read(file).catch(() => null);
@@ -165,8 +166,35 @@ export const assembleBoardHtml = async (
     }
   }
 
-  const html = buildBoardHtml({ ...detail, components, patterns, brand }, { scheme, examples, unusable, tinted, ...(options.eager === true ? { eager: true } : {}) });
+  const html = buildBoardHtml(
+    { ...detail, components, patterns, brand },
+    { scheme, examples, unusable, tinted, ...(options.eager === true ? { eager: true } : {}), ...(playVideos ? {} : { playVideos: false }) },
+  );
   return { html, components, patterns, brand, assetKeys };
+};
+
+export type AssembledBoard = { html: string; components: SystemComponent[]; patterns: SystemEntryText[]; brand: SystemEntryText[]; assetKeys: string[] };
+
+/**
+ * Bundles an assembled board (`first`, from `assembleBoardHtml` with videos played). The videos ride inside the one
+ * document next to fonts and logos (KI-134), so when that document is past `RENDER_DOC_MAX_BYTES` and the board plays
+ * a video, it is assembled once more playing none (each video card then says why) and bundled again. Still too large,
+ * or no video to leave out: `BundleTooLarge` as before. `assembled` is the board that was bundled.
+ */
+export const bundleBoard = async (
+  detail: SystemDetail,
+  source: FileSource,
+  scheme: 'light' | 'dark',
+  first: AssembledBoard,
+  options: { eager?: boolean; mode: 'render' | 'export' },
+): Promise<{ assembled: AssembledBoard; result: BundleResult }> => {
+  try {
+    return { assembled: first, result: await bundleDocument(overlaySource(source, first.html), BOARD_ENTRY_FILE, { mode: options.mode }) };
+  } catch (error) {
+    if (!(error instanceof BundleTooLarge) || !showsAssetGroups(detail) || boardVideosOf(detail).size === 0) throw error;
+  }
+  const still = await assembleBoardHtml(detail, source, scheme, { ...(options.eager === true ? { eager: true } : {}), playVideos: false });
+  return { assembled: still, result: await bundleDocument(overlaySource(source, still.html), BOARD_ENTRY_FILE, { mode: options.mode }) };
 };
 
 /**

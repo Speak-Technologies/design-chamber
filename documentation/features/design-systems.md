@@ -250,10 +250,13 @@ panel that renames, reorders and fills groups is the UI lane's next step ([UI co
   version first and Undo; the agent is told in the hand-edit list ("the asset groups (renamed "Logos" to "Brand
   marks"; added "Shots")"). A key the agent put on a group the user kept stays. Deleting a group moves its files to
   Other; no save removes a file.
-- **What the agent wrote wrong is read as far as it can be.** A bad group, a missing file or a file in two groups is
-  left out and named in the system's problems; the file shows in Other.
+- **What the agent wrote wrong is read as far as it can be.** A bad group or a missing file is left out and named in
+  the system's problems, and the files a bad group listed show in Other. A file listed in two groups shows in the first
+  group that lists it; the second listing is named in the problems.
 - **Board.** Each group is a grid of small, medium or large tiles. A video plays muted and looping, paused under
   reduced motion, up to 32 MB of video per board (it is carried inside the board document); past that the card says so.
+  When the videos would take the whole board past 60 MB next to its fonts and logos, the board shows with no video
+  played and every video card says so, rather than the whole board refusing to show.
   A PDF is a card with its page count. A system that only has logos keeps the board it had before groups existed.
 - **Living page.** The same groups. A video is shown as its first frame (a picture, never a video element: the page's
   allowlist has none); when no still can be made the card says so. Media pictures are embedded like logos, within the

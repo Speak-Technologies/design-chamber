@@ -25,14 +25,14 @@ import path from 'node:path';
 import type { RenderMeta } from '../../shared/api.ts';
 import { RENDER_CHUNK_MAX_BYTES, SYSTEM_ENTRY_ID_PATTERN, SYSTEM_PROPOSAL_ID_PATTERN, SYSTEM_SCREEN_MAX, VERSION_ID_PATTERN } from '../../shared/limits.ts';
 import { buildSystemDetail, screenMissingSentence, screenTooLongSentence, systemScreenFileOf } from '../../shared/system-json.ts';
-import type { SystemDetail } from '../../shared/types.ts';
+import type { SystemComponent, SystemDetail, SystemEntryText } from '../../shared/types.ts';
 import { BundleTooLarge, RefBlocked, bundleDocument, createLiveFileSource, type BundleResult, type FileSource } from '../bundle.ts';
 import type { ChangeHub, ServiceContext } from '../context.ts';
 import { ApiError } from '../http.ts';
 import { splitChunks } from '../render-cache.ts';
 import type { VersionsService } from '../versions.ts';
-import { assembleBoardHtml, detailSourceFromTree, overlaySource, readProposalBoardSource } from './board-assemble.ts';
-import { BOARD_ENTRY_FILE, BOARD_GENERATOR_VERSION } from './board-html.ts';
+import { assembleBoardHtml, bundleBoard, detailSourceFromTree, overlaySource, readProposalBoardSource } from './board-assemble.ts';
+import { BOARD_GENERATOR_VERSION } from './board-html.ts';
 import { ensureSystemStore, type SystemStore } from './store.ts';
 import { ensureSystemVersions } from './versions.ts';
 
@@ -171,16 +171,22 @@ export const createBoardService = (deps: BoardDeps): BoardService => {
       const { detail, source } = proposed ?? (await read(id, options.version));
 
       // Examples bundled one by one, fonts and logos checked, the document written (shared with the check).
-      const { html, components, patterns, brand, assetKeys } = await assembleBoardHtml(detail, source, options.scheme);
+      const first = await assembleBoardHtml(detail, source, options.scheme);
+      // Keyed by the first draw: a board drawn again without its videos (KI-134) is found under the same key next time.
       const key = sha256(
-        JSON.stringify({ g: BOARD_GENERATOR_VERSION, id, v: options.version ?? null, p: proposed === null ? null : [options.proposal, proposed.sha], s: options.scheme, html: sha256(html), assets: assetKeys.sort() }),
+        JSON.stringify({ g: BOARD_GENERATOR_VERSION, id, v: options.version ?? null, p: proposed === null ? null : [options.proposal, proposed.sha], s: options.scheme, html: sha256(first.html), assets: first.assetKeys.sort() }),
       );
       const cached = hit(key);
       if (cached !== null) return cached.meta;
 
       let result: BundleResult;
+      let components: SystemComponent[];
+      let patterns: SystemEntryText[];
+      let brand: SystemEntryText[];
       try {
-        result = await bundleDocument(overlaySource(source, html), BOARD_ENTRY_FILE, { mode: 'render' });
+        const bundled = await bundleBoard(detail, source, options.scheme, first, { mode: 'render' });
+        result = bundled.result;
+        ({ components, patterns, brand } = bundled.assembled);
       } catch (error) {
         if (error instanceof BundleTooLarge) throw new ApiError('too-large', BOARD_TOO_LARGE_MESSAGE);
         throw error;

@@ -29,7 +29,7 @@ import { resolveWalls, screensOfWall, type WallsResolution } from '../../shared/
 import { readLayoutFile } from '../layout-file.ts';
 import { readDesignAt } from '../agent-read.ts';
 import { BundleMissingEntry, BundleTooLarge, bundleDocument, createLiveFileSource, type FileSource } from '../bundle.ts';
-import { assembleBoardHtml, overlaySource, readProposalBoardSource } from '../systems/board-assemble.ts';
+import { assembleBoardHtml, bundleBoard, overlaySource, readProposalBoardSource } from '../systems/board-assemble.ts';
 import { BOARD_ENTRY_FILE } from '../systems/board-html.ts';
 import type { SystemStore } from '../systems/store.ts';
 import { sanitizeBoardProbe } from '../check/board-analyze.ts';
@@ -754,7 +754,7 @@ export const runSystemLook = async (input: SystemLookInput): Promise<LookResult>
       documents.set(
         BOARD_ENTRY_FILE,
         assembleBoardHtml(drawDetail, drawSource, scheme, { eager: true })
-          .then(async (assembled) => ({ ok: true as const, html: (await bundleDocument(overlaySource(drawSource, assembled.html), BOARD_ENTRY_FILE, { mode: 'export' })).html }))
+          .then(async (assembled) => ({ ok: true as const, html: (await bundleBoard(drawDetail, drawSource, scheme, assembled, { eager: true, mode: 'export' })).result.html }))
           .catch((error: unknown): LoadedDocument => {
             if (error instanceof BundleTooLarge) return { ok: false, reason: 'too-large' };
             throw error;
