@@ -31,6 +31,8 @@ const PLAYER_ACTED = ['play', 'pause', 'seeked', 'volumechange'] as const;
 export type VideoControls = {
   /** Play and Present: on. Edit: off, with ours taken away before it returns. Safe to call again with the same value. */
   set: (on: boolean) => void;
+  /** This element wears `controls` the bridge added; the design did not write them. */
+  added: (element: Element) => boolean;
 };
 
 /** A prototype's getter as a plain function. */
@@ -44,6 +46,7 @@ export const createVideoControls = (doc: Document): VideoControls => {
   const { apply } = Reflect;
   const { hasAttribute, matches, removeAttribute, setAttribute } = Element.prototype;
   const { blur } = HTMLElement.prototype;
+  const VideoElement = HTMLVideoElement;
   const { getElementsByTagName } = Document.prototype;
   const { pause } = HTMLMediaElement.prototype;
   const pausedOf = getterOf(HTMLMediaElement.prototype, 'paused');
@@ -69,7 +72,7 @@ export const createVideoControls = (doc: Document): VideoControls => {
 
   /** The player whose own part took the focus from a press: `:focus` matches only a video that is focused itself. */
   let pressed: EventTarget | null = null;
-  window.addEventListener('focus', (event) => (pressed = event.target instanceof HTMLVideoElement && !apply(matches, event.target, [':focus']) ? event.target : null), true);
+  window.addEventListener('focus', (event) => (pressed = event.target instanceof VideoElement && !apply(matches, event.target, [':focus']) ? event.target : null), true);
   const release = (event: Event): void => {
     const video = event.target;
     if (video === null || video !== pressed || !ours.has(video as Element) || activeOf(doc) !== video) return;
@@ -95,6 +98,16 @@ export const createVideoControls = (doc: Document): VideoControls => {
     note(observer.takeRecords());
     write();
     observer.takeRecords();
+  };
+
+  /**
+   * A video with controls the design wrote, on the way to Edit or out of sight: the user can't reach them there, so it stops
+   * like one of ours. A muted autoplay one is a moving background and runs on.
+   */
+  const stopWritten = (video: Element): void => {
+    if (!(video instanceof VideoElement) || ours.has(video) || !has(video, 'controls') || pausedOf(video) !== false) return;
+    if (has(video, 'autoplay') && mutedOf(video) === true) return;
+    apply(pause, video, []);
   };
 
   const takeBack = (video: Element, stoodStill: boolean): void => {
@@ -126,7 +139,7 @@ export const createVideoControls = (doc: Document): VideoControls => {
         }
         left -= 1;
         judged.add(video);
-        if (!(video instanceof HTMLVideoElement) || has(video, 'controls')) continue;
+        if (!(video instanceof VideoElement) || has(video, 'controls')) continue;
         if (has(video, 'autoplay') && (has(video, 'muted') || mutedOf(video) === true)) continue;
         ours.set(video, pausedOf(video) !== false);
         apply(setAttribute, video, ['controls', '']);
@@ -147,9 +160,19 @@ export const createVideoControls = (doc: Document): VideoControls => {
       if (timer !== null) clearTimeout(timer);
       timer = null;
       quietly(() => {
+        const videos: HTMLCollectionOf<Element> = apply(getElementsByTagName, doc, ['video']);
+        for (let at = 0; ; at += 1) {
+          const video = videos[at];
+          if (!video) break;
+          stopWritten(video);
+        }
         for (const [video, stoodStill] of ours) takeBack(video, stoodStill);
       });
       observer.disconnect();
+    },
+    added: (element) => {
+      note(observer.takeRecords());
+      return ours.has(element);
     },
   };
 };

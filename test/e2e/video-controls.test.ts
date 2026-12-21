@@ -66,6 +66,8 @@ type Stage = {
   log: () => Promise<Entry[]>;
   send: (method: string, params?: object) => Promise<unknown>;
   click: (x: number, y: number) => Promise<void>;
+  /** The opening tag the bridge gives a comment on the part at this point. */
+  tagAt: (x: number, y: number) => Promise<string>;
 };
 
 const withStage = async (t: TestContext, run: (stage: Stage) => Promise<void>): Promise<void> => {
@@ -146,6 +148,11 @@ const withStage = async (t: TestContext, run: (stage: Stage) => Promise<void>): 
       },
       log,
       send,
+      tagAt: async (x, y) => {
+        const from = (await log()).length;
+        await command({ cmd: 'hit', x, y });
+        return waitFor(`a hit at ${x}, ${y}`, (entries) => entries.slice(from).find((entry) => entry.frame === 'hit')?.key, 5_000);
+      },
       click: async (x, y) => {
         for (const type of ['mousePressed', 'mouseReleased'] as const) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
       },
@@ -302,6 +309,43 @@ test('video e2e: in Present the stage keeps its keys and its page while the play
     assert.ok(((await stage.ask()).videos.plain?.at ?? 0) > 0.2, 'and it seeks');
     for (const y of [140, 180, 214]) assert.deepEqual(await swipe(y), [], `beside the time bar, y ${y}`);
     assert.deepEqual(await swipe(80), ['swipe previous'], 'a swipe on the picture still moves the stage');
+  });
+});
+
+test("video e2e: a comment's tag has the controls the design wrote, never ours", { timeout: 90_000 }, async (t) => {
+  await withStage(t, async (stage) => {
+    for (const mode of ['present', 'play'] as const) {
+      await stage.load('plain', mode);
+      await stage.until('controls', (answer) => answer.videos.plain?.controls === '');
+      // Without the clip's long address, so the tag is not cut before its last attribute (ours).
+      await stage.ask(`document.getElementById('plain').removeAttribute('src')`);
+      const ours = await stage.tagAt(180, 90);
+      assert.match(ours, /^<video id="plain" muted playsinline loop /, `${mode}: the tag as the design wrote it`);
+      assert.doesNotMatch(ours, / controls/, `${mode}: without ours`);
+      assert.match(await stage.tagAt(520, 90), /^<video id="written" controls muted loop /, `${mode}: with the written ones`);
+      // The page writes its own on the first video: they are the design's from then on.
+      await stage.ask(`document.getElementById('plain').controls = true`);
+      assert.match(await stage.tagAt(180, 90), / controls/, `${mode}: with the ones its script wrote`);
+    }
+  });
+});
+
+test('video e2e: a frame sent to Edit stops what the user started, written controls too, and leaves a moving background', { timeout: 90_000 }, async (t) => {
+  await withStage(t, async (stage) => {
+    await stage.load('plain', 'present');
+    await stage.until('controls', (answer) => answer.videos.plain?.controls === '');
+    // A second background, with written controls: still muted, so nothing is heard and it runs on.
+    await stage.ask(`var bg = document.getElementById('hero').cloneNode(); bg.id = 'bg'; bg.controls = true; bg.muted = true; bg.style.top = '1000px'; document.body.append(bg); bg.play()`);
+    await sleep(300);
+    await stage.click(44, 180);
+    await stage.click(384, 180);
+    await stage.until('both play', (answer) => ['plain', 'written', 'hero', 'bg'].every((id) => answer.videos[id]?.paused === false));
+    await stage.mode('edit');
+    const away = await stage.until('ours are gone', (answer) => answer.videos.plain?.controls === null);
+    assert.deepEqual(['plain', 'written', 'hero', 'bg'].map((id) => away.videos[id]?.paused), [true, true, false, false]);
+    assert.equal(away.videos.written?.controls, '', 'the written ones stay');
+    await stage.mode('present');
+    await stage.until('back in Present', (answer) => answer.videos.plain?.controls === '');
   });
 });
 

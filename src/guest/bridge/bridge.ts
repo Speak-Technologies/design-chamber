@@ -134,7 +134,8 @@ const start = (init: BridgeInit): void => {
     entry: entryOf(element),
     selector: buildSelector(element, document),
     text: elementText(element),
-    html: openingTag(element),
+    // Saved with a comment and sent to the chat agent: what the design wrote, not the controls we lend a video.
+    html: openingTag(element, videoControls.added(element) ? 'controls' : null),
     rect: docRect(element),
     tag: tagNameOf(element).slice(0, 64) || 'element',
   });

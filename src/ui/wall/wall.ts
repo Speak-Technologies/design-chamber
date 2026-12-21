@@ -46,7 +46,7 @@ import { panBy } from '../../guest/camera.ts';
 import { revealPan } from '../model/screens-model.ts';
 import { screenToFrame } from '../model/wall-model.ts';
 import { feed, store } from '../guest.ts';
-import { createWallContext, late } from './wall-context.ts';
+import { createWallContext, late, postMode } from './wall-context.ts';
 import { createArrangeController, type ArrangeSeam } from './arrange-controller.ts';
 import { createNotesLayer, type NotesSeam } from './notes-layer.ts';
 import { arrangeSurface } from '../model/arrange-model.ts';
@@ -64,6 +64,8 @@ export type WallHandle = {
   size: () => { width: number; height: number };
   setDetail: (detail: DesignDetailResponse) => void;
   setMode: (mode: BridgeMode) => void;
+  /** The Present stage went up over this wall, or came down: under it the frames run in Edit, so nothing the user started plays on unseen. */
+  setCovered: (covered: boolean) => void;
   setHiddenViewports: (ids: readonly string[]) => void;
   /** Page presentation: show Full width (`PAGE_FILL_VIEWPORT_ID`) or one viewport's width. */
   setPageView: (id: string) => void;
@@ -376,11 +378,19 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       reportView();
       for (const board of boards.values()) {
         if (ctx.mode === 'edit' && board.screenId !== (board.art.screen?.id ?? null)) boards.reset(board);
-        board.main.post({ type: 'set-mode', mode: ctx.frameMode() });
+        postMode(ctx, board);
         pins.paint(board);
       }
       // The "+ Screen" board and the screens' ⋯ buttons are Edit mode's (the camera stays where it is).
       boards.rebuild();
+    },
+    setCovered: (covered) => {
+      if (covered === ctx.covered) return;
+      ctx.covered = covered;
+      for (const board of boards.values()) {
+        postMode(ctx, board);
+        board.compare?.post({ type: 'set-mode', mode: covered ? 'edit' : 'play' });
+      }
     },
     setHiddenViewports: (ids) => {
       if (pageMode) return;

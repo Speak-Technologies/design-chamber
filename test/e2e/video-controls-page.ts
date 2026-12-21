@@ -74,6 +74,7 @@ const load = (design: string, mode: BridgeMode): void => {
   const doc = createFrameDocument(DESIGNS[design] ?? '', { artboardId: 'home@laptop', file: 'screens/home.html', mode, ...(mode === 'present' ? { keys: 'sequence' as const } : {}) });
   channel = createFrameChannel({ artboardId: 'home@laptop', nonce: doc.init.nonce, frame: next });
   channel.subscribe((message) => {
+    if (message.type === 'hit') up({ frame: 'hit', key: message.element?.html ?? '' });
     if (message.type === 'navigate') up({ frame: 'navigate', key: message.href });
     if (message.type === 'ready') up({ frame: 'ready', design });
     if (message.type === 'swipe' || message.type === 'key') up({ frame: message.type, key: message.type === 'key' ? message.key : message.direction });
@@ -89,6 +90,7 @@ addEventListener('message', (event) => {
   const { cmd } = event.data as { cmd?: string };
   if (cmd === 'load') load(event.data.design, event.data.mode);
   if (cmd === 'mode') channel?.send(event.data.mode === 'present' ? { type: 'set-mode', mode: 'present', keys: 'sequence' } : { type: 'set-mode', mode: event.data.mode });
+  if (cmd === 'hit') channel?.send({ type: 'hit-test', x: event.data.x, y: event.data.y });
   if (cmd === 'ask') iframe?.contentWindow?.postMessage({ test: 'ask', id: event.data.id, run: event.data.run }, '*');
 });
 document.body.style.margin = '0';

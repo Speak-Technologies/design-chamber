@@ -72,12 +72,12 @@ const unspaced = (text: string): string => text.replace(/ /g, '');
 
 const attributeValue = (value: string): string => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 
-/** The element's opening tag (`<h1 class="hero-title">`), cut to ANCHOR_HTML_MAX with `…>`. */
-export const openingTag = (element: AnchorElement): string => {
+/** The element's opening tag (`<h1 class="hero-title">`), without the attribute `omit`, cut to ANCHOR_HTML_MAX with `…>`. */
+export const openingTag = (element: AnchorElement, omit: string | null = null): string => {
   let tag = `<${tagNameOf(element)}`;
   for (let index = 0; index < element.attributes.length; index += 1) {
     const attribute = element.attributes[index];
-    if (!attribute) continue;
+    if (!attribute || attribute.name === omit) continue;
     tag += attribute.value === '' ? ` ${attribute.name}` : ` ${attribute.name}="${attributeValue(attribute.value)}"`;
   }
   tag += '>';

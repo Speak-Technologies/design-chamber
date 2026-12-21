@@ -140,6 +140,10 @@ export const run = async (h) => {
   await p.key('Escape', { focus: '.dc-present .dc-wall' });
   await p.settle(900);
 
+  // Present closed: the wall is in Play again, with its controls, the video still stopped and the background still running.
+  await checkSoon(async () => (await homes())[0].talk.controls === '', 'back on the wall in Play: controls again');
+  { const wall = (await homes())[0]; check(wall.talk.paused && !wall.hero.paused, 'back on the wall: the video stays stopped, the background runs on'); }
+
   // Replace the video by hand straight after Play, then the files.
   await p.click('.dc-toolbar [role=radio], .dc-toolbar button', { text: 'Edit', wait: 0 });
   await p.clickAt(...(await at(BOARD, 330, 660)));

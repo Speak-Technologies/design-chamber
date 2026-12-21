@@ -174,6 +174,11 @@ test('frameModeOf: a saved version is always Play', () => {
   assert.equal(frameModeOf('play', false), 'play');
   assert.equal(frameModeOf('edit', true), 'play');
   assert.equal(frameModeOf('play', true), 'play');
+  assert.equal(frameModeOf('present', true), 'present', 'the stage keeps its keys on an old version');
+});
+
+test('frameModeOf: a frame out of sight is in Edit, whatever the wall is in', () => {
+  for (const mode of ['edit', 'play', 'present'] as const) for (const readOnly of [false, true]) assert.equal(frameModeOf(mode, readOnly, true), 'edit', `${mode} ${readOnly}`);
 });
 
 // ---- Phase 2: Ctrl/⌘+Z and the one undo slot (technical design §2.7) ----

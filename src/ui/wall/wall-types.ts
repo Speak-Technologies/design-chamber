@@ -150,6 +150,8 @@ export type Board = {
   /** Count badges standing in for pins that would overlap at this zoom. */
   clusters: HTMLButtonElement[];
   live: boolean;
+  /** Present stage: kept loaded out of sight, beside the screen on show. Its frame runs in Edit until it comes back. */
+  away: boolean;
 };
 
 /**

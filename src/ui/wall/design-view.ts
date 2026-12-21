@@ -418,6 +418,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
           for (const part of coveredByPresent) part.inert = false;
           coveredByPresent = [];
           delete el.dataset.presenting;
+          wall.setCovered(false);
           paintPresentEntry();
           wall.focus();
         },
@@ -428,6 +429,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       coveredByPresent = [...el.children].filter((child): child is HTMLElement => child instanceof HTMLElement && !child.inert);
       for (const part of coveredByPresent) part.inert = true;
       el.dataset.presenting = 'true';
+      wall.setCovered(true);
       el.append(handle.el);
     };
 

@@ -71,7 +71,7 @@ import type { CameraController } from './camera-controller.ts';
 import { createFrameSlot, type FrameSlot } from './frame-slot.ts';
 import type { PinLayer } from './pin-layer.ts';
 import type { PopoverLayer } from './popover-layer.ts';
-import type { WallContext } from './wall-context.ts';
+import { postMode, type WallContext } from './wall-context.ts';
 import type { Artboard, Board, BoardLookup, Rect, ScreenMenuPress, WallLayout } from './wall-types.ts';
 
 export type { Artboard, Board } from './wall-types.ts';
@@ -814,7 +814,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       slug: options.slug,
       artboardId: art.id,
       title: art.viewport.id === PAGE_FILL_VIEWPORT_ID && pageMode ? `${ctx.detail.design.title}, full width` : `${art.screen?.title ?? ctx.detail.design.title} at ${viewportLabel(art.viewport)}`,
-      mode: () => ctx.frameMode(),
+      mode: () => ctx.frameMode(self),
       ...(ctx.present && options.present
         ? { keys: options.present.keys, readyTimeout: { ms: PRESENT_READY_TIMEOUT_MS, message: PRESENT_TIMEOUT_ERROR } }
         : { readyTimeout: WALL_READY_TIMEOUT }),
@@ -854,6 +854,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       pins: new Map(),
       clusters: [],
       live: false,
+      away: false,
     };
     self = board;
     tracker.subscribe((placements, scroll) => {
@@ -884,7 +885,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       slug: options.slug,
       artboardId: board.art.id,
       title: `${board.art.screen?.title ?? ctx.detail.design.title} (saved version)`,
-      mode: () => 'play',
+      mode: () => (ctx.covered ? 'edit' : 'play'),
       readyTimeout: WALL_READY_TIMEOUT,
       scroll: () => board.scroll,
       onState: () => paint(board),
@@ -942,6 +943,11 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     board.root.inert = role !== 'current';
     if (role === 'current') board.root.removeAttribute('aria-hidden');
     else board.root.setAttribute('aria-hidden', 'true');
+    // A spare waits in Edit, so a video the user started on it stops; on stage again it is back in present mode with its keys.
+    const away = role === 'spare';
+    if (away === board.away) return;
+    board.away = away;
+    postMode(ctx, board);
   };
 
   /** The artboard ids to keep loaded beside the one on show, nearest move first, within the live budget. */

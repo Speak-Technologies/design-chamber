@@ -20,7 +20,7 @@ import type { HitController } from './hit-controller.ts';
 import type { InspectLayer } from './inspect-layer.ts';
 import type { PickLayer } from './pick-layer.ts';
 import type { PopoverLayer } from './popover-layer.ts';
-import type { WallContext } from './wall-context.ts';
+import { postMode, type WallContext } from './wall-context.ts';
 import type { Board } from './wall-types.ts';
 
 export type FrameMessageDeps = {
@@ -59,7 +59,7 @@ export const createFrameMessageHandler = (ctx: WallContext, deps: FrameMessageDe
     if (present?.onMessage(message)) return;
     switch (message.type) {
       case 'ready':
-        board.main.post(present ? { type: 'set-mode', mode: ctx.frameMode(), keys: present.keys } : { type: 'set-mode', mode: ctx.frameMode() });
+        postMode(ctx, board);
         deps.docHeight?.(board, message.docHeight);
         // A new document: whatever the Properties panel had previewed or read in the old one is gone.
         deps.inspect?.notifyReady(board);
