@@ -28,7 +28,7 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
-import { chmod, copyFile, link, lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { copyFile, link, lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -67,6 +67,7 @@ import { ApiError } from './http.ts';
 import type { ChangeHub, DesignStore, Logger, ServiceContext } from './context.ts';
 import { RefBlocked, type FileSource } from './bundle.ts';
 import { mediaKindByName } from '../shared/board/media-sniff.ts';
+import { setReadOnly } from './read-only.ts';
 import { designFileClass, type DesignFileClass } from '../shared/design-files.ts';
 import { ensureArtifactStore, type ArtifactStore, type KnownItem } from './artifacts/store.ts';
 import { atomicTempPath, foldsCase, readChamberText, resolveInside } from './paths.ts';
@@ -577,28 +578,19 @@ export type MediaObjectOps = {
   clone(src: string, dest: string): Promise<void>;
   link(src: string, dest: string): Promise<void>;
   copy(src: string, dest: string): Promise<void>;
-  chmod(file: string, mode: number): Promise<void>;
 };
 
 export const defaultMediaObjectOps: MediaObjectOps = {
   clone: (src, dest) => copyFile(src, dest, fsConstants.COPYFILE_FICLONE_FORCE | fsConstants.COPYFILE_EXCL),
   link: (src, dest) => link(src, dest),
   copy: (src, dest) => copyFile(src, dest, fsConstants.COPYFILE_EXCL),
-  chmod: (file, mode) => chmod(file, mode),
 };
 
 export type MediaPlacement = 'exists' | 'clone' | 'link' | 'copy' | 'reference';
 
-/** Marks a file read-only (POSIX mode without write bits; the read-only attribute on Windows). */
-const markReadOnly = async (file: string, ops: MediaObjectOps): Promise<void> => {
-  const info = await stat(file);
-  await ops.chmod(file, info.mode & 0o555);
-};
-
-/** Makes a read-only file writable again before it is replaced or removed (restore, clean-up); absent is fine. */
-const makeWritable = async (file: string, ops: MediaObjectOps): Promise<void> => {
-  const info = await lstat(file).catch(() => null);
-  if (info !== null && info.isFile() && (info.mode & 0o200) === 0) await ops.chmod(file, (info.mode & 0o777) | 0o200);
+/** Makes a read-only file writable again before it is replaced or removed (restore); absent or not a plain file is fine. */
+const makeWritable = async (file: string): Promise<void> => {
+  await setReadOnly(file, false);
 };
 
 /**
@@ -621,13 +613,19 @@ const placeMediaObject = async (versionsDir: string, hash: string, src: string, 
   } catch {
     await rm(tmp, { force: true }).catch(() => undefined);
   }
+  let linked = false;
   try {
     await ops.link(src, target);
-    // The object shares the asset's inode: nothing may change it in place, or the stored version changes too.
-    await markReadOnly(target, ops);
-    return 'link';
+    linked = true;
   } catch (error) {
     if (errorCode(error) === 'EEXIST') return 'exists';
+  }
+  if (linked) {
+    // The object shares the asset's inode: nothing may change it in place, or the stored version changes too. Marked
+    // through a handle that refuses a link (an asset swapped for a link to a file outside is never changed); what is
+    // not a plain file there is dropped, and the copy below is tried instead.
+    if (await setReadOnly(target, true).catch(() => false)) return 'link';
+    await unlink(target).catch(() => undefined);
   }
   if (size > budget.copyLeft) return 'reference';
   try {
@@ -1072,7 +1070,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
             // Every object is verified by streaming: a file changed between hashing and placing tears the snapshot.
             const object = path.join(versionsDir, 'objects', hash.slice(0, 2), hash);
             if ((await sha256OfFileStream(object)) !== hash) {
-              await makeWritable(object, mediaOps).catch(() => undefined);
+              await makeWritable(object).catch(() => undefined);
               await unlink(object).catch(() => undefined);
               torn = true;
               break;
@@ -1220,7 +1218,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
         const info = object === null ? null : await lstat(object);
         if (object !== null && info !== null && isLinkedMedia(rel, info.size)) {
           await mkdir(path.dirname(destination), { recursive: true });
-          await makeWritable(destination, mediaOps);
+          await makeWritable(destination);
           const tmp = atomicTempPath(destination);
           try {
             await mediaOps.clone(object, tmp).catch(async () => {
@@ -1228,7 +1226,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
               try {
                 await mediaOps.link(object, tmp);
                 // Back in the board as a link to the object: read-only, as a snapshot's link leaves it.
-                await markReadOnly(tmp, mediaOps);
+                if (!(await setReadOnly(tmp, true))) throw new Error('not a plain file');
               } catch {
                 await rm(tmp, { force: true }).catch(() => undefined);
                 await mediaOps.copy(object, tmp);
@@ -1241,7 +1239,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
           }
           continue;
         }
-        await makeWritable(destination, mediaOps);
+        await makeWritable(destination);
       }
       const bytes = rel === DESIGN_JSON_FILE && designBytes !== null ? designBytes : await readObject(versionsDir, hash);
       await mkdir(path.dirname(destination), { recursive: true });
@@ -1252,7 +1250,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     for (const rel of relsToRemoveOnRestore(Object.keys(current.files), Object.keys(wanted.files), caseFolds)) {
       const file = await resolveInside(designDir, rel.split('/'));
       // A read-only file (one versions share) is made writable first: Windows refuses to delete it otherwise.
-      if (linkMedia) await makeWritable(file, mediaOps).catch(() => undefined);
+      if (linkMedia) await makeWritable(file).catch(() => undefined);
       await rm(file, { force: true });
     }
     treeCache.delete(slug);

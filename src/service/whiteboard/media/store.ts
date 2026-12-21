@@ -19,7 +19,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { chmod, lstat, mkdir, readdir, rm, rmdir } from 'node:fs/promises';
+import { lstat, mkdir, readdir, rm, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
@@ -31,6 +31,7 @@ import { BOARD_MEDIA_BYTES_MAX, BOARD_MEDIA_FILES_MAX, MEDIA_READ_CHUNK_BYTES, R
 import type { ChangeHub, Logger, SelfWrites } from '../../context.ts';
 import { ApiError } from '../../http.ts';
 import { moveNoReplace, resolveInside, resolvePlainTarget, samePath } from '../../paths.ts';
+import { isReadOnly, setReadOnly } from '../../read-only.ts';
 import { uniqueReferenceName } from '../../../shared/file-name.ts';
 import { boardTextOf, mediaTotals, readBoardFile, type BoardTarget } from '../board-store.ts';
 import { handleSource, mediaDisplayName, openNoFollow, sha256OfFile, sniffMedia, type MediaFacts } from './sniff.ts';
@@ -305,9 +306,9 @@ export const createMediaStore = (deps: MediaStoreDeps): MediaStore => {
 
   /** Writable for a move (a read-only file is one versions share by a hard link); answers whether it was read-only. */
   const unlockForMove = async (file: string): Promise<boolean> => {
-    const info = await lstat(file);
-    const readOnly = (info.mode & 0o200) === 0;
-    if (readOnly) await chmod(file, (info.mode & 0o777) | 0o200);
+    const readOnly = await isReadOnly(file);
+    // Through a handle that refuses a link: a file swapped for one meanwhile is never changed, and the move refuses it.
+    if (readOnly) await setReadOnly(file, false);
     return readOnly;
   };
 
@@ -387,10 +388,10 @@ export const createMediaStore = (deps: MediaStoreDeps): MediaStore => {
             const readOnly = await unlockForMove(located.file);
             const outcome = await move(located.file, target);
             if (outcome !== 'moved') {
-              if (readOnly) await chmod(located.file, 0o444).catch(() => undefined);
+              if (readOnly) await setReadOnly(located.file, true).catch(() => undefined);
               throw new ApiError('conflict', outcome === 'busy' ? MEDIA_BUSY_MESSAGE : 'The trash already holds a file of that name. Try again.');
             }
-            if (readOnly) await chmod(target, 0o444).catch(() => undefined);
+            if (readOnly) await setReadOnly(target, true).catch(() => undefined);
             selfWrites.record(board.slug, rel, null, null);
             moved.push({ rel, trashed: target, readOnly });
           }
@@ -447,10 +448,10 @@ export const createMediaStore = (deps: MediaStoreDeps): MediaStore => {
           const outcome = await move(trashed, target);
           if (outcome !== 'moved') {
             blocked += 1;
-            if (one.readOnly) await chmod(trashed, 0o444).catch(() => undefined);
+            if (one.readOnly) await setReadOnly(trashed, true).catch(() => undefined);
             continue;
           }
-          if (one.readOnly) await chmod(target, 0o444).catch(() => undefined);
+          if (one.readOnly) await setReadOnly(target, true).catch(() => undefined);
           back.push(one.rel);
         }
         await rmdir(undo.folder).catch(() => undefined); // only when empty; nested folders stay until the trash is emptied
