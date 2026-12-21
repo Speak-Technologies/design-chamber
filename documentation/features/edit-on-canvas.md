@@ -111,7 +111,10 @@ new text in the chosen place and Replace all (N) in every place, one Undo for ea
 the button says how many, and Undo puts every file back. Every refusal shows the service's own sentence; a stale one
 offers Search again and keeps what was typed. A phone looks through the places and cannot replace. Searching reads each
 screen's source once, until its file changes (a wall of 120 screens is read six at a time), and a list of thousands of
-places draws only the rows in view. Steps: find and replace everywhere is 4 (open, type, type, Replace all).
+places draws only the rows in view. Screens the agent has not written yet are skipped in a search. After Replace one
+the step moves on past the text it just wrote. Replace is off and says “Searching…” while the list is read again, and
+pressing Enter in the Replace field follows the same rules as the button: it does nothing while Replace is off (a search
+running, an old version on show, a phone, a locked part). Steps: find and replace everywhere is 4 (open, type, type, Replace all).
 Known gap: Ctrl+F is not caught while a design frame has the keyboard (KI-233); the button always works.
 
 **Link to...** Pick a part (1), press Link to... on its toolbar (2), choose a screen (3). The list is this canvas's

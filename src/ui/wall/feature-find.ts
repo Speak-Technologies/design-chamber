@@ -300,6 +300,8 @@ export const mount: FeatureMount = (ctx) => {
   };
 
   const replaceOne = (): void => {
+    // Whatever disables the button (a search running, an old version, a phone, a locked part) stops the Enter key too.
+    if (view().replaceOne.off !== null) return;
     const item = items[current];
     if (item === undefined) {
       go(stepIndex(-1, 1, items.length));
@@ -312,6 +314,7 @@ export const mount: FeatureMount = (ctx) => {
   };
 
   const replaceAll = (): void => {
+    if (view().replaceAll.off !== null) return;
     if (search === null) return;
     const request = replaceAllRequest(search, query);
     if (request === null) return;

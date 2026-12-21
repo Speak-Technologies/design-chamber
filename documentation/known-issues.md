@@ -884,3 +884,30 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** rare (entity-heavy text is the only way a 5,000-character match grows past 40,000 characters of source), and nothing is written
 **Fix prompt:**
 > In `src/service/edits/ops-replace.ts` `fileStep`, or in `replaceTextOp.plan` when `request.at` is set, refuse a run past `UNDO_REMOVED_MAX` with a sentence fitted to one place, for example "This place is too long to undo in one step. Ask the agent to change it." and add it to the `at` table in `documentation/specs/phase-4-c6-ui-contract.md`; keep the Replace all sentence as it is. Test in `test/service/core/edits-replace.test.ts`: a 5,000-character `find` on 5,000 `&#0000097;` entities (50,000 characters of raw source) through Replace one place is refused with the new sentence and the file is untouched. Run `npm run check` and `npm run guest-check`.
+
+### KI-242: After the first Replace the edit notice pushes the find card down and the Replace button moves
+🟣 Minor (polish) · found 2026-12-21 (QA C6 round 2) · `src/ui/wall/feature-find.ts`, `src/ui/wall/find-bar.ts` · owner: ui-ux-developer
+**What:** after the first Replace, the edit notice above the find card pushes the card down, so the Replace button jumps 50 px on the page and 78 px in the rail. A second press in the same spot misses.
+**Who:** the OpenChamber user pressing Replace several times with the mouse · **Seen:** visible: the button is somewhere else after one press (screenshot `/tmp/opencode/shots/qac6ui2-r2/rail-320-light-qa2-mouse-after-three.png`)
+**Happens:** every first Replace of a session · **Effect:** a press at the old spot lands on the card instead of the button; nothing is written
+**Why not fixed now:** polish; nothing is lost and the button is one move away
+**Fix prompt:**
+> Reserve the notice's space above the find card, or show the notice below the card, so the Replace button stays where it was after the first press. Extend `qa-c6r2-attacks` part B to press at the first position three times and expect the step to move each time. Run `npm run check` and `npm run guest-check`.
+
+### KI-243: After a Replace press focus ends on the wall
+🟣 Minor · found 2026-12-21 (QA C6 round 2) · `src/ui/wall/feature-find.ts` (`send`, `paint`) · owner: ui-ux-developer
+**What:** after a Replace press the focus ends on the wall (`dc-wall`), so a keyboard user must Tab back to the Replace button or field for each press.
+**Who:** keyboard users replacing one place at a time · **Seen:** the focus ring leaves the find card
+**Happens:** every Replace press from the keyboard · **Effect:** one extra Tab trip per press
+**Why not fixed now:** polish; the replace still works and the live region announces it
+**Fix prompt:**
+> After a Replace one or Replace all finishes, return focus to the button or field the user pressed it from. Add a check to `qa-c6r2-attacks`: press Replace with the keyboard and expect `document.activeElement` inside the find card. Run `npm run check` and `npm run guest-check`.
+
+### KI-244: The generation guard in the source reads has no test
+🟣 Minor · found 2026-12-21 (QA C6 round 2) · `src/ui/wall/source-reads.ts:39-42` (commit `4768bb2d`) · owner: backend-developer
+**What:** a read that began before `clear` must not put its old text back in the cache; the `generation` guard does this and no test covers it.
+**Who:** the OpenChamber user searching right after a Replace · **Seen:** a stale match list after a Replace if the guard were removed
+**Happens:** only if the guard is changed by mistake · **Effect:** none today
+**Why not fixed now:** the guard works; only the test is missing
+**Fix prompt:**
+> Add a unit test with a fake `store.loadSource`: a read that began before `clear` returns its text but does not cache it, and a newer read is never dropped. Run `npm run check`.
