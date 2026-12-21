@@ -167,12 +167,12 @@ const convert = (input: string, options: ImportOptions): ImportResult => {
       const root = topicsOf(diagram.root, mint);
       const needed = 1 + topicIds(root).length;
       if (needed > left) return full(needed);
-      return { ok: true, kind: 'mindmap', ops: mapOps(page.id, origin, id, root), ids: [id], notes: [] };
+      return { ok: true, kind: 'mindmap', ops: mapOps(page.id, origin, id, root), ids: [id], notes: parsed.notes };
     }
     const needed = diagram.nodes.length + diagram.groups.length + diagram.edges.length;
     if (needed > left) return full(needed);
     const flow = flowOps(diagram, { page: page.id, origin, mint });
-    return flow.ok ? { ok: true, kind: 'flowchart', ops: flow.ops, ids: flow.ids, notes: [] } : flow;
+    return flow.ok ? { ok: true, kind: 'flowchart', ops: flow.ops, ids: flow.ids, notes: parsed.notes } : flow;
   }
 
   const outline = readOutline(text);

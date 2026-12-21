@@ -217,7 +217,7 @@ Item types by slice (each a discriminated `type` with its own keys; full key lis
 | `shape` | `shape` (W1: rect, rounded, ellipse, diamond; W3 the full menu), `fill` ('fill'\|'outline'\|'hollow'), `color`, `line` {color, weight 1\|2\|4, style 'solid'\|'dashed'\|'dotted'}, `text`, `align`, `valign`, `textSize` | W1, W3 |
 | `section` | `title`, `color`, `preset` ('free','16:9','4:3','1:1','4:5','9:16','a4','letter','phone'), `arrange` ('grid'\|'row'\|'column'\|'flow-down'\|'flow-right', AD-6), `hidden` (W5) | W1 |
 | `group` | none of its own (bounds computed from members) | W5 |
-| `connector` | `from`, `to`: `{ item, side?: 'auto'\|'top'\|'right'\|'bottom'\|'left', at?: number }` or `{ x, y }`; `route` ('straight'\|'elbow'\|'curved'); `heads` {start,end: 'none'\|'arrow'\|'filled'\|'circle'\|'diamond'\|'bar'}; `line`; `label`; `labelAt` 0..1 | W1 (straight, elbow), W3 (curved, all heads) |
+| `connector` | `from`, `to`: `{ item, side?: 'auto'\|'top'\|'right'\|'bottom'\|'left', at?: number }` or `{ x, y }`; `route` ('straight'\|'elbow'\|'curved'); `heads` {start,end: 'none'\|'arrow'\|'filled'\|'circle'\|'diamond'\|'bar'}; `line`; `label`; `labelAt` 0..1; `lane` 0..7 (elbow only, AD-17) | W1 (straight, elbow), W3 (curved, all heads) |
 | `mindmap` | `layout` ('right'\|'both'\|'down'), `free` (bool), `branchStyle`, `topicShape`, `root`: `Topic` | W4 |
 | `image` | `src` ("assets/<name>"), `alt`, `crop` {x,y,w,h in 0..1}, `radius`, `frame`, `flipX`, `flipY` | W2 |
 | `video` | `src`, `alt`, `poster` (seconds), `loop`, `trim` {start,end} | W2 |
@@ -617,6 +617,8 @@ side with `at` keeps a point) or sit free at a point. Routes (`src/shared/board/
 - **elbow**: candidate exit and entry sides, then A* on a sparse orthogonal grid made of the obstacle edges (items
   within the ends' box grown by 200 units, at most 40 nearest, each grown by 16) with a bend penalty; at most 2,000
   expansions, else the plain 3-segment elbow. Obstacles exclude the end items and containers of either end.
+  A connector's optional `lane` (1 to 7, written by the diagram import) grows each obstacle by 24 more units a step, so
+  long links round the same shapes run beside each other. Without it the route is the same as before the key existed.
 
 Labels sit at `labelAt` along the path length. A connector whose end item is missing draws that end where the item
 was last seen in this session (else at the other end + 80 units), dashed, and the check lists it. Connectors count
@@ -768,9 +770,13 @@ placeholder.
 `src/shared/board/import/mermaid.ts` (pure, own parser, no `mermaid` package): accepts `flowchart`/`graph` with
 directions TD, TB, BT, LR, RL, node shapes `[ ]`, `( )`, `([ ])`, `{ }`, `[( )]`, `(( ))`, `>]`, edges `-->`, `---`,
 `-.->`, `==>`, with `|label|` or `-- label -->`, `subgraph … end` (→ sections), comments `%%`; and `mindmap` with
-indentation and the shape markers. Everything else (`click`, `style`, `classDef`, `:::`, `%%{init}`, HTML in labels,
+indentation and the shape markers. `classDef`, `class`, `style`, `linkStyle` and `click` lines and `:::name` suffixes are
+stepped over, with one note in the command's output that counts them; nothing in them is kept or run (this replaces the
+refusal this section first asked for; to be confirmed by the owner). Everything else (`%%{init}`, HTML tags in labels,
 other diagram types) is refused with "Design Chamber can import Mermaid flowcharts and mind maps only." or the line
-named. Labels are plain text (entities like `#quot;` decoded to characters, nothing else). Caps: 100,000 characters, 500
+named. Labels are plain text: `<br>` and `\n` are a new line, entities like `#quot;` are decoded, and `a<b` or
+`List<String>` stay as written. Links that share no end never run along one line for long: each tries other sides,
+places along a side and lanes, up to 900 routes an import and 250 links. Caps: 100,000 characters, 500
 nodes, 1,000 edges. The flowchart is laid out by the layered (Sugiyama-lite) pass in `layered.ts` (W1, AD-6; cycles broken first by
 reversing the back edges a depth-first walk in file order finds, then longest-path ranks, barycentre ordering in 4
 sweeps, fixed gaps; deterministic for the same file), then becomes shapes and elbow connectors in one transaction.

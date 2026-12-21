@@ -124,6 +124,16 @@ describe('dc board import', () => {
     for (const item of fresh) assert.ok((item.y as number) > bottom, item.id);
   });
 
+  test('a page title with a line break and an escape code prints as one clean line; what was left out is said once', async (t) => {
+    const tmp = await useTmpRoot(t);
+    await tmp.write('orders/artifact.json', ARTIFACT);
+    await tmp.write('orders/board.json', { schema: 'design-chamber/board@1', pages: [{ id: 'pg_main', title: 'Q4\nplan \u001b[31mred\u202e', items: [] }] });
+    await tmp.write('flow.mmd', 'flowchart TD\n a:::hot --> b\n click a "http://x"\n');
+    const run = dc(tmp, ['board', 'orders', 'import', 'flow.mmd']);
+    assert.equal(run.code, 0, run.err);
+    assert.equal(run.out, 'Added 2 shapes, 1 link to page "Q4 plan [31mred" of orders. Check it with: dc check orders\nLeft out 1 ":::" class name and 1 "click" line: styles, classes and clicks aren\'t imported.\n');
+  });
+
   test('--page by title; an outline becomes a mind map', async (t) => {
     const tmp = await useTmpRoot(t);
     await tmp.write('orders/artifact.json', ARTIFACT);
@@ -140,13 +150,13 @@ describe('dc board import', () => {
     await tmp.write('orders/artifact.json', ARTIFACT);
     await tmp.write('flow.mmd', FLOW);
     await tmp.write('bad.mmd', 'sequenceDiagram\n A->>B: hi\n');
-    await tmp.write('click.mmd', 'flowchart TD\n a --> b\n click a "http://x"\n');
+    await tmp.write('html.mmd', 'flowchart TD\n a --> b\n b --> c[<img src=x>]\n');
     await tmp.write('big.mmd', 'x'.repeat(400_001));
     const good = `${JSON.stringify(EXISTING)}\n`;
     const newer = good.replace('board@1', 'board@2');
     const cases: [string, string[], RegExp][] = [
       [good, ['bad.mmd'], /flowcharts and mind maps only/],
-      [good, ['click.mmd'], /^Line 3: "click"/],
+      [good, ['html.mmd'], /^Line 3: labels can't contain HTML/],
       [good, ['missing.mmd'], /There is no file/],
       [good, ['big.mmd'], /too big/],
       [good, ['orders'], /not a plain file/],

@@ -720,7 +720,10 @@ A build from before whiteboards shipped answers both commands with its "doesn't 
 
 - `dc board <board> import <file> [--page <id or title>]`: a Mermaid flowchart or mind map, or a Markdown outline,
   added below what the page holds (the first page without `--page`). Flowcharts become shapes, labelled links and a
-  section per `subgraph`; `<br>` in a label is a new line, and any other HTML, styles or clicks are refused.
+  section per `subgraph`; `<br>` or `\n` in a label is a new line, `a<b` and `List<String>` stay as written, and any HTML
+  tag is refused. Styles, classes and clicks are left out, and the output says how many of each.
+- Links that share no end are kept apart, so an error path is never drawn along a retry loop: a long one is given other
+  sides or a lane of its own. A diagram with more than 250 links, or a very tangled one, may still have some together.
 - It only adds. Nothing on the board is moved or deleted; items with no position are saved where they already show.
 - It writes only while `board.json` still holds what it read, so a save made meanwhile is never lost. A refusal is one
   sentence, exit 2, and nothing is written.

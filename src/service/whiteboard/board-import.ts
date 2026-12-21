@@ -9,6 +9,7 @@
 
 import path from 'node:path';
 
+import { boardPlain } from '../../shared/board/check-rules.ts';
 import { importText } from '../../shared/board/import/index.ts';
 import { applyOps } from '../../shared/board/ops.ts';
 import { parseBoard } from '../../shared/board/parse.ts';
@@ -128,6 +129,6 @@ export const importIntoBoard = async (input: BoardImportInput, deps: { replaceFi
     return refuse(`Nothing was imported because the board couldn't be written (${(error as NodeJS.ErrnoException).code ?? 'error'}).`);
   }
 
-  const lines = [`Added ${added(result.ops)} to page "${page.title}" of ${input.slug}. Check it with: dc check ${input.slug}`, ...result.notes];
+  const lines = [`Added ${added(result.ops)} to page "${boardPlain(page.title)}" of ${input.slug}. Check it with: dc check ${input.slug}`, ...result.notes];
   return { ok: true, text: `${lines.join('\n')}\n` };
 };

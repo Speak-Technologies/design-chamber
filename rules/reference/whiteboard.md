@@ -86,7 +86,7 @@ The user moves, edits and deletes items while you work. Their positions, sizes, 
 process with decisions, retries or error paths. Make the folder with `artifact.json`, write the diagram to a file outside
 it, then run `dc board <slug> import flow.mmd` (`--page <id>` for another page). It lays out shapes and labelled links
 below what is there, a section per `subgraph`, and deletes nothing. Mind maps and Markdown outlines import too. Labels are
-plain text (`<br>` for a new line); no styles, classes or clicks. To change a flow already imported, edit its items.
+plain text (`<br>` for a new line); styles, classes and clicks are left out. To change a flow already imported, edit its items.
 ```mermaid
 flowchart TD
   order([Order received]) --> pay{Payment result}

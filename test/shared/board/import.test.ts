@@ -230,14 +230,17 @@ graph LR; a[Box] --> b(Soft); b --- c([Stadium])
     clean(file, 'syntax');
   });
 
-  test('<br>, <br/> and <br /> are new lines; no other tag is read, and the cap counts the result', () => {
+  test('<br> in any case and \\n are new lines; no other tag is read, and the cap counts the result', () => {
     const { items } = imported('flowchart TD\n a["One<br>two<br/>three <br /> four"] -->|yes<br/>please| b\n subgraph g [Big<br>group]\n b\n end');
     assert.equal(items.find((item) => item.id === 'a')?.text, 'One\ntwo\nthree\nfour');
     assert.equal(items.find((item) => item.type === 'connector')?.label, 'yes\nplease');
     assert.equal(items.find((item) => item.type === 'section')?.title, 'Big group');
     const map = imported('mindmap\n  Launch<br/>plan\n    id[Press<br />release]').items[0]?.root as { text: string; children: { text: string }[] };
     assert.equal(`${map.text}|${map.children[0]?.text}`, 'Launch\nplan|Press\nrelease');
-    for (const tag of ['<br class=x>', '<br >', '<BR>', '</br>', '<b>bold</b>', '<br><img src=x>', '<brx>']) assert.ok(/HTML/.test(refused(`flowchart TD\n a["x${tag}y"]`)), tag);
+    for (const tag of ['<br class=x>', '</br>', '<b>bold</b>', '<IMG src=x>', '<DIV>', '<br><img src=x>', '<script>alert(1)</script>', '<!-- x']) assert.ok(/HTML/.test(refused(`flowchart TD\n a["x${tag}y"]`)), tag);
+    assert.equal(imported('flowchart TD\n a["One\\ntwo<BR>three<Br/>four<br >five"] -->|go\\nnow| b').items.map((item) => item.text ?? item.label).join('|'), 'One\ntwo\nthree\nfour\nfive|b|go\nnow');
+    // Words with an angle bracket are words.
+    for (const words of ['a<b', 'a < b and c > d', 'List<String>', 'Map<K, List<Object>>', 'x<brx>y', '<order id>', '1<2', '<']) assert.equal(imported(`flowchart TD\n a["${words}"]`).items[0]?.text, words);
     // 249 letters, a new line, 250 letters: 500 characters, exactly the cap.
     assert.equal((imported(`flowchart TD\n a["${'x'.repeat(249)}<br/>${'y'.repeat(250)}"]`).items[0]?.text as string).length, 500);
     assert.ok(/longer than 500/.test(refused(`flowchart TD\n a["${'x'.repeat(250)}<br/>${'y'.repeat(250)}"]`)));
@@ -273,6 +276,30 @@ graph LR; a[Box] --> b(Soft); b --- c([Stadium])
   test('a shape linked to itself keeps room for its loop and label', () => {
     const { board: file } = imported('flowchart TD\n a[Poll] -->|not ready, try again later| a\n a --> b\n c --> b\n a --> c');
     assert.equal(clean(file, 'self loop'), 1);
+  });
+
+  test('styles, classes and clicks are left out with one note, and nothing in them is kept', () => {
+    const plain = imported('flowchart TD\n a[Box] --> b\n b --> c\n subgraph g [Group]\n c\n end');
+    const styled = imported(`flowchart TD
+  classDef hot fill:#f00,stroke:evil; classDef cold fill:url(javascript:evil)
+  a[Box]:::hot --> b:::cold
+  b-->c
+  class a,b hot
+  style a fill:#f00;linkStyle 0 stroke:evil
+  click a "javascript:evil;evil()" "evil; tip"
+  click b call evil()
+  subgraph g [Group]:::hot
+    c:::hot
+  end
+`);
+    assert.equal(JSON.stringify(styled.result.ops), JSON.stringify(plain.result.ops));
+    assert.equal(JSON.stringify(plain.result.notes), '[]');
+    assert.equal(styled.result.notes.join('\n'), 'Left out 2 "classDef" lines, 4 ":::" class names, 1 "class" line, 1 "style" line, 1 "linkStyle" line and 2 "click" lines: styles, classes and clicks aren\'t imported.');
+    const map = imported('mindmap\n root\n  a\n  :::urgent large\n  b');
+    assert.equal(map.result.notes.join(), 'Left out 1 ":::" class name: styles, classes and clicks aren\'t imported.');
+    assert.equal((map.items[0]?.root as { children: unknown[] }).children.length, 2);
+    // Still names for shapes, when they are used as one.
+    assert.equal(imported('flowchart TD\n click[Click me] --> style').items.filter((item) => item.type === 'shape').length, 2);
   });
 
   test('a fenced block imports the same', () => {
@@ -372,8 +399,7 @@ describe('refusals', () => {
 
   test('syntax the board has no equivalent for names its line', () => {
     const cases: [string, RegExp][] = [
-      ['click a "http://x"', /"click"/], ['style a fill:#f00', /"style"/], ['classDef x fill:#f00', /"classDef"/], ['class a x', /"class"/], ['linkStyle 0 stroke:red', /"linkStyle"/],
-      ['a:::hot --> b', /:::/], ['%%{init: {"theme":"dark"}}%%', /settings/], ['a[line one<hr/>two] --> b', /HTML/], ['a -->|<img src=x onerror=alert(1)>| b', /HTML/],
+      ['callback x', /"callback"/], ['accTitle x', /"accTitle"/], ['a::: --> b', /class name/], ['%%{init: {"theme":"dark"}}%%', /settings/], ['a[line one<hr/>two] --> b', /HTML/], ['a -->|<img src=x onerror=alert(1)>| b', /HTML/],
       ['a <--> b', /two arrow heads/], ['a ~~~ b', /invisible/], ['a --o b', /arrow heads/], ['a x--x b', /arrow heads/], ['a{{Hex}}', /shape/], ['a[/Lean/]', /shape/], ['a@{ shape: rect }', /shape/],
       ['a[open --> b', /not closed/], ['a -- never ends', /not finished/], ['a -->|open b', /\|/], ['a --> ', /couldn't read/], ['end', /without a "subgraph"/], ['direction UP', /direction/],
     ];
@@ -414,7 +440,7 @@ test('about 100,000 hostile characters answer fast, and nothing is kept as marku
   const fill = (unit: string, head = 'flowchart TD\n'): string => head + unit.repeat(Math.floor((99_000 - head.length) / unit.length));
   const inputs = [
     fill('['), fill('a-->'), fill('a -- '), fill('-.'), fill('=='), fill('a & '), fill('; '), fill('#35'), fill('%%\n'), fill(' '), `flowchart TD\n a[${' '.repeat(99_000)}x]`,
-    `flowchart TD\n a["${'<'.repeat(99_000)}"]`, fill('a["', 'flowchart TD\n '), fill('  x\n', 'mindmap\n'), fill('(', 'mindmap\n a'),
+    `flowchart TD\n a["${'<'.repeat(99_000)}"]`, fill('a["', 'flowchart TD\n '), fill('  x\n', 'mindmap\n'), fill('a:::b', 'flowchart TD\n '), fill('a:::b', 'flowchart TD\n subgraph '), fill('click "', 'flowchart TD\n click '), fill('style x;'), fill('<b ', 'flowchart TD\n a['), `flowchart TD\n a[<b ${' '.repeat(99_000)}]`, `flowchart TD\n a[${'<br '.repeat(24_000)}]`, fill('(', 'mindmap\n a'),
     fill(' ', '- a'), `- a${' '.repeat(99_000)}b`, `# t${' #'.repeat(49_000)}`, `#${' '.repeat(99_000)}x`, fill('- x\n', ''), fill('#', '- a\n'), fill('`', '- a\n'), fill('\t', '- a\n'),
     Array.from({ length: 440 }, (_, n) => `${' '.repeat(n)}- x`).join('\n'),
     // The largest diagram that imports: 500 shapes and 1,000 labelled links.

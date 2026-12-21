@@ -8,6 +8,8 @@
 // Flowchart: `flowchart` / `graph` with TD, TB, BT, LR, RL; shapes `[ ]` `( )` `([ ])` `{ }` `[( )]` `(( ))` `>]`;
 // links `-->` `---` `-.->` `==>` (longer forms too) with `|label|` or `-- label -->`; chains and `&`; `subgraph ... end`
 // (nesting up to the board's section depth); `direction` inside one is read and left alone; `%%` comments.
+// Styling and clicks (`classDef`, `class`, `style`, `linkStyle`, `click`, `:::name`) are stepped over and counted, so one
+// note can say so; nothing in them is read, kept or run.
 // Mind map: indentation, with the `[ ]` `( )` `(( ))` `)) ((` `) (` `{{ }}` shape markers.
 
 import { BOARD_MAP_DEPTH_MAX, BOARD_MAP_TOPICS_MAX, BOARD_MERMAID_CHARS_MAX, BOARD_MERMAID_EDGES_MAX, BOARD_MERMAID_NODES_MAX, BOARD_SECTION_DEPTH_MAX, BOARD_TITLE_MAX } from '../../limits.ts';
@@ -30,7 +32,8 @@ export type FlowGroup = { key: string; title: string; parent: string | null; seq
 export type FlowChart = { kind: 'flowchart'; direction: FlowDirection; nodes: FlowNode[]; edges: FlowEdge[]; groups: FlowGroup[] };
 export type MindNode = { text: string; shape: 'rounded' | 'pill' | null; children: MindNode[] };
 export type MindMap = { kind: 'mindmap'; root: MindNode };
-export type MermaidResult = { ok: true; diagram: FlowChart | MindMap } | { ok: false; message: string };
+/** `notes`: one sentence when anything was stepped over. */
+export type MermaidResult = { ok: true; diagram: FlowChart | MindMap; notes: string[] } | { ok: false; message: string };
 
 /** Thrown inside the parser only, and always turned into `{ ok: false }` before it leaves. */
 class Refused extends Error {}
@@ -47,9 +50,26 @@ const NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
 ]);
 /** Mermaid's `#quot;` and `#35;` forms; every quantifier is bounded. */
 const ENTITY = /#(?:(\d{1,7})|([A-Za-z]{2,8}));/g;
-const HTML = /<[A-Za-z!/?]/;
-/** The one tag read, as a new line: `<br>`, `<br/>` and `<br />`. */
-const BREAK = /<br(?: ?\/)?>/g;
+/** The one tag read, as a new line: `<br>`, `<br/>` and `<br />` in any case. So is a typed `\n`. */
+const BREAK = /<br[ \t]*\/?>|\\n/gi;
+/** Something with the form of a tag, or the start of a comment. It can't run past the next `<`, so it stays linear. */
+const TAG = /<!--|<\/?([A-Za-z][A-Za-z0-9]*)(?:[\s/][^<>]*)?>/g;
+/** The names that make it HTML. `a<b`, `List<String>` and `<order id>` are words. */
+const TAGS: ReadonlySet<string> = new Set(
+  ('a abbr address area article aside audio b base bdi bdo big blockquote body br button canvas caption center cite code col colgroup data datalist dd del details dfn dialog dir div dl dt em embed ' +
+    'fieldset figcaption figure font footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html i iframe img input ins kbd label legend li link main map mark marquee math menu meta meter nav ' +
+    'noscript object ol optgroup option output p param picture pre progress q rp rt ruby s samp script search section select slot small source span strike strong style sub summary sup svg table tbody ' +
+    'td template textarea tfoot th thead time title tr track tt u ul var video wbr').split(' '),
+);
+/** `<Object>` and `<T>` are type names; HTML is written in one case. */
+const hasHtml = (text: string): boolean => {
+  for (const [whole, name] of text.matchAll(TAG)) {
+    if (name === undefined) return whole === '<!--';
+    const lower = name.toLowerCase();
+    if (TAGS.has(lower) && (name === lower || (name.length > 1 && name === name.toUpperCase()))) return true;
+  }
+  return false;
+};
 
 const decode = (text: string): string =>
   text.replace(ENTITY, (whole, digits: string | undefined, name: string | undefined) => {
@@ -61,15 +81,29 @@ const decode = (text: string): string =>
 const unwrap = (text: string, mark: string): string => (text.length >= 2 && text.startsWith(mark) && text.endsWith(mark) ? text.slice(1, -1) : text);
 
 /**
- * A label as plain text: quotes and markdown-string backticks off, `<br>` turned into a new line, any other HTML
- * refused, entities decoded, controls gone. The length cap counts the text that results.
+ * A label as plain text: quotes and markdown-string backticks off, `<br>` and `\n` turned into a new line, any other
+ * HTML tag refused, entities decoded, controls gone. The length cap counts the text that results.
  */
 export const cleanLabel = (raw: string, max: number, line: number): string => {
   const inner = unwrap(unwrap(raw.trim(), '"'), '`').replace(BREAK, '\n');
-  if (HTML.test(inner)) refuse(line, "labels can't contain HTML, apart from <br> for a new line.");
+  if (hasHtml(inner)) refuse(line, "labels can't contain HTML, apart from <br> for a new line.");
   const text = cleanText(decode(inner)).replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').trim();
   if (text.length > max) refuse(line, `a label is longer than ${max} characters.`);
   return text;
+};
+
+// ---- what was stepped over ----
+
+/** How often each thing was stepped over, by its keyword (`:::` for a class on a shape). */
+type Skipped = Map<string, number>;
+const CLASS_MARK = ':::';
+const skip = (skipped: Skipped, word: string): void => void skipped.set(word, (skipped.get(word) ?? 0) + 1);
+/** One plain sentence saying what was left out; it repeats nothing from the diagram. */
+const skippedNotes = (skipped: Skipped): string[] => {
+  const parts = [...skipped].map(([word, count]) => `${count} "${word}" ${word === CLASS_MARK ? (count === 1 ? 'class name' : 'class names') : count === 1 ? 'line' : 'lines'}`);
+  const last = parts.pop();
+  if (last === undefined) return [];
+  return [`Left out ${parts.length === 0 ? last : `${parts.join(', ')} and ${last}`}: styles, classes and clicks aren't imported.`];
 };
 
 // ---- the lines ----
@@ -104,7 +138,9 @@ const run = (s: string, i: number, c: string): number => {
 // ---- flowchart ----
 
 const DIRECTIONS: Readonly<Record<string, FlowDirection>> = Object.freeze({ TB: 'TD', TD: 'TD', BT: 'BT', LR: 'LR', RL: 'RL' });
-const REFUSED_WORDS: ReadonlySet<string> = new Set(['click', 'style', 'classDef', 'class', 'linkStyle', 'callback', 'accTitle', 'accDescr']);
+const REFUSED_WORDS: ReadonlySet<string> = new Set(['callback', 'accTitle', 'accDescr']);
+/** Statements that only style the diagram or make it clickable: stepped over, never read. */
+const SKIPPED_WORDS: ReadonlySet<string> = new Set(['classDef', 'class', 'style', 'linkStyle', 'click']);
 /** Characters that end an id. */
 const ID_STOP: ReadonlySet<string> = new Set([' ', '\t', '[', ']', '(', ')', '{', '}', '<', '>', '|', '&', ';', ':', '"', "'", '`', '@']);
 /** Openers in the order they must be tried: longest first. */
@@ -119,12 +155,25 @@ const SHAPES: readonly (readonly [string, string, FlowShape])[] = [
 ];
 const UNSUPPORTED_SHAPES = ['(((', '[[', '[/', '[\\', '{{', '@{'];
 
+/** Where the id at `i` ends: a stop character or the start of a link. */
+const idEnd = (s: string, i: number): number => {
+  let j = i;
+  while (j < s.length) {
+    const c = s[j] as string;
+    const next = s[j + 1];
+    if (ID_STOP.has(c) || (c === '-' && (next === '-' || next === '.')) || (c === '=' && next === '=') || (c === '~' && next === '~')) break;
+    j += 1;
+  }
+  return j;
+};
+
 type Link = { style: FlowEdge['style']; arrow: boolean; label: string; end: number };
 
 class Flow {
   readonly nodes = new Map<string, FlowNode>();
   readonly groups = new Map<string, FlowGroup>();
   readonly edges: FlowEdge[] = [];
+  readonly skipped: Skipped = new Map();
   private readonly open: string[] = [];
   private seq = 0;
 
@@ -162,14 +211,42 @@ class Flow {
       if (!Object.hasOwn(DIRECTIONS, s.slice(after, k))) refuse(n, 'the direction must be TD, TB, BT, LR or RL.');
       return k;
     }
+    if (alone && SKIPPED_WORDS.has(word)) {
+      skip(this.skipped, word);
+      return this.statementEnd(s, j);
+    }
     if (alone && REFUSED_WORDS.has(word)) refuse(n, `"${word}" can't be imported.`);
     return this.chain(s, i, n);
+  }
+
+  /** Where the statement at `i` ends: its `;` (one inside quotes doesn't count) or the end of the line. */
+  private statementEnd(s: string, i: number): number {
+    let quoted = false;
+    for (let at = i; at < s.length; at += 1) {
+      if (s[at] === '"') quoted = !quoted;
+      else if (s[at] === ';' && !quoted) return at;
+    }
+    return s.length;
+  }
+
+  /** Past any `:::name` at `i`. */
+  private classes(s: string, i: number, n: number): number {
+    let at = i;
+    while (s.startsWith(CLASS_MARK, at)) {
+      const end = idEnd(s, at + CLASS_MARK.length);
+      if (end === at + CLASS_MARK.length) refuse(n, 'a class name is missing after ":::".');
+      skip(this.skipped, CLASS_MARK);
+      at = end;
+    }
+    return at;
   }
 
   /** `subgraph id [title]`, `subgraph "title"` or `subgraph title words`. Takes the rest of the line. */
   private subgraph(s: string, i: number, n: number): number {
     let rest = s.slice(i).trim();
     if (rest.endsWith(';')) rest = rest.slice(0, -1).trim();
+    const mark = rest.lastIndexOf(CLASS_MARK);
+    if (mark !== -1 && this.classes(rest, mark, n) === rest.length) rest = rest.slice(0, mark).trim();
     const bracket = rest.indexOf('[');
     let key = rest;
     let title = rest;
@@ -216,13 +293,7 @@ class Flow {
   }
 
   private node(s: string, i: number, n: number): { key: string; end: number } {
-    let j = i;
-    while (j < s.length) {
-      const c = s[j] as string;
-      const next = s[j + 1];
-      if (ID_STOP.has(c) || (c === '-' && (next === '-' || next === '.')) || (c === '=' && next === '=') || (c === '~' && next === '~')) break;
-      j += 1;
-    }
+    const j = idEnd(s, i);
     const key = s.slice(i, j);
     if (key === '') refuse(n, "couldn't read this line.");
     if (key.length > ID_MAX) refuse(n, 'a name is too long.');
@@ -250,7 +321,7 @@ class Flow {
       shape = kind;
       end = stop + closer.length;
     }
-    if (s.startsWith(':::', end)) refuse(n, 'classes (:::) can\'t be imported.');
+    end = this.classes(s, end, n);
     this.ensure(key, label, shape, n);
     return { key, end };
   }
@@ -398,13 +469,18 @@ const mindNode = (content: string, n: number): MindNode => {
   return { text: cleanLabel(content, IMPORT_LABEL_MAX, n), shape: null, children: [] };
 };
 
-const mindMap = (lines: readonly Line[]): MindMap => {
+const mindMap = (lines: readonly Line[], skipped: Skipped): MindMap => {
   const stack: { indent: number; node: MindNode }[] = [];
   let root: MindNode | null = null;
   let count = 0;
   for (const line of lines) {
     const content = line.text.trim();
-    if (content.startsWith('::') || content.includes(':::')) refuse(line.n, "icons and classes can't be imported.");
+    // A class for the topic above has a line of its own.
+    if (content.startsWith(CLASS_MARK)) {
+      skip(skipped, CLASS_MARK);
+      continue;
+    }
+    if (content.startsWith('::')) refuse(line.n, "icons can't be imported.");
     const indent = indentOf(line.text);
     while (stack.length > 0 && (stack[stack.length - 1] as { indent: number }).indent >= indent) stack.pop();
     const node = mindNode(content, line.n);
@@ -453,7 +529,9 @@ export const parseMermaid = (input: string): MermaidResult => {
     const word = mermaidWord(header.text);
     if (word === 'mindmap') {
       if (header.text.trim() !== 'mindmap') refuse(header.n, 'put the first topic on the line after "mindmap".');
-      return { ok: true, diagram: mindMap(lines.slice(1)) };
+      const skipped: Skipped = new Map();
+      const diagram = mindMap(lines.slice(1), skipped);
+      return { ok: true, diagram, notes: skippedNotes(skipped) };
     }
     if (word !== 'graph' && word !== 'flowchart') return { ok: false, message: MERMAID_ONLY };
     // The header line: `graph TD`, `flowchart LR; a --> b`.
@@ -471,7 +549,7 @@ export const parseMermaid = (input: string): MermaidResult => {
     const flow = new Flow();
     flow.line({ n: header.n, text: s.slice(i) });
     for (const line of lines.slice(1)) flow.line(line);
-    return { ok: true, diagram: flow.finish(direction) };
+    return { ok: true, diagram: flow.finish(direction), notes: skippedNotes(flow.skipped) };
   } catch (error) {
     if (error instanceof Refused) return { ok: false, message: error.message };
     throw error;
