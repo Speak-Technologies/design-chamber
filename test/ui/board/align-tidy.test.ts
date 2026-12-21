@@ -97,6 +97,9 @@ describe('tidy up (spec: a neat grid with even gaps, reading order kept)', () =>
     for (let i = 1; i < xs.length; i += 1) assert.equal((xs[i] ?? 0) - (xs[i - 1] ?? 0), 200 + TIDY_GAP);
     for (let i = 1; i < ys.length; i += 1) assert.equal((ys[i] ?? 0) - (ys[i - 1] ?? 0), 200 + TIDY_GAP);
     assert.equal(xs.length * ys.length >= 6, true);
+    // The gap is 24 board units: written out, so a change to it is a decision, not an accident.
+    assert.equal(TIDY_GAP, 24);
+    assert.equal((xs[1] ?? 0) - (xs[0] ?? 0), 224);
   });
 
   test('the grid keeps the top left corner the selection had', () => {
@@ -105,8 +108,8 @@ describe('tidy up (spec: a neat grid with even gaps, reading order kept)', () =>
     assert.equal(Math.min(...[...at.values()].map((p) => p.y)), 40);
   });
 
-  test('reading order is kept: rows from the top, left to right', () => {
-    const at = place(scattered);
+  test('reading order is kept: rows from the top, left to right, whatever order they were selected in', () => {
+    const at = place([...scattered].reverse());
     const cols = tidyColumns(scattered.map((u) => u.box));
     const order = ['n1', 'n2', 'n3', 'n4', 'n5', 'n6'];
     // n2 (y 40) and n1 (y 90) share a row because n1's top is above n2's middle, and read n1 then n2 left to right;
