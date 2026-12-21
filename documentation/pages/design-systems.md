@@ -107,10 +107,25 @@ The sections below describe an **internal** system (kept in the Designs folder).
 - **Build strip.** When the agent is writing the system, a strip over the board says what it is doing, with **Stop** and **Undo**. When the **Board / Screens** switch is on show, the strip sits beside it in the same row instead, and drops to a line of its own when the rail is too narrow for both, so it never covers the switch.
 - **Screens.** A system with screens (`system.json` `screens`, page templates, patterns, states and marketing pieces as full pages) gets a **Board / Screens (4)** switch over the stage. **Screens** shows every screen at each of its sizes on a small wall: the system's own sizes (Laptop 1280×800 and Phone 390×844 unless `system.json` `viewports` says otherwise), or a screen's own fixed sizes, such as a 1200×630 social card. Each size is the same sandboxed frame a design screen uses (scripts on, never the page's own origin) and takes the OpenChamber light or dark theme, so a screen's own `prefers-color-scheme: dark` values show in dark. Screens flow into lines that suit the stage's shape, each labelled with its name and size. Drag or scroll to pan, Ctrl or Cmd with the wheel to zoom, and the bar has zoom out, the zoom level (back to 100%), zoom in and **Fit**. Only the screens near the middle of the view are loaded (up to 12 on the page, 4 in the rail); the rest say "Paused" until you pan to them. A screen the system can't read (its file is missing or too long) keeps its place and says "This screen can’t be shown" with the reason and "Ask the agent to fix it." A screen that fails to draw says "This screen didn’t load" with the reason and **Try again**; one the system no longer lists says "That screen isn’t in this system any more." When the agent changes the files, restores a version or the theme changes, the loaded screens draw again; viewing an old version shows its screens. A system without screens shows no switch. While the agent is halfway through writing `system.json` and it can't be read, the switch and the wall keep the last screens that could be read, under the page's "can't be read" banner, and draw again once it reads (a system that has never been readable says "This system can’t be read right now, so its screens can’t be shown."). If the agent removes the last screen while Screens is open, it says "No screens yet. Ask the agent to add page templates." with **Back to the board**. Screenshots from `system-screens.mjs`: [page, light](img/sysscreens-page-1400-light-2-wall.png), [page, dark](img/sysscreens-page-1400-dark-2-wall.png).
 
+### A phone on its side (Phase 4 fixes)
+On a window wider than it is tall and under 480 px high (844 x 390, 667 x 375, 932 x 430) the system page lays out in two
+columns: the board on the left and the sections on the right (at most 24rem wide), so the sections list is at least 150 px
+tall and scrolls. The message box is shut until you tap **Ask** in the header; it opens as one row over the foot of the board
+with the keyboard in it, and shuts again when the focus leaves (two taps: Ask, then Send). The review is one row ("Does
+Overview look right?" with **Looks good** and **Needs work**), the cover is the one-line strip, and the rail's two buttons
+(the Ready button and **Continue in chat**) are in **⋯** instead. Targets stay 44 px. Upright phones, the rail and the page
+are not changed by this. The canvas wall on a phone on its side is not part of it ([KI-177](../known-issues.md)). Screenshots
+from `system-compact.mjs`: [844 x 390, dark](img/compact-side-844x390-dark-1-open.png).
+
 ### Asset groups and the cover (Phase 4)
 - **The cover.** The top of the panel (page and rail) shows the system's cover: its logo, name, one line of description,
   up to six colour plates and when it last changed. The logo is the first picture of the **Logos** group (or the first
-  logo); with none, the system's own mark shows in its place. The rail and a phone show a compact one.
+  logo); with none, the system's own mark shows in its place. Where room is short (the rail, a phone, and any window under
+  480 px high that is wider than tall) the cover is one line: the mark, the name and when it changed, with a chevron. A tap
+  on the line opens the rest (the line about the system and its colours) and a second tap shuts it; it stays open while you
+  look at other sections. On the full page the cover is always the whole card. This keeps at least four whole section rows on
+  a 700 px rail (they were squeezed to none under a tall cover). A rail under about 760 px tall also gives the board a little
+  less, and the rail's one-line hint about editing values now sits at the end of the sections list, not in the foot.
 - **Asset groups.** Under **Assets**, on the full-screen page, **Asset groups** comes first: every group with a header
   (name, "N files", a **+** to add files, a **⋯** menu) and a grid of tiles. A picture tile shows the picture, a video a
   play mark, a PDF its page count ("PDF, 12 pages"), each with its name and size. **Logos** leads, your groups follow in
@@ -162,6 +177,11 @@ The sections below describe an **internal** system (kept in the Designs folder).
   checkboxes and a disabled **Move to trash** in the menu. An old version on show or unsaved value edits say why too.
   No files says "No files yet. Drop pictures, video or PDFs on an asset group above, or ask the agent to add some." A
   failed read says what happened with **Try again**.
+- **The bar stays in sight.** The bar over the list (the tick for every file shown, "3 files picked", **Clear** and **Move 3
+  files to trash**) is two rows at every width, so ticking the first file no longer changes its height. While anything is
+  ticked it sticks to the top of the scroll box, so in a list of hundreds the count and the Move button are always on screen
+  (with a 44 px target on a touch screen); a ticked row that scrolls up stops under the bar. Nothing moves when it sticks.
+  A failed read says "The files could not be read." once.
 - **Where.** The rail and a phone show the Assets count; the list is on the page ([KI-141](../known-issues.md)).
 
 ### Ask about this (Phase 4)

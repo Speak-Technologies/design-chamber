@@ -203,8 +203,10 @@ export const mountFilesView = (host: FilesHost): FilesView => {
   const pickedLine = h('span', { class: 'dc-fv-picked' });
   const trashButton = btn({ label: 'Move to trash', variant: 'outline', size: 'xs', icon: 'trash', onClick: () => void startTrash([...picked], false) });
   trashButton.el.dataset.focusKey = 'fv:trash';
+  trashButton.el.classList.add('dc-fv-trash');
   const clearPicks = btn({ label: 'Clear', variant: 'ghost', size: 'xs', onClick: () => setPicked(new Set()) });
   clearPicks.el.setAttribute('aria-label', 'Clear the picked files');
+  clearPicks.el.classList.add('dc-fv-clear');
   const bar = h('div', { class: 'dc-fv-bar', role: 'group', 'aria-label': 'Move files to the trash', hidden: true }, h('label', { class: 'dc-fv-allbox' }, every, h('span', { class: 'dc-fv-sr' }, 'Pick every file shown')), pickedLine, h('span', { class: 'dc-spacer' }), clearPicks.el, trashButton.el);
 
   const askBox = h('div', { class: 'dc-fv-ask', role: 'group', 'aria-label': 'Remove used files?', hidden: true });
@@ -728,7 +730,7 @@ export const mountFilesView = (host: FilesHost): FilesView => {
     }
     if (stateName === 'error') {
       showMessage(
-        h('p', { class: 'dc-fv-problem', role: 'alert' }, input.failure === '' ? FILES_FAILED : `${FILES_FAILED} ${input.failure}`),
+        h('p', { class: 'dc-fv-problem', role: 'alert' }, input.failure === '' ? FILES_FAILED : input.failure.startsWith('The files') ? input.failure : `${FILES_FAILED} ${input.failure}`),
         btn({ label: 'Try again', variant: 'outline', size: 'xs', onClick: () => host.reload() }).el,
       );
       paintStrip();
