@@ -124,7 +124,7 @@ test('qa: a big source against a short time cap: the bundle returns near the cap
   assert.ok(took < 3_000, `bundle took ${took} ms against a 300 ms cap`);
 });
 
-test('qa: two services on one root: disposing the first leaves embeds working through the second', async (t) => {
+test('qa: two services on two roots: disposing the first leaves embeds working through the second', async (t) => {
   const a = await serveData(t);
   // A second data rig registers its own provider for its own root; then the first goes away.
   const b = await serveData(t);
