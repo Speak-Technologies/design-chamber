@@ -141,25 +141,41 @@ export const mountLayersPanel = (handlers: LayersHandlers): LayersPanelHandle =>
     return node;
   };
 
-  /** Draw the rows in the window; `force` redraws the same window (a selection or a toggle changed what a row shows). */
+  let drawn = { start: 0, end: 0 };
+  /**
+   * Draw the rows in the window. `force` redraws all of them (a selection, a toggle or new rows changed what a row shows). A scroll
+   * keeps the rows still in the window and builds only those that came in, so a fast scroll of a 5,000 row tree costs a few rows a frame.
+   */
   const drawRows = (force: boolean): void => {
     if (view === null || view.state.kind !== 'ready') return;
     const { shown } = view.state;
     const window = windowOf(shown.length, list.scrollTop, list.clientHeight || 360, rowPx());
     const key = `${window.start}:${window.end}:${shown.length}`;
     if (!force && key === lastWindow) return;
-    lastWindow = key;
     const current = view;
+    const overlaps = !force && lastWindow.endsWith(`:${shown.length}`) && window.start < drawn.end && window.end > drawn.start && spacer.childElementCount > 0;
+    lastWindow = key;
     spacer.style.paddingTop = `${window.padTop}px`;
     spacer.style.paddingBottom = `${window.padBottom}px`;
-    const rows: HTMLElement[] = [];
-    for (let at = window.start; at < window.end; at += 1) {
-      const entry = shown[at];
-      if (entry !== undefined) rows.push(rowEl(entry, at, current));
-    }
+    const make = (from: number, to: number): HTMLElement[] => {
+      const out: HTMLElement[] = [];
+      for (let at = from; at < to; at += 1) {
+        const entry = shown[at];
+        if (entry !== undefined) out.push(rowEl(entry, at, current));
+      }
+      return out;
+    };
     const hadFocus = list.contains(document.activeElement);
     const activeId = document.activeElement instanceof HTMLElement ? document.activeElement.id : '';
-    spacer.replaceChildren(...rows);
+    if (overlaps) {
+      for (let at = drawn.start; at < Math.min(window.start, drawn.end); at += 1) spacer.firstElementChild?.remove();
+      for (let at = Math.max(window.end, drawn.start); at < drawn.end; at += 1) spacer.lastElementChild?.remove();
+      if (window.start < drawn.start) spacer.prepend(...make(window.start, Math.min(drawn.start, window.end)));
+      if (window.end > drawn.end) spacer.append(...make(Math.max(drawn.end, window.start), window.end));
+    } else {
+      spacer.replaceChildren(...make(window.start, window.end));
+    }
+    drawn = { start: window.start, end: window.end };
     if (hadFocus && activeId !== '') document.getElementById(activeId)?.focus({ preventScroll: true });
   };
 

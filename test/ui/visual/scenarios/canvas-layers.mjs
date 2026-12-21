@@ -149,6 +149,45 @@ export const run = async (helpers) => {
       await p.click(`${ROW(target)} .dc-layer-toggle[data-kind="lock"]`);
       await checkSoon(async () => (await attr(ROW(target), 'data-locked')) === 'false', `${tag}: Unlock puts it back`);
     }
+
+    // 8. a long tree is windowed: 4,990 rows draw a few dozen, and scrolling it holds a frame under 20 ms at 4x slower CPU
+    if (kind === 'page' && theme === 'dark') {
+      const rows = Array.from({ length: 4990 }, (_, at) => `<p>Row ${at}</p>`).join('');
+      const text = `<!doctype html><html><body><main>${rows}</main></body></html>`;
+      await p.route('GET /designs/:slug/source', { body: { text, bytes: text.length, sha256: 'f'.repeat(64), utf8: true, link: false } });
+      await p.guest(`const s = doc.querySelector('.dc-layers-screen'); s.value = [...s.options].find((o) => o.value === 'pricing').value; s.dispatchEvent(new Event('change', { bubbles: true })); return true`);
+      await checkSoon(async () => (await p.guest(`return doc.querySelector('.dc-layers-list .dc-layers-rows')?.style.height ?? ''`)) !== '' || (await count(ROWS)) > 0, `${tag}: the long tree is read`, 20000);
+      await p.settle(500);
+      const drawn = await count(ROWS);
+      const height = await p.guest(`return doc.querySelector('.dc-layers-list').scrollHeight`);
+      check(drawn > 0 && drawn < 80, `${tag}: 4,990 rows draw ${drawn} nodes`);
+      check(height >= 4900 * 28, `${tag}: the list is as tall as all of them (${height} px)`);
+      await p.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+      const frames = await p.guest(`return (async () => {
+        const list = doc.querySelector('.dc-layers-list');
+        const gaps = [];
+        let last = performance.now();
+        let step = 0;
+        await new Promise((resolve) => {
+          const tick = (now) => {
+            gaps.push(now - last);
+            last = now;
+            list.scrollTop = 2000 + ((step * 6 * 28) % (list.scrollHeight - list.clientHeight - 4000));
+            step += 1;
+            if (step < 90) requestAnimationFrame(tick); else resolve(null);
+          };
+          requestAnimationFrame(tick);
+        });
+        gaps.shift();
+        gaps.sort((a, b) => a - b);
+        return { p95: gaps[Math.floor(gaps.length * 0.95)], max: gaps[gaps.length - 1], n: gaps.length };
+      })()`);
+      await p.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+      console.log(`  scroll at CPU x4: p95 ${frames.p95.toFixed(1)} ms, max ${frames.max.toFixed(1)} ms over ${frames.n} frames`);
+      check(frames.p95 < 20, `${tag}: a fast scroll (6 rows a frame) of 4,990 rows at CPU x4 has frame p95 ${frames.p95.toFixed(1)} ms (under 20)`);
+      await p.shot(`${tag}-6-long`);
+      await p.clearRoutes();
+    }
     await p.close();
   }
   void coffeeHome;

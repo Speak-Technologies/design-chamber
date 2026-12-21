@@ -308,8 +308,8 @@ export const mount: FeatureMount = (ctx) => {
     if (pick === null || disposed) return;
     lastPick = pick;
     // The user is working in the list: an empty comment box over the board would only be in the way (the toolbar stays). On the rail the sheet and a card together would hide the wall.
-    if (ctx.drawers.isBottomSheet()) wall.closeCard();
-    else wall.closeEmptyCard();
+    wall.closeCard();
+    wall.ringPick(pick);
     if (hiddenPick !== null) clearHidden();
     if (tab === 'code') beginCode(pick);
   };
