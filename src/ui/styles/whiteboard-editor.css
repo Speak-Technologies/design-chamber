@@ -40,6 +40,11 @@
 .dc-wb-frame .dc-ask[hidden] {
   display: none;
 }
+/* Typing in the board on a phone with the keyboard up: the ask bar steps aside until the field closes, so the board
+   has the room above the keyboard for the field and the formatting bar on its foot (KI-111). */
+[data-dc-form='phone'][data-dc-keyboard='up'] .dc-wb-frame:has(.dc-wb-editor) > .dc-ask {
+  display: none;
+}
 /* The point the board's own menu (right click, long press) hangs from: no size, never in the way. */
 .dc-wb-menu-anchor {
   position: absolute;

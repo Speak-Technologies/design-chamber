@@ -347,8 +347,10 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     const keyboard = keyboardNow();
     const barH = s.bar ? s.bar.offsetHeight : 0;
     const host = view.element.getBoundingClientRect();
-    // Docked on the keyboard, the bar and the keyboard cover the bottom; floating, the bar needs room above the field.
-    const covered = keyboard > 0 ? keyboard + barH - (win.innerHeight - host.bottom) : 0;
+    // Docked, the bar sits on the keyboard's top edge or on the board's foot, whichever is higher (as `place` puts it),
+    // so it covers its own height above that, plus any of the board the keyboard is over. Floating, the bar needs room
+    // above the field.
+    const covered = keyboard > 0 ? Math.max(0, keyboard - (win.innerHeight - host.bottom)) + barH : 0;
     const area = { ...ask.area, bottom: Math.max(ask.area.bottom, covered) };
     const room = keyboard > 0 || s.bar === null ? 0 : barH + ROTATE_OFFSET_PX + 14;
     // What is typed can make the field wider or taller than its box (auto width, a topic): the field as it is now.
@@ -368,7 +370,8 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     const layer = view.domLayer.getBoundingClientRect();
     const r = s.root.getBoundingClientRect();
     const barH = s.bar ? s.bar.offsetHeight : 0;
-    const lift = keyboardLift(r.bottom - layer.top, win.innerHeight - layer.top, keyboard + barH);
+    // The docked bar's top: on the keyboard, or on the board's foot when the board ends above the keyboard.
+    const lift = keyboardLift(r.bottom - layer.top, Math.min(win.innerHeight, layer.bottom + keyboard) - layer.top, keyboard + barH);
     if (lift <= 0) return;
     const camera = view.camera();
     view.setCamera({ ...camera, y: camera.y - lift });

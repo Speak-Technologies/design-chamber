@@ -1142,6 +1142,40 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.close();
     }
 
+    // The keyboard up (the host's device.keyboard; the harness has no visualViewport of its own): while a field is open
+    // the ask bar steps aside, so the board reaches the keyboard and the formatting bar docks on it. With the ask bar
+    // kept (`askKept`, as before it stepped aside), the board ends above the keyboard and the bar docks on the board's
+    // foot. Either way the whole field shows above the bar, and the bar above the keyboard (KI-111).
+    // Mutations: the ask bar kept on 320 x 700: the field does not fit (the board is 144 px). The bar's height left out
+    // when the board ends above the keyboard: the field's foot is under the bar (askKept).
+    if (part('phone')) {
+      for (const [width, height, askKept] of [[PHONE.width, PHONE.height, false], [320, 700, false], [PHONE.width, PHONE.height, true]]) {
+        const tag = `phone-${width}-${theme}-wb-editor-keyboard${askKept ? '-ask-kept' : ''}`;
+        console.log(tag);
+        const p = await open('panel', width, height, theme, tag, { device: { ...PHONE.device, keyboard: 300 } });
+        await openBoard(p, 'sprint-retro');
+        if (askKept) await p.guest('const a = doc.querySelector(".dc-wb-frame > .dc-ask"); const st = doc.createElement("style"); st.textContent = `.dc-wb-frame > .dc-ask { display: ${getComputedStyle(a).display} !important; }`; doc.head.append(st); return true');
+        await p.guest(`${ED}.view.setSelection(["st_docs"]); return true`);
+        await sleep(150);
+        await p.guest(`${ED}.tools.edit("st_docs"); return true`);
+        await checkSoon(() => p.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: the sticky opens for typing`);
+        await sleep(500);
+        const m = await p.guest('const r = (q) => { const n = doc.querySelector(q); if (!n) return null; const b = n.getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom)]; }; const a = doc.querySelector(".dc-wb-frame > .dc-ask"); return { field: r(".dc-wb-editor"), bar: r(".dc-wb-editor-bar"), board: r(".dc-wb-surface"), keyTop: innerHeight - 300, ask: getComputedStyle(a).display !== "none" }');
+        check(m.field !== null && m.bar !== null && m.field[1] <= m.bar[0] && m.bar[1] <= m.keyTop && m.field[0] >= m.board[0], `${tag}: the whole field shows above the formatting bar, and the bar above the keyboard (${JSON.stringify(m)})`);
+        check(m.ask === askKept && (askKept ? m.board[1] < m.keyTop : m.board[1] === m.keyTop), `${tag}: ${askKept ? 'the ask bar kept, the board ends above the keyboard' : 'the ask bar steps aside while typing, the board reaches the keyboard'}`);
+        // The docked bar wider than the screen (390 px: nine 44 px buttons) starts at its left edge and scrolls; centred,
+        // its first button would sit off screen where no scroll reaches it. Mutation: plain `center`.
+        const bar = await p.guest('const b = doc.querySelector(".dc-wb-editor-bar"); const first = b.querySelector("button").getBoundingClientRect(); return { first: Math.round(first.left), left: Math.round(b.getBoundingClientRect().left), sw: b.scrollWidth, cw: b.clientWidth }');
+        check(bar.first >= bar.left, `${tag}: the docked bar's first button is on screen, the rest a scroll away (${JSON.stringify(bar)})`);
+        await p.shot(`${tag}-01-field`);
+        if (!askKept) {
+          await p.key('Escape');
+          await checkSoon(() => p.guest('return getComputedStyle(doc.querySelector(".dc-wb-frame > .dc-ask")).display !== "none"'), `${tag}: the field closed, the ask bar is back`);
+        }
+        await p.close();
+      }
+    }
+
     // ------------------------------------------------------------ comments
     if (part('comments')) {
       const tag = `page-1400-${theme}-wb-editor-comments`;
