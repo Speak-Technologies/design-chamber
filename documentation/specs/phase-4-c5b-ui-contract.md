@@ -69,9 +69,13 @@ in Home", "Video cover replaced in Home" (a picture on a video), "Picture croppe
 | `<img>` in `<picture>` | 422 | This picture has other versions the agent wrote, so it can't be replaced here. Ask the agent. |
 | video into `<img>` | 422 | A video can't take a picture's place. Ask the agent to add a video here. |
 | type | 422 | hero.heic isn't a picture Design Chamber can use (png, jpg, webp, gif, svg, mp4, webm). |
-| picture bytes / pixels | 422 | hero.png is too large. Pictures can be up to 10 MB. / ... up to 64 megapixels and 16,384 pixels on a side. |
+| picture bytes / pixels | 422 | hero.png is too large. Pictures can be up to 10 MB. / ... up to 64 megapixels and 16,384 pixels on a side. (A GIF: its largest frame counts, not only its screen.) |
+| GIF frames | 422 | loop.gif has too many frames. A moving picture can have up to 2,000. |
 | video bytes | 422 | clip.mp4 is too large. Videos can be up to 32 MB. |
-| design total | 413 | This design already holds 200 MB of pictures and video. Remove some before adding more. |
+| past the version cap (Replace) | 413 | This design would pass 100 MB, which is the most it can keep versions of. Remove a picture you no longer use, or pick a smaller one. (Past 1,000 files: "This design would pass 1,000 files, ... Remove a picture you no longer use, then try again.") |
+| past the version cap (any other edit, Crop included) | 413 | This change would take the design past 100 MB, which is the most it can keep versions of. Ask the agent to remove files you no longer use, then try again. |
+| design total (only once the agent's own files pass 100 MB; 200 MB again with KI-113) | 413 | This design already holds 200 MB of pictures and video. Remove some before adding more. |
+| a name that still can't be saved (not expected) | 400 | That file's name can't be used in this design. Rename the file and try again. |
 | 99 names taken | 409 | Too many files in assets share that name. Rename the file and try again. |
 | upload gone | 404 | The file didn't finish uploading. Try again. |
 
@@ -80,5 +84,12 @@ in Home", "Video cover replaced in Home" (a picture on a video), "Picture croppe
 - Uploads today are the in-memory base64 store: 28,000,000 base64 characters, about 21 MB. A video between 21 MB and
   32 MB is refused by `POST /uploads` until PR 4's disk staging (`purpose: 'media'`) is merged; then only the
   upload call changes.
+- A design can hold 100 MB in all (the most it can keep versions of, `SNAPSHOT_BYTES_MAX`), not the 200 MB of
+  media the spec allows: a Replace past it is refused (413 above) with the upload spent, so the user picks a smaller
+  file. 200 MB returns with PR 6b's linked media (KI-113).
 - Undo of a Replace puts the tag back and leaves the new file in `assets/`.
+- Layer row text is the agent's: `LayerRow.text`, `id` and `slot` can hold bidi controls (U+202E and the like) and
+  NUL. Pass each through `stripDisplayControls` from `src/shared/display-text.ts` (it exists; the UI models already
+  use it, e.g. `properties-model.ts`) before it is shown or searched, in `src/ui/model/layers-model.ts` (`rowName`,
+  the filter and the label), so a row can't show reversed or hidden words.
 - The fake keeps a replaced file as a `data:` URL text in its files and drops it on Undo.

@@ -1,12 +1,14 @@
 // layers (documentation/specs/phase-4-library-and-canvas-technical.md AD-H4; §Q row `layers`): the Layers panel's
 // rows come from the source, never the frame; only elements an edit may touch; groups, slots and media marked; the
 // 5,000 cap; each row's `highlight` selector is the path the frame's probe reports for that element.
+// QA round 1 of PR 6a, finding 5: deep nesting is linear (each element's answer carried from its parent). Mutation
+// watched: the ancestor walk put back (the 40,000-deep rows time out).
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { elementTargetOf } from '../../src/guest/bridge/edit-probe.ts';
-import { targetSelector } from '../../src/shared/element-target.ts';
+import { editableElements, isEditableElement, targetSelector } from '../../src/shared/element-target.ts';
 import { layersOf, LAYERS_NO_BODY_MESSAGE, LAYERS_TOO_MANY_MESSAGE } from '../../src/shared/layers.ts';
 import { LAYERS_NODES_MAX } from '../../src/shared/limits.ts';
 import { scanHtml } from '../../src/shared/source-edit.ts';
@@ -67,5 +69,48 @@ describe('layersOf', () => {
     assert.equal(over.message, LAYERS_TOO_MANY_MESSAGE);
     assert.equal(layersOf(scanHtml(`<html><body>${'<i>x</i>'.repeat(LAYERS_NODES_MAX)}</body></html>`)).rows.length, LAYERS_NODES_MAX);
     assert.deepEqual(layersOf(scanHtml('<p>no body</p>')), { rows: [], message: LAYERS_NO_BODY_MESSAGE });
+  });
+
+  // Each shape below is about 40,000 nested elements: the walk over them must be linear, never quadratic.
+  const deep = (open: string, close: string, depth: number, wrap: (inner: string) => string): string => wrap(open.repeat(depth) + close.repeat(depth));
+  for (const [name, html, rowCount] of [
+    ['40,000 nested <g> in an svg', deep('<g>', '</g>', 40_000, (inner) => `<html><body><svg>${inner}</svg></body></html>`), 1],
+    ['40,000 nested <div> in a <template>', deep('<div>', '</div>', 40_000, (inner) => `<html><body><p>a</p><template>${inner}</template></body></html>`), 1],
+    ['40,000 nested <mrow> in a <math> after 2 rows', deep('<mrow>', '</mrow>', 40_000, (inner) => `<html><body><i>a</i><b>b</b><math>${inner}</math></body></html>`), 3],
+  ] as const) {
+    test(`${name}: listed in well under a second`, () => {
+      assert.ok(html.length < 512 * 1024, 'the test page stays small');
+      const tree = scanHtml(html);
+      assert.ok(tree.elements.length >= 40_000, 'it really is that deep');
+      const started = performance.now();
+      const { rows, message } = layersOf(tree);
+      const took = performance.now() - started;
+      assert.equal(message, null);
+      assert.equal(rows.length, rowCount);
+      assert.ok(took < 1_000, `took ${Math.round(took)} ms`);
+    });
+  }
+
+  test('40,000 nested divs: the 5,000-row cap answers in well under a second', () => {
+    const html = deep('<div>', '</div>', 40_000, (inner) => `<html><body>${inner}</body></html>`);
+    assert.ok(html.length < 512 * 1024);
+    const tree = scanHtml(html);
+    const started = performance.now();
+    assert.equal(layersOf(tree).message, LAYERS_TOO_MANY_MESSAGE);
+    assert.ok(performance.now() - started < 1_000);
+  });
+
+  test('an element after </body> or before <body> gets no row, and nothing inside it does', () => {
+    const tree = scanHtml('<html><head><title>t</title></head><body><p>a</p></body><div><span>after</span></div></html>');
+    assert.deepEqual(layersOf(tree).rows.map((row) => row.tag), ['p']);
+  });
+
+  test('editableElements answers isEditableElement for every element, in one pass', () => {
+    for (const html of [PAGE, '<html><head><p>x</p></head><body><svg><g><a/></g></svg><noscript><b></b></noscript><math><mi>x</mi></math><div><p>y</p></div></body></html>', '<p>no body</p><template><i></i></template>']) {
+      const tree = scanHtml(html);
+      const fast = editableElements(tree);
+      assert.equal(fast.length, tree.elements.length);
+      tree.elements.forEach((_, index) => assert.equal(fast[index], isEditableElement(tree, index), `${html.slice(0, 30)} #${index}`));
+    }
   });
 });

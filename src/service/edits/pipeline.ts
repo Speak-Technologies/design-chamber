@@ -52,13 +52,13 @@ import { ApiError } from '../http.ts';
 import { resolvePlainTarget } from '../paths.ts';
 import { folderErrorSentence } from '../root.ts';
 import { screensStampOf, viewportsShaOf } from '../store.ts';
-import { ensureVersionsService, toSummary, type UserEditReason, type VersionsService, type WrittenFile } from '../versions.ts';
+import { ensureVersionsService, toSummary, VERSION_BYTES_WORDS, VERSION_FILES_WORDS, type UserEditReason, type VersionsService, type WrittenFile } from '../versions.ts';
 import { BUSY_MESSAGE, codeOf, createStepExecutor, executeSteps, ROLLED_BACK_MESSAGE, sha256, UNDO_GONE_MESSAGE, type ExecPlace, type ExecRun, type MoveAlternatives } from './execute.ts';
 import { applyUndone, appendEdit, clearLedger, createEditsFile, findUndo, isEditableRel, isLayoutRel, screenIdOfFile, type EditsFileStore, type UndoRecord, type UndoStep } from './file.ts';
 import { readLayoutFile } from '../layout-file.ts';
 import { NOT_BUILT_MESSAGE, type OpInput, type OpModules, type OpPlan, type PlannedStep } from './op-module.ts';
 import { cssOp, parseCssRequest } from './ops-css.ts';
-import { ensureAssetsFolder, mediaOp, parseMediaRequest } from './ops-media.ts';
+import { ensureAssetsFolder, mediaOp, mediaPastVersionsMessage, parseMediaRequest } from './ops-media.ts';
 import { elementOp, parseElementRequest } from './ops-element.ts';
 import { gotoOp } from './ops-goto.ts';
 import { LAYOUT_STALE_MESSAGE, layoutOp } from './ops-layout.ts';
@@ -100,6 +100,9 @@ export const DEFAULT_OPS: OpModules = {
 export const GONE_MESSAGE = 'That design is no longer in your Designs folder.';
 export const BAD_EDIT_MESSAGE = "Design Chamber couldn't read that edit. Nothing was saved.";
 export const TOO_LONG_MESSAGE = "That's too long to edit here. Ask the agent instead.";
+/** Any other edit that would leave the design too large to keep a version (op `media`'s Replace has its own sentence). */
+export const editPastVersionsMessage = (over: 'bytes' | 'files'): string =>
+  `This change would take the design past ${over === 'bytes' ? VERSION_BYTES_WORDS : VERSION_FILES_WORDS}, which is the most it can keep versions of. Ask the agent to remove files you no longer use, then try again.`;
 export { BUSY_MESSAGE, ROLLED_BACK_MESSAGE, UNDO_GONE_MESSAGE };
 export const UNDO_STALE_MESSAGE = "This file changed after your edit, so it can't be undone here. Restore the version 'Before your edits' from Versions.";
 
@@ -752,6 +755,11 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
             };
             return { response, written: run.written };
           },
+          // Never leave a design too large to keep a version: its next hand edit and Undo would be refused.
+          grows: ({ plan }) => ({
+            files: plan.steps.flatMap((step) => (step.kind === 'write' || step.kind === 'create' ? [[step.rel, step.bytes] as const] : [])),
+            refusal: request.op === 'media' && request.upload !== null ? mediaPastVersionsMessage : editPastVersionsMessage,
+          }),
         });
         log.info('edits.applied', { slug, op, coalesced: result.coalesced });
         return { ...result.response, version: result.version === null ? null : toSummary(result.version), coalesced: result.coalesced };

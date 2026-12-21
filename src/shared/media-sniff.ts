@@ -4,8 +4,9 @@
 // The file NAME never decides: a PNG called photo.jpg is a PNG (saved as .png), an HTML file called photo.png is
 // refused. Each type is recognised by its signature; a picture's pixel size is read from its header only (nothing is
 // decoded) and bounded before anything is written: `MEDIA_PIXELS_MAX` and `MEDIA_SIDE_MAX` a side. A picture whose size
-// can't be read from its header is refused. An SVG is UTF-8 text whose first element is `<svg`; it is only ever set as
-// an `<img src>` (no script in it runs there) and never inlined. A video is an MP4 (an `ftyp` box first, a known brand)
+// can't be read from its header is refused. A GIF is walked block by block (bounded): every frame counts toward its
+// size, since a browser draws a frame larger than the logical screen at the frame's own size. An SVG is UTF-8 text
+// whose first element is `<svg`; it is only ever set as an `<img src>` (no script in it runs there) and never inlined. A video is an MP4 (an `ftyp` box first, a known brand)
 // or a WebM (an EBML header whose DocType is `webm`); its frame size is not read here.
 //
 // The whiteboard has its own, longer sniffer (PR 6b, `src/shared/board/media-sniff.ts`: lengths, codecs, frames) and
@@ -48,6 +49,7 @@ export const mediaPictureTooLargeMessage = (name: string): string => `${shownMed
 export const mediaVideoTooLargeMessage = (name: string): string => `${shownMediaName(name)} is too large. Videos can be up to 32 MB.`;
 export const mediaPixelsMessage = (name: string): string =>
   `${shownMediaName(name)} is too large. Pictures can be up to 64 megapixels and 16,384 pixels on a side.`;
+export const mediaFramesMessage = (name: string): string => `${shownMediaName(name)} has too many frames. A moving picture can have up to ${GIF_FRAMES_MAX.toLocaleString('en-US')}.`;
 
 // ---- byte readers ----
 
@@ -102,8 +104,63 @@ const webpSize = (bytes: Uint8Array): Size | null => {
   return null;
 };
 
-/** The logical screen size; a frame drawn outside it is clipped to it by the browser. */
-const gifSize = (bytes: Uint8Array): Size | null => (bytes.length >= 10 ? { width: u16le(bytes, 6), height: u16le(bytes, 8) } : null);
+/**
+ * Steps of one GIF block walk. Each step moves on at least one byte and a real GIF's sub-blocks are up to 256 bytes,
+ * so a real picture needs a small part of this; a file of millions of empty blocks runs into it and is refused.
+ */
+const GIF_STEPS_MAX = 5_000_000;
+/**
+ * Frames in one GIF. Nothing in limits.ts caps an animated picture's frames yet, so this is ours: 2,000 frames is
+ * over a minute at 30 frames a second, far more than any picture on a screen needs.
+ */
+export const GIF_FRAMES_MAX = 2_000;
+
+/** The size a colour table after a packed byte takes (none when its top bit is clear). */
+const gifTableBytes = (packed: number): number => ((packed & 0x80) !== 0 ? 3 * 2 ** ((packed & 0x07) + 1) : 0);
+
+/**
+ * A GIF's size: the logical screen and every frame's extent (its left and top plus its width and height), whichever
+ * is larger, because a browser draws a frame larger than the screen at the frame's own size. A bounded walk over its
+ * blocks (extensions and image descriptors, each followed by sub-blocks) to the trailer: at least one frame, at most
+ * `GIF_FRAMES_MAX`; anything the walk can't follow (cut short, an unknown block, too many steps) is null.
+ */
+const gifSize = (bytes: Uint8Array): Size | 'frames' | null => {
+  if (bytes.length < 13) return null;
+  let width = u16le(bytes, 6);
+  let height = u16le(bytes, 8);
+  let at = 13 + gifTableBytes(bytes[10] ?? 0);
+  let frames = 0;
+  let steps = 0;
+  /** Past a run of sub-blocks and its zero-length end; false when it runs off the file or the steps run out. */
+  const skipSubBlocks = (): boolean => {
+    for (;;) {
+      if (at >= bytes.length || (steps += 1) > GIF_STEPS_MAX) return false;
+      const size = bytes[at] ?? 0;
+      at += 1 + size;
+      if (size === 0) return true;
+    }
+  };
+  for (;;) {
+    if (at >= bytes.length || (steps += 1) > GIF_STEPS_MAX) return null;
+    const block = bytes[at];
+    if (block === 0x3b) break; // the trailer
+    if (block === 0x21) {
+      at += 2; // the introducer and the label
+      if (!skipSubBlocks()) return null;
+    } else if (block === 0x2c) {
+      if (at + 11 > bytes.length) return null;
+      frames += 1;
+      if (frames > GIF_FRAMES_MAX) return 'frames';
+      width = Math.max(width, u16le(bytes, at + 1) + u16le(bytes, at + 5));
+      height = Math.max(height, u16le(bytes, at + 3) + u16le(bytes, at + 7));
+      at += 10 + gifTableBytes(bytes[at + 9] ?? 0) + 1; // the descriptor, its colour table, the LZW code size
+      if (!skipSubBlocks()) return null;
+    } else {
+      return null;
+    }
+  }
+  return frames === 0 ? null : { width, height };
+};
 
 /** UTF-8 text without NUL, or null (a fatal decoder: one invalid byte refuses the file). */
 const utf8Text = (bytes: Uint8Array): string | null => {
@@ -182,6 +239,7 @@ export const sniffCanvasMedia = (bytes: Uint8Array, name: string): CanvasMediaSn
   if (bytes.length > DESIGN_PICTURE_BYTES_MAX) return { ok: false, reason: mediaPictureTooLargeMessage(name) };
   if (type === 'svg') return { ok: true, facts: { type, kind, extension: 'svg', width: null, height: null } };
   const size = type === 'png' ? pngSize(bytes) : type === 'jpeg' ? jpegSize(bytes) : type === 'webp' ? webpSize(bytes) : gifSize(bytes);
+  if (size === 'frames') return { ok: false, reason: mediaFramesMessage(name) };
   if (size === null || size.width < 1 || size.height < 1) return { ok: false, reason: mediaTypeMessage(name) };
   if (size.width > MEDIA_SIDE_MAX || size.height > MEDIA_SIDE_MAX || size.width * size.height > MEDIA_PIXELS_MAX) return { ok: false, reason: mediaPixelsMessage(name) };
   return { ok: true, facts: { type, kind, extension: CANVAS_MEDIA_EXTENSION[type], width: size.width, height: size.height } };
@@ -189,8 +247,8 @@ export const sniffCanvasMedia = (bytes: Uint8Array, name: string): CanvasMediaSn
 
 /**
  * The name a new file takes under `assets/`: the stem the person gave (base name only, NFKC, anything outside
- * `[A-Za-z0-9._-]` as `-`, no leading dot or dash, no trailing dot, a Windows device stem as `<stem>-file`, at most
- * 80 characters) with the extension of the type its bytes are. A name taken (ignoring case, as Windows and macOS do)
+ * `[A-Za-z0-9._-]` as `-`, no leading dot or dash, no trailing dot, a Windows device name before the first dot as
+ * `<device>-file`, at most 80 characters) with the extension of the type its bytes are. A name taken (ignoring case, as Windows and macOS do)
  * gets `-2`, `-3`, … `-99`; null when all are taken. Never a name already there: the write is a no-replace create too.
  */
 export const mediaFileName = (name: string, type: CanvasMediaType, taken: readonly string[]): string | null => {
@@ -203,7 +261,10 @@ export const mediaFileName = (name: string, type: CanvasMediaType, taken: readon
     .replace(/^[._-]+/, '')
     .replace(/[._-]+$/, '');
   if (stem === '') stem = 'picture';
-  if (/^(con|prn|aux|nul|com[0-9]|lpt[0-9]|conin\$|conout\$)$/i.test(stem.split('.')[0] ?? stem)) stem = `${stem}-file`;
+  // Windows reads the name up to its first dot, so `-file` goes there: `CON.tar` is `CON-file.tar`, never `CON.tar-file`.
+  const dotAt = stem.indexOf('.');
+  const head = dotAt === -1 ? stem : stem.slice(0, dotAt);
+  if (/^(con|prn|aux|nul|com[0-9]|lpt[0-9]|conin\$|conout\$)$/i.test(head)) stem = `${head}-file${stem.slice(head.length)}`;
   const extension = `.${CANVAS_MEDIA_EXTENSION[type]}`;
   const fit = (tail: string): string => `${stem.slice(0, 80 - extension.length - tail.length).replace(/[._-]+$/, '') || 'picture'}${tail}${extension}`;
   const folded = new Set(taken.map((one) => one.normalize('NFC').toLowerCase()));

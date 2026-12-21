@@ -2,6 +2,9 @@
 // pure half): the type comes from the bytes, never the name; each kind's byte cap; a picture's pixel bound from its
 // header; names cleaned (NFD and NFKC tricks, Windows device names, trailing dots) and never one already taken.
 // Mutation named in §Q: accept by extension only (the "named like a picture" rows go red).
+// QA round 1 (PR 6a): a GIF is bounded by every frame, not its logical screen only (finding 1); a device name with
+// more dots gets `-file` before its first dot (finding 3). Mutations watched go red: the frame extent left out of the
+// size, the frame cap removed, the step cap removed (the fuzz times out), `-file` put after the whole stem.
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
@@ -9,7 +12,9 @@ import { describe, test } from 'node:test';
 import { DESIGN_PICTURE_BYTES_MAX, DESIGN_VIDEO_BYTES_MAX } from '../../src/shared/limits.ts';
 import {
   canvasMediaTypeOf,
+  GIF_FRAMES_MAX,
   isMediaAssetRel,
+  mediaFramesMessage,
   mediaFileName,
   mediaPixelsMessage,
   mediaPictureTooLargeMessage,
@@ -110,7 +115,7 @@ describe('mediaFileName', () => {
     assert.equal(mediaFileName('.hidden.png', 'png', []), 'hidden.png');
     assert.equal(mediaFileName('trailing..png', 'png', []), 'trailing.png');
     assert.equal(mediaFileName('CON.png', 'png', []), 'CON-file.png');
-    assert.equal(mediaFileName('nul.tar.png', 'png', []), 'nul.tar-file.png');
+    assert.equal(mediaFileName('nul.tar.png', 'png', []), 'nul-file.tar.png');
     assert.equal(mediaFileName('café.png', 'png', []), 'caf.png');
     assert.equal(mediaFileName('cafe\u0301.png', 'png', []), 'caf.png');
     assert.equal(mediaFileName('ｆｕｌｌ.png', 'png', []), 'full.png');
@@ -135,6 +140,144 @@ describe('isMediaAssetRel (T7, T8)', () => {
     for (const rel of ['assets/a.png', 'assets/Hero-2.jpg', 'assets/clip.webm', 'assets/x.svg']) assert.equal(isMediaAssetRel(rel), true, rel);
     for (const rel of ['assets/../x.png', 'assets/a/b.png', 'assets/.a.png', 'assets/a.html', 'assets/a.png.', 'assets/con.png', 'assets/CON.png', 'Assets/a.png', 'screens/a.png', 'assets/a b.png', 'assets/a.PNG', '/assets/a.png', 'assets\\a.png', 'assets/']) {
       assert.equal(isMediaAssetRel(rel), false, rel);
+    }
+  });
+});
+
+// A GIF built block by block: `screen` its logical screen, then each block in order.
+const le = (n: number): number[] => [n & 255, (n >>> 8) & 255];
+const frame = (left: number, top: number, width: number, height: number, local = 0): number[] => [
+  0x2c,
+  ...le(left),
+  ...le(top),
+  ...le(width),
+  ...le(height),
+  local,
+  ...(local & 0x80 ? new Array<number>(3 * 2 ** ((local & 7) + 1)).fill(0) : []),
+  2,
+  1,
+  0,
+  0,
+];
+const ext = (label: number, ...data: number[]): number[] => [0x21, label, data.length, ...data, 0];
+const gifOf = (width: number, height: number, ...blocks: number[][]): Uint8Array => bytes('GIF89a', le(width), le(height), [0, 0, 0], ...blocks, [0x3b]);
+
+/** A small seeded generator (mulberry32), so a failing fuzz case can be found again. */
+const seeded = (seed: number): (() => number) => {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+};
+
+describe('a GIF is walked block by block (QA round 1, finding 1)', () => {
+  test('a frame larger than the screen bounds the size, wherever it is', () => {
+    const at = (blocks: number[][]) => sniffCanvasMedia(gifOf(1, 1, ...blocks), 'x.gif');
+    assert.deepEqual(at([frame(0, 0, 0xffff, 0xffff)]), { ok: false, reason: mediaPixelsMessage('x.gif') });
+    // A frame within 16,384 a side, pushed past it by its offset.
+    assert.deepEqual(at([frame(16_000, 0, 500, 1)]), { ok: false, reason: mediaPixelsMessage('x.gif') });
+    // A later frame, after an extension and a frame with a local colour table.
+    assert.deepEqual(at([ext(0xf9, 4, 0, 0, 0), frame(0, 0, 1, 1, 0x81), frame(0, 0, 9_000, 9_000)]), { ok: false, reason: mediaPixelsMessage('x.gif') });
+    // Within the bound, the largest extent is the size.
+    const fine = at([frame(0, 0, 1, 1), frame(10, 20, 300, 200)]);
+    assert.ok(fine.ok);
+    assert.equal(fine.facts.width, 310);
+    assert.equal(fine.facts.height, 220);
+    const screen = sniffCanvasMedia(gifOf(640, 480, frame(0, 0, 10, 10)), 'y.gif');
+    assert.ok(screen.ok);
+    assert.equal(screen.facts.width, 640);
+  });
+
+  test('a GIF the walk cannot follow is refused with the type sentence', () => {
+    const refused = { ok: false, reason: mediaTypeMessage('x.gif') };
+    const good = gif(4, 4);
+    assert.ok(sniffCanvasMedia(good, 'x.gif').ok);
+    assert.deepEqual(sniffCanvasMedia(good.subarray(0, good.length - 1), 'x.gif'), refused, 'no trailer');
+    assert.deepEqual(sniffCanvasMedia(good.subarray(0, 20), 'x.gif'), refused, 'cut inside the descriptor');
+    assert.deepEqual(sniffCanvasMedia(gifOf(4, 4), 'x.gif'), refused, 'no frame');
+    assert.deepEqual(sniffCanvasMedia(gifOf(4, 4, [0x99]), 'x.gif'), refused, 'an unknown block');
+    assert.deepEqual(sniffCanvasMedia(gifOf(4, 4, [0x21, 0xff, 200, 1, 2]), 'x.gif'), refused, 'a sub-block past the end');
+    assert.deepEqual(sniffCanvasMedia(bytes('GIF89a', le(4), le(4), [0x87, 0, 0]), 'x.gif'), refused, 'a colour table past the end');
+  });
+
+  test(`at most ${GIF_FRAMES_MAX.toLocaleString('en-US')} frames`, () => {
+    const many = (count: number): Uint8Array => gifOf(2, 2, ...new Array<number[]>(count).fill(frame(0, 0, 2, 2)));
+    assert.ok(sniffCanvasMedia(many(GIF_FRAMES_MAX), 'm.gif').ok);
+    assert.deepEqual(sniffCanvasMedia(many(GIF_FRAMES_MAX + 1), 'm.gif'), { ok: false, reason: mediaFramesMessage('m.gif') });
+    assert.equal(mediaFramesMessage('m.gif'), 'm.gif has too many frames. A moving picture can have up to 2,000.');
+  });
+
+  test('the step cap refuses a walk of millions of empty blocks, in bounded time', () => {
+    // One frame, then 10 MB of empty comment extensions (3 bytes, 2 steps each): over 6 million steps, past the cap.
+    const body = new Uint8Array(DESIGN_PICTURE_BYTES_MAX);
+    const head = gifOf(1, 1, frame(0, 0, 1, 1));
+    body.set(head.subarray(0, head.length - 1));
+    let at = head.length - 1;
+    for (; at + 4 <= body.length; at += 3) body.set([0x21, 0xfe, 0], at);
+    body[at] = 0x3b;
+    const started = performance.now();
+    assert.deepEqual(sniffCanvasMedia(body, 'long.gif'), { ok: false, reason: mediaTypeMessage('long.gif') });
+    assert.ok(performance.now() - started < 2_000, 'bounded');
+  });
+
+  test('1,000 seeded random and mutated GIFs: never a throw, never a size past the bound, nothing large allocated', () => {
+    const random = seeded(0x6a6);
+    const valid = gifOf(30, 20, ext(0xf9, 4, 0, 0, 0), frame(0, 0, 30, 20, 0x81), ext(0xfe, 65, 66), frame(5, 5, 10, 10));
+    const samples: Uint8Array[] = [];
+    for (let n = 0; n < 1_000; n += 1) {
+      let sample: Uint8Array;
+      if (n % 2 === 0) {
+        // Random bytes after a GIF signature, 6 to 300 bytes long.
+        sample = new Uint8Array(6 + Math.floor(random() * 295));
+        sample.set(bytes('GIF89a'));
+        for (let at = 6; at < sample.length; at += 1) sample[at] = Math.floor(random() * 256);
+      } else {
+        // The valid GIF with 1 to 8 bytes changed, and sometimes cut short or extended.
+        sample = Uint8Array.from(valid);
+        for (let k = 1 + Math.floor(random() * 8); k > 0; k -= 1) sample[6 + Math.floor(random() * (sample.length - 6))] = random() < 0.3 ? 0xff : Math.floor(random() * 256);
+        if (random() < 0.25) sample = sample.subarray(0, 6 + Math.floor(random() * (sample.length - 6)));
+        else if (random() < 0.25) sample = Uint8Array.from([...sample, ...new Array<number>(Math.floor(random() * 40)).fill(0x2c)]);
+      }
+      samples.push(sample);
+    }
+    const before = process.memoryUsage().arrayBuffers;
+    const started = performance.now();
+    let accepted = 0;
+    for (const sample of samples) {
+      const sniff = sniffCanvasMedia(sample, 'fuzz.gif');
+      if (!sniff.ok) continue;
+      accepted += 1;
+      const { width, height } = sniff.facts;
+      assert.ok(width !== null && height !== null && width >= 1 && height >= 1 && width <= 16_384 && height <= 16_384 && width * height <= 64 * 1024 * 1024);
+    }
+    assert.ok(process.memoryUsage().arrayBuffers - before < 1024 * 1024, 'no buffer allocated per sample');
+    assert.ok(performance.now() - started < 2_000, 'bounded');
+    assert.ok(accepted > 0 && accepted < samples.length, `some accepted, some refused (${accepted})`);
+  });
+});
+
+describe('mediaFileName: a device name before the first dot (QA round 1, finding 3)', () => {
+  test('`-file` goes before the first dot, so the name is one a media create may take', () => {
+    assert.equal(mediaFileName('CON.tar.png', 'png', []), 'CON-file.tar.png');
+    assert.equal(mediaFileName('com1.x.png', 'png', []), 'com1-file.x.png');
+    assert.equal(mediaFileName('nul.a.b.gif', 'gif', []), 'nul-file.a.b.gif');
+    assert.equal(mediaFileName('con.png', 'png', []), 'con-file.png');
+    assert.equal(mediaFileName('com\u00b9.x.png', 'png', []), 'com1-file.x.png');
+    assert.equal(mediaFileName('console.png', 'png', []), 'console.png');
+  });
+
+  test('2,000 seeded random names: every one made is one a media create may take', () => {
+    const random = seeded(0xc0);
+    const parts = ['con', 'CON', 'aux', 'nul', 'com1', 'lpt9', 'prn', '.', '..', '-', '_', ' ', 'a', 'Z9', '\u00e9', '\u00b9', '\uff21', '/', '\\', '$', 'conin$', '\u202e', '\u0000'];
+    for (let n = 0; n < 2_000; n += 1) {
+      let name = '';
+      for (let k = 1 + Math.floor(random() * 8); k > 0; k -= 1) name += parts[Math.floor(random() * parts.length)] ?? '';
+      const made = mediaFileName(`${name}.png`, 'png', []);
+      assert.ok(made !== null && isMediaAssetRel(`assets/${made}`), `${JSON.stringify(name)} -> ${made}`);
     }
   });
 });

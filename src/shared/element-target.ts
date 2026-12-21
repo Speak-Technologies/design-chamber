@@ -223,6 +223,24 @@ export const isEditableElement = (tree: ScanTree, index: number): boolean => {
 };
 
 /**
+ * `isEditableElement` for every element of the scan at once, in one pass: a parent always comes before its children
+ * in the scan, so each element's answer is its parent's carried one step down. A chain of nested elements costs its
+ * length, not its length squared (the Layers panel lists 40,000 nested `<g>` in milliseconds).
+ */
+export const editableElements = (tree: ScanTree): boolean[] => {
+  const editable: boolean[] = [];
+  // open[i]: neither i nor any of its ancestors keeps an edit out of i's children (sealed or foreign).
+  const open: boolean[] = [];
+  tree.elements.forEach((element, index) => {
+    // A parent after its child never comes out of `scanHtml`; such a tree gets the safe answer, nothing editable.
+    const parentOpen = element.parent === -1 || (element.parent < index && (open[element.parent] ?? false));
+    editable.push(parentOpen && !NEVER_EDITED.has(element.tag));
+    open.push(parentOpen && !SEALED_ANCESTORS.has(element.tag) && !element.foreign);
+  });
+  return editable;
+};
+
+/**
  * A selector for today's `highlight` message (AD-H4: the Layers panel selects a row): `body >`
  * then each step as `tag:nth-of-type(n)`. Null when a tag is outside `ELEMENT_TAG_PATTERN`.
  */

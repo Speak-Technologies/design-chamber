@@ -1427,7 +1427,8 @@ of 20 in `row-marks.md`, the flow rows spec and `features/screens-and-directions
 ## U. Amendments to the requirement spec
 
 1. Design video per file is **32 MB** (owner's system answer applied to designs too), not the proposed 50 MB; per
-   design 200 MB stands.
+   design 200 MB stands. (PR 6a: until linked media (PR 6b, `mediaRule: 'link'`) reaches designs, a design holds at
+   most 100 MB in all, the most it can keep versions of; a Replace past it is refused. KI-113.)
 2. New-type folders are invisible to builds before Phase 4 (they cannot show an unknown-type card they don't know
    about); the card applies from Phase 4 on.
 3. The agent does not write screen positions in Phase 4 (it may position its notes); the spec's open question on

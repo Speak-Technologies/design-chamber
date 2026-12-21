@@ -633,7 +633,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 
 ### KI-110: Undo of a Replace leaves the new file in `assets/`
 🟣 Minor · found 2026-12-21 · `src/service/edits/ops-media.ts`, `src/service/edits/pipeline.ts` (undo step `asset`) · owner: backend-developer
-**What:** Undo puts the tag back but keeps the file Replace added. Replacing and undoing several times leaves unused pictures in `assets/`, which count toward the design's 200 MB.
+**What:** Undo puts the tag back but keeps the file Replace added. Replacing and undoing several times leaves unused pictures in `assets/`, which count toward the design's 100 MB.
 **Who:** the OpenChamber user trying pictures · **Seen:** visible in the folder and in exports of `assets/` · **Happens:** every Replace that is undone · **Effect:** clutter and space, never a broken page
 **Why not fixed now:** deleting a file is the riskier side; nothing in the tag names it after the undo, but the agent might have used it meanwhile
 **Fix prompt:**
@@ -654,3 +654,35 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the whiteboard's sniffer (PR 6b) already reads video headers; KI-108 brings it here
 **Fix prompt:**
 > With KI-108, bound a video's width and height by `MEDIA_SIDE_MAX` and `MEDIA_PIXELS_MAX` from the sniffed facts when they are known. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-113: A design holds 100 MB in all until linked media reaches designs
+🔵 FYI · found 2026-12-21 · `src/service/versions.ts` (`fitsInVersion`, `UserEditSteps.grows`), `src/service/edits/ops-media.ts` · owner: backend-developer · planned for the rebase onto Phase 4 PR 6b
+**What:** the spec allows 200 MB of pictures and video per design (`DESIGN_MEDIA_BYTES_MAX`), but a version copies every file and refuses a design over 100 MB (`SNAPSHOT_BYTES_MAX`). A Replace that crossed 100 MB locked every later hand edit and Undo, so a Replace (and any hand edit) that would take the design past the version cap is now refused first: "This design would pass 100 MB, which is the most it can keep versions of. Remove a picture you no longer use, or pick a smaller one."
+**Who:** the OpenChamber user adding large pictures and video · **Seen:** visible (the refusal) · **Happens:** a design between 100 MB and 200 MB · **Effect:** a smaller limit than the spec's, never a locked design
+**Why not fixed now:** keeping media by link instead of by copy (`mediaRule: 'link'` on a version target, Whiteboard AD-11) is on PR 6b's branch
+**Fix prompt:**
+> After PR 6b is on master, give the design version target `mediaRule: 'link'` (as the whiteboard's), make `fitsInVersion` and the growth check in `userEditNow` (`src/service/versions.ts`) count only the bytes a version copies (linked media out), and keep the check so the two still agree. Change the 100 MB in `documentation/features/hand-styling.md` and `documentation/specs/phase-4-c5b-ui-contract.md` back to 200 MB. Rewrite the "96 MB to 105 MB" test in `test/service/core/edits-c5b-qa.test.ts` to expect the Replace to pass and its Undo to work. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-114: The whiteboard's GIF reader bounds the logical screen only
+🟠 Should fix · found 2026-12-21 · `src/shared/board/media-sniff.ts` (`sniffGif`, PR 6b's branch) · owner: backend-developer
+**What:** PR 6a's QA found that a GIF's pixel bound read from its logical screen only lets a 30-byte GIF with a 1x1 screen and a 65,535 by 65,535 first frame through (Chrome draws a larger first frame at its own size). PR 6a's sniffer now bounds every frame's extent and caps frames at 2,000. PR 6b's `sniffGif` walks the blocks but still returns the screen's size and counts frames without a cap.
+**Who:** the OpenChamber user (a hostile GIF dropped on a board) · **Seen:** not visible · **Happens:** a crafted GIF · **Effect:** a huge decode in the sandboxed frame
+**Why not fixed now:** PR 6a must not change PR 6b's branch
+**Fix prompt:**
+> In `src/shared/board/media-sniff.ts` `sniffGif`, for every image descriptor take `left + width` and `top + height` into the size (the larger of them and the screen), and refuse past `GIF_FRAMES_MAX` frames (`src/shared/media-sniff.ts`) with a plain sentence. Port the GIF rows and the seeded fuzz test from `test/shared/media-sniff.test.ts` ("a GIF is walked block by block"). Or do it with KI-108, one reader for both. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-115: A Replace refused after the file is read spends the upload
+🟣 Minor · found 2026-12-21 · `src/service/edits/ops-media.ts`, `src/service/edits/pipeline.ts` · owner: backend-developer
+**What:** the upload is taken when its bytes are sniffed. A refusal after that (the type, the size, the 100 MB version cap of KI-113) leaves no upload, so trying the same file again means uploading it again. The element checks run before the upload is taken, so picking another part keeps it.
+**Who:** the OpenChamber user · **Seen:** visible (a second upload) · **Happens:** a refused Replace · **Effect:** a wait, nothing lost
+**Why not fixed now:** the upload store hands out bytes once by design; the refusals that follow need the bytes
+**Fix prompt:**
+> Give the upload store a `peekBytes(id)` (read without taking), sniff and run the growth check on peeked bytes, and take the upload only in the step that creates the file. Test in `test/service/core/edits-media.test.ts` that a refused Replace leaves the upload usable. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-116: Undo is not held to the version cap
+🔵 FYI · found 2026-12-21 · `src/service/edits/pipeline.ts` (`undo`) · owner: backend-developer
+**What:** every edit is checked against the version cap before it writes (KI-113), but an Undo is not: an Undo that puts a deleted screen back can take a design that grew meanwhile past 100 MB, and then the next hand edit asks for a version first and is refused.
+**Who:** the OpenChamber user · **Seen:** visible (a refusal on the next edit) · **Happens:** rare (a design within a screen's size of 100 MB) · **Effect:** the user asks the agent to remove files
+**Why not fixed now:** refusing an Undo is the worse answer; the design is already at the edge
+**Fix prompt:**
+> If it is ever seen: pass a `grows` to the Undo's `versions.userEdit` in `src/service/edits/pipeline.ts` with the files its reverse steps put back, and the sentence "This would take the design past 100 MB, which is the most it can keep versions of. Ask the agent to remove files you no longer use, then undo." Test in `test/service/core/edits-c5b-qa.test.ts`. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.

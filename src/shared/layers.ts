@@ -11,7 +11,7 @@
 // sends (AD-H1), never one made here. Lock state is the layout's (`locks.elements` anchors, resolved in the frame
 // like pins) and hiding is view state: neither is here.
 
-import { bodyOf, isEditableElement, stepsOfIndex, targetSelector } from './element-target.ts';
+import { bodyOf, editableElements, stepsOfIndex, targetSelector } from './element-target.ts';
 import { LAYERS_NODES_MAX } from './limits.ts';
 import { decodeAttrValue, decodeTextHead, normalizeText, startTagAttributes, type ScanTree } from './source-edit.ts';
 
@@ -54,21 +54,22 @@ export const layersOf = (tree: ScanTree): LayersTree => {
   const body = bodyOf(tree);
   if (body === null) return { rows: [], message: LAYERS_NO_BODY_MESSAGE };
   const rows: LayerRow[] = [];
-  const rowOf = new Map<number, LayerRow>();
+  const editable = editableElements(tree);
+  // Carried from each parent (it always comes before its children in the scan), so deep nesting stays linear:
+  // `within[i]` says i is <body> or inside it, `carried[i]` is the nearest row at or above i below <body>.
+  const within: boolean[] = [];
+  const carried: (LayerRow | undefined)[] = [];
+  within[body] = true;
   for (let index = body + 1; index < tree.elements.length; index += 1) {
     const element = tree.elements[index];
     if (element === undefined) continue;
+    const parent = element.parent;
+    const insideBody = parent !== -1 && parent < index && within[parent] === true;
+    within[index] = insideBody;
     // Inside <body> only: the nearest row ancestor (or body) gives the depth.
-    let insideBody = false;
-    let parentRow: LayerRow | undefined;
-    for (let at = element.parent; at !== -1; at = tree.elements[at]?.parent ?? -1) {
-      if (at === body) {
-        insideBody = true;
-        break;
-      }
-      parentRow ??= rowOf.get(at);
-    }
-    if (!insideBody || !isEditableElement(tree, index)) continue;
+    const parentRow = insideBody && parent !== body ? carried[parent] : undefined;
+    carried[index] = parentRow;
+    if (!insideBody || editable[index] !== true) continue;
     if (rows.length >= LAYERS_NODES_MAX) return { rows: [], message: LAYERS_TOO_MANY_MESSAGE };
     const attrs = startTagAttributes(tree.text, element.startTag[0]) ?? [];
     const valueOf = (name: string): string | null => {
@@ -92,7 +93,7 @@ export const layersOf = (tree: ScanTree): LayersTree => {
     };
     if (parentRow !== undefined) parentRow.children += 1;
     rows.push(row);
-    rowOf.set(index, row);
+    carried[index] = row;
   }
   return { rows, message: null };
 };

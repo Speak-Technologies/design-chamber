@@ -39,6 +39,7 @@ import { STYLE_TOO_LONG_MESSAGE, STYLE_UNSET_WORDS } from '../../shared/style-ed
 import type { ScanTree } from '../../shared/source-edit.ts';
 import { ApiError } from '../http.ts';
 import { resolveInside, resolvePlainTarget } from '../paths.ts';
+import { VERSION_BYTES_WORDS, VERSION_FILES_WORDS } from '../versions.ts';
 import { UNDO_REMOVED_MAX } from './file.ts';
 import type { OpInput, OpModule, OpPlan, PlannedStep, RequestOf } from './op-module.ts';
 import { folderOf, parseElementTarget, readArtboardSource } from './ops-style.ts';
@@ -51,6 +52,16 @@ export const MEDIA_FULL_MESSAGE = 'This design already holds 200 MB of pictures 
 export const MEDIA_NAMES_TAKEN_MESSAGE = 'Too many files in assets share that name. Rename the file and try again.';
 export const ASSETS_NOT_FOLDER_MESSAGE = "This design's assets folder isn't a plain folder, so nothing can be added to it. Ask the agent.";
 export const UPLOAD_GONE_MESSAGE = "The file didn't finish uploading. Try again.";
+export const MEDIA_NAME_MESSAGE = "That file's name can't be used in this design. Rename the file and try again.";
+/**
+ * A Replace refused because the design would then be too large to keep a version (`fitsInVersion`, versions.ts):
+ * past it every later hand edit and Undo would be refused too. PR 6b's linked media (`mediaRule: 'link'`) lifts the
+ * byte cap back to `DESIGN_MEDIA_BYTES_MAX` (documentation/known-issues.md KI-113).
+ */
+export const mediaPastVersionsMessage = (over: 'bytes' | 'files'): string =>
+  over === 'bytes'
+    ? `This design would pass ${VERSION_BYTES_WORDS}, which is the most it can keep versions of. Remove a picture you no longer use, or pick a smaller one.`
+    : `This design would pass ${VERSION_FILES_WORDS}, which is the most it can keep versions of. Remove a picture you no longer use, then try again.`;
 /** At most this many entries of `assets/` are looked at for the total and the free name. */
 const ASSETS_LISTED_MAX = 5_000;
 
@@ -164,9 +175,12 @@ export const mediaOp: OpModule<RequestOf<'media'>> = {
       const name = mediaFileName(upload.name, facts.type, assets.names);
       if (name === null) throw new ApiError('conflict', MEDIA_NAMES_TAKEN_MESSAGE);
       const rel = `assets/${name}`;
-      // The cleaned name is checked again as the one shape a media create may take (T7, T8).
-      if (!isMediaAssetRel(rel)) throw new ApiError('internal', MEDIA_NOT_EXACT_MESSAGE);
-      // Contained and not a link on the way (an `assets` junction to elsewhere is refused here).
+      // The cleaned name is checked again as the one shape a media create may take (T7, T8): a name it still refuses
+      // is the person's to change, so a plain 400, never a 500.
+      if (!isMediaAssetRel(rel)) throw new ApiError('bad-request', MEDIA_NAME_MESSAGE);
+      // Contained and not a link on the way (an `assets` junction to elsewhere is refused here). Defence in depth:
+      // `assetsOf` already refused an `assets` that is not a plain folder and the pipeline's `create` resolves the
+      // place again, but this is the check that holds if either of those changes.
       await resolvePlainTarget(input.dir, ['assets', name], { allowAbsent: true });
       const src = assetSrcFrom(artboard.rel, rel);
       if (slot.tag === 'video' && facts.kind === 'picture') change.set = [{ name: 'poster', value: src }];

@@ -252,6 +252,28 @@ describe('verifyRuleEdit (the re-read)', () => {
     const text = html.slice(0, plan.splice.from) + replacement + html.slice(plan.splice.to);
     assert.equal(verifyRuleEdit(html, 'html', htmlRules, { ...plan, text, splice: { ...plan.splice, replacement } }), false);
   });
+
+  // QA round 1 of PR 6a: each forged plan below gets past every other check, so removing the one it names turns it red.
+  test('re-read refuses `{`, `}`, `<` or a backslash in the spliced text, even where the rules read back the same', () => {
+    const commented = '/* x */ .a { color: red }';
+    const plan = ok(planRuleEdit(commented, 'css', '.a', 0, set('color', 'blue')));
+    const at = commented.indexOf('x');
+    for (const replacement of ['{', '}', '<', '\\']) {
+      const text = commented.slice(0, at) + replacement + commented.slice(at + 1);
+      const forged: RulePlan = { ...plan, text, splice: { from: at, to: at + 1, replacement }, after: [{ prop: 'color', value: 'red' }] };
+      assert.equal(verifyRuleEdit(commented, 'css', listRules(commented, 'css') ?? [], forged), false, replacement);
+    }
+  });
+
+  test('in a screen file, re-read refuses a splice that changes an element, even without a `<`', () => {
+    const html = '<p title="a">x</p><style>.a { color: red }</style>';
+    const plan = ok(planRuleEdit(html, 'html', '.a', 0, set('color', 'blue')));
+    const at = html.indexOf('"a"') + 1;
+    const replacement = 'a" hidden x="';
+    const text = html.slice(0, at) + replacement + html.slice(at + 1);
+    const forged: RulePlan = { ...plan, text, splice: { from: at, to: at + 1, replacement }, after: [{ prop: 'color', value: 'red' }] };
+    assert.equal(verifyRuleEdit(html, 'html', listRules(html, 'html') ?? [], forged), false);
+  });
 });
 
 describe('readDeclarations', () => {

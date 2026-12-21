@@ -7,6 +7,7 @@ import {
   bundleDocument,
   classifyRef,
   createLiveFileSource,
+  cssInertSpans,
   escapeScriptBody,
   injectBridgePlaceholder,
   BundleTooLarge,
@@ -249,6 +250,33 @@ describe('bundleDocument', () => {
     });
     const deep = await bundle(tmp, 'deep', 'index.html');
     assert.ok(deep.warnings.some((warning) => warning.code === 'css-depth'), 'the depth cap is reported');
+  });
+
+  // QA round 1 of PR 6a, finding 4: an `@import` inside a comment or a string is no import (the browser never fetches
+  // it, the Code panel's reader does not see one). Mutation watched: the inert-span skip removed (this goes red).
+  test('an @import inside a comment or a string is left as it is; the import after it is still inlined', async (t) => {
+    const tmp = await useTmpRoot(t);
+    await tmp.writeDesign('dead', {
+      'index.html': '<link rel="stylesheet" href="a.css"><style>.q::after{content:"@import \'b.css\';"}</style>',
+      // The commented import has no `;` of its own: a match from it would run on through the real import.
+      'a.css': '/* @import "b.css" */ @import "c.css";\n/* unclosed @import "b.css";',
+      'b.css': '.b{color:green}',
+      'c.css': '/* c */ .c{color:blue}',
+    });
+    const result = await bundle(tmp, 'dead', 'index.html');
+    assert.ok(!result.html.includes('.b{color:green}'), 'neither the commented nor the quoted import is inlined');
+    assert.ok(result.html.includes('.c{color:blue}'), 'the real import right after the comment is');
+    assert.ok(result.html.includes('/* @import "b.css" */'), 'the comment is kept as written');
+    assert.ok(result.html.includes('content:"@import \'b.css\';"'), 'the string is kept as written');
+  });
+
+  test('cssInertSpans: comments and strings, escapes, unclosed ones, in one pass', () => {
+    assert.deepEqual(cssInertSpans('a /* b */ "c\\"d" \'e\nf'), [[2, 9], [10, 16], [17, 20]]);
+    assert.deepEqual(cssInertSpans('\\"x /* y'), [[4, 8]]);
+    const started = performance.now();
+    assert.equal(cssInertSpans('/* '.repeat(200_000)).length, 1, 'one unclosed comment to the end');
+    assert.equal(cssInertSpans('"a\n'.repeat(200_000)).length, 200_000, 'each unclosed string ends at its line');
+    assert.ok(performance.now() - started < 1_000, 'linear');
   });
 
   test('module scripts with relative imports are inlined but warned about', async (t) => {
