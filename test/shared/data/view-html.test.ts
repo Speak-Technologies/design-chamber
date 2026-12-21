@@ -10,7 +10,7 @@ import { describe, test } from 'node:test';
 
 import type { PartResult } from '../../../src/shared/api.ts';
 import { DATA_CHECK_STAND_IN_TOKENS } from '../../../src/shared/data/chrome-tokens.ts';
-import { dataViewEstimates, DATA_VIEW_DOCUMENT_CSP, viewPlanHtml, type ViewHtmlOptions } from '../../../src/shared/data/view-html.ts';
+import { dataViewEstimates, DATA_VIEW_DOCUMENT_CSP, omittedNote, SHAPE_UNREADABLE, viewPlanHtml, type ViewHtmlOptions } from '../../../src/shared/data/view-html.ts';
 import { planDataView, planFingerprint, type PlanDataViewInput } from '../../../src/shared/data/view-plan.ts';
 import { DATA_ID_PATTERN } from '../../../src/shared/limits.ts';
 
@@ -182,6 +182,20 @@ describe('the document', () => {
     assert.ok(html.includes('Story, step 1 of 1'));
     assert.ok(html.includes('Revenue is up.'));
     assert.equal(sectionsOf(html).length, 2);
+  });
+});
+
+describe('the words the window shares (exported, so the window imports the same text)', () => {
+  test('a part whose numbers came back in a shape this build can’t read', () => {
+    assert.equal(SHAPE_UNREADABLE, 'Couldn’t draw this part: its numbers came back in a shape Design Chamber can’t read yet.');
+    const html = draw({ results: RESULTS.map((r) => (r.part === 'by-region' ? ok('by-region', { kind: 'nope' }) : r)) });
+    assert.ok(html.includes(SHAPE_UNREADABLE), 'the document draws the sentence');
+  });
+  test('the note under the grid when parts are left out, one and many', () => {
+    assert.equal(omittedNote(1), '1 part of this page is not shown: a newer Design Chamber is needed for it, or the page has more than it can show.');
+    assert.equal(omittedNote(3), '3 parts of this page are not shown: a newer Design Chamber is needed for them, or the page has more than it can show.');
+    const twice = { ...DEFINITION, parts: [...DEFINITION.parts, { id: 'revenue', kind: 'number', title: 'Again' }, { id: 'mix', kind: 'donut', title: 'Again' }] };
+    assert.ok(draw({ definition: twice }).includes(omittedNote(2)), 'the document draws the note');
   });
 });
 

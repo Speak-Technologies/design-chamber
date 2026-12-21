@@ -98,7 +98,8 @@ const box = (entries: readonly (readonly ['left' | 'top' | 'width' | 'height', n
 
 /** A body shorter than this has room for one line of a state's sentence (the window's `MESSAGE_ROOM`). */
 const MESSAGE_ROOM = 100;
-const SHAPE_UNREADABLE = 'Couldn’t draw this part: its numbers came back in a shape this build can’t read.';
+/** A part whose numbers came back in a shape this build can't read (the window imports it: one text for both). */
+export const SHAPE_UNREADABLE = 'Couldn’t draw this part: its numbers came back in a shape Design Chamber can’t read yet.';
 const CANT_DRAW = 'Couldn’t draw this part.';
 
 type Body =
@@ -255,8 +256,8 @@ const headerHtml = (plan: ViewPlan): string => {
   return bar + chips + story;
 };
 
-/** The sentence under the grid when the plan left parts out (the window's note, word for word). */
-const omittedNote = (left: number): string => `${left} ${left === 1 ? 'part of this page is' : 'parts of this page are'} not shown: this build can’t read ${left === 1 ? 'it' : 'them'}, or the page has more than it can show.`;
+/** The sentence under the grid when the plan left parts out (the window imports it: one text for both). */
+export const omittedNote = (left: number): string => `${left} ${left === 1 ? 'part of this page is' : 'parts of this page are'} not shown: a newer Design Chamber is needed for ${left === 1 ? 'it' : 'them'}, or the page has more than it can show.`;
 
 /**
  * The plan as one HTML document (AD-D24). `results` are the ones the plan was made from (`null` while loading: every
