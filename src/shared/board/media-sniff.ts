@@ -13,8 +13,11 @@
 //     header claims less than its samples is measured by its samples), the codec from `stsd`;
 //   - WebM: the EBML header with DocType `webm`, Segment Info's length, every Cluster's timestamp (the latest wins),
 //     and the tracks' CodecID.
-// Caps come from limits.ts: 50 MP a picture, 8 MP a frame of an animated one, 600 s a video. A length that can't be
-// read is a refusal (the limit can't be checked), and so is HEIC (Chromium does not show it, WB §23 A6).
+// Caps come from limits.ts: 50 MP a picture, 8 MP a frame of an animated one, 600 s a video. HEIC is refused (Chromium
+// does not show it, WB §23 A6). A video whose length can't be read (a recording from Chrome's MediaRecorder: no
+// Duration, a Segment and Clusters of unknown size; an MP4 whose `mvhd` says 0 or "not known", fragmented without
+// `mehd`) is accepted with `seconds: null`, up to the byte cap only (owner decision, WB spec "Limits"). Every length a
+// header, a cluster or the samples do say is a floor, so a file known to run past 600 s is still refused.
 //
 // Nothing here decodes pixels or frames, follows a reference, or runs anything a file holds.
 
@@ -118,7 +121,6 @@ export const mediaSentences = {
     `${mediaDisplayName(name)} is too large: ${width} × ${height} pixels. Moving pictures can be up to ${megapixels(BOARD_ANIMATED_PIXELS_MAX)} megapixels.`,
   tooLong: (name: string, seconds: number): string =>
     `${mediaDisplayName(name)} is too long (${Math.ceil(seconds / 60)} minutes). Videos can be up to ${BOARD_VIDEO_SECONDS_MAX / 60} minutes.`,
-  unknownLength: (name: string): string => `Design Chamber can't tell how long ${mediaDisplayName(name)} is, so it wasn't added. Videos can be up to ${BOARD_VIDEO_SECONDS_MAX / 60} minutes.`,
   codec: (name: string, codec: string): string =>
     `${mediaDisplayName(name)} uses a video format Design Chamber can't play (${codec}). Save it as MP4 (H.264) or WebM first.`,
   damaged: (name: string): string => `${mediaDisplayName(name)} looks damaged, so it wasn't added.`,
@@ -157,7 +159,7 @@ const HEAD_BYTES = 64;
 export const BOX_WALK_MAX = 2_000;
 /** Bytes of a WebM Info or Tracks element read whole (each is a few hundred bytes in practice). */
 const EBML_MASTER_READ_MAX = 256 * 1024;
-/** `stts` entries summed per track (8 bytes each); a longer table is refused as unreadable. */
+/** `stts` entries summed per track (8 bytes each); past it the samples are not measured and the length is unknown. */
 const STTS_ENTRIES_MAX = 200_000;
 /** Steps of one GIF block walk. */
 const GIF_STEPS_MAX = 5_000_000;
@@ -366,17 +368,27 @@ const sniffAvif = async (source: MediaByteSource, name: string, top: readonly Bo
   return { type: 'avif', width, height, animated };
 };
 
-/** `mvhd` or `mdhd`: [timescale, duration], or null when unreadable. */
+/**
+ * `mvhd` or `mdhd`: [timescale, duration], or null when unreadable. The duration is 0 when it isn't known: all ones
+ * (ISO 14496-12 "indeterminate", 0xFFFFFFFF in a version 0 header) or past what a number holds exactly.
+ */
 const timing = async (source: MediaByteSource, box: Box): Promise<[number, number] | null> => {
   const bytes = await readExact(source, box.content, Math.min(32, box.end - box.content));
   if (bytes === null || bytes.length < 20) return null;
   if (bytes[0] === 1) {
     if (bytes.length < 32) return null;
-    const duration = u64be(bytes, 24);
-    return duration === null ? null : [u32be(bytes, 20), duration];
+    return [u32be(bytes, 20), u64be(bytes, 24) ?? 0];
   }
-  return [u32be(bytes, 12), u32be(bytes, 16)];
+  const duration = u32be(bytes, 16);
+  return [u32be(bytes, 12), duration === 0xffffffff ? 0 : duration];
 };
+
+/**
+ * What a video says of its length: `floor` is the longest length any header, cluster or sample table states (0: none),
+ * `whole` whether that is the whole length. Known (`whole` and a floor) is the length; a floor already past the cap is
+ * the length too (refused by `capVideo`); anything else is unknown, null.
+ */
+const lengthOf = (floor: number, whole: boolean): number | null => (floor > BOARD_VIDEO_SECONDS_MAX || (whole && floor > 0) ? floor : null);
 
 const VIDEO_CODECS: Readonly<Record<string, string>> = { avc1: 'avc1', avc3: 'avc1', av01: 'av01' };
 const CODEC_NAMES: Readonly<Record<string, string>> = { hvc1: 'HEVC', hev1: 'HEVC', vp09: 'VP9 in MP4', mp4v: 'MPEG-4 Part 2', apcn: 'ProRes', apch: 'ProRes' };
@@ -387,17 +399,19 @@ const sniffMp4 = async (source: MediaByteSource, name: string, top: readonly Box
   const inMoov = await childBoxes(source, moov.content, moov.end, budget);
   if (inMoov === null) return { ok: false, reason: mediaSentences.damaged(name) };
   let seconds = 0;
+  let whole = true;
   const mvhd = findBox(inMoov, 'mvhd');
   const movie = mvhd === undefined ? null : await timing(source, mvhd);
   if (movie !== null && movie[0] > 0) seconds = Math.max(seconds, movie[1] / movie[0]);
-  // A fragmented file says its length in `mvex/mehd` (in the movie's timescale); without it the length is unknown.
+  // A fragmented file says its length in `mvex/mehd` (in the movie's timescale); without it the rest of the length is
+  // in fragments not read here (Chrome's MediaRecorder writes none): unknown.
   const mvex = findBox(inMoov, 'mvex');
   if (mvex !== undefined) {
     const mehd = findBox(await childBoxes(source, mvex.content, mvex.end, budget), 'mehd');
     const bytes = mehd === undefined ? null : await readExact(source, mehd.content, Math.min(12, mehd.end - mehd.content));
     const fragment = bytes === null || bytes.length < 8 ? null : bytes[0] === 1 ? (bytes.length < 12 ? null : u64be(bytes, 4)) : u32be(bytes, 4);
-    if (fragment === null || movie === null || movie[0] === 0 || fragment === 0) return { ok: false, reason: mediaSentences.unknownLength(name) };
-    seconds = Math.max(seconds, fragment / movie[0]);
+    if (fragment === null || movie === null || movie[0] === 0 || fragment === 0 || fragment === 0xffffffff) whole = false;
+    else seconds = Math.max(seconds, fragment / movie[0]);
   }
   let codec: string | null = null;
   let refusedCodec: string | null = null;
@@ -437,7 +451,12 @@ const sniffMp4 = async (source: MediaByteSource, name: string, top: readonly Box
     if (stts !== undefined && track !== null && track[0] > 0) {
       const head = await readExact(source, stts.content, 8);
       const count = head === null ? 0 : u32be(head, 4);
-      if (count > STTS_ENTRIES_MAX || stts.content + 8 + count * 8 > stts.end) return { ok: false, reason: mediaSentences.unknownLength(name) };
+      if (stts.content + 8 + count * 8 > stts.end) return { ok: false, reason: mediaSentences.damaged(name) };
+      // Too many entries to sum: the samples can't be measured, so the length is not known for sure.
+      if (count > STTS_ENTRIES_MAX) {
+        whole = false;
+        continue;
+      }
       const table = count === 0 ? new Uint8Array(0) : await readExact(source, stts.content + 8, count * 8);
       if (table === null) return { ok: false, reason: mediaSentences.damaged(name) };
       let units = 0;
@@ -447,8 +466,7 @@ const sniffMp4 = async (source: MediaByteSource, name: string, top: readonly Box
   }
   if (codec === null) return { ok: false, reason: refusedCodec === null ? mediaSentences.notMedia(name) : mediaSentences.codec(name, refusedCodec) };
   if (refusedCodec !== null) return { ok: false, reason: mediaSentences.codec(name, refusedCodec) };
-  if (!(seconds > 0) || !Number.isFinite(seconds)) return { ok: false, reason: mediaSentences.unknownLength(name) };
-  return { ok: true, facts: { kind: 'video', type: 'mp4', width, height, seconds, codec, animated: false } };
+  return { ok: true, facts: { kind: 'video', type: 'mp4', width, height, seconds: lengthOf(seconds, whole), codec, animated: false } };
 };
 
 // ---- WebM (EBML) ----
@@ -606,9 +624,14 @@ const sniffWebm = async (source: MediaByteSource, name: string): Promise<MediaSn
   }
   if (codec === null) return { ok: false, reason: refusedCodec === null ? mediaSentences.notMedia(name) : mediaSentences.codec(name, refusedCodec) };
   if (refusedCodec !== null) return { ok: false, reason: mediaSentences.codec(name, refusedCodec) };
-  if (duration === null || !Number.isFinite(duration) || duration <= 0 || scale <= 0) return { ok: false, reason: mediaSentences.unknownLength(name) };
-  const seconds = Math.max(duration, latestCluster) * (scale / 1e9);
-  return { ok: true, facts: { kind: 'video', type: 'webm', width, height, seconds, codec, animated: false } };
+  // TimestampScale 0 makes every time in the file meaningless.
+  if (scale <= 0) return { ok: false, reason: mediaSentences.damaged(name) };
+  // No Duration, or 0, NaN, Infinity (a recording from Chrome's MediaRecorder): the length is unknown, and the latest
+  // cluster read (the walk ends at the first one of unknown size) is a floor only.
+  const said = duration !== null && Number.isFinite(duration) && duration > 0 ? duration : null;
+  const seconds = Math.max(said ?? 0, latestCluster) * (scale / 1e9);
+  if (!Number.isFinite(seconds)) return { ok: false, reason: mediaSentences.damaged(name) };
+  return { ok: true, facts: { kind: 'video', type: 'webm', width, height, seconds: lengthOf(seconds, said !== null), codec, animated: false } };
 };
 
 // ---- SVG ----
@@ -719,7 +742,10 @@ export const sniffMedia = async (source: MediaByteSource, name: string): Promise
 
 const capVideo = (sniff: MediaSniff, name: string): MediaSniff => {
   if (!sniff.ok) return sniff;
-  const seconds = sniff.facts.seconds ?? 0;
+  const { seconds } = sniff.facts;
+  // Length unknown: accepted, held by the byte cap alone (owner decision, WB spec "Limits").
+  if (seconds === null) return sniff;
+  if (!Number.isFinite(seconds) || seconds < 0) return { ok: false, reason: mediaSentences.damaged(name) };
   if (seconds > BOARD_VIDEO_SECONDS_MAX) return { ok: false, reason: mediaSentences.tooLong(name, seconds) };
   return { ok: true, facts: { ...sniff.facts, seconds: Math.round(seconds * 1000) / 1000 } };
 };
