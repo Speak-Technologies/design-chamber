@@ -7,6 +7,7 @@
 import { parseDeclarations } from '../../shared/css-safe.ts';
 import { stripDisplayControls } from '../../shared/display-text.ts';
 import {
+  type CssRule,
   findRule,
   IMPORTS_MESSAGE,
   listRules,
@@ -19,7 +20,7 @@ import {
 } from '../../shared/css-edit.ts';
 import type { EditRequest } from '../../shared/api.ts';
 import type { InspectReport, StyleDecl } from '../../shared/bridge-protocol.ts';
-import { CSS_EDIT_TEXT_MAX } from '../../shared/limits.ts';
+import { CSS_EDIT_TEXT_MAX, HOST_CLIPBOARD_MAX } from '../../shared/limits.ts';
 import { previewDeclsOf } from '../../shared/style-edit.ts';
 import type { ElementTarget } from '../../shared/types.ts';
 import { curlyApostrophes } from './format.ts';
@@ -72,6 +73,11 @@ export type CodePiece = {
   where: CodeWhere | null;
   /** The `@media` and similar around the rule, shown as words. */
   context: string[];
+  /**
+   * What a draft typed here belongs to, proven from the file alone (`identityOf`): null when the file can't say. A draft follows a
+   * piece only to a piece with the very same identity.
+   */
+  identity: string | null;
 };
 
 const lineOf = (decl: { prop: string; value: string }): string => `${decl.prop}: ${decl.value};`;
@@ -93,6 +99,22 @@ export type CodeInput = {
 
 const shownSentence = (text: string): string => curlyApostrophes(text);
 
+/**
+ * One rule's identity, from the file alone: the file, the selector, the rule's place among the rules of that selector, and the
+ * written text (and the `@media` around it) of EVERY rule of that selector in the file, in order. Save names a rule by its selector
+ * and place, so a draft may only stay on a rule while all of that is unchanged: a rule of the selector added, removed, moved or
+ * rewritten anywhere in the file changes the identity, and the draft goes stale instead of landing in another rule.
+ */
+export const identityOf = (input: { rel: string; text: string; rules: readonly CssRule[]; rule: CssRule }): string => {
+  const family = input.rules
+    .filter((one) => one.selector === input.rule.selector)
+    .map((one) => `${one.context.join(' ')}{${input.text.slice(one.open + 1, one.close)}}${one.nested ? '+' : ''}`);
+  return ['rule', input.rel, input.rule.selector, String(input.rule.index), ...family].join('\u0000');
+};
+
+/** The own style's identity: the screen file, the part the frame named, and the style as written. */
+const ownIdentityOf = (rel: string, target: ElementTarget, text: string): string => ['own', rel, JSON.stringify(target), text].join('\u0000');
+
 /** The stylesheet files a report's rules came from that this panel needs to read (a rule edit's own files only). */
 export const filesToRead = (report: InspectReport): string[] => {
   const out: string[] = [];
@@ -103,7 +125,7 @@ export const filesToRead = (report: InspectReport): string[] => {
 const rulePiece = (rule: InspectReport['rules'][number], input: CodeInput, same: number): CodePiece => {
   // The id names the rule by its file, its selector and its place among the part's rules of that selector, NOT its place in the
   // frame's list: a rule the agent adds for the same part must not turn a draft typed for one rule into another rule's text.
-  const base = { id: `rule:${rule.src ?? ''}|${rule.selectorText}|${same}`, selector: rule.selectorText, shared: rule.matches > 1 ? rule.matches : null, context: [] as string[] };
+  const base = { id: `rule:${rule.src ?? ''}|${rule.selectorText}|${same}`, selector: rule.selectorText, shared: rule.matches > 1 ? rule.matches : null, context: [] as string[], identity: null };
   const lock = input.readOnly ?? (input.locked ? CODE_COPY.lockedSentence : null);
   const readonly = (place: string, text: string, reason: string, context: string[] = []): CodePiece => ({
     ...base,
@@ -153,6 +175,7 @@ const rulePiece = (rule: InspectReport['rules'][number], input: CodeInput, same:
     reason: lock === null ? null : shownSentence(lock),
     where: { file: rel, base: file.sha256, selector: found.selector, index: found.index },
     context,
+    identity: identityOf({ rel, text: file.text, rules, rule: found }),
   };
 };
 
@@ -160,13 +183,14 @@ const rulePiece = (rule: InspectReport['rules'][number], input: CodeInput, same:
 export const piecesOf = (input: CodeInput): CodePiece[] => {
   const lock = input.readOnly ?? (input.locked ? CODE_COPY.lockedSentence : null);
   const own: CodePiece = (() => {
-    const base = { id: 'own', title: CODE_COPY.ownTitle, place: stripDisplayControls(input.screen.title), selector: '', shared: null, context: [] as string[] };
+    const base = { id: 'own', title: CODE_COPY.ownTitle, place: stripDisplayControls(input.screen.title), selector: '', shared: null, context: [] as string[], identity: null };
     if (input.own === null || !input.screen.read.ok) {
       const reason = input.screen.read.ok ? CODE_COPY.noAnswer : input.screen.read.sentence;
       return { ...base, text: input.report.ownStyle, editable: false, reason: shownSentence(reason), where: null };
     }
     if (input.own.blocked !== null) return { ...base, text: input.report.ownStyle, editable: false, reason: shownSentence(input.own.blocked), where: null };
-    return { ...base, text: textOfDeclarations(input.own.decls), editable: lock === null, reason: lock === null ? null : shownSentence(lock), where: 'own' as const };
+    const text = textOfDeclarations(input.own.decls);
+    return { ...base, text, editable: lock === null, reason: lock === null ? null : shownSentence(lock), where: 'own' as const, identity: ownIdentityOf(input.screen.rel, input.report.target, text) };
   })();
   const seen = new Map<string, number>();
   return [
@@ -192,26 +216,52 @@ export const boxResets = (input: { keep: boolean; hasDraft: boolean; before: str
 };
 
 /**
- * Drafts after the file was read again. Each draft remembers the text of the piece it was typed over (`over`). A piece's id is
- * its place among rules of one selector, and an agent that adds a rule of that selector above moves it: the id then names another
- * rule, and the draft would be shown, and saved, as that rule's declarations. So a draft stays only on a piece that still has
- * the text it was typed over; else it moves to the ONE editable piece with the same selector and place that has it; else it is
- * `stale` (the rule was rewritten or is gone): the panel keeps the draft, says the file changed and does not adopt the new file.
+ * Drafts after the files were read again. Each draft remembers the identity of the piece it was typed over (`identityOf`). It stays
+ * on, or follows to, the ONE editable piece that has that very identity, so it is only ever saved into the rule it was typed for
+ * as that rule still is. Anything else (the rule rewritten, removed or renamed, a rule of its selector added, removed or moved in
+ * that file, two pieces with the identity) can't be proven, so the draft is `stale`: Save is refused, and Reload and try again
+ * gives the text back to the user to copy (`leftoverOf`); it is never put on another piece.
  */
 export type DraftPlan = { moves: { from: string; to: string }[]; stale: string[] };
-export const reconcileDrafts = (input: { drafts: ReadonlyMap<string, string>; before: readonly CodePiece[]; after: readonly CodePiece[] }): DraftPlan => {
+export const reconcileDrafts = (input: { drafts: ReadonlyMap<string, string>; after: readonly CodePiece[] }): DraftPlan => {
   const moves: DraftPlan['moves'] = [];
   const stale: string[] = [];
-  for (const [id, over] of input.drafts) {
-    const same = input.after.find((piece) => piece.id === id);
-    if (same !== undefined && same.text === over) continue;
-    const old = input.before.find((piece) => piece.id === id);
-    const found = old === undefined ? [] : input.after.filter((piece) => piece.id !== id && piece.editable && piece.selector === old.selector && piece.place === old.place && piece.text === over);
+  for (const [id, identity] of input.drafts) {
+    const found = input.after.filter((piece) => piece.editable && piece.identity !== null && piece.identity === identity);
     const one = found.length === 1 ? found[0] : undefined;
     if (one === undefined) stale.push(id);
-    else moves.push({ from: id, to: one.id });
+    else if (one.id !== id) moves.push({ from: id, to: one.id });
   }
   return { moves, stale };
+};
+
+/** Typed text the panel could not keep on its rule, given back to the user: all of it, to read and copy. */
+export type Leftover = { text: string; sentence: string; copy: boolean };
+
+export const LEFTOVER_COPY = {
+  title: 'Your text',
+  changed: 'The rule you were editing changed, so your text wasn’t saved. Copy it if you still need it.',
+  otherPart: 'Your text for the part you had open wasn’t saved. Copy it if you still need it.',
+  tooLong: `It’s over ${HOST_CLIPBOARD_MAX.toLocaleString('en-US')} characters, too long to copy in one go: select it in the box and copy it by hand.`,
+  copy: 'Copy',
+  copied: 'Copied.',
+  copyFailed: 'Couldn’t reach the clipboard. Select the text in the box and copy it by hand.',
+  dismiss: 'Dismiss',
+} as const;
+
+/**
+ * The leftover after drafts were let go: each draft's text (the ones that differ from what they were typed over), under a CSS
+ * comment naming its piece when there is more than one, added after what was already there. Nothing is cut: past the clipboard's
+ * limit the box still holds all of it and the sentence says to copy it by hand. Null when nothing was typed.
+ */
+export const leftoverOf = (input: { drafts: readonly { label: string; text: string }[]; before: Leftover | null; why: 'changed' | 'otherPart' }): Leftover | null => {
+  const kept = input.drafts.filter((one) => one.text.trim() !== '');
+  if (kept.length === 0) return input.before;
+  const many = kept.length > 1 || input.before !== null;
+  const added = kept.map((one) => (many ? `/* ${one.label.replace(/\*\//g, '* /')} */\n${one.text}` : one.text)).join('\n\n');
+  const text = input.before === null ? added : `${input.before.text}\n\n${added}`;
+  const copy = text.length <= HOST_CLIPBOARD_MAX;
+  return { text, copy, sentence: copy ? LEFTOVER_COPY[input.why] : `${LEFTOVER_COPY[input.why]} ${LEFTOVER_COPY.tooLong}` };
 };
 
 // ---------------------------------------------------------------- typing

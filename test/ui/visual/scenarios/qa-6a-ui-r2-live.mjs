@@ -1,7 +1,7 @@
 // QA round 2 of WP-C5b UI (PR 6a), on the REAL built service through live-run.mjs (it skips itself otherwise):
 //   R1. A draft in the Code box survives the agent rewriting an UNRELATED rule of the same stylesheet.
 //   R2. A draft in the Code box when the agent rewrites THAT rule: what the panel says, and what Save writes (printed).
-//   R3. Two rules of one selector; the agent adds a third above while a draft is typed for the second: which rule Save writes (printed).
+//   R3. Two rules of one selector; the agent adds a third above while a draft is typed for the second: Save writes nothing (round 3).
 //   R4. Edit text open on a part that is then locked from outside (layout.json): Save refuses and keeps the words.
 // Run: node test/ui/visual/live-run.mjs '^qa-6a-ui-r2-live$' --out <scratch>
 import { readFile, writeFile, readdir } from 'node:fs/promises';
@@ -77,6 +77,10 @@ export const run = async (h) => {
   await p.settle(3000);
   await writeFile(css, '/* site */\n.lead {\n  font-size: 16px;\n}\n@media (min-width: 1px) {\n  .lead {\n    color: rgb(200, 0, 0);\n  }\n}\n');
   await p.settle(8000);
+  // Round 3: the R1/R2 draft's rule now has a second rule of its selector, so the draft can't be proven and is stale: Reload and
+  // try again gives it back in Your text, and the panel takes the new file.
+  const reloaded = await p.guest(`const b = [...doc.querySelectorAll('.dc-code-foot button')].find((n) => !n.hidden && n.getClientRects().length && n.textContent.trim() === 'Reload and try again'); if (b) b.click(); return !!b`);
+  if (reloaded) await p.settle(6000);
   console.log(`  R3 pieces: ${await options()}`);
   const second = await p.guest(`const o = [...doc.querySelectorAll('.dc-code-piece option')].filter((n) => n.value.startsWith('rule:css/site.css|.lead|')); return o.length === 2 ? o.map((n) => n.value) : null`);
   check(second !== null, `${tag}: R3. two rules of the selector .lead are offered`);
@@ -103,7 +107,9 @@ export const run = async (h) => {
     const now = await readFile(css, 'utf8');
     console.log(`  R3 the file after Save:\n${now}`);
     const wrong = now.includes('font-size: 16px') === false && now.includes('200, 0, 0');
-    check(!wrong && now.includes('rgb(0, 0, 200)') && now.includes('font-size: 16px'), `${tag}: R3. the draft was written into the colour rule and the font-size rule is untouched`);
+    // Round 3 changed this: a rule of the selector added above can't be proven to leave the draft's rule as it was, so the draft
+    // is stale (Save off) and nothing is written; Reload and try again would give it back in Your text (qa-6a-ui-r3-live R6).
+    check(!wrong && !now.includes('rgb(0, 0, 200)') && now.includes('font-size: 16px') && now.includes('margin: 0'), `${tag}: R3. nothing of the draft was written into any rule, and the agent's rules are untouched`);
     console.log(`  R3 RESULT: ${wrong ? 'the draft typed for the colour rule was written into the FONT-SIZE rule (font-size is gone, the colour rule is untouched)' : 'the draft went into the colour rule, or nothing was written'}`);
   }
 

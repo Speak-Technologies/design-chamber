@@ -18,11 +18,13 @@ import { currentDevice } from '../components/device.ts';
 import { createEditNotice } from '../components/edit-notice.ts';
 import { h } from '../components/dom.ts';
 import { btn } from '../components/kit.ts';
-import { client, store } from '../guest.ts';
+import { client, host, store } from '../guest.ts';
 import {
   CODE_COPY,
   checkText,
   boxResets,
+  leftoverOf,
+  LEFTOVER_COPY,
   reconcileDrafts,
   codeRefusalOf,
   filesToRead,
@@ -32,13 +34,14 @@ import {
   saveStateOf,
   type CodePiece,
   type FileRead,
+  type Leftover,
 } from '../model/code-model.ts';
-import { agentIsWorking } from '../model/edit-text-model.ts';
+import { agentIsWorking, STALE_TEXT } from '../model/edit-text-model.ts';
 import { stripDisplayControls } from '../../shared/display-text.ts';
 import { lockAnchorOf, lockOf, lockPlan, LOCK_COPY } from '../model/element-locks-model.ts';
 import { ancestorsOf, collapsedIndexes, describeError, LAYERS_COPY, probePoints, sameBox, treeKey, visibleRows, type VisibleRow } from '../model/layers-model.ts';
 import { cropPreview, MEDIA_COPY, mediaTargetOf, replaceLabelOf, startFocus, type Crop } from '../model/media-model.ts';
-import { HAND_STYLE_NOTICE_MS, PROPERTIES_COPY } from '../model/properties-model.ts';
+import { checkSource, HAND_STYLE_NOTICE_MS, PROPERTIES_COPY } from '../model/properties-model.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
 import { undoSlotFor } from './feature-undo.ts';
 import { mountCodePanel, type CodePanelHandle, type CodeView } from './code-panel.ts';
@@ -78,10 +81,16 @@ type CodeSession = {
   activeId: string;
   /** What was typed per piece, kept while the user looks at another piece of the same part. */
   typed: Map<string, string>;
-  /** For each draft, the text of the piece it was typed over: how a draft finds its rule again after the file is read again. */
-  typedOver: Map<string, string>;
+  /** For each draft, the identity of the piece it was typed over (`identityOf`): the one rule, as it was, that it may be saved into. */
+  typedFor: Map<string, string>;
+  /** Drafts whose rule can't be proven unchanged since the file was read again: Save is refused until Reload and try again. */
+  stale: Set<string>;
   resetKey: number;
   busy: boolean;
+  /** Reload and try again (or a Revert under the file-changed sentence) is reading: the read lets stale drafts go. */
+  reloading: boolean;
+  /** Bumped by each new read, so a retry of an older one stops. */
+  readSeq: number;
   refusal: { text: string; stale: boolean; line: number | null } | null;
   saved: boolean;
 };
@@ -93,6 +102,8 @@ type Tree = { screen: string | null; sha: string; key: string; rows: LayerRow[];
 const SAVE_REREADS = 6;
 /** A read that keeps the panel (the file changed) when the board's frame doesn't answer yet: how many more tries, and how far apart. */
 const CODE_REREADS = 6;
+/** The same when the user pressed Reload and try again: one more try, then the panel says the design didn't answer. */
+const RELOAD_REREADS = 1;
 const CODE_REREAD_MS = 700;
 const SAVE_REREAD_MS = 500;
 
@@ -325,7 +336,7 @@ export const mount: FeatureMount = (ctx) => {
     wall.closeCard();
     wall.ringPick(pick);
     if (hiddenPick !== null) clearHidden();
-    if (tab === 'code') beginCode(pick);
+    if (tab === 'code') codeFor(pick);
   };
 
   const toggleCollapse = (row: LayerRow): void => {
@@ -446,6 +457,9 @@ export const mount: FeatureMount = (ctx) => {
   // ---------------------------------------------------------------- Code
 
   let codeSession: CodeSession | null = null;
+  /** Typed text the panel let go of (its rule changed, another part was picked): shown to read and copy until dismissed. */
+  let leftover: Leftover | null = null;
+  let leftoverNote: string | null = null;
 
   const activePiece = (current: CodeSession): CodePiece | undefined => current.pieces.find((piece) => piece.id === current.activeId) ?? current.pieces[0];
   const baseDirOf = (piece: CodePiece | undefined): string => (piece === undefined || piece.where === null || piece.where === 'own' ? screenDir : dirOf(piece.where.file));
@@ -461,22 +475,26 @@ export const mount: FeatureMount = (ctx) => {
     const text = textOf(current, piece);
     const check = checkText(text, piece.text, baseDirOf(piece));
     const editable = piece.editable && off() === null;
-    const save = saveStateOf({ check, busy: current.busy, editable });
+    // A draft whose rule can't be proven unchanged is never sent: the panel shows the file as it was until Reload and try again.
+    const stale = current.stale.size > 0;
+    const save = stale ? { disabled: true, reason: STALE_TEXT } : saveStateOf({ check, busy: current.busy, editable });
     const refusalLine = current.refusal?.line ?? (check.ok ? null : check.line);
     const last = current.part.report.target.steps.at(-1)?.tag ?? 'element';
     const words = current.part.report.target.textHead.trim();
     const note =
       current.refusal !== null
         ? { text: current.refusal.text, tone: 'error' as const }
-        : !check.ok
-          ? { text: check.sentence, tone: 'error' as const }
-          : current.saved
-            ? { text: CODE_COPY.saved, tone: 'muted' as const }
-            : agentWorking()
-              ? { text: PROPERTIES_COPY.agentWorking, tone: 'warning' as const }
-              : save.reason !== null && editable
-                ? { text: save.reason, tone: 'muted' as const }
-                : null;
+        : stale
+          ? { text: STALE_TEXT, tone: 'error' as const }
+          : !check.ok
+            ? { text: check.sentence, tone: 'error' as const }
+            : current.saved
+              ? { text: CODE_COPY.saved, tone: 'muted' as const }
+              : agentWorking()
+                ? { text: PROPERTIES_COPY.agentWorking, tone: 'warning' as const }
+                : save.reason !== null && editable
+                  ? { text: save.reason, tone: 'muted' as const }
+                  : null;
     return {
       kind: 'ready',
       resetKey: `${current.pick.selection.key}|${piece.id}|${current.resetKey}`,
@@ -491,16 +509,34 @@ export const mount: FeatureMount = (ctx) => {
       lockedWhy: off() ?? (lockedPart(current.pick.screen, current.part) ? CODE_COPY.lockedSentence : null),
       save: { disabled: save.disabled, reason: save.reason, busy: current.busy },
       revert: current.typed.has(piece.id) && current.typed.get(piece.id) !== piece.text,
-      stale: current.refusal?.stale === true,
-      previewing: check.ok && !check.same && editable,
+      stale: stale || current.refusal?.stale === true,
+      reloading: current.reloading,
+      previewing: check.ok && !check.same && editable && !stale,
     };
   };
 
-  const paintCode = (): void => panel?.code.paint(codeView());
+  const paintCode = (): void => panel?.code.paint(codeView(), leftover === null ? null : { ...leftover, note: leftoverNote });
+
+  /** Let go of these drafts: the words go to the "Your text" box (never to another piece), the session forgets them. */
+  const giveBack = (current: CodeSession, ids: readonly string[], why: 'changed' | 'otherPart'): void => {
+    const drafts: { label: string; text: string }[] = [];
+    for (const id of ids) {
+      const text = current.typed.get(id);
+      const piece = current.pieces.find((one) => one.id === id);
+      current.typed.delete(id);
+      current.typedFor.delete(id);
+      current.stale.delete(id);
+      if (text === undefined || text === piece?.text) continue;
+      drafts.push({ label: piece === undefined ? CODE_COPY.title : `${piece.id === 'own' ? CODE_COPY.ownTitle : piece.title} (${piece.place})`, text });
+    }
+    const next = leftoverOf({ drafts, before: leftover, why });
+    if (next !== leftover) leftoverNote = null;
+    leftover = next;
+  };
 
   const syncCodePreview = (current: CodeSession): void => {
     const piece = activePiece(current);
-    if (piece === undefined || !piece.editable || off() !== null) {
+    if (piece === undefined || !piece.editable || off() !== null || current.stale.size > 0) {
       wall.previewStyle(current.pick, null);
       return;
     }
@@ -519,21 +555,57 @@ export const mount: FeatureMount = (ctx) => {
     }
   };
 
-  /** Read the part and its stylesheets afresh. `keep`: the typed text stays (a reload after the file changed). */
-  const readCode = async (current: CodeSession, keep: boolean, adopt = false, attempt = 0): Promise<void> => {
-    const answer = await readPart(wall, slug, current.pick);
-    if (disposed || codeSession !== current) return;
+  /** The part as the frame last named it, checked against the screen file as it is now: null when the file no longer has it. */
+  const partFromFile = async (current: CodeSession): Promise<Part | null> => {
+    const report = current.part?.report;
+    if (report === undefined) return null;
+    try {
+      const source = await store.loadSource(slug, current.pick.screen);
+      const check = checkSource(source, report.target);
+      return check.ok ? { report, source, check } : null;
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * Read the part and its stylesheets afresh. `keep`: the typed text stays (a reload after the file changed): each draft stays on,
+   * or follows to, the piece with its identity, and when one can't be proven the panel keeps the file as it was, says the file
+   * changed and refuses Save. `adopt` (Reload and try again): drafts that can't be proven are given back in "Your text" and the
+   * panel takes the new file. The panel never takes a new file while keeping a draft it can't prove.
+   */
+  const readCode = async (current: CodeSession, keep: boolean, adopt = false, attempt = 0, seq = 0): Promise<void> => {
+    if (attempt === 0) current.readSeq += 1;
+    const mine = attempt === 0 ? current.readSeq : seq;
+    let answer = await readPart(wall, slug, current.pick);
+    if (disposed || codeSession !== current || mine !== current.readSeq) return;
     if (!answer.ok && keep && current.phase === 'ready') {
-      // The board is loading the changed file and its frame doesn't answer yet. What the panel shows (and any draft) stays; it asks
-      // again a moment later, a few times, instead of swapping the whole panel for "didn't answer".
-      if (attempt < CODE_REREADS) {
+      // The board is loading the changed file and its frame doesn't answer yet: what the panel shows (and any draft) stays, and it
+      // asks again a moment later. Still no answer: it says so. The draft stays in the box, Reload and try again asks once more.
+      if (attempt < (adopt ? RELOAD_REREADS : CODE_REREADS)) {
         window.setTimeout(() => {
-          if (!disposed && codeSession === current && current.phase === 'ready' && !current.busy) void readCode(current, keep, adopt, attempt + 1);
+          if (!disposed && codeSession === current && current.phase === 'ready' && !current.busy) void readCode(current, keep, adopt || current.reloading, attempt + 1, mine);
         }, CODE_REREAD_MS);
+        return;
       }
+      // Still no answer (the write moved the part from under the point that was pressed): the drafts are proven from the files
+      // alone, with the part as the frame last named it, found in the screen file as it is now.
+      const fromFile = await partFromFile(current);
+      if (disposed || codeSession !== current || mine !== current.readSeq) return;
+      if (fromFile !== null) answer = { ok: true, part: fromFile };
+    }
+    if (!answer.ok && keep && current.phase === 'ready') {
+      // Not even the file has the part: nothing can be proven, so every draft is stale (Save off) and stays in the box. Pressing
+      // the part again reads it at its new point (`codeFor`), which proves each draft or leaves it for Reload and try again.
+      current.reloading = false;
+      current.stale = new Set(current.typed.keys());
+      current.refusal = { text: CODE_COPY.noAnswer, stale: true, line: null };
+      paintCode();
+      syncCodePreview(current);
       return;
     }
     if (!answer.ok) {
+      current.reloading = false;
       current.phase = 'failed';
       current.failed = answer.sentence;
       paintCode();
@@ -546,9 +618,8 @@ export const mount: FeatureMount = (ctx) => {
         files.set(file, await readFile(file));
       }),
     );
-    if (disposed || codeSession !== current) return;
+    if (disposed || codeSession !== current || mine !== current.readSeq) return;
     const was = activePiece(current)?.text ?? null;
-    const before = current.pieces;
     const fresh = piecesOf({
       report: part.report,
       screen: { rel: canvas ? `screens/${current.pick.screen ?? ''}.html` : 'index.html', title: screenTitle(current.pick.screen), read: { ok: true, text: part.source.text, sha256: part.source.sha256 } },
@@ -557,50 +628,53 @@ export const mount: FeatureMount = (ctx) => {
       locked: lockedPart(current.pick.screen, part),
       readOnly: off(),
     });
-    // Words typed stay with the rule they were typed for. A rule of the same selector added above moves ids: the draft follows its
-    // rule. A rule the agent rewrote or removed: the draft stays, the panel says the file changed and takes nothing of the new
-    // file until the user chooses Reload and try again (its Save would otherwise replace the agent's new declarations).
-    if (keep && current.typedOver.size > 0) {
-      const plan = reconcileDrafts({ drafts: current.typedOver, before, after: fresh });
-      if (plan.stale.length > 0 && !adopt) {
-        current.refusal = codeRefusalOf({ code: 'stale', message: '' });
+    const take = adopt || current.reloading;
+    let dropped = false;
+    if (keep && current.typedFor.size > 0) {
+      const plan = reconcileDrafts({ drafts: current.typedFor, after: fresh });
+      if (plan.stale.length > 0 && !take) {
+        // Not proven: keep the file as it was (Save is refused), say the file changed, wait for Reload and try again.
+        current.stale = new Set(plan.stale);
+        if (current.refusal?.stale === true) current.refusal = null;
+        current.reloading = false;
         paintCode();
+        syncCodePreview(current);
         return;
       }
+      if (plan.stale.length > 0) {
+        dropped = true;
+        giveBack(current, plan.stale, 'changed');
+      }
       const typed = new Map(current.typed);
-      const over = new Map(current.typedOver);
+      const typedFor = new Map(current.typedFor);
       for (const move of plan.moves) {
         current.typed.delete(move.from);
-        current.typedOver.delete(move.from);
+        current.typedFor.delete(move.from);
       }
       for (const move of plan.moves) {
         const text = typed.get(move.from);
-        const was = over.get(move.from);
+        const identity = typedFor.get(move.from);
         if (text !== undefined) current.typed.set(move.to, text);
-        if (was !== undefined) current.typedOver.set(move.to, was);
+        if (identity !== undefined) current.typedFor.set(move.to, identity);
         if (current.activeId === move.from) current.activeId = move.to;
       }
-      for (const id of plan.stale) {
-        const there = fresh.find((piece) => piece.id === id);
-        if (there === undefined) {
-          current.typed.delete(id);
-          current.typedOver.delete(id);
-        } else current.typedOver.set(id, there.text);
-      }
-      if (adopt) current.refusal = null;
     }
+    // The file as read now is the panel's: a "file changed" or "didn't answer" from before no longer holds.
+    current.stale.clear();
+    if (current.refusal?.stale === true) current.refusal = null;
+    current.reloading = false;
     current.part = part;
     current.files = files;
     current.pieces = fresh;
     if (!keep) {
       current.typed.clear();
-      current.typedOver.clear();
+      current.typedFor.clear();
     }
     if (!current.pieces.some((piece) => piece.id === current.activeId)) current.activeId = 'own';
     current.phase = 'ready';
     // The box takes the file's text when nothing is typed and the file changed under it (an Undo, the agent's rewrite): left alone,
-    // it would show the old text, and the next keystroke and Save would write that over the new one.
-    if (boxResets({ keep, hasDraft: current.typed.has(current.activeId), before: was, after: activePiece(current)?.text ?? null })) {
+    // it would show the old text, and the next keystroke and Save would write that over the new one. A draft let go always resets it.
+    if (dropped || boxResets({ keep, hasDraft: current.typed.has(current.activeId), before: was, after: activePiece(current)?.text ?? null })) {
       current.resetKey += 1;
       current.saved = false;
     }
@@ -609,20 +683,47 @@ export const mount: FeatureMount = (ctx) => {
   };
 
   const beginCode = (pick: WallPick): void => {
-    if (codeSession !== null) wall.previewStyle(codeSession.pick, null);
-    const current: CodeSession = { pick, phase: 'loading', part: null, failed: null, files: new Map(), pieces: [], activeId: 'own', typed: new Map(), typedOver: new Map(), resetKey: 0, busy: false, refusal: null, saved: false };
+    const was = codeSession;
+    if (was !== null) {
+      wall.previewStyle(was.pick, null);
+      // Words typed for the part that was open are not lost without a word: they go to the "Your text" box.
+      giveBack(was, [...was.typed.keys()], 'otherPart');
+    }
+    const current: CodeSession = { pick, phase: 'loading', part: null, failed: null, files: new Map(), pieces: [], activeId: 'own', typed: new Map(), typedFor: new Map(), stale: new Set(), resetKey: 0, busy: false, reloading: false, readSeq: 0, refusal: null, saved: false };
     codeSession = current;
     paintCode();
     void readCode(current, false);
+  };
+
+  /**
+   * The Code panel for a pick. The same part pressed again keeps its session and its drafts: the panel takes the new point (the
+   * part may have moved under the agent's write, which is why the design stopped answering) and reads the files again, which
+   * proves each draft or makes it stale. Another part starts afresh, and words typed for the last one go to "Your text".
+   */
+  const codeFor = (pick: WallPick): void => {
+    const current = codeSession;
+    if (current === null || current.phase !== 'ready' || current.pick.selection.key !== pick.selection.key) {
+      beginCode(pick);
+      return;
+    }
+    if (current.pick === pick) {
+      paintCode();
+      syncCodePreview(current);
+      return;
+    }
+    wall.previewStyle(current.pick, null);
+    current.pick = pick;
+    paintCode();
+    if (!current.busy) void readCode(current, true, current.reloading);
   };
 
   const onCodeText = (text: string): void => {
     const current = codeSession;
     const piece = current === null ? undefined : activePiece(current);
     if (current === null || piece === undefined) return;
-    if (!current.typedOver.has(piece.id)) current.typedOver.set(piece.id, piece.text);
+    if (!current.typedFor.has(piece.id)) current.typedFor.set(piece.id, piece.identity ?? '');
     current.typed.set(piece.id, text);
-    current.refusal = null;
+    if (current.refusal?.stale !== true) current.refusal = null;
     current.saved = false;
     syncCodePreview(current);
     paintCode();
@@ -631,7 +732,7 @@ export const mount: FeatureMount = (ctx) => {
   const saveCode = async (): Promise<void> => {
     const current = codeSession;
     const piece = current === null ? undefined : activePiece(current);
-    if (current === null || piece === undefined || current.part === null || current.busy || piece.where === null) return;
+    if (current === null || piece === undefined || current.part === null || current.busy || piece.where === null || current.stale.size > 0) return;
     const text = textOf(current, piece);
     const check = checkText(text, piece.text, baseDirOf(piece));
     if (!check.ok || check.same || !piece.editable || off() !== null) return;
@@ -643,7 +744,7 @@ export const mount: FeatureMount = (ctx) => {
       if (disposed) return;
       saved(response);
       current.typed.delete(piece.id);
-      current.typedOver.delete(piece.id);
+      current.typedFor.delete(piece.id);
       current.saved = true;
       wall.previewStyle(current.pick, null);
       current.busy = false;
@@ -669,23 +770,43 @@ export const mount: FeatureMount = (ctx) => {
     }
   };
 
+  /** Reload and try again: read the file again; a draft that can't be proven is given back in "Your text", never re-attached. */
+  const reloadCode = (): void => {
+    const current = codeSession;
+    if (current === null || current.reloading) return;
+    current.reloading = true;
+    paintCode();
+    void readCode(current, true, true);
+  };
+
   const revertCode = (): void => {
     const current = codeSession;
     const piece = current === null ? undefined : activePiece(current);
     if (current === null || piece === undefined) return;
+    // Under "This file changed" the box shows the file as it was: Revert reads it again, so the box shows the rule as it is now.
+    const outOfDate = current.stale.size > 0 || current.refusal?.stale === true;
     current.typed.delete(piece.id);
-    current.typedOver.delete(piece.id);
+    current.typedFor.delete(piece.id);
+    current.stale.delete(piece.id);
     current.refusal = null;
     current.resetKey += 1;
     syncCodePreview(current);
-    paintCode();
+    if (outOfDate) reloadCode();
+    else paintCode();
   };
 
-  const reloadCode = (): void => {
-    const current = codeSession;
-    if (current === null) return;
-    current.refusal = null;
-    void readCode(current, true, true);
+  const copyLeftover = async (): Promise<void> => {
+    const text = leftover?.text;
+    if (text === undefined) return;
+    leftoverNote = (await host.writeClipboard(text)) ? LEFTOVER_COPY.copied : LEFTOVER_COPY.copyFailed;
+    if (!disposed) paintCode();
+  };
+
+  const dismissLeftover = (): void => {
+    leftover = null;
+    leftoverNote = null;
+    paintCode();
+    panel?.code.focus();
   };
 
   // ---------------------------------------------------------------- Crop
@@ -796,7 +917,7 @@ export const mount: FeatureMount = (ctx) => {
         const current = codeSession;
         if (current === null) return;
         current.activeId = id;
-        current.refusal = null;
+        if (current.refusal?.stale !== true) current.refusal = null;
         current.resetKey += 1;
         syncCodePreview(current);
         paintCode();
@@ -808,6 +929,8 @@ export const mount: FeatureMount = (ctx) => {
         if (codeSession !== null) beginCode(codeSession.pick);
       },
       onReload: reloadCode,
+      onCopyLeftover: () => void copyLeftover(),
+      onDismissLeftover: dismissLeftover,
     });
     const tabsHost = h('div', { class: 'dc-layers-tabs' });
     const tabs = mountTabs(tabsHost, {
@@ -828,8 +951,7 @@ export const mount: FeatureMount = (ctx) => {
       paneCode.hidden = next !== 'code';
       sheet.setTitle(next === 'code' ? 'Code' : 'Layers');
       if (next === 'code') {
-        const pick = lastPick;
-        if (pick !== null && (codeSession === null || codeSession.pick.selection.key !== pick.selection.key)) beginCode(pick);
+        if (lastPick !== null) codeFor(lastPick);
         else paintCode();
       } else if (codeSession !== null) wall.previewStyle(codeSession.pick, null);
     };
@@ -846,7 +968,11 @@ export const mount: FeatureMount = (ctx) => {
         panel = null;
         window.clearTimeout(reloadTimer);
         clearHidden();
-        if (codeSession !== null) wall.previewStyle(codeSession.pick, null);
+        if (codeSession !== null) {
+          wall.previewStyle(codeSession.pick, null);
+          // Closing the drawer with words typed: they wait in "Your text" for the next time it opens.
+          giveBack(codeSession, [...codeSession.typed.keys()], 'otherPart');
+        }
         codeSession = null;
         outline(boardOfScreen(), null);
         layersNote = null;
@@ -866,7 +992,7 @@ export const mount: FeatureMount = (ctx) => {
     if (!isOpen()) ctx.drawers.toggle('layers');
     if (!isOpen()) return;
     panel?.setTab(next);
-    if (next === 'code' && lastPick !== null) beginCode(lastPick);
+    if (next === 'code' && lastPick !== null) codeFor(lastPick);
     if (tree === null || tree.screen !== screenId) void loadTree(false);
     window.setTimeout(() => (next === 'layers' ? panel?.layers.focus() : panel?.code.focus()), 0);
   };
@@ -935,7 +1061,7 @@ export const mount: FeatureMount = (ctx) => {
       tree = null;
       void loadTree(false);
     }
-    if (tab === 'code') beginCode(pick);
+    if (tab === 'code') codeFor(pick);
     void (async () => {
       const answer = await wall.inspectPick(pick);
       if (disposed || answer.kind !== 'report') return;

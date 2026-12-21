@@ -69,6 +69,9 @@ export const run = async (helpers) => {
     const at = items.findIndex((one) => one.text === 'Layers');
     const focusedAfterOpen = await p.guest(`return (doc.activeElement?.getAttribute('role') ?? doc.activeElement?.tagName) + ':' + (doc.activeElement?.textContent?.trim() ?? '').slice(0, 20)`);
     console.log(`  ${tag}: focus when the menu opened: ${focusedAfterOpen} (Layers is entry ${at + 1})`);
+    // Home first: the menu (now longer, with Find and Show links) can open under the pointer the earlier press left, and a row under
+    // a resting pointer becomes the active one. A keyboard user starts from the top the same way.
+    await p.key('Home', { focus: '[role=menu]' });
     for (let i = 0; i < at; i += 1) await p.key('ArrowDown', { focus: '[role=menu]' });
     console.log(`  ${tag}: after ${at} arrows: ${await p.guest(`const m = doc.querySelector('[role=menu]'); const a = m?.getAttribute('aria-activedescendant'); const n = a ? doc.getElementById(a) : doc.activeElement; return (n?.textContent ?? '').trim().slice(0, 30)`)}`);
     await p.key('Enter', { focus: '[role=menu]' });

@@ -8,6 +8,7 @@
   flex: 1;
   flex-direction: column;
   gap: var(--dc-s2);
+  min-width: 0;
   min-height: 0;
 }
 .dc-layers-tabs {
@@ -18,6 +19,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
 }
 .dc-layers-pane[hidden] {
@@ -277,22 +279,44 @@
 }
 
 /* ---- Code ---- */
+/* The panel shares its class with the code snippet box in styles.css (a border, padding, a mono font, no wrapping): the panel is
+   none of that. Its sentences wrap in the host's font; only the text box and the selector names are mono. */
+.dc-layers-pane > .dc-code {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: normal;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .dc-code {
   display: flex;
   flex: 1;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
 }
-.dc-code-body {
+.dc-code-scroll {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--dc-s2);
+  min-width: 0;
   min-height: 0;
-  padding: var(--dc-s2) var(--dc-s4) var(--dc-s2);
   overflow: auto;
   scrollbar-width: thin;
+}
+.dc-code-body {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  min-width: 0;
+  padding: var(--dc-s2) var(--dc-s4) var(--dc-s2);
 }
 .dc-code-body > * {
   flex: none;
@@ -452,6 +476,65 @@
   color: var(--oc-muted);
   font-size: 0.8125rem;
   line-height: 1.4;
+}
+/* "Your text": words the panel let go of, above the part's CSS, to read and copy. */
+.dc-code-left {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  margin: var(--dc-s2) var(--dc-s4) 0;
+  padding: var(--dc-s2);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  background: var(--oc-muted-surface, transparent);
+}
+.dc-code-left[hidden] {
+  display: none;
+}
+.dc-code-left-title {
+  margin: 0;
+  color: var(--oc-fg);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.dc-code-left-why,
+.dc-code-left-note {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+.dc-code-left-note {
+  flex: 1;
+  min-width: 0;
+}
+.dc-code-left-note[hidden] {
+  display: block;
+  visibility: hidden;
+}
+.dc-code-left-text.oc-sdk-input {
+  width: 100%;
+  height: 4.5rem;
+  min-height: 2.5rem;
+  padding: var(--dc-s1) var(--dc-s2);
+  font-family: var(--oc-mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: pre;
+  resize: vertical;
+  scrollbar-width: thin;
+}
+.dc-code-left-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+}
+.dc-code-left-foot > [hidden] {
+  display: none;
+}
+[data-dc-pointer='coarse'] .dc-code-left-foot .oc-sdk-btn {
+  min-height: var(--dc-touch);
 }
 [data-dc-pointer='coarse'] .dc-layers-filter.oc-sdk-input,
 [data-dc-pointer='coarse'] .dc-layers-screen.oc-sdk-input,
@@ -653,10 +736,8 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-@media (pointer: coarse) {
-  .dc-layers-button[data-iconly='true'] {
-    width: var(--dc-touch);
-    height: var(--dc-touch);
-  }
+[data-dc-pointer='coarse'] .dc-layers-button[data-iconly='true'] {
+  width: var(--dc-touch);
+  height: var(--dc-touch);
 }
 /* ===== end canvas layers ===== */

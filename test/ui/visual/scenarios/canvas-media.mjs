@@ -37,6 +37,21 @@ export const run = async (helpers) => {
     const hits = () => p.routeHits('POST /designs/:slug/edits');
     const noOverflow = () => p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth');
     const toolbarLabels = () => p.guest(`return [...doc.querySelectorAll('${TOOLBAR} .oc-sdk-btn')].map((b) => b.getAttribute('aria-label')).join('|')`);
+    // The picture is selected from its Layers row, then pressed where its ring is now: a point saved earlier can sit under another
+    // part's toolbar once the board has moved (the coffee Home has a second picture in a section with its own toolbar).
+    const pressPicture = async (why) => {
+      const rowsShown = () => p.guest(`return [...doc.querySelectorAll('${ROWS}')].some((r) => r.getClientRects().length > 0)`);
+      if (!(await rowsShown())) await p.click('.oc-sdk-btn', { text: 'Layers' });
+      await p.waitFor(`return [...doc.querySelectorAll('${ROWS}')].some((r) => r.getClientRects().length > 0)`, `the layer rows (${why})`, 15000);
+      if ((await p.guest(`return doc.querySelector('.dc-layers-filter')?.value ?? ''`)) !== 'img') await p.type('.dc-layers-filter', 'img');
+      const row = await p.guest(`const row = [...doc.querySelectorAll('${ROWS}')].find((r) => r.querySelector('.dc-layer-name')?.textContent === 'img'); return row ? Number(row.dataset.at) : null`);
+      await p.click(`${ROWS}[data-at="${row}"] .dc-layer-label`);
+      await checkSoon(() => p.guest('return [...doc.querySelectorAll(".dc-selected")].some((n) => !n.hidden && n.getClientRects().length > 0)'), `${tag}: the row selects the picture again (${why})`);
+      await p.settle(600);
+      const box = await p.rect('.dc-selected');
+      if (box) await p.clickAt(box.x + box.w / 2, box.y + box.h / 2);
+      return box;
+    };
 
     if (rail) {
       const wall = await p.rect('.dc-wall');
@@ -119,7 +134,7 @@ export const run = async (helpers) => {
     await routeOk();
 
     // 4. Crop: a double press (or the toolbar), the arrow keys, Esc writes nothing, Enter writes one edit
-    await p.clickAt(ring.x + ring.w / 2, ring.y + ring.h / 2);
+    await pressPicture('before Crop');
     await checkSoon(async () => (await toolbarLabels()).includes('Crop'), `${tag}: the toolbar is back for Crop`);
     await p.click(`${TOOLBAR} [data-action=crop]`);
     await checkSoon(() => visible('.dc-crop-bar'), `${tag}: Crop opens its bar`);
@@ -132,7 +147,7 @@ export const run = async (helpers) => {
     await p.key('Escape', { focus: '.dc-crop-dot' });
     await checkSoon(async () => !(await visible('.dc-crop-bar')), `${tag}: Esc closes Crop`);
     check((await hits()) === writes, `${tag}: and writes nothing`);
-    await p.clickAt(ring.x + ring.w / 2, ring.y + ring.h / 2);
+    await pressPicture('before Crop again');
     await checkSoon(async () => (await toolbarLabels()).includes('Crop'), `${tag}: the toolbar is back`);
     await p.click(`${TOOLBAR} [data-action=crop]`);
     await checkSoon(() => visible('.dc-crop-bar'), `${tag}: Crop opens again`);

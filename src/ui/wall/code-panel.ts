@@ -8,7 +8,7 @@
 
 import { h, nextId } from '../components/dom.ts';
 import { btn, loadingRow, type BtnHandle } from '../components/kit.ts';
-import { CODE_COPY, lineCount, TAB_SPACES, tabAction, type CodePiece, type TabState } from '../model/code-model.ts';
+import { CODE_COPY, LEFTOVER_COPY, lineCount, TAB_SPACES, tabAction, type CodePiece, type Leftover, type TabState } from '../model/code-model.ts';
 
 export type CodeView =
   | { kind: 'empty' }
@@ -32,9 +32,14 @@ export type CodeView =
       save: { disabled: boolean; reason: string | null; busy: boolean };
       revert: boolean;
       stale: boolean;
+      /** Reload and try again is reading. */
+      reloading: boolean;
       /** The preview shows on the part (typed text that passes the checks differs from what the file has). */
       previewing: boolean;
     };
+
+/** Typed text the panel let go of, to read and copy; `note` answers the last Copy. */
+export type LeftoverView = Leftover & { note: string | null };
 
 export type CodeHandlers = {
   onPiece: (id: string) => void;
@@ -43,9 +48,11 @@ export type CodeHandlers = {
   onRevert: () => void;
   onRetry: () => void;
   onReload: () => void;
+  onCopyLeftover: () => void;
+  onDismissLeftover: () => void;
 };
 
-export type CodePanelHandle = { el: HTMLElement; paint: (view: CodeView) => void; focus: () => void; dispose: () => void };
+export type CodePanelHandle = { el: HTMLElement; paint: (view: CodeView, leftover: LeftoverView | null) => void; focus: () => void; dispose: () => void };
 
 export const mountCodePanel = (handlers: CodeHandlers): CodePanelHandle => {
   const titleEl = h('p', { class: 'dc-code-title' });
@@ -78,7 +85,25 @@ export const mountCodePanel = (handlers: CodeHandlers): CodePanelHandle => {
   const reload: BtnHandle = btn({ label: 'Reload and try again', variant: 'outline', size: 'sm', onClick: () => handlers.onReload() });
   const save: BtnHandle = btn({ label: CODE_COPY.save, variant: 'default', size: 'sm', onClick: () => handlers.onSave() });
   const foot = h('div', { class: 'dc-code-foot' }, revert.el, reload.el, save.el);
-  const el = h('div', { class: 'dc-code', 'data-kind': 'empty' }, stateHost, body, notes, foot);
+  // "Your text": words the panel could not keep on their rule, never put anywhere else. Read only, to select or copy.
+  const leftTitleId = nextId('dc-code-left');
+  const leftWhy = h('p', { class: 'dc-code-left-why' });
+  const leftText = h('textarea', { class: 'oc-sdk oc-sdk-input dc-code-left-text', readonly: true, spellcheck: 'false', wrap: 'off', 'aria-labelledby': leftTitleId });
+  const leftNote = h('p', { class: 'dc-code-left-note', role: 'status' });
+  const copy: BtnHandle = btn({ label: LEFTOVER_COPY.copy, variant: 'outline', size: 'xs', icon: 'copy', onClick: () => handlers.onCopyLeftover() });
+  const dismiss: BtnHandle = btn({ label: LEFTOVER_COPY.dismiss, variant: 'ghost', size: 'xs', onClick: () => handlers.onDismissLeftover() });
+  dismiss.el.setAttribute('aria-label', 'Dismiss your text');
+  const left = h(
+    'section',
+    { class: 'dc-code-left', 'aria-labelledby': leftTitleId, hidden: true },
+    h('p', { class: 'dc-code-left-title', id: leftTitleId }, LEFTOVER_COPY.title),
+    leftWhy,
+    leftText,
+    h('div', { class: 'dc-code-left-foot' }, leftNote, dismiss.el, copy.el),
+  );
+  // Your text, the state line and the part's CSS scroll together; the notes and the buttons under them stay in view.
+  const scroller = h('div', { class: 'dc-code-scroll' }, left, stateHost, body);
+  const el = h('div', { class: 'dc-code', 'data-kind': 'empty' }, scroller, notes, foot);
 
   let tab: TabState = { leaveNext: false };
   let resetKey = '';
@@ -127,7 +152,18 @@ export const mountCodePanel = (handlers: CodeHandlers): CodePanelHandle => {
   });
   pieceSelect.addEventListener('change', () => handlers.onPiece(pieceSelect.value));
 
-  const paint = (view: CodeView): void => {
+  const paintLeft = (leftover: LeftoverView | null): void => {
+    left.hidden = leftover === null;
+    if (leftover === null) return;
+    leftWhy.textContent = leftover.sentence;
+    if (leftText.value !== leftover.text) leftText.value = leftover.text;
+    copy.el.hidden = !leftover.copy;
+    leftNote.textContent = leftover.note ?? '';
+    leftNote.hidden = leftover.note === null;
+  };
+
+  const paint = (view: CodeView, leftover: LeftoverView | null): void => {
+    paintLeft(leftover);
     el.dataset.kind = view.kind;
     body.hidden = view.kind !== 'ready';
     foot.hidden = view.kind !== 'ready';
@@ -183,6 +219,7 @@ export const mountCodePanel = (handlers: CodeHandlers): CodePanelHandle => {
     revert.el.hidden = !editable;
     revert.set({ disabled: !view.revert });
     reload.el.hidden = !view.stale;
+    reload.set({ loading: view.reloading, disabled: view.reloading });
     save.el.hidden = !editable;
     save.set({ disabled: view.save.disabled, loading: view.save.busy, title: view.save.reason ?? 'Save this as one change you can undo' });
   };
