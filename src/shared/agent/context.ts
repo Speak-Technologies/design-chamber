@@ -90,7 +90,7 @@ export const noProject = (note: string, directory: string | null = null): Projec
 
 // ---- Viewports beyond the two defaults (rules/QUESTIONS.md §4) ----
 
-export const VIEWPORT_TABLET: Readonly<Viewport> = Object.freeze({ id: 'tablet', label: 'Tablet', width: 768, height: 1024 });
+export const VIEWPORT_TABLET: Readonly<Viewport> = Object.freeze({ id: 'tablet', label: 'Tablet', width: 834, height: 1194 });
 export const VIEWPORT_DESKTOP: Readonly<Viewport> = Object.freeze({ id: 'desktop', label: 'Desktop', width: 1440, height: 900 });
 
 /** The label comes from design.json (untrusted), so it is flattened: a line break in it must not start a line of its own. */

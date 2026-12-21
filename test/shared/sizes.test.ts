@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { formatViewport, VIEWPORT_TABLET } from '../../src/shared/agent/context.ts';
 import { VIEWPORT_LAPTOP, VIEWPORT_PHONE } from '../../src/shared/design-json.ts';
 import { PRINT_WALL_PAGES_MAX, RESPONSIVE_SNAP_PX, RESPONSIVE_WIDTH_MAX, RESPONSIVE_WIDTH_MIN, VIEWPORT_ID_PATTERN } from '../../src/shared/limits.ts';
 import {
@@ -99,6 +100,13 @@ test('paper boxes at 96 dpi, turned for landscape, and back from a width and hei
   assert.deepEqual(paperOf(1056, 816), { paper: 'letter', orientation: 'landscape' });
   assert.deepEqual(paperOf(794, 1123), { paper: 'a4', orientation: 'portrait' });
   assert.equal(paperOf(800, 1000), null);
+});
+
+test('the Tablet preset and the agent viewport agree on one size: 834×1194', () => {
+  const tablet = SIZE_PRESETS.find((preset) => preset.id === 'tablet');
+  assert.ok(tablet, 'the Tablet preset exists');
+  assert.deepEqual([tablet.width, tablet.height], [VIEWPORT_TABLET.width, VIEWPORT_TABLET.height]);
+  assert.equal(formatViewport(VIEWPORT_TABLET), 'Tablet 834×1194');
 });
 
 test('the presets: Laptop and Phone are the defaults, every one is inside the viewport bounds, ids are usable', () => {

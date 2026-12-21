@@ -69,9 +69,9 @@ The "Design rules" and "Ask when unsure" sections below: anti-slop, best practic
 
 Settle the viewports before you design: every screen is rendered at every viewport you list in design.json.
 
-1. Derive them from the project first. Design Chamber found these breakpoints in the project: 640px (min-width, sm; Tailwind config) · 768px (min-width, md; Tailwind config) · 1024px (min-width, lg; Tailwind config). They suggest: Phone 390×844, Tablet 768×1024, Laptop 1280×800. Treat that as a hint, not a decision.
+1. Derive them from the project first. Design Chamber found these breakpoints in the project: 640px (min-width, sm; Tailwind config) · 768px (min-width, md; Tailwind config) · 1024px (min-width, lg; Tailwind config). They suggest: Phone 390×844, Tablet 834×1194, Laptop 1280×800. Treat that as a hint, not a decision.
 2. If the project or brief makes it clear (a desktop-only admin console, a mobile app), use that and state it as an assumption; no question needed.
-3. Otherwise ask which viewports to show, recommending the defaults **Laptop 1280×800 + Phone 390×844**. Add Tablet 768×1024 when the layout changes there, Desktop 1440×900 for wide dashboards, 1080×1080 for social posts, 794×1123 for A4 print. Never assume desktop-only for a product people use on phones.
+3. Otherwise ask which viewports to show, recommending the defaults **Laptop 1280×800 + Phone 390×844**. Add Tablet 834×1194 when the layout changes there, Desktop 1440×900 for wide dashboards, 1080×1080 for social posts, 794×1123 for A4 print. Never assume desktop-only for a product people use on phones.
 4. Record the agreed viewports in design.json `viewports` (1–8 items; width 200–3840, height 200–4320).
 
 design.json lists now: Laptop 1280×800, Phone 390×844 (the extension's defaults until you change them).
