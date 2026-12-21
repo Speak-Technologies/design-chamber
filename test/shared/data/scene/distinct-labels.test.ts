@@ -12,14 +12,15 @@ import { clustersOf } from '../../../../src/shared/board/fonts/layout.ts';
 import { CATEGORY_MIN_CHARS } from '../../../../src/shared/data/scene/charts.ts';
 import { layoutPart } from '../../../../src/shared/data/scene/layout.ts';
 import { FONT } from '../../../../src/shared/data/scene/prims.ts';
-import { ELLIPSIS, fitLabelSet, fitText, keptChars, type FittedText } from '../../../../src/shared/data/scene/text-width.ts';
+import { ELLIPSIS, FIT_SLACK, fitLabelSet, fitText, keptChars, type FittedText } from '../../../../src/shared/data/scene/text-width.ts';
 import type { DonutInput, Scene, SceneText } from '../../../../src/shared/data/scene/types.ts';
 import { planDataView } from '../../../../src/shared/data/view-plan.ts';
 import { flat, geometryProblems } from './geometry.ts';
 
 const LOCALE = { locale: 'en-US', timeZone: 'UTC' };
 const SIZE = FONT.tick;
-const roomOf = (text: string): number => fitText(text, 10_000, SIZE).w;
+/** The room `text` just fits in, given the share a set keeps free. */
+const roomOf = (text: string): number => fitText(text, 10_000, SIZE).w / (1 - FIT_SLACK);
 const cut = (names: readonly string[], room: number, value?: string): FittedText[] => fitLabelSet(names.map((text) => ({ text, room, value })), SIZE, CATEGORY_MIN_CHARS).fitted;
 const texts = (out: readonly FittedText[]): string => out.map((f) => f.text).join(' | ');
 const longer = (from: number, n: number): string[] => Array.from({ length: n }, (_, i) => `Customer ${from + i} with a longer name`);
@@ -110,6 +111,13 @@ describe('a value after a name is drawn whole; only the name is cut', () => {
       assert.ok(f.w <= 130.01);
     }
     assert.ok(apart(out), texts(out));
+  });
+  test("entries at equal room are cut alike: one whose share is short drops the shared end too ('Channel 4… 13%')", () => {
+    // Room for 'Channel 4 with a longer name 13%' whole, not for the others with their longer shares.
+    const room = roomOf('Channel 4 with a longer name 13%');
+    const shares = ['15.8%', '14.2%', '13.5%', '13%', '12.2%'];
+    const out = fitLabelSet(shares.map((value, i) => ({ text: `Channel ${i + 1} with a longer name`, room, value })), SIZE, CATEGORY_MIN_CHARS).fitted;
+    assert.equal(texts(out), 'Channel 1… 15.8% | Channel 2… 14.2% | Channel 3… 13.5% | Channel 4… 13% | Channel 5… 12.2%');
   });
   test('too little room for a name: the share alone; for the share too: nothing', () => {
     assert.equal(cut(['Channel 3 with a longer name'], roomOf('12.5%') + 2, '12.5%')[0]?.text, '12.5%');

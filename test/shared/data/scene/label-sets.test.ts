@@ -7,7 +7,12 @@
 //   a surrogate pair or an emoji sequence), with "…" where some were left out;
 // - no two labels overlap and the scene's geometry is sound;
 // - the line under the chart says the true step, and with no line every category is named;
-// - a donut legend's share is always whole.
+// - a donut legend's share is always whole;
+// - (round 5) every kept label stands for exactly one name of its chart: read the way a reader (and the visual check)
+//   reads "…", no kept label could also be the abbreviation of another name, drawn or not ("Cust… 2…" in a set with
+//   Customer 20 is not);
+// - (round 5) every legend entry, name and share, ends inside the scene with room for the drawn font measuring up to
+//   `DRAWN_WIDER` wider than the widths the layout goes by.
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
@@ -45,6 +50,7 @@ const EMOJI = ['👩‍💻 Devs', '👨‍👩‍👧‍👦 Family', '🇫🇷
 const RTL = ['شركة المبيعات', 'شركة التسويق', 'فرع الرياض', 'חברת המכירות', 'סניף תל אביב', 'סניף חיפה'];
 
 type LabelSet = { kind: string; names: string[] };
+const NESTED = ['A', 'AB', 'AB C', 'AB CD', 'AB CDE', 'AB CDE F', 'AB CDE FG', 'AB CDE FGH'];
 
 const pick = <T>(r: () => number, list: readonly T[]): T => list[Math.floor(r() * list.length)] as T;
 const word = (r: () => number): string => pick(r, WORDS);
@@ -77,6 +83,17 @@ const makeSet = (kind: string, n: number, r: () => number): string[] => {
       return nums.map((i) => `${'International holdings and subsidiaries of the northern trading company'.slice(0, 40 + Math.floor(r() * 30)).trimEnd()} ${i} ${word(r)}`);
     case 'duplicates':
       return nums.map((i) => `Customer ${Math.ceil(i / 2)}`);
+    case 'digits':
+      // '1' beside '10' to '19'.
+      return nums.map((i) => String(i));
+    case 'customer-2':
+      // 'Customer 2' beside 'Customer 20' to 'Customer 25', then the rest; half the time with a shared end.
+      return [2, 20, 21, 22, 23, 24, 25, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 26, 27]
+        .slice(0, Math.max(7, n))
+        .map((i) => `Customer ${i}${r() < 0.5 ? ' with a longer name' : ''}`);
+    case 'nested':
+      // Each name the start of the next: 'A', 'AB', 'AB C', ...
+      return nums.map((i) => `${NESTED[(i - 1) % NESTED.length] ?? ''}${i > NESTED.length ? ` ${Math.ceil(i / NESTED.length)}` : ''}`);
     default: {
       // A mix: random words, a shared start some of the time, now and then one of the hard scripts.
       const lead = r() < 0.5 ? `${word(r)} ` : '';
@@ -88,9 +105,9 @@ const makeSet = (kind: string, n: number, r: () => number): string[] => {
     }
   }
 };
-const KINDS = ['prefix', 'suffix', 'both', 'numbers', 'first-six', 'accents', 'cjk', 'emoji', 'rtl', 'one-char', 'long', 'duplicates', 'mix', 'mix', 'mix'];
+const KINDS = ['prefix', 'suffix', 'both', 'numbers', 'first-six', 'accents', 'cjk', 'emoji', 'rtl', 'one-char', 'long', 'duplicates', 'mix', 'mix', 'mix', 'digits', 'customer-2', 'nested'];
 
-/** Two seeds of every kind: 30 sets of 4 to 27 names. */
+/** Two seeds of every kind: 36 sets of 4 to 27 names. */
 const SETS: readonly LabelSet[] = [0, 1].flatMap((round) =>
   KINDS.map((kind, k) => {
     const r = rng(1000 + round * 100 + k);
@@ -192,6 +209,38 @@ export const abbreviates = (text: string, full: string): boolean => {
   return pieces.length > 1;
 };
 
+/**
+ * Whether a drawn `label` could stand for `name`, as a reader (and the visual check) reads it: `label` is `name`, or
+ * split at "…" its pieces appear in `name` in order, the first at the name's start unless the label starts with "…",
+ * the last at its end unless the label ends with "…", and the label is shorter than the name. Plain string matching,
+ * written apart from the layout's own.
+ */
+export const standsFor = (label: string, name: string): boolean => {
+  if (label === name) return true;
+  if (label.length >= name.length) return false;
+  const pieces = label.split(ELLIPSIS);
+  let at = 0;
+  for (const [k, piece] of pieces.entries()) {
+    const first = k === 0;
+    const last = k === pieces.length - 1;
+    if (piece === '') continue;
+    let found: number;
+    if (first) found = name.startsWith(piece) ? 0 : -1;
+    else if (last) found = name.endsWith(piece) && name.length - piece.length >= at ? name.length - piece.length : -1;
+    else found = name.indexOf(piece, at);
+    if (found < 0) return false;
+    at = found + piece.length;
+    if (first && last && at !== name.length) return false;
+  }
+  return true;
+};
+
+/**
+ * The drawn font against the widths the layout goes by: Chrome's system sans measured up to 3% wider on names, shares
+ * and numbers (a probe of 39 strings at 11 to 13 px).
+ */
+const DRAWN_WIDER = 0.03;
+
 /** Every rule on one scene; `what` names it in a failure. */
 const checkScene = (layout: Layout, names: readonly string[], scene: Scene, what: string): void => {
   assert.deepEqual(geometryProblems(scene), [], what);
@@ -219,6 +268,21 @@ const checkScene = (layout: Layout, names: readonly string[], scene: Scene, what
   for (const d of drawn) {
     assert.ok(abbreviates(d.name, d.full), `${what}: "${d.name}" is not an abbreviation of "${d.full}"`);
     assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/u.test(d.name), `${what}: "${d.name}" splits a surrogate pair`);
+  }
+  // Each kept label stands for exactly one name of the chart (its own), drawn or not.
+  const everyName = [...new Set([...names, ...drawn.map((d) => d.full)])];
+  for (const d of drawn) {
+    const could = everyName.filter((n) => standsFor(d.name, n));
+    assert.ok(could.length === 1 && could[0] === d.full, `${what}: "${d.name}" (for "${d.full}") could stand for ${could.map((n) => `"${n}"`).join(', ')}`);
+  }
+  // A legend ends inside the scene, with room for the drawn font's own widths.
+  if (isLegend) {
+    for (const t of all) {
+      if (t.text === '') continue;
+      const box = boxOf(t);
+      const grown = MORE.test(t.text) ? box.r : box.l + t.w * (1 + DRAWN_WIDER);
+      assert.ok(box.l >= -0.01 && grown <= scene.width + 0.01, `${what}: legend "${t.text}" runs from ${box.l.toFixed(1)} to ${grown.toFixed(1)} of ${scene.width}`);
+    }
   }
   // Told apart: no two drawn labels of different names read the same.
   const byText = new Map<string, string>();
@@ -318,10 +382,15 @@ describe('rows whose label column is too narrow to tell their names apart', () =
   test('keep every Nth, say so, and the plan keeps room for the line so every row stays BAR_ROW_MIN tall', () => {
     const names = Array.from({ length: 12 }, (_, i) => `AB${i + 1}`);
     let thinned = 0;
-    // Under 58 px the label column holds no label at all (as before); from 58 to 62 the twelve keep every 2nd.
-    for (let width = 58; width <= 90; width += 2) {
+    // The narrowest columns hold no label at all (and say nothing about a step); then the twelve keep every 2nd.
+    for (let width = 50; width <= 90; width += 2) {
       const input = inputOf('rows', names);
       const scene = layoutPart(input, { width, height: heightFor(input, width), ...LOCALE });
+      const rowTexts = groupTexts(scene, 'axis-y');
+      if (!rowTexts.some((t) => names.includes(t.full) && t.text !== '')) {
+        assert.ok(!rowTexts.some((t) => NOTE.test(t.text)), `AB rows at ${width}: a step is claimed but no label is drawn`);
+        continue;
+      }
       checkScene('rows', names, scene, `AB rows at ${width}`);
       if (!groupTexts(scene, 'axis-y').some((t) => NOTE.test(t.text))) continue;
       thinned += 1;
@@ -330,6 +399,41 @@ describe('rows whose label column is too narrow to tell their names apart', () =
       assert.ok((Math.max(...ys) - Math.min(...ys)) / (names.length - 1) >= BAR_ROW_MIN - 1e-6, `rows squeezed at ${width}`);
     }
     assert.ok(thinned > 0, 'no width made the rows thin');
+  });
+});
+
+describe('a donut legend cuts its entries alike', () => {
+  test("eight 'Channel N with a longer name' slices: every entry, name and share, inside the card, and cut the same way", () => {
+    const names = Array.from({ length: 8 }, (_, i) => `Channel ${i + 1} with a longer name`);
+    const input: DonutInput = { kind: 'donut', part: 'p', title: 'Set', slices: names.map((label, i) => ({ label, value: [61000, 55000, 52000, 50000, 47000, 41000, 43000, 37000][i] ?? 1 })), format: { type: 'money', currency: 'EUR' } };
+    for (const { name, width, span } of [...SURFACES, { name: 'rail 480 span 1', width: 480, span: 1 }]) {
+      const scene = layoutPart(input, { ...planned('donut', input, width, span), ...LOCALE });
+      checkScene('donut', names, scene, name);
+      const entries = groupTexts(scene, 'legend').filter((t) => !MORE.test(t.text) && t.text !== '');
+      const whole = entries.filter((t) => t.text === t.full).length;
+      assert.ok(whole === 0 || whole === entries.length, `${name}: ${whole} of ${entries.length} whole: ${entries.map((t) => t.text).join(' | ')}`);
+    }
+  });
+});
+
+describe('the one-name check itself', () => {
+  test("'Customer 2' against 'Customer 20' to '25', '1' against '10' to '19', 'A' against 'AB'", () => {
+    const customers = ['Customer 2', ...[20, 21, 22, 23, 24, 25].map((i) => `Customer ${i}`)];
+    assert.deepEqual(customers.filter((n) => standsFor('Cust… 2…', n)), customers, "'Cust… 2…' stands for all seven");
+    assert.deepEqual(customers.filter((n) => standsFor('Customer 2', n)), ['Customer 2']);
+    assert.deepEqual(customers.filter((n) => standsFor('…r 2', n)), ['Customer 2']);
+    const longer = customers.map((n) => `${n} with a longer name`);
+    assert.deepEqual(longer.filter((n) => standsFor('Customer 2 w…', n)), ['Customer 2 with a longer name']);
+    assert.deepEqual(longer.filter((n) => standsFor('…r 2 w…', n)), ['Customer 2 with a longer name']);
+    assert.equal(longer.filter((n) => standsFor('…5 with…', n)).length, 1);
+    assert.equal([5, 15, 25].map((i) => `Customer ${i} with a longer name`).filter((n) => standsFor('…5 with…', n)).length, 3);
+    const digits = Array.from({ length: 19 }, (_, i) => String(i + 1));
+    assert.deepEqual(digits.filter((n) => standsFor('1', n)), ['1']);
+    assert.deepEqual(digits.filter((n) => standsFor('1…', n)), [], "'1…' is no shorter than '10'");
+    assert.deepEqual(['1', '10', '100', '119', '21'].filter((n) => standsFor('1…', n)), ['100', '119']);
+    assert.deepEqual(['A', 'AB', 'ABC'].filter((n) => standsFor('A…', n)), ['ABC'], 'a cut label is shorter than its name');
+    assert.deepEqual(['A', 'AB'].filter((n) => standsFor('A', n)), ['A']);
+    assert.ok(!standsFor('ABA'.slice(0, 1), 'ABA'), 'a label without "…" is a whole name');
   });
 });
 

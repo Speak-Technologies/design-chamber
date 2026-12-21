@@ -129,7 +129,7 @@ export const layoutLegend = (entries: readonly LegendEntry[], x: number, y: numb
     drawn += 1;
   }
   // The names cut as a set, each in the room its own cut took, so nothing moves.
-  const cuts = fitLabelSet(placed.map((p) => ({ text: p.label, room: p.room })), size, LEGEND_MIN_CHARS).fitted;
+  const cuts = fitLabelSet(placed.map((p) => ({ text: p.label, room: p.room })), size, LEGEND_MIN_CHARS, { set: entries.map((e) => e.label) }).fitted;
   placed.forEach((p, k) => {
     children[p.at] = asText(textLine(p.label, p.x, p.y, p.room, { size, slot: 'text', fitted: cuts[k] }));
   });

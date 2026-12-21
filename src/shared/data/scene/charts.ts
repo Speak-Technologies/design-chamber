@@ -236,7 +236,7 @@ const xLabels = (ticks: readonly Tick[], spacing: number, left: number, right: n
   };
   const picked = ticks.filter((_, i) => i % every === 0);
   // The labels cut as a set, so they read apart (each fits its room, so none is cut again below).
-  const cuts = categoryCuts(picked.map((t) => ({ text: t.label, room }))).fitted;
+  const cuts = categoryCuts(picked.map((t) => ({ text: t.label, room })), ticks.map((t) => t.label)).fitted;
   const lines = picked.map((t, k) => place(t, room, cuts[k]));
   const firstLine = lines[0];
   let lastLine = lines.length > 1 ? lines[lines.length - 1] : undefined;
@@ -327,6 +327,8 @@ const bandSpans = (count: number, every: number, offset: number, x0: number, ste
  * earliest; a start past 0 gives the first label room inside the plot). Judged on the real slot width and the labels
  * as they would be cut, so one long name does not set the step for all. When no step does it, one label is kept.
  */
+/** How many starts of one step `thinBandLabels` cuts as a set. */
+const STARTS_JUDGED = 4;
 const thinBandLabels = (labels: readonly string[], x0: number, step: number, right: number, from: number): { every: number; spans: BandSpan[]; fitted: FittedText[] } => {
   const count = labels.length;
   // Each label's need is worked out once, when first asked: a step too small fails on its first label or two.
@@ -339,7 +341,7 @@ const thinBandLabels = (labels: readonly string[], x0: number, step: number, rig
     }
     return n;
   };
-  const cutAt = (spans: readonly BandSpan[]): LabelSetFit => categoryCuts(spans.map((s) => ({ text: labels[s.index] ?? '', room: s.room })));
+  const cutAt = (spans: readonly BandSpan[], judge = false): LabelSetFit => categoryCuts(spans.map((s) => ({ text: labels[s.index] ?? '', room: s.room })), labels, judge);
   for (let every = Math.max(1, from); every <= count; every += 1) {
     // The starts at which every kept label, cut at the end, keeps CATEGORY_MIN_CHARS: the most labels kept first.
     const starts: { offset: number; kept: number }[] = [];
@@ -350,31 +352,36 @@ const thinBandLabels = (labels: readonly string[], x0: number, step: number, rig
       if (fits) starts.push({ offset, kept: (last - offset) / every + 1 });
     }
     starts.sort((a, b) => b.kept - a.kept || a.offset - b.offset);
-    // Then the labels cut as a set: each still readable, and no two reading the same.
-    for (const start of starts) {
+    // Then the labels cut as a set: each still readable, and no two reading the same (the best few starts only: on a
+    // chart of thousands, a step none of whose first starts reads apart is passed for the next).
+    for (const start of starts.slice(0, STARTS_JUDGED)) {
       const spans = bandSpans(count, every, start.offset, x0, step, right);
-      const fit = cutAt(spans);
-      if (setReadable(fit)) return { every, spans, fitted: fit.fitted };
+      if (setReadable(cutAt(spans, true))) return { every, spans, fitted: cutAt(spans).fitted };
     }
   }
   const spans = bandSpans(count, Math.max(1, count), 0, x0, step, right);
   return { every: Math.max(1, count), spans, fitted: cutAt(spans).fitted };
 };
 
-/** Category labels cut as one set (`fitLabelSet`), keeping `CATEGORY_MIN_CHARS` where they can. */
-const categoryCuts = (labels: readonly SetLabel[]): LabelSetFit => fitLabelSet(labels, FONT.tick, CATEGORY_MIN_CHARS);
+/**
+ * Category labels cut as one set (`fitLabelSet`), keeping `CATEGORY_MIN_CHARS` where they can; `set` is every
+ * category of the chart, drawn or not, so no kept label could stand for another of them.
+ */
+const categoryCuts = (labels: readonly SetLabel[], set: readonly string[], judge = false): LabelSetFit => fitLabelSet(labels, FONT.tick, CATEGORY_MIN_CHARS, { set, judge });
 /** Whether a set's labels all read apart and each is whole or keeps `CATEGORY_MIN_CHARS`. */
 const setReadable = (fit: LabelSetFit): boolean => fit.distinct && fit.fitted.every((f) => f.full === '' || (f.text !== '' && (!f.cut || keptChars(f) >= CATEGORY_MIN_CHARS)));
 
 /**
  * The rows' kept labels: every `every`th from the first, `every` from `from` up until the kept labels, cut to
- * `room` as a set, read apart (one label always does).
+ * `room` as a set, read apart. When even the first label alone has no cut that stands for it only (a column too
+ * narrow for any of them), no label is drawn and nothing is thinned, so no line claims a step that isn't drawn.
  */
 const rowsKept = (labels: readonly string[], room: number, from: number): { every: number; fitted: Map<number, FittedText> } => {
   for (let every = Math.max(1, from); ; every += 1) {
     const kept = labels.flatMap((label, i) => (i % every === 0 ? [{ i, label }] : []));
-    const fit = categoryCuts(kept.map((k) => ({ text: k.label, room })));
-    if (fit.distinct || kept.length <= 1) return { every, fitted: new Map(kept.map((k, j) => [k.i, fit.fitted[j] ?? fitText(k.label, room, FONT.tick)])) };
+    const fit = categoryCuts(kept.map((k) => ({ text: k.label, room })), labels);
+    if (fit.distinct) return { every, fitted: new Map(kept.map((k, j) => [k.i, fit.fitted[j] ?? fitText(k.label, room, FONT.tick)])) };
+    if (kept.length <= 1) return { every: 1, fitted: new Map(labels.map((label, i) => [i, { text: '', full: label, cut: true, w: 0 }])) };
   }
 };
 /** The room a horizontal chart's category labels are cut to: the label column less its gap. */
@@ -460,11 +467,12 @@ const shapeOf = (c: Chart, width: number, o: FormatOptions): Shape => {
     // Every label under its own bar: each readable cut at the end, and the set, cut to the slot, reads apart. The
     // drawing cuts to this same room (never more than its own slot), so it draws what was judged here.
     slotRoom = Math.max(0, step - LABEL_GAP);
-    labelsFit = slotsReadable(labels, step) && setReadable(categoryCuts(labels.map((text) => ({ text, room: slotRoom }))));
+    labelsFit = slotsReadable(labels, step) && setReadable(categoryCuts(labels.map((text) => ({ text, room: slotRoom })), labels, true));
   }
   const horizontal = c.horizontal || (c.chart === 'bar' && band && !labelsFit);
   // Rows whose labels, cut to the label column, don't all read apart keep every Nth, and the line under them says so.
-  const rowsThin = horizontal && rowsKept(labels, rowLabelW(labels, width) - 6, 1).every > 1;
+  // Judged only up to BAR_ROWS_MAX rows: past them the line is always drawn, in room taken from the plot.
+  const rowsThin = horizontal && count <= BAR_ROWS_MAX && rowsKept(labels, rowLabelW(labels, width) - 6, 1).every > 1;
   // A bar and line chart keeps its band axis, its labels thinned with the line under the chart.
   const note = band && !labelsFit && !horizontal;
   const legendLines = Math.min(CHART_LEGEND_LINES_MAX, layoutLegend(legendEntriesOf(c), 0, 0, width, CHART_LEGEND_LINES_MAX).lines);

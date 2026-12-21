@@ -11,7 +11,7 @@ import { formatValue, safeLocale, safeTimeZone, type FormatOptions } from './for
 import { seriesSlot } from './palette.ts';
 import { asText, ASCENT, FONT, LEGEND, LEGEND_LINE_H, LEGEND_MIN_CHARS, messageGroup, paint, textLine, type LegendEntry } from './prims.ts';
 import { clampValue } from './ticks.ts';
-import { cleanText, fitLabelSet, textWidth } from './text-width.ts';
+import { FIT_SLACK, cleanText, fitLabelSet, textWidth } from './text-width.ts';
 import { SERIES_SLOTS, type DonutInput, type PathCommand, type SceneGroup, type SceneMark, type ScenePrim, type SceneSlot } from './types.ts';
 
 const TAU = Math.PI * 2;
@@ -70,8 +70,11 @@ const LABEL_MAX = SIDE_LEGEND_MAX - LEGEND.swatch - LEGEND.gap;
  */
 type DonutEntry = LegendEntry & { name: string; share: string; other: boolean };
 
-/** An entry's natural width: swatch, gap and its label (up to `LABEL_MAX`). */
-const entryWidth = (e: LegendEntry): number => LEGEND.swatch + LEGEND.gap + Math.min(LABEL_MAX, textWidth(e.label, FONT.legend));
+/**
+ * An entry's natural width: swatch, gap and its label (up to `LABEL_MAX`), with the `FIT_SLACK` a label set keeps
+ * free, so a label given its natural width is drawn whole.
+ */
+const entryWidth = (e: LegendEntry): number => LEGEND.swatch + LEGEND.gap + Math.min(LABEL_MAX, textWidth(e.label, FONT.legend) / (1 - FIT_SLACK));
 
 /** The first `k` entries in order, Other (the last entry) always among them when it is there. */
 const pickShown = (entries: readonly DonutEntry[], k: number): number[] => {
@@ -142,15 +145,16 @@ const planLegend = (entries: readonly DonutEntry[], width: number, columns: numb
 };
 
 /**
- * The legend drawn from its plan, its top left at `x`, `y`. The names are cut as one set (`fitLabelSet`), so no two
- * read the same, and each share is drawn whole after its name.
+ * The legend drawn from its plan, its top left at `x`, `y`. The names are cut as one set (`fitLabelSet`) against
+ * `names`, every slice's name (those grouped as Other too), so no kept name could stand for another slice's, and each
+ * share is drawn whole after its name.
  */
-const drawLegend = (entries: readonly DonutEntry[], plan: LegendPlan, x: number, y: number): SceneGroup => {
+const drawLegend = (entries: readonly DonutEntry[], names: readonly string[], plan: LegendPlan, x: number, y: number): SceneGroup => {
   const size = FONT.legend;
   const lineH = LEGEND_LINE_H;
   const baseline = (top: number): number => top + (lineH - size) / 2 + size * ASCENT + 1;
   const children: SceneGroup['children'] = [];
-  const cuts = fitLabelSet(plan.cells.map((cell) => ({ text: entries[cell.entry]?.name ?? '', value: entries[cell.entry]?.share ?? '', room: cell.room })), size, LEGEND_MIN_CHARS).fitted;
+  const cuts = fitLabelSet(plan.cells.map((cell) => ({ text: entries[cell.entry]?.name ?? '', value: entries[cell.entry]?.share ?? '', room: cell.room })), size, LEGEND_MIN_CHARS, { set: [...names, ...entries.map((e) => e.name)] }).fitted;
   for (const [k, cell] of plan.cells.entries()) {
     const entry = entries[cell.entry];
     if (entry === undefined) continue;
@@ -383,6 +387,7 @@ function donutLayout(input: DonutInput, box: Box, o: FormatOptions, onEntries: (
   }
 
   const legendH = fit.plan.rows * LEGEND_LINE_H;
-  items.push(fit.side ? drawLegend(entries, fit.plan, box.x + lead + ringSide + SIDE_GAP, box.y + Math.max(0, (box.h - legendH) / 2)) : drawLegend(entries, fit.plan, box.x, box.y + ringRoom.h + BELOW_GAP));
+  const sliceNames = positives.map((e) => e.label);
+  items.push(fit.side ? drawLegend(entries, sliceNames, fit.plan, box.x + lead + ringSide + SIDE_GAP, box.y + Math.max(0, (box.h - legendH) / 2)) : drawLegend(entries, sliceNames, fit.plan, box.x, box.y + ringRoom.h + BELOW_GAP));
   return { items, marks, notes, description, state: 'ok', measures: { series: slices.length, legendLines: fit.lines } };
 }
