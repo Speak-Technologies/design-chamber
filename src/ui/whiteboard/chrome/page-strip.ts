@@ -155,7 +155,11 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
     }
     tablist.replaceChildren(...nodes);
     el.dataset.single = String(state.pages.length <= 1 && !editing());
-    // Keep the selected tab in sight without scrolling anything but the strip.
+    reveal();
+  };
+
+  /** Keep the selected tab in sight without scrolling anything but the strip, clear of the edge fades. */
+  const reveal = (): void => {
     const current = tablist.querySelector<HTMLElement>('[data-selected="true"]');
     if (current && tablist.clientWidth > 0) {
       const left = current.offsetLeft;
@@ -169,6 +173,10 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
 
   /** A tab cut by an edge fades out there, so the strip reads as one that scrolls (not as a clipped label). */
   const markEdges = watchScrollEdges(tablist, 'x');
+  // Beside the strip, the Pages button and the history group change width (a breadcrumb, a page added): the open tab is
+  // kept in sight when the strip's own width changes, not only when its tabs are drawn.
+  const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(() => reveal()) : null;
+  sizes?.observe(tablist);
 
   tablist.addEventListener('keydown', (event) => {
     if (event.target instanceof HTMLInputElement) return;
@@ -205,7 +213,10 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
       // The width may have changed with the rail: the fades follow.
       else markEdges();
     },
-    dispose: () => closeMenu?.(),
+    dispose: () => {
+      sizes?.disconnect();
+      closeMenu?.();
+    },
   };
 };
 

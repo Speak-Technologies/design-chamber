@@ -11,7 +11,7 @@
 //             played through, so the player shows the time played only and a still position bar that says why, then
 //             the full time once the length arrives; the MP4 knows its length at once (page 1400 and rail 320)
 //   keys      keys only, no mouse: Tab to a picture, a video, a text and a table, F6 into each one's toolbar (said
-//             as "Picture toolbar, 3 buttons"), arrows, Home, End and Tab along it with a focus ring, Escape and Tab past
+//             as "Picture toolbar, 5 buttons"), arrows, Home, End and Tab along it with a focus ring, Escape and Tab past
 //             either end back to the board (no trap), F2 Alt text, Enter Crop, Shift+F10 a table's menu, a colour and a
 //             size picked from the toolbar leave focus on their button (page 1400, and rail 320 once)
 //   versions  a restore that could not bring a picture back says which, in the notice
@@ -435,10 +435,11 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await press('F6');
         let now = await at();
         check(now.key === 'alt' && now.ring, `${tag}: F6 puts focus on the picture's first button, Alt text, with a focus ring (${now.key}, ring ${now.ring})`);
-        check(now.said.includes('Picture toolbar, 3 buttons. Escape goes back to the board.'), `${tag}: a screen reader hears "Picture toolbar, 3 buttons" (${now.said})`);
+        check(now.said.includes('Picture toolbar, 5 buttons. Escape goes back to the board.'), `${tag}: a screen reader hears "Picture toolbar, 5 buttons" (${now.said})`);
         await p.shot(`${tag}-01-picture-toolbar`);
-        check(JSON.stringify(await keys(['ArrowRight', 'ArrowRight', 'ArrowRight', 'End', 'Home', 'ArrowLeft'])) === JSON.stringify(['replace', 'crop', 'alt', 'crop', 'alt', 'crop']), `${tag}: the arrows go along it and round, Home and End to the ends`);
+        check(JSON.stringify(await keys(['ArrowRight', 'ArrowRight', 'ArrowRight', 'End', 'Home', 'ArrowLeft'])) === JSON.stringify(['replace', 'crop', 'move-to-page', 'link', 'alt', 'link']), `${tag}: the arrows go along it and round, Home and End to the ends (Move to page and Link are the organising buttons at its end)`);
         check(JSON.stringify(await keys(['Home', 'Tab', 'Tab'])) === JSON.stringify(['alt', 'replace', 'crop']), `${tag}: Tab goes along it too`);
+        check(JSON.stringify(await keys(['Tab', 'Tab'])) === JSON.stringify(['move-to-page', 'link']), `${tag}: Tab goes on to Move to page and Link`);
         await press('Tab');
         now = await at();
         check(now.board && now.sel[0] === 'pic_sunset', `${tag}: Tab past the last button goes back to the board, the picture still selected (no trap)`);
@@ -468,6 +469,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         check(!now.crop && now.board && now.sel[0] === 'pic_sunset', `${tag}: Escape leaves Crop for the board, the picture still selected`);
         await press('F10', { shift: true });
         await press('End');
+        await press('ArrowLeft');
+        await press('ArrowLeft');
         await press('Enter');
         check((await at()).crop, `${tag}: Shift+F10 then End and Enter: Crop from its toolbar button`);
         await press('Escape');
@@ -476,7 +479,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         check(await tabTo('vid_keys'), `${tag}: Tab selects the video`);
         await press('F6');
         now = await at();
-        check(now.key === 'alt' && now.said.includes('Video toolbar, 2 buttons'), `${tag}: F6 on a video: Alt text first, "Video toolbar, 2 buttons" (${now.said})`);
+        check(now.key === 'alt' && now.said.includes('Video toolbar, 4 buttons'), `${tag}: F6 on a video: Alt text first, "Video toolbar, 4 buttons" (${now.said})`);
         await press('Escape');
         await press('F2');
         check((await at()).pop === 'Alt text', `${tag}: F2 opens the video's Alt text`);
@@ -488,8 +491,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         check(await tabTo('tx_mood'), `${tag}: Tab selects the text`);
         await press('F6');
         now = await at();
-        check(now.key === 'color' && now.ring && now.said.includes('Text toolbar, 6 buttons'), `${tag}: F6 on a text: Colour first, "Text toolbar, 6 buttons" (${now.said})`);
-        check(JSON.stringify(await keys(['ArrowRight', 'ArrowRight', 'ArrowRight', 'End'])) === JSON.stringify(['size', 'font', 'align-left', 'align-right']), `${tag}: along the text's toolbar: Size, Font, the alignments`);
+        check(now.key === 'color' && now.ring && now.said.includes('Text toolbar, 8 buttons'), `${tag}: F6 on a text: Colour first, "Text toolbar, 8 buttons" (${now.said})`);
+        check(JSON.stringify(await keys(['ArrowRight', 'ArrowRight', 'ArrowRight', 'End'])) === JSON.stringify(['size', 'font', 'align-left', 'link']), `${tag}: along the text's toolbar: Size, Font, the alignments, and Link at the end`);
         await press('Home');
         await press('Enter');
         await press('ArrowRight');
