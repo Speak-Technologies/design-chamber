@@ -69,6 +69,7 @@ import { register as registerDataFakes, type DataFakes } from './fakes/data.ts';
 import type { FakeLane, FakeRouteHandler } from './fakes/lane.ts';
 import { fakeLayoutView, planFakeLayout, register as registerLayoutFakes, rememberLayout } from './fakes/layout.ts';
 import { planFakeCss } from './fakes/css.ts';
+import { planFakeGoto, planFakeReplace } from './fakes/find.ts';
 import { planFakeMedia } from './fakes/media.ts';
 import { planFakeElement } from './fakes/element.ts';
 import { planFakeStyle } from './fakes/style.ts';
@@ -807,6 +808,21 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       case 'element':
         return {
           ...planFakeElement(entry, body, fakeHash, (code, message) => {
+            throw new FakeHttpError(code, message);
+          }),
+          reason: 'user-edit',
+        };
+      // WP-C6: Link to... and Replace all, with the service's shared planners (src/guest/fakes/find.ts).
+      case 'goto':
+        return {
+          ...planFakeGoto(entry, body, fakeHash, (code, message) => {
+            throw new FakeHttpError(code, message);
+          }),
+          reason: 'user-edit',
+        };
+      case 'replace-text':
+        return {
+          ...planFakeReplace(entry, body, fakeHash, (code, message) => {
             throw new FakeHttpError(code, message);
           }),
           reason: 'user-edit',
