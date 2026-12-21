@@ -1082,6 +1082,65 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
   }
 
   // ------------------------------------------------------------ perf
+  // ------------------------------------------------------------ forced colours
+  // High contrast: the board's content is drawn in the system's colours (a sticky in the board's colour with an edge
+  // and words in the text colour), whatever the theme was, and the selection ring is the system's highlight.
+  if (part('forced')) {
+    for (const theme of ['dark', 'light']) {
+      const tag = `page-1400-${theme}-wb-editor-forced`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'sprint-retro');
+      await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+      await sleep(600);
+      // Pixels of the drawn board around the sticky, against the system colours as the browser resolves them.
+      const sample = () =>
+        p.guest(`
+          const probe = doc.createElement("span"); probe.style.forcedColorAdjust = "none"; doc.body.append(probe);
+          const rgb = (k) => { probe.style.color = k; return getComputedStyle(probe).color.match(/\\d+/g).slice(0, 3).map(Number); };
+          const sys = { canvas: rgb("Canvas"), text: rgb("CanvasText") };
+          probe.remove();
+          const c = doc.querySelector(".dc-wb-canvas-base"); const cr = c.getBoundingClientRect(); const k = c.width / cr.width;
+          const v = ${ED}.view; const f = v.itemFrame("st_ship"); const er = v.element.getBoundingClientRect();
+          const a = v.toScreen({ x: f.x, y: f.y }); const b = v.toScreen({ x: f.x + f.w, y: f.y + f.h });
+          const x0 = Math.round((er.left + a.x - cr.left) * k), y0 = Math.round((er.top + a.y - cr.top) * k), x1 = Math.round((er.left + b.x - cr.left) * k), y1 = Math.round((er.top + b.y - cr.top) * k);
+          const data = c.getContext("2d").getImageData(x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4).data;
+          const near = (px, col) => Math.abs(px[0] - col[0]) + Math.abs(px[1] - col[1]) + Math.abs(px[2] - col[2]) < 60;
+          let canvas = 0, text = 0, other = 0;
+          for (let i = 0; i < data.length; i += 4) { const px = [data[i], data[i + 1], data[i + 2]]; if (near(px, sys.canvas)) canvas += 1; else if (near(px, sys.text)) text += 1; else other += 1; }
+          return { sys, canvas, text, other, total: data.length / 4 };`);
+      await checkSoon(async () => {
+        const s = await sample();
+        return s.canvas / s.total > 0.5 && s.text > 50 && s.other / s.total < 0.2;
+      }, `${tag}: the sticky is drawn in the board's colour with its edge and words in the text colour`);
+      const s = await sample();
+      console.log(`  forced pixels: ${JSON.stringify(s)}`);
+      await p.guest(`${ED}.view.setSelection(["st_ship"]); return true`);
+      await sleep(300);
+      await p.shot(`${tag}-01-board`);
+      // Typing keeps the system's colours too.
+      await p.guest(`${ED}.tools.edit("st_ship"); return true`);
+      await checkSoon(() => p.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: the sticky opens for typing`);
+      const ink = await p.guest('const probe = doc.createElement("span"); probe.style.forcedColorAdjust = "none"; probe.style.color = "CanvasText"; doc.body.append(probe); const t = getComputedStyle(probe).color; probe.remove(); return { field: getComputedStyle(doc.querySelector(".dc-wb-editor")).color, text: t }');
+      check(ink.field === ink.text, `${tag}: the field's words are the text colour (${JSON.stringify(ink)})`);
+      await p.shot(`${tag}-02-typing`);
+      await p.close();
+    }
+    // A theme switch while typing: the field takes the new colours at once, as the board does.
+    const tag = 'page-1400-wb-editor-theme-while-typing';
+    console.log(tag);
+    const p = await open('page', 1400, 900, 'dark', tag);
+    await openBoard(p, 'sprint-retro');
+    await p.guest(`${ED}.tools.edit("tx_title"); return true`);
+    await checkSoon(() => p.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: the title opens for typing`);
+    const inkOf = () => p.guest('return getComputedStyle(doc.querySelector(".dc-wb-editor")).color');
+    const darkInk = await inkOf();
+    await p.host('window.__host.setTheme("light")');
+    await checkSoon(async () => (await inkOf()) !== darkInk, `${tag}: the words being typed change colour with the theme (${darkInk})`);
+    await p.shot(`${tag}-01-light`);
+    await p.close();
+  }
+
   // ------------------------------------------------------------ cap
   // A board at its 3,000 items: every add says the limit and changes nothing (a tool, Ctrl+D, a paste, a topic).
   if (part('cap')) {

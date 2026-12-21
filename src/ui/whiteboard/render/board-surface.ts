@@ -49,6 +49,7 @@ import { createBoardScene, groupScene } from './board-scene.ts';
 import { ensureFaces } from './board-fonts.ts';
 import { drawItem } from './canvas-backend.ts';
 import { readChromeTheme, sameTheme, type ChromeTheme } from './chrome-theme.ts';
+import { forcedLook, systemColours } from './forced-look.ts';
 import { drawGrid, GRID_STEP } from './grid.ts';
 import { drawOverlay } from './overlay.ts';
 import type { ItemScene, SceneContext, SceneLook } from './scene-port.ts';
@@ -126,7 +127,9 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
   let anim: { from: Camera; to: Camera; start: number } | null = null;
   let theme: ChromeTheme = readChromeTheme(doc.documentElement, win);
-  let look: SceneLook = lookFor(theme.mode);
+  /** The content's look: the theme's palette, or the system's colours under forced colours (high contrast). */
+  const lookOf = (next: ChromeTheme): SceneLook => (next.forced ? forcedLook(lookFor(next.mode), systemColours(doc)) : lookFor(next.mode));
+  let look: SceneLook = lookOf(theme);
   let editing: string | null = null;
   let tool: BoardTool | 'select' | 'hand' = 'select';
   let hoverId: string | null = null;
@@ -990,10 +993,10 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   const onTheme = (): void => {
     const next = readChromeTheme(doc.documentElement, win);
     if (sameTheme(next, theme)) return;
-    const modeChanged = next.mode !== theme.mode;
+    const modeChanged = next.mode !== theme.mode || next.forced !== theme.forced;
     theme = next;
     if (modeChanged) {
-      look = lookFor(theme.mode);
+      look = lookOf(theme);
       if (page) rebuild(page, true);
       options.onSchemeChange?.(theme.mode);
     }

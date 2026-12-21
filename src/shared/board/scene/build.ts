@@ -139,6 +139,11 @@ export type SceneLook = {
   placeholder: { fill: Paint; ink: Paint };
   /** Shadows under stickies (the canvas draws them; the SVG backend leaves them out). */
   shadows: boolean;
+  /**
+   * An outline round every sticky and filled shape. Set in forced colours (high contrast), where fills are flattened
+   * to the board's colour and an item would otherwise lose its edges. Absent: no outline is added.
+   */
+  edge?: Paint;
 };
 
 // ---- per-item building ----
@@ -687,7 +692,7 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
       const fill = look.paint(str(item.color), 'sticky');
       const text = itemTextBox(item, frame, ctx);
       box = { ...frame, h: text?.height ?? frame.h };
-      prims.push({ kind: 'rect', ...box, radius: look.radius.sticky, fill, ...(look.shadows ? { shadow: true } : {}) });
+      prims.push({ kind: 'rect', ...box, radius: look.radius.sticky, fill, ...(look.shadows ? { shadow: true } : {}), ...(look.edge !== undefined ? { stroke: { paint: look.edge, width: look.lineWidth(1) } } : {}) });
       addText(text, look.inkOn(fill));
       break;
     }
@@ -705,7 +710,7 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
       const width = look.lineWidth(num(line?.weight));
       const dash = look.dash(str(line?.style), width);
       const linePaint = look.paint(str(line?.color) ?? str(item.color), 'line');
-      const stroke: Stroke | undefined = mode !== 'fill' || line !== null ? (dash === undefined ? { paint: linePaint, width } : { paint: linePaint, width, dash }) : undefined;
+      const stroke: Stroke | undefined = mode !== 'fill' || line !== null ? (dash === undefined ? { paint: linePaint, width } : { paint: linePaint, width, dash }) : look.edge !== undefined ? { paint: look.edge, width: look.lineWidth(1) } : undefined;
       const fill = mode === 'fill' ? blockFill : mode === 'outline' ? look.background : undefined;
       prims.push({ kind: 'path', commands: shapePath(kind, frame), ...(fill !== undefined ? { fill } : {}), ...(stroke !== undefined ? { stroke } : {}) });
       addText(itemTextBox(item, frame, ctx), fill !== undefined && mode === 'fill' ? look.inkOn(fill) : look.paint(undefined, 'text'));

@@ -229,7 +229,8 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
   const refreshBox = (s: Session): boolean => {
     const next = boxFor(s);
     if (next === null) return false;
-    const changed = next.size !== s.edit.size || next.box.h !== s.edit.box.h || next.box.w !== s.edit.box.w;
+    // A theme switch (or forced colours) changes the ink and a sticky's fill: the field repaints with the board.
+    const changed = next.size !== s.edit.size || next.box.h !== s.edit.box.h || next.box.w !== s.edit.box.w || next.ink !== s.edit.ink || next.backing?.fill !== s.edit.backing?.fill;
     s.edit = next;
     if (changed) applyFont(s);
     return true;

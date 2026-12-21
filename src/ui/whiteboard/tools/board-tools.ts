@@ -21,6 +21,7 @@ import { darkLook, lightLook } from '../../../shared/board/scene/look.ts';
 import type { ConnectorChoice, ShapeChoice, ToolId } from '../chrome/port.ts';
 import type { BoardTool, BoardView } from '../render/board-view-types.ts';
 import { readChromeTheme, type ChromeTheme } from '../render/chrome-theme.ts';
+import { forcedLook, systemColours } from '../render/forced-look.ts';
 import { GRID_STEP } from '../render/grid.ts';
 import { onBoard } from '../input/pointer-input.ts';
 import { createTextEditor, type CloseReason, type KeptWords, type TextEditor, type TextEditorDeps } from '../text-editor/text-editor.ts';
@@ -123,7 +124,15 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     if (theme === null || now - theme.at > 500) theme = { at: now, value: readChromeTheme(doc.documentElement, win) };
     return theme.value;
   };
-  const sceneLook = (): SceneLook => deps.look?.() ?? (themeNow().mode === 'dark' ? darkLook : lightLook);
+  // The look the view draws with: under forced colours the system's colours (made once per theme read).
+  let forced: { theme: ChromeTheme; look: SceneLook } | null = null;
+  const sceneLook = (): SceneLook => {
+    if (deps.look) return deps.look();
+    const now = themeNow();
+    if (!now.forced) return now.mode === 'dark' ? darkLook : lightLook;
+    if (forced?.theme !== now) forced = { theme: now, look: forcedLook(now.mode === 'dark' ? darkLook : lightLook, systemColours(doc)) };
+    return forced.look;
+  };
 
   const editor = createTextEditor({
     view,

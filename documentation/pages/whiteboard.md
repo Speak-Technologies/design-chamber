@@ -152,6 +152,9 @@ is shown instead; its comment threads can be read and sent but not changed.
   a section followed by its members) through a hidden mirror of at most 200 nodes: each item has a name such as
   "Sticky, yellow: Pricing tiers" or "Connector from Pricing tiers to Plans".
 - Every button has a name; the selected tool, colour and align are shown by shape as well as colour.
+- High contrast (forced colours) draws the board in the system's colours whatever the theme: items in the board's
+  colour with an outline, words, lines and connectors in the text colour, the selection and focus in the highlight
+  colour. A field being typed in keeps those colours, and a theme switch while typing repaints it at once.
 
 ## Tools and typing
 
