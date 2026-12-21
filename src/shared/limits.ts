@@ -453,6 +453,17 @@ export const SYSTEM_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const SYSTEM_DOCUMENT_MAX_BYTES = 32 * 1024 * 1024;
 /** A system's video file (Phase 4 PR 5, asset groups). */
 export const SYSTEM_VIDEO_MAX_BYTES = 32 * 1024 * 1024;
+/** Named asset groups in a system's `system.json` `assetGroups` (Phase 4 S1, §G). */
+export const SYSTEM_ASSET_GROUPS_MAX = 24;
+/** Characters of an asset group's name (S1: 1 to 40, unique ignoring case). */
+export const SYSTEM_ASSET_GROUP_NAME_MAX = 40;
+/**
+ * Video bytes the specimen board plays (S1): videos are inlined into the board document (`RENDER_DOC_MAX_BYTES`), so
+ * past this total a video shows a sentence instead of playing. One video at its 32 MB cap always fits.
+ */
+export const SYSTEM_BOARD_VIDEO_BYTES_MAX = 32 * 1024 * 1024;
+/** Disk-staged `media` uploads (system video, PDF and pictures, S1) open at once. */
+export const MEDIA_STAGED_OPEN_MAX = 2;
 /** Quiet period before a non-user system change bumps the revision (= VERSION_QUIET_MS). */
 export const SYSTEM_QUIET_MS = 8000;
 /** Whole-file undo text cap for a token edit; over it the edit stands with undoable: false. */

@@ -16,6 +16,7 @@ import type {
   AgentGuideStatus,
   AgentSkillStatus,
   AnchorState,
+  AssetTile,
   CandidateMark,
   BrowserSource,
   CheckFinding,
@@ -281,9 +282,10 @@ export type MarkSentResponse = { comments: Comment[] };
 /** `total` = length (UTF-16 code units) of the whole text, ≤ `UPLOAD_TOTAL_MAX`. TTL `UPLOAD_TTL_MS`, ≤ `UPLOADS_OPEN_MAX` open. `encoding: "base64"` carries binary (Phase 2.5 §5.6): total ≤ `BINARY_UPLOAD_TOTAL_MAX`, ≤ `BINARY_UPLOADS_OPEN_MAX` open. */
 /**
  * `purpose` (Phase 4 Data AD-D22, T0-D): `data-file` is a data source file staged on disk and capped at
- * `DATA_UPLOAD_FILE_MAX`; absent is the in-memory upload. Refused until WP-D1d builds the disk staging.
+ * `DATA_UPLOAD_FILE_MAX`; `media` (Phase 4 S1, T0-5) is a design system's picture, video or PDF staged on disk and capped at
+ * `SYSTEM_VIDEO_MAX_BYTES`; absent is the in-memory upload.
  */
-export type CreateUploadBody = { total: number; encoding?: 'text' | 'base64'; purpose?: 'data-file' };
+export type CreateUploadBody = { total: number; encoding?: 'text' | 'base64'; purpose?: 'data-file' | 'media' };
 export type CreateUploadResponse = { uploadId: string };
 /** Chunk `:index` (0-based, in order); `data` ≤ `UPLOAD_CHUNK_MAX_CHARS` after `JSON.stringify`. */
 export type PutUploadChunkBody = { data: string };
@@ -690,8 +692,20 @@ export type SystemEditRequest =
       tokens?: TokenEdit[];
       meta?: MetaChange[];
       texts?: { file: SystemTextFile; text: string }[];
+      /**
+       * Phase 4 S1: the asset groups as the user left them, in order, replacing `system.json` `assetGroups` whole (needs
+       * `stamps.systemJson`). Every group the user kept, the virtual Logos group with it; never the virtual Other group.
+       */
+      assetGroups?: AssetGroupInput[];
     }
   | { op: 'resync'; scanId: string; stamp: string; changes: string[]; add: string[]; remove: string[]; useCode: string[]; assets: string[] };
+
+/**
+ * One asset group as the user saves it (Phase 4 S1). `id` is kept for an existing group and made with `newAssetGroupId`
+ * (src/shared/asset-groups.ts) for a new one; `items` are system-relative files under `assets/logos/` or
+ * `assets/media/`, each in one group only.
+ */
+export type AssetGroupInput = { id: string; name: string; tile: AssetTile; items: string[] };
 
 /** The stamps a system edit left, for the next action without a refetch. */
 export type SystemEditStamps = { tokens?: string; systemJson?: string; texts?: Record<string, string> };
@@ -765,10 +779,17 @@ export type PatchSystemResponse = { system: SystemSummary; readyNote?: { unrevie
 /** `repoUntouched: true` on a repo-backed system: only `_systems/<id>` was trashed (§3.5). */
 export type DeleteSystemResponse = { trashedTo: string; clearedSettings: { default: boolean; pins: number }; repoUntouched?: true };
 
-export type AddSystemAssetBody = { uploadId: string; name: string; kind: 'font' | 'logo' | 'source' };
-export type AddSystemAssetResponse = { asset: { file: string; kind: 'font' | 'logo' | 'source'; bytes: number }; refused: null };
+/**
+ * `media` (Phase 4 S1): a picture, video or PDF for the asset groups, landing in `assets/media/`, sent through an upload
+ * made with `purpose: 'media'` (or, for a picture up to 21 MB, an in-memory base64 upload). `group` files the added
+ * picture, video or PDF (or logo) in that asset group at its end; absent puts a media file in Other and a logo where it
+ * always went.
+ */
+export type AddSystemAssetBody = { uploadId: string; name: string; kind: 'font' | 'logo' | 'source' | 'media'; group?: string };
+/** `group`: the group the file was filed in, null when none (Phase 4 S1). */
+export type AddSystemAssetResponse = { asset: { file: string; kind: 'font' | 'logo' | 'source' | 'media'; bytes: number; group?: string | null }; refused: null };
 export type AssetsFromFolderBody = { directory: string };
-export type AssetsFromFolderResponse = { added: { file: string; kind: 'font' | 'logo' | 'source' }[]; refused: { name: string; reason: string }[] };
+export type AssetsFromFolderResponse = { added: { file: string; kind: 'font' | 'logo' | 'source' | 'media' }[]; refused: { name: string; reason: string }[] };
 
 /** The board render: a version (default live) and a colour scheme (default light). */
 /** `proposal`: the preview board of the proposal waiting now (§5.14 step 4); not with `version`. */

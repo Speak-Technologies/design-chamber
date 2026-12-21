@@ -1329,7 +1329,39 @@ export type SystemDetail = {
    */
   viewports: Viewport[];
   // ---- end system-builder-depth Phase 2 ----
+  // ---- Phase 4 S1, S5 (documentation/specs/phase-4-library-and-canvas-technical.md §L); optional so an older fake
+  // or a cached detail still reads; the service always sets both ----
+  /**
+   * The asset groups in order: `system.json` `assetGroups` as read, or, when the key is absent, a virtual "Logos" group
+   * holding the logos (nothing is written until the user changes a group). Files under `assets/logos/` and
+   * `assets/media/` that no group lists come last in a virtual "Other" group. Empty when there is nothing to show.
+   */
+  assetGroups?: SystemAssetGroup[];
+  /** The cover (S5): drawn from system data only, never from agent markup. */
+  cover?: SystemCover;
 };
+
+/** An asset group's tile size on the board and the living page (S1): small, medium, large. */
+export type AssetTile = 's' | 'm' | 'l';
+
+/**
+ * One asset group. `virtual` groups are not in `system.json`: `logos` (no `assetGroups` key yet) and `_other` (files
+ * no group lists). Saving the groups writes every group the user kept, the virtual Logos group with it.
+ */
+export type SystemAssetGroup = { id: string; name: string; tile: AssetTile; virtual: boolean; items: SystemAssetItem[] };
+
+/**
+ * One file in a group, relative to the system folder (`assets/logos/…` or `assets/media/…`). `pages` is a PDF's page
+ * count when it could be counted, else null (also for every other kind).
+ */
+export type SystemAssetItem = { file: string; kind: 'picture' | 'video' | 'pdf'; bytes: number; pages: number | null };
+
+/**
+ * The cover (S5): the system's name, one line of description (null when there is none), up to six plate colours (a
+ * colour token's name and its light value, already checked as a colour), the first picture of the Logos group (or the
+ * first logo), and when the system last changed.
+ */
+export type SystemCover = { name: string; description: string | null; plates: { name: string; value: string }[]; logo: string | null; updated: IsoDate };
 
 // ---- system-builder-depth Phase 2, Wave 0 (§13 T11, T12a) ----
 

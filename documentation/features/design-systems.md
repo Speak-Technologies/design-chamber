@@ -237,6 +237,33 @@ A `/design-system` chat asks its questions in place, as one chat block with thre
 
 Code: `src/ui/blocks/system-ask*.ts`, `src/ui/model/system-ask-model.ts` (pure) and `parseSystemAskArgs` in `src/ui/model/block-args.ts`. Visual check: `test/ui/visual/scenarios/system-ask.mjs`.
 
+## Asset groups and the cover (Phase 4)
+A system's logos, pictures, videos and PDFs show in **asset groups** under Brand & marketing. Backend only for now: the
+panel that renames, reorders and fills groups is the UI lane's next step ([UI contract](../specs/phase-4-s-e-ui-contract.md)).
+- **Where they come from.** `system.json` `assetGroups`: up to 24 groups, each with an id, a name (1 to 40 characters,
+  unique ignoring case), a tile size (`s`, `m` or `l`) and its files in order. A file is a picture in `assets/logos/`,
+  or a picture, MP4, WebM or PDF in `assets/media/`, in one group only.
+- **Before anyone groups anything** the logos show as a **Logos** group that is not written anywhere, and files no group
+  lists show in **Other**, last. Reading a system never rewrites it: the Logos group is written the first time the user
+  changes a group or files a logo in it.
+- **The user's change wins.** A save replaces `assetGroups` whole, stamp-checked like any other system edit, with a
+  version first and Undo; the agent is told in the hand-edit list ("the asset groups (renamed "Logos" to "Brand
+  marks"; added "Shots")"). A key the agent put on a group the user kept stays. Deleting a group moves its files to
+  Other; no save removes a file.
+- **What the agent wrote wrong is read as far as it can be.** A bad group, a missing file or a file in two groups is
+  left out and named in the system's problems; the file shows in Other.
+- **Board.** Each group is a grid of small, medium or large tiles. A video plays muted and looping, paused under
+  reduced motion, up to 32 MB of video per board (it is carried inside the board document); past that the card says so.
+  A PDF is a card with its page count. A system that only has logos keeps the board it had before groups existed.
+- **Living page.** The same groups. A video is shown as its first frame (a picture, never a video element: the page's
+  allowlist has none); when no still can be made the card says so. Media pictures are embedded like logos, within the
+  page budget.
+- **The cover** (header of the living page, and `detail.cover` for the library): the name, the description given at
+  creation or the overview's first line, up to six brand colours as plates (plain colour values only), the first
+  picture of the Logos group, and when the system last changed.
+- **Review.** Written groups and media files are part of the Brand fingerprint, so changing them asks for review of
+  Brand; a system with neither keeps the fingerprint it had before.
+
 ## Not in this version
 **Pin to project…** in the row menu (the pin is set in Settings, per project) and building a repo-backed system from the list. **Continue in chat** is in the row menu.
 

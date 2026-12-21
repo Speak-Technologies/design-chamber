@@ -11,9 +11,10 @@ import { SYSTEM_JSON_MAX_BYTES, SYSTEM_NOTE_MAX, SYSTEM_OVERVIEW_MAX, SYSTEM_SCR
 import { buildSystemDetail, type SystemDetailSource } from '../../shared/system-json.ts';
 import type { SystemComponent, SystemDetail, SystemEntryText, SystemState } from '../../shared/types.ts';
 import { BundleMissingEntry, BundleTooLarge, bundleDocument, createLiveFileSource, type FileSource, type SourceFile } from '../bundle.ts';
+import { pdfPagesOf } from './asset-groups.ts';
 import { checkAsset } from './assets.ts';
 import { BOARD_ENTRY_FILE, buildBoardHtml } from './board-html.ts';
-import { exampleFileOf, exampleKeyOf, ICON_DRAWN_MAX_BYTES, paintsOnlyCurrentColor, type ExampleKind } from './specimen-html.ts';
+import { boardVideosOf, exampleFileOf, exampleKeyOf, ICON_DRAWN_MAX_BYTES, paintsOnlyCurrentColor, showsAssetGroups, type ExampleKind } from './specimen-html.ts';
 import { listFiles, proposalDirOf, readProposalFile, readProposalsRecord, sha256Of } from './proposal-record.ts';
 import type { SystemStore } from './store.ts';
 
@@ -76,7 +77,14 @@ export const detailSourceFromTree = async (
     const read = await source.read(file.rel).catch(() => null);
     if (read !== null && read.bytes.toString('utf8').length > SYSTEM_SCREEN_MAX) tooLarge.push(file.rel);
   }
-  return { id: input.id, dir: input.dir, state: input.state, systemJson, tokensCss, texts, files, build: null, tooLarge };
+  // Phase 4 S1: PDF page counts for the asset groups (a version's PDF is read once per content).
+  // A live folder can say a file's size and time, so an unchanged PDF is not read again; a version is read once per board.
+  const keyOf = async (rel: string): Promise<string | undefined> => {
+    const info = (await source.stat?.(rel).catch(() => null)) ?? null;
+    return info === null ? undefined : `stat\u0000${source.root}\u0000${rel}\u0000${info.size}\u0000${info.mtimeMs}`;
+  };
+  const pdfPages = await pdfPagesOf(files, keyOf, async (rel) => (await source.read(rel))?.bytes ?? null);
+  return { id: input.id, dir: input.dir, state: input.state, systemJson, tokensCss, texts, files, build: null, tooLarge, pdfPages };
 };
 
 const bundleOrThrow = async (source: FileSource, rel: string, mode: 'render' | 'export') => {
@@ -113,6 +121,15 @@ export const bundleExamples = async (
   return { components, patterns, brand, examples };
 };
 
+/** The media files the board draws: pictures, and the videos within its video budget. */
+const mediaToCheck = (detail: SystemDetail): { file: string; kind: 'media' }[] => {
+  const videos = boardVideosOf(detail);
+  return (detail.assetGroups ?? [])
+    .flatMap((group) => group.items)
+    .filter((item) => item.file.startsWith('assets/media/') && (item.kind === 'picture' || videos.has(item.file)))
+    .map((item) => ({ file: item.file, kind: 'media' as const }));
+};
+
 /**
  * The board document for one detail and file source: each live example bundled on its own (relative to
  * its folder, export mode, so its remote refs are reported per entry): components', and since
@@ -135,6 +152,8 @@ export const assembleBoardHtml = async (
     ...detail.fonts.map((font) => ({ file: font.file, kind: 'font' as const })),
     ...detail.logos.map((logo) => ({ file: logo.file, kind: 'logo' as const })),
     ...detail.icons.map((icon) => ({ file: icon.file, kind: 'icon' as const })),
+    // Phase 4 S1: pictures in assets/media/ and the videos the board plays are checked by content too (PDFs are never drawn).
+    ...(showsAssetGroups(detail) ? mediaToCheck(detail) : []),
   ];
   for (const { file, kind } of assets) {
     const bytes = await source.read(file).catch(() => null);

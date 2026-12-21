@@ -146,7 +146,7 @@ test('bodies are validated with sentences', async (t) => {
     ['assets', { uploadId: '../x', name: 'a.svg', kind: 'logo' }, 'That is not an upload id.'],
     ['assets', { uploadId: 'u_abcdefghij', name: '', kind: 'logo' }, 'A file name is 1 to 255 characters.'],
     ['assets', { uploadId: 'u_abcdefghij', name: 'a\u0000.svg', kind: 'logo' }, 'A file name is 1 to 255 characters.'],
-    ['assets', { uploadId: 'u_abcdefghij', name: 'a.svg', kind: 'picture' }, 'A brand file is a font, a logo or a source.'],
+    ['assets', { uploadId: 'u_abcdefghij', name: 'a.svg', kind: 'picture' }, 'A brand file is a font, a logo, a source or a file for an asset group.'],
     ['assets/from-folder', {}, 'Name the folder to add brand files from.'],
     ['assets/from-folder', { directory: 5 }, 'Name the folder to add brand files from.'],
   ];

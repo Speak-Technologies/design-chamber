@@ -42,8 +42,8 @@ import { ensureChamberFolder, resolveInside, writeFileAtomic } from '../paths.ts
 import { pngSize, removeStaleWorkDirs, thumbWorkParent } from '../thumbnails.ts';
 import { checkAsset } from './assets.ts';
 import { overlaySource } from './board-assemble.ts';
-import { screenShotKey, type ExampleReason } from './living-html.ts';
-import { exampleFileOf, exampleKeyOf, type ExampleKind } from './specimen-html.ts';
+import { assetStillKey, screenShotKey, type ExampleReason } from './living-html.ts';
+import { boardVideosOf, exampleFileOf, exampleKeyOf, showsAssetGroups, type ExampleKind } from './specimen-html.ts';
 import { guardSystemWrite } from './store.ts';
 
 export type { ExampleReason };
@@ -538,6 +538,36 @@ const screenShots = async (detail: SystemDetail, source: FileSource): Promise<{ 
 
 // ---- the entry point ----
 
+/** A video's still (Phase 4 S1) is its first frame at this size, on black. */
+export const VIDEO_STILL_SIZE = Object.freeze({ width: 640, height: 360 });
+
+/**
+ * The stills of the videos the board plays (S1), drawn like a screen: the video is inlined as a data: URL in a fixed
+ * document of ours (muted, never played; scripts are off), so the picture is its first frame. A video that fails its
+ * content check gets no still. Keyed by the video's bytes, so a still is drawn once per video.
+ */
+export const planVideoStills = async (detail: SystemDetail, source: FileSource): Promise<PlannedShot[]> => {
+  if (!showsAssetGroups(detail)) return [];
+  const out: PlannedShot[] = [];
+  for (const file of boardVideosOf(detail)) {
+    const read = await source.read(file).catch(() => null);
+    if (read === null || !checkAsset(path.posix.basename(file), 'media', read.bytes).ok) continue;
+    const size = { ...VIDEO_STILL_SIZE };
+    const html =
+      '<!doctype html><html><head><style>html, body { margin: 0; background: #000; } video { display: block; width: 640px; height: 360px; object-fit: contain; }</style></head>' +
+      `<body><video src="${dataUrlOf(file, read.bytes)}" muted preload="auto"></video></body></html>`;
+    const sha = createHash('sha256').update(read.bytes).digest('hex');
+    out.push({
+      component: assetStillKey(file),
+      scheme: 'light',
+      key: exampleCacheKey({ exampleHtml: `video:${sha}`, tokensCss: '', fontsCss: '', scheme: 'light', size }),
+      html: exampleShellHtml(html, { tokensCss: '', fontsCss: '' }, 'light'),
+      size,
+    });
+  }
+  return out;
+};
+
 const configured = new WeakMap<ServiceContext, ExampleDeps>();
 
 /** Test seam: the browser and clocks this context's example pictures use. */
@@ -597,8 +627,8 @@ export const renderExamplePngs = async (
   const tokens = await options.source.read('tokens.css').catch(() => null);
   const shell = { tokensCss: tokens?.bytes.toString('utf8') ?? '', fontsCss: await shellFontsCss(detail, options.source) };
   const screens = await screenShots(detail, options.source);
-  // Screens come after the examples, so a batch that runs out of time loses screens first.
-  const plan = [...planExampleShots(examples, shell, options.schemes), ...screens.shots];
+  // Screens come after the examples, so a batch that runs out of time loses screens first; video stills (S1) last.
+  const plan = [...planExampleShots(examples, shell, options.schemes), ...screens.shots, ...(await planVideoStills(detail, options.source))];
 
   const dir = plan.length > 0 ? await cacheDirOf(ctx, options.id, options.systemDir) : null;
   const pictures = new Map<string, Buffer>();

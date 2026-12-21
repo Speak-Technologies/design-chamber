@@ -50,6 +50,7 @@ import {
 } from '../../shared/limits.ts';
 import { buildSystemDetail, parseSystemJson, RESYNC_STAMP_PATTERN, resyncStampOf, safeAssetName, sectionFingerprints, SYSTEM_SECTIONS, SYSTEM_TOKEN_RULES, type SystemTokenRules } from '../../shared/system-json.ts';
 import { planTokenEdit, verifyTokenEdit, NOT_EXACT_SENTENCE } from '../../shared/token-edit.ts';
+import { checkAssetGroups, describeAssetGroupChanges, listedLogosOf, parseAssetGroupsInput, readAssetGroups, withAssetGroups } from '../../shared/asset-groups.ts';
 import type { JsonObject, JsonValue, SystemSection, SystemState, TokenSection } from '../../shared/types.ts';
 import type { ChangeHub, Logger, SelfWrites, ServiceContext, SettingsStore } from '../context.ts';
 import { codeOf, createStepExecutor, executeSteps, ROLLED_BACK_MESSAGE, sha256, type ExecPlace, type ExecRun, type MoveAlternatives } from '../edits/execute.ts';
@@ -65,6 +66,7 @@ import { toSummary, type VersionsService, type WrittenFile } from '../versions.t
 import { systemSelfWritesKey } from '../watch.ts';
 import { checkAsset, ensureFolder, FOLDER_OF_KIND, guessFontFace, guessLogoVariant } from './assets.ts';
 import { applyMetaChange, describeMeta, isMetaPath } from './edit-meta.ts';
+import { listAssetFiles } from './asset-groups.ts';
 import {
   appendSystemEdit,
   applySystemUndone,
@@ -163,7 +165,9 @@ export const parseSystemEditRequest = (body: unknown): SaveRequest => {
     if (!isObj(one) || !isTextFileName(one.file) || typeof one.text !== 'string' || one.text.length > SYSTEM_NOTE_MAX * 2) return bad();
     return { file: one.file, text: one.text };
   });
-  if ((tokens?.length ?? 0) + (meta?.length ?? 0) + (texts?.length ?? 0) === 0) return bad();
+  // Phase 4 S1: the asset groups as the user left them (an empty list is a real change: every group removed).
+  const assetGroups = body.assetGroups === undefined ? undefined : (parseAssetGroupsInput(body.assetGroups) ?? bad());
+  if ((tokens?.length ?? 0) + (meta?.length ?? 0) + (texts?.length ?? 0) === 0 && assetGroups === undefined) return bad();
   if (texts !== undefined && new Set(texts.map((one) => one.file)).size !== texts.length) return bad();
 
   const raw = body.stamps;
@@ -172,7 +176,7 @@ export const parseSystemEditRequest = (body: unknown): SaveRequest => {
     if (!('tokens' in raw)) return bad();
     stamps.tokens = stampOf(raw.tokens);
   }
-  if (meta !== undefined && meta.length > 0) {
+  if ((meta !== undefined && meta.length > 0) || assetGroups !== undefined) {
     if (!('systemJson' in raw)) return bad();
     stamps.systemJson = stampOf(raw.systemJson);
   }
@@ -192,6 +196,7 @@ export const parseSystemEditRequest = (body: unknown): SaveRequest => {
     ...(tokens !== undefined && tokens.length > 0 ? { tokens } : {}),
     ...(meta !== undefined && meta.length > 0 ? { meta } : {}),
     ...(texts !== undefined && texts.length > 0 ? { texts } : {}),
+    ...(assetGroups !== undefined ? { assetGroups } : {}),
   };
 };
 
@@ -464,8 +469,8 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
     const bodies: HandEditBody[] = [];
 
     // Every stamp first (E4): nothing is planned against a file that moved on.
-    const json = request.meta !== undefined || request.texts?.some((one) => one.file !== 'OVERVIEW.md') === true;
-    const jsonStamped = request.meta !== undefined;
+    const json = request.meta !== undefined || request.assetGroups !== undefined || request.texts?.some((one) => one.file !== 'OVERVIEW.md') === true;
+    const jsonStamped = request.meta !== undefined || request.assetGroups !== undefined;
     const tokensFile = request.tokens === undefined ? null : await readStamped(dir, 'tokens.css', TOKENS_CSS_MAX_BYTES, request.stamps.tokens, stale);
     const systemJsonFile = jsonStamped
       ? await readStamped(dir, 'system.json', SYSTEM_JSON_MAX_BYTES, request.stamps.systemJson, stale)
@@ -481,17 +486,28 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
     // system.json: the metadata, applied to a fresh copy of the parsed object (unknown keys kept).
     let raw: JsonObject | null = null;
     if (systemJsonFile !== null) raw = parseSystemJson(systemJsonFile.text).raw;
-    if (request.meta !== undefined) {
+    if (request.meta !== undefined || request.assetGroups !== undefined) {
       if (systemJsonFile === null || raw === null) throw new ApiError('invalid', SYSTEM_JSON_UNREADABLE_MESSAGE);
       const next = structuredClone(raw);
-      for (const change of request.meta) {
+      for (const change of request.meta ?? []) {
         const refused = applyMetaChange(next, change, stale);
         if (refused !== null) throw new ApiError(refused.code, refused.sentence);
+      }
+      // Phase 4 S1: the groups replace `assetGroups` whole, judged against the files as they are now.
+      let groupsWhat: string | null = null;
+      if (request.assetGroups !== undefined) {
+        const files = await listAssetFiles(dir);
+        const refused = checkAssetGroups(request.assetGroups, new Set(files.keys()));
+        if (refused !== null) throw new ApiError(refused.code, refused.sentence);
+        const before = readAssetGroups({ raw: next, files, logos: listedLogosOf(next) }).groups;
+        withAssetGroups(next, request.assetGroups);
+        groupsWhat = describeAssetGroupChanges(before, request.assetGroups);
       }
       const text = `${JSON.stringify(next, null, 2)}\n`;
       if (text !== systemJsonFile.text) {
         steps.push(textStep('system.json', systemJsonFile, text));
-        for (const change of request.meta) bodies.push({ kind: 'system-meta', what: describeMeta(change.at) });
+        for (const change of request.meta ?? []) bodies.push({ kind: 'system-meta', what: describeMeta(change.at) });
+        if (groupsWhat !== null) bodies.push({ kind: 'system-meta', what: groupsWhat });
       }
       raw = next;
     }
@@ -568,6 +584,7 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
       request.tokens !== undefined &&
       request.tokens.every((edit) => edit.kind === 'remove') &&
       request.texts === undefined &&
+      request.assetGroups === undefined &&
       (request.meta ?? []).every((change) => change.at.length === 2 || change.at[2] === undefined);
     const removedNames = [...new Set((request.tokens ?? []).map((edit) => edit.name))];
     const label = removedOnly

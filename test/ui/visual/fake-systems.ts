@@ -4,6 +4,7 @@
 // this answers the same shapes with the same sentences for the screens.
 
 import type {
+  AddSystemAssetBody,
   AddSystemAssetResponse,
   AssetsFromFolderResponse,
   CodeResyncReview,
@@ -47,6 +48,7 @@ import { CHIP_PROVIDER_ID, type ChangeEvent, type RepoResyncReview, type SystemC
 import { SYSTEM_NAME_MAX, SYSTEMS_MAX } from '../../../src/shared/limits.ts';
 import { sameDirectory } from '../../../src/shared/path-compare.ts';
 import { resyncStampOf } from '../../../src/shared/system-json.ts';
+import { checkAssetGroups, OTHER_GROUP_ID } from '../../../src/shared/asset-groups.ts';
 import { ServiceError } from './service-error.ts';
 
 const MINUTE = 60_000;
@@ -574,7 +576,7 @@ export type FakeSystems = {
     'POST /systems/register': (req: { body: RegisterSystemBody }) => CreateSystemResponse;
     'POST /uploads': (req: { body: { total: number; encoding?: 'text' | 'base64' } }) => CreateUploadResponse;
     'PUT /uploads/:id/:index': (req: Req & { body: { data: string } }) => PutUploadChunkResponse;
-    'POST /systems/:id/assets': (req: Req & { body: { uploadId: string; name: string; kind: 'font' | 'logo' | 'source' } }) => AddSystemAssetResponse;
+    'POST /systems/:id/assets': (req: Req & { body: AddSystemAssetBody }) => AddSystemAssetResponse;
     'POST /systems/:id/assets/from-folder': (req: Req & { body: { directory: string } }) => AssetsFromFolderResponse;
     'POST /systems/:id/prompt': (req: Req & { body: { purpose: string; text?: string; entry?: string; section?: string; before?: string } }) => SystemPromptResponse;
     'POST /systems/chip': (req: { body: SystemChipBody }) => SystemChipResponse;
@@ -729,6 +731,11 @@ export const createFakeSystems = (deps: {
       if (row.id === 'harbor') detail.screens = sampleScreens();
       if (row.id === 'harbor') addMotionAndIcons(detail);
       if (row.id === 'harbor') for (const section of ['colours', 'typography'] as const) detail.review[section] = { state: 'looks-good', note: null };
+      // Phase 4 S1: with no assetGroups written the service shows the logos as a virtual Logos group.
+      if (detail.assetGroups === undefined) {
+        const items = detail.logos.map((logo) => ({ file: logo.file, kind: 'picture' as const, bytes: 2400, pages: null }));
+        detail.assetGroups = items.length === 0 ? [] : [{ id: 'logos', name: 'Logos', tile: 'm', virtual: true, items }];
+      }
       details.set(row.id, detail);
     }
     detail.name = row.name;
@@ -967,7 +974,24 @@ export const createFakeSystems = (deps: {
         log.assets.push({ name: body.name, kind: body.kind });
         row.sources = { ...row.sources, brand: row.sources.brand + 1 };
         deps.emit(null, 'system');
-        return { asset: { file: body.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-'), kind: body.kind, bytes: upload?.total ?? 0 }, refused: null };
+        const base = body.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-');
+        if (body.kind !== 'media') return { asset: { file: base, kind: body.kind, bytes: upload?.total ?? 0 }, refused: null };
+        // Phase 4 S1: a media file lands in assets/media/ and, with a group, at the end of it (the service's rules, faked).
+        const file = `assets/media/${base}`;
+        const detail = detailFor(row);
+        const groups = detail.assetGroups ?? [];
+        const target = body.group === undefined ? undefined : groups.find((one) => one.id === body.group && one.id !== OTHER_GROUP_ID);
+        if (body.group !== undefined && target === undefined) throw new ServiceError('stale', 'That group is no longer in this design system. Reload and try again.');
+        const ext = base.split('.').pop() ?? '';
+        const item = { file, kind: ext === 'pdf' ? ('pdf' as const) : ext === 'mp4' || ext === 'webm' ? ('video' as const) : ('picture' as const), bytes: upload?.total ?? 0, pages: ext === 'pdf' ? 3 : null };
+        if (target !== undefined) target.items.push(item);
+        else {
+          const other = groups.find((one) => one.id === OTHER_GROUP_ID);
+          if (other !== undefined) other.items.push(item);
+          else groups.push({ id: OTHER_GROUP_ID, name: 'Other', tile: 'm', virtual: true, items: [item] });
+        }
+        detail.assetGroups = groups;
+        return { asset: { file, kind: 'media', bytes: item.bytes, group: target === undefined ? null : target.id }, refused: null };
       },
       'POST /systems/:id/assets/from-folder': ({ params, body }) => {
         find(params.id);
@@ -1023,6 +1047,18 @@ export const createFakeSystems = (deps: {
           }
         }
         for (const entry of body.texts ?? []) if (entry.file === 'OVERVIEW.md' && detail.overview) detail.overview.text = entry.text;
+        if (body.assetGroups !== undefined) {
+          // Phase 4 S1: the shared rules judge the save; files no group keeps fall into Other.
+          const items = new Map((detail.assetGroups ?? []).flatMap((group) => group.items.map((item) => [item.file, item] as const)));
+          const refusal = checkAssetGroups(body.assetGroups, new Set(items.keys()));
+          if (refusal !== null) throw new ServiceError(refusal.code, refusal.sentence);
+          const kept = new Set(body.assetGroups.flatMap((group) => group.items));
+          const loose = [...items.values()].filter((item) => !kept.has(item.file));
+          detail.assetGroups = [
+            ...body.assetGroups.map((group) => ({ id: group.id, name: group.name.trim().replace(/\s+/g, ' '), tile: group.tile, virtual: false, items: group.items.flatMap((file) => items.get(file) ?? []) })),
+            ...(loose.length === 0 ? [] : [{ id: OTHER_GROUP_ID, name: 'Other', tile: 'm' as const, virtual: true, items: loose }]),
+          ];
+        }
         stampBump(detail);
         const list = versionsOf(row.id);
         const n = list.length + 1;
@@ -1032,7 +1068,7 @@ export const createFakeSystems = (deps: {
         const id = `e${editN}`;
         undos.set(id, JSON.stringify(before));
         deps.emit(null, 'system');
-        const count = (body.tokens?.length ?? 0) + (body.meta?.length ?? 0) + (body.texts?.length ?? 0);
+        const count = (body.tokens?.length ?? 0) + (body.meta?.length ?? 0) + (body.texts?.length ?? 0) + (body.assetGroups === undefined ? 0 : 1);
         return { edit: { id, label: count === 1 ? 'Changed 1 value' : `Changed ${count} values`, files: ['tokens.css'], undoable: true }, version, coalesced: false, stamps: { tokens: detail.stamps.tokens ?? undefined, systemJson: detail.stamps.systemJson ?? undefined } };
       },
       'POST /systems/:id/edits/:eid/undo': ({ params }) => {

@@ -17,7 +17,7 @@
 
 import { createHash } from 'node:crypto';
 import { constants as fsConstants, type Dirent } from 'node:fs';
-import { lstat, mkdir, open, readdir, rm, writeFile, type FileHandle } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, readFile, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { AddSystemAssetResponse, AssetsFromFolderResponse } from '../../shared/api.ts';
@@ -27,13 +27,16 @@ import {
   SYSTEM_FILES_MAX,
   SYSTEM_FONT_MAX_BYTES,
   SYSTEM_IMAGE_MAX_BYTES,
+  SYSTEM_VIDEO_MAX_BYTES,
 } from '../../shared/limits.ts';
+import { ASSET_GROUP_GONE, ASSET_MEDIA_FOLDER, LOGOS_GROUP_ID, listedLogosOf, withGroupItem } from '../../shared/asset-groups.ts';
 import { guessPictureRole, parseSystemJson, REFERENCES_FOLDER, safeAssetName } from '../../shared/system-json.ts';
 import type { JsonObject, JsonValue } from '../../shared/types.ts';
 import type { ServiceContext } from '../context.ts';
 import { ApiError } from '../http.ts';
 import { atomicTempPath, isAtomicTempName, moveNoReplace, replaceFileIfHashUnchanged, resolveInside, resolvePlainTarget, samePath } from '../paths.ts';
 import { systemSelfWritesKey } from '../watch.ts';
+import { ensureStagedUploads, STAGED_CHANGED, type StagedFile } from '../staged-uploads.ts';
 import { validateScanFolder } from './scan-folder.ts';
 import { ensureSystemStore, refuseReadOnly } from './store.ts';
 
@@ -41,10 +44,10 @@ import { ensureSystemStore, refuseReadOnly } from './store.ts';
  * `icon` is a file the agent writes and lists in `icons`; it is never uploaded. `reference` (Phase 4 A4) is a picture
  * kept for the agent: on the wire it is a picture sent as a `source`, and it lands in `sources/references/`.
  */
-export type AssetKind = 'font' | 'logo' | 'source' | 'icon' | 'reference';
-/** What a user can add as a brand file. */
+export type AssetKind = 'font' | 'logo' | 'source' | 'icon' | 'reference' | 'media';
+/** What a user can add as a brand file. `media` (Phase 4 S1) is a picture, video or PDF for the asset groups. */
 export type UploadKind = Exclude<AssetKind, 'icon'>;
-type AssetGroup = 'font' | 'image' | 'document';
+type AssetGroup = 'font' | 'image' | 'document' | 'video';
 
 export const FOLDER_OF_KIND: Readonly<Record<AssetKind, readonly string[]>> = {
   font: ['assets', 'fonts'],
@@ -52,20 +55,24 @@ export const FOLDER_OF_KIND: Readonly<Record<AssetKind, readonly string[]>> = {
   icon: ['assets', 'icons'],
   source: ['sources'],
   reference: REFERENCES_FOLDER.split('/'),
+  media: ASSET_MEDIA_FOLDER.split('/'),
 };
 
-const KIND_OF_GROUP: Readonly<Record<AssetGroup, UploadKind>> = { font: 'font', image: 'logo', document: 'source' };
+/** The kind a file of a type gets when the user gave none (a brand folder): a video can only be media. */
+const KIND_OF_GROUP: Readonly<Record<AssetGroup, UploadKind>> = { font: 'font', image: 'logo', document: 'source', video: 'media' };
 
 const MAX_BYTES_OF_GROUP: Readonly<Record<AssetGroup, number>> = {
   font: SYSTEM_FONT_MAX_BYTES,
   image: SYSTEM_IMAGE_MAX_BYTES,
   document: SYSTEM_DOCUMENT_MAX_BYTES,
+  video: SYSTEM_VIDEO_MAX_BYTES,
 };
 
 const TOO_LARGE_OF_GROUP: Readonly<Record<AssetGroup, string>> = {
   font: 'Fonts can be up to 5 MB.',
   image: 'Pictures can be up to 10 MB.',
   document: 'Documents can be up to 32 MB.',
+  video: 'Videos can be up to 32 MB.',
 };
 
 // ---- content checks ----
@@ -115,6 +122,29 @@ export const isSvgText = (bytes: Uint8Array): boolean => {
 
 type AssetType = { group: AssetGroup; label: string; matches: (bytes: Uint8Array) => boolean };
 
+/**
+ * An MP4 (Phase 4 S1): an `ftyp` box first, of a sane size, whose major brand is not QuickTime's (a .mov renamed to .mp4
+ * is refused). Only the head is looked at, so a disk-staged 32 MB file is never read whole for this.
+ */
+export const isMp4Head = (bytes: Uint8Array): boolean => {
+  if (!startsWith(bytes, ascii('ftyp'), 4) || bytes.length < 12) return false;
+  const size = u32be(bytes, 0);
+  if (size < 8 || size > 4096) return false;
+  const brand = String.fromCharCode(...bytes.subarray(8, 12));
+  return /^[\x20-\x7e]{4}$/.test(brand) && brand !== 'qt  ';
+};
+
+/** A WebM (Phase 4 S1): the EBML magic, and the DocType `webm` in the header (a Matroska `.mkv` renamed is refused). */
+export const isWebmHead = (bytes: Uint8Array): boolean => {
+  if (!startsWith(bytes, [0x1a, 0x45, 0xdf, 0xa3])) return false;
+  const head = bytes.subarray(0, Math.min(bytes.length, 64));
+  // DocType element (0x42 0x82), a one-byte size 0x84, then the four letters.
+  for (let at = 4; at + 7 <= head.length; at += 1) {
+    if (head[at] === 0x42 && head[at + 1] === 0x82 && head[at + 2] === 0x84) return startsWith(head, ascii('webm'), at + 3);
+  }
+  return false;
+};
+
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const JPEG = [0xff, 0xd8, 0xff];
 const jpeg: AssetType = { group: 'image', label: 'JPEG', matches: (bytes) => startsWith(bytes, JPEG) };
@@ -131,7 +161,10 @@ const TYPES: Readonly<Record<string, AssetType>> = {
   jpeg,
   webp: { group: 'image', label: 'WebP', matches: (bytes) => startsWith(bytes, ascii('RIFF')) && startsWith(bytes, ascii('WEBP'), 8) },
   svg: { group: 'image', label: 'SVG', matches: isSvgText },
+  gif: { group: 'image', label: 'GIF', matches: (bytes) => startsWith(bytes, ascii('GIF87a')) || startsWith(bytes, ascii('GIF89a')) },
   pdf: { group: 'document', label: 'PDF', matches: (bytes) => startsWith(bytes, ascii('%PDF-')) },
+  mp4: { group: 'video', label: 'MP4', matches: isMp4Head },
+  webm: { group: 'video', label: 'WebM', matches: isWebmHead },
   md: text('Markdown'),
   txt: text('text'),
 };
@@ -162,9 +195,16 @@ export const checkAssetMeta = (name: string, kind: AssetKind | null, size: numbe
   if (type === undefined) return { ok: false, reason: notAType(name) };
   const resolvedKind = kind ?? KIND_OF_GROUP[type.group];
   // A source may be any type a system takes (a brand guide, a picture of the brand); fonts and logos must be their own kind.
+  // Video and GIF come in only when asked for as media (a brand folder adds neither, as before groups existed).
+  if (kind !== 'media' && type.group === 'video') return { ok: false, reason: `${displayName(name)} is a video. Add it to an asset group.` };
+  if (kind !== 'media' && extensionOf(name) === 'gif') return { ok: false, reason: notAType(name) };
   if (resolvedKind === 'font' && type.group !== 'font') return { ok: false, reason: `${displayName(name)} isn't a font file.` };
   if (resolvedKind === 'logo' && type.group !== 'image') return { ok: false, reason: `${displayName(name)} isn't a logo picture. Use SVG, PNG, JPEG or WebP.` };
   if (resolvedKind === 'icon' && extensionOf(name) !== 'svg') return { ok: false, reason: `${displayName(name)} isn't an SVG icon.` };
+  // The asset groups take pictures, video and PDF (S1); a video is only ever media, never a font, logo or source.
+  if (resolvedKind === 'media' && type.group !== 'image' && type.group !== 'video' && extensionOf(name) !== 'pdf') {
+    return { ok: false, reason: `${displayName(name)} can't go in an asset group. Use a picture, an MP4 or WebM video, or a PDF.` };
+  }
   if (size > MAX_BYTES_OF_GROUP[type.group]) return { ok: false, reason: `${displayName(name)} is too large. ${TOO_LARGE_OF_GROUP[type.group]}` };
   return { ok: true, group: type.group, kind: resolvedKind };
 };
@@ -291,16 +331,20 @@ export const pictureRoleOf = (name: string, bytes: Uint8Array): 'logo' | 'refere
   return guessPictureRole({ svg: extensionOf(name) === 'svg', width: size?.width ?? null, height: size?.height ?? null });
 };
 
-/** The system.json list and entry for one added file (§2.3 shapes). A reference is a `logos` entry with its role. */
-const entryOf = (rel: string, kind: UploadKind): { key: 'fonts' | 'logos' | 'sources'; entry: JsonObject } => {
+/**
+ * The system.json list and entry for one added file (§2.3 shapes). A reference is a `logos` entry with its role. A
+ * media file (S1) is in no list: it shows in the group it is filed in, else in Other.
+ */
+const entryOf = (rel: string, kind: UploadKind): { key: 'fonts' | 'logos' | 'sources'; entry: JsonObject } | null => {
   if (kind === 'font') return { key: 'fonts', entry: { file: rel, ...guessFontFace(rel) } };
   if (kind === 'logo') return { key: 'logos', entry: { file: rel, variant: guessLogoVariant(rel) } };
   if (kind === 'reference') return { key: 'logos', entry: { file: rel, role: 'reference' } };
+  if (kind === 'media') return null;
   return { key: 'sources', entry: { file: rel } };
 };
 
-/** What the routes answer for a kind: the wire knows font, logo and source; a reference is a source picture. */
-const wireKind = (kind: UploadKind): 'font' | 'logo' | 'source' => (kind === 'reference' ? 'source' : kind);
+/** What the routes answer for a kind: the wire knows font, logo, source and media; a reference is a source picture. */
+const wireKind = (kind: UploadKind): 'font' | 'logo' | 'source' | 'media' => (kind === 'reference' ? 'source' : kind);
 
 const isObject = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -309,7 +353,16 @@ const isObject = (value: unknown): value is JsonObject => typeof value === 'obje
  * kept; null when the file can't take them (not JSON, or a list key that is not a list). An entry whose
  * file is already listed is not added again.
  */
-export const withAssetEntries = (current: string | null, added: readonly { rel: string; kind: UploadKind }[]): string | null => {
+export const withAssetEntries = (current: string | null, added: readonly { rel: string; kind: UploadKind }[], group: string | null = null): string | null => {
+  const next = withAssetRecords(current, added, group);
+  return next === null ? null : next.text;
+};
+
+/**
+ * Pure (§5.6, Phase 4 S1): `withAssetEntries`, and each added logo or media file filed at the end of `group` when one
+ * is named. `filed` is false when the group was not there (the files are recorded all the same and show in Other).
+ */
+export const withAssetRecords = (current: string | null, added: readonly { rel: string; kind: UploadKind }[], group: string | null): { text: string; filed: boolean } | null => {
   let raw: JsonObject;
   if (current === null) raw = { version: 1 };
   else {
@@ -318,13 +371,33 @@ export const withAssetEntries = (current: string | null, added: readonly { rel: 
     raw = parsed.raw;
   }
   for (const { rel, kind } of added) {
-    const { key, entry } = entryOf(rel, kind);
+    const listed = entryOf(rel, kind);
+    if (listed === null) continue;
+    const { key, entry } = listed;
     const list = Object.hasOwn(raw, key) ? raw[key] : [];
     if (!Array.isArray(list)) return null;
     if (list.some((item: JsonValue) => isObject(item) && item.file === rel)) continue;
     raw[key] = [...list, entry];
   }
-  return `${JSON.stringify(raw, null, 2)}\n`;
+  let filed = group === null;
+  if (group !== null) {
+    filed = true;
+    for (const { rel, kind } of added) {
+      if (kind !== 'logo' && kind !== 'media') continue;
+      const next = withGroupItem(raw, group, rel, listedLogosOf(raw));
+      if (next === null) filed = false;
+    }
+  }
+  return { text: `${JSON.stringify(raw, null, 2)}\n`, filed };
+};
+
+/** Whether `group` can take a file now: a group system.json lists, or the virtual Logos group while there are none. */
+export const groupExists = (current: string | null, group: string): boolean => {
+  const raw = current === null ? { version: 1 } : parseSystemJson(current).raw;
+  if (raw === null) return false;
+  const groups = Object.hasOwn(raw, 'assetGroups') ? raw.assetGroups : undefined;
+  if (groups === undefined || groups === null) return group === LOGOS_GROUP_ID;
+  return Array.isArray(groups) && groups.some((one) => isObject(one) && one.id === group);
 };
 
 // ---- the store side ----
@@ -397,19 +470,28 @@ export const ensureFolder = async (systemDir: string, segments: readonly string[
 
 type AddEnv = { ctx: ServiceContext; id: string; systemDir: string; totals: { files: number; bytes: number } };
 
-/** One checked file into its folder under a safe, unused name. Answers the system-relative path, or the refusal sentence. */
-const writeOne = async (env: AddEnv, name: string, kind: UploadKind | null, bytes: Buffer): Promise<{ rel: string; kind: UploadKind } | { reason: string }> => {
-  const check = checkAsset(name, kind, bytes);
-  if (!check.ok) return { reason: check.reason };
-  // Never asked for: `kind` is an upload kind, and a type's own kind is never `icon`.
-  if (check.kind === 'icon') return { reason: notAType(name) };
-  if (env.totals.files >= SYSTEM_FILES_MAX) return { reason: `This design system already holds ${SYSTEM_FILES_MAX} files.` };
-  if (env.totals.bytes >= SYSTEM_BYTES_MAX) return { reason: 'This design system already holds 256 MB of files.' };
-  if (env.totals.bytes + bytes.length > SYSTEM_BYTES_MAX) return { reason: `${displayName(name)} would take this design system over 256 MB of files.` };
+/** A file to add: its bytes in memory, or (S1, a disk-staged upload) a checked file to move into place. */
+export type AddFile = { name: string; kind: UploadKind | null; bytes: Buffer } | { name: string; kind: 'media'; staged: StagedFile };
 
-  // A picture sent as a source is a reference; a picture with no kind (a brand folder) is a logo or a reference by its look.
-  const placed: UploadKind = check.group !== 'image' ? check.kind : kind === 'source' ? 'reference' : kind === null ? pictureRoleOf(name, bytes) : check.kind;
-  const segments = FOLDER_OF_KIND[placed];
+/** The totals refusal for one more file of `size` bytes, or null. */
+const overTotals = (env: AddEnv, name: string, size: number): string | null => {
+  if (env.totals.files >= SYSTEM_FILES_MAX) return `This design system already holds ${SYSTEM_FILES_MAX} files.`;
+  if (env.totals.bytes >= SYSTEM_BYTES_MAX) return 'This design system already holds 256 MB of files.';
+  if (env.totals.bytes + size > SYSTEM_BYTES_MAX) return `${displayName(name)} would take this design system over 256 MB of files.`;
+  return null;
+};
+
+/**
+ * Publishes one checked file under a safe, unused name in `segments` (never over a file already there): `place` puts
+ * the bytes at a free path (`moveNoReplace` from a temp or from staging) and answers the outcome.
+ */
+const publish = async (
+  env: AddEnv,
+  name: string,
+  segments: readonly string[],
+  digest: { sha: string; size: number },
+  place: (target: string) => Promise<'moved' | 'exists' | 'busy'>,
+): Promise<{ rel: string } | { reason: string }> => {
   const folder = await ensureFolder(env.systemDir, segments);
   const taken = (await readdir(folder)).filter((entry) => !isAtomicTempName(entry));
   for (let attempt = 0; attempt < NAME_ATTEMPTS; attempt += 1) {
@@ -421,34 +503,116 @@ const writeOne = async (env: AddEnv, name: string, kind: UploadKind | null, byte
     }
     const target = await resolvePlainTarget(env.systemDir, [...segments, finalName], { allowAbsent: true });
     const rel = [...segments, finalName].join('/');
-    const tmp = atomicTempPath(target);
-    try {
-      await writeFile(tmp, bytes, { flag: 'wx' });
-      // Before the move, so the watcher can tell this write from the agent's.
-      env.ctx.selfWrites.record(systemSelfWritesKey(env.id), rel, sha256(bytes), bytes.length);
-      const outcome = await moveNoReplace(tmp, target);
-      if (outcome === 'moved') {
-        env.totals.files += 1;
-        env.totals.bytes += bytes.length;
-        return { rel, kind: placed };
-      }
-      env.ctx.selfWrites.forget(systemSelfWritesKey(env.id), rel);
-      if (outcome === 'busy') throw new ApiError('conflict', `Another program is using ${segments.join('/')} in this design system. Close it and try again.`);
-      taken.push(finalName); // `exists`: someone wrote that name meanwhile; nothing of theirs was touched
-    } finally {
-      await rm(tmp, { force: true }).catch(() => undefined);
+    // Before the move, so the watcher can tell this write from the agent's.
+    env.ctx.selfWrites.record(systemSelfWritesKey(env.id), rel, digest.sha, digest.size);
+    const outcome = await place(target);
+    if (outcome === 'moved') {
+      env.totals.files += 1;
+      env.totals.bytes += digest.size;
+      return { rel };
     }
+    env.ctx.selfWrites.forget(systemSelfWritesKey(env.id), rel);
+    if (outcome === 'busy') throw new ApiError('conflict', `Another program is using ${segments.join('/')} in this design system. Close it and try again.`);
+    taken.push(finalName); // `exists`: someone wrote that name meanwhile; nothing of theirs was touched
   }
   throw new ApiError('conflict', `Files keep appearing in ${segments.join('/')} while Design Chamber writes. Try again.`);
 };
 
-/** Record the added files in system.json by compare-and-swap; false when it can't (the files stay either way). */
-const recordInSystemJson = async (env: AddEnv, added: readonly { rel: string; kind: UploadKind }[]): Promise<boolean> => {
+/** One checked file into its folder under a safe, unused name. Answers the system-relative path, or the refusal sentence. */
+const writeOne = async (env: AddEnv, name: string, kind: UploadKind | null, bytes: Buffer): Promise<{ rel: string; kind: UploadKind } | { reason: string }> => {
+  const check = checkAsset(name, kind, bytes);
+  if (!check.ok) return { reason: check.reason };
+  // Never asked for: `kind` is an upload kind, and a type's own kind is never `icon`.
+  if (check.kind === 'icon') return { reason: notAType(name) };
+  const over = overTotals(env, name, bytes.length);
+  if (over !== null) return { reason: over };
+
+  // A picture sent as a source is a reference; a picture with no kind (a brand folder) is a logo or a reference by its look.
+  const placed: UploadKind = check.group !== 'image' ? check.kind : kind === 'source' ? 'reference' : kind === null ? pictureRoleOf(name, bytes) : check.kind;
+  const written = await publish(env, name, FOLDER_OF_KIND[placed], { sha: sha256(bytes), size: bytes.length }, async (target) => {
+    const tmp = atomicTempPath(target);
+    try {
+      await writeFile(tmp, bytes, { flag: 'wx' });
+      return await moveNoReplace(tmp, target);
+    } finally {
+      await rm(tmp, { force: true }).catch(() => undefined);
+    }
+  });
+  return 'reason' in written ? written : { rel: written.rel, kind: placed };
+};
+
+/** Bytes of a staged file's head that the content check of a video or PDF reads (never the whole 32 MB). */
+const STAGED_HEAD_BYTES = 4096;
+
+/** The first `count` bytes of a staged file, through a handle that must still be the file the store wrote. */
+const readStagedHead = async (staged: StagedFile, count: number): Promise<Buffer> => {
+  const handle = await open(staged.file, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.dev !== staged.dev || info.ino !== staged.ino || info.size !== staged.size) throw new ApiError('conflict', STAGED_CHANGED);
+    const bytes = Buffer.alloc(Math.min(count, staged.size));
+    let filled = 0;
+    while (filled < bytes.length) {
+      const { bytesRead } = await handle.read(bytes, filled, bytes.length - filled, filled);
+      if (bytesRead === 0) break;
+      filled += bytesRead;
+    }
+    return bytes.subarray(0, filled);
+  } finally {
+    await handle.close();
+  }
+};
+
+/** sha256 of a staged file, read in pieces (the watcher's record of the user's own write). */
+const hashStaged = async (staged: StagedFile): Promise<string> => {
+  const hash = createHash('sha256');
+  const handle = await open(staged.file, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.dev !== staged.dev || info.ino !== staged.ino || info.size !== staged.size) throw new ApiError('conflict', STAGED_CHANGED);
+    const piece = Buffer.alloc(1024 * 1024);
+    let at = 0;
+    for (;;) {
+      const { bytesRead } = await handle.read(piece, 0, piece.length, at);
+      if (bytesRead === 0) break;
+      hash.update(piece.subarray(0, bytesRead));
+      at += bytesRead;
+    }
+    if (at !== staged.size) throw new ApiError('conflict', STAGED_CHANGED);
+  } finally {
+    await handle.close();
+  }
+  return hash.digest('hex');
+};
+
+/**
+ * A disk-staged media file (S1): judged by its name and size first, then by its content (a picture is read whole, at
+ * most 10 MB, and goes the in-memory way; a video or PDF by its head), then moved into `assets/media/` under a safe,
+ * unused name. The staged file is never read whole into memory past the picture cap.
+ */
+const writeStagedOne = async (env: AddEnv, name: string, staged: StagedFile): Promise<{ rel: string; kind: UploadKind } | { reason: string }> => {
+  const meta = checkAssetMeta(name, 'media', staged.size);
+  if (!meta.ok) return { reason: meta.reason };
+  if (meta.group === 'image') return writeOne(env, name, 'media', await readStagedHead(staged, staged.size));
+  const head = await readStagedHead(staged, STAGED_HEAD_BYTES);
+  const type = TYPES[extensionOf(name)];
+  if (type === undefined || !type.matches(head)) return { reason: `${displayName(name)} isn't a real ${type?.label ?? ''} file.` };
+  const over = overTotals(env, name, staged.size);
+  if (over !== null) return { reason: over };
+  const sha = await hashStaged(staged);
+  const written = await publish(env, name, FOLDER_OF_KIND.media, { sha, size: staged.size }, (target) => moveNoReplace(staged.file, target));
+  return 'reason' in written ? written : { rel: written.rel, kind: 'media' };
+};
+
+/** Record the added files in system.json by compare-and-swap; `recorded` false when it can't (the files stay either way). */
+const recordInSystemJson = async (env: AddEnv, added: readonly { rel: string; kind: UploadKind }[], group: string | null): Promise<{ recorded: boolean; filed: boolean }> => {
+  // Media files filed in no group need no record: they show in Other from the folder alone.
+  if (group === null && added.every((one) => one.kind === 'media')) return { recorded: true, filed: true };
   let file: string;
   try {
     file = await resolvePlainTarget(env.systemDir, ['system.json'], { allowAbsent: true });
   } catch (error) {
-    if (error instanceof ApiError) return false; // a link or a folder: never written through
+    if (error instanceof ApiError) return { recorded: false, filed: false }; // a link or a folder: never written through
     throw error;
   }
   for (let attempt = 0; attempt < SYSTEM_JSON_CAS_ATTEMPTS; attempt += 1) {
@@ -464,26 +628,38 @@ const recordInSystemJson = async (env: AddEnv, added: readonly { rel: string; ki
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       current = null;
     }
-    const next = withAssetEntries(current === null ? null : current.toString('utf8'), added);
-    if (next === null) return false; // broken or wrong-shaped: the agent's file is never overwritten
-    const bytes = Buffer.from(next, 'utf8');
+    const next = withAssetRecords(current === null ? null : current.toString('utf8'), added, group);
+    if (next === null) return { recorded: false, filed: false }; // broken or wrong-shaped: the agent's file is never overwritten
+    const bytes = Buffer.from(next.text, 'utf8');
     env.ctx.selfWrites.record(systemSelfWritesKey(env.id), 'system.json', sha256(bytes), bytes.length);
     const outcome = await replaceFileIfHashUnchanged(file, current === null ? null : sha256(current), bytes);
-    if (outcome === 'replaced') return true;
+    if (outcome === 'replaced') return { recorded: true, filed: next.filed };
   }
   env.ctx.selfWrites.forget(systemSelfWritesKey(env.id), 'system.json');
-  return false;
+  return { recorded: false, filed: false };
+};
+
+/** The system.json text as it is now (null when absent, a link or unreadable), for the group check before writing. */
+const currentSystemJson = async (systemDir: string): Promise<string | null> => {
+  try {
+    const file = await resolvePlainTarget(systemDir, ['system.json'], { allowAbsent: true });
+    return (await readFile(file)).toString('utf8');
+  } catch {
+    return null;
+  }
 };
 
 /**
  * Under the system's lock: the files one at a time, then one system.json write and one state.json write
- * for all of them. Answers what was added and refused and whether system.json took the entries.
+ * for all of them. Answers what was added and refused, whether system.json took the entries and whether the files
+ * went into `group`.
  */
 const addUnderLock = async (
   ctx: ServiceContext,
   id: string,
-  files: AsyncIterable<{ name: string; kind: UploadKind | null; bytes: Buffer } | { name: string; reason: string }>,
-): Promise<{ added: { rel: string; kind: UploadKind; bytes: number }[]; refused: { name: string; reason: string }[]; recorded: boolean }> => {
+  files: AsyncIterable<AddFile | { name: string; reason: string }>,
+  group: string | null = null,
+): Promise<{ added: { rel: string; kind: UploadKind; bytes: number }[]; refused: { name: string; reason: string }[]; recorded: boolean; filed: boolean }> => {
   const store = ensureSystemStore(ctx);
   const result = await store.withLock(id, async () => {
     const systemDir = await store.dir(id);
@@ -491,6 +667,8 @@ const addUnderLock = async (
     // A repo-backed system refuses brand files with 422 `read-only` (S8, AD-20): again under the lock,
     // so a home adopted while the request waited is honoured before anything is written.
     refuseReadOnly(state);
+    // S1: a group named for the file must be there before anything is written.
+    if (group !== null && !groupExists(await currentSystemJson(systemDir), group)) throw new ApiError('stale', ASSET_GROUP_GONE);
     const env: AddEnv = { ctx, id, systemDir, totals: await measure(systemDir) };
     const added: { rel: string; kind: UploadKind; bytes: number }[] = [];
     const refused: { name: string; reason: string }[] = [];
@@ -499,21 +677,22 @@ const addUnderLock = async (
         refused.push({ name: displayName(file.name), reason: file.reason });
         continue;
       }
-      const outcome = await writeOne(env, file.name, file.kind, file.bytes);
+      const outcome = 'staged' in file ? await writeStagedOne(env, file.name, file.staged) : await writeOne(env, file.name, file.kind, file.bytes);
       if ('reason' in outcome) refused.push({ name: displayName(file.name), reason: outcome.reason });
-      else added.push({ ...outcome, bytes: file.bytes.length });
+      else added.push({ ...outcome, bytes: 'staged' in file ? file.staged.size : file.bytes.length });
     }
-    if (added.length === 0) return { added, refused, recorded: true };
-    const recorded = await recordInSystemJson(env, added);
+    if (added.length === 0) return { added, refused, recorded: true, filed: true };
+    const record = await recordInSystemJson(env, added, group);
     await store.updateStateLocked(id, (current) => {
       const brand = current.sources.brand?.files ?? [];
       const merged = [...brand, ...added.map((one) => one.rel).filter((rel) => !brand.includes(rel))].slice(0, 1000);
       return { ...current, sources: { ...current.sources, brand: { files: merged } } };
     });
-    return { added, refused, recorded };
+    return { added, refused, ...record };
   });
   if (result.added.length > 0) {
-    const changed = [...result.added.map((one) => one.rel), ...(result.recorded ? ['system.json'] : [])].sort();
+    const touchedJson = result.recorded && !(group === null && result.added.every((one) => one.kind === 'media'));
+    const changed = [...result.added.map((one) => one.rel), ...(touchedJson ? ['system.json'] : [])].sort();
     ctx.hub.emit({ slug: null, kind: 'system', system: id, systemChange: 'files', files: changed, origin: 'user' });
     // A user's addition is a new revision at once (AD-13), not after the agent's quiet period.
     await store.settleRevision(id);
@@ -521,32 +700,66 @@ const addUnderLock = async (
   return result;
 };
 
-/** `POST /systems/:id/assets`: the upload is taken once (it is gone whatever the answer). */
-export const addSystemAsset = async (ctx: ServiceContext, id: string, input: { uploadId: string; name: string; kind: UploadKind }): Promise<AddSystemAssetResponse> => {
+/**
+ * `POST /systems/:id/assets`: the upload is taken once (it is gone whatever the answer). A disk-staged upload (purpose
+ * `media`, S1) is claimed for the media kind only and its file never outlives the call.
+ */
+export const addSystemAsset = async (ctx: ServiceContext, id: string, input: { uploadId: string; name: string; kind: UploadKind; group?: string }): Promise<AddSystemAssetResponse> => {
   const store = ensureSystemStore(ctx);
+  const staged = ensureStagedUploads(ctx);
+  const isStaged = staged.has(input.uploadId);
+  const drop = async (): Promise<void> => {
+    try {
+      if (isStaged) await staged.discard(input.uploadId);
+      else ctx.uploads.takeBytes(input.uploadId); // gone whatever the answer
+    } catch {
+      /* already gone or never there: the answer still stands */
+    }
+  };
   await store.dir(id); // 404 before the upload is consumed
   const state = await store.readState(id);
   if (state.home?.kind === 'repo') {
-    try {
-      ctx.uploads.takeBytes(input.uploadId); // gone whatever the answer
-    } catch {
-      /* already gone or never there: the read-only answer still stands */
-    }
+    await drop();
     refuseReadOnly(state);
   }
+  const group = input.group ?? null;
   // Refused by type before the bytes are taken out of memory (they are dropped with the upload either way).
   const meta = checkAssetMeta(input.name, input.kind, 0);
-  const bytes = ctx.uploads.takeBytes(input.uploadId);
-  if (!meta.ok) throw new ApiError('invalid', meta.reason);
-  const result = await addUnderLock(ctx, id, (async function* () {
-    yield { name: input.name, kind: input.kind, bytes };
-  })());
-  const refusal = result.refused[0];
-  if (refusal !== undefined) throw new ApiError('invalid', refusal.reason);
-  const added = result.added[0];
-  if (added === undefined) throw new Error('assets: one file in, nothing added and nothing refused.');
-  if (!result.recorded) throw new ApiError('conflict', notRecorded([added.rel.split('/').at(-1) ?? added.rel]));
-  return { asset: { file: added.rel, kind: wireKind(added.kind), bytes: added.bytes }, refused: null };
+  if (isStaged && input.kind !== 'media') {
+    await drop();
+    throw new ApiError('bad-request', 'Only a picture, video or PDF for an asset group is sent this way.');
+  }
+  let file: AddFile;
+  let release: (() => Promise<void>) | null = null;
+  if (isStaged) {
+    const claimed = await staged.claim(input.uploadId, 'media');
+    release = claimed.release;
+    file = { name: input.name, kind: 'media', staged: claimed };
+  } else {
+    file = { name: input.name, kind: input.kind, bytes: ctx.uploads.takeBytes(input.uploadId) };
+  }
+  try {
+    if (!meta.ok) throw new ApiError('invalid', meta.reason);
+    const result = await addUnderLock(
+      ctx,
+      id,
+      (async function* () {
+        yield file;
+      })(),
+      group,
+    );
+    const refusal = result.refused[0];
+    if (refusal !== undefined) throw new ApiError('invalid', refusal.reason);
+    const added = result.added[0];
+    if (added === undefined) throw new Error('assets: one file in, nothing added and nothing refused.');
+    if (!result.recorded) throw new ApiError('conflict', notRecorded([added.rel.split('/').at(-1) ?? added.rel]));
+    // `group` answers only where groups apply (media, or a file asked into one), so older answers keep their shape.
+    const filedIn = group !== null && result.filed ? group : null;
+    return { asset: { file: added.rel, kind: wireKind(added.kind), bytes: added.bytes, ...(group !== null || added.kind === 'media' ? { group: filedIn } : {}) }, refused: null };
+  } finally {
+    // A staged file that was moved into place is gone from staging; one that was refused is removed here.
+    await release?.();
+  }
 };
 
 /** A listed file that is something else once opened (swapped for a folder, a device or a pipe meanwhile). */

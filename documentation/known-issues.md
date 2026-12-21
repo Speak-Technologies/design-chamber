@@ -596,3 +596,21 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found in the final QA of the Properties panel; the panel declines safely and nothing is written
 **Fix prompt:**
 > In `src/guest/bridge/inspect.ts`, in the chain check count a pseudo layer only when it is about as large as the part, or leave it to the five-point stack check. Add e2e rows for a 12 px dot on a list item and a 40 by 24 chip on a card, expecting a number, and keep the row for a pseudo layer that covers the text, expecting a decline. Run `npm run check` and `npm run guest-check`.
+
+### KI-132: Living page: a video still can come out as a blank frame
+🟣 Minor · found 2026-12-21 · `src/service/systems/living-examples.ts` (`planVideoStills`) · owner: backend-developer
+**What:** a video's still is drawn by headless Chrome from the video inlined in a fixed document, with scripts off, after the usual settle time. If the first frame has not been decoded by then, or the browser has no decoder for the video (an MP4 in a Chromium build without H.264), the picture is a black frame, and it is cached by the video's bytes, so it stays black until the video changes.
+**Who:** the OpenChamber user publishing a living page with videos · **Seen:** visible on the living page
+**Happens:** a large video, a slow machine, or a Chromium without proprietary codecs · rare to common depending on the browser · **Effect:** a black still instead of the first frame; nothing unsafe
+**Why not fixed now:** the still needs a frame-ready signal from the page, which runs with scripts off; the backend of WP-S-E shipped without it
+**Fix prompt:**
+> In `src/service/systems/living-examples.ts`, for a planned shot whose component starts with `asset:`, wait for the video element's `readyState >= 2` through CDP (`Runtime.evaluate` on the example page is allowed for our own document, never for agent HTML) or check the PNG for a single colour and answer `render-failed` instead of caching it. Add a test with a fake browser that answers a one-colour PNG. Run `npm run check` and `npm run guest-check`.
+
+### KI-133: Asset groups can't be saved in a system with no system.json, and the refusal talks about notes
+🟣 Minor · found 2026-12-21 · `src/service/systems/edits.ts` (`planSave`) · owner: backend-developer
+**What:** a group save needs `system.json`. A system without one (only an agent-made folder with media files) answers 422 "system.json can't be read, so these notes can't be changed here. Ask the agent to fix it.", which is the right outcome but the wrong noun for groups.
+**Who:** the OpenChamber user grouping files in a system the agent never finished · **Seen:** visible as the save's error
+**Happens:** a system folder with media and no system.json · rare · **Effect:** the save is refused with a sentence about notes
+**Why not fixed now:** every system the app makes has system.json; found while writing the UI contract
+**Fix prompt:**
+> In `src/service/systems/edits.ts`, give the `assetGroups` path its own sentence ("system.json can't be read, so the groups can't be changed here. Ask the agent to fix it.") and, when the file is absent and the stamp is null, create it as `{ "version": 1, "assetGroups": [...] }` like `withAssetEntries` does. Add both cases to `test/service/systems/asset-groups-routes.test.ts`. Run `npm run check` and `npm run guest-check`.

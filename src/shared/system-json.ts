@@ -63,6 +63,7 @@ import {
   SYSTEM_TYPE_STYLES_MAX,
   SYSTEM_USAGE_NOTE_MAX,
 } from './limits.ts';
+import { ASSET_MEDIA_FOLDER, LOGOS_GROUP_ID, OTHER_GROUP_ID, readAssetGroups } from './asset-groups.ts';
 import { isSystemTopicId } from './system-checklist.ts';
 import { classifyToken, isDarkContext, isLightContext, resolveTokenSection, validateTokenValue, type TypeField, type ValueCheck } from './token-edit.ts';
 import { ALSO_SET_MAX, scanTokens, type Declaration, type TokenContext } from './tokens-css.ts';
@@ -90,6 +91,7 @@ import type {
   SystemColourPair,
   SystemComponent,
   SystemDepth,
+  SystemCover,
   SystemDetail,
   SystemEntryText,
   SystemHomeView,
@@ -664,6 +666,8 @@ export type SystemDetailSource = {
   hashes?: Record<string, string>;
   /** Content files over their read cap, so their text was not read (`tokens.css`, `system.json`, bodies). */
   tooLarge?: string[];
+  /** Phase 4 S1: page counts of the PDFs under `assets/media/` the store could read (null: not counted). */
+  pdfPages?: Record<string, number | null>;
 };
 
 /** The token rules `buildSystemDetail` applies (§2.4); `token-edit.ts` provides the real ones (T3). */
@@ -1471,6 +1475,54 @@ export const sourceLineOf = (state: SystemState): SourceLine => ({
 const NOT_REVIEWED = { state: 'not-reviewed' as const, note: null };
 
 /** The one detail every reader sees (board, checks, routes, living page). */
+/** Plate colours the cover shows (S5). */
+export const COVER_PLATES_MAX = 6;
+/** Characters of the cover's one line of description. */
+export const COVER_DESCRIPTION_MAX = 160;
+
+/** The first line of text worth showing: headings skipped, emphasis and list marks dropped, one line, capped. */
+const coverLine = (text: string | null | undefined): string | null => {
+  for (const raw of (text ?? '').split('\n')) {
+    if (/^\s{0,3}#{1,6}(\s|$)/.test(raw)) continue;
+    const line = raw
+      .replace(/^\s{0,3}(?:[-*+]\s+|>\s*)/, '')
+      .replace(/[*_`]+/g, '')
+      .replace(/[\u0000-\u001f\u007f]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (line === '') continue;
+    return line.length > COVER_DESCRIPTION_MAX ? `${line.slice(0, COVER_DESCRIPTION_MAX - 1).trimEnd()}…` : line;
+  }
+  return null;
+};
+
+/**
+ * The cover (S5), from system data only: the name; the description the user gave at creation, else the overview's first
+ * line; colour tokens with a plain light value (brand group first, then file order) as plates; the first picture of the
+ * Logos group (or the first logo when no group holds the Logos id); when the system last changed.
+ */
+const coverOf = (detail: SystemDetail, state: SystemState, groups: readonly { id: string; items: readonly { file: string; kind: string }[] }[]): SystemCover => {
+  const colours = detail.tokens.filter((token) => token.section === 'colours' && token.light !== null && token.light.editable === 'ok');
+  const ordered = [...colours.filter((token) => token.group === 'brand'), ...colours.filter((token) => token.group !== 'brand')];
+  const plates: SystemCover['plates'] = [];
+  for (const token of ordered) {
+    const value = token.light?.text ?? '';
+    const check = validateTokenValue('colours', null, value);
+    if (!check.ok || check.formula) continue;
+    plates.push({ name: token.name, value });
+    if (plates.length >= COVER_PLATES_MAX) break;
+  }
+  const logosGroup = groups.find((group) => group.id === LOGOS_GROUP_ID);
+  const logo = logosGroup?.items.find((item) => item.kind === 'picture')?.file ?? detail.logos[0]?.file ?? null;
+  return {
+    name: detail.name,
+    description: coverLine(state.sources.description?.text) ?? coverLine(detail.overview?.text),
+    plates,
+    logo,
+    updated: detail.updated,
+  };
+};
+
 export const buildSystemDetail = (source: SystemDetailSource, rules: SystemTokenRules = SYSTEM_TOKEN_RULES): SystemDetail => {
   const { state } = source;
   const tooLarge = new Set(source.tooLarge ?? []);
@@ -1588,6 +1640,12 @@ export const buildSystemDetail = (source: SystemDetailSource, rules: SystemToken
     screens: readScreens(raw, sizes, tooLarge, problems),
     viewports: readSystemViewports(raw, problems),
   };
+  // Phase 4 S1, S5: the asset groups (the logos as a virtual group until the user changes one) and the cover.
+  const grouped = readAssetGroups({ raw, files: sizes, logos, ...(source.pdfPages === undefined ? {} : { pdfPages: source.pdfPages }) });
+  problems.push(...grouped.problems);
+  detail.assetGroups = grouped.groups;
+  detail.cover = coverOf(detail, state, grouped.groups);
+  if (grouped.groups.length > 0) detail.empty = false;
   const derived = deriveReview(state, sectionFingerprints(detail, source.hashes ?? {}));
   detail.review = derived.review;
   detail.changesToReview = derived.changesToReview;
@@ -1635,6 +1693,9 @@ export const sectionFingerprints = (detail: SystemDetail, hashes: Readonly<Recor
   const logos = detail.logos.map((logo) => ({ ...logo, hash: fileHash(logo.file) }));
   // Icons are reviewed with the logos, under Brand & marketing; they join only when there are some.
   const icons = detail.icons.map((icon) => ({ ...icon, hash: fileHash(icon.file) }));
+  // Phase 4 S1: the groups the file writes, and media files no group lists (logos alone are already in Brand).
+  const writtenGroups = (detail.assetGroups ?? []).filter((group) => !group.virtual);
+  const looseMedia = (detail.assetGroups ?? []).filter((group) => group.id === OTHER_GROUP_ID).flatMap((group) => group.items.filter((item) => item.file.startsWith(`${ASSET_MEDIA_FOLDER}/`)));
   // system-builder-depth §4.3: the new facts join only when present, so a system written before them
   // keeps every fingerprint (and its reviews). Automatic pairs come from tokens already counted, and
   // `depth` and `outOfScope` are about the checklist, not content: none of them joins.
@@ -1670,7 +1731,15 @@ export const sectionFingerprints = (detail: SystemDetail, hashes: Readonly<Recor
       ...(component.sizes.length === 0 ? {} : { sizes: component.sizes }),
     })),
     patterns: detail.patterns.map((entry) => entryFacts('patterns', entry)),
-    brand: { entries: detail.brand.map((entry) => entryFacts('brand', entry)), logos, ...(icons.length === 0 ? {} : { icons }) },
+    brand: {
+      entries: detail.brand.map((entry) => entryFacts('brand', entry)),
+      logos,
+      ...(icons.length === 0 ? {} : { icons }),
+      // Phase 4 S1: the groups show under Brand. Written groups and media files only, so a system with neither keeps
+      // the fingerprint it had before groups existed (no review and no Ready system moves).
+      ...(writtenGroups.length === 0 ? {} : { groups: writtenGroups.map((group) => ({ id: group.id, name: group.name, tile: group.tile, items: group.items.map((item) => ({ file: item.file, hash: fileHash(item.file) })) })) }),
+      ...(looseMedia.length === 0 ? {} : { media: looseMedia.map((item) => ({ file: item.file, hash: fileHash(item.file) })) }),
+    },
     assets: {
       fonts: detail.fonts.map((font) => ({ ...font, hash: fileHash(font.file) })),
       sources: detail.sourceFiles.map((file) => ({ file: file.file, hash: fileHash(file.file) })),
@@ -1802,7 +1871,7 @@ export const isSystemContractRel = (rel: string): boolean => {
   const example = /^(components|patterns|brand)\/([^/]+)\.html$/.exec(rel);
   if (example !== null) return SYSTEM_ENTRY_ID_PATTERN.test(example[2] ?? '');
   if (/^assets\/icons\//.test(rel) && !/\.svg$/i.test(rel)) return false;
-  const asset = /^(assets\/fonts|assets\/logos|assets\/icons|sources)\/([^/]+)$/.exec(rel);
+  const asset = /^(assets\/fonts|assets\/logos|assets\/icons|assets\/media|sources)\/([^/]+)$/.exec(rel);
   return asset !== null && SAFE_FILE_PATTERN.test(asset[2] ?? '') && !(asset[2] ?? '').includes('..');
 };
 

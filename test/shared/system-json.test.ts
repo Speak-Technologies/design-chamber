@@ -847,7 +847,23 @@ describe('builder depth contract (system-builder-depth.md §4.3)', () => {
     assert.deepEqual(detail.icons, []);
     assert.deepEqual(detail.screens, []);
     assert.deepEqual(detail.review.motion, { state: 'not-reviewed', note: null });
-    const { depth: _depth, pairs: _pairs, outOfScope: _outOfScope, icons: _icons, screens: _screens, viewports: _viewports, ...rest } = detail;
+    // Phase 4 S1, S5: the logos read as a virtual Logos group (nothing written), and the cover from the same data.
+    assert.deepEqual(detail.assetGroups, [{ id: 'logos', name: 'Logos', tile: 'm', virtual: true, items: [{ file: 'assets/logos/mark.svg', kind: 'picture', bytes: 200, pages: null }] }]);
+    assert.deepEqual(detail.cover, {
+      name: 'Acme',
+      description: 'Calm and plain.',
+      plates: [
+        { name: '--accent', value: '#2456d6' },
+        { name: '--brand', value: '#c2410c' },
+        { name: '--bg', value: '#ffffff' },
+        { name: '--surface', value: '#f6f6f4' },
+        { name: '--fg', value: '#1b1b1b' },
+        { name: '--accent-fg', value: '#ffffff' },
+      ],
+      logo: 'assets/logos/mark.svg',
+      updated: '2026-11-19T10:00:00.000Z',
+    });
+    const { depth: _depth, pairs: _pairs, outOfScope: _outOfScope, icons: _icons, screens: _screens, viewports: _viewports, assetGroups: _groups, cover: _cover, ...rest } = detail;
     const { motion: _motionReview, ...review } = rest.review;
     const old = {
       ...rest,
