@@ -32,6 +32,7 @@ import { createFrameMessageHandler } from './frame-messages.ts';
 import { setSlotTokens, slotTokens } from '../model/slot-seed.ts';
 import { createHitController } from './hit-controller.ts';
 import { createInspectLayer, type InspectAnswer } from './inspect-layer.ts';
+import { mountFloorHint } from './floor-hint.ts';
 import { createInputController, type InputController } from './input-controller.ts';
 import { createPickLayer } from './pick-layer.ts';
 import { createPinLayer } from './pin-layer.ts';
@@ -220,6 +221,8 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   };
 
   const cameraBase = createCameraController(ctx, hooks);
+  // A page never zooms and Present has no zoom; the wall says when it can go no further out.
+  const floorHint = pageMode ? null : mountFloorHint(ctx.overlay, ctx.scope);
   // A board centred by its label (or by a comment's pin) is the screen the user is looking at.
   const camera: CameraController = {
     ...cameraBase,
@@ -280,6 +283,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       popovers.follow();
       arrange?.cameraMoved();
     },
+    atFloor: () => floorHint?.show(),
     scaleChanged: pins.scaleChanged,
     queueSync: boards.queueSync,
   });

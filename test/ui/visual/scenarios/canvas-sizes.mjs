@@ -239,61 +239,95 @@ export const run = async (helpers) => {
   }
 
   /**
-   * Under a finger every control in a board's label is a 44 px target at any zoom: measured at Fit and zoomed out as far as it
-   * goes, the size and the ⋯ are 44 px tall and wide, the top of each reach is still that control, and a tap there opens its menu.
+   * Under a finger the controls in a board's label never share a hit area, at any zoom: swept from the floor (5 %) through
+   * about 9, 15, 25, 50 and 100 % to 400 %, each control's hit area (its box as its label, its text box and the stage clip it)
+   * overlaps no other's, the control is what a press at its centre reaches, every one is 44 px tall, and the ⋯ keeps 44 px
+   * across whenever its label has room for it. A tap at the centre of the size and of the ⋯ opens their own menus.
    */
   const labelTargets = async (p, h, tag) => {
-    // Each control as it shows: clipped by its label (and the size by its text box), slivers under 12 px left out.
     const measure = () =>
-      p.guest(`return [...doc.querySelectorAll('.dc-label:not([hidden])')].flatMap((lab) => {
-        const box = lab.getBoundingClientRect();
-        const more = lab.querySelector('.dc-label-menu:not([hidden])');
-        return [...lab.querySelectorAll('.dc-label-menu:not([hidden]), .dc-label-dims[data-sizes="true"]')].flatMap((n) => {
-          const r = n.getBoundingClientRect();
-          const clip = n.classList.contains('dc-label-dims') ? n.closest('.dc-label-text').getBoundingClientRect() : box;
-          const left = Math.max(r.left, clip.left, box.left);
-          const right = Math.min(r.right, clip.right, box.right);
-          if (right - left < 12 || r.bottom > innerHeight || r.top < 0) return [];
-          const x = left + (right - left) / 2;
-          const top = doc.elementFromPoint(x, r.top + 3);
-          const foot = doc.elementFromPoint(x, r.bottom - 3);
-          return [{ kind: n === more ? 'more' : 'size', w: Math.round(right - left), h: Math.round(r.height), labelW: Math.round(box.width), withMore: !!more && more.getBoundingClientRect().width >= 44, x, y: r.top + 4, top: !!top && n.contains(top), foot: !!foot && n.contains(foot), at: String(top?.className ?? '').slice(0, 40) }];
+      p.guest(`const wall = doc.querySelector('.dc-wall').getBoundingClientRect();
+        const cut = (a, b) => ({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) });
+        const all = [...doc.querySelectorAll('.dc-label:not([hidden])')].flatMap((lab, li) => {
+          const box = lab.getBoundingClientRect();
+          const more = lab.querySelector('.dc-label-menu:not([hidden])');
+          return [...lab.querySelectorAll('.dc-label-menu:not([hidden]), .dc-label-dims[data-sizes="true"], .dc-label-keep:not([hidden])')].flatMap((n) => {
+            const own = n.getBoundingClientRect();
+            // The control's own box, as its label and the stage clip it: a box that runs on under another control is a fault.
+            const area = cut(cut(own, box), wall);
+            const w = area.right - area.left;
+            const hgt = area.bottom - area.top;
+            if (w < 1 || hgt < 1) return [];
+            const x = area.left + w / 2;
+            const y = area.top + hgt / 2;
+            const at = doc.elementFromPoint(x, y);
+            const kind = n === more ? 'more' : n.classList.contains('dc-label-dims') ? 'size' : 'keep';
+            return [{ kind, label: li, labelW: Math.round(box.width), area, w: Math.round(w), h: Math.round(hgt), ownH: Math.round(own.height), clipped: own.top < wall.top || own.bottom > wall.bottom || own.left < wall.left || own.right > wall.right, x, y, hit: !!at && n.contains(at), at: String(at?.className ?? '').slice(0, 30) }];
+          });
         });
-      })`);
-    for (const zoom of ['fit', 'far']) {
-      if (zoom === 'fit') {
-        // Fit as it is now: a notice that came after the camera was placed made the stage shorter.
-        await p.click('.oc-sdk-btn', { text: 'Fit' });
-        await p.settle(500);
+        return all`);
+    const zoomText = () => p.guest('return doc.querySelector(".dc-zoom-label")?.textContent.trim() ?? ""');
+    const press = async (label, times) => {
+      for (let n = 0; n < times; n += 1) {
+        const off = await p.guest(`const b = doc.querySelector('button[aria-label="${label}"]'); return !b || b.disabled || b.getAttribute('aria-disabled') === 'true'`);
+        // The floor: zoom out stays on there, so stop once the floor's hint shows (it lasts about two seconds).
+        if (off || (await p.guest('return doc.querySelector(".dc-floor-hint")?.dataset.shown === "true"'))) break;
+        await p.click(`button[aria-label="${label}"]`);
+        await p.settle(90);
       }
-      if (zoom === 'far') {
-        for (let n = 0; n < 12; n += 1) {
-          const off = await p.guest(`const b = doc.querySelector('button[aria-label="Zoom out"]'); return !b || b.disabled || b.getAttribute('aria-disabled') === 'true'`);
-          if (off) break;
-          await p.click('button[aria-label="Zoom out"]');
-          await p.settle(120);
-        }
-        await p.settle(400);
+      await p.settle(400);
+    };
+    // From 100 % the zoom buttons step by 1.25: 3 presses out is 51 %, 6 is 26 %, 8 is 17 %, 11 is 9 %, and the floor is 5 %.
+    const levels = [['5', 'Zoom out', 40], ['9', 'Zoom out', 11], ['15', 'Zoom out', 8], ['25', 'Zoom out', 6], ['50', 'Zoom out', 3], ['100', null, 0], ['400', 'Zoom in', 7]];
+    let tapped = false;
+    for (const [level, button, times] of levels) {
+      await p.click('.dc-zoom-label');
+      await p.settle(300);
+      if (button !== null) await press(button, times);
+      const zoom = await zoomText();
+      if (level === '5') {
+        // Zoomed out to the floor: a quiet hint says so, as a polite status, and goes by itself.
+        const said = () => p.guest('const n = doc.querySelector(".dc-floor-hint"); return n ? [n.dataset.shown, n.getAttribute("role"), n.textContent.trim()].join("|") : null');
+        check((await said()) === 'true|status|This is as far out as the wall goes', `${tag}: at ${zoom} the floor hint shows (${await said()})`);
+        await checkSoon(async () => (await said())?.startsWith('false|') === true, `${tag}: and goes after about two seconds (${await said()})`, 4000);
       }
       const found = await measure();
-      check(found.some((one) => one.kind === 'more'), `${tag}: at ${zoom} a label shows its ⋯ (${found.map((one) => one.kind).join(', ')})`);
-      // Every target is 44 px tall; the ⋯ is 44 wide, and so is a size, unless its label is too narrow for both, when the ⋯ next
-      // to it (its menu has Sizes too) is the target. A label without a ⋯ that is narrower than the size and the name's 20 px
-      // (its gaps and the dot) gives the size all the rest.
-      const small = found.filter((one) => one.h < 44 || (one.kind === 'more' && one.w < 44) || (one.kind === 'size' && one.w < Math.min(43, one.labelW - 20) && !one.withMore));
-      check(small.length === 0, `${tag}: at ${zoom} each is a 44 px target (${found.map((one) => `${one.kind} ${one.w}x${one.h}`).join(', ')})`);
-      const lost = found.filter((one) => !one.top || !one.foot);
-      check(lost.length === 0, `${tag}: at ${zoom} a press at the top and the foot of each is that control (${JSON.stringify(lost)})`);
-      await p.shot(`${tag}-label-${zoom}`);
-      const target = found.find((one) => one.kind === 'size' && one.w >= 43) ?? found.find((one) => one.kind === 'more');
-      if (target !== undefined) {
-        await p.tap(target.x, target.y);
-        const want = target.kind === 'size' ? 'Add size' : 'Sizes';
-        await checkSoon(async () => (await h.menuItems()).some((one) => one.includes(want)), `${tag}: at ${zoom} a tap at the top of the ${target.kind === 'size' ? 'size' : '⋯'} opens its menu (${JSON.stringify(await h.menuItems())})`, 3000);
-        await p.key('Escape');
-        await p.settle(300);
+      const where = `${tag}: at ${zoom} (about ${level} %)`;
+      // Zoomed out the ⋯ is always there (its menu has Sizes too); a size beside it takes whatever room is left, maybe none.
+      if (Number(level) <= 25) check(found.some((one) => one.kind === 'more'), `${where} a label shows its ⋯ (${found.map((one) => `${one.kind} ${one.w}`).join(', ')})`);
+      const pairs = [];
+      for (let a = 0; a < found.length; a += 1) {
+        for (let b = a + 1; b < found.length; b += 1) {
+          const one = found[a].area;
+          const two = found[b].area;
+          const w = Math.min(one.right, two.right) - Math.max(one.left, two.left);
+          const hgt = Math.min(one.bottom, two.bottom) - Math.max(one.top, two.top);
+          if (w > 0.5 && hgt > 0.5) pairs.push(`${found[a].kind}@${found[a].label} over ${found[b].kind}@${found[b].label} by ${Math.round(w)}x${Math.round(hgt)}`);
+        }
+      }
+      check(pairs.length === 0, `${where} no two controls share a hit area (${pairs.join('; ')})`);
+      const lost = found.filter((one) => !one.hit);
+      check(lost.length === 0, `${where} a press at each control's centre reaches it (${lost.map((one) => `${one.kind}@${one.label} hit ${one.at}`).join('; ')})`);
+      const short = found.filter((one) => one.kind !== 'keep' && one.ownH < 44);
+      check(short.length === 0, `${where} each is 44 px tall (${found.map((one) => `${one.kind} ${one.w}x${one.ownH}`).join(', ')})`);
+      const narrowMore = found.filter((one) => one.kind === 'more' && one.w < 44 && one.labelW >= 52 && !one.clipped);
+      check(narrowMore.length === 0, `${where} the ⋯ keeps 44 px across (${narrowMore.map((one) => `${one.w} in ${one.labelW}`).join(', ')})`);
+      if (level === '5' || level === '9') await p.shot(`${tag}-label-${level}`);
+      // The tight case: at the floor, a tap at the centre of the ⋯ and of the size beside it opens their own menus.
+      if (level === '5' || level === '100') {
+        const more = found.find((one) => one.kind === 'more');
+        const size = found.find((one) => one.kind === 'size' && one.w >= 8 && (more === undefined || one.label === more.label)) ?? found.find((one) => one.kind === 'size' && one.w >= 8);
+        for (const [target, want] of [[size, 'Add size'], [more, 'Sizes']]) {
+          if (target === undefined) continue;
+          await p.tap(target.x, target.y);
+          await checkSoon(async () => (await h.menuItems()).some((one) => one.includes(want)), `${where} a tap at the centre of the ${target.kind === 'size' ? 'size' : '⋯'} (${target.w} px across) opens its menu (${JSON.stringify(await h.menuItems())})`, 3000);
+          await p.key('Escape');
+          await p.settle(300);
+          tapped = true;
+        }
       }
     }
+    check(tapped, `${tag}: the sweep tapped the label controls`);
   };
 
   // ------------------------------------------------------------------ the rail and a phone
@@ -327,16 +361,19 @@ export const run = async (helpers) => {
     await p.close();
   }
 
-  // A finger on a rail 320 px wide, light: the same label targets.
-  {
-    const tag = 'rail-320-touch-light-sizes';
-    if (!only || only.test(tag)) {
-      console.log(tag);
-      const p = await openPage({ width: 320, height: 780, device: { formFactor: 'tablet', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 }, surface: 'panel', theme: 'light', label: tag });
-      const h = helpersFor(p);
-      await openCoffee(p, 2);
-      await labelTargets(p, h, tag);
-      await p.close();
-    }
+  // A finger on a rail 320 px wide, dark and light, and on a phone in light (the phone above runs it in dark): the same sweep.
+  const coarseRail = { width: 320, height: 780, device: { formFactor: 'tablet', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 } };
+  for (const [tag, size, surface, theme] of [
+    ['rail-320-touch-dark-sizes', coarseRail, 'panel', 'dark'],
+    ['rail-320-touch-light-sizes', coarseRail, 'panel', 'light'],
+    ['phone-390-touch-light-sizes', PHONE, 'page', 'light'],
+  ]) {
+    if (only && !only.test(tag)) continue;
+    console.log(tag);
+    const p = await openPage({ ...size, surface, theme, label: tag });
+    const h = helpersFor(p);
+    await openCoffee(p, 2);
+    await labelTargets(p, h, tag);
+    await p.close();
   }
 };

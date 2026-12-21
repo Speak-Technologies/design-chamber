@@ -89,8 +89,9 @@ Every board's header says its size ("Laptop · 1280×800"). In Edit mode on a ca
 small menu opens for that board, or use the screen's ⋯ and pick **Sizes…** (the ⋯ is on a screen's first board; every
 other size is reached from its own header). On the full-screen page the selection toolbar has the same menu under
 **Size** when one board is selected. The rail and a phone show the same menu and the pickers in a full sheet. Under a
-finger the size and the ⋯ are 44 px targets at any zoom (they reach above the header line, which stays where it was); on a
-header too narrow for both, the ⋯ is the one to press.
+finger the size and the ⋯ are 44 px tall targets at any zoom (they reach above the header line, which stays where it was),
+side by side and never one under the other: the ⋯ keeps 44 px across and the size takes what is left, so on a header too
+narrow for both the ⋯ is the one to press (its menu has Sizes…).
 
 - **Add size…** opens a picker: Screens (Phone, Tablet, Laptop, Desktop), Other sizes, Print (Letter and A4, portrait or
   landscape), Responsive, or a custom width and height with a name. A size the screen already has is greyed out and

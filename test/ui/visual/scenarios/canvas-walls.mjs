@@ -253,6 +253,15 @@ export const run = async (helpers) => {
     check((await p.guest('return doc.querySelector(".dc-wall-add")?.disabled === true')) && addTitle === 'A canvas holds up to 20 walls.', `${tag}: Add wall is off with the cap sentence (${addTitle})`);
     check((await text('.dc-wall-hidden')) === 'A canvas holds up to 20 walls.', `${tag}: and says it under the tabs, seen without a pointer (${await text('.dc-wall-hidden')})`);
     await p.shot(`${tag}-7b-cap`);
+
+    // 8. A wall of 40 screens is too tall for the stage even at the lowest zoom: Fit stops at 5 % and a quiet hint says so.
+    await p.guest(`win.__dcFake.padScreens(${q(SLUG)}, 40); return true`);
+    await checkSoon(async () => (await p.guest('return doc.querySelectorAll(".dc-board[data-board$=\\"@laptop\\"]").length')) >= 40, `${tag}: the first wall shows 40 screens`, 8000);
+    const floorSaid = () => p.guest('const n = doc.querySelector(".dc-floor-hint"); return n ? [n.dataset.shown, n.getAttribute("role"), n.textContent.trim()].join("|") : null');
+    await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
+    await checkSoon(async () => (await floorSaid()) === 'true|status|This is as far out as the wall goes', `${tag}: Fit stops at ${await p.guest('return doc.querySelector(".dc-zoom-label")?.textContent.trim()')} and the hint says so (${await floorSaid()})`, 2000);
+    await p.shot(`${tag}-8-floor`);
+    await checkSoon(async () => (await floorSaid())?.startsWith('false|') === true, `${tag}: the hint goes by itself (${await floorSaid()})`, 4000);
     await p.close();
   }
 

@@ -321,3 +321,21 @@
     transition: none;
   }
 }
+
+/* ---- the zoom floor's hint (floor-hint.ts): the arrange hint's pill, over the top of the wall, words only ---- */
+.dc-arrange-hint.dc-floor-hint {
+  top: var(--dc-s3);
+  bottom: auto;
+  padding: var(--dc-s1) var(--dc-s3);
+  transform: translate(-50%, -4px);
+}
+.dc-arrange-hint.dc-floor-hint[data-shown='true'] {
+  transform: translate(-50%, 0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-arrange-hint.dc-floor-hint,
+  .dc-arrange-hint.dc-floor-hint[data-shown='true'] {
+    transform: translate(-50%, 0);
+    transition: none;
+  }
+}

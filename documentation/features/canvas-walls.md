@@ -113,7 +113,10 @@ strip and the rail's select), `src/ui/wall/feature-walls.ts` (turns what the use
   itself: "This wall has 40 screens, the most it holds. Add a wall or move screens." or, at 120 on the canvas, "This canvas
   has 120 screens, the most it holds. Move some to the trash to add more." (`ghostFull` in `screens-model.ts`). It is
   repainted when screens are added on another wall too, which places no board anew. Fit on a very large wall stops at
-  5 %: that is the lowest zoom there is (`CAMERA_SCALE_MIN`), so the middle of the wall shows rather than all of it.
+  5 %: that is the lowest zoom there is (`CAMERA_SCALE_MIN`), so the middle of the wall shows rather than all of it. When Fit
+  stops there, or a zoom out reaches it, a quiet line over the top of the wall says "This is as far out as the wall goes"
+  for about two seconds (a polite status for screen readers; no easing under reduced motion). Panning or zooming on at the
+  floor doesn't show it again; the next Fit does (`floorHintFor` in `wall-model.ts`, `floor-hint.ts`).
 - **Move to wall from a board.** A board's ⋯ menu has **Move to wall…** (before Move to trash) once the canvas has two
   walls; it opens the same walls menu as the selection toolbar's Move to wall, off with the same reason, and ends in the
   same notice with Undo. With one wall it is not in the menu. A flow step's or row member's menu does not have it (the
