@@ -13,6 +13,7 @@ import {
   probeDocument,
   stalledStep,
   stallSentence,
+  versionWithin,
   type FrameReport,
   type FrameTrace,
 } from '../../src/guest/frame-trace.ts';
@@ -60,9 +61,9 @@ test('the stall sentence names the step a screen stopped at, each one different,
   ];
   const sentences = traces.map(stallSentence);
   assert.equal(new Set(sentences).size, sentences.length);
-  assert.match(sentences[0] ?? '', /never came back from the service/);
-  assert.match(sentences[2] ?? '', /created but never loaded/);
-  assert.match(sentences[3] ?? '', /loaded but never answered/);
+  assert.match(sentences[0] ?? '', /has not come back from the service/);
+  assert.match(sentences[2] ?? '', /created but has not loaded/);
+  assert.match(sentences[3] ?? '', /loaded but has not answered/);
   for (const sentence of sentences) assert.ok(!sentence.includes('—'), 'no em dash');
 });
 
@@ -103,4 +104,12 @@ test('the probe document is ours: one script that answers with the kind and the 
   const html = probeDocument('srcdoc', 'n0nce');
   assert.match(html, /parent\.postMessage\(\{dcFrameProbe:"n0nce",kind:"srcdoc"\},"\*"\)/);
   assert.equal((html.match(/<script>/g) ?? []).length, 1);
+});
+
+test('the service version comes back within the wait, or is null when the service fails or never answers', async () => {
+  assert.equal(await versionWithin(() => Promise.resolve({ version: '0.10.2' }), 50), '0.10.2');
+  assert.equal(await versionWithin(() => Promise.reject(new Error('down')), 50), null);
+  const started = Date.now();
+  assert.equal(await versionWithin(() => new Promise(() => undefined), 40), null, 'a host that holds the request');
+  assert.ok(Date.now() - started < 1000, 'it did not wait for the host');
 });

@@ -425,7 +425,10 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       append(inner, icon('warning', 20), h('p', { class: 'dc-placeholder-title' }, 'This didn’t load'), h('p', { class: 'dc-placeholder-sub' }, board.main.error() ?? ''), retry.el);
       // A frame that stalled (issue #54) offers its step report for a bug report.
       const stall = board.main.stall();
-      if (stall !== null) append(inner, btn({ label: 'Copy details', variant: 'ghost', size: 'sm', icon: 'copy', onClick: () => void copyFrameReport(stall) }).el);
+      if (stall !== null) {
+        const copy = btn({ label: 'Copy details', variant: 'ghost', size: 'sm', icon: 'copy', onClick: () => { copy.set({ loading: true }); void copyFrameReport(stall).finally(() => copy.set({ loading: false })); } });
+        append(inner, copy.el);
+      }
     }
     board.placeholder.append(inner);
     board.root.dataset.state = board.live ? state : 'idle';

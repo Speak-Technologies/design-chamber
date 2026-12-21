@@ -91,7 +91,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, listReady, wallRe
     check(await p.guest('return !doc.querySelector(".dc-board[data-state=\\"error\\"]")'), `${tag}: still loading before the timeout`);
     await p.waitFor('return !!doc.querySelector(".dc-board[data-state=\\"error\\"]")', 'a stalled board to give up', 30000);
     const said = await p.guest('return doc.querySelector(".dc-board[data-state=\\"error\\"] .dc-placeholder")?.textContent ?? ""');
-    check(said.includes('didn’t load') && said.includes('Stopped at step 4 of 4: the frame loaded but never answered.') && said.includes('Try again') && said.includes('Copy details'), `${tag}: the stalled board names the step it stopped at, with Try again and Copy details (${said})`);
+    check(said.includes('didn’t load') && said.includes('The frame loaded but has not answered.') && said.includes('Try again') && said.includes('Copy details'), `${tag}: the stalled board names the step it stopped at, with Try again and Copy details (${said})`);
     await p.shot(`${tag}-1-stalled`);
     await copiedReport(p, tag, check, checkSoon);
     await p.guest(`win.__dcFake.stallFrames(${q(SLUG)}, false)`);
@@ -113,7 +113,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, listReady, wallRe
     await p.waitFor('return !!doc.querySelector(".dc-board[data-state=\\"loading\\"]")', 'the page to start loading', 20000);
     await p.waitFor('return !!doc.querySelector(".dc-board[data-state=\\"error\\"]")', 'the stalled page to give up', 30000);
     const said = await p.guest('return doc.querySelector(".dc-board[data-state=\\"error\\"] .dc-placeholder")?.textContent ?? ""');
-    check(said.includes('Stopped at step 4 of 4') && said.includes('Copy details'), `${tag}: the stalled page names the step it stopped at (${said})`);
+    check(said.includes('The frame loaded but has not answered.') && said.includes('Copy details'), `${tag}: the stalled page names the step it stopped at (${said})`);
     await p.shot(`${tag}-1-stalled`);
     await copiedReport(p, tag, check, checkSoon);
     await p.close();
@@ -125,16 +125,26 @@ export const run = async ({ PHONE, openPage, check, checkSoon, listReady, wallRe
     const PAGE = 'invoice-template';
     const tag = 'android-zoom-phone-390-dark-render-hangs';
     // From the first request: the phone list warms the newest page's render up before it is opened.
-    const p = await openPage({ ...PHONE, surface: 'page', theme: 'dark', label: tag, routes: { 'GET /designs/:slug/render': { delayMs: 20000, throws: 'HOST_TIMEOUT' } } });
+    const p = await openPage({ ...PHONE, surface: 'page', theme: 'dark', label: tag, routes: { 'GET /designs/:slug/render': { delayMs: 20000, throws: 'HOST_TIMEOUT' }, 'GET /health': { delayMs: 20000, throws: 'HOST_TIMEOUT' } } });
     console.log(tag);
     await listReady(p);
     await p.click(`.dc-row[data-slug="${PAGE}"] .dc-row-main`);
     await p.waitFor('return !!doc.querySelector(".dc-board[data-state=\\"error\\"]")', 'the page with no design file to give up', 30000);
     const said = await p.guest('return doc.querySelector(".dc-board[data-state=\\"error\\"] .dc-placeholder")?.textContent ?? ""');
-    check(said.includes('Stopped at step 1 of 4: the design file never came back from the service.') && said.includes('Copy details'), `${tag}: the page names step 1 (${said})`);
+    check(said.includes('Taking too long: the design file has not come back from the service.') && said.includes('Copy details'), `${tag}: the page says the design file is taking too long (${said})`);
     await p.shot(`${tag}-1-stalled`);
+    // The host holds every service request here, /health included: Copy details still answers within a few seconds, and a
+    // second tap while it works does not queue another copy.
+    const clip = async () => JSON.parse(await p.host('JSON.stringify(window.__host.clipboard.length)'));
+    const before = await clip();
+    await p.guest(`const b = [...doc.querySelectorAll('.dc-board[data-state="error"] .dc-placeholder .oc-sdk-btn')].find((x) => x.textContent.includes('Copy details')); b.click(); b.click();`);
+    check(await p.guest(`return [...doc.querySelectorAll('.dc-board[data-state="error"] .dc-placeholder .oc-sdk-btn')].find((x) => x.textContent.includes('Copy details'))?.dataset.loading === 'true'`), `${tag}: Copy details shows it is working`);
+    await checkSoon(async () => (await clip()) > before, `${tag}: Copy details answers while the host holds requests`, 6000);
+    await p.settle(1500);
+    check((await clip()) === before + 1, `${tag}: two taps made one copy (${(await clip()) - before})`);
+    check(JSON.parse(await p.host('JSON.stringify(window.__host.clipboard.at(-1))')).includes('Extension: unknown'), `${tag}: the service line says unknown`);
     await p.route('GET /designs/:slug/render', null);
-    await p.waitFor('return !(doc.querySelector(".dc-board .dc-placeholder")?.textContent ?? "").includes("Stopped at step 1")', 'the host to give up on the request', 20000);
+    await p.waitFor('return !(doc.querySelector(".dc-board .dc-placeholder")?.textContent ?? "").includes("Taking too long")', 'the host to give up on the request', 20000);
     const after = await p.guest('return doc.querySelector(".dc-board[data-state=\\"error\\"] .dc-placeholder")?.textContent ?? ""');
     check(after.includes('Try again') && after.includes('Copy details'), `${tag}: after the host gives up, Try again and Copy details stay (${after})`);
     await p.click('.dc-board[data-state="error"] .dc-placeholder .oc-sdk-btn');

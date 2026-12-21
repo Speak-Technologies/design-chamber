@@ -68,22 +68,41 @@ export const stalledStep = (trace: FrameTrace): FrameStep | null => {
   return next ?? null;
 };
 
-/** The sentence a stalled screen shows: the step it stopped at, in plain words. */
+/** The sentence a stalled screen shows: the step it is stuck at, in plain words (the report lists every step with its time). */
 export const stallSentence = (trace: FrameTrace): string => {
   switch (lastStep(trace)) {
     case 'asked':
-      return 'Stopped at step 1 of 4: the design file never came back from the service.';
+      return 'Taking too long: the design file has not come back from the service.';
     case 'read':
-      return 'Stopped at step 2 of 4: the design file was read but its frame was never made.';
+      return 'The design file was read but its frame was never made.';
     case 'created':
-      return 'Stopped at step 3 of 4: the frame was created but never loaded on this device.';
+      return 'The frame was created but has not loaded on this device.';
     case 'loaded':
-      return 'Stopped at step 4 of 4: the frame loaded but never answered.';
+      return 'The frame loaded but has not answered.';
     case 'answered':
     case 'sized':
       return 'The screen started late. Try again to show it.';
   }
 };
+
+/** How long Copy details waits for the service's version before it says "unknown". */
+export const VERSION_WAIT_MS = 1_500;
+
+/** The service version, or null when it fails or does not answer within `ms` (a host that holds requests must not hold the report). */
+export const versionWithin = (ask: () => Promise<{ version: string }>, ms: number = VERSION_WAIT_MS): Promise<string | null> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    ask().then(
+      (answer) => {
+        clearTimeout(timer);
+        resolve(answer.version);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(null);
+      },
+    );
+  });
 
 /** The self-test: each kind of tiny frame and how many ms it took to answer, or null when it never did. */
 export type FrameKindResult = { blob: number | null; srcdoc: number | null; data: number | null };
