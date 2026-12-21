@@ -93,7 +93,19 @@ export const withFakeLayout = (inner: (request: GuestRequest) => Promise<GuestRe
     const id = `layout-${seq}`;
     undos.set(id, { slug, before: text });
     texts.set(slug, serializeLayout(next));
-    const label = reason === 'tidy' ? 'Back to the agent’s layout' : moved > 0 ? `Moved ${moved} board${moved === 1 ? '' : 's'}` : 'Layout changed';
+    // The service's own words for the reasons a user can reach from sizes (ops-layout.ts).
+    const label =
+      reason === 'tidy'
+        ? 'Back to the agent’s layout'
+        : reason === 'thumbnail'
+          ? ops.some((op) => op.target.at === 'thumbnail' && op.value !== null && op.value !== undefined)
+            ? 'Thumbnail set'
+            : 'Thumbnail cleared'
+          : reason === 'resize'
+            ? `Resized ${Math.max(moved, 1)} board${moved > 1 ? 's' : ''}`
+            : moved > 0
+              ? `Moved ${moved} board${moved === 1 ? '' : 's'}`
+              : 'Layout changed';
     return json(200, { edit: { id, label, files: ['layout.json'], undoable: true }, version: null, coalesced: seq > 1, stamps: {} });
   };
 

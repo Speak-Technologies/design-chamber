@@ -36,6 +36,8 @@ export type FrameMessageDeps = {
   shortcut: (key: string, shift: boolean) => boolean;
   /** A write to `localStorage` from a frame that shows the live design (saved page data, feature 19). */
   storage: (board: Board, batch: StorageBatch) => void;
+  /** A frame said how tall its document is (the print page strip reads it; nothing here writes). */
+  docHeight?: (board: Board, height: number) => void;
 };
 
 /** What the handler may do with the store: read a source. Nothing that writes (E1). */
@@ -53,8 +55,12 @@ export const createFrameMessageHandler = (ctx: WallContext, deps: FrameMessageDe
     switch (message.type) {
       case 'ready':
         board.main.post(present ? { type: 'set-mode', mode: ctx.frameMode(), keys: present.keys } : { type: 'set-mode', mode: ctx.frameMode() });
+        deps.docHeight?.(board, message.docHeight);
         // A new document: whatever the Properties panel had previewed or read in the old one is gone.
         deps.inspect?.notifyReady(board);
+        return;
+      case 'size':
+        deps.docHeight?.(board, message.docHeight);
         return;
       case 'scroll':
         // The pin tracker repaints the pins; an empty card anchored to the old position closes, a half-written one stays.

@@ -7,12 +7,14 @@
 //   - the fake backend's own (writePending, writeFile, ageDesign, linkDesign, padScreens, unwriteScreen, stallFrames, addDirections, addFlow, addRow, failNextRestore, touchTokens, checks, pageState, artifacts);
 //   - `route(key, override)` / `clearRoutes()`: answer one route yourself (see `RouteOverride`);
 //   - `layout`: the free canvas's layout.json, layout op and agent notes (`fake-layout.ts`);
+//   - `walls`, `sizes`: the wall and size edit ops (`fake-walls.ts`, `fake-sizes.ts`);
 //   - the page URL's `?routes=<json>` sets overrides before the first request, which `route()` cannot:
 //     {"GET /status/designs": {"status": 200, "body": {"rows": [], "total": 0}}}.
 
 import { ROUTE_KEYS, type RouteKey } from '../../../src/shared/api.ts';
 import type { HostLike } from '../../../src/guest/host.ts';
 import { withFakeLayout, type FakeLayoutHooks } from './fake-layout.ts';
+import { withFakeSizes, type FakeSizesHooks } from './fake-sizes.ts';
 import { withFakeWalls, type FakeWallsHooks } from './fake-walls.ts';
 import { createFakeTransport, type FakeTransport, type RouteOverride } from './fake-transport.ts';
 
@@ -23,6 +25,8 @@ export type FakeHooks = Pick<FakeTransport['backend'], 'writePending' | 'writeFi
   /** The free canvas: layout.json, the layout op and agent notes (`fake-layout.ts`). */
   layout: FakeLayoutHooks;
   walls: FakeWallsHooks;
+  /** Sizes: the size edit op and its Undo (`fake-sizes.ts`). */
+  sizes: FakeSizesHooks;
 };
 
 const isRouteKey = (key: string): key is RouteKey => (ROUTE_KEYS as readonly string[]).includes(key);
@@ -68,7 +72,8 @@ export const installFakeHost = <T extends HostLike>(real: T): T => {
   const live = new URLSearchParams(location.search).get('live') === '1';
   for (const [key, override] of routesFromUrl()) fake.routes.set(key, override);
   const walls = withFakeWalls(fake.serviceRequest);
-  const layout = withFakeLayout(walls.serviceRequest);
+  const sizes = withFakeSizes(walls.serviceRequest);
+  const layout = withFakeLayout(sizes.serviceRequest);
   (window as unknown as { __dcFake?: FakeHooks }).__dcFake = {
     writePending: fake.backend.writePending,
     writeFile: fake.backend.writeFile,
@@ -106,6 +111,7 @@ export const installFakeHost = <T extends HostLike>(real: T): T => {
     routeHits: fake.routes.hits,
     layout: layout.hooks,
     walls: walls.hooks,
+    sizes: sizes.hooks,
   };
   return new Proxy(real, {
     get: (target, key, receiver) => (key === 'serviceRequest' ? (live ? liveRequest : layout.serviceRequest) : Reflect.get(target, key, receiver)),

@@ -33,6 +33,7 @@ import { rowCapReason } from '../model/row-marks-model.ts';
 import { ORDER_KEPT_ARRANGED } from '../model/arrange-model.ts';
 import { directionsRoom, newScreenRoom, screenMenu, shiftOrder, type ScreenGate } from '../model/screens-model.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
+import { SIZES_ENTRY, sizesFor } from './feature-sizes.ts';
 import { undoSlotFor } from './feature-undo.ts';
 import type { FeatureMount } from './view-context.ts';
 import type { ScreenMove } from './wall-types.ts';
@@ -251,6 +252,11 @@ export const mount: FeatureMount = (ctx) => {
   // ---------------------------------------------------------------- wall events
 
   const offMenu = wall.onScreenMenu(({ screenId, anchor, part, viewport }) => {
+    // A board's size, pressed in its label: the sizes menu itself (feature-sizes.ts), not the screen menu.
+    if (part === 'size') {
+      if (viewport !== undefined) sizesFor(wall)?.open(screenId, viewport, anchor);
+      return;
+    }
     const detail = ctx.detail();
     const screens = detail.design.screens;
     const index = screens.findIndex((screen) => screen.id === screenId);
@@ -273,7 +279,11 @@ export const mount: FeatureMount = (ctx) => {
     // only for the current design: an old version on show exports from the Versions drawer instead (B14-3).
     const exports = pictureExportsFor(wall);
     const exportable = exports !== undefined && viewport !== undefined && currentDevice().form !== 'phone' && ctx.viewing() === null && part !== 'flow' && part !== 'row';
-    const items = exportable ? [...menu.items, { separator: true } as const, ...exports.boardEntries(screenId)] : menu.items;
+    const exportItems = exportable ? [{ separator: true } as const, ...exports.boardEntries(screenId)] : [];
+    // Sizes (WP-C4): one entry that opens the sizes menu for this board's size; not on a flow or a row's own ⋯.
+    const sizes = sizesFor(wall);
+    const sizeItems = sizes !== undefined && viewport !== undefined && part !== 'flow' && part !== 'row' ? [{ separator: true } as const, sizes.menuEntry(viewport)] : [];
+    const items = [...menu.items, ...sizeItems, ...exportItems];
     openMenu(
       anchor,
       items,
@@ -282,6 +292,7 @@ export const mount: FeatureMount = (ctx) => {
         else if (id === 'up' || id === 'down') shift(screenId, id);
         else if (id === 'trash') trash(screenId);
         else if (id === 'directions') askForDirections(screenId, anchor);
+        else if (id === SIZES_ENTRY && viewport !== undefined) setTimeout(() => sizesFor(wall)?.open(screenId, viewport, anchor), 0);
         else if ((id === 'export-png' || id === 'export-pdf') && exportable && viewport !== undefined) exports.boardPick(id === 'export-pdf' ? 'pdf' : 'png', screenId, viewport);
       },
       menu.notes,

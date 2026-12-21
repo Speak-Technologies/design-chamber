@@ -229,6 +229,21 @@ changed since the wall drew them ("The design's sizes changed while you were wor
   with Undo.
 - Set as thumbnail is the layout edit above; a thumbnail on a removed size falls back to the default.
 
+### Sizes (what the user sees, WP-C4)
+- A board's size in its header opens the **sizes menu** (the screen's ⋯ has **Sizes…** too, for its first board; the
+  selection toolbar has **Size** for one selected board). Entries: Add size…, Change size…, Save as a size… (responsive
+  only), Rename size…, Remove size, Set as thumbnail. A refusal is said where the user is looking: under the field of
+  the dialog (which keeps what was typed) or in a notice. The service's sentences are shown as written.
+- The rail and a phone use a full sheet for the pickers; the page uses a dialog. A phone and the rail have no width
+  handle: they can still add, change, rename and remove sizes.
+- **Width handle** on a responsive board: a slider (`role="slider"`, 320 to 1,920) with a live "1,148 wide" readout,
+  the same 12 px snap as the service. The width leaves as a `layout` edit (reason `resize`) so it is one Undo step
+  with the rest of the arrangement.
+- **Print page strip**: the frame reports its document height; the strip counts pages from it (20 shown, then "and N
+  more pages") and **Show all pages** sets the board's height to all of them through the same `layout` edit.
+- The dialogs and the strip never touch the design's files from the page: every change is a `size` or `layout` edit
+  through the service client.
+
 ## What the agent is told
 - `design_read` (and `dc read`) lists the walls with their screen counts, how many boards the user placed, the
   boards and elements the user locked, the agent's notes the user edited, and the user's own notes. Note text is

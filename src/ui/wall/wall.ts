@@ -142,6 +142,11 @@ export type WallHandle = {
    * batch; the saved-page-data controller keeps the one store. Nothing from an old version's frame arrives here.
    */
   onStorageBatch: (listener: (boardId: string, batch: StorageBatch) => void) => () => void;
+  /**
+   * Sizes (Phase 4 C-4), read only: a frame reported how tall its document is (`ready`, then `size` when it changes). The listener gets the
+   * board's id and the document height in px; the print page strip counts pages from it. Advisory (a design can forge it for its own board).
+   */
+  onDocHeight: (listener: (boardId: string, docHeight: number) => void) => () => void;
   /** Push accepted changes to the live design's other ready frames (`storage-sync`); the writer's own board is skipped. */
   syncStorage: (batch: StorageBatch, exceptBoardId: string | null) => void;
   /** Seam S5 (build strip): highlight the boards of these sources (screen ids; null = the page); null clears. */
@@ -246,6 +251,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   const ghostPress = createListeners<[HTMLElement]>();
   const reorders = createListeners<[ScreenMove]>();
   const storageBatches = createListeners<[string, StorageBatch]>();
+  const docHeights = createListeners<[string, number]>();
   const pins = createPinLayer(ctx, camera, popovers, boardLookup);
   const hit = createHitController(ctx, { camera, popovers, picks, boards: boardLookup, isPanning: () => input().isPanning() });
   const boards = createBoardSet(ctx, {
@@ -284,7 +290,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   input.bind(inputController);
   // The handler reads sources through the view's cache and can reach nothing that writes (E1, see frame-messages.ts).
   frameMessage.bind(
-    createFrameMessageHandler(ctx, { camera, hit, popovers, picks, load: boards.load, shortcut: inputController.shortcut, inspect, storage: (board, batch) => storageBatches.emit(board.art.id, batch) }, { loadSource: (slug, screen) => sources.get(slug, screen ?? null) }),
+    createFrameMessageHandler(ctx, { camera, hit, popovers, picks, load: boards.load, shortcut: inputController.shortcut, inspect, storage: (board, batch) => storageBatches.emit(board.art.id, batch), docHeight: (board, height) => docHeights.emit(board.art.id, height) }, { loadSource: (slug, screen) => sources.get(slug, screen ?? null) }),
   );
 
   boards.rebuild();
@@ -473,6 +479,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       });
     },
     onStorageBatch: storageBatches.add,
+    onDocHeight: docHeights.add,
     syncStorage: (batch, exceptBoardId) => {
       // A frame that is still loading was seeded when its document was made; one on an old version has storage of its own.
       if (ctx.version !== null && !ctx.compare) return;

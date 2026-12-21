@@ -84,6 +84,31 @@ like any other. The rail and a phone show them and change none. Fit takes them i
 Everything else (snapping, keys, New chips, what happens when a save fails, the notes in full): [Free canvas](../features/free-canvas.md).
 Screens: `test/ui/visual/scenarios/free-canvas-arrange.mjs`, `free-canvas-first-run.mjs`, `free-canvas-surfaces.mjs`, `free-canvas-notes.mjs`.
 
+## Sizes
+Every board's header says its size ("Laptop · 1280×800"). In Edit mode on a canvas that size is a button: press it and a
+small menu opens for that board, or use the screen's ⋯ and pick **Sizes…** (the ⋯ is on a screen's first board; every
+other size is reached from its own header). On the full-screen page the selection toolbar has the same menu under
+**Size** when one board is selected. The rail and a phone show the same menu and the pickers in a full sheet.
+
+- **Add size…** opens a picker: Screens (Phone, Tablet, Laptop, Desktop), Other sizes, Print (Letter and A4, portrait or
+  landscape), Responsive, or a custom width and height with a name. A size the screen already has is greyed out and
+  says so. **Add size** stays off until a size is picked and its tooltip says "Choose a size first." A design holds up
+  to 8 sizes.
+- **Change size…** gives this board another size of the same kind, or a custom width and height. What it can't become
+  is greyed out with the reason.
+- **Save as a size…** (responsive boards): names the width the board has now and keeps it as a size of this screen.
+- **Rename size…** and **Remove size**. A name another size has is refused under the field with the service's
+  sentence, and what you typed stays. Remove has no question: a notice names the screens that fall back to another
+  size and keeps **Undo** for 30 seconds. The last size can't be removed and the entry says why.
+- **Set as thumbnail** makes this board the library card's picture (**Use the default thumbnail** takes it back).
+- A **responsive** board has a handle on its right edge (full-screen page only). Drag it, or focus it and use the arrow
+  keys (12 px, Shift and an arrow 120 px, Home and End for the ends). The width stays between 320 and 1,920, snaps to a
+  size the design already has within 12 px and says what it matched ("1,280 wide, same as Laptop"). One pause after
+  the last key, or letting go of the pointer, saves it as one change.
+- A **print** board has a strip under it with the number of pages and the page numbers, at most 20 with "and N more
+  pages" after them, and a button that makes the board tall enough to show every page (and back to one page).
+- All of it works on the current design only. On an old version every entry is off and says "Back to the current design to change sizes." Every change goes through the same Undo as other edits (Ctrl or ⌘+Z).
+
 ## Walls
 A canvas can hold several walls, each with its own screens. On the full-screen page a strip of tabs sits over the wall:
 one tab per wall with its screen count, **Add wall** at the end, and ⋯ for the open wall's actions. A canvas with one

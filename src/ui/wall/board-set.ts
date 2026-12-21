@@ -549,7 +549,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
           ? stepLabel(flow.index, flow.row.steps.length, art.screen)
           : member !== null && art.screen
             ? rowMemberLabel(member.index, member.row.members.length, member.row.name, art.screen)
-            : artboardLabel(shown, art.viewport);
+            : artboardLabel(shown, art.viewport, art.rect.w);
     // A step's number and title are read as "Step 2 of 4, Shipping"; the visible "2 · Shipping" is for the eye. A member's title
     // is read with its place in the row.
     const described = flow !== null || member !== null;
@@ -564,6 +564,29 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
         : [h('span', { class: 'dc-label-sep', 'aria-hidden': 'true' }, '·'), h('span', { class: 'dc-label-dims', ...seen }, text.detail)]),
     );
     board.labelText.title = text.full;
+    // A plain screen's size is a button that opens its sizes menu (Add, Change, Rename, Remove; sizes.css): the ⋯ opens the menu for
+    // the first board only, and a screen's other sizes are reached from their own label.
+    const dims = board.labelText.querySelector<HTMLElement>('.dc-label-dims');
+    const screenId = art.screen?.id;
+    if (dims !== null && screenId !== undefined && !described && directionOf(board) === null && !pageMode && ctx.detail.design.kind === 'canvas' && ctx.mode === 'edit') {
+      dims.setAttribute('role', 'button');
+      dims.tabIndex = 0;
+      dims.dataset.sizes = 'true';
+      dims.dataset.board = art.id;
+      dims.title = `${text.full}. Change this size, or add, rename or remove one`;
+      const press = (): void => {
+        if (!ctx.disposed && ctx.screensBusy === null) deps.onScreenMenu({ screenId, anchor: dims, part: 'size', viewport: art.viewport.id });
+      };
+      // A press on the size is never the start of a label drag.
+      dims.addEventListener('pointerdown', (event) => event.stopPropagation());
+      dims.addEventListener('click', press);
+      dims.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        event.stopPropagation();
+        press();
+      });
+    }
     board.labelStatus.replaceChildren();
     const state = board.main.state();
     if (state === 'loading' && board.live) append(board.labelStatus, h('span', { class: 'dc-status dc-status-spin', role: 'status', 'aria-label': 'Loading' }));

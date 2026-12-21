@@ -33,6 +33,7 @@ import { pageViewOptions, remoteBannerHidden, remoteNotice, resolvePageView, sho
 import * as arrangeFeature from './feature-arrange.ts';
 import * as askBar from './feature-ask-bar.ts';
 import * as notesFeature from './feature-notes.ts';
+import * as sizesFeature from './feature-sizes.ts';
 import * as wallsFeature from './feature-walls.ts';
 import { createWallsState } from './walls-state.ts';
 import { includeWallsEntry, presentScope, presentTitle, wallPrefsKey } from '../model/walls-model.ts';
@@ -1096,6 +1097,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       mountFeature('notes', notesFeature.mount),
       // After the free canvas: its Move to wall button joins the arrange bar, and the edit notices share the one undo slot.
       mountFeature('walls', wallsFeature.mount),
+      // After the free canvas (its width and height edits leave through the one pipeline) and the screens feature (its ⋯ menu opens ours).
+      mountFeature('sizes', sizesFeature.mount),
       // Last: the notices it shows land after the ones the other features raise (their order is fixed by the notices region).
       mountFeature('saved page data', pageData.mount),
     ];
