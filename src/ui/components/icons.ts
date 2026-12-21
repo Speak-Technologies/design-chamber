@@ -9,6 +9,8 @@ const ICONS = {
   minus: ['M5 12h14'],
   more: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'],
   chevron: ['m6 9 6 6 6-6'],
+  // A magnifying glass: Find.
+  search: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'm20 20-3.5-3.5'],
   close: ['M18 6 6 18', 'm6 6 12 12'],
   check: ['M20 6 9 17l-5-5'],
   // A cog: the Settings control on both surfaces (Phase 2.6 L1a replaces the sliders glyph).

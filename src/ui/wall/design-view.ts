@@ -49,6 +49,7 @@ import { createPageData } from './feature-page-state.ts';
 import * as screens from './feature-screens.ts';
 import * as system from './feature-system.ts';
 import * as tweaks from './feature-tweaks.ts';
+import * as find from './feature-find.ts';
 import * as layers from './feature-layers.ts';
 import * as properties from './feature-properties.ts';
 import type { DrawerContent, DrawerKind, FeatureMount, FilledDrawerKind, ViewContext } from './view-context.ts';
@@ -514,8 +515,16 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       return button && !button.hidden ? (button.getAttribute('aria-label') ?? 'Tweaks') : null;
     };
 
+    const menuFeatures: Array<{ entries: () => readonly MenuEntry[]; select: (id: string) => void }> = [];
+    /** Features' entries go before the menu's first divider (or first, with a divider after, when there is none). */
+    const withFeatureEntries = (base: MenuEntry[]): MenuEntry[] => {
+      const extra = menuFeatures.flatMap((feature) => feature.entries());
+      if (extra.length === 0) return base;
+      const at = base.findIndex((entry) => 'separator' in entry);
+      return at < 0 ? [...extra, { separator: true }, ...base] : [...base.slice(0, at), ...extra, ...base.slice(at)];
+    };
     const moreEntries = (): MenuEntry[] =>
-      viewerMenuEntries({
+      withFeatureEntries(viewerMenuEntries({
         compact,
         isPage,
         copyHtmlTooLarge: htmlChars !== null && htmlChars > HOST_CLIPBOARD_MAX,
@@ -528,9 +537,15 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         pictures: compact ? pictures.railEntries() : undefined,
         handoff: compact ? handoff.entry() : undefined,
         layers: currentDevice().form === 'phone',
-      });
+      }));
 
     const onMore = (id: string): void => {
+      for (const feature of menuFeatures) {
+        if (feature.entries().some((entry) => 'id' in entry && entry.id === id)) {
+          feature.select(id);
+          return;
+        }
+      }
       switch (id) {
         case 'chat':
           void continueInChat(slug);
@@ -1058,6 +1073,16 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         close: closeDrawer,
         isBottomSheet: () => drawer?.sheet.el.dataset.variant === 'bottom',
       },
+      menu: {
+        register: (entries, select) => {
+          const feature = { entries, select };
+          menuFeatures.push(feature);
+          return () => {
+            const at = menuFeatures.indexOf(feature);
+            if (at >= 0) menuFeatures.splice(at, 1);
+          };
+        },
+      },
       onKeepDirection: keepListeners.add,
       onDragFiles: dragFilesListeners.add,
       onBeforeLeave: (guard) => {
@@ -1104,6 +1129,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       // Before references: a file dropped on a picture is taken by Replace first (its capture listener runs before the references layer's); after Edit text (one undo slot).
       mountFeature('layers', layers.mount),
       mountFeature('references', references.mount),
+      // After Layers (its button sits beside Layers) and Edit text (the replace notice shares the one undo slot).
+      mountFeature('find', find.mount),
       // After Edit text (its toolbar opens the panel; one undo slot) and the ask bar (Ask the agent fills it).
       mountFeature('properties', properties.mount),
       mountFeature('free canvas', arrangeFeature.mount),

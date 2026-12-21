@@ -33,6 +33,7 @@ import { createFakeReferences, type FakeReferences } from './fake-references.ts'
 import { createFakeTokens, type FakeTokens } from './fake-tokens.ts';
 import { createFakeExports, type FakeExports } from './fake-exports.ts';
 import { createFakeHandoff, type FakeHandoff } from './fake-handoff.ts';
+import { createFakeFind, sourceHash, type FakeFind } from './fake-find.ts';
 import { createFakeWhiteboards, type FakeWhiteboardHooks } from './fake-whiteboards.ts';
 import { createFakeData, type FakeDataHooks } from './fake-data.ts';
 import { COFFEE, SAGE, SLATE, coffeeCheckout, coffeeDirection, coffeeHome, coffeePricing, invoicePage, onboardingScreen, pricingPage, withPageDataDemo, type Palette } from './fake-docs.ts';
@@ -442,7 +443,7 @@ export const createFakeBackend = (): FakeBackend => {
   /** Designs whose frames open but never say `ready` (`stallFrames`). */
   const stalled = new Set<string>();
   const docFor = (slug: string, rec: Rec, screenId: string | undefined, versionId: string | undefined): string =>
-    `${stalled.has(slug) ? '<meta http-equiv="Content-Security-Policy" content="script-src \'none\'">' : ''}${docBody(slug, rec, screenId, versionId)}`;
+    `${stalled.has(slug) ? '<meta http-equiv="Content-Security-Policy" content="script-src \'none\'">' : ''}${(versionId === undefined ? findEdits.textOf(slug, screenId ?? null) : undefined) ?? docBody(slug, rec, screenId, versionId)}`;
   const docBody = (slug: string, rec: Rec, screenId: string | undefined, versionId: string | undefined): string => {
     const latest = rec.versions[rec.versions.length - 1]?.id;
     const old = versionId !== undefined && versionId !== latest;
@@ -481,11 +482,22 @@ export const createFakeBackend = (): FakeBackend => {
     rec.rev += 1;
   };
 
+  // Phase 4 WP-C6: Replace all and Link to..., in memory (a changed screen shows the text the edit made).
+  const findEdits: FakeFind = createFakeFind({
+    design: (slug) => get(slug).design,
+    base: (slug, screenId) => docBody(slug, get(slug), screenId ?? undefined, undefined),
+    written: (slug, screenId) => get(slug).written.has(screenId),
+    changed: (slug) => {
+      touch(get(slug));
+      emit(slug, 'design');
+    },
+  });
+
   const warningBook = new Map<string, DesignWarning[]>();
 
   const detail = (slug: string, rec: Rec): RouteResponse<'GET /designs/:slug'> => {
     const screens: Record<string, { exists: boolean; size: number; mtime: string | null }> = {};
-    for (const s of rec.design.screens) screens[s.id] = { exists: rec.written.has(s.id), size: rec.written.has(s.id) ? 18_400 : 0, mtime: rec.written.has(s.id) ? rec.design.updated : null };
+    for (const s of rec.design.screens) screens[s.id] = { exists: rec.written.has(s.id), size: rec.written.has(s.id) ? 18_400 + rec.rev : 0, mtime: rec.written.has(s.id) ? rec.design.updated : null };
     return {
       slug,
       path: `${root}\\${slug}`,
@@ -844,8 +856,8 @@ export const createFakeBackend = (): FakeBackend => {
     },
     'GET /designs/:slug/source': ({ params, query }) => {
       const rec = get(params.slug);
-      const text = docFor(params.slug ?? '', rec, query.screen, undefined);
-      return { text, bytes: text.length, sha256: `src:${text.length}`, utf8: true, link: false };
+      const text = findEdits.textOf(params.slug ?? '', query.screen ?? null) ?? docFor(params.slug ?? '', rec, query.screen, undefined);
+      return { text, bytes: text.length, sha256: sourceHash(text), utf8: true, link: false };
     },
     'GET /designs/:slug/thumbnail': ({ params }) => {
       const rec = get(params.slug);
@@ -951,6 +963,7 @@ export const createFakeBackend = (): FakeBackend => {
     'POST /designs/:slug/edits': ({ params, body }) => {
       const rec = get(params.slug);
       if (body.op === 'reorder' || body.op === 'duplicate' || body.op === 'trash-screen' || body.op === 'keep-direction') return screenEdit(params.slug ?? '', rec, body);
+      if (body.op === 'replace-text' || body.op === 'goto') return findEdits.handle(params.slug ?? '', body);
       if (body.op === 'token-reset') return designSystem.resetTokens(params.slug ?? '', body.base, body.names);
       if (body.op === 'tokens') return tokens.edit(params.slug ?? '', body.base, body.values, rec.design.tweaks);
       throw new ServiceError('internal', 'This part of Design Chamber (edits) is not built yet.');
@@ -958,6 +971,7 @@ export const createFakeBackend = (): FakeBackend => {
     'POST /designs/:slug/edits/:id/undo': ({ params }) => {
       const rec = get(params.slug);
       if (tokens.hasUndo(params.id ?? '')) return tokens.undo(params.slug ?? '', params.id ?? '');
+      if (findEdits.undo(params.slug ?? '', params.id ?? '')) return { files: [], stamps: {}, version: null };
       const undo = undos.get(params.id ?? '');
       if (!undo) throw new ServiceError('not-found', "This edit can't be undone any more.");
       undos.delete(params.id ?? '');

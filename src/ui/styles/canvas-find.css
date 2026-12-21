@@ -1,0 +1,257 @@
+/* ===== Phase 4 C-6: Find and replace =====
+   A card over the top of the wall (in the stage's overlay layer, the card look of the selection toolbar and the comment box). Host tokens
+   only; the controls are the kit's, sized like the Layers panel's, the nearest sibling. Rows have a fixed height so a long list is a window. */
+
+.dc-find {
+  position: absolute;
+  top: var(--dc-s3);
+  right: var(--dc-s3);
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  box-sizing: border-box;
+  width: min(420px, calc(100% - var(--dc-s3) * 2));
+  max-height: calc(100% - var(--dc-s3) * 2);
+  padding: var(--dc-s3);
+  border: 1px solid var(--oc-sdk-float-edge);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  pointer-events: auto;
+  cursor: default;
+}
+.dc-find[hidden],
+.dc-find [hidden] {
+  display: none;
+}
+[data-dc-form='phone'] .dc-find,
+.dc-design[data-compact='true'] .dc-find {
+  top: var(--dc-s2);
+  right: var(--dc-s2);
+  left: var(--dc-s2);
+  width: auto;
+  max-height: calc(100% - var(--dc-s2) * 2);
+}
+.dc-find-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dc-s2);
+}
+.dc-find-title {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.dc-find-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+}
+.dc-find-row {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+}
+.dc-find-input.oc-sdk-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  font-size: 0.75rem;
+}
+.dc-find-steps {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0;
+}
+.dc-find-step svg {
+  transform: rotate(0deg);
+}
+.dc-find-step[data-dir='up'] svg {
+  transform: rotate(180deg);
+}
+.dc-find-position {
+  min-width: 3.5em;
+  color: var(--oc-muted);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+.dc-find-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1);
+}
+.dc-find-scope.oc-sdk-input {
+  flex: 1 1 8em;
+  min-width: 0;
+  height: 24px;
+  font-size: 0.75rem;
+}
+.dc-find-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s2);
+  justify-content: flex-end;
+}
+.dc-find-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.dc-find-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+}
+.dc-find-line,
+.dc-find-note,
+.dc-find-empty {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.dc-find-note[data-tone='warning'] {
+  color: var(--dc-warning-text);
+}
+.dc-find-empty[data-tone='error'] {
+  color: var(--dc-error-text);
+}
+.dc-find-refusal-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dc-s2);
+}
+.dc-find-refusal {
+  margin: 0;
+  color: var(--dc-error-text);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.dc-find-state:empty {
+  display: none;
+}
+
+/* ---- The results: a window of fixed-height rows ---- */
+.dc-find-list {
+  flex: 1 1 auto;
+  min-height: 72px;
+  max-height: min(252px, 34vh);
+  margin: 0 calc(var(--dc-s1) * -1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--dc-r);
+}
+.dc-find-list:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-find-rows {
+  box-sizing: content-box;
+}
+.dc-find-group,
+.dc-find-item {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 var(--dc-s2);
+  font-size: 0.75rem;
+}
+[data-dc-pointer='coarse'] .dc-find-group,
+[data-dc-pointer='coarse'] .dc-find-item {
+  height: var(--dc-touch);
+}
+.dc-find-group {
+  justify-content: space-between;
+  color: var(--oc-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+.dc-find-group-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-find-group-count {
+  flex: none;
+  font-weight: 400;
+}
+.dc-find-item {
+  border-radius: var(--dc-r);
+  color: var(--oc-fg);
+  cursor: pointer;
+}
+.dc-find-item:hover {
+  background: var(--oc-hover);
+}
+.dc-find-item[aria-selected='true'] {
+  background: color-mix(in srgb, var(--oc-primary) 14%, transparent);
+  box-shadow: inset 2px 0 0 var(--oc-primary);
+}
+.dc-find-item[data-locked='true'] {
+  color: var(--oc-muted);
+}
+.dc-find-words {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-find-before,
+.dc-find-after {
+  color: var(--oc-muted);
+}
+.dc-find-match {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--oc-primary) 24%, transparent);
+  color: inherit;
+  font-weight: 600;
+}
+.dc-find-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--oc-muted);
+  font-size: 0.6875rem;
+}
+@media (forced-colors: active) {
+  .dc-find {
+    border-color: CanvasText;
+  }
+  .dc-find-item[aria-selected='true'] {
+    outline: 2px solid Highlight;
+  }
+  .dc-find-match {
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dc-find {
+    animation: dc-find-in 140ms ease-out;
+  }
+}
+@keyframes dc-find-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
