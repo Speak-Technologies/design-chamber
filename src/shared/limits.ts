@@ -1214,3 +1214,9 @@ export const DATA_CHECK_THEME_BYTES_MAX = 2_048;
 export const DATA_GUIDE_TEXT_MAX = 10_000;
 
 // ---- end Phase 4: Data ----
+
+// ---- Phase 4 Data WP-D3 (additive): how many changes one request may carry (AD-D13) ----
+/** `PATCH /data/:slug/saved/:dataset`: saved-row ops per body. */
+export const DATA_SAVED_OPS_MAX = 50;
+/** `POST /data/:slug/edits`: hand-edit ops per body. */
+export const DATA_EDIT_OPS_MAX = 20;
