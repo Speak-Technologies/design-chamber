@@ -194,7 +194,7 @@ test('cache: least recently used out over the budget, never a held entry; clear 
   const cache = createMediaCache(counting, { ...options, budgetBytes: (files[0]?.length ?? 0) + 10 });
   const a = await cache.load(SLUG, 'assets/p0.png');
   const b = await cache.load(SLUG, 'assets/p1.png');
-  assert.deepEqual(urls.revoked, [], 'both held: over the budget, nothing goes');
+  assert.equal(urls.revoked.length, 0, 'both held: over the budget, nothing goes');
   b.release();
   assert.deepEqual(urls.revoked, [b.url], 'p0 is held, so p1 goes');
   const c = await cache.load(SLUG, 'assets/p2.png');
@@ -251,11 +251,11 @@ test('queue: progress to done, the asset named; at most 4 files open at once; a 
 test('queue: cancel deletes the service upload; a chunk with no answer is sent again; a failed task retries from the start', async () => {
   const { service, client } = fakeClient();
   let failChunks = 0;
-  let holdFirst: (() => void) | null = null;
+  const hold: { release: (() => void) | null } = { release: null };
   const flaky: Pick<ServiceClient, 'call'> = {
     call: (async (key: string, ...args: unknown[]) => {
       if (key === 'PUT /whiteboards/:slug/media-uploads/:uploadId/:index') {
-        if (holdFirst === null && failChunks === -1) await new Promise<void>((resolve) => (holdFirst = resolve));
+        if (hold.release === null && failChunks === -1) await new Promise<void>((resolve) => (hold.release = resolve));
         if (failChunks > 0) {
           failChunks -= 1;
           throw new ServiceError('REQUEST_FAILED', 'The Design Chamber service did not answer. Try again.');
@@ -286,10 +286,10 @@ test('queue: cancel deletes the service upload; a chunk with no answer is sent a
   // Cancel while a chunk is in flight: the service's upload is deleted and nothing lands.
   failChunks = -1;
   const [cancelled] = queue.add(SLUG, [fileOf(png(32, 32, { tail: 'c'.repeat(100_000) }), 'cancelled.png')]);
-  while (holdFirst === null) await new Promise((resolve) => setImmediate(resolve));
+  while (hold.release === null) await new Promise((resolve) => setImmediate(resolve));
   queue.cancel(cancelled ?? '');
   assert.equal(queue.tasks()[2]?.state, 'cancelled');
-  (holdFirst as () => void)();
+  hold.release();
   failChunks = 0;
   await queue.idle();
   await new Promise((resolve) => setImmediate(resolve));

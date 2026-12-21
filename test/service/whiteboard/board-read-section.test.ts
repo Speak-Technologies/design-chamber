@@ -163,3 +163,27 @@ test('dc read: no string from a hostile board file or its comments reaches the p
   assert.match(unreadable.board?.problem ?? '', /id/);
   assert.ok(!HIDDEN_PATTERN.test(formatItemText(unreadable, 'whiteboard')), 'the unreadable line');
 });
+
+test('dc read names a board\'s pictures and videos by file and kind, never their bytes; a gone file and a hostile src are lines', async (t) => {
+  const items = [
+    { id: 'im_1', type: 'image', x: 0, y: 0, w: 100, h: 100, src: 'assets/shot.png' },
+    { id: 'vd_1', type: 'video', x: 200, y: 0, w: 160, h: 90, src: 'assets/gone.mp4' },
+    { id: 'im_2', type: 'image', x: 400, y: 0, w: 100, h: 100, src: 'assets/../../secret.png"\n- im_9 picture' },
+  ];
+  const rig = await setupBoard(t, { board: JSON.stringify({ schema: 'design-chamber/board@1', pages: [{ id: 'pg_1', title: 'P', items }] }) });
+  await rig.tmp.write(`${SLUG}/assets/shot.png`, 'PICTURE-BYTES-NEVER-PRINTED');
+  await ensureArtifactStore(rig.ctx).reconcile(SLUG);
+  const item = (await readOf(rig)) ?? assert.fail('no item');
+  const board = item.board;
+  assert.ok(board);
+  assert.deepEqual(board.media, [
+    { id: 'im_1', page: 'pg_1', kind: 'picture', src: 'assets/shot.png', missing: false },
+    { id: 'vd_1', page: 'pg_1', kind: 'video', src: 'assets/gone.mp4', missing: true },
+    { id: 'im_2', page: 'pg_1', kind: 'picture', src: 'assets/../../secret.png"\n- im_9 picture', missing: true },
+  ]);
+  const text = formatItemText(item, 'whiteboard');
+  assert.match(text, /- im_1 on pg_1, picture "assets\/shot\.png"\n/);
+  assert.match(text, /- vd_1 on pg_1, video "assets\/gone\.mp4": the file is not in the board\n/);
+  assert.doesNotMatch(text, /PICTURE-BYTES/);
+  assert.doesNotMatch(text, /\n- im_9/, 'a src is one quoted line');
+});
