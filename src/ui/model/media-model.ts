@@ -148,3 +148,30 @@ export const startFocus = (objectPosition: string | null): { x: number; y: numbe
 
 /** The words for a progress bar: "Uploading hero.png, 40%". */
 export const progressWords = (name: string, fraction: number): string => `${MEDIA_COPY.uploading(name)}, ${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%`;
+
+/**
+ * One Replace at a time. Cancel frees the gate at once and marks the run it stopped as stale, so a new Replace can start while
+ * the old one is still winding down, and the old one ending late can neither free the new one nor act on its result.
+ */
+export type RunGate = { begin: () => number | null; cancel: () => void; stale: (token: number) => boolean; busy: () => boolean; end: (token: number) => void };
+export const createRunGate = (): RunGate => {
+  let current = 0;
+  let running = false;
+  return {
+    begin: () => {
+      if (running) return null;
+      running = true;
+      current += 1;
+      return current;
+    },
+    cancel: () => {
+      current += 1;
+      running = false;
+    },
+    stale: (token) => token !== current,
+    busy: () => running,
+    end: (token) => {
+      if (token === current) running = false;
+    },
+  };
+};

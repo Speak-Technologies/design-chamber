@@ -28,6 +28,8 @@ export type ViewSlots = {
   railTools: HTMLElement;
   /** Full-screen toolbar, after Comments: the References button goes here (out of the layout while empty). */
   referencesSlot: HTMLElement;
+  /** The rail's Wall row, after Manage (the Layers button): room the tools row above does not have at 320 px. Detached on the full-screen page. */
+  railRowSlot: HTMLElement;
   /** A row between the toolbar and the wall (inside the wall's column): the walls strip on the page, the Wall select on the rail. Out of the layout while empty. */
   wallBar: HTMLElement;
 };

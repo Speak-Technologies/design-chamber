@@ -632,4 +632,10 @@
     forced-color-adjust: none;
   }
 }
+/* The rail's Wall row: Manage on the left, Layers at the end. */
+.dc-rail-row-slot {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+}
 /* ===== end canvas layers ===== */

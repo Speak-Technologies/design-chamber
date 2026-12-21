@@ -157,6 +157,15 @@ export const run = async (helpers) => {
       check((await attr(`${ROW(target)} .dc-layer-toggle[data-kind="lock"]`, 'aria-pressed')) === 'true', `${tag}: the lock button says it is pressed`);
       check(await p.guest(`return !!doc.querySelector('${ROW(target)} .dc-layer-lock')`), `${tag}: a locked row carries a badge, not only a colour`);
       await p.shot(`${tag}-5-locked`);
+      // QA round 1, finding 1: Edit text is a hand edit too. A press on the locked part says so and does not open the editor.
+      if (kind === 'page') {
+        const ring = await p.rect('.dc-selected');
+        if (ring) await p.clickAt(ring.x + ring.w / 2, ring.y + ring.h / 2);
+        await checkSoon(() => p.guest(`return !!doc.querySelector('.dc-seltoolbar')`), `${tag}: a press on the locked part shows the toolbar`);
+        await checkSoon(async () => straight((await text('.dc-seltoolbar-reason')) ?? '').includes('Unlock it to change it.'), `${tag}: Edit text says the part is locked (${await text('.dc-seltoolbar-reason')})`);
+        check(await p.guest(`return doc.querySelector('.dc-seltoolbar [data-action=edit]')?.getAttribute('aria-disabled') === 'true'`), `${tag}: and Edit text is off`);
+        await p.key('Escape');
+      }
       await p.click(`${ROW(target)} .dc-layer-toggle[data-kind="lock"]`);
       await checkSoon(async () => (await attr(ROW(target), 'data-locked')) === 'false', `${tag}: Unlock puts it back`);
     }

@@ -14,7 +14,7 @@ import { h } from '../components/dom.ts';
 import { btn } from '../components/kit.ts';
 import { dragHasFiles } from '../model/references-model.ts';
 import { describeError } from '../model/layers-model.ts';
-import { MEDIA_ACCEPT, MEDIA_COPY, mediaRefusalOf, mediaRequestOf, mediaTargetOf, preCheckFile, progressWords, type Crop } from '../model/media-model.ts';
+import { MEDIA_ACCEPT, MEDIA_COPY, createRunGate, mediaRefusalOf, mediaRequestOf, mediaTargetOf, preCheckFile, progressWords, type Crop } from '../model/media-model.ts';
 import { hitAt } from './frame-probe.ts';
 import { readPart, type Part } from './part-source.ts';
 import { rectToBox } from './popover-layer.ts';
@@ -49,7 +49,7 @@ export const createMediaFlow = (deps: MediaFlowDeps): MediaFlow => {
   const input = h('input', { type: 'file', class: 'dc-media-input', accept: MEDIA_ACCEPT, hidden: true, tabindex: '-1', 'aria-hidden': 'true' });
   document.body.append(input);
   let tile: Tile | null = null;
-  let running = false;
+  const gate = createRunGate();
   let disposed = false;
 
   const closeTile = (): void => {
@@ -115,9 +115,8 @@ export const createMediaFlow = (deps: MediaFlowDeps): MediaFlow => {
     (keep === null ? current.dismiss : current.again).el.focus({ preventScroll: true });
   };
 
-  let cancelled = false;
   const cancelRun = (): void => {
-    cancelled = true;
+    gate.cancel();
     if (tile !== null) fail(tile, MEDIA_COPY.cancelled);
   };
 
@@ -134,10 +133,10 @@ export const createMediaFlow = (deps: MediaFlowDeps): MediaFlow => {
   };
 
   const replace = async (pick: WallPick, file: File): Promise<void> => {
-    if (running || disposed) return;
+    if (disposed) return;
+    const mine = gate.begin();
+    if (mine === null) return;
     const early = preCheckFile({ name: file.name, size: file.size, type: file.type });
-    running = true;
-    cancelled = false;
     kept = null;
     const current = openTile(pick, file.name);
     try {
@@ -146,7 +145,7 @@ export const createMediaFlow = (deps: MediaFlowDeps): MediaFlow => {
         return;
       }
       const found = await partFor(pick);
-      if (cancelled || disposed) return;
+      if (gate.stale(mine) || disposed) return;
       if ('text' in found) {
         fail(current, found.text);
         return;
@@ -160,10 +159,10 @@ export const createMediaFlow = (deps: MediaFlowDeps): MediaFlow => {
           current.bar.setAttribute('aria-valuenow', String(Math.round(fraction * 100)));
         });
       } catch (error) {
-        if (!cancelled) fail(current, describeError(error).message === '' ? MEDIA_COPY.noAnswer : mediaRefusalOf(describeError(error)).text);
+        if (!gate.stale(mine)) fail(current, describeError(error).message === '' ? MEDIA_COPY.noAnswer : mediaRefusalOf(describeError(error)).text);
         return;
       }
-      if (cancelled || disposed) {
+      if (gate.stale(mine) || disposed) {
         // The user stopped it while the last chunk was on its way: give the service's slot back.
         await client.call('DELETE /uploads/:id', { params: { id: uploadId } }).catch(() => undefined);
         return;
@@ -185,7 +184,7 @@ export const createMediaFlow = (deps: MediaFlowDeps): MediaFlow => {
         if (!refusal.resend) void client.call('DELETE /uploads/:id', { params: { id: uploadId } }).catch(() => undefined);
       }
     } finally {
-      running = false;
+      gate.end(mine);
     }
   };
 
@@ -203,14 +202,19 @@ export const createMediaFlow = (deps: MediaFlowDeps): MediaFlow => {
     }
   };
 
+  // ONE change listener for the file picker's life, and the part it is for: pressing Replace on a picture, cancelling the dialog
+  // (which fires nothing) and pressing Replace on another must send the file to the second, never the first.
+  let pending: WallPick | null = null;
+  const onChange = (): void => {
+    const pick = pending;
+    pending = null;
+    const file = input.files?.[0];
+    if (pick !== null && file !== undefined) void replace(pick, file);
+  };
+  input.addEventListener('change', onChange);
   const choose = (pick: WallPick): void => {
     input.value = '';
-    const onChange = (): void => {
-      input.removeEventListener('change', onChange);
-      const file = input.files?.[0];
-      if (file !== undefined) void replace(pick, file);
-    };
-    input.addEventListener('change', onChange);
+    pending = pick;
     input.click();
   };
 

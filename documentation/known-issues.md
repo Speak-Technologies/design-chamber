@@ -719,3 +719,27 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In the declaration reader, answer a line starting with `@import` with the import sentence (`Line N: an @import can't be written here.`) before the character check. Test it in `test/shared/css-edit.test.ts`
 
+### KI-121: A lock follows an exact path, not the part
+🟣 Minor · found 2026-12-21 · `src/ui/model/element-locks-model.ts`, `src/ui/wall/feature-layers.ts` · owner: ui-ux-developer
+**What:** a lock in `layout.json` stores the part's `:nth-of-type` path. If the agent adds a paragraph above a locked one, the path now names a different part: the lock guards the wrong one and the locked part can be edited
+**Who:** the OpenChamber user · **Seen:** visible (a lock on the wrong row) · **Happens:** when the agent adds or removes a sibling before a locked part · **Effect:** a part the user locked can be changed by hand
+**Why not fixed now:** it needs the lock anchors resolved in the frame the way pins are (by text and tag first, the path second), a larger change than this round
+**Fix prompt:**
+> Resolve `locks.elements` anchors through the frame like comment pins (`anchor.text`, `html` tag, then `selector`) in `lockOf` callers (`feature-layers.ts` `lockedPart`, `feature-properties.ts`, `feature-edit-text.ts`), and move the row's lock badge with it. Test: a lock keeps its part after a sibling is inserted before it
+
+### KI-122: Some Layers controls are under 44 px on a phone
+🟣 Minor · found 2026-12-21 · `src/ui/styles/canvas-layers.css` (about lines 166 to 169) · owner: ui-ux-developer
+**What:** the Layers and Code tabs are 36 px tall and the row twisty is 28 px wide under a finger
+**Who:** the OpenChamber user on a phone · **Seen:** visible · **Happens:** always on a phone · **Effect:** harder to hit
+**Why not fixed now:** polish
+**Fix prompt:**
+> Under a coarse pointer (`@media (pointer: coarse)` and `[data-dc-form='phone']`) give the tabs and the twisty `min-height` and `min-width: var(--dc-touch)`. `qa-6a-ui.mjs` prints the controls still under 44 px
+
+### KI-123: The harness backend does not apply hand edits
+🔵 FYI · found 2026-12-21 · `test/ui/visual/fake-backend.ts` (the `POST /designs/:slug/edits` handler) · owner: ui-ux-developer
+**What:** the visual harness answers `css`, `media`, `style` and `text` edits with "not built yet" unless a scenario routes them. `src/guest/fakes/css.ts` and `media.ts` (`planFakeCss`, `planFakeMedia`) can apply them, but they work on the guest fake's design model, not this backend's, so wiring them is more than a small change
+**Who:** whoever writes a scenario · **Seen:** not visible to users · **Happens:** every harness run that saves a hand edit · **Effect:** scenarios route their own answers (`canvas-media`), and the real service is checked with `live-run.mjs`
+**Why not fixed now:** the two fake models would need joining
+**Fix prompt:**
+> Make `test/ui/visual/fake-backend.ts` build on `src/guest/fake-services.ts` for `POST /designs/:slug/edits` (it already calls `planFakeCss` and `planFakeMedia`), or give it the same `FakeDesign` shape, then drop the routes in `canvas-media.mjs`
+

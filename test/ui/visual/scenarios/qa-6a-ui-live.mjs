@@ -82,7 +82,8 @@ export const run = async (h) => {
   await checkSoon(() => p.guest('return [...doc.querySelectorAll(".dc-selected")].some((n) => !n.hidden && n.getClientRects().length > 0)'), `${tag}: the locked part is ringed on the board`);
   await p.settle(600);
   const ring = await p.guest('const n = [...doc.querySelectorAll(".dc-selected")].find((one) => !one.hidden && one.getClientRects().length > 0); if (!n) return null; const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }');
-  if (ring) await p.clickAt(ring.x + ring.w / 2, ring.y + ring.h / 2);
+  // The left end of the ring: the agent's build chip can sit over its middle.
+  if (ring) await p.clickAt(ring.x + 12, ring.y + ring.h / 2);
   await p.waitFor(`return !!doc.querySelector('${TOOLBAR} [data-action=edit]')`, 'the selection toolbar', 15000);
   await p.settle(2000);
   const editOff = await p.guest(`const b = doc.querySelector('${TOOLBAR} [data-action=edit]'); return b.disabled || b.getAttribute('aria-disabled') === 'true'`);

@@ -8,6 +8,7 @@ import {
   clampPercent,
   CROP_SHAPES,
   cropPreview,
+  createRunGate,
   focusFromPoint,
   focusKeyStep,
   kindOfFile,
@@ -106,5 +107,24 @@ describe('crop', () => {
   });
   test('copy has no em dash', () => {
     for (const value of Object.values(MEDIA_COPY)) if (typeof value === 'string') assert.ok(!value.includes('—'));
+  });
+});
+
+describe('one Replace at a time (QA round 1, finding 9)', () => {
+  test('a Replace right after Cancel starts; the stopped one stays stopped and cannot free the new one', () => {
+    const gate = createRunGate();
+    const first = gate.begin() ?? -1;
+    assert.equal(gate.busy(), true);
+    assert.equal(gate.begin(), null, 'a second Replace while one runs is refused');
+    gate.cancel();
+    assert.equal(gate.busy(), false, 'Cancel frees the gate at once');
+    assert.equal(gate.stale(first), true);
+    const second = gate.begin();
+    assert.notEqual(second, null);
+    assert.equal(gate.stale(second ?? -1), false);
+    gate.end(first);
+    assert.equal(gate.busy(), true, 'the stopped run ending late does not free the new one');
+    gate.end(second ?? -1);
+    assert.equal(gate.busy(), false);
   });
 });

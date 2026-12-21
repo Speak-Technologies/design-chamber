@@ -10,7 +10,7 @@ import { layersOf } from '../../src/shared/layers.ts';
 import { scanHtml } from '../../src/shared/source-edit.ts';
 import { stylesheetRefusal } from '../../src/shared/css-edit.ts';
 import type { ElementTarget } from '../../src/shared/types.ts';
-import { checkText, CODE_COPY, piecesOf, previewOfText } from '../../src/ui/model/code-model.ts';
+import { boxResets, checkText, CODE_COPY, piecesOf, previewOfText } from '../../src/ui/model/code-model.ts';
 import { visibleRows } from '../../src/ui/model/layers-model.ts';
 import { mediaRefusalOf, MEDIA_COPY, preCheckFile } from '../../src/ui/model/media-model.ts';
 
@@ -47,10 +47,10 @@ describe('the Code panel (QA)', () => {
     assert.equal(previewOfText(lines(PREVIEW_STYLE_DECLS_MAX + 1), '').length, 0);
   });
 
-  // BROKEN TODAY (QA round 1, finding 3): a typed draft is kept by the piece's id while the file is read again, and a rule's id is its
+  // QA round 1, finding 3 (fixed: a rule's id is its file, selector and place among rules of that selector, not its place in the list): a typed draft is kept by the piece's id while the file is read again, and a rule's id is its
   // place in the frame's list. When the agent adds a rule that also styles the part, the draft typed for one rule is shown, and
   // saved, as another rule's text. The id of a rule must not move when another rule arrives.
-  test('a rule keeps its id when the agent adds another rule for the same part', { todo: 'finding 3 of QA round 1: ids are rule:<place in the list>' }, () => {
+  test('a rule keeps its id when the agent adds another rule for the same part', () => {
     const html = (extra: string): string => `<html><head><style>${extra}h1 { color: red }</style></head><body><h1>Hello</h1></body></html>`;
     const input = (extra: string, rules: InspectReport['rules']) => ({ report: reportOf(rules), screen: { rel: 'screens/home.html', title: 'Home', read: { ok: true as const, text: html(extra), sha256: 'abc' } }, own: null, files: new Map(), locked: false, readOnly: null });
     const h1 = { selectorText: 'h1', declarations: 'color: red', src: null, matches: 1 };
@@ -58,6 +58,57 @@ describe('the Code panel (QA)', () => {
     const id = before.find((piece) => piece.selector === 'h1')?.id;
     const after = piecesOf(input('body h1 { margin: 0 }\n', [{ selectorText: 'body h1', declarations: 'margin: 0', src: null, matches: 1 }, h1]));
     assert.equal(after.find((piece) => piece.id === id)?.selector, 'h1', 'the id the draft was typed under still names h1');
+  });
+});
+
+describe('what the page CSS can put on screen in the Code panel (QA round 1, finding 8)', () => {
+  const BIDI = '\u202e';
+  test('a selector, a stylesheet name and an at-rule keep no direction or control character', () => {
+    const html = `<html><head><style>@media (min-width: 1px) { h1${BIDI}x { color: red } }</style></head><body><h1>Hello</h1></body></html>`;
+    const pieces = piecesOf({
+      report: reportOf([{ selectorText: `h1${BIDI}x`, declarations: 'color: red', src: null, matches: 1 }]),
+      screen: { rel: 'screens/home.html', title: `Ho${BIDI}me`, read: { ok: true, text: html, sha256: 'abc' } },
+      own: null, files: new Map(), locked: false, readOnly: null,
+    });
+    for (const piece of pieces) {
+      for (const shown of [piece.title, piece.place, ...piece.context]) assert.equal(shown.includes(BIDI), false, `${piece.id}: ${JSON.stringify(shown)}`);
+    }
+  });
+});
+
+describe('more of what a design can put in the Code panel (QA round 1, finding 8)', () => {
+  const BIDI = '\u202e';
+  test('an at-rule condition and a read only stylesheet name are cleaned too', () => {
+    const html = `<html><head><style>@media (min-width: 1px${BIDI}) { h1 { color: red } }</style></head><body><h1>Hello</h1></body></html>`;
+    const inMedia = piecesOf({
+      report: reportOf([{ selectorText: 'h1', declarations: 'color: red', src: null, matches: 1 }]),
+      screen: { rel: 'screens/home.html', title: 'Home', read: { ok: true, text: html, sha256: 'abc' } },
+      own: null, files: new Map(), locked: false, readOnly: null,
+    });
+    assert.ok((inMedia[1]?.context.length ?? 0) > 0, 'the at-rule is the context');
+    for (const shown of inMedia[1]?.context ?? []) assert.equal(shown.includes(BIDI), false);
+    const system = piecesOf({
+      report: reportOf([{ selectorText: 'h1', declarations: 'color: red', src: `system/a${BIDI}.css`, matches: 1 }]),
+      screen: { rel: 'screens/home.html', title: 'Home', read: { ok: true, text: '<html></html>', sha256: 'abc' } },
+      own: null, files: new Map(), locked: false, readOnly: null,
+    });
+    assert.equal(system[1]?.place.includes(BIDI), false);
+  });
+});
+
+describe('when the Code box takes the file text again (QA round 1, findings 2 and 12)', () => {
+  test('the file changed and nothing is typed: the box is set from the file (an Undo, the agent), not left on the old text', () => {
+    assert.equal(boxResets({ keep: true, hasDraft: false, before: 'font-size: 22px;', after: 'font-size: 16px;' }), true);
+  });
+  test('words being typed are never replaced by a reload, and an unchanged file leaves the box alone', () => {
+    assert.equal(boxResets({ keep: true, hasDraft: true, before: 'a: 1;', after: 'a: 2;' }), false);
+    assert.equal(boxResets({ keep: true, hasDraft: false, before: 'a: 1;', after: 'a: 1;' }), false);
+  });
+  test('a fresh read (another part, Reload) always sets the box', () => {
+    assert.equal(boxResets({ keep: false, hasDraft: true, before: 'a: 1;', after: 'a: 1;' }), true);
+  });
+  test('a piece that was not there before has nothing to compare', () => {
+    assert.equal(boxResets({ keep: true, hasDraft: false, before: null, after: 'a: 1;' }), false);
   });
 });
 

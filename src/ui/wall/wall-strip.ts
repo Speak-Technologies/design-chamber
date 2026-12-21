@@ -400,6 +400,8 @@ export type WallSelectOptions = {
   open: (id: string) => void;
   /** The rail has a sheet for the changes; a phone has none (it only switches). Null: no Manage button. */
   manage: (() => void) | null;
+  /** The rail's own room at the end of the row (the Layers button): the tools row above has none left at 320 px. */
+  extra?: HTMLElement;
 };
 
 export type WallSelect = {
@@ -429,7 +431,7 @@ export const mountWallSelect = (options: WallSelectOptions): WallSelect => {
   const manage = options.manage === null ? null : btn({ label: 'Manage', variant: 'ghost', size: 'xs', title: 'Add, rename, copy, reorder or delete walls', onClick: () => options.manage?.() });
   manage?.el.classList.add('dc-wall-manage');
   const hint = h('p', { class: 'dc-wall-hidden', role: 'status', hidden: true });
-  const el = h('div', { class: 'dc-wall-bar-rail', hidden: true }, h('div', { class: 'dc-wall-bar-row' }, host, manage?.el ?? null), hint);
+  const el = h('div', { class: 'dc-wall-bar-rail', hidden: true }, h('div', { class: 'dc-wall-bar-row' }, host, manage?.el ?? null, options.extra ?? null), hint);
   const paint = (next: WallsView): void => {
     view = next;
     el.hidden = false;

@@ -201,6 +201,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       railTools: h('span', { class: 'dc-rail-tools' }),
       referencesSlot: h('span', { class: 'dc-references-slot' }),
       wallBar: h('div', { class: 'dc-wall-bar' }),
+      railRowSlot: h('span', { class: 'dc-rail-row-slot' }),
     };
     // Set once the drawers exist; on a narrow page the dock is laid over the wall (styles.css).
     let dockEl: HTMLElement | null = null;

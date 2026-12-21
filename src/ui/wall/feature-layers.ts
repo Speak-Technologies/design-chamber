@@ -22,6 +22,7 @@ import { client, store } from '../guest.ts';
 import {
   CODE_COPY,
   checkText,
+  boxResets,
   codeRefusalOf,
   filesToRead,
   piecesOf,
@@ -32,6 +33,7 @@ import {
   type FileRead,
 } from '../model/code-model.ts';
 import { agentIsWorking } from '../model/edit-text-model.ts';
+import { stripDisplayControls } from '../../shared/display-text.ts';
 import { lockAnchorOf, lockOf, lockPlan, LOCK_COPY } from '../model/element-locks-model.ts';
 import { ancestorsOf, collapsedIndexes, describeError, LAYERS_COPY, probePoints, sameBox, treeKey, visibleRows, type VisibleRow } from '../model/layers-model.ts';
 import { cropPreview, MEDIA_COPY, mediaTargetOf, replaceLabelOf, startFocus, type Crop } from '../model/media-model.ts';
@@ -59,6 +61,8 @@ export type LayersSeam = {
   crop: (pick: WallPick) => void;
   /** Hand edits are off here (a phone, an old version): the reason, or null. */
   off: () => string | null;
+  /** The part is locked in Layers (read from the frame's own report of it, as every other edit does). False when it can't be told. */
+  isLocked: (pick: WallPick) => Promise<boolean>;
 };
 const seams = new WeakMap<object, LayersSeam>();
 export const layersFor = (wall: object): LayersSeam | undefined => seams.get(wall);
@@ -470,8 +474,8 @@ export const mount: FeatureMount = (ctx) => {
     return {
       kind: 'ready',
       resetKey: `${current.pick.selection.key}|${piece.id}|${current.resetKey}`,
-      title: words === '' ? last : `${last} “${words.slice(0, 40)}”`,
-      where: canvas ? `On ${screenTitle(current.pick.screen)}` : 'On this page',
+      title: words === '' ? last : `${last} “${stripDisplayControls(words).slice(0, 40)}”`,
+      where: canvas ? `On ${stripDisplayControls(screenTitle(current.pick.screen))}` : 'On this page',
       pieces: current.pieces.map((one) => ({ id: one.id, label: one.id === 'own' ? CODE_COPY.ownTitle : one.title, place: one.place })),
       activeId: piece.id,
       piece,
@@ -527,6 +531,7 @@ export const mount: FeatureMount = (ctx) => {
       }),
     );
     if (disposed || codeSession !== current) return;
+    const was = activePiece(current)?.text ?? null;
     current.part = part;
     current.files = files;
     current.pieces = piecesOf({
@@ -540,7 +545,12 @@ export const mount: FeatureMount = (ctx) => {
     if (!keep) current.typed.clear();
     if (!current.pieces.some((piece) => piece.id === current.activeId)) current.activeId = 'own';
     current.phase = 'ready';
-    current.resetKey += keep ? 0 : 1;
+    // The box takes the file's text when nothing is typed and the file changed under it (an Undo, the agent's rewrite): left alone,
+    // it would show the old text, and the next keystroke and Save would write that over the new one.
+    if (boxResets({ keep, hasDraft: current.typed.has(current.activeId), before: was, after: activePiece(current)?.text ?? null })) {
+      current.resetKey += 1;
+      current.saved = false;
+    }
     paintCode();
     syncCodePreview(current);
   };
@@ -593,8 +603,8 @@ export const mount: FeatureMount = (ctx) => {
         if (disposed || codeSession !== current || current.typed.size > 0) break;
         await readCode(current, true);
       }
-      current.resetKey += 1;
-      current.saved = true;
+      // Words typed while the file was read again are the user's: the box and the note leave them alone.
+      if (current.typed.size === 0) current.saved = true;
       paintCode();
     } catch (error) {
       if (disposed || codeSession !== current) return;
@@ -631,10 +641,8 @@ export const mount: FeatureMount = (ctx) => {
     const open = cropOf;
     if (open === null || crop === null || !crop.isOpen()) return;
     const box = wall.pickBox(open.pick);
-    const scale = Math.max(0.01, wall.getCamera().scale);
     const { rect } = open.pick.element;
     crop.follow({ x: rect.x - open.pick.board.scroll.x, y: rect.y - open.pick.board.scroll.y, w: rect.w, h: rect.h }, box);
-    void scale;
   };
 
   const closeCrop = (apply: boolean): void => {
@@ -677,7 +685,7 @@ export const mount: FeatureMount = (ctx) => {
       onApply: () => void applyCrop(),
       onCancel: () => closeCrop(true),
     });
-    const objectPosition = read.part.report.rules.length >= 0 ? (new Map(read.part.report.computed).get('object-position') ?? null) : null;
+    const objectPosition = new Map(read.part.report.computed).get('object-position') ?? null;
     cropOf = { pick, part: read.part, busy: false };
     wall.closeEmptyCard();
     crop.open(pick.board, pick.element.rect, startFocus(objectPosition));
@@ -820,7 +828,9 @@ export const mount: FeatureMount = (ctx) => {
 
   // The Layers button: the page's toolbar (after References), or the rail's second header row.
   const layersButton = btn({ label: LAYERS_COPY.title, variant: 'outline', size: ctx.surface === 'page' ? 'sm' : 'xs', icon: 'layers', pressed: false, onClick: () => ctx.drawers.toggle('layers') });
-  (ctx.surface === 'page' ? ctx.slots.referencesSlot : ctx.slots.railTools).append(layersButton.el);
+  // The full-screen page: the toolbar. A canvas on the rail: the Wall row (the tools row has no room at 320 px). A single-page design
+  // on the rail has no Wall row and no zoom controls, so its tools row has the room.
+  (ctx.surface === 'page' ? ctx.slots.referencesSlot : ctx.isPage ? ctx.slots.railTools : ctx.slots.railRowSlot).append(layersButton.el);
   const offDrawer = ctx.drawers.onChange(() => layersButton.set({ pressed: isOpen() }));
 
   seams.set(wall, {
@@ -835,6 +845,10 @@ export const mount: FeatureMount = (ctx) => {
       void openCrop(pick);
     },
     off,
+    isLocked: async (pick) => {
+      const read = await readPart(wall, slug, pick);
+      return read.ok && lockedPart(pick.screen, read.part);
+    },
   });
 
   // ---------------------------------------------------------------- wall and view events

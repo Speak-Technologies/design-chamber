@@ -5,6 +5,7 @@
 // fills the panel; every write is planned from the file by the service.
 
 import { parseDeclarations } from '../../shared/css-safe.ts';
+import { stripDisplayControls } from '../../shared/display-text.ts';
 import {
   findRule,
   IMPORTS_MESSAGE,
@@ -99,13 +100,15 @@ export const filesToRead = (report: InspectReport): string[] => {
   return out;
 };
 
-const rulePiece = (rule: InspectReport['rules'][number], input: CodeInput, at: number): CodePiece => {
-  const base = { id: `rule:${at}`, selector: rule.selectorText, shared: rule.matches > 1 ? rule.matches : null, context: [] as string[] };
+const rulePiece = (rule: InspectReport['rules'][number], input: CodeInput, same: number): CodePiece => {
+  // The id names the rule by its file, its selector and its place among the part's rules of that selector, NOT its place in the
+  // frame's list: a rule the agent adds for the same part must not turn a draft typed for one rule into another rule's text.
+  const base = { id: `rule:${rule.src ?? ''}|${rule.selectorText}|${same}`, selector: rule.selectorText, shared: rule.matches > 1 ? rule.matches : null, context: [] as string[] };
   const lock = input.readOnly ?? (input.locked ? CODE_COPY.lockedSentence : null);
   const readonly = (place: string, text: string, reason: string, context: string[] = []): CodePiece => ({
     ...base,
-    title: rule.selectorText,
-    place,
+    title: stripDisplayControls(rule.selectorText),
+    place: stripDisplayControls(place),
     text,
     editable: false,
     reason: shownSentence(reason),
@@ -137,14 +140,14 @@ const rulePiece = (rule: InspectReport['rules'][number], input: CodeInput, at: n
   }
   const found = findRule(rules, rule.selectorText, index);
   if (found === null) return readonly(place, framed(), CODE_COPY.looseRule);
-  const context = found.context;
+  const context = found.context.map(stripDisplayControls);
   if (found.nested) return readonly(place, framed(), RULE_NESTED_MESSAGE, context);
   const decls = readDeclarations(file.text.slice(found.open + 1, found.close));
   if (decls === null) return readonly(place, framed(), RULE_UNREADABLE_MESSAGE, context);
   return {
     ...base,
-    title: found.selector,
-    place,
+    title: stripDisplayControls(found.selector),
+    place: stripDisplayControls(place),
     text: textOfDeclarations(decls),
     editable: lock === null,
     reason: lock === null ? null : shownSentence(lock),
@@ -157,7 +160,7 @@ const rulePiece = (rule: InspectReport['rules'][number], input: CodeInput, at: n
 export const piecesOf = (input: CodeInput): CodePiece[] => {
   const lock = input.readOnly ?? (input.locked ? CODE_COPY.lockedSentence : null);
   const own: CodePiece = (() => {
-    const base = { id: 'own', title: CODE_COPY.ownTitle, place: input.screen.title, selector: '', shared: null, context: [] as string[] };
+    const base = { id: 'own', title: CODE_COPY.ownTitle, place: stripDisplayControls(input.screen.title), selector: '', shared: null, context: [] as string[] };
     if (input.own === null || !input.screen.read.ok) {
       const reason = input.screen.read.ok ? CODE_COPY.noAnswer : input.screen.read.sentence;
       return { ...base, text: input.report.ownStyle, editable: false, reason: shownSentence(reason), where: null };
@@ -165,7 +168,27 @@ export const piecesOf = (input: CodeInput): CodePiece[] => {
     if (input.own.blocked !== null) return { ...base, text: input.report.ownStyle, editable: false, reason: shownSentence(input.own.blocked), where: null };
     return { ...base, text: textOfDeclarations(input.own.decls), editable: lock === null, reason: lock === null ? null : shownSentence(lock), where: 'own' as const };
   })();
-  return [own, ...input.report.rules.map((rule, at) => rulePiece(rule, input, at))];
+  const seen = new Map<string, number>();
+  return [
+    own,
+    ...input.report.rules.map((rule) => {
+      const key = `${rule.src ?? ''}|${rule.selectorText}`;
+      const same = seen.get(key) ?? 0;
+      seen.set(key, same + 1);
+      return rulePiece(rule, input, same);
+    }),
+  ];
+};
+
+/**
+ * After the file is read again: does the text box take the file's text? A fresh read always does. A read that keeps what is typed
+ * does only when nothing is typed for that piece and the file's text changed under it (an Undo, the agent): otherwise the box
+ * would show the old text, and the next keystroke plus Save would write it over the new one.
+ */
+export const boxResets = (input: { keep: boolean; hasDraft: boolean; before: string | null; after: string | null }): boolean => {
+  if (!input.keep) return true;
+  if (input.hasDraft || input.before === null || input.after === null) return false;
+  return input.before !== input.after;
 };
 
 // ---------------------------------------------------------------- typing
