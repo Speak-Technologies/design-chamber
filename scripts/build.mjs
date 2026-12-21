@@ -129,6 +129,16 @@ await copyFile(at('src', 'ui', 'index.html'), at('dist', 'panel', 'index.html'))
     const text = await readFile(path.join(laneDir, name), 'utf8');
     if (text.trim() !== '') css += `/* ---- styles/${name} ---- */\n${endLine(text)}`;
   }
+  // The board fonts go into the stylesheet as data: URLs (scripts/board-fonts.mjs): OpenChamber serves no font file
+  // out of a package, and one file it will not serve makes a relay frame (the phone) refuse the whole panel.
+  const { inlineBoardFonts, BoardFontsError } = await import('./board-fonts.mjs');
+  try {
+    css = await inlineBoardFonts({ css, packageRoot: root });
+  } catch (error) {
+    if (!(error instanceof BoardFontsError)) throw error;
+    console.error(error.message);
+    process.exit(1);
+  }
   await writeFile(at('dist', 'panel', 'styles.css'), css);
 }
 await writeFile(
@@ -138,6 +148,7 @@ await writeFile(
 
 // (5b) Board fonts (Phase 4 whiteboard AD-2, scripts/board-fonts.mjs): every *.woff2 and OFL.txt under
 // src/shared/board/fonts/files/ into dist/panel/fonts/, layout kept. No fonts yet is fine; a bad file fails here.
+// These copies are for the service and the CLI; the panel has the fonts in its stylesheet (step 5).
 {
   const { copyBoardFonts, BoardFontsError } = await import('./board-fonts.mjs');
   try {
@@ -221,6 +232,17 @@ await copyFile(at('src', 'ui', 'blocks', 'blocks.css'), at('dist', 'blocks', 'bl
 for (const file of ['panel/main.js', 'background/main.js', 'status/main.js', 'blocks/main.js', 'attach/main.js']) {
   if ((await readFile(at('dist', file), 'utf8')).replace(/^\s*\/\/ <define:__DC_PANEL_MOBILE__>\s*$/gm, '').includes('__DC_PANEL_MOBILE__')) {
     throw new Error(`build: __DC_PANEL_MOBILE__ was not replaced in dist/${file}.`);
+  }
+}
+
+// (9) Every file a frame names is one OpenChamber serves (scripts/host-files.mjs). Anything else is a 404 there,
+// and a relay frame (the phone) then does not load at all.
+{
+  const { checkFrameFiles } = await import('./host-files.mjs');
+  const problems = await checkFrameFiles({ distDir: dist });
+  if (problems.length > 0) {
+    console.error(`build: a frame would not load in OpenChamber.\n  ${problems.join('\n  ')}`);
+    process.exit(1);
   }
 }
 
