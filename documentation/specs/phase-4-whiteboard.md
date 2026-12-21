@@ -626,7 +626,7 @@ Product bounds; the architect sets exact numbers within them. (Caps pending owne
 | Points per stroke | about 5,000 (longer strokes are smoothed) | Proposed |
 | Illustration (agent drawing) | 30 layers, 200 KB of drawing each | Proposed |
 | Picture | 20 MB per file, 50 megapixels | Proposed |
-| Video | 100 MB per file, 10 minutes | Proposed |
+| Video | 100 MB per file, 10 minutes. A video whose length can't be read (a recording from Chrome's MediaRecorder writes none) is accepted up to 100 MB, because refusing it would refuse every screen recording made in Chrome. | Proposed; unknown length: owner decision |
 | Media per board (pictures and video together) | 250 MB | Proposed; needs versions to keep media without copying (Conflict 2) |
 | Videos playing at once | 4 | Smoothness |
 | Agent embeds running at once | 3 | If shipped |
