@@ -614,3 +614,43 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** every system the app makes has system.json; found while writing the UI contract
 **Fix prompt:**
 > In `src/service/systems/edits.ts`, give the `assetGroups` path its own sentence ("system.json can't be read, so the groups can't be changed here. Ask the agent to fix it.") and, when the file is absent and the stamp is null, create it as `{ "version": 1, "assetGroups": [...] }` like `withAssetEntries` does. Add both cases to `test/service/systems/asset-groups-routes.test.ts`. Run `npm run check` and `npm run guest-check`.
+
+### KI-108: Three media sniffers follow the same rules in three places
+🔵 FYI · found 2026-12-21 · `src/shared/media-sniff.ts` (canvas, PR 6a), `src/shared/board/media-sniff.ts` (whiteboard, PR 6b), `src/service/systems/assets.ts` (`imageSize`, `isSvgText`) · owner: backend-developer
+**What:** the canvas's Replace has its own small sniffer because the whiteboard's longer one (lengths, codecs, frames) is on another branch. Both decide by content and bound pixels the same way; the design system's brand files have a third copy of the header readers.
+**Who:** maintainers · **Seen:** not visible · **Happens:** always · **Effect:** a fix to one reader can miss the others
+**Why not fixed now:** PR 6a and PR 6b are built in parallel; neither may depend on the other's branch
+**Fix prompt:**
+> Once PR 6a and PR 6b are both on master, make `src/shared/media-sniff.ts` call `sniffMedia` from `src/shared/board/media-sniff.ts` for the type and size (keeping the canvas caps: 10 MB a picture, 32 MB a video, 64 MP and 16,384 a side, no length cap), and make `src/service/systems/assets.ts` use the same header readers for `imageSize` and `isSvgText`. Keep `test/shared/media-sniff.test.ts` green unchanged. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-109: A video between 21 MB and 32 MB can't be uploaded for Replace yet
+🔵 FYI · found 2026-12-21 · `src/service/uploads.ts` (in-memory base64 cap), `src/service/edits/ops-media.ts` · owner: backend-developer · planned for the merge of Phase 4 PR 4
+**What:** the spec stages design media on disk with `POST /uploads` `purpose: 'media'` (Data AD-D22). That staging is on PR 4's branch, so this build takes the bytes from the in-memory upload store (28,000,000 base64 characters, about 21 MB). The op itself allows 32 MB.
+**Who:** the OpenChamber user replacing a video · **Seen:** visible (the upload refusal) · **Happens:** a video over about 21 MB · **Effect:** the video can't be used until the agent adds it
+**Why not fixed now:** PR 6a must not depend on PR 4's branch
+**Fix prompt:**
+> After PR 4 (disk-staged uploads, `src/service/staged-uploads.ts`) is on master, add `purpose: 'media'` to `CreateUploadBody` (main agent, WP0), stage it like `data-file` with the cap `DESIGN_VIDEO_BYTES_MAX`, and give op `media` a `takeUpload` that returns the staged file's bytes (or streams it into the `create` step). Keep the in-memory path for pictures. Test a 30 MB video end to end in `test/service/p4-stub-routes.test.ts`. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-110: Undo of a Replace leaves the new file in `assets/`
+🟣 Minor · found 2026-12-21 · `src/service/edits/ops-media.ts`, `src/service/edits/pipeline.ts` (undo step `asset`) · owner: backend-developer
+**What:** Undo puts the tag back but keeps the file Replace added. Replacing and undoing several times leaves unused pictures in `assets/`, which count toward the design's 200 MB.
+**Who:** the OpenChamber user trying pictures · **Seen:** visible in the folder and in exports of `assets/` · **Happens:** every Replace that is undone · **Effect:** clutter and space, never a broken page
+**Why not fixed now:** deleting a file is the riskier side; nothing in the tag names it after the undo, but the agent might have used it meanwhile
+**Fix prompt:**
+> In `src/service/edits/pipeline.ts`, make the reverse of the `asset` undo step move the file to the design's trash (like a screen's `create` undo, a new `.trash/<slug>.assets.<name>-<stamp>` place shape in `trash.ts`) only when it still hashes to `sha` and no `.html` or `.css` file of the design names it; otherwise leave it. Test both in `test/service/core/edits-media.test.ts`. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-111: A rule in an inline SVG's `<style>` is shown but never editable
+🟣 Minor · found 2026-12-21 · `src/shared/css-edit.ts` (`cssRegionsOf`) · owner: backend-developer
+**What:** a browser applies a `<style>` inside an inline `<svg>` to the whole page, so the frame reports its rules as the screen's. The service's reader leaves SVG content alone (its text is parsed differently), so `ruleIndexFor` finds no such rule and the panel shows it read only. When the screen also has a plain `<style>` rule with the same selector and the same properties, `ruleIndexFor` picks that one.
+**Who:** the OpenChamber user on a design with styled inline SVGs · **Seen:** visible in the Code panel · **Happens:** rare (a same-selector, same-properties rule in both) · **Effect:** at worst the plain rule is changed instead of the SVG's
+**Why not fixed now:** the frame does not say which `<style>` element a screen rule came from
+**Fix prompt:**
+> In the inspect report (`src/guest/bridge/inspect.ts`), add each screen rule's owner position: the index of its `<style>` among the document's `<style>` elements in tree order. In `ruleIndexFor` (`src/shared/css-edit.ts`), take that position and match only rules in the same `<style>` (count the scan's `<style>` elements, SVG ones included, the same way); refuse when the owner is inside an `<svg>`. Test in `test/shared/css-edit.test.ts`. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-112: A video's frame size is not bounded
+🔵 FYI · found 2026-12-21 · `src/shared/media-sniff.ts` · owner: backend-developer
+**What:** pictures are bounded by pixels from their header; a video is bounded by its 32 MB only. Its frame size is not read (that needs a box walk of the MP4 or WebM headers).
+**Who:** the OpenChamber user · **Seen:** not visible · **Happens:** a video with huge frames under 32 MB · **Effect:** the browser decodes it in the sandboxed frame; nothing runs from it
+**Why not fixed now:** the whiteboard's sniffer (PR 6b) already reads video headers; KI-108 brings it here
+**Fix prompt:**
+> With KI-108, bound a video's width and height by `MEDIA_SIDE_MAX` and `MEDIA_PIXELS_MAX` from the sniffed facts when they are known. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
