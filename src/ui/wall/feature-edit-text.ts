@@ -27,6 +27,7 @@ import { buildActivityFor } from './feature-build-strip.ts';
 import { undoSlotFor } from './feature-undo.ts';
 import { LOCK_COPY } from '../model/element-locks-model.ts';
 import { layersFor } from './feature-layers.ts';
+import { linksFor } from './feature-links.ts';
 import { propertiesFor } from './feature-properties.ts';
 import { createSelectionToolbar, type SelectionToolbar, type ToolbarAction } from './selection-toolbar.ts';
 import { createTextEditor, type TextEditor } from './text-editor.ts';
@@ -111,6 +112,12 @@ export const mount: FeatureMount = (ctx) => {
       wall.openComment(pick);
       return;
     }
+    if (action === 'link') {
+      // Link to… (Phase 4 C6): the Links feature opens its screen picker under the toolbar's button; the toolbar stays.
+      const button = open.toolbar.el.querySelector<HTMLElement>('[data-action="link"]');
+      if (button !== null) linksFor(wall)?.pick(pick, button);
+      return;
+    }
     if (action === 'code' || action === 'replace' || action === 'crop') {
       // Layers, Code, Replace and Crop (Phase 4 C-5b): the Layers feature takes the part; the toolbar and an empty comment box step aside.
       const seam = layersFor(wall);
@@ -167,6 +174,7 @@ export const mount: FeatureMount = (ctx) => {
       // The Code panel and Replace come with Properties: a phone has none of them (D-C5).
       code: propertiesFor(wall) !== undefined && layersFor(wall) !== undefined,
       media: mediaButton(pick),
+      link: linksFor(wall) !== undefined,
       onAction,
       onEscape: leave,
     });

@@ -34,6 +34,7 @@ import { ORDER_KEPT_ARRANGED } from '../model/arrange-model.ts';
 import { directionsRoom, newScreenRoom, screenMenu, shiftOrder, type ScreenGate } from '../model/screens-model.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
 import { SIZES_ENTRY, sizesFor } from './feature-sizes.ts';
+import { screenMenuExtras } from './screen-menu-extras.ts';
 import { MOVE_TO_WALL_ENTRY, wallMovesFor } from './feature-walls.ts';
 import { undoSlotFor } from './feature-undo.ts';
 import type { FeatureMount } from './view-context.ts';
@@ -252,7 +253,8 @@ export const mount: FeatureMount = (ctx) => {
 
   // ---------------------------------------------------------------- wall events
 
-  const offMenu = wall.onScreenMenu(({ screenId, anchor, part, viewport }) => {
+  const offMenu = wall.onScreenMenu((press) => {
+    const { screenId, anchor, part, viewport } = press;
     // A board's size, pressed in its label: the sizes menu itself (feature-sizes.ts), not the screen menu.
     if (part === 'size') {
       if (viewport !== undefined) sizesFor(wall)?.open(screenId, viewport, anchor);
@@ -291,7 +293,11 @@ export const mount: FeatureMount = (ctx) => {
     // Beside the other moves, before Move to trash (the destructive entry stays last of its group).
     const trashAt = menu.items.findIndex((item) => 'id' in item && item.id === 'trash');
     const own = trashAt < 0 ? [...menu.items, ...moveItems] : [...menu.items.slice(0, trashAt), ...moveItems, ...menu.items.slice(trashAt)];
-    const items = [...own, ...sizeItems, ...exportItems];
+    // Play from here, Layout guides (WP-C6): other features' entries, after the sizes.
+    const extras = screenMenuExtras(wall);
+    const extraEntries = extras.flatMap((extra) => extra.entries(press));
+    const extraItems = extraEntries.length > 0 ? [{ separator: true } as const, ...extraEntries] : [];
+    const items = [...own, ...sizeItems, ...extraItems, ...exportItems];
     openMenu(
       anchor,
       items,
@@ -302,6 +308,7 @@ export const mount: FeatureMount = (ctx) => {
         else if (id === 'directions') askForDirections(screenId, anchor);
         else if (id === SIZES_ENTRY && viewport !== undefined) setTimeout(() => sizesFor(wall)?.open(screenId, viewport, anchor), 0);
         else if (id === MOVE_TO_WALL_ENTRY) setTimeout(() => moves?.open(screenId, anchor), 0);
+        else for (const extra of extras) if (extra.entries(press).some((entry) => 'id' in entry && entry.id === id)) extra.select(id, press);
         else if ((id === 'export-png' || id === 'export-pdf') && exportable && viewport !== undefined) exports.boardPick(id === 'export-pdf' ? 'pdf' : 'png', screenId, viewport);
       },
       menu.notes,

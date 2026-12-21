@@ -10,7 +10,7 @@ import { h, nextId } from '../components/dom.ts';
 import { btn, type BtnHandle } from '../components/kit.ts';
 import type { IconName } from '../components/icons.ts';
 
-export type ToolbarAction = 'edit' | 'properties' | 'code' | 'replace' | 'crop' | 'comment' | 'ask';
+export type ToolbarAction = 'edit' | 'properties' | 'code' | 'replace' | 'crop' | 'link' | 'comment' | 'ask';
 
 /** Edit text while the frame and the file are being read, once it can be used, or why it cannot. */
 export type EditState = { kind: 'checking' } | { kind: 'ready' } | { kind: 'disabled'; reason: string };
@@ -26,6 +26,8 @@ export type SelectionToolbarOptions = {
   code?: boolean;
   /** Replace and Crop for a picture or video: the Replace button's label ("Replace picture", "Fill slot hero"); null for any other part. */
   media?: { replace: string } | null;
+  /** Show Link to… (a canvas, where a part can lead to another screen: not on a phone, where hand edits are off). */
+  link?: boolean;
   onAction: (action: ToolbarAction) => void;
   /** Escape inside the toolbar: close it and hand the keyboard back to the wall. */
   onEscape: () => void;
@@ -78,6 +80,7 @@ export const createSelectionToolbar = (options: SelectionToolbarOptions): Select
     ...(options.properties ? [make('properties', 'Properties', 'brush')] : []),
     ...(options.code ? [make('code', 'Code', 'document')] : []),
     ...(options.media ? [make('replace', options.media.replace, 'image'), make('crop', 'Crop', 'fit')] : []),
+    ...(options.link ? [make('link', 'Link to…', 'link')] : []),
     commentItem,
     make('ask', 'Ask agent', 'chat'),
   ];

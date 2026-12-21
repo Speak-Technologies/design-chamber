@@ -39,6 +39,7 @@ import { createPinLayer } from './pin-layer.ts';
 import { createPopoverLayer } from './popover-layer.ts';
 import { createReorderController } from './reorder-controller.ts';
 import { createListeners } from '../model/listeners.ts';
+import { playMoveTarget } from '../model/links-model.ts';
 import { viewStateOf, type ViewFocus } from '../model/view-report-model.ts';
 import { reportWall } from '../components/view-report.ts';
 import { panBy } from '../../guest/camera.ts';
@@ -183,6 +184,14 @@ export type WallHandle = {
   setScreensBusy: (busy: { id: string | null } | null) => void;
   /** Pan the least that shows a screen's whole row (a moved or copied one); no zoom change. */
   revealScreen: (id: string) => void;
+  /**
+   * Show links and Play from here (Phase 4 WP-C6), read only: the layer the connectors are drawn in (world px, under the camera's
+   * transform), every board with where it stands (`art.rect`, `scroll`, `live`), and a camera move to a screen's board (the one at
+   * `viewport` when it has one). `focusScreen` is false when no board shows that screen.
+   */
+  world: HTMLElement;
+  boardList: () => Board[];
+  focusScreen: (id: string, viewport?: string) => boolean;
   /** The screen the user last centred or picked an element on, or null: where Present starts (AD-10). */
   selectedScreen: () => string | null;
   /** Present stage: the target changed (another step or size); lay the one frame out again, back on the target's own screen. */
@@ -302,9 +311,21 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   const notes = arrange === null ? null : createNotesLayer(ctx, { camera, boards, arrange, hit, popovers, onLink: options.onExternal });
   const inputController = createInputController(ctx, { camera, boards, popovers, hit, onUndoEdit: undoEdit.emit, reorder });
   input.bind(inputController);
+  // Play from here (WP-C6): a link to a screen of the open wall moves the camera to its board (the full-screen wall only).
+  const playMove = (from: Board, href: string): boolean => {
+    if (ctx.present || options.presentation !== 'wall') return false;
+    const all = [...boards.values()];
+    const id = playMoveTarget({ href, screens: ctx.screens(), onWall: new Set(all.flatMap((board) => (board.art.screen === null ? [] : [board.art.screen.id]))), compact: options.compact });
+    if (id === null) return false;
+    const shown = all.filter((board) => board.art.screen?.id === id);
+    const to = shown.find((board) => board.art.viewport.id === from.art.viewport.id) ?? shown[0];
+    if (to === undefined) return false;
+    camera.focusBoard(to);
+    return true;
+  };
   // The handler reads sources through the view's cache and can reach nothing that writes (E1, see frame-messages.ts).
   frameMessage.bind(
-    createFrameMessageHandler(ctx, { camera, hit, popovers, picks, load: boards.load, shortcut: inputController.shortcut, inspect, storage: (board, batch) => storageBatches.emit(board.art.id, batch), docHeight: (board, height) => docHeights.emit(board.art.id, height) }, { loadSource: (slug, screen) => sources.get(slug, screen ?? null) }),
+    createFrameMessageHandler(ctx, { camera, hit, popovers, picks, load: boards.load, shortcut: inputController.shortcut, inspect, playMove: (from, href) => playMove(from, href), storage: (board, batch) => storageBatches.emit(board.art.id, batch), docHeight: (board, height) => docHeights.emit(board.art.id, height) }, { loadSource: (slug, screen) => sources.get(slug, screen ?? null) }),
   );
 
   boards.rebuild();
@@ -464,6 +485,15 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     inspectPick: (pick) => inspect.inspect(pick.board, pick.framePoint),
     previewStyle: (pick, decls) => inspect.preview(pick.board, decls),
     onFrameReady: inspect.onReady,
+    world: ctx.world,
+    boardList: () => [...boards.values()],
+    focusScreen: (id, viewport) => {
+      const shown = [...boards.values()].filter((board) => board.art.screen?.id === id);
+      const board = shown.find((one) => one.art.viewport.id === viewport) ?? shown[0];
+      if (board === undefined) return false;
+      camera.focusBoard(board);
+      return true;
+    },
     boardOf: (screen) => [...boards.values()].find((board) => board.live && board.main.state() === 'ready' && board.screenId === screen) ?? null,
     clickAt: (board, frame) => hit.requestHit(board, frame, 'click'),
     frameAt: (client) => {

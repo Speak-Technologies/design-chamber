@@ -42,6 +42,7 @@ import {
   type ReplaceTextRequest,
 } from '../model/find-model.ts';
 import { describeError } from '../model/layers-model.ts';
+import { createSourceReads } from './source-reads.ts';
 import { HAND_STYLE_NOTICE_MS } from '../model/properties-model.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
 import { undoSlotFor } from './feature-undo.ts';
@@ -49,15 +50,9 @@ import { mountFindBar, type FindBarHandle, type FindStatus, type FindView } from
 import { outline, rectOf, scrolled } from './frame-probe.ts';
 import type { FeatureMount } from './view-context.ts';
 
-/** Sources read at once. */
-const READ_CONCURRENCY = 6;
 /** How long a step waits for a board that is not showing yet, ms. */
 const REVEAL_WAIT_MS = 2000;
 const LOCKED_SENTENCE = 'This part is locked. Unlock it to change it.';
-
-type Cached = { stamp: string; sha: string; text: string };
-
-const stampOf = (status: { exists: boolean; size: number; mtime: string | null } | undefined): string | null => (status === undefined || !status.exists ? null : `${status.size}:${status.mtime ?? ''}`);
 
 export const mount: FeatureMount = (ctx) => {
   const { wall, slug } = ctx;
@@ -85,8 +80,7 @@ export const mount: FeatureMount = (ctx) => {
   let revealTimer = 0;
   let pendingReveal: { screen: string | null; selector: string | null } | null = null;
   let outlined: { screen: string | null } | null = null;
-  const cache = new Map<string, Cached>();
-
+  
   const undoSlot = undoSlotFor(wall);
   const notice = createEditNotice({
     notices: ctx.notices,
@@ -123,36 +117,13 @@ export const mount: FeatureMount = (ctx) => {
     });
   };
 
-  const readOne = async (file: FindFile): Promise<FileRead> => {
-    const detail = detailNow();
-    const stamp = stampOf(file.screen === null ? detail.files.entry : detail.files.screens[file.screen]);
-    if (stamp === null) return { file, error: 'Not written yet.' };
-    const kept = cache.get(file.file);
-    if (kept !== undefined && kept.stamp === stamp) return { file, sha: kept.sha, text: kept.text };
-    try {
-      const source = await store.loadSource(slug, file.screen);
-      cache.set(file.file, { stamp, sha: source.sha256, text: source.text });
-      return { file, sha: source.sha256, text: source.text };
-    } catch (error) {
-      const failure = describeError(error);
-      return { file, error: failure.message };
-    }
-  };
-
+  const reads = createSourceReads(slug, detailNow);
   const readAll = async (files: readonly FindFile[], mine: number): Promise<FileRead[]> => {
-    const out: FileRead[] = new Array<FileRead>(files.length);
-    let next = 0;
-    const worker = async (): Promise<void> => {
-      for (;;) {
-        const at = next;
-        next += 1;
-        const file = files[at];
-        if (file === undefined || mine !== seq || disposed) return;
-        out[at] = await readOne(file);
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, files.length) }, worker));
-    return out;
+    const answers = await reads.readAll(files.map((file) => file.screen), () => mine !== seq || disposed);
+    return files.map((file, at): FileRead => {
+      const answer = answers[at];
+      return answer === undefined ? { file, error: 'Not read.' } : answer.ok ? { file, sha: answer.sha, text: answer.text } : { file, error: answer.error };
+    });
   };
 
   const setSearch = (next: FindSearch | null, keep: string | null): void => {
@@ -194,11 +165,11 @@ export const mount: FeatureMount = (ctx) => {
       paint();
     }
     const keep = quiet && current >= 0 ? (items[current]?.key ?? null) : null;
-    const reads = await readAll(files, mine);
+    const fileReads = await readAll(files, mine);
     if (disposed || mine !== seq) return;
     const detail = detailNow();
     const layout = detail.layout?.layout ?? null;
-    const { files: hits, failed } = searchFiles(reads, query, layout);
+    const { files: hits, failed } = searchFiles(fileReads, query, layout);
     const notes =
       page || scope === 'screen'
         ? []
@@ -286,7 +257,7 @@ export const mount: FeatureMount = (ctx) => {
       if (disposed) return;
       if (response.edit.undoable) undoSlot.edited(response.edit.id);
       notice.saved(response.edit, HAND_STYLE_NOTICE_MS);
-      cache.clear();
+      reads.clear();
       const parts = [response.edit.label.endsWith('.') ? response.edit.label : `${response.edit.label}.`];
       if (which === 'all' && lockedLeft > 0) parts.push(`${plural(lockedLeft, 'place')} in locked parts ${lockedLeft === 1 ? 'was' : 'were'} left as ${lockedLeft === 1 ? 'it was' : 'they were'}.`);
       result = parts.join(' ');
@@ -399,7 +370,7 @@ export const mount: FeatureMount = (ctx) => {
       onReplaceOne: replaceOne,
       onReplaceAll: replaceAll,
       onSearchAgain: () => {
-        cache.clear();
+        reads.clear();
         refusal = null;
         void runSearch(false);
       },

@@ -32,6 +32,11 @@ export type FrameMessageDeps = {
   inspect?: InspectLayer;
   /** Load a board's frame again (a play-mode navigation changed its screen). */
   load: (board: Board) => Promise<void>;
+  /**
+   * Play from here (WP-C6): a link in Play mode leads to a screen of the open wall: the camera moves to that screen's board instead of the
+   * frame swapping (the full-screen page only). Returns whether it did; false swaps the frame as before. Moves the camera, never writes.
+   */
+  playMove?: (from: Board, href: string) => boolean;
   /** A key a frame forwarded; returns whether the wall used it. */
   shortcut: (key: string, shift: boolean) => boolean;
   /** A write to `localStorage` from a frame that shows the live design (saved page data, feature 19). */
@@ -81,6 +86,7 @@ export const createFrameMessageHandler = (ctx: WallContext, deps: FrameMessageDe
         // pick (and the file it reads and writes) can never be pointed elsewhere by a design script or a forged message.
         // The Present stage follows a link like Play; one to a screen in its sequence was already taken by Present.
         if (ctx.frameMode() !== 'play' && ctx.frameMode() !== 'present') return;
+        if (deps.playMove?.(board, message.href) === true) return;
         const target = ctx.screens().find((candidate) => candidate.file === message.href);
         if (!target) {
           options.onNotice('That link doesn’t lead to a screen of this design.');

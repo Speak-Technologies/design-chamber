@@ -84,6 +84,8 @@ export type ViewContext = {
    * the entries show before the menu's first divider, and a press on one of them reaches `select` with its id. Returns the remover.
    */
   menu: { register: (entries: () => readonly MenuEntry[], select: (id: string) => void) => () => void };
+  /** Play from here (WP-C6): the view goes to Play and the camera to that screen (at `viewport` when it has a board there). */
+  play: (screenId: string, viewport?: string) => void;
   /** The aria-live notices region (also a seam: transient notices, S7). */
   notices: NoticesHandle;
   actions: ActionContext;

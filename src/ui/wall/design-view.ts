@@ -51,6 +51,8 @@ import * as system from './feature-system.ts';
 import * as tweaks from './feature-tweaks.ts';
 import * as find from './feature-find.ts';
 import * as layers from './feature-layers.ts';
+import * as links from './feature-links.ts';
+import * as guides from './feature-guides.ts';
 import * as properties from './feature-properties.ts';
 import type { DrawerContent, DrawerKind, FeatureMount, FilledDrawerKind, ViewContext } from './view-context.ts';
 import type { DirectionKeepPress } from './wall-types.ts';
@@ -1083,6 +1085,11 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
           };
         },
       },
+      play: (screenId, viewport) => {
+        setMode('play');
+        wall.focusScreen(screenId, viewport);
+        wall.focus();
+      },
       onKeepDirection: keepListeners.add,
       onDragFiles: dragFilesListeners.add,
       onBeforeLeave: (guard) => {
@@ -1131,6 +1138,9 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       mountFeature('references', references.mount),
       // After Layers (its button sits beside Layers) and Edit text (the replace notice shares the one undo slot).
       mountFeature('find', find.mount),
+      // Edit text's toolbar asks for the Links seam when a part is picked, so the order against it doesn't matter.
+      mountFeature('links', links.mount),
+      mountFeature('guides', guides.mount),
       // After Edit text (its toolbar opens the panel; one undo slot) and the ask bar (Ask the agent fills it).
       mountFeature('properties', properties.mount),
       mountFeature('free canvas', arrangeFeature.mount),
