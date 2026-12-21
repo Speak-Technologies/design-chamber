@@ -396,8 +396,13 @@ file name is shown without hidden direction marks, so it can't appear spelled ba
   once** (2 on a phone); starting a fifth stops the one started first.
 - A video starts **muted**. The player has Play or Pause, Turn sound on (Mute once the sound is on), **Loop** (a
   toggle kept in the board file, one undo step; on a board you can only look at, it holds for that play only), a
-  position slider and Stop the video (44 px on a touch screen). It sits over the video, clipped to the board, under
-  the tool bar and the bars.
+  position slider, the time played and its length ("0:12 / 1:15") and Stop the video (44 px on a touch screen). It
+  sits over the video, clipped to the board, under the tool bar and the bars. In a small player (zoomed out, or in
+  the rail) the time is hidden and the slider gives up its width first, so every button stays in view.
+- A screen recording made in Chrome doesn't say how long it is until it has played through once. Until then the player
+  shows only the time played ("0:12"), and the position slider is greyed out with the title "Length unknown until it
+  has played once" (a screen reader hears "0:12 played, length unknown"). Once the length is known, the full time
+  shows and the slider works.
 - A video pauses when it leaves the view, when the board is hidden and when you leave the board. Escape stops it.
 - A video this device can't play says so in the player: "This device can't play this kind of video. Ask the agent
   for an MP4 (H.264) copy."

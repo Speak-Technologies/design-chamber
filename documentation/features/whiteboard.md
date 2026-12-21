@@ -50,9 +50,10 @@ never by writing a file itself.
   refused with a sentence that says how to convert them. An SVG is only ever shown as a picture, so
   its scripts never run.
 - **Limits:** a picture up to 20 MB and 50 megapixels (8 for an animated one), an SVG up to 5 MB, a
-  video up to 100 MB and 10 minutes. A video whose length can't be read is refused, since its limit
-  can't be checked. A board holds at most 800 files and 250 MB. The name's limit is checked before
-  any byte is sent; the content is checked again when the upload finishes.
+  video up to 100 MB and 10 minutes. A video whose length can't be read, such as a screen recording made in
+  Chrome, is accepted up to 100 MB; its 10 minutes can't be checked. A board holds at most 800 files and
+  250 MB. The name's limit is checked before any byte is sent; the content is checked again when the
+  upload finishes.
 - **Uploads** come in chunks of about 45 KB, up to 4 at a time, and at most 4 files at once per
   service. The file is put together in `.chamber/media-staging/` and only then moved into `assets/`.
   Cancel deletes it straight away, even when it lands while the upload is still being opened. One

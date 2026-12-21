@@ -182,6 +182,8 @@
   position: absolute;
   box-sizing: border-box;
   display: grid;
+  /* One cell the size of the player: without it the row grows to the video's own height and the bar is clipped. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   overflow: hidden;
   border-radius: var(--dc-r);
   background: var(--oc-bg);
@@ -251,6 +253,11 @@
   min-width: 40px;
   accent-color: var(--oc-primary);
 }
+/* A recording whose length isn't known yet: the bar is still (its title says why) until it has played once. */
+.dc-wb-player-scrub:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 [data-dc-pointer='coarse'] .dc-wb-player-scrub {
   min-height: var(--dc-touch);
 }
@@ -262,6 +269,14 @@
 }
 .dc-wb-player[data-small='true'] .dc-wb-player-time {
   display: none;
+}
+/* A small player (zoomed out, or the rail) keeps every control in view: the position bar gives up its width first,
+   and on a touch screen the buttons wrap to a second line rather than being cut off. */
+.dc-wb-player[data-small='true'] .dc-wb-player-bar {
+  flex-wrap: wrap;
+}
+.dc-wb-player[data-small='true'] .dc-wb-player-scrub {
+  min-width: 0;
 }
 
 /* ---- tables ---- */

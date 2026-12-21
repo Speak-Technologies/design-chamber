@@ -162,6 +162,24 @@ export const clockOf = (seconds: number): string => {
 /** The scrub bar’s words for a screen reader. */
 export const positionWords = (at: number, total: number): string => `${clockOf(at)} of ${clockOf(total)}`;
 
+/** The position bar’s title while a video’s length is unknown (a Chrome screen recording, until it has played once). */
+export const UNKNOWN_LENGTH_TITLE = 'Length unknown until it has played once';
+
+export type PlayerClock = { text: string; max: number; value: number; disabled: boolean; title: string; valuetext: string };
+
+/**
+ * The player’s clock and position bar for the time played and the video’s length as the browser reports it. A known
+ * length: "0:12 / 1:15" and a bar from 0 to it. Unknown (a recording reports Infinity until it has played through, and
+ * NaN before the file is read): the time played only, and a still bar (no jump, no division by it), with its reason
+ * once the file is read. Never "NaN" or "Infinity" in any word.
+ */
+export const playerClock = (at: number, length: number): PlayerClock => {
+  const played = Number.isFinite(at) && at > 0 ? at : 0;
+  if (Number.isFinite(length) && length > 0) return { text: `${clockOf(played)} / ${clockOf(length)}`, max: length, value: Math.min(played, length), disabled: false, title: '', valuetext: positionWords(played, length) };
+  const read = length === Number.POSITIVE_INFINITY;
+  return { text: clockOf(played), max: 0, value: 0, disabled: true, title: read ? UNKNOWN_LENGTH_TITLE : '', valuetext: `${clockOf(played)} played${read ? ', length unknown' : ''}` };
+};
+
 /** Said for Play on a video whose file is gone (the board shows its box as missing). */
 export const videoMissingSentence = (src: string): string => `${src.slice(src.lastIndexOf('/') + 1)} is missing from the board’s files, so it can’t play. Ask the agent to add it again.`;
 

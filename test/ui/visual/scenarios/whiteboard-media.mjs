@@ -7,6 +7,9 @@
 //             sentence and Retry, a refused file with Remove, the upload going on while the board pans
 //   video     two videos: poster first, play on click, only one plays at a time, Enter on a selected video, pause off
 //             screen, the player's controls, a video that can't play here says so
+//   recording two real Chrome screen recordings (test/fixtures/media): the WebM's length is unknown until it has
+//             played through, so the player shows the time played only and a still position bar that says why, then
+//             the full time once the length arrives; the MP4 knows its length at once (page 1400 and rail 320)
 //   versions  a restore that could not bring a picture back says which, in the notice
 //   leave     leaving with an upload going stops it and says so
 //   phone     390 px, coarse pointer: Insert, a tile's buttons and the player's controls are 44 px
@@ -19,7 +22,12 @@
 //   perf      200 pictures at CPU x4: p95 frame time while panning and zooming
 // Light and dark. WB_MEDIA=<part> runs one part (development only).
 
+import { readFileSync } from 'node:fs';
+
 const ITEM = 'window.frames[0].__dcFake.whiteboards';
+/** Two screen recordings made in Chrome (MediaRecorder): a WebM that never states its length, and an MP4 that does. */
+const fixture = (name) => [...readFileSync(new URL(`../../../fixtures/media/${name}`, import.meta.url))];
+const RECORDINGS = { webm: fixture('chrome-recording-vp8.webm'), mp4: fixture('chrome-recording-avc1.mp4') };
 const ED = 'win.__dcBoardEditor';
 
 export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
@@ -361,6 +369,55 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await undo(p);
       await checkSoon(async () => (await p.guest(`return doc.querySelector('${loop}')?.getAttribute('aria-pressed')`)) === 'false', `${tag}: one Undo turns Loop off again, in the player too`);
       await p.close();
+    }
+
+    // ------------------------------------------------------------ screen recordings (length unknown)
+    if (part('recording')) {
+      for (const [surface, width] of [['page', 1400], ['panel', 320]]) {
+        const tag = `${surface === 'page' ? 'page' : 'rail'}-${width}-${theme}-wb-media-recording`;
+        console.log(tag);
+        const p = await open(surface, width, 900, theme, tag);
+        await p.host(`${ITEM}.media.agentAdd('media-board', 'assets/rec.webm', new Uint8Array(${JSON.stringify(RECORDINGS.webm)})); ${ITEM}.media.agentAdd('media-board', 'assets/rec.mp4', new Uint8Array(${JSON.stringify(RECORDINGS.mp4)})); true`);
+        const board = await fileBoard(p, 'media-board');
+        board.pages[0].items.push({ id: 'rec_w', type: 'video', x: 40, y: 1200, w: 480, h: 270, src: 'assets/rec.webm', alt: 'Screen recording' }, { id: 'rec_m', type: 'video', x: 560, y: 1200, w: 480, h: 270, src: 'assets/rec.mp4' });
+        await p.host(`${ITEM}.agentWrite('media-board', ${JSON.stringify(JSON.stringify(board))}); true`);
+        await openBoard(p, 'media-board');
+        await p.waitFor(`return !!${ED}.view.item('rec_m')`, 'the recordings on the board');
+        /** Plays one and reads the player just after it learns what the file says (before a short clip can end). */
+        const playAndRead = async (id, x) => {
+          await center(p, x, 1335, width / 1400 * 1.6);
+          await p.guest(`win.__rec = null; doc.addEventListener('loadedmetadata', (e) => { const v = e.target; const at = String(v.duration); setTimeout(() => { const pl = v.closest('.dc-wb-player'); const s = pl.querySelector('.dc-wb-player-scrub'); win.__rec = { duration: at, time: pl.querySelector('.dc-wb-player-time').textContent, disabled: s.disabled, title: s.title, valuetext: s.getAttribute('aria-valuetext'), max: s.max, value: s.value }; }, 0); }, { capture: true, once: true }); return true`);
+          await p.click(`.dc-wb-play[data-item=${id}]`);
+          await checkSoon(async () => (await p.guest('return win.__rec')) !== null, `${tag}: ${id} is read by the player`);
+          return p.guest('return win.__rec');
+        };
+        const webm = await playAndRead('rec_w', 280);
+        const clean = (r) => Object.entries(r).every(([k, v]) => k === 'duration' || !/NaN|Infinity/.test(String(v)));
+        const unknownUi = (r) => !r.time.includes('/') && /^\d+:\d\d$/.test(r.time) && r.disabled && r.title === 'Length unknown until it has played once' && r.max === '0' && r.value === '0' && r.valuetext.endsWith('played, length unknown');
+        const knownUi = (r) => r.time.includes(' / ') && !r.disabled && r.title === '' && Number(r.max) > 0;
+        // A tiny recording may be read whole before its first frame, and then the browser knows its length already.
+        check(webm.duration === 'Infinity' ? unknownUi(webm) : knownUi(webm), `${tag}: the WebM recording's player matches what the browser knows (length ${webm.duration}: ${webm.time})`);
+        check(clean(webm), `${tag}: no NaN or Infinity in any word (${webm.valuetext})`);
+        await checkSoon(async () => p.guest('const v = doc.querySelector(".dc-wb-player video"); return !!v && Number.isFinite(v.duration)'), `${tag}: the length is known once it has played through`, 15000);
+        // Length unknown, then known, as Chrome reports a longer recording (duration Infinity, then durationchange).
+        const drive = (duration) => p.guest(`const v = doc.querySelector('.dc-wb-player video'); v.pause(); Object.defineProperty(v, 'duration', { get: () => ${duration}, configurable: true }); v.dispatchEvent(new Event('durationchange')); const pl = v.closest('.dc-wb-player'); const s = pl.querySelector('.dc-wb-player-scrub'); return { duration: String(v.duration), time: pl.querySelector('.dc-wb-player-time').textContent, disabled: s.disabled, title: s.title, valuetext: s.getAttribute('aria-valuetext'), max: s.max, value: s.value }`);
+        const unknown = await drive('Infinity');
+        check(unknownUi(unknown) && clean(unknown), `${tag}: an unknown length shows the time played only and a still bar that says why (${unknown.time}, ${unknown.valuetext})`);
+        const before = await p.guest('return doc.querySelector(".dc-wb-player video").currentTime');
+        await p.key('ArrowRight', { focus: '.dc-wb-player-bar button' });
+        check((await p.guest('return doc.querySelector(".dc-wb-player video").currentTime')) === before && !(await p.guest('return doc.querySelector(".dc-wb-player-time").textContent')).includes('NaN'), `${tag}: keys on the player don't seek into an unknown length`);
+        // The controls lie inside the player (a grid row grown to the video's own height once clipped them away).
+        check(await p.guest('const pl = doc.querySelector(".dc-wb-player").getBoundingClientRect(); const inside = (b) => b.height > 0 && b.top >= pl.top - 0.5 && b.bottom <= pl.bottom + 0.5 && b.left >= pl.left - 0.5 && b.right <= pl.right + 0.5; return [doc.querySelector(".dc-wb-player-bar"), ...doc.querySelectorAll(".dc-wb-player-bar button")].every((n) => inside(n.getBoundingClientRect()))'), `${tag}: the player's controls are inside the player, not clipped`);
+        await p.shot(`${tag}-01-unknown`);
+        const known = await drive('12.5');
+        check(knownUi(known) && known.time.endsWith(' / 0:12') && clean(known), `${tag}: once the length arrives: played and length, and the bar works (${known.time})`);
+        await p.key('Escape', { focus: '.dc-wb-player-bar button' });
+        const mp4 = await playAndRead('rec_m', 800);
+        check(mp4.duration !== 'Infinity' && Number(mp4.duration) > 0, `${tag}: the MP4 recording states its length (${mp4.duration})`);
+        check(knownUi(mp4) && clean(mp4), `${tag}: so its player shows played and length at once (${mp4.time})`);
+        await p.shot(`${tag}-02-known`);
+        await p.close();
+      }
     }
 
     // ------------------------------------------------------------ crop

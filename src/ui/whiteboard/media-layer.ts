@@ -30,7 +30,6 @@ import { h } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import type { Box, Point } from '../model/board/geometry.ts';
 import {
-  clockOf,
   fitMediaBox,
   guessKind,
   insertLabel,
@@ -39,7 +38,7 @@ import {
   mediaItemOps,
   mediaLabel,
   percentOf,
-  positionWords,
+  playerClock,
   progressLabel,
   tileBusy,
   tileStatus,
@@ -501,13 +500,17 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     open.muteButton.title = open.video.muted ? 'Turn sound on' : 'Mute';
     open.loopButton.setAttribute('aria-pressed', String(open.video.loop));
     open.loopButton.title = open.video.loop ? 'Loop is on' : 'Loop';
-    const total = Number.isFinite(open.video.duration) ? open.video.duration : 0;
+    // A recording whose length is unknown (Infinity until it has played through, then durationchange brings it):
+    // the time played only, and the bar held still with its reason (playerClock).
+    const clock = playerClock(open.video.currentTime, open.video.duration);
     if (!open.seeking) {
-      open.scrub.max = String(Math.max(0, total));
-      open.scrub.value = String(open.video.currentTime);
+      open.scrub.max = String(clock.max);
+      open.scrub.value = String(clock.value);
     }
-    open.scrub.setAttribute('aria-valuetext', positionWords(open.video.currentTime, total));
-    open.time.textContent = `${clockOf(open.video.currentTime)} / ${clockOf(total)}`;
+    open.scrub.disabled = clock.disabled;
+    open.scrub.title = clock.title;
+    open.scrub.setAttribute('aria-valuetext', clock.valuetext);
+    open.time.textContent = clock.text;
   };
 
   const cantPlay = (open: Player, words: string): void => {
@@ -568,7 +571,7 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
       if (now !== null && bound !== null && !bound.readOnly() && now.lock !== true && (now.loop === true) !== next) bound.commit([{ op: 'set', id, props: { loop: next ? true : null } }], next ? 'Loop video' : 'Stop looping video');
     });
     const scrub = h('input', { type: 'range', class: 'dc-wb-player-scrub', min: '0', max: '0', step: 'any', value: '0', 'aria-label': `Position in ${name}` }) as HTMLInputElement;
-    const time = h('span', { class: 'dc-wb-player-time', 'aria-hidden': 'true' }, '0:00 / 0:00');
+    const time = h('span', { class: 'dc-wb-player-time', 'aria-hidden': 'true' }, '0:00');
     const close = button('Stop the video', 'close', () => stop(id));
     const bar = h('div', { class: 'dc-wb-player-bar', role: 'group', 'aria-label': `Video controls, ${name}` }, playButton, muteButton, loopButton, scrub, time, close);
     const el = h('div', { class: 'dc-wb-player', 'data-state': 'loading' }, video, message, bar);
@@ -585,8 +588,11 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
       }
     });
     scrub.addEventListener('input', () => {
+      // Only along a known length (the bar is off while it is unknown, so this never seeks into Infinity).
+      const to = Number(scrub.value);
+      if (scrub.disabled || !Number.isFinite(to) || !Number.isFinite(video.duration)) return;
       open.seeking = true;
-      video.currentTime = Number(scrub.value);
+      video.currentTime = to;
     });
     scrub.addEventListener('change', () => {
       open.seeking = false;

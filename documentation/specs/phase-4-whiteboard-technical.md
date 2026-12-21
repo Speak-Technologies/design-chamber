@@ -501,8 +501,8 @@ Insert sheet says "For big videos it's quicker to ask the agent to copy the file
 header dimensions (≤ 50 MP; animated GIF, APNG or animated WebP ≤ 8 MP per frame); SVG by text sniff, ≤ 5 MB, shown only
 as a picture; MP4 by an `ftyp`/`moov` box walk reading box headers only (≤ 2,000 boxes, `moov` found by seeking, never a
 whole read) for `mvhd` duration and the `stsd` codec (`avc1`, `av01` accepted; `hvc1`/`hev1` refused); WebM by EBML
-header, `DocType` `webm`, Segment Info duration and `CodecID` (`V_VP8`, `V_VP9`, `V_AV1`). Duration unknown or over 600 s
-is refused with the limit named. HEIC is refused with the spec sentence (Chromium does not decode it, §23 A6).
+header, `DocType` `webm`, Segment Info duration and `CodecID` (`V_VP8`, `V_VP9`, `V_AV1`). Duration over 600 s is refused
+with the limit named; unknown is accepted up to 100 MB. HEIC is refused with the spec sentence (Chromium does not decode it, §23 A6).
 
 **Reads.** `GET /whiteboards/:slug/media?rel&offset&length` answers `{ data: base64, total, sha }`, ≤
 `MEDIA_READ_CHUNK_BYTES` (4 MiB) per call, `rel` validated by `isSafeRel`, first segment `assets` (or `embeds` for an
