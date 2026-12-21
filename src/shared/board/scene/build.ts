@@ -18,6 +18,7 @@ import { BOARD_COORD_MAX, BOARD_ITEM_SIDE_MAX, BOARD_ITEM_SIDE_MIN, BOARD_STROKE
 import type { FaceId } from '../fonts/faces.ts';
 import { faceMetrics } from '../fonts/metrics.ts';
 import { defaultSize } from '../placement.ts';
+import { tablePrims } from './table.ts';
 import { fitText, layoutText, LINE_HEIGHT, type LaidSpan, type LayoutStyle, type TextAlign, type TextLayout } from '../fonts/layout.ts';
 import {
   BOARD_FONTS,
@@ -150,6 +151,7 @@ export type SceneLook = {
 
 /** Labels of item types a later slice draws, shown as placeholders until then. */
 const LATER_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  // A table with no cells (table.ts draws the rest).
   table: 'Table',
   mindmap: 'Mind map',
   sticker: 'Sticker',
@@ -742,6 +744,15 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
         prims.push({ kind: 'video-poster', ...frame, rel: item.src, alt: (str(item.alt) ?? '').slice(0, BOARD_TITLE_MAX), seconds: Math.max(0, num(item.poster) ?? 0) });
         prims.push({ kind: 'path', commands: playMarkPath(frame), fill: look.placeholder.ink });
       } else prims.push(placeholder(look, frame, 'Video not found', ctx));
+      break;
+    }
+    case 'table': {
+      const drawn = tablePrims(item, frame, look, (text, style, width) => cachedLayout(ctx, text, style, width));
+      if (drawn === null) prims.push(placeholder(look, frame, LATER_LABELS.table ?? 'Table', ctx));
+      else {
+        prims.push(...drawn.prims);
+        for (const face of drawn.faces) faces.add(face);
+      }
       break;
     }
     case 'emoji': {

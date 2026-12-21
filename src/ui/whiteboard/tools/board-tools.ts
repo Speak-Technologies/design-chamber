@@ -6,8 +6,9 @@
 //   createBoardView(host, { onActivate: tools.activate, onDelete: tools.deleteItems, onDuplicate: tools.duplicateItems, ... })
 //
 // Every change leaves through `commit` as one transaction (one undo step) with words for it. The Mind map tool and the
-// topics inside a map are the mind map controller's (mindmap/controller.ts, W4). Draw, Eraser and Table come with their
-// slices (W3, W2); Comment and Ask the agent belong to the editor (`onOtherTool`, `onAsk`).
+// topics inside a map are the mind map controller's (mindmap/controller.ts, W4); the Table tool and the cells inside a
+// table are the table controller's (table.ts, W2). Draw and Eraser come with their slice (W3); Comment and Ask the
+// agent belong to the editor (`onOtherTool`, `onAsk`).
 
 import type { BoardItem, BoardOp } from '../../../shared/board/schema.ts';
 import { centerOf, roundUnit, type Point } from '../../model/board/geometry.ts';
@@ -28,6 +29,7 @@ import { createTextEditor, type CloseReason, type KeptWords, type TextEditor, ty
 import { createMindMap, type MindMapController, type MindMapDeps } from '../mindmap/controller.ts';
 import { createBoxTool } from './box-tool.ts';
 import { createConnectorTool } from './connector-tool.ts';
+import { createTableController, type TableController, type TableWas } from './table.ts';
 import type { AfterMake, ToolHost } from './tool-host.ts';
 
 export type BoardToolsDeps = {
@@ -57,6 +59,12 @@ export type BoardToolsDeps = {
   onTopicGone?: MindMapDeps['onTopicGone'];
   /** A mind map topic just made closed with nothing typed: the editor takes it back if making it was the last step. */
   onBlankTopic?: MindMapDeps['onBlankTopic'];
+  /** A sentence the user sees (a table cap, a copy that could not be made). */
+  say?: (text: string, tone: 'info' | 'warning') => void;
+  /** The agent removed the table whose cell was being typed in. */
+  onTableGone?: (was: TableWas, kept: KeptWords, words: string) => void;
+  /** A touch screen: bigger grips and buttons on a table. */
+  coarse?: boolean;
   /** The text editor's `reveal` and `onTyping`: where a field that starts typing must show, and typing on or off. */
   reveal?: TextEditorDeps['reveal'];
   onTyping?: TextEditorDeps['onTyping'];
@@ -81,6 +89,8 @@ export type BoardTools = {
   editor: TextEditor;
   /** The topics inside mind maps: the selected topic, its keys, its text (the screen reader's tree reads it). */
   mindmap: MindMapController;
+  /** Tables: the tool, the cells being edited, paste and copy in them. */
+  table: TableController;
   dispose: () => void;
 };
 
@@ -235,18 +245,27 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     ...(deps.onBlankTopic ? { onBlankTopic: deps.onBlankTopic } : {}),
   });
 
-  const tools: Record<'sticky' | 'text' | 'shape' | 'section' | 'connector' | 'mindmap', BoardTool> = {
+  const table = createTableController({
+    host,
+    say: (text, tone) => deps.say?.(text, tone),
+    ...(deps.announce ? { announce: deps.announce } : {}),
+    ...(deps.onTableGone ? { onGone: deps.onTableGone } : {}),
+    coarse: deps.coarse === true,
+  });
+
+  const tools: Record<'sticky' | 'text' | 'shape' | 'section' | 'connector' | 'mindmap' | 'table', BoardTool> = {
     sticky: createBoxTool('sticky', host, () => shape),
     text: createBoxTool('text', host, () => shape),
     shape: createBoxTool('shape', host, () => shape),
     section: createBoxTool('section', host, () => shape),
     connector: createConnectorTool(host, () => connector),
     mindmap: mindmap.tool,
+    table: table.tool,
   };
 
   /** The keyboard's click: the armed tool makes its item in the middle of the view. False when no such tool is on. */
   const placeAtMiddle = (): boolean => {
-    if (readOnly() || (current !== 'sticky' && current !== 'text' && current !== 'shape' && current !== 'section' && current !== 'mindmap')) return false;
+    if (readOnly() || (current !== 'sticky' && current !== 'text' && current !== 'shape' && current !== 'section' && current !== 'mindmap' && current !== 'table')) return false;
     const tool = tools[current];
     const rect = view.element.getBoundingClientRect();
     const screen = { x: rect.width / 2, y: rect.height / 2 };
@@ -319,6 +338,11 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
       e.preventDefault();
       return;
     }
+    // Enter on a selected table goes into its first cell.
+    if (item.type === 'table' && item.lock !== true && !readOnly() && table.enter(item.id)) {
+      e.preventDefault();
+      return;
+    }
     if (EDITABLE.has(item.type) && item.lock !== true && !readOnly()) {
       e.preventDefault();
       edit(item.id);
@@ -332,6 +356,11 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     shape: () => shape,
     connector: () => connector,
     activate: (id, world) => {
+      const item = view.item(id);
+      if (item?.type === 'table') {
+        if (item.lock !== true && !readOnly()) table.enter(id, world, true);
+        return;
+      }
       if (!mindmap.activate(id, world)) edit(id);
     },
     edit,
@@ -375,8 +404,10 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     style: () => style,
     editor,
     mindmap,
+    table,
     dispose: () => {
       if (disposed) return;
+      table.dispose();
       mindmap.dispose();
       editor.dispose();
       disposed = true;

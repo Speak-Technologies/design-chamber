@@ -1,0 +1,723 @@
+// The Table tool and editing a table in place (requirement spec "Tables"; technical AD-4 `table`, AD-18). A click with
+// the tool (or Enter, or Insert, Table) makes a 3 by 3 table and opens its first cell. Double-click a table, tap the
+// selected one, or press Enter on it to move around its cells like a spreadsheet:
+//
+// - arrows, Tab and Shift+Tab, Enter and Shift+Enter, Home and End (Ctrl for the corners); Shift with an arrow grows a
+//   range; a letter or F2 starts typing in the cell, Enter or Tab keeps it and moves on, Escape drops it; Delete empties
+//   the range; Escape again leaves the cells with the table still selected.
+// - Alt+arrows add a row or column on that side, Alt+Backspace deletes the row, Alt+Shift+Backspace the column,
+//   Alt+Shift+Left and Right make the column narrower or wider; the same are in the Table options menu (the button at
+//   the table’s top right, or Shift+F10), with the header row, alignment, heat colours and Copy.
+// - Column edges can be dragged (grips along the top while the table is selected).
+// - Ctrl+C copies the range as text a spreadsheet takes (a formula is never run); a paste fills cells from the active one.
+//
+// Every edit is one undo step. A cap answers with its sentence. When the agent removes the table while a cell is being
+// typed in, the words go to the editor’s "removed while you were editing" notice (`onGone`).
+
+import type { BoardItem, BoardOp } from '../../../shared/board/schema.ts';
+import { cellAt, cellBox, tableGeometry, tableSize } from '../../../shared/board/scene/table.ts';
+import { cellText } from '../../../shared/board/table/copy.ts';
+import type { TableGrid } from '../../../shared/board/table/tsv.ts';
+import { h } from '../../components/dom.ts';
+import { icon } from '../../components/icons.ts';
+import { openMenu, type MenuEntry } from '../../components/kit.ts';
+import type { Box, Point } from '../../model/board/geometry.ts';
+import {
+  alignColOps,
+  CELL_CHARS_CUT,
+  cellLabel,
+  cellValue,
+  clampCell,
+  clearOps,
+  COL_STEP,
+  colWidthOps,
+  copyRangeText,
+  deleteColOps,
+  deleteRowOps,
+  drawnColWidths,
+  headerRowOps,
+  heatLine,
+  heatOps,
+  insertColOps,
+  insertRowOps,
+  moveCell,
+  newTableOps,
+  pasteIntoOps,
+  rangeOf,
+  setCellOps,
+  tableCutSentence,
+  type Cell,
+  type CellRange,
+  type Edit,
+} from '../../model/board/table/table-edit.ts';
+import type { BoardTool, BoardView } from '../render/board-view-types.ts';
+import type { KeptWords } from '../text-editor/text-editor.ts';
+import type { ToolHost } from './tool-host.ts';
+
+export type TableWas = { page: string; item: BoardItem; index: number };
+
+export type TableDeps = {
+  host: ToolHost;
+  /** A sentence for the user (a cap, a copy that could not be made). */
+  say: (text: string, tone: 'info' | 'warning') => void;
+  /** A short sentence for screen readers (the cell now). */
+  announce?: (text: string) => void;
+  /** The agent removed the table while a cell was being typed in: what was typed and how to put it back. */
+  onGone?: (was: TableWas, kept: KeptWords, words: string) => void;
+  /** A touch screen: bigger grips and the options button. */
+  coarse?: boolean;
+};
+
+export type TableController = {
+  /** The Table tool: a click makes a table there. */
+  tool: BoardTool;
+  /** A new table centred on `at` (the tool, Enter, a paste of spreadsheet cells, a CSV file). */
+  place: (at: Point, grid?: TableGrid, header?: boolean) => void;
+  /** Go into a table’s cells (`edit`: start typing in the cell). False when it is not a table that can change. */
+  enter: (id: string, cell?: Cell | Point, edit?: boolean) => boolean;
+  /** The table and cell being edited now, or null. */
+  active: () => { id: string; cell: Cell } | null;
+  /** Text pasted while in a table’s cells: fills cells from the active one. False when not in a table. */
+  paste: (grid: TableGrid) => boolean;
+  /** The range as safe tab-separated text (Ctrl+C in the cells), or null when not in a table. */
+  copy: () => string | null;
+  /** Empty the range (Ctrl+X after the copy): one undo step. */
+  clearRange: () => void;
+  /** The board’s page or selection changed: follow the table, notice it went. */
+  sync: () => void;
+  /** The camera moved: the cell field, grips and options button follow. */
+  place2: () => void;
+  dispose: () => void;
+};
+
+/** Screen px from a column edge where the pointer grabs it (more on touch). */
+const GRIP_PX = 8;
+const GRIP_TOUCH_PX = 22;
+
+export const createTableController = (deps: TableDeps): TableController => {
+  const { host } = deps;
+  const view: BoardView = host.view;
+  const doc = view.element.ownerDocument;
+  const win = doc.defaultView ?? window;
+  let disposed = false;
+
+  /** Cell mode: which table, the range’s anchor and the active cell. */
+  let mode: { id: string; anchor: Cell; active: Cell } | null = null;
+  /** The field open on a cell. */
+  let field: { cell: Cell; was: TableWas; original: string } | null = null;
+  /** A column edge being dragged. */
+  let drag: { id: string; c: number; startX: number; width: number; now: number; pointer: number } | null = null;
+
+  const layer = h('div', { class: 'dc-wb-table-layer' });
+  view.domLayer.append(layer);
+  const input = h('textarea', { class: 'dc-wb-cell-input', rows: 1, spellcheck: 'false', autocomplete: 'off', hidden: true });
+  const options = h('button', { type: 'button', class: 'oc-sdk dc-wb-table-options', 'aria-label': 'Table options', title: 'Table options (Shift+F10)', 'aria-haspopup': 'menu', 'aria-expanded': 'false', hidden: true }, icon('more', 16));
+  const grips = h('div', { class: 'dc-wb-table-grips', hidden: true });
+  layer.append(grips, input, options);
+
+  const tableOf = (id: string): BoardItem | null => {
+    const item = view.item(id);
+    return item !== undefined && item.type === 'table' ? item : null;
+  };
+  const frameOf = (id: string): Box | null => {
+    const frame = view.itemFrame(id);
+    return frame === undefined ? null : { x: frame.x, y: frame.y, w: frame.w, h: frame.h };
+  };
+  const changeable = (item: BoardItem): boolean => item.lock !== true && !host.readOnly();
+
+  const wasOf = (id: string): TableWas | null => {
+    const page = view.page();
+    if (page === null) return null;
+    const index = page.items.findIndex((item) => item.id === id);
+    const item = page.items[index];
+    return item === undefined ? null : { page: page.id, item, index };
+  };
+
+  const commitEdit = (edit: Edit, label: string): boolean => {
+    if (!edit.ok) {
+      deps.say(edit.message, 'warning');
+      return false;
+    }
+    host.commit(edit.ops, label);
+    return edit.ops.length > 0;
+  };
+
+  // ---------------------------------------------------------------- the overlay
+  const drawCells = (ctx: CanvasRenderingContext2D): void => {
+    if (mode === null) return;
+    const item = tableOf(mode.id);
+    const frame = frameOf(mode.id);
+    if (item === null || frame === null) return;
+    const geo = tableGeometry(item, frame);
+    const theme = host.theme();
+    const range = rangeOf(mode.anchor, mode.active);
+    const corner = (box: Box): { x: number; y: number; w: number; h: number } => {
+      const a = view.toScreen({ x: box.x, y: box.y });
+      const b = view.toScreen({ x: box.x + box.w, y: box.y + box.h });
+      return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
+    };
+    ctx.save();
+    if (range.r0 !== range.r1 || range.c0 !== range.c1) {
+      const top = cellBox(geo, range.r0, range.c0);
+      const bottom = cellBox(geo, range.r1, range.c1);
+      const box = corner({ x: top.x, y: top.y, w: bottom.x + bottom.w - top.x, h: bottom.y + bottom.h - top.y });
+      ctx.fillStyle = theme.selection;
+      ctx.fillRect(box.x, box.y, box.w, box.h);
+      ctx.strokeStyle = theme.accent;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(box.x + 0.5, box.y + 0.5, box.w - 1, box.h - 1);
+    }
+    const box = corner(cellBox(geo, mode.active.r, mode.active.c));
+    ctx.strokeStyle = theme.focus;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(box.x, box.y, box.w, box.h);
+    ctx.strokeStyle = theme.accent;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(box.x, box.y, box.w, box.h);
+    if (drag !== null && drag.id === mode.id) {
+      const x = view.toScreen({ x: (geo.xs[drag.c] ?? 0) + drag.now, y: frame.y }).x;
+      const y0 = view.toScreen({ x: 0, y: frame.y }).y;
+      const y1 = view.toScreen({ x: 0, y: frame.y + frame.h }).y;
+      ctx.strokeStyle = theme.guide;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x, y0);
+      ctx.lineTo(x, y1);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+  const stopOverlay = view.addOverlay?.(drawCells) ?? ((): void => undefined);
+
+  // ---------------------------------------------------------------- the DOM over the table
+  /** The one table selected (in its cells or not), or null. */
+  const selectedTable = (): BoardItem | null => {
+    if (mode !== null) return tableOf(mode.id);
+    const ids = view.selection();
+    if (ids.length !== 1 || ids[0] === undefined) return null;
+    const item = tableOf(ids[0]);
+    return item !== null && changeable(item) ? item : null;
+  };
+
+  const placeDom = (): void => {
+    const item = selectedTable();
+    const frame = item === null ? null : frameOf(item.id);
+    const turned = item === null ? false : (view.itemFrame(item.id)?.rotation ?? 0) !== 0;
+    options.hidden = item === null || frame === null || host.readOnly();
+    grips.hidden = options.hidden || turned;
+    if (item === null || frame === null) {
+      input.hidden = true;
+      return;
+    }
+    const scale = view.camera().scale;
+    const topRight = view.toScreen({ x: frame.x + frame.w, y: frame.y });
+    const size = deps.coarse === true ? 44 : 28;
+    options.style.left = `${Math.round(topRight.x - size)}px`;
+    options.style.top = `${Math.round(topRight.y - size - 6)}px`;
+    if (!grips.hidden) {
+      const geo = tableGeometry(item, frame);
+      const width = deps.coarse === true ? GRIP_TOUCH_PX * 2 : GRIP_PX * 2;
+      const top = view.toScreen({ x: frame.x, y: frame.y }).y;
+      const bottom = view.toScreen({ x: frame.x, y: frame.y + frame.h }).y;
+      const height = Math.max(16, Math.min(bottom - top, (geo.ys[1] ?? frame.y + 40) * scale - frame.y * scale));
+      while (grips.children.length > geo.cols) grips.lastElementChild?.remove();
+      while (grips.children.length < geo.cols) grips.append(gripFor(grips.children.length));
+      [...grips.children].forEach((grip, c) => {
+        const el = grip as HTMLElement;
+        const x = view.toScreen({ x: geo.xs[c + 1] ?? frame.x, y: frame.y }).x;
+        el.style.left = `${Math.round(x - width / 2)}px`;
+        el.style.top = `${Math.round(top)}px`;
+        el.style.width = `${width}px`;
+        el.style.height = `${Math.round(height)}px`;
+      });
+    }
+    if (field !== null && mode !== null) {
+      const geo = tableGeometry(item, frame);
+      const box = cellBox(geo, field.cell.r, field.cell.c);
+      const a = view.toScreen({ x: box.x, y: box.y });
+      input.style.left = `${Math.round(a.x)}px`;
+      input.style.top = `${Math.round(a.y)}px`;
+      input.style.width = `${Math.max(24, Math.round(box.w * scale))}px`;
+      input.style.height = `${Math.max(16, Math.round(box.h * scale))}px`;
+      input.style.fontSize = `${Math.max(8, Math.min(16, box.h * 0.6) * scale)}px`;
+      input.style.padding = `0 ${Math.max(2, 10 * scale)}px`;
+      input.hidden = false;
+    } else input.hidden = true;
+  };
+
+  // ---------------------------------------------------------------- column widths by dragging
+  const gripFor = (c: number): HTMLElement => {
+    const grip = h('div', { class: 'dc-wb-table-grip', 'aria-hidden': 'true', title: 'Drag to change the column width (Alt+Shift+Left or Right)' });
+    grip.addEventListener('pointerdown', (event) => {
+      const item = selectedTable();
+      const frame = item === null ? null : frameOf(item.id);
+      if (item === null || frame === null || event.button !== 0) return;
+      event.stopPropagation();
+      event.preventDefault();
+      const width = drawnColWidths(item, frame)[c] ?? 0;
+      drag = { id: item.id, c, startX: view.toWorld({ x: event.clientX - view.element.getBoundingClientRect().left, y: 0 }).x, width, now: width, pointer: event.pointerId };
+      try {
+        grip.setPointerCapture(event.pointerId);
+      } catch {
+        // A synthetic pointer cannot be captured; the drag still works while it stays on the grip.
+      }
+      if (mode === null || mode.id !== item.id) mode = { id: item.id, anchor: { r: 0, c }, active: { r: 0, c } };
+      view.requestOverlay();
+    });
+    grip.addEventListener('pointermove', (event) => {
+      if (drag === null || event.pointerId !== drag.pointer) return;
+      const x = view.toWorld({ x: event.clientX - view.element.getBoundingClientRect().left, y: 0 }).x;
+      drag.now = Math.max(40, drag.width + x - drag.startX);
+      view.requestOverlay();
+    });
+    const end = (event: PointerEvent, keep: boolean): void => {
+      if (drag === null || event.pointerId !== drag.pointer) return;
+      const done = drag;
+      drag = null;
+      const item = tableOf(done.id);
+      const frame = frameOf(done.id);
+      if (keep && item !== null && frame !== null) host.commit(colWidthOps(item, frame, done.c, done.now), 'Change column width');
+      view.requestOverlay();
+    };
+    grip.addEventListener('pointerup', (event) => end(event, true));
+    grip.addEventListener('pointercancel', (event) => end(event, false));
+    return grip;
+  };
+
+  // ---------------------------------------------------------------- the cell field
+  const say = (cell: Cell): void => {
+    if (mode === null) return;
+    const item = tableOf(mode.id);
+    if (item !== null) deps.announce?.(cellLabel(item, cell));
+  };
+
+  const openField = (start: string | null): void => {
+    if (mode === null) return;
+    const item = tableOf(mode.id);
+    const was = wasOf(mode.id);
+    if (item === null || was === null || !changeable(item)) return;
+    const cell = mode.active;
+    const now = cellText((item.rows as unknown[][] | undefined)?.[cell.r]?.[cell.c] as never);
+    field = { cell, was, original: now };
+    input.value = start ?? now;
+    input.setAttribute('aria-label', cellLabel(item, cell));
+    placeDom();
+    input.focus({ preventScroll: true });
+    const end = input.value.length;
+    input.setSelectionRange(end, end);
+  };
+
+  /** Close the field: `keep` saves what was typed (one undo step). Focus goes back to the board. */
+  const closeField = (keep: boolean, refocus = true): void => {
+    if (field === null) return;
+    const open = field;
+    field = null;
+    input.hidden = true;
+    if (keep && mode !== null) {
+      const item = tableOf(mode.id);
+      if (item !== null && input.value !== open.original) {
+        if (cellValue(item, open.cell, input.value).cut) deps.say(CELL_CHARS_CUT, 'info');
+        host.commit(setCellOps(item, open.cell, input.value), 'Edit cell');
+      }
+    }
+    if (refocus) view.element.focus({ preventScroll: true });
+    view.requestOverlay();
+  };
+
+  const moveTo = (cell: Cell, extend = false): void => {
+    if (mode === null) return;
+    mode = { ...mode, active: cell, anchor: extend ? mode.anchor : cell };
+    say(cell);
+    view.requestOverlay();
+  };
+
+  input.addEventListener('keydown', (event) => {
+    if (event.isComposing || mode === null || field === null) return;
+    const item = tableOf(mode.id);
+    if (item === null) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeField(false);
+      return;
+    }
+    if ((event.key === 'Enter' && !event.altKey) || event.key === 'Tab') {
+      event.preventDefault();
+      event.stopPropagation();
+      const from = field.cell;
+      closeField(true);
+      const next = tableOf(mode.id);
+      if (next === null) return;
+      moveTo(moveCell(next, from, { key: event.key, shift: event.shiftKey, mod: false }) ?? from);
+      return;
+    }
+    // Keys a text field uses stay with it; the board’s own shortcuts never see them.
+    event.stopPropagation();
+  });
+  input.addEventListener('blur', () => {
+    // Clicking away keeps the words, as a spreadsheet does.
+    if (field !== null) closeField(true, false);
+  });
+  input.addEventListener('pointerdown', (event) => event.stopPropagation());
+
+  // ---------------------------------------------------------------- the options menu
+  const edits = (id: string, cell: Cell): { entries: MenuEntry[]; run: (choice: string) => void } => {
+    const item = tableOf(id);
+    const frame = frameOf(id);
+    if (item === null || frame === null) return { entries: [], run: () => undefined };
+    const { rows, cols } = tableSize(item);
+    const heat = heatLine(item);
+    const headerOn = typeof item.header === 'object' && item.header !== null && (item.header as Record<string, unknown>).row === true;
+    const entries: MenuEntry[] = [
+      { id: 'row-above', label: 'Add row above', hint: 'Alt+Up' },
+      { id: 'row-below', label: 'Add row below', hint: 'Alt+Down' },
+      { id: 'col-left', label: 'Add column left', hint: 'Alt+Left' },
+      { id: 'col-right', label: 'Add column right', hint: 'Alt+Right' },
+      { id: 'header', label: headerOn ? 'Turn header row off' : 'Turn header row on' },
+      { id: 'align-left', label: 'Align column left' },
+      { id: 'align-center', label: 'Align column centre' },
+      { id: 'align-right', label: 'Align column right' },
+      { id: 'heat-col', label: heat?.axis === 'col' && heat.index === cell.c ? 'Heat colours on this column (on)' : 'Heat colours on this column' },
+      { id: 'heat-row', label: heat?.axis === 'row' && heat.index === cell.r ? 'Heat colours on this row (on)' : 'Heat colours on this row' },
+      ...(heat !== null ? [{ id: 'heat-off', label: 'Heat colours off' }] : []),
+      { id: 'copy', label: 'Copy cells', hint: 'Ctrl+C' },
+      { id: 'row-delete', label: 'Delete row', hint: 'Alt+Backspace', destructive: true, ...(rows <= 1 ? { disabled: true, reason: 'A table keeps at least one row.' } : {}) },
+      { id: 'col-delete', label: 'Delete column', hint: 'Alt+Shift+Backspace', destructive: true, ...(cols <= 1 ? { disabled: true, reason: 'A table keeps at least one column.' } : {}) },
+    ];
+    const run = (choice: string): void => {
+      const now = tableOf(id);
+      const box = frameOf(id);
+      if (now === null || box === null || !changeable(now)) return;
+      switch (choice) {
+        case 'row-above':
+          if (commitEdit(insertRowOps(now, box, cell.r), 'Add row') && mode !== null) mode = { ...mode, active: { r: cell.r, c: cell.c }, anchor: { r: cell.r, c: cell.c } };
+          break;
+        case 'row-below':
+          if (commitEdit(insertRowOps(now, box, cell.r + 1), 'Add row')) moveTo({ r: cell.r + 1, c: cell.c });
+          break;
+        case 'col-left':
+          commitEdit(insertColOps(now, box, cell.c), 'Add column');
+          break;
+        case 'col-right':
+          if (commitEdit(insertColOps(now, box, cell.c + 1), 'Add column')) moveTo({ r: cell.r, c: cell.c + 1 });
+          break;
+        case 'row-delete':
+          if (commitEdit(deleteRowOps(now, box, cell.r), 'Delete row')) moveTo({ r: Math.max(0, cell.r - (cell.r >= rows - 1 ? 1 : 0)), c: cell.c });
+          break;
+        case 'col-delete':
+          if (commitEdit(deleteColOps(now, box, cell.c), 'Delete column')) moveTo({ r: cell.r, c: Math.max(0, cell.c - (cell.c >= cols - 1 ? 1 : 0)) });
+          break;
+        case 'header':
+          host.commit(headerRowOps(now, !headerOn), headerOn ? 'Header row off' : 'Header row on');
+          break;
+        case 'align-left':
+        case 'align-center':
+        case 'align-right':
+          host.commit(alignColOps(now, box, cell.c, choice.slice(6) as 'left' | 'center' | 'right'), 'Align column');
+          break;
+        case 'heat-col':
+          host.commit(heatOps(now, 'col', cell.c, 'green-red'), 'Heat colours');
+          break;
+        case 'heat-row':
+          host.commit(heatOps(now, 'row', cell.r, 'green-red'), 'Heat colours');
+          break;
+        case 'heat-off':
+          host.commit(heatOps(now, 'col', 0, null), 'Heat colours off');
+          break;
+        case 'copy':
+          void copyOut(copyRangeText(now, mode !== null && mode.id === id ? rangeOf(mode.anchor, mode.active) : { r0: 0, c0: 0, r1: rows - 1, c1: cols - 1 }));
+          break;
+      }
+      view.requestOverlay();
+    };
+    return { entries, run };
+  };
+
+  const copyOut = async (text: string): Promise<void> => {
+    try {
+      await win.navigator.clipboard.writeText(text);
+      deps.say('Copied. Paste it into a spreadsheet or another table.', 'info');
+    } catch {
+      deps.say("Couldn’t copy from here. Select the cells and press Ctrl+C.", 'warning');
+    }
+  };
+
+  let closeMenu: (() => void) | null = null;
+  const openOptions = (): void => {
+    const item = selectedTable();
+    if (item === null) return;
+    const cell = mode !== null && mode.id === item.id ? mode.active : { r: 0, c: 0 };
+    const menu = edits(item.id, cell);
+    closeMenu?.();
+    closeMenu = openMenu(options, menu.entries, (choice) => {
+      menu.run(choice);
+      if (mode === null) enter(item.id, cell, false);
+      view.element.focus({ preventScroll: true });
+    });
+  };
+  options.addEventListener('pointerdown', (event) => event.stopPropagation());
+  options.addEventListener('click', () => openOptions());
+
+  // ---------------------------------------------------------------- keys in the cells
+  const onKey = (event: KeyboardEvent): void => {
+    if (mode === null || field !== null || event.defaultPrevented || event.isComposing || event.target !== view.element) return;
+    const item = tableOf(mode.id);
+    const frame = frameOf(mode.id);
+    if (item === null || frame === null) {
+      leave();
+      return;
+    }
+    const at = mode.active;
+    const mod = event.ctrlKey || event.metaKey;
+    const take = (): void => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    if (event.key === 'Escape') {
+      take();
+      leave();
+      return;
+    }
+    if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu') {
+      take();
+      openOptions();
+      return;
+    }
+    if (event.altKey && changeable(item)) {
+      const edit: { e: Edit; label: string; to?: Cell } | null =
+        event.key === 'ArrowUp' ? { e: insertRowOps(item, frame, at.r), label: 'Add row' }
+        : event.key === 'ArrowDown' && !event.shiftKey ? { e: insertRowOps(item, frame, at.r + 1), label: 'Add row', to: { r: at.r + 1, c: at.c } }
+        : event.key === 'ArrowLeft' && !event.shiftKey ? { e: insertColOps(item, frame, at.c), label: 'Add column' }
+        : event.key === 'ArrowRight' && !event.shiftKey ? { e: insertColOps(item, frame, at.c + 1), label: 'Add column', to: { r: at.r, c: at.c + 1 } }
+        : event.key === 'Backspace' && !event.shiftKey ? { e: deleteRowOps(item, frame, at.r), label: 'Delete row' }
+        : event.key === 'Backspace' && event.shiftKey ? { e: deleteColOps(item, frame, at.c), label: 'Delete column' }
+        : null;
+      if (edit !== null) {
+        take();
+        if (commitEdit(edit.e, edit.label) && edit.to !== undefined) moveTo(edit.to);
+        return;
+      }
+      if (event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        take();
+        const width = drawnColWidths(item, frame)[at.c] ?? 0;
+        host.commit(colWidthOps(item, frame, at.c, width + (event.key === 'ArrowRight' ? COL_STEP : -COL_STEP)), 'Change column width');
+        return;
+      }
+    }
+    if (event.altKey) return;
+    if (event.shiftKey && event.key.startsWith('Arrow')) {
+      const next = moveCell(item, at, { key: event.key, shift: false, mod });
+      if (next !== null) {
+        take();
+        moveTo(next, true);
+      }
+      return;
+    }
+    const next = moveCell(item, at, { key: event.key, shift: event.shiftKey, mod });
+    if (next !== null) {
+      take();
+      moveTo(next);
+      return;
+    }
+    if (!changeable(item)) return;
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      take();
+      host.commit(clearOps(item, rangeOf(mode.anchor, at)), 'Clear cells');
+      return;
+    }
+    if (event.key === 'F2') {
+      take();
+      openField(null);
+      return;
+    }
+    // A character starts typing in the cell, over what was there (as a spreadsheet does).
+    if (!mod && event.key.length === 1 && event.key !== ' ') {
+      take();
+      openField(event.key);
+      return;
+    }
+    if (event.key === ' ' && !mod) {
+      take();
+      openField(null);
+    }
+  };
+  view.element.addEventListener('keydown', onKey, true);
+
+  // ---------------------------------------------------------------- pointers in the cells
+  /** While in a table’s cells, a press on it picks a cell (a drag a range); a press elsewhere leaves the cells. */
+  let pressing: { pointer: number } | null = null;
+  const local = (event: PointerEvent): Point => {
+    const rect = view.element.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  };
+  const cellUnder = (event: PointerEvent): Cell | null => {
+    if (mode === null) return null;
+    const item = tableOf(mode.id);
+    const frame = frameOf(mode.id);
+    if (item === null || frame === null) return null;
+    return cellAt(tableGeometry(item, frame), view.toWorld(local(event)));
+  };
+  const onDown = (event: PointerEvent): void => {
+    if (mode === null || event.button !== 0 || event.target !== view.element) return;
+    const cell = cellUnder(event);
+    if (cell === null) {
+      leave(false);
+      return;
+    }
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    if (field !== null) closeField(true, false);
+    view.element.focus({ preventScroll: true });
+    moveTo(cell, event.shiftKey);
+    pressing = { pointer: event.pointerId };
+    if (event.detail >= 2 || event.pointerType === 'touch') openField(null);
+  };
+  const onMove = (event: PointerEvent): void => {
+    if (pressing === null || pressing.pointer !== event.pointerId || mode === null) return;
+    const cell = cellUnder(event);
+    if (cell !== null && (cell.r !== mode.active.r || cell.c !== mode.active.c)) moveTo(cell, true);
+  };
+  const onUp = (event: PointerEvent): void => {
+    if (pressing !== null && pressing.pointer === event.pointerId) pressing = null;
+  };
+  view.element.addEventListener('pointerdown', onDown, true);
+  win.addEventListener('pointermove', onMove);
+  win.addEventListener('pointerup', onUp);
+
+  // ---------------------------------------------------------------- in and out
+  const leave = (refocus = true): void => {
+    if (mode === null) return;
+    closeField(true, refocus);
+    closeMenu?.();
+    mode = null;
+    pressing = null;
+    placeDom();
+    view.requestOverlay();
+  };
+
+  const enter = (id: string, where?: Cell | Point, edit = false): boolean => {
+    const item = tableOf(id);
+    const frame = frameOf(id);
+    if (item === null || frame === null) return false;
+    const { rows, cols } = tableSize(item);
+    if (rows === 0 || cols === 0) return false;
+    const cell = where === undefined ? { r: 0, c: 0 } : 'r' in where ? clampCell(item, where) : (cellAt(tableGeometry(item, frame), where) ?? { r: 0, c: 0 });
+    if (mode !== null && mode.id !== id) leave(false);
+    view.setSelection([id]);
+    mode = { id, anchor: cell, active: cell };
+    placeDom();
+    view.element.focus({ preventScroll: true });
+    say(cell);
+    if (edit && changeable(item)) openField(null);
+    view.requestOverlay();
+    return true;
+  };
+
+  const place = (at: Point, grid?: TableGrid, header?: boolean): void => {
+    const page = view.page();
+    if (page === null || host.readOnly()) return;
+    const made = newTableOps({ page, at, taken: host.taken, ...(grid !== undefined ? { grid } : {}), ...(header !== undefined ? { header } : {}) });
+    host.commit(made.ops, grid !== undefined ? 'Paste table' : 'Add table');
+    if (grid?.cut === true) deps.say(tableCutSentence('pasted'), 'info');
+    // Into its first cell once the board shows it (the doc may answer a frame or two later).
+    const until = win.performance.now() + 3000;
+    const step = (): void => {
+      if (disposed) return;
+      if (tableOf(made.id) !== null && frameOf(made.id) !== null) {
+        enter(made.id, { r: 0, c: 0 }, grid === undefined);
+        return;
+      }
+      if (win.performance.now() < until) win.requestAnimationFrame(step);
+    };
+    step();
+  };
+
+  const tool: BoardTool = {
+    id: 'table',
+    cursor: 'crosshair',
+    down: (p) => {
+      if (host.readOnly()) return false;
+      return p.button === 0;
+    },
+    up: (p) => {
+      place(p.world);
+      host.done();
+    },
+  };
+
+  return {
+    tool,
+    place,
+    enter,
+    active: () => (mode === null ? null : { id: mode.id, cell: mode.active }),
+    paste: (grid) => {
+      if (mode === null) return false;
+      const item = tableOf(mode.id);
+      const frame = frameOf(mode.id);
+      if (item === null || frame === null || !changeable(item)) return false;
+      const at = rangeOf(mode.anchor, mode.active);
+      const pasted = pasteIntoOps(item, frame, { r: at.r0, c: at.c0 }, grid);
+      host.commit(pasted.ops, 'Paste cells');
+      if (pasted.cut) deps.say(tableCutSentence('pasted'), 'info');
+      const rows = Math.max(1, grid.rows.length);
+      const cols = Math.max(1, grid.rows[0]?.length ?? 1);
+      mode = { ...mode, anchor: { r: at.r0, c: at.c0 }, active: { r: at.r0 + rows - 1, c: at.c0 + cols - 1 } };
+      view.requestOverlay();
+      return true;
+    },
+    copy: () => {
+      if (mode === null) return null;
+      const item = tableOf(mode.id);
+      return item === null ? null : copyRangeText(item, rangeOf(mode.anchor, mode.active) as CellRange);
+    },
+    clearRange: () => {
+      if (mode === null) return;
+      const item = tableOf(mode.id);
+      if (item !== null && changeable(item)) host.commit(clearOps(item, rangeOf(mode.anchor, mode.active)), 'Cut cells');
+    },
+    sync: () => {
+      if (mode !== null) {
+        const item = tableOf(mode.id);
+        if (item === null) {
+          // The agent removed the table: what was being typed waits in a notice, never lost.
+          const open = field;
+          if (open !== null) {
+            const words = input.value;
+            field = null;
+            input.hidden = true;
+            if (words !== open.original) {
+              const cell = open.cell;
+              const kept: KeptWords = (was) => setCellOps(was, cell, words) as BoardOp[];
+              deps.onGone?.(open.was, kept, words);
+            } else deps.say('The agent removed the table you were in.', 'info');
+          }
+          mode = null;
+          view.element.focus({ preventScroll: true });
+        } else {
+          // Rows or columns may have gone: the active cell stays inside the table.
+          mode = { ...mode, active: clampCell(item, mode.active), anchor: clampCell(item, mode.anchor) };
+          if (field !== null) {
+            const was = wasOf(mode.id);
+            if (was !== null) field = { ...field, was, cell: clampCell(item, field.cell) };
+          }
+          const ids = view.selection();
+          if (field === null && (ids.length !== 1 || ids[0] !== mode.id)) leave(false);
+        }
+      }
+      placeDom();
+      view.requestOverlay();
+    },
+    place2: placeDom,
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      closeMenu?.();
+      stopOverlay();
+      view.element.removeEventListener('keydown', onKey, true);
+      view.element.removeEventListener('pointerdown', onDown, true);
+      win.removeEventListener('pointermove', onMove);
+      win.removeEventListener('pointerup', onUp);
+      layer.remove();
+    },
+  };
+};
