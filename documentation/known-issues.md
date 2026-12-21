@@ -860,3 +860,30 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** polish found in browser testing; closing and opening the picker again works
 **Fix prompt:**
 > In `src/ui/whiteboard/chrome/toolbar.ts` `build()`, when the Insert button is replaced while the emoji picker is open, re-anchor the picker to the new Insert button (or close it). Add the check to the emoji scenario: open the picker, rotate twice, and assert the picker is either closed or fully inside the window.
+
+### KI-334: A restore on macOS can delete a file it has just written
+🟣 Minor · found 2026-12-21 · `src/service/versions-index.ts:57` (`relsToRemoveOnRestore`) · owner: backend-developer
+**What:** macOS treats two names as one file when they differ only by Unicode form (é stored as one character or two) or by `ß` and `SS`. The restore compares names in lower case only, so it writes the version’s file and then deletes it under the other spelling.
+**Who:** someone on macOS restoring a version after such a rename · **Seen:** visible: the file is missing after the restore
+**Happens:** restoring across a rename of that kind, rare · **Effect:** the file is gone from the design; the restore point taken just before still holds it
+**Why not fixed now:** needs an unusual rename; the fix touches what a restore deletes and needs a test on a Mac
+**Fix prompt:**
+> In the restore’s delete loop (`src/service/versions.ts`, after `relsToRemoveOnRestore`), before removing a file, skip it when it has the same device and inode as a file this restore has just written and the folder lists only one of the two names, so they are one file and not two links. Still delete a hard-linked duplicate that stands under another name. Test both on macOS: a `ß` to `SS` rename, and two hard links where only one is in the version.
+
+### KI-335: Restore says a picture "couldn't be brought back" when only its letter case changed
+🟣 Minor · found 2026-12-21 · `src/service/versions.ts` (`restoreNow`, `missing`) · owner: backend-developer
+**What:** on Windows and macOS, a large picture or video that the version keeps by reference is counted as missing when only the letter case of its name changed. The restore then gives it its old name, so it is there after all.
+**Who:** someone on Windows or macOS restoring a board with large media · **Seen:** visible: a wrong message after the restore
+**Happens:** restoring after a case-only rename of a picture kept by reference, rare · **Effect:** the message says it couldn’t be brought back although it was
+**Why not fixed now:** only the message is wrong, and a picture is kept by reference only when it could not be cloned, linked or copied
+**Fix prompt:**
+> In `restoreNow` in `src/service/versions.ts`, after the letter case renames, drop from `missing` any file the folder now lists under its exact name (use a fresh `createDiskNames`, the first one caches listings) whose current hash is the version’s. Add a test with `mediaOps` that refuses clone and link.
+
+### KI-336: A design that names `logo.PNG` for `logo.png` breaks once exported to a Linux host, with no warning
+🟣 Minor · found 2026-12-21 · `src/service/check/static.ts` · owner: backend-developer
+**What:** Windows and macOS ignore letter case, so an HTML design that names a file in other letters shows it correctly there. A Linux web host does not, and no design check says so.
+**Who:** someone on Windows or macOS who exports a design and puts it on a web server · **Seen:** silent until the exported design is online
+**Happens:** an agent writes a file name in the wrong case, edge case · **Effect:** the picture or stylesheet is missing on the hosted page
+**Why not fixed now:** older behaviour of the design check, outside this change
+**Fix prompt:**
+> Add a letter case finding to the design check in `src/service/check/static.ts`: for every local file a page names, ask `createLetterCase` (`src/service/whiteboard/letter-case.ts`) and report `case` with the name as written and the name on disk. Test it with an injected `ReadNames` so it runs on Linux.
