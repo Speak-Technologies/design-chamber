@@ -4,13 +4,12 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { addStickerOp, boardIsFull, cleanStyle, drawStroke, eraseStrokeOps, restyleStrokeOps, strokeItem, swapShapeOp } from '../../../src/shared/board/ink/ops.ts';
+import { addStickerOp, cleanStyle, drawStroke, eraseStrokeOps, restyleStrokeOps, strokeItem, swapShapeOp } from '../../../src/shared/board/ink/ops.ts';
 import { INK_POINTS_MAX } from '../../../src/shared/board/ink/points.ts';
 import { findItem, applyOps, applyWithInverse, boardIds } from '../../../src/shared/board/ops.ts';
 import { parseBoard } from '../../../src/shared/board/parse.ts';
 import { serializeBoard } from '../../../src/shared/board/serialize.ts';
 import { eraseTargets } from '../../../src/shared/board/ink/erase.ts';
-import { BOARD_ITEMS_MAX } from '../../../src/shared/limits.ts';
 import { board, int, page, parsed, rng } from './helpers.ts';
 import { flatOf, handStroke, HOSTILE } from './ink-helpers.ts';
 
@@ -71,12 +70,6 @@ describe('drawing a stroke', () => {
     assert.deepEqual(cleanStyle({ brush: 'marker', color: '#FF8800', width: 0.01 }), { brush: 'marker', color: '#FF8800', width: 0.5 });
     assert.equal(strokeItem('bad id!', [{ x: 0, y: 0, p: 1 }]), null);
     assert.equal(strokeItem('ok', []), null);
-  });
-
-  test('a board at its item cap is full', () => {
-    assert.equal(boardIsFull(BOARD_ITEMS_MAX - 1), false);
-    assert.equal(boardIsFull(BOARD_ITEMS_MAX), true);
-    assert.equal(boardIsFull(NaN), false);
   });
 });
 

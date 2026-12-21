@@ -78,3 +78,15 @@ describe('placing a sticker', () => {
     }
   });
 });
+
+test('the four arrows carry a light halo under their ink, so they read on a dark board too (KI-126)', () => {
+  for (const name of ['arrow-right', 'arrow-left', 'arrow-up', 'arrow-down']) {
+    const layers = stickerLayers(name, { x: 0, y: 0, w: 100, h: 100 });
+    assert.ok(layers !== null, name);
+    const halo = layers.filter((layer) => layer.stroke === '#ffffff');
+    const ink = layers.filter((layer) => layer.stroke === '#1f2328');
+    assert.ok(halo.length > 0 && ink.length > 0, `${name}: a halo and an ink`);
+    assert.ok(Math.min(...halo.map((l) => l.strokeWidth)) > Math.max(...ink.map((l) => l.strokeWidth)), `${name}: the halo is wider than the ink`);
+    assert.ok(layers.indexOf(halo[0] as never) < layers.indexOf(ink[0] as never), `${name}: the halo is under the ink`);
+  }
+});

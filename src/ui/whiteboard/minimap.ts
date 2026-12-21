@@ -124,6 +124,11 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
   };
   /** The items, without the selection. */
   const drawBase = (plan: MapPlan, dpr: number): void => {
+    if (settleTimer !== null) {
+      clearTimeout(settleTimer);
+      settleTimer = null;
+    }
+    canvas.style.transform = '';
     const ctx = sizeLayer(canvas, dpr);
     if (ctx === null) return;
     const tone = coloursNow();
@@ -141,6 +146,25 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
     drawnBase = { page: view.page(), plan, mode: view.scheme() };
   };
 
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
+  const SETTLE_MS = 160;
+  /** Show the drawn items layer under `plan` by moving and scaling it (a transform: no item is drawn), and draw it again when the view rests. */
+  const settleBase = (plan: MapPlan): void => {
+    if (drawnBase === null) return;
+    const from = drawnBase.plan;
+    const k = plan.scale / from.scale;
+    canvas.style.transformOrigin = '0 0';
+    canvas.style.transform = `translate(${Math.round((plan.ox - from.ox * k) * 100) / 100}px, ${Math.round((plan.oy - from.oy * k) * 100) / 100}px) scale(${Math.round(k * 10000) / 10000})`;
+    if (settleTimer !== null) clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      settleTimer = null;
+      if (!on) return;
+      drawnBase = null;
+      drawItems();
+      moveFrame(lastPlan ?? planNow());
+    }, SETTLE_MS);
+  };
+
   /** The map: the items layer when it is out of date, then the selected ones on their own layer. */
   const drawItems = (): void => {
     const page = view.page();
@@ -151,7 +175,14 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
     const dpr = Math.min(2, doc.defaultView?.devicePixelRatio ?? 1);
     const plan = planNow();
     lastPlan = plan;
-    if (drawnBase === null || drawnBase.page !== page || drawnBase.mode !== view.scheme() || !samePlan(drawnBase.plan, plan)) drawBase(plan, dpr);
+    if (drawnBase === null || drawnBase.page !== page || drawnBase.mode !== view.scheme()) drawBase(plan, dpr);
+    else if (!samePlan(drawnBase.plan, plan)) {
+      // The plan moved because the view left what the map showed (a zoom out past the board, a pan away from it) and the
+      // items did not change: the layer already drawn is moved and scaled to fit the new plan, and drawn again once the view
+      // rests. Drawing every item on every frame of a zoom is what a 3,000 item board can't afford.
+      if (drawnBase.plan.size.w === plan.size.w && drawnBase.plan.size.h === plan.size.h) settleBase(plan);
+      else drawBase(plan, dpr);
+    }
     const ctx = sizeLayer(pickedCanvas, dpr);
     if (ctx === null || picked.size === 0) return;
     ctx.lineWidth = 1;
@@ -292,6 +323,7 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
       schedule();
     },
     dispose: () => {
+      if (settleTimer !== null) clearTimeout(settleTimer);
       if (frame !== 0) (doc.defaultView ?? window).cancelAnimationFrame(frame);
       sizes?.disconnect();
       toggleButton.remove();

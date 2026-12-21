@@ -20,6 +20,7 @@ import { faceMetrics } from '../fonts/metrics.ts';
 import { brushOf } from '../ink/brushes.ts';
 import { strokeRenderPlan } from '../ink/stroke.ts';
 import { defaultSize } from '../placement.ts';
+import { stickerLayers } from '../stickers.ts';
 import { tablePrims } from './table.ts';
 import { fitText, layoutText, LINE_HEIGHT, type LaidSpan, type LayoutStyle, type TextAlign, type TextLayout } from '../fonts/layout.ts';
 import {
@@ -766,6 +767,23 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
         prims.push(...drawn.prims);
         for (const face of drawn.faces) faces.add(face);
       }
+      break;
+    }
+    case 'sticker': {
+      // The picture, as path prims in the item's box (the same layers the Stickers tool previews). A name this build does
+      // not draw stays a placeholder, never something else.
+      const layers = stickerLayers(item.name, frame);
+      if (layers === null) prims.push(placeholder(look, frame, LATER_LABELS.sticker ?? 'Sticker', ctx));
+      else
+        for (const layer of layers) {
+          if (layer.fill === null && layer.stroke === null) continue;
+          prims.push({
+            kind: 'path',
+            commands: layer.commands,
+            ...(layer.fill !== null ? { fill: layer.fill } : {}),
+            ...(layer.stroke !== null ? { stroke: { paint: layer.stroke, width: layer.strokeWidth, cap: 'round' as const } } : {}),
+          });
+        }
       break;
     }
     case 'emoji': {

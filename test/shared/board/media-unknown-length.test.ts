@@ -86,6 +86,8 @@ test('an MP4 whose length is known still obeys the 10 minute cap, from any heade
 });
 
 test('the 100 MB cap holds for a video of unknown length: the cap is fine, one byte more is refused before the walk', async () => {
+  // The literal pin: the owner's cap is 100 MB (104,857,600 bytes), so a change to the constant is seen here.
+  assert.equal(BOARD_VIDEO_BYTES_MAX, 104_857_600);
   const cap = BOARD_VIDEO_BYTES_MAX;
   assert.equal((await accepted(sizedSource(cap, recordedWebm()), 'big.webm')).seconds, null);
   assert.equal(await refused(sizedSource(cap + 1, recordedWebm()), 'big.webm'), mediaSentences.videoBytes('big.webm'));

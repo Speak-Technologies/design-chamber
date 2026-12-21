@@ -551,15 +551,6 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > The JSON prescan in `src/shared/data/read/json-prescan.ts` already walks every token of the text. Have it record each number token that is an integer (no fraction, no exponent) outside `Number.MIN_SAFE_INTEGER`..`Number.MAX_SAFE_INTEGER`, by its position, and have `src/shared/data/read/json-table.ts` parse with a reviver (or a second pass over the recorded positions) that hands such a value to the table builder as its source text, a string, so inference keeps the column as text the way `unsignedNumber` in `src/shared/data/read/values.ts` does for a CSV cell. Tests in `test/shared/data/json-prescan.test.ts` and `test/shared/data/column-types.test.ts`: `[{"a":9007199254740993},{"a":9007199254740994}]` reads column `a` as text with the exact digits; `[{"a":9007199254740991},{"a":1.5e300}]` stays a number column. Mutation: drop the record and the first goes red. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/**/*.test.ts" "test/service/data/**/*.test.ts"`.
 
-### KI-126: The four arrow stickers are dark ink and hard to see on a dark board and in the dark picker
-🟣 Minor · found 2026-12-21 · `src/shared/board/stickers.ts` (`arrowRight`, its outline colour) · owner: backend-developer
-**What:** the arrow stickers are drawn in the fixed ink colour with no light outline, so on a dark board (and in the dark sticker picker) they nearly disappear. The other stickers have their own bright fills.
-**Who:** anyone using an arrow sticker on a dark board · **Seen:** an almost invisible arrow
-**Happens:** every time on a dark board · **Effect:** the sticker is there but hard to see; selecting it shows its box
-**Why not fixed now:** `src/shared` is not the UI lane
-**Fix prompt:**
-> In `src/shared/board/stickers.ts` give `arrowRight()` a light fill with the ink outline (or a white outline layer under the ink one) so it reads on both boards. Check each sticker against `lightLook` and `darkLook` backgrounds for 3:1. Add a test in the stickers test that every layer set has at least one fill or stroke of 3:1 against both board colours. Gates: `npm run typecheck`, `node --test test/shared/board/stickers.test.ts`.
-
 ### KI-127: Finger drawing is on only when no pen has been seen, and there is no switch for a pen user who also wants to draw with a finger
 🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/input/pointer-input.ts` (`downRoute` input) · owner: ui-ux-developer, with a product decision first
 **What:** after a pen touches the board, a finger only pans for half a second, then draws again. There is no setting to make a finger always pan or always draw.
@@ -622,4 +613,31 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** only a board near the cap is affected
 **Fix prompt:**
 > In `countView`, when `more` is true and there are zero matches, say the search stopped early (for example "Stopped searching early. Narrow the search or search one page."). Add a test in `test/ui/board/find-model.test.ts`. Gates: `npm run typecheck`, `node --test test/ui/board/find-model.test.ts`.
+
+### KI-134: The eraser rebuilds every stroke before any box test, once per coalesced point
+🟣 Minor · found 2026-12-21 · `src/shared/board/ink/` (`eraseTargets`, which calls `readStroke` on each stroke) · owner: backend-developer
+**What:** while the eraser drags, each coalesced pointer point makes `eraseTargets` rebuild every stroke on the page (`readStroke`) before it tests the stroke's stored box. With 1,500 strokes a frame costs about 43 ms, with 3,000 about 87 ms.
+**Who:** someone erasing on a page with more than about a thousand strokes · **Seen:** the eraser lags behind the pointer
+**Happens:** every eraser drag on such a page · **Effect:** a choppy eraser; nothing is lost
+**Why not fixed now:** `src/shared` is not the UI lane, and normal boards are far below this
+**Fix prompt:**
+> In `eraseTargets`, test the stored `x`, `y`, `w`, `h` of each stroke against the eraser's box before calling `readStroke`, or cache the rebuilt strokes for the length of one eraser drag. Add a test with 3,000 strokes that counts `readStroke` calls (only the strokes near the eraser) and extend the perf part of `test/ui/visual/scenarios/whiteboard-draw.mjs`.
+
+### KI-135: A drawing the board refused stays painted for up to 3 seconds, and the eraser says "Erased N drawings." without knowing it worked
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/tools/draw.ts` (settling) and `src/ui/whiteboard/tools/eraser.ts` · owner: ui-ux-developer
+**What:** `ToolHost.commit` does not say whether the editor accepted the change. When a drawing is refused (a full board, a failed apply) the settled line is still painted for up to 3 seconds and then vanishes, and the eraser announces "Erased N drawings." even when nothing was removed.
+**Who:** someone drawing or erasing on a full board, or when saving fails · **Seen:** a line that disappears, or an announcement that is wrong
+**Happens:** only when a change is refused · **Effect:** a short confusing moment; the board is correct
+**Why not fixed now:** it needs a change to the tool host contract
+**Fix prompt:**
+> Make `ToolHost.commit` return the editor's boolean. In `draw.ts` drop the settling line at once when it is false (the editor already says why). In `tools/eraser.ts` announce only when it is true. Test both with a fake host in `test/ui/board/` and add a full-board case to the draw scenario.
+
+### KI-136: 1,000 elbow connectors take about 900 ms to route each time the region is rebuilt
+🟣 Minor · found 2026-12-21 · `src/shared/board/route.ts` · owner: backend-developer
+**What:** elbow connectors are routed again for every region rebuild. With 1,000 of them that is about 900 ms, so a board full of elbow connectors stalls on load and on a big move.
+**Who:** someone with hundreds of elbow connectors on one page · **Seen:** a pause when opening or moving
+**Happens:** each region rebuild on such a page · **Effect:** a slow board, no wrong result
+**Why not fixed now:** `src/shared` is not the UI lane, and it needs a cache with a clear rule for when a route is stale
+**Fix prompt:**
+> In `src/shared/board/route.ts` cache the route per connector, keyed by both ends' boxes and the connector's style, and drop an entry when either end moves. Test that a second build of 1,000 connectors makes no route calls and that moving one end routes only that connector. Measure with the page of 1,000 connectors in `test/shared/board/`.
 

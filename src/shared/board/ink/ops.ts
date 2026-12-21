@@ -2,7 +2,7 @@
 // existing op kinds (`add`, `remove`, `set`) so validation, caps, merge and undo are `applyOps`' and `rebase`'s, not
 // repeated here. Nothing here throws: a request that cannot make a valid item gives null (or no ops).
 
-import { BOARD_ID_PATTERN, BOARD_ITEMS_MAX } from '../../limits.ts';
+import { BOARD_ID_PATTERN } from '../../limits.ts';
 import type { JsonObject } from '../../types.ts';
 import { freeId } from '../ops.ts';
 import { isBoardColor } from '../parse.ts';
@@ -66,9 +66,6 @@ export function drawStroke(
   const item = strokeItem(id, finished.points, clean, options.section);
   return item === null ? null : { id, ops: [addStrokeOp(page, item, options.index)] };
 }
-
-/** True when a board with `count` items has no room for another (the cap is the board's, `BOARD_ITEMS_MAX`). */
-export const boardIsFull = (count: number): boolean => finite(count) && count >= BOARD_ITEMS_MAX;
 
 /** `remove` ops for each distinct valid id (one transaction erases everything a drag touched). */
 export const eraseStrokeOps = (ids: readonly BoardId[]): BoardOp[] => [...new Set(ids)].filter((id) => typeof id === 'string' && BOARD_ID_PATTERN.test(id)).map((id): BoardOp => ({ op: 'remove', id }));

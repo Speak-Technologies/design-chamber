@@ -49,10 +49,12 @@ const star = (): Cmd[] => {
 const disc = (fill: string): StickerLayer => fillOnly(ellipsePath({ x: 8, y: 8, w: 84, h: 84 }), fill);
 
 /** A hand-drawn arrow pointing right; the others are this one turned or mirrored. */
-const arrowRight = (): StickerLayer[] => [
-  line([['M', 12, 58], ['C', 32, 40, 56, 66, 84, 48]], C.ink, 7),
-  line(poly([[68, 30], [86, 48], [66, 64]]), C.ink, 7),
-];
+const arrowRight = (): StickerLayer[] => {
+  const shaft: Cmd[] = [['M', 12, 58], ['C', 32, 40, 56, 66, 84, 48]];
+  const head = poly([[68, 30], [86, 48], [66, 64]]);
+  // A white halo under the ink, so the arrow reads on a dark board as well as a light one (on a light board it vanishes).
+  return [line(shaft, C.white, 13), line(head, C.white, 13), line(shaft, C.ink, 7), line(head, C.ink, 7)];
+};
 
 const mapLayer = (layer: StickerLayer, f: (x: number, y: number) => readonly [number, number]): StickerLayer => ({
   ...layer,

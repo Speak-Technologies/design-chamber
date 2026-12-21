@@ -1,6 +1,7 @@
 // The view models behind Draw, Eraser, the shape menu, stickers and curved connectors (WP-W3 UI). Pure: no DOM.
 
 import assert from 'node:assert/strict';
+import { INK_RAW_POINTS_MAX } from '../../../../src/shared/board/ink/points.ts';
 import { describe, test } from 'node:test';
 
 import { BRUSHES } from '../../../../src/shared/board/ink/brushes.ts';
@@ -81,6 +82,16 @@ describe('Draw: collecting points', () => {
     c.add(5, 5, 0.1);
     assert.deepEqual(c.flat(), [0, 0, 0.5, 5, 5, 0.5]);
     assert.equal(c.pressure(), false);
+  });
+
+  test('the collector says it is full at the raw point cap, and the draw tool ends the line there', () => {
+    const c = createCollector({ pen: false, step: 0 });
+    for (let i = 0; i < INK_RAW_POINTS_MAX - 1; i += 1) c.add(i, 0, 0.5);
+    assert.equal(c.full(), false);
+    c.add(INK_RAW_POINTS_MAX, 0, 0.5);
+    assert.equal(c.full(), true);
+    c.add(INK_RAW_POINTS_MAX + 10, 0, 0.5);
+    assert.equal(c.count(), INK_RAW_POINTS_MAX);
   });
 
   test('a pen with real pressure keeps it; a pen stuck at 0.5 or 0 does not count as pressure', () => {

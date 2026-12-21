@@ -163,6 +163,12 @@ export const createDrawTool = (host: ToolHost, deps: DrawDeps): BoardTool => {
       }
       if (going === null) return;
       feed(p, going);
+      // A line this long ends where it is (the pen stays usable: the next press starts a new one), instead of the rest of the
+      // drag collapsing into one straight segment.
+      if (going.collector.full()) {
+        finish(p);
+        return;
+      }
       v.requestOverlay();
     },
     up: (p, v) => {

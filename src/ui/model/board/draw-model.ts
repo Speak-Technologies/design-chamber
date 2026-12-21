@@ -189,7 +189,6 @@ export const strokeOwner = (items: readonly ToolItem[], at: Point): SectionOwner
 
 export const LOCKED_SECTION_SENTENCE = 'This section is locked. Unlock it to draw in it.';
 export const STROKE_TOO_BIG_SENTENCE = 'That line is too big to save. Draw it in shorter pieces.';
-export const BOARD_FULL_SENTENCE = 'This board has as many items as it can hold, so the drawing was not added. Delete some items and try again.';
 
 // ---- the live line ----
 

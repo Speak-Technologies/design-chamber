@@ -388,6 +388,24 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       const stk = (await fileItems(p)).find((i) => i.type === 'sticker');
       check(stk && stk.name === 'heart' && stk.w === stk.h, `${tag}: a click drops a heart at the default size (${stk?.w})`);
       check((await tool(p)) === 'select' && (await p.guest(`return ${ED}.view.selection().length`)) === 1, `${tag}: and selects it, so the handles can resize it`);
+      // Drawn, not the grey "Sticker" placeholder: the pixels of the board's own canvas inside the item are the heart's red.
+      // (The selection is cleared first so the handles don't sit on it; the file alone would say nothing about the picture.)
+      await p.guest(`${ED}.view.setSelection([]); return true`);
+      await sleep(400);
+      const heart = await p.guest(`
+        const v = ${ED}.view; const id = [...(v.page()?.items ?? [])].find((i) => i.type === 'sticker')?.id; const f = id ? v.itemFrame(id) : null; if (!f) return null;
+        const a = v.toScreen({ x: f.x, y: f.y }); const b = v.toScreen({ x: f.x + f.w, y: f.y + f.h });
+        let red = 0; let flat = 0; let total = 0;
+        for (const c of doc.querySelectorAll('.dc-wb-canvas')) {
+          const r = c.getBoundingClientRect(); const k = c.width / r.width; const el = v.element.getBoundingClientRect();
+          const x0 = Math.max(0, Math.round((a.x + el.left - r.left) * k)); const y0 = Math.max(0, Math.round((a.y + el.top - r.top) * k));
+          const w = Math.min(c.width - x0, Math.round((b.x - a.x) * k)); const h = Math.min(c.height - y0, Math.round((b.y - a.y) * k));
+          if (w <= 0 || h <= 0) continue;
+          const d = c.getContext('2d').getImageData(x0, y0, w, h).data;
+          for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 200) continue; total += 1; if (d[i] > 200 && d[i + 1] < 110 && d[i + 2] < 120) red += 1; if (Math.abs(d[i] - d[i + 1]) < 8 && Math.abs(d[i + 1] - d[i + 2]) < 8) flat += 1; }
+        }
+        return { red, flat, total };`);
+      check(heart !== null && heart.red > 1000, `${tag}: the placed heart is drawn on the board as its red picture, not the grey placeholder (${JSON.stringify(heart)})`);
       await p.shot(`${tag}-02-placed`);
       await undo(p);
       await savedAll(p, `${tag}: undo`);
@@ -403,6 +421,30 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await savedAll(p, `${tag}: Enter`);
       check((await fileItems(p)).filter((i) => i.type === 'sticker').length === 1, `${tag}: Enter drops it in the middle of the view, no pointer needed`);
       await p.close();
+    }
+
+    // ------------------------------------------------------------ all 14 stickers on the board at three zooms
+    if (part('sheet')) {
+      for (const [kind, width, height] of [['page', 1400, 900], ['panel', 320, 760]]) {
+        const tag = `${kind === 'page' ? 'page-1400' : 'rail-320'}-${theme}-wb-sticker-sheet`;
+        console.log(tag);
+        const p = await open(kind, width, height, theme, tag);
+        await openBoard(p);
+        check((await p.guest(`return ${ED}.view.page() ? 'ok' : null`)) === 'ok', `${tag}: a board is open`);
+        const NAMES = ['thumbs-up', 'heart', 'star', 'check', 'cross', 'question', 'fire', 'arrow-right', 'arrow-left', 'arrow-down', 'arrow-up', 'label-yes', 'label-no', 'label-later'];
+        await p.guest(`const v = ${ED}.view; const names = ${JSON.stringify(NAMES)}; ${ED}.doc.apply(names.map((name, i) => ({ op: 'add', page: v.page().id, item: { id: 'sheet_' + i, type: 'sticker', name, x: 3000 + (i % 7) * 160, y: 3000 + Math.floor(i / 7) * 160, w: 120, h: 120 } })), 'Stickers'); return true`);
+        await sleep(600);
+        const placed = await p.guest(`return [...${ED}.view.page().items].filter((i) => i.type === 'sticker').length`);
+        for (const scale of [0.5, 1, 4]) {
+          if (kind === 'panel' && scale === 0.5) continue;
+          const cx = scale === 4 ? 3000 + 60 : 3000 + 3.5 * 160 - 20;
+          await center(p, cx, scale === 4 ? 3060 : 3000 + 140 - 20, scale);
+          await sleep(500);
+          await p.shot(`${tag}-${String(Math.round(scale * 100)).padStart(3, '0')}`);
+        }
+        check(placed >= 14, `${tag}: the sheet holds the stickers (${placed})`);
+        await p.close();
+      }
     }
 
     // ------------------------------------------------------------ connect

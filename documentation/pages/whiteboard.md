@@ -265,9 +265,10 @@ What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/w
   tool is on, or select a connector and pick it there (one undo step). Connectors meet the outline of a shape, not
   just its box, and stay attached when the shape moves.
 
-Steps, as walked: draw a line 2 (Draw, drag; 3 with a new colour) · erase 2 (Eraser, drag) · drop a shape from the menu 3
-(Shapes, tile, click or drag) · place a sticker 3 (Stickers, tile, click or drag) · change a connector's style 2 (select it,
-pick the style).
+Steps, as walked, on the full-screen page: draw a line 2 (Draw, drag; 4 with a new colour: open the colour, pick it) ·
+erase 2 (Eraser, drag) · drop a shape from the menu 3 (Shapes, tile, click or drag) · place a sticker 3 (Stickers, tile,
+click or drag) · change a connector's style 2 (select it, pick the style). On the rail, Eraser, Shapes and Stickers are
+under More tools, so each of those is one step more (erase 3, shape 4, sticker 4).
 
 ### Typing
 

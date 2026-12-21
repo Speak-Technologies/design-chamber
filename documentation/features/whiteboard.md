@@ -566,3 +566,15 @@ What Arrange and the minimap do and the rules they keep. Screen walk-through: `d
 - A mind map alone is told to use its own Tidy up.
 - A page of more than 600 items, or more than 160 moving items, skips the slide.
 - Not available: copying a link to an item on another board, and duplicating a board page. No screen exists for either.
+
+## Not built yet
+The Phase 4 whiteboard spec lists these, and this branch does not have them, so nothing here should be read as if it
+does:
+- An emoji picker (the Stickers tool has the 14 drawn stickers only).
+- "Connect to…": typing to find a connector's target.
+- Quick create from an edge handle (drag from a side of an item to make the next one).
+- Voting dots.
+- Shape recognition (a rough shape drawn with the pen turning into a clean one).
+- A pen width slider (the pen has its set widths).
+- Strokes that join into one drawing (every stroke is its own item).
+
