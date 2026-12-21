@@ -39,6 +39,7 @@ import {
   SIZE_NAME_SAME_MESSAGE,
   SIZE_LAST_MESSAGE,
   isResponsiveWidth,
+  sizeNameKey,
   isViewportHeight,
   isViewportWidth,
   newViewportId,
@@ -412,9 +413,9 @@ const sizeOnScreen = (read: SizesRead, screen: Screen, id: string): Viewport => 
 
 const planRename = (read: SizesRead, screen: Screen, action: Extract<SizeAction, { kind: 'rename' }>): Planned => {
   const from = sizeOnScreen(read, screen, action.viewport);
-  if (action.label === from.label) throw new ApiError('invalid', SIZE_NAME_SAME_MESSAGE);
-  const wanted = action.label.toLocaleLowerCase('en-US');
-  if (read.design.viewports.some((one) => one.id !== from.id && one.label.toLocaleLowerCase('en-US') === wanted)) throw new ApiError('invalid', SIZE_NAME_TAKEN_MESSAGE);
+  if (action.label.normalize('NFC') === from.label.normalize('NFC')) throw new ApiError('invalid', SIZE_NAME_SAME_MESSAGE);
+  const wanted = sizeNameKey(action.label);
+  if (read.design.viewports.some((one) => one.id !== from.id && sizeNameKey(one.label) === wanted)) throw new ApiError('invalid', SIZE_NAME_TAKEN_MESSAGE);
   // Only the first raw entry with this id is the one the wall shows (a repeat is skipped), so only it is renamed.
   const nextViewports = [...baseRawViewports(read)];
   const at = nextViewports.findIndex((entry) => isRecord(entry) && entry.id === from.id);

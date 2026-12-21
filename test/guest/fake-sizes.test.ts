@@ -9,7 +9,7 @@ import { createFakeService } from '../../src/guest/fake-services.ts';
 import { createServiceClient, ServiceError } from '../../src/guest/service-client.ts';
 import type { EditRequest } from '../../src/shared/api.ts';
 import { flowKeyOf, screenFileOf } from '../../src/shared/design-json.ts';
-import { NO_RESPONSIVE_MESSAGE, SIZE_ALREADY_MESSAGE, SIZE_LABEL_MESSAGE, SIZE_LAST_MESSAGE, SIZE_NAME_TAKEN_MESSAGE, SIZE_SAME_MESSAGE, SIZES_CAP_MESSAGE } from '../../src/shared/sizes.ts';
+import { NO_RESPONSIVE_MESSAGE, SIZE_ALREADY_MESSAGE, SIZE_LABEL_MESSAGE, SIZE_LAST_MESSAGE, SIZE_NAME_SAME_MESSAGE, SIZE_NAME_TAKEN_MESSAGE, SIZE_SAME_MESSAGE, SIZES_CAP_MESSAGE } from '../../src/shared/sizes.ts';
 import type { Screen } from '../../src/shared/types.ts';
 
 const slug = 'coffee-subscription';
@@ -90,6 +90,10 @@ test('sizes in the fake: Rename size changes only the name; a taken or hostile n
   for (const label of ['', 'x'.repeat(41), 'a\nb', 'a\u202eb', 5]) await assert.rejects(size('home', { kind: 'rename', viewport: 'laptop', label }), rejectsWith(SIZE_LABEL_MESSAGE));
   await undo(renamed.edit.id);
   assert.equal((await detail()).design.viewports[0]?.label, 'Laptop');
+  // One Unicode form, as the service: a combining accent is the same name.
+  await size('home', { kind: 'rename', viewport: 'web', label: 'Caf\u00e9' });
+  await assert.rejects(size('home', { kind: 'rename', viewport: 'laptop', label: 'CAFE\u0301' }), rejectsWith(SIZE_NAME_TAKEN_MESSAGE));
+  await assert.rejects(size('home', { kind: 'rename', viewport: 'web', label: 'Cafe\u0301' }), rejectsWith(SIZE_NAME_SAME_MESSAGE));
 });
 
 test('sizes in the fake: Remove size falls a screen back with a notice; the last size stays; Undo brings the assignments back', async () => {

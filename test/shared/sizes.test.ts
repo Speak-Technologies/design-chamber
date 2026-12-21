@@ -125,6 +125,7 @@ test('a new id from a label: ASCII, never one taken (ignoring case), a stem for 
   assert.equal(newViewportId('Tablet', new Set(['tablet', 'tablet-2'])), 'tablet-3');
   assert.equal(newViewportId('日本', new Set()), 'size');
   assert.equal(newViewportId('Écran', new Set()), 'ecran');
+  assert.equal(newViewportId('Straße groß', new Set()), 'strasse-gross');
   const long = newViewportId('x'.repeat(40), new Set());
   assert.ok(long !== null && VIEWPORT_ID_PATTERN.test(long) && VIEWPORT_ID_PATTERN.test(`${long}-999`));
   assert.equal(newViewportId('a', new Set(['a', ...Array.from({ length: 998 }, (_, index) => `a-${index + 2}`)])), null);

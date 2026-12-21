@@ -29,6 +29,7 @@ import {
   SIZE_LAST_MESSAGE,
   SIZE_NAME_SAME_MESSAGE,
   SIZE_NAME_TAKEN_MESSAGE,
+  sizeNameKey,
 } from '../../shared/sizes.ts';
 import type { DesignJson, HandEdit, HandEditBase, Screen, Viewport } from '../../shared/types.ts';
 import { unitsOf } from '../../shared/wall-place.ts';
@@ -105,8 +106,8 @@ export const planFakeSize = (entry: FakeDesign, body: Obj, fail: FakeLane['fail'
   if (action.kind === 'rename') {
     const name = parseSizeLabel(action.label) ?? fail('bad-request', SIZE_LABEL_MESSAGE);
     const from = onScreen(action.viewport);
-    if (name === from.label) return fail('invalid', SIZE_NAME_SAME_MESSAGE);
-    if (design.viewports.some((one) => one.id !== from.id && one.label.toLocaleLowerCase('en-US') === name.toLocaleLowerCase('en-US'))) return fail('invalid', SIZE_NAME_TAKEN_MESSAGE);
+    if (name.normalize('NFC') === from.label.normalize('NFC')) return fail('invalid', SIZE_NAME_SAME_MESSAGE);
+    if (design.viewports.some((one) => one.id !== from.id && sizeNameKey(one.label) === sizeNameKey(name))) return fail('invalid', SIZE_NAME_TAKEN_MESSAGE);
     const at = viewports.findIndex((one) => one.id === from.id);
     viewports[at] = { ...from, label: name };
     label = `Renamed the size ${from.label} to ${name}`;

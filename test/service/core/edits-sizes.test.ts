@@ -310,6 +310,16 @@ test('Rename size refusals: a name another size has (any case), the same name, a
   assert.equal((await size(rig, 'home', { kind: 'rename', viewport: 'laptop', label: 'LAPTOP' })).edit.label, 'Renamed the size Laptop to LAPTOP');
 });
 
+test('Rename size compares names in one Unicode form: "Café" with a combining accent is the same name as "Café"', async (t) => {
+  const rig = await setup(t);
+  await writeCanvas(rig, WITH_SIZES);
+  await size(rig, 'home', { kind: 'rename', viewport: 'web', label: 'Caf\u00e9' });
+  const before = await snapshot(rig);
+  await assert.rejects(size(rig, 'home', { kind: 'rename', viewport: 'laptop', label: 'CAFE\u0301' }), rejectsWith('invalid', SIZE_NAME_TAKEN_MESSAGE));
+  await assert.rejects(size(rig, 'home', { kind: 'rename', viewport: 'web', label: 'Cafe\u0301' }), rejectsWith('invalid', SIZE_NAME_SAME_MESSAGE));
+  assert.equal(await snapshot(rig), before);
+});
+
 // ---- Remove size ----
 
 test('Remove size: screens that only had it keep their file and fall back to a size their group shows; Undo puts it all back', async (t) => {

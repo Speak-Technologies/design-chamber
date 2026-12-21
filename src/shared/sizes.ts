@@ -127,6 +127,9 @@ export const crossesPageBreak = (box: { y: number; h: number }, pageHeight: numb
 
 // ---- labels, ids and equality ----
 
+/** A size name as names are compared: one Unicode form (NFC), lower case, so "Café" typed two ways is one name. */
+export const sizeNameKey = (label: string): string => label.normalize('NFC').toLowerCase();
+
 /** A size label: one line, 1..`VIEWPORT_LABEL_MAX` characters, no control or invisible characters. Null when unusable. */
 export const parseSizeLabel = (value: unknown): string | null => {
   if (typeof value !== 'string' || FLOW_NAME_FORBIDDEN.test(value)) return null;
@@ -148,6 +151,7 @@ export const newViewportId = (label: string, taken: ReadonlySet<string>): string
       .normalize('NFKD')
       .replace(/\p{M}/gu, '')
       .toLowerCase()
+      .replace(/ß/g, 'ss')
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, VIEWPORT_ID_MAX - 4)
