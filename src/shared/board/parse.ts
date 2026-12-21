@@ -1228,6 +1228,24 @@ const opProblem = (op: Record<string, unknown>): string | null => {
 };
 
 /**
+ * True when `undefined` (or a hole in a list) is anywhere in a value. Ops read from JSON never hold one; ops the view
+ * builds might, and JSON would drop it on the way to the service, so the file would not get what the view shows (a
+ * `set` of only undefined values is a save of nothing, refused every time). Iterative; runs after `walkJson` capped
+ * the depth.
+ */
+const holdsUndefined = (root: unknown): boolean => {
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const value = stack.pop();
+    if (value === undefined) return true;
+    if (typeof value !== 'object' || value === null) continue;
+    if (Array.isArray(value)) for (let n = 0; n < value.length; n += 1) stack.push(value[n]);
+    else for (const key of Object.keys(value)) stack.push((value as Record<string, unknown>)[key]);
+  }
+  return false;
+};
+
+/**
  * Validates a patch's operations: a list of at most `BOARD_PATCH_OPS_MAX`, each with exactly its keys, ids by the id
  * pattern, indexes in range, keys it may set. Values are JSON, depth-capped, finite. The result of applying them is
  * validated again by `parseBoard`; this only guarantees the shape `applyOps` reads.
@@ -1236,7 +1254,7 @@ export const parseOps = (value: unknown): { ok: true; ops: BoardOp[] } | { ok: f
   if (!Array.isArray(value)) return { ok: false, message: 'The change list must be a list.' };
   if (value.length > BOARD_PATCH_OPS_MAX) return { ok: false, message: `One save holds up to ${fmt(BOARD_PATCH_OPS_MAX)} changes.` };
   const problems = new Problems(noLines);
-  if (!walkJson(value, problems)) return { ok: false, message: 'A change holds a value Design Chamber can\'t save.' };
+  if (!walkJson(value, problems) || holdsUndefined(value)) return { ok: false, message: 'A change holds a value Design Chamber can\'t save.' };
   for (let index = 0; index < value.length; index += 1) {
     const op = value[index];
     if (!isObject(op)) return { ok: false, message: `Change ${index + 1} must be an object.`, index };

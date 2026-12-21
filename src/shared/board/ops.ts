@@ -648,7 +648,8 @@ class Work {
     for (let n = 0; n < op.insert; n += 1) {
       const column = data?.[n];
       if (data !== undefined && !Array.isArray(column)) return skip('invalid');
-      inserted.push(rows.map((_, r) => (Array.isArray(column) ? ((column[r] ?? '') as JsonValue) : '')));
+      // A null cell is a value: only a cell the column does not reach is filled with ''.
+      inserted.push(rows.map((_, r) => (Array.isArray(column) && r < column.length ? (column[r] as JsonValue) : '')));
     }
     const removed: JsonValue[][] = Array.from({ length: op.remove }, () => []);
     const next = rows.map((row, r) => {
@@ -666,8 +667,13 @@ class Work {
       props.cols = copy;
     }
     table.found.items[table.found.index] = withProps(item, props);
-    const inverse: BoardOp[] = [{ op: 'cols', id: op.id, at: op.at, insert: op.remove, remove: op.insert, data: removed }];
-    if (Array.isArray(cols)) inverse.push({ op: 'set', id: op.id, props: { cols: cols as JsonValue } });
+    // A row the columns do not all reach (a ragged table) took the op elsewhere or not at all, which a `cols` op can't
+    // say back: the inverse puts the rows as they were.
+    const ragged = rows.some((row) => row.length < op.at + op.remove);
+    const inverse: BoardOp[] = ragged
+      ? [{ op: 'set', id: op.id, props: Array.isArray(cols) ? { rows: own(item, 'rows') as JsonValue, cols: cols as JsonValue } : { rows: own(item, 'rows') as JsonValue } }]
+      : [{ op: 'cols', id: op.id, at: op.at, insert: op.remove, remove: op.insert, data: removed }];
+    if (!ragged && Array.isArray(cols)) inverse.push({ op: 'set', id: op.id, props: { cols: cols as JsonValue } });
     return { changed: true, inverse, effects: [{ entity: itemKey(op.id), change: 'changed' }] };
   }
 

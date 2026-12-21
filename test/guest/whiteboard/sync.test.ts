@@ -102,6 +102,22 @@ describe('saving', () => {
     doc.dispose();
   });
 
+  test('a change holding an undefined value is refused, so it never sits in the queue for ever', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    // JSON drops `undefined`: sent, this would be a save of nothing, refused every time, with every later change behind it.
+    const refused = doc.apply([{ op: 'set', id: 'st_1', props: { text: undefined } as unknown as Record<string, string> }], 'Edit text');
+    assert.deepEqual(refused, { ok: false, message: "A change holds a value Design Chamber can't save." });
+    const nested = doc.apply([{ op: 'add', page: 'pg_1', item: { id: 'st_9', type: 'sticky', text: 'New', x: undefined } } as unknown as BoardOp], 'Add');
+    assert.equal(nested.ok, false);
+    assert.deepEqual([doc.state().pending, doc.state().canUndo], [0, false]);
+    doc.apply([setText('st_2', 'a later, ordinary change')], 'Edit text');
+    await rig.drain(doc);
+    assert.equal(itemOf(rig.file(), 'st_2')?.text, 'a later, ordinary change');
+    assert.deepEqual([doc.state().pending, doc.state().save], [0, { kind: 'saved' }]);
+    doc.dispose();
+  });
+
   test('a save too long for one request goes through an upload', async () => {
     const rig = createRig();
     const doc = await rig.open();

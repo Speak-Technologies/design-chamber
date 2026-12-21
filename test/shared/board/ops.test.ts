@@ -108,6 +108,25 @@ describe('applyOps: a mind map root set whole, and table columns undone exactly'
     assert.deepEqual(twice.skipped.map((entry) => entry.reason), ['exists']);
     assert.deepEqual(applyOps(done.board, invertOps(start, freed)).board, start);
   });
+
+  test('removing a column of a ragged table or one with empty cells is undone exactly', () => {
+    const table = (rows: unknown[][], cols?: unknown[]): BoardFile => parsed(board([page('p1', [{ id: 'tb', type: 'table', rows, ...(cols === undefined ? {} : { cols }) }])]));
+    const cases: [BoardFile, BoardOp[]][] = [
+      [table([['a', 'b'], [1]], [{ w: 100 }, { w: 120 }]), [{ op: 'cols', id: 'tb', at: 0, insert: 0, remove: 1 }]],
+      [table([['a', 'b'], [1]]), [{ op: 'cols', id: 'tb', at: 1, insert: 0, remove: 1 }]],
+      [table([[null, 'b'], [1, 3]], [{ w: 100 }, { w: 120 }]), [{ op: 'cells', id: 'tb', cells: [{ r: 0, c: 1, value: 3 }] }, { op: 'cols', id: 'tb', at: 0, insert: 0, remove: 1 }]],
+      [table([['a'], [1, 2, 3]]), [{ op: 'cols', id: 'tb', at: 1, insert: 2, remove: 1, data: [['x', 'y'], ['z', 'w']] }]],
+      [table([['a'], [1, 2, 3]]), [{ op: 'cols', id: 'tb', at: 2, insert: 1, remove: 0 }]],
+    ];
+    for (const [start, ops] of cases) {
+      const done = applyWithInverse(start, ops);
+      assert.deepEqual(done.skipped, [], JSON.stringify(ops));
+      // Mutation: put back `column[r] ?? ''` in the cols insert: the null cell comes back as "".
+      const back = applyOps(done.board, done.inverse);
+      assert.deepEqual([back.skipped, back.board], [[], start], JSON.stringify(ops));
+      assert.deepEqual(applyOps(done.board, invertOps(start, ops)).board, start);
+    }
+  });
 });
 
 describe('applyOps: rules', () => {
