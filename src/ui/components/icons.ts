@@ -58,6 +58,11 @@ const ICONS = {
   document: ['M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z', 'M14 3v5h5', 'M9 13h6', 'M9 17h6'],
   // Three sliders with their knobs: the Tweaks button.
   tune: ['M4 21v-7', 'M4 10V3', 'M12 21v-9', 'M12 8V3', 'M20 21v-5', 'M20 12V3', 'M2 14h4', 'M10 8h4', 'M18 16h4'],
+  // A paint brush: the Properties panel (hand styling, Phase 4 C-5a).
+  brush: ['M18.4 2.6a2.1 2.1 0 0 1 3 3L14 13l-3-3z', 'M11 10 9.5 11.5a2 2 0 0 0 0 2.8l.2.2a2 2 0 0 0 2.8 0L14 13', 'M9.5 14.5c-1.7 0-3 1.3-3 3 0 1.2-.8 2.5-3.5 3 1 .6 2.3 1 3.5 1 2.8 0 5-2.2 5-5'],
+  // Arrows for Move up and Move down in Arrange.
+  'arrow-up': ['M12 19V5', 'm5 12 7-7 7 7'],
+  'arrow-down': ['M12 5v14', 'm19 12-7 7-7-7'],
   // Type marks (Phase 4 library types): drawn to read at 16 px by shape alone, never by colour.
   // Data: three bars on a baseline.
   chart: ['M4 20h16', 'M7 16v-5', 'M12 16V6', 'M17 16v-8'],

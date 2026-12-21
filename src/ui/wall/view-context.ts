@@ -32,7 +32,9 @@ export type ViewSlots = {
   wallBar: HTMLElement;
 };
 
-export type DrawerKind = 'comments' | 'versions' | 'tweaks' | 'references';
+export type DrawerKind = 'comments' | 'versions' | 'tweaks' | 'references' | 'properties';
+/** The drawers a feature fills (the view builds the sheet). */
+export type FilledDrawerKind = 'tweaks' | 'references' | 'properties';
 
 /** What a feature puts in a drawer's sheet: the view opens the sheet, the feature fills it and tears it down. */
 export type DrawerContent = { dispose: () => void };
@@ -60,7 +62,7 @@ export type ViewContext = {
     toggle: (kind: DrawerKind) => void;
     active: () => DrawerKind | null;
     onChange: (listener: () => void) => () => void;
-    register: (kind: 'tweaks' | 'references', fill: (sheet: SheetHandle) => DrawerContent) => () => void;
+    register: (kind: FilledDrawerKind, fill: (sheet: SheetHandle) => DrawerContent) => () => void;
     /** Close whichever drawer is open. */
     close: () => void;
     /** The open drawer is the rail's bottom sheet (wall visible above it). */

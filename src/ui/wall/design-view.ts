@@ -48,7 +48,8 @@ import { createPageData } from './feature-page-state.ts';
 import * as screens from './feature-screens.ts';
 import * as system from './feature-system.ts';
 import * as tweaks from './feature-tweaks.ts';
-import type { DrawerContent, DrawerKind, FeatureMount, ViewContext } from './view-context.ts';
+import * as properties from './feature-properties.ts';
+import type { DrawerContent, DrawerKind, FeatureMount, FilledDrawerKind, ViewContext } from './view-context.ts';
 import type { DirectionKeepPress } from './wall-types.ts';
 import { createWall, type WallHandle, type WallOptions } from './wall.ts';
 import { presentStorageKey, presentSurfaceOf, readPresentChoice, type PresentChoice } from '../../shared/present-sequence.ts';
@@ -848,7 +849,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       current.stop?.();
     };
     // Tweaks fills its own sheet (feature-tweaks.ts registers the filler); the view only opens it.
-    const fills: Partial<Record<'tweaks' | 'references', (sheet: SheetHandle) => DrawerContent>> = {};
+    const fills: Partial<Record<FilledDrawerKind, (sheet: SheetHandle) => DrawerContent>> = {};
     const closeDrawer = (): void => {
       const current = drawer;
       drawer = null;
@@ -866,16 +867,16 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         closeDrawer();
         return;
       }
-      if ((kind === 'tweaks' || kind === 'references') && !fills[kind]) return;
+      if ((kind === 'tweaks' || kind === 'references' || kind === 'properties') && !fills[kind]) return;
       if (drawer) {
         const previous = drawer;
         drawer = null;
         release(previous);
         previous.sheet.close();
       }
-      const title = kind === 'comments' ? 'Comments' : kind === 'versions' ? 'Versions' : kind === 'references' ? REFS_COPY.title : TWEAKS_TITLE;
+      const title = kind === 'comments' ? 'Comments' : kind === 'versions' ? 'Versions' : kind === 'references' ? REFS_COPY.title : kind === 'properties' ? 'Properties' : TWEAKS_TITLE;
       // The rail's Tweaks is a bottom sheet with the wall live above it when the rail is tall enough; Comments and Versions stay full height.
-      const variant: SheetVariant = !compact ? 'dock' : kind === 'tweaks' ? tweaksSheetVariant(options.actions.host.clientHeight) : 'full';
+      const variant: SheetVariant = !compact ? 'dock' : kind === 'tweaks' || kind === 'properties' ? tweaksSheetVariant(options.actions.host.clientHeight) : 'full';
       const sheet = openSheet(compact ? options.actions.host : dock, {
         title,
         variant,
@@ -897,6 +898,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         handle = (fills.tweaks ?? ((): DrawerContent => ({ dispose: () => undefined })))(sheet);
       } else if (kind === 'references') {
         handle = (fills.references ?? ((): DrawerContent => ({ dispose: () => undefined })))(sheet);
+      } else if (kind === 'properties') {
+        handle = (fills.properties ?? ((): DrawerContent => ({ dispose: () => undefined })))(sheet);
       } else if (kind === 'comments') {
         const comments = mountComments({
           slug,
@@ -1086,6 +1089,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       // After the build strip (its phase is the panel's agent-working hint), the ask bar (Send goes quiet while the panel is open) and Edit text (they share one undo slot).
       mountFeature('tweaks', tweaks.mount),
       mountFeature('references', references.mount),
+      // After Edit text (its toolbar opens the panel; one undo slot) and the ask bar (Ask the agent fills it).
+      mountFeature('properties', properties.mount),
       mountFeature('free canvas', arrangeFeature.mount),
       // After the free canvas: the notes' changes leave through its one pipeline, and its Add button sits next to Tidy up.
       mountFeature('notes', notesFeature.mount),

@@ -17,6 +17,7 @@ import { frameWheelRoute } from '../model/wall-input.ts';
 import { frameToScreen } from '../model/wall-model.ts';
 import type { CameraController } from './camera-controller.ts';
 import type { HitController } from './hit-controller.ts';
+import type { InspectLayer } from './inspect-layer.ts';
 import type { PickLayer } from './pick-layer.ts';
 import type { PopoverLayer } from './popover-layer.ts';
 import type { WallContext } from './wall-context.ts';
@@ -27,6 +28,8 @@ export type FrameMessageDeps = {
   hit: HitController;
   popovers: PopoverLayer;
   picks: PickLayer;
+  /** The Properties panel's reports and previews (AD-H3): a report is advice, it never starts a write. Absent: reports are dropped. */
+  inspect?: InspectLayer;
   /** Load a board's frame again (a play-mode navigation changed its screen). */
   load: (board: Board) => Promise<void>;
   /** A key a frame forwarded; returns whether the wall used it. */
@@ -50,6 +53,8 @@ export const createFrameMessageHandler = (ctx: WallContext, deps: FrameMessageDe
     switch (message.type) {
       case 'ready':
         board.main.post(present ? { type: 'set-mode', mode: ctx.frameMode(), keys: present.keys } : { type: 'set-mode', mode: ctx.frameMode() });
+        // A new document: whatever the Properties panel had previewed or read in the old one is gone.
+        deps.inspect?.notifyReady(board);
         return;
       case 'scroll':
         // The pin tracker repaints the pins; an empty card anchored to the old position closes, a half-written one stays.
@@ -61,6 +66,9 @@ export const createFrameMessageHandler = (ctx: WallContext, deps: FrameMessageDe
         return;
       case 'edit-probe-result':
         picks.onProbeResult(board, message, (screen) => store.loadSource(ctx.options.slug, screen));
+        return;
+      case 'inspect-result':
+        deps.inspect?.onResult(board, message);
         return;
       case 'navigate': {
         // E1/E2: only Play mode (and the Present stage) follows a link. In Edit mode the board keeps the screen the user sees, so a

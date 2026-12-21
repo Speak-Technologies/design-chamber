@@ -25,12 +25,13 @@ import type { StorageBatch } from '../../guest/bridge/storage-shim.ts';
 import { createSourceCache } from '../../guest/source-cache.ts';
 import type { DesignDetailResponse } from '../../shared/api.ts';
 import type { AnchorState } from '../../shared/types.ts';
-import type { BridgeMode, FrameToPageMessage, TokenVar } from '../../shared/bridge-protocol.ts';
+import type { BridgeMode, FrameToPageMessage, StyleDecl, TokenVar } from '../../shared/bridge-protocol.ts';
 import { createBoardSet } from './board-set.ts';
 import { createCameraController, type CameraController, type CameraHooks } from './camera-controller.ts';
 import { createFrameMessageHandler } from './frame-messages.ts';
 import { setSlotTokens, slotTokens } from '../model/slot-seed.ts';
 import { createHitController } from './hit-controller.ts';
+import { createInspectLayer, type InspectAnswer } from './inspect-layer.ts';
 import { createInputController, type InputController } from './input-controller.ts';
 import { createPickLayer } from './pick-layer.ts';
 import { createPinLayer } from './pin-layer.ts';
@@ -109,6 +110,14 @@ export type WallHandle = {
   recheckPick: (pick: WallPick) => Promise<PickCheck>;
   /** Outline the picked element, or hide the outline with `null`. */
   ringPick: (pick: WallPick | null) => void;
+  /**
+   * Properties (Phase 4 AD-H3, AD-H4), read only like `onPick`: ask the pick's frame for its report on the element (it also
+   * names the element a preview goes on), show a live preview on it (`null` clears it; values already checked by the
+   * caller), and hear when a board's frame loads again (its preview and report are gone). Nothing here writes.
+   */
+  inspectPick: (pick: WallPick) => Promise<InspectAnswer>;
+  previewStyle: (pick: WallPick, decls: readonly StyleDecl[] | null) => void;
+  onFrameReady: (listener: (board: Board) => void) => () => void;
   /** Open the comment composer for a pick, or focus it when it is already open. */
   openComment: (pick: WallPick) => void;
   /** The open comment card, if any (the toolbar sits next to it). */
@@ -231,6 +240,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     warm: (screen) => void sources.get(options.slug, screen).catch(() => undefined),
     dropSources: sources.clear,
   });
+  const inspect = createInspectLayer();
   const undoEdit = createListeners();
   const screenMenu = createListeners<[ScreenMenuPress]>();
   const ghostPress = createListeners<[HTMLElement]>();
@@ -274,7 +284,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   input.bind(inputController);
   // The handler reads sources through the view's cache and can reach nothing that writes (E1, see frame-messages.ts).
   frameMessage.bind(
-    createFrameMessageHandler(ctx, { camera, hit, popovers, picks, load: boards.load, shortcut: inputController.shortcut, storage: (board, batch) => storageBatches.emit(board.art.id, batch) }, { loadSource: (slug, screen) => sources.get(slug, screen ?? null) }),
+    createFrameMessageHandler(ctx, { camera, hit, popovers, picks, load: boards.load, shortcut: inputController.shortcut, inspect, storage: (board, batch) => storageBatches.emit(board.art.id, batch) }, { loadSource: (slug, screen) => sources.get(slug, screen ?? null) }),
   );
 
   boards.rebuild();
@@ -430,6 +440,9 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     pickBox: picks.box,
     recheckPick: picks.recheck,
     ringPick: picks.ring,
+    inspectPick: (pick) => inspect.inspect(pick.board, pick.framePoint),
+    previewStyle: (pick, decls) => inspect.preview(pick.board, decls),
+    onFrameReady: inspect.onReady,
     openComment: (pick) => {
       const open = popovers.current();
       if (open?.commentId === null) open.card.focus();
@@ -523,6 +536,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       reorder.dispose();
       popovers.close();
       picks.dispose();
+      inspect.dispose();
       camera.dispose();
       hit.dispose();
       ctx.scope.dispose();

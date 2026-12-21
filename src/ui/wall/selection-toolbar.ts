@@ -1,6 +1,7 @@
-// The selection toolbar (Phase 2 technical design §3.5): three actions floated above a picked
+// The selection toolbar (Phase 2 technical design §3.5): the actions floated above a picked
 // element, next to the comment box that opens as it always did. Edit text opens the inline editor,
-// Comment goes to the comment box, Ask agent hands the element to the ask bar. When Edit text
+// Properties opens the hand-styling panel (Phase 4 C-5a; not on a phone, D-C5), Comment goes to the
+// comment box, Ask agent hands the element to the ask bar. When Edit text
 // cannot be used its button stays focusable (`aria-disabled`, never `disabled`) and the sentence
 // that says why sits under the buttons, linked with `aria-describedby`, so a keyboard or screen
 // reader user hears it. Pure DOM: the feature decides what each action does and where the toolbar goes.
@@ -9,7 +10,7 @@ import { h, nextId } from '../components/dom.ts';
 import { btn, type BtnHandle } from '../components/kit.ts';
 import type { IconName } from '../components/icons.ts';
 
-export type ToolbarAction = 'edit' | 'comment' | 'ask';
+export type ToolbarAction = 'edit' | 'properties' | 'comment' | 'ask';
 
 /** Edit text while the frame and the file are being read, once it can be used, or why it cannot. */
 export type EditState = { kind: 'checking' } | { kind: 'ready' } | { kind: 'disabled'; reason: string };
@@ -19,6 +20,8 @@ export type SelectionToolbarOptions = {
   name: string;
   /** Labels next to the icons; false on a narrow stage (the labels stay as `aria-label` and tooltip). */
   labels: boolean;
+  /** Show Properties (the hand-styling panel is mounted here: not on a phone). */
+  properties?: boolean;
   onAction: (action: ToolbarAction) => void;
   /** Escape inside the toolbar: close it and hand the keyboard back to the wall. */
   onEscape: () => void;
@@ -59,10 +62,11 @@ export const createSelectionToolbar = (options: SelectionToolbarOptions): Select
     return { action, label, icon, handle };
   };
 
-  const items = [make('edit', 'Edit text', 'pencil'), make('comment', 'Comment', 'comment'), make('ask', 'Ask agent', 'chat')];
-  const [editItem, commentItem] = items;
+  const editItem = make('edit', 'Edit text', 'pencil');
+  const commentItem = make('comment', 'Comment', 'comment');
+  const items = [editItem, ...(options.properties ? [make('properties', 'Properties', 'brush')] : []), commentItem, make('ask', 'Ask agent', 'chat')];
   // The comment box is open beside the toolbar, so Comment is where the user already is.
-  if (commentItem) commentItem.handle.el.dataset.current = 'true';
+  commentItem.handle.el.dataset.current = 'true';
   const row = h('div', { class: 'dc-seltoolbar-row', role: 'toolbar', 'aria-label': options.name, 'aria-orientation': 'horizontal' }, ...items.map((item) => item.handle.el));
   const el = h('div', { class: 'dc-seltoolbar', 'data-labels': String(options.labels) }, row, reason);
 
@@ -94,8 +98,7 @@ export const createSelectionToolbar = (options: SelectionToolbarOptions): Select
 
   const setEdit = (state: EditState): void => {
     edit = state;
-    const button = editItem?.handle.el;
-    if (!editItem || !button) return;
+    const button = editItem.handle.el;
     editItem.handle.set({ loading: state.kind === 'checking' });
     // `loading` disables the button while it checks; once settled the button is focusable again.
     if (state.kind === 'disabled') {

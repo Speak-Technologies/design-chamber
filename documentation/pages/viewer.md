@@ -51,6 +51,13 @@ Where a design shows which design system it uses, and how to change it or take a
 ## Notices and the wall
 A notice or banner appearing above the wall (or going, or changing its words) never moves the boards: they stay exactly where they were on every frame, at the same zoom. That holds for the fitted view and for one you panned or zoomed, before the notice came or while it is up, and with a pin's thread open. Only the wall's top edge moves, sliding to its new place over 160 ms to reveal or cover the notice (at once with reduced motion), and the view follows the edge on the same frame. A pan or zoom made while the edge slides lands exactly where the gesture puts it, and a drag held still through the slide moves nothing. With the side dock open (Versions, comments), its top edge slides level with the wall's. A view you moved keeps its zoom and your position; it is never fitted again by a notice, only by Fit or a first open. Dragging the rail wider or narrower fits an untouched view again and leaves a moved one alone.
 
+## Properties (hand styling)
+Click a part of a design and choose **Properties** in the selection toolbar (or Ctrl/⌘+\\ for the last part clicked) to change how it looks by hand: text, fill and border, spacing, layout, size and position, effects, and a picture's fit. On the page it opens in the side dock beside the wall; on the rail it is a sheet, a bottom sheet with the wall above it when there is room. A phone views only and has no Properties.
+
+Values preview on the part as you type and nothing is saved until **Apply**, Enter, or leaving the panel: then one edit, one version, one Undo. Esc puts every value back. A value that would be refused says why under its field and Apply stays off. **Arrange** moves the part up or down, groups, ungroups or deletes it. A part a script made, or one that can't be styled, says so with **Ask the agent**. A file that changed meanwhile keeps your values with **Reload and try again**.
+
+Flow: change a colour (3 steps: click the part, Properties, type and Enter). Rules and sentences: [Hand styling](../features/hand-styling.md). Screens: `test/ui/visual/scenarios/hand-styling.mjs`.
+
 ## Arranging boards
 On a canvas, in Edit mode on the full-screen page, boards move freely and stay where you put them, even when the
 agent rewrites the design. Drag a board (or a grouped row by its header), Shift+click or Shift+drag to select several,

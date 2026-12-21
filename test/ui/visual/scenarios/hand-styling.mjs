@@ -1,0 +1,199 @@
+// Visual scenario for the Properties panel (Phase 4 C-5a, hand styling): page 1400, rail 320 and 480, phone 390,
+// dark and light. On the coffee canvas: pick a part, Properties from the selection toolbar opens the panel (the dock on
+// the page, the sheet on the rail), the values the frame reported with labels and descriptions, an arrow step, a
+// hostile value refused next to its field with Apply off, Esc putting every value back, Enter applying one style edit
+// (notice with Undo, the keyboard back on the wall), a stale refusal that keeps the values with Reload and try again,
+// and a part a script made (the source does not hold it) blocked with Ask the agent filling the ask bar. The phone
+// has no Properties (D-C5). The harness backend answers edits with "not built yet", so the scenario answers the
+// write, the Undo, the stale refusal and the script-made file itself (`p.route`), as edit-text.mjs does. DC_PROPS_ONLY=<tag regex> limits the variants while iterating.
+
+const VARIANTS = [
+  ['page', 1400, 'dark'],
+  ['page', 1400, 'light'],
+  ['rail', 320, 'dark'],
+  ['rail', 320, 'light'],
+  ['rail', 480, 'dark'],
+  ['rail', 480, 'light'],
+  ['phone', 390, 'dark'],
+  ['phone', 390, 'light'],
+];
+
+const TOOLBAR = '.dc-seltoolbar';
+const BODY = '.dc-props-body';
+const FIELD = (prop) => `${BODY} .dc-prop[data-prop="${prop}"] input.dc-prop-input`;
+const APPLY = '.dc-props-foot .oc-sdk-btn[data-variant=default]';
+const SAVED = { edit: { id: 'e_visual_style1', label: 'Style updated in Home', files: ['screens/home.html'], undoable: true }, version: null, coalesced: false, stamps: { file: 'x' } };
+
+export const run = async (helpers) => {
+  const { PHONE, openPage, check, checkSoon, listReady, thumbsReady, wallReady, straight } = helpers;
+  const only = process.env.DC_PROPS_ONLY ? new RegExp(process.env.DC_PROPS_ONLY) : null;
+
+  for (const [kind, width, theme] of VARIANTS) {
+    const tag = `${kind}-${width}-${theme}-props`;
+    if (only && !only.test(tag)) continue;
+    console.log(tag);
+    const rail = kind === 'rail';
+    const phone = kind === 'phone';
+    const p = phone
+      ? await openPage({ ...PHONE, surface: 'page', theme, label: tag })
+      : await openPage({ width, height: rail ? 780 : 900, surface: rail ? 'panel' : 'page', theme, label: tag });
+    await p.waitFor('return !!doc.querySelector(".dc-app")', 'the app to mount');
+    await listReady(p);
+    await thumbsReady(p);
+    await p.click(rail || phone ? '.dc-row[data-slug="coffee-subscription"] .dc-row-main' : '.dc-card[data-slug="coffee-subscription"] .dc-card-main');
+    await wallReady(p, rail || phone ? 2 : 6);
+    await p.settle(700);
+
+    const text = (selector) => p.guest(`return doc.querySelector(${JSON.stringify(selector)})?.textContent?.trim() ?? null`);
+    const visible = (selector) => p.guest(`const n = doc.querySelector(${JSON.stringify(selector)}); return !!n && !n.hidden && !n.closest('[hidden]') && n.getClientRects().length > 0`);
+    const attr = (selector, name) => p.guest(`return doc.querySelector(${JSON.stringify(selector)})?.getAttribute(${JSON.stringify(name)}) ?? null`);
+    const value = (selector) => p.guest(`return doc.querySelector(${JSON.stringify(selector)})?.value ?? null`);
+    const noOverflow = () => p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth');
+
+    if (!rail && !phone) {
+      await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
+      const home0 = await p.rect('.dc-board[data-board="home@laptop"]');
+      await p.wheel(home0.x + home0.w / 2, home0.y + home0.h / 2, 0, -130, { ctrl: true });
+      await p.settle(500);
+    }
+    if (rail || phone) {
+      // As in edit-text.mjs: pan Home to the centre so its frame is one of the live ones.
+      const wall = await p.rect('.dc-wall');
+      const paused = await p.rect('.dc-board[data-board="home@laptop"]');
+      await p.wheel(paused.x + paused.w / 2, paused.y + paused.h / 2, 0, paused.y + paused.h / 2 - (wall.y + wall.h / 2));
+      await p.waitFor('return doc.querySelector(\'.dc-board[data-board="home@laptop"]\')?.dataset.state === "ready"', 'Home to load after panning to it', 20000);
+      await p.settle(500);
+    }
+
+    // Click a grid of points over the board until the toolbar names an element whose label matches `want`.
+    const pickWhere = async (want) => {
+      const board = await p.rect('.dc-board[data-board="home@laptop"]');
+      for (const fy of [0.46, 0.5, 0.54, 0.42, 0.58, 0.62, 0.38, 0.66, 0.7, 0.3, 0.78, 0.86, 0.22, 0.16]) {
+        for (const fx of [0.3, 0.12, 0.45, 0.6, 0.78]) {
+          await p.clickAt(board.x + board.w * fx, board.y + board.h * fy);
+          await p.settle(260);
+          const name = await attr(`${TOOLBAR} [role=toolbar]`, 'aria-label');
+          if (name && want.test(name)) return name;
+          if (await visible('.dc-composer')) {
+            await p.key('Escape', { focus: '.dc-composer textarea' });
+            await p.settle(120);
+          }
+        }
+      }
+      return null;
+    };
+
+    if (phone) {
+      // D-C5: a phone views, comments and presents. No Properties in the toolbar, no panel.
+      const name = await pickWhere(/^Actions for /);
+      check(name !== null, `${tag}: a tap shows the toolbar (${name})`);
+      check(!(await p.guest(`return !!doc.querySelector('${TOOLBAR} [data-action=properties]')`)), `${tag}: no Properties on a phone`);
+      check(!(await p.guest(`return !!doc.querySelector('${BODY}')`)), `${tag}: no Properties panel on a phone`);
+      await p.shot(`${tag}-1-no-properties`);
+      await p.close();
+      continue;
+    }
+
+    // 1. Properties in the toolbar opens the panel for the picked part
+    const name = await pickWhere(/^Actions for (p|h3|h2) '/);
+    check(name !== null, `${tag}: a click on text shows the toolbar (${name})`);
+    check((await p.guest(`return [...doc.querySelectorAll('${TOOLBAR} .oc-sdk-btn')].map((b) => b.getAttribute('aria-label')).join('|')`)) === 'Edit text|Properties|Comment|Ask agent', `${tag}: Properties sits after Edit text`);
+    await p.click(`${TOOLBAR} [data-action=properties]`);
+    await p.waitFor(`return !!doc.querySelector(${JSON.stringify(FIELD('font-size'))})`, 'the Properties fields', 15000);
+    await p.settle(300);
+    check(!(await visible(TOOLBAR)), `${tag}: the toolbar steps aside for the panel`);
+    check(((await text('.dc-props-title')) ?? '').length > 0, `${tag}: the panel names the part (${await text('.dc-props-title')})`);
+    check(straight((await text('.dc-props-where')) ?? '') === 'On Home', `${tag}: and says where it is`);
+    const fontSize = await value(FIELD('font-size'));
+    check(/^\d+(\.\d+)?px$/.test(fontSize ?? ''), `${tag}: the size shows the frame's value (${fontSize})`);
+    // ARIA: every text field has its label and describes its error and note lines.
+    check(
+      await p.guest(`return [...doc.querySelectorAll('${BODY} input.dc-prop-input')].every((i) => !!doc.querySelector('label[for="' + i.id + '"]') && (i.getAttribute('aria-describedby') ?? '').split(' ').every((id) => !!doc.getElementById(id)))`),
+      `${tag}: every field has a label and real descriptions`,
+    );
+    check(await p.guest(`return [...doc.querySelectorAll('${BODY} .dc-prop-select button')].every((b) => !!b.getAttribute('aria-labelledby'))`), `${tag}: every list names itself`);
+    check(await p.guest(`return doc.querySelector(${JSON.stringify(APPLY)}).disabled`), `${tag}: Apply is off before any change`);
+    check(straight((await attr(APPLY, 'title')) ?? '') === 'Change a value to apply it.', `${tag}: and says what is missing`);
+    check(await noOverflow(), `${tag}: no horizontal overflow with the panel`);
+    await p.shot(`${tag}-1-open`);
+
+    // 2. arrows step the size, with the unit kept; Shift steps ten
+    await p.key('ArrowUp', { focus: FIELD('font-size') });
+    const stepped = await value(FIELD('font-size'));
+    check(stepped === `${Number.parseFloat(fontSize) + 1}px`, `${tag}: ArrowUp steps 1px (${fontSize} to ${stepped})`);
+    await p.key('ArrowUp', { shift: true, focus: FIELD('font-size') });
+    check((await value(FIELD('font-size'))) === `${Number.parseFloat(fontSize) + 11}px`, `${tag}: Shift+ArrowUp steps 10px`);
+    check(!(await p.guest(`return doc.querySelector(${JSON.stringify(APPLY)}).disabled`)), `${tag}: Apply is on with a valid change`);
+    check(await p.guest(`return doc.querySelector('${BODY} .dc-prop[data-prop="font-size"]').dataset.changed === 'true'`), `${tag}: the changed field is marked`);
+
+    // 3. a hostile value: refused next to its field, Apply off with the reason
+    await p.type(FIELD('color'), 'url(https://evil.test/x.png)');
+    await checkSoon(async () => ((await text(`${BODY} .dc-prop[data-prop="color"] .dc-prop-error`)) ?? '').startsWith('This value '), `${tag}: a value from the internet is refused next to the field`);
+    check((await attr(FIELD('color'), 'aria-invalid')) === 'true', `${tag}: the field is marked invalid`);
+    check(await p.guest(`return doc.querySelector(${JSON.stringify(APPLY)}).disabled`), `${tag}: Apply is off while a value is refused`);
+    check(straight((await text('.dc-props-note')) ?? '') === 'Fix the value marked above first.', `${tag}: the note says what to fix`);
+    await p.shot(`${tag}-2-invalid`);
+    // Enter with a refused value writes nothing and keeps the keyboard on the field.
+    await p.route('POST /designs/:slug/edits', { status: 500, body: 'nothing may be written with a refused value' });
+    await p.key('Enter', { focus: FIELD('color') });
+    await p.settle(200);
+    check(!(await p.guest('return !!doc.querySelector(".dc-edit-notice")')) && (await p.routeHits('POST /designs/:slug/edits')) === 0, `${tag}: Enter with a refused value writes nothing`);
+    check(await p.guest(`return doc.activeElement === doc.querySelector(${JSON.stringify(FIELD('color'))})`), `${tag}: and the keyboard stays on the field to fix`);
+    await p.clearRoutes();
+
+    // 4. Esc puts every value back
+    await p.key('Escape', { focus: FIELD('color') });
+    await checkSoon(async () => (await value(FIELD('font-size'))) === fontSize, `${tag}: Esc puts the size back`);
+    check(!(await visible(`${BODY} .dc-prop[data-prop="color"] .dc-prop-error`)), `${tag}: and the refusal goes`);
+    check(await visible(BODY), `${tag}: the panel stays open after putting back`);
+
+    // 5. Enter applies one style edit: notice with Undo, the keyboard back on the wall
+    await p.route('POST /designs/:slug/edits', { body: SAVED });
+    await p.route('POST /designs/:slug/edits/:id/undo', { body: { files: ['screens/home.html'], stamps: {}, version: null } });
+    await p.type(FIELD('color'), 'rgb(200, 30, 30)');
+    await p.key('Enter', { focus: FIELD('color') });
+    await p.waitFor('return !!doc.querySelector(".dc-edit-notice")', 'the style notice', 15000);
+    check((await p.routeHits('POST /designs/:slug/edits')) === 1, `${tag}: one Apply is one write`);
+    check(((await text('.dc-edit-notice .oc-sdk-banner-title')) ?? '').startsWith('Style updated in'), `${tag}: the notice says the style changed (${await text('.dc-edit-notice .oc-sdk-banner-title')})`);
+    check(await p.guest('return [...doc.querySelectorAll(".dc-edit-notice .oc-sdk-btn")].some((b) => b.textContent.trim() === "Undo")'), `${tag}: with Undo`);
+    await checkSoon(() => p.guest('return doc.activeElement === doc.querySelector(".dc-wall")'), `${tag}: the keyboard is back on the wall`);
+    await p.shot(`${tag}-3-applied`);
+    await p.click('.dc-edit-notice .oc-sdk-btn', { text: 'Undo' });
+    await checkSoon(async () => ((await text('.dc-notices .oc-sdk-banner-title')) ?? '') === 'Undone', `${tag}: Undo ends as Undone`);
+    await p.clearRoutes();
+
+    // 6. a stale refusal keeps the values and offers Reload and try again
+    await checkSoon(async () => (await value(FIELD('font-size'))) !== null && !(await p.guest(`return doc.querySelector(${JSON.stringify(FIELD('font-size'))}).disabled`)), `${tag}: the panel is ready again`, 15000);
+    await p.type(FIELD('font-size'), '30px');
+    await p.route('POST /designs/:slug/edits', { status: 409, body: { error: 'stale', message: 'raw service wording' } });
+    await p.click(APPLY);
+    await checkSoon(async () => straight((await text('.dc-props-note')) ?? '') === 'This file changed while you were editing. Nothing was saved.', `${tag}: stale says the exact sentence`);
+    check((await value(FIELD('font-size'))) === '30px', `${tag}: the typed value is kept after a refusal`);
+    check(await visible('.dc-props-foot .oc-sdk-btn[data-variant=outline]'), `${tag}: Reload and try again is offered`);
+    await p.shot(`${tag}-4-stale`);
+    await p.clearRoutes();
+    await p.click('.dc-props-foot .oc-sdk-btn', { text: 'Reload and try again' });
+    await checkSoon(async () => straight((await text('.dc-props-note')) ?? '') !== 'This file changed while you were editing. Nothing was saved.', `${tag}: the reload clears the refusal`);
+    check((await value(FIELD('font-size'))) === '30px', `${tag}: and keeps the typed value`);
+    await p.key('Escape', { focus: FIELD('font-size') });
+
+    // 7. a part the file does not hold (a script made it): blocked, Ask the agent fills the ask bar
+    await p.route('GET /designs/:slug/source', { body: { text: '<!doctype html><html><head><title>x</title></head><body><p>Something else</p></body></html>', bytes: 80, sha256: 'f'.repeat(64), utf8: true, link: false } });
+    // Close and pick again so the panel reads the (routed) file afresh.
+    await p.key('\\', { code: 'Backslash', ctrl: true, focus: '.dc-wall' });
+    await checkSoon(async () => !(await visible(BODY)), `${tag}: Ctrl+\\ closes the panel`);
+    await pickWhere(/^Actions for (p|h3|h2) '/);
+    await p.click(`${TOOLBAR} [data-action=properties]`);
+    await checkSoon(async () => straight((await text('.dc-props-state')) ?? '').includes('made or moved by a script'), `${tag}: a part a script made says so (${await text('.dc-props-state')})`);
+    check(await p.guest(`return [...doc.querySelectorAll('${BODY} input.dc-prop-input')].every((i) => i.disabled)`), `${tag}: and its fields are off`);
+    await p.shot(`${tag}-5-script-made`);
+    await p.click('.dc-props-state .oc-sdk-btn', { text: 'Ask the agent' });
+    await checkSoon(() => p.guest('return doc.activeElement === doc.querySelector(".dc-ask-input")'), `${tag}: Ask the agent focuses the ask bar`);
+    const asked = (await value('.dc-ask-input')) ?? '';
+    check(asked.length > 0 && !asked.includes('<'), `${tag}: the ask bar names the part in words, no markup (${asked})`);
+    check(!(await visible(BODY)), `${tag}: the panel steps aside for the ask bar`);
+    await p.shot(`${tag}-6-ask`);
+    await p.clearRoutes();
+    await p.close();
+  }
+};
