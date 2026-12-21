@@ -8,6 +8,9 @@
 //   rail      320 and 480, dark and light: the rows in ⋯, the sentence, a CSV started from there
 //   phone     390 and 844 x 390: ⋯ has one off Export row with the computer sentence and starts nothing
 //   keys      the keyboard path: Enter opens the menu, arrows and Enter pick, focus returns to the button
+//   broken    data.json half written, page and rail: every row off but the ZIP, with the reason, and on again once fixed
+//   long      320 and 480: a long dataset name wraps in its CSV row and the menu stays inside the window
+//   bar       1239, 1240 and 1280 with Read aloud showing: the bar is one line, and Export has its word from 1240
 // DATA_EXPORT=<part> runs one part (development only).
 
 const DATA = 'window.frames[0].__dcFake.data';
@@ -15,6 +18,11 @@ const EXP = 'window.frames[0].__dcFake.exports';
 const SENTENCE = 'This file contains your data.';
 const PHONE_REASON = 'Exports save a file on the computer that runs OpenChamber.';
 const NO_BROWSER = 'Needs Chrome, Edge or Chromium. Choose one in Settings, Browser for thumbnails.';
+const BROKEN_LINE = 'This page can’t be drawn right now, so only the ZIP can be saved.';
+const LONG_TITLE = 'Orders from every shop, warehouse and marketplace since trading began orders_export_2026_final_copy_for_the_board_meeting';
+// Headless Chrome has no voice, and the Read aloud button makes the bar at its widest.
+const FAKE_VOICE = `const w = doc.defaultView; const synth = { getVoices: () => [{ name: 'Fake voice' }], addEventListener() {}, removeEventListener() {}, speak() {}, cancel() {}, pause() {}, resume() {} };
+  Object.defineProperty(w, 'speechSynthesis', { value: synth, configurable: true }); w.SpeechSynthesisUtterance = function (text) { this.text = text; }; return true;`;
 
 export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
   const only = process.env.DATA_EXPORT ?? '';
@@ -264,6 +272,73 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.click('.dc-popup [role=menuitem]', { text: 'Export' });
       await sleep(300);
       check((await kinds(p)).length === 0, `${tag}: pressing it starts no export`);
+      await p.close();
+    }
+  }
+
+  // ------------------------------------------------------------ a data.json that can't be read
+  if (part('broken')) {
+    for (const [surface, width, rail] of [['page', 1400, false], ['panel', 320, true]]) {
+      const tag = `${surface}-${width}-dark-data-export-broken`;
+      console.log(tag);
+      const p = await open({ surface, width, theme: 'dark', label: tag });
+      await openData(p, 'store-performance');
+      await p.host(`${DATA}.breakJson("store-performance", true); true`);
+      await p.waitFor('return doc.querySelector(".dc-data-view").dataset.broken === "true"', 'the page to break', 8000);
+      await openMenu(p, rail);
+      const list = (await rows(p)).filter((r) => /CSV|Snapshot|PNG|PDF|ZIP/.test(r.label));
+      console.log(`  on: ${list.filter((r) => !r.off).map((r) => r.label).join(' | ')} (${list.length} export rows)`);
+      check(list.length > 1 && list.filter((r) => !r.off).map((r) => r.label).join('|') === 'Export ZIP', `${tag}: every export row is off but the ZIP`);
+      check((await lead(p)) === BROKEN_LINE, `${tag}: and the menu says why (${await lead(p)})`);
+      check((await foot(p)) === SENTENCE, `${tag}: the sentence is still there`);
+      await p.shot(`${tag}-01-menu`);
+      await p.click('.dc-popup [role=menuitem]', { text: 'Export ZIP' });
+      await p.waitFor('return /Export saved/.test(doc.querySelector(".dc-data-export-notices")?.textContent ?? "")', 'the ZIP of a broken page', 10000);
+      check((await kinds(p)).length === 0, `${tag}: the ZIP starts no job`);
+      await p.host(`${DATA}.breakJson("store-performance", false); true`);
+      await p.waitFor('return doc.querySelector(".dc-data-view").dataset.broken === "false"', 'the page to be fixed', 8000);
+      await openMenu(p, rail);
+      check((await rows(p)).every((r) => !r.off) && (await lead(p)) === null, `${tag}: fixed again, every way out is on`);
+      await closeMenu(p);
+      await p.close();
+    }
+  }
+
+  // ------------------------------------------------------------ a long dataset name on the rail
+  if (part('long')) {
+    for (const width of [320, 480]) {
+      const tag = `rail-${width}-dark-data-export-long`;
+      console.log(tag);
+      const p = await open({ surface: 'panel', width, theme: 'dark', label: tag });
+      await openData(p, 'store-performance');
+      await p.host(`${DATA}.setDatasetTitle("store-performance", "orders", ${JSON.stringify(LONG_TITLE)}); true`);
+      await sleep(900);
+      await openMenu(p, true);
+      const box = await p.guest('const m = doc.querySelector(".dc-popup"); const r = m.getBoundingClientRect(); const row = [...m.querySelectorAll("[role=menuitem]")].find((n) => /marketplace/.test(n.textContent)); const label = row?.querySelector(".oc-sdk-option-label"); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, wide: win.innerWidth, inner: win.innerHeight, sideways: m.scrollWidth - m.clientWidth, cut: label ? label.scrollWidth - label.clientWidth : null, lines: label ? Math.round(label.getBoundingClientRect().height / parseFloat(win.getComputedStyle(label).lineHeight || "18")) : 0 }');
+      console.log(`  menu ${Math.round(box.left)}..${Math.round(box.right)} of ${box.wide} px, label ${box.lines} lines`);
+      check(box.left >= 0 && box.right <= box.wide && box.top >= 0 && box.bottom <= box.inner, `${tag}: the menu stays inside the window (${Math.round(box.left)}..${Math.round(box.right)} of ${box.wide})`);
+      check(box.sideways <= 1 && box.cut !== null && box.cut <= 1, `${tag}: nothing scrolls sideways or is cut`);
+      check(box.lines > 1, `${tag}: the long name wraps (${box.lines} lines)`);
+      await p.shot(`${tag}-01-menu`);
+      await closeMenu(p);
+      await p.close();
+    }
+  }
+
+  // ------------------------------------------------------------ the bar by width
+  if (part('bar')) {
+    for (const width of [1239, 1240, 1280]) {
+      const tag = `page-${width}-dark-data-export-bar`;
+      console.log(tag);
+      const p = await open({ surface: 'page', width, theme: 'dark', label: tag });
+      await p.guest(FAKE_VOICE);
+      await openData(p, 'launch-story');
+      await p.waitFor('const b = doc.querySelector(".dc-data-read-btn"); return !!b && !b.hidden', 'the Read aloud button', 8000);
+      const bar = await p.guest('const shown = [...doc.querySelectorAll(".dc-data-bar button")].filter((b) => b.offsetParent !== null); const mids = shown.map((b) => { const r = b.getBoundingClientRect(); return r.top + r.height / 2; }); const word = doc.querySelector(".dc-data-export-btn .dc-btn-label"); return { spread: Math.round(Math.max(...mids) - Math.min(...mids)), word: word.offsetParent !== null, height: Math.round(doc.querySelector(".dc-data-bar").getBoundingClientRect().height) }');
+      console.log(`  bar ${bar.height} px tall, button middles within ${bar.spread} px, word ${bar.word}`);
+      check(bar.spread <= 4, `${tag}: the bar is one line (${bar.spread} px apart)`);
+      check(bar.word === width >= 1240, `${tag}: Export ${width >= 1240 ? 'has' : 'drops'} its word`);
+      await p.shot(`${tag}-01`);
       await p.close();
     }
   }

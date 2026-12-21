@@ -25,10 +25,10 @@
 }
 
 /*
- * On a page narrower than this the bar's buttons wrap, so Export keeps its icon and chevron and drops the word (its name
- * stays on the button for screen readers and the tooltip).
+ * Below this width the bar's buttons wrap, so Export keeps its icon and chevron and drops the word (its name stays on
+ * the button for screen readers and the tooltip). The default 1,280 px laptop keeps the word.
  */
-@media (max-width: 1320px) {
+@media (max-width: 1239px) {
   .dc-data-view[data-layout='page'] .dc-data-export-btn .dc-btn-label {
     display: none;
   }

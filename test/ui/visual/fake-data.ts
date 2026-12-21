@@ -73,6 +73,8 @@ export type FakeDataHooks = {
   breakJson: (slug: string, broken: boolean) => void;
   /** The text of the page's `system/tokens.css` (a design system copy) the page answers from now on, or null for none; a `files` event follows. */
   setSystemTokens: (slug: string, css: string | null) => void;
+  /** A dataset's title from now on (a long one, for the menus that name it); a `files` event follows. */
+  setDatasetTitle: (slug: string, id: string, title: string) => void;
   /** The page's title, or null when this fake has no such data page (the export fake names its jobs by it). */
   titleOf: (slug: string) => string | null;
   /** The service's warnings for a page from now on (a newer schema, a part left out); a `files` event follows. */
@@ -832,6 +834,12 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const page = pages.get(slug);
       if (page === undefined) return;
       page.broken = broken;
+      deps.emitEvent({ slug, kind: 'files', files: ['data.json'] });
+    },
+    setDatasetTitle: (slug, id, title) => {
+      const page = pages.get(slug);
+      if (page === undefined) return;
+      page.datasets = page.datasets.map((d) => (d.id === id ? { ...d, title } : d));
       deps.emitEvent({ slug, kind: 'files', files: ['data.json'] });
     },
     setSystemTokens: (slug, css) => {

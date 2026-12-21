@@ -354,12 +354,15 @@ The service writes a data page out five ways, each through the export job engine
 #### The Export menu
 
 - **Where it is.** The full-screen page has an **Export** button in the bar (icon only on a page narrower than
-  1,320 px, so the bar wraps no sooner than before). The rail has the same rows at the end of ⋯. A phone has one row,
+  1,240 px, so the bar stays on one line). The rail has the same rows at the end of ⋯. A phone has one row,
   **Export**, switched off with "Exports save a file on the computer that runs OpenChamber."
 - **Rows.** Download CSV (one row per dataset, named when there is more than one), Snapshot (one HTML file), Picture
   and PDF of the dashboard, the story's pictures and PDF when the page has a story, and Export ZIP. Picture and PDF
   rows are off, with their reason, when no browser is set. While an export of the page runs, every row is off and the
-  menu says so.
+  menu says so. A long dataset name wraps in its row.
+- **A page that can't be drawn.** While `data.json` can't be read (half written, too big, a link), every row but
+  Export ZIP is off and the menu's top line says so. The service refuses those exports too, so an empty file is never
+  saved.
 - **The sentence.** The menu's last line is "This file contains your data.", kept in view while the rows scroll.
 - **What happens next.** Every kind but the ZIP is a job with the same notice a design's pictures have: progress and
   Cancel, then the saved file with Show in folder, or what went wrong with Export again. A cancelled export leaves no

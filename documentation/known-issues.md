@@ -712,3 +712,39 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found by the WP-D6 QA; it costs one fetch
 **Fix prompt:**
 > In `scriptFor` in `src/ui/data/data-view.ts`, delete the key only when the cache still holds this fetch (`scripts.get(key) === run`). Test: with a fake service that fails the first fetch late and answers the second, the second entry stays cached. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-435: Esc stops a reading instead of closing the first sheet opened in a session
+🟣 Minor · found 2026-12-21 · `src/ui/data/read-aloud.ts` (`onKey`, added to the document when a reading starts), `src/ui/components/kit.ts` (`installModalKeys`, added when the first sheet opens) · owner: ui-ux-developer
+**What:** both listen for Esc on the document, and the one added first runs first. If a reading starts before any sheet has been opened in the session, Read aloud hears Esc first, stops the reading and marks the key handled, so the sheet stays open.
+**Who:** someone who starts Read aloud and then opens Sources for the first time · **Seen:** the first Esc stops the reading, a second one closes the sheet
+**Happens:** only for the first sheet of a session · **Effect:** one extra key press and the reading has to be started again
+**Why not fixed now:** found by the data ways out QA; nothing is lost
+**Fix prompt:**
+> Make the order independent of who listened first: in `src/ui/data/read-aloud.ts`, ignore Esc while a modal sheet or dialog is open (or listen on `window`, which runs after every document listener). Test in the `data-story` or `present-data` visual scenario: reload, start Read aloud, open Sources, press Esc once; the sheet closes and the reading goes on. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-436: Focus falls to the page body when a reading is stopped on a page that just broke
+🟣 Minor · found 2026-12-21 · `src/ui/data/read-aloud.ts` (`paint`, `returnFocus`), `src/ui/data/data-view.ts` (`returnFocus`, `paintActions`) · owner: ui-ux-developer
+**What:** stopping a reading gives focus back to Read aloud. When `data.json` broke while the page was being read, that button is already off, so it can't take focus and focus lands on the page body. The rail is not affected (focus goes to ⋯).
+**Who:** a keyboard user on the full-screen page whose page breaks while it is read · **Seen:** the focus ring disappears after Stop or Esc
+**Happens:** only when a reading is stopped on a broken page · rare · **Effect:** the next Tab starts from the top of the window
+**Why not fixed now:** found by the data ways out QA; it needs a broken file and a reading at the same moment
+**Fix prompt:**
+> In `src/ui/data/data-view.ts`, have `returnFocus` give the Read aloud button only when it is shown and enabled, else the Export button, else the bar's first button. Test in a data visual scenario: start reading from the keyboard, `breakJson` the page, press Esc; `document.activeElement` is a button in the bar. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-437: In a short window the menu row the arrow keys are on can sit under the foot note
+🟣 Minor · found 2026-12-21 · `src/ui/styles/data-export.css` (the sticky `.dc-menu-note[data-kind='foot']`), `src/ui/components/kit.ts` (`setActive`, `scrollIntoView`) · owner: ui-ux-developer
+**What:** the foot note "This file contains your data." stays stuck to the bottom of a scrolling menu. Moving down with the arrow keys scrolls the current row only to the menu's bottom edge, which is behind the note.
+**Who:** a keyboard user with a window shorter than the Export menu · **Seen:** the highlighted row is hidden or half hidden behind the sentence
+**Happens:** windows of about 420 px tall or less · **Effect:** they can't see what Enter will pick
+**Why not fixed now:** found by the data ways out QA; it needs a very short window
+**Fix prompt:**
+> In `src/ui/styles/data-export.css`, give a popup that has a sticky foot note `scroll-padding-bottom` of the note's height (`.dc-popup:has(.dc-menu-note[data-kind='foot'])`), so `scrollIntoView` stops above it. Test in the `data-export` scenario at 1400 x 300: after each ArrowDown the active row's bottom is above the note's top. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-438: A running CSV or snapshot notice says "Exporting…" twice
+🟣 Minor · found 2026-12-21 · `src/ui/model/export-sheet-model.ts` (`RUNNING_TITLE`), `src/ui/export/export-notices.ts` (the progress label falls back to the title) · owner: ui-ux-developer
+**What:** these two kinds have no step name, so the progress bar's label falls back to the notice's title and "Exporting…" shows once as the title and again over the bar.
+**Who:** someone watching a CSV or snapshot export · **Seen:** the same word twice
+**Happens:** every such export long enough to show · **Effect:** looks like a mistake; the export is fine
+**Why not fixed now:** found by the data ways out QA; wording only
+**Fix prompt:**
+> In `src/ui/model/export-sheet-model.ts`, give `data-csv` and `data-html` a step line of their own (the job's `progress.label`, cleaned with `plainLine`, as the handoff model does, so a CSV reads "Exporting 2,000 of 10,000 rows"), or title them "Exporting the CSV…" and "Making the snapshot…" with a different bar label. Test in `test/ui/` that the title and the step of a running `data-csv` job are not the same text. Gates: `npm run typecheck`, `npm run build`, `npm test`.
