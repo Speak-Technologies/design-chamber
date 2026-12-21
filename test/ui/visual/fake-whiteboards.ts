@@ -7,7 +7,7 @@
 // Nothing is listed until a scenario calls `whiteboards.seed()`, so no other scenario's library changes. The
 // scenario also opens the page with `?ship=whiteboard` (fake-main.ts), since the real registry keeps the type hidden.
 
-import type { ArtifactSummary, KnownArtifactSummary, RouteKey } from '../../../src/shared/api.ts';
+import type { ArtifactSummary, KnownArtifactSummary, PatchDesignResponse, RouteKey } from '../../../src/shared/api.ts';
 import type { BoardFile, BoardItem, BoardPage } from '../../../src/shared/board/schema.ts';
 import { serializeBoard } from '../../../src/shared/board/serialize.ts';
 import { BOARD_FILE, BOARD_FILE_BYTES_MAX } from '../../../src/shared/limits.ts';
@@ -272,18 +272,18 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
       const text = body.purpose === 'ask' ? `[Design Chamber] About the whiteboard "${summary?.title ?? slug}": ${body.text ?? ''}` : `[Design Chamber] Continue the whiteboard "${summary?.title ?? slug}".`;
       return { text, commentIds: [], omitted: [], chip, handEdits: null };
     },
-    // The real route refuses a new type's link for now (it answers a design); the harness keeps the chat link so the
-    // ask's "new chat" path finishes. The lead tracks the service side.
-    'PATCH /designs/:slug': (req) => {
+    // A board's chat link, as the real route keeps it (in the item's own state, `.chamber/artifact-state.json`): it
+    // answers the item with its new link and no design.
+    'PATCH /designs/:slug': (req): PatchDesignResponse => {
       const slug = req.params.slug ?? '';
       const summary = summaries.get(slug);
+      if (summary === undefined) throw new ServiceError('not-found', 'That board is no longer in the library.');
       const body = (req.body ?? {}) as { sessionId?: string | null };
-      if (summary !== undefined && body.sessionId !== undefined) {
-        const next = { ...summary, sessionId: body.sessionId };
-        summaries.set(slug, next);
-        deps.updateArtifact(next);
-      }
-      return { design: null };
+      if (body.sessionId === undefined) return { design: null, artifact: summary };
+      const next = { ...summary, sessionId: body.sessionId };
+      summaries.set(slug, next);
+      deps.updateArtifact(next);
+      return { design: null, artifact: next };
     },
   };
 
