@@ -39,13 +39,13 @@ const FIXED_REFERENCE_DOCS = ['design-practice.md', 'questions.md', 'ways-out.md
 const FROM_RULES_FILES: readonly string[] = ['design-practice.md', 'questions.md', 'ways-out.md'];
 
 /** The docs of the two types that ship behind a flag (playbook B.4): copied, and named anywhere, only when the type ships. */
-const TYPE_REFERENCE_DOCS = { whiteboard: 'whiteboard.md', data: 'data.md' } as const;
+const TYPE_REFERENCE_DOCS = { whiteboard: ['whiteboard.md'], data: ['data.md', 'data-show.md'] } as const;
 
-/** The reference docs this build ships, by file name: the fixed ones, then `whiteboard.md` and `data.md` when those types ship. */
+/** The reference docs this build ships, by file name: the fixed ones, then `whiteboard.md`, and `data.md` with `data-show.md`, when those types ship. */
 export const skillReferenceDocs = (shipped: ShippedTypes = shippedTypesOf()): string[] => [
   ...FIXED_REFERENCE_DOCS,
-  ...(shipped.whiteboard ? [TYPE_REFERENCE_DOCS.whiteboard] : []),
-  ...(shipped.data ? [TYPE_REFERENCE_DOCS.data] : []),
+  ...(shipped.whiteboard ? TYPE_REFERENCE_DOCS.whiteboard : []),
+  ...(shipped.data ? TYPE_REFERENCE_DOCS.data : []),
 ];
 
 /** The headings every type doc holds, in this order (playbook B.2). The first is any "# " title. */
