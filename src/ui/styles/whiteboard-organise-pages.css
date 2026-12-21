@@ -121,11 +121,19 @@
   font-weight: 600;
 }
 /* Narrower than 440 px there is no room beside the button: the path hangs under it as a small label. */
+/* It hangs from the top row (not from the button, which sits part way along it), so it starts at the rail's left edge. */
+.dc-wb-chrome:not([data-width='wide']) .dc-wb-top:has(.dc-pg-crumb:not([hidden])) {
+  position: relative;
+}
+.dc-wb-chrome:not([data-width='wide']) .dc-pg:has(.dc-pg-crumb:not([hidden])) {
+  position: static;
+}
 .dc-wb-chrome:not([data-width='wide']) .dc-pg-crumb:not([hidden]) {
   position: absolute;
   top: calc(100% + var(--dc-s1));
   inset-inline-start: 0;
-  max-width: calc(100vw - var(--dc-s6));
+  box-sizing: border-box;
+  max-width: 100%;
   padding: var(--dc-s1) var(--dc-s2);
   border: 1px solid var(--oc-border);
   border-radius: var(--dc-r);

@@ -318,6 +318,7 @@ export const mountPageTree = (io: TreeIo): TreeHandle => {
     if (item === null || dragId === undefined) return;
     // On a touch screen a press on the row scrolls the list; only the handle drags.
     if (event.pointerType === 'touch' && !target.closest('.dc-pg-grip')) return;
+    const keys = el.ownerDocument.defaultView ?? window;
     const startX = event.clientX;
     const startY = event.clientY;
     let started = false;
@@ -327,7 +328,7 @@ export const mountPageTree = (io: TreeIo): TreeHandle => {
       document.removeEventListener('pointermove', move, true);
       document.removeEventListener('pointerup', up, true);
       document.removeEventListener('pointercancel', cancel, true);
-      document.removeEventListener('keydown', key, true);
+      keys.removeEventListener('keydown', key, true);
       if (!started) return;
       dragging = false;
       clearDrop();
@@ -394,7 +395,8 @@ export const mountPageTree = (io: TreeIo): TreeHandle => {
     document.addEventListener('pointermove', move, true);
     document.addEventListener('pointerup', up, true);
     document.addEventListener('pointercancel', cancel, true);
-    document.addEventListener('keydown', key, true);
+    // On the window, in the capture phase: the panel's own Escape (on the document) must not see this one.
+    keys.addEventListener('keydown', key, true);
   });
 
   return {

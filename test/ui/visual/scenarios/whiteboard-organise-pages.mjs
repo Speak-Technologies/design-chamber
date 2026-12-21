@@ -311,6 +311,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await drag(p, 'pg_notes', 'pg_home', 'before', { release: false });
       await press(p, 'Escape');
       await releaseMouse(p);
+      console.log('  esc', shape(await board(p)) === before, await panelOpen(p), await p.guest('return doc.activeElement?.className'));
       check(shape(await board(p)) === before && (await panelOpen(p)), `${tag}: Escape cancels a drag and keeps the panel`);
       // The row's own menu has the same moves for a pointer that doesn't drag.
       await p.click('.dc-pg-row[data-id="pg_notes"] .dc-pg-more');
@@ -370,7 +371,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await press(p, 'ArrowDown');
       await press(p, 'Enter');
       await sleep(250);
-      check(b.pages.length === (await board(p)).pages.length && (await board(p)).pages.find((pg) => pg.id === 'pg_plan').items.some((i) => i.id === 'pg_i1'), `${tag}: Down, Enter moves the item to Plan`);
+      check(b.pages.length === (await board(p)).pages.length && (await board(p)).pages.find((pg) => pg.id === 'pg_q1').items.some((i) => i.id === 'pg_i1'), `${tag}: the menu opens on its first page, so Down then Enter moves the item to the second one, Q1`);
       await p.close();
     }
 
@@ -476,7 +477,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(more.every(([w, h]) => w >= 44 && h >= 44), `${tag}: the options buttons are 44 px (${more[0]})`);
       const foot = await p.guest('return [...doc.querySelectorAll(".dc-pg-foot .oc-sdk-btn")].map((b) => Math.round(b.getBoundingClientRect().height))');
       check(foot.every((h) => h >= 44), `${tag}: Add page buttons are 44 px (${foot})`);
-      const grip = await p.guest('const g = doc.querySelector(".dc-pg-grip"); const r = g.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), getComputedStyle(g).opacity]');
+      const grip = await p.guest('const grip = doc.querySelector(".dc-pg-grip"); const r = grip.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), getComputedStyle(grip).opacity]');
       check(grip[0] >= 44 && grip[1] >= 44, `${tag}: the drag handle is 44 px and always shown (${grip})`);
       await p.shot(`${tag}-02-sheet`);
       await p.click('.dc-pg-item[data-id="pg_q1"]');
@@ -516,6 +517,9 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       const cur = await p.guest('const r = doc.querySelector(".dc-pg-row[data-current=true]"); const s = getComputedStyle(r); return { style: s.outlineStyle, width: s.outlineWidth }');
       check(cur.style === 'solid' && cur.width === '2px', `${tag}: the open page keeps an outline (${JSON.stringify(cur)})`);
       await focusRow(p, 'pg_q1');
+      // A key press makes the focus ring show (a script's focus() after a click does not match :focus-visible).
+      await press(p, 'ArrowDown');
+      await press(p, 'ArrowUp');
       const ring = await p.guest('const s = getComputedStyle(doc.activeElement); return { style: s.outlineStyle, width: s.outlineWidth, focusVisible: doc.activeElement.matches(":focus-visible") }');
       check(ring.style === 'solid' && ring.width === '2px', `${tag}: the focused row has a ring (${JSON.stringify(ring)})`);
       await drag(p, 'pg_notes', 'pg_home', 'before', { release: false });
