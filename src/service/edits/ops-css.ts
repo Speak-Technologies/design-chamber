@@ -20,6 +20,7 @@ import { clip, oneLine } from '../../shared/agent/context.ts';
 import type { StyleWhere } from '../../shared/api.ts';
 import {
   declarationChanges,
+  IMPORTS_MESSAGE,
   planRuleEdit,
   RULE_NESTED_MESSAGE,
   RULE_NOT_EXACT_MESSAGE,
@@ -133,6 +134,8 @@ export const planRuleWrite = async (input: OpInput, screen: string | null, base:
   switch (plan) {
     case 'unreadable-file':
       throw new ApiError('invalid', STYLESHEET_UNREADABLE_MESSAGE);
+    case 'imports':
+      throw new ApiError('invalid', IMPORTS_MESSAGE);
     case 'not-found':
       throw new ApiError('stale', RULE_NOT_FOUND_MESSAGE);
     case 'nested':

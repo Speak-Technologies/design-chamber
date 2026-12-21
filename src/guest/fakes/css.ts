@@ -7,6 +7,7 @@
 
 import {
   declarationChanges,
+  IMPORTS_MESSAGE,
   planRuleEdit,
   RULE_NESTED_MESSAGE,
   RULE_NOT_EXACT_MESSAGE,
@@ -72,6 +73,7 @@ export const planFakeRule = (entry: FakeDesign, body: Record<string, unknown>, c
   if (text === undefined || hash(text) !== where.base) return fail('stale', STALE);
   const plan = planRuleEdit(text, own ? 'html' : 'css', where.selector, where.index, change, folderOf(where.file));
   if (plan === 'unreadable-file') return fail('invalid', STYLESHEET_UNREADABLE_MESSAGE);
+  if (plan === 'imports') return fail('invalid', IMPORTS_MESSAGE);
   if (plan === 'not-found') return fail('stale', RULE_NOT_FOUND_MESSAGE);
   if (plan === 'nested') return fail('invalid', RULE_NESTED_MESSAGE);
   if (plan === 'unreadable') return fail('invalid', RULE_UNREADABLE_MESSAGE);

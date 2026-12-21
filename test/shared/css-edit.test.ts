@@ -12,6 +12,7 @@ import {
   findRule,
   isDesignStylesheetRel,
   listRules,
+  ruleIndexFor,
   normaliseSelector,
   planRuleEdit,
   readDeclarations,
@@ -183,6 +184,34 @@ describe('planRuleEdit', () => {
     const css = `${long} { color: red }`;
     assert.equal(typeof planRuleEdit(css, 'css', long, 0, set('color', 'blue')), 'object');
     assert.equal(planRuleEdit(css, 'css', long.slice(0, 300), 0, set('color', 'blue')), 'not-found');
+  });
+});
+
+describe('a file that imports a design file', () => {
+  // The preview inlines a local @import into the same sheet, so a rule's place there is not its place in the file.
+  test('is refused for rule edits; a web address or another scheme is not inlined, so it is not', () => {
+    for (const css of ['@import "base.css";\n.a { color: red }', "@import url(./x.css) screen;\n.a { color: red }", '@import url( "../x.css" );.a{color:red}', '@import /* c */ "x.css";.a{color:red}', '@media print { @import "x.css"; } .a{color:red}']) {
+      assert.equal(planRuleEdit(css, 'css', '.a', 0, set('color', 'blue')), 'imports', css);
+    }
+    assert.equal(planRuleEdit('<style>@import "../css/a.css"; .a{color:red}</style>', 'html', '.a', 0, set('color', 'blue')), 'imports');
+    for (const css of ['@import url(https://fonts.example.com/x.css);\n.a { color: red }', '@import "//cdn.example.com/x.css"; .a{color:red}', '@import url(data:text/css,x); .a{color:red}']) {
+      assert.equal(typeof planRuleEdit(css, 'css', '.a', 0, set('color', 'blue')), 'object', css);
+    }
+  });
+});
+
+describe('ruleIndexFor (the page picks the rule the frame reported)', () => {
+  const css = '.a { color: red; margin: 0 }\n.a { color: blue }\n@media x { .a { margin: 0; color: green } }';
+  test('the one rule with the same selector and the same properties', () => {
+    assert.equal(ruleIndexFor(css, 'css', '.a', ['color']), 1);
+    assert.equal(ruleIndexFor(css, 'css', '.a', ['margin']), null);
+    assert.equal(ruleIndexFor('.a{color:red}', 'css', '.a', ['COLOR']), 0);
+  });
+  test('null when two match, none match, the file imports one or can\'t be read', () => {
+    assert.equal(ruleIndexFor(css, 'css', '.a', ['margin', 'color']), null);
+    assert.equal(ruleIndexFor(css, 'css', '.b', ['color']), null);
+    assert.equal(ruleIndexFor('@import "x.css"; .a{color:red}', 'css', '.a', ['color']), null);
+    assert.equal(ruleIndexFor('.a{color:red', 'css', '.a', ['color']), null);
   });
 });
 

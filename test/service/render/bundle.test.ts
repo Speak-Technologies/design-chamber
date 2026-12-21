@@ -105,6 +105,20 @@ describe('bundleDocument', () => {
     assert.ok(exported.html.includes('<style>p{color:navy}</style>'));
   });
 
+  test('data-dc-src (WP-C5b): a mark the design wrote on its own <style> is dropped in render, so only the bundler names a rule\'s file', async (t) => {
+    const tmp = await useTmpRoot(t);
+    await tmp.writeDesign('wall', {
+      'screens/home.html': '<html><head><style data-dc-src="css/site.css" DATA-DC-SRC="x" media="screen">p{color:red}</style></head><body></body></html>',
+      'css/site.css': 'p{color:blue}',
+    });
+    const rendered = await bundle(tmp, 'wall', 'screens/home.html');
+    assert.ok(!rendered.html.includes('data-dc-src') && !rendered.html.includes('DATA-DC-SRC'), rendered.html);
+    assert.ok(rendered.html.includes('<style media="screen">p{color:red}</style>'), rendered.html);
+    // Export writes the file as the agent did: the design's own attribute stays.
+    const exported = await bundle(tmp, 'wall', 'screens/home.html', 'export');
+    assert.ok(exported.html.includes('data-dc-src="css/site.css"'), exported.html);
+  });
+
   test('inlines stylesheets through the @import chain with url() fonts and images', async (t) => {
     const tmp = await useTmpRoot(t);
     await writeFixture(tmp);

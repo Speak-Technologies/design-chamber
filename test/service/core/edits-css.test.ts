@@ -13,7 +13,7 @@ import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 
 import { elementTargetOf } from '../../../src/guest/bridge/edit-probe.ts';
-import { RULE_NESTED_MESSAGE, RULE_NOT_FOUND_MESSAGE, STYLESHEET_NOT_ALLOWED_MESSAGE, STYLESHEET_UNREADABLE_MESSAGE, TOKENS_FILE_MESSAGE } from '../../../src/shared/css-edit.ts';
+import { IMPORTS_MESSAGE, RULE_NESTED_MESSAGE, RULE_NOT_FOUND_MESSAGE, STYLESHEET_NOT_ALLOWED_MESSAGE, STYLESHEET_UNREADABLE_MESSAGE, TOKENS_FILE_MESSAGE } from '../../../src/shared/css-edit.ts';
 import type { ElementTarget, HandEdit, VersionEntry } from '../../../src/shared/types.ts';
 import { ROLLED_BACK_MESSAGE } from '../../../src/service/edits/execute.ts';
 import type { OpModules } from '../../../src/service/edits/op-module.ts';
@@ -181,9 +181,10 @@ describe('op style on a shared rule', () => {
     await untouched(rig);
   });
 
-  test('an unreadable stylesheet and a nested rule are refused; nothing is written', async (t) => {
+  test('an unreadable stylesheet, one that imports a design file, and a nested rule are refused; nothing is written', async (t) => {
     const rig = await setup(t);
-    await make(rig, { 'css/broken.css': '.lead { color: red', 'css/nested.css': '.lead { color: red; &:hover { color: blue } }' });
+    await make(rig, { 'css/broken.css': '.lead { color: red', 'css/nested.css': '.lead { color: red; &:hover { color: blue } }', 'css/main.css': '@import "site.css";\n.lead { color: red }' });
+    await assert.rejects(ruleStyle(rig, 'css/main.css', '.lead', 0, [{ prop: 'color', value: 'blue' }]), rejectsWith('invalid', IMPORTS_MESSAGE));
     await assert.rejects(ruleStyle(rig, 'css/broken.css', '.lead', 0, [{ prop: 'color', value: 'blue' }]), rejectsWith('invalid', STYLESHEET_UNREADABLE_MESSAGE));
     await assert.rejects(ruleStyle(rig, 'css/nested.css', '.lead', 0, [{ prop: 'color', value: 'blue' }]), rejectsWith('invalid', RULE_NESTED_MESSAGE));
     await untouched(rig);

@@ -190,6 +190,9 @@ const serializeTag = (tag: Tag, drop: ReadonlySet<string> = new Set()): string =
   return out + (tag.selfClosing ? ' />' : '>');
 };
 
+/** The render-only mark on a `<style>` made from a `<link>` (AD-H3); dropped from any `<style>` the design wrote. */
+const SOURCE_MARK: ReadonlySet<string> = new Set(['data-dc-src']);
+
 /** `</script` inside inlined JS would end the element early in a browser; `<\/script` is the standard escape (case preserved). */
 export const escapeScriptBody = (js: string): string => js.replace(/<\/script/gi, (match) => `<\\${match.slice(1)}`);
 
@@ -508,7 +511,8 @@ const processHtml = async (text: string, baseRelDir: string, state: BundleState)
           out += serializeTag(tag) + content;
         }
       } else if (tag.lower === 'style') {
-        out += serializeTag(tag) + (await processCss(content, baseRelDir, state, 0, new Set()));
+        // Render (AD-H3): only the bundler names a rule's file, so a `data-dc-src` the design wrote itself is dropped.
+        out += serializeTag(tag, state.markSources ? SOURCE_MARK : undefined) + (await processCss(content, baseRelDir, state, 0, new Set()));
       } else {
         // title/textarea: text only, never rewritten.
         out += text.slice(lt, contentEnd);

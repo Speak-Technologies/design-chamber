@@ -34,6 +34,11 @@ export const RULE_TOO_LONG_MESSAGE = 'This style rule is too long to change here
 export const RULE_NOT_EXACT_MESSAGE = "Design Chamber couldn't write this rule exactly. Nothing was saved.";
 export const STYLESHEET_NOT_ALLOWED_MESSAGE = "This file can't be changed here. Only the design's own stylesheets can.";
 export const TOKENS_FILE_MESSAGE = 'Change tokens in Tweaks.';
+/**
+ * A stylesheet (or a screen's `<style>` blocks) that `@import`s a file of the design: the preview inlines that file's
+ * rules into the same sheet, so the place of a rule the frame reports is not its place in this file.
+ */
+export const IMPORTS_MESSAGE = "This stylesheet brings in another one, so its rules can't be changed here. Ask the agent.";
 
 /** Grouping at-rules: their blocks hold ordinary rules, read like the top level. */
 const GROUPING_AT_RULES: ReadonlySet<string> = new Set(['media', 'supports', 'layer', 'container', 'scope', 'starting-style', 'document', '-moz-document']);
@@ -242,7 +247,16 @@ export const normaliseSelector = (raw: string): string => {
 };
 
 /** Read a list of rules in [from, to); false when something can't be read with certainty. */
-const readList = (text: string, from: number, to: number, context: readonly string[], out: CssRule[]): boolean => {
+/** An `@import` prelude that names a file of the design (anything but a web address or another scheme): the preview inlines it. */
+const isLocalImport = (prelude: string): boolean => {
+  const url = /^\s*(?:url\(\s*)?["']?([^"')\s]*)/i.exec(collapse(prelude))?.[1] ?? '';
+  return !(/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('//'));
+};
+
+/** What a read saw besides rules: an `@import` of a design file. */
+type ReadNotes = { localImport: boolean };
+
+const readList = (text: string, from: number, to: number, context: readonly string[], out: CssRule[], notes: ReadNotes = { localImport: false }): boolean => {
   let i = from;
   for (;;) {
     i = skipTrivia(text, i, to);
@@ -257,6 +271,7 @@ const readList = (text: string, from: number, to: number, context: readonly stri
       const end = preludeEnd(text, i + 1 + name.length, to);
       if (end === null) return false;
       if (end.char === ';') {
+        if (name === 'import' && isLocalImport(text.slice(i + 1 + name.length, end.at))) notes.localImport = true;
         i = end.at + 1;
         continue;
       }
@@ -265,7 +280,7 @@ const readList = (text: string, from: number, to: number, context: readonly stri
       if (GROUPING_AT_RULES.has(name)) {
         if (context.length + 1 > CSS_NESTING_MAX) return false;
         const label = `@${name} ${collapse(text.slice(i + 1 + name.length, end.at))}`.trim();
-        if (!readList(text, end.at + 1, block.close, [...context, label], out)) return false;
+        if (!readList(text, end.at + 1, block.close, [...context, label], out, notes)) return false;
       }
       i = block.close + 1;
       continue;
@@ -306,9 +321,9 @@ export const cssRegionsOf = (text: string, kind: 'css' | 'html', tree: ScanTree 
 };
 
 /** Every rule in these regions in order, each with its `index` among same-selector rules; null when any region can't be read. */
-export const readRules = (text: string, regions: readonly Range[]): CssRule[] | null => {
+export const readRules = (text: string, regions: readonly Range[], notes?: ReadNotes): CssRule[] | null => {
   const out: CssRule[] = [];
-  for (const [from, to] of regions) if (!readList(text, from, to, [], out)) return null;
+  for (const [from, to] of regions) if (!readList(text, from, to, [], out, notes)) return null;
   const seen = new Map<string, number>();
   for (const rule of out) {
     const index = seen.get(rule.selector) ?? 0;
@@ -394,6 +409,8 @@ export type RuleChange = { set: readonly CssDeclaration[]; remove: readonly stri
 export type RulePlanRefusal =
   /** The file's rules can't be read with certainty. */
   | 'unreadable-file'
+  /** The file `@import`s a design file, which the preview inlines (`IMPORTS_MESSAGE`). */
+  | 'imports'
   /** No rule with that selector and place. */
   | 'not-found'
   /** The rule holds other rules (CSS nesting). */
@@ -452,8 +469,10 @@ export const planRuleEdit = (text: string, kind: 'css' | 'html', selector: strin
 
   const tree = kind === 'html' ? scanHtml(text) : null;
   const regions = cssRegionsOf(text, kind, tree ?? undefined);
-  const rules = readRules(text, regions);
+  const notes: ReadNotes = { localImport: false };
+  const rules = readRules(text, regions, notes);
   if (rules === null) return 'unreadable-file';
+  if (notes.localImport) return 'imports';
   const rule = findRule(rules, selector, index);
   if (rule === null) return 'not-found';
   if (rule.nested) return 'nested';
@@ -569,4 +588,25 @@ export const stylesheetRefusal = (file: string): string | null => {
   if (first === 'system' && segments.length > 1) return SYSTEM_FILE_MESSAGE;
   if (first === 'tokens.css' && segments.length === 1) return TOKENS_FILE_MESSAGE;
   return STYLESHEET_NOT_ALLOWED_MESSAGE;
+};
+
+/**
+ * The place (`index`) of the source rule the frame reported (Phase 4 AD-H3, AD-H4: the page picks a rule edit's
+ * `where` with it): among the source's rules with this selector, the one whose declarations name exactly the same
+ * properties, in any order. Null when none or more than one does, or the file can't be read or imports another (the
+ * panel then shows the rule read only). The frame's values are not compared: the browser rewrites them.
+ */
+export const ruleIndexFor = (text: string, kind: 'css' | 'html', selector: string, props: readonly string[]): number | null => {
+  const notes: ReadNotes = { localImport: false };
+  const rules = readRules(text, cssRegionsOf(text, kind), notes);
+  if (rules === null || notes.localImport) return null;
+  const wanted = normaliseSelector(selector);
+  const key = (list: readonly string[]): string => [...list].map((prop) => propertyKey(prop)).sort().join('\n');
+  const want = key(props);
+  const matches = rules.filter((rule) => {
+    if (rule.selector !== wanted || rule.nested) return false;
+    const decls = readDeclarations(text.slice(rule.open + 1, rule.close), true);
+    return decls !== null && key(decls.map((decl) => decl.prop)) === want;
+  });
+  return matches.length === 1 ? (matches[0]?.index ?? null) : null;
 };
