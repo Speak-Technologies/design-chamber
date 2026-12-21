@@ -52,7 +52,7 @@ import type { ArtboardCheck, CheckCode, CheckFindingData } from '../../shared/ty
 import { parseViewThemes, VIEW_FILE, viewLocaleOf, type ViewThemes } from '../../shared/view.ts';
 import type { CheckAdapter, TrustedRender } from '../artifacts/registry.ts';
 import type { InspectPage, InspectResult } from '../check/render.ts';
-import { readPlainBounded } from '../root.ts';
+import { readOwnFileBounded } from '../root.ts';
 import { settingsFilePath } from '../settings.ts';
 import { dataStaticIssues, type DataIssue } from './check.ts';
 import { windowDateOrder } from './date-order.ts';
@@ -613,7 +613,7 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
       return { themes, locale: chosen.locale, localeStandIn: chosen.standIn };
     };
     if (viewFile === null) return of({}, null);
-    const read = await readPlainBounded(path.dirname(viewFile), [path.basename(viewFile)], VIEW_FILE_READ_MAX).catch(() => null);
+    const read = await readOwnFileBounded(viewFile, VIEW_FILE_READ_MAX).catch(() => null);
     if (read === null || read.kind !== 'ok') return of({}, null);
     try {
       const raw = JSON.parse(read.text) as unknown;

@@ -47,7 +47,7 @@ import {
 import type { ServiceContext } from '../context.ts';
 import { ApiError, type Router } from '../http.ts';
 import { writeFileAtomic } from '../paths.ts';
-import { readPlainBounded } from '../root.ts';
+import { readOwnFileBounded } from '../root.ts';
 import { settingsFilePath, type SettingsEnv } from '../settings.ts';
 
 /** view.json beside settings.json (so the `DC_SETTINGS_PATH` test seam moves it too). */
@@ -195,7 +195,7 @@ const createViewWriter = (ctx: ServiceContext, options: ViewRouteOptions) => {
 
   const nothingSaved = (): { themes: ViewThemes; locale: string | null } => ({ themes: {}, locale: null });
   const savedNow = (): Promise<{ themes: ViewThemes; locale: string | null }> => {
-    saved ??= readPlainBounded(path.dirname(options.file), [path.basename(options.file)], VIEW_FILE_READ_MAX)
+    saved ??= readOwnFileBounded(options.file, VIEW_FILE_READ_MAX)
       .then((read) => {
         if (read.kind !== 'ok') return nothingSaved();
         try {

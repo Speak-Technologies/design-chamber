@@ -8,7 +8,7 @@ import path from 'node:path';
 
 import { localeDateOrderOf } from '../../shared/data/read/locale-order.ts';
 import { VIEW_FILE, viewLocaleOf } from '../../shared/view.ts';
-import { readPlainBounded } from '../root.ts';
+import { readOwnFileBounded } from '../root.ts';
 
 /** view.json is read up to this size (the cap the check and `dc read` use). */
 const VIEW_READ_MAX = 16 * 1024;
@@ -16,7 +16,7 @@ const VIEW_READ_MAX = 16 * 1024;
 /** The locale view.json holds (checked by `viewLocaleOf`), or null. */
 export const readWindowLocale = async (viewFile: string | null): Promise<string | null> => {
   if (viewFile === null) return null;
-  const read = await readPlainBounded(path.dirname(viewFile), [path.basename(viewFile)], VIEW_READ_MAX).catch(() => null);
+  const read = await readOwnFileBounded(viewFile, VIEW_READ_MAX).catch(() => null);
   if (read === null || read.kind !== 'ok') return null;
   try {
     const raw = JSON.parse(read.text) as unknown;

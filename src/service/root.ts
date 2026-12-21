@@ -8,7 +8,7 @@
 // Simplified port of design-canvas `service/workspace-root.ts` (no OneDrive probe: the host
 // env allowlist has no ONEDRIVE, SPEC F9).
 
-import { lstat, mkdir, open, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -97,6 +97,23 @@ export const readPlainBounded = async (base: string, segments: readonly string[]
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { kind: 'absent' } : { kind: 'refused' };
   }
+};
+
+/**
+ * One of the service's own files beside settings.json (view.json), read like `readPlainBounded` with its folder as the
+ * base. The way to that folder is the user's own layout and may pass a link (Fedora Silverblue's /home is a link to
+ * /var/home; Windows' TEMP can be an 8.3 short name), so the folder is resolved first; the file itself being a link,
+ * a folder or over `maxBytes` is still refused, and a folder that isn't there reads as `absent`.
+ */
+export const readOwnFileBounded = async (file: string, maxBytes: number): Promise<PlainRead> => {
+  let folder: string;
+  try {
+    folder = await realpath(path.dirname(file));
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === 'ENOENT' || code === 'ENOTDIR' ? { kind: 'absent' } : { kind: 'refused' };
+  }
+  return readPlainBounded(folder, [path.basename(file)], maxBytes);
 };
 
 /** JSON text read with `readPlainBounded`, BOM allowed; `undefined` when absent, refused or not JSON. */
