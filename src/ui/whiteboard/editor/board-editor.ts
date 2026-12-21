@@ -12,7 +12,7 @@ import type { KnownArtifactSummary } from '../../../shared/api.ts';
 import type { BoardFile, BoardGrid, BoardItem, BoardOp, BoardPage } from '../../../shared/board/schema.ts';
 import { runsToPlain } from '../../../shared/board/rich-text.ts';
 import type { JsonValue } from '../../../shared/types.ts';
-import { BOARD_DUPLICATE_OFFSET, copyItems, createClipboardMemory, pasteItems, pasteText, readPaste, removeOps, writeCopy, type ClipboardPort } from '../../../guest/whiteboard/clipboard.ts';
+import { BOARD_DUPLICATE_OFFSET, copyItems, createClipboardMemory, pasteItems, pasteText, readPaste, removeOps, writeCopy, type ClipboardPort, type PastePlace } from '../../../guest/whiteboard/clipboard.ts';
 import { openBoardDoc, type BoardDoc, type BoardDocState, type DocDraftStore } from '../../../guest/whiteboard/doc.ts';
 import { createBoardCommentsClient } from '../../../guest/whiteboard/board-comments-client.ts';
 import type { ItemLink } from '../../../guest/flows.ts';
@@ -39,6 +39,7 @@ import { createBoardTools, type BoardTools } from '../tools/board-tools.ts';
 import { createInsertTool, type InsertTool } from '../tools/insert.ts';
 import { createMediaLayer, type MediaLayer } from '../media-layer.ts';
 import { leftUploadsSentence } from '../../model/board/media/insert-plan.ts';
+import { notBroughtSentence, pasteChoice, retargetMedia } from '../../model/board/media/paste-plan.ts';
 import type { KeptWords } from '../text-editor/text-editor.ts';
 import type { ItemContext } from '../../types/registry.ts';
 import { mountBoardCommentsUi, type BoardComments } from './board-comments.ts';
@@ -294,7 +295,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   };
 
   // Pictures, video and uploads (W2): made before the view, which draws pictures from it.
-  const media = createMediaLayer({ slug, client, doc: root.ownerDocument, coarse: ctx.device.coarse, phone: layout === 'phone' });
+  const media = createMediaLayer({ slug, client, doc: root.ownerDocument, coarse: ctx.device.coarse, phone: layout === 'phone', onTiles: () => paintChrome() });
 
   const view = createBoardView(stage, {
     media: media.pictures,
@@ -319,7 +320,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       chrome.update({ zoom: camera.scale });
       chrome.refreshPins();
       media.follow();
-      tools.table.place2();
+      tools.table.followCamera();
       // The screen-reader mirror re-sorts every item by distance from the middle: once the view rests, not every frame.
       clearTimeout(cameraRest);
       cameraRest = setTimeout(() => live() && a11y.update(), CAMERA_REST_MS);
@@ -603,7 +604,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       canRedo: state.canRedo && mode === 'edit',
       save: state.save,
       notices: [...state.notices, ...said],
-      empty: state.phase === 'ready' && page !== null && page.items.length === 0,
+      // An upload tile on an empty board is its first item on the way: the hint steps aside.
+      empty: state.phase === 'ready' && page !== null && page.items.length === 0 && media.tileCount() === 0,
       loading: state.phase === 'loading',
       readOnlyReason: mode === 'edit' ? state.readOnlyReason : null,
       selection: { items: selectedItems() },
@@ -939,7 +941,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       if (cut && !readOnlyIn(doc.state())) tools.table.clearRange();
       return;
     }
-    const copied = copyItems(board, ids, slug);
+    const copied = copyItems(board, ids, slug, media.shaOf);
     if (!copied.ok) {
       say(copied.message, 'info');
       return;
@@ -954,14 +956,23 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     const port = clipboardOf(event);
     const board = doc.state().board;
     if (port === null || board === null || pageId === null || readOnlyIn(doc.state())) return;
-    // Files (a screenshot, pictures copied in a file manager, a CSV): uploaded or made into a table.
+    // Files (a screenshot, pictures copied in a file manager, a CSV): uploaded or made into a table. A spreadsheet
+    // puts its cells and a picture of them together: the cells win (paste-plan.ts).
     const files = [...(event.clipboardData?.files ?? [])];
-    if (files.length > 0) {
+    const choice = pasteChoice({ plain: port.getData('text/plain'), html: port.getData('text/html'), files: files.length });
+    if (choice.kind === 'files') {
       event.preventDefault();
       insert.pasteFiles(files);
       return;
     }
-    const data = readPaste(port, memory);
+    if (choice.kind === 'table') {
+      event.preventDefault();
+      insert.pasteGrid(choice.grid);
+      return;
+    }
+    const read = readPaste(port, memory);
+    // One spreadsheet cell: its words, even when only the HTML carried them.
+    const data = choice.kind === 'text' ? { kind: 'text' as const, text: choice.text } : read;
     if (data === null) return;
     event.preventDefault();
     // Spreadsheet cells: into the table being edited, else a new table.
@@ -974,7 +985,13 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       const again = pasteRun !== null && pasteRun.json === data.json;
       const n = again && pasteRun !== null ? pasteRun.n + 1 : 0;
       pasteRun = { json: data.json, n };
-      result = again ? pasteItems(board, pageId, data.json, { offset: { dx: BOARD_DUPLICATE_OFFSET * n, dy: BOARD_DUPLICATE_OFFSET * n } }, slug) : pasteItems(board, pageId, data.json, { at: middle }, slug);
+      const place = again ? { offset: { dx: BOARD_DUPLICATE_OFFSET * n, dy: BOARD_DUPLICATE_OFFSET * n } } : { at: middle };
+      result = pasteItems(board, pageId, data.json, place, slug);
+      // Pictures and videos of another board: their files are brought first, then the items land (one undo step).
+      if (result.ok && result.assets.length > 0) {
+        void pasteWithMedia(pageId, data.json, place, result.assets);
+        return;
+      }
     } else result = pasteText(board, pageId, data.text, middle, { perLine });
     if (!result.ok) {
       say(result.message, 'info');
@@ -990,6 +1007,32 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   scope.listen(root.ownerDocument.defaultView ?? window, 'pagehide', () => {
     if (!disposed && tools.editor.isOpen()) tools.editor.close('commit');
   });
+
+  /** A paste from another board that shows its files: copy them in, point the items at the copies, then paste. */
+  const pasteWithMedia = async (onPage: string, json: string, place: PastePlace, assets: readonly { source: string; rel: string }[]): Promise<void> => {
+    const from = assets[0]?.source ?? '';
+    const slow = setTimeout(() => live() && say(`Bringing ${assets.length === 1 ? 'a file' : `${assets.length} files`} from the other board…`, 'info', 'paste-media'), 600);
+    const copied = await media.copyFrom(from, assets.map((asset) => asset.rel));
+    clearTimeout(slow);
+    if (!live()) return;
+    // The board may have changed while the files came: the paste is made again on the board as it is now.
+    const board = doc.state().board;
+    const again = board === null ? null : pasteItems(board, onPage, json, place, slug);
+    if (again === null || !again.ok) {
+      if (again !== null && !again.ok) say(again.message, 'info');
+      return;
+    }
+    const ops = retargetMedia(again.ops, copied.brought, new Set(copied.missing.map((one) => one.rel)), media.has);
+    const outcome = doc.apply(ops, 'Paste');
+    if (!outcome.ok) {
+      say(outcome.message, 'warning');
+      return;
+    }
+    view.setSelection(again.ids);
+    const sentence = notBroughtSentence(copied.missing.map((one) => one.name));
+    if (sentence !== null) say(sentence, 'warning', 'paste-media');
+    else forgetSaid('paste-media');
+  };
 
   scope.listen(stage, 'copy', (event: ClipboardEvent) => copyOut(event, false));
   scope.listen(stage, 'cut', (event: ClipboardEvent) => copyOut(event, mode === 'edit'));

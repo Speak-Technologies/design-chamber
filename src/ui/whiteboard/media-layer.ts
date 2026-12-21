@@ -19,6 +19,7 @@ import type { BoardItem, BoardOp } from '../../shared/board/schema.ts';
 import { createMediaCache, createUploadQueue, type MediaHandle, type UploadFile, type UploadQueue, type UploadTaskView } from '../../guest/whiteboard/media-cache.ts';
 import type { ServiceClient } from '../../guest/service-client.ts';
 import { BOARD_GUEST_MEDIA_BYTES_MAX, BOARD_GUEST_MEDIA_PHONE_BYTES_MAX } from '../../shared/limits.ts';
+import { mediaDisplayName } from '../../shared/board/media-sniff.ts';
 import { h } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import type { Box, Point } from '../model/board/geometry.ts';
@@ -49,6 +50,8 @@ export type MediaLayerDeps = {
   doc: Document;
   coarse: boolean;
   phone: boolean;
+  /** Upload tiles came or went (the editor hides the empty board's hint while one shows). */
+  onTiles?: () => void;
 };
 
 export type MediaBind = {
@@ -75,10 +78,21 @@ export type MediaLayer = {
   sync: () => void;
   /** Files in the board’s folder changed (the agent, a restore): pictures read from them are read again. */
   filesChanged: (rels: readonly string[] | null) => void;
+  /** This board’s file at a path: its fingerprint when known (a copy names it), else null. */
+  shaOf: (rel: string) => string | null;
+  /** Whether this board has a file at a path (as far as the last list knows). */
+  has: (rel: string) => boolean;
+  /**
+   * Brings files of another board into this one (a paste): the other board’s path to this board’s, and the names that
+   * could not come with the service’s reason. Never throws: a failed call counts every file as not brought.
+   */
+  copyFrom: (fromSlug: string, rels: readonly string[]) => Promise<{ brought: Map<string, string>; missing: { rel: string; name: string }[] }>;
   /** Play a video item (Enter on it, or its play button). */
   play: (id: string) => void;
   /** Uploads still going (the leave notice). */
   busy: () => number;
+  /** Upload tiles on the board now (any state). */
+  tileCount: () => number;
   /** For the harness and tests: the queue, the pictures and the player. */
   parts: { queue: UploadQueue; store: PictureStore; playing: () => string | null };
   /** Leaving the board: stops uploads and the player; answers how many uploads were stopped. */
@@ -124,6 +138,20 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
   let disposed = false;
   const tiles = new Map<string, Tile>();
   let batchSerial = 0;
+  /** This board’s files and fingerprints, from the media list (read on open and after the files change). */
+  const shas = new Map<string, string>();
+  let listing = 0;
+  const readList = (): void => {
+    const serial = ++listing;
+    void client.call('GET /whiteboards/:slug/media/list', { params: { slug } }).then(
+      (answer) => {
+        if (disposed || serial !== listing) return;
+        shas.clear();
+        for (const file of answer.files) shas.set(file.rel, file.sha);
+      },
+      () => undefined,
+    );
+  };
 
   const layer = h('div', { class: 'dc-wb-media-layer' });
   const tileLayer = h('div', { class: 'dc-wb-media-tiles', role: 'list', 'aria-label': 'Uploads' });
@@ -161,6 +189,7 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
   const removeTile = (tile: Tile): void => {
     tile.el.remove();
     tiles.delete(tile.task);
+    deps.onTiles?.();
   };
 
   const smallButton = (label: string, glyph: 'close' | 'reset' | 'trash', onClick: () => void, text?: string): HTMLButtonElement => {
@@ -223,7 +252,7 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
         tile.added = true;
         if (asset === null || asset === undefined) continue;
         if (tile.replaces !== null) {
-          const op = replaceOp(tile.replaces, asset);
+          const op = replaceOp(tile.replaces, asset, tile.sized ? tile.box : null);
           if (op !== null) {
             ops.push(op);
             replaced = tile.replaces;
@@ -247,13 +276,15 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
       if (ids.length > 0) selectWhenShown(ids);
     }
     // The queue forgets finished uploads once no tile needs them (a tile waiting for its batch still reads its asset).
-    if (tiles.size === 0 && !clearing && list.some((task) => !tileBusy(task.state))) {
+    // Never while files are being handed to it: a file refused at once (empty, over its size) has no tile yet.
+    if (tiles.size === 0 && !clearing && !adding && list.some((task) => !tileBusy(task.state))) {
       clearing = true;
       queue.clearFinished();
       clearing = false;
     }
   };
   let clearing = false;
+  let adding = false;
 
   const selectWhenShown = (ids: readonly string[]): void => {
     const until = win.performance.now() + 3000;
@@ -269,8 +300,12 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     step();
   };
 
-  /** The set that puts `asset` in place of a picture or video: its width and middle kept, its height from the new shape. */
-  const replaceOp = (id: string, asset: MediaAsset): BoardOp | null => {
+  /**
+   * The set that puts `asset` in place of a picture or video: its width and middle kept, its height from the new shape.
+   * `shaped`: the box made from the file’s pixels as the browser shows them (a phone photo turned by its EXIF
+   * orientation), which the stored size does not know; without it the asset’s own size gives the shape.
+   */
+  const replaceOp = (id: string, asset: MediaAsset, shaped: Box | null): BoardOp | null => {
     const view = bound?.view;
     const item = view?.item(id);
     const frame = view?.itemFrame(id);
@@ -278,7 +313,11 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     // A picture takes a picture and a video a video: the item keeps its type.
     if ((asset.kind === 'video' ? 'video' : 'image') !== item.type) return null;
     const props: Record<string, string | number | null> = { src: asset.rel };
-    if (asset.width !== null && asset.height !== null && asset.width > 0 && asset.height > 0) {
+    if (shaped !== null && shaped.w > 0 && shaped.h > 0) {
+      const h = Math.round((frame.w * shaped.h) / shaped.w);
+      props.h = h;
+      props.y = Math.round(frame.y + (frame.h - h) / 2);
+    } else if (asset.width !== null && asset.height !== null && asset.width > 0 && asset.height > 0) {
       const h = Math.round((frame.w * asset.height) / asset.width);
       props.h = h;
       props.y = Math.round(frame.y + (frame.h - h) / 2);
@@ -288,7 +327,9 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     return { op: 'set', id, props };
   };
 
-  const makeTile = (task: string, batch: number, page: string, box: Box, sized: boolean, kind: MediaKind, name: string, replaces: string | null): Tile => {
+  const makeTile = (task: string, batch: number, page: string, box: Box, sized: boolean, kind: MediaKind, fileName: string, replaces: string | null): Tile => {
+    // Shown without direction overrides or other hidden characters (a name can arrive spelled backwards otherwise).
+    const name = mediaDisplayName(fileName);
     const status = h('span', { class: 'dc-wb-tile-status', role: 'status' });
     const fill = h('span', { class: 'dc-wb-tile-fill' });
     const bar = h('span', { class: 'dc-wb-tile-bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0', 'aria-label': progressLabel(0) }, fill);
@@ -309,18 +350,28 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     return tile;
   };
 
-  const start = (files: readonly UploadFile[], boxes: readonly Box[], sized: boolean, replaces: string | null): void => {
+  /** One batch: a tile per file in its box, then the queue's answer painted (a file refused at once included). */
+  const begin = (files: readonly UploadFile[], boxes: readonly Box[], sized: readonly boolean[], replaces: string | null): void => {
     const page = pageNow();
     if (page === null || bound === null) return;
     batchSerial += 1;
-    const ids = queue.add(slug, files);
+    adding = true;
+    let ids: string[];
+    try {
+      ids = queue.add(slug, files);
+    } finally {
+      adding = false;
+    }
     ids.forEach((task, n) => {
       const file = files[n];
       const box = boxes[n];
       if (file === undefined || box === undefined) return;
-      tiles.set(task, makeTile(task, batchSerial, page, box, sized, guessKind(file.name, file.type), file.name, replaces));
+      tiles.set(task, makeTile(task, batchSerial, page, box, sized[n] ?? false, guessKind(file.name, file.type), file.name, replaces));
     });
-    paintAll(queue.tasks());
+    deps.onTiles?.();
+    const list = queue.tasks();
+    paintAll(list);
+    settle(list);
   };
 
   const paintAll = (list: readonly UploadTaskView[]): void => {
@@ -356,27 +407,20 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     if (bound === null || files.length === 0 || disposed) return;
     void Promise.all(files.map(sizeOf)).then((sizes) => {
       if (disposed) return;
-      const boxes = layoutMedia(sizes, at);
       // One batch: each file’s own box, sized when its pixels were read.
-      const page = pageNow();
-      if (page === null || bound === null) return;
-      batchSerial += 1;
-      const ids = queue.add(slug, files);
-      ids.forEach((task, n) => {
-        const file = files[n];
-        const box = boxes[n];
-        const size = sizes[n];
-        if (file === undefined || box === undefined || size === undefined) return;
-        tiles.set(task, makeTile(task, batchSerial, page, box, size.sized, guessKind(file.name, file.type), file.name, null));
-      });
-      paintAll(queue.tasks());
+      begin(files, layoutMedia(sizes, at), sizes.map((size) => size.sized), null);
     });
   };
 
   const replace = (id: string, file: UploadFile): void => {
-    const frame = bound?.view.itemFrame(id);
-    if (frame === undefined) return;
-    start([file], [{ x: frame.x, y: frame.y, w: frame.w, h: frame.h }], true, id);
+    if (bound?.view.itemFrame(id) === undefined || disposed) return;
+    // Sized as Insert sizes it (the pixels as shown, turned by the photo’s orientation): the width and middle stay.
+    void sizeOf(file).then((size) => {
+      const frame = bound?.view.itemFrame(id);
+      if (frame === undefined || disposed) return;
+      const h = size.sized && size.w > 0 ? Math.round((frame.w * size.h) / size.w) : frame.h;
+      begin([file], [{ x: frame.x, y: Math.round(frame.y + (frame.h - h) / 2), w: frame.w, h }], [size.sized], id);
+    });
   };
 
   // ---------------------------------------------------------------- video
@@ -471,6 +515,9 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     const video = h('video', { class: 'dc-wb-player-video', playsinline: '', preload: 'auto', 'aria-label': mediaLabel('video', item.src, item.alt) }) as HTMLVideoElement;
     video.controls = false;
     video.autoplay = false;
+    // Muted first (AD-12): a board never makes a sound by itself; the sound button turns it on.
+    video.defaultMuted = true;
+    video.muted = true;
     const message = h('p', { class: 'dc-wb-player-message', role: 'status' }, 'Loading the video…');
     const button = (label: string, glyph: 'play' | 'sound' | 'close', onClick: () => void): HTMLButtonElement => {
       const el = h('button', { type: 'button', class: 'oc-sdk dc-wb-player-btn', 'aria-label': label, title: label }, icon(glyph, 16));
@@ -626,6 +673,7 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
         paintPlays();
       });
       next.view.element.addEventListener('keydown', onKey, true);
+      readList();
     },
     insert,
     replace,
@@ -643,9 +691,33 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     filesChanged: (rels) => {
       // No list (a restore): any picture may have changed, so each is read again when it is next drawn.
       for (const rel of rels ?? store.rels()) if (rel.startsWith('assets/')) store.forget(rel);
+      if (rels === null || rels.some((rel) => rel.startsWith('assets/'))) readList();
+    },
+    shaOf: (rel) => shas.get(rel) ?? null,
+    has: (rel) => shas.has(rel),
+    copyFrom: async (fromSlug, rels) => {
+      const wanted = [...new Set(rels)];
+      const brought = new Map<string, string>();
+      const missing: { rel: string; name: string }[] = [];
+      const nameOf = (rel: string): string => mediaDisplayName(rel);
+      if (wanted.length === 0) return { brought, missing };
+      try {
+        const answers = await client.call('POST /whiteboards/:slug/media/copy', { params: { slug }, body: { fromSlug, rels: wanted } });
+        wanted.forEach((rel, n) => {
+          const asset = answers[n]?.asset;
+          if (asset !== null && asset !== undefined) {
+            brought.set(rel, asset.rel);
+            shas.set(asset.rel, asset.sha);
+          } else missing.push({ rel, name: nameOf(rel) });
+        });
+      } catch {
+        for (const rel of wanted) missing.push({ rel, name: nameOf(rel) });
+      }
+      return { brought, missing };
     },
     play,
     busy: () => queue.tasks().filter((task) => tileBusy(task.state)).length,
+    tileCount: () => tiles.size,
     parts: { queue, store, playing: () => (player !== null && !player.video.paused ? player.id : null) },
     dispose: () => {
       if (disposed) return 0;

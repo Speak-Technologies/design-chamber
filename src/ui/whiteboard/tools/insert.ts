@@ -38,6 +38,8 @@ export type InsertTool = {
   pasteFiles: (files: readonly File[]) => boolean;
   /** Pasted text that is spreadsheet cells: into the table being edited, else a new table. True when it took it. */
   pasteCells: (text: string) => boolean;
+  /** Cells already read (a spreadsheet's HTML table): into the table being edited, else a new table. */
+  pasteGrid: (grid: TableGrid) => void;
   /** Where the pointer last was over the board (board units), or null. */
   pointer: () => Point | null;
   dispose: () => void;
@@ -182,6 +184,11 @@ export const createInsertTool = (deps: InsertDeps): InsertTool => {
       if (files.length === 0) return false;
       take(files, last ?? middle());
       return true;
+    },
+    pasteGrid: (grid) => {
+      if (refuse()) return;
+      if (table.paste(grid)) return;
+      table.place(last ?? middle(), grid, looksLikeHeader(grid));
     },
     pasteCells: (text) => {
       if (!looksLikeTsv(text)) return false;

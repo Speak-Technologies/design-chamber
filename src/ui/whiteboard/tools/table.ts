@@ -86,7 +86,7 @@ export type TableController = {
   /** The board’s page or selection changed: follow the table, notice it went. */
   sync: () => void;
   /** The camera moved: the cell field, grips and options button follow. */
-  place2: () => void;
+  followCamera: () => void;
   dispose: () => void;
 };
 
@@ -220,15 +220,19 @@ export const createTableController = (deps: TableDeps): TableController => {
       const top = view.toScreen({ x: frame.x, y: frame.y }).y;
       const bottom = view.toScreen({ x: frame.x, y: frame.y + frame.h }).y;
       const height = Math.max(16, Math.min(bottom - top, (geo.ys[1] ?? frame.y + 40) * scale - frame.y * scale));
+      // On touch the grip is a 44 px target however short the header row is; the line it shows keeps the row’s height.
+      const reach = deps.coarse === true ? Math.max(44, height) : height;
+      const inset = (reach - height) / 2;
       while (grips.children.length > geo.cols) grips.lastElementChild?.remove();
       while (grips.children.length < geo.cols) grips.append(gripFor(grips.children.length));
       [...grips.children].forEach((grip, c) => {
         const el = grip as HTMLElement;
         const x = view.toScreen({ x: geo.xs[c + 1] ?? frame.x, y: frame.y }).x;
         el.style.left = `${Math.round(x - width / 2)}px`;
-        el.style.top = `${Math.round(top)}px`;
+        el.style.top = `${Math.round(top - inset)}px`;
         el.style.width = `${width}px`;
-        el.style.height = `${Math.round(height)}px`;
+        el.style.height = `${Math.round(reach)}px`;
+        el.style.setProperty('--dc-grip-inset', `${Math.round(inset)}px`);
       });
     }
     if (field !== null && mode !== null) {
@@ -460,7 +464,15 @@ export const createTableController = (deps: TableDeps): TableController => {
 
   // ---------------------------------------------------------------- keys in the cells
   const onKey = (event: KeyboardEvent): void => {
-    if (mode === null || field !== null || event.defaultPrevented || event.isComposing || event.target !== view.element) return;
+    if (mode === null || field !== null || event.defaultPrevented || event.target !== view.element) return;
+    // An input method’s key on a picked cell starts typing in it, as a letter does: the field opens empty and the
+    // composition carries on there. Its default is kept (the input method needs it); no board shortcut sees it.
+    if (event.isComposing || event.key === 'Process' || event.keyCode === 229) {
+      const item = tableOf(mode.id);
+      event.stopImmediatePropagation();
+      if (item !== null && changeable(item)) openField('');
+      return;
+    }
     const item = tableOf(mode.id);
     const frame = frameOf(mode.id);
     if (item === null || frame === null) {
@@ -707,7 +719,7 @@ export const createTableController = (deps: TableDeps): TableController => {
       placeDom();
       view.requestOverlay();
     },
-    place2: placeDom,
+    followCamera: placeDom,
     dispose: () => {
       if (disposed) return;
       disposed = true;

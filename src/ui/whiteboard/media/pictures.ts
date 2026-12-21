@@ -129,6 +129,12 @@ export const createPictureStore = (deps: PictureStoreDeps): PictureStore => {
   };
 
   const keep = (pic: Pic, key: number, level: Level): void => {
+    // A picture forgotten (replaced, removed) or a store closed while this decoded: the pixels go, never counted,
+    // or the budget would shrink for good (nothing walks a forgotten picture's levels to let them go).
+    if (disposed || pics.get(pic.rel) !== pic) {
+      level.image.close?.();
+      return;
+    }
     const before = pic.levels.get(key);
     if (before !== undefined) {
       total -= before.bytes;
@@ -224,8 +230,7 @@ export const createPictureStore = (deps: PictureStoreDeps): PictureStore => {
           } else {
             const height = Math.max(1, Math.round((h * key) / w));
             const bitmap = await win.createImageBitmap(img, { resizeWidth: key, resizeHeight: height, resizeQuality: 'high' });
-            if (disposed || pics.get(pic.rel) !== pic) bitmap.close();
-            else keep(pic, key, { image: bitmap, width: key, height, bytes: key * height * 4 });
+            keep(pic, key, { image: bitmap, width: key, height, bytes: key * height * 4 });
           }
         } catch {
           // The browser can’t draw these bytes (a format it lacks): say so on the board, calmly.
@@ -350,8 +355,7 @@ export const createPictureStore = (deps: PictureStoreDeps): PictureStore => {
           try {
             const canvas = await frameOf(handle.url);
             const bitmap = await win.createImageBitmap(canvas);
-            if (disposed) bitmap.close();
-            else keep(pic, 0, { image: bitmap, width: bitmap.width, height: bitmap.height, bytes: bitmap.width * bitmap.height * 4 });
+            keep(pic, 0, { image: bitmap, width: bitmap.width, height: bitmap.height, bytes: bitmap.width * bitmap.height * 4 });
             pic.state = 'ready';
           } catch {
             // The video can’t be decoded here: its box says so, and playing it says why.

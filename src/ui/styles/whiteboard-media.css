@@ -317,8 +317,9 @@
 .dc-wb-table-grip::after {
   content: '';
   position: absolute;
-  top: 0;
-  bottom: 0;
+  /* The target can be taller than the header row on touch; the line stays the row's height. */
+  top: var(--dc-grip-inset, 0);
+  bottom: var(--dc-grip-inset, 0);
   left: 50%;
   width: 2px;
   transform: translateX(-50%);

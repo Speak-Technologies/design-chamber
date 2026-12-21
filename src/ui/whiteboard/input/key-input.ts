@@ -25,6 +25,9 @@ export const createBoardKeys = (element: HTMLElement, sink: KeySink): BoardKeys 
   };
   const onKey = (e: KeyboardEvent): void => {
     if (e.defaultPrevented) return;
+    // A key an input method is taking (Japanese, Chinese, Korean; its first key comes as "Process" or key code 229
+    // before composition starts) is never a board shortcut.
+    if (e.key === 'Process' || e.keyCode === 229) return;
     const typing = isTyping(e.target);
     // A key on a control inside the board (a comment pin) is the control's own: its Enter and Space press it.
     if (!typing && !onBoard(e, element)) return;
