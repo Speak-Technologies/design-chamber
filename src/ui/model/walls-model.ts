@@ -246,6 +246,14 @@ export const deleteWords = (name: string, count: number, first: string): { title
 /** The wall the screens go to on "Move": the first wall that is not the one deleted. */
 export const deleteDestination = (view: WallsView, id: string): WallTab | null => view.walls.find((wall) => wall.id !== id) ?? null;
 
+/** Why "Move them to <wall>" is off in the delete sheet: that wall has no room for the screens (the service refuses the same move). */
+export const deleteMoveOffReason = (view: WallsView, id: string): string | null => {
+  const target = view.walls.find((wall) => wall.id === id);
+  const destination = deleteDestination(view, id);
+  if (target === undefined || destination === null || target.total === 0) return null;
+  return destination.total + target.total > SCREENS_PER_WALL_MAX ? moveFullSentence(destination.name, target.total) : null;
+};
+
 /** How long Undo stays on the notice after a delete that sent screens to the trash. */
 export const TRASH_UNDO_MS = 30_000;
 

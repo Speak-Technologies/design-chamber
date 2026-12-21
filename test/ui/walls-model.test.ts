@@ -11,6 +11,7 @@ import {
   cleanWallName,
   countText,
   deleteDestination,
+  deleteMoveOffReason,
   deleteOffReason,
   deleteWords,
   droppedOrder,
@@ -257,6 +258,18 @@ test('the delete sheet names the wall, the count and where the screens would go'
   assert.equal(deleteWords('Admin', 1, 'Site').move, 'Move it to Site');
   assert.equal(deleteDestination(wallsViewOf(two, null), 'site')?.id, 'admin');
   assert.equal(deleteDestination(wallsViewOf(detailOf([screen('a')]), null), 'main'), null);
+});
+
+test('Move them to the other wall is off, with the service sentence, when that wall has no room', () => {
+  const full = detailOf(
+    [...Array.from({ length: 40 }, (_, n) => screen(`s${n}`, 'site')), screen('a', 'admin'), screen('b', 'admin')],
+    [{ id: 'site', name: 'Site' }, { id: 'admin', name: 'Admin' }],
+  );
+  const view = wallsViewOf(full, null);
+  assert.equal(deleteMoveOffReason(view, 'admin'), '"Site" holds up to 40 screens, so these 2 screens can’t move there.');
+  assert.equal(deleteMoveOffReason(view, 'site'), '"Admin" holds up to 40 screens, so these 40 screens can’t move there.');
+  assert.equal(deleteMoveOffReason(wallsViewOf(two, null), 'admin'), null);
+  assert.equal(deleteMoveOffReason(wallsViewOf(detailOf([screen('a')]), null), 'main'), null, 'one wall: nothing to move to');
 });
 
 // ---- Present and the other surfaces ----

@@ -30,6 +30,8 @@ export type WallStripOptions = {
   off: () => string | null;
   /** Why "Add wall" is off (the 20 wall cap), or null. */
   addOff: () => string | null;
+  /** The id of the element the tabs show (the stage, a `tabpanel`): each tab says it controls it. */
+  panelId?: string;
   actions: WallStripActions;
 };
 
@@ -283,6 +285,7 @@ export const mountWallStrip = (options: WallStripOptions): WallStrip => {
         id: nextId('dc-wall-tab'),
         'data-wall': wall.id,
         'aria-selected': open ? 'true' : 'false',
+        'aria-controls': options.panelId ?? null,
         'aria-label': `${wall.name}, ${countText(wall)}`,
         tabindex: open ? '0' : '-1',
         title: `${wall.name}, ${countText(wall)}`,
@@ -390,7 +393,17 @@ export type WallSelectOptions = {
   manage: (() => void) | null;
 };
 
-export type WallSelect = { el: HTMLElement; paint: (view: WallsView) => void; setBusy: (busy: boolean) => void; focusManage: () => void; dispose: () => void };
+export type WallSelect = {
+  el: HTMLElement;
+  /** The rail has the Manage button (it is how a wall is added); a phone only switches. */
+  hasManage: boolean;
+  paint: (view: WallsView) => void;
+  /** The select itself is shown only when there is more than one wall to choose between; Manage stays. */
+  showSelect: (visible: boolean) => void;
+  setBusy: (busy: boolean) => void;
+  focusManage: () => void;
+  dispose: () => void;
+};
 
 /** "Wall" select with the open wall named in its trigger; Manage opens the sheet on the rail. */
 export const mountWallSelect = (options: WallSelectOptions): WallSelect => {
@@ -420,7 +433,11 @@ export const mountWallSelect = (options: WallSelectOptions): WallSelect => {
   };
   return {
     el,
+    hasManage: manage !== null,
     paint,
+    showSelect: (visible) => {
+      host.hidden = !visible;
+    },
     setBusy: (busy) => {
       for (const control of host.querySelectorAll<HTMLButtonElement>('button')) control.disabled = busy;
       manage?.set({ disabled: busy });

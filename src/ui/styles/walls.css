@@ -433,3 +433,11 @@
     animation: none;
   }
 }
+
+/* A choice the delete sheet can't offer (the wall that would take the screens is full): dimmed, with its reason in place of the hint. */
+.dc-wall-choice[data-off='true'] {
+  cursor: not-allowed;
+}
+.dc-wall-choice[data-off='true'] .dc-wall-choice-label {
+  color: var(--oc-muted);
+}

@@ -82,7 +82,9 @@ A canvas can hold several walls, each with its own screens. On the full-screen p
 one tab per wall with its screen count, **Add wall** at the end, and ⋯ for the open wall's actions. A canvas with one
 wall shows the strip too, with a single tab, so the first extra wall is one click away. On the rail the same walls are
 a **Wall** select under the header with a **Manage** button that opens a list (44 px rows, a ⋯ on each) holding the
-same actions. A phone has the select and nothing else: it switches walls, and changes none.
+same actions, and **Add wall** at its foot. With one wall the rail keeps **Manage** (it is how the second wall is added)
+and drops the select, which has nothing to choose between. A phone has the select and nothing else: it switches walls,
+changes none, and shows nothing at all while there is one wall.
 
 - **Switch** with a click, Left and Right (Home and End), or the rail's select. The wall changes in a blink and each wall
   keeps the zoom and position you left it at, until you close the design.
@@ -95,7 +97,8 @@ same actions. A phone has the select and nothing else: it switches walls, and ch
 - **Duplicate** (⋯): a dialog names the copy ("Site copy") and shows "Copying 3 screens…" until it is done. It is all
   or nothing; at 20 walls or past the screen caps it says which limit stops it and nothing is copied.
 - **Delete** (⋯): a small sheet asks what happens to the screens: **Move them to the first other wall**, or **Move to
-  trash**. An empty wall just goes. One Undo on the notice brings it all back (the trash choice keeps Undo for 30
+  trash**. When that wall has no room (40 screens) the first choice is off and says so, and trash is already picked.
+  An empty wall just goes. One Undo on the notice brings it all back (the trash choice keeps Undo for 30
   seconds).
 - **Move to wall**: select screens (Shift+click) and use **Move to wall** in the selection toolbar, then pick the wall.
   A wall with no room (40 screens) says so in the menu.

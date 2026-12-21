@@ -22,6 +22,7 @@ import {
   cleanWallName,
   countText,
   deleteDestination,
+  deleteMoveOffReason,
   deleteOffReason,
   deleteWords,
   duplicateOffReason,
@@ -210,7 +211,7 @@ export const mount: FeatureMount = (ctx) => {
       });
       return;
     }
-    askDelete(target.name, target.total, destination.name, async (choice) => {
+    askDelete(target.name, target.total, destination.name, deleteMoveOffReason(current, id), async (choice) => {
       const outcome = await send({ kind: 'delete', wall: id, screens: choice }, choice === 'trash' ? { ttlMs: TRASH_UNDO_MS } : {});
       if (!outcome.ok) return outcome.sentence;
       wall.focus();
@@ -322,20 +323,21 @@ export const mount: FeatureMount = (ctx) => {
   };
 
   /** "Move to another wall" or "Move to trash": a sentence, two plain choices, and the verb. */
-  const askDelete = (name: string, count: number, first: string, submit: (choice: DeleteChoice) => Promise<string | null>): void => {
+  const askDelete = (name: string, count: number, first: string, moveOff: string | null, submit: (choice: DeleteChoice) => Promise<string | null>): void => {
     const words = deleteWords(name, count, first);
     const sheet_ = openSheet(ctx.actions.host, { title: words.title, variant: 'dialog' });
-    let choice: DeleteChoice = 'move';
+    // A wall with no room for the screens can't take them: that choice is off and says why, and the other one is already picked.
+    let choice: DeleteChoice = moveOff === null ? 'move' : 'trash';
     const problem = h('p', { class: 'dc-form-error', role: 'alert', hidden: true });
     const group = h('fieldset', { class: 'dc-wall-choices' }, h('legend', { class: 'dc-wall-choices-legend' }, words.body));
-    const radio = (value: DeleteChoice, label: string, hint: string): HTMLElement => {
-      const input = h('input', { type: 'radio', class: 'dc-wall-radio', name: 'dc-wall-delete', value, checked: value === choice });
+    const radio = (value: DeleteChoice, label: string, hint: string, off: string | null = null): HTMLElement => {
+      const input = h('input', { type: 'radio', class: 'dc-wall-radio', name: 'dc-wall-delete', value, checked: value === choice, disabled: off !== null });
       input.addEventListener('change', () => {
         if (input.checked) choice = value;
       });
-      return h('label', { class: 'dc-wall-choice' }, input, h('span', { class: 'dc-wall-choice-text' }, h('span', { class: 'dc-wall-choice-label' }, label), h('span', { class: 'dc-wall-choice-hint' }, hint)));
+      return h('label', { class: 'dc-wall-choice', 'data-off': off === null ? null : 'true' }, input, h('span', { class: 'dc-wall-choice-text' }, h('span', { class: 'dc-wall-choice-label' }, label), h('span', { class: 'dc-wall-choice-hint' }, off ?? hint)));
     };
-    group.append(radio('move', words.move, 'The arrangement and notes go with them.'), radio('trash', words.trash, 'Their files go to the design’s trash. Undo brings them back.'));
+    group.append(radio('move', words.move, 'The arrangement and notes go with them.', moveOff), radio('trash', words.trash, 'Their files go to the design’s trash. Undo brings them back.'));
     sheet_.body.append(group, problem);
     const cancel = btn({ label: 'Cancel', variant: 'ghost', onClick: () => sheet_.close() });
     const confirm = btn({
@@ -374,7 +376,14 @@ export const mount: FeatureMount = (ctx) => {
   // ---------------------------------------------------------------- the strip, the select and the sheet
 
   const bar = ctx.slots.wallBar;
-  const strip = rail || phone ? null : mountWallStrip({ off, addOff: () => (view() === null ? null : addOffReason(view() ?? emptyView())), actions: { open: (id) => walls.switchTo(id), add: addWall, rename: renameWall, reorder: reorderWalls, menu: (id) => menuFor(id, 'horizontal'), run: runEntry } });
+  // The page's tabs show the stage: it is their tabpanel, named for the open wall (the rail and a phone have a select, not tabs).
+  const panel = rail || phone ? null : ctx.slots.overlay.parentElement;
+  const panelId = 'dc-wall-panel';
+  if (panel !== null) {
+    panel.id = panelId;
+    panel.setAttribute('role', 'tabpanel');
+  }
+  const strip = rail || phone ? null : mountWallStrip({ panelId, off, addOff: () => (view() === null ? null : addOffReason(view() ?? emptyView())), actions: { open: (id) => walls.switchTo(id), add: addWall, rename: renameWall, reorder: reorderWalls, menu: (id) => menuFor(id, 'horizontal'), run: runEntry } });
   const select = strip === null ? mountWallSelect({ open: (id) => walls.switchTo(id), manage: phone ? null : () => openManage() }) : null;
   if (strip !== null) bar.append(strip.el);
   if (select !== null) bar.append(select.el);
@@ -471,11 +480,14 @@ export const mount: FeatureMount = (ctx) => {
   const paint = (): void => {
     const current = view();
     if (current === null) return;
-    // One wall: the page still has the strip (to add the second), the rail has its sheet in ⋯ and shows no select.
+    // One wall: the page still has the strip (to add the second). The rail drops the select but keeps Manage, the only way to add
+    // the second wall there; a phone only switches walls, so with one wall it has nothing to show.
     strip?.paint(current);
+    panel?.setAttribute('aria-label', `Wall ${openTab(current).name}`);
     if (select !== null) {
       select.paint(current);
-      select.el.hidden = !current.several;
+      select.showSelect(current.several);
+      select.el.hidden = !current.several && !select.hasManage;
     }
     sheet?.paint();
     const tab = openTab(current);
@@ -524,6 +536,7 @@ export const mount: FeatureMount = (ctx) => {
     strip?.dispose();
     select?.dispose();
     emptyCard.remove();
+    for (const name of ['role', 'aria-label', 'id']) panel?.removeAttribute(name);
   };
 };
 

@@ -255,4 +255,43 @@ export const run = async (helpers) => {
     }
     await p.close();
   }
+
+  // ------------------------------------------------------------------ one wall on the rail and a phone
+  // The rail's only way to add the second wall is Manage in the sheet, so it stays when there is one wall (the select goes);
+  // a phone only switches walls, so with one wall it shows nothing.
+  const oneWall = [
+    ['rail', { width: 320, height: 780 }, 'panel', 'dark'],
+    ['rail', { width: 480, height: 780 }, 'panel', 'light'],
+    ['phone', PHONE, 'page', 'dark'],
+  ];
+  for (const [kind, size, surface, theme] of oneWall) {
+    const tag = `${kind}-${size.width}-${theme}-onewall`;
+    if (only && !only.test(tag)) continue;
+    console.log(tag);
+    const p = await openPage({ ...size, surface, theme, label: tag });
+    const { fake, text, visible } = helpersFor(p);
+    await openCoffee(p, 2);
+    if (kind === 'phone') {
+      check(!(await visible('.dc-wall-bar-rail')), `${tag}: a phone with one wall shows no wall bar`);
+      await p.close();
+      continue;
+    }
+    check(await visible('.dc-wall-bar-rail'), `${tag}: the wall bar is on show with one wall`);
+    check(await visible('.dc-wall-manage'), `${tag}: Manage is there`);
+    check(!(await visible('.dc-wall-select')), `${tag}: the select is not (there is nothing to choose between)`);
+    await p.shot(`${tag}-1-manage`);
+    await p.click('.dc-wall-manage');
+    await p.waitFor('return !!doc.querySelector(".dc-wall-list")', 'the walls sheet');
+    check((await p.guest('return doc.querySelectorAll(".dc-wall-row").length')) === 1, `${tag}: the sheet lists the one wall`);
+    await p.shot(`${tag}-2-sheet`);
+    await p.click('.dc-sheet .oc-sdk-btn', { text: 'Add wall' });
+    await p.waitFor('return !!doc.querySelector(".dc-wall-dialog-input")', 'the name dialog');
+    check((await text('.dc-sheet[data-variant="dialog"] .dc-sheet-title')) === 'Add a wall', `${tag}: Add wall reaches the name dialog`);
+    await p.type('.dc-wall-dialog-input', 'Admin');
+    await p.key('Enter', { focus: '.dc-wall-dialog-input' });
+    await checkSoon(async () => (await fake(`state(${q(SLUG)})`)).some((one) => one.name === 'Admin'), `${tag}: the second wall is added (${JSON.stringify(await fake(`state(${q(SLUG)})`))})`);
+    await checkSoon(async () => await visible('.dc-wall-select'), `${tag}: and now the select is there too`);
+    await p.shot(`${tag}-3-added`);
+    await p.close();
+  }
 };
