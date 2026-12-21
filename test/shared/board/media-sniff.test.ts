@@ -104,8 +104,8 @@ test('MP4: a header that claims 10 minutes while its samples run longer is measu
   assert.equal(await refused(mp4({ seconds: 500, sampleSeconds: 700 }), 'liar.mp4'), mediaSentences.tooLong('liar.mp4', 700));
 });
 
-test('MP4: a fragmented file without its length is refused; with it, the length is checked', async () => {
-  assert.equal(await refused(mp4({ fragmented: { mehdSeconds: null } }), 'frag.mp4'), mediaSentences.unknownLength('frag.mp4'));
+test('MP4: a fragmented file without its length is accepted with it unknown; with it, the length is checked', async () => {
+  assert.equal((await facts(mp4({ fragmented: { mehdSeconds: null } }), 'frag.mp4')).seconds, null);
   assert.equal(await refused(mp4({ seconds: 10, fragmented: { mehdSeconds: 900 } }), 'frag.mp4'), mediaSentences.tooLong('frag.mp4', 900));
   assert.equal((await facts(mp4({ seconds: 10, fragmented: { mehdSeconds: 20 } }))).seconds, 20);
 });
@@ -114,7 +114,7 @@ test('WebM: DocType webm, VP8, VP9 or AV1, a length from Info and the clusters',
   const clip = await facts(webm({ seconds: 42 }), 'clip.webm');
   assert.deepEqual([clip.type, clip.seconds, clip.codec, clip.width, clip.height], ['webm', 42, 'V_VP9', 640, 360]);
   assert.equal((await facts(webm({ codec: 'V_AV1' }))).codec, 'V_AV1');
-  assert.equal(await refused(webm({ seconds: null }), 'rec.webm'), mediaSentences.unknownLength('rec.webm'));
+  assert.equal((await facts(webm({ seconds: null }), 'rec.webm')).seconds, null, 'no Duration: accepted, the length unknown');
   assert.equal(await refused(webm({ seconds: 100, clusterSeconds: 700 }), 'liar.webm'), mediaSentences.tooLong('liar.webm', 700));
   assert.equal(await refused(webm({ codec: 'V_MPEG4/ISO/AVC' }), 'x.webm'), mediaSentences.codec('x.webm', 'V_MPEG4/ISO/AVC'));
   assert.equal(await refused(webm({ docType: 'matroska' }), 'x.mkv'), mediaSentences.notMedia('x.mkv'));

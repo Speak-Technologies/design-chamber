@@ -86,15 +86,25 @@ export type Mp4Options = {
   fragmented?: { mehdSeconds: number | null };
   width?: number;
   height?: number;
+  /**
+   * The length `mvhd` and `mdhd` say, written raw: `zero` (Chrome's MediaRecorder MP4), `ones32` (0xFFFFFFFF, "not
+   * known" in a version 0 header) or `ones64` (all ones in a version 1 header). The samples default to none.
+   */
+  headerLength?: 'zero' | 'ones32' | 'ones64';
 };
 
 export const mp4 = (options: Mp4Options = {}): Uint8Array => {
   const scale = 1000;
   const seconds = options.seconds ?? 30;
-  const samples = options.sampleSeconds ?? seconds;
+  const samples = options.sampleSeconds ?? (options.headerLength === undefined ? seconds : 0);
   const duration = Math.round(seconds * scale);
-  const mvhd = fullBox('mvhd', 0, u32be(0), u32be(0), u32be(scale), u32be(duration), new Uint8Array(80));
-  const mdhd = fullBox('mdhd', 0, u32be(0), u32be(0), u32be(scale), u32be(duration), u32be(0));
+  const timed = (type: string, tail: number[] | Uint8Array): Uint8Array => {
+    if (options.headerLength === 'ones64') return fullBox(type, 1, u32be(0), u32be(0), u32be(0), u32be(0), u32be(scale), [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], tail);
+    const raw = options.headerLength === 'zero' ? 0 : options.headerLength === 'ones32' ? 0xffffffff : duration;
+    return fullBox(type, 0, u32be(0), u32be(0), u32be(scale), u32be(raw), tail);
+  };
+  const mvhd = timed('mvhd', new Uint8Array(80));
+  const mdhd = timed('mdhd', u32be(0));
   const hdlr = fullBox('hdlr', 0, u32be(0), ascii('vide'), new Uint8Array(12), [0]);
   const entry = box(options.codec ?? 'avc1', new Uint8Array(6), u16be(1), new Uint8Array(16), u16be(options.width ?? 640), u16be(options.height ?? 360), new Uint8Array(50));
   const stsd = fullBox('stsd', 0, u32be(1), entry);
@@ -148,6 +158,27 @@ export const webm = (options: WebmOptions = {}): Uint8Array => {
   const cluster = el(0x1f43b675, el(0xe7, uint(Math.round((options.clusterSeconds ?? 0) * 1000))), el(0xa3, [0x81, 0, 0, 0x80]));
   return bytes(el(0x1a45dfa3, el(0x4282, ascii(options.docType ?? 'webm'))), el(0x18538067, info, tracks, cluster));
 };
+
+/**
+ * A WebM as Chrome's MediaRecorder writes it while recording: the Segment and every Cluster of unknown size (all ones),
+ * Info without a Duration (or with the one given: 0, Infinity, NaN), the clusters' timestamps in milliseconds.
+ */
+export type RecordedWebmOptions = { duration?: number; clusterSeconds?: number[]; codec?: string; tracks?: 'video' | 'audio' | 'both'; width?: number; height?: number };
+
+const UNKNOWN_SIZE = [0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+
+export const recordedWebm = (options: RecordedWebmOptions = {}): Uint8Array => {
+  const info = el(0x1549a966, el(0x2ad7b1, uint(1_000_000)), el(0x4d80, ascii('Chrome')), el(0x5741, ascii('Chrome')), ...(options.duration === undefined ? [] : [el(0x4489, float64(options.duration))]));
+  const video = el(0xae, el(0xd7, uint(1, 1)), el(0x83, uint(1, 1)), el(0x86, ascii(options.codec ?? 'V_VP8')), el(0xe0, el(0xb0, uint(options.width ?? 640, 2)), el(0xba, uint(options.height ?? 360, 2))));
+  const audio = el(0xae, el(0xd7, uint(2, 1)), el(0x83, uint(2, 1)), el(0x86, ascii('A_OPUS')));
+  const which = options.tracks ?? 'video';
+  const tracks = el(0x1654ae6b, ...(which === 'audio' ? [audio] : which === 'both' ? [audio, video] : [video]));
+  const clusters = (options.clusterSeconds ?? [0, 1, 2]).map((at) => bytes(ebmlId(0x1f43b675), UNKNOWN_SIZE, el(0xe7, uint(Math.round(at * 1000))), el(0xa3, [0x81, 0, 0, 0x80, 1, 2, 3])));
+  return bytes(el(0x1a45dfa3, el(0x4282, ascii('webm'))), ebmlId(0x18538067), UNKNOWN_SIZE, info, tracks, ...clusters);
+};
+
+/** An MP4 that says it is `size` bytes: the given file, then one `mdat` box whose size fills the rest (its first bytes held). */
+export const paddedMp4 = (head: Uint8Array, size: number): { size: number; head: Uint8Array } => ({ size, head: bytes(head, u32be(size - head.length), ascii('mdat'), new Uint8Array(8)) });
 
 /** A source whose size says more than its bytes hold (a size the sniffer must refuse before reading). */
 export const sizedSource = (size: number, head: Uint8Array) => ({
