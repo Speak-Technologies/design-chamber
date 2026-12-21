@@ -103,7 +103,9 @@ export const run = async (helpers) => {
     // 2. the menu of the middle screen: five entries, text only, Move to trash and Try 3 directions apart
     await openMenuFor('Pricing');
     const entries = await p.guest(`return [...doc.querySelectorAll('${MENU} [role=menuitem]')].map((n) => n.querySelector('.oc-sdk-option-label').textContent).join('|')`);
-    check(entries === 'Duplicate|Move up|Move down|Move to trash|Try 3 directions…|Sizes…|Export picture|Export PDF', `${tag}: the menu lists Duplicate, Move up, Move down, Move to trash, Try 3 directions…, Sizes… (${entries})`);
+    // Play from here (WP-C6) is on every surface; Show layout guides only on the full-screen page, where guides can be changed.
+    const extras = tag.startsWith('page') ? 'Play from here|Show layout guides|' : 'Play from here|';
+    check(entries === `Duplicate|Move up|Move down|Move to trash|Try 3 directions…|Sizes…|${extras}Export picture|Export PDF`, `${tag}: the menu lists Duplicate, Move up, Move down, Move to trash, Try 3 directions…, Sizes…, Play from here (${entries})`);
     check(!(await p.guest(`return !!doc.querySelector('${MENU} svg')`)), `${tag}: the entries are text only`);
     check(await p.guest(`return doc.querySelectorAll('${MENU} [aria-disabled=true]').length === 0`), `${tag}: nothing is off for a middle screen`);
     check(!(await visible('.dc-menu-note')), `${tag}: no note lines while the agent is idle and the canvas is under the cap`);

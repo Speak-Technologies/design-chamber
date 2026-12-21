@@ -69,10 +69,9 @@ export const run = async (helpers) => {
       if (rail) {
         await openScreenMenu('Pricing');
         const items = await menuItems();
-        check(items.some((label) => label.startsWith('Layout guides…')), `${tag}: the ⋯ menu has Layout guides… (${items.join(' | ')})`);
-        const off = await p.guest(`const n = [...doc.querySelectorAll('${MENU} [role=menuitem]')].find((b) => b.textContent.includes('Layout guides…')); return n ? { disabled: n.disabled || n.getAttribute('aria-disabled') === 'true', text: n.textContent.trim() } : null`);
-        check(off !== null && off.disabled && /full-screen page/.test(straight(off.text)), `${tag}: it is off on the rail and says why (${JSON.stringify(off)})`);
-        await p.shot(`${tag}-1-menu-off`);
+        check(!items.some((label) => /layout guides/i.test(label)), `${tag}: the rail's menu has no guide entries, so it stays short (${items.join(' | ')})`);
+        check(items.some((label) => label.startsWith('Play from here')), `${tag}: it keeps Play from here`);
+        await p.shot(`${tag}-1-menu`);
         await p.key('Escape', { focus: `${MENU} [role=menuitem]` });
       } else {
         check((await count('.dc-guides-card')) === 0, `${tag}: a phone has no card`);

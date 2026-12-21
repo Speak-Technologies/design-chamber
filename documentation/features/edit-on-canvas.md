@@ -140,7 +140,8 @@ and infinity are refused with what to type, a decimal is rounded, a negative or 
 refused. Nothing is saved from a refused number and the preview keeps the last good one. Apply is one `layout` edit
 with reason `guides`, one Undo; a refusal shows the service's sentence and keeps what was typed. The guides are a view:
 nothing in the design changes, and the agent can read them. They show on the rail, on a phone and on an old version;
-they are changed only on the full-screen canvas page.
+they are changed only on the full-screen canvas page, and that is the only place a board's menu has guide entries (the
+rail's menu stays short).
 
 ## What the agent is told
 Each hand edit adds one short structured entry to the design's hand-edit record (`.chamber/edits.json`). The next message the user sends about the design starts with a summary of those entries, so the agent re-reads the files before changing them; after it is sent, the entries are cleared. An undone edit that was not sent yet is simply removed; one that was already sent adds "Undid: …". The record holds only short quotes (80 characters at most) and fixed fields, never free text, so nothing written into the design folder can slip extra instructions into the user's message.

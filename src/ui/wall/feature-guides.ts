@@ -317,7 +317,8 @@ export const mount: FeatureMount = (ctx) => {
 
   const offMenu = addScreenMenuExtra(wall, {
     entries: (press) => {
-      if (press.part === 'flow' || press.part === 'row' || press.viewport === undefined) return [];
+      // Guides are changed on the full-screen canvas page only (they show on the rail and a phone), so the rail's menu stays short: no entry there.
+      if (press.part === 'flow' || press.part === 'row' || press.viewport === undefined || !editable()) return [];
       const current = savedGuides()[artboardIdOf(press.screenId, press.viewport)] ?? null;
       return guideEntries(current, off()).filter((entry) => !('separator' in entry));
     },
