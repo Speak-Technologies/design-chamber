@@ -25,8 +25,13 @@ of the data slice. The service's data routes are being built at the same time, s
     stays under the banner, dimmed and inert, and the banner says so; opened like that, the page shows only the sentence
     and those two buttons. It never shows the no-data screen or Add file… for a broken file.
   - data.json was read but some of it was left out (a newer Design Chamber wrote it, a part or dataset with an id
-    that is already taken, a layout row it couldn't place): a notice with up to three plain sentences, a newer build's
-    first under "Read only here", then "And N more.".
+    that is already taken, a layout row it couldn't place): one quiet line ("Some of data.json was left out · 2 notes",
+    or "Read only here" for a newer build's file) that opens to up to three plain sentences, then "And N more.". The
+    line can be dismissed for the session (the same notes stay away; new ones come back), except "Read only here",
+    which stays while the page is read only.
+- **Read only** (a newer Design Chamber wrote data.json): nothing on the page writes. No Add file… (an empty page says
+  "No data yet. A newer Design Chamber wrote this page, so files can't be added here." with Continue in chat and Show
+  in folder), no drop, and the Sources panel offers only Show in folder, with the reason in its head.
 - **The parts.** Four columns on the full-screen page, two from 700 px, one on the rail and the phone, with headline
   numbers paired on a phone when two fit. Every box comes from the shared layout plan (`planDataView`), the same
   one the check and the pictures use; the window never works out a size of its own. Each card has its title, its own
@@ -53,6 +58,7 @@ Every drawn number is a button: a headline number, a bar, a point, a slice, a ta
   how many rows were used of how many, and the filters, in one sentence; the formula with a plain explanation; the
   source (its first lines, Show all for the rest) and its age; and **Show rows**. Escape closes it and puts focus back
   on the number.
+- **Show rows** is titled by the part's name: its title, or a text part's first words, else "Text".
 - **Show rows** opens the rows behind a number (the first 500, and it says so) or behind a whole part (all of them) in
   a sheet beside the page, full height on the rail and the phone. The columns the part reads come first (the traced
   column, then its axis, series, slice or table columns, then the columns its measures and formulas name), so the
@@ -81,7 +87,8 @@ has rows (a chart, a donut, a table, or a part that has too many rows to draw). 
 The whole page has its own states: loading (the parts' skeletons once the page is read), **could not open** (what
 happened, Try again and Back to the list), **data.json can't be drawn** (above: the service's sentence, Ask the agent to
 fix it, the last good page dimmed when there was one), **no sources yet** (the plan's sentence and Add file…), **no
-parts yet** (the plan's sentence, then the first source's first 8 rows in a small card with **Ask the agent to build
+parts yet** (the plan's sentence, then the first source's first 8 rows in a small card, plain number columns
+written as the file had them: one count of decimals per column, no grouping, so a column of 10.00 and 47.50 reads that way, not 10 and 47.5; with **Ask the agent to build
 the page**; no charts are made for the user), and **gone** when its folder is removed (Back to the list). When a later read of the numbers fails, the old
 ones stay on show and a toast says so.
 
@@ -106,6 +113,12 @@ after about 200 ms in total. The 50,000-row table scrolls at a 16.7 ms p95 frame
 - Every number is a button with its words ("EU, Web: €412,000.00. Revenue by region and channel"); with a finger each
   is at least 44 px, and so is the ⋯ button's target.
 - Colour is never the only sign: Stale and Not all shown are words, and the compare line has an arrow.
+- A number's name says its title once ("Revenue: €3,777,922.01"), and a chart's screen-reader table counts the rows it
+  leaves out in the reader's locale ("5,950 more rows are not read out.").
+- With forced colours (Windows High Contrast) cards, chips, the notice and the first-rows card keep a real edge, and
+  focus rings use the system's Highlight.
+- A table wider than its card scrolls sideways in the card: the right edge fades while more columns are past it, and
+  once scrolled the first column stays in view so every row keeps its name.
 - Chart colours come from the host's theme (`--dc-series-<n>`, set on the view from the chart palette) and follow a
   theme switch at once without drawing again.
 

@@ -27,7 +27,7 @@ import { dataCheckLocale } from '../../../../src/service/data/check-adapter.ts';
 import { blank, blit, decodePng, diffPng, encodePng } from '../png.mjs';
 
 const DATA = 'window.frames[0].__dcFake.data';
-const PAGES = ['store-performance', 'support-desk'];
+const PAGES = ['store-performance', 'support-desk', 'category-counts'];
 const WIDTHS = [
   { width: 1400, surface: 'page' },
   { width: 400, surface: 'panel' },

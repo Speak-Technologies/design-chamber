@@ -325,6 +325,80 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
     await p.close();
   }
 
+  // ------------------------------------------------------------ every bar named (browser pass round 2 ruling)
+  // ------------------------------------------------------------ a wide table at the rail (browser pass round 2 P13)
+  if (part('wide-table')) {
+    for (const theme of ['dark', 'light']) {
+      const tag = `rail-320-${theme}-data-wide-table`;
+      console.log(tag);
+      const p = await open({ surface: 'panel', width: 320, height: 900, theme, label: tag, device: null });
+      await openData(p, 'store-performance');
+      const BODY = '.dc-data-part[data-part="orders-table"] .dc-data-part-body';
+      await p.guest(`doc.querySelector('${BODY}').scrollIntoView(); return true`);
+      await checkSoon(() => p.guest(`const b = doc.querySelector('${BODY}'); return b.dataset.moreRight === 'true' && b.dataset.moreLeft === 'false'`), `${tag}: more columns to the right, the right edge fades`);
+      check(await p.guest(`return getComputedStyle(doc.querySelector('${BODY} .dc-data-table-pin-clip')).opacity === '0'`), `${tag}: the pinned first column waits until the table is scrolled`);
+      await p.guest(`const b = doc.querySelector('${BODY}'); b.scrollLeft = b.scrollWidth; b.dispatchEvent(new Event('scroll')); return true`);
+      await checkSoon(() => p.guest(`const b = doc.querySelector('${BODY}'); return b.dataset.moreRight === 'false' && b.dataset.moreLeft === 'true'`), `${tag}: scrolled to the end, the right edge no longer fades`);
+      await sleep(200);
+      check(await p.guest(`const b = doc.querySelector('${BODY}'); const pin = b.querySelector('.dc-data-table-pin-clip'); const r = pin.getBoundingClientRect(); return getComputedStyle(pin).opacity === '1' && Math.abs(r.left - b.getBoundingClientRect().left) < 1 && pin.querySelector('svg').getAttribute('aria-hidden') === 'true'`), `${tag}: the first column stays at the left edge, hidden from screen readers`);
+      await p.shot(`${tag}-01-scrolled`);
+      await p.close();
+    }
+  }
+
+  if (part('categories')) {
+    const CHARTS = { 'bars-7': 7, 'bars-12': 12, 'bars-25': 25, 'bars-41': 41 };
+    for (const s of [
+      { name: 'page-1400', surface: 'page', width: 1400, theme: 'dark' },
+      { name: 'rail-320', surface: 'panel', width: 320, theme: 'light' },
+      { name: 'rail-480', surface: 'panel', width: 480, theme: 'dark' },
+      { name: 'phone-390', surface: 'panel', width: PHONE.width, height: PHONE.height, device: PHONE.device, theme: 'light' },
+    ]) {
+      const tag = `${s.name}-${s.theme}-data-categories`;
+      console.log(tag);
+      const p = await open({ surface: s.surface, width: s.width, height: s.height ?? 900, theme: s.theme, label: tag, device: s.device ?? null });
+      await openData(p, 'category-counts');
+      for (const [id, n] of Object.entries(CHARTS)) {
+        await p.guest(`doc.querySelector('.dc-data-part[data-part="${id}"]').scrollIntoView(); return true`);
+        await sleep(150);
+        const seen = await p.guest(`
+          const card = doc.querySelector('.dc-data-part[data-part="${id}"]');
+          const names = [...card.querySelectorAll('.dc-data-mark')].map((b) => b.getAttribute('aria-label') ?? '');
+          // A cut label keeps its full name in a <title> child: the drawn words are its own text nodes.
+          const texts = [...card.querySelectorAll('svg text')].map((t) => ({ text: [...t.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join(''), r: t.getBoundingClientRect() }));
+          const svg = card.querySelector('svg').getBoundingClientRect();
+          const body = card.querySelector('.dc-data-part-body').getBoundingClientRect();
+          return { names, texts: texts.map((t) => ({ text: t.text, l: t.r.left, r: t.r.right, t: t.r.top, b: t.r.bottom })), svgBottom: svg.bottom, bodyBottom: body.bottom, svgRight: svg.right, bodyRight: body.right };
+        `);
+        const cats = Array.from({ length: n }, (_, i) => (id === 'bars-7' ? (i === 2 ? 'Team 3 with a long name' : `Team ${i + 1}`) : id === 'bars-12' ? `Store ${i + 1}` : id === 'bars-25' ? `Region ${i + 1}` : `Product ${i + 1}`));
+        const labelled = cats.filter((c) => seen.texts.some((t) => t.text === c || (t.text.endsWith('…') && t.text.length > 1 && c.startsWith(t.text.slice(0, -1)))));
+        const sentence = seen.texts.find((t) => /^Every (2nd|3rd|\d+th) label shown/.test(t.text));
+        if (n <= 40) check(labelled.length === n, `${tag}: ${id}: every one of the ${n} bars has a label (${labelled.length})`);
+        else check(!!sentence && labelled.length >= Math.floor(n / 3), `${tag}: ${id}: ${labelled.length} of ${n} labels and the sentence "${sentence?.text ?? 'none'}"`);
+        check(seen.names.length === n && cats.every((c) => seen.names.some((name) => name.startsWith(`${c}:`) || name.startsWith(`${c},`))), `${tag}: ${id}: every bar's own name says its full category`);
+        const catTexts = seen.texts.filter((t) => cats.some((c) => t.text === c || (t.text.endsWith('…') && c.startsWith(t.text.slice(0, -1)))));
+        const overlaps = [];
+        for (let i = 0; i < catTexts.length; i += 1) for (let j = i + 1; j < catTexts.length; j += 1) {
+          const a = catTexts[i];
+          const b = catTexts[j];
+          if (a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5) overlaps.push(`${a.text}/${b.text}`);
+        }
+        check(overlaps.length === 0, `${tag}: ${id}: no two labels overlap${overlaps.length ? ` (${overlaps.slice(0, 3).join(', ')})` : ''}`);
+        check(seen.svgBottom <= seen.bodyBottom + 1 && seen.svgRight <= seen.bodyRight + 1, `${tag}: ${id}: the drawing fits its card`);
+      }
+      await scrollTo(p, 0);
+      await sleep(200);
+      await p.shot(`${tag}-01-top`);
+      await p.guest('doc.querySelector(\'.dc-data-part[data-part="bars-25"]\').scrollIntoView(); return true');
+      await sleep(200);
+      await p.shot(`${tag}-02-25`);
+      await p.guest('doc.querySelector(\'.dc-data-part[data-part="bars-41"]\').scrollIntoView(); return true');
+      await sleep(200);
+      await p.shot(`${tag}-03-41`);
+      await p.close();
+    }
+  }
+
   // ------------------------------------------------------------ what the service says about data.json (browser pass 5, 7, polish 1, 4)
   if (part('problems')) {
     for (const s of [{ name: 'page-1400', surface: 'page', width: 1400, theme: 'dark' }, { name: 'rail-320', surface: 'panel', width: 320, theme: 'light' }]) {
@@ -349,6 +423,29 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
       await checkSoon(() => p.guest('const b = doc.querySelector(".dc-data-problems"); return !!b && !b.hidden && b.querySelectorAll("li").length === 2 && /newer Design Chamber/.test(b.querySelector("li").textContent)'), `${tag}: the warnings show as a notice, the newer build's first`);
       await sleep(200);
       await p.shot(`${tag}-02-notices`);
+      check(await p.guest('const b = doc.querySelector(".dc-data-problems"); return b.getBoundingClientRect().height <= 40 && b.querySelector(".dc-data-problem-list").hidden'), `${tag}: the notice is one line until opened (round 2 P2)`);
+      check(!(await p.guest('return !!doc.querySelector(".dc-data-problems [aria-label=\\"Dismiss these notes\\"]")')), `${tag}: a newer build's notice can't be dismissed while the page is read only`);
+      // Read only: nothing that writes (round 2 item 4).
+      if (s.surface === 'page') {
+      await p.guest('doc.querySelector(".dc-data-sources-btn").click(); return true');
+      await checkSoon(() => p.guest('return !!doc.querySelector(".dc-data-sources-sheet")'), `${tag}: the Sources panel opens`);
+      check(await p.guest('const s = doc.querySelector(".dc-data-sources-sheet"); return ![...s.querySelectorAll("button")].some((b) => !b.hidden && b.offsetParent !== null && /Add file|Replace file|Remove source/.test(b.textContent))'), `${tag}: a read-only page's Sources panel offers no Add, Replace or Remove`);
+      await p.shot(`${tag}-02b-read-only-sources`);
+      await p.key('Escape', { focus: '.dc-data-sources-sheet button' });
+      await checkSoon(() => p.guest('return !doc.querySelector(".dc-data-sources-sheet")'), `${tag}: the panel closes`);
+      }
+      // A plain warning: one line, opened, dismissed for the session; new ones come back.
+      const plain = [{ code: 'data-duplicate-id', message: 'Part "by-region" was left out: another part already has that id.' }];
+      await p.host(`${DATA}.setWarnings('store-performance', ${JSON.stringify(plain)}); true`);
+      await checkSoon(() => p.guest('const b = doc.querySelector(".dc-data-problems"); const t = b.querySelector(".dc-data-problems-title"); return !b.hidden && !!t && t.textContent === "Some of data.json was left out"'), `${tag}: a plain warning shows`);
+      await p.click('.dc-data-problems-toggle');
+      check(await p.guest('const t = doc.querySelector(".dc-data-problems-toggle"); return t.getAttribute("aria-expanded") === "true" && !doc.querySelector(".dc-data-problem-list").hidden'), `${tag}: Show opens the sentences`);
+      await p.shot(`${tag}-02c-notice-open`);
+      await p.click('.dc-data-problems [aria-label="Dismiss these notes"]');
+      await checkSoon(() => p.guest('return doc.querySelector(".dc-data-problems").hidden'), `${tag}: dismissed`);
+      await p.host(`${DATA}.setWarnings('store-performance', ${JSON.stringify(plain)}); true`);
+      await sleep(400);
+      check(await p.guest('return doc.querySelector(".dc-data-problems").hidden'), `${tag}: the same notes stay dismissed this session`);
       await p.host(`${DATA}.setWarnings('store-performance', []); true`);
       await checkSoon(() => p.guest('return doc.querySelector(".dc-data-problems").hidden'), `${tag}: no warnings, no notice`);
       await back(p);
@@ -358,6 +455,12 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
       check(await p.guest('const s = doc.querySelector(".dc-data-screen"); return !!s && !s.hidden && /isn.t valid JSON yet/.test(s.textContent) && ![...s.querySelectorAll("button")].some((b) => /Add file/.test(b.textContent))'), `${tag}: a page opened broken says why, with no Add file…`);
       await p.shot(`${tag}-03-opened-broken`);
       await p.host(`${DATA}.breakJson('quarterly-review', false); true`);
+      // An empty page a newer build wrote: no Add file…, the chat instead (round 2 item 4).
+      await p.host(`${DATA}.setWarnings('quarterly-review', [{ code: 'data-newer', message: "This page was written by a newer Design Chamber, so it's read only here." }]); true`);
+      await checkSoon(() => p.guest('const s = doc.querySelector(".dc-data-screen"); return !!s && !s.hidden && /newer Design Chamber/.test(s.textContent)'), `${tag}: an empty read-only page says why files can't be added`);
+      check(await p.guest('const s = doc.querySelector(".dc-data-screen"); const labels = [...s.querySelectorAll("button")].map((b) => b.textContent.trim()); return !labels.some((l) => /Add file/.test(l)) && labels.includes("Continue in chat")'), `${tag}: it offers Continue in chat, not Add file…`);
+      await p.shot(`${tag}-03b-read-only-empty`);
+      await p.host(`${DATA}.setWarnings('quarterly-review', []); true`);
       await back(p);
       if (s.surface === 'page') {
         // The rows behind a bar: the columns it reads come first, in view.

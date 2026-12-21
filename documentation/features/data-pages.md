@@ -78,9 +78,18 @@ showing the same rows another way never needs new numbers.
 
 ## How charts fit a small card
 
-- **Every bar keeps its category label**, cut to its own slot while each keeps 6 characters; past that a plain bar
-  chart turns into horizontal bars with one label per line on the left. Combos and very dense charts thin their
-  labels instead.
+- **Every bar keeps its category label**, inside its own slot, cut to it while each keeps 6 characters. Past that a
+  plain bar chart turns into horizontal bars, one row of at least 18 px per category with its label on the left (cut
+  with "…" to fit), and the card grows to hold up to 40 rows. Past 40 rows, every Nth label is kept and "Every 2nd
+  label shown" sits under the chart. A combo chart keeps its upright bars (its line reads left to right), so when its
+  names don't fit it keeps every Nth label with the same sentence. A bar's full name is always in its tooltip, its
+  focus text and its screen-reader name. The window and the check document draw from the same decision
+  (`chartShape`, `src/shared/data/scene/charts.ts`).
+- **Corners and exponents**: the first x label starts at the plot's edge, clear of the lowest y label, and a y label
+  with a power of ten sits further from the plot so its superscript is clear of the grid line.
+- **Areas** that overlap keep a light fill (lighter for several series than for one) with each top edge drawn over every
+  fill in its series colour, so the shapes stay readable on a light background.
+- **Legends** wrap to up to 4 lines, so a chart at the rail names its series instead of "+2 more".
 - **Axis ends**: the first and last tick labels move inward instead of being cut to "…"; a middle label that would
   touch them is dropped. Ticks never repeat ("1K, 1K"): the axis takes more decimals (1.02K) or plain numbers (1,020),
   whichever is narrower.
@@ -89,8 +98,14 @@ showing the same rows another way never needs new numbers.
 - **Series colours** are at least 0.1 apart in OKLab; on a light background the Okabe-Ito yellow goes last and series
   still too close are darkened a step. The OpenChamber light theme uses the built-in colour set, as dark does, so its
   first series is no longer the theme's primary colour.
-- **Donut legends** fit the rows they have: past them, the last row says "+N more" and never sits over an entry.
-- **Tables** spread spare width over their columns (text columns get twice the share) and end at the card's edge.
+- **Donuts** show at most 8 slices: past 8, the 7 largest and one muted "Other (5 groups)" whose name lists its
+  members; no colour repeats. Legends fit the rows they have: past them, the last row says "+N more" and never sits
+  over an entry. The centre total shrinks to fit, then goes compact ("€570K"), never "…"; the full figure is in its
+  name and tooltip.
+- **Number cards** shrink a long figure, then write it compact ("₹284.5M"), never cut with "…"; the whole figure is in
+  the card's name. A compare that can't be worked out says why ("last month was 0", "no value last month").
+- **Tables** spread spare width over their columns (text columns get twice the share) and end at the card's edge. A
+  table card is as tall as its rows (up to 12, at least 3), not a fixed height.
 
 ## Where it lives
 
@@ -116,7 +131,7 @@ The numbers come from Design Chamber's own service (`src/service/data/engine.ts`
   does not.
 - **Each part on its own.** A part that can't be worked out says why on its own card ("This number can't be worked
   out: ...", "No rows match these filters.", "Couldn't load Orders: ..."); the rest of the page still draws.
-- **Caps.** A chart draws at most 12 series (the biggest, with a note) and 5,000 points; a donut 12 slices and Other;
+- **Caps.** A chart draws at most 12 series (the biggest, with a note) and 5,000 points; a donut 12 slices and Other (drawn as 8, above);
   a table 100 rows a page. A whole answer stays under 2 MB: the biggest parts say they hold too much first.
 - **Time.** Reading files is done a piece at a time with a pause between pieces, and working out a page pauses every
   12 ms, so the service never stops answering, even for a million rows. Working out a page may take 2 seconds after

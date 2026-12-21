@@ -175,6 +175,30 @@ const storeResults = (): PartResult[] => {
   ];
 };
 
+// ---------------------------------------------------------------- category counts (browser pass round 2: every bar named)
+
+/** The bar charts of the category-counts page: how many categories, and what they are called. */
+export const CATEGORY_CHARTS: readonly { id: string; title: string; names: string[] }[] = [
+  { id: 'bars-7', title: 'Seven teams', names: Array.from({ length: 7 }, (_, i) => (i === 2 ? 'Team 3 with a long name' : `Team ${i + 1}`)) },
+  { id: 'bars-12', title: 'Twelve stores', names: Array.from({ length: 12 }, (_, i) => `Store ${i + 1}`) },
+  { id: 'bars-25', title: 'Twenty-five regions', names: Array.from({ length: 25 }, (_, i) => `Region ${i + 1}`) },
+  { id: 'bars-41', title: 'Forty-one products', names: Array.from({ length: 41 }, (_, i) => `Product ${i + 1}`) },
+];
+
+const categoryDefinition = (): DataJson =>
+  ({
+    schema: 'design-chamber/data@1',
+    datasets: [{ id: 'sales', title: 'Sales', columns: [{ name: 'name', type: 'text' }, { name: 'amount', type: 'money' }], source: { kind: 'file', path: 'sources/sales.csv' } }],
+    parts: CATEGORY_CHARTS.map((c) => ({ id: c.id, kind: 'bar', title: c.title, dataset: 'sales', x: { column: 'name' }, y: [{ measure: { expr: 'sum(amount)' }, label: 'Amount' }], summary: `${c.names.length} bars.` })),
+    layout: { rows: [{ parts: [{ part: 'bars-7', span: 2 }, { part: 'bars-12', span: 2 }] }, { parts: [{ part: 'bars-25', span: 2 }, { part: 'bars-41', span: 2 }] }] },
+  }) as unknown as DataJson;
+
+const categoryResults = (): PartResult[] =>
+  CATEGORY_CHARTS.map((c, n) => {
+    const r = seeded(31 + n);
+    return ok(c.id, { kind: 'chart', chart: 'bar', x: { format: { type: 'text' }, values: c.names }, series: [{ name: 'Amount', values: c.names.map(() => Math.round(40_000 + r() * 60_000)) }], y: { label: 'Amount', format: money } });
+  });
+
 // ---------------------------------------------------------------- support desk (every state)
 
 const supportDefinition = (): DataJson =>
@@ -598,6 +622,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       if (pages.size > 0) return;
       add('store-performance', 'Store performance', { definition: storeDefinition, results: storeResults });
       add('support-desk', 'Support desk', { definition: supportDefinition, results: () => supportResults(false) });
+      add('category-counts', 'Category counts', { definition: categoryDefinition, results: categoryResults });
       add('quarterly-review', 'Quarterly review', { definition: emptyDefinition, results: () => [] });
       add('churn-analysis', 'Churn analysis', { definition: unlaidDefinition, results: () => [] });
       add('marketing-spend', 'Marketing spend', { definition: spendDefinition, results: () => [ok('total-spend', { kind: 'number', value: 48_210, format: money })] }, 1);
