@@ -6,9 +6,10 @@
 import { h } from '../../components/dom.ts';
 import { icon } from '../../components/icons.ts';
 import { openMenu, openPopover, type MenuEntry, type PopoverHandle } from '../../components/kit.ts';
-import { ALIGN_LABELS, FONT_CHOICES, FONT_LABELS, SIZE_MARKS, formatControls, formatLabel, formatOps, formatValues, hasFormatControls, selectionActions, selectionLabel, type Align, type FormatControls } from './format-model.ts';
+import { ALIGN_LABELS, FONT_CHOICES, FONT_LABELS, SIZE_MARKS, altOps, formatControls, mediaTarget, formatLabel, formatOps, formatValues, hasFormatControls, selectionActions, selectionLabel, type Align, type FormatControls } from './format-model.ts';
 import { effectiveMode } from './toolbar.ts';
-import type { BoardFont } from '../../../shared/board/schema.ts';
+import type { BoardFont, BoardItem } from '../../../shared/board/schema.ts';
+import { BOARD_TITLE_MAX } from '../../../shared/limits.ts';
 import type { ChromeActions, ChromeState, FormatChange, Swatch } from './port.ts';
 
 export type FormatRowHandle = { el: HTMLElement; update: (state: ChromeState) => void; dispose: () => void };
@@ -72,11 +73,48 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     return button;
   };
 
+  /** Alt text: what a screen reader says for the picture or video. One undo step on Save. */
+  const altButton = (item: BoardItem): HTMLButtonElement => {
+    const now = typeof item.alt === 'string' ? item.alt : '';
+    const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt', 'data-action': 'alt', 'aria-label': now === '' ? 'Alt text: none' : `Alt text: ${now}`, title: 'Alt text', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, h('span', { class: 'dc-wb-fmt-text' }, 'Alt text'));
+    button.addEventListener('click', () => {
+      if (popover) {
+        popover.close();
+        popover = null;
+        return;
+      }
+      popover = openPopover(popupHost(), button, { title: 'Alt text', onClose: () => (popover = null) });
+      const hintId = `dc-wb-alt-hint-${item.id}`;
+      const area = h('textarea', { class: 'oc-sdk oc-sdk-input dc-textarea dc-wb-alt-input', rows: 3, maxlength: String(BOARD_TITLE_MAX), 'aria-label': 'Alt text', 'aria-describedby': hintId, placeholder: 'Describe what it shows' });
+      area.value = now;
+      const save = (): void => {
+        const ops = altOps(item, area.value);
+        if (ops.length > 0) actions.applyOps(ops, 'Change alt text');
+        popover?.close();
+      };
+      area.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          save();
+        }
+      });
+      const saveButton = h('button', { type: 'button', class: 'oc-sdk oc-sdk-btn', 'data-variant': 'default', 'data-size': 'sm', 'data-emphasis': 'primary' }, 'Save');
+      saveButton.addEventListener('click', save);
+      popover.body.append(h('label', { class: 'dc-wb-alt' }, area, h('span', { id: hintId, class: 'dc-wb-alt-hint' }, 'Screen readers say this. Leave it empty if the picture is only decoration.')));
+      popover.foot.append(saveButton);
+      popover.reposition();
+      area.focus();
+      area.select();
+    });
+    return button;
+  };
+
   const render = (): void => {
     const items = state.selection.items;
     const controls = formatControls(items);
     const touch = selectionActions(items, coarse || state.layout === 'phone');
-    const show = effectiveMode(state) === 'edit' && items.length > 0 && (hasFormatControls(controls) || touch.length > 0);
+    const media = mediaTarget(items);
+    const show = effectiveMode(state) === 'edit' && items.length > 0 && (hasFormatControls(controls) || touch.length > 0 || media !== null);
     el.hidden = !show;
     if (!show) {
       popover?.close(false);
@@ -107,6 +145,14 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
         group.append(button);
       }
       nodes.push(group);
+    }
+    if (media !== null) {
+      nodes.push(altButton(media));
+      if (actions.replaceMedia !== undefined) {
+        const replace = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt', 'data-action': 'replace', 'aria-label': media.type === 'video' ? 'Replace video file' : 'Replace picture file', title: 'Replace file' }, h('span', { class: 'dc-wb-fmt-text' }, 'Replace file'));
+        replace.addEventListener('click', () => actions.replaceMedia?.(media.id));
+        nodes.push(replace);
+      }
     }
     if (touch.length > 0) {
       const group = h('span', { class: 'dc-wb-fmt-group', role: 'group', 'aria-label': 'Selection' });
@@ -158,7 +204,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
 
 /** What the row draws from: the selected items' formatting, the palettes and whether editing is on. */
 const signature = (state: ChromeState): string =>
-  JSON.stringify([effectiveMode(state), state.layout, state.selection.items.map((item) => [item.id, item.type, item.lock, item.color, item.size, item.textSize, item.font, item.align, item.type === 'connector' ? item.line : null]), paletteKey(state)]);
+  JSON.stringify([effectiveMode(state), state.layout, state.selection.items.map((item) => [item.id, item.type, item.lock, item.color, item.size, item.textSize, item.font, item.align, item.type === 'connector' ? item.line : null, item.alt, item.src]), paletteKey(state)]);
 
 /** The swatches' names and colours: a light or dark switch changes the colours, so the row draws again. */
 const paletteKey = (state: ChromeState): string => [...state.palettes.block, ...state.palettes.ink].map((swatch) => `${swatch.name}:${swatch.css}`).join(',');

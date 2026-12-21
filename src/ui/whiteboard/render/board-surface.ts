@@ -172,7 +172,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     // A preview (an item being dragged) draws its connectors the cheap way.
     ...(frameOverride !== undefined ? { live: true } : {}),
   });
-  const drawOptions = (scale: number, shadows: boolean, skipText: boolean) => ({ scale, shadows, skipText, picture: look.placeholder });
+  const drawOptions = (scale: number, shadows: boolean, skipText: boolean) => ({ scale, shadows, skipText, picture: look.placeholder, ...(options.media !== undefined ? { media: options.media } : {}) });
 
   const viewItemOf = (s: ItemScene, z: number, type: string): ViewItem => ({ id: s.id, type, frame: s.frame, aabb: s.aabb, z, locked: s.locked, parent: s.parent, hit: s.hit, ends: s.ends });
 
@@ -1141,6 +1141,17 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       reindex();
       invalidate(boxes);
       markOverlay();
+    },
+    mediaChanged: (rels) => {
+      if (page === null || rels.length === 0) return;
+      const wanted = new Set(rels);
+      const boxes: Box[] = [];
+      for (const item of raw.values()) {
+        if ((item.type !== 'image' && item.type !== 'video') || !wanted.has(String((item as BoardItem & { src?: unknown }).src))) continue;
+        pushBox(boxes, item.id);
+      }
+      invalidate(boxes);
+      if (boxes.length > 0) markOverlay();
     },
     redraw: () => {
       if (page) rebuild(page, true);

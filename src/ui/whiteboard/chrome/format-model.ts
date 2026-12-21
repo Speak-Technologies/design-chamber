@@ -7,6 +7,7 @@
 
 import { BOARD_FONTS, type BoardFont, type BoardItem, type BoardOp, type BoardProps } from '../../../shared/board/schema.ts';
 import { DEFAULT_SIZE } from '../../../shared/board/scene/look.ts';
+import { BOARD_TITLE_MAX } from '../../../shared/limits.ts';
 import type { FormatChange } from './port.ts';
 
 export type SizeOption = { value: string; label: string };
@@ -216,3 +217,19 @@ export const typeName = (type: string, many = false): string => {
   if (!names) return many ? 'items' : 'Item';
   return many ? names[1] : names[0];
 };
+
+/** The picture or video the row offers Alt text and Replace file for: one selected, unlocked. */
+export const mediaTarget = (selected: readonly BoardItem[]): BoardItem | null => {
+  if (selected.length !== 1) return null;
+  const item = selected[0];
+  return item !== undefined && item.lock !== true && (item.type === 'image' || item.type === 'video') ? item : null;
+};
+
+/** Alt text as stored: one line, trimmed, at most `BOARD_TITLE_MAX` characters; empty removes it. */
+export const altOps = (item: BoardItem, typed: string): BoardOp[] => {
+  const next = typed.replace(/\s+/g, ' ').trim().slice(0, BOARD_TITLE_MAX);
+  const now = typeof item.alt === 'string' ? item.alt : '';
+  if (next === now) return [];
+  return [{ op: 'set', id: item.id, props: { alt: next === '' ? null : next } }];
+};
+

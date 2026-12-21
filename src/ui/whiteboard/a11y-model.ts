@@ -4,6 +4,8 @@
 // agent-written text; it is cut to a length and stripped of control characters here, and the tree sets it as an
 // attribute and `textContent`, never as markup.
 
+import { mediaLabel } from '../model/board/media/insert-plan.ts';
+import { tableLabel } from '../model/board/table/table-edit.ts';
 import type { BoardItem, BoardPage, RichText } from '../../shared/board/schema.ts';
 import { stripDisplayControls } from '../../shared/display-text.ts';
 import { typeName } from './chrome/format-model.ts';
@@ -100,9 +102,11 @@ export const itemLabel = (item: BoardItem, ctx: LabelContext): string => {
     case 'mindmap':
       return `Mind map${text ? `: ${text}` : ''}${locked}`;
     case 'image':
-      return `Picture${text ? `: ${text}` : ''}${locked}`;
     case 'video':
-      return `Video${text ? `: ${text}` : ''}${locked}`;
+      // "Picture: sunset.png, alt text Sunset over the bay": the file's name, then what the alt text says.
+      return `${mediaLabel(item.type, item.src, item.alt)}${locked}`;
+    case 'table':
+      return `${tableLabel(item)}${locked}`;
     case 'group':
       return `Group${locked}`;
     default:

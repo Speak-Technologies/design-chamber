@@ -66,9 +66,29 @@ export type BoardViewCallbacks = {
   onSchemeChange?: (scheme: 'light' | 'dark') => void;
 };
 
+/** What the canvas draws for a picture or a video's poster now (the media layer's answer, never a URL from the file). */
+export type PictureDraw =
+  | { kind: 'image'; image: CanvasImageSource; width: number; height: number }
+  /** Not read yet: the tinted box with its name. */
+  | { kind: 'loading' }
+  /** The file is gone: a calm box that says which file. */
+  | { kind: 'missing' }
+  /** The file is there but can't be shown (not a picture this build reads). */
+  | { kind: 'broken' };
+
+/** Where the canvas gets pictures (W2 media layer). Asking starts the read; `mediaChanged` says when to draw again. */
+export type PictureSource = {
+  /** A picture at about `screenPx` device pixels wide: the best level ready now (a sharper one is fetched meanwhile). */
+  picture: (rel: string, screenPx: number) => PictureDraw;
+  /** A video's poster frame. */
+  poster: (rel: string) => PictureDraw;
+};
+
 export type BoardViewOptions = BoardViewCallbacks & {
   /** The scene behind the canvas (default: the shared scene, `board-scene.ts`); a test may give another. */
   scene?: ScenePort;
+  /** Pictures and posters (absent: every picture is its placeholder box). */
+  media?: PictureSource;
 };
 
 export type BoardViewStats = {
@@ -128,6 +148,8 @@ export type BoardView = {
    * own. Returns the way to stop.
    */
   onFrame: (fn: () => void) => () => void;
+  /** The media layer has a new picture or poster for these files: the tiles under the items that show them redraw. */
+  mediaChanged?: (rels: readonly string[]) => void;
   stats: () => BoardViewStats;
   dispose: () => void;
 };

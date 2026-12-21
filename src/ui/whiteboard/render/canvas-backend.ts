@@ -2,12 +2,14 @@
 // writes) with the context already set to board units. Text is `fillText` per laid-out span, in the bundled faces with
 // kerning off, so a string is only ever drawn as text and lines break where `fonts/layout.ts` broke them. Paths are
 // built once into `Path2D` and kept with their primitive. Below 30% zoom text becomes bars except titles still 12 px
-// or more on screen (AD-13). Pictures are a tinted box with their name until picture loading lands.
+// or more on screen (AD-13). Pictures come from the media layer (`DrawOptions.media`) at a level of detail for their
+// size on screen; until one is decoded it is a tinted box with its name, and a file that is gone says so.
 
 import { boardFontStack, faceInfo, type FaceId } from '../../../shared/board/fonts/faces.ts';
 import type { LaidLine } from '../../../shared/board/fonts/layout.ts';
 import { checkTick, spanDecorations, type PathCommand, type Paint, type SceneText, type Stroke } from '../../../shared/board/scene/build.ts';
 import { centerOf, type Box } from '../../model/board/geometry.ts';
+import type { PictureDraw, PictureSource } from './board-view-types.ts';
 import type { ItemScene, ScenePrim } from './scene-port.ts';
 
 /** Below this zoom, body text is drawn as bars (AD-13). */
@@ -30,6 +32,8 @@ export type DrawOptions = {
   picture: { fill: Paint; ink: Paint };
   /** The area being drawn (board units): an item drawn in parts draws only the parts that meet it. */
   area?: Box;
+  /** Decoded pictures and posters (absent: placeholders only). */
+  media?: PictureSource;
 };
 
 const paths = new WeakMap<readonly PathCommand[], Path2D>();
@@ -210,9 +214,8 @@ const drawBox = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number,
   ctx.setLineDash([]);
 };
 
-const drawPicture = (ctx: CanvasRenderingContext2D, prim: Extract<ScenePrim, { kind: 'image' | 'video-poster' }>, options: DrawOptions): void => {
-  const { fill, ink } = options.picture;
-  drawBox(ctx, prim.x, prim.y, prim.w, prim.h, prim.kind === 'image' ? prim.radius : 0, fill, ink, options.scale);
+/** `at`: where the line sits, as a share of the box's height (a video's sits low, clear of the play mark the scene draws). */
+const drawLabel = (ctx: CanvasRenderingContext2D, prim: { x: number; y: number; w: number; h: number }, label: string, ink: Paint, options: DrawOptions, at = 0.5): void => {
   const size = Math.min(16, prim.h / 3);
   if (options.skipText || size * options.scale < TEXT_MIN_PX * 2) return;
   ctx.fillStyle = ink;
@@ -224,11 +227,40 @@ const drawPicture = (ctx: CanvasRenderingContext2D, prim: Extract<ScenePrim, { k
   ctx.beginPath();
   ctx.rect(prim.x, prim.y, prim.w, prim.h);
   ctx.clip();
-  const label = prim.alt !== '' ? prim.alt : prim.kind === 'image' ? 'Picture' : 'Video';
-  ctx.fillText(fitLabel(ctx, label, prim.w - size * 1.5), prim.x + prim.w / 2, prim.y + prim.h / 2);
+  ctx.fillText(fitLabel(ctx, label, prim.w - size * 1.5), prim.x + prim.w / 2, prim.y + Math.min(prim.h * at, prim.h - size));
   ctx.restore();
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
+};
+
+/** The file's name from its `assets/...` path. */
+const fileName = (rel: string): string => rel.slice(rel.lastIndexOf('/') + 1);
+
+const drawPicture = (ctx: CanvasRenderingContext2D, prim: Extract<ScenePrim, { kind: 'image' | 'video-poster' }>, options: DrawOptions): void => {
+  const { fill, ink } = options.picture;
+  const radius = prim.kind === 'image' ? prim.radius : 0;
+  const media = options.media;
+  const shown: PictureDraw = media === undefined ? { kind: 'loading' } : prim.kind === 'image' ? media.picture(prim.rel, prim.w * options.scale) : media.poster(prim.rel);
+  if (shown.kind === 'image' && shown.width > 0 && shown.height > 0) {
+    const crop = prim.kind === 'image' && prim.crop !== null && prim.crop.w > 0 && prim.crop.h > 0 ? prim.crop : { x: 0, y: 0, w: 1, h: 1 };
+    ctx.save();
+    roundRect(ctx, prim.x, prim.y, prim.w, prim.h, radius, options.scale);
+    ctx.clip();
+    if (prim.kind === 'image' && (prim.flipX || prim.flipY)) {
+      ctx.translate(prim.x + prim.w / 2, prim.y + prim.h / 2);
+      ctx.scale(prim.flipX ? -1 : 1, prim.flipY ? -1 : 1);
+      ctx.translate(-(prim.x + prim.w / 2), -(prim.y + prim.h / 2));
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(shown.image, crop.x * shown.width, crop.y * shown.height, crop.w * shown.width, crop.h * shown.height, prim.x, prim.y, prim.w, prim.h);
+    ctx.restore();
+    return;
+  }
+  drawBox(ctx, prim.x, prim.y, prim.w, prim.h, radius, fill, ink, options.scale);
+  const kind = prim.kind === 'image' ? 'Picture' : 'Video';
+  const label = shown.kind === 'missing' ? `Missing: ${prim.rel}` : shown.kind === 'broken' ? `${kind} can’t be shown: ${fileName(prim.rel)}` : prim.alt !== '' ? prim.alt : fileName(prim.rel) || kind;
+  drawLabel(ctx, prim, label, ink, options, prim.kind === 'video-poster' ? 0.8 : 0.5);
 };
 
 export const drawPrimitive = (ctx: CanvasRenderingContext2D, prim: ScenePrim, options: DrawOptions): void => {
