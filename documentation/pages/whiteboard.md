@@ -138,7 +138,8 @@ row in full when the window has room for it, above or below the button; with les
     is kept." with **Put all back**, **Discard all** and a list (open on the page, behind Show 3 items on the rail and
     the phone) with a row per item, named with the first words typed ("Sticky note “Pair on billing”"), each with its
     own Put back and Discard. Open on the rail and the phone, the button reads Hide and the list shows about three
-    rows, then scrolls on its own; an edge with more rows past it fades. Put all back says "Put 3 items back with what you typed." and, if some can't land, why.
+    rows (two on a touch screen, where each row is 44 px tall), then scrolls on its own; an edge with more rows past
+    it fades. Put all back says "Put 3 items back with what you typed." and, if some can't land, why.
   - After any of these buttons the keyboard is back on the board, so Ctrl+Z and the arrows work at once.
   - **The notice holds your words, so it never leaves on its own.** It has no ×, it is not timed, and no other
     sentence pushes it out (only the newest two passing sentences show; these notices are counted apart). It goes when

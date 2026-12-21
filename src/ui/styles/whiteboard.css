@@ -715,6 +715,8 @@
 }
 .dc-wb-clash {
   display: flex;
+  /* A capped list scrolls; its rows never squeeze below their buttons. */
+  flex: none;
   align-items: center;
   gap: var(--dc-s2);
   min-height: 28px;
@@ -884,6 +886,13 @@
 [data-dc-pointer='coarse'] .dc-wb-notice-btn {
   min-height: var(--dc-touch);
   padding: 0 var(--dc-s3);
+}
+/* Touch rows are as tall as their 44 px buttons, and an open list shows two of them at least, then scrolls. */
+[data-dc-pointer='coarse'] .dc-wb-clash {
+  min-height: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-wb-chrome:not([data-layout='page']) .dc-wb-clashes {
+  max-height: clamp(calc(var(--dc-touch) * 2 + var(--dc-s2)), calc(var(--dc-wb-board-h, 40rem) * 0.16), 11rem);
 }
 [data-dc-pointer='coarse'] .dc-wb-swatch-btn {
   height: var(--dc-touch);

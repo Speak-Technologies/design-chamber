@@ -8,7 +8,7 @@ import { h } from '../../components/dom.ts';
 import { icon, type IconName } from '../../components/icons.ts';
 import { noticesMax, noticeView, runNoticeAction, visibleNotices, type BandNotice, type NoticeAction, type NoticeView } from './notice-model.ts';
 import type { ChromeActions, ChromeNotice, ChromeState } from './port.ts';
-import { watchScrollEdges } from './scroll-edges.ts';
+import { markScrollEdges, watchScrollEdges } from './scroll-edges.ts';
 
 export type NoticesBandHandle = {
   el: HTMLElement;
@@ -31,6 +31,8 @@ export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState): 
   const el = h('div', { class: 'dc-wb-notices', 'aria-live': 'polite', 'aria-relevant': 'additions text' });
   const nodes = new Map<string, { node: HTMLElement; key: string }>();
   const openLists = new Set<string>();
+  // An open list's fade follows its size too (the rail resized while it is open), not only its scroll.
+  const listSizes = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => entries.forEach((entry) => markScrollEdges(entry.target as HTMLElement, 'y'))) : null;
   let layout = initial.layout;
 
   const run = (action: NoticeAction, notice: NoticeView, itemId: string | null = null): void => runNoticeAction(actions, action.id, notice.id, itemId);
@@ -62,6 +64,7 @@ export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState): 
       }
       // The list scrolls on its own past a few rows (the rail and phone): the edge with more rows past it fades.
       const markList = watchScrollEdges(list, 'y');
+      listSizes?.observe(list);
       const toggle = h('button', { type: 'button', class: 'oc-sdk dc-wb-notice-btn dc-wb-clash-toggle', 'aria-controls': listId });
       /** Open, the button says just Hide, so it fits on the row with the notice's other buttons; its name says what. */
       const paintToggle = (shown: boolean): void => {
@@ -92,6 +95,12 @@ export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState): 
     return node;
   };
 
+  /** A notice leaving the band: its list is no longer watched. */
+  const forget = (node: HTMLElement): void => {
+    const list = node.querySelector<HTMLElement>('.dc-wb-clashes');
+    if (list !== null) listSizes?.unobserve(list);
+  };
+
   const update = (state: ChromeState): void => {
     layout = state.layout;
     const { shown, waiting } = visibleNotices(withSaveNotice(state), noticesMax(layout));
@@ -109,12 +118,14 @@ export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState): 
       const node = build(notice, view);
       // A notice that changed in place does not slide in again; only a new one does.
       if (known) node.dataset.seen = 'true';
+      if (known) forget(known.node);
       known?.node.remove();
       nodes.set(view.id, { node, key });
       ordered.push(node);
     }
     for (const [id, entry] of [...nodes]) {
       if (keep.has(id)) continue;
+      forget(entry.node);
       entry.node.remove();
       nodes.delete(id);
       openLists.delete(id);
@@ -133,5 +144,12 @@ export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState): 
   };
   update(initial);
 
-  return { el, update, dispose: () => nodes.clear() };
+  return {
+    el,
+    update,
+    dispose: () => {
+      listSizes?.disconnect();
+      nodes.clear();
+    },
+  };
 };

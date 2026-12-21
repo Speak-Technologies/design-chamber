@@ -827,6 +827,17 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         check(opened.rows === 6 && opened.band <= opened.board * share, `${tag}: the open list keeps the band near a third of the board (${opened.band} of ${opened.board} px, ${opened.rows} rows)`);
         check(opened.scrolls && opened.moreEnd === 'true' && opened.moreStart !== 'true', `${tag}: the open list scrolls on its own and fades at its foot (${JSON.stringify(opened)})`);
         await p.shot(`${tag}-02-open`);
+        // A size change alone (the rail resized while open, no scroll) updates the fade too: grown to hold every row, none
+        // is left; back to its cap, the foot fades again.
+        const fades = () => p.guest('const l = doc.querySelector(".dc-wb-clashes:not([hidden])"); return [l.dataset.moreStart, l.dataset.moreEnd].join()');
+        await p.guest('doc.querySelector(".dc-wb-clashes:not([hidden])").style.maxHeight = "none"; return true');
+        await checkSoon(async () => (await fades()) === 'false,false', `${tag}: a list grown to hold every row has no fade`);
+        await p.guest('doc.querySelector(".dc-wb-clashes:not([hidden])").style.maxHeight = ""; return true');
+        await checkSoon(async () => (await fades()) === 'false,true', `${tag}: back to its cap, its foot fades again`);
+        // Rows never squeeze: each is as tall as its buttons (44 px on touch), and no button reaches into the next row.
+        const rows = await p.guest('return [...doc.querySelectorAll(".dc-wb-clashes:not([hidden]) .dc-wb-clash")].map((r) => { const rr = r.getBoundingClientRect(); return { h: Math.round(rr.height), out: [...r.querySelectorAll("button")].some((b) => { const br = b.getBoundingClientRect(); return br.top < rr.top - 0.5 || br.bottom > rr.bottom + 0.5; }), btn: Math.round(r.querySelector("button").getBoundingClientRect().height) }; })');
+        const touch = name.startsWith('phone');
+        check(rows.every((r) => !r.out && r.h >= r.btn && (!touch || r.h >= 44)), `${tag}: each row holds its buttons whole${touch ? ', 44 px on touch' : ''} (${JSON.stringify(rows.slice(0, 2))})`);
         await p.guest('const list = doc.querySelector(".dc-wb-clashes:not([hidden])"); list.scrollTop = list.scrollHeight; return true');
         await sleep(200);
         const ended = await openBand();
