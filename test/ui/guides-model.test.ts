@@ -47,6 +47,13 @@ describe('typed numbers', () => {
       assert.match(result.note, /Columns go from 1 to 24\. Type a number\./);
     }
   });
+  test('a number too large to hold is refused, never clamped (1e999 is infinity)', () => {
+    for (const typed of ['1e999', '-1e999', '9e9999']) {
+      const result = readField('gutter', typed);
+      assert.equal(result.ok, false, typed);
+      assert.match(result.note, /Gutter goes from 0 to 1,000\. Type a number\./);
+    }
+  });
   test('negative and huge numbers are clamped, with a sentence', () => {
     const low = readField('gutter', '-5');
     assert.deepEqual(low, { ok: true, value: 0, note: 'Gutter goes from 0 to 1,000. Using 0.' });
