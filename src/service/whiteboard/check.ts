@@ -212,17 +212,34 @@ const headOf = async (dir: string, rel: string, length: number): Promise<{ size:
   }
 };
 
-/** A name in the same folder that matches `rel` only in letter case, scanning a bounded number of entries. */
-const caseMatchOf = async (dir: string, rel: string): Promise<boolean> => {
-  const parts = rel.split('/');
-  const name = parts.pop() ?? '';
-  try {
-    const folder = await readdir(path.join(dir, ...parts));
-    const wanted = name.toLowerCase();
-    return folder.slice(0, CASE_SCAN_ENTRIES_MAX).some((entry) => entry !== name && entry.toLowerCase() === wanted);
-  } catch {
-    return false;
-  }
+/**
+ * The letter case of a name the board uses, judged from its folder's listing (the first `CASE_SCAN_ENTRIES_MAX`
+ * entries): `case` when the folder holds it only in another letter case. On a disk that ignores case (Windows, macOS)
+ * that name still opens, so this is asked of every name, not only of one that would not open: the board would break
+ * on a disk that does not ignore case, or in an export.
+ */
+export const caseVerdictOf = (listing: readonly string[] | null, name: string): 'exact' | 'case' | 'unknown' => {
+  if (listing === null) return 'unknown';
+  const shown = listing.slice(0, CASE_SCAN_ENTRIES_MAX);
+  if (shown.includes(name)) return 'exact';
+  const wanted = name.toLowerCase();
+  return shown.some((entry) => entry.toLowerCase() === wanted) ? 'case' : 'unknown';
+};
+
+/** A folder's entry names, read once per check (null when it can't be read). */
+const createListings = (dir: string): ((rel: string) => Promise<{ listing: readonly string[] | null; name: string }>) => {
+  const folders = new Map<string, Promise<readonly string[] | null>>();
+  return async (rel) => {
+    const parts = rel.split('/');
+    const name = parts.pop() ?? '';
+    const key = parts.join('/');
+    let listing = folders.get(key);
+    if (listing === undefined) {
+      listing = readdir(path.join(dir, ...parts)).catch(() => null);
+      folders.set(key, listing);
+    }
+    return { listing: await listing, name };
+  };
 };
 
 const MB = 1024 * 1024;
@@ -237,6 +254,11 @@ const mediaFindings = async (dir: string, model: BoardModel, lineOf: (id: string
     if (n < CHECK_FINDINGS_PER_CODE) out.push(finding);
   };
   const seen = new Map<string, { size: number }>();
+  const listingOf = createListings(dir);
+  const caseOf = async (rel: string): Promise<'exact' | 'case' | 'unknown'> => {
+    const { listing, name } = await listingOf(rel);
+    return caseVerdictOf(listing, name);
+  };
   let total = 0;
   for (const page of model.pages) {
     for (const item of page.page.items) {
@@ -270,8 +292,11 @@ const mediaFindings = async (dir: string, model: BoardModel, lineOf: (id: string
       if (seen.has(src) || seen.size >= BOARD_MEDIA_FILES_MAX + 1) continue;
       const type = mediaTypeOf(src);
       const read = await headOf(dir, src, type?.kind === 'svg' ? 4_096 : 64);
-      if (read === null) {
-        push(where((await caseMatchOf(dir, src)) ? 'board-media-case' : 'board-media-missing'));
+      const lettersWrong = (await caseOf(src)) === 'case';
+      if (read === null || lettersWrong) {
+        // Missing, or there only in another letter case. A disk that ignores case (Windows, macOS) still opens that
+        // one, so it counts for nothing on every disk alike, as where it can't be opened: the findings never depend on the OS.
+        push(where(lettersWrong ? 'board-media-case' : 'board-media-missing'));
         seen.set(src, { size: 0 });
         continue;
       }

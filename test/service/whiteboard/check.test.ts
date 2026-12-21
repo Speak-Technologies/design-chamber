@@ -21,7 +21,7 @@ import { BOARD_CHECK_PNGS_MAX, CHECK_ARTBOARDS_MAX, LOOK_SCALE_MIN, LOOK_SIDE_MA
 import type { LookPart } from '../../../src/shared/artifact-types.ts';
 import { CheckUsageError, runTypeCheck, type RunTypeCheckInput } from '../../../src/service/check/engine.ts';
 import { formatBoardCheckText } from '../../../src/service/check/report-text.ts';
-import { BOARD_SCREENS_REFUSAL, checkPart, createWhiteboardCheck } from '../../../src/service/whiteboard/check.ts';
+import { BOARD_SCREENS_REFUSAL, caseVerdictOf, checkPart, createWhiteboardCheck } from '../../../src/service/whiteboard/check.ts';
 import { chromeOrSkip } from '../../helpers/chrome-or-skip.ts';
 import { probeSource } from '../../helpers/probe-source.ts';
 import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
@@ -132,6 +132,15 @@ describe('the static pass', () => {
     for (const finding of findings) perCode.set(finding.code, (perCode.get(finding.code) ?? 0) + 1);
     for (const [code, count] of perCode) assert.ok(count <= 6, `${code}: ${count}`);
     assert.ok(findings.length <= 200);
+  });
+
+  test('letter case is judged from the folder listing, so a disk that ignores case (Windows, macOS) still reports it', () => {
+    // On such a disk assets/photo.png opens Photo.png: the listing is what tells them apart.
+    assert.equal(caseVerdictOf(['Photo.png', 'ok.png'], 'photo.png'), 'case');
+    assert.equal(caseVerdictOf(['photo.png', 'Photo.png'], 'photo.png'), 'exact', 'the exact name wins when both are there');
+    assert.equal(caseVerdictOf(['ok.png'], 'photo.png'), 'unknown');
+    assert.equal(caseVerdictOf(null, 'photo.png'), 'unknown', 'a folder that cannot be read says nothing');
+    assert.equal(caseVerdictOf([...Array.from({ length: 2_000 }, (_, i) => `f${i}.png`), 'Photo.png'], 'photo.png'), 'unknown', 'past the scan bound: no claim');
   });
 
   test('media: missing, another letter case, the wrong content, over the cap', async (t) => {
