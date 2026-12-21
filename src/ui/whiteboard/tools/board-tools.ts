@@ -42,8 +42,8 @@ import type { AfterMake, ToolHost } from './tool-host.ts';
 
 export type BoardToolsDeps = {
   view: BoardView;
-  /** One transaction (one undo step) and its words ("Add sticky note"). */
-  commit: (ops: BoardOp[], label: string) => void;
+  /** One transaction (one undo step) and its words ("Add sticky note"). False when the board refused it (full). */
+  commit: (ops: BoardOp[], label: string) => boolean | void;
   /** The tool changed (a letter, or back to Select once an item is made): the toolbar shows it. */
   onToolChange?: (tool: ToolId, option: ShapeChoice | ConnectorChoice) => void;
   /** A tool these tools leave to the editor around them (Comment). */
@@ -250,7 +250,8 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     taken,
     grid: () => (deps.gridOn === undefined || deps.gridOn() ? GRID_STEP : null),
     commit: (ops, label) => {
-      if (ops.length > 0) deps.commit(ops, label);
+      if (ops.length === 0) return true;
+      return deps.commit(ops, label) !== false;
     },
     made,
     editor,

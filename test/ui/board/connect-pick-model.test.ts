@@ -166,6 +166,32 @@ describe('the keyboard order', () => {
     const hostile = page('pg_1', [sticky('__proto__', 0, 0), sticky('constructor', 300, 0), { id: 'x'.repeat(5000), type: 'sticky', x: 0, y: 300 }]);
     assert.equal(pickOrder(hostile, 'nope').length, 3);
   });
+
+  test('the one-pass set leaves out only the targets joined from this item, the same as the per-item scan', () => {
+    const q = page('pg_1', [
+      sticky('a', 0, 0),
+      sticky('b', 300, 0),
+      sticky('c', 600, 0),
+      sticky('d', 900, 0),
+      line('l1', 'a', 'b'),
+      line('l2', 'b', 'c'),
+      line('l3', 'a', 'd'),
+      line('l4', 'a', 'd'),
+      { id: 'lfree', type: 'connector', from: { item: 'a' }, to: { x: 500, y: 500 } },
+      line('lother', 'd', 'a'),
+    ]);
+    const order = pickOrder(q, 'a');
+    assert.deepEqual(order, ['c']);
+    assert.ok(!order.includes('b') && !order.includes('d'));
+    assert.ok(order.includes('c'), 'b to c is not a connector from a');
+    assert.deepEqual(pickOrder(q, 'b'), ['a', 'd']);
+    for (const from of ['a', 'b', 'c', 'd']) {
+      for (const to of ['a', 'b', 'c', 'd']) {
+        if (from === to) continue;
+        assert.equal(alreadyConnected(q, from, to), q.items.some((item) => item.type === 'connector' && JSON.stringify(item.from) === JSON.stringify({ item: from }) && JSON.stringify(item.to) === JSON.stringify({ item: to })), `${from} to ${to}`);
+      }
+    }
+  });
 });
 
 describe('Tab and the arrow keys', () => {

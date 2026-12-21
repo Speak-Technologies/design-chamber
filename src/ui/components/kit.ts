@@ -492,16 +492,29 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
     foot,
   );
 
+  // Once it has opened above its anchor the box keeps its top edge there when its content shrinks (the link list filtered
+  // as the user types), while content that grows may still push the top edge up: the top only ever moves up, never
+  // down. Only the first placement hangs from its bottom edge (so a line that appears later, an error, grows upwards).
+  let aboveTop: number | null = null;
+
   const place = (): void => {
     // A detached anchor has no place (its box reads 0, 0): the popover stays where it is until it is given a new one.
     if (!anchor.isConnected) return;
     const rect = anchor.getBoundingClientRect();
     const width = Math.min(POPOVER_WIDTH, window.innerWidth - 2 * POPOVER_MARGIN);
     const left = Math.min(Math.max(POPOVER_MARGIN, rect.right - width), window.innerWidth - POPOVER_MARGIN - width);
-    const top = Math.round(rect.bottom + 4);
-    const below = window.innerHeight - top - POPOVER_MARGIN;
     el.style.width = `${width}px`;
     el.style.left = `${Math.round(left)}px`;
+    if (aboveTop !== null) {
+      el.style.maxHeight = `${Math.max(160, Math.min(window.innerHeight * 0.6, rect.top - 4 - POPOVER_MARGIN))}px`;
+      const needed = Math.round(rect.top - 4 - el.offsetHeight);
+      aboveTop = Math.min(aboveTop, Math.max(POPOVER_MARGIN, needed));
+      el.style.top = `${aboveTop}px`;
+      el.style.bottom = '';
+      return;
+    }
+    const top = Math.round(rect.bottom + 4);
+    const below = window.innerHeight - top - POPOVER_MARGIN;
     el.style.top = `${top}px`;
     el.style.bottom = '';
     // Measured at the height it wants (not already cut to the room below), so a box that does not fit there is seen to.
@@ -509,13 +522,19 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
     const wanted = el.offsetHeight;
     el.style.maxHeight = `${Math.max(160, Math.min(window.innerHeight * 0.6, below))}px`;
     // An anchor near the bottom of the window (the "+ Screen" board): open upwards when that is where the room is,
-    // hung from its bottom edge so a line that appears later (an error) grows upwards, not over the anchor.
+    // hung from its bottom edge on this first placement so a line that appears later (an error) grows upwards, not over the anchor.
     const above = rect.top - 4 - POPOVER_MARGIN;
     if (wanted > below && above > below) {
       el.style.maxHeight = `${Math.max(160, Math.min(window.innerHeight * 0.6, above))}px`;
       el.style.top = 'auto';
       el.style.bottom = `${Math.round(window.innerHeight - rect.top + 4)}px`;
+      aboveTop = Math.max(POPOVER_MARGIN, Math.round(rect.top - 4 - el.offsetHeight));
     }
+  };
+
+  const onResize = (): void => {
+    aboveTop = null;
+    place();
   };
 
   let closed = false;
@@ -524,7 +543,7 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
     closed = true;
     document.removeEventListener('pointerdown', onOutside, true);
     document.removeEventListener('keydown', onKey, true);
-    window.removeEventListener('resize', place);
+    window.removeEventListener('resize', onResize);
     el.remove();
     anchor.setAttribute('aria-expanded', 'false');
     if (openPopoverClose === closeSelf) openPopoverClose = null;
@@ -566,7 +585,7 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
   place();
   document.addEventListener('pointerdown', onOutside, true);
   document.addEventListener('keydown', onKey, true);
-  window.addEventListener('resize', place);
+  window.addEventListener('resize', onResize);
   anchor.setAttribute('aria-haspopup', 'dialog');
   anchor.setAttribute('aria-expanded', 'true');
   openPopoverClose = closeSelf;
@@ -575,6 +594,7 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
     anchor = next;
     anchor.setAttribute('aria-haspopup', 'dialog');
     anchor.setAttribute('aria-expanded', 'true');
+    aboveTop = null;
     place();
   };
   return { el, body, foot, close, reposition: place, reanchor };

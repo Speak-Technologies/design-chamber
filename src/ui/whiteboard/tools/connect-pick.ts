@@ -11,7 +11,7 @@
 
 import { h } from '../../components/dom.ts';
 import { itemLabel, labelContext } from '../a11y-model.ts';
-import type { BoardItem } from '../../../shared/board/schema.ts';
+import type { BoardItem, BoardPage } from '../../../shared/board/schema.ts';
 import { frameCorners, type Frame, type Point } from '../../model/board/geometry.ts';
 import { DRAG_START_PX } from '../../model/board/tools/create.ts';
 import type { ConnectorStyle } from '../../model/board/tools/style.ts';
@@ -75,7 +75,8 @@ export const createConnectPick = (deps: ConnectPickDeps): ConnectPick => {
   /** The item outlined now: under the pointer, or where the keys put it. */
   let shown: string | null = null;
   let press: { screen: Point } | null = null;
-  let order: string[] = [];
+  /** The pick order for the page and start item it was built for: the same list until either changes. */
+  let cachedOrder: { page: BoardPage | null; source: string; ids: string[] } | null = null;
   let banner: HTMLElement | null = null;
   let now: HTMLElement | null = null;
 
@@ -150,7 +151,7 @@ export const createConnectPick = (deps: ConnectPickDeps): ConnectPick => {
     sourcePage = null;
     shown = null;
     press = null;
-    order = [];
+    cachedOrder = null;
     banner?.remove();
     banner = null;
     now = null;
@@ -177,7 +178,7 @@ export const createConnectPick = (deps: ConnectPickDeps): ConnectPick => {
     const names = { from: nameOf(from), to: nameOf(toId) };
     const made = connectPickOps(page, { id: from, frame: fromFrame }, { id: toId, frame: toFrame }, deps.style(), host.taken);
     stop('quiet');
-    host.commit(made.ops, 'Add connector');
+    if (!host.commit(made.ops, 'Add connector')) return;
     host.announce?.(madeSentence(names.from, names.to));
     host.made(made.id, 'select');
   };
@@ -231,8 +232,12 @@ export const createConnectPick = (deps: ConnectPickDeps): ConnectPick => {
       if (next || previous) {
         // The board's own Tab (walking the selection) must not run as well.
         e.stopImmediatePropagation();
-        order = pickOrder(v.page() ?? { items: [] }, source ?? '', boxesOf());
-        const id = stepPick(order, shown, next ? 1 : -1);
+        const page = v.page();
+        const from = source ?? '';
+        if (cachedOrder === null || cachedOrder.page !== page || cachedOrder.source !== from) {
+          cachedOrder = { page, source: from, ids: pickOrder(page ?? { items: [] }, from, boxesOf()) };
+        }
+        const id = stepPick(cachedOrder.ids, shown, next ? 1 : -1);
         if (id === null) {
           host.announce?.(PICK_NONE_YET);
           return true;
@@ -306,6 +311,7 @@ export const createConnectPick = (deps: ConnectPickDeps): ConnectPick => {
       source = fromId;
       sourcePage = view.page()?.id ?? null;
       shown = null;
+      cachedOrder = null;
       banner = mountBanner();
       view.requestOverlay();
       host.announce?.(`${deps.coarse ? PICK_SENTENCE_TOUCH : `${PICK_SENTENCE} ${PICK_KEYS_SENTENCE}`}`);

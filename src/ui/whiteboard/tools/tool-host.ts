@@ -25,7 +25,7 @@ export type ToolHost = {
   taken: (id: string) => boolean;
   /** The grid's step in board units when snapping to it, else null. */
   grid: () => number | null;
-  commit: (ops: BoardOp[], label: string) => void;
+  commit: (ops: BoardOp[], label: string) => boolean;
   /** Select the new item once the board shows it, and open its editor when asked. */
   made: (id: string, then: AfterMake) => void;
   editor: TextEditor;

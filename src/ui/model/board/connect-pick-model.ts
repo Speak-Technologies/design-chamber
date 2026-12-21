@@ -49,8 +49,19 @@ const endItem = (end: BoardConnectorEnd | undefined): string | null => {
   return typeof id === 'string' ? id : null;
 };
 
+/** The item ids a connector already runs to from `from`, in one pass over the page. */
+const connectedFrom = (page: Pick<BoardPage, 'items'>, from: string): Set<string> => {
+  const to = new Set<string>();
+  for (const item of page.items) {
+    if (item.type !== 'connector' || endItem(item.from as BoardConnectorEnd) !== from) continue;
+    const target = endItem(item.to as BoardConnectorEnd);
+    if (target !== null) to.add(target);
+  }
+  return to;
+};
+
 /** Whether a connector already runs from `from` to `to`. */
-export const alreadyConnected = (page: Pick<BoardPage, 'items'>, from: string, to: string): boolean => page.items.some((item) => item.type === 'connector' && endItem(item.from as BoardConnectorEnd) === from && endItem(item.to as BoardConnectorEnd) === to);
+export const alreadyConnected = (page: Pick<BoardPage, 'items'>, from: string, to: string): boolean => connectedFrom(page, from).has(to);
 
 export type PickCheck = { ok: true } | { ok: false; sentence: string };
 
@@ -77,7 +88,8 @@ type Rect = { x: number; y: number; w: number; h: number };
  */
 export const pickOrder = (page: Pick<BoardPage, 'items'>, fromId: string, boxes?: ReadonlyMap<string, Rect>): string[] => {
   const list = orderedItems(page, boxes === undefined ? {} : { boxes });
-  return list.filter((entry) => entry.item.id !== fromId && connectable(entry.item.type) && !alreadyConnected(page, fromId, entry.item.id)).map((entry) => entry.item.id);
+  const joined = connectedFrom(page, fromId);
+  return list.filter((entry) => entry.item.id !== fromId && connectable(entry.item.type) && !joined.has(entry.item.id)).map((entry) => entry.item.id);
 };
 
 /** The id after (or before) `current` in `order`, going round at either end; the first (or last) one when nothing is highlighted yet. */

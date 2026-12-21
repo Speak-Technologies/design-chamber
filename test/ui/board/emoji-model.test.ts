@@ -367,6 +367,8 @@ describe('placing an emoji', () => {
 
   test('only a bundled emoji is placed: text, markup, a name and a long string are refused', () => {
     for (const bad of ['', 'hello', '<img src=x onerror=alert(1)>', '"><svg>', 'x'.repeat(40), '\u{1F600}\u{1F600}', '\u{1F600}<b>']) assert.equal(newEmojiOps(empty, bad, { x: 0, y: 0 }, [], taken), null, JSON.stringify(bad));
+    // Over the 16-unit scene cap: a face plus 20 skin-tone modifiers (42 units) is refused whatever lookupEmoji returns.
+    assert.equal(newEmojiOps(empty, '\u{1F600}' + '\u{1F3FB}'.repeat(20), { x: 0, y: 0 }, [], taken), null);
   });
 
   test('an id is never one the board has', () => {

@@ -91,8 +91,6 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await p.waitFor('return !!doc.querySelector(".dc-wb-emoji-pop") && doc.querySelectorAll(".dc-wb-emoji-cell").length > 0', 'the emoji picker with its grid');
     await sleep(150);
   };
-  const resetStorage = (p) => p.host(`(() => { for (const k of ['wb-emoji:recent', 'wb-emoji:tone']) { __host.storageSet?.(k, undefined); } return true; })()`);
-
   for (const theme of ['dark', 'light']) {
     // ------------------------------------------------------------ emoji
     if (part('emoji')) {
@@ -186,8 +184,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(recent.on === 'Recently used' && recent.first === 'grinning face with big eyes', `${tag}: it opens on Recently used with the last pick first (${JSON.stringify(recent)})`);
       await p.shot(`${tag}-03-recent`);
 
-      // The Recent tab with nothing in it says what goes there.
-      await p.host(`__host.storageSet?.('wb-emoji:recent', []); true`);
+      // Escape closes the picker and gives the focus back to Insert.
       await p.key('Escape');
       await sleep(150);
       check(await p.guest(`return doc.activeElement === doc.querySelector('.dc-wb-tool[data-tool="insert"]')`), `${tag}: Escape closes the picker and gives the focus back to Insert`);
@@ -301,6 +298,19 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       const raw = JSON.stringify(await fileBoard(p));
       check(!/wb-emoji|dc-wb-emoji/.test(raw), `${tag}: nothing of the picker is in the board file`);
       await p.close();
+
+      // Recently used with nothing in it: seeded through the host storage at page open, the tab says what goes there.
+      const emptyTag = `page-1400-${theme}-wb-emoji-recent-empty`;
+      console.log(emptyTag);
+      const pe = await open('page', 1400, 900, theme, emptyTag, { storage: { 'library-view:page': 'tiles', 'wb-emoji:recent': [] } });
+      await openBoard(pe);
+      await openPicker(pe);
+      await pe.click('.dc-wb-emoji-tab[data-tab="recent"]');
+      await sleep(200);
+      const recentEmpty = await pe.guest('const e = doc.querySelector(".dc-wb-emoji-empty"); return { shown: !!e && !e.hidden, text: e?.textContent ?? null, grid: doc.querySelector(".dc-wb-emoji-scroll").hidden, active: doc.querySelector(".dc-wb-emoji-tab[aria-selected=\\"true\\"]")?.getAttribute("aria-label") ?? null }');
+      check(recentEmpty.shown && recentEmpty.text === 'Emoji you place show up here.' && recentEmpty.grid && recentEmpty.active === 'Recently used', `${emptyTag}: Recently used with nothing in it says what goes there ("${recentEmpty.text}")`);
+      await pe.shot(`${emptyTag}-01-empty`);
+      await pe.close();
     }
 
     // ------------------------------------------------------------ connect
@@ -523,6 +533,25 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await p.close();
       }
     }
+
+    // A landscape phone (844 x 390): the window is short, so the grid shrinks to keep at least two rows in view.
+    for (const theme of ['dark', 'light']) {
+      const tag = `landscape-844-${theme}-wb-emoji`;
+      console.log(tag);
+      const p = await open('panel', 844, 390, theme, tag, { device: { ...PHONE.device, insets: { top: 0, right: 34, bottom: 0, left: 34 } } });
+      await openBoard(p);
+      await center(p, 560, 300, 0.6);
+      await openPicker(p);
+      const box = await p.guest(`
+        const pop = doc.querySelector('.dc-wb-emoji-pop'); const r = pop.getBoundingClientRect();
+        const s = doc.querySelector('.dc-wb-emoji-scroll'); const sr = s.getBoundingClientRect();
+        const visibleGrid = Math.max(0, Math.round(Math.min(sr.bottom, r.bottom) - Math.max(sr.top, r.top)));
+        return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: win.innerWidth, h: win.innerHeight, scrollH: s.clientHeight, gridTop: Math.round(sr.top), popBottom: Math.round(r.bottom), visibleGrid, cellH: doc.querySelector('.dc-wb-emoji-cell').getBoundingClientRect().height, cells: doc.querySelectorAll('.dc-wb-emoji-cell').length };`);
+      check(box.l >= 0 && box.r <= box.w && box.t >= 0 && box.b <= box.h, `${tag}: the picker is inside the window (${round(box.l)} to ${round(box.r)} of ${box.w}, ${round(box.t)} to ${round(box.b)} of ${box.h})`);
+      check(box.scrollH >= 80 && box.visibleGrid >= 30 && box.cells > 0, `${tag}: at least two rows of the emoji grid fit and show in the short window (grid ${box.scrollH} px, ${box.visibleGrid} px in view, grid top ${box.gridTop} pop bottom ${box.popBottom})`);
+      await p.shot(`${tag}-01-picker`);
+      await p.close();
+    }
   }
 
   // ------------------------------------------------------------ perf
@@ -560,5 +589,47 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     check(r.most <= 200, `${tag}: never more than 200 cells built (${r.most})`);
     await p.shot(`${tag}-01`);
     await p.close();
+
+    // Connect to… on the 3,000 item reference board: Tab in pick mode stays under budget at CPU x4, and a full board
+    // refuses a pick with the board's limit, announcing no connector and selecting nothing.
+    const rtag = 'page-1400-dark-wb-connect-perf';
+    console.log(rtag);
+    const rp = await open('page', 1400, 900, 'dark', rtag);
+    await openBoard(rp, 'reference-board');
+    const first = await rp.guest(`const pg = ${ED}.view.page(); const it = pg.items.find((i) => i.type === 'sticky'); return { id: it.id, items: pg.items.length }`);
+    console.log(`  the reference board holds ${first.items} items`);
+    check(first.items === 3000, `${rtag}: the reference board is at the 3,000 item cap (${first.items})`);
+    await rp.guest(`${ED}.view.setSelection([${JSON.stringify(first.id)}]); return true`);
+    await sleep(300);
+    await rp.click('.dc-wb-format .dc-wb-fmt[data-key="connect"]');
+    await rp.waitFor('return !!doc.querySelector(".dc-wb-connect")', 'the Connect to banner');
+    await rp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    const tabTimes = await rp.guest(`
+      const el = ${ED}.view.element; el.focus();
+      const out = [];
+      const one = () => new Promise((r) => { const t0 = performance.now(); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })); requestAnimationFrame(() => requestAnimationFrame(() => r(performance.now() - t0))); });
+      return (async () => { for (let i = 0; i < 20; i += 1) out.push(await one()); return out; })();`);
+    await rp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    const q95 = (list) => {
+      if (list.length === 0) return 0;
+      const sorted = [...list].sort((a, b) => a - b);
+      return sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)];
+    };
+    const tabP95 = q95(tabTimes);
+    console.log(`  Tab in pick mode at CPU x4 on 3,000 items: p95 ${round(tabP95)} ms`);
+    check(tabP95 <= 50, `${rtag}: Tab in pick mode settles under 50 ms to the next frame at CPU x4 (p95 ${round(tabP95)} ms)`);
+    // Enter picks the outlined target on the full board: refused, nothing added, no "Connected" announcement.
+    const before = await rp.guest(`const pg = ${ED}.view.page(); return { items: pg.items.length, connectors: pg.items.filter((i) => i.type === 'connector').length, selection: [...${ED}.view.selection()], now: doc.querySelector('.dc-wb-connect-now')?.textContent ?? '' }`);
+    check(before.now !== '', `${rtag}: Tab outlined a target to pick (${before.now})`);
+    await rp.key('Enter', { focus: '.dc-wb-surface' });
+    await sleep(400);
+    const after = await rp.guest(`const pg = ${ED}.view.page(); return { items: pg.items.length, connectors: pg.items.filter((i) => i.type === 'connector').length, selection: [...${ED}.view.selection()], banner: !!doc.querySelector('.dc-wb-connect'), tool: ${ED}.view.tool(), notices: [...doc.querySelectorAll('.dc-wb-notice')].map((n) => n.textContent).join(' | '), live: doc.querySelector('.dc-sr-only[aria-live]')?.textContent ?? '' }`);
+    check(after.items === before.items && after.connectors === before.connectors, `${rtag}: the full board adds no connector (${before.connectors} to ${after.connectors})`);
+    check(JSON.stringify(after.selection) === JSON.stringify(before.selection), `${rtag}: the selection stays on the item the connector started from`);
+    check(!after.banner && after.tool === 'select', `${rtag}: the pick mode ends`);
+    check(/This board has 3,000 items and topics, the most a board can hold/.test(after.notices), `${rtag}: the refusal names the limit ("${after.notices}")`);
+    check(!/Connected/.test(after.live), `${rtag}: it announces no connector that was not made ("${after.live}")`);
+    await rp.shot(`${rtag}-01-full`);
+    await rp.close();
   }
 };
