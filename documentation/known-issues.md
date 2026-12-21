@@ -569,3 +569,38 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Ask the owner whether the Draw options row should have a "Pen only" switch. If yes: add a `penOnly` flag to `DrawState`, a toggle button in `chrome/tool-options.ts`, and pass it to the input layer so a touch becomes a pan whenever it is on and a pen has been seen this session. Test in `test/ui/model/board/draw-model.test.ts` and extend the `draw` part of `test/ui/visual/scenarios/whiteboard-draw.mjs`.
 
+### KI-128: Undo of Arrange snaps back instead of sliding
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/arrange.ts` · owner: ui-ux-developer
+**What:** Align, Distribute and Tidy up slide the items to their new spots, but Undo (and Redo) put them back at once with no slide.
+**Who:** anyone arranging a selection · **Seen:** the items jump on Undo
+**Happens:** every Undo or Redo of an Arrange step · **Effect:** looks abrupt next to the slide on the way in; nothing is lost
+**Why not fixed now:** the slide is driven by the arrange action, and Undo comes from the board's history with no hook for it; polish
+**Fix prompt:**
+> In `src/ui/whiteboard/editor/board-editor.ts`, when an Undo or Redo changes only the positions of items that are in view, hand the old and new frames to the same slide the arrange part uses (skip it under reduced motion and over 200 items). Extend the `arrange` part of `test/ui/visual/scenarios/whiteboard-organise.mjs` with a frame at 100 ms after Undo.
+
+### KI-129: Tidy up chooses its column count by a simple rule and can lay a mixed selection out in a way the user did not expect
+🟣 Minor · found 2026-12-21 · `src/ui/model/board/tidy.ts` · owner: ui-ux-developer
+**What:** Tidy up picks the number of columns from the selection's overall shape. A selection of very different sizes (a wide banner among notes) can end up in a grid that is correct but not what the user pictured. Undo restores it.
+**Who:** anyone tidying a mixed selection · **Seen:** one wide item making a column wider than the rest
+**Happens:** selections with one or two items much larger than the others · **Effect:** an extra Undo and a manual drag
+**Why not fixed now:** the rule is the specified one; a better heuristic needs a product look at real boards
+**Fix prompt:**
+> Collect five real mixed selections from the owner's boards, add them as cases in `test/ui/board/align-tidy.test.ts`, and try grouping by size class before choosing columns in `src/ui/model/board/tidy.ts`. Keep the existing cases green.
+
+### KI-130: The minimap draws the items layer again when the contents change while the view is panned away from every item
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/minimap.ts` (`drawBase`) · owner: ui-ux-developer
+**What:** the items layer is redrawn on any change to the page's contents, including a change (the agent's write, a remote edit) that lands off the visible area. On a 3,000-item board a burst of such changes redraws the whole layer each time.
+**Who:** someone with a very large board open while the agent edits it · **Seen:** none in the harness at 3,000 items (one redraw takes a few milliseconds)
+**Happens:** each change notice while the minimap is on · **Effect:** a few dropped frames at worst
+**Why not fixed now:** not seen to matter; a guess at a threshold would be speculative
+**Fix prompt:**
+> In `src/ui/whiteboard/minimap.ts`, coalesce `drawBase` to one call per animation frame and skip it when the changed items' boxes are all inside the already drawn marks. Measure with the `perf` part of `test/ui/visual/scenarios/whiteboard-organise.mjs` plus a loop of 50 remote changes.
+
+### KI-131: The Tidy up notice covers the top of a large selection
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/arrange.ts` (the notice goes through `host.say`) · owner: ui-ux-developer
+**What:** "Already lined up. Nothing moved." and the other Arrange notices appear at the top centre of the board, over the top handles of a selection that reaches that high.
+**Who:** anyone arranging a large selection · **Seen:** the notice over the rotate handle
+**Happens:** every Arrange notice with a tall selection · **Effect:** the handle is covered until the notice goes (a few seconds, or close it)
+**Why not fixed now:** the notice position is shared by every board notice
+**Fix prompt:**
+> Move the board notice below the top row when the selection's top edge is within 60 px of it, in the notice host in `src/ui/whiteboard/chrome/chrome.ts`, or let the notice be dismissed by a click on the board. Check at 320, 480 and 1400 px in the `arrange` part of `test/ui/visual/scenarios/whiteboard-organise.mjs`.

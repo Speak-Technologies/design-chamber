@@ -567,8 +567,11 @@ in its own file (`arrange.ts`, `minimap.ts`, `find-bar.ts`, `link-editor.ts`, `p
 - **On by default on the full-screen page, off on the rail** (the ⊡ button next to Fit turns it on), **none on the phone**.
   The button is named "Show minimap" or "Hide minimap". **Ctrl/Cmd+Shift+M** does the same. The choice is remembered for
   the page and for the rail separately.
-- The items are drawn again only when the page or the selection changes; a pan only moves the frame, so a pan of the
-  3,000-item board stays inside the frame budget (p95 16.8 ms at CPU x4).
+- The items are on one canvas layer drawn again only when the page, the board's contents, the size or the theme change; the
+  selected boxes are on a second, small layer, so a change of selection redraws only those and a pan only moves the frame.
+  The 3,000-item board stays inside the frame budget (p95 16.8 ms at CPU x4).
+- Steps: use the minimap to reach a far corner: on the page it is already there, click the spot: **1** (on the rail, the
+  button first: **2**).
 - In forced colours the map keeps its border and the frame its outline.
 
 ### Find and replace
