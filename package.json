@@ -1,0 +1,201 @@
+{
+  "name": "design-chamber",
+  "version": "0.10.0-dev.1",
+  "description": "Design Chamber: design canvases and pages written by your chat agent, rendered inside OpenChamber.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "openchamber": {
+    "apiVersion": 1,
+    "engines": {
+      "openchamber": ">=2.8.0"
+    },
+    "contributes": {
+      "panel": {
+        "id": "design-chamber",
+        "name": "Design Chamber",
+        "icon": "palette",
+        "entry": "dist/panel/index.html",
+        "mobile": true
+      },
+      "page": {
+        "entry": "dist/panel/index.html",
+        "title": "Design Chamber",
+        "mobile": true
+      },
+      "background": {
+        "entry": "dist/background/index.html"
+      },
+      "attach": {
+        "mode": "dialog",
+        "entry": "dist/attach/index.html"
+      },
+      "commands": [
+        {
+          "name": "design",
+          "description": "New canvas: several screens side by side"
+        },
+        {
+          "name": "page",
+          "description": "New page: one HTML page shown full screen"
+        },
+        {
+          "name": "board",
+          "description": "New whiteboard: ideas, maps and flows on one board"
+        },
+        {
+          "name": "data",
+          "description": "New data page: numbers, charts and tables from your data"
+        },
+        {
+          "name": "design-system",
+          "description": "Build a design system: interview, then extract and document"
+        }
+      ],
+      "actions": [
+        {
+          "id": "open-as-page",
+          "label": "Open as page",
+          "icon": "palette",
+          "where": "message",
+          "roles": [
+            "assistant"
+          ],
+          "mode": "background"
+        },
+        {
+          "id": "open-file-as-page",
+          "label": "Open as page in Design Chamber",
+          "icon": "palette",
+          "where": "file",
+          "mode": "background"
+        }
+      ],
+      "capabilities": [
+        "prompt",
+        "sessions"
+      ],
+      "service": {
+        "entry": "dist/service/main.js",
+        "runtime": "host",
+        "permissions": {
+          "exec": [
+            "chrome",
+            "msedge",
+            "chromium",
+            "brave",
+            "explorer",
+            "open",
+            "xdg-open",
+            "gio",
+            "gdbus"
+          ]
+        },
+        "keepRunning": true
+      },
+      "statusSection": {
+        "entry": "dist/status/index.html",
+        "title": "Designs",
+        "height": 120,
+        "defaultExpanded": true,
+        "requiresProject": false
+      },
+      "sessionEvents": {
+        "events": [
+          "turn-started",
+          "turn-finished",
+          "turn-failed"
+        ]
+      },
+      "instructions": true,
+      "marks": true,
+      "skills": "dist/skills",
+      "opencodePlugin": "dist/plugin",
+      "mentions": {
+        "label": "Designs"
+      },
+      "tools": [
+        {
+          "match": "design_check",
+          "name": "Design check",
+          "icon": "palette",
+          "title": "Design check · {input.design}",
+          "output": "text"
+        },
+        {
+          "match": "design_look",
+          "name": "Design look",
+          "icon": "palette",
+          "title": "Design look · {input.design}",
+          "output": "text"
+        },
+        {
+          "match": "design_list",
+          "name": "Designs",
+          "icon": "palette",
+          "title": "Designs",
+          "output": "text",
+          "subtitle": "{input.project}"
+        },
+        {
+          "match": "design_read",
+          "name": "Design",
+          "icon": "palette",
+          "title": "Design · {input.design}",
+          "output": "text"
+        }
+      ],
+      "blocks": [
+        {
+          "name": "DesignCard",
+          "description": "Card for a design you finished in the Designs folder: preview, screens, checks. slug: the design folder name",
+          "args": [
+            "slug"
+          ],
+          "entry": "dist/blocks/index.html",
+          "height": 232
+        },
+        {
+          "name": "DirectionPick",
+          "description": "Ask which of 2 to 4 design directions to keep. question; options and slugs: lists split by |, in the same order",
+          "args": [
+            "question",
+            "options",
+            "slugs"
+          ],
+          "entry": "dist/blocks/index.html",
+          "height": 264,
+          "answers": true
+        },
+        {
+          "name": "SystemAsk",
+          "description": "Only in a /design-system chat: interview rounds and the diff to approve. kind: interview-1|interview-2|diff; see skill",
+          "args": [
+            "kind",
+            "ticket",
+            "systemId",
+            "proposalId",
+            "calls"
+          ],
+          "entry": "dist/blocks/index.html",
+          "height": 480,
+          "answers": true
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.ts\"",
+    "check": "npm run typecheck && npm run build && npm test",
+    "pack": "node scripts/pack.mjs",
+    "guest-check": "node scripts/guest-check.mjs"
+  },
+  "devDependencies": {
+    "@openchamber/sdk": "2.8.1",
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.8.0"
+  }
+}

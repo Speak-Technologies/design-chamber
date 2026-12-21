@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "kind": "page",
+  "title": "Slipware landing page",
+  "updated": "2026-12-19T09:00:00Z",
+  "viewports": [
+    { "id": "laptop", "label": "Laptop", "width": 1280, "height": 800 },
+    { "id": "phone", "label": "Phone", "width": 390, "height": 844 }
+  ],
+  "designSystem": { "confirmed": true },
+  "tweaks": [
+    { "var": "--accent-h", "label": "Accent hue", "kind": "number", "min": 0, "max": 360, "step": 1, "unit": "" },
+    { "var": "--radius-m", "label": "Corner radius", "kind": "number", "min": 0, "max": 20, "step": 1, "unit": "px" },
+    {
+      "var": "--heading-weight",
+      "label": "Heading weight",
+      "kind": "choice",
+      "options": [
+        { "label": "Regular", "value": "400" },
+        { "label": "Semibold", "value": "600" },
+        { "label": "Bold", "value": "700" }
+      ]
+    }
+  ],
+  "comments": []
+}

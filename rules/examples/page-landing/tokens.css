@@ -1,0 +1,84 @@
+/* Slipware landing page: tokens.css
+   Status: confirmed (the sample's own choices, see DESIGN.md).
+   Every colour is built from one hue (--accent-h), so the whole palette moves with that one knob.
+   The first :root block holds the tweak knobs (plain values only, see design.json "tweaks")
+   and every token a screen uses. The dark block only swaps the colour tokens. */
+
+:root {
+  color-scheme: light dark;
+
+  /* Tweak knobs: plain values, no calc() and no var() */
+  --accent-h: 18;
+  --radius-m: 10px;
+  --heading-weight: 600;
+
+  /* Type: a serif for display, a humanist sans for text, a mono for numbers */
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, "Bitstream Charter", Georgia, serif;
+  --font-body: "Avenir Next", "Segoe UI", "Helvetica Neue", "Noto Sans", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+
+  /* Type scale, ratio 1.25 from 1rem */
+  --step--1: 0.875rem;
+  --step-0: 1rem;
+  --step-1: 1.25rem;
+  --step-2: 1.5625rem;
+  --step-3: 1.953rem;
+  --step-4: clamp(2.2rem, 1.6rem + 2.6vw, 3.05rem);
+  --step-5: clamp(2.6rem, 1.7rem + 4.2vw, 4.2rem);
+  --leading-tight: 1.1;
+  --leading-body: 1.55;
+
+  /* Spacing, a 4px base on an 8px rhythm */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4.5rem;
+  --space-9: 7rem;
+
+  /* Shape */
+  --radius-s: 4px;
+  --radius-l: 20px;
+  --line-w: 1px;
+  --focus-w: 3px;
+  --measure: 62ch;
+  --page-max: 72rem;
+
+  /* Colour, light: neutrals are tinted toward the accent hue */
+  --bg: hsl(var(--accent-h) 32% 96%);
+  --surface: hsl(var(--accent-h) 34% 99%);
+  --sunken: hsl(var(--accent-h) 26% 91%);
+  --line: hsl(var(--accent-h) 18% 80%);
+  --text: hsl(var(--accent-h) 30% 12%);
+  --text-muted: hsl(var(--accent-h) 14% 34%);
+  --accent: hsl(var(--accent-h) 64% 34%);
+  --accent-ink: hsl(var(--accent-h) 40% 98%);
+  --accent-soft: hsl(var(--accent-h) 62% 88%);
+  --glaze: hsl(calc(var(--accent-h) + 165) 32% 32%);
+  --glaze-soft: hsl(calc(var(--accent-h) + 165) 26% 82%);
+  --ok: hsl(150 52% 26%);
+  --danger: hsl(2 66% 40%);
+  --shadow-1: 0 1px 2px hsl(var(--accent-h) 40% 12% / 0.1), 0 6px 16px hsl(var(--accent-h) 40% 12% / 0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: hsl(var(--accent-h) 20% 9%);
+    --surface: hsl(var(--accent-h) 18% 13%);
+    --sunken: hsl(var(--accent-h) 20% 6%);
+    --line: hsl(var(--accent-h) 14% 24%);
+    --text: hsl(var(--accent-h) 24% 94%);
+    --text-muted: hsl(var(--accent-h) 12% 70%);
+    --accent: hsl(var(--accent-h) 70% 68%);
+    --accent-ink: hsl(var(--accent-h) 40% 8%);
+    --accent-soft: hsl(var(--accent-h) 40% 20%);
+    --glaze: hsl(calc(var(--accent-h) + 165) 34% 62%);
+    --glaze-soft: hsl(calc(var(--accent-h) + 165) 22% 22%);
+    --ok: hsl(150 46% 62%);
+    --danger: hsl(4 90% 72%);
+    --shadow-1: 0 1px 2px hsl(0 0% 0% / 0.4), 0 6px 16px hsl(0 0% 0% / 0.3);
+  }
+}

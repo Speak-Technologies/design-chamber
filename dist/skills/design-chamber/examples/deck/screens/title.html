@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calmer design reviews: title</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../assets/deck.css">
+<style>
+  .stage { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr); gap: var(--space-7); align-items: end; }
+  h1 { font-size: var(--head-xl); }
+  .sub { margin-top: var(--space-5); font-size: var(--text-l); color: var(--text-muted); max-width: 20ch; }
+  .steps { width: 100%; height: auto; }
+  .steps .bar { fill: var(--line); }
+  .steps .bar-4 { fill: var(--accent); }
+  .steps text { font-family: var(--font-mono); font-size: 40px; fill: var(--text); }
+  .steps .on-accent { fill: var(--accent-ink); }
+</style>
+</head>
+<body data-screen="title">
+<div class="slide">
+  <p class="kicker">Team practice</p>
+  <main class="stage">
+    <div>
+      <h1>A calmer way to review a design</h1>
+      <p class="sub">Four rounds, one question each.</p>
+    </div>
+    <svg class="steps" viewBox="0 0 400 480" role="img" aria-label="Four steps rising from left to right, one for each review round.">
+      <rect class="bar bar-1" x="0" y="360" width="88" height="120" rx="14"/>
+      <rect class="bar bar-2" x="104" y="270" width="88" height="210" rx="14"/>
+      <rect class="bar bar-3" x="208" y="160" width="88" height="320" rx="14"/>
+      <rect class="bar bar-4" x="312" y="40" width="88" height="440" rx="14"/>
+      <text x="26" y="436">1</text>
+      <text x="130" y="436">2</text>
+      <text x="234" y="436">3</text>
+      <text class="on-accent" x="338" y="436">4</text>
+    </svg>
+  </main>
+  <footer class="foot"><span>Calmer design reviews</span><span class="num">1 / 5</span></footer>
+</div>
+</body>
+</html>
