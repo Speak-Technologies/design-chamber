@@ -49,6 +49,8 @@ import { SYSTEM_NAME_MAX, SYSTEMS_MAX } from '../../../src/shared/limits.ts';
 import { sameDirectory } from '../../../src/shared/path-compare.ts';
 import { resyncStampOf } from '../../../src/shared/system-json.ts';
 import { checkAssetGroups, OTHER_GROUP_ID } from '../../../src/shared/asset-groups.ts';
+import { checkComponentGroups } from '../../../src/shared/component-groups.ts';
+import type { FakeFiles } from './fake-files.ts';
 import { ServiceError } from './service-error.ts';
 
 const MINUTE = 60_000;
@@ -700,6 +702,8 @@ export const createFakeSystems = (deps: {
   emitSystem?: (system: string, change: SystemChangeKind) => void;
   /** Systems live under the designs root: a foreign root has none of them (the rows stay, so switching back restores them). */
   visible?: () => boolean;
+  /** Phase 4 S2: the Files view's rows, so a `files-trash` edit moves them and Undo brings them back. */
+  files?: FakeFiles;
 }): FakeSystems => {
   let screenFailure: string | true | null = null;
   const screenLog: Array<{ screen: string; scheme: string; version: string | null }> = [];
@@ -1043,7 +1047,20 @@ export const createFakeSystems = (deps: {
           staleOnce = false;
           throw new ServiceError('stale', `${row.name} changed while you were editing. Nothing was saved.`);
         }
+        if (body.op === 'files-trash') {
+          if (deps.files === undefined) throw new ServiceError('bad-request', 'Only saves are faked here.');
+          editN += 1;
+          const id = `e${editN}`;
+          const moved = deps.files.trash(row.id, body, id);
+          const list = versionsOf(row.id);
+          const n = list.length + 1;
+          const version: VersionSummary = { id: `v${n}`, n, created: new Date().toISOString(), reason: 'user-edit', sessionId: null, treeHash: `h${n}`, bytes: 4000 * n, fileCount: 4, label: moved.label };
+          if (moved.detail === undefined) list.push(version);
+          deps.emit(null, 'system');
+          return { edit: { id, label: moved.label, ...(moved.detail === undefined ? {} : { detail: moved.detail }), files: moved.files, undoable: true }, version: moved.detail === undefined ? version : null, coalesced: false, stamps: {} };
+        }
         if (body.op !== 'save') throw new ServiceError('bad-request', 'Only saves are faked here.');
+        if (body.stamps.systemJson !== undefined && body.stamps.systemJson !== detail.stamps.systemJson) throw new ServiceError('stale', `${row.name} changed while you were editing. Nothing was saved.`);
         if (body.stamps.tokens !== undefined && body.stamps.tokens !== detail.stamps.tokens) throw new ServiceError('stale', `${row.name} changed while you were editing. Nothing was saved.`);
         const before = structuredClone(detail);
         for (const edit of body.tokens ?? []) {
@@ -1083,6 +1100,21 @@ export const createFakeSystems = (deps: {
             ...(loose.length === 0 ? [] : [{ id: OTHER_GROUP_ID, name: 'Other', tile: 'm' as const, virtual: true, items: loose }]),
           ];
         }
+        if (body.componentGroups !== undefined) {
+          // Phase 4 S4: the shared rules judge the save; components no group lists fall into Other.
+          const ids = detail.components.map((component) => component.id);
+          const refusal = checkComponentGroups(body.componentGroups, new Set(ids));
+          if (refusal !== null) throw new ServiceError(refusal.code, refusal.sentence);
+          const kept = new Set(body.componentGroups.flatMap((group) => group.components));
+          const loose = ids.filter((one) => !kept.has(one));
+          detail.componentGroups =
+            body.componentGroups.length === 0
+              ? []
+              : [
+                  ...body.componentGroups.map((group) => ({ id: group.id, name: group.name.trim().replace(/\s+/g, ' '), virtual: false, components: [...group.components] })),
+                  ...(loose.length === 0 ? [] : [{ id: OTHER_GROUP_ID, name: 'Other', virtual: true, components: loose }]),
+                ];
+        }
         stampBump(detail);
         const list = versionsOf(row.id);
         const n = list.length + 1;
@@ -1092,11 +1124,16 @@ export const createFakeSystems = (deps: {
         const id = `e${editN}`;
         undos.set(id, JSON.stringify(before));
         deps.emit(null, 'system');
-        const count = (body.tokens?.length ?? 0) + (body.meta?.length ?? 0) + (body.texts?.length ?? 0) + (body.assetGroups === undefined ? 0 : 1);
+        const count = (body.tokens?.length ?? 0) + (body.meta?.length ?? 0) + (body.texts?.length ?? 0) + (body.assetGroups === undefined ? 0 : 1) + (body.componentGroups === undefined ? 0 : 1);
         return { edit: { id, label: count === 1 ? 'Changed 1 value' : `Changed ${count} values`, files: ['tokens.css'], undoable: true }, version, coalesced: false, stamps: { tokens: detail.stamps.tokens ?? undefined, systemJson: detail.stamps.systemJson ?? undefined } };
       },
       'POST /systems/:id/edits/:eid/undo': ({ params }) => {
         const row = find(params.id);
+        if (deps.files?.undo(params.eid ?? '') === true) {
+          pageLog.undos.push(params.eid ?? '');
+          deps.emit(null, 'system');
+          return { files: [], stamps: {}, version: null };
+        }
         const saved = undos.get(params.eid ?? '');
         if (!saved) throw new ServiceError('not-found', 'That edit can’t be undone any more.');
         pageLog.undos.push(params.eid ?? '');

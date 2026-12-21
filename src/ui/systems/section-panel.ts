@@ -46,6 +46,10 @@ export type SectionContext = {
   retryIcons: () => void;
   /** The asset groups (Phase 4 S1), kept alive by the page so an upload or an open name box survives a repaint. */
   groups: HTMLElement | null;
+  /** The Files view (Phase 4 S2), kept alive by the page so a pick, a question or an Undo survives a repaint. */
+  files: HTMLElement | null;
+  /** The Components section with its groups (Phase 4 S4): given the page's own rows, the view lays them under headings. Null: the plain list. */
+  componentGroups: ((rowOf: (id: string) => HTMLElement | null) => HTMLElement) | null;
 };
 
 const GROUP_ORDER: readonly ColourGroup[] = ['brand', 'surface', 'text', 'border', 'status', 'data', 'other'];
@@ -507,6 +511,10 @@ export const renderSection = (ctx: SectionContext, section: SystemSection): HTML
       break;
     }
     case 'components': {
+      if (detail.components.length > 0 && ctx.componentGroups !== null) {
+        root.append(ctx.componentGroups((id) => componentRow(ctx, id)));
+        break;
+      }
       const rows = detail.components.map((component) => componentRow(ctx, component.id)).filter((row): row is HTMLElement => row !== null);
       root.append(rows.length === 0 ? emptyNote(section) : h('ul', { class: 'dc-sp-entries' }, ...rows));
       break;
@@ -524,6 +532,7 @@ export const renderSection = (ctx: SectionContext, section: SystemSection): HTML
     case 'assets': {
       if (ctx.groups !== null) root.append(h('section', { class: 'dc-sp-group dc-sp-groups', 'aria-label': 'Asset groups' }, h('h3', { class: 'dc-sp-group-title' }, 'Asset groups'), ctx.groups));
       root.append(...assetGroups(ctx));
+      if (ctx.files !== null) root.append(h('section', { class: 'dc-sp-group dc-sp-files', 'aria-label': 'Files' }, h('h3', { class: 'dc-sp-group-title' }, 'Files'), ctx.files));
       break;
     }
     case 'colours': {

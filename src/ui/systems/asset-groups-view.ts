@@ -56,6 +56,7 @@ import {
   videosOnBoard,
   type Change,
 } from '../model/asset-groups-model.ts';
+import { ASK_ABOUT_LABEL, groupSubject } from '../model/ask-about-model.ts';
 import type { PictureView } from './system-pictures.ts';
 import { startMediaUpload, type UploadJob } from './media-upload.ts';
 
@@ -71,6 +72,8 @@ export type AssetGroupsHost = {
   reload: () => void;
   pictures: () => PictureView;
   retryPictures: () => void;
+  /** Phase 4 S3: put "About mark.svg in Acme:" in the ask bar. */
+  ask: (subject: string) => void;
 };
 
 export type AssetGroupsInput = {
@@ -388,6 +391,8 @@ export const mountAssetGroups = (host: AssetGroupsHost): AssetGroupsView => {
     const savedList = all.filter((one) => one.id !== OTHER_GROUP_ID);
     const at = savedList.findIndex((one) => one.id === group.id);
     return [
+      { id: 'ask', label: ASK_ABOUT_LABEL },
+      { separator: true },
       { id: 'add', label: 'Add files…' },
       { id: 'rename', label: 'Rename', ...(fixed ? { disabled: true, reason: FIXED_GROUP(shownName(group.name)) } : {}) },
       { separator: true },
@@ -403,7 +408,8 @@ export const mountAssetGroups = (host: AssetGroupsHost): AssetGroupsView => {
   const runGroupAction = (group: SystemAssetGroup, choice: string): void => {
     const list = current();
     const name = shownName(group.name);
-    if (choice === 'add') chooseInto(group.id === OTHER_GROUP_ID ? null : group.id);
+    if (choice === 'ask') host.ask(groupSubject(group.name));
+    else if (choice === 'add') chooseInto(group.id === OTHER_GROUP_ID ? null : group.id);
     else if (choice === 'rename') {
       editor = { mode: 'rename', id: group.id };
       draft = name;
@@ -418,7 +424,7 @@ export const mountAssetGroups = (host: AssetGroupsHost): AssetGroupsView => {
   };
 
   const tileMenu = (item: SystemAssetItem, group: SystemAssetGroup): MenuEntry[] => {
-    const entries: MenuEntry[] = [];
+    const entries: MenuEntry[] = [{ id: 'ask', label: ASK_ABOUT_LABEL }, { separator: true }];
     const isCover = state.cover === item.file;
     if (item.kind === 'picture') {
       const blocked = coverBlock(current());
@@ -429,7 +435,7 @@ export const mountAssetGroups = (host: AssetGroupsHost): AssetGroupsView => {
       const at = group.items.findIndex((one) => one.file === item.file);
       entries.push({ id: 'earlier', label: 'Move earlier', ...(at <= 0 ? { disabled: true } : {}) }, { id: 'later', label: 'Move later', ...(at < 0 || at >= group.items.length - 1 ? { disabled: true } : {}) });
     }
-    if (entries.length > 0) entries.push({ separator: true });
+    if (entries.length > 2) entries.push({ separator: true });
     for (const target of state.groups) {
       if (target.id === group.id || target.id === OTHER_GROUP_ID) continue;
       entries.push({ id: `move:${target.id}`, label: `Move to ${shownName(target.name)}` });
@@ -442,7 +448,8 @@ export const mountAssetGroups = (host: AssetGroupsHost): AssetGroupsView => {
     const list = current();
     const focus = `ag:tile:${item.file}`;
     const name = itemName(item.file);
-    if (choice === 'cover') void apply(useAsCover(list, item.file), savedSentence('cover', name), focus);
+    if (choice === 'ask') host.ask(name);
+    else if (choice === 'cover') void apply(useAsCover(list, item.file), savedSentence('cover', name), focus);
     else if (choice === 'earlier' || choice === 'later') void apply(moveItemWithin(list, item.file, choice === 'earlier' ? -1 : 1), savedSentence('order', name), focus);
     else if (choice.startsWith('move:')) {
       const to = choice.slice(5);
@@ -497,7 +504,7 @@ export const mountAssetGroups = (host: AssetGroupsHost): AssetGroupsView => {
     const isCover = state.cover === item.file;
     const notPlayed = item.kind === 'video' && !onBoard.has(item.file);
     const extra = [isCover ? 'Cover' : null, notPlayed ? 'Not played here' : null, fresh.has(item.file) ? 'Just added' : null].filter((part): part is string => part !== null);
-    const li = h('li', { class: 'dc-ag-tile', 'data-kind': item.kind, 'data-cover': isCover ? 'true' : null, 'data-off': notPlayed ? 'true' : null, 'data-new': fresh.has(item.file) ? 'true' : null });
+    const li = h('li', { class: 'dc-ag-tile', 'data-ask-about': itemName(item.file), 'data-kind': item.kind, 'data-cover': isCover ? 'true' : null, 'data-off': notPlayed ? 'true' : null, 'data-new': fresh.has(item.file) ? 'true' : null });
     const body = [
       thumbOf(item, pictures, watch),
       h('span', { class: 'dc-ag-name', dir: 'auto', title: itemName(item.file) }, itemName(item.file)),
@@ -558,7 +565,7 @@ export const mountAssetGroups = (host: AssetGroupsHost): AssetGroupsView => {
   const groupSection = (group: SystemAssetGroup, onBoard: ReadonlySet<string>, pictures: PictureView, watch: IntersectionObserver | null): HTMLElement => {
     const name = shownName(group.name);
     const isOther = group.id === OTHER_GROUP_ID;
-    const section = h('section', { class: 'dc-ag-group', 'data-group': group.id, 'data-tile': group.tile, 'data-drop': 'idle', 'aria-label': name });
+    const section = h('section', { class: 'dc-ag-group', 'data-ask-about': isOther ? null : groupSubject(group.name), 'data-group': group.id, 'data-tile': group.tile, 'data-drop': 'idle', 'aria-label': name });
     const renaming = editor !== null && editor.mode === 'rename' && editor.id === group.id;
     const title = renaming ? editorRow() : h('h4', { class: 'dc-ag-title', dir: 'auto', title: name }, name);
     const count = h('span', { class: 'dc-muted dc-ag-count' }, groupCountText(group));

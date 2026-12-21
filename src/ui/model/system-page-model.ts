@@ -3,6 +3,7 @@
 // Pure: no DOM, no host, no store.
 
 import { AREA_OF_SECTION, SYSTEM_AREAS, SYSTEM_SECTIONS } from '../../shared/system-json.ts';
+import { componentsCountText } from './component-groups-model.ts';
 import { BOARD_ENTRY_PATTERN, entryKeyOf, parseEntryKey, sectionOfEntry } from '../../shared/system-board.ts';
 import { sectionLabel } from '../../shared/agent/system-prompts.ts';
 import type { ColourGroup, ColourPairUse, ReviewState, SystemArea, SystemDepth, SystemDetail, SystemScreen, SystemScreenKind, SystemSection, SystemToken, SystemTopicId, Viewport } from '../../shared/types.ts';
@@ -89,6 +90,7 @@ export const countText = (detail: SystemDetail, section: SystemSection): string 
   if (section === 'overview') return plural(detail.notes.length + (detail.overview?.text ? 1 : 0), 'note');
   if (section === 'typography') return plural(count, 'style');
   if (section === 'assets') return assetsCountText(detail);
+  if (section === 'components') return componentsCountText(detail.components.length, detail.componentGroups);
   if (section === 'motion') return motionCountText(tokensOf(detail, 'motion'));
   const noun = COUNT_NOUN[section] ?? ['entry', 'entries'];
   return count === 1 ? `1 ${noun[0]}` : `${count} ${noun[1] ?? `${noun[0]}s`}`;

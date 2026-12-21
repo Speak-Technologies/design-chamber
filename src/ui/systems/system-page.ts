@@ -8,7 +8,7 @@
 
 import { mountBadge } from '@openchamber/sdk/ui';
 
-import type { AssetGroupInput, CodeChangedResponse, SystemEditResponse, SystemExportResponse } from '../../shared/api.ts';
+import type { AssetGroupInput, CodeChangedResponse, ComponentGroupInput, SystemEditResponse, SystemExportResponse, SystemFilesView } from '../../shared/api.ts';
 import { sectionLabel } from '../../shared/agent/system-prompts.ts';
 import { toServiceError } from '../../guest/service-client.ts';
 import type { AskOutcome } from '../../guest/flows.ts';
@@ -86,9 +86,14 @@ import { boardCommentsChanged, systemDetailChanged } from '../model/system-event
 import { createIconStore } from './system-icons.ts';
 import { createPictureStore } from './system-pictures.ts';
 import { mountAssetGroups } from './asset-groups-view.ts';
+import { mountComponentGroups } from './component-groups-view.ts';
+import { mountFilesView, type FilesHost } from './files-view.ts';
 import { renderCover } from './system-cover.ts';
 import { NO_SYSTEM_FILES, groupsOf } from '../model/asset-groups-model.ts';
 import { coverView } from '../model/cover-model.ts';
+import { ASK_ABOUT_LABEL, ASK_OFF_VIEWING, NO_CHAT_YET, askAboutText, mergedAsk, sectionSubject } from '../model/ask-about-model.ts';
+import { GROUPS_NEED_FILES, groupsOf as componentGroupsOf } from '../model/component-groups-model.ts';
+import { readOnlyFilesLine } from '../model/system-files-model.ts';
 import { mountSystemScreens, type ScreensHandle } from './system-screens.ts';
 import { mountSystemBuild, type SystemBuildHandle } from './system-build.ts';
 import { renderSection, type SectionContext } from './section-panel.ts';
@@ -192,6 +197,13 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   let moreBanners = false;
   /** What an open request asked to see beyond the page, held until the system has loaded. */
   let wanted: 'board' | 'preview' | null = null;
+  /** The Files view's list (Phase 4 S2): read when the Assets section is on show, and again after every move. */
+  let filesData: SystemFilesView | null = null;
+  let filesLoad: 'idle' | 'loading' | 'ready' | 'error' = 'idle';
+  let filesFailure = '';
+  let filesTicket = 0;
+  /** Said once per page: Ask about this with no chat yet starts a new one. */
+  let toldNoChat = false;
 
   // ------------------------------------------------------------ the parts
   const notices = createNotices();
@@ -201,6 +213,16 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   const stage = h('div', { class: 'dc-syspg-stage' });
   const panel = h('aside', { class: 'dc-syspg-panel' }, panelScroll, panelFoot);
   const body = h('div', { class: 'dc-syspg-body' }, stage, panel);
+  // Alt+Enter on any row, tile, file or group asks about it (Phase 4 S3). The rows say what they are: `data-ask-about`, or their own name.
+  panelScroll.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || !event.altKey || event.ctrlKey || event.metaKey || !(event.target instanceof Element)) return;
+    const row = event.target.closest<HTMLElement>('[data-ask-about], .dc-sp-entry');
+    if (row === null) return;
+    const subject = row.dataset.askAbout ?? row.querySelector('.dc-sp-name')?.textContent ?? '';
+    if (subject.trim() === '') return;
+    event.preventDefault();
+    askAbout(subject);
+  });
   const mobile = h('div', { class: 'dc-syspg-mobile oc-segmented', role: 'group', 'aria-label': 'Show' });
   const el = h('div', { class: 'dc-syspg', 'data-surface': surface, 'data-phone-view': phoneView, 'data-state': 'loading' }, header, notices.el, body, compact ? null : mobile);
 
@@ -388,6 +410,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     } else paint();
     build.relink();
     applyWanted();
+    if (!compact && section === 'assets' && load === 'ready') void loadFiles();
     if (detail !== null && detail.revision !== outOfDateAt) void loadOutOfDate();
     if (detail !== null && detail.revision !== codeAt) void loadCodeChanged(codeAt !== -1);
   };
@@ -474,6 +497,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     }
     askingNote = false;
     paintPanel();
+    if (!compact && next === 'assets' && filesLoad === 'idle') void loadFiles();
     panelScroll.querySelector<HTMLElement>('[aria-current="true"][data-entry]')?.scrollIntoView({ block: 'nearest' });
   }
 
@@ -840,7 +864,138 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     reload: () => void reload().then(() => reloadStage()),
     pictures: () => pictures.view(),
     retryPictures: () => pictures.retry(),
+    ask: (subject) => askAbout(subject),
   });
+
+  // ------------------------------------------------------------ component groups (Phase 4 S4)
+  /** The one save for every component group change: the whole list, the file's stamp, one version and an Undo in the notice. */
+  const saveComponentGroups = async (groups: ComponentGroupInput[], saved: string): Promise<{ sentence: string; stale: boolean } | null> => {
+    const stamp = detail?.stamps.systemJson;
+    if (stamp == null) return { sentence: GROUPS_NEED_FILES, stale: false };
+    try {
+      const answer = await client.call('POST /systems/:id/edits', { params: { id }, body: { op: 'save', stamps: { systemJson: stamp }, componentGroups: groups } });
+      savedNotice(answer, saved);
+      await reload();
+      reloadStage();
+      return null;
+    } catch (error) {
+      const failure = toServiceError(error);
+      return { sentence: curlyApostrophes(failure.message), stale: failure.code === 'stale' };
+    }
+  };
+  const componentsView = mountComponentGroups({
+    save: saveComponentGroups,
+    reload: () => void reload().then(() => reloadStage()),
+    ask: (subject) => askAbout(subject),
+  });
+
+  // ------------------------------------------------------------ files (Phase 4 S2)
+  /** Why files can't be moved to the trash right now, or null. A repo's system says its own through the list's `readOnly`. */
+  const filesLock = (): string | null => {
+    if (!detail) return 'Loading';
+    if (viewing) return OLD_VERSION_SENTENCE;
+    if (!detail.editable) return repoHome() !== null ? null : 'This system can’t be edited here right now.';
+    if (dirty()) return 'Save or discard your changes first.';
+    return null;
+  };
+
+  const loadFiles = async (): Promise<void> => {
+    if (compact || disposed) return;
+    filesTicket += 1;
+    const mine = filesTicket;
+    if (filesData === null) filesLoad = 'loading';
+    paintFiles();
+    try {
+      const view = await client.call('GET /systems/:id/files', { params: { id } });
+      if (disposed || mine !== filesTicket) return;
+      filesData = view;
+      filesLoad = 'ready';
+      filesFailure = '';
+    } catch (error) {
+      if (disposed || mine !== filesTicket) return;
+      filesFailure = curlyApostrophes(toServiceError(error).message);
+      if (filesData === null) filesLoad = 'error';
+      else toast('error', `Couldn’t refresh the files. ${filesFailure}`);
+    }
+    paintFiles();
+  };
+
+  const trashFiles: FilesHost['trash'] = async (body) => {
+    try {
+      const answer = await client.call('POST /systems/:id/edits', { params: { id }, body });
+      void reload().then(() => reloadStage());
+      return { ok: true, answer };
+    } catch (error) {
+      const failure = toServiceError(error);
+      return { ok: false, code: failure.code, message: curlyApostrophes(failure.message) };
+    }
+  };
+
+  const undoFiles: FilesHost['undo'] = async (editId) => {
+    try {
+      await client.call('POST /systems/:id/edits/:eid/undo', { params: { id, eid: editId }, body: {} });
+      showEditNotice('Undone', '', [], SHORT_NOTICE_MS);
+      await reload();
+      reloadStage();
+      return null;
+    } catch (error) {
+      const failure = toServiceError(error);
+      notices.setTransient('edit', null);
+      return { sentence: curlyApostrophes(failure.message), gone: failure.code === 'not-found' };
+    }
+  };
+
+  const filesUi = mountFilesView({
+    trash: trashFiles,
+    undo: undoFiles,
+    reload: () => void loadFiles(),
+    ask: (subject) => askAbout(subject),
+    moved: (answer) => {
+      const buttons: BtnHandle[] = [];
+      if (answer.edit.undoable) {
+        const undo = btn({
+          label: 'Undo',
+          variant: 'outline',
+          size: 'xs',
+          onClick: () => {
+            undo.set({ loading: true });
+            filesUi.undoLast();
+          },
+        });
+        buttons.push(undo);
+      }
+      showEditNotice(answer.edit.label, answer.edit.detail ?? '', buttons, answer.edit.detail ? RESTORE_NOTICE_MS * 3 : RESTORE_NOTICE_MS);
+    },
+  });
+
+  function paintFiles(): void {
+    if (disposed || compact || section !== 'assets' || detail === null) return;
+    const repo = repoHome();
+    filesUi.update({ state: filesLoad, view: filesData, failure: filesFailure, locked: filesLock(), readOnlyLine: repo === null ? null : readOnlyFilesLine(detail.name, repo.label), locale: localeOf() });
+  }
+
+  // ------------------------------------------------------------ Ask about this (Phase 4 S3)
+  /** One line in the ask bar, "About mark.svg in Acme: ", for the user to finish and send. What they had typed stays. */
+  function askAbout(subject: string): void {
+    if (!detail || disposed) return;
+    if (viewing) {
+      toast('info', ASK_OFF_VIEWING);
+      return;
+    }
+    askBar.setText(mergedAsk(askBar.text(), askAboutText(subject, detail.name)));
+    // A phone shows the board or the sections, not both: the ask bar lives with the board.
+    if (!compact && phoneView !== 'board') {
+      phoneView = 'board';
+      el.dataset.phoneView = 'board';
+      paintMobile();
+    }
+    askBar.focus();
+    askBar.el.scrollIntoView({ block: 'nearest' });
+    if (detail.sessionId === null && !toldNoChat) {
+      toldNoChat = true;
+      toast('info', NO_CHAT_YET);
+    }
+  }
 
   const reset = (): void => {
     pending = new Map();
@@ -1197,6 +1352,14 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     return h('div', { class: 'dc-syspg-railliving' }, btn({ label: 'Preview living page', variant: 'outline', size: 'sm', icon: 'eye', onClick: () => openPreview() }).el);
   }
 
+  /** "Ask about this" for the section on show (the whole section is the subject). */
+  function sectionAsk(current: SystemSection): HTMLElement {
+    const ask = btn({ label: ASK_ABOUT_LABEL, variant: 'ghost', size: 'xs', icon: 'chat', disabled: viewing !== null, title: viewing ? ASK_OFF_VIEWING : `Ask the agent about ${sectionLabel(current)}`, onClick: () => askAbout(sectionSubject(sectionLabel(current))) });
+    ask.el.classList.add('dc-syspg-sectionask');
+    ask.el.dataset.focusKey = 'ask-section';
+    return ask.el;
+  }
+
   function areasView(): HTMLElement {
     const root = h('div', { class: 'dc-syspg-areas' });
     if (!detail) return root;
@@ -1253,6 +1416,16 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     icons: () => icons.view((current.icons ?? []).map((icon) => icon.file)),
     retryIcons: () => icons.retry(),
     groups: assetsView.el,
+    files: filesUi.el,
+    componentGroups: (rowOf) => {
+      componentsView.update({
+        groups: componentGroupsOf(current.componentGroups),
+        components: current.components.map((component) => ({ id: component.id, name: component.name })),
+        rowOf,
+        locked: groupsLock(),
+      });
+      return componentsView.el;
+    },
   });
 
   /** The Board and Screens switch, and which of the two is on the stage. */
@@ -1331,7 +1504,10 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       if (codeEl !== null) panelScroll.prepend(codeEl);
       // The cover leads the panel (S5): the system's own words and colours, from data the service already checked.
       if (detail.cover !== undefined) panelScroll.prepend(renderCover(coverView(detail.cover, pictures.view().pictures, Date.now(), localeOf()), compact));
-      if (!compact && section === 'assets') assetsView.update({ groups: groupsOf(detail.assetGroups), cover: detail.cover?.logo ?? null, locked: groupsLock(), locale: localeOf() });
+      if (!compact && section === 'assets') {
+        assetsView.update({ groups: groupsOf(detail.assetGroups), cover: detail.cover?.logo ?? null, locked: groupsLock(), locale: localeOf() });
+        paintFiles();
+      }
       const readOnlyEl = readOnly === null ? null : h('p', { class: 'dc-syspg-readonly', 'data-testid': 'read-only' }, h('strong', null, readOnly.lead), ` ${readOnly.rest}`);
       const railEl = compact ? railLiving() : null;
       const areas = panelScroll.lastElementChild;
@@ -1343,7 +1519,13 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
           h(
             'div',
             { class: 'dc-syspg-detail' },
-            h('div', { class: 'dc-syspg-detail-head' }, h('h3', { class: 'dc-syspg-detail-title' }, sectionLabel(section)), editable && isCovered(detail, section) ? h('span', { class: 'dc-muted dc-syspg-hint' }, 'Click a value to edit it.') : null),
+            h(
+              'div',
+              { class: 'dc-syspg-detail-head' },
+              h('h3', { class: 'dc-syspg-detail-title' }, sectionLabel(section)),
+              editable && isCovered(detail, section) ? h('span', { class: 'dc-muted dc-syspg-hint' }, 'Click a value to edit it.') : null,
+              isCovered(detail, section) ? sectionAsk(section) : null,
+            ),
             section === 'overview' ? repoOverview() : null,
             renderSection(sectionContext(detail), section),
           ),
@@ -1562,6 +1744,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     icons.dispose();
     pictures.dispose();
     assetsView.dispose();
+    filesUi.dispose();
+    componentsView.dispose();
     screens.dispose();
     notices.dispose();
     el.remove();

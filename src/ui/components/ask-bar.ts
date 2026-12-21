@@ -48,6 +48,8 @@ export type AskBarHandle = {
   setChipLabel: (label: { tag: string; text: string; where: string } | null) => void;
   /** Put words in the box (the text editor hands over what the user typed) and keep them; `focus` moves the caret to the end. */
   setText: (text: string) => void;
+  /** What is in the box now (Ask about this adds its line without losing what the user typed). */
+  text: () => string;
   /** Move the keyboard into the box. */
   focus: () => void;
   setLink: (link: AskLink) => void;
@@ -246,6 +248,7 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
       fit();
       paint();
     },
+    text: () => area.value,
     focus: () => {
       area.focus();
       area.setSelectionRange(area.value.length, area.value.length);
