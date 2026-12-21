@@ -335,4 +335,36 @@ describe('QA C5b: op media', () => {
     });
     assert.equal(await rig.tmp.read('wall/screens/home.html'), HOME);
   });
+  // QA round 2 (PR 6a). The cleaned name is cut to 80 characters after `-file` is decided, so a long name that starts
+  // with a device name and a run of `-_` is cut back to the bare device name. The op answers a plain 400 with its
+  // sentence and writes nothing. Mutation watched: 'bad-request' back to 'internal' (this goes red).
+  test('a name that is cut back to a device name answers 400 with the rename sentence, nothing written', async (t) => {
+    const rig = await setup(t);
+    await make(rig);
+    const name = `con${'-_'.repeat(60)}x.png`;
+    assert.equal(mediaFileName(name, 'png', []), 'con.png');
+    await assert.rejects(media(rig, 'hero', { name, bytes: png(2, 2) }), (error: unknown) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.code, 'bad-request');
+      assert.equal(error.message, "That file's name can't be used in this design. Rename the file and try again.");
+      return true;
+    });
+    assert.equal(await rig.tmp.read('wall/screens/home.html'), HOME);
+    assert.deepEqual(await assetsOf(rig), ['hero.png']);
+  });
+
+  // QA round 2 FINDING (minor, backend-developer): Undo has no growth check (pipeline.ts `undo` passes no `grows`), so
+  // an Undo that puts bytes back can take a design that sits at the cap past it. After that every hand edit and every
+  // Undo is refused until the agent removes files.
+  test('an Undo that would take a design past the version cap is refused, so the design stays editable', { todo: 'undo passes no `grows`: the Undo goes through and the next hand edit answers "Couldn\'t save a version first"' }, async (t) => {
+    const rig = await setup(t);
+    await make(rig);
+    const shorter = (await rule(rig, 'css/site.css', '7px')) as { edit: { id: string } };
+    await fill(rig, 100 * 1024 * 1024 - (await treeBytes(rig)));
+    rig.skip(3_600_000);
+    const undone = await outcome(rig.edits.undo('wall', shorter.edit.id));
+    rig.skip(3_600_000);
+    const next = await outcome(media(rig, 'hero', null, { x: 10, y: 10, aspect: null }));
+    assert.ok(undone !== 'ok' || next === 'ok', `undo: ${undone}, the next edit: ${next}, tree ${(await treeBytes(rig)) - 100 * 1024 * 1024} bytes past the cap`);
+  });
 });
