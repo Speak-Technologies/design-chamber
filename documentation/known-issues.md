@@ -722,7 +722,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 ### KI-213: A lock follows an exact path, not the part
 🟣 Minor · found 2026-12-21 · `src/ui/model/element-locks-model.ts`, `src/ui/wall/feature-layers.ts` · owner: ui-ux-developer
 **What:** a lock in `layout.json` stores the part's `:nth-of-type` path. If the agent adds a paragraph above a locked one, the path now names a different part: the lock guards the wrong one and the locked part can be edited. The user's own Delete, Group or Move of an earlier sibling shifts a lock the same way, not only the agent's edits. The service's link and Replace all checks (WP-C6, `lockedBy` in `src/shared/find-text.ts`) read the same path, so they follow it too
-**Who:** the OpenChamber user · **Seen:** visible (a lock on the wrong row) · **Happens:** when the agent adds or removes a sibling before a locked part · **Effect:** a part the user locked can be changed by hand
+**Who:** the OpenChamber user · **Seen:** visible (a lock on the wrong row) · **Happens:** when the agent, or the user's own Delete, Group or Move in Layers or Properties, adds, removes or moves a sibling before a locked part · **Effect:** a part the user locked can be changed by hand
 **Why not fixed now:** it needs the lock anchors resolved in the frame the way pins are (by text and tag first, the path second), a larger change than this round
 **Fix prompt:**
 > Resolve `locks.elements` anchors through the frame like comment pins (`anchor.text`, `html` tag, then `selector`) in `lockOf` callers (`feature-layers.ts` `lockedPart`, `feature-properties.ts`, `feature-edit-text.ts`), and move the row's lock badge with it. Test: a lock keeps its part after a sibling is inserted before it
@@ -784,3 +784,67 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > With KI-213's fix (lock anchors resolved in the frame by text and tag first, then path), have the page send the locked parts it resolved, or resolve the anchors on the service by text and tag as `locateElement` does, and refuse a Replace or link whose target the scanner and the frame place differently. Test with `<p><div>Sign in</div></p>` under a lock on the div
 
+
+### KI-230: The phone menu's Layers entry doesn't say whether the drawer is open
+🟡 Nit · found 2026-12-21 (QA WP-C5b UI round 3) · `src/ui/components/kit.ts` (`MenuEntry`, `openMenu`), `src/ui/model/viewer-menu.ts` · owner: ui-ux-developer
+**What:** in the phone's ⋯ menu, Layers is a plain `menuitem`: a screen reader hears "Layers" whether the drawer is open or not. References, Tweaks and the other drawer entries are the same: the kit's menu entries carry no checked or expanded state
+**Who:** the OpenChamber user with a screen reader on a phone · **Seen:** heard only · **Happens:** opening the ⋯ menu while a drawer is open · **Effect:** they can't tell from the menu whether the drawer is open
+**Why not fixed now:** it needs a checked state in the shared menu (a `menuitemcheckbox` with `aria-checked`) for every drawer entry, not one
+**Fix prompt:**
+> Add `checked?: boolean` to `MenuEntry` in `src/ui/components/kit.ts`; when it is set, `openMenu` draws the row as `role="menuitemcheckbox"` with `aria-checked`. In `viewerMenuEntries` pass `checked` for the Layers, References and Tweaks entries from the open drawer. Test in `test/ui/viewer-menu-model.test.ts`, and the role in `qa-6a-ui-r3-header.mjs`
+
+### KI-231: On a tablet at 320 px a single page's tools row takes two lines
+🔵 FYI · found 2026-12-21 (QA WP-C5b UI round 3) · `src/ui/wall/design-view.ts` (the rail's tools row), `src/ui/styles/canvas-layers.css` · owner: ui-ux-developer
+**What:** under a coarse pointer the Layers icon and Find are 44 px targets, so at 320 px the design system chip, Layers and Find go to a second line under View and Comment (161 px header, 109 px at 480). Layers alone costs no row now that Find shares it (`qa-6a-ui-r3-header` checks the header with and without it)
+**Who:** the OpenChamber user on a tablet with a narrow rail · **Seen:** visible · **Happens:** a single-page design on a 320 px rail with a finger · **Effect:** about 50 px less of the page
+**Why not fixed now:** the row is shared with Find (WP-C6); moving the tools into the ⋯ menu under a coarse pointer at that width is a header decision for both
+**Fix prompt:**
+> In `design-view.ts`, when the rail is under 360 px and the pointer is coarse, put Layers and Find in the ⋯ menu (as on a phone, `layers: true` in `viewerMenuEntries`) instead of the tools row, and assert the header height in `qa-6a-ui-r3-header.mjs`
+
+### KI-232: Your text is gone when the design is closed
+🔵 FYI · found 2026-12-21 (QA WP-C5b UI round 3) · `src/ui/wall/feature-layers.ts` (`leftover`) · owner: ui-ux-developer
+**What:** typed CSS the Code panel let go of (its rule changed, another part was picked, the drawer closed) waits in "Your text" until dismissed, but only while the design is open: leaving the design drops it with no word, as an unsaved draft in the panel always was
+**Who:** the OpenChamber user who types CSS and leaves without saving · **Seen:** not shown · **Happens:** leaving the design with Your text or a draft · **Effect:** typed text lost
+**Why not fixed now:** keeping it across designs needs a place to store drafts (the comment drafts' store is per pin), a larger change than this round
+**Fix prompt:**
+> Keep the Code drafts and Your text per design in the same session store the comment drafts use (`src/ui/model/comment-drafts.ts`), restore them when the design opens again, and say so in the panel ("Your text from before"). Test in a view-model test
+
+### KI-233: Ctrl+F or Cmd+F does not open Find while a design frame has the keyboard
+🟣 Minor · found 2026-12-21 (WP-C6 UI) · `src/ui/wall/feature-find.ts` (the key handler), `src/guest/bridge/**` (the forwarded keys) · owner: ui-ux-developer with backend-developer
+**What:** the shortcut works anywhere in the host page, but a click inside a design frame gives that frame the keyboard, and the bridge forwards only a fixed set of keys to the page, so Ctrl+F or Cmd+F there reaches the browser instead of Find. The Find button works everywhere
+**Who:** the OpenChamber user who reaches for the shortcut right after clicking on a design · **Seen:** visible (the browser's own find opens or nothing happens) · **Happens:** a design frame has the focus · **Effect:** one extra click on Find
+**Why not fixed now:** the forwarded key set lives in `src/guest`, outside the UI lane
+**Fix prompt:**
+> Add Ctrl+F and Cmd+F to the keys the frame bridge forwards (`src/guest/bridge/`), with the usual `preventDefault` inside the frame, and let `feature-find.ts` take the forwarded key like the Layers shortcut does. Test: a scenario that clicks a design, presses Ctrl+F and expects the bar open
+
+### KI-234: Layout guides have no keyboard shortcut
+🔵 FYI · found 2026-12-21 (WP-C6 UI) · `src/ui/wall/feature-guides.ts` · owner: ui-ux-developer
+**What:** guides are turned on and tuned from a board's ⋯ menu only (two steps). A Shift+G toggle was left out: the wall's key handling is shared and a key for one feature there needs the keyboard map decided first
+**Who:** the OpenChamber user who toggles guides often · **Seen:** not shown · **Happens:** always · **Effect:** two presses instead of one key
+**Why not fixed now:** the wall's key map is a shared decision, not one feature's
+**Fix prompt:**
+> Decide the key in the wall's shortcut list (`docs/SPEC.md` keyboard section), then call the guides toggle for the selected board from `input-controller.ts`. Keep the ⋯ entries
+
+### KI-235: A line from a paused or still loading board leaves from the middle of the board
+🔵 FYI · found 2026-12-21 (WP-C6 UI) · `src/ui/wall/links-layer.ts` · owner: ui-ux-developer
+**What:** Show links finds where each linked part sits by asking its frame, so a board that is paused (the rail keeps only a few frames live) or not loaded yet has no part to ask: its lines leave from the middle of the board instead of the part. They move to the part when the frame loads
+**Who:** the OpenChamber user with Show links on in the rail · **Seen:** visible · **Happens:** a board that is not live · **Effect:** a line starts in the wrong place until the board loads
+**Why not fixed now:** the exact place needs the frame running; reading it from the source alone would mean laying the page out in the host, which the sandbox rules out
+**Fix prompt:**
+> Draw the line from the board's edge nearest the target instead of its middle while the frame is not live, and mark it dashed lighter, so it reads as "from this screen" rather than "from this part"
+
+### KI-236: Play from here following a link is covered by view-model tests only
+🔵 FYI · found 2026-12-21 (WP-C6 UI) · `test/ui/links-model.test.ts`, `src/ui/wall/wall.ts` (`playMove`) · owner: ui-ux-developer
+**What:** the harness can press the ⋯ entry and checks the camera lands on the screen, but it cannot click a link inside a design frame, so the camera following a link in Play is proved by the `playMoveTarget` tests and not by a scenario
+**Who:** a maintainer changing `playMove` · **Seen:** not shown · **Happens:** never at runtime · **Effect:** a regression there would show only in a folder install
+**Why not fixed now:** it needs the frame bridge to accept a scripted click, which the harness has no way to send
+**Fix prompt:**
+> In a folder-installed smoke test, open a canvas with a `data-dc-goto` link, press Play from here and click the link: the camera should move to the target board and the frame should not swap. Add it to `documentation/smoke/`
+
+### KI-237: The wall itself pans slowly at 120 screens when the CPU is slowed four times
+🔵 FYI · found 2026-12-21 (WP-C6 UI) · `src/ui/wall/wall.ts`, `src/ui/wall/camera-controller.ts` · owner: ui-ux-developer
+**What:** with 120 screens (81 boards drawn) and the CPU slowed four times, 90 wheel pans give a frame p95 of about 70 to 85 ms with Show links on or off. The lines add nothing to it (they are three SVG paths); the cost is the wall's own: every pan sets four custom properties on the stage (`--dc-grid-x` and the rest), which restyles every board
+**Who:** the OpenChamber user on a slow machine with a very large wall · **Seen:** visible (choppy pan) · **Happens:** a canvas at its screen cap · **Effect:** a pan that is not smooth
+**Why not fixed now:** it is the camera's design (Phase 4 C-1) and a change there touches every wall feature
+**Fix prompt:**
+> Move `--dc-grid-x`, `--dc-grid-y` and `--dc-grid` off the stage onto the grid layer's own element (or paint the grid on a canvas), so a pan changes one element's style, and re-measure with `canvas-links` (the 120 screen block prints both numbers)

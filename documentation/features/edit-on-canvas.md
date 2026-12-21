@@ -54,8 +54,8 @@ Keyboard: Tab or Shift+Tab from the comment box reaches the toolbar (named "Acti
 Pure rules (what's editable and why not, what Enter sends, the sentences, placement, the Ctrl+Z slot): `src/ui/model/edit-text-model.ts`, `src/ui/model/card-place-model.ts` and `src/ui/model/wall-input.ts`. DOM: `src/ui/wall/{selection-toolbar,text-editor,feature-edit-text,pick-layer}.ts`, `src/ui/components/edit-notice.ts`. No message from a design frame ever starts a write: the frame only answers "what is this element?" and the write starts from Save.
 
 ## Links between screens and Find and replace (WP-C6, service side)
-The page half (the find bar, the link picker, connectors and Play from here) is not built yet; the contract it builds
-on is `documentation/specs/phase-4-c6-ui-contract.md`.
+The page half is described in the next section, "Find and replace, links, Play from here and layout guides: what the
+user sees"; the contract it builds on is `documentation/specs/phase-4-c6-ui-contract.md`.
 
 **Link to... and Remove link** (canvas only). The user picks a part on a screen and a screen of the same canvas. The
 service finds the part again in the screen's file (as every element edit does), checks the screen is still on the
@@ -97,6 +97,50 @@ The same rules hold: the file must be the bytes the page searched, only that pla
 and read again. A place in a locked part is refused with "This part is locked. Unlock it to change it.", and a place
 that isn't there any more with "That place isn't there any more. Search again; nothing was replaced." One version and
 one Undo each.
+
+## Find and replace, links, Play from here and layout guides: what the user sees
+Everything here is on a canvas on the full-screen page; the rail and a phone get the reading parts and say where the
+rest is. Text from a design only ever reaches the screen as plain text.
+
+**Find and replace.** A Find button (the Layers button's neighbour; in the ⋯ menu on a phone) or Ctrl+F / Cmd+F opens a
+card over the top of the wall. Type what to find: the places are listed by screen with the match in context, and Next and
+Previous (also Enter and Shift+Enter) step through them, moving the wall to the place. This screen, This wall and (with
+several walls) All walls set how far to look; a page design has no scope. Replace with sits under Find; Replace puts the
+new text in the chosen place and Replace all (N) in every place, one Undo for each. Replace all has no confirm dialog:
+the button says how many, and Undo puts every file back. Every refusal shows the service's own sentence; a stale one
+offers Search again and keeps what was typed. A phone looks through the places and cannot replace. Searching reads each
+screen's source once, until its file changes (a wall of 120 screens is read six at a time), and a list of thousands of
+places draws only the rows in view. Steps: find and replace everywhere is 4 (open, type, type, Replace all).
+Known gap: Ctrl+F is not caught while a design frame has the keyboard (KI-233); the button always works.
+
+**Link to...** Pick a part (1), press Link to... on its toolbar (2), choose a screen (3). The list is this canvas's
+screens (a closed list, the screen the part is on marked "this screen"), with the part's current link in words under it
+and Remove link when it has one. One `goto` edit, one Undo. A part the user locked, and a link the agent wrote as an
+`<a href>`, show their reason under the list and cannot be changed here. A phone and an old version say so.
+
+**Show links** (the ⋯ menu, Show links / Hide links) draws a line from each linked part to the board of its screen, in
+the wall's own space so it pans and zooms with the boards, with a dot at the part and an arrowhead at the screen. A link
+the agent wrote as `href` is drawn dotted. Lines never take a click and sit under the toolbar and cards; a screen reader
+gets the same links as a list (the first 60, then a count). At most 400 lines are drawn, and the wall says so. "No
+links on this wall yet", "Reading the links..." and a failed read are each said in a quiet line at the top of the wall.
+Three SVG paths hold all the lines, so a wall of 120 screens pans as fast with them as without (`canvas-links` prints
+both numbers).
+
+**Play from here.** A screen's ⋯ menu has Play from here (2 steps: ⋯, Play from here): the page goes to Play and the
+wall moves to that screen. In Play on the full-screen page, a link to another screen of the open wall moves the camera
+to that screen instead of swapping the frame. It is off for a screen with no file and on an old version.
+
+**Layout guides.** A board's ⋯ menu has Show layout guides (2 steps: ⋯, Show layout guides), which saves a starting
+guide for that board's width (a phone 4 columns, a tablet 8, a laptop 12) in `layout.json` under `guides` and draws it
+over that board only, as tinted columns with a hatched margin on each side; Layout guides... opens a card to change
+Columns, Gutter and Margin with steppers and a live preview, Reset (the starting numbers for that width), Cancel
+(also Escape) and Apply; Hide layout guides takes them off. Typed numbers are checked as they are typed: letters, empty
+and infinity are refused with what to type, a decimal is rounded, a negative or huge number is clamped to the range
+(Columns 1 to 24, Gutter and Margin 0 to 1,000) and the sentence says so, and columns that cannot fit the board are
+refused. Nothing is saved from a refused number and the preview keeps the last good one. Apply is one `layout` edit
+with reason `guides`, one Undo; a refusal shows the service's sentence and keeps what was typed. The guides are a view:
+nothing in the design changes, and the agent can read them. They show on the rail, on a phone and on an old version;
+they are changed only on the full-screen canvas page.
 
 ## What the agent is told
 Each hand edit adds one short structured entry to the design's hand-edit record (`.chamber/edits.json`). The next message the user sends about the design starts with a summary of those entries, so the agent re-reads the files before changing them; after it is sent, the entries are cleared. An undone edit that was not sent yet is simply removed; one that was already sent adds "Undid: …". The record holds only short quotes (80 characters at most) and fixed fields, never free text, so nothing written into the design folder can slip extra instructions into the user's message.
