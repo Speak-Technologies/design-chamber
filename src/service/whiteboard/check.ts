@@ -52,6 +52,7 @@ import { readPlainBounded } from '../root.ts';
 import { resolvePlainTarget } from '../paths.ts';
 import { contentMatches } from '../systems/assets.ts';
 import { isSafeRel } from '../versions-index.ts';
+import { picturesOf } from './export/pictures.ts';
 
 /** `dc check --screen` / `design_check` `screens` on a board (AD-26). */
 export const BOARD_SCREENS_REFUSAL = 'screens is for a canvas. To look closer at a whiteboard use dc look (design_look) with page:, section: or item:.';
@@ -516,14 +517,13 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
     const scene: Scene = { ...page.scene, items, faces: [...new Set(items.flatMap((node) => [...node.faces]))].sort() };
     const assets = new Map<string, string>();
     let inlined = 0;
-    for (const node of items) {
-      for (const prim of node.prims) {
-        if (prim.kind !== 'image' || assets.has(prim.rel) || inlined >= INLINE_PICTURES_TOTAL_MAX) continue;
-        const picture = await pictureDataUrl(dir, prim.rel);
-        if (picture !== null && inlined + picture.bytes <= INLINE_PICTURES_TOTAL_MAX) {
-          assets.set(prim.rel, picture.url);
-          inlined += picture.bytes;
-        }
+    // The SVG writes a picture once for every place it is shown, so it costs that many times (as an SVG export does).
+    for (const wanted of picturesOf([scene])) {
+      if (wanted.kind !== 'image' || inlined >= INLINE_PICTURES_TOTAL_MAX) continue;
+      const picture = await pictureDataUrl(dir, wanted.rel);
+      if (picture !== null && inlined + picture.bytes * wanted.uses <= INLINE_PICTURES_TOTAL_MAX) {
+        assets.set(wanted.rel, picture.url);
+        inlined += picture.bytes * wanted.uses;
       }
     }
     const background = deps.looks[checked.scheme].background;

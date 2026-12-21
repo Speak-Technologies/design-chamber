@@ -193,6 +193,23 @@ describe('the static pass', () => {
     ]);
   });
 
+  test('renderTrusted counts an inlined picture once per place it is shown, since the SVG writes it that many times', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const placed = async (places: number, name: string): Promise<number> => {
+      const items: BoardItem[] = Array.from({ length: places }, (_, n) => ({ id: `im_${n}`, type: 'image', src: 'assets/photo.png', x: n * 200, y: 0, w: 100, h: 100 }) as BoardItem);
+      const dir = await writeBoard(tmp, boardOf(items), { 'assets/photo.png': png }, name);
+      await truncate(path.join(dir, 'assets', 'photo.png'), 7 * 1024 * 1024);
+      const wb = adapter();
+      const plan = await wb.check.plan(dir, SIGNAL, null);
+      assert.ok(!('refused' in plan));
+      const html = (await wb.renderTrusted(dir, SIGNAL, plan.parts[0])).html;
+      return html.split('data:image/png').length - 1;
+    };
+    assert.equal(await placed(4, 'four-places'), 4, '28 MB of the 32 MB: inlined at each place');
+    assert.equal(await placed(5, 'five-places'), 0, '35 MB: over the cap, so it is a grey box');
+  });
+
   test('renderTrusted never reads a big picture whole: a sparse 50 MB file leaves no data: URL and no 50 MB buffer', async (t) => {
     const tmp = await useTmpRoot(t, 'dc-wb-check-');
     const items: BoardItem[] = [{ id: 'im_a', type: 'image', src: 'assets/big.constructor', x: 0, y: 0, w: 100, h: 100 }, { id: 'im_b', type: 'image', src: 'assets/big.png', x: 200, y: 0, w: 100, h: 100 }];
