@@ -796,15 +796,6 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Draw the finished uploads as "Added" rows in `src/ui/systems/asset-groups-view.ts` and read the system once when the queue is empty, then set `BATCH_RELOAD_EVERY` to a very large number and re-run the 100 file check in `qa-p5-ui-attacks.mjs`.
 
-### KI-172: The harness's `patchDetail` doesn't tell an open system page
-🟡 Nit · found 2026-12-21 · `test/ui/visual/fake-systems.ts` (`patchDetail`) · owner: ui-ux-developer
-**What:** `patchDetail` sends a system event with no system id, which the list reads and an open system page ignores. A scenario that patches a system while its page is open and wants the page to read it again has to call `redrawScreens` as well.
-**Who:** whoever writes a scenario · **Seen:** invisible
-**Happens:** a patch after the page opens · rare · **Effect:** a check that waits for a refresh times out
-**Why not fixed now:** other scenarios rely on the patch not reloading the page
-**Fix prompt:**
-> In `patchDetail` call `deps.emitSystem(id, 'files')` when it exists, and run every scenario that calls it (`design-system-resync`, `design-system-depth`, `system-files`, `system-screens`).
-
 ### KI-173: Scrolling back over pictures that already loaded costs more than the first scroll
 🟣 Minor · found 2026-12-21 · `src/ui/systems/asset-groups-view.ts`, `src/ui/styles/system-assets.css` (`.dc-ag-tile`) · owner: ui-ux-developer
 **What:** with 1,000 pictures at CPU x4, a first scroll down the asset tiles holds a frame interval p95 of 17.5 ms. Scrolling back up over tiles whose pictures have loaded gives 30 to 75 ms. `system-assets.mjs` now scrolls further down in each of its three passes so it measures the first scroll, which is what a user does most.

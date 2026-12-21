@@ -92,7 +92,7 @@ import { mountFilesView, type FilesHost } from './files-view.ts';
 import { renderCover } from './system-cover.ts';
 import { NO_SYSTEM_FILES, groupsOf } from '../model/asset-groups-model.ts';
 import { coverView } from '../model/cover-model.ts';
-import { ASK_ABOUT_LABEL, ASK_CHIPS_FULL, ASK_SUBJECT_MAX, ASK_OFF_VIEWING, askAboutText, mergedAsk, moreEntriesLine, sectionSubject } from '../model/ask-about-model.ts';
+import { ASK_ABOUT_LABEL, ASK_CHIPS_FULL, ASK_SUBJECT_MAX, attachedGone, ASK_OFF_VIEWING, askAboutText, mergedAsk, moreEntriesLine, sectionSubject } from '../model/ask-about-model.ts';
 import { GROUPS_NEED_FILES, groupsOf as componentGroupsOf } from '../model/component-groups-model.ts';
 import { readOnlyFilesLine, shownText } from '../model/system-files-model.ts';
 import { mountSystemScreens, type ScreensHandle } from './system-screens.ts';
@@ -394,7 +394,15 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       pictures.invalidate();
       living = nextLiving;
       load = 'ready';
-      if (next.unreadable === null) lastReadable = next;
+      if (next.unreadable === null) {
+        lastReadable = next;
+        // The agent took an entry out while it was attached: its chip goes too, and the user is told.
+        const gone = askBar.selections().filter((chip) => sectionOfHit(next, chip.key) === null);
+        if (gone.length > 0) {
+          askBar.removeSelections(gone.map((chip) => chip.key));
+          toast('info', attachedGone(gone.length));
+        }
+      }
       screens.setDetail(screensSource(next, lastReadable));
       if (!isCovered(next, section) && !expanded.size) section = SYSTEM_SECTIONS.find((candidate) => isCovered(next, candidate)) ?? 'overview';
       expanded.add(AREA_OF_SECTION[section]);
@@ -501,7 +509,11 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     expanded.add(AREA_OF_SECTION[next]);
     selectedEntry = entry ?? firstEntryOf(detail, next);
     board.focusEntry(selectedEntry);
-    if (entry !== undefined) askBar.setSelection(entrySelection(detail, entry, next));
+    if (entry !== undefined) {
+      // Looking at another row keeps the entries already attached (Ask about this builds the list; × or Send empties it).
+      if (askBar.selections().length === 0) askBar.setSelection(entrySelection(detail, entry, next));
+      else if (askBar.addSelection(entrySelection(detail, entry, next)) === 'full') toast('info', ASK_CHIPS_FULL);
+    }
     askingNote = false;
     paintPanel();
     if (!compact && next === 'assets' && (filesLoad === 'idle' || filesStale)) void loadFiles();

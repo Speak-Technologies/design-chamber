@@ -149,6 +149,7 @@ export const mountFilesView = (host: FilesHost): FilesView => {
       applySearch(value.slice(0, SEARCH_MAX));
     },
   });
+  searchHost.querySelector('input')?.setAttribute('data-focus-key', 'fv:search');
   const kindHost = h('div', { class: 'dc-inline-select dc-fv-select' });
   const kindSelect: SelectHandle = mountSelect(kindHost, {
     label: 'Kind',
@@ -208,7 +209,8 @@ export const mountFilesView = (host: FilesHost): FilesView => {
 
   const askBox = h('div', { class: 'dc-fv-ask', role: 'group', 'aria-label': 'Remove used files?', hidden: true });
   const list = h('ul', { class: 'dc-fv-list', role: 'list', 'aria-label': 'Files' });
-  const message = h('div', { class: 'dc-fv-message', hidden: true });
+  // A focus key lets the page hand the keyboard back after it draws its panel again.
+  const message = h('div', { class: 'dc-fv-message', hidden: true, 'data-focus-key': 'fv:message', tabindex: '-1' });
   const ready = h('div', { class: 'dc-fv-ready' }, toolbar, bar, askBox, alertBox, list);
   const el = h('div', { class: 'dc-fv', 'data-state': 'idle' }, live, head, strip, lockLine, message, ready);
 
@@ -337,6 +339,9 @@ export const mountFilesView = (host: FilesHost): FilesView => {
     }
   };
 
+  /** Undo from the strip was pressed with the keyboard: once the files are drawn again, the search box takes it. */
+  let focusRestored = false;
+
   const undoLast = (): void => {
     const move = recent;
     if (move === null || undoing) return;
@@ -348,6 +353,8 @@ export const mountFilesView = (host: FilesHost): FilesView => {
     }
     undoing = true;
     recentProblem = null;
+    // Taken before the strip draws again: the button the keyboard is on is replaced by its loading look.
+    const hadFocus = document.activeElement instanceof HTMLElement && strip.contains(document.activeElement);
     paintStrip();
     void host.undo(move.editId).then((failure) => {
       undoing = false;
@@ -355,6 +362,8 @@ export const mountFilesView = (host: FilesHost): FilesView => {
       if (failure === null) {
         recent = null;
         say('Undone. The files are back.');
+        // The strip goes with its Undo button: the keyboard waits on the message and lands in the list once the rows are back.
+        focusRestored = hadFocus;
         host.reload();
       } else {
         recentProblem = failure.gone ? FILES_UNDO_GONE : `${FILES_UNDO_FAILED} ${failure.sentence}`;
@@ -688,7 +697,18 @@ export const mountFilesView = (host: FilesHost): FilesView => {
     message.replaceChildren(...nodes.filter((node): node is HTMLElement => node !== null));
   };
 
+  /** The list went (every file moved, a failed read): what had the keyboard in it moves to the message, never to the page. */
   function paint(): void {
+    // The message counts too: it is hidden and shown again on each draw, which drops the keyboard from it.
+    const hadFocus = document.activeElement instanceof HTMLElement && (ready.contains(document.activeElement) || document.activeElement === message);
+    paintState();
+    if (hadFocus && ready.hidden && !message.hidden) {
+      message.tabIndex = -1;
+      message.focus();
+    }
+  }
+
+  function paintState(): void {
     if (disposed) return;
     const view = input.view;
     const stateName = input.state === 'ready' && view !== null ? (view.files.length === 0 ? 'empty' : 'ready') : input.state;
@@ -746,6 +766,11 @@ export const mountFilesView = (host: FilesHost): FilesView => {
         if (!question.paths.every((path) => live.has(path))) question = null;
       }
       paint();
+      if (focusRestored) {
+        const now = document.activeElement;
+        if (!ready.hidden && (now === document.body || now === message || now === null)) searchHost.querySelector<HTMLElement>('input')?.focus();
+        if (!ready.hidden || now !== document.body) focusRestored = false;
+      }
     },
     undoLast,
     dispose: () => {

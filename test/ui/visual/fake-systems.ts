@@ -1347,6 +1347,8 @@ export const createFakeSystems = (deps: {
         detail.snapshot = { at: ago(DAY), by: 'agent', tampered: false, treeHash: 'tree-1' };
         detail.livingPage = state === null ? null : { state, sentence: LIVING_SENTENCE[state] };
       },
+      // Note for scenario authors: this sends a system event with no system id. The list reads it; an open system page does
+      // not, so a scenario that patches while the page is open and wants it read again calls `redrawScreens` too.
       patchDetail: (id, patch) => {
         const detail = detailFor(find(id));
         const { home, ...rest } = patch;

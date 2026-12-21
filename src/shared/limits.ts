@@ -463,7 +463,7 @@ export const SYSTEM_COMPONENT_GROUPS_MAX = 24;
  * Video bytes the specimen board plays (S1): videos are inlined into the board document (`RENDER_DOC_MAX_BYTES`), so
  * past this total a video shows a sentence instead of playing. One video at its 32 MB cap does not always fit: base64 makes
  * it about 43 MB, so with about 14 MB of fonts and logos the document passes 60 MB, and then the board is drawn once more
- * playing no video at all, each video card saying why (`bundleBoard` in board-assemble.ts).
+ * playing no video at all, each video card saying why (KI-134, `bundleBoard` in board-assemble.ts).
  */
 export const SYSTEM_BOARD_VIDEO_BYTES_MAX = 32 * 1024 * 1024;
 /** Disk-staged `media` uploads (system video, PDF and pictures, S1) open at once. */

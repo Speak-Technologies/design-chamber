@@ -289,6 +289,8 @@ export const mountAssetGroups = (host: AssetGroupsHost): AssetGroupsView => {
         paint();
       }
     }
+    // The last upload of a batch was cancelled or failed: the ones that landed before it still need their read.
+    if (sinceReload > 0 && !disposed) await host.added().catch(() => undefined);
     pumping = false;
     paint();
   };

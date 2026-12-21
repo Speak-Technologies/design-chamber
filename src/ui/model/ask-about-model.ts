@@ -44,3 +44,7 @@ export const ASK_CHIPS_FULL = 'One message can carry up to 10 entries. Send this
 
 /** The last line of a message about several entries: the first goes in the route's entry, the rest are named here by key. */
 export const moreEntriesLine = (keys: readonly string[]): string => `Also about these entries: ${keys.join(', ')}`;
+
+/** Said when the agent changed the system and entries the user had attached are not in it any more. */
+export const attachedGone = (count: number): string =>
+  count === 1 ? 'An entry you attached is no longer in this design system, so it was taken off your message.' : `${count} entries you attached are no longer in this design system, so they were taken off your message.`;

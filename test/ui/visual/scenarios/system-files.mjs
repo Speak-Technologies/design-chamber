@@ -319,6 +319,36 @@ const chipsFlow = async (h, theme) => {
   await p.close();
 };
 
+
+// ---------------------------------------------------------------------------------------------- chips and the row click, an entry the agent removes
+const goneFlow = async (h, theme) => {
+  const tag = `files-chips-gone-page-1400-${theme}`;
+  const p = await h.openPage({ width: 1400, height: 1000, surface: 'page', theme, label: tag });
+  console.log(tag);
+  await h.listReady(p);
+  await seedComponents(p, []);
+  await openSystem(h, p, 'page', tag);
+  await showSection(h, p, 'components', tag);
+  const entry = (id) => `.dc-sp-entry[data-entry="component:${id}"]`;
+  const chips = () => p.guest('return doc.querySelectorAll(".dc-ask-chip:not([hidden])").length');
+  for (const id of ['button', 'card']) {
+    await press(p, `${entry(id)} .dc-sp-more, ${entry(id)} .dc-cg-more`);
+    await p.click('[role=menuitem]', { text: 'Ask about this' });
+  }
+  await h.checkSoon(async () => (await chips()) === 2, `${tag}: two components, two chips`);
+  // a plain click on another row (to look at it) keeps the chips
+  await p.click(`${entry('input')} .dc-sp-name`);
+  await p.settle(300);
+  h.check((await chips()) === 3, `${tag}: clicking another row adds its chip and keeps the others (${await chips()})`);
+  // the agent removes one while it is attached
+  await p.host(`${FAKE}.systems.patchDetail('tidepool', { components: ${JSON.stringify(COMPONENTS.filter((one) => one.id !== 'button'))}, componentGroups: [] }); ${FAKE}.systems.redrawScreens('tidepool'); true`);
+  await h.checkSoon(async () => (await chips()) === 2, `${tag}: the chip of an entry that is gone goes too (${await chips()})`);
+  const left = await p.guest('return [...doc.querySelectorAll(".dc-ask-chip:not([hidden]) .dc-ask-chip-text")].map((n) => n.textContent).join("|")');
+  h.check(!left.includes('Button') && left.includes('Card'), `${tag}: the others stay (${left})`);
+  await p.shot(`${tag}-1`);
+  await p.close();
+};
+
 // ---------------------------------------------------------------------------------------------- states
 const statesFlow = async (h, theme) => {
   const tag = `files-states-page-1400-${theme}`;
@@ -711,6 +741,7 @@ export const run = async (h) => {
     await go(`files-${theme}`, () => filesFlow(h, theme));
     await go(`ask-${theme}`, () => askFlow(h, theme));
     await go(`chips-${theme}`, () => chipsFlow(h, theme));
+    await go(`chips-gone-${theme}`, () => goneFlow(h, theme));
     await go(`groups-${theme}`, () => groupsFlow(h, theme));
     await go(`manage-${theme}`, () => manageFlow(h, theme));
     for (const width of [320, 480]) await go(`rail-${width}-${theme}`, () => railFlow(h, 'panel', width, theme));

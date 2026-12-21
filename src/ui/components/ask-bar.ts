@@ -50,6 +50,8 @@ export type AskBarHandle = {
   addSelection: (next: WallSelection) => 'added' | 'present' | 'full';
   /** Every attached entry, the first chip first. */
   selections: () => WallSelection[];
+  /** Take these entries' chips off (their entry is gone from the system). Does not call `onChipRemoved`. */
+  removeSelections: (keys: readonly string[]) => void;
   /**
    * A chip that names something other than a wall element (a whiteboard's selection, or what is on show): its words
    * only. Removing it calls `onChipRemoved`; the caller keeps what the chip stands for. An element chip outranks it.
@@ -278,6 +280,12 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
     },
     selection: () => selection,
     selections: () => (selection === null ? [] : [selection, ...extras]),
+    removeSelections: (keys) => {
+      const left = (selection === null ? [] : [selection, ...extras]).filter((one) => !keys.includes(one.key));
+      selection = left[0] ?? null;
+      extras = left.slice(1);
+      paint();
+    },
     addSelection: (next) => {
       const attached = selection === null ? [] : [selection.key, ...extras.map((one) => one.key)];
       const answer = chipAddition(attached, next.key);
