@@ -257,9 +257,16 @@ export const relayEmbedChanges = (deps: { hub: Pick<ChangeHub, 'subscribe' | 'em
     const slug = event.slug;
     // A removed design embeds nothing any more (a removed data page still reaches its embedders below).
     if (event.kind === 'removed') deps.map.forget(slug);
-    if (deps.isDesign(slug)) return;
     const embedders = deps.map.embedders(slug).filter((one) => one.slug !== slug);
     if (embedders.length === 0) return;
+    // A listener must never throw into the hub: an index that can't answer (not ready, a placeholder) relays nothing.
+    let design: boolean;
+    try {
+      design = deps.isDesign(slug);
+    } catch {
+      return;
+    }
+    if (design) return;
     relaying = true;
     try {
       for (const one of embedders) deps.hub.emit({ slug: one.slug, kind: 'files', files: one.files, origin: 'user' });

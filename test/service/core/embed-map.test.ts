@@ -92,3 +92,25 @@ test('embed relay: two items naming each other never loop, even when neither is 
   assert.equal(count, 1);
   off();
 });
+
+test('embed relay: never throws into the hub; with no embedders the design index is not even asked', () => {
+  const hub = createChangeHub('embed-throw');
+  const map = createEmbedMap();
+  let asked = 0;
+  const off = relayEmbedChanges({
+    hub,
+    map,
+    isDesign: () => {
+      asked += 1;
+      throw new Error('index not ready');
+    },
+  });
+  assert.doesNotThrow(() => hub.emit({ slug: 'sales', kind: 'files', files: ['data.json'] }));
+  assert.equal(asked, 0);
+  map.note('shop', 'index.html', ['sales']);
+  const seen: string[] = [];
+  hub.subscribe((event) => seen.push(String(event.slug)));
+  assert.doesNotThrow(() => hub.emit({ slug: 'sales', kind: 'files', files: ['data.json'] }));
+  assert.deepEqual(seen, ['sales'], 'an index that cannot answer relays nothing');
+  off();
+});
