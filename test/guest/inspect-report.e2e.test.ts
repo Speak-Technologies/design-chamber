@@ -133,7 +133,7 @@ const PAGE = (script: string): string => `<!doctype html><html><head><meta chars
 <div id="s-translate" style="width:100px;height:50px;transform:translate(20px, 4px)">x</div>
 <div style="rotate:180deg"><div id="s-inturned" style="width:100px;height:50px">x</div></div>
 </div>
-<div id="turned" style="position:absolute;left:100px;top:600px;width:100px;height:100px;transform:rotate(45deg);background:rgb(0, 128, 0)">x</div>
+<div id="turned" style="position:absolute;left:600px;top:600px;width:100px;height:100px;transform:rotate(45deg);background:rgb(0, 128, 0)">x</div>
 <script>${script}</script></body></html>`;
 
 type Out = Record<string, InspectReport | null> & { scrollY: number };
@@ -175,7 +175,8 @@ test('in Chrome: the backdrop runs from the text out to the first opaque colour,
   assert.ok(out.turned?.rect);
   const side = 100 * Math.SQRT2;
   assert.ok(Math.abs(out.turned.rect.w - side) < 0.5 && Math.abs(out.turned.rect.h - side) < 0.5, JSON.stringify(out.turned.rect));
-  assert.ok(Math.abs(out.turned.rect.x - (150 - side / 2)) < 0.5 && Math.abs(out.turned.rect.y - (650 - side / 2)) < 0.5, JSON.stringify(out.turned.rect));
+  // Right of the 500 px cases (x 579 to 721), so no font's line height can bring it over one of them.
+  assert.ok(Math.abs(out.turned.rect.x - (650 - side / 2)) < 0.5 && Math.abs(out.turned.rect.y - (650 - side / 2)) < 0.5, JSON.stringify(out.turned.rect));
   assert.deepEqual(out.turned.backdrop, ['rgb(0, 128, 0)']);
 
   // A picture or gradient behind the text, a blend mode or text clipped to a fill: the colours alone can't say.
