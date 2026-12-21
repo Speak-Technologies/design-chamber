@@ -8,8 +8,10 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { chartShape, THIN_SEARCH_MAX } from '../../../../src/shared/data/scene/charts.ts';
+import { chartShape, LABEL_GAP, THIN_SEARCH_MAX } from '../../../../src/shared/data/scene/charts.ts';
 import { layoutPart } from '../../../../src/shared/data/scene/layout.ts';
+import { FONT } from '../../../../src/shared/data/scene/prims.ts';
+import { FIT_SLACK, textWidth } from '../../../../src/shared/data/scene/text-width.ts';
 import type { ChartInput, Scene, SceneText } from '../../../../src/shared/data/scene/types.ts';
 import { flat } from './geometry.ts';
 
@@ -79,7 +81,8 @@ describe(`a layout of thousands of labels stays under ${BUDGET_MS} ms, the thinn
 });
 
 describe(`past ${THIN_SEARCH_MAX} categories a bar and line chart thins by width`, () => {
-  test('every kept label is whole, no two kept read the same, and the line says the true step', () => {
+  test('every kept label is whole, no two kept read the same, the line says the true step, and no more are dropped than must be', () => {
+    let judged = 0;
     for (const make of Object.values(SETS)) {
       for (const n of [THIN_SEARCH_MAX + 1, 2_000]) {
         const names = make(n);
@@ -94,8 +97,19 @@ describe(`past ${THIN_SEARCH_MAX} categories a bar and line chart thins by width
           const every = Number(/^Every (\d+)/.exec(note?.text ?? '')?.[1] ?? 1);
           const at = drawn.map((t) => names.indexOf(t.full)).sort((a, b) => a - b);
           for (let k = 1; k < at.length; k += 1) assert.equal((at[k] ?? 0) - (at[k - 1] ?? 0), every, `${n} at ${width}: kept ${at.join(', ')} for "Every ${every}"`);
+          // Not thinned more than it must be: a step of N slots gives a label N slots less the gap, so the widest
+          // name's need sets a step that fits them all (the end labels and the set's own room allow a little more).
+          if (drawn.length >= 4) {
+            const xs = drawn.map((t) => t.x).sort((a, b) => a - b);
+            const slot = ((xs[2] ?? 0) - (xs[1] ?? 0)) / every;
+            const widest = Math.max(...names.map((name) => textWidth(name, FONT.tick) / (1 - FIT_SLACK) + 0.01));
+            const enough = Math.ceil((widest + LABEL_GAP) / slot);
+            assert.ok(every <= Math.ceil(enough * 1.05) + 2, `${n} at ${width}: "Every ${every}" where ${enough} slots hold the widest name`);
+            judged += 1;
+          }
         }
       }
     }
+    assert.ok(judged >= 6, `only ${judged} layouts kept four labels or more`);
   });
 });
