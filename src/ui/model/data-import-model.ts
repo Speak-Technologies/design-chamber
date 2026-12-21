@@ -155,6 +155,32 @@ export const previewReadOptions = (choices: ImportChoices): ReadOptions => ({
 export const previewColumnHints = (choices: ImportChoices): ColumnHint[] => Object.entries(choices.types).map(([name, type]) => ({ name, type }));
 
 /**
+ * The preview's reader: the file is parsed once for each way of reading it (delimiter, header, encoding, decimal mark,
+ * date order) and kept, so a column type change only types the rows again (a 17 MB JSON file is not parsed again).
+ * `drop` lets the parsed rows go when the sheet closes; a parse that failed is not kept.
+ */
+export const previewReader = <P, R>(parse: (read: ReadOptions) => Promise<P>, type: (parsed: P, columns: ColumnHint[]) => R): { read: (choices: ImportChoices) => Promise<R>; drop: () => void } => {
+  let kept: { key: string; parsed: Promise<P> } | null = null;
+  return {
+    read: async (choices) => {
+      const read = previewReadOptions(choices);
+      const key = JSON.stringify(read);
+      if (kept === null || kept.key !== key) {
+        const mine = { key, parsed: parse(read) };
+        kept = mine;
+        mine.parsed.catch(() => {
+          if (kept === mine) kept = null;
+        });
+      }
+      return type(await kept.parsed, previewColumnHints(choices));
+    },
+    drop: () => {
+      kept = null;
+    },
+  };
+};
+
+/**
  * The read options sent with the file when it is added: everything as the preview showed it, so the service reads the
  * file the way the person saw it. JSON has no delimiter, and a file with no slash or dot dates has no date order.
  */

@@ -127,7 +127,7 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
     helper: 'Optional. The agent reads this with your file.',
     onChange: (next) => {
       question = next;
-      questionField.update({ error: next.length > QUESTION_MAX ? `Keep it under ${QUESTION_MAX.toLocaleString('en-US')} characters.` : undefined });
+      questionField.update({ error: next.length > QUESTION_MAX ? `Keep it under ${QUESTION_MAX.toLocaleString(locale)} characters.` : undefined });
     },
   });
 

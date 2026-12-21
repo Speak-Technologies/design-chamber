@@ -12,7 +12,7 @@ import { mountProgress, mountSelect, mountSwitch, type ProgressHandle, type Sele
 
 import type { DataPageResponse } from '../../shared/api.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
-import { readSourceFile } from '../../shared/data/read/source.ts';
+import { parseSourceFile, typeSourceTable } from '../../shared/data/read/source.ts';
 import type { ReadResult, ReadTable } from '../../shared/data/read/types.ts';
 import type { ColumnType, ReadOptions } from '../../shared/data/types.ts';
 import { errorText, h } from '../components/dom.ts';
@@ -31,9 +31,8 @@ import {
   HEADER_QUESTION,
   localeDateOrderOf,
   NO_CHOICES,
-  previewColumnHints,
+  previewReader,
   previewHead,
-  previewReadOptions,
   previewView,
   PREVIEW_HEAD_BYTES,
   progressLine,
@@ -144,7 +143,7 @@ export const mountImportPreview = (options: ImportPreviewOptions): ImportPreview
       const bad = column.bad > 0 ? h('span', { class: 'dc-data-import-bad' }, `${column.bad} blank`) : null;
       return h('th', { scope: 'col', 'data-picked': String(column.picked) }, name, holder, bad);
     });
-    const more = view.moreColumns > 0 ? [h('th', { scope: 'col', class: 'dc-data-import-more' }, `+${view.moreColumns.toLocaleString('en-US')} more`)] : [];
+    const more = view.moreColumns > 0 ? [h('th', { scope: 'col', class: 'dc-data-import-more' }, `+${view.moreColumns.toLocaleString(locale())} more`)] : [];
     const body = view.rows.map((row) =>
       h('tr', null, ...view.columns.map((column) => {
         const text = row[column.index] ?? '';
@@ -174,13 +173,19 @@ export const mountImportPreview = (options: ImportPreviewOptions): ImportPreview
     options.onState(next);
   };
 
+  // Parsed once per way of reading the file; a column type change only types the rows again (review item 6).
+  const reader = previewReader(
+    (read) => parseSourceFile([head?.bytes ?? new Uint8Array()], { name: options.file.name, read, localeDateOrder: dateOrderOfLocale }),
+    (parsed, columns) => typeSourceTable(parsed, columns),
+  );
+
   const run = async (): Promise<void> => {
     if (head === null) return;
     seq += 1;
     const mine = seq;
     let result: ReadResult;
     try {
-      result = await readSourceFile([head.bytes], { name: options.file.name, read: previewReadOptions(choices), columns: previewColumnHints(choices), localeDateOrder: dateOrderOfLocale });
+      result = await reader.read(choices);
     } catch (error) {
       result = { ok: false, refusal: { code: 'not-text', message: `Couldn’t read this file. ${errorText(error)}` } };
     }
@@ -245,6 +250,8 @@ export const mountImportPreview = (options: ImportPreviewOptions): ImportPreview
     dispose: () => {
       disposed = true;
       seq += 1;
+      reader.drop();
+      head = null;
       for (const select of typeSelects.splice(0)) select.dispose();
       for (const select of [delimiter, encoding, decimal, dateOrder]) select.dispose();
       header.dispose();

@@ -8,6 +8,7 @@ import { describe, test } from 'node:test';
 import { readSourceFile } from '../../../src/shared/data/read/source.ts';
 import type { ReadTable } from '../../../src/shared/data/read/types.ts';
 import {
+  previewReader,
   madeClosedLine,
   acceptDataFile,
   FILE_TYPES_LINE,
@@ -298,4 +299,39 @@ test('closing New data page after the page is made says where it went (review it
   assert.equal(madeClosedLine('A‮b'), 'Made Ab. Open it from the list to ask the agent.');
   assert.ok(madeClosedLine('x'.repeat(500)).length < 200);
   assert.ok(!madeClosedLine('a').includes('—'));
+});
+
+test('the preview parses a file once per way of reading it; a column type change only types it again (review item 6)', async () => {
+  const parses: string[] = [];
+  const typed: string[] = [];
+  let fail = false;
+  const reader = previewReader(
+    async (read) => {
+      parses.push(JSON.stringify(read));
+      if (fail) throw new Error('unreadable');
+      return { rows: 3 };
+    },
+    (parsed: { rows: number }, columns) => {
+      typed.push(columns.map((c) => `${c.name}:${c.type}`).join());
+      return parsed.rows;
+    },
+  );
+  assert.equal(await reader.read(NO_CHOICES), 3);
+  await reader.read(withChoice(NO_CHOICES, 'types', { amount: 'text' }));
+  await reader.read(withChoice(NO_CHOICES, 'types', { amount: 'number', region: 'text' }));
+  assert.equal(parses.length, 1, 'type changes do not parse the file again');
+  assert.deepEqual(typed, ['', 'amount:text', 'amount:number,region:text']);
+  await reader.read(withChoice(NO_CHOICES, 'delimiter', ';'));
+  assert.equal(parses.length, 2, 'a read option change parses again');
+  await reader.read(withChoice(NO_CHOICES, 'delimiter', ';'));
+  assert.equal(parses.length, 2, 'and is kept');
+  reader.drop();
+  await reader.read(withChoice(NO_CHOICES, 'delimiter', ';'));
+  assert.equal(parses.length, 3, 'dropped (the sheet closed): nothing is kept');
+  // A parse that failed is not kept: the next read tries again.
+  fail = true;
+  await assert.rejects(reader.read(withChoice(NO_CHOICES, 'header', false)));
+  fail = false;
+  assert.equal(await reader.read(withChoice(NO_CHOICES, 'header', false)), 3);
+  assert.equal(parses.length, 5);
 });

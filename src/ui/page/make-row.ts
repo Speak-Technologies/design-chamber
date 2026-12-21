@@ -9,6 +9,7 @@ import { createScope, h } from '../components/dom.ts';
 import { markIcon } from '../components/icons.ts';
 import { host } from '../guest.ts';
 import type { NewEntry } from '../model/new-model.ts';
+import { dragCarriesData } from '../data/data-new.ts';
 
 export const MAKE_ROW_STORAGE_KEY = 'library-make-row:page';
 const MAKE_ROW_TITLE = 'Make something new';
@@ -65,14 +66,13 @@ export const mountMakeRow = (options: MakeRowOptions): MakeRowHandle => {
       syncTabStops();
     });
     if (TAKES_A_FILE.has(entry.id) && !entry.disabled) {
-      const carriesFiles = (event: DragEvent): boolean => [...(event.dataTransfer?.types ?? [])].includes('Files');
       tile.addEventListener('dragenter', (event) => {
-        if (!carriesFiles(event)) return;
+        if (!dragCarriesData(event)) return;
         event.preventDefault();
         tile.dataset.dropOver = 'true';
       });
       tile.addEventListener('dragover', (event) => {
-        if (!carriesFiles(event)) return;
+        if (!dragCarriesData(event)) return;
         event.preventDefault();
         if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
       });

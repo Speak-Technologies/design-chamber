@@ -9,6 +9,7 @@
 // - text parts: the agent's paragraphs.
 // The card never decides a size: every number here is the plan's (`planDataView`).
 
+import { SHAPE_UNREADABLE } from '../../shared/data/view-html.ts';
 import { layoutPart } from '../../shared/data/scene/layout.ts';
 import type { Scene, SceneInput } from '../../shared/data/scene/types.ts';
 import type { PlannedPart, ViewPlan } from '../../shared/data/view-plan.ts';
@@ -290,7 +291,7 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
   const drawOk = (data: unknown): void => {
     const input = sceneInputOf(part, data);
     if (input === null) {
-      message('Couldn’t draw this part: its numbers came back in a shape this build can’t read.', 'retry');
+      message(SHAPE_UNREADABLE, 'retry');
       return;
     }
     const key = `scene:${part.scene.width}x${part.scene.height}:${deps.locale}:${part.title}:${part.summary}`;
