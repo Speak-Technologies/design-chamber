@@ -34,6 +34,9 @@ const byContext = new WeakMap<ServiceContext, DataService>();
  * The context's data service, made on first use with `keyFile` (beside settings.json; tests pass a scratch path). The
  * window's view.json is read beside it unless `viewFile` says where (null: none).
  */
+/** The context's data service when the data routes made one, else null (the chat reads with it when it is there). */
+export const dataServiceOrNull = (ctx: ServiceContext): DataService | null => byContext.get(ctx) ?? null;
+
 export const ensureDataService = (ctx: ServiceContext, options: { keyFile: string; viewFile?: string | null; now?: () => number; engine?: DataEngine }): DataService => {
   const existing = byContext.get(ctx);
   if (existing !== undefined) return existing;

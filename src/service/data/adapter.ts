@@ -8,6 +8,7 @@
 // Every read here is bounded and follows no link; nothing here throws for a bad file.
 
 import { ARTIFACT_TYPES, artifactTypeOf, type ArtifactFacts, type ArtifactTypeSpec } from '../../shared/artifact-types.ts';
+import { parseDataAnchor } from '../../shared/data/anchor.ts';
 import { parseDataJson } from '../../shared/data/data-json.ts';
 import { DATA_JSON_SCHEMA, type DataJson } from '../../shared/data/types.ts';
 import { designFileClass, INCOMING_DIR, type DesignFileClass } from '../../shared/design-files.ts';
@@ -79,6 +80,8 @@ export const createDataAdapter = (deps: DataAdapterDeps = {}): ArtifactAdapter =
     summarize: (dir) => summarizeData(dir),
     // artifact.json and the service state are written by the create itself (contract A.4); data.json follows.
     scaffold: () => [{ rel: DATA_JSON_FILE, bytes: new TextEncoder().encode(scaffoldDataText()) }],
+    // Data AD-D17: a comment points at a part or one of its points, by data (src/shared/data/anchor.ts).
+    parseAnchor: parseDataAnchor,
     check: data.check,
     renderTrusted: data.renderTrusted,
     lookParts: data.lookParts,

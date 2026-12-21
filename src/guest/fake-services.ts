@@ -992,13 +992,14 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       // Phase 4 whiteboard: the fake records none until src/guest/fakes/whiteboard.ts builds boards.
       case 'board':
         return `- Changed the board page "${e.pageTitle}" in board.json`;
-      // Phase 4 Data: the fake records none until src/guest/fakes/data.ts builds data pages.
+      // Phase 4 Data: a design's fake never records these (a data page's ledger is the service's); the words follow
+      // src/shared/agent/hand-edits.ts.
       case 'data-text':
-        return `- Changed the text of the part ${e.part} in data.json: "${e.before}" to "${e.after}"`;
+        return `- Changed the words of part ${e.part} in data.json: "${e.before}" to "${e.after}"`;
       case 'data-layout':
-        return `- Changed the layout in data.json: ${e.what}`;
+        return `- ${e.what} (data.json)`;
       case 'saved-rows':
-        return `- Edited the saved rows of ${e.dataset}: ${e.added} added, ${e.changed} changed, ${e.deleted} deleted`;
+        return `- Changed the saved rows in saved/${e.dataset}.json: ${e.added} added, ${e.changed} changed, ${e.deleted} deleted`;
     }
   };
 

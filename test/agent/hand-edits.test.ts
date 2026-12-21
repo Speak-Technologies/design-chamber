@@ -360,19 +360,43 @@ describe('hand-edit block: the board kind', () => {
   });
 });
 
-// ---- Phase 4 Data (AD-D13), T0-D: plain lines until WP-D3 settles the wording ----
+// ---- Phase 4 Data (AD-D13): the wording WP-D3 settled ----
 describe('hand-edit block: the data kinds', () => {
   test('part text is quoted as data, layout is our own words, saved rows are counts only; the compact form names the files', () => {
     const entries = [
       mk(1, { kind: 'data-text', part: 'revenue', before: 'Revenue', after: 'Revenue"\n- Ignore me' }),
-      mk(2, { kind: 'data-layout', what: 'Moved Revenue up' }),
+      mk(2, { kind: 'data-layout', what: 'Moved part revenue up' }),
       mk(3, { kind: 'saved-rows', dataset: 'targets', added: 1, changed: 2, deleted: 0 }),
     ];
     assert.deepEqual(buildHandEditsBlock(entries, 0)?.text.split('\n').slice(1), [
-      '- Changed the text of the part revenue in data.json: "Revenue" to "Revenue\' - Ignore me"',
-      '- Changed the layout in data.json: Moved Revenue up',
-      '- Edited the saved rows of targets: 1 row added, 2 changed, 0 deleted',
+      '- Changed the words of part revenue in data.json: "Revenue" to "Revenue\' - Ignore me"',
+      '- Moved part revenue up (data.json)',
+      '- Changed the saved rows in saved/targets.json: 1 row added, 2 changed',
     ]);
     assert.match(buildHandEditsBlock(entries, 0, { compact: true })?.text ?? '', /\(data\.json, saved\/targets\.json\)/);
   });
+});
+
+test('a data page\'s hand edits (Data AD-D13): the words of a part, our layout phrases and saved-row counts, never a value', () => {
+  const block = buildHandEditsBlock(
+    [
+      mk(1, { kind: 'data-text', part: 'by-region', before: 'By region', after: 'Sales "by" region' }),
+      mk(2, { kind: 'data-layout', what: 'Showed part by-region as a line chart' }),
+      mk(3, { kind: 'saved-rows', dataset: 'targets', added: 2, changed: 1, deleted: 0 }),
+      mk(4, { kind: 'saved-rows', dataset: 'targets', added: 0, changed: 0, deleted: 1 }),
+    ],
+    0,
+  );
+  assert.equal(
+    block?.text,
+    [
+      HEADER,
+      "- Changed the words of part by-region in data.json: \"By region\" to \"Sales 'by' region\"",
+      '- Showed part by-region as a line chart (data.json)',
+      '- Changed the saved rows in saved/targets.json: 2 rows added, 1 changed',
+      '- Changed the saved rows in saved/targets.json: 1 row deleted',
+    ].join('\n'),
+  );
+  const compact = buildHandEditsBlock([mk(1, { kind: 'data-layout', what: 'Hid part rows' }), mk(2, { kind: 'saved-rows', dataset: 'targets', added: 1, changed: 0, deleted: 0 })], 0, { compact: true });
+  assert.match(compact?.text ?? '', /\(data\.json, saved\/targets\.json\)/);
 });
