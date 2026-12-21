@@ -53,7 +53,7 @@ test('Windows: reserved device names, trailing dots and spaces, reserved charact
 });
 
 test('Windows: a device name followed by spaces or dots before the extension is still a device name', () => {
-  for (const name of ['CON .png', 'con  .png', 'NUL .tar.gz', 'COM1 .txt', 'lpt9 . .png', 'prn..png', 'aux . .tar.gz']) {
+  for (const name of ['CON .png', 'con  .png', 'NUL .tar.gz', 'COM1 .txt', 'lpt9 . .png', 'prn..png', 'aux . .tar.gz', 'COM\u00b9.png', 'lpt\u00b3 .png']) {
     assert.equal(isMediaName(name), false, name);
     assert.equal(isBoardMediaRel(`assets/${name}`), false, name);
   }

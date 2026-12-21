@@ -10,7 +10,7 @@
 // required to be NFC: an agent on macOS may write NFD names and point at them; clashes are compared NFC and case-folded.
 
 import { stripDisplayControls } from '../display-text.ts';
-import { cleanReferenceName } from '../file-name.ts';
+import { cleanReferenceName, isWindowsDeviceName } from '../file-name.ts';
 import { BOARD_MEDIA_EXTENSION, type BoardMediaType } from './media-sniff.ts';
 import type { BoardFile } from './schema.ts';
 
@@ -22,7 +22,6 @@ export const BOARD_MEDIA_REL_DEPTH_MAX = 4;
 export const BOARD_MEDIA_NAME_BYTES_MAX = 255;
 
 const RESERVED = /[<>:"\\|?*]/;
-const DEVICE_STEM = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 
 const utf8Bytes = (text: string): number => new TextEncoder().encode(text).byteLength;
 
@@ -37,8 +36,8 @@ export const isMediaName = (name: string): boolean =>
   !RESERVED.test(name) &&
   !name.includes('/') &&
   stripDisplayControls(name) === name &&
-  // Windows drops the spaces before the first dot too, so `CON .png` is the console: judge the stem trimmed.
-  !DEVICE_STEM.test((name.split('.')[0] ?? name).replace(/[. ]+$/, '')) &&
+  // Windows drops the spaces before the first dot too, so `CON .png` is the console (one rule, `file-name.ts`).
+  !isWindowsDeviceName(name) &&
   utf8Bytes(name) <= BOARD_MEDIA_NAME_BYTES_MAX;
 
 /** A media rel the routes take: first step `assets` (or `embeds` when `allowEmbeds`), every step a media name. */
@@ -76,9 +75,6 @@ export const mediaFileName = (name: string, type: BoardMediaType): string => {
   const suffix = `.${EXTENSIONS_OF[type].includes(extension) ? extension : BOARD_MEDIA_EXTENSION[type]}`;
   // At most 255 UTF-8 bytes on disk with room for a `-999` that keeps it unique: the stem is cut by bytes, at a whole
   // character (86 CJK characters or 64 emoji are already too many for the 120-character rule alone).
-  // `cleanReferenceName` fixes a device stem only when nothing sits between it and the first dot; `con .tar` is still the console.
-  const [first = stem, ...rest] = stem.split('.');
-  if (DEVICE_STEM.test(first.replace(/[. ]+$/, ''))) stem = [`${first.replace(/[. ]+$/, '')}-file`, ...rest].join('.');
   const room = BOARD_MEDIA_NAME_BYTES_MAX - NAME_SUFFIX_ROOM - utf8Bytes(suffix);
   if (utf8Bytes(stem) > room) {
     const points = Array.from(stem);
