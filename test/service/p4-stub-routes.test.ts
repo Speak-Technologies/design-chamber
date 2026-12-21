@@ -246,7 +246,7 @@ test('whiteboard: every P4W route with a path parameter refuses an encoded separ
 });
 
 // Routes built so far, each with its own tests in test/service/whiteboard/: WP-W1-B (the board read, its chunks and the
-// patch) and WP-W2 (media: uploads, reads, the list, previews, posters, clean-up and copy).
+// patch), WP-W2 (media: uploads, reads, the list, previews, posters, clean-up and copy) and WP-W6 (the templates).
 const P4W_MEDIA: readonly RouteKey[] = [
   'POST /whiteboards/:slug/media-uploads',
   'PUT /whiteboards/:slug/media-uploads/:uploadId/:index',
@@ -260,7 +260,8 @@ const P4W_MEDIA: readonly RouteKey[] = [
   'POST /whiteboards/:slug/media/clean/undo',
   'POST /whiteboards/:slug/media/copy',
 ];
-const P4W_BUILT: ReadonlySet<RouteKey> = new Set<RouteKey>(['GET /whiteboards/:slug/board', 'GET /whiteboards/:slug/board/chunk', 'POST /whiteboards/:slug/board/patch', ...P4W_MEDIA]);
+const P4W_TEMPLATES: readonly RouteKey[] = ['GET /board-templates', 'POST /board-templates', 'DELETE /board-templates/:templateId'];
+const P4W_BUILT: ReadonlySet<RouteKey> = new Set<RouteKey>(['GET /whiteboards/:slug/board', 'GET /whiteboards/:slug/board/chunk', 'POST /whiteboards/:slug/board/patch', ...P4W_MEDIA, ...P4W_TEMPLATES]);
 
 test('whiteboard: with the token, every P4W stub answers 500 "Not built yet." on a whiteboard and writes nothing', async (t) => {
   const { tmp, call } = await serveBoard(t, { shipped: true });
@@ -271,11 +272,14 @@ test('whiteboard: with the token, every P4W stub answers 500 "Not built yet." on
     assert.deepEqual(await answer.json(), { error: 'internal', message: 'Not built yet.' }, key);
   }
   assert.equal(P4W_ROOT.length, 7);
-  assert.equal(P4W.length - P4W_BUILT.size, 10, '10 routes are still stubs: templates (3), imports (4), embeds (3)');
+  assert.equal(P4W.length - P4W_BUILT.size, 7, '7 routes are still stubs: imports (4), embeds (3)');
   // The built ones answer for real, and an empty request to them writes nothing either.
   assert.equal((await call('GET /whiteboards/:slug/board', boardSample)).status, 200);
   assert.equal((await call('GET /whiteboards/:slug/board/chunk', boardSample)).status, 400);
   assert.equal((await call('POST /whiteboards/:slug/board/patch', boardSample)).status, 400);
+  assert.equal((await call('GET /board-templates', boardSample)).status, 200);
+  assert.equal((await call('POST /board-templates', boardSample)).status, 400);
+  assert.equal((await call('DELETE /board-templates/:templateId', boardSample)).status, 400);
   // Media: an empty body, a made-up upload id, no rel: each is refused with its own 4xx, never "Not built yet.".
   assert.equal((await call('GET /whiteboards/:slug/media/list', boardSample)).status, 200, 'an empty board lists no media');
   for (const key of P4W_MEDIA.filter((route) => route !== 'GET /whiteboards/:slug/media/list')) {

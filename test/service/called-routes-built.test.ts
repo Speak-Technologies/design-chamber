@@ -68,17 +68,14 @@ test('every route the UI or the guest client can call is in the contract, regist
   }
 });
 
-test('the stubs are the 10 whiteboard routes still to build (templates, imports, embed), 12 data ones and 1 design-system one, each in the contract', () => {
+test('the stubs are the 7 whiteboard routes still to build (imports, embed), 12 data ones and 1 design-system one, each in the contract', () => {
   const { built, stubs } = registered();
   for (const key of stubs) assert.ok((ROUTE_KEYS as readonly string[]).includes(key), `${key} is a stub outside the contract`);
   const owner = (key: string): string => ROUTE_OWNERS[key as RouteKey];
   assert.deepEqual([...stubs].filter((key) => owner(key) === 'P4W').sort(), [
-    'DELETE /board-templates/:templateId',
     'DELETE /whiteboard-imports/:uploadId',
-    'GET /board-templates',
     'GET /whiteboards/:slug/embed',
     'GET /whiteboards/:slug/embed/chunk',
-    'POST /board-templates',
     'POST /whiteboard-imports',
     'POST /whiteboard-imports/:uploadId/finish',
     'POST /whiteboards/:slug/embed/snapshot',
@@ -100,7 +97,7 @@ test('the stubs are the 10 whiteboard routes still to build (templates, imports,
     'POST /data/:slug/saved/:dataset/undo',
   ]);
   assert.deepEqual([...stubs].filter((key) => owner(key) !== 'P4W' && owner(key) !== 'P4D'), ['GET /systems/:id/files']);
-  assert.equal(stubs.size, 23);
+  assert.equal(stubs.size, 20);
   // A route is registered once, as one or the other.
   for (const key of stubs) assert.ok(!built.has(key), key);
 });
