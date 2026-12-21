@@ -2,8 +2,9 @@
 // attach (the folder is made first: artifact.json, service state, an empty data.json, then the chip names it), and
 // `POST /designs/:slug/prompt` for a page that exists: Continue in chat, Ask the agent (and the first ask after Start),
 // the Checks badge's ask and Send comments (AD-D17: each comment's part, point and the value it shows now, as data).
-// Every message that asks for work carries the user's hand edits since the last message (AD-D13). Their text names the page by title and folder name and carries the `dc read` outline,
-// never a row or a value (src/shared/agent/data-prompts.ts).
+// Every message that asks for work carries the user's hand edits since the last message (AD-D13). Their text names
+// the page by title and folder name and carries the `dc read` outline, never a row or a value; only Send comments
+// quotes a value, the one each pin shows now, as AD-D17 asks (src/shared/agent/data-prompts.ts).
 //
 // The chip's link is the https link every chip uses (`chipUrlOf`), never a `file:` URL, and its text carries the
 // folder, never the bearer token or a secret. Nothing here writes a file except the create a new chip asks for.
@@ -122,10 +123,14 @@ const traceOf = (part: Part, anchor: DataCommentAnchor): TraceRef | null => {
   return { part: part.id, slot: 'point', key };
 };
 
+/** Time all the pins' values may take together; the comments after it go without a value. */
+export const DATA_COMMENT_VALUES_MS = 3_000;
+
 /**
  * The open comments chosen, each with its part as data.json has it now and the value its pin shows (worked out with
- * the page's default filters by a one-off engine; a value that can't be worked out in time is left out, never a
- * guess). Every string is from the files or the stored anchor; the prompt quotes them as data.
+ * the page's default filters, by the routes' engine when it is running; a value that can't be worked out, or not
+ * within `DATA_COMMENT_VALUES_MS` for them all, is left out, never a guess). Every string is from the files or the
+ * stored anchor; the prompt quotes them as data.
  */
 const commentInputs = async (ctx: ServiceContext, item: KnownItem, chosen: readonly TypedComment[]): Promise<DataCommentInput[]> => {
   const page = await readPage(item.slug, item.dir);
@@ -133,6 +138,7 @@ const commentInputs = async (ctx: ServiceContext, item: KnownItem, chosen: reado
   const service = dataServiceOrNull(ctx);
   const engine = service?.engine ?? createDataEngine({ yieldNow: setImmediateYield });
   let datasets: Awaited<ReturnType<typeof pageDatasets>> | null = null;
+  const until = Date.now() + DATA_COMMENT_VALUES_MS;
   const out: DataCommentInput[] = [];
   for (const comment of chosen) {
     // The store kept only anchors the adapter accepts; parsed again here because this is where it is quoted.
@@ -143,7 +149,7 @@ const commentInputs = async (ctx: ServiceContext, item: KnownItem, chosen: reado
     const part = page.definition.parts.find((one) => one.id === anchor.part) ?? null;
     let value: string | null = null;
     const ref = part === null ? null : traceOf(part, anchor);
-    if (ref !== null) {
+    if (ref !== null && Date.now() < until) {
       datasets ??= await pageDatasets(page, service === null ? undefined : await service.dateOrder().catch(() => undefined));
       const traced = await engine.trace({ definition: page.definition, datasets, body: { view: 'dashboard', filters: {} } }, ref).catch(() => null);
       if (traced !== null && traced.ok) value = traced.trace.shown;
