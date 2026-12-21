@@ -909,7 +909,12 @@ export const CHIP_PROVIDER_ID = 'design-chamber';
  * `{ system: id }` (id `system:<id>`), a build chip `{ build: ticket }` (id `system-build:<ticket>`).
  */
 export type ChipData = DesignChipData | SystemChipData | BuildChipData;
-export type DesignChipData = { slug: string; kind: DesignKind | 'whiteboard' };
+/**
+ * A design chip's data: the slug, and the kind the agent is to keep building. A whiteboard's chip says `whiteboard`
+ * (Phase 4 PR 3) and a data page's says `data` (Phase 4 PR 4), never a design kind, so the agent never reads either
+ * as a canvas to build.
+ */
+export type DesignChipData = { slug: string; kind: DesignKind | 'whiteboard' | 'data' };
 export type SystemChipData = { system: string };
 export type BuildChipData = { build: string };
 

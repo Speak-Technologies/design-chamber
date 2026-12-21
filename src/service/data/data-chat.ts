@@ -23,8 +23,8 @@ import { findSkillReferenceDir } from '../instructions.ts';
 import { formatDataSection, readDataSection } from './data-read.ts';
 
 /**
- * The chip of a data page. `data.kind` is `canvas`: the chip's data names a design kind and has no word for another
- * type, the same stand-in the whiteboard's chip uses; the slug is what links the chip to the page.
+ * The chip of a data page, for every way one is made (`POST /chip` and each purpose of the page's prompt). `data.kind`
+ * is `data`, so nothing reads the page as a canvas to build; the slug is what links the chip to the page.
  */
 const chipOf = (slug: string, title: string, created: string, text: string): DesignChip => ({
   providerId: CHIP_PROVIDER_ID,
@@ -32,7 +32,7 @@ const chipOf = (slug: string, title: string, created: string, text: string): Des
   title: clip(oneLine(title), HOST_ATTACH_TITLE_MAX),
   url: chipUrlOf('design', slug, created),
   text,
-  data: { slug, kind: 'canvas' },
+  data: { slug, kind: 'data' },
 });
 
 /** A new data page for the New dialog or `/data`: the folder is made, then the chip. */

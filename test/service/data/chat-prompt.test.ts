@@ -263,3 +263,31 @@ test('data chat: a long outline is cut at a whole line and says how to read the 
   assert.ok(ask.includes(`\n${words}\n`) && ask.length <= HOST_TEXT_MAX);
   assert.ok(ask.length - words.length < DATA_OUTLINE_MAX);
 });
+
+test('data chat: every chip a data page sends says kind "data", never a design kind (browser pass round 3 of PR 4)', async (t) => {
+  // A chip that said `canvas` could have the agent build a canvas in a data page's folder.
+  const rig = await flowsFor(t, []);
+  const kinds: [string, unknown][] = [];
+  const made = await rig.call('/chip', { body: { kind: 'data', brief: 'Weekly revenue by region.' } });
+  assert.equal(made.status, 200, JSON.stringify(made.json));
+  kinds.push(['New dialog and /data', (made.json as { chip: { data: { kind: unknown } } }).chip.data.kind]);
+  for (const body of [{ purpose: 'continue' }, { purpose: 'ask', text: 'Add a table.' }]) {
+    const reply = await rig.prompt(body);
+    assert.equal(reply.status, 200, JSON.stringify(reply.json));
+    kinds.push([`prompt ${body.purpose}`, (reply.json as unknown as PromptResponse).chip.data]);
+  }
+  // Through the guest flows, as the host receives them: Continue in chat and the first ask after Start (the build
+  // button asks the same way) each start a chat with the chip; an ask into the linked chat then sends words only.
+  await rig.flows.continueInChat(SLUG);
+  await rig.flows.ask(SLUG, { text: 'Build this data page from its sources.', link: { sessionId: null, projectDirectory: '/projects/shop' } });
+  await rig.flows.ask(SLUG, { text: 'Now add a table of the top regions.' });
+  for (const [request] of rig.host.callsOf('startSession') as [StartSessionRequest][]) kinds.push(['startSession', request.data]);
+  for (const [request] of rig.host.callsOf('attach') as [{ data?: unknown }][]) kinds.push(['attach', request.data]);
+  assert.equal(rig.host.callsOf('startSession').length, 2);
+  assert.ok(rig.host.callsOf('prompt').length >= 1, 'the linked ask was sent as words');
+  assert.ok(kinds.length >= 5, JSON.stringify(kinds));
+  for (const [where, data] of kinds) {
+    const kind = typeof data === 'object' && data !== null ? (data as { kind?: unknown }).kind : data;
+    assert.equal(kind, 'data', `${where}: ${JSON.stringify(data)}`);
+  }
+});

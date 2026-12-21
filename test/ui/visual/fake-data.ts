@@ -598,7 +598,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     'POST /designs/:slug/prompt': (req) => {
       const slug = req.params.slug ?? '';
       const title = summaries.get(slug)?.title ?? slug;
-      const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${slug}`, title, url: chipUrlOf('design', slug, ''), text: 'Continue this data page.', data: { slug, kind: 'canvas' } };
+      const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${slug}`, title, url: chipUrlOf('design', slug, ''), text: 'Continue this data page.', data: { slug, kind: 'data' } };
       return { text: `[Design Chamber] Continue the data page "${title}".`, commentIds: [], omitted: [], chip, handEdits: null };
     },
   };
