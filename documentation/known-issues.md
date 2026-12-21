@@ -1223,7 +1223,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 🟣 Minor · found 2026-12-21 (Browser test 6a, round 4) · `src/ui/styles/canvas-find.css:276-299` · owner: ui-ux-developer
 **What:** the strip sits at the foot of the wall. In a side panel 320 px wide and about 500 px high the find card reaches down to the foot too, so after the first Replace the strip covers the card's Replace button.
 **Who:** the OpenChamber user replacing text one place at a time in a short, narrow side panel · **Seen:** the button is under the notice
-**Happens:** side panel about 320 x 500, Find, press Replace once · edge case · **Effect:** a second press lands on the strip; the user waits thirty seconds or closes the strip first
+**Happens:** side panel about 320 x 500, Find, press Replace once · edge case · **Effect:** a second press lands on the strip, or on its Undo; the strip has no Close button, so the user waits thirty seconds or makes the panel taller
 **Why not fixed now:** the panel is rarely that short, and the edit itself is right
 **Fix prompt:**
 > In `canvas-find.css` keep the find strip off the card's buttons in a side panel under 360 px wide and about 560 px high: end the card above the strip's height, or put the strip over the card's results. The card must still not move after a Replace. Add the size 320 x 500 to `canvas-replace-stable`: two presses at one point make two replacements. Run `npm run check`.
@@ -1241,8 +1241,8 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 🟣 Minor (polish) · found 2026-12-21 (Browser test 6a, round 4) · `src/ui/styles/canvas-find.css:276-299`, `src/ui/styles/free-canvas.css:234` · owner: ui-ux-developer
 **What:** the strip and the minimap share the bottom right corner of the wall, and the strip is in front. It also lies over the last rows of a long result list. It stays for thirty seconds.
 **Who:** the OpenChamber user who goes on working right after a Replace · **Seen:** the lower part of the minimap and the last results are hidden
-**Happens:** every Replace with the minimap on, or with a result list that reaches the foot of the wall · common · **Effect:** the user waits, or closes the strip, to reach what is under it
-**Why not fixed now:** the strip has a Close button, and moving it is a layout choice for the whole foot of the wall
+**Happens:** every Replace with the minimap on, or with a result list that reaches the foot of the wall · common · **Effect:** the user waits up to thirty seconds to reach what is under it
+**Why not fixed now:** the strip goes by itself, and moving it is a layout choice for the whole foot of the wall
 **Fix prompt:**
 > Put the find strip where it covers neither the minimap nor the card (the bottom left of the wall on the full-screen page), and give the result list room for it where the card reaches the foot. The card must not move after a Replace. Check `canvas-replace-stable` and `canvas-find` on the page at 1400 and the rail at 320 and 480. Run `npm run check`.
 
@@ -1272,3 +1272,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** a video with written controls was to keep behaving as written
 **Fix prompt:**
 > In `video-controls.ts` let `release` also act on a video with written `controls` while the frame is in Present (not in Play). Focus that came by keyboard stays. Extend `test/e2e/video-controls.test.ts`: after a mouse press on the `written` video's play button, ArrowRight and Escape reach the stage. Run the four gates.
+
+### KI-261: In Present, the arrows and Esc stay with the player after its ⋮ button, or after Enter on its play button
+🟣 Minor · found 2026-12-22 (QA of the video controls, 6a) · `src/guest/bridge/video-controls.ts` (`release`) · owner: backend-developer
+**What:** the bridge hands the keys back to the stage when the player has done what a mouse press asked (play, pause, seek, volume). The ⋮ button only opens a menu, which tells the page nothing, and focus that came by keyboard is left where the user put it. Chrome keeps every key pressed on those buttons from the page.
+**Who:** someone presenting a design with a video · **Seen:** the arrows and Esc do nothing
+**Happens:** Present, press ⋮ on the player, then an arrow; or Tab to play, Enter, then an arrow · edge case · **Effect:** they click beside the video, press Tab until focus leaves the player, or use the bar's own buttons
+**Why not fixed now:** taking focus away while the ⋮ menu is open would close it, and taking it from a keyboard user would lose their place
+**Fix prompt:**
+> In `video-controls.ts`, while the frame is in Present: after a pointer took focus into a player, hand it back when the pointer next moves off that video (the ⋮ menu is closed or out of use by then). Leave focus that came by Tab, and say in `documentation/features/hand-styling.md` that Tab leaves the player. Extend `test/e2e/video-controls.test.ts` ("which presses on the player keep the keys"): after ⋮ and a move off the video, ArrowRight and Escape reach the stage, and the menu still opens and works. Run the four gates.
