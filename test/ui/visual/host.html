@@ -123,7 +123,8 @@
       const send = (message) => g.contentWindow.postMessage({ channel: 'openchamber.sdk', v: 1, ...message }, '*');
       const ready = () => ({
         theme: { mode, tokens: { ...THEMES[mode], font: FONT, mono: MONO, radius: '0.5625rem' } },
-        locale: 'en-US',
+        // ?locale=de-DE: the host's locale (the data window plans numbers and dates in it); en-US by default.
+        locale: params.get('locale') || 'en-US',
         directory: DIRECTORY,
         session,
         surface: surface === 'attach' ? 'dialog' : surface,

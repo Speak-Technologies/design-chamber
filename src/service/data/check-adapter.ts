@@ -45,7 +45,7 @@ import {
   LOOK_SIDE_MAX,
 } from '../../shared/limits.ts';
 import type { ArtboardCheck, CheckCode, CheckFindingData } from '../../shared/types.ts';
-import { parseViewThemes, VIEW_FILE, type ViewThemes } from '../../shared/view.ts';
+import { parseViewThemes, VIEW_FILE, viewLocaleOf, type ViewThemes } from '../../shared/view.ts';
 import type { CheckAdapter, TrustedRender } from '../artifacts/registry.ts';
 import type { InspectPage, InspectResult } from '../check/render.ts';
 import { readPlainBounded } from '../root.ts';
@@ -77,8 +77,30 @@ const SCALE_OF: Readonly<Record<DataLookWidth, 1 | 2>> = { 1400: 1, 400: DATA_CH
 export const DATA_CHECK_PARTS_MAX = 3 + DATA_CHECK_STORY_STEPS_MAX;
 /** Views planned past the run's pictures are stashed for inspect; the stash keeps at most this many. */
 const STASH_MAX = 48;
-/** The locale the check writes numbers and dates in: the window's default when the host names none. */
+/**
+ * The locale the check writes numbers and dates in when the window has never reported one, or when this runtime has
+ * no data for it: the window's own default. The engine always works in it, as the service's engine does.
+ */
 export const DATA_CHECK_LOCALE = 'en-US';
+
+/** Whether this runtime formats numbers and dates in `locale` (Node built with small ICU lacks most). */
+const localeSupported = (locale: string): boolean => {
+  try {
+    return Intl.NumberFormat.supportedLocalesOf([locale]).length === 1 && Intl.DateTimeFormat.supportedLocalesOf([locale]).length === 1;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The locale a run plans and draws in (QA WP-D1g round 1): the one the window last reported in view.json, checked
+ * again; en-US with a stand-in note when none was ever reported, or when this runtime can't format in it. Pure.
+ */
+export const dataCheckLocale = (reported: string | null, supported: (locale: string) => boolean = localeSupported): { locale: string; standIn: null | 'none' | 'unsupported' } => {
+  const tag = viewLocaleOf(reported);
+  if (tag === null) return { locale: DATA_CHECK_LOCALE, standIn: 'none' };
+  return supported(tag) ? { locale: tag, standIn: null } : { locale: DATA_CHECK_LOCALE, standIn: 'unsupported' };
+};
 /** The header and bottom padding a document adds above and below the plan's grid, as a first viewport guess. */
 const HEADER_GUESS = 120;
 /** view.json is read up to this size (the cap `dc read` uses). */
@@ -445,7 +467,10 @@ export type DataCheckDeps = {
   /** One engine for the adapter's life (its memo serves plan, render and inspect). Default: a new one. */
   engine?: DataEngine;
   timeZone?: string;
+  /** The window's locale, instead of the one view.json holds (tests). */
   locale?: string;
+  /** Whether this runtime formats in a locale (tests stand in a runtime without the data). */
+  localeSupported?: (locale: string) => boolean;
   /** All the views' compute in one plan (default `DATA_CHECK_COMPUTE_MS`). Tests shorten it. */
   computeMs?: number;
   now?: () => number;
@@ -552,8 +577,8 @@ export const estimateFindings = (estimates: ReturnType<typeof dataViewEstimates>
 
 export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
   const timeZone = deps.timeZone ?? serviceZone();
-  const locale = deps.locale ?? DATA_CHECK_LOCALE;
-  const engine = deps.engine ?? createDataEngine({ yieldNow: setImmediateYield, timeZone, locale });
+  // The engine works as the service's does (en-US): the window gets its results from there.
+  const engine = deps.engine ?? createDataEngine({ yieldNow: setImmediateYield, timeZone, locale: DATA_CHECK_LOCALE });
   const computeMs = deps.computeMs ?? DATA_CHECK_COMPUTE_MS;
   const now = deps.now ?? Date.now;
   const viewFile = deps.viewFile === undefined ? path.join(path.dirname(settingsFilePath()), VIEW_FILE) : deps.viewFile;
@@ -575,15 +600,23 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
     return { key, slug, page, datasets };
   };
 
-  const readThemes = async (): Promise<ViewThemes> => {
-    if (viewFile === null) return {};
+  type Saved = { themes: ViewThemes; locale: string; localeStandIn: null | 'none' | 'unsupported' };
+  /** What the window last reported in view.json: its themes and its locale (checked again here). */
+  const readSaved = async (): Promise<Saved> => {
+    const of = (themes: ViewThemes, reported: string | null): Saved => {
+      const chosen = dataCheckLocale(deps.locale ?? reported, deps.localeSupported);
+      return { themes, locale: chosen.locale, localeStandIn: chosen.standIn };
+    };
+    if (viewFile === null) return of({}, null);
     const read = await readPlainBounded(path.dirname(viewFile), [path.basename(viewFile)], VIEW_FILE_READ_MAX).catch(() => null);
-    if (read === null || read.kind !== 'ok') return {};
+    if (read === null || read.kind !== 'ok') return of({}, null);
     try {
       const raw = JSON.parse(read.text) as unknown;
-      return typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? parseViewThemes((raw as Record<string, unknown>).themes) : {};
+      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return of({}, null);
+      const record = raw as Record<string, unknown>;
+      return of(parseViewThemes(record.themes), typeof record.locale === 'string' ? record.locale : null);
     } catch {
-      return {};
+      return of({}, null);
     }
   };
 
@@ -605,7 +638,7 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
   };
 
   /** `planDataView` called exactly as the window calls it (`data-view.ts`), at this width and view. */
-  const planOf = (loaded: Loaded, view: ViewPlanView, width: number, partResults: readonly PartResult[] | null): ViewPlan =>
+  const planOf = (loaded: Loaded, view: ViewPlanView, width: number, partResults: readonly PartResult[] | null, locale: string): ViewPlan =>
     planDataView({ slug: loaded.slug, title: loaded.page.title, definition: loaded.page.definition, results: partResults, width, view, locale, timeZone });
 
   const schemesOf = (loaded: Loaded, themes: ViewThemes): { page: 'light' | 'dark'; other: 'light' | 'dark' } => {
@@ -638,7 +671,10 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
     const dashboard: ViewPlanView = { kind: 'dashboard' };
     const partResults = await resultsFor(loaded, dashboard);
     stopIfAborted(signal);
-    const full = planOf(loaded, dashboard, DATA_CHECK_FULL_WIDTH, partResults);
+    const { themes, locale, localeStandIn } = await readSaved();
+    // The window's locale, or en-US and a note saying so (the estimates and the pictures are written in it).
+    if (localeStandIn !== null) findings.push({ code: 'data-locale-stand-in', file: null, screen: null, viewport: null, params: { field: localeStandIn } });
+    const full = planOf(loaded, dashboard, DATA_CHECK_FULL_WIDTH, partResults, locale);
     for (const part of full.parts) {
       const params = DATA_ID_PATTERN.test(part.id) ? { params: { part: part.id } } : {};
       const title = part.title || part.text[0] || part.id;
@@ -649,11 +685,10 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
       }
     }
     // The layout at both check widths in the page's scheme, from the plan alone (no browser needed).
-    const themes = await readThemes();
     const scheme = schemesOf(loaded, themes).page;
     const fontSize = tokensOf(themes, scheme).tokens.fontSize;
     for (const width of [DATA_CHECK_FULL_WIDTH, DATA_CHECK_BESIDE_CHAT_WIDTH] as const) {
-      const plan = width === DATA_CHECK_FULL_WIDTH ? full : planOf(loaded, dashboard, width, partResults);
+      const plan = width === DATA_CHECK_FULL_WIDTH ? full : planOf(loaded, dashboard, width, partResults, locale);
       findings.push(...estimateFindings(dataViewEstimates(plan, partResults, { locale, timeZone, fontSize }), { screen: 'dashboard', viewport: VIEWPORT_OF[width] }));
     }
     return { findings: capDataFindings(findings) };
@@ -677,7 +712,7 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
       }
       wanted = [...new Set(wanted)].sort((a, b) => a - b);
     }
-    const themes = await readThemes();
+    const { themes, locale } = await readSaved();
     const schemes = schemesOf(loaded, themes);
     const started = now();
     const parts: LookPart[] = [];
@@ -689,7 +724,7 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
     const add = async (input: { view: 'dashboard' | 'step'; step?: number; width: DataLookWidth; scheme: 'light' | 'dark'; sections: number; measure: boolean }): Promise<void> => {
       const view: ViewPlanView = input.view === 'step' ? { kind: 'step', step: input.step ?? 1 } : { kind: 'dashboard' };
       const partResults = await resultsFor(loaded, view);
-      const planned = planOf(loaded, view, input.width, partResults);
+      const planned = planOf(loaded, view, input.width, partResults, locale);
       parts.push(dataLookPart({ ...input, plan: planFingerprint(planned) }));
       used.add(input.scheme);
     };
@@ -724,14 +759,14 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
   const renderTrusted: DataCheck['renderTrusted'] = async (dir, signal, part) => {
     const loaded = await load(dir);
     stopIfAborted(signal);
-    const themes = await readThemes();
+    const { themes, locale } = await readSaved();
     // No part: the thumbnail, the dashboard at full width in the page's scheme.
     const checked = part === undefined ? checkDataPart(dataLookPart({ view: 'dashboard', width: DATA_CHECK_FULL_WIDTH, scheme: schemesOf(loaded, themes).page, sections: 1, measure: false, plan: '' })) : checkDataPart(part);
     if (checked === null) throw new Error("That view of the data page can't be pictured.");
     const view = viewOf(checked);
     const partResults = await resultsFor(loaded, view);
     stopIfAborted(signal);
-    const planned = planOf(loaded, view, checked.width, partResults);
+    const planned = planOf(loaded, view, checked.width, partResults, locale);
     const { tokens } = tokensOf(themes, checked.scheme);
     const html = viewPlanHtml(planned, partResults, { scheme: checked.scheme, tokens, locale, timeZone });
     assertTrustedDataDocument(html);
@@ -837,7 +872,7 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
 
   const lookParts: DataCheck['lookParts'] = async (dir) => {
     const loaded = await load(dir);
-    const themes = await readThemes();
+    const { themes } = await readSaved();
     const scheme = schemesOf(loaded, themes).page;
     const steps = (loaded.page.definition.story ?? []).slice(0, DATA_STORY_STEPS_MAX);
     const make = (view: 'dashboard' | 'step' | 'part', extra: { step?: number; part?: string }): LookPart => dataLookPart({ view, ...extra, width: DATA_CHECK_FULL_WIDTH, scheme, sections: 1, measure: false, plan: '' });

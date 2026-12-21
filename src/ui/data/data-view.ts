@@ -22,7 +22,7 @@ import { chartPalette, paletteCssVars } from '../../shared/data/scene/palette.ts
 import type { SceneMark } from '../../shared/data/scene/types.ts';
 import type { TraceRef } from '../../shared/data/types.ts';
 import { dataViewCssVars } from '../../shared/data/view-css.ts';
-import { planDataView, planFingerprint, type PlannedPart, type ViewPlan } from '../../shared/data/view-plan.ts';
+import { dataWindowLocale, planDataView, planFingerprint, type PlannedPart, type ViewPlan } from '../../shared/data/view-plan.ts';
 import { DATA_ID_PATTERN, DATA_SHOW_ROWS_MAX } from '../../shared/limits.ts';
 import { createScope, errorText, h } from '../components/dom.ts';
 import { mountUndoNotice } from '../components/folder-actions.ts';
@@ -77,7 +77,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const compact = layout !== 'page';
   const coarse = ctx.device.coarse || layout === 'phone';
   const scope = createScope();
-  const locale = (): string => host.snapshot()?.locale || 'en-US';
+  const locale = (): string => dataWindowLocale(host.snapshot()?.locale);
   const timeZone = timeZoneNow();
 
   // ---------------------------------------------------------------- the frame

@@ -4,6 +4,7 @@
 // selection. Always on, and a failed report is never shown (model/view-report-model.ts `quietSender`).
 
 import { attachViewReporter, createViewReporter, type ViewReporter, type ViewState } from '../../guest/view-report.ts';
+import { dataWindowLocale } from '../../shared/data/view-plan.ts';
 import { client, host } from '../guest.ts';
 import type { PlaceSurface } from '../model/place-model.ts';
 import { quietSender } from '../model/view-report-model.ts';
@@ -21,6 +22,8 @@ export const startViewReport = (surface: PlaceSurface): (() => void) => {
     isVisible: () => document.visibilityState === 'visible',
     // Data AD-D24: the host theme rides along, so `dc check` draws data pages in the user's theme.
     theme: () => host.snapshot()?.theme ?? null,
+    // The locale the data window plans with (`src/ui/data/data-view.ts`), so the check writes numbers as it does.
+    locale: () => dataWindowLocale(host.snapshot()?.locale),
   });
   reporter = next;
   lastWall = null;

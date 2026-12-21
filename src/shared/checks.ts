@@ -777,6 +777,13 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
       return `Drawn with a stand-in ${scheme} theme; open Design Chamber once in ${scheme} mode to use yours.`;
     },
   },
+  'data-locale-stand-in': {
+    severity: 'info',
+    sentence: (f) =>
+      f.params?.field === 'unsupported'
+        ? "Numbers and dates are written in en-US: this computer's Node has no data for the locale Design Chamber shows them in, so the window's may differ."
+        : 'Numbers and dates are written in en-US; open Design Chamber once so the check writes them the way the window does.',
+  },
   // ---- end Phase 4 Data ----
 };
 

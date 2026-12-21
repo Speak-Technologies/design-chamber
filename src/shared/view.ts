@@ -55,6 +55,11 @@ export type ViewFile = {
    * of one scheme keeps the other's); `last` is the scheme the user last had. Colours and px numbers only.
    */
   themes?: ViewThemes;
+  /**
+   * Phase 4 Data (QA WP-D1g round 1): the locale the window writes numbers and dates in (`viewLocaleOf`), as last
+   * reported, so `dc check` plans a data page in the same locale with no window open. Kept across reports.
+   */
+  locale?: string;
 };
 
 export type ViewScheme = 'light' | 'dark';
@@ -117,4 +122,22 @@ export const clipViewText = (text: string, max: number): string => {
 export const isViewFresh = (view: Pick<ViewFile, 'at'>, nowMs: number): boolean => {
   const at = Date.parse(view.at);
   return Number.isFinite(at) && Math.abs(nowMs - at) <= VIEW_STALE_MS;
+};
+
+/** A reported locale tag is at most this many characters; a longer one is refused. */
+export const VIEW_LOCALE_MAX = 35;
+
+/**
+ * A BCP 47 locale tag as `Intl.getCanonicalLocales` writes it, or null: not a string, empty, over `VIEW_LOCALE_MAX`,
+ * a character no tag has, or not exactly one well-formed tag (`__proto__`, `en-US-u-nu-` and the like). A Unicode
+ * extension that is well formed (`ar-u-nu-arab`) is kept: the window formats with it too. Pure.
+ */
+export const viewLocaleOf = (value: unknown): string | null => {
+  if (typeof value !== 'string' || value === '' || value.length > VIEW_LOCALE_MAX || !/^[A-Za-z0-9-]+$/.test(value)) return null;
+  try {
+    const tags = Intl.getCanonicalLocales(value);
+    return tags.length === 1 && tags[0] !== undefined ? tags[0] : null;
+  } catch {
+    return null;
+  }
 };

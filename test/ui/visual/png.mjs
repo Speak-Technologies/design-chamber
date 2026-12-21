@@ -108,29 +108,31 @@ export const blit = (dst, src, dx, dy) => {
   }
 };
 
-/** A pixel's brightness (Rec. 601 luma), 0 to 255. */
-const luma = (data, i) => 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-
 /**
- * Compare two images by brightness. A pixel differs when its brightness is more than `threshold` from every pixel within
- * `radius` of it in the other image, both ways. Two things Chrome does differently to the same text are not counted:
- * the coloured (LCD) edges it gives text on some layers and not others (brightness, not colour, is compared), and a
- * glyph edge anti-aliased half a pixel over (the radius). A missing word, a moved box or a different shade still
- * differs. Returns the count, the share of the area, and a picture: `a` dimmed, each differing pixel magenta.
+ * Compare two images colour by colour. A pixel differs when, for every pixel within `radius` of it in the other image,
+ * at least one of red, green and blue is more than `threshold` apart, both ways: so a bar drawn in another colour of the
+ * same brightness differs (QA WP-D1g round 1). A glyph edge anti-aliased half a pixel over is not counted (the radius);
+ * the coloured (LCD) fringes Chrome gives text on some layers and not others are thin stems, which the caller tells from
+ * a solid patch (`largestPatch`). Returns the count, the share of the area, and a picture: `a` dimmed, each differing
+ * pixel magenta.
  */
 export const diffPng = (a, b, threshold = 40, radius = 1) => {
   const width = Math.min(a.width, b.width);
   const height = Math.min(a.height, b.height);
   const picture = blank(width, height);
   const near = (p, x, y, q) => {
-    const v = luma(p.data, (y * p.width + x) * 4);
+    const i = (y * p.width + x) * 4;
+    const r = p.data[i];
+    const g = p.data[i + 1];
+    const bl = p.data[i + 2];
     for (let dy = -radius; dy <= radius; dy += 1) {
       const yy = y + dy;
       if (yy < 0 || yy >= height) continue;
       for (let dx = -radius; dx <= radius; dx += 1) {
         const xx = x + dx;
         if (xx < 0 || xx >= width) continue;
-        if (Math.abs(v - luma(q.data, (yy * q.width + xx) * 4)) <= threshold) return true;
+        const j = (yy * q.width + xx) * 4;
+        if (Math.abs(r - q.data[j]) <= threshold && Math.abs(g - q.data[j + 1]) <= threshold && Math.abs(bl - q.data[j + 2]) <= threshold) return true;
       }
     }
     return false;

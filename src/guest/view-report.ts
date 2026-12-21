@@ -11,6 +11,8 @@
 // Phase 4 Data (AD-D24 item 3): every report also carries the host theme the surface shows (`theme`, the scheme and
 // the chrome token names `viewThemeTokensOf` keeps, colours and two lengths, never file content), so `dc check` can
 // draw a data page in the user's theme with no window open; `themeChanged` sends it again when the theme switches.
+// The window's locale rides along the same way (`locale`, checked by `viewLocaleOf`), so the check writes numbers
+// and dates as the window does.
 
 import type { ViewBody } from '../shared/api.ts';
 import {
@@ -19,6 +21,7 @@ import {
   VIEW_REPORT_DEBOUNCE_MS,
   VIEW_SELECTION_TEXT_MAX,
   VIEW_SELECTOR_MAX,
+  viewLocaleOf,
   viewThemeTokensOf,
   type ViewMode,
   type ViewSurface,
@@ -49,6 +52,8 @@ export type ViewReporterOptions = {
   isVisible: () => boolean;
   /** The host theme the surface shows now (`ready.theme`: its mode and tokens), or null. Read for every report. */
   theme?: () => { mode?: unknown; tokens?: unknown } | null | undefined;
+  /** The locale the surface writes numbers and dates in (the data window's own), or null. Read for every report. */
+  locale?: () => unknown;
   /** Test seam; defaults to the page's own timers. */
   timers?: ViewReporterTimers;
 };
@@ -81,8 +86,8 @@ export const viewThemeOf = (theme: { mode?: unknown; tokens?: unknown } | null |
 };
 
 /** The body for a state: a null slug carries nothing else, and the selection is made one line within its caps. */
-export const viewBodyOf = (surface: ViewSurface, state: ViewState, theme: ViewThemeReport | null = null): ViewBody => {
-  const withTheme = theme === null ? {} : { theme };
+export const viewBodyOf = (surface: ViewSurface, state: ViewState, theme: ViewThemeReport | null = null, locale: string | null = null): ViewBody => {
+  const withTheme = { ...(theme === null ? {} : { theme }), ...(locale === null ? {} : { locale }) };
   if (state.slug === null) return { surface, slug: null, ...withTheme };
   const selector = state.selection ? clipViewText(state.selection.selector, VIEW_SELECTOR_MAX) : '';
   return {
@@ -104,6 +109,13 @@ export const createViewReporter = (options: ViewReporterOptions): ViewReporter =
   const themeNow = (): ViewThemeReport | null => {
     try {
       return viewThemeOf(options.theme?.());
+    } catch {
+      return null;
+    }
+  };
+  const localeNow = (): string | null => {
+    try {
+      return viewLocaleOf(options.locale?.());
     } catch {
       return null;
     }
@@ -134,7 +146,7 @@ export const createViewReporter = (options: ViewReporterOptions): ViewReporter =
   const report = (state: ViewState): void => {
     if (disposed) return;
     currentState = state;
-    const body = viewBodyOf(options.surface, state, themeNow());
+    const body = viewBodyOf(options.surface, state, themeNow(), localeNow());
     current = body;
     cancelDebounce();
     if (JSON.stringify(body) === sent) return;
@@ -149,8 +161,7 @@ export const createViewReporter = (options: ViewReporterOptions): ViewReporter =
     leave() {
       if (disposed) return;
       cancelDebounce();
-      const theme = themeNow();
-      transmit({ surface: options.surface, slug: null, ...(theme === null ? {} : { theme }) });
+      transmit(viewBodyOf(options.surface, { slug: null }, themeNow(), localeNow()));
     },
     resume() {
       if (disposed || current === null) return;

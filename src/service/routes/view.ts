@@ -26,9 +26,11 @@ import { PAGE_FILL_VIEWPORT_ID } from '../../shared/limits.ts';
 import {
   flattenViewText,
   parseViewThemes,
+  viewLocaleOf,
   VIEW_AT_REFRESH_MS,
   VIEW_FILE,
   VIEW_FILE_VERSION,
+  VIEW_LOCALE_MAX,
   VIEW_SELECTION_TEXT_MAX,
   VIEW_SELECTOR_MAX,
   VIEW_THEME_BYTES_MAX,
@@ -63,7 +65,8 @@ const BAD_BODY =
   'The open design is sent as { "surface": "rail" or "page", "slug": the design or null, "screen", "viewport", "mode" ("edit" or "play") and "selection" ({ "selector", "text" }) when there is one }.';
 const BAD_SELECTION = `The selected element needs a selector of up to ${VIEW_SELECTOR_MAX} characters and text of up to ${VIEW_SELECTION_TEXT_MAX}.`;
 const BAD_THEME = `The theme is sent as { "scheme": "light" or "dark", "tokens": the host theme's colours, fontSize and radius as text of up to ${VIEW_THEME_VALUE_MAX} characters each, ${VIEW_THEME_BYTES_MAX / 1024} KB in all }.`;
-const KNOWN = new Set(['surface', 'slug', 'screen', 'viewport', 'mode', 'selection', 'theme']);
+const KNOWN = new Set(['surface', 'slug', 'screen', 'viewport', 'mode', 'selection', 'theme', 'locale']);
+const BAD_LOCALE = `The locale is sent as one BCP 47 tag of up to ${VIEW_LOCALE_MAX} characters, such as en-US or de-DE.`;
 const THEME_NAMES: ReadonlySet<string> = new Set(VIEW_THEME_TOKEN_NAMES);
 /** view.json is read back up to this size for its saved themes (the same cap `dc read` uses). */
 const VIEW_FILE_READ_MAX = 16 * 1024;
@@ -83,6 +86,8 @@ export type ParsedView = {
   selection: ViewSelection | null;
   /** The host theme's tokens for `scheme`, as colours and px numbers; null when the report has none. */
   theme: { scheme: ViewScheme; tokens: NonNullable<ViewThemes['light']> } | null;
+  /** The window's locale as `Intl.getCanonicalLocales` writes it; null when the report has none. */
+  locale: string | null;
 };
 
 /**
@@ -129,13 +134,18 @@ export const parseViewBody = (body: unknown): ParsedView => {
   }
 
   const theme = parseViewTheme(body.theme);
+  let locale: string | null = null;
+  if (body.locale !== undefined && body.locale !== null) {
+    locale = viewLocaleOf(body.locale);
+    if (locale === null) throw new ApiError('bad-request', BAD_LOCALE);
+  }
 
   const slug = body.slug;
   if (slug === null && (screen !== null || viewport !== null || (mode ?? null) !== null || selection !== null)) {
     throw new ApiError('bad-request', 'With no design open, there is no screen, viewport, mode or selection to report.');
   }
   // `slug` is a string or null here: the checks above rejected everything else.
-  return { surface, slug, screen, viewport, mode: mode ?? null, selection, theme };
+  return { surface, slug, screen, viewport, mode: mode ?? null, selection, theme, locale };
 };
 
 /** The newest-wins, rate-bounded writer of `view.json`. */
@@ -144,8 +154,8 @@ const createViewWriter = (ctx: ServiceContext, options: ViewRouteOptions) => {
   let lastKey: string | null = null;
   let lastWriteAt = Number.NEGATIVE_INFINITY;
   let held: Omit<ViewFile, 'at'> | null = null;
-  /** The saved themes: read once from the file (so a restart keeps them), then kept here. */
-  let themes: Promise<ViewThemes> | null = null;
+  /** The saved themes and locale: read once from the file (so a restart keeps them), then kept here. */
+  let saved: Promise<{ themes: ViewThemes; locale: string | null }> | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   // One write at a time, in order.
   let chain: Promise<void> = Promise.resolve();
@@ -183,28 +193,34 @@ const createViewWriter = (ctx: ServiceContext, options: ViewRouteOptions) => {
     return chain;
   });
 
-  const savedThemes = (): Promise<ViewThemes> => {
-    themes ??= readPlainBounded(path.dirname(options.file), [path.basename(options.file)], VIEW_FILE_READ_MAX)
+  const nothingSaved = (): { themes: ViewThemes; locale: string | null } => ({ themes: {}, locale: null });
+  const savedNow = (): Promise<{ themes: ViewThemes; locale: string | null }> => {
+    saved ??= readPlainBounded(path.dirname(options.file), [path.basename(options.file)], VIEW_FILE_READ_MAX)
       .then((read) => {
-        if (read.kind !== 'ok') return {};
+        if (read.kind !== 'ok') return nothingSaved();
         try {
           const raw = JSON.parse(read.text) as unknown;
-          return isRecord(raw) ? parseViewThemes(raw.themes) : {};
+          return isRecord(raw) ? { themes: parseViewThemes(raw.themes), locale: viewLocaleOf(raw.locale) } : nothingSaved();
         } catch {
-          return {};
+          return nothingSaved();
         }
       })
-      .catch(() => ({}));
-    return themes;
+      .catch(() => nothingSaved());
+    return saved;
   };
 
   return {
-    /** The themes to write with the next report: the saved ones with this report's scheme put in, the newest kept. */
-    async themesWith(theme: ParsedView['theme']): Promise<ViewThemes> {
-      const saved = await savedThemes();
-      if (theme === null) return saved;
-      const next: ViewThemes = { ...saved, [theme.scheme]: theme.tokens, last: theme.scheme };
-      themes = Promise.resolve(next);
+    /**
+     * The themes and locale to write with the next report: the saved ones with this report's scheme and locale put
+     * in, the newest kept; a report without them keeps what was saved.
+     */
+    async keptWith(theme: ParsedView['theme'], locale: string | null): Promise<{ themes: ViewThemes; locale: string | null }> {
+      const before = await savedNow();
+      const next = {
+        themes: theme === null ? before.themes : { ...before.themes, [theme.scheme]: theme.tokens, last: theme.scheme },
+        locale: locale ?? before.locale,
+      };
+      saved = Promise.resolve(next);
       return next;
     },
     async submit(report: Omit<ViewFile, 'at'>): Promise<void> {
@@ -253,7 +269,7 @@ export function registerViewRoutes(router: Router, ctx: ServiceContext, options:
         throw new ApiError('bad-request', 'That viewport is not one this design has.');
       }
     }
-    const themes = await writer.themesWith(parsed.theme);
+    const { themes, locale } = await writer.keptWith(parsed.theme, parsed.locale);
     await writer.submit({
       v: VIEW_FILE_VERSION,
       surface: parsed.surface,
@@ -264,6 +280,7 @@ export function registerViewRoutes(router: Router, ctx: ServiceContext, options:
       mode: parsed.mode,
       selection: parsed.selection,
       ...(themes.light !== undefined || themes.dark !== undefined ? { themes } : {}),
+      ...(locale !== null ? { locale } : {}),
     });
     return { ok: true };
   });

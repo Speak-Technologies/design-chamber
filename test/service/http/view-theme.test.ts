@@ -14,7 +14,7 @@ import { describe, test, type TestContext } from 'node:test';
 
 import { createRouter, createServiceServer, listenLoopback } from '../../../src/service/http.ts';
 import { registerViewRoutes } from '../../../src/service/routes/view.ts';
-import { VIEW_FILE, VIEW_THEME_BYTES_MAX, VIEW_THEME_TOKEN_NAMES, VIEW_WRITE_MIN_GAP_MS, type ViewFile } from '../../../src/shared/view.ts';
+import { VIEW_FILE, VIEW_LOCALE_MAX, VIEW_THEME_BYTES_MAX, VIEW_THEME_TOKEN_NAMES, VIEW_WRITE_MIN_GAP_MS, type ViewFile } from '../../../src/shared/view.ts';
 import { createCore } from '../core/harness.ts';
 
 const TOKEN = 'view-theme-token';
@@ -45,9 +45,9 @@ const serve = async (t: TestContext, before?: unknown): Promise<Served> => {
   return { request, viewFile, clock };
 };
 
-const read = async (file: string): Promise<(ViewFile & { themes?: Record<string, unknown> }) | null> => {
+const read = async (file: string): Promise<(Omit<ViewFile, 'themes'> & { themes?: Record<string, unknown> }) | null> => {
   const text = await readFile(file, 'utf8').catch(() => null);
-  return text === null ? null : (JSON.parse(text) as ViewFile & { themes?: Record<string, unknown> });
+  return text === null ? null : (JSON.parse(text) as Omit<ViewFile, 'themes'> & { themes?: Record<string, unknown> });
 };
 
 describe('PUT /view: the theme', () => {
@@ -113,6 +113,54 @@ describe('PUT /view: the theme', () => {
   test('a wrong token is 401 and nothing is written', async (t) => {
     const { request, viewFile } = await serve(t);
     assert.equal((await request({ surface: 'page', slug: 'demo', theme: { scheme: 'light', tokens: LIGHT } }, 'wrong')).status, 401);
+    assert.equal(await read(viewFile), null);
+  });
+});
+
+// QA WP-D1g round 1: the window's locale rides along the same way, so `dc check` writes numbers as the window does.
+describe('PUT /view: the locale', () => {
+  test('kept as Intl writes it; a report without one keeps it; the themes stay beside it', async (t) => {
+    const { request, viewFile, clock } = await serve(t);
+    assert.equal((await request({ surface: 'page', slug: 'demo', locale: 'de-de', theme: { scheme: 'light', tokens: LIGHT } })).status, 200);
+    assert.equal((await read(viewFile))?.locale, 'de-DE');
+    clock.now += VIEW_WRITE_MIN_GAP_MS + 1;
+    assert.equal((await request({ surface: 'rail', slug: null })).status, 200);
+    const view = await read(viewFile);
+    assert.equal(view?.locale, 'de-DE');
+    assert.equal(view?.themes?.last, 'light');
+    clock.now += VIEW_WRITE_MIN_GAP_MS + 1;
+    assert.equal((await request({ surface: 'page', slug: 'demo', locale: 'ar-u-nu-arab' })).status, 200);
+    assert.equal((await read(viewFile))?.locale, 'ar-u-nu-arab');
+  });
+
+  test('a view.json from before has none and gets none; one saved before a restart is kept', async (t) => {
+    const before = { v: 1, at: new Date(0).toISOString(), surface: 'page', slug: null, title: null, screen: null, viewport: null, mode: null, selection: null };
+    const plain = await serve(t, before);
+    assert.equal((await plain.request({ surface: 'page', slug: 'demo' })).status, 200);
+    assert.equal((await read(plain.viewFile))?.locale, undefined);
+    const saved = await serve(t, { ...before, locale: 'pt-BR' });
+    assert.equal((await saved.request({ surface: 'page', slug: 'demo' })).status, 200);
+    assert.equal((await read(saved.viewFile))?.locale, 'pt-BR');
+    const odd = await serve(t, { ...before, locale: '__proto__' });
+    assert.equal((await odd.request({ surface: 'page', slug: 'demo' })).status, 200);
+    assert.equal((await read(odd.viewFile))?.locale, undefined, 'a bad saved value is dropped, never written back');
+  });
+
+  test('refused with 400 and nothing written: not one well-formed tag, too long, not a string', async (t) => {
+    const { request, viewFile } = await serve(t);
+    // A 1 MB value is over the route's body cap and stops there (413); everything else is the locale rule's 400.
+    assert.equal((await request({ surface: 'page', slug: 'demo', locale: 'x'.repeat(1_000_000) })).status, 413);
+    for (const locale of ['__proto__', 'constructor', 'en-US-u-nu-', 'de_DE', 'de DE', '', 'x'.repeat(40_000), `en-${'a'.repeat(VIEW_LOCALE_MAX)}`, 12, {}, ['de-DE']]) {
+      const answer = await request({ surface: 'page', slug: 'demo', locale });
+      assert.equal(answer.status, 400, JSON.stringify(locale).slice(0, 40));
+      assert.match(((await answer.json()) as { message: string }).message, /The locale is sent as one BCP 47 tag/);
+    }
+    assert.equal(await read(viewFile), null);
+  });
+
+  test('a wrong token is 401 and nothing is written', async (t) => {
+    const { request, viewFile } = await serve(t);
+    assert.equal((await request({ surface: 'page', slug: 'demo', locale: 'de-DE' }, 'wrong')).status, 401);
     assert.equal(await read(viewFile), null);
   });
 });

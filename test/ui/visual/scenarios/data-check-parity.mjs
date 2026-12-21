@@ -6,13 +6,15 @@
 //      guest reports them), served to the same browser as its own document;
 //   3. plan equality: the window's plan fingerprint (`data-plan` on its view) is the document's (`dc-plan`), and every
 //      part's box in the window is the box the document drew;
-//   4. pixels: each part's box is captured in both and compared by brightness (`THRESHOLD` and `PATCH_MAX` below
-//      say how and why). The window's controls the check does not draw by design (a part's ⋯
+//   4. pixels: each part's box is captured in both and compared colour by colour (`THRESHOLD` and `PATCH_MAX` below
+//      say how and why).
+//   5. the locale: each dark view is drawn again with the host in de-DE; the check side plans in the locale the window
+//      reported in its view report (`PUT /view`), as `dc check` reads it from view.json (QA WP-D1g round 1). The window's controls the check does not draw by design (a part's ⋯
 //      menu and a state's one action button) are hidden in the window first; that is the only thing taken away.
 // Saved per view: `<page>-<width>-<scheme>-window.png` and `-check.png` (the whole screen), `-grid-window.png` and
 // `-grid-check.png` (the parts only, cropped to the same place), and `-diff.png` (the window's grid dimmed, each
 // differing pixel magenta), so the two can be looked at side by side; `data-check-parity.json` has every part's numbers.
-// DC_PARITY_ONLY=<regex> draws only the views whose name matches; DC_PARITY_THRESHOLD changes the brightness step.
+// DC_PARITY_ONLY=<regex> draws only the views whose name matches; DC_PARITY_THRESHOLD changes the colour step.
 
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -21,6 +23,7 @@ import { createFakeData } from '../fake-data.ts';
 import { chromeTokensFromHost, resolveChromeTokens } from '../../../../src/shared/data/chrome-tokens.ts';
 import { viewPlanHtml } from '../../../../src/shared/data/view-html.ts';
 import { planDataView, planFingerprint } from '../../../../src/shared/data/view-plan.ts';
+import { dataCheckLocale } from '../../../../src/service/data/check-adapter.ts';
 import { blank, blit, decodePng, diffPng, encodePng } from '../png.mjs';
 
 const DATA = 'window.frames[0].__dcFake.data';
@@ -30,8 +33,9 @@ const WIDTHS = [
   { width: 400, surface: 'panel' },
 ];
 /**
- * How two drawings of a part are compared (`diffPng`): by brightness, a pixel differing when it is more than
- * `THRESHOLD` (of 255) from every pixel within one of it in the other drawing. Chrome smooths text differently in the
+ * How two drawings of a part are compared (`diffPng`): colour by colour, a pixel differing when one of its red, green
+ * or blue is more than `THRESHOLD` (of 255) from that of every pixel within one of it in the other drawing (so a series
+ * drawn in another colour of the same brightness differs). Chrome smooths text differently in the
  * window (some layers grey, some coloured) and snaps a card at a half pixel to either side, which leaves thin scattered
  * stems along glyph edges: on the sample pages, never a patch over 32 px, though up to 1.5% of a part full of text.
  * A real difference is a solid patch (one missing Stale chip is 113 px), so a part fails when its largest patch is over
@@ -79,18 +83,18 @@ const capture = async (p, clip) => {
 
 export const run = async ({ openPage, check, sleep, outDir }) => {
   const report = [];
-  for (const theme of ['dark', 'light']) {
+  for (const [theme, locale] of [['dark', 'en-US'], ['light', 'en-US'], ['dark', 'de-DE']]) {
     for (const { width, surface } of WIDTHS) {
       for (const slug of PAGES) {
-        const tag = `${slug}-${width}-${theme}`;
+        const tag = `${slug}-${width}-${theme}${locale === 'en-US' ? '' : `-${locale}`}`;
         if (process.env.DC_PARITY_ONLY && !new RegExp(process.env.DC_PARITY_ONLY).test(tag)) continue;
         console.log(`data-check-parity ${tag}`);
         const { page, results } = await readPage(slug);
 
         // ---- the window
-        const draft = planDataView({ slug, title: page.title, definition: page.definition, results, width, locale: 'en-US', timeZone: 'UTC' });
+        const draft = planDataView({ slug, title: page.title, definition: page.definition, results, width, locale, timeZone: 'UTC' });
         const height = Math.max(900, Math.ceil(draft.height) + 400);
-        const p = await openPage({ width, height, surface, theme, label: `parity-${tag}`, query: '&ship=data', storage: { 'library-view:page': 'tiles' } });
+        const p = await openPage({ width, height, surface, theme, label: `parity-${tag}`, query: `&ship=data&locale=${locale}`, storage: { 'library-view:page': 'tiles' } });
         await p.host(`${DATA}.seed(); true`);
         await p.waitFor(`return !!doc.querySelector('[data-slug="${slug}"] button')`, 'the data page in the library');
         await p.click(`[data-slug="${slug}"] button`);
@@ -115,18 +119,26 @@ export const run = async ({ openPage, check, sleep, outDir }) => {
             parts: [...doc.querySelectorAll('.dc-data-part')].map((n) => { const r = n.getBoundingClientRect(); return { id: n.dataset.part, x: r.left, y: r.top, w: r.width, h: r.height, left: parseFloat(n.style.left), top: parseFloat(n.style.top), width: parseFloat(n.style.width), height: parseFloat(n.style.height) }; }),
             grid: (() => { const r = doc.querySelector('.dc-data-grid').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })(),
           };`);
+        // The locale the window reported, as the service keeps it in view.json for the check (the report is debounced).
+        let reported = null;
+        for (let i = 0; i < 40 && reported === null; i += 1) {
+          reported = await p.host('window.frames[0].__dcFake.views().map((v) => v.locale).filter(Boolean).at(-1) ?? null');
+          if (reported === null) await sleep(100);
+        }
+        check(reported === locale, `${tag}: the window reports the locale it plans with (${reported})`);
+        const checkLocale = dataCheckLocale(reported).locale;
         // The window plans at its scroll area's width (the viewport less the guest's thin scrollbar); the check is given that width.
         check(Math.abs(seen.scrollWidth - width) <= 8, `${tag}: the window draws the page about ${width} px wide (${seen.scrollWidth})`);
 
         // ---- the check's document, from the same inputs
-        const plan = planDataView({ slug, title: page.title, definition: page.definition, results, width: seen.scrollWidth, locale: 'en-US', timeZone: seen.timeZone });
+        const plan = planDataView({ slug, title: page.title, definition: page.definition, results, width: seen.scrollWidth, locale: checkLocale, timeZone: seen.timeZone });
         check(seen.plan === planFingerprint(plan), `${tag}: the window's plan is the document's plan (${seen.plan})`);
         const host = {};
         for (const [name, key] of Object.entries(HOST_VARS)) if (seen.vars[name]) host[key] = seen.vars[name];
         if (seen.fontSize) host.fontSize = seen.fontSize;
         const resolved = resolveChromeTokens(theme, chromeTokensFromHost(host));
         check(!resolved.standIn, `${tag}: the document is drawn with the window's own theme, not the stand-in`);
-        const html = viewPlanHtml(plan, results, { scheme: theme, tokens: resolved.tokens, locale: 'en-US', timeZone: seen.timeZone });
+        const html = viewPlanHtml(plan, results, { scheme: theme, tokens: resolved.tokens, locale: checkLocale, timeZone: seen.timeZone });
         check(html.includes(`<meta name="dc-plan" content="${seen.plan}">`), `${tag}: the document carries the same plan`);
         const boxesMatch = plan.parts.length === seen.parts.length && plan.parts.every((part, i) => {
           const w = seen.parts[i];

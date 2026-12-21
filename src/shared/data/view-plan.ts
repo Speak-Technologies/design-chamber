@@ -136,6 +136,11 @@ export type ViewPlan = {
   version: 1;
   view: ViewPlanView;
   width: number;
+  /**
+   * The locale the plan and its drawing write numbers and dates in, as given (empty when none was): part of the
+   * fingerprint, so a document drawn in another locale is another plan (QA WP-D1g round 1).
+   */
+  locale: string;
   /** 4, 2 or 1: the spec's column count. */
   columns: 1 | 2 | 4;
   /** The grid tracks actually used: one column pairs headline numbers on two tracks from `DATA_VIEW_PAIR_MIN`. */
@@ -419,6 +424,9 @@ const layoutSlots = (layout: unknown, parts: ReadonlyMap<string, DefPart>): Slot
   return slots;
 };
 
+/** The locale the data window plans with: the host's when it names one, else en-US. The check uses the same rule. */
+export const dataWindowLocale = (hostLocale: unknown): string => (typeof hostLocale === 'string' && hostLocale !== '' ? hostLocale : 'en-US');
+
 export const planDataView = (input: PlanDataViewInput): ViewPlan => {
   const width = clampWidth(input.width);
   const columns: 1 | 2 | 4 = width >= DATA_VIEW_WIDE_MIN ? 4 : width >= DATA_VIEW_MEDIUM_MIN ? 2 : 1;
@@ -598,6 +606,7 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
     version: 1,
     view,
     width,
+    locale: input.locale ?? '',
     columns,
     tracks,
     density: narrow ? 'narrow' : 'wide',

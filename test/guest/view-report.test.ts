@@ -232,3 +232,28 @@ test('every report carries the theme the surface shows; a theme switch sends the
   assert.equal(sent.length, 2, 'the same theme is not sent twice');
   reporter.dispose();
 });
+
+// ---- QA WP-D1g round 1: the window's locale rides along ----
+
+test("every report carries the window's locale, as Intl writes it; a bad one is left out", () => {
+  const pending: (() => void)[] = [];
+  const timers: ViewReporterTimers = { setTimeout: (fn) => pending.push(fn), clearTimeout: () => undefined, setInterval: () => 0, clearInterval: () => undefined };
+  const sent: ViewBody[] = [];
+  let locale: unknown = 'de-de';
+  const reporter = createViewReporter({ surface: 'page', isVisible: () => true, timers, send: (body) => (sent.push(body), Promise.resolve({ ok: true })), locale: () => locale });
+  const flush = (): void => {
+    for (const fn of pending.splice(0)) fn();
+  };
+  reporter.report({ slug: 'demo' });
+  flush();
+  assert.equal(sent.at(-1)?.locale, 'de-DE');
+  locale = '__proto__';
+  reporter.report({ slug: 'other' });
+  flush();
+  assert.equal(sent.at(-1)?.slug, 'other');
+  assert.equal('locale' in (sent.at(-1) ?? {}), false);
+  locale = 'pt-BR';
+  reporter.leave();
+  assert.deepEqual(sent.at(-1), { surface: 'page', slug: null, locale: 'pt-BR' });
+  reporter.dispose();
+});

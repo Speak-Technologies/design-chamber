@@ -268,6 +268,11 @@ export type ViewBody = {
    * any slug, null included; the service keeps the last set per scheme.
    */
   theme?: { scheme: 'light' | 'dark'; tokens: Record<string, string> } | null;
+  /**
+   * Phase 4 Data (QA WP-D1g round 1): the locale the window writes numbers and dates in, a BCP 47 tag of up to
+   * `VIEW_LOCALE_MAX` characters, so `dc check` plans a data page in it. The service keeps the last one.
+   */
+  locale?: string | null;
 };
 
 export type MarkSentBody = { ids: string[]; version: number | null };

@@ -55,7 +55,7 @@ const report = (findings: CheckFindingData[]): CheckReport => ({
 describe('data sentences', () => {
   test('every data code has a plain sentence: no em dash, no markup, a full stop, with and without numbers', () => {
     assert.ok(DATA_CODES.length >= 17);
-    const params: CheckParams[] = [{}, { count: 3, max: 7, min: 13, px: 2400, field: 'steps' }, { field: 'sections', count: 1, max: 4 }, { field: 'stale' }, { field: 'failed' }, { scheme: 'dark' }];
+    const params: CheckParams[] = [{}, { count: 3, max: 7, min: 13, px: 2400, field: 'steps' }, { field: 'sections', count: 1, max: 4 }, { field: 'stale' }, { field: 'failed' }, { field: 'unsupported' }, { scheme: 'dark' }];
     for (const code of DATA_CODES) {
       for (const where of [{}, { screen: 'dashboard', viewport: 'beside-chat' }, { screen: 'step-3', viewport: 'full' }]) {
         for (const one of params) {

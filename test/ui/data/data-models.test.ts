@@ -187,6 +187,7 @@ const plan = (parts: PlannedPart[], over: Partial<ViewPlan> = {}): ViewPlan => (
   version: 1,
   view: { kind: 'dashboard' },
   width: 1400,
+  locale: 'en-US',
   columns: 4,
   tracks: 4,
   density: 'wide',

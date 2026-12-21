@@ -694,7 +694,8 @@ export type CheckCode =
   | 'data-part-tall'
   | 'data-plan-mismatch'
   | 'data-check-partial'
-  | 'data-theme-stand-in';
+  | 'data-theme-stand-in'
+  | 'data-locale-stand-in';
 
 export type CheckSeverity = 'error' | 'warning' | 'info';
 
