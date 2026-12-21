@@ -7,10 +7,10 @@
 import type { DataTraceResponse } from '../../shared/api.ts';
 import { errorText, h } from '../components/dom.ts';
 import { btn, loadingRow, openPopover, openSheet } from '../components/kit.ts';
-import { traceView, type TraceView } from '../model/data-trace-model.ts';
+import { TRACE_TITLE, traceDialogName, traceView, traceWhat, type TraceView } from '../model/data-trace-model.ts';
 import type { DataLayout } from '../model/data-view-model.ts';
 
-export const TRACE_TITLE = 'Where this number comes from';
+export { TRACE_TITLE };
 
 export type TraceCardOptions = {
   host: HTMLElement;
@@ -18,6 +18,8 @@ export type TraceCardOptions = {
   anchor: HTMLButtonElement;
   layout: DataLayout;
   locale: string;
+  /** The mark's own label ("March, EU"): which group the card is about until the service names it. */
+  markLabel: string;
   load: () => Promise<DataTraceResponse>;
   onShowRows: (view: TraceView) => void;
   onClosed?: () => void;
@@ -27,7 +29,9 @@ export type TraceCard = { close: () => void };
 
 const line = (label: string, ...value: (Node | string | null)[]): HTMLElement => h('div', { class: 'dc-data-trace-line' }, h('dt', null, label), h('dd', null, ...value));
 
-const viewOf = (view: TraceView, onShowRows: () => void): { body: HTMLElement[]; foot: HTMLElement[] } => {
+const viewOf = (view: TraceView, what: string | null, onShowRows: () => void): { body: HTMLElement[]; foot: HTMLElement[] } => {
+  // First, which group this is (a slice, a bar, or Other and its members): plain words that wrap.
+  const group = what === null ? null : h('p', { class: 'dc-data-trace-what' }, what);
   const value = h('p', { class: 'dc-data-trace-value' }, view.shown);
   const exact = view.exact === null ? null : h('p', { class: 'dc-data-trace-exact' }, `Exactly ${view.exact}`);
   const list = h('dl', { class: 'dc-data-trace-list' });
@@ -49,7 +53,7 @@ const viewOf = (view: TraceView, onShowRows: () => void): { body: HTMLElement[];
   if (view.source.mark !== null) source.push(h('span', { class: 'dc-data-chip', 'data-tone': 'info' }, view.source.mark));
   list.append(line('Source', ...source));
   const rows = btn({ label: 'Show rows', variant: 'outline', size: 'sm', icon: 'list', onClick: onShowRows });
-  return { body: [value, ...(exact ? [exact] : []), list], foot: [rows.el] };
+  return { body: [...(group ? [group] : []), value, ...(exact ? [exact] : []), list], foot: [rows.el] };
 };
 
 export const openTraceCard = (options: TraceCardOptions): TraceCard => {
@@ -85,6 +89,14 @@ export const openTraceCard = (options: TraceCardOptions): TraceCard => {
     close = () => sheet.close();
   }
   body.setAttribute('aria-live', 'polite');
+  // The dialog's name says which group it is about, not just the title: the mark's label now, the service's once read.
+  const dialog = body.closest<HTMLElement>('[aria-labelledby]');
+  const name = (what: string | null): void => {
+    if (dialog === null) return;
+    dialog.removeAttribute('aria-labelledby');
+    dialog.setAttribute('aria-label', traceDialogName(what));
+  };
+  name(traceWhat({}, options.markLabel));
 
   const load = (): void => {
     body.replaceChildren(loadingRow('Finding where it comes from…'));
@@ -94,7 +106,9 @@ export const openTraceCard = (options: TraceCardOptions): TraceCard => {
       (answer) => {
         if (closed) return;
         const view = traceView(answer, options.locale);
-        const shown = viewOf(view, () => options.onShowRows(view));
+        const what = traceWhat(answer, options.markLabel);
+        name(what);
+        const shown = viewOf(view, what, () => options.onShowRows(view));
         body.replaceChildren(...shown.body);
         foot.replaceChildren(...shown.foot);
         reposition();

@@ -75,8 +75,11 @@ const renderStatement = (summary: ChecksSummary): string =>
 
 export type RenderLine = { text: string; tone: 'ok' | 'busy' | 'warn' | 'muted' };
 
+/** What a check renders: a design's artboards, a data page's pictures (one per view, width and scheme). */
+export type RenderNoun = 'artboard' | 'picture';
+
 /** One sentence about the rendering check, exact copy per the spec. */
-export const renderLineOf = (response: ChecksResponse, nowMs: number, locale: string): RenderLine => {
+export const renderLineOf = (response: ChecksResponse, nowMs: number, locale: string, noun: RenderNoun = 'artboard'): RenderLine => {
   const { state, at, artboards } = response.render;
   switch (state) {
     case 'none':
@@ -92,7 +95,7 @@ export const renderLineOf = (response: ChecksResponse, nowMs: number, locale: st
     case 'fresh': {
       if (artboards === 0) return { text: 'There was nothing to render yet.', tone: 'muted' };
       const when = at === null ? '' : relativeTime(at, nowMs, locale);
-      return { text: `Rendered ${plural(artboards, 'artboard')}${when === '' ? '' : ` ${when}`}.`, tone: 'ok' };
+      return { text: `Rendered ${plural(artboards, noun)}${when === '' ? '' : ` ${when}`}.`, tone: 'ok' };
     }
   }
 };
@@ -166,7 +169,7 @@ const summaryOf = (response: ChecksResponse): string => {
   return notes > 0 ? `${head}. ${plural(notes, 'note')}.` : `${head}.`;
 };
 
-export const panelOf = (response: ChecksResponse | null, error: string | null, running: boolean, nowMs: number, locale: string): PanelView => {
+export const panelOf = (response: ChecksResponse | null, error: string | null, running: boolean, nowMs: number, locale: string, noun: RenderNoun = 'artboard'): PanelView => {
   if (response === null) {
     return {
       phase: error === null ? 'loading' : 'error',
@@ -189,7 +192,7 @@ export const panelOf = (response: ChecksResponse | null, error: string | null, r
     summary: summaryOf(response),
     groups,
     // The person pressed the button before the service has said "running": the line already says so.
-    renderLine: busy ? { text: 'Checking the rendering…', tone: 'busy' } : renderLineOf(response, nowMs, locale),
+    renderLine: busy ? { text: 'Checking the rendering…', tone: 'busy' } : renderLineOf(response, nowMs, locale, noun),
     nextStep: groups.length === 0 && response.canRun && !busy && (rendering === 'none' || rendering === 'stale') ? 'Check rendering to look at every screen at its size.' : null,
     ask: { disabled: issueCount(response) === 0 },
     primary: issueCount(response) > 0 ? 'ask' : response.canRun && !busy ? 'run' : null,

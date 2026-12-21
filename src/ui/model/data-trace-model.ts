@@ -4,7 +4,7 @@
 
 import type { DataTraceResponse } from '../../shared/api.ts';
 import type { SourceKind } from '../../shared/data/types.ts';
-import { stripDisplayControls } from '../../shared/display-text.ts';
+import { stripDisplayControls, stripInvisible } from '../../shared/display-text.ts';
 import { DATA_LABEL_MAX } from '../../shared/limits.ts';
 
 /** Lines of a query or address shown before Show all. */
@@ -86,3 +86,26 @@ export const traceView = (answer: DataTraceResponse, locale: string): TraceView 
     },
   };
 };
+
+/** The trace card's title. */
+export const TRACE_TITLE = 'Where this number comes from';
+/** How many characters of the group line are shown; past them it ends in "…" (the line wraps). */
+const TRACE_WHAT_MAX = 300;
+
+/**
+ * Which group the card was opened on, its first line: the service's `group` for a grouped slice ("Other: 5 groups:
+ * Plan 2, ..."), else the mark's own label ("March, EU"), cleaned of controls and bidi marks and bounded; null when
+ * there is neither.
+ */
+export const traceWhat = (answer: { group?: unknown }, markLabel: string): string | null => {
+  const pick = (value: unknown): string => {
+    if (typeof value !== 'string') return '';
+    const words = stripInvisible(value.slice(0, TRACE_WHAT_MAX * 4)).replace(/\s+/gu, ' ').trim();
+    const chars = Array.from(words);
+    return chars.length <= TRACE_WHAT_MAX ? words : `${chars.slice(0, TRACE_WHAT_MAX - 1).join('').trimEnd()}…`;
+  };
+  return pick(answer.group) || pick(markLabel) || null;
+};
+
+/** The card's accessible name: its title, and which group when known. */
+export const traceDialogName = (what: string | null): string => (what === null ? TRACE_TITLE : `${TRACE_TITLE}: ${what}`);

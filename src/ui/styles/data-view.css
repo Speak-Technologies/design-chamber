@@ -489,6 +489,14 @@
 
 /* ---------------------------------------------------------------- the trace card */
 
+/* Which group the card is about (a slice, a bar, or Other and its members): the first line, plain words that wrap. */
+.dc-data-trace-what {
+  margin: 0 0 var(--dc-s1);
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
 .dc-data-trace-value {
   margin: 0;
   font-size: 1.5rem;

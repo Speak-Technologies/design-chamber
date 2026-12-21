@@ -292,3 +292,10 @@ test('only changes to this design, a root change or a reset refetch the checks',
   assert.equal(shouldRefetch(batch([], true), 'a'), true);
   assert.equal(shouldRefetch(batch([{ slug: 'b', kind: 'comments' }, { slug: 'a', kind: 'checks' }]), 'a'), true);
 });
+
+test('a data page’s rendering line counts pictures, not artboards (round 4 P3)', () => {
+  assert.equal(renderLineOf(response({ state: 'fresh', artboards: 4 }), NOW, 'en', 'picture').text, 'Rendered 4 pictures 4 min. ago.');
+  assert.equal(renderLineOf(response({ state: 'fresh', artboards: 1 }), NOW, 'en', 'picture').text, 'Rendered 1 picture 4 min. ago.');
+  assert.equal(renderLineOf(response({ state: 'fresh', artboards: 4 }), NOW, 'en').text, 'Rendered 4 artboards 4 min. ago.', 'designs keep artboards');
+  assert.equal(panelOf(response({ state: 'fresh', artboards: 2 }), null, false, NOW, 'en', 'picture').renderLine?.text, 'Rendered 2 pictures 4 min. ago.');
+});

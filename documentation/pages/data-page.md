@@ -16,6 +16,9 @@ of the data slice. The service's data routes are being built at the same time, s
 - **The bar.** Back to the list, the page's title, and Continue in chat. Beside them: **As of** (the time of the
   oldest numbers on the page) and **Stale** when some numbers could not be read again and older ones are on show. On
   the rail and the phone the bar is compact: back and chat are icons, and As of and Stale sit under the title.
+- **The Checks badge**, as on a page or canvas: what the last `dc check` found ("1 issue", "No issues"; on the rail just
+  the count, its words in its name). It opens the findings in the check's words, with **Ask the agent to fix** and
+  **Check again**; the rendering line counts the check's pictures ("Rendered 4 pictures 20 min ago").
 - **The filters as they are set**, as one quiet line of plain text under the bar ("Region: All regions · Period: …"),
   so a screenshot says what it shows. They are words, not pills: nothing there can be pressed until changing filters
   comes (WP-D2).
@@ -58,7 +61,9 @@ Every drawn number is a button: a headline number, a bar, a point, a slice, a ta
 - **Keyboard:** each part is one Tab stop; the arrow keys move between its numbers (Home and End go to the first and
   the last). Enter, Space or a click opens **Where this number comes from**.
 - **Where this number comes from** hangs from the number on the full-screen page and is a card at the bottom of the
-  rail and the phone. It shows the number as shown and, when it differs, exactly; the dataset and the columns used;
+  rail and the phone. Its first line says which group it was opened on: the bar or slice's own label ("March, EU"),
+  or for Other the groups it holds ("Other: 5 groups: Plan 2, Plan 12, ..."), wrapping, up to 300 characters; the
+  dialog's name says it too. Then the number as shown and, when it differs, exactly; the dataset and the columns used;
   how many rows were used of how many, and the filters, in one sentence; the formula with a plain explanation; the
   source (its first lines, Show all for the rest) and its age; and **Show rows**. Escape closes it and puts focus back
   on the number.

@@ -365,3 +365,19 @@ test('a number’s name says its title once; the table caption counts in the rea
   assert.equal(fallbackCaption('Every ticket', 12000, 'de-DE'), 'Every ticket, as a table. 12.000 more rows are not read out.');
   assert.equal(fallbackCaption('Every ticket', 0, 'en-GB'), 'Every ticket, as a table.');
 });
+
+test('the trace card says which group it was opened on: the service’s group, else the mark’s own label (round 4 P2)', async () => {
+  const { traceWhat, traceDialogName } = await import('../../../src/ui/model/data-trace-model.ts');
+  const group = 'Other: 5 groups: Plan 2, Plan 12, Plan 1, Plan 11 and Plan 6';
+  assert.equal(traceWhat({ group }, 'Other (5 groups): Plan 2 $50 and 4 more'), group);
+  assert.equal(traceWhat({}, 'March, EU'), 'March, EU');
+  assert.equal(traceWhat({ group: '  ' }, 'EU'), 'EU', 'a blank group falls back to the mark');
+  assert.equal(traceWhat({ group: 42 }, 'EU'), 'EU', 'a wrong shape falls back');
+  assert.equal(traceWhat({}, ''), null);
+  assert.equal(traceWhat({ group: '‮bad​ words' }, 'x'), 'bad words', 'controls and bidi marks go');
+  const long = `Other: 40 groups: ${Array.from({ length: 40 }, (_, i) => `A long group name ${i}`).join(', ')}`;
+  const cut = traceWhat({ group: long }, 'x') ?? '';
+  assert.ok(Array.from(cut).length <= 300 && cut.endsWith('…'), 'bounded, and says it was cut');
+  assert.equal(traceDialogName('March, EU'), 'Where this number comes from: March, EU');
+  assert.equal(traceDialogName(null), 'Where this number comes from');
+});

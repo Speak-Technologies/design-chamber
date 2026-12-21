@@ -8,7 +8,7 @@ import type { ChecksResponse } from '../../shared/api.ts';
 import type { CheckFinding } from '../../shared/types.ts';
 import { askAgent, client, feed, host, isServiceError } from '../guest.ts';
 import { askRequestToast } from '../model/ask-bar-model.ts';
-import { badgeOf, panelOf, runResultOf, shouldRefetch, type CheckGroup, type PanelView } from '../model/checks-model.ts';
+import { badgeOf, panelOf, runResultOf, shouldRefetch, type CheckGroup, type PanelView, type RenderNoun } from '../model/checks-model.ts';
 import { toast } from './actions.ts';
 import { createScope, debounce, errorText, h, nextId } from './dom.ts';
 import { banner, btn, openPopover, openSheet } from './kit.ts';
@@ -19,6 +19,8 @@ export type ChecksBadgeOptions = {
   surface: 'panel' | 'page';
   /** Where the popover or sheet mounts: the app root. */
   host: HTMLElement;
+  /** What the check renders, said in the rendering line: a design's artboards (the default) or a data page's pictures. */
+  renders?: RenderNoun;
 };
 
 export type ChecksBadgeHandle = {
@@ -204,7 +206,7 @@ export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle
   let panel: PanelHandle | null = null;
   let closeSurface: ((restoreFocus?: boolean) => void) | null = null;
 
-  const view = (): PanelView => panelOf(response, error, busy(), Date.now(), host.snapshot()?.locale ?? 'en');
+  const view = (): PanelView => panelOf(response, error, busy(), Date.now(), host.snapshot()?.locale ?? 'en', options.renders);
 
   const paint = (): void => {
     const next = badgeOf(response, error, busy());

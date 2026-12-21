@@ -22,6 +22,7 @@
 // Built for the data type before it ships: the registry entry (`src/ui/types/registry.ts`) and the `shipped` flag are
 // the main agent's last commit; the visual harness mounts it with `?ship=data`.
 
+import { mountChecksBadge } from '../components/checks-badge.ts';
 import type { DataPageResponse, PartResult } from '../../shared/api.ts';
 import { chartPalette, paletteCssVars } from '../../shared/data/scene/palette.ts';
 import type { SceneMark } from '../../shared/data/scene/types.ts';
@@ -115,18 +116,21 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   sourcesButton.classList.add('dc-data-sources-btn');
   sourcesButton.setAttribute('aria-haspopup', 'dialog');
   const moreButton = iconBtn({ icon: 'more', label: 'More actions', onClick: () => undefined });
+  // The Checks badge, as on a page or canvas (design-checks.md, "A data page"): what the last check found, the findings
+  // on a click, and "Ask the agent to fix it" through the chat's checks ask. The service keeps a data page's checks.
+  const checks = mountChecksBadge({ slug, surface: ctx.surface, host: ctx.actions.host, renders: 'picture' });
   const header = compact
     ? h(
         'header',
         { class: 'dc-toolbar dc-toolbar-compact dc-data-bar' },
-        h('div', { class: 'dc-toolbar-row' }, iconBtn({ icon: 'back', label: 'Back to the list', onClick: () => ctx.onBack() }), title, iconBtn({ icon: 'chat', label: 'Continue in chat', onClick: () => void continueChat() }), sourcesButton, moreButton),
+        h('div', { class: 'dc-toolbar-row' }, iconBtn({ icon: 'back', label: 'Back to the list', onClick: () => ctx.onBack() }), title, checks.el, iconBtn({ icon: 'chat', label: 'Continue in chat', onClick: () => void continueChat() }), sourcesButton, moreButton),
         meta,
       )
     : h(
         'header',
         { class: 'dc-toolbar dc-data-bar' },
         h('div', { class: 'dc-toolbar-group' }, btn({ label: 'Library', variant: 'ghost', size: 'sm', icon: 'back', onClick: () => ctx.onBack() }).el, title),
-        h('div', { class: 'dc-toolbar-group' }, meta, sourcesButton, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el, moreButton),
+        h('div', { class: 'dc-toolbar-group' }, meta, checks.el, sourcesButton, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el, moreButton),
       );
   const chips = h('ul', { class: 'dc-data-chips', 'aria-label': 'Filters on this page', hidden: true });
   const status = h('p', { class: 'dc-sr-only', role: 'status', 'aria-live': 'polite' });
@@ -236,6 +240,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       anchor: button,
       layout,
       locale: locale(),
+      markLabel: mark.label,
       load: () => client.call('POST /data/:slug/trace', { params: { slug }, body: { ref, filters: {} } }),
       onShowRows: (view) => {
         trace?.close();
@@ -774,6 +779,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       trace?.close();
       sources?.close();
       notice.dispose();
+      checks.dispose();
       scope.dispose();
       for (const card of cards.values()) card.dispose();
       cards.clear();
