@@ -1,0 +1,224 @@
+# Free canvas: arranging boards
+
+Phase 4 lets the user arrange a canvas by hand: drag boards anywhere on a wall, resize them, add notes, lock
+what should stay put and pick the board the library card shows. The agent still decides what is on the canvas
+(`design.json`); the user decides where it sits. This page covers what the user does on the wall (first) and what
+the local service does with the arrangement (after). Notes, stickies, sections and arrows on the wall have their own
+section below.
+
+Spec: `documentation/specs/phase-4-library-and-canvas-technical.md` AD-C1 to AD-C6, D.2 and §K.
+
+## On the wall
+Arranging happens on the full-screen page, in Edit mode, on a canvas. The rail and a phone show the arrangement
+exactly as placed but never move anything (see the end of this section). Present, Play and an old version on show
+move nothing either.
+
+**Moving boards**
+- Drag a board by its picture or its label. It follows the pointer with no lag, across other boards' frames (they
+  take no pointer input in Edit mode), and eases into place over 120 ms when dropped. The drop is saved as one
+  change; the board stays selected.
+- A click that doesn't drag is still a comment, as before, and clears the selection.
+- A grouped row moves by its header.
+- Boards snap to an 8 px grid and to other boards' edges and centres (6 screen pixels from them); a guide line
+  fades in while they line up. Hold Ctrl (⌘ on a Mac) to place freely. With boards selected, hold Alt and point at
+  another board to see the gaps between them.
+- Arrow keys nudge the selection 1 px, Shift+arrow 10 px. A burst of nudges is saved as one change.
+
+**Selecting**
+- Shift+click adds or removes a board. Shift+drag on empty wall draws a selection box. Ctrl+A (⌘+A) selects every
+  board on the wall. Escape clears the selection, and so does a click on empty wall.
+- Tab reaches every board's label; a label with keyboard focus selects its board.
+- A finger moves only a board that is already selected, so a swipe on a touch screen still moves the wall.
+
+**The selection toolbar** floats just above the selection (below it when there's no room, beside it when the selection fills the view), never over it, and
+steps out of the way while boards move. It says how many boards are picked and offers:
+- **Align**: left, centre or right edges, top, middle or bottom edges, and Spread out across or down (three or more);
+- **Group** / **Ungroup** (Ctrl+G or ⌘+G): grouped boards move together and their labels carry the group's tag;
+- **Lock** / **Unlock** (Ctrl+Shift+L or ⌘+Shift+L): a locked board shows a lock on its label and can't be dragged,
+  nudged, aligned or tidied. Trying says "This board is locked. Unlock it to move it.";
+- **Tidy up**: those boards go back to where the agent put them.
+Each action is one change with a notice such as "Lined up 2 boards", "Grouped 3 boards" or "Locked 1 board",
+with **Undo**. An action that can't apply is off and says why ("Select two or more boards to line them up.").
+
+**Tidy up the whole wall** from **Tidy up** in the header, or right-click on empty wall (the menu also has **Select
+all boards**). Every unlocked board eases home over 200 ms (at once with reduced motion) and the notice says "Back
+to the agent's layout." with **Undo**, adding "2 locked boards stayed put." when some did. With nothing to tidy it is
+off and says "Everything is already where the agent put it."
+
+**New boards.** A screen the agent adds whose usual spot is taken lands in the new lane to the right of the
+arranged boards, with a **New** chip on its label. The chip goes once you select or move the board, and stays gone
+(remembered per design in OpenChamber's storage, key `new-seen:<slug>`, up to 500 boards). The chip marks only what the
+agent added since you last arranged: whenever you move something, every board on the wall at that moment counts as
+seen. So a board that was already there and gets pushed to the new lane because you dropped another board on its spot
+carries no chip; it is yours, not new. (A wall arranged before this was added has no such record yet, so it keeps the
+old behaviour until your next move.)
+
+**The cursor.** Over a board in Edit mode the cursor is the comment crosshair, because a click that does not drag
+still places a pin. A board that is selected shows the open hand (it is the one you are about to move), and every board
+being moved shows the closed hand. A grouped row's header always shows the open hand. While a board is held it is drawn
+above the boards it passes over (and so is the whole selection), and goes back to its place in the stack when dropped.
+
+**First-run hint.** The first time a wall can be arranged, a small line floats near the bottom of the page: "Drag a board
+to move it. Tidy up puts them back." with a **×** to dismiss it. It waits about a second for the wall to be calm, shows
+once per person (`arrange-hint` in OpenChamber's storage, written when it first shows), goes by itself after 14 seconds,
+and goes the moment you pick up or select a board, open a comment or edit a note. It never shows in the rail, on a phone
+or in Play mode, takes no clicks outside its ×, and never moves the wall.
+
+**A long note.** Text that runs past the end of a note or sticky is cut at the card's edge with a fade and an
+ellipsis (…) at the bottom right. Hover the card to read all of it in the tooltip, or open it to edit.
+
+**The minimap** sits at the bottom right of the wall: a block for every board and note, and a frame for what is on
+screen. Press anywhere on it to centre the wall there, or drag the frame to pan. **Hide** (the ×) leaves a small
+**Map** button; the choice is kept per surface (`minimap:page`, `minimap:panel`). It shows on the page always, and
+in the rail only when it is 400 px or wider. An empty wall has none; it shows **+ Screen** as before.
+
+**When saving goes wrong**
+- A save that fails puts the boards back where they were and says "Couldn't save the arrangement" with the reason.
+  The notice goes by itself as soon as a later move or note saves, so an old failure never sits on a wall that works.
+- An arrangement another window changed: the wall shows it as it is now and says "The arrangement changed in another
+  window. The wall shows it as it is now."
+- An unreadable `layout.json`: a banner says "Your arrangement couldn't be read. The agent's layout is showing." and,
+  under it, "Start a new one to move boards again. The old one stays in Versions." with **Start a new arrangement**. Only
+  that button replaces the file; until then the wall shows the agent's layout and nothing is written.
+- Past 3,000 boards, the service's sentence: "A canvas holds up to 3,000 boards."
+
+**The rail and a phone** show the arrangement as placed (the rail drops its compact two-column layout once anything is
+arranged; with nothing arranged it is exactly as before). A drag there moves the wall, never a board: no selection,
+no toolbar, no Tidy up, nothing saved.
+
+**Keys at a glance** (Edit mode on the page; none of them clash with Present's): arrows and Shift+arrows nudge,
+Ctrl/⌘+A selects all, Ctrl/⌘+G groups or ungroups, Ctrl/⌘+Shift+L locks or unlocks, Escape clears the selection,
+Ctrl/⌘+Z undoes the last change. With a coarse pointer the toolbar buttons and the minimap's controls are 44 px.
+
+Code: `src/ui/wall/arrange-controller.ts` (input, snapping, actions), `feature-arrange.ts` (saving, notices, the
+banner, New chips, the right-click menu), `arrange-toolbar.ts`, `arrange-hint.ts` (the first-run hint), `minimap.ts`, `board-set.ts` (placing the boards),
+pure rules in `src/ui/model/arrange-model.ts` and `snap-model.ts` (`test/ui/arrange-model.test.ts`,
+`test/ui/snap-model.test.ts`), styles in `src/ui/styles/free-canvas.css`. Screens:
+`test/ui/visual/scenarios/free-canvas-arrange.mjs` (page), `free-canvas-first-run.mjs` (the hint, a held board's stacking,
+New chips), `free-canvas-surfaces.mjs` (rail, phone, empty wall),
+`free-canvas-perf.mjs` (80 boards and 500 notes; frame times printed).
+
+## Notes, stickies, sections and arrows
+These are drawn on the wall as part of it (they are never design frames and never run anything). On the full-screen page,
+in Edit mode, on a canvas, they can be added and changed. The rail and a phone show them exactly as placed and change
+nothing: no Add button, no keys, no editor (the same rule as arranging boards).
+
+**Adding.** The **Add** button next to Tidy up opens a menu: note, sticky, section, arrow. The same four are on a
+right-click on empty wall (the new one lands at the pointer). The keys do it too, with the wall focused: **N** a note,
+**S** a sticky, **Shift+S** a section. A new note opens in place with the cursor in it, in the middle of the view; a new
+note never lands exactly on top of another one. The text size of a new note follows the zoom so it can be read.
+
+**Writing.** Double-click a note (or select it and press Enter) to edit its text where it stands. Ctrl or ⌘+Enter, or
+clicking away, saves it. **Escape** cancels what was typed. A note left empty is removed. Nothing is sent until the note
+has text, and a note that fails to save opens again with what was typed. The text is plain with a little formatting
+(`**bold**`, `*italic*`, `` `code` ``, `- ` and `1. ` lists, `[a link](https://...)`). It is shown as text, never as
+HTML. A link opens only after "Open this link in your browser?".
+
+**The four kinds**
+- **Note**: a text card in the floating-surface colours; the text size (Title, Heading, Subheading, Body) is set from its
+  toolbar.
+- **Sticky**: a square, coloured card (yellow, orange, pink, green, blue, purple, gray). The colour is the page
+  background mixed with a hue from the theme, so it follows light and dark; its text always keeps at least 4.5:1 contrast
+  (checked in the harness for every colour in both themes). The text grows with the size of the sticky.
+- **Section**: a dashed region behind the boards with a title. Only its title and its handles take presses, so dragging
+  across it still pans the wall. Boards (and notes) whose centre is inside it are its members, worked out when something
+  is dropped; **moving a section moves its members in the same saved change** (a section with a locked member does not
+  move). Resizing a section takes in whatever is inside it afterwards. Select boards first and press Shift+S to wrap them.
+  Sections do not nest.
+- **Arrow**: a line with a head between two boards or notes, straight or with right angles, with an optional label.
+  Start one with **Arrow** on a selected note's toolbar, or from the Add menu (with one board or note selected it starts from that one, otherwise click both ends), then click the other end (or use the
+  arrow keys to move through the boards and notes and Enter). Esc cancels. An arrow goes when either end goes.
+
+**Changing.** A press on a note selects it and shows its toolbar (Edit, Size or Colour, Arrow, Lock, Remove). Drag to
+move, drag a corner handle to resize (snapping and the 8 px grid as for boards; Ctrl or ⌘ turns snapping off). The arrow
+keys move a selected note 1 px (Shift 10 px) and Alt+arrows resize it, so nothing needs a drag. **Lock** (Ctrl or
+⌘+Shift+L) and Delete work as for boards. Every change is one saved change with the same notice and **Undo** as a board
+move, and the same put-back with a sentence when the save fails.
+
+**The agent's notes.** A note the agent wrote in `design.json` shows the same way and carries a small **Agent** mark (it
+is left off when the wall is zoomed out so it doesn't cover the note). The user can edit its text, move it, resize it or
+remove it; the change is stored in `layout.json` under `noteEdits` and the agent's file is never touched. From then on
+the agent's own later text or place for that note is ignored, and `design_check` says the user edited it.
+
+**Fit and the minimap** take the notes into account, so a note placed far away is not lost. A wall with no notes fits
+exactly as before.
+
+**After Reorder.** Reordering screens on a wall where some boards are arranged moves only the boards that are not
+arranged; the notice says "Order changed. Your arranged boards stayed put."
+
+Flow, from an open canvas: add a note: N (1), type (2), Ctrl or ⌘+Enter (3). Draw an arrow: select the note (1),
+**Arrow** (2), click the board (3). Undo any of it: **Undo** on the notice or Ctrl or ⌘+Z (1).
+
+Screens: `test/ui/visual/scenarios/free-canvas-notes.mjs`; the 500-note timing is `free-canvas-perf.mjs`.
+
+## Where the arrangement lives
+In `layout.json` in the design folder, next to `design.json`. Only Design Chamber writes it, and it always writes
+the same tidy form, so any other change to it is easy to spot. It is part of the design: versions keep it, a
+restore brings it back, the ZIP export carries it. A canvas without `layout.json` looks exactly as it did before
+Phase 4, board for board.
+
+What it holds: board positions (`a:<screen>@<viewport>` for one board, `r:<row>` for a grouped row moved as one),
+the user's walls and wall names, which wall each moved screen is on, the user's own notes, stickies, sections,
+arrows and link cards, the user's edits to the agent's notes, locks, layout guides and the thumbnail choice. Never
+anything about what a screen contains.
+
+## Who wins
+- **The user's arrangement wins over the agent's layout.** A board the user placed stays where they put it, even
+  when the agent rewrites `design.json`. A screen the user moved to another wall stays there.
+- **A new or unplaced board never lands on top of an arranged one.** If its usual spot would overlap a board the
+  user placed, it goes to a new lane to the right of everything arranged, in the agent's order. Every surface (the
+  wall, the rail, the check picture, the export) uses the same rule, so they always agree.
+- **A note the user edited is theirs.** The agent's text for it is no longer shown.
+
+## Saving a change
+Every move, resize, Tidy up, note, lock or guide is one hand edit through the same pipeline as every other hand
+edit (see [Edit on the canvas](edit-on-canvas.md)):
+- the change is a small patch, applied to the file as it is now, so two quick changes never undo each other and
+  parts of `layout.json` this build does not know are kept;
+- a version is taken before the first change, then at most one per minute while the user keeps arranging;
+- the hand-edit ledger says "Moved N boards on Main (layout only)", merged into one line for a minute of
+  arranging; locks, guides and the thumbnail choice add no line;
+- **Undo** puts back exactly the parts that change touched, and only while they still hold what it wrote. An agent
+  rewriting `design.json` in between never blocks it.
+
+Refusals, each with its own sentence and nothing written:
+- `layout.json` can't be read (broken by hand, too large, a link): "Your arrangement couldn't be read, so nothing
+  was saved. Start a new arrangement? The old one stays in Versions." Only after the user says yes does Design
+  Chamber replace it, and only if the file is still the one that was read. The old one is never written over
+  without that answer.
+- Removing a note that changed in the meantime: "The arrangement changed while you were working. Nothing was
+  changed."
+- Past 3,000 boards: "A canvas holds up to 3,000 boards." Positions of screens that no longer exist are dropped
+  first, oldest first, before this is refused.
+- A page design: "Only a canvas has boards to arrange."
+
+## What uses the arrangement
+- **Design detail** (`GET /designs/:slug`) carries the parsed layout for a canvas; a version's layout comes from
+  `GET /designs/:slug/versions/:vid/layout` so viewing an old version shows how it was arranged.
+- **The check picture** (`wall.png`) draws an arranged wall, or one with notes, as placed: boards at their
+  positions, notes as text (a note the picture font can't draw shows its kind, NOTE). A wall nobody arranged is
+  pictured as before.
+- **Whole wall export** pictures an arranged wall as placed, from the `layout.json` of the version being exported.
+  Every screen PNG and the PDF stay in the agent's order.
+- **Present** can run in arranged order (left to right, top to bottom); screens the arrangement doesn't name follow
+  in the wall's order.
+- **Set as thumbnail**: the library card shows that board. If the screen or size is gone, or the screen isn't
+  written yet, the card falls back to the default thumbnail.
+
+## What the agent is told
+- `design_read` (and `dc read`) lists the walls with their screen counts, how many boards the user placed, the
+  boards and elements the user locked, the agent's notes the user edited, and the user's own notes. Note text is
+  quoted as the user's words, cut to 80 characters on one line, never given as instructions.
+- `design_check` reports, all on `layout.json`:
+  - warning, when the file is not exactly what Design Chamber wrote: "layout.json is written by Design Chamber for
+    the user; your change may be lost.";
+  - info, when the agent put a screen on one wall and the user moved it to another;
+  - info, when the user edited or deleted one of the agent's notes;
+  - info, when a stored position names a screen `design.json` no longer lists.
+
+## Edge cases
+- An unreadable `layout.json`: the wall shows the agent's layout with "Your arrangement couldn't be read. The
+  agent's layout is showing." and the check warns.
+- Positions are clamped to 100,000 px each way from the centre.
+- A board key, wall id or note id that isn't a valid id is ignored with a warning; the rest of the file still
+  counts.

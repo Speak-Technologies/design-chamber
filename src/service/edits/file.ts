@@ -15,7 +15,9 @@
 // clear route takes only the queue. The queue itself is `queue-file.ts` (shared with a design
 // system's ledger, Phase 2.5 §5.3).
 
+import { checkPatch, LAYOUT_FILE, patchOf, type PatchOp } from '../../shared/layout-json.ts';
 import {
+  BOARDS_MAX,
   COMMENT_ID_PATTERN,
   COMMENTS_MAX,
   EDIT_ID_PATTERN,
@@ -29,6 +31,7 @@ import {
   SOURCE_TEXT_MAX,
   TEXT_EDIT_MAX,
   TWEAKS_MAX,
+  USER_EDIT_COALESCE_MS,
   USER_UNDO_KEEP,
   USER_UNDO_TTL_MS,
 } from '../../shared/limits.ts';
@@ -52,7 +55,13 @@ export type UndoStep =
   | { kind: 'move'; from: string; to: string; sha: string }
   /** A file the edit created; undo moves it to the trash (never a hard delete) while it still hashes to `sha`. */
   | { kind: 'create'; file: string; sha: string }
-  | { kind: 'comments'; moves: { id: string; from: string; to: string }[] };
+  | { kind: 'comments'; moves: { id: string; from: string; to: string }[] }
+  /**
+   * A layout.json patch (Phase 4 AD-C3): `inverse` puts back the previous value of every path the edit
+   * touched; `wrote` is what the edit left at each of them, the per-path guard. Never whole-file bytes,
+   * so an undo still works after the agent rewrote design.json or the user moved another board.
+   */
+  | { kind: 'layout'; inverse: PatchOp[]; wrote: PatchOp[] };
 
 export type UndoRecord = {
   id: string;
@@ -110,6 +119,9 @@ export const screenIdOfFile = (rel: string): string | null => {
 
 /** The design-relative files a hand edit may ever write (07-7): never assets, DESIGN.md, `.chamber`, `.versions`. */
 export const isEditableRel = (rel: string): boolean => rel === 'index.html' || rel === 'tokens.css' || screenIdOfFile(rel) !== null;
+
+/** Phase 4: layout.json, written only by op `layout` (and its undo); never a text, splice or move place. */
+export const isLayoutRel = (rel: string): boolean => rel === LAYOUT_FILE;
 
 /** A ledger entry's `file`: an editable file or design.json (screen-list edits). */
 const isLedgerFile = (value: unknown): value is string => typeof value === 'string' && (value === 'design.json' || isEditableRel(value));
@@ -183,8 +195,35 @@ export const parseHandEdit = (value: unknown): HandEdit | null => {
       const of = quote(value.of);
       return of === null ? null : { ...base, kind: 'undo', of };
     }
+    // Phase 4 AD-C3. A layout change with nothing moved, resized or tidied (a lock, a guide, the
+    // thumbnail) tells the agent nothing, so it adds no entry.
+    case 'layout': {
+      const wall = quote(value.wall);
+      const { moved, resized, tidied } = value;
+      if (wall === null || !isCount(moved, BOARDS_MAX) || !isCount(resized, BOARDS_MAX) || typeof tidied !== 'boolean') return null;
+      if (moved === 0 && resized === 0 && !tidied) return null;
+      return { ...base, kind: 'layout', wall, moved, resized, tidied };
+    }
+    case 'note': {
+      const text = quote(value.text);
+      const wall = quote(value.wall);
+      const { action, noteKind } = value;
+      if (text === null || wall === null || !(action === 'add' || action === 'edit' || action === 'delete')) return null;
+      if (!(noteKind === 'note' || noteKind === 'sticky' || noteKind === 'section' || noteKind === 'arrow' || noteKind === 'link')) return null;
+      return { ...base, kind: 'note', action, noteKind, text, wall };
+    }
     default:
       return null;
+  }
+};
+
+/** A stored layout patch as tuples, checked again (paths closed, values plain JSON), or null. */
+const storedPatch = (value: unknown): PatchOp[] | null => {
+  try {
+    // Lenient: an inverse may put back a value the tolerant read ignored (it was there before the edit).
+    return patchOf(checkPatch(value, false));
+  } catch {
+    return null;
   }
 };
 
@@ -228,6 +267,12 @@ export const parseUndoStep = (value: unknown, slug: string): UndoStep | null => 
         moves.push({ id, from, to });
       }
       return { kind: 'comments', moves };
+    }
+    case 'layout': {
+      const inverse = storedPatch(value.inverse);
+      const wrote = storedPatch(value.wrote);
+      if (inverse === null || wrote === null) return null;
+      return { kind: 'layout', inverse, wrote };
     }
     default:
       return null;
@@ -322,10 +367,40 @@ export type NewEdit = { editId: string; at: IsoDate; label: string; body: HandEd
  * entry) and its undo record (when it has steps), then the prune by age and count.
  */
 export const appendEdit = (file: EditsFile, edit: NewEdit, nowMs: number): EditsFile => {
-  const { file: withLedger, seq } = appendLedger(file, { ...edit.body, at: edit.at, editId: edit.editId });
+  const { file: withLedger, seq } = appendLedger(mergeTarget(file, edit, nowMs), mergedBody(file, edit, nowMs));
   if (edit.steps.length === 0) return pruneUndo(withLedger, nowMs);
   const record: UndoRecord = { id: edit.editId, at: edit.at, label: clip(oneLine(edit.label), UNDO_LABEL_MAX), ledgerSeq: seq, steps: edit.steps };
   return pruneUndo({ ...withLedger, undo: [...withLedger.undo.filter((one) => one.id !== record.id), record] }, nowMs);
+};
+
+/**
+ * Phase 4 AD-C3: one `layout` entry per wall per coalesce window. When the newest unsent entry is a
+ * layout entry on the same wall from within `USER_EDIT_COALESCE_MS`, it is replaced by one entry with
+ * the counts added up (a new seq, so a message that already quoted the old one is never contradicted).
+ */
+const mergeable = (file: EditsFile, edit: NewEdit, nowMs: number): Extract<HandEdit, { kind: 'layout' }> | null => {
+  if (edit.body.kind !== 'layout') return null;
+  const last = file.ledger.at(-1);
+  if (last === undefined || last.kind !== 'layout' || last.wall !== quote(edit.body.wall)) return null;
+  const age = nowMs - Date.parse(last.at);
+  return age >= 0 && age <= USER_EDIT_COALESCE_MS ? last : null;
+};
+
+const mergeTarget = (file: EditsFile, edit: NewEdit, nowMs: number): EditsFile => {
+  const last = mergeable(file, edit, nowMs);
+  return last === null ? file : { ...file, ledger: file.ledger.slice(0, -1) };
+};
+
+const mergedBody = (file: EditsFile, edit: NewEdit, nowMs: number): Readonly<Obj> => {
+  const last = mergeable(file, edit, nowMs);
+  const own = { ...edit.body, at: edit.at, editId: edit.editId };
+  if (last === null || edit.body.kind !== 'layout') return own;
+  return {
+    ...own,
+    moved: Math.min(BOARDS_MAX, last.moved + edit.body.moved),
+    resized: Math.min(BOARDS_MAX, last.resized + edit.body.resized),
+    tidied: last.tidied || edit.body.tidied,
+  };
 };
 
 /**
@@ -334,7 +409,8 @@ export const appendEdit = (file: EditsFile, edit: NewEdit, nowMs: number): Edits
  */
 export const applyUndone = (file: EditsFile, record: UndoRecord, at: IsoDate, nowMs: number): EditsFile => {
   const undo = file.undo.filter((one) => one.id !== record.id);
-  const unsent = record.ledgerSeq !== null && file.ledger.some((entry) => entry.seq === record.ledgerSeq);
+  // A layout entry may hold several edits merged (`mergedBody`), so it is never removed for one of them.
+  const unsent = record.ledgerSeq !== null && file.ledger.some((entry) => entry.seq === record.ledgerSeq && entry.kind !== 'layout');
   if (unsent) return pruneUndo({ ...file, undo, ledger: file.ledger.filter((entry) => entry.seq !== record.ledgerSeq) }, nowMs);
   const { file: withLedger } = appendLedger({ ...file, undo }, { kind: 'undo', of: record.label, at, editId: record.id });
   return pruneUndo(withLedger, nowMs);

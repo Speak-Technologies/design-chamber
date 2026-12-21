@@ -1,0 +1,459 @@
+/*
+ * Notes, stickies, sections and arrows on the free canvas (Phase 4 C-2). They are host chrome in the wall's world, never frames.
+ * Host tokens only: a note is a card in the floating-surface colours, a sticky is the page background mixed with a hue made of
+ * host tokens (the recipe `stickyBackgroundCss` in `src/ui/model/note-model.ts`, its text contrast proven in the harness), a
+ * section is a dashed region behind the boards, an arrow is a line in the text colour. Sizes in the world scale with the wall; the
+ * small marks (the agent chip, a section's title, an arrow's head and label, the handles) keep one screen size at every zoom
+ * (`--dc-inv`). Motion is opacity only and off under reduced motion.
+ */
+
+/* ---- the two layers: sections behind the boards, everything else over them ---- */
+.dc-notes-back,
+.dc-notes-front {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: visible;
+}
+.dc-notes-front {
+  z-index: 2;
+}
+
+/* ---- a note, a sticky ---- */
+.dc-note {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  display: block;
+  color: var(--oc-fg);
+  font-family: inherit;
+  line-height: 1.3;
+  pointer-events: auto;
+  user-select: none;
+  outline: none;
+}
+.dc-note[data-kind='note'],
+.dc-note[data-kind='sticky'] {
+  padding: 0.45em 0.6em;
+  border-radius: 0.2em;
+}
+.dc-note[data-kind='note'] {
+  border: calc(1px * var(--dc-inv, 1)) solid color-mix(in srgb, var(--oc-fg) 18%, transparent);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg, var(--oc-fg));
+  box-shadow: 0 calc(6px * var(--dc-inv, 1)) calc(18px * var(--dc-inv, 1)) calc(-8px * var(--dc-inv, 1)) rgb(0 0 0 / 0.35);
+}
+.dc-note[data-kind='sticky'] {
+  background: var(--dc-sticky, var(--oc-elevated));
+  color: var(--oc-fg);
+  box-shadow: 0 calc(6px * var(--dc-inv, 1)) calc(16px * var(--dc-inv, 1)) calc(-6px * var(--dc-inv, 1)) rgb(0 0 0 / 0.4);
+}
+.dc-note[data-kind='note'] .dc-note-body,
+.dc-note[data-kind='sticky'] .dc-note-body {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+/*
+ * Text that runs past the card is cut off at its edge: a fade into the card's own colour and an ellipsis say there is more
+ * (the card's tooltip holds the whole text, and editing shows it). Words, not colour alone: the ellipsis is the mark.
+ */
+.dc-note[data-kind='note'] {
+  --dc-note-fill: var(--oc-elevated);
+}
+.dc-note[data-kind='sticky'] {
+  --dc-note-fill: var(--dc-sticky, var(--oc-elevated));
+}
+.dc-note[data-clipped='true'] .dc-note-body::after {
+  content: '\2026';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding-top: 1.6em;
+  background: linear-gradient(to bottom, transparent, var(--dc-note-fill) 70%);
+  color: inherit;
+  font-weight: 600;
+  line-height: 1;
+  text-align: right;
+  pointer-events: none;
+}
+.dc-note[data-interactive='true']:not([data-locked='true']) {
+  cursor: grab;
+}
+.dc-note[data-editing='true'] {
+  cursor: text;
+  user-select: text;
+}
+.dc-note[data-saving='true'] {
+  opacity: 0.7;
+}
+.dc-note[data-selected='true'],
+.dc-note[data-editing='true'] {
+  outline: calc(2px * var(--dc-inv, 1)) solid var(--oc-primary);
+  outline-offset: calc(3px * var(--dc-inv, 1));
+}
+.dc-note:focus-visible {
+  outline: calc(2px * var(--dc-inv, 1)) solid var(--oc-primary);
+  outline-offset: calc(3px * var(--dc-inv, 1));
+}
+
+/* The text: paragraphs, lists, code and links the block tree made. */
+.dc-note-text {
+  font-size: 1em;
+}
+.dc-note-text p {
+  margin: 0 0 0.4em;
+}
+.dc-note-text > :last-child {
+  margin-bottom: 0;
+}
+.dc-note-text ul,
+.dc-note-text ol {
+  margin: 0 0 0.4em;
+  padding-left: 1.3em;
+}
+.dc-note-code {
+  padding: 0 0.2em;
+  border-radius: 0.15em;
+  background: color-mix(in srgb, var(--oc-fg) 12%, transparent);
+  font-family: var(--oc-font-mono, ui-monospace, monospace);
+  font-size: 0.9em;
+}
+.dc-note-link {
+  color: var(--oc-primary);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+.dc-note[data-kind='sticky'] .dc-note-link {
+  color: inherit;
+}
+
+/* The editor: the card's own text, in place. */
+.dc-note-edit {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  caret-color: var(--oc-primary);
+}
+.dc-note-edit::placeholder {
+  color: color-mix(in srgb, currentColor 50%, transparent);
+}
+.dc-note-count {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 0 calc(4px * var(--dc-inv, 1));
+  border-radius: calc(4px * var(--dc-inv, 1));
+  background: var(--oc-bg);
+  color: var(--oc-muted);
+  font-size: calc(11px * var(--dc-inv, 1));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  pointer-events: none;
+}
+.dc-note-count[hidden] {
+  display: none;
+}
+
+/* ---- chips: the agent's mark and the lock (words, never colour alone) ---- */
+.dc-note-chips {
+  position: absolute;
+  top: calc(-9px * var(--dc-inv, 1));
+  left: calc(8px * var(--dc-inv, 1));
+  display: flex;
+  gap: calc(4px * var(--dc-inv, 1));
+  pointer-events: none;
+}
+.dc-note-chips:empty,
+[data-far='true'] > .dc-note > .dc-note-chips {
+  display: none;
+}
+.dc-note-chip {
+  display: inline-flex;
+  align-items: center;
+  height: calc(18px * var(--dc-inv, 1));
+  padding: 0 calc(6px * var(--dc-inv, 1));
+  border: calc(1px * var(--dc-inv, 1)) solid color-mix(in srgb, var(--oc-fg) 20%, transparent);
+  border-radius: 9999px;
+  background: var(--oc-elevated);
+  color: var(--oc-muted);
+  font-size: calc(11px * var(--dc-inv, 1));
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.dc-note-chip svg {
+  width: calc(12px * var(--dc-inv, 1));
+  height: calc(12px * var(--dc-inv, 1));
+}
+
+/* ---- a section: a dashed region behind the boards; only its title and edge take presses, so the wall pans over it ---- */
+.dc-note[data-kind='section'] {
+  border: calc(2px * var(--dc-inv, 1)) dashed color-mix(in srgb, var(--oc-fg) 28%, transparent);
+  border-radius: calc(12px * var(--dc-inv, 1));
+  background: color-mix(in srgb, var(--oc-fg) 4%, transparent);
+  pointer-events: none;
+}
+.dc-note[data-kind='section'][data-selected='true'] {
+  border-color: var(--oc-primary);
+}
+.dc-note[data-kind='section'] .dc-note-body {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.dc-note-title {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: calc(6px * var(--dc-inv, 1)) calc(10px * var(--dc-inv, 1));
+  overflow: hidden;
+  color: var(--oc-fg);
+  font-size: calc(14px * var(--dc-inv, 1));
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.dc-note[data-kind='section'][data-interactive='true']:not([data-locked='true']) .dc-note-title {
+  cursor: grab;
+}
+.dc-note[data-kind='section'] .dc-note-edit {
+  position: absolute;
+  top: calc(4px * var(--dc-inv, 1));
+  left: calc(6px * var(--dc-inv, 1));
+  width: calc(100% - 12px * var(--dc-inv, 1));
+  height: calc(28px * var(--dc-inv, 1));
+  padding: 0 calc(8px * var(--dc-inv, 1));
+  border: calc(1px * var(--dc-inv, 1)) solid var(--oc-primary);
+  border-radius: calc(6px * var(--dc-inv, 1));
+  background: var(--oc-bg);
+  color: var(--oc-fg);
+  font-size: calc(14px * var(--dc-inv, 1));
+  font-weight: 600;
+  pointer-events: auto;
+}
+.dc-note[data-kind='section'] .dc-note-count {
+  top: calc(34px * var(--dc-inv, 1));
+  bottom: auto;
+}
+.dc-note[data-kind='section'][data-selected='true'],
+.dc-note[data-kind='section'][data-editing='true'],
+.dc-note[data-kind='section']:focus-visible {
+  outline: none;
+}
+/* A section only takes a press at its title, so the keyboard focuses the title's card through a ring there. */
+.dc-note[data-kind='section']:focus-visible .dc-note-title {
+  box-shadow: inset 0 0 0 calc(2px * var(--dc-inv, 1)) var(--oc-primary);
+  border-radius: calc(6px * var(--dc-inv, 1));
+}
+
+/* ---- resize handles ---- */
+.dc-note-handle {
+  position: absolute;
+  width: calc(10px * var(--dc-inv, 1));
+  height: calc(10px * var(--dc-inv, 1));
+  border: calc(2px * var(--dc-inv, 1)) solid var(--oc-primary);
+  border-radius: calc(2px * var(--dc-inv, 1));
+  background: var(--oc-bg);
+  pointer-events: auto;
+}
+.dc-note-handle::after {
+  content: '';
+  position: absolute;
+  inset: calc(-8px * var(--dc-inv, 1));
+}
+.dc-note-handle[data-corner='nw'] {
+  top: calc(-6px * var(--dc-inv, 1));
+  left: calc(-6px * var(--dc-inv, 1));
+  cursor: nwse-resize;
+}
+.dc-note-handle[data-corner='ne'] {
+  top: calc(-6px * var(--dc-inv, 1));
+  right: calc(-6px * var(--dc-inv, 1));
+  cursor: nesw-resize;
+}
+.dc-note-handle[data-corner='sw'] {
+  bottom: calc(-6px * var(--dc-inv, 1));
+  left: calc(-6px * var(--dc-inv, 1));
+  cursor: nesw-resize;
+}
+.dc-note-handle[data-corner='se'] {
+  right: calc(-6px * var(--dc-inv, 1));
+  bottom: calc(-6px * var(--dc-inv, 1));
+  cursor: nwse-resize;
+}
+[data-dc-pointer='coarse'] .dc-note-handle::after {
+  inset: calc((var(--dc-touch) - 10px) / -2 * var(--dc-inv, 1));
+}
+
+/* ---- arrows ---- */
+.dc-arrows {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.dc-arrow {
+  pointer-events: none;
+  outline: none;
+}
+.dc-arrow-hit {
+  stroke: transparent;
+  stroke-width: calc(16px * var(--dc-inv, 1));
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.dc-arrow[data-interactive='false'] .dc-arrow-hit {
+  pointer-events: none;
+  cursor: default;
+}
+.dc-arrow-line,
+.dc-arrow-head {
+  stroke: color-mix(in srgb, var(--oc-fg) 72%, transparent);
+  stroke-width: calc(2px * var(--dc-inv, 1));
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.dc-arrow[data-selected='true'] .dc-arrow-line,
+.dc-arrow[data-selected='true'] .dc-arrow-head,
+.dc-arrow:focus-visible .dc-arrow-line,
+.dc-arrow:focus-visible .dc-arrow-head {
+  stroke: var(--oc-primary);
+  stroke-width: calc(3px * var(--dc-inv, 1));
+}
+.dc-arrow-labels {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.dc-arrow-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 240px;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--oc-fg) 20%, transparent);
+  border-radius: 9999px;
+  background: var(--oc-bg);
+  color: var(--oc-fg);
+  font-size: 0.75rem;
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: auto;
+  user-select: none;
+}
+.dc-arrow-label[hidden] {
+  display: none;
+}
+.dc-arrow-edit {
+  width: 160px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+/* ---- choosing an arrow's ends ---- */
+.dc-arrow-pick {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  cursor: crosshair;
+  outline: none;
+  pointer-events: auto;
+}
+.dc-arrow-target {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  border: 2px solid var(--oc-primary);
+  border-radius: var(--dc-r);
+  background: color-mix(in srgb, var(--oc-primary) 10%, transparent);
+  pointer-events: none;
+}
+.dc-arrow-target[hidden] {
+  display: none;
+}
+.dc-notes-hint {
+  position: absolute;
+  top: var(--dc-s3);
+  left: 50%;
+  z-index: 6;
+  margin: 0;
+  max-width: calc(100% - var(--dc-s5));
+  padding: var(--dc-s1) var(--dc-s3);
+  border: 1px solid var(--oc-sdk-float-edge);
+  border-radius: 9999px;
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg, var(--oc-fg));
+  box-shadow: var(--oc-sdk-float);
+  font-size: 0.75rem;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* The toolbar's title: the kind of the selection, in the count's muted tone. */
+.dc-notes-title {
+  padding: 0 var(--dc-s2);
+  color: var(--oc-muted);
+  white-space: nowrap;
+}
+
+/* The point a right-click on a note opens its menu from (moved to the pointer, never seen). */
+.dc-notes-menu-anchor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+  outline: none;
+}
+
+.dc-notes-add {
+  flex: none;
+}
+
+/* Fingers get 44 px targets. */
+[data-dc-pointer='coarse'] .dc-notes-bar .oc-sdk-btn,
+[data-dc-pointer='coarse'] .dc-notes-add {
+  min-height: var(--dc-touch);
+  min-width: var(--dc-touch);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-note {
+    transition: none;
+  }
+}

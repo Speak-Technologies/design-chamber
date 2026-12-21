@@ -3,15 +3,17 @@
 // every change. The pure parts (hygiene, tokens, screen set, keys, the design's system) are exported
 // for tests; `runStaticChecks` reads the design folder through the bundler's contained file source,
 // and its design system copy (`system/`) and the linked system's state and tokens.css in
-// `<root>/_systems/<id>` through readers that refuse links (Phase 2.5 §10.1). It writes nothing.
+// `<root>/_systems/<id>` through readers that refuse links (Phase 2.5 §10.1). A linked design's screens are also
+// held against its copy of the system (Phase 4 A1, `system-fit.ts`). It writes nothing.
 
 import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { DESIGN_JSON_FILE, ENTRY_FILE, flowProblemOf, normalizeKind, parseDesignJsonText, rowProblemOf } from '../../shared/design-json.ts';
-import { CHECK_DETAIL_MAX, CHECK_FINDINGS_MAX, CHECK_TOKEN_LITERALS_MIN, SCREEN_ID_PATTERN, SYSTEM_ID_PATTERN, SYSTEM_JSON_MAX_BYTES } from '../../shared/limits.ts';
-import { cleanDetail, normalizeExternalUrl } from '../../shared/checks.ts';
+import { CHECK_DETAIL_MAX, CHECK_FINDINGS_MAX, CHECK_TOKEN_LITERALS_MIN, LAYOUT_JSON_MAX_BYTES, SCREEN_ID_PATTERN, SYSTEM_ID_PATTERN, SYSTEM_JSON_MAX_BYTES } from '../../shared/limits.ts';
+import { LAYOUT_FILE, type LayoutJson } from '../../shared/layout-json.ts';
+import { cleanDetail, FINDING_NAME_MAX, normalizeExternalUrl } from '../../shared/checks.ts';
 import { COPY_DIR, COPY_JSON_FILE, copyDrift } from '../../shared/system-copy.ts';
 import { isReservedSystemId, parseSystemState, SYSTEMS_DIR } from '../../shared/system-json.ts';
 import { readTweakValues } from '../../shared/tokens-css.ts';
@@ -22,6 +24,9 @@ import { resolveInside, resolvePlainTarget, samePath } from '../paths.ts';
 import { readCopyRecord } from '../store.ts';
 import { hashCopyFolder } from '../systems/link.ts';
 import { capPerCode } from './analyze.ts';
+import { customDefinitions, dropDefinitions, dropVarFallbacks, firstTag, someTagHas, someTagIsFollowedByText, styleBlocks, withoutCssComments, withoutHtmlComments } from './css-scan.ts';
+import { startSystemFit, type SystemFitFinding, type SystemFitRun } from './system-fit.ts';
+import { layoutFindings, layoutOfFile, type LayoutFileText } from './layout-findings.ts';
 
 /** Raw HTML read for the hygiene checks. */
 const HYGIENE_BYTES = 256 * 1024;
@@ -39,31 +44,35 @@ export const entryKeyOf = (rel: string, inputs: readonly BundleInput[]): string 
 
 // ---- document hygiene ----
 
-const withoutComments = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, '');
+// The text is the agent's: every scan here is linear (`css-scan.ts`), each the same as the pattern in its comment.
 
 /** Hygiene codes for one document's text: doctype, lang, viewport meta, title, charset. */
 export const docHygiene = (text: string): CheckCode[] => {
-  const html = withoutComments(text.replace(/^﻿/, ''));
+  const html = withoutHtmlComments(text.replace(/^\uFEFF/, ''));
   const found: CheckCode[] = [];
   if (!/^\s*<!doctype\s+html\b/i.test(html)) found.push('doc-doctype');
-  const htmlTag = /<html\b[^>]*>/i.exec(html);
-  if (htmlTag === null || !/\blang\s*=\s*["']?[A-Za-z]/i.test(htmlTag[0])) found.push('doc-lang');
-  if (!/<meta\b[^>]*\bname\s*=\s*["']?viewport\b/i.test(html)) found.push('doc-viewport');
-  if (!/<title\b[^>]*>\s*[^\s<]/i.test(html)) found.push('doc-title');
-  if (!/<meta\b[^>]*\b(charset\s*=|http-equiv\s*=\s*["']?content-type)/i.test(html)) found.push('doc-charset');
+  // `/<html\b[^>]*>/i`
+  const htmlTag = firstTag(html, /<html\b/gi);
+  if (htmlTag === null || !/\blang\s*=\s*["']?[A-Za-z]/i.test(htmlTag)) found.push('doc-lang');
+  // `/<meta\b[^>]*\bname\s*=\s*["']?viewport\b/i`
+  if (!someTagHas(html, /<meta\b/gi, /\bname\s*=\s*["']?viewport\b/i)) found.push('doc-viewport');
+  // `/<title\b[^>]*>\s*[^\s<]/i`
+  if (!someTagIsFollowedByText(html, /<title\b/gi)) found.push('doc-title');
+  // `/<meta\b[^>]*\b(charset\s*=|http-equiv\s*=\s*["']?content-type)/i`
+  if (!someTagHas(html, /<meta\b/gi, /\b(charset\s*=|http-equiv\s*=\s*["']?content-type)/i)) found.push('doc-charset');
   return found;
 };
 
 // ---- tokens ----
 
 const COLOR_LITERAL = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|\b(?:rgba?|hsla?)\(/gi;
-const CUSTOM_PROPERTY_DEFINITION = /(--[A-Za-z0-9_-]+)\s*:/g;
 
 /** The CSS an HTML document carries itself: `<style>` blocks and `style=""` attribute values. */
 const inlineCssOf = (html: string): string[] => {
-  const css: string[] = [];
-  for (const match of withoutComments(html).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) css.push(match[1] ?? '');
-  for (const match of withoutComments(html).matchAll(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) css.push(match[1] ?? match[2] ?? '');
+  const bare = withoutHtmlComments(html);
+  const css = styleBlocks(bare);
+  // Linear as it is: each quote's `[^"]*` stops at the next quote, so only the last start of each kind can fail.
+  for (const match of bare.matchAll(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) css.push(match[1] ?? match[2] ?? '');
   return css;
 };
 
@@ -78,22 +87,22 @@ export type TokenFindings = {
 
 /** Compare a document's own CSS with `tokens.css`. */
 export const tokenFindings = (input: { tokensCss: string; html: string }): TokenFindings => {
-  const tokensCss = input.tokensCss.replace(/\/\*[\s\S]*?\*\//g, '');
+  const tokensCss = withoutCssComments(input.tokensCss);
   const defined = new Set<string>();
   let tokensHaveColors = false;
-  for (const match of tokensCss.matchAll(/(--[A-Za-z0-9_-]+)\s*:([^;}]*)/g)) {
-    defined.add(match[1] ?? '');
+  // `/(--[A-Za-z0-9_-]+)\s*:([^;}]*)/g`
+  for (const definition of customDefinitions(tokensCss, true)) {
+    defined.add(definition.name);
     COLOR_LITERAL.lastIndex = 0;
-    if (COLOR_LITERAL.test(match[2] ?? '')) tokensHaveColors = true;
+    if (COLOR_LITERAL.test(definition.value)) tokensHaveColors = true;
   }
   const redefined = new Set<string>();
   const literals: string[] = [];
   for (const block of inlineCssOf(input.html)) {
-    const css = block.replace(/\/\*[\s\S]*?\*\//g, '');
-    for (const match of css.matchAll(CUSTOM_PROPERTY_DEFINITION)) if (defined.has(match[1] ?? '')) redefined.add(match[1] ?? '');
-    const bare = css
-      .replace(/var\(\s*--[A-Za-z0-9_-]+\s*,[^)]*\)/g, '')
-      .replace(/--[A-Za-z0-9_-]+\s*:[^;}]*/g, '');
+    const css = withoutCssComments(block);
+    // `/(--[A-Za-z0-9_-]+)\s*:/g`
+    for (const definition of customDefinitions(css, false)) if (defined.has(definition.name)) redefined.add(definition.name);
+    const bare = dropDefinitions(dropVarFallbacks(css));
     for (const match of bare.matchAll(COLOR_LITERAL)) literals.push(match[0]);
   }
   return { redefined: [...redefined], literals, tokensHaveColors };
@@ -231,6 +240,23 @@ const readDesignSystemInput = async (designDir: string, root: string, systemChoi
   return { copy, linked, copyHashes, copyCss, originalCss, choice };
 };
 
+// ---- fit against the system (Phase 4 A1) ----
+
+/** One A1 finding as `check.json` stores it: the sentence is rebuilt from these params by `shared/checks.ts`. */
+export const systemFitData = (finding: SystemFitFinding): CheckFindingData => {
+  const { params } = finding;
+  const name = cleanDetail(params.name, FINDING_NAME_MAX);
+  const where = { file: finding.file, screen: finding.screen, viewport: null };
+  if (finding.code === 'system-font') return { code: 'system-font', ...where, params: { system: params.system, name, ...(params.font === undefined ? {} : { font: cleanDetail(params.font, FINDING_NAME_MAX) }) } };
+  if (finding.code === 'system-colour-token') return { code: 'system-colour-token', ...where, params: { system: params.system, name, ...(params.colour === undefined ? {} : { colour: params.colour }), ...(params.tokens === undefined ? {} : { tokens: params.tokens }) } };
+  return {
+    code: 'system-off-scale',
+    ...where,
+    params: { system: params.system, name, ...(params.scale === undefined ? {} : { scale: params.scale }), ...(params.count === undefined ? {} : { count: params.count }), ...(params.example === undefined ? {} : { example: params.example }) },
+    ...(finding.detail === undefined ? {} : { detail: finding.detail }),
+  };
+};
+
 // ---- screen set ----
 
 const VIEWPORT_SUFFIX = /^(.+)-(phone|mobile|tablet|desktop|laptop)$/;
@@ -273,6 +299,8 @@ export type StaticRun = {
   entries: { rel: string; screen: string | null }[];
   /** The budget ran out before every file was checked. */
   partial: boolean;
+  /** Phase 4 AD-C1: the user's arrangement (a canvas's readable layout.json), for the arranged wall picture; null otherwise. */
+  layout: LayoutJson | null;
 };
 
 const isRegularFile = async (file: string): Promise<boolean> => (await lstat(file).catch(() => null))?.isFile() === true;
@@ -368,6 +396,19 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
   const kind = design.kind;
 
   findings.push(...screenSetFindings({ design: designFound ? design : null, screenFiles }));
+  // Phase 4 §K: where the user's arrangement overrules the agent. Read through the same file source (no links);
+  // a file over the cap is never loaded.
+  let layoutFile: LayoutFileText = { kind: 'absent' };
+  if (kind === 'canvas') {
+    const size = (await source.stat?.(LAYOUT_FILE).catch(() => null))?.size ?? null;
+    if (size !== null && size > LAYOUT_JSON_MAX_BYTES) layoutFile = { kind: 'too-large' };
+    else {
+      const read = await source.read(LAYOUT_FILE).catch(() => null);
+      if (read !== null) layoutFile = read.bytes.length > LAYOUT_JSON_MAX_BYTES ? { kind: 'too-large' } : { kind: 'text', text: read.bytes.toString('utf8') };
+    }
+    if (designFound) findings.push(...layoutFindings({ design, file: layoutFile }));
+  }
+  const layout = layoutOfFile(layoutFile);
   if (kind === 'page' && !hasEntry) findings.push({ code: 'entry-missing', file: ENTRY_FILE, screen: null, viewport: null });
 
   // Entry documents in wall order: listed screens that exist, then the unlisted ones on disk.
@@ -395,6 +436,15 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
   const systemName = systemInput.copy.kind !== 'ok' ? undefined : systemInput.linked.state === 'unknown' ? systemInput.copy.record.name : systemInput.linked.name;
   const definedCss = systemCss === null ? tokensCss : `${systemCss}\n${tokensCss ?? ''}`;
   const systemParam = systemName === undefined ? {} : { system: systemName };
+  // A1: only a design with a readable copy is held against a system; one that follows the project, or has
+  // no system, has no copy and is left alone. system.json comes from the copy, read through the same source.
+  // Each document is held against it inside the loop below, so the fit counts against the same time budget.
+  let fit: SystemFitRun | null = null;
+  if (systemName !== undefined) {
+    const systemJsonFile = await source.read(`${COPY_DIR}/system.json`).catch(() => null);
+    const systemJson = systemJsonFile === null || systemJsonFile.bytes.length > SYSTEM_JSON_MAX_BYTES ? null : systemJsonFile.bytes.toString('utf8');
+    fit = startSystemFit({ name: systemName, copyCss: systemCss, systemJson, designCss: tokensCss });
+  }
 
   const keys: StaticRun['keys'] = { design: sha256(designFile?.bytes ?? ''), entries: {} };
   let partial = false;
@@ -420,6 +470,11 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
     if (raw === null) continue;
     const text = raw.bytes.subarray(0, HYGIENE_BYTES).toString('utf8');
     for (const code of docHygiene(text)) findings.push({ code, ...where });
+    if (fit !== null) {
+      // The sentence names a page by its title and a screen by its own title (an unlisted one by its file name).
+      const title = kind === 'page' ? design.title : (design.screens.find((screen) => screen.id === entry.screen)?.title ?? path.posix.basename(entry.rel, '.html'));
+      fit.add({ file: entry.rel, screen: entry.screen, name: title, html: text });
+    }
     if (definedCss !== null) {
       const tokens = tokenFindings({ tokensCss: definedCss, html: text });
       // The system is named only when the finding is about its tokens, not only the design's own.
@@ -434,7 +489,8 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
       }
     }
   }
+  if (fit !== null) findings.push(...fit.findings().map(systemFitData));
   if (partial) findings.push({ code: 'check-partial', file: null, screen: null, viewport: null });
 
-  return { findings: limited(findings), keys, design, designFound, kind, entries, partial };
+  return { findings: limited(findings), keys, design, designFound, kind, entries, partial, layout };
 };

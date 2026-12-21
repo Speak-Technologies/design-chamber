@@ -95,4 +95,4 @@ jobs:
           gh release create "$TAG" "design-chamber-$VERSION.zip" \
             --title "Design Chamber $VERSION" \
             --generate-notes \
-            --notes "Install: Settings → Extensions → Add from Git, then paste https://github.com/${GITHUB_REPOSITORY}#release (or #release-v$VERSION to stay on this version). Needs OpenChamber 2.7.0 or later."
+            --notes "Install: Settings → Extensions → Add from Git, then paste https://github.com/${GITHUB_REPOSITORY}#release (or #release-v$VERSION to stay on this version). Needs OpenChamber 2.8.0 or later."

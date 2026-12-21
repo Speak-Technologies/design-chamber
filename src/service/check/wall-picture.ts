@@ -9,8 +9,10 @@
 
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 
+import { ARTBOARD_LABEL_HEIGHT } from '../../shared/limits.ts';
 import type { Viewport } from '../../shared/types.ts';
 import type { WallRowPlan } from '../../shared/wall-rows.ts';
+import type { PlacedWall } from '../wall-geometry.ts';
 import {
   CAPTION_BAND,
   createCanvas,
@@ -57,6 +59,7 @@ const CHEVRON_SIZE = 12;
 const GROUND = 0xf0;
 const PLACEHOLDER_FILL = 0xe4;
 const BOARD_STROKE = 0xc8;
+const NOTE_FILL = 0xfa;
 
 /** Where a board's pixels come from: a rendered artboard's first PNG, or a labelled placeholder. */
 export type BoardSource = { kind: 'png'; rel: string } | { kind: 'not-checked' } | { kind: 'not-written' };
@@ -68,7 +71,9 @@ export type PictureItem =
   | ({ kind: 'head'; box: Box } & PictureCaption)
   | ({ kind: 'label'; box: Box } & PictureCaption)
   | { kind: 'board'; box: Box; source: BoardSource }
-  | { kind: 'chevron'; x: number; y: number };
+  | { kind: 'chevron'; x: number; y: number }
+  /** A note, sticky or section of an arranged wall (Phase 4 AD-C2): a light box with its first line as glyph text. */
+  | ({ kind: 'note'; box: Box } & PictureCaption);
 
 export type WallPicturePlan = { width: number; height: number; scale: number; small: boolean; items: PictureItem[] };
 
@@ -201,9 +206,61 @@ export const planWallPicture = (input: {
   sourceOf: (screen: string, viewport: string) => BoardSource;
 }): WallPicturePlan | { error: 'too-large' } => {
   const { rows, viewports, sourceOf } = input;
+  return fitPicture((scale) => computeRows(scale, rows, viewports, sourceOf));
+};
+
+/** One line of a note for the glyph font: the first line, collapsed (the KI-44 fallback still applies when drawn). */
+const firstLine = (text: string): string => (text.split(/\r?\n/).find((line) => line.trim() !== '') ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+
+/**
+ * The arranged wall (Phase 4 AD-C2): every board, header and note at its placed box, the whole wall
+ * scaled as one (so the picture is what the user arranged), within the same caps and scale range as
+ * `planWallPicture`. Each board's frame sits below its label strip; the label band is drawn at fixed
+ * picture px above the frame, over the boards, so it reads at any scale. Arrows are not drawn.
+ */
+export const planArrangedWallPicture = (input: {
+  placed: PlacedWall;
+  viewports: readonly Viewport[];
+  sourceOf: (screen: string, viewport: string) => BoardSource;
+}): WallPicturePlan | { error: 'too-large' } => {
+  const { placed, viewports, sourceOf } = input;
+  const bounds = placed.placement.bounds;
+  const titles = new Map(placed.screens.map((screen) => [screen.id, screen.title]));
+  const at = (scale: number): { width: number; height: number; items: PictureItem[] } => {
+    if (bounds === null) return { width: 2 * MARGIN, height: 2 * MARGIN, items: [] };
+    const to = (box: Box): Box => ({
+      x: MARGIN + Math.round((box.x - bounds.x) * scale),
+      y: MARGIN + BAND + Math.round((box.y - bounds.y) * scale),
+      width: Math.max(1, Math.round(box.width * scale)),
+      height: Math.max(1, Math.round(box.height * scale)),
+    });
+    const underlay: PictureItem[] = [];
+    const boards: PictureItem[] = [];
+    const overlay: PictureItem[] = [];
+    for (const note of placed.placement.notes) {
+      if (note.kind === 'link') continue;
+      underlay.push({ kind: 'note', box: to(note.box), prefix: '', name: firstLine(note.text), suffix: '', fallback: note.kind.toUpperCase() });
+    }
+    for (const head of placed.heads) overlay.push({ kind: 'head', box: { ...to(head.box), height: BAND }, prefix: '', name: head.name, suffix: ` · ${head.detail.toUpperCase()}`, fallback: head.rowId });
+    for (const board of placed.placement.boards) {
+      const frame = to({ x: board.box.x, y: board.box.y + ARTBOARD_LABEL_HEIGHT, width: board.box.width, height: Math.max(1, board.box.height - ARTBOARD_LABEL_HEIGHT) });
+      const label = viewports.find((viewport) => viewport.id === board.viewport)?.label ?? board.viewport;
+      boards.push({ kind: 'board', box: frame, source: sourceOf(board.screen, board.viewport) });
+      overlay.push({ kind: 'label', box: { x: frame.x, y: frame.y - BAND, width: frame.width, height: BAND }, prefix: '', name: titles.get(board.screen) ?? board.screen, suffix: ` · ${label}`, fallback: board.screen });
+    }
+    return {
+      width: 2 * MARGIN + Math.max(1, Math.round(bounds.width * scale)),
+      height: 2 * MARGIN + BAND + Math.max(1, Math.round(bounds.height * scale)),
+      items: [...underlay, ...boards, ...overlay],
+    };
+  };
+  return fitPicture(at);
+};
+
+/** The largest scale in [`SCALE_MIN`, `SCALE_MAX`] whose picture fits both bounds, and the plan at it. */
+const fitPicture = (at: (scale: number) => { width: number; height: number; items: PictureItem[] }): WallPicturePlan | { error: 'too-large' } => {
   const fits = (metrics: { width: number; height: number }): boolean =>
     metrics.width <= WALL_PICTURE_SIDE_MAX && metrics.height <= WALL_PICTURE_SIDE_MAX && metrics.width * metrics.height <= WALL_PICTURE_PIXELS_MAX;
-  const at = (scale: number): { width: number; height: number; items: PictureItem[] } => computeRows(scale, rows, viewports, sourceOf);
   if (!fits(at(WALL_PICTURE_SCALE_MIN))) return { error: 'too-large' };
   // The largest scale that fits: the maximum itself when it fits, else a binary search down to it.
   let scale = WALL_PICTURE_SCALE_MAX;
@@ -246,6 +303,10 @@ export const composeWallPicture = async (
   for (const item of plan.items) {
     if (item.kind === 'head' || item.kind === 'label') {
       drawText(canvas, item.box.x, item.box.y, item.box.width, captionText(item), 2);
+    } else if (item.kind === 'note') {
+      fillBox(canvas, item.box, NOTE_FILL);
+      strokeBox(canvas, item.box, BOARD_STROKE);
+      drawText(canvas, item.box.x + 4, item.box.y + 4, Math.max(1, item.box.width - 8), captionText(item), item.box.height >= 2 * BAND ? 2 : 1);
     } else if (item.kind === 'chevron') {
       drawChevron(canvas, item.x, item.y, CHEVRON_SIZE);
     } else {

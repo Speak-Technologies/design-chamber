@@ -62,6 +62,8 @@ export type OpPlan = {
   detail?: string;
   steps: PlannedStep[];
   ledger: HandEditBody;
+  /** `false`: the steps are carried out but no undo record is kept (the response says `undoable: false`). Absent means undoable. */
+  undoable?: false;
   /** Duplicate only: the copy, so the camera can bring it into view. */
   created?: { id: string; title: string };
 };

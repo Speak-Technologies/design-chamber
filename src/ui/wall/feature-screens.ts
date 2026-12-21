@@ -30,6 +30,7 @@ import { NO_CHOICES, planWall, rowScreenIdsOf, wallRowPlans, type WallPlan } fro
 import { directionsOffReason, moveRowToGap, rowIdOf } from '../model/directions-model.ts';
 import { flowCapReason } from '../model/flow-rows-model.ts';
 import { rowCapReason } from '../model/row-marks-model.ts';
+import { ORDER_KEPT_ARRANGED } from '../model/arrange-model.ts';
 import { directionsRoom, newScreenRoom, screenMenu, shiftOrder, type ScreenGate } from '../model/screens-model.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
 import { undoSlotFor } from './feature-undo.ts';
@@ -88,11 +89,13 @@ export const mount: FeatureMount = (ctx) => {
   const run = async (screenId: string, action: Action): Promise<void> => {
     if (ctx.viewing() !== null) return;
     wall.setScreensBusy({ id: screenId });
+    // Reordering moves boards only where they are not arranged: say so when some were (free canvas, C-1).
+    const keptArranged = action.request.op === 'reorder' && wall.arrange?.arrangement()?.placement.arrangedAny === true;
     try {
       const response = await store.applyEdit(slug, action.request);
       if (disposed) return;
       if (response.edit.undoable) undoSlot.edited(response.edit.id);
-      notice.saved(response.edit);
+      notice.saved(keptArranged ? { ...response.edit, label: ORDER_KEPT_ARRANGED } : response.edit);
       await refresh();
       if (disposed) return;
       const reveal = action.reveal(response);

@@ -1,6 +1,7 @@
 // WP2 — GET /designs/:slug/versions, POST /designs/:slug/versions, POST /versions/turn, GET /designs/:slug/versions/:vid/diff, POST /designs/:slug/versions/:vid/restore (docs/SPEC.md §7, §6.4, §9.5).
 
-import { SESSION_ID_MAX, VERSION_ID_PATTERN, VERSION_LABEL_MAX } from '../../shared/limits.ts';
+import { LAYOUT_FILE, LAYOUT_UNREADABLE_MESSAGE } from '../../shared/layout-json.ts';
+import { LAYOUT_JSON_MAX_BYTES, SESSION_ID_MAX, VERSION_ID_PATTERN, VERSION_LABEL_MAX } from '../../shared/limits.ts';
 import type {
   CreateVersionBody,
   CreateVersionResponse,
@@ -13,6 +14,7 @@ import type {
 } from '../../shared/api.ts';
 import { ApiError, type Router } from '../http.ts';
 import type { ServiceContext } from '../context.ts';
+import { layoutViewOfBytes } from '../layout-file.ts';
 import { ensureArtifactVersions, ensureVersionsService, versionsFor } from '../versions.ts';
 
 const parseVid = (vid: string): string => {
@@ -34,6 +36,7 @@ const parseSessionId = (value: unknown): string | null | undefined => {
  * - 'POST /versions/turn'
  * - 'GET /designs/:slug/versions/:vid/diff'
  * - 'POST /designs/:slug/versions/:vid/restore'
+ * - 'GET /designs/:slug/versions/:vid/layout'
  * Bodies are validated at the boundary; every path is resolved by the store or inside the
  * design folder's `.versions/` (content-addressed object names are sha256-checked).
  */
@@ -79,9 +82,15 @@ export function registerVersionsRoutes(router: Router, ctx: ServiceContext): voi
     return (await versionsFor(ctx, params.slug)).restore(params.slug, vid);
   });
 
-  // Phase 4 T0 stub (library and canvas §E row 2): an old version's layout. WP-C1a builds it (the version read
-  // through the versions service, `layout.json` parsed with `parseLayout`); nothing is read until then.
-  router.on('GET /designs/:slug/versions/:vid/layout', async (): Promise<VersionLayoutResponse> => {
-    throw new ApiError('internal', 'Not built yet.');
+  // Phase 4 library and canvas §E row 2: an old version's layout ("Viewing an old version shows its layout").
+  // The version is read through the versions service (object names sha256-checked); a layout.json over the
+  // cap is never loaded whole and reads as unreadable, like the live file.
+  router.on('GET /designs/:slug/versions/:vid/layout', async ({ params }): Promise<VersionLayoutResponse> => {
+    const vid = parseVid(params.vid);
+    const { source } = await (await versionsFor(ctx, params.slug)).readTree(params.slug, vid);
+    const size = (await source.stat?.(LAYOUT_FILE))?.size ?? null;
+    if (size !== null && size > LAYOUT_JSON_MAX_BYTES) return { layout: { sha: null, state: 'unreadable', layout: null, warnings: [{ code: 'layout-unreadable', message: LAYOUT_UNREADABLE_MESSAGE }] } };
+    const file = await source.read(LAYOUT_FILE);
+    return { layout: layoutViewOfBytes(file === null ? null : file.bytes) };
   });
 }

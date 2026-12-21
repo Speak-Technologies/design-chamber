@@ -26,13 +26,16 @@ import { randomBytes } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import type { EditRequest, EditResponse, EditStamps, EditTarget, FileStamp, TokensResponse, TweakValue, UndoEditResponse } from '../../shared/api.ts';
+import type { EditRequest, EditResponse, EditStamps, EditTarget, FileStamp, LayoutEditRequest, LayoutReason, TokensResponse, TweakValue, UndoEditResponse } from '../../shared/api.ts';
 import { DESIGN_JSON_FILE, ENTRY_FILE } from '../../shared/design-json.ts';
+import { applyLayoutPatch, checkPatch, guardsHold, LAYOUT_FILE, LayoutPatchError, patchOf, serializeLayout, utf8Length, type CheckedOp } from '../../shared/layout-json.ts';
+import type { JsonObject } from '../../shared/types.ts';
 import {
   DIRECTION_OPTIONS_MAX,
   EDIT_ID_PATTERN,
   EDIT_PROBE_ID_MAX,
   EDIT_PROBE_SCAN_MAX,
+  LAYOUT_JSON_MAX_BYTES,
   SCREEN_ID_PATTERN,
   SCREENS_MAX,
   SHA256_PATTERN,
@@ -49,12 +52,13 @@ import { folderErrorSentence } from '../root.ts';
 import { screensStampOf } from '../store.ts';
 import { ensureVersionsService, toSummary, type UserEditReason, type VersionsService, type WrittenFile } from '../versions.ts';
 import { BUSY_MESSAGE, codeOf, createStepExecutor, executeSteps, ROLLED_BACK_MESSAGE, sha256, UNDO_GONE_MESSAGE, type ExecPlace, type ExecRun, type MoveAlternatives } from './execute.ts';
-import { applyUndone, appendEdit, clearLedger, createEditsFile, findUndo, isEditableRel, screenIdOfFile, type EditsFileStore, type UndoRecord, type UndoStep } from './file.ts';
+import { applyUndone, appendEdit, clearLedger, createEditsFile, findUndo, isEditableRel, isLayoutRel, screenIdOfFile, type EditsFileStore, type UndoRecord, type UndoStep } from './file.ts';
+import { readLayoutFile } from '../layout-file.ts';
 import { NOT_BUILT_MESSAGE, type OpInput, type OpModules, type OpPlan, type PlannedStep } from './op-module.ts';
 import { cssOp } from './ops-css.ts';
 import { elementOp } from './ops-element.ts';
 import { gotoOp } from './ops-goto.ts';
-import { layoutOp } from './ops-layout.ts';
+import { LAYOUT_STALE_MESSAGE, layoutOp } from './ops-layout.ts';
 import { mediaOp } from './ops-media.ts';
 import { replaceTextOp } from './ops-replace.ts';
 import { screensOp } from './ops-screens.ts';
@@ -110,7 +114,7 @@ export const STALE_MESSAGES: Readonly<Record<EditRequest['op'], string>> = {
   'keep-direction': SCREEN_LIST_STALE,
   'token-reset': 'This override changed since you opened the update. Reload and try again.',
   // Phase 4 library and canvas: each package may refine its own sentence.
-  layout: 'The arrangement changed while you were working. Nothing was changed.',
+  layout: LAYOUT_STALE_MESSAGE,
   wall: SCREEN_LIST_STALE,
   size: "The design's sizes changed while you were working. Nothing was changed.",
   style: FILE_STALE,
@@ -178,6 +182,31 @@ const editTarget = (value: unknown): EditTarget => {
 
 const uniqueIds = (ids: readonly string[]): boolean => new Set(ids).size === ids.length;
 
+const LAYOUT_REASONS: ReadonlySet<LayoutReason> = new Set<LayoutReason>(['move', 'resize', 'tidy', 'lock', 'group', 'note', 'guides', 'thumbnail', 'align']);
+
+/**
+ * Op `layout` (Phase 4 AD-C3): the patch checked strictly here (closed paths, every value against its
+ * path), so a bad patch is a 400 before anything is read. `restart: true` is the user's yes to "Start a
+ * new arrangement?" over an unreadable layout.json; it is only read here and by the op.
+ */
+const layoutRequest = (body: Obj): LayoutEditRequest => {
+  const keys = Object.keys(body).filter((key) => key !== 'op' && key !== 'restart');
+  if (keys.length !== 3 || !keys.includes('base') || !keys.includes('patch') || !keys.includes('reason')) return bad();
+  const base = body.base === null ? null : sha(body.base);
+  const reason = typeof body.reason === 'string' && LAYOUT_REASONS.has(body.reason as LayoutReason) ? (body.reason as LayoutReason) : bad();
+  if (!(body.restart === undefined || body.restart === true)) return bad();
+  let patch: CheckedOp[];
+  try {
+    patch = checkPatch(body.patch);
+  } catch (error) {
+    if (error instanceof LayoutPatchError) throw new ApiError('bad-request', error.message);
+    throw error;
+  }
+  // Safe: `patchOf` writes every path with `pathOf`, which never answers an empty tuple.
+  const request: LayoutEditRequest = { op: 'layout', base, patch: patchOf(patch) as LayoutEditRequest['patch'], reason };
+  return { ...request, ...(body.restart === true ? { restart: true as const } : {}) };
+};
+
 /**
  * The request as a fresh, fully typed object (only known keys), or 400 with one sentence. Rules
  * that need the design (the exact screen set, a knob's range) are the op module's.
@@ -230,6 +259,7 @@ export const parseEditRequest = (body: unknown): EditRequest => {
     // Phase 4 library and canvas §F: each package adds its request check here with its module. Until then the
     // op is refused before anything is read beyond the design's record.
     case 'layout':
+      return layoutRequest(body);
     case 'wall':
     case 'size':
     case 'style':
@@ -260,9 +290,11 @@ export const stepAllowed = (op: EditRequest['op'], record: DesignRecord, slug: s
   const screenOp = op === 'reorder' || op === 'duplicate' || op === 'trash-screen' || op === 'keep-direction';
   switch (step.kind) {
     case 'write':
+      if (op === 'layout') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
       if (op === 'text') return record.design.kind === 'page' ? step.rel === ENTRY_FILE : record.design.kind === 'canvas' && listedScreen(record, step.rel);
       return (op === 'tokens' || op === 'token-reset') && step.rel === 'tokens.css';
     case 'create':
+      if (op === 'layout') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
       return op === 'duplicate' && record.design.kind === 'canvas' && screenIdOfFile(step.rel) !== null && !listedScreen(record, step.rel);
     case 'move':
       if (record.design.kind !== 'canvas' || !listedScreen(record, step.from)) return false;
@@ -386,7 +418,7 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
       if (!isOwnTrashPlace(place, slug)) throw new ApiError('internal', ROLLED_BACK_MESSAGE);
       return { abs: await resolvePlainTarget(await trashDir(), [place.slice(TRASH_PREFIX.length)], { allowAbsent }), rel: null };
     }
-    if (!isEditableRel(place)) throw new ApiError('internal', ROLLED_BACK_MESSAGE);
+    if (!isEditableRel(place) && !isLayoutRel(place)) throw new ApiError('internal', ROLLED_BACK_MESSAGE);
     return { abs: await resolvePlainTarget(dir, place.split('/'), { allowAbsent }), rel: place };
   };
 
@@ -471,6 +503,8 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
         await movePlace(run, source, trashPlaceOf(run.slug, id, trashStampOf(now())), source.bytes);
         return;
       }
+      case 'layout':
+        return reverseLayout(run, step);
       case 'comments': {
         // The reverse of each pair that moved, limited to the comment ids that moved: a comment
         // that was already on the destination before the edit stays there.
@@ -523,8 +557,42 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
           break;
         case 'comments':
           break;
+        case 'layout':
+          // Per path (AD-C3): what this edit wrote must still be there; anything else in the file may have moved on.
+          if (!layoutGuardsHold(await layoutNow(run), step)) throw stale(run);
+          break;
       }
     }
+  };
+
+  /** layout.json now, as a document an undo may patch: absent, a link or unreadable is null. */
+  const layoutNow = async (run: Run): Promise<{ raw: JsonObject; sha: string } | null> => {
+    const file = await readLayoutFile(run.dir);
+    if (file.kind !== 'read' || file.parsed.state !== 'ok') return null;
+    return { raw: file.parsed.raw, sha: file.sha };
+  };
+
+  /** The per-path guard (AD-C3): every path this edit touched still holds what it wrote. Stored patches were checked on read. */
+  const layoutGuardsHold = (current: { raw: JsonObject } | null, step: Extract<UndoStep, { kind: 'layout' }>): boolean =>
+    current !== null && guardsHold(current.raw, checkPatch(step.wrote, false));
+
+  /** Undo of a layout patch: the inverse applied to the file as it is now, written over exactly those bytes. */
+  const reverseLayout = async (run: Run, step: Extract<UndoStep, { kind: 'layout' }>): Promise<void> => {
+    const current = await layoutNow(run);
+    if (current === null || !layoutGuardsHold(current, step)) throw stale(run);
+    let raw: JsonObject;
+    try {
+      raw = applyLayoutPatch(current.raw, checkPatch(step.inverse, false)).raw;
+    } catch (error) {
+      // A cap reached since (notes added in another window): putting this back would pass it.
+      if (error instanceof LayoutPatchError) throw stale(run);
+      throw error;
+    }
+    // Notes added since can leave too little room to put this back: a file over the cap would read as unreadable.
+    const text = serializeLayout(raw);
+    if (utf8Length(text) > LAYOUT_JSON_MAX_BYTES) throw stale(run);
+    const { abs } = await run.resolve(LAYOUT_FILE, false);
+    await exec.casWrite(run, abs, LAYOUT_FILE, current.sha, Buffer.from(text, 'utf8'));
   };
 
   const announce = (run: Run): void => {
@@ -629,7 +697,7 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
               try {
                 const at = now();
                 const after = await editsFile.update(slug, run.dir, (file) =>
-                  appendEdit(file, { editId, at: at.toISOString(), label: plan.label, body: plan.ledger, steps: undoSteps }, at.getTime()),
+                  appendEdit(file, { editId, at: at.toISOString(), label: plan.label, body: plan.ledger, steps: plan.undoable === false ? [] : undoSteps }, at.getTime()),
                 );
                 undoable = after.undo.some((record) => record.id === editId);
               } catch (error) {

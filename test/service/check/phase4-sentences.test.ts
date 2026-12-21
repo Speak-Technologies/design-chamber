@@ -27,6 +27,11 @@ describe('phase 4 check sentences', () => {
     assert.equal(offScaleSentence('Home', 'spacing', 6, '13px'), 'Home has 6 spacing values off the system\'s scale, for example 13px.');
   });
 
+  test('two tokens with one value are both named', () => {
+    assert.equal(hardcodedColourSentence('Home', '#fff', ['--surface', '--paper']), 'Home hardcodes #fff; use var(--surface) or var(--paper).');
+    assert.equal(hardcodedColourSentence('Home', '#fff', ['--surface']), hardcodedColourSentence('Home', '#fff', '--surface'));
+  });
+
   test('one value reads in the singular; radius and font size name their kind', () => {
     assert.equal(offScaleSentence('Home', 'radius', 1, '5px'), 'Home has 1 radius value off the system\'s scale, for example 5px.');
     assert.equal(offScaleSentence('Home', 'font-size', 2, '15px'), 'Home has 2 font size values off the system\'s scale, for example 15px.');

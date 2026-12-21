@@ -20,6 +20,7 @@ fix the doc and note what drifted.
 | Feature | One-liner | Pages involved |
 |---|---|---|
 | [The local service](features/local-service.md) | Designs folder and settings, folder names, containment, live change feed, pages and canvases (old "artifact" designs read as pages). | Rail panel, Full-screen page |
+| [Free canvas](features/free-canvas.md) | Arranging boards by hand: `layout.json`, who wins between the user and the agent, saving and undoing a move, what the check, export, Present, thumbnails and `design_read` do with an arrangement. | Viewer, Full-screen page, Rail panel |
 | [Item types](features/library-types.md) | How the service tells a page or canvas from an item of another type (Data, Whiteboard, later ones), the unknown card that is never changed, making, renaming, versioning and checking a new item. | Library, Rail panel, Full-screen page |
 | [Rendering, versions, export, thumbnails](features/rendering-versions-export-thumbnails.md) | What the local service does: self-contained renders, snapshots, downloads, previews. | Rail panel, Full-screen page |
 | [Agent instructions](features/agent-instructions.md) | The chip and RULES.md that steer the chat agent; revision requests; Open as page. | Rail panel, Full-screen page, chat |

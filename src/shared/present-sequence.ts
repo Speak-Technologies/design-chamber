@@ -43,6 +43,12 @@ export type PresentSequenceInput = {
   includeDirections: boolean;
   /** Whether a design-relative file exists on disk (the wall's own written state). */
   isWritten: (file: string) => boolean;
+  /**
+   * Phase 4 B-C7 "Present in arranged order": screen ids in the order the user arranged them (left to
+   * right, top to bottom; `arrangedOrder` in wall-place.ts). Screens it names come first in its order;
+   * the rest keep the wall's order after them. Absent: the wall's order.
+   */
+  order?: readonly string[];
 };
 
 const madeAt = (screen: Screen, viewport: Viewport): boolean => screen.viewports === undefined || screen.viewports.includes(viewport.id);
@@ -77,6 +83,13 @@ export const presentSequence = (input: PresentSequenceInput): PresentSequence =>
         if (input.includeDirections) ordered.push(...row.row.members);
         break;
     }
+  }
+
+  if (input.order !== undefined) {
+    const rank = new Map(input.order.map((id, index) => [id, index] as const));
+    const at = (screen: Screen): number => rank.get(screen.id) ?? input.order?.length ?? 0;
+    // A stable sort: screens the order does not name keep the wall's order after the ones it does.
+    ordered.splice(0, ordered.length, ...ordered.map((screen, index) => ({ screen, index })).sort((a, b) => at(a.screen) - at(b.screen) || a.index - b.index).map(({ screen }) => screen));
   }
 
   const steps: PresentStep[] = [];

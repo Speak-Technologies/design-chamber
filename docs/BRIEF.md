@@ -18,7 +18,7 @@ by project, review it, and ship it out, with the agent as the author and the use
 ## Platform
 - OpenChamber extension (SDK `apiVersion: 1`), source of OpenChamber at
   `~/Documents/GitHub/openchamber` (SDK: `packages/sdk/DOCUMENTATION.md`, `API.md`,
-  `GUEST_SERVICES.md`, `examples/`). Target OpenChamber >= 2.7.0 (SDK 2.7.0, pinned).
+  `GUEST_SERVICES.md`, `examples/`). Target OpenChamber >= 2.8.0 (SDK 2.8.1, pinned).
 - New repo. Reuse proven pieces from `~/Documents/GitHub/openchamber-design-canvas`
   (v0.3.0, MIT, same owner) where they help: Chrome discovery, wall pan/zoom math,
   design-system precedence, prompt rules, presets, gates. Do not inherit its

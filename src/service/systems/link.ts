@@ -30,6 +30,7 @@ import path from 'node:path';
 
 import type { CopyRecordView, DesignSystemActionResponse, DesignSystemView, SystemPreviewResponse } from '../../shared/api.ts';
 import { SNAPSHOT_BYTES_MAX, SNAPSHOT_FILES_MAX, SYSTEM_ID_PATTERN } from '../../shared/limits.ts';
+import { linkDraftMessage } from '../../shared/review-updates-text.ts';
 import {
   componentDiff,
   COPY_DIR,
@@ -58,7 +59,7 @@ import { snapshotTamperedMessage } from './snapshot.ts';
 // ---- sentences (§5.4, §3.2) ----
 
 export const LINK_SYSTEM_GONE_MESSAGE = 'That design system is no longer in your Designs folder.';
-export const linkDraftMessage = (name: string): string => `${name} is a draft, so it can't be used for designs yet.`;
+export { linkDraftMessage };
 export const linkBeingChangedMessage = (name: string): string => `${name} is being changed. Try again in a moment.`;
 export const linkTooLargeMessage = (name: string): string => `${name}'s files are too large to copy into this design.`;
 export const LINK_SWAP_BUSY_MESSAGE = "Another program is using this design's files. Close it and try again.";

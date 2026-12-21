@@ -18,12 +18,14 @@ import { lstat, readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 
 import { clip, oneLine } from '../shared/agent/context.ts';
-import type { DesignSystemLine, ListAnswer, ListRow, ListSystem, OpenView, ProjectFiles, ReadAnswer, ReadCheck } from '../shared/agent/read-text.ts';
+import type { DesignSystemLine, ListAnswer, ListRow, ListSystem, OpenView, ProjectFiles, ReadAnswer, ReadCheck, ReadLayout } from '../shared/agent/read-text.ts';
 import { viewportLabel } from '../shared/agent/revision-prompt.ts';
 import { countFindings, parseCheckReportText, sortFindings, withMessage } from '../shared/checks.ts';
 import { applyServiceState, DESIGN_JSON_FILE, ENTRY_FILE, normalizeKind, normalizeServiceState, parseDesignJsonText, serviceStateOf } from '../shared/design-json.ts';
-import { CHECK_FILE_MAX_BYTES, EDITS_FILE_MAX_BYTES, PAGE_FILL_VIEWPORT_ID, REFERENCES_FILES_MAX, SCREEN_ID_PATTERN, SLUG_PATTERN } from '../shared/limits.ts';
+import { CHECK_FILE_MAX_BYTES, EDITS_FILE_MAX_BYTES, LAYOUT_JSON_MAX_BYTES, PAGE_FILL_VIEWPORT_ID, REFERENCES_FILES_MAX, SCREEN_ID_PATTERN, SLUG_PATTERN } from '../shared/limits.ts';
+import { LAYOUT_FILE, parseLayoutText } from '../shared/layout-json.ts';
 import { sameDirectory } from '../shared/path-compare.ts';
+import { resolveWalls } from '../shared/walls.ts';
 import { COPY_DIR, COPY_JSON_FILE } from '../shared/system-copy.ts';
 import { choiceSystemsOf } from '../shared/systems.ts';
 import type { DesignJson, DesignKind, HandEdit, ServiceState, SettingsFile, SystemSummary } from '../shared/types.ts';
@@ -364,11 +366,45 @@ const handEditKinds = (ledger: readonly HandEdit[]): string[] => {
     else if (entry.kind === 'trash') add(`${entry.screen} moved to the trash`);
     else if (entry.kind === 'keep') add(`kept a direction of ${entry.screen}`);
     else if (entry.kind === 'undo') add('an undo');
+    else if (entry.kind === 'layout') add(`arranged boards on ${entry.wall} (layout.json only)`);
+    else if (entry.kind === 'note') add('notes on the wall');
   }
   return kinds;
 };
 
 const PNG_NAME = /^[A-Za-z0-9@._-]{1,120}\.png$/;
+
+/** Items per list in the layout summary (the text form shows fewer). */
+const READ_LAYOUT_ITEMS_MAX = 50;
+const READ_LAYOUT_TEXT_MAX = 80;
+const shortText = (text: string): string => clip(oneLine(text), READ_LAYOUT_TEXT_MAX);
+
+/**
+ * A canvas's arrangement from its layout.json read (Phase 4 §K, T14): walls with their screen counts, how
+ * many boards the user placed, what they locked, the agent notes they edited and their own notes. Pure.
+ */
+export const readLayoutOf = (design: DesignJson, read: PlainRead): ReadLayout => {
+  const parsed = read.kind === 'ok' ? parseLayoutText(read.text) : null;
+  const layout = parsed?.state === 'ok' ? parsed.layout : null;
+  const state: ReadLayout['state'] = read.kind === 'absent' ? 'none' : layout === null ? 'unreadable' : 'ok';
+  const walls = resolveWalls(design, layout);
+  const counts = new Map<string, number>();
+  for (const wall of walls.wallOf.values()) counts.set(wall, (counts.get(wall) ?? 0) + 1);
+  const board = (key: string): string => key.replace(/^[ar]:/, '');
+  const agentNotes = new Map((design.notes ?? []).map((note) => [note.id, note.text]));
+  return {
+    state,
+    walls: walls.walls.map((wall) => ({ id: wall.id, name: shortText(wall.name), screens: counts.get(wall.id) ?? 0 })),
+    arranged: Object.keys(layout?.boards ?? {}).length,
+    lockedBoards: (layout?.locks?.boards ?? []).slice(0, READ_LAYOUT_ITEMS_MAX).map(board),
+    lockedElements: (layout?.locks?.elements ?? []).slice(0, READ_LAYOUT_ITEMS_MAX).map((one) => ({ screen: one.screen, selector: one.anchor.selector, text: shortText(one.anchor.text) })),
+    editedNotes: Object.keys(layout?.noteEdits ?? {}).flatMap((id) => {
+      const text = agentNotes.get(id);
+      return text === undefined ? [] : [shortText(text)];
+    }).slice(0, READ_LAYOUT_ITEMS_MAX),
+    userNotes: (layout?.notes ?? []).flatMap((note) => (note.kind === 'note' || note.kind === 'sticky' ? [shortText(note.text)] : note.kind === 'section' ? [shortText(note.title)] : [])).filter((text) => text !== '').slice(0, READ_LAYOUT_ITEMS_MAX),
+  };
+};
 
 /** The last check, from `.chamber/check.json`: counts, whether the files changed since, and the pictures that are really there. No render. */
 const lastCheckOf = async (folder: DesignFolder, design: DesignJson): Promise<ReadCheck> => {
@@ -444,6 +480,8 @@ export const readOneDesign = async (input: ReadInput): Promise<ReadResult> => {
     () => ({ count: 0, files: [] }),
   );
   const edits = editsRaw === null ? null : parseEditsFile(editsRaw, folder.slug).file;
+  // Phase 4: the user's arrangement, read without following a link and never past the cap.
+  const layout = design.kind === 'canvas' ? readLayoutOf(design, await readPlainBounded(folder.dir, [LAYOUT_FILE], LAYOUT_JSON_MAX_BYTES)) : undefined;
 
   const view = await readViewFile(input.dataDir, nowMs);
   let open: ReadAnswer['open'] = { state: 'none' };
@@ -470,6 +508,7 @@ export const readOneDesign = async (input: ReadInput): Promise<ReadResult> => {
       handEdits: edits === null ? { count: 0, kinds: [] } : { count: edits.ledger.length + edits.dropped, kinds: handEditKinds(edits.ledger) },
       check: await lastCheckOf(folder, design),
       references,
+      ...(layout === undefined ? {} : { layout }),
     },
   };
 };

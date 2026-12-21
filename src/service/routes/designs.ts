@@ -28,6 +28,7 @@ import { designSystemSummary, type IndexedSystem } from '../../shared/system-cop
 import { ensureLinkService } from '../systems/link.ts';
 import { unsupportedMessage } from '../artifacts/registry.ts';
 import { ensureArtifactStore } from '../artifacts/store.ts';
+import { readLayoutView } from '../layout-file.ts';
 import { projectDirectoryOf } from './chat.ts';
 
 const isBodyRecord = (body: unknown): body is Record<string, unknown> =>
@@ -182,6 +183,8 @@ export function registerDesignsRoutes(router: Router, ctx: ServiceContext): void
       warnings: record.warnings,
       screensStamp: record.screensStamp,
       designJson: record.designJson,
+      // Phase 4 AD-C1: a canvas's arrangement; a page has none.
+      layout: record.design.kind === 'canvas' ? await readLayoutView(record.path, ctx.log) : null,
     };
   });
 

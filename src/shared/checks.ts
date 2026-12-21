@@ -17,6 +17,7 @@ import {
   SYSTEM_CHOICE_VALUE_MAX,
   SYSTEM_NAME_MAX,
   VIEWPORT_ID_PATTERN,
+  WALL_NAME_MAX,
 } from './limits.ts';
 import { flowProblemSentence, parseFlowName, rowProblemSentence } from './design-json.ts';
 import { BOARD_LAYOUTS } from './system-json.ts';
@@ -41,6 +42,9 @@ import type {
   SystemDepth,
   Viewport,
 } from './types.ts';
+
+/** The three scales an A1 off-scale note can be about. */
+export type OffScaleKind = NonNullable<CheckParams['scale']>;
 
 // ---- code table ----
 
@@ -162,6 +166,49 @@ const driftScope = (f: CheckFindingData, core: string): string => {
   if (unread <= 0) return base;
   return `${base} Design Chamber can't read ${num(unread)} token ${unread === 1 ? 'file' : 'files'}, so differences there aren't counted.`;
 };
+
+// ---- Phase 4 sentences (library and canvas spec §K) ----
+//
+// The words of the Phase 4 check findings, one pure function each, so the check code that finds the problem and the
+// text the agent reads stay in one place. Every name that comes from a design (a screen id, a wall, a note, a font, a
+// colour) is one line, clipped, and has its double quotes turned into single ones, so it cannot close the quote it sits in.
+
+/** Characters of one name a Phase 4 sentence quotes, and of the params that carry it. */
+export const FINDING_NAME_MAX = 80;
+const clean = (text: string): string => cleanDetail(text, FINDING_NAME_MAX).replace(/"/g, "'");
+
+/** The agent edited `layout.json`, which only Design Chamber writes. */
+export const LAYOUT_FILE_SENTENCE = 'layout.json is written by Design Chamber for the user; your change may be lost.';
+
+/** The agent put a screen on one wall, the user moved it to another: the user's move stays. */
+export const wallOverruledSentence = (screen: string, agentWall: string, userWall: string): string =>
+  `You put "${clean(screen)}" on ${clean(agentWall)}, but the user moved it to ${clean(userWall)}. Yours is ignored.`;
+
+/** The agent changed a note the user had edited: the user's text stays. */
+export const noteEditedSentence = (text: string): string => `The user edited the note "${clean(text)}"; your change to it is ignored.`;
+
+/** A board the user placed whose screen is no longer in design.json. */
+export const placedScreenGoneSentence = (screen: string): string => `${clean(screen)} had a position the user set; the screen is gone.`;
+
+/** An artifact folder that declares a type this build does not ship. */
+export const unknownTypeSentence = (type: string): string => `This Design Chamber doesn't know the type "${clean(type)}". Use canvas or page.`;
+
+/** A1, warning: a font the linked system does not have. */
+export const systemFontSentence = (design: string, font: string, system: string): string =>
+  `${clean(design)} uses the font "${clean(font)}", which the system ${clean(system)} doesn't have.`;
+
+/** A1, warning: a colour written out when the system has a token with that value. Two tokens with the same value read "var(--a) or var(--b)". */
+export const hardcodedColourSentence = (design: string, colour: string, token: string | readonly string[]): string =>
+  `${clean(design)} hardcodes ${clean(colour)}; use ${(typeof token === 'string' ? [token] : token).map((name) => `var(${clean(name)})`).join(' or ')}.`;
+
+const SCALE_NOUNS: Readonly<Record<OffScaleKind, string>> = { spacing: 'spacing', radius: 'radius', 'font-size': 'font size' };
+
+/** A1, note: values of one kind that are not on the system's scale, with the first as an example. */
+export const offScaleSentence = (design: string, kind: OffScaleKind, count: number, example: string): string =>
+  `${clean(design)} has ${count} ${SCALE_NOUNS[kind]} value${count === 1 ? '' : 's'} off the system's scale, for example ${clean(example)}.`;
+
+/** The design or screen an A1 sentence names: the finding's `name`, else its file. */
+const fitNameOf = (f: CheckFindingData): string => f.params?.name ?? fileOf(f);
 
 /** `<file> @ <Label> <w>×<h>` is built by `whereOf`; the table only places it in a sentence. */
 const RULES: Readonly<Record<CheckCode, CodeRule>> = {
@@ -509,6 +556,46 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
     },
   },
   // ---- end system-builder-depth Phase 3 ----
+  // ---- Phase 4 A1 (library and canvas spec §L): a design against its linked system ----
+  // A finding missing a param it needs reads as the general sentence, never as a guess.
+  'system-font': {
+    severity: 'warning',
+    sentence: (f) =>
+      f.params?.font !== undefined && f.params.system !== undefined
+        ? systemFontSentence(fitNameOf(f), f.params.font, f.params.system)
+        : `${clean(fitNameOf(f))} uses a font the design system doesn't have.`,
+  },
+  'system-colour-token': {
+    severity: 'warning',
+    sentence: (f) =>
+      f.params?.colour !== undefined && f.params.tokens !== undefined
+        ? hardcodedColourSentence(fitNameOf(f), f.params.colour, f.params.tokens)
+        : `${clean(fitNameOf(f))} hardcodes a colour the design system has a token for.`,
+  },
+  'system-off-scale': {
+    severity: 'info',
+    sentence: (f) =>
+      f.params?.scale !== undefined && f.params.count !== undefined && f.params.example !== undefined
+        ? offScaleSentence(fitNameOf(f), f.params.scale, Math.max(1, Math.round(f.params.count)), f.params.example)
+        : `${clean(fitNameOf(f))} has values off the system's scale.`,
+  },
+  // ---- Phase 4 layout (library and canvas spec §K): the user's arrangement wins over the agent's ----
+  'layout-file-edited': { severity: 'warning', sentence: () => LAYOUT_FILE_SENTENCE },
+  'wall-overruled': {
+    severity: 'info',
+    sentence: (f) =>
+      f.screen !== null && f.params?.wallFrom !== undefined && f.params.wallTo !== undefined
+        ? wallOverruledSentence(f.screen, f.params.wallFrom, f.params.wallTo)
+        : 'The user moved a screen you placed to another wall. Yours is ignored.',
+  },
+  'note-edited': {
+    severity: 'info',
+    sentence: (f) => (f.params?.text !== undefined ? noteEditedSentence(f.params.text) : 'The user edited a note; your change to it is ignored.'),
+  },
+  'placed-screen-gone': {
+    severity: 'info',
+    sentence: (f) => (f.screen !== null ? placedScreenGoneSentence(f.screen) : 'A screen had a position the user set; the screen is gone.'),
+  },
   'system-board-partial': {
     severity: 'info',
     sentence: (f) => {
@@ -694,6 +781,15 @@ const LIVING_FAILED: readonly NonNullable<CheckParams['failed']>[] = ['too-large
 const FLOW_PROBLEMS: readonly FlowProblem[] = ['invalid', 'single-step', 'too-long', 'on-direction', 'split', 'no-shared-size', 'paused'];
 const ROW_PROBLEMS: readonly RowProblem[] = ['invalid', 'single-screen', 'too-long', 'on-direction', 'on-flow', 'split', 'no-shared-size', 'paused', 'columns'];
 const WALL_REASONS: readonly NonNullable<CheckParams['wall']>[] = ['too-large', 'time', 'write'];
+// Phase 4 A1 (§L): the shapes a system-fit param can have.
+const OFF_SCALE_KINDS: readonly OffScaleKind[] = ['spacing', 'radius', 'font-size'];
+/** A hex colour or an rgb()/hsl() literal with plain characters only. */
+export const COLOUR_PARAM = /^(?:#[0-9a-fA-F]{3,8}|(?:rgba?|hsla?)\([0-9a-zA-Z.,%\s/+-]{1,60}\))$/;
+const TOKEN_NAME_PARAM = /^--[A-Za-z0-9_-]{1,78}$/;
+/** A px or rem length, as the off-scale example is written. */
+export const EXAMPLE_PARAM = /^-?(?:\d{1,6}(?:\.\d{1,4})?|\.\d{1,4})(?:px|rem)$/i;
+/** Tokens one colour finding names ("var(--a) or var(--b)"). */
+export const FINDING_TOKENS_MAX = 2;
 
 /** One of a closed enum, else null: a forged param never reaches a sentence. */
 const oneOf = <T extends string>(value: unknown, options: readonly T[]): T | null =>
@@ -762,6 +858,24 @@ const parseParams = (value: unknown): CheckParams | undefined => {
   if (rowName !== null) out.rowName = rowName;
   const wall = oneOf(value.wall, WALL_REASONS);
   if (wall !== null) out.wall = wall;
+  // Phase 4 A1 and layout (§K, §L): names are cleaned and clipped; a colour, a token name and an example length
+  // must have their own shape, so a forged report can only fill the sentence with what a check could have found.
+  for (const key of ['name', 'font', 'text'] as const) {
+    const text = nameParam(value[key], FINDING_NAME_MAX);
+    if (text !== null) out[key] = text;
+  }
+  for (const key of ['wallFrom', 'wallTo'] as const) {
+    const text = nameParam(value[key], WALL_NAME_MAX);
+    if (text !== null) out[key] = text;
+  }
+  if (typeof value.colour === 'string' && COLOUR_PARAM.test(value.colour)) out.colour = value.colour;
+  if (Array.isArray(value.tokens)) {
+    const tokens = value.tokens.filter((token): token is string => typeof token === 'string' && TOKEN_NAME_PARAM.test(token)).slice(0, FINDING_TOKENS_MAX);
+    if (tokens.length > 0) out.tokens = tokens;
+  }
+  const scale = oneOf(value.scale, OFF_SCALE_KINDS);
+  if (scale !== null) out.scale = scale;
+  if (typeof value.example === 'string' && EXAMPLE_PARAM.test(value.example)) out.example = value.example;
   return Object.keys(out).length > 0 ? out : undefined;
 };
 

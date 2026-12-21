@@ -171,3 +171,13 @@ describe('where a run starts and where a link goes', () => {
     assert.equal(presentIndexOfFile(sequence, 'screens/elsewhere.html'), -1);
   });
 });
+
+describe('Present in arranged order (Phase 4 B-C7)', () => {
+  test('the screens the order names come first, in its order; the rest keep the wall order; directions still follow the toggle', () => {
+    const screens = [screen('home'), screen('about'), screen('pricing'), member('pricing-a', 'pricing', 'A'), screen('contact')];
+    assert.deepEqual(ids(presentSequence(input(screens, { order: ['contact', 'pricing-a', 'home'] }))), ['contact', 'home', 'about', 'pricing']);
+    assert.deepEqual(ids(presentSequence(input(screens, { order: ['contact', 'pricing-a', 'home'], includeDirections: true }))), ['contact', 'pricing-a', 'home', 'about', 'pricing']);
+    assert.deepEqual(ids(presentSequence(input(screens, { order: [] }))), ids(presentSequence(input(screens))));
+    assert.deepEqual(ids(presentSequence(input(screens, { order: ['gone', 'about'] }))), ['about', 'home', 'pricing', 'contact']);
+  });
+});

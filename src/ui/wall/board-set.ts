@@ -31,11 +31,15 @@ import { mountSelect, mountSpinner, type SelectHandle } from '@openchamber/sdk/u
 
 import { trackPins } from '../../guest/anchoring.ts';
 import { stallSentence } from '../../guest/frame-trace.ts';
-import { layoutWall, type Box, type WallArtboard } from '../../guest/camera.ts';
+import { artboardBox, layoutWall, unionBoxes, type Box, type WallArtboard, type WallLayout as AgentLayout } from '../../guest/camera.ts';
 import { artboardIdOf, type FrameToPageMessage } from '../../shared/bridge-protocol.ts';
 import { ARTBOARD_LABEL_HEIGHT, FRAME_UNLOAD_MARGIN, PAGE_FILL_VIEWPORT_ID, WALL_GAP } from '../../shared/limits.ts';
 import type { Comment, Screen, Viewport } from '../../shared/types.ts';
 import { emptyRowGroups, planWall, rowScreenIdsOf, type FlowRowPlan, type RowGroupPlan, type WallPlan } from '../../shared/wall-rows.ts';
+import { boardKeyOf, placeBoards, unitKeyOf, unitsOf, type PlaceBox, type PlacedBoard, type Placement } from '../../shared/wall-place.ts';
+import { DEFAULT_WALL, resolveWalls } from '../../shared/walls.ts';
+import type { LayoutJson } from '../../shared/layout-json.ts';
+import { createListeners } from '../model/listeners.ts';
 import { append, h } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import { btn, iconBtn, openMenu } from '../components/kit.ts';
@@ -131,11 +135,44 @@ export type BoardSet = BoardLookup & {
   /** Present stage: every board that is not the one on show (the old screen while it is held or fades, and the spares). */
   offStage: () => Board[];
   /**
+   * The free canvas (documentation/features/free-canvas.md): how the open wall was placed at the last layout. Null on a page,
+   * the Present stage and a page design.
+   */
+  arrangement: () => Arrangement | null;
+  /** Show boards moved by these offsets (world px) without saving anything, by board key (`a:` or `r:`); null puts every board back. */
+  preview: (moves: ReadonlyMap<string, { dx: number; dy: number }> | null) => void;
+  /** Mark these boards (by key) as selected for arranging; an `r:` key marks its header and the members that move with it. */
+  markPicked: (keys: ReadonlySet<string>) => void;
+  /** Draw these boards (by key, as for `markPicked`) above the others while they are held in a drag; an empty set puts them back. */
+  markLifted: (keys: ReadonlySet<string>) => void;
+  /** Called after every layout (a rebuild), so the arrange controller can refresh what it knows. Returns the unsubscribe function. */
+  onLayout: (listener: () => void) => () => void;
+  /** A grouped row's header element by row id (the handle a whole row moves by). */
+  headEl: (rowId: string) => HTMLElement | undefined;
+  /** The boards (by key) that show a New chip: placed in the new lane and not seen yet. */
+  setFresh: (keys: ReadonlySet<string>) => void;
+  /**
    * Present stage: a write was accepted into the design's saved page data. `writerId` is the board of this wall whose frame
    * made it (null: another wall or window). Every other board now shows old data and is loaded again before it is on show.
    */
   dataChanged: (writerId: string | null) => void;
   dispose: () => void;
+};
+
+/** The open wall as `placeBoards` placed it (AD-C2), with what the arrange controller needs to turn a drag into stored positions. */
+export type Arrangement = {
+  /** The wall id positions are stored under (the first resolved wall until walls ship). */
+  wall: string;
+  placement: Placement;
+  /** Each grouped row's agent box (its header and every cell, pulled out or not): an `r:` position is this box's top-left moved. */
+  unitAgent: ReadonlyMap<string, PlaceBox>;
+  /** Each grouped row's header as the agent placed it, so the row's current offset is its header's. */
+  agentHeads: ReadonlyMap<string, PlaceBox>;
+  /** Board key (`a:<screen>@<viewport>`) by artboard id, and each placed board by artboard id. */
+  keyOf: ReadonlyMap<string, string>;
+  placed: ReadonlyMap<string, PlacedBoard>;
+  /** Board keys of grouped rows' members the user moved on their own (they no longer move with their row). */
+  pulled: ReadonlySet<string>;
 };
 
 export type BoardSetDeps = {
@@ -199,6 +236,61 @@ const LABEL_LIFT = 26;
 
 const toRect = (box: Box): Rect => ({ x: box.x, y: box.y, w: box.width, h: box.height });
 
+/** A cell moved (and sized) to a placed box, label strip and frame together; the same cell when nothing changed. */
+const moveCell = (cell: WallArtboard, box: PlaceBox): WallArtboard => {
+  const agent = artboardBox(cell);
+  if (box.x === agent.x && box.y === agent.y && box.width === agent.width && box.height === agent.height) return cell;
+  const labelHeight = cell.label.height;
+  return {
+    ...cell,
+    label: { x: box.x, y: box.y, width: box.width, height: labelHeight },
+    frame: { x: box.x, y: box.y + labelHeight, width: box.width, height: Math.max(1, box.height - labelHeight) },
+  };
+};
+
+/** The agent layout with every board at its placed box; the "+ Screen" board goes under everything, at the left edge. */
+const placedLayout = (agent: AgentLayout, placement: Placement): AgentLayout => {
+  const byKey = new Map(placement.boards.map((board) => [board.key, board] as const));
+  const artboards = agent.artboards.map((cell) => {
+    const placed = cell.screen === null ? undefined : byKey.get(boardKeyOf(cell.screen, cell.viewport.id));
+    return placed === undefined ? cell : moveCell(cell, placed.box);
+  });
+  const shown = unionBoxes([...artboards.map(artboardBox), ...placement.heads.values()]);
+  const ghost = agent.ghost && shown !== null ? { ...agent.ghost, box: { ...agent.ghost.box, x: shown.x, y: shown.y + shown.height + WALL_GAP } } : agent.ghost;
+  const bounds = unionBoxes([...artboards.map(artboardBox), ...placement.heads.values(), ...(ghost ? [ghost.box] : [])]);
+  return { artboards, ...(ghost ? { ghost } : {}), bounds };
+};
+
+/** What the arrange controller needs besides the placement: each grouped row's agent box and header, and the board keys. */
+const arrangementOf = (wall: string, placement: Placement, cells: readonly WallArtboard[], agentHeads: ReadonlyMap<string, Box>, plan: WallPlan, stored: LayoutJson | null): Arrangement => {
+  const unitOf = unitsOf(plan);
+  const members = new Map<string, Box[]>();
+  const keyOf = new Map<string, string>();
+  for (const cell of cells) {
+    if (cell.screen === null) continue;
+    keyOf.set(cell.id, boardKeyOf(cell.screen, cell.viewport.id));
+    const rowId = unitOf.get(cell.screen);
+    if (rowId === undefined) continue;
+    members.set(rowId, [...(members.get(rowId) ?? []), artboardBox(cell)]);
+  }
+  const unitAgent = new Map<string, PlaceBox>();
+  for (const [rowId, boxes] of members) {
+    const head = agentHeads.get(rowId);
+    const box = unionBoxes([...boxes, ...(head === undefined ? [] : [head])]);
+    if (box !== null) unitAgent.set(rowId, box);
+  }
+  const byKey = new Map(placement.boards.map((board) => [board.key, board] as const));
+  const placed = new Map<string, PlacedBoard>();
+  const pulled = new Set<string>();
+  for (const [id, key] of keyOf) {
+    const board = byKey.get(key);
+    if (board === undefined) continue;
+    placed.set(id, board);
+    if (board.unit !== null && stored?.boards?.[key]?.wall === wall) pulled.add(key);
+  }
+  return { wall, placement, unitAgent, agentHeads, keyOf, placed, pulled };
+};
+
 export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet => {
   const { options, pageMode } = ctx;
   const { camera, pins, popovers } = deps;
@@ -215,6 +307,14 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
   const headEls = new Map<string, GroupHead>();
   /** The chevrons between a flow's steps, by the flow row's id (its first step). */
   const arrowEls = new Map<string, HTMLElement[]>();
+
+  // The free canvas: how the wall was placed, each board's artboard and each header as laid out (what a preview moves from), the
+  // boards that show a New chip, and who hears about a new layout.
+  let arrangement: Arrangement | null = null;
+  let baseArt = new Map<string, Artboard>();
+  let baseHeads = new Map<string, Rect>();
+  let fresh: ReadonlySet<string> = new Set();
+  const laidOut = createListeners();
 
   // Present stage only (documentation/features/present.md, "Moving between screens"). `boards` holds the one board on show;
   // these hold the rest, never in `boards`, so hit tests, pins, the live budget and every caller of `values()` see one board.
@@ -496,11 +596,24 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       );
     }
     if (ctx.version !== null) append(board.labelStatus, h('span', { class: 'dc-status', 'data-tone': 'info' }, ctx.compare ? `v${ctx.version.slice(1)} | current` : ctx.version));
+    paintArrangeMarks(board);
     // A screen action in flight: the row it is about says so (the ⋯ buttons are off for the moment).
     if (ctx.screensBusy !== null && ctx.screensBusy.id !== null && ctx.screensBusy.id === art.screen?.id) {
       append(board.labelStatus, h('span', { class: 'dc-status dc-status-spin', role: 'status', 'aria-label': 'Working on this screen' }));
     }
     paintLabelMenu(board);
+  };
+
+  /**
+   * The free canvas's marks on a label: a member moved out of its row carries its row's tag ("Checkout · step 2", agent text, so
+   * text only), a locked board a lock, and a board the agent placed in the new lane a muted New chip until it is seen.
+   */
+  const paintArrangeMarks = (board: Board): void => {
+    const placed = arrangement?.placed.get(board.art.id);
+    if (placed === undefined) return;
+    if (placed.groupTag !== null) append(board.labelStatus, h('span', { class: 'dc-status dc-arrange-tag', title: `Moved out of ${placed.groupTag}` }, placed.groupTag));
+    if (placed.locked) append(board.labelStatus, h('span', { class: 'dc-arrange-lock', role: 'img', 'aria-label': 'Locked', title: 'Locked' }, icon('lock', 12)));
+    if (fresh.has(placed.key)) append(board.labelStatus, h('span', { class: 'dc-status dc-arrange-new' }, 'New'));
   };
 
   /** The row's ⋯ sits in the header, not in a label: Edit mode on a canvas only. A direction row's is the screen menu, a flow's moves the flow. */
@@ -1087,6 +1200,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       layout = pageLayout();
       plan = emptyPlan();
       heads = new Map();
+      arrangement = null;
     } else {
       const visible = design.viewports.filter((viewport) => !ctx.hidden.has(viewport.id));
       plan = design.kind === 'page' ? emptyPlan() : planWall(design.screens, design.viewports, { direction: (of) => options.directionViewport?.(of), flow: (key) => options.flowViewport?.(key), row: (key) => options.rowViewport?.(key) });
@@ -1098,8 +1212,47 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       // Room above each grouped row for its header (more when a long flow makes Fit zoom far out), and between the lines of the rail's grid.
       const headRoom = headRoomFor({ base: options.compact ? DIRECTION_HEAD_ROOM_RAIL : DIRECTION_HEAD_ROOM, compact: options.compact, wallWidth: placed.bounds?.width ?? 0, hasLongRows: plan.flows.rows.size > 0 || plan.rowGroups.rows.size > 0 });
       const spaced = spaceGroupRows(placed, plan, headRoom, DIRECTION_LINE_ROOM, options.compact ? PAUSED_LINE_ROOM_RAIL : PAUSED_LINE_ROOM);
-      const wall = spaced.layout;
-      heads = new Map([...spaced.heads].map(([id, box]) => [id, toRect(box)] as const));
+      let wall = spaced.layout;
+      let headBoxes: ReadonlyMap<string, Box> = spaced.heads;
+      arrangement = null;
+      let notesBox: Box | null = null;
+      if (design.kind === 'canvas' && !ctx.present) {
+        // The free canvas (AD-C2, AD-C5): the user's positions over the agent layout. A wall nobody arranged keeps exactly the boxes
+        // above; the rail keeps its compact layout until something is arranged, then shows the page's geometry like the page does.
+        const stored = ctx.detail.layout?.layout ?? null;
+        const resolution = resolveWalls(design, stored);
+        const wallId = resolution.walls[0]?.id ?? DEFAULT_WALL.id;
+        const known = new Set(resolution.walls.map((one) => one.id));
+        const notes = (design.notes ?? []).filter((note) => note.wall === undefined || !known.has(note.wall) || note.wall === wallId);
+        const place = (geometry: typeof spaced): Placement =>
+          placeBoards({
+            wall: wallId,
+            cells: geometry.layout.artboards.flatMap((cell) => (cell.screen === null ? [] : [{ screen: cell.screen, viewport: cell.viewport.id, box: artboardBox(cell) }])),
+            heads: geometry.heads,
+            plan,
+            layout: stored,
+            notes,
+          });
+        let geometry = spaced;
+        let placement = place(spaced);
+        if (options.compact && placement.arrangedAny) {
+          const pagePlaced = layoutWall(rows, visible, showGhost ? { ghost: { width: first.width, height: GHOST_HEIGHT } } : {});
+          const pageRoom = headRoomFor({ base: DIRECTION_HEAD_ROOM, compact: false, wallWidth: pagePlaced.bounds?.width ?? 0, hasLongRows: plan.flows.rows.size > 0 || plan.rowGroups.rows.size > 0 });
+          geometry = spaceGroupRows(pagePlaced, plan, pageRoom, DIRECTION_LINE_ROOM, PAUSED_LINE_ROOM);
+          placement = place(geometry);
+        }
+        arrangement = arrangementOf(wallId, placement, geometry.layout.artboards, geometry.heads, plan, stored);
+        // Fit and the minimap see the notes too (a wall with none keeps exactly the bounds it had).
+        notesBox = unionBoxes(placement.notes.map((note) => note.box));
+        if (placement.arrangedAny) {
+          wall = placedLayout(geometry.layout, placement);
+          headBoxes = placement.heads;
+        } else {
+          wall = geometry.layout;
+          headBoxes = geometry.heads;
+        }
+      }
+      heads = new Map([...headBoxes].map(([id, box]) => [id, toRect(box)] as const));
       layout = {
         boards: wall.artboards.map((cell) => ({
           id: cell.id,
@@ -1109,7 +1262,10 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
           cell,
         })),
         ghost: wall.ghost ? toRect(wall.ghost.box) : null,
-        bounds: wall.bounds ? toRect(wall.bounds) : { x: 0, y: 0, w: 0, h: 0 },
+        bounds: (() => {
+          const all = notesBox === null ? wall.bounds : unionBoxes([...(wall.bounds ? [wall.bounds] : []), notesBox]);
+          return all ? toRect(all) : { x: 0, y: 0, w: 0, h: 0 };
+        })(),
       };
     }
     placeGhost(layout.ghost);
@@ -1156,6 +1312,8 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
         }
       }
     }
+    baseArt = new Map(layout.boards.map((art) => [art.id, art] as const));
+    baseHeads = new Map(heads);
     syncHeads();
     syncArrows();
     for (const board of boards.values()) paint(board);
@@ -1164,7 +1322,76 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       settleSwap();
       syncSpares();
     }
+    laidOut.emit();
   };
+
+  // ---------------------------------------------------------------- the free canvas
+
+  /** How far a preview moves this board: its own key's offset, else its row's when it still moves with the row. */
+  const offsetOf = (id: string, moves: ReadonlyMap<string, { dx: number; dy: number }>): { dx: number; dy: number } | null => {
+    if (arrangement === null) return null;
+    const key = arrangement.keyOf.get(id);
+    if (key === undefined) return null;
+    const own = moves.get(key);
+    if (own !== undefined) return own;
+    const unit = arrangement.placed.get(id)?.unit ?? null;
+    return unit === null || arrangement.pulled.has(key) ? null : (moves.get(unitKeyOf(unit)) ?? null);
+  };
+
+  const shiftArt = (art: Artboard, dx: number, dy: number): Artboard => ({
+    ...art,
+    rect: { x: art.rect.x + dx, y: art.rect.y + dy, w: art.rect.w, h: art.rect.h },
+    cell: { ...art.cell, label: { ...art.cell.label, x: art.cell.label.x + dx, y: art.cell.label.y + dy }, frame: { ...art.cell.frame, x: art.cell.frame.x + dx, y: art.cell.frame.y + dy } },
+  });
+
+  const preview = (moves: ReadonlyMap<string, { dx: number; dy: number }> | null): void => {
+    if (arrangement === null) return;
+    for (const board of boards.values()) {
+      const base = baseArt.get(board.art.id);
+      if (base === undefined) continue;
+      const offset = moves === null ? null : offsetOf(board.art.id, moves);
+      const next = offset === null || (offset.dx === 0 && offset.dy === 0) ? base : shiftArt(base, offset.dx, offset.dy);
+      if (board.art === next) continue;
+      const moved = !sameRect(board.art.rect, next.rect);
+      board.art = next;
+      // Only the boards that move are touched, so a drag costs the same on a wall of 80 boards as on one of 2.
+      if (moved) sizeBoard(board);
+    }
+    layout = { ...layout, boards: layout.boards.map((art) => boards.get(art.id)?.art ?? art) };
+    let headsMoved = false;
+    const nextHeads = new Map<string, Rect>();
+    for (const [rowId, box] of baseHeads) {
+      const offset = moves?.get(unitKeyOf(rowId));
+      const next = offset === undefined ? box : { x: box.x + offset.dx, y: box.y + offset.dy, w: box.w, h: box.h };
+      const was = heads.get(rowId);
+      if (was === undefined || !sameRect(was, next)) headsMoved = true;
+      nextHeads.set(rowId, next);
+    }
+    heads = nextHeads;
+    if (headsMoved) placeHeads();
+  };
+
+  /** Set (or clear) a `data-` flag on the boards and headers behind these keys; an `r:` key reaches its header and the members that move with it. */
+  const markKeys = (flag: 'picked' | 'lifted', keys: ReadonlySet<string>): void => {
+    for (const board of boards.values()) {
+      const key = arrangement?.keyOf.get(board.art.id);
+      const unit = arrangement?.placed.get(board.art.id)?.unit ?? null;
+      const marked = key !== undefined && (keys.has(key) || (unit !== null && !(arrangement?.pulled.has(key) ?? false) && keys.has(unitKeyOf(unit))));
+      if (marked) board.root.dataset[flag] = 'true';
+      else delete board.root.dataset[flag];
+      // A lifted board's label rides above the labels it passes over (and hides them), not only its frame.
+      if (flag === 'lifted') {
+        if (marked) board.label.dataset.lifted = 'true';
+        else delete board.label.dataset.lifted;
+      }
+    }
+    for (const [rowId, head] of headEls) {
+      if (keys.has(unitKeyOf(rowId))) head.root.dataset[flag] = 'true';
+      else delete head.root.dataset[flag];
+    }
+  };
+  const markPicked = (keys: ReadonlySet<string>): void => markKeys('picked', keys);
+  const markLifted = (keys: ReadonlySet<string>): void => markKeys('lifted', keys);
 
   /** A direction or flow row that could show the comment's size but shows another: switch it (see `BoardSet.showComment`). */
   const showComment = (comment: Comment): boolean => {
@@ -1312,6 +1539,16 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     },
     spares: () => [...spares.values()],
     offStage,
+    arrangement: () => arrangement,
+    preview,
+    markPicked,
+    markLifted,
+    onLayout: laidOut.add,
+    headEl: (rowId) => headEls.get(rowId)?.root,
+    setFresh: (keys) => {
+      fresh = keys;
+      for (const board of boards.values()) paintLabel(board);
+    },
     dataChanged: (writerId) => {
       if (!ctx.present) return;
       const writer = writerId === null ? undefined : (boards.get(writerId) ?? offStage().find((board) => board.art.id === writerId));

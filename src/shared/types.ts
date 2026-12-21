@@ -599,7 +599,16 @@ export type CheckCode =
   | 'design-json-flow'
   // Row marks (documentation/specs/row-marks-technical.md §8)
   | 'design-json-row'
-  | 'wall-picture-failed';
+  | 'wall-picture-failed'
+  // Phase 4 A1: a design against its linked system (documentation/specs/phase-4-library-and-canvas-technical.md §L)
+  | 'system-font'
+  | 'system-colour-token'
+  | 'system-off-scale'
+  // Phase 4 layout: the user's arrangement wins over the agent's (same spec, §K)
+  | 'layout-file-edited'
+  | 'wall-overruled'
+  | 'note-edited'
+  | 'placed-screen-gone';
 
 export type CheckSeverity = 'error' | 'warning' | 'info';
 
@@ -685,6 +694,25 @@ export type CheckParams = {
    * no `depth`, which makes it a note (an older system gets no new warnings; the main agent's ruling).
    */
   pairs?: 'auto';
+  // ---- Phase 4 A1 and layout (library and canvas spec §K, §L): names cleaned and clipped, the rest shaped ----
+  /** `system-font`, `system-colour-token`, `system-off-scale`: the design or screen the sentence names (≤ 80). */
+  name?: string;
+  /** `system-font` only: the first family of the `font-family` (≤ 80). */
+  font?: string;
+  /** `system-colour-token` only: the colour as written, a hex or an rgb()/hsl() literal. */
+  colour?: string;
+  /** `system-colour-token` only: the token names that hold it, system order, ≤ 2. */
+  tokens?: string[];
+  /** `system-off-scale` only: which scale (`count` is how many values are off it). */
+  scale?: 'spacing' | 'radius' | 'font-size';
+  /** `system-off-scale` only: the first value off the scale, a px or rem length. */
+  example?: string;
+  /** `wall-overruled` only: the wall the agent put the screen on (≤ `WALL_NAME_MAX`). */
+  wallFrom?: string;
+  /** `wall-overruled` only: the wall the user moved it to (≤ `WALL_NAME_MAX`). */
+  wallTo?: string;
+  /** `note-edited` only: the note's text (≤ 80). */
+  text?: string;
 };
 
 /** A finding as `check.json` stores it. `detail` and `selector` are untrusted design text. */
