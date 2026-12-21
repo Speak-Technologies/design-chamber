@@ -156,7 +156,10 @@ const lockedFlow = async (h, theme, phone) => {
   const p = await h.openPage(phone ? { width: 390, height: 844, surface: 'page', theme, label: tag, device } : { width: 1400, height: 1000, surface: 'page', theme, label: tag });
   console.log(tag);
   await h.listReady(p);
-  await seedComponents(p, [{ id: 'actions', name: 'Actions', virtual: false, components: ['button'] }, { id: '_other', name: 'Other', virtual: true, components: ['card', 'input'] }]);
+  // The phone pass seeds plain names: a 100,000 character name in the board's "Comment on" chooser (Phase 3 code, a QA
+  // round 3 FYI) widens a 390 px page sideways, so a later click on the Colours row lands off screen.
+  if (phone) await p.host(`${FAKE}.systems.patchDetail('tidepool', { components: ${JSON.stringify(COMPONENTS.map((one, i) => (i === 0 ? { ...one, name: 'Button' } : one)))}, componentGroups: [{ id: 'actions', name: 'Actions', virtual: false, components: ['button'] }, { id: '_other', name: 'Other', virtual: true, components: ['card', 'input'] }] }); true`);
+  else await seedComponents(p, [{ id: 'actions', name: 'Actions', virtual: false, components: ['button'] }, { id: '_other', name: 'Other', virtual: true, components: ['card', 'input'] }]);
   await p.host(`${FAKE}.systems.setRepoHome('tidepool', 'fresh'); true`);
   await openSystem(h, p, tag);
   if (phone) await p.click('.dc-syspg-mobile button', { text: 'Sections' }).catch(() => null);
