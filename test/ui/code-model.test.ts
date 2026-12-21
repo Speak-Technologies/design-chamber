@@ -156,6 +156,9 @@ describe('Save', () => {
     const rule = codeRefusalOf({ code: 'stale', message: "This style rule isn't in the file any more, or it changed. Reload and try again." });
     assert.match(rule.text, /Reload and try again/);
     assert.equal(codeRefusalOf({ code: 'invalid', message: 'Line 3: nope.' }).line, 3);
+    const over = codeRefusalOf({ code: 'invalid', message: 'This design is too large to keep a version (100 MB).' });
+    assert.match(over.text, /too large to keep a version/);
+    assert.equal(over.stale, false, 'nothing to reload: the service sentence only');
     const down = codeRefusalOf({ code: 'REQUEST_FAILED', message: 'fetch failed' });
     assert.equal(down.text, CODE_COPY.noServiceText);
     assert.match(down.text, /still here/);

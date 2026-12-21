@@ -37,6 +37,9 @@ export const MEDIA_COPY = {
   cropCancel: 'Cancel',
   cropShape: 'Shape',
   cropKeep: 'Keep the shape',
+  tryAgain: 'Try again',
+  another: 'Choose another file',
+  dismiss: 'Dismiss',
   cropSame: 'The picture is already cropped that way.',
   cropPoint: 'Focus point',
   locked: 'This part is locked. Unlock it to change it.',
@@ -90,15 +93,18 @@ export const mediaRequestOf = (input: { screen: string | null; base: string; tar
 export type Crop = { x: number; y: number; aspect: number | null };
 
 /** A refused or failed Replace or Crop: the service's own sentence, or a plain one when nothing answered. */
-export const mediaRefusalOf = (error: { code: string; message: string }): { text: string; stale: boolean; resend: boolean } => {
-  if (error.code === 'stale') return { text: curlyApostrophes(/style rule/.test(error.message) ? error.message : STALE_TEXT), stale: true, resend: false };
+/** A Replace that would take the design past what it can keep versions of (413, the service's sentence): the user's file is kept on the tile for another try. */
+export const PAST_CAP = /keep versions of/;
+
+export const mediaRefusalOf = (error: { code: string; message: string }): { text: string; stale: boolean; resend: boolean; keepFile: boolean } => {
+  if (error.code === 'stale') return { text: curlyApostrophes(/style rule/.test(error.message) ? error.message : STALE_TEXT), stale: true, resend: false, keepFile: false };
   const known = new Set(['bad-request', 'not-found', 'conflict', 'too-large', 'invalid', 'internal']);
   if (known.has(error.code) && error.message.trim() !== '') {
     // The element checks run before the upload is taken: after these the same upload can be sent again.
     const resend = error.code === 'invalid' && (error.message === MEDIA_COPY.notMedia || /other versions|can't take a picture|made or moved by a script|can't be edited/.test(error.message));
-    return { text: curlyApostrophes(error.message), stale: false, resend };
+    return { text: curlyApostrophes(error.message), stale: false, resend, keepFile: error.code === 'too-large' && PAST_CAP.test(error.message) };
   }
-  return { text: MEDIA_COPY.noAnswer, stale: false, resend: false };
+  return { text: MEDIA_COPY.noAnswer, stale: false, resend: false, keepFile: false };
 };
 
 // ---------------------------------------------------------------- crop

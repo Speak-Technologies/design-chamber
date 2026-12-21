@@ -17,6 +17,7 @@ import {
   rowKeyAction,
   rowLabel,
   rowName,
+  rowText,
   sameBox,
   scrollToReveal,
   treeKey,
@@ -46,6 +47,21 @@ describe('rows from the source', () => {
     assert.match(label, /group/);
     assert.match(label, /hidden/);
     assert.match(label, /locked/);
+  });
+});
+
+describe('text from the page is cleaned before it is shown', () => {
+  const hostile = layersOf(scanHtml('<html><body><p id="a\u202eb">Pay\u202e 100\u0000 now\u2066</p></body></html>')).rows[0]!;
+  test('a bidi override and NUL never reach a row name, label or text', () => {
+    assert.equal(rowText(hostile), 'Pay 100 now');
+    assert.equal(rowName(hostile), 'p#ab');
+    const label = rowLabel(hostile, { hidden: false, locked: false });
+    assert.ok(!/[\u0000\u202e\u2066]/.test(label), 'no control in the label');
+    assert.match(label, /Pay 100 now/);
+  });
+  test('the filter reads the cleaned text, so a hidden control can not hide or fake a match', () => {
+    assert.equal(visibleRows([hostile], new Set(), 'pay 100').length, 1);
+    assert.equal(visibleRows([hostile], new Set(), 'pay\u202e').length, 0);
   });
 });
 

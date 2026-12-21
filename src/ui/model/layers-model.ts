@@ -3,6 +3,7 @@
 // screen reader, how the user's selection finds its row again after the file changes, and where to click on the board to
 // select a row's element. Pure: no DOM, no service. The rows themselves come from `layersOf` (`src/shared/layers.ts`).
 
+import { stripDisplayControls } from '../../shared/display-text.ts';
 import type { LayerRow } from '../../shared/layers.ts';
 
 /** Rows are 28 px tall, 44 px under a finger (the same row everywhere, so the window maths is one number). */
@@ -35,12 +36,19 @@ export const LAYERS_COPY = {
 } as const;
 
 /** How a row reads in words: the tag with its id, then the part's own text. */
-export const rowName = (row: LayerRow): string => (row.id === null || row.id === '' ? row.tag : `${row.tag}#${row.id}`);
+export const rowName = (row: LayerRow): string => {
+  const id = row.id === null ? '' : stripDisplayControls(row.id);
+  return id === '' ? row.tag : `${row.tag}#${id}`;
+};
+
+/** The row's words as they are shown: the page's own text can carry bidi overrides or NUL, which would reorder or break what is read. */
+export const rowText = (row: LayerRow): string => stripDisplayControls(row.text);
 
 /** What a screen reader hears for a row: name, text, and what it is. */
 export const rowLabel = (row: LayerRow, state: { hidden: boolean; locked: boolean }): string => {
   const parts = [rowName(row)];
-  if (row.text !== '') parts.push(`“${row.text}”`);
+  const words = rowText(row);
+  if (words !== '') parts.push(`“${words}”`);
   if (row.group) parts.push('group');
   if (row.slot !== null) parts.push(`picture slot ${row.slot}`);
   else if (row.media === 'picture') parts.push('picture');
@@ -61,7 +69,7 @@ export type VisibleRow = {
 };
 
 const matchesFilter = (row: LayerRow, needle: string): boolean =>
-  rowName(row).toLowerCase().includes(needle) || row.text.toLowerCase().includes(needle) || (row.slot ?? '').toLowerCase().includes(needle) || (row.group && 'group'.includes(needle));
+  rowName(row).toLowerCase().includes(needle) || rowText(row).toLowerCase().includes(needle) || stripDisplayControls(row.slot ?? '').toLowerCase().includes(needle) || (row.group && 'group'.includes(needle));
 
 /**
  * The rows to draw, in order. No filter: a row shows unless an ancestor is collapsed. A filter: every row that matches, with the

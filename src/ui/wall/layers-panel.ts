@@ -8,7 +8,8 @@
 import { createScope, h, nextId } from '../components/dom.ts';
 import { icon, type IconName } from '../components/icons.ts';
 import { btn, loadingRow } from '../components/kit.ts';
-import { INDENT_MAX_LEVELS, INDENT_PX, LAYERS_COPY, ROW_PX, ROW_TOUCH_PX, rowKeyAction, rowLabel, rowName, scrollToReveal, windowOf, type VisibleRow } from '../model/layers-model.ts';
+import { stripDisplayControls } from '../../shared/display-text.ts';
+import { INDENT_MAX_LEVELS, INDENT_PX, LAYERS_COPY, ROW_PX, ROW_TOUCH_PX, rowKeyAction, rowLabel, rowName, rowText, scrollToReveal, windowOf, type VisibleRow } from '../model/layers-model.ts';
 import type { LayerRow } from '../../shared/layers.ts';
 
 export type LayersState =
@@ -102,8 +103,9 @@ export const mountLayersPanel = (handlers: LayersHandlers): LayersPanelHandle =>
       : h('span', { class: 'dc-layer-twisty', 'aria-hidden': 'true' });
     twisty.dataset.open = String(entry.expanded);
     const name = h('span', { class: 'dc-layer-name' }, rowName(row));
-    const words = row.text === '' ? null : h('span', { class: 'dc-layer-text' }, row.text);
-    const slot = row.slot === null ? null : h('span', { class: 'dc-layer-slot', title: `Picture slot ${row.slot}` }, row.slot);
+    const shownText = rowText(row);
+    const words = shownText === '' ? null : h('span', { class: 'dc-layer-text' }, shownText);
+    const slot = row.slot === null ? null : h('span', { class: 'dc-layer-slot', title: `Picture slot ${stripDisplayControls(row.slot)}` }, stripDisplayControls(row.slot));
     const buttons: HTMLElement[] = [];
     if (row.selector !== null) {
       const lock = h('button', { type: 'button', class: 'dc-layer-toggle', 'data-kind': 'lock', 'aria-pressed': String(locked), 'aria-label': `${locked ? 'Unlock' : 'Lock'} ${rowName(row)}`, title: locked ? 'Unlock' : 'Lock', tabindex: active ? '0' : '-1' }, icon('lock', 14));

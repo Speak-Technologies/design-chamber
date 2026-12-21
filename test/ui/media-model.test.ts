@@ -60,6 +60,20 @@ describe('the part and the request', () => {
     assert.equal(mediaRefusalOf({ code: 'invalid', message: 'That file is not a picture.' }).resend, false);
     assert.equal(mediaRefusalOf({ code: 'REQUEST_FAILED', message: 'x' }).text, MEDIA_COPY.noAnswer);
   });
+  test('past the version cap: the service sentence is shown plain and the file is kept for another try', () => {
+    const sentence = 'This design would pass 100 MB, which is the most it can keep versions of. Remove a picture you no longer use, or pick a smaller one.';
+    const refusal = mediaRefusalOf({ code: 'too-large', message: sentence });
+    assert.equal(refusal.text, sentence);
+    assert.equal(refusal.keepFile, true);
+    assert.equal(refusal.stale, false);
+    assert.equal(refusal.resend, false);
+    // A design an agent already made too big refuses every edit: the sentence shows, and there is nothing to try again.
+    const over = mediaRefusalOf({ code: 'invalid', message: 'Design Chamber could not save a version first. This design is too large to keep a version (100 MB).' });
+    assert.equal(over.keepFile, false);
+    assert.match(over.text, /too large to keep a version/);
+    // A bad file refused for its own size is not a reason to keep it.
+    assert.equal(mediaRefusalOf({ code: 'too-large', message: 'That picture is over 20 MB.' }).keepFile, false);
+  });
   test('progress reads in words', () => {
     assert.equal(progressWords('hero.png', 0.4), 'Uploading hero.png, 40%');
     assert.equal(progressWords('hero.png', 4), 'Uploading hero.png, 100%');

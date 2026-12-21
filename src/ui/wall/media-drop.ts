@@ -42,7 +42,7 @@ export type MediaFlow = {
   dispose: () => void;
 };
 
-type Tile = { el: HTMLElement; title: HTMLElement; bar: HTMLElement; fill: HTMLElement; note: HTMLElement; cancel: ReturnType<typeof btn>; dismiss: ReturnType<typeof btn>; off: () => void };
+type Tile = { el: HTMLElement; title: HTMLElement; bar: HTMLElement; fill: HTMLElement; note: HTMLElement; cancel: ReturnType<typeof btn>; dismiss: ReturnType<typeof btn>; again: ReturnType<typeof btn>; another: ReturnType<typeof btn>; off: () => void };
 
 export const createMediaFlow = (deps: MediaFlowDeps): MediaFlow => {
   const { wall, slug } = deps;
@@ -65,9 +65,13 @@ export const createMediaFlow = (deps: MediaFlowDeps): MediaFlow => {
     const bar = h('div', { class: 'dc-mediatile-bar', role: 'progressbar', 'aria-label': MEDIA_COPY.uploading(name), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, fill);
     const note = h('p', { class: 'dc-mediatile-note', role: 'alert', hidden: true });
     const cancel = btn({ label: MEDIA_COPY.cancel, variant: 'outline', size: 'xs', onClick: () => cancelRun() });
-    const dismiss = btn({ label: 'Dismiss', variant: 'outline', size: 'xs', onClick: () => closeTile() });
+    const dismiss = btn({ label: MEDIA_COPY.dismiss, variant: 'outline', size: 'xs', onClick: () => closeTile() });
+    const again = btn({ label: MEDIA_COPY.tryAgain, variant: 'default', size: 'xs', onClick: () => retry() });
+    const another = btn({ label: MEDIA_COPY.another, variant: 'outline', size: 'xs', onClick: () => chooseAgain() });
     dismiss.el.hidden = true;
-    const el = h('div', { class: 'dc-mediatile', role: 'group', 'aria-label': 'Replace picture' }, title, bar, note, h('div', { class: 'dc-mediatile-buttons' }, cancel.el, dismiss.el));
+    again.el.hidden = true;
+    another.el.hidden = true;
+    const el = h('div', { class: 'dc-mediatile', role: 'group', 'aria-label': 'Replace picture' }, title, bar, note, h('div', { class: 'dc-mediatile-buttons' }, cancel.el, another.el, dismiss.el, again.el));
     wall.overlay.append(el);
     const place = (): void => {
       const box = wall.pickBox(pick);
@@ -78,18 +82,35 @@ export const createMediaFlow = (deps: MediaFlowDeps): MediaFlow => {
     };
     place();
     const off = wall.onMoved(place);
-    tile = { el, title, bar, fill, note, cancel, dismiss, off };
+    tile = { el, title, bar, fill, note, cancel, dismiss, again, another, off };
     return tile;
   };
 
-  const fail = (current: Tile, text: string): void => {
+  /** The file and part of the last refusal that keeps the user's choice (the design is too big to keep versions of): Try again sends the same file. */
+  let kept: { pick: WallPick; file: File } | null = null;
+  const retry = (): void => {
+    const again = kept;
+    if (again !== null) void replace(again.pick, again.file);
+  };
+  const chooseAgain = (): void => {
+    const again = kept;
+    closeTile();
+    if (again !== null) choose(again.pick);
+  };
+
+  const fail = (current: Tile, text: string, keep: { pick: WallPick; file: File } | null = null): void => {
+    kept = keep;
     current.note.hidden = false;
     current.note.textContent = text;
     current.bar.hidden = true;
-    current.title.hidden = true;
+    // The chosen file stays named on the tile, so the user sees what was refused.
+    current.title.hidden = keep === null;
+    if (keep !== null) current.title.textContent = keep.file.name;
     current.cancel.el.hidden = true;
     current.dismiss.el.hidden = false;
-    current.dismiss.el.focus({ preventScroll: true });
+    current.again.el.hidden = keep === null;
+    current.another.el.hidden = keep === null;
+    (keep === null ? current.dismiss : current.again).el.focus({ preventScroll: true });
   };
 
   let cancelled = false;
@@ -115,6 +136,7 @@ export const createMediaFlow = (deps: MediaFlowDeps): MediaFlow => {
     const early = preCheckFile({ name: file.name, size: file.size, type: file.type });
     running = true;
     cancelled = false;
+    kept = null;
     const current = openTile(pick, file.name);
     try {
       if (early !== null) {
@@ -155,7 +177,7 @@ export const createMediaFlow = (deps: MediaFlowDeps): MediaFlow => {
       } catch (error) {
         if (disposed) return;
         const refusal = mediaRefusalOf(describeError(error));
-        fail(current, refusal.text);
+        fail(current, refusal.text, refusal.keepFile ? { pick, file } : null);
         // The upload is spent unless the refusal came before it was taken; the service frees what it keeps after 10 minutes.
         if (!refusal.resend) await client.call('DELETE /uploads/:id', { params: { id: uploadId } }).catch(() => undefined);
       }
