@@ -99,7 +99,8 @@ never by writing a file itself.
   pick, as one `cells` op (one undo step, however many cells); **No colour** takes it off and leaves
   the plain cell, a number's digits staying as text. The colour box is the board's one colour grid
   (`src/ui/whiteboard/chrome/swatch-grid.ts`, shared with the format row's Colour): No colour, then
-  the palette, each named in words, the colour now pressed with a check, none pressed for a mixed
+  the palette, each named in words and ringed in the secondary text colour (3:1 or more against the box in light
+  and dark, measured by the scenario), the colour now pressed with a check and a thicker ring, none pressed for a mixed
   range, arrow keys between them, 44 px on touch. Delete empties a cell and keeps its colour. A
   coloured cell in a heat line keeps its colour and still counts for the lowest and highest; the
   legend names it ("C2 and C4 keep their own colour.").
@@ -327,6 +328,15 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
 - **Every change goes through the open board.** The tools, the formatting row, the page strip, paste and the mind
   map all hand their changes to the open board, which shows them at once and saves them. A colour, size, font or
   alignment picked for the selection is also remembered for the next item made.
+- **A selected item's toolbar by keys** (`src/ui/whiteboard/editor/item-controls.ts`, rules in
+  `src/ui/model/board/item-keys.ts`): every kind of item has the same route, since Tab on the board moves the
+  selection. F6 or Alt+F10 moves focus into the toolbar (a table's own buttons first, then the formatting row) and says
+  "Picture toolbar, 3 buttons. Escape goes back to the board."; the arrows, Home, End, Tab and Shift+Tab move along it;
+  Escape, or Tab past either end, goes back to the board with the selection kept. Shift+F10 and the Menu key open a
+  table's menu and the toolbar of anything else (no other item has a menu of its own). F2 opens a picture's or video's
+  Alt text, Enter on a picture opens Crop. The formatting row keeps focus on the same button when it draws again after
+  a change. The board lists the keys in `aria-keyshortcuts`; the buttons' titles name theirs ("Alt text (F2)", "Crop
+  (double-click or Enter)").
 - **Undo and redo keys** (Ctrl or Cmd+Z, Ctrl or Cmd+Shift+Z, Ctrl+Y off a Mac) act on the board unless the user is
   typing or composing text. A key on another keyboard layout counts by where it sits.
 - **Copy, cut and paste** go through the clipboard events, with the board's own format and plain text; HTML on the
@@ -427,6 +437,13 @@ no screen: the tools in `src/ui/whiteboard/tools/` call them. Code: `src/shared/
   queue, manual input, delay, off-page link), ideas (cloud, speech bubble, callout, arrows, person, book) and a few
   more. Every shape knows its outline, the box its text sits in, and where a connector meets the middle of each side.
   Swapping one shape for another changes only `shape`, so text, colours and connectors stay.
+- **Strokes look the same everywhere.** The scene draws a stroke as its brush says (width, opacity, flat or round
+  ends, a filled outline for a pen that reported pressure), in the board's light or dark colour, with highlighters under
+  the other strokes. The board view, thumbnails, exports and `dc look` all read the same scene. The highlighter's
+  multiply blend is carried on the drawing (`blend: 'multiply'`); a picture file (SVG) shows it as a see-through wash.
+- **Connectors meet the shape's outline.** A line to a pill, cloud, triangle, star, person or any other shape ends on
+  the drawn edge, not at the corner of its box. Move or resize the shape and the end follows the new edge. A line
+  from a shape to itself or between two ends in one place is still a line of two points.
 - **Curved connectors** are one smooth curve from side to side. They keep their shape when both ends move together
   and follow the end that moves. A click on a connector counts when it is within a few pixels of the line, curved
   or not.

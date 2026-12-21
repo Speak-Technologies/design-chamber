@@ -14,7 +14,8 @@
 // - pictures and video posters come only from the caller's `assets` map (file rel → `data:image/...;base64,`),
 //   never from a path or URL in the file. A missing or malformed one draws a plain grey box.
 //
-// Shadows, picture corner radii and level of detail are canvas-only; the SVG draws everything at full detail.
+// Shadows, picture corner radii, a highlighter's multiply blend and level of detail are canvas-only (a highlighter's paint
+// is see-through already, so the SVG shows it as a wash of colour); the SVG draws everything at full detail.
 
 import { boardFontStack, faceInfo, type FaceId } from '../fonts/faces.ts';
 import type { LaidLine, TextLayout } from '../fonts/layout.ts';
@@ -125,7 +126,7 @@ const strokeAttrs = (stroke: Stroke | undefined): Attrs => {
   const out: (readonly [SvgAttribute, AttrValue])[] = [
     ['stroke', color],
     ['stroke-width', Number.isFinite(stroke.width) ? Math.max(0, stroke.width) : 1],
-    ['stroke-linecap', 'round'],
+    ['stroke-linecap', stroke.cap === 'butt' ? 'butt' : 'round'],
     ['stroke-linejoin', 'round'],
   ];
   if (opacity !== null) out.push(['stroke-opacity', opacity]);

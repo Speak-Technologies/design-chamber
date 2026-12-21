@@ -820,7 +820,71 @@ const rayHit = (rings: readonly (readonly Point[])[], from: Point, toward: Point
   return best > -Infinity ? { x: from.x + dx * best, y: from.y + dy * best } : null;
 };
 
+/** The outline of a kind at a size, as polylines with the box at the origin; remembered (a board has few distinct sizes). */
+const RING_CACHE = new Map<string, Point[][]>();
+const RING_CACHE_MAX = 256;
+const localRings = (kind: ShapeKind, w: number, h: number): Point[][] => {
+  const key = `${kind}:${w}:${h}`;
+  const known = RING_CACHE.get(key);
+  if (known !== undefined) return known;
+  const rings = flattenCommands(shapePath(kind, { x: 0, y: 0, w, h }));
+  if (RING_CACHE.size >= RING_CACHE_MAX) RING_CACHE.clear();
+  RING_CACHE.set(key, rings);
+  return rings;
+};
+
+/** The kinds whose outline is the box, an ellipse, a diamond or a rounded rectangle: route.ts has exact formulas for those. */
+const SIMPLE_OUTLINES: ReadonlySet<string> = new Set(['rect', 'rounded', 'ellipse', 'diamond']);
+/** True for a shape kind this build draws with an outline other than the four simple ones (anything else draws as a rectangle). */
+export const hasCustomOutline = (kind: unknown): kind is ShapeKind => typeof kind === 'string' && isShapeKind(kind) && !SIMPLE_OUTLINES.has(kind);
+
 const finiteBox = (b: Box): boolean => [b.x, b.y, b.w, b.h].every(Number.isFinite) && b.w >= 0 && b.h >= 0;
+
+/**
+ * Where a connector meets a shape's side: the point at `at` (0..1) along the side's box edge, moved along the side's
+ * normal to the outermost crossing of the shape's outline (so it sits on the outline, not the box). Null when the
+ * kind or box gives nothing to meet (the caller uses the box point).
+ */
+export function shapeSidePoint(kind: string, box: Box, side: ShapeSide, at: number): Point | null {
+  if (!isShapeKind(kind) || !finiteBox(box) || box.w === 0 || box.h === 0) return null;
+  const t = Math.min(1, Math.max(0, Number.isFinite(at) ? at : 0.5));
+  const rings = localRings(kind, box.w, box.h);
+  const vertical = side === 'top' || side === 'bottom';
+  // A side's point beyond what the outline spans (the far end of a cloud's top) is moved in to where it starts.
+  let low = Infinity;
+  let high = -Infinity;
+  for (const ring of rings) for (const q of ring) {
+    const across = vertical ? q.x : q.y;
+    if (across < low) low = across;
+    if (across > high) high = across;
+  }
+  if (!(low <= high)) return null;
+  const line = Math.min(high, Math.max(low, (vertical ? box.w : box.h) * t));
+  let best: number | null = null;
+  for (const ring of rings) {
+    for (let i = 1; i < ring.length; i += 1) {
+      const a = ring[i - 1] as Point;
+      const b = ring[i] as Point;
+      const a0 = vertical ? a.x : a.y;
+      const b0 = vertical ? b.x : b.y;
+      if ((a0 - line) * (b0 - line) > 0 || a0 === b0) continue;
+      const f = (line - a0) / (b0 - a0);
+      const along = vertical ? a.y + (b.y - a.y) * f : a.x + (b.x - a.x) * f;
+      if (best === null || ((side === 'top' || side === 'left') ? along < best : along > best)) best = along;
+    }
+  }
+  if (best === null) return null;
+  return vertical ? { x: box.x + line, y: box.y + best } : { x: box.x + best, y: box.y + line };
+}
+
+/** Where a ray from the shape's centre towards `toward` leaves its outline; null when there is nothing to meet. */
+export function shapeOutlineExit(kind: string, box: Box, toward: Point): Point | null {
+  if (!isShapeKind(kind) || !finiteBox(box) || box.w === 0 || box.h === 0 || !Number.isFinite(toward.x) || !Number.isFinite(toward.y)) return null;
+  const centre = { x: box.w / 2, y: box.h / 2 };
+  const hit = rayHit(localRings(kind, box.w, box.h), centre, { x: toward.x - box.x, y: toward.y - box.y });
+  return hit === null ? null : { x: hit.x + box.x, y: hit.y + box.y };
+}
+
 
 /**
  * Everything the editor and the connectors need to know about a shape in its box: the outline, the text box, and
@@ -834,12 +898,11 @@ export function shapeGeometry(kind: string, box: Box): ShapeGeometry {
   const centre = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
   // The outer edge along each side's middle line: the farthest crossing of any subpath (a can's lid curve and a
   // person's head are inside or beyond the body, and only the outermost crossing is where a line should meet).
-  const rings = flattenCommands(path);
-  const at = (target: Point): Point => rayHit(rings, centre, target) ?? target;
+  const at = (side: ShapeSide, fallback: Point): Point => shapeSidePoint(k, b, side, 0.5) ?? fallback;
   return {
     kind: k,
     path,
     textBox: shapeTextBox(k, b),
-    connections: { top: at({ x: centre.x, y: b.y }), right: at({ x: b.x + b.w, y: centre.y }), bottom: at({ x: centre.x, y: b.y + b.h }), left: at({ x: b.x, y: centre.y }) },
+    connections: { top: at('top', { x: centre.x, y: b.y }), right: at('right', { x: b.x + b.w, y: centre.y }), bottom: at('bottom', { x: centre.x, y: b.y + b.h }), left: at('left', { x: b.x, y: centre.y }) },
   };
 }

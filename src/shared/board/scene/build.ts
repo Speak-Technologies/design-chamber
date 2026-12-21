@@ -14,9 +14,11 @@
 // The look (palette values, sizes, radii, padding) is `scene/look.ts` (ui-ux lane); this file names what it needs
 // as `SceneLook`.
 
-import { BOARD_COORD_MAX, BOARD_ITEM_SIDE_MAX, BOARD_ITEM_SIDE_MIN, BOARD_STROKE_POINTS_MAX, BOARD_TITLE_MAX } from '../../limits.ts';
+import { BOARD_COORD_MAX, BOARD_ITEM_SIDE_MAX, BOARD_ITEM_SIDE_MIN, BOARD_TITLE_MAX } from '../../limits.ts';
 import type { FaceId } from '../fonts/faces.ts';
 import { faceMetrics } from '../fonts/metrics.ts';
+import { brushOf } from '../ink/brushes.ts';
+import { strokeRenderPlan } from '../ink/stroke.ts';
 import { defaultSize } from '../placement.ts';
 import { tablePrims } from './table.ts';
 import { fitText, layoutText, LINE_HEIGHT, type LaidSpan, type LayoutStyle, type TextAlign, type TextLayout } from '../fonts/layout.ts';
@@ -60,7 +62,8 @@ export type { Box, PathCommand, Point } from './shapes.ts';
 /** A colour the look resolved: `#rrggbb` or `#rrggbbaa`. The SVG backend refuses anything else. */
 export type Paint = string;
 
-export type Stroke = { paint: Paint; width: number; dash?: readonly number[] };
+/** `cap` is `round` unless a brush says otherwise (the marker and the highlighter have flat ends). */
+export type Stroke = { paint: Paint; width: number; dash?: readonly number[]; cap?: 'round' | 'butt' };
 
 /** Laid-out text at `x`, `y` (the layout's top left). `title` keeps its letters at low zoom (AD-13). */
 export type SceneText = { kind: 'text'; x: number; y: number; layout: TextLayout; paint: Paint; linkPaint: Paint; title?: boolean };
@@ -68,7 +71,8 @@ export type SceneText = { kind: 'text'; x: number; y: number; layout: TextLayout
 export type ScenePrim =
   | { kind: 'rect'; x: number; y: number; w: number; h: number; radius?: number; fill?: Paint; stroke?: Stroke; shadow?: boolean }
   | { kind: 'ellipse'; x: number; y: number; w: number; h: number; fill?: Paint; stroke?: Stroke }
-  | { kind: 'path'; commands: readonly PathCommand[]; fill?: Paint; stroke?: Stroke; shadow?: boolean }
+  /** `blend: 'multiply'` is a highlighter on a light board; the SVG backend draws it plainly (its paint is see-through already). */
+  | { kind: 'path'; commands: readonly PathCommand[]; fill?: Paint; stroke?: Stroke; shadow?: boolean; blend?: 'multiply' }
   | SceneText
   /** A picture: `rel` is the file's `assets/...` path; the backend is handed the bytes (never a URL from the file). */
   | { kind: 'image'; x: number; y: number; w: number; h: number; rel: string; alt: string; crop: BoardUnitRect | null; radius: number; flipX: boolean; flipY: boolean }
@@ -214,6 +218,15 @@ const union = (a: Box | null, b: Box | null): Box | null => {
   const x = Math.min(a.x, b.x);
   const y = Math.min(a.y, b.y);
   return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+};
+
+/** `paint` with its opacity multiplied by `opacity` (0..1), as `#rrggbbaa`; a paint that is not a hex colour is returned as it is. */
+const withOpacity = (paint: Paint, opacity: number): Paint => {
+  if (opacity >= 1) return paint;
+  const match = /^#([0-9a-fA-F]{6})([0-9a-fA-F]{2})?$/.exec(paint);
+  if (match === null) return paint;
+  const alpha = (match[2] === undefined ? 1 : Number.parseInt(match[2], 16) / 255) * Math.max(0, opacity);
+  return `#${match[1]}${Math.round(Math.min(1, alpha) * 255).toString(16).padStart(2, '0')}`;
 };
 
 const grow = (b: Box, by: number): Box => ({ x: b.x - by, y: b.y - by, w: b.w + by * 2, h: b.h + by * 2 });
@@ -774,18 +787,16 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
       break;
     }
     case 'stroke': {
-      const raw = Array.isArray(item.points) ? (item.points as unknown[]) : [];
-      const commands: PathCommand[] = [];
-      for (let i = 0; i + 1 < raw.length && i < BOARD_STROKE_POINTS_MAX * 3; i += 3) {
-        const px = num(raw[i]);
-        const py = num(raw[i + 1]);
-        if (px === undefined || py === undefined) continue;
-        commands.push([commands.length === 0 ? 'M' : 'L', clampCoord(frame.x + px), clampCoord(frame.y + py)] as PathCommand);
+      // Drawn as the brush says (ink/stroke.ts): its width, opacity and ends, a pressure outline for a pen that reported
+      // pressure, a highlighter's blend. The paint comes from the look, so it follows the light or dark board.
+      const plan = strokeRenderPlan(item, look.theme);
+      if (plan === null) break;
+      const paint = withOpacity(look.paint(plan.color ?? (plan.under ? 'yellow' : undefined), 'stroke'), plan.opacity);
+      const blend = plan.blend === 'multiply' ? ({ blend: 'multiply' } as const) : {};
+      if (plan.commands.length > 0) {
+        prims.push(plan.kind === 'outline' ? { kind: 'path', commands: plan.commands, fill: paint, ...blend } : { kind: 'path', commands: plan.commands, stroke: { paint, width: plan.width, cap: plan.cap }, ...blend });
       }
-      const width = Math.max(0.5, Math.min(200, num(item.width) ?? 4));
-      if (commands.length > 0) prims.push({ kind: 'path', commands, stroke: { paint: look.paint(str(item.color), 'stroke'), width } });
-      box = commandsBounds(commands) ?? frame;
-      box = grow(box, width / 2);
+      box = plan.bounds ?? frame;
       break;
     }
     default: {
@@ -807,6 +818,31 @@ export type BuildOptions = {
   /** Only these items (a spatial-index query); connectors whose ends are in it are kept too. */
   candidates?: ReadonlySet<BoardId>;
 };
+
+/**
+ * Highlighter strokes are drawn under every other brush's strokes (spec "Draw"). They take the stroke items' own slots
+ * in z-order, so a sticky above a highlighter stays above it, and strokes of the same kind keep their order.
+ */
+function highlightersUnder(out: SceneItem[], items: readonly BoardItem[]): SceneItem[] {
+  const under = new Set<BoardId>();
+  for (const item of items) if (item.type === 'stroke' && brushOf(item.brush).under) under.add(item.id);
+  if (under.size === 0) return out;
+  const slots: number[] = [];
+  const low: SceneItem[] = [];
+  const high: SceneItem[] = [];
+  out.forEach((node, i) => {
+    if (node.type !== 'stroke') return;
+    slots.push(i);
+    (under.has(node.id) ? low : high).push(node);
+  });
+  if (low.length === 0 || high.length === 0) return out;
+  const ordered = [...low, ...high];
+  const next = out.slice();
+  slots.forEach((slot, n) => {
+    next[slot] = ordered[n] as SceneItem;
+  });
+  return next;
+}
 
 /** How far past its stored box an item may draw (a grown sticky, a shape's line): used before building to cull. */
 const CULL_MARGIN = 400;
@@ -858,7 +894,7 @@ export function buildScene(board: BoardFile, page: BoardId, region: Box | null, 
     for (const face of node.faces) faces.add(face);
     bounds = union(bounds, node.bounds);
   }
-  return { page, items: out, bounds, faces: [...faces].sort(), unplaced };
+  return { page, items: highlightersUnder(out, items), bounds, faces: [...faces].sort(), unplaced };
 }
 
 // ---- helpers both backends use, so text decorations match ----
