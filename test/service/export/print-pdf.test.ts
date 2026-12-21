@@ -230,6 +230,15 @@ test('a PDF export: a print size is one page per printed page at the paper size,
   assert.equal((pdf.match(/\/Title <FEFF/g) ?? []).length >= 2, true, 'a bookmark for each artboard, not for each page');
 });
 
+test(`a print screen past ${PRINT_EXPORT_PAGES_MAX} pages: the PDF has the first ${PRINT_EXPORT_PAGES_MAX} and the result says how many were left out`, { timeout: 180_000 }, async (t) => {
+  const h = await startJobs(t, { 'screens/flyer.html': 52 * 1056 }, []);
+  await seedPrint(h.tmp);
+  const job = await h.run({ kind: 'pdf', slug: 'flyers', options: { what: { scope: 'all' }, viewports: ['letter'], length: 'full', includeComments: false } });
+  assert.equal(job.state, 'done', JSON.stringify(job));
+  assert.deepEqual(job.result?.notes, ['Flyer runs to 52 pages, so the PDF has the first 40 and leaves out 12.']);
+  assert.equal(pdfPageSizes((await readFile(job.result?.path ?? '')).toString('latin1')).length, PRINT_EXPORT_PAGES_MAX);
+});
+
 test('the export plan counts the printed pages; "visible" is one page each', { timeout: 60_000 }, async (t) => {
   const h = await startJobs(t, {}, []);
   await seedPrint(h.tmp);

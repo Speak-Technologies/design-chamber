@@ -205,6 +205,22 @@ Refusals, each with its own sentence and nothing written:
 - **Set as thumbnail**: the library card shows that board. If the screen or size is gone, or the screen isn't
   written yet, the card falls back to the default thumbnail.
 
+## Sizes (the service side, WP-C4)
+Each size change is one hand edit (op `size`): one version first, one Undo, one line in the agent's ledger. It writes
+`design.json` (the sizes and which screens show them) in one write that is refused if the screen list or the sizes
+changed since the wall drew them ("The design's sizes changed while you were working. Nothing was changed.").
+- **Add size**: a size from the presets (Phone, Tablet, Laptop, Desktop, Social post, Story, Poster A3, Slide, Letter,
+  A4) or a custom one goes on this screen only. An identical size the design already has is reused. A design that
+  never listed its sizes gets Laptop and Phone written out first. Up to 8 sizes; names are 1 to 40 characters.
+- **Change size**: when only this screen (with its flow, row or directions) uses the size it changes in place, so its
+  comments and arranged positions stay; otherwise the screen moves to a new size named like "Laptop 1440×900" and
+  the other screens keep theirs.
+- **Save as a size**: a responsive board's width becomes a fixed size of that screen, at the responsive size's height.
+- **Responsive** widths are 320 to 1,920 px and snap to the design's widths within 12 px. **Print** sizes are Letter
+  or A4, portrait or landscape, and show up to 20 pages on the board with "and N more pages".
+- **Undo** puts the sizes back exactly, and is refused once the agent changed them since.
+- Set as thumbnail is the layout edit above. Renaming and removing a size are not built yet.
+
 ## What the agent is told
 - `design_read` (and `dc read`) lists the walls with their screen counts, how many boards the user placed, the
   boards and elements the user locked, the agent's notes the user edited, and the user's own notes. Note text is

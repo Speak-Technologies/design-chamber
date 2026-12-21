@@ -174,6 +174,7 @@ Severity and wording come from the finding code only (one table, `src/shared/che
 |---|---|
 | Errors | a screen listed in design.json with no file · a missing `index.html` · links to missing files, files outside the folder, or the internet · content wider than the viewport · low text contrast (AA: 4.5:1, 3:1 for large text) · an image without `alt` · a form field without a label · a button or link without a name · a script error · a request to the internet that was blocked · a screen that could not be rendered |
 | Warnings | tokens redefined in a screen that `tokens.css` already defines · `design.json` fields that were ignored · a broken flow mark or row mark, each in its own sentence (see below) · a screen file design.json does not list · a device copy of a screen (`home-phone` next to `home`) · a script import that cannot load · no doctype, `lang`, viewport meta or `<title>` · cut-off or overlapping text · a screen six or more viewports tall · a screen that took too long · a tweak knob `tokens.css` cannot serve (see below) |
+| Print sizes (Phase 4) | a warning for a line of text a page edge runs through, so it prints cut in half · a note when the document runs past the 20 pages pictured |
 | Notes | no charset · hardcoded colours although `tokens.css` defines colours · the page opened an alert · screens not rendered because of the limit · no browser found · the page height |
 
 ## Broken tweak knobs
@@ -919,9 +920,17 @@ design's saved page data is never read into a check. Thumbnails render with the 
 empty storage in the throwaway profile, and the small live preview in the designs list runs no
 scripts at all.
 
+## Sizes (Phase 4)
+- A **print** size (Letter or A4) is drawn with the design's print styles, for that artboard only, and pictured one PNG
+  per page (`flyer@letter.png`, `flyer@letter-2.png`, ...), each exactly one page from its page edge. It is never
+  called "too tall". Text a page edge runs through is a warning; past 20 pages a note says the PDF export has the rest.
+- A **responsive** board the user dragged to another width is checked a second time at that width, right after its
+  own artboard (`home@web-1500.png`), inside the same 24-artboard limit. Its findings name the responsive size.
+
 ## Limits
 24 artboards per run (the rest are counted as not rendered; the note says so, and the text ends with the next
-batch: "24 of 60 artboards drawn. Next: dc check shop --from-screen cart", also under `next` in `--json`), a 90-second run budget, or three failures in a row (each stop has its own note), 4 pictures per artboard, 200 findings
+batch: "24 of 60 artboards drawn. Next: dc check shop --from-screen cart", also under `next` in `--json`), a 90-second run budget, or three failures in a row (each stop has its own note), 4 pictures per artboard (a print
+size: one picture per page, up to 20), 200 findings
 per report (5 per kind per screen), 60 HTML files in the static check. Contrast is skipped where the
 real backdrop cannot be known (an image or gradient behind the text, filters, blend modes,
 opacity). Overlap and cut-off text are heuristics, so they are warnings.

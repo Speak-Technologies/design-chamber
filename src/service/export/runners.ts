@@ -55,7 +55,6 @@ import { buildPptxEntries, slideSize, type PptxDeck, type PptxSlide } from './pp
 import { composeWallHtml, planWallExport, wallPictureSrc, wallScaleNote } from './wall-compose.ts';
 import { arrangedWallOf, placeWall, readLayoutFrom } from '../wall-geometry.ts';
 import { resolveWalls, type WallsResolution } from '../../shared/walls.ts';
-import { morePagesText } from '../../shared/sizes.ts';
 
 const WORK_PREFIX = 'dc-export-';
 const BROWSER_START_MS = 20_000;
@@ -630,7 +629,7 @@ const writePrintPages = async (
     });
   const markers = pinMarkers(entries, probe.anchors, width, height);
   const onPage = (y: number): number => Math.min(made.length - 1, Math.max(0, Math.floor(y / pageHeight)));
-  if (made.length < total) notes.push(`${nameOf(artboard)} runs to ${total.toLocaleString('en-US')} pages; the PDF has the first ${made.length}, ${morePagesText(total - made.length)} left out.`);
+  if (made.length < total) notes.push(`${nameOf(artboard)} runs to ${total.toLocaleString('en-US')} pages, so the PDF has the first ${made.length} and leaves out ${(total - made.length).toLocaleString('en-US')}.`);
   for (const [index, page] of made.entries()) {
     const top = index * pageHeight;
     const pageLinks = links

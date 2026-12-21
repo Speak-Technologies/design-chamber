@@ -68,6 +68,7 @@ import { register as registerDataFakes, type DataFakes } from './fakes/data.ts';
 import type { FakeLane, FakeRouteHandler } from './fakes/lane.ts';
 import { fakeLayoutView, planFakeLayout, register as registerLayoutFakes, rememberLayout } from './fakes/layout.ts';
 import { planFakeStyle } from './fakes/style.ts';
+import { planFakeSize } from './fakes/sizes.ts';
 import { planFakeWall } from './fakes/walls.ts';
 import { register as registerSystemsCodeChangedFakes } from './fakes/systems-code-changed.ts';
 import { register as registerSystemsReviewFakes } from './fakes/systems-review.ts';
@@ -149,7 +150,7 @@ export type FakeDesign = { design: DesignJson; files: Record<string, string>; ve
 /** One ledger entry before the pipeline's `seq`/`at`/`editId` are added. */
 type HandEditBody = HandEdit extends infer T ? (T extends HandEdit ? Omit<T, keyof HandEditBase> : never) : never;
 
-type FakeSnapshot = { files: Record<string, string>; screens: Screen[]; comments: Comment[] };
+type FakeSnapshot = { files: Record<string, string>; screens: Screen[]; comments: Comment[]; viewports: DesignJson['viewports'] };
 
 type FakeUndoRecord = {
   id: string;
@@ -177,6 +178,7 @@ const snapshotOf = (entry: FakeDesign): FakeSnapshot => ({
   files: { ...entry.files },
   screens: entry.design.screens.map((screen) => ({ ...screen, ...(screen.direction ? { direction: { ...screen.direction } } : {}) })),
   comments: entry.design.comments.map((comment) => ({ ...comment })),
+  viewports: entry.design.viewports.map((viewport) => ({ ...viewport })),
 });
 
 /** The tree identity the fake coalesces on: files plus the screen list. */
@@ -493,6 +495,8 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
     files: Record<string, string | null>;
     screens?: Screen[];
     comments?: Comment[];
+    /** Op `size` (WP-C4): the design's sizes after the change. */
+    viewports?: DesignJson['viewports'];
     touched: string[];
     stamps: EditStamps;
   };
@@ -739,6 +743,20 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
           ),
           reason: 'user-edit',
         };
+      // WP-C4: sizes, with the service's shared rules and sentences (src/guest/fakes/sizes.ts).
+      case 'size':
+        return {
+          ...planFakeSize(
+            entry,
+            body,
+            (code, message) => {
+              throw new FakeHttpError(code, message);
+            },
+            screensStampOf(entry),
+            (screens) => fakeHash(JSON.stringify(screens)),
+          ),
+          reason: 'user-edit',
+        };
       // WP-C5a: hand styling on an element's own style, with the service's shared rules.
       case 'style':
         return {
@@ -775,6 +793,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       entry.design.screens = plan.screens;
       touch(entry);
     }
+    if (plan.viewports) entry.design.viewports = plan.viewports;
     if (plan.comments) entry.design.comments = plan.comments;
     const editId = newEditId();
     entry.edits.undo.push({ id: editId, label: plan.label, before, after: snapshotOf(entry), touched: plan.touched, screensTouched: plan.screens !== undefined });
@@ -804,9 +823,11 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       if ((entry.files[rel] ?? null) !== (record.after.files[rel] ?? null)) throw new FakeHttpError('stale', UNDO_STALE);
     }
     if (record.screensTouched && JSON.stringify(entry.design.screens) !== JSON.stringify(record.after.screens)) throw new FakeHttpError('stale', UNDO_STALE);
+    if (record.screensTouched && JSON.stringify(entry.design.viewports) !== JSON.stringify(record.after.viewports)) throw new FakeHttpError('stale', UNDO_STALE);
     entry.files = { ...record.before.files };
     entry.design.screens = record.before.screens.map((s) => ({ ...s }));
     entry.design.comments = record.before.comments.map((c) => ({ ...c }));
+    if (record.screensTouched) entry.design.viewports = record.before.viewports.map((viewport) => ({ ...viewport }));
     entry.edits.undo = entry.edits.undo.filter((r) => r.id !== id);
     const at = entry.edits.ledger.findIndex((e) => e.editId === id);
     if (at >= 0) entry.edits.ledger.splice(at, 1);
@@ -888,7 +909,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       case 'note':
         return `- Changed a ${e.noteKind} on ${e.wall}`;
       case 'size':
-        return `- Resized ${e.screen} to ${e.label}`;
+        return e.action === 'add' ? `- Added the size ${e.label} to ${e.screen}` : e.action === 'save-width' ? `- Saved ${e.screen} at ${e.label} wide as a size` : `- Resized ${e.screen} to ${e.label}`;
       case 'style':
         return `- Changed the ${e.property} of ${e.element} on ${e.screen ?? 'the page'}`;
       case 'element':

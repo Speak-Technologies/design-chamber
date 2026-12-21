@@ -3,7 +3,7 @@
 // design.json (`kind`, `paper`, `orientation`); a responsive board's dragged width is layout.json
 // `boards['a:<screen>@<viewport>'].w`, never a viewport. Nothing here reads a file.
 
-import { RESPONSIVE_SNAP_PX, RESPONSIVE_WIDTH_MAX, RESPONSIVE_WIDTH_MIN, PRINT_WALL_PAGES_MAX, VIEWPORT_HEIGHT_MAX, VIEWPORT_HEIGHT_MIN, VIEWPORT_ID_PATTERN, VIEWPORT_LABEL_MAX, VIEWPORT_WIDTH_MAX, VIEWPORT_WIDTH_MIN } from './limits.ts';
+import { RESPONSIVE_SNAP_PX, RESPONSIVE_WIDTH_MAX, RESPONSIVE_WIDTH_MIN, PRINT_WALL_PAGES_MAX, VIEWPORT_HEIGHT_MAX, VIEWPORT_HEIGHT_MIN, VIEWPORT_ID_PATTERN, VIEWPORT_LABEL_MAX, VIEWPORT_WIDTH_MAX, VIEWPORT_WIDTH_MIN, VIEWPORTS_MAX } from './limits.ts';
 import { FLOW_NAME_FORBIDDEN, VIEWPORT_LAPTOP, VIEWPORT_PHONE } from './design-json.ts';
 import type { LayoutJson } from './layout-json.ts';
 import type { PaperOrientation, PaperSize, Viewport, ViewportKind } from './types.ts';
@@ -186,3 +186,20 @@ export const viewportJson = (viewport: Viewport): { id: string; label: string; w
   ...(viewport.kind === 'print' && viewport.paper !== undefined ? { paper: viewport.paper } : {}),
   ...(viewport.kind === 'print' && viewport.orientation !== undefined ? { orientation: viewport.orientation } : {}),
 });
+
+// ---- the sentences of op `size` (src/service/edits/ops-sizes.ts), shared with the harness fake ----
+
+/** The pipeline's `STALE_MESSAGES.size`. */
+export const SIZE_STALE_MESSAGE = "The design's sizes changed while you were working. Nothing was changed.";
+export const BAD_SIZE_REQUEST_MESSAGE = "Design Chamber couldn't read that change to the sizes. Nothing was saved.";
+export const SIZE_LABEL_MESSAGE = `A size name is 1 to ${VIEWPORT_LABEL_MAX} characters on one line.`;
+export const SIZE_BOUNDS_MESSAGE = `A size is ${VIEWPORT_WIDTH_MIN} to ${VIEWPORT_WIDTH_MAX.toLocaleString('en-US')} px wide and ${VIEWPORT_HEIGHT_MIN} to ${VIEWPORT_HEIGHT_MAX.toLocaleString('en-US')} px tall, in whole pixels.`;
+export const RESPONSIVE_BOUNDS_MESSAGE = 'A responsive width is 320 to 1,920 px, in whole pixels.';
+export const PAPER_MESSAGE = 'A print size is Letter or A4, portrait or landscape, at its own width and height.';
+export const SIZES_CAP_MESSAGE = `A design holds up to ${VIEWPORTS_MAX} sizes, so no more can be added.`;
+export const SIZES_UNREADABLE_MESSAGE = "The design's list of sizes can't be read, so sizes can't be changed here. Ask the agent to fix design.json.";
+export const SIZE_ALREADY_MESSAGE = 'This screen already has that size.';
+export const SIZE_SAME_MESSAGE = 'The screen is already that size, so nothing was changed.';
+export const NO_RESPONSIVE_MESSAGE = 'Only a responsive board can save its width as a size.';
+export const NO_SIZE_ID_MESSAGE = "There's no free name for another size. Ask the agent to tidy the sizes in design.json.";
+export const SIZES_NOT_CANVAS_MESSAGE = 'Only a canvas has sizes to change here.';
