@@ -30,6 +30,7 @@ import type { Rect } from '../../shared/types.ts';
 import { elementText, openingTag, resolveAnchor } from './anchor.ts';
 import { editProbeOf, elementTargetOf } from './edit-probe.ts';
 import { createStylePreview, inspectReportOf, type InspectEnv, type SheetRule } from './inspect.ts';
+import { paintEnvOf } from './inspect-dom.ts';
 import { readInit } from './init.ts';
 import { classifyGoto, classifyLink, type LinkAction } from './links.ts';
 import { createDigitWatch, createThrottle, dragHasFiles, keyDecision, presentTouchMove, scrollsSideways, swipeOf, type PresentTouch, type TouchPoint } from './present.ts';
@@ -220,6 +221,7 @@ const start = (init: BridgeInit): void => {
     },
     parent: (element) => element.parentElement,
     rect: docRect,
+    ...paintEnvOf(document),
   };
 
   // ---- Page → frame ----

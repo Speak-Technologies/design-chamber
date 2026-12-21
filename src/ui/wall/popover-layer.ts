@@ -38,6 +38,8 @@ export type PopoverLayer = {
   setCompanion: (toolbar: HTMLElement | null) => void;
   /** The open card, if any. */
   current: () => Popover | null;
+  /** The element of the open composer for this selection moved: its ring, pin and card go to the new box. */
+  moveAnchor: (key: string, rect: Rect) => void;
   /** Seam S4: forget the selected element (the ask bar's chip was removed): closes an open composer, unless it holds text the user typed. */
   clearSelection: () => void;
   /** The comments changed: an open thread card follows its comment's status. */
@@ -232,16 +234,19 @@ export const createPopoverLayer = (ctx: WallContext, camera: CameraController, d
         settle(card, draftKey);
       },
     });
+    // The element's box: it moves when the part does (a swap the Properties panel made), see `moveAnchor`.
+    let box = element.rect;
     open(board, card, null, draftKey, () => {
       // The outline and the "+" pin follow the design's scroll with the card; the wall's own moves carry them already.
-      rectToBox(board, board.selected, element.rect);
-      const pinAt = pinFramePoint(element.rect, point, board.scroll);
+      rectToBox(board, board.selected, box);
+      const pinAt = pinFramePoint(box, point, board.scroll);
       temp.style.left = `${pinAt.x}px`;
       temp.style.top = `${pinAt.y}px`;
       const view = camera.get();
-      const at = frameToScreen(view, board.art.rect, { x: element.rect.x - board.scroll.x, y: element.rect.y - board.scroll.y });
-      return { x: at.x, y: at.y, w: element.rect.w * view.scale, h: element.rect.h * view.scale };
+      const at = frameToScreen(view, board.art.rect, { x: box.x - board.scroll.x, y: box.y - board.scroll.y });
+      return { x: at.x, y: at.y, w: box.w * view.scale, h: box.h * view.scale };
     });
+    if (popover !== null) popover = { ...popover, composer: { key: selection.key, move: (rect) => (box = rect) } };
     deps.emitSelection({ type: 'selected', selection });
     card.focus();
     return selection;
@@ -259,5 +264,11 @@ export const createPopoverLayer = (ctx: WallContext, camera: CameraController, d
     if (comment) popover.card.setStatus?.(comment.status);
   };
 
-  return { openThread, openComposer, selectionFor, close, closeForMove, follow, setCompanion, current: () => popover, clearSelection, refresh };
+  const moveAnchor = (key: string, rect: Rect): void => {
+    if (popover?.composer?.key !== key) return;
+    popover.composer.move(rect);
+    follow();
+  };
+
+  return { openThread, openComposer, selectionFor, close, closeForMove, follow, setCompanion, current: () => popover, clearSelection, refresh, moveAnchor };
 };

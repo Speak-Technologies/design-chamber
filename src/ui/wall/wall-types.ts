@@ -171,4 +171,11 @@ export type BoardLookup = {
 };
 
 /** The one open card (a composer or a comment thread) and the artboard it floats over. */
-export type Popover = { card: CardHandle; board: Board; commentId: string | null; draftKey: string };
+export type Popover = {
+  card: CardHandle;
+  board: Board;
+  commentId: string | null;
+  draftKey: string;
+  /** A composer: the selection it is for, and how to move the box it is drawn against. */
+  composer?: { key: string; move: (rect: Rect) => void };
+};

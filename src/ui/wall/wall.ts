@@ -130,6 +130,8 @@ export type WallHandle = {
   closeEmptyCard: () => void;
   /** Close the open card whatever it holds. */
   closeCard: () => void;
+  /** The part of an open comment composer moved (a swap, a relocate): its ring and card follow the pick's new box. */
+  moveCardAnchor: (pick: WallPick) => void;
   /** The inline editor opened or closed: while it is open the wall ignores presses and hover. */
   setEditing: (editing: boolean) => void;
   /**
@@ -462,6 +464,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     },
     closeEmptyCard: () => popovers.clearSelection(),
     closeCard: () => popovers.close(),
+    moveCardAnchor: (pick) => popovers.moveAnchor(pick.selection.key, pick.element.rect),
     setEditing: (editing) => {
       ctx.editing = editing;
       if (editing) hit.clearHover();

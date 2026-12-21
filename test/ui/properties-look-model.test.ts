@@ -14,6 +14,7 @@ import {
   CONTRAST_TEXT_UNREADABLE,
   readableColour,
   turnedOrScaled,
+  typedEffects,
   withoutErrors,
   CONTRAST_UNKNOWN_TEXT,
   CONTRAST_UNREADABLE_TEXT,
@@ -125,6 +126,11 @@ describe('contrast over the fills behind the part (the frame’s backdrop list)'
     assert.deepEqual(line('rgba(0, 0, 0, 0)', [...clear, '#ffffff']), { text: CONTRAST_PAGE_TEXT, tone: 'unknown' });
     assert.equal(line('rgba(0, 0, 0, 0)', [...clear.slice(1), '#ffffff'])?.tone, 'good');
   });
+  test('a fill that can’t be read, or text with nothing of its colour left: no number', () => {
+    const black = { r: 0, g: 0, b: 0, a: 1 };
+    assert.deepEqual(contrastLineOf({ colour: black, ownFill: null, backdrop: ['rgb(255, 255, 255)'], fillImage: false, fontPx: 16, weight: 400 }), { text: CONTRAST_UNREADABLE_TEXT, tone: 'unknown' });
+    assert.deepEqual(contrastLineOf({ colour: { r: 0, g: 0, b: 0, a: 0 }, ownFill: 'rgb(255, 255, 255)', backdrop: null, fillImage: false, fontPx: 16, weight: 400 }), { text: CONTRAST_IMAGE_TEXT, tone: 'unknown' });
+  });
   test('a picture, gradient or blend the frame saw behind the text: no number, whatever the colours say', () => {
     // White text in a section with a dark gradient on a white body: the colours alone would say 1 to 1.
     const white = { r: 255, g: 255, b: 255, a: 1 };
@@ -161,6 +167,38 @@ describe('a colour the contrast can read', () => {
     assert.equal(readableColour('currentColor', { unchanged: true, computed: 'rgb(9, 9, 9)', current: '#1d2423', tokens: TOK }, parse), 'rgb(9, 9, 9)');
     assert.equal(readableColour('currentcolor', { unchanged: false, computed: null, current: null, tokens: TOK }, parse), null);
   });
+  test('a value the file already has is what the browser computed first, never the token list’s value', () => {
+    // var(--text) unchanged, overridden in a dark scheme or a scoped rule: the frame's colour is the one painted.
+    assert.equal(readableColour('var(--text)', { unchanged: true, computed: 'rgb(240, 240, 240)', current: null, tokens: TOK }, parse), 'rgb(240, 240, 240)');
+    assert.equal(readableColour('#ff0000', { unchanged: true, computed: 'rgb(254, 0, 0)', current: null, tokens: TOK }, parse), 'rgb(254, 0, 0)');
+    // Nothing the frame computed that reads: nothing, not the token's value.
+    assert.equal(readableColour('var(--text)', { unchanged: true, computed: null, current: null, tokens: TOK }, parse), null);
+  });
+  test('currentcolor only as the whole value; a mix of it, a relative colour from it, light-dark() or a system colour typed: not plain', () => {
+    const typed = (value: string) => readableColour(value, { unchanged: false, computed: 'rgb(0, 0, 0)', current: '#1d2423', tokens: TOK }, (text) => (/^#|^rgb/.test(text) ? rgbaOf(text) : { r: 0, g: 0, b: 0, a: 1 }));
+    assert.equal(typed('  currentColor '), '#1d2423');
+    assert.equal(typed('color-mix(in srgb, currentcolor 50%, white)'), null);
+    assert.equal(typed('rgb(from currentcolor r g b / 50%)'), null);
+    assert.equal(typed('oklch(from currentColor l c h)'), null);
+    assert.equal(typed('light-dark(#ffffff, #000000)'), null);
+    assert.equal(typed('CanvasText'), null);
+    assert.equal(typed('canvas'), null);
+    assert.equal(typed('AccentColor'), null);
+    assert.equal(typed('var(--text, #000)'), null, 'a fallback inside var() is not the token alone');
+  });
+});
+
+describe('effects typed on the part', () => {
+  test('opacity below 1, a filter or an inset shadow: the contrast can’t be measured', () => {
+    const plain = { opacity: '1', filter: 'none', shadow: 'none' };
+    assert.equal(typedEffects(plain), false);
+    assert.equal(typedEffects({ ...plain, opacity: '' }), false);
+    assert.equal(typedEffects({ ...plain, shadow: '0 4px 12px rgba(0, 0, 0, 0.2)' }), false);
+    assert.equal(typedEffects({ ...plain, opacity: '0.5' }), true);
+    assert.equal(typedEffects({ ...plain, opacity: '40%' }), true);
+    assert.equal(typedEffects({ ...plain, filter: 'blur(2px)' }), true);
+    assert.equal(typedEffects({ ...plain, shadow: 'inset 0 0 0 999px rgba(0, 0, 0, 0.5)' }), true);
+  });
 });
 
 describe('moving to another part with a value that can’t be used', () => {
@@ -181,24 +219,30 @@ describe('moving to another part with a value that can’t be used', () => {
   });
 });
 
-describe('a part turned or scaled', () => {
-  const plain = { rotate: 'none', scale: 'none', rect: { w: 200, h: 100 }, width: 200, height: 100, extraW: 0, extraH: 0 };
-  test('as the file has it: no rotation, no scale, its box its size', () => {
+describe('a part turned, flipped or scaled', () => {
+  const plain = { rotate: 'none', scale: 'none', transformed: false, rect: { w: 200, h: 100 }, layoutSize: { w: 200, h: 100 } };
+  test('as the file has it: no rotation, no scale, its box its untransformed size', () => {
     assert.equal(turnedOrScaled(plain), false);
-    assert.equal(turnedOrScaled({ ...plain, rotate: '0deg' }), false);
-    // A flip keeps the box.
-    assert.equal(turnedOrScaled({ ...plain, scale: '-1 1' }), false);
-    // A box with padding and border around a content-box width.
-    assert.equal(turnedOrScaled({ ...plain, rect: { w: 232, h: 132 }, extraW: 32, extraH: 32 }), false);
+    assert.equal(turnedOrScaled({ ...plain, rotate: '0deg', scale: '1' }), false);
+    // A left border only, a bottom border and padding: the frame's size has them, so the box matches it.
+    assert.equal(turnedOrScaled({ ...plain, rect: { w: 104, h: 19 }, layoutSize: { w: 104, h: 19 } }), false);
+    assert.equal(turnedOrScaled({ ...plain, rect: { w: 114.4, h: 31 }, layoutSize: { w: 114, h: 31 } }), false, 'within a px and a half');
   });
-  test('rotated, scaled, or a box the size does not explain (a transform here or on a parent)', () => {
+  test('turned any way but 0, flipped or scaled (typed, or the frame says so here or around it): no handles', () => {
     assert.equal(turnedOrScaled({ ...plain, rotate: '90deg' }), true);
+    assert.equal(turnedOrScaled({ ...plain, rotate: '180deg' }), true, 'half round: the box looks the same, the edges are the other way');
+    assert.equal(turnedOrScaled({ ...plain, scale: '-1 1' }), true, 'a flip');
     assert.equal(turnedOrScaled({ ...plain, scale: '1.5' }), true);
-    assert.equal(turnedOrScaled({ ...plain, rect: { w: 100, h: 200 } }), true);
+    assert.equal(turnedOrScaled({ ...plain, transformed: true }), true);
   });
-  test('a size it can’t read leaves it to rotate and scale', () => {
+  test('a box the size does not explain, wider or taller (a zoom, a transform the frame could not name)', () => {
+    assert.equal(turnedOrScaled({ ...plain, rect: { w: 100, h: 200 } }), true);
+    assert.equal(turnedOrScaled({ ...plain, rect: { w: 260, h: 100 } }), true, 'the width alone');
+    assert.equal(turnedOrScaled({ ...plain, rect: { w: 200, h: 150 } }), true, 'the height alone');
+  });
+  test('an older frame without the size or the flag leaves it to rotate and scale', () => {
+    assert.equal(turnedOrScaled({ ...plain, layoutSize: null, rect: { w: 999, h: 1 }, transformed: undefined }), false);
     assert.equal(turnedOrScaled({ ...plain, rect: null }), false);
-    assert.equal(turnedOrScaled({ ...plain, width: null }), false);
   });
 });
 

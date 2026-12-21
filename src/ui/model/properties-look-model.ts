@@ -15,7 +15,7 @@ import { rgbaOf, setPending, type FieldSpec, type Pending } from './properties-m
 export type ContrastLine = { text: string; tone: 'good' | 'poor' | 'unknown' };
 
 export const CONTRAST_UNKNOWN_TEXT = 'Contrast can’t be measured here: the fill behind this text comes from another part.';
-export const CONTRAST_IMAGE_TEXT = 'Contrast can’t be measured here: a picture, gradient or blend is behind this text.';
+export const CONTRAST_IMAGE_TEXT = 'Contrast can’t be measured here: a picture, an effect or another layer changes how this text looks.';
 export const CONTRAST_TEXT_UNREADABLE = 'Contrast can’t be measured here: the text colour isn’t a plain colour.';
 export const CONTRAST_PAGE_TEXT = 'This text sits on the page background, and the browser picks that colour, so its contrast can’t be measured here.';
 export const CONTRAST_UNREADABLE_TEXT = 'Contrast can’t be measured here: a fill behind this text isn’t a plain colour.';
@@ -36,7 +36,8 @@ const ratioWords = (ratio: number): string => {
 export const contrastLineOf = (
   input: {
     colour: Rgba | null;
-    ownFill: string;
+    /** The part's own fill; null when it is set but can't be read as a plain colour. */
+    ownFill: string | null;
     backdrop: readonly string[] | null;
     /** The frame saw a picture, gradient, blend or clipped text behind the text (`InspectReport.backdropImage`). */
     backdropImage?: boolean;
@@ -48,6 +49,9 @@ export const contrastLineOf = (
 ): ContrastLine => {
   if (input.fillImage || input.backdropImage === true) return { text: CONTRAST_IMAGE_TEXT, tone: 'unknown' };
   if (input.colour === null) return { text: CONTRAST_TEXT_UNREADABLE, tone: 'unknown' };
+  // Text with nothing of its colour left is drawn by something else (a fill colour, a clip) or not at all.
+  if (input.colour.a <= 0) return { text: CONTRAST_IMAGE_TEXT, tone: 'unknown' };
+  if (input.ownFill === null) return { text: CONTRAST_UNREADABLE_TEXT, tone: 'unknown' };
   const own = input.ownFill.trim() === '' ? 'transparent' : input.ownFill;
   const texts = [own, ...(input.backdrop ?? []).slice(1)].slice(0, INSPECT_BACKDROP_MAX);
   const chain: Rgba[] = [];
@@ -66,24 +70,32 @@ export const contrastLineOf = (
 
 const VAR_REF = /^var\(\s*(--[A-Za-z0-9_-]{1,64})\s*\)$/;
 
+/** CSS system colours: the browser picks them for the frame's own scheme, so the page can't read them. */
+const SYSTEM_COLOUR = /^(?:accentcolor|accentcolortext|activetext|buttonborder|buttonface|buttontext|canvas|canvastext|field|fieldtext|graytext|highlight|highlighttext|linktext|mark|marktext|selecteditem|selecteditemtext|visitedtext|activeborder|activecaption|appworkspace|background|buttonhighlight|buttonshadow|captiontext|inactiveborder|inactivecaption|inactivecaptiontext|infobackground|infotext|menu|menutext|scrollbar|threeddarkshadow|threedface|threedhighlight|threedlightshadow|threedshadow|window|windowframe|windowtext)$/i;
+
 /**
- * A colour value as the contrast can read it, or null. A plain colour is itself; `var(--name)` is that colour token's
- * value (a token just picked); `currentcolor` is the text colour (`current`), never the canvas's black; any other value
- * the file already has (`unchanged`) is what the browser computed for it.
+ * A colour value as the contrast can read it, or null. A value the file already has (`unchanged`) is what the browser
+ * computed for it, first and only: a token overridden in a dark scheme or a scoped rule is painted as computed. A typed
+ * value: `currentcolor` (the whole value) is the text colour (`current`), never the canvas's black; `var(--name)` alone
+ * is that colour token's value; a plain colour is itself. Anything the page would resolve differently from the frame
+ * is not plain: a mix or relative colour from `currentcolor`, `light-dark()`, a system colour, `var()` with a fallback.
  */
 export const readableColour = (
   value: string,
   context: { unchanged: boolean; computed: string | null; current: string | null; tokens: readonly PanelToken[] },
   parse: (text: string) => Rgba | null = rgbaOf,
 ): string | null => {
+  const readable = (text: string | null): string | null => (text !== null && parse(text) !== null ? text : null);
+  if (context.unchanged) return readable(context.computed);
   const text = value.trim();
-  const computed = context.unchanged && context.computed !== null && parse(context.computed) !== null ? context.computed : null;
-  if (/currentcolor/i.test(text)) return computed ?? (context.current !== null && parse(context.current) !== null ? context.current : null);
-  if (text !== '' && parse(text) !== null) return text;
+  if (/^currentcolor$/i.test(text)) return readable(context.current);
   const name = VAR_REF.exec(text)?.[1];
-  const token = name === undefined ? undefined : context.tokens.find((one) => one.name === name);
-  if (token !== undefined && parse(token.value) !== null) return token.value;
-  return computed;
+  if (name !== undefined) {
+    const token = context.tokens.find((one) => one.name === name);
+    return token === undefined ? null : readable(token.value);
+  }
+  if (text === '' || /currentcolor|light-dark\(|var\(|env\(|attr\(/i.test(text) || SYSTEM_COLOUR.test(text)) return null;
+  return readable(text);
 };
 
 // ---------------------------------------------------------------- moving to another part
@@ -111,22 +123,40 @@ export const withoutErrors = (
 
 // ---------------------------------------------------------------- the part's box
 
-const NO_TURN = /^(?:none|0(?:deg|rad|turn|grad)?)$/i;
+const NO_TURN = /^(?:none|0(?:\.0+)?(?:deg|rad|turn|grad)?)$/i;
 
 /**
- * The part is turned or scaled (by its own rotate or scale, or a transform here or on a parent): its box on screen is
- * not its width and height, so handles drawn on that box would drag the wrong way. A flip (scale -1) keeps the box. The
- * report carries no `transform`, so its box is held against the size, with or without padding and border.
+ * The part is turned, flipped or scaled (as typed, or as the frame says of it or of a part around it): handles drawn on
+ * its box would drag the wrong way, so they are off. Any rotation but 0 counts (half round too: the box looks the same
+ * but its edges are the other way), and so does a flip. Its box on screen is also held against its size before any
+ * transform (`layoutSize`, border and padding included), wider or taller, for what the frame could not name (a zoom).
+ * An older frame that sends neither leaves it to the typed rotate and scale.
  */
-export const turnedOrScaled = (input: { rotate: string; scale: string; rect: { w: number; h: number } | null; width: number | null; height: number | null; extraW: number; extraH: number }): boolean => {
+export const turnedOrScaled = (input: {
+  rotate: string;
+  scale: string;
+  transformed: boolean | undefined;
+  rect: { w: number; h: number } | null;
+  layoutSize: { w: number; h: number } | null;
+}): boolean => {
   const rotate = input.rotate.trim();
   if (rotate !== '' && !NO_TURN.test(rotate)) return true;
   const scale = input.scale.trim();
-  if (scale !== '' && scale !== 'none' && !scale.split(/\s+/).every((part) => Math.abs(Number(part)) === 1)) return true;
-  if (input.rect === null || input.width === null || input.height === null) return false;
+  if (scale !== '' && scale !== 'none' && !scale.split(/\s+/).every((part) => Number(part) === 1)) return true;
+  if (input.transformed === true) return true;
+  if (input.rect === null || input.layoutSize === null) return false;
   const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1.5;
-  const fits = (box: number, size: number, extra: number): boolean => near(box, size) || near(box, size + extra);
-  return !(fits(input.rect.w, input.width, input.extraW) && fits(input.rect.h, input.height, input.extraH));
+  return !(near(input.rect.w, input.layoutSize.w) && near(input.rect.h, input.layoutSize.h));
+};
+
+/** Effects typed on the part that change how its text reaches the screen: opacity below 1, a filter, an inset shadow. */
+export const typedEffects = (input: { opacity: string; filter: string; shadow: string }): boolean => {
+  const opacity = input.opacity.trim();
+  const value = opacity.endsWith('%') ? Number(opacity.slice(0, -1)) / 100 : Number(opacity);
+  if (opacity !== '' && !(value >= 1)) return true;
+  const filter = input.filter.trim().toLowerCase();
+  if (filter !== '' && filter !== 'none') return true;
+  return /\binset\b/i.test(input.shadow);
 };
 
 

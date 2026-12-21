@@ -405,6 +405,17 @@ export const run = async (helpers) => {
     await p.click(`${TOOLBAR} [data-action=properties]`);
     await ready();
     const boxBefore = await p.rect('.dc-resize');
+    // A comment begun on it stays open through the swap (a card holding text is kept through moves): its ring goes too.
+    if (!rail) {
+      // A click on the part with the panel open opens its comment card on the page.
+      const partBox = await p.rect('.dc-resize');
+      // Clear of the handles on its right and bottom edges.
+      await p.clickAt(partBox.x + partBox.w * 0.25, partBox.y + partBox.h * 0.3);
+      await p.settle(300);
+    }
+    const drafted = !rail && (await visible('.dc-composer textarea'));
+    check(rail || drafted, `${tag}: a comment can be begun on the part with the panel open`);
+    if (drafted) await p.type('.dc-composer textarea', 'Make this bolder');
     await serve(home.replace(`<nav>${brand}${navList}`, `<nav>${navList}${brand}`));
     const beforeSwap = await hits();
     await p.key('ArrowRight', { alt: true, focus: '.dc-wall' });
@@ -416,12 +427,40 @@ export const run = async (helpers) => {
     await reloadHome();
     await ready();
     await checkSoon(async () => straight((await text('.dc-props-title')) ?? '').startsWith('b "Ember'), `${tag}: the panel stays on the brand name (${await text('.dc-props-title')})`);
+    // The ring is looked at the moment the handles have moved: it is never left around another part meanwhile.
+    const ringOf = () =>
+      p.guest(`const n = doc.querySelector('.dc-board[data-board="home@laptop"] .dc-selected'); if (!n || n.hidden || n.closest('[hidden]')) return null; const r = n.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };`);
+    const centreOf = async (selector) => {
+      const r = await p.rect(selector);
+      return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+    };
+    const ringOnHandles = async () => {
+      const ring = await ringOf();
+      const handles = await centreOf('.dc-resize');
+      return { ok: ring !== null && Math.abs(ring.x - handles.x) < 4 && Math.abs(ring.y - handles.y) < 4, ring, handles };
+    };
     await checkSoon(async () => (await visible('.dc-resize')) && (await p.rect('.dc-resize')).x > boxBefore.x + 5, `${tag}: its handles moved with it to its new place`);
+    const ringNow = await ringOnHandles();
+    check(ringNow.ok, `${tag}: and the selection ring with them, at once (${JSON.stringify(ringNow)})`);
+    // The wall moves: the open card (and its copy of the box) follows, and the ring stays on the moved part.
+    const wallCentre = await centreOf('.dc-wall');
+    await p.wheel(wallCentre.x, wallCentre.y, 0, 40);
+    await p.settle(400);
+    const ringMoved = await ringOnHandles();
+    check(ringMoved.ok, `${tag}: and stays with them after the wall moves (${JSON.stringify(ringMoved)})`);
+    if (drafted) {
+      check(await visible('.dc-composer textarea'), `${tag}: the comment begun on it is still open`);
+      await p.key('Escape', { focus: '.dc-composer textarea' });
+      await p.settle(200);
+    }
     await p.shot(`${tag}-10-swapped`);
 
     // 15. Alt+arrows on a part placed absolutely: 1 px a press by its own left, previewed, one write after a pause; Esc
     // during a run puts it back with nothing written.
-    const badge = '<p id="badge" class="sans" style="position:absolute;left:560px;top:118px;margin:0;padding:8px 16px;background:#fffaf3;border-radius:999px;font-size:14px">Ships every Tuesday</p>';
+    const badge =
+      '<p id="badge" class="sans" style="position:absolute;left:560px;top:118px;margin:0;padding:8px 16px;background:#fffaf3;border-radius:999px;font-size:14px">Ships every Tuesday</p>' +
+      // White text over a dark block placed behind it as its own element: the colours behind it in the page are light.
+      '<div style="position:absolute;left:540px;top:640px;width:360px;height:64px;background:#111;pointer-events:none"></div><p class="sans" style="position:absolute;left:560px;top:656px;margin:0;color:#fff;font-size:22px">Fresh every week</p>';
     await serve(home.replace('</body>', `${badge}</body>`));
     await reloadHome();
     await closePanel();
@@ -443,6 +482,17 @@ export const run = async (helpers) => {
     check((await hits()) === beforeEsc, `${tag}: Esc during a run writes nothing`);
     check((await value(FIELD('top'))) === '118px', `${tag}: and puts the badge back (${await value(FIELD('top'))})`);
     await p.shot(`${tag}-11-nudged`);
+    // 16. Contrast says it can't measure white text over a dark block that is not around it, never a number.
+    await closePanel();
+    const shaded = await pickWhere(/^Actions for p 'Fresh every week/, [0.83, 0.835, 0.84]);
+    check(shaded !== null, `${tag}: the text over the dark block is clicked (${shaded})`);
+    await p.click(`${TOOLBAR} [data-action=properties]`);
+    await ready();
+    await checkSoon(
+      async () => straight((await text(contrast)) ?? '') === "Contrast can't be measured here: a picture, an effect or another layer changes how this text looks.",
+      `${tag}: no number over a block placed behind the text (${await text(contrast)})`,
+    );
+    await p.shot(`${tag}-12-not-plain`);
     await serve(null);
     await p.clearRoutes();
     await reloadHome();

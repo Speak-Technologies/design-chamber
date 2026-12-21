@@ -25,6 +25,12 @@ const envOf = (rules: SheetRule[], overrides: Partial<InspectEnv<FakeElement>> =
   media: () => null,
   parent: (element) => element.parentElement,
   rect: () => ({ x: 10, y: 20, w: 300, h: 40 }),
+  pseudo: () => '',
+  stacksAt: () => null,
+  viewBox: () => ({ x: 10, y: 20, w: 300, h: 40 }),
+  viewport: () => ({ w: 1280, h: 800 }),
+  isPicture: () => false,
+  layoutSize: () => null,
   ...overrides,
 });
 
@@ -190,6 +196,156 @@ describe('inspectReportOf: the colours behind the element and its box (WP-C5a)',
   });
 });
 
+
+describe('notPlainOf: what the colours alone can\u2019t say (WP-C5a audit)', () => {
+  /**
+   * html > body > main#main (opaque blue) > section#sec > div#wrap > p#part > span#kid, beside div#under, img#pic and
+   * div#over in main. `styles` and `pseudo` are keyed by id (or tag); the stack at every point is `stack` (top first).
+   */
+  type Styles = Record<string, Record<string, string>>;
+  const DEFAULTS: Record<string, string> = {
+    'background-color': 'rgba(0, 0, 0, 0)',
+    'background-image': 'none',
+    'border-image-source': 'none',
+    'box-shadow': 'none',
+    opacity: '1',
+    filter: 'none',
+    'backdrop-filter': 'none',
+    'mask-image': 'none',
+    '-webkit-mask-image': 'none',
+    'mix-blend-mode': 'normal',
+    'background-clip': 'border-box',
+    '-webkit-background-clip': 'border-box',
+    color: 'rgb(0, 0, 0)',
+    '-webkit-text-fill-color': 'rgb(0, 0, 0)',
+    '-webkit-text-stroke-width': '0px',
+    'text-shadow': 'none',
+    transform: 'none',
+    rotate: 'none',
+    scale: 'none',
+    zoom: '1',
+    'offset-path': 'none',
+  };
+  const keyOf = (element: FakeElement): string => element.getAttribute('id') ?? element.tagName.toLowerCase();
+  const CHAIN = ['part', 'wrap', 'sec', 'main', 'body', 'html'];
+  const world = (opts: {
+    styles?: Styles;
+    pseudo?: Record<string, Styles>;
+    stack?: string[] | null;
+    view?: { x: number; y: number; w: number; h: number };
+    pictures?: string[];
+    layout?: { w: number; h: number } | null;
+  } = {}) => {
+    const part = h('p', { id: 'part' }, 'On top', h('span', { id: 'kid' }, 'inside'));
+    fakeDocument(
+      h('body', {}, h('main', { id: 'main' }, h('section', { id: 'sec' }, h('div', { id: 'wrap' }, part)), h('div', { id: 'under' }), h('img', { id: 'pic' }), h('div', { id: 'over', 'data-dc-overlay': '' }))),
+    );
+    const all = new Map<string, FakeElement>();
+    const walk = (element: FakeElement): void => {
+      all.set(keyOf(element), element);
+      for (const child of Array.from(element.children)) walk(child);
+    };
+    let top: FakeElement = part;
+    while (top.parentElement !== null) top = top.parentElement;
+    walk(top);
+    const styleOf = (element: FakeElement, prop: string, table: Styles | undefined): string =>
+      table?.[keyOf(element)]?.[prop] ?? (table === opts.styles ? (keyOf(element) === 'main' && prop === 'background-color' ? 'rgb(0, 0, 255)' : (DEFAULTS[prop] ?? '')) : prop === 'content' ? 'none' : (DEFAULTS[prop] ?? ''));
+    const stack = opts.stack === undefined ? CHAIN : opts.stack;
+    const env = envOf([], {
+      computed: (element, prop) => styleOf(element, prop, opts.styles),
+      matches: (element, selector) => selector === '[data-dc-overlay]' && element.getAttribute('data-dc-overlay') !== null,
+      pseudo: (element, which, prop) => styleOf(element, prop, opts.pseudo?.[which] ?? {}),
+      stacksAt: (points) => (stack === null ? null : points.map(() => stack.map((id) => all.get(id)).filter((one): one is FakeElement => one !== undefined))),
+      viewBox: () => opts.view ?? { x: 100, y: 100, w: 300, h: 40 },
+      viewport: () => ({ w: 1280, h: 800 }),
+      isPicture: (element) => (opts.pictures ?? ['pic']).includes(keyOf(element)),
+      layoutSize: () => (opts.layout === undefined ? { w: 300, h: 40 } : opts.layout),
+    });
+    return inspectReportOf(part, env, '');
+  };
+  const flag = (opts: Parameters<typeof world>[0] = {}): boolean | undefined => world(opts)?.backdropImage;
+
+  test('plain colours only: measured', () => {
+    assert.equal(flag(), false);
+    assert.equal(flag({ styles: { wrap: { opacity: '1' }, body: { opacity: '1' } } }), false, 'opacity 1 around it');
+    assert.equal(flag({ styles: { sec: { 'box-shadow': 'rgba(0, 0, 0, 0.2) 0px 4px 12px 0px' } } }), false, 'an outer shadow paints outside the box');
+  });
+
+  test('(a) a pseudo-element layer on the part or around it, up to the first opaque one', () => {
+    const before = (id: string, styles: Record<string, string>) => ({ pseudo: { '::before': { [id]: { content: '""', ...styles } } } });
+    assert.equal(flag(before('sec', { 'background-color': 'rgba(0, 0, 0, 0.6)', width: '785px', height: '200px' })), true, 'a dark overlay on the hero');
+    assert.equal(flag(before('main', { 'background-color': 'rgb(0, 0, 0)' })), true, 'on the opaque one itself, over its colour');
+    assert.equal(flag(before('wrap', { 'background-image': 'linear-gradient(red, blue)' })), true);
+    assert.equal(flag(before('part', { 'box-shadow': 'rgb(0, 0, 0) 0px 0px 0px 100px inset' })), true);
+    assert.equal(flag({ pseudo: { '::after': { sec: { content: 'url("x.png")' } } } }), true, 'a picture as its content');
+    assert.equal(flag({ pseudo: { '::first-line': { part: { 'background-color': 'rgb(0, 0, 200)' } } } }), true);
+    assert.equal(flag({ pseudo: { '::first-letter': { wrap: { 'background-image': 'url("x.png")' } } } }), true);
+    // Not layers: no pseudo at all, one with nothing painted, a thin line (an underline), one past the opaque colour.
+    assert.equal(flag(before('sec', {})), false, "content: '' and no background");
+    assert.equal(flag({ pseudo: { '::before': { sec: { content: 'none', 'background-color': 'rgb(0, 0, 0)' } } } }), false, 'content none: no pseudo');
+    assert.equal(flag(before('part', { 'background-color': 'rgb(255, 0, 0)', width: '120px', height: '2px' })), false, 'a 2 px underline');
+    assert.equal(flag(before('body', { 'background-color': 'rgb(0, 0, 0)' })), false, 'behind the opaque main');
+  });
+
+  test('(b) an element stacked under the part that is not around it, or over it, at any of the points', () => {
+    const under = (styles: Record<string, string>) => flag({ stack: ['part', 'wrap', 'under', 'sec', 'main', 'body', 'html'], styles: { under: styles } });
+    assert.equal(under({ 'background-color': 'rgb(0, 0, 0)' }), true, 'a dark block placed behind the text');
+    assert.equal(under({ 'background-image': 'url("x.png")' }), true);
+    assert.equal(under({ 'box-shadow': 'rgb(0, 0, 0) 0px 0px 40px 0px' }), true);
+    assert.equal(under({}), false, 'a see-through block changes nothing');
+    assert.equal(flag({ stack: ['part', 'pic', 'wrap', 'main', 'body', 'html'] }), true, 'a picture under it');
+    assert.equal(flag({ stack: ['part', 'wrap', 'sec', 'main', 'under', 'body', 'html'], styles: { under: { 'background-color': 'rgb(0, 0, 0)' } } }), false, 'under the opaque main: hidden');
+    assert.equal(flag({ stack: ['under', 'part', 'wrap', 'sec', 'main', 'body', 'html'], styles: { under: { 'background-color': 'rgba(0, 0, 0, 0.3)' } } }), true, 'a tint over the text');
+    assert.equal(flag({ stack: ['kid', 'pic', 'part', 'wrap', 'sec', 'main', 'body', 'html'], pictures: ['kid', 'pic'] }), true, 'a picture over it that is not its own');
+    assert.equal(flag({ stack: ['kid', 'part', 'wrap', 'sec', 'main', 'body', 'html'], pictures: ['kid'] }), false, 'its own picture child');
+    assert.equal(flag({ stack: ['over', 'part', 'wrap', 'sec', 'main', 'body', 'html'], styles: { over: { 'background-color': 'rgb(0, 0, 0)' } } }), false, 'the frame’s own overlay');
+    assert.equal(flag({ stack: ['part', 'wrap', 'under', 'sec', 'main', 'body', 'html'], pseudo: { '::before': { under: { content: '""', 'background-color': 'rgb(0, 0, 0)' } } } }), true, 'a sibling’s pseudo layer under it');
+    // Nothing to look at: not on screen, or the part is under none of the points. A browser that can't say: not flagged.
+    assert.equal(flag({ view: { x: 2000, y: 100, w: 300, h: 40 } }), true, 'off screen');
+    assert.equal(flag({ stack: ['wrap', 'sec', 'main', 'body', 'html'] }), true, 'never found under a point');
+    assert.equal(flag({ stack: null }), false);
+  });
+
+  test('(c) an effect on the part or anything around it, to the top of the page', () => {
+    const on = (id: string, prop: string, value: string) => flag({ styles: { [id]: { [prop]: value } } });
+    assert.equal(on('body', 'opacity', '0.5'), true, 'opacity below 1 past the opaque colour too');
+    assert.equal(on('wrap', 'filter', 'invert(1)'), true);
+    assert.equal(on('html', 'filter', 'grayscale(1)'), true);
+    assert.equal(on('sec', 'backdrop-filter', 'blur(4px)'), true);
+    assert.equal(on('part', 'mask-image', 'linear-gradient(black, transparent)'), true);
+    assert.equal(on('sec', '-webkit-mask-image', 'url("m.png")'), true);
+    assert.equal(on('body', 'mix-blend-mode', 'multiply'), true);
+    assert.equal(on('wrap', 'background-clip', 'text'), true);
+    assert.equal(on('sec', 'border-image-source', 'linear-gradient(red, blue)'), true, 'a border image can fill the middle');
+    assert.equal(on('sec', 'box-shadow', 'rgba(0, 0, 0, 0.5) 0px 0px 0px 1000px inset'), true, 'an inset shadow paints over the fill');
+    assert.equal(on('part', 'text-shadow', 'rgb(0, 0, 0) 0px 1px 2px'), true);
+    assert.equal(on('part', '-webkit-text-stroke-width', '1px'), true);
+    assert.equal(on('part', '-webkit-text-fill-color', 'rgb(255, 0, 0)'), true, 'drawn in another colour than its color');
+    assert.equal(flag({ styles: { part: { color: 'rgba(0, 0, 0, 0)', '-webkit-text-fill-color': 'rgba(0, 0, 0, 0)' } } }), true, 'color: transparent');
+    assert.equal(world({ pictures: ['part'] })?.backdropImage, true, 'the part is a picture: its colour is not what shows');
+  });
+
+  test('the size before any transform, and whether it or one around it is transformed', () => {
+    const t = (id: string, prop: string, value: string) => world({ styles: { [id]: { [prop]: value } } })?.transformed;
+    assert.deepEqual(world()?.layoutSize, { w: 300, h: 40 });
+    assert.equal('layoutSize' in (world({ layout: null }) ?? {}), false, 'none for an element without one');
+    assert.equal('layoutSize' in (world({ layout: { w: Number.NaN, h: 4 } }) ?? {}), false, 'never a number that is not finite');
+    assert.equal(world()?.transformed, false);
+    assert.equal(t('part', 'transform', 'matrix(1, 0, 0, 1, 40, -12)'), false, 'a translation alone');
+    assert.equal(t('part', 'transform', 'matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 6, 7, 1)'), false, 'a 3D translation alone');
+    assert.equal(t('part', 'rotate', '0deg'), false);
+    assert.equal(t('part', 'scale', '1'), false);
+    assert.equal(t('part', 'rotate', '90deg'), true);
+    assert.equal(t('wrap', 'rotate', '180deg'), true, 'turned half round, around it');
+    assert.equal(t('part', 'scale', '-1 1'), true, 'a flip');
+    assert.equal(t('sec', 'scale', '1.5'), true);
+    assert.equal(t('main', 'transform', 'matrix(0, 1, -1, 0, 0, 0)'), true);
+    assert.equal(t('body', 'transform', 'matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -0.002, 0, 0, 0, 1)'), true, 'perspective');
+    assert.equal(t('wrap', 'zoom', '1.5'), true);
+    assert.equal(t('part', 'offset-path', 'path("M 0 0 L 100 100")'), true);
+  });
+});
+
 describe('the page side of inspect-result: forged and oversized reports', () => {
   test('a report over 64 KiB is dropped by the page, even when every field is within its own cap', () => {
     const element = lead();
@@ -264,6 +420,31 @@ describe('the page side of inspect-result: forged and oversized reports', () => 
     assert.deepEqual(clean.rect, { x: -40.5, y: 1e6, w: 0, h: 12.25 });
     const old = cleanInspectReport({ ...parsed.report, backdrop: undefined, rect: undefined } as InspectReport);
     assert.equal('backdrop' in old || 'rect' in old || 'backdropImage' in old, false, 'a report from an older frame stays without them');
+  });
+
+  test('layoutSize and transformed: a real size and a boolean are kept; a bad size refuses the report, anything else is dropped', () => {
+    const base = {
+      target: { steps: [{ tag: 'p', nth: 0, of: 1, children: 1 }], id: null, className: '', textHead: '' },
+      computed: [],
+      rules: [],
+      ownStyle: '',
+      layout: { parentDisplay: '', position: '' },
+      media: null,
+    };
+    const parsed = parseFrameMessage(asMessage({ ...base, layoutSize: { w: 104, h: 19.5 }, transformed: true } as InspectReport));
+    assert.ok(parsed && parsed.type === 'inspect-result' && parsed.report);
+    const clean = cleanInspectReport(parsed.report);
+    assert.deepEqual(clean.layoutSize, { w: 104, h: 19.5 });
+    assert.equal(clean.transformed, true);
+    for (const bad of [{ w: -1, h: 4 }, { w: '5', h: 4 }, { w: 4 }, { w: INSPECT_RECT_MAX + 1, h: 4 }, 'big', null]) {
+      const refused = parseFrameMessage(asMessage({ ...base, layoutSize: bad } as unknown as InspectReport));
+      assert.ok(!(refused && refused.type === 'inspect-result' && refused.report), JSON.stringify(bad));
+    }
+    for (const bad of ['true', 1, null, {}]) {
+      const kept = parseFrameMessage(asMessage({ ...base, transformed: bad } as unknown as InspectReport));
+      assert.ok(kept && kept.type === 'inspect-result' && kept.report, JSON.stringify(bad));
+      assert.equal('transformed' in cleanInspectReport(kept.report), false, JSON.stringify(bad));
+    }
   });
 
   test('backdropImage: a boolean is kept as it is; anything else is dropped, never read as true', () => {

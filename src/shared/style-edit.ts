@@ -288,5 +288,7 @@ export const cleanInspectReport = (report: InspectReport): InspectReport => {
     ...(report.rect === undefined ? {} : { rect: { x: report.rect.x, y: report.rect.y, w: report.rect.w, h: report.rect.h } }),
     // Only a real boolean: anything else a frame might post is dropped, never read as "a picture is behind".
     ...(typeof report.backdropImage === 'boolean' ? { backdropImage: report.backdropImage } : {}),
+    ...(report.layoutSize === undefined ? {} : { layoutSize: { w: report.layoutSize.w, h: report.layoutSize.h } }),
+    ...(typeof report.transformed === 'boolean' ? { transformed: report.transformed } : {}),
   };
 };

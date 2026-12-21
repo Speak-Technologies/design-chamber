@@ -192,12 +192,22 @@ export type InspectReport = {
    */
   rect?: Rect;
   /**
-   * Phase 4 WP-C5a (additive): something other than plain colours is behind the text, so `backdrop` alone can't give its
-   * contrast. True when the element or any ancestor up to and including the first opaque one (or up to the page itself
-   * when none is opaque) has a `background-image` other than `none`, a `mix-blend-mode` other than `normal`, or a
-   * background clipped to its text. `cleanInspectReport` keeps it only when it is a boolean.
+   * Phase 4 WP-C5a (additive): the pixels behind or of the text are more than the plain colours of `backdrop`, so its
+   * contrast can't be measured from them (the classes are `notPlainOf` in `src/guest/bridge/inspect.ts`: a picture,
+   * gradient, pseudo-element layer, an element stacked under or over the part, an effect such as opacity, a filter, a
+   * mask or a blend, or text drawn other than in its colour). `cleanInspectReport` keeps it only when it is a boolean.
    */
   backdropImage?: boolean;
+  /**
+   * Phase 4 WP-C5a (additive): the element's untransformed border-box size (`offsetWidth`, `offsetHeight`), to hold
+   * `rect` against. Each finite, ≥ 0 and within `INSPECT_RECT_MAX`. Left out for an element that has none (SVG).
+   */
+  layoutSize?: { w: number; h: number };
+  /**
+   * Phase 4 WP-C5a (additive): the element or one around it is turned, scaled, flipped, zoomed or on a motion path
+   * (a translation alone is not), so handles drawn on `rect` would drag the wrong way. Kept only when a boolean.
+   */
+  transformed?: boolean;
 };
 
 /** Phase 4 WP-C5a: background colours one report carries, the element's own first. */
@@ -402,6 +412,10 @@ const isRectNumber = (value: unknown): value is number => typeof value === 'numb
 export const isInspectRect = (value: unknown): value is Rect =>
   isRec(value) && isRectNumber(value.x) && isRectNumber(value.y) && isRectNumber(value.w) && isRectNumber(value.h) && value.w >= 0 && value.h >= 0;
 
+/** An untransformed size: two finite numbers from 0 to `INSPECT_RECT_MAX`. */
+export const isInspectSize = (value: unknown): value is { w: number; h: number } =>
+  isRec(value) && isRectNumber(value.w) && isRectNumber(value.h) && value.w >= 0 && value.h >= 0;
+
 /** Shape only (≤ 16 strings of ≤ 200 characters); `cleanInspectReport` keeps the ones that read as a colour. */
 const isBackdrop = (value: unknown): value is string[] => isList(value, INSPECT_BACKDROP_MAX, (entry: unknown): entry is string => isStr(entry, INSPECT_VALUE_MAX));
 
@@ -416,7 +430,8 @@ const isInspectReport = (value: unknown): value is InspectReport =>
   isStr(value.layout.position, 40) &&
   (value.media === null || isInspectMedia(value.media)) &&
   (value.backdrop === undefined || isBackdrop(value.backdrop)) &&
-  (value.rect === undefined || isInspectRect(value.rect));
+  (value.rect === undefined || isInspectRect(value.rect)) &&
+  (value.layoutSize === undefined || isInspectSize(value.layoutSize));
 
 /** The whole message's size, so a frame can't post a large report that passes every field cap. */
 const withinBytes = (value: Rec, max: number): boolean => {

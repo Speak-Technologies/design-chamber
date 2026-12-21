@@ -72,6 +72,7 @@ import {
   tokensFromDesign,
   tokensFromSystem,
   turnedOrScaled,
+  typedEffects,
   withoutErrors,
   type BoxPx,
   type Look,
@@ -103,7 +104,7 @@ type Box0 = { left: number | null; top: number | null; width: number | null; hei
 /** The look the user copied, kept while this page is open (session memory, never the system clipboard). */
 let copiedLook: Look | null = null;
 
-const TURNED_TEXT = 'The resize handles are off while this part is turned or scaled. Alt+Shift+arrows still resize it.';
+const TURNED_TEXT = 'The resize handles are off while this part, or one around it, is turned, flipped or scaled. Alt+Shift+arrows still resize it.';
 
 /** Keyboard moves and resizes are written once the keys rest this long (or Alt is let go). */
 const MOVE_PAUSE_MS = 400;
@@ -347,12 +348,17 @@ export const mount: FeatureMount = (ctx) => {
     const readable = (write: 'color' | 'background-color', current2: string | null): string | null =>
       readableColour(nowOf(current, write), { unchanged: current.pending[write] === undefined, computed: computed.get(write) ?? null, current: current2, tokens }, colourOf);
     const text = readable('color', null);
+    const fill = nowOf(current, 'background-color').trim();
     const contrast = contrastLineOf(
       {
         colour: text === null ? null : colourOf(text),
-        ownFill: readable('background-color', text) ?? nowOf(current, 'background-color'),
+        // A fill set but not readable as a plain colour is said so, never measured as something else.
+        ownFill: fill === '' ? '' : readable('background-color', text),
         backdrop: current.report?.backdrop ?? null,
-        backdropImage: current.report?.backdropImage === true,
+        // What the frame saw (inspect.ts `notPlainOf`), or an effect typed here.
+        backdropImage:
+          current.report?.backdropImage === true ||
+          typedEffects({ opacity: nowOf(current, 'opacity'), filter: nowOf(current, 'filter'), shadow: nowOf(current, 'box-shadow') }),
         fillImage: image !== '' && image !== 'none',
         fontPx: pxOf(nowOf(current, 'font-size')) ?? pxOf(computed.get('font-size') ?? ''),
         weight: Number.parseInt(nowOf(current, 'font-weight'), 10) || null,
@@ -408,6 +414,8 @@ export const mount: FeatureMount = (ctx) => {
   const followPick = (current: Session): void => {
     if (selected?.selection.key === current.pick.selection.key) selected = current.pick;
     if (lastPick?.selection.key === current.pick.selection.key) lastPick = current.pick;
+    // The comment card open on this part keeps its own copy of the box for its ring: it moves with the part too.
+    wall.moveCardAnchor(current.pick);
   };
 
   /**
@@ -439,21 +447,16 @@ export const mount: FeatureMount = (ctx) => {
 
   const GEOMETRY = new Set(['left', 'top', 'width', 'height']);
 
-  /** Turned or scaled (as typed, or as the frame drew it): handles on its upright box would drag the wrong way. */
-  const turnedOf = (current: Session): boolean => {
-    if (current.report === null) return false;
-    const computed = computedOf(current.report);
-    const px = (prop: string): number => pxOf(computed.get(prop) ?? '') ?? 0;
-    return turnedOrScaled({
+  /** Turned, flipped or scaled (as typed, or as the frame drew it, here or around it): handles on its box would drag the wrong way. */
+  const turnedOf = (current: Session): boolean =>
+    current.report !== null &&
+    turnedOrScaled({
       rotate: nowOf(current, 'rotate'),
       scale: nowOf(current, 'scale'),
+      transformed: current.report.transformed,
       rect: current.report.rect ?? null,
-      width: current.box0.width,
-      height: current.box0.height,
-      extraW: px('padding-left') + px('padding-right') + 2 * px('border-top-width'),
-      extraH: px('padding-top') + px('padding-bottom') + 2 * px('border-top-width'),
+      layoutSize: current.report.layoutSize ?? null,
     });
-  };
   const placedOf = (current: Session): boolean => current.report !== null && moveModeOf(current.report.layout) === 'nudge' && current.box0.left !== null && current.box0.top !== null;
 
   /** The handles show on a part the panel can style, sized in px and not inline, while nothing else typed may have changed its box. */
@@ -576,6 +579,8 @@ export const mount: FeatureMount = (ctx) => {
       current.pick = movedPick(current.pick, box);
       current.boxKnown = true;
       followPick(current);
+      // The ring goes to the new box with the handles now, not once the file has been read.
+      syncPreview(current);
     }
     paint();
     await readSource(current);
@@ -1166,6 +1171,8 @@ export const mount: FeatureMount = (ctx) => {
         }
         clearFlush();
         afterReady = null;
+        // A "wasn't saved" sentence belongs to the panel that moved on: it is not said on a later opening.
+        carryNote = null;
         handles?.hide();
         wall.ringPick(null);
       },
@@ -1223,7 +1230,11 @@ export const mount: FeatureMount = (ctx) => {
   });
 
   const offSelection = wall.onSelection((event) => {
-    if (event.type === 'cleared') selected = null;
+    if (event.type !== 'cleared') return;
+    selected = null;
+    // The comment card closed (a pan, Esc) and took the shared ring with it: the panel's part keeps its ring.
+    const current = session;
+    if (isOpen() && current !== null && current.phase === 'ready') syncPreview(current);
   });
   // The camera or the frame's scroll moved: the handles follow the part.
   const offMoved = wall.onMoved(() => placeHandles());
