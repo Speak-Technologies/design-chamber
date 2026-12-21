@@ -242,7 +242,9 @@ const SELF_CLOSING: ReadonlySet<string> = new Set(DATA_SVG_ELEMENTS);
  * The document's first bytes, exactly as the writer makes them: the doctype, the root, the charset and the blocking
  * CSP, compared whole (an extra source, a second policy or another order is refused).
  */
-const DOCUMENT_HEAD = new RegExp(`^<!doctype html><html lang="en" data-scheme="(?:light|dark)"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${xmlAttr(DATA_VIEW_DOCUMENT_CSP).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}">`);
+const DOCUMENT_HEADS: readonly string[] = (['light', 'dark'] as const).map(
+  (scheme) => `<!doctype html><html lang="en" data-scheme="${scheme}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${xmlAttr(DATA_VIEW_DOCUMENT_CSP)}">`,
+);
 /** One token: a tag (no `<` or `>` inside) or a run of text (no `<` or `>`: the writer escapes both). */
 const TOKEN = /<[^<>]*>|[^<>]+/y;
 /** A tag as the writer writes it: lower-case name, then ` name="value"` pairs with no quote, `<` or `>` in a value. */
@@ -266,15 +268,15 @@ const refuse = (): never => {
  * never judged as markup, so a title such as "JavaScript: The Good Parts" or "a href= b" is drawn.
  */
 export const assertTrustedDataDocument = (html: string): void => {
-  const head = DOCUMENT_HEAD.exec(html);
-  if (head === null) refuse();
+  const head = DOCUMENT_HEADS.find((start) => html.startsWith(start));
+  if (head === undefined) refuse();
   // The style element: exactly one, no attributes, its CSS judged on its own and taken out of the token walk.
   const open = html.indexOf('<style>');
   const close = html.indexOf('</style>', open);
   if (open < 0 || close < 0 || html.indexOf('<style', open + 1) >= 0) refuse();
   const css = html.slice(open + '<style>'.length, close);
   if (css.includes('<') || CSS_REACH.test(css)) refuse();
-  const rest = html.slice(head?.[0].length ?? 0, open + '<style>'.length) + html.slice(close);
+  const rest = html.slice(head?.length ?? 0, open + '<style>'.length) + html.slice(close);
   let at = 0;
   while (at < rest.length) {
     TOKEN.lastIndex = at;
