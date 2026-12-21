@@ -40,6 +40,7 @@ Minimal `board.json`:
 - A table cell takes a sticky colour: `{"text": "Done", "fill": "green"}`.
 - Text is a plain string shown exactly as written. For bold, lists or links:
   `{"blocks": [{"type": "li", "runs": [{"t": "Ship ", "b": true}, {"t": "Friday"}]}]}`.
+- To restore a Board ZIP, unzip it into the designs folder: it holds one folder, so never unzip over a folder of that name.
 - Design Chamber writes `.chamber/` and `.versions/`; never touch them. Never put `design.json`, `index.html`,
   `screens/` or `.chamber/state.json` in the folder.
 

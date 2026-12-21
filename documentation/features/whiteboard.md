@@ -19,7 +19,8 @@ screen itself is in [pages/whiteboard.md](../pages/whiteboard.md).
 |---|---|
 | Read the board, read a chunk of a large board, save changes | Built |
 | Media (upload, read, list, preview, poster, copy, clean up with Undo) | Built (W2) |
-| Templates and Board ZIP import | Not built yet (W6) |
+| Templates | Not built yet (W6) |
+| Board ZIP import | Not built. Unzip a Board ZIP into the designs folder to restore it |
 | Agent embeds | Not built yet (W8) |
 
 Every route checks the access token, then that the folder is a whiteboard. A page, a canvas or an
