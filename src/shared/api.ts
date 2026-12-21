@@ -359,6 +359,11 @@ export type RestoreVersionResponse = {
   restored: VersionSummary;
   /** The version that holds the state from just before the restore: the restore point, or the newest version when the files already matched it. */
   before: VersionSummary;
+  /**
+   * Phase 4 (Whiteboard AD-11): media the version kept by reference only (the disk could neither clone, link nor copy
+   * it) that is gone since, so it wasn't brought back. Absent when everything came back.
+   */
+  missingMedia?: { count: number; message: string };
 };
 
 /** `screen`: canvas single-file export only; default the first screen. */

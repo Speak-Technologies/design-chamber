@@ -16,9 +16,19 @@
 // `designVersionTarget` wraps the design store and hub 1:1 (no behaviour change for designs);
 // `systems/versions.ts` builds the system target and a second instance. Keys are slugs for
 // designs and system ids for systems; index safety, caps, GC and restore are shared, not copied.
+//
+// Phase 4 (Whiteboard AD-11): a target with `mediaRule: 'link'` (a whiteboard) keeps large media without copying it.
+// A tracked picture or video under `assets/` of at least `MEDIA_LINK_MIN_BYTES` is hashed by streaming (never read
+// whole) and stored as its object by, in order: a clone (copy on write), a hard link (the asset is then marked
+// read-only so nothing changes the stored version in place), a copy within `BOARD_SNAPSHOT_MEDIA_COPY_MAX` per
+// snapshot, else by reference (the hash in the file map, no object). Linked and cloned media count against
+// `BOARD_MEDIA_BYTES_MAX` + 10 %, not the snapshot caps. Restore puts media back the same way, skips files whose hash
+// already matches, clears the read-only mark before it replaces or removes a file, and reports media it can't bring
+// back. The index format is unchanged: a by-reference entry is a file-map entry whose object is absent.
 
 import { createHash, randomBytes } from 'node:crypto';
-import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { constants as fsConstants } from 'node:fs';
+import { chmod, copyFile, link, lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -30,6 +40,9 @@ import {
 } from '../shared/design-json.ts';
 import type { VersionHistoryState } from '../shared/api.ts';
 import {
+  BOARD_MEDIA_BYTES_MAX,
+  BOARD_SNAPSHOT_MEDIA_COPY_MAX,
+  MEDIA_LINK_MIN_BYTES,
   SHA256_PATTERN,
   SNAPSHOT_BYTES_MAX,
   SNAPSHOT_FILES_MAX,
@@ -53,6 +66,7 @@ import type {
 import { ApiError } from './http.ts';
 import type { ChangeHub, DesignStore, Logger, ServiceContext } from './context.ts';
 import { RefBlocked, type FileSource } from './bundle.ts';
+import { mediaKindByName } from '../shared/board/media-sniff.ts';
 import { designFileClass, type DesignFileClass } from '../shared/design-files.ts';
 import { ensureArtifactStore, type ArtifactStore, type KnownItem } from './artifacts/store.ts';
 import { atomicTempPath, foldsCase, readChamberText, resolveInside } from './paths.ts';
@@ -112,8 +126,40 @@ export type VersionTree = {
   files: Record<string, string>;
   /** design.json's stored bytes when they differ from the live file (comments stripped). */
   transformed: Map<string, Buffer>;
+  /** Bytes of every tracked file but linked media. */
   bytes: number;
   treeHash: string;
+  /** Media a `mediaRule: 'link'` target keeps by clone, link, copy or reference: rel → size. Empty otherwise. */
+  linked?: Map<string, number>;
+};
+
+/** True for a tracked file a `mediaRule: 'link'` target keeps without a plain copy: a large picture or video in `assets/`. */
+export const isLinkedMedia = (rel: string, size: number): boolean => {
+  if (!rel.startsWith('assets/') || size < MEDIA_LINK_MIN_BYTES) return false;
+  const kind = mediaKindByName(rel);
+  return kind === 'picture' || kind === 'video' || kind === 'svg';
+};
+
+/** A by-reference media entry a restore may lack without blocking: the same rule without the size (no object to measure). */
+const mayBeLinkedMedia = (rel: string): boolean => isLinkedMedia(rel, MEDIA_LINK_MIN_BYTES);
+
+/** The sha256 of a file, streamed through a handle that refuses a final link; null when it can't be read. */
+export const sha256OfFileStream = async (file: string): Promise<string | null> => {
+  let handle;
+  try {
+    handle = await open(file, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+  } catch {
+    return null;
+  }
+  try {
+    const hash = createHash('sha256');
+    for await (const chunk of handle.createReadStream({ autoClose: false, start: 0 })) hash.update(chunk as Buffer);
+    return hash.digest('hex');
+  } catch {
+    return null;
+  } finally {
+    await handle.close();
+  }
 };
 
 const parseJsonObject = (text: string): JsonObject | null => {
@@ -153,14 +199,30 @@ export const treeHashOf = (files: Readonly<Record<string, string>>): string =>
       .join(''),
   );
 
-/** Hash (and prepare the stored bytes of) every tracked file. */
-export const computeTree = async (designDir: string, tracked?: (rel: string) => boolean): Promise<VersionTree> => {
+/**
+ * Hash (and prepare the stored bytes of) every tracked file. With `linkMedia`, large media (`isLinkedMedia`) is hashed
+ * by streaming and listed in `linked` instead of counted in `bytes`.
+ */
+export const computeTree = async (designDir: string, tracked?: (rel: string) => boolean, options: { linkMedia?: boolean } = {}): Promise<VersionTree> => {
   const rels = await listTracked(designDir, tracked);
   const files: Record<string, string> = {};
   const transformed = new Map<string, Buffer>();
+  const linked = new Map<string, number>();
   let bytes = 0;
   for (const rel of rels) {
-    const raw = await readFile(path.join(designDir, ...rel.split('/'))).catch(() => null);
+    const file = path.join(designDir, ...rel.split('/'));
+    if (options.linkMedia === true) {
+      const info = await lstat(file).catch(() => null);
+      if (info === null) continue;
+      if (info.isFile() && isLinkedMedia(rel, info.size)) {
+        const hash = await sha256OfFileStream(file);
+        if (hash === null) continue; // vanished mid-walk
+        files[rel] = hash; // media is stored as it is: the same formula as `trackedHashOf`
+        linked.set(rel, info.size);
+        continue;
+      }
+    }
+    const raw = await readFile(file).catch(() => null);
     if (raw === null) continue; // vanished mid-walk: not part of the tree
     const content = storedBytesOf(rel, raw);
     // design.json is always kept as its stored bytes, transformed or not (snapshots write them).
@@ -168,7 +230,7 @@ export const computeTree = async (designDir: string, tracked?: (rel: string) => 
     files[rel] = sha256(content); // = trackedHashOf(rel, raw), without parsing design.json twice
     bytes += content.length;
   }
-  return { files, transformed, bytes, treeHash: treeHashOf(files) };
+  return { files, transformed, bytes, treeHash: treeHashOf(files), linked };
 };
 
 // ---- index and objects ----
@@ -509,6 +571,87 @@ const putObject = async (versionsDir: string, hash: string, bytes: Buffer): Prom
   await writeAtomic(target, bytes);
 };
 
+/** The filesystem calls media objects are placed with (AD-11); injectable so each disk kind is testable. */
+export type MediaObjectOps = {
+  /** A copy-on-write clone, failing where the disk can't clone (never a plain copy). */
+  clone(src: string, dest: string): Promise<void>;
+  link(src: string, dest: string): Promise<void>;
+  copy(src: string, dest: string): Promise<void>;
+  chmod(file: string, mode: number): Promise<void>;
+};
+
+export const defaultMediaObjectOps: MediaObjectOps = {
+  clone: (src, dest) => copyFile(src, dest, fsConstants.COPYFILE_FICLONE_FORCE | fsConstants.COPYFILE_EXCL),
+  link: (src, dest) => link(src, dest),
+  copy: (src, dest) => copyFile(src, dest, fsConstants.COPYFILE_EXCL),
+  chmod: (file, mode) => chmod(file, mode),
+};
+
+export type MediaPlacement = 'exists' | 'clone' | 'link' | 'copy' | 'reference';
+
+/** Marks a file read-only (POSIX mode without write bits; the read-only attribute on Windows). */
+const markReadOnly = async (file: string, ops: MediaObjectOps): Promise<void> => {
+  const info = await stat(file);
+  await ops.chmod(file, info.mode & 0o555);
+};
+
+/** Makes a read-only file writable again before it is replaced or removed (restore, clean-up); absent is fine. */
+const makeWritable = async (file: string, ops: MediaObjectOps): Promise<void> => {
+  const info = await lstat(file).catch(() => null);
+  if (info !== null && info.isFile() && (info.mode & 0o200) === 0) await ops.chmod(file, (info.mode & 0o777) | 0o200);
+};
+
+/**
+ * One large media file into `.versions/objects/<aa>/<sha>` without copying when the disk allows: a clone, else a hard
+ * link (the asset, and so the object, made read-only), else a copy while `budget.copyLeft` allows, else nothing (by
+ * reference). Every folder on the way must be real, as for `putObject`. The caller verifies the object's hash.
+ */
+const placeMediaObject = async (versionsDir: string, hash: string, src: string, size: number, budget: { copyLeft: number }, ops: MediaObjectOps): Promise<MediaPlacement> => {
+  const bucket = path.join(versionsDir, 'objects', hash.slice(0, 2));
+  for (const folder of [versionsDir, path.dirname(bucket), bucket]) await ensureRealFolder(folder);
+  const target = path.join(bucket, hash);
+  const existing = await lstatOrNull(target);
+  if (existing?.isFile() === true) return 'exists'; // content-addressed and immutable
+  if (existing !== null) throw versionsRefused();
+  const tmp = atomicTempPath(target);
+  try {
+    await ops.clone(src, tmp);
+    await rename(tmp, target);
+    return 'clone';
+  } catch {
+    await rm(tmp, { force: true }).catch(() => undefined);
+  }
+  try {
+    await ops.link(src, target);
+    // The object shares the asset's inode: nothing may change it in place, or the stored version changes too.
+    await markReadOnly(target, ops);
+    return 'link';
+  } catch (error) {
+    if (errorCode(error) === 'EEXIST') return 'exists';
+  }
+  if (size > budget.copyLeft) return 'reference';
+  try {
+    await ops.copy(src, tmp);
+    await rename(tmp, target);
+    budget.copyLeft -= size;
+    return 'copy';
+  } catch (error) {
+    await rm(tmp, { force: true }).catch(() => undefined);
+    // A disk that can't take the copy keeps the version by reference rather than failing it.
+    if (errorCode(error) === 'ENOSPC' || errorCode(error) === 'EDQUOT') return 'reference';
+    throw error;
+  }
+};
+
+/** The sentence a restore answers when by-reference media it needed is gone (AD-11). */
+export const missingMediaMessage = (rels: readonly string[]): string => {
+  const videos = rels.filter((rel) => mediaKindByName(rel) === 'video').length;
+  const pictures = rels.length - videos;
+  const what =
+    videos === 0 ? (pictures === 1 ? '1 picture' : `${pictures} pictures`) : pictures === 0 ? (videos === 1 ? '1 video' : `${videos} videos`) : `${rels.length} pictures and videos`;
+  return `${what} in this version ${rels.length === 1 ? 'was' : 'were'} deleted since, so ${rels.length === 1 ? "it couldn't" : "they couldn't"} be brought back.`;
+};
+
 /**
  * Delete objects nothing keeps any more (run after pruning, inside the slug's chain). "Kept" is
  * the live index, the backup, and every damaged copy still within its time and count limit; the
@@ -652,7 +795,7 @@ export type VersionsService = {
   snapshot(slug: string, reason: VersionReason, options?: SnapshotOptions): Promise<VersionEntry | null>;
   turn(sessionId: string): Promise<{ slug: string; id: string }[]>;
   diff(slug: string, vid: string, against: string): Promise<{ files: { path: string; change: VersionFileChange }[] }>;
-  restore(slug: string, vid: string): Promise<{ restorePoint: VersionSummary | null; restored: VersionSummary; before: VersionSummary }>;
+  restore(slug: string, vid: string): Promise<{ restorePoint: VersionSummary | null; restored: VersionSummary; before: VersionSummary; missingMedia?: { count: number; message: string } }>;
   /** The snapshot's entry and a FileSource over its objects (the render service reads versions through it). */
   readTree(slug: string, vid: string): Promise<{ entry: VersionEntry; source: FileSource }>;
   /**
@@ -698,6 +841,8 @@ export type VersionTarget = {
   fileClass?(key: string): Promise<(rel: string, foldsCase: boolean) => DesignFileClass>;
   /** Phase 4 C2 (Whiteboard AD-11): keep large media by link instead of by copy. Absent: today's behaviour. */
   mediaRule?: 'link';
+  /** The same, per key, for a target that serves several types (the artifact target: the item's adapter decides). */
+  mediaRuleOf?(key: string): Promise<'link' | null>;
 };
 
 /** The design target: today's store and hub calls, 1:1 (no behaviour change for designs). */
@@ -770,6 +915,7 @@ export const artifactVersionTarget = (store: ArtifactStore, hub: ChangeHub): Ver
         );
       }),
     fileClass: async (slug) => (await known(slug)).adapter.fileClass ?? designFileClass,
+    mediaRuleOf: async (slug) => (await known(slug)).adapter.versions?.mediaRule ?? null,
   };
 };
 
@@ -785,6 +931,8 @@ export type VersionsDeps = {
   quietMs?: number;
   /** Clock for damaged-copy names and expiry (test seam); `Date.now` outside tests. */
   now?: () => number;
+  /** How media objects are placed (test seam for disks that can't clone or link). */
+  mediaOps?: MediaObjectOps;
 };
 
 export const createVersionsService = (deps: VersionsDeps): VersionsService => {
@@ -795,6 +943,10 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
   const quietMs = deps.quietMs ?? VERSION_QUIET_MS;
   const env: Env = { log, now: deps.now ?? Date.now, copy: copyFor(target.kind) };
   const { copy } = env;
+  const mediaOps = deps.mediaOps ?? defaultMediaObjectOps;
+  /** The key's media rule: the target's own, else its per-key answer. A failure reads as none (plain copies). */
+  const linksMedia = async (key: string): Promise<boolean> =>
+    target.mediaRule === 'link' || (target.mediaRuleOf !== undefined && (await target.mediaRuleOf(key).catch(() => null)) === 'link');
   /** Log fields naming the key: `slug` for a design (as always), `system` for a system. */
   const who = (key: string): Record<string, string> => (target.kind === 'system' ? { system: key } : { slug: key });
 
@@ -855,7 +1007,9 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
   };
   const treeOf = async (slug: string, designDir: string): Promise<VersionTree> => {
     const rels = await listTracked(designDir, await trackedOf(slug));
-    const stats: string[] = [];
+    const linkMedia = await linksMedia(slug);
+    // The size-and-time fingerprint keeps media from being hashed again on every snapshot (AD-11).
+    const stats: string[] = [linkMedia ? 'link' : 'copy'];
     for (const rel of rels) {
       const info = await stat(path.join(designDir, ...rel.split('/'))).catch(() => null);
       stats.push(`${rel}:${info?.size ?? -1}:${info?.mtimeMs ?? -1}`);
@@ -863,7 +1017,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     const fingerprint = stats.join('|');
     const cached = treeCache.get(slug);
     if (cached && cached.fingerprint === fingerprint) return cached.tree;
-    const tree = await computeTree(designDir, await trackedOf(slug));
+    const tree = await computeTree(designDir, await trackedOf(slug), { linkMedia });
     treeCache.set(slug, { fingerprint, tree });
     return tree;
   };
@@ -895,14 +1049,37 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     let tree: VersionTree | null = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       tree = await treeOf(slug, designDir);
-      const fileCount = Object.keys(tree.files).length;
-      if (fileCount > SNAPSHOT_FILES_MAX || tree.bytes > SNAPSHOT_BYTES_MAX) {
-        log.warn('versions.snapshot-skipped', { ...who(slug), reason, fileCount, bytes: tree.bytes });
+      const linked = tree.linked ?? new Map<string, number>();
+      // Linked media counts against the board's media cap (+10 %), not the snapshot caps (AD-11).
+      const fileCount = Object.keys(tree.files).length - linked.size;
+      let linkedBytes = 0;
+      for (const size of linked.values()) linkedBytes += size;
+      if (fileCount > SNAPSHOT_FILES_MAX || tree.bytes > SNAPSHOT_BYTES_MAX || linkedBytes > BOARD_MEDIA_BYTES_MAX * 1.1) {
+        log.warn('versions.snapshot-skipped', { ...who(slug), reason, fileCount, bytes: tree.bytes, mediaBytes: linkedBytes });
         if (options.required === true) throw new SnapshotRefusedError('invalid', copy.restorePointTooLarge, 'too-large');
         return null;
       }
+      // Copied media shares the snapshot's byte cap with the other files and never passes its own 100 MB.
+      const budget = { copyLeft: Math.max(0, Math.min(BOARD_SNAPSHOT_MEDIA_COPY_MAX, SNAPSHOT_BYTES_MAX - tree.bytes)) };
+      let byReference = 0;
       let torn = false;
       for (const [rel, hash] of Object.entries(tree.files)) {
+        const size = linked.get(rel);
+        if (size !== undefined) {
+          const placed = await placeMediaObject(versionsDir, hash, path.join(designDir, ...rel.split('/')), size, budget, mediaOps);
+          if (placed === 'reference') byReference += 1;
+          else if (placed !== 'exists') {
+            // Every object is verified by streaming: a file changed between hashing and placing tears the snapshot.
+            const object = path.join(versionsDir, 'objects', hash.slice(0, 2), hash);
+            if ((await sha256OfFileStream(object)) !== hash) {
+              await makeWritable(object, mediaOps).catch(() => undefined);
+              await unlink(object).catch(() => undefined);
+              torn = true;
+              break;
+            }
+          }
+          continue;
+        }
         const content = tree.transformed.get(rel) ?? (await readFile(path.join(designDir, ...rel.split('/'))).catch(() => null));
         if (content === null || sha256(content) !== hash) {
           torn = true;
@@ -910,6 +1087,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
         }
         await putObject(versionsDir, hash, content);
       }
+      if (!torn && byReference > 0) log.warn('versions.media-by-reference', { ...who(slug), files: byReference });
       if (!torn) break;
       treeCache.delete(slug);
       tree = null;
@@ -965,7 +1143,10 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     return entry;
   };
 
-  const restoreNow = async (slug: string, vid: string): Promise<{ restorePoint: VersionSummary | null; restored: VersionSummary; before: VersionSummary }> => {
+  const restoreNow = async (
+    slug: string,
+    vid: string,
+  ): Promise<{ restorePoint: VersionSummary | null; restored: VersionSummary; before: VersionSummary; missingMedia?: { count: number; message: string } }> => {
     if (!VERSION_ID_PATTERN.test(vid)) throw new ApiError('bad-request', 'That is not a version id.');
     const designDir = await target.dir(slug);
     const { index } = await readableIndex(designDir);
@@ -975,11 +1156,16 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     // entries are neither written nor needed, so a missing object there does not block the restore.
     const caseFolds = foldsCase();
     const restoring = Object.entries(wanted.files).filter(([rel]) => isRestorable(rel, caseFolds));
+    const linkMedia = await linksMedia(slug);
 
-    // Every object must exist before anything is written.
+    // Every object must exist before anything is written, but media a `mediaRule: 'link'` target kept by reference
+    // (AD-11): that is brought back from the file still in place, or reported as gone.
     // Never through a link below `.versions`: a linked object or bucket is the `.versions` sentence.
-    for (const [, hash] of restoring) {
-      if ((await objectFile(versionsDir, hash)) === null) throw new ApiError('invalid', DAMAGED_VERSION_MESSAGE);
+    const byReference = new Set<string>();
+    for (const [rel, hash] of restoring) {
+      if ((await objectFile(versionsDir, hash)) !== null) continue;
+      if (linkMedia && mayBeLinkedMedia(rel)) byReference.add(rel);
+      else throw new ApiError('invalid', DAMAGED_VERSION_MESSAGE);
     }
 
     // Prepare design.json in memory, before the restore point and every write, so a refusal
@@ -1020,16 +1206,54 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
       restorePoint = await snapshotNow(slug, 'restore-point', { keep: wanted.id, required: true });
     }
 
+    const missing: string[] = [];
     for (const [rel, hash] of restoring) {
-      const bytes = rel === DESIGN_JSON_FILE && designBytes !== null ? designBytes : await readObject(versionsDir, hash);
       const destination = await resolveInside(designDir, rel.split('/'));
+      if (linkMedia) {
+        // A file whose bytes already match stays as it is (a 100 MB video is not written again).
+        if (rel !== DESIGN_JSON_FILE && current.files[rel] === hash) continue;
+        if (byReference.has(rel)) {
+          missing.push(rel);
+          continue;
+        }
+        const object = await objectFile(versionsDir, hash);
+        const info = object === null ? null : await lstat(object);
+        if (object !== null && info !== null && isLinkedMedia(rel, info.size)) {
+          await mkdir(path.dirname(destination), { recursive: true });
+          await makeWritable(destination, mediaOps);
+          const tmp = atomicTempPath(destination);
+          try {
+            await mediaOps.clone(object, tmp).catch(async () => {
+              await rm(tmp, { force: true }).catch(() => undefined);
+              try {
+                await mediaOps.link(object, tmp);
+                // Back in the board as a link to the object: read-only, as a snapshot's link leaves it.
+                await markReadOnly(tmp, mediaOps);
+              } catch {
+                await rm(tmp, { force: true }).catch(() => undefined);
+                await mediaOps.copy(object, tmp);
+              }
+            });
+            await rename(tmp, destination);
+          } catch (error) {
+            await rm(tmp, { force: true }).catch(() => undefined);
+            throw error;
+          }
+          continue;
+        }
+        await makeWritable(destination, mediaOps);
+      }
+      const bytes = rel === DESIGN_JSON_FILE && designBytes !== null ? designBytes : await readObject(versionsDir, hash);
       await mkdir(path.dirname(destination), { recursive: true });
       await writeAtomic(destination, bytes);
     }
     // Delete tracked files the version does not have (restore removes what was added since). The
     // current tree is tracked files only, so `references/` and `handoff/` are never deleted.
     for (const rel of relsToRemoveOnRestore(Object.keys(current.files), Object.keys(wanted.files), caseFolds)) {
-      await rm(await resolveInside(designDir, rel.split('/')), { force: true });
+      const file = await resolveInside(designDir, rel.split('/'));
+      // A read-only file (one versions share) is made writable first: Windows refuses to delete it otherwise.
+      if (linkMedia) await makeWritable(file, mediaOps).catch(() => undefined);
+      await rm(file, { force: true });
     }
     treeCache.delete(slug);
     target.emit(slug, 'files');
@@ -1045,7 +1269,13 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     // No restore point means the files already matched the newest version, which then holds the state from before.
     const before = restorePoint ?? latest;
     if (!before) throw new ApiError('internal', 'The version was restored, but Design Chamber could not find the state it replaced.');
-    return { restorePoint: restorePoint ? toSummary(restorePoint) : null, restored: toSummary(restored), before: toSummary(before) };
+    if (missing.length > 0) log.warn('versions.media-missing-on-restore', { ...who(slug), files: missing.length });
+    return {
+      restorePoint: restorePoint ? toSummary(restorePoint) : null,
+      restored: toSummary(restored),
+      before: toSummary(before),
+      ...(missing.length > 0 ? { missingMedia: { count: missing.length, message: missingMediaMessage(missing) } } : {}),
+    };
   };
 
   // Hand-edit coalescing (Phase 2 §2.4, AD-4), memory only: the tree the slug's last hand edit
