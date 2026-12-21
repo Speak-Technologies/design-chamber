@@ -187,6 +187,21 @@ describe('paste', () => {
     assert.ok(!JSON.stringify(odd.ops).includes('script'));
   });
 
+  test('a copy holding items and loose topics: the topics’ new map never takes the id of a copied item', () => {
+    // This build copies items or topics, never both; another build or a hand-made copy may hold both.
+    const json = fragment([{ id: 'map_1', type: 'sticky', text: 'named map_1' }], { topics: [{ id: 'tp_9', text: 'a loose topic' }] });
+    const result = pasteItems(BOARD, 'pg_1', json, { at: { x: 0, y: 0 } }, SLUG);
+    assert.ok(result.ok);
+    // Mutation: name the loose maps `map_1`, `map_2`, ... without looking at the copy: both adds get one id and the
+    // topics are skipped.
+    assert.equal(new Set(result.ids).size, 2, JSON.stringify(result.ids));
+    const done = applyOps(BOARD, result.ops);
+    assert.deepEqual(done.skipped, []);
+    const texts = JSON.stringify(done.board);
+    assert.ok(texts.includes('named map_1') && texts.includes('a loose topic'));
+    assert.ok(parseBoard(serializeBoard(done.board)).ok);
+  });
+
   test('a paste that would go over the board’s item cap is refused with the number', () => {
     const many = Array.from({ length: BOARD_ITEMS_MAX - 12 }, (_, n) => ({ id: `fill_${n}`, type: 'sticky', x: n, y: n, w: 200, h: 200 }));
     const full: BoardFile = { ...BOARD, pages: [BOARD.pages[0] as BoardFile['pages'][number], { id: 'pg_2', title: 'Later', items: many as unknown as BoardItem[] }] };

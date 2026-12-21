@@ -249,8 +249,16 @@ export const pasteItems = (board: BoardFile, pageId: string, json: string, place
   const page = board.pages.find((entry) => entry.id === pageId);
   if (page === undefined) return { ok: false, message: NO_PAGE };
 
-  // Topics copied on their own land as mind maps of their own, each topic the root of one.
-  const loose: Obj[] = fragment.topics.map((topic, n) => ({ id: `map_${n + 1}`, type: 'mindmap', x: n * BOARD_DUPLICATE_OFFSET, y: n * BOARD_DUPLICATE_OFFSET, root: topic }));
+  // Topics copied on their own land as mind maps of their own, each topic the root of one. A map's id is one the copy
+  // does not use, so it never stands for a copied item when the ids are made new below.
+  const inCopy = new Set([...fragment.items.flatMap((item) => [item.id, ...(item.type === 'mindmap' ? topicIds(own(item, 'root')) : [])]), ...fragment.topics.flatMap((topic) => topicIds(topic))]);
+  let mapNumber = 0;
+  const mapId = (): string => {
+    do mapNumber += 1;
+    while (inCopy.has(`map_${mapNumber}`));
+    return `map_${mapNumber}`;
+  };
+  const loose: Obj[] = fragment.topics.map((topic, n) => ({ id: mapId(), type: 'mindmap', x: n * BOARD_DUPLICATE_OFFSET, y: n * BOARD_DUPLICATE_OFFSET, root: topic }));
   const source: Obj[] = [...(fragment.items as unknown as Obj[]), ...loose];
   if (source.length === 0) return { ok: false, message: NOTHING_TO_PASTE };
   const incoming = source.reduce((sum, item) => sum + 1 + (item.type === 'mindmap' ? topicIds(own(item, 'root')).length : 0), 0);
