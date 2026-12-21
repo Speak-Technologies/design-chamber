@@ -43,6 +43,8 @@ import { ensureArtifactStore, type KnownItem } from '../artifacts/store.ts';
 import type { ServiceContext } from '../context.ts';
 import { ApiError, type Router } from '../http.ts';
 import type { EngineQuery } from '../data/engine.ts';
+import { viewFileBeside } from '../data/date-order.ts';
+import { setDataExportSource } from '../data/export-kinds.ts';
 import { DataKeyError, ensureDataKey, readDataKey } from '../data/key.ts';
 import { CACHE_AGES, readLive, writeLive } from '../data/live.ts';
 import { pageDatasets, pageKeyPrefix, pageResponse, readPage, sourceFileName, type PageFiles } from '../data/page.ts';
@@ -210,6 +212,18 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
     }),
   );
   ctx.onDispose(offParts);
+
+  // The ways out (AD-D19, WP-D8): the export job engine's data kinds read a page through this same guard and readers.
+  setDataExportSource(ctx, {
+    locate: async (slug) => {
+      const item = await assertDataPage(ctx, slug);
+      return { slug: item.slug, dir: item.dir };
+    },
+    read: readPage,
+    input: inputOf,
+    engine: () => service().engine,
+    viewFile: () => viewFileBeside(options.keyFile),
+  });
 
   router.on('GET /data/:slug', async ({ params }): Promise<DataPageResponse> => pageNow(await assertDataPage(ctx, params.slug)));
 

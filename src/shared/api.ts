@@ -1396,6 +1396,12 @@ export type DataPageResponse = {
   warnings: DesignWarning[];
   notice: 'first-live-source' | null;
   secretFiles: string[];
+  /**
+   * WP-D8 (AD-D16 rule 1): the text of the page's design system copy, `system/tokens.css`, for the chart palette
+   * (`systemTokensOfCss`). Present only when that file is a plain file of at most 256 KB of UTF-8 text with no NUL;
+   * absent otherwise, and in answers from an older service. Never a path.
+   */
+  systemTokensCss?: string;
 };
 /** Route 2 (answer ≤ `DATA_RESULTS_BYTES_MAX`). */
 export type DataQueryBody = {

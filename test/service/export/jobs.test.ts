@@ -278,13 +278,17 @@ test('a placeholder is replaced by the package that builds the kind, and only on
   await assert.rejects(jobs.start({ kind: 'board-pdf', slug: 'shop', options: {} } as unknown as ExportJobBody), (error: unknown) => error instanceof ApiError && error.message === NOT_BUILT_YET_SENTENCE);
 });
 
-test('the real engine has every board and data kind in its table, and keeps the picture kinds', async (t) => {
+test('the real engine keeps the board kinds not built, has the data kinds and keeps the picture kinds', async (t) => {
   const tmp = await useTmpRoot(t);
   const ctx = createFakeContext({ root: tmp.root });
   t.after(() => ctx.dispose());
   const jobs = ensureExportJobs(ctx, { browserPath: () => null });
-  for (const kind of WAYS_OUT_KINDS) {
+  for (const kind of BOARD_EXPORT_KINDS) {
     await assert.rejects(jobs.start({ kind, slug: 'shop', options: {} } as unknown as ExportJobBody), (error: unknown) => error instanceof ApiError && error.message === NOT_BUILT_YET_SENTENCE, kind);
+  }
+  // WP-D8 registered the data kinds: each answers for itself (here, with no data routes, that data pages can't be exported).
+  for (const kind of DATA_EXPORT_KINDS) {
+    await assert.rejects(jobs.start({ kind, slug: 'shop', options: {} } as unknown as ExportJobBody), (error: unknown) => error instanceof ApiError && error.message !== NOT_BUILT_YET_SENTENCE, kind);
   }
   // A kind that is built keeps its own answer: a design that is not there is a 404, not "Not built yet.".
   await assert.rejects(jobs.start({ kind: 'handoff', slug: 'shop', options: { projectDirectory: null, onlyChanged: false, zip: false } }), (error: unknown) => error instanceof ApiError && error.message !== NOT_BUILT_YET_SENTENCE && error.message !== NOT_AVAILABLE_SENTENCE);

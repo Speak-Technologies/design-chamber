@@ -53,6 +53,11 @@ export type DataEngine = {
   query: (query: EngineQuery) => Promise<DataResultsResponse>;
   trace: (query: EngineQuery, ref: TraceRef) => Promise<EngineTrace>;
   rows: (query: EngineQuery, which: { dataset?: DataId; ref?: TraceRef; offset: number; limit: number }) => Promise<EngineRows>;
+  /**
+   * A dataset's whole table before any filter (the CSV export, AD-D19): the page's filters, their defaults and the story's
+   * are not applied, so a calc dataset is worked out from every row of its source. Rows are read in place, never copied.
+   */
+  table: (query: Omit<EngineQuery, 'body'>, dataset: DataId) => Promise<{ ok: true; table: DataTable } | { ok: false; message: string }>;
   /** Forgets memoised results and built tables (the store keeps its own). */
   clear: () => void;
   /** Memoised results kept, and how many parts were answered from the memo or worked out since the engine started. */
@@ -279,10 +284,30 @@ export const createDataEngine = (options: DataEngineOptions = {}): DataEngine =>
     }
   };
 
+  const table = async (q: Omit<EngineQuery, 'body'>, dataset: DataId): Promise<{ ok: true; table: DataTable } | { ok: false; message: string }> => {
+    try {
+      // A file or saved dataset whose rows can't be read says why (the store keeps the table, so the run reads it once).
+      const own = q.datasets.find((one) => one.id === dataset);
+      if (own?.source != null) {
+        const loaded = await store.load(own.source);
+        if (!loaded.ok) return { ok: false, message: loaded.message };
+      }
+      const run = await runFor({ definition: { ...q.definition, filters: [] }, datasets: q.datasets, body: { view: 'dashboard', filters: {} } });
+      await run.prepare();
+      const found = run.tableOf(dataset);
+      if (found !== null) return { ok: true, table: found };
+      // Why it has none, in the words the Sources panel uses (a file that isn't there, a kind not shipped).
+      return { ok: false, message: q.datasets.find((one) => one.id === dataset)?.failed ?? 'This dataset has no rows to show.' };
+    } catch (error) {
+      return { ok: false, message: error instanceof BudgetSpent ? BUDGET_SENTENCE : 'This dataset has no rows to show.' };
+    }
+  };
+
   return {
     query,
     trace,
     rows,
+    table,
     clear: () => {
       memo.clear();
       calcs.clear();

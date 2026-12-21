@@ -4,10 +4,10 @@ Data pages ship from Phase 4 PR 4 (`documentation/specs/phase-4-build-plan.md`):
 (New data page from a file, or `/data <brief>` in a chat, one step), and `dc check`, `dc look` and `dc read` cover them.
 Sources are files the user adds, rows the agent saves, and calculated tables; web addresses and queries run through
 the agent (live data) are Phase 5, so their routes answer "Not built yet." and nothing in the UI calls them. Filters,
-saved-row editing and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21). Exports
-(PNG, PDF, a single file, CSV, ZIP), comments sent to the chat, hand edits, saved-row editing and Duplicate
-are not built yet either. Story, Present and Read aloud are built: see
-[data-story-and-read-aloud.md](data-story-and-read-aloud.md). A build from before that release shows a data folder as a card from a newer Design Chamber,
+saved-row editing and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21). The service side of the exports
+(PNG, PDF, a single file, CSV, ZIP; "Ways out" below) is built; the Export menu that starts them is not yet. Story,
+Present and Read aloud are built: see [data-story-and-read-aloud.md](data-story-and-read-aloud.md). Comments sent to the chat, hand edits, saved-row editing and Duplicate
+are not built yet either. A build from before that release shows a data folder as a card from a newer Design Chamber,
 and every route there refuses it without reading or writing anything. This page covers the window, described first (what it does with the page's numbers and the rules it keeps), then adding data,
 the engine ("How the numbers are worked out") and the service's routes ("The service side"). The screen itself,
 state by state, is in [pages/data-page.md](../pages/data-page.md).
@@ -314,9 +314,45 @@ Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until
 - **A data.json that can't be read** is shown with its problem; changes are refused until the agent fixes it.
 - **An upload refused before it is added** (a stale page, a workbook) is removed, so the next try can start at once.
 
+### Ways out (WP-D8)
+
+The service writes a data page out five ways, each through the export job engine except the ZIP, and every one says
+"This file contains your data." The kinds and their bodies are in
+[Pictures, PDF and slides export](picture-export.md), "Data pages".
+
+- **CSV.** One dataset's whole table, every row, before any filter (the page's filters, their defaults and the
+  story's are not applied, and a calculated dataset is worked out from every row of its source). `{ part }` exports the
+  dataset that part reads; a text part has none and says "That part has no rows behind it to export." UTF-8 with a
+  byte order mark, lines ending CRLF, RFC 4180 quoting (a comma, a quote or a line break, a lone CR included). Numbers,
+  money and percentages are written raw (`1234.5`, `-250`, `0.25`), dates as `2024-02-29`, dates and times as ISO
+  instants in UTC, yes/no as `yes` and `no`, an empty cell for a missing value. A NUL is dropped; every other
+  character is kept. **The formula guard:** a text cell, the header row included, that starts with `=`, `+`, `-`, `@`,
+  a tab or a carriage return (or the full-width `＝＋－＠`) gets a leading `'`, so a spreadsheet shows it as text. A
+  typed number is never prefixed, so `-250` stays a number. Over 500 MB it stops and saves nothing. A dataset or part
+  that is no longer on the page says so in a plain sentence.
+- **The single-file snapshot** (static). The dashboard, then every story step, drawn at 1,280 px as one HTML file in
+  the page's colours, under the line "Snapshot from <date>. Numbers don't update." It has no script, no link and no
+  address of any kind (the charts are inline SVG, the styles inline, a CSP that allows nothing to load), so it opens
+  anywhere and can't reach the network. Over 30 MB, later story steps are left out and the file says how many.
+  Filters can't be changed in it; an interactive snapshot is KI-420.
+- **PNG and PDF.** Drawn in the offline browser from the same script-free HTML as `dc check`, with the title, the
+  "as of" line and the design system's chart colours. The story is one picture (in a ZIP) or one PDF page per step.
+  With no filters chosen, each step still differs from the next by its own parts, text and filters.
+- **ZIP** (`POST /designs/:slug/export`, `format: "zip"`, dispatched by the item's type). The page's own files under
+  `<slug>/`: `artifact.json`, `data.json`, `sources/`, `saved/`, `assets/`, and from `system/` only the copy's
+  stylesheets, fonts, logos and icons. Never `.chamber/` (the service's state: `live.json`, held rows, the check's
+  pictures), `incoming/`, `.versions/`, `references/`, `handoff/`, a link or a Mac metadata file; on a disk that folds
+  case, a differently cased `.Chamber` is still left out. AD-D19's `rows/` (live rows) has nothing to copy until live
+  sources ship (Phase 5); the ZIP adds it then. The answer has no notes field, so the menu shows "This file contains your data."
+  itself.
+- **The palette.** `GET /data/:slug` carries `systemTokensCss`, the text of the page's `system/tokens.css` (a plain
+  file of at most 256 KB of UTF-8 with no NUL, never through a link, never a path), for the window's chart palette;
+  the exports read the same file.
+
 ### Where it lives
 
 `src/service/routes/data.ts`, `src/service/data/` (`service.ts`, `page.ts`, `sources.ts`, `live.ts`, `key.ts`,
-`files.ts`, `part-picture.ts`, `check.ts`, `check-adapter.ts`, `adapter.ts`, `data-read.ts`), `src/service/staged-uploads.ts`,
+`files.ts`, `part-picture.ts`, `check.ts`, `check-adapter.ts`, `adapter.ts`, `data-read.ts`, and the ways out in
+`export-kinds.ts`, `export-view.ts`, `export-zip.ts`, `system-copy.ts`), `src/shared/data/csv-write.ts`, `src/service/staged-uploads.ts`,
 `src/shared/data/sniff.ts`, `src/shared/data/source-names.ts`, `src/shared/data/part-picture-svg.ts`, and the guest
 fake in `src/guest/fakes/data.ts`. Tests: `test/service/data/` and `test/guest/fake-data.test.ts`.
