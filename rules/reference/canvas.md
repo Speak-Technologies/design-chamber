@@ -90,7 +90,7 @@ A hand style changes only the part's own `style` attribute, found by where the p
 
 - Write static content as HTML. A part a script builds or moves cannot be found in the file, so the user must ask you instead. A script that adds elements to a parent also locks its other children. Let scripts only toggle classes and text.
 - Avoid `!important` on a part's look; the user's inline style cannot beat it.
-- Put colours, fonts, sizes and spacing in tokens.css as `:root` custom properties and use `var(--name)`. With a design system linked, the Properties panel lists its tokens by name (your tokens.css values win) and writes `var(--name)`; with none linked it lists none.
+- Put colours, fonts, sizes and spacing in tokens.css as `:root` custom properties and use `var(--name)`. The Properties panel lists the linked system's tokens by name (your tokens.css values win), else your own tokens.css ones, and writes `var(--name)`.
 - Never rewrite a part the user styled without saying so. Read the file first and keep their `style`; if you must replace it, say what and why.
 - Leave `data-dc-*` marks as they are. `data-dc-group` is a wrapper `<div>` Design Chamber made when the user grouped parts: keep it. Never write `data-dc-src` yourself.
 - A shared CSS rule or a file under `system/` cannot be changed by hand yet. The user asks you.

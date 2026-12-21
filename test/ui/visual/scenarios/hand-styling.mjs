@@ -7,6 +7,8 @@
 // has no Properties (D-C5). The harness backend answers edits with "not built yet", so the scenario answers the
 // write, the Undo, the stale refusal and the script-made file itself (`p.route`), as edit-text.mjs does. DC_PROPS_ONLY=<tag regex> limits the variants while iterating.
 
+import { coffeeHome } from '../fake-docs.ts';
+
 const VARIANTS = [
   ['page', 1400, 'dark'],
   ['page', 1400, 'light'],
@@ -69,14 +71,23 @@ export const run = async (helpers) => {
     }
 
     // Click a grid of points over the board until the toolbar names an element whose label matches `want`.
-    const pickWhere = async (want) => {
+    const pickWhere = async (want, rows = null) => {
       const board = await p.rect('.dc-board[data-board="home@laptop"]');
-      for (const fy of [0.46, 0.5, 0.54, 0.42, 0.58, 0.62, 0.38, 0.66, 0.7, 0.3, 0.78, 0.86, 0.22, 0.16]) {
+      for (const fy of rows ?? [0.46, 0.5, 0.54, 0.42, 0.58, 0.62, 0.38, 0.66, 0.7, 0.3, 0.78, 0.86, 0.22, 0.16]) {
         for (const fx of [0.3, 0.12, 0.45, 0.6, 0.78]) {
           await p.clickAt(board.x + board.w * fx, board.y + board.h * fy);
           await p.settle(260);
           const name = await attr(`${TOOLBAR} [role=toolbar]`, 'aria-label');
           if (name && want.test(name)) return name;
+          // On the rail with the sheet open a click shows the part in the panel, with no card and no toolbar: its title
+          // names it (b "Ember & Oak" for the toolbar's Actions for b 'Ember & Oak').
+          if (rail && !name && (await visible(BODY))) {
+            for (let i = 0; i < 8; i += 1) {
+              const title = straight((await text('.dc-props-title')) ?? '').replace(/"/g, "'");
+              if (want.test(`Actions for ${title}`)) return `Actions for ${title}`;
+              await p.settle(200);
+            }
+          }
           if (await visible('.dc-composer')) {
             await p.key('Escape', { focus: '.dc-composer textarea' });
             await p.settle(120);
@@ -213,14 +224,20 @@ export const run = async (helpers) => {
     await p.key('Escape', { focus: FIELD('font-size') });
     await p.clearRoutes();
 
-    // 6c. clicking another part with a valid typed value writes it once, then the panel shows the new part
+    // 6c. clicking another part with a valid typed value and a refused one: the valid one is written once, the refused one
+    // goes back, and the new part says once what wasn't saved
     await p.route('POST /designs/:slug/edits', { body: SAVED });
     await p.type(FIELD('letter-spacing'), '2px');
+    await p.type(FIELD('font-size'), 'banana');
+    await checkSoon(() => visible(`${BODY} .dc-prop[data-prop="font-size"] .dc-prop-error`), `${tag}: banana is refused next to Size`);
     const beforeMove = await p.routeHits('POST /designs/:slug/edits');
     const h1 = await pickWhere(/^Actions for h1 /);
     check(h1 !== null, `${tag}: the headline is clicked (${h1})`);
     await checkSoon(async () => ((await text('.dc-props-title')) ?? '').startsWith('h1'), `${tag}: the panel moves to the headline (${await text('.dc-props-title')})`);
-    check((await p.routeHits('POST /designs/:slug/edits')) === beforeMove + 1, `${tag}: the typed letter spacing was written once for the first part`);
+    check((await p.routeHits('POST /designs/:slug/edits')) === beforeMove + 1, `${tag}: the typed letter spacing was written once for the first part, without the refused size`);
+    // A click on a part with the sheet open shows it in the panel with no comment card: the two would hide the whole wall.
+    if (rail) await checkSoon(async () => !(await p.guest("return !!doc.querySelector('.dc-pop.dc-composer')")), `${tag}: on the rail the click opens no comment card while the sheet is open`);
+    await checkSoon(async () => straight((await text('.dc-props-note')) ?? '').startsWith("Size wasn't saved."), `${tag}: the headline's panel says once what wasn't saved (${await text('.dc-props-note')})`);
     await p.clearRoutes();
 
     // ---- Stage 2: contrast, tokens, copy and paste the look, flip, move, resize ----
@@ -240,6 +257,9 @@ export const run = async (helpers) => {
     await p.type(FIELD('color'), '#1d2423');
     await checkSoon(async () => ((await text(contrast)) ?? '').startsWith('Good contrast ('), `${tag}: good contrast in words (${await text(contrast)})`);
     await p.shot(`${tag}-7-contrast`);
+    // A fill of currentcolor is the text's own colour (1 to 1), never read as black.
+    await p.type(FIELD('background-color'), 'currentcolor');
+    await checkSoon(async () => straight((await text(contrast)) ?? '').startsWith('Poor contrast (1 to 1).'), `${tag}: currentcolor as the fill is the text colour (${await text(contrast)})`);
     await p.key('Escape', { focus: FIELD('color') });
 
     // 9. tokens: the linked system's colours (dark variants) or, with no system, the design's own tokens.css (light), listed
@@ -254,9 +274,17 @@ export const run = async (helpers) => {
     const from = straight((await text(`${BODY} .dc-prop[data-prop="color"] .dc-prop-tokens-from`)) ?? '');
     check(from === (linked ? 'From Tidepool' : 'From this design'), `${tag}: the list says where the tokens come from (${from})`);
     check((await attr(tokensButton, 'aria-expanded')) === 'true', `${tag}: the token button says it is open`);
+    if (rail) check(!(await p.guest("return !!doc.querySelector('.dc-pop.dc-composer')")), `${tag}: on the rail no comment card sits over the wall with the sheet open`);
     await p.shot(`${tag}-8-tokens`);
+    // A finger: every token row is a 44 px target.
+    await p.guest('doc.documentElement.dataset.dcPointer = "coarse"');
+    const rowHeights = await p.guest(`return [...doc.querySelectorAll('${BODY} .dc-prop[data-prop="color"] .dc-prop-token')].map((n) => n.getBoundingClientRect().height)`);
+    check(rowHeights.length > 0 && rowHeights.every((one) => one >= 44), `${tag}: token rows are 44 px for a finger (${rowHeights.join(', ')})`);
+    await p.shot(`${tag}-8b-tokens-coarse`);
+    await p.guest('doc.documentElement.dataset.dcPointer = "fine"');
     await p.click(`${BODY} .dc-prop[data-prop="color"] .dc-prop-token[data-token="${tok}"]`);
     await checkSoon(async () => (await value(FIELD('color'))) === `var(${tok})`, `${tag}: choosing ${tok} writes var(${tok}) (${await value(FIELD('color'))})`);
+    await checkSoon(async () => /contrast \(\d/.test((await text(contrast)) ?? ''), `${tag}: the contrast line reads the token's colour (${await text(contrast)})`);
     await p.key('Escape', { focus: FIELD('color') });
     await p.type(FIELD('color'), raw);
     await checkSoon(async () => straight((await text(`${BODY} .dc-prop[data-prop="color"] .dc-prop-same`)) ?? '').startsWith(`Same as ${tok}. Use the token?`), `${tag}: a raw value equal to ${tok} offers the token`);
@@ -340,6 +368,84 @@ export const run = async (helpers) => {
     await p.settle(900);
     check((await hits()) === beforeKeys + 1, `${tag}: three Alt+Shift+arrow presses are one write (${(await hits()) - beforeKeys})`);
     await p.clearRoutes();
+
+    // The file the scenario serves as Home for the next two steps (render and source alike), and back to the fake's own.
+    const serve = async (html) => {
+      if (html === null) await p.clearRoutes();
+      else {
+        await p.route('GET /designs/:slug/render/chunk', { body: html });
+        await p.route('GET /designs/:slug/source', { body: { text: html, bytes: html.length, sha256: `src:${html.length}:${html.indexOf('Roast to order')}`, utf8: true, link: false }, delayMs: 700 });
+      }
+      await p.route('POST /designs/:slug/edits', { body: SAVED });
+    };
+    const reloadHome = async () => {
+      await p.guest('win.__dcFake.writeFile("coffee-subscription", "screens/home.html")');
+      await p.settle(400);
+      await p.waitFor('return doc.querySelector(\'.dc-board[data-board="home@laptop"]\')?.dataset.state === "ready"', 'Home to load again', 20000);
+      await p.settle(400);
+    };
+    const home = coffeeHome();
+    const brand = '<b>Ember &amp; Oak</b>';
+    const navList = home.slice(home.indexOf('<ul>'), home.indexOf('</ul>') + 5);
+    check(home.includes(`<nav>${brand}${navList}`), `${tag}: the harness Home's nav is the brand, then its links`);
+
+    // 14. Alt+arrows on a part in a flex row (the nav's brand name): it swaps with its neighbour in one element edit, a
+    // second press while the file is read again does nothing (never the old base), and the panel follows the part to its
+    // new place in the new document.
+    await closePanel();
+    // Bring Home's top (its nav) into the wall's view, below the wall's own bars.
+    const homeTop = await p.rect('.dc-board[data-board="home@laptop"]');
+    const wallBox = await p.rect('.dc-wall');
+    if (homeTop.y < wallBox.y + 80) {
+      await p.wheel(homeTop.x + homeTop.w / 2, wallBox.y + wallBox.h / 2, 0, homeTop.y - (wallBox.y + 80));
+      await p.settle(500);
+    }
+    const card = await pickWhere(/^Actions for b 'Ember/, [0.045, 0.035, 0.055]);
+    check(card !== null, `${tag}: the brand name in the nav is clicked (${card})`);
+    await p.click(`${TOOLBAR} [data-action=properties]`);
+    await ready();
+    const boxBefore = await p.rect('.dc-resize');
+    await serve(home.replace(`<nav>${brand}${navList}`, `<nav>${navList}${brand}`));
+    const beforeSwap = await hits();
+    await p.key('ArrowRight', { alt: true, focus: '.dc-wall' });
+    await p.settle(150);
+    await p.key('ArrowRight', { alt: true, focus: '.dc-wall' });
+    await checkSoon(async () => (await hits()) === beforeSwap + 1, `${tag}: Alt+Right swaps the part in one write`);
+    await p.settle(1200);
+    check((await hits()) === beforeSwap + 1, `${tag}: a second press while the file is read again writes nothing (${(await hits()) - beforeSwap})`);
+    await reloadHome();
+    await ready();
+    await checkSoon(async () => straight((await text('.dc-props-title')) ?? '').startsWith('b "Ember'), `${tag}: the panel stays on the brand name (${await text('.dc-props-title')})`);
+    await checkSoon(async () => (await visible('.dc-resize')) && (await p.rect('.dc-resize')).x > boxBefore.x + 5, `${tag}: its handles moved with it to its new place`);
+    await p.shot(`${tag}-10-swapped`);
+
+    // 15. Alt+arrows on a part placed absolutely: 1 px a press by its own left, previewed, one write after a pause; Esc
+    // during a run puts it back with nothing written.
+    const badge = '<p id="badge" class="sans" style="position:absolute;left:560px;top:118px;margin:0;padding:8px 16px;background:#fffaf3;border-radius:999px;font-size:14px">Ships every Tuesday</p>';
+    await serve(home.replace('</body>', `${badge}</body>`));
+    await reloadHome();
+    await closePanel();
+    const placed = await pickWhere(/^Actions for p 'Ships every Tuesday/, [0.16, 0.17, 0.18]);
+    check(placed !== null, `${tag}: the placed badge is clicked (${placed})`);
+    await p.click(`${TOOLBAR} [data-action=properties]`);
+    await ready();
+    check((await value(FIELD('left'))) === '560px', `${tag}: the badge's left is 560px (${await value(FIELD('left'))})`);
+    check((await p.guest('return [...doc.querySelectorAll(".dc-resize-handle")].filter((n) => !n.hidden).length')) >= 3, `${tag}: a placed part has handles on its sides too`);
+    const beforeNudge = await hits();
+    for (let i = 0; i < 3; i += 1) await p.key('ArrowRight', { alt: true, focus: '.dc-wall' });
+    await checkSoon(async () => (await value(FIELD('left'))) === '563px', `${tag}: three presses preview 3 px (${await value(FIELD('left'))})`);
+    await p.settle(1500);
+    check((await hits()) === beforeNudge + 1, `${tag}: and are written once (${(await hits()) - beforeNudge})`);
+    const beforeEsc = await hits();
+    await p.key('ArrowDown', { alt: true, focus: '.dc-wall' });
+    await p.key('Escape', { focus: '.dc-wall' });
+    await p.settle(900);
+    check((await hits()) === beforeEsc, `${tag}: Esc during a run writes nothing`);
+    check((await value(FIELD('top'))) === '118px', `${tag}: and puts the badge back (${await value(FIELD('top'))})`);
+    await p.shot(`${tag}-11-nudged`);
+    await serve(null);
+    await p.clearRoutes();
+    await reloadHome();
 
     // 7. a part the file does not hold (a script made it): blocked, Ask the agent fills the ask bar
     await p.route('GET /designs/:slug/source', { body: { text: '<!doctype html><html><head><title>x</title></head><body><p>Something else</p></body></html>', bytes: 80, sha256: 'f'.repeat(64), utf8: true, link: false } });

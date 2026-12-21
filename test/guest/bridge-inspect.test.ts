@@ -117,6 +117,46 @@ describe('inspectReportOf: the colours behind the element and its box (WP-C5a)',
     assert.deepEqual(inspectReportOf(gap.p, envOf([], { computed: gap.computed }), '')?.backdrop, ['rgba(0, 0, 0, 0.1)']);
   });
 
+  /** The same nest with any computed property per tag: { 'background-image': { section: '...' } }. */
+  const nestProps = (props: Record<string, Record<string, string>>) => {
+    const p = h('p', { class: 'lead' }, 'On top');
+    fakeDocument(h('body', {}, h('main', {}, h('section', {}, h('div', {}, p)))));
+    const computed = (element: FakeElement, prop: string): string => props[prop]?.[element.tagName.toLowerCase()] ?? '';
+    return { p, computed };
+  };
+  const flagOf = (props: Record<string, Record<string, string>>) => {
+    const { p, computed } = nestProps(props);
+    return inspectReportOf(p, envOf([], { computed }), '')?.backdropImage;
+  };
+  const OPAQUE_MAIN = { 'background-color': { p: 'rgba(0, 0, 0, 0)', div: 'rgba(0, 0, 0, 0)', section: 'rgba(0, 0, 0, 0)', main: 'rgb(0, 0, 255)' } };
+
+  test('backdropImage: a gradient on a parent, a picture on a grandparent, on the opaque one itself', () => {
+    assert.equal(flagOf({ ...OPAQUE_MAIN, 'background-image': { div: 'linear-gradient(rgb(17, 17, 17), rgb(0, 0, 0))' } }), true);
+    assert.equal(flagOf({ ...OPAQUE_MAIN, 'background-image': { section: 'url("https://example.com/x.png")' } }), true);
+    assert.equal(flagOf({ ...OPAQUE_MAIN, 'background-image': { main: 'image-set(url("a.png") 1x)' } }), true);
+  });
+
+  test('backdropImage: none anywhere, or an image only past the first opaque colour, is no flag', () => {
+    assert.equal(flagOf({ ...OPAQUE_MAIN, 'background-image': { p: 'none', div: 'none', section: 'none', main: 'none' } }), false);
+    assert.equal(flagOf({ ...OPAQUE_MAIN, 'background-image': { body: 'linear-gradient(red, blue)' } }), false);
+    // An opaque part over a parent with a picture: the part's own colour is what the text sits on.
+    assert.equal(flagOf({ 'background-color': { p: 'rgb(255, 255, 255)' }, 'background-image': { div: 'url("x.png")' } }), false);
+  });
+
+  test('backdropImage: with nothing opaque the body and the page count too', () => {
+    assert.equal(flagOf({ 'background-image': { body: 'linear-gradient(red, blue)' } }), true);
+    assert.equal(flagOf({ 'background-image': { html: 'url("bg.png")' } }), true);
+  });
+
+  test('backdropImage: a blend mode or text clipped to a background on the way is no plain colour either', () => {
+    assert.equal(flagOf({ ...OPAQUE_MAIN, 'mix-blend-mode': { p: 'difference' } }), true);
+    assert.equal(flagOf({ ...OPAQUE_MAIN, 'mix-blend-mode': { section: 'multiply' } }), true);
+    assert.equal(flagOf({ ...OPAQUE_MAIN, 'mix-blend-mode': { p: 'normal', div: 'normal' } }), false);
+    assert.equal(flagOf({ ...OPAQUE_MAIN, 'background-clip': { div: 'text' } }), true);
+    assert.equal(flagOf({ ...OPAQUE_MAIN, '-webkit-background-clip': { p: 'text' } }), true);
+    assert.equal(flagOf({ ...OPAQUE_MAIN, 'background-clip': { p: 'border-box' } }), false);
+  });
+
   test(`at most ${INSPECT_BACKDROP_MAX} colours however deep the stack`, () => {
     let inner = h('p', {}, 'deep');
     const p = inner;
@@ -223,7 +263,28 @@ describe('the page side of inspect-result: forged and oversized reports', () => 
     assert.deepEqual(clean.backdrop, ['rgba(0, 0, 0, 0)', 'oklch(0.7 0.1 200 / 0.5)', 'rgb(255, 255, 255)']);
     assert.deepEqual(clean.rect, { x: -40.5, y: 1e6, w: 0, h: 12.25 });
     const old = cleanInspectReport({ ...parsed.report, backdrop: undefined, rect: undefined } as InspectReport);
-    assert.equal('backdrop' in old || 'rect' in old, false, 'a report from an older frame stays without them');
+    assert.equal('backdrop' in old || 'rect' in old || 'backdropImage' in old, false, 'a report from an older frame stays without them');
+  });
+
+  test('backdropImage: a boolean is kept as it is; anything else is dropped, never read as true', () => {
+    const base = {
+      target: { steps: [{ tag: 'p', nth: 0, of: 1, children: 1 }], id: null, className: '', textHead: '' },
+      computed: [],
+      rules: [],
+      ownStyle: '',
+      layout: { parentDisplay: '', position: '' },
+      media: null,
+    };
+    for (const flag of [true, false]) {
+      const parsed = parseFrameMessage(asMessage({ ...base, backdropImage: flag } as InspectReport));
+      assert.ok(parsed && parsed.type === 'inspect-result' && parsed.report);
+      assert.equal(cleanInspectReport(parsed.report).backdropImage, flag);
+    }
+    for (const bad of ['true', 1, null, {}, ['x']]) {
+      const parsed = parseFrameMessage(asMessage({ ...base, backdropImage: bad } as unknown as InspectReport));
+      assert.ok(parsed && parsed.type === 'inspect-result' && parsed.report, JSON.stringify(bad));
+      assert.equal('backdropImage' in cleanInspectReport(parsed.report), false, JSON.stringify(bad));
+    }
   });
 
   test('preview-style from the page: values checked for shape and count', () => {

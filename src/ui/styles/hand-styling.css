@@ -478,7 +478,8 @@
 [data-dc-pointer='coarse'] .dc-prop-input.oc-sdk-input,
 [data-dc-pointer='coarse'] .dc-prop-select button,
 [data-dc-pointer='coarse'] .dc-prop-swatch,
-[data-dc-pointer='coarse'] .dc-prop-summary {
+[data-dc-pointer='coarse'] .dc-prop-summary,
+[data-dc-pointer='coarse'] .dc-prop-token {
   min-height: var(--dc-touch);
 }
 [data-dc-pointer='coarse'] .dc-prop-swatch {

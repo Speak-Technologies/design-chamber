@@ -107,7 +107,8 @@ const canvas2d = ((): CanvasRenderingContext2D | null => {
 })();
 export const normalisedColour = (value: string): string | null => {
   const text = value.trim();
-  if (text === '' || canvas2d === null) return null;
+  // A canvas has no element to take currentcolor from and reads it as black: it is no colour of its own.
+  if (text === '' || canvas2d === null || /currentcolor/i.test(text)) return null;
   // Two different starting colours: a value the canvas refuses leaves each as it was, so it is caught either way.
   canvas2d.fillStyle = '#010203';
   canvas2d.fillStyle = text;

@@ -191,6 +191,13 @@ export type InspectReport = {
    * ±`INSPECT_RECT_MAX`, `w` and `h` ≥ 0. The frame leaves it out when the box is outside those bounds.
    */
   rect?: Rect;
+  /**
+   * Phase 4 WP-C5a (additive): something other than plain colours is behind the text, so `backdrop` alone can't give its
+   * contrast. True when the element or any ancestor up to and including the first opaque one (or up to the page itself
+   * when none is opaque) has a `background-image` other than `none`, a `mix-blend-mode` other than `normal`, or a
+   * background clipped to its text. `cleanInspectReport` keeps it only when it is a boolean.
+   */
+  backdropImage?: boolean;
 };
 
 /** Phase 4 WP-C5a: background colours one report carries, the element's own first. */

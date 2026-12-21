@@ -6,6 +6,8 @@
 // folder for a mutation check).
 
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import { buildSkillReferenceDocs, SKILL_REFERENCE_DOC_MAX } from '../../src/shared/agent/skill-doc.ts';
@@ -159,6 +161,14 @@ test('"design_check has no wall option yet" is true until the tool gets a wall o
   } else {
     assert.deepEqual(saying.sort(), ['canvas.md', 'see.md'], `TOOL_INPUT has no wall option, so canvas.md and see.md should both say "design_check ${NO_WALL_SENTENCE}"; only ${saying.join(', ') || 'neither'} does.`);
   }
+});
+
+test('canvas.md says what the token pickers list, linked or not, as the panel does', async () => {
+  // The panel offers the design's own tokens.css when no system is linked ("From this design"); the doc must not say it lists none.
+  const panel = await readFile(path.resolve(import.meta.dirname, '..', '..', 'src', 'ui', 'wall', 'feature-properties.ts'), 'utf8');
+  assert.ok(panel.includes("tokensFrom = 'From this design'"), 'the Properties panel no longer lists the design’s own tokens.css when no system is linked: change the token sentence in canvas.md (Tokens) and this test.');
+  mustSay('canvas.md', canvas, "lists the linked system's tokens by name (your tokens.css values win), else your own tokens.css ones, and writes `var(--name)`", 'the Properties panel lists the design’s own tokens.css when no system is linked');
+  assert.ok(!canvas.includes('with none linked it lists none'), 'canvas.md still says the panel lists no tokens without a linked system');
 });
 
 test('canvas.md as the skill ships it fits the doc cap, and neither doc has an em dash', async () => {

@@ -15,7 +15,8 @@ import { rgbaOf, setPending, type FieldSpec, type Pending } from './properties-m
 export type ContrastLine = { text: string; tone: 'good' | 'poor' | 'unknown' };
 
 export const CONTRAST_UNKNOWN_TEXT = 'Contrast can’t be measured here: the fill behind this text comes from another part.';
-export const CONTRAST_IMAGE_TEXT = 'Contrast can’t be measured over a background image.';
+export const CONTRAST_IMAGE_TEXT = 'Contrast can’t be measured here: a picture, gradient or blend is behind this text.';
+export const CONTRAST_TEXT_UNREADABLE = 'Contrast can’t be measured here: the text colour isn’t a plain colour.';
 export const CONTRAST_PAGE_TEXT = 'This text sits on the page background, and the browser picks that colour, so its contrast can’t be measured here.';
 export const CONTRAST_UNREADABLE_TEXT = 'Contrast can’t be measured here: a fill behind this text isn’t a plain colour.';
 
@@ -30,14 +31,23 @@ const ratioWords = (ratio: number): string => {
  * The fills behind the text are the part's own (as typed now, else as the frame read it) and then the frame's `backdrop`
  * list outward, read up to the first opaque one and laid over each other in order (at most `INSPECT_BACKDROP_MAX`, as the
  * frame sends). A colour it can't read, no opaque fill (the page background the browser picks) or a frame that sent no
- * list says it can't be measured: never a number it did not measure. Null when the text colour itself can't be read.
+ * list says it can't be measured: never a number it did not measure, and so does a text colour it can't read.
  */
 export const contrastLineOf = (
-  input: { colour: Rgba | null; ownFill: string; backdrop: readonly string[] | null; fillImage: boolean; fontPx: number | null; weight: number | null },
+  input: {
+    colour: Rgba | null;
+    ownFill: string;
+    backdrop: readonly string[] | null;
+    /** The frame saw a picture, gradient, blend or clipped text behind the text (`InspectReport.backdropImage`). */
+    backdropImage?: boolean;
+    fillImage: boolean;
+    fontPx: number | null;
+    weight: number | null;
+  },
   parse: (text: string) => Rgba | null = rgbaOf,
-): ContrastLine | null => {
-  if (input.colour === null) return null;
-  if (input.fillImage) return { text: CONTRAST_IMAGE_TEXT, tone: 'unknown' };
+): ContrastLine => {
+  if (input.fillImage || input.backdropImage === true) return { text: CONTRAST_IMAGE_TEXT, tone: 'unknown' };
+  if (input.colour === null) return { text: CONTRAST_TEXT_UNREADABLE, tone: 'unknown' };
   const own = input.ownFill.trim() === '' ? 'transparent' : input.ownFill;
   const texts = [own, ...(input.backdrop ?? []).slice(1)].slice(0, INSPECT_BACKDROP_MAX);
   const chain: Rgba[] = [];
@@ -54,7 +64,71 @@ export const contrastLineOf = (
   return ratio >= aim ? { text: `Good contrast (${words} to 1)`, tone: 'good' } : { text: `Poor contrast (${words} to 1). Aim for ${aim} or more.`, tone: 'poor' };
 };
 
+const VAR_REF = /^var\(\s*(--[A-Za-z0-9_-]{1,64})\s*\)$/;
+
+/**
+ * A colour value as the contrast can read it, or null. A plain colour is itself; `var(--name)` is that colour token's
+ * value (a token just picked); `currentcolor` is the text colour (`current`), never the canvas's black; any other value
+ * the file already has (`unchanged`) is what the browser computed for it.
+ */
+export const readableColour = (
+  value: string,
+  context: { unchanged: boolean; computed: string | null; current: string | null; tokens: readonly PanelToken[] },
+  parse: (text: string) => Rgba | null = rgbaOf,
+): string | null => {
+  const text = value.trim();
+  const computed = context.unchanged && context.computed !== null && parse(context.computed) !== null ? context.computed : null;
+  if (/currentcolor/i.test(text)) return computed ?? (context.current !== null && parse(context.current) !== null ? context.current : null);
+  if (text !== '' && parse(text) !== null) return text;
+  const name = VAR_REF.exec(text)?.[1];
+  const token = name === undefined ? undefined : context.tokens.find((one) => one.name === name);
+  if (token !== undefined && parse(token.value) !== null) return token.value;
+  return computed;
+};
+
+// ---------------------------------------------------------------- moving to another part
+
+/**
+ * Typed values when the panel moves to another part (as focus leaving it): the ones that can be used are written, a
+ * refused one goes back to what it was, and one sentence names what was not saved.
+ */
+export const withoutErrors = (
+  fields: readonly { spec: { write: string; label: string }; error: string | null; changed: boolean }[],
+  pending: Pending,
+): { pending: Pending; text: string | null } => {
+  const refused = fields.filter((field) => field.changed && field.error !== null);
+  if (refused.length === 0) return { pending, text: null };
+  const out: Record<string, string> = { ...pending };
+  for (const field of refused) delete out[field.spec.write];
+  const labels = refused.map((field) => field.spec.label);
+  const first = refused[0];
+  const text =
+    refused.length === 1 && first !== undefined
+      ? `${first.spec.label} wasn’t saved. ${first.error ?? ''}`.trim()
+      : `${labels.slice(0, -1).join(', ')} and ${labels.at(-1) ?? ''} weren’t saved. Their values can’t be used here.`;
+  return { pending: out, text };
+};
+
 // ---------------------------------------------------------------- the part's box
+
+const NO_TURN = /^(?:none|0(?:deg|rad|turn|grad)?)$/i;
+
+/**
+ * The part is turned or scaled (by its own rotate or scale, or a transform here or on a parent): its box on screen is
+ * not its width and height, so handles drawn on that box would drag the wrong way. A flip (scale -1) keeps the box. The
+ * report carries no `transform`, so its box is held against the size, with or without padding and border.
+ */
+export const turnedOrScaled = (input: { rotate: string; scale: string; rect: { w: number; h: number } | null; width: number | null; height: number | null; extraW: number; extraH: number }): boolean => {
+  const rotate = input.rotate.trim();
+  if (rotate !== '' && !NO_TURN.test(rotate)) return true;
+  const scale = input.scale.trim();
+  if (scale !== '' && scale !== 'none' && !scale.split(/\s+/).every((part) => Math.abs(Number(part)) === 1)) return true;
+  if (input.rect === null || input.width === null || input.height === null) return false;
+  const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1.5;
+  const fits = (box: number, size: number, extra: number): boolean => near(box, size) || near(box, size + extra);
+  return !(fits(input.rect.w, input.width, input.extraW) && fits(input.rect.h, input.height, input.extraH));
+};
+
 
 /** The part's box as the frame reported it (document px), or null when it isn't a sane box; a zero side counts as 1 px. */
 export const boxFromRect = (value: unknown): Rect | null => {
@@ -381,8 +455,12 @@ export const resizeBy = (handle: Handle, start: BoxPx, delta: { dx: number; dy: 
     const sideways = east || west;
     const upright = north || south;
     const factor = sideways && upright ? (Math.abs(fx - 1) >= Math.abs(fy - 1) ? fx : fy) : sideways ? fx : fy;
-    width = start.width * factor;
-    height = start.height * factor;
+    // At the 1 or 10,000 px edge the factor stops, so the other side keeps the ratio too.
+    const most = RESIZE_MAX / Math.max(start.width, start.height);
+    const least = RESIZE_MIN / Math.min(start.width, start.height);
+    const kept = Math.min(most, Math.max(least, factor));
+    width = start.width * kept;
+    height = start.height * kept;
   }
   width = clampSize(width);
   height = clampSize(height);

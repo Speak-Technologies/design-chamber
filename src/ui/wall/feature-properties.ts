@@ -59,6 +59,7 @@ import {
   pasteLook,
   partKeyAction,
   pxOf,
+  readableColour,
   RESIZE_INLINE_TEXT,
   RESIZE_MAX,
   RESIZE_MIN,
@@ -70,6 +71,8 @@ import {
   tokensFor,
   tokensFromDesign,
   tokensFromSystem,
+  turnedOrScaled,
+  withoutErrors,
   type BoxPx,
   type Look,
   type PanelToken,
@@ -99,6 +102,8 @@ type Box0 = { left: number | null; top: number | null; width: number | null; hei
 
 /** The look the user copied, kept while this page is open (session memory, never the system clipboard). */
 let copiedLook: Look | null = null;
+
+const TURNED_TEXT = 'The resize handles are off while this part is turned or scaled. Alt+Shift+arrows still resize it.';
 
 /** Keyboard moves and resizes are written once the keys rest this long (or Alt is let go). */
 const MOVE_PAUSE_MS = 400;
@@ -194,6 +199,8 @@ export const mount: FeatureMount = (ctx) => {
   let tokensAsked = false;
   /** The drawer's sheet: on the rail the part is kept clear of it. */
   let sheetEl: HTMLElement | null = null;
+  /** What was not saved when the panel moved on (a refused value), said once on the next part. */
+  let carryNote: Note | null = null;
   let flushTimer = 0;
   let handles: ResizeHandles | null = null;
   /** The values before a handle drag, put back when it is cancelled. */
@@ -251,7 +258,15 @@ export const mount: FeatureMount = (ctx) => {
     // The banner above already says why nothing can be changed: the foot adds nothing to it.
     const note = look || block !== null
       ? null
-      : (refusalNote ?? current.note ?? (agentWorking() ? { text: PROPERTIES_COPY.agentWorking, tone: 'warning' as const } : changed > 0 && apply.reason !== null ? { text: apply.reason, tone: 'muted' as const } : { text: PROPERTIES_COPY.keyHint, tone: 'muted' as const }));
+      : (refusalNote ??
+        current.note ??
+        (agentWorking()
+          ? { text: PROPERTIES_COPY.agentWorking, tone: 'warning' as const }
+          : changed > 0 && apply.reason !== null
+            ? { text: apply.reason, tone: 'muted' as const }
+            : current.phase === 'ready' && turnedOf(current)
+              ? { text: TURNED_TEXT, tone: 'muted' as const }
+              : { text: PROPERTIES_COPY.keyHint, tone: 'muted' as const }));
     const check = current.check;
     return {
       kind: 'ready',
@@ -322,18 +337,22 @@ export const mount: FeatureMount = (ctx) => {
   };
 
   const nowOf = (current: Session, write: string): string => current.pending[write] ?? current.initial[write] ?? '';
-  const rgbaNow = (current: Session, write: string) => colourOf(nowOf(current, write));
 
   /** The fields as the panel draws them: tokens of each field's kind, a token a raw value the part sets equals, and the text colour's contrast. */
   const panelFields = (current: Session): PanelField[] => {
     const fields = views(current);
     const computed = current.report === null ? new Map<string, string>() : computedOf(current.report);
     const image = nowOf(current, 'background-image').trim();
+    // A token, currentcolor or a value the file already has reads as the colour it is (else "isn't a plain colour").
+    const readable = (write: 'color' | 'background-color', current2: string | null): string | null =>
+      readableColour(nowOf(current, write), { unchanged: current.pending[write] === undefined, computed: computed.get(write) ?? null, current: current2, tokens }, colourOf);
+    const text = readable('color', null);
     const contrast = contrastLineOf(
       {
-        colour: rgbaNow(current, 'color'),
-        ownFill: nowOf(current, 'background-color'),
+        colour: text === null ? null : colourOf(text),
+        ownFill: readable('background-color', text) ?? nowOf(current, 'background-color'),
         backdrop: current.report?.backdrop ?? null,
+        backdropImage: current.report?.backdropImage === true,
         fillImage: image !== '' && image !== 'none',
         fontPx: pxOf(nowOf(current, 'font-size')) ?? pxOf(computed.get('font-size') ?? ''),
         weight: Number.parseInt(nowOf(current, 'font-weight'), 10) || null,
@@ -392,11 +411,23 @@ export const mount: FeatureMount = (ctx) => {
   };
 
   /**
-   * On the rail the panel is a sheet over the lower wall: when it opens on a part under it, the view moves up so the part
-   * (and its handles) sit above the sheet. Once per part, so the user's own panning is never fought.
+   * On the rail the comment card and the sheet together would hide the whole wall: while the sheet is open the card
+   * closes (any text in it is kept for the next time it opens). True when it closed one.
+   */
+  const closeCardUnderSheet = (): boolean => {
+    if (!ctx.drawers.isBottomSheet() || !isOpen() || wall.cardEl() === null) return false;
+    wall.closeCard();
+    return true;
+  };
+
+  /**
+   * On the rail the panel is a sheet over the lower wall: when it opens on a part, an open comment card closes, and a part
+   * under the sheet is moved up so it (and its handles) sit above it. Once per part, so the user's own panning is never fought.
    */
   const keepClear = (current: Session): void => {
     if (!ctx.drawers.isBottomSheet() || sheetEl === null || !isOpen()) return;
+    // The ring goes back on the part once the card is gone.
+    if (closeCardUnderSheet()) syncPreview(current);
     const surface = wall.el.getBoundingClientRect();
     const box = wall.pickBox(current.pick);
     const dy = clearOfSheet({ top: surface.top + box.y, bottom: surface.top + box.y + box.h }, { sheetTop: sheetEl.getBoundingClientRect().top, viewTop: surface.top });
@@ -407,6 +438,22 @@ export const mount: FeatureMount = (ctx) => {
   };
 
   const GEOMETRY = new Set(['left', 'top', 'width', 'height']);
+
+  /** Turned or scaled (as typed, or as the frame drew it): handles on its upright box would drag the wrong way. */
+  const turnedOf = (current: Session): boolean => {
+    if (current.report === null) return false;
+    const computed = computedOf(current.report);
+    const px = (prop: string): number => pxOf(computed.get(prop) ?? '') ?? 0;
+    return turnedOrScaled({
+      rotate: nowOf(current, 'rotate'),
+      scale: nowOf(current, 'scale'),
+      rect: current.report.rect ?? null,
+      width: current.box0.width,
+      height: current.box0.height,
+      extraW: px('padding-left') + px('padding-right') + 2 * px('border-top-width'),
+      extraH: px('padding-top') + px('padding-bottom') + 2 * px('border-top-width'),
+    });
+  };
   const placedOf = (current: Session): boolean => current.report !== null && moveModeOf(current.report.layout) === 'nudge' && current.box0.left !== null && current.box0.top !== null;
 
   /** The handles show on a part the panel can style, sized in px and not inline, while nothing else typed may have changed its box. */
@@ -424,6 +471,7 @@ export const mount: FeatureMount = (ctx) => {
       nowOf(current, 'display') !== 'inline' &&
       current.box0.width !== null &&
       current.box0.height !== null &&
+      !turnedOf(current) &&
       Object.keys(current.pending).every((write) => GEOMETRY.has(write));
     if (!show || current === null) {
       if (handles?.dragging() !== true) handles?.hide();
@@ -583,12 +631,13 @@ export const mount: FeatureMount = (ctx) => {
       actionError: null,
       readFailed: null,
       reloadAfter: false,
-      note: null,
+      note: carryNote,
       box0: { left: null, top: null, width: null, height: null },
       boxKnown: true,
       relocated: false,
     };
     if (afterReady !== null && afterReady.key !== pick.selection.key) afterReady = null;
+    carryNote = null;
     clearFlush();
     session = current;
     lastPick = pick;
@@ -605,6 +654,34 @@ export const mount: FeatureMount = (ctx) => {
     if (!current || current.phase !== 'ready' || current.busy !== null || viewing() || current.target === null || current.check?.ok !== true) return false;
     const fields = views(current);
     return styleBlock(current) === null && fields.some((field) => field.changed) && !fields.some((field) => field.error !== null);
+  };
+
+  /**
+   * After a write: read the file again for the next write's base (the frame too when it loaded meanwhile). `busy` holds
+   * until then, so a held key or a quick second Apply never sends the old base and gets a stale refusal.
+   */
+  const settleAfterWrite = async (current: Session): Promise<void> => {
+    if (current.reloadAfter && queued === null) {
+      current.reloadAfter = false;
+      await read(current, true).catch(() => undefined);
+    } else await readSource(current).catch(() => undefined);
+    current.busy = null;
+    if (session !== current) return;
+    if (current.reloadAfter && queued === null) {
+      // The frame loaded again while the file was being read: read it now that nothing is on its way (a key pressed
+      // meanwhile runs once that read is done).
+      current.reloadAfter = false;
+      void read(current, true).catch(() => undefined);
+    } else {
+      // A key pressed on this part while the file was read again runs now, once, on the new base.
+      const after = afterReady;
+      if (after !== null && after.key === current.pick.selection.key && current.phase === 'ready') {
+        afterReady = null;
+        after.run(current);
+      }
+    }
+    syncPreview(current);
+    paint();
   };
 
   /** One Apply: one `style` op. `focusWall`: Enter or the Apply button hands the keyboard back to the artboard. */
@@ -630,7 +707,6 @@ export const mount: FeatureMount = (ctx) => {
       if (session === current) {
         current.initial = { ...current.initial, ...current.pending };
         current.pending = {};
-        current.busy = null;
         current.pick = movedPick(current.pick, moved);
         if (!change.set.every((decl) => GEOMETRY.has(decl.prop)) || change.remove.length > 0) current.boxKnown = false;
         followPick(current);
@@ -638,15 +714,8 @@ export const mount: FeatureMount = (ctx) => {
         current.box0 = { left: pxNow(current, 'left'), top: pxNow(current, 'top'), width: pxNow(current, 'width'), height: pxNow(current, 'height') };
         syncPreview(current);
         paint();
-        if (current.reloadAfter && queued === null) {
-          // The frame loaded again during the write: select the part in the new document (its previews go there) and read the file.
-          current.reloadAfter = false;
-          await read(current, true).catch(() => undefined);
-        } else {
-          // The file changed: read it again for the next Apply's base (the frame reloads on its own and is read again then).
-          await readSource(current).catch(() => undefined);
-        }
-        paint();
+        // The file changed: read it again for the next Apply's base (the frame reloads on its own and is read again then).
+        await settleAfterWrite(current);
       }
       if (focusWall) wall.focus();
     } catch (error) {
@@ -682,16 +751,11 @@ export const mount: FeatureMount = (ctx) => {
       const neighbour = id === 'up' ? current.check.up : id === 'down' ? current.check.down : null;
       const moved = neighbour === null ? null : swappedTarget(current.target, neighbour);
       if (session === current && moved !== null) {
-        current.busy = null;
         current.target = moved;
         current.boxKnown = false;
         current.relocated = false;
         paint();
-        if (current.reloadAfter && queued === null) {
-          current.reloadAfter = false;
-          await read(current, true).catch(() => undefined);
-        } else await readSource(current).catch(() => undefined);
-        paint();
+        await settleAfterWrite(current);
       } else if (session === current) {
         session = null;
         wall.ringPick(null);
@@ -768,6 +832,15 @@ export const mount: FeatureMount = (ctx) => {
     if (current && current.busy !== null) {
       queued = pick;
       return;
+    }
+    // A value the checks refuse can't be written: it goes back, the rest is written, and the next part says what wasn't saved.
+    if (current && current.phase === 'ready' && !viewing() && styleBlock(current) === null) {
+      const kept = withoutErrors(views(current), current.pending);
+      if (kept.text !== null) {
+        current.pending = kept.pending;
+        carryNote = { text: kept.text, tone: 'warning' };
+        syncPreview(current);
+      }
     }
     if (canCommit(current)) {
       queued = pick;
@@ -1121,6 +1194,8 @@ export const mount: FeatureMount = (ctx) => {
     lastPick = pick;
     selected = pick;
     if (!isOpen()) return;
+    // The click opened the comment card: on the rail it closes again while the sheet is open (see keepClear).
+    const closed = closeCardUnderSheet();
     const current = session;
     if (current && current.pick.selection.key === pick.selection.key) {
       // The same part again: its box is as the frame draws it now (nothing previewed on it), so the handles can trust it.
@@ -1128,7 +1203,7 @@ export const mount: FeatureMount = (ctx) => {
         current.pick = pick;
         current.boxKnown = true;
         syncPreview(current);
-      }
+      } else if (closed) syncPreview(current);
       return;
     }
     moveTo(pick);

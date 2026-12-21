@@ -93,6 +93,24 @@ const backdropOf = <E extends ProbeElement>(element: E, env: InspectEnv<E>): str
   return out;
 };
 
+/**
+ * Something other than plain colours is behind the element's text (WP-C5a): a `background-image` (a gradient, a
+ * picture, an image-set), a `mix-blend-mode` or a background clipped to its text, on the element or any ancestor up to
+ * and including the first opaque one (or up to the page when none is opaque).
+ */
+const backdropImageOf = <E extends ProbeElement>(element: E, env: InspectEnv<E>): boolean => {
+  for (let at: E | null = element; at !== null; at = env.parent(at)) {
+    const image = env.computed(at, 'background-image').trim().toLowerCase();
+    if (image !== '' && image !== 'none') return true;
+    const blend = env.computed(at, 'mix-blend-mode').trim().toLowerCase();
+    if (blend !== '' && blend !== 'normal') return true;
+    if (/\btext\b/i.test(env.computed(at, 'background-clip')) || /\btext\b/i.test(env.computed(at, '-webkit-background-clip'))) return true;
+    const alpha = alphaOf(env.computed(at, 'background-color'));
+    if (alpha !== null && alpha >= 1) return false;
+  }
+  return false;
+};
+
 /** Rules read from the frame's sheets for one report, matched or not (bounds the work on huge sheets). */
 export const INSPECT_RULES_SCAN_MAX = 5_000;
 
@@ -130,6 +148,7 @@ export const inspectReportOf = <E extends ProbeElement>(element: E, env: Inspect
     layout: { parentDisplay: clipped(env.parentDisplay(element), 40), position: clipped(env.computed(element, 'position'), 40) },
     media: env.media(element),
     backdrop: backdropOf(element, env),
+    backdropImage: backdropImageOf(element, env),
   };
   const box = env.rect(element);
   if (isInspectRect(box)) report.rect = { x: box.x, y: box.y, w: box.w, h: box.h };

@@ -286,5 +286,7 @@ export const cleanInspectReport = (report: InspectReport): InspectReport => {
     // A backdrop entry that is not plain colour syntax is dropped whole, never cut or shown (WP-C5a).
     ...(report.backdrop === undefined ? {} : { backdrop: report.backdrop.filter(isColour) }),
     ...(report.rect === undefined ? {} : { rect: { x: report.rect.x, y: report.rect.y, w: report.rect.w, h: report.rect.h } }),
+    // Only a real boolean: anything else a frame might post is dropped, never read as "a picture is behind".
+    ...(typeof report.backdropImage === 'boolean' ? { backdropImage: report.backdropImage } : {}),
   };
 };

@@ -37,7 +37,7 @@ const env = {
 };
 window.scrollTo(0, 120);
 const out = {};
-for (const id of ['text', 'deep', 'turned']) {
+for (const id of ['text', 'deep', 'turned', 'grad', 'pic', 'overopaque', 'blend', 'clip']) {
   const report = inspectReportOf(document.getElementById(id), env, '');
   const parsed = parseFrameMessage({ dc: 1, artboardId: 'home@laptop', nonce: 'n0nce', type: 'inspect-result', x: 1, y: 1, report });
   out[id] = parsed && parsed.type === 'inspect-result' && parsed.report ? cleanInspectReport(parsed.report) : null;
@@ -68,10 +68,15 @@ const PAGE = (script: string): string => `<!doctype html><html><head><meta chars
 <style>html,body{margin:0}body{height:3000px;background:rgb(250,250,250)}p{margin:0}</style></head><body>
 <section style="background:rgb(200, 30, 30);padding:10px;margin-top:200px"><div><div style="background:rgba(0, 0, 255, 0.5)"><div><p id="text" style="width:300px">Text on a nested transparent div</p></div></div></div></section>
 <div style="background:oklch(0.6 0.2 30 / 0.5)"><div><span id="deep">Over a see-through layer</span></div></div>
+<section style="background:linear-gradient(#111, #000)"><p id="grad" style="color:#fff">White on a dark gradient</p></section>
+<div style="background-image:url(&quot;missing.png&quot;)"><div><span id="pic">Over a picture two levels up</span></div></div>
+<div style="background-image:linear-gradient(red, blue)"><p id="overopaque" style="background:#fff">On its own white</p></div>
+<p id="blend" style="mix-blend-mode:difference">Blended</p>
+<div style="background-color:rgb(200, 0, 0);background-clip:text;-webkit-background-clip:text;color:transparent"><span id="clip">Clipped to the fill</span></div>
 <div id="turned" style="position:absolute;left:100px;top:600px;width:100px;height:100px;transform:rotate(45deg);background:rgb(0, 128, 0)">x</div>
 <script>${script}</script></body></html>`;
 
-type Out = { text: InspectReport | null; deep: InspectReport | null; turned: InspectReport | null; scrollY: number };
+type Out = Record<'text' | 'deep' | 'turned' | 'grad' | 'pic' | 'overopaque' | 'blend' | 'clip', InspectReport | null> & { scrollY: number };
 
 test('in Chrome: the backdrop runs from the text out to the first opaque colour, and the box is the document box', async (t) => {
   const chrome = chromeOrSkip(t);
@@ -112,4 +117,12 @@ test('in Chrome: the backdrop runs from the text out to the first opaque colour,
   assert.ok(Math.abs(out.turned.rect.w - side) < 0.5 && Math.abs(out.turned.rect.h - side) < 0.5, JSON.stringify(out.turned.rect));
   assert.ok(Math.abs(out.turned.rect.x - (150 - side / 2)) < 0.5 && Math.abs(out.turned.rect.y - (650 - side / 2)) < 0.5, JSON.stringify(out.turned.rect));
   assert.deepEqual(out.turned.backdrop, ['rgb(0, 128, 0)']);
+
+  // A picture or gradient behind the text, a blend mode or text clipped to a fill: the colours alone can't say.
+  assert.equal(out.text.backdropImage, false, 'plain colours only');
+  assert.equal(out.grad?.backdropImage, true, 'a gradient on the parent');
+  assert.equal(out.pic?.backdropImage, true, 'a url() picture on the grandparent');
+  assert.equal(out.overopaque?.backdropImage, false, 'an opaque part over a parent with a picture');
+  assert.equal(out.blend?.backdropImage, true, 'mix-blend-mode');
+  assert.equal(out.clip?.backdropImage, true, 'background-clip: text on the parent');
 });

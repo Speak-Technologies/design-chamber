@@ -6,10 +6,15 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { checkValue } from '../../src/shared/css-safe.ts';
-import { FIELDS } from '../../src/ui/model/properties-model.ts';
+import { FIELDS, rgbaOf } from '../../src/ui/model/properties-model.ts';
 import {
   boxFromRect,
+  CONTRAST_IMAGE_TEXT,
   CONTRAST_PAGE_TEXT,
+  CONTRAST_TEXT_UNREADABLE,
+  readableColour,
+  turnedOrScaled,
+  withoutErrors,
   CONTRAST_UNKNOWN_TEXT,
   CONTRAST_UNREADABLE_TEXT,
   contrastLineOf,
@@ -76,7 +81,7 @@ describe('contrast in words', () => {
     assert.equal(contrastLineOf({ colour: black, ownFill: 'rgba(0, 0, 0, 0)', backdrop: null, fillImage: false, fontPx: 16, weight: 400 })?.tone, 'unknown');
     assert.equal(contrastLineOf({ colour: black, ownFill: 'url(x.png)', backdrop: null, fillImage: false, fontPx: 16, weight: 400 })?.tone, 'unknown');
     assert.equal(contrastLineOf({ colour: black, ownFill: '#ffffff', backdrop: null, fillImage: true, fontPx: 16, weight: 400 })?.tone, 'unknown');
-    assert.equal(contrastLineOf({ colour: null, ownFill: '#ffffff', backdrop: null, fillImage: false, fontPx: 16, weight: 400 }), null);
+    assert.deepEqual(contrastLineOf({ colour: null, ownFill: '#ffffff', backdrop: null, fillImage: false, fontPx: 16, weight: 400 }), { text: CONTRAST_TEXT_UNREADABLE, tone: 'unknown' });
   });
   test('see-through text is laid over the fill first', () => {
     const half = { r: 0, g: 0, b: 0, a: 0.5 };
@@ -120,10 +125,80 @@ describe('contrast over the fills behind the part (the frame’s backdrop list)'
     assert.deepEqual(line('rgba(0, 0, 0, 0)', [...clear, '#ffffff']), { text: CONTRAST_PAGE_TEXT, tone: 'unknown' });
     assert.equal(line('rgba(0, 0, 0, 0)', [...clear.slice(1), '#ffffff'])?.tone, 'good');
   });
+  test('a picture, gradient or blend the frame saw behind the text: no number, whatever the colours say', () => {
+    // White text in a section with a dark gradient on a white body: the colours alone would say 1 to 1.
+    const white = { r: 255, g: 255, b: 255, a: 1 };
+    const flagged = contrastLineOf({ colour: white, ownFill: 'rgba(0, 0, 0, 0)', backdrop: ['rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)'], backdropImage: true, fillImage: false, fontPx: 16, weight: 400 });
+    assert.deepEqual(flagged, { text: CONTRAST_IMAGE_TEXT, tone: 'unknown' });
+    assert.ok(!/\d/.test(flagged?.text ?? ''));
+    // The same colours with no flag are measured.
+    assert.equal(contrastLineOf({ colour: black, ownFill: 'rgba(0, 0, 0, 0)', backdrop: ['rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)'], backdropImage: false, fillImage: false, fontPx: 16, weight: 400 })?.text, 'Good contrast (21 to 1)');
+  });
   test('a hostile or unreadable colour anywhere in the list: can’t be measured, no number', () => {
     for (const bad of ['url(javascript:alert(1))', 'red; background: url(x)', 'rgb(1e999, 0, 0)', 'rgb(0 0 0 / 2)', `#${'f'.repeat(300)}`, 'expression(alert(1))']) {
       assert.deepEqual(line('rgba(0, 0, 0, 0)', ['rgba(0, 0, 0, 0)', bad, '#ffffff']), { text: CONTRAST_UNREADABLE_TEXT, tone: 'unknown' }, bad);
     }
+  });
+});
+
+describe('a colour the contrast can read', () => {
+  const parse = (text: string) => rgbaOf(text);
+  const TOK: PanelToken[] = [{ name: '--text', value: '#1d2423', kind: 'colour' }, { name: '--gap', value: '16px', kind: 'spacing' }];
+  test('a plain value is used as it is', () => {
+    assert.equal(readableColour('#ff0000', { unchanged: false, computed: 'rgb(0, 0, 0)', current: null, tokens: TOK }, parse), '#ff0000');
+  });
+  test('a token the user just picked reads as the token’s value; a name that is no colour token reads as nothing', () => {
+    assert.equal(readableColour('var(--text)', { unchanged: false, computed: 'rgb(0, 0, 0)', current: null, tokens: TOK }, parse), '#1d2423');
+    assert.equal(readableColour('var(--gap)', { unchanged: false, computed: 'rgb(0, 0, 0)', current: null, tokens: TOK }, parse), null);
+    assert.equal(readableColour('var(--nope)', { unchanged: false, computed: 'rgb(0, 0, 0)', current: null, tokens: TOK }, parse), null);
+  });
+  test('a value the file already has that isn’t plain reads as what the browser computed', () => {
+    assert.equal(readableColour('var(--nope)', { unchanged: true, computed: 'rgb(1, 2, 3)', current: null, tokens: TOK }, parse), 'rgb(1, 2, 3)');
+    assert.equal(readableColour('color-mix(in srgb, red, blue)', { unchanged: true, computed: 'garbage', current: null, tokens: TOK }, parse), null);
+  });
+  test('currentcolor is the text colour, never black', () => {
+    assert.equal(readableColour('currentcolor', { unchanged: false, computed: 'rgb(0, 0, 0)', current: '#1d2423', tokens: TOK }, parse), '#1d2423');
+    assert.equal(readableColour('currentColor', { unchanged: true, computed: 'rgb(9, 9, 9)', current: '#1d2423', tokens: TOK }, parse), 'rgb(9, 9, 9)');
+    assert.equal(readableColour('currentcolor', { unchanged: false, computed: null, current: null, tokens: TOK }, parse), null);
+  });
+});
+
+describe('moving to another part with a value that can’t be used', () => {
+  const field = (write: string, label: string, error: string | null, changed = true) => ({ spec: { write, label }, error, changed });
+  test('the values that can be used stay to be written; the refused one goes back, and says why once', () => {
+    const out = withoutErrors([field('color', 'Colour', null), field('font-size', 'Size', 'Use a size like 16px.')], { color: '#ff0000', 'font-size': 'banana' });
+    assert.deepEqual(out.pending, { color: '#ff0000' });
+    assert.equal(out.text, 'Size wasn’t saved. Use a size like 16px.');
+  });
+  test('several refused: named together', () => {
+    const out = withoutErrors([field('font-size', 'Size', 'x'), field('gap', 'Gap', 'y'), field('opacity', 'Opacity', 'z')], { 'font-size': 'a', gap: 'b', opacity: 'c' });
+    assert.deepEqual(out.pending, {});
+    assert.equal(out.text, 'Size, Gap and Opacity weren’t saved. Their values can’t be used here.');
+  });
+  test('nothing refused: nothing changes', () => {
+    const pending = { color: '#ff0000' };
+    assert.deepEqual(withoutErrors([field('color', 'Colour', null), field('gap', 'Gap', 'y', false)], pending), { pending, text: null });
+  });
+});
+
+describe('a part turned or scaled', () => {
+  const plain = { rotate: 'none', scale: 'none', rect: { w: 200, h: 100 }, width: 200, height: 100, extraW: 0, extraH: 0 };
+  test('as the file has it: no rotation, no scale, its box its size', () => {
+    assert.equal(turnedOrScaled(plain), false);
+    assert.equal(turnedOrScaled({ ...plain, rotate: '0deg' }), false);
+    // A flip keeps the box.
+    assert.equal(turnedOrScaled({ ...plain, scale: '-1 1' }), false);
+    // A box with padding and border around a content-box width.
+    assert.equal(turnedOrScaled({ ...plain, rect: { w: 232, h: 132 }, extraW: 32, extraH: 32 }), false);
+  });
+  test('rotated, scaled, or a box the size does not explain (a transform here or on a parent)', () => {
+    assert.equal(turnedOrScaled({ ...plain, rotate: '90deg' }), true);
+    assert.equal(turnedOrScaled({ ...plain, scale: '1.5' }), true);
+    assert.equal(turnedOrScaled({ ...plain, rect: { w: 100, h: 200 } }), true);
+  });
+  test('a size it can’t read leaves it to rotate and scale', () => {
+    assert.equal(turnedOrScaled({ ...plain, rect: null }), false);
+    assert.equal(turnedOrScaled({ ...plain, width: null }), false);
   });
 });
 
@@ -341,6 +416,12 @@ describe('resizes', () => {
     assert.deepEqual(resizeBy('se', box, { dx: 100, dy: 0 }, true), { width: 300, height: 150, left: 40, top: 20 });
     assert.deepEqual(resizeBy('e', box, { dx: -100, dy: 0 }, true), { width: 100, height: 50, left: 40, top: 20 });
     assert.deepEqual(resizeBy('nw', box, { dx: -100, dy: 0 }, true), { width: 300, height: 150, left: -60, top: -30 });
+  });
+  test('Shift keeps the ratio at the 10,000 px edge too: the larger side stops there and the other follows', () => {
+    const big = { width: 5000, height: 2500, left: 0, top: 0 };
+    assert.deepEqual(resizeBy('se', big, { dx: 20_000, dy: 0 }, true), { width: RESIZE_MAX, height: 5000, left: 0, top: 0 });
+    const thin = { width: 100, height: 10, left: 0, top: 0 };
+    assert.deepEqual(resizeBy('e', thin, { dx: -99.5, dy: 0 }, true), { width: 10, height: 1, left: 0, top: 0 });
   });
   test('an inline part takes its size from its text', () => {
     assert.ok(RESIZE_INLINE_TEXT.includes('inline-block'));
