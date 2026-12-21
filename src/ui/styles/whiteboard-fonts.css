@@ -1,8 +1,9 @@
 /* The whiteboard's bundled faces (WB AD-2): one rule per face of src/shared/board/fonts/faces.ts, the files copied to
    dist/panel/fonts/ by the build. The families are our own names, so an installed font of the same name never stands in
-   for the bundled one (its metrics are what text layout measured). The reference is static CSS, so the host's relay
-   inlines the files; in a direct frame each file is fetched when the board first draws text in that face
-   (render/board-fonts.ts asks for it). test/ui/board/board-scene.test.ts keeps this file and faces.ts in step. */
+   for the bundled one (its metrics are what text layout measured). OpenChamber serves no font file out of a package,
+   so the build writes each url() below into dist/panel/styles.css as a data: URL (scripts/board-fonts.mjs); a face
+   is decoded when the board first draws text in it (render/board-fonts.ts asks for it).
+   test/ui/board/board-scene.test.ts keeps this file and faces.ts in step. */
 
 @font-face {
   font-family: "DC Board Sans";

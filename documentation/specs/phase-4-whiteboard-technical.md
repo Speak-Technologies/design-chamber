@@ -73,7 +73,7 @@ manifest key: the `/board` slash command when W1 ships (owner accepted the playb
 | Guest frames are `sandbox="allow-scripts"`, the CSP loads media only from the package, `data:` or `blob:`, `connect-src` is the package alone | SDK `DOCUMENTATION.md:165` | Pictures and video reach the editor as bytes over `serviceRequest`, shown from `blob:` URLs (contract A.7 rule 3) |
 | "The iframe has no clipboard": host `writeClipboard` is text, 1 to 32,000 chars | SDK `DOCUMENTATION.md:169`, `:105`; `API.md:159` | Copy uses the frame's own `copy` event; Copy as PNG is feature-detected (AD-18) |
 | `ready.device` gives `formFactor`, `pointer`, `insets`, `keyboard` | SDK `DOCUMENTATION.md:103` | The phone layout and the formatting row above the keyboard |
-| Relay frames do not intercept runtime-created relative URLs: "bundle those assets into the IIFE" | SDK `DOCUMENTATION.md:147` | The engine ships inside `dist/panel/main.js`; fonts are referenced from CSS (statically, which relay inlines) |
+| Relay frames do not intercept runtime-created relative URLs: "bundle those assets into the IIFE" | SDK `DOCUMENTATION.md:147` | The engine ships inside `dist/panel/main.js`; fonts are in the panel CSS itself as `data:` URLs, written by the build (the host serves no font file out of a package, see **Fonts** in AD-2) |
 | Panel bundle is 1,326,791 bytes, unminified IIFE | `dist/panel/main.js` (built this session); `scripts/build.mjs:31` | Size budget AD-1: board engine adds ≤ 450 KB of source |
 | Hand edits ride in a capped block before each message; ledger ≤ 30 entries, block ≤ 1,500 chars | `src/service/routes/chat.ts:592-608`; `src/shared/agent/hand-edits.ts:132`; `limits.ts:357-363` | Board changes are one rolling ledger entry per board page (AD-20) |
 | Reference names are cleaned and sniffed by pure helpers `cleanReferenceName`, `uniqueReferenceName`, `nameKey`, `matchesType` | `src/service/references/types.ts:125`, `:163`, `:160`, `:92` | Media names reuse them |
@@ -142,8 +142,12 @@ differently from what the system draws (Risk R-5). Line breaking follows UAX 14 
 and hyphens, before CJK ideographs, never inside a word unless the word alone is wider than the box, then by
 character).
 
-**Fonts** (bundled, offline, `@font-face` in `src/ui/styles.css` pointing at `dist/panel/fonts/*.woff2`, which relay
-inlines because the reference is static CSS): a sans (default), a serif, a mono and a hand-drawn face, regular, bold
+**Fonts** (bundled, offline, `@font-face` in `src/ui/styles/whiteboard-fonts.css`; the build writes each
+`url("fonts/….woff2")` into `dist/panel/styles.css` as a `data:` URL, `inlineBoardFonts` in `scripts/board-fonts.mjs`.
+OpenChamber serves only `.html`, `.js`, `.css`, `.svg`, `.json` and `.png` out of a package, so a font named by path
+is a 404: a desktop frame silently falls back to a system font, and the relay loader the phone uses refuses the whole
+panel. `scripts/host-files.mjs` fails the build when any frame names a file the host does not serve. The copies in
+`dist/panel/fonts/` are for the service and the CLI): a sans (default), a serif, a mono and a hand-drawn face, regular, bold
 and italic where the design calls for them. Each must be SIL OFL 1.1, its licence fetched and recorded in
 `THIRD-PARTY.md` (new file at the repo root; none exists today) in WP-W1-A, and each font's `OFL.txt` copied beside it
 into `dist/panel/fonts/`. As built: Inter, Source Serif 4, JetBrains Mono and Shantell Sans, four styles each, under the
