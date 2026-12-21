@@ -86,3 +86,35 @@ The modified fonts stay under the SIL Open Font License 1.1, as the licence requ
 
 `src/shared/board/fonts/metrics.generated.ts` holds numbers read from these fonts (advance widths and vertical
 metrics) by `scripts/gen-board-metrics.mjs`. Run it again after changing any font file; a test fails until you do.
+
+## Emoji picker data
+
+The whiteboard's emoji picker (Insert, Emoji) searches a bundled list of emoji: each one's character, English name,
+search words, group and whether it takes a skin tone. The list is the committed file
+`src/ui/whiteboard/emoji/emoji-data.generated.ts` (1,923 emoji, about 87 KB), made from the `emojibase-data` package by
+`scripts/gen-emoji-data.mjs`. No emoji picture is bundled: the emoji itself is drawn by the computer's own emoji font.
+
+| Part | What it is | Version | Licence | Copyright | Upstream | Checked |
+|---|---|---|---|---|---|---|
+| Package | `emojibase-data` (and `emojibase`) | 18.0.0 | MIT | Copyright (c) 2017-2019 Miles Johnson | https://github.com/milesj/emojibase | 2026-12-21 |
+| Names and search words | English emoji names from the Unicode emoji data files, search words from the Unicode CLDR annotations, both as packaged by `emojibase-data` | the data in `emojibase-data` 18.0.0 | Unicode License v3 (https://www.unicode.org/license.txt) | Copyright © 1991-2026 Unicode, Inc. | https://www.unicode.org | 2026-12-21 |
+
+- The MIT line above is copied from the `LICENSE` file inside the installed `emojibase-data` 18.0.0 package. Its
+  `package.json` says version 18.0.0 and licence MIT, the same as the header of the generated file.
+- The Unicode line is copied from the Unicode License v3 text as published at https://www.unicode.org/license.txt on
+  the date above. The licence asks that its copyright and permission notice appear with all copies of the data. This
+  file carries the copyright line; the full text is at that address.
+- `emojibase-data` is not a dependency of the extension. It is read only to make the committed file, and its code is
+  not shipped.
+- Changed: every emoji of the picker's nine groups is kept in Unicode order, without skin tone variants (the picker adds
+  the tone itself) and without the "component" characters; names are lower case, and each emoji keeps at most five
+  search words that its name does not already say.
+
+How to make it again: install the package in a scratch folder, never in this repo, and point the script at it.
+
+```
+npm install emojibase-data --prefix /tmp/emoji-src
+node scripts/gen-emoji-data.mjs /tmp/emoji-src/node_modules/emojibase-data
+```
+
+Then update the version and date in this section and commit the generated file.

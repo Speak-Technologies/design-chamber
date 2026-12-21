@@ -37,7 +37,8 @@ export const isMediaName = (name: string): boolean =>
   !RESERVED.test(name) &&
   !name.includes('/') &&
   stripDisplayControls(name) === name &&
-  !DEVICE_STEM.test(name.split('.')[0] ?? name) &&
+  // Windows drops the spaces before the first dot too, so `CON .png` is the console: judge the stem trimmed.
+  !DEVICE_STEM.test((name.split('.')[0] ?? name).replace(/[. ]+$/, '')) &&
   utf8Bytes(name) <= BOARD_MEDIA_NAME_BYTES_MAX;
 
 /** A media rel the routes take: first step `assets` (or `embeds` when `allowEmbeds`), every step a media name. */
@@ -75,6 +76,9 @@ export const mediaFileName = (name: string, type: BoardMediaType): string => {
   const suffix = `.${EXTENSIONS_OF[type].includes(extension) ? extension : BOARD_MEDIA_EXTENSION[type]}`;
   // At most 255 UTF-8 bytes on disk with room for a `-999` that keeps it unique: the stem is cut by bytes, at a whole
   // character (86 CJK characters or 64 emoji are already too many for the 120-character rule alone).
+  // `cleanReferenceName` fixes a device stem only when nothing sits between it and the first dot; `con .tar` is still the console.
+  const [first = stem, ...rest] = stem.split('.');
+  if (DEVICE_STEM.test(first.replace(/[. ]+$/, ''))) stem = [`${first.replace(/[. ]+$/, '')}-file`, ...rest].join('.');
   const room = BOARD_MEDIA_NAME_BYTES_MAX - NAME_SUFFIX_ROOM - utf8Bytes(suffix);
   if (utf8Bytes(stem) > room) {
     const points = Array.from(stem);

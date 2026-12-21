@@ -677,3 +677,13 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** QA polish finding not being fixed now; the spec does not ask for it
 **Fix prompt:**
 > In `src/ui/model/board/emoji-model.ts` `searchEmoji` (about line 151), try the lookup of the whole query first with `lookupEmoji`: when the whole query is an emoji this build knows, return that entry before the word search. Add a case to `test/ui/model/board/emoji-model.test.ts` and run `npm run check`.
+
+
+### KI-314: Pasting large videos from another board can time out, report every file missing, and leave unused copies
+🟣 Minor · found 2026-12-21 · `src/service/whiteboard/media/store.ts:475` (`copy`) · owner: backend-developer
+**What:** `POST /whiteboards/:slug/media/copy` copies, hashes and sniffs every file in one request, and checks the board's 250 MB media cap only after each file is fully copied into staging. Past the host's 20 second request limit the guest says every file is missing while the service keeps adding them, and copies saved under a `-2` name that nothing uses count against the cap until they are cleaned up.
+**Who:** an end user pasting pictures and videos from one board into another · **Seen:** visible: every pasted file reported missing, then a board that is nearly full
+**Happens:** pasting several large videos between boards · rare · **Effect:** the paste looks failed but partly worked; unused copies take up the board's media allowance
+**Why not fixed now:** rare; the paste works for normal sizes
+**Fix prompt:**
+> In `src/service/whiteboard/media/store.ts` `copy()`, before `stage(board)`, read `mediaTotals(board.dir)` and refuse the file with `mediaOverBoardCapMessage` when `totals.bytes + located.size > BOARD_MEDIA_BYTES_MAX`. Add a test case in `test/service/whiteboard/media-routes.test.ts` (a copy that would go over the cap is refused before anything is staged) and run `npm run check`.

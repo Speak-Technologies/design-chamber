@@ -46,7 +46,7 @@ Pictures and videos live in the board's `assets/` folder. The editor adds them t
 never by writing a file itself.
 - **The bytes decide what a file is**, never its name or the type the browser gave. PNG, JPEG, WebP,
   GIF, AVIF and SVG pictures; MP4 (H.264, AV1) and WebM (VP8, VP9, AV1) videos. A PNG called
-  `photo.jpg` is saved as `photo.png`; a web page called `photo.png` is refused. HEIC and HEVC are
+  `photo.jpg` and  are saved as `photo.png`; a web page called `photo.png` is refused. HEIC and HEVC are
   refused with a sentence that says how to convert them. An SVG is only ever shown as a picture, so
   its scripts never run.
 - **Limits:** a picture up to 20 MB and 50 megapixels (8 for an animated one), an SVG up to 5 MB, a
@@ -62,7 +62,7 @@ never by writing a file itself.
   the next time any media route is used. Starts sent at once never open more than 4.
 - **Names never replace a file.** The user's name is kept, cleaned, with `-2`, `-3` and so on when the
   name is taken (`Photo.png` and `photo.png` count as the same name). A name Windows keeps for a
-  device gets `-file` (`con.tar.png` is saved as `con-file.tar.png`), and a name over 255 bytes is
+  device gets `-file` (`con.tar.png` and `con .tar.png` are both saved as `con-file.tar.png`), and a name over 255 bytes is
   cut at a whole character. The same bytes already in
   `assets/` are used again instead of being stored twice.
 - **Reads** come in pieces of at most 4 MB with the file's fingerprint, and the first piece checks
@@ -74,6 +74,10 @@ never by writing a file itself.
 - **Clean up** moves files no item shows to the designs folder's `.trash`, with Undo for 30 seconds. It
   never moves a file an item shows, and refuses while `board.json` can't be read.
 - **Paste from another board** copies the files into this board's `assets/` by the same rules.
+- **Not tested on a real Windows machine.** Windows read-only marks on media objects and Windows device names (a name
+  such as `CON .png`, with spaces before the dot, counts as the console too) are only checked on Linux and CI.
+- **A paste of very large videos** can run past the host's 20 second request limit and show every file as missing while
+  the service keeps copying (KI-314).
 
 ## Tables (W2)
 - **Paste** from Excel, Numbers, LibreOffice Calc or Google Sheets (tab-separated text), or drop a
