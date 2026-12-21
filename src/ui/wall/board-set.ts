@@ -30,6 +30,7 @@
 import { mountSelect, mountSpinner, type SelectHandle } from '@openchamber/sdk/ui';
 
 import { trackPins } from '../../guest/anchoring.ts';
+import { stallSentence } from '../../guest/frame-trace.ts';
 import { layoutWall, type Box, type WallArtboard } from '../../guest/camera.ts';
 import { artboardIdOf, type FrameToPageMessage } from '../../shared/bridge-protocol.ts';
 import { ARTBOARD_LABEL_HEIGHT, FRAME_UNLOAD_MARGIN, PAGE_FILL_VIEWPORT_ID, WALL_GAP } from '../../shared/limits.ts';
@@ -60,10 +61,11 @@ import { artboardLabel, viewportLabel } from '../model/format.ts';
 import { createStageData } from '../model/present-data-model.ts';
 import { PRESENT_HOLD_MS, PRESENT_READY_TIMEOUT_MS, PRESENT_SWAP_FADE_MS, PRESENT_TIMEOUT_ERROR, presentPreloadCount } from '../model/present-model.ts';
 import { memberMenuLabel, rowGroupTitle, rowMemberLabel, rowMenuLabel, rowPausedLine } from '../model/row-marks-model.ts';
-import { boardAt, frameStallMessage, labelWidth, liveBoards, WALL_READY_TIMEOUT_MS, type Point } from '../model/wall-model.ts';
+import { boardAt, labelWidth, liveBoards, WALL_READY_TIMEOUT_MS, type Point } from '../model/wall-model.ts';
 import { GHOST_HEIGHT, ghostVisible, type DragRow } from '../model/screens-model.ts';
 import type { CameraController } from './camera-controller.ts';
 import { createFrameSlot, type FrameSlot } from './frame-slot.ts';
+import { copyFrameReport } from './frame-report.ts';
 import type { PinLayer } from './pin-layer.ts';
 import type { PopoverLayer } from './popover-layer.ts';
 import type { WallContext } from './wall-context.ts';
@@ -72,7 +74,7 @@ import type { Artboard, Board, BoardLookup, Rect, ScreenMenuPress, WallLayout } 
 export type { Artboard, Board } from './wall-types.ts';
 
 /** A wall frame that never says `ready` shows Try again and how far it got (issue #54); a late `ready` still shows the screen. */
-const WALL_READY_TIMEOUT = { ms: WALL_READY_TIMEOUT_MS, stalled: frameStallMessage, recover: true };
+const WALL_READY_TIMEOUT = { ms: WALL_READY_TIMEOUT_MS, stalled: stallSentence, recover: true };
 
 export type BoardSet = BoardLookup & {
   get: (id: string) => Board | undefined;
@@ -421,6 +423,12 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     } else if (state === 'error') {
       const retry = btn({ label: 'Try again', variant: 'outline', size: 'sm', onClick: () => void load(board) });
       append(inner, icon('warning', 20), h('p', { class: 'dc-placeholder-title' }, 'This didn’t load'), h('p', { class: 'dc-placeholder-sub' }, board.main.error() ?? ''), retry.el);
+      // A frame that stalled (issue #54) offers its step report for a bug report.
+      const stall = board.main.stall();
+      if (stall !== null) {
+        const copy = btn({ label: 'Copy details', variant: 'ghost', size: 'sm', icon: 'copy', onClick: () => { copy.set({ loading: true }); void copyFrameReport(stall).finally(() => copy.set({ loading: false })); } });
+        append(inner, copy.el);
+      }
     }
     board.placeholder.append(inner);
     board.root.dataset.state = board.live ? state : 'idle';

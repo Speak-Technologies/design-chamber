@@ -9,10 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { PAGE_LIVE_FRAMES_MAX, RAIL_LIVE_FRAMES_MAX } from '../../src/shared/limits.ts';
 import { PHONE_LIVE_FRAMES_MAX, liveBudget } from '../../src/ui/model/wall-model.ts';
 
-test('a phone keeps two frames live, whichever layout it shows; the rail and the page keep theirs', () => {
-  assert.equal(PHONE_LIVE_FRAMES_MAX, 2);
-  assert.equal(liveBudget(true, 'phone'), 2);
-  assert.equal(liveBudget(false, 'phone'), 2);
+test('a phone keeps four frames live, whichever layout it shows; the rail and the page keep theirs', () => {
+  assert.equal(PHONE_LIVE_FRAMES_MAX, 4);
+  assert.equal(liveBudget(true, 'phone'), 4);
+  assert.equal(liveBudget(false, 'phone'), 4);
   assert.equal(liveBudget(true, 'desktop'), RAIL_LIVE_FRAMES_MAX);
   assert.equal(liveBudget(false, 'desktop'), PAGE_LIVE_FRAMES_MAX);
   // A tablet keeps the desktop's layouts and budgets.
