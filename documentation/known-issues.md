@@ -752,3 +752,75 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** a small real bug in the name cleaners; the shared helper exists and can be adopted one cleaner at a time
 **Fix prompt:**
 > In each place call `isWindowsDeviceName` from `src/shared/file-name.ts` and give a refused name the same `-file` rename `cleanReferenceName` uses; add a hostile-name case (`CON .png`, `nul . x.csv`, `COM¹.txt`) to each cleaner's tests; one cleaner at a time, tests first.
+
+### KI-322: Landscape phone Pages sheet shows one page row and cuts the second
+🟣 Minor · found 2026-12-21 · `src/ui/styles/whiteboard-organise-pages.css`, `src/ui/whiteboard/pages-bar.ts` · owner: ui-ux-developer
+**What:** in landscape on a phone the Pages sheet is about 195 px tall, so it shows one page row plus Add page and cuts the second row off.
+**Who:** someone with several pages on a landscape phone · **Seen:** visible: only one page is in view and the next is half cut
+**Happens:** opening the Pages sheet on a phone in landscape · **Effect:** more scrolling and a cramped list; nothing breaks
+**Why not fixed now:** polish found in browser testing; every page is still reachable by scrolling
+**Fix prompt:**
+> Let the Pages sheet use more of the free height in landscape (or show a page count in its head) in `whiteboard-organise-pages.css` and `pages-bar.ts`, keeping the 44 px rows. Check in `whiteboard-landscape.mjs` with several pages at 844 x 390 (screenshot `bt6b3-p-844/p844-dark-chrome-01-pages.png`) that at least two whole rows show.
+
+### KI-323: Landscape message box after Send is squeezed to two lines and cuts its confirmation
+🟣 Minor · found 2026-12-21 · `src/ui/styles/whiteboard.css`, `src/ui/whiteboard/chrome/chrome.ts` · owner: ui-ux-developer
+**What:** in landscape at 667 and 844 px, after Send the message field narrows to about 190 px, so the placeholder wraps to two lines and the confirmation is cut to "Started a new chat with your me…".
+**Who:** someone using Ask the agent on a landscape phone · **Seen:** visible: a two-line placeholder and a cut sentence
+**Happens:** sending a message from the ask bar in landscape · **Effect:** the confirmation cannot be read in full; cosmetic
+**Why not fixed now:** polish found in browser testing; the message is still sent
+**Fix prompt:**
+> Let the confirmation use a line of its own or shorten it in the ask bar (`src/ui/whiteboard/chrome/chrome.ts`, `src/ui/styles/whiteboard.css`) so the field keeps a readable width and "Started a new chat with your message." is not cut (screenshot `bt6b3-landscape/land-667-dark-wb-landscape-04-sent.png`). Check in `whiteboard-landscape.mjs` at 667 x 375 and 844 x 390 that the field does not wrap its placeholder and the confirmation is not cut.
+
+### KI-324: The More tools menu has no scroll cue when a row lines up with the edge
+🟣 Minor · found 2026-12-21 · `src/ui/components/kit.ts` (`openMenu`), `src/ui/styles.css` (`.oc-sdk-popup`) · owner: ui-ux-developer
+**What:** when the More tools menu has more rows than fit and a row boundary lines up with its bottom edge (at 844 px with a selection), the last rows are hidden with nothing to hint they are there.
+**Who:** someone on a phone or in landscape opening More tools · **Seen:** visible: the menu looks complete while rows are below
+**Happens:** More tools with a selection at 844 px · **Effect:** a tool can be missed
+**Why not fixed now:** the rows scroll and are reachable; discoverability only (same area as KI-318)
+**Fix prompt:**
+> Add a fade at the menu’s foot while it has more to scroll, or keep a half row visible at the edge, in `openMenu` (`src/ui/components/kit.ts`) and `.oc-sdk-popup[data-scrolls]` in `src/ui/styles.css` (screenshot `bt6b3-p-build/p844-dark-build-04-more.png`). Check in `whiteboard-landscape.mjs` that the More tools menu at 844 x 390 shows a scroll cue when more rows are below.
+
+### KI-325: More tools with a selection opens with Duplicate and Delete on top
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/chrome/toolbar.ts`, `src/ui/whiteboard/chrome/toolbar-model.ts` · owner: ui-ux-developer
+**What:** with an item selected the More tools menu lists Duplicate and Delete first, so on a short screen the real tools are pushed down and out of view.
+**Who:** someone using More tools while something is selected on a short phone screen · **Seen:** visible: the tools they opened the menu for are below the fold
+**Happens:** opening More tools with a selected item on a short screen · **Effect:** extra scrolling to reach the tools
+**Why not fixed now:** polish found in browser testing; every row is reachable
+**Fix prompt:**
+> Put Duplicate and Delete after the tool rows in the More tools menu (`toolbar.ts`, `toolbar-model.ts`) so the tools stay at the top on short screens, and update the toolbar model test and the menu order check in `whiteboard-landscape.mjs`.
+
+### KI-326: Emoji picker cuts its third grid row mid-cell at 640 x 360 and 667
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/tools/emoji-picker.ts`, `src/ui/styles/whiteboard.css` · owner: ui-ux-developer
+**What:** at 640 x 360 and 667 the emoji picker’s third grid row is cut mid-cell, and a clipped cell with a hover background shows as a pale pill at the edge.
+**Who:** someone picking an emoji on a landscape phone · **Seen:** visible: a half cell and a pale pill at the bottom edge
+**Happens:** opening the emoji picker at 640 x 360 or 667 · **Effect:** looks untidy; every emoji is still reachable by scrolling
+**Why not fixed now:** polish found in browser testing
+**Fix prompt:**
+> Snap the emoji grid’s height to whole rows in `emoji-picker.ts` / `whiteboard.css` so a row is never cut mid-cell, and clear the hover background on clipped cells (screenshot `bt6b3-p-640/p640-light-emoji-01-search.png`). Check in `whiteboard-emoji.mjs` at 640 x 360 and 667 that the grid’s last visible row sits flush with the edge.
+
+### KI-327: Landscape selection bar hides an item low on the board and the board does not scroll to keep it clear
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/chrome/format-row.ts`, `src/ui/whiteboard/editor/board-editor.ts`, `src/ui/styles/whiteboard.css` · owner: ui-ux-developer
+**What:** in landscape the 54 px selection bar sits on the bottom of the board, so a selected item low on the board is hidden while its bar is open, and the board does not scroll to keep it clear.
+**Who:** someone selecting an item near the bottom of a board in landscape · **Seen:** visible: the selected item is covered by the bar
+**Happens:** selecting an item low on the board on a landscape phone · **Effect:** the item cannot be seen while it is selected
+**Why not fixed now:** polish found in browser testing; deselecting shows it again
+**Fix prompt:**
+> When the selection bar opens in landscape, scroll or pan the board so the selected item stays clear above the bar in `board-editor.ts` / `format-row.ts` (screenshot `bt6b3-landscape/land-844-dark-wb-landscape-selected-01.png`). Add a check in `whiteboard-landscape.mjs`: select an item low on the board and assert its box sits above the bar’s top edge.
+
+### KI-328: The whiteboard-media phone-390 02-uploading shot catches the tile mid fade-in
+🟣 Minor · found 2026-12-21 · `test/ui/visual/scenarios/whiteboard-media.mjs` · owner: ui-ux-developer
+**What:** the phone-390 `02-uploading` screenshot is taken during the 160 ms tile fade-in, so the tile still looks translucent in the shot.
+**Who:** maintainers and reviewers reading the visual harness shots · **Seen:** visible in the screenshot only
+**Happens:** running `whiteboard-media` · always · **Effect:** the shot misrepresents the tile’s settled look; no user-facing bug
+**Why not fixed now:** test-only polish found in browser testing
+**Fix prompt:**
+> In `test/ui/visual/scenarios/whiteboard-media.mjs`, wait about 200 ms after the tile appears (before taking the phone-390 `02-uploading` shot) so the 160 ms fade-in has finished. Re-run `npm run build` and `node test/ui/visual/shoot.mjs '^whiteboard-media$' --out <scratch>`.
+
+### KI-329: No board has a Present button in landscape or on the phone yet
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/chrome/toolbar.ts`, `src/ui/whiteboard/chrome/page-strip.ts` · owner: ui-ux-developer
+**What:** no board has a Present button in landscape or anywhere on the phone yet. Present on a board is planned as W6 (`documentation/specs/phase-4-whiteboard-technical.md`) and `documentation/features/whiteboard.md` lists it with Templates and Board ZIP import as not built yet, so Present from the strip could not be tested.
+**Who:** someone wanting to present a board on a phone or in landscape · **Seen:** visible: no Present control on a board
+**Happens:** opening a board on a phone or in landscape · **Effect:** Present cannot be started from a board yet
+**Why not fixed now:** Present on a board is not built yet (W6)
+**Fix prompt:**
+> When W6 builds Present on a board (`src/shared/board/present.ts`, `src/ui/whiteboard/present.ts`), add the Present control to the board’s strip and More tools at every width including the phone and landscape, and add the check to `whiteboard-landscape.mjs` and the phone scenario.
