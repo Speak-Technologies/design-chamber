@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, test, type TestContext } from 'node:test';
 
 import { ARTBOARD_SANDBOX, SRCDOC_BASE, applyFrameDocument, createFrameDocument } from '../../src/guest/frame-doc.ts';
-import { FEED_AFTER_LOAD_MS, FEED_NO_LOAD_MS, preferredFeed, resetFeedMemory, startFrameFeed, type FeedAttempt } from '../../src/guest/frame-feed.ts';
+import { FEED_AFTER_LOAD_MS, FEED_NO_LOAD_MS, STALE_LOAD_MS, createLoadFilter, preferredFeed, resetFeedMemory, startFrameFeed, type FeedAttempt } from '../../src/guest/frame-feed.ts';
 import { createFrameTracer, feedLine, frameReportText } from '../../src/guest/frame-trace.ts';
 import { BRIDGE_PROTOCOL_VERSION, type FrameToPageMessage } from '../../src/shared/bridge-protocol.ts';
 
@@ -63,7 +63,7 @@ const world = (t: TestContext) => {
   const messages: FrameToPageMessage[] = [];
   const attempts: FeedAttempt[] = [];
   const start = () =>
-    startFrameFeed({ frame, html: HTML, init: INIT, bridge: BRIDGE, window: win, onMessage: (message) => void messages.push(message), onAttempt: (attempt) => void attempts.push(attempt) });
+    startFrameFeed({ frame, html: HTML, init: () => INIT, bridge: BRIDGE, window: win, onMessage: (message) => void messages.push(message), onAttempt: (attempt) => void attempts.push(attempt) });
   /** The bridge of the document with `nonce` says `ready` from `source` (the frame's own window unless told otherwise). */
   const ready = (nonce: string, source: unknown = contentWindow, artboardId: string = INIT.artboardId) => {
     const data = { dc: BRIDGE_PROTOCOL_VERSION, type: 'ready', artboardId, nonce, docWidth: 390, docHeight: 844, title: 't' };
@@ -229,7 +229,7 @@ test('a srcdoc document: the base before the bridge and before any design URL, r
     assert.equal(doc.feed, 'srcdoc');
     if (doc.feed !== 'srcdoc') return;
     const at = doc.html.indexOf(SRCDOC_BASE);
-    assert.ok(at !== -1 && doc.html.indexOf('<base') === at, 'ours is the first base, so the design’s own never counts');
+    assert.ok(at !== -1 && doc.html.indexOf('<base') === at, 'no base ahead of ours in these documents');
     assert.ok(doc.html.startsWith(`${SRCDOC_BASE}<script data-dc-bridge>`, at));
     for (const url of ['src="', 'href="#']) assert.ok(doc.html.indexOf(url) === -1 || doc.html.indexOf(url) > at, 'no design URL before the base');
     doc.revoke();
@@ -267,4 +267,99 @@ test('the report says how the frame was fed', () => {
   const later = createFrameTracer(() => now);
   later.feed('srcdoc', false);
   assert.equal(feedLine(later.get().feed), 'Feed: srcdoc (a blob frame did not answer earlier)');
+});
+
+test('once blob has answered on this page, a frame that has not loaded after the long wait is a slow design and is left alone', (t) => {
+  const w = world(t);
+  const first = w.start();
+  w.ready(first.identity.nonce);
+  first.stop();
+
+  const slow = w.start();
+  const nonce = slow.identity.nonce;
+  w.tick(FEED_NO_LOAD_MS * 3);
+  assert.deepEqual(slow.attempt(), { feed: 'blob', fallback: false }, 'no fallback without a load');
+  assert.equal(w.attrs.has('srcdoc'), false);
+  w.ready(nonce);
+  assert.equal(w.messages.filter((m) => m.type === 'ready').length, 2, 'the slow design starts in its blob document');
+  assert.equal(preferredFeed(), 'blob');
+  slow.stop();
+
+  // A frame that loads and does not answer is still fed again: that wait does not depend on what answered before.
+  const silent = w.start();
+  silent.loaded();
+  w.tick(FEED_AFTER_LOAD_MS);
+  assert.deepEqual(silent.attempt(), { feed: 'srcdoc', fallback: true });
+  silent.stop();
+  assert.deepEqual(w.revoked, w.created);
+});
+
+test('the second document is built from what the page holds then: init is read again at the fallback', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const attrs = new Map<string, string>();
+  const frame = {
+    contentWindow: { postMessage: () => undefined },
+    get src() {
+      return attrs.get('src') ?? '';
+    },
+    set src(value: string) {
+      attrs.set('src', value);
+    },
+    get srcdoc() {
+      return attrs.get('srcdoc') ?? '';
+    },
+    set srcdoc(value: string) {
+      attrs.set('srcdoc', value);
+    },
+    removeAttribute: (name: string) => void attrs.delete(name),
+  };
+  const win = { addEventListener: () => undefined, removeEventListener: () => undefined };
+  let note = 'before';
+  let reads = 0;
+  const feed = startFrameFeed({
+    frame,
+    html: HTML,
+    bridge: BRIDGE,
+    window: win,
+    onMessage: () => undefined,
+    init: () => {
+      reads += 1;
+      return { ...INIT, storage: { persist: true, items: [['note', note]] }, tokens: [{ name: '--accent-h', value: note === 'before' ? '10' : '200' }] };
+    },
+  });
+  assert.equal(reads, 1);
+  note = 'after';
+  feed.loaded();
+  t.mock.timers.tick(FEED_AFTER_LOAD_MS);
+  assert.equal(reads, 2, 'read again for the srcdoc document');
+  assert.ok(frame.srcdoc.includes('["note","after"]') && frame.srcdoc.includes('"value":"200"'), 'the page data and preview of now');
+  assert.ok(!frame.srcdoc.includes('["note","before"]'));
+  feed.stop();
+});
+
+test('the load of an emptied frame is dropped, the fed document’s counts', () => {
+  let now = 1000;
+  const filter = createLoadFilter(() => now);
+  assert.equal(filter.counts(true), true, 'a first document’s load counts');
+  assert.equal(filter.counts(false), false, 'a load of a frame with no document never counts');
+
+  // Emptied and fed again in the same task: the blank page's load comes a few ms later, when the frame has a document again.
+  filter.emptied();
+  now += 4;
+  assert.equal(filter.counts(true), false, 'the stale load');
+  now += 30;
+  assert.equal(filter.counts(true), true, 'only one is dropped: the next is the document’s');
+
+  // Emptied, the blank page's load comes while it is empty, then a document is fed at once and loads fast.
+  filter.emptied();
+  now += 4;
+  assert.equal(filter.counts(false), false);
+  now += 10;
+  assert.equal(filter.counts(true), true, 'the emptying was already paid for');
+
+  // Emptied long ago, no blank load seen: a later document's load is its own.
+  filter.emptied();
+  now += STALE_LOAD_MS;
+  assert.equal(filter.counts(true), true);
+  assert.ok(STALE_LOAD_MS < FEED_AFTER_LOAD_MS);
 });

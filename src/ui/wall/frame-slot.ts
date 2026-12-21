@@ -8,7 +8,7 @@
 
 import type { FrameChannel, PageMessageBody } from '../../guest/frame-channel.ts';
 import { ARTBOARD_SANDBOX } from '../../guest/frame-doc.ts';
-import { startFrameFeed, type FrameFeedHandle } from '../../guest/frame-feed.ts';
+import { createLoadFilter, startFrameFeed, type FrameFeedHandle } from '../../guest/frame-feed.ts';
 import { createFrameTracer, lastStep, probeFrameKinds, type FrameTrace, type FrameTracer } from '../../guest/frame-trace.ts';
 import type { RenderMeta } from '../../shared/api.ts';
 import type { BridgeMode, FrameToPageMessage, PresentKeys } from '../../shared/bridge-protocol.ts';
@@ -83,9 +83,10 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
   /** After a stall, says the step the current load has reached now (a step that comes late moves the sentence on). */
   let refreshStall: (() => void) | null = null;
   // Every `load` the frame fires counts for the current load's trace (an error page fires one too, so the count is told).
+  // An emptied frame fires a `load` for its blank page, sometimes after the next document was set: not that document's.
+  const loads = createLoadFilter();
   iframe.addEventListener('load', () => {
-    // An emptied frame (no `src`, no `srcdoc`) fires one too: not this document's.
-    if (iframe.getAttribute('src') === null && iframe.getAttribute('srcdoc') === null) return;
+    if (!loads.counts(iframe.getAttribute('src') !== null || iframe.getAttribute('srcdoc') !== null)) return;
     tracer?.load();
     current?.loaded();
     refreshStall?.();
@@ -106,6 +107,7 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
     stopReadyTimer();
     current?.stop();
     current = null;
+    if (iframe.getAttribute('src') !== null || iframe.getAttribute('srcdoc') !== null) loads.emptied();
     iframe.removeAttribute('src');
     iframe.removeAttribute('srcdoc');
   };
@@ -174,15 +176,21 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
         trace.mark('read');
         refreshStall();
         meta = rendered.meta;
-        // `drop` stops the timer too; it starts again below with the time it had left.
-        drop();
-        const tokens = [...slotTokens(options.slug)];
-        const storage = saved?.init();
+        // The old document's feed ends here, but the frame is not emptied: the new document replaces it in one step, so no
+        // blank page fires a `load` that could be taken for the new document's. The timer starts again below with the time it had left.
+        stopReadyTimer();
+        current?.stop();
+        current = null;
         // The feed makes the document and its channel before the document loads, so the bridge's first `ready` is answered.
         current = startFrameFeed({
           frame: iframe,
           html: rendered.html,
-          init: { artboardId: options.artboardId, file, mode: options.mode(), ...(options.keys ? { keys: options.keys } : {}), scroll: options.scroll(), ...(tokens.length > 0 ? { tokens } : {}), ...(storage ? { storage } : {}) },
+          // Read again for a second document (the srcdoc one): the page data and the preview as they stand then.
+          init: () => {
+            const tokens = [...slotTokens(options.slug)];
+            const storage = saved?.init();
+            return { artboardId: options.artboardId, file, mode: options.mode(), ...(options.keys ? { keys: options.keys } : {}), scroll: options.scroll(), ...(tokens.length > 0 ? { tokens } : {}), ...(storage ? { storage } : {}) };
+          },
           onAttempt: (attempt) => trace.feed(attempt.feed, attempt.fallback),
           onMessage: (message, send) => {
             if (message.type === 'ready') trace.mark('answered');

@@ -57,7 +57,7 @@ const world = (t: TestContext) => {
   let readies = 0;
   const attempts: FeedAttempt[] = [];
   const start = () =>
-    startFrameFeed({ frame, html: HTML, init: INIT, bridge: BRIDGE, window: win, onMessage: (message) => void (readies += message.type === 'ready' ? 1 : 0), onAttempt: (attempt) => void attempts.push(attempt) });
+    startFrameFeed({ frame, html: HTML, init: () => INIT, bridge: BRIDGE, window: win, onMessage: (message) => void (readies += message.type === 'ready' ? 1 : 0), onAttempt: (attempt) => void attempts.push(attempt) });
   const ready = (nonce: string) => {
     const data = { dc: BRIDGE_PROTOCOL_VERSION, type: 'ready', artboardId: INIT.artboardId, nonce, docWidth: 390, docHeight: 844, title: 't' };
     for (const listener of [...listeners]) listener({ data, source: contentWindow } as unknown as MessageEvent);

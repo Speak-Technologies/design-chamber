@@ -11,10 +11,14 @@
 // decides when; here the srcdoc document gets `<base href="about:srcdoc">` as the very first thing
 // in `<head>`, which makes it behave like the blob one: a relative URL fails to resolve (fails
 // closed) and a `#fragment` link stays in the document (without the base it would resolve against
-// our package path and navigate the frame away). A design script can remove the base and then read
-// our package address from `document.baseURI`; it cannot send it anywhere (the guest CSP reaches
-// only our own package, the sandbox has no popups or top navigation), and it is why blob stays the
-// first choice wherever it works. A document with no doctype is in standards mode as a srcdoc.
+// our package path and navigate the frame away). The base goes right before the bridge, so it is
+// ahead of everything the service put after the bridge's place; a design that writes its own
+// `<base>` before its `<head>` tag keeps its own, as it does in a blob document.
+//
+// Blob stays first for what still differs: a document with no doctype is in standards mode as a
+// srcdoc (quirks as a blob), and a design script can remove the base and get our package path as
+// its base URL. That address is no secret from a design (a blob one can read it from a
+// `securitypolicyviolation` event's `originalPolicy`), and neither can send it anywhere.
 
 import { BRIDGE_PLACEHOLDER, type BridgeInit, type BridgeMode, type PresentKeys, type StorageInit, type TokenVar } from '../shared/bridge-protocol.ts';
 
