@@ -1,14 +1,16 @@
 // Whiteboard media routes (documentation/specs/phase-4-whiteboard-technical.md §5 rows 4 to 14, AD-11, AD-12). The
 // router has already checked the bearer token and refused encoded separators and NUL in every path parameter.
 //
-// W-T0 stubs: each handler runs the whiteboard guard and answers "Not built yet." until W2 replaces it (uploads
-// staged under `.chamber/media-staging/`, `:uploadId` by `MEDIA_UPLOAD_ID_PATTERN`, every `rel` by `isSafeRel` and
-// `resolvePlainTarget`). Nothing past the classification is read and nothing is written.
+// Every handler runs the whiteboard guard first (`assertWhiteboard`: a canvas, a page, another type's item or a board
+// this build does not ship is refused before anything is read). Uploads are staged under the board's
+// `.chamber/media-staging/` (`:uploadId` by `MEDIA_UPLOAD_ID_PATTERN` before any join); every `rel` is checked by
+// `isBoardMediaRel` and resolved with `resolvePlainTarget`. The work is in src/service/whiteboard/media/.
 
 import type { MediaAddResponse, MediaChunkResponse, MediaCleanResponse, MediaCopyResponse, MediaListResponse, MediaPreviewResponse, MediaUploadChunkResponse, MediaUploadStartResponse, OkResponse } from '../../shared/api.ts';
 import type { ServiceContext } from '../context.ts';
-import type { Router } from '../http.ts';
-import { assertWhiteboard, notBuilt } from './whiteboards.ts';
+import { ApiError, type Router } from '../http.ts';
+import { ensureBoardMedia } from '../whiteboard/media/compose.ts';
+import { assertWhiteboard } from './whiteboards.ts';
 
 /**
  * Registers:
@@ -25,58 +27,66 @@ import { assertWhiteboard, notBuilt } from './whiteboards.ts';
  * - 'POST /whiteboards/:slug/media/copy'
  */
 export function registerWhiteboardMediaRoutes(router: Router, ctx: ServiceContext): void {
-  router.on('POST /whiteboards/:slug/media-uploads', async ({ params }): Promise<MediaUploadStartResponse> => {
-    await assertWhiteboard(ctx, params.slug);
-    return notBuilt();
+  const media = (): ReturnType<typeof ensureBoardMedia> => ensureBoardMedia(ctx);
+
+  router.on('POST /whiteboards/:slug/media-uploads', async ({ params, body }): Promise<MediaUploadStartResponse> => {
+    const board = await assertWhiteboard(ctx, params.slug);
+    return media().uploads.start(board, body);
   });
 
-  router.on('PUT /whiteboards/:slug/media-uploads/:uploadId/:index', async ({ params }): Promise<MediaUploadChunkResponse> => {
-    await assertWhiteboard(ctx, params.slug);
-    return notBuilt();
+  router.on('PUT /whiteboards/:slug/media-uploads/:uploadId/:index', async ({ params, body }): Promise<MediaUploadChunkResponse> => {
+    const board = await assertWhiteboard(ctx, params.slug);
+    return media().uploads.chunk(board, params.uploadId, params.index, body);
   });
 
   router.on('POST /whiteboards/:slug/media-uploads/:uploadId/finish', async ({ params }): Promise<MediaAddResponse> => {
-    await assertWhiteboard(ctx, params.slug);
-    return notBuilt();
+    const board = await assertWhiteboard(ctx, params.slug);
+    return media().uploads.finish(board, params.uploadId);
   });
 
   router.on('DELETE /whiteboards/:slug/media-uploads/:uploadId', async ({ params }): Promise<OkResponse> => {
-    await assertWhiteboard(ctx, params.slug);
-    return notBuilt();
+    const board = await assertWhiteboard(ctx, params.slug);
+    await media().uploads.cancel(board, params.uploadId);
+    return { ok: true };
   });
 
-  router.on('GET /whiteboards/:slug/media', async ({ params }): Promise<MediaChunkResponse> => {
-    await assertWhiteboard(ctx, params.slug);
-    return notBuilt();
+  router.on('GET /whiteboards/:slug/media', async ({ params, query }): Promise<MediaChunkResponse> => {
+    const board = await assertWhiteboard(ctx, params.slug);
+    return media().store.read(board, query);
   });
 
   router.on('GET /whiteboards/:slug/media/list', async ({ params }): Promise<MediaListResponse> => {
-    await assertWhiteboard(ctx, params.slug);
-    return notBuilt();
+    const board = await assertWhiteboard(ctx, params.slug);
+    return media().store.list(board);
   });
 
-  router.on('GET /whiteboards/:slug/media/preview', async ({ params }): Promise<MediaPreviewResponse> => {
-    await assertWhiteboard(ctx, params.slug);
-    return notBuilt();
+  router.on('GET /whiteboards/:slug/media/preview', async ({ params, query }): Promise<MediaPreviewResponse> => {
+    const board = await assertWhiteboard(ctx, params.slug);
+    return media().previews.preview(board, query);
   });
 
-  router.on('PUT /whiteboards/:slug/media/poster', async ({ params }): Promise<OkResponse> => {
-    await assertWhiteboard(ctx, params.slug);
-    return notBuilt();
+  router.on('PUT /whiteboards/:slug/media/poster', async ({ params, body }): Promise<OkResponse> => {
+    const board = await assertWhiteboard(ctx, params.slug);
+    return media().previews.poster(board, body);
   });
 
-  router.on('POST /whiteboards/:slug/media/clean', async ({ params }): Promise<MediaCleanResponse> => {
-    await assertWhiteboard(ctx, params.slug);
-    return notBuilt();
+  router.on('POST /whiteboards/:slug/media/clean', async ({ params, body }): Promise<MediaCleanResponse> => {
+    const board = await assertWhiteboard(ctx, params.slug);
+    return media().store.clean(board, body);
   });
 
-  router.on('POST /whiteboards/:slug/media/clean/undo', async ({ params }): Promise<OkResponse> => {
-    await assertWhiteboard(ctx, params.slug);
-    return notBuilt();
+  router.on('POST /whiteboards/:slug/media/clean/undo', async ({ params, body }): Promise<OkResponse> => {
+    const board = await assertWhiteboard(ctx, params.slug);
+    return media().store.undo(board, body);
   });
 
-  router.on('POST /whiteboards/:slug/media/copy', async ({ params }): Promise<MediaCopyResponse> => {
-    await assertWhiteboard(ctx, params.slug);
-    return notBuilt();
+  router.on('POST /whiteboards/:slug/media/copy', async ({ params, body }): Promise<MediaCopyResponse> => {
+    const board = await assertWhiteboard(ctx, params.slug);
+    const fromSlug = typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as { fromSlug?: unknown }).fromSlug : undefined;
+    if (typeof fromSlug !== 'string') throw new ApiError('bad-request', 'Say which board the files come from.');
+    // The source is a whiteboard under the same root, guarded the same way (a design or another type is refused).
+    const from = await assertWhiteboard(ctx, fromSlug);
+    const { store, uploads } = media();
+    return store.copy(board, from, body, (target) => uploads.stagePath(target));
   });
 }
