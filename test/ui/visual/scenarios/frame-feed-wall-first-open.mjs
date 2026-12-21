@@ -22,6 +22,8 @@ export const run = async ({ openPage, check, listReady, wallReady }) => {
     console.log(tag);
     await listReady(p);
     await p.guest(`win.__dcFake.padScreens(${JSON.stringify(CANVAS)}, ${screens})`);
+    // The list draws again after the screens were added: wait, so the click lands on the card that stays.
+    await p.settle(600);
     await p.guest(WATCH);
     await p.click(`.dc-card[data-slug="${CANVAS}"]`);
     await p.settle(ms * screens * 2 + 6000);
@@ -36,6 +38,7 @@ export const run = async ({ openPage, check, listReady, wallReady }) => {
     console.log('  boards ' + b.join(' '));
     check(pick(':srcdoc:<!doc').length === 0, `${tag}: no frame is restarted as srcdoc on a healthy page`);
     check(!b.some((x) => x.startsWith('error')), `${tag}: no "Didn't load"`);
+    check(b.filter((x) => x.startsWith('ready/blob')).length >= Math.min(screens, 12), `${tag}: the wall opened and its live screens are ready blob frames (${b.filter((x) => x.startsWith('ready/blob')).length})`);
     await p.close();
   }
 };

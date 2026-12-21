@@ -127,8 +127,14 @@ export const startFrameFeed = (options: FrameFeedOptions): FrameFeedHandle => {
     });
     options.onAttempt?.(next);
     applyFrameDocument(options.frame, doc);
-    // Without a `load`: only while blob has never answered here. After that, a frame this slow is a slow design.
-    if (next.feed === 'blob' && !blobAnswered) noLoad = setTimeout(fallBack, FEED_NO_LOAD_MS);
+    // Without a `load`: only while blob has never answered here. After that, a frame this slow is a slow design. Asked
+    // again when the wait ends: a wall feeds all its frames before any has answered, and one answering as a blob settles it for the rest.
+    if (next.feed === 'blob' && !blobAnswered) {
+      noLoad = setTimeout(() => {
+        noLoad = null;
+        if (!blobAnswered) fallBack();
+      }, FEED_NO_LOAD_MS);
+    }
   };
 
   const fallBack = (): void => {

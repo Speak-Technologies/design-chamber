@@ -31,6 +31,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, listReady, wallRe
       console.log(tag);
       await listReady(p);
       await p.guest(`win.__dcFake.padScreens(${q(SLUG)}, 10)`);
+      // The list sorts again once the design changed: wait, so the click lands on this design's row and not on its neighbour.
+      await p.settle(600);
       const open = name === 'phone-390' ? `.dc-row[data-slug="${SLUG}"] .dc-row-main` : `.dc-card[data-slug="${SLUG}"]`;
       await p.click(open);
       await wallReady(p, 1);
