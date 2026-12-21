@@ -136,11 +136,13 @@ describe('labels', () => {
     assert.ok(first.text.length < LONG.length);
   });
 
-  test('x labels are thinned so none overlap', () => {
+  test('80 bars in a box too short for their rows: horizontal, every Nth label kept and said, none overlapping', () => {
     const scene = layoutPart(barInput({ x: { format: { type: 'text' }, values: Array.from({ length: 80 }, (_, i) => `Category ${i}`) }, series: [{ name: 'A', values: Array.from({ length: 80 }, (_, i) => i) }] }), at(400, 260));
-    const labels = axisTexts(scene, 'axis-x').map((t) => ({ l: t.x - t.w / 2, r: t.x + t.w / 2 })).sort((a, b) => a.l - b.l);
-    assert.ok(labels.length > 1 && labels.length < 80);
-    for (let i = 1; i < labels.length; i += 1) assert.ok((labels[i]?.l ?? 0) >= (labels[i - 1]?.r ?? 0), 'two x labels overlap');
+    const rows = axisTexts(scene, 'axis-y').filter((t) => t.full.startsWith('Category '));
+    assert.ok(rows.length > 1 && rows.length < 80);
+    const sorted = rows.map((t) => ({ top: t.y - t.size * 0.78, bottom: t.y + t.size * 0.22 })).sort((a, b) => a.top - b.top);
+    for (let i = 1; i < sorted.length; i += 1) assert.ok((sorted[i]?.top ?? 0) >= (sorted[i - 1]?.bottom ?? 0), 'two category labels overlap');
+    assert.ok(axisTexts(scene, 'axis-y').some((t) => /^Every \d+(st|nd|rd|th) label shown$/.test(t.text)));
   });
 
   test('labels cut under 4 characters mark the axis unreadable', () => {
@@ -160,10 +162,10 @@ describe('labels', () => {
     assert.ok(title?.text.endsWith('…'));
   });
 
-  test('the legend says how many lines it wanted, drawing at most three', () => {
+  test('the legend says how many lines it wanted, drawing at most four', () => {
     const series = Array.from({ length: 12 }, (_, i) => ({ name: `Region number ${i}`, values: [1, 2] }));
     const scene = layoutPart(barInput({ x: { format: { type: 'text' }, values: ['a', 'b'] }, series }), at(320, 400));
-    assert.ok(scene.measures.legendLines > 3);
+    assert.ok(scene.measures.legendLines > 4);
     assert.ok(axisTexts(scene, 'legend').some((t) => /^\+\d+ more$/.test(t.text)));
   });
 });

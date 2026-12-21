@@ -53,17 +53,19 @@ export type LegendEntry = { label: string; slot: SceneSlot; line?: boolean };
 
 /** The height of one legend line. */
 export const LEGEND_LINE_H = Math.ceil(FONT.legend * LINE) + 2;
+/** A chart's legend wraps to at most this many lines, so every series is named; past them it ends "+N more". */
+export const CHART_LEGEND_LINES_MAX = 4;
 
 /**
- * A legend: entries flow left to right and wrap at `width`; at most `maxLines` lines (never more than
- * `LEGEND.linesMax`) are drawn, the last ending with "+N more" when entries are left. `lines` is how many lines every
- * entry would have needed, for the check's crowded-legend estimate.
+ * A chart's legend: entries flow left to right and wrap at `width`; at most `maxLines` lines (never more than
+ * `CHART_LEGEND_LINES_MAX`) are drawn, the last ending with "+N more" only when entries are left. `lines` is how many
+ * lines every entry would have needed, for the check's crowded-legend estimate and the plan's card height.
  */
-export const layoutLegend = (entries: readonly LegendEntry[], x: number, y: number, width: number, maxLines: number = LEGEND.linesMax): { group: SceneGroup; height: number; lines: number } => {
+export const layoutLegend = (entries: readonly LegendEntry[], x: number, y: number, width: number, maxLines: number = CHART_LEGEND_LINES_MAX): { group: SceneGroup; height: number; lines: number } => {
   const size = FONT.legend;
   const lineH = LEGEND_LINE_H;
   const room = Math.max(0, width);
-  const linesMax = Math.min(LEGEND.linesMax, Math.max(0, Math.floor(Number.isFinite(maxLines) ? maxLines : 0)));
+  const linesMax = Math.min(CHART_LEGEND_LINES_MAX, Math.max(0, Math.floor(Number.isFinite(maxLines) ? maxLines : 0)));
   const widths = entries.map((e) => LEGEND.swatch + LEGEND.gap + Math.min(LEGEND.labelMax, textWidth(e.label, size)));
   let lines = entries.length === 0 ? 0 : 1;
   let used = 0;
@@ -91,8 +93,10 @@ export const layoutLegend = (entries: readonly LegendEntry[], x: number, y: numb
     if (line >= linesMax) break;
     const left = entries.length - i - 1;
     const isLastLine = line === linesMax - 1;
-    // Keep room for "+N more" on the last line when entries will be left over.
-    const moreW = isLastLine && left > 0 ? textWidth(`+${left} more`, size) + LEGEND.between : 0;
+    // Keep room for "+N more" on the last line when entries will be left over: not when the rest all fit on it.
+    let restW = cx;
+    for (let j = i; j < entries.length; j += 1) restW += (widths[j] ?? 0) + (j > i ? LEGEND.between : 0);
+    const moreW = isLastLine && left > 0 && restW > room ? textWidth(`+${left} more`, size) + LEGEND.between : 0;
     if (isLastLine && left > 0 && cx > 0 && cx + w + moreW > room) break;
     const labelRoom = Math.max(0, Math.min(LEGEND.labelMax, room - cx - LEGEND.swatch - LEGEND.gap - moreW));
     const top = y + line * lineH;

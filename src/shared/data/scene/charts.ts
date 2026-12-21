@@ -6,20 +6,29 @@
 //   cut said in a plain sentence in `notes`;
 // - a missing value (null, NaN, Infinity) is a gap, never 0; values are clamped to ±1e300 so no span overflows;
 // - the y axis has nice ticks, about one per 36 px; bars and areas start at 0;
-// - every bar keeps a category label: cut with an ellipsis to its own slot while each keeps `CATEGORY_MIN_CHARS`,
-//   else a plain bar chart turns to horizontal bars (a line per category on the left), else they are thinned;
+// - every bar keeps its category's name (owner ruling: a bar you can't name can't be told apart). Labels are cut with
+//   an ellipsis to their own slot while each keeps `CATEGORY_MIN_CHARS`; else a bar chart turns to horizontal bars,
+//   one row of at least `BAR_ROW_MIN` px per category with its label on the left. `chartShape` makes that choice from
+//   the width alone and says how tall the drawing needs to be, so the plan (view-plan.ts) sizes the card with the
+//   same answer: up to `BAR_ROWS_MAX` rows. Past that, or in a fixed-size picture too short for its rows, every Nth
+//   label is kept and a line under the chart says so ("Every 2nd label shown");
+// - a bar and line chart keeps its band axis (its line reads left to right); its labels are thinned when they don't
+//   fit, with the same line under the chart. Every full name stays in the bar's mark (tooltip, focus, screen reader);
 // - other x labels are thinned (every k-th) so none overlap; the end ones move inward at the edge instead of being
-//   cut, a middle one that would touch them is dropped; labels cut under 4 characters mark the axis unreadable;
-// - a value axis's labels never repeat (`tickLabels`: more decimals, or plain numbers, when 1K would);
+//   cut, a middle one that would touch them is dropped; the first never reaches left of the plot, so it clears the
+//   lowest y label in the corner; labels cut under 4 characters mark the axis unreadable;
+// - a value axis's labels never repeat (`tickLabels`: more decimals, or plain numbers, when 1K would); labels with a
+//   power of ten (5×10¹⁹) stand further from the plot, so the exponent clears the grid line;
+// - areas that can overlap are filled lightly and every area's top edge is drawn over all the fills;
 // - every bar, point and dot has a trace ref and a mark; every coordinate stays inside the chart's box.
 
 import { DATA_CHART_POINTS_MAX, DATA_LABEL_MAX, DATA_SERIES_MAX } from '../../limits.ts';
 import type { TraceRef } from '../types.ts';
-import { formatValue, formatX, tickLabels, type FormatOptions } from './format.ts';
+import { formatValue, formatX, safeLocale, safeTimeZone, tickLabels, type FormatOptions } from './format.ts';
 import { seriesSlot } from './palette.ts';
-import { asText, ASCENT, FONT, layoutLegend, LEGEND_LINE_H, LINE, messageGroup, paint, READABLE_CHARS, textLine, type LegendEntry } from './prims.ts';
+import { asText, ASCENT, CHART_LEGEND_LINES_MAX, FONT, layoutLegend, LEGEND_LINE_H, LINE, messageGroup, paint, READABLE_CHARS, textLine, type LegendEntry } from './prims.ts';
 import { bandScale, linearScale, type LinearScale } from './scale.ts';
-import { calendarTicks, clampValue, niceTicks } from './ticks.ts';
+import { calendarTicks, clampValue, niceTicks, TICKS_MAX } from './ticks.ts';
 import { cleanText, fitText, keptChars, textWidth } from './text-width.ts';
 import type { ChartInput, ChartKind, PathCommand, SceneGroup, SceneMark, SceneMeasures, ScenePrim, SceneSlot, SceneText, ValueFormat } from './types.ts';
 
@@ -28,10 +37,24 @@ export type PartLayout = { items: ScenePrim[]; marks: SceneMark[]; notes: string
 
 /** The least height a plot is drawn at. */
 const PLOT_MIN_H = 12;
+/** The plot height the plan grows a card for: a legend of several lines never squeezes a vertical plot under this. */
+const PLOT_READABLE_H = 96;
 /** A category label cut to its bar's slot keeps at least this many characters (or is whole), else the bars turn. */
 export const CATEGORY_MIN_CHARS = 6;
+/** A horizontal bar chart's row (one category) is at least this tall, in CSS px. */
+export const BAR_ROW_MIN = 18;
+/** The card grows to fit this many rows; past them every Nth label is kept and the chart says so under it. */
+export const BAR_ROWS_MAX = 40;
 /** The least room between two x labels, and between a label and its slot's edge. */
 const LABEL_GAP = 8;
+/** The x tick labels' band under the plot. */
+const TICK_H = Math.ceil(FONT.tick * LINE) + 6;
+/** The line under the chart that says which category labels are shown. */
+const NOTE_H = Math.ceil(FONT.tick * LINE) + 4;
+/** Between a y tick label and the plot; wider when a label has a power of ten, so its exponent clears the grid line. */
+const Y_LABEL_GAP = 6;
+const Y_POWER_GAP = 10;
+const POWER = /[⁰¹²³⁴⁵⁶⁷⁸⁹]/u;
 
 type Series = { name: string; values: (number | null)[]; as: 'bar' | 'line'; axis: 'left' | 'right'; slot: SceneSlot };
 type Chart = {
@@ -192,11 +215,11 @@ type Tick = { at: number; label: string };
 
 /**
  * Tick labels along a horizontal axis, kept inside `[left, right]`, none overlapping. `all`: every tick keeps a label,
- * cut to its own slot (`spacing` less the gap). Otherwise every k-th, so whole labels fit side by side. The first and
- * last drawn labels move inward at an edge instead of being cut, and a middle label that would then touch one of them
- * is dropped instead.
+ * cut to its own slot (`spacing` less the gap). Otherwise every k-th (`every`), so whole labels fit side by side. The
+ * first and last drawn labels move inward at an edge instead of being cut, and a middle label that would then touch
+ * one of them is dropped instead.
  */
-const xLabels = (ticks: readonly Tick[], spacing: number, left: number, right: number, baseline: number, all = false): { group: SceneGroup; unreadable: boolean } => {
+const xLabels = (ticks: readonly Tick[], spacing: number, left: number, right: number, baseline: number, all = false): { group: SceneGroup; unreadable: boolean; every: number } => {
   const size = FONT.tick;
   const natural = Math.max(0, ...ticks.map((t) => Math.min(160, textWidth(t.label, size))));
   const every = all ? 1 : spacing > 0 ? Math.max(1, Math.ceil((natural + LABEL_GAP) / spacing)) : 1;
@@ -231,7 +254,7 @@ const xLabels = (ticks: readonly Tick[], spacing: number, left: number, right: n
     if (line.cut && line.kept < READABLE_CHARS) unreadable = true;
     if (line.text !== '') children.push(asText(line));
   }
-  return { group: { t: 'group', k: 'axis-x', children }, unreadable };
+  return { group: { t: 'group', k: 'axis-x', children }, unreadable, every };
 };
 
 /** Whether every category label, cut to a slot `step` wide, keeps `CATEGORY_MIN_CHARS` (or is whole). */
@@ -240,6 +263,100 @@ const slotsReadable = (labels: readonly string[], step: number): boolean =>
     const fitted = fitText(label, step - LABEL_GAP, FONT.tick);
     return !fitted.cut || keptChars(fitted) >= CATEGORY_MIN_CHARS;
   });
+
+/** The room between a value axis's labels and the plot. */
+const yGap = (labels: readonly string[]): number => (labels.some((l) => POWER.test(l)) ? Y_POWER_GAP : Y_LABEL_GAP);
+/** A value axis's width: its widest label and the gap, at most 28% of the box. */
+const axisW = (labels: readonly string[], boxW: number): number => Math.min(Math.max(24, boxW * 0.28), Math.max(0, ...labels.map((l) => textWidth(l, FONT.tick))) + yGap(labels) + 2);
+
+/**
+ * The widest a value axis can be at any plot height: its labels at every tick count `niceTicks` gives (2 to
+ * `TICKS_MAX`). The choice of direction uses it, so the choice depends on the width alone and the drawn slots are
+ * never narrower than the ones it judged.
+ */
+const axisWidthBound = (c: Chart, axis: 'left' | 'right', boxW: number, o: FormatOptions): number => {
+  const range = axisRange(c, axis);
+  const format = axis === 'right' ? c.y2Format : c.yFormat;
+  const seen = new Set<string>();
+  let widest = 0;
+  for (let n = 2; n <= TICKS_MAX; n += 1) {
+    const ticks = niceTicks(range.lo, range.hi, n).ticks;
+    const key = ticks.join(',');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    widest = Math.max(widest, axisW(tickLabels(ticks, format, o), boxW));
+  }
+  return widest;
+};
+
+/** The axis titles' row above the plot (a horizontal chart's value axis title too). */
+const titleRowH = (c: Chart): number => (c.yLabel !== '' || (c.series.some((s) => s.axis === 'right') && c.y2Label !== '') ? Math.ceil(FONT.axisTitle * LINE) + 4 : 0);
+const legendEntriesOf = (c: Chart): LegendEntry[] => (c.series.length > 1 || c.chart === 'combo' ? c.series.map((s) => ({ label: s.name, slot: s.slot, line: s.as === 'line' })) : []);
+const legendHeight = (lines: number): number => (lines > 0 ? lines * LEGEND_LINE_H + 6 : 0);
+
+/** "Every 2nd label shown". */
+const ordinal = (n: number): string => {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? 'th' : n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th';
+  return `${n}${suffix}`;
+};
+const everyNote = (every: number, x: number, top: number, width: number): SceneText =>
+  asText(textLine(`Every ${ordinal(every)} label shown`, x, top + (NOTE_H - FONT.tick) / 2 + FONT.tick * ASCENT, Math.max(0, width), { size: FONT.tick, slot: 'muted' }));
+
+/** The labels kept on a horizontal chart's rows: every one when a row is `BAR_ROW_MIN` or taller, else every Nth. */
+const rowsEvery = (step: number): number => (step >= BAR_ROW_MIN - 1e-6 ? 1 : Math.ceil(BAR_ROW_MIN / Math.max(0.01, step)));
+
+type Shape = { horizontal: boolean; labelsFit: boolean; note: boolean; categories: number; legendLines: number; minHeight: number };
+
+const shapeOf = (c: Chart, width: number, o: FormatOptions): Shape => {
+  const count = c.xValues.length;
+  const left = axisRange(c, 'left');
+  const right = axisRange(c, 'right');
+  if (c.chart === 'sparkline' || c.series.length === 0 || count === 0 || (!left.any && !right.any)) {
+    return { horizontal: false, labelsFit: true, note: false, categories: count, legendLines: 0, minHeight: 0 };
+  }
+  const hasRight = c.series.some((s) => s.axis === 'right');
+  const band = xModeOf(c) === 'band' && c.series.some((s) => s.as === 'bar');
+  let labelsFit = true;
+  if (band && !c.horizontal) {
+    const x0 = axisWidthBound(c, 'left', width, o);
+    const x1 = width - (hasRight ? axisWidthBound(c, 'right', width, o) : 6);
+    labelsFit = slotsReadable(
+      c.xValues.map((v) => formatX(v, c.xFormat, o)),
+      bandScale(count, x0, x1, 0.2).step,
+    );
+  }
+  const horizontal = c.horizontal || (c.chart === 'bar' && band && !labelsFit);
+  // A bar and line chart keeps its band axis, its labels thinned with the line under the chart.
+  const note = band && !labelsFit && !horizontal;
+  const legendLines = Math.min(CHART_LEGEND_LINES_MAX, layoutLegend(legendEntriesOf(c), 0, 0, width, CHART_LEGEND_LINES_MAX).lines);
+  const plot = horizontal ? Math.min(count, BAR_ROWS_MAX) * BAR_ROW_MIN : PLOT_READABLE_H;
+  return { horizontal, labelsFit, note, categories: count, legendLines, minHeight: titleRowH(c) + 6 + plot + TICK_H + (note ? NOTE_H : 0) + legendHeight(legendLines) };
+};
+
+/** What a chart needs at a scene width, decided once for the plan and the drawing. */
+export type ChartShape = {
+  /** Bars drawn along rows, one category a row (asked for, or turned because the names don't fit under the bars). */
+  horizontal: boolean;
+  /** The x values (categories) drawn. */
+  categories: number;
+  /**
+   * The least scene height that draws it whole: a row of `BAR_ROW_MIN` px per category up to `BAR_ROWS_MAX`, a
+   * legend of up to `CHART_LEGEND_LINES_MAX` lines, a readable vertical plot. 0 when there is nothing to draw.
+   */
+  minHeight: number;
+};
+
+/**
+ * The one choice of a chart's shape at a scene width: `layoutChart` draws by it and the plan (`planDataView`) sizes
+ * the card with it, so the card is as tall as the drawing needs. Pure; never throws on any input.
+ */
+export const chartShape = (input: ChartInput, width: number, options: { locale?: string; timeZone?: string } = {}): ChartShape => {
+  const o: FormatOptions = { locale: safeLocale(options.locale), timeZone: safeTimeZone(options.timeZone) };
+  const c = cleanChart(typeof input === 'object' && input !== null ? input : ({} as ChartInput), o.locale);
+  const shape = shapeOf(c, Number.isFinite(width) ? Math.max(0, width) : 0, o);
+  return { horizontal: shape.horizontal, categories: shape.categories, minHeight: shape.minHeight };
+};
 
 /** Lays out a cartesian chart in `box`. */
 export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): PartLayout {
@@ -257,27 +374,31 @@ export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): Part
   }
   if (c.chart === 'sparkline') return { ...sparkline(c, box, o), notes: c.notes, description, measures };
 
+  const shape = shapeOf(c, box.w, o);
   const items: ScenePrim[] = [];
   const marks: SceneMark[] = [];
 
-  // Legend under the chart.
-  const legendEntries: LegendEntry[] = many || c.chart === 'combo' ? c.series.map((s) => ({ label: s.name, slot: s.slot, line: s.as === 'line' })) : [];
-  const tickH = Math.ceil(FONT.tick * LINE) + 6;
-  const topLabelH = c.yLabel !== '' || (hasRight && c.y2Label !== '') ? Math.ceil(FONT.axisTitle * LINE) + 4 : 0;
-  // The legend takes what is left once the plot has its least height.
-  const legendLines = Math.floor((box.h - tickH - topLabelH - 6 - PLOT_MIN_H - 6) / LEGEND_LINE_H);
-  const legend = layoutLegend(legendEntries, box.x, 0, box.w, legendLines);
+  // Under the plot: the x labels, the line saying which labels are shown (when some are left out), the legend.
+  const topLabelH = titleRowH(c);
+  const top = box.y + topLabelH + 6;
+  // More than BAR_ROWS_MAX rows never fit the card the plan makes: their line is kept room for before the legend.
+  const noteFirst = shape.note || (shape.horizontal && pointCount > BAR_ROWS_MAX) ? NOTE_H : 0;
+  // The legend takes what is left once the plot has its least height, up to its cap.
+  const legendLines = Math.min(CHART_LEGEND_LINES_MAX, Math.floor((box.h - TICK_H - topLabelH - 6 - noteFirst - PLOT_MIN_H - 6) / LEGEND_LINE_H));
+  const legend = layoutLegend(legendEntriesOf(c), box.x, 0, box.w, legendLines);
   measures.legendLines = legend.lines;
   const legendH = legend.height > 0 ? legend.height + 6 : 0;
-
-  const top = box.y + topLabelH + 6;
-  const bottom = box.y + box.h - legendH - tickH;
+  const above = box.y + box.h - legendH - TICK_H;
+  // A horizontal chart whose rows come out under BAR_ROW_MIN (a picture at a fixed size) keeps every Nth label.
+  const noteH = noteFirst > 0 || (shape.horizontal && (above - top) / pointCount < BAR_ROW_MIN - 1e-6) ? NOTE_H : 0;
+  const bottom = above - noteH;
   const plotH = bottom - top;
   if (plotH < PLOT_MIN_H || box.w < 40) {
     return { items: [shiftGroup(messageGroup('Too small to draw.', box.w, box.h), box)], marks: [], notes: c.notes, description, state: 'empty', measures };
   }
-  // The legend sits under the x labels.
-  items.push(shiftY(legend.group, bottom + tickH + 4));
+  // The legend sits under the x labels and the note.
+  items.push(shiftY(legend.group, bottom + TICK_H + noteH + 4));
+  const noteTop = bottom + TICK_H;
 
   // Axis titles above the plot (a horizontal chart's value axis title too).
   if (topLabelH > 0) {
@@ -286,8 +407,8 @@ export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): Part
     if (hasRight && c.y2Label !== '') items.push({ t: 'group', k: 'axis-y', children: [asText(textLine(c.y2Label, box.x + box.w, titleY, box.w / 2 - 4, { size: FONT.axisTitle, anchor: 'end', slot: 'muted' }))] });
   }
 
-  if (c.horizontal) {
-    horizontalBars(c, box, top, bottom, left, o, items, marks, measures, many);
+  if (shape.horizontal) {
+    horizontalBars(c, box, top, bottom, noteH > 0 ? noteTop : null, left, o, items, marks, measures, many);
     return { items, marks, notes: c.notes, description, state: 'ok', measures };
   }
 
@@ -296,9 +417,8 @@ export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): Part
   const yLabels = tickLabels(yTicks.ticks, c.yFormat, o);
   const y2Ticks = hasRight ? niceTicks(right.lo, right.hi, yTicks.ticks.length) : null;
   const y2Labels = y2Ticks === null ? [] : tickLabels(y2Ticks.ticks, c.y2Format, o);
-  const axisW = (labels: readonly string[]): number => Math.min(Math.max(24, box.w * 0.28), Math.max(0, ...labels.map((l) => textWidth(l, FONT.tick))) + 8);
-  const yW = axisW(yLabels);
-  const y2W = hasRight ? axisW(y2Labels) : 0;
+  const yW = axisW(yLabels, box.w);
+  const y2W = hasRight ? axisW(y2Labels, box.w) : 0;
   const x0 = box.x + yW;
   const x1 = box.x + box.w - (hasRight ? y2W : 6);
   if (x1 - x0 < 16) {
@@ -307,45 +427,43 @@ export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): Part
   const ys = linearScale(yTicks.min, yTicks.max, bottom, top);
   const ys2 = y2Ticks === null ? ys : linearScale(y2Ticks.min, y2Ticks.max, bottom, top);
 
-  // Bars on categories: every bar keeps a label. Cut to its slot while each keeps CATEGORY_MIN_CHARS; else a plain
-  // bar chart turns horizontal when each category gets a line there; else (a combo, or too many) they are thinned.
-  const mode = xModeOf(c);
-  const hasBars = c.series.some((s) => s.as === 'bar');
-  const categoryLabels = mode === 'band' && hasBars ? c.xValues.map((v) => formatX(v, c.xFormat, o)) : [];
-  const everyCategory = hasBars && mode === 'band' && slotsReadable(categoryLabels, bandScale(pointCount, x0, x1, 0.2).step);
-  if (hasBars && mode === 'band' && !everyCategory && c.chart === 'bar' && bandScale(pointCount, top, bottom, 0.2).step >= FONT.tick * LINE) {
-    horizontalBars(c, box, top, bottom, left, o, items, marks, measures, many);
-    return { items, marks, notes: c.notes, description, state: 'ok', measures };
-  }
-
   // Grid and y tick labels.
   const grid: ScenePrim[] = [];
   const yTickText: ScenePrim[] = [];
+  const gap = yGap(yLabels);
+  const gap2 = yGap(y2Labels);
   yTicks.ticks.forEach((t, i) => {
     const y = ys(t);
     grid.push({ t: 'line', x1: x0, y1: y, x2: x1, y2: y, stroke: paint('grid'), width: 1 });
-    const label = textLine(yLabels[i] ?? '', x0 - 6, clampTo(y + FONT.tick * 0.35, box.y + FONT.tick, bottom + FONT.tick * 0.35), yW - 6, { size: FONT.tick, anchor: 'end', slot: 'muted' });
+    const label = textLine(yLabels[i] ?? '', x0 - gap, clampTo(y + FONT.tick * 0.35, box.y + FONT.tick, bottom + FONT.tick * 0.35), yW - gap, { size: FONT.tick, anchor: 'end', slot: 'muted' });
     if (label.cut && label.kept < READABLE_CHARS) measures.axisUnreadable = true;
     if (label.text !== '') yTickText.push(asText(label));
   });
   y2Ticks?.ticks.forEach((t, i) => {
     const y = ys2(t);
-    const label = textLine(y2Labels[i] ?? '', x1 + 6, clampTo(y + FONT.tick * 0.35, box.y + FONT.tick, bottom + FONT.tick * 0.35), y2W - 6, { size: FONT.tick, anchor: 'start', slot: 'muted' });
+    const label = textLine(y2Labels[i] ?? '', x1 + gap2, clampTo(y + FONT.tick * 0.35, box.y + FONT.tick, bottom + FONT.tick * 0.35), y2W - gap2, { size: FONT.tick, anchor: 'start', slot: 'muted' });
     if (label.cut && label.kept < READABLE_CHARS) measures.axisUnreadable = true;
     if (label.text !== '') yTickText.push(asText(label));
   });
   items.push({ t: 'group', k: 'tick', children: grid });
   items.push({ t: 'group', k: 'axis-y', children: yTickText });
 
-  // X axis.
+  // X axis. Labels never start left of the plot, so the first clears the lowest y label in the corner; with a right
+  // axis they never end right of it either.
+  const mode = xModeOf(c);
+  const hasBars = c.series.some((s) => s.as === 'bar');
+  const labelRight = hasRight ? x1 : box.x + box.w;
   let xAxis: XAxis;
   const labelBaseline = bottom + 4 + FONT.tick * ASCENT + 1;
   if (mode === 'band') {
     const bands = bandScale(pointCount, x0, x1, c.chart === 'line' || c.chart === 'area' ? 0 : 0.2);
     xAxis = { mode, count: pointCount, pos: bands.center, step: bands.step, band: bands.band };
     const ticks = c.xValues.map((v, i) => ({ at: bands.center(i), label: formatX(v, c.xFormat, o) }));
-    const labels = xLabels(ticks, bands.step, box.x, box.x + box.w, labelBaseline, everyCategory);
+    // Bars whose names fit keep every one, each cut to its own slot.
+    const all = hasBars && shape.labelsFit;
+    const labels = xLabels(ticks, bands.step, x0, all ? x1 : labelRight, labelBaseline, all);
     if (labels.unreadable) measures.axisUnreadable = true;
+    if (hasBars && labels.every > 1 && noteH > 0) labels.group.children.push(everyNote(labels.every, box.x, noteTop, box.w));
     items.push(labels.group);
   } else {
     const nums = c.xValues.map((v) => xNumber(c, v)).filter((n): n is number => n !== null);
@@ -377,7 +495,7 @@ export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): Part
       if (widest + 8 <= spacing) break;
     }
     const spacing = tickList.length > 1 ? Math.abs((tickList[1]?.at ?? 0) - (tickList[0]?.at ?? 0)) : x1 - x0;
-    const labels = xLabels(tickList, spacing, box.x, box.x + box.w, labelBaseline);
+    const labels = xLabels(tickList, spacing, x0, labelRight, labelBaseline);
     if (labels.unreadable) measures.axisUnreadable = true;
     items.push(labels.group);
     const s = scale;
@@ -388,11 +506,15 @@ export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): Part
   const zeroY = yTicks.min <= 0 && yTicks.max >= 0 ? ys(0) : bottom;
   items.push({ t: 'group', k: 'axis-x', children: [{ t: 'line', x1: x0, y1: zeroY, x2: x1, y2: zeroY, stroke: paint('axis'), width: 1 }] });
 
-  // Series.
+  // Series. Area fills go under every line, so no fill covers another series' edge.
   const plot: ScenePrim[] = [];
+  const fills: ScenePrim[] = [];
+  const strokes: ScenePrim[] = [];
   const barSeries = c.series.filter((s) => s.as === 'bar');
   const lineSeries = c.series.filter((s) => s.as === 'line');
   if (barSeries.length > 0 && xAxis.mode === 'band') drawBars(c, barSeries, xAxis, ys, ys2, top, bottom, o, plot, marks, many);
+  // Stacked areas never overlap and keep a firmer fill; areas that can overlap are light, so the overlaps stay clean.
+  const fillOpacity = c.stacked ? 0.35 : lineSeries.length > 1 ? 0.1 : 0.16;
   const posStack = new Map<string, number>();
   const negStack = new Map<string, number>();
   for (const s of lineSeries) {
@@ -428,11 +550,12 @@ export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): Part
         for (const p of seg) d.push(['L', p.x, p.y]);
         for (let i = seg.length - 1; i >= 0; i -= 1) d.push(['L', seg[i]?.x ?? x0, seg[i]?.base ?? bottom]);
         d.push(['Z']);
-        plot.push({ t: 'path', d, fill: paint(s.slot, 0.22) });
+        fills.push({ t: 'path', d, fill: paint(s.slot, fillOpacity) });
       }
+      // The line, and an area's top edge, in the series colour.
       if (c.chart !== 'scatter' && seg.length > 1) {
         const d: PathCommand[] = seg.map((p, i) => (i === 0 ? ['M', p.x, p.y] : ['L', p.x, p.y]));
-        plot.push({ t: 'path', d, stroke: paint(s.slot), width: 2 });
+        strokes.push({ t: 'path', d, stroke: paint(s.slot), width: 2 });
       }
     }
     const dots = c.chart === 'scatter' || pts.length <= (x1 - x0) / 10;
@@ -445,10 +568,11 @@ export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): Part
       const xText = formatX(c.xValues[i] ?? null, c.xFormat, o);
       // A lone point (one row, or a gap on both sides) is always drawn as a dot.
       const alone = (pts[i - 1] ?? null) === null && (pts[i + 1] ?? null) === null;
-      if (dots || alone) plot.push({ t: 'circle', cx: p.x, cy: p.y, r, fill: paint(s.slot, c.chart === 'scatter' ? 0.85 : 1), ref });
+      if (dots || alone) strokes.push({ t: 'circle', cx: p.x, cy: p.y, r, fill: paint(s.slot, c.chart === 'scatter' ? 0.85 : 1), ref });
       marks.push(markAround(p.x, p.y, 8, x0, x1, top, bottom, ref, many ? `${xText}, ${s.name}` : xText, formatted));
     });
   }
+  plot.push(...fills, ...strokes);
   items.push({ t: 'group', k: 'plot', children: plot });
   return { items, marks, notes: c.notes, description, state: 'ok', measures };
 }
@@ -506,11 +630,16 @@ const drawBars = (
   });
 };
 
+/**
+ * Bars along rows, one category a row, its label on the left cut to the label column. Every label is kept while a
+ * row is `BAR_ROW_MIN` or taller; else every Nth, and `noteTop` is where the line saying so goes.
+ */
 const horizontalBars = (
   c: Chart,
   box: Box,
   top: number,
   bottom: number,
+  noteTop: number | null,
   range: { lo: number; hi: number },
   o: FormatOptions,
   items: ScenePrim[],
@@ -545,9 +674,8 @@ const horizontalBars = (
   );
   if (ticks.unreadable) measures.axisUnreadable = true;
   items.push(ticks.group);
-  // Category labels, every k-th when the bands are thinner than a line.
-  const lineH = FONT.tick * LINE;
-  const every = Math.max(1, Math.ceil(lineH / Math.max(0.01, bands.step)));
+  // Category labels: every one on rows of BAR_ROW_MIN or more, else every Nth and a line under the chart says so.
+  const every = rowsEvery(bands.step);
   const cats: ScenePrim[] = [];
   catLabels.forEach((label, i) => {
     if (i % every !== 0) return;
@@ -556,6 +684,7 @@ const horizontalBars = (
     if (line.cut && line.kept < READABLE_CHARS) measures.axisUnreadable = true;
     if (line.text !== '') cats.push(asText(line));
   });
+  if (every > 1 && noteTop !== null) cats.push(everyNote(every, box.x, noteTop, box.w));
   items.push({ t: 'group', k: 'axis-y', children: cats });
   const zero = clampTo(xs(Math.min(Math.max(0, nice.min), nice.max)), x0, x1);
   items.push({ t: 'group', k: 'axis-y', children: [{ t: 'line', x1: zero, y1: top, x2: zero, y2: bottom, stroke: paint('axis'), width: 1 }] });
@@ -665,4 +794,3 @@ export const shiftPrim = (p: ScenePrim, dx: number, dy: number): ScenePrim => {
       return { ...p, children: p.children.map((q) => shiftPrim(q, dx, dy)) };
   }
 };
-

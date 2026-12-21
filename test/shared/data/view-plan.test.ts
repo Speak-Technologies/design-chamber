@@ -197,18 +197,18 @@ describe('the grid at each surface', () => {
     assert.equal(plan.omitted.hidden, 1);
   });
 
-  test('a number with a sparkline and a longer text are taller; a table keeps one height however many rows it got', () => {
+  test('a number with a sparkline and a longer text are taller; a table is as tall as its rows, from 3 to 12', () => {
     const plan = planDataView(input({ width: 320 }));
     assert.ok(part(plan, 'orders-count').box.height > part(plan, 'revenue').box.height);
     const few = part(plan, 'top').box.height;
     const many = part(planDataView(input({ width: 320, results: RESULTS.map((r) => (r.part === 'top' ? ok('top', { data: tableRows(40) }) : r)) })), 'top').box.height;
     const none = part(planDataView(input({ width: 320, results: RESULTS.map((r) => (r.part === 'top' ? ok('top', { data: tableRows(0) }) : r)) })), 'top').box.height;
     const { card, table } = DATA_VIEW_METRICS;
-    // The card holds `table.rows` rows (12) and scrolls inside past them, so its box never moves when rows arrive.
+    // The card holds the table's rows (at least `minRows`, at most `rows`) and scrolls inside past them.
     assert.equal(table.rows, 12);
-    assert.equal(few, card.padding * 2 + card.title + table.head + table.rows * table.row);
-    assert.equal(many, few);
-    assert.equal(none, few);
+    assert.equal(few, card.padding * 2 + card.title + table.head + 4 * table.row);
+    assert.equal(many, card.padding * 2 + card.title + table.head + table.rows * table.row);
+    assert.equal(none, card.padding * 2 + card.title + table.head + table.minRows * table.row);
     const longText = { ...DEFINITION, parts: DEFINITION.parts.map((entry) => (entry.id === 'intro' ? { ...entry, text: 'word '.repeat(300) } : entry)) };
     assert.ok(part(planDataView(input({ width: 320, definition: longText })), 'intro').box.height > part(plan, 'intro').box.height);
   });
@@ -270,14 +270,19 @@ describe('the header', () => {
 });
 
 describe('part states', () => {
-  test('no results yet: every part is loading and keeps its shape', () => {
+  test('no results yet: every part is loading and keeps its shape, but a table, which fits its rows once they come', () => {
     // At 320 every part has its own row, so a row's height is the part's own.
     const loaded = planDataView(input({ width: 320 }));
     const loading = planDataView(input({ width: 320, results: null }));
+    const { card, table } = DATA_VIEW_METRICS;
     for (const entry of loading.parts) {
       assert.equal(entry.state, 'loading', entry.id);
-      // A table too: its box is a fixed number of rows, so the skeleton is the box the rows arrive in.
-      assert.equal(entry.box.height, part(loaded, entry.id).box.height, `${entry.id} same shape`);
+      // A loading table holds a full page of rows; its four rows then take a card that fits them (the one part that
+      // changes height when its result arrives, with a bar chart that turns to rows).
+      if (entry.id === 'top') {
+        assert.equal(entry.box.height, card.padding * 2 + card.title + table.head + table.rows * table.row);
+        assert.equal(part(loaded, 'top').box.height, card.padding * 2 + card.title + table.head + 4 * table.row);
+      } else assert.equal(entry.box.height, part(loaded, entry.id).box.height, `${entry.id} same shape`);
     }
     assert.equal(part(loading, 'revenue').label, 'Revenue, loading.');
   });

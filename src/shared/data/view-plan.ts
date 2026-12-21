@@ -23,6 +23,9 @@ import {
   DATA_SUMMARY_MAX,
   DATA_TEXT_MAX,
 } from '../limits.ts';
+import { chartShape } from './scene/charts.ts';
+import { TABLE } from './scene/table.ts';
+import type { ChartInput } from './scene/types.ts';
 
 /** Four columns from this width up. */
 export const DATA_VIEW_WIDE_MIN = 1100;
@@ -45,10 +48,17 @@ export const DATA_VIEW_METRICS = Object.freeze({
   narrow: Object.freeze({ padding: 12, gap: 12 }),
   card: Object.freeze({ padding: 12, title: 28 }),
   number: Object.freeze({ height: 120, sparkline: 40 }),
+  /**
+   * A chart's card before its result is known, and its least height after. A bar chart whose names turn it to rows
+   * grows to `chartShape`'s height (a row per category, up to 40), a legend of up to four lines too.
+   */
   chart: Object.freeze({ wide: 320, narrow: 260 }),
   donut: Object.freeze({ wide: 320, narrow: 280 }),
-  /** A table's card holds `rows` rows and scrolls inside past them, so its box is the same before and after rows arrive. */
-  table: Object.freeze({ head: 32, row: 32, rows: 12 }),
+  /**
+   * A table's card: the head and the scene's rows (table.ts `TABLE`). While loading it holds `rows` rows; once the
+   * result is known it holds that many rows, at least `minRows` and at most `rows` (it scrolls inside past them).
+   */
+  table: Object.freeze({ head: TABLE.headerH, row: TABLE.rowH, footer: TABLE.footerH, rows: 12, minRows: 3 }),
   text: Object.freeze({
     /** The estimator's average advance of one character, in em, for wrapping text before it is drawn. */
     advance: 0.52,
@@ -278,7 +288,7 @@ const readPart = (raw: unknown): DefPart | null => {
 };
 
 /** A checked result. */
-type ReadResult = { state: PartResult['state']; message: string | null; asOf: number | null; stale: boolean };
+type ReadResult = { state: PartResult['state']; message: string | null; asOf: number | null; stale: boolean; data: unknown };
 
 const readResults = (results: unknown): Map<string, ReadResult> | null => {
   if (!Array.isArray(results)) return null;
@@ -290,7 +300,7 @@ const readResults = (results: unknown): Map<string, ReadResult> | null => {
     const state = typeof raw.state === 'string' && RESULT_STATES.has(raw.state) ? (raw.state as PartResult['state']) : 'error';
     const asOf = typeof raw.asOf === 'string' ? Date.parse(raw.asOf) : Number.NaN;
     const message = oneLine(raw.message, DATA_SUMMARY_MAX);
-    out.set(raw.part, { state, message: message || null, asOf: Number.isFinite(asOf) ? asOf : null, stale: raw.stale === true });
+    out.set(raw.part, { state, message: message || null, asOf: Number.isFinite(asOf) ? asOf : null, stale: raw.stale === true, data: raw.data });
   }
   return out;
 };
@@ -360,24 +370,53 @@ const textLines = (text: readonly string[], width: number, size: number): number
   return Math.max(1, lines);
 };
 
-/** A part's own card height at a box width, before the row stretches it. Loading and error keep the same shape. */
-const naturalHeight = (part: DefPart, kind: PlanPartKind, width: number, narrow: boolean): number => {
+/** The width a titled part's scene is laid out at in a box `width` wide (the card inside its padding). */
+const sceneWidthOf = (width: number): number => Math.max(0, floor2(width - DATA_VIEW_METRICS.card.padding * 2));
+
+/** The rows a table result holds (one page), and whether its scene draws the "N of M rows" line under them. */
+const tableRowsOf = (data: unknown): { rows: number; footer: boolean } => {
+  if (!isObject(data) || data.kind !== 'table' || !Array.isArray(data.rows)) return { rows: 0, footer: false };
+  const rows = data.rows.length;
+  const total = typeof data.total === 'number' && Number.isFinite(data.total) ? data.total : rows;
+  return { rows, footer: total > rows };
+};
+
+/**
+ * A part's own card height at a box width, before the row stretches it. `result` is undefined while results load;
+ * loading and error keep the shape they had. Once a result is known, a chart is as tall as `chartShape` says its
+ * drawing needs (never under its usual height) and a table as tall as its rows.
+ */
+const naturalHeight = (part: DefPart, kind: PlanPartKind, width: number, narrow: boolean, result: ReadResult | null | undefined, format: { locale?: string; timeZone?: string }): number => {
   const { card } = DATA_VIEW_METRICS;
   switch (kind) {
     case 'number':
       return DATA_VIEW_METRICS.number.height + (part.sparkline ? DATA_VIEW_METRICS.number.sparkline : 0);
     case 'donut':
       return narrow ? DATA_VIEW_METRICS.donut.narrow : DATA_VIEW_METRICS.donut.wide;
-    case 'table':
-      return card.padding * 2 + card.title + DATA_VIEW_METRICS.table.head + DATA_VIEW_METRICS.table.rows * DATA_VIEW_METRICS.table.row;
+    case 'table': {
+      const { table } = DATA_VIEW_METRICS;
+      if (result === undefined) return card.padding * 2 + card.title + table.head + table.rows * table.row;
+      const got = tableRowsOf(result?.state === 'ok' ? result.data : null);
+      const rows = Math.min(table.rows, Math.max(table.minRows, got.rows));
+      // The "N of M rows" line is drawn under the last row: room for it when every row is shown.
+      const footer = got.footer && got.rows <= table.rows ? table.footer : 0;
+      return card.padding * 2 + card.title + table.head + rows * table.row + footer;
+    }
     case 'text': {
       const style = DATA_VIEW_METRICS.text[part.textStyle ?? 'body'];
       return DATA_VIEW_METRICS.text.padY * 2 + textLines(part.text, Math.max(1, width - card.padding * 2), style.size) * style.line;
     }
     case 'unknown':
       return DATA_VIEW_METRICS.unknown.height;
-    default:
-      return CHART_KINDS.has(kind) ? (narrow ? DATA_VIEW_METRICS.chart.narrow : DATA_VIEW_METRICS.chart.wide) : DATA_VIEW_METRICS.unknown.height;
+    default: {
+      if (!CHART_KINDS.has(kind)) return DATA_VIEW_METRICS.unknown.height;
+      const base = narrow ? DATA_VIEW_METRICS.chart.narrow : DATA_VIEW_METRICS.chart.wide;
+      const data = result?.state === 'ok' ? result.data : null;
+      if (!isObject(data) || data.kind !== 'chart') return base;
+      // Checked field by field inside chartShape, as layoutPart does: the same answer the drawing gets.
+      const need = chartShape(data as unknown as ChartInput, sceneWidthOf(width), format).minHeight;
+      return Math.max(base, card.padding * 2 + card.title + Math.ceil(need));
+    }
   }
 };
 
@@ -520,7 +559,8 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
     }
     lastSource = slot.source;
     const boxWidth = floor2(trackWidth * span + gap * (span - 1));
-    placed.push({ slot, kind, col, span, row: rowSources.length - 1, width: boxWidth, natural: naturalHeight(slot.part, kind, boxWidth, narrow) });
+    const result = results === null ? undefined : (results.get(slot.part.id) ?? null);
+    placed.push({ slot, kind, col, span, row: rowSources.length - 1, width: boxWidth, natural: naturalHeight(slot.part, kind, boxWidth, narrow, result, { locale: input.locale, timeZone: input.timeZone }) });
     col += span;
   }
 
@@ -587,7 +627,7 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
       span: entry.span,
       box: { x: round2(padding + entry.col * (trackWidth + gap)), y: row?.y ?? 0, width: entry.width, height: boxHeight },
       scene: {
-        width: Math.max(0, floor2(entry.width - card.padding * 2)),
+        width: sceneWidthOf(entry.width),
         height: Math.max(0, floor2(boxHeight - (entry.kind === 'text' ? DATA_VIEW_METRICS.text.padY : card.padding) * 2 - (titled ? card.title : 0))),
       },
       title,
