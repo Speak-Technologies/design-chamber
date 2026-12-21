@@ -31,6 +31,8 @@ export type BoardChrome = {
   state: () => ChromeState;
   /** The camera or an item moved: the pins follow. */
   refreshPins: () => void;
+  /** The format row's buttons while it shows (the selected item's toolbar, reached by F6). */
+  formatControls: () => HTMLElement[];
   dispose: () => void;
 };
 
@@ -122,6 +124,7 @@ export const mountBoardChrome = (options: BoardChromeOptions): BoardChrome => {
     },
     state: () => state,
     refreshPins: () => pins?.refresh(),
+    formatControls: () => format.controls(),
     dispose: () => {
       observer?.disconnect();
       for (const part of parts) if ('dispose' in part) part.dispose();

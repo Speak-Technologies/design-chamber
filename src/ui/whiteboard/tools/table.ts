@@ -106,6 +106,10 @@ export type TableController = {
   clearRange: () => void;
   /** Colour the range (every cell when none is picked), null takes it off: one undo step. */
   colour: (fill: CellFill | null) => void;
+  /** The selected table's own buttons (Cell colour, Table options) while they show. */
+  controls: () => HTMLElement[];
+  /** Opens the selected table's menu (Shift+F10). False when no table is selected. */
+  openMenu: () => boolean;
   /** The range’s colour now, or null when no table is selected. */
   colourNow: () => { fill: CellFill | null | 'mixed'; range: CellRange } | null;
   /** The board’s page or selection changed: follow the table, notice it went. */
@@ -1003,6 +1007,12 @@ export const createTableController = (deps: TableDeps): TableController => {
       return item === null ? null : copyRangeText(item, rangeOf(mode.anchor, mode.active) as CellRange);
     },
     colour,
+    controls: () => [fillButton, options].filter((button) => !button.hidden),
+    openMenu: () => {
+      if (selectedTable() === null || options.hidden) return false;
+      openOptions();
+      return true;
+    },
     colourNow: () => {
       const target = fillTarget();
       return target === null ? null : { fill: rangeFill(target.item, target.range), range: target.range };

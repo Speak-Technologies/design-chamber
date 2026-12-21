@@ -28,6 +28,7 @@ import { askResultText } from '../../model/ask-bar-model.ts';
 import { isMacPlatform } from '../../model/board/keys.ts';
 import { mountA11yTree } from '../a11y-tree.ts';
 import { initialChromeState, mountBoardChrome } from '../chrome/chrome.ts';
+import { mountItemControls } from './item-controls.ts';
 import { changeable } from '../chrome/format-model.ts';
 import { palettesFor } from '../chrome/palettes.ts';
 import type { ChromeActions, ChromeNotice, ChromeState } from '../chrome/port.ts';
@@ -604,6 +605,16 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   });
   stage.append(chrome.el, notices.el, screen, menuAnchor);
   const a11y = mountA11yTree(view, { mindmap: tools.mindmap, notes: () => commentNotes(comments?.comments() ?? [], pageId) });
+  // F6 into the selected item's toolbar (its table buttons, then the format row), F2 Alt text, Enter on a picture Crop.
+  const itemControls = mountItemControls({
+    element: view.element,
+    selected: selectedItems,
+    controls: () => [...tools.table.controls(), ...chrome.formatControls()],
+    tableMenu: () => tools.table.openMenu(),
+    crop: () => (readOnlyIn(doc.state()) ? null : (id: string) => crop.open(id)),
+    announce: (text) => a11y.announce(text),
+    live,
+  });
 
   // ---------------------------------------------------------------- doc to view and chrome
   const chromeOf = (state: BoardDocState): Partial<ChromeState> => {
@@ -1130,6 +1141,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       if (stopped > 0) toast('info', leftUploadsSentence(stopped));
       scope.dispose();
       askBar.dispose();
+      itemControls.dispose();
       a11y.dispose();
       chrome.dispose();
       tools.dispose();

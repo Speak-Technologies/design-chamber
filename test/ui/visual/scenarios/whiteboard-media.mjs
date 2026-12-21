@@ -10,6 +10,10 @@
 //   recording two real Chrome screen recordings (test/fixtures/media): the WebM's length is unknown until it has
 //             played through, so the player shows the time played only and a still position bar that says why, then
 //             the full time once the length arrives; the MP4 knows its length at once (page 1400 and rail 320)
+//   keys      keys only, no mouse: Tab to a picture, a video, a text and a table, F6 into each one's toolbar (said
+//             as "Picture toolbar, 3 buttons"), arrows, Home, End and Tab along it with a focus ring, Escape and Tab past
+//             either end back to the board (no trap), F2 Alt text, Enter Crop, Shift+F10 a table's menu, a colour and a
+//             size picked from the toolbar leave focus on their button (page 1400, and rail 320 once)
 //   versions  a restore that could not bring a picture back says which, in the notice
 //   leave     leaving with an upload going stops it and says so
 //   phone     390 px, coarse pointer: Insert, a tile's buttons and the player's controls are 44 px
@@ -369,6 +373,165 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await undo(p);
       await checkSoon(async () => (await p.guest(`return doc.querySelector('${loop}')?.getAttribute('aria-pressed')`)) === 'false', `${tag}: one Undo turns Loop off again, in the player too`);
       await p.close();
+    }
+
+    // ------------------------------------------------------------ keys only: every item's toolbar
+    if (part('keys')) {
+      for (const [surface, width] of [['page', 1400], ['panel', 320]]) {
+        if (surface === 'panel' && theme === 'light') continue;
+        const tag = `${surface === 'page' ? 'page' : 'rail'}-${width}-${theme}-wb-media-keys`;
+        console.log(tag);
+        const p = await open(surface, width, 900, theme, tag);
+        await p.host(`${ITEM}.media.agentAdd('media-board', 'assets/rec.mp4', new Uint8Array(${JSON.stringify(RECORDINGS.mp4)})); true`);
+        const board = await fileBoard(p, 'media-board');
+        board.pages[0].items.push({ id: 'vid_keys', type: 'video', x: 560, y: 460, w: 320, h: 180, src: 'assets/rec.mp4', alt: 'Screen recording' });
+        await p.host(`${ITEM}.agentWrite('media-board', ${JSON.stringify(JSON.stringify(board))}); true`);
+        await openBoard(p, 'media-board');
+        await p.waitFor(`return !!${ED}.view.item('vid_keys')`, 'the video on the board');
+        await p.guest(`${ED}.view.setCamera({ x: 40, y: 140, scale: ${width < 400 ? 0.3 : 0.9} }); return true`);
+        await sleep(200);
+        /** One real key to whatever has focus (no refocusing between keys). */
+        const press = async (key, mods = {}) => {
+          const modifiers = (mods.alt ? 1 : 0) | (mods.ctrl ? 2 : 0) | (mods.shift ? 8 : 0);
+          const codes = { Enter: 13, Tab: 9, Escape: 27, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, F2: 113, F6: 117, F10: 121, ContextMenu: 93 };
+          const base = { key, code: key, windowsVirtualKeyCode: codes[key] ?? 0, modifiers };
+          await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
+          if (key === 'Enter') await p.send('Input.dispatchKeyEvent', { type: 'char', ...base, text: '\r' });
+          await p.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+          await sleep(150);
+        };
+        /** Where focus is: the board itself, or a control (its key, label, focus ring), and what is selected. */
+        const at = () => p.guest(`const a = doc.activeElement; const s = getComputedStyle(a); const surface = doc.querySelector('.dc-wb-surface');
+          return { board: a === surface, key: a.dataset.key ?? (a.classList.contains('dc-wb-table-fill') ? 'cell-colour' : a.classList.contains('dc-wb-table-options') ? 'table-options' : a.className), label: a.getAttribute('aria-label') ?? '',
+            ring: a !== surface && a.matches(':focus-visible') && (s.outlineStyle !== 'none' || s.boxShadow !== 'none'), sel: ${ED}.view.selection(), said: [...surface.querySelectorAll('[role=status]')].map((n) => n.textContent).join(' | '),
+            menu: !!doc.querySelector('.dc-popup[role=menu]'), pop: doc.querySelector('.dc-pop')?.getAttribute('aria-labelledby') ? doc.getElementById(doc.querySelector('.dc-pop').getAttribute('aria-labelledby')).textContent : null,
+            crop: !doc.querySelector('.dc-wb-crop').hidden }`);
+        /** Tab on the board until the item is selected (keys only; at the end Tab leaves the board, then focus comes back). */
+        const tabTo = async (id) => {
+          for (let n = 0; n < 12; n += 1) {
+            const now = await at();
+            if (now.board && now.sel.length === 1 && now.sel[0] === id) return true;
+            if (!now.board) {
+              // Tab went on past the last item (out of the board): back in, nothing selected, Tab starts at the first.
+              await p.guest('doc.querySelector(".dc-wb-surface").focus(); return true');
+              await press('Escape');
+            }
+            await press('Tab');
+          }
+          return false;
+        };
+        const keys = async (list) => {
+          const out = [];
+          for (const k of list) {
+            await press(k.key ?? k, k);
+            out.push((await at()).key);
+          }
+          return out;
+        };
+        await p.guest('doc.querySelector(".dc-wb-surface").focus(); return true');
+
+        // A picture: F6 into its toolbar, along it, out of it at either end and on Escape.
+        check(await tabTo('pic_sunset'), `${tag}: Tab on the board selects the picture`);
+        await press('F6');
+        let now = await at();
+        check(now.key === 'alt' && now.ring, `${tag}: F6 puts focus on the picture's first button, Alt text, with a focus ring (${now.key}, ring ${now.ring})`);
+        check(now.said.includes('Picture toolbar, 3 buttons. Escape goes back to the board.'), `${tag}: a screen reader hears "Picture toolbar, 3 buttons" (${now.said})`);
+        await p.shot(`${tag}-01-picture-toolbar`);
+        check(JSON.stringify(await keys(['ArrowRight', 'ArrowRight', 'ArrowRight', 'End', 'Home', 'ArrowLeft'])) === JSON.stringify(['replace', 'crop', 'alt', 'crop', 'alt', 'crop']), `${tag}: the arrows go along it and round, Home and End to the ends`);
+        check(JSON.stringify(await keys(['Home', 'Tab', 'Tab'])) === JSON.stringify(['alt', 'replace', 'crop']), `${tag}: Tab goes along it too`);
+        await press('Tab');
+        now = await at();
+        check(now.board && now.sel[0] === 'pic_sunset', `${tag}: Tab past the last button goes back to the board, the picture still selected (no trap)`);
+        await press('F6');
+        await press('Tab', { shift: true });
+        now = await at();
+        check(now.board && now.sel[0] === 'pic_sunset', `${tag}: Shift+Tab before the first button goes back to the board too`);
+        await press('F6');
+        await press('ArrowRight');
+        await press('Escape');
+        now = await at();
+        check(now.board && now.sel[0] === 'pic_sunset', `${tag}: Escape in the toolbar goes back to the board, the picture still selected`);
+        // F2: Alt text; Escape gives focus back to its button, then to the board.
+        await press('F2');
+        now = await at();
+        check(now.pop === 'Alt text' && now.label === 'Alt text', `${tag}: F2 opens the picture's Alt text, its field focused (${now.pop}, ${now.label})`);
+        await press('Escape');
+        now = await at();
+        check(now.key === 'alt' && now.ring && now.pop === null, `${tag}: Escape closes it and focus is back on Alt text (${now.key})`);
+        await press('Escape');
+        // Enter: Crop, and Escape back to the board; Crop from the toolbar too.
+        await press('Enter');
+        now = await at();
+        check(now.crop && now.key.includes('dc-wb-crop'), `${tag}: Enter on the picture opens Crop, focused`);
+        await press('Escape');
+        now = await at();
+        check(!now.crop && now.board && now.sel[0] === 'pic_sunset', `${tag}: Escape leaves Crop for the board, the picture still selected`);
+        await press('F10', { shift: true });
+        await press('End');
+        await press('Enter');
+        check((await at()).crop, `${tag}: Shift+F10 then End and Enter: Crop from its toolbar button`);
+        await press('Escape');
+
+        // A video: its toolbar is Alt text and Replace file; F2 is its Alt text.
+        check(await tabTo('vid_keys'), `${tag}: Tab selects the video`);
+        await press('F6');
+        now = await at();
+        check(now.key === 'alt' && now.said.includes('Video toolbar, 2 buttons'), `${tag}: F6 on a video: Alt text first, "Video toolbar, 2 buttons" (${now.said})`);
+        await press('Escape');
+        await press('F2');
+        check((await at()).pop === 'Alt text', `${tag}: F2 opens the video's Alt text`);
+        await press('Escape');
+        await press('Escape');
+        check((await at()).board, `${tag}: and Escape twice is back on the board`);
+
+        // A text: colour, size, font and alignment; a colour and a size picked by keys keep focus on their button.
+        check(await tabTo('tx_mood'), `${tag}: Tab selects the text`);
+        await press('F6');
+        now = await at();
+        check(now.key === 'color' && now.ring && now.said.includes('Text toolbar, 6 buttons'), `${tag}: F6 on a text: Colour first, "Text toolbar, 6 buttons" (${now.said})`);
+        check(JSON.stringify(await keys(['ArrowRight', 'ArrowRight', 'ArrowRight', 'End'])) === JSON.stringify(['size', 'font', 'align-left', 'align-right']), `${tag}: along the text's toolbar: Size, Font, the alignments`);
+        await press('Home');
+        await press('Enter');
+        await press('ArrowRight');
+        await press('Enter');
+        await saved(p, `${tag}: a colour by keys`);
+        now = await at();
+        check(now.key === 'color' && now.ring && !now.board, `${tag}: after a colour is picked, focus is on Colour again (${now.key})`);
+        check((await viewItems(p)).find((i) => i.id === 'tx_mood').color !== undefined, `${tag}: and the text has the colour`);
+        await press('ArrowRight');
+        await press('Enter');
+        check((await at()).menu, `${tag}: Enter on Size opens its menu`);
+        await press('ArrowDown');
+        await press('Enter');
+        now = await at();
+        check(now.key === 'size' && !now.menu, `${tag}: after a size is picked, focus is on Size again (${now.key})`);
+        await press('Escape');
+        check((await at()).board, `${tag}: Escape is back on the board`);
+
+        // A table: Cell colour and Table options lead its toolbar; Shift+F10 is its menu.
+        check(await tabTo('tb_plan'), `${tag}: Tab selects the table`);
+        await press('F6');
+        now = await at();
+        check(now.key === 'cell-colour' && now.ring, `${tag}: F6 on a table: Cell colour first, with a focus ring (${now.key})`);
+        await press('ArrowRight');
+        check((await at()).key === 'table-options', `${tag}: then Table options`);
+        await press('Home');
+        await press('Enter');
+        now = await at();
+        check(now.pop === 'Cell colour', `${tag}: Enter opens the cell colour box`);
+        await p.shot(`${tag}-02-table-colour`);
+        await press('Escape');
+        check((await at()).key === 'cell-colour', `${tag}: Escape gives focus back to Cell colour`);
+        await press('Escape');
+        check((await at()).board, `${tag}: and Escape again to the board`);
+        await press('F10', { shift: true });
+        check((await at()).menu, `${tag}: Shift+F10 on the selected table opens its menu`);
+        await press('Escape');
+        await press('Escape');
+        now = await at();
+        check(now.board && now.sel[0] === 'tb_plan', `${tag}: Escape from the menu, then the toolbar: the board, the table still selected`);
+        await p.close();
+      }
     }
 
     // ------------------------------------------------------------ screen recordings (length unknown)

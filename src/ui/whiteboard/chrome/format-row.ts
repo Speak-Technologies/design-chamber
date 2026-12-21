@@ -13,7 +13,13 @@ import type { BoardFont, BoardItem } from '../../../shared/board/schema.ts';
 import { BOARD_TITLE_MAX } from '../../../shared/limits.ts';
 import type { ChromeActions, ChromeState, FormatChange, Swatch } from './port.ts';
 
-export type FormatRowHandle = { el: HTMLElement; update: (state: ChromeState) => void; dispose: () => void };
+export type FormatRowHandle = {
+  el: HTMLElement;
+  update: (state: ChromeState) => void;
+  /** The row's buttons in order while it shows, for the keyboard route into a selected item's toolbar. */
+  controls: () => HTMLElement[];
+  dispose: () => void;
+};
 
 const ALIGNS: readonly Align[] = ['left', 'center', 'right'];
 
@@ -23,6 +29,18 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
   let popover: PopoverHandle | null = null;
   let closeMenu: (() => void) | null = null;
   const el = h('div', { class: 'dc-wb-format', role: 'toolbar', 'aria-label': 'Format selection', hidden: true });
+
+  /** Each control's `data-key`: the row draws again after a change, and focus stays on the same control. */
+  const keyOf = (node: Element | null): string | null => (node instanceof HTMLElement && el.contains(node) ? (node.dataset.key ?? null) : null);
+  const focusKey = (key: string): void => {
+    const next = [...el.querySelectorAll<HTMLElement>('button')].find((button) => button.dataset.key === key);
+    next?.focus({ preventScroll: true });
+  };
+  /** After a popover's pick: its button may have been drawn again, so focus goes to the one there now. */
+  const backTo = (key: string): void => {
+    const active = el.ownerDocument.activeElement;
+    if (active === null || active === el.ownerDocument.body || !active.isConnected) focusKey(key);
+  };
 
   const change = (next: FormatChange): void => {
     const ops = formatOps(state.selection.items, next);
@@ -36,7 +54,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     const now = swatches.find((swatch) => swatch.name === current);
     const dot = h('span', { class: 'dc-wb-swatch', 'data-empty': now ? 'false' : 'true', 'aria-hidden': 'true' });
     if (now) dot.style.setProperty('--dc-swatch', now.css);
-    const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt', 'aria-label': `Colour: ${now ? now.label : current === null ? 'mixed' : 'custom'}`, title: 'Colour', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, dot, icon('chevron', 10));
+    const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt', 'data-key': 'color', 'aria-label': `Colour: ${now ? now.label : current === null ? 'mixed' : 'custom'}`, title: 'Colour', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, dot, icon('chevron', 10));
     button.addEventListener('click', () => {
       if (popover) {
         popover.close();
@@ -52,6 +70,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
         onPick: (name) => {
           if (name !== null) change({ control: 'color', value: name });
           popover?.close();
+          backTo('color');
         },
       });
       popover.body.append(grid);
@@ -63,7 +82,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
 
   /** `spoken`: the value in words for a screen reader ("Small"), or null when there is none to say (unset or differing). */
   const menuButton = (name: string, shown: string, spoken: string | null, entries: MenuEntry[], onSelect: (id: string) => void, className = ''): HTMLButtonElement => {
-    const button = h('button', { type: 'button', class: `oc-sdk dc-wb-fmt ${className}`.trim(), 'aria-label': spoken === null ? name : `${name}: ${spoken}`, title: name, 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, h('span', { class: 'dc-wb-fmt-text' }, shown), icon('chevron', 10));
+    const button = h('button', { type: 'button', class: `oc-sdk dc-wb-fmt ${className}`.trim(), 'data-key': name.toLowerCase(), 'aria-label': spoken === null ? name : `${name}: ${spoken}`, title: name, 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, h('span', { class: 'dc-wb-fmt-text' }, shown), icon('chevron', 10));
     button.addEventListener('click', () => {
       closeMenu?.();
       closeMenu = openMenu(button, entries, onSelect);
@@ -74,7 +93,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
   /** Alt text: what a screen reader says for the picture or video. One undo step on Save. */
   const altButton = (item: BoardItem): HTMLButtonElement => {
     const now = typeof item.alt === 'string' ? item.alt : '';
-    const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt', 'data-action': 'alt', 'aria-label': now === '' ? 'Alt text: none' : `Alt text: ${now}`, title: 'Alt text', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, h('span', { class: 'dc-wb-fmt-text' }, 'Alt text'));
+    const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt', 'data-action': 'alt', 'data-key': 'alt', 'aria-label': now === '' ? 'Alt text: none' : `Alt text: ${now}`, title: 'Alt text (F2)', 'aria-keyshortcuts': 'F2', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, h('span', { class: 'dc-wb-fmt-text' }, 'Alt text'));
     button.addEventListener('click', () => {
       if (popover) {
         popover.close();
@@ -89,6 +108,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
         const ops = altOps(item, area.value);
         if (ops.length > 0) actions.applyOps(ops, 'Change alt text');
         popover?.close();
+        backTo('alt');
       };
       area.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -113,8 +133,11 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     const touch = selectionActions(items, coarse || state.layout === 'phone');
     const media = mediaTarget(items);
     const show = effectiveMode(state) === 'edit' && items.length > 0 && (hasFormatControls(controls) || touch.length > 0 || media !== null);
+    // Focus on a control stays on it (or the one in its place) when the row draws again.
+    const had = keyOf(el.ownerDocument.activeElement);
     el.hidden = !show;
     if (!show) {
+      if (had !== null) actions.focusBoard();
       popover?.close(false);
       popover = null;
       el.replaceChildren();
@@ -138,7 +161,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     if (controls.align) {
       const group = h('span', { class: 'dc-wb-fmt-group', role: 'group', 'aria-label': 'Alignment' });
       for (const align of ALIGNS) {
-        const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt dc-wb-fmt-icon', 'aria-label': ALIGN_LABELS[align], title: ALIGN_LABELS[align], 'aria-pressed': String(values.align === align) }, icon(align === 'left' ? 'align-left' : align === 'center' ? 'align-center' : 'align-right', 16));
+        const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt dc-wb-fmt-icon', 'data-key': `align-${align}`, 'aria-label': ALIGN_LABELS[align], title: ALIGN_LABELS[align], 'aria-pressed': String(values.align === align) }, icon(align === 'left' ? 'align-left' : align === 'center' ? 'align-center' : 'align-right', 16));
         button.addEventListener('click', () => change({ control: 'align', value: align }));
         group.append(button);
       }
@@ -147,12 +170,12 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     if (media !== null) {
       nodes.push(altButton(media));
       if (actions.replaceMedia !== undefined) {
-        const replace = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt', 'data-action': 'replace', 'aria-label': media.type === 'video' ? 'Replace video file' : 'Replace picture file', title: 'Replace file' }, h('span', { class: 'dc-wb-fmt-text' }, 'Replace file'));
+        const replace = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt', 'data-action': 'replace', 'data-key': 'replace', 'aria-label': media.type === 'video' ? 'Replace video file' : 'Replace picture file', title: 'Replace file' }, h('span', { class: 'dc-wb-fmt-text' }, 'Replace file'));
         replace.addEventListener('click', () => actions.replaceMedia?.(media.id));
         nodes.push(replace);
       }
       if (actions.cropMedia !== undefined && media.type === 'image') {
-        const crop = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt', 'data-action': 'crop', 'aria-label': 'Crop picture', title: 'Crop (double-click)' }, h('span', { class: 'dc-wb-fmt-text' }, 'Crop'));
+        const crop = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt', 'data-action': 'crop', 'data-key': 'crop', 'aria-label': 'Crop picture', title: 'Crop (double-click or Enter)' }, h('span', { class: 'dc-wb-fmt-text' }, 'Crop'));
         crop.addEventListener('click', () => actions.cropMedia?.(media.id));
         nodes.push(crop);
       }
@@ -160,7 +183,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     if (touch.length > 0) {
       const group = h('span', { class: 'dc-wb-fmt-group', role: 'group', 'aria-label': 'Selection' });
       for (const action of touch) {
-        const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt dc-wb-fmt-icon', 'data-action': action.id, 'aria-label': action.aria, title: action.label }, icon(action.id === 'delete' ? 'trash' : 'copy', 16));
+        const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt dc-wb-fmt-icon', 'data-action': action.id, 'data-key': action.id, 'aria-label': action.aria, title: action.label }, icon(action.id === 'delete' ? 'trash' : 'copy', 16));
         button.addEventListener('click', () => (action.id === 'delete' ? actions.deleteSelection() : actions.duplicateSelection()));
         group.append(button);
       }
@@ -168,8 +191,11 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
       if (nodes.length === 0) group.classList.add('dc-wb-fmt-group-first');
       nodes.push(group);
     }
-    // Roving focus: one tab stop at the first control.
     el.replaceChildren(...nodes);
+    if (had !== null) {
+      focusKey(had);
+      if (keyOf(el.ownerDocument.activeElement) === null) el.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+    }
   };
 
   const onKeydown = (event: KeyboardEvent): void => {
@@ -185,6 +211,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
   render();
   return {
     el,
+    controls: () => (el.hidden ? [] : [...el.querySelectorAll<HTMLButtonElement>('button')].filter((button) => !button.disabled)),
     update: (next) => {
       // Rebuild only when something the row shows changed: a camera or zoom update must not close an open menu.
       const before = signature(state);
