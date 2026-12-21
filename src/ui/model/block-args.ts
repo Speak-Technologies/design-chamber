@@ -7,6 +7,7 @@
 import { GUEST_BLOCK_ARGS_TEXT_MAX } from '@openchamber/sdk';
 
 import {
+  DATA_ID_PATTERN,
   DIRECTION_LABEL_MAX,
   DIRECTION_OPTIONS_MAX,
   DIRECTION_OPTIONS_MIN,
@@ -42,9 +43,11 @@ export type SystemAskBlock =
 export type BlockArgs =
   | { name: 'DesignCard'; slug: string }
   | { name: 'DirectionPick'; question: string; options: DirectionOption[] }
-  | { name: 'SystemAsk'; ask: SystemAskBlock };
+  | { name: 'SystemAsk'; ask: SystemAskBlock }
+  /** One part of a data page: the page's folder name and the part's id on it (`slug`, `part`). */
+  | { name: 'DataCard'; slug: string; part: string };
 
-export type ParsedBlock = { ok: true; block: BlockArgs } | { ok: false; reason: 'unknown-block' | 'bad-slug' | 'bad-options' | 'bad-system-ask' };
+export type ParsedBlock = { ok: true; block: BlockArgs } | { ok: false; reason: 'unknown-block' | 'bad-slug' | 'bad-options' | 'bad-system-ask' | 'bad-data-card' };
 
 export const DEFAULT_QUESTION = 'Which direction?';
 
@@ -162,6 +165,19 @@ export const parseSystemAskArgs = (args: Readonly<Record<string, unknown>>): Par
   return BAD_ASK;
 };
 
+/** A part id as the data routes read it (`DATA_ID_PATTERN`): lower-case letters, digits and hyphens, starting with a letter. */
+const partOf = (value: unknown): string | null => {
+  const text = textArg(value)?.trim() ?? '';
+  return DATA_ID_PATTERN.test(text) ? text : null;
+};
+
+/** `DataCard` (Phase 4 data BD-4): both values must be names the data routes accept, or nothing is drawn and nothing is asked of the service. */
+export const parseDataCardArgs = (args: Readonly<Record<string, unknown>>): ParsedBlock => {
+  const slug = argsFit(args) ? slugOf(args.slug) : null;
+  const part = partOf(args.part);
+  return slug === null || part === null ? { ok: false, reason: 'bad-data-card' } : { ok: true, block: { name: 'DataCard', slug, part } };
+};
+
 export const parseBlockArgs = (name: string, args: Readonly<Record<string, unknown>>): ParsedBlock => {
   if (name === 'DesignCard') {
     const slug = slugOf(args.slug);
@@ -169,5 +185,6 @@ export const parseBlockArgs = (name: string, args: Readonly<Record<string, unkno
   }
   if (name === 'DirectionPick') return parseDirection(args);
   if (name === 'SystemAsk') return parseSystemAskArgs(args);
+  if (name === 'DataCard') return parseDataCardArgs(args);
   return { ok: false, reason: 'unknown-block' };
 };

@@ -689,7 +689,8 @@ export const createFakeBackend = (): FakeBackend => {
         emit(null, 'open');
         return { ok: true };
       }
-      get(body.slug);
+      // A data page (or any other item) is in the artifact list, not in the design records; the real service takes both.
+      if (!artifactList.some((item) => item.slug === body.slug)) get(body.slug);
       openRequest = { slug: body.slug, intent: body.intent ?? 'view', created: new Date().toISOString() };
       emit(body.slug, 'open');
       return { ok: true };

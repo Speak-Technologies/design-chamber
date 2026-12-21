@@ -12,6 +12,7 @@ import { openSystemInRail } from '../../guest/flows.ts';
 import { createServiceClient } from '../../guest/service-client.ts';
 import { applyDevice } from '../components/device.ts';
 import { parseBlockArgs } from '../model/block-args.ts';
+import { BAD_ARGS_TEXT } from '../model/block-data-card-model.ts';
 import { DESKTOP_DEVICE, deviceOf } from '../model/device-model.ts';
 import { notice, type BlockContext, type BlockView } from './block-view.ts';
 import { mountDesignCard } from './design-card.ts';
@@ -26,6 +27,9 @@ const blockRoot: HTMLElement = root;
 const guestHost = getGuestHost();
 const serviceClient = createServiceClient(guestHost.client);
 let device = DESKTOP_DEVICE;
+let scheme: 'light' | 'dark' = 'light';
+let locale = '';
+const themeListeners = new Set<() => void>();
 const ctx: BlockContext = {
   client: serviceClient,
   host: guestHost.client,
@@ -35,6 +39,12 @@ const ctx: BlockContext = {
   openSystemPreview: (systemId, which) => openSystemInRail({ client: serviceClient, host: guestHost.client }, systemId, which === 'living-page-preview' ? 'preview' : 'board'),
   device: () => device,
   panelOnPhone: __DC_PANEL_MOBILE__,
+  scheme: () => scheme,
+  locale: () => locale,
+  onTheme: (listener) => {
+    themeListeners.add(listener);
+    return () => void themeListeners.delete(listener);
+  },
 };
 
 // The kit's stylesheet comes in with the first kit mount; do it before the first paint.
@@ -46,6 +56,12 @@ guestHost.ready.subscribe((context) => {
   device = deviceOf(context);
   applyDevice(device, document.documentElement);
   document.documentElement.lang = context.locale;
+  locale = context.locale;
+  const next = context.theme?.mode === 'dark' ? 'dark' : 'light';
+  if (next !== scheme) {
+    scheme = next;
+    for (const listener of [...themeListeners]) listener();
+  }
 });
 
 // ---- height: as tall as the block's content, up to the host's limit
@@ -64,8 +80,6 @@ let view: BlockView | null = null;
 let drawn: string | null = null;
 
 const draw = (call: GuestBlockCall): BlockView | null => {
-  // The DataCard's arguments are read by WP-D7 together with its card; until then it only says what it is.
-  if (call.name === 'DataCard') return mountDataCard(blockRoot);
   const parsed = parseBlockArgs(call.name, call.args);
   if (!parsed.ok) {
     if (parsed.reason === 'unknown-block') {
@@ -73,17 +87,20 @@ const draw = (call: GuestBlockCall): BlockView | null => {
       blockRoot.replaceChildren();
       return null;
     }
-    blockRoot.replaceChildren(
+    const sentence =
       parsed.reason === 'bad-slug'
-        ? notice({ icon: 'alert', text: 'This card doesn’t point to a design.' })
-        : parsed.reason === 'bad-system-ask'
-          ? notice({ icon: 'alert', text: 'This question couldn’t be read. Answer in the chat instead.' })
-          : notice({ icon: 'alert', text: 'This question has no options to pick from.' }),
-    );
+        ? 'This card doesn’t point to a design.'
+        : parsed.reason === 'bad-data-card'
+          ? BAD_ARGS_TEXT
+          : parsed.reason === 'bad-system-ask'
+            ? 'This question couldn’t be read. Answer in the chat instead.'
+            : 'This question has no options to pick from.';
+    blockRoot.replaceChildren(notice({ icon: 'alert', text: sentence }));
     return null;
   }
   const { block } = parsed;
   if (block.name === 'DesignCard') return mountDesignCard(blockRoot, ctx, block.slug);
+  if (block.name === 'DataCard') return mountDataCard(blockRoot, ctx, block.slug, block.part);
   if (block.name === 'SystemAsk') return mountSystemAsk(blockRoot, ctx, block.ask, __DC_SYSTEM_QUESTIONS__, call.answered);
   return mountDirectionPick(blockRoot, ctx, block.question, block.options, call.answered);
 };
