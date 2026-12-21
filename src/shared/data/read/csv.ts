@@ -9,9 +9,9 @@
 // Nothing here evaluates a cell: `=1+1`, `@SUM(A1)` and `+x` are text.
 
 import { DATA_CELL_CHARS_MAX, DATA_COLUMNS_MAX, DATA_PREVIEW_BYTES } from '../../limits.ts';
-import { fileBytesMax, refuseColumns, refuseUnclosedQuote } from './bytes.ts';
+import { fileBytesMax, refuseColumns, refuseEmpty, refuseUnclosedQuote } from './bytes.ts';
 import { TextStream } from './stream-text.ts';
-import { OVERLONG, TableBuilder, type Cell } from './table-builder.ts';
+import { OVERLONG, TableBuilder, type Cell, type RowSink, type StreamMeta, type TableBuilderOptions } from './table-builder.ts';
 import type { ByteSource, Delimiter, ReadFileOptions, ReadRefusal, ReadResult } from './types.ts';
 
 const QUOTE = 0x22;
@@ -259,11 +259,26 @@ export class CsvTokenizer {
   }
 }
 
+/** How a delimited file's rows are built into a table: its delimiter and the read options. */
+export const delimitedBuilder = (options: ReadFileOptions, delimiter: Delimiter): TableBuilderOptions => ({
+  name: options.name,
+  delimiter,
+  ...(options.read?.header === undefined ? {} : { header: options.read.header }),
+  ...(options.read?.decimal === undefined ? {} : { decimal: options.read.decimal }),
+  ...(options.read?.dateOrder === undefined ? {} : { dateOrder: options.read.dateOrder }),
+  ...(options.localeDateOrder === undefined ? {} : { localeDateOrder: options.localeDateOrder }),
+  ...(options.columns === undefined ? {} : { hints: options.columns }),
+});
+
+/** How tokenizing a delimited file ended: what its stream found, or the refusal that stopped it. */
+export type Tokenized = { ok: true; meta: StreamMeta } | { ok: false; refusal: ReadRefusal };
+
 /**
- * Reads a delimited file into a typed table. `tab` forces the tab delimiter (`.tsv`); otherwise the user's or the
- * agent's `read.delimiter`, else the detected one.
+ * Splits a delimited file into rows, each to the sink `sinkFor` makes once the delimiter is known; a refusal from the
+ * sink stops it. `tab` forces the tab delimiter (`.tsv`); otherwise the user's or the agent's `read.delimiter`, else
+ * the detected one.
  */
-export const readDelimited = async (source: ByteSource, options: ReadFileOptions & { tab?: boolean }): Promise<ReadResult> => {
+export const tokenizeDelimited = async (source: ByteSource, options: ReadFileOptions & { tab?: boolean }, sinkFor: (delimiter: Delimiter) => RowSink): Promise<Tokenized> => {
   const opened = await TextStream.open(source, {
     name: options.name,
     maxBytes: fileBytesMax('delimited'),
@@ -286,16 +301,8 @@ export const readDelimited = async (source: ByteSource, options: ReadFileOptions
   }
   if (stream.refusal !== null) return { ok: false, refusal: stream.refusal };
   const delimiter: Delimiter = options.tab === true ? '\t' : (options.read?.delimiter ?? detectDelimiter(head, ended));
-  const builder = new TableBuilder({
-    name: options.name,
-    delimiter,
-    ...(options.read?.header === undefined ? {} : { header: options.read.header }),
-    ...(options.read?.decimal === undefined ? {} : { decimal: options.read.decimal }),
-    ...(options.read?.dateOrder === undefined ? {} : { dateOrder: options.read.dateOrder }),
-    ...(options.localeDateOrder === undefined ? {} : { localeDateOrder: options.localeDateOrder }),
-    ...(options.columns === undefined ? {} : { hints: options.columns }),
-  });
-  const tokenizer = new CsvTokenizer(delimiter, (fields) => builder.add(fields));
+  const sink = sinkFor(delimiter);
+  const tokenizer = new CsvTokenizer(delimiter, (fields) => sink.add(fields));
   const named = (refusal: ReadRefusal): ReadRefusal => (refusal.code === 'too-many-columns' ? refuseColumns(options.name) : refusal);
   // The head goes to the tokenizer in slices with a yield between them, like the chunks after it, so the first read
   // (up to the preview's 256 KiB) never holds the event loop in one stretch (WP-D1b's engine yield test).
@@ -317,5 +324,14 @@ export const readDelimited = async (source: ByteSource, options: ReadFileOptions
   if (stream.refusal !== null) return { ok: false, refusal: stream.refusal };
   const last = tokenizer.end();
   if (last !== null) return { ok: false, refusal: named(last) };
-  return builder.finish({ encoding: stream.encoding, encodingNote: stream.note, bytes: stream.bytes });
+  return { ok: true, meta: { encoding: stream.encoding, encodingNote: stream.note, bytes: stream.bytes } };
+};
+
+/** Reads a delimited file into a typed table (`tokenizeDelimited` into a `TableBuilder`). */
+export const readDelimited = async (source: ByteSource, options: ReadFileOptions & { tab?: boolean }): Promise<ReadResult> => {
+  const made: { builder: TableBuilder | null } = { builder: null };
+  const done = await tokenizeDelimited(source, options, (delimiter) => (made.builder = new TableBuilder(delimitedBuilder(options, delimiter))));
+  if (!done.ok) return { ok: false, refusal: done.refusal };
+  if (made.builder === null) return { ok: false, refusal: refuseEmpty(options.name) };
+  return made.builder.finish(done.meta);
 };

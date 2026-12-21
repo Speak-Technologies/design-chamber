@@ -11,7 +11,7 @@ import { DATA_CELL_CHARS_MAX, DATA_COLUMNS_MAX, DATA_DATASET_CELLS_MAX, DATA_ROW
 import { fileBytesMax, JSON_NOT_TABLE, refuseCells, refuseColumns, refuseEmpty, refuseNotJson, refuseRows } from './bytes.ts';
 import { JsonPrescan } from './json-prescan.ts';
 import { TextStream } from './stream-text.ts';
-import { OVERLONG, TableBuilder, type Cell } from './table-builder.ts';
+import { OVERLONG, TableBuilder, type Cell, type RowSink, type StreamMeta, type TableBuilderOptions } from './table-builder.ts';
 import type { ByteSource, ReadFileOptions, ReadRefusal, ReadResult } from './types.ts';
 
 /** Segments in a `jsonPath`. */
@@ -58,7 +58,7 @@ const toCell = (value: unknown): Cell => {
  * Feeds a parsed JSON value to a builder. Every cap is checked from the array's length and the key count before a row
  * is built.
  */
-export const jsonValueToRows = (root: unknown, builder: TableBuilder, name: string, jsonPath?: string): ReadRefusal | null => {
+export const jsonValueToRows = (root: unknown, builder: RowSink, name: string, jsonPath?: string): ReadRefusal | null => {
   const rows = findRowsArray(root, jsonPath);
   if (rows === null) return JSON_NOT_TABLE;
   if (rows.length === 0) return refuseEmpty(name);
@@ -107,8 +107,19 @@ export const jsonValueToRows = (root: unknown, builder: TableBuilder, name: stri
   return JSON_NOT_TABLE;
 };
 
-/** Reads a JSON file into a typed table. The header is always the keys or the first row. */
-export const readJsonTable = async (source: ByteSource, options: ReadFileOptions & { jsonPath?: string }): Promise<ReadResult> => {
+/** How a JSON file's rows are built into a table: the header is always the keys or the first row. */
+export const jsonBuilder = (options: ReadFileOptions): TableBuilderOptions => ({
+  name: options.name,
+  delimiter: null,
+  header: true,
+  ...(options.read?.decimal === undefined ? {} : { decimal: options.read.decimal }),
+  ...(options.read?.dateOrder === undefined ? {} : { dateOrder: options.read.dateOrder }),
+  ...(options.localeDateOrder === undefined ? {} : { localeDateOrder: options.localeDateOrder }),
+  ...(options.columns === undefined ? {} : { hints: options.columns }),
+});
+
+/** A JSON file decoded, prescanned and parsed, with what its stream found; or why it can't be. */
+export const readJsonRoot = async (source: ByteSource, options: ReadFileOptions): Promise<{ ok: true; root: unknown; meta: StreamMeta } | { ok: false; refusal: ReadRefusal }> => {
   const opened = await TextStream.open(source, {
     name: options.name,
     maxBytes: fileBytesMax('json'),
@@ -137,16 +148,15 @@ export const readJsonTable = async (source: ByteSource, options: ReadFileOptions
     return { ok: false, refusal: refuseNotJson(options.name) };
   }
   pieces.length = 0;
-  const builder = new TableBuilder({
-    name: options.name,
-    delimiter: null,
-    header: true,
-    ...(options.read?.decimal === undefined ? {} : { decimal: options.read.decimal }),
-    ...(options.read?.dateOrder === undefined ? {} : { dateOrder: options.read.dateOrder }),
-    ...(options.localeDateOrder === undefined ? {} : { localeDateOrder: options.localeDateOrder }),
-    ...(options.columns === undefined ? {} : { hints: options.columns }),
-  });
-  const refused = jsonValueToRows(root, builder, options.name, options.jsonPath);
+  return { ok: true, root, meta: { encoding: stream.encoding, encodingNote: stream.note, bytes: stream.bytes } };
+};
+
+/** Reads a JSON file into a typed table (`readJsonRoot`, then its rows into a `TableBuilder`). */
+export const readJsonTable = async (source: ByteSource, options: ReadFileOptions & { jsonPath?: string }): Promise<ReadResult> => {
+  const read = await readJsonRoot(source, options);
+  if (!read.ok) return { ok: false, refusal: read.refusal };
+  const builder = new TableBuilder(jsonBuilder(options));
+  const refused = jsonValueToRows(read.root, builder, options.name, options.jsonPath);
   if (refused !== null) return { ok: false, refusal: refused };
-  return builder.finish({ encoding: stream.encoding, encodingNote: stream.note, bytes: stream.bytes });
+  return builder.finish(read.meta);
 };

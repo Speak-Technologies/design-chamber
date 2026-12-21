@@ -30,6 +30,11 @@ const BAD: unique symbol = Symbol('bad');
 const MISSING_FIELD: unique symbol = Symbol('missing-field');
 type HeldCell = Cell | typeof MISSING_FIELD;
 
+/** Where a reader's rows go: a `TableBuilder`, or the import preview's recorder (`parseSourceFile`). */
+export type RowSink = { add(row: readonly Cell[]): ReadRefusal | null };
+/** What the stream found out about a file, which its table carries. */
+export type StreamMeta = { encoding: Encoding; encodingNote: string | null; bytes: number };
+
 export type TableBuilderOptions = {
   name: string;
   delimiter: Delimiter | null;
@@ -237,7 +242,7 @@ export class TableBuilder {
   }
 
   /** Ends the table. A file with no row at all is refused. */
-  finish(meta: { encoding: Encoding; encodingNote: string | null; bytes: number }): { ok: true; table: ReadTable } | { ok: false; refusal: ReadRefusal } {
+  finish(meta: StreamMeta): { ok: true; table: ReadTable } | { ok: false; refusal: ReadRefusal } {
     if (this.width < 0) return { ok: false, refusal: refuseEmpty(this.options.name) };
     if (this.plan === null) this.decide();
     const plan = this.plan;
