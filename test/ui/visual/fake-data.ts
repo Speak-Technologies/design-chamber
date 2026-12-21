@@ -46,6 +46,8 @@ export type FakeDataHooks = {
   counts: () => { query: number; trace: number; rows: number };
   /** The last trace's ref. */
   lastTrace: () => TraceRef | null;
+  /** The next `n` trace requests fail. */
+  failTraces: (n: number) => void;
   /**
    * The agent writes the page: a new title (and a `files` event, as the watcher sends). `change` makes its numbers
    * differ from then on: `nudge` adds to every chart value, `dropFirst` takes each chart's first category away.
@@ -380,6 +382,7 @@ const idOf = (name: string, taken: readonly string[]): string => {
 export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<RouteKey, Handler>>; wrap: (key: RouteKey, fallback: Handler | undefined) => Handler; hooks: FakeDataHooks } => {
   const pages = new Map<string, Page>();
   const summaries = new Map<string, KnownArtifactSummary>();
+  let traceFailures = 0;
   let hold = 0;
   const counts = { query: 0, trace: 0, rows: 0 };
   let lastTrace: TraceRef | null = null;
@@ -437,7 +440,8 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
   const resultOf = (slug: string, part: string): PartResult | undefined => pageOf(slug).results().find((r) => r.part === part);
 
   const trace = (slug: string, ref: TraceRef): DataTraceResponse => {
-    const result = resultOf(slug, ref.part);
+    const found = resultOf(slug, ref.part);
+    const result = found === undefined ? undefined : afterChange(found, pageOf(slug).change);
     const data = (result?.data ?? null) as Record<string, unknown> | null;
     let shown = 'n/a';
     let raw: number | string | null = null;
@@ -450,6 +454,14 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const column = ORDER_COLUMNS.findIndex((c) => c.name === ref.key.column);
       raw = orderRow(index)[column] as number | string | null;
       shown = formatValue(raw, column === 4 ? money : { type: ORDER_COLUMNS[column]?.type ?? 'text' }, { locale: 'en-US' });
+    } else if (data?.kind === 'chart' && ref.slot === 'point') {
+      // A bar or point: its own value, so a number the agent changed traces to the new one.
+      const chart = data as { x?: { values?: unknown[] }; series?: { name: string; values: unknown[] }[]; y?: { format?: ValueFormat } };
+      const at = (chart.x?.values ?? []).indexOf(ref.key.x);
+      const series = (chart.series ?? []).find((s) => s.name === ref.key.series) ?? chart.series?.[0];
+      const value = at >= 0 ? series?.values[at] : undefined;
+      raw = typeof value === 'number' ? value : null;
+      shown = formatValue(raw, chart.y?.format ?? { type: 'number' }, { locale: 'en-US' });
     } else if (data?.kind === 'series' || data?.kind === 'donut') {
       shown = String(ref.key.x ?? ref.key.series ?? 'A point');
     }
@@ -516,6 +528,10 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       counts.trace += 1;
       const ref = (req.body as { ref: TraceRef }).ref;
       lastTrace = ref;
+      if (traceFailures > 0) {
+        traceFailures -= 1;
+        throw new ServiceError('internal', 'The numbers couldn’t be read just now.');
+      }
       return trace(slug, ref);
     },
     'POST /data/:slug/rows': (req) => {
@@ -746,6 +762,9 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     },
     counts: () => ({ ...counts }),
     lastTrace: () => lastTrace,
+    failTraces: (n) => {
+      traceFailures = Math.max(0, n);
+    },
     agentWrite: (slug, title, change) => {
       const page = pages.get(slug);
       const summary = summaries.get(slug);

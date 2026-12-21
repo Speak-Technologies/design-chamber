@@ -7,7 +7,7 @@
 import type { DataTraceResponse } from '../../shared/api.ts';
 import { errorText, h } from '../components/dom.ts';
 import { btn, loadingRow, openPopover, openSheet } from '../components/kit.ts';
-import { TRACE_TITLE, traceDialogName, traceView, traceWhat, type TraceView } from '../model/data-trace-model.ts';
+import { TRACE_TITLE, traceDialogName, traceView, traceWhat, traceWorkingChanged, type TraceView } from '../model/data-trace-model.ts';
 import type { DataLayout } from '../model/data-view-model.ts';
 
 export { TRACE_TITLE };
@@ -31,6 +31,11 @@ export type TraceCard = {
   reanchor: (next: HTMLButtonElement) => void;
   /** The button it hangs from now. */
   anchor: () => HTMLButtonElement;
+  /**
+   * Load the working again (the agent rewrote the number): quietly, the old working dimmed until the new one is in and
+   * focus kept, any older load ignored. `done` hears whether the working changed, stayed the same or couldn't be read.
+   */
+  reload: (done: (outcome: 'changed' | 'same' | 'failed') => void) => void;
 };
 
 const line = (label: string, ...value: (Node | string | null)[]): HTMLElement => h('div', { class: 'dc-data-trace-line' }, h('dt', null, label), h('dd', null, ...value));
@@ -107,23 +112,40 @@ export const openTraceCard = (options: TraceCardOptions): TraceCard => {
   };
   name(traceWhat({}, options.markLabel));
 
+  /** Each load's number: an answer to an older one (the number changed meanwhile) is dropped. */
+  let seq = 0;
+  /** The answer on show, to tell whether a reload changed the working. */
+  let last: DataTraceResponse | null = null;
+  const show = (answer: DataTraceResponse): void => {
+    // Focus in the card stays in it: on the button with the same words in the new working, else the card itself.
+    const doc = body.ownerDocument;
+    const had = doc.activeElement instanceof HTMLElement && (body.contains(doc.activeElement) || foot.contains(doc.activeElement)) ? doc.activeElement.textContent : null;
+    last = answer;
+    const view = traceView(answer, options.locale);
+    const what = traceWhat(answer, options.markLabel);
+    name(what);
+    const shown = viewOf(view, what, () => options.onShowRows(view));
+    body.replaceChildren(...shown.body);
+    foot.replaceChildren(...shown.foot);
+    if (had !== null) ([...foot.querySelectorAll<HTMLElement>('button'), ...body.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent === had) ?? dialog ?? body).focus({ preventScroll: true });
+    reposition();
+  };
+
   const load = (): void => {
+    seq += 1;
+    const mine = seq;
+    body.setAttribute('aria-live', 'polite');
+    body.removeAttribute('aria-busy');
     body.replaceChildren(loadingRow('Finding where it comes from…'));
     foot.replaceChildren();
     reposition();
     options.load().then(
       (answer) => {
-        if (closed) return;
-        const view = traceView(answer, options.locale);
-        const what = traceWhat(answer, options.markLabel);
-        name(what);
-        const shown = viewOf(view, what, () => options.onShowRows(view));
-        body.replaceChildren(...shown.body);
-        foot.replaceChildren(...shown.foot);
-        reposition();
+        if (closed || mine !== seq) return;
+        show(answer);
       },
       (error: unknown) => {
-        if (closed) return;
+        if (closed || mine !== seq) return;
         const retry = btn({ label: 'Try again', variant: 'outline', size: 'sm', onClick: load });
         body.replaceChildren(h('p', { class: 'dc-form-error', role: 'alert' }, `Couldn’t find where this number comes from. ${errorText(error)}`));
         foot.replaceChildren(retry.el);
@@ -140,6 +162,28 @@ export const openTraceCard = (options: TraceCardOptions): TraceCard => {
       if (closed) return;
       anchor = next;
       moveAnchor(next);
+    },
+    reload: (done) => {
+      if (closed) return;
+      seq += 1;
+      const mine = seq;
+      // The view's live region says what changed: the card's own region stays quiet, so nothing is read twice.
+      body.setAttribute('aria-live', 'off');
+      body.setAttribute('aria-busy', 'true');
+      options.load().then(
+        (answer) => {
+          if (closed || mine !== seq) return;
+          body.removeAttribute('aria-busy');
+          const changed = traceWorkingChanged(last, answer);
+          if (changed) show(answer);
+          done(changed ? 'changed' : 'same');
+        },
+        () => {
+          if (closed || mine !== seq) return;
+          body.removeAttribute('aria-busy');
+          done('failed');
+        },
+      );
     },
   };
 };

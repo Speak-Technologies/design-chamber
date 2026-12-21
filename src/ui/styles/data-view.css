@@ -489,6 +489,17 @@
 
 /* ---------------------------------------------------------------- the trace card */
 
+/* Loading the working again after the agent changed the number: the old working dims until the new one is in. */
+.dc-data-trace [aria-busy='true'] {
+  opacity: 0.55;
+  transition: opacity 120ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-data-trace [aria-busy='true'] {
+    transition: none;
+  }
+}
+
 /* Which group the card is about (a slice, a bar, or Other and its members): the first line, plain words that wrap. */
 .dc-data-trace-what {
   margin: 0 0 var(--dc-s1);

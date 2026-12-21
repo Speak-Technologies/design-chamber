@@ -305,6 +305,18 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
       check(l.prompts.length === 0 && (await noPage()) && (await toasts()).includes('Made Charlie. Open it from the list to ask the agent.'), `${tag}: closed during the add: no page opens, no ask, the line says where it went`);
       await p.dismissToasts();
 
+      // Closed during the add, and the add is refused: no Try again to point at, so the line says where to add the file.
+      await p.host(`${DATA}.holdQueries(1200); ${DATA}.failAdds(1, 'The file changed while it was read.'); true`);
+      await startWith('foxtrot.csv');
+      await checkSoon(async () => (await log()).adds.some((a) => a.name === 'foxtrot.csv'), `${tag}: foxtrot.csv is being added`);
+      await p.key('Escape');
+      await sheetGone('Escape during an add that will be refused');
+      await sleep(1800);
+      await p.host(`${DATA}.holdQueries(0); true`);
+      l = await log();
+      check(l.prompts.length === 0 && (await noPage()) && (await toasts()).includes('Made Foxtrot, but foxtrot.csv wasn’t added. Open it from the list and add the file there.'), `${tag}: closed and refused: the line says to add the file from the list (${(await toasts()).slice(-1)})`);
+      await p.dismissToasts();
+
       // A failed make, then the sheet closed with Try again showing: the file sent for it is freed.
       await p.host(`${DATA}.failCreates(1); true`);
       await startWith('delta.csv');

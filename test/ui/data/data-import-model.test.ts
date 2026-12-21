@@ -8,6 +8,8 @@ import { describe, test } from 'node:test';
 import { readSourceFile } from '../../../src/shared/data/read/source.ts';
 import type { ReadTable } from '../../../src/shared/data/read/types.ts';
 import {
+  previewDateOrder,
+  madeNotAddedLine,
   previewReader,
   madeClosedLine,
   acceptDataFile,
@@ -334,4 +336,32 @@ test('the preview parses a file once per way of reading it; a column type change
   fail = false;
   assert.equal(await reader.read(withChoice(NO_CHOICES, 'header', false)), 3);
   assert.equal(parses.length, 5);
+});
+
+test('closed during the add and the add refused: the line says where to add the file, not Try again (QA round 3 item 2)', () => {
+  assert.equal(madeNotAddedLine('Sales 2026', 'sales.csv'), 'Made Sales 2026, but sales.csv wasn’t added. Open it from the list and add the file there.');
+  assert.equal(madeNotAddedLine('A‮b', 'x​y.csv'), 'Made Ab, but xy.csv wasn’t added. Open it from the list and add the file there.');
+  const long = madeNotAddedLine('t'.repeat(500), 'f'.repeat(500));
+  assert.ok(long.length < 250 && !/Try again|—/.test(long));
+});
+
+test('the window and the service read an ambiguous slash date the same way for every locale tag (QA round 3 item 3)', async () => {
+  const { localeDateOrderOf } = await import('../../../src/shared/data/read/locale-order.ts');
+  const real = ['en-US', 'en-GB', 'en-AU', 'en-CA', 'en-IN', 'de-DE', 'fr-FR', 'fr-CA', 'es-ES', 'es-MX', 'it-IT', 'nl-NL', 'pt-BR', 'pt-PT', 'pl-PL', 'ru-RU', 'tr-TR', 'ja-JP', 'zh-CN', 'zh-TW', 'ko-KR', 'sv-SE', 'da-DK', 'fi-FI'];
+  const odd = ['xx-YY', 'zz', 'qaa', 'en-XX', 'und', 'x-private', 'not a tag', ''];
+  const bytes = new TextEncoder().encode('day\n01/02/2024\n03/04/2025\n');
+  for (const tag of [...real, ...odd]) {
+    // The service (src/service/data/date-order.ts): the shared order, or none, and then the reader's own default.
+    const service = localeDateOrderOf(tag) ?? undefined;
+    const window = previewDateOrder(tag);
+    const read = async (order: 'dmy' | 'mdy' | undefined) => {
+      const result = await readSourceFile([bytes], { name: 'd.csv', ...(order === undefined ? {} : { localeDateOrder: order }) });
+      assert.ok(result.ok, tag);
+      return { order: result.table.dateOrder, first: result.table.columns[0]?.type };
+    };
+    assert.deepEqual(await read(window), await read(service), `${tag}: the window reads it as the service does`);
+  }
+  assert.equal(previewDateOrder('en-GB'), 'dmy');
+  assert.equal(previewDateOrder('en-US'), 'mdy');
+  assert.equal(previewDateOrder('xx-YY'), 'mdy', 'an unknown tag keeps month first, as the service does');
 });

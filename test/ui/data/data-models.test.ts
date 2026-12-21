@@ -408,3 +408,28 @@ test('the trace card says which group it was opened on: the service’s group, e
   assert.equal(traceDialogName('March, EU'), 'Where this number comes from: March, EU');
   assert.equal(traceDialogName(null), 'Where this number comes from');
 });
+
+test('a trace loaded again after the agent rewrote its number says so only when the working changed (QA round 3 item 1)', async () => {
+  const { traceWorkingChanged, TRACE_UPDATED, TRACE_RELOAD_FAILED } = await import('../../../src/ui/model/data-trace-model.ts');
+  const answer: DataTraceResponse = {
+    shown: '€96,313.00',
+    raw: 96_313,
+    dataset: { id: 'orders', title: 'Orders' },
+    columns: ['amount'],
+    rowsUsed: 1_204,
+    rowsTotal: 50_000,
+    filters: ['Region is All regions'],
+    formula: null,
+    source: { kind: 'file', text: 'sources/orders.csv', lines: 1, age: 'Read 20 min ago', mark: null },
+  };
+  assert.equal(traceWorkingChanged(answer, structuredClone(answer)), false);
+  // Time passing is not a change of the working.
+  assert.equal(traceWorkingChanged(answer, { ...answer, source: { ...answer.source, age: 'Read 21 min ago' } }), false);
+  assert.equal(traceWorkingChanged(answer, { ...answer, shown: '€96,810.00', raw: 96_810 }), true);
+  assert.equal(traceWorkingChanged(answer, { ...answer, rowsUsed: 1_205 }), true);
+  assert.equal(traceWorkingChanged(answer, { ...answer, filters: ['Region is EU'] }), true);
+  assert.equal(traceWorkingChanged(answer, { ...answer, group: 'Other: 2 groups: A, B' }), true);
+  assert.equal(traceWorkingChanged(null, answer), true, 'a card that had not loaded yet has new working');
+  assert.equal(TRACE_UPDATED, 'The number changed. The working is updated.');
+  assert.ok(/card closed\.$/.test(TRACE_RELOAD_FAILED) && !/—/.test(TRACE_RELOAD_FAILED));
+});

@@ -110,8 +110,12 @@ When the agent writes the page or its rows change, the window reads it again and
 numbers stay until the new ones arrive. A service restart or a new designs folder does the same. A part whose numbers
 came back the same is not drawn again. One that is drawn again keeps the keyboard where it was: the number that had
 the focus (or the Tab stop) has it again in the new drawing, found by what it is, not where it was. An open **Where
-this number comes from** moves to its number's new place; if that number is gone, the card closes, a screen reader
-hears "The number you were looking at changed, so its card closed." and focus stays in the page.
+this number comes from** moves to its number's new place and reads its working again, quietly: the old working dims
+until the new one is in, focus stays where it was, and when the working changed a screen reader hears "The number
+changed. The working is updated." If it can't be read again, the card closes rather than show old working ("The
+number you were looking at changed, but where it comes from couldn't be read again, so its card closed."). If that
+number is gone, the card closes, a screen reader hears "The number you were looking at changed, so its card closed."
+and focus stays in the page.
 
 ## Speed
 
@@ -223,10 +227,12 @@ nothing left for it to stop. If the add fails, the line says what happened and t
 button becomes **Try again**, and the file, the choices and the question are all kept.
 
 **Closing a sheet stops it.** Cancel, Escape or the close button on New data page, Add file or the Sources panel
-stops what it started. Closed while the file goes up, or before the page is made: nothing is made or added, and the
-file sent is deleted. Closed once New data page has made the page: the file is still added so the page is whole, but
-the page doesn't open and no chat starts (that would be a turn of the agent the person walked away from); a quiet
-line says "Made Sales. Open it from the list to ask the agent." Closed after an add failed, with Try again showing:
+stops what it started. Closed while the file goes up: nothing is made or added, and the file sent is deleted. Once
+the file is in, New data page is making the page: closed from then on (while the page is being made, or while its
+file is added), the page is finished with its file, but it doesn't open and no chat starts (that would be a turn of
+the agent the person walked away from); a quiet line says "Made Sales. Open it from the list to ask the agent." If
+that add is refused, the line says "Made Sales, but sales.csv wasn't added. Open it from the list and add the file
+there." If the page couldn't be made, the file sent is deleted. Closed after an add failed, with Try again showing:
 the file sent for it is deleted. A sheet opened again at once is its own: the old one's steps never touch it.
 
 ### States (adding)

@@ -19,6 +19,7 @@ import {
   acceptDataFile,
   addFailedLine,
   madeClosedLine,
+  madeNotAddedLine,
   notAddedLine,
   DATA_FILE_ACCEPT,
   FILE_TYPES_LINE,
@@ -71,8 +72,9 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
   let made: { uploadId: string | null; slug: string | null; title: string | null; added: boolean } = { uploadId: null, slug: null, title: null, added: false };
   let starting = false;
   /**
-   * Closed (Cancel, Escape, the close button): Start stops where it is. Before the page is made nothing is made and the
-   * staged file is freed; after, the file is still added so the page is whole, but no page opens and no chat starts.
+   * Closed (Cancel, Escape, the close button): Start stops where it is. During the upload nothing is made and the staged
+   * file is freed. Once the file is in, the page is being made: it is finished with its file (a make that fails frees
+   * the file), but no page opens and no chat starts, and a quiet line says where it went.
    */
   let closed = false;
 
@@ -242,11 +244,9 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
         made.uploadId = await line.send(chosen);
         if (made.uploadId === null) return;
       }
-      if (closed && made.slug === null) {
-        void freeUpload(made.uploadId);
-        made.uploadId = null;
-        return;
-      }
+      // No check for a close here: a close during the upload cancels it (send returns null above), and the next step
+      // that can see a close is after the page is made (QA round 3: a probe closing across the upload's end never
+      // reached one).
       if (made.slug === null) {
         const created = await client.call('POST /artifacts', { body: { type: 'data', title: pageTitleOf(chosen.name), brief: question.trim(), projectDirectory: directory } });
         made.slug = created.slug;
@@ -277,7 +277,7 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
     } catch (error) {
       if (closed) {
         // Nobody is looking at the sheet: a page that was made says so; a file that never became a source is freed.
-        if (made.slug !== null) toast('error', notAddedLine(chosen.name, errorText(error)));
+        if (made.slug !== null) toast('error', madeNotAddedLine(made.title ?? pageTitleOf(chosen.name), chosen.name));
         if (!made.added && made.uploadId !== null) {
           void freeUpload(made.uploadId);
           made.uploadId = null;

@@ -51,7 +51,7 @@ import { createPartCard, type PartCard } from './part-card.ts';
 import { columnDecimals, fileTextOf, firstRowsCell, usedColumnsOf } from '../model/data-rows-model.ts';
 import { openRowsSheet } from './rows-table.ts';
 import { openTraceCard, type TraceCard } from './trace-card.ts';
-import { TRACE_GONE } from '../model/data-trace-model.ts';
+import { TRACE_GONE, TRACE_RELOAD_FAILED, TRACE_UPDATED } from '../model/data-trace-model.ts';
 import { omittedNote } from '../../shared/data/view-html.ts';
 import { whenIdle } from './idle.ts';
 import { markOf } from './render/scene-dom.ts';
@@ -193,6 +193,12 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     said = text;
     status.textContent = text;
   };
+  /** Says it even when it was the last thing said (a second change to the same number is news too). */
+  const sayAgain = (text: string): void => {
+    if (text === said) status.textContent = '';
+    said = '';
+    say(text);
+  };
 
   // ---------------------------------------------------------------- the tooltip
   const hideTip = (): void => {
@@ -284,13 +290,23 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       next.setAttribute('aria-haspopup', 'dialog');
       next.setAttribute('aria-expanded', 'true');
       open.reanchor(next);
+      // Drawn again means its part's numbers changed: the working under it is loaded again, never left as it was.
+      open.reload((outcome) => {
+        if (trace !== open) return;
+        if (outcome === 'changed') sayAgain(TRACE_UPDATED);
+        else if (outcome === 'failed') closeTrace(open, on.partId, TRACE_RELOAD_FAILED);
+      });
       return;
     }
+    closeTrace(open, on.partId, TRACE_GONE);
+  };
+  /** Closes an open trace that can't stay, says why, and keeps focus in the page (never on the body). */
+  const closeTrace = (open: TraceCard, partId: string, why: string): void => {
     open.close();
-    say(TRACE_GONE);
+    sayAgain(why);
     const doc = root.ownerDocument;
     const now = doc.activeElement;
-    if (now === null || now === doc.body || !now.isConnected) (card?.marks().find((b) => b.tabIndex === 0) ?? header.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
+    if (now === null || now === doc.body || !now.isConnected) (cards.get(partId)?.marks().find((b) => b.tabIndex === 0) ?? header.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
   };
 
   const showPartRows = (part: PlannedPart): void => {

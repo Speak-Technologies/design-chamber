@@ -7,6 +7,7 @@
 import { DATA_PREVIEW_BYTES, DATA_PREVIEW_ROWS } from '../../shared/limits.ts';
 import { checkFileBytes, refuseEmpty, shownName, sourceFormat } from '../../shared/data/read/bytes.ts';
 import { ENCODING_LABEL } from '../../shared/data/read/encoding.ts';
+import { localeDateOrderOf } from '../../shared/data/read/locale-order.ts';
 import type { ColumnHint, DateOrder, DecimalMark, Delimiter, Encoding, ReadRefusal, ReadTable } from '../../shared/data/read/types.ts';
 import type { ColumnType, ReadOptions } from '../../shared/data/types.ts';
 import { curlyApostrophes, plural } from './format.ts';
@@ -199,17 +200,12 @@ export const withChoice = <K extends keyof ImportChoices>(choices: ImportChoices
   return next;
 };
 
-/** The computer's own order for slash dates, used when a file gives no evidence: day first unless the locale puts the month first. */
-export const localeDateOrderOf = (locale: string): 'dmy' | 'mdy' => {
-  try {
-    const parts = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'numeric', year: 'numeric' }).formatToParts(new Date(Date.UTC(2026, 11, 31, 12)));
-    const month = parts.findIndex((part) => part.type === 'month');
-    const day = parts.findIndex((part) => part.type === 'day');
-    return month >= 0 && day >= 0 && month < day ? 'mdy' : 'dmy';
-  } catch {
-    return 'mdy';
-  }
-};
+/**
+ * The computer's own order for slash dates, used when a file gives no evidence: the shared rule the service uses too
+ * (`localeDateOrderOf`), and month first for a tag it has no date data for, the readers' own default (as the service
+ * reads with no order). One rule, so the preview and the added file never read `01/02/2024` two ways.
+ */
+export const previewDateOrder = (locale: string): 'dmy' | 'mdy' => localeDateOrderOf(locale) ?? 'mdy';
 
 // ---------------------------------------------------------------- the labels
 
@@ -322,6 +318,9 @@ export const addFailedLine = (name: string, reason: string): string => `Couldn�
 
 /** New data page was closed once the page was made: it was finished, but no chat was started. */
 export const madeClosedLine = (title: string): string => `Made ${shownName(title)}. Open it from the list to ask the agent.`;
+
+/** New data page was closed during the add, and the add was refused: there is no sheet to try again in. */
+export const madeNotAddedLine = (title: string, name: string): string => `Made ${shownName(title)}, but ${shownName(name)} wasn’t added. Open it from the list and add the file there.`;
 
 /** Start made the data page but the file wasn't added: Try again goes on from there. */
 export const notAddedLine = (name: string, reason: string): string => `The data page was made, but ${shownName(name)} wasn’t added yet. ${curlyApostrophes(reason)} Try again adds it.`;

@@ -340,6 +340,10 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
       // A trace open on that bar stays on it through a redraw, hung from the new button.
       await enter(p, `${marks}[tabindex="0"]`);
       await p.waitFor('return !!doc.querySelector(".dc-data-trace .dc-data-trace-value")', 'the trace');
+      const valueOf = (label) => label.split(': ').slice(1).join(': ').split('. ')[0];
+      const traceValue = () => p.guest('return doc.querySelector(".dc-data-trace .dc-data-trace-value")?.textContent ?? ""');
+      check((await traceValue()) === valueOf(after.label), `${tag}: the trace shows the bar's number (${await traceValue()})`);
+      const tracesBefore = (await p.host(`${DATA}.counts()`)).trace;
       // On the rail and the phone focus is in the bottom card now: the bar is the one before Enter.
       const tracedOn = where(after.label);
       await write('Store performance, newer numbers', { nudge: 2 });
@@ -350,6 +354,19 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
         return { open: !!card, anchored: !!anchor && anchor.isConnected, on: anchor?.getAttribute('aria-label') ?? '', top: c ? Math.round(c.top) : null, below: !!a && !!c && Math.abs(c.top - (a.bottom + 4)) <= 2 };`);
       const placed = surface !== 'page' || held.below;
       check(held.open && held.anchored && where(held.on) === tracedOn && placed, `${tag}: the open trace stays on its bar through a redraw${surface === 'page' ? ', placed under it' : ''} (${JSON.stringify(held)})`);
+      // ...and its working is loaded again: the new number, never the old working under it (QA round 3 item 1).
+      await checkSoon(async () => (await traceValue()) === valueOf(held.on), `${tag}: the trace shows the new number (${await traceValue()} for ${valueOf(held.on)})`);
+      check((await p.host(`${DATA}.counts()`)).trace === tracesBefore + 1, `${tag}: the trace was asked for once more`);
+      check((await p.guest('return doc.querySelector(".dc-data-view > [role=status]").textContent')) === 'The number changed. The working is updated.', `${tag}: a screen reader hears the working is updated`);
+      check(await p.guest('return !doc.querySelector(".dc-data-trace [aria-busy=true]")'), `${tag}: the card is not left busy`);
+      // A reload that fails closes the card rather than show old working, and says so.
+      await p.host(`${DATA}.failTraces(1); true`);
+      await write('Store performance, numbers unreadable', { nudge: 3 });
+      const failed = await p.guest('return { open: !!doc.querySelector(".dc-data-trace"), said: doc.querySelector(".dc-data-view > [role=status]").textContent, body: doc.activeElement === doc.body || !doc.activeElement }');
+      check(!failed.open && /couldn’t be read again, so its card closed\.$/.test(failed.said) && !failed.body, `${tag}: a reload that fails closes the card, says why and keeps focus in the page (${JSON.stringify(failed)})`);
+      // Open it again for Escape's check below.
+      await enter(p, `${marks}[tabindex="0"]`);
+      await p.waitFor('return !!doc.querySelector(".dc-data-trace .dc-data-trace-value")', 'the trace again');
       await p.shot(`${tag}-01-trace-kept`);
       await p.key('Escape');
       await checkSoon(async () => { const f = await focused(); return f.mark && where(f.label) === tracedOn; }, `${tag}: Escape gives focus back to that bar`);

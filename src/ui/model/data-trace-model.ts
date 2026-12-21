@@ -6,6 +6,7 @@ import type { DataTraceResponse } from '../../shared/api.ts';
 import type { SourceKind } from '../../shared/data/types.ts';
 import { stripDisplayControls, stripInvisible } from '../../shared/display-text.ts';
 import { DATA_LABEL_MAX } from '../../shared/limits.ts';
+import { drawnDataKey } from './data-marks-model.ts';
 
 /** Lines of a query or address shown before Show all. */
 export const TRACE_SOURCE_LINES = 3;
@@ -112,3 +113,15 @@ export const traceDialogName = (what: string | null): string => (what === null ?
 
 /** Said to a screen reader when the number an open trace was about is no longer on the page after it was read again. */
 export const TRACE_GONE = 'The number you were looking at changed, so its card closed.';
+
+/** Said when an open trace was loaded again after the agent rewrote its number, and the working is different. */
+export const TRACE_UPDATED = 'The number changed. The working is updated.';
+
+/** Said when an open trace couldn't be loaded again after its number changed: the card closes rather than show old working. */
+export const TRACE_RELOAD_FAILED = 'The number you were looking at changed, but where it comes from couldn’t be read again, so its card closed.';
+
+/** What a trace says about the number, without the source's age (which changes by itself as time passes). */
+const workingOf = (answer: DataTraceResponse): unknown => ({ ...answer, source: { ...answer.source, age: null } });
+
+/** Whether a trace loaded again tells a different story: a new number, rows, filters, formula, source or group. */
+export const traceWorkingChanged = (before: DataTraceResponse | null, after: DataTraceResponse): boolean => before === null || drawnDataKey(workingOf(before)) !== drawnDataKey(workingOf(after));

@@ -29,7 +29,7 @@ import {
   DELIMITER_OPTIONS,
   ENCODING_OPTIONS,
   HEADER_QUESTION,
-  localeDateOrderOf,
+  previewDateOrder,
   NO_CHOICES,
   previewReader,
   previewHead,
@@ -83,7 +83,7 @@ export const mountImportPreview = (options: ImportPreviewOptions): ImportPreview
   let head: { bytes: Uint8Array; complete: boolean } | null = null;
   let seq = 0;
   let disabled = false;
-  const dateOrderOfLocale = localeDateOrderOf(locale());
+  const dateOrderOfLocale = previewDateOrder(locale());
 
   // ---------------------------------------------------------------- controls
   const delimiterHost = h('div', { class: 'dc-data-import-control' });

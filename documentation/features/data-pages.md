@@ -36,7 +36,9 @@ state by state, is in [pages/data-page.md](../pages/data-page.md).
   page, and sent as it is when the user asks where it comes from.
 - **A re-read keeps the keyboard.** A part whose answer is the same is not drawn again. One drawn again gives the
   focus and the Tab stop back to the same mark, found by its ref; an open trace moves to its mark's new button, or
-  closes and says so when the mark is gone. Nothing is ever placed against a button that is no longer there.
+  closes and says so when the mark is gone. Moved, it reads its working again (an answer to an older request is
+  dropped) and says "The number changed. The working is updated." when it did; one that can't be read again closes.
+  Nothing is ever placed against a button that is no longer there.
 - **Nothing moves on load.** A part's skeleton fills its final box; a part out of view keeps its skeleton until it is
   drawn. The one exception is a table, whose box grows with its rows once they arrive (the plan sizes a table by the
   rows it has).
@@ -181,8 +183,9 @@ The numbers come from Design Chamber's own service (`src/service/data/engine.ts`
 - **Dates that could go either way.** When no slash date in a file has a day over 12 (`01/02/2024` everywhere), the
   order follows the locale the window last reported: day first for en-GB, de-DE or fr-FR, month first for en-US (and
   for ja, zh, ko and sv, which write the year first but the month before the day). One date over 12 decides for the
-  whole file, and a source's own `read.dateOrder` in data.json wins over both. The import preview sends the order it
-  used when the file is added, so a source added from the window keeps it.
+  whole file, and a source's own `read.dateOrder` in data.json wins over both. A locale with no date data (`xx-YY`)
+  keeps month first. The import preview uses the same rule (`localeDateOrderOf`) and sends the order it used when the
+  file is added, so a source added from the window keeps it.
 - **A bare number among percents.** When a column is read as a percent because its values say `%`, a value with no
   `%` (a `5` among `12%`) is a bad value: blank and counted, never 500%. A percent column the agent named, and a
   number in a JSON file, is taken as the fraction (0.05 is 5%).
@@ -221,10 +224,12 @@ preview. The page's Sources panel lists, replaces and removes its sources. The s
 - **Remove is undone, not confirmed.** The file goes to the trash and Undo brings it back for 30 seconds
   (`DATA_UNDO_MS`).
 - **Closing a sheet stops it.** New data page, Add file and the Sources panel check after every step that they are
-  still open. Closed before the page is made (or with Try again showing): nothing is made or added and the staged file
-  is deleted. Closed once the page is made: the file is still added so the page is whole, but the page doesn't open
-  and no chat starts; a quiet line says "Made <title>. Open it from the list to ask the agent." Stop goes once the
-  file is in, as it could stop nothing. A view that goes closes its own sheets.
+  still open. Closed during the upload (or with Try again showing): nothing is made or added and the staged file is
+  deleted. Once the file is in, the page is being made: closed from then on, the page is finished with its file, but
+  it doesn't open and no chat starts; a quiet line says "Made <title>. Open it from the list to ask the agent.", or
+  "Made <title>, but <file> wasn't added. Open it from the list and add the file there." when the add is refused. A
+  make that fails frees the file. Stop goes once the file is in, as it could stop nothing. A view that goes closes
+  its own sheets.
 - **One replace at a time.** The Sources panel has one upload line: while a file goes up for one source, every other
   card's Replace file… and Remove source and Add file… are off and say why.
 - **The preview parses once.** A file is parsed once for each way of reading it (delimiter, header, encoding, decimal
