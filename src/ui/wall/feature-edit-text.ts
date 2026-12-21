@@ -25,6 +25,7 @@ import {
 import { askBarFor } from './feature-ask-bar.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
 import { undoSlotFor } from './feature-undo.ts';
+import { layersFor } from './feature-layers.ts';
 import { propertiesFor } from './feature-properties.ts';
 import { createSelectionToolbar, type SelectionToolbar, type ToolbarAction } from './selection-toolbar.ts';
 import { createTextEditor, type TextEditor } from './text-editor.ts';
@@ -105,6 +106,16 @@ export const mount: FeatureMount = (ctx) => {
       wall.openComment(pick);
       return;
     }
+    if (action === 'code' || action === 'replace' || action === 'crop') {
+      // Layers, Code, Replace and Crop (Phase 4 C-5b): the Layers feature takes the part; the toolbar and an empty comment box step aside.
+      const seam = layersFor(wall);
+      closeToolbar();
+      wall.closeEmptyCard();
+      if (action === 'code') seam?.open('code', pick);
+      else if (action === 'replace') seam?.replace(pick);
+      else seam?.crop(pick);
+      return;
+    }
     if (action === 'properties') {
       // The Properties panel takes the element (Phase 4 C-5a); the toolbar and an empty comment box go out of its way.
       const seam = propertiesFor(wall);
@@ -129,6 +140,12 @@ export const mount: FeatureMount = (ctx) => {
     wall.focus();
   };
 
+  /** Replace and Crop go on the toolbar of a picture or video. */
+  const mediaButton = (pick: WallPick): { replace: string } | null => {
+    const label = propertiesFor(wall) === undefined ? null : (layersFor(wall)?.replaceLabel(pick) ?? null);
+    return label === null ? null : { replace: label };
+  };
+
   const showToolbar = (pick: WallPick): void => {
     if (open.kind === 'toolbar' && open.pick.selection.key === pick.selection.key) {
       // The double-click's pick for the element the first click picked: keep the toolbar, check again.
@@ -142,6 +159,9 @@ export const mount: FeatureMount = (ctx) => {
       name: toolbarName(pick.element.tag, pick.element.text),
       labels: toolbarLabels(wall.size().width),
       properties: propertiesFor(wall) !== undefined,
+      // The Code panel and Replace come with Properties: a phone has none of them (D-C5).
+      code: propertiesFor(wall) !== undefined && layersFor(wall) !== undefined,
+      media: mediaButton(pick),
       onAction,
       onEscape: leave,
     });

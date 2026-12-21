@@ -32,9 +32,9 @@ export type ViewSlots = {
   wallBar: HTMLElement;
 };
 
-export type DrawerKind = 'comments' | 'versions' | 'tweaks' | 'references' | 'properties';
+export type DrawerKind = 'comments' | 'versions' | 'tweaks' | 'references' | 'properties' | 'layers';
 /** The drawers a feature fills (the view builds the sheet). */
-export type FilledDrawerKind = 'tweaks' | 'references' | 'properties';
+export type FilledDrawerKind = 'tweaks' | 'references' | 'properties' | 'layers';
 
 /** What a feature puts in a drawer's sheet: the view opens the sheet, the feature fills it and tears it down. */
 export type DrawerContent = { dispose: () => void };

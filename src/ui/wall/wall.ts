@@ -119,6 +119,14 @@ export type WallHandle = {
   inspectPick: (pick: WallPick) => Promise<InspectAnswer>;
   previewStyle: (pick: WallPick, decls: readonly StyleDecl[] | null) => void;
   onFrameReady: (listener: (board: Board) => void) => () => void;
+  /**
+   * Layers (Phase 4 WP-C5b), read only like `onPick`: the live board that shows this screen (a page's one board is screen null), and
+   * a click at a frame point as if the user had pressed there (the composer and the pick start as they do for a press).
+   */
+  boardOf: (screen: string | null) => Board | null;
+  clickAt: (board: Board, frame: { x: number; y: number }) => void;
+  /** The live board under a client point and that point in its frame px; null when none is there or its frame isn't ready. */
+  frameAt: (client: { clientX: number; clientY: number }) => { board: Board; frame: { x: number; y: number } } | null;
   /** Open the comment composer for a pick, or focus it when it is already open. */
   openComment: (pick: WallPick) => void;
   /** The open comment card, if any (the toolbar sits next to it). */
@@ -456,6 +464,13 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     inspectPick: (pick) => inspect.inspect(pick.board, pick.framePoint),
     previewStyle: (pick, decls) => inspect.preview(pick.board, decls),
     onFrameReady: inspect.onReady,
+    boardOf: (screen) => [...boards.values()].find((board) => board.live && board.main.state() === 'ready' && board.screenId === screen) ?? null,
+    clickAt: (board, frame) => hit.requestHit(board, frame, 'click'),
+    frameAt: (client) => {
+      const at = ctx.local(client);
+      const board = boards.at(at);
+      return board === null || board.main.state() !== 'ready' ? null : { board, frame: screenToFrame(camera.get(), board.art.rect, at) };
+    },
     openComment: (pick) => {
       const open = popovers.current();
       if (open?.commentId === null) open.card.focus();

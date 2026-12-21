@@ -49,6 +49,7 @@ import { createPageData } from './feature-page-state.ts';
 import * as screens from './feature-screens.ts';
 import * as system from './feature-system.ts';
 import * as tweaks from './feature-tweaks.ts';
+import * as layers from './feature-layers.ts';
 import * as properties from './feature-properties.ts';
 import type { DrawerContent, DrawerKind, FeatureMount, FilledDrawerKind, ViewContext } from './view-context.ts';
 import type { DirectionKeepPress } from './wall-types.ts';
@@ -872,16 +873,16 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         closeDrawer();
         return;
       }
-      if ((kind === 'tweaks' || kind === 'references' || kind === 'properties') && !fills[kind]) return;
+      if ((kind === 'tweaks' || kind === 'references' || kind === 'properties' || kind === 'layers') && !fills[kind]) return;
       if (drawer) {
         const previous = drawer;
         drawer = null;
         release(previous);
         previous.sheet.close();
       }
-      const title = kind === 'comments' ? 'Comments' : kind === 'versions' ? 'Versions' : kind === 'references' ? REFS_COPY.title : kind === 'properties' ? 'Properties' : TWEAKS_TITLE;
+      const title = kind === 'comments' ? 'Comments' : kind === 'versions' ? 'Versions' : kind === 'references' ? REFS_COPY.title : kind === 'properties' ? 'Properties' : kind === 'layers' ? 'Layers' : TWEAKS_TITLE;
       // The rail's Tweaks is a bottom sheet with the wall live above it when the rail is tall enough; Comments and Versions stay full height.
-      const variant: SheetVariant = !compact ? 'dock' : kind === 'tweaks' || kind === 'properties' ? tweaksSheetVariant(options.actions.host.clientHeight) : 'full';
+      const variant: SheetVariant = !compact ? 'dock' : kind === 'tweaks' || kind === 'properties' || kind === 'layers' ? tweaksSheetVariant(options.actions.host.clientHeight) : 'full';
       const sheet = openSheet(compact ? options.actions.host : dock, {
         title,
         variant,
@@ -905,6 +906,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         handle = (fills.references ?? ((): DrawerContent => ({ dispose: () => undefined })))(sheet);
       } else if (kind === 'properties') {
         handle = (fills.properties ?? ((): DrawerContent => ({ dispose: () => undefined })))(sheet);
+      } else if (kind === 'layers') {
+        handle = (fills.layers ?? ((): DrawerContent => ({ dispose: () => undefined })))(sheet);
       } else if (kind === 'comments') {
         const comments = mountComments({
           slug,
@@ -1093,6 +1096,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       mountFeature('directions', directions.mount),
       // After the build strip (its phase is the panel's agent-working hint), the ask bar (Send goes quiet while the panel is open) and Edit text (they share one undo slot).
       mountFeature('tweaks', tweaks.mount),
+      // Before references: a file dropped on a picture is taken by Replace first (its capture listener runs before the references layer's); after Edit text (one undo slot).
+      mountFeature('layers', layers.mount),
       mountFeature('references', references.mount),
       // After Edit text (its toolbar opens the panel; one undo slot) and the ask bar (Ask the agent fills it).
       mountFeature('properties', properties.mount),

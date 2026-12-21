@@ -10,7 +10,7 @@ import { h, nextId } from '../components/dom.ts';
 import { btn, type BtnHandle } from '../components/kit.ts';
 import type { IconName } from '../components/icons.ts';
 
-export type ToolbarAction = 'edit' | 'properties' | 'comment' | 'ask';
+export type ToolbarAction = 'edit' | 'properties' | 'code' | 'replace' | 'crop' | 'comment' | 'ask';
 
 /** Edit text while the frame and the file are being read, once it can be used, or why it cannot. */
 export type EditState = { kind: 'checking' } | { kind: 'ready' } | { kind: 'disabled'; reason: string };
@@ -22,6 +22,10 @@ export type SelectionToolbarOptions = {
   labels: boolean;
   /** Show Properties (the hand-styling panel is mounted here: not on a phone). */
   properties?: boolean;
+  /** Show Code (the Code panel: not on a phone, where hand edits are off). */
+  code?: boolean;
+  /** Replace and Crop for a picture or video: the Replace button's label ("Replace picture", "Fill slot hero"); null for any other part. */
+  media?: { replace: string } | null;
   onAction: (action: ToolbarAction) => void;
   /** Escape inside the toolbar: close it and hand the keyboard back to the wall. */
   onEscape: () => void;
@@ -69,7 +73,14 @@ export const createSelectionToolbar = (options: SelectionToolbarOptions): Select
 
   const editItem = make('edit', 'Edit text', 'pencil');
   const commentItem = make('comment', 'Comment', 'comment');
-  const items = [editItem, ...(options.properties ? [make('properties', 'Properties', 'brush')] : []), commentItem, make('ask', 'Ask agent', 'chat')];
+  const items = [
+    editItem,
+    ...(options.properties ? [make('properties', 'Properties', 'brush')] : []),
+    ...(options.code ? [make('code', 'Code', 'document')] : []),
+    ...(options.media ? [make('replace', options.media.replace, 'image'), make('crop', 'Crop', 'fit')] : []),
+    commentItem,
+    make('ask', 'Ask agent', 'chat'),
+  ];
   // The comment box is open beside the toolbar, so Comment is where the user already is.
   commentItem.handle.el.dataset.current = 'true';
   const row = h('div', { class: 'dc-seltoolbar-row', role: 'toolbar', 'aria-label': options.name, 'aria-orientation': 'horizontal' }, ...items.map((item) => item.handle.el));
