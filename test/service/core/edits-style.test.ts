@@ -18,6 +18,7 @@ import { ROLLED_BACK_MESSAGE } from '../../../src/service/edits/execute.ts';
 import type { OpModules, RequestOf } from '../../../src/service/edits/op-module.ts';
 import { ELEMENT_NOT_EXACT_MESSAGE, elementOp, elementTreeOf, NOT_A_GROUP_MESSAGE, CANT_GROUP_HERE_MESSAGE, NOT_SIBLINGS_MESSAGE, sameElementTree } from '../../../src/service/edits/ops-element.ts';
 import { scanHtml } from '../../../src/shared/source-edit.ts';
+import { readArtboardSource } from '../../../src/service/edits/ops-style.ts';
 import { NOT_STYLABLE_MESSAGE, SHARED_RULE_MESSAGE, STYLE_NO_CHANGE_MESSAGE, STYLE_STALE_MESSAGE, STYLE_UNREADABLE_MESSAGE, SYSTEM_FILE_MESSAGE } from '../../../src/service/edits/ops-style.ts';
 import { BAD_EDIT_MESSAGE, createEditService, DEFAULT_OPS, parseEditRequest, STALE_MESSAGES, type EditService } from '../../../src/service/edits/pipeline.ts';
 import { ApiError } from '../../../src/service/http.ts';
@@ -397,6 +398,14 @@ describe('rollback and the writable set', () => {
     const { lead } = dom();
     await assert.rejects(style(rig, targetOf(lead), { set: [{ prop: 'color', value: 'red' }] }), rejectsWith('internal', ROLLED_BACK_MESSAGE));
     await assertNothingWritten(rig, original);
+  });
+
+  test('the op reads the artboard only at the page\'s base: any other hash is stale, whatever the pipeline checks first', async (t) => {
+    const rig = await setup(t);
+    await canvasWith(rig);
+    const base = await baseOf(rig);
+    assert.equal((await readArtboardSource(rig.tmp.at('wall'), 'screens/home.html', base)).text, HOME);
+    await assert.rejects(readArtboardSource(rig.tmp.at('wall'), 'screens/home.html', sha256('an older file')), rejectsWith('stale', STYLE_STALE_MESSAGE));
   });
 
   // T9: each splice is checked by scanning the result again. A `<` left just before the cut joins the

@@ -114,8 +114,12 @@ export const createStylePreview = (): {
   let saved: string | null | undefined;
   const clear = (): void => {
     if (element !== null && saved !== undefined) {
-      if (saved === null) element.removeAttribute('style');
-      else element.setAttribute('style', saved);
+      if (saved === null) {
+        // Chrome writes a changed inline style into the attribute lazily: reading it first makes that
+        // write happen now, so the removal below is the last word and no `style=""` is left behind.
+        element.getAttribute('style');
+        element.removeAttribute('style');
+      } else element.setAttribute('style', saved);
     }
     saved = undefined;
   };

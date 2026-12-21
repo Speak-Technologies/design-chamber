@@ -265,11 +265,34 @@ describe('locateElement: what the browser reads the same way is not refused (QA 
     assert.equal(found(html, targetOf(para)), '<p class="a\r\nb\rc">');
   });
 
+  test('an id with CRLF or CR: the browser reads LF, so it is found the same way', () => {
+    const html = page('<p id="a\r\nb\rc">x</p>');
+    const para = h('p', { id: 'a\nb\nc' }, 'x');
+    fakeDocument(h('body', {}, para));
+    assert.equal(found(html, targetOf(para)), '<p id="a\r\nb\rc">');
+  });
+
   test('raw text inside the element counts as the browser reads it: script and style verbatim, textarea decoded, template not at all', () => {
     const html = page('<div class="w"><script>if (a < b) x = "&amp;";</script><style>p > a { color: red }</style><textarea>1 &lt; 2</textarea><template>hidden</template>Done</div>');
     const div = h('div', { class: 'w' }, h('script', {}, 'if (a < b) x = "&amp;";'), h('style', {}, 'p > a { color: red }'), h('textarea', {}, '1 < 2'), h('template', {}), 'Done');
     fakeDocument(h('body', {}, div));
     assert.equal(found(html, targetOf(div)), '<div class="w">');
+  });
+});
+
+describe('locateElement: a raw-text element selected itself (QA C5a round 2)', () => {
+  test('a textarea, xmp, iframe or noembed whose content holds a raw <tag> reads it as text, as the browser does', () => {
+    const html = page('<textarea class="t">a <b>bold</b> &amp; b</textarea><xmp class="x">x <i>y</i> &amp;</xmp><iframe class="f">see <p>this</p></iframe><noembed class="n">n <em>m</em></noembed>');
+    const textarea = h('textarea', { class: 't' }, 'a <b>bold</b> & b');
+    const xmp = h('xmp', { class: 'x' }, 'x <i>y</i> &amp;');
+    const iframe = h('iframe', { class: 'f' }, 'see <p>this</p>');
+    const noembed = h('noembed', { class: 'n' }, 'n <em>m</em>');
+    fakeDocument(h('body', {}, textarea, xmp, iframe, noembed));
+    assert.equal(found(html, targetOf(textarea)), '<textarea class="t">');
+    assert.equal(found(html, targetOf(xmp)), '<xmp class="x">');
+    assert.equal(found(html, targetOf(iframe)), '<iframe class="f">');
+    assert.equal(found(html, targetOf(noembed)), '<noembed class="n">');
+    assert.equal(found(html, { ...targetOf(textarea), textHead: 'a bold & b' }), null, 'the markup-skipping reading is not the browser\'s');
   });
 });
 

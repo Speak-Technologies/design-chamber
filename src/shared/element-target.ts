@@ -69,10 +69,13 @@ const textIslandsOf = (tree: ScanTree, index: number, out: number[] = []): numbe
  * The element's text as `textContent` reads it (QA C5a #5): markup skipped and references decoded,
  * but a script, style or other raw-text element's content as written, a textarea's or title's with
  * references decoded and `<` kept, and a template's not at all. `cut` when an undecodable reference
- * ended the text early.
+ * ended the text early. A raw-text element picked itself reads its own content the same way.
  */
 const sourceTextOf = (tree: ScanTree, element: ScanElement, index: number): { text: string; cut: boolean } => {
   const raw = tree.text;
+  // The element is raw text itself (a textarea, xmp, iframe or noembed picked on the page): its content is its text.
+  if (VERBATIM_TEXT.has(element.tag)) return { text: raw.slice(element.inner[0], element.inner[1]), cut: false };
+  if (RCDATA_TEXT.has(element.tag)) return decodeTextHead(raw, element.inner[0], element.inner[1], false);
   let text = '';
   let at = element.inner[0];
   for (const island of textIslandsOf(tree, index)) {

@@ -36,8 +36,8 @@ export type FakeStylePlan = { label: string; ledger: Body; files: Record<string,
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const clip = (text: string): string => (text.length > HAND_EDIT_QUOTE_MAX ? `${text.slice(0, HAND_EDIT_QUOTE_MAX - 1)}…` : text);
 
-/** The request's target, loosely checked (the real parser is the service's; a fake only needs the shape). */
-const targetOf = (value: unknown): ElementTarget | null => {
+/** The request's target, loosely checked (the real parser is the service's; a fake only needs the shape). Op `element`'s fake reads its targets with it too. */
+export const fakeTargetOf = (value: unknown): ElementTarget | null => {
   if (!isRecord(value) || !Array.isArray(value.steps)) return null;
   const steps: ElementTarget['steps'] = [];
   for (const step of value.steps) {
@@ -57,7 +57,7 @@ export const planFakeStyle = (entry: FakeDesign, body: Record<string, unknown>, 
   const rel = screen === null ? ENTRY_FILE : screenFileOf(screen);
   const where = listed?.title ?? entry.design.title;
   if (isRecord(body.where)) return fail('invalid', isSystemStylesheet(String(body.where.file ?? '')) ? SYSTEM_FILE_MESSAGE : SHARED_RULE_MESSAGE);
-  const target = targetOf(body.target);
+  const target = fakeTargetOf(body.target);
   const set = Array.isArray(body.set) ? body.set.filter(isRecord).map((decl) => ({ prop: String(decl.prop ?? ''), value: String(decl.value ?? '') })) : null;
   const remove = Array.isArray(body.remove) ? body.remove.map(String) : null;
   if (target === null || set === null || remove === null || set.length + remove.length === 0) return fail('bad-request', BAD_EDIT);
