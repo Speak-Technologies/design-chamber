@@ -496,7 +496,7 @@ export const formatItemText = (item: ItemReadAnswer, typeName: string | null): s
   for (const count of item.facts?.counts ?? []) lines.push(`${count.label}: ${count.n}`);
   for (const warning of item.facts?.warnings ?? []) lines.push(`Warning: ${warning.message}`);
   if (item.board !== undefined) lines.push(...formatBoardSection(item.board, item.slug));
-  if (item.data !== undefined) lines.push(...formatDataSection(item.data, item.slug));
+  if (item.data !== undefined) lines.push(...formatDataSection(item.data, item.slug, { handEdits: true }));
   return `${lines.join('\n')}\n`;
 };
 

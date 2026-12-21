@@ -8,9 +8,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { applySavedOps, checkSavedValue, parseSavedOps, savedFileText, SAVED_SENTENCES } from '../../../src/shared/data/saved-ops.ts';
+import { applySavedOps, checkSavedValue, parseSavedOps, savedFileText, savedMisfits, SAVED_SENTENCES } from '../../../src/shared/data/saved-ops.ts';
 import { parseSaved } from '../../../src/shared/data/rows.ts';
-import type { Dataset } from '../../../src/shared/data/types.ts';
+import type { Dataset, RowValue } from '../../../src/shared/data/types.ts';
 import { DATA_SAVED_BYTES_MAX, DATA_SAVED_OPS_MAX, DATA_SAVED_ROWS_MAX } from '../../../src/shared/limits.ts';
 
 const DATASET: Dataset = {
@@ -142,4 +142,16 @@ test('saved ops: the file text keeps unknown keys, and parses back to the same r
   assert.equal(parsed.file.rows[0]?.values.goal, 1);
   assert.match(text, /"agentNote": "keep"/);
   assert.ok(Buffer.byteLength(text) < DATA_SAVED_BYTES_MAX);
+});
+
+test('saved misfits: values that no longer fit their column after data.json changed are counted, by column', () => {
+  const dataset = { id: 'targets', title: 'Targets', columns: [{ name: 'region', type: 'text', allowed: ['EU', 'US'] }, { name: 'goal', type: 'number' }, { name: 'due', type: 'date' }], source: { kind: 'saved' } } as unknown as Dataset;
+  const row = (id: string, values: Record<string, RowValue>) => ({ id, values, updated: '2026-12-01T00:00:00.000Z' });
+  const file = {
+    schema: 'design-chamber/saved@1' as const,
+    dataset: 'targets',
+    rows: [row('s_aaaaaaaaaa', { region: 'EU', goal: 10, due: '2026-12-31' }), row('s_bbbbbbbbbb', { region: 'Mars', goal: 'lots', due: null }), row('s_cccccccccc', { goal: 'many', gone: 'x' })],
+  };
+  assert.deepEqual(savedMisfits(dataset, file), { count: 3, columns: ['region', 'goal'] });
+  assert.deepEqual(savedMisfits(dataset, { ...file, rows: [file.rows[0] as (typeof file.rows)[number]] }), { count: 0, columns: [] });
 });

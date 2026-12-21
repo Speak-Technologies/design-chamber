@@ -6,6 +6,8 @@
 //   records with no prototype, so a column called `__proto__` is just a key;
 // - `checkSavedValue` holds a value to its column's type (the reader's own `typeCell`, so what is saved reads back
 //   the same) and its `allowed` list; blank is always allowed and kept as null;
+// - `savedMisfits` counts the saved values that no longer fit their column (data.json changed a type or an allowed
+//   list after the user typed them), for `dc read` and the check;
 // - `applySavedOps` applies the ops in order, all or nothing, to the file's own rows list. A row the reader left out
 //   (a bad id, a bad value) stays where it is, untouched: the user's ops can only reach rows the page shows.
 //
@@ -19,7 +21,7 @@ import { groupDigits } from './read/bytes.ts';
 import { typeCell } from './read/table-builder.ts';
 import { DEFAULT_VALUE_CONTEXT } from './read/values.ts';
 import { DATA_SAVED_ROW_ID_PATTERN } from './rows.ts';
-import type { Column, ColumnType, Dataset, RowValue } from './types.ts';
+import type { Column, ColumnType, Dataset, RowValue, SavedRowsFile } from './types.ts';
 
 /** One saved-row op as the routes take it (the shape of `SavedRowOp` in src/shared/api.ts). */
 export type SavedOp =
@@ -230,4 +232,27 @@ export const savedFileText = (root: Rec, rows: readonly unknown[]): string => {
   const out = copyRow(root);
   Object.defineProperty(out, 'rows', { value: rows, enumerable: true, writable: true, configurable: true });
   return `${JSON.stringify(out, null, 2)}\n`;
+};
+
+/** Columns named in a misfit report before the rest are only counted. */
+export const SAVED_MISFIT_COLUMNS_MAX = 5;
+
+/**
+ * The saved values that no longer fit their column as data.json now has it (a type or an allowed list changed after
+ * the user typed them): how many, and the first columns they are in. Values under a column the dataset no longer has
+ * are not counted (the reader doesn't show them). Blank always fits.
+ */
+export const savedMisfits = (dataset: Dataset, file: SavedRowsFile): { count: number; columns: string[] } => {
+  const columns: string[] = [];
+  let count = 0;
+  for (const row of file.rows) {
+    for (const column of dataset.columns) {
+      if (!Object.prototype.hasOwnProperty.call(row.values, column.name)) continue;
+      const value = row.values[column.name];
+      if (value === undefined || checkSavedValue(column, value).ok) continue;
+      count += 1;
+      if (!columns.includes(column.name) && columns.length < SAVED_MISFIT_COLUMNS_MAX) columns.push(column.name);
+    }
+  }
+  return { count, columns };
 };
