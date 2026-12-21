@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto';
 
 import type { DataQueryBody, DataResultsResponse, PartResult } from '../../shared/api.ts';
-import { DATA_COMPUTE_BUDGET_MS, DATA_RESULTS_BYTES_MAX, DATA_SHOW_ROWS_MAX, DATA_TABLE_PAGE_ROWS } from '../../shared/limits.ts';
+import { DATA_COMPUTE_BUDGET_MS, DATA_RESULTS_BYTES_MAX, DATA_TABLE_PAGE_ROWS } from '../../shared/limits.ts';
 import { Budget, BUDGET_SENTENCE, BudgetSpent } from '../../shared/data/query/budget.ts';
 import { gonePart, PageRun, partsToRun, PART_FAILED, type LoadedDataset, type TraceAnswer } from '../../shared/data/query/page.ts';
 import type { DataTable } from '../../shared/data/query/table.ts';
@@ -266,7 +266,7 @@ export const createDataEngine = (options: DataEngineOptions = {}): DataEngine =>
         const answer = await run.trace(which.ref);
         const table = answer === null ? null : run.tableOf(answer.dataset.id);
         if (answer === null || table === null) return { ok: false, message: TRACE_GONE };
-        const page = run.rowsOf(table, answer.rows.slice(0, DATA_SHOW_ROWS_MAX), offset, limit);
+        const page = run.traceRowsOf(table, answer, offset, limit);
         return { ok: true, ...page };
       }
       if (which.dataset === undefined) return { ok: false, message: TRACE_GONE };

@@ -18,6 +18,31 @@ type Row = { k: string | null; x: number | null; y: number | null; f: boolean | 
 
 type RNum = { t: 'col'; c: 'x' | 'y' | 'f' } | { t: 'k'; v: number; text: string } | { t: 'bin'; op: '+' | '-' | '*' | '/'; l: RNum; r: RNum } | { t: 'neg'; e: RNum } | { t: 'abs'; e: RNum } | { t: 'round'; e: RNum; d: number };
 type RCond = { t: 'ncmp'; op: string; l: RNum; r: RNum } | { t: 'tcmp'; op: string; v: string } | { t: 'tin'; set: string[] } | { t: 'blank'; c: 'x' | 'k'; not: boolean } | { t: 'not'; e: RCond } | { t: 'and' | 'or'; l: RCond; r: RCond } | { t: 'yes'; v: boolean };
+/**
+ * The correctly rounded sum of doubles (Shewchuk's msum, as Python's math.fsum): partial sums that never lose a bit,
+ * added at the end. Independent of the engine's compensated sum.
+ */
+const exactSum = (values: readonly number[]): number => {
+  const partials: number[] = [];
+  for (let x of values) {
+    if (!Number.isFinite(x)) return values.reduce((s, v) => s + v, 0);
+    let i = 0;
+    for (let y of partials) {
+      if (Math.abs(x) < Math.abs(y)) [x, y] = [y, x];
+      const hi = x + y;
+      const lo = y - (hi - x);
+      if (lo !== 0) partials[i++] = lo;
+      x = hi;
+    }
+    partials.length = i;
+    partials.push(x);
+  }
+  let total = 0;
+  for (const part of partials) total += part;
+  if (!Number.isFinite(total)) return values.reduce((s, v) => s + v, 0);
+  return total;
+};
+
 type RAgg = { fn: 'sum' | 'avg' | 'median' | 'min' | 'max' | 'count' | 'countDistinct'; arg: RNum | 'k' | 'rows'; where: RCond | null };
 type G = { t: 'agg'; a: RAgg } | { t: 'k'; v: number; text: string } | { t: 'bin'; op: '+' | '-' | '*' | '/'; l: G; r: G } | { t: 'neg' | 'abs'; e: G } | { t: 'round'; e: G; d: number } | { t: 'ratio' | 'pct'; a: G; b: G } | { t: 'win'; fn: 'share' | 'runningTotal' | 'rank'; e: G };
 
@@ -118,8 +143,9 @@ const agg = (a: RAgg, rows: readonly Row[]): V => {
   if (a.fn === 'count') return values.length;
   if (a.fn === 'countDistinct') return distinct.size;
   if (values.length === 0) return NA;
-  if (a.fn === 'sum') return values.reduce((s, v) => s + v, 0);
-  if (a.fn === 'avg') return values.reduce((s, v) => s + v, 0) / values.length;
+  // The engine adds with a compensated sum (the nearest double to the true sum); the reference adds exactly.
+  if (a.fn === 'sum') return exactSum(values);
+  if (a.fn === 'avg') return exactSum(values) / values.length;
   if (a.fn === 'min') return values.reduce((m, v) => (v < m ? v : m), Infinity);
   if (a.fn === 'max') return values.reduce((m, v) => (v > m ? v : m), -Infinity);
   const sorted = [...values].sort((p, q) => p - q);

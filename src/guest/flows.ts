@@ -546,6 +546,21 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
 
   type Delivery = { outcome: AskOutcome; sessionId: string | null };
 
+  /**
+   * An item's chat link and project. A page or canvas answers `GET /designs/:slug`; an item of a newer type (a data
+   * page, a whiteboard) answers 409 there, so its link is read from the library list, where every item carries it.
+   */
+  const linkOf = async (slug: string): Promise<{ sessionId: string | null; projectDirectory: string | null }> => {
+    try {
+      return (await client.call('GET /designs/:slug', { params: { slug } })).design;
+    } catch (error) {
+      if (!isServiceError(error, 'conflict')) throw error;
+      const item = (await client.call('GET /designs')).artifacts?.find((one) => one.slug === slug);
+      if (item === undefined || item.type === 'unknown') throw error;
+      return { sessionId: item.sessionId, projectDirectory: item.projectDirectory };
+    }
+  };
+
   /** The prompt as `deliver` needs it: the message, its chip, and the hand-edit block it carries (Phase 2 §7.3). */
   type DeliverPrompt = Pick<PromptResponse, 'text' | 'chip' | 'commentIds' | 'handEdits' | 'references'>;
 
@@ -728,7 +743,7 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
     },
 
     continueInChat: async (slug, link) => {
-      const design = link ?? (await client.call('GET /designs/:slug', { params: { slug } })).design;
+      const design = link ?? (await linkOf(slug));
       if (design.sessionId) {
         try {
           await api.openSession(design.sessionId);
@@ -768,13 +783,13 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
       if (input.element) body.element = input.element;
       if (input.board) body.board = input.board;
       const prompt = await client.call('POST /designs/:slug/prompt', { params: { slug }, body });
-      const design = input.link ?? (await client.call('GET /designs/:slug', { params: { slug } })).design;
+      const design = input.link ?? (await linkOf(slug));
       return deliver(slug, prompt, design, null, MESSAGES.busyAsk);
     },
 
     askAgent: async (slug, purpose, before) => {
       const prompt = await client.call('POST /designs/:slug/prompt', { params: { slug }, body: before === undefined ? { purpose } : { purpose, before } });
-      const { design } = await client.call('GET /designs/:slug', { params: { slug } });
+      const design = await linkOf(slug);
       return deliver(slug, prompt, design, null, MESSAGES.busyAsk);
     },
 

@@ -75,6 +75,9 @@ export const NO_DATA = 'No data yet.';
 export const TOO_MANY_POINTS = 'This chart has too many points to draw. Ask the agent to group it.';
 export const PART_GONE = "This part isn't on the page any more.";
 export const PART_FAILED = "This part can't be worked out.";
+/** A traced value as "Exactly" shows it: float noise from adding many decimals is gone (15 significant digits at most). */
+export const exactNumber = (value: number): number => (Number.isFinite(value) ? Number(value.toPrecision(15)) : value);
+
 export const couldNotLoad = (title: string, reason: string): string => `Couldn't load ${shownName(title)}: ${reason.endsWith('.') ? reason.slice(0, -1) : reason}.`;
 export const seriesNote = (shown: number, total: number): string => `Showing ${shown} of ${total.toLocaleString('en-US')} series. Ask the agent to group the rest.`;
 export const BLANK_LABEL = 'Blank';
@@ -998,7 +1001,7 @@ export class PageRun {
     const columns = target.columns ?? (target.measured?.bound.columns.filter((column) => column.ds === ds).map((column) => column.name) ?? []);
     const formula = target.measured === null ? null : { text: target.measured.expr, explain: target.measured.formula === null ? '' : cleanText(target.measured.formula.explain, DATA_TEXT_MAX) };
     return {
-      raw: target.raw,
+      raw: typeof target.raw === 'number' ? exactNumber(target.raw) : target.raw,
       reason: target.reason,
       format: target.format,
       dataset: { id: ds, title: cleanText(table?.title ?? this.defs.get(ds)?.title ?? ds, DATA_LABEL_MAX) },
@@ -1028,6 +1031,15 @@ export class PageRun {
       rows: indexes.slice(start, start + count).map((row) => table.store.row(row) as RowValue[]),
       total: indexes.length,
     };
+  }
+
+  /**
+   * One page of the rows behind a traced number (Show rows): only the first `DATA_SHOW_ROWS_MAX` can be paged, and
+   * `total` is every row behind the value, so the sheet says "Showing the first 500 of 857 rows."
+   */
+  traceRowsOf(table: DataTable, trace: Pick<TraceAnswer, 'rows' | 'rowsUsed'>, offset: number, limit: number): { columns: { name: string; type: DataTable['columns'][number]['type'] }[]; rows: RowValue[][]; total: number } {
+    const page = this.rowsOf(table, trace.rows.slice(0, DATA_SHOW_ROWS_MAX), offset, limit);
+    return { ...page, total: Math.max(page.total, trace.rowsUsed) };
   }
 
   /** The loaded table of a dataset (after `prepare`), or null. */

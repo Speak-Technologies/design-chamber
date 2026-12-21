@@ -325,7 +325,8 @@ export const register = (fake: FakeLane): DataFakes => {
       const trace = await run.trace(refOf(body.ref));
       const table = trace === null ? null : run.tableOf(trace.dataset.id);
       if (trace === null || table === null) return fake.fail('invalid', "That number isn't on the page any more.");
-      return run.rowsOf(table, trace.rows.slice(0, DATA_SHOW_ROWS_MAX), offset, limit);
+      if (offset >= DATA_SHOW_ROWS_MAX) return fake.fail('bad-request', `A number shows its first ${DATA_SHOW_ROWS_MAX} rows.`);
+      return run.traceRowsOf(table, trace, offset, limit);
     }
     const dataset = typeof body.dataset === 'string' ? body.dataset : fake.fail('bad-request', 'Ask for the rows of a dataset or of a number.');
     if (!definition.datasets.some((one) => one.id === dataset)) return fake.fail('not-found', "That dataset isn't on this page.");

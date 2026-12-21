@@ -83,7 +83,7 @@ import { ApiError, type Router } from '../http.ts';
 import { foldsCase } from '../paths.ts';
 import { readCopyRecord } from '../store.ts';
 import { ensureVersionsService } from '../versions.ts';
-import { createDataChip } from '../data/data-chat.ts';
+import { createDataChip, dataPageOrNull, dataPrompt } from '../data/data-chat.ts';
 import { boardPrompt, createBoardChip } from '../whiteboard/board-chat.ts';
 import { parseElement } from './comments.ts';
 import { whiteboardOrNull } from './whiteboards.ts';
@@ -674,6 +674,9 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
     // A whiteboard has its own messages (AD-20): the board page, item ids and their text, read from board.json.
     const board = await whiteboardOrNull(ctx, params.slug);
     if (board !== null) return boardPrompt(ctx, board, body);
+    // A data page has its own messages too (data technical §12.5): the `dc read` outline, never a row or a value.
+    const data = await dataPageOrNull(ctx, params.slug);
+    if (data !== null) return dataPrompt(ctx, data, body);
     const input = parsePromptBody(body);
     const record = await ctx.store.get(params.slug);
     const { context, text: rulesText } = await instructions.prepare(record);

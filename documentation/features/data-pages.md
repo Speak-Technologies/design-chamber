@@ -100,7 +100,12 @@ The numbers come from Design Chamber's own service (`src/service/data/engine.ts`
   changes.
 - **Tracing.** Where a number comes from is worked out again with a record of the rows it read: the rows used out of
   the rows after filters, the first 500 of those rows, the columns, the filters and the formula as written. A running
-  total traces every group up to its point, and a share every group.
+  total traces every group up to its point, and a share every group. Show rows on a number counts every row behind it
+  (`total`) and pages through the first 500, so a bar worth 857 rows says "Showing the first 500 of 857 rows."; asking
+  past row 500 is refused with "A number shows its first 500 rows."
+- **Exact sums.** Sums and averages add with a compensated sum, so 100,000 amounts in cents come out at the true total,
+  and the value beside "Exactly" in a trace has at most 15 significant digits: 0.1 + 0.2 reads 0.3, never
+  0.30000000000000004.
 - **Formulas that use each other.** A formula may use another by name, and a formula used many times is worked out
   once. Written out in full, one measure may hold 2,000 parts; past that it says "These formulas use each other too
   many times: written out, this one holds more than 2,000 parts", before anything is worked out.
@@ -195,6 +200,14 @@ Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until
 - **`dc read` and `@` mentions.** Both give each dataset's id, title, kind, columns and file (and whether the file is
   there), the number of parts and the page's problems, in quotes as data, then the last check's counts and its first
   errors and warnings (code, part id and sentence). Never a row or a value.
+- **The chat.** Continue in chat opens the page's linked chat, or starts a new one and links it (also when the linked
+  chat is gone). Its first message names the page by title and folder name, gives the same outline as `dc read` and
+  asks the agent where the page stands without changing anything. Ask the agent (and the first ask after Start) sends
+  the user's words whole with that outline; the Checks badge's ask sends the outline with the last check's findings,
+  or says "There is nothing to fix." The outline is cut at a whole line when it is long ("run dc read for the rest").
+  Titles, names and problems are printed as one line in quotes with no invisible marks; the folder's full path is
+  only on the attached chip. Comments and the page-only asks (offline, restyle, a design system update) answer a plain
+  sentence. In a build that doesn't ship data pages, the chat answers as before.
 - **`dc check` and `dc look` (WP-D1g, PB-4b).** The check pictures the dashboard at 1,400 and 400 px and each story
   step, in the user's theme and the window's locale (the one the window last reported; en-US with a note when there
   is none), with no window open, and lists what is wrong with data.json and the layout; `dc look`

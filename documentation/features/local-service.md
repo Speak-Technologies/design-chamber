@@ -251,6 +251,12 @@ What it keeps to on disk:
   edited, or one from another computer, reads as the defaults.
 - **No network.** Only files, saved rows and sources worked out from them are read in this build; a web or agent source
   says it is read in a later version.
+- **The chat prompt.** `POST /designs/:slug/prompt` answers a data page with its own messages (`continue`, `ask`,
+  `checks`): the page by title and folder name and the `dc read` outline, never a row or a value (see
+  [Data pages](data-pages.md#rules-it-keeps)). The link to its chat is kept in the page's service state, set with
+  `PATCH /designs/:slug`.
+- **Rows behind a number.** `POST /data/:slug/rows` with a `ref` answers `total` as every row behind the number and
+  pages through the first 500.
 
 ## Where it lives
 `src/service/compose.ts` (wiring), `src/service/main.ts` (process entry), `src/service/paths.ts`

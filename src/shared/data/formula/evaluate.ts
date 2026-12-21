@@ -348,6 +348,9 @@ const countDistinctPairs = async (group: Int32Array, value: Float64Array, count:
   return out;
 };
 
+/** A compensated sum's total: the running sum plus what rounding took from it, unless the sum is not finite. */
+const compensated = (sum: number, lost: number): number => (Number.isFinite(sum) ? sum + lost : sum);
+
 const aggregate = async (fn: AggFn, arg: RowArg | null, where: Cond | null, frame: Frame, groups: number, budget: Budget): Promise<Values> => {
   const cols = new Columns(frame.table);
   const sel = frame.sel;
@@ -355,6 +358,9 @@ const aggregate = async (fn: AggFn, arg: RowArg | null, where: Cond | null, fram
   const n = sel.length;
   const count = new Float64Array(groups);
   const acc = new Float64Array(groups);
+  // Neumaier's compensated sum: what each addition loses to rounding is kept here and added back at the end, so a
+  // sum of many decimals (100,000 amounts in cents) comes out at the nearest double to the true sum, not 1e-7 off.
+  const lost: Float64Array | null = fn === 'sum' || fn === 'avg' ? new Float64Array(groups) : null;
   if (fn === 'min') acc.fill(Infinity);
   if (fn === 'max') acc.fill(-Infinity);
   // countDistinct keeps (group, value) pairs and counts them sorted, so a large distinct count never grows one big Set
@@ -394,9 +400,14 @@ const aggregate = async (fn: AggFn, arg: RowArg | null, where: Cond | null, fram
       count[g] = (count[g] as number) + 1;
       switch (fn) {
         case 'sum':
-        case 'avg':
-          acc[g] = (acc[g] as number) + x;
+        case 'avg': {
+          const before = acc[g] as number;
+          const after = before + x;
+          // Infinite sums have nothing to compensate (and the difference would be NaN).
+          if (lost !== null && Number.isFinite(after)) lost[g] = (lost[g] as number) + (Math.abs(before) >= Math.abs(x) ? before - after + x : x - after + before);
+          acc[g] = after;
           break;
+        }
         case 'min':
           if (x < (acc[g] as number)) acc[g] = x;
           break;
@@ -443,11 +454,11 @@ const aggregate = async (fn: AggFn, arg: RowArg | null, where: Cond | null, fram
         break;
       case 'sum':
         if (c === 0) setNa(out, g, NA_EMPTY);
-        else out.v[g] = acc[g] as number;
+        else out.v[g] = compensated(acc[g] as number, lost?.[g] ?? 0);
         break;
       case 'avg':
         if (c === 0) setNa(out, g, NA_EMPTY);
-        else out.v[g] = (acc[g] as number) / c;
+        else out.v[g] = compensated(acc[g] as number, lost?.[g] ?? 0) / c;
         break;
       case 'min':
       case 'max':
