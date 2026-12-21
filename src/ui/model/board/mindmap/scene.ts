@@ -41,7 +41,7 @@ export const topicPaint = (topic: TopicGeo, look: SceneLook): TopicPaint => {
     // sticky is drawn. The ink fill would take the text colour and so would its words.
     if (look.edge !== undefined) return { fill: look.background, stroke: { paint: look.edge, width: 2 }, ink: look.paint(undefined, 'text'), line, underline: false, radius };
     const fill = look.paint(undefined, 'text');
-    return { fill, stroke: null, ink: look.inkOn(fill), line, underline: false, radius: topic.shape === 'pill' ? box.h / 2 : 10 };
+    return { fill, stroke: null, ink: look.inkOn(fill), line, underline: false, radius };
   }
   if (topic.shape === 'none' || topic.shape === 'underline') {
     return { fill: null, stroke: null, ink: look.paint(undefined, 'text'), line, underline: topic.shape === 'underline', radius: 0 };
