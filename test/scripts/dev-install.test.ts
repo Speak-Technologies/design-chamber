@@ -52,6 +52,7 @@ const commitFile = (repo: string, file: string, content: string, message: string
 const newRepo = (): string => {
   const repo = tmp();
   git(repo, ['init', '-q', '-b', 'main']);
+  git(repo, ['config', 'core.autocrlf', 'false']); // a Windows runner would write CRLF into the files below
   commitFile(repo, 'a.txt', 'one\n', 'first');
   return repo;
 };
@@ -142,7 +143,7 @@ test('mergeRefs merges clean refs and reports their commits', () => {
   git(repo, ['checkout', '-q', 'main']);
   const merged = mergeRefs(repo, ['extra']);
   assert.deepEqual(merged, [{ ref: 'extra', sha: extra }]);
-  assert.equal(readFileSync(path.join(repo, 'b.txt'), 'utf8'), 'b\n');
+  assert.equal(readFileSync(path.join(repo, 'b.txt'), 'utf8').replace(/\r\n/g, '\n'), 'b\n');
 });
 
 test('mergeRefs stops on a conflict with a plain message naming the ref and the file, and leaves the checkout clean', () => {
@@ -162,7 +163,7 @@ test('mergeRefs stops on a conflict with a plain message naming the ref and the 
     },
   );
   assert.equal(git(repo, ['status', '--porcelain']).stdout, '', 'the merge was aborted');
-  assert.equal(readFileSync(path.join(repo, 'a.txt'), 'utf8'), 'from main\n');
+  assert.equal(readFileSync(path.join(repo, 'a.txt'), 'utf8').replace(/\r\n/g, '\n'), 'from main\n');
 });
 
 test('mergeRefs answers a ref that does not exist with a plain message', () => {
