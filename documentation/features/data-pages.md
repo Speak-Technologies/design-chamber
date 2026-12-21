@@ -3,7 +3,8 @@
 Data pages ship from Phase 4 PR 4 (`documentation/specs/phase-4-build-plan.md`): the library lists and makes them
 (New data page from a file, or `/data <brief>` in a chat, one step), and `dc check`, `dc look` and `dc read` cover them.
 Sources are files the user adds, rows the agent saves, and calculated tables; web addresses and queries run through
-the agent (live data) are Phase 5, so their routes answer "Not built yet." and nothing in the UI calls them. Exports
+the agent (live data) are Phase 5, so their routes answer "Not built yet." and nothing in the UI calls them. Filters,
+saved-row editing and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21). Exports
 (PNG, PDF, a single file, CSV, ZIP), Present, comments sent to the chat, hand edits, saved-row editing and Duplicate
 are not built yet either. A build from before that release shows a data folder as a card from a newer Design Chamber,
 and every route there refuses it without reading or writing anything. This page covers the window, described first (what it does with the page's numbers and the rules it keeps), then adding data,
@@ -209,7 +210,7 @@ preview. The page's Sources panel lists, replaces and removes its sources. The s
 ### Rules it keeps
 
 - **One file at a time.** A drop or pick of several asks for one. CSV, TSV and JSON (`.txt` reads as CSV); XLSX is
-  refused with "XLSX files can't be added yet. Save it as CSV first, then add it." until it is read (PR 6); anything
+  refused with "XLSX files can't be added yet. Save it as CSV first, then add it." until it is read (PR 6c, Phase 5); anything
   else with "Design Chamber reads CSV, TSV and JSON files. Save it as CSV first, then add it." Files over 50 MB (JSON
   over 20 MB) and empty files are refused before anything is sent.
 - **The preview is a guide; the service decides.** The panel runs the shared readers on the file's head (header plus
@@ -262,7 +263,7 @@ its parts (`query`), say where a number comes from (`trace`), page through rows 
 A dataset's rows from a CSV, TSV or text file also carry `text`: each cell as the file wrote it ("10.00", "20/12/2026"),
 cut at 200 characters, for the file's first 20 rows, so the page's first rows show the file as written. A JSON file's
 rows and the rows behind a traced number don't carry it.
-Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until their packages. Approvals and refresh runs (web and agent sources) are Phase 5, not Phase 4 (owner, 2026-12-21).
+Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until their packages. Approvals and refresh runs (web and agent sources) are Phase 5, not Phase 4 (owner, 2026-12-21). Hand edits, saved-row editing, filters and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21).
 
 ### Rules it keeps
 

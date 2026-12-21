@@ -1,9 +1,10 @@
 # Feature Specification: Phase 4, Data (dashboards with live sources)
 
-> **Scope change, 2026-12-21 (owner: "Move the live data to phase 5 please.").** Live data (web and agent sources, the
-> `sessionControl` permission, certified queries, the approval sheet, Refresh and held rows) is no longer Phase 4: it
-> moves to Phase 5. Phase 4 ships Data with files, saved rows and calculated columns only, with no new outbound network
-> and no extension re-approval. The live-source design below is unchanged and is Phase 5's input.
+> **Scope change, 2026-12-21.** Live data (web and agent sources, the `sessionControl` permission, certified queries,
+> the approval sheet, Refresh and held rows) and data depth (D2, D3 and D10: filters, formulas, saved rows, hand edits
+> and XLSX import) are no longer Phase 4: they move to Phase 5. Phase 4 ships Data with file sources (D1) and ways out
+> (D6 to D8), with no new outbound network and no extension re-approval. The live-source and data-depth designs below
+> are unchanged and are Phase 5's input.
 
 Status: requirement spec (product-specialist, 2026-12-19), on branch `feat/phase-3`, written while Phase 3 is being
 built. Roadmap item **V4 Data** (review page `/home/sam/Documents/Designs/design-chamber-review/index.html`, Phase 4
@@ -261,6 +262,8 @@ formula. `design_check` reports a number written into text as a finding ("The su
 gives it").
 
 ### Calculated values with visible formulas
+> Moved to Phase 5 by the owner (D2, with filters).
+
 - Supported: sum, count, count distinct, average, median, min, max, difference, ratio, share of total, percent
   change, running total, rank, group by, filter conditions, date buckets (day, week, month, quarter, year).
 - Each calculated value has a plain-words line ("Share of paid signups = paid signups ÷ all signups") and the
@@ -298,6 +301,8 @@ For each dataset:
 Order: failed and held-back first, then stale, then the rest by name.
 
 ### Filters and their rules
+> Moved to Phase 5 by the owner (D2).
+
 - Kinds: dropdown and multi-select (values from a column), date range (with presets: last 7, 30, 90 days, this
   month, this quarter, this year, custom), search box, and click-to-filter (click a bar, a donut slice or a table
   row to filter the page by that value; click again or **Clear** to undo).
@@ -315,6 +320,8 @@ Order: failed and held-back first, then stale, then the rest by name.
 - The active filters show as chips under the header ("Region: EU ×"), so a screenshot or export says what it shows.
 
 ### Saved rows
+> Moved to Phase 5 by the owner (D3).
+
 - A table part can be an **editable table** backed by a saved rows dataset: the user adds a row, edits a cell, ticks
   a box, deletes a row (Undo). Column types and allowed values come from the agent's definition (a target must be a
   number, a status one of a list).
@@ -339,7 +346,8 @@ Order: failed and held-back first, then stale, then the rest by name.
 - **Story**: the agent's story steps, one per screen height: a short text and one or two parts, filters fixed to that
   step's values. Scroll, arrow keys or Page Down move step by step; a step counter ("3 of 6"). Respects reduced
   motion (steps simply stack, no animation). If the agent wrote no story, the Story switch is off with "No story yet.
-  Ask the agent to write one." and **Ask the agent**.
+  Ask the agent to write one." and **Ask the agent**. Note: fixed step filters depend on 6c (filters, Phase 5),
+  decision needed.
 - A header switch **Dashboard | Story** on every surface (1 click).
 - Present mode (Phase 3) on a data page presents the story steps, with the same keys; with no story it presents the
   dashboard by rows. (Depends on Phase 3 P3-3.)
@@ -388,6 +396,8 @@ Order: failed and held-back first, then stale, then the rest by name.
 - **Download data (CSV)** per dataset (Sources panel) and per part (the rows behind it after filters). Cells starting
   with `=`, `+`, `-` or `@` are written so that a spreadsheet does not run them as formulas.
 - Every export that contains rows says so in its notice: "This file contains your data."
+- Note: filter chips in PNG and PDF, the snapshot's working filters and Download data after filters depend on 6c
+  (filters, Phase 5), decision needed.
 - All computer only; hidden on a phone (existing rule).
 
 ---
@@ -416,6 +426,8 @@ Order: failed and held-back first, then stale, then the rest by name.
   sales.csv. Ask the agent to use it" with **Ask the agent**.
 
 ### Importing files
+> XLSX import (D10) moved to Phase 5 by the owner.
+
 - **Accepted**: `.csv`, `.tsv`, `.json` (an array of objects, an array of arrays with a header row, or an object
   holding one such array, the agent or the import preview picks which), `.txt` when it is delimited. `.xlsx`
   pending owner answer (question 5). Anything else is refused by name: `.xls`, `.numbers`, `.ods` get "Save it as
@@ -798,7 +810,7 @@ Each slice is releasable on its own. Data waits for Phase 3 to ship.
 | D9 | Certified in <project> | D5; Open Question answer | S |
 | D10 | XLSX import | D1; owner answer 5 | S |
 
-(D4, D5 and D9 moved to Phase 5 on 2026-12-21; Phase 4 builds D1 to D3, D6 to D8 and D10.)
+(D4, D5, D9 and data depth 6c (D2, D3 and D10) moved to Phase 5 on 2026-12-21; Phase 4 builds D1 and D6 to D8.)
 
 Order: D1, then D2 and D3 and D6 and D8 in parallel, then D4, then D5 and D7, then D9 and D10. D4 and D5 are the
 risk-surface slices: they get the strongest-model review (protocol §3) and a threat model in the technical design.
@@ -835,7 +847,7 @@ Live-source questions first: these decide what touches your real systems.
    change asks again; rows the agent returns from a query you did not approve are held back (old rows stay) until
    you review them; the approval sheet warns that Design Chamber can't check a query only reads and flags write
    words like DELETE.
-5. **XLSX files: import them?** Recommendation: yes, values only (no formulas run, no macros, no external links),
+5. **XLSX files: import them?** Moved to Phase 5 by the owner (D10). Recommendation: yes, values only (no formulas run, no macros, no external links),
    one sheet per dataset with a sheet picker, same 50 MB cap; if the architect finds no safe MIT-licensed reader, the
    fallback is the sentence "Save it as CSV first, then add it."
 
