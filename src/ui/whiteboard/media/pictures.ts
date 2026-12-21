@@ -55,6 +55,8 @@ export type PictureStore = {
   forget: (rel: string) => void;
   /** The files a picture or poster is kept for now (a restore with no file list reads them all again). */
   rels: () => string[];
+  /** Whether a picture read here has more than one frame (an animated GIF, APNG or WebP), as its bytes say. */
+  animated: (rel: string) => boolean;
   /** Decoded bytes kept now (tests, the harness). */
   bytes: () => number;
   dispose: () => void;
@@ -410,6 +412,7 @@ export const createPictureStore = (deps: PictureStoreDeps): PictureStore => {
       changedSoon(rel);
     },
     rels: () => [...pics.keys()],
+    animated: (rel) => pics.get(rel)?.handle?.facts.animated === true,
     bytes: () => total,
     dispose: () => {
       if (disposed) return;

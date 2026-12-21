@@ -11,6 +11,10 @@
 //   item from the camera and clipped to the board, muted first, with play and pause, sound, loop and a position slider
 //   (44 px targets on touch). It pauses when it leaves the view or the frame is
 //   hidden, never starts by itself, and says why when this device can’t play it.
+// - Animated pictures (GIF, APNG, animated WebP): the canvas draws the still first frame; up to 4 in view get a moving
+//   copy (an <img> of the held blob URL) between the board's canvas and its selection layer, so handles stay on top.
+//   The copies go while the board pans or zooms or a pointer is down, come back once it rests, and never show under
+//   reduced motion. Only the playing ones hold an image, so a board of many GIFs costs no more than four.
 //
 // Agent data reaches the DOM as text only (`h` children); a picture or video gets its bytes from the media cache as a
 // typed blob URL, never a URL from the board file.
@@ -21,6 +25,7 @@ import { createMediaCache, createUploadQueue, type MediaHandle, type UploadFile,
 import type { ServiceClient } from '../../guest/service-client.ts';
 import { BOARD_GUEST_MEDIA_BYTES_MAX, BOARD_GUEST_MEDIA_PHONE_BYTES_MAX, BOARD_VIDEOS_PLAYING_MAX, BOARD_VIDEOS_PLAYING_PHONE_MAX } from '../../shared/limits.ts';
 import { mediaDisplayName } from '../../shared/board/media-sniff.ts';
+import { pickAnimated, type AnimatedCandidate } from '../model/board/media/animated-plan.ts';
 import { h } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import type { Box, Point } from '../model/board/geometry.ts';
@@ -95,7 +100,7 @@ export type MediaLayer = {
   /** Upload tiles on the board now (any state). */
   tileCount: () => number;
   /** For the harness and tests: the queue, the pictures and the player. */
-  parts: { queue: UploadQueue; store: PictureStore; playing: () => string | null; playingAll: () => string[] };
+  parts: { queue: UploadQueue; store: PictureStore; playing: () => string | null; playingAll: () => string[]; animating: () => string[] };
   /** Leaving the board: stops uploads and the player; answers how many uploads were stopped. */
   dispose: () => number;
 };
@@ -158,6 +163,7 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
   const tileLayer = h('div', { class: 'dc-wb-media-tiles', role: 'list', 'aria-label': 'Uploads' });
   const playLayer = h('div', { class: 'dc-wb-media-plays' });
   layer.append(playLayer, tileLayer);
+  const animLayer = h('div', { class: 'dc-wb-anim-layer', 'aria-hidden': 'true' });
 
   const screenBox = (box: Box): Box | null => {
     if (bound === null) return null;
@@ -673,6 +679,115 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     }
   };
 
+  // ---------------------------------------------------------------- animated pictures
+  type Anim = { id: string; rel: string; el: HTMLElement; img: HTMLImageElement; handle: MediaHandle | null };
+  const anims = new Map<string, Anim>();
+  const reduced = win.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
+  let animRest: ReturnType<typeof setTimeout> | null = null;
+  let pressing = false;
+  const ANIM_REST_MS = 200;
+
+  const dropAnim = (anim: Anim): void => {
+    anims.delete(anim.id);
+    anim.img.removeAttribute('src');
+    anim.handle?.release();
+    anim.el.remove();
+  };
+
+  /** Places one moving copy over its item: the same crop, flip and corners the canvas draws. */
+  const placeAnim = (anim: Anim, item: BoardItem, box: Box): void => {
+    const crop = typeof item.crop === 'object' && item.crop !== null ? (item.crop as { x?: unknown; y?: unknown; w?: unknown; h?: unknown }) : null;
+    const num = (value: unknown, fallback: number): number => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
+    const c = { x: num(crop?.x, 0), y: num(crop?.y, 0), w: num(crop?.w, 1), h: num(crop?.h, 1) };
+    const fullW = c.w > 0 ? box.w / c.w : box.w;
+    const fullH = c.h > 0 ? box.h / c.h : box.h;
+    const scale = bound?.view.camera().scale ?? 1;
+    anim.el.style.left = `${box.x}px`;
+    anim.el.style.top = `${box.y}px`;
+    anim.el.style.width = `${box.w}px`;
+    anim.el.style.height = `${box.h}px`;
+    anim.el.style.borderRadius = `${Math.max(0, num(item.radius, 6)) * scale}px`;
+    anim.img.style.left = `${-c.x * fullW}px`;
+    anim.img.style.top = `${-c.y * fullH}px`;
+    anim.img.style.width = `${fullW}px`;
+    anim.img.style.height = `${fullH}px`;
+    anim.img.style.transform = item.flipX === true || item.flipY === true ? `scale(${item.flipX === true ? -1 : 1}, ${item.flipY === true ? -1 : 1})` : '';
+  };
+
+  /** The moving copies for the animated pictures to play now (none while moving, pressed or under reduced motion). */
+  const paintAnims = (): void => {
+    const view = bound?.view;
+    const page = view?.page();
+    if (view === undefined || page === null || page === undefined || disposed || reduced?.matches === true || pressing || doc.hidden) {
+      for (const anim of [...anims.values()]) dropAnim(anim);
+      return;
+    }
+    const candidates: AnimatedCandidate[] = [];
+    for (const item of page.items) {
+      const frame = view.itemFrame(item.id);
+      const box = frame === undefined ? null : screenBox(frame);
+      if (box === null) continue;
+      const picture = item.type === 'image' && isMediaRel(item.src);
+      candidates.push({ id: item.id, box, rotation: frame?.rotation ?? 0, animated: picture && store.animated(item.src as string) });
+    }
+    const keep = new Set(pickAnimated(candidates, viewSize(), BOARD_VIDEOS_PLAYING_MAX));
+    for (const anim of [...anims.values()]) {
+      const item = view.item(anim.id);
+      if (!keep.has(anim.id) || item === undefined || item.type !== 'image' || item.src !== anim.rel) dropAnim(anim);
+    }
+    for (const id of keep) {
+      const item = view.item(id);
+      const frame = view.itemFrame(id);
+      const box = frame === undefined ? null : screenBox(frame);
+      if (item === undefined || item.type !== 'image' || !isMediaRel(item.src) || box === null) continue;
+      let anim = anims.get(id);
+      if (anim === undefined) {
+        const img = h('img', { class: 'dc-wb-anim-img', alt: '', decoding: 'async', draggable: 'false' }) as HTMLImageElement;
+        const made: Anim = { id, rel: item.src, el: h('div', { class: 'dc-wb-anim', 'data-item': id }, img), img, handle: null };
+        anims.set(id, made);
+        animLayer.append(made.el);
+        // Its own hold on the bytes, so the copy plays even when the canvas lets the picture's levels go.
+        void cache.load(slug, item.src).then(
+          (handle) => {
+            if (anims.get(id) !== made) {
+              handle.release();
+              return;
+            }
+            made.handle = handle;
+            made.img.src = handle.url;
+          },
+          () => {
+            if (anims.get(id) === made) dropAnim(made);
+          },
+        );
+        anim = made;
+      }
+      placeAnim(anim, item, box);
+    }
+  };
+
+  /** The board moved or was pressed: the copies go now and come back once it rests. */
+  const restAnims = (): void => {
+    if (animRest !== null) clearTimeout(animRest);
+    if (anims.size > 0) animLayer.hidden = true;
+    animRest = setTimeout(() => {
+      animRest = null;
+      paintAnims();
+      animLayer.hidden = false;
+    }, ANIM_REST_MS);
+  };
+  const onPress = (): void => {
+    pressing = true;
+    for (const anim of [...anims.values()]) dropAnim(anim);
+  };
+  const onRelease = (): void => {
+    if (!pressing) return;
+    pressing = false;
+    restAnims();
+  };
+  const onMotionPref = (): void => paintAnims();
+  reduced?.addEventListener?.('change', onMotionPref);
+
   // Enter or Space on one selected video plays it (Space is the board’s pan key otherwise).
   const onKey = (event: KeyboardEvent): void => {
     if (bound === null || event.defaultPrevented || event.target !== bound.view.element || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
@@ -687,6 +802,7 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
 
   const onVisibility = (): void => {
     if (doc.hidden) for (const open of players.values()) open.video.pause();
+    paintAnims();
   };
   doc.addEventListener('visibilitychange', onVisibility);
 
@@ -695,10 +811,18 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     bind: (next) => {
       bound = next;
       next.view.domLayer.append(layer);
+      // Between the board's canvas and its selection layer (handles and outlines stay over a moving picture).
+      const base = next.view.element.querySelector('.dc-wb-canvas-base');
+      if (base !== null) base.after(animLayer);
+      else next.view.domLayer.prepend(animLayer);
+      next.view.element.addEventListener('pointerdown', onPress, true);
+      win.addEventListener('pointerup', onRelease, true);
+      win.addEventListener('pointercancel', onRelease, true);
       store.onChange((rels) => {
         next.view.mediaChanged?.(rels);
-        // A video found missing loses its play button.
+        // A video found missing loses its play button; a picture read now may turn out to be animated.
         paintPlays();
+        restAnims();
       });
       next.view.element.addEventListener('keydown', onKey, true);
       readList();
@@ -709,6 +833,7 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
       for (const tile of tiles.values()) placeTile(tile);
       placePlayers();
       paintPlays();
+      restAnims();
     },
     sync: () => {
       for (const tile of tiles.values()) placeTile(tile);
@@ -723,6 +848,7 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
       }
       placePlayers();
       paintPlays();
+      paintAnims();
     },
     filesChanged: (rels) => {
       // No list (a restore): any picture may have changed, so each is read again when it is next drawn.
@@ -760,6 +886,7 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
       // The video started last that is playing now, and every one playing (oldest first).
       playing: () => [...players.values()].filter((open) => !open.video.paused).map((open) => open.id).pop() ?? null,
       playingAll: () => [...players.values()].filter((open) => !open.video.paused).map((open) => open.id),
+      animating: () => (animLayer.hidden ? [] : [...anims.keys()]),
     },
     dispose: () => {
       if (disposed) return 0;
@@ -767,6 +894,13 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
       for (const task of stopped) queue.cancel(task.id);
       disposed = true;
       stop(null, false);
+      if (animRest !== null) clearTimeout(animRest);
+      for (const anim of [...anims.values()]) dropAnim(anim);
+      animLayer.remove();
+      reduced?.removeEventListener?.('change', onMotionPref);
+      bound?.view.element.removeEventListener('pointerdown', onPress, true);
+      win.removeEventListener('pointerup', onRelease, true);
+      win.removeEventListener('pointercancel', onRelease, true);
       unsubscribe();
       doc.removeEventListener('visibilitychange', onVisibility);
       bound?.view.element.removeEventListener('keydown', onKey, true);

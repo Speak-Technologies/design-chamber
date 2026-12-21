@@ -356,6 +356,11 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
 - **Uploads added together are one undo step (W2),** written once none of the batch is still going; a cancelled or
   refused file is left out. A file refused before any upload (empty, over its size cap) keeps a tile with its sentence
   and Remove: the queue forgets finished uploads only once no tile needs them and no batch is being handed to it.
+- **Animated pictures play only where they are seen (W2).** The canvas draws the still first frame of every picture;
+  up to 4 animated ones in view, not turned and with nothing drawn over them, get an `<img>` of their held blob URL
+  between the board's canvas and its selection layer (`src/ui/model/board/media/animated-plan.ts` picks them). The
+  copies go while the board moves or a pointer is down and come back 200 ms after it rests; under reduced motion none
+  shows. Only the playing ones hold an image, so many GIFs cost no more than four.
 - **A forgotten picture's pixels are never counted (W2).** A picture replaced or removed while it decodes closes the
   decoded level at once, so the 384 MB budget can't shrink for good. Leaving the board cancels uploads still going and says how many.
 - **Up to 4 videos play at once (W2),** 2 on a phone, the oldest stopped for a new one; each muted until the user

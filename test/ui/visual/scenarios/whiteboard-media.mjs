@@ -11,6 +11,8 @@
 //   leave     leaving with an upload going stops it and says so
 //   phone     390 px, coarse pointer: Insert, a tile's buttons and the player's controls are 44 px
 //   forced    forced colours: a failed tile keeps its border, a table's cells show
+//   animated  an animated GIF plays in place, not under a sticky, paused while the board moves, off screen, and under
+//             reduced motion
 //   copy      pictures copied from one board to another: files brought, renamed, missing, forty at once
 //   perf      200 pictures at CPU x4: p95 frame time while panning and zooming
 // Light and dark. WB_MEDIA=<part> runs one part (development only).
@@ -356,6 +358,43 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.shot(`${tag}-04-loop`);
       await undo(p);
       await checkSoon(async () => (await p.guest(`return doc.querySelector('${loop}')?.getAttribute('aria-pressed')`)) === 'false', `${tag}: one Undo turns Loop off again, in the player too`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ animated pictures
+    if (part('animated')) {
+      const tag = `page-1400-${theme}-wb-media-animated`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      // A 1 by 1 GIF of two frames (red, then blue), looping: drawn big so the frames are easy to see.
+      const gif = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0x80, 0, 0, 0xff, 0, 0, 0, 0, 0xff, 0x21, 0xff, 0x0b, ...[...'NETSCAPE2.0'].map((c) => c.charCodeAt(0)), 3, 1, 0, 0, 0,
+        0x21, 0xf9, 4, 0, 10, 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0,
+        0x21, 0xf9, 4, 0, 10, 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x4c, 1, 0, 0x3b];
+      await p.host(`${ITEM}.media.agentAdd('media-board', 'assets/blink.gif', new Uint8Array(${JSON.stringify(gif)})); true`);
+      const board = await fileBoard(p, 'media-board');
+      board.pages[0].items.push({ id: 'gif_1', type: 'image', x: 40, y: 700, w: 200, h: 200, src: 'assets/blink.gif', alt: 'Blinking light' }, { id: 'gif_2', type: 'image', x: 300, y: 700, w: 200, h: 200, src: 'assets/blink.gif' }, { id: 'st_over', type: 'sticky', x: 420, y: 760, w: 120, h: 120, text: 'Over it' });
+      await p.host(`${ITEM}.agentWrite('media-board', ${JSON.stringify(JSON.stringify(board))}); true`);
+      await openBoard(p, 'media-board');
+      await center(p, 300, 800, 1);
+      await checkSoon(async () => JSON.stringify(await p.guest(`return ${ED}.media.parts.animating()`)) === '["gif_1"]', `${tag}: the animated picture in view plays in place`, 12000);
+      check(!(await p.guest(`return ${ED}.media.parts.animating()`)).includes('gif_2'), `${tag}: one with a sticky drawn over it keeps its still frame`);
+      check(await p.guest('const a = doc.querySelector(".dc-wb-anim-layer"); const c = doc.querySelector(".dc-wb-canvas:not(.dc-wb-canvas-base)"); return !!a && !!c && !!(a.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)'), `${tag}: the moving copy sits under the selection layer`);
+      await sleep(300);
+      await p.shot(`${tag}-01-playing`);
+      // Panning: the copies go, and come back once the board rests.
+      await p.guest(`const v = ${ED}.view; const c = v.camera(); v.setCamera({ ...c, x: c.x - 30 }); return true`);
+      check((await p.guest(`return ${ED}.media.parts.animating()`)).length === 0, `${tag}: it pauses while the board moves`);
+      await checkSoon(async () => (await p.guest(`return ${ED}.media.parts.animating()`)).length === 1, `${tag}: and plays again once it rests`);
+      // Off screen: none plays.
+      await center(p, 5000, 5000, 1);
+      await sleep(400);
+      check((await p.guest(`return ${ED}.media.parts.animating()`)).length === 0 && (await p.guest('return doc.querySelectorAll(".dc-wb-anim").length')) === 0, `${tag}: off screen nothing plays or is kept`);
+      // Reduced motion: the still frame only.
+      await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      await center(p, 300, 800, 1);
+      await sleep(500);
+      check((await p.guest(`return ${ED}.media.parts.animating()`)).length === 0, `${tag}: under reduced motion the still frame stays`);
+      await p.send('Emulation.setEmulatedMedia', { features: [] });
       await p.close();
     }
 

@@ -376,6 +376,12 @@ file name is shown without hidden direction marks, so it can't appear spelled ba
 - A 200-picture board pans and zooms smoothly on a slow machine: the `whiteboard-media` scenario holds the frame
   interval p95 at or under 20 ms at CPU x4 (about 17 ms when last measured).
 
+### Animated pictures
+
+- An animated GIF, APNG or WebP plays in place when it is in view: up to 4 at once, nearest the middle first. It
+  holds still on its first frame while the board pans or zooms or you press on it, off screen, when something on the
+  board is drawn over it, when it is turned, and always when the system asks for reduced motion.
+
 ### Video
 
 - A video shows its poster (the first frame) with a play button. Nothing plays by itself.
