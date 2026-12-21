@@ -73,6 +73,31 @@ test('/board asks POST /chip for a whiteboard with the brief, the frame director
   await assert.rejects(refusing.resolveSlashCommand({ command: 'board', args: '' }), (error: unknown) => error instanceof Error && !(error instanceof FlowError) && error.message === 'The designs folder is missing.');
 });
 
+test('/data asks POST /chip for a data page with the brief, the frame directory and the session, and attaches its chip', async () => {
+  const fakes = createFakeServices({ surface: 'background', directory: '/home/you/shop', session: { id: 'ses_here', title: 'Here', busy: false } });
+  fakes.host.emitReady();
+  const sent: Array<{ path: string; body: unknown }> = [];
+  const chip = { providerId: 'design-chamber', id: 'design:q4-sales', title: 'Q4 sales', url: 'https://design-chamber.invalid/design/q4-sales/1', text: 'Data text', data: { slug: 'q4-sales', kind: 'data' } };
+  const client = createServiceClient({
+    serviceRequest: async (request) => {
+      sent.push({ path: request.path, body: request.body === undefined ? undefined : JSON.parse(request.body) });
+      return { status: 200, body: JSON.stringify({ slug: 'q4-sales', chip }) };
+    },
+  });
+  const flows = createFlows({ host: fakes.guestHost, client });
+  const attached = await flows.resolveSlashCommand({ command: 'data', args: '  Q4 sales by region  ' });
+  assert.deepEqual(sent, [{ path: '/chip', body: { kind: 'data', brief: 'Q4 sales by region', projectDirectory: '/home/you/shop', sessionId: 'ses_here' } }]);
+  assert.deepEqual(attached, { providerId: 'design-chamber', id: 'design:q4-sales', title: 'Q4 sales', url: chip.url, text: 'Data text', data: { slug: 'q4-sales', kind: 'data' } });
+  // A service refusal reaches the host as its sentence, as /design's does.
+  const refusing = createFlows({ host: fakes.guestHost, client: createServiceClient({ serviceRequest: async () => ({ status: 409, body: JSON.stringify({ error: 'conflict', message: 'The designs folder is missing.' }) }) }) });
+  await assert.rejects(refusing.resolveSlashCommand({ command: 'data', args: '' }), (error: unknown) => error instanceof Error && !(error instanceof FlowError) && error.message === 'The designs folder is missing.');
+});
+
+test('an unknown slash command names every command Design Chamber knows', async () => {
+  const s = setup({ surface: 'background' });
+  await assert.rejects(s.flows.resolveSlashCommand({ command: 'deploy', args: '' }), (error: unknown) => error instanceof FlowError && error.message === 'Design Chamber knows /design, /page, /board, /data and /design-system only.');
+});
+
 test('slash command: a service error is rethrown as a plain Error with the service sentence', async () => {
   const fakes = createFakeServices();
   const client = createServiceClient({

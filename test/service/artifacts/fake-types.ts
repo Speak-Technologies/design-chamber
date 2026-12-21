@@ -1,5 +1,5 @@
-// A registry for the type-contract tests: a copy of ARTIFACT_TYPES with Data and Whiteboard flipped to shipped,
-// and a fake adapter for each (the real ones arrive with their own slices). An item is "pending" (no content yet)
+// A registry for the type-contract tests: a copy of ARTIFACT_TYPES with Data and Whiteboard shipped (as this build
+// ships them) or turned off, and a fake adapter for each (the real ones have their own tests). An item is "pending" (no content yet)
 // while its content file is missing or empty, which is what rule 4 asks of a type switch.
 
 import { readFile } from 'node:fs/promises';
@@ -13,14 +13,25 @@ export type FakeTypeId = Extract<ArtifactTypeId, 'data' | 'whiteboard'>;
 /** The content file each fake type reads; empty or missing = pending. */
 export const CONTENT_FILE: Readonly<Record<FakeTypeId, string>> = { data: 'data.json', whiteboard: 'board.json' };
 
+/** The types with exactly `ids` of Data and Whiteboard shipped (this build ships both; a test can turn one off). */
 export const shippedTypes = (ids: readonly FakeTypeId[] = ['data', 'whiteboard']): readonly Readonly<ArtifactTypeSpec>[] =>
-  ARTIFACT_TYPES.map((spec) => (ids.includes(spec.id as FakeTypeId) ? { ...spec, shipped: true } : spec));
+  ARTIFACT_TYPES.map((spec) => (spec.id === 'data' || spec.id === 'whiteboard' ? { ...spec, shipped: ids.includes(spec.id) } : spec));
 
-/** The types of a build from before the whiteboard's release: the whiteboard named, not shipped. */
-export const beforeBoardTypes = (): readonly Readonly<ArtifactTypeSpec>[] => ARTIFACT_TYPES.map((spec) => (spec.id === 'whiteboard' ? { ...spec, shipped: false } : spec));
+/** The types of a build from before the whiteboard's release (PR 3): the whiteboard and data named, neither shipped. */
+export const beforeBoardTypes = (): readonly Readonly<ArtifactTypeSpec>[] =>
+  ARTIFACT_TYPES.map((spec) => (spec.id === 'whiteboard' || spec.id === 'data' ? { ...spec, shipped: false } : spec));
 
 /** The registry of a build from before the whiteboard's release: no type of its own ships, so no adapter. */
 export const beforeBoardRegistry = (): ArtifactRegistry => createArtifactRegistry(beforeBoardTypes(), []);
+
+/** The types of a build from before data pages' release (PR 4): the whiteboard shipped, data named but not shipped. */
+export const beforeDataTypes = (): readonly Readonly<ArtifactTypeSpec>[] => ARTIFACT_TYPES.map((spec) => (spec.id === 'data' ? { ...spec, shipped: false } : spec));
+
+/** The registry of a build from before data pages' release: the whiteboard with a fake adapter, no data adapter. */
+export const beforeDataRegistry = (): ArtifactRegistry => {
+  const types = beforeDataTypes();
+  return createArtifactRegistry(types, [fakeAdapter(types, 'whiteboard')]);
+};
 
 export type FakeAdapterOptions = {
   /** Replaces the scaffold (a test of a bad path or a failing write). */

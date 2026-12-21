@@ -729,8 +729,8 @@ A build from before whiteboards shipped answers both commands with its "doesn't 
 ## A data page
 The check pictures a data page the way the user sees it in Design Chamber, with no window open: the same layout,
 the same charts, the same card chrome, in the user's own theme colours. (Spec:
-`documentation/specs/phase-4-data-technical.md` AD-D20, AD-D24. The data page type is not switched on in this build,
-so `dc check` and the Checks badge run it once the type ships; the tests run it with the type switched on.) The badge
+`documentation/specs/phase-4-data-technical.md` AD-D20, AD-D24. Data pages ship from Phase 4 PR 4, so `dc check`,
+`design_check` and the Checks badge run it on every data page.) The badge
 sits in the data page's bar, as in a design's viewer, and its rendering line counts pictures, not artboards.
 
 **One plan, two drawings.** `planDataView` (`src/shared/data/view-plan.ts`) decides everything about a page at a

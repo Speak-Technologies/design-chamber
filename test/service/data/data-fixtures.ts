@@ -19,7 +19,7 @@ import { registerDataRoutes } from '../../../src/service/routes/data.ts';
 import { registerUploadsRoutes } from '../../../src/service/routes/uploads.ts';
 import { createFakeContext, type FakeContext } from '../../helpers/fake-context.ts';
 import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
-import { fakeAdapter, shippedTypes } from '../artifacts/fake-types.ts';
+import { beforeDataRegistry, fakeAdapter, shippedTypes } from '../artifacts/fake-types.ts';
 
 export const TOKEN = 'data-routes-token-0123456789abcdef';
 export const SLUG = 'sales';
@@ -74,10 +74,11 @@ export const serveData = async (t: TestContext, options: { shipped?: boolean; de
   hub.subscribe((event) => events.push(event));
   const ctx = createFakeContext({ root: tmp.root, overrides: { hub } });
   t.after(() => ctx.dispose());
+  // This build's types with the real data adapter; `shipped: false` is a build from before data pages shipped.
   if (options.shipped !== false) {
     const types = shippedTypes();
     configureArtifactRegistry(ctx, createArtifactRegistry(types, [createDataAdapter({ types }), fakeAdapter(types, 'whiteboard')]));
-  }
+  } else configureArtifactRegistry(ctx, beforeDataRegistry());
   const dir = await tmp.writeDesign(SLUG, { 'artifact.json': ARTIFACT });
   if (options.definition !== null) await tmp.write(`${SLUG}/data.json`, options.definition ?? definitionWith());
   for (const [rel, content] of Object.entries(options.files ?? { 'sources/sales.csv': SALES_CSV })) await tmp.write(`${SLUG}/${rel}`, content);

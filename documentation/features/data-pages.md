@@ -1,9 +1,12 @@
 # Data pages: the window side
 
-Data pages are being built in Phase 4 and are **not shipped yet**: the type is switched off (`shipped: false`), so a
-data folder shows as a card from a newer Design Chamber and the service answers its routes with 409 until the main
-agent switches it on. Behind that switch the whole slice is built (`documentation/specs/phase-4-build-plan.md`, PR 4):
-the window, described first here (what it does with the page's numbers and the rules it keeps), then adding data,
+Data pages ship from Phase 4 PR 4 (`documentation/specs/phase-4-build-plan.md`): the library lists and makes them
+(New data page from a file, or `/data <brief>` in a chat, one step), and `dc check`, `dc look` and `dc read` cover them.
+Sources are files the user adds, rows the agent saves, and calculated tables; web addresses and queries run through
+the agent (live data) are Phase 5, so their routes answer "Not built yet." and nothing in the UI calls them. Exports
+(PNG, PDF, a single file, CSV, ZIP), Present, comments sent to the chat, hand edits, saved-row editing and Duplicate
+are not built yet either. A build from before that release shows a data folder as a card from a newer Design Chamber,
+and every route there refuses it without reading or writing anything. This page covers the window, described first (what it does with the page's numbers and the rules it keeps), then adding data,
 the engine ("How the numbers are worked out") and the service's routes ("The service side"). The screen itself,
 state by state, is in [pages/data-page.md](../pages/data-page.md).
 

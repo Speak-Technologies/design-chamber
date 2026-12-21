@@ -34,7 +34,7 @@ describe('buildInstructions (§U2.2, trimmed in the use-the-project follow-up)',
         `Design Chamber is on. It shows the designs in the user's designs folder: \`${POSIX_ROOT}\``,
         `- Save each design, mockup, UI screen, landing page or prototype there in its own folder, \`${POSIX_ROOT}/<slug>/\`, never as a loose file.`,
         `- Load the design-chamber skill first: it has the design rules, the design.json format and the chat blocks. Its longer reference files are in \`${REFERENCE}\`.`,
-        "- Pick the type before you write: a page, a canvas, a design system, a whiteboard. The skill's chooser and reference/choose.md say which fits the job.",
+        "- Pick the type before you write: a page, a canvas, a design system, a whiteboard, a data page. The skill's chooser and reference/choose.md say which fits the job.",
         `- ${PROJECT_LINE}`,
         '- Tools: design_list (the library and what the user has open), design_read (one design\'s pins, state and last check), design_check (renders a design and lists what to fix; run it before you say a design is done) and design_look (pictures one part up close).',
         `- Without design_check, run \`${command}\` with the design's folder name for <slug>.`,
@@ -113,7 +113,7 @@ describe('buildInstructions (§U2.2, trimmed in the use-the-project follow-up)',
     const lines = (types?: ReturnType<typeof typesWith>): string[] => buildInstructions({ ...base, ...(types ? { types } : {}) }).split('\n');
     const typeLine = (all: string[]): number => all.findIndex((line) => line.startsWith('- Pick the type before you write: '));
     const own = lines();
-    assert.ok(own[typeLine(own)]?.startsWith('- Pick the type before you write: a page, a canvas, a design system, a whiteboard. '), 'this build');
+    assert.ok(own[typeLine(own)]?.startsWith('- Pick the type before you write: a page, a canvas, a design system, a whiteboard, a data page. '), 'this build');
     const none = lines(typesWith(false));
     assert.ok(none[typeLine(none)]?.startsWith('- Pick the type before you write: a page, a canvas, a design system. '));
     assert.ok(none[typeLine(none) - 1]?.startsWith('- Load the design-chamber skill first') && none[typeLine(none) + 1] === `- ${PROJECT_LINE}`);

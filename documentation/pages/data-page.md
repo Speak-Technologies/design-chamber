@@ -6,12 +6,11 @@ and on a phone. What a data page is and the rules it keeps are in [Data pages](.
 `documentation/specs/phase-4-data.md` ("The page", "Where it shows", "States", "Number tracing") and
 `documentation/specs/phase-4-data-technical.md` (AD-D2, AD-D14, AD-D16, §8).
 
-**Built, not shipped yet.** The view (`src/ui/data/`) is registered in the type registry (`src/ui/types/registry.ts`)
-and the service answers its routes (`src/service/routes/data.ts`, `src/service/data/`). The type itself is still
-hidden (`shipped: false`): the library shows a data folder as a card from a newer Design Chamber, the service answers
-a data page's routes with 409 and `POST /artifacts` won't make one, until the main agent switches the type on in the
-last commit of the data slice. The visual harness turns it on with `?ship=data` and answers the same routes from its
-fake (`test/ui/visual/fake-data.ts`). Live sources (web and agent) are Phase 5, not Phase 4 (owner, 2026-12-21). See "Wired and fake" below.
+**Shipped in Phase 4 PR 4.** The view (`src/ui/data/`) is registered in the type registry (`src/ui/types/registry.ts`)
+and the service answers its routes (`src/service/routes/data.ts`, `src/service/data/`). A build from before that
+release shows a data folder as a card from a newer Design Chamber and refuses its routes with 409. The visual harness
+answers the same routes from its fake (`test/ui/visual/fake-data.ts`). Not yet seen on a real host: a folder install,
+a real phone's file picker and a screen reader. Live sources (web and agent) are Phase 5, not Phase 4 (owner, 2026-12-21). See "Wired and fake" below.
 
 ## What the user sees
 
@@ -161,7 +160,7 @@ Continue in chat and Ask the agent use the same flow as a design.
 | Layout (`planDataView`), the drawing (`layoutPart`), the palette (`chartPalette`) | Shared code, wired |
 | The page, query, trace and rows routes | In the service (`src/service/routes/data.ts`, `src/service/data/`), tested with the type switched on (`test/service/data/`, `test/service/routes/`); the visual harness answers them from its fake |
 | The Checks badge | The shared badge (`src/ui/components/checks-badge.ts`) on the service's checks routes, which check a data page through `src/service/artifacts/checks.ts` |
-| The type in the library and the registry | The view is registered (`src/ui/types/registry.ts`); the type is hidden (`shipped: false`) until the main agent ships it, and the harness turns it on with `?ship=data` |
+| The type in the library and the registry | The view is registered (`src/ui/types/registry.ts`) and the type ships (`shipped: true` in `src/shared/artifact-types.ts`) |
 
 ## Checked by
 
@@ -173,8 +172,8 @@ write, by a real keyboard walk; a broken data.json over the last good page and o
 
 ## Adding data and the Sources panel
 
-Built in WP-D1e E2. The service's routes for it are in the same slice; while the type is hidden the visual harness
-answers them (see "Wired and fake (adding)" below).
+Built in WP-D1e E2. The service's routes for it are in the same slice; the visual harness answers them from its fake
+(see "Wired and fake (adding)" below).
 
 **The bar.** On the full-screen page the bar has **Sources**, **Continue in chat** and **⋯** (Show in folder, Copy
 path). On the rail and the phone it is one row: back, title, chat, Sources (a layers icon) and **⋯**, which adds
@@ -258,8 +257,8 @@ is refused rather than overwritten.
 |---|---|
 | The import preview, upload, New data page sheet, Sources panel, drop on the page, the data ⋯ menu | Built (`src/ui/data/{import-preview,data-upload,data-new,sources-panel}.ts`, `src/ui/model/data-{import,sources}-model.ts`, `src/ui/styles/data.css`) |
 | The readers in the preview | Shared code (`src/shared/data/read/`), wired: the file is parsed once for each way of reading it (`parseSourceFile`) and only typed again when a column type changes (`typeSourceTable`) |
-| Uploads with `purpose: 'data-file'`, the source routes, `POST /artifacts` for `type: 'data'` | In the service (`src/service/staged-uploads.ts`, `src/service/data/sources.ts`, `src/service/routes/data.ts`, `src/service/routes/artifacts.ts`); `POST /artifacts` refuses a data page (409) and the source routes answer 409 until the type ships; the visual harness answers them from its fake (`test/ui/visual/fake-data.ts`) |
-| The type in the library | Registered in `src/ui/types/registry.ts`, still hidden (`shipped: false`); the harness turns it on with `?ship=data` |
+| Uploads with `purpose: 'data-file'`, the source routes, `POST /artifacts` for `type: 'data'` | In the service (`src/service/staged-uploads.ts`, `src/service/data/sources.ts`, `src/service/routes/data.ts`, `src/service/routes/artifacts.ts`); the visual harness answers them from its fake (`test/ui/visual/fake-data.ts`) |
+| The type in the library | Registered in `src/ui/types/registry.ts` and shipped |
 
 **Right after Start** the new page opens as a data page, even when the library's list hasn't caught up yet: the New
 flow remembers the type it made, and a page the list doesn't hold yet waits for the list (up to 4 seconds) instead of

@@ -15,16 +15,17 @@ import { configureArtifactRegistry } from '../../../src/service/artifacts/store.
 import { createDataAdapter } from '../../../src/service/data/adapter.ts';
 import { createChatContext, serveRoutes } from '../../agent/helpers.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
-import { fakeAdapter, shippedTypes } from '../artifacts/fake-types.ts';
+import { beforeDataRegistry, fakeAdapter, shippedTypes } from '../artifacts/fake-types.ts';
 
 const setup = async (t: TestContext, options: { shipped?: boolean } = {}) => {
   const tmp = await useTmpRoot(t, 'dc-data-chat-');
   const ctx = createChatContext(tmp);
   t.after(() => ctx.dispose());
+  // This build's types with the real data adapter; `shipped: false` is a build from before data pages shipped.
   if (options.shipped !== false) {
     const types = shippedTypes();
     configureArtifactRegistry(ctx, createArtifactRegistry(types, [createDataAdapter({ types }), fakeAdapter(types, 'whiteboard')]));
-  }
+  } else configureArtifactRegistry(ctx, beforeDataRegistry());
   const { call } = await serveRoutes(t, ctx);
   return { tmp, call };
 };

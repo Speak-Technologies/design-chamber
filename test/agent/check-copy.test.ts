@@ -79,7 +79,9 @@ describe('guide and skill', () => {
     const guide = buildAgentGuide({ root, platform: 'linux', checkCommand: command });
     assert.ok(
       guide.includes(
-        "## Check your work\n\nBefore you say a design is done, check it with the `design_check` tool and fix every error it lists. It renders the design, saves PNGs in the design's .chamber/check/ folder and lists what to fix.\n" +
+        // What the check draws and where its PNGs go is the skill's to say (playbook B.6: past 7 800 characters, as the
+        // guide is with data pages shipped, that part of the paragraph moves first); the tool and the launcher stay.
+        "## Check your work\n\nBefore you say a design is done, check it with the `design_check` tool and fix every error it lists.\n" +
           `If you don't have that tool, run \`${command}\` with the design's folder name. Exit code 0 means no errors.\n`,
       ),
     );

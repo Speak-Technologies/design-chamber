@@ -25,7 +25,7 @@ import { registerVersionsRoutes } from '../../src/service/routes/versions.ts';
 import { registerWhiteboardImportsRoutes } from '../../src/service/routes/whiteboard-imports.ts';
 import { registerWhiteboardMediaRoutes } from '../../src/service/routes/whiteboard-media.ts';
 import { NOT_A_WHITEBOARD_MESSAGE, registerWhiteboardsRoutes } from '../../src/service/routes/whiteboards.ts';
-import { beforeBoardRegistry, fakeRegistry } from './artifacts/fake-types.ts';
+import { beforeBoardRegistry, beforeDataRegistry, fakeRegistry } from './artifacts/fake-types.ts';
 import { createFakeContext } from '../helpers/fake-context.ts';
 import { useServiceProcess } from '../helpers/service-process.ts';
 import { useTmpRoot } from '../helpers/tmp-root.ts';
@@ -308,7 +308,7 @@ test('whiteboard: the board export kinds (C23) are refused "Not built yet." at t
 // ---- Phase 4 Data (documentation/specs/phase-4-data-technical.md §4; build plan T0-D, C23, C27) ----
 // The 23 P4D routes are stubs behind the bearer check, the path-parameter gate, the id patterns and the data guard: a
 // route answers "Not built yet." only for a data page of a registry that ships the type; a design, a missing folder,
-// a bad id, or a data page in this build (not shipped) is refused first. Nothing past the classification is read and
+// a bad id, or a data page in a build that does not ship the type is refused first. Nothing past the classification is read and
 // nothing is written.
 
 const P4D = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4D');
@@ -321,8 +321,8 @@ const serveData = async (t: TestContext, options: { shipped: boolean }) => {
   const tmp = await useTmpRoot(t, 'dc-p4d-stub-');
   const ctx = createFakeContext({ root: tmp.root });
   t.after(() => ctx.dispose());
-  // A registry that ships Data with a fake adapter, as its release will; without it, this build's own.
-  if (options.shipped) configureArtifactRegistry(ctx, fakeRegistry());
+  // A registry that ships Data with a fake adapter; without it, a build from before data pages shipped.
+  configureArtifactRegistry(ctx, options.shipped ? fakeRegistry() : beforeDataRegistry());
   // The data key would sit beside settings.json; here a scratch path no test ever makes (no settings write succeeds).
   registerDataRoutes(router, ctx, { keyFile: path.join(tmp.root, '.settings', 'data-key') });
   registerExportJobRoutes(router, ctx);
@@ -439,7 +439,7 @@ test('data: with the token, every P4D stub answers 500 "Not built yet." on a dat
   assert.deepEqual(await snapshot(tmp.root), before);
 });
 
-test('data: the guard refuses a design, another type, a missing folder, and a data page while this build does not ship the type', async (t) => {
+test('data: the guard refuses a design, another type, a missing folder, and a data page in a build that does not ship the type', async (t) => {
   const shipped = await serveData(t, { shipped: true });
   for (const key of P4D) {
     for (const slug of ['shop', 'ideas']) {
@@ -450,7 +450,7 @@ test('data: the guard refuses a design, another type, a missing folder, and a da
     const missing = await shipped.call(key, (param) => (param === 'slug' ? 'nothing-here' : dataSample(param)));
     assert.equal(missing.status, 404, `${key} on a missing folder`);
   }
-  // This build: Data is not shipped, so its folder is the newer-type card and nothing past it is read.
+  // A build from before data pages shipped: its folder is the newer-type card and nothing past it is read.
   const own = await serveData(t, { shipped: false });
   const before = await snapshot(own.tmp.root);
   for (const key of P4D) {

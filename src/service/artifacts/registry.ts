@@ -2,9 +2,9 @@
 // §A.4): one adapter per `artifact-json` type, and the registry the store, the routes, the check engine and
 // the `dc` CLI look a type up in. Canvas and page keep the design store; systems keep the systems store.
 //
-// This build ships no `artifact-json` type yet (Data and Whiteboard are `shipped: false`), so the production
-// adapter list is empty and every `artifact.json` folder is an unknown-type card. A test builds a registry
-// with a type flipped to shipped and a fake adapter.
+// This build ships two `artifact-json` types, Data (Phase 4 PR 4) and Whiteboard (PR 3): `productionAdapters()` holds
+// their adapters. Any other `artifact.json` folder is an unknown-type card. A test builds a registry with the types it
+// needs and fake adapters, or one from before a release (that type not shipped, no adapter).
 
 import {
   ARTIFACT_TYPES,
@@ -23,6 +23,7 @@ import type { InspectPage, InspectResult } from '../check/render.ts';
 import type { BoardLookIndex } from '../look/board-plan.ts';
 import { darkLook, lightLook } from '../../shared/board/scene/look.ts';
 import { ApiError } from '../http.ts';
+import { createDataAdapter } from '../data/adapter.ts';
 import { createWhiteboardAdapter } from '../whiteboard/adapter.ts';
 
 /** A type's check (§A.4, Whiteboard AD-26, Data AD-D24), run by the generic engine shell in the CLI and the service. */
@@ -126,13 +127,14 @@ export const createArtifactRegistry = (types: readonly Readonly<ArtifactTypeSpec
 
 /**
  * This build's adapters. A type's slice adds its adapter here in the commit that flips it to shipped. Made on first
- * use, never as this module loads: the whiteboard adapter's imports reach back to this module, so building it at load
- * time would depend on which module an entry happened to load first.
+ * use, never as this module loads: the whiteboard and data adapters' imports reach back to this module, so building
+ * them at load time would depend on which module an entry happened to load first.
  */
 let production: readonly ArtifactAdapter[] | null = null;
 export const productionAdapters = (): readonly ArtifactAdapter[] => {
   // The light and dark renderings the board check draws with; the fonts are found beside the bundle (`dist/panel/fonts`).
-  production ??= Object.freeze([createWhiteboardAdapter({ looks: { light: lightLook, dark: darkLook } })]);
+  // The data page's check reads the window's saved themes and locale from view.json beside settings.json.
+  production ??= Object.freeze([createDataAdapter(), createWhiteboardAdapter({ looks: { light: lightLook, dark: darkLook } })]);
   return production;
 };
 

@@ -86,9 +86,11 @@ describe('filterTypeLines: data source markers follow the shipped source kinds',
   });
 
   test('shippedTypesOf: a source kind counts only with data shipped, and none counts until the constant exists', () => {
-    const before = ARTIFACT_TYPES.map((spec) => (spec.id === 'whiteboard' ? { ...spec, shipped: false } : spec));
+    // A build from before Phase 4 PR 3: neither the whiteboard nor data shipped.
+    const before = ARTIFACT_TYPES.map((spec) => (spec.id === 'whiteboard' || spec.id === 'data' ? { ...spec, shipped: false } : spec));
     const flipped = (id: string) => before.map((spec) => (spec.id === id ? { ...spec, shipped: true } : spec));
-    assert.deepEqual(shippedTypesOf(), { whiteboard: true, data: false, dataWeb: false, dataAgent: false }, 'this build');
+    // This build: data pages ship with file, saved and calc sources; web and agent sources are Phase 5.
+    assert.deepEqual(shippedTypesOf(), { whiteboard: true, data: true, dataWeb: false, dataAgent: false }, 'this build');
     assert.deepEqual(shippedTypesOf(before), { whiteboard: false, data: false, dataWeb: false, dataAgent: false });
     assert.deepEqual(shippedTypesOf(flipped('data')), { whiteboard: false, data: true, dataWeb: false, dataAgent: false });
     assert.deepEqual(shippedTypesOf(flipped('data'), ['web']), { whiteboard: false, data: true, dataWeb: true, dataAgent: false });

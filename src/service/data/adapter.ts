@@ -2,9 +2,8 @@
 // contract §A.4): what a new data page's folder starts with, the facts its card shows, which files are the agent's
 // drop box, and the check (`check-adapter.ts`: the offline check, the trusted render and the views `dc look` names).
 //
-// This build lists `data` with `shipped: false`, so the production registry holds no adapter (`PRODUCTION_ADAPTERS`
-// stays empty) and every data page folder is the newer-type card. The adapter is registered in the commit that flips
-// the type to shipped; until then tests build a registry with the type flipped and this adapter in it.
+// Data pages ship from Phase 4 PR 4: `productionAdapters()` in `../artifacts/registry.ts` holds this adapter. A build
+// from before that release lists `data` with `shipped: false`, so its folders are the newer-type card there.
 //
 // Every read here is bounded and follows no link; nothing here throws for a bad file.
 

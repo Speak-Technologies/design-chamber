@@ -1,4 +1,4 @@
-<!-- design-chamber:guide v1 sha256:c302e716a2d276fdcefbcaaebedbcc7848bbd35620f649c6e7712f7623e23226 -->
+<!-- design-chamber:guide v1 sha256:63305d706bdf8b0690e5a0507281096eb92a760981a17ccd24ba4d494886ccdd -->
 # Designs folder (Design Chamber)
 
 This folder, `/home/you/Documents/Designs`, is the user's designs folder for Design Chamber, the design viewer inside OpenChamber. The user sets it in Design Chamber settings (the default is `~/Documents/Designs`). Designs saved anywhere else do not show up.
@@ -23,6 +23,7 @@ Before you write a file, pick what to make, and say it in one line with the reas
 - Canvas: screens side by side, each at one or more sizes. App flows, a site with several pages, carousels, ad sets, decks, storyboards, options to compare.
 - Design system: the look a team reuses: tokens, type, components, brand. Use /design-system or the design-system-builder skill.
 - Whiteboard: a free board of stickies, shapes, arrows, mind maps, pictures and sections that the user moves by hand. Mind maps, brainstorms, retros, journeys, architecture, roadmaps.
+- Data page: the user's real numbers from files or live sources, as headline numbers, charts and tables that trace back to their rows.
 - PDF, pictures, slides, Present, Hand off and references are ways out of a type, not types.
 
 The design-chamber skill's reference/choose.md has worked examples.
@@ -80,7 +81,7 @@ Set `updated` to the current time whenever you change the design. When design.js
 
 ## Check your work
 
-Before you say a design is done, check it with the `design_check` tool and fix every error it lists. It renders the design, saves PNGs in the design's .chamber/check/ folder and lists what to fix.
+Before you say a design is done, check it with the `design_check` tool and fix every error it lists.
 If you don't have that tool, read your HTML once more for overflow, contrast, alt text and labels.
 
 ## Leave these alone

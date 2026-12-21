@@ -1811,7 +1811,7 @@ Parallel from the start: WP-D1a and WP-D1c. After WP-D1d: D1e, D1f, D1g, D4, D7,
 
 | Release | Data slices | Switch | Waits for |
 |---|---|---|---|
-| 4. Data | D1a to D1g, PB-4b (`dc look` data targets) | `shipped: true` and `/data` (main agent) | Release 1 (Phase 4 T0, L-1, PB-0 to PB-3); WP-L1, WP-L2, PB-2, PB-3. No Phase 3 dependency |
+| 4. Data (shipped in Phase 4 PR 4: D1a to D1g and PB-4b; sources `file`, `saved` and `calc`, so `[data-web]` and `[data-agent]` lines stay filtered and routes 11 to 18 and 20 to 23 stay stubs) | D1a to D1g, PB-4b (`dc look` data targets) | `shipped: true` and `/data` (main agent; done) | Release 1 (Phase 4 T0, L-1, PB-0 to PB-3); WP-L1, WP-L2, PB-2, PB-3. No Phase 3 dependency |
 | 6. Second wave | D2, D3, D10 | none (inside the shipped type) | Release 4 |
 | 7. Ways out (live data moved to Phase 5, 2026-12-21: D4, D5 and D9 are Phase 5 and are not in Phase 4) | D4 (`[data-web]` lines un-filtered), D5 (`sessionControl` added, `[data-agent]` lines), D6, D7 (`blocks` DataCard), D8 (snapshot entry), D9 | manifest changes per slice (main agent) | Phase 3 WP-H (D4), WP-C2 (D6), WP-A2 (D8); D5 after D4; D9 after D5 |
 

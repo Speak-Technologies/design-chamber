@@ -16,6 +16,7 @@ import { ARTIFACT_TYPES } from '../../../src/shared/artifact-types.ts';
 import { BRIEF_MAX, CHIP_TEXT_HARD_MAX } from '../../../src/shared/limits.ts';
 import { assertHostAcceptsChip } from '../../helpers/host-accepts-chip.ts';
 import { useServiceProcess } from '../../helpers/service-process.ts';
+import { beforeBoardTypes } from './fake-types.ts';
 
 const start = async (t: TestContext) => {
   const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'dc-any-type-')));
@@ -48,12 +49,12 @@ test('Something else answers a chip that asks the agent to pick a type, and make
   const text = chip.text;
   assert.match(text, /^\[Design Chamber\] Something new/);
   assert.ok(text.includes('A board to plan our team offsite.'), text);
-  // One line per shipped type, and none for a type this build doesn't ship (Data).
+  // One line per shipped type: every type ships in this build (Data since Phase 4 PR 4).
   assert.match(text, /^- Page: /m);
   assert.match(text, /^- Canvas: /m);
   assert.match(text, /^- Design system: /m);
   assert.match(text, /^- Whiteboard: /m);
-  assert.doesNotMatch(text, /^- Data/m);
+  assert.match(text, /^- Data page: /m);
   assert.match(text, /For any other type, write artifact\.json first\./);
   assert.match(text, /say which in one line/i);
   assert.ok(text.includes(root), 'names the designs folder');
@@ -85,7 +86,8 @@ test('Something else needs a brief and refuses a kind beside it', async (t) => {
 });
 
 test('a build that ships only the design types names no artifact.json; with a new type, its line and artifact.json, under the host cap', () => {
-  const before = ARTIFACT_TYPES.map((spec) => (spec.id === 'whiteboard' ? { ...spec, shipped: false } : spec));
+  // A build from before Phase 4 PR 3: neither the whiteboard nor data shipped.
+  const before = beforeBoardTypes();
   const designsOnly = buildAnyTypeChipText({ brief: 'x', designsRoot: '/d', sessionId: null, checkCommand: null, types: before });
   assert.doesNotMatch(designsOnly, /^- Whiteboard: /m);
   assert.doesNotMatch(designsOnly, /artifact\.json/);
@@ -93,6 +95,7 @@ test('a build that ships only the design types names no artifact.json; with a ne
   const types = ARTIFACT_TYPES;
   const text = buildAnyTypeChipText({ brief: 'x'.repeat(BRIEF_MAX + 50), designsRoot: `C:\\${'d'.repeat(400)}`, sessionId: 'ses_"quoted"\nline', checkCommand: null, types });
   assert.match(text, /^- Whiteboard: /m);
+  assert.match(text, /^- Data page: /m);
   assert.match(text, /For any other type, write artifact\.json first\./);
   assert.match(text, /design\.json or artifact\.json: "sessionId": "ses_\\"quoted\\"\\nline"/);
   assert.ok(text.length <= CHIP_TEXT_HARD_MAX, String(text.length));

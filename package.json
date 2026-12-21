@@ -44,6 +44,10 @@
           "description": "New whiteboard: ideas, maps and flows on one board"
         },
         {
+          "name": "data",
+          "description": "New data page: numbers, charts and tables from your data"
+        },
+        {
           "name": "design-system",
           "description": "Build a design system: interview, then extract and document"
         }

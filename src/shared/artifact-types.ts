@@ -153,7 +153,7 @@ export const ARTIFACT_TYPES: readonly Readonly<ArtifactTypeSpec>[] = Object.free
     hint: 'numbers, charts and tables',
     mark: 'chart',
     order: 4,
-    shipped: false,
+    shipped: true,
     capabilities: {
       create: { page: true, rail: true, phone: false },
       surfaces: { page: 'edit', rail: 'edit', phone: 'edit' },

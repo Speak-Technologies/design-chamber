@@ -18,7 +18,7 @@ import type { DesignIndex } from '../../../src/service/context.ts';
 import { MENTION_DATA_LIST_TTL_MS, searchMentions } from '../../../src/service/mentions.ts';
 import { createFakeContext } from '../../helpers/fake-context.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
-import { fakeAdapter, shippedTypes } from '../artifacts/fake-types.ts';
+import { beforeDataRegistry, fakeAdapter, shippedTypes } from '../artifacts/fake-types.ts';
 import { ARTIFACT, definitionWith } from './data-fixtures.ts';
 
 const design = (slug: string, title: string): DesignSummary => ({
@@ -49,10 +49,11 @@ const setup = async (t: TestContext, options: { shipped: boolean }) => {
   const tmp = await useTmpRoot(t, 'dc-data-mentions-');
   const ctx = createFakeContext({ root: tmp.root, overrides: { designIndex: indexOf([design('pricing', 'Pricing page')]) } });
   t.after(() => ctx.dispose());
+  // This build's types with the real data adapter; `shipped: false` is a build from before data pages shipped.
   if (options.shipped) {
     const types = shippedTypes();
     configureArtifactRegistry(ctx, createArtifactRegistry(types, [createDataAdapter({ types }), fakeAdapter(types, 'whiteboard')]));
-  }
+  } else configureArtifactRegistry(ctx, beforeDataRegistry());
   await tmp.writeDesign('weekly-sales', { 'artifact.json': { ...ARTIFACT, title: 'Weekly sales' }, 'data.json': definitionWith(), 'sources/sales.csv': 'region,amount\nEU,SECRET-CELL-VALUE\n' });
   await tmp.writeDesign('newer', { 'artifact.json': { schema: 'design-chamber/artifact@1', type: 'hologram', title: 'Weekly from the future' } });
   const search = async (query: string, deps: { now?: () => number } = {}): Promise<MentionsSearchResponse['items']> => (await searchMentions(ctx, { query, directory: null }, deps)).items;

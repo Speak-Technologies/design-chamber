@@ -6,9 +6,9 @@ items of the new types. The library screens that show them (the Type filter, Mak
 Opened and the card for an item this build can't open) are described in
 [Library: types and making something new](../pages/library.md#types-and-making-something-new).
 
-In this build the Whiteboard ships and Data does not: Data is listed in the type registry but turned off, so the
-service can recognise its folders, show them as cards and keep them safe, but not make or open them. A build from
-before Phase 4 PR 3 treats a whiteboard the same way.
+In this build both new types ship: Whiteboard (Phase 4 PR 3) and Data (PR 4). A build from before a type's release
+lists it in the type registry but turned off, so the service recognises its folders, shows them as cards and keeps
+them safe, but neither makes nor opens them.
 
 ## How the service tells a folder's type
 The service classifies every folder before it reads anything else in it, in this order:
