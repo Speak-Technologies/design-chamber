@@ -109,6 +109,19 @@ describe('applyOps: a mind map root set whole, and table columns undone exactly'
     assert.deepEqual(applyOps(done.board, invertOps(start, freed)).board, start);
   });
 
+  test('setting a map root counts the topics it frees and the ones it adds toward the board cap', () => {
+    // A full board: a map of 3 topics (4 with the map) and stickies up to the cap.
+    const map = { id: 'm', type: 'mindmap', root: { id: 'r', text: 'Root', children: [{ id: 'c1', text: 'one' }, { id: 'c2', text: 'two' }] } };
+    const stickies = Array.from({ length: BOARD_ITEMS_MAX - 4 }, (_, n) => ({ id: `s${n}`, type: 'sticky', text: '', x: n, y: 0 }));
+    const full = parsed(board([page('p1', [map, ...stickies])]));
+    const add = (id: string): BoardOp => ({ op: 'add', page: 'p1', item: { id, type: 'sticky', text: 'new' } });
+    const shrunk = applyOps(full, [{ op: 'set', id: 'm', props: { root: { id: 'r', text: 'Root' } } }, add('n1'), add('n2'), add('n3')]);
+    // Mutation: leave the count alone in `set`: the two freed places stay taken and both adds are skipped.
+    assert.deepEqual(shrunk.skipped.map((entry) => [entry.id, entry.reason]), [['n3', 'cap']]);
+    const grown = applyOps(shrunk.board, [{ op: 'remove', id: 'n2' }, { op: 'set', id: 'm', props: { root: { id: 'r', text: 'Root', children: [{ id: 'c1', text: 'one' }] } } }, add('n4')]);
+    assert.deepEqual(grown.skipped.map((entry) => [entry.id, entry.reason]), [['n4', 'cap']]);
+  });
+
   test('removing a column of a ragged table or one with empty cells is undone exactly', () => {
     const table = (rows: unknown[][], cols?: unknown[]): BoardFile => parsed(board([page('p1', [{ id: 'tb', type: 'table', rows, ...(cols === undefined ? {} : { cols }) }])]));
     const cases: [BoardFile, BoardOp[]][] = [

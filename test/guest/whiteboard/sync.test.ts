@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { BOARD_BUSY_RETRIES, BOARD_STALE_WAIT_MS } from '../../../src/guest/whiteboard/doc.ts';
+import { BOARD_BUSY_RETRIES, BOARD_STALE_WAIT_MS, boardDraftKey } from '../../../src/guest/whiteboard/doc.ts';
 import type { DocNotice, DocSaveState } from '../../../src/guest/whiteboard/notices.ts';
 import { parseBoard } from '../../../src/shared/board/parse.ts';
 import type { BoardFile, BoardItem, BoardOp } from '../../../src/shared/board/schema.ts';
@@ -1036,6 +1036,42 @@ describe('closing the board with unsaved changes', () => {
     // The save landed and took everything: the draft has nothing left to keep. No timer is left, nothing is told.
     assert.equal(words(rig), '[]');
     assert.deepEqual([rig.clock.pending(), seen.count], [0, 0]);
+  });
+
+  test('a board that is read only when it closes sends nothing; the draft keeps the words', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    doc.apply([setText('st_1', 'Typed before the file broke')], 'Edit text');
+    rig.agent('{"schema":');
+    await rig.deliver();
+    await rig.clock.advance(5_000);
+    assert.notEqual(doc.state().readOnlyReason, null);
+    assert.equal(doc.state().pending, 1);
+    const before = rig.patches().length;
+    doc.dispose();
+    await settle(30);
+    // Mutation: leave `editable()` out of the guard in dispose: a save of a board shown read only goes out.
+    assert.equal(rig.patches().length, before);
+    assert.ok(words(rig).includes('Typed before the file broke'));
+  });
+
+  test('a draft written again since the closing save went out is not cleared when that save lands', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    doc.apply([setText('st_1', 'Closing words')], 'Edit text');
+    await settle();
+    const key = boardDraftKey(SLUG, WRITER);
+    const newer = { written: 'by another view under this key, after the closing save went out' };
+    rig.between = (request) => {
+      if (!isPatch(request)) return;
+      rig.between = null;
+      rig.draft.values.set(key, newer);
+    };
+    doc.dispose();
+    await settle(30);
+    assert.equal(itemOf(rig.file(), 'st_1')?.text, 'Closing words');
+    // Mutation: clear the key without comparing it with what this view wrote: the newer draft is gone.
+    assert.deepEqual(rig.draft.values.get(key), newer);
   });
 
   test('a board closed with nothing unsaved sends nothing', async () => {
