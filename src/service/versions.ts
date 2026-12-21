@@ -249,11 +249,18 @@ type VersionsCopy = {
   restorePointTooLarge: string;
   torn: string;
   versionFirstTooLarge: string;
+  /** A board whose pictures and videos are over the media cap a version may link (AD-11). */
+  restorePointMediaTooLarge: string;
+  versionFirstMediaTooLarge: string;
   versionFirstUnsupported: string;
   versionFirstUnreadable: string;
 };
 
 const SNAPSHOT_CAPS_TEXT = `more than ${SNAPSHOT_FILES_MAX.toLocaleString('en-US')} files or ${Math.round(SNAPSHOT_BYTES_MAX / (1024 * 1024))} MB`;
+
+/** Linked media a version takes at most: the board's media cap and 10 %. */
+const LINKED_MEDIA_MAX = BOARD_MEDIA_BYTES_MAX * 1.1;
+const MEDIA_CAPS_TEXT = `more than ${Math.round(LINKED_MEDIA_MAX / (1024 * 1024))} MB`;
 
 const copyFor = (kind: VersionTargetKind): VersionsCopy => {
   const noun = kind === 'design' ? 'design' : kind === 'artifact' ? 'item' : 'design system';
@@ -264,6 +271,8 @@ const copyFor = (kind: VersionTargetKind): VersionsCopy => {
     restorePointTooLarge: `This ${noun} is too large to keep a restore point (${SNAPSHOT_CAPS_TEXT}), so restoring now would lose your current files. Nothing was changed. Remove files you no longer need, or copy the ${noun} folder somewhere safe, then try again.`,
     torn: `The ${noun} changed while Design Chamber was saving it. Try again.`,
     versionFirstTooLarge: `This ${noun} is too large to keep a version (${SNAPSHOT_CAPS_TEXT}).`,
+    restorePointMediaTooLarge: `This board's pictures and videos come to ${MEDIA_CAPS_TEXT}, too much to keep a restore point, so restoring now would lose your current files. Nothing was changed. Clean up unused pictures and videos, then try again.`,
+    versionFirstMediaTooLarge: `This board's pictures and videos come to ${MEDIA_CAPS_TEXT}, too much to keep a version. Clean up unused pictures and videos.`,
     versionFirstUnsupported: `This ${noun}'s versions were saved by a newer Design Chamber.`,
     versionFirstUnreadable: `Design Chamber could not read this ${noun}'s version history right now.`,
   };
@@ -276,7 +285,7 @@ const INDEX_NAME = 'index.json';
 const BACKUP_NAME = 'index.bak.json';
 
 /** Why a snapshot was refused before anything was written (Phase 2 §2.4). */
-export type SnapshotRefusal = 'too-large' | 'unsupported' | 'unreadable' | 'torn';
+export type SnapshotRefusal = 'too-large' | 'media-too-large' | 'unsupported' | 'unreadable' | 'torn';
 
 /**
  * A snapshot refusal, typed. Code and message are exactly what each refusal has always answered
@@ -300,6 +309,8 @@ const userEditRefusal = (error: SnapshotRefusedError, staleMessage: string, copy
   switch (error.refusal) {
     case 'too-large':
       return new ApiError('invalid', `${VERSION_FIRST_FAILED} ${copy.versionFirstTooLarge}`);
+    case 'media-too-large':
+      return new ApiError('invalid', `${VERSION_FIRST_FAILED} ${copy.versionFirstMediaTooLarge}`);
     case 'unsupported':
       return new ApiError('invalid', `${VERSION_FIRST_FAILED} ${copy.versionFirstUnsupported}`);
     case 'unreadable':
@@ -589,7 +600,17 @@ export const defaultMediaObjectOps: MediaObjectOps = {
 export type MediaPlacement = 'exists' | 'clone' | 'link' | 'copy' | 'reference';
 
 /** Makes a read-only file writable again before it is replaced or removed (restore); absent or not a plain file is fine. */
-const makeWritable = async (file: string): Promise<void> => {
+const makeWritable = async (file: string, own: string | null): Promise<void> => {
+  // POSIX renames over and removes a read-only file as it is: nothing to change, so nothing outside can change.
+  if (process.platform !== 'win32') return;
+  // Windows refuses both. A file with other links is made writable only when its one other link is our own object:
+  // an asset that is a hard link to a file outside the designs folder is left as it is (the replace then says so).
+  const info = await lstat(file).catch(() => null);
+  if (info === null || !info.isFile()) return;
+  if (info.nlink > 1) {
+    const object = own === null ? null : await lstat(own).catch(() => null);
+    if (object === null || info.nlink !== 2 || object.ino !== info.ino || object.dev !== info.dev) return;
+  }
   await setReadOnly(file, false);
 };
 
@@ -614,11 +635,16 @@ const placeMediaObject = async (versionsDir: string, hash: string, src: string, 
     await rm(tmp, { force: true }).catch(() => undefined);
   }
   let linked = false;
-  try {
-    await ops.link(src, target);
-    linked = true;
-  } catch (error) {
-    if (errorCode(error) === 'EEXIST') return 'exists';
+  // An asset with other links already (a hard link to a file outside the designs folder, say) is never linked and
+  // marked read-only: that would change the other file. It is copied instead.
+  const source = await lstat(src).catch(() => null);
+  if (source !== null && source.isFile() && source.nlink === 1) {
+    try {
+      await ops.link(src, target);
+      linked = true;
+    } catch (error) {
+      if (errorCode(error) === 'EEXIST') return 'exists';
+    }
   }
   if (linked) {
     // The object shares the asset's inode: nothing may change it in place, or the stored version changes too. Marked
@@ -647,7 +673,7 @@ export const missingMediaMessage = (rels: readonly string[]): string => {
   const pictures = rels.length - videos;
   const what =
     videos === 0 ? (pictures === 1 ? '1 picture' : `${pictures} pictures`) : pictures === 0 ? (videos === 1 ? '1 video' : `${videos} videos`) : `${rels.length} pictures and videos`;
-  return `${what} in this version ${rels.length === 1 ? 'was' : 'were'} deleted since, so ${rels.length === 1 ? "it couldn't" : "they couldn't"} be brought back.`;
+  return `${what} in this version ${rels.length === 1 ? 'was' : 'were'} changed or deleted since, so ${rels.length === 1 ? "it couldn't" : "they couldn't"} be brought back.`;
 };
 
 /**
@@ -1052,9 +1078,16 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
       const fileCount = Object.keys(tree.files).length - linked.size;
       let linkedBytes = 0;
       for (const size of linked.values()) linkedBytes += size;
-      if (fileCount > SNAPSHOT_FILES_MAX || tree.bytes > SNAPSHOT_BYTES_MAX || linkedBytes > BOARD_MEDIA_BYTES_MAX * 1.1) {
+      const overCaps = fileCount > SNAPSHOT_FILES_MAX || tree.bytes > SNAPSHOT_BYTES_MAX;
+      if (overCaps || linkedBytes > LINKED_MEDIA_MAX) {
+        // Over either cap no version is kept at all (board.json included): a version without its media would restore a
+        // board whose pictures are gone. The sentence names the cap that was passed.
         log.warn('versions.snapshot-skipped', { ...who(slug), reason, fileCount, bytes: tree.bytes, mediaBytes: linkedBytes });
-        if (options.required === true) throw new SnapshotRefusedError('invalid', copy.restorePointTooLarge, 'too-large');
+        if (options.required === true) {
+          throw overCaps
+            ? new SnapshotRefusedError('invalid', copy.restorePointTooLarge, 'too-large')
+            : new SnapshotRefusedError('invalid', copy.restorePointMediaTooLarge, 'media-too-large');
+        }
         return null;
       }
       // Copied media shares the snapshot's byte cap with the other files and never passes its own 100 MB.
@@ -1070,7 +1103,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
             // Every object is verified by streaming: a file changed between hashing and placing tears the snapshot.
             const object = path.join(versionsDir, 'objects', hash.slice(0, 2), hash);
             if ((await sha256OfFileStream(object)) !== hash) {
-              await makeWritable(object).catch(() => undefined);
+              await makeWritable(object, object).catch(() => undefined);
               await unlink(object).catch(() => undefined);
               torn = true;
               break;
@@ -1205,6 +1238,11 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     }
 
     const missing: string[] = [];
+    /** Where the file now in the board would be kept if a version holds it (only looked at, never followed). */
+    const ownObject = (rel: string): string | null => {
+      const held = current.files[rel];
+      return held === undefined ? null : path.join(versionsDir, 'objects', held.slice(0, 2), held);
+    };
     for (const [rel, hash] of restoring) {
       const destination = await resolveInside(designDir, rel.split('/'));
       if (linkMedia) {
@@ -1218,7 +1256,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
         const info = object === null ? null : await lstat(object);
         if (object !== null && info !== null && isLinkedMedia(rel, info.size)) {
           await mkdir(path.dirname(destination), { recursive: true });
-          await makeWritable(destination);
+          await makeWritable(destination, ownObject(rel));
           const tmp = atomicTempPath(destination);
           try {
             await mediaOps.clone(object, tmp).catch(async () => {
@@ -1239,7 +1277,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
           }
           continue;
         }
-        await makeWritable(destination);
+        await makeWritable(destination, ownObject(rel));
       }
       const bytes = rel === DESIGN_JSON_FILE && designBytes !== null ? designBytes : await readObject(versionsDir, hash);
       await mkdir(path.dirname(destination), { recursive: true });
@@ -1250,7 +1288,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     for (const rel of relsToRemoveOnRestore(Object.keys(current.files), Object.keys(wanted.files), caseFolds)) {
       const file = await resolveInside(designDir, rel.split('/'));
       // A read-only file (one versions share) is made writable first: Windows refuses to delete it otherwise.
-      if (linkMedia) await makeWritable(file).catch(() => undefined);
+      if (linkMedia) await makeWritable(file, ownObject(rel)).catch(() => undefined);
       await rm(file, { force: true });
     }
     treeCache.delete(slug);

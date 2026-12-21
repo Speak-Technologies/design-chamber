@@ -7,7 +7,7 @@
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { copyFile, lstat, mkdir, open, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, link, lstat, mkdir, open, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
@@ -90,6 +90,27 @@ test('no clone: a hard link, and the asset is marked read-only', async (t) => {
   assert.equal(asset.mode & 0o222, 0, 'read-only, so nothing changes the stored version in place');
 });
 
+test('an asset hard-linked to a file outside the designs folder is copied, never linked: the outside file keeps its mode', async (t) => {
+  const { tmp, dir, versions, objectOf } = await rig(t, { ops: linkOps });
+  const outside = path.join(tmp.root, '..', `outside-link-${process.pid}-${Date.now()}.mp4`);
+  t.after(() => rm(outside, { force: true }));
+  const hash = await media(outside, MB, 'outside');
+  await chmod(outside, 0o644);
+  const file = path.join(dir, 'assets', 'clip.mp4');
+  await link(outside, file);
+  const v1 = await versions.snapshot('ideas', 'manual');
+  assert.ok(v1);
+  assert.equal(v1.files['assets/clip.mp4'], hash);
+  assert.equal((await stat(outside)).mode & 0o777, 0o644, 'the outside file is not made read-only');
+  assert.notEqual((await stat(objectOf(hash))).ino, (await stat(outside)).ino, 'the object is its own copy');
+  assert.equal(sha(await readFile(objectOf(hash))), hash);
+  // A restore over it changes nothing outside either.
+  await writeFile(path.join(dir, 'board.json'), '{"schema":"design-chamber/board@1","pages":[],"changed":true}\n');
+  await versions.restore('ideas', v1.id);
+  assert.equal((await stat(outside)).mode & 0o777, 0o644);
+  assert.equal(sha(await readFile(outside)), hash);
+});
+
 test('no clone and no link: a copy, then past 100 MB by reference', async (t) => {
   const { dir, versions, objectOf } = await rig(t, { ops: copyOps });
   const small = await media(path.join(dir, 'assets', 'a.mp4'), MB, 'copy');
@@ -113,6 +134,21 @@ test('a 150 MB board is snapshotted: linked media is outside SNAPSHOT_BYTES_MAX;
   await media(path.join(plain.dir, 'assets', 'one.mp4'), 75 * MB, 'one');
   await media(path.join(plain.dir, 'assets', 'two.mp4'), 75 * MB, 'two');
   assert.equal(await plain.versions.snapshot('ideas', 'manual'), null, 'a design target is unchanged: over the cap, skipped');
+});
+
+test('over 275 MB of linked media no version is kept, board.json included, and a restore says why', async (t) => {
+  const { dir, versions } = await rig(t, { ops: linkOps });
+  const v1 = await versions.snapshot('ideas', 'manual');
+  assert.ok(v1);
+  await media(path.join(dir, 'assets', 'one.mp4'), 140 * MB, 'one');
+  await media(path.join(dir, 'assets', 'two.mp4'), 140 * MB, 'two');
+  await writeFile(path.join(dir, 'board.json'), '{"schema":"design-chamber/board@1","pages":[],"changed":true}\n');
+  assert.equal(await versions.snapshot('ideas', 'manual'), null, 'skipped whole');
+  await assert.rejects(versions.restore('ideas', v1.id), (error: unknown) => {
+    const message = error instanceof Error ? error.message : '';
+    return message === "This board's pictures and videos come to more than 275 MB, too much to keep a restore point, so restoring now would lose your current files. Nothing was changed. Clean up unused pictures and videos, then try again.";
+  });
+  assert.match(await readFile(path.join(dir, 'board.json'), 'utf8'), /changed/, 'nothing was restored');
 });
 
 test('a file changed between hashing and placing tears the snapshot; the retry stores the right bytes', async (t) => {
@@ -163,7 +199,7 @@ test('restore reports by-reference media that is gone since, and still brings ba
   await writeFile(path.join(dir, 'notes.md'), 'v2 notes');
   const answer = await versions.restore('ideas', v1.id);
   assert.deepEqual(answer.missingMedia, { count: 1, message: missingMediaMessage(['assets/big.mp4']) });
-  assert.equal(answer.missingMedia?.message, "1 video in this version was deleted since, so it couldn't be brought back.");
+  assert.equal(answer.missingMedia?.message, "1 video in this version was changed or deleted since, so it couldn't be brought back.");
   assert.equal(await readFile(path.join(dir, 'notes.md'), 'utf8'), 'v1 notes');
 });
 
@@ -198,6 +234,6 @@ test('GC drops a linked object and keeps the asset that shared it', async (t) =>
 });
 
 test('missing-media sentences', () => {
-  assert.equal(missingMediaMessage(['assets/a.png', 'assets/b.jpg']), "2 pictures in this version were deleted since, so they couldn't be brought back.");
-  assert.equal(missingMediaMessage(['assets/a.png', 'assets/b.mp4']), "2 pictures and videos in this version were deleted since, so they couldn't be brought back.");
+  assert.equal(missingMediaMessage(['assets/a.png', 'assets/b.jpg']), "2 pictures in this version were changed or deleted since, so they couldn't be brought back.");
+  assert.equal(missingMediaMessage(['assets/a.png', 'assets/b.mp4']), "2 pictures and videos in this version were changed or deleted since, so they couldn't be brought back.");
 });
