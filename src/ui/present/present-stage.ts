@@ -19,7 +19,7 @@ export type PresentStageOptions = {
   neighbours: () => readonly string[];
   keys: PresentKeys;
   /** What the stage's comment card does: the same handlers the wall's card has. */
-  comments: Pick<WallOptions, 'createComment' | 'updateComment' | 'deleteComment' | 'onSendComment' | 'onExternal' | 'onNotice'>;
+  comments: Pick<WallOptions, 'createComment' | 'updateComment' | 'deleteComment' | 'onSendComment' | 'onExternal' | 'onNotice' | 'onOpenPart'>;
   onMessage: (message: FrameToPageMessage) => boolean;
   onCluster: (ids: readonly string[], anchor: HTMLElement) => void;
   /** A frame changed state or its pins resolved: the bar's counts may have changed. */

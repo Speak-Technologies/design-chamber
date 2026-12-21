@@ -28,13 +28,16 @@ In a page or a canvas screen:
     can't be read)
   - "This part link isn't one Design Chamber reads. Copy the part link again." (the attribute is not a part link)
   - "A text part has no picture. Show the page to see it."
-  - "This part is too big to show here. Open the data page to see it." (over 512 KB of SVG, or 8 MB for the whole
-    document)
+  - "This part is too big to show here. Open the data page to see it." (over 512 KB of SVG, or past 8 MB of pictures in
+    the whole document; a part shown twice counts twice, since each copy is in the document)
   - "This part took too long to draw. Reload to try again." (all the document's pictures share 15 seconds)
 - When the data page changes (the agent edits data.json, a source file changes, rows are saved), every open frame of a
   design that embeds it loads again with the new picture.
 - In Play and Present, a click on the picture opens the data page in the rail. In Edit mode the click is the wall's,
-  as on any element.
+  as on any element. A part the agent put inside a link (`<a href>` or `data-dc-goto`) follows the link instead, as
+  before. When the page can't open it the user gets one line: "That data page or part is no longer in your Designs
+  folder." or, where the rail can't open, where to find Design Chamber. A second click while one is opening, or within
+  a second, does nothing.
 - A single-file, PNG or PDF export of the design shows the picture as it is at export time. A ZIP holds the
   design's files as written, so its `<img data-dc-part>` stays a link.
 
@@ -66,6 +69,11 @@ frame message), reads only `ref`, checks its shape again, asks the service for t
 exists and has that part, one open at a time. A forged message can at most open a data page that is already in the
 user's folder.
 
+The wall passes the message's `ref` alone to the opener, in Play and on the Present stage, never in Edit mode. The
+opener leaves an open request with the slug only; `POST /open-request` takes a design as before and, for any other
+item, only a data page that passes the data routes' guard (slug pattern, inside the designs folder, the folder's type).
+A missing folder answers 404, an item of a newer build or another type 409, and nothing is left for the rail.
+
 ## Where it lives
 
 - `src/service/bundle.ts`: finds the embeds, the cap, the quiet pictures, the time and size limits.
@@ -74,10 +82,11 @@ user's folder.
 - `src/service/render-cache.ts`: the key and the check on a cache hit.
 - `src/service/design-index.ts`: the map from a data page to the designs that embed it, and the relay of its changes.
 - `src/guest/bridge/parts.ts`, `src/guest/bridge/bridge.ts`: the click in the frame.
-- `src/guest/open-part.ts`: the page's checks before it opens anything.
+- `src/guest/open-part.ts`: the page's checks before it opens anything, and the line the user sees.
+- `src/ui/wall/frame-messages.ts`, `src/ui/wall/design-view.ts`: the wall hands the ref to the opener.
+- `src/service/routes/chat.ts` (`POST /open-request`): the open request for a data page.
 
 ## Not built yet
 
-- The wall does not call the page-side opener yet, and `POST /open-request` takes designs only, so a click on an
-  embed does nothing on screen until both are wired (KI-400).
 - The visual harness's fake service draws no embeds (KI-401).
+- `dc check` and `dc look` draw embeds as empty images (KI-403).

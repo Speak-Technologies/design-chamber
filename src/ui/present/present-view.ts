@@ -57,7 +57,7 @@ export type PresentOptions = {
   choice: PresentChoice;
   /** The screen to start at (the wall's selected screen), or null for the first. */
   startScreen: string | null;
-  comments: Pick<WallOptions, 'createComment' | 'updateComment' | 'deleteComment' | 'onSendComment' | 'onExternal' | 'onNotice'>;
+  comments: Pick<WallOptions, 'createComment' | 'updateComment' | 'deleteComment' | 'onSendComment' | 'onExternal' | 'onNotice' | 'onOpenPart'>;
   /** The design view's build watcher (B15-4), when it has one. */
   build: BuildActivity | undefined;
   /** Saved page data: route the stage frame's writes to the view's one controller. Returns the unsubscribe. */

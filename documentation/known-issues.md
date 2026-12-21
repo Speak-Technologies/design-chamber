@@ -560,16 +560,6 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > The JSON prescan in `src/shared/data/read/json-prescan.ts` already walks every token of the text. Have it record each number token that is an integer (no fraction, no exponent) outside `Number.MIN_SAFE_INTEGER`..`Number.MAX_SAFE_INTEGER`, by its position, and have `src/shared/data/read/json-table.ts` parse with a reviver (or a second pass over the recorded positions) that hands such a value to the table builder as its source text, a string, so inference keeps the column as text the way `unsignedNumber` in `src/shared/data/read/values.ts` does for a CSV cell. Tests in `test/shared/data/json-prescan.test.ts` and `test/shared/data/column-types.test.ts`: `[{"a":9007199254740993},{"a":9007199254740994}]` reads column `a` as text with the exact digits; `[{"a":9007199254740991},{"a":1.5e300}]` stays a number column. Mutation: drop the record and the first goes red. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/**/*.test.ts" "test/service/data/**/*.test.ts"`.
 
-### KI-400: A click on an embedded part opens nothing yet
-🟣 Minor · found 2026-12-21 · `src/ui/wall/frame-messages.ts`, `src/ui/wall/wall-types.ts`, `src/ui/wall/design-view.ts`, `src/service/routes/chat.ts` (`POST /open-request`) · owner: ui-ux-developer, backend-developer
-**What:** the frame sends `open-part` and `src/guest/open-part.ts` checks it and opens the data page, but the wall's message handler has no `open-part` case, and `POST /open-request` checks the slug with `ctx.store.dir`, which takes designs only, so a data page answers 409.
-**Who:** anyone who clicks a part picture in Play or Present · **Seen:** nothing happens
-**Happens:** every click on an embed · **Effect:** the user opens the data page from the library instead
-**Why not fixed now:** WP-D7 backend; the wall wiring is UI, and the open-request route is the chat lane's
-**Fix prompt:**
-> 1. `src/service/routes/chat.ts` `POST /open-request`: for a slug that is not a design, accept a known item with `ensureArtifactStore(ctx).assertKnownType(slug)` (a data page today), keep 404 "no longer in your Designs folder" for a missing one and 409 for an unknown item; the rail must then open that item from the request (check the rail's open-request reader handles a new-type slug). Tests: a data page request is left and taken; a missing one 404; an unknown item 409; the existing design cases unchanged.
-> 2. UI: add `onOpenPart?: (ref: string) => void` to `WallOptions` (`src/ui/wall/wall-types.ts`), a `case 'open-part': if (ctx.frameMode() === 'play' || ctx.frameMode() === 'present') options.onOpenPart?.(message.ref); return;` in `src/ui/wall/frame-messages.ts` (pass `message.ref` only), and in `src/ui/wall/design-view.ts` build one `createPartOpener({ client, open: (slug) => openInRail({ client, host }, slug, 'view') })` per view and show a notice for `gone` ("That data page isn't there any more.") and `not-here`. Test in `test/ui/`: the handler passes only `ref` and ignores Edit mode. Gates: `npm run check`, `npm run guest-check`.
-
 ### KI-401: The visual harness draws no embedded parts
 🟣 Minor · found 2026-12-21 · `src/guest/fake-services.ts`, `src/guest/fakes/data.ts` · owner: backend-developer
 **What:** the harness's fake renders return the design's HTML without the bundler, so an `<img data-dc-part>` shows its alt text there, not the picture the real service draws.
@@ -578,6 +568,24 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** WP-D7 is the service side; the harness has no scenario with embeds yet
 **Fix prompt:**
 > In `src/guest/fake-services.ts`, where a fake render returns a document, replace each `<img data-dc-part="slug#part">` whose ref matches `DATA_PART_REF_PATTERN` and whose slug is a fake data page with `<picture data-dc-part="…"><source media="(prefers-color-scheme: dark)" srcset="data:image/svg+xml;base64,…"><img src="data:image/svg+xml;base64,…" width height alt></picture>`, drawing with `drawPartPicture(part, result, size, { drawnOnly: true })` from `src/shared/data/part-picture-svg.ts` as `src/guest/fakes/data.ts` does for the picture route, and `drawPartMessage` for a missing part. Add a scenario under `test/ui/visual/scenarios/` with one embed and one missing part. Test in `test/guest/fake-data.test.ts`. Gates: `npm run check`, then the harness with `--out` a scratch folder.
+
+### KI-403: `dc check` and `dc look` draw embedded parts as empty images
+🟣 Minor · found 2026-12-21 · `src/cli/dc.ts`, `src/service/bundle.ts` (`registerPartPictures`) · owner: backend-developer
+**What:** the agent's `dc check` and `dc look` bundle in their own process, where no part picture provider is registered (only `registerDataRoutes` in the service registers one), so an `<img data-dc-part>` stays as written and shows as an empty image with its alt text in the agent's pictures.
+**Who:** the chat agent checking a design that embeds a data part · **Seen:** an empty box where the part should be in `dc look` pictures
+**Happens:** every embed, in the CLI only (the panel's Checks and the service's `design_check` draw them) · **Effect:** the agent may "fix" a design that is fine
+**Why not fixed now:** found by QA of WP-D7; the CLI is a separate entry and needs its own root and data reader
+**Fix prompt:**
+> In `src/cli/dc.ts`, before a check or look runs, register a provider for the target's designs root, built as `registerDataRoutes` in `src/service/routes/data.ts` builds its own: `registerPartPictures(createPartPictures({ root, locate, read, input, engine }))` with `locate` the same data page guard (slug pattern, `resolveInside`, the folder's type), and call the returned function when the command ends. Test in `test/cli/`: `dc look` on a design with one embed pictures the part (its SVG text in the bundled HTML), and a missing part draws the quiet picture. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-404: Hand-off planning and the static check draw every embed just to list a screen's files
+🟣 Minor · found 2026-12-21 · `src/service/handoff/plan.ts` (`inputsOf`), `src/service/check/static.ts` · owner: backend-developer
+**What:** both call `bundleDocument` only for its `inputs`, but the bundler also reads each embedded data page and draws its parts, so a slow data page can add up to the 15 second picture budget per screen. Not measured.
+**Who:** someone handing off or checking a design that embeds a large or slow data page · **Seen:** a slower hand-off plan or check
+**Happens:** only with embeds of a slow page · **Effect:** a wait; the result is right
+**Why not fixed now:** found by QA of WP-D7, unverified; the callers are other lanes' files
+**Fix prompt:**
+> Add `parts?: boolean` to `BundleOptions` in `src/service/bundle.ts` (default true); when false, `embedPart` leaves the tag as authored and reads nothing. Pass `parts: false` from `inputsOf` in `src/service/handoff/plan.ts` and from the inputs-only bundle in `src/service/check/static.ts`. Test in `test/service/render/bundle-parts.test.ts`: with `parts: false` the provider is never asked and the HTML is byte for byte. Gates: `npm run check`, `npm run guest-check`.
 
 ### KI-410: A data page can't use its design system's chart colours yet
 🟣 Minor · found 2026-12-21 · `src/ui/data/data-view.ts` (`chartPalette({ system: null })`), `src/shared/data/scene/palette.ts` (`systemTokensOfCss`) · owner: backend-developer

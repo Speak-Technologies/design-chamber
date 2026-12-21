@@ -15,6 +15,7 @@ import {
   createLiveFileSource,
   PART_GONE,
   PART_LINK_UNREADABLE,
+  PART_SVG_BUNDLE_BYTES_MAX,
   PART_SVG_BYTES_MAX,
   PART_TOO_BIG,
   PART_TOO_SLOW,
@@ -138,7 +139,8 @@ test('bundle parts: a failing page, a slow page and an oversized picture are qui
     if (slug === 'slow') return new Promise<EmbeddedPage>(() => undefined);
     return { rev: `rev-${slug}`, draw: async (part) => (slug === 'big' ? { light: svgOf('x'.repeat(PART_SVG_BYTES_MAX)), dark: svgOf('d') } : fake.svg(part, { width: 1, height: 1 })) };
   };
-  const result = await bundle(tmp.root, 200);
+  // Long enough for the quick pages on a busy machine; the slow one never answers, so the test waits the whole cap.
+  const result = await bundle(tmp.root, 1500);
   const svgs = decodeAll(result.html);
   assert.ok(svgs.includes(svgOf(`msg ${PART_GONE}`)));
   assert.ok(svgs.includes(svgOf(`msg ${PART_TOO_SLOW}`)));
@@ -203,4 +205,21 @@ test('render cache: the key holds each embedded page revision, a changed page is
   const after = await renders.render('shop', { screen: 'home' });
   assert.notEqual(after.key, during.key, 'drawn at r2 while the page moved to r3: not served again');
   assert.equal(fake.draws.length, draws + 2);
+});
+
+test('bundle parts: every use of one picture counts towards the 8 MB budget, since each is inlined again', async (t) => {
+  const tmp = await useTmpRoot(t);
+  const fake = fakeProvider(t, tmp.root);
+  // Light near the per-picture cap, a tiny dark one: about 512 KB a use, so 16 uses fit in 8 MB and the rest do not.
+  const near = svgOf('x'.repeat(PART_SVG_BYTES_MAX - 100));
+  fake.svg = () => ({ light: near, dark: svgOf('d') });
+  await tmp.writeDesign('shop', pageDesign({ 'index.html': '<img data-dc-part="sales#a">'.repeat(DATA_EMBEDS_PER_DOC_MAX) }));
+  const result = await bundle(tmp.root);
+  const svgs = decodeAll(result.html);
+  const pictured = svgs.filter((one) => one === near).length;
+  assert.equal(pictured, Math.floor(PART_SVG_BUNDLE_BYTES_MAX / (Buffer.byteLength(near) + Buffer.byteLength(svgOf('d')))));
+  assert.ok(pictured < DATA_EMBEDS_PER_DOC_MAX);
+  assert.equal(svgs.filter((one) => one === svgOf(`msg ${PART_TOO_BIG}`)).length, (DATA_EMBEDS_PER_DOC_MAX - pictured) * 2);
+  assert.ok(result.html.length < PART_SVG_BUNDLE_BYTES_MAX * 1.4, 'the document stays near the budget (base64 adds a third)');
+  assert.equal(fake.draws.length, 1, 'drawn once');
 });

@@ -151,7 +151,7 @@ test('qa: a source near the 50 MB file cap: the bundle settles inside the defaul
   assert.equal((result.html.match(/<picture/g) ?? []).length, 20);
 });
 
-test('qa: previewing an older version without the embed must not stop the live design from reloading on a data change', { todo: 'KI-402: a version render overwrites the live note in the embed map' }, async (t) => {
+test('qa: previewing an older version without the embed must not stop the live design from reloading on a data change', async (t) => {
   const rig = await serveData(t);
   const versions = createVersionsService({ store: rig.ctx.store, hub: rig.ctx.hub, log: rig.ctx.log, onDispose: rig.ctx.onDispose, quietMs: 60_000 });
   const embeds = createEmbedMap();

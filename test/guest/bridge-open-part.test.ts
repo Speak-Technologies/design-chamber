@@ -9,10 +9,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { partClick, partRefOf, PART_OPEN_INTERVAL_MS } from '../../src/guest/bridge/parts.ts';
+import { LINK_SELECTOR, partClick, partRefOf, PART_OPEN_INTERVAL_MS, PART_SELECTOR, routeClick } from '../../src/guest/bridge/parts.ts';
 import { createThrottle } from '../../src/guest/bridge/present.ts';
 import { acceptFrameMessage } from '../../src/guest/frame-channel.ts';
-import { createPartOpener, partTargetOf } from '../../src/guest/open-part.ts';
+import { createPartOpener, partOpenNotice, partTargetOf } from '../../src/guest/open-part.ts';
 import { ServiceError } from '../../src/guest/service-client.ts';
 import { BRIDGE_PROTOCOL_VERSION, parseFrameMessage } from '../../src/shared/bridge-protocol.ts';
 
@@ -162,4 +162,56 @@ test('page: a very fast stream of open-part opens once', async () => {
 test('pure: partTargetOf splits a ref into its slug and part', () => {
   assert.deepEqual(partTargetOf('sales-2026#by-region'), { slug: 'sales-2026', part: 'by-region' });
   assert.equal(partTargetOf('sales#by-region#x'), null);
+});
+
+/** A tiny element: `closest` walks up and matches the two selectors the bridge asks. */
+class El {
+  readonly tag: string;
+  readonly attrs: Record<string, string>;
+  readonly parent: El | null;
+  constructor(tag: string, attrs: Record<string, string>, parent: El | null = null) {
+    this.tag = tag;
+    this.attrs = attrs;
+    this.parent = parent;
+  }
+  getAttribute(name: string): string | null {
+    return Object.hasOwn(this.attrs, name) ? (this.attrs[name] ?? null) : null;
+  }
+  private matches(selector: string): boolean {
+    if (selector === PART_SELECTOR) return Object.hasOwn(this.attrs, 'data-dc-part');
+    if (selector === LINK_SELECTOR) return ((this.tag === 'a' || this.tag === 'area') && Object.hasOwn(this.attrs, 'href')) || Object.hasOwn(this.attrs, 'data-dc-goto');
+    throw new Error(`unknown selector ${selector}`);
+  }
+  closest(selector: string): El | null {
+    for (let at: El | null = this; at !== null; at = at.parent) if (at.matches(selector)) return at;
+    return null;
+  }
+}
+
+test('frame: a part inside a link keeps the link (href or data-dc-goto); only an unlinked part sends open-part', () => {
+  const always = (): boolean => true;
+  const link = new El('a', { href: 'screens/checkout.html' });
+  const linkedPicture = new El('img', {}, new El('picture', { 'data-dc-part': 'sales#revenue' }, link));
+  const goto = new El('div', { 'data-dc-goto': 'checkout' });
+  const gotoPicture = new El('img', {}, new El('picture', { 'data-dc-part': 'sales#revenue' }, goto));
+  const loose = new El('img', {}, new El('picture', { 'data-dc-part': 'sales#revenue' }, new El('main', {})));
+  for (const mode of ['play', 'present', 'edit'] as const) {
+    const viaHref = routeClick(linkedPicture, mode, always);
+    assert.equal(viaHref.kind, 'link', `${mode}: a part in <a href> navigates`);
+    assert.equal(viaHref.kind === 'link' ? viaHref.target : null, link);
+    const viaGoto = routeClick(gotoPicture, mode, always);
+    assert.equal(viaGoto.kind === 'link' ? viaGoto.target : null, goto, `${mode}: a part in data-dc-goto navigates`);
+  }
+  assert.deepEqual(routeClick(loose, 'play', always), { kind: 'part', action: 'send', ref: 'sales#revenue' });
+  assert.deepEqual(routeClick(loose, 'edit', always), { kind: 'none' });
+  assert.deepEqual(routeClick(new El('p', {}), 'play', always), { kind: 'none' });
+  assert.deepEqual(routeClick(null, 'play', always), { kind: 'none' });
+});
+
+test('page: what the user is told after a click on a part', () => {
+  assert.equal(partOpenNotice('opened', 'rail'), null);
+  assert.equal(partOpenNotice('busy', 'rail'), null, 'a click too soon says nothing');
+  assert.equal(partOpenNotice('not-here', 'Open it from the rail.'), 'Open it from the rail.');
+  assert.match(partOpenNotice('gone', 'rail') ?? '', /no longer in your Designs folder/);
+  assert.match(partOpenNotice('refused', 'rail') ?? '', /part link/);
 });

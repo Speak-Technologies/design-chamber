@@ -294,7 +294,8 @@ export const createRenderService = (deps: RenderDeps): BrandedRenderService => {
         ...(versionEntry ? { treeHash: versionEntry.treeHash } : {}),
         embeds: result.parts,
       });
-      deps.embeds?.note(slug, entryRel, result.parts.map((part) => part.slug));
+      // Only the live document: a version on show must not replace what the live file embeds (the relay reloads live frames).
+      if (version === undefined) deps.embeds?.note(slug, entryRel, result.parts.map((part) => part.slug));
       const chunks = splitChunks(result.html);
       const meta: RenderMeta = {
         key,

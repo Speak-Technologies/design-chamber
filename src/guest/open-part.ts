@@ -23,6 +23,21 @@ export const partTargetOf = (ref: unknown): PartTarget | null => {
   return SLUG_PATTERN.test(slug) && DATA_ID_PATTERN.test(part) ? { slug, part } : null;
 };
 
+/** What the user is told after a click on a part, or null for nothing (it opened, or a click came too soon). Pure. */
+export const partOpenNotice = (outcome: PartOpenOutcome, notHere: string): string | null => {
+  switch (outcome) {
+    case 'opened':
+    case 'busy':
+      return null;
+    case 'gone':
+      return 'That data page or part is no longer in your Designs folder.';
+    case 'refused':
+      return 'That part link isn’t one Design Chamber reads.';
+    case 'not-here':
+      return notHere;
+  }
+};
+
 export type PartOpenerDeps = {
   client: Pick<ServiceClient, 'call'>;
   /** Opens the data page (the rail's open request). */

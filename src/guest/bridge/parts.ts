@@ -25,3 +25,31 @@ export const partClick = (input: { mode: BridgeMode; value: string | null | unde
   // The interval is spent only on a ref that would be sent.
   return input.allowed() ? { action: 'send', ref } : { action: 'drop' };
 };
+
+/** What the bridge's click handler needs of an element (the DOM's own `closest` and `getAttribute`). */
+export type ClickElement = { closest(selector: string): unknown; getAttribute(name: string): string | null };
+
+export const LINK_SELECTOR = 'a[href], area[href], [data-dc-goto]';
+export const PART_SELECTOR = '[data-dc-part]';
+
+/**
+ * Where a click in the frame goes: a link (`a[href]`, `area[href]`, `[data-dc-goto]`) keeps its own behaviour, even
+ * around a part picture; an unlinked part picture asks to open its data page; anything else is the design's.
+ */
+export const routeClick = <E extends ClickElement>(
+  origin: E | null,
+  mode: BridgeMode,
+  allowed: () => boolean,
+): { kind: 'link'; target: E } | { kind: 'part'; action: 'send'; ref: string } | { kind: 'part'; action: 'drop' } | { kind: 'none' } => {
+  // Safe: `closest` on an element answers an element of the same kind, or null.
+  const near = (selector: string): E | null => (origin === null ? null : ((origin.closest(selector) as E | null) ?? null));
+  // The link wins: a part the agent wrapped in a link (or a `data-dc-goto`) still navigates. Our picture holds no link,
+  // so any link found here is around the part.
+  const target = near(LINK_SELECTOR);
+  if (target !== null) return { kind: 'link', target };
+  const embed = near(PART_SELECTOR);
+  const part = partClick({ mode, value: embed?.getAttribute('data-dc-part'), onEmbed: embed !== null, allowed });
+  if (part.action === 'send') return { kind: 'part', action: 'send', ref: part.ref };
+  if (part.action === 'drop') return { kind: 'part', action: 'drop' };
+  return { kind: 'none' };
+};

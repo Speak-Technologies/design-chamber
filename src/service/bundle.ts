@@ -613,7 +613,6 @@ const embedPart = async (tag: Tag, baseRelDir: string, state: BundleState): Prom
 
   const drawKey = `${slug}#${partId}@${size.width}x${size.height}`;
   let drawAsk = parts.drawn.get(drawKey);
-  const first = drawAsk === undefined;
   if (drawAsk === undefined) {
     drawAsk = page.draw(partId, size).catch(() => null);
     parts.drawn.set(drawKey, drawAsk);
@@ -625,11 +624,9 @@ const embedPart = async (tag: Tag, baseRelDir: string, state: BundleState): Prom
   }
   const bytes = Buffer.byteLength(svgs.light, 'utf8') + Buffer.byteLength(svgs.dark, 'utf8');
   if (Buffer.byteLength(svgs.light, 'utf8') > PART_SVG_BYTES_MAX || Buffer.byteLength(svgs.dark, 'utf8') > PART_SVG_BYTES_MAX) return quiet(PART_TOO_BIG);
-  // A part drawn again at the same size is the same bytes: only its first use counts towards the bundle's budget.
-  if (first) {
-    if (parts.svgBytes + bytes > PART_SVG_BUNDLE_BYTES_MAX) return quiet(PART_TOO_BIG);
-    parts.svgBytes += bytes;
-  }
+  // Every use is inlined again, so every use counts towards the bundle's budget (a repeat is drawn only once).
+  if (parts.svgBytes + bytes > PART_SVG_BUNDLE_BYTES_MAX) return quiet(PART_TOO_BIG);
+  parts.svgBytes += bytes;
   return pictureMarkup(ref, svgs, size, keptAttrs, authoredAlt === undefined ? ' alt=""' : ` ${authoredAlt.raw}`);
 };
 

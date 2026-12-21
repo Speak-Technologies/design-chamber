@@ -32,7 +32,7 @@ import { elementText, openingTag, resolveAnchor } from './anchor.ts';
 import { editProbeOf } from './edit-probe.ts';
 import { readInit } from './init.ts';
 import { classifyGoto, classifyLink, type LinkAction } from './links.ts';
-import { partClick, PART_OPEN_INTERVAL_MS } from './parts.ts';
+import { PART_OPEN_INTERVAL_MS, routeClick } from './parts.ts';
 import { createDigitWatch, createThrottle, dragHasFiles, keyDecision, presentTouchMove, scrollsSideways, swipeOf, type PresentTouch, type TouchPoint } from './present.ts';
 import { buildSelector, tagNameOf } from './selector.ts';
 import { installStorage } from './storage-shim.ts';
@@ -311,17 +311,14 @@ const start = (init: BridgeInit): void => {
     'click',
     (event) => {
       const origin = event.target instanceof Element ? event.target : null;
-      // An embedded part is a picture of ours with no link inside, so it is always nearer than a link around it.
-      const embed = origin?.closest('[data-dc-part]') ?? null;
-      const part = partClick({ mode, value: embed?.getAttribute('data-dc-part'), onEmbed: embed !== null, allowed: partAllowed });
-      if (part.action !== 'none') {
-        event.preventDefault();
-        if (part.action === 'send') post({ type: 'open-part', ref: part.ref });
+      const route = routeClick(origin, mode, partAllowed);
+      if (route.kind === 'none') return;
+      event.preventDefault();
+      if (route.kind === 'part') {
+        if (route.action === 'send') post({ type: 'open-part', ref: route.ref });
         return;
       }
-      const target = origin?.closest('a[href], area[href], [data-dc-goto]') ?? null;
-      if (!target) return;
-      event.preventDefault();
+      const target = route.target;
       const goto = target.getAttribute('data-dc-goto');
       if (goto !== null) {
         act(classifyGoto(goto));

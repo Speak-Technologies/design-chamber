@@ -9,6 +9,7 @@ import { HOST_CLIPBOARD_MAX, PAGE_FILL_VIEWPORT_ID } from '../../shared/limits.t
 import { confirmDelete, continueInChat, copyHtml, copyPath, exportDesign, renameDesign, renameDialog, reveal, revealDesign, toast, type ActionContext } from '../components/actions.ts';
 import { mountComments, type CommentsHandle } from '../components/comments-drawer.ts';
 import { currentDevice } from '../components/device.ts';
+import { openHelp } from '../model/device-model.ts';
 import { createScope, debounce, errorText, h, replace } from '../components/dom.ts';
 import { openAddToFolder } from '../components/folder-actions.ts';
 import { mountDesignWarnings } from '../components/design-warnings.ts';
@@ -20,7 +21,9 @@ import { createRestoreFlow } from '../components/restore-flow.ts';
 import { mountVersions, type VersionsHandle } from '../components/versions-drawer.ts';
 import type { Camera } from '../../guest/camera.ts';
 import { renderSourceKey } from '../../guest/store.ts';
-import { askSelfContained, host, isServiceError, store } from '../guest.ts';
+import { askSelfContained, client, guestHost, host, isServiceError, store } from '../guest.ts';
+import { openInRail } from '../../guest/flows.ts';
+import { createPartOpener, partOpenNotice } from '../../guest/open-part.ts';
 import { inputWords } from '../model/input-words.ts';
 import { askRequestToast } from '../model/ask-bar-model.ts';
 import { viewportLabel, viewportSize, zoomPercent } from '../model/format.ts';
@@ -199,7 +202,9 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
     const pageData = createPageData({ slug, wall: () => wall, dialogHost: options.actions.host, title: () => design().title, viewing: () => viewing !== null });
     // What a comment card does, on the wall and on the Present stage alike.
     let present: PresentHandle | null = null;
-    const commentHandlers: Pick<WallOptions, 'createComment' | 'updateComment' | 'deleteComment' | 'onExternal' | 'onNotice'> = {
+    // A click on an embedded data part (AD-D18): one opener per view, so its one-at-a-time rule holds across frames.
+    const openPart = createPartOpener({ client, open: (target) => openInRail({ client, host: guestHost.client }, target, 'view') });
+    const commentHandlers: Pick<WallOptions, 'createComment' | 'updateComment' | 'deleteComment' | 'onExternal' | 'onNotice' | 'onOpenPart'> = {
       createComment: async (body) => {
         await store.addComment(slug, body);
       },
@@ -219,6 +224,15 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
           },
         }),
       onNotice: (message) => toast('info', message),
+      onOpenPart: (ref) => {
+        openPart(ref).then(
+          (outcome) => {
+            const notice = partOpenNotice(outcome, openHelp(currentDevice(), false).notHere);
+            if (notice !== null) toast('info', notice);
+          },
+          (error: unknown) => toast('error', `Couldn’t open that data page. ${errorText(error)}`),
+        );
+      },
     };
     const wall: WallHandle = createWall(
       {
