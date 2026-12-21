@@ -25,9 +25,6 @@ import type { MediaAddResponse, MediaUploadChunkResponse, MediaUploadStartRespon
 import {
   BOARD_MEDIA_BYTES_MAX,
   BOARD_MEDIA_FILES_MAX,
-  BOARD_PICTURE_BYTES_MAX,
-  BOARD_SVG_PICTURE_BYTES_MAX,
-  BOARD_VIDEO_BYTES_MAX,
   MEDIA_UPLOAD_CHUNK_BYTES,
   MEDIA_UPLOAD_ID_PATTERN,
   MEDIA_UPLOAD_TTL_MS,
@@ -37,7 +34,7 @@ import type { Logger } from '../../context.ts';
 import { ApiError } from '../../http.ts';
 import { CHAMBER_REFUSED, ensureChamberFolder, resolveInside, resolvePlainTarget } from '../../paths.ts';
 import { BOARD_DISK_FULL_MESSAGE, BOARD_NOT_WRITABLE_MESSAGE, mediaTotals, type BoardTarget } from '../board-store.ts';
-import { mediaDisplayName, mediaKindByName, mediaSentences, sha256OfFile, sniffFile } from './sniff.ts';
+import { mediaDisplayName, sha256OfFile, sniffFile } from './sniff.ts';
 import { mediaOverBoardCapMessage, mediaTooManyFilesMessage, type MediaStore } from './store.ts';
 
 export const STAGING_SEGMENTS: readonly string[] = ['.chamber', 'media-staging'];
@@ -48,9 +45,9 @@ const DONE_MAX = 200;
 /** The longest name an upload may give (the saved name is cleaned and cut further). */
 const UPLOAD_NAME_MAX = 1_024;
 
-export const UPLOAD_GONE_MESSAGE = "That upload isn't there any more. Add the file again.";
-export const UPLOADS_BUSY_MESSAGE = `${MEDIA_UPLOADS_OPEN_MAX} files are already being added. Wait for one to finish.`;
-export const UPLOAD_INCOMPLETE_MESSAGE = "Part of the file didn't arrive. Add it again.";
+import { UPLOAD_GONE_MESSAGE, UPLOADS_BUSY_MESSAGE, UPLOAD_INCOMPLETE_MESSAGE, declaredCapRefusal } from '../../../shared/board/media-messages.ts';
+
+export { UPLOAD_GONE_MESSAGE, UPLOADS_BUSY_MESSAGE, UPLOAD_INCOMPLETE_MESSAGE, declaredCapRefusal };
 export const STAGING_LINK_MESSAGE = "This board's .chamber folder is a link, so Design Chamber can't add files to it.";
 export const noSpaceMessage = (name: string): string => `There isn't enough free space on this disk to add ${mediaDisplayName(name)}.`;
 
@@ -63,15 +60,6 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 export const mediaUploadPath = (dir: string, uploadId: string): Promise<string> => {
   if (!MEDIA_UPLOAD_ID_PATTERN.test(uploadId)) throw new ApiError('bad-request', 'That is not an upload id.');
   return resolvePlainTarget(dir, [...STAGING_SEGMENTS, `${uploadId}.part`], { allowAbsent: true });
-};
-
-/** The byte cap the name suggests, for a refusal before any byte (the content decides again at finish). */
-export const declaredCapRefusal = (name: string, bytes: number): string | null => {
-  const hint = mediaKindByName(name);
-  if (hint === 'heic') return mediaSentences.heic(name);
-  if (hint === 'svg') return bytes > BOARD_SVG_PICTURE_BYTES_MAX ? mediaSentences.svgBytes(name) : null;
-  if (hint === 'picture') return bytes > BOARD_PICTURE_BYTES_MAX ? mediaSentences.pictureBytes(name) : null;
-  return bytes > BOARD_VIDEO_BYTES_MAX ? mediaSentences.videoBytes(name) : null;
 };
 
 type Upload = {

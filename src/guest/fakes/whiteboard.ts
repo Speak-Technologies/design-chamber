@@ -6,7 +6,8 @@
 //   - `POST /whiteboards/:slug/board/patch`: the same body rules (400), 409 `stale` when `base` is not the board's
 //     sha, the ops inline or from a text upload, applied with the shared `applyOps`, the result parsed again (422),
 //     the `(writer, seq)` memo, and a `files` event with `origin: 'user'`, the writer and the new sha.
-// The other whiteboard routes (media, templates, imports, embeds) are not built in the service yet and are not here.
+// The media routes are in `./whiteboard-media.ts` (registered here, `media` below). The other whiteboard routes
+// (templates, imports, embeds) are not built in the service yet and are not here.
 // A test or the harness seeds a board with `boards.set(slug, text)` or plays the agent with `agentWrite`.
 
 import { sha256Hex } from '../../shared/agent/ownership.ts';
@@ -16,12 +17,15 @@ import { parseBoard, parseOps } from '../../shared/board/parse.ts';
 import { serializeBoard } from '../../shared/board/serialize.ts';
 import { BOARD_FILE, BOARD_FILE_BYTES_MAX, BOARD_READ_INLINE_BYTES_MAX, BOARD_WRITER_ID_PATTERN, SHA256_PATTERN } from '../../shared/limits.ts';
 import type { FakeLane } from './lane.ts';
+import { registerWhiteboardMedia, type WhiteboardMediaFakes } from './whiteboard-media.ts';
 
 export type WhiteboardFakes = {
   /** board.json of each fake whiteboard, by slug; `null` is a board whose file is not written yet. */
   readonly boards: Map<string, string | null>;
   /** The agent writes board.json: the text is replaced as it is (valid or not) and a plain `files` event follows. */
   agentWrite(slug: string, text: string): void;
+  /** The boards' pictures and videos (W2). */
+  readonly media: WhiteboardMediaFakes;
 };
 
 const GONE = 'That design no longer exists. It may have been deleted.';
@@ -111,8 +115,13 @@ export const register = (fake: FakeLane): WhiteboardFakes => {
     return answer;
   });
 
+  const media = registerWhiteboardMedia(fake, boards, (slug) => {
+    textOf(slug);
+  });
+
   return {
     boards,
+    media,
     agentWrite: (slug, text) => {
       boards.set(slug, text);
       fake.emit(slug, 'files', [BOARD_FILE]);

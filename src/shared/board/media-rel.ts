@@ -10,6 +10,9 @@
 // required to be NFC: an agent on macOS may write NFD names and point at them; clashes are compared NFC and case-folded.
 
 import { stripDisplayControls } from '../display-text.ts';
+import { cleanReferenceName } from '../file-name.ts';
+import { BOARD_MEDIA_EXTENSION, type BoardMediaType } from './media-sniff.ts';
+import type { BoardFile } from './schema.ts';
 
 /** Longest rel a route takes. */
 export const BOARD_MEDIA_REL_MAX = 1_024;
@@ -50,3 +53,37 @@ export const isBoardMediaRel = (rel: unknown, options: { allowEmbeds?: boolean }
 
 /** How two names compare for a clash: NFC, case folded (Windows and macOS fold; folding everywhere keeps one answer). */
 export const mediaNameKey = (name: string): string => name.normalize('NFC').toLowerCase();
+
+/** Extensions that name each type as the user gave it: kept when they match what the bytes are. */
+const EXTENSIONS_OF: Readonly<Record<BoardMediaType, readonly string[]>> = {
+  png: ['png', 'apng'],
+  jpeg: ['jpg', 'jpeg', 'jfif'],
+  webp: ['webp'],
+  gif: ['gif'],
+  avif: ['avif'],
+  svg: ['svg'],
+  mp4: ['mp4', 'm4v'],
+  webm: ['webm'],
+};
+
+/** The name a file of `type` is saved as: the user's name, cleaned, with an extension that says what it really is. */
+export const mediaFileName = (name: string, type: BoardMediaType): string => {
+  const clean = cleanReferenceName(name);
+  const dot = clean.lastIndexOf('.');
+  const stem = dot > 0 ? clean.slice(0, dot) : clean;
+  const extension = dot > 0 ? clean.slice(dot + 1).toLowerCase() : '';
+  return EXTENSIONS_OF[type].includes(extension) ? clean : `${stem}.${BOARD_MEDIA_EXTENSION[type]}`;
+};
+
+/** Every `assets/` or `embeds/` file an item names (pictures, videos, embed snapshots): what clean-up keeps. */
+export const usedMediaRels = (board: BoardFile): Set<string> => {
+  const used = new Set<string>();
+  for (const page of board.pages) {
+    for (const item of page.items) {
+      const record = item as { type?: unknown; src?: unknown; snapshot?: unknown };
+      if ((record.type === 'image' || record.type === 'video') && typeof record.src === 'string') used.add(mediaNameKey(record.src));
+      if (record.type === 'embed' && typeof record.snapshot === 'string') used.add(mediaNameKey(record.snapshot));
+    }
+  }
+  return used;
+};

@@ -295,6 +295,7 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
 
   const hooks: FakeWhiteboardHooks = {
     boards: fakes.boards,
+    media: fakes.media,
     agentWrite: (slug, text) => {
       fakes.agentWrite(slug, text);
       touch(slug);

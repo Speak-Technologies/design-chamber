@@ -15,6 +15,7 @@ import path from 'node:path';
 
 import type { MediaPreviewResponse, OkResponse } from '../../../shared/api.ts';
 import { isBoardMediaRel } from '../../../shared/board/media-rel.ts';
+import { isWebp } from '../../../shared/board/media-sniff.ts';
 import { BOARD_POSTER_BYTES_MAX, BOARD_PREVIEW_SIZES, SHA256_PATTERN, UPLOAD_ID_PATTERN } from '../../../shared/limits.ts';
 import type { Logger, UploadStore } from '../../context.ts';
 import { ApiError } from '../../http.ts';
@@ -28,19 +29,14 @@ const PREVIEW_READ_MAX = 4 * 1024 * 1024;
 /** Previews waiting for the maker at once; more answer `unavailable` until it catches up. */
 const QUEUE_MAX = 64;
 
-export const POSTER_REFUSED_MESSAGE = "That poster isn't a WebP picture Design Chamber can keep.";
-export const POSTER_STALE_MESSAGE = 'The video changed since that poster was made.';
+import { POSTER_REFUSED_MESSAGE, POSTER_STALE_MESSAGE } from '../../../shared/board/media-messages.ts';
+
+export { POSTER_REFUSED_MESSAGE, POSTER_STALE_MESSAGE };
 
 /** Makes one preview WebP of a picture (the offline browser); null when it can't. */
 export type PreviewMaker = (input: { file: string; type: string; width: number; height: number; size: number }) => Promise<Uint8Array | null>;
 
-/** A WebP by its container: `RIFF`, the size it says matching the bytes, `WEBP`, then a VP8, VP8L or VP8X chunk. */
-export const isWebp = (bytes: Uint8Array): boolean => {
-  if (bytes.length < 20) return false;
-  const text = (at: number, length: number): string => String.fromCharCode(...bytes.subarray(at, at + length));
-  const riff = (bytes[4] ?? 0) | ((bytes[5] ?? 0) << 8) | ((bytes[6] ?? 0) << 16) | ((bytes[7] ?? 0) * 0x1000000);
-  return text(0, 4) === 'RIFF' && text(8, 4) === 'WEBP' && riff + 8 === bytes.length && ['VP8 ', 'VP8L', 'VP8X'].includes(text(12, 4));
-};
+export { isWebp };
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 

@@ -24,28 +24,22 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 import type { MediaAddResponse, MediaAsset, MediaChunkResponse, MediaCleanResponse, MediaCopyResponse, MediaListResponse, OkResponse } from '../../../shared/api.ts';
-import { isBoardMediaRel, mediaNameKey } from '../../../shared/board/media-rel.ts';
+import { isBoardMediaRel, mediaFileName, mediaNameKey, usedMediaRels } from '../../../shared/board/media-rel.ts';
 import { parseBoard } from '../../../shared/board/parse.ts';
 import type { BoardFile } from '../../../shared/board/schema.ts';
 import { BOARD_MEDIA_BYTES_MAX, BOARD_MEDIA_FILES_MAX, MEDIA_READ_CHUNK_BYTES, REFERENCE_UNDO_MS } from '../../../shared/limits.ts';
 import type { ChangeHub, Logger, SelfWrites } from '../../context.ts';
 import { ApiError } from '../../http.ts';
 import { moveNoReplace, resolveInside, resolvePlainTarget, samePath } from '../../paths.ts';
-import { cleanReferenceName, uniqueReferenceName } from '../../references/types.ts';
+import { uniqueReferenceName } from '../../../shared/file-name.ts';
 import { boardTextOf, mediaTotals, readBoardFile, type BoardTarget } from '../board-store.ts';
-import { BOARD_MEDIA_EXTENSION, handleSource, mediaDisplayName, openNoFollow, sha256OfFile, sniffMedia, type BoardMediaType, type MediaFacts } from './sniff.ts';
+import { handleSource, mediaDisplayName, openNoFollow, sha256OfFile, sniffMedia, type MediaFacts } from './sniff.ts';
 
 // ---- sentences ----
 
-export const MEDIA_GONE_MESSAGE = (rel: string): string => `${mediaDisplayName(rel)} isn't in this board any more.`;
-export const MEDIA_UNDO_GONE_MESSAGE = "That can't be undone any more.";
-export const MEDIA_ASSETS_LINK_MESSAGE = "This board's assets folder is a link, so Design Chamber can't add files to it.";
-export const MEDIA_BOARD_UNREADABLE_MESSAGE = "This board can't be read right now, so no files were cleaned up. Try again in a moment.";
-export const MEDIA_BUSY_MESSAGE = "Another program is using this board's assets folder. Close it and try again.";
-export const MEDIA_KEEPS_APPEARING_MESSAGE = "Files keep appearing in this board's assets folder while Design Chamber adds one. Try again.";
-export const mediaTooManyFilesMessage = (): string => `This board already has ${BOARD_MEDIA_FILES_MAX} pictures and videos. Clean up unused files to add more.`;
-export const mediaOverBoardCapMessage = (name: string): string =>
-  `${mediaDisplayName(name)} would take this board's pictures and videos over ${BOARD_MEDIA_BYTES_MAX / (1024 * 1024)} MB. Clean up unused files first.`;
+import { MEDIA_GONE_MESSAGE, MEDIA_UNDO_GONE_MESSAGE, MEDIA_ASSETS_LINK_MESSAGE, MEDIA_BOARD_UNREADABLE_MESSAGE, MEDIA_BUSY_MESSAGE, MEDIA_KEEPS_APPEARING_MESSAGE, mediaTooManyFilesMessage, mediaOverBoardCapMessage } from '../../../shared/board/media-messages.ts';
+
+export { MEDIA_GONE_MESSAGE, MEDIA_UNDO_GONE_MESSAGE, MEDIA_ASSETS_LINK_MESSAGE, MEDIA_BOARD_UNREADABLE_MESSAGE, MEDIA_BUSY_MESSAGE, MEDIA_KEEPS_APPEARING_MESSAGE, mediaTooManyFilesMessage, mediaOverBoardCapMessage };
 
 const ASSETS = 'assets';
 /** Tries at a free name before giving up (a file keeps appearing at the name picked). */
@@ -61,39 +55,9 @@ export const MEDIA_RELS_MAX = BOARD_MEDIA_FILES_MAX;
 const codeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | null)?.code;
 const isGone = (error: unknown): boolean => codeOf(error) === 'ENOENT' || codeOf(error) === 'ENOTDIR';
 
-/** Extensions that name each type as the user gave it: kept when they match what the bytes are. */
-const EXTENSIONS_OF: Readonly<Record<BoardMediaType, readonly string[]>> = {
-  png: ['png', 'apng'],
-  jpeg: ['jpg', 'jpeg', 'jfif'],
-  webp: ['webp'],
-  gif: ['gif'],
-  avif: ['avif'],
-  svg: ['svg'],
-  mp4: ['mp4', 'm4v'],
-  webm: ['webm'],
-};
+export { mediaFileName };
 
-/** The name a file of `type` is saved as: the user's name, cleaned, with an extension that says what it really is. */
-export const mediaFileName = (name: string, type: BoardMediaType): string => {
-  const clean = cleanReferenceName(name);
-  const dot = clean.lastIndexOf('.');
-  const stem = dot > 0 ? clean.slice(0, dot) : clean;
-  const extension = dot > 0 ? clean.slice(dot + 1).toLowerCase() : '';
-  return EXTENSIONS_OF[type].includes(extension) ? clean : `${stem}.${BOARD_MEDIA_EXTENSION[type]}`;
-};
-
-/** Every `assets/` or `embeds/` file an item names (pictures, videos, embed snapshots): what clean-up keeps. */
-export const usedMediaRels = (board: BoardFile): Set<string> => {
-  const used = new Set<string>();
-  for (const page of board.pages) {
-    for (const item of page.items) {
-      const record = item as { type?: unknown; src?: unknown; snapshot?: unknown };
-      if ((record.type === 'image' || record.type === 'video') && typeof record.src === 'string') used.add(mediaNameKey(record.src));
-      if (record.type === 'embed' && typeof record.snapshot === 'string') used.add(mediaNameKey(record.snapshot));
-    }
-  }
-  return used;
-};
+export { usedMediaRels };
 
 type FileFacts = { facts: MediaFacts; sha: string };
 type Located = { file: string; size: number; key: string };

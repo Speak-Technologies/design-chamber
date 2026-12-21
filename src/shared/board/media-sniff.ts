@@ -733,3 +733,11 @@ export const bytesSource = (bytes: Uint8Array): MediaByteSource => ({
 /** The byte cap of a picture, an SVG or a video. */
 export const mediaBytesCap = (facts: Pick<MediaFacts, 'kind' | 'type'>): number =>
   facts.type === 'svg' ? BOARD_SVG_PICTURE_BYTES_MAX : facts.kind === 'video' ? BOARD_VIDEO_BYTES_MAX : BOARD_PICTURE_BYTES_MAX;
+
+/** A WebP by its container: `RIFF`, the size it says matching the bytes, `WEBP`, then a VP8, VP8L or VP8X chunk. */
+export const isWebp = (bytes: Uint8Array): boolean => {
+  if (bytes.length < 20) return false;
+  const text = (at: number, length: number): string => String.fromCharCode(...bytes.subarray(at, at + length));
+  const riff = (bytes[4] ?? 0) | ((bytes[5] ?? 0) << 8) | ((bytes[6] ?? 0) << 16) | ((bytes[7] ?? 0) * 0x1000000);
+  return text(0, 4) === 'RIFF' && text(8, 4) === 'WEBP' && riff + 8 === bytes.length && ['VP8 ', 'VP8L', 'VP8X'].includes(text(12, 4));
+};
