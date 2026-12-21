@@ -8,7 +8,7 @@ import { stripDisplayControls } from '../../shared/display-text.ts';
 import { noteTextsOf, type NoteText } from '../../shared/find-notes.ts';
 import { findInSource, findInText, findTextProblem, FIND_MATCHES_MAX, type FindMatch, type FindOptions, type FindResult } from '../../shared/find-text.ts';
 import { LAYOUT_FILE, type LayoutJson } from '../../shared/layout-json.ts';
-import { decodeText } from '../../shared/source-edit.ts';
+import { decodeText, escapeText } from '../../shared/source-edit.ts';
 import type { AgentWall, Screen, Viewport } from '../../shared/types.ts';
 import { resolveWalls, screensOfWall } from '../../shared/walls.ts';
 
@@ -139,6 +139,8 @@ export type FileHits = { file: FindFile; sha: string; text: string; result: Find
 export type NoteHit = { note: NoteText; count: number };
 
 export type FindSearch = {
+  /** The words and options this search ran with: both requests are built from them, never from what the fields say now. */
+  query: FindQuery;
   files: FileHits[];
   /** Files that answered an error: listed, never silently skipped. */
   failed: { file: FindFile; error: string }[];
@@ -329,6 +331,9 @@ export const replaceAllView = (totals: Totals, off: string | null): ReplaceAllVi
 
 // ---------------------------------------------------------------- the requests
 
+// Both requests take the find text and the two options from `search.query` (what the list on show was found with) and only the
+// replacement from `query` (the field now), so a half-changed option can never pair with an older list's index or count.
+
 /** The files and notes Replace all would write, with the count it expects. Null when nothing can be replaced. */
 export const replaceAllRequest = (search: FindSearch, query: FindQuery): ReplaceTextRequest | null => {
   const totals = totalsOf(search);
@@ -337,7 +342,8 @@ export const replaceAllRequest = (search: FindSearch, query: FindQuery): Replace
   const notes = search.notes.map((hit) => hit.note.id);
   if (notes.length > 0 && search.layoutSha !== null) files.push({ file: LAYOUT_FILE, base: search.layoutSha });
   if (files.length > FIND_FILES_MAX || (files.length === 0 && notes.length === 0)) return null;
-  return { op: 'replace-text', files, find: query.find, replace: query.replace, matchCase: query.matchCase, wholeWord: query.wholeWord, expectCount: totals.replaceable, notes };
+  const { find, matchCase, wholeWord } = search.query;
+  return { op: 'replace-text', files, find, replace: query.replace, matchCase, wholeWord, expectCount: totals.replaceable, notes };
 };
 
 /** Replace one place: that file and its `base`, `at` the match's index in the list the page holds (locked ones counted). */
@@ -345,7 +351,21 @@ export const replaceOneRequest = (search: FindSearch, query: FindQuery, item: Fi
   if (item.kind !== 'match' || item.match.locked) return null;
   const hit = search.files.find((one) => one.file.file === item.file.file);
   if (hit === undefined || hit.result.matches[item.index] !== item.match) return null;
-  return { op: 'replace-text', files: [{ file: hit.file.file, base: hit.sha }], find: query.find, replace: query.replace, matchCase: query.matchCase, wholeWord: query.wholeWord, expectCount: 1, notes: [], at: { file: hit.file.file, index: item.index } };
+  const { find, matchCase, wholeWord } = search.query;
+  return { op: 'replace-text', files: [{ file: hit.file.file, base: hit.sha }], find, replace: query.replace, matchCase, wholeWord, expectCount: 1, notes: [], at: { file: hit.file.file, index: item.index } };
+};
+
+/**
+ * After Replace one, the step to show on the re-searched list: the first match of that file that starts at or after the END of what was
+ * written (the service writes the replacement as escaped text), so a replacement that holds the found text ("bag" to "bags") is not
+ * found again and edited twice. The file has none left there: the first place of a later file in `order`; none at all: -1.
+ */
+export const indexAfterReplace = (items: readonly FindItem[], done: { file: string; from: number; replace: string }, order: readonly string[]): number => {
+  const end = done.from + escapeText(done.replace).length;
+  const same = items.findIndex((item) => item.kind === 'match' && item.file.file === done.file && item.match.from >= end);
+  if (same >= 0) return same;
+  const rank = order.indexOf(done.file);
+  return items.findIndex((item) => item.kind === 'match' && order.indexOf(item.file.file) > rank);
 };
 
 /** Why Replace is off right now, or null: an old version, a phone, a query the service would refuse. */

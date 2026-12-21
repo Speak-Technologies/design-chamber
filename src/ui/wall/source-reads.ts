@@ -9,6 +9,9 @@ import { describeError } from '../model/layers-model.ts';
 /** Sources read at once. */
 export const READ_CONCURRENCY = 6;
 
+/** The answer for a screen whose file the agent has not written yet: not a failure, there is just nothing to read. */
+export const NOT_WRITTEN = 'Not written yet.';
+
 export type SourceRead = { ok: true; sha: string; text: string } | { ok: false; error: string };
 
 export type SourceReads = {
@@ -27,7 +30,7 @@ export const createSourceReads = (slug: string, detail: () => DesignDetailRespon
   const read = async (screen: string | null): Promise<SourceRead> => {
     const files = detail().files;
     const stamp = stampOf(screen === null ? files.entry : files.screens[screen]);
-    if (stamp === null) return { ok: false, error: 'Not written yet.' };
+    if (stamp === null) return { ok: false, error: NOT_WRITTEN };
     const key = screen ?? '';
     const have = kept.get(key);
     if (have !== undefined && have.stamp === stamp) return { ok: true, sha: have.sha, text: have.text };

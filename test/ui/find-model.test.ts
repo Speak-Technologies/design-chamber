@@ -11,6 +11,7 @@ import {
   countLine,
   FIND_COPY,
   FIND_FILES_MAX,
+  indexAfterReplace,
   itemsOf,
   listRows,
   noteContextOf,
@@ -130,7 +131,7 @@ describe('the search', () => {
   });
 });
 
-const search = (reads: FileRead[], query: FindQuery, layout: LayoutJson | null = null, notes: FindSearch['notes'] = [], layoutSha: string | null = null): FindSearch => ({ ...searchFiles(reads, query, layout), notes, layoutSha });
+const search = (reads: FileRead[], query: FindQuery, layout: LayoutJson | null = null, notes: FindSearch['notes'] = [], layoutSha: string | null = null): FindSearch => ({ query, ...searchFiles(reads, query, layout), notes, layoutSha });
 
 describe('notes', () => {
   const layout = layoutOf({
@@ -304,6 +305,55 @@ describe('the requests', () => {
     assert.equal(replaceOneRequest(s, query, items[0]!), null);
     const note = { kind: 'note' as const, key: 'n', note: { id: 'n', owner: 'user' as const, wall: null, text: 't', max: 1 }, count: 1 };
     assert.equal(replaceOneRequest(s, query, note), null);
+  });
+
+  test('both requests carry the words and options the list was found with; only the replacement is read from the field now', () => {
+    const s = search([read('home', HOME)], query, layout);
+    const items = itemsOf(listRows(s));
+    const moved: FindQuery = { ...query, find: 'other', replace: 'Log on', matchCase: true, wholeWord: true };
+    const one = replaceOneRequest(s, moved, items[1]!);
+    assert.equal(one?.find, 'Sign in');
+    assert.equal(one?.matchCase, false);
+    assert.equal(one?.wholeWord, false);
+    assert.equal(one?.replace, 'Log on');
+    const all = replaceAllRequest(s, moved);
+    assert.deepEqual([all?.find, all?.matchCase, all?.wholeWord, all?.replace], ['Sign in', false, false, 'Log on']);
+  });
+
+  test('after Replace one the step moves past the written text, so "bag" to "bags" adds one s per place', () => {
+    const query2: FindQuery = { find: 'bag', replace: 'bags', matchCase: false, wholeWord: false };
+    let text = '<p>one bag</p><p>two bag</p><p>bagel</p>';
+    const order = ['screens/home.html'];
+    const run = (): { items: ReturnType<typeof itemsOf>; s: FindSearch } => {
+      const s = search([{ file: { file: 'screens/home.html', screen: 'home', title: 'Home' }, sha: 'x', text }], query2);
+      return { s, items: itemsOf(listRows(s)) };
+    };
+    let { items } = run();
+    assert.equal(items.length, 3);
+    let at = 0;
+    for (let step = 0; step < 3; step += 1) {
+      const item = items[at]!;
+      assert.equal(item.kind, 'match');
+      if (item.kind !== 'match') return;
+      // what the service writes: the matched run replaced by the escaped replacement
+      text = text.slice(0, item.match.from) + query2.replace + text.slice(item.match.to);
+      const next = run();
+      items = next.items;
+      at = indexAfterReplace(items, { file: 'screens/home.html', from: item.match.from, replace: query2.replace }, order);
+      if (step < 2) assert.ok(at >= 0 && items[at]?.kind === 'match' && (items[at] as { match: { from: number } }).match.from >= item.match.from + query2.replace.length, `step ${step}`);
+    }
+    assert.equal(text, '<p>one bags</p><p>two bags</p><p>bagsel</p>');
+  });
+
+  test('indexAfterReplace: none left in that file goes to a later file; none at all is -1', () => {
+    const a: FindFile = { file: 'a.html', screen: 'a', title: 'A' };
+    const b: FindFile = { file: 'b.html', screen: 'b', title: 'B' };
+    const q2: FindQuery = { find: 'x', replace: 'y', matchCase: false, wholeWord: false };
+    const s = search([{ file: a, sha: '1', text: '<p>x</p>' }, { file: b, sha: '2', text: '<p>x</p>' }], q2);
+    const items = itemsOf(listRows(s));
+    assert.equal(indexAfterReplace(items, { file: 'a.html', from: 3, replace: 'y' }, ['a.html', 'b.html']), 1);
+    assert.equal(indexAfterReplace(items, { file: 'b.html', from: 3, replace: 'y' }, ['a.html', 'b.html']), -1);
+    assert.equal(indexAfterReplace([], { file: 'a.html', from: 3, replace: 'y' }, ['a.html']), -1);
   });
 
   test('Replace is off for an old version, a phone, and a refused query, in that order', () => {

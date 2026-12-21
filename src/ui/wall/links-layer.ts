@@ -8,7 +8,7 @@ import type { DesignDetailResponse } from '../../shared/api.ts';
 import { h } from '../components/dom.ts';
 import { CONNECTORS_MAX, connectorOf, LINK_COPY, linkTitle, marksOf, partBox, type Box, type LinkMark } from '../model/links-model.ts';
 import { rectOf } from './frame-probe.ts';
-import type { SourceReads } from './source-reads.ts';
+import { NOT_WRITTEN, type SourceReads } from './source-reads.ts';
 import type { Board } from './wall-types.ts';
 import type { WallHandle } from './wall.ts';
 
@@ -101,7 +101,7 @@ export const createLinksLayer = (input: {
       const answer = answers[at];
       if (answer === undefined || !answer.ok) {
         // A screen that isn't written yet has no links; a read that failed is told.
-        if (answer !== undefined && answer.error !== 'Not written yet.') failed += 1;
+        if (answer !== undefined && answer.error !== NOT_WRITTEN) failed += 1;
         marksCache.delete(id);
         return;
       }

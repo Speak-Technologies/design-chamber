@@ -114,6 +114,21 @@ export const run = async (helpers) => {
     await closeMenu();
     check(await p.guest(`return doc.activeElement === doc.querySelector(${q(menuButton('Pricing'))})`), `${tag}: focus goes back to the ⋯ button`);
 
+    // 2b. Export picture on the board's menu starts ONE export and shows no error (a stray `else` once ran it twice: "already running")
+    {
+      const started = () => p.guest('return win.__dcFake.exports.started().length');
+      const toasts = async () => JSON.parse(await p.host('JSON.stringify(window.__host.toasts.map((t) => t.message))'));
+      const [startedBefore, toastsBefore] = [await started(), (await toasts()).length];
+      await openMenuFor('Pricing');
+      await p.click(`${MENU} [role=menuitem]`, { text: 'Export picture' });
+      await p.settle(1800);
+      const errors = (await toasts()).slice(toastsBefore);
+      check(errors.length === 0, `${tag}: Export picture on a board's ⋯ shows no error toast (${errors.join(' | ')})`);
+      check((await started()) - startedBefore === 1, `${tag}: and starts one export (${(await started()) - startedBefore})`);
+      await p.guest(`doc.querySelectorAll('.dc-export-notice .oc-sdk-btn, .dc-notices [aria-label="Dismiss"]').forEach((b) => b.click()); return true`);
+      await p.settle(400);
+    }
+
     // 3. the last screen: Move down says why inside the option; the arrow keys reach it; Enter does nothing
     await openMenuFor('Checkout');
     check(await p.guest(`return doc.querySelector('${MENU} [role=menuitem][id$="-down"]').getAttribute('aria-disabled') === 'true'`), `${tag}: Move down is aria-disabled on the last screen`);

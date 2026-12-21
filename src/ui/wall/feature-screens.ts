@@ -298,6 +298,9 @@ export const mount: FeatureMount = (ctx) => {
     const extraEntries = extras.flatMap((extra) => extra.entries(press));
     const extraItems = extraEntries.length > 0 ? [{ separator: true } as const, ...extraEntries] : [];
     const items = [...own, ...sizeItems, ...extraItems, ...exportItems];
+    // The one feature that added this entry. (A braced `if` inside a loop here once swallowed the Export `else` below: Export ran twice.)
+    const extraOwner = (id: string): (typeof extras)[number] | undefined =>
+      extras.find((extra) => extra.entries(press).some((entry) => 'id' in entry && entry.id === id));
     openMenu(
       anchor,
       items,
@@ -308,7 +311,7 @@ export const mount: FeatureMount = (ctx) => {
         else if (id === 'directions') askForDirections(screenId, anchor);
         else if (id === SIZES_ENTRY && viewport !== undefined) setTimeout(() => sizesFor(wall)?.open(screenId, viewport, anchor), 0);
         else if (id === MOVE_TO_WALL_ENTRY) setTimeout(() => moves?.open(screenId, anchor), 0);
-        else for (const extra of extras) if (extra.entries(press).some((entry) => 'id' in entry && entry.id === id)) extra.select(id, press);
+        else if (extraOwner(id) !== undefined) extraOwner(id)?.select(id, press);
         else if ((id === 'export-png' || id === 'export-pdf') && exportable && viewport !== undefined) exports.boardPick(id === 'export-pdf' ? 'pdf' : 'png', screenId, viewport);
       },
       menu.notes,

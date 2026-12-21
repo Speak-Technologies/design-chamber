@@ -107,6 +107,7 @@ export const mountFindBar = (handlers: FindHandlers): FindBarHandle => {
   close.title = `${FIND_COPY.close} (Esc)`;
   close.classList.add('dc-find-close');
   const replaceOne = btn({ label: FIND_COPY.replaceOne, variant: 'outline', size: 'xs', onClick: handlers.onReplaceOne });
+  replaceOne.el.classList.add('dc-find-one');
   const replaceAll = btn({ label: FIND_COPY.replaceAll, variant: 'default', size: 'xs', onClick: handlers.onReplaceAll });
   replaceAll.el.classList.add('dc-find-all');
 

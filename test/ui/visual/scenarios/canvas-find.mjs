@@ -170,6 +170,21 @@ export const run = async (helpers) => {
     await p.guest(`const s = doc.querySelector('.dc-find-scope'); s.value = 'wall'; s.dispatchEvent(new Event('change', { bubbles: true })); return true`);
     await checkSoon(async () => (await live()) === '6 places on 2 screens', `${tag}: This wall widens it again`);
 
+    // 9b. Replace one "bag" with "bags" three times: the replacement holds the found text, so the step must move past what was written
+    // ("n of 6" goes 2, 3, 4) and not stay on it: a step that stayed would edit the same place again ("bagss") on the next press.
+    {
+      await p.type('.dc-find-input[data-find=replace]', 'bags');
+      await checkSoon(async () => (await count(ITEMS)) === 6, `${tag}: six places before the one-by-one replace`);
+      await p.click('.dc-find-step[aria-label="Next match"]');
+      await checkSoon(async () => straight((await text('.dc-find-position')) ?? '') === '1 of 6', `${tag}: on the first place`);
+      for (let press = 1; press <= 3; press += 1) {
+        await checkSoon(async () => (await disabled('.dc-find-one')) === false, `${tag}: Replace is ready for press ${press}`, 12000);
+        await p.click('.dc-find-one');
+        await checkSoon(async () => (await disabled('.dc-find-one')) === false && straight((await text('.dc-find-position')) ?? '') === `${press + 1} of 6`, `${tag}: press ${press} moves the step on to ${press + 1} of 6, not back onto the place it wrote (${await text('.dc-find-position')})`, 12000);
+      }
+      await p.shot(`${tag}-9b-one-by-one`);
+    }
+
     // 10. Escape closes and gives the keyboard back to the Find button; Ctrl+F opens it again with the word selected
     await p.key('Escape', { focus: '.dc-find-input[data-find=find]' });
     await checkSoon(async () => !(await visible(BAR)), `${tag}: Escape closes the bar`);

@@ -15,6 +15,7 @@ import {
   countLine,
   FIND_COPY,
   FIND_TYPING_MS,
+  indexAfterReplace,
   itemsOf,
   listRows,
   noticeLines,
@@ -42,7 +43,7 @@ import {
   type ReplaceTextRequest,
 } from '../model/find-model.ts';
 import { describeError } from '../model/layers-model.ts';
-import { createSourceReads } from './source-reads.ts';
+import { createSourceReads, NOT_WRITTEN } from './source-reads.ts';
 import { HAND_STYLE_NOTICE_MS } from '../model/properties-model.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
 import { undoSlotFor } from './feature-undo.ts';
@@ -78,6 +79,12 @@ export const mount: FeatureMount = (ctx) => {
   let seq = 0;
   let typingTimer = 0;
   let revealTimer = 0;
+  /** A change of words or options is waiting for its search (the typing timer): Replace waits too, so it never pairs a new option with an old list. */
+  let pending = false;
+  /** The `seq` of the search that is reading the files now (it is the one on show only while `seq` still equals it). */
+  let readingSeq = -1;
+  /** After Replace one: where the written text ends, so the step moves past it instead of finding it again. */
+  let afterReplace: { file: string; from: number; replace: string } | null = null;
   let pendingReveal: { screen: string | null; selector: string | null } | null = null;
   let outlined: { screen: string | null } | null = null;
   
@@ -137,6 +144,7 @@ export const mount: FeatureMount = (ctx) => {
   /** `quiet`: a refresh after a change (a replace, the agent writing): the list stays on show and the step is kept where it can be. */
   const runSearch = async (quiet: boolean): Promise<void> => {
     window.clearTimeout(typingTimer);
+    pending = false;
     const problem = queryProblem(query);
     seq += 1;
     const mine = seq;
@@ -165,8 +173,23 @@ export const mount: FeatureMount = (ctx) => {
       paint();
     }
     const keep = quiet && current >= 0 ? (items[current]?.key ?? null) : null;
-    const fileReads = await readAll(files, mine);
+    // Kept until a search that finishes uses it: the files changing under the replace can start a search that this one then replaces.
+    if (!quiet) afterReplace = null;
+    const done = afterReplace;
+    readingSeq = mine;
+    if (quiet) paint();
+    const allReads = await readAll(files, mine);
     if (disposed || mine !== seq) return;
+    readingSeq = -1;
+    // A screen the agent has not written yet has nothing to search: it is skipped, not counted as one that failed.
+    const fileReads = allReads.filter((one) => !('error' in one && one.error === NOT_WRITTEN));
+    if (fileReads.length === 0) {
+      setSearch(null, null);
+      status = { kind: 'empty', text: FIND_COPY.noScreens };
+      clearOutline();
+      paint();
+      return;
+    }
     const detail = detailNow();
     const layout = detail.layout?.layout ?? null;
     const { files: hits, failed } = searchFiles(fileReads, query, layout);
@@ -174,10 +197,14 @@ export const mount: FeatureMount = (ctx) => {
       page || scope === 'screen'
         ? []
         : searchNotes({ layout, agentNotes: detail.design.notes ?? [], query, scope, wall: ctx.walls.open(), wallIds: wallIds() });
-    const next: FindSearch = { files: hits, failed, notes, layoutSha: detail.layout?.sha ?? null };
+    const next: FindSearch = { query: { ...query }, files: hits, failed, notes, layoutSha: detail.layout?.sha ?? null };
     setSearch(next, keep);
+    if (done !== null) {
+      afterReplace = null;
+      current = indexAfterReplace(items, done, files.map((file) => file.file));
+    }
     const totals = totalsOf(next);
-    if (failed.length === files.length) status = { kind: 'error', text: FIND_COPY.serviceDown };
+    if (failed.length === fileReads.length) status = { kind: 'error', text: FIND_COPY.serviceDown };
     else if (totals.places === 0) status = { kind: 'none', text: FIND_COPY.none(query.find) };
     else status = { kind: 'results', rows };
     if (current < 0 && !quiet) result = null;
@@ -191,6 +218,7 @@ export const mount: FeatureMount = (ctx) => {
       void runSearch(false);
       return;
     }
+    pending = true;
     typingTimer = window.setTimeout(() => void runSearch(false), FIND_TYPING_MS);
   };
 
@@ -246,7 +274,7 @@ export const mount: FeatureMount = (ctx) => {
 
   // ---------------------------------------------------------------- replacing
 
-  const send = async (request: ReplaceTextRequest, which: 'one' | 'all', lockedLeft: number): Promise<void> => {
+  const send = async (request: ReplaceTextRequest, which: 'one' | 'all', lockedLeft: number, written: { file: string; from: number; replace: string } | null = null): Promise<void> => {
     if (busy !== null) return;
     busy = which;
     refusal = null;
@@ -258,6 +286,7 @@ export const mount: FeatureMount = (ctx) => {
       if (response.edit.undoable) undoSlot.edited(response.edit.id);
       notice.saved(response.edit, HAND_STYLE_NOTICE_MS);
       reads.clear();
+      afterReplace = written;
       const parts = [response.edit.label.endsWith('.') ? response.edit.label : `${response.edit.label}.`];
       if (which === 'all' && lockedLeft > 0) parts.push(`${plural(lockedLeft, 'place')} in locked parts ${lockedLeft === 1 ? 'was' : 'were'} left as ${lockedLeft === 1 ? 'it was' : 'they were'}.`);
       result = parts.join(' ');
@@ -279,7 +308,7 @@ export const mount: FeatureMount = (ctx) => {
     if (search === null) return;
     const request = replaceOneRequest(search, query, item);
     if (request === null) return;
-    void send(request, 'one', 0);
+    void send(request, 'one', 0, item.kind === 'match' ? { file: item.file.file, from: item.match.from, replace: query.replace } : null);
   };
 
   const replaceAll = (): void => {
@@ -302,7 +331,9 @@ export const mount: FeatureMount = (ctx) => {
   const view = (): FindView => {
     const totals = search === null ? null : totalsOf(search);
     const problem = queryProblem(query);
-    const reason = replaceOff({ viewing: ctx.viewing() !== null, phone, problem });
+    // Replace waits while the list is being found again (words or options just changed, or the files are being read): its requests carry that list's numbers.
+    const waiting = pending || readingSeq === seq;
+    const reason = replaceOff({ viewing: ctx.viewing() !== null, phone, problem }) ?? (waiting ? FIND_COPY.searching : null);
     const listing = status.kind === 'results' && search !== null && totals !== null;
     const empty = { places: 0, replaceable: 0, locked: 0, screens: 0, notePlaces: 0, capped: false, unreadable: 0, failed: 0 };
     const shown = totals ?? empty;
@@ -400,6 +431,7 @@ export const mount: FeatureMount = (ctx) => {
     if (!open || bar === null) return;
     open = false;
     seq += 1;
+    pending = false;
     window.clearTimeout(typingTimer);
     clearOutline();
     bar.el.hidden = true;

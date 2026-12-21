@@ -236,7 +236,7 @@ export const run = async (helpers) => {
         });
         gaps.shift();
         gaps.sort((a, b) => a - b);
-        return { p95: gaps[Math.floor(gaps.length * 0.95)], max: gaps[gaps.length - 1], n: gaps.length };
+        return { p50: gaps[Math.floor(gaps.length * 0.5)], p95: gaps[Math.floor(gaps.length * 0.95)], max: gaps[gaps.length - 1], n: gaps.length };
       })()`);
         await q.send('Emulation.setCPUThrottlingRate', { rate: 1 });
         return result;
@@ -251,7 +251,7 @@ export const run = async (helpers) => {
       const without = await pan();
       console.log(`  pan without Show links at CPU x4: p95 ${without.p95.toFixed(1)} ms, max ${without.max.toFixed(1)} ms over ${without.n} frames`);
       // Frames come in steps of one refresh (16.7 ms), so "no cost" is: not a step more than the same wall without the lines.
-      check(withLinks.p95 < 20 || withLinks.p95 <= without.p95 + 17, `${tag}: Show links adds no cost to panning 120 screens at CPU x4 (p95 ${withLinks.p95.toFixed(1)} ms with, ${without.p95.toFixed(1)} ms without)`);
+      check((withLinks.p95 < 20 || withLinks.p95 <= without.p95 + 17) && withLinks.p50 <= without.p50 + 17, `${tag}: Show links adds no cost to panning 120 screens at CPU x4 (p95 ${withLinks.p95.toFixed(1)} ms with, ${without.p95.toFixed(1)} ms without; median ${withLinks.p50.toFixed(1)} with, ${without.p50.toFixed(1)} without)`);
       await q.close();
     }
 

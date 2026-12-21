@@ -1,5 +1,5 @@
 // WP-C6 UI on the REAL built service (`?live=1`), on a scratch designs root a runner made (it does nothing unless DC_LIVE_PORT, DC_LIVE_TOKEN and
-// DC_LIVE_ROOT are set; the runner is /tmp/opencode/live/run-c6ui.mjs, which writes the design `live-coffee` with Home, Pricing and Checkout).
+// DC_LIVE_ROOT are set; the runner is `node test/ui/visual/live-run.mjs c6-ui-live --out <scratch folder>`, which seeds the design `live-coffee` with Home, Pricing and Checkout).
 // It proves the wire, not the look: Find "month" (6 places on 3 screens) and Replace all with "week", the three files on disk, Undo puts every file
 // back byte for byte; Link to… on a Home paragraph writes data-dc-goto and Show links draws a line for it; Show layout guides writes
 // layout.json `guides` and Hide takes the key away.
