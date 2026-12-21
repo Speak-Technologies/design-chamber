@@ -175,6 +175,36 @@ export const locateElement = (tree: ScanTree, target: ElementTarget): LocatedEle
 };
 
 /**
+ * The path a frame would report for the source element at `index` (Phase 4 AD-H4, the Layers panel): one step per
+ * element from `<body>`, each with its parent's counts as a browser builds the parent (`slotsOf`: rows written
+ * straight in a table get the `tbody` step the browser adds). Steps only, no id, class or text: cheap enough for every
+ * row. Only for `highlight`: an edit always uses the target the frame reports for what it selected (AD-H1), never one
+ * made from the source, so markup a browser rebuilds is still caught. Null outside `<body>` or past `ELEMENT_DEPTH_MAX`.
+ */
+export const stepsOfIndex = (tree: ScanTree, index: number): ElementTarget['steps'] | null => {
+  const body = bodyOf(tree);
+  if (body === null) return null;
+  const chain: number[] = [];
+  for (let at = index; at !== body; at = tree.elements[at]?.parent ?? -1) {
+    if (at === -1 || chain.length >= ELEMENT_DEPTH_MAX) return null;
+    chain.unshift(at);
+  }
+  if (chain.length === 0) return null;
+  const steps: ElementTarget['steps'] = [];
+  let parent = body;
+  for (const child of chain) {
+    const family = slotsOf(tree, parent);
+    const slot = family.find((one) => ('rows' in one ? one.rows.includes(child) : one.index === child));
+    if (slot === undefined) return null;
+    const same = family.filter((one) => one.tag === slot.tag);
+    steps.push({ tag: slot.tag, nth: same.indexOf(slot), of: same.length, children: family.length });
+    if ('rows' in slot) steps.push({ tag: 'tr', nth: slot.rows.indexOf(child), of: slot.rows.length, children: slot.rows.length });
+    parent = child;
+  }
+  return steps.length > ELEMENT_DEPTH_MAX ? null : steps;
+};
+
+/**
  * Whether a style or element edit may touch this element (AD-H2): not `html`, `head`, `body`, a
  * script, style, template, noscript, title, meta, link or base; nothing inside `head`, a template,
  * a noscript or a raw-text element; nothing inside `svg` or `math` (the `svg` itself may be styled).
