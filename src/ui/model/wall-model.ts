@@ -70,10 +70,10 @@ export const readyTimerMs = (ms: number, recover: boolean, phase: 'request' | 'd
 /** Whether the stall timer of load `mine` gives up on the frame: only the current load, and only while it still loads. */
 export const shouldStall = (mine: number, token: number, state: string): boolean => mine === token && state === 'loading';
 
-/** Live design frames on a phone: its memory and battery are the tightest (documentation/specs/native-extras.md §2.2). */
-export const PHONE_LIVE_FRAMES_MAX = 2;
+/** Live design frames on a phone: as many as the rail (the owner's call, 2026-12-21; it was 2 for memory and battery, documentation/specs/native-extras.md §2.2). */
+export const PHONE_LIVE_FRAMES_MAX = 4;
 
-/** How many artboards stay loaded: the page 12, the rail 4, a phone 2 whichever layout it shows. */
+/** How many artboards stay loaded: the page 12, the rail 4, a phone 4 whichever layout it shows. */
 export const liveBudget = (compact: boolean, form: 'phone' | 'tablet' | 'desktop'): number =>
   form === 'phone' ? PHONE_LIVE_FRAMES_MAX : compact ? RAIL_LIVE_FRAMES_MAX : PAGE_LIVE_FRAMES_MAX;
 

@@ -66,7 +66,7 @@ export const PRESENT_PRELOAD_MAX = 2;
 
 /**
  * How many screens to keep loaded beside the one on stage: two, but never past the wall's own live-frame budget (the stage
- * itself takes one of it), so a phone (2 live frames) keeps only the next screen ready.
+ * itself takes one of it), so a budget of 2 keeps only the next screen ready (a phone has 4 since 2026-12-21, so it keeps both).
  */
 export const presentPreloadCount = (liveBudget: number): number => Math.max(0, Math.min(PRESENT_PRELOAD_MAX, liveBudget - 1));
 
