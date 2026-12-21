@@ -46,8 +46,11 @@ export type FakeDataHooks = {
   counts: () => { query: number; trace: number; rows: number };
   /** The last trace's ref. */
   lastTrace: () => TraceRef | null;
-  /** The agent writes the page: a new title (and a `files` event, as the watcher sends). */
-  agentWrite: (slug: string, title: string) => void;
+  /**
+   * The agent writes the page: a new title (and a `files` event, as the watcher sends). `change` makes its numbers
+   * differ from then on: `nudge` adds to every chart value, `dropFirst` takes each chart's first category away.
+   */
+  agentWrite: (slug: string, title: string, change?: AgentChange) => void;
   /** The page's folder goes (a `removed` event). */
   remove: (slug: string) => void;
   /** Every data-file upload chunk takes this long (ms): the progress line and Stop stay up. 0 lets them through. */
@@ -64,6 +67,24 @@ export type FakeDataHooks = {
   breakJson: (slug: string, broken: boolean) => void;
   /** The service's warnings for a page from now on (a newer schema, a part left out); a `files` event follows. */
   setWarnings: (slug: string, warnings: { code: string; message: string }[]) => void;
+};
+
+export type AgentChange = { nudge?: number; dropFirst?: boolean };
+
+/** A chart's answer after the agent's change (KI-113 scenario): other answers as they were. */
+const afterChange = (result: PartResult, change: AgentChange | undefined): PartResult => {
+  const data = result.data as { kind?: string; x?: { values?: unknown[] }; series?: { values: unknown[] }[] } | null;
+  if (change === undefined || data === null || data.kind !== 'chart' || !Array.isArray(data.series)) return result;
+  const cut = change.dropFirst === true ? 1 : 0;
+  const bump = change.nudge ?? 0;
+  return {
+    ...result,
+    data: {
+      ...data,
+      ...(data.x ? { x: { ...data.x, values: (data.x.values ?? []).slice(cut) } } : {}),
+      series: data.series.map((s) => ({ ...s, values: s.values.slice(cut).map((v) => (typeof v === 'number' ? v + bump : v)) })),
+    } as PartResult['data'],
+  };
 };
 
 export type FakeDataLog = {
@@ -310,7 +331,7 @@ const spendDefinition = (): DataJson =>
 
 // ---------------------------------------------------------------- the fake
 
-type Page = { title: string; definition: () => DataJson; results: () => PartResult[]; failLoads: number; datasets: DatasetView[]; removed: Set<string>; broken?: boolean; warnings?: { code: string; message: string }[] };
+type Page = { title: string; definition: () => DataJson; results: () => PartResult[]; failLoads: number; change?: AgentChange; datasets: DatasetView[]; removed: Set<string>; broken?: boolean; warnings?: { code: string; message: string }[] };
 
 /** A source as the Sources panel lists it. */
 const datasetView = (id: string, title: string, fields: Partial<DatasetView> = {}): DatasetView => ({
@@ -485,6 +506,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
         firstReplyTries += body.parts === undefined || body.parts.includes('first-reply') ? 1 : 0;
         all = supportResults(firstReplyTries <= 1);
       }
+      all = all.map((r) => afterChange(r, page.change));
       const results = Array.isArray(body.parts) ? all.filter((r) => body.parts?.includes(r.part)) : all;
       return { results, formulas: [], filterOptions: {}, readAloud: [], rejected: [] };
     },
@@ -724,11 +746,12 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     },
     counts: () => ({ ...counts }),
     lastTrace: () => lastTrace,
-    agentWrite: (slug, title) => {
+    agentWrite: (slug, title, change) => {
       const page = pages.get(slug);
       const summary = summaries.get(slug);
       if (page === undefined || summary === undefined) return;
       page.title = title;
+      if (change !== undefined) page.change = change;
       const next = { ...summary, title, updated: new Date().toISOString() };
       summaries.set(slug, next);
       deps.updateArtifact(next);

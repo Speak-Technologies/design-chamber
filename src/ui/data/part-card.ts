@@ -17,7 +17,7 @@ import { h, nextId } from '../components/dom.ts';
 import { fallbackTable, resultNotes, sceneInputOf, textNodesOf } from '../model/data-result-model.ts';
 import { formatValue } from '../../shared/data/scene/format.ts';
 import type { TextNode } from '../../shared/data/types.ts';
-import { fallbackCaption, nextMarkIndex } from '../model/data-marks-model.ts';
+import { drawnDataKey, fallbackCaption, markIndexAfterRedraw, markRefKey, nextMarkIndex } from '../model/data-marks-model.ts';
 import { PART_ACTION_LABEL, partAsOf, textPartLabel, partMenuEntries, partStateAction, type DataLayout, type PartAction } from '../model/data-view-model.ts';
 import { bindMark, drawScene, markOf } from './render/scene-dom.ts';
 import { whenIdle } from './idle.ts';
@@ -106,7 +106,8 @@ const fallbackOf = (input: SceneInput, title: string, locale: string, timeZone: 
   );
 };
 
-type Drawn = { key: string; data: unknown; marks: HTMLButtonElement[]; scene: Scene | null };
+/** `data` is the answer drawn; `same` its text, so the same numbers read again leave the drawing (and focus) alone. */
+type Drawn = { key: string; data: unknown; same: string; marks: HTMLButtonElement[]; scene: Scene | null };
 
 export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard => {
   const titleId = nextId('dc-data-part-title');
@@ -145,6 +146,24 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
     if (button === undefined) return;
     button.tabIndex = 0;
     if (focus) button.focus();
+  };
+
+  // A redraw replaces every mark: the one with the focus or the Tab stop is remembered by its ref and given them back
+  // in the new drawing (else the one in its place), so a re-read of the page never drops the keyboard (KI-113).
+  type FocusMemo = { focused: boolean; ref: string | null; previous: number };
+  const rememberFocus = (): FocusMemo => {
+    const before = marks();
+    const focused = before.find((button) => button === button.ownerDocument.activeElement) ?? null;
+    const wanted = focused ?? before[active] ?? null;
+    const mark = wanted === null ? undefined : markOf(wanted);
+    return { focused: focused !== null, ref: mark === undefined ? null : markRefKey(mark.ref), previous: wanted === null ? 0 : before.indexOf(wanted) };
+  };
+  const giveFocusBack = (memo: FocusMemo): void => {
+    const list = marks();
+    active = 0;
+    const index = markIndexAfterRedraw(list.map((button) => { const mark = markOf(button); return mark === undefined ? '' : markRefKey(mark.ref); }), memo.ref, memo.previous);
+    setActive(index, false);
+    if (memo.focused) list[index]?.focus({ preventScroll: true });
   };
 
   // Marks: one Tab stop per part (the last one used), arrows between them, Enter or a click opens the trace.
@@ -242,10 +261,10 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
     const values: HTMLButtonElement[] = [];
     // The engine's nodes when it sent them (values and links); the plan's paragraphs otherwise.
     const lines = nodes === null ? part.text.map((line) => h(tag, null, line)) : [h(tag, null, ...nodes.map((node) => nodeOf(node, values)))];
+    const memo = rememberFocus();
     body.replaceChildren(h('div', { class: `dc-data-text${fade ? ' dc-data-fade' : ''}`, 'data-style': style }, ...lines));
-    drawn = values.length > 0 ? { key, data, marks: values, scene: null } : null;
-    active = 0;
-    setActive(0, false);
+    drawn = values.length > 0 ? { key, data, same: key, marks: values, scene: null } : null;
+    giveFocusBack(memo);
   };
 
   // A table wider than its card scrolls sideways in the body: the edge with more past it fades, and the first column
@@ -276,6 +295,13 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
     }
     const key = `scene:${part.scene.width}x${part.scene.height}:${deps.locale}:${part.title}:${part.summary}`;
     if (drawn !== null && drawn.key === key && drawn.data === data) return;
+    // The page was read again (the agent wrote it, a feed event) and the numbers are the same: nothing to draw (KI-113).
+    const same = drawnDataKey(data);
+    if (drawn !== null && drawn.key === key && drawn.same === same) {
+      drawn.data = data;
+      return;
+    }
+    const memo = rememberFocus();
     const fade = shape.startsWith('loading');
     const scene = layoutPart(input, { width: part.scene.width, height: part.scene.height, locale: deps.locale, timeZone: deps.timeZone });
     const picture = drawScene(scene, { partTitle: part.title, coarse: deps.coarse });
@@ -295,9 +321,8 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
       if (table !== null && picture.el.isConnected) picture.el.after(table);
     });
     shape = key;
-    drawn = { key, data, marks: picture.marks, scene };
-    active = 0;
-    setActive(0, false);
+    drawn = { key, data, same, marks: picture.marks, scene };
+    giveFocusBack(memo);
   };
 
   const paintMenu = (): void => {

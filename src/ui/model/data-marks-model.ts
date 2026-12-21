@@ -74,3 +74,26 @@ export const placeTooltip = (
   const y = flipY ? pointer.y - TOOLTIP_GAP - tip.h : pointer.y + TOOLTIP_GAP;
   return { x: Math.max(bounds.left, x), y: Math.max(bounds.top, y), flipX, flipY };
 };
+
+// ---- the same mark after a redraw (KI-113)
+
+/** A value as JSON with every object's keys in order, so two equal answers give the same text. */
+const sortedJson = (value: unknown): string =>
+  JSON.stringify(value, (_key, inner: unknown) =>
+    inner !== null && typeof inner === 'object' && !Array.isArray(inner)
+      ? Object.fromEntries(Object.entries(inner as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : inner,
+  ) ?? 'undefined';
+
+/** Which mark this is, whatever was drawn around it: its ref (part, slot and key) as text. */
+export const markRefKey = (ref: SceneMark['ref']): string => sortedJson(ref);
+
+/** A part's answer as text: the same text means the same numbers, so the drawing stays as it is. */
+export const drawnDataKey = (data: unknown): string => sortedJson(data);
+
+/** Where focus and the Tab stop go after a redraw: the same mark if it is still drawn, else the same place in the list. */
+export const markIndexAfterRedraw = (refs: readonly string[], wanted: string | null, previous: number): number => {
+  if (refs.length === 0) return 0;
+  const found = wanted === null ? -1 : refs.indexOf(wanted);
+  return found >= 0 ? found : Math.max(0, Math.min(refs.length - 1, previous));
+};

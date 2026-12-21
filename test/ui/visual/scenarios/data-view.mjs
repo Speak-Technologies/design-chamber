@@ -299,6 +299,73 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
     }
   }
 
+  // ------------------------------------------------------------ the agent writes the page: focus and an open trace stay (KI-113)
+  if (part('reread')) {
+    for (const [surface, width, theme, device] of [['page', 1400, 'dark', null], ['panel', 320, 'light', null], ['panel', PHONE.width, 'dark', PHONE.device]]) {
+      const tag = `${surface === 'page' ? 'page' : device ? 'phone' : 'rail'}-${width}-${theme}-data-reread`;
+      console.log(tag);
+      const p = await open({ surface, width, height: device ? PHONE.height : 900, theme, label: tag, device });
+      await openData(p, 'store-performance');
+      const marks = '.dc-data-part[data-part="revenue-by-region"] .dc-data-mark';
+      const focused = () => p.guest(`const a = doc.activeElement; return { mark: !!a?.matches?.(${JSON.stringify(marks)}), label: a?.getAttribute?.('aria-label') ?? '', tab: a?.tabIndex ?? null, same: a === win.__dcHeld, body: a === doc.body }`);
+      const write = async (title, change) => {
+        await p.host(`${DATA}.agentWrite('store-performance', ${JSON.stringify(title)}, ${JSON.stringify(change ?? null) === 'null' ? 'undefined' : JSON.stringify(change)}); true`);
+        await checkSoon(() => p.guest(`return doc.querySelector(".dc-data-title").textContent === ${JSON.stringify(title)}`), `${tag}: the page is read again ("${title}")`);
+        await sleep(500);
+      };
+      const where = (label) => label.split(':')[0];
+      await p.guest(`doc.querySelector('.dc-data-part[data-part="revenue-by-region"]').scrollIntoView({ block: 'center' }); doc.querySelector(${JSON.stringify(marks)}).focus(); return true`);
+      // A real keyboard walk: two steps right, to the third bar.
+      await p.key('ArrowRight');
+      await p.key('ArrowRight');
+      const before = await focused();
+      check(before.mark && before.tab === 0, `${tag}: the arrows walk to a bar ("${before.label}")`);
+      await p.guest('win.__dcHeld = doc.activeElement; return true');
+
+      // The same numbers read again: nothing is drawn again, the very same bar keeps the focus.
+      await write('Store performance, same numbers');
+      const same = await focused();
+      check(same.same, `${tag}: the same numbers read again leave the bar (and focus) alone`);
+
+      // New numbers: the bars are drawn again, and focus and the Tab stop are on the same bar in the new drawing.
+      await write('Store performance, new numbers', { nudge: 1 });
+      await checkSoon(async () => (await focused()).label !== before.label, `${tag}: the bar's number changed`);
+      const after = await focused();
+      check(after.mark && !after.same && where(after.label) === where(before.label) && after.tab === 0, `${tag}: after new numbers, focus is on the same bar in the new drawing ("${after.label}")`);
+      await p.key('ArrowRight');
+      const walked = await focused();
+      check(walked.mark && walked.label !== after.label, `${tag}: and the keyboard goes on from there ("${walked.label}")`);
+      await p.key('ArrowLeft');
+
+      // A trace open on that bar stays on it through a redraw, hung from the new button.
+      await enter(p, `${marks}[tabindex="0"]`);
+      await p.waitFor('return !!doc.querySelector(".dc-data-trace .dc-data-trace-value")', 'the trace');
+      // On the rail and the phone focus is in the bottom card now: the bar is the one before Enter.
+      const tracedOn = where(after.label);
+      await write('Store performance, newer numbers', { nudge: 2 });
+      const held = await p.guest(`
+        const card = doc.querySelector('.dc-data-trace');
+        const anchor = [...doc.querySelectorAll(${JSON.stringify(marks)})].find((b) => b.getAttribute('aria-expanded') === 'true');
+        const c = card?.getBoundingClientRect(); const a = anchor?.getBoundingClientRect();
+        return { open: !!card, anchored: !!anchor && anchor.isConnected, on: anchor?.getAttribute('aria-label') ?? '', top: c ? Math.round(c.top) : null, below: !!a && !!c && Math.abs(c.top - (a.bottom + 4)) <= 2 };`);
+      const placed = surface !== 'page' || held.below;
+      check(held.open && held.anchored && where(held.on) === tracedOn && placed, `${tag}: the open trace stays on its bar through a redraw${surface === 'page' ? ', placed under it' : ''} (${JSON.stringify(held)})`);
+      await p.shot(`${tag}-01-trace-kept`);
+      await p.key('Escape');
+      await checkSoon(async () => { const f = await focused(); return f.mark && where(f.label) === tracedOn; }, `${tag}: Escape gives focus back to that bar`);
+
+      // The bar goes (the agent took its region away): the trace closes, says why, and focus stays in the page.
+      const first = await p.guest(`return doc.querySelector(${JSON.stringify(marks)}).getAttribute('aria-label')`);
+      await enter(p, marks);
+      await p.waitFor('return !!doc.querySelector(".dc-data-trace .dc-data-trace-value")', 'the first bar\'s trace');
+      await write('Store performance, a region gone', { nudge: 2, dropFirst: true });
+      const gone = await p.guest(`return { open: !!doc.querySelector('.dc-data-trace'), said: doc.querySelector('.dc-data-view > [role=status]')?.textContent ?? '', body: doc.activeElement === doc.body || !doc.activeElement, first: doc.querySelector(${JSON.stringify(marks)}).getAttribute('aria-label') }`);
+      check(!gone.open && gone.said === 'The number you were looking at changed, so its card closed.' && !gone.body && where(gone.first) !== where(first), `${tag}: when its bar goes, the trace closes, says so, and focus stays in the page (${JSON.stringify(gone)})`);
+      await p.shot(`${tag}-02-trace-gone`);
+      await p.close();
+    }
+  }
+
   // ------------------------------------------------------------ the Checks badge on a data page (round 4 P3)
   if (part('checks')) {
     for (const [surface, width, theme, device] of [['page', 1400, 'dark', null], ['page', 1400, 'light', null], ['panel', 320, 'light', null], ['panel', 480, 'dark', null], ['panel', PHONE.width, 'dark', PHONE.device]]) {

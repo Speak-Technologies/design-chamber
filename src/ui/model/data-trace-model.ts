@@ -109,3 +109,6 @@ export const traceWhat = (answer: { group?: unknown }, markLabel: string): strin
 
 /** The card's accessible name: its title, and which group when known. */
 export const traceDialogName = (what: string | null): string => (what === null ? TRACE_TITLE : `${TRACE_TITLE}: ${what}`);
+
+/** Said to a screen reader when the number an open trace was about is no longer on the page after it was read again. */
+export const TRACE_GONE = 'The number you were looking at changed, so its card closed.';

@@ -51,8 +51,10 @@ import { createPartCard, type PartCard } from './part-card.ts';
 import { columnDecimals, fileTextOf, firstRowsCell, usedColumnsOf } from '../model/data-rows-model.ts';
 import { openRowsSheet } from './rows-table.ts';
 import { openTraceCard, type TraceCard } from './trace-card.ts';
+import { TRACE_GONE } from '../model/data-trace-model.ts';
 import { whenIdle } from './idle.ts';
 import { markOf } from './render/scene-dom.ts';
+import { markRefKey } from '../model/data-marks-model.ts';
 
 export const DATA_GONE_MESSAGE = 'This data page isn’t there any more.';
 const LOAD_FAILED = 'Couldn’t open this data page.';
@@ -232,9 +234,12 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     });
   };
 
+  /** Which number the open trace is about, so a redraw can find its new button (KI-113). */
+  let traceOn: { partId: string; ref: string } | null = null;
   const openTrace = (button: HTMLButtonElement, mark: SceneMark, part: PlannedPart): void => {
     trace?.close();
     const ref = mark.ref;
+    traceOn = { partId: part.id, ref: markRefKey(ref) };
     // The number says its card is open (and keeps a tint) until the card closes.
     button.setAttribute('aria-haspopup', 'dialog');
     button.setAttribute('aria-expanded', 'true');
@@ -250,10 +255,38 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
         rowsFor(ref, null, `Rows behind ${view.shown}`, `${partName(part)} · ${view.dataset}`, part.id);
       },
       onClosed: () => {
-        button.setAttribute('aria-expanded', 'false');
+        (trace?.anchor() ?? button).setAttribute('aria-expanded', 'false');
         trace = null;
+        traceOn = null;
       },
     });
+  };
+
+  /**
+   * The page was read again and the number an open trace hangs from was drawn again: the card moves to the new button.
+   * Gone from the page (or not drawn now): the card closes, a screen reader hears why, and focus stays in the page.
+   * It is never placed against a button that is no longer there.
+   */
+  const followTrace = (): void => {
+    const open = trace;
+    const on = traceOn;
+    if (open === null || on === null || open.anchor().isConnected) return;
+    const card = cards.get(on.partId);
+    const next = card?.marks().find((b) => {
+      const m = markOf(b);
+      return m !== undefined && markRefKey(m.ref) === on.ref;
+    });
+    if (next !== undefined) {
+      next.setAttribute('aria-haspopup', 'dialog');
+      next.setAttribute('aria-expanded', 'true');
+      open.reanchor(next);
+      return;
+    }
+    open.close();
+    say(TRACE_GONE);
+    const doc = root.ownerDocument;
+    const now = doc.activeElement;
+    if (now === null || now === doc.body || !now.isConnected) (card?.marks().find((b) => b.tabIndex === 0) ?? header.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
   };
 
   const showPartRows = (part: PlannedPart): void => {
@@ -291,6 +324,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       for (const entry of entries) {
         const id = entry.target instanceof HTMLElement ? entry.target.dataset.part : undefined;
         if (id !== undefined) cards.get(id)?.setNear(entry.isIntersecting);
+        followTrace();
       }
     },
     { root: scroll, rootMargin: '25% 0px' },
@@ -302,6 +336,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       idle = null;
       for (const card of cards.values()) {
         if (card.drawNow()) {
+          followTrace();
           drainLater();
           return;
         }
@@ -329,6 +364,10 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   };
 
   const draw = (): void => {
+    drawView();
+    followTrace();
+  };
+  const drawView = (): void => {
     if (disposed) return;
     root.dataset.phase = phase.kind;
     if (phase.kind !== 'ready' || page === null) {

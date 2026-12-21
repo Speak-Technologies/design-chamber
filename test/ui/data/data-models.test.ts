@@ -7,11 +7,12 @@ import { test } from 'node:test';
 
 import type { DataTraceResponse } from '../../../src/shared/api.ts';
 import type { PlannedPart, ViewPlan } from '../../../src/shared/data/view-plan.ts';
+import type { TraceRef } from '../../../src/shared/data/types.ts';
 import { fallbackTable, FALLBACK_ROWS_MAX, resultNotes, sceneInputOf, textNodesOf } from '../../../src/ui/model/data-result-model.ts';
 import { dataLayoutOf, hostPaletteTokens, partAsOf, partMenuEntries, partStateAction, viewStatus, headerChips, changeAction } from '../../../src/ui/model/data-view-model.ts';
 import { traceView, TRACE_SOURCE_LINES } from '../../../src/ui/model/data-trace-model.ts';
 import { pagesNeeded, rowsCaption, rowsWindow, ROW_HEIGHT } from '../../../src/ui/model/data-rows-model.ts';
-import { markHitBox, markLabel, nextMarkIndex, placeTooltip, COARSE_TARGET } from '../../../src/ui/model/data-marks-model.ts';
+import { drawnDataKey, markHitBox, markIndexAfterRedraw, markLabel, markRefKey, nextMarkIndex, placeTooltip, COARSE_TARGET } from '../../../src/ui/model/data-marks-model.ts';
 
 const part = (over: Partial<PlannedPart> = {}): PlannedPart => ({
   id: 'revenue',
@@ -337,6 +338,32 @@ test('on a coarse pointer every mark target is at least 44 px, centred on the ma
   assert.equal(box.x + box.w / 2, 103);
   assert.deepEqual(markHitBox({ x: 100, y: 50, w: 80, h: 60 }, true), { x: 100, y: 50, w: 80, h: 60 });
   assert.equal(markHitBox({ x: 100, y: 50, w: 6, h: 6 }, false).w, 16);
+  // Pinned in numbers, not the constant (review nit): a finger gets 44 by 44, a mouse 16 by 16.
+  assert.deepEqual([markHitBox({ x: 0, y: 0, w: 6, h: 6 }, true).w, markHitBox({ x: 0, y: 0, w: 6, h: 6 }, true).h], [44, 44]);
+  assert.deepEqual([markHitBox({ x: 0, y: 0, w: 6, h: 6 }, false).w, markHitBox({ x: 0, y: 0, w: 6, h: 6 }, false).h], [16, 16]);
+});
+
+test('after a redraw, focus and the Tab stop go back to the same mark, found by its ref (KI-113)', () => {
+  const a: TraceRef = { part: 'p', slot: 'point', key: { x: 'Mar', series: 'EU' } };
+  const b: TraceRef = { part: 'p', slot: 'point', key: { x: 'Apr', series: 'EU' } };
+  const c: TraceRef = { part: 'p', slot: 'point', key: { x: 'May', series: 'EU' } };
+  assert.equal(markRefKey(a), markRefKey({ slot: 'point', key: { series: 'EU', x: 'Mar' }, part: 'p' }), 'the key does not hang on property order');
+  assert.notEqual(markRefKey(a), markRefKey(b));
+  // The same mark moved (a bar was added before it): found where it is now.
+  assert.equal(markIndexAfterRedraw([markRefKey(c), markRefKey(a), markRefKey(b)], markRefKey(a), 0), 1);
+  // Gone: the same place, kept inside the new list.
+  assert.equal(markIndexAfterRedraw([markRefKey(b), markRefKey(c)], markRefKey(a), 5), 1);
+  assert.equal(markIndexAfterRedraw([markRefKey(b), markRefKey(c)], null, 1), 1);
+  assert.equal(markIndexAfterRedraw([], markRefKey(a), 3), 0);
+});
+
+test('a part redraws only when its numbers changed, not when the same answer comes again (KI-113)', () => {
+  const one = { kind: 'chart', series: [{ name: 'A', values: [1, 2, null] }] };
+  assert.equal(drawnDataKey(one), drawnDataKey(structuredClone(one)));
+  assert.notEqual(drawnDataKey(one), drawnDataKey({ kind: 'chart', series: [{ name: 'A', values: [1, 3, null] }] }));
+  assert.equal(drawnDataKey(undefined), drawnDataKey(undefined));
+  // The service may send the same answer with its keys in another order: still the same numbers.
+  assert.equal(drawnDataKey({ kind: 'number', value: 3, format: { type: 'number' } }), drawnDataKey({ format: { type: 'number' }, value: 3, kind: 'number' }));
 });
 
 test('a mark is named by what it is, its value and its part', () => {

@@ -25,7 +25,13 @@ export type TraceCardOptions = {
   onClosed?: () => void;
 };
 
-export type TraceCard = { close: () => void };
+export type TraceCard = {
+  close: () => void;
+  /** The number was drawn again: hang the card from the new button (focus goes back to it on close). */
+  reanchor: (next: HTMLButtonElement) => void;
+  /** The button it hangs from now. */
+  anchor: () => HTMLButtonElement;
+};
 
 const line = (label: string, ...value: (Node | string | null)[]): HTMLElement => h('div', { class: 'dc-data-trace-line' }, h('dt', null, label), h('dd', null, ...value));
 
@@ -58,6 +64,8 @@ const viewOf = (view: TraceView, what: string | null, onShowRows: () => void): {
 
 export const openTraceCard = (options: TraceCardOptions): TraceCard => {
   let closed = false;
+  let anchor = options.anchor;
+  let moveAnchor: (next: HTMLButtonElement) => void = () => undefined;
   const onClose = (): void => {
     closed = true;
     options.onClosed?.();
@@ -73,6 +81,7 @@ export const openTraceCard = (options: TraceCardOptions): TraceCard => {
     foot = pop.foot;
     close = () => pop.close();
     reposition = pop.reposition;
+    moveAnchor = (next) => pop.reanchor(next);
   } else {
     // The rail's bottom card is not modal: it closes on Escape while focus is in it, and gives focus back here.
     const sheet = openSheet(options.host, {
@@ -80,7 +89,7 @@ export const openTraceCard = (options: TraceCardOptions): TraceCard => {
       variant: 'bottom',
       onClose: () => {
         onClose();
-        if (options.anchor.isConnected) options.anchor.focus();
+        if (anchor.isConnected) anchor.focus();
       },
     });
     sheet.el.classList.add('dc-data-trace');
@@ -124,5 +133,13 @@ export const openTraceCard = (options: TraceCardOptions): TraceCard => {
     );
   };
   load();
-  return { close };
+  return {
+    close,
+    anchor: () => anchor,
+    reanchor: (next) => {
+      if (closed) return;
+      anchor = next;
+      moveAnchor(next);
+    },
+  };
 };
