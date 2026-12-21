@@ -676,3 +676,48 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the guard matches the spec; whether to widen it depends on how both spreadsheets read those cells
 **Fix prompt:**
 > Open a CSV with cells ` =1+1`, a non-breaking space then `=1+1`, and a byte order mark then `=1+1` in Google Sheets and LibreOffice Calc and note whether either runs the formula. If either does, extend `FORMULA_START` in `src/shared/data/csv-write.ts` (or strip leading spaces, non-breaking spaces and BOM before the test) and add cases to `test/shared/data/csv-write.test.ts`; if neither does, record that in `documentation/features/picture-export.md`. Gates: `npm run typecheck`, `node --test --test-concurrency=1 test/shared/data/csv-write.test.ts`
+
+### KI-430: A DataCard's Open opens the data page, not the part
+🟣 Minor · found 2026-12-21 · `src/ui/blocks/data-card.ts` (`open`), `src/shared/api.ts` (`DesignOpenRequest`, `OpenRequestBody`) · owner: backend-developer, then ui-ux-developer
+**What:** BD-4 says Open "opens the data page at that part". The open request carries only a slug and an intent, so the rail opens the data page and nothing scrolls to or lights the part. The `open-part` click in an embed has the same limit.
+**Who:** someone pressing Open on a card of one part of a long data page · **Seen:** the page opens at the top
+**Happens:** every Open · **Effect:** the user has to find the part (its title is on the card)
+**Why not fixed now:** it needs a new field on a shared type and the open-request route (the WP0 interface files), and a part focus in the data view (`src/ui/data/`); neither is in this block's lane
+**Fix prompt:**
+> Add an optional `part` (checked with `DATA_ID_PATTERN`, only honoured for a data page) to `OpenRequestBody` and `DesignOpenRequest`, validate it in `parseOpenRequestBody` (`src/service/routes/chat.ts`), hand it to the rail's open path and have the data view scroll to that part card and give it the brief highlight the pin jump uses. Pass `part` from `src/ui/blocks/data-card.ts` and from `src/guest/open-part.ts`. Tests: the route keeps `part` for a data page and drops or refuses it for a design; a scenario opens a card and checks the part is in view. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-431: A DataCard reads twice per refresh because the picture answer has no `stale`
+🟣 Minor · found 2026-12-21 · `src/ui/blocks/data-card-data.ts` (`readPart`), `src/shared/api.ts` (`DataPictureResponse`) · owner: backend-developer
+**What:** `DataPictureResponse` carries the svg, the title, the age and the state, but not whether the numbers are stale or the failure's sentence. The card asks `POST /data/:slug/query` for the one part, in parallel with the picture, only to read `stale` and `message`. The engine memoises the result, so the second read is cheap, but it is a second request per change.
+**Who:** anyone with a DataCard on screen · **Seen:** silent (two requests, not one)
+**Happens:** each read of a card · **Effect:** one extra loopback request; the card is right
+**Why not fixed now:** the response type is a WP0 interface file and the route count and shape are pinned; the task forbade a change there
+**Fix prompt:**
+> Add `stale: boolean` and `message: string | null` to `DataPictureResponse` (`src/shared/api.ts`), fill them in `drawPartPicture` (`src/shared/data/part-picture-svg.ts`) from the part's result, keep embeds unchanged (they ignore them), update `src/guest/fakes/data.ts` and `test/ui/visual/fake-data.ts`, then drop the `POST /data/:slug/query` call and the `stale`/`message` plumbing from `readPart` (`src/ui/blocks/data-card-data.ts`) and its tests. Gates: `npm run check`, `npm run guest-check`, scenarios `data-card`, `data-view`.
+
+### KI-432: The DataCard writes "As of" itself instead of sharing the data page's formatter
+🟣 Minor · found 2026-12-21 · `src/ui/model/block-data-card-model.ts` (`asOfLine`), `src/shared/data/view-plan.ts` (`dateFormat`, `asOfText`) · owner: ui-ux-developer
+**What:** the data page builds "As of 19 Dec 2026, 09:40" with two private functions in `view-plan.ts`. The card repeats the same Intl options so it reads the same, but a change to the page's wording would not reach it.
+**Who:** anyone changing the data page's date wording · **Seen:** silent until the two differ
+**Happens:** only after such a change · **Effect:** a card and its page would word the age differently
+**Why not fixed now:** `src/shared/**` is outside the block's lane, and the data view is being changed in parallel
+**Fix prompt:**
+> Export `asOfText` and `dateFormat` (or one `asOfLine(iso, locale, timeZone)`) from `src/shared/data/view-plan.ts`, use it in `asOfLine` in `src/ui/model/block-data-card-model.ts` and keep its tests in `test/ui/data-card-model.test.ts`. Gates: `npm run typecheck`, `node --test --test-concurrency=1 test/ui/data-card-model.test.ts test/shared/data/view-plan.test.ts`.
+
+### KI-433: Each DataCard on screen runs its own change feed
+🟣 Minor · found 2026-12-21 · `src/ui/blocks/data-card.ts` (`createChangeFeed`) · owner: ui-ux-developer
+**What:** every chat block is its own frame, so each DataCard starts its own long-poll on `GET /changes` (15 second waits, paused while the frame is hidden, stopped when the card goes). A chat with many data cards holds that many open polls on the local service.
+**Who:** a long chat with many DataCards · **Seen:** silent; more open loopback requests
+**Happens:** one per card shown · **Effect:** a little service load; the cards stay correct
+**Why not fixed now:** frames cannot share a feed, and the host mounts a block only once it is finished and on screen, which keeps the number small
+**Fix prompt:**
+> Measure the service with 10 DataCards on screen. If it matters, have the card read once after the first answer and follow changes only while the frame is visible (it already pauses while hidden), or have the host's `ready` carry a change signal. Tests: a scenario with several cards counts `GET /changes` hits. Gates: `npm run check`.
+
+### KI-434: The first change feed answer is taken as "synced", so a change in the first few milliseconds can be missed
+🟣 Minor · found 2026-12-21 · `src/ui/blocks/data-card.ts` (`synced`) · owner: ui-ux-developer
+**What:** the feed's first answer always says "reset" and only tells where the feed is. The card ignores it, because it has just read. A change that lands between that read and the first answer is not seen until the next change.
+**Who:** a card that mounts at the moment the agent writes the page · **Seen:** a picture one change behind
+**Happens:** a window of a few milliseconds at mount · **Effect:** the card shows the numbers from just before the write until the next change or a reload
+**Why not fixed now:** closing it means a second read at mount on every card, which costs more than the window is worth
+**Fix prompt:**
+> After the first feed answer, compare the page's `definitionSha` or the picture's `asOf` with the first read and read again only when they differ, or start the feed before the first read. Tests: a harness hook that writes the page between the read and the first feed answer, and a check that the card catches up. Gates: `npm run check`.

@@ -21,8 +21,9 @@
 // brand files) fall through to the fake they belong to.
 
 import type { AddDataSourceBody, ArtifactSummary, ChecksResponse, ChecksRunResponse, CreateArtifactBody, CreateUploadBody, DatasetView, DataPageResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, KnownArtifactSummary, PartResult, RouteKey } from '../../../src/shared/api.ts';
-import type { ColumnType, DataJson, PartResultData, RowValue, TextNode, TraceRef } from '../../../src/shared/data/types.ts';
+import type { ColumnType, DataJson, Part, PartResultData, RowValue, TextNode, TraceRef } from '../../../src/shared/data/types.ts';
 import { formatValue } from '../../../src/shared/data/scene/format.ts';
+import { drawPartPicture, TEXT_PART_PICTURE } from '../../../src/shared/data/part-picture-svg.ts';
 import type { ValueFormat } from '../../../src/shared/data/scene/types.ts';
 import { CHIP_PROVIDER_ID, type ChangeEvent, type CheckFinding, type CheckFindingData, type DesignChip } from '../../../src/shared/types.ts';
 import { countFindings, sortFindings, withMessage } from '../../../src/shared/checks.ts';
@@ -59,6 +60,10 @@ export type FakeDataHooks = {
   agentWrite: (slug: string, title: string, change?: AgentChange) => void;
   /** The page's folder goes (a `removed` event). */
   remove: (slug: string) => void;
+  /** The agent takes one part off the page (a `files` event); its picture and results are gone from then on. */
+  dropPart: (slug: string, part: string) => void;
+  /** How many part pictures were drawn (`GET /data/:slug/parts/:part/picture`). */
+  pictureCount: () => number;
   /** Every data-file upload chunk takes this long (ms): the progress line and Stop stay up. 0 lets them through. */
   slowUploads: (ms: number) => void;
   /** The next `n` source adds (and replaces) are refused with `message`. */
@@ -368,7 +373,7 @@ const spendDefinition = (): DataJson =>
 
 // ---------------------------------------------------------------- the fake
 
-type Page = { title: string; definition: () => DataJson; results: () => PartResult[]; failLoads: number; change?: AgentChange; datasets: DatasetView[]; removed: Set<string>; broken?: boolean; warnings?: { code: string; message: string }[] };
+type Page = { title: string; definition: () => DataJson; results: () => PartResult[]; failLoads: number; change?: AgentChange; datasets: DatasetView[]; removed: Set<string>; /** Parts the agent took off the page (`dropPart`). */ droppedParts?: Set<string>; broken?: boolean; warnings?: { code: string; message: string }[] };
 
 /** A source as the Sources panel lists it. */
 const datasetView = (id: string, title: string, fields: Partial<DatasetView> = {}): DatasetView => ({
@@ -454,7 +459,9 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     const base = page.definition() as unknown as { datasets: { id: string }[] } & Record<string, unknown>;
     const kept = base.datasets.filter((d) => !page.removed.has(d.id));
     const added = page.datasets.filter((d) => !kept.some((k) => k.id === d.id) && !page.removed.has(d.id)).map((d) => ({ id: d.id, title: d.title, columns: [], source: { kind: 'file', path: `sources/${d.source.file?.name ?? `${d.id}.csv`}` } }));
-    return { ...base, datasets: [...kept, ...added] } as unknown as DataJson;
+    const parts = (base as unknown as { parts?: { id: string }[] }).parts;
+    const left = page.droppedParts === undefined || parts === undefined ? parts : parts.filter((one) => !page.droppedParts?.has(one.id));
+    return { ...base, datasets: [...kept, ...added], ...(left === undefined ? {} : { parts: left }) } as unknown as DataJson;
   };
   let shaTick = 0;
   const response = (slug: string, page: Page): DataPageResponse => ({
@@ -472,6 +479,8 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     secretFiles: [],
   });
 
+  let pictures = 0;
+  const afterChangeOf = (page: Page, result: PartResult | undefined): PartResult | undefined => (result === undefined ? undefined : afterChange(result, page.change));
   const resultOf = (slug: string, part: string): PartResult | undefined => pageOf(slug).results().find((r) => r.part === part);
 
   const trace = (slug: string, ref: TraceRef): DataTraceResponse => {
@@ -568,6 +577,23 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
         throw new ServiceError('internal', 'The numbers couldn’t be read just now.');
       }
       return trace(slug, ref);
+    },
+    'GET /data/:slug/parts/:part/picture': (req) => {
+      const slug = req.params.slug ?? '';
+      const page = pageOf(slug);
+      const part = (definitionOf(page).parts as Part[]).find((one) => one.id === req.params.part);
+      if (part === undefined) throw new ServiceError('not-found', 'That part isn’t on this page.');
+      if (part.kind === 'text' || part.kind === 'filter') throw new ServiceError('invalid', TEXT_PART_PICTURE);
+      const scheme = req.query.scheme === 'dark' ? 'dark' : req.query.scheme === 'light' ? 'light' : null;
+      const width = Number(req.query.width);
+      const height = Number(req.query.height);
+      if (scheme === null || !Number.isInteger(width) || !Number.isInteger(height) || width < 40 || height < 40) throw new ServiceError('bad-request', 'Ask for a light or dark picture with a width and a height.');
+      pictures += 1;
+      const found = afterChangeOf(page, resultOf(slug, part.id));
+      const data = found?.data;
+      // The real engine puts the part's title in its result; the sample results leave it empty.
+      const result = found !== undefined && data !== null && data !== undefined && 'title' in part ? { ...found, data: { ...data, title: part.title ?? '' } as PartResultData } : found;
+      return drawPartPicture(part, result, { scheme, width, height });
     },
     'POST /data/:slug/rows': (req) => {
       pageOf(req.params.slug);
@@ -841,6 +867,13 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       createFailures = Math.max(0, n);
     },
     log: () => structuredClone(log),
+    dropPart: (slug, part) => {
+      const page = pages.get(slug);
+      if (page === undefined) return;
+      page.droppedParts = new Set([...(page.droppedParts ?? []), part]);
+      deps.emitEvent({ slug, kind: 'files', files: ['data.json'] });
+    },
+    pictureCount: () => pictures,
     remove: (slug) => {
       pages.delete(slug);
       summaries.delete(slug);

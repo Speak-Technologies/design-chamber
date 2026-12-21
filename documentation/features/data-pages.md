@@ -349,6 +349,14 @@ The service writes a data page out five ways, each through the export job engine
   file of at most 256 KB of UTF-8 with no NUL, never through a link, never a path), for the window's chart palette;
   the exports read the same file.
 
+### In chat: the DataCard block
+
+The agent can show one part of a data page in its reply with `DataCard("<slug>", "<part id>")`: the part's picture
+(drawn by the same route that draws embeds, `GET /data/:slug/parts/:part/picture`), "As of <date, time>" in the data
+page's own wording, and **Open**, which opens the data page in the rail. It follows the page live (one read for a
+burst of changes, no timer), says plainly when the numbers are stale, the source failed or the service is down, and
+a part or page that is gone shows one sentence and no buttons. Details: [Chat blocks](chat-blocks.md#datacard).
+
 ### Where it lives
 
 `src/service/routes/data.ts`, `src/service/data/` (`service.ts`, `page.ts`, `sources.ts`, `live.ts`, `key.ts`,

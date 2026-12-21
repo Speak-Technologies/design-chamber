@@ -1,7 +1,8 @@
 # Chat blocks (a design card and a direction pick in the agent's reply)
 
 When the agent finishes a design, or wants the user to choose between a few, it can put a small
-Design Chamber block straight into its reply. There are two. Both are drawn by Design Chamber's own
+Design Chamber block straight into its reply. There are four (DesignCard, DirectionPick, SystemAsk and
+DataCard; the manifest's limit is four). They are drawn by Design Chamber's own
 frame inside the chat, look like the rest of OpenChamber in light and dark, and never load the
 design's HTML there: the preview is the same picture the rail shows.
 
@@ -31,6 +32,45 @@ Edit mode and Comment pressed. **Present** opens it with [Present](present-and-s
 design presents as one stage). Where the rail cannot open (a chat with no project), a toast says
 "Open Design Chamber from the rail to see it." If the design was deleted in the meantime, the card
 turns into the "no longer in your Designs folder" sentence.
+
+## DataCard
+
+The agent writes `DataCard` with two arguments, by position: `slug` (the data page's folder name) and `part` (a part
+id on that page, the `id` in its `data.json`). It shows one headline number or chart from a data page in the reply,
+live: `root = Stack([DataCard("store-performance", "revenue")])`. The block only reads; **Open** is the one thing it
+does, and only when pressed.
+
+| What shows | When |
+|---|---|
+| The part's picture (the service's own drawing of it, the same one embeds in designs use, in light or dark to match the theme), "As of 19 Dec 2026, 09:40" (the data page's own wording) and **Open** | the part is there |
+| The same, with "These numbers may be out of date." under it | the part's data is stale |
+| The picture, "As of" and the sentence the part carries ("Couldn't load tickets.csv: the file was being written."), with the last picture that had good numbers kept when there is one | the source failed |
+| "This part has nothing to show yet.", "There are no rows to show.", "This part is too big to show here. Open the data page to see it." under the picture | the part is empty, has no rows, or holds too much |
+| The service's sentence ("A text part has no picture.") and **Open** | a text part, which has no picture |
+| "This part isn't there any more." (no buttons) | the part was taken off the page, or never was |
+| "This data page isn't here any more." (no buttons) | the folder is gone, renamed or in the trash |
+| The service's own sentence (no buttons) | the folder is another type or made by a newer build |
+| "Design Chamber isn't responding." with **Try again** (the phone's and the paused wording as for DesignCard) | the local service did not answer |
+| "This card doesn't point to a part of a data page." (no buttons, nothing asked of the service) | `slug` or `part` is not a name the data routes accept: a folder name of lower-case letters, digits and hyphens (63 at most), a part id starting with a letter (48 at most) |
+| A busy card the shape of the final one | while it loads |
+
+- **The picture** is asked for at the room the card has (240 to 520 px wide in steps of 40, never more than 200 px
+  tall, so it never outgrows a phone on its side) and shown as an image, never as markup. Its text alternative is the
+  part's title and what the picture says about it (a chart's summary, a number's value), read from the picture itself.
+- **Live.** The card follows the change feed like the rest of the extension: when this data page's data, files or
+  folder change, it reads again after a short wait (one read for a burst of changes), keeps the old picture until the
+  new one is ready, and if the read fails says "Couldn't update just now. This is the last picture." A switch between
+  light and dark, or a change of width, draws a new picture the same way. Nothing asks on a timer, and other pages'
+  changes ask for nothing.
+- **Open** opens the data page in the rail (the same open request as a design, intent `view`). It opens the page, not
+  the part (see KI-430). Where the rail cannot open, the same toast as DesignCard says where to go. If the page or part
+  went in the meantime, the card turns into the matching sentence.
+- **Reads.** Per read, `GET /data/:slug/parts/:part/picture` and `POST /data/:slug/query` for the one part, side by
+  side (the second tells whether the numbers are stale and carries a failure's sentence; see KI-431). When the picture
+  says not found, `GET /data/:slug` tells the page from the part. No route was added.
+
+Code: `src/ui/blocks/data-card.ts` (the card), `data-card-data.ts` (the reads), `src/ui/model/block-data-card-model.ts`
+(every sentence and rule, tested in `test/ui/data-card-*.test.ts`), the scenario `test/ui/visual/scenarios/data-card.mjs`.
 
 ## On a phone
 
