@@ -1,22 +1,27 @@
-# Dev build 1 (version 0.10.0-dev.1)
+# Dev build 2 (version 0.11.0-dev.2)
 
 This is a test build of Design Chamber, made from branches that are not merged yet. It is for testing only and is not a release.
 
-- Source: origin/feat/p4-4-data at 0901f76c999fc157ccf481b52d92ef8af0169ef2
+- Source: origin/feat/p4-4-data at 404d839dc9c76742448365e20f152570eb414bf2
 - Merged on top: nothing
-- Built: 2026-12-21T09:44:27.843Z
+- Built: 2026-12-21T09:55:21.569Z
 - Node: v26.13.0
-- CI when it was built: PR 63 CI (run 50766575938) had failed on Ubuntu, Windows and Fedora when this was built; this is a test build, not investigated here
+- CI when it was built: PR 63 CI had failed on Ubuntu, Windows and Fedora (run 50766575938) when this was built; this is a test build and the failure was not investigated here
 
 ## Go back to the release
 
 In OpenChamber, Settings, Extensions: remove Design Chamber, then Add from Git with https://github.com/Speak-Technologies/design-chamber#release.
+The release is a lower version number than this build (a dev build counts as the next release), so going back is a fresh install of #release, not an Update.
 
 ## What is in this build
 
 The newest 30 commits (`git log --oneline -30`):
 
 ```
+404d839d ci: Fedora installs nodejs-full-i18n (its nodejs has English locale data only); the label layout test allows twice its 50 ms budget on a CI runner, still failing the old quadratic cut, and names every layout over budget
+35cac786 fix(p4d): a staged upload refuses a taken name before the open and checks the name is its own file after it: Windows has no O_NOFOLLOW, and its O_EXCL follows a dangling link to make the file it points at
+9defb81e fix(p4d): view.json is read when the settings folder is reached through a link (Fedora Silverblue's /home, Windows' 8.3 TEMP); the file itself being a link is still refused. Before, the window's locale was dropped there and slash dates ignored it
+5893950d fix(p4d): compact numbers name their minimum decimals, so Node 22 writes $30 as newer engines do, not $30.0 (CI on Ubuntu, Windows and Fedora run Node 22)
 0901f76c test(ui): library-views first run expects a tile per shipped type (Data and Whiteboard join Canvas, Page and Design system)
 b2e055c0 feat(data): ship it: the type flips on, the real adapter joins the production registry, and /data starts one
 c8569a12 docs(p4d): renumber this branch's known issues to follow PR 3's (KI-93 to KI-96 and KI-110 to KI-114 are PR 3's): 93-101 to 115-123, 112-113 to 124-125, every reference with them
@@ -43,8 +48,4 @@ e7d367bb test(p4d-ui): browser pass round 3: a wide table scrolls exactly as far
 a91cdeeb fix(p4d): cut category labels are told apart: a combo's labels, a bar chart's rows and bars cut to their slot never draw a cut that could stand for another drawn name ('Custom…' for every 'Customer N'); those are cut from the middle ('Cus…r 12'), in the same room and keeping 6 characters, keeping more of the end when that still can't tell them apart; one pure helper (fitDistinct) for the window and the check; the step N is unchanged; full names stay in the marks
 364b51ec fix(p4d): browser pass round 3 scene: a combo keeps every Nth label by the room a cut label needs (the smallest step at which each kept name, cut to N slots less the gap, keeps 6 characters; one long name no longer sets it; the sentence says the true step; none dropped at the ends); a donut legend names every entry (up to 8 and Other, Other last), beside the ring or in columns under it, and the card grows for it through donutShape, which the plan and the drawing share; the ring never goes under 120 px for it
 1370f6a6 feat(p4d): a CSV dataset's rows carry the file's own text beside the values (DataRowsResponse.text, cell for cell, the first 20 rows, cleaned, at most 200 characters; null past them), so the first rows show 10.00 and 20/12/2026 as written; JSON files and a trace's rows carry none; counted in the table cache
-b193f83d fix(p4d): one cause, one note: a layout place for a part that was left out (a problem of its own, or past the parts cap) is dropped without 'Layout row N names part X, which data.json doesn't have.'; a part that never existed still gets that note
-c64973c8 fix(p4d): a data page's chip says kind 'data' (it said 'canvas', which could have the agent build a canvas): POST /chip and every purpose of the page's prompt share one chip; tested through Continue in chat, the first ask and a linked ask; the harness mock says data too
-f9ded776 fix(p4d-ui): browser pass round 3, window: a wide table scrolls only as far as it is drawn (the screen reader's table sits in a 1 px clipped box; a table can't shrink below its words); a broken data.json locks Sources like a newer build's page (no Add file, Replace or Remove; why, and Continue in chat in Add's place); forced colours paint every word in a drawing with the system's text colour; the first rows show the file's own cell text when the service sends it
-22fd7de9 fix(p4d): a donut's Other slice traces: its ref names the groups it stands for (and the engine's tail), the engine adds up exactly those with 'Other: N groups: ...', Show rows lists their rows, a gone member is 'not on the page any more'; the ref is checked once at the boundary (bounded list, strings only, no repeats, no unknown keys) for the route and the fake alike
 ```

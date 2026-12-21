@@ -2,15 +2,15 @@ import { createRequire } from 'node:module'; const require = createRequire(impor
 
 // src/cli/dc.ts
 import { readFileSync as readFileSync2 } from "node:fs";
-import { lstat as lstat17, realpath as realpath4 } from "node:fs/promises";
-import path29 from "node:path";
+import { lstat as lstat17, realpath as realpath5 } from "node:fs/promises";
+import path28 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/service/check/engine.ts
 import { createHash as createHash13 } from "node:crypto";
 import { lstat as lstat14, mkdtemp as mkdtemp2, readFile as readFile12, rm as rm7 } from "node:fs/promises";
 import os5 from "node:os";
-import path23 from "node:path";
+import path22 from "node:path";
 
 // src/shared/limits.ts
 var SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -1805,7 +1805,7 @@ var classifyFolder = (facts, fallbackTitle, types = ARTIFACT_TYPES) => {
 };
 
 // src/service/root.ts
-import { lstat, mkdir as mkdir2, open, readdir, rm as rm2, stat, writeFile as writeFile2 } from "node:fs/promises";
+import { lstat, mkdir as mkdir2, open, readdir, realpath, rm as rm2, stat, writeFile as writeFile2 } from "node:fs/promises";
 import os2 from "node:os";
 import path3 from "node:path";
 
@@ -2078,12 +2078,12 @@ var samePath2 = (a, b, p = path, platform = process.platform) => samePath(a, b, 
 var isInsideOrEqual2 = (root, dir, p = path, platform = process.platform) => isInsideOrEqual(root, dir, p, platform);
 var isStrictlyInside2 = (base2, target, p = path, platform = process.platform) => isStrictlyInside(base2, target, p, platform);
 var defaultRealpath = (target) => fsRealpath(target);
-var realpathDeepestAncestor = async (target, p, realpath5) => {
+var realpathDeepestAncestor = async (target, p, realpath6) => {
   let current = target;
   const rest = [];
   for (; ; ) {
     try {
-      const real = await realpath5(current);
+      const real = await realpath6(current);
       return rest.length === 0 ? real : p.join(real, ...rest);
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
@@ -2096,7 +2096,7 @@ var realpathDeepestAncestor = async (target, p, realpath5) => {
 };
 var resolveInside = async (root, segments, deps = {}) => {
   const p = deps.path ?? path;
-  const realpath5 = deps.realpath ?? defaultRealpath;
+  const realpath6 = deps.realpath ?? defaultRealpath;
   const caseInsensitive = deps.caseInsensitive ?? foldsCase2(p, deps.platform ?? process.platform);
   if (typeof root !== "string" || root.trim() === "") throw badPath("The designs folder is not set.");
   if (root.includes("\0")) throw badPath("The designs folder path contains an invalid character.");
@@ -2115,12 +2115,12 @@ var resolveInside = async (root, segments, deps = {}) => {
   if (isEscaping(p.relative(rootResolved, target), p)) throw badPath("Only paths inside the designs folder are allowed.");
   let realRoot;
   try {
-    realRoot = await realpath5(rootResolved);
+    realRoot = await realpath6(rootResolved);
   } catch (error) {
     if (error.code === "ENOENT") throw badPath("The designs folder does not exist yet.");
     throw error;
   }
-  const realTarget = await realpathDeepestAncestor(target, p, realpath5);
+  const realTarget = await realpathDeepestAncestor(target, p, realpath6);
   const realRelative = caseInsensitive ? p.relative(realRoot.toLowerCase(), realTarget.toLowerCase()) : p.relative(realRoot, realTarget);
   if (isEscaping(realRelative, p)) throw badPath("That path leaves the designs folder, so Design Chamber refuses it.");
   return realTarget;
@@ -2296,6 +2296,16 @@ var readPlainBounded = async (base2, segments, maxBytes) => {
   } catch (error) {
     return error.code === "ENOENT" ? { kind: "absent" } : { kind: "refused" };
   }
+};
+var readOwnFileBounded = async (file, maxBytes) => {
+  let folder;
+  try {
+    folder = await realpath(path3.dirname(file));
+  } catch (error) {
+    const code = error.code;
+    return code === "ENOENT" || code === "ENOTDIR" ? { kind: "absent" } : { kind: "refused" };
+  }
+  return readPlainBounded(folder, [path3.basename(file)], maxBytes);
 };
 var plainJsonOf = (read) => {
   if (read.kind !== "ok") return void 0;
@@ -3063,7 +3073,7 @@ var createLiveFileSource = (designDir) => {
 
 // src/service/thumbnails.ts
 import { lstat as lstat9, mkdtemp, readdir as readdir8, readFile as readFile7, rename as rename3, rm as rm3, stat as stat7, writeFile as writeFile3 } from "node:fs/promises";
-import path17 from "node:path";
+import path16 from "node:path";
 
 // src/service/check/cdp.ts
 import { spawn } from "node:child_process";
@@ -3346,7 +3356,7 @@ import { createHash as createHash9, randomBytes as randomBytes2 } from "node:cry
 
 // src/service/store.ts
 import { lstat as lstat8, mkdir as mkdir6, open as open8, readdir as readdir7, readFile as readFile6, rename as rename2, stat as stat6 } from "node:fs/promises";
-import path16 from "node:path";
+import path15 from "node:path";
 
 // src/shared/agent/ownership.ts
 var OWNERSHIP_PLACEHOLDER = "0".repeat(64);
@@ -5317,7 +5327,7 @@ var TableBuilder = class {
 // src/shared/data/read/json-table.ts
 var JSON_PATH_PATTERN = /^[^.\s][^.]{0,119}(?:\.[^.\s][^.]{0,119}){0,7}$/;
 var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var isJsonPath = (path30) => typeof path30 === "string" && path30.length <= 1e3 && JSON_PATH_PATTERN.test(path30);
+var isJsonPath = (path29) => typeof path29 === "string" && path29.length <= 1e3 && JSON_PATH_PATTERN.test(path29);
 var findRowsArray = (root, jsonPath) => {
   if (Array.isArray(root)) return jsonPath === void 0 ? root : null;
   if (!isRecord(root)) return null;
@@ -5635,10 +5645,10 @@ var ordinal = (n3) => {
   return `${n3}${suffix}`;
 };
 var STEP = /([A-Za-z_][A-Za-z0-9_]*)((?:\[\d+\])?)/g;
-var stepsOf = (path30, list2) => {
+var stepsOf = (path29, list2) => {
   const steps = [];
   let under = list2;
-  for (const match of path30.matchAll(STEP)) {
+  for (const match of path29.matchAll(STEP)) {
     const key = match[1] ?? "";
     const index = match[2] ? Number(match[2].slice(1, -1)) : null;
     steps.push({ key, index, under });
@@ -5654,8 +5664,8 @@ var ownerWords = (steps) => {
   const words = steps.map(stepWords).reverse();
   return words.length === 1 ? `its ${words[0] ?? ""}` : `the ${words.slice(0, -1).join(" of the ")} of its ${words.at(-1) ?? ""}`;
 };
-var dataProblemWords = (path30, problem, list2) => {
-  const steps = stepsOf(path30, list2);
+var dataProblemWords = (path29, problem, list2) => {
+  const steps = stepsOf(path29, list2);
   const leaf = steps.at(-1);
   const plural6 = (owner) => {
     const head = owner.at(-1);
@@ -5726,9 +5736,9 @@ var httpAddress = (value, field2) => {
 };
 var DEVICE_STEM = /^(con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])$/i;
 var NAME_FORBIDDEN = /[\u0000-\u001f\u007f<>:"/\\|?*]/;
-var isSourcePath = (path30) => {
-  if (typeof path30 !== "string" || !path30.startsWith("sources/")) return false;
-  const name = path30.slice("sources/".length);
+var isSourcePath = (path29) => {
+  if (typeof path29 !== "string" || !path29.startsWith("sources/")) return false;
+  const name = path29.slice("sources/".length);
   if (name.length === 0 || name.length > 120 || NAME_FORBIDDEN.test(name) || stripInvisible(name) !== name) return false;
   if (/^[. ]/.test(name) || /[. ]$/.test(name)) return false;
   const dot = name.lastIndexOf(".");
@@ -6188,7 +6198,7 @@ var withKey = (rec, key, value) => {
 };
 
 // src/service/data/check-adapter.ts
-import path9 from "node:path";
+import path8 from "node:path";
 
 // src/shared/system-checklist.ts
 var SYSTEM_TOPIC_IDS = Object.freeze([
@@ -11158,14 +11168,14 @@ var Validator = class {
       paths += list2.length;
       if (paths > BOARD_ILLUSTRATION_PATHS_MAX) return this.fatal("board-cap", `${at.label} has more than ${fmt(BOARD_ILLUSTRATION_PATHS_MAX)} paths.`, at.id);
       let bytes = 0;
-      for (const path30 of list2) {
-        if (!isObject3(path30)) return this.fatal("board-shape", `${at.label}: every path must be an object.`, at.id);
-        const d = this.string(path30, "d", at, BOARD_ILLUSTRATION_LAYER_BYTES_MAX, true);
+      for (const path29 of list2) {
+        if (!isObject3(path29)) return this.fatal("board-shape", `${at.label}: every path must be an object.`, at.id);
+        const d = this.string(path29, "d", at, BOARD_ILLUSTRATION_LAYER_BYTES_MAX, true);
         bytes += d?.length ?? 0;
         if (bytes > BOARD_ILLUSTRATION_LAYER_BYTES_MAX) return this.fatal("board-cap", `${at.label} has a layer over ${fmt(BOARD_ILLUSTRATION_LAYER_BYTES_MAX)} bytes of paths.`, at.id);
-        this.color(path30, "fill", at);
-        this.color(path30, "stroke", at);
-        this.number(path30, "width", at, 0, STROKE_WIDTH_MAX);
+        this.color(path29, "fill", at);
+        this.color(path29, "stroke", at);
+        this.number(path29, "width", at, 0, STROKE_WIDTH_MAX);
       }
     }
   }
@@ -14706,7 +14716,7 @@ var writeNumber = (n3, format, opts) => {
   const compact = opts.compact === true || style === "compact";
   const digits = digitsOf(opts);
   const huge = Math.abs(n3) >= HUGE;
-  const short = huge ? { notation: "scientific", maximumFractionDigits: digits ?? 2 } : compact ? { notation: "compact", maximumFractionDigits: digits ?? 1 } : {};
+  const short = huge ? { notation: "scientific", maximumFractionDigits: digits ?? 2 } : compact ? { notation: "compact", minimumFractionDigits: 0, maximumFractionDigits: digits ?? 1 } : {};
   const sign = { signDisplay: "negative" };
   const size2 = style === "percent" ? Math.abs(n3) * 100 : Math.abs(n3);
   const tiny = size2 > 0 && size2 < TINY;
@@ -20115,11 +20125,10 @@ var dataStaticIssues = (definition, warnings) => {
 };
 
 // src/service/data/date-order.ts
-import path8 from "node:path";
 var VIEW_READ_MAX = 16 * 1024;
 var readWindowLocale = async (viewFile) => {
   if (viewFile === null) return null;
-  const read = await readPlainBounded(path8.dirname(viewFile), [path8.basename(viewFile)], VIEW_READ_MAX).catch(() => null);
+  const read = await readOwnFileBounded(viewFile, VIEW_READ_MAX).catch(() => null);
   if (read === null || read.kind !== "ok") return null;
   try {
     const raw = JSON.parse(read.text);
@@ -20623,7 +20632,7 @@ var PageRun = class {
     return deferred;
   }
   /** Builds one calc dataset (and the ones it reads), once per run. */
-  async calc(id2, path30) {
+  async calc(id2, path29) {
     const known = this.tables.get(id2);
     if (known !== void 0) return known;
     const dataset = this.defs.get(id2);
@@ -20634,9 +20643,9 @@ var PageRun = class {
       this.tables.set(id2, out3);
       return out3;
     };
-    if (path30.includes(id2) || path30.length > DATA_DATASETS_MAX) return fail4(`the calculation reads itself: ${[...path30, id2].map(shownName2).join(" \u2192 ")}`);
+    if (path29.includes(id2) || path29.length > DATA_DATASETS_MAX) return fail4(`the calculation reads itself: ${[...path29, id2].map(shownName2).join(" \u2192 ")}`);
     const fromId = dataset.source.from;
-    const from = this.defs.get(fromId)?.source.kind === "calc" ? await this.calc(fromId, [...path30, id2]) : this.tables.get(fromId) ?? { ok: false, message: `there's no dataset called "${shownName2(fromId)}"` };
+    const from = this.defs.get(fromId)?.source.kind === "calc" ? await this.calc(fromId, [...path29, id2]) : this.tables.get(fromId) ?? { ok: false, message: `there's no dataset called "${shownName2(fromId)}"` };
     if (!from.ok) return fail4(this.defs.has(fromId) ? `${shownName2(this.defs.get(fromId)?.title ?? fromId)} couldn't be loaded` : from.message);
     const filtersKey = JSON.stringify(this.activeFor(fromId).map((one) => [one.filter.id, one.value]));
     const key = `${from.table.hash}\0${JSON.stringify(dataset.source)}\0${filtersKey}\0${this.input.timeZone}\0${JSON.stringify(this.formulasJson())}`;
@@ -22315,7 +22324,7 @@ var readMeasure = (raw) => {
 var overlaps2 = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1;
 var axisUnreadable = (axes) => axes.some((axis2) => axis2.smallest > 0 && axis2.smallest < 10 || axis2.labels.some((label, i) => axis2.labels.some((other, j) => j > i && overlaps2(label, other))));
 var readDataFacts = async (dir) => {
-  const page = await readPage(path9.basename(dir), dir).catch(() => null);
+  const page = await readPage(path8.basename(dir), dir).catch(() => null);
   if (page === null || page.parsed.definition === null) return null;
   const definition = page.parsed.definition;
   return { datasets: definition.datasets.length, parts: definition.parts.length, steps: (definition.story ?? []).length };
@@ -22388,14 +22397,14 @@ var createDataCheckAdapter = (deps = {}) => {
   const engine = deps.engine ?? createDataEngine({ yieldNow: setImmediateYield, timeZone, locale: DATA_CHECK_LOCALE });
   const computeMs = deps.computeMs ?? DATA_CHECK_COMPUTE_MS;
   const now = deps.now ?? Date.now;
-  const viewFile = deps.viewFile === void 0 ? path9.join(path9.dirname(settingsFilePath()), VIEW_FILE) : deps.viewFile;
+  const viewFile = deps.viewFile === void 0 ? path8.join(path8.dirname(settingsFilePath()), VIEW_FILE) : deps.viewFile;
   const results = /* @__PURE__ */ new Map();
   const stash = /* @__PURE__ */ new Map();
   const stopIfAborted = (signal) => {
     if (signal.aborted) throw new Error("The data page check ran out of time before the page was worked out.");
   };
   const load = async (dir) => {
-    const slug = path9.basename(dir);
+    const slug = path8.basename(dir);
     const page = await readPage(slug, dir);
     const order = deps.locale !== void 0 ? localeDateOrderOf(deps.locale) ?? void 0 : await windowDateOrder(viewFile);
     const datasets = await pageDatasets(page, order);
@@ -22408,7 +22417,7 @@ var createDataCheckAdapter = (deps = {}) => {
       return { themes, locale: chosen.locale, localeStandIn: chosen.standIn };
     };
     if (viewFile === null) return of({}, null);
-    const read = await readPlainBounded(path9.dirname(viewFile), [path9.basename(viewFile)], VIEW_FILE_READ_MAX).catch(() => null);
+    const read = await readOwnFileBounded(viewFile, VIEW_FILE_READ_MAX).catch(() => null);
     if (read === null || read.kind !== "ok") return of({}, null);
     try {
       const raw = JSON.parse(read.text);
@@ -22703,7 +22712,7 @@ var createDataAdapter = (deps = {}) => {
 
 // src/service/whiteboard/adapter.ts
 import { lstat as lstat7 } from "node:fs/promises";
-import path15 from "node:path";
+import path14 from "node:path";
 
 // src/shared/board/serialize.ts
 var BOARD_KEY_ORDER = Object.freeze(["schema", "pages", "style", "settings", "dots"]);
@@ -22795,7 +22804,7 @@ var QUIET_KEYS = Object.freeze(["by"]);
 // src/service/self-writes.ts
 import { createHash as createHash5 } from "node:crypto";
 import { readFile as readFile5, stat as stat3 } from "node:fs/promises";
-import path10 from "node:path";
+import path9 from "node:path";
 var keyOf = (slug, rel) => `${slug}\0${rel}`;
 var sha256Of = (bytes) => createHash5("sha256").update(bytes).digest("hex");
 var createSelfWrites = () => {
@@ -22816,7 +22825,7 @@ var createSelfWrites = () => {
     async isEcho(slug, rel, dir) {
       const entry = entries.get(keyOf(slug, rel));
       if (entry === void 0) return false;
-      const file = path10.join(dir, rel);
+      const file = path9.join(dir, rel);
       if (entry.sha256 === null) {
         return stat3(file).then(
           () => false,
@@ -23550,7 +23559,7 @@ var readBoardFacts = async (dir) => {
 
 // src/service/whiteboard/check.ts
 import { lstat as lstat6, open as open7, readdir as readdir6 } from "node:fs/promises";
-import path14 from "node:path";
+import path13 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/shared/board/check-rules.ts
@@ -24367,18 +24376,18 @@ var systemSelfWritesKey = (id2) => `${SYSTEMS_DIR}/${id2}`;
 // src/service/systems/store.ts
 import { createHash as createHash8 } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat as lstat5, mkdir as mkdir5, open as open6, readdir as readdir5, realpath, stat as stat5 } from "node:fs/promises";
-import path13 from "node:path";
+import { lstat as lstat5, mkdir as mkdir5, open as open6, readdir as readdir5, realpath as realpath2, stat as stat5 } from "node:fs/promises";
+import path12 from "node:path";
 
 // src/service/systems/proposal-record.ts
 import { createHash as createHash7 } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { lstat as lstat4, open as open5, readdir as readdir4 } from "node:fs/promises";
-import path12 from "node:path";
+import path11 from "node:path";
 
 // src/service/discovery.ts
 import { open as open4, readdir as readdir3, stat as stat4 } from "node:fs/promises";
-import path11 from "node:path";
+import path10 from "node:path";
 var DEFAULT_DISCOVERY_LIMITS = Object.freeze({
   depth: DISCOVERY_DEPTH_MAX,
   entries: DISCOVERY_ENTRIES_MAX,
@@ -24414,7 +24423,7 @@ var walk = async (root, options) => {
       if (entries > options.entries) return { files, truncated: true, entries };
       const rel = dir.rel === "" ? dirent.name : `${dir.rel}/${dirent.name}`;
       if (dirent.isDirectory()) {
-        const abs = path11.join(dir.abs, dirent.name);
+        const abs = path10.join(dir.abs, dirent.name);
         if (dir.depth < options.depth && shouldDescend(dirent.name, keepHidden) && options.skipDir?.(abs, rel) !== true) queue.push({ abs, rel, depth: dir.depth + 1 });
       } else if (dirent.isFile()) {
         files.push(rel);
@@ -24627,8 +24636,8 @@ var discoverProjectRules = async (projectDirectory, options = {}) => {
   const limits = { ...DEFAULT_DISCOVERY_LIMITS, ...options.limits };
   if (projectDirectory === null || projectDirectory === void 0 || projectDirectory.trim() === "") return noProject("no project folder was given");
   const directory = projectDirectory;
-  if (!path11.isAbsolute(directory)) return noProject("the project folder path is not absolute", directory);
-  if (path11.parse(directory).root === directory) return noProject("the project folder is a drive or filesystem root", directory);
+  if (!path10.isAbsolute(directory)) return noProject("the project folder path is not absolute", directory);
+  if (path10.parse(directory).root === directory) return noProject("the project folder is a drive or filesystem root", directory);
   if (options.designsRoot !== void 0 && isInsideOrEqual2(options.designsRoot, directory)) return noProject("this chat is working in the Designs folder, not in a project", directory);
   const info = await stat4(directory).catch((error) => error);
   if (info instanceof Error) {
@@ -24647,7 +24656,7 @@ var discoverProjectRules = async (projectDirectory, options = {}) => {
       truncated = true;
       return null;
     }
-    return readHead(path11.join(directory, ...relative.split("/")), limits.fileBytes);
+    return readHead(path10.join(directory, ...relative.split("/")), limits.fileBytes);
   };
   const docs = files.filter((file) => designDocWhy(file) !== null).sort(bySpot);
   const docSources = docs.map((file) => ({ path: file, kind: "design-doc", why: designDocWhy(file) ?? "design document" }));
@@ -24703,7 +24712,7 @@ var discoverProjectRules = async (projectDirectory, options = {}) => {
   const ordered2 = [...docSources, ...tokenSources, ...agentSources].filter((source) => !seen.has(source.path) && seen.add(source.path));
   const breakpoints = mergeBreakpoints(screens, media);
   const { designsRoot } = options;
-  const insideDesigns = (relative) => designsRoot !== void 0 && isInsideOrEqual2(designsRoot, path11.join(directory, ...relative.split("/")));
+  const insideDesigns = (relative) => designsRoot !== void 0 && isInsideOrEqual2(designsRoot, path10.join(directory, ...relative.split("/")));
   return {
     state: "scanned",
     directory,
@@ -24832,14 +24841,14 @@ var proposalDirOf = async (systemDir) => {
     return null;
   }
   const info = await lstat4(dir).catch(() => null);
-  if (info === null || !info.isDirectory() || !samePath2(dir, path12.join(systemDir, PROPOSAL_DIR))) return null;
+  if (info === null || !info.isDirectory() || !samePath2(dir, path11.join(systemDir, PROPOSAL_DIR))) return null;
   return dir;
 };
 var listFiles = async (dir) => {
   const out2 = [];
   let budget = PROPOSAL_ENTRIES_MAX;
   const walk2 = async (rel, depth) => {
-    const abs = rel === "" ? dir : path12.join(dir, ...rel.split("/"));
+    const abs = rel === "" ? dir : path11.join(dir, ...rel.split("/"));
     const entries = (await readdir4(abs, { withFileTypes: true }).catch(() => [])).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
     for (const entry of entries) {
       if (budget <= 0) return;
@@ -24882,11 +24891,11 @@ var NAME_CONTROL = "A design system name can't hold line breaks or control chara
 var nameTaken = (existing) => `You already have a system called ${existing}.`;
 var reservedSentence = (id2) => `This folder is named ${id2}, which Design Chamber keeps for itself. Rename the folder to use it.`;
 var FOLDER_UNREADABLE = `${SYSTEM_UNREADABLE_PREFIX} Its folder can't be opened.`;
-var repoLabelOf = (directory) => path13.basename(directory) || directory;
+var repoLabelOf = (directory) => path12.basename(directory) || directory;
 var WRITE_OUTSIDE_ROOT_MESSAGE = "Design Chamber stopped a write outside your Designs folder. Nothing was changed.";
 var guardSystemWrite = async (root, target, id2, log) => {
-  const rootReal = await realpath(root).catch(() => path13.resolve(root));
-  if (isInsideOrEqual2(rootReal, target) || isInsideOrEqual2(path13.resolve(root), target)) return;
+  const rootReal = await realpath2(root).catch(() => path12.resolve(root));
+  if (isInsideOrEqual2(rootReal, target) || isInsideOrEqual2(path12.resolve(root), target)) return;
   log.error("systems.write-outside-root", { system: id2 });
   throw new ApiError("internal", WRITE_OUTSIDE_ROOT_MESSAGE);
 };
@@ -24996,10 +25005,10 @@ var createSystemStore = (deps) => {
   const gone = () => new ApiError("not-found", SYSTEM_GONE_MESSAGE);
   const realRootOf = async () => {
     const root = settings.root();
-    return realpath(root).catch(() => root);
+    return realpath2(root).catch(() => root);
   };
   const systemsDirOf = async (root) => {
-    const dir2 = path13.join(root, SYSTEMS_DIR);
+    const dir2 = path12.join(root, SYSTEMS_DIR);
     return await isRealDirectory(dir2) ? dir2 : null;
   };
   const systemIds = async (root) => {
@@ -25012,8 +25021,8 @@ var createSystemStore = (deps) => {
     if (typeof id2 !== "string" || !SYSTEM_ID_PATTERN.test(id2)) throw new ApiError("bad-slug", "That is not a design system id.");
     const root = settings.root();
     if (!await isDirectory(root)) throw gone();
-    const lexical = path13.join(await realpath(root), SYSTEMS_DIR, id2);
-    if (!await isRealDirectory(path13.dirname(lexical)) || !await isRealDirectory(lexical)) throw gone();
+    const lexical = path12.join(await realpath2(root), SYSTEMS_DIR, id2);
+    if (!await isRealDirectory(path12.dirname(lexical)) || !await isRealDirectory(lexical)) throw gone();
     const real = await resolveInside(root, [SYSTEMS_DIR, id2]);
     if (!samePath2(real, lexical)) throw gone();
     return lexical;
@@ -25072,7 +25081,7 @@ var createSystemStore = (deps) => {
   };
   const filesDirOf = async (systemDir, state) => {
     if (state.home?.kind !== "repo") return systemDir;
-    const lexical = path13.join(systemDir, "snapshot");
+    const lexical = path12.join(systemDir, "snapshot");
     const real = await resolveInside(systemDir, ["snapshot"]);
     if (!samePath2(real, lexical)) throw new ApiError("invalid", LINK_SENTENCE);
     const info = await lstat5(lexical).catch(() => null);
@@ -25095,7 +25104,7 @@ var createSystemStore = (deps) => {
     const tree = {};
     let budget = CONTENT_ENTRIES_MAX;
     const walk2 = async (relDir, depth) => {
-      const absDir = relDir === "" ? filesDir : path13.join(filesDir, ...relDir.split("/"));
+      const absDir = relDir === "" ? filesDir : path12.join(filesDir, ...relDir.split("/"));
       const entries = (await readdir5(absDir, { withFileTypes: true }).catch(() => [])).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
       for (const entry of entries) {
         if (budget <= 0) return;
@@ -25106,7 +25115,7 @@ var createSystemStore = (deps) => {
         if (entry.isDirectory()) {
           if (depth < CONTENT_DEPTH_MAX) await walk2(rel, depth + 1);
         } else if (entry.isFile()) {
-          const abs = path13.join(absDir, entry.name);
+          const abs = path12.join(absDir, entry.name);
           const info = await stat5(abs).catch(() => null);
           if (info === null) continue;
           files.push({ rel, bytes: info.size });
@@ -25227,7 +25236,7 @@ var createSystemStore = (deps) => {
     depth: detail.depth
   });
   const blankSummary = async (root, id2, unreadable2) => {
-    const systemDir = path13.join(root, SYSTEMS_DIR, id2);
+    const systemDir = path12.join(root, SYSTEMS_DIR, id2);
     const { state } = await readStateOf(systemDir, id2).catch(() => ({ state: parseSystemState(null, id2, now().toISOString()) }));
     return {
       id: id2,
@@ -25260,7 +25269,7 @@ var createSystemStore = (deps) => {
       ids = await systemIds(root);
     } catch (error) {
       const code = error.code;
-      if (code === "EPERM" || code === "EACCES") throw new ApiError("bad-path", folderErrorSentence(error, path13.join(root, SYSTEMS_DIR)));
+      if (code === "EPERM" || code === "EACCES") throw new ApiError("bad-path", folderErrorSentence(error, path12.join(root, SYSTEMS_DIR)));
       throw error;
     }
     const rows = [];
@@ -25387,7 +25396,7 @@ var createSystemStore = (deps) => {
   });
   refreshIndex();
   const ensureSystemsDir = async (root) => {
-    const systemsDir = path13.join(root, SYSTEMS_DIR);
+    const systemsDir = path12.join(root, SYSTEMS_DIR);
     try {
       await mkdir5(systemsDir);
     } catch (error) {
@@ -25401,8 +25410,8 @@ var createSystemStore = (deps) => {
     const trashRoot = await resolveInside(root, [".trash"]);
     await mkdir5(trashRoot, { recursive: true });
     const stamp2 = timestampOf(now());
-    let target = path13.join(trashRoot, `system.${id2}-${stamp2}`);
-    for (let suffix = 2; await lstat5(target).then(() => true, () => false); suffix += 1) target = path13.join(trashRoot, `system.${id2}-${stamp2}-${suffix}`);
+    let target = path12.join(trashRoot, `system.${id2}-${stamp2}`);
+    for (let suffix = 2; await lstat5(target).then(() => true, () => false); suffix += 1) target = path12.join(trashRoot, `system.${id2}-${stamp2}-${suffix}`);
     await renameWithRetry(systemDir, target);
     return target;
   };
@@ -25423,12 +25432,12 @@ var createSystemStore = (deps) => {
       const ids = entries.filter((entry) => entry.isDirectory() && SYSTEM_ID_PATTERN.test(entry.name)).map((entry) => entry.name);
       if (ids.filter((one) => !isReservedSystemId(one)).length >= SYSTEMS_MAX) throw new ApiError("conflict", SYSTEMS_CAP_MESSAGE);
       for (const other of ids) {
-        const { state } = await readStateOf(path13.join(systemsDir, other), other);
+        const { state } = await readStateOf(path12.join(systemsDir, other), other);
         if (foldName(state.name) === foldName(name)) throw new ApiError("conflict", nameTaken(state.name));
       }
       const minted = mintSystemId(name, new Set(entries.map((entry) => entry.name.toLowerCase())));
       await options.beforeMake?.(minted);
-      const systemDir = path13.join(systemsDir, minted);
+      const systemDir = path12.join(systemsDir, minted);
       try {
         await mkdir5(systemDir);
       } catch (error) {
@@ -25482,7 +25491,7 @@ var createSystemStore = (deps) => {
         if (name === state.name) return false;
         const others = (await systemIds(await realRootOf())).filter((other) => other !== id2);
         for (const other of others) {
-          const { state: otherState } = await readStateOf(path13.join(path13.dirname(systemDir), other), other);
+          const { state: otherState } = await readStateOf(path12.join(path12.dirname(systemDir), other), other);
           if (foldName(otherState.name) === foldName(name)) throw new ApiError("conflict", nameTaken(otherState.name));
         }
         next = { ...state, name };
@@ -25555,7 +25564,7 @@ var createSystemStore = (deps) => {
         });
         clearedSettings = { default: clearDefault, pins: removedPins.length };
         if (clearDefault) notices.push(`${name} was deleted, so it is no longer your default.`);
-        for (const pin of removedPins) notices.push(`${name} was deleted, so it is no longer pinned for ${path13.basename(pin.directory) || pin.directory}.`);
+        for (const pin of removedPins) notices.push(`${name} was deleted, so it is no longer pinned for ${path12.basename(pin.directory) || pin.directory}.`);
       } catch (error) {
         log.warn("systems.settings-clear-failed", { id: id2, error: error instanceof Error ? error.message : String(error) });
       }
@@ -25724,7 +25733,7 @@ var HEX_PAINT = /^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/;
 var unreadable = async (dir, kind) => {
   const base2 = { file: BOARD_FILE_REL, screen: null, viewport: null };
   if (kind === "absent") return { code: "board-invalid", ...base2, detail: "board.json is missing" };
-  const info = await lstat6(path14.join(dir, BOARD_FILE)).catch(() => null);
+  const info = await lstat6(path13.join(dir, BOARD_FILE)).catch(() => null);
   if (info !== null && info.isFile() && info.size > BOARD_FILE_BYTES_MAX) {
     return { code: "board-cap", ...base2, params: { count: info.size, max: BOARD_FILE_BYTES_MAX }, detail: `board.json is ${Math.ceil(info.size / (1024 * 1024))} MB, over the ${BOARD_FILE_BYTES_MAX / (1024 * 1024)} MB limit` };
   }
@@ -25739,13 +25748,13 @@ var readBoardSource = async (dir) => {
   return { ok: true, text: read.text, board: parsed.board };
 };
 var fileKey = async (dir) => {
-  const info = await lstat6(path14.join(dir, BOARD_FILE)).catch(() => null);
+  const info = await lstat6(path13.join(dir, BOARD_FILE)).catch(() => null);
   return info === null ? `${dir}|-` : `${dir}|${info.size}|${info.mtimeMs}|${info.ctimeMs}|${info.ino}`;
 };
 var fontCandidates = (given2) => {
   if (given2 !== void 0) return [given2];
-  const here = path14.dirname(fileURLToPath(import.meta.url));
-  return [path14.resolve(here, "..", "panel", "fonts"), path14.resolve(here, "..", "..", "shared", "board", "fonts", "files")];
+  const here = path13.dirname(fileURLToPath(import.meta.url));
+  return [path13.resolve(here, "..", "panel", "fonts"), path13.resolve(here, "..", "..", "shared", "board", "fonts", "files")];
 };
 var readSmallFile = async (file, max) => {
   try {
@@ -25769,7 +25778,7 @@ var loadFonts = async (given2) => {
     const fonts = /* @__PURE__ */ new Map();
     const missing = [];
     for (const face of BOARD_FACES) {
-      const bytes = await readSmallFile(path14.join(dir, ...face.file.split("/")), FONT_BYTES_MAX);
+      const bytes = await readSmallFile(path13.join(dir, ...face.file.split("/")), FONT_BYTES_MAX);
       if (bytes === null || !bytes.subarray(0, 4).equals(WOFF2)) missing.push(face.id);
       else fonts.set(face.id, `data:font/woff2;base64,${bytes.toString("base64")}`);
     }
@@ -25833,7 +25842,7 @@ var createListings = (dir) => {
     const key = parts.join("/");
     let listing = folders.get(key);
     if (listing === void 0) {
-      listing = readdir6(path14.join(dir, ...parts)).catch(() => null);
+      listing = readdir6(path13.join(dir, ...parts)).catch(() => null);
       folders.set(key, listing);
     }
     return { listing: await listing, name };
@@ -25996,7 +26005,7 @@ var createWhiteboardCheck = (deps) => {
   const staticPass = async (dir, signal) => {
     const findings = [];
     for (const name of DESIGN_FILES) {
-      if (await lstat6(path14.join(dir, name)).catch(() => null) !== null) findings.push({ code: "board-design-files", file: name, screen: null, viewport: null });
+      if (await lstat6(path13.join(dir, name)).catch(() => null) !== null) findings.push({ code: "board-design-files", file: name, screen: null, viewport: null });
     }
     stopIfAborted(signal);
     const loaded = await load(dir);
@@ -26228,7 +26237,7 @@ var summarizeBoard = async (dir) => {
       return { pending: false, counts: [], warnings: [{ code: "board-too-big", message: "This board's file is bigger than 5 MB, the most a board can hold." }] };
     }
     const facts = await readBoardFacts(dir);
-    const info = await lstat7(path15.join(dir, BOARD_FILE)).catch(() => null);
+    const info = await lstat7(path14.join(dir, BOARD_FILE)).catch(() => null);
     const current = facts !== null && info !== null && info.isFile() && facts.size === info.size && facts.mtimeMs === info.mtimeMs;
     return { pending: false, counts: current ? countsOf(facts.pages, facts.items) : [], warnings: [] };
   }
@@ -26299,13 +26308,13 @@ var unknownItemMessage = (reason) => reason === "newer" ? NEWER_TYPE_MESSAGE : r
 
 // src/service/store.ts
 var readCopyRecord = async (designDir) => {
-  const folder = await lstat8(path16.join(designDir, COPY_DIR)).catch(() => null);
+  const folder = await lstat8(path15.join(designDir, COPY_DIR)).catch(() => null);
   if (folder === null) return { kind: "absent" };
   if (!folder.isDirectory()) return { kind: "invalid" };
-  return readCopyRecordIn(path16.join(designDir, COPY_DIR));
+  return readCopyRecordIn(path15.join(designDir, COPY_DIR));
 };
 var readCopyRecordIn = async (copyDir) => {
-  const file = path16.join(copyDir, COPY_JSON_FILE);
+  const file = path15.join(copyDir, COPY_JSON_FILE);
   const info = await lstat8(file).catch(() => null);
   if (info === null) return { kind: "absent" };
   if (!info.isFile() || info.size > COPY_JSON_MAX_BYTES) return { kind: "invalid" };
@@ -26351,16 +26360,16 @@ var treeHashOf = (files) => sha256(
 var SNAPSHOT_CAPS_TEXT = `more than ${SNAPSHOT_FILES_MAX.toLocaleString("en-US")} files or ${Math.round(SNAPSHOT_BYTES_MAX / (1024 * 1024))} MB`;
 
 // src/service/thumbnails.ts
-var THUMB_META_FILE = path17.join(".chamber", "thumb.json");
-var ITEM_THUMB_FILE = path17.join(".chamber", "thumb.png");
+var THUMB_META_FILE = path16.join(".chamber", "thumb.json");
+var ITEM_THUMB_FILE = path16.join(".chamber", "thumb.png");
 var STALE_WORK_MS = 10 * 6e4;
-var thumbWorkParent = (platform, designDir, tmpdir) => platform === "win32" || platform === "darwin" ? tmpdir : path17.join(designDir, ".chamber");
+var thumbWorkParent = (platform, designDir, tmpdir) => platform === "win32" || platform === "darwin" ? tmpdir : path16.join(designDir, ".chamber");
 var removeStaleWorkDirs = async (parent, prefix) => {
   const entries = await readdir8(parent, { withFileTypes: true }).catch(() => []);
   const cutoff = Date.now() - STALE_WORK_MS;
   for (const entry of entries) {
     if (!entry.isDirectory() || !(typeof prefix === "string" ? entry.name.startsWith(prefix) : prefix.test(entry.name))) continue;
-    const target = path17.join(parent, entry.name);
+    const target = path16.join(parent, entry.name);
     const info = await stat7(target).catch(() => null);
     if (info !== null && info.mtimeMs < cutoff) await rm3(target, { recursive: true, force: true }).catch(() => void 0);
   }
@@ -26370,7 +26379,7 @@ var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 // src/service/check/output.ts
 import { randomBytes as randomBytes3 } from "node:crypto";
 import { lstat as lstat10, mkdir as mkdir7, readdir as readdir9, rm as rm4, stat as stat8, writeFile as writeFile4 } from "node:fs/promises";
-import path18 from "node:path";
+import path17 from "node:path";
 var CheckOutputError = class extends Error {
   constructor(message) {
     super(message);
@@ -26379,7 +26388,7 @@ var CheckOutputError = class extends Error {
 };
 var isMissing = (error) => error?.code === "ENOENT";
 var ensureNormalFolder = async (parent, name, label, owner = "This design's", job = "check") => {
-  const target = path18.join(parent, name);
+  const target = path17.join(parent, name);
   const info = await lstat10(target).catch((error) => {
     if (isMissing(error)) return null;
     throw error;
@@ -26420,7 +26429,7 @@ var pngRelOf = (runId, name) => `.chamber/check/${runId}/${name}`;
 var plainFolderPath = async (dir, names) => {
   let at = dir;
   for (const name of names) {
-    at = path18.join(at, name);
+    at = path17.join(at, name);
     const info = await lstat10(at).catch(() => null);
     if (info === null || info.isSymbolicLink() || !info.isDirectory()) return null;
   }
@@ -26434,16 +26443,16 @@ var removeRunDir = async (designDir, runId) => {
   return true;
 };
 var removeRunFile = async (designDir, runId, name) => {
-  if (!isRunId(runId) || name !== path18.basename(name)) return;
+  if (!isRunId(runId) || name !== path17.basename(name)) return;
   const runDir = await plainFolderPath(designDir, [".chamber", "check", runId]);
   if (runDir === null) return;
-  const file = path18.join(runDir, name);
+  const file = path17.join(runDir, name);
   const info = await lstat10(file).catch(() => null);
   if (info !== null && info.isFile()) await rm4(file, { force: true }).catch(() => void 0);
 };
 var createRunDir = async (designDir, runId, owner = "This design's") => {
   const checkDir = await ensureCheckDir(designDir, owner);
-  const runDir = path18.join(checkDir, runId);
+  const runDir = path17.join(checkDir, runId);
   await mkdir7(runDir, { recursive: true });
   return resolveInside(designDir, [".chamber", "check", runId]);
 };
@@ -26495,7 +26504,7 @@ var cleanupLookRuns = async (dir, keep, nowMs, keepNewest, keepMs = CHECK_RUN_KE
   const runs = [];
   for (const entry of entries) {
     if (!entry.isDirectory() || !isRunId(entry.name)) continue;
-    const info = await lstat10(path18.join(lookDir, entry.name)).catch(() => null);
+    const info = await lstat10(path17.join(lookDir, entry.name)).catch(() => null);
     if (info === null || !info.isDirectory()) continue;
     runs.push({ name: entry.name, mtimeMs: info.mtimeMs });
   }
@@ -26520,7 +26529,7 @@ var cleanupRuns = async (designDir, keep, nowMs, keepMs = CHECK_RUN_KEEP_MS) => 
   const entries = await readdir9(checkDir, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
     if (!entry.isDirectory() || !isRunId(entry.name) || keep.has(entry.name)) continue;
-    const target = path18.join(checkDir, entry.name);
+    const target = path17.join(checkDir, entry.name);
     const info = await stat8(target).catch(() => null);
     if (info === null || nowMs - info.mtimeMs < keepMs) continue;
     if (await removeRunDir(designDir, entry.name)) removed.push(entry.name);
@@ -26937,8 +26946,8 @@ var renderOne = async (session, page, serving, art, html, counter, deps, alive, 
       throw error;
     }
   };
-  const resolveElement = async (path30) => {
-    if (path30.length === 0) return null;
+  const resolveElement = async (path29) => {
+    if (path29.length === 0) return null;
     if (!dom.enabled) {
       dom.enabled = true;
       await page.send("DOM.enable");
@@ -26955,7 +26964,7 @@ var renderOne = async (session, page, serving, art, html, counter, deps, alive, 
       if (dom.root === null) return null;
     }
     let scope = dom.root;
-    for (const [step, { selector, index }] of path30.entries()) {
+    for (const [step, { selector, index }] of path29.entries()) {
       if (step > 0) {
         const described = await answered(() => page.send("DOM.describeNode", { nodeId: scope, depth: 1, pierce: true }));
         guard();
@@ -27028,9 +27037,9 @@ var renderOne = async (session, page, serving, art, html, counter, deps, alive, 
           guard();
           return rel;
         },
-        forceState: async (path30, states) => {
+        forceState: async (path29, states) => {
           const forced = states.filter((state) => FORCED_STATES.includes(state));
-          const nodeId = await resolveElement(path30);
+          const nodeId = await resolveElement(path29);
           if (nodeId === null) return false;
           if (forced.length > 0 && !dom.fast) {
             await page.send("Animation.setPlaybackRate", { playbackRate: FORCED_PLAYBACK_RATE });
@@ -27044,9 +27053,9 @@ var renderOne = async (session, page, serving, art, html, counter, deps, alive, 
           guard();
           return true;
         },
-        animationFrames: async (path30, trigger, clip3, frames) => {
+        animationFrames: async (path29, trigger, clip3, frames) => {
           if (!FORCED_STATES.includes(trigger)) return null;
-          const nodeId = await resolveElement(path30);
+          const nodeId = await resolveElement(path29);
           if (nodeId === null) return null;
           const started2 = [];
           const off = session.on("Animation.animationStarted", (event) => {
@@ -27117,8 +27126,8 @@ var renderOne = async (session, page, serving, art, html, counter, deps, alive, 
             await rate(1);
           }
         },
-        computedStyle: async (path30) => {
-          const nodeId = await resolveElement(path30);
+        computedStyle: async (path29) => {
+          const nodeId = await resolveElement(path29);
           if (nodeId === null) return null;
           const computed = await answered(() => page.send("CSS.getComputedStyleForNode", { nodeId }));
           guard();
@@ -27332,7 +27341,7 @@ var renderArtboards = async (deps) => {
 // src/service/check/static.ts
 import { createHash as createHash12 } from "node:crypto";
 import { lstat as lstat13, readdir as readdir11, readFile as readFile11 } from "node:fs/promises";
-import path22 from "node:path";
+import path21 from "node:path";
 
 // src/service/edits/ops-tokens.ts
 import { readFile as readFile8, stat as stat9 } from "node:fs/promises";
@@ -27400,7 +27409,7 @@ var readTokensFile = async (dir, segments = [TOKENS_FILE], maxBytes = TOKENS_CSS
 // src/service/systems/link.ts
 import { createHash as createHash11, randomBytes as randomBytes4 } from "node:crypto";
 import { lstat as lstat12, mkdir as mkdir8, readdir as readdir10, readFile as readFile10, rm as rm6, stat as stat10 } from "node:fs/promises";
-import path21 from "node:path";
+import path20 from "node:path";
 
 // src/shared/review-updates-text.ts
 var REVIEW_UNDO_TOOLTIP = "Undo lasts 30 minutes or until Design Chamber restarts.";
@@ -27538,8 +27547,8 @@ var NOTE_TOO_LONG = `A note can be up to ${SYSTEM_USAGE_NOTE_MAX} characters.`;
 // src/service/systems/living-page.ts
 import { createHash as createHash10 } from "node:crypto";
 import { constants as fsConstants2 } from "node:fs";
-import { lstat as lstat11, open as open9, readFile as readFile9, realpath as realpath2, rm as rm5 } from "node:fs/promises";
-import path20 from "node:path";
+import { lstat as lstat11, open as open9, readFile as readFile9, realpath as realpath3, rm as rm5 } from "node:fs/promises";
+import path19 from "node:path";
 
 // src/shared/secret-shapes.ts
 var SECRET_SHAPES = Object.freeze([
@@ -27569,7 +27578,7 @@ var findSecretShapes = (text6) => {
 };
 
 // src/service/systems/board-assemble.ts
-import path19 from "node:path";
+import path18 from "node:path";
 
 // src/shared/markdown-link.ts
 var hasControl2 = (url) => {
@@ -28524,10 +28533,10 @@ var curveDrawing = (value, name, still) => {
   const width = 100 + 2 * CURVE_PAD;
   const height = round22(bottom - top + 2 * CURVE_PAD);
   const box3 = `xmlns="http://www.w3.org/2000/svg" viewBox="${-CURVE_PAD} ${round22(top - CURVE_PAD)} ${width} ${height}" width="${width}" height="${height}"`;
-  const path30 = `<path d="${d}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const path29 = `<path d="${d}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
   const label = escapeHtml(`Easing curve of ${name}`);
-  if (!still) return `<svg class="dc-curve" ${box3} role="img" aria-label="${label}">${path30}</svg>`;
-  return `<img class="dc-curve dc-icon-current" src="data:image/svg+xml;base64,${Buffer.from(`<svg ${box3}>${path30}</svg>`, "utf8").toString("base64")}" alt="${label}">`;
+  if (!still) return `<svg class="dc-curve" ${box3} role="img" aria-label="${label}">${path29}</svg>`;
+  return `<img class="dc-curve dc-icon-current" src="data:image/svg+xml;base64,${Buffer.from(`<svg ${box3}>${path29}</svg>`, "utf8").toString("base64")}" alt="${label}">`;
 };
 var motionDemo = (name, kind, styled2) => `<div class="dc-motion-demo" tabindex="0" role="img" aria-label="${escapeHtml(`Demo of ${name}`)}"><div${styled2("dc-motion-chip", `${kind === "time" ? "transition-duration" : "transition-timing-function"}: var(${name})`)}></div></div>`;
 var PLAIN_ALIAS = /^var\(\s*(--[A-Za-z0-9_-]{1,60})\s*\)$/i;
@@ -29147,7 +29156,7 @@ var assembleBoardHtml = async (detail, source, scheme, options = {}) => {
   for (const { file, kind } of assets) {
     const bytes = await source.read(file).catch(() => null);
     const tooBigToDraw = kind === "icon" && bytes !== null && bytes.bytes.length > ICON_DRAWN_MAX_BYTES;
-    if (bytes === null || tooBigToDraw || !checkAsset(path19.posix.basename(file), kind, bytes.bytes).ok) unusable.add(file);
+    if (bytes === null || tooBigToDraw || !checkAsset(path18.posix.basename(file), kind, bytes.bytes).ok) unusable.add(file);
     else {
       assetKeys.push(`${file}:${sha256Of3(bytes.bytes)}`);
       if (kind === "icon" && paintsOnlyCurrentColor(bytes.bytes.toString("utf8"))) tinted.add(file);
@@ -29363,12 +29372,12 @@ var committedStateOf = (text6, facts) => {
 };
 var readCommitted = async (repoDirectory, rel, repo) => {
   const unreadable2 = (reason, key2) => ({ kind: "view", key: key2, view: { state: "unreadable", revision: null, sentence: livingUnreadableSentence(reason), reasons: [] } });
-  const repoReal = await realpath2(repoDirectory).catch(() => null);
+  const repoReal = await realpath3(repoDirectory).catch(() => null);
   if (repoReal === null) return { kind: "repo-unreadable" };
   const repoInfo = await lstat11(repoReal).catch(() => null);
   if (repoInfo === null || !repoInfo.isDirectory()) return { kind: "repo-unreadable" };
   const segments = rel.split("/");
-  const lexical = path20.resolve(repoReal, ...segments);
+  const lexical = path19.resolve(repoReal, ...segments);
   let real;
   try {
     real = await resolveInside(repoReal, segments);
@@ -29412,7 +29421,7 @@ var hashCopyFolder = async (copyDir) => {
   const out2 = {};
   let budget = COPY_FILES_MAX + 50;
   const walk2 = async (relDir, depth) => {
-    const absDir = relDir === "" ? copyDir : path21.join(copyDir, ...relDir.split("/"));
+    const absDir = relDir === "" ? copyDir : path20.join(copyDir, ...relDir.split("/"));
     const entries = await readdir10(absDir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       if (budget <= 0) return;
@@ -29422,7 +29431,7 @@ var hashCopyFolder = async (copyDir) => {
       if (entry.isDirectory()) {
         if (depth < COPY_DEPTH_MAX) await walk2(rel, depth + 1);
       } else if (entry.isFile()) {
-        const bytes = await readFile10(path21.join(absDir, entry.name)).catch(() => null);
+        const bytes = await readFile10(path20.join(absDir, entry.name)).catch(() => null);
         if (bytes !== null) out2[rel] = sha2564(bytes);
       }
     }
@@ -29931,7 +29940,7 @@ var designSystemFindings = (input) => {
 };
 var lookupSystem = async (root, id2) => {
   if (!SYSTEM_ID_PATTERN.test(id2) || isReservedSystemId(id2)) return { state: "unknown" };
-  const lexical = path22.join(root, SYSTEMS_DIR, id2);
+  const lexical = path21.join(root, SYSTEMS_DIR, id2);
   try {
     const real = await resolveInside(root, [SYSTEMS_DIR, id2]);
     const info = await lstat13(lexical);
@@ -29959,7 +29968,7 @@ var readDesignSystemInput = async (designDir, root, systemChoice) => {
   let originalCss = null;
   if (copy.kind === "ok") {
     linked = await lookupSystem(root, copy.record.id);
-    copyHashes = await hashCopyFolder(path22.join(designDir, COPY_DIR));
+    copyHashes = await hashCopyFolder(path21.join(designDir, COPY_DIR));
     const current = await readTokensFile(designDir, [COPY_DIR, "tokens.css"]).catch(() => null);
     copyCss = current?.kind === "read" ? current.text : null;
     if (linked.state !== "unknown") {
@@ -29999,7 +30008,7 @@ var screenSetFindings = (input) => {
       if (!listedFiles.has(file)) out2.push({ code: "screen-unlisted", file, screen: null, viewport: null });
     }
   }
-  const ids = /* @__PURE__ */ new Set([...listed.map((screen) => screen.id), ...input.screenFiles.map((file) => path22.posix.basename(file, ".html"))]);
+  const ids = /* @__PURE__ */ new Set([...listed.map((screen) => screen.id), ...input.screenFiles.map((file) => path21.posix.basename(file, ".html"))]);
   for (const id2 of [...ids].sort()) {
     const match = VIEWPORT_SUFFIX.exec(id2);
     const base2 = match?.[1];
@@ -30009,7 +30018,7 @@ var screenSetFindings = (input) => {
 };
 var isRegularFile = async (file) => (await lstat13(file).catch(() => null))?.isFile() === true;
 var listScreenFiles = async (designDir) => {
-  const dir = path22.join(designDir, "screens");
+  const dir = path21.join(designDir, "screens");
   const info = await lstat13(dir).catch(() => null);
   if (info === null || !info.isDirectory()) return [];
   const entries = await readdir11(dir, { withFileTypes: true }).catch(() => []);
@@ -30023,11 +30032,11 @@ var runStaticChecks = async (designDir, budgetMs, clock = Date.now) => {
   const designFile = await source.read(DESIGN_JSON_FILE).catch(() => null);
   const designText = designFile === null ? null : designFile.bytes.toString("utf8");
   const screenFiles = await listScreenFiles(designDir);
-  const hasEntry = await isRegularFile(path22.join(designDir, ENTRY_FILE));
+  const hasEntry = await isRegularFile(path21.join(designDir, ENTRY_FILE));
   const guessedKind = screenFiles.length > 0 && !hasEntry ? "canvas" : "page";
   const fallbackTime = (/* @__PURE__ */ new Date(0)).toISOString();
   let designFound = false;
-  let parsed = parseDesignJsonText("{}", { kind: guessedKind, fallbackTitle: path22.basename(designDir), fallbackTime });
+  let parsed = parseDesignJsonText("{}", { kind: guessedKind, fallbackTitle: path21.basename(designDir), fallbackTime });
   if (designText === null) {
     findings.push({ code: "design-json-missing", file: DESIGN_JSON_FILE, screen: null, viewport: null });
   } else {
@@ -30040,7 +30049,7 @@ var runStaticChecks = async (designDir, budgetMs, clock = Date.now) => {
     }
     if (raw !== null) {
       const recordKind = typeof raw === "object" && !Array.isArray(raw) ? normalizeKind(raw.kind) : null;
-      parsed = parseDesignJsonText(designText, { kind: recordKind ?? guessedKind, fallbackTitle: path22.basename(designDir), fallbackTime });
+      parsed = parseDesignJsonText(designText, { kind: recordKind ?? guessedKind, fallbackTitle: path21.basename(designDir), fallbackTime });
       for (const warning of parsed.warnings) {
         const problem = flowProblemOf(warning.code);
         const rowProblem = rowProblemOf(warning.code);
@@ -30099,7 +30108,7 @@ var runStaticChecks = async (designDir, budgetMs, clock = Date.now) => {
   const tokensFile = await source.read("tokens.css").catch(() => null);
   const tokensCss = tokensFile === null ? null : tokensFile.bytes.subarray(0, TOKENS_BYTES).toString("utf8");
   findings.push(...tweakFindings({ tweaks: design.tweaks, tokensCss }));
-  const systemInput = await readDesignSystemInput(designDir, path22.dirname(designDir), designFound ? design.systemChoice : void 0);
+  const systemInput = await readDesignSystemInput(designDir, path21.dirname(designDir), designFound ? design.systemChoice : void 0);
   findings.push(...designSystemFindings(systemInput));
   const systemCss = systemInput.copy.kind === "ok" ? (systemInput.copyCss ?? "").slice(0, TOKENS_BYTES) : null;
   const systemName = systemInput.copy.kind !== "ok" ? void 0 : systemInput.linked.state === "unknown" ? systemInput.copy.record.name : systemInput.linked.name;
@@ -30137,7 +30146,7 @@ ${tokensCss ?? ""}`;
     const text6 = raw.bytes.subarray(0, HYGIENE_BYTES).toString("utf8");
     for (const code of docHygiene(text6)) findings.push({ code, ...where });
     if (fit !== null) {
-      const title = kind === "page" ? design.title : design.screens.find((screen) => screen.id === entry.screen)?.title ?? path22.posix.basename(entry.rel, ".html");
+      const title = kind === "page" ? design.title : design.screens.find((screen) => screen.id === entry.screen)?.title ?? path21.posix.basename(entry.rel, ".html");
       fit.add({ file: entry.rel, screen: entry.screen, name: title, html: text6 });
     }
     if (definedCss !== null) {
@@ -31340,7 +31349,7 @@ var openCheckRun = async (dir, input) => {
   await ensureChamberDir(dir, input.owner);
   const parent = thumbWorkParent(input.platform, dir, input.tmpdir ?? os5.tmpdir());
   if (parent !== (input.tmpdir ?? os5.tmpdir())) await removeStaleWorkDirs(parent, WORK_PREFIX);
-  const workDir = await mkdtemp2(path23.join(parent, WORK_PREFIX));
+  const workDir = await mkdtemp2(path22.join(parent, WORK_PREFIX));
   const runId = newRunId(input.now());
   const stems = [];
   const written = [];
@@ -31371,8 +31380,8 @@ var openCheckRun = async (dir, input) => {
       throw new CheckInterrupted();
     },
     finish: async (keptRels, nowMs) => {
-      const pngs = keptRels.map((rel) => path23.join(dir, ...rel.split("/")));
-      for (const orphan of written.filter((file) => !pngs.includes(file))) await removeRunFile(dir, runId, path23.basename(orphan));
+      const pngs = keptRels.map((rel) => path22.join(dir, ...rel.split("/")));
+      for (const orphan of written.filter((file) => !pngs.includes(file))) await removeRunFile(dir, runId, path22.basename(orphan));
       if (pngs.length === 0) await removeRunDir(dir, runId);
       await cleanupRuns(dir, pngs.length > 0 ? /* @__PURE__ */ new Set([runId]) : /* @__PURE__ */ new Set(), nowMs);
     },
@@ -31438,7 +31447,7 @@ var runCheck = async (input) => {
   );
   try {
     const outcome = await (input.render ?? renderArtboards)({
-      openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: input.platform, isRoot: input.isRoot, join: path23.join }), launchOpenOptions(launch, BROWSER_START_MS)),
+      openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: input.platform, isRoot: input.isRoot, join: path22.join }), launchOpenOptions(launch, BROWSER_START_MS)),
       deadlineAt: pictureEligible ? deadlineAt - WALL_PICTURE_BUDGET_MS : deadlineAt,
       plan,
       kind,
@@ -31520,7 +31529,7 @@ var runCheck = async (input) => {
     const reportPath = await writeCheckReport(designDir, report);
     const pngRels = outcome.artboards.flatMap((artboard) => artboard.pngs);
     await space.finish(wallRel !== void 0 ? [...pngRels, wallRel] : pngRels, input.now().getTime());
-    return done(report, reportPath, pngRels.map((rel) => path23.join(designDir, ...rel.split("/"))), wall);
+    return done(report, reportPath, pngRels.map((rel) => path22.join(designDir, ...rel.split("/"))), wall);
   } finally {
     await space.close();
   }
@@ -31586,7 +31595,7 @@ var runTypeCheck = async (input) => {
   const browserPath = input.browserPath;
   try {
     const outcome = await (input.render ?? renderArtboards)({
-      openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: input.platform, isRoot: input.isRoot, join: path23.join }), launchOpenOptions(launch, BROWSER_START_MS)),
+      openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: input.platform, isRoot: input.isRoot, join: path22.join }), launchOpenOptions(launch, BROWSER_START_MS)),
       deadlineAt,
       plan,
       kind: "page",
@@ -31630,14 +31639,14 @@ var runTypeCheck = async (input) => {
     const reportPath = await writeCheckReport(dir, report);
     const pngRels = outcome.artboards.flatMap((artboard) => artboard.pngs);
     await space.finish(pngRels, input.now().getTime());
-    return { report, reportPath, pngs: pngRels.map((rel) => path23.join(dir, ...rel.split("/"))) };
+    return { report, reportPath, pngs: pngRels.map((rel) => path22.join(dir, ...rel.split("/"))) };
   } finally {
     await space.close();
   }
 };
 
 // src/service/check/report-text.ts
-import path24 from "node:path";
+import path23 from "node:path";
 
 // src/service/check/system-static.ts
 var TOKENS_CAP_MESSAGE = "Design systems hold up to 2 000 tokens. The rest weren't read.";
@@ -33221,7 +33230,7 @@ var formatBoardCheckText = (input) => {
   else if (pictures.length === 0) lines.push(input.board === null ? "Nothing was pictured." : "No pictures were saved.");
   else {
     lines.push("Pictures (open them to look; numbers are the zoom):");
-    for (const picture of pictures) lines.push(`  ${path24.join(input.dir, ...picture.path.split("/"))}  ${pictureShows(picture, pictures, facts, slug)}`);
+    for (const picture of pictures) lines.push(`  ${path23.join(input.dir, ...picture.path.split("/"))}  ${pictureShows(picture, pictures, facts, slug)}`);
   }
   const groups = [
     ["Errors:", "error"],
@@ -33284,7 +33293,7 @@ var formatDataCheckText = (input) => {
     for (const artboard of artboards) {
       for (const [n3, png] of artboard.pngs.entries()) {
         const section = artboard.pngs.length > 1 ? `, section ${n3 + 1} of ${artboard.pngs.length}` : "";
-        lines.push(`  ${path24.join(input.dir, ...png.split("/"))}  ${dataArtboardShows(artboard)}${section}`);
+        lines.push(`  ${path23.join(input.dir, ...png.split("/"))}  ${dataArtboardShows(artboard)}${section}`);
       }
     }
   }
@@ -33417,7 +33426,7 @@ var utf8Length4 = (text6) => Buffer.byteLength(text6, "utf8");
 
 // src/service/check/system-run.ts
 import { mkdir as mkdir9 } from "node:fs/promises";
-import path25 from "node:path";
+import path24 from "node:path";
 
 // src/service/changes.ts
 var createChangeHub = (epoch, options = {}) => {
@@ -34149,7 +34158,7 @@ var runSystemCheck = async (store, id2, input) => {
   });
   try {
     const loop = renderInput.renderLoop ?? renderArtboards;
-    const openBrowser = (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: renderInput.platform, isRoot: renderInput.isRoot, join: path25.join }), launchOpenOptions(launch, BROWSER_START_MS2));
+    const openBrowser = (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: renderInput.platform, isRoot: renderInput.isRoot, join: path24.join }), launchOpenOptions(launch, BROWSER_START_MS2));
     const runMs = renderInput.budgets?.runMs ?? SYSTEM_CHECK_RENDER_BUDGET_MS;
     const screensMs = Math.min(runMs, renderInput.budgets?.screensMs ?? SYSTEM_CHECK_SCREENS_BUDGET_MS);
     const boardRunMs = screensDrawn ? runMs - screensMs : runMs;
@@ -34287,14 +34296,14 @@ var runSystemCheck = async (store, id2, input) => {
     const reportPath = await writeSystemCheckReport(systemDir, report);
     const keptRels = [...outcome.artboards, ...screenOutcome.artboards].flatMap((artboard) => artboard.pngs).concat(sheets.sheets.map((sheet) => sheet.png));
     await space.finish(keptRels, input.now.getTime());
-    return { report, detail, reportPath, pngs: keptRels.map((rel) => path25.join(systemDir, ...rel.split("/"))) };
+    return { report, detail, reportPath, pngs: keptRels.map((rel) => path24.join(systemDir, ...rel.split("/"))) };
   } finally {
     await space.close();
   }
 };
 var writeSystemCheckReport = async (systemDir, report) => {
   try {
-    await mkdir9(path25.join(systemDir, ".chamber"));
+    await mkdir9(path24.join(systemDir, ".chamber"));
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
   }
@@ -34368,8 +34377,8 @@ var resolveTarget = async (input, deps) => {
 };
 
 // src/service/agent-read.ts
-import { lstat as lstat16, readdir as readdir13, realpath as realpath3 } from "node:fs/promises";
-import path27 from "node:path";
+import { lstat as lstat16, readdir as readdir13, realpath as realpath4 } from "node:fs/promises";
+import path26 from "node:path";
 
 // src/shared/agent/revision-prompt.ts
 var SHORT_TEXT_MAX = 40;
@@ -34612,7 +34621,7 @@ var formatDataSection = (section, slug) => {
 // src/service/references/store.ts
 import { constants as fsConstants3 } from "node:fs";
 import { lstat as lstat15, mkdir as mkdir10, open as open10, readdir as readdir12, rm as rm8, rmdir, writeFile as writeFile5 } from "node:fs/promises";
-import path26 from "node:path";
+import path25 from "node:path";
 
 // src/service/references/types.ts
 var TYPE_OF_EXTENSION = {
@@ -34686,7 +34695,7 @@ var RECORD_SEGMENTS = [".chamber", "references.json"];
 var RECORD_READ_MAX_BYTES = 4 * 1024 * 1024;
 var errorCode = (error) => error?.code;
 var scanReferences = async (designDir) => {
-  const lexical = path26.join(designDir, REFERENCES_DIR);
+  const lexical = path25.join(designDir, REFERENCES_DIR);
   const info = await lstat15(lexical).catch((error) => {
     if (errorCode(error) === "ENOENT") return null;
     throw error;
@@ -34706,7 +34715,7 @@ var scanReferences = async (designDir) => {
   const looked = entries.slice(0, REFERENCES_SCAN_MAX);
   for (const entry of looked) {
     if (!entry.isFile() || !isReferenceName(entry.name)) continue;
-    const stat11 = await lstat15(path26.join(lexical, entry.name)).catch(() => null);
+    const stat11 = await lstat15(path25.join(lexical, entry.name)).catch(() => null);
     if (stat11 === null || !stat11.isFile()) continue;
     files.push({ name: entry.name, bytes: stat11.size, mtime: stat11.mtime.toISOString() });
   }
@@ -34771,7 +34780,7 @@ var jsonOf2 = (read) => {
   }
 };
 var openRoot = async (root) => {
-  const real = await realpath3(root).catch(() => null);
+  const real = await realpath4(root).catch(() => null);
   const info = real === null ? null : await lstat16(real).catch(() => null);
   if (real === null || info === null || !info.isDirectory()) throw new Error(`The designs folder ${root} does not exist.`);
   return { shown: root, real };
@@ -34784,12 +34793,12 @@ var designFolderOf = async (root, slug) => {
   } catch {
     return null;
   }
-  const dir = path27.join(root.real, slug);
+  const dir = path26.join(root.real, slug);
   if (!samePath2(real, dir)) return null;
   const info = await lstat16(dir).catch(() => null);
   if (info === null || info.isSymbolicLink() || !info.isDirectory()) return null;
   if (!await isDesignFolder(dir) || (await classifyDir(dir, slug)).as !== "design") return null;
-  return { slug, dir, shown: path27.join(root.shown, slug) };
+  return { slug, dir, shown: path26.join(root.shown, slug) };
 };
 var readItemAt = async (root, slug, registry) => {
   let real;
@@ -34798,10 +34807,10 @@ var readItemAt = async (root, slug, registry) => {
   } catch {
     return null;
   }
-  const dir = path27.join(root.real, slug);
+  const dir = path26.join(root.real, slug);
   if (!samePath2(real, dir) || !await isRealFolder(dir)) return null;
   const folder = await classifyDir(dir, slug, registry.types);
-  const shown3 = path27.join(root.shown, slug);
+  const shown3 = path26.join(root.shown, slug);
   if (folder.as === "unknown") return { slug, folder: shown3, type: folder.declared, known: false, title: folder.title, reason: folder.reason };
   if (folder.as !== "artifact") return null;
   const adapter = registry.adapterOf(folder.type);
@@ -34829,7 +34838,7 @@ var readDesignAt = async (folder) => {
   const state = stateRaw === null ? null : normalizeServiceState(stateRaw);
   const designRead = await readPlainBounded(dir, [DESIGN_JSON_FILE], DESIGN_FILE_READ_MAX_BYTES);
   const designText = designRead.kind === "ok" ? designRead.text : null;
-  const entry = await lstat16(path27.join(dir, ENTRY_FILE)).catch(() => null);
+  const entry = await lstat16(path26.join(dir, ENTRY_FILE)).catch(() => null);
   const kind = state?.kind ?? (entry?.isFile() === true ? "page" : "canvas");
   const options = { fallbackTitle: slug, fallbackTime: folderTime };
   let parsed = parseDesignJsonText(designText ?? "{}", { ...options, kind });
@@ -34856,7 +34865,7 @@ var systemLineOf = async (folder, state, systems, checkCopy) => {
     let complete = null;
     if (checkCopy) {
       complete = true;
-      const copyDir = path27.join(folder.dir, COPY_DIR);
+      const copyDir = path26.join(folder.dir, COPY_DIR);
       for (const rel of ["system.css", ...Object.keys(copy.record.files)]) {
         if (rel === COPY_JSON_FILE) continue;
         if (!await isPlainTarget(copyDir, rel.split("/"))) {
@@ -35029,7 +35038,7 @@ var lastCheckOf2 = async (folder, design) => {
   for (const rel of (report.render?.artboards ?? []).flatMap((artboard) => artboard.pngs).slice(0, PNGS_CHECKED_MAX)) {
     const parts = rel.split("/");
     if (parts.length !== 4 || parts[0] !== ".chamber" || parts[1] !== "check" || !isRunId(parts[2] ?? "") || !PNG_NAME.test(parts[3] ?? "")) continue;
-    if (await isPlainTarget(folder.dir, parts)) pngs.push(path27.join(folder.shown, ...parts));
+    if (await isPlainTarget(folder.dir, parts)) pngs.push(path26.join(folder.shown, ...parts));
   }
   return { state: "report", at: report.createdAt, counts: countFindings(findings), stale, pngs };
 };
@@ -35066,7 +35075,7 @@ var readOneDesign = async (input) => {
   if (folder === null) return notHere;
   const nowMs = input.now.getTime();
   const { design, state, readable } = await readDesignAt(folder);
-  const hasCopy = await lstat16(path27.join(folder.dir, COPY_DIR)).catch(() => null) !== null;
+  const hasCopy = await lstat16(path26.join(folder.dir, COPY_DIR)).catch(() => null) !== null;
   const systems = hasCopy ? await systemsOf(root.real, input.settings) : null;
   const followed = await systemLineOf(folder, state, systems, true);
   const system = followed.state === "project" ? { state: "project", files: await projectFilesOf(design.projectDirectory, root.real) } : followed;
@@ -35230,7 +35239,7 @@ var boardLookPart = (target, picture, number, scheme) => ({
 });
 
 // src/service/look/run.ts
-import path28 from "node:path";
+import path27 from "node:path";
 
 // src/service/look/tile-plan.ts
 var planTiles = (input) => {
@@ -35484,7 +35493,7 @@ var runLoop = async (input, started) => {
   const runMs = input.budgets?.runMs ?? LOOK_RUN_BUDGET_MS;
   const browserPath = input.browserPath ?? "";
   const outcome = await (input.render ?? renderArtboards)({
-    openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: input.workDir, platform: input.platform, isRoot: input.isRoot, join: path28.join }), launchOpenOptions(launch, BROWSER_START_MS3)),
+    openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: input.workDir, platform: input.platform, isRoot: input.isRoot, join: path27.join }), launchOpenOptions(launch, BROWSER_START_MS3)),
     deadlineAt: started + runMs - input.reserveMs,
     runBudgetMs: runMs - input.reserveMs,
     plan: input.steps.map(({ art }) => art),
@@ -36539,8 +36548,8 @@ var fail3 = (message) => {
 };
 var versionOf = () => {
   try {
-    const packageRoot = path29.resolve(path29.dirname(fileURLToPath2(import.meta.url)), "..", "..");
-    const parsed = JSON.parse(readFileSync2(path29.join(packageRoot, "package.json"), "utf8"));
+    const packageRoot = path28.resolve(path28.dirname(fileURLToPath2(import.meta.url)), "..", "..");
+    const parsed = JSON.parse(readFileSync2(path28.join(packageRoot, "package.json"), "utf8"));
     if (typeof parsed === "object" && parsed !== null && "version" in parsed && typeof parsed.version === "string") return parsed.version;
   } catch {
   }
@@ -36555,7 +36564,7 @@ var isRealDirectory2 = async (dir) => {
   return info !== null && info.isDirectory() && !info.isSymbolicLink();
 };
 var checkSystem = async (input) => {
-  const target = await resolveSystemTarget({ id: input.id, root: input.root }, { path: path29, realpath: realpath4, isRealDirectory: isRealDirectory2, platform: process.platform });
+  const target = await resolveSystemTarget({ id: input.id, root: input.root }, { path: path28, realpath: realpath5, isRealDirectory: isRealDirectory2, platform: process.platform });
   if (!target.ok) return fail3(target.message);
   const controller = new AbortController();
   const stop = () => controller.abort();
@@ -36581,7 +36590,7 @@ var checkSystem = async (input) => {
       }
     });
     const firstPng = result.pngs[0];
-    const runDir = firstPng === void 0 ? null : path29.dirname(firstPng);
+    const runDir = firstPng === void 0 ? null : path28.dirname(firstPng);
     const text6 = { report: result.report, name: result.detail.name, reportPath: result.reportPath, pngs: result.pngs, runDir };
     out(input.json ? systemJsonOutput(text6) : formatSystemCheckText(text6));
     return exitCodeOf(systemFindingsOf(result.report));
@@ -36708,7 +36717,7 @@ var lookDesign = async (input) => {
     const dataAdapter = folder.type === "data" ? input.registry.adapterOf(folder.type) : void 0;
     if (dataAdapter !== void 0 && dataAdapter.renderTrusted !== void 0 && dataAdapter.lookParts !== void 0) {
       const now2 = /* @__PURE__ */ new Date();
-      const view2 = command.what.some((what) => what.kind === "open") ? await readViewFile(path29.dirname(settingsFilePath()), now2.getTime()) : null;
+      const view2 = command.what.some((what) => what.kind === "open") ? await readViewFile(path28.dirname(settingsFilePath()), now2.getTime()) : null;
       const browser2 = resolveBrowser(input.chromePath === void 0 ? {} : { chromePath: input.chromePath });
       try {
         const result = await runDataLook({
@@ -36734,7 +36743,7 @@ var lookDesign = async (input) => {
     const adapter = folder.type === "whiteboard" ? input.registry.adapterOf(folder.type) : void 0;
     if (adapter !== void 0 && adapter.renderTrusted !== void 0 && adapter.lookIndex !== void 0) {
       const now2 = /* @__PURE__ */ new Date();
-      const view2 = command.what.some((what) => what.kind === "open") ? await readViewFile(path29.dirname(settingsFilePath()), now2.getTime()) : null;
+      const view2 = command.what.some((what) => what.kind === "open") ? await readViewFile(path28.dirname(settingsFilePath()), now2.getTime()) : null;
       const browser2 = resolveBrowser(input.chromePath === void 0 ? {} : { chromePath: input.chromePath });
       try {
         const result = await runBoardLook({
@@ -36760,7 +36769,7 @@ var lookDesign = async (input) => {
     return fail3(lookUnshippedSentence(artifactTypeOf(folder.type, input.registry.types)?.name.one ?? folder.type));
   }
   const now = /* @__PURE__ */ new Date();
-  const view = command.what.some((what) => what.kind === "open") ? await readViewFile(path29.dirname(settingsFilePath()), now.getTime()) : null;
+  const view = command.what.some((what) => what.kind === "open") ? await readViewFile(path28.dirname(settingsFilePath()), now.getTime()) : null;
   const open11 = view === null || view.slug === null ? null : { slug: view.slug, screen: view.screen, viewport: view.viewport };
   const browser = resolveBrowser(input.chromePath === void 0 ? {} : { chromePath: input.chromePath });
   try {
@@ -36784,7 +36793,7 @@ var lookDesign = async (input) => {
 };
 var lookSystem = async (input) => {
   const { command } = input;
-  const target = await resolveSystemTarget({ id: command.system, root: input.root }, { path: path29, realpath: realpath4, isRealDirectory: isRealDirectory2, platform: process.platform });
+  const target = await resolveSystemTarget({ id: command.system, root: input.root }, { path: path28, realpath: realpath5, isRealDirectory: isRealDirectory2, platform: process.platform });
   if (!target.ok) return fail3(target.message);
   const browser = resolveBrowser(input.chromePath === void 0 ? {} : { chromePath: input.chromePath });
   const store = cliSystemStore(target.root, input.settings);
@@ -36812,9 +36821,9 @@ var lookSystem = async (input) => {
 var readCommand = async (command) => {
   const settingsFile = settingsFilePath();
   const { root, settings } = await rootFrom(command.root);
-  if (!path29.isAbsolute(root)) return fail3(`The designs folder must be a full path, not ${root}.`);
+  if (!path28.isAbsolute(root)) return fail3(`The designs folder must be a full path, not ${root}.`);
   if (!await isDirectory(root)) return fail3(`The designs folder ${root} does not exist.`);
-  const dataDir = path29.dirname(settingsFile);
+  const dataDir = path28.dirname(settingsFile);
   const now = /* @__PURE__ */ new Date();
   try {
     if (command.kind === "list") {
@@ -36838,7 +36847,7 @@ var readCommand = async (command) => {
 };
 var main = async () => {
   const argv = process.argv.slice(2);
-  const read = parseReadArgs(argv, path29.isAbsolute);
+  const read = parseReadArgs(argv, path28.isAbsolute);
   if (read !== null) return read.kind === "error" ? fail3(read.message) : readCommand(read);
   const command = parseArgs(argv);
   switch (command.kind) {
@@ -36860,7 +36869,7 @@ var main = async () => {
       break;
   }
   const { root, chromePath, settings } = await rootFrom(command.root);
-  if (!path29.isAbsolute(root)) return fail3(`The designs folder must be a full path, not ${root}.`);
+  if (!path28.isAbsolute(root)) return fail3(`The designs folder must be a full path, not ${root}.`);
   if (!await isDirectory(root)) return fail3(`The designs folder ${root} does not exist.`);
   if (command.kind === "check-system") {
     return checkSystem({ root, settings, id: command.system, json: command.json, staticOnly: command.staticOnly, chromePath, area: command.area, scheme: command.scheme, screens: command.screens });
@@ -36869,7 +36878,7 @@ var main = async () => {
   const registry = createArtifactRegistry(void 0, productionAdapters());
   const target = await resolveTarget(
     { arg: command.target, root, cwd: process.cwd() },
-    { path: path29, realpath: realpath4, isDesignFolder, classify: (dir, slug) => classifyDir(dir, slug, registry.types), platform: process.platform }
+    { path: path28, realpath: realpath5, isDesignFolder, classify: (dir, slug) => classifyDir(dir, slug, registry.types), platform: process.platform }
   );
   if (!target.ok) return fail3(target.message);
   if (command.kind === "look") return lookDesign({ registry, command, target, chromePath });

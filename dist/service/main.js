@@ -545,7 +545,7 @@ var createActivityTracker = ({ now = Date.now } = {}) => {
 
 // src/service/agent-setup.ts
 import { closeSync, constants as fsConstants, fstatSync, lstatSync, openSync, readFileSync as readFileSync3, readSync, rmdirSync, unlinkSync } from "node:fs";
-import { lstat as lstat2, open as open2, realpath, stat as stat2 } from "node:fs/promises";
+import { lstat as lstat2, open as open2, realpath as realpath2, stat as stat2 } from "node:fs/promises";
 import os3 from "node:os";
 import path4 from "node:path";
 
@@ -3121,12 +3121,12 @@ var samePath2 = (a, b, p = path, platform = process.platform) => samePath(a, b, 
 var isInsideOrEqual2 = (root, dir, p = path, platform = process.platform) => isInsideOrEqual(root, dir, p, platform);
 var isStrictlyInside2 = (base2, target, p = path, platform = process.platform) => isStrictlyInside(base2, target, p, platform);
 var defaultRealpath = (target) => fsRealpath(target);
-var realpathDeepestAncestor = async (target, p, realpath13) => {
+var realpathDeepestAncestor = async (target, p, realpath14) => {
   let current = target;
   const rest = [];
   for (; ; ) {
     try {
-      const real = await realpath13(current);
+      const real = await realpath14(current);
       return rest.length === 0 ? real : p.join(real, ...rest);
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
@@ -3139,7 +3139,7 @@ var realpathDeepestAncestor = async (target, p, realpath13) => {
 };
 var resolveInside = async (root, segments, deps = {}) => {
   const p = deps.path ?? path;
-  const realpath13 = deps.realpath ?? defaultRealpath;
+  const realpath14 = deps.realpath ?? defaultRealpath;
   const caseInsensitive = deps.caseInsensitive ?? foldsCase2(p, deps.platform ?? process.platform);
   if (typeof root !== "string" || root.trim() === "") throw badPath("The designs folder is not set.");
   if (root.includes("\0")) throw badPath("The designs folder path contains an invalid character.");
@@ -3158,12 +3158,12 @@ var resolveInside = async (root, segments, deps = {}) => {
   if (isEscaping(p.relative(rootResolved, target), p)) throw badPath("Only paths inside the designs folder are allowed.");
   let realRoot;
   try {
-    realRoot = await realpath13(rootResolved);
+    realRoot = await realpath14(rootResolved);
   } catch (error) {
     if (error.code === "ENOENT") throw badPath("The designs folder does not exist yet.");
     throw error;
   }
-  const realTarget = await realpathDeepestAncestor(target, p, realpath13);
+  const realTarget = await realpathDeepestAncestor(target, p, realpath14);
   const realRelative = caseInsensitive ? p.relative(realRoot.toLowerCase(), realTarget.toLowerCase()) : p.relative(realRoot, realTarget);
   if (isEscaping(realRelative, p)) throw badPath("That path leaves the designs folder, so Design Chamber refuses it.");
   return realTarget;
@@ -3375,7 +3375,7 @@ var moveByRename = async (from, to, lstat50) => {
 };
 
 // src/service/root.ts
-import { lstat, mkdir as mkdir2, open, readdir, rm as rm2, stat, writeFile as writeFile2 } from "node:fs/promises";
+import { lstat, mkdir as mkdir2, open, readdir, realpath, rm as rm2, stat, writeFile as writeFile2 } from "node:fs/promises";
 import os2 from "node:os";
 import path3 from "node:path";
 
@@ -3470,6 +3470,16 @@ var readPlainBounded = async (base2, segments, maxBytes) => {
   } catch (error) {
     return error.code === "ENOENT" ? { kind: "absent" } : { kind: "refused" };
   }
+};
+var readOwnFileBounded = async (file, maxBytes) => {
+  let folder;
+  try {
+    folder = await realpath(path3.dirname(file));
+  } catch (error) {
+    const code2 = error.code;
+    return code2 === "ENOENT" || code2 === "ENOTDIR" ? { kind: "absent" } : { kind: "refused" };
+  }
+  return readPlainBounded(folder, [path3.basename(file)], maxBytes);
 };
 var plainJsonOf = (read) => {
   if (read.kind !== "ok") return void 0;
@@ -3679,7 +3689,7 @@ var realpathAsFarAsItExists = async (dir) => {
   let current = dir;
   for (; ; ) {
     try {
-      return path4.join(await realpath(current), ...rest);
+      return path4.join(await realpath2(current), ...rest);
     } catch (error) {
       const parent = path4.dirname(current);
       if (codeOf(error) !== "ENOENT" && codeOf(error) !== "ENOTDIR" || parent === current) return dir;
@@ -3821,12 +3831,12 @@ var createAgentSetup = (options) => {
     }
   };
   const duplicatesOf = async () => {
-    const targetReal = await realpath(target.file).catch(() => null);
+    const targetReal = await realpath2(target.file).catch(() => null);
     const found = [];
     for (const candidate of target.duplicates) {
       const exists2 = await stat2(candidate).then(() => true, () => false);
       if (!exists2) continue;
-      const real = await realpath(candidate).catch(() => candidate);
+      const real = await realpath2(candidate).catch(() => candidate);
       if (targetReal !== null && real === targetReal) continue;
       found.push(candidate);
     }
@@ -18171,7 +18181,7 @@ var writeNumber = (n2, format, opts) => {
   const compact = opts.compact === true || style === "compact";
   const digits = digitsOf(opts);
   const huge = Math.abs(n2) >= HUGE;
-  const short = huge ? { notation: "scientific", maximumFractionDigits: digits ?? 2 } : compact ? { notation: "compact", maximumFractionDigits: digits ?? 1 } : {};
+  const short = huge ? { notation: "scientific", maximumFractionDigits: digits ?? 2 } : compact ? { notation: "compact", minimumFractionDigits: 0, maximumFractionDigits: digits ?? 1 } : {};
   const sign = { signDisplay: "negative" };
   const size2 = style === "percent" ? Math.abs(n2) * 100 : Math.abs(n2);
   const tiny = size2 > 0 && size2 < TINY;
@@ -23805,7 +23815,7 @@ import path11 from "node:path";
 var VIEW_READ_MAX = 16 * 1024;
 var readWindowLocale = async (viewFile) => {
   if (viewFile === null) return null;
-  const read = await readPlainBounded(path11.dirname(viewFile), [path11.basename(viewFile)], VIEW_READ_MAX).catch(() => null);
+  const read = await readOwnFileBounded(viewFile, VIEW_READ_MAX).catch(() => null);
   if (read === null || read.kind !== "ok") return null;
   try {
     const raw = JSON.parse(read.text);
@@ -26089,7 +26099,7 @@ var createDataCheckAdapter = (deps = {}) => {
       return { themes, locale: chosen.locale, localeStandIn: chosen.standIn };
     };
     if (viewFile === null) return of({}, null);
-    const read = await readPlainBounded(path12.dirname(viewFile), [path12.basename(viewFile)], VIEW_FILE_READ_MAX).catch(() => null);
+    const read = await readOwnFileBounded(viewFile, VIEW_FILE_READ_MAX).catch(() => null);
     if (read === null || read.kind !== "ok") return of({}, null);
     try {
       const raw = JSON.parse(read.text);
@@ -30409,7 +30419,7 @@ var startWatcher = (options) => {
 };
 
 // src/service/systems/scan-folder.ts
-import { lstat as lstat8, realpath as realpath2, stat as stat10 } from "node:fs/promises";
+import { lstat as lstat8, realpath as realpath3, stat as stat10 } from "node:fs/promises";
 import path19 from "node:path";
 var SCAN_FOLDER_PATH_MAX = 4096;
 var SCAN_FOLDER_IN_ROOT = "Pick your app's folder, not the Designs folder.";
@@ -30430,12 +30440,12 @@ var validateScanFolder = async (raw, designsRoot, options = {}) => {
   try {
     const info = await stat10(lexical);
     if (!info.isDirectory()) throw Object.assign(new Error("not a folder"), { code: "ENOTDIR" });
-    real = await realpath2(lexical);
+    real = await realpath3(lexical);
   } catch (error) {
     throw unreadable(lexical, error);
   }
   if (path19.parse(real).root === real) throw new ApiError("bad-path", "A whole drive is too much to read. Pick a folder inside it.");
-  const rootReal = await realpath2(designsRoot).catch(() => path19.resolve(designsRoot));
+  const rootReal = await realpath3(designsRoot).catch(() => path19.resolve(designsRoot));
   if (isInsideOrEqual2(rootReal, real) || isInsideOrEqual2(path19.resolve(designsRoot), lexical)) {
     throw new ApiError("bad-path", options.insideRootSentence ?? SCAN_FOLDER_IN_ROOT);
   }
@@ -30483,7 +30493,7 @@ var recheckLocation = async (rel, projectReal, designsRoot) => {
 // src/service/systems/store.ts
 import { createHash as createHash12 } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat as lstat10, mkdir as mkdir9, open as open8, readdir as readdir8, realpath as realpath3, stat as stat12 } from "node:fs/promises";
+import { lstat as lstat10, mkdir as mkdir9, open as open8, readdir as readdir8, realpath as realpath4, stat as stat12 } from "node:fs/promises";
 import path22 from "node:path";
 
 // src/service/systems/proposal-record.ts
@@ -31020,7 +31030,7 @@ var refuseReadOnly = (state) => {
 };
 var WRITE_OUTSIDE_ROOT_MESSAGE = "Design Chamber stopped a write outside your Designs folder. Nothing was changed.";
 var guardSystemWrite = async (root, target, id2, log2) => {
-  const rootReal = await realpath3(root).catch(() => path22.resolve(root));
+  const rootReal = await realpath4(root).catch(() => path22.resolve(root));
   if (isInsideOrEqual2(rootReal, target) || isInsideOrEqual2(path22.resolve(root), target)) return;
   log2.error("systems.write-outside-root", { system: id2 });
   throw new ApiError("internal", WRITE_OUTSIDE_ROOT_MESSAGE);
@@ -31131,7 +31141,7 @@ var createSystemStore = (deps) => {
   const gone2 = () => new ApiError("not-found", SYSTEM_GONE_MESSAGE);
   const realRootOf = async () => {
     const root = settings.root();
-    return realpath3(root).catch(() => root);
+    return realpath4(root).catch(() => root);
   };
   const systemsDirOf = async (root) => {
     const dir2 = path22.join(root, SYSTEMS_DIR);
@@ -31147,7 +31157,7 @@ var createSystemStore = (deps) => {
     if (typeof id2 !== "string" || !SYSTEM_ID_PATTERN.test(id2)) throw new ApiError("bad-slug", "That is not a design system id.");
     const root = settings.root();
     if (!await isDirectory(root)) throw gone2();
-    const lexical = path22.join(await realpath3(root), SYSTEMS_DIR, id2);
+    const lexical = path22.join(await realpath4(root), SYSTEMS_DIR, id2);
     if (!await isRealDirectory2(path22.dirname(lexical)) || !await isRealDirectory2(lexical)) throw gone2();
     const real = await resolveInside(root, [SYSTEMS_DIR, id2]);
     if (!samePath2(real, lexical)) throw gone2();
@@ -37767,7 +37777,7 @@ import { lstat as lstat26, mkdir as mkdir17, readdir as readdir22, readFile as r
 import path45 from "node:path";
 
 // src/service/systems/drift.ts
-import { realpath as realpath6 } from "node:fs/promises";
+import { realpath as realpath7 } from "node:fs/promises";
 import path38 from "node:path";
 
 // src/shared/css-normalise.ts
@@ -38242,7 +38252,7 @@ var locationView = (input) => {
 // src/service/systems/extract.ts
 import { randomBytes as randomBytes7 } from "node:crypto";
 import { constants as fsConstants5 } from "node:fs";
-import { lstat as lstat21, open as open13, readdir as readdir18, realpath as realpath5, rm as rm7, writeFile as writeFile7 } from "node:fs/promises";
+import { lstat as lstat21, open as open13, readdir as readdir18, realpath as realpath6, rm as rm7, writeFile as writeFile7 } from "node:fs/promises";
 import path37 from "node:path";
 
 // src/service/routes/presets.ts
@@ -38585,7 +38595,7 @@ var ASSET_READ_MAX = 20 * 1024 * 1024;
 
 // src/service/systems/repo-read.ts
 import { createHash as createHash21 } from "node:crypto";
-import { lstat as lstat20, readdir as readdir17, realpath as realpath4 } from "node:fs/promises";
+import { lstat as lstat20, readdir as readdir17, realpath as realpath5 } from "node:fs/promises";
 import path36 from "node:path";
 var SKIP_SECRET = "Its name looks like a secret, so it was not read.";
 var SKIP_LINK = "It is a link, so it was not read.";
@@ -38620,7 +38630,7 @@ var locate = async (input) => {
   if (!path36.isAbsolute(input.directory)) return { problem: "missing" };
   let repoReal;
   try {
-    repoReal = await realpath4(input.directory);
+    repoReal = await realpath5(input.directory);
   } catch (error) {
     const code2 = error.code;
     return { problem: code2 === "ENOENT" || code2 === "ENOTDIR" ? "missing" : "unreadable" };
@@ -38887,7 +38897,7 @@ var runScan = async (input) => {
     if (signal.aborted) throw new ScanStopped();
   };
   const expired = () => signal.aborted || left() <= 0;
-  const designsReal = await realpath5(input.designsRoot).catch(() => path37.resolve(input.designsRoot));
+  const designsReal = await realpath6(input.designsRoot).catch(() => path37.resolve(input.designsRoot));
   const exclude = input.exclude ?? [];
   const excluded = (abs) => exclude.some((one) => samePath2(abs, one));
   stopIfAborted();
@@ -39538,11 +39548,11 @@ var existingReadOf = (result, project, location2) => {
 var errorName = (error) => error instanceof Error ? error.name : "error";
 var excludesFor = async (ctx, state) => {
   const root = ctx.settings.root();
-  const rootReal = await realpath6(root).catch(() => path38.resolve(root));
+  const rootReal = await realpath7(root).catch(() => path38.resolve(root));
   const out = [rootReal, path38.join(rootReal, SYSTEMS_DIR)];
   const home = state.home;
   if (home?.kind === "repo") {
-    const repoReal = await realpath6(home.directory).catch(() => path38.resolve(home.directory));
+    const repoReal = await realpath7(home.directory).catch(() => path38.resolve(home.directory));
     out.push(path38.join(repoReal, ...home.folder.split("/")), path38.join(repoReal, ...home.livingPage.split("/")));
   }
   return out;
@@ -39718,7 +39728,7 @@ var changedFiles = async (ctx, code2, byFile, options) => {
   const real = await validateScanFolder(code2.directory, root).catch(() => null);
   if (real === null || !samePath2(real, path38.resolve(code2.directory))) return null;
   if (code2.project !== void 0 && !isInsideOrEqual2(code2.project, real)) return null;
-  const rootReal = await realpath6(root).catch(() => path38.resolve(root));
+  const rootReal = await realpath7(root).catch(() => path38.resolve(root));
   const now = options.now ?? Date.now;
   const timeMs = options.timeMs ?? SCAN_TIME_MS;
   const started = now();
@@ -42226,7 +42236,7 @@ var ensureSystemEditService = (ctx) => {
 // src/service/systems/living-page.ts
 import { createHash as createHash28 } from "node:crypto";
 import { constants as fsConstants6 } from "node:fs";
-import { lstat as lstat25, open as open14, readFile as readFile22, realpath as realpath7, rm as rm10 } from "node:fs/promises";
+import { lstat as lstat25, open as open14, readFile as readFile22, realpath as realpath8, rm as rm10 } from "node:fs/promises";
 import os8 from "node:os";
 import path44 from "node:path";
 
@@ -45101,7 +45111,7 @@ var redactPaths = async (ctx, state) => {
   const add = async (candidate) => {
     if (candidate === "") return;
     out.add(path44.resolve(candidate));
-    out.add(await realpath7(candidate).catch(() => path44.resolve(candidate)));
+    out.add(await realpath8(candidate).catch(() => path44.resolve(candidate)));
   };
   await add(ctx.settings.root());
   if (state.home?.kind === "repo") await add(state.home.directory);
@@ -45347,7 +45357,7 @@ var dropLivingPages = async (ctx, id2) => {
 };
 var readCommitted = async (repoDirectory, rel, repo) => {
   const unreadable3 = (reason, key2) => ({ kind: "view", key: key2, view: { state: "unreadable", revision: null, sentence: livingUnreadableSentence(reason), reasons: [] } });
-  const repoReal = await realpath7(repoDirectory).catch(() => null);
+  const repoReal = await realpath8(repoDirectory).catch(() => null);
   if (repoReal === null) return { kind: "repo-unreadable" };
   const repoInfo = await lstat25(repoReal).catch(() => null);
   if (repoInfo === null || !repoInfo.isDirectory()) return { kind: "repo-unreadable" };
@@ -49960,7 +49970,7 @@ var agentSystemOf = async (deps, record2) => {
 
 // src/service/file-page.ts
 import { createHash as createHash33 } from "node:crypto";
-import { realpath as realpath8 } from "node:fs/promises";
+import { realpath as realpath9 } from "node:fs/promises";
 import path52 from "node:path";
 var FILE_PAGE_NOT_HTML = "Only .html and .htm files open as pages.";
 var FILE_PAGE_NETWORK = "That file is on a network drive. Copy the file to this computer first.";
@@ -50125,8 +50135,8 @@ var createFilePageImporter = (options) => {
   const reused = (record2) => ({ slug: record2.slug, title: record2.design.title, reused: true, left: { ...NOTHING_LEFT } });
   const insideRoot = async (target) => {
     const root = settings.root();
-    const realRoot = await realpath8(root).catch(() => null);
-    const realTarget = await realpath8(target).catch(() => null);
+    const realRoot = await realpath9(root).catch(() => null);
+    const realTarget = await realpath9(target).catch(() => null);
     const pairs = [[root, target]];
     if (realRoot !== null && realTarget !== null) pairs.unshift([realRoot, realTarget]);
     const pair = pairs.find(([base3, file2]) => isStrictlyInside(base3, file2, path52, process.platform));
@@ -57085,7 +57095,7 @@ function registerSystemExportRoutes(router, ctx) {
 }
 
 // src/service/handoff/build.ts
-import { mkdir as mkdir28, readFile as readFile33, realpath as realpath9, rm as rm22, stat as stat31, writeFile as writeFile12 } from "node:fs/promises";
+import { mkdir as mkdir28, readFile as readFile33, realpath as realpath10, rm as rm22, stat as stat31, writeFile as writeFile12 } from "node:fs/promises";
 import path64 from "node:path";
 
 // src/shared/agent/handoff-prompt.ts
@@ -57864,8 +57874,8 @@ var run = async (deps, prep, job) => {
         projectTokens = [];
       }
       if (repoSystem !== null) {
-        const projectReal = await realpath9(options.projectDirectory).catch(() => null);
-        const systemReal = await realpath9(repoSystem.directory).catch(() => repoSystem.directory);
+        const projectReal = await realpath10(options.projectDirectory).catch(() => null);
+        const systemReal = await realpath10(repoSystem.directory).catch(() => repoSystem.directory);
         const folder = projectReal === null ? null : folderInProject({ directory: systemReal, folder: repoSystem.folder }, projectReal);
         if (folder !== null) projectTokens = [...projectTokens, ...systemTokensOf(repoSystem, folder)];
       }
@@ -59213,6 +59223,7 @@ var PART_PATTERN = /^u_[A-Za-z0-9_-]{8,40}\.part$/;
 var codeOf17 = (error) => error?.code;
 var mintId2 = () => `u_${randomBytes21(16).toString("base64url")}`;
 var NO_FOLLOW = constants5.O_NOFOLLOW ?? 0;
+var nameTaken2 = (file) => Object.assign(new Error(`EEXIST: file already exists, open '${file}'`), { code: "EEXIST", path: file });
 var plainFolder = async (folder) => {
   const info = await lstat41(folder).catch((error) => {
     if (codeOf17(error) === "ENOENT") return null;
@@ -59365,6 +59376,7 @@ var createStagedUploads = (options) => {
         const id2 = newId();
         if (!UPLOAD_ID_PATTERN.test(id2)) throw new ApiError("internal", "Design Chamber made a bad upload id.");
         const file = path70.join(folder, `${id2}.part`);
+        if (await lstat41(file).catch((error) => codeOf17(error) === "ENOENT" ? null : Promise.reject(error)) !== null) throw nameTaken2(file);
         const handle = await open22(file, constants5.O_WRONLY | constants5.O_CREAT | constants5.O_EXCL | NO_FOLLOW, 384);
         let info;
         try {
@@ -59372,6 +59384,8 @@ var createStagedUploads = (options) => {
         } finally {
           await handle.close();
         }
+        const named3 = await lstat41(file).catch(() => null);
+        if (named3 === null || !named3.isFile() || named3.dev !== info.dev || named3.ino !== info.ino) throw nameTaken2(file);
         entries.set(id2, { id: id2, purpose, total, received: 0, count: 0, bytes: 0, created: now(), file, dev: info.dev, ino: info.ino, queue: Promise.resolve(), gone: false, heard: now(), inFlight: 0 });
         return id2;
       } finally {
@@ -60301,17 +60315,17 @@ import { lstat as lstat46 } from "node:fs/promises";
 import path75 from "node:path";
 
 // src/service/systems/homes.ts
-import { lstat as lstat45, open as open25, realpath as realpath12 } from "node:fs/promises";
+import { lstat as lstat45, open as open25, realpath as realpath13 } from "node:fs/promises";
 import path74 from "node:path";
 
 // src/service/systems/builds.ts
 import { randomBytes as randomBytes22 } from "node:crypto";
-import { lstat as lstat44, mkdir as mkdir32, open as open24, readdir as readdir32, realpath as realpath11, unlink as unlink3 } from "node:fs/promises";
+import { lstat as lstat44, mkdir as mkdir32, open as open24, readdir as readdir32, realpath as realpath12, unlink as unlink3 } from "node:fs/promises";
 import path73 from "node:path";
 
 // src/service/systems/proposals.ts
 import { constants as fsConstants8 } from "node:fs";
-import { lstat as lstat43, open as open23, realpath as realpath10 } from "node:fs/promises";
+import { lstat as lstat43, open as open23, realpath as realpath11 } from "node:fs/promises";
 import path72 from "node:path";
 var HASH_FILE_MAX = 32 * 1024 * 1024;
 var PROBLEMS_MAX3 = 10;
@@ -60378,7 +60392,7 @@ var checkProposal = async (input) => {
   if (home.kind === "repo") {
     let repoReal = null;
     try {
-      repoReal = await realpath10(home.directory);
+      repoReal = await realpath11(home.directory);
     } catch {
       repoReal = null;
     }
@@ -60689,7 +60703,7 @@ var createProposals = (deps) => {
     }
     let repoReal = null;
     try {
-      repoReal = await realpath10(home.directory);
+      repoReal = await realpath11(home.directory);
     } catch {
       repoReal = null;
     }
@@ -60932,7 +60946,7 @@ var createBuildTickets = (deps) => {
   };
   const fileOf3 = async (ticket, ext, allowAbsent) => {
     const root = settings.root();
-    const realRoot = await realpath11(root).catch(() => root);
+    const realRoot = await realpath12(root).catch(() => root);
     return resolvePlainTarget(realRoot, [...BUILDS_SEGMENTS, `${ticket}.${ext}`], { allowAbsent });
   };
   const isExpired = (ticket) => Date.parse(ticket.created) + SYSTEM_BUILD_TTL_MS <= now().getTime();
@@ -61153,7 +61167,7 @@ var LIVING_MARK_READ_MAX = 65536;
 var errorText5 = (error) => error instanceof Error ? error.message : String(error);
 var problemValue2 = (value) => value.slice(0, BUILD_PROBLEM_VALUE_MAX);
 var foldName2 = (name) => name.normalize("NFKC").toLowerCase();
-var realOrResolved = (value) => realpath12(value).catch(() => path74.resolve(value));
+var realOrResolved = (value) => realpath13(value).catch(() => path74.resolve(value));
 var verifyRepoHome = async (request, projectDirectory, context) => {
   const { root, systems, id: id2 } = context;
   const refused2 = (reason, value) => ({ problem: { reason, value: problemValue2(value) }, repoReal: null });
@@ -61163,7 +61177,7 @@ var verifyRepoHome = async (request, projectDirectory, context) => {
   } catch {
     return refused2("repo-outside-project", request.directory);
   }
-  const rootReal = await realpath12(root).catch(() => path74.resolve(root));
+  const rootReal = await realpath13(root).catch(() => path74.resolve(root));
   const others = [];
   for (const row of await systems.list()) {
     if (row.id === id2 || row.home === "internal") continue;
@@ -61261,7 +61275,7 @@ var createHomes = (deps) => {
   };
   const existingWithin = async (folder, projectDirectory) => {
     if (projectDirectory === null) return null;
-    const project = await realpath12(projectDirectory).catch(() => null);
+    const project = await realpath13(projectDirectory).catch(() => null);
     if (project === null) return null;
     try {
       const located = await validateLocation(folder, project, settings.root());
@@ -65693,7 +65707,7 @@ var createViewWriter = (ctx, options) => {
   });
   const nothingSaved = () => ({ themes: {}, locale: null });
   const savedNow = () => {
-    saved ??= readPlainBounded(path80.dirname(options.file), [path80.basename(options.file)], VIEW_FILE_READ_MAX2).then((read) => {
+    saved ??= readOwnFileBounded(options.file, VIEW_FILE_READ_MAX2).then((read) => {
       if (read.kind !== "ok") return nothingSaved();
       try {
         const raw = JSON.parse(read.text);
