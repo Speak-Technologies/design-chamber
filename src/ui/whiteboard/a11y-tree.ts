@@ -183,7 +183,11 @@ export const mountA11yTree = (view: A11yHost, options: { mindmap?: MapFocusSourc
       nodes.delete(id);
     }
     // Reading order inside the mirror, so a screen reader's browse order matches Tab.
-    wanted.sort((a, b) => order.indexOf(a.id.slice(uid.length + 1)) - order.indexOf(b.id.slice(uid.length + 1)));
+    // (a rank table: `indexOf` inside a sort is a scan of every item for every comparison)
+    const rank = new Map<string, number>();
+    order.forEach((id, at) => rank.set(id, at));
+    const rankOf = (node: HTMLElement): number => rank.get(node.id.slice(uid.length + 1)) ?? -1;
+    wanted.sort((a, b) => rankOf(a) - rankOf(b));
     wanted.forEach((node, index) => {
       if (mirror.children[index] !== node) mirror.insertBefore(node, mirror.children[index] ?? null);
     });

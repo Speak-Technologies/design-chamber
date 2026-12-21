@@ -1073,6 +1073,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     },
     page: () => page,
     camera: () => ({ ...camera }),
+    size: () => ({ width: size.width, height: size.height }),
     setCamera: (next, opts = {}) => {
       if (opts.animate) animateTo(next);
       else {

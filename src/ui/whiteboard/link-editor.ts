@@ -50,7 +50,10 @@ const isTyping = (target: EventTarget | null): boolean => target instanceof HTML
 
 export const mountLinks = (host: OrganiseHost): LinksPart => {
   const doc = host.stage.ownerDocument;
-  const layer = h('div', { class: 'dc-wb-link-layer', hidden: true });
+  // `layer` clips; `track` carries the camera's offset, so a pan is one style write on one element and the chips (placed in
+  // board units times the zoom) are written only when they enter, leave or the zoom changes.
+  const track = h('div', { class: 'dc-wb-link-track' });
+  const layer = h('div', { class: 'dc-wb-link-layer', hidden: true }, track);
   host.view.domLayer.append(layer);
 
   // ---- the board's links, read once per change ----
@@ -214,6 +217,8 @@ export const mountLinks = (host: OrganiseHost): LinksPart => {
       return;
     }
     layer.hidden = false;
+    const offset = `translate(${Math.round(camera.x * 10) / 10}px, ${Math.round(camera.y * 10) / 10}px)`;
+    if (track.style.transform !== offset) track.style.transform = offset;
     const spots: ChipSpot[] = [];
     for (const entry of linked) {
       const box = host.view.itemFrame(entry.id);
@@ -237,10 +242,12 @@ export const mountLinks = (host: OrganiseHost): LinksPart => {
       if (node === undefined) {
         node = chipNode(spot.id);
         nodes.set(spot.id, node);
-        layer.append(node);
+        track.append(node);
       }
       decorate(node, plan, chipCompact(spot.width));
-      node.style.transform = `translate3d(${Math.round(spot.x * 10) / 10}px, ${Math.round(spot.y * 10) / 10}px, 0)`;
+      // Where the chip sits inside the track: the screen spot less the camera's offset (board units times the zoom).
+      const spot2d = `translate(${Math.round((spot.x - camera.x) * 10) / 10}px, ${Math.round((spot.y - camera.y) * 10) / 10}px)`;
+      if (node.style.transform !== spot2d) node.style.transform = spot2d;
     }
   };
 

@@ -152,11 +152,14 @@ export const mountArrange = (host: OrganiseHost): OrganisePart => {
 
   const controls = (items: readonly BoardItem[]): ExtraControl[] => {
     if (host.readOnly() || items.length === 0) return [];
+    // Worth offering for two or more items, or for one section whose contents Tidy up arranges. One item of any other
+    // kind answers before the page is read: this runs on every selection change, and on a 3,000 item board the item
+    // table is the expensive part.
+    if (items.length === 1 && items[0]?.type !== 'section') return [];
     const seen = snapshotOf();
     if (seen === null) return [];
     const ids = items.map((item) => item.id);
-    // Worth offering for two or more items, or for one section whose contents Tidy up arranges.
-    const offer = ids.length >= 2 || (items[0]?.type === 'section' && arrangeReason(seen.table, ids, 'tidy') === null);
+    const offer = ids.length >= 2 || arrangeReason(seen.table, ids, 'tidy') === null;
     if (!offer) return [];
     const locked = ids.length >= 2 ? arrangeReason(seen.table, ids, 'align-left') : arrangeReason(seen.table, ids, 'tidy');
     const lockedOnly = locked !== null && locked.startsWith('Some of these items are locked');

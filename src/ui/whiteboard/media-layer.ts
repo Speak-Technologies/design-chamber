@@ -173,6 +173,9 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
   };
   const viewSize = (): { w: number; h: number } => {
+    // The view keeps its size from its own resize watch: asking costs no layout (this runs on every camera change).
+    const kept = bound?.view.size?.();
+    if (kept !== undefined) return { w: kept.width, h: kept.height };
     const rect = bound?.view.element.getBoundingClientRect();
     return { w: rect?.width ?? 0, h: rect?.height ?? 0 };
   };

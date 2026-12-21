@@ -152,6 +152,8 @@ export type BoardView = {
   onFrame: (fn: () => void) => () => void;
   /** The media layer has a new picture or poster for these files: the tiles under the items that show them redraw. */
   mediaChanged?: (rels: readonly string[]) => void;
+  /** The board's size in px as the view last measured it (kept from its own resize watch, so asking costs no layout). */
+  size?: () => { width: number; height: number };
   stats: () => BoardViewStats;
   dispose: () => void;
 };

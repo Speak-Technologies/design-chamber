@@ -12,6 +12,15 @@
 .dc-wb-link-layer[hidden] {
   display: none;
 }
+/* Carries the camera's offset; the chips inside are placed in board units times the zoom. */
+.dc-wb-link-track {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  will-change: transform;
+}
 
 /* ---- the chip ---- */
 .dc-wb-link-chip {

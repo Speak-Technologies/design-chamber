@@ -209,9 +209,9 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
     update: (next) => {
       const before = signature(state);
       state = next;
+      // A change of width marks the fades from the strip's own size watch; reading the scroll size here, on every camera
+      // change, would force a layout.
       if (signature(next) !== before) render();
-      // The width may have changed with the rail: the fades follow.
-      else markEdges();
     },
     dispose: () => {
       sizes?.disconnect();

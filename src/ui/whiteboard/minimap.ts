@@ -9,6 +9,7 @@
 // is a style write. Colours come from the host tokens through the stylesheet (read back from probe elements, so a
 // theme switch is followed), never a literal in this file.
 
+import type { BoardItem } from '../../shared/board/schema.ts';
 import { h } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import { host as hostCalls } from '../guest.ts';
@@ -34,10 +35,13 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
   let drag: { pointer: number; plan: MapPlan } | null = null;
 
   const canvas = h('canvas', { class: 'dc-wb-minimap-canvas', 'aria-hidden': 'true' });
+  // Two layers: the items (drawn again only when the page, the plan or the size changes) and the selected ones on top
+  // (a selection change redraws just those, so stepping through matches on a big board costs a few boxes).
+  const pickedCanvas = h('canvas', { class: 'dc-wb-minimap-canvas', 'aria-hidden': 'true' });
   const frameBox = h('div', { class: 'dc-wb-minimap-view', 'aria-hidden': 'true' });
   // Probes: the stylesheet gives each a colour from the host tokens; the canvas reads them back.
   const probes = { item: h('span', { class: 'dc-wb-minimap-probe', 'data-role': 'item' }), section: h('span', { class: 'dc-wb-minimap-probe', 'data-role': 'section' }), picked: h('span', { class: 'dc-wb-minimap-probe', 'data-role': 'picked' }) };
-  const panel = h('div', { class: 'dc-wb-minimap', role: 'application', tabindex: '0', 'aria-label': MAP_HELP, 'aria-roledescription': MAP_NAME.toLowerCase(), hidden: true }, canvas, frameBox, probes.item, probes.section, probes.picked);
+  const panel = h('div', { class: 'dc-wb-minimap', role: 'application', tabindex: '0', 'aria-label': MAP_HELP, 'aria-roledescription': MAP_NAME.toLowerCase(), hidden: true }, canvas, pickedCanvas, frameBox, probes.item, probes.section, probes.picked);
   const toggleButton = h('button', { type: 'button', class: 'oc-sdk dc-wb-ctl dc-wb-minimap-toggle', 'aria-keyshortcuts': MAP_SHORTCUT.aria }, icon('minimap', 16));
 
   // Next to Fit, in the zoom group; the map hangs above it. Without a zoom group (a chrome that is not there) it floats.
@@ -54,56 +58,111 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
   };
 
   const viewSize = (): { width: number; height: number } => {
+    const kept = view.size?.();
+    if (kept !== undefined) return { width: Math.max(1, kept.width), height: Math.max(1, kept.height) };
     const r = view.element.getBoundingClientRect();
     return { width: Math.max(1, r.width), height: Math.max(1, r.height) };
   };
 
-  const mapSize = (): { w: number; h: number } => ({ w: Math.max(1, panel.clientWidth), h: Math.max(1, panel.clientHeight) });
+  // The map's own size, from a resize watch: reading clientWidth on every camera change would force a layout.
+  let dims: { w: number; h: number } | null = null;
+  const mapSize = (): { w: number; h: number } => {
+    if (dims === null) dims = { w: Math.max(1, panel.clientWidth), h: Math.max(1, panel.clientHeight) };
+    return dims;
+  };
+  const sizes =
+    typeof ResizeObserver === 'function'
+      ? new ResizeObserver(() => {
+          const next = { w: Math.max(1, panel.clientWidth), h: Math.max(1, panel.clientHeight) };
+          if (dims !== null && dims.w === next.w && dims.h === next.h) return;
+          dims = next;
+          drawnBase = null;
+          schedule();
+        })
+      : null;
+  sizes?.observe(panel);
 
   const planNow = (): MapPlan => planMinimap(content, visibleWorld(view.camera(), viewSize()), mapSize());
 
-  const colour = (probe: HTMLElement): string => doc.defaultView?.getComputedStyle(probe).color ?? 'currentColor';
+  /** The colours the host theme gives the map, read back from the probes when the theme changes (not on every draw). */
+  let colours: { mode: string; item: string; section: string; picked: string } | null = null;
+  const coloursNow = (): { item: string; section: string; picked: string } => {
+    const mode = view.scheme();
+    if (colours === null || colours.mode !== mode) {
+      const read = (probe: HTMLElement): string => doc.defaultView?.getComputedStyle(probe).color ?? 'currentColor';
+      colours = { mode, item: read(probes.item), section: read(probes.section), picked: read(probes.picked) };
+    }
+    return colours;
+  };
 
-  /** The items, drawn once for the page and selection as they are. */
-  const drawItems = (): void => {
-    const page = view.page();
-    const picked = new Set(host.selection());
-    drawnPage = page;
-    drawnSelection = [...picked].join(',');
-    const boxes: { box: Box; section: boolean; picked: boolean }[] = [];
-    for (const item of page?.items ?? []) {
+  // What the page holds, as boxes: read from the view once per page object, not once per selection or camera change.
+  type Mark = { id: string; box: Box; section: boolean };
+  let marks: Mark[] = [];
+  const marksOf = (items: readonly BoardItem[]): void => {
+    marks = [];
+    for (const item of items) {
       if (item.type === 'connector') continue;
       const f = view.itemFrame(item.id);
       if (f === undefined || !Number.isFinite(f.x) || !Number.isFinite(f.y)) continue;
-      boxes.push({ box: { x: f.x, y: f.y, w: f.w, h: f.h }, section: item.type === 'section', picked: picked.has(item.id) });
+      marks.push({ id: item.id, box: { x: f.x, y: f.y, w: f.w, h: f.h }, section: item.type === 'section' });
     }
-    content = unionBox(boxes.map((entry) => entry.box));
-    const win = doc.defaultView;
-    const dpr = Math.min(2, win?.devicePixelRatio ?? 1);
+    content = unionBox(marks.map((entry) => entry.box));
+  };
+
+  let drawnBase: { page: unknown; plan: MapPlan; mode: string } | null = null;
+  const sizeLayer = (layer: HTMLCanvasElement, dpr: number): CanvasRenderingContext2D | null => {
     const size = mapSize();
     const width = Math.round(size.w * dpr);
     const height = Math.round(size.h * dpr);
-    if (canvas.width !== width) canvas.width = width;
-    if (canvas.height !== height) canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (ctx === null) return;
+    if (layer.width !== width) layer.width = width;
+    if (layer.height !== height) layer.height = height;
+    const ctx = layer.getContext('2d');
+    if (ctx === null) return null;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size.w, size.h);
-    const plan = planNow();
-    lastPlan = plan;
-    const itemColour = colour(probes.item);
-    const sectionColour = colour(probes.section);
-    const pickedColour = colour(probes.picked);
+    return ctx;
+  };
+  /** The items, without the selection. */
+  const drawBase = (plan: MapPlan, dpr: number): void => {
+    const ctx = sizeLayer(canvas, dpr);
+    if (ctx === null) return;
+    const tone = coloursNow();
     ctx.lineWidth = 1;
-    for (const entry of boxes) {
+    for (const entry of marks) {
       const m = markOf(plan, entry.box);
       if (entry.section) {
-        ctx.strokeStyle = entry.picked ? pickedColour : sectionColour;
+        ctx.strokeStyle = tone.section;
         ctx.strokeRect(Math.round(m.x) + 0.5, Math.round(m.y) + 0.5, Math.max(1, m.w - 1), Math.max(1, m.h - 1));
       } else {
-        ctx.fillStyle = entry.picked ? pickedColour : itemColour;
+        ctx.fillStyle = tone.item;
         ctx.fillRect(m.x, m.y, m.w, m.h);
       }
+    }
+    drawnBase = { page: view.page(), plan, mode: view.scheme() };
+  };
+
+  /** The map: the items layer when it is out of date, then the selected ones on their own layer. */
+  const drawItems = (): void => {
+    const page = view.page();
+    const picked = new Set(host.selection());
+    if (page !== drawnPage) marksOf(page?.items ?? []);
+    drawnPage = page;
+    drawnSelection = [...picked].join(',');
+    const dpr = Math.min(2, doc.defaultView?.devicePixelRatio ?? 1);
+    const plan = planNow();
+    lastPlan = plan;
+    if (drawnBase === null || drawnBase.page !== page || drawnBase.mode !== view.scheme() || !samePlan(drawnBase.plan, plan)) drawBase(plan, dpr);
+    const ctx = sizeLayer(pickedCanvas, dpr);
+    if (ctx === null || picked.size === 0) return;
+    ctx.lineWidth = 1;
+    const tone = coloursNow();
+    ctx.strokeStyle = tone.picked;
+    ctx.fillStyle = tone.picked;
+    for (const entry of marks) {
+      if (!picked.has(entry.id)) continue;
+      const m = markOf(plan, entry.box);
+      if (entry.section) ctx.strokeRect(Math.round(m.x) + 0.5, Math.round(m.y) + 0.5, Math.max(1, m.w - 1), Math.max(1, m.h - 1));
+      else ctx.fillRect(m.x, m.y, m.w, m.h);
     }
   };
 
@@ -234,6 +293,7 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
     },
     dispose: () => {
       if (frame !== 0) (doc.defaultView ?? window).cancelAnimationFrame(frame);
+      sizes?.disconnect();
       toggleButton.remove();
       panel.remove();
     },
