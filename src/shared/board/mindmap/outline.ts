@@ -155,7 +155,27 @@ export type FromOutlineResult = {
 };
 
 const BULLET = /^(\s*)([-*+]|\d{1,9}[.)])(?:[ \t]+(.*))?$/;
-const HEADING = /^\s{0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
+const HEADING_START = /^\s{0,3}#{1,6}[ \t]+/;
+
+// Blanks and closing hashes come off the end with loops: a pattern tied to the end (`[ \t]+$`) starts again at every
+// blank of a long run, which takes seconds on 100 kB of spaces.
+const isBlank = (char: string | undefined): boolean => char === ' ' || char === '\t';
+
+const trimEndBlanks = (line: string): string => {
+  let end = line.length;
+  while (end > 0 && isBlank(line[end - 1])) end -= 1;
+  return line.slice(0, end);
+};
+
+/** The words of a `# Title` line (a closing `##` after a blank dropped), or null. `line` ends without blanks. */
+const headingWords = (line: string): string | null => {
+  const start = HEADING_START.exec(line);
+  if (start === null) return null;
+  const words = line.slice(start[0].length);
+  let end = words.length;
+  while (end > 0 && words[end - 1] === '#') end -= 1;
+  return (end < words.length && isBlank(words[end - 1]) ? words.slice(0, end) : words).trim();
+};
 
 type Item = { indent: number; depth: number; words: string[]; line: number; marked: boolean; contentColumn: number; parent: number };
 
@@ -170,10 +190,11 @@ export const fromOutline = (input: string, options: FromOutlineOptions = {}): Fr
   const stack: number[] = [];
   let last: Item | null = null;
   for (let n = 0; n < raw.length; n += 1) {
-    const line = (raw[n] ?? '').replace(/^[ \t]+/, (lead) => lead.replace(/\t/g, '    ')).replace(/[ \t]+$/, '');
+    const line = trimEndBlanks((raw[n] ?? '').replace(/^[ \t]+/, (lead) => lead.replace(/\t/g, '    ')));
     if (line.trim() === '') continue;
-    if (title === null && items.length === 0 && HEADING.test(line)) {
-      title = (HEADING.exec(line)?.[1] ?? '').trim();
+    const heading: string | null = title === null && items.length === 0 ? headingWords(line) : null;
+    if (heading !== null) {
+      title = heading;
       continue;
     }
     const bullet = BULLET.exec(line);

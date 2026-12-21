@@ -76,8 +76,8 @@ export type CliCommand =
   | { kind: 'look'; root: string | null; target: string; what: DesignWhat[]; options: LookOptions; json: boolean }
   /** `dc look --system <id> [<area>[/<entry>] | screen:<id>]...`. */
   | { kind: 'look-system'; root: string | null; system: string; what: SystemWhat[]; width: BoardWidth | null; scheme: LookScheme | null; json: boolean }
-  /** `dc board <slug> outline` and `dc board <slug> show --page <id|title> [--section <id>] [--item <id>]...` (whiteboard AD-5). */
-  | { kind: 'board'; root: string | null; target: string; action: 'outline' | 'show'; page: string | null; section: string | null; items: string[] }
+  /** `dc board <slug> outline` and `dc board <slug> show --page <id|title> [--section <id>] [--item <id>]...` (whiteboard AD-5); `import <file> [--page <id|title>]` (W9). */
+  | { kind: 'board'; root: string | null; target: string; action: 'outline' | 'show' | 'import'; page: string | null; section: string | null; items: string[]; file?: string }
   | { kind: 'error'; message: string };
 
 /** `--scheme`'s values. */
@@ -94,6 +94,7 @@ export const USAGE = [
   '       dc [--root <designs folder>] look --system <id> [<area>[/<entry id>] | screen:<id>]... [--width wide|narrow] [--scheme light|dark] [--json]',
   '       dc [--root <designs folder>] board <whiteboard> outline',
   '       dc [--root <designs folder>] board <whiteboard> show --page <id | title> [--section <id>] [--item <id>]...',
+  '       dc [--root <designs folder>] board <whiteboard> import <file> [--page <id | title>]',
   '       dc [--root <designs folder>] list [--project <full path>] [--kind page|canvas] [--text <words>] [--json]',
   '       dc [--root <designs folder>] read <design folder name> [--json]',
   '       dc --help | --version',
@@ -107,6 +108,8 @@ export const USAGE = [
   'board    Read a big whiteboard without the whole board.json. outline: its pages, sections, mind maps and one line',
   '         per item with its line in board.json. show: the items of one board page (or of one section, or the items',
   '         named) as their lines in board.json. Reads only. Exit 0: answered. Exit 2: it could not run.',
+  '         import: add a Mermaid flowchart or mind map, or a Markdown outline, from a file, laid out below what the',
+  '         page holds (the first page without --page). The one action that writes. Exit 0: added. Exit 2: nothing written.',
   'look     Picture one screen, row, flow, the wall, a system area or entry, or an element, at a size you can read.',
   '         Saves PNGs under <design>/.chamber/look/<run>/ and prints one line per picture. Never changes check.json.',
   '         Targets: page, <screen id>, row:<name>, flow:<name>, wall, open (what the user has open now);',
@@ -362,6 +365,12 @@ export const parseBoardArgs = (argv: readonly string[]): CliCommand => {
     } else if (arg.startsWith('-')) return { kind: 'error', message: `Unknown option ${cleanDetail(arg, 40)}. Run dc --help.` };
     else if (!verbSeen) verbSeen = true;
     else words.push(arg);
+  }
+  // `dc board q4-retro import flow.mmd`, with the same two orders.
+  if (words.length === 3 && (words[0] === 'import' || words[1] === 'import')) {
+    if (section !== null || items.length > 0) return { kind: 'error', message: '--section and --item are for dc board show.' };
+    const [first = '', second = '', file = ''] = words;
+    return { kind: 'board', root, target: second === 'import' ? first : second, action: 'import', page, section, items, file };
   }
   const usage = 'Say which board and what to read: dc board <whiteboard> outline, or dc board <whiteboard> show --page <id>.';
   if (words.length !== 2) return { kind: 'error', message: usage };
