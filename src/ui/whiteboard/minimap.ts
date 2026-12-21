@@ -1,0 +1,241 @@
+// The minimap (WP-W5; requirement spec "Zoom, fit, minimap"): the whole page small, in the corner above the zoom
+// control, with a frame for what the view shows. A click or a drag on it moves the view there; with the keyboard on
+// it, the arrows move the view, plus and minus zoom and Home fits the page. A button in the zoom group (and
+// Ctrl/Cmd+Shift+M) turns it on and off, and the choice is remembered per layout; the page opens with it on, the rail
+// with it off, and the phone has none.
+//
+// Cost: the items are drawn on a small canvas when the page or the selection changes (one pass, a few hundred
+// microseconds for 3,000 items), never while the camera moves; the frame is one box moved with a transform, so a pan
+// is a style write. Colours come from the host tokens through the stylesheet (read back from probe elements, so a
+// theme switch is followed), never a literal in this file.
+
+import { h } from '../components/dom.ts';
+import { icon } from '../components/icons.ts';
+import { host as hostCalls } from '../guest.ts';
+import { boardPanBy, visibleWorld } from '../model/board/camera.ts';
+import { unionBox, type Box } from '../model/board/geometry.ts';
+import { MAP_HELP, MAP_NAME, MAP_SHORTCUT, boxToMap, cameraCenteredOn, mapAnnounce, mapDefaults, mapKey, mapStorageKey, mapToWorld, mapToggleLabel, markOf, planMinimap, type MapPlan } from '../model/board/minimap-model.ts';
+import type { OrganiseHost, OrganisePart } from './organise-host.ts';
+
+export type MinimapPart = OrganisePart & { toggle: () => void; isOn: () => boolean };
+
+export const mountMinimap = (host: OrganiseHost): MinimapPart => {
+  const defaults = mapDefaults(host.layout);
+  if (!defaults.available) return { update: () => undefined, dispose: () => undefined, toggle: () => undefined, isOn: () => false };
+  const { view } = host;
+  const doc = host.stage.ownerDocument;
+  let on = defaults.on;
+  let touched = false;
+  let content: Box | null = null;
+  let drawnPage: unknown = null;
+  let drawnSelection = '';
+  let frame = 0;
+  let lastPlan: MapPlan | null = null;
+  let drag: { pointer: number; plan: MapPlan } | null = null;
+
+  const canvas = h('canvas', { class: 'dc-wb-minimap-canvas', 'aria-hidden': 'true' });
+  const frameBox = h('div', { class: 'dc-wb-minimap-view', 'aria-hidden': 'true' });
+  // Probes: the stylesheet gives each a colour from the host tokens; the canvas reads them back.
+  const probes = { item: h('span', { class: 'dc-wb-minimap-probe', 'data-role': 'item' }), section: h('span', { class: 'dc-wb-minimap-probe', 'data-role': 'section' }), picked: h('span', { class: 'dc-wb-minimap-probe', 'data-role': 'picked' }) };
+  const panel = h('div', { class: 'dc-wb-minimap', role: 'application', tabindex: '0', 'aria-label': MAP_HELP, 'aria-roledescription': MAP_NAME.toLowerCase(), hidden: true }, canvas, frameBox, probes.item, probes.section, probes.picked);
+  const toggleButton = h('button', { type: 'button', class: 'oc-sdk dc-wb-ctl dc-wb-minimap-toggle', 'aria-keyshortcuts': MAP_SHORTCUT.aria }, icon('minimap', 16));
+
+  // Next to Fit, in the zoom group; the map hangs above it. Without a zoom group (a chrome that is not there) it floats.
+  const zoom = host.stage.querySelector<HTMLElement>('.dc-wb-zoom');
+  (zoom ?? host.stage).append(toggleButton, panel);
+  if (zoom === null) panel.dataset.floating = 'true';
+
+  const paintToggle = (): void => {
+    const label = mapToggleLabel(on);
+    toggleButton.setAttribute('aria-label', label);
+    toggleButton.setAttribute('aria-pressed', String(on));
+    toggleButton.title = `${label} (${MAP_SHORTCUT.tooltip})`;
+    panel.hidden = !on;
+  };
+
+  const viewSize = (): { width: number; height: number } => {
+    const r = view.element.getBoundingClientRect();
+    return { width: Math.max(1, r.width), height: Math.max(1, r.height) };
+  };
+
+  const mapSize = (): { w: number; h: number } => ({ w: Math.max(1, panel.clientWidth), h: Math.max(1, panel.clientHeight) });
+
+  const planNow = (): MapPlan => planMinimap(content, visibleWorld(view.camera(), viewSize()), mapSize());
+
+  const colour = (probe: HTMLElement): string => doc.defaultView?.getComputedStyle(probe).color ?? 'currentColor';
+
+  /** The items, drawn once for the page and selection as they are. */
+  const drawItems = (): void => {
+    const page = view.page();
+    const picked = new Set(host.selection());
+    drawnPage = page;
+    drawnSelection = [...picked].join(',');
+    const boxes: { box: Box; section: boolean; picked: boolean }[] = [];
+    for (const item of page?.items ?? []) {
+      if (item.type === 'connector') continue;
+      const f = view.itemFrame(item.id);
+      if (f === undefined || !Number.isFinite(f.x) || !Number.isFinite(f.y)) continue;
+      boxes.push({ box: { x: f.x, y: f.y, w: f.w, h: f.h }, section: item.type === 'section', picked: picked.has(item.id) });
+    }
+    content = unionBox(boxes.map((entry) => entry.box));
+    const win = doc.defaultView;
+    const dpr = Math.min(2, win?.devicePixelRatio ?? 1);
+    const size = mapSize();
+    const width = Math.round(size.w * dpr);
+    const height = Math.round(size.h * dpr);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (ctx === null) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size.w, size.h);
+    const plan = planNow();
+    lastPlan = plan;
+    const itemColour = colour(probes.item);
+    const sectionColour = colour(probes.section);
+    const pickedColour = colour(probes.picked);
+    ctx.lineWidth = 1;
+    for (const entry of boxes) {
+      const m = markOf(plan, entry.box);
+      if (entry.section) {
+        ctx.strokeStyle = entry.picked ? pickedColour : sectionColour;
+        ctx.strokeRect(Math.round(m.x) + 0.5, Math.round(m.y) + 0.5, Math.max(1, m.w - 1), Math.max(1, m.h - 1));
+      } else {
+        ctx.fillStyle = entry.picked ? pickedColour : itemColour;
+        ctx.fillRect(m.x, m.y, m.w, m.h);
+      }
+    }
+  };
+
+  /** The frame of what the view shows: one box, moved with a transform. */
+  const moveFrame = (plan: MapPlan = planNow()): void => {
+    const b = boxToMap(plan, visibleWorld(view.camera(), viewSize()));
+    frameBox.style.width = `${Math.max(4, Math.round(b.w * 10) / 10)}px`;
+    frameBox.style.height = `${Math.max(4, Math.round(b.h * 10) / 10)}px`;
+    frameBox.style.transform = `translate(${Math.round(b.x * 10) / 10}px, ${Math.round(b.y * 10) / 10}px)`;
+  };
+
+  const samePlan = (a: MapPlan, b: MapPlan): boolean => Math.abs(a.scale - b.scale) < 1e-9 && Math.abs(a.ox - b.ox) < 0.01 && Math.abs(a.oy - b.oy) < 0.01;
+
+  const paint = (): void => {
+    frame = 0;
+    if (!on) return;
+    // The items are drawn again only when the page or the selection changed, or the view left what the map showed
+    // (the plan then moved with it). A pan or a zoom inside the board only moves the frame. A drag keeps its plan.
+    if (view.page() !== drawnPage || host.selection().join(',') !== drawnSelection) drawItems();
+    else if (drag !== null) {
+      moveFrame(drag.plan);
+      return;
+    } else {
+      const plan = planNow();
+      if (lastPlan === null || !samePlan(plan, lastPlan)) drawItems();
+    }
+    moveFrame(drag?.plan ?? lastPlan ?? planNow());
+  };
+
+  const schedule = (): void => {
+    if (frame !== 0 || !on) return;
+    frame = (doc.defaultView ?? window).requestAnimationFrame(paint);
+  };
+
+  // ---- pointer: click and drag move the view ----
+  const goTo = (event: PointerEvent, plan: MapPlan): void => {
+    const rect = panel.getBoundingClientRect();
+    const world = mapToWorld(plan, { x: event.clientX - rect.left, y: event.clientY - rect.top });
+    view.setCamera(cameraCenteredOn(view.camera(), viewSize(), world));
+    moveFrame(plan);
+  };
+
+  panel.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    panel.setPointerCapture(event.pointerId);
+    // The map keeps its scale for the whole drag, or the frame would run away from the pointer as the map rescales.
+    drag = { pointer: event.pointerId, plan: planNow() };
+    panel.dataset.dragging = 'true';
+    panel.focus({ preventScroll: true });
+    goTo(event, drag.plan);
+  });
+  panel.addEventListener('pointermove', (event) => {
+    if (drag === null || event.pointerId !== drag.pointer) return;
+    goTo(event, drag.plan);
+  });
+  const endDrag = (event: PointerEvent): void => {
+    if (drag === null || event.pointerId !== drag.pointer) return;
+    drag = null;
+    delete panel.dataset.dragging;
+    schedule();
+  };
+  panel.addEventListener('pointerup', endDrag);
+  panel.addEventListener('pointercancel', endDrag);
+  // A press on the map is not a press on the board below it.
+  panel.addEventListener('wheel', (event) => event.stopPropagation(), { passive: true });
+
+  // ---- keyboard on the map ----
+  panel.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      host.focusBoard();
+      return;
+    }
+    const action = mapKey(event.key, event.shiftKey, viewSize());
+    if (action === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (action.kind === 'pan') view.setCamera(boardPanBy(view.camera(), action.dx, action.dy), { animate: true });
+    else if (action.kind === 'zoom') view.zoomBy(action.factor);
+    else view.fit('page');
+  });
+
+  // ---- on and off ----
+  const set = (next: boolean, remember: boolean): void => {
+    if (next === on) return;
+    on = next;
+    if (remember) {
+      touched = true;
+      void hostCalls.storage.set(mapStorageKey(host.layout), on);
+    }
+    paintToggle();
+    if (on) paint();
+    // Closed with the keyboard on the map: it goes back to the board, not nowhere.
+    else if (panel.contains(doc.activeElement)) host.focusBoard();
+  };
+  toggleButton.addEventListener('click', () => {
+    set(!on, true);
+    host.announce(mapAnnounce(on));
+  });
+
+  paintToggle();
+  void hostCalls.storage.get(mapStorageKey(host.layout)).then((value) => {
+    if (!touched && typeof value === 'boolean') set(value, false);
+  });
+  if (on) schedule();
+
+  return {
+    toggle: () => {
+      set(!on, true);
+      host.announce(mapAnnounce(on));
+    },
+    isOn: () => on,
+    key: (event) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey || event.code !== 'KeyM') return false;
+      set(!on, true);
+      host.announce(mapAnnounce(on));
+      return true;
+    },
+    update: () => {
+      // The page, or what is selected on it, changed: draw the items again.
+      if (on && (view.page() !== drawnPage || host.selection().join(',') !== drawnSelection)) schedule();
+    },
+    follow: () => {
+      // Cheap: the frame only (see `paint`).
+      schedule();
+    },
+    dispose: () => {
+      if (frame !== 0) (doc.defaultView ?? window).cancelAnimationFrame(frame);
+      toggleButton.remove();
+      panel.remove();
+    },
+  };
+};
