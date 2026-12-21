@@ -686,3 +686,36 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** refusing an Undo is the worse answer; the design is already at the edge
 **Fix prompt:**
 > If it is ever seen: pass a `grows` to the Undo's `versions.userEdit` in `src/service/edits/pipeline.ts` with the files its reverse steps put back, and the sentence "This would take the design past 100 MB, which is the most it can keep versions of. Ask the agent to remove files you no longer use, then undo." Test in `test/service/core/edits-c5b-qa.test.ts`. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-117: A very long file name is cut after the device-name rule ran
+🟣 Minor · found 2026-12-21 · `src/shared/media-sniff.ts` (`mediaFileName`) · owner: backend-developer
+**What:** a name over 80 characters is cut after `-file` was added for a Windows device name, so `con-_-_...x.png` can end as `con.png` and the Replace is refused with the rename sentence
+**Who:** the OpenChamber user choosing a file with a very long name starting with a device name · **Seen:** visible (a refusal) · **Happens:** very rarely · **Effect:** the user renames the file
+**Why not fixed now:** the service half was closed before the UI lane found it
+**Fix prompt:**
+> In `src/shared/media-sniff.ts` `mediaFileName`, cut the name to 80 characters first, then run the device-name check on the result. Test a 100-character name starting with `con.`
+
+### KI-118: Replace and Crop are reached from the board, not from Properties or a Layers row
+🔵 FYI · found 2026-12-21 · `src/ui/wall/feature-layers.ts`, `src/ui/wall/properties-panel.ts` · owner: ui-ux-developer
+**What:** choosing a Layers row selects the part and rings it but opens no selection toolbar, so Replace picture and Crop appear only after a press on the part itself. Properties has a picture fit control but no Replace button
+**Who:** the OpenChamber user · **Seen:** visible · **Happens:** every time they replace a picture from the list · **Effect:** one extra press
+**Why not fixed now:** polish; the flow works and is walked in `canvas-media`
+**Fix prompt:**
+> Open the selection toolbar after a Layers row is chosen (the same `closeCard` then `ringPick` path, plus the toolbar), and add a Replace picture button to the picture section of Properties that calls `media.choose(pick)`
+
+### KI-119: The Layers and Code sheets are small on the rail and the phone
+🔵 FYI · found 2026-12-21 · `src/ui/styles/canvas-layers.css` · owner: ui-ux-developer
+**What:** at 320 px the Code sheet shows about ten lines before it scrolls, the phone's Layers sheet shows few rows, and there is a gap above the Layers and Code tabs
+**Who:** the OpenChamber user on a narrow rail or a phone · **Seen:** visible · **Happens:** always at those widths · **Effect:** more scrolling than needed
+**Why not fixed now:** minor polish
+**Fix prompt:**
+> Tighten the tab strip's top padding, and let the bottom sheet take up to 60% of the height at 320 px and on a phone
+
+### KI-120: A typed `@import` shows the parser's "can't contain @" sentence
+🔵 FYI · found 2026-12-21 · `src/shared/css-safe.ts` · owner: backend-developer
+**What:** typing `@import "x.css";` into a rule in the Code panel is refused, but the sentence names the character, not the import. The text is never written, so nothing is unsafe
+**Who:** the OpenChamber user writing CSS by hand · **Seen:** visible · **Happens:** a typed import · **Effect:** a less clear sentence
+**Why not fixed now:** the wording is shared with the agent-facing check
+**Fix prompt:**
+> In the declaration reader, answer a line starting with `@import` with the import sentence (`Line N: an @import can't be written here.`) before the character check. Test it in `test/shared/css-edit.test.ts`
+

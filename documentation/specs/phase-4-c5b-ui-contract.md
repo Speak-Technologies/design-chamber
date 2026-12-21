@@ -1,7 +1,7 @@
 # WP-C5b: what the service gives the Layers and Code panels, Replace and Crop
 
 The contract between the WP-C5b service half (built, PR 6a) and its UI half (`src/ui/wall/feature-layers.ts`,
-`layers-panel.ts`, `code-panel.ts`, the drop and crop UI; not built). Spec: `phase-4-library-and-canvas-technical.md`
+`layers-panel.ts`, `code-panel.ts`, `media-drop.ts`, `crop-tool.ts`; built in PR 6a. Layout guides have no UI). Spec: `phase-4-library-and-canvas-technical.md`
 AD-H2 to AD-H6. User-facing rules: `documentation/features/hand-styling.md`. No new route: everything is the existing
 `POST /designs/:slug/edits` (new ops `css` and `media`, and op `style` with a rule `where`), `GET /designs/:slug/source`
 (new `file` query) and `POST /uploads` with `PUT /uploads/:id/:index`. The fake service answers all of them with the
