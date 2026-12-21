@@ -615,7 +615,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/systems/edits.ts`, give the `assetGroups` path its own sentence ("system.json can't be read, so the groups can't be changed here. Ask the agent to fix it.") and, when the file is absent and the stamp is null, create it as `{ "version": 1, "assetGroups": [...] }` like `withAssetEntries` does. Add both cases to `test/service/systems/asset-groups-routes.test.ts`. Run `npm run check` and `npm run guest-check`.
 
-### KI-108: Three media sniffers follow the same rules in three places
+### KI-200: Three media sniffers follow the same rules in three places
 🔵 FYI · found 2026-12-21 · `src/shared/media-sniff.ts` (canvas, PR 6a), `src/shared/board/media-sniff.ts` (whiteboard, PR 6b), `src/service/systems/assets.ts` (`imageSize`, `isSvgText`) · owner: backend-developer
 **What:** the canvas's Replace has its own small sniffer because the whiteboard's longer one (lengths, codecs, frames) is on another branch. Both decide by content and bound pixels the same way; the design system's brand files have a third copy of the header readers.
 **Who:** maintainers · **Seen:** not visible · **Happens:** always · **Effect:** a fix to one reader can miss the others
@@ -623,7 +623,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Once PR 6a and PR 6b are both on master, make `src/shared/media-sniff.ts` call `sniffMedia` from `src/shared/board/media-sniff.ts` for the type and size (keeping the canvas caps: 10 MB a picture, 32 MB a video, 64 MP and 16,384 a side, no length cap), and make `src/service/systems/assets.ts` use the same header readers for `imageSize` and `isSvgText`. Keep `test/shared/media-sniff.test.ts` green unchanged. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
-### KI-109: A video between 21 MB and 32 MB can't be uploaded for Replace yet
+### KI-201: A video between 21 MB and 32 MB can't be uploaded for Replace yet
 🔵 FYI · found 2026-12-21 · `src/service/uploads.ts` (in-memory base64 cap), `src/service/edits/ops-media.ts` · owner: backend-developer · planned for the merge of Phase 4 PR 4
 **What:** the spec stages design media on disk with `POST /uploads` `purpose: 'media'` (Data AD-D22). That staging is on PR 4's branch, so this build takes the bytes from the in-memory upload store (28,000,000 base64 characters, about 21 MB). The op itself allows 32 MB.
 **Who:** the OpenChamber user replacing a video · **Seen:** visible (the upload refusal) · **Happens:** a video over about 21 MB · **Effect:** the video can't be used until the agent adds it
@@ -631,7 +631,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > After PR 4 (disk-staged uploads, `src/service/staged-uploads.ts`) is on master, add `purpose: 'media'` to `CreateUploadBody` (main agent, WP0), stage it like `data-file` with the cap `DESIGN_VIDEO_BYTES_MAX`, and give op `media` a `takeUpload` that returns the staged file's bytes (or streams it into the `create` step). Keep the in-memory path for pictures. Test a 30 MB video end to end in `test/service/p4-stub-routes.test.ts`. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
-### KI-110: Undo of a Replace leaves the new file in `assets/`
+### KI-202: Undo of a Replace leaves the new file in `assets/`
 🟣 Minor · found 2026-12-21 · `src/service/edits/ops-media.ts`, `src/service/edits/pipeline.ts` (undo step `asset`) · owner: backend-developer
 **What:** Undo puts the tag back but keeps the file Replace added. Replacing and undoing several times leaves unused pictures in `assets/`, which count toward the design's 100 MB.
 **Who:** the OpenChamber user trying pictures · **Seen:** visible in the folder and in exports of `assets/` · **Happens:** every Replace that is undone · **Effect:** clutter and space, never a broken page
@@ -639,7 +639,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/edits/pipeline.ts`, make the reverse of the `asset` undo step move the file to the design's trash (like a screen's `create` undo, a new `.trash/<slug>.assets.<name>-<stamp>` place shape in `trash.ts`) only when it still hashes to `sha` and no `.html` or `.css` file of the design names it; otherwise leave it. Test both in `test/service/core/edits-media.test.ts`. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
-### KI-111: A rule in an inline SVG's `<style>` is shown but never editable
+### KI-203: A rule in an inline SVG's `<style>` is shown but never editable
 🟣 Minor · found 2026-12-21 · `src/shared/css-edit.ts` (`cssRegionsOf`) · owner: backend-developer
 **What:** a browser applies a `<style>` inside an inline `<svg>` to the whole page, so the frame reports its rules as the screen's. The service's reader leaves SVG content alone (its text is parsed differently), so `ruleIndexFor` finds no such rule and the panel shows it read only. When the screen also has a plain `<style>` rule with the same selector and the same properties, `ruleIndexFor` picks that one.
 **Who:** the OpenChamber user on a design with styled inline SVGs · **Seen:** visible in the Code panel · **Happens:** rare (a same-selector, same-properties rule in both) · **Effect:** at worst the plain rule is changed instead of the SVG's
@@ -647,15 +647,15 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In the inspect report (`src/guest/bridge/inspect.ts`), add each screen rule's owner position: the index of its `<style>` among the document's `<style>` elements in tree order. In `ruleIndexFor` (`src/shared/css-edit.ts`), take that position and match only rules in the same `<style>` (count the scan's `<style>` elements, SVG ones included, the same way); refuse when the owner is inside an `<svg>`. Test in `test/shared/css-edit.test.ts`. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
-### KI-112: A video's frame size is not bounded
+### KI-204: A video's frame size is not bounded
 🔵 FYI · found 2026-12-21 · `src/shared/media-sniff.ts` · owner: backend-developer
 **What:** pictures are bounded by pixels from their header; a video is bounded by its 32 MB only. Its frame size is not read (that needs a box walk of the MP4 or WebM headers).
 **Who:** the OpenChamber user · **Seen:** not visible · **Happens:** a video with huge frames under 32 MB · **Effect:** the browser decodes it in the sandboxed frame; nothing runs from it
-**Why not fixed now:** the whiteboard's sniffer (PR 6b) already reads video headers; KI-108 brings it here
+**Why not fixed now:** the whiteboard's sniffer (PR 6b) already reads video headers; KI-200 brings it here
 **Fix prompt:**
-> With KI-108, bound a video's width and height by `MEDIA_SIDE_MAX` and `MEDIA_PIXELS_MAX` from the sniffed facts when they are known. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+> With KI-200, bound a video's width and height by `MEDIA_SIDE_MAX` and `MEDIA_PIXELS_MAX` from the sniffed facts when they are known. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
-### KI-113: A design holds 100 MB in all until linked media reaches designs
+### KI-205: A design holds 100 MB in all until linked media reaches designs
 🔵 FYI · found 2026-12-21 · `src/service/versions.ts` (`fitsInVersion`, `UserEditSteps.grows`), `src/service/edits/ops-media.ts` · owner: backend-developer · planned for the rebase onto Phase 4 PR 6b
 **What:** the spec allows 200 MB of pictures and video per design (`DESIGN_MEDIA_BYTES_MAX`), but a version copies every file and refuses a design over 100 MB (`SNAPSHOT_BYTES_MAX`). A Replace that crossed 100 MB locked every later hand edit and Undo, so a Replace (and any hand edit) that would take the design past the version cap is now refused first: "This design would pass 100 MB, which is the most it can keep versions of. Remove a picture you no longer use, or pick a smaller one."
 **Who:** the OpenChamber user adding large pictures and video · **Seen:** visible (the refusal) · **Happens:** a design between 100 MB and 200 MB · **Effect:** a smaller limit than the spec's, never a locked design
@@ -663,31 +663,31 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > After PR 6b is on master, give the design version target `mediaRule: 'link'` (as the whiteboard's), make `fitsInVersion` and the growth check in `userEditNow` (`src/service/versions.ts`) count only the bytes a version copies (linked media out), and keep the check so the two still agree. Change the 100 MB in `documentation/features/hand-styling.md` and `documentation/specs/phase-4-c5b-ui-contract.md` back to 200 MB. Rewrite the "96 MB to 105 MB" test in `test/service/core/edits-c5b-qa.test.ts` to expect the Replace to pass and its Undo to work. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
-### KI-114: The whiteboard's GIF reader bounds the logical screen only
+### KI-206: The whiteboard's GIF reader bounds the logical screen only
 🟠 Should fix · found 2026-12-21 · `src/shared/board/media-sniff.ts` (`sniffGif`, PR 6b's branch) · owner: backend-developer
 **What:** PR 6a's QA found that a GIF's pixel bound read from its logical screen only lets a 30-byte GIF with a 1x1 screen and a 65,535 by 65,535 first frame through (Chrome draws a larger first frame at its own size). PR 6a's sniffer now bounds every frame's extent and caps frames at 2,000. PR 6b's `sniffGif` walks the blocks but still returns the screen's size and counts frames without a cap.
 **Who:** the OpenChamber user (a hostile GIF dropped on a board) · **Seen:** not visible · **Happens:** a crafted GIF · **Effect:** a huge decode in the sandboxed frame
 **Why not fixed now:** PR 6a must not change PR 6b's branch
 **Fix prompt:**
-> In `src/shared/board/media-sniff.ts` `sniffGif`, for every image descriptor take `left + width` and `top + height` into the size (the larger of them and the screen), and refuse past `GIF_FRAMES_MAX` frames (`src/shared/media-sniff.ts`) with a plain sentence. Port the GIF rows and the seeded fuzz test from `test/shared/media-sniff.test.ts` ("a GIF is walked block by block"). Or do it with KI-108, one reader for both. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+> In `src/shared/board/media-sniff.ts` `sniffGif`, for every image descriptor take `left + width` and `top + height` into the size (the larger of them and the screen), and refuse past `GIF_FRAMES_MAX` frames (`src/shared/media-sniff.ts`) with a plain sentence. Port the GIF rows and the seeded fuzz test from `test/shared/media-sniff.test.ts` ("a GIF is walked block by block"). Or do it with KI-200, one reader for both. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
-### KI-115: A Replace refused after the file is read spends the upload
+### KI-207: A Replace refused after the file is read spends the upload
 🟣 Minor · found 2026-12-21 · `src/service/edits/ops-media.ts`, `src/service/edits/pipeline.ts` · owner: backend-developer
-**What:** the upload is taken when its bytes are sniffed. A refusal after that (the type, the size, the 100 MB version cap of KI-113) leaves no upload, so trying the same file again means uploading it again. The element checks run before the upload is taken, so picking another part keeps it.
+**What:** the upload is taken when its bytes are sniffed. A refusal after that (the type, the size, the 100 MB version cap of KI-205) leaves no upload, so trying the same file again means uploading it again. The element checks run before the upload is taken, so picking another part keeps it.
 **Who:** the OpenChamber user · **Seen:** visible (a second upload) · **Happens:** a refused Replace · **Effect:** a wait, nothing lost
 **Why not fixed now:** the upload store hands out bytes once by design; the refusals that follow need the bytes
 **Fix prompt:**
 > Give the upload store a `peekBytes(id)` (read without taking), sniff and run the growth check on peeked bytes, and take the upload only in the step that creates the file. Test in `test/service/core/edits-media.test.ts` that a refused Replace leaves the upload usable. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
-### KI-116: Undo is not held to the version cap
+### KI-208: Undo is not held to the version cap
 🔵 FYI · found 2026-12-21 · `src/service/edits/pipeline.ts` (`undo`) · owner: backend-developer
-**What:** every edit is checked against the version cap before it writes (KI-113), but an Undo is not: an Undo that puts a deleted screen back can take a design that grew meanwhile past 100 MB, and then the next hand edit asks for a version first and is refused.
+**What:** every edit is checked against the version cap before it writes (KI-205), but an Undo is not: an Undo that puts a deleted screen back can take a design that grew meanwhile past 100 MB, and then the next hand edit asks for a version first and is refused.
 **Who:** the OpenChamber user · **Seen:** visible (a refusal on the next edit) · **Happens:** rare (a design within a screen's size of 100 MB) · **Effect:** the user asks the agent to remove files
 **Why not fixed now:** refusing an Undo is the worse answer; the design is already at the edge
 **Fix prompt:**
 > If it is ever seen: pass a `grows` to the Undo's `versions.userEdit` in `src/service/edits/pipeline.ts` with the files its reverse steps put back, and the sentence "This would take the design past 100 MB, which is the most it can keep versions of. Ask the agent to remove files you no longer use, then undo." Test in `test/service/core/edits-c5b-qa.test.ts`. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
-### KI-117: A very long file name is cut after the device-name rule ran
+### KI-209: A very long file name is cut after the device-name rule ran
 🟣 Minor · found 2026-12-21 · `src/shared/media-sniff.ts` (`mediaFileName`) · owner: backend-developer
 **What:** a name over 80 characters is cut after `-file` was added for a Windows device name, so `con-_-_...x.png` can end as `con.png` and the Replace is refused with the rename sentence
 **Who:** the OpenChamber user choosing a file with a very long name starting with a device name · **Seen:** visible (a refusal) · **Happens:** very rarely · **Effect:** the user renames the file
@@ -695,7 +695,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/media-sniff.ts` `mediaFileName`, cut the name to 80 characters first, then run the device-name check on the result. Test a 100-character name starting with `con.`
 
-### KI-118: Replace and Crop are reached from the board, not from Properties or a Layers row
+### KI-210: Replace and Crop are reached from the board, not from Properties or a Layers row
 🔵 FYI · found 2026-12-21 · `src/ui/wall/feature-layers.ts`, `src/ui/wall/properties-panel.ts` · owner: ui-ux-developer
 **What:** choosing a Layers row selects the part and rings it but opens no selection toolbar, so Replace picture and Crop appear only after a press on the part itself. Properties has a picture fit control but no Replace button
 **Who:** the OpenChamber user · **Seen:** visible · **Happens:** every time they replace a picture from the list · **Effect:** one extra press
@@ -703,7 +703,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Open the selection toolbar after a Layers row is chosen (the same `closeCard` then `ringPick` path, plus the toolbar), and add a Replace picture button to the picture section of Properties that calls `media.choose(pick)`
 
-### KI-119: The Layers and Code sheets are small on the rail and the phone
+### KI-211: The Layers and Code sheets are small on the rail and the phone
 🔵 FYI · found 2026-12-21 · `src/ui/styles/canvas-layers.css` · owner: ui-ux-developer
 **What:** at 320 px the Code sheet shows about ten lines before it scrolls, the phone's Layers sheet shows few rows, and there is a gap above the Layers and Code tabs
 **Who:** the OpenChamber user on a narrow rail or a phone · **Seen:** visible · **Happens:** always at those widths · **Effect:** more scrolling than needed
@@ -711,7 +711,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Tighten the tab strip's top padding, and let the bottom sheet take up to 60% of the height at 320 px and on a phone
 
-### KI-120: A typed `@import` shows the parser's "can't contain @" sentence
+### KI-212: A typed `@import` shows the parser's "can't contain @" sentence
 🔵 FYI · found 2026-12-21 · `src/shared/css-safe.ts` · owner: backend-developer
 **What:** typing `@import "x.css";` into a rule in the Code panel is refused, but the sentence names the character, not the import. The text is never written, so nothing is unsafe
 **Who:** the OpenChamber user writing CSS by hand · **Seen:** visible · **Happens:** a typed import · **Effect:** a less clear sentence
@@ -719,7 +719,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In the declaration reader, answer a line starting with `@import` with the import sentence (`Line N: an @import can't be written here.`) before the character check. Test it in `test/shared/css-edit.test.ts`
 
-### KI-121: A lock follows an exact path, not the part
+### KI-213: A lock follows an exact path, not the part
 🟣 Minor · found 2026-12-21 · `src/ui/model/element-locks-model.ts`, `src/ui/wall/feature-layers.ts` · owner: ui-ux-developer
 **What:** a lock in `layout.json` stores the part's `:nth-of-type` path. If the agent adds a paragraph above a locked one, the path now names a different part: the lock guards the wrong one and the locked part can be edited
 **Who:** the OpenChamber user · **Seen:** visible (a lock on the wrong row) · **Happens:** when the agent adds or removes a sibling before a locked part · **Effect:** a part the user locked can be changed by hand
@@ -727,7 +727,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Resolve `locks.elements` anchors through the frame like comment pins (`anchor.text`, `html` tag, then `selector`) in `lockOf` callers (`feature-layers.ts` `lockedPart`, `feature-properties.ts`, `feature-edit-text.ts`), and move the row's lock badge with it. Test: a lock keeps its part after a sibling is inserted before it
 
-### KI-122: Some Layers controls are under 44 px on a phone
+### KI-214: Some Layers controls are under 44 px on a phone
 🟣 Minor · found 2026-12-21 · `src/ui/styles/canvas-layers.css` (about lines 166 to 169) · owner: ui-ux-developer
 **What:** the Layers and Code tabs are 36 px tall and the row twisty is 28 px wide under a finger
 **Who:** the OpenChamber user on a phone · **Seen:** visible · **Happens:** always on a phone · **Effect:** harder to hit
@@ -735,7 +735,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Under a coarse pointer (`@media (pointer: coarse)` and `[data-dc-form='phone']`) give the tabs and the twisty `min-height` and `min-width: var(--dc-touch)`. `qa-6a-ui.mjs` prints the controls still under 44 px
 
-### KI-123: The harness backend does not apply hand edits
+### KI-215: The harness backend does not apply hand edits
 🔵 FYI · found 2026-12-21 · `test/ui/visual/fake-backend.ts` (the `POST /designs/:slug/edits` handler) · owner: ui-ux-developer
 **What:** the visual harness answers `css`, `media`, `style` and `text` edits with "not built yet" unless a scenario routes them. `src/guest/fakes/css.ts` and `media.ts` (`planFakeCss`, `planFakeMedia`) can apply them, but they work on the guest fake's design model, not this backend's, so wiring them is more than a small change
 **Who:** whoever writes a scenario · **Seen:** not visible to users · **Happens:** every harness run that saves a hand edit · **Effect:** scenarios route their own answers (`canvas-media`), and the real service is checked with `live-run.mjs`

@@ -143,7 +143,7 @@ The frame's report says `backdropImage: true` (and the panel declines a number) 
 
 ## Not yet
 - Layout guides (`guides` in `layout.json`): the contract has no UI for them, so none are drawn.
-- Replace from the Properties panel, and the selection toolbar after a Layers row is chosen: see KI-118.
+- Replace from the Properties panel, and the selection toolbar after a Layers row is chosen: see KI-210.
 - Handles during a preview of anything but place and size (typing a font size): the frame's report always gives the box without the preview, so the handles hide while such a value is typed and come back once it is applied.
 - Moves by 10 px from the keyboard: Shift with Alt+arrows resizes, so keyboard moves are 1 px a press.
 - Drag on the page with a drop line to reorder (Alt+arrows and Move up or Move down do it today).

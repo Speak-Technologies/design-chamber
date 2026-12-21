@@ -56,7 +56,7 @@ export const MEDIA_NAME_MESSAGE = "That file's name can't be used in this design
 /**
  * A Replace refused because the design would then be too large to keep a version (`fitsInVersion`, versions.ts):
  * past it every later hand edit and Undo would be refused too. PR 6b's linked media (`mediaRule: 'link'`) lifts the
- * byte cap back to `DESIGN_MEDIA_BYTES_MAX` (documentation/known-issues.md KI-113).
+ * byte cap back to `DESIGN_MEDIA_BYTES_MAX` (documentation/known-issues.md KI-205).
  */
 export const mediaPastVersionsMessage = (over: 'bytes' | 'files'): string =>
   over === 'bytes'
