@@ -82,6 +82,10 @@ type CodeSession = {
 /** A screen's tree as the panel has it. */
 type Tree = { screen: string | null; sha: string; key: string; rows: LayerRow[]; message: string | null };
 
+/** After a Save: how many times, and how far apart, the file is read again while the board's copy of the stylesheet catches up. */
+const SAVE_REREADS = 6;
+const SAVE_REREAD_MS = 500;
+
 const dirOf = (file: string): string => file.slice(0, Math.max(0, file.lastIndexOf('/')));
 
 export const mount: FeatureMount = (ctx) => {
@@ -578,8 +582,18 @@ export const mount: FeatureMount = (ctx) => {
       current.saved = true;
       wall.previewStyle(current.pick, null);
       current.busy = false;
-      current.resetKey += 1;
+      // The box is set from the file only once it has been read again: a repaint in between would put the old text in it.
       await readCode(current, true);
+      // The board's own copy of the stylesheet catches up a moment after the write; until it does the rule can't be matched
+      // to the file (its declarations differ), so the file is read again a few times, quietly, until the rule is the one saved.
+      for (let attempt = 0; attempt < SAVE_REREADS && !disposed && codeSession === current; attempt += 1) {
+        const now = activePiece(current);
+        if (now !== undefined && now.editable) break;
+        await new Promise<void>((resolve) => window.setTimeout(resolve, SAVE_REREAD_MS));
+        if (disposed || codeSession !== current || current.typed.size > 0) break;
+        await readCode(current, true);
+      }
+      current.resetKey += 1;
       current.saved = true;
       paintCode();
     } catch (error) {
