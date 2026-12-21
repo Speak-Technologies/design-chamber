@@ -432,6 +432,66 @@ describe('rebase: beyond the table', () => {
   });
 });
 
+describe('rebase: a fresh id for an add they took is never one already in use', () => {
+  const sticky = (id: string, extra: Record<string, unknown> = {}): BoardOp => ({ op: 'add', page: 'p1', item: { id, type: 'sticky', x: 500, y: 500, w: 200, h: 200, text: 'Pricing', ...extra } });
+  const userCopies = (value: BoardFile): string[] => (value.pages[0]?.items ?? []).filter((entry) => (entry as { text?: unknown }).text === 'Pricing' && entry.x === 500).map((entry) => entry.id);
+
+  test('two identical adds whose ids they took become two items with two different ids', () => {
+    const base = BASE();
+    const theirs = applyOps(base, [
+      { op: 'add', page: 'p1', item: { id: 'sticky_3', type: 'sticky', x: 0, y: 900, text: 'agent one' } },
+      { op: 'add', page: 'p1', item: { id: 'sticky_4', type: 'sticky', x: 300, y: 900, text: 'agent two' } },
+    ]).board;
+    const result = rebase(base, theirs, [{ id: 't1', ops: [sticky('sticky_3')] }, { id: 't2', ops: [sticky('sticky_4')] }]);
+    assert.equal(userCopies(result.board).length, 2, 'both of the user\'s copies are on the board');
+    assert.equal(new Set(result.renamed.map((entry) => entry.to)).size, 2, JSON.stringify(result.renamed));
+    assert.equal(item(result.board, 'sticky_3')?.text, 'agent one');
+    assert.equal(item(result.board, 'sticky_4')?.text, 'agent two');
+    assert.deepEqual(result.clashes, []);
+  });
+
+  test('an identical twin already in the file is left alone, and the user\'s copy is where the user put it', () => {
+    const base = applyOps(BASE(), [{ op: 'add', page: 'p1', item: { id: 'sticky_2', type: 'sticky', x: 100, y: 100, w: 200, h: 200, text: 'Pricing' } }]).board;
+    const theirs = applyOps(base, [{ op: 'add', page: 'p1', item: { id: 'sticky_4', type: 'sticky', x: 0, y: 900, text: 'agent note' } }]).board;
+    // The twin's id is the first fresh id a rename would try. The user pasted a copy of the twin on the same spot (sticky_4), then dragged it away.
+    const result = rebase(base, theirs, [
+      { id: 't1', ops: [{ op: 'add', page: 'p1', item: { id: 'sticky_4', type: 'sticky', x: 100, y: 100, w: 200, h: 200, text: 'Pricing' } }] },
+      { id: 't2', ops: [{ op: 'set', id: 'sticky_4', props: { x: 700, y: 700 } }] },
+    ]);
+    assert.deepEqual([item(result.board, 'sticky_2')?.x, item(result.board, 'sticky_2')?.y], [100, 100], 'the twin did not move');
+    const copy = result.renamed.find((entry) => entry.from === 'sticky_4')?.to ?? '';
+    assert.ok(copy !== 'sticky_2' && copy !== 'sticky_4', copy);
+    assert.deepEqual([item(result.board, copy)?.x, item(result.board, copy)?.y, item(result.board, copy)?.text], [700, 700, 'Pricing']);
+    assert.equal(item(result.board, 'sticky_4')?.text, 'agent note');
+  });
+
+  test('two new pages with the same title whose ids they took become two pages', () => {
+    const base = BASE();
+    const theirs = applyOps(base, [
+      { op: 'page-add', page: { id: 'pg_3', title: 'Agent one', parent: null }, index: 2 },
+      { op: 'page-add', page: { id: 'pg_4', title: 'Agent two', parent: null }, index: 3 },
+    ]).board;
+    const result = rebase(base, theirs, [
+      { id: 't1', ops: [{ op: 'page-add', page: { id: 'pg_3', title: 'New page', parent: null }, index: 2 }] },
+      { id: 't2', ops: [{ op: 'page-add', page: { id: 'pg_4', title: 'New page', parent: null }, index: 3 }] },
+    ]);
+    assert.equal(result.board.pages.filter((entry) => entry.title === 'New page').length, 2, JSON.stringify(result.renamed));
+    assert.deepEqual(result.board.pages.map((entry) => entry.title).filter((title) => title.startsWith('Agent')), ['Agent one', 'Agent two']);
+  });
+
+  test('an add whose rename landed in an earlier save is found again, not doubled', () => {
+    const base = BASE();
+    const theirs = applyOps(base, [{ op: 'add', page: 'p1', item: { id: 'sticky_3', type: 'sticky', x: 0, y: 900, text: 'agent one' } }]).board;
+    const pending: PendingTx[] = [{ id: 't1', ops: [sticky('sticky_3')] }];
+    const first = rebase(base, theirs, pending);
+    // The save landed and its answer was lost: the next merge starts from the same base and pending.
+    const second = rebase(base, first.board, pending);
+    assert.deepEqual(second.ops, []);
+    assert.deepEqual(userCopies(second.board), userCopies(first.board));
+    assert.equal(userCopies(second.board).length, 1);
+  });
+});
+
 // ---- properties ----
 
 /** The user's work that did not survive: each entry names an entity that changed in `mine` but not in the result, with no clash for it. */

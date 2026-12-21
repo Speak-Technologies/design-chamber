@@ -468,14 +468,19 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
     drafts.push(draft);
   };
 
-  /** A fresh id for an add whose id they took; reuses the id this same add got in an earlier rebase that landed. */
-  const renameFor = (id: string, sameAs: (candidate: string) => boolean): { id: string; reflected: boolean } => {
-    const next = freeId(id, (candidate) => {
-      if (candidate === id || mentioned.has(candidate)) return true;
-      if (current.taken(candidate) && sameAs(candidate)) return false;
-      return current.taken(candidate) || b.items.has(candidate) || b.pages.has(candidate) || b.topics.has(candidate);
+  const inBase = (id: string): boolean => b.items.has(id) || b.pages.has(id) || b.topics.has(id);
+  /**
+   * A fresh id for an add whose id they took; reuses the id this same add got in an earlier rebase that landed. A taken
+   * id counts as that earlier rename only when it is new since base and no other add of this rebase was given it: an
+   * identical item already in base, or another of the user's adds, is never folded into this one.
+   */
+  const renameFor = (id: string, sameAs: (candidate: string) => boolean): string => {
+    const targets = new Set(renames.values());
+    return freeId(id, (candidate) => {
+      if (candidate === id || mentioned.has(candidate) || targets.has(candidate) || inBase(candidate)) return true;
+      if (current.taken(candidate)) return !sameAs(candidate);
+      return false;
     });
-    return { id: next, reflected: current.taken(next) };
   };
 
   let step = 0;
@@ -586,8 +591,8 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
               return tried.op === 'add' && jsonEqual(current.item(candidate), tried.item);
             };
             const fresh = renameFor(id, sameAs);
-            renames.set(id, fresh.id);
-            renamed.push({ from: id, to: fresh.id });
+            renames.set(id, fresh);
+            renamed.push({ from: id, to: fresh });
             op = renameOp(renames, raw);
           }
           // Topic ids inside an added map that they took get fresh ids too.
@@ -596,8 +601,8 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
             for (const topic of topicIds(op.item.root)) {
               if (!current.taken(topic) || renames.has(topic)) continue;
               const fresh = renameFor(topic, () => false);
-              renames.set(topic, fresh.id);
-              renamed.push({ from: topic, to: fresh.id });
+              renames.set(topic, fresh);
+              renamed.push({ from: topic, to: fresh });
               again = true;
             }
             if (again) op = renameOp(renames, raw);
@@ -767,14 +772,14 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
                 trial.set(id, candidate);
                 return jsonEqual(findTopic(root, candidate)?.topic, renameTopicTree(trial, topic));
               });
-              renames.set(id, fresh.id);
-              renamed.push({ from: id, to: fresh.id });
+              renames.set(id, fresh);
+              renamed.push({ from: id, to: fresh });
             }
             for (const inner of topicIds(op.topic)) {
               if (inner === id || !current.taken(inner) || renames.has(inner)) continue;
               const fresh = renameFor(inner, () => false);
-              renames.set(inner, fresh.id);
-              renamed.push({ from: inner, to: fresh.id });
+              renames.set(inner, fresh);
+              renamed.push({ from: inner, to: fresh });
             }
             const added = renameOp(renames, raw);
             keep(added.op === 'topic-add' ? { ...added, index: placeAmong(root, op.parent, null, added.index, true) } : added);
@@ -841,8 +846,8 @@ export const rebase = (base: BoardFile, theirs: BoardFile, pending: readonly Pen
             }
             const { title } = op.page;
             const fresh = renameFor(id, (candidate) => current.page(candidate)?.title === title);
-            renames.set(id, fresh.id);
-            renamed.push({ from: id, to: fresh.id });
+            renames.set(id, fresh);
+            renamed.push({ from: id, to: fresh });
             op = renameOp(renames, raw);
           }
           keep(op);

@@ -245,6 +245,30 @@ describe('the agent writes while the user has unsaved changes', () => {
     doc.dispose();
   });
 
+  test('two new topics whose ids the agent took before the save: both of the user’s texts are in the file', async () => {
+    const withMap: BoardFile = {
+      ...START,
+      pages: START.pages.map((page) => ({ ...page, items: [...page.items, { id: 'mm_1', type: 'mindmap', x: 900, y: 0, root: { id: 't_1', text: 'Root', children: [{ id: 't_2', text: 'A' }] } } as BoardItem] })),
+    };
+    const rig = createRig(withMap);
+    const doc = await rig.open();
+    doc.apply([{ op: 'topic-add', map: 'mm_1', parent: 't_1', index: 1, topic: { id: 't_3', text: '' } }], 'Add topic');
+    doc.apply([{ op: 'topic-add', map: 'mm_1', parent: 't_1', index: 2, topic: { id: 't_4', text: '' } }], 'Add topic');
+    doc.apply([{ op: 'topic-set', map: 'mm_1', id: 't_3', props: { text: 'first idea' } }], 'Edit topic');
+    doc.apply([{ op: 'topic-set', map: 'mm_1', id: 't_4', props: { text: 'second idea' } }], 'Edit topic');
+    rig.agent([
+      { op: 'topic-add', map: 'mm_1', parent: 't_2', index: 0, topic: { id: 't_3', text: 'agent sub 1' } },
+      { op: 'topic-add', map: 'mm_1', parent: 't_2', index: 1, topic: { id: 't_4', text: 'agent sub 2' } },
+    ]);
+    await rig.drain(doc);
+    await settle();
+    // Mutation: let a fresh id be one another add of the same merge was given: "first idea" is folded away.
+    const texts = JSON.stringify(itemOf(rig.file(), 'mm_1')?.root);
+    for (const text of ['first idea', 'second idea', 'agent sub 1', 'agent sub 2']) assert.ok(texts.includes(`"${text}"`), `${text} in ${texts}`);
+    assert.ok(viewIsFile(doc.state(), rig));
+    doc.dispose();
+  });
+
   test('a number never carries two different saves: changes the rebase altered go out under the next number', async () => {
     const rig = createRig();
     const doc = await rig.open();
