@@ -33,6 +33,7 @@ import {
   dataViewsRefusal,
   UNTRUSTED_DATA_DOCUMENT,
 } from '../../../src/service/data/check-adapter.ts';
+import { xmlText } from '../../../src/shared/board/scene/svg-backend.ts';
 import { createDataEngine } from '../../../src/service/data/engine.ts';
 import { readPage, pageDatasets } from '../../../src/service/data/page.ts';
 import { setImmediateYield } from '../../../src/service/data/store.ts';
@@ -45,6 +46,24 @@ const SIGNAL = new AbortController().signal;
 const ARTIFACT = { schema: 'design-chamber/artifact@1', type: 'data', title: 'Sales' };
 const HOSTILE = '</style><script>alert(1)</script>‮evil<b>x</b>"\'';
 const ZONE = 'UTC';
+/** Ordinary page text that reads like markup or CSS (QA WP-D1g round 1): it must be drawn, never refused. */
+const ORDINARY = [
+  'JavaScript: The Good Parts',
+  'Use url(x)',
+  'How @import works',
+  'onclick= x',
+  'a href= b',
+  'src=north & srcset=south',
+  'style="color:red"',
+  '<meta http-equiv="refresh">',
+  'background= blue',
+  'data=2024 vs data = 2025',
+  'expression(1 + 2)',
+  'C:\\Users\\sales\\q1.csv',
+  "O'Brien's <b>bold</b> order",
+  '<iframe src=x> & <form action=y>',
+  'onload=go; @IMPORT; URL ( z )',
+];
 
 const withStory = (steps: number) => ({
   ...definitionWith(),
@@ -106,9 +125,41 @@ describe('the document gate', () => {
       drawn.html.replace('<body', '<body background="https://example.com/x.png"'),
       drawn.html.replace('<svg', '<svg data="https://example.com/x"'),
       drawn.html.replace('<rect', '<rect xlink:href="https://example.com/x"'),
+      // QA WP-D1g round 1: the nine kinds of document a writer bug could make, each still refused.
+      drawn.html.replace('<span', '<span srcset="https://example.com/x 1x"'),
+      drawn.html.replace('<div', '<div action="https://example.com/x"'),
+      drawn.html.replace('<div', '<div src="https://example.com/x"'),
+      drawn.html.replace('</style>', '@import "https://example.com/x.css";</style>'),
+      drawn.html.replace('</style>', '@IMPORT url(x);</style>'),
+      drawn.html.replace('</style>', 'p{background:\\75rl(x)}</style>'),
+      drawn.html.replace('<div', '<div style="background: url(https://example.com/x)"'),
+      drawn.html.replace('</head>', '<meta http-equiv="refresh" content="0;url=https://example.com/x"></head>'),
+      drawn.html.replace('</head>', '<meta http-equiv="Content-Security-Policy" content="default-src *"></head>'),
+      drawn.html.replace('</head>', '<meta name="referrer" content="unsafe-url"></head>'),
+      drawn.html.replace('</head>', '<base href="https://example.com/"></head>'),
+      drawn.html.replace('</body>', '<iframe></iframe></body>'),
+      drawn.html.replace('</body>', '<object></object></body>'),
+      drawn.html.replace('</body>', '<embed></body>'),
+      drawn.html.replace('</body>', '<form></form></body>'),
+      drawn.html.replace('<div', '<div title="x"onclick="y()"'),
     ];
     for (const html of bad) assert.notEqual(html, drawn.html, 'each case changes the document');
     for (const html of bad) assert.throws(() => assertTrustedDataDocument(html), new Error(UNTRUSTED_DATA_DOCUMENT));
+  });
+
+  test('page text that reads like markup or CSS is drawn: titles, labels, cells and text parts pass the gate as text', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const definition = JSON.parse(JSON.stringify(definitionWith())) as { parts: Record<string, unknown>[] };
+    definition.parts = definition.parts.map((part, i) => ({ ...part, title: ORDINARY[i] ?? 'x' }));
+    definition.parts[2] = { ...definition.parts[2], columns: [{ column: 'region', label: ORDINARY[3] }, { column: 'revenue', label: ORDINARY[4] }] };
+    ORDINARY.forEach((words, i) => definition.parts.push({ id: `note-${i}`, kind: 'text', title: words, text: words }));
+    definition.parts.push({ id: 'long', kind: 'text', title: 'Long', text: `${ORDINARY.join(' ')} ${'z'.repeat(1_000_000)}` });
+    let csv = 'region,month,revenue\n';
+    ORDINARY.forEach((words, i) => (csv += `"${words.replace(/"/g, '""')}",2024-01-01,${i}\n`));
+    const dir = await writePage(tmp, definition, csv);
+    const drawn = await adapter().renderTrusted(dir, SIGNAL);
+    assert.doesNotThrow(() => assertTrustedDataDocument(drawn.html));
+    for (const words of ORDINARY) assert.ok(drawn.html.includes(`>${xmlText(words)}<`), `shown as text: ${words}`);
   });
 
   test('the document names no address and runs no script: the check needs no network', async (t) => {
@@ -417,6 +468,40 @@ describe('through the engine, in Chrome', () => {
     assert.ok(findings.some((one) => one.detail !== undefined), 'some finding carries a title');
     for (const one of findings) assert.ok(!/[<>‪-‮]/.test(one.detail ?? ''), JSON.stringify(one));
     assert.ok(!(await readFile(result.reportPath ?? '', 'utf8')).includes('<script'));
+  });
+
+  test('page text that reads like markup or CSS: every view pictured, the text shown as words', async (t) => {
+    const browserPath = chromeOrSkip(t);
+    if (browserPath === null) return;
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const definition = JSON.parse(JSON.stringify(withStory(1))) as { parts: Record<string, unknown>[] };
+    definition.parts = definition.parts.map((part, i) => ({ ...part, title: ORDINARY[i] ?? 'x' }));
+    definition.parts.push({ id: 'note', kind: 'text', title: ORDINARY[0], text: `${ORDINARY.join(' ')} ${'z'.repeat(1_000_000)}` });
+    let csv = 'region,month,revenue\n';
+    ORDINARY.forEach((words, i) => (csv += `"${words.replace(/"/g, '""')}",2024-01-01,${i}\n`));
+    const dir = await writePage(tmp, definition, csv);
+    const result = await run(dir, browserPath);
+    assert.equal(result.report.render?.state, 'done');
+    const artboards = result.report.render?.artboards ?? [];
+    assert.deepEqual(artboards.map((one) => `${one.screen}|${one.viewport}|${one.ok}`), ['dashboard|full|true', 'dashboard|beside-chat|true', 'dashboard|full|true', 'step-1|full|true']);
+    assert.ok(result.pngs.length >= 4);
+    for (const one of result.report.render?.findings ?? []) assert.notEqual(one.code, 'render-failed', JSON.stringify(one));
+  });
+
+  test('a dashboard taller than one picture: the other scheme adds no note of its own about sections left out', async (t) => {
+    const browserPath = chromeOrSkip(t);
+    if (browserPath === null) return;
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const definition = withStory(0);
+    for (let p = 0; p < 21; p += 1) definition.parts.push({ id: `bar-${p}`, kind: 'bar', title: `Bar ${p}`, dataset: 'orders', x: { column: 'region' }, y: [{ measure: { expr: 'sum(revenue)' } }], summary: 'Revenue' });
+    const dir = await writePage(tmp, definition);
+    const result = await run(dir, browserPath);
+    const artboards = result.report.render?.artboards ?? [];
+    const full = artboards.filter((one) => one.screen === 'dashboard' && one.viewport === 'full');
+    assert.ok((full[0]?.pngs.length ?? 0) >= 2, 'the page scheme takes more than one picture at full width');
+    assert.equal(full[1]?.pngs.length, 1, 'the other scheme takes one');
+    const sections = (result.report.render?.findings ?? []).filter((one) => one.code === 'data-check-partial' && one.params?.field === 'sections' && one.viewport === 'full');
+    assert.deepEqual(sections, [], 'nothing of the page scheme was left out, and the other scheme says nothing');
   });
 
   test('50,000 rows, 40 parts and 14 steps: within the budget, at most 24 pictures, and says what was left out', async (t) => {

@@ -959,7 +959,8 @@ export type DataTextInput = {
 };
 
 /** Agent text in a data line: one line, no format controls, `<` and `>` as ‹ ›, double quotes as single. */
-const dataQuote = (text: string, max: number): string => `"${dataDetail(text).slice(0, max).replace(/"/g, "'")}"`;
+/** Page text in quotes, cut by code point so a pair of surrogates is never split. */
+export const dataQuote = (text: string, max: number): string => `"${Array.from(dataDetail(text)).slice(0, max).join('').replace(/"/g, "'")}"`;
 
 const DATA_VIEWPORT_WORDS: Readonly<Record<string, string>> = { full: 'full width (1,400 px)', 'beside-chat': 'beside the chat (400 px)', phone: 'phone (390 px)' };
 

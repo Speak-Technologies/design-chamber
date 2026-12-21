@@ -233,21 +233,65 @@ const TAG = /<\s*\/?\s*([!A-Za-z][A-Za-z0-9:-]*)([^>]*)>?/g;
 const HANDLER_ATTRIBUTE = /(?:^|[\s"'/])on[a-z]+\s*=/i;
 const URL_ATTRIBUTE = /(?:^|[\s"'/])(?:xlink:href|href|src|action|formaction|data|poster|srcset|background)\s*=/i;
 const CSP_META = /<meta http-equiv="Content-Security-Policy" content="default-src &(?:#39|apos);none&(?:#39|apos);; script-src &(?:#39|apos);none&(?:#39|apos);/;
+/** CSS that could reach out: a `url(`, an `@import`, or an old `expression(` (escaped forms included). */
+const CSS_REACH = /url\s*\(|@import|expression\s*\(|\\/i;
+const QUOTED = /"[^"]*"/g;
+const NAMED_VALUE = /([^\s="]+)\s*=\s*"([^"]*)"/g;
+/** The `<meta name>` values the writer uses; with the charset and the one CSP meta, nothing else is a meta. */
+const META_NAMES: ReadonlySet<string> = new Set(['color-scheme', 'dc-plan']);
+
+/** The attribute names and values of one tag (values still escaped as written); null when a name comes twice. */
+const namedValues = (attributes: string): Map<string, string> | null => {
+  const out = new Map<string, string>();
+  for (const pair of attributes.matchAll(NAMED_VALUE)) {
+    const name = (pair[1] ?? '').toLowerCase();
+    if (out.has(name)) return null;
+    out.set(name, pair[2] ?? '');
+  }
+  return out;
+};
 
 /**
  * Refuses a data document that is not what our writers make: a tag outside the fixed set, an `on...` handler, any link
- * or source attribute, a `url(` or `@import` anywhere, or a document without the blocking CSP meta first in its head.
- * Agent text can't trip it (every `<` and quote in text is escaped), so a refusal is a writer bug, never a picture.
+ * or source attribute, a meta that is not the charset, the CSP or one of ours, a `url(` or `@import` in the CSS (the
+ * `<style>` element or a `style` attribute), or a document without the blocking CSP meta first in its head. Text and
+ * quoted attribute values are page text and are never judged as markup (QA WP-D1g round 1: a title such as
+ * "JavaScript: The Good Parts" or "a href= b" is drawn), so only the document's own structure can be refused.
  */
 export const assertTrustedDataDocument = (html: string): void => {
   if (!html.startsWith('<!doctype html><html') || !CSP_META.test(html.slice(0, 1_000))) throw new Error(UNTRUSTED_DATA_DOCUMENT);
-  if (/url\s*\(|@import|javascript:/i.test(html)) throw new Error(UNTRUSTED_DATA_DOCUMENT);
+  let csp = 0;
+  let style = false;
+  let at = 0;
   for (const match of html.matchAll(TAG)) {
-    if (!DOCUMENT_TAGS.has((match[1] ?? '').toLowerCase())) throw new Error(UNTRUSTED_DATA_DOCUMENT);
+    const name = (match[1] ?? '').toLowerCase();
+    const closing = /^<\s*\//.test(match[0]);
+    // The text between two tags is the style element's CSS when inside one; any other text is page text.
+    if (style && CSS_REACH.test(html.slice(at, match.index))) throw new Error(UNTRUSTED_DATA_DOCUMENT);
+    at = match.index + match[0].length;
+    if (name === 'style') style = !closing;
+    if (!DOCUMENT_TAGS.has(name)) throw new Error(UNTRUSTED_DATA_DOCUMENT);
     const attributes = match[2] ?? '';
-    if ((attributes.match(/"/g)?.length ?? 0) % 2 !== 0 || /'/.test(attributes.replace(/"[^"]*"/g, ''))) throw new Error(UNTRUSTED_DATA_DOCUMENT);
-    if (HANDLER_ATTRIBUTE.test(attributes) || URL_ATTRIBUTE.test(attributes)) throw new Error(UNTRUSTED_DATA_DOCUMENT);
+    if ((attributes.match(/"/g)?.length ?? 0) % 2 !== 0 || /'/.test(attributes.replace(QUOTED, ''))) throw new Error(UNTRUSTED_DATA_DOCUMENT);
+    // Quoted values are judged by their name below, never as attributes of their own.
+    const bare = attributes.replace(QUOTED, '""');
+    if (HANDLER_ATTRIBUTE.test(bare) || URL_ATTRIBUTE.test(bare)) throw new Error(UNTRUSTED_DATA_DOCUMENT);
+    const values = namedValues(attributes);
+    // The writer never repeats a name; a browser keeps the first, so a repeat could hide a value from the rules.
+    if (values === null) throw new Error(UNTRUSTED_DATA_DOCUMENT);
+    const inline = values.get('style');
+    if (inline !== undefined && CSS_REACH.test(inline)) throw new Error(UNTRUSTED_DATA_DOCUMENT);
+    if (name === 'meta') {
+      const equiv = values.get('http-equiv');
+      const metaName = values.get('name');
+      const fine =
+        (equiv === 'Content-Security-Policy' && metaName === undefined && (csp += 1) === 1) ||
+        (equiv === undefined && metaName !== undefined && META_NAMES.has(metaName)) ||
+        (equiv === undefined && metaName === undefined && values.get('charset') === 'utf-8' && values.size === 1);
+      if (!fine) throw new Error(UNTRUSTED_DATA_DOCUMENT);
+    }
   }
+  if (style) throw new Error(UNTRUSTED_DATA_DOCUMENT);
 };
 
 // ---- sections ----
@@ -739,7 +783,8 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
         findings.push({ code: 'data-part-tall', ...where, params: { part: one.id, px: tall.height }, ...(detail !== undefined ? { detail } : {}) });
       }
     }
-    if (cut.left > 0) findings.push({ code: 'data-check-partial', ...where, params: { field: 'sections', count: cut.left, max: checked.sections } });
+    // The other scheme's one-section picture is a colour proof: what it leaves out is the page scheme's own note.
+    if (cut.left > 0 && checked.measure) findings.push({ code: 'data-check-partial', ...where, params: { field: 'sections', count: cut.left, max: checked.sections } });
     if (checked.measure) {
       const estimates = new Map(stashed.estimates.parts.map((one) => [one.id, one]));
       for (const one of measure.parts) {

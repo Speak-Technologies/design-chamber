@@ -12,7 +12,7 @@ import { describe, test } from 'node:test';
 
 import { CHECK_CODES, parseCheckReport, parseFindingData, severityOf, withMessage } from '../../../src/shared/checks.ts';
 import type { CheckCode, CheckFindingData, CheckParams, CheckReport } from '../../../src/shared/types.ts';
-import { dataJsonOutput, formatDataCheckText } from '../../../src/service/check/report-text.ts';
+import { dataJsonOutput, dataQuote, formatDataCheckText } from '../../../src/service/check/report-text.ts';
 import { formatDataSection, readDataSection } from '../../../src/service/data/data-read.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 import { definitionWith, SALES_CSV } from './data-fixtures.ts';
@@ -123,6 +123,13 @@ describe('dc check text', () => {
     const json = JSON.parse(dataJsonOutput(input([finding('data-label-cut', { screen: 'dashboard', viewport: 'full', params: { part: 'revenue' } })]))) as { counts: { notes: number }; findings: { message: string }[] };
     assert.equal(json.counts.notes, 1);
     assert.match(json.findings[0]?.message ?? '', /^At 1,400 px, a part's title is cut short\./);
+  });
+
+  test('a quote is cut by code point, never through a surrogate pair', () => {
+    const quoted = dataQuote(`${'a'.repeat(79)}😀😀`, 80);
+    assert.equal(quoted, `"${'a'.repeat(79)}😀"`);
+    assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(dataQuote(`${'a'.repeat(80)}😀`, 81)));
+    assert.ok(formatDataCheckText({ ...input([]), title: `${'b'.repeat(79)}😀tail` }).includes(`"${'b'.repeat(79)}😀"`));
   });
 
   test('without a browser and with --static it says so', () => {
