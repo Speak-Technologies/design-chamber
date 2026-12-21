@@ -42,7 +42,7 @@ rounded and clamped to 0 to 400 px before it reaches a style. A tablet keeps the
   **Reveal living page** on a phone.
 - **Settings** stays, with one line under the folder field: "This folder is on the computer that runs
   OpenChamber." ([Settings](../pages/img/phone-390-dark-page-8-settings.png))
-- **Two live frames.** A canvas keeps at most two artboards loaded (the rail keeps 4, the desktop page 12);
+- **Four live frames.** A canvas keeps at most four artboards loaded, as the rail does (the desktop page keeps 12; a phone kept two until 2026-12-21);
   the rest say "Paused" until you pan to them.
 - **Touch-sized controls.** With a coarse pointer, buttons, menu rows, list rows and the ask bar's Send are
   at least 44 px tall, and icon buttons 44 px square. The Checks badge and the design system button keep their
@@ -87,4 +87,4 @@ Present is in the viewer's **More actions**, after Continue in chat. It uses the
 stage, never hiding, every control 44 px, swipe in the margin to move. See [Present](present-and-slides.md).
 
 ---
-*Last updated: 2026-12-19: Present. Before that, 2026-11-27: the phone shell (page and drawer tab, hidden computer actions, keyboard, two live frames).*
+*Last updated: 2026-12-21: four live frames (was two). Before that, 2026-12-19: Present. Before that, 2026-11-27: the phone shell (page and drawer tab, hidden computer actions, keyboard, two live frames).*
