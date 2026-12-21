@@ -22,6 +22,7 @@ import { strokeRenderPlan } from '../ink/stroke.ts';
 import { defaultSize } from '../placement.ts';
 import { stickerLayers } from '../stickers.ts';
 import { tablePrims } from './table.ts';
+import { illustrationPrims } from './illustration.ts';
 import { fitText, layoutText, LINE_HEIGHT, type LaidSpan, type LayoutStyle, type TextAlign, type TextLayout } from '../fonts/layout.ts';
 import {
   BOARD_FONTS,
@@ -161,7 +162,6 @@ const LATER_LABELS: Readonly<Record<string, string>> = Object.freeze({
   mindmap: 'Mind map',
   sticker: 'Sticker',
   linkcard: 'Link',
-  illustration: 'Illustration',
   widget: 'Widget',
   embed: 'Embed',
 });
@@ -694,6 +694,8 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
   let box = frame;
   let textOverflow = false;
   let textSize: number | null = null;
+  /** How far past its box the item may draw. */
+  let overhang = 0;
   const faces = new Set<FaceId>();
   const addText = (text: ItemTextBox | null, paint: Paint, title = false): void => {
     if (text === null) return;
@@ -786,6 +788,15 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
         }
       break;
     }
+    case 'illustration': {
+      const drawn = illustrationPrims(item, frame, look);
+      if ('message' in drawn) prims.push(placeholder(look, frame, drawn.message, ctx));
+      else {
+        prims.push(...drawn.prims);
+        overhang = drawn.overhang;
+      }
+      break;
+    }
     case 'emoji': {
       const char = (str(item.char) ?? '').slice(0, 16);
       const layout = cachedLayout(ctx, char, { font: 'sans', size: Math.max(1, Math.min(frame.w, frame.h) * 0.8), align: 'center' }, null);
@@ -825,7 +836,7 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
   }
   for (const prim of prims) if (prim.kind === 'placeholder') for (const face of prim.text.layout.faces) faces.add(face);
   const drawn = box;
-  const bounds = grow(rotatedBounds(drawn, rotation), 2);
+  const bounds = grow(rotatedBounds(drawn, rotation), 2 + overhang);
   return { ...base, box: drawn, rotation, bounds, prims, textOverflow, textSize, faces: [...faces].sort(), ends: [] };
 }
 

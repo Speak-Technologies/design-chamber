@@ -109,6 +109,12 @@ export const itemLabel = (item: BoardItem, ctx: LabelContext): string => {
       return `${mediaLabel(item.type, item.src, item.alt)}${locked}`;
     case 'table':
       return `${tableLabel(item)}${locked}`;
+    case 'illustration': {
+      // The layers are the only words a drawing has.
+      const layers = Array.isArray(item.layers) ? (item.layers as unknown[]) : [];
+      const names = layers.map((layer) => (typeof layer === 'object' && layer !== null && typeof (layer as { name?: unknown }).name === 'string' ? (layer as { name: string }).name : '')).filter((name) => name !== '');
+      return `Illustration${names.length > 0 ? `: ${clean(names.slice(0, 6).join(', '), 80)}` : ''}${locked}`;
+    }
     case 'group':
       return `Group${locked}`;
     case 'stroke': {

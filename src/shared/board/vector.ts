@@ -369,3 +369,51 @@ export const drawIllustration = (item: IllustrationItem): IllustrationDrawing =>
   }
   return { shapes, bounds: shapes.length === 0 ? null : { x: left, y: top, w: right - left, h: bottom - top }, problems };
 };
+
+// ---- an illustration laid in its own coordinates ----
+
+export type IllustrationArt = {
+  /** Relative to the item's x, y. */
+  shapes: VectorShape[];
+  /**
+   * The drawing's natural box, relative to the item's x, y: what `w` and `h` stretch. Points only, so 0, 0 in a path is
+   * the item's x, y; it starts further left or higher only when a path does. Null when nothing is drawn.
+   */
+  box: Box | null;
+  /** The furthest a line reaches past the box: half the widest one. */
+  overhang: number;
+  problems: string[];
+};
+
+/** Reading path data is the slow part and an item is rebuilt on every move, so one drawing per `layers` list is kept. */
+const artByLayers = new WeakMap<object, IllustrationArt>();
+
+export const illustrationArt = (item: object): IllustrationArt => {
+  const layers = own(item as Record<string, unknown>, 'layers');
+  const known = Array.isArray(layers) ? artByLayers.get(layers) : undefined;
+  if (known !== undefined) return known;
+  // Safe: `drawIllustration` checks every value it reads; at 0, 0 the shapes come out relative.
+  const { shapes, problems } = drawIllustration({ id: '', type: 'illustration', layers } as unknown as IllustrationItem);
+  let left = 0;
+  let top = 0;
+  let right = 0;
+  let bottom = 0;
+  let overhang = 0;
+  for (const shape of shapes) {
+    if (shape.stroke !== undefined) overhang = Math.max(overhang, shape.width / 2);
+    for (const command of shape.commands) {
+      for (let n = 1; n < command.length; n += 2) {
+        left = Math.min(left, command[n] as number);
+        top = Math.min(top, command[n + 1] as number);
+        right = Math.max(right, command[n] as number);
+        bottom = Math.max(bottom, command[n + 1] as number);
+      }
+    }
+  }
+  const x = Math.floor(left);
+  const y = Math.floor(top);
+  const box = shapes.length === 0 ? null : { x, y, w: Math.max(1, Math.ceil(right) - x), h: Math.max(1, Math.ceil(bottom) - y) };
+  const art: IllustrationArt = { shapes, box, overhang, problems };
+  if (Array.isArray(layers)) artByLayers.set(layers, art);
+  return art;
+};
