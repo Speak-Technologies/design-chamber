@@ -595,7 +595,7 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
       press = null;
       if (offNow() !== null || deps.reorder.active() || !event.isPrimary) return;
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('.dc-pop, .dc-label, .dc-pin, .dc-seltoolbar, .dc-editor, .dc-ghost-add, .dc-arrange-bar, .dc-arrange-hint, .dc-minimap, .dc-note, .dc-arrow, .dc-arrow-pick, .dc-notes-hint')) return;
+      if (target?.closest('.dc-pop, .dc-label, .dc-pin, .dc-seltoolbar, .dc-editor, .dc-ghost-add, .dc-arrange-bar, .dc-arrange-hint, .dc-minimap, .dc-note, .dc-arrow, .dc-arrow-pick, .dc-notes-hint, .dc-resize')) return;
       const at = local(event);
       const board = boards.at(at);
       const key = board === null ? null : keyOfBoard(board);

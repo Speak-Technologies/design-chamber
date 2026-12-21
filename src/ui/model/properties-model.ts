@@ -282,7 +282,7 @@ const labelOf = (target: ElementTarget, words: number): string => {
 export const titleOf = (target: ElementTarget): string => clip(labelOf(target, 56), 60);
 
 /** The first computed value the frame gave for each property the panel knows, control characters stripped. */
-const computedOf = (report: InspectReport): Map<string, string> => {
+export const computedOf = (report: InspectReport): Map<string, string> => {
   const out = new Map<string, string>();
   for (const [prop, value] of report.computed) if (INSPECT_PROPS.includes(prop) && !out.has(prop)) out.set(prop, stripDisplayControls(value));
   return out;

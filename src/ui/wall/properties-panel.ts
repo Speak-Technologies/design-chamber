@@ -13,7 +13,8 @@ import { mountSelect, type SelectHandle } from '@openchamber/sdk/ui';
 
 import { createScope, h, nextId, replace } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
-import { banner, bannerWithActions, btn, loadingRow, type BtnHandle, type SheetHandle } from '../components/kit.ts';
+import { banner, bannerWithActions, btn, iconBtn, loadingRow, type BtnHandle, type SheetHandle } from '../components/kit.ts';
+import { sameTokenText, type ContrastLine, type PanelToken } from '../model/properties-look-model.ts';
 import {
   fieldKeyAction,
   hexOfColour,
@@ -30,6 +31,9 @@ import {
 
 export type PanelBlock = { text: string; ask: boolean };
 
+/** A field as the panel draws it: the model's view, the tokens it lists, a token its raw value equals, and (the text colour) its contrast. */
+export type PanelField = FieldView & { tokens: PanelToken[]; same: PanelToken | null; contrast: ContrastLine | null };
+
 export type PanelView =
   | { kind: 'empty' }
   | { kind: 'loading'; title: string | null }
@@ -42,7 +46,7 @@ export type PanelView =
       where: string;
       /** The part can't be styled (or changed at all) here, and why. */
       block: PanelBlock | null;
-      fields: FieldView[];
+      fields: PanelField[];
       fieldsDisabled: boolean;
       actions: ElementActionView[] | null;
       actionsBusy: ElementActionId | null;
@@ -70,6 +74,10 @@ export type PropertiesPanelOptions = {
   onAsk: () => void;
   onRetry: () => void;
   onAction: (id: ElementActionId) => void;
+  /** A token chosen for a field: the feature writes `var(--name)`. */
+  onToken: (write: string, name: string) => void;
+  onCopyLook: () => void;
+  onPasteLook: () => void;
 };
 
 export type PropertiesPanelHandle = {
@@ -91,7 +99,7 @@ const canvas2d = ((): CanvasRenderingContext2D | null => {
     return null;
   }
 })();
-const normalisedColour = (value: string): string | null => {
+export const normalisedColour = (value: string): string | null => {
   const text = value.trim();
   if (text === '' || canvas2d === null) return null;
   // Two different starting colours: a value the canvas refuses leaves each as it was, so it is caught either way.
@@ -104,7 +112,7 @@ const normalisedColour = (value: string): string | null => {
 };
 
 type Row = {
-  view: FieldView;
+  view: PanelField;
   el: HTMLElement;
   input: HTMLInputElement | null;
   swatch: HTMLInputElement | null;
@@ -113,6 +121,11 @@ type Row = {
   selectHost: HTMLElement | null;
   error: HTMLElement;
   note: HTMLElement;
+  /** The token list (a disclosure under the field) and its button; "Same as --x. Use the token?"; the contrast line. */
+  tokensButton: HTMLButtonElement | null;
+  tokensList: HTMLElement | null;
+  same: HTMLElement;
+  contrast: HTMLElement | null;
   key: string;
 };
 
@@ -147,13 +160,66 @@ export const mountPropertiesPanel = (options: PropertiesPanelOptions): Propertie
   let actionReason: HTMLElement | null = null;
   let actionError: HTMLElement | null = null;
   let flipButtons: BtnHandle[] = [];
+  let lookButtons: BtnHandle[] = [];
   let rulesEl: HTMLElement | null = null;
   let headKey = '';
   let stateKey = '';
 
   // ---------------------------------------------------------------- one field
 
-  const buildRow = (view: FieldView): Row => {
+  /** A swatch drawn from numbers the panel parsed (a colour token), never from the text itself. */
+  const swatchOf = (value: string): HTMLElement => {
+    const normal = normalisedColour(value);
+    const rgba = normal === null ? null : rgbaOf(normal);
+    const fill = h('span', { class: 'dc-prop-swatch-fill', 'aria-hidden': 'true', 'data-unknown': String(rgba === null) });
+    if (rgba !== null) fill.style.backgroundColor = `rgba(${rgba.r}, ${rgba.g}, ${rgba.b}, ${rgba.a})`;
+    return h('span', { class: 'dc-prop-swatch', 'data-size': 'small', 'aria-hidden': 'true' }, fill);
+  };
+
+  /** The tokens a field lists, as buttons (the system's names first, with swatches for colours); choosing one closes the list. */
+  const buildTokens = (view: PanelField, field: HTMLInputElement, id: string): { button: HTMLButtonElement; list: HTMLElement } => {
+    const listId = `${id}-tokens`;
+    const list = h('div', { class: 'dc-prop-tokens', id: listId, role: 'group', 'aria-label': `${view.spec.label} tokens`, hidden: true });
+    const button = iconBtn({
+      icon: 'tune',
+      size: 'sm',
+      label: `${view.spec.label} tokens`,
+      onClick: () => {
+        list.hidden = !list.hidden;
+        button.setAttribute('aria-expanded', String(!list.hidden));
+        if (!list.hidden) list.querySelector<HTMLElement>('button')?.focus();
+      },
+    });
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-controls', listId);
+    for (const token of view.tokens) {
+      const choose = h(
+        'button',
+        { type: 'button', class: 'dc-prop-token', 'data-token': token.name, title: `${token.name}: ${token.value}` },
+        view.spec.kind === 'colour' ? swatchOf(token.value) : null,
+        h('span', { class: 'dc-prop-token-name' }, token.name),
+        h('span', { class: 'dc-prop-token-value' }, token.value),
+      );
+      choose.addEventListener('click', () => {
+        list.hidden = true;
+        button.setAttribute('aria-expanded', 'false');
+        options.onToken(view.spec.write, token.name);
+        field.focus();
+      });
+      list.append(choose);
+    }
+    list.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      list.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+      button.focus();
+    });
+    return { button, list };
+  };
+
+  const buildRow = (view: PanelField): Row => {
     const { spec } = view;
     const id = `${prefix}-${spec.write}`;
     const errorId = `${id}-error`;
@@ -166,6 +232,10 @@ export const mountPropertiesPanel = (options: PropertiesPanelOptions): Propertie
     let swatchFill: HTMLElement | null = null;
     let select: SelectHandle | null = null;
     let selectHost: HTMLElement | null = null;
+    let tokensButton: HTMLButtonElement | null = null;
+    let tokensList: HTMLElement | null = null;
+    const same = h('p', { class: 'dc-prop-note dc-prop-same', hidden: true });
+    const contrast = spec.write === 'color' ? h('p', { class: 'dc-prop-contrast', id: `${id}-contrast`, hidden: true }) : null;
     let control: HTMLElement;
     let label: HTMLElement;
     if (spec.kind === 'choice') {
@@ -189,6 +259,7 @@ export const mountPropertiesPanel = (options: PropertiesPanelOptions): Propertie
       });
       input = field;
       field.value = view.value;
+      if (contrast) field.setAttribute('aria-describedby', `${errorId} ${noteId} ${contrast.id}`);
       field.addEventListener('input', () => options.onField(spec.write, field.value));
       field.addEventListener('keydown', (event) => {
         if (event.isComposing) return;
@@ -213,18 +284,24 @@ export const mountPropertiesPanel = (options: PropertiesPanelOptions): Propertie
         });
         control = h('div', { class: 'dc-prop-colour' }, h('span', { class: 'dc-prop-swatch' }, fill, picker), field);
       } else control = field;
+      if (view.tokens.length > 0) {
+        const tokens = buildTokens(view, field, id);
+        tokensButton = tokens.button;
+        tokensList = tokens.list;
+        control = h('div', { class: 'dc-prop-with-tokens' }, control, tokens.button);
+      }
     }
-    const el = h('div', { class: 'dc-prop', 'data-prop': spec.write, 'data-kind': spec.kind, 'data-wide': String(spec.wide === true || spec.kind === 'text' || spec.kind === 'colour') }, label, control, error, note);
-    return { view, el, input, swatch, swatchFill, select, selectHost, error, note, key: '' };
+    const el = h('div', { class: 'dc-prop', 'data-prop': spec.write, 'data-kind': spec.kind, 'data-wide': String(spec.wide === true || spec.kind === 'text' || spec.kind === 'colour' || view.tokens.length > 0) }, label, control, tokensList, error, note, same, contrast);
+    return { view, el, input, swatch, swatchFill, select, selectHost, error, note, tokensButton, tokensList, same, contrast, key: '' };
   };
 
-  const paintRow = (row: Row, view: FieldView, disabled: boolean): void => {
+  const paintRow = (row: Row, view: PanelField, disabled: boolean): void => {
     row.view = view;
     row.el.hidden = !view.shown;
     row.el.dataset.changed = String(view.changed);
     row.el.dataset.origin = view.origin;
     row.el.dataset.invalid = String(view.error !== null);
-    const key = JSON.stringify([view.value, view.error, view.removing, view.options, disabled]);
+    const key = JSON.stringify([view.value, view.error, view.removing, view.options, disabled, view.same?.name ?? null, view.contrast]);
     if (key === row.key) return;
     row.key = key;
     if (row.input) {
@@ -256,6 +333,25 @@ export const mountPropertiesPanel = (options: PropertiesPanelOptions): Propertie
     const noteText = view.removing ? PROPERTIES_COPY.removeNote : view.error === null ? view.hint : null;
     row.note.textContent = noteText ?? '';
     row.note.hidden = noteText === null;
+    if (row.tokensButton) {
+      row.tokensButton.disabled = disabled;
+      if (disabled && row.tokensList) row.tokensList.hidden = true;
+    }
+    // "Same as --brand. Use the token?" with the button that writes var(--brand).
+    const token = disabled ? null : view.same;
+    if (token === null) {
+      row.same.hidden = true;
+      row.same.replaceChildren();
+    } else {
+      const use = btn({ label: 'Use the token', variant: 'ghost', size: 'xs', onClick: () => options.onToken(view.spec.write, token.name) });
+      row.same.replaceChildren(h('span', null, sameTokenText(token.name)), use.el);
+      row.same.hidden = false;
+    }
+    if (row.contrast) {
+      row.contrast.textContent = view.contrast?.text ?? '';
+      row.contrast.dataset.tone = view.contrast?.tone ?? 'unknown';
+      row.contrast.hidden = view.contrast === null;
+    }
   };
 
   // ---------------------------------------------------------------- groups
@@ -273,6 +369,13 @@ export const mountPropertiesPanel = (options: PropertiesPanelOptions): Propertie
     rows = view.fields.map(buildRow);
     flipButtons = [];
     const sections: HTMLElement[] = [];
+    // Copy and paste the look: the visual properties only, one edit on paste.
+    const copy = btn({ label: 'Copy look', variant: 'outline', size: 'xs', icon: 'copy', onClick: () => options.onCopyLook() });
+    const paste = btn({ label: 'Paste look', variant: 'outline', size: 'xs', icon: 'brush', onClick: () => options.onPasteLook() });
+    copy.el.setAttribute('aria-keyshortcuts', 'Control+Alt+C Meta+Alt+C');
+    paste.el.setAttribute('aria-keyshortcuts', 'Control+Alt+V Meta+Alt+V');
+    lookButtons = [copy, paste];
+    sections.push(h('div', { class: 'dc-prop-buttons dc-prop-look' }, copy.el, paste.el));
     for (const group of PROPERTY_GROUPS) {
       const own = rows.filter((row) => row.view.spec.group === group.id);
       if (own.length === 0) continue;
@@ -464,6 +567,8 @@ export const mountPropertiesPanel = (options: PropertiesPanelOptions): Propertie
         group.hidden = rows.every((row) => row.view.spec.group !== id || !row.view.shown);
       }
       for (const button of flipButtons) button.set({ disabled: view.fieldsDisabled });
+      // Copy reads only, so it works on a part that can't be styled; paste writes.
+      lookButtons[1]?.set({ disabled: view.fieldsDisabled });
       paintActions(view);
       paintRules(view.rules);
     }

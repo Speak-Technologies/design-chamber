@@ -234,8 +234,8 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
         pinching = false;
         scrolling = null;
       }
-      // Cards, the toolbar and the text editor float over the wall and keep their own touches.
-      if (ctx.editing || (event.target instanceof Element && event.target.closest('.dc-pop, .dc-seltoolbar, .dc-editor'))) return;
+      // Cards, the toolbar, the text editor and the resize handles float over the wall and keep their own touches.
+      if (ctx.editing || (event.target instanceof Element && event.target.closest('.dc-pop, .dc-seltoolbar, .dc-editor, .dc-resize'))) return;
       // A screen is being dragged by its label: another finger changes nothing.
       if (deps.reorder.active()) return;
       const at = local(event);

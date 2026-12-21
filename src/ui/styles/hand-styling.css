@@ -330,6 +330,144 @@
   color: var(--dc-error-text);
 }
 
+/* A field with its token list: the field, then the token button. */
+.dc-prop-with-tokens {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  min-width: 0;
+}
+.dc-prop-with-tokens > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.dc-prop-tokens {
+  display: flex;
+  flex-direction: column;
+  max-height: 200px;
+  overflow-y: auto;
+  padding: var(--dc-s1);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  background: var(--oc-surface);
+}
+.dc-prop-tokens[hidden] {
+  display: none;
+}
+.dc-prop-token {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-width: 0;
+  padding: var(--dc-s1) var(--dc-s2);
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-fg);
+  font: inherit;
+  font-size: 0.75rem;
+  text-align: start;
+  cursor: pointer;
+}
+.dc-prop-token:hover {
+  background: var(--oc-hover);
+}
+.dc-prop-token:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-prop-swatch[data-size='small'] {
+  width: 16px;
+  height: 16px;
+}
+.dc-prop-token-name {
+  font-family: var(--oc-mono);
+}
+.dc-prop-token-value {
+  overflow: hidden;
+  margin-inline-start: auto;
+  color: var(--oc-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-prop-same {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1);
+}
+.dc-prop-same[hidden] {
+  display: none;
+}
+/* Contrast in words; the tone only repeats what the words say. */
+.dc-prop-contrast {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+.dc-prop-contrast[hidden] {
+  display: none;
+}
+.dc-prop-contrast[data-tone='good'] {
+  color: var(--dc-success-text);
+}
+.dc-prop-contrast[data-tone='poor'] {
+  color: var(--dc-warning-text);
+}
+.dc-prop-look {
+  padding: var(--dc-s2) 0 0;
+}
+
+/* The resize handles around the part (host DOM, frame px like the selection ring; sized against the camera's zoom). */
+.dc-resize {
+  position: absolute;
+  pointer-events: none;
+  outline: calc(1px * var(--dc-inv, 1)) solid var(--oc-primary);
+}
+.dc-resize[hidden] {
+  display: none;
+}
+.dc-resize-handle {
+  position: absolute;
+  width: calc(9px * var(--dc-inv, 1));
+  height: calc(9px * var(--dc-inv, 1));
+  margin: calc(-4.5px * var(--dc-inv, 1)) 0 0 calc(-4.5px * var(--dc-inv, 1));
+  border: calc(1.5px * var(--dc-inv, 1)) solid var(--oc-primary);
+  border-radius: calc(2px * var(--dc-inv, 1));
+  background: var(--oc-bg);
+  pointer-events: auto;
+  touch-action: none;
+}
+.dc-resize-handle[hidden] {
+  display: none;
+}
+.dc-resize-handle[data-handle='nw'] { left: 0; top: 0; cursor: nwse-resize; }
+.dc-resize-handle[data-handle='n'] { left: 50%; top: 0; cursor: ns-resize; }
+.dc-resize-handle[data-handle='ne'] { left: 100%; top: 0; cursor: nesw-resize; }
+.dc-resize-handle[data-handle='e'] { left: 100%; top: 50%; cursor: ew-resize; }
+.dc-resize-handle[data-handle='se'] { left: 100%; top: 100%; cursor: nwse-resize; }
+.dc-resize-handle[data-handle='s'] { left: 50%; top: 100%; cursor: ns-resize; }
+.dc-resize-handle[data-handle='sw'] { left: 0; top: 100%; cursor: nesw-resize; }
+.dc-resize-handle[data-handle='w'] { left: 0; top: 50%; cursor: ew-resize; }
+.dc-resize-handle:hover,
+.dc-resize[data-dragging] .dc-resize-handle {
+  background: var(--oc-primary);
+}
+/* A finger needs a bigger target: the drawn square stays small, the area it answers in grows. */
+[data-dc-pointer='coarse'] .dc-resize-handle {
+  width: calc(var(--dc-touch) * var(--dc-inv, 1));
+  height: calc(var(--dc-touch) * var(--dc-inv, 1));
+  margin: calc(var(--dc-touch) * -0.5 * var(--dc-inv, 1)) 0 0 calc(var(--dc-touch) * -0.5 * var(--dc-inv, 1));
+  border-color: transparent;
+  background: radial-gradient(circle, var(--oc-primary) 0 calc(5px * var(--dc-inv, 1)), transparent calc(5.5px * var(--dc-inv, 1)));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dc-resize-handle {
+    transition: background-color 120ms ease;
+  }
+}
+
 /* Touch: every control 44 px high. */
 [data-dc-pointer='coarse'] .dc-prop-input.oc-sdk-input,
 [data-dc-pointer='coarse'] .dc-prop-select button,

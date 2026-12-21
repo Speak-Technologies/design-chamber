@@ -15,7 +15,7 @@ import type { InspectReport } from '../../shared/bridge-protocol.ts';
 import type { ElementTarget } from '../../shared/types.ts';
 import { createEditNotice } from '../components/edit-notice.ts';
 import { currentDevice } from '../components/device.ts';
-import { store } from '../guest.ts';
+import { client, store } from '../guest.ts';
 import { agentIsWorking } from '../model/edit-text-model.ts';
 import { curlyApostrophes } from '../model/format.ts';
 import {
@@ -23,7 +23,9 @@ import {
   askPromptOf,
   changeOf,
   checkSource,
+  computedOf,
   elementActionsOf,
+  rgbaOf,
   elementRequestOf,
   FIELDS,
   fieldViews,
@@ -43,10 +45,35 @@ import {
   type SourceCheck,
   type StyleRefusal,
 } from '../model/properties-model.ts';
+import {
+  contrastLineOf,
+  copyLook,
+  LOOK_COPIED_TEXT,
+  moveModeOf,
+  NOT_PX_MOVE_TEXT,
+  NOT_PX_RESIZE_TEXT,
+  pasteLook,
+  partKeyAction,
+  pxOf,
+  RESIZE_INLINE_TEXT,
+  RESIZE_MAX,
+  RESIZE_MIN,
+  resizeBy,
+  sameTokenOf,
+  STATIC_MOVE_TEXT,
+  tokenRef,
+  tokensFor,
+  tokensFromSystem,
+  type BoxPx,
+  type Look,
+  type PanelToken,
+  type PartKeyAction,
+} from '../model/properties-look-model.ts';
+import { createResizeHandles, type ResizeHandles } from './resize-handles.ts';
 import { askBarFor } from './feature-ask-bar.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
 import { undoSlotFor } from './feature-undo.ts';
-import { mountPropertiesPanel, type PanelView, type PropertiesPanelHandle } from './properties-panel.ts';
+import { mountPropertiesPanel, normalisedColour, type PanelField, type PanelView, type PropertiesPanelHandle } from './properties-panel.ts';
 import type { FeatureMount } from './view-context.ts';
 import type { WallHandle, WallPick } from './wall.ts';
 
@@ -57,6 +84,17 @@ const seams = new WeakMap<WallHandle, PropertiesSeam>();
 export const propertiesFor = (wall: WallHandle): PropertiesSeam | undefined => seams.get(wall);
 
 type Phase = 'loading' | 'ready' | 'no-answer' | 'nothing' | 'read-failed' | 'changed';
+
+type Note = { text: string; tone: 'muted' | 'warning' | 'error' };
+
+/** The part's box as the frame computed it when it was read (px, null when not px): moves and resizes count from it. */
+type Box0 = { left: number | null; top: number | null; width: number | null; height: number | null };
+
+/** The look the user copied, kept while this page is open (session memory, never the system clipboard). */
+let copiedLook: Look | null = null;
+
+/** Keyboard moves and resizes are written once the keys rest this long (or Alt is let go). */
+const MOVE_PAUSE_MS = 400;
 
 type Session = {
   pick: WallPick;
@@ -73,6 +111,14 @@ type Session = {
   readFailed: string | null;
   /** The frame loaded again while a write was on its way: read it again once the write settles. */
   reloadAfter: boolean;
+  /** A sentence from a key or a look button (copied, nothing to paste, can't move this part). */
+  note: Note | null;
+  box0: Box0;
+  /**
+   * The clicked box still says where the part is. A write of anything but its place and size (a font, a paste, a flip) may
+   * have changed it, and the frame's report carries no box, so the handles wait for the next click on the part.
+   */
+  boxKnown: boolean;
 };
 
 /** The browser's own word on a declaration: a value it would drop is refused by its field (a value the service allows can still mean nothing). */
@@ -93,6 +139,16 @@ export const mount: FeatureMount = (ctx) => {
   /** A pick that arrived while a write was on its way: the panel moves to it once the write settles. */
   let queued: WallPick | null = null;
   let lastPick: WallPick | null = null;
+  /** The part selected on the wall (the toolbar's part) until the selection is cleared: the keys act on it. */
+  let selected: WallPick | null = null;
+  /** A key that waits for the panel to read its part, then runs once. */
+  let afterReady: { key: string; run: (current: Session) => void } | null = null;
+  let tokens: PanelToken[] = [];
+  let tokensAsked = false;
+  let flushTimer = 0;
+  let handles: ResizeHandles | null = null;
+  /** The values before a handle drag, put back when it is cancelled. */
+  let dragStart: { pending: Pending; box: BoxPx; placed: boolean } | null = null;
 
   const notice = createEditNotice({
     notices: ctx.notices,
@@ -136,7 +192,7 @@ export const mount: FeatureMount = (ctx) => {
     if (current.phase === 'no-answer' || current.phase === 'nothing') return { kind: 'failed', text: PROPERTIES_COPY.noAnswer, retry: current.phase === 'no-answer' };
     if (current.phase === 'changed') return { kind: 'failed', text: PROPERTIES_COPY.changed, retry: false };
     if (current.phase === 'read-failed') return { kind: 'failed', text: curlyApostrophes(`${PROPERTIES_COPY.readFailed} ${current.readFailed ?? ''}`.trim()), retry: true };
-    const fields = views(current);
+    const fields = panelFields(current);
     const changed = fields.filter((field) => field.changed).length;
     const errors = fields.filter((field) => field.error !== null).length;
     const block = styleBlock(current);
@@ -146,7 +202,7 @@ export const mount: FeatureMount = (ctx) => {
     // The banner above already says why nothing can be changed: the foot adds nothing to it.
     const note = look || block !== null
       ? null
-      : (refusalNote ?? (agentWorking() ? { text: PROPERTIES_COPY.agentWorking, tone: 'warning' as const } : changed > 0 && apply.reason !== null ? { text: apply.reason, tone: 'muted' as const } : { text: PROPERTIES_COPY.keyHint, tone: 'muted' as const }));
+      : (refusalNote ?? current.note ?? (agentWorking() ? { text: PROPERTIES_COPY.agentWorking, tone: 'warning' as const } : changed > 0 && apply.reason !== null ? { text: apply.reason, tone: 'muted' as const } : { text: PROPERTIES_COPY.keyHint, tone: 'muted' as const }));
     const check = current.check;
     return {
       kind: 'ready',
@@ -171,7 +227,158 @@ export const mount: FeatureMount = (ctx) => {
     };
   };
 
-  const paint = (): void => panel?.paint(viewOf(session));
+  const paint = (): void => {
+    panel?.paint(viewOf(session));
+    placeHandles();
+  };
+
+  // ---------------------------------------------------------------- tokens, contrast and the part's box
+
+  /** The linked system's tokens (its copy's overrides win), read once when the panel first opens; none when there is no system. */
+  const loadTokens = async (): Promise<void> => {
+    if (tokensAsked) return;
+    tokensAsked = true;
+    try {
+      const view = await client.call('GET /designs/:slug/system', { params: { slug } });
+      if (disposed || view.status.state !== 'linked') return;
+      const detail = await client.call('GET /systems/:id', { params: { id: view.status.id } });
+      if (disposed) return;
+      tokens = tokensFromSystem(detail.tokens, view.overrides);
+      paint();
+    } catch {
+      // No tokens: every field still takes a typed value.
+    }
+  };
+
+  const nowOf = (current: Session, write: string): string => current.pending[write] ?? current.initial[write] ?? '';
+  const rgbaNow = (current: Session, write: string) => {
+    const normal = normalisedColour(nowOf(current, write));
+    return normal === null ? null : rgbaOf(normal);
+  };
+
+  /** The fields as the panel draws them: tokens of each field's kind, a token a raw value the part sets equals, and the text colour's contrast. */
+  const panelFields = (current: Session): PanelField[] => {
+    const fields = views(current);
+    const computed = current.report === null ? new Map<string, string>() : computedOf(current.report);
+    const image = nowOf(current, 'background-image').trim();
+    const contrast = contrastLineOf({
+      colour: rgbaNow(current, 'color'),
+      fill: rgbaNow(current, 'background-color'),
+      fillImage: image !== '' && image !== 'none',
+      fontPx: pxOf(nowOf(current, 'font-size')) ?? pxOf(computed.get('font-size') ?? ''),
+      weight: Number.parseInt(nowOf(current, 'font-weight'), 10) || null,
+    });
+    return fields.map((field) => {
+      const raw = field.spec.kind === 'colour' ? (normalisedColour(field.value) ?? field.value) : field.value;
+      // Only a value the part sets itself (or the user typed) is offered the token: an inherited one may already be it.
+      const same = field.error === null && (field.origin === 'own' || field.changed) ? sameTokenOf(field.spec, raw, tokens) : null;
+      return { ...field, tokens: tokensFor(field.spec, tokens), same, contrast: field.spec.write === 'color' ? contrast : null };
+    });
+  };
+
+  const box0Of = (report: InspectReport): Box0 => {
+    const computed = computedOf(report);
+    const px = (prop: string): number | null => pxOf(computed.get(prop) ?? '');
+    return { left: px('left'), top: px('top'), width: px('width'), height: px('height') };
+  };
+
+  /** A px value now: typed, else written, else what the frame computed (a written `50%` counts from the computed px). */
+  const pxNow = (current: Session, write: 'left' | 'top' | 'width' | 'height'): number | null => {
+    const typed = current.pending[write];
+    if (typed !== undefined) return pxOf(typed);
+    return pxOf(current.initial[write] ?? '') ?? current.box0[write];
+  };
+
+  /** Where the part's box is now (frame px, document coordinates): the clicked box moved and sized by the typed px. */
+  const boxNow = (current: Session): WallPick['element']['rect'] => {
+    const { rect } = current.pick.element;
+    const delta = (write: 'left' | 'top' | 'width' | 'height'): number => {
+      const start = current.box0[write];
+      const now = pxNow(current, write);
+      return start === null || now === null ? 0 : now - start;
+    };
+    return { x: rect.x + delta('left'), y: rect.y + delta('top'), w: Math.max(1, rect.w + delta('width')), h: Math.max(1, rect.h + delta('height')) };
+  };
+
+  /** The pick moved with its part: the ring is drawn there and the next reading asks inside the new box. */
+  const movedPick = (pick: WallPick, rect: WallPick['element']['rect']): WallPick => {
+    const old = pick.element.rect;
+    if (rect.x === old.x && rect.y === old.y && rect.w === old.w && rect.h === old.h) return pick;
+    const { scroll } = pick.board;
+    const inside = (offset: number, size: number): number => Math.min(Math.max(offset, 1), Math.max(1, size - 1));
+    const framePoint = {
+      x: Math.round(rect.x - scroll.x + inside(pick.framePoint.x - (old.x - scroll.x), rect.w)),
+      y: Math.round(rect.y - scroll.y + inside(pick.framePoint.y - (old.y - scroll.y), rect.h)),
+    };
+    return { ...pick, element: { ...pick.element, rect }, framePoint };
+  };
+
+  const GEOMETRY = new Set(['left', 'top', 'width', 'height']);
+  const placedOf = (current: Session): boolean => current.report !== null && moveModeOf(current.report.layout) === 'nudge' && current.box0.left !== null && current.box0.top !== null;
+
+  /** The handles show on a part the panel can style, sized in px and not inline, while nothing else typed may have changed its box. */
+  const placeHandles = (): void => {
+    const current = session;
+    const show =
+      current !== null &&
+      isOpen() &&
+      current.phase === 'ready' &&
+      current.boxKnown &&
+      (current.busy === null || handles?.dragging() === true) &&
+      !viewing() &&
+      styleBlock(current) === null &&
+      current.check?.ok === true &&
+      nowOf(current, 'display') !== 'inline' &&
+      current.box0.width !== null &&
+      current.box0.height !== null &&
+      Object.keys(current.pending).every((write) => GEOMETRY.has(write));
+    if (!show || current === null) {
+      if (handles?.dragging() !== true) handles?.hide();
+      return;
+    }
+    handles ??= createResizeHandles({
+      frameScale: () => 1 / Math.max(0.01, wall.getCamera().scale),
+      onStart: () => {
+        const now = session;
+        if (!now || now.phase !== 'ready' || now.busy !== null || styleBlock(now) !== null) return false;
+        const width = pxNow(now, 'width');
+        const height = pxNow(now, 'height');
+        if (width === null || height === null) return false;
+        clearFlush();
+        dragStart = { pending: { ...now.pending }, box: { width, height, left: pxNow(now, 'left') ?? 0, top: pxNow(now, 'top') ?? 0 }, placed: placedOf(now) };
+        return true;
+      },
+      onDrag: (drag) => {
+        const now = session;
+        const start = dragStart;
+        if (!now || start === null) return;
+        const next = resizeBy(drag.handle, start.box, { dx: drag.dx, dy: drag.dy }, drag.keepRatio);
+        let pending = start.pending;
+        pending = setPending(pending, now.initial, 'width', `${next.width}px`);
+        pending = setPending(pending, now.initial, 'height', `${next.height}px`);
+        if (start.placed && next.left !== start.box.left) pending = setPending(pending, now.initial, 'left', `${next.left}px`);
+        if (start.placed && next.top !== start.box.top) pending = setPending(pending, now.initial, 'top', `${next.top}px`);
+        now.pending = pending;
+        now.note = null;
+        syncPreview(now);
+        paint();
+      },
+      onEnd: () => {
+        dragStart = null;
+        void commit(false);
+      },
+      onCancel: () => {
+        const now = session;
+        const start = dragStart;
+        dragStart = null;
+        if (!now || start === null) return;
+        now.pending = start.pending;
+        syncPreview(now);
+        paint();
+      },
+    });
+    handles.place(current.pick.board, boxNow(current), placedOf(current) ? 'all' : 'end');
+  };
 
   /**
    * What the frame wears: the valid typed values on the selected part, or nothing. The selection ring is drawn from the
@@ -182,6 +389,7 @@ export const mount: FeatureMount = (ctx) => {
     const decls = viewing() || current.check?.ok !== true ? [] : previewOf(changeOf(current.pending, ownKeys(current)), baseDir, supports);
     wall.previewStyle(current.pick, decls.length === 0 ? null : decls);
     if (session === current) wall.ringPick(decls.length === 0 ? current.pick : null);
+    placeHandles();
   };
 
   // ---------------------------------------------------------------- reading the part
@@ -206,6 +414,7 @@ export const mount: FeatureMount = (ctx) => {
     }
     current.report = report;
     current.target = report.target;
+    current.box0 = box0Of(report);
     paint();
     await readSource(current);
     if (disposed || session !== current) return;
@@ -218,6 +427,12 @@ export const mount: FeatureMount = (ctx) => {
     current.phase = 'ready';
     paint();
     syncPreview(current);
+    // A key pressed on this part before the panel had read it (a flip, a paste, a move) runs now, once.
+    const after = afterReady;
+    if (after !== null && after.key === current.pick.selection.key && current.busy === null) {
+      afterReady = null;
+      after.run(current);
+    }
   };
 
   const readSource = async (current: Session): Promise<void> => {
@@ -239,9 +454,29 @@ export const mount: FeatureMount = (ctx) => {
   const begin = (pick: WallPick): void => {
     const previous = session;
     if (previous) wall.previewStyle(previous.pick, null);
-    const current: Session = { pick, phase: 'loading', report: null, target: null, check: null, initial: {}, pending: {}, busy: null, reloading: false, refusal: null, actionError: null, readFailed: null, reloadAfter: false };
+    const current: Session = {
+      pick,
+      phase: 'loading',
+      report: null,
+      target: null,
+      check: null,
+      initial: {},
+      pending: {},
+      busy: null,
+      reloading: false,
+      refusal: null,
+      actionError: null,
+      readFailed: null,
+      reloadAfter: false,
+      note: null,
+      box0: { left: null, top: null, width: null, height: null },
+      boxKnown: true,
+    };
+    if (afterReady !== null && afterReady.key !== pick.selection.key) afterReady = null;
+    clearFlush();
     session = current;
     lastPick = pick;
+    void loadTokens();
     wall.ringPick(pick);
     paint();
     void read(current, false).catch(() => undefined);
@@ -263,9 +498,13 @@ export const mount: FeatureMount = (ctx) => {
       takeQueued();
       return;
     }
+    clearFlush();
     const change = changeOf(current.pending, ownKeys(current));
+    // A move or a resize takes the part out from under the point it was clicked at: the pick follows it after the write.
+    const moved = boxNow(current);
     current.busy = 'style';
     current.refusal = null;
+    current.note = null;
     paint();
     try {
       const response = await store.applyEdit(slug, styleRequestOf({ screen: current.pick.screen, base: current.check.base, target: current.target, change }));
@@ -276,6 +515,11 @@ export const mount: FeatureMount = (ctx) => {
         current.initial = { ...current.initial, ...current.pending };
         current.pending = {};
         current.busy = null;
+        current.pick = movedPick(current.pick, moved);
+        if (!change.set.every((decl) => GEOMETRY.has(decl.prop)) || change.remove.length > 0) current.boxKnown = false;
+        if (selected?.selection.key === current.pick.selection.key) selected = current.pick;
+        lastPick = current.pick;
+        current.box0 = { left: pxNow(current, 'left'), top: pxNow(current, 'top'), width: pxNow(current, 'width'), height: pxNow(current, 'height') };
         syncPreview(current);
         paint();
         if (current.reloadAfter && queued === null) {
@@ -339,6 +583,7 @@ export const mount: FeatureMount = (ctx) => {
   const putBack = (): void => {
     const current = session;
     if (!current || current.busy !== null) return;
+    clearFlush();
     current.pending = {};
     current.refusal = current.refusal?.blocked ? current.refusal : null;
     wall.previewStyle(current.pick, null);
@@ -415,6 +660,7 @@ export const mount: FeatureMount = (ctx) => {
     const current = session;
     if (!current || current.phase !== 'ready' || current.busy !== null) return;
     current.pending = setPending(current.pending, current.initial, write, value);
+    current.note = null;
     // A new value is a new try: a refusal about the last one goes.
     if (current.refusal !== null && !current.refusal.blocked && !current.refusal.stale) current.refusal = null;
     syncPreview(current);
@@ -449,12 +695,208 @@ export const mount: FeatureMount = (ctx) => {
     return true;
   };
 
-  const flip = (axis: 'x' | 'y'): void => {
+  const flip = (axis: 'x' | 'y'): boolean => {
     const current = session;
-    if (!current || current.phase !== 'ready') return;
+    if (!current || current.phase !== 'ready') return false;
     const next = flipScale(current.pending.scale ?? current.initial.scale ?? 'none', axis);
-    if (next !== null) onField('scale', next);
+    if (next === null) {
+      say(current, { text: 'This part’s scale isn’t plain numbers, so it can’t be flipped here.', tone: 'warning' });
+      return false;
+    }
+    onField('scale', next);
+    return true;
   };
+
+  const say = (current: Session, note: Note): void => {
+    current.note = note;
+    paint();
+  };
+
+  // ---------------------------------------------------------------- copy and paste the look
+
+  const valuesNow = (current: Session): Record<string, string> => {
+    const out: Record<string, string> = {};
+    for (const spec of FIELDS) out[spec.write] = nowOf(current, spec.write);
+    return out;
+  };
+
+  const copyLookOf = (current: Session): void => {
+    if (current.phase !== 'ready') return;
+    copiedLook = copyLook(valuesNow(current));
+    say(current, { text: LOOK_COPIED_TEXT, tone: 'muted' });
+  };
+
+  /** Paste: the copied values typed into the panel, then ONE Apply (one edit, one Undo). */
+  const pasteLookOn = (current: Session): void => {
+    if (current.phase !== 'ready' || current.busy !== null) return;
+    const block = styleBlock(current);
+    if (block !== null) {
+      say(current, { text: block.text, tone: 'warning' });
+      return;
+    }
+    const pasted = pasteLook(copiedLook, current.initial, current.pending, baseDir);
+    if (!pasted.ok) {
+      say(current, { text: pasted.text, tone: 'muted' });
+      return;
+    }
+    current.pending = pasted.pending;
+    current.note = null;
+    syncPreview(current);
+    paint();
+    void commit(false);
+  };
+
+  // ---------------------------------------------------------------- keys on the selected part
+
+  const clearFlush = (): void => {
+    if (flushTimer !== 0) window.clearTimeout(flushTimer);
+    flushTimer = 0;
+  };
+  /** One write for a run of keyboard moves or resizes: after a pause, or when Alt is let go. */
+  const scheduleFlush = (): void => {
+    clearFlush();
+    flushTimer = window.setTimeout(() => {
+      flushTimer = 0;
+      void commit(false);
+    }, MOVE_PAUSE_MS);
+  };
+  const flushNow = (): void => {
+    if (flushTimer === 0) return;
+    clearFlush();
+    void commit(false);
+  };
+
+  /** Type px values from a key, preview them, and write them once the keys rest. */
+  const typeGeometry = (current: Session, values: Partial<Record<'left' | 'top' | 'width' | 'height', string>>): void => {
+    let pending = current.pending;
+    for (const [write, value] of Object.entries(values)) pending = setPending(pending, current.initial, write, value);
+    current.pending = pending;
+    current.note = null;
+    syncPreview(current);
+    paint();
+    scheduleFlush();
+  };
+
+  const runPartKey = (current: Session, action: PartKeyAction): void => {
+    if (current.phase !== 'ready' || viewing()) return;
+    if (action.kind === 'copy') {
+      copyLookOf(current);
+      return;
+    }
+    if (current.busy !== null) return;
+    if (action.kind === 'paste') {
+      pasteLookOn(current);
+      return;
+    }
+    if (current.check?.ok !== true) {
+      say(current, { text: current.check?.sentence ?? PROPERTIES_COPY.noAnswer, tone: 'warning' });
+      return;
+    }
+    const report = current.report;
+    if (report === null) return;
+    if (action.kind === 'move' && moveModeOf(report.layout) === 'swap') {
+      // Inside flex or grid: swap places with the neighbour (one `element` op), as Move up and Move down do.
+      const id = action.dx < 0 || action.dy < 0 ? 'up' : 'down';
+      const view = elementActionsOf(current.check, false).find((one) => one.id === id);
+      if (view && !view.available) say(current, { text: view.reason ?? '', tone: 'muted' });
+      else void runAction(id);
+      return;
+    }
+    const block = styleBlock(current);
+    if (block !== null) {
+      say(current, { text: block.text, tone: 'warning' });
+      return;
+    }
+    if (action.kind === 'flip') {
+      if (flip(action.axis)) void commit(false);
+      return;
+    }
+    if (action.kind === 'move') {
+      if (moveModeOf(report.layout) === 'flow') {
+        say(current, { text: STATIC_MOVE_TEXT, tone: 'muted' });
+        return;
+      }
+      const left = pxNow(current, 'left');
+      const top = pxNow(current, 'top');
+      if ((action.dx !== 0 && left === null) || (action.dy !== 0 && top === null)) {
+        say(current, { text: NOT_PX_MOVE_TEXT, tone: 'warning' });
+        return;
+      }
+      typeGeometry(current, {
+        ...(action.dx !== 0 && left !== null ? { left: `${left + action.dx}px` } : {}),
+        ...(action.dy !== 0 && top !== null ? { top: `${top + action.dy}px` } : {}),
+      });
+      return;
+    }
+    // Resize: 1 px a press, within 1 to 10,000 px.
+    if (nowOf(current, 'display') === 'inline') {
+      say(current, { text: RESIZE_INLINE_TEXT, tone: 'muted' });
+      return;
+    }
+    const width = pxNow(current, 'width');
+    const height = pxNow(current, 'height');
+    if (width === null || height === null) {
+      say(current, { text: NOT_PX_RESIZE_TEXT, tone: 'warning' });
+      return;
+    }
+    const clamp = (value: number): number => Math.min(RESIZE_MAX, Math.max(RESIZE_MIN, value));
+    typeGeometry(current, {
+      ...(action.dw !== 0 ? { width: `${clamp(width + action.dw)}px` } : {}),
+      ...(action.dh !== 0 ? { height: `${clamp(height + action.dh)}px` } : {}),
+    });
+  };
+
+  /** The part the keys act on: the panel's part while it is open, else the part selected on the wall. */
+  const keyTarget = (): WallPick | null => (isOpen() && session !== null ? session.pick : selected);
+
+  /** Run `run` on the part once the panel has read it: now when it has, else when it does (opening the panel if needed). */
+  const withReady = (pick: WallPick, run: (current: Session) => void): void => {
+    const key = pick.selection.key;
+    const current = session;
+    if (isOpen() && current && current.pick.selection.key === key) {
+      if (current.phase === 'ready') run(current);
+      else if (current.phase === 'loading') afterReady = { key, run };
+      return;
+    }
+    afterReady = { key, run };
+    open(pick);
+    const now = session;
+    if (afterReady?.key === key && now && now.pick.selection.key === key && now.phase === 'ready' && now.busy === null) {
+      afterReady = null;
+      run(now);
+    }
+  };
+
+  const inTextField = (target: EventTarget | null): boolean =>
+    target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || (target instanceof HTMLElement && target.isContentEditable);
+
+  // Shift+H and Shift+V flip, Ctrl/⌘+Alt+C and V copy and paste the look, Alt+arrows move, Alt+Shift+arrows resize: on the
+  // selected part in Edit mode, never in a text field. Caught before the wall hears them, so H does not turn the pan tool on.
+  const onPartKey = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented || event.isComposing || disposed) return;
+    if (event.key === 'Escape' && flushTimer !== 0 && session !== null) {
+      // Esc during a run of keyboard moves puts the part back before anything is written.
+      event.preventDefault();
+      event.stopPropagation();
+      putBack();
+      return;
+    }
+    if (inTextField(event.target)) return;
+    const action = partKeyAction({ key: event.key, code: event.code, shift: event.shiftKey, alt: event.altKey, ctrl: event.ctrlKey, meta: event.metaKey });
+    if (action === null) return;
+    const pick = keyTarget();
+    // The wall's surface carries its mode (`data-mode`): the part keys are Edit mode's.
+    if (pick === null || viewing() || wall.el.dataset.mode !== 'edit') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat && (action.kind === 'copy' || action.kind === 'paste' || action.kind === 'flip')) return;
+    withReady(pick, (current) => runPartKey(current, action));
+  };
+  const onPartKeyUp = (event: KeyboardEvent): void => {
+    if (event.key === 'Alt') flushNow();
+  };
+  document.addEventListener('keydown', onPartKey, true);
+  document.addEventListener('keyup', onPartKeyUp, true);
 
   // ---------------------------------------------------------------- the drawer
 
@@ -476,7 +918,17 @@ export const mount: FeatureMount = (ctx) => {
       sheet,
       onField,
       onFieldKey,
-      onFlip: flip,
+      onFlip: (axis) => void flip(axis),
+      onToken: (write, name) => {
+        const value = tokenRef(name);
+        if (value !== null) onField(write, value);
+      },
+      onCopyLook: () => {
+        if (session) copyLookOf(session);
+      },
+      onPasteLook: () => {
+        if (session) pasteLookOn(session);
+      },
       onApply: () => void commit(true),
       onPutBack: putBack,
       onReload: () => void reload(),
@@ -507,6 +959,9 @@ export const mount: FeatureMount = (ctx) => {
           wall.previewStyle(session.pick, null);
           if (session.busy === null) session = null;
         }
+        clearFlush();
+        afterReady = null;
+        handles?.hide();
         wall.ringPick(null);
       },
     };
@@ -531,9 +986,18 @@ export const mount: FeatureMount = (ctx) => {
   // A click on another part while the panel is open moves the panel to it.
   const offPick = wall.onPick((pick) => {
     lastPick = pick;
+    selected = pick;
     if (!isOpen()) return;
     const current = session;
-    if (current && current.pick.selection.key === pick.selection.key) return;
+    if (current && current.pick.selection.key === pick.selection.key) {
+      // The same part again: its box is as the frame draws it now (nothing previewed on it), so the handles can trust it.
+      if (current.busy === null && Object.keys(current.pending).length === 0) {
+        current.pick = pick;
+        current.boxKnown = true;
+        syncPreview(current);
+      }
+      return;
+    }
     moveTo(pick);
   });
 
@@ -549,6 +1013,12 @@ export const mount: FeatureMount = (ctx) => {
     }
     void read(current, true).catch(() => undefined);
   });
+
+  const offSelection = wall.onSelection((event) => {
+    if (event.type === 'cleared') selected = null;
+  });
+  // The camera or the frame's scroll moved: the handles follow the part.
+  const offMoved = wall.onMoved(() => placeHandles());
 
   const offViewing = ctx.onViewing(() => {
     syncPreview(session);
@@ -583,6 +1053,13 @@ export const mount: FeatureMount = (ctx) => {
     if (seams.get(wall)?.open === open) seams.delete(wall);
     wall.el.removeEventListener('keydown', onKey);
     document.removeEventListener('keydown', onPanelKey);
+    document.removeEventListener('keydown', onPartKey, true);
+    document.removeEventListener('keyup', onPartKeyUp, true);
+    clearFlush();
+    handles?.dispose();
+    handles = null;
+    offSelection();
+    offMoved();
     offPick();
     offReady();
     offViewing();

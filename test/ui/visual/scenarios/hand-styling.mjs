@@ -220,6 +220,110 @@ export const run = async (helpers) => {
     check((await p.routeHits('POST /designs/:slug/edits')) === beforeMove + 1, `${tag}: the typed letter spacing was written once for the first part`);
     await p.clearRoutes();
 
+    // ---- Stage 2: contrast, tokens, copy and paste the look, flip, move, resize ----
+    const hits = () => p.routeHits('POST /designs/:slug/edits');
+    const footNote = async () => straight((await text('.dc-props-note')) ?? '');
+    const ready = () => checkSoon(async () => !(await p.guest(`return doc.querySelector(${JSON.stringify(FIELD('font-size'))})?.disabled ?? true`)), `${tag}: the panel is ready`, 15000);
+    await ready();
+
+    // 8. contrast in words next to the colour field, against the part's own fill
+    const contrast = `${BODY} .dc-prop[data-prop="color"] .dc-prop-contrast`;
+    await p.type(FIELD('background-color'), '#ffffff');
+    await p.type(FIELD('color'), '#999999');
+    await checkSoon(async () => straight((await text(contrast)) ?? '') === 'Poor contrast (2.8 to 1). Aim for 3 or more.' || straight((await text(contrast)) ?? '') === 'Poor contrast (2.8 to 1). Aim for 4.5 or more.', `${tag}: poor contrast in words (${await text(contrast)})`);
+    await p.type(FIELD('color'), '#1d2423');
+    await checkSoon(async () => ((await text(contrast)) ?? '').startsWith('Good contrast ('), `${tag}: good contrast in words (${await text(contrast)})`);
+    await p.shot(`${tag}-7-contrast`);
+    await p.key('Escape', { focus: FIELD('color') });
+
+    // 9. tokens: the linked system's colours listed with swatches; choosing one writes var(--name); a raw equal value offers it
+    const tokensButton = `${BODY} .dc-prop[data-prop="color"] .dc-prop-with-tokens .dc-iconbtn`;
+    await checkSoon(() => visible(tokensButton), `${tag}: the colour field has a token list`);
+    await p.click(tokensButton);
+    await checkSoon(() => visible(`${BODY} .dc-prop[data-prop="color"] .dc-prop-token[data-token="--brand"]`), `${tag}: --brand is listed`);
+    check(await visible(`${BODY} .dc-prop[data-prop="color"] .dc-prop-token[data-token="--brand"] .dc-prop-swatch`), `${tag}: with its swatch`);
+    check((await attr(tokensButton, 'aria-expanded')) === 'true', `${tag}: the token button says it is open`);
+    await p.shot(`${tag}-8-tokens`);
+    await p.click(`${BODY} .dc-prop[data-prop="color"] .dc-prop-token[data-token="--brand"]`);
+    await checkSoon(async () => (await value(FIELD('color'))) === 'var(--brand)', `${tag}: choosing --brand writes var(--brand) (${await value(FIELD('color'))})`);
+    await p.key('Escape', { focus: FIELD('color') });
+    await p.type(FIELD('color'), '#2F6F6A');
+    await checkSoon(async () => straight((await text(`${BODY} .dc-prop[data-prop="color"] .dc-prop-same`)) ?? '').startsWith('Same as --brand. Use the token?'), `${tag}: a raw value equal to --brand offers the token`);
+    await p.click(`${BODY} .dc-prop[data-prop="color"] .dc-prop-same .oc-sdk-btn`);
+    await checkSoon(async () => (await value(FIELD('color'))) === 'var(--brand)', `${tag}: Use the token writes var(--brand)`);
+    await p.key('Escape', { focus: FIELD('color') });
+
+    // 10. copy the headline's look, paste it on the paragraph: one write
+    await p.route('POST /designs/:slug/edits', { body: SAVED });
+    await p.click(`${BODY} .dc-prop-look .oc-sdk-btn`, { text: 'Copy look' });
+    await checkSoon(async () => (await footNote()).startsWith('Look copied.'), `${tag}: Copy look says so (${await footNote()})`);
+    check((await attr(`${BODY} .dc-prop-look .oc-sdk-btn`, 'aria-keyshortcuts')) === 'Control+Alt+C Meta+Alt+C', `${tag}: Copy look names its keys`);
+    // Close the panel (on the rail its sheet covers the lower board), click the paragraph, and paste with the keys: the
+    // panel opens on the paragraph and pastes in one write.
+    const closePanel = async () => {
+      await p.key('\\', { code: 'Backslash', ctrl: true, focus: '.dc-wall' });
+      await checkSoon(async () => !(await visible(BODY)), `${tag}: Ctrl+\\ closes the panel`);
+    };
+    await closePanel();
+    const para = await pickWhere(/^Actions for p '/);
+    check(para !== null, `${tag}: the paragraph is clicked (${para})`);
+    const beforePaste = await hits();
+    await p.key('v', { code: 'KeyV', ctrl: true, alt: true, focus: '.dc-wall' });
+    await checkSoon(async () => ((await text('.dc-props-title')) ?? '').startsWith('p '), `${tag}: Ctrl+Alt+V opens the panel on the paragraph (${await text('.dc-props-title')})`);
+    await checkSoon(async () => (await hits()) === beforePaste + 1, `${tag}: and pastes the look in one write`);
+    await p.settle(400);
+    check((await hits()) === beforePaste + 1, `${tag}: and only one`);
+
+    // 11. Shift+H flips the part (one write) and does not turn the pan tool on
+    await ready();
+    const beforeFlip = await hits();
+    await p.key('H', { code: 'KeyH', shift: true, focus: '.dc-wall' });
+    await checkSoon(async () => (await hits()) === beforeFlip + 1, `${tag}: Shift+H flips the part in one write`);
+    check((await p.guest('return doc.querySelector(".dc-wall").dataset.tool ?? "none"')) !== 'pan', `${tag}: and the pan tool stays off`);
+    check((await attr(`${BODY} .dc-prop-group[data-group="effects"] .oc-sdk-btn`, 'aria-keyshortcuts')) === 'Shift+H', `${tag}: Flip horizontally names Shift+H`);
+
+    // 12. Alt+arrows on a part in the normal flow: the sentence, nothing written
+    await ready();
+    const beforeMoveKey = await hits();
+    await p.key('ArrowLeft', { alt: true, focus: '.dc-wall' });
+    await checkSoon(async () => (await footNote()).startsWith('This part sits in the normal flow'), `${tag}: a part in the normal flow can't be moved by pixels (${await footNote()})`);
+    check((await hits()) === beforeMoveKey, `${tag}: and nothing is written`);
+    // Arrows in a text field stay the field's.
+    const sizeBefore = await value(FIELD('font-size'));
+    await p.key('ArrowUp', { alt: true, focus: FIELD('font-size') });
+    check((await footNote()) === '' || !(await footNote()).startsWith('This part sits'), `${tag}: Alt+arrows in a field are the field's`);
+    await p.key('Escape', { focus: FIELD('font-size') });
+    check((await value(FIELD('font-size'))) === sizeBefore, `${tag}: Esc puts the field back`);
+
+    // 13. resize: after a paste and a flip the part's box is not known, so the handles wait for a click on it; then a drag
+    // from the right edge is one write, and Alt+Shift+arrows are one write after a pause
+    await ready();
+    check(!(await visible('.dc-resize')), `${tag}: no handles on a box a write may have changed`);
+    await closePanel();
+    await pickWhere(/^Actions for p '/);
+    await p.click(`${TOOLBAR} [data-action=properties]`);
+    await ready();
+    await checkSoon(() => visible('.dc-resize'), `${tag}: the resize handles show on the part`);
+    check((await p.guest('return [...doc.querySelectorAll(".dc-resize-handle")].filter((n) => !n.hidden).length')) === 3, `${tag}: a part in the flow is resized from its right and bottom`);
+    await p.shot(`${tag}-9-handles`);
+    const east = await p.rect('.dc-resize-handle[data-handle="e"]');
+    const ex = east.x + east.w / 2;
+    const ey = east.y + east.h / 2;
+    // On the rail the sheet may cover the part (the keys below are the way in then): drag only a handle that is on top.
+    if (await p.guest(`return doc.elementFromPoint(${ex}, ${ey})?.dataset?.handle === 'e'`)) {
+      const beforeDrag = await hits();
+      await p.drag(ex, ey, ex - 40, ey);
+      await checkSoon(async () => (await hits()) === beforeDrag + 1, `${tag}: a handle drag is one write`);
+      await p.settle(400);
+      check((await hits()) === beforeDrag + 1, `${tag}: and only one`);
+    } else console.log(`  (${tag}: the sheet covers the handles here; the keyboard resize below is checked)`);
+    await ready();
+    const beforeKeys = await hits();
+    for (let i = 0; i < 3; i += 1) await p.key('ArrowRight', { alt: true, shift: true, focus: '.dc-wall' });
+    await p.settle(900);
+    check((await hits()) === beforeKeys + 1, `${tag}: three Alt+Shift+arrow presses are one write (${(await hits()) - beforeKeys})`);
+    await p.clearRoutes();
+
     // 7. a part the file does not hold (a script made it): blocked, Ask the agent fills the ask bar
     await p.route('GET /designs/:slug/source', { body: { text: '<!doctype html><html><head><title>x</title></head><body><p>Something else</p></body></html>', bytes: 80, sha256: 'f'.repeat(64), utf8: true, link: false } });
     // Close and pick again so the panel reads the (routed) file afresh.
