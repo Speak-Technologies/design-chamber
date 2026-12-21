@@ -128,8 +128,8 @@ test('kindSummary and rowAriaLabel use the glossary words and singular/plural co
 });
 
 test('the user sees "Page", never "artifact", in the Type filter, labels and the New dialog', () => {
-  assert.deepEqual(['all' as const, ...listedTypes('page').map((t) => t.id)].map((id) => typeLabel(id)), ['All types', 'Canvases', 'Pages', 'Design systems'], 'the page lists every shipped type');
-  assert.deepEqual(listedTypes('rail').map((t) => t.name.many), ['Canvases', 'Pages'], 'the rail lists no systems: they are reached from the entry under its list');
+  assert.deepEqual(['all' as const, ...listedTypes('page').map((t) => t.id)].map((id) => typeLabel(id)), ['All types', 'Canvases', 'Pages', 'Design systems', 'Whiteboards'], 'the page lists every shipped type');
+  assert.deepEqual(listedTypes('rail').map((t) => t.name.many), ['Canvases', 'Pages', 'Whiteboards'], 'the rail lists no systems: they are reached from the entry under its list');
   assert.equal(kindLabel('page'), 'Page');
   assert.equal(kindLabel('canvas'), 'Canvas');
   assert.equal(startLabel('page'), 'Start page');
@@ -733,8 +733,10 @@ test('noMatchesSentenceFor keeps "designs" for canvases and pages and names any 
 
 // ---------------------------------------------------------------- Phase 4 V1: library types
 
-/** This build's registry with the Whiteboard slice shipped, as a later release will have it. */
-const WITH_WHITEBOARD = ARTIFACT_TYPES.map((spec) => (spec.id === 'whiteboard' ? { ...spec, shipped: true } : spec));
+/** This build's registry: the Whiteboard ships. */
+const WITH_WHITEBOARD = ARTIFACT_TYPES;
+/** The registry of a build before the whiteboard's release: named, not shipped. */
+const BEFORE_BOARD = ARTIFACT_TYPES.map((spec) => (spec.id === 'whiteboard' ? { ...spec, shipped: false } : spec));
 
 const board = (over: Partial<KnownArtifactSummary> & Pick<KnownArtifactSummary, 'slug'>): KnownArtifactSummary => ({
   type: 'whiteboard',
@@ -772,8 +774,8 @@ test('the Type is remembered under list-type, read from the old kind tab once, a
   assert.equal(typeFromStored(undefined, 'system', 'rail'), 'all');
   assert.equal(typeFromStored('system', undefined, 'rail'), 'all');
   // A downgrade: Whiteboard remembered, not shipped in this build.
-  assert.equal(typeFromStored('whiteboard', undefined, 'page'), 'all');
-  assert.equal(typeFromStored('whiteboard', undefined, 'page', WITH_WHITEBOARD), 'whiteboard', 'once it ships it is kept');
+  assert.equal(typeFromStored('whiteboard', undefined, 'page', BEFORE_BOARD), 'all');
+  assert.equal(typeFromStored('whiteboard', undefined, 'page'), 'whiteboard', 'once it ships it is kept');
   for (const junk of [null, 42, {}, 'Canvas', '__proto__', 'constructor']) assert.equal(typeFromStored(junk, junk, 'page'), 'all', String(junk));
   assert.equal(typeFromStored('other', undefined, 'page'), 'other');
 });
@@ -815,17 +817,17 @@ test('Sort Opened: the opened ones newest first, then the rest by Updated, each 
 
 test('the Type select: All types, each shipped type with its count, Other only while it holds something', () => {
   const counts = { all: 9, canvas: 4, page: 2, system: 2, data: 0, whiteboard: 0, other: 1 };
-  assert.deepEqual(typeOptions({ counts, surface: 'page', current: 'all', systems: 'ready' }), [
+  assert.deepEqual(typeOptions({ counts, surface: 'page', current: 'all', systems: 'ready', types: BEFORE_BOARD }), [
     { id: 'all', label: 'All types', hint: '9' },
     { id: 'canvas', label: 'Canvases', hint: '4' },
     { id: 'page', label: 'Pages', hint: '2' },
     { id: 'system', label: 'Design systems', hint: '2' },
     { id: 'other', label: 'Other', hint: '1' },
   ]);
-  assert.deepEqual(typeOptions({ counts: { ...counts, other: 0 }, surface: 'page', current: 'all', systems: 'ready' }).map((o) => o.id), ['all', 'canvas', 'page', 'system'], 'no Other with nothing in it');
-  assert.deepEqual(typeOptions({ counts: null, surface: 'page', current: 'all', systems: 'loading' }).map((o) => o.hint), ['…', '…', '…', '…'], 'counts read … while the list loads');
+  assert.deepEqual(typeOptions({ counts: { ...counts, other: 0 }, surface: 'page', current: 'all', systems: 'ready', types: BEFORE_BOARD }).map((o) => o.id), ['all', 'canvas', 'page', 'system'], 'no Other with nothing in it');
+  assert.deepEqual(typeOptions({ counts: null, surface: 'page', current: 'all', systems: 'loading', types: BEFORE_BOARD }).map((o) => o.hint), ['…', '…', '…', '…'], 'counts read … while the list loads');
   assert.equal(typeOptions({ counts, surface: 'page', current: 'all', systems: 'failed' }).find((o) => o.id === 'system')?.hint, '?', 'a failed systems list counts ?');
-  assert.deepEqual(typeOptions({ counts, surface: 'rail', current: 'all', systems: 'ready' }).map((o) => o.id), ['all', 'canvas', 'page', 'other'], 'the rail offers no systems');
+  assert.deepEqual(typeOptions({ counts, surface: 'rail', current: 'all', systems: 'ready', types: BEFORE_BOARD }).map((o) => o.id), ['all', 'canvas', 'page', 'other'], 'the rail offers no systems');
   assert.deepEqual(typeOptions({ counts, surface: 'page', current: 'all', systems: 'ready', types: WITH_WHITEBOARD }).map((o) => o.label), ['All types', 'Canvases', 'Pages', 'Design systems', 'Whiteboards', 'Other'], 'a shipped type takes its place in library order');
 });
 
@@ -842,11 +844,11 @@ test('libraryItems with other types: an unknown folder lists under Other; a ship
   const designs = [design({ slug: 'cart', system: link('tidepool'), updated: '2026-10-05T10:00:00.000Z' })];
   const artifacts = [board({ slug: 'plan', updated: '2026-10-06T10:00:00.000Z' }), stranger({ slug: 'later', updated: '2026-10-04T10:00:00.000Z' })];
   const base = { designs, systems: [] as SystemSummary[], artifacts, scope: ALL_SCOPE, folders, designsRoot: ROOT, sort: 'updated' as const };
-  // Whiteboard not shipped: its item reads as Other, next to the unknown one.
-  const now = libraryItems({ ...base, filters: L1B_FILTERS });
+  // Whiteboard not shipped (a build before its release): its item reads as Other, next to the unknown one.
+  const now = libraryItems({ ...base, filters: L1B_FILTERS, types: BEFORE_BOARD });
   assert.deepEqual(itemsOf(now), ['art:plan', 'cart', 'art:later']);
   assert.deepEqual([now.counts.all, now.counts.other, now.counts.whiteboard], [3, 2, 0]);
-  assert.deepEqual(itemsOf(libraryItems({ ...base, filters: { ...L1B_FILTERS, tab: 'other' } })), ['art:plan', 'art:later']);
+  assert.deepEqual(itemsOf(libraryItems({ ...base, filters: { ...L1B_FILTERS, tab: 'other' }, types: BEFORE_BOARD })), ['art:plan', 'art:later']);
   // Shipped: its own type.
   const later = libraryItems({ ...base, filters: L1B_FILTERS, types: WITH_WHITEBOARD });
   assert.deepEqual([later.counts.whiteboard, later.counts.other], [1, 1]);
@@ -856,7 +858,7 @@ test('libraryItems with other types: an unknown folder lists under Other; a ship
   assert.deepEqual(itemsOf(tidepool), ['cart']);
   assert.deepEqual(itemsOf(libraryItems({ ...base, filters: { ...L1B_FILTERS, system: { kind: 'none' } }, types: WITH_WHITEBOARD })), [], 'No system is a System value too');
   // A remembered type this build no longer lists reads as All types.
-  assert.equal(libraryItems({ ...base, filters: { ...L1B_FILTERS, tab: 'whiteboard' } }).tab, 'all');
+  assert.equal(libraryItems({ ...base, filters: { ...L1B_FILTERS, tab: 'whiteboard' }, types: BEFORE_BOARD }).tab, 'all');
 });
 
 test('emptyStateOf per type: none anywhere, none in this folder, and a type that uses no design system', () => {
@@ -886,7 +888,7 @@ test('the unknown-type card says what happened and the way out, and its path kee
 });
 
 test('New ▾ and the tile row: every shipped type in library order, then Something else; a phone lists a type it can’t make as off', () => {
-  const entries = newEntries({ phone: false });
+  const entries = newEntries({ phone: false, types: BEFORE_BOARD });
   assert.deepEqual(entries.map((e) => e.id), ['canvas', 'page', 'system', 'any']);
   assert.deepEqual(entries.map((e) => e.aria), ['New canvas, several screens', 'New page, one HTML page', 'New design system, colours, type and components', 'Something else, describe it and the agent picks the type']);
   assert.deepEqual(newMenuEntries(entries).map((e) => [e.label, e.hint]), [['Canvas…', 'several screens'], ['Page…', 'one HTML page'], ['Design system…', 'colours, type and components'], ['Something else…', 'describe it, the agent picks the type']]);
@@ -894,7 +896,9 @@ test('New ▾ and the tile row: every shipped type in library order, then Someth
   const phone = newEntries({ phone: true, types: noPhone }).find((e) => e.id === 'system');
   assert.deepEqual([phone?.disabled, phone?.reason], [true, 'Make it on a computer.']);
   assert.equal(newEntries({ phone: false, types: noPhone }).find((e) => e.id === 'system')?.disabled, undefined, 'on a computer it is on');
-  assert.deepEqual(newEntries({ phone: false, types: WITH_WHITEBOARD }).map((e) => e.id), ['canvas', 'page', 'system', 'whiteboard', 'any']);
+  assert.deepEqual(newEntries({ phone: false }).map((e) => e.id), ['canvas', 'page', 'system', 'whiteboard', 'any'], 'this build');
+  const board = newEntries({ phone: true }).find((e) => e.id === 'whiteboard');
+  assert.equal(board?.disabled, undefined, 'a phone can start a whiteboard');
 });
 
 test('Something else needs words; the design kinds keep their optional brief', () => {
@@ -906,7 +910,7 @@ test('Something else needs words; the design kinds keep their optional brief', (
 });
 
 test('the New dialog has a Whiteboard type once this build ships whiteboards, with its own words', () => {
-  assert.deepEqual(newKinds(ARTIFACT_TYPES).map((k) => k.id), ['canvas', 'page', 'any'], 'not shipped: as before');
+  assert.deepEqual(newKinds(BEFORE_BOARD).map((k) => k.id), ['canvas', 'page', 'any'], 'not shipped: as before');
   assert.deepEqual(newKinds(WITH_WHITEBOARD).map((k) => [k.id, k.label]), [['canvas', 'Canvas'], ['page', 'Page'], ['whiteboard', 'Whiteboard'], ['any', 'Something else']]);
   assert.equal(startLabel('whiteboard'), 'Start whiteboard');
   assert.equal(newDialogTitle('whiteboard'), 'New whiteboard');

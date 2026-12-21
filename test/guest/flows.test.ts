@@ -53,6 +53,26 @@ test('/design and /page resolve to our chip via POST /chip with the frame direct
   await assert.rejects(s.flows.resolveSlashCommand({ command: 'deploy', args: '' }), FlowError);
 });
 
+test('/board asks POST /chip for a whiteboard with the brief, the frame directory and the session, and attaches its chip', async () => {
+  const fakes = createFakeServices({ surface: 'background', directory: '/home/you/shop', session: { id: 'ses_here', title: 'Here', busy: false } });
+  fakes.host.emitReady();
+  const sent: Array<{ path: string; body: unknown }> = [];
+  const chip = { providerId: 'design-chamber', id: 'design:q4-retro', title: 'Q4 retro', url: 'https://design-chamber.invalid/design/q4-retro/1', text: 'Board text', data: { slug: 'q4-retro', kind: 'whiteboard' } };
+  const client = createServiceClient({
+    serviceRequest: async (request) => {
+      sent.push({ path: request.path, body: request.body === undefined ? undefined : JSON.parse(request.body) });
+      return { status: 200, body: JSON.stringify({ slug: 'q4-retro', chip }) };
+    },
+  });
+  const flows = createFlows({ host: fakes.guestHost, client });
+  const attached = await flows.resolveSlashCommand({ command: 'board', args: '  A retro for Q4  ' });
+  assert.deepEqual(sent, [{ path: '/chip', body: { kind: 'whiteboard', brief: 'A retro for Q4', projectDirectory: '/home/you/shop', sessionId: 'ses_here' } }]);
+  assert.deepEqual(attached, { providerId: 'design-chamber', id: 'design:q4-retro', title: 'Q4 retro', url: chip.url, text: 'Board text', data: { slug: 'q4-retro', kind: 'whiteboard' } });
+  // A service refusal reaches the host as its sentence, as /design's does.
+  const refusing = createFlows({ host: fakes.guestHost, client: createServiceClient({ serviceRequest: async () => ({ status: 409, body: JSON.stringify({ error: 'conflict', message: 'The designs folder is missing.' }) }) }) });
+  await assert.rejects(refusing.resolveSlashCommand({ command: 'board', args: '' }), (error: unknown) => error instanceof Error && !(error instanceof FlowError) && error.message === 'The designs folder is missing.');
+});
+
 test('slash command: a service error is rethrown as a plain Error with the service sentence', async () => {
   const fakes = createFakeServices();
   const client = createServiceClient({

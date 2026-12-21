@@ -19,7 +19,7 @@ import { registerVersionsRoutes } from '../../../src/service/routes/versions.ts'
 import { createDesignStore } from '../../../src/service/store.ts';
 import { createFakeContext, type FakeContext } from '../../helpers/fake-context.ts';
 import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
-import { fakeRegistry, shippedTypes } from './fake-types.ts';
+import { beforeBoardRegistry, beforeBoardTypes, fakeRegistry, shippedTypes } from './fake-types.ts';
 
 const TOKEN = 'artifact-routes-token-0123456789';
 
@@ -30,8 +30,9 @@ const serve = async (t: TestContext, options: { shipped?: boolean } = {}): Promi
     overrides: { designIndex: { all: () => [], get: () => null, bySession: () => [], ready: async () => true, dispose: async () => undefined } },
   });
   t.after(() => ctx.dispose());
-  Object.assign(ctx, { store: createDesignStore({ settings: ctx.settings, log: ctx.log, hub: ctx.hub, ...(options.shipped === false ? {} : { types: shippedTypes() }) }) });
-  if (options.shipped !== false) configureArtifactRegistry(ctx, fakeRegistry());
+  // `shipped: false`: a build that ships neither Data nor the whiteboard (as before the whiteboard's release).
+  Object.assign(ctx, { store: createDesignStore({ settings: ctx.settings, log: ctx.log, hub: ctx.hub, types: options.shipped === false ? beforeBoardTypes() : shippedTypes() }) });
+  configureArtifactRegistry(ctx, options.shipped === false ? beforeBoardRegistry() : fakeRegistry());
   const router = createRouter({ token: TOKEN, log: ctx.log });
   for (const register of [registerArtifactsRoutes, registerDesignsRoutes, registerVersionsRoutes, registerChecksRoutes]) register(router, ctx);
   const server = createServiceServer(router);

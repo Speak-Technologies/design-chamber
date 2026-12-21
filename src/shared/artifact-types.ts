@@ -180,7 +180,7 @@ export const ARTIFACT_TYPES: readonly Readonly<ArtifactTypeSpec>[] = Object.free
     hint: 'Ideas, maps and flows on one board',
     mark: 'whiteboard',
     order: 5,
-    shipped: false,
+    shipped: true,
     capabilities: {
       create: { page: true, rail: true, phone: false },
       surfaces: { page: 'edit', rail: 'edit', phone: 'edit' },

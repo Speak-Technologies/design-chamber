@@ -37,7 +37,7 @@ test('the manifest parses with the SDK host parser', () => {
   assert.equal(contributes.panel.entry, 'dist/panel/index.html');
   assert.equal(contributes.background?.entry, 'dist/background/index.html');
   assert.equal(contributes.service?.entry, 'dist/service/main.js');
-  assert.deepEqual(contributes.commands?.map((command) => command.name), ['design', 'page', 'design-system']);
+  assert.deepEqual(contributes.commands?.map((command) => command.name), ['design', 'page', 'board', 'design-system']);
   assert.deepEqual(contributes.actions?.map((action) => [action.id, action.label]), [
     ['open-as-page', 'Open as page'],
     ['open-file-as-page', 'Open as page in Design Chamber'],

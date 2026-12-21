@@ -16,7 +16,7 @@ import { createWhiteboardAdapter } from '../../../src/service/whiteboard/adapter
 import { createFakeContext, type FakeContext } from '../../helpers/fake-context.ts';
 import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
 import { LOOKS } from '../../shared/board/check-rules-fixtures.ts';
-import { fakeAdapter, shippedTypes } from '../artifacts/fake-types.ts';
+import { beforeBoardRegistry, fakeAdapter, shippedTypes } from '../artifacts/fake-types.ts';
 
 export const FONTS_DIR = path.resolve(import.meta.dirname, '../../../src/shared/board/fonts/files');
 export const ARTIFACT = { schema: 'design-chamber/artifact@1', type: 'whiteboard', title: 'Ideas' };
@@ -65,7 +65,8 @@ export const setupBoard = async (t: TestContext, options: { board?: string | Uin
   hub.subscribe((event) => events.push(event));
   const ctx = createFakeContext({ root: tmp.root, overrides: { hub } });
   t.after(() => ctx.dispose());
-  if (options.shipped !== false) configureArtifactRegistry(ctx, boardRegistry());
+  // `shipped: false` is a build from before the whiteboard's release.
+  configureArtifactRegistry(ctx, options.shipped === false ? beforeBoardRegistry() : boardRegistry());
   const dir = await tmp.writeDesign(slug, { 'artifact.json': ARTIFACT });
   if (options.board !== null) await tmp.write(`${slug}/board.json`, options.board ?? BOARD_TEXT);
   const file = path.join(dir, 'board.json');

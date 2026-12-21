@@ -118,7 +118,7 @@ test('board routes: a canvas, a page and another type\'s item are 409 even with 
   assert.deepEqual(await snapshot(rig.tmp.root), before, 'nothing was written in any of them');
 });
 
-test('board routes: in this build (whiteboards not shipped) a board answers the newer-version sentence and is never read or written', async (t) => {
+test('board routes: in a build from before whiteboards shipped, a board answers the newer-version sentence and is never read or written', async (t) => {
   const { rig, call } = await serve(t, { shipped: false });
   const before = await snapshot(rig.tmp.root);
   for (const [method, url, body] of ROUTES) {

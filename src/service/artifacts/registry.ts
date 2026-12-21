@@ -21,7 +21,9 @@ import type { DesignFileClass } from '../../shared/design-files.ts';
 import type { ArtboardCheck, CheckFindingData, CheckReport, IsoDate, JsonObject } from '../../shared/types.ts';
 import type { InspectPage, InspectResult } from '../check/render.ts';
 import type { BoardLookIndex } from '../look/board-plan.ts';
+import { darkLook, lightLook } from '../../shared/board/scene/look.ts';
 import { ApiError } from '../http.ts';
+import { createWhiteboardAdapter } from '../whiteboard/adapter.ts';
 
 /** A type's check (§A.4, Whiteboard AD-26, Data AD-D24), run by the generic engine shell in the CLI and the service. */
 export type CheckAdapter = {
@@ -108,8 +110,17 @@ export const createArtifactRegistry = (types: readonly Readonly<ArtifactTypeSpec
   };
 };
 
-/** This build's adapters. A type's slice adds its adapter here in the commit that flips it to shipped. */
-export const PRODUCTION_ADAPTERS: readonly ArtifactAdapter[] = Object.freeze([]);
+/**
+ * This build's adapters. A type's slice adds its adapter here in the commit that flips it to shipped. Made on first
+ * use, never as this module loads: the whiteboard adapter's imports reach back to this module, so building it at load
+ * time would depend on which module an entry happened to load first.
+ */
+let production: readonly ArtifactAdapter[] | null = null;
+export const productionAdapters = (): readonly ArtifactAdapter[] => {
+  // The light and dark renderings the board check draws with; the fonts are found beside the bundle (`dist/panel/fonts`).
+  production ??= Object.freeze([createWhiteboardAdapter({ looks: { light: lightLook, dark: darkLook } })]);
+  return production;
+};
 
 // ---- the sentences every route and the CLI share ----
 

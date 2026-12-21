@@ -38,7 +38,7 @@ import { cliSystemStore } from './check/system-run.ts';
 import { parseEditsFile } from './edits/file.ts';
 import { isPlainTarget, resolveInside, samePath } from './paths.ts';
 import { classifyDir, DESIGN_FILE_READ_MAX_BYTES, isDesignFolder, isRealFolder, readPlainBounded, type PlainRead } from './root.ts';
-import { CONFLICT_ITEM_MESSAGE, createArtifactRegistry, PRODUCTION_ADAPTERS, type ArtifactRegistry } from './artifacts/registry.ts';
+import { CONFLICT_ITEM_MESSAGE, createArtifactRegistry, productionAdapters, type ArtifactRegistry } from './artifacts/registry.ts';
 import { readArtifactState } from './artifacts/store.ts';
 import type { ArtifactFacts, UnknownReason } from '../shared/artifact-types.ts';
 import { formatBoardSection, readBoardSection, type BoardReadSection } from './whiteboard/board-read.ts';
@@ -439,7 +439,7 @@ const lastCheckOf = async (folder: DesignFolder, design: DesignJson): Promise<Re
 export const readOneItem = async (input: ReadInput): Promise<ItemReadAnswer | null> => {
   const root = await openRoot(input.root);
   if (!SLUG_PATTERN.test(input.slug)) return null;
-  return readItemAt(root, input.slug, input.registry ?? createArtifactRegistry(undefined, PRODUCTION_ADAPTERS));
+  return readItemAt(root, input.slug, input.registry ?? createArtifactRegistry(undefined, productionAdapters()));
 };
 
 /** `dc read` text for an item that is not a page or canvas. */

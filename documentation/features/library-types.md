@@ -6,8 +6,9 @@ items of the new types. The library screens that show them (the Type filter, Mak
 Opened and the card for an item this build can't open) are described in
 [Library: types and making something new](../pages/library.md#types-and-making-something-new).
 
-In this build no new type ships yet: Data and Whiteboard are listed in the type registry but turned off, so the
-service can recognise their folders, show them as cards and keep them safe, but not make or open them.
+In this build the Whiteboard ships and Data does not: Data is listed in the type registry but turned off, so the
+service can recognise its folders, show them as cards and keep them safe, but not make or open them. A build from
+before Phase 4 PR 3 treats a whiteboard the same way.
 
 ## How the service tells a folder's type
 The service classifies every folder before it reads anything else in it, in this order:
@@ -49,7 +50,7 @@ still works, so the user can look at the files.
 - `GET /designs` lists the items under `artifacts`, newest first, beside `designs`. A `kind` filter lists only
   designs.
 - `POST /artifacts` makes a new item: `type`, `title`, `brief`, `projectDirectory` and optionally `sessionId`, and
-  no other field. A type this build doesn't ship answers 409 ("Whiteboards aren't available in this version of
+  no other field. A type this build doesn't ship answers 409 ("Data pages aren't available in this version of
   Design Chamber yet."); anything that is not a new type answers 400. The folder name comes from the title, in the
   same namespace as pages and canvases. The record is written first, then `artifact.json`, then the type's starting
   files, each one inside the new folder; if any step fails, the folder is removed again.

@@ -193,6 +193,15 @@ export const buildAgentGuide = ({ root, platform, checkCommand = null, types = A
   const sep = platform === 'win32' ? '\\' : '/';
   const designFolder = joinWith(sep, root, '<slug>') + sep;
   const foldersFile = joinWith(sep, root, '.chamber', 'folders.json');
+  const boards = types.some((spec) => spec.id === 'whiteboard' && spec.shipped);
+  // Where a workshop board goes: a page until whiteboards ship; once they do, the Types list says it, or (when a long
+  // root leaves no room for that list) this line.
+  const workshopLine = (withTypes: boolean): string[] =>
+    !boards
+      ? ['- A brainstorm, retro, journey or architecture board is a plan, not screens: put it on a page.']
+      : withTypes
+        ? []
+        : ['- A brainstorm, retro, journey or architecture board is a plan, not screens: make it a whiteboard.'];
   const linesFor = (withTypes: boolean): string[] => [
     guideMarkerLine(OWNERSHIP_PLACEHOLDER),
     '# Designs folder (Design Chamber)',
@@ -211,7 +220,7 @@ export const buildAgentGuide = ({ root, platform, checkCommand = null, types = A
     '- A **page** is one `index.html`, shown full screen like a browser tab.',
     '- A **canvas** is a wall of screens, each one shown at several device sizes side by side, like Claude Design. Each screen is `screens/<id>.html`.',
     '- Make a canvas when the user says canvas, or when the work has several screens or steps.',
-    '- A brainstorm, retro, journey or architecture board is a plan, not screens: put it on a page.',
+    ...workshopLine(withTypes),
     '',
     ...(withTypes ? typesSection(types) : []),
     '## Write order',

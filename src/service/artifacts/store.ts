@@ -46,7 +46,7 @@ import { ApiError } from '../http.ts';
 import { assertSlug, isSlug, replaceFileIfUnchanged, resolveInside, resolvePlainTarget, writeFileAtomic } from '../paths.ts';
 import { createFolderClassifier, folderFactsOf, folderErrorSentence, isDirectory, plainJsonOf, readPlainBounded } from '../root.ts';
 import { DESIGN_JSON_BUSY_MESSAGE, mintCommentId, moveToTrash } from '../store.ts';
-import { createArtifactRegistry, PRODUCTION_ADAPTERS, unknownItemMessage, unsupportedMessage, UNREADABLE_ITEM_MESSAGE, type ArtifactAdapter, type ArtifactRegistry } from './registry.ts';
+import { createArtifactRegistry, productionAdapters, unknownItemMessage, unsupportedMessage, UNREADABLE_ITEM_MESSAGE, type ArtifactAdapter, type ArtifactRegistry } from './registry.ts';
 
 /** A type's summary read may take this long before the card shows what it has (never a hung list). */
 export const SUMMARY_BUDGET_MS = 5000;
@@ -283,7 +283,7 @@ const isoOf = (ms: number): IsoDate => new Date(ms).toISOString();
 
 export const createArtifactStore = (options: ArtifactStoreOptions): ArtifactStore => {
   const { settings, log, hub } = options;
-  const registry = options.registry ?? createArtifactRegistry(undefined, PRODUCTION_ADAPTERS);
+  const registry = options.registry ?? createArtifactRegistry(undefined, productionAdapters());
   const types = registry.types;
   const now = options.now ?? ((): Date => new Date());
   const classify = createFolderClassifier(types);

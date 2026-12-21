@@ -20,6 +20,7 @@ import { ensureBoardStore } from '../../../src/service/whiteboard/board-store.ts
 import { createChatContext, serveRoutes } from '../../agent/helpers.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 import { addSticky, ARTIFACT, boardRegistry, sha256, WRITER } from './board-fixtures.ts';
+import { beforeBoardRegistry } from '../artifacts/fake-types.ts';
 
 const BOARD = `{
   "schema": "design-chamber/board@1",
@@ -42,7 +43,7 @@ const setup = async (t: TestContext, options: { shipped?: boolean } = {}) => {
   const tmp = await useTmpRoot(t, 'dc-board-chat-');
   const ctx = createChatContext(tmp);
   t.after(() => ctx.dispose());
-  if (options.shipped !== false) configureArtifactRegistry(ctx, boardRegistry());
+  configureArtifactRegistry(ctx, options.shipped === false ? beforeBoardRegistry() : boardRegistry());
   const { call, router } = await serveRoutes(t, ctx);
   registerEditRoutes(router, ctx);
   const dir = await tmp.writeDesign('ideas', { 'artifact.json': ARTIFACT, 'board.json': BOARD });
@@ -76,7 +77,7 @@ test('POST /chip for a whiteboard makes the board (one empty board page) and ans
   assert.match(empty.chip.text, /^Brief: none\./);
 });
 
-test('POST /chip for a whiteboard in this build (not shipped) is 409 with the newer-version sentence and makes nothing', async (t) => {
+test('POST /chip for a whiteboard in a build from before whiteboards shipped is 409 with the newer-version sentence and makes nothing', async (t) => {
   const { tmp, call } = await setup(t, { shipped: false });
   const reply = await call('/chip', { body: { kind: 'whiteboard', brief: 'A retro' } });
   assert.equal(reply.status, 409);

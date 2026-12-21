@@ -24,7 +24,7 @@ import { registerVersionsRoutes } from '../../src/service/routes/versions.ts';
 import { registerWhiteboardImportsRoutes } from '../../src/service/routes/whiteboard-imports.ts';
 import { registerWhiteboardMediaRoutes } from '../../src/service/routes/whiteboard-media.ts';
 import { NOT_A_WHITEBOARD_MESSAGE, registerWhiteboardsRoutes } from '../../src/service/routes/whiteboards.ts';
-import { fakeRegistry } from './artifacts/fake-types.ts';
+import { beforeBoardRegistry, fakeRegistry } from './artifacts/fake-types.ts';
 import { createFakeContext } from '../helpers/fake-context.ts';
 import { useServiceProcess } from '../helpers/service-process.ts';
 import { useTmpRoot } from '../helpers/tmp-root.ts';
@@ -150,7 +150,7 @@ test('the Phase 4 edit ops not built yet and a per-wall check answer not built a
 // ---- Phase 4 whiteboard (documentation/specs/phase-4-whiteboard-technical.md §5; build plan W-T0, C23, C27) ----
 // The 24 P4W routes are stubs behind the bearer check, the path-parameter gate and the whiteboard guard: a slug route
 // answers "Not built yet." only for a whiteboard of a registry that ships the type; a design, a missing folder, or a
-// whiteboard in this build (not shipped) is refused first. Nothing is read past the classification, nothing written.
+// whiteboard in a build that does not ship the type is refused first. Nothing is read past the classification, nothing written.
 
 const P4W = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4W');
 const P4W_ROOT = P4W.filter((key) => !key.includes(':slug'));
@@ -164,8 +164,8 @@ const serveBoard = async (t: TestContext, options: { shipped: boolean }) => {
   const tmp = await useTmpRoot(t, 'dc-p4w-stub-');
   const ctx = createFakeContext({ root: tmp.root });
   t.after(() => ctx.dispose());
-  // A registry that ships the whiteboard with a fake adapter, as its release will; without it, this build's own.
-  if (options.shipped) configureArtifactRegistry(ctx, fakeRegistry());
+  // A registry that ships the whiteboard with a fake adapter; without it, a build from before the whiteboard's release.
+  configureArtifactRegistry(ctx, options.shipped ? fakeRegistry() : beforeBoardRegistry());
   for (const register of [registerWhiteboardsRoutes, registerWhiteboardMediaRoutes, registerBoardTemplatesRoutes, registerWhiteboardImportsRoutes, registerExportJobRoutes]) register(router, ctx);
   const server = createServiceServer(router);
   await listenLoopback(server, 0);
@@ -264,7 +264,7 @@ test('whiteboard: with the token, every P4W stub answers 500 "Not built yet." on
   assert.deepEqual(await snapshot(tmp.root), before);
 });
 
-test('whiteboard: the guard refuses a design, a missing folder, and a whiteboard while this build does not ship the type', async (t) => {
+test('whiteboard: the guard refuses a design, a missing folder, and a whiteboard in a build that does not ship the type', async (t) => {
   const shipped = await serveBoard(t, { shipped: true });
   for (const key of P4W_SLUG) {
     const design = await shipped.call(key, (param) => (param === 'slug' ? 'shop' : boardSample(param)));
@@ -273,7 +273,7 @@ test('whiteboard: the guard refuses a design, a missing folder, and a whiteboard
     const missing = await shipped.call(key, (param) => (param === 'slug' ? 'nothing-here' : boardSample(param)));
     assert.equal(missing.status, 404, `${key} on a missing folder`);
   }
-  // This build: the whiteboard is not shipped, so its folder is the newer-type card and nothing past it is read.
+  // A build from before whiteboards shipped: its folder is the newer-type card and nothing past it is read.
   const own = await serveBoard(t, { shipped: false });
   const before = await snapshot(own.tmp.root);
   for (const key of P4W_SLUG) {

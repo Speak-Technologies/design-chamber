@@ -154,9 +154,9 @@ browser starts and the answer is "Design Chamber could not create a work folder 
 the file it points at. A picture that can't be saved (`.thumb.png` is a folder, the disk is full) answers
 "Design Chamber could not save the thumbnail.", said once and tried again on a refresh or a change.
 
-## Whiteboards (Phase 4, not shipped yet)
+## Whiteboards (Phase 4, shipped in PR 3)
 A whiteboard is a folder with `artifact.json` and `board.json`. It has no HTML of its own, so the
-service treats it differently from a page or canvas. Until whiteboards ship, every route below
+service treats it differently from a page or canvas. In a build from before whiteboards shipped, every route below
 answers "made with a newer Design Chamber" and reads or writes nothing.
 
 **Opening a board.** The editor asks for `board.json` and gets its text with a fingerprint

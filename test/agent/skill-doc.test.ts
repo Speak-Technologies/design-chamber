@@ -23,7 +23,7 @@ import {
   skillReferenceDocs,
   splitDesignRules,
 } from '../../src/shared/agent/skill-doc.ts';
-import { filterTypeLines } from '../../src/shared/agent/type-filter.ts';
+import { filterTypeLines, shippedTypesOf } from '../../src/shared/agent/type-filter.ts';
 import { SKILL_TEXT_MAX_MERGED } from '../../src/shared/limits.ts';
 import { REPO_RULES } from './helpers.ts';
 import { EVERYTHING, existingShipped, NOTHING, realSkillInput } from './playbook-input.ts';
@@ -148,7 +148,7 @@ describe('buildBundledSkill (§U2.4)', () => {
     const block = skill.slice(skill.indexOf('## What you can do'), skill.indexOf(CHOOSER_HEADING));
     assert.ok(skill.indexOf('## What you can do') > 0 && block.length > 0);
     for (const tool of [LIST_TOOL_NAME, READ_TOOL_NAME, CHECK_TOOL_NAME, LOOK_TOOL_NAME]) assert.ok(block.includes(`- ${tool}: `), tool);
-    assert.ok(block.includes('- /design and /page start a design with the rules attached. To build a design system with the user, use /design-system or the design-system-builder skill.'));
+    assert.ok(block.includes('- /design and /page start a design with the rules attached. /board starts a whiteboard. To build a design system with the user, use /design-system or the design-system-builder skill.'));
     assert.ok(block.includes('Without these tools, read the comments in design.json and .chamber/check.json yourself; never change either.'));
     assert.ok(skill.indexOf(CHOOSER_HEADING) < skill.indexOf('## How to work'));
   });
@@ -175,7 +175,7 @@ describe('buildBundledSkill (§U2.4)', () => {
     assert.equal(count(paragraph ?? ''), 1, 'the paragraph is in the skill exactly once');
     assert.equal(count('**References and examples.**'), 1);
     // The chooser's own ways-out line is the only other mention; skill-doc.ts adds none.
-    const outsideChooser = skill.replace(filterTypeLines(input.chooser, NOTHING, 'c').trim(), '');
+    const outsideChooser = skill.replace(filterTypeLines(input.chooser, shippedTypesOf(), 'c').trim(), '');
     assert.equal(outsideChooser.split('reference/ways-out.md').length - 1, 1, 'skill-doc.ts adds no second pointer');
     assert.equal(outsideChooser.split('examples/').length - 1, 1, 'nor a second mention of the examples folder');
     assert.ok(skill.length <= BUNDLED_SKILL_TEXT_MAX, `${skill.length} characters`);

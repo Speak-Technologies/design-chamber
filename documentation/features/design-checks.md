@@ -714,7 +714,7 @@ control and direction characters removed (in `show` they are written as JSON esc
 invisible characters (an emoji's U+FE0F, joined emoji, keycaps, Persian ZWNJ, soft hyphens) are also written as `\u` escapes
 while the file holds the character itself, so when any line was escaped the head says so and to find the line by its number
 rather than by pasting the shown text.
-Until whiteboards ship in a build, both commands answer that build's "doesn't know the type" sentence.
+A build from before whiteboards shipped answers both commands with its "doesn't know the type" sentence.
 
 **Where it lives:** `src/shared/board/check-rules.ts` (the rules on the placed model), `src/shared/board/picture-plan.ts`
 (which pictures), `src/service/whiteboard/check.ts` (the check adapter, the trusted render, `lookParts`),

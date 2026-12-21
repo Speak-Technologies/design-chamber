@@ -1,4 +1,4 @@
-<!-- design-chamber:guide v1 sha256:7f70ea8f8d4d1ea3c4b5a08fbc75ee9b0cd5485e0ee096dcdcbfef77bfa8bbd2 -->
+<!-- design-chamber:guide v1 sha256:fb9b738516a8d1ef90a87aaa0e50d98e5f805b186df2853489c647868ae7c735 -->
 # Designs folder (Design Chamber)
 
 This folder, `C:\Users\you\Documents\Designs`, is the user's designs folder for Design Chamber, the design viewer inside OpenChamber. The user sets it in Design Chamber settings (the default is `~/Documents/Designs`). Designs saved anywhere else do not show up.
@@ -14,7 +14,6 @@ This folder, `C:\Users\you\Documents\Designs`, is the user's designs folder for 
 - A **page** is one `index.html`, shown full screen like a browser tab.
 - A **canvas** is a wall of screens, each one shown at several device sizes side by side, like Claude Design. Each screen is `screens/<id>.html`.
 - Make a canvas when the user says canvas, or when the work has several screens or steps.
-- A brainstorm, retro, journey or architecture board is a plan, not screens: put it on a page.
 
 ## Types
 
@@ -23,6 +22,7 @@ Before you write a file, pick what to make, and say it in one line with the reas
 - Page: one HTML page shown full screen. A landing page, one email, a poster, a one-page report.
 - Canvas: screens side by side, each at one or more sizes. App flows, a site with several pages, carousels, ad sets, decks, storyboards, options to compare.
 - Design system: the look a team reuses: tokens, type, components, brand. Use /design-system or the design-system-builder skill.
+- Whiteboard: a free board of stickies, shapes, arrows, mind maps, pictures and sections that the user moves by hand. Mind maps, brainstorms, retros, journeys, architecture, roadmaps.
 - PDF, pictures, slides, Present, Hand off and references are ways out of a type, not types.
 
 The design-chamber skill's reference/choose.md has worked examples.

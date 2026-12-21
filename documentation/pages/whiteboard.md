@@ -6,9 +6,9 @@ first-use hint, the message box under it and the screens for a board that can't 
 (drawing, selecting, moving) is the board view. Specs: `documentation/specs/phase-4-whiteboard.md` (what the
 user sees) and `documentation/specs/phase-4-whiteboard-technical.md` (AD-9, AD-18 to AD-20).
 
-**Status:** built end to end and checked in the visual harness (the `whiteboard-editor` scenario). Whiteboards are
-still hidden in this build (`shipped: false` in `src/shared/artifact-types.ts`): the library lists no whiteboard and
-nothing here can be reached until the flag is turned on. The harness turns it on for one run with `?ship=whiteboard`.
+**Status:** built end to end, shipped (Phase 4 PR 3), and checked in the visual harness (the `whiteboard-editor`
+scenario). Not yet seen on a real host: a folder install, the bundled fonts there, a real phone, a real IME and a
+screen reader.
 
 Code: `src/ui/whiteboard/editor/` (`board-editor.ts` connects the board file, the view, the tools, the mind map, the
 chrome, the screen-reader mirror, the message box and Versions; `editor-model.ts` holds its rules that need no page),

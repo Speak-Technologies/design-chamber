@@ -16,6 +16,12 @@ export const CONTENT_FILE: Readonly<Record<FakeTypeId, string>> = { data: 'data.
 export const shippedTypes = (ids: readonly FakeTypeId[] = ['data', 'whiteboard']): readonly Readonly<ArtifactTypeSpec>[] =>
   ARTIFACT_TYPES.map((spec) => (ids.includes(spec.id as FakeTypeId) ? { ...spec, shipped: true } : spec));
 
+/** The types of a build from before the whiteboard's release: the whiteboard named, not shipped. */
+export const beforeBoardTypes = (): readonly Readonly<ArtifactTypeSpec>[] => ARTIFACT_TYPES.map((spec) => (spec.id === 'whiteboard' ? { ...spec, shipped: false } : spec));
+
+/** The registry of a build from before the whiteboard's release: no type of its own ships, so no adapter. */
+export const beforeBoardRegistry = (): ArtifactRegistry => createArtifactRegistry(beforeBoardTypes(), []);
+
 export type FakeAdapterOptions = {
   /** Replaces the scaffold (a test of a bad path or a failing write). */
   scaffold?: ArtifactAdapter['scaffold'];

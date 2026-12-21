@@ -27,7 +27,7 @@ import {
 
 import { extractHtml } from '../shared/agent/html-extract.ts';
 import { clip, oneLine } from '../shared/agent/context.ts';
-import type { AskElement, BoardAskTarget, ChipFiling, FromFileResponse, MembershipResult, OpenIntent, PromptBody, PromptResponse, SystemOpenTarget } from '../shared/api.ts';
+import type { AskElement, BoardAskTarget, ChipBody, ChipFiling, FromFileResponse, MembershipResult, OpenIntent, PromptBody, PromptResponse, SystemOpenTarget } from '../shared/api.ts';
 import { stripDisplayControls } from '../shared/display-text.ts';
 import type { AnchorState, BuildChipData, Chip, DesignChip, DesignKind, Outbox } from '../shared/types.ts';
 import { CHIP_PROVIDER_ID } from '../shared/types.ts';
@@ -52,7 +52,7 @@ export const MESSAGES = {
   startFailed: "Couldn't start a chat for this design. It is in your Designs list; try Continue in chat.",
   sendFailed: "The revision didn't reach the chat. Your comments are still open; try again.",
   nothingToSend: 'There are no open comments to send.',
-  unknownCommand: 'Design Chamber knows /design, /page and /design-system only.',
+  unknownCommand: 'Design Chamber knows /design, /page, /board and /design-system only.',
   noSessionSelected: 'Open a chat first, then try again.',
   markFailed: 'Sent, but the comments could not be marked as sent. Resolve them by hand so they are not sent again.',
   savedPage: (title: string) => `Saved as page “${title}”.`,
@@ -627,7 +627,7 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
 
   const flows: Flows = {
     resolveSlashCommand: async ({ command, args }) => {
-      const kind: DesignKind | null = command === 'design' ? 'canvas' : command === 'page' ? 'page' : null;
+      const kind: ChipBody['kind'] | null = command === 'design' ? 'canvas' : command === 'page' ? 'page' : command === 'board' ? 'whiteboard' : null;
       if (!kind && command !== 'design-system') throw new FlowError('unknown-command', MESSAGES.unknownCommand);
       const ready = host.ready.get();
       const projectDirectory = ready?.directory ?? null;

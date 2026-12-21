@@ -15,6 +15,7 @@ import { isDesignFolder } from '../../../src/service/root.ts';
 import { createDesignStore } from '../../../src/service/store.ts';
 import { createFakeContext } from '../../helpers/fake-context.ts';
 import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
+import { beforeBoardRegistry, beforeBoardTypes } from './fake-types.ts';
 
 /** Every file and folder under `dir` with its bytes (folders as `/`), sorted: a byte-for-byte picture. */
 const snapshot = async (dir: string, prefix = ''): Promise<string[]> => {
@@ -33,9 +34,9 @@ const rig = async (t: TestContext): Promise<{ tmp: TmpRoot; designs: ReturnType<
   const tmp = await useTmpRoot(t, 'dc-old-build-');
   const ctx = createFakeContext({ root: tmp.root });
   t.after(() => ctx.dispose());
-  // This build's registry: Data and Whiteboard are not shipped.
-  const designs = createDesignStore({ settings: ctx.settings, log: ctx.log });
-  const items = createArtifactStore({ settings: ctx.settings, log: ctx.log });
+  // The registry of a build from before the whiteboard's release: Data and Whiteboard are not shipped.
+  const designs = createDesignStore({ settings: ctx.settings, log: ctx.log, types: beforeBoardTypes() });
+  const items = createArtifactStore({ settings: ctx.settings, log: ctx.log, registry: beforeBoardRegistry() });
   t.after(() => items.dispose());
   return { tmp, designs, items };
 };

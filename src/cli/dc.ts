@@ -39,7 +39,7 @@ import { cliSystemStore, runSystemCheck } from '../service/check/system-run.ts';
 import { resolveSystemTarget, resolveTarget } from '../service/check/target.ts';
 import { resolveBrowser } from '../service/chrome.ts';
 import { classifyDir, defaultDesignsRoot, isDesignFolder, isDirectory } from '../service/root.ts';
-import { createArtifactRegistry, PRODUCTION_ADAPTERS, unknownItemMessage, type ArtifactRegistry } from '../service/artifacts/registry.ts';
+import { createArtifactRegistry, productionAdapters, unknownItemMessage, type ArtifactRegistry } from '../service/artifacts/registry.ts';
 import { artifactTypeOf, type FolderClass } from '../shared/artifact-types.ts';
 import { withMessage } from '../shared/checks.ts';
 import { readSettingsFile, settingsFilePath } from '../service/settings.ts';
@@ -422,7 +422,7 @@ const main = async (): Promise<number> => {
     return checkSystem({ root, settings, id: command.system, json: command.json, staticOnly: command.staticOnly, chromePath, area: command.area, scheme: command.scheme, screens: command.screens });
   }
   if (command.kind === 'look-system') return lookSystem({ root, settings, command, chromePath });
-  const registry = createArtifactRegistry(undefined, PRODUCTION_ADAPTERS);
+  const registry = createArtifactRegistry(undefined, productionAdapters());
   const target = await resolveTarget(
     { arg: command.target, root, cwd: process.cwd() },
     { path, realpath, isDesignFolder, classify: (dir, slug) => classifyDir(dir, slug, registry.types), platform: process.platform },

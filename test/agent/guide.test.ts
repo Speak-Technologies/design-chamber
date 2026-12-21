@@ -102,7 +102,7 @@ describe('buildAgentGuide (§4)', () => {
       'at most 63 characters',             // 2 slug rule
       'A **page** is one `index.html`',    // 3 page
       'A **canvas** is a wall of screens', // 3 canvas
-      'A brainstorm, retro, journey',      // 3 plan-board hint
+      '- Whiteboard: a free board',        // 3 plan boards: the Types list (whiteboards ship)
       'Write `design.json` first',         // 4 write order
       'No CDNs, no Google Fonts',          // 5 offline
       'Relative paths only',               // 6

@@ -1,8 +1,9 @@
 # Whiteboard: the service side
 
-Whiteboards are being built in Phase 4 and are **not shipped yet**: the type is switched off, so a
-whiteboard folder shows as a card from a newer Design Chamber and every route here refuses it
-without reading or writing anything. This page describes what is built behind that switch. The
+Whiteboards ship from Phase 4 PR 3: the library lists and makes them, `/board` starts one from a chat, and
+`dc check`, `dc look` and `dc read` cover them. A build from before that release shows a whiteboard folder as a card
+from a newer Design Chamber, and every route there refuses it without reading or writing anything. Media, imports,
+templates and embeds are not built yet (their routes answer "Not built yet." and nothing in the UI calls them). The
 screen itself is in [pages/whiteboard.md](../pages/whiteboard.md).
 
 ## What it does

@@ -101,10 +101,19 @@ test('refusals exit 2 with their sentence before anything is drawn or written', 
 
 test('an item of a type this build cannot picture exits 2 and writes nothing', async (t) => {
   const tmp = await useTmpRoot(t);
+  const dir = await tmp.writeDesign('sales', { 'artifact.json': { type: 'data', title: 'Sales' } });
+  const ran = await dc(tmp, ['look', 'sales']);
+  assert.equal(ran.code, 2);
+  assert.match(ran.err.trim(), /^This Design Chamber (can't picture a data page yet\.|doesn't know the type "data"\. Use canvas or page\.)$/);
+  assert.equal(existsSync(path.join(dir, '.chamber')), false);
+});
+
+test('a whiteboard with no board.json yet exits 2 with the sentence to run dc check, and writes nothing', async (t) => {
+  const tmp = await useTmpRoot(t);
   const dir = await tmp.writeDesign('board', { 'artifact.json': { type: 'whiteboard', title: 'Board' } });
   const ran = await dc(tmp, ['look', 'board']);
   assert.equal(ran.code, 2);
-  assert.match(ran.err.trim(), /^This Design Chamber (can't picture a whiteboard yet\.|doesn't know the type "whiteboard"\. Use canvas or page\.)$/);
+  assert.equal(ran.err.trim(), "board.json can't be read right now (it may be mid-write, or it has a problem). Run dc check to see which, then try again.");
   assert.equal(existsSync(path.join(dir, '.chamber')), false);
 });
 
