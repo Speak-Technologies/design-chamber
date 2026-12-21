@@ -638,4 +638,25 @@
   flex: none;
   margin-left: auto;
 }
+/* Icon only where the button shares the tools row (a single page on the rail): the word stays for a screen reader. */
+.dc-layers-button[data-iconly='true'] {
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+.dc-layers-button[data-iconly='true'] .dc-btn-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .dc-layers-button[data-iconly='true'] {
+    width: var(--dc-touch);
+    height: var(--dc-touch);
+  }
+}
 /* ===== end canvas layers ===== */

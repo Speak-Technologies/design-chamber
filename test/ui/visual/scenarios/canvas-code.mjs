@@ -58,7 +58,12 @@ export const run = async (helpers) => {
     }
 
     // 1. a part picked from its Layers row, then the Code tab
-    await p.click('.oc-sdk-btn', { text: 'Layers' });
+    // A phone has no Layers button (its toolbar rows have no room): the drawer is in the ⋯ menu.
+    if (phone) {
+      await p.click('.dc-toolbar-compact .dc-iconbtn[aria-label="More actions"]');
+      await p.waitFor(`return !!doc.querySelector('.oc-sdk-popup [role=menuitem]')`, 'the menu');
+      await p.click('.oc-sdk-popup [role=menuitem]', { text: 'Layers' });
+    } else await p.click('.oc-sdk-btn', { text: 'Layers' });
     await p.waitFor(`return !!doc.querySelector('${ROWS}')`, 'the layer rows', 15000);
     await p.type('.dc-layers-filter', 'Small-batch');
     await checkSoon(async () => (await p.guest(`return [...doc.querySelectorAll('${ROWS} .dc-layer-name')].some((n) => n.textContent === 'p')`)), `${tag}: the filter finds the paragraph`);

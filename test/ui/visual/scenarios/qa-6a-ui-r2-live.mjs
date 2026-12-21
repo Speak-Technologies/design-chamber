@@ -64,12 +64,14 @@ export const run = async (h) => {
   console.log(`  R2 after the agent rewrote the rule under the draft: ${await state()}`);
   await p.shot(`${tag}-R2-draft-and-agent-rewrite`);
   check((await value(TEXT)) === 'font-size: 18px;', `${tag}: R2. the draft is kept when the agent rewrites the rule it is for`);
+  check(straight((await text('.dc-code-note')) ?? '').startsWith('This file changed'), `${tag}: R2. the panel says the file changed`);
   if (!(await disabled(SAVE))) {
     await p.click(SAVE);
     await p.settle(5000);
     console.log(`  R2 after Save: ${await state()}; notice: ${JSON.stringify(await text('.dc-edit-notice .oc-sdk-banner-title'))}`);
   }
   console.log(`  R2 the file now:\n${await readFile(css, 'utf8')}`);
+  check((await readFile(css, 'utf8')).includes('letter-spacing: 1px'), `${tag}: R2. Save did not write over the agent's new declarations`);
 
   // ---------------------------------------------------------------- R3. two rules of one selector; the agent adds a third above
   await p.settle(3000);
@@ -101,6 +103,7 @@ export const run = async (h) => {
     const now = await readFile(css, 'utf8');
     console.log(`  R3 the file after Save:\n${now}`);
     const wrong = now.includes('font-size: 16px') === false && now.includes('200, 0, 0');
+    check(!wrong && now.includes('rgb(0, 0, 200)') && now.includes('font-size: 16px'), `${tag}: R3. the draft was written into the colour rule and the font-size rule is untouched`);
     console.log(`  R3 RESULT: ${wrong ? 'the draft typed for the colour rule was written into the FONT-SIZE rule (font-size is gone, the colour rule is untouched)' : 'the draft went into the colour rule, or nothing was written'}`);
   }
 

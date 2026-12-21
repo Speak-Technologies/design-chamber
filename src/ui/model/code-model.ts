@@ -191,6 +191,29 @@ export const boxResets = (input: { keep: boolean; hasDraft: boolean; before: str
   return input.before !== input.after;
 };
 
+/**
+ * Drafts after the file was read again. Each draft remembers the text of the piece it was typed over (`over`). A piece's id is
+ * its place among rules of one selector, and an agent that adds a rule of that selector above moves it: the id then names another
+ * rule, and the draft would be shown, and saved, as that rule's declarations. So a draft stays only on a piece that still has
+ * the text it was typed over; else it moves to the ONE editable piece with the same selector and place that has it; else it is
+ * `stale` (the rule was rewritten or is gone): the panel keeps the draft, says the file changed and does not adopt the new file.
+ */
+export type DraftPlan = { moves: { from: string; to: string }[]; stale: string[] };
+export const reconcileDrafts = (input: { drafts: ReadonlyMap<string, string>; before: readonly CodePiece[]; after: readonly CodePiece[] }): DraftPlan => {
+  const moves: DraftPlan['moves'] = [];
+  const stale: string[] = [];
+  for (const [id, over] of input.drafts) {
+    const same = input.after.find((piece) => piece.id === id);
+    if (same !== undefined && same.text === over) continue;
+    const old = input.before.find((piece) => piece.id === id);
+    const found = old === undefined ? [] : input.after.filter((piece) => piece.id !== id && piece.editable && piece.selector === old.selector && piece.place === old.place && piece.text === over);
+    const one = found.length === 1 ? found[0] : undefined;
+    if (one === undefined) stale.push(id);
+    else moves.push({ from: id, to: one.id });
+  }
+  return { moves, stale };
+};
+
 // ---------------------------------------------------------------- typing
 
 export type TextCheck =

@@ -23,6 +23,7 @@ import {
   CODE_COPY,
   checkText,
   boxResets,
+  reconcileDrafts,
   codeRefusalOf,
   filesToRead,
   piecesOf,
@@ -77,6 +78,8 @@ type CodeSession = {
   activeId: string;
   /** What was typed per piece, kept while the user looks at another piece of the same part. */
   typed: Map<string, string>;
+  /** For each draft, the text of the piece it was typed over: how a draft finds its rule again after the file is read again. */
+  typedOver: Map<string, string>;
   resetKey: number;
   busy: boolean;
   refusal: { text: string; stale: boolean; line: number | null } | null;
@@ -88,6 +91,9 @@ type Tree = { screen: string | null; sha: string; key: string; rows: LayerRow[];
 
 /** After a Save: how many times, and how far apart, the file is read again while the board's copy of the stylesheet catches up. */
 const SAVE_REREADS = 6;
+/** A read that keeps the panel (the file changed) when the board's frame doesn't answer yet: how many more tries, and how far apart. */
+const CODE_REREADS = 6;
+const CODE_REREAD_MS = 700;
 const SAVE_REREAD_MS = 500;
 
 const dirOf = (file: string): string => file.slice(0, Math.max(0, file.lastIndexOf('/')));
@@ -514,9 +520,19 @@ export const mount: FeatureMount = (ctx) => {
   };
 
   /** Read the part and its stylesheets afresh. `keep`: the typed text stays (a reload after the file changed). */
-  const readCode = async (current: CodeSession, keep: boolean): Promise<void> => {
+  const readCode = async (current: CodeSession, keep: boolean, adopt = false, attempt = 0): Promise<void> => {
     const answer = await readPart(wall, slug, current.pick);
     if (disposed || codeSession !== current) return;
+    if (!answer.ok && keep && current.phase === 'ready') {
+      // The board is loading the changed file and its frame doesn't answer yet. What the panel shows (and any draft) stays; it asks
+      // again a moment later, a few times, instead of swapping the whole panel for "didn't answer".
+      if (attempt < CODE_REREADS) {
+        window.setTimeout(() => {
+          if (!disposed && codeSession === current && current.phase === 'ready' && !current.busy) void readCode(current, keep, adopt, attempt + 1);
+        }, CODE_REREAD_MS);
+      }
+      return;
+    }
     if (!answer.ok) {
       current.phase = 'failed';
       current.failed = answer.sentence;
@@ -532,9 +548,8 @@ export const mount: FeatureMount = (ctx) => {
     );
     if (disposed || codeSession !== current) return;
     const was = activePiece(current)?.text ?? null;
-    current.part = part;
-    current.files = files;
-    current.pieces = piecesOf({
+    const before = current.pieces;
+    const fresh = piecesOf({
       report: part.report,
       screen: { rel: canvas ? `screens/${current.pick.screen ?? ''}.html` : 'index.html', title: screenTitle(current.pick.screen), read: { ok: true, text: part.source.text, sha256: part.source.sha256 } },
       own: { decls: part.check.own.map((decl) => ({ prop: decl.prop, value: decl.value })), blocked: part.check.styleBlocked },
@@ -542,7 +557,45 @@ export const mount: FeatureMount = (ctx) => {
       locked: lockedPart(current.pick.screen, part),
       readOnly: off(),
     });
-    if (!keep) current.typed.clear();
+    // Words typed stay with the rule they were typed for. A rule of the same selector added above moves ids: the draft follows its
+    // rule. A rule the agent rewrote or removed: the draft stays, the panel says the file changed and takes nothing of the new
+    // file until the user chooses Reload and try again (its Save would otherwise replace the agent's new declarations).
+    if (keep && current.typedOver.size > 0) {
+      const plan = reconcileDrafts({ drafts: current.typedOver, before, after: fresh });
+      if (plan.stale.length > 0 && !adopt) {
+        current.refusal = codeRefusalOf({ code: 'stale', message: '' });
+        paintCode();
+        return;
+      }
+      const typed = new Map(current.typed);
+      const over = new Map(current.typedOver);
+      for (const move of plan.moves) {
+        current.typed.delete(move.from);
+        current.typedOver.delete(move.from);
+      }
+      for (const move of plan.moves) {
+        const text = typed.get(move.from);
+        const was = over.get(move.from);
+        if (text !== undefined) current.typed.set(move.to, text);
+        if (was !== undefined) current.typedOver.set(move.to, was);
+        if (current.activeId === move.from) current.activeId = move.to;
+      }
+      for (const id of plan.stale) {
+        const there = fresh.find((piece) => piece.id === id);
+        if (there === undefined) {
+          current.typed.delete(id);
+          current.typedOver.delete(id);
+        } else current.typedOver.set(id, there.text);
+      }
+      if (adopt) current.refusal = null;
+    }
+    current.part = part;
+    current.files = files;
+    current.pieces = fresh;
+    if (!keep) {
+      current.typed.clear();
+      current.typedOver.clear();
+    }
     if (!current.pieces.some((piece) => piece.id === current.activeId)) current.activeId = 'own';
     current.phase = 'ready';
     // The box takes the file's text when nothing is typed and the file changed under it (an Undo, the agent's rewrite): left alone,
@@ -557,7 +610,7 @@ export const mount: FeatureMount = (ctx) => {
 
   const beginCode = (pick: WallPick): void => {
     if (codeSession !== null) wall.previewStyle(codeSession.pick, null);
-    const current: CodeSession = { pick, phase: 'loading', part: null, failed: null, files: new Map(), pieces: [], activeId: 'own', typed: new Map(), resetKey: 0, busy: false, refusal: null, saved: false };
+    const current: CodeSession = { pick, phase: 'loading', part: null, failed: null, files: new Map(), pieces: [], activeId: 'own', typed: new Map(), typedOver: new Map(), resetKey: 0, busy: false, refusal: null, saved: false };
     codeSession = current;
     paintCode();
     void readCode(current, false);
@@ -567,6 +620,7 @@ export const mount: FeatureMount = (ctx) => {
     const current = codeSession;
     const piece = current === null ? undefined : activePiece(current);
     if (current === null || piece === undefined) return;
+    if (!current.typedOver.has(piece.id)) current.typedOver.set(piece.id, piece.text);
     current.typed.set(piece.id, text);
     current.refusal = null;
     current.saved = false;
@@ -589,6 +643,7 @@ export const mount: FeatureMount = (ctx) => {
       if (disposed) return;
       saved(response);
       current.typed.delete(piece.id);
+      current.typedOver.delete(piece.id);
       current.saved = true;
       wall.previewStyle(current.pick, null);
       current.busy = false;
@@ -619,6 +674,7 @@ export const mount: FeatureMount = (ctx) => {
     const piece = current === null ? undefined : activePiece(current);
     if (current === null || piece === undefined) return;
     current.typed.delete(piece.id);
+    current.typedOver.delete(piece.id);
     current.refusal = null;
     current.resetKey += 1;
     syncCodePreview(current);
@@ -629,7 +685,7 @@ export const mount: FeatureMount = (ctx) => {
     const current = codeSession;
     if (current === null) return;
     current.refusal = null;
-    void readCode(current, true);
+    void readCode(current, true, true);
   };
 
   // ---------------------------------------------------------------- Crop
@@ -826,11 +882,19 @@ export const mount: FeatureMount = (ctx) => {
     return target === null ? null : replaceLabelOf(target);
   };
 
-  // The Layers button: the page's toolbar (after References), or the rail's second header row.
-  const layersButton = btn({ label: LAYERS_COPY.title, variant: 'outline', size: ctx.surface === 'page' ? 'sm' : 'xs', icon: 'layers', pressed: false, onClick: () => ctx.drawers.toggle('layers') });
-  // The full-screen page: the toolbar. A canvas on the rail: the Wall row (the tools row has no room at 320 px). A single-page design
-  // on the rail has no Wall row and no zoom controls, so its tools row has the room; a phone's Wall row shows only with several walls, so it uses the tools row too.
-  (ctx.surface === 'page' ? ctx.slots.referencesSlot : ctx.isPage || phone ? ctx.slots.railTools : ctx.slots.railRowSlot).append(layersButton.el);
+  // The Layers button. The full-screen page: the toolbar. A canvas on the rail: the Wall row, which has room for the word. A single-page
+  // design on the rail shares its row with the mode controls (there is no Wall row and no zoom there), and at 320 px that row has room
+  // for the icon only: the word stays as aria-label and tooltip. A phone's rows have no room at all: Layers is in its ⋯ menu.
+  const inWallRow = ctx.surface !== 'page' && !ctx.isPage && !phone;
+  const layersButton = btn({ label: LAYERS_COPY.title, variant: 'outline', size: ctx.surface === 'page' ? 'sm' : 'xs', icon: 'layers', title: LAYERS_COPY.title, pressed: false, onClick: () => ctx.drawers.toggle('layers') });
+  layersButton.el.classList.add('dc-layers-button');
+  layersButton.el.setAttribute('aria-label', LAYERS_COPY.title);
+  if (ctx.surface === 'page' && !phone) ctx.slots.referencesSlot.append(layersButton.el);
+  else if (inWallRow) ctx.slots.railRowSlot.append(layersButton.el);
+  else if (!phone) {
+    layersButton.el.dataset.iconly = 'true';
+    ctx.slots.railTools.append(layersButton.el);
+  }
   const offDrawer = ctx.drawers.onChange(() => layersButton.set({ pressed: isOpen() }));
 
   seams.set(wall, {

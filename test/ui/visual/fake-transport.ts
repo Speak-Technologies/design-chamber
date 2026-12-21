@@ -44,6 +44,8 @@ export type RouteOverrides = {
   clear(): void;
   /** How many requests the route has had (answered by an override or the fake backend), for a scenario that counts clicks. */
   hits(key: RouteKey): number;
+  /** The body of the route's latest request, parsed (null before any, or when it has none). */
+  lastBody(key: RouteKey): unknown;
 };
 
 export type FakeTransport = { serviceRequest(request: GuestRequest): Promise<GuestRequestResult>; backend: FakeBackend; routes: RouteOverrides };
@@ -84,7 +86,17 @@ export const createFakeTransport = (): FakeTransport => {
     set: (key, override) => void (override === null ? overrides.delete(key) : overrides.set(key, override)),
     clear: () => overrides.clear(),
     hits: (key) => hitCounts.get(key) ?? 0,
+    lastBody: (key) => {
+      const text = lastBodies.get(key);
+      if (typeof text !== 'string') return null;
+      try {
+        return JSON.parse(text);
+      } catch {
+        return null;
+      }
+    },
   };
+  const lastBodies = new Map<RouteKey, unknown>();
   const hitCounts = new Map<RouteKey, number>();
 
   const serviceRequest = async (request: GuestRequest): Promise<GuestRequestResult> => {
@@ -92,6 +104,7 @@ export const createFakeTransport = (): FakeTransport => {
     if (!matched) return json(404, { error: 'not-found', message: 'Unknown route.' });
     const query = request.query ?? {};
     hitCounts.set(matched.key, (hitCounts.get(matched.key) ?? 0) + 1);
+    lastBodies.set(matched.key, request.body === undefined ? null : request.body);
     const override = overrides.get(matched.key);
     if (override) {
       if (override.delayMs) await new Promise((resolve) => setTimeout(resolve, override.delayMs));

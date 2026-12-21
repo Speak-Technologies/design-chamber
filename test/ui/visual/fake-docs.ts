@@ -68,7 +68,7 @@ export const coffeeHome = (): string =>
  <div class="card"><h3>Roast to order</h3><p>Nothing sits on a shelf. Your bag is roasted after you pay.</p></div>
  <div class="card"><h3>Skip any month</h3><p>Pause, swap or cancel from one page — no emails.</p></div>
 </div></section>
-<section><img src="${BEANS}" alt="Roasted beans in a paper bag" width="320" height="200" style="width:320px;height:200px;object-fit:cover;border-radius:12px"></section>`,
+<section><img src="${BEANS}" alt="Roasted beans in a paper bag" width="320" height="200" style="width:320px;height:200px;object-fit:cover;border-radius:12px"></section><section><img src="${BEANS}" alt="A cup on the counter" width="160" height="100" style="width:160px;height:100px;object-fit:cover;border-radius:12px"></section>`,
     `@media (max-width:640px){section:nth-of-type(1){grid-template-columns:1fr!important;padding-top:16px!important}}`,
   );
 

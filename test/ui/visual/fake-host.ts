@@ -22,6 +22,7 @@ export type FakeHooks = Pick<FakeTransport['backend'], 'writePending' | 'writeFi
   route: FakeTransport['routes']['set'];
   clearRoutes: FakeTransport['routes']['clear'];
   routeHits: FakeTransport['routes']['hits'];
+  routeLastBody: FakeTransport['routes']['lastBody'];
   /** The free canvas: layout.json, the layout op and agent notes (`fake-layout.ts`). */
   layout: FakeLayoutHooks;
   walls: FakeWallsHooks;
@@ -109,6 +110,7 @@ export const installFakeHost = <T extends HostLike>(real: T): T => {
     route: fake.routes.set,
     clearRoutes: fake.routes.clear,
     routeHits: fake.routes.hits,
+    routeLastBody: fake.routes.lastBody,
     layout: layout.hooks,
     walls: walls.hooks,
     sizes: sizes.hooks,

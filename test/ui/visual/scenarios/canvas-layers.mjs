@@ -62,7 +62,12 @@ export const run = async (helpers) => {
     }
 
     // 1. the Layers button opens the tree
-    await p.click('.oc-sdk-btn', { text: 'Layers' });
+    // A phone has no Layers button (its toolbar rows have no room): the drawer is in the ⋯ menu.
+    if (phone) {
+      await p.click('.dc-toolbar-compact .dc-iconbtn[aria-label="More actions"]');
+      await p.waitFor(`return !!doc.querySelector('.oc-sdk-popup [role=menuitem]')`, 'the menu');
+      await p.click('.oc-sdk-popup [role=menuitem]', { text: 'Layers' });
+    } else await p.click('.oc-sdk-btn', { text: 'Layers' });
     await p.waitFor(`return document.querySelectorAll(${JSON.stringify(ROWS)}).length > 0 || !!doc.querySelector('${ROWS}')`.replace('document.', 'doc.'), 'the layer rows', 15000);
     await p.settle(400);
     const total = await count(ROWS);

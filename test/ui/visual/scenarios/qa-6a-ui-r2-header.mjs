@@ -52,7 +52,13 @@ export const run = async (helpers) => {
         const without = await measure();
         console.log(`  ${tag}: with Layers ${JSON.stringify(withButton)}`);
         console.log(`  ${tag}: without    barH ${without.barH}, tool rows ${without.toolRows}`);
-        check(withButton.layers !== null && withButton.layers.pressable, `${tag}: the Layers button is on screen and can be pressed`);
+        if (shape.tag.startsWith('phone')) {
+          // A phone's rows have no room for a button: Layers is an entry of the ⋯ menu, and the header is what it was.
+          check(withButton.layers === null, `${tag}: a phone has no Layers button in its rows`);
+          await p.click('.dc-toolbar-compact .dc-iconbtn[aria-label="More actions"]');
+          await p.waitFor(`return !!doc.querySelector('.oc-sdk-popup [role=menuitem]')`, 'the menu');
+          check(await p.guest(`return [...doc.querySelectorAll('.oc-sdk-popup [role=menuitem]')].some((n) => n.textContent.trim() === 'Layers')`), `${tag}: Layers is in the ⋯ menu`);
+        } else check(withButton.layers !== null && withButton.layers.pressable, `${tag}: the Layers button is on screen and can be pressed`);
         check(!withButton.overflow && withButton.off.length === 0, `${tag}: nothing runs off the side (${withButton.off.join(', ')})`);
         check(withButton.covered.length === 0, `${tag}: no header control is covered by another (${withButton.covered.join(', ')})`);
         check(withButton.toolRows <= without.toolRows && (withButton.barH ?? 0) <= (without.barH ?? 0) + 1, `${tag}: the Layers button costs the header no row (tools rows ${without.toolRows} -> ${withButton.toolRows}, header ${without.barH} -> ${withButton.barH} px)`);

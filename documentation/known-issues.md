@@ -721,7 +721,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 
 ### KI-213: A lock follows an exact path, not the part
 🟣 Minor · found 2026-12-21 · `src/ui/model/element-locks-model.ts`, `src/ui/wall/feature-layers.ts` · owner: ui-ux-developer
-**What:** a lock in `layout.json` stores the part's `:nth-of-type` path. If the agent adds a paragraph above a locked one, the path now names a different part: the lock guards the wrong one and the locked part can be edited. The service's link and Replace all checks (WP-C6, `lockedBy` in `src/shared/find-text.ts`) read the same path, so they follow it too
+**What:** a lock in `layout.json` stores the part's `:nth-of-type` path. If the agent adds a paragraph above a locked one, the path now names a different part: the lock guards the wrong one and the locked part can be edited. The user's own Delete, Group or Move of an earlier sibling shifts a lock the same way, not only the agent's edits. The service's link and Replace all checks (WP-C6, `lockedBy` in `src/shared/find-text.ts`) read the same path, so they follow it too
 **Who:** the OpenChamber user · **Seen:** visible (a lock on the wrong row) · **Happens:** when the agent adds or removes a sibling before a locked part · **Effect:** a part the user locked can be changed by hand
 **Why not fixed now:** it needs the lock anchors resolved in the frame the way pins are (by text and tag first, the path second), a larger change than this round
 **Fix prompt:**

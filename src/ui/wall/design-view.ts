@@ -527,6 +527,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         present: compact ? { reason: presentReason() } : null,
         pictures: compact ? pictures.railEntries() : undefined,
         handoff: compact ? handoff.entry() : undefined,
+        layers: currentDevice().form === 'phone',
       });
 
     const onMore = (id: string): void => {
@@ -542,6 +543,9 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
           return;
         case 'references':
           toggleDrawer('references');
+          return;
+        case 'layers':
+          toggleDrawer('layers');
           return;
         case 'ask-tweaks': {
           // Words for the ask bar, not sent: the user adds what they want and presses Send.
