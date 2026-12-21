@@ -428,10 +428,12 @@ describe('a draft against a file that changed while the board was closed', () =>
     first.apply([{ op: 'add', page: 'pg_1', item: { id: 'st_9', type: 'sticky', x: 5, y: 5, w: 200, h: 200, text: 'New' } }], 'Add');
     await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
     first.dispose();
+    // The save sent again as the board closes loses its answer too, so the draft is what the next open finds.
+    await settle();
     rig.intercept = null;
     rig.agent([moveTo('st_2', 900, 900)]);
     const doc = await rig.open({ writer: 'w_afterreload1' });
-    assert.deepEqual([doc.state().pending, doc.state().notices.length, rig.patches().length], [0, 0, 1]);
+    assert.deepEqual([doc.state().pending, doc.state().notices.length, rig.patches().length], [0, 0, 2]);
     assert.deepEqual(rig.file().pages[0]?.items.map((item) => item.id), ['st_1', 'st_2', 'st_3', 'st_9']);
     await settle();
     assert.equal(rig.draft.values.size, 0);

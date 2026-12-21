@@ -217,7 +217,8 @@ type Flight = { request: BoardPatchRequest; txs: Set<string> };
 
 /**
  * Opens a board. Answers at once with a doc in the `loading` phase; the first read follows. `dispose` stops every
- * timer and listener; a request still on its way is left to finish and its answer is ignored.
+ * timer and listener and sends one save of what is not saved yet (`closingSave`); a request still on its way is left to
+ * finish and its answer is ignored.
  */
 export const openBoardDoc = (service: ServiceClient, slug: string, options: BoardDocOptions = {}): BoardDoc => {
   const writer = isWriterId(options.writer) ? options.writer : newWriterId();
@@ -252,6 +253,8 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   let sentUnder: string | null = null;
   /** A save that was sent and whose answer never came: sent again as it was before anything else. */
   let flight: Flight | null = null;
+  /** A save is being prepared or is on its way (its answer has not come). */
+  let sending = false;
 
   let running = false;
   let needRead = true;
@@ -274,6 +277,8 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   let draftChain: Promise<void> = Promise.resolve();
   /** Whether this view's own key holds something. */
   let draftStored = false;
+  /** What this view last wrote to its own key, as text; null when it last cleared it. */
+  let draftText: string | null = null;
   /** Other views' drafts taken in at open, as they were read: removed once their changes are saved or in our own draft. */
   let adopted: { key: string; text: string }[] = [];
   let baseIndex: { of: BoardFile; index: BoardIndex } | null = null;
@@ -419,12 +424,24 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     const release = whole ? adopted.splice(0) : [];
     if (value === null && !draftStored && release.length === 0) return;
     draftStored = value !== null;
+    draftText = value === null ? null : JSON.stringify(value);
     draftChain = draftChain
       .then(async () => {
         if (value === null) await draft.delete(draftKey);
         else await draft.set(draftKey, value);
         // Only as it was read: a view that is still open may have written more to it since.
         for (const old of release) if (JSON.stringify(await draft.get(old.key)) === old.text) await draft.delete(old.key);
+      })
+      .catch(() => undefined);
+  };
+
+  /** Clears this view's own draft, only as this view last wrote it. */
+  const clearOwnDraft = (): void => {
+    if (draft === null || draftText === null) return;
+    const text = draftText;
+    draftChain = draftChain
+      .then(async () => {
+        if (JSON.stringify(await draft.get(draftKey)) === text) await draft.delete(draftKey);
       })
       .catch(() => undefined);
   };
@@ -877,19 +894,33 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     emit();
   };
 
+  /** The next save from the front of the queue, under the number its changes may use. The caller checked `baseSha`. */
+  const nextSave = async (): Promise<Flight> => {
+    const batch = takeBatch();
+    const body = JSON.stringify(batch.ops);
+    // The number was used for a save that was refused. The same changes may go out under it again; other changes
+    // (the rebase altered them, or more were made) and any upload, which is a new one each time, take the next.
+    if (sentUnder !== null && (sentUnder !== body || body.length > BOARD_PATCH_INLINE_CHARS_MAX)) seq += 1;
+    sentUnder = body;
+    return { request: await preparePatch(service, { base: baseSha as string, writer, seq, ops: batch.ops }), txs: batch.txs };
+  };
+
   const doSave = async (): Promise<void> => {
+    sending = true;
+    try {
+      await saveOnce();
+    } finally {
+      sending = false;
+    }
+  };
+
+  const saveOnce = async (): Promise<void> => {
     const resend = flight !== null;
     let sent = flight;
     if (sent === null) {
-      const batch = takeBatch();
-      const body = JSON.stringify(batch.ops);
-      // The number was used for a save that was refused. The same changes may go out under it again; other changes
-      // (the rebase altered them, or more were made) and any upload, which is a new one each time, take the next.
-      if (sentUnder !== null && (sentUnder !== body || body.length > BOARD_PATCH_INLINE_CHARS_MAX)) seq += 1;
-      sentUnder = body;
       try {
         // `canSave` checked `baseSha`.
-        sent = { request: await preparePatch(service, { base: baseSha as string, writer, seq, ops: batch.ops }), txs: batch.txs };
+        sent = await nextSave();
       } catch (error) {
         if (disposed) return;
         // The upload of a long save failed: nothing was sent as a save, so there is nothing to send again.
@@ -915,6 +946,18 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     }
     if (disposed) return;
     saved(sent, sha);
+  };
+
+  /**
+   * The board closes with changes not saved: one save goes out now, as the save loop would have sent it (a save whose
+   * answer was lost goes again as it was), with no retry, timer or word to the view. The draft stays the backup: it is
+   * cleared only when this save landed and held every change, so one that fails or is never answered loses nothing,
+   * and one that landed unanswered is found in the file by the next open (`rebase`'s landed prefix), not added twice.
+   */
+  const closingSave = async (): Promise<void> => {
+    const sent = flight ?? (await nextSave());
+    await sendPatch(service, slug, sent.request);
+    if (pending.every((tx) => sent.txs.has(tx.id))) clearOwnDraft();
   };
 
   async function pump(): Promise<void> {
@@ -1144,6 +1187,8 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       readTimer = clearTimer(readTimer);
       graceTimer = clearTimer(graceTimer);
       draftTimer = clearTimer(draftTimer);
+      // Not while a save is on its way: its answer decides, and the draft keeps what came after it.
+      if (!sending && editable() && baseSha !== null && (flight !== null || pending.length > 0)) void closingSave().catch(() => undefined);
       unsubscribe?.();
       listeners.clear();
       for (const done of waiters.splice(0)) done();

@@ -25,6 +25,8 @@ test('the same sticky typed in two views, both closed unsaved: one text is in th
     await settle();
     one.dispose();
     two.dispose();
+    // Their closing saves meet the same dropped connection.
+    await settle();
     rig.intercept = null;
     const again = await rig.open({ writer: C });
     const listed = again.state().notices.flatMap((notice) => (notice.kind === 'agent-change' || notice.kind === 'other-view' ? notice.clashes.map((clash) => clash.id) : []));

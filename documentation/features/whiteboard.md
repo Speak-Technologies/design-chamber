@@ -267,8 +267,10 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   change with no file list, so it shows no agent notice.
 - **A board that can't be shown** gets one screen with a plain sentence and the way forward for each state (not
   written yet, can't be read, too large, a link, the read failed); see the page's States table.
-- **Leaving** waits up to 4 seconds for the last save and never blocks the user; unsaved changes stay in the
-  extension's storage and are saved when the board opens again.
+- **Leaving** waits up to 4 seconds for the last save and never blocks the user. Whatever is still unsaved when
+  the board closes goes out in one last save, so the agent sees it at once (no retry, and not while another save is
+  on its way). It also stays in the extension's storage until that save is answered, and anything that did not land
+  is saved when the board opens again, once.
 
 ## Rules it enforces
 - **Agent text is only ever text.** Titles, page names and item text are set with `textContent` or drawn on the

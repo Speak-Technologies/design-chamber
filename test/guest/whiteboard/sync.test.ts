@@ -931,6 +931,9 @@ describe('closing', () => {
     const seen = calls;
     doc.dispose();
     assert.equal(rig.clock.pending(), 0);
+    // The one save made as it closes, and nothing after it.
+    await settle();
+    assert.equal(rig.patches().length, 1);
     const requests = rig.requests.length;
     rig.agent([setText('st_2', 'b')]);
     await rig.deliver();
@@ -984,5 +987,156 @@ describe('closing', () => {
       await settle();
       assert.equal(rig.clock.pending(), 0, mode);
     }
+  });
+});
+
+describe('closing the board with unsaved changes', () => {
+  const STALE = refusal(409, 'stale', 'The board changed since your last save. Your changes are kept and saved on top of it.');
+  const words = (rig: Rig): string => JSON.stringify([...rig.draft.values.values()]);
+  /** Counts what a doc tells its listeners, so a test can say nothing came after dispose. */
+  const heard = (doc: BoardDoc): { count: number } => {
+    const seen = { count: 0 };
+    doc.subscribe(() => (seen.count += 1));
+    return seen;
+  };
+  /** Collects unhandled rejections while `run` runs and a few rounds after. */
+  const rejections = async (run: () => Promise<void>): Promise<unknown[]> => {
+    const caught: unknown[] = [];
+    const onReject = (reason: unknown): void => void caught.push(reason);
+    process.on('unhandledRejection', onReject);
+    try {
+      await run();
+      await settle(30);
+    } finally {
+      process.off('unhandledRejection', onReject);
+    }
+    return caught;
+  };
+
+  test('a change not saved yet is saved once as the board closes, with the body the debounce would have sent', async () => {
+    // The same change saved the normal way, for the body.
+    const normal = createRig();
+    const kept = await normal.open();
+    kept.apply([setText('st_1', 'Typed just before closing')], 'Edit text');
+    await normal.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    kept.dispose();
+
+    const rig = createRig();
+    const doc = await rig.open();
+    doc.apply([setText('st_1', 'Typed just before closing')], 'Edit text');
+    await settle();
+    assert.ok(words(rig).includes('Typed just before closing'), 'the draft holds the words first');
+    const seen = heard(doc);
+    doc.dispose();
+    await settle(30);
+    // Mutation: dispose only clears the timers (as before): no save, and the words wait in the draft for the next open.
+    assert.deepEqual(rig.patches(), normal.patches());
+    assert.equal(rig.patches().length, 1);
+    assert.equal(itemOf(rig.file(), 'st_1')?.text, 'Typed just before closing');
+    // The save landed and took everything: the draft has nothing left to keep. No timer is left, nothing is told.
+    assert.equal(words(rig), '[]');
+    assert.deepEqual([rig.clock.pending(), seen.count], [0, 0]);
+  });
+
+  test('a board closed with nothing unsaved sends nothing', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    doc.apply([setText('st_1', 'Saved already')], 'Edit text');
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    const before = rig.requests.length;
+    doc.dispose();
+    await settle(30);
+    assert.equal(rig.requests.length, before);
+  });
+
+  test('a board closed while a save is on its way sends no second save; the later words wait in the draft', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    doc.apply([setText('st_1', 'First')], 'Edit text');
+    rig.between = (request) => {
+      if (!isPatch(request)) return;
+      rig.between = null;
+      doc.apply([setText('st_2', 'Typed while the save was out')], 'Edit text');
+      doc.dispose();
+    };
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    await settle(30);
+    // Mutation: drop the in-flight check in dispose: a second save goes out beside the first.
+    assert.equal(rig.patches().length, 1);
+    assert.equal(itemOf(rig.file(), 'st_1')?.text, 'First');
+    assert.ok(words(rig).includes('Typed while the save was out'));
+    assert.equal(rig.clock.pending(), 0);
+  });
+
+  for (const [name, answer] of [
+    ['is refused as stale', STALE],
+    ['is refused because the board is gone', refusal(404, 'not-found', 'This board is gone.')],
+    ['never arrives', 'drop'],
+    ['lands but its answer is lost', 'lose'],
+  ] as const) {
+    test(`the save made as the board closes ${name}: nothing is thrown or told, and the draft keeps the words`, async () => {
+      const rig = createRig();
+      const doc = await rig.open();
+      doc.apply([setText('st_1', 'Words to keep')], 'Edit text');
+      await settle();
+      rig.intercept = (request) => (isPatch(request) ? answer : undefined);
+      const seen = heard(doc);
+      const caught = await rejections(async () => doc.dispose());
+      assert.deepEqual(caught, []);
+      assert.equal(rig.patches().length, 1);
+      // Mutation: clear the draft whatever the answer: the words are gone when the save was refused or never arrived.
+      assert.ok(words(rig).includes('Words to keep'));
+      assert.deepEqual([rig.clock.pending(), seen.count], [0, 0]);
+    });
+  }
+
+  test('the save made as the board closes lands unanswered: the next open holds one copy of the words', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    doc.apply([{ op: 'add', page: 'pg_1', item: { id: 'st_9', type: 'sticky', text: 'Closing words', x: 0, y: 600 } }], 'Add');
+    await settle();
+    rig.intercept = (request) => (isPatch(request) ? 'lose' : undefined);
+    doc.dispose();
+    await settle(30);
+    assert.equal(itemOf(rig.file(), 'st_9')?.text, 'Closing words', 'it landed');
+    rig.intercept = null;
+    const again = await rig.open({ writer: 'w_afterreload1' });
+    await rig.drain(again);
+    await settle();
+    const copies = rig.file().pages.flatMap((page) => page.items).filter((item) => item.type === 'sticky' && item.text === 'Closing words');
+    assert.equal(copies.length, 1);
+    assert.ok(viewIsFile(again.state(), rig));
+    assert.deepEqual(again.state().notices, []);
+    again.dispose();
+  });
+
+  test('a save whose answer was lost is sent again as it was when the board closes; the next open keeps the later words and blames nobody (KI-95)', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    doc.apply([{ op: 'add', page: 'pg_1', item: { id: 'st_9', type: 'sticky', text: 'Closing words', x: 0, y: 600 } }, setText('st_1', 'Pricing v2')], 'Edit');
+    let patches = 0;
+    rig.intercept = (request) => (isPatch(request) && (patches += 1) === 1 ? 'lose' : undefined);
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    doc.apply([setText('st_1', 'Pricing v3, typed after')], 'Edit text');
+    doc.dispose();
+    await settle(30);
+    // The lost save went out again under its own number and body (the service's memo answers it), and nothing else.
+    // That answer came, but the save did not hold the later words, so the draft keeps them.
+    const sent = rig.patches();
+    assert.equal(sent.length, 2);
+    assert.deepEqual(sent[1], sent[0]);
+    assert.ok(words(rig).includes('Pricing v3, typed after'));
+    rig.intercept = null;
+    const again = await rig.open({ writer: 'w_afterreload1' });
+    await rig.drain(again);
+    await settle();
+    // Mutations: clear the draft whenever the closing save lands (v3 is lost), or skip the landed prefix in `rebase`
+    // (the file says v2 behind a clash with the user's own save).
+    assert.equal(itemOf(rig.file(), 'st_1')?.text, 'Pricing v3, typed after');
+    assert.equal(rig.file().pages.flatMap((page) => page.items).filter((item) => item.type === 'sticky' && item.text === 'Closing words').length, 1);
+    assert.ok(viewIsFile(again.state(), rig));
+    // Only the line that says the draft was put back: no clash, nobody blamed.
+    assert.deepEqual(kinds(again.state().notices), ['info']);
+    again.dispose();
   });
 });

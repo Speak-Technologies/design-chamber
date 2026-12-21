@@ -1,15 +1,17 @@
 // The open board against an agent whose new ids collide with the user's, over seeded runs (whiteboard technical AD-7
 // to AD-10): user ops of every kind (n0_1, n1_1, ... the agent mints the same), Undo and Redo, the notice's actions
 // (Undo the agent's change, Redo, Use mine, Put it back, dismiss), answers lost, requests that never arrive, and agent
-// writes at any moment. For each seed:
+// writes at any moment, and the board closed and opened again by a new view at any moment (its closing save meets
+// the same trouble: answered, answer lost, or never arrived). For each seed:
 //   - Undo right after a change gives the board back exactly, Redo gives the change back exactly, twice over;
 //   - every board the view is given parses, no notice action throws, and no save is answered other than 200 or 409;
 //   - at the end everything is saved and the view is the file;
 //   - then, with the agent quiet, what the view shows before the saves is exactly the file after them (nothing
-//     doubled or lost by a lost answer or a dropped request), and a save number never carries two different saves.
+//     doubled or lost by a lost answer, a dropped request or a close and open again), and a save number never
+//     carries two different saves.
 // Seeded: a failure names its seed and replays. DC_TWO_WRITER_SEEDS=5000 runs more (the default keeps `npm test` quick).
-// Mutations that must turn it red: put back `column[r] ?? ''` in the `cols` insert (`ops.ts`), or let `apply` take an
-// op holding `undefined`.
+// Mutations that must turn it red: put back `column[r] ?? ''` in the `cols` insert (`ops.ts`), let `apply` take an
+// op holding `undefined`, or clear the draft whenever the closing save lands (`closingSave` in `doc.ts`).
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -21,6 +23,7 @@ import { parseBoard } from '../../../src/shared/board/parse.ts';
 import type { BoardFile, BoardOp } from '../../../src/shared/board/schema.ts';
 import { serializeBoard } from '../../../src/shared/board/serialize.ts';
 import { int, pick, randomBoard, randomOps, rng } from '../../shared/board/helpers.ts';
+import type { BoardDoc } from '../../../src/guest/whiteboard/doc.ts';
 import { createRig, settle } from './rig.ts';
 
 const SEEDS = Number(process.env.DC_TWO_WRITER_SEEDS ?? 300);
@@ -28,7 +31,7 @@ const SEEDS = Number(process.env.DC_TWO_WRITER_SEEDS ?? 300);
 const isPatch = (request: GuestRequest): boolean => request.method === 'POST' && request.path.endsWith('/board/patch');
 const ser = (board: BoardFile | null): string => (board === null ? 'null' : serializeBoard(board));
 
-const met = { applies: 0, undoChecks: 0, undos: 0, agent: 0, notices: 0, agentUndo: 0, agentRedo: 0, useMine: 0, lose: 0, drop: 0, stale: 0, quiet: 0 };
+const met = { applies: 0, undoChecks: 0, undos: 0, agent: 0, notices: 0, agentUndo: 0, agentRedo: 0, useMine: 0, lose: 0, drop: 0, stale: 0, quiet: 0, reopens: 0, quietReopens: 0 };
 
 /** One run; answers the first thing that went wrong, or null. */
 const run = async (seed: number): Promise<string | null> => {
@@ -36,16 +39,34 @@ const run = async (seed: number): Promise<string | null> => {
   const start = randomBoard(seed, 8);
   if (!parseBoard(serializeBoard(start)).ok) return null;
   const rig = createRig(start);
-  const doc = await rig.open();
   let problem: string | null = null;
   const fail = (text: string): void => {
     problem ??= text;
   };
-  doc.subscribe((state) => {
-    if (state.board === null) return;
-    const parsed = parseBoard(serializeBoard(state.board));
-    if (!parsed.ok) fail(`the view was given a board that breaks the rules: ${parsed.fatal.message}`);
-  });
+  let views = 0;
+  /** A new view of the board, under a writer of its own, as a frame that opens it does. */
+  const openView = async (): Promise<BoardDoc> => {
+    views += 1;
+    const opened = await rig.open({ writer: `w_view${String(seed).padStart(6, '0')}x${views}` });
+    opened.subscribe((state) => {
+      if (state.board === null) return;
+      const parsed = parseBoard(serializeBoard(state.board));
+      if (!parsed.ok) fail(`the view was given a board that breaks the rules: ${parsed.fatal.message}`);
+    });
+    return opened;
+  };
+  let doc = await openView();
+  /**
+   * The board is closed (its closing save goes out, meeting whatever trouble is armed) and a new view opens it once
+   * the closed view's draft is written. A view that opens while those draft writes are still queued can take in half
+   * of them; that is older than the closing save and is a known issue, so it is not drawn here.
+   */
+  const reopen = async (): Promise<void> => {
+    doc.dispose();
+    await settle();
+    doc = await openView();
+    await rig.clock.advance(int(random, 0, 1_200));
+  };
   let call = 0;
   /** Random ops whose new ids are n0_1, n1_1, n2_1, ... for both writers. */
   const ops = (board: BoardFile, who: 'us' | 'ag', count: number): BoardOp[] => {
@@ -128,9 +149,13 @@ const run = async (seed: number): Promise<string | null> => {
         if (doc.undo()) met.undos += 1;
       } else if (roll < 0.62) doc.redo();
       else if (roll < 0.72) noticeAction();
-      else if (roll < 0.82) await rig.clock.advance(int(random, 0, 1_200));
-      else if (roll < 0.9) await rig.deliver();
-      else trouble(true);
+      else if (roll < 0.8) await rig.clock.advance(int(random, 0, 1_200));
+      else if (roll < 0.86) await rig.deliver();
+      else if (roll < 0.93) trouble(true);
+      else {
+        met.reopens += 1;
+        await reopen();
+      }
     }
     rig.intercept = null;
     rig.between = null;
@@ -155,6 +180,16 @@ const run = async (seed: number): Promise<string | null> => {
         else await rig.clock.advance(int(random, 0, 1_500));
       }
       const view = ser(doc.state().board);
+      // Closed with that on screen: the closing save (answered, answer lost, or never arrived) and the draft between
+      // them bring all of it back, once (the new view opens as `reopen` says).
+      if (random() < 0.4) {
+        met.quietReopens += 1;
+        if (random() < 0.7) trouble(false);
+        doc.dispose();
+        await settle();
+        rig.intercept = null;
+        doc = await openView();
+      }
       rig.intercept = null;
       for (let round = 0; round < 3; round += 1) await rig.drain(doc, 300_000);
       if (doc.state().pending !== 0) fail(`with the agent quiet, not everything is saved: ${JSON.stringify(doc.state().save)}`);
@@ -184,5 +219,5 @@ test(`${SEEDS} seeded runs of an open board against an agent whose new ids colli
   // The runs really met what they are about (numbers well under what the seeds give today).
   assert.ok(met.applies > SEEDS * 4 && met.undoChecks > SEEDS && met.agent > SEEDS, JSON.stringify(met));
   assert.ok(met.notices > SEEDS / 10 && met.lose > SEEDS / 20 && met.drop > SEEDS / 20 && met.stale > SEEDS / 10, JSON.stringify(met));
-  assert.ok(met.quiet > SEEDS * 0.9, JSON.stringify(met));
+  assert.ok(met.quiet > SEEDS * 0.9 && met.reopens > SEEDS / 2 && met.quietReopens > SEEDS / 4, JSON.stringify(met));
 });
