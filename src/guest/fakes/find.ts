@@ -35,6 +35,10 @@ const BAD_EDIT = "Design Chamber couldn't read that edit. Nothing was saved.";
 const STALE = 'This file changed while you were editing. Nothing was saved.';
 /** The service's sentences (src/service/edits/ops-goto.ts, ops-replace.ts; test/guest/fakes-find.test.ts holds them equal). */
 export const FAKE_LOCKED_MESSAGE = 'This part is locked. Unlock it to change it.';
+// Harness note (QA C6 round 2): one sentence covers several refusals, as in the service. FAKE_REPLACE_STALE answers a
+// changed or missing file, a gone note and a count that moved, and STALE answers a missing or changed goto file. A test
+// that compares the sentence alone cannot tell which refusal the fake answered: assert the cause through the setup or
+// the file text.
 export const FAKE_REPLACE_STALE = 'A file changed since you searched. Search again; nothing was replaced.';
 const REPLACE_TOO_LONG = "That's too long to find or replace here. Ask the agent instead.";
 const REPLACE_TOO_MANY = "That's more than 10,000 places. Replace on fewer screens, or ask the agent.";

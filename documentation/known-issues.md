@@ -848,3 +848,39 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** it is the camera's design (Phase 4 C-1) and a change there touches every wall feature
 **Fix prompt:**
 > Move `--dc-grid-x`, `--dc-grid-y` and `--dc-grid` off the stage onto the grid layer's own element (or paint the grid on a canvas), so a pan changes one element's style, and re-measure with `canvas-links` (the 120 screen block prints both numbers)
+
+### KI-238: Saving one of two drafts on rules of the same selector shows a false "Nothing was saved"
+🟣 Minor · found 2026-12-21 (QA WP-C5b UI round 4) · `src/ui/wall/feature-layers.ts:633-641` (with `:752`) · owner: ui-ux-developer
+**What:** the user types drafts in two rules of one selector in one file (for example `.lead` and `@media … .lead`), then saves the first. The save rewrites the file, so the second draft can no longer be proven unchanged, and the panel shows in red "This file changed while you were editing. Nothing was saved." under the rule that was just saved, at the same moment the banner says "Style rule updated…" with Undo. Nothing is lost (the second draft goes to Your text after Reload) but the message is false
+**Who:** the user · **Seen:** visible, under the rule that was just saved
+**Happens:** two drafts on two rules of one selector in one file, then Save the first · common when a selector has a rule inside `@media` · **Effect:** a red false "Nothing was saved" while the banner says the rule was updated; the second draft is safe
+**Why not fixed now:** only the message is wrong; the save worked and the second draft goes to Your text after Reload
+**Fix prompt:**
+> In `src/ui/wall/feature-layers.ts`, when the only change since the last read is the panel's own Save (the response's new hash), take the new file as the base for the remaining drafts instead of marking them stale in `readCode`; or at least show the saved sentence for the piece that was saved. Add a test: two drafts on two rules of one selector in one file (a base rule and a rule inside `@media`), save the first, expect no "Nothing was saved" and the second draft kept in Your text after Reload. Run `npm run check`.
+
+### KI-239: Reload and try again from the keyboard drops focus and Your text is not announced
+🟣 Minor · found 2026-12-21 (QA WP-C5b UI round 4) · `src/ui/wall/code-panel.ts:221` and `:155-163` · owner: ui-ux-developer
+**What:** pressing Reload and try again with the keyboard hides the button and focus falls to the page body; the Your text box that appears is not announced (its sentence is not a live region).
+**Who:** keyboard and screen-reader users · **Seen:** keyboard focus is lost and nothing is announced
+**Happens:** every Reload that gives text back to Your text · **Effect:** the user lands on the page body with no word that their text moved to Your text
+**Why not fixed now:** found in the round 4 keyboard probe; the text is given back and can be copied
+**Fix prompt:**
+> In `src/ui/wall/code-panel.ts`, after a give-back focus the Your text box (or its Copy button), and put its sentence in a `role="status"` (the why line or the box's note), or both. Add a check to the live probe: press Reload and try again with the keyboard, expect `document.activeElement` in the Your text box or its Copy button and the sentence inside a live region. Run `npm run check`.
+
+### KI-240: Undo of a Replace all can stop part way when edits.json was hand-edited
+🟣 Minor · found 2026-12-21 (QA C6 round 2) · `src/service/edits/pipeline.ts:795-807`, `src/service/edits/execute.ts:195-213` · owner: backend-developer
+**What:** an Undo of a Replace all checks each file's `afterSha` before it writes (`checkUndoGuards`), while the rebuilt file's hash (`beforeSha`) is checked only as each file is reversed (`reverseSplices`). If `.chamber/edits.json` was hand-edited between the Replace all and the Undo, a record that still validates can fail on the second of two files: the first file is already put back and the second is not. Without a hand-edit the record is consistent and the Undo is all or nothing.
+**Who:** the OpenChamber user who hand-edits `.chamber/edits.json` between a Replace all and its Undo · **Seen:** visible: one screen is back and the other is not
+**Happens:** hand-change a run's `removed` text in the Undo record of a Replace all over two or more files, then press Undo · rare (hand-edited service file only) · **Effect:** the error notice says "Something went wrong part way. The version 'Before your edits' holds everything as it was; restore it from Versions."; one screen's replaced text is back and the other's is not, and a second Undo refuses the record as stale
+**Why not fixed now:** only reachable by hand-editing the service's own Undo record; no ordinary flow changes edits.json between the Replace and its Undo
+**Fix prompt:**
+> In `src/service/edits/pipeline.ts` `undo`, check every `splices` step's `beforeSha` against the rebuild `reverseSplices` would write during the precheck (dry-run each reverse step into memory) before the first write, so a hand-changed record is refused with no file changed; or roll the earlier reverse steps back when a later one fails. Add a test in `test/service/core/edits-replace.test.ts`: a Replace all over two screens, hand-change `removed` in the step undone second in `.chamber/edits.json`, press Undo, and assert both files are untouched and the Undo answers as before. Run `npm run check` and `npm run guest-check`.
+
+### KI-241: Replace one place whose match spans more than 40,000 characters of source answers the budget sentence
+🟣 Minor · found 2026-12-21 (QA C6 round 2) · `src/service/edits/ops-replace.ts:166-167` (`fileStep`) · owner: backend-developer
+**What:** one stored Undo run may hold at most `UNDO_REMOVED_MAX` (40,000) characters of the raw text a place replaced. A Replace one place whose single match spans more than 40,000 characters of source (for example 5,000 characters written as long `&#…;` entities) is refused before anything is written, with "That’s too much text to undo in one step. Replace in fewer screens at a time, or replace one place at a time." The advice does not fit: the user asked for one place already, and replacing one place at a time cannot help.
+**Who:** the OpenChamber user replacing text in entity-heavy markup · **Seen:** visible: the refusal sentence under the Find bar
+**Happens:** Replace one place on a match whose raw source text is over 40,000 characters · rare · **Effect:** nothing is replaced, and the sentence suggests a step that cannot work
+**Why not fixed now:** rare (entity-heavy text is the only way a 5,000-character match grows past 40,000 characters of source), and nothing is written
+**Fix prompt:**
+> In `src/service/edits/ops-replace.ts` `fileStep`, or in `replaceTextOp.plan` when `request.at` is set, refuse a run past `UNDO_REMOVED_MAX` with a sentence fitted to one place, for example "This place is too long to undo in one step. Ask the agent to change it." and add it to the `at` table in `documentation/specs/phase-4-c6-ui-contract.md`; keep the Replace all sentence as it is. Test in `test/service/core/edits-replace.test.ts`: a 5,000-character `find` on 5,000 `&#0000097;` entities (50,000 characters of raw source) through Replace one place is refused with the new sentence and the file is untouched. Run `npm run check` and `npm run guest-check`.
