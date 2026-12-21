@@ -63,19 +63,28 @@ const isTyping = (target: EventTarget | null): boolean => {
 const onBoard = (e: Event, element: HTMLElement): boolean => e.target === element;
 
 /**
- * Whether a control in the board's DOM layer can still scroll by this wheel (a long field, the link field): from the
- * event's target up to the surface, an element that scrolls on that axis and is not at that end yet.
+ * What a control in the board's DOM layer does with this wheel (a long field, the link field), from the event's target
+ * up to the surface: `scrolls` when an element that scrolls on that axis can still go that way; `end` when it scrolls
+ * on that axis but is at that end already (the wheel stops there and never carries on into a board pan); null when
+ * nothing there scrolls that way.
  */
-const scrollsInside = (target: EventTarget | null, element: HTMLElement, dx: number, dy: number): boolean => {
+const wheelInside = (target: EventTarget | null, element: HTMLElement, dx: number, dy: number): 'scrolls' | 'end' | null => {
   const win = element.ownerDocument.defaultView;
+  let end = false;
   for (let at = target instanceof Element ? target : null; at !== null && at !== element; at = at.parentElement) {
     if (win === null || !(at instanceof win.HTMLElement)) continue;
     const style = win.getComputedStyle(at);
     const can = (overflow: string): boolean => overflow === 'auto' || overflow === 'scroll';
-    if (dy !== 0 && can(style.overflowY) && at.scrollHeight > at.clientHeight && (dy < 0 ? at.scrollTop > 0 : at.scrollTop + at.clientHeight < at.scrollHeight - 1)) return true;
-    if (dx !== 0 && can(style.overflowX) && at.scrollWidth > at.clientWidth && (dx < 0 ? at.scrollLeft > 0 : at.scrollLeft + at.clientWidth < at.scrollWidth - 1)) return true;
+    if (dy !== 0 && can(style.overflowY) && at.scrollHeight > at.clientHeight) {
+      if (dy < 0 ? at.scrollTop > 0 : at.scrollTop + at.clientHeight < at.scrollHeight - 1) return 'scrolls';
+      end = true;
+    }
+    if (dx !== 0 && can(style.overflowX) && at.scrollWidth > at.clientWidth) {
+      if (dx < 0 ? at.scrollLeft > 0 : at.scrollLeft + at.clientWidth < at.scrollWidth - 1) return 'scrolls';
+      end = true;
+    }
   }
-  return false;
+  return end ? 'end' : null;
 };
 
 export type BoardInput = {
@@ -266,11 +275,14 @@ export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardIn
     'wheel',
     (e) => {
       const zooms = wheelZooms({ ctrl: e.ctrlKey, meta: e.metaKey, deltaMode: e.deltaMode });
-      // A field that can still scroll this way scrolls (a long text, the link field) and the board stays. Ctrl+wheel
-      // and a trackpad pinch zoom the board wherever they start, never the page; over a control that can't scroll
-      // (a pin, the formatting bar) the wheel pans the board as it would next to it.
-      if (!zooms && !onBoard(e, element) && scrollsInside(e.target, element, e.deltaX, e.deltaY)) return;
+      // A field that scrolls this way keeps the wheel (a long text, the link field): it scrolls, and at its end the
+      // wheel stops there, so the board never pans under the words. Ctrl+wheel and a trackpad pinch zoom the board
+      // wherever they start, never the page; over a control that can't scroll (a pin, the formatting bar) the wheel
+      // pans the board as it would next to it.
+      const inside = zooms || onBoard(e, element) ? null : wheelInside(e.target, element, e.deltaX, e.deltaY);
+      if (inside === 'scrolls') return;
       e.preventDefault();
+      if (inside === 'end') return;
       const at = local(e.clientX, e.clientY);
       const dx = wheelPixels(e.deltaX, e.deltaMode, element.clientWidth);
       const dy = wheelPixels(e.deltaY, e.deltaMode, element.clientHeight);

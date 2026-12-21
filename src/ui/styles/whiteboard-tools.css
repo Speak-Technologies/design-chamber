@@ -60,6 +60,8 @@
   /* Text past a box that does not grow scrolls (the wheel, a finger), with no scrollbar to change the line width. */
   overflow: auto;
   scrollbar-width: none;
+  /* At its end a scroll stops there: never on into the page (the wheel's board pan is kept out in pointer-input). */
+  overscroll-behavior: contain;
   /* A finger scrolls the field; a pinch on it never zooms the page. */
   touch-action: pan-x pan-y;
   resize: none;

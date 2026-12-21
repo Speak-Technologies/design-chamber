@@ -418,13 +418,29 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         const cam0 = await p.guest(`return ${ED}.view.camera()`);
         const mid = await centreOf('.dc-wb-editor-input');
         const wheel = (pt, deltaY, modifiers = 0) => p.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: pt.x, y: pt.y, deltaX: 0, deltaY, modifiers });
-        // Mutation: drop the scrollsInside check: the wheel pans the board and the field does not scroll.
+        // Mutation: drop the wheelInside check: the wheel pans the board and the field does not scroll.
         await wheel(mid, 60);
         await sleep(250);
         const scrolled = await p.guest(`const i = ${field}; return { top: i.scrollTop, mirror: doc.querySelector(".dc-wb-editor-mirror").style.transform }`);
         check(scrolled.top > 0 && scrolled.mirror.includes(`${-scrolled.top}px`), `${tag}: the wheel scrolls the field, and its words with it (${JSON.stringify(scrolled)})`);
         check(same(await p.guest(`return ${ED}.view.camera()`), cam0), `${tag}: and leaves the board's camera`);
         await p.shot(`${tag}-03-scrolled`);
+        // Scrolled to its foot (and back to its top), the field keeps the wheel: it never carries on into a board pan.
+        // Mutation: let the wheel through once the field is at its end: the board pans under the words.
+        for (let i = 0; i < 12; i += 1) await wheel(mid, 400);
+        await sleep(250);
+        const foot = await p.guest(`const i = ${field}; return { top: i.scrollTop, max: i.scrollHeight - i.clientHeight, page: doc.scrollingElement.scrollTop }`);
+        await wheel(mid, 200);
+        await wheel(mid, 200);
+        await sleep(250);
+        const pastFoot = await p.guest(`const i = ${field}; return { top: i.scrollTop, page: doc.scrollingElement.scrollTop, cam: ${ED}.view.camera() }`);
+        check(Math.abs(foot.top - foot.max) <= 1 && pastFoot.top === foot.top && pastFoot.page === 0 && same(pastFoot.cam, cam0), `${tag}: at the field's foot the wheel goes no further: the board stays (${JSON.stringify({ foot, pastFoot })})`);
+        for (let i = 0; i < 14; i += 1) await wheel(mid, -400);
+        await sleep(250);
+        const pastTop = await p.guest(`const i = ${field}; return { top: i.scrollTop, cam: ${ED}.view.camera() }`);
+        check(pastTop.top === 0 && same(pastTop.cam, cam0), `${tag}: and past its top too (${JSON.stringify(pastTop)})`);
+        await wheel(mid, 60);
+        await sleep(200);
         await wheel(mid, -100, 2);
         await sleep(250);
         const zoomed = await p.guest(`return ${ED}.view.camera()`);
