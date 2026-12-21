@@ -1,10 +1,11 @@
 # Data pages: the window side
 
-Data pages are being built in Phase 4 and are **not shipped yet**: the type is switched off, so a data folder shows
-as a card from a newer Design Chamber. This page describes the window that is built behind that switch: what it does
-with the page's numbers and the rules it keeps. The screen itself, state by state, is in
-[pages/data-page.md](../pages/data-page.md). The engine, the readers and the routes are other parts of the same slice
-(`documentation/specs/phase-4-build-plan.md`, PR 4) and get their own notes as they land.
+Data pages are being built in Phase 4 and are **not shipped yet**: the type is switched off (`shipped: false`), so a
+data folder shows as a card from a newer Design Chamber and the service answers its routes with 409 until the main
+agent switches it on. Behind that switch the whole slice is built (`documentation/specs/phase-4-build-plan.md`, PR 4):
+the window, described first here (what it does with the page's numbers and the rules it keeps), then adding data,
+the engine ("How the numbers are worked out") and the service's routes ("The service side"). The screen itself,
+state by state, is in [pages/data-page.md](../pages/data-page.md).
 
 ## What it does
 
@@ -33,6 +34,9 @@ with the page's numbers and the rules it keeps. The screen itself, state by stat
   and only after a confirm; text is drawn as words, never as markup.
 - **Numbers keep their trace.** A number's trace reference is kept beside its button in memory, never written into the
   page, and sent as it is when the user asks where it comes from.
+- **A re-read keeps the keyboard.** A part whose answer is the same is not drawn again. One drawn again gives the
+  focus and the Tab stop back to the same mark, found by its ref; an open trace moves to its mark's new button, or
+  closes and says so when the mark is gone. Nothing is ever placed against a button that is no longer there.
 - **Nothing moves on load.** A part's skeleton fills its final box; a part out of view keeps its skeleton until it is
   drawn. The one exception is a table, whose box grows with its rows once they arrive (the plan sizes a table by the
   rows it has).
@@ -206,6 +210,15 @@ preview. The page's Sources panel lists, replaces and removes its sources. The s
   and a refused add sends the file again (a refused upload can't be reused).
 - **Remove is undone, not confirmed.** The file goes to the trash and Undo brings it back for 30 seconds
   (`DATA_UNDO_MS`).
+- **Closing a sheet stops it.** New data page, Add file and the Sources panel check after every step that they are
+  still open. Closed before the page is made (or with Try again showing): nothing is made or added and the staged file
+  is deleted. Closed once the page is made: the file is still added so the page is whole, but the page doesn't open
+  and no chat starts; a quiet line says "Made <title>. Open it from the list to ask the agent." Stop goes once the
+  file is in, as it could stop nothing. A view that goes closes its own sheets.
+- **One replace at a time.** The Sources panel has one upload line: while a file goes up for one source, every other
+  card's Replace file… and Remove source and Add file… are off and say why.
+- **The preview parses once.** A file is parsed once for each way of reading it (delimiter, header, encoding, decimal
+  mark, date order) and kept while the sheet is open; a column type change only types the rows again.
 - **Words from a file or the definition are text.** File names, source titles, reasons and summaries lose control and
   bidi marks before they are shown or put in a sentence (`shownName`, `sourceTitleOf`); cells keep their characters
   but each is isolated so a right-to-left mark stays in its cell; everything goes in as text, never markup.

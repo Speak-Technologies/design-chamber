@@ -6,10 +6,12 @@ and on a phone. What a data page is and the rules it keeps are in [Data pages](.
 `documentation/specs/phase-4-data.md` ("The page", "Where it shows", "States", "Number tracing") and
 `documentation/specs/phase-4-data-technical.md` (AD-D2, AD-D14, AD-D16, §8).
 
-**Built, not shipped yet.** The view (`src/ui/data/`) is finished against the visual harness, but the data type is
-still hidden (`shipped: false`) and the view is not in the type registry; the main agent adds both in the last commit
-of the data slice. The service's data routes are being built at the same time, so the harness answers them from a fake
-(`test/ui/visual/fake-data.ts`). See "Wired and fake" below.
+**Built, not shipped yet.** The view (`src/ui/data/`) is registered in the type registry (`src/ui/types/registry.ts`)
+and the service answers its routes (`src/service/routes/data.ts`, `src/service/data/`). The type itself is still
+hidden (`shipped: false`): the library shows a data folder as a card from a newer Design Chamber, the service answers
+a data page's routes with 409 and `POST /artifacts` won't make one, until the main agent switches the type on in the
+last commit of the data slice. The visual harness turns it on with `?ship=data` and answers the same routes from its
+fake (`test/ui/visual/fake-data.ts`). See "Wired and fake" below.
 
 ## What the user sees
 
@@ -105,7 +107,11 @@ ones stay on show and a toast says so.
 ## Live
 
 When the agent writes the page or its rows change, the window reads it again and asks for the numbers again; the old
-numbers stay until the new ones arrive. A service restart or a new designs folder does the same.
+numbers stay until the new ones arrive. A service restart or a new designs folder does the same. A part whose numbers
+came back the same is not drawn again. One that is drawn again keeps the keyboard where it was: the number that had
+the focus (or the Tab stop) has it again in the new drawing, found by what it is, not where it was. An open **Where
+this number comes from** moves to its number's new place; if that number is gone, the card closes, a screen reader
+hears "The number you were looking at changed, so its card closed." and focus stays in the page.
 
 ## Speed
 
@@ -136,9 +142,12 @@ after about 200 ms in total. The 50,000-row table scrolls at a 16.7 ms p95 frame
 
 ## Data read and written
 
-Reads only. `GET /data/:slug` (the page), `POST /data/:slug/query` (the parts' numbers, all of them or one part on
-Try again), `POST /data/:slug/trace` (where a number comes from) and `POST /data/:slug/rows` (Show rows, a page of
-100 at a time). It writes nothing. Continue in chat uses the same flow as a design.
+Reads `GET /data/:slug` (the page), `POST /data/:slug/query` (the parts' numbers, all of them or one part on Try
+again), `POST /data/:slug/trace` (where a number comes from), `POST /data/:slug/rows` (Show rows, a page of 100 at a
+time) and `GET /designs/:slug/checks` (the Checks badge). It changes the page only when the person asks, and only
+through the service: a source added, replaced, removed or put back (see "Data read and written (adding)" below) and
+Check again (`POST /designs/:slug/checks/run`). It never writes data.json's parts or layout: that is the agent's.
+Continue in chat and Ask the agent use the same flow as a design.
 
 ## Wired and fake
 
@@ -146,19 +155,22 @@ Try again), `POST /data/:slug/trace` (where a number comes from) and `POST /data
 |---|---|
 | The view, its states, the trace card, the rows sheet, the palette, the keyboard | Built (`src/ui/data/`, `src/ui/model/data-*.ts`, `src/ui/styles/data-view.css`) |
 | Layout (`planDataView`), the drawing (`layoutPart`), the palette (`chartPalette`) | Shared code, wired |
-| The four data routes | Typed in `src/shared/api.ts`; answered by the harness fake until the service's data routes land |
-| The type in the library and the registry | Hidden until the main agent ships it; the harness turns it on with `?ship=data` |
+| The page, query, trace and rows routes | In the service (`src/service/routes/data.ts`, `src/service/data/`), tested with the type switched on (`test/service/data/`, `test/service/routes/`); the visual harness answers them from its fake |
+| The Checks badge | The shared badge (`src/ui/components/checks-badge.ts`) on the service's checks routes, which check a data page through `src/service/artifacts/checks.ts` |
+| The type in the library and the registry | The view is registered (`src/ui/types/registry.ts`); the type is hidden (`shipped: false`) until the main agent ships it, and the harness turns it on with `?ship=data` |
 
 ## Checked by
 
 `test/ui/data/data-models.test.ts` (the pure rules: result reading, states, menu, trace text, the rows window, mark
 hit boxes and tooltips) and the visual scenario `test/ui/visual/scenarios/data-view.mjs` (every state at page 1400,
 rail 320 and 480 and phone 390, light and dark; the keyboard and trace flow; tooltips; 50,000 rows; a theme switch
-while open; reduced motion; the agent’s write and a removed folder; a broken data.json over the last good page and opened broken, the service’s warnings as a notice, quiet filters and the rows sheet’s used columns first; the open’s speed).
+while open; reduced motion; the agent’s write and a removed folder; focus and an open trace kept through the agent’s
+write, by a real keyboard walk; a broken data.json over the last good page and opened broken, the service’s warnings as a notice, quiet filters and the rows sheet’s used columns first; the open’s speed).
 
 ## Adding data and the Sources panel
 
-Built in WP-D1e E2, on the harness fake until the service's data routes land (see Wired and fake below).
+Built in WP-D1e E2. The service's routes for it are in the same slice; while the type is hidden the visual harness
+answers them (see "Wired and fake (adding)" below).
 
 **The bar.** On the full-screen page the bar has **Sources**, **Continue in chat** and **⋯** (Show in folder, Copy
 path). On the rail and the phone it is one row: back, title, chat, Sources (a layers icon) and **⋯**, which adds
@@ -174,7 +186,8 @@ MB. XLSX can't be added yet: save it as CSV first.") and has **Add file…**. On
 look first, then by name: its name and a status chip in words (Fresh, Stale, Couldn't read, Changed outside and so
 on), its kind and file, rows × columns, size and age, what is wrong in a plain sentence, bad values and how many parts
 use it. A file source offers **Replace file…** (a new file through the same upload, with its progress and Stop on the
-card) and **Show in folder** (not on a phone); every source offers **Remove source**, apart at the end in the
+card; one replace at a time: while a file goes up, every other card's Replace file… and Remove source and the head's
+Add file… are off, and say "Wait for the file going up to finish") and **Show in folder** (not on a phone); every source offers **Remove source**, apart at the end in the
 destructive tone. Remove never asks first: the source goes, the file goes to the trash, and a notice says "Removed
 Targets. Its file went to the trash." with **Undo** for 30 seconds (the clock stops while it is hovered or focused);
 Undo (by click or keyboard) puts it back and moves focus to its card, and focus stays there when the page reads itself
@@ -205,21 +218,29 @@ sentence instead of the table, and Add is off with the reason on hover. While it
 drawn in grey.
 
 **The upload.** Add (or Start) sends the file in chunks with a progress bar, a percent and **Stop**. Stop ends it at
-the next chunk, deletes what was sent and says "Stopped. Nothing was added." If the add fails, the line says what
-happened and that the file is still there, the button becomes **Try again**, and the file, the choices and the
-question are all kept.
+the next chunk, deletes what was sent and says "Stopped. Nothing was added." Once the file is in, Stop goes: there is
+nothing left for it to stop. If the add fails, the line says what happened and that the file is still there, the
+button becomes **Try again**, and the file, the choices and the question are all kept.
+
+**Closing a sheet stops it.** Cancel, Escape or the close button on New data page, Add file or the Sources panel
+stops what it started. Closed while the file goes up, or before the page is made: nothing is made or added, and the
+file sent is deleted. Closed once New data page has made the page: the file is still added so the page is whole, but
+the page doesn't open and no chat starts (that would be a turn of the agent the person walked away from); a quiet
+line says "Made Sales. Open it from the list to ask the agent." Closed after an add failed, with Try again showing:
+the file sent for it is deleted. A sheet opened again at once is its own: the old one's steps never touch it.
 
 ### States (adding)
 
 | Where | Loading | Empty | Error | Done |
 |---|---|---|---|---|
 | Import preview | The table's shape in grey; Add off ("Wait for the preview first") | n/a | The reader's sentence; Add off | The table; Add on |
-| Upload | Progress, percent, Stop | n/a | "Couldn't add sales.csv. … The file is still here, so you can try again." and Try again | The dialog closes; the notice offers the agent |
+| Upload | Progress, percent, Stop (gone once the file is in) | n/a | "Couldn't add sales.csv. … The file is still here, so you can try again." and Try again | The dialog closes; the notice offers the agent |
 | Sources panel | "Reading the sources…" | One sentence and Add file… | On the card: "Couldn't remove this source. …" | The card changes; Remove leaves an Undo notice |
 
 ### Data read and written (adding)
 
-`POST /uploads` with `purpose: 'data-file'`, `PUT /uploads/:id/:index` per chunk and `DELETE /uploads/:id` on Stop;
+`POST /uploads` with `purpose: 'data-file'`, `PUT /uploads/:id/:index` per chunk and `DELETE /uploads/:id` on Stop
+or when a sheet closes on a file it won't use;
 `POST /data/:slug/sources` (add, with the read options and column types the preview settled), `POST
 /data/:slug/sources/:dataset/replace`, `POST /data/:slug/sources/:dataset/remove` and `POST /data/:slug/sources/undo`;
 `GET /designs/:slug` for Show in folder. The add carries the page's definition hash so a page that changed meanwhile
@@ -230,8 +251,8 @@ is refused rather than overwritten.
 | Piece | Now |
 |---|---|
 | The import preview, upload, New data page sheet, Sources panel, drop on the page, the data ⋯ menu | Built (`src/ui/data/{import-preview,data-upload,data-new,sources-panel}.ts`, `src/ui/model/data-{import,sources}-model.ts`, `src/ui/styles/data.css`) |
-| The readers in the preview | Shared code (`src/shared/data/read/`), wired |
-| Uploads with `purpose: 'data-file'`, the source routes, `POST /artifacts` for `type: 'data'` | Typed in `src/shared/api.ts`; answered by the harness fake (`test/ui/visual/fake-data.ts`) until WP-D1d lands them in the service |
+| The readers in the preview | Shared code (`src/shared/data/read/`), wired: the file is parsed once for each way of reading it (`parseSourceFile`) and only typed again when a column type changes (`typeSourceTable`) |
+| Uploads with `purpose: 'data-file'`, the source routes, `POST /artifacts` for `type: 'data'` | In the service (`src/service/staged-uploads.ts`, `src/service/data/sources.ts`, `src/service/routes/data.ts`, `src/service/routes/artifacts.ts`); `POST /artifacts` refuses a data page (409) and the source routes answer 409 until the type ships; the visual harness answers them from its fake (`test/ui/visual/fake-data.ts`) |
 | The type in the library | Registered in `src/ui/types/registry.ts`, still hidden (`shipped: false`); the harness turns it on with `?ship=data` |
 
 **Right after Start** the new page opens as a data page, even when the library's list hasn't caught up yet: the New
@@ -244,6 +265,8 @@ Checked by `test/ui/data/data-import-model.test.ts`, `test/ui/data/data-sources-
 `test/ui/data/data-import-hostile.test.ts` (hostile names, bidi marks, a 1 MB cell, formula-looking cells, 5,000
 columns, no markup written), the data menu tests in `test/ui/viewer-menu-model.test.ts`, and the visual scenario
 `test/ui/visual/scenarios/data-import.mjs` (the New flow at page 1400 and rail 320 and 480 in both themes, refusals
-and hostile files, Stop and a refused add, the Sources panel on page, rail and phone with Remove and Undo, a drop on
-an open page, reduced motion, and the preview's speed: a delimiter change on a 5 MB file redraws in about 10 ms at
+and hostile files, Stop and a refused add, closing each sheet part way at page 1400 and rail 320 (Escape twice
+during the upload, Cancel while the page is made and New again at once, the close button during the add, Try again
+then close, Add file and one replace at a time), the Sources panel on page, rail and phone with Remove and Undo, a
+drop on an open page, reduced motion, and the preview's speed: a delimiter change on a 5 MB file redraws in about 10 ms at
 CPU x4, against a budget of 150 ms).
