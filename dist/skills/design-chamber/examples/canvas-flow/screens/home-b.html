@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>This week, dense · Fieldbox</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../assets/app.css">
+<link rel="stylesheet" href="../assets/home-b.css">
+</head>
+<body data-screen="home-b">
+<header class="appbar">
+  <a class="logo" href="home.html" aria-label="Fieldbox, this week"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="leaf" d="M4 20C4 10 10 4 20 4c0 10-6 16-16 16Z"/><path class="vein" d="M5 19L14 10"/></svg> Fieldbox</a>
+  <nav class="tabs" aria-label="Main">
+    <a href="home.html" aria-current="page">This week</a>
+    <a href="box.html">Change box</a>
+    <a href="delivery.html">Delivery</a>
+  </nav>
+  <p class="who">Hana, Millbrook</p>
+</header>
+
+<main class="dense">
+  <div class="top">
+    <div>
+      <p class="eyebrow">Thursday 7 January</p>
+      <h1>Box 1 of 6: on the way</h1>
+    </div>
+    <dl class="facts">
+      <div><dt>Box</dt><dd>Medium, weekly</dd></div>
+      <div><dt>Window</dt><dd class="num">08:00 to 12:00</dd></div>
+      <div><dt>Skipped</dt><dd class="num">1 of next 6</dd></div>
+    </dl>
+  </div>
+
+  <table class="plan" id="plan">
+    <caption class="sr-only">The next six deliveries</caption>
+    <thead>
+      <tr><th scope="col">Date</th><th scope="col">Box</th><th scope="col">Window</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+    </thead>
+    <tbody>
+      <tr><th scope="row" class="num">Thu 7 Jan</th><td data-label="Box">Medium</td><td class="num" data-label="Window">08:00 to 12:00</td><td data-label="Status"><span class="mark mark--now">On the way</span></td><td class="act"><a class="btn btn--text" href="home.html">Track</a></td></tr>
+      <tr><th scope="row" class="num">Thu 14 Jan</th><td data-label="Box">Medium</td><td class="num" data-label="Window">08:00 to 12:00</td><td data-label="Status"><span class="mark mark--later">Planned</span></td><td class="act"><a class="btn btn--text" href="box.html">Change</a><a class="btn btn--text" href="home.html">Skip</a></td></tr>
+      <tr><th scope="row" class="num">Thu 21 Jan</th><td data-label="Box">Medium</td><td class="num" data-label="Window">08:00 to 12:00</td><td data-label="Status"><span class="mark mark--skipped">Skipped</span></td><td class="act"><a class="btn btn--text" href="home.html">Resume</a></td></tr>
+      <tr><th scope="row" class="num">Thu 28 Jan</th><td data-label="Box">Medium</td><td class="num" data-label="Window">08:00 to 12:00</td><td data-label="Status"><span class="mark mark--later">Planned</span></td><td class="act"><a class="btn btn--text" href="box.html">Change</a><a class="btn btn--text" href="home.html">Skip</a></td></tr>
+      <tr><th scope="row" class="num">Thu 4 Feb</th><td data-label="Box">Large</td><td class="num" data-label="Window">08:00 to 12:00</td><td data-label="Status"><span class="mark mark--later">Planned</span></td><td class="act"><a class="btn btn--text" href="box.html">Change</a><a class="btn btn--text" href="home.html">Skip</a></td></tr>
+      <tr><th scope="row" class="num">Thu 11 Feb</th><td data-label="Box">Medium</td><td class="num" data-label="Window">08:00 to 12:00</td><td data-label="Status"><span class="mark mark--later">Planned</span></td><td class="act"><a class="btn btn--text" href="box.html">Change</a><a class="btn btn--text" href="home.html">Skip</a></td></tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calmer design reviews: four rounds</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../assets/deck.css">
+<style>
+  h1 { font-size: var(--head-l); }
+  .rounds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-5); margin-top: var(--space-7); counter-reset: round; }
+  .rounds li { padding-top: var(--space-4); border-top: var(--line-w) solid var(--line); }
+  .rounds li:first-child { border-top-color: var(--accent); }
+  .rounds .n { font-family: var(--font-mono); font-size: var(--head-m); line-height: 1; color: var(--accent); }
+  .rounds h2 { margin-top: var(--space-3); font-size: var(--head-s); }
+  .rounds p { margin-top: var(--space-3); font-size: var(--text-m); color: var(--text-muted); }
+</style>
+</head>
+<body data-screen="rounds">
+<div class="slide">
+  <p class="kicker">The method</p>
+  <main>
+    <h1>Each round has one job.</h1>
+    <ol class="rounds">
+      <li><p class="n">1</p><h2>Question</h2><p>Is this the right problem to solve?</p></li>
+      <li><p class="n">2</p><h2>Flow</h2><p>Can someone get from start to finish?</p></li>
+      <li><p class="n">3</p><h2>Layout</h2><p>Does the page lead the eye?</p></li>
+      <li><p class="n">4</p><h2>Polish</h2><p>Colour, type and the small things.</p></li>
+    </ol>
+  </main>
+  <footer class="foot"><span>Calmer design reviews</span><span class="num">3 / 5</span></footer>
+</div>
+</body>
+</html>

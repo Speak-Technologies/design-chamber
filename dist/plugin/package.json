@@ -1,0 +1,9 @@
+{
+  "name": "design-chamber-tools",
+  "version": "0.11.0-probe.a.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.js"
+  }
+}
