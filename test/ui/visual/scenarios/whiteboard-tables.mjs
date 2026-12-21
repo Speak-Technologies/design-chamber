@@ -84,6 +84,24 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.shot(`${tag}-01-pasted`);
       await p.guest(`${ED}.doc.undo(); return true`);
       await checkSoon(async () => (await viewTables(p)).length === 0, `${tag}: one Undo takes the pasted table away`);
+      // A spreadsheet puts its cells and a picture of them on the clipboard together: the cells win, no picture.
+      const mixed = (plain, html) =>
+        p.guest(`return (async () => { const c = doc.createElement('canvas'); c.width = 40; c.height = 20; c.getContext('2d').fillRect(0, 0, 40, 20);
+          const png = new File([await new Promise((r) => c.toBlob(r, 'image/png'))], 'image.png', { type: 'image/png' });
+          const dt = new DataTransfer(); dt.items.add(png); ${plain === null ? '' : `dt.setData('text/plain', ${JSON.stringify(plain)});`} ${html === null ? '' : `dt.setData('text/html', ${JSON.stringify(html)});`}
+          const e = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }); doc.querySelector('.dc-wb-surface').focus(); doc.querySelector('.dc-wb-surface').dispatchEvent(e); return e.defaultPrevented; })()`);
+      const pictures = async () => (await p.guest(`return (${ED}.view.page()?.items ?? []).filter((i) => i.type === 'image').length`)) + (await p.guest('return doc.querySelectorAll(".dc-wb-tile").length'));
+      check(await mixed('Week\tVisits\n1\t1200\n', null), `${tag}: tab-separated cells with a picture are taken`);
+      await checkSoon(async () => (await viewTables(p)).length === 1, `${tag}: they make a table`);
+      check((await pictures()) === 0, `${tag}: and no picture is uploaded`);
+      await p.guest(`${ED}.doc.undo(); return true`);
+      check(await mixed(null, '<table><tr><td>Week</td><td>Visits</td></tr><tr><td>1</td><td>1&nbsp;200</td></tr></table>'), `${tag}: an HTML table with a picture is taken`);
+      await checkSoon(async () => (await viewTables(p)).length === 1, `${tag}: it makes a table`);
+      check(JSON.stringify((await viewTables(p))[0]?.rows?.[0]) === '["Week","Visits"]' && (await pictures()) === 0, `${tag}: with the HTML's cells and no picture`);
+      await p.guest(`${ED}.doc.undo(); return true`);
+      check(await mixed('Revenue\n', '<table><tr><td>Revenue</td></tr></table>'), `${tag}: one cell with its picture is taken`);
+      await checkSoon(async () => (await p.guest(`return (${ED}.view.page()?.items ?? []).some((i) => i.type === 'sticky' && JSON.stringify(i.text).includes('Revenue'))`)), `${tag}: one cell is pasted as text (a sticky, as any words are)`);
+      check((await viewTables(p)).length === 0 && (await pictures()) === 0, `${tag}: not as a table, not as a picture`);
       await p.close();
     }
 
@@ -145,6 +163,14 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(!(await fieldOpen(p)), `${tag}: the cell is picked, not yet typed in`);
       await sleep(200);
       await p.shot(`${tag}-01-cells`);
+      // An input method's first key ("Process", key code 229) starts typing in the cell; no board shortcut sees it.
+      await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Process', code: 'KeyA', windowsVirtualKeyCode: 229 });
+      await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Process', code: 'KeyA', windowsVirtualKeyCode: 229 });
+      await sleep(150);
+      check(await fieldOpen(p), `${tag}: an input method's key opens the cell for typing`);
+      check(await p.guest(`return !doc.activeElement?.closest("textarea:not(.dc-wb-cell-input)") && ${ED}.view.selection().join() === "tb_q3"`), `${tag}: and no board shortcut runs (the ask box keeps no focus, the table stays selected)`);
+      await press(p, 'Escape');
+      check(!(await fieldOpen(p)) && JSON.stringify((await active(p))?.cell) === JSON.stringify({ r: 0, c: 0 }), `${tag}: Escape leaves the cell as it was`);
       // Arrows move; typing replaces; Enter saves and goes down.
       await press(p, 'ArrowDown');
       await press(p, 'ArrowRight');
@@ -250,6 +276,10 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await sleep(250);
       const opt = await p.guest('const b = doc.querySelector(".dc-wb-table-options"); if (!b || b.hidden) return null; const r = b.getBoundingClientRect(); return [r.width, r.height]');
       check(opt !== null && opt[0] >= 44 && opt[1] >= 44, `${tag}: the options button is a 44 px target (${opt})`);
+      // Column edges: 44 px targets on touch, the line they show as tall as the header row.
+      const grips = await p.guest('return [...doc.querySelectorAll(".dc-wb-table-grip")].filter((g) => !g.closest("[hidden]")).map((g) => { const r = g.getBoundingClientRect(); const line = getComputedStyle(g, "::after"); return [Math.round(r.width), Math.round(r.height), parseFloat(line.top), parseFloat(line.bottom)]; })');
+      check(grips.length > 0 && grips.every(([w, h]) => w >= 44 && h >= 44), `${tag}: each column edge is a 44 by 44 px target (${JSON.stringify(grips)})`);
+      check(grips.every(([, h, top, bottom]) => top >= 0 && bottom >= 0 && h - top - bottom < 44), `${tag}: and its line keeps the header row's height`);
       await p.shot(`${tag}-01-cells`);
       await p.guest('doc.querySelector(".dc-wb-table-options").click(); return true');
       await p.waitFor('return !!doc.querySelector(".dc-popup [role=menuitem]")', 'the options menu');

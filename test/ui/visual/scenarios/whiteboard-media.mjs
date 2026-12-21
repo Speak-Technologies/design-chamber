@@ -11,6 +11,7 @@
 //   leave     leaving with an upload going stops it and says so
 //   phone     390 px, coarse pointer: Insert, a tile's buttons and the player's controls are 44 px
 //   forced    forced colours: a failed tile keeps its border, a table's cells show
+//   copy      pictures copied from one board to another: files brought, renamed, missing, forty at once
 //   perf      200 pictures at CPU x4: p95 frame time while panning and zooming
 // Light and dark. WB_MEDIA=<part> runs one part (development only).
 
@@ -54,9 +55,16 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     p.guest(`return (async () => {
       win.__files = await Promise.all(${JSON.stringify(specs)}.map(async (spec) => {
         if (spec.text !== undefined) return new File([spec.text], spec.name, { type: spec.type ?? 'image/png' });
+        if (spec.bytes !== undefined) return new File([new Uint8Array(spec.bytes)], spec.name, { type: spec.type ?? 'image/png' });
         const c = doc.createElement('canvas'); c.width = spec.w; c.height = spec.h; const x = c.getContext('2d');
         if (spec.noise) { const img = x.createImageData(spec.w, spec.h); for (let i = 0; i < img.data.length; i += 1) img.data[i] = (Math.random() * 256) | 0; x.putImageData(img, 0, 0); }
         else { const g = x.createLinearGradient(0, 0, spec.w, spec.h); g.addColorStop(0, 'hsl(' + spec.hue + ' 70% 55%)'); g.addColorStop(1, 'hsl(' + ((spec.hue + 60) % 360) + ' 70% 75%)'); x.fillStyle = g; x.fillRect(0, 0, spec.w, spec.h); }
+        if (spec.exif6) {
+          // A phone photo: stored on its side, with EXIF orientation 6 (turn a quarter clockwise to show).
+          const jpeg = new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9))).arrayBuffer());
+          const app1 = [0xff, 0xe1, 0x00, 0x22, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0];
+          return new File([jpeg.slice(0, 2), new Uint8Array(app1), jpeg.slice(2)], spec.name, { type: 'image/jpeg' });
+        }
         const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
         return new File([blob], spec.name, { type: 'image/png' });
       }));
@@ -116,7 +124,21 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check((await p.guest('return win.__picked')) === 1, `${tag}: Replace file opens the picker`);
       await pick(p);
       await checkSoon(async () => (await fileItems(p, 'media-board')).find((i) => i.id === 'pic_tall')?.src === 'assets/harbour.png', `${tag}: Replace file puts the new file in the picture`, 20000);
+      const harbour = (await fileItems(p, 'media-board')).find((i) => i.id === 'pic_tall');
+      check(harbour?.w === 180 && harbour?.h === 120, `${tag}: the replacement keeps the width and takes the new file's shape (${harbour?.w} x ${harbour?.h})`);
       await p.shot(`${tag}-04-replaced`);
+      // A phone photo stored on its side (EXIF orientation 6) is shaped as it shows, upright, never squashed.
+      await makeFiles(p, [{ name: 'portrait.jpg', w: 400, h: 200, hue: 40, exif6: true }]);
+      await p.guest(`${ED}.view.setSelection(['pic_tall']); return true`);
+      await sleep(200);
+      await catchPicker(p);
+      await p.click('.dc-wb-format [data-action=replace]');
+      await pick(p);
+      await checkSoon(async () => (await fileItems(p, 'media-board')).find((i) => i.id === 'pic_tall')?.src === 'assets/portrait.jpg', `${tag}: the phone photo replaces the picture`, 20000);
+      const portrait = (await fileItems(p, 'media-board')).find((i) => i.id === 'pic_tall');
+      check(portrait?.w === 180 && portrait?.h === 360, `${tag}: a photo turned by its EXIF orientation is shaped upright (${portrait?.w} x ${portrait?.h}, want 180 x 360)`);
+      await sleep(400);
+      await p.shot(`${tag}-05-portrait`);
       await p.close();
     }
 
@@ -126,6 +148,23 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       console.log(tag);
       const p = await open('page', 1400, 900, theme, tag);
       await openBoard(p, 'blank-board');
+      // Files refused before any upload (empty, over a size cap): a tile each with the sentence and Remove, never a
+      // blank tile; on the empty board the hint and its Ask the agent step aside so nothing covers Remove.
+      check(await p.guest('return !doc.querySelector(".dc-wb-empty").hidden'), `${tag}: the empty board shows its hint`);
+      await makeFiles(p, [{ name: 'empty.png', bytes: 0 }, { name: 'huge.png', bytes: 21 * 1024 * 1024 }, { name: 'long.mp4', bytes: 101 * 1024 * 1024, type: 'video/mp4' }]);
+      check(await pasteFiles(p), `${tag}: the three files are taken`);
+      await checkSoon(async () => (await tiles(p)).length === 3 && (await tiles(p)).every((t) => t.state === 'refused'), `${tag}: each refused file keeps a tile`);
+      const caps = await tiles(p);
+      check(caps.some((t) => t.text.includes('empty.png is empty.')), `${tag}: an empty file says so (${caps.map((t) => t.text).join(' | ')})`);
+      check(caps.some((t) => t.text.includes('huge.png is too large. Pictures can be up to 20 MB.')), `${tag}: a 21 MB picture names the 20 MB limit`);
+      check(caps.some((t) => t.text.includes('long.mp4 is too large. Videos can be up to 100 MB.')), `${tag}: a 101 MB video names the 100 MB limit`);
+      check(caps.every((t) => t.buttons.length === 1 && /^Remove /.test(t.buttons[0] ?? '')), `${tag}: each offers Remove`);
+      check(await p.guest('return doc.querySelector(".dc-wb-empty").hidden'), `${tag}: the empty hint steps aside while tiles show`);
+      await sleep(300);
+      await p.shot(`${tag}-00-caps`);
+      for (let n = 0; n < 3; n += 1) await p.click('.dc-wb-tile button');
+      check((await tiles(p)).length === 0, `${tag}: Remove takes each tile away`);
+      check(await p.guest('return !doc.querySelector(".dc-wb-empty").hidden'), `${tag}: the hint comes back once the tiles are gone`);
       // Insert, Picture or video.
       await catchPicker(p);
       await makeFiles(p, [{ name: 'beach.png', w: 1600, h: 900, hue: 30 }]);
@@ -253,6 +292,10 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.shot(`${tag}-01-posters`);
       await p.click('.dc-wb-play[data-item=vid_a]');
       await checkSoon(async () => (await p.guest(`return ${ED}.media.parts.playing()`)) === 'vid_a', `${tag}: a click plays the video`);
+      check(await p.guest('const v = doc.querySelector(".dc-wb-player video"); return !!v && v.muted'), `${tag}: a video starts muted`);
+      check((await p.guest('return doc.querySelector(".dc-wb-player-bar [aria-label=\\"Turn sound on\\"]") !== null')), `${tag}: the player offers Turn sound on`);
+      await p.click('.dc-wb-player-bar [aria-label="Turn sound on"]');
+      check(await p.guest('const v = doc.querySelector(".dc-wb-player video"); return !!v && !v.muted && !!doc.querySelector(".dc-wb-player-bar [aria-label=\\"Mute\\"]")'), `${tag}: Turn sound on unmutes it, and the button becomes Mute`);
       check(await p.guest('const b = doc.querySelector(".dc-wb-player-bar"); return !!b && [...b.querySelectorAll("button, input")].map((n) => n.getAttribute("aria-label")).join("|").includes("Pause")'), `${tag}: the player has Pause, mute and a position`);
       await sleep(400);
       await p.shot(`${tag}-02-playing`);
@@ -287,6 +330,62 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await checkSoon(async () => p.guest('const m = doc.querySelector(".dc-wb-player-message"); return !!m && !m.hidden && m.textContent.includes("damaged.webm") && !m.textContent.startsWith("Loading")'), `${tag}: a video that can't be played says why, naming the file`, 12000);
       await sleep(300);
       await p.shot(`${tag}-03-cant-play`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ copy between boards
+    if (part('copy')) {
+      const tag = `page-1400-${theme}-wb-media-copy`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      /** Copy the items on this board into a clipboard kept in the frame (as the browser's would be). */
+      const copyIds = async (ids) => {
+        await p.guest(`${ED}.view.setSelection(${JSON.stringify(ids)}); return true`);
+        return p.guest(`const dt = new DataTransfer(); const el = doc.querySelector('.dc-wb-surface'); el.focus();
+          el.dispatchEvent(new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true }));
+          win.__clip = Object.fromEntries(dt.types.map((t) => [t, dt.getData(t)])); return Object.keys(win.__clip).length`);
+      };
+      const pasteClip = () =>
+        p.guest(`const dt = new DataTransfer(); for (const [t, v] of Object.entries(win.__clip)) dt.setData(t, v); const el = doc.querySelector('.dc-wb-surface'); el.focus();
+          const e = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }); el.dispatchEvent(e); return e.defaultPrevented`);
+      const hasFile = (slug, rel) => p.host(`!!${ITEM}.media.files.get(${JSON.stringify(slug)})?.has(${JSON.stringify(rel)})`);
+      // Board B already holds different files named sunset.png and gone.png.
+      await p.guest(`return (async () => { const c = doc.createElement('canvas'); c.width = 64; c.height = 64; c.getContext('2d').fillRect(0, 0, 64, 64); win.__other = new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/png'))).arrayBuffer()); return true; })()`);
+      await p.host(`const f = window.frames[0]; ${ITEM}.media.agentAdd('blank-board', 'assets/sunset.png', f.__other); ${ITEM}.media.agentAdd('blank-board', 'assets/gone.png', f.__other.slice()); true`);
+      await openBoard(p, 'media-board');
+      check((await copyIds(['pic_sunset', 'pic_tall', 'pic_gone'])) >= 2, `${tag}: the three pictures are copied`);
+      check(JSON.parse(await p.guest('return win.__clip["application/x-design-chamber-board+json"] ?? "{}"')).assets?.length === 2, `${tag}: the copy names the two files it has`);
+      await back(p);
+      await openBoard(p, 'blank-board');
+      check(await pasteClip(), `${tag}: the paste is taken`);
+      await checkSoon(async () => (await viewItems(p)).filter((i) => i.type === 'image').length === 3, `${tag}: the three pictures arrive on board B`, 20000);
+      const items = (await viewItems(p)).filter((i) => i.type === 'image');
+      const sunset = items.find((i) => i.alt === 'Sunset over the bay');
+      const tall = items.find((i) => i.w === 180);
+      const gone = items.find((i) => i.alt === 'Team photo');
+      check(sunset && sunset.src !== 'assets/sunset.png' && (await hasFile('blank-board', sunset.src)), `${tag}: a file named like one of B's gets a new name, never B's file (${sunset?.src})`);
+      check(tall?.src === 'assets/tall.png' && (await hasFile('blank-board', 'assets/tall.png')), `${tag}: a file B lacks is brought under its own name`);
+      check(gone && gone.src !== 'assets/gone.png', `${tag}: a file the other board lacks never shows B's file of that name (${gone?.src})`);
+      await checkSoon(async () => (await picState(p, sunset?.src ?? '')) === 'image' && (await picState(p, 'assets/tall.png')) === 'image', `${tag}: the brought pictures draw`);
+      await checkSoon(async () => (await picState(p, gone?.src ?? '')) === 'missing', `${tag}: the one that could not come shows as missing`);
+      await checkSoon(async () => (await said(p)).includes('gone.png couldn’t be brought from the other board, so it shows as missing.'), `${tag}: and the board says which file could not come`);
+      await sleep(400);
+      await p.shot(`${tag}-01-pasted`);
+      await undo(p);
+      await checkSoon(async () => (await viewItems(p)).filter((i) => i.type === 'image').length === 0, `${tag}: one Undo takes the whole paste away`);
+      // Forty pictures at once.
+      await back(p);
+      await openBoard(p, 'pictures-board');
+      await copyIds(Array.from({ length: 40 }, (_, n) => `pic_${n + 1}`));
+      await back(p);
+      await openBoard(p, 'blank-board');
+      await pasteClip();
+      await checkSoon(async () => (await viewItems(p)).filter((i) => i.type === 'image').length === 40, `${tag}: forty pictures arrive in one paste`, 40000);
+      const forty = (await viewItems(p)).filter((i) => i.type === 'image');
+      const present = await Promise.all(forty.map((i) => hasFile('blank-board', i.src)));
+      check(present.every(Boolean), `${tag}: each of the forty points at a file of board B`);
+      await undo(p);
+      await checkSoon(async () => (await viewItems(p)).filter((i) => i.type === 'image').length === 0, `${tag}: one Undo takes the forty away`);
       await p.close();
     }
 

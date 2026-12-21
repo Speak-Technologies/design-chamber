@@ -1080,7 +1080,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         let typing = null;
         await checkSoon(async () => {
           typing = await inClear();
-          return typing?.ok === true && typing.scale >= 0.5;
+          // The eased zoom lands on 50% give or take a rounding error (0.4999995): a tolerance, not a stricter camera.
+          return typing?.ok === true && typing.scale >= 0.5 - 1e-6;
         }, `${tag}: a sticky under the tool bar at 20% opens at 50%, whole and in the clear`);
         if (!(typing?.ok === true)) console.log(`  (the field: ${JSON.stringify(typing)})`);
         check(typing?.formatShown === false, `${tag}: while typing, the selection's own formatting row steps back (the field has its bar) (${JSON.stringify(typing)})`);
