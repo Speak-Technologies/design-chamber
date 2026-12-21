@@ -782,9 +782,12 @@
   object-fit: cover;
   opacity: 0.9;
 }
-/* The thumbnail is drawn light: in the dark it is a faint ghost, not a bright slab. */
+/* The thumbnail is drawn light. In the dark it is turned to a dark board (inverted, hues kept) and screened onto the
+   page: its empty board lands on the page's own colour and only the items show, as a faint ghost. */
 :root[data-oc-theme='dark'] .dc-wb-loading-thumb {
-  opacity: 0.22;
+  filter: invert(1) hue-rotate(180deg);
+  mix-blend-mode: screen;
+  opacity: 0.45;
 }
 .dc-wb-loading-thumb[hidden] {
   display: none;

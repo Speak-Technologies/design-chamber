@@ -86,7 +86,7 @@ The chrome is a layer over the board. It never changes the board's size, so noth
 | Zoom | Bottom right | The percent opens a menu (50%, 100%, 200%, fit page, fit everything, fit selection). The page also has plus and minus. |
 | Pins | On the board | Comment pins follow their item. A pin whose item is gone stays where it was, dashed. Pins closer than a pin fold into a count at low zoom. |
 | Empty hint | Centre | One line: "Press S, then Enter or click, for a sticky note. Or ask the agent to fill the board." (a phone says "Tap Sticky note, then tap the board. Or ask the agent to fill it."). No templates are offered. |
-| Loading | Over the board | Holds the board's thumbnail edge to edge (faint in a dark theme, as the thumbnail is drawn light), says "Loading board…" only after a second, then fades away when the board is drawn. |
+| Loading | Over the board | Holds the board's thumbnail edge to edge (in a dark theme turned dark and faint, its empty board the page's own colour, as the thumbnail is drawn light), says "Loading board…" only after a second, then fades away when the board is drawn. |
 
 ### The tool bar by width
 

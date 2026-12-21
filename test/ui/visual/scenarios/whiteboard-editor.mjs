@@ -27,7 +27,26 @@
 //   leak     leaving and opening the board again leaves no listener, frame loop or timer behind
 // Light and dark. WB_EDITOR=<part> runs one part (development only).
 
+import { inflateSync } from 'node:zlib';
+
 const ITEM = 'window.frames[0].__dcFake.whiteboards';
+
+/** The colour on screen at a guest point (CSS px): a 1 px screenshot, its PNG read here (8-bit RGB or RGBA). */
+const pixelAt = async (p, x, y) => {
+  const off = await p.host('(() => { const r = document.querySelector("iframe").getBoundingClientRect(); return { x: r.left, y: r.top }; })()');
+  const { data } = await p.send('Page.captureScreenshot', { format: 'png', clip: { x: off.x + x, y: off.y + y, width: 1, height: 1, scale: 1 } });
+  const png = Buffer.from(data, 'base64');
+  const idat = [];
+  for (let at = 8; at < png.length; ) {
+    const len = png.readUInt32BE(at);
+    if (png.toString('ascii', at + 4, at + 8) === 'IDAT') idat.push(png.subarray(at + 8, at + 8 + len));
+    at += 12 + len;
+  }
+  // One pixel, one row: the filter byte, then red, green, blue (a first pixel is the same under every filter but Up and
+  // Paeth, which a one-row image never needs).
+  const raw = inflateSync(Buffer.concat(idat));
+  return [raw[1], raw[2], raw[3]];
+};
 
 export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
   const only = process.env.WB_EDITOR ?? '';
@@ -177,7 +196,13 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(await p.guest('return !!doc.querySelector(".dc-wb-loading-thumb img, img.dc-wb-loading-thumb")'), `${tag}: the board's picture holds the place while it loads`);
       const veil = await p.guest('const i = doc.querySelector("img.dc-wb-loading-thumb"); const r = i.getBoundingClientRect(); const f = doc.querySelector(".dc-wb-loading").getBoundingClientRect(); return { fit: getComputedStyle(i).objectFit, opacity: Number(getComputedStyle(i).opacity), full: Math.round(r.width) === Math.round(f.width) && Math.round(r.height) === Math.round(f.height) }');
       check(veil.fit === 'cover' && veil.full, `${tag}: the picture fills the board edge to edge (${veil.fit})`);
-      check(theme === 'dark' ? veil.opacity <= 0.3 : veil.opacity >= 0.8, `${tag}: the picture is ${theme === 'dark' ? 'faint in the dark' : 'clear in the light'} (opacity ${veil.opacity})`);
+      check(theme === 'dark' ? veil.opacity <= 0.5 : veil.opacity >= 0.8, `${tag}: the picture is ${theme === 'dark' ? 'faint in the dark' : 'clear in the light'} (opacity ${veil.opacity})`);
+      // In the dark the picture's empty board is the page's own colour, not a grey wash over it.
+      if (theme === 'dark') {
+        const spot = await p.guest('const f = doc.querySelector(".dc-wb-loading").getBoundingClientRect(); const bg = getComputedStyle(doc.querySelector(".dc-wb-loading")).backgroundColor.match(/\\d+/g).slice(0, 3).map(Number); return { x: Math.round(f.left + 24), y: Math.round(f.bottom - 120), bg }');
+        const seen = await pixelAt(p, spot.x, spot.y);
+        check(seen.every((c, i) => Math.abs(c - spot.bg[i]) <= 8), `${tag}: the picture's empty board is the page's colour in the dark (${seen.join(',')} on ${spot.bg.join(',')})`);
+      }
       await p.shot(`${tag}-10-loading`);
       await p.route('GET /whiteboards/:slug/board', null);
       await p.close();
