@@ -515,6 +515,24 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check((await removedCount()) === 0, `${tag}: topic: the notice goes once it is back`);
       await q.key('z', { code: 'KeyZ', ctrl: true, focus: '.dc-wb-surface' });
       await checkSoon(async () => !(await boardHas('TOPIC_WORDS')), `${tag}: topic: one Ctrl+Z takes it away again`);
+      // The topic, then its whole map, removed while the field stays open: Put it back lands the map with the words.
+      await q.guest(`${ED}.tools.mindmap.editTopic('map_launch', 't_mkt'); return true`);
+      await checkSoon(() => q.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: map: the topic opens for typing`);
+      await q.guest(`const i = ${ED}.tools.editor.input(); i.select(); return true`);
+      await typeText(q, 'MAP_WORDS');
+      await agentWrite((f) => {
+        const map = f.pages.find((each) => each.id === 'p_risks').items.find((i) => i.id === 'map_launch');
+        map.root.children = map.root.children.filter((c) => c.id !== 't_mkt');
+      });
+      await checkSoon(() => q.guest(`return !JSON.stringify(${ED}.view.item('map_launch')?.root ?? null).includes('"t_mkt"')`), `${tag}: map: first the topic goes`);
+      await agentWrite((f) => {
+        const pg = f.pages.find((each) => each.id === 'p_risks');
+        pg.items = pg.items.filter((i) => i.id !== 'map_launch');
+      });
+      await checkSoon(async () => (await removedCount()) === 1 && !(await q.guest(`return ${ED}.tools.editor.isOpen()`)), `${tag}: map: then the map, and its notice waits`);
+      await closeOthers();
+      check(await press('Put it back'), `${tag}: map: Put it back is offered`);
+      await checkSoon(() => q.guest(`const m = ${ED}.view.item('map_launch'); return !!m && JSON.stringify(m.root).includes('MAP_WORDS')`), `${tag}: map: the map is back with the words typed in its removed topic`);
       await q.click('.dc-wb-tab', { text: 'Ideas' });
       await checkSoon(() => q.guest(`return ${ED}.view.page()?.id === 'p_ideas'`), `${tag}: back on Ideas`);
       await savedAll(q, `${tag}: before the full board`);

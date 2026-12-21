@@ -14,7 +14,7 @@ import { lightLook as look } from '../../../../src/shared/board/scene/look.ts';
 import { opsForCommit } from '../../../../src/ui/model/board/commit-ops.ts';
 import { MAP_HINT, topicLabel, treeItems, treeLabel, TREE_NODES_MAX } from '../../../../src/ui/model/board/mindmap/a11y.ts';
 import { DETACH_MARGIN, dropEdit, dropTarget } from '../../../../src/ui/model/board/mindmap/drop.ts';
-import { convertToStickies, mapSettingOps, newMapOps, pageTopicIds, pasteOutline, remintMapCopies, remintTopics, topicIdsOf } from '../../../../src/ui/model/board/mindmap/edits.ts';
+import { convertToStickies, keptTopicOps, mapSettingOps, newMapOps, pageTopicIds, pasteOutline, remintMapCopies, remintTopics, topicIdsOf } from '../../../../src/ui/model/board/mindmap/edits.ts';
 import { badgeAt, badgeLabel, frameOffset, mapGeometry, topicAt, togglePoint } from '../../../../src/ui/model/board/mindmap/geometry.ts';
 import { keyInputOf, mapKeyAction, typingKeyAction, type MapKeyInput } from '../../../../src/ui/model/board/mindmap/keys.ts';
 import { mapMenu, runMapMenu } from '../../../../src/ui/model/board/mindmap/menu.ts';
@@ -385,5 +385,43 @@ describe('a map moved with the select tool', () => {
     const { table } = board([item({ id: map.id, type: 'mindmap', x: geo.bounds.x, y: geo.bounds.y, w: geo.bounds.w, h: geo.bounds.h })]);
     const ops = opsForCommit({ commit: commitFromNudge(table, [map.id], 30, -10), table, raw });
     assert.deepEqual(ops, [{ op: 'set', id: 'map_launch', props: { x: 150, y: 250 } }]);
+  });
+});
+
+describe('the words typed in a topic go back with its map (KI-94)', () => {
+  const mapWithout = (drop: string[]): BoardItem => {
+    const strip = (topic: Topic): Topic => ({ ...topic, ...(topic.children ? { children: topic.children.filter((c) => !drop.includes(c.id)).map(strip) } : {}) });
+    return launchMap({ root: strip(launchRoot()) });
+  };
+  const textOf = (ops: BoardOp[], map: BoardItem, id: string): unknown => {
+    const file: BoardFile = { schema: 'design-chamber/board@1', pages: [{ id: 'p', title: '', items: [map] }] };
+    const after = applyOps(file, ops).board.pages[0]?.items[0];
+    const find = (topic: Topic | undefined): Topic | undefined => (topic === undefined ? undefined : topic.id === id ? topic : (topic.children ?? []).map(find).find((x) => x !== undefined));
+    return find(after?.root as Topic)?.text;
+  };
+
+  test('the topic is still in the map: its text is set', () => {
+    const map = launchMap();
+    const ops = keptTopicOps(map, 't_price', 'Pricing v2', 't_root');
+    assert.equal(textOf(ops, map, 't_price'), 'Pricing v2');
+  });
+
+  test('the topic was removed before the map: it comes back under its old parent with the words', () => {
+    const map = mapWithout(['t_price']);
+    const ops = keptTopicOps(map, 't_price', 'Pricing v2', 't_root');
+    assert.equal(ops.length, 1);
+    assert.equal(textOf(ops, map, 't_price'), 'Pricing v2');
+  });
+
+  test('and under the main topic when its parent is gone too', () => {
+    const map = mapWithout(['t_price']);
+    const ops = keptTopicOps(map, 't_free', 'Free for students', 't_price');
+    assert.equal(textOf(ops, map, 't_free'), 'Free for students');
+    const after = applyOps({ schema: 'design-chamber/board@1', pages: [{ id: 'p', title: '', items: [map] }] }, ops).board.pages[0]?.items[0]?.root as Topic;
+    assert.ok(after.children?.some((c) => c.id === 't_free'), 'a child of the main topic');
+  });
+
+  test('not a map: nothing', () => {
+    assert.deepEqual(keptTopicOps({ id: 'st', type: 'sticky', x: 0, y: 0 } as BoardItem, 't_price', 'x', 't_root'), []);
   });
 });

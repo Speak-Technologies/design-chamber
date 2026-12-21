@@ -26,7 +26,7 @@ import { visibleWorld } from '../../model/board/camera.ts';
 import { centerOf, type Box, type Point } from '../../model/board/geometry.ts';
 import { DRAG_START_PX } from '../../model/board/tools/create.ts';
 import { dropEdit, dropTarget, type DropTarget } from '../../model/board/mindmap/drop.ts';
-import { convertToStickies, newMapOps, pageTopicIds, pasteOutline } from '../../model/board/mindmap/edits.ts';
+import { convertToStickies, keptTopicOps, newMapOps, pageTopicIds, pasteOutline } from '../../model/board/mindmap/edits.ts';
 import { badgeAt, mapGeometry, togglePoint, topicAt, topicTextSize, typedBox, TOPIC_PADDING, type MapGeometry, type TopicGeo } from '../../model/board/mindmap/geometry.ts';
 import { keyInputOf, mapKeyAction, typingKeyAction, type MapKeyAction } from '../../model/board/mindmap/keys.ts';
 import { mapMenu, runMapMenu } from '../../model/board/mindmap/menu.ts';
@@ -376,12 +376,9 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
           return { ops: edit.ops, label: 'Edit topic' };
         },
         key: (e) => typingKey(map, id, e),
-        // The agent removed the map while this topic was open: Put it back writes the words into the map as it was.
-        keep: (value, was) => {
-          if (was.type !== 'mindmap') return [];
-          const edit = setTopicText(refOf(was), id, value);
-          return edit.ok ? edit.ops : [];
-        },
+        // The agent removed the map while this topic was open: Put it back writes the words into the map as it was, the
+        // topic too if an earlier write had removed it (under its old parent, else the main topic).
+        keep: (value, was) => keptTopicOps(was, id, value, place?.parent?.id ?? ''),
         closed: () => {
           if (mapDraw.editing(map) === id) mapDraw.setEditing(map, null);
           view.refresh?.([map]);

@@ -5,8 +5,8 @@
 
 import { BOARD_MAP_DEPTH_MAX, BOARD_MAP_TOPICS_MAX } from '../../../../shared/limits.ts';
 import { fromOutline } from '../../../../shared/board/mindmap/outline.ts';
-import { addChild, flattenTopics, TOPIC_DEPTH_SENTENCE, TOPIC_LIMIT_SENTENCE, type MapRef, type TopicEdit } from '../../../../shared/board/mindmap/tree.ts';
-import { freeId } from '../../../../shared/board/ops.ts';
+import { addChild, flattenTopics, setTopicText, TOPIC_DEPTH_SENTENCE, TOPIC_LIMIT_SENTENCE, type MapRef, type TopicEdit } from '../../../../shared/board/mindmap/tree.ts';
+import { findTopic, freeId } from '../../../../shared/board/ops.ts';
 import type { BoardId, BoardItem, BoardMapLayout, BoardOp, RichText, Topic } from '../../../../shared/board/schema.ts';
 import type { JsonObject, JsonValue } from '../../../../shared/types.ts';
 import { layoutMap } from '../../../../shared/board/mindmap/layout.ts';
@@ -228,4 +228,21 @@ export const convertToStickies = (item: BoardItem, page: BoardId, taken: (id: st
   }
   ops.push({ op: 'remove', id: item.id });
   return { ops, ids };
+};
+
+/**
+ * What was typed in topic `id`, written into `map` as the map was when the agent removed it (Put it back lands the map
+ * with these ops). The agent may have removed the topic in an earlier write: then the topic comes back under its old
+ * parent with the words, or under the main topic when the parent is gone too. Not a map, or no room: nothing.
+ */
+export const keptTopicOps = (map: BoardItem, id: BoardId, value: RichText, parent: BoardId): BoardOp[] => {
+  if (map.type !== 'mindmap') return [];
+  const ref: MapRef = { id: map.id, root: map.root };
+  const set = setTopicText(ref, id, value);
+  if (set.ok) return set.ops;
+  const root = map.root as { id?: unknown } | null | undefined;
+  const under = parent !== '' && findTopic(map.root, parent) !== null ? parent : typeof root?.id === 'string' ? root.id : null;
+  if (under === null) return [];
+  const added = addChild(ref, under, id, value);
+  return added.ok ? added.ops : [];
 };
