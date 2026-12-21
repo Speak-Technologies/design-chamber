@@ -487,7 +487,53 @@ What tables do (WP-W2). Code: `src/ui/whiteboard/tools/table.ts`, the pure rules
   table you were editing." with "What you typed is kept: “…”" under it. **Put it back** returns the table with your
   words in that cell; **Discard what I typed** lets the words go.
 
+## Organising a board
+
+How to tidy, find and link things on a board (WP-W5). Code: `src/ui/whiteboard/organise.ts` mounts the parts, each
+in its own file (`arrange.ts`, `minimap.ts`, `find-bar.ts`, `link-editor.ts`, `pages-bar.ts`); the rules are in
+`src/ui/model/board/` (`align.ts`, `tidy.ts`, `minimap-model.ts`, `find-model.ts`, `link-model.ts`,
+`pages-model.ts`). Tests: `test/ui/board/` and the `whiteboard-organise`, `whiteboard-organise-find`,
+`-links` and `-pages` scenarios.
+
+### Arrange: align, distribute, tidy up
+
+- Select two or more items and the toolbar above them has **Arrange**. Its menu has Align left, centre, right, top,
+  middle and bottom, Distribute horizontally and vertically, and Tidy up. One section selected on its own offers Tidy up
+  for what it holds.
+- **One choice is one Undo step**, however many items move. A section takes what it holds along; an item selected
+  together with its section moves with it, not twice. Connectors are never moved (the ones attached follow their
+  items). A rotated item lines up by the box around it. An item that ends up outside its section leaves it, and one that
+  lands inside a section joins it, as a drag does.
+- Keys (board focused): Alt+A left, Alt+D right, Alt+W top, Alt+S bottom, Alt+H centres across, Alt+V centres down.
+- **Distribute** keeps the first and last item where they are and makes every gap between them the same. It needs three.
+- **Tidy up** puts the items in a grid in reading order (rows from the top, left to right), 24 units apart, each in a
+  cell as big as the biggest item, smaller ones centred in their cell, the top left corner kept. A mind map says it
+  tidies itself in its own menu.
+- **Locked items:** the button stays in the toolbar, reads "Arrange: unavailable, some items are locked" and, pressed,
+  says "Some of these items are locked. Unlock them first." Too few items says how many are needed ("Select 3 or more
+  items to space them out evenly.") in the menu, on the disabled row.
+- Items slide to their new places in 180 ms; with reduced motion, or more than 160 moving items, or a page of more than
+  600, they jump. Said afterwards: "Aligned 4 items to the left." and, when nothing needed to move, "Already lined up.
+  Nothing moved."
+- The toolbar's new buttons are part of the toolbar's keyboard route (F6 or Alt+F10, arrows, Home, End, Escape).
+- Steps, as walked: align 3 notes by hand: drag a box around them, Arrange, Align left: **3** (by key: drag a box,
+  Alt+A: **2**). Tidy up 5 scattered notes: drag a box, Arrange, Tidy up: **3**.
+
+### Minimap
+
+- A small map of the whole page in the bottom right, above the zoom buttons: the items as boxes (sections as outlines,
+  the selection in the accent colour) and a frame for what the view shows. Click or drag on it and the view moves there.
+  With the keyboard on it: arrows move the view a fifth of its size (Shift: half), plus and minus zoom, Home fits the
+  page, Escape goes back to the board. The map always shows the view, even when you are panned far from every item.
+- **On by default on the full-screen page, off on the rail** (the ⊡ button next to Fit turns it on), **none on the phone**.
+  The button is named "Show minimap" or "Hide minimap". **Ctrl/Cmd+Shift+M** does the same. The choice is remembered for
+  the page and for the rail separately.
+- The items are drawn again only when the page or the selection changes; a pan only moves the frame, so a pan of the
+  3,000-item board stays inside the frame budget (p95 16.8 ms at CPU x4).
+- In forced colours the map keeps its border and the frame its outline.
+
 ## States
+
 
 | State | What shows |
 |---|---|
