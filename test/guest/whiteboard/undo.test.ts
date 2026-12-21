@@ -130,6 +130,26 @@ describe('undo on an open board', () => {
     doc.dispose();
   });
 
+  test('Undo in the notice after the agent rebuilt a mind map with new topic ids gives the board back exactly', async () => {
+    const withMap: BoardFile = {
+      ...START,
+      pages: START.pages.map((page) => ({ ...page, items: [...page.items, { id: 'mm_1', type: 'mindmap', x: 900, y: 0, root: { id: 't_1', text: 'Root', children: [{ id: 't_2', text: 'A', children: [{ id: 't_3', text: 'A1' }] }, { id: 't_4', text: 'B' }] } } as BoardItem] })),
+    };
+    const rig = createRig(withMap);
+    const doc = await rig.open();
+    const start = serializeBoard(doc.state().board as BoardFile);
+    rig.agent([{ op: 'set', id: 'mm_1', props: { root: { id: 'n_1', text: 'Rebuilt', children: [{ id: 'n_2', text: 'New A' }, { id: 't_4', text: 'B, kept' }] } } }]);
+    await rig.deliver();
+    const notice = doc.state().notices.find((each) => each.kind === 'agent-change');
+    assert.ok(notice !== undefined);
+    // Mutation: leave the root out of `invertDiff`: changed is true but the map stays as the agent left it.
+    assert.deepEqual(doc.undoAgentChange(notice.id), { ok: true, changed: true });
+    assert.equal(serializeBoard(doc.state().board as BoardFile), start);
+    await rig.drain(doc);
+    assert.equal(rig.text(), start);
+    doc.dispose();
+  });
+
   test('an id of the user’s that the agent also used is renamed by the merge, and undo follows the new name', async () => {
     const rig = createRig();
     const doc = await rig.open();

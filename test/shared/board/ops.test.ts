@@ -87,6 +87,29 @@ describe('applyOps: every op', () => {
   });
 });
 
+describe('applyOps: a mind map root set whole, and table columns undone exactly', () => {
+  test('setting a map root frees the old topic ids and takes the new ones', () => {
+    const start = fixture();
+    const freed: BoardOp[] = [
+      { op: 'set', id: 'm', props: { root: { id: 'r2', text: 'New root' } } },
+      { op: 'add', page: 'p1', item: { id: 't1', type: 'sticky', text: 'the id t1 is free now' } },
+    ];
+    const done = applyOps(start, freed);
+    // Mutation: skip the topic index rebuild in `set`: the add is skipped as "exists".
+    assert.deepEqual(done.skipped, []);
+    assert.ok(parseBoard(serializeBoard(done.board)).ok);
+    const taken = applyOps(start, [
+      { op: 'set', id: 'm', props: { root: { id: 'r2', text: 'New root', children: [{ id: 'a', text: 'clashes with the sticky' }] } } },
+      { op: 'add', page: 'p1', item: { id: 'r2', type: 'sticky', text: 'r2 is a topic now' } },
+    ]);
+    assert.deepEqual(taken.skipped.map((entry) => [entry.op, entry.id, entry.reason]), [['set', 'm', 'exists']]);
+    assert.ok(parseBoard(serializeBoard(taken.board)).ok);
+    const twice = applyOps(start, [{ op: 'set', id: 'm', props: { root: { id: 'r2', text: 'x', children: [{ id: 'u', text: 'a' }, { id: 'u', text: 'b' }] } } }]);
+    assert.deepEqual(twice.skipped.map((entry) => entry.reason), ['exists']);
+    assert.deepEqual(applyOps(done.board, invertOps(start, freed)).board, start);
+  });
+});
+
 describe('applyOps: rules', () => {
   test('set with null deletes the key instead of writing null', () => {
     const done = applyOps(fixture(), [{ op: 'set', id: 'a', props: { color: null, missing: null } }]).board;

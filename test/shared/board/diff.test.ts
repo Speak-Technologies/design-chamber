@@ -6,8 +6,10 @@ import { describe, test } from 'node:test';
 
 import { boardHandEdits, diffBoards, diffIds, handEditsFromTxs, HAND_EDIT_ADDED_MAX, invertDiff, isEmptyDiff, mergeBoardHandEdit, quoteText, summarizeDiff } from '../../../src/shared/board/diff.ts';
 import { applyOps, findItem, findTopic } from '../../../src/shared/board/ops.ts';
+import { parseBoard } from '../../../src/shared/board/parse.ts';
 import { rebase } from '../../../src/shared/board/rebase.ts';
 import type { BoardFile, BoardOp } from '../../../src/shared/board/schema.ts';
+import { serializeBoard } from '../../../src/shared/board/serialize.ts';
 import type { BoardHandEdit } from '../../../src/shared/types.ts';
 import { board, page, parsed, randomBoard, randomOps } from './helpers.ts';
 
@@ -110,6 +112,38 @@ describe('invertDiff', () => {
     assert.equal(findItem(result, 'agent-new'), null, 'the added sticky is gone');
     assert.equal(findTopic((findItem(result, 'm')?.item as { root: unknown }).root, 't2')?.parent?.id, 'r');
     assert.equal((findItem(result, 'c')?.item as { text?: unknown }).text, 'user wrote this', "the user's edit stays");
+  });
+
+  test('a mind map whose root the agent replaced (a new root id) gets its old tree back', () => {
+    const a = BASE();
+    const b = after([{ op: 'set', id: 'm', props: { root: { id: 'r2', text: 'New root', children: [{ id: 'u1', text: 'Fresh' }, { id: 't2', text: 'Two, kept' }] } } }], a);
+    for (const scope of [undefined, new Set(['m']), new Set([...diffIds(diffBoards(a, b)), 'm'])]) {
+      const ops = invertDiff(a, b, scope);
+      // Mutation: leave the root out of a map's changed keys: no op comes back and the map stays as the agent left it.
+      assert.ok(ops.length > 0, JSON.stringify(scope));
+      const back = applyOps(b, ops);
+      assert.deepEqual(back.skipped, []);
+      assert.deepEqual(back.board, a, JSON.stringify(scope && [...scope]));
+    }
+  });
+
+  test('a root swap whose old topics now live in another map brings back only what is free', () => {
+    const a = after([{ op: 'add', page: 'risks', item: { id: 'm2', type: 'mindmap', root: { id: 'q', text: 'Other' } } }]);
+    // The agent moved t1's topic into the other map under a new root there, and rebuilt `m` from scratch.
+    const b = after(
+      [
+        { op: 'set', id: 'm', props: { root: { id: 'r2', text: 'New root' } } },
+        { op: 'set', id: 'm2', props: { root: { id: 'q', text: 'Other', children: [{ id: 't1', text: 'One, moved' }] } } },
+      ],
+      a,
+    );
+    const back = applyOps(b, invertDiff(a, b, new Set(['m'])));
+    assert.deepEqual(back.skipped, []);
+    const root = (findItem(back.board, 'm')?.item as { root: unknown }).root;
+    assert.equal(findTopic(root, 'r')?.topic.text, 'Root');
+    assert.equal(findTopic(root, 't2')?.topic.text, 'Two');
+    assert.equal(findTopic(root, 't1'), null, 'not a second copy of a topic that is in the other map');
+    assert.ok(parseBoard(serializeBoard(back.board)).ok);
   });
 
   test('a scoped inverse touches nothing outside the scope', () => {

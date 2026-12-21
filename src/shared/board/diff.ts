@@ -10,7 +10,7 @@
 import { HAND_EDIT_ADDED_MAX, HAND_EDIT_DELETED_MAX, HAND_EDIT_QUOTE_MAX, HAND_EDIT_TEXT_MAX } from '../limits.ts';
 import { stripDisplayControls } from '../display-text.ts';
 import type { BoardHandEdit, JsonObject, JsonValue } from '../types.ts';
-import { applyOps, createApplier, findTopic } from './ops.ts';
+import { applyOps, createApplier, findTopic, topicIds } from './ops.ts';
 import { isObject, own } from './parse.ts';
 import { changedKeys, indexBoard, type BoardIndex } from './rebase.ts';
 import { runsToPlain } from './rich-text.ts';
@@ -209,6 +209,18 @@ export const invertDiff = (a: BoardFile, b: BoardFile, scope?: DiffScope): Board
     const keys = change.keys.filter((key) => key !== 'id' && key !== 'type');
     if (keys.length > 0) emit({ op: 'set', id: change.id, props: propsFrom(before, keys) });
     if (change.fromPage !== null && now.page(change.fromPage) !== null) emit({ op: 'move-to-page', id: change.id, page: change.fromPage, index: ia.items.get(change.id)?.index ?? 0 });
+  }
+  // A mind map whose root they replaced (a new root id) is not edits to one tree: a root can't be added or removed as a
+  // topic, so the old tree comes back whole, less the topics that live in another map now. The topic passes below
+  // then find nothing left to do for it.
+  for (const [id, entry] of ib.items) {
+    const before = ia.items.get(id)?.item;
+    if (!inScope(id) || before === undefined || before.type !== 'mindmap' || entry.item.type !== 'mindmap') continue;
+    const oldRoot = own(before, 'root');
+    const newRoot = own(entry.item, 'root');
+    if (!isObject(oldRoot) || (isObject(newRoot) && own(newRoot, 'id') === own(oldRoot, 'id'))) continue;
+    const here = new Set(topicIds(own(now.item(id) ?? {}, 'root')));
+    emit({ op: 'set', id, props: { root: pruneTopics(oldRoot, (topic) => now.taken(topic) && !here.has(topic)) as JsonObject } });
   }
   // Topics: removed ones come back under the topic they were under, changed ones get their keys and parent back, then
   // added ones go (the highest first, with whatever is still under them), so nothing moved under an added topic goes too.

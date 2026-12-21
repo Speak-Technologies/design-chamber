@@ -436,8 +436,22 @@ class Work {
     if (Object.hasOwn(op.props, 'in') && this.closesLoop(found.item, found.page.id as string, op.props.in)) return skip('invalid');
     // Nor too many sections or groups deep (parse.ts refuses that file too).
     if (Object.hasOwn(op.props, 'in') && this.passesDepth(found.item, found.page.id as string, op.props.in)) return skip('cap');
+    // A mind map's whole tree replaced: its topic ids leave the id index and the new ones join it, so an id the old
+    // tree used is free again and one the new tree uses is not given to anything else. A new topic id that something
+    // else on the board has, or one used twice, would make two of one id.
+    const mapTopics = found.item.type === 'mindmap' && Object.hasOwn(op.props, 'root') ? { old: topicIds(own(found.item, 'root')), next: topicIds(op.props.root) } : null;
+    if (mapTopics !== null) {
+      const old = new Set(mapTopics.old);
+      if (new Set(mapTopics.next).size !== mapTopics.next.length || mapTopics.next.some((id) => id === op.id || (this.taken(id) && !old.has(id)))) return skip('exists');
+      if (this.count - mapTopics.old.length + mapTopics.next.length > BOARD_ITEMS_MAX) return skip('cap');
+    }
     const inverse: BoardOp = { op: 'set', id: op.id, props: priorProps(found.item, Object.keys(op.props)) };
     found.items[found.index] = withProps(found.item, op.props);
+    if (mapTopics !== null) {
+      for (const id of mapTopics.old) this.topicMap.delete(id);
+      for (const id of mapTopics.next) this.topicMap.set(id, op.id);
+      this.count += mapTopics.next.length - mapTopics.old.length;
+    }
     return { changed: true, inverse: [inverse], effects: [{ entity: itemKey(op.id), change: 'changed' }] };
   }
 
