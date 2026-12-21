@@ -233,7 +233,11 @@ export const runNoticeAction = (actions: ChromeActions, id: NoticeActionId, noti
   }
 };
 
-export const noticesMax = (layout: BoardLayout): number => (layout === 'page' ? NOTICES_VISIBLE_MAX : NOTICES_COMPACT_MAX);
+/**
+ * How many notices show at once. `coarse`: a touch screen. In the rail its 44 px buttons make each notice so tall that
+ * two would cover half the board, so one shows and the rest wait behind it, counted, as on the page past three.
+ */
+export const noticesMax = (layout: BoardLayout, coarse = false): number => (layout === 'page' ? NOTICES_VISIBLE_MAX : layout === 'rail' && coarse ? 1 : NOTICES_COMPACT_MAX);
 
 /** A notice that stays in view however many come after it: words that wait, a save that failed, a file that can't be read. */
 const pinned = (notice: BandNotice): boolean =>

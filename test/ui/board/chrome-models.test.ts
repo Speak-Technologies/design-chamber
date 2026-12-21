@@ -316,6 +316,17 @@ test('the rail and the phone show two notices at once, the page three', () => {
   assert.deepEqual(visibleNotices(infos, noticesMax('rail')).shown.map((n) => n.id), ['i2', 'i3']);
 });
 
+test('a touch rail shows one notice at once: its 44 px buttons would leave the board little room', () => {
+  assert.equal(noticesMax('rail', true), 1);
+  assert.equal(noticesMax('rail', false), 2);
+  assert.equal(noticesMax('phone', true), 2);
+  assert.equal(noticesMax('page', true), NOTICES_VISIBLE_MAX);
+  const infos: ChromeNotice[] = Array.from({ length: 3 }, (_, i) => ({ kind: 'info', id: `i${i}`, text: `n${i}`, tone: 'info' }));
+  const touch = visibleNotices(infos, noticesMax('rail', true));
+  assert.deepEqual(touch.shown.map((n) => n.id), ['i2']);
+  assert.equal(touch.waiting, 2);
+});
+
 // ---------------------------------------------------------------- pins
 
 const host: PinHost = {

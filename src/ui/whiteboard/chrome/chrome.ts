@@ -21,7 +21,7 @@ export type BoardChromeOptions = {
   pinHost: PinHost;
   /** Where popovers mount (the app root, for its theme and spacing variables). Default: the document body. */
   popupHost?: HTMLElement;
-  /** A coarse pointer: the empty hint says taps, not keys. */
+  /** A coarse pointer: the empty hint says taps, not keys, and the rail shows one notice at a time. */
   coarse: boolean;
 };
 
@@ -65,7 +65,7 @@ export const mountBoardChrome = (options: BoardChromeOptions): BoardChrome => {
 
   const pages = mountPageStrip(options.actions, state);
   const controls = mountViewControls(options.actions, state);
-  const notices = mountNoticesBand(options.actions, state);
+  const notices = mountNoticesBand(options.actions, state, options.coarse);
   const hint = mountEmptyHint(options.actions, options.coarse, state);
   const veil = mountLoadingVeil(state);
   const format = mountFormatRow(options.actions, popupHost, state, options.coarse);

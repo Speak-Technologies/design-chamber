@@ -924,7 +924,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     // ------------------------------------------------------------ the band on the rail and the phone
     if (part('band')) {
       // Three items removed while typed in, and the agent's change: the band keeps to about a third of the board.
-      for (const [surface, width, height, extra, name] of [['panel', 320, 800, {}, 'rail-320'], ['panel', 480, 800, {}, 'rail-480'], ['panel', PHONE.width, PHONE.height, { device: PHONE.device }, 'phone-390']]) {
+      const TOUCH_RAIL = { formFactor: 'tablet', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 };
+      for (const [surface, width, height, extra, name] of [['panel', 320, 800, {}, 'rail-320'], ['panel', 320, 800, { device: TOUCH_RAIL }, 'rail-320-touch'], ['panel', 480, 800, {}, 'rail-480'], ['panel', PHONE.width, PHONE.height, { device: PHONE.device }, 'phone-390']]) {
         const tag = `${name}-${theme}-wb-editor-band`;
         console.log(tag);
         const p = await open(surface, width, height, theme, tag, extra);
@@ -945,6 +946,10 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         const band = await p.guest('const b = doc.querySelector(".dc-wb-notices").getBoundingClientRect(); const f = doc.querySelector(".dc-wb-surface").getBoundingClientRect(); return { band: Math.round(b.height), board: Math.round(f.height), notices: doc.querySelectorAll(".dc-wb-notice").length, kinds: [...doc.querySelectorAll(".dc-wb-notice")].map((n) => n.dataset.kind) }');
         check(band.notices <= 2 && band.kinds.includes('removed-editing-all'), `${tag}: two notices at most, the waiting ones folded into one (${band.kinds.join(', ')})`);
         check(band.band <= band.board / 3 + 8, `${tag}: the band covers about a third of the board at most (${band.band} of ${band.board} px)`);
+        // Touch on the rail and the phone: the folded notice's buttons keep to one row (Show is an icon, named).
+        // Mutation: give the toggle back its words on touch: the buttons wrap to a second 44 px row.
+        const row = await p.guest('const n = doc.querySelector(".dc-wb-notice[data-kind=\\"removed-editing-all\\"]"); const bs = [...n.querySelectorAll(".dc-wb-notice-actions button")].map((b) => b.getBoundingClientRect()); const t = n.querySelector(".dc-wb-clash-toggle"); return { tops: [...new Set(bs.map((b) => Math.round(b.top)))].length, toggle: Math.round(t.getBoundingClientRect().width), name: t.getAttribute("aria-label"), h: Math.round(t.getBoundingClientRect().height) }');
+        if (name !== 'rail-320' && name !== 'rail-480') check(row.tops === 1 && row.toggle <= 46 && row.h >= 44 && row.name === 'Show 3 items', `${tag}: on touch the notice's buttons fit one row, Show is a named 44 px icon (${JSON.stringify(row)})`);
         await p.shot(`${tag}-01-three-waiting`);
         // Three more (six rows), then the list opened: it scrolls on its own inside about a third of the board, with a
         // fade at the edge that has more rows past it, and its last row can be reached.

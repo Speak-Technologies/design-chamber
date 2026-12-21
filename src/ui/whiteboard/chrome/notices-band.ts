@@ -27,7 +27,8 @@ const dismissible = (notice: BandNotice): boolean =>
 export const withSaveNotice = (state: Pick<ChromeState, 'notices' | 'save'>): readonly ChromeNotice[] =>
   state.save.kind === 'failed' && !state.notices.some((notice) => notice.kind === 'save-failed') ? [...state.notices, { kind: 'save-failed', id: 'save-failed', reason: state.save.reason }] : state.notices;
 
-export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState): NoticesBandHandle => {
+/** `coarse`: a touch screen (one notice at a time in the rail, see `noticesMax`). */
+export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState, coarse = false): NoticesBandHandle => {
   // Each notice is its own live region (`status`, or `alert` when urgent): the band around them is not one too, so a
   // notice is read once.
   const el = h('div', { class: 'dc-wb-notices' });
@@ -67,13 +68,18 @@ export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState): 
       // The list scrolls on its own past a few rows (the rail and phone): the edge with more rows past it fades.
       const markList = watchScrollEdges(list, 'y');
       listSizes?.observe(list);
-      const toggle = h('button', { type: 'button', class: 'oc-sdk dc-wb-notice-btn dc-wb-clash-toggle', 'aria-controls': listId });
+      // Words with a mouse; on touch in the rail and on the phone only the arrow shows (a 44 px icon button), so the
+      // notice's buttons keep to one row. Its name always says what it does.
+      const toggleText = h('span', { class: 'dc-wb-clash-toggle-text' });
+      const toggle = h('button', { type: 'button', class: 'oc-sdk dc-wb-notice-btn dc-wb-clash-toggle', 'aria-controls': listId }, toggleText, h('span', { class: 'dc-wb-clash-toggle-icon', 'aria-hidden': 'true' }, icon('chevron', 16)));
       /** Open, the button says just Hide, so it fits on the row with the notice's other buttons; its name says what. */
       const paintToggle = (shown: boolean): void => {
         const what = plural(view.clashes.length, 'item');
+        const name = `${shown ? 'Hide' : 'Show'} ${what}`;
         toggle.setAttribute('aria-expanded', String(shown));
-        toggle.setAttribute('aria-label', `${shown ? 'Hide' : 'Show'} ${what}`);
-        toggle.textContent = shown ? 'Hide' : `Show ${what}`;
+        toggle.setAttribute('aria-label', name);
+        toggle.title = name;
+        toggleText.textContent = shown ? 'Hide' : `Show ${what}`;
       };
       paintToggle(open);
       toggle.addEventListener('click', () => {
@@ -105,7 +111,7 @@ export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState): 
 
   const update = (state: ChromeState): void => {
     layout = state.layout;
-    const { shown, waiting } = visibleNotices(withSaveNotice(state), noticesMax(layout));
+    const { shown, waiting } = visibleNotices(withSaveNotice(state), noticesMax(layout, coarse));
     const keep = new Set<string>();
     const ordered: HTMLElement[] = [];
     for (const notice of shown) {
