@@ -77,7 +77,7 @@ Each viewport has a `kind`: `fixed` (the default, an exact size), `responsive` o
 
 - Responsive: the user drags a board's width, 320 to 1,920 px, snapping to your viewport widths within 12 px. Reflow at any width; the check also draws a dragged board at its width.
 - Print: `{ "id": "a4", "width": 794, "height": 1123, "kind": "print", "paper": "a4", "orientation": "portrait" }`. Paper is `a4` or `letter`; landscape swaps the numbers; other numbers are a custom page. No margin or `@page` rule is read: pad the page yourself (about 38 px).
-- A print size uses your `@media print` styles. Taller content runs on to the next page, cut every page height from the top: wrap each page in a block one page tall, or keep text off the edges (`print-page-cut`). The wall and check show 20 pages; past that, `print-pages-over` says the PDF export has the rest.
+- A print size uses your `@media print` styles. Taller content runs on to the next page, cut every page height from the top: wrap each page in a block one page tall, or keep text off the edges (`print-page-cut`). The wall and the check show 20 pages; past 20 pages `print-pages-over` says the PDF export has the rest.
 
 ## What the user owns
 
@@ -89,26 +89,26 @@ A hand edit finds a part by where it sits in your file. So:
 
 - Write static content as HTML. A part a script builds or moves cannot be found, so the user has to ask you. A script that adds elements to a parent also blocks hand edits on its other children. Let scripts only toggle classes and text.
 - Avoid `!important` on a part's look; the user's inline style cannot beat it.
-- Put colours, fonts, sizes and spacing in tokens.css as `:root` custom properties and use `var(--name)`. Properties lists the linked system's tokens by name (your tokens.css values win), else your own, and writes `var(--name)`.
+- Put colours, fonts, sizes and spacing in tokens.css as `:root` custom properties and use `var(--name)`. Properties lists the linked system's tokens by name (your tokens.css values win), else your own tokens.css ones, and writes `var(--name)`.
 - With Code, the user can also edit CSS rules in your `<style>` blocks and stylesheets, though not in tokens.css, `assets/` or `system/`.
-- Leave `data-dc-*` marks as they are (`data-dc-group` is the `<div>` made when the user grouped parts). Never write `data-dc-src`.
+- Leave `data-dc-*` marks as they are (`data-dc-group` wraps grouped parts). Never write `data-dc-src`.
 
 ## Links, picture slots and find
 
 - Link screens with `data-dc-goto="delivery"` on a button or card. Play follows it, Show links draws it and the user can change it (Link to…). `<a href="delivery.html">` works too, but only you can change that. Keep both out of `<svg>`.
-- A screen's ⋯ menu has Play from here, which starts Play on that screen.
+- Play from here, in a screen's ⋯ menu, starts Play there.
 - For a picture the user should supply, write `<img data-dc-slot="hero" src="../assets/slot.svg" alt="Shop front">` or a `<video>`, sized in CSS with `object-fit: cover`. Filling it keeps your size, class and `alt`.
 - The user can replace an `<img>` or `<video>`, never an inline `<svg>`, a CSS background or a `<picture>`. Pictures (png, jpg, webp, gif, svg): 10 MB and 64 megapixels. Videos (mp4, webm): about 21 MB, into a `<video>` only. Replace adds `muted playsinline`, so write `autoplay` yourself if it should play.
 - Keep the design under 100 MB and 1,000 files, or every hand edit and Undo is refused.
 - Find and replace reads one run of HTML text at a time. Keep a phrase in one element (`Sign <b>in</b>` is not found as "Sign in") and close every tag. Script text, CSS `content`, attributes (`value`, `alt`) and SVG are not searched. Type → as itself: an entity beyond the common ones (`&amp;`, `&rsquo;`) hides its whole run.
-- After a Replace all, re-read every screen: the message names no files.
+- After a Replace all, re-read every screen.
 
 ## Arranging and notes
 
 Where the user drags a board is final.
 
 - Positions, wall changes, locks and column guides live in `layout.json`, which is Design Chamber's and the user's. Never write it; the check warns if you do.
-- Add a screen to design.json as usual. It lands in a free spot with a New chip. Don't pick a position.
+- Add a screen to design.json as usual. It lands in a free spot with a New chip.
 - Reordering `screens` changes the order Present and the exports use, not boards the user has placed.
 - The user may add notes, stickies, sections and arrows on the wall. Yours go in design.json `"notes"`: `{ "id": "legal", "kind": "note", "text": "Needs legal review", "at": { "above": "pricing" } }`, of kind `note`, `sticky` or `section`. A note the user edited is theirs; your change to it is ignored.
 - `dc read` (or `design_read`) lists the walls, the arrangement, locked boards and parts, and the notes. Read it before you touch a canvas, and leave anything locked alone unless asked.
@@ -121,12 +121,13 @@ Where the user drags a board is final.
 ## Common mistakes
 
 - Wrong: `home-phone.html` and `home-laptop.html`. Do: one file, two viewports.
+- Wrong: a flow with 21 screens. Do: split it into two flows.
 - Wrong: variants stacked in one file behind toggles. Do: one file per screen.
 - Wrong: a deck screen taller than a slide. Do: a second slide.
 
 ## See it
 
-The check draws every screen at every viewport (up to 24 at a time, four screens tall each) and saves wall.png. Open it first: it shows layout, not readable text. `dc look <slug> home` draws a screen at each size (`--size phone --from 1600` for lower down), `flow:Checkout` or `row:Home` a row, `wall` the overview and what to look at next, `wall:<id>` another wall. Past 24 screens, run `dc check <slug> --from-screen <id>`. `reference/see.md` has the rest.
+The check draws every screen at every viewport (up to 24 at a time, four screens tall each) and saves wall.png. It shows layout, not readable text. `dc look <slug> home` draws a screen at each size (`--size phone --from 1600` for lower down), `flow:Checkout` or `row:Home` a row, `wall` the overview and what to look at next, `wall:<id>` another wall. Past 24 screens, run `dc check <slug> --from-screen <id>`. `reference/see.md` has the rest.
 
 ## Before you say done
 
