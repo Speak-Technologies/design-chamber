@@ -753,8 +753,13 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  /* Edge to edge, like the board that replaces it. */
+  object-fit: cover;
   opacity: 0.9;
+}
+/* The thumbnail is drawn light: in the dark it is a faint ghost, not a bright slab. */
+:root[data-oc-theme='dark'] .dc-wb-loading-thumb {
+  opacity: 0.22;
 }
 .dc-wb-loading-thumb[hidden] {
   display: none;

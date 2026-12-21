@@ -175,6 +175,9 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await sleep(600);
       check(await p.guest('return doc.querySelector(".dc-wb-chrome")?.getAttribute("aria-busy") === "true"'), `${tag}: the board says it is loading`);
       check(await p.guest('return !!doc.querySelector(".dc-wb-loading-thumb img, img.dc-wb-loading-thumb")'), `${tag}: the board's picture holds the place while it loads`);
+      const veil = await p.guest('const i = doc.querySelector("img.dc-wb-loading-thumb"); const r = i.getBoundingClientRect(); const f = doc.querySelector(".dc-wb-loading").getBoundingClientRect(); return { fit: getComputedStyle(i).objectFit, opacity: Number(getComputedStyle(i).opacity), full: Math.round(r.width) === Math.round(f.width) && Math.round(r.height) === Math.round(f.height) }');
+      check(veil.fit === 'cover' && veil.full, `${tag}: the picture fills the board edge to edge (${veil.fit})`);
+      check(theme === 'dark' ? veil.opacity <= 0.3 : veil.opacity >= 0.8, `${tag}: the picture is ${theme === 'dark' ? 'faint in the dark' : 'clear in the light'} (opacity ${veil.opacity})`);
       await p.shot(`${tag}-10-loading`);
       await p.route('GET /whiteboards/:slug/board', null);
       await p.close();
