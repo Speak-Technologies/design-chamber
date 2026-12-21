@@ -551,7 +551,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > The JSON prescan in `src/shared/data/read/json-prescan.ts` already walks every token of the text. Have it record each number token that is an integer (no fraction, no exponent) outside `Number.MIN_SAFE_INTEGER`..`Number.MAX_SAFE_INTEGER`, by its position, and have `src/shared/data/read/json-table.ts` parse with a reviver (or a second pass over the recorded positions) that hands such a value to the table builder as its source text, a string, so inference keeps the column as text the way `unsignedNumber` in `src/shared/data/read/values.ts` does for a CSV cell. Tests in `test/shared/data/json-prescan.test.ts` and `test/shared/data/column-types.test.ts`: `[{"a":9007199254740993},{"a":9007199254740994}]` reads column `a` as text with the exact digits; `[{"a":9007199254740991},{"a":1.5e300}]` stays a number column. Mutation: drop the record and the first goes red. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/**/*.test.ts" "test/service/data/**/*.test.ts"`.
 
-### KI-100: Two unrelated malformations can cancel out in an element path's counts
+### KI-126: Two unrelated malformations can cancel out in an element path's counts
 🟣 Minor · found 2026-12-21 · `src/shared/element-target.ts` (`locateElement`), `src/guest/bridge/edit-probe.ts` (`elementTargetOf`) · owner: backend-developer
 **What:** each step of an element path carries the parent's same-tag count and its element-child count, and the service refuses any difference. Two separate mistakes in the markup can move elements in a way that leaves both counts equal, so a hand edit lands on an identical twin. QA's repro: `<body><table><img class="c"></table><div><table></div><img class="c"></table></div><img class="c"></body>`. The browser fosters the first `img` out of the table and keeps the next one inside the second table, and the counts at `<body>` still agree with the source.
 **Who:** the OpenChamber user editing a style or moving an element by hand · **Seen:** unseen (the change goes to another element that looks the same) · **Happens:** only when an agent writes two separate invalid table or nesting mistakes on one path · rare · **Effect:** one hand edit on the wrong but identical element; Undo puts it back
@@ -559,7 +559,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `ElementTarget` steps (`src/shared/types.ts`), replace the `of` and `children` counts with the parent's ordered child tag list, or a short hash of it (for example FNV-1a over `tag,tag,...`), computed in `elementTargetOf` (`src/guest/bridge/edit-probe.ts`, overlays skipped) and compared in `locateElement` (`src/shared/element-target.ts`) against `slotsOf` (a browser-added `tbody` counted as `tbody`). Validate it in `isElementStep` (`src/shared/bridge-protocol.ts`) and `parseElementTarget` (`src/service/edits/ops-style.ts`), and copy it in `cleanInspectReport`. Add QA's repro to `test/shared/element-target.test.ts` (must return null) and keep the well-formed corpus locating every element. This is a WP0 interface change: go through the main agent. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
-### KI-101: A script that adds anything to `<body>` blocks hand edits on the whole screen
+### KI-127: A script that adds anything to `<body>` blocks hand edits on the whole screen
 🔵 FYI · found 2026-12-21 · `src/shared/element-target.ts` (`locateElement`) · owner: backend-developer
 **What:** every element path starts at `<body>`, and the body's element-child count must match the file. A design whose script appends a toast, a modal, a tooltip holder or a library's root to `<body>` changes that count, so every element on the screen is refused with "This part is made or moved by a script, so it can't be edited here. Ask the agent." This is the documented trade-off of the counts (`documentation/features/hand-styling.md`): refusing is the safe side.
 **Who:** the OpenChamber user on a design with such a script · **Seen:** visible (the refusal sentence) · **Happens:** any screen whose script appends to `<body>` · **Effect:** hand styling and moving parts are unavailable on that screen; asking the agent still works
@@ -567,10 +567,10 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `locateElement` (`src/shared/element-target.ts`), allow the frame's parent to have extra children only after the last source child (`children > source` and the same-tag count raised only by those extras), and only when the frame reports them as trailing: add to each step the number of element children after the path's own child (`after`), computed in `elementTargetOf`. Accept a difference only when every extra child sits after the source's last child and the step's own position (`nth` and the children before it) matches exactly. Test with a toast appended to `<body>` (found) and a script that inserts before the target (refused). Interface change: through the main agent. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
-### KI-104: Whole wall PNG draws the first wall, not the open one
+### KI-128: Whole wall PNG draws the first wall, not the open one
 🔵 FYI · found 2026-12-21 · `src/service/export/` (the Whole wall picture) · owner: backend-developer · planned for Phase 4 PR 7
 
-### KI-105: Properties panel: a hero layer at z-index -1 under a filled body reads "Poor contrast (1 to 1)"
+### KI-129: Properties panel: a hero layer at z-index -1 under a filled body reads "Poor contrast (1 to 1)"
 🟣 Minor · found 2026-12-21 · `src/guest/bridge/inspect.ts` (`stackedOf`, the `break` at the first opaque chain element) · owner: backend-developer
 **What:** a hero with a `z-index: -1` layer, no `isolation` or `z-index` of its own, on a page whose `body` has a background and `html` has none: the body fill paints on the canvas, so the layer shows above it. `stackedOf` stops at the first opaque element (the body) and measures the text against that fill instead of the layer. Seen in real Chrome (pixel (17,17,17) in `negz.png`).
 **Who:** the OpenChamber user styling text in Edit mode · **Seen:** visible in the Properties panel
@@ -579,7 +579,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/guest/bridge/inspect.ts` `stackedOf`, when the opaque element is `body` or `html` and the root has no fill of its own, keep reading the stack below it instead of stopping at that element. Add a row to the e2e contrast cases for a `z-index: -1` layer under a filled `body` with an unfilled `html`, expecting the layer's fill (or a decline), never the body's. Run `npm run check` and `npm run guest-check`.
 
-### KI-106: Properties panel: text outside its coloured parent's box, or on an unpainted parent, says "Good contrast" against the wrong fill
+### KI-130: Properties panel: text outside its coloured parent's box, or on an unpainted parent, says "Good contrast" against the wrong fill
 🟣 Minor · found 2026-12-21 · `src/guest/bridge/inspect.ts` (`stackedOf`) · owner: backend-developer
 **What:** when text sits outside the box of its coloured parent (an absolute label above a dark card, a negative-margin heading), or the parent's fill is never painted (a `visibility: hidden` or `display: contents` parent, a block inside a filled inline), the chain still counts the parent's fill. White text on a black parent reads "Good contrast" while the text is really on white. Six shapes reproduced, each with the flag false and a black backdrop.
 **Who:** the OpenChamber user styling text in Edit mode · **Seen:** visible in the Properties panel
@@ -588,7 +588,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/guest/bridge/inspect.ts` `stackedOf`, decline (the "can't be measured here" reason) when the first opaque chain element is missing from the stack at a sampled point. Add one e2e row for each of the six shapes (absolute label above a dark card, negative-margin heading, `visibility: hidden` parent, `display: contents` parent, block inside a filled inline, and a seventh of your choice if you find one) expecting a decline. Run `npm run check` and `npm run guest-check`.
 
-### KI-107: Properties panel: a small decoration on a parent makes every text part inside it decline contrast
+### KI-131: Properties panel: a small decoration on a parent makes every text part inside it decline contrast
 🟣 Minor · found 2026-12-21 · `src/guest/bridge/inspect.ts` (`pseudoLayer`) · owner: backend-developer
 **What:** a pseudo layer on a parent counts as "an effect in the way" however small it is. A 12 px dot on a list item or a 40 by 24 chip on a card makes every text part inside that parent say "Contrast can't be measured here: a picture, an effect or another layer changes how this text looks." 11 of 230 text parts on `rules/examples`; 15 to 37 percent on heavily decorated real pages.
 **Who:** the OpenChamber user styling text in Edit mode · **Seen:** visible in the Properties panel
