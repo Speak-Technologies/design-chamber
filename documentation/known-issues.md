@@ -1212,9 +1212,63 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 
 ### KI-254: A keyboard Undo does not clear the Undo on the find card's Replace notice
 🟣 Minor · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/wall/feature-find.ts` (`toasts`) · owner: ui-ux-developer
-**What:** the Replace notice now lives in a strip of the find card's own, so Ctrl or Cmd+Z, which shows "Undone" in the view's notices region, leaves the strip's Undo on screen for the rest of its ten seconds. Pressing it asks the service for an edit that is already undone and shows its sentence in an error notice.
+**What:** the Replace notice now lives in a strip of the find card's own, so Ctrl or Cmd+Z, which shows "Undone" in the view's notices region, leaves the strip's Undo on screen for the rest of its thirty seconds. Pressing it asks the service for an edit that is already undone and shows its sentence in an error notice.
 **Who:** a user who undoes with the keyboard right after a Replace · **Seen:** a second Undo that cannot work
-**Happens:** Replace, then Ctrl or Cmd+Z, then the strip's Undo within ten seconds · **Effect:** one error notice that says the edit cannot be undone
+**Happens:** Replace, then Ctrl or Cmd+Z, then the strip's Undo within thirty seconds · **Effect:** one error notice that says the edit cannot be undone
 **Why not fixed now:** nothing is lost: the service refuses the stale Undo and says so
 **Fix prompt:**
 > In `feature-find.ts` clear the strip (`toasts.setTransient('edit', null)`) when the view's undo slot is used (`undoSlot.key`), or watch the edit notice region for "Undone". Add a check to `canvas-replace-stable`: Replace, Ctrl+Z, expect the strip empty. Run `npm run check`.
+
+### KI-255: On a side panel 320 wide and about 500 high the strip that says what a Replace did lies over the Replace button
+🟣 Minor · found 2026-12-21 (Browser test 6a, round 4) · `src/ui/styles/canvas-find.css:276-299` · owner: ui-ux-developer
+**What:** the strip sits at the foot of the wall. In a side panel 320 px wide and about 500 px high the find card reaches down to the foot too, so after the first Replace the strip covers the card's Replace button.
+**Who:** the OpenChamber user replacing text one place at a time in a short, narrow side panel · **Seen:** the button is under the notice
+**Happens:** side panel about 320 x 500, Find, press Replace once · edge case · **Effect:** a second press lands on the strip; the user waits thirty seconds or closes the strip first
+**Why not fixed now:** the panel is rarely that short, and the edit itself is right
+**Fix prompt:**
+> In `canvas-find.css` keep the find strip off the card's buttons in a side panel under 360 px wide and about 560 px high: end the card above the strip's height, or put the strip over the card's results. The card must still not move after a Replace. Add the size 320 x 500 to `canvas-replace-stable`: two presses at one point make two replacements. Run `npm run check`.
+
+### KI-256: On a 480 x 440 panel the strip that says what a Replace did is behind the find card
+🟣 Minor · found 2026-12-21 (Browser test 6a, round 4) · `src/ui/styles/canvas-find.css:365-399` · owner: ui-ux-developer
+**What:** under 480 px high and wider than tall the card is a sheet over the view, and under 560 px wide it takes the full width. The strip keeps its place at the left foot, which is then behind the sheet.
+**Who:** the OpenChamber user replacing text in a small, low panel · **Seen:** no notice and no Undo button after a Replace
+**Happens:** a panel of 480 x 440, Find, Replace · edge case · **Effect:** the user can't see that it worked and can't press Undo there; Ctrl or Cmd+Z still works
+**Why not fixed now:** the size is rare and the keyboard Undo works
+**Fix prompt:**
+> In `canvas-find.css`, inside the `max-width: 559.98px` part of the short window rules, give the strip a place in front of the card (above it, or its own line at the foot of the sheet with the sheet ending above it) without moving the card's controls. Add 480 x 440 to `canvas-find-landscape`: the strip's Undo is the element at its own middle. Run `npm run check`.
+
+### KI-257: The strip that says what a Replace did covers the foot of the minimap and the last result rows for thirty seconds
+🟣 Minor (polish) · found 2026-12-21 (Browser test 6a, round 4) · `src/ui/styles/canvas-find.css:276-299`, `src/ui/styles/free-canvas.css:234` · owner: ui-ux-developer
+**What:** the strip and the minimap share the bottom right corner of the wall, and the strip is in front. It also lies over the last rows of a long result list. It stays for thirty seconds.
+**Who:** the OpenChamber user who goes on working right after a Replace · **Seen:** the lower part of the minimap and the last results are hidden
+**Happens:** every Replace with the minimap on, or with a result list that reaches the foot of the wall · common · **Effect:** the user waits, or closes the strip, to reach what is under it
+**Why not fixed now:** the strip has a Close button, and moving it is a layout choice for the whole foot of the wall
+**Fix prompt:**
+> Put the find strip where it covers neither the minimap nor the card (the bottom left of the wall on the full-screen page), and give the result list room for it where the card reaches the foot. The card must not move after a Replace. Check `canvas-replace-stable` and `canvas-find` on the page at 1400 and the rail at 320 and 480. Run `npm run check`.
+
+### KI-258: A picture or video slot's button says "Replace picture", never "Fill slot" and its name
+🟣 Minor · found 2026-12-21 (Browser test 6a, round 4) · `src/ui/wall/feature-layers.ts:1007`, `src/ui/model/media-model.ts:81` · owner: ui-ux-developer
+**What:** the toolbar can say "Fill slot hero" for a part marked `data-dc-slot="hero"`, but the caller always passes `null` as the slot's name, so it says "Replace picture" or "Replace video".
+**Who:** the OpenChamber user filling the slots an agent left · **Seen:** nothing on the toolbar says the part is a slot or which one
+**Happens:** every press on a slot · common · **Effect:** the user can't tell a slot from a finished picture; filling it works the same
+**Why not fixed now:** only the label is wrong; the Layers list does show the slot's name
+**Fix prompt:**
+> In `feature-layers.ts` `replaceLabel`, pass the slot's name to `mediaTargetOf`: read it from the picked part's row in the source tree (`row.slot`), or null when the tree isn't read yet. The name is agent text: clean it with `stripDisplayControls` and cut it to a short length. Add a model test and a check in `canvas-media` that a slot's button says "Fill slot hero" and a plain picture's says "Replace picture". Run `npm run check`.
+
+### KI-259: Clicking a picture shows a greyed Edit text with a line about text that can't be found
+🟣 Minor · found 2026-12-21 (Browser test 6a, round 4) · `src/ui/wall/feature-edit-text.ts:99`, `src/ui/model/edit-text-model.ts` · owner: ui-ux-developer
+**What:** the toolbar offers Edit text for every part. A picture or video has no text, so the button is grey and the line under it says its text can't be found in the file, as if something had gone wrong.
+**Who:** the OpenChamber user who clicks a picture to replace or crop it · **Seen:** a grey button and a sentence that doesn't fit a picture
+**Happens:** every press on a picture or video · common · **Effect:** the toolbar reads like an error although Replace and Crop beside it work
+**Why not fixed now:** nothing is blocked
+**Fix prompt:**
+> On a picture or video (`mediaTargetOf` is not null) leave Edit text and its reason line off the selection toolbar, on every surface that shows Replace; on a phone keep today's toolbar. Every other part keeps its button and reason. Add a check to `canvas-media`: a picture's toolbar has Replace and Crop, no Edit text and no reason line. Run `npm run check`.
+
+### KI-260: In Present, a video whose controls the design wrote keeps the arrows and Esc after a press on it
+🟣 Minor · found 2026-12-21 (video controls fix, 6a) · `src/guest/bridge/video-controls.ts` (`release`) · owner: backend-developer
+**What:** Chrome gives the keys to the player's own button after a mouse press and tells the page nothing about them. The bridge hands the focus back for videos it gave controls to, but leaves a video the design wrote with `controls` as it is.
+**Who:** someone presenting a design with such a video by keyboard · **Seen:** the arrows and Esc do nothing until they click elsewhere
+**Happens:** Present, press play on the video, then an arrow key · edge case · **Effect:** they click beside the video, or use the bar's own buttons
+**Why not fixed now:** a video with written controls was to keep behaving as written
+**Fix prompt:**
+> In `video-controls.ts` let `release` also act on a video with written `controls` while the frame is in Present (not in Play). Focus that came by keyboard stays. Extend `test/e2e/video-controls.test.ts`: after a mouse press on the `written` video's play button, ArrowRight and Escape reach the stage. Run the four gates.

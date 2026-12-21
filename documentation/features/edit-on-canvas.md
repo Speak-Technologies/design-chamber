@@ -115,7 +115,7 @@ places draws only the rows in view. Screens the agent has not written yet are sk
 the step moves on past the text it just wrote. Replace is off, with no line of its own, while the list is read again (a
 line that came and went would move the results), and pressing Enter in the Replace field follows the same rules as the
 button: it does nothing while Replace is off (a search running, an old version on show, a phone, a locked part). What a
-Replace did ("Replaced "bag" with "bags" in 1 place", Undo, ten seconds) shows in a strip over the foot of the wall, not in
+Replace did ("Replaced "bag" with "bags" in 1 place", Undo, thirty seconds) shows in a strip over the foot of the wall, not in
 the notices region above it: that region takes room, and the first notice used to push the card down and the Replace
 button out from under the pointer. The strip is out of the layout and is a polite live region, so the card never moves
 or changes size and a second and third press at the same spot each replace one place. On a window under 480 px high and
