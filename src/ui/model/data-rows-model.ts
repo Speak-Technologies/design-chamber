@@ -2,6 +2,10 @@
 // scroll position, which pages to ask the service for, and the caption. Only the rows in view (and a few either side)
 // are ever in the DOM, so a 50,000-row dataset scrolls as smoothly as a 50-row one. Pure.
 
+import { stripInvisible } from '../../shared/display-text.ts';
+import { formatValue } from '../../shared/data/scene/format.ts';
+import type { ColumnType, RowValue } from '../../shared/data/types.ts';
+
 /** One row's height in CSS px (fixed: the window is worked out from it, never measured). */
 export const ROW_HEIGHT = 32;
 /** Rows drawn above and below the view. */
@@ -139,4 +143,30 @@ export const numberAsRead = (value: number, decimals: number, locale: string): s
   } catch {
     return value.toFixed(decimals);
   }
+};
+
+/**
+ * The file's own words for a first-rows cell, when the service sends them: a `text` grid beside the typed `rows`, or a
+ * `{ value, text }` cell. The answer is read defensively (an older service sends neither): anything else is null.
+ */
+export const fileTextOf = (answer: unknown, row: number, column: number): string | null => {
+  if (typeof answer !== 'object' || answer === null) return null;
+  const { text, rows } = answer as { text?: unknown; rows?: unknown };
+  const at = (grid: unknown): unknown => (Array.isArray(grid) && Array.isArray(grid[row]) ? (grid[row] as unknown[])[column] : undefined);
+  const beside = at(text);
+  if (typeof beside === 'string') return beside;
+  const cell = at(rows);
+  if (typeof cell === 'object' && cell !== null && typeof (cell as { text?: unknown }).text === 'string') return (cell as { text: string }).text;
+  return null;
+};
+
+/**
+ * A first-rows cell as the file wrote it: the file's text when there is some (its invisible and bidi marks dropped),
+ * else a number with its column's decimals and no grouping ("10.00"), else the value formatted for its type.
+ */
+export const firstRowsCell = (fileText: string | null, value: RowValue | undefined, type: ColumnType, o: { decimals: number; locale: string; timeZone: string }): string => {
+  if (fileText !== null) return stripInvisible(fileText);
+  if (value === undefined || value === null) return '';
+  if (type === 'number' && typeof value === 'number' && Number.isFinite(value)) return numberAsRead(value, o.decimals, o.locale);
+  return formatValue(value, { type }, { locale: o.locale, timeZone: o.timeZone });
 };

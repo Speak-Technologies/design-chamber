@@ -16,7 +16,7 @@ import { icon } from '../components/icons.ts';
 import { btn, openSheet, type SheetHandle } from '../components/kit.ts';
 import { client, store } from '../guest.ts';
 import { acceptDataFile, DATA_FILE_ACCEPT, FILE_TYPES_LINE, replaceFailedLine } from '../model/data-import-model.ts';
-import { orderSources, removedLine, sourceTitleOf, sourceRow, sourcesHeadLine, SOURCES_EMPTY, SOURCES_EMPTY_ACTION, SOURCES_READ_ONLY, SOURCES_TITLE, type SourceRowView } from '../model/data-sources-model.ts';
+import { orderSources, removedLine, sourceTitleOf, sourceRow, sourcesHeadLine, SOURCES_EMPTY, SOURCES_EMPTY_ACTION, sourcesLockLine, SOURCES_TITLE, type SourceRowView, type SourcesLock } from '../model/data-sources-model.ts';
 import type { DataLayout } from '../model/data-view-model.ts';
 import { mountUploadLine } from './import-preview.ts';
 
@@ -30,8 +30,10 @@ export type SourcesPanelOptions = {
   onChanged: (page: DataPageResponse) => void;
   /** Add file…: the view's own file picker and import preview. */
   onAddFile: () => void;
-  /** The page is read only here (a newer Design Chamber wrote it): no Add, Replace or Remove. */
-  readOnly: () => boolean;
+  /** Why sources can't be changed here, or null: no Add, Replace or Remove, the chat offered instead. */
+  locked: () => SourcesLock | null;
+  /** Continue in chat, offered in Add's place on a locked page. */
+  onContinue: () => void;
   onClosed: () => void;
 };
 
@@ -75,7 +77,14 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
   const headLine = h('p', { class: 'dc-data-sources-head', role: 'status' });
   const typesLine = h('p', { class: 'dc-data-sources-types' }, FILE_TYPES_LINE);
   const addButton = btn({ label: SOURCES_EMPTY_ACTION, variant: 'default', emphasis: 'primary', size: phone ? 'default' : 'sm', icon: 'plus', onClick: () => options.onAddFile() });
-  const head = h('div', { class: 'dc-data-sources-top' }, h('div', { class: 'dc-data-sources-top-text' }, headLine, typesLine), addButton.el);
+  const chatButton = btn({ label: 'Continue in chat', variant: 'outline', size: phone ? 'default' : 'sm', icon: 'chat', onClick: () => options.onContinue() });
+  chatButton.el.hidden = true;
+  const head = h('div', { class: 'dc-data-sources-top' }, h('div', { class: 'dc-data-sources-top-text' }, headLine, typesLine), addButton.el, chatButton.el);
+  /** Add file… or, on a locked page, Continue in chat. */
+  const showAction = (lock: SourcesLock | null): void => {
+    addButton.el.hidden = lock !== null;
+    chatButton.el.hidden = lock === null;
+  };
   const notice = mountUndoNotice({ local: true, ttlMs: DATA_UNDO_MS });
   const list = h('ul', { class: 'dc-data-sources-list', 'aria-label': 'Sources of this data page', tabindex: '-1' });
   const empty = h('div', { class: 'dc-data-sources-empty', hidden: true });
@@ -241,7 +250,8 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     loading.hidden = true;
     const ordered = orderSources(page.datasets);
     headLine.textContent = sourcesHeadLine(ordered);
-    typesLine.textContent = options.readOnly() ? SOURCES_READ_ONLY : FILE_TYPES_LINE;
+    const lock = options.locked();
+    typesLine.textContent = lock !== null ? sourcesLockLine(lock) : FILE_TYPES_LINE;
     head.dataset.empty = String(ordered.length === 0);
     // Rows that are gone take their state with them.
     for (const id of [...rows.keys()]) if (!ordered.some((d) => d.id === id) && rows.get(id)?.busy === null) rows.delete(id);
@@ -249,8 +259,8 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
       list.replaceChildren();
       list.hidden = true;
       empty.hidden = false;
-      empty.replaceChildren(h('p', { class: 'dc-data-sources-empty-text' }, options.readOnly() ? 'No sources yet.' : SOURCES_EMPTY));
-      addButton.el.hidden = options.readOnly();
+      empty.replaceChildren(h('p', { class: 'dc-data-sources-empty-text' }, lock !== null ? 'No sources yet.' : SOURCES_EMPTY));
+      showAction(lock);
       return;
     }
     empty.hidden = true;
@@ -261,8 +271,8 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     const active = list.ownerDocument.activeElement;
     const held = active instanceof HTMLElement && list.contains(active) ? (active.closest<HTMLElement>('[data-source]')?.dataset.source ?? null) : null;
     const heldLabel = active instanceof HTMLButtonElement ? (active.textContent ?? '') : null;
-    addButton.el.hidden = options.readOnly();
-    list.replaceChildren(...ordered.map((dataset) => rowNode(dataset, sourceRow(dataset, { nowMs: now, phone, readOnly: options.readOnly() }))));
+    showAction(lock);
+    list.replaceChildren(...ordered.map((dataset) => rowNode(dataset, sourceRow(dataset, { nowMs: now, phone, readOnly: lock !== null }))));
     const target = focusAfter ?? held;
     focusAfter = null;
     if (target !== null) {

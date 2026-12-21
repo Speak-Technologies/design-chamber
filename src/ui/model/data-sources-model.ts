@@ -16,6 +16,11 @@ export const sourceTitleOf = (dataset: Pick<DatasetView, 'title' | 'id'>): strin
 const shownWords = (text: string): string => curlyApostrophes(stripInvisible(text).trim());
 /** A page a newer Design Chamber wrote: read here, never written. */
 export const SOURCES_READ_ONLY = 'A newer Design Chamber wrote this page, so its sources can’t be changed here. Ask the agent in the chat instead.';
+/** Why a page's sources can't be changed here: a newer build wrote it, or its data.json can't be read right now. */
+export type SourcesLock = 'newer' | 'broken';
+/** The panel's line for a locked page (the service would refuse a change too). */
+export const sourcesLockLine = (lock: SourcesLock): string =>
+  lock === 'newer' ? SOURCES_READ_ONLY : 'data.json can’t be read right now, so sources can’t be changed until it’s fixed. Ask the agent in the chat.';
 export const SOURCES_EMPTY = 'No sources yet. Add a CSV, TSV or JSON file and the agent can build charts from it.';
 export const SOURCES_EMPTY_ACTION = 'Add file…';
 

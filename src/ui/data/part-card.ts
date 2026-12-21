@@ -85,17 +85,24 @@ const skeletonOf = (part: PlannedPart): HTMLElement => {
   return el;
 };
 
-/** The screen reader's table of the part's numbers (the drawing is an image to it). */
+/**
+ * The screen reader's table of the part's numbers (the drawing is an image to it). It sits in a 1 px clipped box: a
+ * table can't be narrower than its words, so on its own it would widen a wide table's scroll area past the drawing.
+ */
 const fallbackOf = (input: SceneInput, title: string, locale: string, timeZone: string): HTMLElement | null => {
   const table = fallbackTable(input, { locale, timeZone });
   if (table === null) return null;
   const caption = fallbackCaption(title, table.more, locale);
   return h(
-    'table',
-    { class: 'dc-sr-only' },
-    h('caption', null, caption),
-    h('thead', null, h('tr', null, ...table.head.map((cell) => h('th', { scope: 'col' }, cell)))),
-    h('tbody', null, ...table.rows.map((row) => h('tr', null, ...row.map((cell, i) => (i === 0 ? h('th', { scope: 'row' }, cell) : h('td', null, cell)))))),
+    'div',
+    { class: 'dc-sr-only dc-data-sr-table' },
+    h(
+      'table',
+      null,
+      h('caption', null, caption),
+      h('thead', null, h('tr', null, ...table.head.map((cell) => h('th', { scope: 'col' }, cell)))),
+      h('tbody', null, ...table.rows.map((row) => h('tr', null, ...row.map((cell, i) => (i === 0 ? h('th', { scope: 'row' }, cell) : h('td', null, cell)))))),
+    ),
   );
 };
 

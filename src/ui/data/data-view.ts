@@ -35,7 +35,7 @@ import { attachMenu, bannerWithActions, btn, confirmDialog, iconBtn, loadingRow 
 import { copyPath, revealDesign } from '../components/actions.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
 import { acceptDataFile, DATA_FILE_ACCEPT, pickOneFile } from '../model/data-import-model.ts';
-import { addedLine, sourcesHeadLine } from '../model/data-sources-model.ts';
+import { addedLine, sourcesHeadLine, type SourcesLock } from '../model/data-sources-model.ts';
 import { dataViewerMenuEntries, NARROW_RAIL_QUERY } from '../model/viewer-menu.ts';
 import { dragCarriesData, filesOf } from './data-new.ts';
 import { openAddFileSheet } from './import-preview.ts';
@@ -47,7 +47,7 @@ import { formatValue } from '../../shared/data/scene/format.ts';
 import type { ColumnType, RowValue } from '../../shared/data/types.ts';
 import type { ItemContext, ItemView } from '../types/registry.ts';
 import { createPartCard, type PartCard } from './part-card.ts';
-import { columnDecimals, numberAsRead, usedColumnsOf } from '../model/data-rows-model.ts';
+import { columnDecimals, fileTextOf, firstRowsCell, usedColumnsOf } from '../model/data-rows-model.ts';
 import { openRowsSheet } from './rows-table.ts';
 import { openTraceCard, type TraceCard } from './trace-card.ts';
 import { whenIdle } from './idle.ts';
@@ -175,6 +175,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   let noticesOpen = false;
   /** A newer Design Chamber wrote data.json: the page is read here and nothing on it writes. */
   const readOnly = (): boolean => page !== null && pageProblemsOf(page.warnings).newer;
+  /** Why sources can't be changed here (the service refuses with 409 either way), or null. */
+  const locked = (): SourcesLock | null => (readOnly() ? 'newer' : broken !== null ? 'broken' : null);
 
   const say = (text: string): void => {
     if (text === said) return;
@@ -503,19 +505,17 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       const rows = await client.call('POST /data/:slug/rows', { params: { slug }, body: { dataset: dataset.id, filters: {}, offset: 0, limit: 8 } });
       if (disposed || mine !== firstRowsSeq || screen.hidden || plan?.empty?.kind !== 'no-parts') return;
       const columns = rows.columns.slice(0, 8);
-      // A plain number column reads as the file wrote it ("10.00", not "10"): one count of decimals for the column.
+      // Each cell as the file wrote it: the file's own text when the service sends it ("10.00", "20/12/2026"), else a
+      // number with its column's decimals.
       const sample = rows.rows.slice(0, 8);
       const decimals = columns.map((_, i) => columnDecimals(sample.map((row) => row[i])));
-      const cell = (value: RowValue | undefined, type: ColumnType, i: number): string => {
-        if (value === undefined || value === null) return '';
-        if (type === 'number' && typeof value === 'number' && Number.isFinite(value)) return numberAsRead(value, decimals[i] ?? 0, locale());
-        return formatValue(value, { type }, { locale: locale(), timeZone });
-      };
+      const cell = (r: number, value: RowValue | undefined, type: ColumnType, i: number): string =>
+        firstRowsCell(fileTextOf(rows, r, i), value, type, { decimals: decimals[i] ?? 0, locale: locale(), timeZone });
       const table = h(
         'table',
         { class: 'dc-data-first-table' },
         h('thead', null, h('tr', null, ...columns.map((c) => h('th', { scope: 'col', 'data-type': c.type }, c.name)))),
-        h('tbody', null, ...rows.rows.slice(0, 8).map((row) => h('tr', null, ...columns.map((c, i) => h('td', { 'data-type': c.type }, cell(row[i], c.type, i)))))),
+        h('tbody', null, ...sample.map((row, r) => h('tr', null, ...columns.map((c, i) => h('td', { 'data-type': c.type }, cell(r, row[i], c.type, i)))))),
       );
       const card = h(
         'section',
@@ -668,7 +668,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       page: () => page,
       onChanged: pageChanged,
       onAddFile: () => pickFile(),
-      readOnly,
+      locked,
+      onContinue: () => void continueChat(),
       onClosed: () => {
         sources = null;
         sourcesButton.setAttribute('aria-expanded', 'false');
@@ -677,7 +678,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     });
   };
   const addFile = (file: File): void => {
-    if (readOnly()) return;
+    if (locked() !== null) return;
     const accepted = acceptDataFile(file.name, file.size);
     if (!accepted.ok) {
       void host.toast({ kind: 'error', message: accepted.message, dismiss: true });
@@ -708,7 +709,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     });
   };
   const pickFile = (): void => {
-    if (readOnly()) return;
+    if (locked() !== null) return;
     picker.value = '';
     picker.click();
   };

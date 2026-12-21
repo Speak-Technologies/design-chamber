@@ -31,7 +31,10 @@ of the data slice. The service's data routes are being built at the same time, s
     which stays while the page is read only.
 - **Read only** (a newer Design Chamber wrote data.json): nothing on the page writes. No Add file… (an empty page says
   "No data yet. A newer Design Chamber wrote this page, so files can't be added here." with Continue in chat and Show
-  in folder), no drop, and the Sources panel offers only Show in folder, with the reason in its head.
+  in folder), no drop, and the Sources panel offers Continue in chat in Add file…'s place and only Show in folder on
+  each source, with the reason in its head. A broken data.json locks Sources the same way while it can't be read
+  ("data.json can't be read right now, so sources can't be changed until it's fixed."): the service would refuse a
+  change then too.
 - **The parts.** Four columns on the full-screen page, two from 700 px, one on the rail and the phone, with headline
   numbers paired on a phone when two fit. Every box comes from the shared layout plan (`planDataView`), the same
   one the check and the pictures use; the window never works out a size of its own. Each card has its title, its own
@@ -88,7 +91,8 @@ The whole page has its own states: loading (the parts' skeletons once the page i
 happened, Try again and Back to the list), **data.json can't be drawn** (above: the service's sentence, Ask the agent to
 fix it, the last good page dimmed when there was one), **no sources yet** (the plan's sentence and Add file…), **no
 parts yet** (the plan's sentence, then the first source's first 8 rows in a small card, plain number columns
-written as the file had them: one count of decimals per column, no grouping, so a column of 10.00 and 47.50 reads that way, not 10 and 47.5; with **Ask the agent to build
+written as the file had them: the file's own cell text when the service sends it (10.00, 2026-12-20), else one count
+of decimals per column and no grouping, so a column of 10.00 and 47.50 reads that way, not 10 and 47.5; with **Ask the agent to build
 the page**; no charts are made for the user), and **gone** when its folder is removed (Back to the list). When a later read of the numbers fails, the old
 ones stay on show and a toast says so.
 
@@ -115,10 +119,12 @@ after about 200 ms in total. The 50,000-row table scrolls at a 16.7 ms p95 frame
 - Colour is never the only sign: Stale and Not all shown are words, and the compare line has an arrow.
 - A number's name says its title once ("Revenue: €3,777,922.01"), and a chart's screen-reader table counts the rows it
   leaves out in the reader's locale ("5,950 more rows are not read out.").
-- With forced colours (Windows High Contrast) cards, chips, the notice and the first-rows card keep a real edge, and
-  focus rings use the system's Highlight.
+- With forced colours (Windows High Contrast) cards, chips, the notice and the first-rows card keep a real edge, focus
+  rings use the system's Highlight, and every word in a drawing (numbers, axes, legends, notes) takes the system's
+  text colour; series keep their own colours so lines and bars stay apart.
 - A table wider than its card scrolls sideways in the card: the right edge fades while more columns are past it, and
-  once scrolled the first column stays in view so every row keeps its name.
+  once scrolled the first column stays in view so every row keeps its name. It scrolls exactly as far as the drawn
+  table: the screen reader's copy of the table sits in a 1 px clipped box, so it never widens the scroll area.
 - Chart colours come from the host's theme (`--dc-series-<n>`, set on the view from the chart palette) and follow a
   theme switch at once without drawing again.
 

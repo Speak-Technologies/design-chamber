@@ -849,4 +849,12 @@
     outline: 2px solid Highlight;
     outline-offset: 1px;
   }
+  /* A drawing's words (numbers, axes, legends, notes) are painted with the theme's colours inline, which forced
+     colours leave alone: on the system's canvas they take its text colour. Series keep their own colours, so lines
+     and bars stay apart; colour is never their only sign (each has a legend entry and a name). !important beats the
+     inline paint, and only here. */
+  .dc-data-svg text {
+    fill: CanvasText !important;
+    fill-opacity: 1;
+  }
 }

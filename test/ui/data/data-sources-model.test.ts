@@ -123,3 +123,11 @@ test('a page a newer Design Chamber wrote is read only here: no Replace, no Remo
   assert.deepEqual(sourceRow(dataset(), { nowMs: NOW, phone: true, readOnly: true }).actions, []);
   assert.match(SOURCES_READ_ONLY, /newer Design Chamber/);
 });
+
+test('a locked page says why its sources can’t be changed: a newer build wrote it, or data.json can’t be read (round 3 P4)', async () => {
+  const { sourcesLockLine } = await import('../../../src/ui/model/data-sources-model.ts');
+  assert.equal(sourcesLockLine('newer'), SOURCES_READ_ONLY);
+  assert.match(sourcesLockLine('broken'), /data\.json can’t be read right now/);
+  assert.match(sourcesLockLine('broken'), /chat/);
+  assert.notEqual(sourcesLockLine('broken'), sourcesLockLine('newer'));
+});

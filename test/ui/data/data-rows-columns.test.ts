@@ -52,3 +52,27 @@ test('the first rows show a number column the way the file wrote it: one count o
   assert.equal(numberAsRead(1234.5, 2, 'de-DE'), '1234,50');
   assert.equal(numberAsRead(14, 0, 'en-GB'), '14');
 });
+
+test('the first rows show the file’s own text when the service sends it, else the typed value as the file had it (round 3 P5)', async () => {
+  const { fileTextOf, firstRowsCell } = await import('../../../src/ui/model/data-rows-model.ts');
+  // The field present, as a grid beside the typed rows.
+  const answer = { columns: [{ name: 'price', type: 'number' }, { name: 'day', type: 'date' }], rows: [[10, 1798070400000], [20, null]], text: [['10.00', '2026-12-20'], ['20.00', '']], total: 2 };
+  assert.equal(fileTextOf(answer, 0, 0), '10.00');
+  assert.equal(fileTextOf(answer, 0, 1), '2026-12-20');
+  assert.equal(fileTextOf(answer, 1, 1), '', 'an empty cell is empty text');
+  // Or on each cell.
+  assert.equal(fileTextOf({ rows: [[{ value: 30, text: '30.00' }]] }, 0, 0), '30.00');
+  // Absent, short or the wrong shape: null, never a throw.
+  assert.equal(fileTextOf({ rows: [[10]] }, 0, 0), null);
+  assert.equal(fileTextOf({ rows: [[10]], text: 'x' }, 0, 0), null);
+  assert.equal(fileTextOf({ rows: [[10]], text: [[5]] }, 0, 0), null);
+  assert.equal(fileTextOf(null, 0, 0), null);
+  // A cell: the file's text wins (invisible and bidi marks dropped); else the column's decimals.
+  const o = { decimals: 2, locale: 'en-GB', timeZone: 'UTC' };
+  assert.equal(firstRowsCell('10.00', 10, 'number', o), '10.00');
+  assert.equal(firstRowsCell('2026-12-20', 1798070400000, 'date', o), '2026-12-20');
+  assert.equal(firstRowsCell('‮evil', 'evil', 'text', o), 'evil');
+  assert.equal(firstRowsCell(null, 47.5, 'number', o), '47.50');
+  assert.equal(firstRowsCell(null, null, 'number', o), '');
+  assert.equal(firstRowsCell(null, 'Paid', 'text', o), 'Paid');
+});
