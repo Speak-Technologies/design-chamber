@@ -1614,12 +1614,18 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     };
     const drafted = (words) => p.host(`__host.storageKeys().filter((k) => k.startsWith("board-draft:sprint-retro:")).some((k) => JSON.stringify(__host.storageGet(k)).includes(${JSON.stringify(words)}))`);
 
-    // Back: the words are in board.json before the board goes.
+    // Back: the words are saved to board.json before the board goes. The doc sends what is left in one save when it is
+    // disposed, so the file alone can't tell Back's save from that last one: board.json is read at the moment the
+    // board disposes its doc, and must hold the words already.
+    // Mutation: drop the field's commit from beforeLeave: at dispose the file still has the old words (the dispose
+    // flush brings them in later, so the check after it passes either way).
     await openBoard(p, 'sprint-retro');
     await typeInDocs(' first');
+    await p.guest(`const d = ${ED}.doc; const was = d.dispose; win.__atDispose = null; d.dispose = (...a) => { win.__atDispose = JSON.stringify(win.__dcFake.whiteboards.board("sprint-retro")); return was.apply(d, a); }; return true`);
     await back(p);
-    // Mutation: leave beforeLeave as it was (the field still open when it flushes): the words reach only the draft.
-    await checkSoon(async () => (await docsText()).endsWith(' first'), `${tag}: Back with the field open saves its words to board.json`);
+    const atDispose = await p.guest('return win.__atDispose');
+    check(typeof atDispose === 'string' && atDispose.includes(' first'), `${tag}: Back with the field open saves its words to board.json before the board goes (${atDispose === null ? 'no dispose seen' : atDispose.includes(' first') ? 'in the file' : 'not in the file yet'})`);
+    await checkSoon(async () => (await docsText()).endsWith(' first'), `${tag}: and the file keeps them`);
 
     // The host unmounts the board (no Back): the words are in the draft the next open merges.
     await openBoard(p, 'sprint-retro');
