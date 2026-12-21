@@ -82,7 +82,7 @@ test('the status and block frames load scripts and styles that were built', () =
   }
 });
 
-test('dist/panel/fonts holds the 16 board faces and the 4 OFL licences, and the panel CSS names every face by a path beside it', () => {
+test('dist/panel/fonts holds the 16 board faces and the 4 OFL licences, and the panel CSS carries every face as a data: URL', () => {
   const files = readdirSync(at('dist/panel/fonts'), { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => path.relative(at('dist/panel/fonts'), path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
@@ -96,10 +96,13 @@ test('dist/panel/fonts holds the 16 board faces and the 4 OFL licences, and the 
   // Each family's licence sits beside its fonts.
   assert.deepEqual(licences, [...new Set(faces.map((face) => face.split('/')[0]))].map((family) => `${family}/OFL.txt`).sort());
   for (const face of faces) assert.equal(readFileSync(at(`dist/panel/fonts/${face}`)).subarray(0, 4).toString('latin1'), 'wOF2', face);
-  // The relay inlines only what the CSS names statically, relative to styles.css (dist/panel/), so the panel CSS
-  // carries one url("fonts/…") per face and names no font the build did not copy.
-  const named = [...read('dist/panel/styles.css').matchAll(/url\(["']?fonts\/([^"')]+)["']?\)/g)].map(([, file]) => file ?? '').sort();
-  assert.deepEqual(named, faces);
+  // OpenChamber serves no font file out of a package, and its relay (the phone) refuses a frame whose CSS names a
+  // file it cannot fetch. So the panel CSS carries each face itself, as a data: URL of the very bytes copied here
+  // (for the service and the CLI), and names no font by path (test/host-files.test.ts checks every frame).
+  const css = read('dist/panel/styles.css');
+  assert.deepEqual([...css.matchAll(/url\(["']?fonts\//g)], [], 'no font is named by path');
+  const carried = [...css.matchAll(/url\("data:font\/woff2;base64,([A-Za-z0-9+/=]+)"\)/g)].map(([, bytes]) => bytes ?? '').sort();
+  assert.deepEqual(carried, faces.map((face) => readFileSync(at(`dist/panel/fonts/${face}`)).toString('base64')).sort());
 });
 
 test('data pages ship with their guide and example, and the guide names no live source (web and agent sources are Phase 5)', () => {

@@ -10,7 +10,7 @@ and on a phone. What a data page is and the rules it keeps are in [Data pages](.
 and the service answers its routes (`src/service/routes/data.ts`, `src/service/data/`). A build from before that
 release shows a data folder as a card from a newer Design Chamber and refuses its routes with 409. The visual harness
 answers the same routes from its fake (`test/ui/visual/fake-data.ts`). Not yet seen on a real host: a folder install,
-a real phone's file picker and a screen reader. Live sources (web and agent) are Phase 5, not Phase 4 (owner, 2026-12-21). See "Wired and fake" below.
+a real phone's file picker and a screen reader. Live sources (web and agent) are Phase 5, not Phase 4 (owner, 2026-12-21). Filters, saved rows and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21). See "Wired and fake" below.
 
 ## What the user sees
 
@@ -22,7 +22,7 @@ a real phone's file picker and a screen reader. Live sources (web and agent) are
   **Check again**; the rendering line counts the check's pictures ("Rendered 4 pictures 20 min ago").
 - **The filters as they are set**, as one quiet line of plain text under the bar ("Region: All regions · Period: …"),
   so a screenshot says what it shows. They are words, not pills: nothing there can be pressed until changing filters
-  comes (WP-D2).
+  comes (WP-D2, Phase 5).
 - **What the service says about data.json**, in a banner under the bar:
   - data.json can't be drawn (not valid JSON yet, too big, too deep, a link, can't be read): the service's own sentence,
     with **Ask the agent to fix it** and **Show in folder** (not on a phone). When the page was drawn before, that page

@@ -7,7 +7,7 @@ import { access, mkdir, readFile, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
-import { BoardFontsError, copyBoardFonts } from '../scripts/board-fonts.mjs';
+import { BoardFontsError, copyBoardFonts, inlineBoardFonts } from '../scripts/board-fonts.mjs';
 import { useTmpRoot, type FileContent } from './helpers/tmp-root.ts';
 
 const WOFF2 = new Uint8Array([0x77, 0x4f, 0x46, 0x32, 0, 1, 2, 3]); // "wOF2" then bytes
@@ -69,4 +69,40 @@ test('a link or a folder nested too deep fails with one sentence and nothing is 
     return;
   }
   await refuses(linked.input, /^Board fonts: a\/Link\.woff2 is a link\./);
+});
+
+// The panel's stylesheet carries the fonts itself: OpenChamber serves no font file out of a package, and a relay
+// frame (the phone) does not load at all when a file its CSS names fails (scripts/host-files.mjs).
+const DATA = `data:font/woff2;base64,${Buffer.from(WOFF2).toString('base64')}`;
+
+test('each url() to a board font becomes a data: URL of that file; everything else is left as written', async (t) => {
+  const { input } = await fixture(t, { 'inter/Inter-Regular.woff2': WOFF2, 'Mono.woff2': WOFF2 });
+  const css = [
+    '/* url("fonts/inter/Inter-Regular.woff2") in a comment */',
+    '.a { content: "url(fonts/Mono.woff2)"; background: url("icon.svg"); }',
+    '@font-face { font-family: "A"; src: url("fonts/inter/Inter-Regular.woff2") format("woff2"); }',
+    "@font-face { font-family: \"B\"; src: url( 'fonts/Mono.woff2' ) format(\"woff2\"); }",
+    '@font-face { font-family: "C"; src: url(fonts/Mono.woff2) format("woff2"); }',
+  ].join('\n');
+  assert.equal(await inlineBoardFonts({ css, packageRoot: input.packageRoot }), [
+    '/* url("fonts/inter/Inter-Regular.woff2") in a comment */',
+    '.a { content: "url(fonts/Mono.woff2)"; background: url("icon.svg"); }',
+    `@font-face { font-family: "A"; src: url("${DATA}") format("woff2"); }`,
+    `@font-face { font-family: "B"; src: url("${DATA}") format("woff2"); }`,
+    `@font-face { font-family: "C"; src: url("${DATA}") format("woff2"); }`,
+  ].join('\n'));
+  assert.equal(await inlineBoardFonts({ css: '.a { color: red; }\n', packageRoot: input.packageRoot }), '.a { color: red; }\n');
+});
+
+test('a stylesheet font that is missing, not WOFF2 or outside the fonts folder fails with one sentence', async (t) => {
+  const { input } = await fixture(t, { 'a/Good.woff2': WOFF2, 'a/Bad.woff2': 'not a font' });
+  const refusesCss = (ref: string, sentence: RegExp) => assert.rejects(
+    inlineBoardFonts({ css: `@font-face { src: url("${ref}"); }`, packageRoot: input.packageRoot }),
+    (error: unknown) => error instanceof BoardFontsError && sentence.test(error.message),
+    ref,
+  );
+  await refusesCss('fonts/a/Gone.woff2', /^Board fonts: the stylesheet names fonts\/a\/Gone\.woff2, which is not in src\/shared\/board\/fonts\/files\/\.$/);
+  await refusesCss('fonts/a/Bad.woff2', /^Board fonts: a\/Bad\.woff2 is not a WOFF2 font\.$/);
+  await refusesCss('fonts/../../secret.woff2', /^Board fonts: the stylesheet names fonts\/\.\.\/\.\.\/secret\.woff2, which is not a font path\.$/);
+  await refusesCss('fonts/a/b/c/Deep.woff2', /which is not a font path\.$/);
 });
