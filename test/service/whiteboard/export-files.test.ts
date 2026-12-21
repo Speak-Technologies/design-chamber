@@ -204,6 +204,21 @@ test('a mind map is drawn with its topics, not as a stand-in, and a line to it e
   }
 });
 
+test('a section exports at exactly its own size, so an Instagram post size comes out exact', () => {
+  const board = boardOf([
+    { id: 'post', type: 'section', x: 40.5, y: -20, w: 1080, h: 1350, title: 'Post' },
+    { id: 'half', type: 'section', x: 2_000, y: 0, w: 540, h: 675, title: 'Half size' },
+  ] as BoardItem[]);
+  for (const bySection of [true, false]) {
+    const [sheet] = sheetsOf(board, { scope: 'section', page: 'pg_1', section: 'post' }, lightLook, { bySection });
+    assert.deepEqual(sheet?.region, { x: 40.5, y: -20, w: 1080, h: 1350 });
+  }
+  const caps = { side: 16_384, pixels: 64_000_000 };
+  const steps = sheetsOf(board, { scope: 'page', page: 'pg_1' }, lightLook, { bySection: true });
+  assert.deepEqual(steps.map((sheet) => [fitScale(sheet.region, 1, caps).width, fitScale(sheet.region, 1, caps).height]), [[1080, 1350], [540, 675]]);
+  assert.deepEqual(fitScale(steps[1]?.region ?? { w: 0, h: 0 }, 2, caps), { scale: 2, width: 1080, height: 1350 });
+});
+
 test('fitScale keeps every picture within the caps, for any shape', () => {
   const caps = { side: 16_384, pixels: 64_000_000 };
   for (const [w, h, wanted] of [[100, 100, 4], [5_000, 4_000, 4], [200_000, 1, 2], [1, 200_000, 4], [400_000, 400_000, 1], [8_001, 7_999, 1]] as const) {

@@ -9,12 +9,13 @@
 // - Everything named here (titles, ids) is agent text: the callers clean it where it is shown or put in a file name.
 
 import type { BoardExportWhat } from '../../../shared/api.ts';
+import { fitScale } from '../../../shared/board/fit-scale.ts';
 import type { Rect } from '../../../shared/types.ts';
 import { isBoardMediaRel } from '../../../shared/board/media-rel.ts';
 import { EMPTY_PAGE_REGION, PAGE_MARGIN } from '../../../shared/board/picture-plan.ts';
 import { placedPage, presentStepsOf } from '../../../shared/board/present.ts';
 import { createRouter } from '../../../shared/board/route.ts';
-import { boxesMeet, buildItem, buildScene, type Scene, type SceneItem, type SceneLook } from '../../../shared/board/scene/build.ts';
+import { boxesMeet, buildItem, buildScene, rotatedBounds, type Scene, type SceneItem, type SceneLook } from '../../../shared/board/scene/build.ts';
 import type { BoardFile, BoardId, BoardItem, BoardPage } from '../../../shared/board/schema.ts';
 import type { TextLayout } from '../../../shared/board/fonts/layout.ts';
 import { ApiError } from '../../http.ts';
@@ -116,7 +117,9 @@ const sectionSheet = (drawn: DrawnPage, id: string): Sheet | null => {
   const node = drawn.scene.items.find((one) => one.id === id && one.type === 'section');
   if (node === undefined) return null;
   const item = drawn.page.items.find((one) => one.id === id);
-  const region = { ...node.bounds };
+  // The section's own box, not the drawn bounds (which reach past the border): a 1080 × 1350 section exports as
+  // 1080 × 1350 pixels at 1x, and Present shows the same box.
+  const region = rotatedBounds(node.box, node.rotation);
   return { kind: 'section', page: drawn.page.id, title: typeof item?.title === 'string' ? item.title : '', region, scene: withItems(drawn.scene, drawn.scene.items.filter((one) => boxesMeet(one.bounds, region))), boxes: drawn.boxes };
 };
 
@@ -193,18 +196,4 @@ export const withSnapshots = (sheet: Sheet, snapshots: ReadonlyMap<string, strin
   return { ...sheet, scene: { ...sheet.scene, items } };
 };
 
-/**
- * The scale a region is drawn at: `wanted`, lowered until the picture is within the side and pixel caps. The size is
- * rounded as the SVG writer rounds it.
- */
-export const fitScale = (region: Pick<Rect, 'w' | 'h'>, wanted: number, caps: { side: number; pixels: number }): { scale: number; width: number; height: number } => {
-  let scale = Math.min(wanted, caps.side / region.w, caps.side / region.h, Math.sqrt(caps.pixels / (region.w * region.h)));
-  const at = (s: number): { width: number; height: number } => ({ width: Math.max(1, Math.round(region.w * s)), height: Math.max(1, Math.round(region.h * s)) });
-  let size = at(scale);
-  // A strip thinner than a pixel is still one pixel wide: the loop is bounded, and the caps hold at any size it ends on.
-  for (let steps = 0; steps < 200 && (size.width > caps.side || size.height > caps.side || size.width * size.height > caps.pixels); steps += 1) {
-    scale *= 0.995;
-    size = at(scale);
-  }
-  return { scale, ...size };
-};
+export { fitScale };
