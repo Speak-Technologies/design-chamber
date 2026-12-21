@@ -60,7 +60,11 @@ describe('layersOf', () => {
 
   test('past 5,000 rows: none, and the sentence; no body: the other sentence', () => {
     const many = `<html><body>${'<i>x</i>'.repeat(LAYERS_NODES_MAX + 1)}</body></html>`;
-    assert.deepEqual(layersOf(scanHtml(many)), { rows: [], message: LAYERS_TOO_MANY_MESSAGE });
+    // Never deepEqual here: when this fails with thousands of rows on one side, node builds the diff of both
+    // objects and the test process takes gigabytes (QA round 1 of PR 6a: 20 GB, the machine ran out).
+    const over = layersOf(scanHtml(many));
+    assert.equal(over.rows.length, 0);
+    assert.equal(over.message, LAYERS_TOO_MANY_MESSAGE);
     assert.equal(layersOf(scanHtml(`<html><body>${'<i>x</i>'.repeat(LAYERS_NODES_MAX)}</body></html>`)).rows.length, LAYERS_NODES_MAX);
     assert.deepEqual(layersOf(scanHtml('<p>no body</p>')), { rows: [], message: LAYERS_NO_BODY_MESSAGE });
   });
