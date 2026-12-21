@@ -660,3 +660,75 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Add `uploadStaged(file, purpose, onProgress, shouldStop)` to `src/guest/service-client.ts` (pieces of `BASE64_CHUNK_BYTES`, deleting the upload on a stop or failure) and use it from `src/ui/systems/media-upload.ts`. Add a test in `test/guest/`. Run the four gates.
 
+### KI-160: A file with two dots in a row in its name can't be moved to the trash
+🟣 Minor · found 2026-12-21 · `src/service/systems/edits.ts` (`trashPlaceForFile`) · owner: backend-developer
+**What:** the Files view lists `assets/media/logo..final.png` as movable, but Move to trash answers 500 "Something went wrong": the trash name keeps the `..`, and the run refuses any trash place containing `..`. Nothing moves.
+**Who:** the OpenChamber user clearing files the agent named oddly · **Seen:** visible as an error
+**Happens:** a name with `..` inside it · rare · **Effect:** that file can only be removed in the file manager
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/service/systems/edits.ts` `trashPlaceForFile`, collapse runs of dots in the stem to one (`.replace(/\.{2,}/g, '.')`) after the character swap. Turn the todo "a file with two dots in its name (logo..final.png) moves like any other" in `test/service/systems/files-qa.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-161: 100 files whose names differ only outside ASCII share one trash name
+🟣 Minor · found 2026-12-21 · `src/service/systems/edits.ts` (`trashPlaceForFile`) · owner: backend-developer
+**What:** the trash name turns every character outside `[A-Za-z0-9._ -]` into `_`, so `一.png`, `丁.png` and so on all become `system.acme.assets.media._-<stamp>.png`. The run tries `-2` to `-99`; the 100th file has no place left, the whole move rolls back, and the answer is 409 "Another program is using this file", which is not why.
+**Who:** the OpenChamber user clearing many files with non-Latin names · **Seen:** visible as a wrong sentence
+**Happens:** 100 files in one move whose names differ only outside ASCII · rare · **Effect:** nothing moves, with a misleading sentence
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/service/systems/edits.ts`, pass the file's index in the request to `trashPlaceForFile` and put it in the stem (`…media._-3-<stamp>.png`, still matching `SYSTEM_TRASH_NAME`), so names never collide within one move. Turn the todo "100 files whose names differ only in letters outside ASCII move in one go" in `test/service/systems/files-qa.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-162: Undo of a trashed file fails when its emptied folder was removed meanwhile
+🟣 Minor · found 2026-12-21 · `src/service/systems/edits.ts` (`runReverse`, case `trashed`) · owner: backend-developer
+**What:** moving `assets/media/old/x.png` to the trash leaves `assets/media/old/` empty. If the agent or the user removes that folder, Undo answers 500 with a sentence about a drive, because the move back has no folder to land in. The file stays safe in the trash.
+**Who:** the OpenChamber user undoing a move after tidying · **Seen:** visible as a wrong error
+**Happens:** Undo after the emptied folder is gone · rare · **Effect:** Undo fails; the file has to be fetched from `.trash` by hand
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/service/systems/edits.ts` `runReverse` case `trashed`, create the parent folders of `step.file` inside the system (through `run.resolve` and `ensureFolder` from `./assets.ts`, no links) before `movePlace`, and let `checkUndoGuards` accept a missing parent. Turn the todo "Undo brings a file back even when its emptied folder was removed meanwhile" in `test/service/systems/files-qa.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-163: An example naming a file with `?v=2` or `#part` after it doesn't count as a use
+🟣 Minor · found 2026-12-21 · `src/shared/system-files.ts` (`systemFileUsesOf`, `named`) · owner: backend-developer
+**What:** `<img src="../assets/media/q.png?v=2">` is read as a use of `assets/media/q.png?v=2`, which is no file, so `q.png` shows as unused and moves to the trash without the question.
+**Who:** the OpenChamber user clearing files · **Seen:** visible (a missing "Used by")
+**Happens:** an example that adds a query or a fragment to a file name · occasional · **Effect:** a used file moves without asking first (Undo brings it back)
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/shared/system-files.ts` `named`, stop each match at `?` or `#` (add them to both character classes, or cut the match there before `take`). Turn the todo "an example that names a file with ?v=2 or #part after it counts as a use" in `test/service/systems/files-qa.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-164: A file nobody may read answers 500 with its full path
+🟣 Minor · found 2026-12-21 · `src/service/systems/edits.ts` (`planTrash`, `runStep` case `trash`) · owner: backend-developer
+**What:** Move to trash reads the file once (for Undo). A file with mode 000 makes that read fail with EACCES, and the answer is 500 with a sentence that names the full path and doesn't say what to do.
+**Who:** the OpenChamber user with a file another program locked down · **Seen:** visible as an error
+**Happens:** an unreadable file in assets/ or sources/ · rare · **Effect:** a confusing sentence; nothing moves
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/service/systems/edits.ts`, map EACCES and EPERM on the trash read to 422 with a sentence in `src/shared/system-files.ts`: "<name> can't be read, so Design Chamber can't move it. Remove it in your file manager." (the file's name, never its path). Turn the todo "a file nobody may read (mode 000)…" in `test/service/systems/files-qa.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-165: A group can be named "Other", so the board shows two Other headings
+🟡 Nit · found 2026-12-21 · `src/shared/component-groups.ts` (`checkComponentGroups`, ~108), `src/shared/asset-groups.ts` (`checkAssetGroups`) · owner: backend-developer
+**What:** a component group (or an asset group) named "Other" in any case is accepted, and the virtual Other group of ungrouped entries shows after it with the same heading.
+**Who:** the OpenChamber user or the agent naming groups · **Seen:** visible
+**Happens:** a group named Other · rare · **Effect:** two headings that read the same
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/shared/component-groups.ts` and `src/shared/asset-groups.ts`, refuse a name whose key (`assetGroupNameKey`) equals `assetGroupNameKey(OTHER_GROUP_NAME)` in the check, with "Other is kept for what no group holds. Choose another name.", and leave it out with a problem in the readers. Turn the todo "a group named Other…" in `test/shared/component-groups.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-166: A build from before Files drops the trash ledger line and its Undo record
+🔵 FYI · found 2026-12-21 · `src/service/systems/edits-file.ts` · owner: backend-developer
+**What:** an older build reading `.chamber/edits.json` doesn't know the `system-file-trash` ledger kind or the `trashed` Undo step, so after a downgrade those entries are dropped: the agent isn't told, and that Undo is gone. The files stay in the trash.
+**Who:** someone who downgrades Design Chamber within 30 minutes of a move · **Seen:** invisible until Undo
+**Happens:** a downgrade · rare · **Effect:** no Undo for that move after the downgrade
+**Why not fixed now:** older builds can't be changed; noted for the release notes
+**Fix prompt:**
+> None needed in code. Add a line to the release notes: "Undo of a Move to trash in a design system's Files needs this version or newer."
+
+### KI-167: Written component groups change the Components fingerprint for an older build
+🔵 FYI · found 2026-12-21 · `src/shared/system-json.ts` (`sectionFingerprints`) · owner: backend-developer
+**What:** once groups are written, they are part of the Components fingerprint. An older build ignores them, computes the old fingerprint, and may show Components as not reviewed until reviewed again.
+**Who:** someone who downgrades after grouping components · **Seen:** visible as Not reviewed
+**Happens:** a downgrade after a group save · rare · **Effect:** one review to redo
+**Why not fixed now:** the newer build must see group changes; older builds can't be changed
+**Fix prompt:**
+> None needed in code. Mention it with KI-166 in the release notes.
+

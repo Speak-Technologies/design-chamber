@@ -294,6 +294,12 @@ file manager. Service side built; the panel's Files view is the UI lane's step
   the system first and Undo for 30 minutes. Each file must still have the size and time the view showed and the exact
   name the folder lists (so `HERO.png` never reaches `hero.png` on a disk that ignores case); otherwise nothing moves:
   "A file changed or moved while you were looking. Nothing was moved. Reload and try again."
+- **A system too large to keep a version** (more than 1,000 files or 100 MB in all, while a system may hold 256 MB)
+  still moves files: no version is taken, and the answer says "This design system is too large to keep a version, so
+  Undo is the way back for 30 minutes. After that, the files stay in the trash in your Designs folder." Undo puts back
+  the files and `system.json` as usual. If `system.json` is also too long to keep in Undo (over 262,144 characters), it
+  is left as it is and the answer adds that it still lists the files and the agent will be asked to take them out.
+  Every other change to such a system is still refused without a version, as before.
 - **A used file asks first.** The first try answers with the question and moves nothing: "mark.svg is the Logos
   group's first item. Remove it anyway?" (with "It's used in 2 more places." when there are more uses; for several
   files, "2 of these files are still used in this design system. Remove them anyway?"). Saying yes moves them.

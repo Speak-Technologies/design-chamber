@@ -58,6 +58,9 @@ import {
   isSystemFileRel,
   SYSTEM_FILE_TRASH_BYTES_MAX,
   SYSTEM_FILES_BAD_SENTENCE,
+  SYSTEM_FILES_NO_VERSION_JSON_KEPT_NOTICE,
+  SYSTEM_FILES_NO_VERSION_NO_UNDO_NOTICE,
+  SYSTEM_FILES_NO_VERSION_NOTICE,
   SYSTEM_FILES_STALE_SENTENCE,
   SYSTEM_FILES_TOO_MANY_SENTENCE,
   SYSTEM_FILES_TRASH_MAX,
@@ -1031,6 +1034,9 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
       let stateChanged = false;
       const result = await versions.userEdit(id, 'user-edit', {
         staleMessage,
+        // QA S-F finding 1: a system too large to keep a version (over 1,000 tracked files or 100 MB, inside its own
+        // 256 MB) can still clear files out. The move goes ahead with Undo as its way back; every other edit still refuses.
+        ...(trash ? { tooLarge: 'proceed' as const } : {}),
         precheck: async () => {
           // Read again inside the chain: an edit queued behind another sees what that one left.
           const dir = await systems.dir(id);
@@ -1042,8 +1048,13 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
           const before = plan.steps.length > 0 ? await fingerprintsOf(id) : null;
           return { plan, run: newRun(id, dir, trash ? SYSTEM_FILES_STALE_SENTENCE : systemStaleMessage(current.name), trash ? { files: true } : {}), before };
         },
-        apply: async ({ plan, run, before }) => {
-          const done = await executeSteps<SystemStep, Done>(plan.steps, {
+        apply: async ({ plan, run, before }, _preTree, _version, how) => {
+          const unversioned = how?.unversioned === true;
+          // With no version, nothing may change that Undo can't put back: a system.json too long to keep in the Undo
+          // record is left as it is (the agent's hand-edit line asks it to take the files out).
+          const steps = unversioned ? plan.steps.filter((step) => step.kind === 'trash' || step.record !== null) : plan.steps;
+          const jsonKept = steps.length !== plan.steps.length;
+          const done = await executeSteps<SystemStep, Done>(steps, {
             forward: (step) => runStep(run, step),
             reverse: (undo) => runReverse(run, undo.reverse),
             asUserError: (error) => asUserError(id, run.dir, request.op, error),
@@ -1056,13 +1067,13 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
           });
           announce(run);
           let undoable = false;
-          if (plan.steps.length > 0) {
+          if (steps.length > 0) {
             const records = done.map((one) => one.record);
-            const steps = records.every((one): one is SystemUndoStep[] => one !== null) ? records.flat() : [];
+            const undoSteps = records.every((one): one is SystemUndoStep[] => one !== null) ? records.flat() : [];
             try {
               const at = now();
-              const after = await editsFile.update(id, run.dir, (file) => appendSystemEdit(file, { editId, at: at.toISOString(), label: plan.label, bodies: plan.bodies, steps }, at.getTime()));
-              undoable = steps.length > 0 && after.undo.some((one) => one.id === editId);
+              const after = await editsFile.update(id, run.dir, (file) => appendSystemEdit(file, { editId, at: at.toISOString(), label: plan.label, bodies: plan.bodies, steps: undoSteps }, at.getTime()));
+              undoable = undoSteps.length > 0 && after.undo.some((one) => one.id === editId);
             } catch (error) {
               // The edit stands; the notice just has no Undo.
               log.warn('systems.edits.record-failed', { system: id, code: error instanceof ApiError ? error.code : (codeOf(error) ?? 'error') });
@@ -1081,7 +1092,9 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
               }
             }
           }
-          const detail = plan.steps.length > 0 && !undoable ? UNDO_NOT_KEPT_NOTICE : plan.detail;
+          // No version: Undo (or, if even that couldn't be saved, the trash) is the way back, and the notice says so.
+          const unversionedNotice = undoable ? (jsonKept ? SYSTEM_FILES_NO_VERSION_JSON_KEPT_NOTICE : SYSTEM_FILES_NO_VERSION_NOTICE) : SYSTEM_FILES_NO_VERSION_NO_UNDO_NOTICE;
+          const detail = unversioned && steps.length > 0 ? unversionedNotice : steps.length > 0 && !undoable ? UNDO_NOT_KEPT_NOTICE : plan.detail;
           const response: Omit<SystemEditResponse, 'version' | 'coalesced'> = {
             edit: { id: editId, label: plan.label, ...(detail !== undefined ? { detail } : {}), files: [...run.files].sort(), undoable },
             stamps: run.stamps,

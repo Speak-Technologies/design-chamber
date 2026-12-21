@@ -631,8 +631,15 @@ export type UserEditSteps<P, R> = {
   /**
    * Runs after the version; `preTree` is the tree the edit started from, `version` the version just
    * taken (null when coalesced; the copy-on-link names it in COPY.json, Phase 2.5 §2.6). Reports every file it left.
+   * `how.unversioned`: no version was taken because the folder is too large to keep one (only with `tooLarge: 'proceed'`).
    */
-  apply: (plan: P, preTree: VersionTree, version: VersionEntry | null) => Promise<{ response: R; written: readonly WrittenFile[] }>;
+  apply: (plan: P, preTree: VersionTree, version: VersionEntry | null, how?: { unversioned: boolean }) => Promise<{ response: R; written: readonly WrittenFile[] }>;
+  /**
+   * Phase 4 S2, a system's Move to trash only: a version refused because the folder is over the snapshot caps does not
+   * stop the edit; `apply` runs with no version and `how.unversioned`, and must keep its own way back (Undo). Absent:
+   * the refusal answers its "Couldn't save a version first" sentence, as for every other hand edit.
+   */
+  tooLarge?: 'proceed';
 };
 
 export type UserEditResult<R> = {
@@ -1059,19 +1066,21 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     const last = coalesce.get(slug);
     let version: VersionEntry | null = null;
     let coalesced = false;
+    let unversioned = false;
     if (reason === 'user-edit' && last !== undefined && env.now() - last.at <= USER_EDIT_COALESCE_MS && last.afterTree === tree.treeHash) {
       coalesced = true;
     } else {
       try {
         version = (await snapshotNow(slug, reason, { required: true })) ?? (await loadIndex(designDir, env)).index.versions.at(-1) ?? null;
       } catch (error) {
-        if (error instanceof SnapshotRefusedError) throw userEditRefusal(error, steps.staleMessage, copy);
-        throw error;
+        if (error instanceof SnapshotRefusedError && error.refusal === 'too-large' && steps.tooLarge === 'proceed') unversioned = true;
+        else if (error instanceof SnapshotRefusedError) throw userEditRefusal(error, steps.staleMessage, copy);
+        else throw error;
       }
     }
     let applied: Awaited<ReturnType<UserEditSteps<P, R>['apply']>>;
     try {
-      applied = await steps.apply(plan, tree, version);
+      applied = await steps.apply(plan, tree, version, { unversioned });
     } catch (error) {
       // The version taken stays (it holds the files as they were). What the failed apply left is
       // unknown, so the next hand edit must not coalesce with it.
@@ -1080,7 +1089,10 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
       throw error;
     }
     treeCache.delete(slug);
-    if (reason === 'user-edit') {
+    if (unversioned) {
+      // No version holds what this edit changed, so the next edit must try for its own and never fold into this one.
+      coalesce.delete(slug);
+    } else if (reason === 'user-edit') {
       // Never re-read from disk: the pre-apply tree with only this edit's writes swapped in, so a
       // write by anyone else after `treeOf` (the agent, to any file) makes the next edit's tree
       // differ, and that edit takes its own version holding it.

@@ -140,7 +140,9 @@ The sections below describe an **internal** system (kept in the Designs folder).
 
 ### Files and component groups (Phase 4, service side)
 `GET /systems/:id/files` lists every file in `assets/` and `sources/` with its kind, size, uses and the designs that
-carry it, and the `files-trash` system edit moves files to the trash with Undo (a used file asks first). Components can
+carry it, and the `files-trash` system edit moves files to the trash with Undo (a used file asks first). A system too large to
+keep a version (over 1,000 files or 100 MB) still moves files, with no version; the answer's `edit.detail` says Undo is
+the way back for 30 minutes, and the page shows it with the Undo toast. Components can
 sit in groups (`detail.componentGroups`, then Other) that the board shows under headings and a save replaces. The
 panel's Files view and group editing are the UI lane's
 ([design systems: files](../features/design-systems.md#files-phase-4),

@@ -29,6 +29,17 @@ export const SYSTEM_FILES_TOO_MANY_SENTENCE = `Move up to ${SYSTEM_FILES_TRASH_M
 export const SYSTEM_FILES_BAD_SENTENCE = "Design Chamber couldn't read that request. Nothing was moved.";
 export const SYSTEM_FILE_NOT_MOVABLE_SENTENCE = "Design Chamber won't move a file with that name. Rename it in your file manager first.";
 export const SYSTEM_FILES_STALE_SENTENCE = 'A file changed or moved while you were looking. Nothing was moved. Reload and try again.';
+/**
+ * `edit.detail` of a move in a system too large to keep a version (more than 1,000 tracked files or 100 MB, while the
+ * system may hold 256 MB): the move goes ahead with no version, and Undo is the way back.
+ */
+export const SYSTEM_FILES_NO_VERSION_NOTICE =
+  'This design system is too large to keep a version, so Undo is the way back for 30 minutes. After that, the files stay in the trash in your Designs folder.';
+/** The same, when system.json is also too long to change with Undo, so it was left as it was. */
+export const SYSTEM_FILES_NO_VERSION_JSON_KEPT_NOTICE = `${SYSTEM_FILES_NO_VERSION_NOTICE} system.json still lists them because it is too long to change with Undo. The agent will be asked to take them out.`;
+/** The same, when the Undo record itself couldn't be saved: the trash is the only way back. */
+export const SYSTEM_FILES_NO_VERSION_NO_UNDO_NOTICE =
+  "This design system is too large to keep a version, and Undo couldn't be saved. The files are in the trash in your Designs folder.";
 /** A file over `SYSTEM_FILE_TRASH_BYTES_MAX`, named. */
 export const fileTooLargeToMoveSentence = (rel: string): string => `${rel.split('/').at(-1) ?? rel} is too large for Design Chamber to move. Remove it in your file manager.`;
 

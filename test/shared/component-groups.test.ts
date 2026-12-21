@@ -140,3 +140,9 @@ test('the hand-edit words: added, renamed, changed, removed, reordered, as many 
     'the component groups (reordered the groups)',
   );
 });
+
+test('a group named Other (any case) is refused, so the board never shows two Other headings', { todo: 'KI-165 (QA S-F finding 8): accepted today' }, () => {
+  const listed = new Set(COMPONENTS);
+  assert.equal(checkComponentGroups([{ id: 'a', name: 'Other', components: [] }], listed)?.code, 'invalid');
+  assert.equal(checkComponentGroups([{ id: 'a', name: 'other', components: [] }], listed)?.code, 'invalid');
+});

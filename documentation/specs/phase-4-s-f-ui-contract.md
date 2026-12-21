@@ -73,7 +73,18 @@ Other answers (show `message` as it is):
 | 413 | a file over 64 MB | "<name> is too large for Design Chamber to move. Remove it in your file manager." |
 | 422 `read-only` | repo-backed system | "Acme lives in shop. Change the values there, or ask the agent here." |
 
-What the service does on 200: a version of the system first; the files go to `<root>/.trash` under safe names; each
+**The notice on a 200: `edit.detail`.** Show it with the Undo toast whenever it is there, as it is. It is set when:
+
+| `edit.detail` | When |
+|---|---|
+| "This design system is too large to keep a version, so Undo is the way back for 30 minutes. After that, the files stay in the trash in your Designs folder." (`SYSTEM_FILES_NO_VERSION_NOTICE`) | the system is over 1,000 files or 100 MB, so no version was taken (`version` is null); Undo works |
+| the same, plus "system.json still lists them because it is too long to change with Undo. The agent will be asked to take them out." (`SYSTEM_FILES_NO_VERSION_JSON_KEPT_NOTICE`) | as above, and system.json is over 262,144 characters, so it was left as it was |
+| "This design system is too large to keep a version, and Undo couldn't be saved. The files are in the trash in your Designs folder." (`SYSTEM_FILES_NO_VERSION_NO_UNDO_NOTICE`) | no version and the Undo record couldn't be written (`undoable` false) |
+| "Restore 'Before your edits' from Versions to undo." | a version was taken but Undo couldn't be kept (system.json over 262,144 characters) |
+
+The sentences are exported from `src/shared/system-files.ts`; prefer showing `edit.detail` over matching them.
+
+What the service does on 200: a version of the system first (none when the system is too large to keep one, see above); the files go to `<root>/.trash` under safe names; each
 file's own font, logo and icon entries and asset group places leave `system.json` (other keys untouched); one ledger
 line per file for the agent. Undo brings back the files under their own names and `system.json` as it was; it answers
 409 when a new file took the old name.

@@ -4,7 +4,7 @@
 // bearer check. The `todo` tests at the end are open findings of this QA round: each says what should happen.
 
 import assert from 'node:assert/strict';
-import { link, mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, link, mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -261,9 +261,9 @@ test('the built service: no token, an empty one, a wrong one and a near miss are
   assert.ok(!service.output().includes(service.token), 'the token is in no log line');
 });
 
-// ---- open findings of this QA round (each fails today) ----
+// ---- QA S-F finding 1, fixed: a system too large to keep a version still moves files (test/service/systems/files-too-large.test.ts has the boundaries) ----
 
-test('a system past 100 MB (inside its 256 MB limit) can still move a file to the trash', { todo: 'QA S-F finding 1: refused with "Couldn\'t save a version first"', timeout: 120_000 }, async (t) => {
+test('a system past 100 MB (inside its 256 MB limit) can still move a file to the trash', { timeout: 120_000 }, async (t) => {
   const { at, put, row, trash } = await serve(t);
   await put('assets/media/big.mp4', 'x');
   await truncate(at('assets/media/big.mp4'), 101 * 1024 * 1024);
@@ -272,7 +272,7 @@ test('a system past 100 MB (inside its 256 MB limit) can still move a file to th
   assert.equal(answer.status, 200, JSON.stringify(answer.json));
 });
 
-test('a system with more than 1,000 files (the cut listing) can still move a file to the trash', { todo: 'QA S-F finding 1: refused with "Couldn\'t save a version first"' }, async (t) => {
+test('a system with more than 1,000 files (the cut listing) can still move a file to the trash', async (t) => {
   const { at, files, trash } = await serve(t);
   await mkdir(at('assets/media'), { recursive: true });
   await Promise.all(Array.from({ length: 1001 }, (_, index) => writeFile(at(`assets/media/f${String(index).padStart(4, '0')}.png`), '')));
@@ -282,7 +282,9 @@ test('a system with more than 1,000 files (the cut listing) can still move a fil
   assert.equal(answer.status, 200, JSON.stringify(answer.json));
 });
 
-test('a file with two dots in its name (logo..final.png) moves like any other', { todo: 'QA S-F finding 2: 500 "Something went wrong"' }, async (t) => {
+// ---- open findings, logged in documentation/known-issues.md (each fails today, so each is a todo) ----
+
+test('a file with two dots in its name (logo..final.png) moves like any other', { todo: 'KI-160 (QA S-F finding 2): 500 "Something went wrong"' }, async (t) => {
   const { put, row, trash } = await serve(t);
   await put('assets/media/logo..final.png');
   const shown = await row('assets/media/logo..final.png');
@@ -291,14 +293,14 @@ test('a file with two dots in its name (logo..final.png) moves like any other', 
   assert.equal(answer.status, 200, JSON.stringify(answer.json));
 });
 
-test('100 files whose names differ only in letters outside ASCII move in one go', { todo: 'QA S-F finding 3: 409 "Another program is using this file"' }, async (t) => {
+test('100 files whose names differ only in letters outside ASCII move in one go', { todo: 'KI-161 (QA S-F finding 3): 409 "Another program is using this file"' }, async (t) => {
   const { put, files, trash } = await serve(t);
   for (let index = 0; index < 100; index += 1) await put(`assets/media/${String.fromCodePoint(0x4e00 + index)}.png`);
   const answer = await trash((await files()).files);
   assert.equal(answer.status, 200, JSON.stringify(answer.json));
 });
 
-test('Undo brings a file back even when its emptied folder was removed meanwhile', { todo: 'QA S-F finding 4: 500 with a sentence about a drive' }, async (t) => {
+test('Undo brings a file back even when its emptied folder was removed meanwhile', { todo: 'KI-162 (QA S-F finding 4): 500 with a sentence about a drive' }, async (t) => {
   const { at, call, put, row, trash } = await serve(t);
   await put('assets/media/old/x.png');
   const moved = await trash([await row('assets/media/old/x.png')]);
@@ -307,7 +309,7 @@ test('Undo brings a file back even when its emptied folder was removed meanwhile
   assert.equal(undone.status, 200, JSON.stringify(undone.json));
 });
 
-test('an example that names a file with ?v=2 or #part after it counts as a use', { todo: 'QA S-F finding 5: no use found, so the file moves without the question' }, async (t) => {
+test('an example that names a file with ?v=2 or #part after it counts as a use', { todo: 'KI-163 (QA S-F finding 5): no use found, so the file moves without the question' }, async (t) => {
   const { put, row, setJson } = await serve(t);
   await put('assets/media/q.png');
   await put('assets/media/h.png');
@@ -315,4 +317,17 @@ test('an example that names a file with ?v=2 or #part after it counts as a use',
   await setJson({ components: [{ id: 'card', name: 'Card', purpose: 'A card.', example: 'components/card.html' }] });
   assert.equal((await row('assets/media/q.png')).uses.length, 1);
   assert.equal((await row('assets/media/h.png')).uses.length, 1);
+});
+
+test('a file nobody may read (mode 000) is refused with the file manager sentence, never a full path', { todo: 'KI-164 (QA S-F finding 6): 500 with the full path' }, async (t) => {
+  if (process.platform === 'win32' || process.getuid?.() === 0) return t.skip('modes do not stop this user');
+  const { at, put, row, trash } = await serve(t);
+  await put('assets/media/locked.png');
+  const shown = await row('assets/media/locked.png');
+  await chmod(at('assets/media/locked.png'), 0o000);
+  t.after(() => chmod(at('assets/media/locked.png'), 0o644).catch(() => undefined));
+  const answer = await trash([shown]);
+  assert.equal(answer.status, 422, JSON.stringify(answer.json));
+  assert.match(messageOf(answer), /file manager/);
+  assert.ok(!messageOf(answer).includes(at('')), 'no full path in the sentence');
 });
