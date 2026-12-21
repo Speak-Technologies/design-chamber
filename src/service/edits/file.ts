@@ -252,6 +252,20 @@ export const parseHandEdit = (value: unknown): HandEdit | null => {
       if ((value.screen !== null && screen === null) || element === null || typeof value.file !== 'string' || !isMediaAssetRel(value.file)) return null;
       return { ...base, kind: 'media', screen, element, file: value.file };
     }
+    // Phase 4 WP-C6 (AD-H7): a destination set or removed; Replace all as one line with its counts.
+    case 'goto': {
+      const screen = value.screen === null ? null : quote(value.screen);
+      const element = quote(value.element);
+      const target = value.target === null ? null : quote(value.target);
+      if ((value.screen !== null && screen === null) || element === null || (value.target !== null && target === null)) return null;
+      return { ...base, kind: 'goto', screen, element, target };
+    }
+    case 'replace-text': {
+      const find = quote(value.find);
+      const replace = quote(value.replace);
+      if (find === null || find === '' || replace === null || !isCount(value.count) || value.count < 1 || !isCount(value.screens, SCREENS_MAX)) return null;
+      return { ...base, kind: 'replace-text', find, replace, count: value.count, screens: value.screens };
+    }
     // Phase 4 WP-C3 (AD-C4): one entry per wall action. A move of no screens (how a wall reorder,
     // which tells the agent nothing, reports itself) adds no entry.
     case 'wall': {

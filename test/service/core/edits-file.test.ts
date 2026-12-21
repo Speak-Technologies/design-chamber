@@ -121,6 +121,23 @@ describe('parseUndoStep: an undo can only name this design editable files and it
   });
 });
 
+describe('parseHandEdit goto and replace-text (WP-C6)', () => {
+  test('a link set or removed, and a Replace all with its counts, read back; tampered ones are dropped', () => {
+    const base = { seq: 1, at: AT, editId: 'e_abcdefgh' };
+    const linked = { ...base, kind: 'goto', screen: 'Home', element: 'Order now', target: 'Checkout' };
+    assert.deepEqual(parseHandEdit(linked), linked);
+    assert.deepEqual(parseHandEdit({ ...linked, target: null }), { ...linked, target: null });
+    const replaced = { ...base, kind: 'replace-text', find: 'Sign in', replace: '', count: 6, screens: 0 };
+    assert.deepEqual(parseHandEdit(replaced), replaced);
+    assert.equal(parseHandEdit({ ...linked, element: 7 }), null);
+    assert.equal(parseHandEdit({ ...linked, target: 3 }), null);
+    assert.equal(parseHandEdit({ ...replaced, count: 0 }), null);
+    assert.equal(parseHandEdit({ ...replaced, find: '' }), null);
+    assert.equal(parseHandEdit({ ...replaced, screens: 100_000 }), null);
+    assert.equal(parseHandEdit({ ...replaced, count: 1.5 }), null);
+  });
+});
+
 describe('parseHandEdit media (WP-C5b)', () => {
   test('a Replace names its new file under assets/, nothing else', () => {
     const base = { seq: 1, at: AT, editId: 'e_abcdefgh', kind: 'media', screen: 'Home', element: 'img' };

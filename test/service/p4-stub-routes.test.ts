@@ -119,10 +119,12 @@ test('every Phase 4 route not built yet answers 500 "Not built yet." with the to
 // (WP-C1a, test/service/core/edits-layout.test.ts), so are `wall` (WP-C3, edits-walls.test.ts) and `size`
 // (WP-C4, edits-sizes.test.ts; below it is only refused for a wrong token and a bad body).
 // `css` and `media` are built (WP-C5b, edits-css.test.ts and edits-media.test.ts; below each is refused for a wrong
-// token and a bad body, and a Replace runs once end to end through the real upload store).
-const NEW_OPS = ['goto', 'replace-text'] as const;
+// token and a bad body, and a Replace runs once end to end through the real upload store). `goto` and `replace-text`
+// are built (WP-C6, edits-goto.test.ts and edits-replace.test.ts; below each is refused for a wrong token and a bad
+// body, and runs once end to end). Every edit op is built now.
+const BUILT_OPS = ['goto', 'replace-text'] as const;
 
-test('the Phase 4 edit ops not built yet answer not built, a per-wall check of a wall that is not there is refused, and nothing changes', async (t) => {
+test('the Phase 4 edit ops are behind the token, a per-wall check of a wall that is not there is refused, and nothing changes', async (t) => {
   const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'dc-p4-ops-')));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   const root = path.join(dir, 'designs');
@@ -134,13 +136,29 @@ test('the Phase 4 edit ops not built yet answer not built, a per-wall check of a
   await writeFile(settings, JSON.stringify({ version: 1, root, downloadsDir: path.join(dir, 'downloads') }));
   const service = await useServiceProcess(t, { DC_SETTINGS_PATH: settings });
 
-  for (const op of NEW_OPS) {
+  for (const op of BUILT_OPS) {
     const answer = await service.request('/designs/demo/edits', { method: 'POST', body: { op, screen: 'home' } });
-    assert.equal(answer.status, 500, op);
-    assert.deepEqual((await answer.json()) as ApiErrorBody, { error: 'internal', message: NOT_BUILT_MESSAGE }, op);
+    assert.equal(answer.status, 400, op);
+    assert.notEqual(((await answer.json()) as ApiErrorBody).message, NOT_BUILT_MESSAGE, op);
     const wrong = await service.request('/designs/demo/edits', { method: 'POST', body: { op, screen: 'home' }, token: 'wrong' });
     assert.equal(wrong.status, 401, `${op} wrong token`);
+    const none = await service.request('/designs/demo/edits', { method: 'POST', body: { op, screen: 'home' }, token: null });
+    assert.equal(none.status, 401, `${op} no token`);
   }
+  // Op `replace-text` (WP-C6) once end to end, behind the token: the screen's text changes, nothing else, and the
+  // same request again (the base moved) is the stale sentence.
+  const replaceBody = { op: 'replace-text', files: [{ file: 'screens/home.html', base: createHash('sha256').update('<h1>Home</h1>').digest('hex') }], find: 'home', replace: 'Start', matchCase: false, wholeWord: true, expectCount: 1, notes: [] };
+  assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: replaceBody, token: 'wrong' })).status, 401, 'replace wrong token');
+  const replacedText = await service.request('/designs/demo/edits', { method: 'POST', body: replaceBody });
+  assert.equal(replacedText.status, 200, await replacedText.clone().text());
+  assert.equal(await readFile(path.join(root, 'demo', 'screens', 'home.html'), 'utf8'), '<h1>Start</h1>');
+  const staleReplace = await service.request('/designs/demo/edits', { method: 'POST', body: replaceBody });
+  assert.equal(staleReplace.status, 409);
+  assert.equal(((await staleReplace.json()) as ApiErrorBody).message, 'A file changed since you searched. Search again; nothing was replaced.');
+  assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { ...replaceBody, files: [{ file: '../other/screens/home.html', base: replaceBody.files[0]?.base }] } })).status, 400, 'replace traversal');
+  await rm(path.join(root, 'demo', '.versions'), { recursive: true, force: true });
+  await rm(path.join(root, 'demo', '.chamber'), { recursive: true, force: true });
+  await writeFile(path.join(root, 'demo', 'screens', 'home.html'), '<h1>Home</h1>');
   // Op `css` (WP-C5b) is built: a wrong token is 401 and a body it can't read is 400, before anything is read.
   assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { op: 'css', screen: 'home' }, token: 'wrong' })).status, 401, 'css wrong token');
   assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { op: 'css', screen: 'home' } })).status, 400, 'css bad body');

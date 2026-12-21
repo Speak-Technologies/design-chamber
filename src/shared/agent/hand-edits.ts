@@ -105,7 +105,8 @@ const lineOf = (entry: HandEdit, quoteMax: number): string => {
         ? `- Removed the link from ${q(entry.element)} on ${onScreen(entry.screen, bare)}`
         : `- Linked ${q(entry.element)} on ${onScreen(entry.screen, bare)} to ${bare(entry.target)}`;
     case 'replace-text':
-      return `- Replaced ${q(entry.find)} with ${q(entry.replace)} in ${plural(entry.count, 'place')} on ${plural(entry.screens, 'screen')}`;
+      // Only notes changed: no screen to name.
+      return `- Replaced ${q(entry.find)} with ${q(entry.replace)} in ${plural(entry.count, 'place')} ${entry.screens === 0 ? 'in notes on the wall' : `on ${plural(entry.screens, 'screen')}`}`;
     // Phase 4 whiteboard AD-20: the board's own sentence (board-prompts.ts), which folds its lists to fit the line.
     case 'board':
       return boardChangesLine(entry, quoteMax);

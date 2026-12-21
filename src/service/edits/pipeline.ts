@@ -56,13 +56,13 @@ import { ensureVersionsService, toSummary, VERSION_BYTES_WORDS, VERSION_FILES_WO
 import { BUSY_MESSAGE, codeOf, createStepExecutor, executeSteps, ROLLED_BACK_MESSAGE, sha256, UNDO_GONE_MESSAGE, type ExecPlace, type ExecRun, type MoveAlternatives } from './execute.ts';
 import { applyUndone, appendEdit, clearLedger, createEditsFile, findUndo, isEditableRel, isLayoutRel, screenIdOfFile, type EditsFileStore, type UndoRecord, type UndoStep } from './file.ts';
 import { readLayoutFile } from '../layout-file.ts';
-import { NOT_BUILT_MESSAGE, type OpInput, type OpModules, type OpPlan, type PlannedStep } from './op-module.ts';
+import type { OpInput, OpModules, OpPlan, PlannedStep } from './op-module.ts';
 import { cssOp, parseCssRequest } from './ops-css.ts';
 import { ensureAssetsFolder, mediaOp, mediaPastVersionsMessage, parseMediaRequest } from './ops-media.ts';
 import { elementOp, parseElementRequest } from './ops-element.ts';
-import { gotoOp } from './ops-goto.ts';
+import { gotoOp, parseGotoRequest } from './ops-goto.ts';
 import { LAYOUT_STALE_MESSAGE, layoutOp } from './ops-layout.ts';
-import { replaceTextOp } from './ops-replace.ts';
+import { parseReplaceRequest, replaceTextOp } from './ops-replace.ts';
 import { screensOp } from './ops-screens.ts';
 import { parseSizeRequest, sizeOp } from './ops-sizes.ts';
 import { parseStyleRequest, parseWhere, styleOp } from './ops-style.ts';
@@ -282,9 +282,11 @@ export const parseEditRequest = (body: unknown): EditRequest => {
     // WP-C5b: Replace and Crop (AD-H6).
     case 'media':
       return parseMediaRequest(body);
+    // WP-C6: destinations, and find and replace (AD-H7).
     case 'goto':
+      return parseGotoRequest(body);
     case 'replace-text':
-      throw new ApiError('internal', NOT_BUILT_MESSAGE);
+      return parseReplaceRequest(body);
     default:
       return bad();
   }
@@ -309,11 +311,13 @@ export const stepAllowed = (op: EditRequest['op'], record: DesignRecord, slug: s
       if (op === 'layout' || op === 'wall') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
       // A shared rule (WP-C5b, T7): one of the design's own stylesheets, never system/ or tokens.css.
       if ((op === 'style' || op === 'css') && isDesignStylesheetRel(step.rel)) return true;
-      // Text, style, element and media edits only ever write the artboard's own file (AD-H2, AD-H6, T7).
-      if (op === 'text' || op === 'style' || op === 'css' || op === 'element' || op === 'media') return record.design.kind === 'page' ? step.rel === ENTRY_FILE : record.design.kind === 'canvas' && listedScreen(record, step.rel);
+      // Replace all (AD-H7, T5): the page's entry or listed screens, and layout.json for the notes' text on a canvas.
+      if (op === 'replace-text' && isLayoutRel(step.rel)) return record.design.kind === 'canvas';
+      // Text, style, element, media, link and replace edits only ever write an artboard's own file (AD-H2, AD-H6, AD-H7, T7).
+      if (op === 'text' || op === 'style' || op === 'css' || op === 'element' || op === 'media' || op === 'goto' || op === 'replace-text') return record.design.kind === 'page' ? step.rel === ENTRY_FILE : record.design.kind === 'canvas' && listedScreen(record, step.rel);
       return (op === 'tokens' || op === 'token-reset') && step.rel === 'tokens.css';
     case 'create':
-      if (op === 'layout') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
+      if (op === 'layout' || op === 'replace-text') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
       // A Replace adds one new file under assets/ (AD-H6, T8): a cleaned name, a media extension, never a replace.
       if (op === 'media') return isMediaAssetRel(step.rel);
       // A wall op creates layout.json when there is none yet; a wall duplicate also creates its copies' screen files.
