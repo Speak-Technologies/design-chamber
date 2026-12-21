@@ -22,12 +22,14 @@ for (const id of new URLSearchParams(location.search).getAll('ship')) {
   else (spec as { shipped: boolean }).shipped = true;
 }
 
-// The board editor scenario reaches the open board's view, tools and doc here (the app keeps them to itself).
-const boardWindow = window as Window & { __dcBoardEditor?: BoardEditorHandle['parts'] | null };
+// The board editor scenario reaches the open board's view, tools and doc here (the app keeps them to itself), and can
+// unmount the board the way a host that closes the frame does: no Back, no beforeLeave, no blur first.
+const boardWindow = window as Window & { __dcBoardEditor?: BoardEditorHandle['parts'] | null; __dcBoardUnmount?: (() => void) | null };
 registerBoardEditor((ctx, host) => {
   const handle = startBoardEditor(ctx, host);
   if (handle === null) return null;
   boardWindow.__dcBoardEditor = handle.parts;
+  boardWindow.__dcBoardUnmount = () => handle.dispose();
   return {
     beforeLeave: handle.beforeLeave,
     dispose: () => {

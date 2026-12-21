@@ -318,6 +318,148 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.close();
     }
 
+    // ------------------------------------------------------------ real input on the field and the controls over the board
+    // Presses that start on a control in the board's DOM layer (the text field, its formatting bar, a comment pin) are
+    // the control's: no pointer capture by the board, no tool press on the item under it. Real mouse input on the page,
+    // real touch input on the rail and the phone. `WB_EDITOR=field` runs this alone.
+    if (part('edit') || part('field')) {
+      const TABLET = { formFactor: 'tablet', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 };
+      for (const [surface, width, height, extra, name] of [['page', 1400, 900, {}, 'page-1400'], ['panel', 320, 800, { device: TABLET }, 'rail-320'], ['panel', PHONE.width, PHONE.height, { device: PHONE.device }, 'phone-390']]) {
+        const touch = name !== 'page-1400';
+        const tag = `${name}-${theme}-wb-editor-field`;
+        console.log(tag);
+        const p = await open(surface, width, height, theme, tag, extra);
+        await p.host(`${ITEM}.comments.put('sprint-retro', { kind: 'item', page: 'p_ideas', id: 'st_pair', rect: { x: 320, y: 130, w: 200, h: 200 }, point: { x: 1, y: 0 }, text: 'Pairing' }, 'Field check'); true`);
+        await openBoard(p, 'sprint-retro');
+        // The board starts a gesture by taking the pointer: every capture the surface takes is counted.
+        await p.guest('win.__caps = 0; const take = win.Element.prototype.setPointerCapture; win.Element.prototype.setPointerCapture = function (id) { if (this.classList.contains("dc-wb-surface")) win.__caps += 1; return take.call(this, id); }; return true');
+        const caps = () => p.guest('return win.__caps');
+        const touchAt = (type, pts) => p.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((pt, id) => ({ x: pt.x, y: pt.y, id })) });
+        const tap = async (pt, holdMs = 0) => {
+          await touchAt('touchStart', [pt]);
+          if (holdMs > 0) await sleep(holdMs);
+          await touchAt('touchEnd', []);
+          await sleep(150);
+        };
+        const pressOn = (pt) => (touch ? tap(pt) : clickPt(p, pt));
+        const centreOf = (selector) => p.guest(`const n = doc.querySelector(${JSON.stringify(selector)}); if (!n) return null; const r = n.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }`);
+        const field = `${ED}.tools.editor.input()`;
+        const fieldState = () => p.guest(`const i = ${field}; return i ? { open: true, start: i.selectionStart, end: i.selectionEnd, picked: i.value.slice(i.selectionStart, i.selectionEnd), focused: doc.activeElement === i } : { open: false }`);
+        // Where a word of the field is on screen, from the mirror under it (the same lines, the same places).
+        const wordAt = (word, offset = 0.5) =>
+          p.guest(`const m = doc.querySelector(".dc-wb-editor-mirror"); const w = doc.createTreeWalker(m, 4); for (let t = w.nextNode(); t; t = w.nextNode()) { const at = t.data.indexOf(${JSON.stringify(word)}); if (at < 0) continue; const r = doc.createRange(); r.setStart(t, at); r.setEnd(t, at + ${word.length}); const b = r.getBoundingClientRect(); return { x: b.left + b.width * ${offset}, y: b.top + b.height / 2 }; } return null`);
+        const frameOf = (id) => p.guest(`const f = ${ED}.view.itemFrame(${JSON.stringify(id)}); return f ? { x: f.x, y: f.y } : null`);
+        const selection = () => p.guest(`return [...${ED}.view.selection()]`);
+
+        // The sticky's field, open with the sticky selected (a press that reached the board would change both).
+        await p.guest(`${ED}.view.setSelection(["st_docs"]); ${ED}.tools.editor.open({ kind: "item", id: "st_docs" }); return true`);
+        await checkSoon(async () => (await fieldState()).focused, `${tag}: the field opens with the keyboard`);
+        await sleep(450);
+        const frame0 = await frameOf('st_docs');
+        const sel0 = await selection();
+
+        // (a) A drag inside the field selects words (a finger: does nothing to the board); the sticky stays put.
+        // Mutation: drop the onBoard check in pointerdown: the press moves the sticky and the field selects nothing.
+        const from = await wordAt('Docs', 0.05);
+        if (touch) {
+          await touchAt('touchStart', [from]);
+          for (let i = 1; i <= 6; i += 1) await touchAt('touchMove', [{ x: from.x + i * 10, y: from.y }]);
+          await touchAt('touchEnd', []);
+          await sleep(150);
+        } else await drag(p, from, { x: from.x + 60, y: from.y }, 6);
+        const afterDrag = await fieldState();
+        check(same(await frameOf('st_docs'), frame0), `${tag}: a ${touch ? 'finger' : 'mouse'} drag inside the field leaves the sticky where it is (${JSON.stringify(frame0)})`);
+        check(afterDrag.open && (touch || afterDrag.start !== afterDrag.end), `${tag}: the field stays open${touch ? '' : ' and the drag selects words'} (${JSON.stringify(afterDrag)})`);
+        check((await caps()) === 0, `${tag}: the board took no pointer for the drag`);
+
+        // (b) The first four letters selected, Bold pressed: they are bold, and the board's selection is as it was.
+        await p.guest(`const i = ${field}; i.focus(); i.setSelectionRange(0, 4); return true`);
+        // Mutation: drop the onBoard check: the board captures the press, the click never reaches Bold.
+        await pressOn(await centreOf('.dc-wb-editor-btn[aria-label="Bold"]'));
+        await checkSoon(() => p.guest('return !!doc.querySelector(".dc-wb-editor-mirror .dc-m-b")'), `${tag}: ${touch ? 'a tap' : 'a click'} on Bold makes the selected letters bold`);
+        check(same(await selection(), sel0), `${tag}: and the board's selection is unchanged (${JSON.stringify(await selection())})`);
+        check((await fieldState()).open && (await caps()) === 0, `${tag}: the field is still open, and the board took no pointer`);
+        await p.shot(`${tag}-01-bold`);
+
+        if (!touch) {
+          // (c) A double click on a word selects it; the field stays open.
+          // Mutation: drop the onBoard check in dblclick: the board's double click reopens the field and the word is lost.
+          const word = await wordAt('written');
+          await moveTo(p, word.x, word.y, 0, 0);
+          for (const clickCount of [1, 2]) {
+            await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: word.x, y: word.y, button: 'left', buttons: 1, clickCount });
+            await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: word.x, y: word.y, button: 'left', buttons: 0, clickCount });
+          }
+          await sleep(200);
+          const picked = await fieldState();
+          check(picked.open && picked.picked === 'written', `${tag}: a double click selects the word and the field stays open (${JSON.stringify(picked)})`);
+          await p.shot(`${tag}-02-word`);
+          // A right click in the field leaves the browser its own menu (spelling, paste): nothing prevents it, no board menu.
+          // Mutation: drop the onBoard check in contextmenu: the board prevents the browser's menu.
+          await p.guest('win.__menu = null; win.addEventListener("contextmenu", (e) => { win.__menu = e.defaultPrevented; }, { once: true }); return true');
+          await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: word.x, y: word.y, button: 'right', buttons: 2, clickCount: 1 });
+          await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: word.x, y: word.y, button: 'right', buttons: 0, clickCount: 1 });
+          await sleep(150);
+          check((await p.guest('return win.__menu')) === false && !(await p.guest('return !!doc.querySelector(".dc-popup[role=menu]")')), `${tag}: a right click in the field leaves the browser's own menu`);
+        } else {
+          // (c, touch) A long press in the field is the field's (the browser's own menu), never the board's.
+          // Mutation: drop the onBoard check: the board's long press cancels the field's press and takes the pointer.
+          await tap(await wordAt('written'), 700);
+          check((await fieldState()).open && (await caps()) === 0 && !(await p.guest('return !!doc.querySelector(".dc-popup[role=menu]")')), `${tag}: a long press in the field opens no board menu and takes no pointer`);
+        }
+
+        // (e) A long text in a shape: the wheel scrolls the field, the camera stays; Ctrl+wheel (a pinch) zooms the
+        // board, not the page; over the bar, which can't scroll, the wheel pans the board.
+        await p.guest(`${ED}.tools.editor.close(); ${ED}.doc.apply([{ op: "set", id: "sh_next", props: { text: Array.from({ length: 24 }, (_, i) => "Line " + (i + 1) + " of the plan").join("\\n") } }], "Edit text"); ${ED}.tools.editor.open({ kind: "item", id: "sh_next" }, { caret: 0 }); return true`);
+        await checkSoon(async () => (await fieldState()).focused, `${tag}: the shape's field opens`);
+        await sleep(450);
+        const over = await p.guest(`const i = ${field}; return { sh: i.scrollHeight, ch: i.clientHeight }`);
+        check(over.sh > over.ch + 8, `${tag}: the shape's text runs past its field (${JSON.stringify(over)})`);
+        const cam0 = await p.guest(`return ${ED}.view.camera()`);
+        const mid = await centreOf('.dc-wb-editor-input');
+        const wheel = (pt, deltaY, modifiers = 0) => p.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: pt.x, y: pt.y, deltaX: 0, deltaY, modifiers });
+        // Mutation: drop the scrollsInside check: the wheel pans the board and the field does not scroll.
+        await wheel(mid, 60);
+        await sleep(250);
+        const scrolled = await p.guest(`const i = ${field}; return { top: i.scrollTop, mirror: doc.querySelector(".dc-wb-editor-mirror").style.transform }`);
+        check(scrolled.top > 0 && scrolled.mirror.includes(`${-scrolled.top}px`), `${tag}: the wheel scrolls the field, and its words with it (${JSON.stringify(scrolled)})`);
+        check(same(await p.guest(`return ${ED}.view.camera()`), cam0), `${tag}: and leaves the board's camera`);
+        await p.shot(`${tag}-03-scrolled`);
+        await wheel(mid, -100, 2);
+        await sleep(250);
+        const zoomed = await p.guest(`return ${ED}.view.camera()`);
+        check(zoomed.scale > cam0.scale, `${tag}: Ctrl+wheel in the field zooms the board (${cam0.scale} to ${zoomed.scale})`);
+        const bar = await centreOf('.dc-wb-editor-btn[aria-label="Italic"]');
+        await wheel(bar, 80);
+        await sleep(250);
+        check(!same(await p.guest(`return ${ED}.view.camera()`), zoomed), `${tag}: over the bar the wheel pans the board`);
+        await p.guest(`${ED}.tools.editor.close("cancel"); return true`);
+        await sleep(200);
+
+        // (f) A press on a comment pin, the notices band and the ask bar starts no board gesture.
+        await p.guest(`${ED}.view.setSelection(["st_ship"]); return true`);
+        const capsBefore = await caps();
+        const pin = await centreOf('.dc-wb-pin');
+        check(pin !== null, `${tag}: a comment pin is on the board`);
+        if (pin !== null) await pressOn(pin);
+        check((await caps()) === capsBefore, `${tag}: a press on a pin takes no board pointer`);
+        await p.guest('for (const b of doc.querySelectorAll(".dc-sheet [aria-label=Close], .dc-wb-comments-card [aria-label=Close]")) b.click(); return true');
+        await p.guest(`${ED}.view.setSelection(["st_ship"]); return true`);
+        const file = await fileBoard(p, 'sprint-retro');
+        file.pages.find((pg) => pg.id === 'p_ideas').items.push({ id: 'st_agentf', type: 'sticky', x: 80, y: 420, w: 200, h: 200, text: 'Agent: field check', color: 'purple' });
+        await p.host(`${ITEM}.agentWrite("sprint-retro", ${JSON.stringify(JSON.stringify(file))}); true`);
+        await checkSoon(() => p.guest('return !!doc.querySelector(".dc-wb-notice .dc-wb-notice-text")'), `${tag}: the agent's notice`);
+        await pressOn(await centreOf('.dc-wb-notice .dc-wb-notice-text'));
+        check((await caps()) === capsBefore && same(await selection(), ['st_ship']), `${tag}: a press on the notices band takes no board pointer and keeps the selection`);
+        const ask = await centreOf('.dc-ask-input');
+        if (ask !== null) {
+          await pressOn(ask);
+          check((await caps()) === capsBefore && same(await selection(), ['st_ship']), `${tag}: a press on the ask bar takes no board pointer and keeps the selection`);
+        }
+        await p.close();
+      }
+    }
+
     // ------------------------------------------------------------ agent
     if (part('agent')) {
       const tag = `page-1400-${theme}-wb-editor-agent`;
@@ -1400,6 +1542,50 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await p.close();
   }
 
+  // ------------------------------------------------------------ words typed when the board closes
+  // The field is open with words in it and the board closes without the field losing the focus first: Back (its click
+  // does not move the focus), the host unmounting the board, the frame going away (pagehide). The words are saved, or
+  // at least kept in the draft the next open merges.
+  if (part('leave')) {
+    const tag = 'page-1400-dark-wb-editor-leave';
+    console.log(tag);
+    const p = await open('page', 1400, 900, 'dark', tag);
+    const docsText = async () => plain((await fileItem(p, 'sprint-retro', 'p_ideas', 'st_docs'))?.text);
+    const typeInDocs = async (words) => {
+      await p.guest(`${ED}.tools.editor.open({ kind: "item", id: "st_docs" }); return true`);
+      await checkSoon(() => p.guest(`return doc.activeElement === ${ED}.tools.editor.input()`), `${tag}: the field has the keyboard`);
+      await typeText(p, words);
+      check((await p.guest(`return ${ED}.tools.editor.input().value`)).endsWith(words), `${tag}: the field holds "${words}"`);
+    };
+    const drafted = (words) => p.host(`__host.storageKeys().filter((k) => k.startsWith("board-draft:sprint-retro:")).some((k) => JSON.stringify(__host.storageGet(k)).includes(${JSON.stringify(words)}))`);
+
+    // Back: the words are in board.json before the board goes.
+    await openBoard(p, 'sprint-retro');
+    await typeInDocs(' first');
+    await back(p);
+    // Mutation: leave beforeLeave as it was (the field still open when it flushes): the words reach only the draft.
+    await checkSoon(async () => (await docsText()).endsWith(' first'), `${tag}: Back with the field open saves its words to board.json`);
+
+    // The host unmounts the board (no Back): the words are in the draft the next open merges.
+    await openBoard(p, 'sprint-retro');
+    await typeInDocs(' second');
+    await p.guest('win.__dcBoardUnmount(); return true');
+    await checkSoon(() => drafted(' second'), `${tag}: unmounted with the field open, its words are kept in the draft`);
+
+    // The frame goes away (the rail closed, the app quit): no dispose runs, only pagehide.
+    await p.close();
+    const q = await open('page', 1400, 900, 'dark', `${tag}-pagehide`);
+    await openBoard(q, 'sprint-retro');
+    await q.guest(`${ED}.tools.editor.open({ kind: "item", id: "st_docs" }); return true`);
+    await checkSoon(() => q.guest(`return doc.activeElement === ${ED}.tools.editor.input()`), `${tag}: the field has the keyboard again`);
+    await q.send('Input.insertText', { text: ' third' });
+    await sleep(80);
+    await q.guest('win.dispatchEvent(new win.PageTransitionEvent("pagehide", { persisted: false })); return true');
+    // Mutation: drop the pagehide listener: the words never leave the field.
+    await checkSoon(() => q.host(`__host.storageKeys().filter((k) => k.startsWith("board-draft:sprint-retro:")).some((k) => JSON.stringify(__host.storageGet(k)).includes(" third"))`), `${tag}: when the frame goes, the field's words are kept in the draft`);
+    await q.close();
+  }
+
   // ------------------------------------------------------------ Redo after Undo on the agent's change
   // The buttons pressed for real: Undo in the agent's notice, then Redo in "The agent’s changes to N items are undone.".
   // Redo brings the changes back as one step (no Versions drawer), the notice goes, the keyboard is on the board, and
@@ -1724,6 +1910,22 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     check(third.observers === second.observers, `${tag}: no observer stays on (${second.observers} then ${third.observers})`);
     check(third.intervals === second.intervals && third.timers <= second.timers + 1, `${tag}: no timer keeps running (${second.timers}/${second.intervals} then ${third.timers}/${third.intervals})`);
     check(quiet === 0, `${tag}: no frame loop runs after leaving (${quiet} requests in a second)`);
+    // A field left open on a still board asks for no frames: it follows the view's own frames, not a loop of its own.
+    // Mutation: make the field ask for the next frame each frame again: about 60 requests in the second.
+    await openBoard(p, 'sprint-retro');
+    await p.guest(`${ED}.tools.editor.open({ kind: "item", id: "st_docs" }); return true`);
+    await checkSoon(() => p.guest(`return doc.activeElement === ${ED}.tools.editor.input()`), `${tag}: the field is open`);
+    await typeText(p, ' idle');
+    await sleep(1200);
+    const idle = await p.guest('const a = win.__leak().frames; return new Promise((r) => setTimeout(() => r(win.__leak().frames - a), 1000))');
+    check(idle <= 2, `${tag}: an open field on a still board asks for no frames (${idle} in a second)`);
+    // It still follows the board: a pan moves the field with it.
+    const fieldX = () => p.guest('return Math.round(doc.querySelector(".dc-wb-editor").getBoundingClientRect().left)');
+    const x0 = await fieldX();
+    await p.guest(`const v = ${ED}.view; const c = v.camera(); v.setCamera({ ...c, x: c.x + 50 }); return true`);
+    await checkSoon(async () => (await fieldX()) === x0 + 50, `${tag}: a pan moves the open field with the board (${x0} to ${await fieldX()})`);
+    await closeEditor(p);
+    await back(p);
     await p.close();
   }
 };

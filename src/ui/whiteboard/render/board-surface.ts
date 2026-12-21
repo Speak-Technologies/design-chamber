@@ -373,9 +373,13 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     if (boxes.length > 0) markBase();
   };
 
-  const setCameraNow = (next: Camera, fromGesture: boolean): void => {
+  /**
+   * `exact`: the end of an eased move lands on its target to the last digit. The step before it can be within
+   * `sameCamera`'s tolerance already (49.99998% for 50%), and the camera would rest there.
+   */
+  const setCameraNow = (next: Camera, fromGesture: boolean, exact = false): void => {
     const clamped = clampBoardCamera(next);
-    if (sameCamera(clamped, camera)) return;
+    if (exact ? clamped.x === camera.x && clamped.y === camera.y && clamped.scale === camera.scale : sameCamera(clamped, camera)) return;
     camera = clamped;
     if (page) cameras.set(page.id, camera);
     if (fromGesture) {
@@ -549,6 +553,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     }
   };
   const overlays = new Set<(ctx: CanvasRenderingContext2D) => void>();
+  const frameWatchers = new Set<() => void>();
 
   const frame = (at: number): void => {
     raf = 0;
@@ -565,7 +570,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       if (t >= 1) {
         const to = anim.to;
         anim = null;
-        setCameraNow(to, true);
+        setCameraNow(to, true, true);
       } else setCameraNow(next, true);
     }
     const moving = gesturing || anim !== null;
@@ -584,6 +589,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     if (frameTimes.length > STATS_KEEP) frameTimes.shift();
     if (tilesPending || anim !== null || prefetchPending) schedule();
     else lastFrameAt = 0;
+    for (const watch of [...frameWatchers]) watch();
   };
 
   const resize = (): void => {
@@ -1114,6 +1120,10 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         if (overlays.delete(draw)) markOverlay();
       };
     },
+    onFrame: (fn) => {
+      frameWatchers.add(fn);
+      return () => void frameWatchers.delete(fn);
+    },
     refresh: (ids) => {
       if (page === null) return;
       const boxes: Box[] = [];
@@ -1170,6 +1180,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       index.clear();
       scenes.clear();
       overlays.clear();
+      frameWatchers.clear();
       element.remove();
     },
   };

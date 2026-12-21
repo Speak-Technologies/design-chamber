@@ -44,6 +44,9 @@
 
 .dc-wb-dom-layer > * {
   pointer-events: auto;
+  /* A control on the board (a pin, the formatting bar): a pinch that starts on it zooms neither the page nor the board.
+     The text field lets a finger scroll it (whiteboard-tools.css). */
+  touch-action: none;
 }
 
 @media (forced-colors: active) {

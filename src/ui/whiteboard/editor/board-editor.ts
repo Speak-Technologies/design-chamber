@@ -924,6 +924,12 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     else view.setSelection(result.ids);
   };
 
+  // The frame goes away with no Back (the rail closed, the app quit): no dispose runs, so the open field's words go on
+  // the board now; the doc keeps them in its draft, merged and saved the next time the board opens.
+  scope.listen(root.ownerDocument.defaultView ?? window, 'pagehide', () => {
+    if (!disposed && tools.editor.isOpen()) tools.editor.close('commit');
+  });
+
   scope.listen(stage, 'copy', (event: ClipboardEvent) => copyOut(event, false));
   scope.listen(stage, 'cut', (event: ClipboardEvent) => copyOut(event, mode === 'edit'));
   scope.listen(stage, 'paste', (event: ClipboardEvent) => pasteIn(event));
@@ -956,6 +962,9 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   return {
     parts: { view, tools, doc },
     beforeLeave: async () => {
+      // The open field's words go on the board first, so the wait for the last save below includes them (Back does not
+      // take the focus from the field, so it never closed by itself).
+      if (tools.editor.isOpen()) tools.editor.close('commit');
       // Words typed into items the agent removed live only in this view: they go back on the board before it closes.
       if (mode === 'edit' && putBacks.size > 0) {
         let back = 0;

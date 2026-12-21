@@ -153,6 +153,7 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     history: Array<{ value: RichText; caret: number }>;
     future: Array<{ value: RichText; caret: number }>;
     lastPush: number;
+    /** One update asked for the next frame (the mirror changed), or 0. */
     raf: number;
     lastPlace: string;
     /** The camera moved up for the phone keyboard: put back on close. */
@@ -198,6 +199,8 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
       nodes.push(line);
     }
     s.mirror.replaceChildren(...nodes);
+    // A mark or a list marker can change the field's size: it is measured again on the next frame.
+    soon(s);
   };
 
   // ---- size and place ----
@@ -216,7 +219,8 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
       s.measured = { w, h: hgt };
       return;
     }
-    delete s.root.dataset.grow;
+    // A box that does not grow (a shape, a fixed sticky, a title) clips what is typed past it; the field scrolls.
+    s.root.dataset.grow = e.grow;
     style.width = `${e.box.w}px`;
     const content = s.mirror.offsetHeight;
     const hgt = e.grow === 'down' ? Math.max(e.box.h, content) : e.box.h;
@@ -372,10 +376,12 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     place(s, true);
   };
 
-  const loop = (): void => {
-    const s = session;
-    if (s === null || disposed) return;
-    s.raf = win.requestAnimationFrame(loop);
+  /**
+   * Follow the board: run after each frame the view draws (the camera, the page, the size or the theme changed) and
+   * once after the mirror changed. Nothing runs while the board and the field are still.
+   */
+  const follow = (s: Session): void => {
+    if (session !== s || disposed) return;
     // The item went away (the agent removed it, or a page switch): close without saving.
     if (s.target.kind !== 'new-text' && view.item(s.target.id) === undefined) {
       finish('removed');
@@ -383,6 +389,14 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     }
     if (!s.composing && refreshBox(s)) fit(s);
     place(s);
+  };
+
+  const soon = (s: Session): void => {
+    if (s.raf !== 0) return;
+    s.raf = win.requestAnimationFrame(() => {
+      s.raf = 0;
+      follow(s);
+    });
   };
 
   // ---- the value ----
@@ -783,9 +797,9 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
       readInput(s, 'insertCompositionText');
       setValue(s, s.value, s.input.selectionEnd);
     });
+    // The mirror is not a scroll box of its own: it moves with the field's scroll (the caret, the wheel, a finger).
     listen(input, 'scroll', () => {
-      mirror.scrollTop = input.scrollTop;
-      mirror.scrollLeft = input.scrollLeft;
+      mirror.style.transform = input.scrollTop === 0 && input.scrollLeft === 0 ? '' : `translate(${-input.scrollLeft}px, ${-input.scrollTop}px)`;
     });
     listen(input, 'blur', (e) => {
       const next = e.relatedTarget;
@@ -844,7 +858,8 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
       input.setSelectionRange(at, at);
     }
     updateBar(s);
-    s.raf = win.requestAnimationFrame(loop);
+    s.cleanup.push(view.onFrame(() => follow(s)));
+    soon(s);
     deps.onTyping?.(true);
     if (!revealField(s)) clearKeyboard(s);
   };

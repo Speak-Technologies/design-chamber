@@ -528,7 +528,7 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
     if (disposed || e.button !== 0 || view.tool() !== 'select') return;
     coarse = e.pointerType === 'touch' || (e.pointerType === '' && coarseMedia);
     // Controls in the DOM layer (the editor, the bars) are their own.
-    if (e.target instanceof Node && e.target !== view.domLayer && view.domLayer.contains(e.target)) return;
+    if (!onBoard(e, element)) return;
     const screen = localPoint(e);
     const under = topicUnder(screen);
     if (under === null) {

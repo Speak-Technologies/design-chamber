@@ -46,6 +46,12 @@ export type EditBox = {
 /** Layouts kept between keystrokes of one editing session (the scene's own cache shape). */
 export type LayoutCache = Map<string, TextLayout>;
 
+/**
+ * The most layouts a field keeps. Each keystroke is a new text, so a long sitting would otherwise keep one full layout
+ * per character typed; only the latest text is read again, so the oldest go first.
+ */
+export const EDIT_LAYOUT_CACHE_MAX = 64;
+
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 const fontOf = (value: unknown): BoardFont => ((BOARD_FONTS as readonly string[]).includes(value as string) ? (value as BoardFont) : 'sans');
@@ -68,6 +74,12 @@ export const editBoxFor = (item: BoardItem, frame: Frame, look: SceneLook, text?
   const box: Box = { x: frame.x, y: frame.y, w: frame.w, h: frame.h };
   const typed: BoardItem = text === undefined || item.type === 'section' ? item : { ...item, text: text as BoardItem[string] };
   const laid = itemTextBox(typed, box, { look, frameOf: () => undefined, ...(cache ? { textCache: cache } : {}) });
+  if (cache) {
+    for (const key of cache.keys()) {
+      if (cache.size <= EDIT_LAYOUT_CACHE_MAX) break;
+      cache.delete(key);
+    }
+  }
   if (laid === null) return null;
   const center = centerOf(frame);
   const base = { backing: null, rotation: frame.rotation, center, lineHeight: laid.layout.lineHeight > 0 ? laid.layout.lineHeight / Math.max(1, laid.layout.size) : LINE_HEIGHT, bold: false, size: laid.layout.size };

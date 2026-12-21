@@ -225,6 +225,11 @@ What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/w
   to a key pressed to get out. A sticky you have just made and leave with nothing typed goes again, as if it was never
   made (Redo brings it back).
   Ctrl or Cmd+Z inside the field undoes typing.
+- The field is its own: a press, a drag, a double click and a right click in it place the caret, select words and open
+  the browser's menu, and never move or select the item under it. The same goes for its bar and a comment pin. Text
+  past a box that does not grow (a shape, a fixed sticky) scrolls in the field with the wheel or a finger; Ctrl+wheel
+  or a pinch zooms the board. Leaving the board with the field open saves its words; if the frame closes first, they
+  are kept and saved the next time the board opens.
 - A bar above the item has Bold, Italic, Underline, Strikethrough, Code, Link, and bulleted, numbered and check
   lists, each with its key (Ctrl or Cmd+B, I, U, Shift+X, E, K). Typing "- ", "1. " or "[] " at the start of a line
   starts a list too. Section titles and connector labels are one plain line. Link takes a web address; anything else

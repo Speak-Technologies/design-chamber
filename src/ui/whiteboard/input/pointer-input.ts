@@ -55,10 +55,28 @@ const isTyping = (target: EventTarget | null): boolean => {
 };
 
 /**
- * Whether a key was pressed on the board surface itself. A key on something inside it (a comment pin, a button of the
- * DOM layer, the text field) is that control's own: Enter and Space on a pin press the pin.
+ * Whether an event happened on the board surface itself. A key, press, double click or context menu on something
+ * inside it (a comment pin, a mind map button, the text field, its formatting bar, the link field) is that control's
+ * own: Enter and Space on a pin press the pin, a press in the field places the caret, a double click selects a word.
+ * The canvases take no pointer events, so a press on the board itself always has the surface as its target.
  */
 const onBoard = (e: Event, element: HTMLElement): boolean => e.target === element;
+
+/**
+ * Whether a control in the board's DOM layer can still scroll by this wheel (a long field, the link field): from the
+ * event's target up to the surface, an element that scrolls on that axis and is not at that end yet.
+ */
+const scrollsInside = (target: EventTarget | null, element: HTMLElement, dx: number, dy: number): boolean => {
+  const win = element.ownerDocument.defaultView;
+  for (let at = target instanceof Element ? target : null; at !== null && at !== element; at = at.parentElement) {
+    if (win === null || !(at instanceof win.HTMLElement)) continue;
+    const style = win.getComputedStyle(at);
+    const can = (overflow: string): boolean => overflow === 'auto' || overflow === 'scroll';
+    if (dy !== 0 && can(style.overflowY) && at.scrollHeight > at.clientHeight && (dy < 0 ? at.scrollTop > 0 : at.scrollTop + at.clientHeight < at.scrollHeight - 1)) return true;
+    if (dx !== 0 && can(style.overflowX) && at.scrollWidth > at.clientWidth && (dx < 0 ? at.scrollLeft > 0 : at.scrollLeft + at.clientWidth < at.scrollWidth - 1)) return true;
+  }
+  return false;
+};
 
 export type BoardInput = {
   /** Whether Space is held (pans with any tool). */
@@ -139,6 +157,8 @@ export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardIn
   };
 
   listen(element, 'pointerdown', (e) => {
+    // A press on a control in the DOM layer is the control's: no capture, no preventDefault, no tool press under it.
+    if (!onBoard(e, element)) return;
     const kind = pointerKindOf(e.pointerType);
     if (kind === 'pen') {
       penDown = true;
@@ -194,7 +214,8 @@ export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardIn
     const a = active.get(e.pointerId);
     const at = local(e.clientX, e.clientY);
     if (!a) {
-      if (kind !== 'touch' && e.buttons === 0) sink.hover(toPointer(e, kind, e.pointerId));
+      // Over a control the board shows no hover for the item under it.
+      if (kind !== 'touch' && e.buttons === 0) sink.hover(onBoard(e, element) ? toPointer(e, kind, e.pointerId) : null);
       return;
     }
     const prev = a.last;
@@ -244,22 +265,33 @@ export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardIn
     element,
     'wheel',
     (e) => {
+      const zooms = wheelZooms({ ctrl: e.ctrlKey, meta: e.metaKey, deltaMode: e.deltaMode });
+      // A field that can still scroll this way scrolls (a long text, the link field) and the board stays. Ctrl+wheel
+      // and a trackpad pinch zoom the board wherever they start, never the page; over a control that can't scroll
+      // (a pin, the formatting bar) the wheel pans the board as it would next to it.
+      if (!zooms && !onBoard(e, element) && scrollsInside(e.target, element, e.deltaX, e.deltaY)) return;
       e.preventDefault();
       const at = local(e.clientX, e.clientY);
       const dx = wheelPixels(e.deltaX, e.deltaMode, element.clientWidth);
       const dy = wheelPixels(e.deltaY, e.deltaMode, element.clientHeight);
-      if (wheelZooms({ ctrl: e.ctrlKey, meta: e.metaKey, deltaMode: e.deltaMode })) sink.wheelZoom(dy, at);
+      if (zooms) sink.wheelZoom(dy, at);
       else sink.wheelPan(dx, dy, e.shiftKey);
     },
     { passive: false },
   );
 
   listen(element, 'dblclick', (e) => {
-    if (e.button !== 0) return;
+    // A double click in the field selects a word; on a pin or a button it is that control's.
+    if (e.button !== 0 || !onBoard(e, element)) return;
     sink.doubleClick(toPointer(e, 'mouse', 1));
   });
 
   listen(element, 'contextmenu', (e) => {
+    if (!onBoard(e, element)) {
+      // In a field the browser's own menu opens (spelling, paste); on another control neither menu does.
+      if (!isTyping(e.target)) e.preventDefault();
+      return;
+    }
     e.preventDefault();
     // A touch long press already opened it.
     if (active.size > 0) return;

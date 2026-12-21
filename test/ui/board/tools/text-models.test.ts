@@ -5,7 +5,7 @@ import { BOARD_TEXT_MAX, BOARD_TITLE_MAX } from '../../../../src/shared/limits.t
 import { runsToPlain, toBlocks } from '../../../../src/shared/board/rich-text.ts';
 import type { BoardItem, RichText } from '../../../../src/shared/board/schema.ts';
 import { lightLook, darkLook } from '../../../../src/shared/board/scene/look.ts';
-import { barPlace, editBoxFor, editorTransform, keyboardHeight, keyboardLift, labelBox, newTextBox, revealCamera } from '../../../../src/ui/model/board/text/edit-box.ts';
+import { barPlace, editBoxFor, editorTransform, EDIT_LAYOUT_CACHE_MAX, type LayoutCache, keyboardHeight, keyboardLift, labelBox, newTextBox, revealCamera } from '../../../../src/ui/model/board/text/edit-box.ts';
 import { applyChange, blockAt, capLine, capText, diffText, endListAt, isBlank, linkAt, marksAt, marksOver, replaceRange, safeAt } from '../../../../src/ui/model/board/text/edit-text.ts';
 import { hasMarkers, mirrorBlocks } from '../../../../src/ui/model/board/text/mirror.ts';
 
@@ -133,6 +133,23 @@ describe('where the editor sits (edit-box, from the scene)', () => {
     assert.equal(editBoxFor({ id: 't', type: 'text' } as BoardItem, frame, look)?.backing, null);
     // The dark board draws the same sticky with its own ink.
     assert.equal(editBoxFor({ id: 's', type: 'sticky', color: 'yellow' } as BoardItem, frame, darkLook)?.ink, darkLook.inkOn(darkLook.paint('yellow', 'sticky')));
+  });
+
+  test('a long sitting in one field keeps a bounded layout cache, and the text being typed stays in it', () => {
+    const cache: LayoutCache = new Map();
+    let most = 0;
+    let typed = '';
+    // 500 keystrokes, each one a new, longer text, through one field's cache (a sticky, the hardest fit).
+    for (let i = 0; i < 500; i += 1) {
+      typed += i % 6 === 5 ? ' ' : 'abcdefghij'[i % 10];
+      const first = editBoxFor({ id: 's', type: 'sticky', color: 'yellow' } as BoardItem, frame, look, typed, cache);
+      most = Math.max(most, cache.size);
+      // Mutation: remove the eviction in editBoxFor: the cache holds every text typed (over 500 entries).
+      assert.ok(cache.size <= EDIT_LAYOUT_CACHE_MAX, `after keystroke ${i + 1} the cache holds ${cache.size}`);
+      // The same text asked for again (the camera moved) is the same answer, from what the cache kept.
+      assert.deepEqual(editBoxFor({ id: 's', type: 'sticky', color: 'yellow' } as BoardItem, frame, look, typed, cache), first);
+    }
+    assert.ok(most > EDIT_LAYOUT_CACHE_MAX / 2, `the cache is used (${most} entries at most)`);
   });
 
   test('a sticky shrinks to fit while typing, the same way each time, and grows taller past the smallest size', () => {

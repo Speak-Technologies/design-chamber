@@ -122,10 +122,15 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     return out;
   };
 
-  /** The host's chrome colours, read at most twice a second (a theme switch shows within one). */
+  const forcedQuery = typeof win.matchMedia === 'function' ? win.matchMedia('(forced-colors: active)') : null;
+  /**
+   * The host's chrome colours, read at most twice a second, and again at once when the view draws in another scheme
+   * or forced colours came or went: the open text field follows the view's frames, so it takes the new ink with them.
+   */
   const themeNow = (): ChromeTheme => {
     const now = win.performance.now();
-    if (theme === null || now - theme.at > 500) theme = { at: now, value: readChromeTheme(doc.documentElement, win) };
+    const switched = theme !== null && (theme.value.mode !== view.scheme() || (forcedQuery !== null && theme.value.forced !== forcedQuery.matches));
+    if (theme === null || switched || now - theme.at > 500) theme = { at: now, value: readChromeTheme(doc.documentElement, win) };
     return theme.value;
   };
   // The look the view draws with: under forced colours the system's colours (made once per theme read).

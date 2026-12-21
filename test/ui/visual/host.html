@@ -84,6 +84,7 @@
         prompts: [], composes: [], sessionsOpened: [], sessionsStarted: [], attached: [],
         heights: [], blockAnswers: [], surfacesOpened: [], closed: 0,
         storageGet: (key) => (store.has(key) ? store.get(key) : undefined),
+        storageKeys: () => [...store.keys()],
         /** Set true right before the click a scenario simulates: `block-answer` is refused (DENIED) without it, as the host does. */
         blockClick: false,
         /** 'NO_DIRECTORY' or 'UNSUPPORTED': the next open-surface calls fail with it. */

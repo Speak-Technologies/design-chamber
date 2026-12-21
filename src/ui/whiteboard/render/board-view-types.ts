@@ -122,6 +122,12 @@ export type BoardView = {
   addOverlay?: (draw: (ctx: CanvasRenderingContext2D) => void) => () => void;
   /** Build these items' scenes again although the items did not change (what the scene draws for them did). */
   refresh?: (ids: readonly string[]) => void;
+  /**
+   * Run `fn` after each frame the view draws. The view draws only when something changed (the camera, the page, its
+   * size, the theme, the fonts), so what sits over the board (the text field) follows it with no frame loop of its
+   * own. Returns the way to stop.
+   */
+  onFrame: (fn: () => void) => () => void;
   stats: () => BoardViewStats;
   dispose: () => void;
 };
