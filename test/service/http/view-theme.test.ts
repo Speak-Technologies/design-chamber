@@ -117,6 +117,10 @@ describe('PUT /view: the theme', () => {
   });
 });
 
+/** Well-formed tags just past the cap (QA WP-D1g round 2): 36 characters, and 35 that Intl writes as 40. */
+const VALID_36 = 'sr-Latn-RS-u-nu-latn-ca-gregory-x-ab';
+const GROWS = 'ar-SA-u-ca-islamicc-nu-arab-x-abcde';
+
 // QA WP-D1g round 1: the window's locale rides along the same way, so `dc check` writes numbers as the window does.
 describe('PUT /view: the locale', () => {
   test('kept as Intl writes it; a report without one keeps it; the themes stay beside it', async (t) => {
@@ -150,7 +154,7 @@ describe('PUT /view: the locale', () => {
     const { request, viewFile } = await serve(t);
     // A 1 MB value is over the route's body cap and stops there (413); everything else is the locale rule's 400.
     assert.equal((await request({ surface: 'page', slug: 'demo', locale: 'x'.repeat(1_000_000) })).status, 413);
-    for (const locale of ['__proto__', 'constructor', 'en-US-u-nu-', 'de_DE', 'de DE', '', 'x'.repeat(40_000), `en-${'a'.repeat(VIEW_LOCALE_MAX)}`, 12, {}, ['de-DE']]) {
+    for (const locale of ['__proto__', 'constructor', 'en-US-u-nu-', 'de_DE', 'de DE', '', 'x'.repeat(40_000), `en-${'a'.repeat(VIEW_LOCALE_MAX)}`, VALID_36, GROWS, 12, {}, ['de-DE']]) {
       const answer = await request({ surface: 'page', slug: 'demo', locale });
       assert.equal(answer.status, 400, JSON.stringify(locale).slice(0, 40));
       assert.match(((await answer.json()) as { message: string }).message, /The locale is sent as one BCP 47 tag/);

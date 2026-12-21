@@ -128,15 +128,16 @@ export const isViewFresh = (view: Pick<ViewFile, 'at'>, nowMs: number): boolean 
 export const VIEW_LOCALE_MAX = 35;
 
 /**
- * A BCP 47 locale tag as `Intl.getCanonicalLocales` writes it, or null: not a string, empty, over `VIEW_LOCALE_MAX`,
- * a character no tag has, or not exactly one well-formed tag (`__proto__`, `en-US-u-nu-` and the like). A Unicode
- * extension that is well formed (`ar-u-nu-arab`) is kept: the window formats with it too. Pure.
+ * A BCP 47 locale tag as `Intl.getCanonicalLocales` writes it, or null: not a string, empty, over `VIEW_LOCALE_MAX`
+ * as sent or as Intl writes it, a character no tag has, or not exactly one well-formed tag (`__proto__`, `en-US-u-nu-`
+ * and the like). A Unicode extension that is well formed (`ar-u-nu-arab`) is kept: the window formats with it too. Pure.
  */
 export const viewLocaleOf = (value: unknown): string | null => {
   if (typeof value !== 'string' || value === '' || value.length > VIEW_LOCALE_MAX || !/^[A-Za-z0-9-]+$/.test(value)) return null;
   try {
     const tags = Intl.getCanonicalLocales(value);
-    return tags.length === 1 && tags[0] !== undefined ? tags[0] : null;
+    // The cap holds for the form we keep too: Intl writes some keys longer (islamicc is islamic-civil).
+    return tags.length === 1 && tags[0] !== undefined && tags[0].length <= VIEW_LOCALE_MAX ? tags[0] : null;
   } catch {
     return null;
   }

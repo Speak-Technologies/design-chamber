@@ -22,6 +22,11 @@ const ARTIFACT = { schema: 'design-chamber/artifact@1', type: 'data', title: 'Sa
 const NUMBERS = [1234.5, 98765.25, 0.5, 1_000_000, 42, 7.75, 31415.9, 2718.28, 100.1, 55555];
 /** The 15th of each month from January 2024, as days since 1970 (how a date column's values are held). */
 const DAYS = NUMBERS.map((_, i) => Date.UTC(2024, i, 15) / 86_400_000);
+/** Well-formed tags at the cap: 35 characters, 36, 35 that Intl writes as 40, and 38 that it writes as 26. */
+const VALID_35 = 'sr-Latn-RS-u-nu-latn-ca-gregory-x-a';
+const VALID_36 = 'sr-Latn-RS-u-nu-latn-ca-gregory-x-ab';
+const GROWS = 'ar-SA-u-ca-islamicc-nu-arab-x-abcde';
+const SHRINKS = 'en-u-ca-ethiopic-amete-alem-x-abcdefgh';
 const BAD = ['__proto__', 'constructor', 'en-US-u-nu-', 'de_DE', 'de DE', '', '-', 'en--US', 'x'.repeat(1_000_000), `en-US-${'x'.repeat(40)}`, 'en-US\u0000', 'ｄｅ-DE'];
 
 const writePage = (tmp: TmpRoot): Promise<string> => {
@@ -48,6 +53,20 @@ describe('the locale tag', () => {
     assert.equal(viewLocaleOf('ar-u-nu-arab'), 'ar-u-nu-arab');
     assert.equal(viewLocaleOf('zh-Hant-TW'), 'zh-Hant-TW');
     assert.equal(viewLocaleOf('a'.repeat(VIEW_LOCALE_MAX + 1)), null);
+    // The cap on a tag Intl accepts (QA WP-D1g round 2): 35 characters kept, a valid 36 refused, and a 35 that Intl
+    // writes longer (islamicc becomes islamic-civil) refused up front rather than saved and read back as none.
+    assert.equal(VALID_35.length, VIEW_LOCALE_MAX);
+    assert.equal(viewLocaleOf(VALID_35), 'sr-Latn-RS-u-ca-gregory-nu-latn-x-a');
+    assert.equal(VALID_36.length, VIEW_LOCALE_MAX + 1);
+    assert.equal(Intl.getCanonicalLocales(VALID_36).length, 1, 'Intl takes it');
+    assert.equal(viewLocaleOf(VALID_36), null);
+    assert.equal(GROWS.length, VIEW_LOCALE_MAX);
+    assert.ok((Intl.getCanonicalLocales(GROWS)[0]?.length ?? 0) > VIEW_LOCALE_MAX, 'Intl writes it longer');
+    assert.equal(viewLocaleOf(GROWS), null);
+    // And on what was sent: a tag over the cap that Intl writes shorter (ethiopic-amete-alem is ethioaa) is refused too.
+    assert.equal(SHRINKS.length, 38);
+    assert.ok((Intl.getCanonicalLocales(SHRINKS)[0]?.length ?? 99) <= VIEW_LOCALE_MAX, 'Intl writes it shorter');
+    assert.equal(viewLocaleOf(SHRINKS), null);
     for (const bad of [...BAD, 12, null, undefined, {}, ['de-DE']]) assert.equal(viewLocaleOf(bad), null, String(bad).slice(0, 30));
   });
 
