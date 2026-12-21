@@ -115,9 +115,7 @@ export const register = (fake: FakeLane): WhiteboardFakes => {
     return answer;
   });
 
-  const media = registerWhiteboardMedia(fake, boards, (slug) => {
-    textOf(slug);
-  });
+  const media = registerWhiteboardMedia(fake, boards);
 
   return {
     boards,

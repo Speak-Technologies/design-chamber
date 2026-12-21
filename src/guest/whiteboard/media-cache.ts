@@ -309,8 +309,13 @@ export const createUploadQueue = (client: Pick<ServiceClient, 'call'>, options: 
       if (task.generation !== generation) throw CANCELLED;
     };
     const start = startOf(await client.call('POST /whiteboards/:slug/media-uploads', { params: { slug }, body: { name: file.name, bytes: file.size } }), file.size);
+    if (task.generation !== generation) {
+      // Cancelled (or retried) while the start was on its way: this upload is nobody's, so it goes now rather than
+      // holding one of the service's 4 slots for 30 minutes.
+      void client.call('DELETE /whiteboards/:slug/media-uploads/:uploadId', { params: { slug, uploadId: start.uploadId } }).catch(() => undefined);
+      throw CANCELLED;
+    }
     task.uploadId = start.uploadId;
-    live();
     const indexes = [...Array(start.chunks).keys()];
     let next = 0;
     const worker = async (): Promise<void> => {

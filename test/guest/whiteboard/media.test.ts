@@ -116,6 +116,14 @@ const script = async (client: ServiceClient): Promise<unknown[]> => {
   out.push(await outcome(() => client.call('POST /whiteboards/:slug/media/clean', { ...at, body: { rels: ['assets/../x.png'] } })));
   out.push(await outcome(() => client.call('POST /whiteboards/:slug/media/copy', { params: { slug: 'moodboard' }, body: { fromSlug: SLUG, rels: ['assets/board shot.png', 'assets/clip.mp4', 'assets/none.png'] } })));
   out.push(await outcome(() => client.call('POST /whiteboards/:slug/media/copy', { params: { slug: 'moodboard' }, body: { fromSlug: SLUG, rels: ['assets/board shot.png'] } })));
+  // QA round 1: a name in another case is another file (as on Linux), a source board that isn't there, a size that
+  // isn't whole decimal digits.
+  out.push(await read('assets/PHOTO.png', 0, 10));
+  out.push(await outcome(() => client.call('POST /whiteboards/:slug/media/copy', { params: { slug: 'moodboard' }, body: { fromSlug: 'nope', rels: ['assets/photo.png'] } })));
+  out.push(await outcome(() => client.call('POST /whiteboards/:slug/media/copy', { params: { slug: 'moodboard' }, body: { fromSlug: 'Bad Slug', rels: ['assets/photo.png'] } })));
+  out.push(await outcome(() => client.call('GET /whiteboards/:slug/media/preview', { ...at, query: { rel: 'assets/photo.png', size: '512.0' } })));
+  out.push(await outcome(() => client.call('GET /whiteboards/:slug/media/preview', { ...at, query: { rel: 'assets/photo.png', size: '0x200' } })));
+  out.push(await outcome(() => client.call('GET /whiteboards/:slug/media/list', { params: { slug: 'nope' } })));
   out.push(await outcome(() => client.call('POST /whiteboards/:slug/media-uploads/:uploadId/finish', { params: { slug: SLUG, uploadId: 'mu_abcdefghijklmnopqrst' } })));
   out.push(await outcome(() => client.call('DELETE /whiteboards/:slug/media-uploads/:uploadId', { params: { slug: SLUG, uploadId: 'mu_abcdefghijklmnopqrst' } })));
   return out;
@@ -295,4 +303,29 @@ test('queue: cancel deletes the service upload; a chunk with no answer is sent a
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(service.whiteboards.media.openUploads, 0);
   assert.equal(service.whiteboards.media.files.get(SLUG)?.has('assets/cancelled.png') ?? false, false);
+});
+
+test('queue: cancel while the start is on its way deletes the upload the start then made', async () => {
+  const { service, client } = fakeClient();
+  const held: (() => void)[] = [];
+  const slowStart: Pick<ServiceClient, 'call'> = {
+    call: (async (key: string, ...args: unknown[]) => {
+      const answer = await (client.call as (key: string, ...rest: unknown[]) => Promise<unknown>)(key, ...args);
+      if (key === 'POST /whiteboards/:slug/media-uploads') await new Promise<void>((resolve) => held.push(resolve));
+      return answer;
+    }) as ServiceClient['call'],
+  };
+  const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+  const queue = createUploadQueue(slowStart);
+  const ids = queue.add(SLUG, [0, 1, 2, 3].map((n) => fileOf(png(40 + n, 40), `late ${n}.png`)));
+  for (let n = 0; n < 50 && held.length < 4; n += 1) await tick();
+  assert.equal(held.length, 4);
+  assert.equal(service.whiteboards.media.openUploads, 4, 'the service made all four');
+  for (const id of ids) queue.cancel(id);
+  // Each start answers after its cancel.
+  for (const release of held) release();
+  await queue.idle();
+  for (let n = 0; n < 20 && service.whiteboards.media.openUploads > 0; n += 1) await tick();
+  assert.equal(service.whiteboards.media.openUploads, 0, 'no slot is held for 30 minutes');
+  assert.deepEqual(queue.tasks().map((task) => task.state), ['cancelled', 'cancelled', 'cancelled', 'cancelled']);
 });

@@ -51,6 +51,7 @@ import {
   MEDIA_UPLOADS_OPEN_MAX,
   REFERENCE_UNDO_MS,
   SHA256_PATTERN,
+  SLUG_PATTERN,
   UPLOAD_ID_PATTERN,
 } from '../../shared/limits.ts';
 import type { FakeLane } from './lane.ts';
@@ -89,7 +90,18 @@ const wholeNumber = (raw: string | undefined): number | null => (raw !== undefin
 
 type Upload = { id: string; slug: string; name: string; bytes: number; chunks: number; data: Uint8Array; received: Set<number> };
 
-export const registerWhiteboardMedia = (fake: FakeLane, boards: ReadonlyMap<string, string | null>, guard: (slug: string) => void): WhiteboardMediaFakes => {
+/** The service's sentences for a slug that is no whiteboard (`assertWhiteboard` and the artifact store's `locate`). */
+const NO_ITEM = 'That item does not exist.';
+const NOT_A_WHITEBOARD = "That item isn't a whiteboard.";
+
+export const registerWhiteboardMedia = (fake: FakeLane, boards: ReadonlyMap<string, string | null>): WhiteboardMediaFakes => {
+  /** As the service's `assertWhiteboard`: a whiteboard goes on, a design is 409, anything else 404. */
+  const guard = (slug: string): void => {
+    if (!SLUG_PATTERN.test(slug)) fake.fail('bad-slug', 'That is not a design name.');
+    if (boards.has(slug)) return;
+    if (fake.designs.has(slug)) fake.fail('conflict', NOT_A_WHITEBOARD);
+    fake.fail('not-found', NO_ITEM);
+  };
   const files = new Map<string, Map<string, FakeMediaFile>>();
   const factsCache = new Map<string, MediaFacts | null>();
   const posters = new Map<string, string>();
@@ -111,11 +123,10 @@ export const registerWhiteboardMedia = (fake: FakeLane, boards: ReadonlyMap<stri
     return map;
   };
 
-  /** The file at a rel: the same name in another case or form is the same file, as on Windows and macOS. */
+  /** The file at exactly this rel, as on Linux (the service's CI disk); a name is never matched in another case. */
   const locate = (slug: string, rel: string): { rel: string; file: FakeMediaFile } | null => {
-    const key = mediaNameKey(rel);
-    for (const [one, file] of filesOf(slug)) if (mediaNameKey(one) === key) return { rel: one, file };
-    return null;
+    const file = filesOf(slug).get(rel);
+    return file === undefined ? null : { rel, file };
   };
 
   const factsOf = async (file: FakeMediaFile, name: string): Promise<MediaFacts | null> => {
@@ -304,7 +315,7 @@ export const registerWhiteboardMedia = (fake: FakeLane, boards: ReadonlyMap<stri
     const slug = params.slug ?? '';
     guard(slug);
     if (!isBoardMediaRel(query.rel, { allowEmbeds: true })) return fake.fail('bad-request', NOT_MEDIA);
-    if (!BOARD_PREVIEW_SIZES.includes(Number(query.size ?? ''))) return fake.fail('bad-request', `A preview is ${BOARD_PREVIEW_SIZES.join(' or ')} pixels wide.`);
+    if (!/^[0-9]{1,5}$/.test(query.size ?? '') || !BOARD_PREVIEW_SIZES.includes(Number(query.size))) return fake.fail('bad-request', `A preview is ${BOARD_PREVIEW_SIZES.join(' or ')} pixels wide.`);
     const { file, facts } = await describe(slug, query.rel);
     const poster = facts.kind === 'video' ? (posters.get(`${slug}\0${file.sha}`) ?? null) : null;
     return { state: poster === null ? 'unavailable' : 'ready', dataUrl: poster, width: facts.width, height: facts.height };
