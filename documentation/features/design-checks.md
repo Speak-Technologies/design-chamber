@@ -726,6 +726,64 @@ A build from before whiteboards shipped answers both commands with its "doesn't 
 `lookIndex` in `src/service/whiteboard/check.ts`; tests `test/service/look/board-plan.test.ts`,
 `test/service/look/board-run.test.ts`, `test/cli/dc-look-whiteboard.test.ts`, `test/agent/whiteboard-guide.test.ts`.
 
+## A data page
+The check pictures a data page the way the user sees it in Design Chamber, with no window open: the same layout,
+the same charts, the same card chrome, in the user's own theme colours. (Spec:
+`documentation/specs/phase-4-data-technical.md` AD-D24. The drawing below is in place; wiring it into `dc check`,
+its findings and its picture list is the service half of the same work.)
+
+**One plan, two drawings.** `planDataView` (`src/shared/data/view-plan.ts`) decides everything about a page at a
+width: the header, the filter chips, the column count (4 at 1,100 px and wider, 2 from 700, else 1), every card's box,
+title, As of line and state, and each chart's scene. The window draws that plan with the DOM; the check draws the same
+plan as one HTML document with `viewPlanHtml` (`src/shared/data/view-html.ts`). Nothing else decides a size, so a
+chart that is cut, wraps or loses columns in the window does the same in the picture.
+
+**What the picture holds.** The page's bar (title, view name, As of, the page's Stale chip), the filter chips at their
+defaults, a story step's words, then the cards in the plan's order. Each card shows what the window shows for its
+state: the chart (inline SVG from the scene), the number, the table, a text part's words, the sentence for an error,
+an empty result or a newer kind of part, or the skeleton while a part is loading; plus its own As of line when it
+differs from the page's, and the Stale and "Not all shown" chips. The window's controls are not in the picture: no
+Library, Sources or Continue in chat buttons (so the bar is a little shorter), no ⋯ menu on a card and no action
+button under a state's sentence. A link in a text part is underlined words. Fonts are the system sans the layout
+estimates with; no font file is loaded.
+
+**Reading it.** Each card in the picture is at the place and size it has in the window at that width, so: an ellipsis
+on a card title means the title is cut in the window too; "Not all shown" means the chart left points or series out
+(the finding says which); a card's sentence is exactly what the user reads there. In the document each card is
+`<section data-dc-part="<part id>" data-dc-row="<row>">`, and the probe finds the axes, ticks, legend, values, cells
+and messages by fixed `data-dc-k` markers, never by data text.
+
+**Colours.** The chrome (background, card, text, muted text, hairlines, chips, the error, warning, info and success
+tones, the root text size and the corner radius) comes from `ChromeTokens` (`src/shared/data/chrome-tokens.ts`): the
+host theme the window last reported for that scheme, each value parsed to `#rrggbb` or a px size, anything else
+dropped, 2 KiB at most. A scheme the window never reported is drawn with the stand-in set (OpenChamber's default light
+and dark themes) and the check says so. The chart colours are the palette the window uses, worked out from those
+tokens. The rules for the cards, chips, states and text are the window's own, copied into `view-css.ts`;
+`test/shared/data/view-css.test.ts` reads the window's stylesheets and fails if one of them drifts.
+
+**Safe to show.** The document is ours: a closed list of tags and attributes, every word from the page escaped (control
+and direction characters removed), the chart SVG from the scene's own writer, a `style` attribute only ever holding
+numbers we computed, and a content policy in the document that blocks scripts, links, fonts and every request. A page
+full of markup, quotes, `url(...)`, `@import` or 1 MB of text draws as plain words. Same input, same bytes.
+
+**Without a browser.** `dataViewEstimates(plan, results)` gives, per card, what the plan expects: whether the title is
+cut, what the chart measured (cut labels, legend lines, hidden columns, a number too wide), whether a text part's words
+overflow its box and whether a state's sentence is cut to one line; and how many lines the filter chips take. The
+check turns these into findings when there is no browser to measure them.
+
+**How we know the two match.** The visual scenario `data-check-parity` (`node test/ui/visual/shoot.mjs
+data-check-parity --out <folder>`) draws two sample pages in the real window and as the check's document, at 1,400
+and 400 px, light and dark. It checks the plans are the same (a fingerprint the window puts on its view and the
+document in its head), every card is at the same box, and each card's pixels match: compared by brightness, a part
+fails when any solid patch of more than 64 px differs. The window smooths text a little differently (some layers grey,
+some coloured, half-pixel cards snapped either way), which leaves scattered specks of up to about 32 px; a missing
+Stale chip is a 113 px patch. It saves both drawings and a picture of the difference for each view.
+
+**Where it lives:** `src/shared/data/view-plan.ts` (the plan), `view-html.ts` (the document and the estimates),
+`view-css.ts` (its stylesheet), `chrome-tokens.ts` (the theme colours), `result-read.ts` (reading results, shared with
+the window). Tests: `test/shared/data/view-html.test.ts`, `view-css.test.ts`, `chrome-tokens.test.ts`, and the
+`data-check-parity` scenario.
+
 ## Where results live
 - `<design>/.chamber/check.json`: the report (schema `design-chamber/check@1`), written atomically
   after the pictures. It records which files it was based on, so the service can say whether the

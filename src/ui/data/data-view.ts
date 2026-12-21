@@ -21,7 +21,8 @@ import type { DataPageResponse, PartResult } from '../../shared/api.ts';
 import { chartPalette, paletteCssVars } from '../../shared/data/scene/palette.ts';
 import type { SceneMark } from '../../shared/data/scene/types.ts';
 import type { TraceRef } from '../../shared/data/types.ts';
-import { DATA_VIEW_METRICS, planDataView, type PlannedPart, type ViewPlan } from '../../shared/data/view-plan.ts';
+import { dataViewCssVars } from '../../shared/data/view-css.ts';
+import { planDataView, planFingerprint, type PlannedPart, type ViewPlan } from '../../shared/data/view-plan.ts';
 import { DATA_ID_PATTERN, DATA_SHOW_ROWS_MAX } from '../../shared/limits.ts';
 import { createScope, errorText, h } from '../components/dom.ts';
 import { mountUndoNotice } from '../components/folder-actions.ts';
@@ -131,20 +132,9 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const picker = h('input', { type: 'file', accept: DATA_FILE_ACCEPT, hidden: true, tabindex: '-1', 'aria-hidden': 'true' });
   const dropCover = h('div', { class: 'dc-data-dropcover', 'aria-hidden': 'true', hidden: true }, h('p', { class: 'dc-data-dropcover-text' }, 'Drop to add this file as a source'));
   const root = h('div', { class: 'dc-data-view', 'data-layout': layout, 'data-slug': slug, 'data-phase': 'loading', 'data-coarse': String(coarse) }, header, notice.el, chips, status, scroll, tip, picker, dropCover);
-  // The plan's card and text metrics, so the stylesheet draws the boxes the plan measured (never a size of its own).
-  const metrics = DATA_VIEW_METRICS;
-  for (const [name, px] of [
-    ['--dc-data-card-pad', metrics.card.padding],
-    ['--dc-data-title-h', metrics.card.title],
-    ['--dc-data-heading-size', metrics.text.heading.size],
-    ['--dc-data-heading-line', metrics.text.heading.line],
-    ['--dc-data-body-size', metrics.text.body.size],
-    ['--dc-data-body-line', metrics.text.body.line],
-    ['--dc-data-note-size', metrics.text.note.size],
-    ['--dc-data-note-line', metrics.text.note.line],
-    ['--dc-data-spark-h', metrics.number.sparkline],
-  ] as const)
-    root.style.setProperty(name, `${px}px`);
+  // The plan's card and text metrics, so the stylesheet draws the boxes the plan measured (never a size of its own). The
+  // check's document sets the same list (`view-css.ts`), so a check picture's cards are these cards.
+  for (const [name, value] of dataViewCssVars()) root.style.setProperty(name, value);
 
   // ---------------------------------------------------------------- the chart colours, from the host theme
   const stopReady = host.onReady((context) => {
@@ -331,6 +321,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     }
     if (width <= 0) return;
     plan = planDataView({ slug, title: page.title, definition: page.definition, results: results === null ? null : [...results.values()], width, locale: locale(), timeZone });
+    // The plan's fingerprint (a hash, no data text): the parity scenario holds it to the check document's own.
+    root.dataset.plan = planFingerprint(plan);
 
     // Header: title, the page's As of, Stale, the filters as they are set.
     if (title.textContent !== plan.header.title) title.textContent = plan.header.title;
