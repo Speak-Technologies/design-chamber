@@ -150,10 +150,10 @@ never by writing a file itself.
   canvas, in an SVG export it is a `<text>` item whose font list ends in `sans-serif`, so whoever opens the file uses their
   own emoji font. **A computer with no colour emoji font (a headless Chrome, a bare Linux install) shows empty boxes**
   on the board, in thumbnails and in PNG and SVG exports made on it. The picker says so ("This computer has no emoji font, so emoji may show as empty boxes here and in exports. Install one, or use the stickers instead.") when it can tell. Checks and thumbnails made on such a machine show the same boxes; this
-  is not a bug in the board, install an emoji font (Noto Color Emoji on Linux).
+  is not a bug in the board, install an emoji font (Noto Color Emoji on Linux). In forced colours the picker has only been checked in headless Chrome (a real Windows High Contrast check is still to do).
 - **Connect to…** is a button in the toolbar over one selected item (not a connector or a group). It starts a pick mode: a
-  banner ("Click the item to connect to. Esc to cancel.", "Tap the item to connect to." on touch), the item under the
-  pointer outlined. A click on the target makes one `connector` from the selected item to it, with the **last connector
+  centred pill under the page tabs ("Click the item to connect to. Esc to cancel.", "Tap the item to connect to." on touch),
+  the item under the pointer outlined. A click on the target makes one `connector` from the selected item to it, with the **last connector
   style**, both ends sliding on their items; the connector is selected and one Undo takes it away. Escape, a click on empty
   board, Cancel, another tool, a page change, a board that turns read-only or the item going away all end the mode with nothing added.
 - **Refusals keep the mode on** and say why in plain words: the item itself, a connector, a group, an item inside a hidden

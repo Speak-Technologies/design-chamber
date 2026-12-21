@@ -279,8 +279,9 @@ under More tools, so each of those is one step more (erase 3, shape 4, sticker 4
   move in it, Enter places and Escape closes and gives the focus back to Insert. On a phone the cells are 44 px and the
   picker opens above the button when there is no room below. Recently used and the skin tone are remembered on this
   computer, not in the board. If the computer has no colour emoji font the picker says so, and emoji show as boxes.
+  In forced colours the picker has only been checked in headless Chrome (a real Windows High Contrast check is still to do).
 - **Connect to…** is in the row above the toolbar when one item is selected. Press it, then click or tap the item to connect
-  to (a banner says so; Esc or **Cancel** ends it). The new line goes from the selected item to the one you picked, in the
+  to (a centred pill under the page tabs says so; Esc or **Cancel** ends it). The new line goes from the selected item to the one you picked, in the
   style of the last connector, and is one undo step. Items that cannot be picked say why ("An item can’t connect to itself",
   "These two items are already connected that way") and the mode stays on. By keyboard press Tab or the arrow keys to move
   the outline from item to item, Enter to connect; there is nothing to type.

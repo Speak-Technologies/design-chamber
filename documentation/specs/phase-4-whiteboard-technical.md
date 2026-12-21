@@ -31,7 +31,7 @@ work packages. No production code: shapes and pseudocode only. Amendments to the
 | W1 | Whiteboard type, `board.json` contract, own canvas engine, page/rail/phone editor, core objects, patch saves with rebase, undo, notices, check with PNGs, thumbnails, comments on items, Ask the agent | `src/shared/board/**`, `src/service/whiteboard/**`, `src/guest/board/**`, `src/ui/whiteboard/**` | host code drawing agent data, writes under Documents |
 | W4 | Mind maps: tree model, tidy layout, keys, a11y tree | `src/shared/board/mindmap/**`, `src/ui/whiteboard/tools/mindmap.ts` | as W1 |
 | W2 | Pictures and video in place, disk-backed media uploads, previews, posters, versions that link media, tables | `src/service/whiteboard/media/**`, `versions.ts` media path, `src/shared/board/table/**` | uploads, file parsing, writes, versions |
-| W3 | Draw (brushes, pen, pressure, eraser), full shape menu, curved connectors, Connect to, stickers, emoji, dots, full text | `src/shared/board/ink/**`, `src/ui/whiteboard/tools/draw.ts` | input only |
+| W3 | Draw (brushes, pen, pressure, eraser), full shape menu, curved connectors, click-only Connect to, stickers, emoji picker, full text | `src/shared/board/ink/**`, `src/ui/whiteboard/tools/draw.ts` | input only |
 | W5 | Group, lock, tidy, align, snapping, find and replace, item links, nested pages, link cards, minimap, design system row | `src/ui/model/board/**`, `src/shared/board/find.ts` | none new |
 | W6 | Templates, export PNG/PDF/SVG/Board ZIP, Board ZIP import, copy, Present | Phase 3 job kinds, `src/service/whiteboard/export/**`, ZIP reader | writes, ZIP parsing |
 | W7 | Illustrations with layers, pinned style | `src/shared/board/vector.ts` (path grammar) | parsing agent vectors |
@@ -184,7 +184,6 @@ type BoardFile = {
   pages: BoardPage[];                    // 1..BOARD_PAGES_MAX, array order = menu order among siblings
   style?: PinnedStyle | null;            // W7
   settings?: { agentMarks?: boolean; grid?: 'none' | 'dots' | 'lines' };
-  dots?: { initials: string };           // W3, ≤ 3 letters
   // unknown keys kept in order
 };
 type BoardPage = {
@@ -326,7 +325,7 @@ type BoardOp =
   | { op: 'page-set'; id: BoardId; props: Record<string, JsonValue | null> }
   | { op: 'page-remove'; id: BoardId }
   | { op: 'page-move'; id: BoardId; parent: BoardId | null; index: number }
-  | { op: 'board-set'; props: Record<string, JsonValue | null> };          // style, settings, dots
+  | { op: 'board-set'; props: Record<string, JsonValue | null> };          // style, settings
 type OpMeta = { system?: true };    // AD-6 placement; never in undo or the ledger
 ```
 
@@ -746,7 +745,7 @@ included: pictures become placeholders with their alt text, said in the sheet).
 
 ### AD-23 Embeds (W8)
 
-**Built-in widgets** are host code: `counter` (counts stickies, dots or stickers in a chosen section or of a chosen
+**Built-in widgets** are host code: `counter` (counts stickies or stickers in a chosen section or of a chosen
 colour, from the model, live), `poll` (options and local vote counts saved in the item), `checklist` (ticks in the
 item), `timer` (a countdown kept in view state, never in the file). Drawn on the canvas with their controls as hit
 regions; their changes are ordinary user ops.

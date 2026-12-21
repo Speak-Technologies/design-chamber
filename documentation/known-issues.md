@@ -659,3 +659,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > When Recently used holds fewer than 2 rows, show a muted line under them ("Emoji you place show up here.") in `emoji-picker.ts`, using the empty-state classes already in `whiteboard-emoji.css`. Cover it in the `emoji` part of `whiteboard-emoji.mjs`.
 
+
+### KI-139: Pasting an emoji into the emoji picker search finds nothing
+🟡 Nit · found 2026-12-21 · `src/ui/model/board/emoji-model.ts:151` (`searchEmoji`) · owner: ui-ux-developer
+**What:** the picker's search matches words in an emoji's name and keywords, never the emoji character itself, so pasting an emoji into the search box gives no results.
+**Who:** someone pasting an emoji instead of typing its name · **Seen:** visible: **No emoji match "😃"**
+**Happens:** paste an emoji into the picker search box · rare · **Effect:** they have to type a word or pick from the grid
+**Why not fixed now:** QA polish finding not being fixed now; the spec does not ask for it
+**Fix prompt:**
+> In `src/ui/model/board/emoji-model.ts` `searchEmoji` (about line 151), try the lookup of the whole query first with `lookupEmoji`: when the whole query is an emoji this build knows, return that entry before the word search. Add a case to `test/ui/model/board/emoji-model.test.ts` and run `npm run check`.
