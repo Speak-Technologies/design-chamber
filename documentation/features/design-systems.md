@@ -278,8 +278,13 @@ design system page on the full-screen page renames, reorders and fills them ([pa
 
 ## Files (Phase 4)
 Every file in a system's `assets/` and `sources/`, so old fonts, replaced logos and sources can be cleared without the
-file manager. Service side built; the panel's Files view is the UI lane's step
-([UI contract](../specs/phase-4-s-f-ui-contract.md)).
+file manager. The service side and the panel's Files view are built ([UI contract](../specs/phase-4-s-f-ui-contract.md);
+the screen is in [the page doc](../pages/design-systems.md#files-phase-4)).
+- **In the panel.** Files sits under Assets on the full-screen page: name, kind, size and use count, "Used by 3 designs"
+  on tap, search, kind filter, sort and a Not used toggle, ticks up to 100 files and **Move to trash**. A used file asks
+  with the service's sentence and names the designs before anything moves; a stale answer keeps the ticks; Undo is on
+  the page for 30 minutes and then the page says plainly it is gone; the no-version notice shows as sent. Read only
+  (repo) systems list files with no controls. The rail and a phone show the count only.
 - **What is listed.** Each file's path, kind (font, logo, icon, picture, video, PDF, source, reference or other: by its
   folder first, then its extension), size, what in the system uses it (a font, logo or icon entry, an asset group and
   its place there, a token whose value names the file, a component, pattern or brand example that names it) and
@@ -316,6 +321,13 @@ file manager. Service side built; the panel's Files view is the UI lane's step
   file manager first." The trash copy of any other name is made safe for every disk, and Undo restores the real name.
 - **A system kept in a project repo** lists read only and refuses Move to trash with its usual sentence.
 
+## Ask about this (Phase 4)
+Every file row, tile, asset group, component, component group and section head can start a question about itself:
+one line, "About mark.svg in Acme: ", lands in the page's ask bar for the user to finish and send through the same
+send-to-chat route as any ask (no new route). Existing text in the bar is kept. The names are cleaned of display and
+invisible characters and capped, because the line goes to the agent as the user's own words. No linked chat: the bar
+says it starts a new one. Off while an old version is on show.
+
 ## Component groups (Phase 4)
 Components can sit in named groups ("Actions", "Inputs", "Feedback") on the board and in the panel.
 - **Where they come from.** `system.json` `componentGroups`: up to 24 groups, each `{ id, name, components }`, the
@@ -325,6 +337,11 @@ Components can sit in named groups ("Actions", "Inputs", "Feedback") on the boar
 - **With groups**, each group shows under its own heading in the group order, then **Other** with the components no
   group lists, in the system's order. An empty group shows nothing on the board. A component in two groups shows in the
   first; a bad group or a component that isn't there is left out and named in the system's problems.
+- **In the panel.** Full-screen page only: New group, rename, move up or down, delete (components go to Other, said in the
+  notice) and a component's menu to move it to a group; each change is one save with Undo, a refused name (empty, taken,
+  "Other") reads under the box with the text kept, a stale stamp keeps the draft with **Reload and try again**, and the 24th group
+  disables the button with the limit sentence. The rail and a phone show the counts ("12 components, 3 groups") and
+  point to the page.
 - **The user's change wins.** A save (`op: 'save'` with `componentGroups`) replaces the groups whole, stamp-checked,
   with a version first, Undo and a hand-edit line ("the component groups (renamed "Forms" to "Inputs")"). A key the
   agent put on a group the user kept stays. Written groups are part of the Components fingerprint.

@@ -138,15 +138,51 @@ The sections below describe an **internal** system (kept in the Designs folder).
   left to right or right to left by their own first letter. Screenshots from `system-assets.mjs`: [page, dark](img/sysassets-page-1400-dark-1-groups.png).
   The service side is in [design systems: asset groups](../features/design-systems.md#asset-groups-and-the-cover-phase-4).
 
-### Files and component groups (Phase 4, service side)
-`GET /systems/:id/files` lists every file in `assets/` and `sources/` with its kind, size, uses and the designs that
-carry it, and the `files-trash` system edit moves files to the trash with Undo (a used file asks first). A system too large to
-keep a version (over 1,000 files or 100 MB) still moves files, with no version; the answer's `edit.detail` says Undo is
-the way back for 30 minutes, and the page shows it with the Undo toast. Components can
-sit in groups (`detail.componentGroups`, then Other) that the board shows under headings and a save replaces. The
-panel's Files view and group editing are the UI lane's
-([design systems: files](../features/design-systems.md#files-phase-4),
-[component groups](../features/design-systems.md#component-groups-phase-4)).
+### Files (Phase 4)
+- **Where.** Under **Assets** on the full-screen page, below the asset groups: **Files**. The top line says "212 files, 48 MB
+  of 256 MB" with a bar for the share of the size limit, and the 1,000 file limit in a sentence once the list is cut
+  ("This design system has more than 1,000 files in assets and sources. Only the first 1,000 are listed.").
+- **The list.** Each row has a kind mark, the file's name, its kind, size and folder, and what uses it ("Not used", or
+  "Used in the Logos group, mark logo"). **Used by 3 designs** opens the designs that carry it. Search, a kind filter, a
+  sort (name, size, kind, most used) and a **Not used** toggle narrow it; **Clear filters** brings every file back.
+  A file Design Chamber can't move (a name the trash refuses, or one over 64 MB) shows a lock and "Can't be moved
+  here" and has no checkbox. A thousand rows paint only where they are on screen.
+- **Move to trash.** Tick one or many files (the box at the top ticks every movable file shown, up to 100, and says
+  "Move up to 100 files to the trash at a time." when it stops), then **Move 3 files to trash**. A file something in the
+  system uses asks first with the service's own question ("mark.svg is the Logos group's first item. Remove it
+  anyway?"), names the designs that use it, and offers **Remove anyway** or **Cancel** (Escape cancels); your ticks stay
+  either way. When a file changed while you were looking, the page says nothing was moved, keeps your ticks and offers
+  **Reload the files**. After a move the page shows what moved with **Undo** for 30 minutes; after that it says "Undo is
+  no longer available. The files are in the trash in your Designs folder." In a system too large to keep a version the
+  service's notice shows under the move. Steps: one unused file 3 (tick, Move to trash, done with Undo shown), a used
+  file 4 (tick, Move to trash, Remove anyway, done).
+- **Keyboard.** The list is one Tab stop: arrows, Home and End move between rows, Space ticks, Delete moves the ticked
+  files (or the row) to the trash, Shift+F10 opens the row's menu, Alt+Enter asks about the row.
+- **When it can't be changed.** A repo-backed system lists its files and says it lives in the project, with no
+  checkboxes and a disabled **Move to trash** in the menu. An old version on show or unsaved value edits say why too.
+  No files says "No files yet. Drop pictures, video or PDFs on an asset group above, or ask the agent to add some." A
+  failed read says what happened with **Try again**.
+- **Where.** The rail and a phone show the Assets count; the list is on the page ([KI-141](../known-issues.md)).
+
+### Ask about this (Phase 4)
+A file row, a tile, an asset group, a component, a component group and the head of every section have **Ask about this**
+(in the **⋯** menu; the section head has a button; Alt+Enter on a focused row). It puts one line in the ask bar, for
+example "About mark.svg in Tidepool: ", with the keyboard in the box. You finish it and send it like any message; what
+you had typed stays above it. With no chat linked yet the bar already says "Starts a new chat". On a phone the page
+switches to the board so the bar is on screen. While an old version is on show it is off and says why. Names in the
+line have invisible and direction characters taken out and are cut when long.
+
+### Component groups (Phase 4)
+Under **Components** on the full-screen page, **New group** opens a name box (Enter creates, Escape cancels). With groups,
+the components sit under their group's heading in order, then **Other** (the ones no group lists). A group's **⋯** menu
+asks about it, renames it, moves it up or down and deletes it (its components go to Other, and the notice says so). A
+component's **⋯** menu moves it to another group or to Other, so nothing needs dragging. Every change is one save
+with a version and **Undo** in the notice. A name that is empty, taken or "Other" says so under the box and the text
+stays; if the system changed meanwhile the page says so once with **Reload and try again** and the text stays. A system
+holds up to 24 groups and the button's sentence says so when it is full. Steps: new group 2 (New group, name and
+Enter), move a component 2 (its menu, Move to). A repo-backed system, an old version or unsaved edits show the reason
+and no controls; the groups are still shown. The rail and a phone show "12 components, 3 groups" in the Components row
+and say groups are managed on the full page.
 
 ### Rail panel
 

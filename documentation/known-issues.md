@@ -660,6 +660,33 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Add `uploadStaged(file, purpose, onProgress, shouldStop)` to `src/guest/service-client.ts` (pieces of `BASE64_CHUNK_BYTES`, deleting the upload on a stop or failure) and use it from `src/ui/systems/media-upload.ts`. Add a test in `test/guest/`. Run the four gates.
 
+### KI-141: The rail and a phone can't show the Files list or the component groups
+🟣 Minor · found 2026-12-21 · `src/ui/systems/system-page.ts` (`paintPanel`) · owner: ui-ux-developer
+**What:** like the asset groups (KI-136), the Files list and the component groups are drawn only in the full-screen page. The rail and a phone show the counts ("12 components, 3 groups", the Assets count) and the hint says "To edit values, groups and files, open Design Chamber full screen".
+**Who:** the OpenChamber user in the rail or on a phone · **Seen:** visible
+**Happens:** every time on the rail · common · **Effect:** one trip to the full-screen page to clear a file or group a component
+**Why not fixed now:** the whole system page draws no section detail in the rail for every section; changing that is one design decision (see KI-136)
+**Fix prompt:**
+> Decide with the user whether the rail draws section detail (read only first). If yes, mount `filesUi.el` and `componentsView.el` in compact mode with `locked` set to the full-screen hint, and extend `railFlow` in `test/ui/visual/scenarios/system-files.mjs`.
+
+### KI-142: The Files total and the row sizes use different megabytes
+🟣 Minor · found 2026-12-21 · `src/ui/model/system-files-model.ts` (`totalsText`) · owner: ui-ux-developer
+**What:** the total counts megabytes of 1,048,576 bytes so "of 256 MB" is the real limit, while each row's size uses `fileSize` (1,000 bytes per kilobyte), so the rows add up to about 5% more than the total shows.
+**Who:** the OpenChamber user adding sizes up · **Seen:** visible
+**Happens:** a list with several MB of files · occasional · **Effect:** the sum doesn't match the total
+**Why not fixed now:** `fileSize` is shared with every other size on the page; changing its unit is a product call
+**Fix prompt:**
+> Decide whether the page counts sizes in 1,000 or 1,048,576 byte units. Then use one helper for `totalsText` and the row sizes in `src/ui/model/system-files-model.ts` and update `test/ui/system-files-model.test.ts`.
+
+### KI-143: Scrolling 1,000 files at CPU x4 sits close to the 20 ms line
+🟣 Minor · found 2026-12-21 · `src/ui/systems/files-view.ts` · owner: ui-ux-developer
+**What:** all 1,000 rows are in the DOM and `content-visibility: auto` keeps off-screen ones from painting. The frame interval p95 at CPU x4 is 18 to 20.5 ms (median of three passes in `system-files.mjs`), against 17.5 ms for the asset tiles, so it has little room on a slower machine.
+**Who:** the OpenChamber user with a very large system on a slow computer · **Seen:** visible
+**Happens:** scrolling the full list · rare · **Effect:** a slightly less smooth scroll
+**Why not fixed now:** the row content made no difference in tests (hiding icons, checkboxes or text changed nothing); a windowed list is a bigger change than this task
+**Fix prompt:**
+> In `src/ui/systems/files-view.ts` draw only the rows near the scroll position (a spacer for the rest) and keep picks, focus keys and select all working on the data, not the DOM. Re-run `DC_FILES_ONLY='^many-'` several times.
+
 ### KI-160: A file with two dots in a row in its name can't be moved to the trash
 🟣 Minor · found 2026-12-21 · `src/service/systems/edits.ts` (`trashPlaceForFile`) · owner: backend-developer
 **What:** the Files view lists `assets/media/logo..final.png` as movable, but Move to trash answers 500 "Something went wrong": the trash name keeps the `..`, and the run refuses any trash place containing `..`. Nothing moves.
