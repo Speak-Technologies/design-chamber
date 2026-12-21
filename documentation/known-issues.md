@@ -640,3 +640,39 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found by WP-D8 self-QA; `src/shared/design-files.ts` is shared by versions, thumbnails and checks, so the change needs its own review
 **Fix prompt:**
 > In `src/shared/design-files.ts` `designFileClass`, compare `foldsCase ? first.toLowerCase() : first` with `SERVICE_TOP`. Tests in `test/shared/design-files.test.ts`: `.Chamber/data/live.json` and `.VERSIONS/x` are `service` with `foldsCase` true and `design` with it false. Mutation: compare `first` and the first goes red. Then drop the fold in `isPageContent` in `src/service/data/export-zip.ts`. Gates: `npm run check`.
+
+### KI-422: A snapshot writes the time two ways
+🟣 Minor · found 2026-12-21 · `src/service/data/export-view.ts` (`snapshotLine`), `src/shared/data/view-plan.ts` (`asOfText`) · owner: backend-developer
+**What:** the snapshot's line writes the time as `December 21, 2026 at 8:36 PM`, while the card's "As of" line writes the same instant as `Dec 21, 2026, 20:36`: one uses the long date with short time, the other a short date with a 24-hour clock.
+**Who:** someone reading a snapshot beside the page it came from · **Seen:** two different times for one page
+**Happens:** every snapshot with a timestamp · **Effect:** only a difference in wording; the instant is the same
+**Why not fixed now:** found by WP-D8 self-QA; it is cosmetic and the two formatters are in different lanes
+**Fix prompt:**
+> Use one formatter for both lines: build one `Intl.DateTimeFormat` (locale, timeZone, the same date and time styles) and have `snapshotLine` and `asOfText` both format through it, so the snapshot line and the "As of" line read the same. Tests: one instant, one locale and zone, both lines carry the same time text. Gates: `npm run check`.
+
+### KI-423: A data page cannot be linked to a design system
+🟣 Minor · found 2026-12-21 · `src/service/systems/link.ts` (`store.get(slug)`), `src/service/data/system-copy.ts` (`readSystemTokensCss`) · owner: backend-developer, ui-ux-developer
+**What:** nothing writes `<page>/system/`: copy-on-link for data pages is not built, and `src/service/systems/link.ts` only finds designs through `store.get(slug)`. So `GET /data/:slug` answers no `systemTokensCss` and the charts use the host theme's colours, unless the agent writes `system/tokens.css` into the page folder by hand.
+**Who:** someone whose data page should use a design system's chart colours · **Seen:** charts in the host theme's colours, not the system's
+**Happens:** every data page without a hand-written copy · **Effect:** the palette follows light and dark in the host theme, not the system's brand
+**Why not fixed now:** WP-D8 built the reading of the copy; linking a data page needs its own route and menu entry
+**Fix prompt:**
+> Let `src/service/systems/link.ts` find a data page as well as a design (the artifact store knows both), with a route for it and a design system entry in the data page's menu (`src/ui/data/`) that links one; keep the containment, version-first swap and refusal rules. Add a rule for the agent in the data instructions (`src/shared/agent/data-prompts.ts`, `rules/reference/data.md`) to link the system rather than copying tokens by hand. Tests: linking writes `<page>/system/tokens.css` and `COPY.json`, `GET /data/:slug` then answers `systemTokensCss`, a non-plain `system` path is refused, undo restores. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-424: `GET /data/:slug` reads `system/tokens.css` on every call
+🟣 Minor · found 2026-12-21 · `src/service/data/page.ts` (`pageResponse`), `src/service/data/system-copy.ts` (`readSystemTokensCss`) · owner: backend-developer
+**What:** every `GET /data/:slug` answer, and every route that changes the page and builds the same answer, reads and decodes `system/tokens.css` from disk with no cache. The read is bounded at 256 KB, but the text can reach about 1.5 MB in the JSON answer after escaping.
+**Who:** someone opening or changing a data page that holds a large system copy · **Seen:** silent, a slower answer
+**Happens:** every read of such a page · **Effect:** extra disk reads on each call; the answer is right
+**Why not fixed now:** found by WP-D8 self-QA; the read is bounded and whole, so a cache is an optimisation
+**Fix prompt:**
+> In `src/service/data/system-copy.ts`, cache the text by the file's resolved path, mtime and size (stat before reading), so a changed file is read again and a missing, linked or non-plain file gives null without a read; cap the cache at a few entries. Test in `test/service/data/`: a second call on an unchanged file does not read again, and a changed file answers its new text. Gates: `npm run check`.
+
+### KI-425: The CSV formula guard does not cover a space, a non-breaking space or a BOM before `=`
+🟣 Minor · found 2026-12-21 · `src/shared/data/csv-write.ts` (`FORMULA_START`, `guardText`) · owner: backend-developer
+**What:** the formula guard covers text cells that start with `=`, `+`, `-`, `@`, a tab, a carriage return or their full-width forms. A cell that starts with a space, a non-breaking space or a byte order mark and then `=` is not guarded. That matches the specification's set (the OWASP list), but it has not been checked how Google Sheets and LibreOffice read such a cell.
+**Who:** someone exporting a CSV whose cells hold padded formulas · **Seen:** silent; not yet tried in the two spreadsheets
+**Happens:** only with that padding before a formula character · uncommon · **Effect:** none seen; a spreadsheet may still run the cell as a formula
+**Why not fixed now:** the guard matches the spec; whether to widen it depends on how both spreadsheets read those cells
+**Fix prompt:**
+> Open a CSV with cells ` =1+1`, a non-breaking space then `=1+1`, and a byte order mark then `=1+1` in Google Sheets and LibreOffice Calc and note whether either runs the formula. If either does, extend `FORMULA_START` in `src/shared/data/csv-write.ts` (or strip leading spaces, non-breaking spaces and BOM before the test) and add cases to `test/shared/data/csv-write.test.ts`; if neither does, record that in `documentation/features/picture-export.md`. Gates: `npm run typecheck`, `node --test --test-concurrency=1 test/shared/data/csv-write.test.ts`

@@ -98,7 +98,8 @@ The service side is built; the data page's Export menu is a UI task still to com
 `POST /export-jobs`:
 
 - **`data-png`** `{ view: "dashboard" | "story", width: 1280 | 390, scale: 1 | 2 }`: the dashboard as one picture, or
-  the story as a ZIP of one picture per step (`step-1@2x.png`, ...).
+  the story as a ZIP of one picture per step (`step-1@2x.png`, ...); a one-step story is a single picture named
+  `<slug>-step-1.png`, not a ZIP.
 - **`data-pdf`** `{ view }`: one PDF, 1,280 px wide. The dashboard is cut into pages between rows, each page with the
   title and the "as of" line; a story is one page per step.
 - **`data-html`**: the single-file snapshot (below). Needs no browser.
