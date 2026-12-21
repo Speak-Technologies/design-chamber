@@ -235,7 +235,7 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
         scrolling = null;
       }
       // Cards, the toolbar, the text editor and the resize handles float over the wall and keep their own touches.
-      if (ctx.editing || (event.target instanceof Element && event.target.closest('.dc-pop, .dc-seltoolbar, .dc-editor, .dc-resize'))) return;
+      if (ctx.editing || (event.target instanceof Element && event.target.closest('.dc-pop, .dc-seltoolbar, .dc-editor, .dc-resize, .dc-width-handle'))) return;
       // A screen is being dragged by its label: another finger changes nothing.
       if (deps.reorder.active()) return;
       const at = local(event);
@@ -303,7 +303,7 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
         return;
       }
     }
-    // A finger has no hover: the outline follows a mouse or a pen only.
+    // A finger has no hover: the outline follows a mouse or a pen only (not while a button is held, see below).
     if (!touch) hit.setPointer(at);
     if (scrolling && scrolling.id === event.pointerId) {
       const { dx, dy } = touchScrollDelta(scrolling.last, at, camera.get().scale);
@@ -374,6 +374,13 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
   };
   scope.listen<PointerEvent>(surface, 'pointerup', endPointer);
   scope.listen<PointerEvent>(surface, 'pointercancel', endPointer);
+  // A mouse or pen button held anywhere on the wall (a width or resize handle dragged, a pan, a press) hides the hover outline
+  // and its tag until it is let go. Seen in the capture phase, before a handle keeps its own events to itself.
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const) {
+    scope.listen<PointerEvent>(surface, type, (event) => {
+      if (event.pointerType !== 'touch') hit.setHeld(type !== 'pointerup' && type !== 'pointercancel' && event.buttons !== 0);
+    }, { capture: true });
+  }
   scope.listen<PointerEvent>(surface, 'pointerleave', () => {
     hit.setPointer(null);
     hit.clearHover();

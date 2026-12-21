@@ -441,3 +441,25 @@
 .dc-wall-choice[data-off='true'] .dc-wall-choice-label {
   color: var(--oc-muted);
 }
+
+/* ---- "+ Screen" at a cap (screens-model.ts `ghostFull`): the board stays where it was, off, and says why ---- */
+.dc-ghost-add[data-full='true'] {
+  cursor: default;
+}
+.dc-ghost-add[data-full='true']:hover {
+  background: transparent;
+  color: var(--oc-muted);
+}
+/* The sentence keeps its size at any zoom (counter-scaled like the label) and wraps inside the board as it is on screen. */
+.dc-ghost-add > .dc-ghost-full {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% / var(--dc-inv, 1));
+  max-height: calc(100% / var(--dc-inv, 1));
+  overflow: hidden;
+  padding: var(--dc-s2) var(--dc-s3);
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+}

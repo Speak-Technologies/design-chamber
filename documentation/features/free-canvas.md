@@ -238,7 +238,8 @@ changed since the wall drew them ("The design's sizes changed while you were wor
   handle: they can still add, change, rename and remove sizes.
 - **Width handle** on a responsive board: a slider (`role="slider"`, 320 to 1,920) with a live "1,148 wide" readout,
   the same 12 px snap as the service. The width leaves as a `layout` edit (reason `resize`) so it is one Undo step
-  with the rest of the arrangement.
+  with the rest of the arrangement. Its grip straddles the board's edge, and a press anywhere on it (over the board too) drags the width,
+  never the board. While a mouse or pen button is held on the wall, no hover outline or tag shows over the boards.
 - **Print page strip**: the frame reports its document height; the strip counts pages from it (20 shown, then "and N
   more pages") and **Show all pages** sets the board's height to all of them through the same `layout` edit.
 - The dialogs and the strip never touch the design's files from the page: every change is a `size` or `layout` edit

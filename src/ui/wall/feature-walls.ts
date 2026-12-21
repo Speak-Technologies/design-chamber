@@ -12,7 +12,7 @@ import { toast } from '../components/actions.ts';
 import { currentDevice } from '../components/device.ts';
 import { createScope, errorText, h } from '../components/dom.ts';
 import { createEditNotice } from '../components/edit-notice.ts';
-import { btn, openMenu, openSheet, type MenuEntry, type SheetHandle } from '../components/kit.ts';
+import { banner, btn, openMenu, openSheet, type MenuEntry, type SheetHandle } from '../components/kit.ts';
 import { icon } from '../components/icons.ts';
 import { store } from '../guest.ts';
 import {
@@ -37,6 +37,7 @@ import {
   TRASH_UNDO_MS,
   wallMenuEntries,
   wallRequest,
+  wallGoneSentence,
   wallsOffReason,
   type DeleteChoice,
   type WallsView,
@@ -46,6 +47,24 @@ import { askBarFor } from './feature-ask-bar.ts';
 import { undoSlotFor } from './feature-undo.ts';
 import { mountWallSelect, mountWallStrip } from './wall-strip.ts';
 import type { FeatureMount } from './view-context.ts';
+import type { WallHandle } from './wall.ts';
+
+/** What a board's ⋯ menu needs of this feature: "Move to wall…" for that screen, and the walls menu it opens. */
+export type BoardWallMoves = {
+  /** The entry, off with the toolbar's reason when moving can't be done now; null with one wall or no arranging. */
+  menuEntry: (screen: string) => MenuEntry | null;
+  /** The menu of walls under `anchor`, as the selection toolbar's Move to wall opens it. */
+  open: (screen: string, anchor: HTMLElement) => void;
+};
+
+const registry = new WeakMap<WallHandle, BoardWallMoves>();
+export const wallMovesFor = (wall: WallHandle): BoardWallMoves | undefined => registry.get(wall);
+
+/** How long the notice that the open wall was removed stays (the clock stops while it has hover or focus). */
+const WALL_GONE_NOTICE_MS = 8000;
+
+/** The id of the entry in the screen ⋯ menu that opens the walls menu. */
+export const MOVE_TO_WALL_ENTRY = 'move-to-wall';
 
 /** What a refused change is called in the notice. */
 const FAIL = {
@@ -76,12 +95,19 @@ export const mount: FeatureMount = (ctx) => {
     }
   };
 
+  /** An undo from the notice is running: a wall it takes away is the user's doing, not news (see `watchGone`). */
+  let undoing = false;
   const notice = createEditNotice({
     notices: ctx.notices,
     undo: async (editId) => {
-      await store.undoEdit(slug, editId);
-      // The service's change event does the same a moment later; this one makes the walls come back at once.
-      await refresh();
+      undoing = true;
+      try {
+        await store.undoEdit(slug, editId);
+        // The service's change event does the same a moment later; this one makes the walls come back at once.
+        await refresh();
+      } finally {
+        undoing = false;
+      }
     },
     onNoticeUndo: undoSlot.noticeUndo,
     focusWall: () => wall.focus(),
@@ -499,9 +525,44 @@ export const mount: FeatureMount = (ctx) => {
   scope.add(ctx.onViewing(paint));
   paint();
 
+  // ---------------------------------------------------------------- the open wall removed by someone else
+
+  // The agent rewrote the arrangement and the open wall is gone: the first wall opens (walls-state.ts), and a quiet notice
+  // says which wall went and which one shows now, so the jump is never silent. Not for the user's own delete or undo.
+  const openNow = (): { id: string; name: string } | null => {
+    const current = view();
+    const tab = current?.walls.find((one) => one.id === current.open);
+    return tab ? { id: tab.id, name: tab.name } : null;
+  };
+  let lastOpen = openNow();
+  scope.add(
+    walls.onChange(() => {
+      const before = lastOpen;
+      const now = openNow();
+      lastOpen = now;
+      if (disposed || before === null || now === null || before.id === now.id || busy || undoing) return;
+      if (view()?.walls.some((one) => one.id === before.id)) return; // a switch: the wall is still there
+      ctx.notices.setTransient('walls', banner({ tone: 'info', title: wallGoneSentence(before.name, now.name) }), WALL_GONE_NOTICE_MS);
+    }),
+  );
+
   // ---------------------------------------------------------------- Move to wall
 
   const selected = (): string[] => screensOfKeys(wall.arrange?.selection() ?? []);
+  /** The walls these screens can go to, as a menu under `anchor`: the toolbar's Move to wall and a board's ⋯ open the same one. */
+  const openMoveMenu = (anchor: HTMLElement, screens: string[]): void => {
+    const current = view();
+    if (current === null) return;
+    const moving = movingScreens(ctx.detail().design, screens);
+    const targets = moveTargets(current, moving);
+    const entries: MenuEntry[] = targets.map((target) => ({ id: target.id, label: target.name, hint: target.count, ...(target.off !== null ? { disabled: true, reason: target.off } : {}) }));
+    openMenu(anchor, entries, (id) => {
+      const target = targets.find((one) => one.id === id);
+      if (target === undefined) return;
+      if (target.off !== null) return toast('info', target.off);
+      moveScreens(screens, id);
+    });
+  };
   if (wall.arrange !== null && wall.arrange.editable) {
     scope.add(
       addToolbarExtra(wall.overlay, {
@@ -512,22 +573,20 @@ export const mount: FeatureMount = (ctx) => {
           const current = view();
           return current === null ? null : moveOffReason(current, selected().length, off());
         },
-        press: (anchor) => {
-          const current = view();
-          if (current === null) return;
-          const screens = selected();
-          const moving = movingScreens(ctx.detail().design, screens);
-          const targets = moveTargets(current, moving);
-          const entries: MenuEntry[] = targets.map((target) => ({ id: target.id, label: target.name, hint: target.count, ...(target.off !== null ? { disabled: true, reason: target.off } : {}) }));
-          openMenu(anchor, entries, (id) => {
-            const target = targets.find((one) => one.id === id);
-            if (target === undefined) return;
-            if (target.off !== null) return toast('info', target.off);
-            moveScreens(screens, id);
-          });
-        },
+        press: (anchor) => openMoveMenu(anchor, selected()),
       }),
     );
+    // The same, for one screen, from its board's ⋯ menu: no Shift+click first. Not there with one wall.
+    registry.set(wall, {
+      menuEntry: () => {
+        const current = view();
+        if (current === null || !current.several) return null;
+        const reason = moveOffReason(current, 1, off());
+        return { id: MOVE_TO_WALL_ENTRY, label: 'Move to wall…', ...(reason !== null ? { disabled: true, reason } : {}) };
+      },
+      open: (screen, anchor) => openMoveMenu(anchor, [screen]),
+    });
+    scope.add(() => registry.delete(wall));
   }
 
   return () => {
@@ -537,7 +596,7 @@ export const mount: FeatureMount = (ctx) => {
     strip?.dispose();
     select?.dispose();
     emptyCard.remove();
-    for (const name of ['role', 'aria-label', 'id']) panel?.removeAttribute(name);
+    for (const name of ['role', 'aria-label', 'aria-labelledby', 'id']) panel?.removeAttribute(name);
   };
 };
 

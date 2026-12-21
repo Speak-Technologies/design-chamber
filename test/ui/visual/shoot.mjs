@@ -305,6 +305,12 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
       await mouse('mousePressed', x, y);
       await mouse('mouseReleased', x, y);
     },
+    /** A finger: a real touch start and end at one point (touch emulation is on for a coarse `device`), as a phone sends it. */
+    async tap(x, y) {
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, radiusX: 4, radiusY: 4, force: 1, id: 1 }] });
+      await sleep(40);
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    },
     async click(selector, opts = {}) {
       let r = await until(() => rect(selector, opts.nth ?? 0, opts.text ?? null), `element ${selector}${opts.text ? ` "${opts.text}"` : ''}`);
       // Click where the element has stopped: a list still filling in, a thumbnail changing a row's height or a sheet sliding in

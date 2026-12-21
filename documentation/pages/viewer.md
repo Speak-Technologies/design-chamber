@@ -88,7 +88,9 @@ Screens: `test/ui/visual/scenarios/free-canvas-arrange.mjs`, `free-canvas-first-
 Every board's header says its size ("Laptop · 1280×800"). In Edit mode on a canvas that size is a button: press it and a
 small menu opens for that board, or use the screen's ⋯ and pick **Sizes…** (the ⋯ is on a screen's first board; every
 other size is reached from its own header). On the full-screen page the selection toolbar has the same menu under
-**Size** when one board is selected. The rail and a phone show the same menu and the pickers in a full sheet.
+**Size** when one board is selected. The rail and a phone show the same menu and the pickers in a full sheet. Under a
+finger the size and the ⋯ are 44 px targets at any zoom (they reach above the header line, which stays where it was); on a
+header too narrow for both, the ⋯ is the one to press.
 
 - **Add size…** opens a picker: Screens (Phone, Tablet, Laptop, Desktop), Other sizes, Print (Letter and A4, portrait or
   landscape), Responsive, or a custom width and height with a name. A size the screen already has is greyed out and
@@ -132,13 +134,14 @@ changes none, and shows nothing at all while there is one wall.
   trash**. When that wall has no room (40 screens) the first choice is off and says so, and trash is already picked.
   An empty wall just goes. One Undo on the notice brings it all back (the trash choice keeps Undo for 30
   seconds).
-- **Move to wall**: select screens (Shift+click) and use **Move to wall** in the selection toolbar, then pick the wall.
-  A wall with no room (40 screens) says so in the menu.
+- **Move to wall**: select screens (Shift+click) and use **Move to wall** in the selection toolbar, then pick the wall,
+  or use **Move to wall…** in one screen's ⋯ menu. A wall with no room (40 screens) says so in the menu.
 
 Present, Export and Check use the open wall. Present's ▾ menu has **Include other walls**; on the rail the Manage list
 has "Present every wall, not just this one". The Export sheet offers **This wall** and **All walls**. The Checks panel's
-**Check rendering** runs for the open wall and says which one in its tooltip. A wall past 40 screens shows its first 40
-and a line says how many aren't shown.
+**Check rendering** runs for the open wall and names it in its title and result ("Checked the Admin wall: …"). A wall past
+40 screens shows its first 40 and a line says how many aren't shown. At a cap the "+ Screen" board stays, off, and says
+which limit stops it. If the agent removes the wall on show, the first wall opens with a notice saying so.
 
 Every change is one hand edit with one Undo (the notice, or Ctrl/⌘+Z), like the rest of the wall. An old version on show
 turns the changes off with a reason. Flow: add a wall (3 steps: Add wall, type the name, Enter); move a screen to it

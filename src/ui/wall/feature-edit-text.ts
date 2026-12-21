@@ -65,6 +65,8 @@ export const mount: FeatureMount = (ctx) => {
 
   const placeToolbarFor = (current: Toolbar): void => {
     const el = current.toolbar.el;
+    // Labels when they fit on one row inside the wall's side margins, icons when not (a narrow rail, a finger's 44 px).
+    current.toolbar.fit(wall.size().width - 16);
     // With the comment box open the wall places the two together, so the toolbar never covers its buttons.
     if (wall.cardEl()) {
       wall.setCardCompanion(el);

@@ -8,6 +8,7 @@ import { AGENT_WORKING_LINE } from '../../src/ui/model/edit-text-model.ts';
 import {
   directionsRoom,
   dropTarget,
+  ghostFull,
   ghostVisible,
   moveToGap,
   askNoteBox,
@@ -117,6 +118,17 @@ test('"+ Screen" shows on a canvas in Edit mode on a live design with room, and 
   assert.equal(ghostVisible({ ...base, mode: 'play' }), false);
   assert.equal(ghostVisible({ ...base, viewing: true }), false);
   assert.equal(ghostVisible({ ...base, kind: 'page' }), false);
+});
+
+test('at a cap "+ Screen" stays, off, with the sentence that says why and what to do; nowhere it would not show anyway', () => {
+  const base = { kind: 'canvas', mode: 'edit', viewing: false, count: 60, wallCount: SCREENS_PER_WALL_MAX } as const;
+  assert.equal(ghostFull(base), 'This wall has 40 screens, the most it holds. Add a wall or move screens.');
+  assert.equal(ghostFull({ ...base, count: SCREENS_MAX, wallCount: 10 }), 'This canvas has 120 screens, the most it holds. Move some to the trash to add more.');
+  assert.equal(ghostFull({ ...base, count: SCREENS_MAX }), 'This canvas has 120 screens, the most it holds. Move some to the trash to add more.', 'the canvas cap says the most');
+  assert.equal(ghostFull({ ...base, wallCount: SCREENS_PER_WALL_MAX - 1 }), null, 'room: the ghost adds');
+  assert.equal(ghostFull({ ...base, mode: 'play' }), null);
+  assert.equal(ghostFull({ ...base, viewing: true }), null);
+  assert.equal(ghostFull({ ...base, kind: 'page' }), null);
 });
 
 // ---- orders ----

@@ -34,6 +34,7 @@ import { ORDER_KEPT_ARRANGED } from '../model/arrange-model.ts';
 import { directionsRoom, newScreenRoom, screenMenu, shiftOrder, type ScreenGate } from '../model/screens-model.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
 import { SIZES_ENTRY, sizesFor } from './feature-sizes.ts';
+import { MOVE_TO_WALL_ENTRY, wallMovesFor } from './feature-walls.ts';
 import { undoSlotFor } from './feature-undo.ts';
 import type { FeatureMount } from './view-context.ts';
 import type { ScreenMove } from './wall-types.ts';
@@ -283,7 +284,14 @@ export const mount: FeatureMount = (ctx) => {
     // Sizes (WP-C4): one entry that opens the sizes menu for this board's size; not on a flow or a row's own ⋯.
     const sizes = sizesFor(wall);
     const sizeItems = sizes !== undefined && viewport !== undefined && part !== 'flow' && part !== 'row' ? [{ separator: true } as const, sizes.menuEntry(viewport)] : [];
-    const items = [...menu.items, ...sizeItems, ...exportItems];
+    // Move to wall (several walls): the screen goes to another wall, as the selection toolbar's Move to wall does.
+    const moves = part !== 'flow' && part !== 'row' ? wallMovesFor(wall) : undefined;
+    const moveEntry = moves?.menuEntry(screenId) ?? null;
+    const moveItems = moveEntry !== null ? [moveEntry] : [];
+    // Beside the other moves, before Move to trash (the destructive entry stays last of its group).
+    const trashAt = menu.items.findIndex((item) => 'id' in item && item.id === 'trash');
+    const own = trashAt < 0 ? [...menu.items, ...moveItems] : [...menu.items.slice(0, trashAt), ...moveItems, ...menu.items.slice(trashAt)];
+    const items = [...own, ...sizeItems, ...exportItems];
     openMenu(
       anchor,
       items,
@@ -293,6 +301,7 @@ export const mount: FeatureMount = (ctx) => {
         else if (id === 'trash') trash(screenId);
         else if (id === 'directions') askForDirections(screenId, anchor);
         else if (id === SIZES_ENTRY && viewport !== undefined) setTimeout(() => sizesFor(wall)?.open(screenId, viewport, anchor), 0);
+        else if (id === MOVE_TO_WALL_ENTRY) setTimeout(() => moves?.open(screenId, anchor), 0);
         else if ((id === 'export-png' || id === 'export-pdf') && exportable && viewport !== undefined) exports.boardPick(id === 'export-pdf' ? 'pdf' : 'png', screenId, viewport);
       },
       menu.notes,

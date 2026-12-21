@@ -31,6 +31,11 @@ export type SelectionToolbar = {
   el: HTMLElement;
   setEdit: (state: EditState) => void;
   setLabels: (labels: boolean) => void;
+  /**
+   * Labels only while every button fits on one row `room` px wide, measured: under a finger (44 px buttons) or with long
+   * labels the toolbar goes to icons, never to a second row the comment card would have to make room for.
+   */
+  fit: (room: number) => void;
   /** Focus the toolbar's current button. */
   focus: () => void;
   dispose: () => void;
@@ -119,14 +124,22 @@ export const createSelectionToolbar = (options: SelectionToolbarOptions): Select
   };
   setEdit(edit);
 
+  let wanted = options.labels;
   const setLabels = (labels: boolean): void => {
+    wanted = labels;
     el.dataset.labels = String(labels);
+  };
+
+  const fit = (room: number): void => {
+    el.dataset.labels = String(wanted);
+    if (wanted && (row.scrollWidth > row.clientWidth + 1 || el.offsetWidth > room)) el.dataset.labels = 'false';
   };
 
   return {
     el,
     setEdit,
     setLabels,
+    fit,
     focus: () => items[current]?.handle.el.focus(),
     dispose: () => el.remove(),
   };

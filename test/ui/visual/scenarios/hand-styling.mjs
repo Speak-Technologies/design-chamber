@@ -130,6 +130,14 @@ export const run = async (helpers) => {
     check(straight((await attr(APPLY, 'title')) ?? '') === 'Change a value to apply it.', `${tag}: and says what is missing`);
     check(await noOverflow(), `${tag}: no horizontal overflow with the panel`);
     await p.shot(`${tag}-1-open`);
+    // Forced colours: every text field keeps a visible edge, as the lists and buttons beside it do.
+    await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+    await p.settle(150);
+    const edges = await p.guest(`return [...doc.querySelectorAll('${BODY} input.dc-prop-input')].filter((i) => i.getClientRects().length).map((i) => { const s = getComputedStyle(i); return s.borderTopStyle + ' ' + s.borderTopWidth; })`);
+    check(edges.length >= 3 && edges.every((edge) => edge === 'solid 1px'), `${tag}: in forced colours every text field has a border (${edges.join(', ')})`);
+    if (theme === 'dark') await p.shot(`${tag}-1b-forced-colours`);
+    await p.send('Emulation.setEmulatedMedia', { features: [] });
+    await p.settle(150);
 
     // 2. arrows step the size, with the unit kept; Shift steps ten
     await p.key('ArrowUp', { focus: FIELD('font-size') });

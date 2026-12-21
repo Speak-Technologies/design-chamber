@@ -85,3 +85,8 @@ export const middlePath = (path: string, max = 48): string => {
   if (parts.length > 2 && short.length <= max) return short;
   return last.length + 2 <= max ? `…${sep}${last}` : `${last.slice(0, Math.max(1, max - 1))}…`;
 };
+
+/** "Admin wall" for a wall named Admin; a name that already ends in "wall" ("Back wall") is not doubled. */
+export const wallWords = (name: string): string => (/\bwall$/i.test(name.trim()) ? name : `${name} wall`);
+/** "the Admin wall" in a sentence. */
+export const theWall = (name: string): string => `the ${wallWords(name)}`;

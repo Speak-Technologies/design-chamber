@@ -208,6 +208,28 @@ describe('checks before a preview and what Apply sends', () => {
     assert.deepEqual(previewOf(change, ''), [{ prop: 'font-size', value: '20px' }], 'a removal is not previewed');
   });
 
+  test('a fill on a part whose own style says background with only a colour is written as that one background, not a second declaration', () => {
+    const own = (decls: [string, string][]) => decls.map(([prop, value]) => ({ prop, key: prop, value }));
+    const keys = (decls: [string, string][]) => new Set(decls.map(([prop]) => prop));
+    const plain: [string, string][] = [['background', '#bbf7d0'], ['padding', '4px']];
+    // A pasted look (and a typed fill) sets the shorthand the part already uses.
+    assert.deepEqual(changeOf({ 'background-color': 'rgb(37, 99, 235)', color: 'white' }, keys(plain), own(plain)), {
+      set: [{ prop: 'color', value: 'white' }, { prop: 'background', value: 'rgb(37, 99, 235)' }],
+      remove: [],
+    });
+    assert.deepEqual(changeOf({ 'background-color': 'blue' }, keys([['background', 'RED']]), own([['background', 'RED']])).set, [{ prop: 'background', value: 'blue' }]);
+    // Emptied: the shorthand that was the fill goes.
+    assert.deepEqual(changeOf({ 'background-color': '' }, keys(plain), own(plain)), { set: [], remove: ['background'] });
+    // A shorthand with a picture in it keeps it: the fill is its own declaration after it.
+    const picture: [string, string][] = [['background', 'url(a.png) #fff']];
+    assert.deepEqual(changeOf({ 'background-color': 'blue' }, keys(picture), own(picture)).set, [{ prop: 'background-color', value: 'blue' }]);
+    // The part writes background-color itself: that is the form it uses.
+    const both: [string, string][] = [['background', '#fff'], ['background-color', 'red']];
+    assert.deepEqual(changeOf({ 'background-color': 'blue' }, keys(both), own(both)).set, [{ prop: 'background-color', value: 'blue' }]);
+    // No own style: as before.
+    assert.deepEqual(changeOf({ 'background-color': 'blue' }, new Set()).set, [{ prop: 'background-color', value: 'blue' }]);
+  });
+
   test('one Apply is one style request on the own style, with the base read with the source', () => {
     const request = styleRequestOf({ screen: 'home', base: 'b'.repeat(64), target: second, change: { set: [{ prop: 'color', value: 'blue' }], remove: [] } });
     assert.deepEqual(request, { op: 'style', screen: 'home', base: 'b'.repeat(64), target: second, where: 'own', set: [{ prop: 'color', value: 'blue' }], remove: [] });

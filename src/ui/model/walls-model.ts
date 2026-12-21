@@ -11,7 +11,7 @@ import { unitsOf } from '../../shared/wall-place.ts';
 import { NO_CHOICES, planWall, rowScreenIdsOf } from '../../shared/wall-rows.ts';
 import { findWall, parseWallName, resolveWalls, screensOfWall, wallMembers, wallNameTaken, type WallsResolution } from '../../shared/walls.ts';
 import type { MenuEntry } from '../components/kit.ts';
-import { curlyApostrophes, plural } from './format.ts';
+import { curlyApostrophes, plural, wallWords } from './format.ts';
 
 export type WallsDetail = Pick<DesignDetailResponse, 'design' | 'layout'>;
 
@@ -102,6 +102,9 @@ export const wallRequest = (detail: Pick<DesignDetailResponse, 'screensStamp' | 
 export const WALLS_VIEWING = 'Back to the current design to change the walls.';
 export const WALLS_UNREADABLE = 'Your arrangement couldn’t be read, so the walls can’t be changed. Start a new arrangement first.';
 export const WALL_CAP_SENTENCE = `A canvas holds up to ${WALLS_MAX} walls.`;
+
+/** The open wall was removed by someone else (the agent rewrote the arrangement): the wall that shows now. */
+export const wallGoneSentence = (gone: string, showing: string): string => `The ${wallWords(gone)} was removed. Showing ${showing}.`;
 export const WALL_LAST_SENTENCE = 'A canvas keeps at least one wall, so this one can’t be deleted.';
 export const WALL_NAME_SENTENCE = `A wall name is 1 to ${WALL_NAME_MAX} characters on one line.`;
 export const WALL_FULL_COPY = `A wall holds up to ${SCREENS_PER_WALL_MAX} screens, so this wall can’t be copied whole. Move some screens to another wall first.`;

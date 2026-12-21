@@ -17,6 +17,7 @@ import { classAttributeOf, isEditableElement, locateElement, SCRIPT_MADE_MESSAGE
 import { ELEMENT_TEXT_HEAD_MAX } from '../../shared/limits.ts';
 import { decodeAttrValue, decodeTextHead, normalizeText, scanHtml, sourceFileReason, startTagAttributes, type ScanTree } from '../../shared/source-edit.ts';
 import { INSPECT_PROPS, isSystemStylesheet, NOT_STYLABLE_MESSAGE, previewDeclsOf, SHARED_RULE_MESSAGE, STYLE_TOO_LONG_MESSAGE, STYLE_UNREADABLE_MESSAGE, SYSTEM_FILE_MESSAGE } from '../../shared/style-edit.ts';
+import { isColour } from '../../shared/token-edit.ts';
 import type { ElementTarget } from '../../shared/types.ts';
 import { reasonSentence, STALE_TEXT } from './edit-text-model.ts';
 import { curlyApostrophes } from './format.ts';
@@ -395,20 +396,34 @@ export const fieldViews = (report: InspectReport, initial: Readonly<Record<strin
 
 export type StyleChangeAsk = { set: CssDeclaration[]; remove: string[] };
 
+/**
+ * The property a field writes on this part: its own, or the shorthand the part already uses for the same thing. A fill on
+ * a part whose own style is `background: #bbf7d0` (only a colour, no `background-color` of its own) is written as that
+ * `background`, one declaration in the part's own form; a `background` with a picture in it keeps it, and the fill
+ * goes after it as its own `background-color`.
+ */
+const writeOn = (write: string, own: readonly ExistingDeclaration[]): string => {
+  if (write !== 'background-color' || own.some((decl) => decl.key === 'background-color')) return write;
+  const shorthand = own.filter((decl) => decl.key === 'background').at(-1);
+  return shorthand !== undefined && isColour(shorthand.value.trim()) ? 'background' : write;
+};
+
 /** What the typed values ask for: values to set, and (an emptied field the element set itself) properties to remove. */
-export const changeOf = (pending: Pending, ownKeys: ReadonlySet<string>): StyleChangeAsk => {
+export const changeOf = (pending: Pending, ownKeys: ReadonlySet<string>, own: readonly ExistingDeclaration[] = []): StyleChangeAsk => {
   const set: CssDeclaration[] = [];
   const remove: string[] = [];
   for (const spec of FIELDS) {
     if (!Object.hasOwn(pending, spec.write)) continue;
     const value = pending[spec.write] ?? '';
+    const write = writeOn(spec.write, own);
     if (value !== '') {
-      set.push({ prop: spec.write, value });
+      set.push({ prop: write, value });
       continue;
     }
     // Emptied: remove what the part wrote itself, the shorthand the field writes and the longhand it reads (an own
-    // `border-top-width` emptied from Border width goes too, as the field said it would).
-    for (const key of new Set([propertyKey(spec.write), spec.read])) if (ownKeys.has(key)) remove.push(key);
+    // `border-top-width` emptied from Border width goes too, as the field said it would; an own colour-only
+    // `background` from Fill).
+    for (const key of new Set([propertyKey(write), propertyKey(spec.write), spec.read])) if (ownKeys.has(key)) remove.push(key);
   }
   return { set, remove };
 };

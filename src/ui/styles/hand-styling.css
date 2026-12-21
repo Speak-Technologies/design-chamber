@@ -486,3 +486,41 @@
   width: var(--dc-touch);
 }
 /* ===== end hand styling ===== */
+
+/* ===== The selection toolbar under a finger (browser pass round 1) =====
+   One row always: a label never breaks inside its button, and when the labels don't fit the toolbar shows icons
+   (selection-toolbar.ts `fit`, measured), each a 44 px square under a finger. The labels stay as names and tooltips. */
+.dc-seltoolbar .oc-sdk-btn {
+  flex: none;
+  white-space: nowrap;
+}
+[data-dc-pointer='coarse'] .dc-seltoolbar[data-labels='false'] .oc-sdk-btn {
+  width: var(--dc-touch);
+}
+/* A refused Edit text stays a target (the kit lets presses through anything aria-disabled): a press or a tap lands on it
+   and does nothing, its tooltip says why, and it never lets the press reach the part under the toolbar. */
+.dc-seltoolbar .oc-sdk-btn[aria-disabled='true'] {
+  pointer-events: auto;
+}
+/* The comment card compact beside the toolbar on any narrow wall, not just the phone's (popover-layer.ts): the heading and
+   quote go, the text box is two lines, the buttons stay. The same values as the phone's in styles.css. */
+.dc-pop[data-tight] :is(.dc-pop-snippet, .dc-pop-note),
+.dc-composer[data-tight] .dc-pop-head {
+  display: none;
+}
+.dc-pop[data-tight] .dc-textarea {
+  height: calc(var(--dc-s4) * 2 + var(--dc-s3));
+  min-height: 0;
+}
+.dc-pop[data-tight] {
+  gap: var(--dc-s1);
+  padding: var(--dc-s2);
+}
+
+/* Forced colours drop the kit's inset-shadow edge on a text field, so Font, Size, Colour and Fill had none while the lists
+   and buttons beside them keep the system's button border: the fields get the same. */
+@media (forced-colors: active) {
+  .dc-prop-input.oc-sdk-input {
+    border: 1px solid ButtonBorder;
+  }
+}

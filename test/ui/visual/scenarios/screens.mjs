@@ -303,17 +303,23 @@ export const run = async (helpers) => {
     }
 
     // 10. the caps: a wall holds 40 screens, a canvas 120. One wall of 39 still offers "+ Screen"; at 40 the wall is full and the
-    // new screen would land hidden, so the board goes; at 120 the canvas is full too, and the foot note says why Duplicate and
-    // Try 3 directions are off.
+    // new screen would land hidden, so the board stays, off, saying why; at 120 the canvas is full too, and the foot note says
+    // why Duplicate and Try 3 directions are off.
     await p.guest(`win.__dcFake.padScreens(${q(SLUG)}, 39)`);
     await p.settle(700);
     check(await visible('.dc-ghost-add'), `${tag}: at 39 screens on the one wall the "+ Screen" board is still there`);
     await p.guest(`win.__dcFake.padScreens(${q(SLUG)}, 40)`);
     await p.settle(700);
-    check(!(await visible('.dc-ghost-add')), `${tag}: at 40 screens the wall is full and the "+ Screen" board is gone`);
+    const ghostSays = () => p.guest(`const b = doc.querySelector('.dc-ghost-add'); return b ? [b.getAttribute('aria-disabled'), b.textContent.trim()].join('|') : null`);
+    check((await ghostSays()) === 'true|This wall has 40 screens, the most it holds. Add a wall or move screens.', `${tag}: at 40 screens the "+ Screen" board is off and says why (${await ghostSays()})`);
+    // Pressed where it is: `click` scrolls an element into view, which would scroll the wall's clipped stage under its labels.
+    const ghostBox = await box('.dc-ghost-add');
+    if (ghostBox) await p.clickAt(ghostBox.x + ghostBox.w / 2, ghostBox.y + ghostBox.h / 2);
+    check(!(await visible('.dc-ask-pop-meta')), `${tag}: and a press on it opens nothing`);
+    if (tag.startsWith('page-1400-dark')) await p.shot(`${tag}-10a-wall-full`);
     await p.guest(`win.__dcFake.padScreens(${q(SLUG)}, 120)`);
     await p.settle(700);
-    check(!(await visible('.dc-ghost-add')), `${tag}: at 120 screens the "+ Screen" board is gone`);
+    await checkSoon(async () => (await ghostSays()) === 'true|This canvas has 120 screens, the most it holds. Move some to the trash to add more.', `${tag}: at 120 screens it says the canvas is full (${await ghostSays()})`, 6000);
     // 120 screens do not fit the stage at the lowest zoom: take the one nearest the middle of what is shown.
     const middle = await p.guest(`const w = doc.querySelector('.dc-wall').getBoundingClientRect(); const c = (w.top + w.bottom) / 2; const ids = [...doc.querySelectorAll('.dc-board[data-board$="@laptop"]')].map((n) => [Math.abs(n.getBoundingClientRect().top - c), n.dataset.board.split('@')[0]]).sort((a, b) => a[0] - b[0]); return ids[0][1]`);
     const middleTitle = middle.replace(/^extra-(\d+)$/, 'Extra $1').replace(/^./, (c) => c.toUpperCase());

@@ -228,6 +228,7 @@ export const mount: FeatureMount = (ctx) => {
   // ---------------------------------------------------------------- derived state
 
   const ownKeys = (current: Session): ReadonlySet<string> => new Set(current.check?.ok ? current.check.own.map((decl) => decl.key) : []);
+  const ownDecls = (current: Session) => (current.check?.ok ? current.check.own : []);
   const views = (current: Session) => (current.report === null ? [] : fieldViews(current.report, current.initial, current.pending, ownKeys(current), baseDir, supports));
   /** Why nothing can be styled: the file, the part, or a refusal that will not change on a retry. */
   const styleBlock = (current: Session): { text: string; ask: boolean } | null => {
@@ -530,7 +531,7 @@ export const mount: FeatureMount = (ctx) => {
    */
   const syncPreview = (current: Session | null): void => {
     if (current === null) return;
-    const decls = viewing() || current.check?.ok !== true ? [] : previewOf(changeOf(current.pending, ownKeys(current)), baseDir, supports);
+    const decls = viewing() || current.check?.ok !== true ? [] : previewOf(changeOf(current.pending, ownKeys(current), ownDecls(current)), baseDir, supports);
     wall.previewStyle(current.pick, decls.length === 0 ? null : decls);
     if (session === current) wall.ringPick(decls.length === 0 ? current.pick : null);
     placeHandles();
@@ -697,7 +698,7 @@ export const mount: FeatureMount = (ctx) => {
       return;
     }
     clearFlush();
-    const change = changeOf(current.pending, ownKeys(current));
+    const change = changeOf(current.pending, ownKeys(current), ownDecls(current));
     // A move or a resize takes the part out from under the point it was clicked at: the pick follows it after the write.
     const moved = boxNow(current);
     current.busy = 'style';
@@ -815,7 +816,7 @@ export const mount: FeatureMount = (ctx) => {
     const current = session;
     if (!current || current.target === null) return;
     const bar = askBarFor(wall);
-    const change = changeOf(current.pending, ownKeys(current));
+    const change = changeOf(current.pending, ownKeys(current), ownDecls(current));
     const text = askPromptOf(current.target, change.set.length + change.remove.length > 0 ? change : null);
     ctx.drawers.close();
     if (!bar) {

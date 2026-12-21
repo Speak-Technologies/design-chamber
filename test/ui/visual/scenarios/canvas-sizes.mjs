@@ -102,6 +102,55 @@ export const run = async (helpers) => {
     check((await h.attr(handle, 'role')) === 'slider', `${tag}: it is a slider`);
     check((await h.attr(handle, 'aria-valuemin')) === '320' && (await h.attr(handle, 'aria-valuemax')) === '1920', `${tag}: it says its range, 320 to 1,920`);
     const startWidth = Number(await h.attr(handle, 'aria-valuenow'));
+    // A drag of the handle with the mouse: no hover outline or tag over the boards while the button is held. Boxes read without
+    // `p.rect`, whose scrollIntoView would scroll the wall's clipped stage.
+    const boxOf = (selector) => p.guest(`const n = doc.querySelector(${q(selector)}); if (!n) return null; const r = n.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }`);
+    const shownHovers = () => p.guest('return [...doc.querySelectorAll(".dc-hover")].filter((n) => !n.hidden).length');
+    const boardBox = await boxOf(`.dc-board[data-board="${responsive}"]`);
+    if (boardBox !== null) {
+      for (const [fx, fy] of [[0.3, 0.3], [0.5, 0.5], [0.4, 0.2]]) {
+        await p.move(boardBox.x + boardBox.w * fx, boardBox.y + boardBox.h * fy);
+        await p.settle(250);
+        if ((await shownHovers()) > 0) break;
+      }
+    }
+    const hoverBefore = await shownHovers();
+    // Pressed where the handle has stopped (the saved width is still being drawn a moment after the pause).
+    let grip = await boxOf(handle);
+    for (let tries = 0; tries < 10; tries += 1) {
+      await p.settle(150);
+      const again = await boxOf(handle);
+      if (again && grip && Math.abs(again.x - grip.x) < 0.5 && Math.abs(again.y - grip.y) < 0.5) break;
+      grip = again;
+    }
+    // The grip straddles the board's edge: pressed on its inner half, over the board, which must not start a board move.
+    const gx = grip.x + grip.w * 0.3;
+    const gy = grip.y + grip.h / 2;
+    const widthBefore = await h.attr(handle, 'aria-valuenow');
+    // A press the handle refuses (its board still being placed after it was added): let go and press again.
+    for (let tries = 0; tries < 6; tries += 1) {
+      await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: gx, y: gy });
+      await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: gx, y: gy, button: 'left', buttons: 1, clickCount: 1 });
+      await p.settle(60);
+      if ((await h.attr(handle, 'data-live')) === 'true') break;
+      await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: gx, y: gy, button: 'left', buttons: 0, clickCount: 1 });
+      await p.settle(500);
+    }
+    for (let step = 1; step <= 4; step += 1) {
+      await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: gx - step * 15, y: gy + step * 4, button: 'left', buttons: 1 });
+      await p.settle(80);
+    }
+    await p.settle(250);
+    check((await h.attr(handle, 'data-live')) === 'true', `${tag}: the width handle is being dragged (${await h.attr(handle, 'data-live')})`);
+    const hoverDuring = await shownHovers();
+    check(hoverDuring === 0, `${tag}: while the width is dragged no hover outline shows over the boards (${hoverDuring} shown, ${hoverBefore} before the press)`);
+    await p.shot(`${tag}-3a2-dragging`);
+    // Escape drops the drag, so the release saves nothing and the board keeps the width the steps below expect.
+    await p.key('Escape', { focus: handle });
+    await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: gx - 60, y: gy + 16, button: 'left', buttons: 0, clickCount: 1 });
+    await p.settle(400);
+    check((await h.attr(handle, 'aria-valuenow')) === widthBefore, `${tag}: Escape dropped the drag (${widthBefore} to ${await h.attr(handle, 'aria-valuenow')})`);
+
     await p.guest(`doc.querySelector(${q(handle)}).focus(); return true`);
     await p.key('ArrowLeft', { focus: handle });
     check(Number(await h.attr(handle, 'aria-valuenow')) === startWidth - 12, `${tag}: an arrow moves it 12 px (${startWidth} to ${await h.attr(handle, 'aria-valuenow')})`);
@@ -189,6 +238,64 @@ export const run = async (helpers) => {
     await p.close();
   }
 
+  /**
+   * Under a finger every control in a board's label is a 44 px target at any zoom: measured at Fit and zoomed out as far as it
+   * goes, the size and the ⋯ are 44 px tall and wide, the top of each reach is still that control, and a tap there opens its menu.
+   */
+  const labelTargets = async (p, h, tag) => {
+    // Each control as it shows: clipped by its label (and the size by its text box), slivers under 12 px left out.
+    const measure = () =>
+      p.guest(`return [...doc.querySelectorAll('.dc-label:not([hidden])')].flatMap((lab) => {
+        const box = lab.getBoundingClientRect();
+        const more = lab.querySelector('.dc-label-menu:not([hidden])');
+        return [...lab.querySelectorAll('.dc-label-menu:not([hidden]), .dc-label-dims[data-sizes="true"]')].flatMap((n) => {
+          const r = n.getBoundingClientRect();
+          const clip = n.classList.contains('dc-label-dims') ? n.closest('.dc-label-text').getBoundingClientRect() : box;
+          const left = Math.max(r.left, clip.left, box.left);
+          const right = Math.min(r.right, clip.right, box.right);
+          if (right - left < 12 || r.bottom > innerHeight || r.top < 0) return [];
+          const x = left + (right - left) / 2;
+          const top = doc.elementFromPoint(x, r.top + 3);
+          const foot = doc.elementFromPoint(x, r.bottom - 3);
+          return [{ kind: n === more ? 'more' : 'size', w: Math.round(right - left), h: Math.round(r.height), labelW: Math.round(box.width), withMore: !!more && more.getBoundingClientRect().width >= 44, x, y: r.top + 4, top: !!top && n.contains(top), foot: !!foot && n.contains(foot), at: String(top?.className ?? '').slice(0, 40) }];
+        });
+      })`);
+    for (const zoom of ['fit', 'far']) {
+      if (zoom === 'fit') {
+        // Fit as it is now: a notice that came after the camera was placed made the stage shorter.
+        await p.click('.oc-sdk-btn', { text: 'Fit' });
+        await p.settle(500);
+      }
+      if (zoom === 'far') {
+        for (let n = 0; n < 12; n += 1) {
+          const off = await p.guest(`const b = doc.querySelector('button[aria-label="Zoom out"]'); return !b || b.disabled || b.getAttribute('aria-disabled') === 'true'`);
+          if (off) break;
+          await p.click('button[aria-label="Zoom out"]');
+          await p.settle(120);
+        }
+        await p.settle(400);
+      }
+      const found = await measure();
+      check(found.some((one) => one.kind === 'more'), `${tag}: at ${zoom} a label shows its ⋯ (${found.map((one) => one.kind).join(', ')})`);
+      // Every target is 44 px tall; the ⋯ is 44 wide, and so is a size, unless its label is too narrow for both, when the ⋯ next
+      // to it (its menu has Sizes too) is the target. A label without a ⋯ that is narrower than the size and the name's 20 px
+      // (its gaps and the dot) gives the size all the rest.
+      const small = found.filter((one) => one.h < 44 || (one.kind === 'more' && one.w < 44) || (one.kind === 'size' && one.w < Math.min(43, one.labelW - 20) && !one.withMore));
+      check(small.length === 0, `${tag}: at ${zoom} each is a 44 px target (${found.map((one) => `${one.kind} ${one.w}x${one.h}`).join(', ')})`);
+      const lost = found.filter((one) => !one.top || !one.foot);
+      check(lost.length === 0, `${tag}: at ${zoom} a press at the top and the foot of each is that control (${JSON.stringify(lost)})`);
+      await p.shot(`${tag}-label-${zoom}`);
+      const target = found.find((one) => one.kind === 'size' && one.w >= 43) ?? found.find((one) => one.kind === 'more');
+      if (target !== undefined) {
+        await p.tap(target.x, target.y);
+        const want = target.kind === 'size' ? 'Add size' : 'Sizes';
+        await checkSoon(async () => (await h.menuItems()).some((one) => one.includes(want)), `${tag}: at ${zoom} a tap at the top of the ${target.kind === 'size' ? 'size' : '⋯'} opens its menu (${JSON.stringify(await h.menuItems())})`, 3000);
+        await p.key('Escape');
+        await p.settle(300);
+      }
+    }
+  };
+
   // ------------------------------------------------------------------ the rail and a phone
   const small = [
     ['rail', { width: 320, height: 780 }, 'panel', 'dark', 'full'],
@@ -216,6 +323,20 @@ export const run = async (helpers) => {
     await checkSoon(async () => (await h.boardIds()).includes('home@tablet'), `${tag}: Tablet is added (${JSON.stringify(await h.boardIds())})`, 6000);
     check(!(await h.visible('.dc-width-handle')), `${tag}: no width handle here`);
     await p.shot(`${tag}-3-added`);
+    if (kind === 'phone') await labelTargets(p, h, tag);
     await p.close();
+  }
+
+  // A finger on a rail 320 px wide, light: the same label targets.
+  {
+    const tag = 'rail-320-touch-light-sizes';
+    if (!only || only.test(tag)) {
+      console.log(tag);
+      const p = await openPage({ width: 320, height: 780, device: { formFactor: 'tablet', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 }, surface: 'panel', theme: 'light', label: tag });
+      const h = helpersFor(p);
+      await openCoffee(p, 2);
+      await labelTargets(p, h, tag);
+      await p.close();
+    }
   }
 };

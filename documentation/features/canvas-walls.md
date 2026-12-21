@@ -108,6 +108,24 @@ strip and the rail's select), `src/ui/wall/feature-walls.ts` (turns what the use
   design.json and an unreadable layout.json turn every change off with the reason beside it; the service checks again.
 - **Words.** The caps and refusals use the service's sentences (20 walls, a wall keeps at least one, 40 screens a wall,
   120 a canvas, a taken name, a stale list). A name that is invalid or taken is caught where it is typed and stays in the field.
+- **At a cap it says so where you look.** At 20 walls Add wall is off and "A canvas holds up to 20 walls." also shows
+  under the tabs, so a finger (no tooltip) sees it. The "+ Screen" board stays where it was but is off, and says why on
+  itself: "This wall has 40 screens, the most it holds. Add a wall or move screens." or, at 120 on the canvas, "This canvas
+  has 120 screens, the most it holds. Move some to the trash to add more." (`ghostFull` in `screens-model.ts`). It is
+  repainted when screens are added on another wall too, which places no board anew. Fit on a very large wall stops at
+  5 %: that is the lowest zoom there is (`CAMERA_SCALE_MIN`), so the middle of the wall shows rather than all of it.
+- **Move to wall from a board.** A board's ⋯ menu has **Move to wall…** (before Move to trash) once the canvas has two
+  walls; it opens the same walls menu as the selection toolbar's Move to wall, off with the same reason, and ends in the
+  same notice with Undo. With one wall it is not in the menu. A flow step's or row member's menu does not have it (the
+  group moves together, from its first screen).
+- **The open wall removed by the agent.** When a change from the agent takes away the wall on show, the first wall opens
+  and a quiet notice says so: "The Admin wall was removed. Showing Main." The user's own delete, and an Undo, say
+  nothing more than their own notice.
+- **Checks name the wall.** With several walls the Checks panel title is "Checks · Admin wall" and the result line
+  "Checked the Admin wall: rendered 6 artboards just now." (busy: "Checking the rendering of the Admin wall…"). A name
+  that already ends in "wall" is not doubled. With one wall nothing changes.
+- **Screen readers.** The strip is a `tablist`; each tab says it controls the stage, and the stage is a `tabpanel`
+  named by the open tab (`aria-labelledby`, its `aria-label` the fallback while that tab is a name field).
 - **Undo.** A change is one edit and one Undo, shown in the notices region. A delete that sent screens to the trash keeps
   Undo for 30 seconds (`ttlMs` on `createEditNotice().saved`); the others for the usual 10.
 - **Other surfaces.** Present reads the open wall (and Include other walls), the Export sheet sends

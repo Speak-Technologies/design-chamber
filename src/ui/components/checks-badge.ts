@@ -9,6 +9,7 @@ import type { CheckFinding } from '../../shared/types.ts';
 import { askAgent, client, feed, host, isServiceError } from '../guest.ts';
 import { askRequestToast } from '../model/ask-bar-model.ts';
 import { badgeOf, panelOf, runResultOf, shouldRefetch, type CheckGroup, type PanelView, type RenderNoun } from '../model/checks-model.ts';
+import { theWall, wallWords } from '../model/format.ts';
 import { toast } from './actions.ts';
 import { createScope, debounce, errorText, h, nextId } from './dom.ts';
 import { banner, btn, openPopover, openSheet } from './kit.ts';
@@ -164,7 +165,7 @@ const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => vo
       run.el.hidden = !view.run.visible;
       run.set({ label: view.run.label, loading: view.run.busy });
       const wallName = actions.wallName();
-      run.el.title = wallName === null ? '' : `Checks the rendering of ${wallName}`;
+      run.el.title = wallName === null ? '' : `Checks the rendering of ${theWall(wallName)}`;
       setPrimary(ask.el, view.primary === 'ask');
       setPrimary(run.el, view.primary === 'run');
       // A button that switched itself off (the check is running) must not take the person's place with it.
@@ -205,12 +206,19 @@ export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle
   const el = h('div', { class: 'dc-checks', 'data-surface': options.surface }, button, live);
 
   const busy = (): boolean => requested || response?.render.state === 'running';
+  /**
+   * The wall of the rendering check started here (a canvas with several walls checks the open one). The answer does not
+   * say which screens it rendered, so the wall is named only while the rendering shown is that run's (its time): a later
+   * check of every screen, by the agent's `dc check`, is never put down to a wall.
+   */
+  let ran: { name: string; at: string | null } | null = null;
+  const ranWall = (): string | null => (ran !== null && (busy() || (ran.at !== null && response?.render.at === ran.at)) ? ran.name : null);
 
   // ---- the findings, in a popover (page) or a sheet (rail)
   let panel: PanelHandle | null = null;
   let closeSurface: ((restoreFocus?: boolean) => void) | null = null;
 
-  const view = (): PanelView => panelOf(response, error, busy(), Date.now(), host.snapshot()?.locale ?? 'en', options.renders);
+  const view = (): PanelView => panelOf(response, error, busy(), Date.now(), host.snapshot()?.locale ?? 'en', options.renders, ranWall());
 
   const paint = (): void => {
     const next = badgeOf(response, error, busy());
@@ -270,7 +278,8 @@ export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle
       }
     }
     const nowBusy = busy();
-    if (wasBusy && !nowBusy && response && error === null) announce(runResultOf(response));
+    if (ran !== null && ran.at === null && !nowBusy && response !== null) ran.at = response.render.at;
+    if (wasBusy && !nowBusy && response && error === null) announce(runResultOf(response, ranWall()));
     wasBusy = nowBusy;
     paint();
     poll();
@@ -312,12 +321,14 @@ export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle
     wasBusy = true;
     paint();
     const wallNow = options.wall?.() ?? null;
-    announce(wallNow === null ? 'Checking the rendering…' : `Checking the rendering of ${wallNow.name}…`);
+    ran = wallNow === null ? null : { name: wallNow.name, at: null };
+    announce(wallNow === null ? 'Checking the rendering…' : `Checking the rendering of ${theWall(wallNow.name)}…`);
     try {
       await client.call('POST /designs/:slug/checks/run', { params: { slug }, body: wallNow === null ? {} : { wall: wallNow.id } });
       jobStarted = true;
     } catch (failure) {
       requested = false;
+      ran = null;
       wasBusy = false;
       lastAnnounced = '';
       live.textContent = '';
@@ -339,13 +350,16 @@ export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle
       panel = null;
       button.setAttribute('aria-expanded', 'false');
     };
+    // With several walls the header names the open one, the wall Check rendering is for (seen on touch too, unlike its tooltip).
+    const wallNow = options.wall?.() ?? null;
+    const title = wallNow === null ? 'Checks' : `Checks · ${wallWords(wallNow.name)}`;
     if (compact) {
-      const sheet = openSheet(options.host, { title: 'Checks', variant: 'full', onClose: release });
+      const sheet = openSheet(options.host, { title, variant: 'full', onClose: release });
       sheet.body.append(handle.body);
       sheet.foot.append(handle.foot);
       closeSurface = () => sheet.close();
     } else {
-      const popover = openPopover(options.host, button, { title: 'Checks', onClose: release });
+      const popover = openPopover(options.host, button, { title, onClose: release });
       popover.body.append(handle.body);
       popover.foot.append(handle.foot);
       closeSurface = (restoreFocus) => popover.close(restoreFocus);

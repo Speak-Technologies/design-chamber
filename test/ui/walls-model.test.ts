@@ -38,6 +38,7 @@ import {
   wallsViewOf,
   WALLS_UNREADABLE,
   WALLS_VIEWING,
+  wallGoneSentence,
 } from '../../src/ui/model/walls-model.ts';
 
 const screen = (id: string, wall?: string): Screen => ({ id, title: id.toUpperCase(), file: `screens/${id}.html`, ...(wall !== undefined ? { wall } : {}) });
@@ -325,4 +326,9 @@ test('a step’s wall is named from where its screen is', () => {
   assert.equal(stepWallName(view.resolution, 'home'), 'Site');
   assert.equal(stepWallName(view.resolution, null), null);
   assert.equal(stepWallName(view.resolution, 'nope'), null);
+});
+
+test('the open wall removed by someone else: what shows now, in a quiet sentence', () => {
+  assert.equal(wallGoneSentence('Admin', 'Site'), 'The Admin wall was removed. Showing Site.');
+  assert.equal(wallGoneSentence('Back wall', 'Main'), 'The Back wall was removed. Showing Main.');
 });

@@ -329,6 +329,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
         camera.apply();
         reportView();
       }
+      if (!structureChanged && !placementChanged) boards.paintGhost();
       pins.paintAll();
       for (const board of boards.values()) boards.paintLabel(board);
       popovers.refresh();

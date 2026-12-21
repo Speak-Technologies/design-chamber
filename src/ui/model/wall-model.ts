@@ -254,6 +254,9 @@ export const separatingScale = (spots: readonly PinSpot[], scale: number, size: 
 };
 
 /** Widest a label of the rightmost column may grow past its artboard, screen px. */
+/** Screen px a board label's controls reach above its 22 px line under a finger, to a 44 px target (sizes.css). */
+export const LABEL_TOUCH_REACH = 22;
+
 export const LABEL_TAIL_MAX = 260;
 
 /**

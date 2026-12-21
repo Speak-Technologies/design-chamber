@@ -135,6 +135,17 @@ export const screenMenu = (input: ScreenMenuInput): ScreenMenu => {
 export const ghostVisible = (input: { kind: 'canvas' | 'page'; mode: 'edit' | 'play' | 'present'; viewing: boolean; count: number; wallCount?: number }): boolean =>
   input.kind === 'canvas' && input.mode === 'edit' && !input.viewing && input.count < SCREENS_MAX && (input.wallCount ?? 0) < SCREENS_PER_WALL_MAX;
 
+/**
+ * At a cap the "+ Screen" board stays where it was, off, and says why and what to do: the canvas's 120 first (no wall has
+ * room then), else the open wall's 40. Null where it adds a screen or would not show at all.
+ */
+export const ghostFull = (input: { kind: 'canvas' | 'page'; mode: 'edit' | 'play' | 'present'; viewing: boolean; count: number; wallCount?: number }): string | null => {
+  if (input.kind !== 'canvas' || input.mode !== 'edit' || input.viewing) return null;
+  if (input.count >= SCREENS_MAX) return `This canvas has ${SCREENS_MAX} screens, the most it holds. Move some to the trash to add more.`;
+  if ((input.wallCount ?? 0) >= SCREENS_PER_WALL_MAX) return `This wall has ${SCREENS_PER_WALL_MAX} screens, the most it holds. Add a wall or move screens.`;
+  return null;
+};
+
 /** The ghost board's height in world px (its width is the first viewport's). */
 export const GHOST_HEIGHT = 240;
 

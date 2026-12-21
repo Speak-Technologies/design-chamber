@@ -61,6 +61,11 @@ export const run = async (helpers) => {
     check(JSON.stringify(await tabs()) === JSON.stringify(['Main:3*']), `${tag}: one tab, Main, with its 3 screens (${JSON.stringify(await tabs())})`);
     check(await visible('.dc-wall-add'), `${tag}: Add wall is there`);
     await p.shot(`${tag}-1-one-wall`);
+    await p.click('.dc-label-menu[aria-label^="Actions for screen Pric"]');
+    const oneWallItems = await p.guest('return [...doc.querySelectorAll(".dc-popup [role=menuitem]")].map((n) => n.textContent.trim())');
+    check(oneWallItems.length > 0 && !oneWallItems.some((one) => one.startsWith('Move to wall')), `${tag}: with one wall a board's ⋯ has no Move to wall (${oneWallItems.join(', ')})`);
+    await p.key('Escape');
+    await p.settle(200);
 
     // 2. add a wall
     await p.click('.dc-wall-add');
@@ -132,6 +137,54 @@ export const run = async (helpers) => {
     check((await p.guest('return doc.querySelector(".dc-zoom-label")?.textContent')) === mainCamera, `${tag}: Main comes back at the zoom it was left at (${mainCamera}, Admin was ${adminCamera})`);
     await p.shot(`${tag}-5-switched`);
 
+    // 5b. Checks with several walls: the header names the open wall, Check rendering runs for it and the result says so.
+    // The fake backend can't render, so the scenario answers the checks routes itself.
+    const checksOf = (render) => ({ body: { static: { findings: [], partial: false, at: new Date().toISOString() }, render, counts: { errors: 0, warnings: 0, notes: 0 }, canRun: true, browser: true } });
+    await p.route('GET /designs/:slug/checks', checksOf({ state: 'none', at: null, artboards: 0, skipped: 0, findings: [] }));
+    await p.click('.dc-checks-badge');
+    await checkSoon(async () => (await text('.dc-checks-panel'))?.includes('hasn') === true, `${tag}: the Checks panel opens`);
+    check((await text('.dc-pop-title')) === 'Checks · Main wall', `${tag}: its header names the open wall (${await text('.dc-pop-title')})`);
+    await p.route('GET /designs/:slug/checks', checksOf({ state: 'fresh', at: new Date().toISOString(), artboards: 4, skipped: 0, findings: [] }));
+    await p.route('POST /designs/:slug/checks/run', { body: { state: 'running' } });
+    await p.click('.dc-pop-foot .oc-sdk-btn', { text: 'Check rendering' });
+    await checkSoon(async () => (await text('.dc-checks-render')) === 'Checked the Main wall: rendered 4 artboards just now.', `${tag}: the result names the wall it checked (${await text('.dc-checks-render')})`);
+    await p.shot(`${tag}-5b-checks-wall`);
+    await p.key('Escape');
+    await p.route('GET /designs/:slug/checks', null);
+    await p.route('POST /designs/:slug/checks/run', null);
+    await p.settle(200);
+
+    // 5c. A board's ⋯ menu moves its screen to another wall too (no Shift+click first): the same menu and notice.
+    await p.click('.dc-label-menu[aria-label^="Actions for screen Pric"]');
+    const boardItems = await p.guest('return [...doc.querySelectorAll(".dc-popup [role=menuitem]")].map((n) => n.textContent.trim())');
+    check(boardItems.some((one) => one.startsWith('Move to wall')), `${tag}: a board's ⋯ menu has Move to wall (${boardItems.join(', ')})`);
+    check(boardItems.findIndex((one) => one.startsWith('Move to wall')) < boardItems.findIndex((one) => one.startsWith('Move to trash')), `${tag}: before Move to trash`);
+    await p.click('.dc-popup [role="menuitem"]', { text: 'Move to wall' });
+    await p.waitFor('return [...doc.querySelectorAll(".dc-popup [role=menuitem]")].some((n) => n.textContent.includes("Admin"))', 'the walls menu');
+    await p.shot(`${tag}-5c-board-move-menu`);
+    await p.click('.dc-popup [role="menuitem"]', { text: 'Admin' });
+    await checkSoon(async () => JSON.stringify(await tabs()) === JSON.stringify(['Main:1*', 'Admin:2']), `${tag}: Pricing went to Admin (${JSON.stringify(await tabs())})`);
+    check((await noticeTitle()).toLowerCase().includes('moved'), `${tag}: the same notice says it (${await noticeTitle()})`);
+    await p.click('.dc-notices .oc-sdk-btn', { text: 'Undo' });
+    await checkSoon(async () => JSON.stringify(await tabs()) === JSON.stringify(['Main:2*', 'Admin:1']), `${tag}: Undo brings it back (${JSON.stringify(await tabs())})`);
+    await p.settle(300);
+
+    // The open tab names the panel it shows, and the panel says which tab names it.
+    const tabPanel = () => p.guest(`const tab = doc.querySelector('.dc-wall-tab-button[aria-selected="true"]'); const panel = tab && doc.getElementById(tab.getAttribute('aria-controls')); return panel ? [panel.getAttribute('role'), panel.getAttribute('aria-labelledby') === tab.id, tab.textContent.includes('Admin')].join('|') : null`);
+    await p.click(TAB('admin'));
+    await checkSoon(async () => (await tabPanel()) === 'tabpanel|true|true', `${tag}: the open tab controls the tabpanel and names it (${await tabPanel()})`);
+
+    // 5d. The agent removes the open wall: the first wall opens and a quiet notice says which went and which shows now.
+    await p.click(TAB('admin'));
+    await checkSoon(async () => (await tabs()).includes('Admin:1*'), `${tag}: Admin is open (${JSON.stringify(await tabs())})`);
+    await p.guest(`win.__dcFake.walls.seed(${q(SLUG)}, ${q([{ id: 'main', name: 'Main', screens: ['home', 'pricing', 'checkout'] }])}); win.__dcFake.writeFile(${q(SLUG)}, 'notes.md', 'the agent was here'); return true`);
+    await checkSoon(async () => JSON.stringify(await tabs()) === JSON.stringify(['Main:3*']), `${tag}: Main opens when Admin is gone (${JSON.stringify(await tabs())})`);
+    await checkSoon(async () => (await noticeTitle()).includes('The Admin wall was removed. Showing Main.'), `${tag}: a notice says so (${await noticeTitle()})`);
+    await p.shot(`${tag}-5d-wall-removed`);
+    await p.guest(`win.__dcFake.walls.seed(${q(SLUG)}, ${q([{ id: 'main', name: 'Main', screens: ['pricing', 'checkout'] }, { id: 'admin', name: 'Admin', screens: ['home'] }])}); win.__dcFake.writeFile(${q(SLUG)}, 'notes.md', 'and put it back'); return true`);
+    await checkSoon(async () => JSON.stringify(await tabs()) === JSON.stringify(['Main:2*', 'Admin:1']), `${tag}: Admin is back, Main still open (${JSON.stringify(await tabs())})`);
+    await p.settle(300);
+
     // 6. rename, reorder, duplicate, delete
     await p.key('F2', { focus: TAB('main') });
     check((await p.guest('return doc.activeElement?.className ?? null')) === 'dc-wall-input', `${tag}: F2 renames in place`);
@@ -173,6 +226,8 @@ export const run = async (helpers) => {
     await p.click('.dc-sheet .oc-sdk-btn', { text: 'Delete wall' });
     await checkSoon(async () => (await tabs()).length === 2, `${tag}: the wall is deleted (${JSON.stringify(await tabs())})`);
     check((await noticeTitle()).includes('Deleted Site copy'), `${tag}: a notice says it with Undo (${await noticeTitle()})`);
+    await p.settle(400);
+    check(!(await noticeTitle()).includes('Site copy wall was removed'), `${tag}: the user's own delete is not reported as a removal (${await noticeTitle()})`);
     await p.click('.dc-notices .oc-sdk-btn', { text: 'Undo' });
     await checkSoon(async () => (await tabs()).length === 3, `${tag}: Undo brings the wall back (${JSON.stringify(await tabs())})`);
 
@@ -196,6 +251,7 @@ export const run = async (helpers) => {
     check((await tabs()).length === 20, `${tag}: twenty walls draw twenty tabs`);
     const addTitle = await p.guest('return doc.querySelector(".dc-wall-add")?.getAttribute("title") ?? null');
     check((await p.guest('return doc.querySelector(".dc-wall-add")?.disabled === true')) && addTitle === 'A canvas holds up to 20 walls.', `${tag}: Add wall is off with the cap sentence (${addTitle})`);
+    check((await text('.dc-wall-hidden')) === 'A canvas holds up to 20 walls.', `${tag}: and says it under the tabs, seen without a pointer (${await text('.dc-wall-hidden')})`);
     await p.shot(`${tag}-7b-cap`);
     await p.close();
   }

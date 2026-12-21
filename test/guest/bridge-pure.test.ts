@@ -95,6 +95,32 @@ test('anchor: text is normalised and capped; opening tag escaped and capped', ()
   assert.equal(normalizeText(' a \t b '), 'a b');
 });
 
+test('anchor: the text reads as words: blocks and line breaks part them, inline tags inside a word never do', () => {
+  // The tester's div: a heading and a paragraph with no whitespace between them in the file.
+  assert.equal(elementText(h('div', {}, h('h3', {}, 'Pick a rhythm'), h('p', {}, 'We roast on Mondays'))), 'Pick a rhythm We roast on Mondays');
+  assert.equal(elementText(h('h1', {}, 'Roasted this week.', h('br'), 'On your doorstep.')), 'Roasted this week. On your doorstep.');
+  assert.equal(elementText(h('div', {}, 'Total', h('div', {}, '$14'), 'a month')), 'Total $14 a month', 'text right before and after a block stays apart from it');
+  assert.equal(elementText(h('ul', {}, h('li', {}, 'Light'), h('li', {}, 'Medium'), h('li', {}, 'Dark'))), 'Light Medium Dark');
+  assert.equal(elementText(h('section', {}, h('h2', {}, 'Plans'), h('div', {}, h('p', {}, 'One'), h('p', {}, 'Two')))), 'Plans One Two');
+  // Inline: a bold letter inside a word, a link, a code span: no space added.
+  assert.equal(elementText(h('p', {}, 'Sh', h('b', {}, 'i'), 'p faster')), 'Ship faster');
+  assert.equal(elementText(h('p', {}, 'Read the ', h('a', { href: '#' }, 'guide'), '.')), 'Read the guide.');
+  assert.equal(elementText(h('p', {}, 'Run ', h('code', {}, 'npm'), h('span', {}, 'i'), h('em', {}, h('strong', {}, 'now')))), 'Run npminow');
+  // Still one space at most, trimmed, capped.
+  assert.equal(elementText(h('div', {}, '  ', h('p', {}, ' A '), '\n', h('p', {}, 'B'), ' ')), 'A B');
+  assert.equal(elementText(h('div', {}, ...Array.from({ length: 300 }, () => h('p', {}, 'word')))).length, ANCHOR_TEXT_MAX);
+});
+
+test('anchor: a comment saved with the old run-together text still finds its part, and so does a new one', () => {
+  const card = () => h('div', { class: 'card' }, h('h3', {}, 'Pick a rhythm'), h('p', {}, 'We roast on Mondays and ship the same day'));
+  const doc = fakeDocument(h('body', {}, h('main', {}, h('div', {}, 'Something else entirely here'), card())));
+  const glued = resolveAnchor(doc, { selector: 'main > div.gone', text: 'Pick a rhythmWe roast on Mondays', html: '<div class="card">' });
+  assert.equal(glued.found && glued.element?.classList.includes('card'), true, 'old text');
+  const spaced = resolveAnchor(doc, { selector: 'main > div.gone', text: 'Pick a rhythm We roast on Mondays', html: '<div class="card">' });
+  assert.equal(spaced.found && spaced.element?.classList.includes('card'), true, 'new text');
+  assert.equal(resolveAnchor(doc, { selector: 'main > div.gone', text: 'Pick a rhythm We roast on Fridays', html: '<div>' }).found, false, 'different words');
+});
+
 test('anchor: exact when the stored selector still matches an element with the stored tag', () => {
   const h1 = h('h1', { class: 'title' }, 'Ship faster with fewer meetings');
   const doc = fakeDocument(h('body', {}, h('main', {}, h1)));

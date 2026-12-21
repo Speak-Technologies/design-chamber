@@ -351,17 +351,26 @@ export const mountWallStrip = (options: WallStripOptions): WallStrip => {
     more.disabled = busy || editing !== null;
     more.setAttribute('aria-label', current ? `Actions for ${current.name}` : 'Wall actions');
     more.title = off ?? (current ? `Actions for ${current.name}` : 'Wall actions');
-    const addOff = off ?? options.addOff();
+    const capped = options.addOff();
+    const addOff = off ?? capped;
     add.set({ disabled: busy || editing !== null || addOff !== null, title: addOff ?? 'Add a wall' });
-    const line = current ? hiddenLine(current) : null;
-    hint.textContent = line ?? '';
-    hint.hidden = line === null;
+    // Under the tabs: screens past the wall's cap, and at the walls' cap why Add wall is off (seen on touch, unlike its tooltip).
+    const line = [current ? hiddenLine(current) : null, capped].filter((one): one is string => one !== null).join(' ');
+    hint.textContent = line;
+    hint.hidden = line === '';
     if (focusAfter !== null || (hadFocus && editing === null && document.activeElement === document.body)) {
       const target = tabEl(focusAfter ?? view.open);
       focusAfter = null;
       target?.focus({ preventScroll: true });
     }
     tabEl(view.open)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // The panel the tabs show is named by the open tab (its aria-label stays as the fallback while that tab is a name field).
+    const openId = tabEl(view.open)?.id;
+    const panel = options.panelId === undefined ? null : document.getElementById(options.panelId);
+    if (panel !== null) {
+      if (openId) panel.setAttribute('aria-labelledby', openId);
+      else panel.removeAttribute('aria-labelledby');
+    }
   };
 
   return {
