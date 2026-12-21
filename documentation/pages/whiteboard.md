@@ -615,7 +615,7 @@ in its own file (`arrange.ts`, `minimap.ts`, `find-bar.ts`, `link-editor.ts`, `p
 - A **Pages** button sits beside the page strip (the icon alone under 440 px, the word at 480 px and wider, the page's name
   on the phone, where it replaces the strip). It opens a tree of the board's pages, up to three levels, each row with its
   item count. A click opens the page; the breadcrumb ("Plan / Q1 / January") shows where you are and every part but
-  the last jumps. Under 440 px it hangs under the top row.
+  the last jumps. On the rail (any width) and the phone it hangs under the top row; on the full-screen page it sits beside the button.
 - In the tree: arrows move, Left and Right fold and unfold, **Alt+Up/Down** reorder, **Alt+Left** takes a page out one
   level, **Alt+Right** puts it inside the page above, **F2** renames, **Shift+F10** or the row's ⋯ opens its menu (Move
   into, Make top level, Add page inside, Delete page). Dragging does the same with a line showing where the page lands

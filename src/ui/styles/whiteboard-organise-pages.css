@@ -121,15 +121,15 @@
   flex: 0 1 auto;
   font-weight: 600;
 }
-/* Narrower than 440 px there is no room beside the button: the path hangs under it as a small label. */
+/* Anywhere but the full-screen page (the rail at any width, the phone) there is no room beside the button: the path hangs under the top row as a small label. */
 /* It hangs from the top row (not from the button, which sits part way along it), so it starts at the rail's left edge. */
-.dc-wb-chrome:not([data-width='wide']) .dc-wb-top:has(.dc-pg-crumb:not([hidden])) {
+.dc-wb-chrome:not([data-layout='page']) .dc-wb-top:has(.dc-pg-crumb:not([hidden])) {
   position: relative;
 }
-.dc-wb-chrome:not([data-width='wide']) .dc-pg:has(.dc-pg-crumb:not([hidden])) {
+.dc-wb-chrome:not([data-layout='page']) .dc-pg:has(.dc-pg-crumb:not([hidden])) {
   position: static;
 }
-.dc-wb-chrome:not([data-width='wide']) .dc-pg-crumb:not([hidden]) {
+.dc-wb-chrome:not([data-layout='page']) .dc-pg-crumb:not([hidden]) {
   position: absolute;
   top: calc(100% + var(--dc-s1));
   inset-inline-start: 0;
