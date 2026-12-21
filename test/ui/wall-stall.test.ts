@@ -7,16 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { PRESENT_READY_TIMEOUT_MS } from '../../src/ui/model/present-model.ts';
-import { WALL_READY_TIMEOUT_MS, acceptsReady, frameStallMessage, shouldStall } from '../../src/ui/model/wall-model.ts';
-
-test('a stalled frame says which step never came: the frame opening, or the screen starting', () => {
-  const unopened = frameStallMessage(false);
-  const opened = frameStallMessage(true);
-  assert.notEqual(unopened, opened);
-  assert.match(unopened, /never opened/);
-  assert.match(opened, /never finished starting/);
-  for (const text of [unopened, opened]) assert.ok(!text.includes('—'), 'no em dash');
-});
+import { WALL_READY_TIMEOUT_MS, acceptsReady, shouldStall } from '../../src/ui/model/wall-model.ts';
 
 test('the wall waits longer than the Present stage before it gives up on a frame (a phone is slow, a design may be big)', () => {
   assert.ok(WALL_READY_TIMEOUT_MS > PRESENT_READY_TIMEOUT_MS);
@@ -56,7 +47,7 @@ test('an error that was not the stall, and a screen already shown or not started
   assert.equal(acceptsReady('idle', false, true), false);
 });
 
-test('the 20 s timer gives up only on the load it was started for, and only while that load is still going', () => {
+test('the stall timer gives up only on the load it was started for, and only while that load is still going', () => {
   assert.equal(shouldStall(3, 3, 'loading'), true);
   assert.equal(shouldStall(2, 3, 'loading'), false, 'a newer load has started');
   assert.equal(shouldStall(3, 3, 'ready'), false, 'it already showed');

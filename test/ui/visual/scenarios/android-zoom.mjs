@@ -78,7 +78,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, listReady, wallRe
   }
 
   // A frame that opens but never starts (on the Android app every frame stayed "Loading" for good): after the wall's
-  // timeout it says how far it got, with Try again, and Try again shows the screen once the design can start.
+  // timeout it names the step it stopped at, with Try again and Copy details, and Try again shows the screen once the design can start.
   {
     const tag = 'android-zoom-page-1400-dark-stall';
     const p = await openPage({ width: 1400, height: 860, surface: 'page', theme: 'dark', label: tag });
@@ -86,17 +86,46 @@ export const run = async ({ PHONE, openPage, check, checkSoon, listReady, wallRe
     await listReady(p);
     await p.guest(`win.__dcFake.stallFrames(${q(SLUG)}, true)`);
     await p.click(`.dc-card[data-slug="${SLUG}"]`);
-    await p.waitFor('return !!doc.querySelector(".dc-board[data-state=\\"loading\\"]")', 'a board to start loading', 10000);
+    await p.waitFor('return !!doc.querySelector(".dc-board[data-state=\\"loading\\"]")', 'a board to start loading', 20000);
     await p.settle(1500);
     check(await p.guest('return !doc.querySelector(".dc-board[data-state=\\"error\\"]")'), `${tag}: still loading before the timeout`);
-    await p.waitFor('return !!doc.querySelector(".dc-board[data-state=\\"error\\"]")', 'a stalled board to give up', 26000);
+    await p.waitFor('return !!doc.querySelector(".dc-board[data-state=\\"error\\"]")', 'a stalled board to give up', 30000);
     const said = await p.guest('return doc.querySelector(".dc-board[data-state=\\"error\\"] .dc-placeholder")?.textContent ?? ""');
-    check(said.includes('didn’t load') && said.includes('never finished starting') && said.includes('Try again'), `${tag}: the stalled board says how far it got, with Try again (${said})`);
+    check(said.includes('didn’t load') && said.includes('Stopped at step 4 of 4: the frame loaded but never answered.') && said.includes('Try again') && said.includes('Copy details'), `${tag}: the stalled board names the step it stopped at, with Try again and Copy details (${said})`);
     await p.shot(`${tag}-1-stalled`);
+    await copiedReport(p, tag, check, checkSoon);
     await p.guest(`win.__dcFake.stallFrames(${q(SLUG)}, false)`);
     await p.click('.dc-board[data-state="error"] .dc-placeholder .oc-sdk-btn');
     await checkSoon(() => p.guest('return doc.querySelectorAll(".dc-board[data-state=\\"ready\\"]").length > 0'), `${tag}: Try again shows the screen`, 15000);
     await p.shot(`${tag}-2-retried`);
     await p.close();
   }
+
+  // The same on the phone with a page design: the full-screen page view also stops spinning, names the step and copies the report.
+  for (const theme of ['dark', 'light']) {
+    const PAGE = 'invoice-template';
+    const tag = `android-zoom-phone-390-${theme}-page-stall`;
+    const p = await openPage({ ...PHONE, surface: 'page', theme, label: tag });
+    console.log(tag);
+    await listReady(p);
+    await p.guest(`win.__dcFake.stallFrames(${q(PAGE)}, true)`);
+    await p.click(`.dc-row[data-slug="${PAGE}"] .dc-row-main`);
+    await p.waitFor('return !!doc.querySelector(".dc-board[data-state=\\"loading\\"]")', 'the page to start loading', 20000);
+    await p.waitFor('return !!doc.querySelector(".dc-board[data-state=\\"error\\"]")', 'the stalled page to give up', 30000);
+    const said = await p.guest('return doc.querySelector(".dc-board[data-state=\\"error\\"] .dc-placeholder")?.textContent ?? ""');
+    check(said.includes('Stopped at step 4 of 4') && said.includes('Copy details'), `${tag}: the stalled page names the step it stopped at (${said})`);
+    await p.shot(`${tag}-1-stalled`);
+    await copiedReport(p, tag, check, checkSoon);
+    await p.close();
+  }
+};
+
+/** Copy details puts the plain-text report on the clipboard: the stopped step, the self-test, and no address. */
+const copiedReport = async (p, tag, check, checkSoon) => {
+  const before = JSON.parse(await p.host('JSON.stringify(window.__host.clipboard.length)'));
+  await p.guest(`[...doc.querySelectorAll('.dc-board[data-state="error"] .dc-placeholder .oc-sdk-btn')].find((b) => b.textContent.includes('Copy details')).click()`);
+  await checkSoon(async () => JSON.parse(await p.host('JSON.stringify(window.__host.clipboard.length)')) > before, `${tag}: Copy details wrote to the clipboard`, 8000);
+  const text = JSON.parse(await p.host('JSON.stringify(window.__host.clipboard.at(-1))'));
+  check(text.includes('Stopped at: before frame answered ready') && text.includes('frame loaded:') && /Self-test \(tiny frames made the same way\): blob \d+ ms, srcdoc \d+ ms, data \d+ ms/.test(text), `${tag}: the report names the step and the self-test (${text.replace(/\n/g, ' | ')})`);
+  check(!/https?:\/\//.test(text) && !text.includes(':\\') && !/\/home\/|\/Users\//.test(text), `${tag}: the report holds no address or path`);
 };
