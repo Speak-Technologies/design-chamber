@@ -10817,11 +10817,14 @@ ${FILED_BY_YOU}` : "";
     x: rect.x + rect.w * point.x - scroll.x,
     y: rect.y + rect.h * point.y - scroll.y
   });
-  var WALL_READY_TIMEOUT_MS = 2e4;
-  var frameStallMessage = (opened) => opened ? "The screen opened but never finished starting." : "The screen arrived but its frame never opened on this device.";
+  var WALL_READY_TIMEOUT_MS = 12e3;
   var acceptsReady = (state, stalled, recover) => state === "loading" || state === "error" && stalled && recover;
+  var readyTimerMs = (ms, recover, phase, elapsedMs) => {
+    if (!recover) return phase === "document" ? ms : null;
+    return phase === "request" ? ms : Math.max(0, ms - elapsedMs);
+  };
   var shouldStall = (mine, token, state) => mine === token && state === "loading";
-  var PHONE_LIVE_FRAMES_MAX = 2;
+  var PHONE_LIVE_FRAMES_MAX = 4;
   var liveBudget = (compact, form) => form === "phone" ? PHONE_LIVE_FRAMES_MAX : compact ? RAIL_LIVE_FRAMES_MAX : PAGE_LIVE_FRAMES_MAX;
   var liveBoards = (boards, camera, surface, budget, margin) => {
     const left = -surface.w * margin;
@@ -11183,27 +11186,27 @@ ${FILED_BY_YOU}` : "";
     includeDirections: choices.includeDirections,
     notes: choices.notes
   });
-  var initialSlideSize = (viewports, remembered, presentViewport) => {
+  var initialSlideSize = (viewports, remembered2, presentViewport) => {
     const has = (id) => id !== null && id !== void 0 && viewports.some((viewport) => viewport.id === id);
-    if (has(remembered)) return remembered;
+    if (has(remembered2)) return remembered2;
     if (has(presentViewport)) return presentViewport;
     return viewports[0]?.id ?? null;
   };
-  var initialChoices = (context, remembered) => {
+  var initialChoices = (context, remembered2) => {
     const ids = new Set(context.viewports.map((viewport) => viewport.id));
-    let off = remembered.off.filter((id) => ids.has(id));
+    let off = remembered2.off.filter((id) => ids.has(id));
     if (off.length >= ids.size) off = [];
-    const what = context.isPage ? "all" : context.screen !== null ? "screen" : remembered.what === "wall" && context.kind === "png" ? "wall" : "all";
+    const what = context.isPage ? "all" : context.screen !== null ? "screen" : remembered2.what === "wall" && context.kind === "png" ? "wall" : "all";
     return {
       what,
       screen: context.isPage ? null : context.screen,
       off,
-      length: remembered.length,
-      scale: remembered.scale,
+      length: remembered2.length,
+      scale: remembered2.scale,
       includeComments: false,
-      slideSize: initialSlideSize(context.viewports, remembered.slideSize, context.presentViewport),
-      includeDirections: remembered.includeDirections,
-      notes: remembered.notes
+      slideSize: initialSlideSize(context.viewports, remembered2.slideSize, context.presentViewport),
+      includeDirections: remembered2.includeDirections,
+      notes: remembered2.notes
     };
   };
   var SLIDES_PICTURES_NOTE = "Slides are pictures of each screen. Text isn\u2019t editable in PowerPoint.";
@@ -16012,8 +16015,8 @@ ${view2.error.message}` : "";
     const scope = createScope();
     const locale = host.snapshot()?.locale ?? "en";
     const context = { kind: options.kind, isPage: options.isPage, viewports: options.viewports, screen: options.screen?.id ?? null, presentViewport: options.presentViewport ?? null };
-    let remembered = readRememberedExport(void 0);
-    let choices = initialChoices(context, remembered);
+    let remembered2 = readRememberedExport(void 0);
+    let choices = initialChoices(context, remembered2);
     let plan = { state: "loading" };
     let planToken = 0;
     let starting = false;
@@ -16225,8 +16228,8 @@ ${view2.error.message}` : "";
       paintOutcome();
       try {
         const job = await startExport(exportBodyOf({ kind: options.kind, slug: options.slug, viewports: options.viewports, version: options.version?.id ?? null, showAt: options.showAt }, choices));
-        remembered = rememberedOf(choices, remembered);
-        void host.storage.set(exportStorageKey(options.slug), remembered);
+        remembered2 = rememberedOf(choices, remembered2);
+        void host.storage.set(exportStorageKey(options.slug), remembered2);
         starting = false;
         sheet.close();
         options.onStarted(job);
@@ -16244,9 +16247,9 @@ ${view2.error.message}` : "";
     queueMicrotask(() => focusFirstField());
     void host.storage.get(exportStorageKey(options.slug)).then((raw) => {
       if (!sheet.el.isConnected) return;
-      remembered = readRememberedExport(raw);
+      remembered2 = readRememberedExport(raw);
       if (touched) return;
-      const next = initialChoices(context, remembered);
+      const next = initialChoices(context, remembered2);
       if (JSON.stringify(next) === JSON.stringify(choices)) return;
       choices = next;
       paintFields();
@@ -18305,6 +18308,171 @@ ${view2.error.message}` : "";
     };
   };
 
+  // src/guest/frame-trace.ts
+  var FRAME_STEPS = ["asked", "read", "created", "loaded", "answered", "sized"];
+  var STEP_NAMES = {
+    asked: "design file asked for",
+    read: "design file read",
+    created: "frame created",
+    loaded: "frame loaded",
+    answered: "frame answered ready",
+    sized: "first paint reported"
+  };
+  var createFrameTracer = (now = () => Date.now()) => {
+    const start = now();
+    const at = { asked: 0 };
+    let loads = 0;
+    let feed2;
+    const mark = (step2) => {
+      if (at[step2] === void 0) at[step2] = Math.max(0, Math.round(now() - start));
+    };
+    return {
+      mark,
+      load: () => {
+        if (at.created === void 0) return;
+        loads += 1;
+        mark("loaded");
+      },
+      feed: (kind, fallback) => {
+        feed2 = { kind, fallback, atMs: Math.max(0, Math.round(now() - start)) };
+      },
+      get: () => ({ at: { ...at }, loads, ...feed2 ? { feed: { ...feed2 } } : {} })
+    };
+  };
+  var lastStep = (trace) => {
+    let last = "asked";
+    for (const step2 of FRAME_STEPS) {
+      if (trace.at[step2] === void 0) break;
+      last = step2;
+    }
+    return last;
+  };
+  var stalledStep = (trace) => {
+    const next = FRAME_STEPS[FRAME_STEPS.indexOf(lastStep(trace)) + 1];
+    return next ?? null;
+  };
+  var stallSentence = (trace) => {
+    switch (lastStep(trace)) {
+      case "asked":
+        return "Taking too long: the design file has not come back from the service.";
+      case "read":
+        return "The design file was read but its frame was never made.";
+      case "created":
+        return "The frame was created but has not loaded on this device.";
+      case "loaded":
+        return "The frame loaded but has not answered.";
+      case "answered":
+      case "sized":
+        return "The screen started late. Try again to show it.";
+    }
+  };
+  var VERSION_WAIT_MS = 1500;
+  var versionWithin = (ask, ms = VERSION_WAIT_MS) => new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    ask().then(
+      (answer) => {
+        clearTimeout(timer);
+        resolve(answer.version);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(null);
+      }
+    );
+  });
+  var msOf = (value) => value === null || value === void 0 ? "never" : `${value} ms`;
+  var feedLine = (feed2) => {
+    if (!feed2) return "Feed: none yet";
+    if (feed2.kind === "blob") return "Feed: blob";
+    return feed2.fallback ? `Feed: srcdoc (fallback at ${feed2.atMs} ms, the blob frame did not answer)` : "Feed: srcdoc (a blob frame did not answer earlier)";
+  };
+  var panelDocumentOf = (href) => {
+    if (href === "about:srcdoc") return "srcdoc";
+    if (href.startsWith("http:") || href.startsWith("https:")) return "served";
+    return "other";
+  };
+  var frameReportText = (report) => {
+    const { trace, environment: environment2, probe } = report;
+    const steps = FRAME_STEPS.map((step2) => `  ${STEP_NAMES[step2]}: ${msOf(trace.at[step2])}`);
+    const stalled = stalledStep(trace);
+    return [
+      "Design Chamber frame report (issue #54)",
+      `Extension: ${environment2.extensionVersion ?? "unknown"}`,
+      `Surface: ${environment2.surface ?? "unknown"}, ${environment2.formFactor ?? "unknown"}`,
+      `Panel document: ${environment2.panelDocument}`,
+      `Secure context: ${environment2.secureContext ? "yes" : "no"}`,
+      `User agent: ${environment2.userAgent}`,
+      `Stopped at: ${stalled === null ? "none" : `before ${STEP_NAMES[stalled]}`}`,
+      `Waited: ${report.waitedMs} ms`,
+      `Frame load events: ${trace.loads}`,
+      feedLine(trace.feed),
+      "Steps:",
+      ...steps,
+      probe === null ? "Self-test: not run" : `Self-test (tiny frames made the same way): blob ${msOf(probe.blob)}, srcdoc ${msOf(probe.srcdoc)}, data ${msOf(probe.data)}`
+    ].join("\n");
+  };
+  var FRAME_PROBE_TIMEOUT_MS = 4e3;
+  var probeDocument = (kind, nonce) => `<!doctype html><html><head><script>parent.postMessage({dcFrameProbe:${JSON.stringify(nonce)},kind:${JSON.stringify(kind)}},"*")<\/script></head><body></body></html>`;
+  var probeAnswerOf = (data, nonce) => {
+    if (typeof data !== "object" || data === null) return null;
+    const record2 = data;
+    if (record2.dcFrameProbe !== nonce) return null;
+    return record2.kind === "blob" || record2.kind === "srcdoc" || record2.kind === "data" ? record2.kind : null;
+  };
+  var probeOnce = null;
+  var probeFrameKinds = (doc = document) => {
+    if (probeOnce) return probeOnce;
+    probeOnce = new Promise((resolve) => {
+      const win = doc.defaultView;
+      const result = { blob: null, srcdoc: null, data: null };
+      if (!win || !doc.body) {
+        resolve(result);
+        return;
+      }
+      const bytes = new Uint8Array(8);
+      win.crypto.getRandomValues(bytes);
+      const nonce = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      const started2 = Date.now();
+      const frames = /* @__PURE__ */ new Map();
+      let blobUrl = null;
+      const finish2 = () => {
+        win.removeEventListener("message", onMessage);
+        for (const frame of frames.values()) frame.remove();
+        if (blobUrl !== null) URL.revokeObjectURL(blobUrl);
+        clearTimeout(timer);
+        resolve(result);
+      };
+      const onMessage = (event) => {
+        const kind = probeAnswerOf(event.data, nonce);
+        if (kind === null || event.source !== frames.get(kind)?.contentWindow) return;
+        if (result[kind] === null) result[kind] = Date.now() - started2;
+        if (result.blob !== null && result.srcdoc !== null && result.data !== null) finish2();
+      };
+      win.addEventListener("message", onMessage);
+      const timer = setTimeout(finish2, FRAME_PROBE_TIMEOUT_MS);
+      for (const kind of ["blob", "srcdoc", "data"]) {
+        const frame = doc.createElement("iframe");
+        frame.setAttribute("sandbox", "allow-scripts");
+        frame.setAttribute("aria-hidden", "true");
+        frame.setAttribute("tabindex", "-1");
+        frame.style.cssText = "position:fixed;left:-10px;top:-10px;width:1px;height:1px;border:0;opacity:0;pointer-events:none;";
+        frames.set(kind, frame);
+        doc.body.append(frame);
+        const html = probeDocument(kind, nonce);
+        try {
+          if (kind === "blob") {
+            blobUrl = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
+            frame.src = blobUrl;
+          } else if (kind === "srcdoc") frame.srcdoc = html;
+          else frame.src = `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+        } catch (error) {
+          console.warn(`Design Chamber: the ${kind} frame self-test could not start`, error);
+        }
+      }
+    });
+    return probeOnce;
+  };
+
   // src/shared/present-sequence.ts
   var madeAt = (screen, viewport) => screen.viewports === void 0 || screen.viewports.includes(viewport.id);
   var presentSequence = (input) => {
@@ -18353,9 +18521,9 @@ ${view2.error.message}` : "";
     const fallback = defaultPresentViewport(viewports, surface);
     if (fallback === null) return null;
     const record2 = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {};
-    const remembered = typeof record2.viewport === "string" ? viewports.find((viewport) => viewport.id === record2.viewport) : void 0;
+    const remembered2 = typeof record2.viewport === "string" ? viewports.find((viewport) => viewport.id === record2.viewport) : void 0;
     return {
-      viewport: (remembered ?? fallback).id,
+      viewport: (remembered2 ?? fallback).id,
       pins: typeof record2.pins === "boolean" ? record2.pins : true,
       includeDirections: record2.includeDirections === true
     };
@@ -18470,6 +18638,83 @@ ${view2.error.message}` : "";
     return { index: Math.min(Math.max(0, previous.index), next.steps.length - 1), removed: true, empty: false };
   };
 
+  // src/guest/frame-doc.ts
+  var ARTBOARD_SANDBOX = "allow-scripts";
+  var bundledBridge = () => true ? '"use strict";(()=>{var _e=/^[a-z0-9][a-z0-9-]{0,40}$/;var B=5e3,V=200,$=5e3;var Ht=30*6e4;var ae=/^[A-Za-z0-9 #%.,()+\\-\'"/]{1,100}$/;var w=1048576;var H=1e4;var Y=w;var Yt=100*1024*1024,Ut=5*1024*1024,Kt=10*1024*1024,vt=20*1024*1024;var Gt=10*6e4;var Ft=60*6e4;var Ee=512,ue=/^--[A-Za-z0-9_-]{1,80}$/,pe=120;var Wt=7*864e5;var Vt=20*1024*1024,$t=4*1024*1024;var zt=2*1024*1024;var Zt=50*1024*1024;var Qt=500*1024*1024;var jt=100*1024*1024,qt=10*1024*1024,Jt=20*1024*1024;var en=2*1024*1024,tn=4*1024*1024;var nn=50*1024*1024;var on=500*1024*1024,rn=150*1024;var Te=48,Ae=600,z=250,Se=1500;var je=/^(token:--[A-Za-z0-9_-]{1,60}|type:[a-z0-9-]{1,40}|font:\\d{1,3}|logo:\\d{1,3}|icon:\\d{1,3}|component:[a-z0-9-]{1,40}|overview|note:[a-z0-9-]{1,40}|pattern:[a-z0-9-]{1,40}|brand:[a-z0-9-]{1,40}|pair:\\d{1,3})$/;var Z=e=>e.length<=pe&&je.test(e);var de=e=>{let t=0,r=0;for(let o of e)o==="\'"?t+=1:o===\'"\'&&(r+=1);return t%2===0&&r%2===0};var N=1;var ge=["Escape"," ","+","=","-","0","1","p","P","ArrowLeft","ArrowRight","ArrowUp","ArrowDown","PageUp","PageDown","Home","End","Enter","h","H","2","3","4","5","6","7","8","9"],me=["Escape"," ","+","=","-","0","1","p","P"],Re=["Escape","h","H"];var J=e=>typeof e=="object"&&e!==null&&!Array.isArray(e),X=(e,t)=>typeof e=="string"&&e.length<=t,Q=(e,t)=>X(e,t)&&e.length>0,y=e=>typeof e=="number"&&Number.isFinite(e)&&Math.abs(e)<=1e7;var et=e=>typeof e=="boolean",tt=e=>e==="edit"||e==="play"||e==="present",nt=e=>e==="sequence"||e==="scroll";var xe=(e,t,r)=>Array.isArray(e)&&e.length<=t&&e.every(r),ot=e=>J(e)&&Q(e.id,100)&&X(e.selector,1e3)&&X(e.text,120)&&X(e.html,200);var rt=e=>J(e)&&typeof e.name=="string"&&ue.test(e.name)&&typeof e.value=="string"&&ae.test(e.value)&&de(e.value),st=e=>{if(!Array.isArray(e)||e.length>H)return!1;let t=0;for(let r of e){if(!Array.isArray(r)||r.length!==2)return!1;let o=r[0],c=r[1];if(typeof o!="string"||c!==null&&typeof c!="string"||(t+=o.length+(c===null?0:c.length),t>Y))return!1}return!0};var ct=e=>e.dc===N&&Q(e.artboardId,100)&&Q(e.nonce,64),lt={"init-ack":()=>!0,"set-mode":e=>tt(e.mode)&&(e.keys===void 0||e.mode==="present"&&nt(e.keys)),"hit-test":e=>y(e.x)&&y(e.y),"resolve-anchors":e=>xe(e.anchors,500,ot),"scroll-by":e=>y(e.dx)&&y(e.dy),"scroll-to":e=>y(e.x)&&y(e.y),highlight:e=>e.selector===null||X(e.selector,1e3),"edit-probe":e=>y(e.x)&&y(e.y),"set-tokens":e=>xe(e.vars,Ee,rt),"storage-sync":e=>et(e.clear)&&st(e.changes)};var it=(e,t)=>{if(!J(t)||!ct(t)||typeof t.type!="string"||!Object.hasOwn(e,t.type))return null;let r=e[t.type];return r!==void 0&&r(t)?t:null};var L=e=>it(lt,e);var at=["data-testid","data-screen","data-dc-id"],Et=/^(is-|has-|js-|active|hover|focus)/,ye=/^-?[A-Za-z_][A-Za-z0-9_-]*$/,ut=3,R=e=>e.tagName===e.tagName.toUpperCase()?e.tagName.toLowerCase():e.tagName,Ie=e=>e.replace(/\\\\/g,"\\\\\\\\").replace(/"/g,\'\\\\"\').replace(/\\n/g,"\\\\a ").replace(/\\r/g,"\\\\d ").replace(/\\f/g,"\\\\c "),he=e=>e===""?null:ye.test(e)?`#${e}`:`[id="${Ie(e)}"]`,pt=(e,t)=>{try{return e.querySelectorAll(t)}catch{return null}},D=(e,t,r)=>{let o=pt(e,t);return o!==null&&o.length===1&&o[0]===r},Tt=e=>{let t=[];for(let r=0;r<e.classList.length&&t.length<ut;r+=1){let o=e.classList[r];o!==void 0&&ye.test(o)&&!Et.test(o)&&t.push(o)}return t},At=e=>{let t=e.parentElement;if(!t)return null;let r=0,o=0;for(let c=0;c<t.children.length;c+=1){let a=t.children[c];!a||a.tagName!==e.tagName||(o+=1,a===e&&(r=o))}return o>1?r:null},St=e=>{let t=R(e);if(t==="html"||t==="body")return t;let r=Tt(e).map(c=>`.${c}`).join(""),o=At(e);return`${t}${r}${o===null?"":`:nth-of-type(${o})`}`},ee=e=>{let t=[...e];for(;t.join(" > ").length>1e3&&t.length>1;)t.shift();return t.join(" > ").slice(0,1e3)},Oe=(e,t)=>{let r=R(e);if(r==="html"||r==="body"||r==="head")return r;let o=he(e.id);if(o&&D(t,o,e))return o;for(let i of at){let p=e.getAttribute(i);if(p===null||p==="")continue;let T=`[${i}="${Ie(p)}"]`;if(D(t,T,e))return T}let c=[],a=e;for(let i=0;a&&i<6;i+=1){c.unshift(St(a));let p=c.join(" > ");if(D(t,p,e))return ee(c);let T=a.parentElement;if(!T)break;let E=he(T.id);if(E&&D(t,E,T)){let A=[E,...c];if(D(t,A.join(" > "),e))return ee(A)}a=T}return ee(c)};var xt=5e3,Mt=/^[A-Za-z][A-Za-z0-9-]*$/,b=e=>e.replace(/\\s+/g," ").trim(),Ce=e=>b(e.textContent??"").slice(0,120),ft=e=>e.replace(/&/g,"&amp;").replace(/"/g,"&quot;"),Xe=e=>{let t=`<${R(e)}`;for(let r=0;r<e.attributes.length;r+=1){let o=e.attributes[r];o&&(t+=o.value===""?` ${o.name}`:` ${o.name}="${ft(o.value)}"`)}return t+=">",t.length<=200?t:`${t.slice(0,198)}\\u2026>`},gt=e=>{let t=/^<([A-Za-z][A-Za-z0-9:-]*)/.exec(e.trim());return t?.[1]?t[1].toLowerCase():null},Ne=(e,t)=>t===null||R(e).toLowerCase()===t,be=(e,t)=>{try{return e.querySelectorAll(t)}catch{return[]}},Pe=(e,t)=>{let r={found:!1,exact:!1,element:null},o=gt(t.html);if(t.selector!==""){let T=be(e,t.selector);for(let E=0;E<T.length;E+=1){let A=T[E];if(A&&Ne(A,o))return{found:!0,exact:!0,element:A}}}let c=b(t.text);if(c.length<12)return r;let a=be(e,o!==null&&Mt.test(o)?o:"*"),i=null,p=1/0;for(let T=0;T<a.length&&T<xt;T+=1){let E=a[T];if(!E||!Ne(E,o))continue;let A=b(E.textContent??"");A.startsWith(c)&&A.length<=p&&(i=E,p=A.length)}return i?{found:!0,exact:!1,element:i}:r};var mt=new Set(["svg","math","template"]),Rt=e=>{for(let t=e;t;t=t.parentElement)if(mt.has(R(t).toLowerCase()))return!0;return!1},Le=e=>e.getAttribute("data-dc-overlay")!==null,De=(e,t,r=$)=>{if(Le(e))return null;let o=R(e),c=o.toLowerCase();if(c===""||c.length>64)return null;let a=e.getAttribute("id");if(a!==null&&(a===""||a.length>V))return null;let i=b(e.textContent??""),p=i.length>B,T=e.children.length===0,E={tag:c,id:a,leaf:T,text:p?i.slice(0,B+1):i,truncated:p,sameIndex:0,sameCount:0},A=M=>M.children.length===0&&M.getAttribute("id")===a&&!Le(M)&&!Rt(M)&&b(M.textContent??"")===i;if(!T||!A(e))return E;let f=t.getElementsByTagName(o);if(f.length>r)return E;let g=-1,m=0;for(let M=0;M<f.length;M+=1){let x=f[M];!x||!A(x)||(x===e&&(g=m),m+=1)}return g===-1?E:{...E,sameIndex:g,sameCount:m}};var I=(e,t)=>e.length+(t===null?0:t.length),Be=e=>{if(typeof e!="object"||e===null)return;let t=e;if(typeof t.persist!="boolean"||!Array.isArray(t.items))return;let r=new Set,o=[],c=0;for(let a of t.items){if(!Array.isArray(a)||a.length!==2)return;let i=a[0],p=a[1];if(typeof i!="string"||typeof p!="string"||(c+=I(i,p),c>w))return;r.has(i)||(r.add(i),o.push([i,p]))}return{persist:t.persist,items:o}},ht=(e,t,r={changes:H,chars:Y})=>{let o=[],c=[],a=0,i=()=>{o.push({clear:e&&o.length===0,changes:c}),c=[],a=0};for(let p of t){let T=I(p[0],p[1]);c.length>0&&(c.length>=r.changes||a+T>r.chars)&&i(),c.push(p),a+=T}return(c.length>0||e&&o.length===0)&&i(),o},G=e=>`${e}`,F=(e,t,r)=>{if(t.length<r)throw new TypeError(`Failed to execute \'${e}\' on \'Storage\': ${r} argument${r===1?"":"s"} required, but only ${t.length} present.`)},ke=(e,t,r)=>{let o=new Map,c=0;for(let[_,l]of e)o.has(_)||(o.set(_,l),c+=I(_,l));let a=null,i=(_,l)=>{let S=o.get(_);c+=I(_,l)-(S===void 0?0:I(_,S)),S===void 0&&(a=null),o.set(_,l)},p=_=>{let l=o.get(_);l!==void 0&&(c-=I(_,l),o.delete(_),a=null)},T=(..._)=>(F("getItem",_,1),o.get(G(_[0]))??null),E=(..._)=>{F("setItem",_,2);let l=G(_[0]),S=G(_[1]),h=o.get(l);if(h===S)return;if(c+I(l,S)-(h===void 0?0:I(l,h))>w)throw t(l);i(l,S),r?.set(l,S)},A=(..._)=>{F("removeItem",_,1);let l=G(_[0]);o.has(l)&&(p(l),r?.set(l,null))},f=()=>{o.size!==0&&(o.clear(),c=0,a=null,r?.clear())},g=(..._)=>{F("key",_,1);let l=Number(_[0])>>>0;return a??(a=[...o.keys()]),a[l]??null},m=Object.create(Object.prototype,{getItem:{value:T,enumerable:!0,configurable:!0,writable:!0},setItem:{value:E,enumerable:!0,configurable:!0,writable:!0},removeItem:{value:A,enumerable:!0,configurable:!0,writable:!0},clear:{value:f,enumerable:!0,configurable:!0,writable:!0},key:{value:g,enumerable:!0,configurable:!0,writable:!0},length:{get:()=>o.size,enumerable:!0,configurable:!0},[Symbol.toStringTag]:{value:"Storage",configurable:!0}}),M=Object.create(m),x=_=>typeof _=="string"&&o.has(_)&&!(_ in M);return{storage:new Proxy(M,{get:(_,l,S)=>x(l)?o.get(l):Reflect.get(_,l,S),set:(_,l,S)=>typeof l!="string"?Reflect.set(_,l,S):(E(l,S),!0),has:(_,l)=>typeof l=="string"&&o.has(l)||Reflect.has(_,l),deleteProperty:(_,l)=>x(l)?(A(l),!0):Reflect.deleteProperty(_,l),ownKeys:_=>[...[...o.keys()].filter(l=>!(l in _)),...Reflect.ownKeys(_)],getOwnPropertyDescriptor:(_,l)=>x(l)?{value:o.get(l),writable:!0,enumerable:!0,configurable:!0}:Reflect.getOwnPropertyDescriptor(_,l),defineProperty:(_,l,S)=>typeof l!="string"?Reflect.defineProperty(_,l,S):"get"in S||"set"in S?!1:(E(l,S.value),!0),preventExtensions:()=>!1}),apply:(_,l)=>{_&&(o.clear(),c=0,a=null);for(let[S,h]of l)h===null?p(S):i(S,h)}}},te=(e,t,r)=>{let o=e.DOMException??globalThis.DOMException,c=e.queueMicrotask?.bind(e)??(E=>void Promise.resolve().then(E)),a=E=>new o(`Failed to execute \'setItem\' on \'Storage\': Setting the value of \'${E}\' exceeded the quota.`,"QuotaExceededError"),i=null;if(t?.persist){let E=new Map,A=!1,f=!1,g=()=>{f=!1;let M=[...E],x=A;E=new Map,A=!1;for(let k of ht(x,M))r(k)},m=()=>{f||(f=!0,c(g))};i={set:(M,x)=>{E.delete(M),E.set(M,x),m()},clear:()=>{E.clear(),A=!0,m()}}}let p=ke(t?.items??[],a,i),T=ke([],a,null);for(let[E,A]of[["localStorage",p],["sessionStorage",T]])try{Object.defineProperty(e,E,{value:A.storage,configurable:!0,enumerable:!0,writable:!1})}catch{}return{sync:(E,A)=>p.apply(E,A)}};var yt=(e,t,r)=>{if(e===void 0)return;let o=L({dc:N,type:"set-tokens",artboardId:t,nonce:r,vars:e});return o?.type==="set-tokens"?o.vars:void 0},we=e=>{if(typeof e!="object"||e===null)return null;let t=e,{artboardId:r,nonce:o,file:c,mode:a,scroll:i}=t;if(typeof r!="string"||r.length===0||r.length>100||typeof o!="string"||o.length===0||o.length>64||typeof c!="string")return null;let p=L({dc:N,type:"set-mode",artboardId:r,nonce:o,mode:a,keys:t.keys});if(p?.type!=="set-mode"||typeof i!="object"||i===null)return null;let{x:T,y:E}=i;if(typeof T!="number"||typeof E!="number"||!Number.isFinite(T)||!Number.isFinite(E))return null;let A=yt(t.tokens,r,o),f=Be(t.storage);return{artboardId:r,file:c,mode:p.mode,...p.keys?{keys:p.keys}:{},scroll:{x:T,y:E},nonce:o,...A?{tokens:A}:{},...f?{storage:f}:{}}};var He="https://design.invalid",ne=e=>{try{return decodeURIComponent(e)}catch{return e}},Ye=(e,t)=>{let r=e.trim();if(r==="")return{kind:"blocked",reason:"empty link"};if(r.startsWith("#"))return{kind:"fragment",id:ne(r.slice(1))};let o;try{o=new URL(r,`${He}/${t}`)}catch{return{kind:"blocked",reason:"malformed link"}}if(o.origin===He){let c=ne(o.pathname.replace(/^\\/+/,""));return c===t||c===""?o.hash?{kind:"fragment",id:ne(o.hash.slice(1))}:{kind:"blocked",reason:"same page"}:/\\.html?$/i.test(c)?c.length>2e3||o.hash.length>2e3?{kind:"blocked",reason:"link too long"}:{kind:"navigate",href:c,hash:o.hash}:{kind:"blocked",reason:"not a page of this design"}}return(o.protocol==="https:"||o.protocol==="http:")&&o.href.length<=2e3?{kind:"external",url:o.href}:{kind:"blocked",reason:`${o.protocol} links do not open from a design`}},Ue=e=>_e.test(e)?{kind:"navigate",href:`screens/${e}.html`,hash:""}:{kind:"blocked",reason:"unknown screen id"};var It=(e,t)=>e!=="present"?me:t==="scroll"?Re:ge,Ot=(e,t)=>t.includes(e),Ke=e=>{if(e.composing)return{action:"none"};if(e.editable)return e.mode==="present"&&e.key==="Escape"?{action:"leave-field"}:{action:"none"};let t=It(e.mode,e.keys);if(!Ot(e.key,t))return{action:"none"};if(e.mode!=="present"&&e.alt)return{action:"none"};let r=e.mode==="present"&&e.keys!=="scroll"&&!e.ctrl&&!e.meta&&!e.alt,o=e.key==="Enter"&&e.activatable&&!e.digitsPending;return{action:"forward",key:e.key,prevent:r&&!o}},ve=e=>{let t=Number.NEGATIVE_INFINITY;return{note:r=>{r.action==="forward"&&(r.key==="Enter"?t=Number.NEGATIVE_INFINITY:r.prevent&&/^[0-9]$/.test(r.key)&&(t=e()))},pending:()=>e()-t<=Se}},oe=(e,t)=>{let r=Number.NEGATIVE_INFINITY;return()=>{let o=t();return o-r<e?!1:(r=o,!0)}},Ge=(e,t,r)=>{if(r)return null;let o=t.x-e.x,c=t.y-e.y,a=t.t-e.t;return!Number.isFinite(o)||!Number.isFinite(c)||!Number.isFinite(a)||a<0||a>Ae||Math.abs(o)<Te||Math.abs(c)>=Math.abs(o)/2?null:o<0?"next":"previous"},Nt=8,Fe=(e,t)=>{if(e.sideways)return{axis:e.axis,prevent:!1};let r=e.axis;if(r===null){let o=Math.abs(t.x-e.x),c=Math.abs(t.y-e.y);if(!Number.isFinite(o)||!Number.isFinite(c))return{axis:null,prevent:!1};Math.max(o,c)>=Nt&&(r=o>c?"x":"y")}return{axis:r,prevent:r==="x"}},We=e=>e.scrollWidth>e.clientWidth&&(e.overflowX==="auto"||e.overflowX==="scroll"||e.root&&e.overflowX==="visible"),Ve=e=>{if(!e)return!1;for(let t=0;t<e.length;t++)if(e[t]==="Files")return!0;return!1};var Ct=16,Xt=5,Pt=300,Lt=\'input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]\',Dt=e=>{let t=e.composedPath()[0]??e.target;return t instanceof Element?t instanceof HTMLElement&&t.isContentEditable?!0:t.closest(Lt)!==null:!1},kt=\'a[href], area[href], button, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"]\',Bt=e=>{let t=e.composedPath()[0]??e.target;return t instanceof Element&&t.closest(kt)!==null},wt=e=>{let t=e.mode,r=e.keys,o=!1,c=window.parent,a=c!==window,i=n=>{c.postMessage({...n,dc:N,artboardId:e.artboardId,nonce:e.nonce},"*")},p=te(window,a?e.storage:void 0,n=>i({type:"storage-batch",...n})),T=[],E=n=>{let s=document.documentElement.style,u=new Set(n.map(d=>d.name));for(let d of T)u.has(d)||s.removeProperty(d);for(let d of n)s.setProperty(d.name,d.value);T=[...u]};if(e.tokens&&E(e.tokens),!a)return;let A=()=>{let n=document.documentElement,s=document.body;return{docWidth:Math.max(n.scrollWidth,s?s.scrollWidth:0),docHeight:Math.max(n.scrollHeight,s?s.scrollHeight:0)}},f=n=>{let s=n.getBoundingClientRect();return{x:s.left+window.scrollX,y:s.top+window.scrollY,w:Math.max(0,s.width),h:Math.max(0,s.height)}},g=(n,s)=>{let u=document.elementFromPoint(n,s);return u&&u!==document.documentElement&&u!==document.body&&!u.hasAttribute("data-dc-overlay")?u:null},m=n=>{let s=n.closest("[data-dc-entry]")?.getAttribute("data-dc-entry")??null;return s!==null&&Z(s)?s:null},M=n=>({entry:m(n),selector:Oe(n,document),text:Ce(n),html:Xe(n),rect:f(n),tag:R(n).slice(0,64)||"element"}),x=null,k=n=>{let s=null;if(n)try{s=document.querySelector(n)}catch{s=null}if(!s){x?.remove(),x=null;return}x||(x=document.createElement("div"),x.setAttribute("data-dc-overlay",""),x.setAttribute("aria-hidden","true"));let u=f(s);x.setAttribute("style",`position:absolute;left:${u.x}px;top:${u.y}px;width:${u.w}px;height:${u.h}px;outline:2px solid Highlight;outline-offset:1px;pointer-events:none;z-index:2147483647;margin:0;padding:0;border:0;background:transparent;`),x.isConnected||document.documentElement.append(x)},_=n=>{switch(n.type){case"init-ack":o=!0;return;case"set-mode":t=n.mode,r=n.mode==="present"?n.keys:void 0;return;case"hit-test":{let s=g(n.x,n.y);i({type:"hit",x:n.x,y:n.y,element:s?M(s):null});return}case"edit-probe":{let s=g(n.x,n.y),u=s?De(s,document):null,d=s&&u?{...u,dir:getComputedStyle(s).direction==="rtl"?"rtl":"ltr",rect:f(s)}:null;i({type:"edit-probe-result",x:n.x,y:n.y,probe:d});return}case"set-tokens":E(n.vars);return;case"storage-sync":p.sync(n.clear,n.changes);return;case"resolve-anchors":{let s=n.anchors.map(u=>{let d=Pe(document,u);return{id:u.id,found:d.found,exact:d.exact,rect:d.element?f(d.element):null}});i({type:"anchors",results:s});return}case"scroll-by":window.scrollBy(n.dx,n.dy);return;case"scroll-to":window.scrollTo(n.x,n.y);return;case"highlight":k(n.selector);return}};window.addEventListener("message",n=>{if(n.source!==c)return;let s=L(n.data);!s||s.artboardId!==e.artboardId||s.nonce!==e.nonce||_(s)});let l=()=>i({type:"ready",...A(),title:document.title.slice(0,200)}),S=null,h="",C=()=>{S===null&&(S=setTimeout(()=>{S=null;let n=A(),s=`${n.docWidth}x${n.docHeight}`;s!==h&&(h=s,i({type:"size",...n}))},100))},W=!1;window.addEventListener("scroll",()=>{W||(W=!0,requestAnimationFrame(()=>{W=!1,i({type:"scroll",x:window.scrollX,y:window.scrollY})}))},{passive:!0});let re=()=>{(e.scroll.x!==0||e.scroll.y!==0)&&window.scrollTo(e.scroll.x,e.scroll.y),l();let n=0,s=setInterval(()=>{n+=1,o||n>Xt?clearInterval(s):l()},Pt);if(typeof ResizeObserver=="function"){let u=new ResizeObserver(C);u.observe(document.documentElement),document.body&&u.observe(document.body)}typeof MutationObserver=="function"&&new MutationObserver(C).observe(document.documentElement,{childList:!0,subtree:!0,attributes:!0,characterData:!0}),C()};document.readyState==="loading"?document.addEventListener("DOMContentLoaded",re,{once:!0}):re(),window.addEventListener("load",()=>{(e.scroll.x!==0||e.scroll.y!==0)&&window.scrollTo(e.scroll.x,e.scroll.y),C()});let se=n=>{switch(n.kind){case"fragment":{if(n.id===""){window.scrollTo(0,0);return}(document.getElementById(n.id)??document.getElementsByName(n.id)[0]??null)?.scrollIntoView();return}case"navigate":i({type:"navigate",href:n.href,hash:n.hash});return;case"external":i({type:"open-external",url:n.url});return;case"blocked":return}};document.addEventListener("click",n=>{let u=(n.target instanceof Element?n.target:null)?.closest("a[href], area[href], [data-dc-goto]")??null;if(!u)return;n.preventDefault();let d=u.getAttribute("data-dc-goto");if(d!==null){se(Ue(d));return}se(Ye(u.getAttribute("href")??"",e.file))},!0),document.addEventListener("submit",n=>n.preventDefault(),!0),window.addEventListener("wheel",n=>{let s=n.ctrlKey||n.metaKey;if(!s&&t!=="edit")return;n.preventDefault();let u=n.deltaMode===1?Ct:n.deltaMode===2?window.innerHeight:1;i({type:"wheel",deltaX:n.deltaX*u,deltaY:n.deltaY*u,x:n.clientX,y:n.clientY,ctrl:s})},{passive:!1,capture:!0});let ce=ve(()=>Date.now()),le=n=>Ke({key:n.key,mode:t,keys:r,editable:Dt(n),activatable:Bt(n),digitsPending:ce.pending(),ctrl:n.ctrlKey,meta:n.metaKey,alt:n.altKey,composing:n.isComposing}),ze=oe(z,()=>Date.now()),ie=()=>{t==="present"&&ze()&&i({type:"activity"})};for(let n of["pointermove","pointerdown","wheel","touchstart"])window.addEventListener(n,ie,{passive:!0,capture:!0});window.addEventListener("keydown",n=>{ie();let s=le(n);ce.note(s),s.action==="forward"&&(s.prevent&&n.preventDefault(),i({type:"key",key:s.key,ctrl:n.ctrlKey,meta:n.metaKey,shift:n.shiftKey}))},!0),window.addEventListener("keydown",n=>{if(n.defaultPrevented||le(n).action!=="leave-field")return;let s=document.activeElement;s instanceof HTMLElement&&s.blur()});let Ze=n=>{for(let s=n instanceof Element?n:null;s;s=s.parentElement){let u=s===document.documentElement;if(We({scrollWidth:s.scrollWidth,clientWidth:s.clientWidth,overflowX:getComputedStyle(s).overflowX,root:u}))return!0}return!1},O=null;window.addEventListener("touchstart",n=>{let s=n.touches[0];if(t!=="present"||n.touches.length!==1||!s){O=null;return}O={x:s.clientX,y:s.clientY,t:n.timeStamp,sideways:Ze(n.target),axis:null}},{passive:!0,capture:!0}),window.addEventListener("touchmove",n=>{let s=O,u=n.touches[0];if(!s||!u||t!=="present")return;if(n.touches.length!==1){O=null;return}let d=Fe(s,{x:u.clientX,y:u.clientY});s.axis=d.axis,d.prevent&&n.cancelable&&n.preventDefault()},{passive:!1,capture:!0}),window.addEventListener("touchend",n=>{let s=O;O=null;let u=n.changedTouches[0];if(!s||!u||n.touches.length!==0||t!=="present"||r==="scroll")return;let d=Ge(s,{x:u.clientX,y:u.clientY,t:n.timeStamp},s.sideways);d&&i({type:"swipe",direction:d})},{passive:!0,capture:!0}),window.addEventListener("touchcancel",()=>O=null,{passive:!0,capture:!0});let Qe=oe(z,()=>Date.now());document.addEventListener("dragenter",n=>{Ve(n.dataTransfer?.types)&&Qe()&&i({type:"drag-files"})},!0)},$e=we(window.__DC);$e?wt($e):te(window,void 0,()=>{});})();\n' : "";
+  var newNonce = () => {
+    const bytes = new Uint8Array(12);
+    globalThis.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  };
+  var bridgeInitOf = (init) => ({
+    artboardId: init.artboardId,
+    file: init.file,
+    mode: init.mode,
+    // `keys` travels only with present: the bridge refuses an init that pairs it with Edit or Play.
+    ...init.mode === "present" && init.keys ? { keys: init.keys } : {},
+    scroll: init.scroll ?? { x: 0, y: 0 },
+    nonce: init.nonce ?? newNonce(),
+    ...init.tokens ? { tokens: init.tokens } : {},
+    ...init.storage ? { storage: init.storage } : {}
+  });
+  var scriptJson = (value) => JSON.stringify(value).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  var bridgeScriptTag = (init, bridge) => {
+    if (/<\/script/i.test(bridge)) throw new Error('Design Chamber: the bridge script contains "<\/script" and cannot be injected.');
+    return `<script data-dc-bridge>window.__DC=${scriptJson(init)};
+${bridge}
+<\/script>`;
+  };
+  var HEAD_OPEN = /<head(?=[\s>/])[^>]*>/i;
+  var HTML_OPEN = /<html(?=[\s>/])[^>]*>/i;
+  var BODY_OPEN = /<body(?=[\s>/])/i;
+  var DOCTYPE = /^\s*<!doctype[^>]*>/i;
+  var injectBridge = (html, init, bridge, lead = "") => {
+    const tag = `${lead}${bridgeScriptTag(init, bridge)}`;
+    const placeholder = html.indexOf(BRIDGE_PLACEHOLDER);
+    if (placeholder !== -1) return `${html.slice(0, placeholder)}${tag}${html.slice(placeholder + BRIDGE_PLACEHOLDER.length)}`;
+    const head = HEAD_OPEN.exec(html);
+    const body = BODY_OPEN.exec(html);
+    if (head && (!body || head.index < body.index)) {
+      const at2 = head.index + head[0].length;
+      return `${html.slice(0, at2)}${tag}${html.slice(at2)}`;
+    }
+    const htmlOpen = HTML_OPEN.exec(html);
+    if (htmlOpen && (!body || htmlOpen.index < body.index)) {
+      const at2 = htmlOpen.index + htmlOpen[0].length;
+      return `${html.slice(0, at2)}<head>${tag}</head>${html.slice(at2)}`;
+    }
+    const doctype = DOCTYPE.exec(html);
+    const at = doctype ? doctype[0].length : 0;
+    return `${html.slice(0, at)}<head>${tag}</head>${html.slice(at)}`;
+  };
+  var SRCDOC_BASE = '<base href="about:srcdoc">';
+  function createFrameDocument(html, init, bridge = bundledBridge(), feed2 = "blob") {
+    const bridgeInit = bridgeInitOf(init);
+    if (feed2 === "srcdoc") return { feed: feed2, html: injectBridge(html, bridgeInit, bridge, SRCDOC_BASE), init: bridgeInit, revoke: () => void 0 };
+    const blob = new Blob([injectBridge(html, bridgeInit, bridge)], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    let revoked = false;
+    return {
+      feed: feed2,
+      url,
+      init: bridgeInit,
+      revoke: () => {
+        if (revoked) return;
+        revoked = true;
+        URL.revokeObjectURL(url);
+      }
+    };
+  }
+  var applyFrameDocument = (frame, doc) => {
+    if (doc.feed === "blob") {
+      frame.removeAttribute("srcdoc");
+      frame.src = doc.url;
+    } else {
+      frame.removeAttribute("src");
+      frame.srcdoc = doc.html;
+    }
+  };
+
   // src/guest/frame-channel.ts
   var acceptFrameMessage = (event, expectedSource, identity) => {
     if (expectedSource === null || expectedSource === void 0 || event.source !== expectedSource) return null;
@@ -18508,67 +18753,88 @@ ${view2.error.message}` : "";
     };
   };
 
-  // src/guest/frame-doc.ts
-  var ARTBOARD_SANDBOX = "allow-scripts";
-  var bundledBridge = () => true ? '"use strict";(()=>{var _e=/^[a-z0-9][a-z0-9-]{0,40}$/;var B=5e3,V=200,$=5e3;var Ht=30*6e4;var ae=/^[A-Za-z0-9 #%.,()+\\-\'"/]{1,100}$/;var w=1048576;var H=1e4;var Y=w;var Yt=100*1024*1024,Ut=5*1024*1024,Kt=10*1024*1024,vt=20*1024*1024;var Gt=10*6e4;var Ft=60*6e4;var Ee=512,ue=/^--[A-Za-z0-9_-]{1,80}$/,pe=120;var Wt=7*864e5;var Vt=20*1024*1024,$t=4*1024*1024;var zt=2*1024*1024;var Zt=50*1024*1024;var Qt=500*1024*1024;var jt=100*1024*1024,qt=10*1024*1024,Jt=20*1024*1024;var en=2*1024*1024,tn=4*1024*1024;var nn=50*1024*1024;var on=500*1024*1024,rn=150*1024;var Te=48,Ae=600,z=250,Se=1500;var je=/^(token:--[A-Za-z0-9_-]{1,60}|type:[a-z0-9-]{1,40}|font:\\d{1,3}|logo:\\d{1,3}|icon:\\d{1,3}|component:[a-z0-9-]{1,40}|overview|note:[a-z0-9-]{1,40}|pattern:[a-z0-9-]{1,40}|brand:[a-z0-9-]{1,40}|pair:\\d{1,3})$/;var Z=e=>e.length<=pe&&je.test(e);var de=e=>{let t=0,r=0;for(let o of e)o==="\'"?t+=1:o===\'"\'&&(r+=1);return t%2===0&&r%2===0};var N=1;var ge=["Escape"," ","+","=","-","0","1","p","P","ArrowLeft","ArrowRight","ArrowUp","ArrowDown","PageUp","PageDown","Home","End","Enter","h","H","2","3","4","5","6","7","8","9"],me=["Escape"," ","+","=","-","0","1","p","P"],Re=["Escape","h","H"];var J=e=>typeof e=="object"&&e!==null&&!Array.isArray(e),X=(e,t)=>typeof e=="string"&&e.length<=t,Q=(e,t)=>X(e,t)&&e.length>0,y=e=>typeof e=="number"&&Number.isFinite(e)&&Math.abs(e)<=1e7;var et=e=>typeof e=="boolean",tt=e=>e==="edit"||e==="play"||e==="present",nt=e=>e==="sequence"||e==="scroll";var xe=(e,t,r)=>Array.isArray(e)&&e.length<=t&&e.every(r),ot=e=>J(e)&&Q(e.id,100)&&X(e.selector,1e3)&&X(e.text,120)&&X(e.html,200);var rt=e=>J(e)&&typeof e.name=="string"&&ue.test(e.name)&&typeof e.value=="string"&&ae.test(e.value)&&de(e.value),st=e=>{if(!Array.isArray(e)||e.length>H)return!1;let t=0;for(let r of e){if(!Array.isArray(r)||r.length!==2)return!1;let o=r[0],c=r[1];if(typeof o!="string"||c!==null&&typeof c!="string"||(t+=o.length+(c===null?0:c.length),t>Y))return!1}return!0};var ct=e=>e.dc===N&&Q(e.artboardId,100)&&Q(e.nonce,64),lt={"init-ack":()=>!0,"set-mode":e=>tt(e.mode)&&(e.keys===void 0||e.mode==="present"&&nt(e.keys)),"hit-test":e=>y(e.x)&&y(e.y),"resolve-anchors":e=>xe(e.anchors,500,ot),"scroll-by":e=>y(e.dx)&&y(e.dy),"scroll-to":e=>y(e.x)&&y(e.y),highlight:e=>e.selector===null||X(e.selector,1e3),"edit-probe":e=>y(e.x)&&y(e.y),"set-tokens":e=>xe(e.vars,Ee,rt),"storage-sync":e=>et(e.clear)&&st(e.changes)};var it=(e,t)=>{if(!J(t)||!ct(t)||typeof t.type!="string"||!Object.hasOwn(e,t.type))return null;let r=e[t.type];return r!==void 0&&r(t)?t:null};var L=e=>it(lt,e);var at=["data-testid","data-screen","data-dc-id"],Et=/^(is-|has-|js-|active|hover|focus)/,ye=/^-?[A-Za-z_][A-Za-z0-9_-]*$/,ut=3,R=e=>e.tagName===e.tagName.toUpperCase()?e.tagName.toLowerCase():e.tagName,Ie=e=>e.replace(/\\\\/g,"\\\\\\\\").replace(/"/g,\'\\\\"\').replace(/\\n/g,"\\\\a ").replace(/\\r/g,"\\\\d ").replace(/\\f/g,"\\\\c "),he=e=>e===""?null:ye.test(e)?`#${e}`:`[id="${Ie(e)}"]`,pt=(e,t)=>{try{return e.querySelectorAll(t)}catch{return null}},D=(e,t,r)=>{let o=pt(e,t);return o!==null&&o.length===1&&o[0]===r},Tt=e=>{let t=[];for(let r=0;r<e.classList.length&&t.length<ut;r+=1){let o=e.classList[r];o!==void 0&&ye.test(o)&&!Et.test(o)&&t.push(o)}return t},At=e=>{let t=e.parentElement;if(!t)return null;let r=0,o=0;for(let c=0;c<t.children.length;c+=1){let a=t.children[c];!a||a.tagName!==e.tagName||(o+=1,a===e&&(r=o))}return o>1?r:null},St=e=>{let t=R(e);if(t==="html"||t==="body")return t;let r=Tt(e).map(c=>`.${c}`).join(""),o=At(e);return`${t}${r}${o===null?"":`:nth-of-type(${o})`}`},ee=e=>{let t=[...e];for(;t.join(" > ").length>1e3&&t.length>1;)t.shift();return t.join(" > ").slice(0,1e3)},Oe=(e,t)=>{let r=R(e);if(r==="html"||r==="body"||r==="head")return r;let o=he(e.id);if(o&&D(t,o,e))return o;for(let i of at){let p=e.getAttribute(i);if(p===null||p==="")continue;let T=`[${i}="${Ie(p)}"]`;if(D(t,T,e))return T}let c=[],a=e;for(let i=0;a&&i<6;i+=1){c.unshift(St(a));let p=c.join(" > ");if(D(t,p,e))return ee(c);let T=a.parentElement;if(!T)break;let E=he(T.id);if(E&&D(t,E,T)){let A=[E,...c];if(D(t,A.join(" > "),e))return ee(A)}a=T}return ee(c)};var xt=5e3,Mt=/^[A-Za-z][A-Za-z0-9-]*$/,b=e=>e.replace(/\\s+/g," ").trim(),Ce=e=>b(e.textContent??"").slice(0,120),ft=e=>e.replace(/&/g,"&amp;").replace(/"/g,"&quot;"),Xe=e=>{let t=`<${R(e)}`;for(let r=0;r<e.attributes.length;r+=1){let o=e.attributes[r];o&&(t+=o.value===""?` ${o.name}`:` ${o.name}="${ft(o.value)}"`)}return t+=">",t.length<=200?t:`${t.slice(0,198)}\\u2026>`},gt=e=>{let t=/^<([A-Za-z][A-Za-z0-9:-]*)/.exec(e.trim());return t?.[1]?t[1].toLowerCase():null},Ne=(e,t)=>t===null||R(e).toLowerCase()===t,be=(e,t)=>{try{return e.querySelectorAll(t)}catch{return[]}},Pe=(e,t)=>{let r={found:!1,exact:!1,element:null},o=gt(t.html);if(t.selector!==""){let T=be(e,t.selector);for(let E=0;E<T.length;E+=1){let A=T[E];if(A&&Ne(A,o))return{found:!0,exact:!0,element:A}}}let c=b(t.text);if(c.length<12)return r;let a=be(e,o!==null&&Mt.test(o)?o:"*"),i=null,p=1/0;for(let T=0;T<a.length&&T<xt;T+=1){let E=a[T];if(!E||!Ne(E,o))continue;let A=b(E.textContent??"");A.startsWith(c)&&A.length<=p&&(i=E,p=A.length)}return i?{found:!0,exact:!1,element:i}:r};var mt=new Set(["svg","math","template"]),Rt=e=>{for(let t=e;t;t=t.parentElement)if(mt.has(R(t).toLowerCase()))return!0;return!1},Le=e=>e.getAttribute("data-dc-overlay")!==null,De=(e,t,r=$)=>{if(Le(e))return null;let o=R(e),c=o.toLowerCase();if(c===""||c.length>64)return null;let a=e.getAttribute("id");if(a!==null&&(a===""||a.length>V))return null;let i=b(e.textContent??""),p=i.length>B,T=e.children.length===0,E={tag:c,id:a,leaf:T,text:p?i.slice(0,B+1):i,truncated:p,sameIndex:0,sameCount:0},A=M=>M.children.length===0&&M.getAttribute("id")===a&&!Le(M)&&!Rt(M)&&b(M.textContent??"")===i;if(!T||!A(e))return E;let f=t.getElementsByTagName(o);if(f.length>r)return E;let g=-1,m=0;for(let M=0;M<f.length;M+=1){let x=f[M];!x||!A(x)||(x===e&&(g=m),m+=1)}return g===-1?E:{...E,sameIndex:g,sameCount:m}};var I=(e,t)=>e.length+(t===null?0:t.length),Be=e=>{if(typeof e!="object"||e===null)return;let t=e;if(typeof t.persist!="boolean"||!Array.isArray(t.items))return;let r=new Set,o=[],c=0;for(let a of t.items){if(!Array.isArray(a)||a.length!==2)return;let i=a[0],p=a[1];if(typeof i!="string"||typeof p!="string"||(c+=I(i,p),c>w))return;r.has(i)||(r.add(i),o.push([i,p]))}return{persist:t.persist,items:o}},ht=(e,t,r={changes:H,chars:Y})=>{let o=[],c=[],a=0,i=()=>{o.push({clear:e&&o.length===0,changes:c}),c=[],a=0};for(let p of t){let T=I(p[0],p[1]);c.length>0&&(c.length>=r.changes||a+T>r.chars)&&i(),c.push(p),a+=T}return(c.length>0||e&&o.length===0)&&i(),o},G=e=>`${e}`,F=(e,t,r)=>{if(t.length<r)throw new TypeError(`Failed to execute \'${e}\' on \'Storage\': ${r} argument${r===1?"":"s"} required, but only ${t.length} present.`)},ke=(e,t,r)=>{let o=new Map,c=0;for(let[_,l]of e)o.has(_)||(o.set(_,l),c+=I(_,l));let a=null,i=(_,l)=>{let S=o.get(_);c+=I(_,l)-(S===void 0?0:I(_,S)),S===void 0&&(a=null),o.set(_,l)},p=_=>{let l=o.get(_);l!==void 0&&(c-=I(_,l),o.delete(_),a=null)},T=(..._)=>(F("getItem",_,1),o.get(G(_[0]))??null),E=(..._)=>{F("setItem",_,2);let l=G(_[0]),S=G(_[1]),h=o.get(l);if(h===S)return;if(c+I(l,S)-(h===void 0?0:I(l,h))>w)throw t(l);i(l,S),r?.set(l,S)},A=(..._)=>{F("removeItem",_,1);let l=G(_[0]);o.has(l)&&(p(l),r?.set(l,null))},f=()=>{o.size!==0&&(o.clear(),c=0,a=null,r?.clear())},g=(..._)=>{F("key",_,1);let l=Number(_[0])>>>0;return a??(a=[...o.keys()]),a[l]??null},m=Object.create(Object.prototype,{getItem:{value:T,enumerable:!0,configurable:!0,writable:!0},setItem:{value:E,enumerable:!0,configurable:!0,writable:!0},removeItem:{value:A,enumerable:!0,configurable:!0,writable:!0},clear:{value:f,enumerable:!0,configurable:!0,writable:!0},key:{value:g,enumerable:!0,configurable:!0,writable:!0},length:{get:()=>o.size,enumerable:!0,configurable:!0},[Symbol.toStringTag]:{value:"Storage",configurable:!0}}),M=Object.create(m),x=_=>typeof _=="string"&&o.has(_)&&!(_ in M);return{storage:new Proxy(M,{get:(_,l,S)=>x(l)?o.get(l):Reflect.get(_,l,S),set:(_,l,S)=>typeof l!="string"?Reflect.set(_,l,S):(E(l,S),!0),has:(_,l)=>typeof l=="string"&&o.has(l)||Reflect.has(_,l),deleteProperty:(_,l)=>x(l)?(A(l),!0):Reflect.deleteProperty(_,l),ownKeys:_=>[...[...o.keys()].filter(l=>!(l in _)),...Reflect.ownKeys(_)],getOwnPropertyDescriptor:(_,l)=>x(l)?{value:o.get(l),writable:!0,enumerable:!0,configurable:!0}:Reflect.getOwnPropertyDescriptor(_,l),defineProperty:(_,l,S)=>typeof l!="string"?Reflect.defineProperty(_,l,S):"get"in S||"set"in S?!1:(E(l,S.value),!0),preventExtensions:()=>!1}),apply:(_,l)=>{_&&(o.clear(),c=0,a=null);for(let[S,h]of l)h===null?p(S):i(S,h)}}},te=(e,t,r)=>{let o=e.DOMException??globalThis.DOMException,c=e.queueMicrotask?.bind(e)??(E=>void Promise.resolve().then(E)),a=E=>new o(`Failed to execute \'setItem\' on \'Storage\': Setting the value of \'${E}\' exceeded the quota.`,"QuotaExceededError"),i=null;if(t?.persist){let E=new Map,A=!1,f=!1,g=()=>{f=!1;let M=[...E],x=A;E=new Map,A=!1;for(let k of ht(x,M))r(k)},m=()=>{f||(f=!0,c(g))};i={set:(M,x)=>{E.delete(M),E.set(M,x),m()},clear:()=>{E.clear(),A=!0,m()}}}let p=ke(t?.items??[],a,i),T=ke([],a,null);for(let[E,A]of[["localStorage",p],["sessionStorage",T]])try{Object.defineProperty(e,E,{value:A.storage,configurable:!0,enumerable:!0,writable:!1})}catch{}return{sync:(E,A)=>p.apply(E,A)}};var yt=(e,t,r)=>{if(e===void 0)return;let o=L({dc:N,type:"set-tokens",artboardId:t,nonce:r,vars:e});return o?.type==="set-tokens"?o.vars:void 0},we=e=>{if(typeof e!="object"||e===null)return null;let t=e,{artboardId:r,nonce:o,file:c,mode:a,scroll:i}=t;if(typeof r!="string"||r.length===0||r.length>100||typeof o!="string"||o.length===0||o.length>64||typeof c!="string")return null;let p=L({dc:N,type:"set-mode",artboardId:r,nonce:o,mode:a,keys:t.keys});if(p?.type!=="set-mode"||typeof i!="object"||i===null)return null;let{x:T,y:E}=i;if(typeof T!="number"||typeof E!="number"||!Number.isFinite(T)||!Number.isFinite(E))return null;let A=yt(t.tokens,r,o),f=Be(t.storage);return{artboardId:r,file:c,mode:p.mode,...p.keys?{keys:p.keys}:{},scroll:{x:T,y:E},nonce:o,...A?{tokens:A}:{},...f?{storage:f}:{}}};var He="https://design.invalid",ne=e=>{try{return decodeURIComponent(e)}catch{return e}},Ye=(e,t)=>{let r=e.trim();if(r==="")return{kind:"blocked",reason:"empty link"};if(r.startsWith("#"))return{kind:"fragment",id:ne(r.slice(1))};let o;try{o=new URL(r,`${He}/${t}`)}catch{return{kind:"blocked",reason:"malformed link"}}if(o.origin===He){let c=ne(o.pathname.replace(/^\\/+/,""));return c===t||c===""?o.hash?{kind:"fragment",id:ne(o.hash.slice(1))}:{kind:"blocked",reason:"same page"}:/\\.html?$/i.test(c)?c.length>2e3||o.hash.length>2e3?{kind:"blocked",reason:"link too long"}:{kind:"navigate",href:c,hash:o.hash}:{kind:"blocked",reason:"not a page of this design"}}return(o.protocol==="https:"||o.protocol==="http:")&&o.href.length<=2e3?{kind:"external",url:o.href}:{kind:"blocked",reason:`${o.protocol} links do not open from a design`}},Ue=e=>_e.test(e)?{kind:"navigate",href:`screens/${e}.html`,hash:""}:{kind:"blocked",reason:"unknown screen id"};var It=(e,t)=>e!=="present"?me:t==="scroll"?Re:ge,Ot=(e,t)=>t.includes(e),Ke=e=>{if(e.composing)return{action:"none"};if(e.editable)return e.mode==="present"&&e.key==="Escape"?{action:"leave-field"}:{action:"none"};let t=It(e.mode,e.keys);if(!Ot(e.key,t))return{action:"none"};if(e.mode!=="present"&&e.alt)return{action:"none"};let r=e.mode==="present"&&e.keys!=="scroll"&&!e.ctrl&&!e.meta&&!e.alt,o=e.key==="Enter"&&e.activatable&&!e.digitsPending;return{action:"forward",key:e.key,prevent:r&&!o}},ve=e=>{let t=Number.NEGATIVE_INFINITY;return{note:r=>{r.action==="forward"&&(r.key==="Enter"?t=Number.NEGATIVE_INFINITY:r.prevent&&/^[0-9]$/.test(r.key)&&(t=e()))},pending:()=>e()-t<=Se}},oe=(e,t)=>{let r=Number.NEGATIVE_INFINITY;return()=>{let o=t();return o-r<e?!1:(r=o,!0)}},Ge=(e,t,r)=>{if(r)return null;let o=t.x-e.x,c=t.y-e.y,a=t.t-e.t;return!Number.isFinite(o)||!Number.isFinite(c)||!Number.isFinite(a)||a<0||a>Ae||Math.abs(o)<Te||Math.abs(c)>=Math.abs(o)/2?null:o<0?"next":"previous"},Nt=8,Fe=(e,t)=>{if(e.sideways)return{axis:e.axis,prevent:!1};let r=e.axis;if(r===null){let o=Math.abs(t.x-e.x),c=Math.abs(t.y-e.y);if(!Number.isFinite(o)||!Number.isFinite(c))return{axis:null,prevent:!1};Math.max(o,c)>=Nt&&(r=o>c?"x":"y")}return{axis:r,prevent:r==="x"}},We=e=>e.scrollWidth>e.clientWidth&&(e.overflowX==="auto"||e.overflowX==="scroll"||e.root&&e.overflowX==="visible"),Ve=e=>{if(!e)return!1;for(let t=0;t<e.length;t++)if(e[t]==="Files")return!0;return!1};var Ct=16,Xt=5,Pt=300,Lt=\'input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]\',Dt=e=>{let t=e.composedPath()[0]??e.target;return t instanceof Element?t instanceof HTMLElement&&t.isContentEditable?!0:t.closest(Lt)!==null:!1},kt=\'a[href], area[href], button, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"]\',Bt=e=>{let t=e.composedPath()[0]??e.target;return t instanceof Element&&t.closest(kt)!==null},wt=e=>{let t=e.mode,r=e.keys,o=!1,c=window.parent,a=c!==window,i=n=>{c.postMessage({...n,dc:N,artboardId:e.artboardId,nonce:e.nonce},"*")},p=te(window,a?e.storage:void 0,n=>i({type:"storage-batch",...n})),T=[],E=n=>{let s=document.documentElement.style,u=new Set(n.map(d=>d.name));for(let d of T)u.has(d)||s.removeProperty(d);for(let d of n)s.setProperty(d.name,d.value);T=[...u]};if(e.tokens&&E(e.tokens),!a)return;let A=()=>{let n=document.documentElement,s=document.body;return{docWidth:Math.max(n.scrollWidth,s?s.scrollWidth:0),docHeight:Math.max(n.scrollHeight,s?s.scrollHeight:0)}},f=n=>{let s=n.getBoundingClientRect();return{x:s.left+window.scrollX,y:s.top+window.scrollY,w:Math.max(0,s.width),h:Math.max(0,s.height)}},g=(n,s)=>{let u=document.elementFromPoint(n,s);return u&&u!==document.documentElement&&u!==document.body&&!u.hasAttribute("data-dc-overlay")?u:null},m=n=>{let s=n.closest("[data-dc-entry]")?.getAttribute("data-dc-entry")??null;return s!==null&&Z(s)?s:null},M=n=>({entry:m(n),selector:Oe(n,document),text:Ce(n),html:Xe(n),rect:f(n),tag:R(n).slice(0,64)||"element"}),x=null,k=n=>{let s=null;if(n)try{s=document.querySelector(n)}catch{s=null}if(!s){x?.remove(),x=null;return}x||(x=document.createElement("div"),x.setAttribute("data-dc-overlay",""),x.setAttribute("aria-hidden","true"));let u=f(s);x.setAttribute("style",`position:absolute;left:${u.x}px;top:${u.y}px;width:${u.w}px;height:${u.h}px;outline:2px solid Highlight;outline-offset:1px;pointer-events:none;z-index:2147483647;margin:0;padding:0;border:0;background:transparent;`),x.isConnected||document.documentElement.append(x)},_=n=>{switch(n.type){case"init-ack":o=!0;return;case"set-mode":t=n.mode,r=n.mode==="present"?n.keys:void 0;return;case"hit-test":{let s=g(n.x,n.y);i({type:"hit",x:n.x,y:n.y,element:s?M(s):null});return}case"edit-probe":{let s=g(n.x,n.y),u=s?De(s,document):null,d=s&&u?{...u,dir:getComputedStyle(s).direction==="rtl"?"rtl":"ltr",rect:f(s)}:null;i({type:"edit-probe-result",x:n.x,y:n.y,probe:d});return}case"set-tokens":E(n.vars);return;case"storage-sync":p.sync(n.clear,n.changes);return;case"resolve-anchors":{let s=n.anchors.map(u=>{let d=Pe(document,u);return{id:u.id,found:d.found,exact:d.exact,rect:d.element?f(d.element):null}});i({type:"anchors",results:s});return}case"scroll-by":window.scrollBy(n.dx,n.dy);return;case"scroll-to":window.scrollTo(n.x,n.y);return;case"highlight":k(n.selector);return}};window.addEventListener("message",n=>{if(n.source!==c)return;let s=L(n.data);!s||s.artboardId!==e.artboardId||s.nonce!==e.nonce||_(s)});let l=()=>i({type:"ready",...A(),title:document.title.slice(0,200)}),S=null,h="",C=()=>{S===null&&(S=setTimeout(()=>{S=null;let n=A(),s=`${n.docWidth}x${n.docHeight}`;s!==h&&(h=s,i({type:"size",...n}))},100))},W=!1;window.addEventListener("scroll",()=>{W||(W=!0,requestAnimationFrame(()=>{W=!1,i({type:"scroll",x:window.scrollX,y:window.scrollY})}))},{passive:!0});let re=()=>{(e.scroll.x!==0||e.scroll.y!==0)&&window.scrollTo(e.scroll.x,e.scroll.y),l();let n=0,s=setInterval(()=>{n+=1,o||n>Xt?clearInterval(s):l()},Pt);if(typeof ResizeObserver=="function"){let u=new ResizeObserver(C);u.observe(document.documentElement),document.body&&u.observe(document.body)}typeof MutationObserver=="function"&&new MutationObserver(C).observe(document.documentElement,{childList:!0,subtree:!0,attributes:!0,characterData:!0}),C()};document.readyState==="loading"?document.addEventListener("DOMContentLoaded",re,{once:!0}):re(),window.addEventListener("load",()=>{(e.scroll.x!==0||e.scroll.y!==0)&&window.scrollTo(e.scroll.x,e.scroll.y),C()});let se=n=>{switch(n.kind){case"fragment":{if(n.id===""){window.scrollTo(0,0);return}(document.getElementById(n.id)??document.getElementsByName(n.id)[0]??null)?.scrollIntoView();return}case"navigate":i({type:"navigate",href:n.href,hash:n.hash});return;case"external":i({type:"open-external",url:n.url});return;case"blocked":return}};document.addEventListener("click",n=>{let u=(n.target instanceof Element?n.target:null)?.closest("a[href], area[href], [data-dc-goto]")??null;if(!u)return;n.preventDefault();let d=u.getAttribute("data-dc-goto");if(d!==null){se(Ue(d));return}se(Ye(u.getAttribute("href")??"",e.file))},!0),document.addEventListener("submit",n=>n.preventDefault(),!0),window.addEventListener("wheel",n=>{let s=n.ctrlKey||n.metaKey;if(!s&&t!=="edit")return;n.preventDefault();let u=n.deltaMode===1?Ct:n.deltaMode===2?window.innerHeight:1;i({type:"wheel",deltaX:n.deltaX*u,deltaY:n.deltaY*u,x:n.clientX,y:n.clientY,ctrl:s})},{passive:!1,capture:!0});let ce=ve(()=>Date.now()),le=n=>Ke({key:n.key,mode:t,keys:r,editable:Dt(n),activatable:Bt(n),digitsPending:ce.pending(),ctrl:n.ctrlKey,meta:n.metaKey,alt:n.altKey,composing:n.isComposing}),ze=oe(z,()=>Date.now()),ie=()=>{t==="present"&&ze()&&i({type:"activity"})};for(let n of["pointermove","pointerdown","wheel","touchstart"])window.addEventListener(n,ie,{passive:!0,capture:!0});window.addEventListener("keydown",n=>{ie();let s=le(n);ce.note(s),s.action==="forward"&&(s.prevent&&n.preventDefault(),i({type:"key",key:s.key,ctrl:n.ctrlKey,meta:n.metaKey,shift:n.shiftKey}))},!0),window.addEventListener("keydown",n=>{if(n.defaultPrevented||le(n).action!=="leave-field")return;let s=document.activeElement;s instanceof HTMLElement&&s.blur()});let Ze=n=>{for(let s=n instanceof Element?n:null;s;s=s.parentElement){let u=s===document.documentElement;if(We({scrollWidth:s.scrollWidth,clientWidth:s.clientWidth,overflowX:getComputedStyle(s).overflowX,root:u}))return!0}return!1},O=null;window.addEventListener("touchstart",n=>{let s=n.touches[0];if(t!=="present"||n.touches.length!==1||!s){O=null;return}O={x:s.clientX,y:s.clientY,t:n.timeStamp,sideways:Ze(n.target),axis:null}},{passive:!0,capture:!0}),window.addEventListener("touchmove",n=>{let s=O,u=n.touches[0];if(!s||!u||t!=="present")return;if(n.touches.length!==1){O=null;return}let d=Fe(s,{x:u.clientX,y:u.clientY});s.axis=d.axis,d.prevent&&n.cancelable&&n.preventDefault()},{passive:!1,capture:!0}),window.addEventListener("touchend",n=>{let s=O;O=null;let u=n.changedTouches[0];if(!s||!u||n.touches.length!==0||t!=="present"||r==="scroll")return;let d=Ge(s,{x:u.clientX,y:u.clientY,t:n.timeStamp},s.sideways);d&&i({type:"swipe",direction:d})},{passive:!0,capture:!0}),window.addEventListener("touchcancel",()=>O=null,{passive:!0,capture:!0});let Qe=oe(z,()=>Date.now());document.addEventListener("dragenter",n=>{Ve(n.dataTransfer?.types)&&Qe()&&i({type:"drag-files"})},!0)},$e=we(window.__DC);$e?wt($e):te(window,void 0,()=>{});})();\n' : "";
-  var newNonce = () => {
-    const bytes = new Uint8Array(12);
-    globalThis.crypto.getRandomValues(bytes);
-    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  };
-  var bridgeInitOf = (init) => ({
-    artboardId: init.artboardId,
-    file: init.file,
-    mode: init.mode,
-    // `keys` travels only with present: the bridge refuses an init that pairs it with Edit or Play.
-    ...init.mode === "present" && init.keys ? { keys: init.keys } : {},
-    scroll: init.scroll ?? { x: 0, y: 0 },
-    nonce: init.nonce ?? newNonce(),
-    ...init.tokens ? { tokens: init.tokens } : {},
-    ...init.storage ? { storage: init.storage } : {}
-  });
-  var scriptJson = (value) => JSON.stringify(value).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
-  var bridgeScriptTag = (init, bridge) => {
-    if (/<\/script/i.test(bridge)) throw new Error('Design Chamber: the bridge script contains "<\/script" and cannot be injected.');
-    return `<script data-dc-bridge>window.__DC=${scriptJson(init)};
-${bridge}
-<\/script>`;
-  };
-  var HEAD_OPEN = /<head(?=[\s>/])[^>]*>/i;
-  var HTML_OPEN = /<html(?=[\s>/])[^>]*>/i;
-  var BODY_OPEN = /<body(?=[\s>/])/i;
-  var DOCTYPE = /^\s*<!doctype[^>]*>/i;
-  var injectBridge = (html, init, bridge) => {
-    const tag = bridgeScriptTag(init, bridge);
-    const placeholder = html.indexOf(BRIDGE_PLACEHOLDER);
-    if (placeholder !== -1) return `${html.slice(0, placeholder)}${tag}${html.slice(placeholder + BRIDGE_PLACEHOLDER.length)}`;
-    const head = HEAD_OPEN.exec(html);
-    const body = BODY_OPEN.exec(html);
-    if (head && (!body || head.index < body.index)) {
-      const at2 = head.index + head[0].length;
-      return `${html.slice(0, at2)}${tag}${html.slice(at2)}`;
-    }
-    const htmlOpen = HTML_OPEN.exec(html);
-    if (htmlOpen && (!body || htmlOpen.index < body.index)) {
-      const at2 = htmlOpen.index + htmlOpen[0].length;
-      return `${html.slice(0, at2)}<head>${tag}</head>${html.slice(at2)}`;
-    }
-    const doctype = DOCTYPE.exec(html);
-    const at = doctype ? doctype[0].length : 0;
-    return `${html.slice(0, at)}<head>${tag}</head>${html.slice(at)}`;
-  };
-  var createFrameDocument = (html, init, bridge = bundledBridge()) => {
-    const bridgeInit = bridgeInitOf(init);
-    const blob = new Blob([injectBridge(html, bridgeInit, bridge)], { type: "text/html;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    let revoked = false;
+  // src/guest/frame-feed.ts
+  var FEED_AFTER_LOAD_MS = 600;
+  var FEED_NO_LOAD_MS = 6e3;
+  var STALE_LOAD_MS = 250;
+  var remembered = "blob";
+  var blobAnswered = false;
+  var createLoadFilter = (now = () => Date.now()) => {
+    let emptiedAt = null;
     return {
-      url,
-      init: bridgeInit,
-      revoke: () => {
-        if (revoked) return;
-        revoked = true;
-        URL.revokeObjectURL(url);
+      emptied: () => {
+        emptiedAt = now();
+      },
+      counts: (hasDocument) => {
+        const stale = emptiedAt !== null && now() - emptiedAt < STALE_LOAD_MS;
+        emptiedAt = null;
+        return hasDocument && !stale;
+      }
+    };
+  };
+  var startFrameFeed = (options) => {
+    const bridge = options.bridge ?? bundledBridge();
+    let doc;
+    let channel2;
+    let attempt;
+    let answered = false;
+    let stopped = false;
+    let afterLoad = null;
+    let noLoad = null;
+    const stopTimers = () => {
+      if (afterLoad !== null) clearTimeout(afterLoad);
+      if (noLoad !== null) clearTimeout(noLoad);
+      afterLoad = null;
+      noLoad = null;
+    };
+    const feed2 = (next) => {
+      attempt = next;
+      const init = options.init();
+      doc = createFrameDocument(options.html, init, bridge, next.feed);
+      const mine = createFrameChannel({ artboardId: init.artboardId, nonce: doc.init.nonce, frame: options.frame, ...options.window ? { window: options.window } : {} });
+      channel2 = mine;
+      mine.subscribe((message) => {
+        if (message.type === "ready" && !answered) {
+          answered = true;
+          stopTimers();
+          if (next.fallback) remembered = "srcdoc";
+          if (next.feed === "blob") blobAnswered = true;
+        }
+        options.onMessage(message, mine.send);
+      });
+      options.onAttempt?.(next);
+      applyFrameDocument(options.frame, doc);
+      if (next.feed === "blob" && !blobAnswered) {
+        noLoad = setTimeout(() => {
+          noLoad = null;
+          if (!blobAnswered) fallBack();
+        }, FEED_NO_LOAD_MS);
+      }
+    };
+    const fallBack = () => {
+      stopTimers();
+      if (stopped || answered || attempt.feed !== "blob") return;
+      channel2.dispose();
+      doc.revoke();
+      feed2({ feed: "srcdoc", fallback: true });
+    };
+    feed2({ feed: remembered, fallback: false });
+    return {
+      get identity() {
+        return channel2.identity;
+      },
+      attempt: () => attempt,
+      send: (body) => channel2.send(body),
+      loaded: () => {
+        if (stopped || answered || attempt.feed !== "blob" || afterLoad !== null) return;
+        afterLoad = setTimeout(fallBack, FEED_AFTER_LOAD_MS);
+      },
+      stop: () => {
+        if (stopped) return;
+        stopped = true;
+        stopTimers();
+        channel2.dispose();
+        doc.revoke();
       }
     };
   };
@@ -18586,12 +18852,20 @@ ${bridge}
     let state = "idle";
     let meta = null;
     let error = null;
-    let doc = null;
     let current2 = null;
     let token = 0;
     let readyTimer = null;
-    let opened = false;
+    let tracer = null;
     let stalled = false;
+    let stalledWaitMs = 0;
+    let refreshStall = null;
+    const loads = createLoadFilter();
+    iframe.addEventListener("load", () => {
+      if (!loads.counts(iframe.getAttribute("src") !== null || iframe.getAttribute("srcdoc") !== null)) return;
+      tracer?.load();
+      current2?.loaded();
+      refreshStall?.();
+    });
     const listeners3 = /* @__PURE__ */ new Set();
     const setState = (next) => {
       state = next;
@@ -18603,11 +18877,11 @@ ${bridge}
     };
     const drop = () => {
       stopReadyTimer();
-      current2?.dispose();
+      current2?.stop();
       current2 = null;
-      doc?.revoke();
-      doc = null;
+      if (iframe.getAttribute("src") !== null || iframe.getAttribute("srcdoc") !== null) loads.emptied();
       iframe.removeAttribute("src");
+      iframe.removeAttribute("srcdoc");
     };
     const channel2 = {
       get identity() {
@@ -18625,6 +18899,7 @@ ${bridge}
       state: () => state,
       meta: () => meta,
       error: () => error,
+      stall: () => stalled && tracer ? { trace: tracer.get(), waitedMs: stalledWaitMs } : null,
       channel: channel2,
       load: async (screenId, version, file) => {
         token += 1;
@@ -18632,53 +18907,73 @@ ${bridge}
         stopReadyTimer();
         error = null;
         stalled = false;
+        const trace = createFrameTracer();
+        tracer = trace;
         setState("loading");
+        const timeout = options.readyTimeout;
+        const started2 = Date.now();
+        const giveUp = () => {
+          readyTimer = null;
+          if (!timeout || !shouldStall(mine, token, state)) return;
+          error = timeout.message ?? timeout.stalled?.(trace.get()) ?? "This could not be loaded.";
+          stalled = true;
+          stalledWaitMs = Date.now() - started2;
+          console.warn("Design Chamber: a design frame did not start", { lastStep: lastStep(trace.get()), steps: trace.get(), waitedMs: stalledWaitMs });
+          void probeFrameKinds();
+          setState("error");
+        };
+        refreshStall = () => {
+          if (mine !== token || !stalled || state !== "error" || !timeout?.stalled || timeout.message !== void 0) return;
+          error = timeout.stalled(trace.get());
+          setState("error");
+        };
+        const arm = (phase) => {
+          const wait = timeout ? readyTimerMs(timeout.ms, timeout.recover === true, phase, Date.now() - started2) : null;
+          if (wait !== null) readyTimer = setTimeout(giveUp, wait);
+        };
+        arm("request");
         try {
           const saved = version === null && !options.loadDoc ? slotStorage(options.slug) : void 0;
           const fetched = options.loadDoc ? options.loadDoc(screenId, version) : client.loadRender(options.slug, screenId, version);
           const [rendered] = await Promise.all([fetched, saved?.ready]);
           if (mine !== token) return;
+          trace.mark("read");
+          refreshStall();
           meta = rendered.meta;
-          drop();
-          const tokens = [...slotTokens(options.slug)];
-          const storage = saved?.init();
-          doc = createFrameDocument(rendered.html, { artboardId: options.artboardId, file, mode: options.mode(), ...options.keys ? { keys: options.keys } : {}, scroll: options.scroll(), ...tokens.length > 0 ? { tokens } : {}, ...storage ? { storage } : {} });
-          const next = createFrameChannel({ artboardId: options.artboardId, nonce: doc.init.nonce, frame: iframe });
-          next.subscribe((message) => {
-            if (message.type === "ready") {
-              for (const reply of onReadyMessages(options.slug)) next.send(reply);
-            }
-            if (message.type === "ready" && acceptsReady(state, stalled, options.readyTimeout?.recover === true)) {
-              stopReadyTimer();
-              stalled = false;
-              error = null;
-              setState("ready");
-            }
-            for (const listener of [...listeners3]) listener(message);
-          });
-          current2 = next;
-          opened = false;
-          iframe.addEventListener(
-            "load",
-            () => {
-              if (mine === token) opened = true;
+          stopReadyTimer();
+          current2?.stop();
+          current2 = null;
+          current2 = startFrameFeed({
+            frame: iframe,
+            html: rendered.html,
+            // Read again for a second document (the srcdoc one): the page data and the preview as they stand then.
+            init: () => {
+              const tokens = [...slotTokens(options.slug)];
+              const storage = saved?.init();
+              return { artboardId: options.artboardId, file, mode: options.mode(), ...options.keys ? { keys: options.keys } : {}, scroll: options.scroll(), ...tokens.length > 0 ? { tokens } : {}, ...storage ? { storage } : {} };
             },
-            { once: true }
-          );
-          iframe.src = doc.url;
-          const timeout = options.readyTimeout;
-          if (timeout) {
-            readyTimer = setTimeout(() => {
-              readyTimer = null;
-              if (!shouldStall(mine, token, state)) return;
-              error = timeout.message ?? timeout.stalled?.(opened) ?? "This could not be loaded.";
-              stalled = true;
-              console.warn("Design Chamber: a design frame did not start", { artboard: options.artboardId, opened, waitedMs: timeout.ms });
-              setState("error");
-            }, timeout.ms);
-          }
+            onAttempt: (attempt) => trace.feed(attempt.feed, attempt.fallback),
+            onMessage: (message, send) => {
+              if (message.type === "ready") trace.mark("answered");
+              if (message.type === "size" && trace.get().at.answered !== void 0) trace.mark("sized");
+              if (message.type === "ready") {
+                for (const reply of onReadyMessages(options.slug)) send(reply);
+              }
+              if (message.type === "ready" && acceptsReady(state, stalled, options.readyTimeout?.recover === true)) {
+                stopReadyTimer();
+                stalled = false;
+                error = null;
+                setState("ready");
+              }
+              for (const listener of [...listeners3]) listener(message);
+            }
+          });
+          trace.mark("created");
+          refreshStall();
+          if (!stalled) arm("document");
         } catch (failure) {
           if (mine !== token) return;
+          stopReadyTimer();
           meta = null;
           error = failure instanceof Error && failure.message !== "" ? failure.message : "This could not be loaded.";
           setState(isServiceError(failure, "no-html") || isServiceError(failure, "not-found") ? "missing" : "error");
@@ -18700,8 +18995,40 @@ ${bridge}
     };
   };
 
+  // src/ui/wall/frame-report.ts
+  var environment = async () => {
+    const ready = host.snapshot();
+    const version = await versionWithin(() => client.call("GET /health"));
+    return {
+      extensionVersion: version,
+      surface: ready?.surface ?? null,
+      formFactor: ready?.device?.formFactor ?? null,
+      userAgent: navigator.userAgent,
+      secureContext: window.isSecureContext,
+      panelDocument: panelDocumentOf(location.href)
+    };
+  };
+  var copying = false;
+  var copyFrameReport = async (stall) => {
+    if (copying) return;
+    copying = true;
+    try {
+      await copyOnce(stall);
+    } finally {
+      copying = false;
+    }
+  };
+  var copyOnce = async (stall) => {
+    const [env, probe] = await Promise.all([environment(), probeFrameKinds().catch(() => null)]);
+    const text = frameReportText({ trace: stall.trace, waitedMs: stall.waitedMs, environment: env, probe });
+    console.warn(`Design Chamber: frame report
+${text}`);
+    if (await host.writeClipboard(text)) toast("success", "Details copied. Paste them into your bug report.");
+    else toast("error", "Couldn\u2019t copy the details. Use Copy on this message instead.", text);
+  };
+
   // src/ui/wall/board-set.ts
-  var WALL_READY_TIMEOUT = { ms: WALL_READY_TIMEOUT_MS, stalled: frameStallMessage, recover: true };
+  var WALL_READY_TIMEOUT = { ms: WALL_READY_TIMEOUT_MS, stalled: stallSentence, recover: true };
   var LABEL_GAP_MIN = 18;
   var ARROW_SIZE = 12;
   var emptyPlan = () => ({ directions: { rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map() }, flows: { rows: /* @__PURE__ */ new Map(), stepOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() }, rowGroups: emptyRowGroups() });
@@ -18876,6 +19203,14 @@ ${bridge}
       } else if (state === "error") {
         const retry = btn({ label: "Try again", variant: "outline", size: "sm", onClick: () => void load(board) });
         append(inner, icon2("warning", 20), h("p", { class: "dc-placeholder-title" }, "This didn\u2019t load"), h("p", { class: "dc-placeholder-sub" }, board.main.error() ?? ""), retry.el);
+        const stall = board.main.stall();
+        if (stall !== null) {
+          const copy = btn({ label: "Copy details", variant: "ghost", size: "sm", icon: "copy", onClick: () => {
+            copy.set({ loading: true });
+            void copyFrameReport(stall).finally(() => copy.set({ loading: false }));
+          } });
+          append(inner, copy.el);
+        }
       }
       board.placeholder.append(inner);
       board.root.dataset.state = board.live ? state : "idle";
@@ -23986,11 +24321,11 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
   var candidatesNote = (total) => `${plural(total, "place")} found`;
   var candidatesMoreLine = (more) => `and ${more} more. Type a folder below to use another.`;
   var nudgeLine = (candidate) => `This project already has a design system in ${locationLabel2(candidate.path)}. Start from it instead?`;
-  var leftForAgentLine = (location) => {
+  var leftForAgentLine = (location2) => {
     const parts = [
-      ...location.read.page,
-      location.read.docs.length > 0 ? plural(location.read.docs.length, "doc") : null,
-      location.read.components.length > 0 ? plural(location.read.components.length, "component file") : null
+      ...location2.read.page,
+      location2.read.docs.length > 0 ? plural(location2.read.docs.length, "doc") : null,
+      location2.read.components.length > 0 ? plural(location2.read.components.length, "component file") : null
     ].filter((part) => part !== null);
     return parts.length === 0 ? null : `Left for the agent: ${joinParts(parts)}.`;
   };
@@ -24039,12 +24374,12 @@ ${meta.external.join("\n")}`, tabindex: "0", role: "img", "aria-label": `${meta.
       else if (draft.scan.project.state === "failed") problems.push({ field: "code", message: "Pick a folder Design Chamber can read, or untick Project code." });
     }
     if (draft.sources.existing) {
-      const { project, location } = draft.scan;
+      const { project, location: location2 } = draft.scan;
       if (project.state === "idle") problems.push({ field: "existing", message: "Pick the project to read, or untick Existing design system." });
       else if (project.state === "running") problems.push({ field: "existing", message: "Wait for Design Chamber to look through the project." });
-      if (location.state === "idle") problems.push({ field: "existing", message: "Pick where the system lives, or type its folder." });
-      else if (location.state === "running") problems.push({ field: "existing", message: "Wait for Design Chamber to read that folder." });
-      else if (location.state === "failed") problems.push({ field: "existing", message: location.message });
+      if (location2.state === "idle") problems.push({ field: "existing", message: "Pick where the system lives, or type its folder." });
+      else if (location2.state === "running") problems.push({ field: "existing", message: "Wait for Design Chamber to read that folder." });
+      else if (location2.state === "failed") problems.push({ field: "existing", message: location2.message });
     }
     if (draft.sources.brand) {
       if (draft.brand.files.length === 0 && draft.brand.folder.trim() === "") problems.push({ field: "brand", message: "Add brand files, or untick Brand files." });
@@ -25170,7 +25505,7 @@ ${left}`;
     let description = "";
     let preset = "";
     let scan = { state: "idle" };
-    let location = { state: "idle" };
+    let location2 = { state: "idle" };
     let locationPath = "";
     let choice = "make";
     let nudgeDismissed = false;
@@ -25192,7 +25527,7 @@ ${left}`;
       const directory = projectDirectory();
       return projects.find((project) => sameDirectory(project.directory, directory))?.name ?? folderName(directory);
     };
-    const registering = () => sources.existing && location.state === "done" && location.summary.location?.contract?.complete === true && choice === "register";
+    const registering = () => sources.existing && location2.state === "done" && location2.summary.location?.contract?.complete === true && choice === "register";
     const nameHost = h("div", { class: "dc-newsys-g-name" });
     const nameField = mountTextField(nameHost, {
       label: "Name",
@@ -25218,7 +25553,7 @@ ${left}`;
       }
       if (!sources.existing) {
         cancelSlot(locationSlot);
-        location = { state: "idle" };
+        location2 = { state: "idle" };
       }
       paintSources();
       if ((sources.code || sources.existing) && scan.state === "idle") void startDefaultScan();
@@ -25297,7 +25632,7 @@ ${left}`;
     const chooseProject = (id) => {
       projectChoice = id;
       cancelSlot(locationSlot);
-      location = { state: "idle" };
+      location2 = { state: "idle" };
       choice = "make";
       paintProject();
       paintExisting();
@@ -25414,17 +25749,17 @@ ${left}`;
       locationTicked.clear();
       await runScan(locationSlot, { directory: project, location: path }, {
         running: () => {
-          location = { state: "running", path };
+          location2 = { state: "running", path };
           paintExisting();
         },
         done: (scanId, summary) => {
-          location = { state: "done", path, scanId, summary };
+          location2 = { state: "done", path, scanId, summary };
           for (const asset of summary.assets) locationTicked.add(asset.path);
           choice = summary.location?.contract?.complete === true ? "register" : "make";
           paintExisting();
         },
         failed: (message) => {
-          location = { state: "failed", path, message };
+          location2 = { state: "failed", path, message };
           paintExisting();
         }
       });
@@ -25476,9 +25811,9 @@ ${left}`;
       onChange: (next) => {
         locationPath = next;
         locationField.update({ value: next });
-        if (location.state !== "idle" && next.trim() !== location.path) {
+        if (location2.state !== "idle" && next.trim() !== location2.path) {
           cancelSlot(locationSlot);
-          location = { state: "idle" };
+          location2 = { state: "idle" };
           choice = "make";
           locationTicked.clear();
           paintExisting();
@@ -25591,7 +25926,7 @@ ${left}`;
     let discoveryKey = "";
     const candidateInputs = /* @__PURE__ */ new Map();
     const syncCandidateChecks = () => {
-      const selected = location.state === "done" || location.state === "running" ? location.path : locationPath.trim();
+      const selected = location2.state === "done" || location2.state === "running" ? location2.path : locationPath.trim();
       for (const [path, input] of candidateInputs) {
         const on = path === selected;
         input.checked = on;
@@ -25698,7 +26033,7 @@ ${left}`;
     const locationSummaryBlock = (summary) => {
       const sentence2 = scanSummarySentence(summary);
       const lines = [
-        sentence2 === null ? h("p", { class: "dc-muted" }, NOTHING_IN_LOCATION(locationLabel2(location.state === "done" ? location.path : ""))) : h("p", { class: "dc-newsys-found-line" }, h("strong", null, "Found"), sentence2.replace(/^Found/, ""))
+        sentence2 === null ? h("p", { class: "dc-muted" }, NOTHING_IN_LOCATION(locationLabel2(location2.state === "done" ? location2.path : ""))) : h("p", { class: "dc-newsys-found-line" }, h("strong", null, "Found"), sentence2.replace(/^Found/, ""))
       ];
       if (summary.partial) lines.push(h("p", { class: "dc-muted" }, SCAN_PARTIAL));
       lines.push(h("p", { class: "dc-muted dc-newsys-note" }, missedLine(summary)));
@@ -25759,10 +26094,10 @@ ${left}`;
     const resultHost = h("div", { class: "dc-newsys-g-result dc-newsys-stack", hidden: true, "aria-live": "polite" });
     const paintResult = () => {
       resultHost.replaceChildren();
-      if (location.state === "done") {
-        const { summary } = location;
+      if (location2.state === "done") {
+        const { summary } = location2;
         resultHost.append(
-          h("div", { class: "dc-newsys-col-head" }, h("h3", { class: "dc-newsys-h3" }, "What Design Chamber read"), h("p", { class: "dc-muted" }, `In ${locationLabel2(location.path)}`)),
+          h("div", { class: "dc-newsys-col-head" }, h("h3", { class: "dc-newsys-h3" }, "What Design Chamber read"), h("p", { class: "dc-muted" }, `In ${locationLabel2(location2.path)}`)),
           h("div", { class: "dc-newsys-read-lines" }, ...locationSummaryBlock(summary))
         );
         const choiceEl = choiceBlock(summary);
@@ -25770,26 +26105,26 @@ ${left}`;
         return;
       }
       resultHost.append(h("div", { class: "dc-newsys-col-head" }, h("h3", { class: "dc-newsys-h3" }, "What Design Chamber read")));
-      if (location.state === "running") {
+      if (location2.state === "running") {
         const spinnerHost = h("div", { class: "dc-newsys-running" });
-        mountSpinner(spinnerHost, { label: `Reading ${location.path === locationValue("") ? locationLabel2(location.path) : folderName(location.path)}\u2026` });
+        mountSpinner(spinnerHost, { label: `Reading ${location2.path === locationValue("") ? locationLabel2(location2.path) : folderName(location2.path)}\u2026` });
         resultHost.append(spinnerHost, btn({ label: "Cancel scan", variant: "ghost", size: "xs", onClick: () => {
           cancelSlot(locationSlot);
-          location = { state: "idle" };
+          location2 = { state: "idle" };
           paintExisting();
         } }).el);
         return;
       }
-      resultHost.append(h("p", { class: "dc-muted" }, location.state === "failed" ? LOCATION_FAILED_HINT : locationPath.trim() === "" ? LOCATION_IDLE : LOCATION_UNREAD));
+      resultHost.append(h("p", { class: "dc-muted" }, location2.state === "failed" ? LOCATION_FAILED_HINT : locationPath.trim() === "" ? LOCATION_IDLE : LOCATION_UNREAD));
     };
     const paintExisting = () => {
       resultHost.hidden = !sources.existing;
       paintDiscovery();
       paintResult();
-      locationRead.set({ loading: location.state === "running" });
+      locationRead.set({ loading: location2.state === "running" });
       locationField.update({
         value: locationPath,
-        error: location.state === "failed" ? location.message : void 0,
+        error: location2.state === "failed" ? location2.message : void 0,
         helper: LOCATION_HELPER(projectLabel())
       });
       paintFooter();
@@ -25957,7 +26292,7 @@ ${left}`;
       repoNote.hidden = !sources.existing;
     };
     const existing = () => systems().get().systems ?? [];
-    const currentDraft = () => ({ name, sources, scan: { project: scan, location }, brand: { files, folder: brandFolder }, description, preset });
+    const currentDraft = () => ({ name, sources, scan: { project: scan, location: location2 }, brand: { files, folder: brandFolder }, description, preset });
     const paintProblems = () => {
       problems = draftProblems(currentDraft(), existing());
       for (const [field2, line] of problemLines) {
@@ -25998,14 +26333,14 @@ ${left}`;
       }
       failure.hidden = true;
       const trimmedName = name.normalize("NFKC").trim();
-      if (registering() && location.state === "done") {
+      if (registering() && location2.state === "done") {
         setMaking(true);
         progress.replaceChildren();
         const spinnerHost2 = h("div");
         mountSpinner(spinnerHost2, { label: "Registering the design system\u2026" });
         progress.append(spinnerHost2);
         try {
-          const registered = await makeSystem.register({ scanId: location.scanId, name: trimmedName });
+          const registered = await makeSystem.register({ scanId: location2.scanId, name: trimmedName });
           void systems().load();
           options.onMade?.(registered);
           toast("success", REGISTER_TOAST(registered.name, projectLabel()));
@@ -26020,7 +26355,7 @@ ${left}`;
       const input = {
         name: trimmedName,
         // From a location: the scan is the location job, but the chat's project is the project it sits in (§5.8).
-        code: sources.existing && location.state === "done" ? { scanId: location.scanId, assets: [...locationTicked], directory: projectDirectory() } : sources.code && scan.state === "done" ? { scanId: scan.scanId, assets: [...ticked], directory: scan.directory } : null,
+        code: sources.existing && location2.state === "done" ? { scanId: location2.scanId, assets: [...locationTicked], directory: projectDirectory() } : sources.code && scan.state === "done" ? { scanId: scan.scanId, assets: [...ticked], directory: scan.directory } : null,
         description: sources.description ? { text: description.trim(), preset: preset === "" ? null : preset } : null,
         brand: sources.brand ? {
           files: files.flatMap((file) => {
@@ -31109,8 +31444,9 @@ ${left}`;
           client.loadRender(current2.slug, null, null).then(
             ({ html }) => {
               if (disposed || mine !== token) return;
-              doc = createFrameDocument(html, { artboardId: "thumb", file: current2.kind === "page" ? "index.html" : "thumb", mode: "play" });
-              const frame = h("iframe", { class: "dc-thumb-frame", sandbox: "", tabindex: "-1", title: "", src: doc.url, loading: "eager" });
+              doc = createFrameDocument(html, { artboardId: "thumb", file: current2.kind === "page" ? "index.html" : "thumb", mode: "play" }, void 0, "srcdoc");
+              const frame = h("iframe", { class: "dc-thumb-frame", sandbox: "", tabindex: "-1", title: "", loading: "eager" });
+              applyFrameDocument(frame, doc);
               frame.style.width = `${vp.width}px`;
               frame.style.height = `${vp.height}px`;
               const fit = () => {
