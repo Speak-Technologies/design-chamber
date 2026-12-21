@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { DATA_NEWER_SENTENCE, isSourcePath, parseDataJson } from '../../../src/shared/data/data-json.ts';
-import { DATA_DATASETS_MAX, DATA_JSON_MAX_BYTES, DATA_LABEL_MAX } from '../../../src/shared/limits.ts';
+import { DATA_DATASETS_MAX, DATA_JSON_MAX_BYTES, DATA_LABEL_MAX, DATA_PARTS_MAX } from '../../../src/shared/limits.ts';
 
 const page = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   schema: 'design-chamber/data@1',
@@ -170,6 +170,25 @@ test('layout: unknown parts, repeats and bad spans are left out; a bad shape is 
   assert.equal(result.warnings.filter((warning) => warning.code === 'data-layout').length, 4);
   const ignored = parse(page({ layout: { rows: 'all' } }));
   assert.equal(ignored.definition?.layout, undefined);
+});
+
+test('a layout place for a part that was itself left out gets no second note; a part that never existed still does', () => {
+  // Browser pass round 3 of PR 4: "Part n10 was left out: its compare line has no label." then also "Layout row 4 names
+  // part n10, which data.json doesn't have." One cause, one note.
+  const base = page();
+  const parts = [...(base.parts as Record<string, unknown>[])];
+  parts.push({ id: 'n10', kind: 'number', title: 'Orders', value: { expr: 'count()' }, compare: { value: { expr: 'count()' }, goodWhen: 'up' } });
+  const layout = { rows: [{ parts: [{ part: 'kpi', span: 1 }] }, { parts: [{ part: 'n10', span: 1 }, { part: 'ghost', span: 1 }] }] };
+  const result = parse(page({ parts, layout }));
+  const notes = result.warnings.map((warning) => warning.message);
+  assert.deepEqual(notes.filter((note) => note.includes('n10')), ['Part "n10" was left out: its compare line has no label.']);
+  assert.deepEqual(notes.filter((note) => note.startsWith('Layout')), ['Layout row 2 names part "ghost", which data.json doesn\'t have.']);
+  assert.deepEqual(result.definition?.layout, { rows: [{ parts: [{ part: 'kpi', span: 1 }] }, { parts: [] }] });
+  // A part past the parts cap has the cap's note, so the layout does not name it again either.
+  const many = Array.from({ length: DATA_PARTS_MAX + 1 }, (_, n) => ({ id: `t${n}`, kind: 'text', style: 'body', text: 'x' }));
+  const capped = parse(page({ parts: many, layout: { rows: [{ parts: [{ part: `t${DATA_PARTS_MAX}`, span: 1 }] }] } }));
+  assert.ok(capped.warnings.some((warning) => warning.code === 'data-cap'));
+  assert.equal(capped.warnings.filter((warning) => warning.code === 'data-layout').length, 0);
 });
 
 test('top-level optional fields that are wrong are dropped with a warning', () => {

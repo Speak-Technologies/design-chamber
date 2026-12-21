@@ -789,6 +789,8 @@ export const parseDataJson = (text: string): ParseDataJsonResult => {
     }
   }
 
+  /** Ids of entries left out with a note of their own (a problem, past the cap), so nothing names them again. */
+  const leftOut = new Map<EntryList, Set<string>>();
   const entries = <T>(key: EntryList, max: number, required: boolean, check: (rec: Rec, field: string) => T, after?: (rec: Rec, result: T, field: string) => void): Rec[] => {
     const value = own(root, key);
     if (value === undefined) {
@@ -802,12 +804,22 @@ export const parseDataJson = (text: string): ParseDataJsonResult => {
     if (value.length > max) warnings.add('data-cap', `data.json has more than ${max} ${LIST_NOUN[key]}; only the first ${max} are read.`, key);
     const kept: Rec[] = [];
     const ids = new Set<string>();
+    const dropped = new Set<string>();
+    leftOut.set(key, dropped);
+    const idOfEntry = (entry: unknown): string | null => {
+      const one = isRec(entry) ? own(entry, 'id') : undefined;
+      return typeof one === 'string' && DATA_ID_PATTERN.test(one) ? one : null;
+    };
+    for (let n = max; n < value.length; n += 1) {
+      const past = idOfEntry(value[n]);
+      if (past !== null) dropped.add(past);
+    }
     const label = KIND_LABEL[key];
     for (let n = 0; n < Math.min(value.length, max); n += 1) {
       const field = `${key}[${n}]`;
       const entry = value[n];
-      const entryId = isRec(entry) ? own(entry, 'id') : undefined;
-      const name = typeof entryId === 'string' && DATA_ID_PATTERN.test(entryId) ? `${label} "${entryId}"` : `${label} ${n + 1}`;
+      const entryId = idOfEntry(entry);
+      const name = entryId !== null ? `${label} "${entryId}"` : `${label} ${n + 1}`;
       try {
         const rec = record(entry, field);
         const entryKey = id(rec, 'id', field);
@@ -821,6 +833,7 @@ export const parseDataJson = (text: string): ParseDataJsonResult => {
         after?.(rec, result, field);
       } catch (error) {
         if (!(error instanceof Invalid)) throw error;
+        if (entryId !== null) dropped.add(entryId);
         warnings.add(`data-${key === 'story' ? 'story' : key.slice(0, -1)}`, `${name} was left out: ${dataProblemWords(error.about.slice(field.length + 1), error.problem, key)}.`, error.field);
       }
     }
@@ -840,15 +853,18 @@ export const parseDataJson = (text: string): ParseDataJsonResult => {
 
   const layout = own(root, 'layout');
   if (layout !== undefined) {
-    const cleaned = cleanLayout(layout, new Set(parts.map((part) => own(part, 'id') as string)), warnings);
+    const cleaned = cleanLayout(layout, new Set(parts.map((part) => own(part, 'id') as string)), leftOut.get('parts') ?? new Set(), warnings);
     if (cleaned === null) Reflect.deleteProperty(out, 'layout');
     else out.layout = cleaned;
   }
   return { definition: out as DataJson, warnings: warnings.done(), schemaVersion, readOnly };
 };
 
-/** The layout with entries for unknown or repeated parts left out; null (and a warning) when its shape is wrong. */
-const cleanLayout = (layout: unknown, partIds: ReadonlySet<string>, warnings: Warnings): Rec | null => {
+/**
+ * The layout with entries for unknown or repeated parts left out; null (and a warning) when its shape is wrong. A place
+ * for a part that was itself left out (`partsLeftOut`, which has its own note) is dropped without a second one.
+ */
+const cleanLayout = (layout: unknown, partIds: ReadonlySet<string>, partsLeftOut: ReadonlySet<string>, warnings: Warnings): Rec | null => {
   const rows = isRec(layout) ? own(layout, 'rows') : undefined;
   if (!isRec(layout) || !Array.isArray(rows) || rows.length > DATA_PARTS_MAX) {
     warnings.add('data-layout', 'The layout was ignored: it has no list of rows, so the parts show in order.', 'layout');
@@ -872,7 +888,7 @@ const cleanLayout = (layout: unknown, partIds: ReadonlySet<string>, warnings: Wa
       if (!isRec(entry) || typeof part !== 'string' || !DATA_ID_PATTERN.test(part) || !(span === 1 || span === 2 || span === 3 || span === 4)) {
         warnings.add('data-layout', `Layout row ${r + 1}, place ${p + 1} was left out: it needs a part id and a span of 1 to 4.`, field);
       } else if (!partIds.has(part)) {
-        warnings.add('data-layout', `Layout row ${r + 1} names part "${part}", which data.json doesn't have.`, field);
+        if (!partsLeftOut.has(part)) warnings.add('data-layout', `Layout row ${r + 1} names part "${part}", which data.json doesn't have.`, field);
       } else if (placed.has(part)) {
         warnings.add('data-layout', `Part "${part}" is placed twice in the layout; only the first place is used.`, field);
       } else {

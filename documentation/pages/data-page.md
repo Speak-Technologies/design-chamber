@@ -26,7 +26,8 @@ of the data slice. The service's data routes are being built at the same time, s
     and those two buttons. It never shows the no-data screen or Add file… for a broken file.
   - data.json was read but some of it was left out (a newer Design Chamber wrote it, a part or dataset with an id
     that is already taken, a layout row it couldn't place): one quiet line ("Some of data.json was left out · 2 notes",
-    or "Read only here" for a newer build's file) that opens to up to three plain sentences, then "And N more.". The
+    or "Read only here" for a newer build's file) that opens to up to three plain sentences, then "And N more.". One
+    cause gives one note: a layout place for a part that was itself left out is dropped without a second note. The
     line can be dismissed for the session (the same notes stay away; new ones come back), except "Read only here",
     which stays while the page is read only.
 - **Read only** (a newer Design Chamber wrote data.json): nothing on the page writes. No Add file… (an empty page says
