@@ -1,6 +1,6 @@
 // The data service of one Design Chamber service (documentation/specs/phase-4-data-technical.md AD-D7, §4): ONE
 // engine (and its dataset store) for every page, the disk-staged uploads, the versions of new-type items, the source
-// undos, a per-page lock for the service's own state writes, and the key file's path. A change to a page's files
+// and saved-row undos, a per-page lock for the service's own state writes, and the key file's path. A change to a page's files
 // forgets that page's read tables; a root change forgets them all.
 
 import type { ServiceContext } from '../context.ts';
@@ -9,6 +9,7 @@ import { ensureStagedUploads, type StagedUploads } from '../staged-uploads.ts';
 import { viewFileBeside, windowDateOrder } from './date-order.ts';
 import { createDataEngine, type DataEngine } from './engine.ts';
 import { pageKeyPrefix } from './page.ts';
+import type { SavedUndos } from './saved.ts';
 import type { SourceUndos } from './sources.ts';
 import { setImmediateYield } from './store.ts';
 
@@ -17,6 +18,8 @@ export type DataService = {
   staged: StagedUploads;
   versions: VersionsService;
   undos: SourceUndos;
+  /** Saved-row deletes kept for Undo (route 22). */
+  savedUndos: SavedUndos;
   keyFile: string;
   /** The window's date order (from view.json), the tie-break for a file whose slash dates are all ambiguous. */
   dateOrder: () => Promise<'dmy' | 'mdy' | undefined>;
@@ -41,6 +44,7 @@ export const ensureDataService = (ctx: ServiceContext, options: { keyFile: strin
     staged: ensureStagedUploads(ctx),
     versions: ensureArtifactVersions(ctx),
     undos: new Map(),
+    savedUndos: new Map(),
     keyFile: options.keyFile,
     dateOrder: () => windowDateOrder(options.viewFile === undefined ? viewFileBeside(options.keyFile) : options.viewFile),
     now: options.now ?? Date.now,
@@ -64,6 +68,7 @@ export const ensureDataService = (ctx: ServiceContext, options: { keyFile: strin
     engine.store.drop();
     engine.clear();
     service.undos.clear();
+    service.savedUndos.clear();
   });
   ctx.onDispose(() => {
     unsubscribe();

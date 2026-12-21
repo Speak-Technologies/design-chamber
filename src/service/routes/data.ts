@@ -7,8 +7,8 @@
 // the type, or a newer one, is 409 with nothing read or written.
 //
 // WP-D1d builds routes 1 to 10 and 19 (read, query, trace, rows, picture, preview, add, replace, remove, undo,
-// settings). The rest answer "Not built yet." until their work package: approvals, held rows and refresh runs are
-// Phase 5's (live sources), hand edits, saved rows and duplicate are WP-D3's.
+// settings); WP-D3 builds routes 20 to 22 (hand edits, saved rows and their undo). The rest answer "Not built yet."
+// until their work package: approvals, held rows and refresh runs are Phase 5's (live sources), duplicate is later.
 
 import type {
   DataApprovalsResponse,
@@ -53,6 +53,8 @@ import { pageDatasets, pageKeyPrefix, pageResponse, readPage, sourceFileName, ty
 import { createPartPictures, partPicture, pictureSizeOf } from '../data/part-picture.ts';
 import { registerPartPictures } from '../bundle.ts';
 import { addSource, previewDataset, previewUpload, readOptionsOf, removeSource, replaceSource, undoRemove, type SourceDeps } from '../data/sources.ts';
+import { editData } from '../data/edits.ts';
+import { patchSaved, undoSaved } from '../data/saved.ts';
 import { ensureDataService, type DataService } from '../data/service.ts';
 import { notBuilt } from './whiteboards.ts';
 
@@ -462,21 +464,25 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
     return pageNow(item);
   });
 
-  router.on('POST /data/:slug/edits', async ({ params }): Promise<DataPageResponse> => {
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
+  router.on('POST /data/:slug/edits', async ({ params, body }): Promise<DataPageResponse> => {
+    const item = await assertDataPage(ctx, params.slug);
+    const input = bodyOf(body, ['baseSha', 'ops']);
+    await editData(sourceDeps(), item.slug, item.dir, { baseSha: input.baseSha, ops: input.ops });
+    return pageNow(item);
   });
 
-  router.on('PATCH /data/:slug/saved/:dataset', async ({ params }): Promise<SavedRowsResponse> => {
+  router.on('PATCH /data/:slug/saved/:dataset', async ({ params, body }): Promise<SavedRowsResponse> => {
     assertDataId(params.dataset);
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
+    const item = await assertDataPage(ctx, params.slug);
+    const input = bodyOf(body, ['baseSha', 'ops']);
+    return patchSaved(sourceDeps(), service().savedUndos, item.slug, item.dir, params.dataset, { baseSha: input.baseSha, ops: input.ops });
   });
 
-  router.on('POST /data/:slug/saved/:dataset/undo', async ({ params }): Promise<SavedRowsResponse> => {
+  router.on('POST /data/:slug/saved/:dataset/undo', async ({ params, body }): Promise<SavedRowsResponse> => {
     assertDataId(params.dataset);
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
+    const item = await assertDataPage(ctx, params.slug);
+    const input = bodyOf(body, ['undoId']);
+    return undoSaved(sourceDeps(), service().savedUndos, item.slug, item.dir, params.dataset, { undoId: input.undoId });
   });
 
   router.on('POST /data/:slug/duplicate', async ({ params }): Promise<DuplicateDataResponse> => {

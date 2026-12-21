@@ -50,7 +50,7 @@ export const SHEETS_LATER = 'Design Chamber reads XLSX in a later version, so sa
 export const DATASETS_FULL = `This page already has ${DATA_DATASETS_MAX} sources, the most it can hold. Remove one first.`;
 export const undoIdPattern = /^du_[0-9a-f]{20}$/;
 
-const busySentence = (name: string): string => `${shownName(name)} is open in another app. Close it and try again.`;
+export const busySentence = (name: string): string => `${shownName(name)} is open in another app. Close it and try again.`;
 const codeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | null)?.code;
 const isRec = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -205,10 +205,10 @@ export type SourceDeps = {
   now: () => number;
 };
 
-type RawDefinition = { raw: Record<string, unknown>; datasets: unknown[] };
+export type RawDefinition = { raw: Record<string, unknown>; datasets: unknown[] };
 
 /** data.json as the agent wrote it (unknown keys and entries the parser dropped kept), for a write. */
-const rawDefinitionOf = (page: PageFiles): RawDefinition => {
+export const rawDefinitionOf = (page: PageFiles): RawDefinition => {
   if (page.data.kind === 'missing') return { raw: { schema: 'design-chamber/data@1', datasets: [], parts: [] }, datasets: [] };
   if (page.data.kind !== 'ok' || page.parsed.definition === null) throw new ApiError('conflict', DATA_JSON_BROKEN);
   if (page.parsed.readOnly) throw new ApiError('conflict', DATA_NEWER_WRITE);
@@ -226,7 +226,7 @@ const rawDefinitionOf = (page: PageFiles): RawDefinition => {
 const datasetIdsOf = (datasets: readonly unknown[]): string[] => datasets.flatMap((one) => (isRec(one) && typeof one.id === 'string' ? [one.id] : []));
 
 /** data.json's next bytes, within its cap. */
-const definitionBytes = (raw: Record<string, unknown>): Buffer => {
+export const definitionBytes = (raw: Record<string, unknown>): Buffer => {
   // Safe: `raw` came from JSON.parse and only gained plain JSON values.
   const bytes = Buffer.from(`${JSON.stringify(raw as JsonValue, null, 2)}\n`, 'utf8');
   if (bytes.byteLength > DATA_JSON_MAX_BYTES) throw new ApiError('invalid', `data.json would be larger than ${DATA_JSON_MAX_BYTES / (1024 * 1024)} MB with this change, so it wasn't made.`);
@@ -234,7 +234,7 @@ const definitionBytes = (raw: Record<string, unknown>): Buffer => {
 };
 
 /** Writes data.json while it still holds `baseSha` ('' = absent); a Windows lock is ridden out briefly. */
-const writeDefinition = async (deps: SourceDeps, page: PageFiles, bytes: Buffer, staleMessage: string): Promise<void> => {
+export const writeDefinition = async (deps: Pick<SourceDeps, 'ctx'>, page: PageFiles, bytes: Buffer, staleMessage: string): Promise<void> => {
   const file = await resolvePlainTarget(page.dir, [DATA_JSON_FILE], { allowAbsent: true });
   recordOwnWrite(deps.ctx.selfWrites, page.slug, DATA_JSON_FILE, bytes);
   for (const pause of [0, 50, 150, 400]) {
@@ -321,7 +321,7 @@ const trashSource = async (deps: SourceDeps, slug: string, file: string, name: s
   return { folder, target };
 };
 
-const forgetPage = (deps: SourceDeps, page: PageFiles, files: string[]): void => {
+export const forgetPage = (deps: Pick<SourceDeps, 'ctx' | 'forget'>, page: Pick<PageFiles, 'slug'>, files: string[]): void => {
   deps.forget(page.slug);
   deps.ctx.hub.emit({ slug: page.slug, kind: 'files', files, origin: 'user', writer: 'data' });
 };

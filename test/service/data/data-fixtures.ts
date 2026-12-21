@@ -64,7 +64,7 @@ export type DataRig = {
   upload(bytes: Uint8Array): Promise<string>;
 };
 
-export const serveData = async (t: TestContext, options: { shipped?: boolean; definition?: unknown; files?: Record<string, string | Uint8Array> } = {}): Promise<DataRig> => {
+export const serveData = async (t: TestContext, options: { shipped?: boolean; definition?: unknown; files?: Record<string, string | Uint8Array>; now?: () => number } = {}): Promise<DataRig> => {
   const tmp = await useTmpRoot(t, 'dc-data-');
   const settingsDir = await mkdtemp(path.join(os.tmpdir(), 'dc-data-settings-'));
   t.after(() => rm(settingsDir, { recursive: true, force: true }));
@@ -85,7 +85,7 @@ export const serveData = async (t: TestContext, options: { shipped?: boolean; de
   // An unexpected failure (a 500) prints its stack, so a failing test says why.
   const router = createRouter({ token: TOKEN, log: { info: () => undefined, warn: () => undefined, error: (event, data) => console.error(event, data) } });
   registerUploadsRoutes(router, ctx);
-  registerDataRoutes(router, ctx, { keyFile });
+  registerDataRoutes(router, ctx, { keyFile, ...(options.now === undefined ? {} : { now: options.now }) });
   const server = createServiceServer(router);
   await listenLoopback(server, 0);
   t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
